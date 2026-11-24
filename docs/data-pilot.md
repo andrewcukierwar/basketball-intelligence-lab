@@ -229,3 +229,18 @@ Results for the M1 build `issue-5-v5`:
 | Parser limitations | 6 | Unsupported cross-clock reorders (3), a missing period start, a parser error and a substitution conflict. Bentes reproduces the box minutes and plus-minus in all six, so the data can be reconciled, but not by the pinned parser path. |
 
 The quarantine of the 10 substitution-defect games is correct. Recovering them would make a box-consistent third reconstruction a source of record, which needs a separate decision. The two V3 period-score defects and the 11 resolvable unresolved possessions could be recovered by an explicit three-feed adjudication rule. These are proposals and are not applied. [ADR-0010](DECISIONS.md)
+
+## Box-score feature views (issue #62)
+
+The builder turns the pinned `issue-5-v2` player and team game logs into the [box-score features](research/box-score-feature-contract.md). It reads only those two logs, verifies the pinned snapshot, and writes a new private directory. It never reads EPM or any model target.
+
+```sh
+uv run python -m bil.features.box_build \
+  data/raw/2022-23/issue-5-v2 \
+  data/processed/2022-23/issue-62-v1 \
+  --code-commit "$(git rev-parse HEAD)"
+```
+
+Outputs, all Parquet except the manifest: `appearances` (validated observation grain, `(game_id, player_id)`), `same_window_features` (retrospective regular-season and playoff windows, which include every game in the window), `asof_retrospective_features` (per game and player, history from strictly earlier played dates of the same season type, with the New York cutoff recorded), `asof_strict_features` (same grain, built with the evaluation resolver in strict mode) and `manifest.json`. Feature rows are long: numerator, denominator, value, covered and eligible appearance counts and coverage per `(snapshot_id, feature_code, player_id)`.
+
+The pinned logs have only a 2026 capture bound and no finalization instants, so the strict view is an explicit unavailable cohort: every row has zero eligible appearances and null statistics. Do not use the retrospective as-of view as strict history. The manifest records source digests, the snapshot ID, feature version, cutoff rules, output digests and row counts, and a reconciliation of the Python views against independent DuckDB aggregates of the raw parquet. The command exits nonzero if the player, game, shooting-zero or multi-team counts differ from the #63 profile.
