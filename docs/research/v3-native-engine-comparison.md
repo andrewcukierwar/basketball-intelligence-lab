@@ -18,7 +18,13 @@ All four are ordinary public GitHub repositories. Licenses were checked in each 
 Both runnable engines were run offline on BIL's archived inputs. They never called a network fetch.
 
 - **deep_rapm.** `parse_possessions` was run on the pinned `nbastatsv3` archives with Bill Mill rotations. One line was added in memory to record the offense at each action. Run it with `scripts/compare_deep_rapm.py`.
+  - Its `accepted_only` summary gives the possession, points and self-correction figures below. Its top-level fields give ownership.
+  - The 2017–18 rows use all games, split by `bil_accepted_game`.
 - **nba-lineup-model.** `reconstruct_game_payloads` was run on the pinned `cdnnba` liveData archive. The boxscore payload was synthesized: starters from Bill Mill rotations, the roster from the pinned player logs. The harness stays in private scratch because the project is unlicensed.
+- **Not reproducible from the repository.** These figures came from private scratch harnesses, kept out of the repository because they are ad hoc. They are reproducible only by re-running the steps described here:
+  - the Bentes adjudication (68 of 68);
+  - the deep_rapm flop-game and technical-free-throw counts;
+  - every nba-lineup-model figure.
 - **References.**
   - **BIL builds:** the revision-2 V3 builds `issue-133-v2`, and the #99 V2 build `issue-99-order-repair-v2-c` for 2017–18.
   - **NBA count:** team `poss` from the pinned NBA.com team logs.

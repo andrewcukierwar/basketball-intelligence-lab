@@ -70,7 +70,11 @@ def verdict(
             connection.execute("select season_type, count(*) from g group by 1").fetchall()
         )
     c1, c2 = corroboration["c1"], corroboration["c2"]
-    c1_universe = c1.get("compared", 0) + c1.get("ambiguous_instant", 0)
+    # R5 universe: every accepted positive-span single-lineup possession, including those in
+    # games the rotation file lacks.
+    c1_universe = (
+        c1.get("compared", 0) + c1.get("ambiguous_instant", 0) + c1.get("no_rotation_game", 0)
+    )
     results: dict[str, dict[str, Any]] = {
         "R1": {"invariants_failed": int(row["invariants_failed"])},
         "R2": {"hard_failures": row["hard_failures"]},
@@ -93,7 +97,8 @@ def verdict(
     results["R3"]["pass"] = (
         results["R3"]["control_conflicts"] >= 0 and results["R3"]["share"] <= MAX_CONTROL_CONFLICTS
     )
-    results["R4"]["pass"] = not flopping["failures"]
+    results["R4"]["unmatched"] = flopping["in_accepted_games"] - flopping["matched_events"]
+    results["R4"]["pass"] = not flopping["failures"] and results["R4"]["unmatched"] == 0
     results["R5"]["pass"] = (
         results["R5"]["compared_share"] >= MIN_C1_COMPARED
         and (c1.get("agreement") or 0.0) >= MIN_C1_AGREEMENT
@@ -115,9 +120,7 @@ def verdict(
         game: sum(v for k, v in counts.items() if k != "c1_ambiguous")
         for game, counts in corroboration["per_game"].items()
     }
-    flop_failures = {
-        item.split(":")[0] for values in flopping["examples"].values() for item in values
-    }
+    flop_failures = set(flopping["failed_games"])
     tiers: dict[str, dict[str, int]] = {}
     t3: list[str] = []
     for kind, accepted_games in by_type.items():

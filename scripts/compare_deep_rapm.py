@@ -159,6 +159,22 @@ summary = dict(tot) | {
     "games_with_disagreement": sum(1 for v in per_game.values() if v.get("disagree")),
     "games_points_exact": sum(1 for v in per_game.values() if v["their_points_gap"] == 0),
 }
+# The engine report's possession and points comparisons use BIL-accepted games only.
+accepted = [v for v in per_game.values() if v["bil_accepted_game"]]
+summary["accepted_only"] = {
+    "games": len(accepted),
+    "games_points_exact": sum(1 for v in accepted if v["their_points_gap"] == 0),
+    **{
+        key: sum(v.get(key, 0) for v in accepted)
+        for key in (
+            "their_poss_kept",
+            "their_skipped_lineup",
+            "their_self_corrections",
+            "bil_poss",
+            "nba_team_poss",
+        )
+    },
+}
 out.write_text(
     json.dumps({"summary": summary, "per_game": per_game, "disagreements": dis}, indent=1)
 )

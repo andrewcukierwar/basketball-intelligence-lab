@@ -69,7 +69,7 @@ For each season type, into new directories, from the registration commit:
 3. `pilot check` on that build.
 4. `rapm_rows` in the canonical variant, conditional, as row set `issue-133-r3-v1-rows`.
 5. `scripts/season_quality.py --run-checks --conditional-v3` on the build.
-6. `scripts/v3_semantic_flopping.py` on the build and the 2025 V3 archive.
+6. `scripts/v3_semantic_flopping.py` on the build and both 2025 V3 archives, regular season and playoffs, in one run.
 7. `scripts/v3_corroboration.py` on the build, the row set and the pinned corroboration files.
 8. `scripts/v3_r3_verdict.py`, which encodes the limits. Its verdict is the result. Where this table and the script differ, the script decides, and the difference is reported.
 
@@ -80,8 +80,8 @@ All limits must hold for 2025–26.
 | R1 | Every `check` invariant passes. That includes final and period scores, player minutes within tolerance and exact plus-minus against the box, lineup identity, contiguous stints and ordered possessions. |
 | R2 | No ADR-0022 hard failure: at least 97% of expected games accepted per season type, and at most 0.1% unresolved possessions. |
 | R3 | #138 decisive-control conflicts are at most 0.01% of accepted possessions. Every modeled conflict is quarantined. |
-| R4 | Zero semantic flopping failures in accepted games. |
-| R5 | C1 compares at least 99% of positive-span single-lineup possessions, with lineup agreement of at least 99.9%. |
+| R4 | Zero semantic flopping failures in accepted games, and every V3 flopping action in an accepted game matches a build event. |
+| R5 | C1 compares at least 99% of accepted positive-span single-lineup possessions, with lineup agreement of at least 99.9%. Possessions in games absent from the rotation file count in the denominator. |
 | R6 | C2 matches at least 90% of unique decisive-event keys, with ownership agreement of at least 99.9% and event-lineup agreement of at least 99.9%. |
 | R7 | Accepted possessions per game within 187.2–207.0 (±5% of the development mean, 197.1). Single-lineup share of accepted possessions within 80–92%. |
 | R8 | ADR-0044 T2 games are at least 97% of expected games per season type. |

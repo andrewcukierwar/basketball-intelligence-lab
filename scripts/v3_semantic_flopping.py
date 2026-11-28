@@ -14,7 +14,7 @@ this script checks the semantic properties that matter for possessions:
   inside one possession.
 - ``no_stint_break``: no stint boundary falls inside the cluster except at a substitution.
 
-Reads one build directory and its pinned V3 archive. It opens no model rows, labels or EPM.
+Reads one build directory and its pinned V3 archives (regular season and playoffs). It opens no model rows, labels or EPM.
 Run it on development seasons; for an evaluation season, its registered protocol runs it.
 """
 
@@ -111,8 +111,9 @@ order by 1, 2
 """
 
 
-def check(build: Path, archive: Path) -> dict[str, Any]:
-    keys = sorted(flopping_actions(archive))
+def check(build: Path, archives: list[Path]) -> dict[str, Any]:
+    """Check every flopping action in the given V3 archives (regular season and playoffs)."""
+    keys = sorted(set().union(*(flopping_actions(archive) for archive in archives)))
     with duckdb.connect() as connection:
         for table in ("event", "possession", "score_allocation", "stint"):
             connection.read_parquet(str(build / f"{table}.parquet")).create_view(table)
@@ -164,15 +165,20 @@ def check(build: Path, archive: Path) -> dict[str, Any]:
         "classes": dict(classes),
         "failures": dict(failures),
         "examples": {name: values[:10] for name, values in examples.items()},
+        "failed_games": sorted(
+            {item.split(":")[0] for values in examples.values() for item in values}
+        ),
     }
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path, help="pilot build directory")
-    parser.add_argument("archive", type=Path, help="pinned nbastatsv3 archive (.tar.xz)")
+    parser.add_argument(
+        "archives", type=Path, nargs="+", help="pinned nbastatsv3 archives, regular and playoffs"
+    )
     args = parser.parse_args()
-    print(json.dumps(check(args.build, args.archive), indent=1, sort_keys=True))
+    print(json.dumps(check(args.build, args.archives), indent=1, sort_keys=True))
 
 
 if __name__ == "__main__":
