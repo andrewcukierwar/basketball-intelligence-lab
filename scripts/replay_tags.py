@@ -46,6 +46,10 @@ def main() -> None:
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--create", action="store_true", help="create missing local tags")
     args = parser.parse_args()
+    if _git("rev-parse", "-q", "--verify", f"{args.base}^{{commit}}", check=False).returncode:
+        raise SystemExit(f"base ref {args.base} does not resolve; fetch it first")
+    if not args.docs.is_dir():
+        raise SystemExit(f"docs directory not found: {args.docs}; run from the repository root")
     existing = set(_git("tag", "-l", "replay/*").stdout.split())
     for commit, files in off_main_commits(args.docs, args.base).items():
         tag = f"replay/{commit[:12]}"
