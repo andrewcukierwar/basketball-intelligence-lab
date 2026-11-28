@@ -71,8 +71,7 @@ def _fixture(tmp: Path, *, bill_away: list[str], bentes_offense: str) -> dict[st
         },
     )
     rotation = " union all ".join(
-        f"select 'g' game_id, '{team}' team_id, '{player}' player_id, 0.0 in_time, "
-        "720.0 out_time"
+        f"select 'g' game_id, '{team}' team_id, '{player}' player_id, 0.0 in_time, 720.0 out_time"
         for team, ids in (("H", HOME), ("A", bill_away))
         for player in ids
     )
@@ -85,8 +84,12 @@ def _fixture(tmp: Path, *, bill_away: list[str], bentes_offense: str) -> dict[st
         t(game_id, period, clock, msg_type, off_team_abb, team_home, team_away, lineup_home,
           lineup_away)"""
     _write(tmp, {"rotation": rotation, "bentes": bentes})
-    return {"build": build, "rows": rows, "rotation": tmp / "rotation.parquet",
-            "bentes": tmp / "bentes.parquet"}
+    return {
+        "build": build,
+        "rows": rows,
+        "rotation": tmp / "rotation.parquet",
+        "bentes": tmp / "bentes.parquet",
+    }
 
 
 def _run(paths: dict[str, Path]) -> dict:
