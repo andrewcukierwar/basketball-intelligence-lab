@@ -1002,8 +1002,13 @@ def run(
     replicates: int = 20_000,
     primary_years: Sequence[int] = (2018, 2019, 2020, 2021, 2022),
     run_checks: bool = False,
+    conditional: bool = False,
 ) -> dict[str, Any]:
-    """Diagnose each build and write aggregate CSV and JSON files to a new directory."""
+    """Diagnose each build and write aggregate CSV and JSON files to a new directory.
+
+    ``conditional`` passes the ADR-0044 opt-in to the hard checks, so a conditional-research
+    season (2025–26, V3 events) can be checked. Other seasons are unaffected.
+    """
     output.mkdir(parents=True, exist_ok=False)
     seasons: list[Season] = []
     tables: dict[str, list[dict[str, Any]]] = {
@@ -1031,7 +1036,9 @@ def run(
                 raise ValueError("Running the hard checks needs the snapshot")
             from bil.data.pilot_check import check_build
 
-            failed = sum(1 for v in check_build(build, snapshot).values() if v != 0)
+            failed = sum(
+                1 for v in check_build(build, snapshot, conditional=conditional).values() if v != 0
+            )
         m1 = m1_classification(season, failed)
         tables["m1_coverage"] += m1.coverage
         tables["m1_strata"] += m1.strata
