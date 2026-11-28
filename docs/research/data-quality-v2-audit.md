@@ -65,7 +65,7 @@ The script `scripts/possession_coverage_funnel.py` reads only disposition and re
 
 Outside the registration, the unadopted #133 V3-path builds hold 258,535 accepted possessions for 2023–24 and 256,374 for 2024–25. Of those, 223,603 and 220,896 are stable rows. The #133 L8 verdict excludes them. 2017–18 (#163), 2025–26 (#166) and the near-threshold seasons (#162) have no registered row sets.
 
-**Readiness toward EPM-scale history (Inferred from ledger counts).** On the registered seasons alone, #164 is the largest lever. At PR #180's 98.9% support rate, it would bring the fit to about 3.87M opportunities. Accepting the 2023–25 source under #133 would add roughly 0.51M accepted possessions, about 4.3–4.4M in total, which is within the aspirational band. 2017–18 and 2025–26 would each add roughly 0.25M. Every one of these remains conditional on its own registered validation. Missing games and parser exclusions together are about 2.6% of the total and are not worth chasing first.
+**Readiness toward EPM-scale history (Inferred from ledger counts).** On the registered seasons alone, #164 is the largest lever. At PR #180's 98.9% support rate, it would bring the fit to about 3.87M opportunities. Accepting the 2023–25 source under #133 would add roughly 0.51M accepted possessions, about 4.3–4.4M in total, which is within the aspirational band. 2017–18 and 2025–26 would each add roughly 0.25M. Every one of these remains conditional on its own registered validation. Missing games and parser exclusions together are about 2.5% of the total and are not worth chasing first.
 
 ## Readiness matrix (incremental)
 

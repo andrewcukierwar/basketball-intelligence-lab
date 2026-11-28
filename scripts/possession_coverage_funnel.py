@@ -60,6 +60,8 @@ def main() -> None:
     for record in manifest["seasons"]:
         item = _funnel(processed / record["label"] / record["row_set"])
         expected = sum(kind["expected_games"] for kind in record["coverage"].values())
+        if not item["accepted_games"]:
+            raise ValueError(f"{record['label']} has no accepted games")
         mean = item["accepted_possessions"] / item["accepted_games"]
         item.update(
             label=record["label"],
