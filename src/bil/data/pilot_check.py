@@ -14,7 +14,7 @@ from pathlib import Path
 import duckdb
 
 from bil.data.pilot_inputs import archive_rows, nba_game_id
-from bil.data.pilot_sources import pinned_season
+from bil.data.pilot_sources import CONDITIONAL_MARKER, is_conditional, pinned_season
 from bil.data.pilot_v3_events import flagrant_events
 
 TABLES = (
@@ -354,7 +354,7 @@ def control_conflicts(output: Path) -> int:
     return row[0] if row else -1
 
 
-def check_build(output: Path, snapshot: Path) -> dict[str, int]:
+def check_build(output: Path, snapshot: Path, *, conditional: bool = False) -> dict[str, int]:
     """Return the number of violations for each check. Every value is zero for a valid build.
 
     ``control_events_match_possession_offense`` is a check only for builds made with the #138
@@ -366,7 +366,12 @@ def check_build(output: Path, snapshot: Path) -> dict[str, int]:
     year = manifest["season_start_year"]
     if type(year) is not int:
         raise ValueError("Manifest does not record an integer season start year")
-    pinned_season(year)  # refuses the confirmatory holdout and unpinned seasons
+    # Refuses the confirmatory holdout and unpinned seasons, except under the ADR-0044 opt-in.
+    pinned_season(year, conditional=conditional)
+    if (manifest.get("conditional_research") == CONDITIONAL_MARKER) != is_conditional(
+        year, conditional
+    ):
+        raise ValueError("Manifest conditional-research marker does not match the season")
     results: dict[str, int] = {}
     with duckdb.connect() as connection:
         mismatched = 0
