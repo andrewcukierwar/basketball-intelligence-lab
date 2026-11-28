@@ -53,7 +53,7 @@ def test_snapshot_checks_bytes_and_never_overwrites(
     source = pilot_sources.Source(
         "mock.csv", original.as_uri(), sha256(content).hexdigest(), len(content), "synthetic"
     )
-    monkeypatch.setattr(pilot_sources, "season_sources", lambda _year: (source,))
+    monkeypatch.setattr(pilot_sources, "season_sources", lambda _year, **_kw: (source,))
     target = tmp_path / "snapshot"
     captured = pilot_sources.capture_snapshot(target)
     assert pilot_sources.load_snapshot(target) == captured
@@ -246,11 +246,12 @@ def test_build_routes_duckdb_spills_to_private_staging(
             "free_throw_miss_rule": False,
             "event_source": "v2",
             "control_ownership": False,
+            "conditional": False,
         }
         return []
 
     monkeypatch.setattr(
-        pilot, "load_snapshot", lambda _path: {"artifacts": [], "season_start_year": 2023}
+        pilot, "load_snapshot", lambda _path, **_kw: {"artifacts": [], "season_start_year": 2023}
     )
     monkeypatch.setattr(pilot, "_season_games", games)
     pilot.build_pilot(tmp_path, output, "0" * 40)
