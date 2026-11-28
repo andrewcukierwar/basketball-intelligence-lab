@@ -58,6 +58,7 @@ The design reuses the #168 estimand, penalties (2,000 / 4,000), K365 primary ker
 | N1 | 2018–19 through 2022–23 | 2019–20 through 2022–23 | `expanded_15` | `regular_18` | none | Negative control: labels and predictions must agree within `1e-9` |
 
 - **2002–03 diagnostic, no outcome.** At the 2004–05 origin, compare corrected split-half reliability of the 2003–04 target between `regular_18` and `regular_19_history`.
+- **New origins.** S2's cutoff (2005-06-24) and S3's (2014-06-16) are new origins, not among the #168 cutoffs. Each is the day after that season's final game. For S3 the reference arm opens `expanded_15` through 2010–11 (`regular_inputs.reference_close`). The future runner must take target seasons from `regular_inputs.target_seasons`, which leaves out 2002–03.
 - **Kernel support.** Before using any outcome, verify positive kernel weight for the named additions in each contrast. A contrast whose addition has zero weight is reported as unavailable.
 - **Exposure reporting.** For every contrast, report model exposure for the added seasons by month, team and margin band.
 - **Representation and decision.** Possessions stay stable-lineup only. A favorable result is a research candidate and changes no canonical policy.

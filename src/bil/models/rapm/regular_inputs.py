@@ -218,6 +218,25 @@ def _regular_only(loaded: SeasonLoad, record: dict[str, Any]) -> SeasonLoad:
     return loaded
 
 
+def reference_close(closes_season: int | None, reference_years: list[int]) -> int | None:
+    """The reference arm's prefix for an origin, which may close on an added season.
+
+    An origin closing 2013–14 (S3) opens the reference through its latest earlier season,
+    2010–11, because ``expanded_15`` has no 2011–2013 seasons.
+    """
+    if closes_season is None:
+        return None
+    earlier = [year for year in reference_years if year <= closes_season]
+    if not earlier:
+        raise ValueError(f"the reference arm has no season closing by {closes_season}")
+    return max(earlier)
+
+
+def target_seasons(loads: tuple[SeasonLoad, ...]) -> list[int]:
+    """Seasons that may receive target labels. 2002–03 is history only (ADR-0045)."""
+    return [item.season for item in loads if item.season not in HISTORY_ONLY]
+
+
 def load_inputs(
     data_root: Path,
     cohort: str,
@@ -236,12 +255,16 @@ def load_inputs(
         raise ValueError("regular-season registration differs from the pinned digest")
     manifest = json.loads(registration.read_bytes())
     records = {record["year"]: record for record in manifest["seasons"]}
+    reference_path = REPO_ROOT / manifest["reference"]["registration"]
+    reference_years = json.loads(reference_path.read_bytes())["nested_cohorts"][REFERENCE][
+        "seasons"
+    ]
     reference = expanded_inputs.load_inputs(
         data_root,
-        REPO_ROOT / manifest["reference"]["registration"],
+        reference_path,
         REFERENCE,
         temp,
-        closes_season=closes_season,
+        closes_season=reference_close(closes_season, reference_years),
     )
     years = [year for year in COHORTS[cohort] if closes_season is None or year <= closes_season]
     added = tuple(

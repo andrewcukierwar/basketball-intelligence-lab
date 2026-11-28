@@ -10,7 +10,13 @@ import pytest
 
 from bil.models.rapm import regular_inputs
 from bil.models.rapm.multiseason import SeasonLoad, SeasonPin
-from bil.models.rapm.regular_inputs import REGISTRATION_SHA256, _regular_only, load_inputs
+from bil.models.rapm.regular_inputs import (
+    REGISTRATION_SHA256,
+    _regular_only,
+    load_inputs,
+    reference_close,
+    target_seasons,
+)
 
 
 def _load() -> SeasonLoad:
@@ -64,3 +70,21 @@ def test_registration_is_pinned_and_consistent() -> None:
         assert coverage["accepted_games"] >= 0.97 * coverage["expected_games"]
         assert record["regular_diagnostics"]["unresolved_share"] <= 0.001
         assert record["history_only"] == (record["year"] in regular_inputs.HISTORY_ONLY)
+
+
+def test_reference_close_for_origins_on_added_seasons() -> None:
+    years = [2004, 2005, 2006, 2007, 2008, 2009, 2010, 2014, 2015, 2016, 2018]
+    assert reference_close(None, years) is None
+    assert reference_close(2013, years) == 2010  # S3
+    assert reference_close(2014, years) == 2014  # S1
+    assert reference_close(2004, years) == 2004  # S2
+    with pytest.raises(ValueError, match="no season closing"):
+        reference_close(2003, years)
+
+
+def test_2002_is_history_only() -> None:
+    loads = (_load(),)
+    loads[0].season = 2002
+    assert target_seasons(loads) == []
+    loads[0].season = 2003
+    assert target_seasons(loads) == [2003]
