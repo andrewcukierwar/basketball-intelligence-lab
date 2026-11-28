@@ -27,6 +27,7 @@ def build_season(
     unresolved: dict[int, int] | None = None,
     repeats: int = 4,
     playoff_games: int = 0,
+    unoriented: frozenset[int] = frozenset(),
 ) -> tuple[Path, Path]:
     """Write a tiny build and snapshot: round-robin games, 4 possessions each, 5 players a side."""
     unresolved = unresolved or {}
@@ -40,7 +41,7 @@ def build_season(
     for position, (home, away) in enumerate(pairs):
         playoff = position >= len(regular)
         i = 1000 + position - len(regular) if playoff else position
-        gid = f"{'004' if playoff else '002'}{yy:02d}{i:07d}"
+        gid = f"{'004' if playoff else '002'}{yy:02d}{i:05d}"
         month = 10 + (position * 4) // len(regular) if not playoff else 5
         day = date(year + (month > 12 or playoff), month if month <= 12 else month - 12, 1 + i % 27)
         ok = i not in quarantined
@@ -49,11 +50,19 @@ def build_season(
             strata.append("overtime")
         if weak:
             strata.append("no_livedata")
-        games.append((gid, "playoffs" if playoff else "regular", day, home, away, 100 + i % 3, 98))
+        if i in unoriented:  # the build withholds teams and finals without a designated home
+            games.append((gid, "playoffs" if playoff else "regular", day, None, None, None, None))
+        else:
+            games.append(
+                (gid, "playoffs" if playoff else "regular", day, home, away, 100 + i % 3, 98)
+            )
         review.append((gid, ok, None if ok else "parser_error", strata))
         for team in (home, away):
             for k in range(5):
-                box.append((int(gid), f"{team}{k}", team, 20.0 if k < 5 else 0.0, 10, 4, 2, 3))
+                points = (100 + i % 3 if team == home else 98) // 5 + (k == 0) * (
+                    (100 + i % 3 if team == home else 98) % 5
+                )
+                box.append((int(gid), f"{team}{k}", team, 20.0, 10, 4, 2, 3, points))
         if not ok:
             continue
         for seq in range(4):
@@ -109,12 +118,25 @@ def build_season(
         con.execute(f"copy {name} to '{build / (name + '.parquet')}' (format parquet)")
     con.execute(
         "create table box (game_id bigint, player_id varchar, team_id varchar, min double,"
-        " fga int, fta int, oreb int, tov int)"
+        " fga int, fta int, oreb int, tov int, pts int)"
     )
-    con.executemany("insert into box values (?, ?, ?, ?, ?, ?, ?, ?)", box)
+    con.executemany("insert into box values (?, ?, ?, ?, ?, ?, ?, ?, ?)", box)
     con.execute(f"copy box to '{snapshot / 'player_game_logs.parquet'}' (format parquet)")
     (build / "manifest.json").write_text(json.dumps({"season_start_year": year}))
     return build, snapshot
+
+
+def test_unoriented_game_takes_teams_and_margin_from_the_box_log(tmp_path: Path) -> None:
+    # #192: a null home side nulls the game's teams and finals; the margin is not zeroed.
+    build, snap = build_season(tmp_path, 2025, unoriented=frozenset({4}), repeats=1)
+    games = sq.load_season(build, snap).games
+    row = games.game_id.index("0022500004")
+    reference = sq.load_season(*build_season(tmp_path / "ref", 2025, repeats=1)).games
+    assert games.margin[row] == reference.margin[row] == 100 + 4 % 3 - 98
+    assert {games.home[row], games.away[row]} == {reference.home[row], reference.away[row]}
+    sq.quarantine_missingness(sq.load_season(build, snap), 1, 100)
+    with pytest.raises(ValueError, match="no teams or final margin"):
+        sq.load_season(build, None)
 
 
 def test_margin_band_and_flag_rule() -> None:
