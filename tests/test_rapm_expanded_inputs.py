@@ -106,3 +106,25 @@ def test_played_dates_reject_masked_missing_and_boundary() -> None:
     ):
         with pytest.raises(ValueError, match="historical date boundary"):
             _verify_played_dates(dates, "season")
+
+
+def test_registration_is_chronological_and_origins_precede_the_next_season() -> None:
+    """#171 audit guard: prefix selection and origin cutoffs assume chronological pins."""
+    from datetime import date
+
+    from bil.models.rapm.expanded_targets import ORIGIN_CUTOFFS
+
+    registration = Path(__file__).parents[1] / "docs/research/expanded-rapm-cohort-v1.json"
+    manifest = json.loads(registration.read_bytes())
+    seasons = {record["year"]: record for record in manifest["seasons"]}
+    years = [record["year"] for record in manifest["seasons"]]
+    assert years == sorted(set(years))
+    for selection in manifest["nested_cohorts"].values():
+        assert selection["seasons"] == sorted(set(selection["seasons"]))
+        assert set(selection["seasons"]) <= set(seasons)
+    for year, cutoff in ORIGIN_CUTOFFS.items():
+        assert cutoff.isoformat() == seasons[year]["close_cutoff_exclusive"]
+        assert cutoff <= date.fromisoformat(manifest["data_end_exclusive"])
+        later = [record for record in manifest["seasons"] if record["year"] > year]
+        if later:
+            assert cutoff <= date.fromisoformat(later[0]["first_played_date"])

@@ -1,0 +1,7 @@
+# #171 incremental independent audit
+
+- **Objective.** Fresh-context, different-model-family (Claude Code) audit of the #159 artifacts merged through `8318450`. Branch `claude/issue-171-incremental-audit`, based on `8318450`.
+- **Result.** No blocking findings. The [audit report](../research/data-quality-v2-audit.md) records exact replays of the #178 inputs, the #181 closing-2005 fits and the #182 forecast and score. It also contains the leakage checklist, four non-blocking notes, a ledger-only possession funnel and an incremental readiness matrix. Codex-owned code (#164, #168, #170) was not edited. Notes were left as comments on #171 and PR #180.
+- **Added.** `scripts/possession_coverage_funnel.py` reads disposition and reconciliation ledgers only. A regression test now guards registration chronology and origin cutoffs.
+- **Verification.** The `conditional_16` dry run returned 3,368,797 rows. The closing-2005 refits at `8318450` produced identical input digests, label digests and label file bytes. The forecast bytes were identical, and the score JSON was identical when run at `1ce840a`. The private replay outputs are in `data/processed/rapm_targets/issue-171-audit-replay-8318450/`. pytest, ruff and mypy results are in the PR.
+- **Next.** Audit receipts for the later #168 contrasts and #164 when they merge. Note 1 (receipt bound to an unmerged head commit) should be resolved before branch cleanup. The final #171 review waits on the workstreams selected for promotion.
