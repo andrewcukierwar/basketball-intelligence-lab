@@ -54,6 +54,15 @@ CONTRASTS = {
             "conditional_16": "5430aca247e95edbb1965379522b4c726568d8ba8f6200058acfe9d731561d2b",
         },
     ),
+    2015: Contrast(
+        2015,
+        2016,
+        2014,
+        {
+            "matched_10": "444f5b3acab9ec4a5c28ca4508655e1dcb606ef98986fb7e5cb1df2f5aee591b",
+            "expanded_15": "acd3bae7b0f9a094b7c0b24bc93af3529905abcc080ee22d5cb402aa225851a1",
+        },
+    ),
 }
 
 
