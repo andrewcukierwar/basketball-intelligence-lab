@@ -1,0 +1,781 @@
+{
+ "cohort_id": "regular-season-sensitivity-issue-162-v1",
+ "decision": "ADR-0045",
+ "evidence_tier": "retrospective_capture_bound",
+ "nested_cohorts": {
+  "regular_18": {
+   "added_regular_rows": 542793,
+   "adds": [
+    2003,
+    2011,
+    2013
+   ]
+  },
+  "regular_19_history": {
+   "added_regular_rows": 731027,
+   "adds": [
+    2002,
+    2003,
+    2011,
+    2013
+   ]
+  }
+ },
+ "reference": {
+  "cohort": "expanded_15",
+  "registration": "docs/research/expanded-rapm-cohort-v1.json",
+  "registration_sha256": "dc94fd3ba01e5f78cd140acdc57663b7c51303534e45c86dd33c981e40de1367"
+ },
+ "schema_version": 1,
+ "seasons": [
+  {
+   "box_artifact_sha256": {
+    "player_game_logs.parquet": "4df5091b79d4940433bb349650a6dc03f5d92d76a9c1930fc93603d6dbd53965",
+    "team_game_logs.parquet": "c2fdc099f71e2eda99f64825bd496fb87288f89fd33095106d0064faa40c8137"
+   },
+   "box_snapshot": "issue-105-v1",
+   "box_snapshot_sha256": "65701c01a02511206e7abc891cfa6224dd355026fa62f6d4145b9e393b9ab3dc",
+   "close_cutoff_exclusive": "2003-06-16",
+   "control_conflicts_modeled": 0,
+   "coverage": {
+    "playoffs": {
+     "accepted_games": 85,
+     "expected_games": 88,
+     "rows": 13325,
+     "usable_rows": 13325
+    },
+    "regular": {
+     "accepted_games": 1172,
+     "expected_games": 1189,
+     "rows": 188234,
+     "usable_rows": 188234
+    }
+   },
+   "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "hard_checks": 26,
+   "history_only": true,
+   "label": "2002-03",
+   "pilot_build": "issue-53-two-rules-v1",
+   "pilot_manifest_sha256": "22a441c1fc173400c9c767409b9f128e576e1b85b1ebb083ed2a49d04bd00fec",
+   "pilot_snapshot": "issue-105-v1",
+   "pilot_snapshot_sha256": "65701c01a02511206e7abc891cfa6224dd355026fa62f6d4145b9e393b9ab3dc",
+   "regular_diagnostics": {
+    "box_minutes_ms": {
+     "accepted_ms": 34032600000,
+     "all_ms": 34524829999
+    },
+    "box_minutes_retained": 0.9857427248736648,
+    "on_court_players": 428,
+    "players_with_250_each_side": 364,
+    "possessions": 218660,
+    "quarantined_games": [
+     [
+      "0020200021",
+      "2002-11",
+      "1610612751",
+      "1610612754",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020200042",
+      "2002-11",
+      "1610612746",
+      "1610612765",
+      "missing_period_end"
+     ],
+     [
+      "0020200048",
+      "2002-11",
+      "1610612751",
+      "1610612750",
+      "missing_period_end"
+     ],
+     [
+      "0020200070",
+      "2002-11",
+      "1610612750",
+      "1610612749",
+      "unresolved_event_order"
+     ],
+     [
+      "0020200088",
+      "2002-11",
+      "1610612742",
+      "1610612765",
+      "missing_period_end"
+     ],
+     [
+      "0020200252",
+      "2002-12",
+      "1610612745",
+      "1610612759",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020200327",
+      "2002-12",
+      "1610612737",
+      "1610612756",
+      "parser_error"
+     ],
+     [
+      "0020200382",
+      "2002-12",
+      "1610612739",
+      "1610612738",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020200400",
+      "2002-12",
+      "1610612759",
+      "1610612740",
+      "missing_period_end"
+     ],
+     [
+      "0020200421",
+      "2002-12",
+      "1610612765",
+      "1610612750",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020200443",
+      "2002-12",
+      "1610612741",
+      "1610612757",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020200551",
+      "2003-01",
+      "1610612746",
+      "1610612750",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020200632",
+      "2003-01",
+      "1610612748",
+      "1610612754",
+      "missing_period_end"
+     ],
+     [
+      "0020200665",
+      "2003-01",
+      "1610612757",
+      "1610612741",
+      "missing_period_start"
+     ],
+     [
+      "0020200752",
+      "2003-02",
+      "1610612758",
+      "1610612759",
+      "v3_period_score_mismatch"
+     ],
+     [
+      "0020200754",
+      "2003-02",
+      "1610612740",
+      "1610612743",
+      "shooter_outside_lineup"
+     ],
+     [
+      "0020200938",
+      "2003-03",
+      "1610612750",
+      "1610612747",
+      "missing_period_end"
+     ]
+    ],
+    "quarantines_by_month": {
+     "2002-11": 5,
+     "2002-12": 6,
+     "2003-01": 3,
+     "2003-02": 2,
+     "2003-03": 1
+    },
+    "quarantines_by_reason": {
+     "missing_period_end": 6,
+     "missing_period_start": 1,
+     "parser_error": 1,
+     "player_plus_minus_mismatch": 6,
+     "shooter_outside_lineup": 1,
+     "unresolved_event_order": 1,
+     "v3_period_score_mismatch": 1
+    },
+    "teams_with_quarantine": 20,
+    "unresolved_possessions": 80,
+    "unresolved_share": 0.00036586481295161437
+   },
+   "regular_usable_rows": 188234,
+   "row_artifact_sha256": {
+    "game_reconciliation.parquet": "f97bca263c55ecde155f616260fdd19774f1b3c124745a8e08cbc9dd03c3df93",
+    "model_row.parquet": "780274bd1abeb707f6b4c39cebe057bb7c26621d48abaada8479fd10af436e51",
+    "possession_disposition.parquet": "669bec9e93c959a082f5a3a87937b8afc256c8fee7dc842aff86e931f6aeb662",
+    "score_reconciliation.parquet": "55a1fdda8cafa862e919b2cb7279498019c76da8be72b6e4a46a2bf9a4cf0c77"
+   },
+   "row_build_id": "5236a38daf9cb70cffc76e5b6495e95cca3fe90527d188156528c2115f22ab84",
+   "row_manifest_sha256": "d4a10c7035eb2f55d2a30470b2c459dd7658abe4fcdec3e41e9dceccee340ce3",
+   "row_set": "issue-162-rows-v1",
+   "season_types": [
+    "regular"
+   ],
+   "timing_audit": {
+    "event_and_allocation_scores_disagree": 0,
+    "own_points_sequenced_after_end": 0,
+    "own_points_sequenced_before_start": 0,
+    "possessions_without_prior_event": 1254,
+    "prior_clock_after_first_event": 0,
+    "prior_clock_before_period_start_clamped": 0
+   },
+   "usable_rows": 201559,
+   "year": 2002
+  },
+  {
+   "box_artifact_sha256": {
+    "player_game_logs.parquet": "7a460750008ca8f7be62634f43572ab9c8cf8101f2b24451827b4fb1da9652b0",
+    "team_game_logs.parquet": "37317de5a137631fa2df1ef7276bcccb58d5e8b696d4bb75cefda28af7cb33fd"
+   },
+   "box_snapshot": "batch4-v1",
+   "box_snapshot_sha256": "29862638d43af10864999aacf9e49643ec0054fc1db81ae47a6b218c4f5295e4",
+   "close_cutoff_exclusive": "2004-06-16",
+   "control_conflicts_modeled": 0,
+   "coverage": {
+    "playoffs": {
+     "accepted_games": 79,
+     "expected_games": 82,
+     "rows": 12094,
+     "usable_rows": 12094
+    },
+    "regular": {
+     "accepted_games": 1170,
+     "expected_games": 1189,
+     "rows": 185418,
+     "usable_rows": 185418
+    }
+   },
+   "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "hard_checks": 26,
+   "history_only": false,
+   "label": "2003-04",
+   "pilot_build": "issue-53-two-rules-v1",
+   "pilot_manifest_sha256": "47ef299397469c232d650cefad480b8eee381f9e6a6b184220b3f30580205f52",
+   "pilot_snapshot": "batch4-v1",
+   "pilot_snapshot_sha256": "29862638d43af10864999aacf9e49643ec0054fc1db81ae47a6b218c4f5295e4",
+   "regular_diagnostics": {
+    "box_minutes_ms": {
+     "accepted_ms": 33933000000,
+     "all_ms": 34485980000
+    },
+    "box_minutes_retained": 0.9839650779824152,
+    "on_court_players": 442,
+    "players_with_250_each_side": 377,
+    "possessions": 215947,
+    "quarantined_games": [
+     [
+      "0020300028",
+      "2003-11",
+      "1610612753",
+      "1610612765",
+      "parser_error"
+     ],
+     [
+      "0020300114",
+      "2003-11",
+      "1610612757",
+      "1610612758",
+      "parser_error"
+     ],
+     [
+      "0020300196",
+      "2003-11",
+      "1610612743",
+      "1610612756",
+      "missing_period_end"
+     ],
+     [
+      "0020300207",
+      "2003-11",
+      "1610612756",
+      "1610612742",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020300231",
+      "2003-11",
+      "1610612746",
+      "1610612743",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020300257",
+      "2003-12",
+      "1610612755",
+      "1610612741",
+      "unsupported_reorder"
+     ],
+     [
+      "0020300331",
+      "2003-12",
+      "1610612752",
+      "1610612764",
+      "parser_error"
+     ],
+     [
+      "0020300374",
+      "2003-12",
+      "1610612741",
+      "1610612739",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020300394",
+      "2003-12",
+      "1610612749",
+      "1610612765",
+      "parser_error"
+     ],
+     [
+      "0020300487",
+      "2004-01",
+      "1610612751",
+      "1610612746",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020300508",
+      "2004-01",
+      "1610612738",
+      "1610612739",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020300564",
+      "2004-01",
+      "1610612758",
+      "1610612747",
+      "missing_period_end"
+     ],
+     [
+      "0020300573",
+      "2004-01",
+      "1610612762",
+      "1610612739",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020300821",
+      "2004-02",
+      "1610612759",
+      "1610612745",
+      "missing_period_start"
+     ],
+     [
+      "0020300894",
+      "2004-03",
+      "1610612747",
+      "1610612760",
+      "missing_period_end"
+     ],
+     [
+      "0020300970",
+      "2004-03",
+      "1610612748",
+      "1610612740",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0020300995",
+      "2004-03",
+      "1610612747",
+      "1610612746",
+      "missing_period_end"
+     ],
+     [
+      "0020301045",
+      "2004-03",
+      "1610612741",
+      "1610612749",
+      "parser_error"
+     ],
+     [
+      "0020301073",
+      "2004-03",
+      "1610612742",
+      "1610612739",
+      "parser_error"
+     ]
+    ],
+    "quarantines_by_month": {
+     "2003-11": 5,
+     "2003-12": 4,
+     "2004-01": 4,
+     "2004-02": 1,
+     "2004-03": 5
+    },
+    "quarantines_by_reason": {
+     "missing_period_end": 4,
+     "missing_period_start": 1,
+     "parser_error": 6,
+     "player_plus_minus_mismatch": 7,
+     "unsupported_reorder": 1
+    },
+    "teams_with_quarantine": 23,
+    "unresolved_possessions": 51,
+    "unresolved_share": 0.00023616906000083353
+   },
+   "regular_usable_rows": 185418,
+   "row_artifact_sha256": {
+    "game_reconciliation.parquet": "1d6a5453fd96c3f8398a8b3534c1fe5693054c395cbaeef2f460ac640f694e5c",
+    "model_row.parquet": "f7f9246a1e24e878e8454776bcb0144a77798139ee2c2b59336bbdfd1c1af34a",
+    "possession_disposition.parquet": "6d58652819f80734b537dcce2299c80164a4206c475bdb77773fae03390482c8",
+    "score_reconciliation.parquet": "33a2bde35e63161de387981e590e1d11dcf048522a33427382e8f8446406ca96"
+   },
+   "row_build_id": "c5aa6933fb58c59a0034f478cf54290b57214846ab18d1355d65e5d76f986d2e",
+   "row_manifest_sha256": "16a7e32a83c29d74f42a79cc42af01e7ec67743d98bef01d27c6c7ce79f8d77e",
+   "row_set": "issue-162-rows-v1",
+   "season_types": [
+    "regular"
+   ],
+   "timing_audit": {
+    "event_and_allocation_scores_disagree": 0,
+    "own_points_sequenced_after_end": 0,
+    "own_points_sequenced_before_start": 0,
+    "possessions_without_prior_event": 1248,
+    "prior_clock_after_first_event": 0,
+    "prior_clock_before_period_start_clamped": 0
+   },
+   "usable_rows": 197512,
+   "year": 2003
+  },
+  {
+   "box_artifact_sha256": {
+    "player_game_logs.parquet": "e4e5effe3a2eaa16327b7f3bfd373c70934b52d4f477386f0b38cf5155d53734",
+    "team_game_logs.parquet": "ca4099b5aa73b15eb71c57af2b33ea41151d2333517a42d81f09c18f9943c184"
+   },
+   "box_snapshot": "issue-111-v1",
+   "box_snapshot_sha256": "95d8807a2d100666a9823f7d9e7fa2a8b1ef80ce3045da492b2a3960eb9c3c28",
+   "close_cutoff_exclusive": "2012-06-22",
+   "control_conflicts_modeled": 0,
+   "coverage": {
+    "playoffs": {
+     "accepted_games": 81,
+     "expected_games": 84,
+     "rows": 12427,
+     "usable_rows": 12427
+    },
+    "regular": {
+     "accepted_games": 979,
+     "expected_games": 990,
+     "rows": 156703,
+     "usable_rows": 156703
+    }
+   },
+   "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "hard_checks": 26,
+   "history_only": false,
+   "label": "2011-12",
+   "pilot_build": "issue-115-v2",
+   "pilot_manifest_sha256": "1f592a77aacc6e7924d95b897e7df042de887210cd66e0df894dbd4f07c7687e",
+   "pilot_snapshot": "issue-111-v1",
+   "pilot_snapshot_sha256": "95d8807a2d100666a9823f7d9e7fa2a8b1ef80ce3045da492b2a3960eb9c3c28",
+   "regular_diagnostics": {
+    "box_minutes_ms": {
+     "accepted_ms": 28411199999,
+     "all_ms": 28742999999
+    },
+    "box_minutes_retained": 0.9884563197996035,
+    "on_court_players": 478,
+    "players_with_250_each_side": 412,
+    "possessions": 182283,
+    "quarantined_games": [
+     [
+      "0021100132",
+      "2012-01",
+      "1610612755",
+      "1610612758",
+      "unsupported_reorder"
+     ],
+     [
+      "0021100311",
+      "2012-01",
+      "1610612752",
+      "1610612765",
+      "unsupported_reorder"
+     ],
+     [
+      "0021100562",
+      "2012-03",
+      "1610612757",
+      "1610612740",
+      "parser_error"
+     ],
+     [
+      "0021100618",
+      "2012-03",
+      "1610612753",
+      "1610612748",
+      "parser_error"
+     ],
+     [
+      "0021100621",
+      "2012-03",
+      "1610612763",
+      "1610612747",
+      "unsupported_reorder"
+     ],
+     [
+      "0021100664",
+      "2012-03",
+      "1610612763",
+      "1610612764",
+      "parser_error"
+     ],
+     [
+      "0021100685",
+      "2012-03",
+      "1610612753",
+      "1610612756",
+      "unsupported_reorder"
+     ],
+     [
+      "0021100772",
+      "2012-03",
+      "1610612765",
+      "1610612766",
+      "v3_period_score_mismatch"
+     ],
+     [
+      "0021100897",
+      "2012-04",
+      "1610612765",
+      "1610612741",
+      "unsupported_reorder"
+     ],
+     [
+      "0021100945",
+      "2012-04",
+      "1610612748",
+      "1610612764",
+      "unsupported_reorder"
+     ],
+     [
+      "0021100948",
+      "2012-04",
+      "1610612745",
+      "1610612744",
+      "shooter_outside_lineup"
+     ]
+    ],
+    "quarantines_by_month": {
+     "2012-01": 2,
+     "2012-03": 6,
+     "2012-04": 3
+    },
+    "quarantines_by_reason": {
+     "parser_error": 3,
+     "shooter_outside_lineup": 1,
+     "unsupported_reorder": 6,
+     "v3_period_score_mismatch": 1
+    },
+    "teams_with_quarantine": 16,
+    "unresolved_possessions": 59,
+    "unresolved_share": 0.0003236725311740535
+   },
+   "regular_usable_rows": 156703,
+   "row_artifact_sha256": {
+    "game_reconciliation.parquet": "08a82211dbfe05d85ec05592c1942fedb9eeb0c725cf57aa92e9270a19213851",
+    "model_row.parquet": "87ccd268a881e7a7e865c6dcefbea865d05a1fb3a6d9a71bfdd32207663862ed",
+    "possession_disposition.parquet": "24b071e4f1e239dc65d50dd9b351dcd9dc9eb69144d579e3a5bb8f33e625b5cb",
+    "score_reconciliation.parquet": "1ade53043222eb682d9d2044168050fdc0c46cc29664deca2664297b99b29110"
+   },
+   "row_build_id": "b41ca8f3a1cc5c5ad938f891648d7d14c552826a18467306ed36b826923a17ba",
+   "row_manifest_sha256": "92b929d6f2d5fbe95d405e0f2d06bf57889db11dc268487af3232631adc19f18",
+   "row_set": "issue-162-rows-v1",
+   "season_types": [
+    "regular"
+   ],
+   "timing_audit": {
+    "event_and_allocation_scores_disagree": 0,
+    "own_points_sequenced_after_end": 0,
+    "own_points_sequenced_before_start": 0,
+    "possessions_without_prior_event": 1059,
+    "prior_clock_after_first_event": 0,
+    "prior_clock_before_period_start_clamped": 0
+   },
+   "usable_rows": 169130,
+   "year": 2011
+  },
+  {
+   "box_artifact_sha256": {
+    "player_game_logs.parquet": "988bfdf665893ea87aa7d72af02373255ae9af1b414870bda799ba5d539b9673",
+    "team_game_logs.parquet": "068d32966fde965a7efd33e318727106d17828e8537e88a164f305450880c1f4"
+   },
+   "box_snapshot": "issue-98-v1",
+   "box_snapshot_sha256": "bdb502a3d09aa28b25c06d2dee29312cb60fe18cb4986e1d5126f351174de1fa",
+   "close_cutoff_exclusive": "2014-06-16",
+   "control_conflicts_modeled": 0,
+   "coverage": {
+    "playoffs": {
+     "accepted_games": 86,
+     "expected_games": 89,
+     "rows": 13417,
+     "usable_rows": 13417
+    },
+    "regular": {
+     "accepted_games": 1218,
+     "expected_games": 1230,
+     "rows": 200672,
+     "usable_rows": 200672
+    }
+   },
+   "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "hard_checks": 26,
+   "history_only": false,
+   "label": "2013-14",
+   "pilot_build": "issue-115-v2",
+   "pilot_manifest_sha256": "63c69ed6ecabe1fac4e660eb70ef9da815e30471e7031d2fb7e58ab31ead7620",
+   "pilot_snapshot": "issue-98-v1",
+   "pilot_snapshot_sha256": "bdb502a3d09aa28b25c06d2dee29312cb60fe18cb4986e1d5126f351174de1fa",
+   "regular_diagnostics": {
+    "box_minutes_ms": {
+     "accepted_ms": 35363390999,
+     "all_ms": 35711990999
+    },
+    "box_minutes_retained": 0.9902385728087792,
+    "on_court_players": 482,
+    "players_with_250_each_side": 422,
+    "possessions": 233111,
+    "quarantined_games": [
+     [
+      "0021300225",
+      "2013-11",
+      "1610612742",
+      "1610612744",
+      "unresolved_event_order"
+     ],
+     [
+      "0021300232",
+      "2013-11",
+      "1610612738",
+      "1610612739",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0021300278",
+      "2013-12",
+      "1610612763",
+      "1610612746",
+      "unsupported_reorder"
+     ],
+     [
+      "0021300293",
+      "2013-12",
+      "1610612763",
+      "1610612744",
+      "unsupported_reorder"
+     ],
+     [
+      "0021300324",
+      "2013-12",
+      "1610612752",
+      "1610612741",
+      "unsupported_reorder"
+     ],
+     [
+      "0021300330",
+      "2013-12",
+      "1610612753",
+      "1610612739",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0021300457",
+      "2013-12",
+      "1610612743",
+      "1610612748",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0021300699",
+      "2014-02",
+      "1610612737",
+      "1610612750",
+      "player_plus_minus_mismatch"
+     ],
+     [
+      "0021300746",
+      "2014-02",
+      "1610612742",
+      "1610612762",
+      "unsupported_reorder"
+     ],
+     [
+      "0021300787",
+      "2014-02",
+      "1610612762",
+      "1610612755",
+      "unknown_possession_offense"
+     ],
+     [
+      "0021301006",
+      "2014-03",
+      "1610612758",
+      "1610612764",
+      "v3_box_final_mismatch"
+     ],
+     [
+      "0021301129",
+      "2014-04",
+      "1610612763",
+      "1610612743",
+      "parser_error"
+     ]
+    ],
+    "quarantines_by_month": {
+     "2013-11": 2,
+     "2013-12": 5,
+     "2014-02": 3,
+     "2014-03": 1,
+     "2014-04": 1
+    },
+    "quarantines_by_reason": {
+     "parser_error": 1,
+     "player_plus_minus_mismatch": 4,
+     "unknown_possession_offense": 1,
+     "unresolved_event_order": 1,
+     "unsupported_reorder": 4,
+     "v3_box_final_mismatch": 1
+    },
+    "teams_with_quarantine": 17,
+    "unresolved_possessions": 64,
+    "unresolved_share": 0.0002745473186593511
+   },
+   "regular_usable_rows": 200672,
+   "row_artifact_sha256": {
+    "game_reconciliation.parquet": "f69d29f18084c0457ef84b7cdb0a3bea6b8b364dddfb9c88084c5ce7a405ae6d",
+    "model_row.parquet": "8ae79c3c359286e8794c833cbc54fc0a029e2aad8ed8d755bd491fcdd338b384",
+    "possession_disposition.parquet": "48613801c582a82681a1558557c8a09e2dc335a83f635ac3040ee1be5d3a11f0",
+    "score_reconciliation.parquet": "6807ea6b4a187cf1da577ce825349e21ff775ac4277b766cedf3d9eaf2f20161"
+   },
+   "row_build_id": "eee99b9530aec1472a7e3e3eda6c8dec5cadde25de4faebc96e91653b2ba4c8e",
+   "row_manifest_sha256": "4fb4126ff6aa121793110c44ac3f74d25b7618a54000459e2c57cdce47fb27d1",
+   "row_set": "issue-162-rows-v1",
+   "season_types": [
+    "regular"
+   ],
+   "timing_audit": {
+    "event_and_allocation_scores_disagree": 0,
+    "own_points_sequenced_after_end": 0,
+    "own_points_sequenced_before_start": 0,
+    "possessions_without_prior_event": 1304,
+    "prior_clock_after_first_event": 0,
+    "prior_clock_before_period_start_clamped": 0
+   },
+   "usable_rows": 214089,
+   "year": 2013
+  }
+ ]
+}
