@@ -68,7 +68,7 @@ For each season type, into new directories, from the registration commit:
 2. `pilot build --event-source v3`, conditional, with default flags as in revision 2, as build `issue-133-r3-v1`.
 3. `pilot check` on that build.
 4. `rapm_rows` in the canonical variant, conditional, as row set `issue-133-r3-v1-rows`.
-5. `scripts/season_quality.py --run-checks` on the build.
+5. `scripts/season_quality.py --run-checks --conditional-v3` on the build.
 6. `scripts/v3_semantic_flopping.py` on the build and the 2025 V3 archive.
 7. `scripts/v3_corroboration.py` on the build, the row set and the pinned corroboration files.
 8. `scripts/v3_r3_verdict.py`, which encodes the limits. Its verdict is the result. Where this table and the script differ, the script decides, and the difference is reported.
