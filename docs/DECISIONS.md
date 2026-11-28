@@ -673,3 +673,48 @@ V2 remains the event source of record.
 - **Evidence:** The registered 2023–25 regular-season comparison against raw-box EI yielded −0.561 MSE [−1.520, +0.331] across 418,479 possessions. The interval crossed zero. The descriptive comparison against applied Skills yielded −0.939 [−1.362, −0.505]. The offense K0 diagnostic passed the registered comparison to Zero and One-stat. The defense diagnostic did not meet that rule.
 - **Scope:** The experiment uses already examined seasons with retrospective source captures. The Skills-trained fit remains a research artifact. Production or prospective model changes require their own registration.
 - **Links:** [Results](research/skills-spm-retraining.md), [Protocol](research/skills-spm-retraining-protocol.md), [#148](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/148), ADR-0037
+
+## ADR-0044 — Tiered evidence policy and semantic validation for V2-free sources
+
+- **Date:** 2026-11-28
+- **Status:** Accepted (maintainer decision on #133). The validation protocol it calls for is registered separately. It must be independently reviewed before it is frozen, and it must pass before any adoption.
+- **Evidence class:** Original (policy). The basis is Inferred from the #160 audit and the two failed #133 runs.
+- **Decision:**
+  - **Correctness standard.** Validate V2-free event paths for basketball-semantic correctness, not for exact agreement with legacy V2 parser classes. The revision-2 L8 disagreement is an example. V2 codes flopping as foul action 32, which pbpstats leaves unclassified. That is a limitation of the legacy parser, not evidence of incorrect semantics. A new protocol evaluates the documented NBA rule, score allocation, possession retention and lineup effects explicitly.
+  - **Evidence tiers.** Each game or possession set carries one tier:
+    - **T1, independently verified.** Corroborated by a source with independently established event capture.
+    - **T2, reconciled and corroborated.** Every hard check passes, and separate implementations agree even though they share upstream NBA lineage, for example Bill Mill's V3 reconstruction and Bentes's CDN-derived tables.
+    - **T3, insufficiently verified.** Hard checks pass, but corroboration is missing or too weak to meet the registered requirements.
+    - **T4, failed.** Any hard check fails.
+  - **Quarantine.** Ambiguous or contradictory observations are quarantined in every tier.
+  - **Hard requirements.** Every tier keeps the hard requirements unchanged: final and period scores, player minutes, plus-minus, lineup identity, possession boundaries, offense ownership, and #138's negative controls.
+  - **Full-game reference no longer required.** A completely independently observed full-game event stream is not a prerequisite for *conditional research* use. If the registered protocol passes, the path may be adopted into a separately versioned conditional research pipeline. The protocol states which tiers that pipeline admits.
+  - **Canonical promotion.** Requires independent review and demonstrated compatibility with the canonical V2 builds.
+- **Unchanged:**
+  - ADR-0033 and both failed #133 verdicts stand and are not reclassified.
+  - Previously examined data remain development evidence, including 2023–24 and 2024–25 for V3 paths.
+  - Quantitative limits are registered before any new evaluation cohort is opened.
+  - The box-only prospective shadow protocol (#44) is untouched.
+  - Free sources come first. Paid samples, such as BigDataBall, may be investigated, but any purchase needs separate approval with its cost.
+- **Links:** [#133](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/133), [#160 audit](research/machine-only-possession-source-audit.md), ADR-0022, ADR-0033, ADR-0034
+
+## ADR-0045 — Regular-season-only training sensitivity for near-threshold seasons
+
+- **Date:** 2026-11-28
+- **Status:** Accepted (maintainer decision on #162). Experimental cohort only.
+- **Decision:**
+  - **What is approved.** A separately registered experimental training cohort may include the fully reconciled regular-season games of the four near-threshold seasons and exclude their playoff data.
+  - **Requirements.** The existing regular-season coverage and correctness requirements still apply. Missingness and player exposure are assessed, and the cohort is compared against matched frozen references.
+  - **2002–03.** Restricted to the longer RAPM history where appropriate.
+- **Unchanged:**
+  - Canonical season eligibility (ADR-0022) is not changed silently.
+  - Targeted recovery of missing playoff games may continue where useful, but it must not block the regular-season experiment.
+- **Links:** [#162](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/162), [#161 cohort](research/expanded-rapm-cohort.md), [playoff audit](research/historical-playoff-recovery-audit.md)
+
+## ADR-0046 — Durable replay tags for squash-merged experiment commits
+
+- **Date:** 2026-11-28
+- **Status:** Accepted (maintainer direction).
+- **Decision:** Any backticked commit hash in `docs/` that resolves in this repository but is not reachable from `main` gets a `replay/<12-hex>` tag on the remote. This matters because archived receipts and run manifests bind exact commits; the #182 scorer, for example, binds its `head_commit`. `scripts/replay_tags.py --create` finds those commits and creates local tags. Pushing them is a separate step: `git push origin 'refs/tags/replay/*'`. 75 tags were pushed on 2026-11-28. Rerun both after each squash merge that cites new commits.
+- **Consequence:** A feature branch can be deleted once every commit cited from it is tagged. The script does not cover commits cited without backticks, or commits from other clones that were never pushed. The archived #148 run commit `8fe3528` is one such commit; its tree is preserved as `a8c6f16`.
+- **Links:** [#171 audit note 1](research/data-quality-v2-audit.md#non-blocking-notes)
