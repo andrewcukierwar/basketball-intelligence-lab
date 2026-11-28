@@ -124,7 +124,15 @@ def check(build: Path, archives: list[Path]) -> dict[str, Any]:
             row[0]
             for row in connection.execute("select distinct game_id from possession").fetchall()
         }
-        rows = connection.execute(CHECK_SQL).fetchall()
+        # Only accepted games count: a flop is checked, and must be matched, there.
+        rows = [row for row in connection.execute(CHECK_SQL).fetchall() if row[0] in accepted]
+        matched = {
+            (str(game), str(number))
+            for game, number in connection.execute(
+                "select distinct e.game_id, e.source_event_id from event e "
+                "join keys k on k.game_id = e.game_id and k.number = e.source_event_id"
+            ).fetchall()
+        }
     failures: Counter[str] = Counter()
     classes: Counter[str] = Counter()
     examples: dict[str, list[str]] = {}
@@ -157,11 +165,15 @@ def check(build: Path, archives: list[Path]) -> dict[str, Any]:
             if not passed:
                 failures[name] += 1
                 examples.setdefault(name, []).append(f"{game}:{seq}")
-    in_accepted = sum(game in accepted for game, _ in keys)
+    in_accepted = [key for key in keys if key[0] in accepted]
+    unmatched = [
+        f"{game}:{number}" for game, number in in_accepted if (game, number) not in matched
+    ]
     return {
         "v3_flopping_actions": len(keys),
-        "in_accepted_games": in_accepted,
+        "in_accepted_games": len(in_accepted),
         "matched_events": len(rows),
+        "unmatched_in_accepted": unmatched,
         "classes": dict(classes),
         "failures": dict(failures),
         "examples": {name: values[:10] for name, values in examples.items()},

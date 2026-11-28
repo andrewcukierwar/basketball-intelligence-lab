@@ -97,8 +97,8 @@ def verdict(
     results["R3"]["pass"] = (
         results["R3"]["control_conflicts"] >= 0 and results["R3"]["share"] <= MAX_CONTROL_CONFLICTS
     )
-    results["R4"]["unmatched"] = flopping["in_accepted_games"] - flopping["matched_events"]
-    results["R4"]["pass"] = not flopping["failures"] and results["R4"]["unmatched"] == 0
+    results["R4"]["unmatched"] = flopping["unmatched_in_accepted"]
+    results["R4"]["pass"] = not flopping["failures"] and not flopping["unmatched_in_accepted"]
     results["R5"]["pass"] = (
         results["R5"]["compared_share"] >= MIN_C1_COMPARED
         and (c1.get("agreement") or 0.0) >= MIN_C1_AGREEMENT
