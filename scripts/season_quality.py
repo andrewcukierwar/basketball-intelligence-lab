@@ -43,6 +43,11 @@ def main() -> None:
         action="store_true",
         help="Also run the hard correctness checks (pilot check) on each build",
     )
+    parser.add_argument(
+        "--conditional-v3",
+        action="store_true",
+        help="ADR-0044 conditional research: pass the opt-in to the hard checks (2025-26 only)",
+    )
     args = parser.parse_args()
     summary = run(
         [(Path(build), Path(snapshot)) for build, snapshot in args.build],
@@ -52,6 +57,7 @@ def main() -> None:
         replicates=args.bootstrap,
         primary_years=args.primary_years,
         run_checks=args.run_checks,
+        conditional=args.conditional_v3,
     )
     for row in summary["classification"]:
         print(
