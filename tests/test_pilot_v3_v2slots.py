@@ -24,9 +24,9 @@ from test_pilot_v3_events import (
     v3,
 )
 
-from bil.data.pilot_inputs import GameIssue
+from bil.data.pilot_inputs import GameIssue, RawEvent
 from bil.data.pilot_v3_events import V2_HEADERS, Action, rebuild_game
-from bil.data.pilot_v3_v2slots import live_from_v2, v2slots_games
+from bil.data.pilot_v3_v2slots import live_from_v2, slot_mismatch, v2slots_games
 
 
 def v2(
@@ -66,6 +66,14 @@ V2_ROWS = [
     v2(17, 8, A1, A3, clock="10:58"),
 ]
 
+# The game's other slot-bearing events: V2 rows with no secondary player, as V2 writes them.
+COMPLETE_ROWS = [
+    *V2_ROWS,
+    v2(7, 2),
+    v2(10, 5),
+    *(v2(number, 1) for number in range(30, 38)),
+]
+
 
 def rows(game: list[Action], live: list[Action]) -> list[dict[str, str]]:
     events = rebuild_game("0022200001", game, live, (HOME, AWAY), HOME, ROSTER)
@@ -74,6 +82,7 @@ def rows(game: list[Action], live: list[Action]) -> list[dict[str, str]]:
 
 def test_v2_slots_reproduce_the_livedata_rebuild() -> None:
     assert rows(GAME, live_from_v2(V2_ROWS)) == rows(GAME, LIVE)
+    assert rows(GAME, live_from_v2(COMPLETE_ROWS)) == rows(GAME, LIVE)
 
 
 def test_mapping_by_event_type() -> None:
@@ -135,15 +144,18 @@ def test_missing_v2_event_and_missing_game(tmp_path: Path) -> None:
     with pytest.raises(GameIssue) as excinfo:
         rows(GAME, live_from_v2(unpaired))
     assert excinfo.value.code == "v3_substitution_unpaired"
-    # Without the other events the secondary slots are simply empty.
+    # rebuild_game alone would leave the secondary slots empty; slot_mismatch catches it.
     bare = rows(GAME, live_from_v2([v2(17, 8, A1, A3)]))
     assert {e["EVENTNUM"]: e["PLAYER2_ID"] for e in bare}["12"] == "0"
+    bare_events = [RawEvent(e, []) for e in bare]
+    assert slot_mismatch(bare_events, [v2(17, 8, A1, A3)]) is not None
+    assert slot_mismatch([RawEvent(e, []) for e in rows(GAME, LIVE)], COMPLETE_ROWS) is None
     v3_path = _archive(tmp_path / "nbastatsv3_2017.tar.xz", GAME)
     v2_path = tmp_path / "nbastats_2017.tar.xz"
     stream = io.StringIO()
     writer = csv.DictWriter(stream, fieldnames=list(V2_HEADERS))
     writer.writeheader()
-    for row in V2_ROWS:
+    for row in COMPLETE_ROWS:
         writer.writerow({**row, "GAME_ID": "22200001"})
     data = stream.getvalue().encode()
     with tarfile.open(v2_path, "w:xz") as archive:
@@ -154,6 +166,21 @@ def test_missing_v2_event_and_missing_game(tmp_path: Path) -> None:
     [(game_id, events)] = v2slots_games(v3_path, v2_path, boxes)
     assert game_id == "0022200001" and not isinstance(events, GameIssue)
     assert [e.fields for e in events] == rows(GAME, LIVE)
+    # A V2 row of another type at a slot-bearing event number quarantines the game.
+    retyped = tmp_path / "nbastats_retyped_2017.tar.xz"
+    stream = io.StringIO()
+    writer = csv.DictWriter(stream, fieldnames=list(V2_HEADERS))
+    writer.writeheader()
+    for row in COMPLETE_ROWS:
+        changed = {"EVENTMSGTYPE": "4"} if row["EVENTMSGTYPE"] == "1" else {}
+        writer.writerow({**row, **changed, "GAME_ID": "22200001"})
+    data = stream.getvalue().encode()
+    with tarfile.open(retyped, "w:xz") as archive:
+        member = tarfile.TarInfo("nbastats_2017.csv")
+        member.size = len(data)
+        archive.addfile(member, io.BytesIO(data))
+    [(_, wrong)] = v2slots_games(v3_path, retyped, boxes)
+    assert isinstance(wrong, GameIssue) and wrong.code == "v3_v2_mismatch"
     # A game absent from the V2 file quarantines.
     other = _archive(tmp_path / "nbastatsv3_2018.tar.xz", GAME, game_id="22200002")
     [(_, gone)] = v2slots_games(other, v2_path, {"0022200002": ((HOME, AWAY), HOME, ROSTER)})

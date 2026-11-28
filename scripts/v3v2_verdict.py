@@ -42,11 +42,11 @@ def possession_gap(build: Path, team_logs: Path) -> dict[str, Any]:
             t as (select lpad(cast(game_id as varchar), 10, '0') as game_id,
                          sum(poss) as p, count(poss) as k
                   from read_parquet(?) group by 1)
-            select coalesce(sum(b.n) filter (where t.k = 2), 0),
-                   coalesce(sum(t.p) filter (where t.k = 2), 0),
-                   count(*) filter (where t.k = 2),
-                   count(*) filter (where t.k is distinct from 2)
-            from b left join t using (game_id)
+            select coalesce(sum(b.n) filter (where t.k = 2 and b.n is not null), 0),
+                   coalesce(sum(t.p) filter (where t.k = 2 and b.n is not null), 0),
+                   count(*) filter (where t.k = 2 and b.n is not null),
+                   count(*) filter (where t.k is distinct from 2 or b.n is null)
+            from acc left join b using (game_id) left join t using (game_id)
             """,
             [str(build / "game_review.parquet"), str(build / "possession.parquet"), str(team_logs)],
         ).fetchall()[0]
@@ -55,9 +55,9 @@ def possession_gap(build: Path, team_logs: Path) -> dict[str, Any]:
         "build_possessions": int(built),
         "nba_team_poss": int(nba),
         "games": int(games),
-        "games_without_two_team_poss": int(unmatched),
+        "games_unmatched": int(unmatched),
         "gap": gap,
-        # A game without both team estimates fails the limit rather than leaving the sum.
+        # An accepted game without possessions or both team estimates fails the limit.
         "pass": gap is not None and abs(gap) <= MAX_POSSESSION_GAP and unmatched == 0,
     }
 

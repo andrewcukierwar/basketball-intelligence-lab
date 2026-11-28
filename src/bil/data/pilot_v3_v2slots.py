@@ -8,6 +8,12 @@ synthesizes those liveData actions from the game's V2 rows, joined by EVENTNUM. 
 ``rebuild_game`` consumes the synthetic actions unchanged, so the two sources differ only in
 where the secondary players come from.
 
+A V2 row is trusted only where it demonstrably describes the same event. Every rebuilt event
+whose type takes a V2 secondary slot (field goals, turnovers, fouls, substitutions, jump balls)
+must have a V2 row with the same event number, event type and period, or the game is
+quarantined as ``v3_v2_mismatch``. A missing or mismatched V2 row never leaves a slot silently
+empty.
+
 What V2 cannot supply: liveData names are left empty, so a substitution pairs with its
 incoming player by event number rather than by surname; liveData ``teamId`` of a jump ball
 (the recovering team) is read only when V2 PLAYER3 holds a team id. Everything else
@@ -118,6 +124,24 @@ def live_from_v2(rows: Sequence[Mapping[str, str]]) -> list[Action]:
     return live
 
 
+SLOT_TYPES = frozenset({1, 2, 5, 6, 8, 10})  # V2 event types whose secondary slots V2 supplies
+
+
+def slot_mismatch(events: Sequence[RawEvent], rows: Sequence[Mapping[str, str]]) -> int | None:
+    """The first slot-bearing rebuilt event without a V2 row of the same number, type and period."""
+    v2: dict[int, set[tuple[int, int]]] = defaultdict(set)
+    for row in rows:
+        v2[_int(row["EVENTNUM"])].add((_int(row["EVENTMSGTYPE"]), _int(row.get("PERIOD", ""))))
+    for event in events:
+        kind = _int(event.fields["EVENTMSGTYPE"])
+        if kind not in SLOT_TYPES:
+            continue
+        number = _int(event.fields["EVENTNUM"])
+        if (kind, _int(event.fields["PERIOD"])) not in v2.get(number, ()):
+            return number
+    return None
+
+
 def v2_rows(path: Path) -> dict[str, list[dict[str, str]]]:
     games: dict[str, list[dict[str, str]]] = defaultdict(list)
     for row in archive_rows(path):
@@ -141,11 +165,21 @@ def v2slots_games(
             yield game_id, GameIssue("v3_v2_missing", "The game has no V2 rows")
             continue
         try:
-            yield (
-                game_id,
-                rebuild_game(
-                    game_id, actions[game_id], live_from_v2(v2[game_id]), teams, home, roster
-                ),
+            events = rebuild_game(
+                game_id, actions[game_id], live_from_v2(v2[game_id]), teams, home, roster
             )
         except GameIssue as issue:
             yield game_id, issue
+            continue
+        number = slot_mismatch(events, v2[game_id])
+        if number is not None:
+            yield (
+                game_id,
+                GameIssue(
+                    "v3_v2_mismatch",
+                    "A slot-bearing V3 event has no V2 row of the same number, type and period",
+                    number,
+                ),
+            )
+            continue
+        yield game_id, events

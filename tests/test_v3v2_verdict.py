@@ -57,4 +57,18 @@ def test_gap_beyond_limit_or_missing_team_estimate_fails(tmp_path: Path) -> None
     assert far["gap"] == pytest.approx(400 / 420 - 1) and not far["pass"]
     (tmp_path / "b").mkdir()
     missing = v3v2.possession_gap(*_fixture(tmp_path / "b", [(21700001, 100), (21700001, 100)]))
-    assert missing["games_without_two_team_poss"] == 1 and not missing["pass"]
+    assert missing["games_unmatched"] == 1 and not missing["pass"]
+
+
+def test_accepted_game_without_possessions_fails(tmp_path: Path) -> None:
+    build, logs = _fixture(
+        tmp_path, [(21700001, 100), (21700001, 100), (21700002, 100), (21700002, 100)]
+    )
+    with duckdb.connect() as c:
+        c.execute(
+            f"copy (select * from '{build / 'possession.parquet'}' where game_id <> '0021700002')"
+            f" to '{tmp_path / 'p.parquet'}' (format parquet)"
+        )
+    (tmp_path / "p.parquet").replace(build / "possession.parquet")
+    result = v3v2.possession_gap(build, logs)
+    assert result["games_unmatched"] == 1 and not result["pass"]
