@@ -82,6 +82,7 @@ from bil.data.pilot_sources import (
 )
 from bil.data.pilot_starters import StarterChoice, choose_starters
 from bil.data.pilot_v3_events import EVENT_SOURCE_VERSION, rebuilt_games
+from bil.data.pilot_v3_v2slots import V2_SLOTS_VERSION, v2slots_games
 
 SUFFIXES = {"regular": "", "playoffs": "_po"}
 
@@ -784,6 +785,18 @@ def _season_games(
                 for game_id in wanted
             }
             stream = rebuilt_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes)
+        elif event_source == "v3v2":
+            # #163: V3 actions with secondary players from the game's V2 rows; no liveData needed.
+            parser_version = f"{PARSER_VERSION}+{V2_SLOTS_VERSION}"
+            boxes = {
+                game_id: (
+                    (games[game_id].home_id, games[game_id].away_id),
+                    games[game_id].home_id if games[game_id].home_designated else None,
+                    {player: box.team_id for player, box in players[game_id].items()},
+                )
+                for game_id in wanted
+            }
+            stream = v2slots_games(snapshot_dir / v3_name, snapshot_dir / raw_name, boxes)
         elif event_source == "v2":
             stream = event_games(snapshot_dir / raw_name)
         else:
@@ -963,6 +976,7 @@ def build_pilot(
                 if free_throw_miss_rule
                 else None
             )
+        source_version = {"v3": EVENT_SOURCE_VERSION, "v3v2": V2_SLOTS_VERSION}.get(event_source)
         manifest: dict[str, object] = {
             "schema_version": 1,
             "season_start_year": year,
@@ -970,9 +984,9 @@ def build_pilot(
             "code_commit": code_commit,
             "generated_at": when,
             "parser": PARSER_VERSION
-            if event_source == "v2"
-            else f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}",
-            **({"event_source": EVENT_SOURCE_VERSION} if event_source == "v3" else {}),
+            if source_version is None
+            else f"{PARSER_VERSION}+{source_version}",
+            **({"event_source": source_version} if source_version else {}),
             "duckdb_version": version("duckdb"),
             **({"order_repair": True} if order_repair else {}),
             **({"order_repair_v2": repair_log} if repair_log is not None else {}),
@@ -1043,9 +1057,10 @@ def main() -> None:
     )
     build.add_argument(
         "--event-source",
-        choices=("v2", "v3"),
+        choices=("v2", "v3", "v3v2"),
         default="v2",
-        help="v3: rebuild V2-schema events from V3 actions and liveData, never reading V2 (#133)",
+        help="v3: rebuild V2-schema events from V3 actions and liveData, never reading V2 (#133); "
+        "v3v2 (experimental): V3 actions with secondary players from V2 rows, no liveData (#163)",
     )
     build.add_argument(
         "--order-repair",
