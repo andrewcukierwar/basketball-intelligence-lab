@@ -84,6 +84,7 @@ from bil.data.pilot_sources import (
 )
 from bil.data.pilot_starters import StarterChoice, choose_starters
 from bil.data.pilot_v3_events import EVENT_SOURCE_VERSION, rebuilt_games
+from bil.data.pilot_v3_heave import FALLBACK_VERSION, HEAVE_VERSION, heave_games
 from bil.data.pilot_v3_native import V3_NATIVE_VERSION, native_games
 from bil.data.pilot_v3_v2slots import V2_SLOTS_VERSION, v2slots_games
 
@@ -412,6 +413,7 @@ def _build_game(
                         cross.offense or None,
                         report,
                         control_ownership,
+                        HEAVE_VERSION in parser_version,  # team_heaves (#191)
                     )
                 return Reconstruction(
                     result.events,
@@ -731,6 +733,10 @@ def _build_game(
     return rows
 
 
+# Sources that read no V2 rows, so a conditional season (ADR-0044) can use them.
+V3_ONLY_SOURCES = frozenset({"v3", "v3heave", "v3heavefb"})
+
+
 def _season_games(
     connection: duckdb.DuckDBPyConnection,
     snapshot_dir: Path,
@@ -749,8 +755,10 @@ def _season_games(
     conditional: bool = False,
 ) -> Iterator[Rows]:
     year = season_start_year
-    if is_conditional(year, conditional) and event_source != "v3":
-        raise ValueError(f"Conditional season {year} has no V2 events; use --event-source v3")
+    if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
+        raise ValueError(
+            f"Conditional season {year} has no V2 events; use --event-source v3 or v3heave"
+        )
     games, players = box_scores(connection, snapshot_dir, include_free_throws=free_throw_miss_rule)
     expected = chosen or set(games)
     if expected - games.keys():
@@ -803,6 +811,25 @@ def _season_games(
                 for game_id in wanted
             }
             stream = rebuilt_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes)
+        elif event_source in ("v3heave", "v3heavefb"):
+            # #191 (development): the v3 source with 2025–26 team heaves as team missed shots.
+            if live_name is None:
+                raise ValueError("The V3 event source needs the season's liveData archive")
+            raw_name = v3_name
+            fallback = event_source == "v3heavefb"
+            parser_version = (
+                f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}+"
+                f"{FALLBACK_VERSION if fallback else HEAVE_VERSION}"
+            )
+            boxes = {
+                game_id: (
+                    (games[game_id].home_id, games[game_id].away_id),
+                    games[game_id].home_id if games[game_id].home_designated else None,
+                    {player: box.team_id for player, box in players[game_id].items()},
+                )
+                for game_id in wanted
+            }
+            stream = heave_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes, fallback)
         elif event_source == "v3v2":
             # #163: V3 actions with secondary players from the game's V2 rows; no liveData needed.
             parser_version = f"{PARSER_VERSION}+{V2_SLOTS_VERSION}"
@@ -966,8 +993,10 @@ def build_pilot(
         raise ValueError("Record a full Git commit for the pilot build")
     snapshot = load_snapshot(snapshot_dir, conditional=conditional)
     year = snapshot["season_start_year"]
-    if is_conditional(year, conditional) and event_source != "v3":
-        raise ValueError(f"Conditional season {year} has no V2 events; use --event-source v3")
+    if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
+        raise ValueError(
+            f"Conditional season {year} has no V2 events; use --event-source v3 or v3heave"
+        )
     snapshot_hash = sha256_file(snapshot_dir / "snapshot.json")
     sources = {row["name"]: row for row in snapshot["artifacts"]}
     when = utc_now()
@@ -1016,6 +1045,8 @@ def build_pilot(
             "v3": EVENT_SOURCE_VERSION,
             "v3v2": V2_SLOTS_VERSION,
             "v3native": V3_NATIVE_VERSION,
+            "v3heave": f"{EVENT_SOURCE_VERSION}+{HEAVE_VERSION}",
+            "v3heavefb": f"{EVENT_SOURCE_VERSION}+{FALLBACK_VERSION}",
         }.get(event_source)
         manifest: dict[str, object] = {
             "schema_version": 1,
@@ -1102,11 +1133,13 @@ def main() -> None:
     )
     build.add_argument(
         "--event-source",
-        choices=("v2", "v3", "v3v2", "v3native"),
+        choices=("v2", "v3", "v3v2", "v3native", "v3heave", "v3heavefb"),
         default="v2",
         help="v3: rebuild V2-schema events from V3 actions and liveData, never reading V2 (#133); "
         "v3v2 (experimental): V3 actions with secondary players from V2 rows, no liveData (#163); "
-        "v3native (development): secondary players resolved from V3 text alone (#191)",
+        "v3native (development): secondary players resolved from V3 text alone (#191); "
+        "v3heave (development): v3 with 2025-26 team heaves as team missed shots (#191); "
+        "v3heavefb (development): v3heave, with v3native slots for games without liveData",
     )
     build.add_argument(
         "--order-repair",
