@@ -53,7 +53,8 @@ def test_unregistered_cohort_and_digest_drift_refuse(tmp_path: Path) -> None:
 
 
 def test_registration_is_pinned_and_consistent() -> None:
-    path = regular_inputs.REGISTRATION
+    # Resolve from the checkout: CI installs the package non-editably, so REPO_ROOT differs.
+    path = Path(__file__).resolve().parents[1] / "docs/research/regular-season-sensitivity-v1.json"
     assert regular_inputs.sha256_file(path) == REGISTRATION_SHA256
     manifest = json.loads(path.read_text(encoding="utf-8"))
     seasons = {record["year"]: record for record in manifest["seasons"]}
