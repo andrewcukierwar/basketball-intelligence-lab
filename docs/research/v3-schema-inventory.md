@@ -9,12 +9,13 @@
   - every `(actionType, subType)` pair, with row, primary-row and game counts;
   - for V3, the frozen revision-2 coding of each primary pair (`v3-live-events-2`): exact, rule, shot fallback, description fallback or unmapped;
   - per action type, the share of rows whose fields are filled. Empty, `0`, `NA` and `[]` count as unfilled.
+  - for V3, the number of action-number groups with no typed row, which `rebuild_game` rejects. This field was added after review, so inventory v1 predates it.
 - **Inputs.** There are 62 pinned shufinskiy archives (revision `46488f0`), one copy per file name from the existing private snapshots:
   - V3 `nbastatsv3[_po]_YYYY` for 2001–02 through 2025–26 (50 files);
   - liveData `cdnnba[_po]_YYYY` for 2020–21 through 2025–26 (12 files).
 
   Each archive's SHA-256 is recorded in the private output `data/interim/schema-inventory/inventory-v1.json` (SHA-256 `714c7fd3c8bbe180c9f4beb5be110698f88ef7b07643fc30d5251958b7986ce0`).
-- **Exposure.** Every season inventoried was already exposed by earlier builds or audits, so vocabulary counts and field fill for 2001–2026 are now exposed as well. No 2026–27 data was captured or read. That season stays the unexposed cohort for semantic and reconstruction validation of revision 4.
+- **Exposure.** Every season inventoried was already used by earlier private builds or audits, as the snapshot names show (#25, #52, #90, #96–#98, #105, #111, #133 r3, batch 4). Vocabulary counts and field fill for 2001–2026 are now exposed as well. No 2026–27 data was captured or read. That season stays the unexposed cohort for semantic and reconstruction validation of revision 4.
 
 ## Schema changes
 
@@ -44,7 +45,7 @@
 
 ## Vocabulary gaps under the frozen revision-2 coding
 
-These are primary pairs coded `unmapped`, so each one quarantines its game. Max games is the largest number of games affected in any one season file.
+These are primary pairs coded `unmapped`, so each one quarantines its game. Primary rows add the regular-season and playoff files together. Max games is the largest number of games affected in any one file.
 
 | Pair | Seasons | Primary rows | Max games |
 | --- | --- | ---: | ---: |

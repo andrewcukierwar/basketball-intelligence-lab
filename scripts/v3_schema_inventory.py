@@ -74,6 +74,15 @@ def inventory(path: Path) -> dict[str, Any]:
             order = float(row.get("actionId") or 0)
             if key not in primary or order < primary[key][0]:
                 primary[key] = (order, pair, row.get("description") or "")
+    # Groups whose rows are all untyped (rebuild_game raises v3_action_without_type) are counted.
+    numbered = (
+        {
+            (nba_game_id(row["gameId"]), str(int(float(row["actionNumber"]))))
+            for row in archive_rows(path)
+        }
+        if source == "nbastatsv3"
+        else set()
+    )
     primary_pairs: Counter[tuple[str, str]] = Counter()
     coding: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
     primary_games: dict[tuple[str, str], set[str]] = defaultdict(set)
@@ -90,6 +99,7 @@ def inventory(path: Path) -> dict[str, Any]:
         "games": len(all_games),
         "rows": sum(pairs.values()),
         "columns": columns,
+        **({"untyped_groups": len(numbered - set(primary))} if source == "nbastatsv3" else {}),
         "pairs": [
             {
                 "action_type": pair[0],
