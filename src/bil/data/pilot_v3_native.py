@@ -158,6 +158,8 @@ def live_from_v3(
             if match is None:
                 raise GameIssue("v3_native_unresolved", "Unreadable V3 jump ball", number)
             # The V3 actor is the first jumper; the other is on the opposing team.
+            if names.team_of.get(person) != team:
+                raise GameIssue("v3_native_unresolved", "V3 jump ball without a jumper", number)
             others = [t for t in names.teams if t != team]
             won = person
             lost = names.resolve(match[2], others, number)
@@ -178,6 +180,8 @@ def live_from_v3(
                 raise GameIssue("v3_native_unresolved", "Unreadable V3 double foul", number)
             pair = [FOUL_COUNT.sub("", n).strip() for n in match[1].split(",")]
             ids = [names.resolve(n, names.teams, number) for n in pair]
+            if len(ids) != 2 or ids[0] == ids[1]:
+                raise GameIssue("v3_native_unresolved", "V3 double foul names no pair", number)
             add(action, "v3slot", "", personIdsFilter=f"[{', '.join(map(str, ids))}]", **base)
     return live
 

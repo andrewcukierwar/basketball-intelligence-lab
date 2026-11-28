@@ -774,6 +774,10 @@ def _season_games(
         datanba_name = (
             f"datanba{suffix}_{year}.tar.xz" if has_datanba(year, conditional=conditional) else None
         )
+        if event_source == "v3native":
+            # #191 (development): the build reads neither V2 nor liveData, so the games it
+            # accepts show what a game without liveData would get (stratum no_livedata).
+            raw_name, live_name = v3_name, None
         shots = shot_rows(snapshot_dir / shot_name)
         reference_games = v3_games(snapshot_dir / v3_name)
         feeds = cross_feeds(
