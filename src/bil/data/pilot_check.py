@@ -282,6 +282,7 @@ def _same_offense_violations(
 # exempt such rows from shooters_on_court only when the pinned V3 archive records the event
 # as a team heave; the companion check counts team-actor shots that it does not.
 HEAVE_MARKER = "v3-heave-1"
+V3_HEAVE = ("Heave", "Team Field Goal Attempt")  # stated here, not imported from the adapter
 TEAM_ATTEMPT = """x.player_id is null and exists (
           select 1 from event e where e.game_id = x.game_id and e.seq = x.seq
             and e.kind = 'shot' and e.team_id = x.raw_actor_id
@@ -308,7 +309,7 @@ def _v3_heaves(connection: duckdb.DuckDBPyConnection, snapshot: Path, year: int)
     for suffix in ("", "_po"):
         path = snapshot / f"nbastatsv3{suffix}_{year}.tar.xz"
         for row in archive_rows(path) if path.exists() else ():
-            if (row["actionType"], row["subType"]) == ("Heave", "Team Field Goal Attempt"):
+            if (row["actionType"].strip(), row["subType"].strip()) == V3_HEAVE:
                 found.add((nba_game_id(row["gameId"]), str(int(float(row["actionNumber"])))))
     connection.execute("create table v3_heave (game_id varchar, event_id varchar)")
     if found:

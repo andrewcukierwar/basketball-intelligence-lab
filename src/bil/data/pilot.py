@@ -757,7 +757,7 @@ def _season_games(
     year = season_start_year
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
         raise ValueError(
-            f"Conditional season {year} has no V2 events; use --event-source v3 or v3heave"
+            f"Conditional season {year} has no V2 events; use --event-source v3, v3heave or v3heavefb"
         )
     games, players = box_scores(connection, snapshot_dir, include_free_throws=free_throw_miss_rule)
     expected = chosen or set(games)
@@ -995,7 +995,7 @@ def build_pilot(
     year = snapshot["season_start_year"]
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
         raise ValueError(
-            f"Conditional season {year} has no V2 events; use --event-source v3 or v3heave"
+            f"Conditional season {year} has no V2 events; use --event-source v3, v3heave or v3heavefb"
         )
     snapshot_hash = sha256_file(snapshot_dir / "snapshot.json")
     sources = {row["name"]: row for row in snapshot["artifacts"]}

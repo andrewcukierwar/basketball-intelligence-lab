@@ -53,3 +53,25 @@ def test_unnamed_or_unknown_heave_team_quarantines() -> None:
 
 def test_games_without_heaves_are_unchanged() -> None:
     assert map_heaves(GAME, TEAMS) == list(GAME)
+
+
+def test_check_counts_team_attempts_that_are_not_v3_heaves() -> None:
+    import duckdb
+
+    from bil.data.pilot_check import TEAM_ATTEMPTS_SQL
+
+    with duckdb.connect() as c:
+        c.execute(
+            "create table event as select * from (values "
+            "('g', 1, 'shot', '10', 0, 0, '90'), ('g', 2, 'shot', '10', 0, 0, '91'), "
+            "('g', 3, 'shot', '10', 0, 2, '92')) "
+            "t(game_id, seq, kind, team_id, home_delta, away_delta, source_event_id)"
+        )
+        c.execute(
+            "create table event_actor as select * from (values "
+            "('g', 1, 'shooter', null, '10'), ('g', 2, 'shooter', null, '10'), "
+            "('g', 3, 'shooter', '7', '7')) t(game_id, seq, role, player_id, raw_actor_id)"
+        )
+        c.execute("create table v3_heave as select 'g' game_id, '90' event_id")
+        # seq 1 is a recorded V3 heave; seq 2 is a team attempt V3 does not record as one.
+        assert c.execute(TEAM_ATTEMPTS_SQL).fetchone() == (1,)
