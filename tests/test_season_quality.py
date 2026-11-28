@@ -134,9 +134,18 @@ def test_unoriented_game_takes_teams_and_margin_from_the_box_log(tmp_path: Path)
     reference = sq.load_season(*build_season(tmp_path / "ref", 2025, repeats=1)).games
     assert games.margin[row] == reference.margin[row] == 100 + 4 % 3 - 98
     assert {games.home[row], games.away[row]} == {reference.home[row], reference.away[row]}
-    sq.quarantine_missingness(sq.load_season(build, snap), 1, 100)
+    cells, _tests, _causes = sq.quarantine_missingness(sq.load_season(build, snap), 1, 100)
+    assert {c["dimension"] for c in cells} >= {"team", "final_margin"}
     with pytest.raises(ValueError, match="no teams or final margin"):
         sq.load_season(build, None)
+    # A snapshot whose box log lacks the game is no fallback either.
+    box = snap / "player_game_logs.parquet"
+    duckdb.execute(
+        f"copy (select * from '{box}' where game_id <> 22500004) to '{snap / 'b.parquet'}'"
+    )
+    (snap / "b.parquet").replace(box)
+    with pytest.raises(ValueError, match="no teams or final margin"):
+        sq.load_season(build, snap)
 
 
 def test_margin_band_and_flag_rule() -> None:

@@ -155,13 +155,18 @@ def load_season(build: Path, snapshot: Path | None) -> Season:
                      max(points) - min(points) as margin
               from (select game_id, team_id, sum(pts) as points from box group by all)
               group by 1 having count(*) = 2 and count(points) = 2)
+            -- All four game fields come from one source; unoriented teams are in ID order,
+            -- which team membership treats symmetrically.
             select g.game_id, g.season_type, strftime(g.game_date, '%Y-%m'),
-                   coalesce(g.home_team_id, t.team_a), coalesce(g.away_team_id, t.team_b),
-                   coalesce(abs(g.home_final - g.away_final), t.margin), r.accepted,
+                   if(o.oriented, g.home_team_id, t.team_a),
+                   if(o.oriented, g.away_team_id, t.team_b),
+                   if(o.oriented, abs(g.home_final - g.away_final), t.margin), r.accepted,
                    coalesce(r.reason, ''), r.strata, coalesce(b.minutes, 0.0),
                    coalesce(b.est_possessions, 0.0)
             from game g join game_review r using (game_id) left join b using (game_id)
-              left join t using (game_id)
+              left join t using (game_id),
+              lateral (select g.home_team_id is not null and g.away_team_id is not null
+                       and g.home_final is not null and g.away_final is not null as oriented) o
             order by g.game_id
             """
         ).fetchall()
