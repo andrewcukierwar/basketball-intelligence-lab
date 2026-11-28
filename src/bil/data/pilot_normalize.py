@@ -408,6 +408,7 @@ def score_and_events(
     control_ownership: bool = False,
     control_conflicts: set[int] | None = None,
     score_conflicts: set[int] | None = None,
+    team_heaves: bool = False,
 ) -> tuple[list[Row], list[Row], list[Row], Counter[int], set[int], list[CreditChoice]]:
     teams = game.home_id, game.away_id
     if control_conflicts is None:
@@ -447,8 +448,18 @@ def score_and_events(
         fields = row.fields
         team = getattr(event, "team_id", None)
         shooter = getattr(event, "player1_id", None)
+        # A 2025–26 team heave (#191, v3-heave-1) is a missed field goal by a team actor
+        # (PERSON1TYPE 2 or 3), so it has no shooter to place on court. Only that source
+        # passes team_heaves; every other build keeps the check unchanged.
+        team_attempt = (
+            team_heaves
+            and event.event_type == 2
+            and not shooter
+            and fields.get("PERSON1TYPE") in ("2", "3")
+        )
         if event.event_type in (1, 2, 3) and (
-            team not in teams or shooter not in item.lineups[teams.index(team)]
+            team not in teams
+            or (not team_attempt and shooter not in item.lineups[teams.index(team)])
         ):
             raise GameIssue(
                 "shooter_outside_lineup",
@@ -696,6 +707,7 @@ def normalize_game(
     offense_evidence: dict[int, int] | None = None,
     report: dict[str, int] | None = None,
     control_ownership: bool = False,
+    team_heaves: bool = False,
 ) -> Rows:
     """Normalize one game's parsed stream into the canonical pilot tables.
 
@@ -733,6 +745,7 @@ def normalize_game(
             control_ownership,
             control_conflicts,
             score_conflicts,
+            team_heaves,
         )
         if not conflicts:
             break
