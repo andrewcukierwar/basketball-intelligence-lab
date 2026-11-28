@@ -687,7 +687,7 @@ V2 remains the event source of record.
     - **T3, insufficiently verified.** Hard checks pass, but corroboration is missing or too weak to meet the registered requirements.
     - **T4, failed.** Any hard check fails.
   - **Quarantine.** Ambiguous or contradictory observations are quarantined in every tier.
-  - **Hard requirements.** Every tier keeps the hard requirements unchanged: final and period scores, player minutes, plus-minus, lineup identity, possession boundaries, offense ownership, and #138's negative controls. Ambiguous or contradictory observations are quarantined.
+  - **Hard requirements.** Every tier keeps the hard requirements unchanged: final and period scores, player minutes, plus-minus, lineup identity, possession boundaries, offense ownership, and #138's negative controls.
   - **Full-game reference no longer required.** A completely independently observed full-game event stream is not a prerequisite for *conditional research* use. If the registered protocol passes, the path may be adopted into a separately versioned conditional research pipeline. The protocol states which tiers that pipeline admits.
   - **Canonical promotion.** Requires independent review and demonstrated compatibility with the canonical V2 builds.
 - **Unchanged:**
