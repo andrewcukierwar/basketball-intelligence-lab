@@ -4,7 +4,7 @@
 
 ## Source
 
-- **What it is (Original).** `--event-source v3native` (`bil.data.pilot_v3_native`, `v3-native-1`) keeps the frozen revision-2 adapter (`rebuild_game`) unchanged. It replaces liveData with liveData-shaped actions built from V3 text. The build reads neither V2 nor liveData, so the liveData cross-checks (starters and period-defect adjudication) are absent as well, and every game carries the `no_livedata` stratum. The [schema inventory](v3-schema-inventory.md) shows V3 has no secondary-player IDs.
+- **What it is (Original).** `--event-source v3native` (`bil.data.pilot_v3_native`, `v3-native-1`) keeps the frozen revision-2 adapter (`rebuild_game`) unchanged. It replaces liveData with liveData-shaped actions built from V3 text. The build reads neither V2 nor liveData (the data.nba cross-feed is still read where the season has it), so the liveData cross-checks (starters and period-defect adjudication) are absent as well, and every game carries the `no_livedata` stratum. The [schema inventory](v3-schema-inventory.md) shows V3 has no secondary-player IDs.
 
 | Slot | V3 source | Rule when it cannot be resolved |
 | --- | --- | --- |
