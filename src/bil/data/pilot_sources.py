@@ -23,6 +23,11 @@ NBA_TERMS = "https://www.nba.com/termsofuse"
 # year, while Bill Mill and Bentes use the ending year. 2025–26 is the confirmatory holdout
 # governed by issue #42. It has no pins here, so it cannot be captured, loaded or built.
 HOLDOUT_START_YEAR = 2025
+# ADR-0044 (#133): the concluded holdout season may be captured and built only through an
+# explicit ``conditional`` opt-in, as separately versioned conditional research on the V3 event
+# source. Without the opt-in, every function here refuses it exactly as before.
+CONDITIONAL_MARKER = "ADR-0044"
+CONDITIONAL_YEARS = (2025,)
 # NBA liveData play-by-play, the only archive feed that may be absent for a pinned season.
 LIVEDATA = "cdnnba"
 # data.nba.com archives exist from 2016–17, and the first two lack the ``ord`` event-order field.
@@ -1062,9 +1067,50 @@ _BENTES_PINS: dict[int, tuple[tuple[str, int, int], tuple[str, int, int]]] = {
 
 SEASONS = tuple(sorted(_ARCHIVE_PINS))
 
+# Conditional-research seasons (ADR-0044). There is no V2 (nbastats), data.nba or pbpstats feed
+# for 2025–26, and no Bentes lineup evidence is pinned. These are not part of ``SEASONS``.
+_CONDITIONAL_ARCHIVE_PINS: dict[int, dict[str, tuple[str, int]]] = {
+    2025: {
+        "nbastatsv3": (
+            "790a01ea3f0b2f8335d96bd687e21501551fc8cdea3ada83457ee3208a940671",
+            8_967_164,
+        ),
+        "nbastatsv3_po": (
+            "22f8479396ee7c5cd5a286f884eab4f9020d145e49cdfd7499d8abad5e70852c",
+            614_224,
+        ),
+        "cdnnba": ("a5d1bed30778430816b755676649cb2e3690ea62df5d96f4d9d6e9a8b8839339", 19_290_552),
+        "cdnnba_po": ("3a633c7f53f7012b49836e0687a29eaabaca570bafef45b08bab94a6e0828f0a", 919_392),
+        "shotdetail": (
+            "dcb6c29edda8463132ab62f63118b5cee80d751bcbee9ad98fa38ebe12e6d33c",
+            2_825_192,
+        ),
+        "shotdetail_po": (
+            "3c7cf568af492ff3fa7c348d8de82ac8cff74bd37f1040c0daedc073ed5ede34",
+            191_764,
+        ),
+    },
+}
+_CONDITIONAL_BOX_PINS: dict[int, tuple[tuple[str, int], tuple[str, int]]] = {
+    2025: (
+        ("78cb539ad03d9facac58837f0d1938e734fcd62b35d6e5f86206a570c645b2e3", 161_353),
+        ("df9cd24ad752c306a08ef2dbd7bd9160335db507b96efa9ce1650d951392f801", 1_673_418),
+    ),
+}
 
-def pinned_season(start_year: int) -> int:
-    """Return a season with pinned sources, refusing the confirmatory holdout and later."""
+
+def is_conditional(start_year: int, conditional: bool = False) -> bool:
+    """Whether this season is built under the ADR-0044 opt-in."""
+    return conditional and start_year in CONDITIONAL_YEARS
+
+
+def pinned_season(start_year: int, *, conditional: bool = False) -> int:
+    """Return a season with pinned sources, refusing the confirmatory holdout and later.
+
+    ``conditional=True`` additionally admits the ADR-0044 conditional-research seasons.
+    """
+    if is_conditional(start_year, conditional):
+        return start_year
     if start_year >= HOLDOUT_START_YEAR:
         raise ValueError(
             f"Season {start_year} is reserved for the confirmatory holdout (issue #42) "
@@ -1086,49 +1132,72 @@ def _archive(name: str, sha256: str, size_bytes: int) -> Source:
     )
 
 
-def has_livedata(start_year: int) -> bool:
+def _pins(start_year: int, conditional: bool) -> dict[str, tuple[str, int]]:
+    year = pinned_season(start_year, conditional=conditional)
+    return (
+        _CONDITIONAL_ARCHIVE_PINS[year]
+        if is_conditional(year, conditional)
+        else _ARCHIVE_PINS[year]
+    )
+
+
+def has_livedata(start_year: int, *, conditional: bool = False) -> bool:
     """Whether the pinned archive holds NBA liveData (``cdnnba``) for this season.
 
     The #51 register records liveData as absent from the provider inventory before 2020–21,
     and data.nba before 2016–17. Builds for those seasons run without the feed, and every
     other feed is required.
     """
-    return LIVEDATA in _ARCHIVE_PINS[pinned_season(start_year)]
+    return LIVEDATA in _pins(start_year, conditional)
 
 
-def has_datanba(start_year: int) -> bool:
+def has_datanba(start_year: int, *, conditional: bool = False) -> bool:
     """Whether the pinned archive holds data.nba.com events for this season (from 2016–17)."""
-    return DATANBA in _ARCHIVE_PINS[pinned_season(start_year)]
+    return DATANBA in _pins(start_year, conditional)
 
 
-def datanba_has_order(start_year: int) -> bool:
+def datanba_has_order(start_year: int, *, conditional: bool = False) -> bool:
     """Whether the season's data.nba archive carries the ``ord`` field (from 2017–18)."""
-    return has_datanba(start_year) and start_year >= FIRST_DATANBA_ORDER_YEAR
+    return (
+        has_datanba(start_year, conditional=conditional) and start_year >= FIRST_DATANBA_ORDER_YEAR
+    )
 
 
-def _archives(start_year: int, feeds: tuple[str, ...]) -> list[Source]:
-    pins = _ARCHIVE_PINS[pinned_season(start_year)]
+def _archives(start_year: int, feeds: tuple[str, ...], conditional: bool = False) -> list[Source]:
+    pins = _pins(start_year, conditional)
+    cond = is_conditional(start_year, conditional)
     return [
         _archive(f"{stem}_{start_year}.tar.xz", *pins[stem])
         for feed in feeds
-        if (feed != LIVEDATA or has_livedata(start_year))
-        and (feed != DATANBA or has_datanba(start_year))
+        if (feed in pins if cond else True)
+        and (feed != LIVEDATA or has_livedata(start_year, conditional=conditional))
+        and (feed != DATANBA or has_datanba(start_year, conditional=conditional))
         for stem in (feed, f"{feed}_po")
     ]
 
 
-def lineup_stat_names(start_year: int) -> tuple[str, str]:
+def lineup_stat_names(start_year: int, *, conditional: bool = False) -> tuple[str, str]:
     """Bentes regular-season and playoff lineup files, which are named by ending year."""
-    end = pinned_season(start_year) + 1
+    end = pinned_season(start_year, conditional=conditional) + 1
     return f"lineup_stats_regular_{end}.parquet", f"lineup_stats_playoffs_{end}.parquet"
 
 
-def season_sources(start_year: int) -> tuple[Source, ...]:
-    """Pinned build inputs for one season. Box logs keep season-neutral snapshot names."""
-    team, player = _BOX_PINS[pinned_season(start_year)]
+def season_sources(start_year: int, *, conditional: bool = False) -> tuple[Source, ...]:
+    """Pinned build inputs for one season. Box logs keep season-neutral snapshot names.
+
+    A conditional season (ADR-0044) has no V2 (``nbastats``) or ``datanba`` feed.
+    """
+    year = pinned_season(start_year, conditional=conditional)
+    team, player = (
+        _CONDITIONAL_BOX_PINS[year] if is_conditional(year, conditional) else _BOX_PINS[year]
+    )
     end = start_year + 1
     return (
-        *_archives(start_year, ("nbastats", "nbastatsv3", "shotdetail", "cdnnba", "datanba")),
+        *_archives(
+            start_year,
+            ("nbastats", "nbastatsv3", "shotdetail", "cdnnba", "datanba"),
+            conditional,
+        ),
         *(
             Source(
                 f"{kind}_game_logs.parquet",
@@ -1143,8 +1212,13 @@ def season_sources(start_year: int) -> tuple[Source, ...]:
     )
 
 
-def season_evidence_sources(start_year: int) -> tuple[Source, ...]:
-    """Pinned comparison feeds for one season. These files are never inputs to a build."""
+def season_evidence_sources(start_year: int, *, conditional: bool = False) -> tuple[Source, ...]:
+    """Pinned comparison feeds for one season. These files are never inputs to a build.
+
+    A conditional season (ADR-0044) pins only its liveData archive as evidence.
+    """
+    if is_conditional(start_year, conditional):
+        return tuple(_archives(start_year, ("cdnnba",), conditional))
     names = lineup_stat_names(start_year)
     return (
         *_archives(start_year, ("datanba", "cdnnba", "pbpstats")),
@@ -1191,6 +1265,8 @@ class Snapshot(TypedDict):
     # Set when the bytes were copied from a local audit capture instead of downloaded.
     # Each artifact's retrieved_at is then the modification time of the captured file.
     local_capture: NotRequired[str]
+    # Present only for a conditional-research season (ADR-0044).
+    conditional_research: NotRequired[str]
 
 
 def utc_now() -> str:
@@ -1237,14 +1313,18 @@ def capture_snapshot(
     sources: tuple[Source, ...] | None = None,
     season_start_year: int = 2022,
     local: Path | None = None,
+    *,
+    conditional: bool = False,
 ) -> Snapshot:
     """Store one complete acquisition in a new, private directory.
 
     With ``local``, copy already captured bytes from that directory instead of downloading.
     Every file must match its pinned size and SHA-256 either way.
     """
-    pinned_season(season_start_year)
-    sources = season_sources(season_start_year) if sources is None else sources
+    pinned_season(season_start_year, conditional=conditional)
+    sources = (
+        season_sources(season_start_year, conditional=conditional) if sources is None else sources
+    )
     directory.mkdir(mode=0o700, parents=True)
     snapshot: Snapshot = {
         "schema_version": 1,
@@ -1253,6 +1333,8 @@ def capture_snapshot(
         "terms": NBA_TERMS,
         "artifacts": [],
     }
+    if is_conditional(season_start_year, conditional):
+        snapshot["conditional_research"] = CONDITIONAL_MARKER
     if local is not None:
         snapshot["local_capture"] = "/".join(local.resolve().parts[-2:])
     try:
@@ -1288,6 +1370,8 @@ def load_snapshot(
     directory: Path,
     sources: tuple[Source, ...] | None = None,
     season_start_year: int | None = None,
+    *,
+    conditional: bool = False,
 ) -> Snapshot:
     snapshot = cast(Snapshot, json.loads((directory / "snapshot.json").read_text(encoding="utf-8")))
     year = snapshot["season_start_year"]
@@ -1299,8 +1383,12 @@ def load_snapshot(
         or snapshot["terms"] != NBA_TERMS
     ):
         raise ValueError("Invalid source snapshot")
-    pinned_season(year)
-    sources = season_sources(year) if sources is None else sources
+    pinned_season(year, conditional=conditional)
+    if snapshot.get("conditional_research") != (
+        CONDITIONAL_MARKER if is_conditional(year, conditional) else None
+    ):
+        raise ValueError("Snapshot conditional-research marker does not match the season")
+    sources = season_sources(year, conditional=conditional) if sources is None else sources
     records = {row["name"]: row for row in snapshot["artifacts"]}
     if len(records) != len(snapshot["artifacts"]) or records.keys() != {s.name for s in sources}:
         raise ValueError("Snapshot must contain each pinned artifact exactly once")
