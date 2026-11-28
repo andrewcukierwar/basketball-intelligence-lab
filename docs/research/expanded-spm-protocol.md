@@ -31,7 +31,7 @@ Proposed protocol draft for [#169](https://github.com/andrewcukierwar/basketball
    - There is no minimum effect size. The week-cluster interval is reported but does not govern.
    - Everything else is descriptive: playoffs, development folds, K0, the decomposition and the secondary contrasts.
    - The Skills variant applies the same rule to Skills-trained `expanded_15` against Skills-trained `matched_10`, as a separately reported secondary result.
-4. **Target diagnostics.** For every training season and arm, carry #168's split-half reliability, exposure and convergence records. A season that #168 marks unavailable, nonfinite or failing reliability is dropped from every arm that contains it. Report the reduced cohorts. Do not substitute seasons.
+4. **Target diagnostics.** For every training season and arm, carry #168's split-half reliability, exposure and convergence records. A season is dropped from every arm that contains it if #168 marks it unavailable or nonfinite, or if its final-origin Spearman–Brown split-half reliability is below **0.40** on either side. The 0.40 threshold is fixed from the frozen #28 range of 0.55–0.69 and is not chosen from the new seasons. Report the reduced cohorts. Do not substitute seasons.
 5. **Slices.** Era (2004–11, 2012–17, 2018–23 training share), #161 verification strata (`no_livedata`, `no_datanba`, retry games), role, minutes, shot volume, exposure, cold-start and intercept-fallback possessions. Also report the per-season training coverage, missing features (notably `fg3_pct`), runtime and peak RSS.
 
 ## Confirmation, leakage and stopping
