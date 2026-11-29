@@ -29,41 +29,58 @@ The objective was to assess whether direct NBA feeds can replace the `shufinskiy
   - `rehearse`: native V3 and box to archive form, compared with the archive and the player logs;
   - `shots`: the V3 legacy shot fields compared with `shotdetail`;
   - `finality`: the liveData edit lags.
-- `tests/test_direct_capture_crosswalk.py`: 9 tests on synthetic fixtures.
+- `tests/test_direct_capture_crosswalk.py`: 13 tests on synthetic fixtures after the review round.
 
 ## Key decisions and discoveries
 
 - **Shufinskiy-dependent inputs.** Only `nbastatsv3`, `cdnnba` and `shotdetail`. The box logs and corroboration already come from Bill Mill and Bentes.
 - **NBA access from this host, with an honest client (no browser headers).**
   - `stats.nba.com`: timed out on 3 of 3 requests.
-  - `cdn.nba.com`: 403 on 5 of 5 requests, including robots.txt.
+  - `cdn.nba.com`: 403 on 4 of 4 requests, including robots.txt.
   - `www.nba.com` terms: 200.
   - The lead's audit found `www.nba.com/robots.txt` has `Disallow: /` for `anthropic-ai`, `ClaudeBot` and `Claude-Web`.
 - **liveData is the binding constraint.**
   - No route reaches it, and Bill Mill documents an Akamai block even for browsers.
   - Without it, the frozen fallback plus D3 accepted about 86–87% of 2023–25 games, below R2's 97%.
 - **The crosswalk is exact where bytes exist.**
-  - **V3.** Bill Mill raw bundles reproduce the archive V3 rows: 1,530 of 1,530 on 3 exposed 2025–26 games.
+  - **V3.** Bill Mill raw bundles reproduce the archive V3 rows on 3 exposed 2025–26 games: 1,608 rows each side, keyed on `actionId`, identical as exact text, with identical ordered lists. The first draft's 1,530 figure was wrong.
   - **Box.** 61 of 61 player appearances match.
   - **Shots.** Deriving shots from V3 is inexact: `SHOT_DISTANCE` is `isqrt(x²+y²)//10` of the legacy coordinates, and there are 19 coordinate mismatches.
-- **Finality.** liveData edits on 2025–26 ended within 2.04 h of each game's last action, in every game.
+- **Finality.** liveData edits on 2025–26 ended within 2.04 h of each game's last action, in every game. That is a lower bound on liveData edits only. No V3, box or stats correction window was measured.
 - **Latency.**
-  - Bill Mill is complete by D+1 morning UTC and correction-stable after the 16:43 UTC full run on D+2.
-  - Bentes is daily (observed 14:08 UTC), with assets replaced in place.
-  - The proposal is `provisional` (not admitted) at D+1 and `qualified_daily` at D+2, after 17:00 UTC.
-- **Cohort.** A cohort that is both disjoint from Stage R and archive-independent does not exist, because Stage R's cutoff is not yet known. The draft therefore offers Option E (disjoint, after `C_R`) and Option I (overlap justified by an ADR).
+  - **Bill Mill.** Inferred from its documentation, not measured: published by D+1 morning UTC and refetched on the D+1 and D+2 full runs. That it is stable against corrections after the D+2 run is an assumption.
+  - **Bentes.** Daily (observed 14:08 UTC), with assets replaced in place. The inclusion lag is not measured.
+  - **Proposal.** `provisional` (not admitted; counts and status only; at most T3) at D+1, and `qualified_daily` at D+2, after 17:00 UTC.
+- **Cohort.** A cohort that is both disjoint from Stage R and archive-independent does not exist, because Stage R's cutoff is not yet known.
+  - **Option E.** Disjoint, after `C_R`, and waiting for Stage R's run 9.
+  - **Option I.** An explicit deviation from frozen r4 §3.3, needing approval as such, or else dropped.
+- **Build path.** The frozen `build_pilot` and `check_build` accept only pinned Shufinskiy sources and `CONDITIONAL_YEARS = (2025,)`. A direct route therefore needs a registered non-frozen entry point, or a frozen-file change.
 - **No ADR added.** The proposed decision text sits in the feasibility doc, to avoid an ADR number collision with parallel sessions.
 
 ## Verification performed
 
 | Check | Actual result |
 | --- | --- |
-| `uv run pytest -q` | 633 passed, 3 skipped, including the 9 new tests |
-| `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src` | All clean (403 files formatted; mypy: 85 source files, no issues) |
-| `scripts/direct_capture_crosswalk.py rehearse` on 3 exposed 2025–26 bundles | V3 1,530 / 1,530 identical; player box 61 / 61, no field mismatches, at most 0.5 s minutes gap |
-| `... shots` on the 2025–26 regular season | 219,158 matched; mismatches `LOC_X` 9, `LOC_Y` 10, `SHOT_DISTANCE` 115,572; derived distance matches 219,158 |
+| `uv run pytest -q` (round 1, `f49b683`) | 633 passed, 3 skipped |
+| `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src` (round 1) | All clean |
+| `uv run pytest -q` (round 2) | 637 passed, 3 skipped (13 crosswalk tests) |
+| `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src` (round 2) | All checks passed; 403 files already formatted; mypy: no issues in 85 source files |
+| `scripts/direct_capture_crosswalk.py rehearse` on 3 exposed 2025–26 bundles (round 2, offline re-run) | V3: 1,608 direct and 1,608 archive rows, 0 repeated `actionId` keys, 1,608 identical as text and numerically, ordered lists identical. Player box: 61 / 61, no field mismatches, at most 0.5 s minutes gap. Keyed on `actionNumber`: 78 repeated keys, 1,530 unique (the round-1 error). |
+| `... shots` on the 2025–26 regular season (round 2, offline re-run) | 219,158 matched, 0 repeated keys; mismatches `LOC_X` 9, `LOC_Y` 10, `SHOT_DISTANCE` 115,572; derived distance matches 219,158 |
 | `... finality` on 2025–26 `cdnnba` | Regular season: median 0.17 h, p90 1.48 h, max 2.04 h. Playoffs: max 1.79 h. |
-| Independent review | Not run (the lead arranges it) |
+| Independent review of `f49b683` | Run by the lead's reviewer: overall verdict accepted, 4 blockers and 11 nonblocking items. All addressed in round 2 (below). |
+
+## Review round 2
+
+| Finding | Fix |
+| --- | --- |
+| **B1.** `actionNumber` key collisions; 1,530 was false | `compare_rows` keys on `actionId`. It counts repeated keys, reports raw row counts on both sides and compares ordered lists. Exact-text equality is reported apart from numeric equality (N8). `compare_shots` counts repeats too. New tests cover shared `actionNumber` and text versus numeric equality. Re-run offline: 1,608 / 1,608. Every occurrence corrected. |
+| **B2.** Option I misread r4 §3.3 | Option I is now described as an explicit deviation from §3.3, which covers any 2026–27 file. It lists the files and fields Stage D would read, and needs approval as a deviation reported with Stage R's result, or else it is dropped. |
+| **B3.** The claim that the frozen build accepts direct-route inputs unchanged | Corrected and labelled Inferred. Feasibility §2.1 names the `load_snapshot` and `pinned_season` checks and the two code paths: a frozen `pilot_sources.py` change, or a registered non-frozen entry point with byte-for-byte equivalence. |
+| **B4.** The two-day correction window was called documented | Relabelled Inferred: Bill Mill documents only a refetch policy, and no V3 or stats window was measured. The 48 h is now counted from the last action, not the game date. |
+| **N1–N11** | 4 of 4 cdn 403s. "Tailscale exit node". Approval item 3 now says the mirror's bytes are obtained around nba.com's cloud-IP block with browser-like headers. The Option E cutoff mirrors `v3_r4_cohort.py`, and Option E waits for run 9. Provisional drops R8 (at most T3) and allows counts and status only. A changed admitted game is quarantined and withdrawn pending review. Gate 0 needs at least 30 games per feed, with liveData mandatory. New tests cover `compare_player_box` `only_box`/`only_logs` and the raw `load_bundle` branches. Request-log limits and client headers are stated. Lineage: Bill Mill C1 uses the same bundles, and CDN liveData shares an upstream with C2. Bentes lag is not measured. Robots timing (n01 came about 3 minutes after the parallel robots capture; check robots first). |
+
+**Round 2 made no network requests.**
 
 ## Network requests
 
@@ -77,8 +94,11 @@ The details are in the feasibility doc §5. Rehearsal bytes and reports are only
 
 - The maintainer's rights and robots decision, and a liveData route, are prerequisites for #219.
 - The liveData crosswalk text forms (list joins and booleans) are Inferred from archive values and are unverified against native bytes.
-- The Bentes daily inclusion lag is unverified without reading 2026–27 values.
-- The Bill Mill mirror shares a publisher with C1, which weakens lineage independence.
+- The Bentes daily inclusion lag is not measured. Measuring it would mean reading 2026–27 values.
+- The Bill Mill mirror shares a pipeline with C1 and the denominator, which weakens lineage independence.
+- No NBA correction window for V3, box or stats has been measured. The 48 h capture rule is an assumption.
+- The non-frozen build entry point does not exist yet. Its equivalence with the frozen build is unverified.
+- **Process lesson.** Check a host's robots policy before the first request to it. n01 came about 3 minutes after the parallel audit had saved `www.nba.com/robots.txt`.
 
 ## Next actions
 

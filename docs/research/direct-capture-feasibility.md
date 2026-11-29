@@ -28,9 +28,13 @@
    - **So a V3 + box route without liveData would fail R2** under the frozen adapter and unchanged limits.
 4. **What does work: the crosswalk is exact for V3 and box (Experimental).**
    - Native `playbyplayv3` and `boxscoretraditionalv3` responses came from Bill Mill's raw per-game bundles. We converted them to archive form.
-   - On three exposed 2025–26 games they reproduce the pinned Shufinskiy V3 rows exactly: 1,530 of 1,530 rows, all 24 columns.
+   - On three exposed 2025–26 games they reproduce the pinned Shufinskiy V3 rows exactly as text: 1,608 of 1,608 rows on each side, all 24 columns. The ordered row lists are identical too.
    - They also reproduce Bill Mill's player logs: 61 of 61 appearances. Minutes agree to within 0.5 s.
-   - Mechanically, a native-byte route can feed the frozen build unchanged. Access is the blocker.
+   - **The content is equivalent, but the frozen build cannot read it yet (Inferred, unverified end to end).**
+     - `build_pilot` and `check_build` always call `pilot_sources.load_snapshot` and `pinned_season` ([§2.1](#21-the-frozen-build-path)).
+     - So archive-form files from a direct route need either a change to frozen `pilot_sources.py`, or a separately registered, non-frozen build entry point.
+     - Access is still the first blocker.
+   - **A correction to the first draft.** It reported "1,530 of 1,530". The comparison was keyed on `(gameId, actionNumber)`. V3 reuses `actionNumber` for paired actions, such as a turnover and its steal: 78 keys cover 156 rows. So later rows overwrote earlier ones. The comparison is now keyed on `actionId`, and the figure above is the re-run.
 
 ## 1. Endpoints, terms, timing, limits, connectivity and cost
 
@@ -76,11 +80,13 @@ Section 1 allows downloading displayed material to a single computer for persona
   | Regular season | 1,230 | 0.17 h | 1.48 h | 2.04 h | 292 | 0 |
   | Playoffs (with liveData) | 60 | 0.07 h | 0.80 h | 1.79 h | 4 | 0 |
 
-- The archive captured these games weeks after they ended. So every edit made by then is visible, and liveData edits stopped within about 2 hours of the final action (Inferred).
+- The archive captured these games weeks after they ended, so every liveData edit made by then is visible. In this archive, edits stopped within about 2 hours of the final action (Inferred).
+- **This is a lower bound, not a correction window.** It covers only liveData `edited` stamps. Corrections can reach the stats.nba.com feeds without one, and can come later.
 
 **V3.** It carries no edit timestamps.
 - Bill Mill fetched game `0022501200` on its game day, 2026-04-12 at 23:20 UTC. Its V3 rows equal the archive's later capture (Experimental, one game).
-- Bill Mill documents NBA corrections within about two days. It refetches the last two days' play-by-play for that reason (Documented, [Bill Mill v2 notes](https://github.com/llimllib/nba_data/blob/1b057462bcbe/docs/v2.md)).
+- **Bill Mill's refetch (Documented).** Bill Mill refetches the last two days' play-by-play on its two full daily runs, citing NBA corrections ([Bill Mill v2 notes](https://github.com/llimllib/nba_data/blob/1b057462bcbe/docs/v2.md)). That is a refetch policy. It does not document how late NBA corrections arrive.
+- **Not measured.** No V3, box or stats correction window has been measured. Any two-day window below is an Inferred working assumption.
 
 **Box logs (Documented by Bill Mill).** stats.nba.com team game logs list a game 2 to 4.5 hours after it ends. Over 2026-11-10 to 11-13, the last game of a night was in by 08:43 to 10:13 UTC.
 
@@ -88,7 +94,11 @@ Section 1 allows downloading displayed material to a single computer for persona
 
 **This Mac Mini (Experimental, 2026-11-29).**
 - No HTTP proxy is configured, so requests leave directly.
-- The client was honest and did not impersonate a browser: `bil-research-feasibility/0.1 (private noncommercial research; python-urllib)`. Requests were spaced 2 s apart.
+- **The client was honest and did not impersonate a browser.** It sent three headers only:
+  - `User-Agent: bil-research-feasibility/0.1 (private noncommercial research; python-urllib)`;
+  - `Accept: application/json, text/plain, */*`;
+  - `Accept-Encoding: gzip`.
+- Requests were spaced 2 s apart.
 
   | Host | Result |
   | --- | --- |
@@ -97,8 +107,9 @@ Section 1 allows downloading displayed material to a single computer for persona
   | `www.nba.com/termsofuse` | HTTP 200 |
 
 **Bill Mill's operation (Documented).**
-- nba.com blocks cloud IPs such as Azure and GitHub Actions. Bill Mill routes stats.nba.com through a residential Tailscale exit node.
+- nba.com blocks cloud IPs such as Azure and GitHub Actions. Bill Mill routes stats.nba.com through a Tailscale exit node.
 - It uses `nba_api`, whose default request headers mimic a browser (Inferred from the client).
+- **So its bytes reach stats.nba.com by routing around nba.com's cloud-IP block, with browser-like headers.** That bears on whether it is a "permitted mirror" (approval item 3).
 - stats.nba.com throttles after about 600 requests, so it fetches one game at a time, 2 s apart, and pauses 5, 10 and then 20 minutes when throttled.
 
 **Not tested, by design.**
@@ -109,7 +120,7 @@ Section 1 allows downloading displayed material to a single computer for persona
 
 | Item | Estimate |
 | --- | --- |
-| Requests | About 15 games a night at 5 requests per game (V3, box, liveData play-by-play, liveData box, shots) is about 75 requests. Refetching two days for corrections makes about 225 a day, below the documented throttle of about 600. |
+| Requests | About 15 games a night at 5 requests per game (V3, box, liveData play-by-play, liveData box, shots) is about 75 requests. Refetching two days, the assumed correction window, makes about 225 a day, below the documented throttle of about 600. |
 | Storage | Native V3 is 243–301 KB of JSON per game (Experimental, three games). The box is about 20 KB. The archive's liveData file is about 2.2× its V3 file. A season of raw JSON is about 1 GB uncompressed, and about 30 MB as xz, the archive's own ratio. |
 | Compute | The existing `pilot build` per batch. This is negligible for the Mac Mini, as the full-season development builds were in #191. |
 
@@ -119,7 +130,7 @@ Section 1 allows downloading displayed material to a single computer for persona
 
 | Build input (consumer) | Archive file | Direct endpoint (native path) | Fields consumed | Transform | Rehearsal result |
 | --- | --- | --- | --- | --- | --- |
-| V3 actions (`pilot_v3_events.V3_FIELDS`, `pilot_inputs.v3_games`, cohort `gameId`) | `nbastatsv3_{Y}.tar.xz` | `stats.nba.com/stats/playbyplayv3?GameID=` (`game.actions[]`) | 14 adapter fields; also `actionId`, `actionNumber`, `period`, `score*` and `teamId`/`personId` for substitutions | Each value as text. `gameId` drops leading zeros. Column order as the archive. | **Direct: timeout.** Via Bill Mill raw bundle: **1,530 / 1,530 rows identical, 24 / 24 columns**, games `0022500001`, `0022500600` and `0022501200` (Experimental) |
+| V3 actions (`pilot_v3_events.V3_FIELDS`, `pilot_inputs.v3_games`, cohort `gameId`) | `nbastatsv3_{Y}.tar.xz` | `stats.nba.com/stats/playbyplayv3?GameID=` (`game.actions[]`) | 14 adapter fields; also `actionId`, `actionNumber`, `period`, `score*` and `teamId`/`personId` for substitutions | Each value as text. `gameId` drops leading zeros. Column order as the archive. | **Direct: timeout.** Via Bill Mill raw bundle, keyed on `actionId`: **1,608 rows each side, 1,608 identical as exact text, 24 / 24 columns, ordered lists identical**, games `0022500001`, `0022500600` and `0022501200` (Experimental) |
 | liveData actions (`LIVE_FIELDS`, `pilot_inputs.cross_feeds`) | `cdnnba_{Y}.tar.xz` | `cdn.nba.com/static/json/liveData/playbyplay/playbyplay_{id}.json` (`game.actions[]`) | 17 adapter fields (secondary players, jump-ball won, lost and recovered, `personIdsFilter`); also `orderNumber`, `scoreHome`/`scoreAway` and period-start substitutions | Lists joined with `", "`, booleans written `TRUE`/`FALSE`, missing keys empty (Inferred from archive values, not verified against native bytes) | **HTTP 403. No mirror.** Unverified. |
 | Shots (`pilot_inputs.shot_rows`) | `shotdetail_{Y}.tar.xz` | `stats.nba.com/stats/shotchartdetail` (`resultSets[0]`) | `GAME_ID`, `TEAM_ID`, `GAME_EVENT_ID`, `LOC_X`, `LOC_Y`, `SHOT_DISTANCE` | Result-set rows unchanged | **Direct: timeout.** V3 as a substitute, below. |
 | Team box (`pilot_inputs.box_scores`) | Bill Mill `team_game_logs` (already outside the archive) | `teamgamelogs` (league-wide); `boxscoretraditionalv3` lacks `game_date` | `game_id`, `game_date`, `team_id`, `opp_team_id`, `home`, `pts` | n/a | Unchanged: Stage R already uses Bill Mill |
@@ -128,7 +139,7 @@ Section 1 allows downloading displayed material to a single computer for persona
 | Corroboration C1 and C2 | Bill Mill `game_rotations`, Bentes `pbp` | n/a | as protocol §4 | n/a | Unchanged; latency in §4 |
 
 **V3 as a substitute for shot detail (Experimental, full 2025–26 regular season).**
-- **Coverage.** 219,158 shot rows match V3 field goals on game and event. Three rows are unmatched, across three games.
+- **Coverage.** 219,158 shot rows match V3 field goals on game and event. Neither side repeats a key. Three rows are unmatched: one V3-only, in one game, and two shot-only, in two games.
 - **Coordinates.** V3 `xLegacy`/`yLegacy` differ from `LOC_X`/`LOC_Y` on 9 and 10 rows.
 - **Distance.** V3 `shotDistance` differs from `SHOT_DISTANCE` on 115,572 rows. `SHOT_DISTANCE` equals the whole feet of the legacy coordinates (`isqrt(x²+y²)//10`) on all 219,158 matched rows.
 - **Conclusion.** Deriving the shot input from V3 is close but not exact. It would be a new input mapping that needs its own development evidence and registration.
@@ -140,6 +151,28 @@ Section 1 allows downloading displayed material to a single computer for persona
 
 **Access failures, exactly.** As in §1.5, with the request log in §5.
 
+### 2.1 The frozen build path
+
+Converted files are equal in content, but the frozen build does not accept them as is (Inferred from the code; not exercised end to end).
+- **Where the check happens.** `pilot.build_pilot` always calls `pilot_sources.load_snapshot`, and `pilot_check.check_build` calls `pinned_season`.
+  - `load_snapshot` requires every artifact to match a pinned `Source`, including its URI, publisher (`shufinskiy` for the archives), revision and digest.
+  - `pinned_season` admits a V3-only season only if it is in `CONDITIONAL_YEARS`, which is `(2025,)` today. Stage R's pin commit adds 2026 for Shufinskiy archive pins.
+- **So a direct route needs one of two code paths:**
+  - **(a) A change to frozen `pilot_sources.py`.** New `Source` records with a direct-route publisher and URI. Before Stage R's run 9 this is a deviation from the frozen r4 protocol. Afterwards it is a new registration-level change.
+  - **(b) A separately registered, non-frozen entry point.** A new snapshot module plus a copy of the build and check entry points that call the same frozen rebuild functions. Before use, it must reproduce the frozen build's outputs byte for byte on exposed seasons.
+- **Either way.** It is registration-level code, reviewed before any 2026–27 read. The draft proposal assumes (b).
+
+### 2.2 Lineage and independence (Inferred)
+
+**The mirror route.**
+- Bill Mill's `pipeline/rotations.py` builds `game_rotations`, corroboration source C1, from the same raw `playbyplayv3` + `boxscoretraditionalv3` bundles it publishes.
+- The Bill Mill box logs, which are the denominator, come from the same publisher's `teamgamelogs` and `playergamelogs` requests.
+- **If V3 and box come from the Bill Mill mirror,** then V3, box, denominator and C1 all come from one pipeline. C1 would then check a separate implementation over the identical bytes.
+
+**CDN-captured liveData.** It would share its upstream with C2. Bentes's 2025–26+ columns derive from the CDN feed.
+
+**What both routes stay.** ADR-0044 T2 (separate implementations, shared lineage), with weaker independence than Stage R, where the V3 bytes come from Shufinskiy.
+
 ## 3. Alternative registration (proposal only)
 
 See the [draft proposal](direct-capture-qualification-proposal.md). In summary:
@@ -150,8 +183,8 @@ See the [draft proposal](direct-capture-qualification-proposal.md). In summary:
   - Stage R's cohort is every 2026–27 regular-season game up to the first qualifying archive's cutoff, and that cutoff is not yet known.
   - Any games read before then may later fall inside Stage R's cohort.
   - The draft therefore gives two options:
-    - **Option E** (recommended): disjoint by construction, on the games after Stage R's cutoff. It needs Stage R's pin commit, so it removes archive dependence for daily refresh rather than for first qualification.
-    - **Option I**: archive-independent, with an explicit overlap justification that needs a maintainer ADR before any read.
+    - **Option E** (recommended): disjoint by construction, on the games after Stage R's cutoff. It waits for Stage R's run 9, so it removes archive dependence for daily refresh rather than for first qualification.
+    - **Option I**: archive-independent, but **an explicit deviation from frozen r4 §3.3**, which bars reading any other field of any 2026–27 file before Stage R's run 2. It would need maintainer approval as a deviation, reported with Stage R's result.
 
 ## 4. Corroboration latency and admission semantics
 
@@ -160,24 +193,30 @@ See the [draft proposal](direct-capture-qualification-proposal.md). In summary:
 - **Observed 2026-11-29.**
   - The 10 latest runs, from 10:05 to 20:35 UTC, all succeeded.
   - The 2027 `game_rotations`, `team_game_logs` and `game_events` partitions all had `Last-Modified` 16:45:21 UTC, matching the 16:43 full run.
-- **Inferred.** A game on Eastern date D is published by about 08:45–10:15 UTC on D+1. It is stable against NBA corrections after the 16:43 UTC full run on D+2.
+- **Inferred from Bill Mill's documentation, not measured.** A game on Eastern date D is published by about 08:45–10:15 UTC on D+1. Bill Mill refetches its play-by-play on the full runs of D+1 and D+2.
+  - It is *assumed*, not shown, that NBA corrections have landed by the D+2 16:43 UTC run.
+  - No correction window for V3, box or stats has been measured (§1.4).
 
 **Bentes (C2).**
 - **Cadence (Documented).** The README says the current season is updated once a day.
 - **Observed.** All three 2027 assets were last replaced at 14:08 UTC on 2026-11-29. For each, `created_at` equals `updated_at`, so the assets are replaced in place and there is no version history.
-- **Unverified.** Whether a given update includes the previous night's games. Checking would mean reading 2026–27 values.
+- **Not measured.** Whether, and how soon, an update includes the previous night's games. Measuring it would mean reading 2026–27 values.
 - **Inferred.** D's games appear at about 14:10 UTC on D+1 at the earliest, and conservatively on D+2.
 
 **Proposed semantics (for approval; nothing is adopted).** The frozen §6 already forbids admitting a batch before C1 and C2 cover it.
 - **`provisional`** (from D+1).
-  - **Requirements.** The batch is captured and pinned, and passes R1, R2, R3, R4 and R8 plus box reconciliation.
+  - **Requirements.** The batch is captured and pinned, and passes R1, R2, R3 and R4 plus box reconciliation.
+    - R8 cannot apply yet: T2 needs C1 and C2, so every provisional game is at most T3.
   - **Status.** It is **not admitted**: it stays outside the conditional pipeline.
-  - **Permitted uses.** Freshness monitoring and unregistered development views only.
+  - **Permitted uses.** Counts and statuses only: games captured, gates passed or failed, freshness. No view of any 2026–27 event, possession, lineup or row value.
   - **Never read by** #44, #167 outcomes or any model registration.
 - **`qualified_daily`** (typically from D+2, after 17:00 UTC).
-  - **Requirements.** The batch passes every §6 batch gate, including C1 and C2. The Bentes version must be updated at least one day after the batch's last game, mirroring protocol §3.1. The Bill Mill version must postdate the D+2 full run.
+  - **Requirements.** The batch passes every §6 batch gate, including C1, C2 and R8. The Bentes version must be updated at least one day after the batch's last game, mirroring protocol §3.1. The Bill Mill version must postdate the D+2 full run.
   - **Status.** It is admitted at `conditional_t2`.
-  - **Later corrections.** A later capture that changes an admitted game's bytes is refused and recorded as a new revision from its capture time (ADR-0040, ADR-0041).
+  - **Later corrections.** Suppose a later capture changes the bytes of an admitted game.
+    - The game is quarantined and withdrawn from admission pending a reviewed report, as in r4 §6 suspension.
+    - The new bytes are recorded as a new revision from their capture time (ADR-0040, ADR-0041).
+    - The game is readmitted only after it is rebuilt and passes every batch gate again.
 - **Expected latency.** About 36–42 hours from the final game of a night to qualified admission. This meets #167's 24-hour target only for provisional rows (Inferred).
 - **Measuring it (needs approval).** A metadata-only monitor: Bentes release `updated_at`, Bill Mill `HEAD Last-Modified` and workflow run times. It could run hourly for 14 days, with no values read. It is recurring collection, so it needs approval.
 
@@ -194,6 +233,16 @@ See the [draft proposal](direct-capture-qualification-proposal.md). In summary:
 | n06–n08 | GET stats `playbyplayv3`, `boxscoretraditionalv3`, `shotchartdetail` for `0022500001` | 2025–26 (exposed) | timeout at 30 s, 3 of 3 |
 | n09 | GET `cdn.nba.com/robots.txt` (after the instruction, permitted once) | n/a | 403 |
 
+**Robots timing (N11).**
+- n01, to `www.nba.com`, was made at 21:06:23 UTC.
+- That was about 3 minutes after the parallel audit had saved `www.nba.com/robots.txt` locally (file modified 16:03 local time, 21:03 UTC). That file disallows Anthropic agents.
+- This agent did not check robots.txt before its first request. **Future agents must check a host's robots policy before their first request to it.**
+
+**Logging limits (N9).**
+- `request-log.jsonl` records each request's URL, method, start time, status, byte counts, body SHA-256 and selected *response* headers.
+- It does not record the request headers. They were fixed in the probe client: the three headers of §1.5.
+- The `gh` GitHub API calls were not logged. The count below is reconstructed from the session.
+
 **Other hosts.**
 - **`basketball-data.billmill.org`: 7 requests.**
   - `metadata.json`. Only dataset names and update times were read; it lists EPM datasets, which were not read.
@@ -207,7 +256,7 @@ See the [draft proposal](direct-capture-qualification-proposal.md). In summary:
 **Data written.** Only `data/raw/direct-capture-rehearsal-2026-11-29/` in the main checkout, which is gitignored:
 - the request log;
 - the saved response bodies: the terms page, robots and error bodies, Bill Mill metadata and three bundles;
-- four rehearsal reports.
+- the rehearsal reports, from the first run and the corrected re-run (`*-r2.json`), which was made offline after review.
 
 Nothing under `data/` is committed.
 
@@ -215,7 +264,7 @@ Nothing under `data/` is committed.
 
 This would be recorded in `docs/DECISIONS.md` only after the maintainer approves. It is kept here to avoid an ADR number collision with parallel work. **An agent does not capture from NBA hosts.**
 - **Allowed routes.** Direct NBA bytes enter BIL only through a maintainer-approved, rights- and robots-compliant route: maintainer-operated non-agent capture, or a permitted mirror.
-- **Input form.** The bytes are converted by a frozen crosswalk into the existing archive-form inputs.
+- **Input form.** The bytes are converted by a frozen crosswalk into the existing archive-form inputs. They are read through a separately registered snapshot and build entry point (§2.1).
 - **Qualification.** Any direct route qualifies through a separately registered stage, with unchanged R1–R8.
 - **Stage R.** ADR-0047 Stage R is unchanged and keeps precedence for the games in its cohort.
 
@@ -228,16 +277,20 @@ This would be recorded in `docs/DECISIONS.md` only after the maintainer approves
 2. **liveData source.** No route is available. Choose one:
    - **(a)** Maintainer-operated capture, if Akamai permits it from the maintainer's environment (unverified).
    - **(b)** Keep waiting for the archive, under Stage R as frozen.
-   - **(c)** Commission a new adapter revision that does not need liveData. It would be developed on exposed 2023–26 and must show at least 97% before any registration; it is now about 87%.
+   - **(c)** Commission a new adapter revision that does not need liveData. It would be developed on exposed 2023–26 and must show at least 97% before any registration; it is now about 86–87%.
 3. **Mirror.** Approve or reject Bill Mill raw bundles as a byte source for V3 and box.
-   - **Rights.** They carry the same rights posture as the Bill Mill box logs already pinned.
-   - **Lineage.** They would share a publisher pipeline with corroboration source C1.
-4. **Cohort.** Choose Option E (disjoint, after Stage R's cutoff) or Option I (archive-independent, with an overlap justification recorded in an ADR before any read).
+   - **How the bytes are obtained.** Bill Mill's pipeline gets them by routing stats.nba.com requests around nba.com's cloud-IP block, through a Tailscale exit node, with `nba_api`'s browser-like headers (§1.5). The maintainer should weigh that in deciding whether this is a "permitted mirror".
+   - **Rights.** Otherwise the posture matches the Bill Mill box logs already pinned.
+   - **Lineage.** V3, box, denominator and C1 would all come from one publisher pipeline (§2.2).
+4. **Cohort.**
+   - **Option E:** disjoint, after Stage R's cutoff, and waiting for Stage R's run 9.
+   - **Option I:** archive-independent, and an explicit deviation from frozen r4 §3.3, approved as such and reported with Stage R's result.
+   - **Or:** drop Option I.
 5. **Shot input.** Require native `shotchartdetail`, or commission development of a registered V3-derived shot mapping.
 6. **Recurring collection.**
    - The metadata-only latency monitor of §4.
    - Separately, any capture schedule.
 7. **Admission semantics.** `provisional` versus `qualified_daily`, as in §4.
-8. **Sequencing.**
+8. **Sequencing and the build path.**
    - #219 must not edit Stage R's frozen files (`pilot_sources.py` and the rest) until Stage R's run 9 is complete.
-   - Otherwise it must add new modules only.
+   - Until then it adds new modules only: the non-frozen snapshot and build entry point of §2.1 (b), whose registration and equivalence test it must also cover.

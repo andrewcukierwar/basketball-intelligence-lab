@@ -220,31 +220,66 @@ def same(left: str, right: str) -> bool:
     return abs(a - b) <= 1e-9 * max(1.0, abs(a), abs(b))
 
 
+def _keyed(
+    rows: Sequence[Mapping[str, str]], key: str
+) -> tuple[dict[tuple[str, str], Mapping[str, str]], int]:
+    keyed: dict[tuple[str, str], Mapping[str, str]] = {}
+    duplicates = 0
+    for row in rows:
+        k = (row["gameId"], row[key])
+        duplicates += k in keyed
+        keyed.setdefault(k, row)
+    return keyed, duplicates
+
+
 def compare_rows(
     direct: Iterable[Mapping[str, str]],
     archived: Iterable[Mapping[str, str]],
     columns: Sequence[str],
-    key: str = "actionNumber",
+    key: str = "actionId",
 ) -> dict[str, Any]:
-    """Field-by-field agreement of two row sets that share a key."""
-    left = {(row["gameId"], row[key]): row for row in direct}
-    right = {(row["gameId"], row[key]): row for row in archived}
+    """Field-by-field agreement of two row sets.
+
+    Rows are matched on ``(gameId, key)``. V3 reuses ``actionNumber`` for paired actions, such
+    as a turnover and its steal, so V3 rows are keyed on ``actionId``, which is unique within
+    a game. Any repeated key is counted, not overwritten. The ordered row lists are also
+    compared whole. Exact text equality is reported apart from numeric equality (``same``).
+    """
+    left_rows, right_rows = list(direct), list(archived)
+    left, left_repeats = _keyed(left_rows, key)
+    right, right_repeats = _keyed(right_rows, key)
     shared = left.keys() & right.keys()
-    mismatches: Counter[str] = Counter()
+    numeric: Counter[str] = Counter()
+    textual: Counter[str] = Counter()
     for k in shared:
         for column in columns:
-            if not same(left[k].get(column, ""), right[k].get(column, "")):
-                mismatches[column] += 1
+            a, b = left[k].get(column, ""), right[k].get(column, "")
+            textual[column] += a != b
+            numeric[column] += not same(a, b)
+
+    def project(rows: list[Mapping[str, str]]) -> list[tuple[str, ...]]:
+        # Games in a stable order; each game's rows keep their source order.
+        ordered = sorted(rows, key=lambda row: row["gameId"])
+        return [tuple(row.get(c, "") for c in columns) for row in ordered]
+
     return {
-        "direct_rows": len(left),
-        "archive_rows": len(right),
+        "key": key,
+        "direct_rows": len(left_rows),
+        "archive_rows": len(right_rows),
+        "repeated_keys_direct": left_repeats,
+        "repeated_keys_archive": right_repeats,
         "matched_rows": len(shared),
         "only_direct": len(left.keys() - right.keys()),
         "only_archive": len(right.keys() - left.keys()),
-        "rows_identical": sum(
+        "rows_identical_text": sum(
+            all(left[k].get(c, "") == right[k].get(c, "") for c in columns) for k in shared
+        ),
+        "rows_identical_numeric": sum(
             all(same(left[k].get(c, ""), right[k].get(c, "")) for c in columns) for k in shared
         ),
-        "column_mismatches": dict(sorted(mismatches.items())),
+        "ordered_lists_identical_text": project(left_rows) == project(right_rows),
+        "column_text_differences": {c: n for c, n in sorted(textual.items()) if n},
+        "column_mismatches": {c: n for c, n in sorted(numeric.items()) if n},
     }
 
 
@@ -358,16 +393,23 @@ def derived_distance(loc_x: int, loc_y: int) -> int:
 
 
 def compare_shots(v3_archive: Path, shot_archive: Path) -> dict[str, Any]:
-    """Whether V3 legacy shot fields reproduce every shot field the build reads."""
-    v3 = {
-        (row["gameId"], row["actionNumber"]): tuple(row[SHOT_FROM_V3[f]] for f in SHOT_FROM_V3)
-        for row in archive_rows(v3_archive)
-        if row["isFieldGoal"] == "1"
-    }
-    shots = {
-        (row["GAME_ID"].lstrip("0"), row["GAME_EVENT_ID"]): tuple(row[f] for f in SHOT_FROM_V3)
-        for row in archive_rows(shot_archive)
-    }
+    """Whether V3 legacy shot fields reproduce every shot field the build reads.
+
+    Rows are matched on game and event number. A repeated key is counted and only its first
+    row is compared, so no row silently replaces another.
+    """
+    v3: dict[tuple[str, str], tuple[str, ...]] = {}
+    shots: dict[tuple[str, str], tuple[str, ...]] = {}
+    repeats = Counter[str]()
+    for row in archive_rows(v3_archive):
+        if row["isFieldGoal"] == "1":
+            k = (row["gameId"], row["actionNumber"])
+            repeats["v3"] += k in v3
+            v3.setdefault(k, tuple(row[SHOT_FROM_V3[f]] for f in SHOT_FROM_V3))
+    for row in archive_rows(shot_archive):
+        k = (row["GAME_ID"].lstrip("0"), row["GAME_EVENT_ID"])
+        repeats["shot"] += k in shots
+        shots.setdefault(k, tuple(row[f] for f in SHOT_FROM_V3))
     shared = v3.keys() & shots.keys()
     mismatches: Counter[str] = Counter()
     for k in shared:
@@ -379,6 +421,8 @@ def compare_shots(v3_archive: Path, shot_archive: Path) -> dict[str, Any]:
         derived_distance(int(shots[k][2]), int(shots[k][3])) == int(shots[k][4]) for k in shared
     )
     return {
+        "repeated_keys_v3": repeats["v3"],
+        "repeated_keys_shot": repeats["shot"],
         "shot_distance_equals_floor_of_legacy_hypot": floor_distance,
         "v3_field_goals": len(v3),
         "shot_rows": len(shots),

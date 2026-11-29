@@ -146,12 +146,44 @@ def test_compare_rows_counts_field_and_key_differences() -> None:
     archived = [dict(r) for r in direct]
     archived[1]["shotDistance"] = "0.0"  # numerically equal
     archived[1]["description"] = "changed"
-    archived.append({**archived[0], "actionNumber": "99"})
+    archived.append({**archived[0], "actionId": "99"})
     result = x.compare_rows(direct, archived, x.V3_ARCHIVE_COLUMNS)
+    assert (result["direct_rows"], result["archive_rows"]) == (2, 3)
     assert result["matched_rows"] == 2
-    assert result["rows_identical"] == 1
+    assert result["rows_identical_numeric"] == 1
+    assert result["rows_identical_text"] == 1
     assert result["only_archive"] == 1
     assert result["column_mismatches"] == {"description": 1}
+    assert result["column_text_differences"] == {"description": 1, "shotDistance": 1}
+    assert result["ordered_lists_identical_text"] is False
+
+
+def test_compare_rows_keeps_paired_actions_that_share_an_action_number() -> None:
+    # V3 gives a turnover and its steal one actionNumber and two actionIds.
+    payload = _pbp()
+    actions = payload["game"]["actions"]  # type: ignore[index]
+    actions.append(_v3_action(12, actionId=13, actionType="Turnover", subType="Bad Pass"))
+    direct = x.v3_rows(payload)
+    archived = [dict(r) for r in direct]
+    archived[2]["subType"] = "Lost Ball"  # the second row of the pair differs
+    result = x.compare_rows(direct, archived, x.V3_ARCHIVE_COLUMNS)
+    assert (result["direct_rows"], result["archive_rows"], result["matched_rows"]) == (3, 3, 3)
+    assert result["repeated_keys_direct"] == 0
+    assert result["column_mismatches"] == {"subType": 1}
+    # Keyed on actionNumber, the pair collapses to one key and is counted, not overwritten.
+    by_number = x.compare_rows(direct, archived, x.V3_ARCHIVE_COLUMNS, key="actionNumber")
+    assert by_number["repeated_keys_direct"] == 1 and by_number["matched_rows"] == 2
+
+
+def test_numerically_equal_text_is_reported_separately() -> None:
+    direct = x.v3_rows(_pbp())
+    archived = [dict(r) for r in direct]
+    archived[0]["shotDistance"] = "0.0"
+    result = x.compare_rows(direct, archived, x.V3_ARCHIVE_COLUMNS)
+    assert result["rows_identical_numeric"] == 2
+    assert result["rows_identical_text"] == 1
+    assert result["column_mismatches"] == {}
+    assert result["column_text_differences"] == {"shotDistance": 1}
 
 
 def test_field_gaps_of_a_route_without_live_data() -> None:
@@ -190,10 +222,36 @@ def test_rehearse_compares_a_bundle_with_the_archive_and_logs(tmp_path: Path) ->
             f"to '{logs}'"
         )
     report = x.rehearse([bundle], archive, logs)
-    assert report["v3"]["rows_identical"] == 2
+    assert report["v3"]["rows_identical_text"] == 2
+    assert report["v3"]["ordered_lists_identical_text"] is True
     # Player 12 did not play, so only two appearances; player 21's plus-minus differs.
     assert report["player_box"]["matched"] == 2
     assert report["player_box"]["field_mismatches"] == {"plus_minus": 1}
+
+
+def test_player_box_counts_appearances_on_one_side_only(tmp_path: Path) -> None:
+    logs = tmp_path / "player_game_logs.parquet"
+    with duckdb.connect() as con:
+        con.execute(
+            "copy (select * from (values "
+            f"('{GAME}', 11, 1, 45.25, 2, 1, 2, 3), ('{GAME}', 31, 2, 5.0, 0, 0, 0, 0)"
+            ") t(game_id, player_id, team_id, min, plus_minus, ftm, fta, pts)) "
+            f"to '{logs}'"
+        )
+    report = x.compare_player_box({GAME: x.player_box(_box())}, logs)
+    assert report["matched"] == 1
+    assert report["only_box"] == 1  # player 21 played but has no log row
+    assert report["only_logs"] == 1  # player 31 has a log row but is not in the box
+    assert report["field_mismatches"] == {}
+
+
+def test_load_bundle_accepts_raw_endpoint_responses(tmp_path: Path) -> None:
+    pbp = tmp_path / "playbyplayv3.json"
+    pbp.write_text(json.dumps(_pbp()))
+    box = tmp_path / "boxscore.json.gz"
+    box.write_bytes(gzip.compress(json.dumps(_box()).encode()))
+    assert x.load_bundle(pbp) == (_pbp(), None)
+    assert x.load_bundle(box) == (None, _box())
 
 
 def test_shots_compare_v3_legacy_fields_and_derived_distance(tmp_path: Path) -> None:
