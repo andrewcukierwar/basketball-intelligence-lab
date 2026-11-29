@@ -1,0 +1,9 @@
+# Historical Skills player-date integrity
+
+This addendum registers the repair for the Skills stage of [#169](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/169). The 2008–09 Skills parent failed before fitting because the 2007–08 archive assigns one player to two games for different teams on a single official date. This is the only duplicate player-date among the pinned 2001–17 box streams examined. The elapsed-day, games-played and possession clocks require deterministic earlier history. The archive supplies neither a verified player identity correction nor a suitable same-day order for these entries.
+
+Exclude both ambiguous appearance rows from the Skills-only view in every fold that uses them. Pin their exact key digest and report the exclusion. Keep every other verified box appearance. The policy leaves the historical box archive, the raw-box arm, the canonical possession eligibility and the target labels in their existing versions. The seasonal label can enter a Skills fit when its player still satisfies the established box-history and exposure gates. An unexpected additional collision fails closed.
+
+Use the unchanged #148 bundle recipe for the repaired stream. The four already generated 2004–05 through 2007–08 parent bundles end before the affected date. Reuse them only after verifying their exact original artifact digests and recomputing the parent streams under this policy. Their recorded source-view hashes must match. Use the archived #148 recent bundles through the same source-view check. The addendum governs the repaired Skills histories only. The original [fit and evaluation registration](expanded-spm-protocol.md) still governs every arm, contrast and scoring gate.
+
+The source-integrity decision was made from box keys and the rejected build. The Skills stage has no outcome scores.
