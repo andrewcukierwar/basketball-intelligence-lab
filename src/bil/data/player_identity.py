@@ -323,7 +323,12 @@ def effective_instant(day: date) -> datetime:
 
 
 def parse_movement(payload: bytes) -> tuple[list[Transaction], list[Quarantined], dict[str, int]]:
-    """Normalize official player-movement rows, quarantining anything not provably well formed."""
+    """Normalize official player-movement rows.
+
+    A row with no positive ``PLAYER_ID`` cannot be attached to anyone and is quarantined
+    (``no_player_id``). Every other defect in a row that names a player raises
+    ``IdentityError``: dropping it would let ``roster_at`` return that player's stale roster.
+    """
     document = json.loads(payload)
     rows = document["NBA_Player_Movement"]["rows"]
     if not rows or not MOVEMENT_COLUMNS <= set(rows[0]):
@@ -332,45 +337,53 @@ def parse_movement(payload: bytes) -> tuple[list[Transaction], list[Quarantined]
     held: list[Quarantined] = []
     counts: dict[str, int] = defaultdict(int)
     for row in rows:
+        if not MOVEMENT_COLUMNS <= set(row):
+            raise IdentityError("player-movement row lacks audited columns")
         digest = sha256(json.dumps(row, sort_keys=True).encode()).hexdigest()
         kind = str(row["Transaction_Type"])
         counts[kind] += 1
         if kind in NO_MEMBERSHIP_CHANGE:
             continue
-        if kind not in ARRIVALS | DEPARTURES:
-            held.append(Quarantined("unknown_transaction_type", kind, None, None, digest))
-            continue
+        player, team = _whole(row["PLAYER_ID"]), _whole(row["TEAM_ID"])
         stamp = str(row["TRANSACTION_DATE"])
+        day: date | None
         try:
             moment = datetime.fromisoformat(stamp)
+            day = moment.date()
         except ValueError:
-            held.append(Quarantined("unparsable_date", kind, None, None, digest))
-            continue
-        day = moment.date()
-        player, team = _whole(row["PLAYER_ID"]), _whole(row["TEAM_ID"])
-        if moment.time() != time(0) or moment.tzinfo is not None:
-            held.append(Quarantined("unexpected_clock_time", kind, day, player, digest))
-        elif player is None:
+            moment, day = None, None
+        if player is None:
             held.append(Quarantined("no_player_id", kind, day, None, digest))
-        elif team is None:
-            held.append(Quarantined("no_team_id", kind, day, player, digest))
-        else:
-            origin = _whole(row.get("Additional_Sort")) if kind == "Trade" else None
-            if origin is not None and origin == team:
-                held.append(Quarantined("trade_with_self", kind, day, player, digest))
-                continue
-            parsed.append(
-                Transaction(
-                    kind,
-                    day,
-                    str(team),
-                    player,
-                    None if origin is None else str(origin),
-                    str(row["TRANSACTION_DESCRIPTION"]),
-                    _flags(str(row["TRANSACTION_DESCRIPTION"])),
-                    digest,
-                )
+            continue
+        origin = _whole(row.get("Additional_Sort")) if kind == "Trade" else None
+        reason = (
+            "unknown_transaction_type"
+            if kind not in ARRIVALS | DEPARTURES
+            else "unparsable_date"
+            if moment is None or day is None
+            else "unexpected_clock_time"
+            if moment.time() != time(0) or moment.tzinfo is not None
+            else "no_team_id"
+            if team is None
+            else "trade_with_self"
+            if origin is not None and origin == team
+            else None
+        )
+        if reason is not None or day is None or team is None:
+            raise IdentityError(f"unusable movement for player {player}: {reason} ({digest})")
+        description = str(row["TRANSACTION_DESCRIPTION"])
+        parsed.append(
+            Transaction(
+                kind,
+                day,
+                str(team),
+                player,
+                None if origin is None else str(origin),
+                description,
+                _flags(description),
+                digest,
             )
+        )
     return parsed, held, dict(counts)
 
 
@@ -383,9 +396,10 @@ def build_roster_events(
     it (strict). ``official_date`` stamps it with its own effective instant: the retrospective
     replay rule, which cannot exclude later corrections and assumes no row was back-dated.
 
-    Rows that cannot be verified are quarantined *and* emitted as blocking events (see
-    ``RosterBuild.blocks``) so ``roster_at`` raises for the player instead of returning a stale
-    roster. Rows with no player ID cannot be attached to anyone and stay only in quarantine.
+    Same-day conflicts and unverifiable names are quarantined *and* emitted as blocking events
+    (see ``RosterBuild.blocks``) so ``roster_at`` raises instead of returning a stale roster.
+    Any other defective row that names a player makes ``parse_movement`` raise. Only rows with
+    no player ID stay quarantine-only, because they cannot be attached to anyone.
     """
     (asset,) = capture.of_kind("player_movement")
     payload = (capture.directory / asset.path).read_bytes()
@@ -443,6 +457,20 @@ def build_roster_events(
     }
     return RosterBuild(
         tuple(events), tuple(blocks), tuple(origins), tuple(transactions), tuple(held), profile
+    )
+
+
+def blocked_players(build: RosterBuild, origin: datetime) -> frozenset[int]:
+    """Players whose membership at ``origin`` is unknown because a blocking event applies.
+
+    ``roster_at`` fails the whole call when one applies. Callers wanting per-player unknowns
+    must drop these players from the snapshot *and* the events, and treat them as unknown in
+    the result, otherwise the stale-roster problem returns.
+    """
+    return frozenset(
+        event.player_id
+        for event, block in zip(build.events, build.blocks, strict=True)
+        if block and event.effective_at <= origin and event.available_at <= origin
     )
 
 

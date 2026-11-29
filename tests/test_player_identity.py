@@ -16,6 +16,7 @@ from bil.data.player_identity import (
     IdentityError,
     age_years,
     audit_against_box,
+    blocked_players,
     build,
     build_age_records,
     build_roster_events,
@@ -164,31 +165,54 @@ def test_report_names_are_provable_or_absent() -> None:
     assert report_name(None) is None
 
 
-def test_movement_quarantines_unprovable_rows() -> None:
-    odd = move("Waive", "2026-11-01", TEAM_A, 1.0)
-    odd["TRANSACTION_DATE"] = "2026-11-01T13:00:00"
+def test_movement_quarantines_only_rows_without_a_player() -> None:
     payload = _movement(
         [
             move("Signing", "2026-11-01", TEAM_A, 1.0),
             move("Signing", "2026-11-01", TEAM_A, None),
             move("ContractConverted", "2026-11-01", TEAM_A, 1.0),
-            move("Trade", "2026-11-01", TEAM_A, 2.0, TEAM_A),
-            move("Mystery", "2026-11-01", TEAM_A, 2.0),
-            odd,
         ]
     )
     kept, held, counts = parse_movement(payload)
     assert [t.kind for t in kept] == ["Signing"]
     assert kept[0].flags == ("two_way",)
-    assert sorted(h.reason for h in held) == [
-        "no_player_id",
-        "trade_with_self",
-        "unexpected_clock_time",
-        "unknown_transaction_type",
-    ]
+    assert [h.reason for h in held] == ["no_player_id"]
     assert counts["ContractConverted"] == 1
     with pytest.raises(IdentityError):
         parse_movement(json.dumps({"NBA_Player_Movement": {"rows": [{"x": 1}]}}).encode())
+
+
+def _row(change: dict[str, Any]) -> dict[str, Any]:
+    return {**move("Waive", "2026-11-01", TEAM_A, 1.0), **change}
+
+
+@pytest.mark.parametrize(
+    ("row", "reason"),
+    [
+        (_row({"TEAM_ID": None}), "no_team_id"),
+        (_row({"TRANSACTION_DATE": "2026-11-01T13:00:00"}), "unexpected_clock_time"),
+        (_row({"TRANSACTION_DATE": "yesterday"}), "unparsable_date"),
+        (_row({"Transaction_Type": "Mystery"}), "unknown_transaction_type"),
+        (
+            _row({"Transaction_Type": "Trade", "Additional_Sort": float(TEAM_A)}),
+            "trade_with_self",
+        ),
+    ],
+)
+def test_defective_rows_naming_a_player_fail_closed(row: dict[str, Any], reason: str) -> None:
+    with pytest.raises(IdentityError, match=reason):
+        parse_movement(_movement([move("Signing", "2026-11-01", TEAM_B, 9.0), row]))
+
+
+def test_blocked_players_lists_only_applicable_blocks(tmp_path: Path) -> None:
+    moves = [
+        move("Trade", "2026-11-10", TEAM_B, 5.0, TEAM_A),
+        move("Waive", "2026-11-10", TEAM_A, 1.0),
+    ]
+    cap = load_capture(capture(tmp_path / "c", ROSTERS, moves))
+    built = build_roster_events(cap, build_age_records(cap).names, basis="official_date")
+    assert blocked_players(built, datetime(2026, 11, 10, 12, tzinfo=EASTERN)) == frozenset()
+    assert blocked_players(built, datetime(2026, 11, 12, 12, tzinfo=EASTERN)) == frozenset({5})
 
 
 def test_events_obey_the_170_as_of_contract(tmp_path: Path) -> None:

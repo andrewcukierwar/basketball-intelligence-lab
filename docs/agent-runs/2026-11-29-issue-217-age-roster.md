@@ -12,7 +12,7 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 ## Work completed
 
 - `src/bil/data/player_identity.py`: receipt-verifying capture loader, birthdate ledger (verified, conflict, missing), strict and retrospective `age_years`, official player-movement parser that quarantines unprovable rows, conversion to #170 `RosterEvent` with separate effective and known times, box-log coverage audit, atomic two-artifact builder CLI.
-- `tests/test_player_identity.py`: nine offline fixture tests, including `roster_at` interaction.
+- `tests/test_player_identity.py`: nineteen offline fixture tests, including `roster_at` interaction.
 - `docs/research/player-age-roster-inputs.md` (audit, schemas, gaps, cadence, approval request) and two `docs/data-sources.md` rows.
 - Private data: new capture `data/raw/player-identity-2026-11-29/` (reused 10 earlier roster files, fetched 16 more, plus movement JSON, release listing, robots). Built `data/processed/player-age-v2-2026-11-29/` (2,408 verified players) and `data/processed/roster-events-v2-2026-11-29/` (9,080 events, 925 quarantined).
 
@@ -28,7 +28,7 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 
 | Check | Actual result |
 | --- | --- |
-| `uv run pytest -q` | 637 passed, 3 skipped (after the review round) |
+| `uv run pytest -q` | 643 passed, 3 skipped (after the second review round) |
 | `uv run ruff check .` | Pass |
 | `uv run ruff format --check .` | Pass (402 files) |
 | `uv run mypy src` | Pass (86 files) |
@@ -58,4 +58,15 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 - B1 (blocker): quarantined `same_day_conflict` and `report_name_unverified` movements are now also emitted as blocking events (conflicting outcomes, or `report_name=None`), so `roster_at` raises instead of returning a stale roster. Regression tests reproduce the reviewer's case for both reasons. Rows with no player ID stay quarantine-only (documented limitation). Rebuilt into new directories `player-age-v2-2026-11-29` (identical, 2,408 verified) and `roster-events-v2-2026-11-29` (9,485 events, 405 blocking, 925 quarantined). The v1 directories remain and are superseded.
 - N1 provenance strings derived from the capture; N2 unknown kind, bad season, missing file and naive clock raise `IdentityError`, optional manifest pin (`--manifest-sha256`), movement bytes re-hashed before parsing; N3 unparsable beside valid birthdate gives `conflict`; N4, N6, N9 documentation; N5 DST test.
 
-**Deferred follow-ups:** N7, N8, N10 (not itemized in the request; to be listed by the lead). Manual alias table for the 305 withheld names, a live roster census, and review of the 452 departure-then-appearance cases.
+**Second review round (R1-R4), same branch, new commit**
+- R1 (blocker): `parse_movement` now raises `IdentityError` for any defective row naming a player (no team ID, unexpected clock time, unparsable date, unknown type, trade with self, missing columns). Unknown-type rows keep their player ID in the message. Only `no_player_id` rows stay quarantine-only. One parametrized test per reason. The real capture still builds, and the roster events file is byte-identical to v2, so no v3 directory was built.
+- R2: usability gap recorded in the doc (whole-call failure; roughly 32% or 68% of in-season origins at 7- or 30-day snapshot windows, per the reviewer). Added `blocked_players(build, origin)` with a test. Unsafe "exclude the player" advice reworded.
+- R3: rebuild command documents `--manifest-sha256`. Roster-release parquet time-of-check/time-of-use gap deferred.
+- R4: test count corrected. The 98% falsification threshold is labelled implementer-proposed.
+
+**Deferred follow-ups**
+- N7: `audit_against_box` interpolates box-log paths into SQL, so a `'` in a path breaks it, and a season with zero players or minutes raises ZeroDivisionError. Audit-only.
+- N8: `build` does not publish the two artifacts as an atomic pair. If the age publish succeeds and the roster publish fails, an orphan directory remains and a retry is refused.
+- N10: no loader from `roster_events.parquet` back to `RosterEvent`, so the one-to-one conversion claim is unexercised.
+- Per-player unknown results in #170 or a short census cadence (R2).
+- Manual alias table for the 305 withheld names, a live roster census, and review of the 452 departure-then-appearance cases.
