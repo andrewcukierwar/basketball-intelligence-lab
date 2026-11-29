@@ -1,0 +1,243 @@
+# Direct NBA capture: feasibility and source crosswalk
+
+**Issue:** [#214](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/214), tracked by #212. **Date:** 2026-11-29. **Evidence class:** Original engineering and Experimental. Each claim below is labelled **Documented** (a published source says it), **Inferred** (our reasoning from evidence) or **Experimental** (measured here on exposed data).
+
+**Scope.** Can direct NBA feeds replace the `shufinskiy/nba_data` release cadence for V3 qualification under [ADR-0047](../DECISIONS.md#adr-0047--staged-qualification-of-in-season-v2-free-sources-by-season-type), and later for daily refresh (#167)? This document changes no protocol. The frozen [revision-4 protocol](v3-event-path-protocol-r4.md) and its Stage R are unchanged. The proposed alternative is a separate draft: [direct-capture qualification proposal](direct-capture-qualification-proposal.md) (DRAFT, NOT REGISTERED).
+
+**Exposure.** No 2026–27 event, liveData, shot, box or corroboration value was read. For 2026–27 we read only HTTP status codes, response headers and GitHub release and workflow metadata. Every value comparison used the exposed 2025–26 season.
+
+## Verdict
+
+**Agent-driven direct capture: unavailable. An archive-independent qualification route: unavailable under the frozen adapter and unchanged limits. It is pending maintainer decisions on rights, robots and a liveData source.** Following #214's falsification clause, the existing Stage R is retained.
+
+1. **NBA's crawler policy restricts Anthropic agents (Documented).**
+   - `www.nba.com/robots.txt` has `Disallow: /` for the `anthropic-ai`, `ClaudeBot` and `Claude-Web` user agents.
+     - Only a few team `/game/*` paths are allowed.
+     - Captured on 2026-11-29 by a parallel audit, SHA-256 `d1520cdf…40dd67`, lines 187, 315 and 347.
+   - `cdn.nba.com/robots.txt` returned HTTP 403.
+   - `stats.nba.com/robots.txt` returned HTTP 404 to this agent, so its policy is unverified.
+   - **Consequence.** We treat this as an access restriction. An agent must not capture from NBA hosts, whatever client it uses. Any direct route needs an explicit maintainer decision, such as maintainer-operated non-agent capture or a permitted mirror.
+2. **liveData has no available route (Experimental, Documented).**
+   - **Here.** `cdn.nba.com` returned HTTP 403 (Akamai "Access Denied") to an honest, non-browser client. That included the static schedule and robots.txt.
+   - **Earlier.** The 2026-11-23 audit also got four 403s ([source validation](nba-source-validation.md)).
+   - **Bill Mill's pipeline.** Its documentation says the CDN's live play-by-play is blocked by Akamai, even for a browser.
+   - **No mirror.** We know of no mirror of the native liveData bytes. Bentes publishes processed tables derived from the CDN feed, and it is also corroboration source C2.
+3. **The adapter does not reach the R2 floor without liveData (Experimental, from the revision-4 development record).**
+   - For games without liveData, the `v3-native-1` fallback plus rule D3 accepted 1,141 games in 2023–24 and 1,130 in 2024–25 ([protocol §2](v3-event-path-protocol-r4.md#2-development-evidence-exposed-seasons); [V3-native slots](v3-native-slots-development.md)).
+   - That is about 86–87% of each season's regular-season and playoff games (1,141 of 1,312 and 1,130 of 1,314), against R2's 97% (Inferred arithmetic). V3-native alone covers about 84% of the regular season.
+   - **So a V3 + box route without liveData would fail R2** under the frozen adapter and unchanged limits.
+4. **What does work: the crosswalk is exact for V3 and box (Experimental).**
+   - Native `playbyplayv3` and `boxscoretraditionalv3` responses came from Bill Mill's raw per-game bundles. We converted them to archive form.
+   - On three exposed 2025–26 games they reproduce the pinned Shufinskiy V3 rows exactly: 1,530 of 1,530 rows, all 24 columns.
+   - They also reproduce Bill Mill's player logs: 61 of 61 appearances. Minutes agree to within 0.5 s.
+   - Mechanically, a native-byte route can feed the frozen build unchanged. Access is the blocker.
+
+## 1. Endpoints, terms, timing, limits, connectivity and cost
+
+### 1.1 What the v3r4 build reads, and from where
+
+**Only three inputs depend on the Shufinskiy archive:**
+- `nbastatsv3`, which is V3 play-by-play;
+- `cdnnba`, which is liveData play-by-play;
+- `shotdetail`, which is shot chart detail.
+
+The other inputs already come from other publishers, as the protocol pins them. The box logs and the corroboration files come from Bill Mill and Bentes (protocol §3.1). Replacing the archive therefore means replacing those three feeds (Documented in `pilot_sources.season_sources`).
+
+### 1.2 Endpoints
+
+The NBA publishes no API documentation for `stats.nba.com/stats/*` or `cdn.nba.com/static/json/*`. They are known from community clients ([`nba_api` v1.12.0](https://github.com/swar/nba_api/tree/v1.12.0), [pbpstats live loader](https://pbpstats.readthedocs.io/en/v1.2.2/_modules/pbpstats/data_loader/live/pbp_loader.html)), so they are undocumented and can change without notice (Inferred).
+
+### 1.3 Terms (Documented, [NBA.com Terms of Use](https://www.nba.com/termsofuse), retrieved 2026-11-29)
+
+Section 9 covers NBA Statistics:
+- It allows use for legitimate news reporting or **private, non-commercial purposes**, with prominent attribution to NBA.com.
+- It excludes use with a product or service that presents a live, near-live or archived play-by-play account.
+- It excludes use with a website, product or service that features "a database … of comprehensive, regularly updated statistics", unless the NBA gives express prior consent.
+
+Section 1 allows downloading displayed material to a single computer for personal, non-commercial use.
+
+**Inferred.**
+- A private, local research database is not obviously a "website, product or service". Even so, a daily-refreshed comprehensive store is closer to that exclusion than the pinned snapshots used today.
+- The posture is the same as the project's existing private, non-commercial ledger ([data sources](../data-sources.md)).
+- Wider use needs its own permission record.
+
+### 1.4 Availability and finality
+
+**Archive cadence (Documented, from GitHub commit metadata).**
+- 2025–26 in-season commits were 2026-01-31, 02-25, 03-19, 04-25 (full regular season), 05-10 (partial playoffs) and 07-17 (full playoffs). The gaps were about 3 to 5 weeks.
+- The first 2025–26 batch was 2025-11-13 (protocol §3.1).
+- As of 2026-11-29 there is no 2026–27 NBA commit. The latest is `46488f0f` of 2026-11-06, which is WNBA only.
+
+**liveData edit window (Experimental, exposed 2025–26, `cdnnba_2025` at `46488f0f`).**
+- For each game we took the latest `edited` timestamp minus the latest `timeActual`, which is the last action.
+
+  | Season type | Games | Median | p90 | Max | Games over 1 h | Games over 6 h |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Regular season | 1,230 | 0.17 h | 1.48 h | 2.04 h | 292 | 0 |
+  | Playoffs (with liveData) | 60 | 0.07 h | 0.80 h | 1.79 h | 4 | 0 |
+
+- The archive captured these games weeks after they ended. So every edit made by then is visible, and liveData edits stopped within about 2 hours of the final action (Inferred).
+
+**V3.** It carries no edit timestamps.
+- Bill Mill fetched game `0022501200` on its game day, 2026-04-12 at 23:20 UTC. Its V3 rows equal the archive's later capture (Experimental, one game).
+- Bill Mill documents NBA corrections within about two days. It refetches the last two days' play-by-play for that reason (Documented, [Bill Mill v2 notes](https://github.com/llimllib/nba_data/blob/1b057462bcbe/docs/v2.md)).
+
+**Box logs (Documented by Bill Mill).** stats.nba.com team game logs list a game 2 to 4.5 hours after it ends. Over 2026-11-10 to 11-13, the last game of a night was in by 08:43 to 10:13 UTC.
+
+### 1.5 Rate limits and connectivity
+
+**This Mac Mini (Experimental, 2026-11-29).**
+- No HTTP proxy is configured, so requests leave directly.
+- The client was honest and did not impersonate a browser: `bil-research-feasibility/0.1 (private noncommercial research; python-urllib)`. Requests were spaced 2 s apart.
+
+  | Host | Result |
+  | --- | --- |
+  | `stats.nba.com/stats/{playbyplayv3, boxscoretraditionalv3, shotchartdetail}` | Read timeout at 30 s, 3 of 3. This is consistent with stats.nba.com stalling non-browser clients (Inferred). |
+  | `cdn.nba.com/static/json/{liveData/playbyplay, liveData/boxscore, staticData/scheduleLeagueV2}` and `/robots.txt` | HTTP 403 Akamai "Access Denied", 4 of 4 |
+  | `www.nba.com/termsofuse` | HTTP 200 |
+
+**Bill Mill's operation (Documented).**
+- nba.com blocks cloud IPs such as Azure and GitHub Actions. Bill Mill routes stats.nba.com through a residential Tailscale exit node.
+- It uses `nba_api`, whose default request headers mimic a browser (Inferred from the client).
+- stats.nba.com throttles after about 600 requests, so it fetches one game at a time, 2 s apart, and pauses 5, 10 and then 20 minutes when throttled.
+
+**Not tested, by design.**
+- Browser-like headers, browser automation and any HTML game page.
+- Using them to get around a block would be escalation. The robots policy now rules out agent capture whatever the headers.
+
+### 1.6 Resource cost (Inferred estimates)
+
+| Item | Estimate |
+| --- | --- |
+| Requests | About 15 games a night at 5 requests per game (V3, box, liveData play-by-play, liveData box, shots) is about 75 requests. Refetching two days for corrections makes about 225 a day, below the documented throttle of about 600. |
+| Storage | Native V3 is 243–301 KB of JSON per game (Experimental, three games). The box is about 20 KB. The archive's liveData file is about 2.2× its V3 file. A season of raw JSON is about 1 GB uncompressed, and about 30 MB as xz, the archive's own ratio. |
+| Compute | The existing `pilot build` per batch. This is negligible for the Mac Mini, as the full-season development builds were in #191. |
+
+## 2. Source crosswalk and rehearsal
+
+`scripts/direct_capture_crosswalk.py` converts native responses to the CSV-row form of the pinned archives and compares them field by field. It makes no network request. `tests/test_direct_capture_crosswalk.py` covers it with synthetic fixtures.
+
+| Build input (consumer) | Archive file | Direct endpoint (native path) | Fields consumed | Transform | Rehearsal result |
+| --- | --- | --- | --- | --- | --- |
+| V3 actions (`pilot_v3_events.V3_FIELDS`, `pilot_inputs.v3_games`, cohort `gameId`) | `nbastatsv3_{Y}.tar.xz` | `stats.nba.com/stats/playbyplayv3?GameID=` (`game.actions[]`) | 14 adapter fields; also `actionId`, `actionNumber`, `period`, `score*` and `teamId`/`personId` for substitutions | Each value as text. `gameId` drops leading zeros. Column order as the archive. | **Direct: timeout.** Via Bill Mill raw bundle: **1,530 / 1,530 rows identical, 24 / 24 columns**, games `0022500001`, `0022500600` and `0022501200` (Experimental) |
+| liveData actions (`LIVE_FIELDS`, `pilot_inputs.cross_feeds`) | `cdnnba_{Y}.tar.xz` | `cdn.nba.com/static/json/liveData/playbyplay/playbyplay_{id}.json` (`game.actions[]`) | 17 adapter fields (secondary players, jump-ball won, lost and recovered, `personIdsFilter`); also `orderNumber`, `scoreHome`/`scoreAway` and period-start substitutions | Lists joined with `", "`, booleans written `TRUE`/`FALSE`, missing keys empty (Inferred from archive values, not verified against native bytes) | **HTTP 403. No mirror.** Unverified. |
+| Shots (`pilot_inputs.shot_rows`) | `shotdetail_{Y}.tar.xz` | `stats.nba.com/stats/shotchartdetail` (`resultSets[0]`) | `GAME_ID`, `TEAM_ID`, `GAME_EVENT_ID`, `LOC_X`, `LOC_Y`, `SHOT_DISTANCE` | Result-set rows unchanged | **Direct: timeout.** V3 as a substitute, below. |
+| Team box (`pilot_inputs.box_scores`) | Bill Mill `team_game_logs` (already outside the archive) | `teamgamelogs` (league-wide); `boxscoretraditionalv3` lacks `game_date` | `game_id`, `game_date`, `team_id`, `opp_team_id`, `home`, `pts` | n/a | Unchanged: Stage R already uses Bill Mill |
+| Player box | Bill Mill `player_game_logs` | `boxscoretraditionalv3` (`players[].statistics`) | `player_id`, `team_id`, `min`, `plus_minus`, `ftm`, `fta` | `MM:SS` to decimal minutes | Via Bill Mill bundle: **61 / 61 appearances**, all fields equal, at most 0.5 s minutes gap |
+| Denominator (`scripts/v3_r4_cohort.py`) | Box-log `game_id`, `game_date` | `cdn.nba.com/static/json/staticData/scheduleLeagueV2.json` | game ID, date, status | n/a | **HTTP 403.** Box logs remain the denominator. |
+| Corroboration C1 and C2 | Bill Mill `game_rotations`, Bentes `pbp` | n/a | as protocol §4 | n/a | Unchanged; latency in §4 |
+
+**V3 as a substitute for shot detail (Experimental, full 2025–26 regular season).**
+- **Coverage.** 219,158 shot rows match V3 field goals on game and event. Three rows are unmatched, across three games.
+- **Coordinates.** V3 `xLegacy`/`yLegacy` differ from `LOC_X`/`LOC_Y` on 9 and 10 rows.
+- **Distance.** V3 `shotDistance` differs from `SHOT_DISTANCE` on 115,572 rows. `SHOT_DISTANCE` equals the whole feet of the legacy coordinates (`isqrt(x²+y²)//10`) on all 219,158 matched rows.
+- **Conclusion.** Deriving the shot input from V3 is close but not exact. It would be a new input mapping that needs its own development evidence and registration.
+
+**Missing source fields under available routes.**
+- **liveData.** All 17 `LIVE_FIELDS`, plus `orderNumber` and the period-start substitutions.
+- **Shots.** The native `shotchartdetail` result set.
+- **Schedule.** `game_date` from the box endpoint; the league-wide game logs supply it.
+
+**Access failures, exactly.** As in §1.5, with the request log in §5.
+
+## 3. Alternative registration (proposal only)
+
+See the [draft proposal](direct-capture-qualification-proposal.md). In summary:
+
+- **Frozen elements.** The `v3r4` adapter, R1–R8, the verdict script and the corroboration sources are all unchanged.
+- **Gate 0.** The proposal cannot start until the maintainer approves a rights- and robots-compliant byte route for V3, liveData and shots.
+- **Cohort options.** A direct-route cohort that is both archive-independent and disjoint from the frozen Stage R does not exist (Inferred).
+  - Stage R's cohort is every 2026–27 regular-season game up to the first qualifying archive's cutoff, and that cutoff is not yet known.
+  - Any games read before then may later fall inside Stage R's cohort.
+  - The draft therefore gives two options:
+    - **Option E** (recommended): disjoint by construction, on the games after Stage R's cutoff. It needs Stage R's pin commit, so it removes archive dependence for daily refresh rather than for first qualification.
+    - **Option I**: archive-independent, with an explicit overlap justification that needs a maintainer ADR before any read.
+
+## 4. Corroboration latency and admission semantics
+
+**Bill Mill (C1, box logs).**
+- **Polling (Documented).** `update.yml` polls every 30 minutes from 19:05 to 11:35 UTC. It runs in full, refetching the last two days' play-by-play, at 12:43 and 16:43 UTC.
+- **Observed 2026-11-29.**
+  - The 10 latest runs, from 10:05 to 20:35 UTC, all succeeded.
+  - The 2027 `game_rotations`, `team_game_logs` and `game_events` partitions all had `Last-Modified` 16:45:21 UTC, matching the 16:43 full run.
+- **Inferred.** A game on Eastern date D is published by about 08:45–10:15 UTC on D+1. It is stable against NBA corrections after the 16:43 UTC full run on D+2.
+
+**Bentes (C2).**
+- **Cadence (Documented).** The README says the current season is updated once a day.
+- **Observed.** All three 2027 assets were last replaced at 14:08 UTC on 2026-11-29. For each, `created_at` equals `updated_at`, so the assets are replaced in place and there is no version history.
+- **Unverified.** Whether a given update includes the previous night's games. Checking would mean reading 2026–27 values.
+- **Inferred.** D's games appear at about 14:10 UTC on D+1 at the earliest, and conservatively on D+2.
+
+**Proposed semantics (for approval; nothing is adopted).** The frozen §6 already forbids admitting a batch before C1 and C2 cover it.
+- **`provisional`** (from D+1).
+  - **Requirements.** The batch is captured and pinned, and passes R1, R2, R3, R4 and R8 plus box reconciliation.
+  - **Status.** It is **not admitted**: it stays outside the conditional pipeline.
+  - **Permitted uses.** Freshness monitoring and unregistered development views only.
+  - **Never read by** #44, #167 outcomes or any model registration.
+- **`qualified_daily`** (typically from D+2, after 17:00 UTC).
+  - **Requirements.** The batch passes every §6 batch gate, including C1 and C2. The Bentes version must be updated at least one day after the batch's last game, mirroring protocol §3.1. The Bill Mill version must postdate the D+2 full run.
+  - **Status.** It is admitted at `conditional_t2`.
+  - **Later corrections.** A later capture that changes an admitted game's bytes is refused and recorded as a new revision from its capture time (ADR-0040, ADR-0041).
+- **Expected latency.** About 36–42 hours from the final game of a night to qualified admission. This meets #167's 24-hour target only for provisional rows (Inferred).
+- **Measuring it (needs approval).** A metadata-only monitor: Bentes release `updated_at`, Bill Mill `HEAD Last-Modified` and workflow run times. It could run hourly for 14 days, with no values read. It is recurring collection, so it needs approval.
+
+## 5. Requests made and data written
+
+**NBA hosts: 9 requests, all made before the lead's robots instruction except the cdn robots.txt check it permitted. No further NBA requests were made.**
+
+| ID | Request | Season or scope | Result |
+| --- | --- | --- | --- |
+| n01 | GET `www.nba.com/termsofuse` | n/a | 200, 430,380 bytes |
+| n02 | GET `stats.nba.com/robots.txt` | n/a | 404 |
+| n03 | GET `cdn.nba.com/.../scheduleLeagueV2.json` | current schedule (would have kept game ID, date and status only) | 403 |
+| n04, n05 | GET liveData play-by-play and box for `0022500001` | 2025–26 (exposed) | 403, 403 |
+| n06–n08 | GET stats `playbyplayv3`, `boxscoretraditionalv3`, `shotchartdetail` for `0022500001` | 2025–26 (exposed) | timeout at 30 s, 3 of 3 |
+| n09 | GET `cdn.nba.com/robots.txt` (after the instruction, permitted once) | n/a | 403 |
+
+**Other hosts.**
+- **`basketball-data.billmill.org`: 7 requests.**
+  - `metadata.json`. Only dataset names and update times were read; it lists EPM datasets, which were not read.
+  - Three `HEAD` requests on season-2027 partitions, for headers only.
+  - Three raw bundles for the exposed 2025–26 games above.
+- **`api.github.com` (through `gh`): about 19 metadata and documentation calls.**
+  - Commit lists, release asset metadata, workflow definitions and runs.
+  - Bill Mill's `pipeline/rotations.py`, `pipeline/stats.py` and `docs/v2.md`.
+  - The Bentes README, and the Shufinskiy tree and build script.
+
+**Data written.** Only `data/raw/direct-capture-rehearsal-2026-11-29/` in the main checkout, which is gitignored:
+- the request log;
+- the saved response bodies: the terms page, robots and error bodies, Bill Mill metadata and three bundles;
+- four rehearsal reports.
+
+Nothing under `data/` is committed.
+
+## Proposed decision (not adopted)
+
+This would be recorded in `docs/DECISIONS.md` only after the maintainer approves. It is kept here to avoid an ADR number collision with parallel work. **An agent does not capture from NBA hosts.**
+- **Allowed routes.** Direct NBA bytes enter BIL only through a maintainer-approved, rights- and robots-compliant route: maintainer-operated non-agent capture, or a permitted mirror.
+- **Input form.** The bytes are converted by a frozen crosswalk into the existing archive-form inputs.
+- **Qualification.** Any direct route qualifies through a separately registered stage, with unchanged R1–R8.
+- **Stage R.** ADR-0047 Stage R is unchanged and keeps precedence for the games in its cohort.
+
+## Approval requested before #219 can run
+
+1. **Rights and robots.**
+   - **The question.** Is any direct capture from NBA hosts permitted, given the robots.txt disallow for Anthropic agents and the Terms §9(vii) database clause?
+   - **If so, by whom.** For example, a maintainer-operated, non-agent process.
+   - **Request headers.** Are `nba_api`'s browser-like default headers acceptable for such a process? Agents will not test them.
+2. **liveData source.** No route is available. Choose one:
+   - **(a)** Maintainer-operated capture, if Akamai permits it from the maintainer's environment (unverified).
+   - **(b)** Keep waiting for the archive, under Stage R as frozen.
+   - **(c)** Commission a new adapter revision that does not need liveData. It would be developed on exposed 2023–26 and must show at least 97% before any registration; it is now about 87%.
+3. **Mirror.** Approve or reject Bill Mill raw bundles as a byte source for V3 and box.
+   - **Rights.** They carry the same rights posture as the Bill Mill box logs already pinned.
+   - **Lineage.** They would share a publisher pipeline with corroboration source C1.
+4. **Cohort.** Choose Option E (disjoint, after Stage R's cutoff) or Option I (archive-independent, with an overlap justification recorded in an ADR before any read).
+5. **Shot input.** Require native `shotchartdetail`, or commission development of a registered V3-derived shot mapping.
+6. **Recurring collection.**
+   - The metadata-only latency monitor of §4.
+   - Separately, any capture schedule.
+7. **Admission semantics.** `provisional` versus `qualified_daily`, as in §4.
+8. **Sequencing.**
+   - #219 must not edit Stage R's frozen files (`pilot_sources.py` and the rest) until Stage R's run 9 is complete.
+   - Otherwise it must add new modules only.
