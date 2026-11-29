@@ -1,11 +1,14 @@
 """Clock, attribution and independent solver checks for the #215 history fit."""
 
+import json
 from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from bil.data.pilot_sources import sha256_file
 from bil.models.expected_impact import (
     SpmFit,
     as_of_ratings,
@@ -13,7 +16,10 @@ from bil.models.expected_impact import (
     predict_informed,
     prepare,
 )
+from bil.models.rapm import final_history_run
 from bil.models.rapm.final_history import WINDOWS, fit_history
+from bil.models.rapm.final_history_forecast import KEYS, fit_forecast, write_forecast
+from bil.models.rapm.final_history_selection import Specification
 from bil.models.rapm.multiseason import Analysis, Rows, Scenario, build_matrix
 from bil.models.spm import LinearPrior
 
@@ -116,3 +122,116 @@ def test_future_outcomes_and_player_ids_do_not_change_the_as_of_career_fit():
     np.testing.assert_array_equal(poisoned.player_ids, base.player_ids)
     np.testing.assert_allclose(poisoned.rating, base.rating, atol=1e-9, rtol=0)
     assert poisoned.intercept == pytest.approx(base.intercept, abs=1e-9)
+
+
+def block_data():
+    analysis = scenario()
+    rows = analysis.rows
+    scored = np.asarray([9, 10])
+    keys = {
+        "game_id": np.asarray(rows.game_ids)[rows.game[scored]],
+        "game_revision": np.ones(scored.size, dtype=np.int64),
+        "stream_revision": np.ones(scored.size, dtype=np.int64),
+        "possession_seq": rows.possession_seq[scored],
+        "game_date": (rows.day[scored] - date(1970, 1, 1).toordinal()).astype("datetime64[D]"),
+    }
+    projection = replace(rows, y=np.where(rows.day < CUTOFF.toordinal(), rows.y, np.nan))
+    return projection, scored, keys, prepare_w2(analysis).spm
+
+
+def test_block_forecast_binds_keys_and_writes_only_predictions(tmp_path):
+    rows, scored, keys, spm = block_data()
+    arms = {
+        "matched": Specification("W2", *PENALTIES),
+        "career": Specification("CAREER-H365", *PENALTIES),
+    }
+    block = fit_forecast(rows, CUTOFF, scored, keys, spm, (), (), arms)
+
+    output = tmp_path / "forecast"
+    receipt_pin = write_forecast(output, "2023-R1", CUTOFF, block, {"mode": "synthetic"})
+    receipt_path = output / "receipt.json"
+    assert sha256_file(receipt_path) == receipt_pin
+    receipt = json.loads(receipt_path.read_bytes())
+    predictions = output / "predictions.npz"
+    assert sha256_file(predictions) == receipt["predictions_sha256"]
+    assert receipt["specifications"]["career"]["window"] == "CAREER-H365"
+    assert receipt["possessions"] == 2
+    for identity in receipt["ratings"].values():
+        assert sha256_file(output / identity["path"]) == identity["sha256"]
+    with np.load(predictions, allow_pickle=False) as archive:
+        assert set(archive.files) == {*KEYS, *arms}
+        for name in KEYS:
+            np.testing.assert_array_equal(archive[name], keys[name])
+        for name in arms:
+            np.testing.assert_array_equal(archive[name], block.predictions[name])
+
+    with pytest.raises(FileExistsError):
+        write_forecast(output, "2023-R1", CUTOFF, block, {"mode": "synthetic"})
+
+
+def test_block_forecast_refuses_present_outcomes_misaligned_keys_and_game_overlap():
+    rows, scored, keys, spm = block_data()
+    arms = {"matched": Specification("W2", *PENALTIES)}
+    poisoned = replace(rows, y=np.where(np.isnan(rows.y), 999, rows.y))
+    with pytest.raises(ValueError, match="forecast outcomes must be absent"):
+        fit_forecast(poisoned, CUTOFF, scored, keys, spm, (), (), arms)
+
+    swapped = {name: values[::-1] for name, values in keys.items()}
+    with pytest.raises(ValueError, match="not aligned"):
+        fit_forecast(rows, CUTOFF, scored, swapped, spm, (), (), arms)
+
+    repeated = replace(rows, game=np.where(np.isnan(rows.y), 0, rows.game))
+    with pytest.raises(ValueError, match="overlaps"):
+        fit_forecast(repeated, CUTOFF, scored, keys, spm, (), (), arms)
+
+
+def test_inner_runner_connects_the_pinned_projections_without_materializing_target_outcomes(
+    tmp_path, monkeypatch
+):
+    rows, scored, keys, spm = block_data()
+    events = []
+
+    def verify(path, digest, repo):
+        events.append("verify")
+        assert path == repo / final_history_run.PROTOCOL
+        assert digest == final_history_run.PROTOCOL_SHA256
+        return {"head_commit": "synthetic"}
+
+    class SyntheticSource:
+        registry = {}
+
+        def __init__(self, data, temporary, repo):
+            events.append("project")
+            assert data == tmp_path
+            assert repo == tmp_path
+            assert temporary.is_dir()
+
+        def load_origin(self, origin):
+            assert origin == "2021-R1"
+            return SimpleNamespace(
+                season=2021,
+                cutoff=CUTOFF,
+                training=(),
+                forecast=SimpleNamespace(data=keys),
+                assemble=lambda: (rows, scored),
+            )
+
+    monkeypatch.setattr(final_history_run, "verify_protocol", verify)
+    monkeypatch.setattr(final_history_run, "HistorySource", SyntheticSource)
+    monkeypatch.setattr(
+        final_history_run,
+        "load_priors",
+        lambda *args: (spm, [], [], {"synthetic": True}),
+    )
+    result = tmp_path / "forecast"
+    with pytest.raises(ValueError, match="regular-season inner"):
+        final_history_run.fit_inner_block(tmp_path, "2023-R1", result, tmp_path)
+    assert events == []
+    pin = final_history_run.fit_inner_block(tmp_path, "2021-R1", result, tmp_path)
+    assert events == ["verify", "project"]
+    assert pin == sha256_file(result / "receipt.json")
+    receipt = json.loads((result / "receipt.json").read_bytes())
+    assert len(receipt["specifications"]) == len(WINDOWS) * 7
+    assert receipt["inputs"]["protocol"]["head_commit"] == "synthetic"
+    with np.load(result / "predictions.npz", allow_pickle=False) as archive:
+        assert "model_points" not in archive
