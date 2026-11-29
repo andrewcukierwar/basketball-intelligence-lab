@@ -207,6 +207,8 @@ def fit_models(
     logs: Mapping[int, list[Appearance]],
     cutoff: date,
     candidates: Mapping[str, Candidate],
+    *,
+    season_groups: Mapping[int, tuple[str, str]] | None = None,
 ) -> tuple[dict[str, PriorPair], dict[str, Any]]:
     training_values = []
     training_labels: list[tuple[float, float]] = []
@@ -226,10 +228,15 @@ def fit_models(
         training_labels.extend(by_player[player].values for player in eligible)
         exposure.extend(by_player[player].exposure for player in eligible)
         support.extend(by_player[player].forward for player in eligible)
+        era, verification = (
+            (ERA[season], VERIFICATION_GROUP[season])
+            if season_groups is None
+            else season_groups[season]
+        )
         coverage[str(season)] = {
             "joined_training_rows": len(eligible),
-            "verification_group": VERIFICATION_GROUP[season],
-            "era": ERA[season],
+            "verification_group": verification,
+            "era": era,
             "target_only": len(set(by_player) - set(history)),
             "box_only": len(set(history) - set(by_player)),
             "labels_below_minimum": sum(not label.enough() for label in by_player.values()),
