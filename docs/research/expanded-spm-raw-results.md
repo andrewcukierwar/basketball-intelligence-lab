@@ -30,9 +30,9 @@ The outer all-game contrast was −0.625 [−1.072, −0.204] on 64,295 possessi
 
 ## Opening agreement and interpretation
 
-All models scored the same 1,829 player-seasons across 681 distinct players against the frozen K0 surrogate. Expanded-fifteen minus matched-ten RMSE increased by +0.0574 [0.0474, 0.0681] on offense, +0.0153 [0.0105, 0.0209] on defense, and +0.0598 [0.0473, 0.0718] in total. Most of the offense gap came from adding the new labeled seasons after the relabeling step (+0.0491 of +0.0574). The defense components were +0.0102 for relabeling and +0.0051 for breadth. Full also scored worse than One-stat on both sides. The saved K0 report records role, minutes, age, recorded earlier seasons, exposure and cold-start cuts.
+All models scored the same 1,829 player-seasons across 681 distinct players against the frozen K0 surrogate. Expanded-fifteen minus matched-ten RMSE increased by +0.0574 [0.0474, 0.0681] on offense, +0.0153 [0.0105, 0.0209] on defense, and +0.0597 [0.0473, 0.0718] in total. Most of the offense gap came from adding the new labeled seasons after the relabeling step (+0.0491 of +0.0574). The defense components were +0.0102 for relabeling and +0.0051 for breadth. Full also scored worse than One-stat on both sides. The saved K0 report records role, minutes, age, recorded earlier seasons, exposure and cold-start cuts.
 
-The different directions show why the surrogate and held-out possessions answer separate questions. Older fitted coefficients improve the late-season possession diagnostic slightly, with larger differences on cold-player possessions. The same change worsens agreement with the opening-season RAPM surrogate. The incumbent comparison and effect size give no evidence for promotion on this run alone.
+The different directions show why the surrogate and held-out possessions answer separate questions. Older fitted coefficients improve the outer-fold possession diagnostic slightly, with larger differences on cold-player possessions. The same change worsens agreement with the opening-season RAPM surrogate. The incumbent comparison and effect size give no evidence for promotion on this run alone.
 
 ## Replay pins
 
