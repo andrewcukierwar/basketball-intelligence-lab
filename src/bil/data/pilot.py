@@ -86,6 +86,7 @@ from bil.data.pilot_starters import StarterChoice, choose_starters
 from bil.data.pilot_v3_events import EVENT_SOURCE_VERSION, rebuilt_games
 from bil.data.pilot_v3_heave import FALLBACK_VERSION, HEAVE_VERSION, heave_games
 from bil.data.pilot_v3_native import V3_NATIVE_VERSION, native_games
+from bil.data.pilot_v3_r4 import R4_VERSION, ClockOffer, r4_games
 from bil.data.pilot_v3_v2slots import V2_SLOTS_VERSION, v2slots_games
 
 SUFFIXES = {"regular": "", "playoffs": "_po"}
@@ -293,6 +294,8 @@ def _build_game(
     parser_version: str = PARSER_VERSION,
     control_ownership: bool = False,
     conditional: bool = False,
+    clock_offer: ClockOffer | None = None,
+    extra_labels: tuple[str, ...] = (),
 ) -> Rows:
     kind = GAME_PREFIXES[game.game_id[:3]]
     cross = cross or CrossFeed()
@@ -313,7 +316,7 @@ def _build_game(
     periods_match = None
     substitutions_match = None
     periods = reference.periods if reference is not None else {}
-    labels = _strata(events, periods)
+    labels = [*_strata(events, periods), *extra_labels]
     if not cross.has_livedata:
         # Weaker-verification stratum: no liveData starters or V3 period-defect adjudication.
         labels.append("no_livedata")
@@ -432,6 +435,7 @@ def _build_game(
 
         v3_primary = False
         reordered: OrderRepair | None = None
+        live_clocked: ClockOffer | None = None
         try:
             choice = reconstruct(primary=False)
         except GameIssue as first:
@@ -503,7 +507,20 @@ def _build_game(
                                 _issue_row(game.game_id, len(issues) + 1, note, "warning", refs)
                             )
                             missed_free_throws = None
-                    if missed_free_throws is None:
+                    if (
+                        missed_free_throws is None
+                        and clock_offer is not None
+                        and first.code == "unsupported_reorder"
+                    ):
+                        # Revision 4 (#191), last resort: liveData's clocks for the actions
+                        # whose V3 clock differs. Every check still applies to the new stream.
+                        offered = deduplicate_events(clock_offer.events)
+                        try:
+                            choice = reconstruct(False, offered, list(offered))
+                            raw, live_clocked = offered, clock_offer
+                        except GameIssue:
+                            pass
+                    if missed_free_throws is None and live_clocked is None:
                         if isinstance(first, PeriodScoreMismatch):
                             periods_match, periods_reconciled = False, first.reconciled
                         raise first from None
@@ -587,6 +604,13 @@ def _build_game(
                 "datanba_event_order",
                 f"{len(shifts)} late-entered events placed in data.nba entry order and "
                 f"re-clocked to their predecessor's clock (largest shift {max(shifts, default=0):g} s)",
+            )
+            issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+        if live_clocked is not None:
+            labels.append("v3_livedata_clock")
+            changed = "; ".join(f"{n} {v3} -> {lv}" for n, v3, lv in live_clocked.changes)
+            warning = GameIssue(
+                "v3_livedata_clock", f"V3 clocks replaced by liveData's after a reorder: {changed}"
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
         if v2_applied is not None:
@@ -734,7 +758,7 @@ def _build_game(
 
 
 # Sources that read no V2 rows, so a conditional season (ADR-0044) can use them.
-V3_ONLY_SOURCES = frozenset({"v3", "v3heave", "v3heavefb"})
+V3_ONLY_SOURCES = frozenset({"v3", "v3heave", "v3heavefb", "v3r4"})
 
 
 def _season_games(
@@ -757,7 +781,8 @@ def _season_games(
     year = season_start_year
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
         raise ValueError(
-            f"Conditional season {year} has no V2 events; use --event-source v3, v3heave or v3heavefb"
+            f"Conditional season {year} has no V2 events; use --event-source v3, v3heave, "
+            "v3heavefb or v3r4"
         )
     games, players = box_scores(connection, snapshot_dir, include_free_throws=free_throw_miss_rule)
     expected = chosen or set(games)
@@ -795,6 +820,8 @@ def _season_games(
         )
         parser_version = PARSER_VERSION
         rebuild_issues: dict[str, GameIssue] = {}
+        offers: dict[str, ClockOffer] = {}
+        provenance: dict[str, tuple[str, ...]] = {}
         stream: Iterable[tuple[str, list[RawEvent] | GameIssue]]
         if event_source == "v3":
             # #133: V2-schema rows rebuilt from V3 actions and liveData; V2 is never read.
@@ -830,6 +857,24 @@ def _season_games(
                 for game_id in wanted
             }
             stream = heave_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes, fallback)
+        elif event_source == "v3r4":
+            # #191: the revision-4 candidate, v3heavefb plus bench technicals, blank jump balls
+            # in fallback games and the liveData-clock retry (pilot_v3_r4).
+            if live_name is None:
+                raise ValueError("The V3 event source needs the season's liveData archive")
+            raw_name = v3_name
+            parser_version = f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}+{R4_VERSION}"
+            boxes = {
+                game_id: (
+                    (games[game_id].home_id, games[game_id].away_id),
+                    games[game_id].home_id if games[game_id].home_designated else None,
+                    {player: box.team_id for player, box in players[game_id].items()},
+                )
+                for game_id in wanted
+            }
+            stream = r4_games(
+                snapshot_dir / v3_name, snapshot_dir / live_name, boxes, offers, provenance
+            )
         elif event_source == "v3v2":
             # #163: V3 actions with secondary players from the game's V2 rows; no liveData needed.
             parser_version = f"{PARSER_VERSION}+{V2_SLOTS_VERSION}"
@@ -900,6 +945,8 @@ def _season_games(
                     parser_version=parser_version,
                     control_ownership=control_ownership,
                     conditional=conditional,
+                    clock_offer=offers.pop(game_id, None),
+                    extra_labels=provenance.pop(game_id, ()),
                 )
                 remaining.remove(game_id)
         for game_id in sorted(remaining):
@@ -976,6 +1023,15 @@ def _same_clock_log(connection: duckdb.DuckDBPyConnection, path: Path) -> list[R
     ]
 
 
+def _game_ids_file(path: Path | None) -> set[str]:
+    if path is None:
+        return set()
+    ids = {nba_game_id(line) for line in path.read_text(encoding="utf-8").split() if line}
+    if not ids:
+        raise SystemExit(f"{path} lists no game IDs")
+    return ids
+
+
 def build_pilot(
     snapshot_dir: Path,
     output: Path,
@@ -995,7 +1051,8 @@ def build_pilot(
     year = snapshot["season_start_year"]
     if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
         raise ValueError(
-            f"Conditional season {year} has no V2 events; use --event-source v3, v3heave or v3heavefb"
+            f"Conditional season {year} has no V2 events; use --event-source v3, v3heave, "
+            "v3heavefb or v3r4"
         )
     snapshot_hash = sha256_file(snapshot_dir / "snapshot.json")
     sources = {row["name"]: row for row in snapshot["artifacts"]}
@@ -1047,6 +1104,7 @@ def build_pilot(
             "v3native": V3_NATIVE_VERSION,
             "v3heave": f"{EVENT_SOURCE_VERSION}+{HEAVE_VERSION}",
             "v3heavefb": f"{EVENT_SOURCE_VERSION}+{FALLBACK_VERSION}",
+            "v3r4": f"{EVENT_SOURCE_VERSION}+{R4_VERSION}",
         }.get(event_source)
         manifest: dict[str, object] = {
             "schema_version": 1,
@@ -1111,6 +1169,11 @@ def main() -> None:
     build.add_argument("--code-commit", required=True)
     build.add_argument("--game-id", action="append", type=nba_game_id)
     build.add_argument(
+        "--game-ids-file",
+        type=Path,
+        help="build only the games listed in this file, one ID per line (a registered cohort)",
+    )
+    build.add_argument(
         "--control-ownership",
         action="store_true",
         help="leave possessions that the other team's field-goal attempt or turnover "
@@ -1133,13 +1196,15 @@ def main() -> None:
     )
     build.add_argument(
         "--event-source",
-        choices=("v2", "v3", "v3v2", "v3native", "v3heave", "v3heavefb"),
+        choices=("v2", "v3", "v3v2", "v3native", "v3heave", "v3heavefb", "v3r4"),
         default="v2",
         help="v3: rebuild V2-schema events from V3 actions and liveData, never reading V2 (#133); "
         "v3v2 (experimental): V3 actions with secondary players from V2 rows, no liveData (#163); "
         "v3native (development): secondary players resolved from V3 text alone (#191); "
         "v3heave (development): v3 with 2025-26 team heaves as team missed shots (#191); "
-        "v3heavefb (development): v3heave, with v3native slots for games without liveData",
+        "v3heavefb (development): v3heave, with v3native slots for games without liveData; "
+        "v3r4 (revision-4 candidate): v3heavefb with bench technicals, blank jump balls in "
+        "fallback games and a liveData-clock retry",
     )
     build.add_argument(
         "--order-repair",
@@ -1147,7 +1212,8 @@ def main() -> None:
         help="experimental: retry failed games in data.nba entry order (ADR-0023, proposed)",
     )
     flag_help = (
-        "ADR-0044 conditional research: admit the concluded 2025-26 holdout season (V3 only)"
+        "ADR-0044 conditional research: admit a V3-only season pinned in CONDITIONAL_YEARS "
+        "(2025-26; 2026-27 under ADR-0047 once pinned)"
     )
     build.add_argument("--conditional-v3", action="store_true", help=flag_help)
     evidence = subcommands.add_parser(
@@ -1244,7 +1310,7 @@ def main() -> None:
             args.snapshot_dir,
             args.output_dir,
             args.code_commit,
-            set(args.game_id or []),
+            set(args.game_id or []) | _game_ids_file(args.game_ids_file),
             args.order_repair,
             args.same_clock_rule,
             args.order_repair_v2,

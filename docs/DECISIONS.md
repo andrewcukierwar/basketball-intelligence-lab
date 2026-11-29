@@ -718,3 +718,28 @@ V2 remains the event source of record.
 - **Decision:** Any backticked commit hash in `docs/` that resolves in this repository but is not reachable from `main` gets a `replay/<12-hex>` tag on the remote. This matters because archived receipts and run manifests bind exact commits; the #182 scorer, for example, binds its `head_commit`. `scripts/replay_tags.py --create` finds those commits and creates local tags. Pushing them is a separate step: `git push origin 'refs/tags/replay/*'`. 75 tags were pushed on 2026-11-28. Rerun both after each squash merge that cites new commits.
 - **Consequence:** A feature branch can be deleted once every commit cited from it is tagged. The script does not cover commits cited without backticks, or commits from other clones that were never pushed. The archived #148 run commit `8fe3528` is one such commit; its tree is preserved as `a8c6f16`.
 - **Links:** [#171 audit note 1](research/data-quality-v2-audit.md#non-blocking-notes)
+
+## ADR-0047 — Staged qualification of in-season V2-free sources by season type
+
+- **Date:** 2026-11-29
+- **Status:** Accepted (maintainer decisions on #191, 2026-11-29). The [revision-4 protocol](research/v3-event-path-protocol-r4.md) applies it. That protocol is independently reviewed before it is frozen.
+- **Evidence class:** Original (policy).
+- **Decision:**
+  - **Stages.** An in-season V2-free source qualifies separately for each season type. Each stage has its own registered cohort, runs and verdict, with unchanged limits.
+    - **Regular-season stage.** Runs on early-season games, so regular-season acceptance need not wait for the playoffs.
+    - **Playoff stage.** Stays pending until the season's playoffs are complete and archived. Until it passes, no playoff game from a V3-only season is admitted.
+    - Neither stage's result changes the other's.
+  - **Mechanical cohorts.** A cohort is fixed from inventory alone, before any event value is read: the box log's game dates and the archive's game IDs (`scripts/v3_r4_cohort.py`). A cohort smaller than the registered minimum waits for a later archive, with no other choice.
+  - **Pin-only commit.** Pins for files that do not exist at registration are added afterwards in one commit. That commit may change only data tables and run records, it must land before the first run, and it is not a deviation.
+  - **Unexposed remainder.** Games after a stage's cutoff are not read by that stage. They stay unexposed for a later registration if the stage fails.
+  - **Acceptance scope.** A passing stage admits that season type's games to the separately versioned conditional research pipeline (ADR-0044, tier `conditional_t2`). It admits them through the frozen adapter, under the operating gates the protocol registers.
+    - Earlier exposed seasons may be rebuilt with the accepted adapter. Each such season must pass every stage limit, and its rows carry `development_exposed` provenance. They are applications of an accepted source, not further evidence for it.
+  - **Separation from model outcomes.** Source validation reads events, possessions and corroborating feeds to test reconstruction. It computes no model output and is not a model-outcome holdout.
+    - Model use of these rows needs its own registration before its outcomes.
+    - A game that has already been played cannot be counted as prospective for any model registered afterwards.
+- **Unchanged:**
+  - ADR-0044's tiers, hard requirements and quantitative limits.
+  - The failed verdicts of ADR-0033 and #133 revisions 1–3.
+  - The 97% coverage floor per season type.
+  - The #42 holdout and the #44 box-only prospective shadow protocol, with its denominator and receipts.
+- **Links:** [#191](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/191), [#133](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/133), [#166](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/166), [#167](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/167), ADR-0022, ADR-0044

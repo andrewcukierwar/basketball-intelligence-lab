@@ -38,6 +38,8 @@ JUMP = re.compile(r"Jump Ball(?: \(CC\))? (.+?) vs\. (.+?)(?:: Tip to (.+))?$")
 REFEREE = re.compile(r"\s*\([A-Z][^()]*\)\s*$")
 FOUL_COUNT = re.compile(r"\s*\(\d+ [A-Z]+\)")
 DOUBLE_NAMES = re.compile(r"Double (?:Personal|Technical)\s*-\s*(.+)$")
+CLOCK = re.compile(r"PT(\d+)M([\d.]+)S")
+JUMP_SKIPPED = {"", "Substitution", "Timeout", "Instant Replay", "Stoppage"}
 DOUBLE_PAIRS = {
     ("Foul", "Double Personal"),
     ("Foul", "Double Technical"),
@@ -107,12 +109,51 @@ class _Names:
         return found.pop()
 
 
+def clock_seconds(clock: str) -> float | None:
+    match = CLOCK.fullmatch(clock.strip())
+    return int(match[1]) * 60 + float(match[2]) if match else None
+
+
+def recovering_team(ordered: Sequence[Action], index: int, teams: Sequence[int]) -> int | None:
+    """The team that gained a blank V3 jump ball, or None (development rule D3, #191).
+
+    The team of the first later field-goal attempt in the same period, provided that it comes
+    at a strictly later clock and that only substitutions, timeouts, replays, stoppages and
+    untyped rows lie between. Any other action first (a foul, turnover, violation, heave,
+    another jump ball or the period's end) leaves it unknown. ``ordered`` is in V3 action order.
+    """
+    jump = ordered[index]
+    start = clock_seconds(jump.fields["clock"])
+    for action in ordered[index + 1 :]:
+        kind = action.fields["actionType"].strip()
+        if action.fields["period"] != jump.fields["period"]:
+            return None
+        if kind in JUMP_SKIPPED:
+            continue
+        if kind not in ("Made Shot", "Missed Shot"):
+            return None
+        clock, team = clock_seconds(action.fields["clock"]), action.number("teamId")
+        if start is None or clock is None or clock >= start or team not in teams:
+            return None
+        return team
+    return None
+
+
 def live_from_v3(
-    actions: Sequence[Action], forms: Mapping[int, set[str]], roster: Mapping[int, int]
+    actions: Sequence[Action],
+    forms: Mapping[int, set[str]],
+    roster: Mapping[int, int],
+    blank_jumps: bool = False,
 ) -> list[Action]:
-    """liveData-shaped actions for one game, from its V3 descriptions. Raises GameIssue."""
+    """liveData-shaped actions for one game, from its V3 descriptions. Raises GameIssue.
+
+    With ``blank_jumps`` (revision 4, rule D3), a blank V3 jump ball whose recovering team
+    ``recovering_team`` finds takes that team alone, in the liveData form for a ball tipped
+    out of bounds: no recovering player, the team in ``teamId``. Otherwise it quarantines.
+    """
     names = _Names(forms, roster)
     live: list[Action] = []
+    ordered = sorted(actions, key=lambda a: a.number("actionId"))
 
     def add(action: Action, kind: str, sub: str, **extra: str) -> None:
         fields = dict.fromkeys(LIVE_FIELDS, "")
@@ -126,7 +167,7 @@ def live_from_v3(
         )
         live.append(Action(-len(live) - 1, fields))
 
-    for action in sorted(actions, key=lambda a: a.number("actionId")):
+    for index, action in enumerate(ordered):
         kind = action.fields["actionType"].strip()
         sub = action.fields["subType"].strip()
         text = action.fields["description"].strip()
@@ -155,11 +196,15 @@ def live_from_v3(
             # A blank V3 jump ball names no one. Leaving its slots empty changed possessions
             # against liveData on 2023–25 (rejected development rule D2), so it quarantines.
             match = JUMP.search(text)
-            if match is None:
-                raise GameIssue("v3_native_unresolved", "Unreadable V3 jump ball", number)
             # The V3 actor is the first jumper; the other is on the opposing team.
             if names.team_of.get(person) != team:
                 raise GameIssue("v3_native_unresolved", "V3 jump ball without a jumper", number)
+            gained = recovering_team(ordered, index, names.teams) if blank_jumps else None
+            if match is None and not text and gained is not None:
+                add(action, "v3slot", "", jumpBallWonPersonId=str(person), teamId=str(gained))
+                continue
+            if match is None:
+                raise GameIssue("v3_native_unresolved", "Unreadable V3 jump ball", number)
             others = [t for t in names.teams if t != team]
             won = person
             lost = names.resolve(match[2], others, number)

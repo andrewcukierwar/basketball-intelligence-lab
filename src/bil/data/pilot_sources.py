@@ -1091,6 +1091,9 @@ _CONDITIONAL_ARCHIVE_PINS: dict[int, dict[str, tuple[str, int]]] = {
         ),
     },
 }
+# A conditional season archived at a later provider revision than ``ARCHIVE_REVISION`` names it
+# here, so that every earlier snapshot keeps its recorded revision (revision 4, #191).
+_CONDITIONAL_REVISIONS: dict[int, str] = {}
 _CONDITIONAL_BOX_PINS: dict[int, tuple[tuple[str, int], tuple[str, int]]] = {
     2025: (
         ("78cb539ad03d9facac58837f0d1938e734fcd62b35d6e5f86206a570c645b2e3", 161_353),
@@ -1121,15 +1124,9 @@ def pinned_season(start_year: int, *, conditional: bool = False) -> int:
     return start_year
 
 
-def _archive(name: str, sha256: str, size_bytes: int) -> Source:
-    return Source(
-        name,
-        f"{ARCHIVE_BASE}/{name}",
-        sha256,
-        size_bytes,
-        "shufinskiy",
-        ARCHIVE_REVISION,
-    )
+def _archive(name: str, sha256: str, size_bytes: int, revision: str = ARCHIVE_REVISION) -> Source:
+    base = f"https://raw.githubusercontent.com/shufinskiy/nba_data/{revision}/datasets"
+    return Source(name, f"{base}/{name}", sha256, size_bytes, "shufinskiy", revision)
 
 
 def _pins(start_year: int, conditional: bool) -> dict[str, tuple[str, int]]:
@@ -1166,8 +1163,11 @@ def datanba_has_order(start_year: int, *, conditional: bool = False) -> bool:
 def _archives(start_year: int, feeds: tuple[str, ...], conditional: bool = False) -> list[Source]:
     pins = _pins(start_year, conditional)
     cond = is_conditional(start_year, conditional)
+    revision = (
+        _CONDITIONAL_REVISIONS.get(start_year, ARCHIVE_REVISION) if cond else ARCHIVE_REVISION
+    )
     return [
-        _archive(f"{stem}_{start_year}.tar.xz", *pins[stem])
+        _archive(f"{stem}_{start_year}.tar.xz", *pins[stem], revision)
         for feed in feeds
         if (feed in pins if cond else True)
         and (feed != LIVEDATA or has_livedata(start_year, conditional=conditional))
