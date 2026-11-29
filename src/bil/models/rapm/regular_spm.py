@@ -242,15 +242,29 @@ def score(
     receipt = read_json(checked_file(candidate / "manifest.json", candidate_sha))
     if receipt["protocol"] != freeze:
         raise ValueError("the SPM scorer does not share the candidate freeze")
-    fit_inputs(baseline, baseline_pins, baseline_sha, "raw", base_protocol_sha)
+    baseline_receipts = fit_inputs(baseline, baseline_pins, baseline_sha, "raw", base_protocol_sha)
+    openings = {
+        record["year"]: record["first_played_date"] for record in _registration(repo)["seasons"]
+    }
+    for origin in ORIGINS[:-1]:
+        observed = openings[origin + 1]
+        if (
+            receipt["origins"][str(origin)]["opening_day"] != observed
+            or baseline_receipts[origin]["opening_day"] != observed
+            or baseline_receipts[origin]["opening_year"] != origin + 1
+        ):
+            raise ValueError(
+                "candidate or baseline opening date differs from the registered calendar"
+            )
     for name, digest in receipt["outputs"].items():
         checked_file(candidate / name, digest)
     forecasts = {}
     for origin in ORIGINS[:-1]:
-        day = date.fromisoformat(receipt["origins"][str(origin)]["opening_day"])
+        trial_day = date.fromisoformat(receipt["origins"][str(origin)]["opening_day"])
+        base_day = date.fromisoformat(baseline_receipts[origin]["opening_day"])
         forecasts[origin + 1] = (
-            _opening(baseline / str(origin) / "expanded_15-opening.npz", origin + 1, day),
-            _opening(candidate / f"{origin}-opening.npz", origin + 1, day),
+            _opening(baseline / str(origin) / "expanded_15-opening.npz", origin + 1, base_day),
+            _opening(candidate / f"{origin}-opening.npz", origin + 1, trial_day),
         )
     directory, rules, _, calendar, sources = target_inputs(data / "processed")
     labels = load_labels(directory / "evaluation_labels.csv", evaluation=True)[
