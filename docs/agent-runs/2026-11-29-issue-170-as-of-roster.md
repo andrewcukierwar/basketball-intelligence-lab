@@ -1,0 +1,9 @@
+# #170 as-of roster and minutes forecasts
+
+Implemented a shared pregame minutes interface with verified roster snapshots, effective and known transaction times, and per-game box revision receipts. Roster and box inputs must resolve at the scheduled-tip-minus-30-minute origin. The proof uses an earlier official game day and a prior capture for box inputs. Box corrections arriving after the cutoff and late report updates cannot revise a forecast. The publisher records ordered forecast and receipt times and atomically preserves the exact input pins.
+
+The baseline averages the last ten earlier team games and falls back to the preceding season. Explicit new assignments seed earlier minutes from the previous team’s last ten games where available. A player with no earlier evidence enters as a cold zero-minute roster member. Both arms share that roster and trade handling. The candidate applies the fixed availability multipliers, redistributes to 240 and falls back for unusable reports, ambiguous names or a zero surviving weight. Exact report matchup and schedule revision checks bind the parsed statuses to the game.
+
+Retrospective membership based only on earlier box appearances reproduced the existing last-ten-game baseline across all 5,242 scored-era team-game projections from the pinned #129 schedule. The maximum difference was 2.14e-14 minutes. Twelve parser and forecasting tests covered roster changes, a rookie, future box revisions, same-day games, report redistribution, late scratches, unmatched names and immutable forecast publication. Ruff and mypy passed.
+
+The operational roster and transaction snapshot adapter remains gated on verified source receipts. The eight-week prospective denominator, production capture wiring and outcome scoring are separate steps. This work opened no prospective outcomes and made no scheduler changes.
