@@ -199,9 +199,9 @@ def test_role_centering_preserves_possession_and_balanced_team_predictions(tmp_p
     stale_cold = replace(after, cold=before.cold)
     assert margin(stale_cold) - margin(after) == pytest.approx(centers.sum(), abs=5e-6)
     # An empty projected team does not get the compensating team-level shift.
-    assert team_net(away, after)[0] - team_net(away, before)[0] == pytest.approx(
-        -5 * centers.sum(), abs=5e-6
-    )
+    empty_before = team_net({}, before)[0] - team_net(away, before)[0]
+    empty_after = team_net({}, after)[0] - team_net(away, after)[0]
+    assert empty_after - empty_before == pytest.approx(5 * centers.sum(), abs=5e-6)
 
 
 def test_same_day_box_refresh_covers_players_with_projected_minutes(tmp_path):
