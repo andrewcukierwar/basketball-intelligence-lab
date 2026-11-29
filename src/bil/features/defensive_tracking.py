@@ -241,15 +241,17 @@ def rows_as_of(
     origin: date,
     tiers: frozenset[Tier] = frozenset({Tier.CAPTURED}),
 ) -> list[PairRow]:
-    """Keep rows whose tier is allowed and that were visible on or before ``origin``.
+    """Keep rows whose tier is allowed and that were visible strictly before ``origin``.
 
+    The cutoff is strict, matching the project's ``game_date < as_of`` convention: a row
+    first captured on the origin date may describe that day's games, so it never passes.
     Rows without a ``visible_from`` date never pass. The default admits only the
     strict ``CAPTURED`` tier; callers must opt in to ``COMMIT_DATED``.
     """
     return [
         row
         for row in rows
-        if row.tier in tiers and row.visible_from is not None and row.visible_from <= origin
+        if row.tier in tiers and row.visible_from is not None and row.visible_from < origin
     ]
 
 
@@ -352,6 +354,8 @@ class Season:
     start_year: int
 
     def __post_init__(self) -> None:
+        if isinstance(self.start_year, bool) or not isinstance(self.start_year, int):
+            raise ValueError(f"Season start year must be an int, got {self.start_year!r}")
         if not 1946 <= self.start_year <= 2100:
             raise ValueError(f"Implausible season start year {self.start_year}")
 

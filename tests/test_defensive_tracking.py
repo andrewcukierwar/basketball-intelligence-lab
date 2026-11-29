@@ -176,6 +176,16 @@ def test_rows_as_of_requires_tier_and_visibility() -> None:
     loose = rows_as_of(rows, date(2026, 12, 5), frozenset({Tier.CAPTURED, Tier.COMMIT_DATED}))
     assert loose == [rows[0], rows[2]]
     assert rows_as_of(rows, date(2026, 11, 1)) == []
+    # Strict cutoff: a row first visible on the origin date may hold that day's games.
+    assert rows_as_of(rows, date(2026, 12, 1)) == []
+    assert rows_as_of(rows, date(2026, 12, 2)) == [rows[0]]
+
+
+def test_season_rejects_non_integer_years() -> None:
+    with pytest.raises(ValueError):
+        Season(2023.5)  # type: ignore[arg-type]
+    with pytest.raises(ValueError):
+        Season(True)
 
 
 def test_sum_observed_ignores_unobserved_games() -> None:
