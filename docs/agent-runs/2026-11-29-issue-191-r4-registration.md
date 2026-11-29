@@ -48,7 +48,7 @@ The maintainer's 2026-11-29 decisions on #191:
 
 | Check | Result |
 | --- | --- |
-| `pytest -q`, ruff, ruff format, mypy (strict) | 605 passed, 3 skipped (608 collected); ruff, format and mypy clean |
+| `pytest -q`, ruff, ruff format, mypy (strict) | 612 passed, 3 skipped after merging main; ruff, format and mypy clean |
 | `v3r4` vs prior builds, games accepted by both | Identical on 1,301, 1,283 and 1,300 games (2023–26) |
 | Bench games vs canonical V2 (2023–25) | 4 of 4 identical possession offense and stint lineups |
 | D3 fallback rebuild vs liveData builds | 1,141 / 1,141 and 1,130 / 1,130 identical (event, possession, stint) |
@@ -59,7 +59,7 @@ Every development output is in the session scratchpad, built with the placeholde
 
 ## Blockers and next actions
 
-- **Independent review, then merge.** The squash merge is the registration commit.
+- **Merge.** Independent review done (two passes). The squash merge of the registration pull request is the registration commit.
 - **Stage R.** It waits for a `shufinskiy/nba_data` commit with 2026–27 NBA files. None existed on 2026-11-29; the latest commit was 2026-11-06, WNBA only.
   - Then: download and hash the archive, box logs and corroboration files, run the cohort script, make the pin commit, and run §4.
   - Direct NBA capture is not used. A request with browser headers was blocked in this session, and the protocol does not rely on it.
