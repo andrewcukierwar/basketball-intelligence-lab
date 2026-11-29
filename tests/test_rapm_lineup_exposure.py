@@ -20,7 +20,8 @@ sys.modules[spec.name] = study
 spec.loader.exec_module(study)
 
 
-def test_clock_overlap_and_zero_clock_fallback():
+@pytest.mark.parametrize("include_points", [True, False])
+def test_clock_overlap_and_zero_clock_fallback(include_points):
     with duckdb.connect() as con:
         con.execute("""
         CREATE TABLE event(game_id VARCHAR, stream_revision INTEGER, seq INTEGER,
@@ -48,14 +49,20 @@ def test_clock_overlap_and_zero_clock_fallback():
                          (3,3,4,10000,10000,'h1'), (4,4,5,10000,10000,'h2'))
           AS rows(stint_seq,start_seq,end_seq,start_elapsed_ms,end_elapsed_ms,home_lineup_id);
         """)
-        con.execute(SCRIPT.with_suffix(".sql").read_text())
+        if not include_points:
+            con.execute("ALTER TABLE possession_disposition DROP COLUMN control_points")
+        con.execute(study.exposure_sql(include_points=include_points))
         assert con.execute("""
             SELECT row_id, share, offense[5], defense[5]
             FROM pieces_with_weight ORDER BY row_id, stint_seq
         """).fetchall() == [(0, 0.6, 5, 15), (0, 0.4, 6, 15), (1, 0.5, 15, 6), (1, 0.5, 15, 7)]
-        assert con.execute("""
-            SELECT margin, elapsed_from, covered_ms, control_points FROM cohort ORDER BY row_id
-        """).fetchall() == [(0, 0, 10000, 2), (-2, 10000, 0, 1)]
+        if include_points:
+            assert con.execute("""
+                SELECT margin, elapsed_from, covered_ms, control_points FROM cohort ORDER BY row_id
+            """).fetchall() == [(0, 0, 10000, 2), (-2, 10000, 0, 1)]
+        else:
+            assert "control_points" not in con.table("cohort").columns
+            assert "control_points" not in con.table("opportunities").columns
 
 
 def test_fractional_players_merge_repeated_columns_and_preserve_role_exposure():

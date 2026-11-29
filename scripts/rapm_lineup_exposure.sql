@@ -11,7 +11,7 @@ WITH cum AS (
 SELECT row_number() OVER (ORDER BY g.game_date, d.game_id, d.possession_seq) - 1 AS row_id,
        d.game_id, d.stream_revision, d.possession_seq, g.game_date, d.season_type, d.period,
        d.start_seq, d.end_seq, d.offense_team_id, d.defense_team_id,
-       d.reason = 'multiple_lineups' AS multi, d.lineup_pairs, d.control_points,
+       d.reason = 'multiple_lineups' AS multi, d.lineup_pairs, ${control_points_projection}
        d.offense_team_id = g.home_team_id AS offense_home,
        CASE WHEN d.offense_team_id = g.home_team_id THEN 1 ELSE -1 END
          * coalesce(c.home_margin, 0) AS margin,
