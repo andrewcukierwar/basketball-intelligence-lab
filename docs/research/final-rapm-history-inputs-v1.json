@@ -1,0 +1,540 @@
+{
+  "seasons": {
+    "2002": {
+      "row_manifest_sha256": "d4a10c7035eb2f55d2a30470b2c459dd7658abe4fcdec3e41e9dceccee340ce3",
+      "pilot_manifest_sha256": "22a441c1fc173400c9c767409b9f128e576e1b85b1ebb083ed2a49d04bd00fec",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1172,
+        "rows": 188234
+      },
+      "playoffs": {
+        "games": 0,
+        "rows": 0
+      }
+    },
+    "2003": {
+      "row_manifest_sha256": "16a7e32a83c29d74f42a79cc42af01e7ec67743d98bef01d27c6c7ce79f8d77e",
+      "pilot_manifest_sha256": "47ef299397469c232d650cefad480b8eee381f9e6a6b184220b3f30580205f52",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1170,
+        "rows": 185418
+      },
+      "playoffs": {
+        "games": 0,
+        "rows": 0
+      }
+    },
+    "2004": {
+      "row_manifest_sha256": "281dcd59b81c54dcb080043b85a3e4284f2809cb331bd7a5a04c6b7b7d60b483",
+      "pilot_manifest_sha256": "a255a84694be31a776f5efa71342b9940bc68d85f327259cb05dce22d63f0708",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1204,
+        "rows": 190976
+      },
+      "playoffs": {
+        "games": 82,
+        "rows": 12489
+      }
+    },
+    "2005": {
+      "row_manifest_sha256": "0cd0db16dbf6b7819eb5e88449bedccd9577204050b24ce6415429452b06e062",
+      "pilot_manifest_sha256": "66d2904d79e43321b2a57fbef498f294c1ed3e7333dd7dd6c920ac1395cce8c5",
+      "excluded_control_keys_sha256": "c42cad455b1536ba59d7c0a6395aff74b71c5bceb32fa54d0b64258bf0c7b83f",
+      "regular": {
+        "games": 1220,
+        "rows": 192217
+      },
+      "playoffs": {
+        "games": 88,
+        "rows": 13536
+      }
+    },
+    "2006": {
+      "row_manifest_sha256": "4dcd6a00be96da4011f9e9aac56152ec043e15f8a16b3e8f18d58106c8686f5c",
+      "pilot_manifest_sha256": "1cb82fe3160d9e722d4e86a8b3362c5a900f1f40da756adfe9ece61d4d67bce9",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1209,
+        "rows": 193042
+      },
+      "playoffs": {
+        "games": 78,
+        "rows": 11939
+      }
+    },
+    "2007": {
+      "row_manifest_sha256": "8aa10687f33efb950315eb11c11db2dbb50418882d9a86e5a39e43b727012c57",
+      "pilot_manifest_sha256": "d2e4be9d6bdd53306126252fc527ecb0a88bb77f72175c31aed8a16490809769",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1214,
+        "rows": 196672
+      },
+      "playoffs": {
+        "games": 86,
+        "rows": 13159
+      }
+    },
+    "2008": {
+      "row_manifest_sha256": "c5e38c2541a8cd7f7523d28c52a138fc7ccaf5b6f6e04ad4d2410b52d23c311e",
+      "pilot_manifest_sha256": "35ef0c5382fd6ab6da88da841fa18f6526114444ceb3f8cda938de4f04899cca",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1220,
+        "rows": 196673
+      },
+      "playoffs": {
+        "games": 85,
+        "rows": 13146
+      }
+    },
+    "2009": {
+      "row_manifest_sha256": "0a477a1bd00d85ea3a325b536ba20689ba4b77973c22b9db79141c2fa472fa5e",
+      "pilot_manifest_sha256": "a558d8d0f5b48e22597005e965405eb6943ab69ac7a8544e4e0f0ae6557e9e32",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1220,
+        "rows": 198545
+      },
+      "playoffs": {
+        "games": 82,
+        "rows": 12684
+      }
+    },
+    "2010": {
+      "row_manifest_sha256": "7f62b1ccc2ca6ae61165de603f63ab5468c661005c8e6429f06ea757733b7e25",
+      "pilot_manifest_sha256": "38de0099ef20325ad9527e4dadfc18d18d6384822c76761b96b122ece10c31e7",
+      "excluded_control_keys_sha256": "e1a0dd5343edfea9983824ab4069a624b2b73e002253c53291d6066c4107a47d",
+      "regular": {
+        "games": 1216,
+        "rows": 195772
+      },
+      "playoffs": {
+        "games": 81,
+        "rows": 12237
+      }
+    },
+    "2011": {
+      "row_manifest_sha256": "92b929d6f2d5fbe95d405e0f2d06bf57889db11dc268487af3232631adc19f18",
+      "pilot_manifest_sha256": "1f592a77aacc6e7924d95b897e7df042de887210cd66e0df894dbd4f07c7687e",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 979,
+        "rows": 156703
+      },
+      "playoffs": {
+        "games": 0,
+        "rows": 0
+      }
+    },
+    "2012": {
+      "row_manifest_sha256": "e10cbc0dbce08e20914d16abfd963bd4691bb02ace4ec1c1d6865bc988f2216f",
+      "pilot_manifest_sha256": "38c4b6fe802ca10dbd4a59aa8e2b81852d594d2350d7c096224d7d088a304285",
+      "excluded_control_keys_sha256": "8d055adeb97fd83affaf5608762a6f7dcaf045766195bdea9a99d17c4a348a25",
+      "regular": {
+        "games": 1200,
+        "rows": 193599
+      },
+      "playoffs": {
+        "games": 85,
+        "rows": 13129
+      }
+    },
+    "2013": {
+      "row_manifest_sha256": "4fb4126ff6aa121793110c44ac3f74d25b7618a54000459e2c57cdce47fb27d1",
+      "pilot_manifest_sha256": "63c69ed6ecabe1fac4e660eb70ef9da815e30471e7031d2fb7e58ab31ead7620",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1218,
+        "rows": 200672
+      },
+      "playoffs": {
+        "games": 0,
+        "rows": 0
+      }
+    },
+    "2014": {
+      "row_manifest_sha256": "3ddd1274639cb751c497ce01d1c5b1ffd1c9315d9d11e83cd65ccbaac1df76c4",
+      "pilot_manifest_sha256": "f661be3a2e7e0dd01e46e60a02bae0e7c190f371f1180b8f389f0ed0c73d8ca2",
+      "excluded_control_keys_sha256": "7bb9ee7272f1ce2fa40ee6ccff0c9df02ea0efb677a6dfdd2a909bab976329b3",
+      "regular": {
+        "games": 1216,
+        "rows": 198833
+      },
+      "playoffs": {
+        "games": 80,
+        "rows": 13056
+      }
+    },
+    "2015": {
+      "row_manifest_sha256": "4214ed84b842a7575848462847d2788867465ff7a09c505479c5cbcc64e29373",
+      "pilot_manifest_sha256": "fa68579155d6689a36ad733c362caf552394e1bc5939e37b1dd2f84c0807fbea",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1208,
+        "rows": 201472
+      },
+      "playoffs": {
+        "games": 85,
+        "rows": 13615
+      }
+    },
+    "2016": {
+      "row_manifest_sha256": "eca05cb8515446a6a61f36685d621b3701b502f621f490bc1280614dac8d1bde",
+      "pilot_manifest_sha256": "e96ba9042e6463566cd0666f1c4b88d89b07d2484908a4125b8860218ac2e9b2",
+      "excluded_control_keys_sha256": "c2eaa0c8293877a43631171d028d2e9481f910e1acf61912fb02a3049bbd1bbc",
+      "regular": {
+        "games": 1209,
+        "rows": 203036
+      },
+      "playoffs": {
+        "games": 79,
+        "rows": 12847
+      }
+    },
+    "2018": {
+      "row_manifest_sha256": "c0fa49896b96827ec9ff6864bbcf5d3ddb55e8b6079ed693f4a88ebd4b1e1df1",
+      "pilot_manifest_sha256": "a5f52e4880666fb8eb887d82eecedf6cf7ebd1e6c5e5ba42e6fea25fdb43ce35",
+      "excluded_control_keys_sha256": "aa877da6280444ba64a87de4c9c0e7f0c75d829d40a2d4eb726713981bf2de78",
+      "regular": {
+        "games": 1206,
+        "rows": 210205
+      },
+      "playoffs": {
+        "games": 80,
+        "rows": 13476
+      }
+    },
+    "2019": {
+      "row_manifest_sha256": "f17dfd1bd9b39cdd022375656be2681cc119c65b5f66b97466f2992bbd6ed777",
+      "pilot_manifest_sha256": "334daf0237f3f9669d76ca807929802426bf667ad68f0932ffdcdfd0a0a52ac6",
+      "excluded_control_keys_sha256": "9ada075b0954f1e79f1ea3466d21654a6083599319f26e1b388e72739cf955b0",
+      "regular": {
+        "games": 1041,
+        "rows": 181331
+      },
+      "playoffs": {
+        "games": 82,
+        "rows": 13793
+      }
+    },
+    "2020": {
+      "row_manifest_sha256": "231f742dbf7aeeb02e99c5a4b1ff8c2c3eed5e5bfb484390d307ecf0d8c5e756",
+      "pilot_manifest_sha256": "c3c75d43236a93070fd8fb3dd90200f572894af6aa5f5c05b8f38881ede72a11",
+      "excluded_control_keys_sha256": "4b43a65112625fcfa35c5bcbf3364aec4b612ebeb1b5830d36bd8c837d2da9e1",
+      "regular": {
+        "games": 1072,
+        "rows": 186127
+      },
+      "playoffs": {
+        "games": 85,
+        "rows": 14122
+      }
+    },
+    "2021": {
+      "row_manifest_sha256": "58fed85cce0822865e7b3bf369e55b5ba5a280f6a1347d19832381df383cc298",
+      "pilot_manifest_sha256": "49bb4a91c71d2f255a17ba1c52a3ae6e5c2737f1a8c6716c0405980949947075",
+      "excluded_control_keys_sha256": "3883f5ec19d0b9a9d706aa5e73cb82d6150af5c487c61db4a0a3eb952c67f912",
+      "regular": {
+        "games": 1219,
+        "rows": 208778
+      },
+      "playoffs": {
+        "games": 87,
+        "rows": 14254
+      }
+    },
+    "2022": {
+      "row_manifest_sha256": "2affb62a8d875963f05e5eb39e2e36d8e8fbab4df43840f1dc0062deb581a1ac",
+      "pilot_manifest_sha256": "89cb2e82af4d0fc4b7a95cf0f94b99b2b088361ffa893ce192de2b519d711570",
+      "excluded_control_keys_sha256": "92938cec515f854b849754537845f8d35c1e0cabe76391d20b8a64e8e3107b03",
+      "regular": {
+        "games": 1208,
+        "rows": 209940
+      },
+      "playoffs": {
+        "games": 84,
+        "rows": 14097
+      }
+    },
+    "2023": {
+      "row_manifest_sha256": "38bb59c537164df9a2a1cb8042fa51187737deadeadfd216b3edce1e1877bad4",
+      "pilot_manifest_sha256": "1d6ba700ea75ddd984f9b306e018af84c5b90ec8937ad598ec31c20daba3176a",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1218,
+        "rows": 210324
+      },
+      "playoffs": {
+        "games": 81,
+        "rows": 12940
+      }
+    },
+    "2024": {
+      "row_manifest_sha256": "86b0ea747849b70c7321806599f25a8864301f16026b79b4be1daa1f5202972b",
+      "pilot_manifest_sha256": "ad72e1f0b1b97a8ef95f1c040d353254588d9d9ecf40e3064a7b7e131d195978",
+      "excluded_control_keys_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "regular": {
+        "games": 1205,
+        "rows": 208155
+      },
+      "playoffs": {
+        "games": 84,
+        "rows": 13785
+      }
+    }
+  },
+  "origins": {
+    "2021-R1": {
+      "cutoff": "2021-10-01",
+      "career": 2715000,
+      "w2": 395373,
+      "w3": 619054,
+      "w5": 834937,
+      "career_weight_share_older_than_w5": {
+        "365": 0.0262076,
+        "730": 0.14166314
+      }
+    },
+    "2021-R2": {
+      "cutoff": "2021-12-01",
+      "career": 2768652,
+      "w2": 398963,
+      "w3": 616781,
+      "w5": 843230,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02627324,
+        "730": 0.14252432
+      }
+    },
+    "2021-R3": {
+      "cutoff": "2022-02-01",
+      "career": 2842803,
+      "w2": 397469,
+      "w3": 615731,
+      "w5": 841396,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02755227,
+        "730": 0.14764213
+      }
+    },
+    "2021-R4": {
+      "cutoff": "2022-04-01",
+      "career": 2909737,
+      "w2": 423893,
+      "w3": 615786,
+      "w5": 841559,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02822762,
+        "730": 0.15088766
+      }
+    },
+    "2021-P": {
+      "cutoff": "2022-04-16",
+      "career": 2923778,
+      "w2": 437934,
+      "w3": 615572,
+      "w5": 839416,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02853933,
+        "730": 0.15215182
+      }
+    },
+    "2022-R1": {
+      "cutoff": "2022-10-01",
+      "career": 2938032,
+      "w2": 424085,
+      "w3": 618405,
+      "w5": 842086,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02840775,
+        "730": 0.15194021
+      }
+    },
+    "2022-R2": {
+      "cutoff": "2022-12-01",
+      "career": 2993911,
+      "w2": 479160,
+      "w3": 624222,
+      "w5": 897965,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02312325,
+        "730": 0.1364324
+      }
+    },
+    "2022-R3": {
+      "cutoff": "2023-02-01",
+      "career": 3069779,
+      "w2": 505405,
+      "w3": 624445,
+      "w5": 973833,
+      "career_weight_share_older_than_w5": {
+        "365": 0.01807666,
+        "730": 0.11908385
+      }
+    },
+    "2022-R4": {
+      "cutoff": "2023-04-01",
+      "career": 3135638,
+      "w2": 499713,
+      "w3": 649794,
+      "w5": 1039692,
+      "career_weight_share_older_than_w5": {
+        "365": 0.0149026,
+        "730": 0.10660683
+      }
+    },
+    "2022-P": {
+      "cutoff": "2023-04-15",
+      "career": 3147972,
+      "w2": 491892,
+      "w3": 662128,
+      "w5": 1052026,
+      "career_weight_share_older_than_w5": {
+        "365": 0.01439825,
+        "730": 0.10449041
+      }
+    },
+    "2023-R1": {
+      "cutoff": "2023-10-01",
+      "career": 3162069,
+      "w2": 447069,
+      "w3": 648122,
+      "w5": 1066123,
+      "career_weight_share_older_than_w5": {
+        "365": 0.01383511,
+        "730": 0.10211383
+      }
+    },
+    "2023-R2": {
+      "cutoff": "2023-12-01",
+      "career": 3209084,
+      "w2": 440432,
+      "w3": 694333,
+      "w5": 1057213,
+      "career_weight_share_older_than_w5": {
+        "365": 0.01748754,
+        "730": 0.11108018
+      }
+    },
+    "2023-R3": {
+      "cutoff": "2024-02-01",
+      "career": 3284351,
+      "w2": 441548,
+      "w3": 719977,
+      "w5": 1057279,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02046699,
+        "730": 0.1191133
+      }
+    },
+    "2023-R4": {
+      "cutoff": "2024-04-01",
+      "career": 3352605,
+      "w2": 441101,
+      "w3": 715450,
+      "w5": 1057950,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02237522,
+        "730": 0.12503162
+      }
+    },
+    "2023-P": {
+      "cutoff": "2024-04-20",
+      "career": 3372393,
+      "w2": 445824,
+      "w3": 709035,
+      "w5": 1061321,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02256477,
+        "730": 0.12569635
+      }
+    },
+    "2024-R1": {
+      "cutoff": "2024-10-01",
+      "career": 3385333,
+      "w2": 447301,
+      "w3": 670333,
+      "w5": 1065706,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02249608,
+        "730": 0.1255163
+      }
+    },
+    "2024-R2": {
+      "cutoff": "2024-12-01",
+      "career": 3433968,
+      "w2": 439870,
+      "w3": 663804,
+      "w5": 1063261,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02414844,
+        "730": 0.1305242
+      }
+    },
+    "2024-R3": {
+      "cutoff": "2025-02-01",
+      "career": 3504825,
+      "w2": 433794,
+      "w3": 660852,
+      "w5": 1058772,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02599016,
+        "730": 0.1369939
+      }
+    },
+    "2024-R4": {
+      "cutoff": "2025-04-01",
+      "career": 3575107,
+      "w2": 439134,
+      "w3": 663603,
+      "w5": 1089263,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02437934,
+        "730": 0.13296072
+      }
+    },
+    "2024-P": {
+      "cutoff": "2025-04-19",
+      "career": 3593488,
+      "w2": 442832,
+      "w3": 667417,
+      "w5": 1107644,
+      "career_weight_share_older_than_w5": {
+        "365": 0.02317513,
+        "730": 0.12924612
+      }
+    }
+  },
+  "spm": {
+    "2021": "d5db63c36df1fda1484124f86192116d2eaec06d56c2505d4f39c22d1d4acd57",
+    "2022": "3748702ea20dba79be3649123a1110893f5282edc70bd468799670caffe512e9",
+    "2023": "1025774a8d327cbb25f6c284b49b9cbd80406e88a0406108a0877bf77b1edd90",
+    "2024": "1025774a8d327cbb25f6c284b49b9cbd80406e88a0406108a0877bf77b1edd90"
+  },
+  "box": {
+    "2020": {
+      "snapshot": "issue-25-v1",
+      "snapshot_sha256": "45a78182453945572e404418c411b1490a7f20a21d4a00124ffaa94017e293df"
+    },
+    "2021": {
+      "snapshot": "issue-25-v1",
+      "snapshot_sha256": "d634e22e6db4bcfcf4b0933b13835f034e32de62c564db9a4e5934ebd4c4570c"
+    },
+    "2022": {
+      "snapshot": "issue-5-v2",
+      "snapshot_sha256": "348eb8a072534659956082fd64cf3106c2d07092c87b5aca6f9d0ca056ae6611"
+    },
+    "2023": {
+      "snapshot": "issue-52-v1",
+      "snapshot_sha256": "acf17139f5494cb38550530d345d167c8f58dc8e0cfc30966d0f63868cc9a57e"
+    },
+    "2024": {
+      "snapshot": "issue-52-v1",
+      "snapshot_sha256": "e34398e754233203759f1e6ab8866dc6b61a11afcc3166b6ac9c099feca8b9bd"
+    }
+  }
+}
