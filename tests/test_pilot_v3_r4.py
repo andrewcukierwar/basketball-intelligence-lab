@@ -94,3 +94,22 @@ def test_livedata_clocks_replace_only_bounded_non_jump_differences() -> None:
     assert changes == ((9, "PT11M00.00S", "PT10M50.00S"),)
     clocks = {a.number("actionNumber"): a.fields["clock"] for a in reclocked}
     assert (clocks[4], clocks[9], clocks[10]) == ("PT12M00.00S", "PT10M50.00S", "PT11M00.00S")
+
+
+def test_provenance_names_each_rule_that_touched_the_game() -> None:
+    from bil.data.pilot_v3_r4 import provenance
+
+    blank = _game({4: ""})
+    assert provenance(_bench(BENCH_TEXT), fallback=False) == ("v3_bench_technical",)
+    assert provenance(blank, fallback=True) == ("v3_native_fallback", "v3_blank_jump_rule")
+    assert provenance(GAME, fallback=False) == ()
+
+
+def test_existing_archive_sources_keep_their_revision_and_uri() -> None:
+    from bil.data.pilot_sources import ARCHIVE_BASE, ARCHIVE_REVISION, SEASONS, season_sources
+
+    for year in SEASONS:
+        for source in season_sources(year):
+            if source.publisher == "shufinskiy":
+                assert source.revision == ARCHIVE_REVISION
+                assert source.uri == f"{ARCHIVE_BASE}/{source.name}"

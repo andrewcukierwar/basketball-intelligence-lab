@@ -41,7 +41,8 @@ The maintainer's 2026-11-29 decisions on #191:
 - **Reorders.**
   - **Recovered.** The 2025–26 case is a V3 clock error that liveData corrects.
   - **Not recovered.** The 2023–24 case is a rebound and instant-replay order problem, which the retry does not address.
-- **Proposed in the protocol for maintainer awareness.** If Stage R passes, the 2025–26 regular season can be rebuilt with the accepted adapter, with `development_exposed` provenance, so that #166 can proceed. It must pass every limit as a regular-season stage.
+- **Pending maintainer sign-off (protocol §5, ADR-0047).** Whether a passing Stage R lets the 2025–26 regular season be rebuilt with the accepted adapter, with `development_exposed` provenance, for #166. Not adopted.
+- **Independent review (Sonnet subagent, medium effort).** No code blockers. Two policy items were fixed: the 2025–26 admission is now marked pending sign-off, and the §6 batch gates now match every stage limit. Nits fixed: the jump-ball error order, the retry wording, the stale help texts, the pin-commit review rule and the tests.
 
 ## Verification performed
 

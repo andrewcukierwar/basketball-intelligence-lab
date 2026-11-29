@@ -196,15 +196,19 @@ def live_from_v3(
             # A blank V3 jump ball names no one. Leaving its slots empty changed possessions
             # against liveData on 2023–25 (rejected development rule D2), so it quarantines.
             match = JUMP.search(text)
+            gained = (
+                recovering_team(ordered, index, names.teams)
+                if blank_jumps and match is None and not text
+                else None
+            )
+            if match is None and gained is None:
+                raise GameIssue("v3_native_unresolved", "Unreadable V3 jump ball", number)
             # The V3 actor is the first jumper; the other is on the opposing team.
             if names.team_of.get(person) != team:
                 raise GameIssue("v3_native_unresolved", "V3 jump ball without a jumper", number)
-            gained = recovering_team(ordered, index, names.teams) if blank_jumps else None
-            if match is None and not text and gained is not None:
+            if match is None:
                 add(action, "v3slot", "", jumpBallWonPersonId=str(person), teamId=str(gained))
                 continue
-            if match is None:
-                raise GameIssue("v3_native_unresolved", "Unreadable V3 jump ball", number)
             others = [t for t in names.teams if t != team]
             won = person
             lost = names.resolve(match[2], others, number)

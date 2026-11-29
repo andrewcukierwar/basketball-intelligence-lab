@@ -26,7 +26,7 @@ The parser version is `v3-live-events-2+v3-heave-1+v3-native-1-fallback+v3-r4-1`
 | liveData fallback (`v3-native-1`) | A game with no liveData takes its secondary players from V3 text and carries the `no_livedata` and `v3_native_fallback` strata. Rule D1 leaves an ambiguous assister empty. | [V3-native slots](v3-native-slots-development.md) |
 | Blank jump balls (D3) | In a fallback game, a blank V3 jump ball takes as its recovering team the team of the next field-goal attempt. That attempt must be in the same period, at a strictly later clock, with only substitutions, timeouts, replays, stoppages or untyped rows between. It is written in the V2 form for a ball tipped out of bounds. Anything else quarantines. | §2 |
 | Bench technicals | V3 `('Foul', 'Bench')` with the text `… Non-Unsportsmanlike Tech Foul - Bench` becomes a team non-unsportsmanlike technical `(6, 12)`. Other `Bench` text stays unmapped. | §2 |
-| liveData clocks, retry only | The rule tries one more stream, as a last resort. Every other order must already have failed with `unsupported_reorder`. In that stream, each action other than a jump ball whose V3 and liveData clocks differ by at most 24 s takes liveData's clock. Every check applies to that stream. A game accepted this way carries the `v3_livedata_clock` stratum and a warning that lists each change. | §2 |
+| liveData clocks, retry only | The rule tries one more stream, as the build's last resort. It runs only after every other order and opt-in retry has failed, and only when the first failure was `unsupported_reorder`. In that stream, each action other than a jump ball whose V3 and liveData clocks differ by at most 24 s takes liveData's clock. Every check applies to that stream. A game accepted this way carries the `v3_livedata_clock` stratum and a warning that lists each change. | §2 |
 
 Each accepted game's strata record which rules touched it (`game_review.strata`): `v3_team_heave`, `v3_bench_technical`, `v3_native_fallback`, `v3_blank_jump_rule` and `v3_livedata_clock`. The build options are otherwise the defaults of revision 3.
 
@@ -124,7 +124,8 @@ All builds below are development builds with the placeholder commit, in private 
   - the archive digests and sizes in `_CONDITIONAL_ARCHIVE_PINS`;
   - the box-log digests in `_CONDITIONAL_BOX_PINS`.
 
-  It also adds a run record that names the cohort file's SHA-256 and the corroboration digests. Under ADR-0047 it is not a deviation. Its review checks only that it is data-only.
+  It also adds a run record that names the cohort file's SHA-256 and the corroboration digests. Under ADR-0047 it is not a deviation.
+  - **Review.** A fresh-context reviewer, independent of the implementer, confirms before merge that the diff changes only those literals. In particular, adding 2026 to the `CONDITIONAL_YEARS` tuple must be the only change to how `is_conditional` and `pinned_season` behave.
 
 ### 3.4 The cohort rule (`scripts/v3_r4_cohort.py`)
 
@@ -172,8 +173,12 @@ The limits are revision 3's, unchanged in value. They are computed on the stage'
 
 - **Stage R passes.** The frozen adapter is accepted for NBA regular-season games in the conditional research pipeline, at evidence tier `conditional_t2`. It admits:
   - the Stage R cohort's T2 games, minus the quarantined possessions;
-  - later 2026–27 regular-season games, under the operating gates of §6;
-  - the 2025–26 regular season, rebuilt at the registration commit. That rebuild must pass R1–R8 as a regular-season stage, using its §2 cohort rule and corroboration. Its rows carry `development_exposed` provenance, because 2025–26 shaped the adapter. #166 may then register its retrospective replay on them.
+  - later 2026–27 regular-season games, under the operating gates of §6.
+
+  **Pending maintainer sign-off, not adopted by this registration.** The 2025–26 regular season could also be rebuilt with the accepted adapter, for #166.
+  - **Why it needs sign-off.** 2025–26 shaped the adapter, and revision 3 failed on it. Passing would be an application of an accepted source, not evidence for it.
+  - **Conditions it would carry.** It would admit only games that pass, from the §3.4 cohort of 1,215 games, not all 1,230. It would need every R1–R8 limit as a regular-season stage at the registration commit. Its rows would carry `development_exposed` provenance.
+  - **Until then.** #166 waits.
 
   Playoff games of every season stay excluded until Stage P passes. Canonical promotion and any change to #42 or #44 need separate review and approval.
 - **A stage fails.**
@@ -188,16 +193,14 @@ The limits are revision 3's, unchanged in value. They are computed on the stage'
 ## 6. Operation after Stage R passes (#167)
 
 - **The adapter stays frozen.** A later archive revision or box-log capture needs only new pins. A change to any frozen file's behavior needs a new registration.
-- **Per-game gates.** Each new batch of 2026–27 regular-season games is built as in §4 runs 1–8. Every game must pass every per-game hard check.
-- **Batch limits.** On the batch's new games:
-  - coverage of at least 97%;
-  - R3;
-  - R7;
-  - R5 and R6 wherever the corroboration files cover the batch.
-
-  A batch that fails is not admitted. Admission is then suspended until a report explains the failure.
-  - **Adapter fault.** A failure traced to the adapter needs a new registration. Admitted games are withdrawn only if the same fault reaches them.
-  - **Upstream fault.** A failure confined to upstream data quarantines the affected games and lifts the suspension.
+- **Batch limits.** Each new batch of 2026–27 regular-season games is built as in §4, runs 1–9, on the batch's new games. A batch is admitted only if all of the following hold:
+  - R1, R2 (including the unresolved-possession limit), R3, R4 and R8, each exactly as in a stage;
+  - R5 and R6. A batch that the corroboration files do not yet cover waits until they do. It is not admitted without them.
+  - R7, applied to all admitted 2026–27 regular-season games together with the batch rather than to a small batch alone, so that it cannot fail on noise.
+- **Suspension.**
+  - A batch that fails is not admitted, and admission stops until a report on the failure has had independent review.
+  - **Adapter fault.** A failure traced to the adapter needs a new registration. Admitted games are withdrawn if the same fault reaches them.
+  - **Upstream fault.** If the reviewed report confines the failure to upstream data, the affected games quarantine and admission resumes. The batch's other games are rebuilt, and must again pass every limit above.
 - **Provenance.** Every admitted game keeps:
   - its archive revision and snapshot digest;
   - the adapter version;

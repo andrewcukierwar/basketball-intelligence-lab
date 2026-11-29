@@ -16,7 +16,8 @@ developed on 2023–26, all ahead of the frozen ``rebuild_game``:
 - **liveData clocks (retry only).** For a liveData game whose V3 and liveData clocks differ
   on some action other than a jump ball, by at most ``MAX_CLOCK_SHIFT_S``, the stream also
   offers a rebuild with liveData's clocks for those actions. The build tries the offer only
-  after every other order has failed with ``unsupported_reorder``. So no game that would
+  as its last resort: after every other order and opt-in retry has failed, and only when the
+  first failure was ``unsupported_reorder``. So no game that would
   otherwise be accepted can change, and every hard check still applies to the offered stream.
 """
 

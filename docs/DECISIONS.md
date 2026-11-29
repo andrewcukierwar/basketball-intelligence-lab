@@ -733,7 +733,7 @@ V2 remains the event source of record.
   - **Pin-only commit.** Pins for files that do not exist at registration are added afterwards in one commit. That commit may change only data tables and run records, it must land before the first run, and it is not a deviation.
   - **Unexposed remainder.** Games after a stage's cutoff are not read by that stage. They stay unexposed for a later registration if the stage fails.
   - **Acceptance scope.** A passing stage admits that season type's games to the separately versioned conditional research pipeline (ADR-0044, tier `conditional_t2`). It admits them through the frozen adapter, under the operating gates the protocol registers.
-    - Earlier exposed seasons may be rebuilt with the accepted adapter. Each such season must pass every stage limit, and its rows carry `development_exposed` provenance. They are applications of an accepted source, not further evidence for it.
+    - **Pending maintainer sign-off.** Rebuilding an earlier exposed season with the accepted adapter is not adopted here. That covers 2025–26, which #166 needs. If approved, each such season would have to pass every stage limit, and its rows would carry `development_exposed` provenance. They would be applications of an accepted source, not evidence for it.
   - **Separation from model outcomes.** Source validation reads events, possessions and corroborating feeds to test reconstruction. It computes no model output and is not a model-outcome holdout.
     - Model use of these rows needs its own registration before its outcomes.
     - A game that has already been played cannot be counted as prospective for any model registered afterwards.
