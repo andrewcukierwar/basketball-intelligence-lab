@@ -116,7 +116,7 @@ def read_verified(con, directory, manifest, tables):
 
 
 def count(con, sql):
-    return int(con.execute(sql).fetchone()[0])
+    return int(con.execute(sql).fetchall()[0][0])
 
 
 def profile(con):

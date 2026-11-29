@@ -39,6 +39,7 @@ def test_outcome_reconciliation_binds_requested_keys_before_cutoff(monkeypatch, 
     from datetime import date
 
     import duckdb
+    from rapm_lineup_exposure import count
 
     @contextmanager
     def archive(*_):
@@ -56,6 +57,7 @@ def test_outcome_reconciliation_binds_requested_keys_before_cutoff(monkeypatch, 
                   2 AS points_delta, 'H' AS scoring_team_id FROM cohort;
                 UPDATE possession_disposition SET control_points = 99 WHERE possession_seq = 1;
             """)
+            assert count(con, "SELECT count(*) FROM cohort") == 2
             yield con, None
 
     monkeypatch.setattr(study, "registered_exposure", archive)
