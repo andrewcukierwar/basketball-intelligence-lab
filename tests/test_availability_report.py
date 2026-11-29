@@ -82,3 +82,16 @@ def test_snapshot_validates_both_parent_files_before_parsing(tmp_path: Path, mon
     monkeypatch.setattr(availability, "_pages", lambda *_: pytest.fail("opened an unpinned PDF"))
     with pytest.raises(ValueError, match="crosswalk digest"):
         availability.load_snapshot(tmp_path)
+
+
+def test_only_paired_reason_wraps_preserve_reported_team_status():
+    pages = report_pages()
+    pages[1].insert(1, (407, [(350, "First line of an injury reason")]))
+    pages[1].insert(3, (393, [(350, "Second line")]))
+    assert availability.parse_pages(pages, PUBLISHED)[0].status == "reported"
+
+    pages[1].insert(4, (375, [(350, "Unattributed injury reason")]))
+    alpha, beta = availability.parse_pages(pages, PUBLISHED)
+    assert alpha.status == "invalid"
+    assert alpha.issues == ("unattributed_reason_row",)
+    assert beta.status == "not_submitted"

@@ -104,6 +104,59 @@ def _pages(payload: bytes) -> list[Page]:
     return pages
 
 
+def _page_rows(
+    lines: Page, published: datetime, columns: list[float]
+) -> tuple[list[tuple[float, list[str]]], list[float]]:
+    rows = []
+    seen_title = False
+    for ordinate, line in lines:
+        joined = " ".join(text for _, text in line)
+        clock = PUBLICATION.fullmatch(joined)
+        if clock:
+            printed = datetime.strptime(clock[1].upper(), "%m/%d/%y %I:%M %p")
+            if printed != published.replace(tzinfo=None) or seen_title:
+                raise ValueError("printed publication clock disagrees with the capture")
+            seen_title = True
+            continue
+        if joined.casefold().startswith("page "):
+            continue
+        if joined.casefold() == HEADER:
+            columns = [x for x, text in line if text.split()[0].casefold() in ANCHORS]
+            if len(columns) != 7:
+                raise ValueError("could not locate all seven report columns")
+            continue
+        if not seen_title or not columns:
+            raise ValueError("table rows have no verified publication and column headers")
+        fields: list[list[str]] = [[] for _ in columns]
+        for x, text in line:
+            column = bisect_right(columns, x) - 1
+            if column < 0:
+                raise ValueError("unexpected text left of the report table")
+            fields[column].append(text)
+        rows.append((ordinate, [" ".join(tokens) for tokens in fields]))
+    if not seen_title:
+        raise ValueError("missing printed report publication clock")
+    return rows, columns
+
+
+def _reason_only(cells: list[str]) -> bool:
+    return bool(cells[6] and not any(cells[:6]) and cells[6].casefold() not in TEAM_MARKERS)
+
+
+def _wrapped_reason_rows(rows: list[tuple[float, list[str]]]) -> set[float]:
+    # The PDF centres a two-line reason 7 points above and below its player row.
+    reasons = {ordinate for ordinate, cells in rows if _reason_only(cells)}
+    linked = Counter[float]()
+    for ordinate, cells in rows:
+        if cells[4] and cells[5].casefold() in PLAYER_STATUSES and not cells[6]:
+            # The text extractor rounds ordinates to one decimal place.
+            above = [value for value in reasons if abs(value - ordinate - 7) <= 0.15]
+            below = [value for value in reasons if abs(value - ordinate + 7) <= 0.15]
+            if len(above) == len(below) == 1:
+                linked.update((*above, *below))
+    return {ordinate for ordinate, candidates in linked.items() if candidates == 1}
+
+
 def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission, ...]:
     """Resolve the printed rows with header-derived columns and carry context across pages."""
     columns: list[float] = []
@@ -112,32 +165,16 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
     matchup: str | None = None
     team: _Team | None = None
     for page, lines in enumerate(pages, start=1):
-        seen_title = False
-        for ordinate, line in lines:
-            joined = " ".join(text for _, text in line)
-            clock = PUBLICATION.fullmatch(joined)
-            if clock:
-                printed = datetime.strptime(clock[1].upper(), "%m/%d/%y %I:%M %p")
-                if printed != published.replace(tzinfo=None) or seen_title:
-                    raise ValueError("printed publication clock disagrees with the capture")
-                seen_title = True
+        rows, columns = _page_rows(lines, published, columns)
+        continuations = _wrapped_reason_rows(rows)
+        for ordinate, cells in rows:
+            if _reason_only(cells):
+                if ordinate in continuations:
+                    continue
+                if team is None:
+                    raise ValueError("unattributed reason row has no printed team context")
+                team.errors.add("unattributed_reason_row")
                 continue
-            if joined.casefold().startswith("page "):
-                continue
-            if joined.casefold() == HEADER:
-                columns = [x for x, text in line if text.split()[0].casefold() in ANCHORS]
-                if len(columns) != 7:
-                    raise ValueError("could not locate all seven report columns")
-                continue
-            if not seen_title or not columns:
-                raise ValueError("table rows have no verified publication and column headers")
-            fields: list[list[str]] = [[] for _ in columns]
-            for x, text in line:
-                column = bisect_right(columns, x) - 1
-                if column < 0:
-                    raise ValueError("unexpected text left of the report table")
-                fields[column].append(text)
-            cells = [" ".join(tokens) for tokens in fields]
             if cells[0]:
                 next_day = datetime.strptime(cells[0], "%m/%d/%Y").date()
                 if (day is not None and next_day < day) or (
@@ -158,8 +195,6 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
                 team.add(cells, page, ordinate)
             elif cells[4] or cells[5] or cells[6].casefold() in TEAM_MARKERS:
                 raise ValueError("status row has no printed team context")
-        if not seen_title:
-            raise ValueError("missing printed report publication clock")
 
     matchup_counts = Counter((day, game) for day, game, _ in teams)
     if not matchup_counts or set(matchup_counts.values()) != {2}:
