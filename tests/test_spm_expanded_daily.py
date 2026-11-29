@@ -13,3 +13,9 @@ def test_daily_score_refuses_unpinned_forecast_before_inputs(tmp_path: Path, mon
     )
     with pytest.raises(ValueError, match="unexpected input digest"):
         spm_expanded_daily.score(tmp_path, tmp_path, "unverified", "protocol")
+
+
+def test_resume_rejects_foreign_fit_receipt(tmp_path: Path):
+    (tmp_path / "receipt.json").write_text('{"run_sha256":"foreign"}')
+    with pytest.raises(ValueError, match="coverage disagrees"):
+        spm_expanded_daily._check_day(tmp_path, "2024-01-01", 2023, {"index": []}, [], "current")

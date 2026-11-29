@@ -102,11 +102,13 @@ def _check_day(
     season: int,
     keys: dict[str, Any],
     games: list[dict[str, str]],
+    run_sha: str,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     index = keys["index"]
     receipt = read_json(folder / "receipt.json")
     if (
-        receipt["date"] != day
+        receipt.get("run_sha256") != run_sha
+        or receipt["date"] != day
         or receipt["season"] != season
         or receipt["fit_cutoff"] != day
         or receipt["possession_count"] != len(index)
@@ -179,6 +181,7 @@ def forecast(
             stage.mkdir()
             write_json(stage / "run.json", identity)
             stage.rename(output)
+    run_sha = sha256_file(output / "run.json")
     groups, frozen, calibration, pace = _references(data)
     records = {r["year"]: r for r in _registration(repo)["seasons"]}
     logs, log_pins = {}, {}
@@ -220,7 +223,7 @@ def forecast(
             keys = _keys(rows, revisions, indices)
             folder = output / stamp
             if folder.exists():
-                receipt, _ = _check_day(folder, stamp, season, keys, games)
+                receipt, _ = _check_day(folder, stamp, season, keys, games, run_sha)
                 receipts[stamp] = receipt
                 continue
             analysis = Analysis(aligned, design, scenario, [], [])
@@ -297,6 +300,7 @@ def forecast(
                 path = stage / "predictions.npz"
                 np.savez_compressed(path, **arrays)
                 receipt = {
+                    "run_sha256": run_sha,
                     "date": stamp,
                     "fit_cutoff": stamp,
                     "season": season,
@@ -315,6 +319,7 @@ def forecast(
         output / "manifest.json",
         {
             **identity,
+            "run_sha256": run_sha,
             "days": receipts,
             "box_pins": log_pins,
             "skills_ids": {str(year): bundle.fit_id for year, bundle in bundles.items()},
@@ -330,8 +335,20 @@ def score(
 ) -> dict[str, Any]:
     freeze = verify_protocol(repo / PROTOCOL, protocol_sha, repo)
     manifest = read_json(checked_file(directory / "manifest.json", pin))
-    if manifest["protocol"] != freeze or manifest["baseline_sha256"] != BASELINE_SHA:
+    if (
+        manifest["protocol"] != freeze
+        or manifest["baseline_sha256"] != BASELINE_SHA
+        or manifest["calibration_sha256"] != CALIBRATION_SHA
+        or manifest["mode"] not in ("raw", "skills")
+    ):
         raise ValueError("daily forecast does not share this freeze")
+    run_sha = manifest["run_sha256"]
+    identity = read_json(checked_file(directory / "run.json", run_sha))
+    if identity != {
+        key: manifest[key]
+        for key in ("protocol", "baseline_sha256", "calibration_sha256", "fit_pins_sha256", "mode")
+    }:
+        raise ValueError("daily manifest and run identity disagree")
     groups, _, calibration, _ = _references(data)
     with TemporaryDirectory(prefix="spm-daily-score-") as tmp:
         rows, revisions, archives = _metadata(data, OUTER_ROWS, Path(tmp))
@@ -346,7 +363,12 @@ def score(
             indices = np.flatnonzero(outer & (rows.day == day.toordinal())).astype(np.int64)
             entry = manifest["days"][stamp]
             receipt, arrays = _check_day(
-                directory / stamp, stamp, entry["season"], _keys(rows, revisions, indices), games
+                directory / stamp,
+                stamp,
+                entry["season"],
+                _keys(rows, revisions, indices),
+                games,
+                run_sha,
             )
             if entry != receipt:
                 raise ValueError("daily forecast and manifest receipt disagree")
