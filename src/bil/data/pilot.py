@@ -67,6 +67,7 @@ from bil.data.pilot_output import read_game_reviews, write_tables
 from bil.data.pilot_parser import PARSER_VERSION, ParserEvent, Starters, parse_game
 from bil.data.pilot_sources import (
     ATTRIBUTION,
+    CONDITIONAL_MARKER,
     LIVEDATA,
     NBA_TERMS,
     Artifact,
@@ -74,6 +75,7 @@ from bil.data.pilot_sources import (
     datanba_has_order,
     has_datanba,
     has_livedata,
+    is_conditional,
     load_snapshot,
     season_evidence_sources,
     sha256_file,
@@ -82,6 +84,9 @@ from bil.data.pilot_sources import (
 )
 from bil.data.pilot_starters import StarterChoice, choose_starters
 from bil.data.pilot_v3_events import EVENT_SOURCE_VERSION, rebuilt_games
+from bil.data.pilot_v3_heave import FALLBACK_VERSION, HEAVE_VERSION, heave_games
+from bil.data.pilot_v3_native import V3_NATIVE_VERSION, native_games
+from bil.data.pilot_v3_v2slots import V2_SLOTS_VERSION, v2slots_games
 
 SUFFIXES = {"regular": "", "playoffs": "_po"}
 
@@ -287,6 +292,7 @@ def _build_game(
     missing: GameIssue | None = None,
     parser_version: str = PARSER_VERSION,
     control_ownership: bool = False,
+    conditional: bool = False,
 ) -> Rows:
     kind = GAME_PREFIXES[game.game_id[:3]]
     cross = cross or CrossFeed()
@@ -311,7 +317,7 @@ def _build_game(
     if not cross.has_livedata:
         # Weaker-verification stratum: no liveData starters or V3 period-defect adjudication.
         labels.append("no_livedata")
-    if not has_datanba(season_start_year):
+    if not has_datanba(season_start_year, conditional=conditional):
         # Weaker-verification stratum: no data.nba offense relabels, period scores or order.
         labels.append("no_datanba")
     undesignated = not game.home_designated
@@ -407,6 +413,7 @@ def _build_game(
                         cross.offense or None,
                         report,
                         control_ownership,
+                        HEAVE_VERSION in parser_version,  # team_heaves (#191)
                     )
                 return Reconstruction(
                     result.events,
@@ -726,6 +733,10 @@ def _build_game(
     return rows
 
 
+# Sources that read no V2 rows, so a conditional season (ADR-0044) can use them.
+V3_ONLY_SOURCES = frozenset({"v3", "v3heave", "v3heavefb"})
+
+
 def _season_games(
     connection: duckdb.DuckDBPyConnection,
     snapshot_dir: Path,
@@ -741,7 +752,13 @@ def _season_games(
     free_throw_miss_rule: bool = False,
     event_source: str = "v2",
     control_ownership: bool = False,
+    conditional: bool = False,
 ) -> Iterator[Rows]:
+    year = season_start_year
+    if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
+        raise ValueError(
+            f"Conditional season {year} has no V2 events; use --event-source v3, v3heave or v3heavefb"
+        )
     games, players = box_scores(connection, snapshot_dir, include_free_throws=free_throw_miss_rule)
     expected = chosen or set(games)
     if expected - games.keys():
@@ -756,15 +773,25 @@ def _season_games(
         shot_name = f"shotdetail{suffix}_{year}.tar.xz"
         v3_name = f"nbastatsv3{suffix}_{year}.tar.xz"
         # liveData is absent from the pinned archive before 2020–21 (issue #51).
-        live_name = f"{LIVEDATA}{suffix}_{year}.tar.xz" if has_livedata(year) else None
+        live_name = (
+            f"{LIVEDATA}{suffix}_{year}.tar.xz"
+            if has_livedata(year, conditional=conditional)
+            else None
+        )
         # data.nba.com is likewise absent from the pinned archive before 2016–17.
-        datanba_name = f"datanba{suffix}_{year}.tar.xz" if has_datanba(year) else None
+        datanba_name = (
+            f"datanba{suffix}_{year}.tar.xz" if has_datanba(year, conditional=conditional) else None
+        )
+        if event_source == "v3native":
+            # #191 (development): the build reads neither V2 nor liveData, so the games it
+            # accepts show what a game without liveData would get (stratum no_livedata).
+            raw_name, live_name = v3_name, None
         shots = shot_rows(snapshot_dir / shot_name)
         reference_games = v3_games(snapshot_dir / v3_name)
         feeds = cross_feeds(
             snapshot_dir / live_name if live_name else None,
             snapshot_dir / datanba_name if datanba_name else None,
-            datanba_has_order(year),
+            datanba_has_order(year, conditional=conditional),
         )
         parser_version = PARSER_VERSION
         rebuild_issues: dict[str, GameIssue] = {}
@@ -784,6 +811,49 @@ def _season_games(
                 for game_id in wanted
             }
             stream = rebuilt_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes)
+        elif event_source in ("v3heave", "v3heavefb"):
+            # #191 (development): the v3 source with 2025–26 team heaves as team missed shots.
+            if live_name is None:
+                raise ValueError("The V3 event source needs the season's liveData archive")
+            raw_name = v3_name
+            fallback = event_source == "v3heavefb"
+            parser_version = (
+                f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}+"
+                f"{FALLBACK_VERSION if fallback else HEAVE_VERSION}"
+            )
+            boxes = {
+                game_id: (
+                    (games[game_id].home_id, games[game_id].away_id),
+                    games[game_id].home_id if games[game_id].home_designated else None,
+                    {player: box.team_id for player, box in players[game_id].items()},
+                )
+                for game_id in wanted
+            }
+            stream = heave_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes, fallback)
+        elif event_source == "v3v2":
+            # #163: V3 actions with secondary players from the game's V2 rows; no liveData needed.
+            parser_version = f"{PARSER_VERSION}+{V2_SLOTS_VERSION}"
+            boxes = {
+                game_id: (
+                    (games[game_id].home_id, games[game_id].away_id),
+                    games[game_id].home_id if games[game_id].home_designated else None,
+                    {player: box.team_id for player, box in players[game_id].items()},
+                )
+                for game_id in wanted
+            }
+            stream = v2slots_games(snapshot_dir / v3_name, snapshot_dir / raw_name, boxes)
+        elif event_source == "v3native":
+            # #191 (development): secondary players resolved from V3 text; no liveData or V2.
+            parser_version = f"{PARSER_VERSION}+{V3_NATIVE_VERSION}"
+            boxes = {
+                game_id: (
+                    (games[game_id].home_id, games[game_id].away_id),
+                    games[game_id].home_id if games[game_id].home_designated else None,
+                    {player: box.team_id for player, box in players[game_id].items()},
+                )
+                for game_id in wanted
+            }
+            stream = native_games(snapshot_dir / v3_name, boxes)
         elif event_source == "v2":
             stream = event_games(snapshot_dir / raw_name)
         else:
@@ -829,6 +899,7 @@ def _season_games(
                     free_throw_miss_rule,
                     parser_version=parser_version,
                     control_ownership=control_ownership,
+                    conditional=conditional,
                 )
                 remaining.remove(game_id)
         for game_id in sorted(remaining):
@@ -851,6 +922,7 @@ def _season_games(
                 missing=rebuild_issues.get(game_id),
                 parser_version=parser_version,
                 control_ownership=control_ownership,
+                conditional=conditional,
             )
 
 
@@ -915,11 +987,16 @@ def build_pilot(
     free_throw_miss_rule: bool = False,
     event_source: str = "v2",
     control_ownership: bool = False,
+    conditional: bool = False,
 ) -> dict[str, object]:
     if re.fullmatch(r"[0-9a-f]{40}", code_commit) is None:
         raise ValueError("Record a full Git commit for the pilot build")
-    snapshot = load_snapshot(snapshot_dir)
+    snapshot = load_snapshot(snapshot_dir, conditional=conditional)
     year = snapshot["season_start_year"]
+    if is_conditional(year, conditional) and event_source not in V3_ONLY_SOURCES:
+        raise ValueError(
+            f"Conditional season {year} has no V2 events; use --event-source v3, v3heave or v3heavefb"
+        )
     snapshot_hash = sha256_file(snapshot_dir / "snapshot.json")
     sources = {row["name"]: row for row in snapshot["artifacts"]}
     when = utc_now()
@@ -944,6 +1021,7 @@ def build_pilot(
                 free_throw_miss_rule=free_throw_miss_rule,
                 event_source=event_source,
                 control_ownership=control_ownership,
+                conditional=conditional,
             )
             artifacts = write_tables(connection, games, staging, output)
             results = summarize_reviews(read_game_reviews(connection, output))
@@ -963,6 +1041,13 @@ def build_pilot(
                 if free_throw_miss_rule
                 else None
             )
+        source_version = {
+            "v3": EVENT_SOURCE_VERSION,
+            "v3v2": V2_SLOTS_VERSION,
+            "v3native": V3_NATIVE_VERSION,
+            "v3heave": f"{EVENT_SOURCE_VERSION}+{HEAVE_VERSION}",
+            "v3heavefb": f"{EVENT_SOURCE_VERSION}+{FALLBACK_VERSION}",
+        }.get(event_source)
         manifest: dict[str, object] = {
             "schema_version": 1,
             "season_start_year": year,
@@ -970,9 +1055,14 @@ def build_pilot(
             "code_commit": code_commit,
             "generated_at": when,
             "parser": PARSER_VERSION
-            if event_source == "v2"
-            else f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}",
-            **({"event_source": EVENT_SOURCE_VERSION} if event_source == "v3" else {}),
+            if source_version is None
+            else f"{PARSER_VERSION}+{source_version}",
+            **({"event_source": source_version} if source_version else {}),
+            **(
+                {"conditional_research": CONDITIONAL_MARKER}
+                if is_conditional(year, conditional)
+                else {}
+            ),
             "duckdb_version": version("duckdb"),
             **({"order_repair": True} if order_repair else {}),
             **({"order_repair_v2": repair_log} if repair_log is not None else {}),
@@ -1043,19 +1133,28 @@ def main() -> None:
     )
     build.add_argument(
         "--event-source",
-        choices=("v2", "v3"),
+        choices=("v2", "v3", "v3v2", "v3native", "v3heave", "v3heavefb"),
         default="v2",
-        help="v3: rebuild V2-schema events from V3 actions and liveData, never reading V2 (#133)",
+        help="v3: rebuild V2-schema events from V3 actions and liveData, never reading V2 (#133); "
+        "v3v2 (experimental): V3 actions with secondary players from V2 rows, no liveData (#163); "
+        "v3native (development): secondary players resolved from V3 text alone (#191); "
+        "v3heave (development): v3 with 2025-26 team heaves as team missed shots (#191); "
+        "v3heavefb (development): v3heave, with v3native slots for games without liveData",
     )
     build.add_argument(
         "--order-repair",
         action="store_true",
         help="experimental: retry failed games in data.nba entry order (ADR-0023, proposed)",
     )
+    flag_help = (
+        "ADR-0044 conditional research: admit the concluded 2025-26 holdout season (V3 only)"
+    )
+    build.add_argument("--conditional-v3", action="store_true", help=flag_help)
     evidence = subcommands.add_parser(
         "capture-evidence", help="capture pinned comparison feeds that never enter a build"
     )
     for parser in (capture, evidence):
+        parser.add_argument("--conditional-v3", action="store_true", help=flag_help)
         parser.add_argument("snapshot_dir", type=Path)
         parser.add_argument(
             "--season",
@@ -1078,6 +1177,7 @@ def main() -> None:
     check = subcommands.add_parser("check", help="check an exported build's invariants")
     check.add_argument("output_dir", type=Path)
     check.add_argument("snapshot_dir", type=Path)
+    check.add_argument("--conditional-v3", action="store_true", help=flag_help)
     ownership = subcommands.add_parser(
         "ownership", help="report control-event coverage of possession offense (#138)"
     )
@@ -1090,7 +1190,7 @@ def main() -> None:
     )
     args = cli.parse_args()
     if args.action == "check":
-        results = check_build(args.output_dir, args.snapshot_dir)
+        results = check_build(args.output_dir, args.snapshot_dir, conditional=args.conditional_v3)
         failed = {name: count for name, count in results.items() if count}
         for name, count in results.items():
             print(f"{'FAIL' if count else 'ok  '} {name}: {count}")
@@ -1126,13 +1226,16 @@ def main() -> None:
     elif args.action == "capture-evidence":
         snapshot = capture_snapshot(
             args.snapshot_dir,
-            season_evidence_sources(args.season),
+            season_evidence_sources(args.season, conditional=args.conditional_v3),
             args.season,
             args.from_local,
+            conditional=args.conditional_v3,
         )
         print(f"Verified {len(snapshot['artifacts'])} private evidence files. {ATTRIBUTION}.")
     elif args.action == "capture":
-        snapshot = capture_snapshot(args.snapshot_dir, None, args.season, args.from_local)
+        snapshot = capture_snapshot(
+            args.snapshot_dir, None, args.season, args.from_local, conditional=args.conditional_v3
+        )
         print(f"Verified {len(snapshot['artifacts'])} private inputs. {ATTRIBUTION}.")
     else:
         if args.order_repair and args.order_repair_v2:
@@ -1148,6 +1251,7 @@ def main() -> None:
             args.free_throw_miss_rule,
             args.event_source,
             args.control_ownership,
+            args.conditional_v3,
         )
         print(json.dumps(manifest["coverage"], sort_keys=True))
 

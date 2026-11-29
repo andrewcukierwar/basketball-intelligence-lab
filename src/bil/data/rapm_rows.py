@@ -22,7 +22,9 @@ import duckdb
 
 from bil.data.pilot_sources import (
     ATTRIBUTION,
+    CONDITIONAL_MARKER,
     NBA_TERMS,
+    is_conditional,
     pinned_season,
     sha256_file,
     utc_now,
@@ -421,7 +423,7 @@ def _points(side: str, destination: str, modeled: bool) -> str:
     return f"coalesce(sum(x.points_delta) FILTER (x.scoring_team_id = {team} AND {scope}), 0)"
 
 
-def _pilot_inputs(pilot: Path, pin: str) -> dict[str, object]:
+def _pilot_inputs(pilot: Path, pin: str, conditional: bool = False) -> dict[str, object]:
     manifest_path = pilot / "manifest.json"
     if sha256_file(manifest_path) != pin:
         raise ValueError("The pilot manifest differs from the pinned digest")
@@ -430,7 +432,11 @@ def _pilot_inputs(pilot: Path, pin: str) -> dict[str, object]:
     season = manifest.get("season_start_year")
     if isinstance(season, bool) or not isinstance(season, int):
         raise ValueError("The pilot manifest does not name its season_start_year")
-    pinned_season(season)
+    pinned_season(season, conditional=conditional)
+    if (manifest.get("conditional_research") == CONDITIONAL_MARKER) != is_conditional(
+        season, conditional
+    ):
+        raise ValueError("The pilot manifest conditional-research marker does not match the season")
     listed = {row["filename"]: row for row in manifest["output_artifacts"]}
     for name in PILOT_TABLES:
         row = listed[f"{name}.parquet"]
@@ -501,13 +507,15 @@ def build_rows(
     code_commit: str,
     pilot_manifest_sha256: str,
     variant: str = "canonical",
+    *,
+    conditional: bool = False,
 ) -> dict[str, object]:
     if variant not in VARIANTS:
         raise ValueError(f"Unknown exclusion variant {variant}")
     excluded_reason, excluded = EXCLUSION[variant]
     if re.fullmatch(r"[0-9a-f]{40}", code_commit) is None:
         raise ValueError("Record a full Git commit for the row build")
-    pilot = _pilot_inputs(pilot_dir, pilot_manifest_sha256)
+    pilot = _pilot_inputs(pilot_dir, pilot_manifest_sha256, conditional)
     season = cast(int, pilot["season_start_year"])
     when = utc_now()
     output.mkdir(mode=0o700, parents=True)
@@ -600,6 +608,11 @@ def build_rows(
             "code_commit": code_commit,
             "generated_at": when,
             "duckdb_version": version("duckdb"),
+            **(
+                {"conditional_research": CONDITIONAL_MARKER}
+                if is_conditional(season, conditional)
+                else {}
+            ),
             "pilot_manifest_sha256": pilot_manifest_sha256,
             "pilot_code_commit": pilot["code_commit"],
             "pilot_parser": pilot["parser"],
@@ -659,9 +672,19 @@ def main() -> None:
         help="canonical keeps all accepted stable-lineup possessions; period_end_start and "
         "no_action are sensitivity exclusions",
     )
+    cli.add_argument(
+        "--conditional-v3",
+        action="store_true",
+        help="ADR-0044 conditional research: admit the concluded 2025-26 holdout season",
+    )
     args = cli.parse_args()
     manifest = build_rows(
-        args.pilot_dir, args.output_dir, args.code_commit, args.pilot_manifest_sha256, args.variant
+        args.pilot_dir,
+        args.output_dir,
+        args.code_commit,
+        args.pilot_manifest_sha256,
+        args.variant,
+        conditional=args.conditional_v3,
     )
     print(json.dumps({"build_id": manifest["build_id"], "outputs": manifest["output_artifacts"]}))
 

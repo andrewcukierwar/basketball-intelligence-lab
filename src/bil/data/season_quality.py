@@ -131,29 +131,51 @@ def load_season(build: Path, snapshot: Path | None) -> Season:
                 "create view box as select lpad(cast(game_id as varchar), 10, '0') as game_id,"
                 " cast(player_id as varchar) as player_id, cast(team_id as varchar) as team_id,"
                 ' coalesce("min", 0) as minutes, coalesce(fga, 0) as fga,'
-                " coalesce(fta, 0) as fta, coalesce(oreb, 0) as oreb, coalesce(tov, 0) as tov"
+                " coalesce(fta, 0) as fta, coalesce(oreb, 0) as oreb, coalesce(tov, 0) as tov,"
+                " pts"
                 f" from read_parquet({_literal(snapshot / 'player_game_logs.parquet')})"
             )
         else:
             con.execute(
                 "create view box as select cast(null as varchar) as game_id,"
                 " cast(null as varchar) as player_id, cast(null as varchar) as team_id,"
-                " 0.0 as minutes, 0 as fga, 0 as fta, 0 as oreb, 0 as tov where false"
+                " 0.0 as minutes, 0 as fga, 0 as fta, 0 as oreb, 0 as tov, 0 as pts where false"
             )
         rows = con.execute(
             """
             with b as (
               select game_id, sum(minutes) as minutes,
                      sum(fga + 0.44 * fta - oreb + tov) / 2.0 as est_possessions
-              from box group by 1)
-            select g.game_id, g.season_type, strftime(g.game_date, '%Y-%m'), g.home_team_id,
-                   g.away_team_id, abs(g.home_final - g.away_final), r.accepted,
+              from box group by 1),
+            -- #192: a build withholds the teams and finals of a game whose home side is not
+            -- designated. Team membership and the absolute margin need no orientation, so
+            -- they come from the box log's two team point totals.
+            t as (
+              select game_id, min(team_id) as team_a, max(team_id) as team_b,
+                     max(points) - min(points) as margin
+              from (select game_id, team_id, sum(pts) as points from box group by all)
+              group by 1 having count(*) = 2 and count(points) = 2)
+            -- All four game fields come from one source; unoriented teams are in ID order,
+            -- which team membership treats symmetrically.
+            select g.game_id, g.season_type, strftime(g.game_date, '%Y-%m'),
+                   if(o.oriented, g.home_team_id, t.team_a),
+                   if(o.oriented, g.away_team_id, t.team_b),
+                   if(o.oriented, abs(g.home_final - g.away_final), t.margin), r.accepted,
                    coalesce(r.reason, ''), r.strata, coalesce(b.minutes, 0.0),
                    coalesce(b.est_possessions, 0.0)
             from game g join game_review r using (game_id) left join b using (game_id)
+              left join t using (game_id),
+              lateral (select g.home_team_id is not null and g.away_team_id is not null
+                       and g.home_final is not null and g.away_final is not null as oriented) o
             order by g.game_id
             """
         ).fetchall()
+        unknown = [r[0] for r in rows if r[3] is None or r[4] is None or r[5] is None]
+        if unknown:
+            raise ValueError(
+                f"{len(unknown)} games have no teams or final margin in the build or the box"
+                f" log, for example {unknown[:3]}"
+            )
         games = Games(
             game_id=[r[0] for r in rows],
             season_type=[r[1] for r in rows],
@@ -1002,8 +1024,13 @@ def run(
     replicates: int = 20_000,
     primary_years: Sequence[int] = (2018, 2019, 2020, 2021, 2022),
     run_checks: bool = False,
+    conditional: bool = False,
 ) -> dict[str, Any]:
-    """Diagnose each build and write aggregate CSV and JSON files to a new directory."""
+    """Diagnose each build and write aggregate CSV and JSON files to a new directory.
+
+    ``conditional`` passes the ADR-0044 opt-in to the hard checks, so a conditional-research
+    season (2025–26, V3 events) can be checked. Other seasons are unaffected.
+    """
     output.mkdir(parents=True, exist_ok=False)
     seasons: list[Season] = []
     tables: dict[str, list[dict[str, Any]]] = {
@@ -1031,7 +1058,9 @@ def run(
                 raise ValueError("Running the hard checks needs the snapshot")
             from bil.data.pilot_check import check_build
 
-            failed = sum(1 for v in check_build(build, snapshot).values() if v != 0)
+            failed = sum(
+                1 for v in check_build(build, snapshot, conditional=conditional).values() if v != 0
+            )
         m1 = m1_classification(season, failed)
         tables["m1_coverage"] += m1.coverage
         tables["m1_strata"] += m1.strata

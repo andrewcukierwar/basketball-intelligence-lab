@@ -14,7 +14,7 @@ from pathlib import Path
 import duckdb
 
 from bil.data.pilot_inputs import archive_rows, nba_game_id
-from bil.data.pilot_sources import pinned_season
+from bil.data.pilot_sources import CONDITIONAL_MARKER, is_conditional, pinned_season
 from bil.data.pilot_v3_events import flagrant_events
 
 TABLES = (
@@ -277,6 +277,45 @@ def _same_offense_violations(
     )
 
 
+# #191 (development, v3-heave-1): a 2025–26 team heave is a missed shot whose shooter slot
+# holds the team itself, so it has no player to find on court. Builds from that source
+# exempt such rows from shooters_on_court only when the pinned V3 archive records the event
+# as a team heave; the companion check counts team-actor shots that it does not.
+HEAVE_MARKER = "v3-heave-1"
+V3_HEAVE = ("Heave", "Team Field Goal Attempt")  # stated here, not imported from the adapter
+TEAM_ATTEMPT = """x.player_id is null and exists (
+          select 1 from event e where e.game_id = x.game_id and e.seq = x.seq
+            and e.kind = 'shot' and e.team_id = x.raw_actor_id
+            and e.home_delta = 0 and e.away_delta = 0)"""
+SHOOTERS_ON_COURT_HEAVES = (
+    CHECKS["shooters_on_court"]
+    + f"""
+        and not ({TEAM_ATTEMPT}
+          and exists (select 1 from v3_heave h, event e
+                      where e.game_id = x.game_id and e.seq = x.seq
+                        and h.game_id = e.game_id and h.event_id = e.source_event_id))"""
+)
+TEAM_ATTEMPTS_CHECK = "team_attempts_are_v3_heaves"
+TEAM_ATTEMPTS_SQL = f"""
+        select count(*) from event_actor x where x.role = 'shooter' and {TEAM_ATTEMPT}
+          and not exists (select 1 from v3_heave h, event e
+                          where e.game_id = x.game_id and e.seq = x.seq
+                            and h.game_id = e.game_id and h.event_id = e.source_event_id)"""
+
+
+def _v3_heaves(connection: duckdb.DuckDBPyConnection, snapshot: Path, year: int) -> None:
+    """Register (game, event number) of every V3 team heave in the snapshot as ``v3_heave``."""
+    found = set()
+    for suffix in ("", "_po"):
+        path = snapshot / f"nbastatsv3{suffix}_{year}.tar.xz"
+        for row in archive_rows(path) if path.exists() else ():
+            if (row["actionType"].strip(), row["subType"].strip()) == V3_HEAVE:
+                found.add((nba_game_id(row["gameId"]), str(int(float(row["actionNumber"])))))
+    connection.execute("create table v3_heave (game_id varchar, event_id varchar)")
+    if found:
+        connection.executemany("insert into v3_heave values (?, ?)", sorted(found))
+
+
 CONTROL_CHECK = "control_events_match_possession_offense"
 # Accepted possessions that a decisive control event by the other team contradicts (#138).
 CONTROL_SQL = f"""
@@ -354,7 +393,7 @@ def control_conflicts(output: Path) -> int:
     return row[0] if row else -1
 
 
-def check_build(output: Path, snapshot: Path) -> dict[str, int]:
+def check_build(output: Path, snapshot: Path, *, conditional: bool = False) -> dict[str, int]:
     """Return the number of violations for each check. Every value is zero for a valid build.
 
     ``control_events_match_possession_offense`` is a check only for builds made with the #138
@@ -366,7 +405,12 @@ def check_build(output: Path, snapshot: Path) -> dict[str, int]:
     year = manifest["season_start_year"]
     if type(year) is not int:
         raise ValueError("Manifest does not record an integer season start year")
-    pinned_season(year)  # refuses the confirmatory holdout and unpinned seasons
+    # Refuses the confirmatory holdout and unpinned seasons, except under the ADR-0044 opt-in.
+    pinned_season(year, conditional=conditional)
+    if (manifest.get("conditional_research") == CONDITIONAL_MARKER) != is_conditional(
+        year, conditional
+    ):
+        raise ValueError("Manifest conditional-research marker does not match the season")
     results: dict[str, int] = {}
     with duckdb.connect() as connection:
         mismatched = 0
@@ -389,6 +433,10 @@ def check_build(output: Path, snapshot: Path) -> dict[str, int]:
             connection, snapshot, year, manifest.get("event_source")
         )
         checks = dict(CHECKS)
+        if HEAVE_MARKER in str(manifest.get("event_source") or ""):
+            _v3_heaves(connection, snapshot, year)
+            checks["shooters_on_court"] = SHOOTERS_ON_COURT_HEAVES
+            checks[TEAM_ATTEMPTS_CHECK] = TEAM_ATTEMPTS_SQL
         if manifest.get("control_ownership_rule") is not None:
             checks[CONTROL_CHECK] = CONTROL_SQL
         for name, sql in checks.items():
