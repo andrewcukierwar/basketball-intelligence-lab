@@ -52,7 +52,7 @@ Stage D starts only after the maintainer records each of the following:
    - They are read through the **new** snapshot module and build entry point of §1. `pilot_sources.py` and the other Stage R frozen files are not edited.
    - **Equivalence test, per feed.** Before freezing, the extended writer must reproduce the pinned exposed-season archive rows exactly as text, as ordered lists keyed on `actionId` (V3) or `actionNumber` (liveData).
      - It must do so for every exposed game whose native bytes the approved route supplies, and for at least 30 games per feed.
-     - **The spread is mechanical.** At least 3 games from each calendar month of the exposed regular season (2025–26: October through April). Within each month, take the lowest game IDs the route supplies.
+     - **The spread is mechanical.** At least 3 games from each calendar month of the exposed regular season (2025–26: October through April). Within each month, take the lowest game IDs the route supplies. If the route supplies fewer than 3 games for any month, Gate 0 fails.
      - **liveData is mandatory**: without a liveData equivalence pass, Gate 0 fails.
      - So far only V3 is shown, on 3 games: 1,608 of 1,608 rows on each side, identical text, ordered lists identical. liveData and shots are unverified.
 
