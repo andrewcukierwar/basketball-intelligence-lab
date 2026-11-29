@@ -33,7 +33,7 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 | `uv run ruff format --check .` | Pass (402 files) |
 | `uv run mypy src` | Pass (86 files) |
 | Build over the real capture | Age 2,408 verified, 0 conflict, 0 missing. Minutes-weighted coverage 98.9% to 99.8% in every season 2001–02 to 2025–26 |
-| Independent review | Fresh-context Opus reviewer, three rounds (cd1dae8, d21198c, a582775); blockers B1, R1 and R5 fixed |
+| Independent review | Fresh-context Opus reviewer, four rounds (cd1dae8, d21198c, a582775, 8a13970); blockers B1, R1 and R5 fixed; final round found no blockers |
 
 ## Blockers and remaining risks
 
