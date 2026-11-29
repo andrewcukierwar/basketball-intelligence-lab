@@ -167,6 +167,8 @@ def season_profile(
             sql = f"select player_id, min, gp, def_rim_fgm, def_rim_fga from read_parquet(?){extra}"
         rows = db.execute(sql, [str(path), *([filt] if filt else [])]).fetchall()
         tracked = {row[0]: row for row in rows}
+        if len(tracked) != len(rows):
+            raise ValueError(f"Duplicate player rows in {name}")
         fam_band: dict[str, Counter[str]] = defaultdict(Counter)
         fam_role: dict[str, Counter[str]] = defaultdict(Counter)
         counts: Counter[str] = Counter()
@@ -175,9 +177,11 @@ def season_profile(
             row = tracked.get(player)
             if row is None:
                 status = "missing"
-            elif any(value is None for value in row[3:]):
+            elif any(value is None or value != value for value in row[3:]):
                 status = "null_counter"
-            elif not row[1] or row[1] <= 0:
+            elif row[1] is None or row[1] != row[1]:
+                status = "null_minutes"
+            elif row[1] <= 0:
                 status = "zero_minutes"
             else:
                 status = "observed"
@@ -298,10 +302,46 @@ def mirror_agreement(
         "sdv_only_games",
         "shufinskiy_only_games",
     )
+    revision = db.execute(
+        """
+        with diffs as (select game_id,
+            a.partial_possessions <> b.partial_possessions as dp,
+            a.matchup_field_goals_made <> b.matchup_field_goals_made as dm,
+            a.matchup_field_goals_attempted <> b.matchup_field_goals_attempted as da,
+            a.matchup_turnovers <> b.matchup_turnovers as dt
+            from shuf a join sdv b using (game_id, off_id, def_id)),
+        only_shuf as (select game_id from shuf a anti join sdv b using (game_id, off_id, def_id)),
+        only_sdv as (select game_id from sdv b anti join shuf a using (game_id, off_id, def_id))
+        select
+          (select count(distinct game_id) from diffs where dp or dm or da or dt),
+          (select count(*) from diffs where dp), (select count(*) from diffs where dm),
+          (select count(*) from diffs where da), (select count(*) from diffs where dt),
+          (select max(abs(a.partial_possessions - b.partial_possessions))
+             from shuf a join sdv b using (game_id, off_id, def_id)),
+          (select max(abs(a.matchup_field_goals_attempted - b.matchup_field_goals_attempted))
+             from shuf a join sdv b using (game_id, off_id, def_id)),
+          (select count(*) from only_shuf), (select count(*) from only_sdv),
+          (select count(*) from (select game_id from only_shuf union select game_id from only_sdv))
+        """
+    ).fetchone()
+    assert revision is not None
+    revision_keys = (
+        "games_with_changed_values",
+        "rows_changed_partial_possessions",
+        "rows_changed_fgm",
+        "rows_changed_fga",
+        "rows_changed_turnovers",
+        "max_abs_partial_possessions_change",
+        "max_abs_fga_change",
+        "keys_only_in_shufinskiy",
+        "keys_only_in_sdv",
+        "games_with_key_set_change",
+    )
     return {
         "season": season_label(end_year),
         "season_type": kind,
         **dict(zip(keys, row, strict=True)),
+        "revision": dict(zip(revision_keys, revision, strict=True)),
     }
 
 

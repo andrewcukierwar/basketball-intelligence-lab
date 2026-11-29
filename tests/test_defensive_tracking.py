@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+from datetime import date
 
 import pytest
 
@@ -13,10 +15,14 @@ from bil.features.defensive_tracking import (
     BoxAppearance,
     Link,
     PairRow,
+    Season,
+    Tier,
     aggregate_defender_games,
     join_defender_games,
+    rows_as_of,
     season_total_rate,
     season_total_usable,
+    sum_observed,
 )
 
 
@@ -118,20 +124,94 @@ def test_join_keeps_absent_tracking_missing_not_zero() -> None:
     assert joined[3].defender_game is None
 
 
+S22, S23 = Season(2022), Season(2023)
+
+
 def test_season_total_rate_distinguishes_observed_zero_from_missing() -> None:
-    assert season_total_rate(0, 100.0) == 0.0
-    assert season_total_rate(5, 100.0) == pytest.approx(0.05)
-    assert season_total_rate(None, 100.0) is None
-    assert season_total_rate(3, 0.0) is None
-    assert season_total_rate(3, None) is None
-    assert season_total_rate(-1, 10.0) is None
-    assert season_total_rate(math.inf, 10.0) is None
+    kw = {"source": S22, "target": S23}
+    assert season_total_rate(0, 100.0, **kw) == 0.0
+    assert season_total_rate(5, 100.0, **kw) == pytest.approx(0.05)
+    assert season_total_rate(None, 100.0, **kw) is None
+    assert season_total_rate(3, 0.0, **kw) is None
+    assert season_total_rate(3, None, **kw) is None
+    assert season_total_rate(-1, 10.0, **kw) is None
+    assert season_total_rate(math.inf, 10.0, **kw) is None
 
 
-def test_season_totals_only_feed_strictly_later_seasons() -> None:
-    assert season_total_usable(2022, 2023)
-    assert not season_total_usable(2023, 2023)
-    assert not season_total_usable(2024, 2023)
+def test_season_total_rate_rejects_same_or_later_source_season() -> None:
+    with pytest.raises(ValueError, match="not strictly earlier"):
+        season_total_rate(5, 100.0, source=S23, target=S23)
+    with pytest.raises(ValueError, match="not strictly earlier"):
+        season_total_rate(5, 100.0, source=Season(2024), target=S23)
+    assert season_total_usable(S22, S23)
+    assert not season_total_usable(S23, S23)
+
+
+def test_season_conventions_cannot_be_mixed_up() -> None:
+    assert Season.from_end_year(2024) == Season.from_label("2023-24") == Season(2023)
+    with pytest.raises(ValueError):
+        Season.from_label("2023-25")
+    with pytest.raises(ValueError):
+        Season.from_label("2023")
+    with pytest.raises(ValueError):
+        Season(24)
+    # an end-year passed as a start year makes the source one season too late
+    with pytest.raises(ValueError):
+        season_total_rate(1, 1.0, source=Season(2023), target=Season.from_end_year(2023))
+
+
+def test_rows_as_of_requires_tier_and_visibility() -> None:
+    def tagged(tier: Tier, visible: date | None) -> PairRow:
+        return replace(pair(10, 20), tier=tier, visible_from=visible)
+
+    rows = [
+        tagged(Tier.CAPTURED, date(2026, 12, 1)),
+        tagged(Tier.CAPTURED, date(2026, 12, 9)),
+        tagged(Tier.COMMIT_DATED, date(2026, 12, 1)),
+        tagged(Tier.RETROSPECTIVE, None),
+        tagged(Tier.CAPTURED, None),
+    ]
+    strict = rows_as_of(rows, date(2026, 12, 5))
+    assert strict == [rows[0]]
+    loose = rows_as_of(rows, date(2026, 12, 5), frozenset({Tier.CAPTURED, Tier.COMMIT_DATED}))
+    assert loose == [rows[0], rows[2]]
+    assert rows_as_of(rows, date(2026, 11, 1)) == []
+
+
+def test_sum_observed_ignores_unobserved_games() -> None:
+    games = aggregate_defender_games(
+        [
+            pair(10, 20, game="g1", poss=10, fga=4, fgm=2, tov=1),
+            pair(10, 20, game="g2", poss=30, fga=6, fgm=3, tov=2),
+            pair(10, 20, game="g3", poss=0, fga=0, fgm=0, tov=0),
+            pair(10, 20, game="g4", fga=1, fgm=2),
+        ]
+    )
+    totals = sum_observed(games.values())
+    assert totals.games == 2
+    assert totals.exposure == 40.0
+    assert totals.rate("matchup_opp_tov_per100") == pytest.approx(7.5)
+    assert totals.rate("matchup_fg_rate") == pytest.approx(0.5)
+    assert sum_observed([]).rate("matchup_fg_rate") is None
+
+
+def test_invalid_join_availability_and_unknown_rate_name() -> None:
+    games = aggregate_defender_games([pair(10, 20, fga=1, fgm=2)])
+    (joined,) = join_defender_games([BoxAppearance("0022300001", 20, 2, 10.0)], games)
+    assert joined.link is Link.LINKED
+    assert joined.availability is Availability.INVALID
+    observed = aggregate_defender_games([pair(10, 21)])[("0022300001", 21)]
+    with pytest.raises(KeyError):
+        observed.rate("nope")
+    invalid = games[("0022300001", 20)]
+    with pytest.raises(KeyError):
+        invalid.rate("nope")
+
+
+def test_non_finite_partial_possessions_are_invalid() -> None:
+    for bad in (math.inf, math.nan):
+        games = aggregate_defender_games([pair(10, 20, poss=bad)])
+        assert games[("0022300001", 20)].status is Availability.INVALID
 
 
 def test_unlinked_participants_poison_the_defender_game() -> None:

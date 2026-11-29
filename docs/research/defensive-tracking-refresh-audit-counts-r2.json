@@ -3109,7 +3109,19 @@
    "shufinskiy_games": 1227,
    "sdv_games": 1228,
    "sdv_only_games": 1,
-   "shufinskiy_only_games": 0
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 0,
+    "rows_changed_partial_possessions": 0,
+    "rows_changed_fgm": 0,
+    "rows_changed_fga": 0,
+    "rows_changed_turnovers": 0,
+    "max_abs_partial_possessions_change": 0.0,
+    "max_abs_fga_change": 0.0,
+    "keys_only_in_shufinskiy": 0,
+    "keys_only_in_sdv": 174,
+    "games_with_key_set_change": 1
+   }
   },
   {
    "season": "2023-24",
@@ -3121,7 +3133,19 @@
    "shufinskiy_games": 82,
    "sdv_games": 82,
    "sdv_only_games": 0,
-   "shufinskiy_only_games": 0
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 0,
+    "rows_changed_partial_possessions": 0,
+    "rows_changed_fgm": 0,
+    "rows_changed_fga": 0,
+    "rows_changed_turnovers": 0,
+    "max_abs_partial_possessions_change": 0.0,
+    "max_abs_fga_change": 0.0,
+    "keys_only_in_shufinskiy": 0,
+    "keys_only_in_sdv": 0,
+    "games_with_key_set_change": 0
+   }
   },
   {
    "season": "2024-25",
@@ -3133,7 +3157,19 @@
    "shufinskiy_games": 1229,
    "sdv_games": 1230,
    "sdv_only_games": 1,
-   "shufinskiy_only_games": 0
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 582,
+    "rows_changed_partial_possessions": 5178,
+    "rows_changed_fgm": 214,
+    "rows_changed_fga": 394,
+    "rows_changed_turnovers": 136,
+    "max_abs_partial_possessions_change": 2.8999999999999986,
+    "max_abs_fga_change": 17.0,
+    "keys_only_in_shufinskiy": 19,
+    "keys_only_in_sdv": 20,
+    "games_with_key_set_change": 24
+   }
   },
   {
    "season": "2024-25",
@@ -3145,7 +3181,19 @@
    "shufinskiy_games": 84,
    "sdv_games": 84,
    "sdv_only_games": 0,
-   "shufinskiy_only_games": 0
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 74,
+    "rows_changed_partial_possessions": 1291,
+    "rows_changed_fgm": 31,
+    "rows_changed_fga": 57,
+    "rows_changed_turnovers": 34,
+    "max_abs_partial_possessions_change": 2.0,
+    "max_abs_fga_change": 2.0,
+    "keys_only_in_shufinskiy": 6,
+    "keys_only_in_sdv": 5,
+    "games_with_key_set_change": 9
+   }
   },
   {
    "season": "2025-26",
@@ -3157,7 +3205,19 @@
    "shufinskiy_games": 1230,
    "sdv_games": 1230,
    "sdv_only_games": 0,
-   "shufinskiy_only_games": 0
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 172,
+    "rows_changed_partial_possessions": 3724,
+    "rows_changed_fgm": 241,
+    "rows_changed_fga": 613,
+    "rows_changed_turnovers": 91,
+    "max_abs_partial_possessions_change": 7.5,
+    "max_abs_fga_change": 3.0,
+    "keys_only_in_shufinskiy": 146,
+    "keys_only_in_sdv": 57,
+    "games_with_key_set_change": 87
+   }
   },
   {
    "season": "2025-26",
@@ -3169,7 +3229,19 @@
    "shufinskiy_games": 85,
    "sdv_games": 85,
    "sdv_only_games": 0,
-   "shufinskiy_only_games": 0
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 8,
+    "rows_changed_partial_possessions": 133,
+    "rows_changed_fgm": 6,
+    "rows_changed_fga": 21,
+    "rows_changed_turnovers": 3,
+    "max_abs_partial_possessions_change": 5.199999999999999,
+    "max_abs_fga_change": 2.0,
+    "keys_only_in_shufinskiy": 0,
+    "keys_only_in_sdv": 0,
+    "games_with_key_set_change": 0
+   }
   }
  ],
  "snapshot_history_2025_26_regular": {

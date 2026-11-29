@@ -1,7 +1,7 @@
 # Agent run: #216 public defensive tracking refresh audit
 
 - **Date:** 2026-11-29
-- **Status:** Awaiting review (no independent review run yet)
+- **Status:** Review round 1 addressed, awaiting re-review
 - **Related issues:** #216, #212, #221, #37, #38, #163
 - **Branch / commit / PR:** `claude/issue-216-defensive-tracking-audit` from `origin/main` `7bd3cc1`. No push, no PR.
 
@@ -13,7 +13,7 @@ Recheck access, history, linkage, opportunities, schema, current-season availabi
 
 - [Research doc](../research/defensive-tracking-refresh-audit.md): verdict table, access recheck, source history, coverage and missingness tables, contract, capture plan, approval requests.
 - `src/bil/features/defensive_tracking.py`: contract `defensive-tracking-contract-v1` (feature specs, defender-game aggregation, box join with explicit `MISSING`/`ZERO_EXPOSURE`/`INVALID`, season-total rate and later-season rule). `tests/test_defensive_tracking.py`: 12 fixture tests, no network.
-- `scripts/audit_defensive_tracking_refresh.py`: offline profiler that runs the contract join on the private exposed data. Aggregate output in `docs/research/defensive-tracking-refresh-audit-counts.json`, 24-file pin ledger in `docs/research/defensive-tracking-refresh-assets.csv`.
+- `scripts/audit_defensive_tracking_refresh.py`: offline profiler that runs the contract join on the private exposed data. Aggregate output in `docs/research/defensive-tracking-refresh-audit-counts-r2.json` (round 2; replaces the first counts file), 24-file pin ledger in `docs/research/defensive-tracking-refresh-assets.csv`.
 - `docs/data-sources.md`: one sentence and link on the tracking row.
 - New private capture `data/raw/defensive-tracking-refresh-2026-11-29/` (35 logical requests, log in `request-log.tsv`). Not committed.
 
@@ -36,7 +36,7 @@ Recheck access, history, linkage, opportunities, schema, current-season availabi
 | `uv run mypy src` | Pass (86 files); `mypy` on the new script also passed |
 | Profiler rerun twice | Byte-identical output; it first exposed a tie-break nondeterminism in the role proxy, since fixed |
 | Training-window reproduction of #37 | Exact match (159,691 / 160,241; 154,455) |
-| Independent review | Not run |
+| Independent review | Round 1 by the coordinator: two blockers, fixed in the follow-up commit (see below); no re-review yet |
 
 ## Blockers and remaining risks
 
@@ -49,3 +49,10 @@ Recheck access, history, linkage, opportunities, schema, current-season availabi
 - **Maintainer:** decide the approval items in the research doc (recurring capture, direct NBA access stance, tiering for #221, other aggregate families, ADR).
 - **#221:** use the contract and the retrospective paired cohort; report the `dated` 2025–26 subset separately.
 - **Review:** fresh-context review of the diff, then reconcile follow-ups in GitHub.
+
+## Review round 1 (follow-up commit)
+
+- **B1 fixed.** `season_total_rate` now requires validated `Season` source and target values and raises unless source is strictly earlier (`Season.from_end_year` and `from_label` stop start-year/end-year mixups). Added `Tier`, `PairRow.tier/visible_from` and `rows_as_of` (default admits only `CAPTURED`), and `sum_observed`. The doc now says exactly which rules the module enforces and which are obligations for #221.
+- **B2 fixed.** Commit dates are relabeled "retrospective, commit-dated (timestamp unverified; Inferred)", not a strict tier. The incorrect "upper bound" claim is corrected. Only a prospective project capture earns a strict tier. Approval item 3 updated.
+- **Nonblocking addressed:** unmeasured 2024–25 coverage and the playoffs commits stated; added/dropped key figures reported (2025–26 regular: 146 and 57 keys, 87 games); the profiler emits `revision` figures in the counts JSON (new file `-r2`; first file removed because the doc's figures must reproduce); revision rule is now one rule (first capture primary, later versions stored as sensitivity, covering added and dropped rows); box-input pinning gap and unhashed JSONs noted; schema claim says names only; the profiler classes null minutes separately, detects NaN counters and raises on duplicate player rows; extra tests (same-season rejection, tier filter, `sum_observed`, invalid join availability, unknown rate name, non-finite possessions); capture abort rule reworded; cadence labeled Inferred.
+- **Review items 7 and 10:** the review asked only for a handoff note and gave no detail beyond that, so no code changed. Standing limitations: the role proxy is Inferred, the 2026–27 schema is unverified, and no result is strict as-of until a prospective capture exists.

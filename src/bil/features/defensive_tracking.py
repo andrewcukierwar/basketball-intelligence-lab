@@ -4,8 +4,11 @@ The contract covers public aggregates only: directed per-game matchup rows,
 season-total hustle counters and season-total rim defense. Absent tracking is
 never zero. A defender-game with no matchup rows is ``MISSING``; a supplied
 zero exposure is ``ZERO_EXPOSURE``; both yield ``None`` rates. Season totals
-include games after any prediction origin, so they may feed only a strictly
-later season (see :func:`season_total_usable`). Contract text and evidence:
+include games after any prediction origin, so :func:`season_total_rate` refuses
+(raises) unless the source season is strictly earlier than the target season.
+:func:`rows_as_of` filters game-level rows by evidence tier and visibility date.
+The revision rule, pins and fallback are obligations for callers, not enforced
+here. Contract text and evidence:
 ``docs/research/defensive-tracking-refresh-audit.md``.
 """
 
@@ -15,6 +18,7 @@ import math
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import date
 from enum import StrEnum
 
 CONTRACT_VERSION = "defensive-tracking-contract-v1"
@@ -28,6 +32,14 @@ class Availability(StrEnum):
     ZERO_EXPOSURE = "zero_exposure"  # source supplied rows but the denominator is zero
     MISSING = "missing"  # no source row: an unknown opportunity, never zero
     INVALID = "invalid"  # source row failed numeric validation
+
+
+class Tier(StrEnum):
+    """Evidence tier of a game-level row. Only ``CAPTURED`` is a strict as-of tier."""
+
+    RETROSPECTIVE = "retrospective"  # pinned archive fetched after the fact; no visibility date
+    COMMIT_DATED = "commit_dated"  # mirror commit date, unverified; Inferred, not strict
+    CAPTURED = "captured"  # project-recorded immutable capture with its own retrieval time
 
 
 class Link(StrEnum):
@@ -139,6 +151,8 @@ class PairRow:
     field_goals_made: float
     field_goals_attempted: float
     turnovers: float
+    tier: Tier = Tier.RETROSPECTIVE
+    visible_from: date | None = None
 
     def valid(self) -> bool:
         """Finite, nonnegative opportunity fields with makes not above attempts."""
@@ -170,17 +184,73 @@ class DefenderGame:
 
     def rate(self, name: str) -> float | None:
         """Return a contract matchup feature, or ``None`` when not estimable."""
+        if name not in MATCHUP_FEATURES:
+            raise KeyError(name)
         if self.status is not Availability.OBSERVED:
             return None
-        if name == "matchup_opp_tov_per100":
-            return PER_100 * self.turnovers / self.exposure
-        if name == "matchup_fga_per100":
-            return PER_100 * self.field_goals_attempted / self.exposure
-        if name == "matchup_fg_rate":
-            if self.field_goals_attempted <= 0:
-                return None
-            return self.field_goals_made / self.field_goals_attempted
-        raise KeyError(name)
+        return _matchup_rate(
+            name, self.exposure, self.turnovers, self.field_goals_attempted, self.field_goals_made
+        )
+
+
+MATCHUP_FEATURES = ("matchup_opp_tov_per100", "matchup_fga_per100", "matchup_fg_rate")
+
+
+def _matchup_rate(
+    name: str, exposure: float, turnovers: float, attempts: float, makes: float
+) -> float | None:
+    if name == "matchup_opp_tov_per100":
+        return PER_100 * turnovers / exposure if exposure > 0 else None
+    if name == "matchup_fga_per100":
+        return PER_100 * attempts / exposure if exposure > 0 else None
+    if name == "matchup_fg_rate":
+        return makes / attempts if attempts > 0 else None
+    raise KeyError(name)
+
+
+@dataclass(frozen=True)
+class DefenderTotals:
+    """Numerators and denominators summed over observed defender-games."""
+
+    games: int
+    exposure: float
+    turnovers: float
+    field_goals_attempted: float
+    field_goals_made: float
+
+    def rate(self, name: str) -> float | None:
+        return _matchup_rate(
+            name, self.exposure, self.turnovers, self.field_goals_attempted, self.field_goals_made
+        )
+
+
+def sum_observed(defender_games: Iterable[DefenderGame]) -> DefenderTotals:
+    """Combine games by summing numerators and denominators of ``OBSERVED`` games only."""
+    games = [g for g in defender_games if g.status is Availability.OBSERVED]
+    return DefenderTotals(
+        len(games),
+        sum(g.exposure for g in games),
+        sum(g.turnovers for g in games),
+        sum(g.field_goals_attempted for g in games),
+        sum(g.field_goals_made for g in games),
+    )
+
+
+def rows_as_of(
+    rows: Iterable[PairRow],
+    origin: date,
+    tiers: frozenset[Tier] = frozenset({Tier.CAPTURED}),
+) -> list[PairRow]:
+    """Keep rows whose tier is allowed and that were visible on or before ``origin``.
+
+    Rows without a ``visible_from`` date never pass. The default admits only the
+    strict ``CAPTURED`` tier; callers must opt in to ``COMMIT_DATED``.
+    """
+    return [
+        row
+        for row in rows
+        if row.tier in tiers and row.visible_from is not None and row.visible_from <= origin
+    ]
 
 
 @dataclass(frozen=True)
@@ -275,19 +345,50 @@ def join_defender_games(
     return joined
 
 
-def season_total_rate(count: float | None, exposure: float | None) -> float | None:
-    """Exposure rate for a season-total counter; ``None`` unless both are observed.
+@dataclass(frozen=True, order=True)
+class Season:
+    """An NBA season identified by its start year (2023 means 2023-24)."""
 
-    A null counter or a non-positive exposure is not estimable. A zero count
-    with positive exposure is an observed zero and returns ``0.0``.
+    start_year: int
+
+    def __post_init__(self) -> None:
+        if not 1946 <= self.start_year <= 2100:
+            raise ValueError(f"Implausible season start year {self.start_year}")
+
+    @classmethod
+    def from_end_year(cls, end_year: int) -> Season:
+        """Season from the end-year convention used by the Bill Mill and SportsDataverse files."""
+        return cls(end_year - 1)
+
+    @classmethod
+    def from_label(cls, label: str) -> Season:
+        """Parse ``"2023-24"``; the two-digit suffix must follow the start year."""
+        head, _, tail = label.partition("-")
+        if not (head.isdigit() and len(head) == 4 and tail.isdigit() and len(tail) == 2):
+            raise ValueError(f"Bad season label {label!r}")
+        if int(tail) != (int(head) + 1) % 100:
+            raise ValueError(f"Inconsistent season label {label!r}")
+        return cls(int(head))
+
+
+def season_total_usable(source: Season, target: Season) -> bool:
+    """Season totals include every game of their season, so only earlier ones are usable."""
+    return source.start_year < target.start_year
+
+
+def season_total_rate(
+    count: float | None, exposure: float | None, *, source: Season, target: Season
+) -> float | None:
+    """Exposure rate for a season-total counter; refuses same-or-later source seasons.
+
+    Raises ``ValueError`` unless ``source`` is strictly earlier than ``target``. Then
+    returns ``None`` unless both inputs are observed: a null counter or a non-positive
+    exposure is not estimable, while a zero count with positive exposure is ``0.0``.
     """
+    if not season_total_usable(source, target):
+        raise ValueError(f"Season total {source} cannot inform {target}: not strictly earlier")
     if count is None or exposure is None:
         return None
     if not (math.isfinite(count) and math.isfinite(exposure)) or count < 0 or exposure <= 0:
         return None
     return count / exposure
-
-
-def season_total_usable(source_start_year: int, target_start_year: int) -> bool:
-    """Season totals include every game of their season, so only earlier ones are usable."""
-    return source_start_year < target_start_year
