@@ -20,7 +20,7 @@ from bil.models.expected_impact import (
 from bil.models.rapm.multiseason import Analysis, Rows, Scenario, build_matrix
 from bil.models.rapm.reference import Possession, fit_prior_rapm
 from bil.models.spm import CODES, LinearPrior
-from bil.models.team_outcomes import load_ratings, team_net
+from bil.models.team_outcomes import BoxIndex, load_ratings, project_minutes, team_net
 
 FGA, STL = CODES.index("fga_per_36"), CODES.index("stl_per_36")
 CUTOFF = date(2021, 10, 1)
@@ -135,6 +135,94 @@ def test_rookie_without_history_or_window_keeps_intercept_prior():
     # Player 12 played before the cutoff but has no box line, so only the prior falls back.
     j = int(np.flatnonzero(snap.player_ids == 12)[0])
     assert not snap.box_history[j] and snap.exposure[j] > 0 and snap.deviation[j, 0] != 0
+
+
+@pytest.mark.parametrize("center_on", ["equal_players", "box_minutes", "role_possessions"])
+def test_role_centering_preserves_possession_and_balanced_team_predictions(tmp_path, center_on):
+    rows, appearances = synthetic()
+    model, prepared, fit, baseline = snapshot(rows, appearances)
+    m = model.design.size
+    np.testing.assert_allclose(baseline.deviation.sum(axis=0), 0.0, rtol=0, atol=1e-9)
+    if center_on == "role_possessions":
+        role_exposure = np.asarray(model.design.on_court[prepared.index].sum(axis=0)).reshape(2, m)
+        centers = np.average(baseline.rating[:m].T, axis=1, weights=role_exposure)
+    elif center_on == "box_minutes":
+        minutes = [
+            sum(a.minutes_ms for a in appearances if a.player_id == str(p) and a.game_date < CUTOFF)
+            for p in baseline.player_ids
+        ]
+        centers = np.average(baseline.rating, axis=0, weights=minutes)
+    else:
+        eligible = baseline.box_history | (baseline.exposure > 0)
+        centers = baseline.rating[eligible].mean(axis=0)
+    assert abs(centers.sum()) > 0.01
+
+    # Shift the SPM intercepts so the whole role, including the cold prior, moves.
+    offense, defense = prepared.spm.pair
+    centered_spm = replace(
+        prepared.spm,
+        pair=(
+            replace(offense, intercept=offense.intercept - centers[0]),
+            replace(defense, intercept=defense.intercept - centers[1]),
+        ),
+    )
+    centered = prepare(model, CUTOFF, centered_spm, [], appearances)
+    centered_fit = fit_informed(
+        model, centered, CONFIG["offense_ridge"], CONFIG["defense_ridge"], "centered"
+    )
+    assert centered_fit.intercept - fit.intercept == pytest.approx(5 * (centers[0] - centers[1]))
+    np.testing.assert_allclose(centered_fit.effects, fit.effects, rtol=0, atol=1e-9)
+    scored = np.flatnonzero(rows.day >= CUTOFF.toordinal())
+    assert ROOKIE in rows.offense[scored] and ROOKIE in rows.defense[scored]
+    for name, expected in predict_informed(model, prepared, fit, scored).items():
+        actual = predict_informed(model, centered, centered_fit, scored)[name]
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-9)
+
+    snapshots = []
+    for name, pinned, adjustment in (
+        ("baseline", prepared, fit),
+        ("centered", centered, centered_fit),
+    ):
+        path = tmp_path / f"{name}.csv"
+        write_ratings(path, [as_of_ratings(pinned, adjustment, model.design, CONFIG)])
+        (loaded,) = load_ratings(path)
+        snapshots.append(loaded)
+    before, after = snapshots
+    home = {1: 48.0, 2: 48.0, 3: 48.0, 4: 48.0, ROOKIE: 48.0}
+    away = dict.fromkeys(range(5, 10), 48.0)
+
+    def margin(rating_snapshot):
+        return team_net(home, rating_snapshot)[0] - team_net(away, rating_snapshot)[0]
+
+    assert team_net(home, after)[1] == team_net(home, before)[1] == 0.2
+    assert margin(after) == pytest.approx(margin(before), abs=5e-6)
+    stale_cold = replace(after, cold=before.cold)
+    assert margin(stale_cold) - margin(after) == pytest.approx(centers.sum(), abs=5e-6)
+    # An empty projected team does not get the compensating team-level shift.
+    empty_before = team_net({}, before)[0] - team_net(away, before)[0]
+    empty_after = team_net({}, after)[0] - team_net(away, after)[0]
+    assert empty_after - empty_before == pytest.approx(5 * centers.sum(), abs=5e-6)
+
+
+def test_same_day_box_refresh_covers_players_with_projected_minutes(tmp_path):
+    rows, appearances = synthetic()
+    new_player = 777  # Has a completed box appearance but no fit exposure.
+    first_game = next(a for a in appearances if a.game_date == CUTOFF)
+    logs = [*appearances, replace(first_game, player_id=str(new_player))]
+    model = analysis(rows)
+    game_day = CUTOFF + timedelta(days=1)
+    minutes = project_minutes(BoxIndex.build({2021: logs}), 2021, "100", game_day).minutes
+    assert minutes[new_player] > 0
+
+    cold_shares = []
+    for cutoff in (CUTOFF, game_day):
+        prepared = prepare(model, cutoff, spm(), [], logs)
+        fit = fit_informed(model, prepared, CONFIG["offense_ridge"], CONFIG["defense_ridge"], "t")
+        path = tmp_path / f"{cutoff.isoformat()}.csv"
+        write_ratings(path, [as_of_ratings(prepared, fit, model.design, CONFIG)])
+        (loaded,) = load_ratings(path)
+        cold_shares.append(team_net(minutes, loaded)[1])
+    assert cold_shares == [minutes[new_player] / 240, 0.0]
 
 
 def test_all_zero_context_column_gets_zero_coefficient():
