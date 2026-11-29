@@ -46,7 +46,7 @@ Experience is observed history, left-censored at 2001–02. The larger declines 
 
 ## Daily EI and pregame outcomes
 
-Each replay froze 413 dates across the two outer seasons. The same-day EI update uses a strict earlier-date possession cutoff and the fixed W2 fit. The pregame replay uses #129's frozen earlier-season calibration, box-based projected minutes and team-only daily baseline. It reproduced the frozen possession and team forecasts. The regular schedule contains 418,479 eligible realized-lineup possessions and 2,455 independently keyed pregame games. All cadence results are descriptive and retrospective.
+Each replay froze 414 dates across the two outer seasons, with pregame rows on 413 dates and canonical possessions on 412. The same-day EI update uses a strict earlier-date possession cutoff and the fixed W2 fit. The pregame replay uses #129's frozen earlier-season calibration, box-based projected minutes and team-only daily baseline. The raw replay reproduced the frozen possession and team forecasts. The Skills replay reused those digest-pinned reference arrays. The regular schedule contains 418,479 eligible realized-lineup possessions and 2,455 independently keyed pregame games. All cadence results are descriptive and retrospective.
 
 | Daily comparison, pooled regular | Δ possession MSE [game 95%] | Δ pregame margin RMSE [game 95%] | Δ win log loss [game 95%] |
 | --- | --- | --- | --- |
