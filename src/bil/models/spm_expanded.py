@@ -56,9 +56,12 @@ ADDITIONAL_BOX = {
 }
 
 
-def parent_inputs(data: Path, repo: Path = REPO_ROOT) -> tuple[Path, dict[str, Any], set[int]]:
-    index = read_json(checked_file(repo / INDEX, INDEX_SHA))
-    fits = data / Path(index["artifact_tree"]).relative_to("data")
+def parent_index(data: Path, repo: Path = REPO_ROOT) -> tuple[Path, dict[str, Any]]:
+    index: dict[str, Any] = read_json(checked_file(repo / INDEX, INDEX_SHA))
+    return data / Path(index["artifact_tree"]).relative_to("data"), index
+
+
+def reliability_screen(fits: Path, index: dict[str, Any]) -> set[int]:
     final = index["origins"]["2022"]
     dropped = set()
     for arm, entry in index["final_diagnostics"].items():
@@ -91,7 +94,7 @@ def parent_inputs(data: Path, repo: Path = REPO_ROOT) -> tuple[Path, dict[str, A
                     or reliability < MIN_RELIABILITY
                 ):
                     dropped.add(int(year))
-    return fits, index, dropped
+    return dropped
 
 
 def audit_origin(fits: Path, index: dict[str, Any], origin: int, repo: Path) -> dict[str, Any]:
@@ -111,7 +114,8 @@ def audit_origin(fits: Path, index: dict[str, Any], origin: int, repo: Path) -> 
 
 
 def audit_all(data: Path, repo: Path = REPO_ROOT) -> dict[str, Any]:
-    fits, index, dropped = parent_inputs(data, repo)
+    fits, index = parent_index(data, repo)
+    dropped = reliability_screen(fits, index)
     origins = {}
     for origin in ORIGINS:
         entry = audit_origin(fits, index, origin, repo)
@@ -279,7 +283,8 @@ def build(
     if output.exists():
         raise FileExistsError(output)
     started = perf_counter()
-    fits, index, dropped = parent_inputs(data, repo)
+    fits, index = parent_index(data, repo)
+    dropped = reliability_screen(fits, index) if origin == ORIGINS[-1] else set()
     entry = audit_origin(fits, index, origin, repo)
     records = {record["year"]: record for record in _registration(repo)["seasons"]}
     cutoff = ORIGIN_CUTOFFS[origin]
@@ -403,6 +408,7 @@ def build(
             "historical_skills_sha256": bundle_pins,
             "skills_ids": {str(y): bundle.fit_id for y, bundle in bundles.items()},
             "reliability_drop": sorted(dropped),
+            "reliability_scope": "fit_at_final_origin" if origin == ORIGINS[-1] else "report_only",
             "arms": metadata,
             "versions": _versions(),
             "seconds": perf_counter() - started,
