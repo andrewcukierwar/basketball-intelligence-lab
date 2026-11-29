@@ -1,0 +1,5 @@
+# #162 ADR-0045 modeling handoff
+
+Coordinated modeling work on #162 after the registered cohort handoff. The canonical playoff recovery remains a separate engineering task. Independently reviewed the RAPM runner at `760ff72d3bc36fb8908dbf983d81d8a28316715d`. Ran registered S2, S3 and S1 in chronological evaluation order, the separate 2002–03 reliability diagnostic, then the five modern fits and four scored negative-control folds. Every modern equality check passed. S1 changed RMSE −0.01485 on 215,087 possessions, with an inconclusive MAE interval. There is no change to canonical eligibility.
+
+Independent review of the downstream SPM runner required both opening receipts to match the original registered calendar before opening K0. The repair passed focused tests and re-review at `a5411696c86fbf7676cd2df038ea9187da7ba8a1` before the fit. The final reliability screen retained all three new target seasons. The candidate increased total K0 RMSE by 0.02524 against expanded-fifteen over identical 1,829 opening player-seasons. [Results and replay pins](../research/regular-season-sensitivity-results.md)
