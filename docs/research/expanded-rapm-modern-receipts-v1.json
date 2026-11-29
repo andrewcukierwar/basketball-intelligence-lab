@@ -1,0 +1,5563 @@
+{
+  "archival_28": {
+    "frozen_manifest_sha256": "40fcfba98a3a243377612292d59860541a710a5be902011ec03ec276118fe043",
+    "origins": {
+      "2018": {
+        "input_digest": "e545da91eeff7d323cb2d629c8b7b862a03882a3e1588fc6f05e95a953686300",
+        "label_digests": {
+          "2018": "183ebacfbf04cfd26041ee6ff1b0e92d5064703953383f31b8fe6b5a373339f2"
+        },
+        "rows": 223686
+      },
+      "2019": {
+        "input_digest": "f248a220fe151a3d1f794355b1bdfee3e88c9d9199c2e203e6e23464a55ce09c",
+        "label_digests": {
+          "2018": "0e82d7628d88dcf5cf6a6f03c7d8c0a94b24ef22992e4ece95cd51f844f42c62",
+          "2019": "c1c6b1dcc234015dc8219a3a493f7d293745d0dae55c700351dc0e9c74aed743"
+        },
+        "rows": 418814
+      },
+      "2020": {
+        "input_digest": "1813ff1afd6221a2d7aec86aa53df52007c84bc9681ebd726efb38d65057b4d4",
+        "label_digests": {
+          "2018": "8a7f25fd516415105ab8e6a2c45eb1b061dfd1fb1e3288d9c17b090981b8a453",
+          "2019": "e41578bf9dc5a514805ae52f9c175d1b6b2f7e2d3bc78b5b1bf27fb8d6683b34",
+          "2020": "2ed3ab4390181351068cc95292b885ef58794c5be09fc6b14f9265e7c4018358"
+        },
+        "rows": 619070
+      },
+      "2021": {
+        "input_digest": "b596af22095c2853692547e914f3507d8c2044c117ddbec5eb3a5f4c873c195e",
+        "label_digests": {
+          "2018": "8a50cbca1471a53ef41150cdb58eb2d5c9840a42d829747c730457ec43faf948",
+          "2019": "776bbcb4f60c0f7c34b8697147fd3717923cd0047662596836a59df43b730dd6",
+          "2020": "455bbee5dd318356dd599825c6e0d3d9a1588fb878d96787312d8bc64745dbd9",
+          "2021": "f236d84ab940f60a7014dc4d0e2af189138e1b6680d3e0fc2aec4dcd66366934"
+        },
+        "rows": 842113
+      },
+      "2022": {
+        "input_digest": "4b8c17dd841ac0e15b6c88933e82839c42ed3955c247a2906c0ace037694605c",
+        "label_digests": {
+          "2018": "bc1d80bcda03c6d2d8c6b7520d1d71592cff4702c02f9deb39045b7785f8c55d",
+          "2019": "e5cb68bfb67b40271fd5f17602d23d2c708ef003a18c39213ed5f5cbdf78ac47",
+          "2020": "479aa2c5e7e124e5aee195a86c4f91e1109839548628c9b453c9235ab12fd5d5",
+          "2021": "ab6c4d13821947b514e9cdc3246c454b29c473bdb3e32508c4b5ec067ed7be40",
+          "2022": "2f2106fa791530d16bf733e07e1851681ed972e040be14591986db55565e3df2"
+        },
+        "rows": 1066152
+      }
+    }
+  },
+  "artifact_tree": "data/processed/rapm_targets/issue-168-modern-k365-1f5a674",
+  "diagnostic_commit": "0e2b4cd158a14a9a663d6d233119be9dc7c349fe",
+  "evidence": "retrospective_capture_bound",
+  "final_diagnostics": {
+    "conditional_16": {
+      "games_per_half": [
+        10206,
+        10205
+      ],
+      "k730_labels": {
+        "2004": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.948537783945174,
+              "rms_difference": 0.3671701941697205
+            },
+            "offense": {
+              "pearson_r": 0.9665958085718761,
+              "rms_difference": 0.47223912383334743
+            }
+          },
+          "file_sha256": "a76a7c30815472acbde6361819bf16c2359c937685179f4c9c49ab79c5f0e749",
+          "fit_rows": 1033849,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008
+          ],
+          "label_sha256": "0be41d6463dd06195c838fd5a72967b68d79a8ee308ca6fc00c98ecc7bac69e7",
+          "total_weight": 633142.8405895586
+        },
+        "2005": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9665708946643017,
+              "rms_difference": 0.32874968047989644
+            },
+            "offense": {
+              "pearson_r": 0.9749980976608164,
+              "rms_difference": 0.43011094021935803
+            }
+          },
+          "file_sha256": "d2edc212671a4c9b13f4645b940e1539bb8a912d8a9b0a5eafa294eae832b5eb",
+          "fit_rows": 1245078,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009
+          ],
+          "label_sha256": "a873afdd149ab5be0acf4f7be75f9b0a0328cacbcb65302cdb4d93b36f03e3ba",
+          "total_weight": 794824.6091400322
+        },
+        "2006": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9686618412958705,
+              "rms_difference": 0.331301867454197
+            },
+            "offense": {
+              "pearson_r": 0.9799961802895154,
+              "rms_difference": 0.3898381579905157
+            }
+          },
+          "file_sha256": "210c503fc3e39c96a1491e2406185aaccd29a11ab4672b2a0a29cf5125a9f3f8",
+          "fit_rows": 1453087,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010
+          ],
+          "label_sha256": "8f7af62740efb13946d20921d0cfee83f47ac5194806681a19c867116f416297",
+          "total_weight": 908698.0919495688
+        },
+        "2007": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9614097870233139,
+              "rms_difference": 0.371576819299967
+            },
+            "offense": {
+              "pearson_r": 0.971945853616265,
+              "rms_difference": 0.4624584964843626
+            }
+          },
+          "file_sha256": "93993a8e2cb193428d66a0dfeee3fce7c49774389954da79343d0b9a3b5cf63e",
+          "fit_rows": 1453087,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010
+          ],
+          "label_sha256": "046debe00a70d3f01088e225b946e8db76e0548888c1e176565c6178d0a4e516",
+          "total_weight": 934756.8322994587
+        },
+        "2008": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9563266562535566,
+              "rms_difference": 0.39456867503019394
+            },
+            "offense": {
+              "pearson_r": 0.9674592040202711,
+              "rms_difference": 0.4838398036730147
+            }
+          },
+          "file_sha256": "4b7aae70a655f1ed5a2f49668ac2a84f6db042e47f40bca89599d2a07e67e71e",
+          "fit_rows": 1659341,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010,
+            2012
+          ],
+          "label_sha256": "a1d8996af8acde23b2ff30243352b8c1a70faec242e9bdd3cc6e55d1d9c43b83",
+          "total_weight": 967985.9081807691
+        },
+        "2009": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9364777347246719,
+              "rms_difference": 0.4571280147515992
+            },
+            "offense": {
+              "pearson_r": 0.9550153277909658,
+              "rms_difference": 0.5341982818536262
+            }
+          },
+          "file_sha256": "5612c152aac36594fb00a13f3a048d8cd91f8140b465ccebdc5f3d1fbf4cc798",
+          "fit_rows": 1456350,
+          "kernel_seasons": [
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010,
+            2012
+          ],
+          "label_sha256": "9fa0cf8a86f339f79c83644bfa9c2bdf6f350482777368c5b4e6e0a5b6362020",
+          "total_weight": 876273.8202988582
+        },
+        "2010": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9462568722705512,
+              "rms_difference": 0.4076068325354073
+            },
+            "offense": {
+              "pearson_r": 0.9467131373165578,
+              "rms_difference": 0.5680711689498447
+            }
+          },
+          "file_sha256": "716d8cc9b23dd8825530389782bf8ab7777b4c5bfa1896dc4caa6e1ae6b01c67",
+          "fit_rows": 1462169,
+          "kernel_seasons": [
+            2006,
+            2007,
+            2008,
+            2009,
+            2010,
+            2012,
+            2014
+          ],
+          "label_sha256": "215ed22c25f24b6e70b614b969d14c32bfd69fe079fe73149077ca814194b652",
+          "total_weight": 801318.3200892834
+        },
+        "2012": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9005998775869261,
+              "rms_difference": 0.4967990158681064
+            },
+            "offense": {
+              "pearson_r": 0.910978136639912,
+              "rms_difference": 0.6915525216429467
+            }
+          },
+          "file_sha256": "f80f25d53159d2617c11efd44ea60c1502d5d7d787e254daa003bcb0f8131e33",
+          "fit_rows": 1475961,
+          "kernel_seasons": [
+            2008,
+            2009,
+            2010,
+            2012,
+            2014,
+            2015,
+            2016
+          ],
+          "label_sha256": "82e22282028b6cd08d6519c101ed38cdd86e53980f38cd2d9d56cd1a7a787385",
+          "total_weight": 728555.9356019904
+        },
+        "2014": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9713322561611097,
+              "rms_difference": 0.2929142461556207
+            },
+            "offense": {
+              "pearson_r": 0.9754543910592747,
+              "rms_difference": 0.3779773468362212
+            }
+          },
+          "file_sha256": "adc20c1510c49ef6e6e467f690f0d6c313e2fa91112e71d12b8c2d759a723eae",
+          "fit_rows": 1278483,
+          "kernel_seasons": [
+            2010,
+            2012,
+            2014,
+            2015,
+            2016,
+            2018
+          ],
+          "label_sha256": "aada34f3b4119896d16ec4da33997ecb470fecb1f677a1edf5c688b41bab1eaf",
+          "total_weight": 743003.5460904341
+        },
+        "2015": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.949752014368817,
+              "rms_difference": 0.3786848009220423
+            },
+            "offense": {
+              "pearson_r": 0.9539598983908133,
+              "rms_difference": 0.5254120345256555
+            }
+          },
+          "file_sha256": "d2d3e0d3c0fae882043d1672bd176370438efde7961d10d526063dcaccbdeb5f",
+          "fit_rows": 1239485,
+          "kernel_seasons": [
+            2012,
+            2014,
+            2015,
+            2016,
+            2018,
+            2019
+          ],
+          "label_sha256": "6fa4a08057f1b2b718f658960beb7a7020444fb5dfdb61b75da79900d402690d",
+          "total_weight": 774813.3879155507
+        },
+        "2016": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9537557693577083,
+              "rms_difference": 0.3489158300983705
+            },
+            "offense": {
+              "pearson_r": 0.9582094182999136,
+              "rms_difference": 0.5041348678910506
+            }
+          },
+          "file_sha256": "b315fb16c473a9ad192a7963841bf695435042d31e022adab1c835a617e71fa3",
+          "fit_rows": 1463536,
+          "kernel_seasons": [
+            2012,
+            2014,
+            2015,
+            2016,
+            2018,
+            2019,
+            2020
+          ],
+          "label_sha256": "460cecf31ed057ee88b3cd7aea15c35c1baa3d838bbf6f026b36841f873661dc",
+          "total_weight": 814720.1711895096
+        },
+        "2018": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9441374892053325,
+              "rms_difference": 0.38602709162182286
+            },
+            "offense": {
+              "pearson_r": 0.9400724203208267,
+              "rms_difference": 0.5842950102467899
+            }
+          },
+          "file_sha256": "25e4568fd32d25cd5279e46ab696d19b136d0e58c90544dcd0b0609af641dabc",
+          "fit_rows": 1708982,
+          "kernel_seasons": [
+            2014,
+            2015,
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "dbdb8077c8c2daf9285e9ebf958a898b24ab0133e43677ea20c46042203e5457",
+          "total_weight": 905584.0107942419
+        },
+        "2019": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9575802544928406,
+              "rms_difference": 0.3402340513881331
+            },
+            "offense": {
+              "pearson_r": 0.9564240113943249,
+              "rms_difference": 0.5152617884166015
+            }
+          },
+          "file_sha256": "02823c65e86a548c73ae92f13d53d12c09644ae249e17f31e701975447a2fc89",
+          "fit_rows": 1497093,
+          "kernel_seasons": [
+            2015,
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "0d1d0fb1a6620a0a5bb54ead006b22db9d881d8779214e376974bac346c8bca1",
+          "total_weight": 928722.6876233381
+        },
+        "2020": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9771225830014055,
+              "rms_difference": 0.2587513315478235
+            },
+            "offense": {
+              "pearson_r": 0.983221289991281,
+              "rms_difference": 0.3317612634792442
+            }
+          },
+          "file_sha256": "1bb389fcbe19c8c487d84cc0b15e978694e9669fba8ea81c79055dcdd7680d00",
+          "fit_rows": 1210448,
+          "kernel_seasons": [
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "830ef528277f2c1985098f557cbe5c741a7282333da49c726a7ccc8e3a2e648f",
+          "total_weight": 818399.7588503268
+        },
+        "2021": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9712220446651504,
+              "rms_difference": 0.27329658268134366
+            },
+            "offense": {
+              "pearson_r": 0.9800491152503604,
+              "rms_difference": 0.3320299455510701
+            }
+          },
+          "file_sha256": "06fe4f6e4caf330509c525b7326a8575c8643660bf71c07a2374fbf0515f0015",
+          "fit_rows": 1066123,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "b6d55bf102012e7f01c7c8173e0e748094b479e9e177a3c70cd8c148d6672346",
+          "total_weight": 763059.024692456
+        },
+        "2022": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9468781149167054,
+              "rms_difference": 0.34863848880915577
+            },
+            "offense": {
+              "pearson_r": 0.9661910336657853,
+              "rms_difference": 0.4311647973766324
+            }
+          },
+          "file_sha256": "80aaedb78cd2e2064c1622e8c07c371b7f2f29c1ceb0275efb5cc2ccce075796",
+          "fit_rows": 1063325,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "98a65ab2e27eadbfb4e940717254afc6977ae762365303f2ca4b828cf34e6418",
+          "total_weight": 649001.889000172
+        }
+      },
+      "k730_manifest_sha256": "60e3bb96df347224b739a518c8130057bca11c3ea537e1efe450a6d9313740a2",
+      "k730_peak_rss_mib": 3253.1,
+      "k730_seconds": 66.312,
+      "retry_excluded_games_by_season": {
+        "2004": 2,
+        "2008": 18,
+        "2009": 18,
+        "2010": 30,
+        "2012": 14,
+        "2014": 8
+      },
+      "retry_label_comparison": {
+        "2004": {
+          "defense": {
+            "r": 0.999801323386972,
+            "rms_difference": 0.020657249091217394
+          },
+          "offense": {
+            "r": 0.9998448082752858,
+            "rms_difference": 0.030181789433677546
+          },
+          "players": 464,
+          "total": {
+            "r": 0.9998822012627211,
+            "rms_difference": 0.031394151373321695
+          }
+        },
+        "2005": {
+          "defense": {
+            "r": 0.9999446081623582,
+            "rms_difference": 0.011832401519053598
+          },
+          "offense": {
+            "r": 0.9999658432962597,
+            "rms_difference": 0.015263552439121496
+          },
+          "players": 457,
+          "total": {
+            "r": 0.9999731070014621,
+            "rms_difference": 0.01604569824976818
+          }
+        },
+        "2006": {
+          "defense": {
+            "r": 0.9998987308987721,
+            "rms_difference": 0.016839651897918705
+          },
+          "offense": {
+            "r": 0.9999105997757968,
+            "rms_difference": 0.024226244028612086
+          },
+          "players": 458,
+          "total": {
+            "r": 0.9999296371908886,
+            "rms_difference": 0.026317638062745875
+          }
+        },
+        "2007": {
+          "defense": {
+            "r": 0.9994658584829421,
+            "rms_difference": 0.038350448850083506
+          },
+          "offense": {
+            "r": 0.9995870871038792,
+            "rms_difference": 0.05041127672524323
+          },
+          "players": 451,
+          "total": {
+            "r": 0.9996675414547765,
+            "rms_difference": 0.056458373256631965
+          }
+        },
+        "2008": {
+          "defense": {
+            "r": 0.9984538799050301,
+            "rms_difference": 0.06516254818450656
+          },
+          "offense": {
+            "r": 0.9988057615557584,
+            "rms_difference": 0.0842505465928599
+          },
+          "players": 445,
+          "total": {
+            "r": 0.998966210237817,
+            "rms_difference": 0.0987453406942697
+          }
+        },
+        "2009": {
+          "defense": {
+            "r": 0.9974858350579553,
+            "rms_difference": 0.08112165854945641
+          },
+          "offense": {
+            "r": 0.9979234885577583,
+            "rms_difference": 0.10785895789069672
+          },
+          "players": 441,
+          "total": {
+            "r": 0.9980170254771773,
+            "rms_difference": 0.13201093359797741
+          }
+        },
+        "2010": {
+          "defense": {
+            "r": 0.9971422474625289,
+            "rms_difference": 0.08400343403404502
+          },
+          "offense": {
+            "r": 0.9962545571678966,
+            "rms_difference": 0.13821126381511267
+          },
+          "players": 451,
+          "total": {
+            "r": 0.9969313466240223,
+            "rms_difference": 0.15623233817128288
+          }
+        },
+        "2012": {
+          "defense": {
+            "r": 0.9976465796620521,
+            "rms_difference": 0.06606656478175679
+          },
+          "offense": {
+            "r": 0.9975345891044285,
+            "rms_difference": 0.10571247530222368
+          },
+          "players": 471,
+          "total": {
+            "r": 0.9977839475576754,
+            "rms_difference": 0.12297017679100791
+          }
+        },
+        "2014": {
+          "defense": {
+            "r": 0.9993046846698167,
+            "rms_difference": 0.0407032623734319
+          },
+          "offense": {
+            "r": 0.9994917395570792,
+            "rms_difference": 0.052894013396434306
+          },
+          "players": 491,
+          "total": {
+            "r": 0.9995228552919906,
+            "rms_difference": 0.06839127258900418
+          }
+        },
+        "2015": {
+          "defense": {
+            "r": 0.9997525504647093,
+            "rms_difference": 0.024613134567789227
+          },
+          "offense": {
+            "r": 0.9998231342420584,
+            "rms_difference": 0.03187824162968727
+          },
+          "players": 478,
+          "total": {
+            "r": 0.9998062361149651,
+            "rms_difference": 0.04372670966376592
+          }
+        },
+        "2016": {
+          "defense": {
+            "r": 0.9999297092213698,
+            "rms_difference": 0.012283918154488448
+          },
+          "offense": {
+            "r": 0.9999565292790727,
+            "rms_difference": 0.015307522297490743
+          },
+          "players": 486,
+          "total": {
+            "r": 0.9999500337121666,
+            "rms_difference": 0.02088566627502352
+          }
+        },
+        "2018": {
+          "defense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "players": 529,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        },
+        "2019": {
+          "defense": {
+            "r": 0.9999999999999998,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "players": 530,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        },
+        "2020": {
+          "defense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "players": 540,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        },
+        "2021": {
+          "defense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "players": 606,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        },
+        "2022": {
+          "defense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "players": 541,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        }
+      },
+      "rows_per_half": [
+        1685108,
+        1683689
+      ],
+      "season_reliability": {
+        "2004": {
+          "defense": {
+            "pairs": 353,
+            "spearman_brown": 0.6928359140010182,
+            "split_half_r": 0.5300297961227477
+          },
+          "offense": {
+            "pairs": 354,
+            "spearman_brown": 0.743879571170711,
+            "split_half_r": 0.592204022877019
+          }
+        },
+        "2005": {
+          "defense": {
+            "pairs": 351,
+            "spearman_brown": 0.730938112641576,
+            "split_half_r": 0.575967271511902
+          },
+          "offense": {
+            "pairs": 351,
+            "spearman_brown": 0.7881987301473209,
+            "split_half_r": 0.6504356364003016
+          }
+        },
+        "2006": {
+          "defense": {
+            "pairs": 349,
+            "spearman_brown": 0.7525064031828979,
+            "split_half_r": 0.6032146418249108
+          },
+          "offense": {
+            "pairs": 349,
+            "spearman_brown": 0.7829427778429375,
+            "split_half_r": 0.6433081071202894
+          }
+        },
+        "2007": {
+          "defense": {
+            "pairs": 346,
+            "spearman_brown": 0.7668137689035437,
+            "split_half_r": 0.6218150588834832
+          },
+          "offense": {
+            "pairs": 347,
+            "spearman_brown": 0.7597036837343429,
+            "split_half_r": 0.6125178909034373
+          }
+        },
+        "2008": {
+          "defense": {
+            "pairs": 342,
+            "spearman_brown": 0.736505766150513,
+            "split_half_r": 0.5829118538250875
+          },
+          "offense": {
+            "pairs": 342,
+            "spearman_brown": 0.746636528695031,
+            "split_half_r": 0.5957063100918785
+          }
+        },
+        "2009": {
+          "defense": {
+            "pairs": 356,
+            "spearman_brown": 0.7110509534643256,
+            "split_half_r": 0.5516517160825144
+          },
+          "offense": {
+            "pairs": 357,
+            "spearman_brown": 0.7198343678769562,
+            "split_half_r": 0.5622978385095163
+          }
+        },
+        "2010": {
+          "defense": {
+            "pairs": 367,
+            "spearman_brown": 0.7022841437673194,
+            "split_half_r": 0.541169425028124
+          },
+          "offense": {
+            "pairs": 367,
+            "spearman_brown": 0.7195669152560004,
+            "split_half_r": 0.5619715109125483
+          }
+        },
+        "2012": {
+          "defense": {
+            "pairs": 375,
+            "spearman_brown": 0.5892487440845461,
+            "split_half_r": 0.41768436612319393
+          },
+          "offense": {
+            "pairs": 376,
+            "spearman_brown": 0.6518631899228426,
+            "split_half_r": 0.4835289601546707
+          }
+        },
+        "2014": {
+          "defense": {
+            "pairs": 388,
+            "spearman_brown": 0.6440144452612753,
+            "split_half_r": 0.4749419660192219
+          },
+          "offense": {
+            "pairs": 388,
+            "spearman_brown": 0.7394336643045524,
+            "split_half_r": 0.5865884589854692
+          }
+        },
+        "2015": {
+          "defense": {
+            "pairs": 386,
+            "spearman_brown": 0.6045364398535671,
+            "split_half_r": 0.43321549707118834
+          },
+          "offense": {
+            "pairs": 387,
+            "spearman_brown": 0.7321958411022056,
+            "split_half_r": 0.5775307140014142
+          }
+        },
+        "2016": {
+          "defense": {
+            "pairs": 385,
+            "spearman_brown": 0.5766749366110663,
+            "split_half_r": 0.4051603891791273
+          },
+          "offense": {
+            "pairs": 383,
+            "spearman_brown": 0.7295254223282734,
+            "split_half_r": 0.5742148919384147
+          }
+        },
+        "2018": {
+          "defense": {
+            "pairs": 397,
+            "spearman_brown": 0.6197714432657568,
+            "split_half_r": 0.44903537188956383
+          },
+          "offense": {
+            "pairs": 398,
+            "spearman_brown": 0.6590371424623994,
+            "split_half_r": 0.49146562021306395
+          }
+        },
+        "2019": {
+          "defense": {
+            "pairs": 378,
+            "spearman_brown": 0.6785546557093759,
+            "split_half_r": 0.5134943027656104
+          },
+          "offense": {
+            "pairs": 380,
+            "spearman_brown": 0.6874594952891263,
+            "split_half_r": 0.5237624993832551
+          }
+        },
+        "2020": {
+          "defense": {
+            "pairs": 398,
+            "spearman_brown": 0.6603241718808839,
+            "split_half_r": 0.4928984744077742
+          },
+          "offense": {
+            "pairs": 400,
+            "spearman_brown": 0.7240264226842122,
+            "split_half_r": 0.5674305765855405
+          }
+        },
+        "2021": {
+          "defense": {
+            "pairs": 407,
+            "spearman_brown": 0.6261186896800316,
+            "split_half_r": 0.4557298254055239
+          },
+          "offense": {
+            "pairs": 410,
+            "spearman_brown": 0.652299255835245,
+            "split_half_r": 0.4840089750336311
+          }
+        },
+        "2022": {
+          "defense": {
+            "pairs": 398,
+            "spearman_brown": 0.573969297093084,
+            "split_half_r": 0.40249434736788403
+          },
+          "offense": {
+            "pairs": 400,
+            "spearman_brown": 0.6150788213716974,
+            "split_half_r": 0.4441255075475871
+          }
+        }
+      },
+      "split_half_peak_rss_mib": 3284.1,
+      "split_half_report_sha256": "3b06890e97572d31a0e54f316e719ae1ef49b9307d683964219e1c176546d5e4",
+      "split_half_seconds": 74.633
+    },
+    "expanded_15": {
+      "games_per_half": [
+        9563,
+        9563
+      ],
+      "k730_labels": {
+        "2004": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9485377839451736,
+              "rms_difference": 0.3671701941697217
+            },
+            "offense": {
+              "pearson_r": 0.9665958085718774,
+              "rms_difference": 0.4722391238333481
+            }
+          },
+          "file_sha256": "522d895973009dc3f8575d93a7950958970ca5b76f5ab404a806958a99b7a6a5",
+          "fit_rows": 1033849,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008
+          ],
+          "label_sha256": "a99c12a53f9f1b2f8dd808fb114da20a49d7125167e0fc30c1dc4f4776a166c3",
+          "total_weight": 633142.8405895586
+        },
+        "2005": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9665708946643031,
+              "rms_difference": 0.32874968047989606
+            },
+            "offense": {
+              "pearson_r": 0.9749980976608138,
+              "rms_difference": 0.43011094021934343
+            }
+          },
+          "file_sha256": "4924c358449494c79ae67071a57c40eeda887fb94bae515e75cdee4a8617fc00",
+          "fit_rows": 1245078,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009
+          ],
+          "label_sha256": "614cf5d0065fce6e41af95ff830f9106aebd0fc7738dc32f10506e909caeee81",
+          "total_weight": 794824.6091400322
+        },
+        "2006": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9686618412958704,
+              "rms_difference": 0.33130186745419704
+            },
+            "offense": {
+              "pearson_r": 0.9799961802895156,
+              "rms_difference": 0.3898381579905112
+            }
+          },
+          "file_sha256": "264ca0caafb92ef4d8d1d0524d8129b9904efab84e2efb5c3efed73a8bbb4dfe",
+          "fit_rows": 1453087,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010
+          ],
+          "label_sha256": "604b1243d6123d5f4af98e57bb594c0450d1d658180d9e9e57ca32586d5c312d",
+          "total_weight": 908698.0919495688
+        },
+        "2007": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9614097870233178,
+              "rms_difference": 0.3715768192999517
+            },
+            "offense": {
+              "pearson_r": 0.971945853616273,
+              "rms_difference": 0.4624584964843159
+            }
+          },
+          "file_sha256": "809690025569c48409f4f5df047e3f725556b8bf20b6cc8c2a5e384455854ec2",
+          "fit_rows": 1453087,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010
+          ],
+          "label_sha256": "ea949f27e10c951475668f934c8e71e82e4f930d7cb173662294892dd6e339d2",
+          "total_weight": 934756.8322994587
+        },
+        "2008": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9623119723078206,
+              "rms_difference": 0.36385904456248636
+            },
+            "offense": {
+              "pearson_r": 0.9727323083134839,
+              "rms_difference": 0.4573315539075073
+            }
+          },
+          "file_sha256": "157e734c2349bd20e3c3e01301002caa9744e65594fcff0d4af4bf08baac925a",
+          "fit_rows": 1453087,
+          "kernel_seasons": [
+            2004,
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010
+          ],
+          "label_sha256": "803dbba0c87487d5009e44d3374a181b6d3d7527f54a3fe40d24841f9116cbc7",
+          "total_weight": 909260.3683315461
+        },
+        "2009": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9569509083241641,
+              "rms_difference": 0.3723345282035968
+            },
+            "offense": {
+              "pearson_r": 0.9655767603165639,
+              "rms_difference": 0.47426796958863066
+            }
+          },
+          "file_sha256": "34062ed9f0c179406a0b29a1f05324b40dd10facb29e52f949530d3a1af2dee1",
+          "fit_rows": 1249622,
+          "kernel_seasons": [
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010
+          ],
+          "label_sha256": "07c11543f0f114e673953cc900f8e7514d536d5c9de122cecbbc9aeaa0e0c59f",
+          "total_weight": 792819.179468184
+        },
+        "2010": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9380785531748475,
+              "rms_difference": 0.4147343802384129
+            },
+            "offense": {
+              "pearson_r": 0.9376142041124255,
+              "rms_difference": 0.6103397830941072
+            }
+          },
+          "file_sha256": "37611c21da58ecb5ef5ac8d500366abaf1b5be09e9780cac921f96c21d8729ce",
+          "fit_rows": 1255441,
+          "kernel_seasons": [
+            2006,
+            2007,
+            2008,
+            2009,
+            2010,
+            2014
+          ],
+          "label_sha256": "60e2fe8c556b68a1721fce7a1353e7f7564d98b95eb8e35bc23399b24a84033d",
+          "total_weight": 683854.6297400099
+        },
+        "2014": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9679697207229994,
+              "rms_difference": 0.29517548052880155
+            },
+            "offense": {
+              "pearson_r": 0.9714102374043773,
+              "rms_difference": 0.4045215947237035
+            }
+          },
+          "file_sha256": "841a4c628045ee353375355772209df30fa5c790abfa88cfb4bff900d47ccad0",
+          "fit_rows": 1071755,
+          "kernel_seasons": [
+            2010,
+            2014,
+            2015,
+            2016,
+            2018
+          ],
+          "label_sha256": "6b4113d697dfcb674c3425c78f6561164a88569eb35beb9e2e7935a4809a4093",
+          "total_weight": 629977.9312037505
+        },
+        "2015": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9709308735317126,
+              "rms_difference": 0.288126301157212
+            },
+            "offense": {
+              "pearson_r": 0.9722933598771374,
+              "rms_difference": 0.41226723844106106
+            }
+          },
+          "file_sha256": "9f0d479132857974e48678a0f9c8fed5782f35b053e9e2a36293a36dbddd1b67",
+          "fit_rows": 1032757,
+          "kernel_seasons": [
+            2014,
+            2015,
+            2016,
+            2018,
+            2019
+          ],
+          "label_sha256": "62f54ac0af47c127e2cc91517b66874a854a4ec2659261f08036f9cd70e300ba",
+          "total_weight": 694816.2866494976
+        },
+        "2016": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.963375276730018,
+              "rms_difference": 0.313737800640517
+            },
+            "offense": {
+              "pearson_r": 0.9658841347107013,
+              "rms_difference": 0.46342647393499603
+            }
+          },
+          "file_sha256": "7bc58ff521cca014fcbd2fbfaccc3c9b0129a4ab71e058f229c90f568de74971",
+          "fit_rows": 1256808,
+          "kernel_seasons": [
+            2014,
+            2015,
+            2016,
+            2018,
+            2019,
+            2020
+          ],
+          "label_sha256": "37fb52e798eddf7c331f86f5aa5a17b68580bc9d519a8aa4cf75d4ec95c896b2",
+          "total_weight": 758099.9420725331
+        },
+        "2018": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9441374892053321,
+              "rms_difference": 0.38602709162182275
+            },
+            "offense": {
+              "pearson_r": 0.9400724203208269,
+              "rms_difference": 0.5842950102467898
+            }
+          },
+          "file_sha256": "0a5800a05bc23d944a26d3a7b6b6108cbdcdc35927506f02050bc22d2052f212",
+          "fit_rows": 1708982,
+          "kernel_seasons": [
+            2014,
+            2015,
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "142dcbc4280930739b899c4fe39f0afd64b840eb5504556dd6adc8c7deafbcd9",
+          "total_weight": 905584.0107942419
+        },
+        "2019": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9575802544928408,
+              "rms_difference": 0.3402340513881324
+            },
+            "offense": {
+              "pearson_r": 0.9564240113943243,
+              "rms_difference": 0.5152617884166015
+            }
+          },
+          "file_sha256": "3385b949b5f9443067bef3e0d4fed3f6ef973fc64644f4955da04e51ba2ee366",
+          "fit_rows": 1497093,
+          "kernel_seasons": [
+            2015,
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "b281ca3c79a784766f0a8b94bd3e36ac7a02f1ac96db7cef283bb9a74559e0b9",
+          "total_weight": 928722.6876233381
+        },
+        "2020": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.977122583001408,
+              "rms_difference": 0.2587513315478126
+            },
+            "offense": {
+              "pearson_r": 0.9832212899912856,
+              "rms_difference": 0.3317612634792237
+            }
+          },
+          "file_sha256": "3df7effdd962fdec3dfbbbf3e178e68b50ad7dbd55fffb9fcc70d3feabbd93e1",
+          "fit_rows": 1210448,
+          "kernel_seasons": [
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "da23656e6a52775756e01a03376aa2568dbe104a309363cdf5d156cd22be7f8c",
+          "total_weight": 818399.7588503268
+        },
+        "2021": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9712220446607445,
+              "rms_difference": 0.27329658269724233
+            },
+            "offense": {
+              "pearson_r": 0.9800491152505679,
+              "rms_difference": 0.33202994555236
+            }
+          },
+          "file_sha256": "e707f43e65c0f82dc22a86f177f8ffb26c6122af228878f573ec3d8038319c96",
+          "fit_rows": 1066123,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "ec608a77ed52a5412ea2980ad952c9e328c600c10b9c1e70cf49bfb400a5a489",
+          "total_weight": 763059.024692456
+        },
+        "2022": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9468781149166524,
+              "rms_difference": 0.34863848880933473
+            },
+            "offense": {
+              "pearson_r": 0.9661910336658327,
+              "rms_difference": 0.43116479737619035
+            }
+          },
+          "file_sha256": "614ca8d7463e20421af1962695c7a320e4b2a7377f99427f2ec003eed5e9d741",
+          "fit_rows": 1063325,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "1503ac73b7b7e4eb73b31ce66eccb949f892d9f6a7ca955abe879f63b07b3770",
+          "total_weight": 649001.889000172
+        }
+      },
+      "k730_manifest_sha256": "6d2198e94fb717da35dd3cbdb72a4ad9e6a17018723ef4a54126ee42654ec9a7",
+      "k730_peak_rss_mib": 3266.5,
+      "k730_seconds": 57.01,
+      "retry_excluded_games_by_season": {
+        "2004": 2,
+        "2008": 18,
+        "2009": 18,
+        "2010": 30,
+        "2014": 8
+      },
+      "retry_label_comparison": {
+        "2004": {
+          "defense": {
+            "r": 0.9998013233869716,
+            "rms_difference": 0.020657249091217758
+          },
+          "offense": {
+            "r": 0.9998448082752861,
+            "rms_difference": 0.030181789433675964
+          },
+          "players": 464,
+          "total": {
+            "r": 0.9998822012627211,
+            "rms_difference": 0.031394151373327565
+          }
+        },
+        "2005": {
+          "defense": {
+            "r": 0.9999446081623579,
+            "rms_difference": 0.011832401519046482
+          },
+          "offense": {
+            "r": 0.9999658432962596,
+            "rms_difference": 0.015263552439163067
+          },
+          "players": 457,
+          "total": {
+            "r": 0.9999731070014624,
+            "rms_difference": 0.016045698249762975
+          }
+        },
+        "2006": {
+          "defense": {
+            "r": 0.9998987308987738,
+            "rms_difference": 0.01683965189780633
+          },
+          "offense": {
+            "r": 0.9999105997757947,
+            "rms_difference": 0.024226244028854496
+          },
+          "players": 458,
+          "total": {
+            "r": 0.9999296371908889,
+            "rms_difference": 0.026317638062834815
+          }
+        },
+        "2007": {
+          "defense": {
+            "r": 0.9994658584829423,
+            "rms_difference": 0.038350448850077795
+          },
+          "offense": {
+            "r": 0.9995870871038798,
+            "rms_difference": 0.050411276725235356
+          },
+          "players": 451,
+          "total": {
+            "r": 0.9996675414547765,
+            "rms_difference": 0.056458373256589964
+          }
+        },
+        "2008": {
+          "defense": {
+            "r": 0.9984538799050309,
+            "rms_difference": 0.06516254818450433
+          },
+          "offense": {
+            "r": 0.9988057615557583,
+            "rms_difference": 0.08425054659287508
+          },
+          "players": 445,
+          "total": {
+            "r": 0.9989662102378165,
+            "rms_difference": 0.09874534069426906
+          }
+        },
+        "2009": {
+          "defense": {
+            "r": 0.9974858350579547,
+            "rms_difference": 0.08112165854944894
+          },
+          "offense": {
+            "r": 0.9979234885577553,
+            "rms_difference": 0.10785895789075349
+          },
+          "players": 441,
+          "total": {
+            "r": 0.9980170254771761,
+            "rms_difference": 0.13201093359799668
+          }
+        },
+        "2010": {
+          "defense": {
+            "r": 0.9965821391162369,
+            "rms_difference": 0.08996271806956552
+          },
+          "offense": {
+            "r": 0.9956079982262949,
+            "rms_difference": 0.14844252453653953
+          },
+          "players": 451,
+          "total": {
+            "r": 0.9963267036057497,
+            "rms_difference": 0.1698381700534765
+          }
+        },
+        "2014": {
+          "defense": {
+            "r": 0.9993162675266253,
+            "rms_difference": 0.039806522178226035
+          },
+          "offense": {
+            "r": 0.9995097378245734,
+            "rms_difference": 0.05214459257338805
+          },
+          "players": 491,
+          "total": {
+            "r": 0.9995422764338727,
+            "rms_difference": 0.06670721716441796
+          }
+        },
+        "2015": {
+          "defense": {
+            "r": 0.9997525504647822,
+            "rms_difference": 0.024613134564148955
+          },
+          "offense": {
+            "r": 0.9998231342420559,
+            "rms_difference": 0.031878241630069616
+          },
+          "players": 478,
+          "total": {
+            "r": 0.9998062361149583,
+            "rms_difference": 0.04372670966403344
+          }
+        },
+        "2016": {
+          "defense": {
+            "r": 0.9999297092213698,
+            "rms_difference": 0.01228391815448846
+          },
+          "offense": {
+            "r": 0.9999565292790724,
+            "rms_difference": 0.015307522297491126
+          },
+          "players": 486,
+          "total": {
+            "r": 0.999950033712166,
+            "rms_difference": 0.020885666275023664
+          }
+        },
+        "2018": {
+          "defense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 0.9999999999999999,
+            "rms_difference": 0.0
+          },
+          "players": 529,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        },
+        "2019": {
+          "defense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 0.9999999999999999,
+            "rms_difference": 0.0
+          },
+          "players": 530,
+          "total": {
+            "r": 0.9999999999999998,
+            "rms_difference": 0.0
+          }
+        },
+        "2020": {
+          "defense": {
+            "r": 0.9999999999999998,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "players": 540,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        },
+        "2021": {
+          "defense": {
+            "r": 0.9999999999999998,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "players": 606,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        },
+        "2022": {
+          "defense": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          },
+          "offense": {
+            "r": 0.9999999999999999,
+            "rms_difference": 0.0
+          },
+          "players": 541,
+          "total": {
+            "r": 1.0,
+            "rms_difference": 0.0
+          }
+        }
+      },
+      "rows_per_half": [
+        1581099,
+        1580970
+      ],
+      "season_reliability": {
+        "2004": {
+          "defense": {
+            "pairs": 353,
+            "spearman_brown": 0.6928359140010261,
+            "split_half_r": 0.5300297961227569
+          },
+          "offense": {
+            "pairs": 354,
+            "spearman_brown": 0.7438795711707282,
+            "split_half_r": 0.5922040228770408
+          }
+        },
+        "2005": {
+          "defense": {
+            "pairs": 351,
+            "spearman_brown": 0.730938112641664,
+            "split_half_r": 0.5759672715120111
+          },
+          "offense": {
+            "pairs": 351,
+            "spearman_brown": 0.7881987301472974,
+            "split_half_r": 0.6504356364002694
+          }
+        },
+        "2006": {
+          "defense": {
+            "pairs": 349,
+            "spearman_brown": 0.7525064031825716,
+            "split_half_r": 0.6032146418244914
+          },
+          "offense": {
+            "pairs": 349,
+            "spearman_brown": 0.7829427778428983,
+            "split_half_r": 0.6433081071202366
+          }
+        },
+        "2007": {
+          "defense": {
+            "pairs": 346,
+            "spearman_brown": 0.7668137689035436,
+            "split_half_r": 0.6218150588834831
+          },
+          "offense": {
+            "pairs": 347,
+            "spearman_brown": 0.7597036837343429,
+            "split_half_r": 0.6125178909034373
+          }
+        },
+        "2008": {
+          "defense": {
+            "pairs": 342,
+            "spearman_brown": 0.7365057661505138,
+            "split_half_r": 0.5829118538250884
+          },
+          "offense": {
+            "pairs": 342,
+            "spearman_brown": 0.7466365286950355,
+            "split_half_r": 0.5957063100918841
+          }
+        },
+        "2009": {
+          "defense": {
+            "pairs": 356,
+            "spearman_brown": 0.7110509534640838,
+            "split_half_r": 0.5516517160822234
+          },
+          "offense": {
+            "pairs": 357,
+            "spearman_brown": 0.7198343678800239,
+            "split_half_r": 0.5622978385132601
+          }
+        },
+        "2010": {
+          "defense": {
+            "pairs": 367,
+            "spearman_brown": 0.683267118178925,
+            "split_half_r": 0.5189109557543282
+          },
+          "offense": {
+            "pairs": 367,
+            "spearman_brown": 0.690993590351724,
+            "split_half_r": 0.5278763994267918
+          }
+        },
+        "2014": {
+          "defense": {
+            "pairs": 388,
+            "spearman_brown": 0.6279802048631019,
+            "split_half_r": 0.45770491583938333
+          },
+          "offense": {
+            "pairs": 388,
+            "spearman_brown": 0.722827933334349,
+            "split_half_r": 0.5659597106766172
+          }
+        },
+        "2015": {
+          "defense": {
+            "pairs": 386,
+            "spearman_brown": 0.6045364398535703,
+            "split_half_r": 0.43321549707119167
+          },
+          "offense": {
+            "pairs": 387,
+            "spearman_brown": 0.7321958411022094,
+            "split_half_r": 0.5775307140014189
+          }
+        },
+        "2016": {
+          "defense": {
+            "pairs": 385,
+            "spearman_brown": 0.5766749366110673,
+            "split_half_r": 0.4051603891791282
+          },
+          "offense": {
+            "pairs": 383,
+            "spearman_brown": 0.7295254223282801,
+            "split_half_r": 0.5742148919384229
+          }
+        },
+        "2018": {
+          "defense": {
+            "pairs": 397,
+            "spearman_brown": 0.6197714432657568,
+            "split_half_r": 0.4490353718895639
+          },
+          "offense": {
+            "pairs": 398,
+            "spearman_brown": 0.6590371424623992,
+            "split_half_r": 0.4914656202130637
+          }
+        },
+        "2019": {
+          "defense": {
+            "pairs": 378,
+            "spearman_brown": 0.6785546557093759,
+            "split_half_r": 0.5134943027656103
+          },
+          "offense": {
+            "pairs": 380,
+            "spearman_brown": 0.6874594952891264,
+            "split_half_r": 0.5237624993832553
+          }
+        },
+        "2020": {
+          "defense": {
+            "pairs": 398,
+            "spearman_brown": 0.6603241718808839,
+            "split_half_r": 0.4928984744077742
+          },
+          "offense": {
+            "pairs": 400,
+            "spearman_brown": 0.7240264226842124,
+            "split_half_r": 0.5674305765855406
+          }
+        },
+        "2021": {
+          "defense": {
+            "pairs": 407,
+            "spearman_brown": 0.6261186896800316,
+            "split_half_r": 0.45572982540552387
+          },
+          "offense": {
+            "pairs": 410,
+            "spearman_brown": 0.6522992558352451,
+            "split_half_r": 0.4840089750336312
+          }
+        },
+        "2022": {
+          "defense": {
+            "pairs": 398,
+            "spearman_brown": 0.573969297093084,
+            "split_half_r": 0.40249434736788403
+          },
+          "offense": {
+            "pairs": 400,
+            "spearman_brown": 0.6150788213716974,
+            "split_half_r": 0.4441255075475871
+          }
+        }
+      },
+      "split_half_peak_rss_mib": 3125.4,
+      "split_half_report_sha256": "c42f3b01e645db02f427c2e5ae823e38d374f9b1cd85a0fea43fd6f5a2c29e7a",
+      "split_half_seconds": 65.046
+    },
+    "matched_10": {
+      "games_per_half": [
+        6320,
+        6320
+      ],
+      "k730_labels": {
+        "2005": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9926370559182401,
+              "rms_difference": 0.14807212095995761
+            },
+            "offense": {
+              "pearson_r": 0.9950339597695889,
+              "rms_difference": 0.19786917961723866
+            }
+          },
+          "file_sha256": "d40b56a487ca2308a2830d54ae89807de4519019dffdbfc913fa4cd23a40c7b4",
+          "fit_rows": 620565,
+          "kernel_seasons": [
+            2005,
+            2006,
+            2007
+          ],
+          "label_sha256": "dbc4d6a76ad79511022fcd76a5347d6e8d82d5ac29367ea14e3aa80e5d5bed9e",
+          "total_weight": 491785.601030751
+        },
+        "2006": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9969644763797355,
+              "rms_difference": 0.1066839524972313
+            },
+            "offense": {
+              "pearson_r": 0.99751480230407,
+              "rms_difference": 0.15749575026987828
+            }
+          },
+          "file_sha256": "9946e07db1d4d7faee88c47201658f570f2317ea03692f55b47a1837559de02b",
+          "fit_rows": 620565,
+          "kernel_seasons": [
+            2005,
+            2006,
+            2007
+          ],
+          "label_sha256": "612dc1f5e36a4db2b0a32beeb4de7a9e90db813c10294cf18e6de9862f64ea34",
+          "total_weight": 533141.3206695921
+        },
+        "2007": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9926419757491544,
+              "rms_difference": 0.1543683763190692
+            },
+            "offense": {
+              "pearson_r": 0.9931022469081662,
+              "rms_difference": 0.2321759322395269
+            }
+          },
+          "file_sha256": "8c89e889677f0ab3b5441494b7e9d74fd7655c083d456e66fd8a6a60a9299e45",
+          "fit_rows": 620565,
+          "kernel_seasons": [
+            2005,
+            2006,
+            2007
+          ],
+          "label_sha256": "6729874f33a4621a7c50525d65a9c2ab255aea1c3f7f8eaab6de05b69b7f5c20",
+          "total_weight": 480945.24287802173
+        },
+        "2015": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9558399886336149,
+              "rms_difference": 0.32199712826414156
+            },
+            "offense": {
+              "pearson_r": 0.9566771183757871,
+              "rms_difference": 0.48032410732306535
+            }
+          },
+          "file_sha256": "02f678f6dde2167c3275b9aedd199aab12ea0a82361766a57fb0a79b81c23527",
+          "fit_rows": 820868,
+          "kernel_seasons": [
+            2015,
+            2016,
+            2018,
+            2019
+          ],
+          "label_sha256": "3d9557c167a658d884fefab7c2729c3fac50a14f6f9bdaf0a8e4d931d49461ab",
+          "total_weight": 531010.9408425312
+        },
+        "2016": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9621927154667238,
+              "rms_difference": 0.3064667531928867
+            },
+            "offense": {
+              "pearson_r": 0.9628050291029919,
+              "rms_difference": 0.4690877281922401
+            }
+          },
+          "file_sha256": "731de16afd1ebc55839d9cd41e4078111f555d18547610da386fd87f0afcc332",
+          "fit_rows": 1044919,
+          "kernel_seasons": [
+            2015,
+            2016,
+            2018,
+            2019,
+            2020
+          ],
+          "label_sha256": "8680ef4f6b15b60bf42d394e06e122647870331b97dd7db81265c147807f98de",
+          "total_weight": 642162.0385311245
+        },
+        "2018": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9500841728773503,
+              "rms_difference": 0.3656353610192276
+            },
+            "offense": {
+              "pearson_r": 0.9492122574487212,
+              "rms_difference": 0.5364877567052305
+            }
+          },
+          "file_sha256": "f4418ea6d2518a984b544a90943366f4571a9353def9432b5eb043d47d2519b2",
+          "fit_rows": 1497093,
+          "kernel_seasons": [
+            2015,
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "4140285b53963e819847735f81d0e02f636be000f5346e02a4720ec8dcbf486d",
+          "total_weight": 847117.5539162585
+        },
+        "2019": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9575802544928408,
+              "rms_difference": 0.3402340513881319
+            },
+            "offense": {
+              "pearson_r": 0.9564240113943244,
+              "rms_difference": 0.5152617884166013
+            }
+          },
+          "file_sha256": "4e31a52ef9cf5dd3e7292540037215bd189bd9d28afb42dbf4bfdbab103362c5",
+          "fit_rows": 1497093,
+          "kernel_seasons": [
+            2015,
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "4ce24cfd1e7d1fadb9c81b33b2435c397cce6d3aee5cf1166e60e029ad6a9be2",
+          "total_weight": 928722.6876233381
+        },
+        "2020": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9771225830014044,
+              "rms_difference": 0.2587513315478293
+            },
+            "offense": {
+              "pearson_r": 0.983221289991278,
+              "rms_difference": 0.33176126347925283
+            }
+          },
+          "file_sha256": "721df807cd5ecf32b2118eea80bfa63139878286f5653a5463ad017850a51595",
+          "fit_rows": 1210448,
+          "kernel_seasons": [
+            2016,
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "99b73b833903586dc489d3b64229c5a7f565be918d6a50552cafd350cf32de23",
+          "total_weight": 818399.7588503268
+        },
+        "2021": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9712220446608457,
+              "rms_difference": 0.27329658269688706
+            },
+            "offense": {
+              "pearson_r": 0.9800491152505799,
+              "rms_difference": 0.33202994555216064
+            }
+          },
+          "file_sha256": "a9d0d5637e2fb4e4fe9dca848b1f0783ff4a224061acba49f0ec08c456a0ed65",
+          "fit_rows": 1066123,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "c8d19ec010a141bcc1f0dec9464a3e5395e854ca1869b45e8d26ebe1d9ba67cd",
+          "total_weight": 763059.024692456
+        },
+        "2022": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9468781149166905,
+              "rms_difference": 0.34863848880920667
+            },
+            "offense": {
+              "pearson_r": 0.9661910336657945,
+              "rms_difference": 0.4311647973765276
+            }
+          },
+          "file_sha256": "bdd852194b02fb4692308330ec418c29f850639e4894a9c2be08a7e6598c7229",
+          "fit_rows": 1063325,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "fe1c6faf64315282ab83541100297e68df5fafc3e16e3c62994e5aec46958c5d",
+          "total_weight": 649001.889000172
+        }
+      },
+      "k730_manifest_sha256": "1301d7297eca6c266945fa6fe64898991ffea04cb2950e27f9b9d26cb2902843",
+      "k730_peak_rss_mib": 3422.8,
+      "k730_seconds": 31.717,
+      "retry_excluded_games_by_season": {},
+      "retry_label_comparison": {},
+      "rows_per_half": [
+        1058303,
+        1059355
+      ],
+      "season_reliability": {
+        "2005": {
+          "defense": {
+            "pairs": 351,
+            "spearman_brown": 0.68910538630577,
+            "split_half_r": 0.5256756562328099
+          },
+          "offense": {
+            "pairs": 351,
+            "spearman_brown": 0.7479306424871173,
+            "split_half_r": 0.5973556001504666
+          }
+        },
+        "2006": {
+          "defense": {
+            "pairs": 349,
+            "spearman_brown": 0.6986356189275403,
+            "split_half_r": 0.5368485791441379
+          },
+          "offense": {
+            "pairs": 349,
+            "spearman_brown": 0.7269283781238591,
+            "split_half_r": 0.5710035206444836
+          }
+        },
+        "2007": {
+          "defense": {
+            "pairs": 346,
+            "spearman_brown": 0.6874893283826323,
+            "split_half_r": 0.5237971341866956
+          },
+          "offense": {
+            "pairs": 347,
+            "spearman_brown": 0.7278783328568283,
+            "split_half_r": 0.5721766649030032
+          }
+        },
+        "2015": {
+          "defense": {
+            "pairs": 386,
+            "spearman_brown": 0.5447827781962465,
+            "split_half_r": 0.3743652631604949
+          },
+          "offense": {
+            "pairs": 387,
+            "spearman_brown": 0.686239163196764,
+            "split_half_r": 0.5223470999992544
+          }
+        },
+        "2016": {
+          "defense": {
+            "pairs": 385,
+            "spearman_brown": 0.5452217915151064,
+            "split_half_r": 0.37478000999405814
+          },
+          "offense": {
+            "pairs": 383,
+            "spearman_brown": 0.7036644515148894,
+            "split_half_r": 0.542810426156397
+          }
+        },
+        "2018": {
+          "defense": {
+            "pairs": 397,
+            "spearman_brown": 0.619771443265757,
+            "split_half_r": 0.44903537188956394
+          },
+          "offense": {
+            "pairs": 398,
+            "spearman_brown": 0.6590371424623992,
+            "split_half_r": 0.4914656202130637
+          }
+        },
+        "2019": {
+          "defense": {
+            "pairs": 378,
+            "spearman_brown": 0.6785546557093759,
+            "split_half_r": 0.5134943027656103
+          },
+          "offense": {
+            "pairs": 380,
+            "spearman_brown": 0.6874594952891264,
+            "split_half_r": 0.5237624993832553
+          }
+        },
+        "2020": {
+          "defense": {
+            "pairs": 398,
+            "spearman_brown": 0.6603241718808839,
+            "split_half_r": 0.49289847440777423
+          },
+          "offense": {
+            "pairs": 400,
+            "spearman_brown": 0.7240264226842121,
+            "split_half_r": 0.5674305765855404
+          }
+        },
+        "2021": {
+          "defense": {
+            "pairs": 407,
+            "spearman_brown": 0.6261186896800316,
+            "split_half_r": 0.4557298254055239
+          },
+          "offense": {
+            "pairs": 410,
+            "spearman_brown": 0.6522992558352451,
+            "split_half_r": 0.48400897503363116
+          }
+        },
+        "2022": {
+          "defense": {
+            "pairs": 398,
+            "spearman_brown": 0.573969297093084,
+            "split_half_r": 0.40249434736788403
+          },
+          "offense": {
+            "pairs": 400,
+            "spearman_brown": 0.6150788213716973,
+            "split_half_r": 0.44412550754758706
+          }
+        }
+      },
+      "split_half_peak_rss_mib": 3236.6,
+      "split_half_report_sha256": "df298f546b815329f70a2b435d50f76ffe598270c5204a2f9c3449240528f77d",
+      "split_half_seconds": 21.334
+    },
+    "matched_5": {
+      "games_per_half": [
+        3082,
+        3082
+      ],
+      "k730_labels": {
+        "2018": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9631376584301791,
+              "rms_difference": 0.29631140409062884
+            },
+            "offense": {
+              "pearson_r": 0.9594344890640017,
+              "rms_difference": 0.4584791614962677
+            }
+          },
+          "file_sha256": "2f08c2a41b815d183d443f82979f330dce6f0ce3add0962b53d929fe19bcdcec",
+          "fit_rows": 1066123,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "8294b1aae704926b09f3381da4b46c5d6f1af6f29668655279839a6b5eb4dfd7",
+          "total_weight": 644424.2595104752
+        },
+        "2019": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9797043444074433,
+              "rms_difference": 0.23435840021208515
+            },
+            "offense": {
+              "pearson_r": 0.9795866105678326,
+              "rms_difference": 0.3512009299646287
+            }
+          },
+          "file_sha256": "542dbe9acbc61729261fedcef9e7cb5a49b242ca731bd03a8b01b34d6f13c36c",
+          "fit_rows": 1066123,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "5cfd5f62613fa11ac5307c7980c0846f811136cb2d3abb5fc14346521692fbf2",
+          "total_weight": 786211.1045480655
+        },
+        "2020": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9829385565826783,
+              "rms_difference": 0.22615687546991534
+            },
+            "offense": {
+              "pearson_r": 0.987766691729334,
+              "rms_difference": 0.2816946526769837
+            }
+          },
+          "file_sha256": "e632ed2a1fffb4f9bce855ffeba9e46e12b2da5c5d51190f583b3cc23ae17262",
+          "fit_rows": 1066123,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "956c5b7a70c6cabaa142648917f83cac0c01e78c0f2efbb5a63d61818aa8f165",
+          "total_weight": 780081.5990773719
+        },
+        "2021": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9712220446605527,
+              "rms_difference": 0.27329658269794493
+            },
+            "offense": {
+              "pearson_r": 0.9800491152505111,
+              "rms_difference": 0.332029945552962
+            }
+          },
+          "file_sha256": "9a94d67adb2bd0f4a58fd5652ad5cc778a3db220e8f0f6324fcc7d0114daace8",
+          "fit_rows": 1066123,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "8baca0c9872a474241fbabeaf26a265e29ac3ef73d3c4cf0468624cc3d5632c9",
+          "total_weight": 763059.024692456
+        },
+        "2022": {
+          "comparison_to_k365": {
+            "defense": {
+              "pearson_r": 0.9468781149166998,
+              "rms_difference": 0.3486384888091667
+            },
+            "offense": {
+              "pearson_r": 0.9661910336659443,
+              "rms_difference": 0.43116479737588886
+            }
+          },
+          "file_sha256": "52f6a5037214c8a69324bd833a0bb5452452aa48bd9f4c0bd270a200c153bafd",
+          "fit_rows": 1063325,
+          "kernel_seasons": [
+            2018,
+            2019,
+            2020,
+            2021,
+            2022
+          ],
+          "label_sha256": "488fa54e22e6b51fba133378cbea12c4f35a50506310606fdc15c21a94b5a9a7",
+          "total_weight": 649001.889000172
+        }
+      },
+      "k730_manifest_sha256": "3d7cd41a07f9dec8e125c97ad1f194d5795822214d9fc422e08ee7af249fdbe1",
+      "k730_peak_rss_mib": 2821.8,
+      "k730_seconds": 15.471,
+      "retry_excluded_games_by_season": {},
+      "retry_label_comparison": {},
+      "rows_per_half": [
+        532669,
+        533454
+      ],
+      "season_reliability": {
+        "2018": {
+          "defense": {
+            "pairs": 397,
+            "spearman_brown": 0.5938599000448428,
+            "split_half_r": 0.4223333792015329
+          },
+          "offense": {
+            "pairs": 398,
+            "spearman_brown": 0.6032970520163624,
+            "split_half_r": 0.4319437092098341
+          }
+        },
+        "2019": {
+          "defense": {
+            "pairs": 378,
+            "spearman_brown": 0.6785546557093759,
+            "split_half_r": 0.5134943027656104
+          },
+          "offense": {
+            "pairs": 380,
+            "spearman_brown": 0.6874594952891266,
+            "split_half_r": 0.5237624993832554
+          }
+        },
+        "2020": {
+          "defense": {
+            "pairs": 398,
+            "spearman_brown": 0.6603241718808839,
+            "split_half_r": 0.49289847440777423
+          },
+          "offense": {
+            "pairs": 400,
+            "spearman_brown": 0.7240264226842124,
+            "split_half_r": 0.5674305765855406
+          }
+        },
+        "2021": {
+          "defense": {
+            "pairs": 407,
+            "spearman_brown": 0.6261186896800316,
+            "split_half_r": 0.4557298254055239
+          },
+          "offense": {
+            "pairs": 410,
+            "spearman_brown": 0.6522992558352451,
+            "split_half_r": 0.4840089750336312
+          }
+        },
+        "2022": {
+          "defense": {
+            "pairs": 398,
+            "spearman_brown": 0.573969297093084,
+            "split_half_r": 0.402494347367884
+          },
+          "offense": {
+            "pairs": 400,
+            "spearman_brown": 0.6150788213716972,
+            "split_half_r": 0.44412550754758695
+          }
+        }
+      },
+      "split_half_peak_rss_mib": 2421.8,
+      "split_half_report_sha256": "64498c46bb48b62118bac0320cc21a33a52841058394c7aa6b3160580bdd1228",
+      "split_half_seconds": 11.306
+    }
+  },
+  "final_replay": {
+    "input_digest": "e1dd7ed323fafe90983c9cf65dea85124bc21068a70eb74b0b93ba1b41e21a4c",
+    "label_file_digests_match": {
+      "2004": true,
+      "2005": true,
+      "2006": true,
+      "2007": true,
+      "2008": true,
+      "2009": true,
+      "2010": true,
+      "2014": true,
+      "2015": true,
+      "2016": true,
+      "2018": true,
+      "2019": true,
+      "2020": true,
+      "2021": true,
+      "2022": true
+    },
+    "label_table_digests_match": {
+      "2004": true,
+      "2005": true,
+      "2006": true,
+      "2007": true,
+      "2008": true,
+      "2009": true,
+      "2010": true,
+      "2014": true,
+      "2015": true,
+      "2016": true,
+      "2018": true,
+      "2019": true,
+      "2020": true,
+      "2021": true,
+      "2022": true
+    },
+    "manifest_sha256": "23daa4ed51edd9f9933bfcacb69193dc19d36818a70bd88f0aa9d26bd6512714"
+  },
+  "fit_commit": "1f5a674686cb65a3f58019074a7f43ab28e1dcd0",
+  "origins": {
+    "2018": {
+      "arms": {
+        "conditional_16": {
+          "input_digest": "c15898da04478d08de2584bd9c12e84d69d994c681dae0bb16ec3e960f4099f5",
+          "labels": {
+            "2004": {
+              "file_sha256": "eb8e2d9215fc6993f8a1ffe83c2abc26908b24addab5ad44a3e483e7fddfc48b",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "0fb19f6c3c59574dbf2eaf12ecddd4a0ef8a8661196a51e6e95f39b1be38aaeb",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "47e502d71001918747df28d018bc38d1c599e622086b3da41b7c48536ca5ca36",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "7c50f342c6af5f462191c01886fe3b5a6be0869145e7568121d3282035c6e01b",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "6bb8c185c6784216434938a37c0e706b10838f546a32c365e58a7d6f4f952464",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "8148d6c49efb413b0ea85c2ac54dc176e35b4cca794ad3a637e6e096043306c5",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "5322de8feaee1de6279ae03ba5eaed4847376bb8159b0e6f1ce6600b0b6c1326",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "a1d6175e129c2b54bdd6a67c27d750b00bdf651514c1cdbde4c05ced2551da59",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "d6c32f71d37c8670a3e70786ed6ddd90c2d1510a6e940dcc7e49ddade25e3b89",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "91191fa43a27ccc5e8bc239ac5b4e311667279790ed63fb1d11e493a80c27a42",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "eb61027adf1991191c5119ea91fe3cca0aa1d36b09008862995df6276c8e3da4",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "04ba5a1d633bc8543ff9c0ab17a14f64c2ad45b6168abcfd0d1eb6be9a9fdf94",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "7f8b61e1b6074ae542d042a10d97f8fcbdbb39a6e87b532bbe9c05f0c0a87fcd",
+              "fit_rows": 835154,
+              "forward_support": true,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010,
+                2012
+              ],
+              "label_sha256": "579f3193f0f49e1d3ff0a9c023664489de4ce2dd2c0a2474920fd0bb0742d57f",
+              "players": 451,
+              "total_weight": 464464.41127505957
+            },
+            "2012": {
+              "file_sha256": "48400918c409bcb01c466f67fc484a816f06a08b176123a0b9779cb78d342a72",
+              "fit_rows": 620589,
+              "forward_support": true,
+              "kernel_seasons": [
+                2010,
+                2012,
+                2014
+              ],
+              "label_sha256": "fdbfdbe8c82d1c89eab62a6452df1d49d15c3a809a4b3682ec65239c5cb31a2b",
+              "players": 471,
+              "total_weight": 336760.20371565595
+            },
+            "2014": {
+              "file_sha256": "a80a14fa93ddd65424d07e1e26ee5271e38ab880596029d39d499edba6f6b294",
+              "fit_rows": 849587,
+              "forward_support": true,
+              "kernel_seasons": [
+                2012,
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "6f3a12dbf666f2cbf73007fac994c3102b1c34408fbdac93c6a8304e0bc81b5e",
+              "players": 491,
+              "total_weight": 486159.01117683784
+            },
+            "2015": {
+              "file_sha256": "ec48e393641c578addddd6c11a319fcc5f2ecaf37a70a814b9645196e2202f57",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "5663eced4e9e293bc5b77b7455e722c2c9acb81c902105ecb0ee7d7510287d7a",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "69af9362787d3eb489afeee281eb62f46ba9fd2fdd80d60ccddf5673be7981eb",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "8ce74506379293c0abfccf5044b076a19e29618c24f06341edaefc9af30cb9d3",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "57b02acc441308142ed5f44ad8ce7c09b06c9ec3ca84509866934864f846f3bd",
+              "fit_rows": 439564,
+              "forward_support": false,
+              "kernel_seasons": [
+                2016,
+                2018
+              ],
+              "label_sha256": "dcabf7c36e1a3b44922e53f5d076d61be5fb14bd014cc938a6bdfdfd6b566748",
+              "players": 529,
+              "total_weight": 289299.6880193482
+            }
+          },
+          "manifest_sha256": "cddd66cb974e111042a77967b7df5b72140a5ddd9dc022bd3050b2136ebe2b58",
+          "peak_rss_mib": 3079.1,
+          "rows": 2526355,
+          "seconds": 31.809
+        },
+        "expanded_15": {
+          "input_digest": "55cb8d3bfdd019f113048afb9019d383acde83ea91e135d12b0b44180c94e6c4",
+          "labels": {
+            "2004": {
+              "file_sha256": "0d4ed804a3a4e92d141e3108256995a0f1b8fa85214a5e1dfed60ab0cf126311",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "a64c23c06814ff30b7cf9a4e94f5bb849ad6f2a35b37443fd29a4c09fd2e39fe",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "42d2812d7b9a40f481f6db62d1511aed721b2bc802a6efea48c84ab7cee0c174",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "32d837be0563b039b096d5cf2e50753309f9be24f45ea2bb47b00c15059402e7",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "6c7f41ea8bc2735b1e2fa16c3ba02e41585a4ed221e5a667567dca62361cfe1e",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "158c5f1e5c6435253dceeb79a6b68c277dd2f811b50045eb92dcc2116d0a473a",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "b39ae459ab0a66100703a0c840ee058206b939f88697cd62d575f42ddf73ce91",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "ce87fd56df14bae17a62ef4c30c766862af02a12fa45e0374da5660542d8baf8",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "0fc405fe0c388631a9ce57ef567d1c5873b0977b60d46b903d1aca0265b06d0d",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "96932282d0fe912c17f8157e0297ad61fcf0c6f02026dba0ceb07576a2422548",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "a169a55c09f133e5913c90a564895e1e9bfa124d50028b6b0708deaa7716044a",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "9fe913bc9ca6d494bbd57ab889aaadb1897af5ee68bac520bc0b8dabf01a553e",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "7514530cd205b87771a91391d6ffb8086ef21ce79cb823e46f03bb41a6ca2d32",
+              "fit_rows": 629057,
+              "forward_support": false,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "5260642f8575c666dbda9cdc8f52c593d6fcfc61a86bea4cc4f6b69da0ffad1f",
+              "players": 451,
+              "total_weight": 397702.2088032679
+            },
+            "2014": {
+              "file_sha256": "62a09c33d6afc1a2d941e484c099e6a9d3d2d59b9ebc26a701041f57567cc4f7",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "2e7eb1b79ab5d734038b0823c7615a5fbd0e561721433288182d685fc6059631",
+              "players": 491,
+              "total_weight": 424199.567619929
+            },
+            "2015": {
+              "file_sha256": "7fd9d76240f93f5ab2567854954e097cd0c1249608b6102279e30e0cd97cc7c5",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "2cf51bcbc9616710a195b6b1ffdf0232f3eb534fbb0518d745ee1cc3d6cb46ec",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "16d66a34f493fe90066f356bf97dfe1c42e1261f89bc6480155acb9167d1740b",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "335c693a53cb386d9de906a408615c61cd31b4e05ee60f837aac2285459a868f",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "2c7bd848fd42120ae90bdec94d54942b5e9f40fe5d49e266c8854746e55b9592",
+              "fit_rows": 439564,
+              "forward_support": false,
+              "kernel_seasons": [
+                2016,
+                2018
+              ],
+              "label_sha256": "ccd3eb406dfb78a457af67be5fe751f78f3ec736b1c8dffc69fb37251884b0b7",
+              "players": 529,
+              "total_weight": 289299.6880193482
+            }
+          },
+          "manifest_sha256": "387c2bf6f0f59e1a2ca250c173db583d4da219bbc4be1d5d9d57dda9410100de",
+          "peak_rss_mib": 2884.0,
+          "rows": 2319627,
+          "seconds": 28.686
+        },
+        "matched_10": {
+          "input_digest": "90336b9b933304843cf2241fdcdeeb26bf81618f2a9a8d1f588cb5b6844add45",
+          "labels": {
+            "2005": {
+              "file_sha256": "18a5e89a56ba54da7d48be97b95c2f41870ee998e3ee944f31792406b5ad0872",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "56030e38db3c32e13e5fcbc95aaf85cc130947c8d94a890bbe6428d1f29f9de3",
+              "players": 457,
+              "total_weight": 409356.8512865284
+            },
+            "2006": {
+              "file_sha256": "08b348b89e1ae998449e17d42583cd2045c524677a5347dfc11e61f7e27ccef2",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "619d84306fad7fd49504ef37f9388a54075280790163696fa158d4a062ffc0fa",
+              "players": 458,
+              "total_weight": 464904.40831053536
+            },
+            "2007": {
+              "file_sha256": "18562c65c09248f42f62d395d65c272c6b686f991e3ece0452df812b233fc0d4",
+              "fit_rows": 620565,
+              "forward_support": false,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "a6da0ff002be48c192fc773409b2e759c4171e3d935c9cb7fc80d652e2812269",
+              "players": 451,
+              "total_weight": 394466.4244836636
+            },
+            "2015": {
+              "file_sha256": "ffdf5b53da95f765d457d637c9901be16949ffc521c284ef861dfe1583063ddd",
+              "fit_rows": 430970,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016
+              ],
+              "label_sha256": "c7aad4c7f21b76cd429f44f42a10dce7805324606d323e0413c6f885e6957d1c",
+              "players": 478,
+              "total_weight": 358242.02532648086
+            },
+            "2016": {
+              "file_sha256": "4731ab210ed2ae1c6134ffcb1bc551850c29cabfd4f957e70377d3d01a965104",
+              "fit_rows": 654490,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "28bcbc662eed04c76f402290d70bc815916e929e345cc6883245a183c86ff90f",
+              "players": 486,
+              "total_weight": 418636.1243067337
+            },
+            "2018": {
+              "file_sha256": "7eb23f918650efded9e7dfa8d4bbd78283f83e44e036b95850757bfbaa70e687",
+              "fit_rows": 439564,
+              "forward_support": false,
+              "kernel_seasons": [
+                2016,
+                2018
+              ],
+              "label_sha256": "713c31b50c4702e9da43564083e3485bc5024431ca04ba68eef3f3b7f40aefa1",
+              "players": 529,
+              "total_weight": 289299.6880193482
+            }
+          },
+          "manifest_sha256": "e27fe5e5aa17c6a133ef8b6fb76a8636e92521848dcd52e8e542173a3ab67ff7",
+          "peak_rss_mib": 2611.6,
+          "rows": 1275216,
+          "seconds": 13.159
+        },
+        "matched_5": {
+          "input_digest": "cf0e93911081bd2f4944657c01424fd3caadbba12424401cedae6fe6176bf1bc",
+          "labels": {
+            "2018": {
+              "file_sha256": "c1db7df684e6b9a1bddad8d314a178e152d4623092b455c9d0411b990708d75c",
+              "fit_rows": 223681,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018
+              ],
+              "label_sha256": "2ec4d1534519649bc628294cfcb74fd8cd74f49642396fd6d2e520f7f5754598",
+              "players": 529,
+              "total_weight": 223681.0
+            }
+          },
+          "manifest_sha256": "56ad28ff1a3407d3e569bdda8d2d0d44bdc00978c1f700872d06bed334fd91c4",
+          "peak_rss_mib": 774.7,
+          "rows": 223681,
+          "seconds": 1.892
+        }
+      },
+      "common_latest_kernel_seasons": [
+        2016,
+        2018
+      ],
+      "equal_latest_kernel_pairs": [
+        [
+          "matched_10",
+          "expanded_15"
+        ],
+        [
+          "matched_10",
+          "conditional_16"
+        ],
+        [
+          "expanded_15",
+          "conditional_16"
+        ]
+      ],
+      "fit_audit_sha256": "670c65cded32c549a8dcc980d084b59e22cf92d4698a32c98c0a105947b716f8",
+      "score": {
+        "cold_defense_slots": 120575,
+        "cold_offense_slots": 121250,
+        "common_players": 447,
+        "evaluation": 2019,
+        "fit_audit_sha256": "670c65cded32c549a8dcc980d084b59e22cf92d4698a32c98c0a105947b716f8",
+        "forecast_receipt_sha256": "e875c052257e5882099807d310ee2cd83c4766705eab473bfde08b0a3ffbad6b",
+        "games": 1123,
+        "outcome_sha256": "718cdbd436e705e249fc57525d6eaf1dba8ab1ed647ef90ec17ae28c9e7d7dce",
+        "paired": {
+          "conditional_16_minus_expanded_15": {
+            "mae": {
+              "delta": 0.0,
+              "interval_95": [
+                0.0,
+                0.0
+              ]
+            },
+            "rmse": {
+              "delta": 0.0,
+              "interval_95": [
+                0.0,
+                0.0
+              ]
+            }
+          },
+          "expanded_15_minus_matched_10": {
+            "mae": {
+              "delta": 2.842170943040401e-14,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                2.842170943040401e-14
+              ]
+            },
+            "rmse": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            }
+          },
+          "matched_10_minus_matched_5": {
+            "mae": {
+              "delta": -0.016420815287830237,
+              "interval_95": [
+                -0.022220425320335125,
+                -0.010471433498650743
+              ]
+            },
+            "rmse": {
+              "delta": -0.008928488033902227,
+              "interval_95": [
+                -0.014096901844057897,
+                -0.0031954957769283272
+              ]
+            }
+          }
+        },
+        "predictions_sha256": "ec46ff6fe4223c3d9a8a51bd027986a61226874d1f9ce9da0cf0995eeeb4e9fe",
+        "rows": 195124,
+        "score_sha256": "9919b8c4e6c3b0532b6fffee915e9e59443d7665d1df8b13d913d6e5db23d5cc"
+      }
+    },
+    "2019": {
+      "arms": {
+        "conditional_16": {
+          "input_digest": "38536c110e40ef2298bb5cc4b5f9c72bb4f2c1241ca7e26044cf45ea4aa07817",
+          "labels": {
+            "2004": {
+              "file_sha256": "ad833bb79af21bd462e38bbbde2a084965c7c07ecf77889d4053c7c48132adaf",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "3be3c7a59e6e5e3133ec329b5fd2a7675239c5884a07981db08261db67809891",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "2e1df7e019f9c80e9cde03f9cd7f82a642d30ac176bd61c6991819bb37fb009b",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "c38cc68c08c7709d9c0c0a14178cb43712cdd066640516d52828c4f6b854d07b",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "adf9486450e127347d0cff07d7bc194cb7bc0e1ce21507d54f3eddf2a8151b9f",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "4671587dfc77a694c8cc6a8614da6f9ecd104184064febc15b747850ec7e015e",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "b806857020eb6513051eaf6b40172ecbe14babf5333b7de1f0b045c338888e76",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "1d58ca40d1b7c5a5a4d9ebb633af6249eadd1694682ebd148207869e9d952577",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "6b970026bd49f80f78a8c52e6fe1f603a903586039d58dbd0ca7bf394e54fab8",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "69eca5f03962e3427a606ff7646e5d46e86d7272686cf9aa94e5da1914d9d54b",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "231309b6121560a133a54f51549d9d25a218ecebec2f783703f7263cb2f0dbbf",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "540475b9db2facd8ae3e59f4adff6e22da3cf97abc6a61c346078e628aceb8dc",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "cc6727fb781006bc760be993530aaa53f0f9d9bc9e01a34ec7f375209577ca45",
+              "fit_rows": 835154,
+              "forward_support": true,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010,
+                2012
+              ],
+              "label_sha256": "ee665e87fcbed4b57746bcc711e34723988cfda6496e554b2280522532cd4396",
+              "players": 451,
+              "total_weight": 464464.41127505957
+            },
+            "2012": {
+              "file_sha256": "8616063785931eb86837262fba396202040d61ec1e8c22bf52286bf5ecc8306b",
+              "fit_rows": 620589,
+              "forward_support": true,
+              "kernel_seasons": [
+                2010,
+                2012,
+                2014
+              ],
+              "label_sha256": "977bee5384ab13de5bc004e432e9f8b4a5feedf963566476401eb6623959b731",
+              "players": 471,
+              "total_weight": 336760.20371565595
+            },
+            "2014": {
+              "file_sha256": "f3f8fbac20355adf7722de697379ab6fe5be85514eeb1a79b6427dc86f5a61c6",
+              "fit_rows": 849587,
+              "forward_support": true,
+              "kernel_seasons": [
+                2012,
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "a7d182a78f5265908719f8e2d4fe659f134ce599c1ca1b676f88e9e6eff959d4",
+              "players": 491,
+              "total_weight": 486159.01117683784
+            },
+            "2015": {
+              "file_sha256": "ee3451e3e0bc6359f52dd405c0891e3993247604c343d6df956c55428b9532c4",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "726ec7a5a6f2aa9b96dcf6d9567f101ffd3c403f06480ca4213c03861648068f",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "e85bda5df5d68c4864818aab43d77660da3416eef8e7831d52cbf410243a79c7",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "d8d262da4418dba455969231d9d2d586f9b4e91ff24737d7055744cc3b01e4f4",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "9f2f3c3038484061b20a2ca64b7b2a74a135b15cfe196d83acbb36c2f71274c4",
+              "fit_rows": 634688,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019
+              ],
+              "label_sha256": "ecfeb1c082a7ccf9d222cf9814beab1263a81d15b1bf5e2fdd798445f8809037",
+              "players": 529,
+              "total_weight": 416100.3615910363
+            },
+            "2019": {
+              "file_sha256": "7b326ab6ad7fd0a2654783ce63e8fa00d7f4e1fb9a495271a47aa56f287e294b",
+              "fit_rows": 418805,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018,
+                2019
+              ],
+              "label_sha256": "e4fed0f41b394896ec5e5c542f9f4e85f303a75a1cb17873dc1a191adb9b54ec",
+              "players": 530,
+              "total_weight": 328262.8511180137
+            }
+          },
+          "manifest_sha256": "d9f06bfa78409ff1515d4f453b1dbc14fb4917120900fd63b5233e1bf8d52529",
+          "peak_rss_mib": 2989.2,
+          "rows": 2721479,
+          "seconds": 33.722
+        },
+        "expanded_15": {
+          "input_digest": "6cd78806bad55a28e29444cfd71a2d6ea6e4fb7a5da8b3e98368606e368cbf52",
+          "labels": {
+            "2004": {
+              "file_sha256": "60a79e161759d28cd35bc04e6023452c6307c1fafb1a9ee66b0e1b3204396fb9",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "7756819fad97686ba4bc3c94dca9eeec58495ffe85d24a546ac4d625cc00c0d0",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "dc44ff93c3396dd526c79487ca5097a8703801f9c9ddf0c9b74dd00175ac9ba6",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "e2bbc8493351984198ede79bde83690985184c6b004ad8e369fff82f9a5a0fc3",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "2bf63af5008645000578eb686cfd3c4d53de0d692955de219be60f3b1c4ae4a9",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "20c9234857e0168e3a62aa34491040bfc7d9fd52df691fd4f3bdd977151a3ba8",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "c01a59f594948ee4bce3bf44caaacbce9a4547c9a1bd84c8e63424ce1c185c4a",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "dc68e499dd556a32def80b69379a7032eaf2379e7769625704cd661eb3071a69",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "ff32ac09973b32f75ab4967d0126198ac26e8bb29d54eb137f9f00203ebb3d04",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "0d0234a8d3d065f624f8a148ef202cb5271737528d2ce13047a689be06136c95",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "839940ae83296f69bfea38721972812987cc81705911fbecd00a409c7c95073c",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "6b11a2de1cf008ee5b93b318f87c3c91ec5fdeb3129d8c7a65b088346a3ee61d",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "cf33d0d9e7f8b3d30ac127c9cae709f226889c40676a27c8823950a85cdabcdb",
+              "fit_rows": 629057,
+              "forward_support": false,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "187d839ea6c33b46bdb61aff1221cca75c81e596c1eb178fa901629ed4885747",
+              "players": 451,
+              "total_weight": 397702.2088032679
+            },
+            "2014": {
+              "file_sha256": "3a2e21377b60f318ff167dec5c81932f628a8a304033a521d28db20caca4585b",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "39f75a1907bb149e65d838031aa0b61f08b7120054af2a46cec3fd3905935b26",
+              "players": 491,
+              "total_weight": 424199.567619929
+            },
+            "2015": {
+              "file_sha256": "5fb1cde3881464b7338407273d3f9b326b865fb2315501f1e686647307950ea4",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "525a21db8a5900ef5b9ca56dd750912742a6553108c8826ac0b0a97afe2fcbeb",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "3298cd46a1afaa189af862f47d8f2780ef51bc83de3c85af2edc64068d96e8b4",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "da2fd4b9ab2eaf2f5a3c808053ba97dfdec46a7d61b3fe011e88ca671c66c2c9",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "a4edb2ce7a48eb3633bd90e6c03b2024fcfc026c87c4af505e27979b8cd5c001",
+              "fit_rows": 634688,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019
+              ],
+              "label_sha256": "ee69021f4862c320dcc282ec1f8edb491c63a4cead86b33bc092931b6dfc6524",
+              "players": 529,
+              "total_weight": 416100.3615910363
+            },
+            "2019": {
+              "file_sha256": "603d4ee22740f1553b18482d9abfaddf20c44ad77abcd41ad0075166685eb16e",
+              "fit_rows": 418805,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018,
+                2019
+              ],
+              "label_sha256": "984935fd5d1bfda79d21c1a42e48e0073ba16d4558114b625ba7b128cf5a752a",
+              "players": 530,
+              "total_weight": 328262.8511180137
+            }
+          },
+          "manifest_sha256": "b82f8a7c9b0c5837359633cc3be0cc93bfdfd2177e96e650d57f34c6addee2ad",
+          "peak_rss_mib": 3377.6,
+          "rows": 2514751,
+          "seconds": 29.941
+        },
+        "matched_10": {
+          "input_digest": "93494ddf90cdc343cc640820920101f6e39df3be6dc709d792dc4497b23adb35",
+          "labels": {
+            "2005": {
+              "file_sha256": "cf24cf6b231975da6f641f23f37b6ba07b6f8a4fe43f0a96c66ee822edc35e5a",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "1cb8d2266eb0537405f60480cab395b63289d2f51d23a60c79b6df861e6c47cf",
+              "players": 457,
+              "total_weight": 409356.8512865284
+            },
+            "2006": {
+              "file_sha256": "de64fe548bd78f0b2c64f4ab0fb46aa6cc4961c12c062692e83dd263a0732b90",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "187373f8a59f16330a20193e2c993ec60a3864a78b864d8056e559e6d4934f80",
+              "players": 458,
+              "total_weight": 464904.40831053536
+            },
+            "2007": {
+              "file_sha256": "5da6cf14a674d3ae54b4654b9a87f9a27503ca71a609f2e33dc49fd72146e6c5",
+              "fit_rows": 620565,
+              "forward_support": false,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "00e46c93c7e4fa4ee582d2201b1ba98c27adc93af2ec65783000036200a646fc",
+              "players": 451,
+              "total_weight": 394466.4244836636
+            },
+            "2015": {
+              "file_sha256": "7c8156e77d38b1c755b656fedcc28e27209bdba2e6eddd911288bf4e40669318",
+              "fit_rows": 430970,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016
+              ],
+              "label_sha256": "900023ff8177aa0763344dc7620db293b027d03525593534bf54a6eed9d6b4dd",
+              "players": 478,
+              "total_weight": 358242.02532648086
+            },
+            "2016": {
+              "file_sha256": "4c73cba300dbe5d4dbb498dbbc61ae434937f0f6b39564e85e37dbb9cd197338",
+              "fit_rows": 654490,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "320c14f69d9582a93c4925ec796006bd6f216e060ab422283762f59dd656e947",
+              "players": 486,
+              "total_weight": 418636.1243067337
+            },
+            "2018": {
+              "file_sha256": "a273746bb698f212b9509116dc64c200684c2a052569887cf11d0f655bdf6141",
+              "fit_rows": 634688,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019
+              ],
+              "label_sha256": "97e20717bae3862610c307ec2fb52bbb9c2a3448bae875ca38f3579261397971",
+              "players": 529,
+              "total_weight": 416100.3615910363
+            },
+            "2019": {
+              "file_sha256": "fc8b9245c676992c16bc386bf9e0e71aeca83fe92f16c37317bdeb3902e8860c",
+              "fit_rows": 418805,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018,
+                2019
+              ],
+              "label_sha256": "0cd5be3bb39ded2379e092ac1d86ab334db9715cee5456cc0f8a541d9f64b865",
+              "players": 530,
+              "total_weight": 328262.8511180137
+            }
+          },
+          "manifest_sha256": "375b41b06f58cc901dd8fac64f0424440366f7f263ecc791e88c1e258ed14655",
+          "peak_rss_mib": 2561.7,
+          "rows": 1470340,
+          "seconds": 14.608
+        },
+        "matched_5": {
+          "input_digest": "61d86206b0d8ca9c7da804ea0bc9822e83ddbe812537a89f248e69abebd91f2b",
+          "labels": {
+            "2018": {
+              "file_sha256": "4c5f2809347ffc6f1e518999ac92cd34b70a9d1520f3edc917ad7e14a5f118b6",
+              "fit_rows": 418805,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019
+              ],
+              "label_sha256": "c46edd7d437fea0f58abe2e834f565b3f9fe92e581ff33dd0ff9828cdd891680",
+              "players": 529,
+              "total_weight": 350481.6735716881
+            },
+            "2019": {
+              "file_sha256": "72e017639422969986e30b7a04e52b956a6eec5c0d3dceaf9af676ce5dc5ceee",
+              "fit_rows": 418805,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018,
+                2019
+              ],
+              "label_sha256": "b1089591d66656bb35b73dc3f39d06ddddbc3a6119e99a9830cf3199b23c2392",
+              "players": 530,
+              "total_weight": 328262.8511180137
+            }
+          },
+          "manifest_sha256": "d2bb78b3d513fe90f47ad8f3a0e5f14eaf4c8ef20cb3eda1adb60005a1611f4e",
+          "peak_rss_mib": 1231.7,
+          "rows": 418805,
+          "seconds": 3.75
+        }
+      },
+      "common_latest_kernel_seasons": [
+        2018,
+        2019
+      ],
+      "equal_latest_kernel_pairs": [
+        [
+          "matched_5",
+          "matched_10"
+        ],
+        [
+          "matched_5",
+          "expanded_15"
+        ],
+        [
+          "matched_5",
+          "conditional_16"
+        ],
+        [
+          "matched_10",
+          "expanded_15"
+        ],
+        [
+          "matched_10",
+          "conditional_16"
+        ],
+        [
+          "expanded_15",
+          "conditional_16"
+        ]
+      ],
+      "fit_audit_sha256": "bcbcc90be8324d628a3bfdaa6eaeb106d59d5c0f133b812d180b3ed053ef9cba",
+      "score": {
+        "cold_defense_slots": 138070,
+        "cold_offense_slots": 138118,
+        "common_players": 436,
+        "evaluation": 2020,
+        "fit_audit_sha256": "bcbcc90be8324d628a3bfdaa6eaeb106d59d5c0f133b812d180b3ed053ef9cba",
+        "forecast_receipt_sha256": "26efd8054c6549d83f095db247dbebdcaff9d003051110ad29d22391af28462c",
+        "games": 1157,
+        "outcome_sha256": "7a49fb3273c7e53f861e4b747ad12af2f59080bd1811ae31a3fdd5f14843da4b",
+        "paired": {
+          "conditional_16_minus_expanded_15": {
+            "mae": {
+              "delta": 0.0,
+              "interval_95": [
+                0.0,
+                0.0
+              ]
+            },
+            "rmse": {
+              "delta": 0.0,
+              "interval_95": [
+                0.0,
+                1.4210854715202004e-14
+              ]
+            }
+          },
+          "expanded_15_minus_matched_10": {
+            "mae": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            },
+            "rmse": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            }
+          },
+          "matched_10_minus_matched_5": {
+            "mae": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            },
+            "rmse": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            }
+          }
+        },
+        "predictions_sha256": "d6914f420b32e6cb66c4374fe205945b8264c8e682c177cd5afa47306c9da637",
+        "rows": 200249,
+        "score_sha256": "9977843e7c73736e695881fc5d243a1997f530ef93449ad9a414cbfb09edb15e"
+      }
+    },
+    "2020": {
+      "arms": {
+        "conditional_16": {
+          "input_digest": "630bf1659b940ca5bb40fd4a0eaaa94b2fa3e02f72b6bfb3f909aa53a880fd25",
+          "labels": {
+            "2004": {
+              "file_sha256": "d6f4c425427b456ae0c7d485d5fc93a507d5a54bf8f825850b81e8d105578c7a",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "2c198b0068b677eb79851cce0de442c9eded10873f17a0acf39688a28beaea5e",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "8b4227db4c0fc2213edffc17138595391a4b0a96f1b793cc2753cc0aa540eaae",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "f2e0af2be49fdb08e858727371e22b1d2d7bcdcf18eb6c5b9711185543d8719f",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "a6e138d2373277180348dce7bb826d88b1753525a8c4632d179099b6a8fd68fe",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "435147ae12e2c04cdd270f389d0059ba96fdd5e765fa93e4abc37ed1cc8aa373",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "d004ef826b6bebc8069f4b04a469fe63ce0f80e4ac780e631272eb00ca1c5026",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "94ac7c7212d1e64f445e2886699eced5211663f0edfd02fad64e0d2d5352fd29",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "1f0d8e497fdb7d81a1bce5bb679ccf12bf130836e88ccfd39420717b1f8b8c3a",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "9a713bcf4ea2ab7aa56af9ec0476de5ffc81185c2b33021ec96c2a3db67fca2a",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "58416cc2abb2092e6e18306248b4c2ca6acbb882f1e042bd2c9cbef51abd8700",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "b9d98fe0eca3058cd32e16dac4b065759c730320a7dc77d9d4fbca5f81b777ce",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "2b459c54798c10dbaf1773448f1fa1cfa3b4ea2d3e9db3135d36e29b6207eb15",
+              "fit_rows": 835154,
+              "forward_support": true,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010,
+                2012
+              ],
+              "label_sha256": "78f13519011507450770c838ebc1bb6ee4b9ade9437cb1da036feea224f163e1",
+              "players": 451,
+              "total_weight": 464464.41127505957
+            },
+            "2012": {
+              "file_sha256": "0b250294cace0c51ba09b8b7f9193e43dd9b0aabc5b001f107599391e59ea0fb",
+              "fit_rows": 620589,
+              "forward_support": true,
+              "kernel_seasons": [
+                2010,
+                2012,
+                2014
+              ],
+              "label_sha256": "b3b5f9afb4440603e27f979ea4b04e5d0a69b3f74491162f65e8aec143ece922",
+              "players": 471,
+              "total_weight": 336760.20371565595
+            },
+            "2014": {
+              "file_sha256": "4fdf4ce7eb51e767124a4165ea0f4c0f81d924c23ce20c036fe9fce77d3ae03e",
+              "fit_rows": 849587,
+              "forward_support": true,
+              "kernel_seasons": [
+                2012,
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "7b7b96652bc7c3bbc285072ff13b1c09f6a882a4840bc303757be7486658ce82",
+              "players": 491,
+              "total_weight": 486159.01117683784
+            },
+            "2015": {
+              "file_sha256": "48c95aa33dc4ceeaad3efd46acef686452bc66cf4256bf984d143734716d2661",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "d71b062dea9d47380b5123d1561b17548c9adf39c063961e4bf22c7aa07a12a8",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "e9d159ef27f53ed8f131a5b0814b0f03e96a239a5c924ca5af9aad2693a95334",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "4f57bae3b2e2c5cb76cc258b4f3c9a348b37ff82e008234909702508e1b17d9d",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "e9f4306171c854596d4c833f461ed649824c4851ff0fa4143521a80147232d25",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "4f58a9c6a515b7fbaaf959a4d74c75178e069aa738e5c1842c3f8cf0ca9e73cb",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "e73a2bdac2e9b12e0d4c052523b7c2806db4cc6dcd991e6a2d270929f673463f",
+              "fit_rows": 619054,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "8dc96acab68b81bb9e71effc0ed64265d57a46edff371558d5d22333130d2104",
+              "players": 530,
+              "total_weight": 478465.0332795583
+            },
+            "2020": {
+              "file_sha256": "01eb7010cde6236a17241b96f6be10f4805a6c700e11f957b368937b906b319c",
+              "fit_rows": 537247,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "e79e053cc1711b7c2cce83e12588a7c6e651735a5a75e62d8a2c69eaf236a073",
+              "players": 540,
+              "total_weight": 347480.1082322631
+            }
+          },
+          "manifest_sha256": "bbdf9d101752a61225216e4979fe5e8b0f576a76703e8ad72da599fd2fcea05b",
+          "peak_rss_mib": 3415.4,
+          "rows": 2921728,
+          "seconds": 35.836
+        },
+        "expanded_15": {
+          "input_digest": "3e0369b2bd31f464bec2f69084b73805a9e1786325b62e6d16225d46eed7920d",
+          "labels": {
+            "2004": {
+              "file_sha256": "c1c52231f0297634ccd1e54c69b662a46ea0a92cf9adcb6e564176c5df8cbd01",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "219d092be7a917ff0a203a92ddd9d4df8908fac90fe34af31b2f2fd3a70052fb",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "dbe2c1f243d43be6be1e882ac9a70ca672dc03ab45a9e228cd7cc38b5f0cdbb6",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "525f5609d613e2593c3ad17d06de3a2df75f295bd01644654a5500a424f64848",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "0898dc7613969356ad73e355716187b94cfe507ca967bb59362f56a43f502207",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "f7bb0f0aec3fb0743adaf25de51bc100dce7a85489d0845f6ebb2836bdb4cb7e",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "37223d61d3ded4b2d8ab519a1ca52eb43298f9aad4d5a15ccdc20f50098e9e2d",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "5d4ac8106f0dda59a0fd7e3e3608fecbb8a907ad3fe29ca7ea8de6b0dde3d7eb",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "b280e4c95ce24d8ab423064dc3459466f637370df39ba558a100892a541dc8d7",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "c0615fa424665b3f5d750eee79a1225842a2a8717314211d77c7a5d4c37fa614",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "98a47afee1258c8c775011c4aa9933c918b4ce26931ea3da9823ef538aebcde6",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "e8f43ebd749099ce33fea3807fe85567145d82bdd56b75f4cbcbe432c79d404e",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "39ee6c490220b9ef2dcf162efad2a8eeebd939c64a152ce654bafada9c229cee",
+              "fit_rows": 629057,
+              "forward_support": false,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "d376c5c5a45f022d7ffe4510aee0647162d74def6af69687a825459ae32055df",
+              "players": 451,
+              "total_weight": 397702.2088032679
+            },
+            "2014": {
+              "file_sha256": "cf843d613a6d339c5dae30f5968ba7bf29cb4862b80e1360487f004cf16ace6b",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "1ffacd1a84bf182f96e2eca4424b67808540e84cca2f6a70c1ae17a24721bef1",
+              "players": 491,
+              "total_weight": 424199.567619929
+            },
+            "2015": {
+              "file_sha256": "d71f0a9a5fc2b8f067b63fc4bcdcc4963537d2cb04c18f3282b920584e56d989",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "be77ba4518c85a43dd276a3912aa6083d0e10e58356bdde4c5d61f968c08e6e7",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "59638a989b85e526e8af32f691da15b1e211bc6ddb602c9bc608cccb1b55c5b9",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "7ae5d5c3c7b4a0bb482b4798242c6a48864fa20a59e25948eba90b635db2d22f",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "eac7b7de1214b874ff7e7cda43447258a5cdd1beb031d9a9f786cf8a0384d5e6",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "b835c9fdee5b3ec6b827677201afe6528fc87693894611003fba7cf2f355c1cc",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "f0bd6c3968f5d5b061810f7bf2461edc03b27583b8d7c119b265414a1d009996",
+              "fit_rows": 619054,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "b3fe6ce756da3578f4fc02e1eb3c9ab7d4173bf7c7ed3207e2964982654139af",
+              "players": 530,
+              "total_weight": 478465.0332795583
+            },
+            "2020": {
+              "file_sha256": "58a063d567c1d13605190d434ca2adacd7abe9ff7997f2403b0f37e757821db4",
+              "fit_rows": 537247,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "84480a668627be1f7abc2df041a3f7ce974cf6e8d3cf91ded5432f630614143c",
+              "players": 540,
+              "total_weight": 347480.1082322631
+            }
+          },
+          "manifest_sha256": "eaa57b9d2f2a1ebe1bb72a2c9a930b558f57225ded7879ae08321563d7063de8",
+          "peak_rss_mib": 3120.6,
+          "rows": 2715000,
+          "seconds": 33.34
+        },
+        "matched_10": {
+          "input_digest": "a001374d175bcb7d545564b7f2a23850f047a2dc595f6a7e73c526b385db69cb",
+          "labels": {
+            "2005": {
+              "file_sha256": "b66df658f37aeba789b8b8fa3d0a814236a349542604ba0f39721fbe63e064ad",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "dab8b62b416e6833e48aee92611d3fac9b75a3744c429d542a456038e077bb8a",
+              "players": 457,
+              "total_weight": 409356.8512865284
+            },
+            "2006": {
+              "file_sha256": "15e6c855c57af66dd6a707ed4920107afd6142ead56c47a5d8b11014dfa1a788",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "79368afb6cdeef72a3f72a2f9c506f7862e4cefd2afb548d8a64403882861221",
+              "players": 458,
+              "total_weight": 464904.40831053536
+            },
+            "2007": {
+              "file_sha256": "ce46236e72e15488fce341dd059c07e0d3442cbf50a60fe7e4538b6112aefb3c",
+              "fit_rows": 620565,
+              "forward_support": false,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "c45a063147f64158082576bcd0bd799af0178aba28eb403000ac7e290769e445",
+              "players": 451,
+              "total_weight": 394466.4244836636
+            },
+            "2015": {
+              "file_sha256": "f55afc4d408d78ee96b70c87898d270629e7d32fd47f171ef16d6cdfa534e0cb",
+              "fit_rows": 430970,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016
+              ],
+              "label_sha256": "ec2c76d59090da9b9c56e3f71e2ed3b45cfa25f0a4d45f9f1ddef33140b2f26e",
+              "players": 478,
+              "total_weight": 358242.02532648086
+            },
+            "2016": {
+              "file_sha256": "af5c19740766ae721b9db629782eea542b8ba323440bc31f98dba24126eceac8",
+              "fit_rows": 654490,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "671ba30e0710f0641782d45e7f6042a13f67157f87ed1dc2ff2da8b7bb5b6820",
+              "players": 486,
+              "total_weight": 418636.1243067337
+            },
+            "2018": {
+              "file_sha256": "eb5d9277636b3dbb860bd3091b453b6ea1f2205966545d12b71fc1257bc9aed2",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "3129a39b5e8f131dd3a60ae3d8493f2a5c255ba842092d56e7909cd3e739ae3d",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "b6a390b36b0bc822f2b04178c59d127416ca1ec74d55ee4aab03d8e91b22c7ab",
+              "fit_rows": 619054,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "d871f3a118ad1f67569166931e0e53e915a649f01c24d35d34acde14cdb30a27",
+              "players": 530,
+              "total_weight": 478465.0332795583
+            },
+            "2020": {
+              "file_sha256": "0b86ad1285ab4689d29bf970cb8681f1f203149c830892d9657e2e2337256c86",
+              "fit_rows": 537247,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "019ec55cc13ddfb084d08f3bcc42b7addd74c32b5b8a0654bdde644f5a8ea103",
+              "players": 540,
+              "total_weight": 347480.1082322631
+            }
+          },
+          "manifest_sha256": "481d9b000cc33342f484aedffad230315ec4899426d0e7a13f77814b541169c7",
+          "peak_rss_mib": 2767.7,
+          "rows": 1670589,
+          "seconds": 17.672
+        },
+        "matched_5": {
+          "input_digest": "9a0e86278bdfe22b7d8b6787cd213afabea59630262b1c09db3776f3ab205cd9",
+          "labels": {
+            "2018": {
+              "file_sha256": "096e071578be9a1b4a4b5c9377a25ee2dc053a4b453fdd10b65db6bedddd7949",
+              "fit_rows": 614109,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "aa3384e46db9cca2616cbbecc04378ba8b91592d74902317916d3ccd641f9687",
+              "players": 529,
+              "total_weight": 408959.9370590622
+            },
+            "2019": {
+              "file_sha256": "f403ead0ae918713fb0bfde180dd5d445c42b578c997293dbd5ecd9163206e4f",
+              "fit_rows": 619054,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "9ceaa2c16aa8c4509ed0ca8b912bd77c50989d805e04167d09c5861d2718e8ac",
+              "players": 530,
+              "total_weight": 478465.0332795583
+            },
+            "2020": {
+              "file_sha256": "8b7c9d2fa0aab44d3f2f00ef2bb12fb6b160081230d715125076eff7fbec1990",
+              "fit_rows": 537247,
+              "forward_support": false,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "237d8a0482205e5ab1a1c18b797e3a70414e2fad62a73ab2556da5122e16b9bd",
+              "players": 540,
+              "total_weight": 347480.1082322631
+            }
+          },
+          "manifest_sha256": "f925388ca15087cc7709d776736954cfdf8f8c7af236b98d0dfd422c77e8ff06",
+          "peak_rss_mib": 2094.0,
+          "rows": 619054,
+          "seconds": 6.136
+        }
+      },
+      "common_latest_kernel_seasons": [
+        2018,
+        2019,
+        2020
+      ],
+      "equal_latest_kernel_pairs": [
+        [
+          "matched_5",
+          "matched_10"
+        ],
+        [
+          "matched_5",
+          "expanded_15"
+        ],
+        [
+          "matched_5",
+          "conditional_16"
+        ],
+        [
+          "matched_10",
+          "expanded_15"
+        ],
+        [
+          "matched_10",
+          "conditional_16"
+        ],
+        [
+          "expanded_15",
+          "conditional_16"
+        ]
+      ],
+      "fit_audit_sha256": "dfd5e59f0b5c35d38940529829321e89f3caed27a5964290d58e7af33f1e28db",
+      "score": {
+        "cold_defense_slots": 137160,
+        "cold_offense_slots": 137231,
+        "common_players": 459,
+        "evaluation": 2021,
+        "fit_audit_sha256": "dfd5e59f0b5c35d38940529829321e89f3caed27a5964290d58e7af33f1e28db",
+        "forecast_receipt_sha256": "766a2d23fdf7942b2fce2c763ae43282d130a2d63520fde63fa9a3f7cb398f0c",
+        "games": 1306,
+        "outcome_sha256": "0b3a077dea914dee0de8d0689a31680f5093fb7749c4500bd9f53681267a9330",
+        "paired": {
+          "conditional_16_minus_expanded_15": {
+            "mae": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            },
+            "rmse": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            }
+          },
+          "expanded_15_minus_matched_10": {
+            "mae": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            },
+            "rmse": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            }
+          },
+          "matched_10_minus_matched_5": {
+            "mae": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            },
+            "rmse": {
+              "delta": 0.0,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                1.4210854715202004e-14
+              ]
+            }
+          }
+        },
+        "predictions_sha256": "6f5124972a57c5359a7c26b11412aa4e9bb28cf2a70484941b6ade39b6658475",
+        "rows": 223032,
+        "score_sha256": "65abb65ba965415ea73664d021ee6dadef1d24f5540a0f4b73798c3ce6e0f5dd"
+      }
+    },
+    "2021": {
+      "arms": {
+        "conditional_16": {
+          "input_digest": "b600fb9aebab0098f21f22ad72ecc8a969eb092dfa3e3c7bdb8c3394e5b46035",
+          "labels": {
+            "2004": {
+              "file_sha256": "230a37f0a7eb9bd14904e7d929f4d207f898c8268d0ab9ddf884e6b88f86ff24",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "60eab2aebf7c882e7f3daed543e91602ac70c309c079d8352fa06596801406b6",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "ba3f633062b8fac40cbbc8f16ea189eb0c33fc76b5c7e556ba622797345962c3",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "f0e7a2d73e9735f50555013da6006c1ca9a7d894a6bb74fb5b0a2f17ada69a97",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "f98b306f5a2b88860f8e202258c30052a924a98bb7aaa0e6e68bbda6637bac0b",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "f73ca8d511da1b2e5c8629355c229be64fce656ba04b9fcbab11a3227cf58d0e",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "cc13df5446537a8d09ee6fcc415b641ce8b9af3514d529b2765272dcc538e923",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "31c1cea31b95ac945ae34f7b0eea4d5ec08c17e9b241aa56aaf7667f6fbf188e",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "a20dcf483fd2f9eff6502d82d60b430cc5de7d5826b4a604c2d5e7892d263166",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "f57504a950a6ee45a641c8a138c629b8e07f7c91e0efea0f4c003a0655c461c8",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "057b57a7fc46434f66a34a7349e9c77db78496a4cee1ac67fd8c55da81ee5e95",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "822f9a277f077a005d0bf030359386b4260ff137561107ac7055a517a89772e1",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "f20558e32d1a08521f99e8215402101eb2bd28f8ee90eb59a65ed44a387143de",
+              "fit_rows": 835154,
+              "forward_support": true,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010,
+                2012
+              ],
+              "label_sha256": "08745770b48d64d9b9c007d883c3f8e6762036e486a4b1ea1e087876e5f05190",
+              "players": 451,
+              "total_weight": 464464.41127505957
+            },
+            "2012": {
+              "file_sha256": "a26b47e0479b3b894e53c85b37eb3b499a2ad31bf81ed5ec31da652f6d871534",
+              "fit_rows": 620589,
+              "forward_support": true,
+              "kernel_seasons": [
+                2010,
+                2012,
+                2014
+              ],
+              "label_sha256": "eb901220433b84b370ce8405e663d802e24d4241076d51ff68e9b4a34a8a68a3",
+              "players": 471,
+              "total_weight": 336760.20371565595
+            },
+            "2014": {
+              "file_sha256": "7b4f6dfbdc422371e700305eede9aadb80a9d0749a272fdbecb6491ee3e9e045",
+              "fit_rows": 849587,
+              "forward_support": true,
+              "kernel_seasons": [
+                2012,
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "6417e41ff87a3b6f0d83f0f658aac633e6e6c562aac705a35f88ea66eb4f3b58",
+              "players": 491,
+              "total_weight": 486159.01117683784
+            },
+            "2015": {
+              "file_sha256": "cfc568bcb61250775d13563b106ad3bdab39aa78583639258c2af35cb1c3aef3",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "7e2e1a4319524cdb575e47b166c8afd89393c812c84322b533ca28fef58efdb0",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "f620f1d884d9c1d394e6aac913af16e5ae50d421a06240c874ae66253e60bab8",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "6b13b719add88938c1d9561224c401d29ba8809615b2477e0ec9ff730eeca553",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "440065091991a31f4f3d4fa9d307860e4dab10d3045461fbd34d3eeeb2137135",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "f323c7e595996fada0e83b6e8c1a30b02687a3fa94ca8c156c1d8284123553db",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "9ef0d2767f66e1495d70b303f58b569bdb5671ce0a9b6e4035b4f6054dad62b5",
+              "fit_rows": 842086,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "554daecdeb7d634c016188524b9c0ce6bc9b9129af579baef62f01ec11f6fd1e",
+              "players": 530,
+              "total_weight": 570969.1151959032
+            },
+            "2020": {
+              "file_sha256": "e48baa2617f2c28954c60ac0a061002ebc30f7694c8838ee78c1720039661939",
+              "fit_rows": 760279,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "c408e839338b5610313b868ba6d6b9674e21bc0c0eb15882c229ae16f13d40be",
+              "players": 540,
+              "total_weight": 505509.36465277546
+            },
+            "2021": {
+              "file_sha256": "31fbfaad3ead1d1d53ac52620c67c38097d01f1a6c6679f5e8bdc9aeb7b38c73",
+              "fit_rows": 618405,
+              "forward_support": false,
+              "kernel_seasons": [
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "73ec0bb929a13c81ba573b683085c51d80d3be08ccd8fb2d9544e77bcb4dd4df",
+              "players": 606,
+              "total_weight": 416153.229408701
+            }
+          },
+          "manifest_sha256": "7771cc5b7cc4f4ba3610a330171d330fdaf33e476ff5e8887266322402df8f18",
+          "peak_rss_mib": 3344.6,
+          "rows": 3144760,
+          "seconds": 38.959
+        },
+        "expanded_15": {
+          "input_digest": "31e91b734f687d9c5b6e5b1d3d02dd1478ed791df61943ecd87a438af40844a9",
+          "labels": {
+            "2004": {
+              "file_sha256": "630cbd27d28508ca69720a99fcf80d3d41929f205676cdf49e0e65a327b70853",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "81ed20d8148d941c0979c0c65424d5854a76661332a000c6924d867bc85786bd",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "dbe2c1f243d43be6be1e882ac9a70ca672dc03ab45a9e228cd7cc38b5f0cdbb6",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "525f5609d613e2593c3ad17d06de3a2df75f295bd01644654a5500a424f64848",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "7300c219faf019b7255c704d77a636604b19b9ac1b1dd3336999b1fb125eb78c",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "989e1f57c7e73707c8ffefc98720456b34711b6e623a32dc8f63ce6d1e3a6300",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "0560ae821ff76b3478eb17b9075a0ed2eabd3af56d6054e2d057da09551cf35c",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "e8b2376c576d7b86c1165e0f9fa571f2c643e871a20bbff2aecc6d692e207007",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "04fbeafd73ee9af831c7b4f315280fba7668645d77f32ff17bed596953afc1f2",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "46e75c328a0a18f5cec8e920c3bb01a81899955e20c8d61053cd58cd5e8f40e2",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "48dc1bc5d46480b54c55587103b8e61a8ad03a2810de42b9bc8976287976e6aa",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "116d63d3ce25697c2cae4ba4019d3fa9d4207514b26f5f931c5377385b1735be",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "454c97ff45d85e1442c1890bcdf88e17316045a51ac2902c6e5930931422b524",
+              "fit_rows": 629057,
+              "forward_support": false,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "033adbb44fbc52600190de0d135f2f696411624e16ccf9dc7ff79e64c9b3fd3f",
+              "players": 451,
+              "total_weight": 397702.2088032679
+            },
+            "2014": {
+              "file_sha256": "737aa2436c45862d9ec8e3ef61e06f98c2601e6b8d0aea54820a0175ffc89e5b",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "9eb41c4969eb4bc97bfa881a63316cc7e21c0e1049eeffb85f10d917804b5c8d",
+              "players": 491,
+              "total_weight": 424199.567619929
+            },
+            "2015": {
+              "file_sha256": "c35c8a36040b1cbaa17f09d832eec3fabcca66e0f1df2272499489b5e87b036a",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "edda699557af9f0ff2870b202aa6e716a7a0844cb18232006625705d9c6b72b3",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "daabd30b6015221bff46a16606d98c2c57b003f56a538c26c8a677d7d3ca14d9",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "91470255ca33bc6a8d75ed7f8e35a59f8112a6d5810fb2a175cbff6eafa0c6f7",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "0a06cea43f06c62895f377928ab7745a0ddb0fd82a52b76610e079093115b08d",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "654c8367faf9152d07c8cf4942c8b5ff3cc3f97cf1950f027dc17de807f5d406",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "61c53579c2907d56643df819fd81dbed0df718a4116155e48cd7ce8f30f2a080",
+              "fit_rows": 842086,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "8c9c982b84a7f5a06a27f410105355ca319bbabdefd1f34bb4f2775df2e2a144",
+              "players": 530,
+              "total_weight": 570969.1151959032
+            },
+            "2020": {
+              "file_sha256": "aea8a9599781800ba257cfc64db6ce9280676eee5b7fa929c5f49e5b601d52df",
+              "fit_rows": 760279,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "a9e39a92697ade42c69899b579bcfd5639016108110ddfe8fa4a8db8c9d1ed80",
+              "players": 540,
+              "total_weight": 505509.36465277546
+            },
+            "2021": {
+              "file_sha256": "ee370eebeb0b4769eddc4b5bde9fd76f45bf6c5452f6111c5fb690aae2f732cb",
+              "fit_rows": 618405,
+              "forward_support": false,
+              "kernel_seasons": [
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "4e1d5d31c0cebe3043b4d378730d3ccf744b25543093f5127da65a4d775f113d",
+              "players": 606,
+              "total_weight": 416153.229408701
+            }
+          },
+          "manifest_sha256": "7ea00122a3ff4dac3e3753602b7bb8fa6cac5a5c3e280645ddecbae56c2e2e90",
+          "peak_rss_mib": 3164.1,
+          "rows": 2938032,
+          "seconds": 36.022
+        },
+        "matched_10": {
+          "input_digest": "b3353faebf38304e1c00c4dc9cae3b3af3083cd20f266f1f471ef5a333375f78",
+          "labels": {
+            "2005": {
+              "file_sha256": "266ea1180ca1a846b7242b44783e91bdbdcbe54d4c57ff2543fdf995b0229336",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "e7dbc150cdb3b6d6506178ba24825794e42579e67099cdc74875eb0d83abee6e",
+              "players": 457,
+              "total_weight": 409356.8512865284
+            },
+            "2006": {
+              "file_sha256": "05795effeefaa7f8cefae5f66e14fa0d8d366c32198cf9a4fad9cc8f1ed592e1",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "206492577c8998e79e11812020f707b6b4f52c63ba5c7fd027dcacfb3bf94a9c",
+              "players": 458,
+              "total_weight": 464904.40831053536
+            },
+            "2007": {
+              "file_sha256": "b49efe27c0d1409c35c2b0d46c1e8a07054320eae992894992de1977d4822de2",
+              "fit_rows": 620565,
+              "forward_support": false,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "7cca20ca683a82e0b648eb6d7661b8341256826347c755dc8fe7ad54e5d8bbac",
+              "players": 451,
+              "total_weight": 394466.4244836636
+            },
+            "2015": {
+              "file_sha256": "859dfac66b4e07c8e2b93af59507df5185a4754e0fb748a89e037358fd151127",
+              "fit_rows": 430970,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016
+              ],
+              "label_sha256": "8849062a170c585d145e1588329c4bd0e587492cae31b9cbfcf64a7f8e46c903",
+              "players": 478,
+              "total_weight": 358242.02532648086
+            },
+            "2016": {
+              "file_sha256": "d0259b932471220a3b7cbb7cb1ebb90caf2fa0d0d11624a1f3e602bb67fa6a5d",
+              "fit_rows": 654490,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "843b0a82328ffd8db129ea2ab8788d11453bd28c95de53aa607f4541f0faf5a9",
+              "players": 486,
+              "total_weight": 418636.1243067337
+            },
+            "2018": {
+              "file_sha256": "23ee0046410f8ac3937b7d9571de38cc85cf60c1c6ce2ae92c610f9c3b8f5eaf",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "0f92cd9373c0c087a360b7c1da9297655b5ecc76072b671b3b94751aee2b498f",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "a62761ddd3dad505d287e00424beb3dbcf81fd465b178c6db950f697b2323437",
+              "fit_rows": 842086,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "cefce2bf19a3abec5e551e4dec26bd9bac1b69caf7599650c71d11bb22af53c7",
+              "players": 530,
+              "total_weight": 570969.1151959032
+            },
+            "2020": {
+              "file_sha256": "e306610a8988839bec60d7cc7722caafa290ac2ffab24c0255177cfc603476bf",
+              "fit_rows": 760279,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "822b45cbffab5d331137dcf456b8d4658e3dbe4d82a7bcca95d5b3fde3252276",
+              "players": 540,
+              "total_weight": 505509.36465277546
+            },
+            "2021": {
+              "file_sha256": "860684b88f8fe41c463db3050718baeb65d085d84de74dd721f1f77b3566ea44",
+              "fit_rows": 618405,
+              "forward_support": false,
+              "kernel_seasons": [
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "405270c7061bbb2f6132b1fc21201a9c6753c4795c35b340141f2865d23712f5",
+              "players": 606,
+              "total_weight": 416153.229408701
+            }
+          },
+          "manifest_sha256": "177c7fa6482404d57228d7e946e2654e0328d6e3ed0108c4b22605de2b43f24c",
+          "peak_rss_mib": 3011.5,
+          "rows": 1893621,
+          "seconds": 21.92
+        },
+        "matched_5": {
+          "input_digest": "86e54a6ac42952d926d58a07120d3bc73d2eff625f4762068653894f7e2e457f",
+          "labels": {
+            "2018": {
+              "file_sha256": "4c245d50d70fa4fd603df5eebc5bb49edf6f017ade638cfe7f140087a03693d0",
+              "fit_rows": 614109,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "b430c88c34da03892e77fd578f7b36ff60b2f4ac5454829f316ccf6a1abed55b",
+              "players": 529,
+              "total_weight": 408959.9370590622
+            },
+            "2019": {
+              "file_sha256": "045aaefafa437e6fdf74d48826b43ec5376e91531f7767a542b558a7331bd9d1",
+              "fit_rows": 842086,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "f61625c367dd85dda7989987e41961c045783df29fd3b44c300ca9801ad3c481",
+              "players": 530,
+              "total_weight": 570969.1151959032
+            },
+            "2020": {
+              "file_sha256": "0eeab1abe69d6618f3d267ef3c7167939fc80d6c7a0870ed28b71a3cbb2ada04",
+              "fit_rows": 760279,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "d0d8a7e3e3ef347c7ea5f30165b478fc58089b0d5fcc2446ff4a61d3f4e2fad5",
+              "players": 540,
+              "total_weight": 505509.36465277546
+            },
+            "2021": {
+              "file_sha256": "fd745b760e5661ddd171aea2f79d77c959c3e8ee2b08fb43bd51c1ab97597163",
+              "fit_rows": 618405,
+              "forward_support": false,
+              "kernel_seasons": [
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "c4893b100d69cb75d03e2bd6eaa03b3965d02109bcd53a4e90acd71f5c07709d",
+              "players": 606,
+              "total_weight": 416153.229408701
+            }
+          },
+          "manifest_sha256": "d2dea4fbe37f50d86e36a46b48c81f3d2de1961c8acecac37bcf2e67ae7ce7f7",
+          "peak_rss_mib": 2116.4,
+          "rows": 842086,
+          "seconds": 9.915
+        }
+      },
+      "common_latest_kernel_seasons": [
+        2019,
+        2020,
+        2021
+      ],
+      "equal_latest_kernel_pairs": [
+        [
+          "matched_5",
+          "matched_10"
+        ],
+        [
+          "matched_5",
+          "expanded_15"
+        ],
+        [
+          "matched_5",
+          "conditional_16"
+        ],
+        [
+          "matched_10",
+          "expanded_15"
+        ],
+        [
+          "matched_10",
+          "conditional_16"
+        ],
+        [
+          "expanded_15",
+          "conditional_16"
+        ]
+      ],
+      "fit_audit_sha256": "c7995a2df29095268f6feb0b3c767cc52263e2adf035ea05c40d36cbeb8aab97",
+      "score": {
+        "cold_defense_slots": 126802,
+        "cold_offense_slots": 127035,
+        "common_players": 478,
+        "evaluation": 2022,
+        "fit_audit_sha256": "c7995a2df29095268f6feb0b3c767cc52263e2adf035ea05c40d36cbeb8aab97",
+        "forecast_receipt_sha256": "84a6066a777665ca930c397c6b129dd17aa06e8b19c3f4901b8461af4be87937",
+        "games": 1292,
+        "outcome_sha256": "94e2ee4eebc0b084974d82f0c5209f9b597b2d8b0bdf6b4cb7c8cc7aad966482",
+        "paired": {
+          "conditional_16_minus_expanded_15": {
+            "mae": {
+              "delta": -1.4210854715202004e-14,
+              "interval_95": [
+                -4.263256414560601e-14,
+                1.4210854715202004e-14
+              ]
+            },
+            "rmse": {
+              "delta": 1.4210854715202004e-14,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                2.842170943040401e-14
+              ]
+            }
+          },
+          "expanded_15_minus_matched_10": {
+            "mae": {
+              "delta": -2.842170943040401e-14,
+              "interval_95": [
+                -7.105427357601002e-14,
+                0.0
+              ]
+            },
+            "rmse": {
+              "delta": 2.842170943040401e-14,
+              "interval_95": [
+                -1.4210854715202004e-14,
+                5.684341886080802e-14
+              ]
+            }
+          },
+          "matched_10_minus_matched_5": {
+            "mae": {
+              "delta": 2.842170943040401e-14,
+              "interval_95": [
+                0.0,
+                7.105427357601002e-14
+              ]
+            },
+            "rmse": {
+              "delta": -2.842170943040401e-14,
+              "interval_95": [
+                -5.684341886080802e-14,
+                1.4210854715202004e-14
+              ]
+            }
+          }
+        },
+        "predictions_sha256": "93bae09d84996aee6eb9ffdc8d0d7af6618d562e99bb5e7e39806690705026af",
+        "rows": 224037,
+        "score_sha256": "bda8755ff8cba3c807377b43edf83549cfcd75ea32245ac46fefa582507831c2"
+      }
+    },
+    "2022": {
+      "arms": {
+        "conditional_16": {
+          "input_digest": "93944f9d8cd65e84da76caf1c695272919728b2ba0c42767e485062aef2df1bf",
+          "labels": {
+            "2004": {
+              "file_sha256": "1b5637639f83af9f0763040ae2ff4e4922c61e325e281f223263f98f80d36df8",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "7ae6c0c56b084d4b44a5ab8e963a144119aca181f6dd53b70713c8a5af2e4ffa",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "970e47501244477fef84457cff75af98944c32316e95c6df8f36402f45e4741e",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "59ecd74ddc9479e6fb4c9a41c6c27fc2662478d68d047b27ccc95b7dde7e1981",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "16f4b082b43b753fe4878379bd42eb18d9f95b5dfd72b1500eaa344e96c4b945",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "5484ddbc6fabdb90d620542147d7b0ca840d60c3dd10c2f66c6e7b7dbf132aa7",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "be498acaa14e888f79a07dde416697681a2a81c0fd453386b2bad237f719d5ce",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "2896604c4d82aa81aeae8179e37228bfb038c1304fe58e46065b63dcd0f23393",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "ba5a4e32c27e4ac180a33a9518501e5b9ba49cb440f4e92d52299dac05111064",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "327b6f29121d3e5fb16ba7193d3c5c1fcb4f2afef35384505b259128a3031d2f",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "4d7a187699e4367617e02b54e8af1b35277550c003004d70b421f5519ef95a2f",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "3e1eef6343c29aa46ab6d5e472cfc58c757a2f4e843118e3d6c1f6a972d47d50",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "da20c3be96ce81799ab7c8529c09a18c803dc6ce64684dbedbf5bfbfe0e59666",
+              "fit_rows": 835154,
+              "forward_support": true,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010,
+                2012
+              ],
+              "label_sha256": "bf82c6eb7943c0f6189a4e82a949ed4a5ceb7a11a342305c90baa39bd94518f4",
+              "players": 451,
+              "total_weight": 464464.41127505957
+            },
+            "2012": {
+              "file_sha256": "fc9831f94148d25f3ba433be39195a81c4ba99545ef23c8c7b900e820fffbea0",
+              "fit_rows": 620589,
+              "forward_support": true,
+              "kernel_seasons": [
+                2010,
+                2012,
+                2014
+              ],
+              "label_sha256": "ffa748bdd93518bd9563acb9d3e853634f8079cf6198c80359f3fc73ec3e7543",
+              "players": 471,
+              "total_weight": 336760.20371565595
+            },
+            "2014": {
+              "file_sha256": "50515627a95497815deeded59a5f1549c5799dcf254314e0fd37fe884484261a",
+              "fit_rows": 849587,
+              "forward_support": true,
+              "kernel_seasons": [
+                2012,
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "dd2ef1e88671f86539d66ca1dab35f81d80b2ea3c61e8ebe58fd474ea48b8b12",
+              "players": 491,
+              "total_weight": 486159.01117683784
+            },
+            "2015": {
+              "file_sha256": "8212e42146aa0f52bb318173359987409aa5b44f3d19a2725eee297684c2feec",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "74eff403376e48e6a2e7a903a01df7d4a99e99ea7e72a693c6f89da619beb386",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "65a88446eb3231c46fa1b605f2ce54754bfb45d0e3e7b8f88126b9aed840eece",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "290f1b98381a6d810b95308e301aba6a5a8d1e5fa3357088c4c08bb17ddbbceb",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "6f464f167fbcfd5a861a9248fd6d3cfe05dd20d111b3c4fc934b2fe6ca3bc604",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "a53d1da3f05033161345d227f483c32c1e9b75e54f0f6def96bbe78813719791",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "591d933959db42e9399da5fdf3eecf4f78e3ec71a9ed5b7878c8e4553b5a30c3",
+              "fit_rows": 842086,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "ae38d16b22ab15a7e359eea5aafe2afc730c2bff2313ca1b6b3d5fe9c8455c8b",
+              "players": 530,
+              "total_weight": 570969.1151959032
+            },
+            "2020": {
+              "file_sha256": "3edbcdd489313c6679963525d51cb64c36eeb608dab4c51ec106ea5e81a35c4a",
+              "fit_rows": 984316,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "bb2df57ea2a3163aee7ec16cf481820e895979500d63aac6aa2b582d17f9b834",
+              "players": 540,
+              "total_weight": 585196.070495347
+            },
+            "2021": {
+              "file_sha256": "8a2aa5c62303b329ba0336d52887422e48f0448147dfe840388ee3f5d7c93f62",
+              "fit_rows": 842442,
+              "forward_support": true,
+              "kernel_seasons": [
+                2019,
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "9f805eeb8b54cf8d8969c736026e7520a9066df5c29cbbccf668d5136cf02f6e",
+              "players": 606,
+              "total_weight": 565561.5277095207
+            },
+            "2022": {
+              "file_sha256": "c3e3a3318689c1a338b71929c3875338eef06669c60557086998600146f51047",
+              "fit_rows": 647318,
+              "forward_support": false,
+              "kernel_seasons": [
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "40e0875e072263d17430a4eef1e34000f2961a0db3cffd34296c6612c495f035",
+              "players": 541,
+              "total_weight": 424644.8556896425
+            }
+          },
+          "manifest_sha256": "11a2668020afa9ac3b1263721e89cec5b8e7d0981381673940c23e1898be9569",
+          "peak_rss_mib": 3567.1,
+          "rows": 3368797,
+          "seconds": 41.764
+        },
+        "expanded_15": {
+          "input_digest": "e1dd7ed323fafe90983c9cf65dea85124bc21068a70eb74b0b93ba1b41e21a4c",
+          "labels": {
+            "2004": {
+              "file_sha256": "bbe1b17064802a1cb6b1d57fd0ee6e345a48d71833d4e8feb34d06c34d206ae9",
+              "fit_rows": 614199,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006
+              ],
+              "label_sha256": "69b6873d17b7c9f645b7040e46c8d93e0a913104668428ca619fb7d019b8db16",
+              "players": 464,
+              "total_weight": 406389.7093556678
+            },
+            "2005": {
+              "file_sha256": "9286cd54c9504560be8fe52a84402499d1c55dd3d3f092a7c0dc6a7d9778ccd3",
+              "fit_rows": 824030,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "21aeee336403d88644d328dabde3779e074e5116fcf053eba24a861dd3efd73b",
+              "players": 457,
+              "total_weight": 531535.5811772022
+            },
+            "2006": {
+              "file_sha256": "87fb11985377ae246a19c0422777195f213cf698bfce3cd8ba2a557ed018bcbc",
+              "fit_rows": 1033694,
+              "forward_support": true,
+              "kernel_seasons": [
+                2004,
+                2005,
+                2006,
+                2007,
+                2008
+              ],
+              "label_sha256": "6bd83a4db097a36c5bfeb7738fc4d1e630126e685fffbeb2d89afd17136c2177",
+              "players": 458,
+              "total_weight": 594356.4362643198
+            },
+            "2007": {
+              "file_sha256": "02f7b51f74fea18b4d45f3037df29a1ddcc3d341cc56a9426e64e6f5578c41a3",
+              "fit_rows": 1041613,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007,
+                2008,
+                2009
+              ],
+              "label_sha256": "570c9fdd35de272b8b77436bb596e651ee6d510d01b340609b013f440af208b7",
+              "players": 451,
+              "total_weight": 601482.6094790092
+            },
+            "2008": {
+              "file_sha256": "1f60c9189eaa1fca47d20934ced50e0716a21749273f397c0d2f3fb5392cc93c",
+              "fit_rows": 1043869,
+              "forward_support": true,
+              "kernel_seasons": [
+                2006,
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "45b18acda2bb2160761e931efa45ac43ab2d05228aa65f114b7358e9a005e681",
+              "players": 445,
+              "total_weight": 603330.5583156344
+            },
+            "2009": {
+              "file_sha256": "3fdb470161a035a06752697d112c45a74c1d9a0c2c49b2e59f93770ad28d1af8",
+              "fit_rows": 838888,
+              "forward_support": true,
+              "kernel_seasons": [
+                2007,
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "e4eea95c3510cf53736081b252e5e9acd5c69ebc44bf2eb76f645be00e124cba",
+              "players": 441,
+              "total_weight": 537190.4201459136
+            },
+            "2010": {
+              "file_sha256": "33bf574105b8b426d14527c21daafaae6cf92664044e4ef11fb996b9851667a5",
+              "fit_rows": 629057,
+              "forward_support": false,
+              "kernel_seasons": [
+                2008,
+                2009,
+                2010
+              ],
+              "label_sha256": "02f108cdc2d99a841f6730dac25f93e11e7fe662df5c31c3b33199331a8d2585",
+              "players": 451,
+              "total_weight": 397702.2088032679
+            },
+            "2014": {
+              "file_sha256": "39acdd819aa0184539f63fc9ca1b7035328e6b533f32c26b3d7c23f64c9a8fb5",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "12b53d47ef32fc0ac003a384f3cd7bb4efb923a309841f3854c2fa9dd16cbfb0",
+              "players": 491,
+              "total_weight": 424199.567619929
+            },
+            "2015": {
+              "file_sha256": "4abdb9625cdb33e50f6d521062e87623711e439725189334baee779dc8376a34",
+              "fit_rows": 642859,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016
+              ],
+              "label_sha256": "3f4525c4a9bb1a8cf52f9d1ea48b00d7792553c26abe48aeea2c20137ca36a93",
+              "players": 478,
+              "total_weight": 485215.9052498877
+            },
+            "2016": {
+              "file_sha256": "bb73bcd07060213e960ed09af28d7ad052c9e452e689ef78afa8b449b626fe3b",
+              "fit_rows": 866379,
+              "forward_support": true,
+              "kernel_seasons": [
+                2014,
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "aa559d696edaa5953ca6a83566f567036ad09ad0518d8186adf0d5c5cf8b1d96",
+              "players": 486,
+              "total_weight": 482243.7426359287
+            },
+            "2018": {
+              "file_sha256": "1b37e9c0f28e3e113f3f77bd7d536e47467265665292ea12ee67ba63d98f2fa2",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "5c3c50578568ec52453834aa676b55067e0af1487edfb87ef06b96dc81ff3ee7",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "60aba3d0b6a541450298757c82aefd61c693c06632ff1f16b0101ba7ed85abeb",
+              "fit_rows": 842086,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "85f3ae279acea3b717532fd3e9700a53f1d97a65d3bddb4e34ce512b3dd8e99f",
+              "players": 530,
+              "total_weight": 570969.1151959032
+            },
+            "2020": {
+              "file_sha256": "2adf49eac38cdd6bcca391f3fc9932e6c902a3d87fc63ab35b6f50b237da7060",
+              "fit_rows": 984316,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "caa8b0f08679863f925685a3016fc8dc285f72b740a3b96e22b6e498fb4283b3",
+              "players": 540,
+              "total_weight": 585196.070495347
+            },
+            "2021": {
+              "file_sha256": "3d56e43ef19306e7a366f9ebf848168a5afd78698cc4a3022af02f9a03bee11d",
+              "fit_rows": 842442,
+              "forward_support": true,
+              "kernel_seasons": [
+                2019,
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "2c4522fb780fb15eabcdb86a4a1da15d529c868d40da0571d97cd721607b34ec",
+              "players": 606,
+              "total_weight": 565561.5277095207
+            },
+            "2022": {
+              "file_sha256": "b002aa342c8af9667ed4dfe0fcddacd200f51908e7755518503f2b9822f25132",
+              "fit_rows": 647318,
+              "forward_support": false,
+              "kernel_seasons": [
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "479b3d023be2936f3fc41bf065e10176ca6d9bbbd272246094b05ec63876e7a4",
+              "players": 541,
+              "total_weight": 424644.8556896425
+            }
+          },
+          "manifest_sha256": "3a00a0c5ec2ba66c86410f56fd4f88aeb3f05c2e56a67b13f656a5457030e559",
+          "peak_rss_mib": 3314.5,
+          "rows": 3162069,
+          "seconds": 40.34
+        },
+        "matched_10": {
+          "input_digest": "ea7f5e71fbe3bbe0d8b40674cd039803c96871317d4e2119b6a492c08b796d84",
+          "labels": {
+            "2005": {
+              "file_sha256": "db8e6b255c92bec9cb00efd4898f0bfff2836ddc102288205f60439aa9addb6c",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "de9fdd343e53ed54fa76725b95f8badfd9bb1f5bfa052bc11a06f765392cbcda",
+              "players": 457,
+              "total_weight": 409356.8512865284
+            },
+            "2006": {
+              "file_sha256": "ccb73e2b85453578ec6a26fae5954540032a3a79a8b07be624f28e53ea8d257f",
+              "fit_rows": 620565,
+              "forward_support": true,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "815e125892f5feef8fe73e8dfbc789063503e405e6cba0a35564df270659d64a",
+              "players": 458,
+              "total_weight": 464904.40831053536
+            },
+            "2007": {
+              "file_sha256": "b3d050f4d2ff0f52d94c919b10fedefd50ac7308b0d51b753e015a71b9ca4457",
+              "fit_rows": 620565,
+              "forward_support": false,
+              "kernel_seasons": [
+                2005,
+                2006,
+                2007
+              ],
+              "label_sha256": "8bd33d75adcbce80df9bbc9ca4cbd2ad0464e03557d69cce66524a29c6673e60",
+              "players": 451,
+              "total_weight": 394466.4244836636
+            },
+            "2015": {
+              "file_sha256": "a9143a2c009427eb860c979bac16e9da7baff7bc8d2f04f4c5c956917098477b",
+              "fit_rows": 430970,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016
+              ],
+              "label_sha256": "a228962f29a510d0d6d4f3358181a8aee4f498514dead138c0fab7913c4dd880",
+              "players": 478,
+              "total_weight": 358242.02532648086
+            },
+            "2016": {
+              "file_sha256": "d651909719cec548728d7b7c7fffb5fcce56e58a3c2d4048d6822615c4f8d68b",
+              "fit_rows": 654490,
+              "forward_support": true,
+              "kernel_seasons": [
+                2015,
+                2016,
+                2018
+              ],
+              "label_sha256": "1bb2580154a98e4f3a221f1dea0e500f26593a18b798139c074a982cd03e315d",
+              "players": 486,
+              "total_weight": 418636.1243067337
+            },
+            "2018": {
+              "file_sha256": "a567f5b84d717a9162870214992d37791cb496843f8913b7bfa0f0219b34b2b1",
+              "fit_rows": 829992,
+              "forward_support": true,
+              "kernel_seasons": [
+                2016,
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "3bdc7dd3871cc6e5e230336d665e36609b8d477f5a2a242871cf0d2b6557e2be",
+              "players": 529,
+              "total_weight": 474578.6250784103
+            },
+            "2019": {
+              "file_sha256": "823163ea3a8ffc5ad44c34a3cd59f894abff9518164bc1dcd977c427069fba24",
+              "fit_rows": 842086,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "036c41711c2390c0167f472116dd2be6673eb00b895dff975351a424dca1a805",
+              "players": 530,
+              "total_weight": 570969.1151959032
+            },
+            "2020": {
+              "file_sha256": "b65dec73fe7dfec442311d66cd7a95f2bc001aa0fdbfa6c021cfd896f8fdce02",
+              "fit_rows": 984316,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "e25e1d495e2ce5b163721a61aee2164120fc0ea6d3fd7764c3d00a718d078720",
+              "players": 540,
+              "total_weight": 585196.070495347
+            },
+            "2021": {
+              "file_sha256": "21d3a53f7f750423f4d79bded3607ab89bb946f08898c39e7b0337d2dfe923b1",
+              "fit_rows": 842442,
+              "forward_support": true,
+              "kernel_seasons": [
+                2019,
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "672eb5b27ae32f8eff471fb6d40e65eedb3eaca4c5230d165c9bbd447344ab23",
+              "players": 606,
+              "total_weight": 565561.5277095207
+            },
+            "2022": {
+              "file_sha256": "3c93de2ebba621f9db4a9cc9a2e9b88764b4046c66276bf608e2d6fc5acb44d9",
+              "fit_rows": 647318,
+              "forward_support": false,
+              "kernel_seasons": [
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "0006488fc3fc1456c84c8f86f940fe3434da244203c875659f2705c4bc68ebaa",
+              "players": 541,
+              "total_weight": 424644.8556896425
+            }
+          },
+          "manifest_sha256": "6ef9136097ff0cfba4eb8b79911e404447bbd3d0b3911265a8e92f6f8665d79e",
+          "peak_rss_mib": 3188.4,
+          "rows": 2117658,
+          "seconds": 23.99
+        },
+        "matched_5": {
+          "input_digest": "dc52ccf8ddea541bf016c4bee54e670ba0c70bfa77b51f55bd8cff4f626207a0",
+          "labels": {
+            "2018": {
+              "file_sha256": "0cb44f735be132a2f4eb592ad450df813da08645bc5690d86a7d665cc74b6e77",
+              "fit_rows": 614109,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020
+              ],
+              "label_sha256": "53ae7945767db18e8ad37eeb080efa5e4a37b20bfaf41d63dea861a1c9fb4745",
+              "players": 529,
+              "total_weight": 408959.9370590622
+            },
+            "2019": {
+              "file_sha256": "b2dfc7d7193c91c22dae9662610a36f096395c360ca2b411ec096ec610438fee",
+              "fit_rows": 842086,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021
+              ],
+              "label_sha256": "c2913b700df6505d34510586f7bc21fe3e488f5eb36ce3420476b685bece2ec3",
+              "players": 530,
+              "total_weight": 570969.1151959032
+            },
+            "2020": {
+              "file_sha256": "a2beff58ef4cfe4c88cecb7b3ab83e3bdebd454721b06501ff1c01fb84137711",
+              "fit_rows": 984316,
+              "forward_support": true,
+              "kernel_seasons": [
+                2018,
+                2019,
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "371fc64be828d5126404fec946960c2f5484715a81b7051b82d0799aa73139cc",
+              "players": 540,
+              "total_weight": 585196.070495347
+            },
+            "2021": {
+              "file_sha256": "5d2ce6b5367cd41e6e7240e186298a62a5b457b249db55704e60a8488a14ae3b",
+              "fit_rows": 842442,
+              "forward_support": true,
+              "kernel_seasons": [
+                2019,
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "ba860262f570472716e1c7d47abaffa614e795e8edf91f315a7f74a3d8d5ca35",
+              "players": 606,
+              "total_weight": 565561.5277095207
+            },
+            "2022": {
+              "file_sha256": "b2b29e420885eff1ff7b8c6a20bd278dd9db1e7d271c3329f5dea0ae0f1eff80",
+              "fit_rows": 647318,
+              "forward_support": false,
+              "kernel_seasons": [
+                2020,
+                2021,
+                2022
+              ],
+              "label_sha256": "c346c4b94ece3e65fa2d5b3f0cf0ba2c72fa1962fd9cc9db32a43e5905a2498d",
+              "players": 541,
+              "total_weight": 424644.8556896425
+            }
+          },
+          "manifest_sha256": "59e05fe7704c5277293c7a292f61fa2a801f459dd103958dab077985f86ba456",
+          "peak_rss_mib": 2596.4,
+          "rows": 1066123,
+          "seconds": 12.48
+        }
+      },
+      "common_latest_kernel_seasons": [
+        2020,
+        2021,
+        2022
+      ],
+      "equal_latest_kernel_pairs": [
+        [
+          "matched_5",
+          "matched_10"
+        ],
+        [
+          "matched_5",
+          "expanded_15"
+        ],
+        [
+          "matched_5",
+          "conditional_16"
+        ],
+        [
+          "matched_10",
+          "expanded_15"
+        ],
+        [
+          "matched_10",
+          "conditional_16"
+        ],
+        [
+          "expanded_15",
+          "conditional_16"
+        ]
+      ],
+      "fit_audit_sha256": "4876266455812a45c6242a968f7e55d07071f7722da72884e5fd6f7d96027067"
+    }
+  },
+  "pooled": {
+    "games": 4878,
+    "paired": {
+      "conditional_16_minus_expanded_15": {
+        "mae": {
+          "delta": 0.0,
+          "interval_95": [
+            -2.842170943040401e-14,
+            1.4210854715202004e-14
+          ]
+        },
+        "rmse": {
+          "delta": 0.0,
+          "interval_95": [
+            -1.4210854715202004e-14,
+            1.4210854715202004e-14
+          ]
+        }
+      },
+      "expanded_15_minus_matched_10": {
+        "mae": {
+          "delta": 2.842170943040401e-14,
+          "interval_95": [
+            -4.263256414560601e-14,
+            1.4210854715202004e-14
+          ]
+        },
+        "rmse": {
+          "delta": 0.0,
+          "interval_95": [
+            0.0,
+            2.842170943040401e-14
+          ]
+        }
+      },
+      "matched_10_minus_matched_5": {
+        "mae": {
+          "delta": -0.0038033421437120296,
+          "interval_95": [
+            -0.005227332564862408,
+            -0.002410643013222114
+          ]
+        },
+        "rmse": {
+          "delta": -0.0020633603107427234,
+          "interval_95": [
+            -0.003370587602585573,
+            -0.0008045605304833016
+          ]
+        }
+      }
+    },
+    "rows": 842442,
+    "score_sha256": "962f5709660f9a12b0b4e4e7c01ebcd07716a4cb755cd46fc34049f4b90218f2"
+  },
+  "prefix_only_2018_replay": {
+    "all_label_bytes_and_solver_statistics_match": true,
+    "manifest_sha256": "9ca08680c81f38529dd5cdeb06cdb5562dd033d9ea3f1d10b2bd35c399ba6184"
+  },
+  "protocol_sha256": "45b43b2783e1d75da6ddfd489adea0f5b8efb29ba7b6fb2bed21d51311484712",
+  "registration_sha256": "dc94fd3ba01e5f78cd140acdc57663b7c51303534e45c86dd33c981e40de1367",
+  "scorer_commit": "6977c455f5d3a522ef1d4406862e016da43b739e",
+  "version": 1
+}

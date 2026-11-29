@@ -1008,6 +1008,9 @@ def split_half_reliability(
 def reliability_summary(
     pairs: Mapping[int, Mapping[str, HalfPairs]],
     team_counts: Mapping[int, Mapping[str, NDArray[Any]]],
+    *,
+    eras: Mapping[int, str] = ERA,
+    verification_groups: Mapping[int, str] = VERIFICATION_GROUP,
 ) -> dict[str, Any]:
     """Split-half r and Spearman-Brown reliability by season, era, stratum, band and roster."""
     groups: dict[str, list[tuple[NDArray[np.float64], NDArray[np.float64]]]] = {}
@@ -1019,8 +1022,8 @@ def reliability_summary(
             keys: list[tuple[str, NDArray[np.bool_]]] = [
                 ("all", np.ones(p.first.size, dtype=bool)),
                 (f"season:{season}", np.ones(p.first.size, dtype=bool)),
-                (f"era:{ERA[season]}", np.ones(p.first.size, dtype=bool)),
-                (f"verification:{VERIFICATION_GROUP[season]}", np.ones(p.first.size, dtype=bool)),
+                (f"era:{eras[season]}", np.ones(p.first.size, dtype=bool)),
+                (f"verification:{verification_groups[season]}", np.ones(p.first.size, dtype=bool)),
                 ("roster:team_change", changed),
                 ("roster:single_team", ~changed),
             ]

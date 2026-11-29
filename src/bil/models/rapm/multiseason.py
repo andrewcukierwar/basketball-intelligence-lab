@@ -914,9 +914,9 @@ def split_halves(
 ) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
     """Alternate the window's games in (date, game id) order into two disjoint halves."""
     games = np.unique(rows.game[index])
-    order = sorted(
-        games.tolist(), key=lambda g: (int(rows.day[rows.game == g][0]), rows.game_ids[g])
-    )
+    first_row = np.full(len(rows.game_ids), len(rows), dtype=np.int64)
+    np.minimum.at(first_row, rows.game, np.arange(len(rows), dtype=np.int64))
+    order = sorted(games.tolist(), key=lambda g: (int(rows.day[first_row[g]]), rows.game_ids[g]))
     half = np.full(len(rows.game_ids), -1)
     for i, g in enumerate(order):
         half[g] = i % 2
