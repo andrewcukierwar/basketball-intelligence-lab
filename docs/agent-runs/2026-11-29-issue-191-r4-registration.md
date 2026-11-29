@@ -1,9 +1,9 @@
 # Agent run: revision-4 adapter and staged registration (#191)
 
 - **Date:** 2026-11-29
-- **Status:** Registration pull request open. Stage R waits for the first 2026–27 archive commit.
+- **Status:** Registered (`a0070cf`). Stage R waits for the first 2026–27 archive commit.
 - **Related issues:** #191, #133, #166, #167, #169
-- **Branch / PR:** `claude/issue-191-r4-adapter`
+- **Branch / PR:** `claude/issue-191-r4-adapter` (PR #207, squash-merged as `a0070cf`); `claude/issue-191-r4-admission` (sign-off record)
 
 ## Objective and authorized scope
 
@@ -41,7 +41,7 @@ The maintainer's 2026-11-29 decisions on #191:
 - **Reorders.**
   - **Recovered.** The 2025–26 case is a V3 clock error that liveData corrects.
   - **Not recovered.** The 2023–24 case is a rebound and instant-replay order problem, which the retry does not address.
-- **Pending maintainer sign-off (protocol §5, ADR-0047).** Whether a passing Stage R lets the 2025–26 regular season be rebuilt with the accepted adapter, with `development_exposed` provenance, for #166. Not adopted.
+- **2025–26 admission (protocol §5, ADR-0047).** Approved by the maintainer on 2026-11-29, after the registration merge (`a0070cf`) and before any Stage R input existed. If Stage R passes, the 2025–26 regular season is rebuilt with the accepted adapter, with `development_exposed` provenance, for #166. It covers the 1,215-game cohort only and must pass every R1–R8 limit.
 - **Independent review (Sonnet subagent, medium effort).** No code blockers. Two policy items were fixed: the 2025–26 admission is now marked pending sign-off, and the §6 batch gates now match every stage limit. Nits fixed: the jump-ball error order, the retry wording, the stale help texts, the pin-commit review rule and the tests.
 
 ## Verification performed
