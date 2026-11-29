@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from importlib.metadata import version
 from pathlib import Path
+from string import Template
 
 import duckdb
 import numpy as np
@@ -64,13 +65,27 @@ FULL JOIN model_row m USING (game_id, stream_revision, possession_seq)
 WHERE c.row_id IS NULL OR c.game_date IS NULL OR c.elapsed_to IS NULL
   OR c.elapsed_from > c.elapsed_to OR c.elapsed_to > c.period_end
   OR c.covered_ms <> c.elapsed_to - c.elapsed_from OR c.covered_seqs <> c.end_seq - c.start_seq
-  OR c.pairs <> c.lineup_pairs OR c.multi <> (c.pairs > 1) OR c.control_points < 0
+  OR c.pairs <> c.lineup_pairs OR c.multi <> (c.pairs > 1)
   OR c.multi <> (m.game_id IS NULL)
   OR (m.game_id IS NOT NULL AND (m.weight <> 1 OR m.exposure <> 1
-     OR m.model_points <> c.control_points OR m.game_date <> c.game_date
+     OR m.game_date <> c.game_date
      OR m.season_type <> c.season_type OR m.offense_team_id <> c.offense_team_id
      OR m.offense_player_ids::BIGINT[] <> c.offense OR m.defense_player_ids::BIGINT[] <> c.defense))
 """
+
+
+POINT_COHORT_AUDIT = """
+SELECT count(*) FROM cohort c LEFT JOIN model_row m USING (game_id, stream_revision, possession_seq)
+WHERE c.control_points IS NULL OR c.control_points < 0
+   OR (m.game_id IS NOT NULL AND m.model_points IS DISTINCT FROM c.control_points)
+"""
+
+
+def exposure_sql(*, include_points: bool) -> str:
+    template = Template(Path(__file__).with_suffix(".sql").read_text())
+    return template.substitute(
+        control_points_projection="d.control_points," if include_points else ""
+    )
 
 
 @dataclass
@@ -167,11 +182,15 @@ def load(processed, season, offset):
             raise ValueError(f"{pin.label} game table contains a different season")
         if count(con, LEDGER_AUDIT):
             raise ValueError(f"{pin.label} canonical dispositions disagree with score allocations")
-        con.execute(Path(__file__).with_suffix(".sql").read_text())
+        con.execute(exposure_sql(include_points=True))
         accepted = count(
             con, "SELECT count(*) FROM possession_disposition WHERE pilot_status = 'accepted'"
         )
-        if count(con, "SELECT count(*) FROM cohort") != accepted or count(con, COHORT_AUDIT):
+        if (
+            count(con, "SELECT count(*) FROM cohort") != accepted
+            or count(con, COHORT_AUDIT)
+            or count(con, POINT_COHORT_AUDIT)
+        ):
             raise ValueError(
                 f"{pin.label} study cohort fails canonical identity, clock or exposure"
             )

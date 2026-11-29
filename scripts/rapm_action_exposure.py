@@ -13,10 +13,12 @@ import numpy as np
 from rapm_lineup_exposure import (
     COHORT_AUDIT,
     LEDGER_AUDIT,
+    POINT_COHORT_AUDIT,
     ROW_SET_VERSION,
     SEASONS,
     check_season,
     count,
+    exposure_sql,
     fractional_rows,
     read_verified,
     verify_pilot,
@@ -71,7 +73,7 @@ FROM weights;
 
 @contextmanager
 def registered_exposure(
-    processed: Path, season: int
+    processed: Path, season: int, *, include_points: bool = False
 ) -> Iterator[tuple[duckdb.DuckDBPyConnection, SeasonPin]]:
     """Reconcile and expose the pinned seasonal opportunities and their stint pieces."""
     pin = check_season(season, SEASONS)
@@ -86,14 +88,19 @@ def registered_exposure(
             con,
             pilot,
             manifest,
-            ("event", "game", "game_stream", "lineup", "stint", "score_allocation"),
+            ("event", "game", "game_stream", "lineup", "stint", "score_allocation", "game_review"),
         )
-        if count(con, LEDGER_AUDIT):
+        if include_points and count(con, LEDGER_AUDIT):
             raise ValueError(f"{pin.label} control ledger differs from the archived allocations")
-        con.execute(Path(__file__).with_name("rapm_lineup_exposure.sql").read_text())
-        if count(con, "SELECT count(*) FROM cohort") != count(
-            con, "SELECT count(*) FROM possession_disposition WHERE pilot_status='accepted'"
-        ) or count(con, COHORT_AUDIT):
+        con.execute(exposure_sql(include_points=include_points))
+        if (
+            count(con, "SELECT count(*) FROM cohort")
+            != count(
+                con, "SELECT count(*) FROM possession_disposition WHERE pilot_status='accepted'"
+            )
+            or count(con, COHORT_AUDIT)
+            or (include_points and count(con, POINT_COHORT_AUDIT))
+        ):
             raise ValueError(f"{pin.label} opportunity identity or lineage disagrees")
         if count(
             con,
@@ -114,7 +121,7 @@ def registered_exposure(
 
 def audit(processed: Path, season: int) -> dict[str, object]:
     """Verify the expanded sparse design and report exposure-only coverage."""
-    with registered_exposure(processed, season) as (con, pin):
+    with registered_exposure(processed, season, include_points=True) as (con, pin):
         coverage = con.execute("""
             SELECT multi, disposition, count(DISTINCT row_id)
             FROM action_pieces GROUP BY ALL ORDER BY ALL

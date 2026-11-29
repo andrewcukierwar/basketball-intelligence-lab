@@ -59,6 +59,13 @@ def exposure(processed: Path):
                        count(*) AS all_rows, count_if(row_id IN ({ACCEPTED})) AS supported
                 FROM cohort GROUP BY ALL ORDER BY ALL
             """).fetchall()
+            strata = con.execute(f"""
+                SELECT stratum, multi, count(*) AS all_rows,
+                       count_if(c.row_id IN ({ACCEPTED})) AS supported
+                FROM cohort c JOIN game_review r USING (game_id),
+                     unnest(r.strata) AS tagged(stratum)
+                WHERE r.accepted GROUP BY ALL ORDER BY ALL
+            """).fetchall()
             roles = con.execute(f"""
                 WITH pieces AS (
                     SELECT *, row_id IN ({ACCEPTED}) AS included FROM pieces_with_weight
@@ -83,6 +90,7 @@ def exposure(processed: Path):
                     "mixed": int(view["multi"].sum()),
                     "supported_mixed": int((view["multi"] & view["included"]).sum()),
                     "state_cuts": cuts,
+                    "source_strata": strata,
                     "role_omission_200_opportunity_quantiles": roles,
                 }
             )
@@ -149,18 +157,40 @@ def outcomes(processed: Path, selected, *, before: date | None = None):
         with registered_exposure(processed, year) as (con, _):
             con.register("requested", {"row_id": selected["row_id"][selection]})
             cut = "WHERE c.game_date < ?" if before else ""
-            columns = ", ".join(f"c.{key}" for key in KEYS)
+            columns = ", ".join(KEYS)
+            qualified = ", ".join(f"c.{key}" for key in KEYS)
             data = con.execute(
                 f"""
-                SELECT c.row_id, {columns}, c.control_points
-                FROM cohort c JOIN requested USING (row_id)
-                {cut} ORDER BY c.row_id
-            """,
+                WITH authorized AS MATERIALIZED (
+                    SELECT c.row_id, {qualified}, c.offense_team_id
+                    FROM cohort c JOIN requested USING (row_id)
+                    {cut}
+                ), credits AS (
+                    SELECT c.row_id, sum(s.points_delta) AS points,
+                           min(s.scoring_team_id) AS min_team, max(s.scoring_team_id) AS max_team
+                    FROM authorized c JOIN score_allocation s USING ({columns})
+                    WHERE s.possession_reason = 'control_possession' GROUP BY c.row_id
+                )
+                SELECT c.row_id, {qualified}, d.control_points,
+                       d.control_points >= 0 AND d.control_points = coalesce(a.points, 0)
+                       AND (a.min_team IS NULL OR
+                            (a.min_team = c.offense_team_id AND a.max_team = c.offense_team_id))
+                       AND (m.game_id IS NULL OR m.model_points = d.control_points) AS valid
+                FROM authorized c JOIN possession_disposition d USING ({columns})
+                LEFT JOIN credits a ON a.row_id = c.row_id
+                LEFT JOIN model_row m ON m.game_id = c.game_id
+                  AND m.stream_revision = c.stream_revision AND m.possession_seq = c.possession_seq
+                ORDER BY c.row_id
+                """,
                 [before] if before else [],
             ).fetchnumpy()
         for key in ("row_id", *KEYS):
             np.testing.assert_array_equal(
                 data[key].astype(selected[key].dtype), selected[key][selection]
+            )
+        if not np.all(np.ma.filled(data["valid"], False)):
+            raise ValueError(
+                f"{year} requested outcomes failed archived control-point reconciliation"
             )
         values[selection] = 100.0 * data["control_points"]
     if not np.isfinite(values).all():
@@ -283,7 +313,22 @@ def _metrics(rows, y):
                 for key, value in metrics.items()
             }
         result[arm] = metrics
-    return {"rows": len(y), "games": len(games), "team_games": len(teams), "arms": result}
+    event_clock = {
+        key: {
+            "delta": result["event"][key] - result["clock"][key],
+            "interval_95": np.percentile(
+                bootstrap["event"][key] - bootstrap["clock"][key], [2.5, 97.5]
+            ).tolist(),
+        }
+        for key in ("mse", "team_game_rmse")
+    }
+    return {
+        "rows": len(y),
+        "games": len(games),
+        "team_games": len(teams),
+        "arms": result,
+        "event_versus_clock": event_clock,
+    }
 
 
 def score(processed: Path, forecast: Path, forecast_pin: str, protocol_sha: str):

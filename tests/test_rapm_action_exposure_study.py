@@ -32,3 +32,43 @@ def test_score_rejects_unpinned_forecast_before_outcome_access(tmp_path, monkeyp
     monkeypatch.setattr(study, "outcomes", lambda *_: pytest.fail("outcomes opened"))
     with pytest.raises(ValueError, match="receipt digest"):
         study.score(tmp_path, tmp_path, "unverified", "protocol")
+
+
+def test_outcome_reconciliation_binds_requested_keys_before_cutoff(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from datetime import date
+
+    import duckdb
+
+    @contextmanager
+    def archive(*_):
+        with duckdb.connect() as con:
+            con.execute("""
+                CREATE TABLE cohort AS SELECT i AS row_id, '001' AS game_id, 1 AS stream_revision,
+                  i AS possession_seq, DATE '2019-10-01' + i::INTEGER AS game_date,
+                  'H' AS offense_team_id FROM range(2) t(i);
+                CREATE TABLE possession_disposition AS SELECT game_id, stream_revision,
+                  possession_seq, 2 AS control_points FROM cohort;
+                CREATE TABLE model_row AS SELECT game_id, stream_revision,
+                  possession_seq, 2 AS model_points FROM cohort;
+                CREATE TABLE score_allocation AS SELECT game_id, stream_revision, possession_seq,
+                  'control_possession' AS possession_reason,
+                  2 AS points_delta, 'H' AS scoring_team_id FROM cohort;
+                UPDATE possession_disposition SET control_points = 99 WHERE possession_seq = 1;
+            """)
+            yield con, None
+
+    monkeypatch.setattr(study, "registered_exposure", archive)
+    rows = {
+        "row_id": np.asarray([0, 1]),
+        "game_id": np.asarray([1, 1]),
+        "stream_revision": np.asarray([1, 1]),
+        "possession_seq": np.asarray([0, 1]),
+        "season": np.asarray([2019, 2019]),
+    }
+    first = {key: values[:1] for key, values in rows.items()}
+    np.testing.assert_array_equal(study.outcomes(tmp_path, first, before=date(2019, 10, 2)), [200])
+    with pytest.raises(AssertionError):
+        study.outcomes(tmp_path, rows, before=date(2019, 10, 2))
+    with pytest.raises(ValueError, match="control-point reconciliation"):
+        study.outcomes(tmp_path, rows)
