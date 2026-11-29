@@ -208,7 +208,13 @@ def predict(data: Path, fits: Path, output: Path, origin: int, repo: Path = REPO
 
 
 def _scoring_inputs(
-    data: Path, forecast: Path, pin: str, origin: int, repo: Path
+    data: Path,
+    forecast: Path,
+    pin: str,
+    fit_audit: Path,
+    fit_audit_pin: str,
+    origin: int,
+    repo: Path,
 ) -> tuple[dict[str, NDArray[Any]], NDArray[Any], dict[str, Any]]:
     freeze = verify_protocol(
         repo / "docs/research/expanded-rapm-target-protocol.md", PROTOCOL_SHA, repo
@@ -218,6 +224,18 @@ def _scoring_inputs(
     receipt = json.loads(path.read_bytes())
     if receipt["origin"] != origin or receipt["protocol"] != freeze:
         raise ValueError("forecast receipt belongs to another origin or producer")
+    _verify_file(fit_audit, fit_audit_pin)
+    audited = json.loads(fit_audit.read_bytes())
+    if (
+        not isinstance(audited, dict)
+        or audited.get("origin") != origin
+        or audited.get("fit_commit") != FIT_COMMIT
+        or audited.get("protocol_sha256") != PROTOCOL_SHA
+        or audited.get("registration_sha256") != REGISTRATION_SHA256
+        or set(audited.get("arms", ())) != set(COHORTS)
+        or receipt.get("fit_receipt") != audited
+    ):
+        raise ValueError("forecast fit receipt differs from the pinned fit audit")
     path = forecast / "predictions.npz"
     _verify_file(path, receipt["predictions_sha256"])
     with np.load(path, allow_pickle=False) as archive:
@@ -250,14 +268,23 @@ def _paired(predictions: dict[str, NDArray[Any]], outcome: NDArray[Any]) -> dict
 
 
 def score(
-    data: Path, forecast: Path, pin: str, origin: int, repo: Path = REPO_ROOT
+    data: Path,
+    forecast: Path,
+    pin: str,
+    fit_audit: Path,
+    fit_audit_pin: str,
+    origin: int,
+    repo: Path = REPO_ROOT,
 ) -> dict[str, Any]:
-    predictions, outcome, receipt = _scoring_inputs(data, forecast, pin, origin, repo)
+    predictions, outcome, receipt = _scoring_inputs(
+        data, forecast, pin, fit_audit, fit_audit_pin, origin, repo
+    )
     return {
         "evaluation": origin + 1,
         "rows": int(outcome.size),
         "games": int(np.unique(predictions["game_id"]).size),
         "forecast_receipt_sha256": pin,
+        "fit_audit_sha256": fit_audit_pin,
         "predictions_sha256": receipt["predictions_sha256"],
         "outcome_sha256": sha256(outcome.astype("<f8").tobytes()).hexdigest(),
         "paired": _paired(predictions, outcome),
@@ -265,11 +292,26 @@ def score(
 
 
 def pooled_score(
-    data: Path, forecasts: Path, pins: list[str], repo: Path = REPO_ROOT
+    data: Path,
+    forecasts: Path,
+    pins: list[str],
+    fit_audit_pins: list[str],
+    repo: Path = REPO_ROOT,
 ) -> dict[str, Any]:
+    origins = ORIGINS[:-1]
+    if len(pins) != len(origins) or len(fit_audit_pins) != len(origins):
+        raise ValueError("pooling requires one forecast and fit audit pin per scoring origin")
     inputs = [
-        _scoring_inputs(data, forecasts / str(origin) / "forecast", pin, origin, repo)
-        for origin, pin in zip(ORIGINS[:-1], pins, strict=True)
+        _scoring_inputs(
+            data,
+            forecasts / str(origin) / "forecast",
+            pin,
+            forecasts / str(origin) / "audit.json",
+            audit_pin,
+            origin,
+            repo,
+        )
+        for origin, pin, audit_pin in zip(origins, pins, fit_audit_pins, strict=True)
     ]
     predictions = {
         key: np.concatenate([arrays[key] for arrays, _, _ in inputs])
@@ -295,21 +337,31 @@ def main() -> None:
     evaluate.add_argument("data", type=Path)
     evaluate.add_argument("forecast", type=Path)
     evaluate.add_argument("receipt_sha256")
+    evaluate.add_argument("fit_audit", type=Path)
+    evaluate.add_argument("fit_audit_sha256")
     for command in (audit_cmd, forecast, evaluate):
         command.add_argument("--origin", required=True, type=int, choices=ORIGINS)
     pooled = commands.add_parser("pool")
     pooled.add_argument("data", type=Path)
     pooled.add_argument("forecasts", type=Path)
     pooled.add_argument("receipt_sha256", nargs=len(ORIGINS) - 1)
+    pooled.add_argument("--fit-audit-sha256", nargs=len(ORIGINS) - 1, required=True)
     args = parser.parse_args()
     if args.action == "audit":
         result = audit(args.fits, args.origin)[0]
     elif args.action == "predict":
         result = {"receipt_sha256": predict(args.data, args.fits, args.output, args.origin)}
     elif args.action == "score":
-        result = score(args.data, args.forecast, args.receipt_sha256, args.origin)
+        result = score(
+            args.data,
+            args.forecast,
+            args.receipt_sha256,
+            args.fit_audit,
+            args.fit_audit_sha256,
+            args.origin,
+        )
     else:
-        result = pooled_score(args.data, args.forecasts, args.receipt_sha256)
+        result = pooled_score(args.data, args.forecasts, args.receipt_sha256, args.fit_audit_sha256)
     print(json.dumps(result, sort_keys=True, allow_nan=False))
 
 
