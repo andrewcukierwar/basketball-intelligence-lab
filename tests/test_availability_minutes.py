@@ -191,3 +191,29 @@ def test_publication_rejects_late_forecast_and_preserves_a_frozen_receipt(tmp_pa
     assert sha256((target / "forecast.json").read_bytes()).hexdigest() == digest
     with pytest.raises(FileExistsError):
         freeze_forecast(result, target, ORIGIN + timedelta(minutes=5))
+
+
+def test_visible_box_date_correction_never_revives_a_superseded_game():
+    game_id = "0022500030"
+    old = BoxGameCapture(
+        2025, game_id, ORIGIN - timedelta(hours=2), "c" * 64, (line(game_id, 1, "h", 30),)
+    )
+    correction = BoxGameCapture(
+        2025, game_id, ORIGIN, "d" * 64, (line(game_id, 1, "h", 35, "2026-01-03"),)
+    )
+    assert box_at([old, correction], ORIGIN).source_sha256 == ()
+
+
+def test_cutoff_observation_and_distinct_teams():
+    from dataclasses import replace
+
+    roster = roster_at(census(), [], ORIGIN)
+    item = replace(game(), schedule_available_at=ORIGIN)
+    reports = TeamSubmission(DAY, "AAA@BBB", "Home", "no_injuries", (), ())
+    parent = ReportParent(
+        Report("f" * 64, ORIGIN, ORIGIN, (reports,)), item.game_id, "b" * 64, "a" * 64
+    )
+    assert forecast_minutes(item, roster, box(), [parent], ORIGIN).pdf_sha256 == "f" * 64
+    for invalid in (replace(item, away_id=item.home_id), replace(item, away_report_name=" HOME ")):
+        with pytest.raises(ValueError, match="two distinct"):
+            forecast_minutes(invalid, roster, box(), [parent], ORIGIN)

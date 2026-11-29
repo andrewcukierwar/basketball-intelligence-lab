@@ -85,7 +85,7 @@ def roster_at(
 ) -> RosterAt:
     origin = _clock(origin)
     effective, available = _clock(snapshot.effective_at), _clock(snapshot.available_at)
-    if effective > origin or available >= origin:
+    if effective > origin or available > origin:
         raise ValueError("no eligible roster snapshot before this game")
     roster = {member.player_id: member for member in snapshot.members}
     if len(roster) != len(snapshot.members) or any(
@@ -97,7 +97,7 @@ def roster_at(
     for event in events:
         known = _clock(event.available_at)
         applies = _clock(event.effective_at)
-        if known < origin and effective < applies <= origin:
+        if known <= origin and effective < applies <= origin:
             changes[event.player_id, applies].append(event)
     sources = {_pin(snapshot.sha256)}
     for (player, _), items in sorted(changes.items(), key=lambda item: item[0][1]):
@@ -139,15 +139,13 @@ def box_at(captures: Sequence[BoxGameCapture], origin: datetime) -> BoxAt:
     newest: dict[str, BoxGameCapture] = {}
     for capture in captures:
         seen = _clock(capture.available_at)
-        if seen >= origin:
+        if seen > origin:
             continue
         if not capture.rows or any(row.game_id != capture.game_id for row in capture.rows):
             raise ValueError("invalid final box capture")
         days = {row.game_date for row in capture.rows}
         if len(days) != 1 or len({row.key for row in capture.rows}) != len(capture.rows):
             raise ValueError("ambiguous final box rows")
-        if days.pop() >= day:
-            continue
         _pin(capture.sha256)
         current = newest.get(capture.game_id)
         if current is None or capture.available_at > current.available_at:
@@ -155,11 +153,10 @@ def box_at(captures: Sequence[BoxGameCapture], origin: datetime) -> BoxAt:
         elif capture.available_at == current.available_at and capture != current:
             raise ValueError("conflicting versions at the same box receipt clock")
     logs: dict[int, list[Appearance]] = defaultdict(list)
-    for selected in newest.values():
+    eligible = [item for item in newest.values() if item.rows[0].game_date < day]
+    for selected in eligible:
         logs[selected.season].extend(selected.rows)
-    return BoxAt(
-        origin, BoxIndex.build(logs), tuple(sorted({item.sha256 for item in newest.values()}))
-    )
+    return BoxAt(origin, BoxIndex.build(logs), tuple(sorted({item.sha256 for item in eligible})))
 
 
 def retrospective_roster(index: BoxIndex, day: date) -> dict[int, str]:
@@ -328,10 +325,17 @@ def forecast_minutes(
     parents: Sequence[ReportParent],
     generated_at: datetime,
 ) -> GameForecast:
+    if (
+        not game.home_id
+        or not game.away_id
+        or game.home_id == game.away_id
+        or len({_name(game.home_report_name), _name(game.away_report_name)} - {""}) != 2
+    ):
+        raise ValueError("pregame schedule needs two distinct official and report teams")
     tip = _clock(game.scheduled_tip)
     origin = tip - timedelta(minutes=30)
     if (
-        _clock(game.schedule_available_at) >= origin
+        _clock(game.schedule_available_at) > origin
         or roster.origin != origin
         or box.origin != origin
         or not origin <= _clock(generated_at) <= tip - timedelta(minutes=25)
@@ -351,7 +355,7 @@ def forecast_minutes(
         and origin - timedelta(hours=24)
         < parent.report.published_at
         <= parent.report.available_at
-        < origin
+        <= origin
     ]
     selected = max(
         eligible, key=lambda p: (p.report.published_at, p.report.available_at), default=None
