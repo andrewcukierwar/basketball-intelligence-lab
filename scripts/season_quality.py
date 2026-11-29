@@ -46,7 +46,7 @@ def main() -> None:
     parser.add_argument(
         "--conditional-v3",
         action="store_true",
-        help="ADR-0044 conditional research: pass the opt-in to the hard checks (2025-26 only)",
+        help="ADR-0044 conditional research: pass the opt-in to the hard checks (seasons in CONDITIONAL_YEARS)",
     )
     args = parser.parse_args()
     summary = run(

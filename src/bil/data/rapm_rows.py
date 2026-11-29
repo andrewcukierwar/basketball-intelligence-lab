@@ -675,7 +675,7 @@ def main() -> None:
     cli.add_argument(
         "--conditional-v3",
         action="store_true",
-        help="ADR-0044 conditional research: admit the concluded 2025-26 holdout season",
+        help="ADR-0044 conditional research: admit a V3-only season in CONDITIONAL_YEARS",
     )
     args = cli.parse_args()
     manifest = build_rows(

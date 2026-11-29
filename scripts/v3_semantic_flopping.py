@@ -14,6 +14,10 @@ this script checks the semantic properties that matter for possessions:
   inside one possession.
 - ``no_stint_break``: no stint boundary falls inside the cluster except at a substitution.
 
+``--subtype Bench`` applies the same checks to V3 ``('Foul', 'Bench')`` bench non-unsportsmanlike
+technicals (revision 4, #191), which carry the same penalty: one opponent free throw, possession
+retained.
+
 Reads one build directory and its pinned V3 archives (regular season and playoffs). It opens no model rows, labels or EPM.
 Run it on development seasons; for an evaluation season, its registered protocol runs it.
 """
@@ -31,14 +35,14 @@ import duckdb
 from bil.data.pilot_v3_events import v3_actions
 
 
-def flopping_actions(archive: Path) -> set[tuple[str, str]]:
-    """Return ``(game_id, actionNumber)`` for every V3 flopping foul in an archive."""
+def flopping_actions(archive: Path, subtype: str = "Flopping") -> set[tuple[str, str]]:
+    """Return ``(game_id, actionNumber)`` for every V3 foul of this subtype in an archive."""
     return {
         (game, str(action.number("actionNumber")))
         for game, actions in v3_actions(archive).items()
         for action in actions
         if action.fields.get("actionType", "").strip() == "Foul"
-        and action.fields.get("subType", "").strip() == "Flopping"
+        and action.fields.get("subType", "").strip() == subtype
     }
 
 
@@ -111,9 +115,9 @@ order by 1, 2
 """
 
 
-def check(build: Path, archives: list[Path]) -> dict[str, Any]:
-    """Check every flopping action in the given V3 archives (regular season and playoffs)."""
-    keys = sorted(set().union(*(flopping_actions(archive) for archive in archives)))
+def check(build: Path, archives: list[Path], subtype: str = "Flopping") -> dict[str, Any]:
+    """Check every foul of this subtype in the given V3 archives (regular season and playoffs)."""
+    keys = sorted(set().union(*(flopping_actions(archive, subtype) for archive in archives)))
     with duckdb.connect() as connection:
         for table in ("event", "possession", "score_allocation", "stint"):
             connection.read_parquet(str(build / f"{table}.parquet")).create_view(table)
@@ -189,8 +193,11 @@ def main() -> None:
     parser.add_argument(
         "archives", type=Path, nargs="+", help="pinned nbastatsv3 archives, regular and playoffs"
     )
+    parser.add_argument(
+        "--subtype", default="Flopping", help="V3 foul subtype to check (default Flopping)"
+    )
     args = parser.parse_args()
-    print(json.dumps(check(args.build, args.archives), indent=1, sort_keys=True))
+    print(json.dumps(check(args.build, args.archives, args.subtype), indent=1, sort_keys=True))
 
 
 if __name__ == "__main__":
