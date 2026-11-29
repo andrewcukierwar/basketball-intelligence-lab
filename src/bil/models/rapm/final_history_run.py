@@ -94,13 +94,49 @@ def _training_receipt(load: SeasonLoad) -> dict[str, Any]:
     }
 
 
-def fit_inner_block(data: Path, origin: str, output: Path, repo: Path = REPO_ROOT) -> str:
+def _previous_receipt(
+    origin: str, predecessor: tuple[Path, str] | None, protocol: Mapping[str, Any]
+) -> str | None:
+    index = INNER_ORIGINS.index(origin)
+    if index == 0:
+        if predecessor is not None:
+            raise ValueError("the first inner block cannot have a predecessor")
+        return None
+    previous_name = INNER_ORIGINS[index - 1]
+    if predecessor is None:
+        raise ValueError(f"freeze {previous_name} before opening outcomes for {origin}")
+    directory, digest = predecessor
+    receipt = read_json(checked_file(directory / "receipt.json", digest))
+    inputs = receipt["inputs"]
+    if (
+        receipt["origin"] != previous_name
+        or inputs["protocol"] != protocol
+        or inputs["cohort"] != "primary"
+        or inputs["registration_sha256"] != REGISTRATION_SHA256
+        or len(receipt["specifications"]) != len(inner_grid())
+    ):
+        raise ValueError("predecessor forecast does not match the registered inner phase")
+    checked_file(directory / "predictions.npz", receipt["predictions_sha256"])
+    return digest
+
+
+def fit_inner_block(
+    data: Path,
+    origin: str,
+    output: Path,
+    repo: Path = REPO_ROOT,
+    *,
+    predecessor: tuple[Path, str] | None = None,
+) -> str:
     """Fit and freeze one inner block without opening its realized outcomes or scoring it."""
     if origin not in INNER_ORIGINS:
         raise ValueError("only registered regular-season inner blocks can use the tuning grid")
     if output.exists():
         raise FileExistsError(output)
+    if repo.resolve() != REPO_ROOT.resolve():
+        raise ValueError("forecast receipts must identify the current executing checkout")
     protocol = verify_protocol(repo / PROTOCOL, PROTOCOL_SHA256, repo)
+    previous_pin = _previous_receipt(origin, predecessor, protocol)
     started = perf_counter()
     with TemporaryDirectory(prefix="bil-final-history-fit-") as temporary:
         source = HistorySource(data, Path(temporary), repo)
@@ -131,6 +167,7 @@ def fit_inner_block(data: Path, origin: str, output: Path, repo: Path = REPO_ROO
         {
             "protocol": protocol,
             "registration_sha256": REGISTRATION_SHA256,
+            "previous_inner_receipt_sha256": previous_pin,
             "cohort": "primary",
             "training": training,
             "prior": prior_receipt,

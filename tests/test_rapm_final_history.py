@@ -156,6 +156,21 @@ def test_block_forecast_binds_keys_and_writes_only_predictions(tmp_path):
     assert sha256_file(predictions) == receipt["predictions_sha256"]
     assert receipt["specifications"]["career"]["window"] == "CAREER-H365"
     assert receipt["possessions"] == 2
+    assert receipt["w2_context"]["window_rows"] == 3
+    career = receipt["window_support"]["CAREER-H365"]
+    expected_weights = 0.5 ** (AGES[:9] / 365)
+    assert career["total_weight"] == pytest.approx(expected_weights.sum())
+    assert career["kish_effective_rows"] == pytest.approx(
+        expected_weights.sum() ** 2 / (expected_weights @ expected_weights)
+    )
+    assert receipt["specifications"]["career"][
+        "offense_ridge_per_median_weighted_exposure"
+    ] == pytest.approx(PENALTIES[0] / career["median_offense_exposure"])
+    support_file = output / career["path"]
+    assert sha256_file(support_file) == career["sha256"]
+    with np.load(support_file, allow_pickle=False) as support:
+        np.testing.assert_array_equal(support["raw"].sum(axis=0), [45, 45])
+        np.testing.assert_allclose(support["weighted"].sum(axis=0), 5 * expected_weights.sum())
     for identity in receipt["ratings"].values():
         assert sha256_file(output / identity["path"]) == identity["sha256"]
     with np.load(predictions, allow_pickle=False) as archive:
@@ -207,7 +222,7 @@ def test_inner_runner_connects_the_pinned_projections_without_materializing_targ
             assert temporary.is_dir()
 
         def load_origin(self, origin):
-            assert origin == "2021-R1"
+            assert origin in {"2021-R1", "2021-R2"}
             return SimpleNamespace(
                 season=2021,
                 cutoff=CUTOFF,
@@ -216,6 +231,7 @@ def test_inner_runner_connects_the_pinned_projections_without_materializing_targ
                 assemble=lambda: (rows, scored),
             )
 
+    monkeypatch.setattr(final_history_run, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(final_history_run, "verify_protocol", verify)
     monkeypatch.setattr(final_history_run, "HistorySource", SyntheticSource)
     monkeypatch.setattr(
@@ -226,7 +242,13 @@ def test_inner_runner_connects_the_pinned_projections_without_materializing_targ
     result = tmp_path / "forecast"
     with pytest.raises(ValueError, match="regular-season inner"):
         final_history_run.fit_inner_block(tmp_path, "2023-R1", result, tmp_path)
+    with pytest.raises(ValueError, match="executing checkout"):
+        final_history_run.fit_inner_block(tmp_path, "2021-R1", result, tmp_path / "another-repo")
     assert events == []
+    with pytest.raises(ValueError, match="freeze 2021-R1"):
+        final_history_run.fit_inner_block(tmp_path, "2021-R2", result, tmp_path)
+    assert events == ["verify"]
+    events.clear()
     pin = final_history_run.fit_inner_block(tmp_path, "2021-R1", result, tmp_path)
     assert events == ["verify", "project"]
     assert pin == sha256_file(result / "receipt.json")
@@ -235,3 +257,23 @@ def test_inner_runner_connects_the_pinned_projections_without_materializing_targ
     assert receipt["inputs"]["protocol"]["head_commit"] == "synthetic"
     with np.load(result / "predictions.npz", allow_pickle=False) as archive:
         assert "model_points" not in archive
+
+    later = tmp_path / "later"
+    with pytest.raises(ValueError, match="unexpected input digest"):
+        final_history_run.fit_inner_block(
+            tmp_path, "2021-R2", later, tmp_path, predecessor=(result, "0" * 64)
+        )
+    assert events.count("project") == 1
+    next_pin = final_history_run.fit_inner_block(
+        tmp_path, "2021-R2", later, tmp_path, predecessor=(result, pin)
+    )
+    assert next_pin == sha256_file(later / "receipt.json")
+    later_receipt = json.loads((later / "receipt.json").read_bytes())
+    assert later_receipt["inputs"]["previous_inner_receipt_sha256"] == pin
+
+    (result / "predictions.npz").write_bytes(b"corrupted after freezing")
+    with pytest.raises(ValueError, match="unexpected input digest"):
+        final_history_run.fit_inner_block(
+            tmp_path, "2021-R2", tmp_path / "retry", tmp_path, predecessor=(result, pin)
+        )
+    assert events.count("project") == 2

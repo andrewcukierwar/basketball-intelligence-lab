@@ -17,7 +17,7 @@ from bil.data.pilot_sources import sha256_file, write_json
 from bil.features.box import Appearance
 from bil.models.expected_impact import Ratings, SpmFit, as_of_ratings, predict_informed, prepare
 from bil.models.rapm.baseline import _peak_memory_mib
-from bil.models.rapm.final_history import fit_history
+from bil.models.rapm.final_history import WINDOWS, fit_history
 from bil.models.rapm.final_history_selection import Specification
 from bil.models.rapm.multiseason import Analysis, Rows, Scenario, build_matrix
 
@@ -27,14 +27,58 @@ MAX_SECONDS = 3600
 
 
 @dataclass(frozen=True)
+class WindowSupport:
+    player_id: NDArray[np.int64]
+    raw: NDArray[np.int64]
+    weighted: NDArray[np.float64]
+    summary: dict[str, float | int]
+
+
+@dataclass(frozen=True)
 class BlockForecast:
     keys: dict[str, NDArray[Any]]
     specifications: dict[str, Specification]
     predictions: dict[str, NDArray[np.float64]]
     ratings: dict[str, Ratings]
     solver: list[dict[str, Any]]
+    support: dict[str, WindowSupport]
+    w2_context: dict[str, Any]
     seconds: float
     peak_rss_mib: float
+
+
+def _window_support(analysis: Analysis, cutoff: date, window: str) -> WindowSupport:
+    index, weights = analysis.window(cutoff, WINDOWS[window])
+    if not index.size:
+        raise ValueError(f"{window} has no strictly earlier fit rows")
+    players = np.asarray(analysis.design.player_ids, dtype=np.int64)
+    raw = np.zeros((players.size, 2), dtype=np.int64)
+    weighted = np.zeros((players.size, 2), dtype=np.float64)
+    # Accumulate on each role's five slots without building a second large sparse matrix.
+    for position in range(0, index.size, 65536):
+        block = slice(position, position + 65536)
+        part = index[block]
+        repeated = np.repeat(weights[block], 5)
+        for role, lineups in enumerate((analysis.rows.offense, analysis.rows.defense)):
+            columns = np.searchsorted(players, lineups[part].ravel())
+            raw[:, role] += np.bincount(columns, minlength=players.size)
+            weighted[:, role] += np.bincount(columns, weights=repeated, minlength=players.size)
+    total = float(weights.sum())
+    older = analysis.rows.day[index] < cutoff.toordinal() - 1825
+    keep = (raw > 0).any(axis=1)
+    return WindowSupport(
+        players[keep],
+        raw[keep],
+        weighted[keep],
+        {
+            "rows": int(index.size),
+            "total_weight": total,
+            "kish_effective_rows": total**2 / float(weights @ weights),
+            "weight_share_older_than_w5": float(weights[older].sum() / total),
+            "median_offense_exposure": float(np.median(weighted[raw[:, 0] > 0, 0])),
+            "median_defense_exposure": float(np.median(weighted[raw[:, 1] > 0, 1])),
+        },
+    )
 
 
 def fit_forecast(
@@ -81,9 +125,12 @@ def fit_forecast(
     prepared = prepare(analysis, cutoff, spm, previous, current)
     predictions = {}
     ratings = {}
+    support: dict[str, WindowSupport] = {}
     for name, spec in arms.items():
         if perf_counter() - started >= MAX_SECONDS or _peak_memory_mib() > MAX_RSS_MIB:
             raise RuntimeError("forecast block exceeded registered wall-clock or memory budget")
+        if spec.window not in support:
+            support[spec.window] = _window_support(analysis, cutoff, spec.window)
         fit = fit_history(
             analysis, prepared, spec.window, spec.offense_ridge, spec.defense_ridge, label=name
         )
@@ -106,7 +153,17 @@ def fit_forecast(
     seconds, rss = perf_counter() - started, _peak_memory_mib()
     if seconds > MAX_SECONDS or rss > MAX_RSS_MIB:
         raise RuntimeError("forecast block exceeded registered wall-clock or memory budget")
-    return BlockForecast(frozen_keys, dict(arms), predictions, ratings, log, seconds, rss)
+    w2_context = {
+        "intercept": prepared.context_intercept,
+        "slopes": prepared.gamma.tolist(),
+        "window_rows": prepared.audit["window_rows"],
+        "window_first": prepared.audit["window_first"],
+        "window_last": prepared.audit["window_last"],
+        "box_last": prepared.audit["box_last"],
+    }
+    return BlockForecast(
+        frozen_keys, dict(arms), predictions, ratings, log, support, w2_context, seconds, rss
+    )
 
 
 def _forecast_keys(keys: Mapping[str, NDArray[Any]], cutoff: date) -> dict[str, NDArray[Any]]:
@@ -189,15 +246,44 @@ def write_forecast(
                 "snapshot_id": snapshot.snapshot_id,
                 "spm_origin": snapshot.spm_origin,
             }
+        support_dir = stage / "support"
+        support_dir.mkdir(mode=0o700)
+        support_pins: dict[str, dict[str, str | int | float]] = {}
+        for name, support in forecast.support.items():
+            filename = f"window-{len(support_pins)}.npz"
+            support_file = support_dir / filename
+            np.savez_compressed(
+                support_file,
+                player_id=support.player_id,
+                raw=support.raw,
+                weighted=support.weighted,
+            )
+            support_pins[name] = {
+                "path": f"support/{filename}",
+                "sha256": sha256_file(support_file),
+                **support.summary,
+            }
+        specs = {}
+        for name, spec in forecast.specifications.items():
+            summary = forecast.support[spec.window].summary
+            specs[name] = {
+                **asdict(spec),
+                "offense_ridge_per_median_weighted_exposure": (
+                    spec.offense_ridge / summary["median_offense_exposure"]
+                ),
+                "defense_ridge_per_median_weighted_exposure": (
+                    spec.defense_ridge / summary["median_defense_exposure"]
+                ),
+            }
         receipt = {
             "origin": origin,
             "cutoff": cutoff.isoformat(),
             "possessions": count,
             "predictions_sha256": sha256_file(path),
             "ratings": pins,
-            "specifications": {
-                name: asdict(spec) for name, spec in forecast.specifications.items()
-            },
+            "specifications": specs,
+            "window_support": support_pins,
+            "w2_context": forecast.w2_context,
             "inputs": dict(inputs),
             "solver": forecast.solver,
             "seconds": forecast.seconds,
