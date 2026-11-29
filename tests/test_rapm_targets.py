@@ -439,6 +439,17 @@ def test_split_halves_share_no_game():
     assert all(p.first.size == p.second.size for r in pairs.values() for p in r.values())
 
 
+def test_split_halves_alternates_selected_games_by_date_and_id():
+    rows, _, _ = synthetic((2018, 2019), step=12)
+    index = np.flatnonzero((rows.game % 3) != 0)[::-1]
+    ordered = sorted(
+        set(rows.game[index]), key=lambda g: (rows.day[rows.game == g][0], rows.game_ids[g])
+    )
+    first, second = ms.split_halves(rows, index)
+    assert set(rows.game[first]) == set(ordered[::2])
+    assert set(rows.game[second]) == set(ordered[1::2])
+
+
 def test_input_digest_ignores_row_order_but_not_content():
     rows, teams, _ = synthetic((2018,), step=16)
     digest = tg.input_digest(rows, teams)
