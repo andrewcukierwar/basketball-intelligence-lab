@@ -19,6 +19,7 @@ from bil.data.player_identity import (
     build,
     build_age_records,
     build_roster_events,
+    effective_instant,
     load_capture,
     parse_birth_date,
     parse_movement,
@@ -89,6 +90,7 @@ ROSTERS = {
         (1, "Alpha Able", "SEP 06, 2001"),
         (2, "Bravo Baker", "JAN 02, 1990"),
         (3, "Cy Cole", None),
+        (8, "Hal Hunt", "JAN 02, 1995"),
     ],
     2024: [
         (1, "Alpha Able", "Sep 06, 2001"),
@@ -97,6 +99,7 @@ ROSTERS = {
         (5, "Ed Moon Sun", "MAR 05, 1999"),
         (6, "Fay Fox", "not a date"),
         (7, "Gus Gray", "JAN 01, 1930"),
+        (8, "Hal Hunt", "garbage"),
     ],
 }
 
@@ -128,10 +131,11 @@ def test_age_ledger_fails_closed_on_conflict_missing_and_implausible(tmp_path: P
         5: "verified",
         6: "missing",
         7: "missing",
+        8: "conflict",
     }
     first = next(r for r in built.records if r.player_id == 1)
     assert first.known_at == EARLIER  # earliest receipt that evidenced the date
-    assert built.profile["unparsable_birth_rows"] == 2
+    assert built.profile["unparsable_birth_rows"] == 3
     assert built.names[4] == "Dee Dunn Jr."
 
 
@@ -206,7 +210,8 @@ def test_events_obey_the_170_as_of_contract(tmp_path: Path) -> None:
         "same_day_conflict",
         "same_day_conflict",
     ]
-    arrival, departure = strict.events
+    assert {e.player_id for e in strict.events} == {1, 4, 5, 77}
+    arrival, departure = (e for e in strict.events if e.player_id == 1)
     assert arrival.report_name == "Able, Alpha" and arrival.destination == str(TEAM_B)
     assert arrival.effective_at == datetime(2026, 11, 11, tzinfo=EASTERN)
     assert departure.destination is None
@@ -224,14 +229,16 @@ def test_events_obey_the_170_as_of_contract(tmp_path: Path) -> None:
     )
     origin = datetime(2026, 11, 11, 18, 0, tzinfo=EASTERN)
     # Capture-bound events were not known at a historical origin, so they cannot move a player.
-    assert roster_at(snapshot, strict.events, origin).members[1].team_id == str(TEAM_A)
+    clean = [e for e in strict.events if e.player_id == 1]
+    assert roster_at(snapshot, clean, origin).members[1].team_id == str(TEAM_A)
     replay = build_roster_events(cap, names, basis="official_date")
-    assert roster_at(snapshot, replay.events, origin).members[1].team_id == str(TEAM_B)
+    clean_replay = [e for e in replay.events if e.player_id == 1]
+    assert roster_at(snapshot, clean_replay, origin).members[1].team_id == str(TEAM_B)
     # The movement dated the same day is not effective until that Eastern day has ended.
     same_day = datetime(2026, 11, 10, 20, 0, tzinfo=EASTERN)
-    assert roster_at(snapshot, replay.events, same_day).members[1].team_id == str(TEAM_A)
+    assert roster_at(snapshot, clean_replay, same_day).members[1].team_id == str(TEAM_A)
     live = datetime(2026, 11, 30, 12, 0, tzinfo=EASTERN)
-    assert 1 not in roster_at(snapshot, strict.events, live).members
+    assert 1 not in roster_at(snapshot, clean, live).members
 
 
 def _box(path: Path, rows: list[tuple[Any, ...]]) -> None:
@@ -284,3 +291,81 @@ def test_audit_counts_contradictions(tmp_path: Path) -> None:
     _box(box, [("1", str(TEAM_A), date(2026, 11, 20), 12.0)])
     audit = audit_against_box({"2026-27": [box]}, {}, kept)
     assert audit.transactions["departure_followed_by_appearance_same_team"] == 1
+
+
+def _blocked_snapshot(player: int, team: int, name: str) -> RosterSnapshot:
+    stamp = datetime(2026, 11, 1, tzinfo=UTC)
+    return RosterSnapshot(
+        stamp, stamp, "a" * 64, frozenset({str(TEAM_A)}), (Member(player, str(team), name),)
+    )
+
+
+@pytest.mark.parametrize(
+    ("moves", "player", "name"),
+    [
+        # Unverifiable report name: a three-token surname-less display name.
+        ([move("Trade", "2026-11-10", TEAM_B, 5.0, TEAM_A)], 5, "Moon, Ed"),
+        # Same-day conflict: sign and waive on one day.
+        (
+            [move("Signing", "2026-11-10", TEAM_B, 4.0), move("Waive", "2026-11-10", TEAM_A, 4.0)],
+            4,
+            "Dunn Jr., Dee",
+        ),
+    ],
+)
+def test_quarantined_movements_cannot_yield_a_stale_roster(
+    tmp_path: Path, moves: list[dict[str, Any]], player: int, name: str
+) -> None:
+    cap = load_capture(capture(tmp_path / "c", ROSTERS, moves))
+    built = build_roster_events(cap, build_age_records(cap).names, basis="official_date")
+    assert built.quarantined and all(built.blocks)
+    snapshot = _blocked_snapshot(player, TEAM_A, name)
+    after = datetime(2026, 11, 12, 18, 0, tzinfo=EASTERN)
+    # The dropped-event behaviour this guards against: no events means a silent stale answer.
+    assert roster_at(snapshot, [], after).members[player].team_id == str(TEAM_A)
+    with pytest.raises(ValueError):
+        roster_at(snapshot, built.events, after)
+    # Before the quarantined movement became effective, the snapshot is still correct.
+    before = datetime(2026, 11, 10, 12, 0, tzinfo=EASTERN)
+    assert roster_at(snapshot, built.events, before).members[player].team_id == str(TEAM_A)
+
+
+def test_dst_effective_instants() -> None:
+    spring = effective_instant(date(2026, 3, 7))
+    fall = effective_instant(date(2026, 10, 31))
+    assert spring.isoformat() == "2026-03-08T00:00:00-05:00"
+    assert fall.isoformat() == "2026-11-01T00:00:00-04:00"
+    assert (
+        effective_instant(date(2026, 3, 8)).astimezone(UTC) - spring.astimezone(UTC)
+    ) == timedelta(hours=23)
+    assert (
+        effective_instant(date(2026, 11, 1)).astimezone(UTC) - fall.astimezone(UTC)
+    ) == timedelta(hours=25)
+
+
+def _edit_manifest(root: Path, change: Any) -> None:
+    path = root / "manifest.json"
+    manifest = json.loads(path.read_text())
+    change(manifest)
+    path.write_text(json.dumps(manifest))
+
+
+def test_capture_validation_fails_closed(tmp_path: Path) -> None:
+    for name, change, message in (
+        ("kind", lambda m: m["assets"][0].update(kind="mystery"), "unknown capture asset kind"),
+        ("season", lambda m: m["assets"][0].update(season_end_year=None), "season_end_year"),
+        ("naive", lambda m: m["assets"][0].update(retrieved_at="2026-11-29T21:00:00"), "timezone"),
+    ):
+        root = capture(tmp_path / name, ROSTERS, [])
+        _edit_manifest(root, change)
+        with pytest.raises(IdentityError, match=message):
+            load_capture(root)
+    root = capture(tmp_path / "missing", ROSTERS, [])
+    (root / "rosters_2023.parquet").unlink()
+    with pytest.raises(IdentityError, match="missing"):
+        load_capture(root)
+    root = capture(tmp_path / "pin", ROSTERS, [])
+    digest = load_capture(root).manifest_sha256
+    assert load_capture(root, expected_manifest_sha256=digest)
+    with pytest.raises(IdentityError, match="pinned receipt"):
+        load_capture(root, expected_manifest_sha256="0" * 64)

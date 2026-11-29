@@ -56,6 +56,7 @@ MOVEMENT_COLUMNS = {
 ARRIVALS = {"Signing", "Trade", "AwardOnWaivers"}
 DEPARTURES = {"Waive"}
 NO_MEMBERSHIP_CHANGE = {"ContractConverted"}
+KINDS = {"roster_release", "player_movement", "release_listing", "robots"}
 Basis = Literal["capture_bound", "official_date"]
 
 
@@ -86,10 +87,14 @@ class Capture:
         return tuple(asset for asset in self.assets if asset.kind == kind)
 
 
-def load_capture(directory: Path) -> Capture:
-    """Verify every asset's bytes and clock against the immutable capture manifest."""
-    manifest_path = directory / "manifest.json"
-    raw = manifest_path.read_bytes()
+def load_capture(directory: Path, *, expected_manifest_sha256: str | None = None) -> Capture:
+    """Verify every asset's bytes and clock against the immutable capture manifest.
+
+    ``expected_manifest_sha256`` pins the manifest itself when the caller knows the receipt.
+    """
+    raw = (directory / "manifest.json").read_bytes()
+    if expected_manifest_sha256 and sha256(raw).hexdigest() != expected_manifest_sha256:
+        raise IdentityError("capture manifest differs from the pinned receipt")
     manifest = json.loads(raw)
     if manifest.get("schema_version") != 1 or manifest.get("attribution") != ATTRIBUTION:
         raise IdentityError("capture manifest schema or attribution mismatch")
@@ -102,19 +107,26 @@ def load_capture(directory: Path) -> Capture:
         seen.add(item["path"])
         if not DIGEST.fullmatch(item["sha256"]):
             raise IdentityError("capture asset has no SHA-256 pin")
+        if not path.is_file():
+            raise IdentityError(f"capture asset is missing: {item['path']}")
         if path.stat().st_size != item["size_bytes"] or sha256_file(path) != item["sha256"]:
             raise IdentityError(f"asset bytes differ from the receipt: {item['path']}")
         retrieved = datetime.fromisoformat(item["retrieved_at"])
         if retrieved.utcoffset() is None:
             raise IdentityError("capture clocks must include a timezone")
+        kind, season = item["kind"], item.get("season_end_year")
+        if kind not in KINDS:
+            raise IdentityError(f"unknown capture asset kind: {kind}")
+        if (kind == "roster_release") != (isinstance(season, int) and 1997 <= season <= 2100):
+            raise IdentityError("roster releases need a plausible season_end_year, others none")
         assets.append(
             Asset(
                 item["path"],
                 item["sha256"],
                 item["size_bytes"],
                 retrieved,
-                item["kind"],
-                item.get("season_end_year"),
+                kind,
+                season,
             )
         )
     return Capture(directory, sha256(raw).hexdigest(), tuple(assets))
@@ -158,6 +170,7 @@ def build_age_records(capture: Capture) -> AgeBuild:
     latest_name: dict[int, tuple[int, str]] = {}
     seen_ids: set[int] = set()
     rows = unidentified = unparsable = 0
+    bad: set[int] = set()
     with duckdb.connect() as connection:
         for asset in capture.of_kind("roster_release"):
             path = str(capture.directory / asset.path)
@@ -177,13 +190,15 @@ def build_age_records(capture: Capture) -> AgeBuild:
                 born = parse_birth_date(text)
                 if born is None:
                     unparsable += bool(text)
+                    if text:
+                        bad.add(player)
                 else:
                     dates[player][born].append(asset)
     records = []
     for player in sorted(seen_ids):
         found = dates.get(player, {})
         used = sorted({a for items in found.values() for a in items}, key=lambda a: a.path)
-        if len(found) == 1:
+        if len(found) == 1 and player not in bad:
             ((born, items),) = found.items()
             known = min(item.retrieved_at for item in items)
             digests = tuple(sorted({item.sha256 for item in items}))
@@ -224,6 +239,7 @@ def age_years(
 ) -> float:
     """Age on a game date. Missing, conflicting or unverifiable identity fails closed.
 
+    The result is continuous (days / 365.25), not a calendar age in whole years.
     ``strict`` also refuses a birthdate first captured after the forecast origin. The
     retrospective mode returns the same value and is the only one available for historical
     origins, where every receipt post-dates the origin (``retrospective_capture_bound``).
@@ -267,6 +283,7 @@ class Quarantined:
 @dataclass(frozen=True)
 class RosterBuild:
     events: tuple[RosterEvent, ...]
+    blocks: tuple[str, ...]  # per event: "" or the quarantine reason it carries
     origins: tuple[Transaction, ...]
     transactions: tuple[Transaction, ...]
     quarantined: tuple[Quarantined, ...]
@@ -364,44 +381,69 @@ def build_roster_events(
 
     ``capture_bound`` stamps each event with the capture time, so no historical origin may use
     it (strict). ``official_date`` stamps it with its own effective instant: the retrospective
-    replay rule, which cannot exclude later corrections.
+    replay rule, which cannot exclude later corrections and assumes no row was back-dated.
+
+    Rows that cannot be verified are quarantined *and* emitted as blocking events (see
+    ``RosterBuild.blocks``) so ``roster_at`` raises for the player instead of returning a stale
+    roster. Rows with no player ID cannot be attached to anyone and stay only in quarantine.
     """
     (asset,) = capture.of_kind("player_movement")
-    transactions, held, counts = parse_movement((capture.directory / asset.path).read_bytes())
+    payload = (capture.directory / asset.path).read_bytes()
+    if sha256(payload).hexdigest() != asset.sha256:
+        raise IdentityError("player-movement bytes changed after verification")
+    transactions, held, counts = parse_movement(payload)
     groups: dict[tuple[int, date], list[Transaction]] = defaultdict(list)
     for item in transactions:
         groups[item.player_id, item.effective_date].append(item)
     events: list[RosterEvent] = []
+    blocks: list[str] = []
     origins: list[Transaction] = []
+
+    def emit(item: Transaction, destination: str | None, name: str | None, block: str) -> None:
+        effective = effective_instant(item.effective_date)
+        known = effective if basis == "official_date" else asset.retrieved_at
+        events.append(
+            RosterEvent(item.player_id, destination, name, effective, known, asset.sha256)
+        )
+        blocks.append(block)
+        origins.append(item)
+
     for (player, day), items in sorted(groups.items()):
-        outcomes = {(i.team_id if i.kind in ARRIVALS else None) for i in items}
-        if len(outcomes) != 1:
+        by_outcome: dict[str | None, Transaction] = {}
+        for i in items:
+            by_outcome.setdefault(i.team_id if i.kind in ARRIVALS else None, i)
+        if len(by_outcome) != 1:
+            # Both outcomes stay in the feed so #170 roster_at raises ("ambiguous transaction")
+            # for any origin at or after the date instead of returning a stale roster.
             held.extend(
                 Quarantined("same_day_conflict", i.kind, day, player, i.row_sha256) for i in items
             )
+            for destination, item in by_outcome.items():
+                emit(item, destination, report_name(names.get(player)), "same_day_conflict")
             continue
-        item = items[0]
-        destination = outcomes.pop()
+        ((destination, item),) = by_outcome.items()
         name = report_name(names.get(player)) if destination else None
         if destination and name is None:
+            # report_name=None makes roster_at raise ("arrival lacks a verified report identity").
             held.extend(
                 Quarantined("report_name_unverified", i.kind, day, player, i.row_sha256)
                 for i in items
             )
+            emit(item, destination, None, "report_name_unverified")
             continue
-        effective = effective_instant(day)
-        known = effective if basis == "official_date" else asset.retrieved_at
-        events.append(RosterEvent(player, destination, name, effective, known, asset.sha256))
-        origins.append(item)
+        emit(item, destination, name, "")
     profile = {
         "rows_by_type": counts,
         "usable_transactions": len(transactions),
         "events": len(events),
+        "blocking_events": sum(bool(b) for b in blocks),
         "quarantined": len(held),
         "quarantine_reasons": dict(sorted(Counter(h.reason for h in held).items())),
         "basis": basis,
     }
-    return RosterBuild(tuple(events), tuple(origins), tuple(transactions), tuple(held), profile)
+    return RosterBuild(
+        tuple(events), tuple(blocks), tuple(origins), tuple(transactions), tuple(held), profile
+    )
 
 
 # --- Builder ----------------------------------------------------------------------------------
@@ -494,7 +536,7 @@ QUARANTINE_SCHEMA = (
 EVENT_SCHEMA = (
     "player_id BIGINT, effective_at TIMESTAMPTZ, kind VARCHAR, destination_team_id VARCHAR, "
     "from_team_id VARCHAR, report_name VARCHAR, available_at TIMESTAMPTZ, "
-    "available_basis VARCHAR, flags VARCHAR, row_sha256 VARCHAR, source_sha256 VARCHAR"
+    "available_basis VARCHAR, block VARCHAR, flags VARCHAR, row_sha256 VARCHAR, source_sha256 VARCHAR"
 )
 
 
@@ -503,13 +545,18 @@ def build(
     age_dir: Path,
     roster_dir: Path,
     box_logs: Mapping[str, Sequence[Path]],
+    *,
+    expected_manifest_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Build the separate age and roster-event artifacts from one verified capture."""
-    capture = load_capture(capture_dir)
+    capture = load_capture(capture_dir, expected_manifest_sha256=expected_manifest_sha256)
     ages = build_age_records(capture)
     roster = build_roster_events(capture, ages.names)
     by_player = {r.player_id: r for r in ages.records}
     audit = audit_against_box(box_logs, by_player, roster.transactions)
+    first_known = min(a.retrieved_at for a in capture.of_kind("roster_release")).date()
+    moved = capture.of_kind("player_movement")[0].retrieved_at.date()
+    first_move = min((t.effective_date for t in roster.transactions), default=None)
     receipt = {
         "version": VERSION,
         "capture_manifest_sha256": capture.manifest_sha256,
@@ -542,14 +589,14 @@ def build(
             "coverage_by_season": audit.age_by_season,
             "gaps": [
                 "Players absent from every end-of-season roster release have no birthdate.",
-                "Every known_at is a capture time, so strict origins before 2026-11-24 are refused.",
+                f"Every known_at is a capture time, so strict origins before {first_known} are refused.",
             ],
         }
         (stage / "manifest.json").write_text(json.dumps(record, indent=2, sort_keys=True))
 
     def write_roster(stage: Path) -> None:
         rows = []
-        for event, item in zip(roster.events, roster.origins, strict=True):
+        for event, item, block in zip(roster.events, roster.origins, roster.blocks, strict=True):
             rows.append(
                 (
                     event.player_id,
@@ -560,6 +607,7 @@ def build(
                     event.report_name,
                     event.available_at,
                     roster.profile["basis"],
+                    block,
                     ",".join(item.flags),
                     item.row_sha256,
                     event.sha256,
@@ -584,9 +632,9 @@ def build(
             "gaps": [
                 "No point-in-time roster census exists in any audited source (events only).",
                 "Effective times are next Eastern midnight after the dated movement.",
-                "Events are known only from the 2026-11-29 capture: strict origins before it "
+                f"Events are known only from the {moved} capture: strict origins before it "
                 "must treat the roster as unavailable.",
-                "Movement history starts 2015-07-01.",
+                f"Movement history starts {first_move}.",
             ],
         }
         (stage / "manifest.json").write_text(json.dumps(record, indent=2, sort_keys=True))
@@ -601,12 +649,24 @@ def main() -> None:
     parser.add_argument("capture", type=Path)
     parser.add_argument("age_out", type=Path)
     parser.add_argument("roster_out", type=Path)
+    parser.add_argument("--manifest-sha256", help="expected SHA-256 of the capture manifest")
     parser.add_argument("--raw-root", type=Path, required=True, help="data/raw with box logs")
     args = parser.parse_args()
     logs: dict[str, list[Path]] = defaultdict(list)
     for path in sorted(args.raw_root.glob("*/*/player_game_logs.parquet")):
         logs[path.parents[1].name].append(path)
-    print(json.dumps(build(args.capture, args.age_out, args.roster_out, logs), sort_keys=True))
+    print(
+        json.dumps(
+            build(
+                args.capture,
+                args.age_out,
+                args.roster_out,
+                logs,
+                expected_manifest_sha256=args.manifest_sha256,
+            ),
+            sort_keys=True,
+        )
+    )
 
 
 if __name__ == "__main__":

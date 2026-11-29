@@ -14,7 +14,7 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 - `src/bil/data/player_identity.py`: receipt-verifying capture loader, birthdate ledger (verified, conflict, missing), strict and retrospective `age_years`, official player-movement parser that quarantines unprovable rows, conversion to #170 `RosterEvent` with separate effective and known times, box-log coverage audit, atomic two-artifact builder CLI.
 - `tests/test_player_identity.py`: nine offline fixture tests, including `roster_at` interaction.
 - `docs/research/player-age-roster-inputs.md` (audit, schemas, gaps, cadence, approval request) and two `docs/data-sources.md` rows.
-- Private data: new capture `data/raw/player-identity-2026-11-29/` (reused 10 earlier roster files, fetched 16 more, plus movement JSON, release listing, robots). Built `data/processed/player-age-v1-2026-11-29/` (2,408 verified players) and `data/processed/roster-events-v1-2026-11-29/` (9,080 events, 925 quarantined).
+- Private data: new capture `data/raw/player-identity-2026-11-29/` (reused 10 earlier roster files, fetched 16 more, plus movement JSON, release listing, robots). Built `data/processed/player-age-v2-2026-11-29/` (2,408 verified players) and `data/processed/roster-events-v2-2026-11-29/` (9,080 events, 925 quarantined).
 
 ## Key decisions and discoveries
 
@@ -28,7 +28,7 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 
 | Check | Actual result |
 | --- | --- |
-| `uv run pytest -q` | 633 passed, 3 skipped |
+| `uv run pytest -q` | 637 passed, 3 skipped (after the review round) |
 | `uv run ruff check .` | Pass |
 | `uv run ruff format --check .` | Pass (402 files) |
 | `uv run mypy src` | Pass (86 files) |
@@ -47,5 +47,15 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 
 1. Independent review of the diff against the acceptance criteria.
 2. Maintainer decision on the recurring capture proposal and the first live roster census.
-3. #222 can start from `player-age-v1-2026-11-29` with retrospective labels.
+3. #222 can start from `player-age-v2-2026-11-29` with retrospective labels.
 4. #170 production wiring needs a census and name-matching treatment of report spellings such as `Caldwell- Pope`.
+
+## Review round (independent review of cd1dae8)
+
+**Rights and robots (read first).** `www.nba.com/robots.txt` (captured in `terms/`) disallows `/` for `anthropic-ai`, `ClaudeBot` and `Claude-Web`. The stats.nba.com policy is unverified (robots request returned a 301, not followed). This run made one request to the stats.nba.com movement feed before that was known, and no further NBA-host requests are made. The recurring movement capture cannot be run by an agent until the maintainer makes an explicit rights/robots decision (a maintainer-run capture without an agent, or a permitted mirror). The age artifact's use of GitHub-hosted roster releases is a separate question.
+
+**Fixed in a second commit**
+- B1 (blocker): quarantined `same_day_conflict` and `report_name_unverified` movements are now also emitted as blocking events (conflicting outcomes, or `report_name=None`), so `roster_at` raises instead of returning a stale roster. Regression tests reproduce the reviewer's case for both reasons. Rows with no player ID stay quarantine-only (documented limitation). Rebuilt into new directories `player-age-v2-2026-11-29` (identical, 2,408 verified) and `roster-events-v2-2026-11-29` (9,485 events, 405 blocking, 925 quarantined). The v1 directories remain and are superseded.
+- N1 provenance strings derived from the capture; N2 unknown kind, bad season, missing file and naive clock raise `IdentityError`, optional manifest pin (`--manifest-sha256`), movement bytes re-hashed before parsing; N3 unparsable beside valid birthdate gives `conflict`; N4, N6, N9 documentation; N5 DST test.
+
+**Deferred follow-ups:** N7, N8, N10 (not itemized in the request; to be listed by the lead). Manual alias table for the 305 withheld names, a live roster census, and review of the 452 departure-then-appearance cases.
