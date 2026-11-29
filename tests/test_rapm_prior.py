@@ -85,6 +85,35 @@ def test_nonzero_role_priors_match_weighted_dense_oracle():
     print(f"max absolute fitted rate delta {rates_delta:.4e}")
 
 
+def test_common_weight_and_penalty_scaling_preserves_the_ridge_fit():
+    rows = weighted_rows()
+    ids, matrix, _, _ = dense_system(rows)
+    base = fit_prior_rapm(
+        rows,
+        offense_ridge=7.5,
+        defense_ridge=62.5,
+        offense_prior=OFFENSE_PRIOR,
+        defense_prior=DEFENSE_PRIOR,
+    )
+    scaled = fit_prior_rapm(
+        [replace(row, weight=8 * row.weight) for row in rows],
+        offense_ridge=8 * 7.5,
+        defense_ridge=8 * 62.5,
+        offense_prior=OFFENSE_PRIOR,
+        defense_prior=DEFENSE_PRIOR,
+    )
+    weights_only = fit_prior_rapm(
+        [replace(row, weight=8 * row.weight) for row in rows],
+        offense_ridge=7.5,
+        defense_ridge=62.5,
+        offense_prior=OFFENSE_PRIOR,
+        defense_prior=DEFENSE_PRIOR,
+    )
+    expected = coefficients(base, ids)
+    np.testing.assert_allclose(coefficients(scaled, ids), expected, rtol=0, atol=1e-9)
+    assert np.max(np.abs(matrix @ (coefficients(weights_only, ids) - expected))) > 0.1
+
+
 @pytest.mark.parametrize("prior", [None, {1: 0.0, 3: -0.0, 99: 10.0}])
 def test_exact_zero_priors_match_existing_shared_penalty_fit(prior):
     rows = weighted_rows()
