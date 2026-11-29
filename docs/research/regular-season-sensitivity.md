@@ -68,3 +68,9 @@ The design reuses the #168 estimand, penalties (2,000 / 4,000), K365 primary ker
 - **Labels.** The registration reads no 2023–24 or later outcome, EPM or Skills fit data. All added rows are dated before 2014-06-16.
 - **Prior exposure.** The four seasons' row sets are new. Their builds and quarantine lists were exposed by #53, #111, #115 and the #175 audit.
 - **Reference results.** The evaluation seasons' outcomes were exposed to the #28 and #30 references, so every contrast is retrospective development evidence.
+
+## Execution and forecast pins
+
+Fit and score S2, S3 and S1 in evaluation-date order. Independently review the executable fit and score code before running either phase. Use the normal #168 offset from the reference’s latest label. For S3 the offset’s level is 2010–11 for both arms. Require positive candidate weights on each registered addition, the exact #162 and #161 registrations, and a converged finite fit. Preserve signed labels, per-season label hashes, fit receipts, and the distinct scope for 2002–03.
+
+An outcome-free projection writes ordered game, stream and possession keys together with the paired predictions. The scorer checks the separately SHA-pinned fit and forecast receipts and reconstructs those exact keys before opening outcomes. Use a common roster exposure filter for each contrasted pair. For N1 replay the five latest-label controls and score only the first four next-season development folds. Save all regular-18 target tables at the five modern origins for a separately registered SPM comparison. Each #162 phase remains separate from the #169 primary cohort.
