@@ -274,23 +274,33 @@ def cold_prior(spm: SpmFit) -> FloatArray:
 
 
 def as_of_ratings(
-    prepared: Prepared, fit: PlayerFit, design: Design, config: Mapping[str, Any]
+    prepared: Prepared,
+    fit: PlayerFit,
+    design: Design,
+    config: Mapping[str, Any],
+    *,
+    cold: FloatArray | None = None,
 ) -> Ratings:
     """Versioned snapshot whose roster is eligible at the cutoff (#135).
 
     A player is on the roster with completed box history before the cutoff or exposure in the
     fit window, which ends before it. Anyone else, including players who first appear later in
-    a globally indexed design, scores at the explicit per-side ``cold`` prior. That is the value
-    the legacy export gave them, so ratings are unchanged while the roster, coverage and digest
-    no longer depend on future identities. Possession-level predictions still use ``prepared``
-    and the full design.
+    a globally indexed design, scores at the explicit per-side ``cold`` prior. The default gives
+    those players the legacy cold value while keeping the roster and digest independent of
+    future identities. An experimental caller may supply an explicit pair to include in the
+    digest and provide matching ``prepared`` offsets for possession-level predictions.
     """
     full = ratings(prepared, fit, design, config)
     keep = np.flatnonzero(full.box_history | (full.exposure > 0))
     keep = keep[np.argsort(full.player_ids[keep], kind="stable")]
     ids, prior, deviation = full.player_ids[keep], full.prior[keep], full.deviation[keep]
     exposure, box_history = full.exposure[keep], full.box_history[keep]
-    cold = cold_prior(prepared.spm)
+    if cold is None:
+        cold = cold_prior(prepared.spm)
+    else:
+        if cold.shape != (2,) or not np.isfinite(cold).all():
+            raise ValueError("cold prior needs two finite role values")
+        cold = cold.copy()
     coverage = {
         "players": int(ids.size),
         "box_history_players": int(box_history.sum()),

@@ -1,0 +1,12 @@
+# #218 Expected Impact shrinkage implementation
+
+- **Branch** `codex/issue-218-shrinkage`, based on merged audit PR #233 at `bd2762c`.
+- **Scope** Implemented the two post-fit interventions from the [#218 design](../research/impact-identifiability-protocol.md) and verified them on generated data. Historical execution and empirical decisions remain open.
+
+The implementation shares one incumbent W2 cutoff and verifies its training indices, observation weights, design order and unweighted exposure. Low-exposure shrinkage halves only deviations with 1–999 possessions in their role. It refits the intercept as the weighted mean residual on the same training rows. The SPM prior, context, cutoff and cold values are reused.
+
+The cold proxy computes its two equal-player peer means independently. Each role requires at least 20 players with earlier box history and 1–249 possessions in that role. If either role fails, the original pair is used and treatment counts are zero. Otherwise the candidate pair changes the signed possession offset only for design players with neither eligible box history nor fit exposure. The same pair can be passed to the versioned ratings export for projected minutes on absent players. The export hashes and copies the pair. Default callers continue to use the incumbent fallback.
+
+The synthetic tests cover the 999/1,000 boundary, a player with different offense and defense exposure, the intercept refit, a supported 20/20 cohort, a 20/19 fallback, treatment counts, signed predictions, and the rating CSV round trip into pregame team scoring. They also verify equality without treatment and rejection of mismatched cutoff and exposure inputs. The full suite passed with 634 tests and three private-fixture skips before the explicit cold-array copy was added. The final focused run passed all 48 checks and covered the copy behavior. Ruff, mypy and Git whitespace checks passed.
+
+Next, build and independently review the daily fit-only runner and frozen receipt writer. Reproduce #129 against its pinned archives. Project target keys, lineups and covariates without target outcomes, and restrict response reads to the training cutoff. Record possession treatment from the exact role-slot masks and team treatment from positive projected cold minutes. #129's daily projected minutes should remain the cold proxy's zero-treatment control. The separately reviewed scorer must validate receipts before joining realized outcomes. This checkpoint opened no historical outcomes or EPM values.
