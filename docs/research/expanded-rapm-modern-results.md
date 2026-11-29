@@ -20,11 +20,11 @@ The table shows candidate minus reference RMSE in points per 100 possessions, wi
 
 | Evaluation | Possessions | Games | Common eligible players | Matched 10 − matched 5 | Expanded 15 − matched 10 | Conditional 16 − expanded 15 |
 | --- | ---: | ---: | ---: | --- | --- | --- |
-| 2019–20 | 195,124 | 1,123 | 447 | −0.008928 [−0.014097, −0.003195] | +0.000000 [+0.000000, +0.000000] | +0.000000 [+0.000000, +0.000000] |
-| 2020–21 | 200,249 | 1,157 | 436 | +0.000000 [+0.000000, +0.000000] | +0.000000 [+0.000000, +0.000000] | +0.000000 [+0.000000, +0.000000] |
-| 2021–22 | 223,032 | 1,306 | 459 | +0.000000 [+0.000000, +0.000000] | +0.000000 [+0.000000, +0.000000] | +0.000000 [+0.000000, +0.000000] |
-| 2022–23 | 224,037 | 1,292 | 478 | +0.000000 [+0.000000, +0.000000] | +0.000000 [+0.000000, +0.000000] | +0.000000 [+0.000000, +0.000000] |
-| Pooled | 842,442 | 4,878 | · | −0.002063 [−0.003371, −0.000805] | +0.000000 [+0.000000, +0.000000] | +0.000000 [+0.000000, +0.000000] |
+| 2019–20 | 195,124 | 1,123 | 447 | −0.008928 [−0.014097, −0.003195] | 0.000000 [0.000000, 0.000000] | 0.000000 [0.000000, 0.000000] |
+| 2020–21 | 200,249 | 1,157 | 436 | 0.000000 [0.000000, 0.000000] | 0.000000 [0.000000, 0.000000] | 0.000000 [0.000000, 0.000000] |
+| 2021–22 | 223,032 | 1,306 | 459 | 0.000000 [0.000000, 0.000000] | 0.000000 [0.000000, 0.000000] | 0.000000 [0.000000, 0.000000] |
+| 2022–23 | 224,037 | 1,292 | 478 | 0.000000 [0.000000, 0.000000] | 0.000000 [0.000000, 0.000000] | 0.000000 [0.000000, 0.000000] |
+| Pooled | 842,442 | 4,878 | · | −0.002063 [−0.003371, −0.000805] | 0.000000 [0.000000, 0.000000] | 0.000000 [0.000000, 0.000000] |
 
 ## Final-origin reliability
 
@@ -55,4 +55,4 @@ The K365 retry-game check removed 76 distinct accepted games from the recovered 
 
 The recorded fit producer was `1f5a674686cb65a3f58019074a7f43ab28e1dcd0`, the modern scorer was `6977c455f5d3a522ef1d4406862e016da43b739e`, and the diagnostics runner was `0e2b4cd158a14a9a663d6d233119be9dc7c349fe`. The archived #28 contiguous inputs replayed across all five origins with their original counts and digests, including 1,066,152 rows at the final close. The matched-five final fit used 1,066,123 rows after the registered ownership exclusions. Removing all later season archives from a separate 2018–19 matched-five replay preserved the input digest, label-file digests and solver statistics. Replaying the final expanded-15 fit reproduced all label table and file digests.
 
-The [machine-readable receipt index](expanded-rapm-modern-receipts-v1.json) pins the 20 manifests, the per-season label tables and the final-origin reliability results for #169 and #171. SHA-256 `87b3858d2a4bf21ba35364d307f49804104324e1cb73bddee343fdc2b7af03f6`. Player-level labels, forecasts, individual game keys and detailed diagnostics are private artifacts. The [#161 feature clocks](expanded-rapm-cohort.md#possession-and-feature-timing) still govern downstream appearances. Separate registrations are required for any later recovered seasons or multi-lineup fits. The experiments used the retrospective data boundary through the 2022–23 close. No individual ranking inference is made.
+The [machine-readable receipt index](expanded-rapm-modern-receipts-v1.json) pins the 20 manifests, the per-season label tables and the final-origin reliability results for #169 and #171. SHA-256 `87b3858d2a4bf21ba35364d307f49804104324e1cb73bddee343fdc2b7af03f6`. Player-level labels, forecasts, individual game keys and detailed diagnostics are private artifacts. The [#161 feature clocks](expanded-rapm-cohort.md) still govern downstream appearances. Separate registrations are required for any later recovered seasons or multi-lineup fits. The experiments used the retrospective data boundary through the 2022–23 close. No individual ranking inference is made.
