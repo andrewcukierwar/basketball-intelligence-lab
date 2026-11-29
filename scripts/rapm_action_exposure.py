@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import duckdb
@@ -11,10 +13,12 @@ import numpy as np
 from rapm_lineup_exposure import (
     COHORT_AUDIT,
     LEDGER_AUDIT,
+    POINT_COHORT_AUDIT,
     ROW_SET_VERSION,
     SEASONS,
     check_season,
     count,
+    exposure_sql,
     fractional_rows,
     read_verified,
     verify_pilot,
@@ -22,6 +26,7 @@ from rapm_lineup_exposure import (
 )
 
 from bil.data.rapm_rows import DECISIVE_CONTROL
+from bil.models.rapm.multiseason import SeasonPin
 
 ACTION_EXPOSURE = f"""
 CREATE TEMP TABLE action_pieces AS
@@ -66,8 +71,11 @@ FROM weights;
 """
 
 
-def audit(processed: Path, season: int) -> dict[str, object]:
-    """Reuse the #110 archived ledger checks and verify the expanded sparse design mass."""
+@contextmanager
+def registered_exposure(
+    processed: Path, season: int, *, include_points: bool = False
+) -> Iterator[tuple[duckdb.DuckDBPyConnection, SeasonPin]]:
+    """Reconcile and expose the pinned seasonal opportunities and their stint pieces."""
     pin = check_season(season, SEASONS)
     rows = processed / pin.label / ROW_SET_VERSION
     pilot = processed / pin.label / pin.pilot_build
@@ -80,16 +88,40 @@ def audit(processed: Path, season: int) -> dict[str, object]:
             con,
             pilot,
             manifest,
-            ("event", "game", "game_stream", "lineup", "stint", "score_allocation"),
+            ("event", "game", "game_stream", "lineup", "stint", "score_allocation", "game_review"),
         )
-        if count(con, LEDGER_AUDIT):
+        if include_points and count(con, LEDGER_AUDIT):
             raise ValueError(f"{pin.label} control ledger differs from the archived allocations")
-        con.execute(Path(__file__).with_name("rapm_lineup_exposure.sql").read_text())
-        if count(con, "SELECT count(*) FROM cohort") != count(
-            con, "SELECT count(*) FROM possession_disposition WHERE pilot_status='accepted'"
-        ) or count(con, COHORT_AUDIT):
+        con.execute(exposure_sql(include_points=include_points))
+        if (
+            count(con, "SELECT count(*) FROM cohort")
+            != count(
+                con, "SELECT count(*) FROM possession_disposition WHERE pilot_status='accepted'"
+            )
+            or count(con, COHORT_AUDIT)
+            or (include_points and count(con, POINT_COHORT_AUDIT))
+        ):
             raise ValueError(f"{pin.label} opportunity identity or lineage disagrees")
+        if count(
+            con,
+            """
+            SELECT count(*) FROM segments WHERE len(offense) <> 5 OR len(defense) <> 5
+              OR len(list_distinct(list_concat(offense, defense))) <> 10
+              OR list_min(offense) <= 0 OR list_min(defense) <= 0
+            """,
+        ):
+            raise ValueError(f"{pin.label} candidate role player IDs are invalid")
         con.execute(ACTION_EXPOSURE)
+        if count(con, "SELECT count(DISTINCT row_id) FROM action_pieces") != count(
+            con, "SELECT count(*) FROM cohort"
+        ):
+            raise ValueError(f"{pin.label} exposure lost an accepted opportunity")
+        yield con, pin
+
+
+def audit(processed: Path, season: int) -> dict[str, object]:
+    """Verify the expanded sparse design and report exposure-only coverage."""
+    with registered_exposure(processed, season, include_points=True) as (con, pin):
         coverage = con.execute("""
             SELECT multi, disposition, count(DISTINCT row_id)
             FROM action_pieces GROUP BY ALL ORDER BY ALL
@@ -99,18 +131,11 @@ def audit(processed: Path, season: int) -> dict[str, object]:
             ORDER BY row_id, stint_seq
         """).fetchall()
         accepted_rows = count(con, "SELECT count(DISTINCT row_id) FROM action_pieces")
-        if accepted_rows != count(con, "SELECT count(*) FROM cohort"):
-            raise ValueError(f"{pin.label} exposure lost an accepted opportunity")
 
     row_id, share, offense, defense = zip(*pieces, strict=True)
     eligible, row_index = np.unique(row_id, return_inverse=True)
     off = np.asarray(offense, dtype=np.int64)
     dfn = np.asarray(defense, dtype=np.int64)
-    if off.shape[1] != 5 or dfn.shape[1] != 5:
-        raise ValueError(f"{pin.label} requires five players per role")
-    players_by_piece = np.sort(np.concatenate([off, dfn], axis=1), axis=1)
-    if np.any(players_by_piece <= 0) or np.any(np.diff(players_by_piece, axis=1) == 0):
-        raise ValueError(f"{pin.label} lineups must have ten distinct players")
     players = np.unique(np.concatenate([off.ravel(), dfn.ravel()]))
     fractional_rows(players, row_index, np.asarray(share), off, dfn, int(eligible.size))
     return {
