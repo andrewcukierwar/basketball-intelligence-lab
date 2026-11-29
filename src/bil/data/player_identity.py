@@ -312,6 +312,8 @@ def _flags(description: str) -> tuple[str, ...]:
 
 
 def _whole(value: object) -> int | None:
+    if isinstance(value, bool):
+        return None
     if isinstance(value, (int, float)) and value == value and value > 0 and value == int(value):
         return int(value)
     return None
@@ -325,9 +327,11 @@ def effective_instant(day: date) -> datetime:
 def parse_movement(payload: bytes) -> tuple[list[Transaction], list[Quarantined], dict[str, int]]:
     """Normalize official player-movement rows.
 
-    A row with no positive ``PLAYER_ID`` cannot be attached to anyone and is quarantined
-    (``no_player_id``). Every other defect in a row that names a player raises
-    ``IdentityError``: dropping it would let ``roster_at`` return that player's stale roster.
+    Only the audited no-player form (a ``Trade`` row with ``PLAYER_ID`` exactly 0, used for
+    picks and cash) cannot be attached to anyone and is quarantined (``no_player_id``). Any
+    other ``PLAYER_ID`` that is not a positive whole number (null, string, negative,
+    fractional, bool) raises ``IdentityError``, as does every other defect in a row that
+    names a player: dropping it would let ``roster_at`` return a stale roster.
     """
     document = json.loads(payload)
     rows = document["NBA_Player_Movement"]["rows"]
@@ -353,8 +357,13 @@ def parse_movement(payload: bytes) -> tuple[list[Transaction], list[Quarantined]
         except ValueError:
             moment, day = None, None
         if player is None:
-            held.append(Quarantined("no_player_id", kind, day, None, digest))
-            continue
+            raw = row["PLAYER_ID"]
+            if kind == "Trade" and not isinstance(raw, bool) and raw in (0, 0.0):
+                held.append(Quarantined("no_player_id", kind, day, None, digest))
+                continue
+            raise IdentityError(
+                f"player-movement row has an unusable PLAYER_ID {raw!r} ({kind} on {stamp})"
+            )
         origin = _whole(row.get("Additional_Sort")) if kind == "Trade" else None
         reason = (
             "unknown_transaction_type"
@@ -460,17 +469,24 @@ def build_roster_events(
     )
 
 
-def blocked_players(build: RosterBuild, origin: datetime) -> frozenset[int]:
+def blocked_players(
+    build: RosterBuild, origin: datetime, snapshot_effective_at: datetime | None = None
+) -> frozenset[int]:
     """Players whose membership at ``origin`` is unknown because a blocking event applies.
 
     ``roster_at`` fails the whole call when one applies. Callers wanting per-player unknowns
     must drop these players from the snapshot *and* the events, and treat them as unknown in
-    the result, otherwise the stale-roster problem returns.
+    the result, otherwise the stale-roster problem returns. Pass the snapshot's effective
+    time to ignore blocks the snapshot already supersedes, matching ``roster_at``; without
+    it every earlier block counts (conservative).
     """
     return frozenset(
         event.player_id
         for event, block in zip(build.events, build.blocks, strict=True)
-        if block and event.effective_at <= origin and event.available_at <= origin
+        if block
+        and event.effective_at <= origin
+        and event.available_at <= origin
+        and (snapshot_effective_at is None or snapshot_effective_at < event.effective_at)
     )
 
 

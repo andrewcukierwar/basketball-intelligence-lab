@@ -169,7 +169,7 @@ def test_movement_quarantines_only_rows_without_a_player() -> None:
     payload = _movement(
         [
             move("Signing", "2026-11-01", TEAM_A, 1.0),
-            move("Signing", "2026-11-01", TEAM_A, None),
+            move("Trade", "2026-11-01", TEAM_A, 0.0, TEAM_B),
             move("ContractConverted", "2026-11-01", TEAM_A, 1.0),
         ]
     )
@@ -180,6 +180,23 @@ def test_movement_quarantines_only_rows_without_a_player() -> None:
     assert counts["ContractConverted"] == 1
     with pytest.raises(IdentityError):
         parse_movement(json.dumps({"NBA_Player_Movement": {"rows": [{"x": 1}]}}).encode())
+
+
+@pytest.mark.parametrize(
+    ("kind", "player"),
+    [
+        ("Trade", "1629029"),
+        ("Trade", None),
+        ("Trade", -3.0),
+        ("Trade", 4.5),
+        ("Trade", True),
+        ("Signing", 0.0),
+    ],
+)
+def test_unusable_player_ids_fail_closed(kind: str, player: Any) -> None:
+    row = {**move(kind, "2026-11-01", TEAM_A, 1.0, TEAM_B), "PLAYER_ID": player}
+    with pytest.raises(IdentityError, match="unusable PLAYER_ID"):
+        parse_movement(_movement([move("Signing", "2026-11-01", TEAM_B, 9.0), row]))
 
 
 def _row(change: dict[str, Any]) -> dict[str, Any]:
@@ -213,6 +230,11 @@ def test_blocked_players_lists_only_applicable_blocks(tmp_path: Path) -> None:
     built = build_roster_events(cap, build_age_records(cap).names, basis="official_date")
     assert blocked_players(built, datetime(2026, 11, 10, 12, tzinfo=EASTERN)) == frozenset()
     assert blocked_players(built, datetime(2026, 11, 12, 12, tzinfo=EASTERN)) == frozenset({5})
+    later = datetime(2026, 11, 11, 6, tzinfo=EASTERN)
+    origin = datetime(2026, 11, 12, 12, tzinfo=EASTERN)
+    assert blocked_players(built, origin, later) == frozenset()
+    earlier = datetime(2026, 11, 10, 6, tzinfo=EASTERN)
+    assert blocked_players(built, origin, earlier) == frozenset({5})
 
 
 def test_events_obey_the_170_as_of_contract(tmp_path: Path) -> None:

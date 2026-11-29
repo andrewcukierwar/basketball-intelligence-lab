@@ -1,9 +1,9 @@
 # Agent run: player age, roster and transaction inputs
 
 - **Date:** 2026-11-29
-- **Status:** Awaiting review
+- **Status:** Independent review complete; no open blockers. PR pending.
 - **Related issues:** #217 (also #170, #55, #222, #212)
-- **Branch / commit / PR:** `claude/issue-217-age-roster-inputs`, one commit. No push or PR.
+- **Branch / commit / PR:** `claude/issue-217-age-roster-inputs`, four commits (implementation plus three review rounds).
 
 ## Objective and authorized scope
 
@@ -12,9 +12,9 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 ## Work completed
 
 - `src/bil/data/player_identity.py`: receipt-verifying capture loader, birthdate ledger (verified, conflict, missing), strict and retrospective `age_years`, official player-movement parser that quarantines unprovable rows, conversion to #170 `RosterEvent` with separate effective and known times, box-log coverage audit, atomic two-artifact builder CLI.
-- `tests/test_player_identity.py`: nineteen offline fixture tests, including `roster_at` interaction.
+- `tests/test_player_identity.py`: 25 offline fixture tests, including `roster_at` interaction.
 - `docs/research/player-age-roster-inputs.md` (audit, schemas, gaps, cadence, approval request) and two `docs/data-sources.md` rows.
-- Private data: new capture `data/raw/player-identity-2026-11-29/` (reused 10 earlier roster files, fetched 16 more, plus movement JSON, release listing, robots). Built `data/processed/player-age-v2-2026-11-29/` (2,408 verified players) and `data/processed/roster-events-v2-2026-11-29/` (9,080 events, 925 quarantined).
+- Private data: new capture `data/raw/player-identity-2026-11-29/` (reused 10 earlier roster files, fetched 16 more, plus movement JSON, release listing, robots). Built `data/processed/player-age-v2-2026-11-29/` (2,408 verified players) and `data/processed/roster-events-v2-2026-11-29/` (9,485 events of which 405 are blocking, 925 quarantined; v1 directories superseded).
 
 ## Key decisions and discoveries
 
@@ -33,11 +33,10 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 | `uv run ruff format --check .` | Pass (402 files) |
 | `uv run mypy src` | Pass (86 files) |
 | Build over the real capture | Age 2,408 verified, 0 conflict, 0 missing. Minutes-weighted coverage 98.9% to 99.8% in every season 2001–02 to 2025–26 |
-| Independent review | Not run |
+| Independent review | Fresh-context Opus reviewer, three rounds (cd1dae8, d21198c, a582775); blockers B1, R1 and R5 fixed |
 
 ## Blockers and remaining risks
 
-- No independent review yet. Required before merge.
 - The retrieved-at times of the movement file, listing and robots are slightly later than the true fetch (copy time).
 - Departure-then-appearance (452 of 3,427) was not reviewed case by case.
 - The movement file is current-state only. Revisions cannot be detected until a second capture.
@@ -45,10 +44,9 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 
 ## Next actions
 
-1. Independent review of the diff against the acceptance criteria.
-2. Maintainer decision on the recurring capture proposal and the first live roster census.
-3. #222 can start from `player-age-v2-2026-11-29` with retrospective labels.
-4. #170 production wiring needs a census and name-matching treatment of report spellings such as `Caldwell- Pope`.
+1. Maintainer decision on the recurring capture proposal and the first live roster census.
+2. #222 can start from `player-age-v2-2026-11-29` with retrospective labels.
+3. #170 production wiring needs a census and name-matching treatment of report spellings such as `Caldwell- Pope`.
 
 ## Review round (independent review of cd1dae8)
 
@@ -63,6 +61,10 @@ Supply verified age/identity and as-of transaction inputs for #170's contract, a
 - R2: usability gap recorded in the doc (whole-call failure; roughly 32% or 68% of in-season origins at 7- or 30-day snapshot windows, per the reviewer). Added `blocked_players(build, origin)` with a test. Unsafe "exclude the player" advice reworded.
 - R3: rebuild command documents `--manifest-sha256`. Roster-release parquet time-of-check/time-of-use gap deferred.
 - R4: test count corrected. The 98% falsification threshold is labelled implementer-proposed.
+
+**Third review round (R5), lead session**
+- R5 (blocker): `_whole` treated any non-positive or non-numeric `PLAYER_ID` as "no player", so a feed type change (for example string IDs) would have quarantined every row and published an empty event set. Now only the audited form, a `Trade` row with `PLAYER_ID` exactly 0, is quarantined. Null, string, negative, fractional and boolean IDs raise `IdentityError`. Parametrized test added. The real capture still parses to 9,495 kept and 520 quarantined rows, so the v2 artifacts stand.
+- `blocked_players` takes an optional `snapshot_effective_at` so blocks already superseded by a later census are ignored, matching `roster_at`. Without it the helper stays conservative.
 
 **Deferred follow-ups**
 - N7: `audit_against_box` interpolates box-log paths into SQL, so a `'` in a path breaks it, and a season with zero players or minutes raises ZeroDivisionError. Audit-only.
