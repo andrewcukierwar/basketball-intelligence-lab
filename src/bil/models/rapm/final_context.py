@@ -28,6 +28,7 @@ Index = NDArray[np.int64]
 Mask = NDArray[np.bool_]
 
 WINDOW = TEMPORAL_BY_NAME["W2"]
+OPENING_CUTOFF = date(2023, 10, 1)
 PENALTIES = (8_000.0, 8_000.0)
 
 
@@ -84,6 +85,8 @@ def freeze_opening_offset(
     excluded: Mask | None = None,
 ) -> OpeningOffset:
     """Freeze context-only slopes on the opening W2 raw outcomes for one training regime."""
+    if opening != OPENING_CUTOFF:
+        raise ValueError("opening offset requires the registered 2023-10-01 cutoff")
     _, weights, context, response = _training(analysis, opening, regime, excluded)
     _require_context_support(context)
     _, slopes = fit_context(context, response, weights)
@@ -112,6 +115,11 @@ def fit_context_arm(
         raise ValueError("lineup prior offset must align with rows")
     if (opening_offset is not None) != (treatment == "frozen_offset"):
         raise ValueError("only the frozen treatment requires an opening offset")
+    if opening_offset is not None:
+        if opening_offset.cutoff != OPENING_CUTOFF:
+            raise ValueError("opening offset requires the registered 2023-10-01 cutoff")
+        if opening_offset.cutoff > cutoff or opening_offset.regime != regime:
+            raise ValueError("opening offset must come from this regime at or before cutoff")
     if omit_context is not None and (treatment != "joint_context" or regime != "canonical"):
         raise ValueError("context omissions are only registered for the canonical joint fit")
 
@@ -139,8 +147,6 @@ def fit_context_arm(
             _require_context_support(context)
             _, slopes = fit_context(context, raw_response, weights)
         elif opening_offset is not None:
-            if opening_offset.cutoff > cutoff or opening_offset.regime != regime:
-                raise ValueError("opening offset must come from this regime at or before cutoff")
             slopes = np.asarray(opening_offset.slopes, dtype=np.float64)
             if slopes.shape != (len(CONTEXT_COLUMNS),) or not np.isfinite(slopes).all():
                 raise ValueError("opening offset must contain one finite slope per context column")

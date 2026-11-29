@@ -173,6 +173,18 @@ def test_training_sensitivities_freeze_separately_without_filtering_forecasts(pr
         fc.fit_context_arm(analysis, later, prior, "frozen_offset", opening_offset=frozen)
 
 
+def test_later_cutoff_cannot_freeze_or_supply_an_opening_offset(prepared):
+    analysis, prior = prepared
+    later = OPENING + timedelta(days=12)
+    with pytest.raises(ValueError, match="registered 2023-10-01 cutoff"):
+        fc.freeze_opening_offset(analysis, later)
+
+    rolling = fc.fit_context_arm(analysis, later, prior, "rolling_offset")
+    later_offset = fc.OpeningOffset(later, "canonical", tuple(rolling.slopes))
+    with pytest.raises(ValueError, match="registered 2023-10-01 cutoff"):
+        fc.fit_context_arm(analysis, later, prior, "frozen_offset", opening_offset=later_offset)
+
+
 def test_cutoff_and_game_disjointness_are_enforced(prepared):
     analysis, prior = prepared
     rows = analysis.rows
