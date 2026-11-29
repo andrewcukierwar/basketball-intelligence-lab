@@ -32,3 +32,31 @@ def test_older_build_does_not_open_final_origin_reliability(
     monkeypatch.setattr(spm_expanded, "audit_origin", audit)
     with pytest.raises(ReachedOriginAudit):
         spm_expanded.build(tmp_path, tmp_path / "earlier", 2018, "test")
+
+
+def test_skills_policy_removes_both_registered_player_date_rows(monkeypatch):
+    from hashlib import sha256
+
+    from bil.features.box import Appearance
+
+    def appearance(game: str, player: str) -> Appearance:
+        return Appearance.from_record(
+            {
+                "game_id": game,
+                "player_id": player,
+                "team_id": "1",
+                "opp_team_id": "2",
+                "game_date": "2008-01-01",
+                "min": 5,
+            }
+        )
+
+    rows = [appearance("0020700001", "10"), appearance("0020700002", "10")]
+    digest = sha256(b"0020700001:10\n0020700002:10\n").hexdigest()
+    monkeypatch.setattr(spm_expanded, "CLOCK_COLLISION_SHA", digest)
+    unaffected = appearance("0020700001", "20")
+    kept, audit = spm_expanded._skills_day_view([*rows, unaffected])
+    assert kept == [unaffected]
+    assert audit["excluded_appearances"] == 2
+    with pytest.raises(ValueError, match="unregistered"):
+        spm_expanded._skills_day_view([*rows, unaffected, appearance("0020700002", "20")])
