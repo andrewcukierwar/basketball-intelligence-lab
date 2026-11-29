@@ -121,7 +121,8 @@ def _load_registered_season(
     pilot_digests = {
         item["filename"]: item["sha256"] for item in pilot_manifest["output_artifacts"]
     }
-    _verify_file(pilot / "possession.parquet", pilot_digests["possession.parquet"])
+    for name in ("event.parquet", "possession.parquet"):
+        _verify_file(pilot / name, pilot_digests[name])
 
     loaded = load_season(
         processed,
