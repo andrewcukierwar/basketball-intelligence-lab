@@ -1,0 +1,114 @@
+import json
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from bil.data import availability_report as availability
+
+PUBLISHED = datetime.fromisoformat("2026-11-28T19:00:00-05:00")
+TITLE = [(20, "Injury Report:"), (75, "11/28/26 07:00 PM")]
+HEADER = [
+    (10, "Game Date"),
+    (50, "Game Time"),
+    (100, "Matchup"),
+    (150, "Team"),
+    (210, "Player Name"),
+    (290, "Current Status"),
+    (350, "Reason"),
+]
+
+
+def report_pages(status: str = "Out") -> list[availability.Page]:
+    return [
+        [
+            (500, TITLE),
+            (450, HEADER),
+            (
+                400,
+                [
+                    (10, "11/28/2026"),
+                    (100, "AAA @ BBB"),
+                    (150, "Alpha"),
+                    (210, "Example, First"),
+                    (290, status),
+                ],
+            ),
+        ],
+        [
+            (500, TITLE),
+            (400, [(210, "Example, Second"), (290, "Questionable")]),
+            (350, [(150, "Beta"), (350, "NOT YET SUBMITTED")]),
+        ],
+    ]
+
+
+def test_links_player_status_to_team_and_page_across_page_break():
+    alpha, beta = availability.parse_pages(report_pages(), PUBLISHED)
+    assert alpha.status == "reported"
+    assert [(item.status, item.page) for item in alpha.players] == [("out", 1), ("questionable", 2)]
+    assert alpha.matchup == beta.matchup == "AAA@BBB"
+    assert beta.status == "not_submitted"
+    assert beta.players == ()
+
+
+def test_unknown_and_duplicate_players_invalidate_team_submission():
+    pages = report_pages("Unmapped")
+    pages[1].insert(2, (375, [(210, "Example, Second"), (290, "Available")]))
+    alpha, beta = availability.parse_pages(pages, PUBLISHED)
+    assert alpha.status == "invalid"
+    assert alpha.issues == ("duplicate_player", "invalid_player_status")
+    assert beta.status == "not_submitted"
+
+
+def test_rejects_incomplete_matchup_and_unverified_printed_clock():
+    pages = report_pages()
+    pages[1].pop()
+    with pytest.raises(ValueError, match="two distinct teams"):
+        availability.parse_pages(pages, PUBLISHED)
+    with pytest.raises(ValueError, match="publication clock"):
+        availability.parse_pages(report_pages(), PUBLISHED.replace(hour=18))
+
+
+def test_snapshot_validates_both_parent_files_before_parsing(tmp_path: Path, monkeypatch):
+    manifest = {
+        "quality": "verified",
+        "availability_basis": "capture_bound",
+        "outputs": {"report.pdf": "different-source-digest", "matchups.json": "pinned"},
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    (tmp_path / "report.pdf").write_bytes(b"arbitrary private archive")
+    (tmp_path / "matchups.json").write_text("[]")
+    monkeypatch.setattr(availability, "_pages", lambda *_: pytest.fail("opened an unpinned PDF"))
+    with pytest.raises(ValueError, match="crosswalk digest"):
+        availability.load_snapshot(tmp_path)
+
+
+def test_only_paired_reason_wraps_preserve_reported_team_status():
+    pages = report_pages()
+    pages[1].insert(1, (407, [(350, "First line of an injury reason")]))
+    pages[1].insert(3, (393, [(350, "Second line")]))
+    assert availability.parse_pages(pages, PUBLISHED)[0].status == "reported"
+
+    pages[1].insert(4, (375, [(350, "Unattributed injury reason")]))
+    alpha, beta = availability.parse_pages(pages, PUBLISHED)
+    assert alpha.status == "invalid"
+    assert alpha.issues == ("unattributed_reason_row",)
+    assert beta.status == "not_submitted"
+
+
+def test_reason_with_metadata_invalidates_an_identified_team():
+    pages = report_pages()
+    pages[1][-1] = (350, [(150, "Beta"), (350, "Unattributed reason")])
+    pages[1].append((320, [(210, "Example, Third"), (290, "Available")]))
+    alpha, beta = availability.parse_pages(pages, PUBLISHED)
+    assert alpha.status == "reported"
+    assert beta.status == "invalid"
+    assert beta.issues == ("unattributed_reason_row",)
+
+
+def test_reason_with_a_matchup_but_no_team_is_rejected():
+    pages = report_pages()
+    pages[0].insert(2, (420, [(10, "11/28/2026"), (100, "AAA @ BBB"), (350, "Unattributed")]))
+    with pytest.raises(ValueError, match="no printed team context"):
+        availability.parse_pages(pages, PUBLISHED)
