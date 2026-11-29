@@ -194,7 +194,9 @@ See the [draft proposal](direct-capture-qualification-proposal.md). In summary:
   - The 10 latest runs, from 10:05 to 20:35 UTC, all succeeded.
   - The 2027 `game_rotations`, `team_game_logs` and `game_events` partitions all had `Last-Modified` 16:45:21 UTC, matching the 16:43 full run.
 - **Inferred from Bill Mill's documentation, not measured.** A game on Eastern date D is published by about 08:45–10:15 UTC on D+1. Bill Mill refetches its play-by-play on the full runs of D+1 and D+2.
-  - It is *assumed*, not shown, that NBA corrections have landed by the D+2 16:43 UTC run.
+  - So Bill Mill's last refetch of D's games is probably the D+2 16:43 UTC run.
+    - It is *assumed*, not shown, that NBA corrections have landed by then.
+    - A correction that arrives later would reach BIL's 48-hour finality capture but not C1, and would show up as a C1 disagreement.
   - No correction window for V3, box or stats has been measured (§1.4).
 
 **Bentes (C2).**
@@ -205,19 +207,34 @@ See the [draft proposal](direct-capture-qualification-proposal.md). In summary:
 
 **Proposed semantics (for approval; nothing is adopted).** The frozen §6 already forbids admitting a batch before C1 and C2 cover it.
 - **`provisional`** (from D+1).
-  - **Requirements.** The batch is captured and pinned, and passes R1, R2, R3 and R4 plus box reconciliation.
+  - **Requirements.** The batch has a preliminary capture, made before the 48-hour finality capture of [proposal §3](direct-capture-qualification-proposal.md#3-sources-and-pins). It is pinned, and passes R1, R2, R3 and R4 plus box reconciliation.
     - R8 cannot apply yet: T2 needs C1 and C2, so every provisional game is at most T3.
   - **Status.** It is **not admitted**: it stays outside the conditional pipeline.
   - **Permitted uses.** Counts and statuses only: games captured, gates passed or failed, freshness. No view of any 2026–27 event, possession, lineup or row value.
   - **Never read by** #44, #167 outcomes or any model registration.
-- **`qualified_daily`** (typically from D+2, after 17:00 UTC).
-  - **Requirements.** The batch passes every §6 batch gate, including C1, C2 and R8. The Bentes version must be updated at least one day after the batch's last game, mirroring protocol §3.1. The Bill Mill version must postdate the D+2 full run.
+- **`qualified_daily`** (earliest on D+3, typically about 14:10–17:00 UTC).
+  - **Requirements.**
+    - **The finality capture.** Every game in the batch has its finality capture, the last one made at least 48 hours after the game's last action ([proposal §3](direct-capture-qualification-proposal.md#3-sources-and-pins)). The batch is built from those captures.
+    - **The gates.** The batch passes every §6 batch gate, including C1, C2 and R8.
+    - **The corroboration versions.**
+      - The Bill Mill (C1) version comes from a full run (12:43 or 16:43 UTC) that started after the batch's latest finality capture. This guarantees that C1 postdates the capture. It does not guarantee that the run refetched D's games, since its two-day window may already have passed.
+      - The Bentes (C2) version was updated after that capture. That also satisfies protocol §3.1's at-least-one-day rule.
   - **Status.** It is admitted at `conditional_t2`.
   - **Later corrections.** Suppose a later capture changes the bytes of an admitted game.
     - The game is quarantined and withdrawn from admission pending a reviewed report, as in r4 §6 suspension.
     - The new bytes are recorded as a new revision from their capture time (ADR-0040, ADR-0041).
     - The game is readmitted only after it is rebuilt and passes every batch gate again.
-- **Expected latency.** About 36–42 hours from the final game of a night to qualified admission. This meets #167's 24-hour target only for provisional rows (Inferred).
+- **Expected latency (Inferred).**
+  - **At least 48 hours** from a game's last action to its qualified admission, by construction.
+  - **The timeline for a night's batch:**
+    - the night's latest game ends at about 05:00–06:00 UTC on D+1, so its finality capture falls at about 05:00–06:00 UTC on D+3;
+    - the next Bill Mill full run is at 12:43 UTC on D+3, with another at 16:43 UTC;
+    - Bentes's observed daily update is at about 14:08 UTC.
+  - **So the batch is admitted on D+3**, at about 14:10–17:00 UTC at the observed update times.
+    - That is about 57–60 hours after the night's latest game ends, and longer for its earlier games: about 60–63 hours for a typical 7 p.m. Eastern game.
+    - The 48-hour floor is reached only if the corroborating sources update soon after the finality capture.
+    - At 06:00 UTC on D+3, the earliest a finality capture can land, no Bill Mill full run has followed it yet.
+  - **#167's 24-hour target.** Only `provisional` status, which is never admitted, meets it.
 - **Measuring it (needs approval).** A metadata-only monitor: Bentes release `updated_at`, Bill Mill `HEAD Last-Modified` and workflow run times. It could run hourly for 14 days, with no values read. It is recurring collection, so it needs approval.
 
 ## 5. Requests made and data written

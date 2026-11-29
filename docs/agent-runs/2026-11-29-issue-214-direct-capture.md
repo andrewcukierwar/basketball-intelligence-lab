@@ -50,7 +50,9 @@ The objective was to assess whether direct NBA feeds can replace the `shufinskiy
 - **Latency.**
   - **Bill Mill.** Inferred from its documentation, not measured: published by D+1 morning UTC and refetched on the D+1 and D+2 full runs. That it is stable against corrections after the D+2 run is an assumption.
   - **Bentes.** Daily (observed 14:08 UTC), with assets replaced in place. The inclusion lag is not measured.
-  - **Proposal.** `provisional` (not admitted; counts and status only; at most T3) at D+1, and `qualified_daily` at D+2, after 17:00 UTC.
+  - **Proposal.**
+    - `provisional` at D+1, from a preliminary capture: not admitted, counts and status only, at most T3.
+    - `qualified_daily` on D+3 at about 14:10–17:00 UTC. It needs each game's finality capture (at least 48 h after its last action) and C1 and C2 versions later than that. Latency is about 57–60 h after the night's last game, and never under 48 h.
 - **Cohort.** A cohort that is both disjoint from Stage R and archive-independent does not exist, because Stage R's cutoff is not yet known.
   - **Option E.** Disjoint, after `C_R`, and waiting for Stage R's run 9.
   - **Option I.** An explicit deviation from frozen r4 §3.3, needing approval as such, or else dropped.
@@ -81,6 +83,19 @@ The objective was to assess whether direct NBA feeds can replace the `shufinskiy
 | **N1–N11** | 4 of 4 cdn 403s. "Tailscale exit node". Approval item 3 now says the mirror's bytes are obtained around nba.com's cloud-IP block with browser-like headers. The Option E cutoff mirrors `v3_r4_cohort.py`, and Option E waits for run 9. Provisional drops R8 (at most T3) and allows counts and status only. A changed admitted game is quarantined and withdrawn pending review. Gate 0 needs at least 30 games per feed, with liveData mandatory. New tests cover `compare_player_box` `only_box`/`only_logs` and the raw `load_bundle` branches. Request-log limits and client headers are stated. Lineage: Bill Mill C1 uses the same bundles, and CDN liveData shares an upstream with C2. Bentes lag is not measured. Robots timing (n01 came about 3 minutes after the parallel robots capture; check robots first). |
 
 **Round 2 made no network requests.**
+
+## Review round 3
+
+The re-review of `5748cc8` closed B1–B4 and raised one blocker, fixed in a docs-only commit with no network requests:
+
+- **B5.** `qualified_daily` contradicted the 48 h finality-capture rule.
+  - Admission now requires every game's finality capture, a Bill Mill full-run version that started after the batch's latest finality capture, and a Bentes version updated after it.
+  - Earliest admission is D+3, typically about 14:10–17:00 UTC at the observed update times.
+  - Latency is about 57–60 h after the night's last game, about 60–63 h for its earlier games, and never under 48 h. Only provisional status meets #167's 24-hour target.
+  - Every place that stated the timing is updated.
+  - **One departure from the reviewer's suggested window.** I narrowed its "06:00–17:00 UTC": at 06:00 UTC on D+3 no Bill Mill full run has yet followed the finality capture.
+- **N-a.** Option E: absent a recorded maintainer ranking, Stage D does not start.
+- **N-b.** The Gate 0 spread is mechanical: at least 3 games per calendar month of the exposed regular season, with the lowest game IDs per month.
 
 ## Network requests
 

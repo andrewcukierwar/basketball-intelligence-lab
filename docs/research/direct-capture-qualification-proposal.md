@@ -51,7 +51,8 @@ Stage D starts only after the maintainer records each of the following:
    - `scripts/direct_capture_crosswalk.py` is frozen at registration. It is extended, before freezing, to write archive-form `tar.xz` files from native bytes.
    - They are read through the **new** snapshot module and build entry point of §1. `pilot_sources.py` and the other Stage R frozen files are not edited.
    - **Equivalence test, per feed.** Before freezing, the extended writer must reproduce the pinned exposed-season archive rows exactly as text, as ordered lists keyed on `actionId` (V3) or `actionNumber` (liveData).
-     - It must do so for every exposed game whose native bytes the approved route supplies, and for at least 30 games per feed spread across the season.
+     - It must do so for every exposed game whose native bytes the approved route supplies, and for at least 30 games per feed.
+     - **The spread is mechanical.** At least 3 games from each calendar month of the exposed regular season (2025–26: October through April). Within each month, take the lowest game IDs the route supplies.
      - **liveData is mandatory**: without a liveData equivalence pass, Gate 0 fails.
      - So far only V3 is shown, on 3 games: 1,608 of 1,608 rows on each side, identical text, ordered lists identical. liveData and shots are unverified.
 
@@ -68,6 +69,8 @@ Stage D starts only after the maintainer records each of the following:
     - The game's date is not the anchor: counting from it would leave only about 29–36 hours after the final action for late games.
     - The 48 hours is an **Inferred working assumption**. It is modelled on Bill Mill's two-day refetch policy. No NBA correction window for V3, box or stats has been measured or documented.
     - The registration must say so, and report any byte change between successive captures of a cohort game.
+    - **This is the finality capture.** Stage D and every `qualified_daily` batch are built only from finality captures. Corroboration versions must also postdate the batch's latest finality capture ([feasibility §4](direct-capture-feasibility.md#4-corroboration-latency-and-admission-semantics)).
+    - So a night's games are admitted on D+3 at the earliest, about 57–60 hours or more after the night's last game. They are never admitted before 48 hours.
 - **Archive-form files.** Generated deterministically from the raw captures by the frozen crosswalk, then hashed.
 - **Pin commit.** One commit after registration and before run 1. It contains only data:
   - the raw manifest digest;
@@ -100,7 +103,7 @@ Stage D starts only after the maintainer records each of the following:
     - The cohort needs at least 300 games.
   - **Exposure.** These games are Stage R's unexposed remainder, so no game is read by both stages.
   - **If Stage R passes,** Stage D's pass qualifies the direct route for the §6 batch operation of later games (#167). That removes archive dependence for daily refresh.
-  - **If Stage R fails,** the remainder is also what a new adapter registration would want. The maintainer must then rank the two uses before either reads it.
+  - **If Stage R fails,** the remainder is also what a new adapter registration would want. The maintainer must then rank the two uses before either reads it. **Absent a recorded maintainer ranking, Stage D does not start.**
   - **What it does not remove.** Dependence for the *first* qualification.
 - **Option I (archive-independent; an explicit deviation from frozen r4 §3.3).**
   - **When.** Stage D runs as soon as Gate 0 passes.
