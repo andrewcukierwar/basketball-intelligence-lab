@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from datetime import date, timedelta
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -46,6 +48,15 @@ SKILLS_RUN = "issue-148-v1"
 MIN_RELIABILITY = 0.40
 SIDES = ("offense", "defense")
 ARMS = (*COHORTS, "relabel_10")
+SKILLS_DAY_POLICY = "docs/research/expanded-spm-skills-day-policy.md"
+CLOCK_COLLISION_SHA = "0d7af5c7ed306ac067142234a5e15ca612c6c8688951da54f5e24fa676147b33"
+INITIAL_SKILLS_COMMIT = "006fcfdd79849e3b76f796c9f433ecba688f1063"
+INITIAL_SKILLS_PINS = {
+    2004: "c46d55dcae90e6b12d60be1b9367822a6caa55c52570fa429d1e1c92ad2fdf2f",
+    2005: "3f8979e44d0edad6fcfaa52beece0cec9bc05316f3f89b0d993083ff63325554",
+    2006: "1cc601415a37ca9d7972f65a50a7714524ff243519e2d0189578efcc42b8aece",
+    2007: "4ec62480c74bbd52af8f564cd34372d75b2a2d974dd7cbef4769657114202d73",
+}
 ADDITIONAL_BOX = {
     2001: ("batch4-v1", "d61880578b1ce250a29675cd882c20a8a7df7d52fbdafefdb13ba303dd8f9f1b"),
     2002: ("issue-105-v1", "65701c01a02511206e7abc891cfa6224dd355026fa62f6d4145b9e393b9ab3dc"),
@@ -214,8 +225,51 @@ def bundle_inputs(
     return bundle
 
 
-def generate_bundle(data: Path, output: Path, year: int, protocol_sha: str, repo: Path) -> str:
+def _skills_day_view(rows: list[Appearance]) -> tuple[list[Appearance], dict[str, Any]]:
+    counts = Counter((row.player_id, row.game_date) for row in rows)
+    collisions = {key for key, count in counts.items() if count > 1}
+    removed = sorted(row.key for row in rows if (row.player_id, row.game_date) in collisions)
+    digest = sha256("".join(f"{key}\n" for key in removed).encode()).hexdigest()
+    if removed and (len(removed) != 2 or digest != CLOCK_COLLISION_SHA):
+        raise ValueError("unregistered Skills player-date ambiguity")
+    return (
+        [row for row in rows if (row.player_id, row.game_date) not in collisions],
+        {"excluded_appearances": len(removed), "excluded_keys_sha256": digest},
+    )
+
+
+def _check_historical_parent(
+    year: int, path: Path, freeze: dict[str, Any], policy: dict[str, Any] | None
+) -> None:
+    value = read_json(path)
+    prior = value["protocol"]
+    if prior == freeze and value.get("skills_day_policy") == policy:
+        return
+    if (
+        policy is not None
+        and year in INITIAL_SKILLS_PINS
+        and prior["head_commit"] == INITIAL_SKILLS_COMMIT
+        and prior["sha256"] == freeze["sha256"]
+        and sha256_file(path) == INITIAL_SKILLS_PINS[year]
+    ):
+        return
+    raise ValueError("historical Skills parent has a different checked freeze")
+
+
+def generate_bundle(
+    data: Path,
+    output: Path,
+    year: int,
+    protocol_sha: str,
+    repo: Path,
+    skills_policy_sha: str | None = None,
+) -> str:
     freeze = verify_protocol(repo / PROTOCOL, protocol_sha, repo)
+    policy = (
+        verify_protocol(repo / SKILLS_DAY_POLICY, skills_policy_sha, repo)
+        if skills_policy_sha
+        else None
+    )
     if output.exists():
         raise FileExistsError(output)
     registration = _registration(repo)
@@ -229,6 +283,9 @@ def generate_bundle(data: Path, output: Path, year: int, protocol_sha: str, repo
         history.extend(box)
         pins[str(parent)] = pin["snapshot_sha256"]
     started = perf_counter()
+    view: dict[str, Any] = {}
+    if policy is not None:
+        history, view = _skills_day_view(history)
     bundle = fit_bundle(history, year, source_pins=pins)
     check_bundle(bundle, date.fromisoformat(records[year]["first_played_date"]), year)
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -239,6 +296,8 @@ def generate_bundle(data: Path, output: Path, year: int, protocol_sha: str, repo
             {
                 "bundle": bundle.record(),
                 "protocol": freeze,
+                "skills_day_policy": policy,
+                "skills_day_view": view,
                 "seconds": perf_counter() - started,
                 "peak_rss_mib": _peak_memory_mib(),
                 "versions": _versions(),
@@ -272,6 +331,7 @@ def build(
     *,
     mode: str = "raw",
     historical: Path | None = None,
+    skills_policy_sha: str | None = None,
 ) -> dict[str, Any]:
     if (
         origin not in ORIGINS
@@ -280,6 +340,11 @@ def build(
     ):
         raise ValueError("unsupported #169 fit stage")
     freeze = verify_protocol(repo / PROTOCOL, protocol_sha, repo)
+    policy = (
+        verify_protocol(repo / SKILLS_DAY_POLICY, skills_policy_sha, repo)
+        if skills_policy_sha
+        else None
+    )
     if output.exists():
         raise FileExistsError(output)
     started = perf_counter()
@@ -318,14 +383,17 @@ def build(
         years.update(parent for y in needed for parent in range(y - 3, y))
     for year in sorted(years):
         logs[year], pins[str(year)] = _boxes(data, year, records, repo)
+    clock_exclusions = {}
     if mode == "skills":
         assert historical is not None
+        if policy is not None:
+            for year in logs:
+                logs[year], clock_exclusions[str(year)] = _skills_day_view(logs[year])
         for year in sorted(needed):
             bundles[year] = bundle_inputs(data, year, logs, pins, historical)
             if year not in BUNDLE_SEASONS:
                 parent = historical / f"{year}.json"
-                if read_json(parent)["protocol"] != freeze:
-                    raise ValueError("historical Skills parent has a different freeze")
+                _check_historical_parent(year, parent, freeze, policy)
                 bundle_pins[str(year)] = sha256_file(parent)
     else:
         for year in all_seasons:
@@ -407,6 +475,8 @@ def build(
             "box_parents": pins,
             "historical_skills_sha256": bundle_pins,
             "skills_ids": {str(y): bundle.fit_id for y, bundle in bundles.items()},
+            "skills_day_policy": policy,
+            "skills_day_exclusions": clock_exclusions,
             "reliability_drop": sorted(dropped),
             "reliability_scope": "fit_at_final_origin" if origin == ORIGINS[-1] else "report_only",
             "arms": metadata,
@@ -432,6 +502,7 @@ def main() -> None:
         command.add_argument("output", type=Path)
         command.add_argument("year", type=int)
         command.add_argument("--protocol-sha256", required=True)
+        command.add_argument("--skills-policy-sha256")
     fit.add_argument("--mode", choices=("raw", "skills"), default="raw")
     fit.add_argument("--historical", type=Path)
     args = parser.parse_args()
@@ -440,7 +511,12 @@ def main() -> None:
     elif args.command == "bundle":
         report = {
             "sha256": generate_bundle(
-                args.data, args.output, args.year, args.protocol_sha256, REPO_ROOT
+                args.data,
+                args.output,
+                args.year,
+                args.protocol_sha256,
+                REPO_ROOT,
+                args.skills_policy_sha256,
             )
         }
     else:
@@ -451,6 +527,7 @@ def main() -> None:
             args.protocol_sha256,
             mode=args.mode,
             historical=args.historical,
+            skills_policy_sha=args.skills_policy_sha256,
         )
         report = {
             "manifest_sha256": sha256_file(args.output / "manifest.json"),
