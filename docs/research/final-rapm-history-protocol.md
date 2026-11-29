@@ -1,6 +1,6 @@
 # Final prior-informed RAPM history and decay protocol
 
-**Issue [#215](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/215).** Proposed registration for [#220](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/220), pending independent review and approval. The input audit verified dates, coverage and artifact digests. No candidate was fitted, outcome was scored or external EPM value was used. All 2021–25 outcomes have prior exposure. This is a retrospective development study under the [evaluation contract](../validation-strategy.md).
+**Issue [#215](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/215).** Registration for [#220](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/220) takes effect when the independently reviewed protocol lands on main. The fit and scorer require their own reviews before execution. The input audit verified dates, coverage and artifact digests. No candidate was fitted, outcome was scored or external EPM value was used. All 2021–25 outcomes have prior exposure. This is a retrospective development study under the [evaluation contract](../validation-strategy.md).
 
 ## Incumbent and fit contract
 
