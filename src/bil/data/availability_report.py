@@ -79,6 +79,8 @@ class _Team:
                 self.errors.add("duplicate_player")
             else:
                 self.players[normalized] = PlayerStatus(name, status.casefold(), page, ordinate)
+        elif reason:
+            self.errors.add("unattributed_reason_row")
 
 
 def _pages(payload: bytes) -> list[Page]:
@@ -193,7 +195,7 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
                 team = teams.setdefault(key, _Team())
             if team is not None:
                 team.add(cells, page, ordinate)
-            elif cells[4] or cells[5] or cells[6].casefold() in TEAM_MARKERS:
+            elif any(cells[4:]):
                 raise ValueError("status row has no printed team context")
 
     matchup_counts = Counter((day, game) for day, game, _ in teams)

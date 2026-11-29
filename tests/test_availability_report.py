@@ -95,3 +95,20 @@ def test_only_paired_reason_wraps_preserve_reported_team_status():
     assert alpha.status == "invalid"
     assert alpha.issues == ("unattributed_reason_row",)
     assert beta.status == "not_submitted"
+
+
+def test_reason_with_metadata_invalidates_an_identified_team():
+    pages = report_pages()
+    pages[1][-1] = (350, [(150, "Beta"), (350, "Unattributed reason")])
+    pages[1].append((320, [(210, "Example, Third"), (290, "Available")]))
+    alpha, beta = availability.parse_pages(pages, PUBLISHED)
+    assert alpha.status == "reported"
+    assert beta.status == "invalid"
+    assert beta.issues == ("unattributed_reason_row",)
+
+
+def test_reason_with_a_matchup_but_no_team_is_rejected():
+    pages = report_pages()
+    pages[0].insert(2, (420, [(10, "11/28/2026"), (100, "AAA @ BBB"), (350, "Unattributed")]))
+    with pytest.raises(ValueError, match="no printed team context"):
+        availability.parse_pages(pages, PUBLISHED)
