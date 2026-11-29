@@ -1,0 +1,3330 @@
+{
+ "contract_version": "defensive-tracking-contract-v1",
+ "seasons": [
+  {
+   "season": "2017-18",
+   "season_type": "regular",
+   "box_games": 1230,
+   "box_defender_games": 26104,
+   "box_players": 540,
+   "matchup_games": 1222,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 231888,
+   "matchup_defender_games_total": 25935,
+   "joined_availability": {
+    "observed": 25923,
+    "missing": 181
+   },
+   "observed_with_positive_fga": 25129,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 8050,
+     "n": 8113,
+     "missing": 63
+    },
+    "20to30": {
+     "observed": 10247,
+     "n": 10308,
+     "missing": 61
+    },
+    "ge30": {
+     "observed": 5975,
+     "n": 6016,
+     "missing": 41
+    },
+    "lt10": {
+     "observed": 1651,
+     "n": 1667,
+     "missing": 16
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 4338,
+     "n": 4372,
+     "missing": 34
+    },
+    "F": {
+     "observed": 9287,
+     "n": 9346,
+     "missing": 59
+    },
+    "G": {
+     "observed": 9728,
+     "n": 9798,
+     "missing": 70
+    },
+    "reserve_or_unlisted": {
+     "observed": 2570,
+     "n": 2588,
+     "missing": 18
+    }
+   },
+   "hustle": {
+    "rows": 536,
+    "box_player_seasons": 540,
+    "status": {
+     "observed": 536,
+     "missing": 4
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 3,
+    "median_relative_minutes_gap_vs_box": 0.0008,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 180,
+      "n": 180
+     },
+     "20to30": {
+      "observed": 162,
+      "n": 162
+     },
+     "ge30": {
+      "observed": 90,
+      "n": 90
+     },
+     "lt10": {
+      "observed": 104,
+      "n": 108,
+      "missing": 4
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 73,
+      "n": 73
+     },
+     "F": {
+      "observed": 154,
+      "n": 154
+     },
+     "G": {
+      "observed": 171,
+      "n": 171
+     },
+     "reserve_or_unlisted": {
+      "observed": 138,
+      "n": 142,
+      "missing": 4
+     }
+    }
+   },
+   "rim": {
+    "rows": 540,
+    "box_player_seasons": 540,
+    "status": {
+     "observed": 540
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 21,
+    "median_relative_minutes_gap_vs_box": 0.0005,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 180,
+      "n": 180
+     },
+     "20to30": {
+      "observed": 162,
+      "n": 162
+     },
+     "ge30": {
+      "observed": 90,
+      "n": 90
+     },
+     "lt10": {
+      "observed": 108,
+      "n": 108
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 73,
+      "n": 73
+     },
+     "F": {
+      "observed": 154,
+      "n": 154
+     },
+     "G": {
+      "observed": 171,
+      "n": 171
+     },
+     "reserve_or_unlisted": {
+      "observed": 142,
+      "n": 142
+     }
+    }
+   }
+  },
+  {
+   "season": "2017-18",
+   "season_type": "playoffs",
+   "box_games": 82,
+   "box_defender_games": 1729,
+   "box_players": 210,
+   "matchup_games": 82,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 14555,
+   "matchup_defender_games_total": 1722,
+   "joined_availability": {
+    "observed": 1722,
+    "missing": 7
+   },
+   "observed_with_positive_fga": 1642,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 397,
+     "n": 399,
+     "missing": 2
+    },
+    "20to30": {
+     "observed": 409,
+     "n": 409
+    },
+    "ge30": {
+     "observed": 615,
+     "n": 615
+    },
+    "lt10": {
+     "observed": 301,
+     "n": 306,
+     "missing": 5
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 218,
+     "n": 219,
+     "missing": 1
+    },
+    "F": {
+     "observed": 416,
+     "n": 416
+    },
+    "G": {
+     "observed": 444,
+     "n": 444
+    },
+    "reserve_or_unlisted": {
+     "observed": 644,
+     "n": 650,
+     "missing": 6
+    }
+   },
+   "hustle": {
+    "rows": 204,
+    "box_player_seasons": 210,
+    "status": {
+     "observed": 204,
+     "missing": 6
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.002,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 43,
+      "n": 43
+     },
+     "20to30": {
+      "observed": 45,
+      "n": 45
+     },
+     "ge30": {
+      "observed": 60,
+      "n": 60
+     },
+     "lt10": {
+      "observed": 56,
+      "n": 62,
+      "missing": 6
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 22,
+      "n": 22
+     },
+     "F": {
+      "observed": 40,
+      "n": 40
+     },
+     "G": {
+      "observed": 42,
+      "n": 42
+     },
+     "reserve_or_unlisted": {
+      "observed": 100,
+      "n": 106,
+      "missing": 6
+     }
+    }
+   },
+   "rim": {
+    "rows": 210,
+    "box_player_seasons": 210,
+    "status": {
+     "observed": 210
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 20,
+    "median_relative_minutes_gap_vs_box": 0.0017,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 43,
+      "n": 43
+     },
+     "20to30": {
+      "observed": 45,
+      "n": 45
+     },
+     "ge30": {
+      "observed": 60,
+      "n": 60
+     },
+     "lt10": {
+      "observed": 62,
+      "n": 62
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 22,
+      "n": 22
+     },
+     "F": {
+      "observed": 40,
+      "n": 40
+     },
+     "G": {
+      "observed": 42,
+      "n": 42
+     },
+     "reserve_or_unlisted": {
+      "observed": 106,
+      "n": 106
+     }
+    }
+   }
+  },
+  {
+   "season": "2018-19",
+   "season_type": "regular",
+   "box_games": 1230,
+   "box_defender_games": 26098,
+   "box_players": 530,
+   "matchup_games": 1223,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 232983,
+   "matchup_defender_games_total": 25931,
+   "joined_availability": {
+    "observed": 25930,
+    "missing": 168
+   },
+   "observed_with_positive_fga": 25258,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 8215,
+     "n": 8267,
+     "missing": 52
+    },
+    "20to30": {
+     "observed": 10515,
+     "n": 10572,
+     "missing": 57
+    },
+    "ge30": {
+     "observed": 5732,
+     "n": 5777,
+     "missing": 45
+    },
+    "lt10": {
+     "observed": 1468,
+     "n": 1482,
+     "missing": 14
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 4810,
+     "n": 4844,
+     "missing": 34
+    },
+    "F": {
+     "observed": 9451,
+     "n": 9511,
+     "missing": 60
+    },
+    "G": {
+     "observed": 8872,
+     "n": 8924,
+     "missing": 52
+    },
+    "reserve_or_unlisted": {
+     "observed": 2797,
+     "n": 2819,
+     "missing": 22
+    }
+   },
+   "hustle": {
+    "rows": 525,
+    "box_player_seasons": 530,
+    "status": {
+     "observed": 525,
+     "missing": 5
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 2,
+    "median_relative_minutes_gap_vs_box": 0.0022,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 187,
+      "n": 187
+     },
+     "20to30": {
+      "observed": 166,
+      "n": 166
+     },
+     "ge30": {
+      "observed": 83,
+      "n": 83
+     },
+     "lt10": {
+      "observed": 89,
+      "n": 94,
+      "missing": 5
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 84,
+      "n": 84
+     },
+     "F": {
+      "observed": 164,
+      "n": 164
+     },
+     "G": {
+      "observed": 146,
+      "n": 146
+     },
+     "reserve_or_unlisted": {
+      "observed": 131,
+      "n": 136,
+      "missing": 5
+     }
+    }
+   },
+   "rim": {
+    "rows": 530,
+    "box_player_seasons": 530,
+    "status": {
+     "observed": 530
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 14,
+    "median_relative_minutes_gap_vs_box": 0.0004,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 187,
+      "n": 187
+     },
+     "20to30": {
+      "observed": 166,
+      "n": 166
+     },
+     "ge30": {
+      "observed": 83,
+      "n": 83
+     },
+     "lt10": {
+      "observed": 94,
+      "n": 94
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 84,
+      "n": 84
+     },
+     "F": {
+      "observed": 164,
+      "n": 164
+     },
+     "G": {
+      "observed": 146,
+      "n": 146
+     },
+     "reserve_or_unlisted": {
+      "observed": 136,
+      "n": 136
+     }
+    }
+   }
+  },
+  {
+   "season": "2018-19",
+   "season_type": "playoffs",
+   "box_games": 82,
+   "box_defender_games": 1761,
+   "box_players": 212,
+   "matchup_games": 82,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 14616,
+   "matchup_defender_games_total": 1757,
+   "joined_availability": {
+    "observed": 1756,
+    "missing": 5
+   },
+   "observed_with_positive_fga": 1669,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 315,
+     "n": 317,
+     "missing": 2
+    },
+    "20to30": {
+     "observed": 529,
+     "n": 529
+    },
+    "ge30": {
+     "observed": 553,
+     "n": 553
+    },
+    "lt10": {
+     "observed": 359,
+     "n": 362,
+     "missing": 3
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 233,
+     "n": 233
+    },
+    "F": {
+     "observed": 413,
+     "n": 413
+    },
+    "G": {
+     "observed": 356,
+     "n": 356
+    },
+    "reserve_or_unlisted": {
+     "observed": 754,
+     "n": 759,
+     "missing": 5
+    }
+   },
+   "hustle": {
+    "rows": 208,
+    "box_player_seasons": 212,
+    "status": {
+     "observed": 208,
+     "missing": 4
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.0022,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 37,
+      "n": 37
+     },
+     "20to30": {
+      "observed": 57,
+      "n": 57
+     },
+     "ge30": {
+      "observed": 52,
+      "n": 52
+     },
+     "lt10": {
+      "observed": 62,
+      "n": 66,
+      "missing": 4
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 23,
+      "n": 23
+     },
+     "F": {
+      "observed": 40,
+      "n": 40
+     },
+     "G": {
+      "observed": 36,
+      "n": 36
+     },
+     "reserve_or_unlisted": {
+      "observed": 109,
+      "n": 113,
+      "missing": 4
+     }
+    }
+   },
+   "rim": {
+    "rows": 212,
+    "box_player_seasons": 212,
+    "status": {
+     "observed": 212
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 16,
+    "median_relative_minutes_gap_vs_box": 0.0019,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 37,
+      "n": 37
+     },
+     "20to30": {
+      "observed": 57,
+      "n": 57
+     },
+     "ge30": {
+      "observed": 52,
+      "n": 52
+     },
+     "lt10": {
+      "observed": 66,
+      "n": 66
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 23,
+      "n": 23
+     },
+     "F": {
+      "observed": 40,
+      "n": 40
+     },
+     "G": {
+      "observed": 36,
+      "n": 36
+     },
+     "reserve_or_unlisted": {
+      "observed": 113,
+      "n": 113
+     }
+    }
+   }
+  },
+  {
+   "season": "2019-20",
+   "season_type": "regular",
+   "box_games": 1059,
+   "box_defender_games": 22392,
+   "box_players": 529,
+   "matchup_games": 1055,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 198908,
+   "matchup_defender_games_total": 22291,
+   "joined_availability": {
+    "observed": 22289,
+    "missing": 102,
+    "invalid": 1
+   },
+   "observed_with_positive_fga": 21655,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 7388,
+     "n": 7419,
+     "missing": 30,
+     "invalid": 1
+    },
+    "20to30": {
+     "observed": 8556,
+     "n": 8596,
+     "missing": 40
+    },
+    "ge30": {
+     "observed": 5023,
+     "n": 5040,
+     "missing": 17
+    },
+    "lt10": {
+     "observed": 1322,
+     "n": 1337,
+     "missing": 15
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 3937,
+     "n": 3954,
+     "missing": 16,
+     "invalid": 1
+    },
+    "F": {
+     "observed": 7941,
+     "n": 7979,
+     "missing": 38
+    },
+    "G": {
+     "observed": 8197,
+     "n": 8231,
+     "missing": 34
+    },
+    "reserve_or_unlisted": {
+     "observed": 2214,
+     "n": 2228,
+     "missing": 14
+    }
+   },
+   "hustle": {
+    "rows": 525,
+    "box_player_seasons": 529,
+    "status": {
+     "observed": 525,
+     "missing": 4
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 0,
+    "median_relative_minutes_gap_vs_box": 0.0008,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 190,
+      "n": 190
+     },
+     "20to30": {
+      "observed": 159,
+      "n": 159
+     },
+     "ge30": {
+      "observed": 86,
+      "n": 86
+     },
+     "lt10": {
+      "observed": 90,
+      "n": 94,
+      "missing": 4
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 78,
+      "n": 78
+     },
+     "F": {
+      "observed": 159,
+      "n": 159
+     },
+     "G": {
+      "observed": 155,
+      "n": 155
+     },
+     "reserve_or_unlisted": {
+      "observed": 133,
+      "n": 137,
+      "missing": 4
+     }
+    }
+   },
+   "rim": {
+    "rows": 529,
+    "box_player_seasons": 529,
+    "status": {
+     "observed": 529
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 11,
+    "median_relative_minutes_gap_vs_box": 0.0007,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 190,
+      "n": 190
+     },
+     "20to30": {
+      "observed": 159,
+      "n": 159
+     },
+     "ge30": {
+      "observed": 86,
+      "n": 86
+     },
+     "lt10": {
+      "observed": 94,
+      "n": 94
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 78,
+      "n": 78
+     },
+     "F": {
+      "observed": 159,
+      "n": 159
+     },
+     "G": {
+      "observed": 155,
+      "n": 155
+     },
+     "reserve_or_unlisted": {
+      "observed": 137,
+      "n": 137
+     }
+    }
+   }
+  },
+  {
+   "season": "2019-20",
+   "season_type": "playoffs",
+   "box_games": 83,
+   "box_defender_games": 1692,
+   "box_players": 216,
+   "matchup_games": 83,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 14071,
+   "matchup_defender_games_total": 1688,
+   "joined_availability": {
+    "observed": 1686,
+    "missing": 4,
+    "invalid": 1,
+    "zero_exposure": 1
+   },
+   "observed_with_positive_fga": 1625,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 408,
+     "n": 408
+    },
+    "20to30": {
+     "observed": 397,
+     "n": 397
+    },
+    "ge30": {
+     "observed": 621,
+     "n": 622,
+     "invalid": 1
+    },
+    "lt10": {
+     "observed": 260,
+     "n": 265,
+     "missing": 4,
+     "zero_exposure": 1
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 198,
+     "n": 199,
+     "invalid": 1
+    },
+    "F": {
+     "observed": 396,
+     "n": 396
+    },
+    "G": {
+     "observed": 439,
+     "n": 439
+    },
+    "reserve_or_unlisted": {
+     "observed": 653,
+     "n": 658,
+     "missing": 4,
+     "zero_exposure": 1
+    }
+   },
+   "hustle": {
+    "rows": 208,
+    "box_player_seasons": 216,
+    "status": {
+     "observed": 206,
+     "missing": 8,
+     "zero_minutes": 2
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 2,
+    "median_relative_minutes_gap_vs_box": 0.0019,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 46,
+      "n": 46
+     },
+     "20to30": {
+      "observed": 35,
+      "n": 35
+     },
+     "ge30": {
+      "observed": 67,
+      "n": 67
+     },
+     "lt10": {
+      "observed": 58,
+      "n": 68,
+      "missing": 8,
+      "zero_minutes": 2
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 19,
+      "n": 19
+     },
+     "F": {
+      "observed": 43,
+      "n": 43
+     },
+     "G": {
+      "observed": 41,
+      "n": 41
+     },
+     "reserve_or_unlisted": {
+      "observed": 103,
+      "n": 113,
+      "missing": 8,
+      "zero_minutes": 2
+     }
+    }
+   },
+   "rim": {
+    "rows": 217,
+    "box_player_seasons": 216,
+    "status": {
+     "observed": 214,
+     "zero_minutes": 2
+    },
+    "rows_for_players_outside_box": 1,
+    "zero_observed_rows": 25,
+    "median_relative_minutes_gap_vs_box": 0.0019,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 46,
+      "n": 46
+     },
+     "20to30": {
+      "observed": 35,
+      "n": 35
+     },
+     "ge30": {
+      "observed": 67,
+      "n": 67
+     },
+     "lt10": {
+      "observed": 66,
+      "n": 68,
+      "zero_minutes": 2
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 19,
+      "n": 19
+     },
+     "F": {
+      "observed": 43,
+      "n": 43
+     },
+     "G": {
+      "observed": 41,
+      "n": 41
+     },
+     "reserve_or_unlisted": {
+      "observed": 111,
+      "n": 113,
+      "zero_minutes": 2
+     }
+    }
+   }
+  },
+  {
+   "season": "2020-21",
+   "season_type": "regular",
+   "box_games": 1080,
+   "box_defender_games": 23054,
+   "box_players": 540,
+   "matchup_games": 1080,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 202196,
+   "matchup_defender_games_total": 23039,
+   "joined_availability": {
+    "observed": 23036,
+    "missing": 18
+   },
+   "observed_with_positive_fga": 22233,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 7063,
+     "n": 7071,
+     "missing": 8
+    },
+    "20to30": {
+     "observed": 8433,
+     "n": 8435,
+     "missing": 2
+    },
+    "ge30": {
+     "observed": 5545,
+     "n": 5545
+    },
+    "lt10": {
+     "observed": 1995,
+     "n": 2003,
+     "missing": 8
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 3979,
+     "n": 3979
+    },
+    "F": {
+     "observed": 8395,
+     "n": 8398,
+     "missing": 3
+    },
+    "G": {
+     "observed": 8318,
+     "n": 8327,
+     "missing": 9
+    },
+    "reserve_or_unlisted": {
+     "observed": 2344,
+     "n": 2350,
+     "missing": 6
+    }
+   },
+   "hustle": {
+    "rows": 538,
+    "box_player_seasons": 540,
+    "status": {
+     "observed": 538,
+     "missing": 2
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 2,
+    "median_relative_minutes_gap_vs_box": 0.0023,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 175,
+      "n": 175
+     },
+     "20to30": {
+      "observed": 164,
+      "n": 164
+     },
+     "ge30": {
+      "observed": 98,
+      "n": 98
+     },
+     "lt10": {
+      "observed": 101,
+      "n": 103,
+      "missing": 2
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 82,
+      "n": 82
+     },
+     "F": {
+      "observed": 170,
+      "n": 170
+     },
+     "G": {
+      "observed": 169,
+      "n": 169
+     },
+     "reserve_or_unlisted": {
+      "observed": 117,
+      "n": 119,
+      "missing": 2
+     }
+    }
+   },
+   "rim": {
+    "rows": 540,
+    "box_player_seasons": 540,
+    "status": {
+     "observed": 540
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 9,
+    "median_relative_minutes_gap_vs_box": 0.0003,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 175,
+      "n": 175
+     },
+     "20to30": {
+      "observed": 164,
+      "n": 164
+     },
+     "ge30": {
+      "observed": 98,
+      "n": 98
+     },
+     "lt10": {
+      "observed": 103,
+      "n": 103
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 82,
+      "n": 82
+     },
+     "F": {
+      "observed": 170,
+      "n": 170
+     },
+     "G": {
+      "observed": 169,
+      "n": 169
+     },
+     "reserve_or_unlisted": {
+      "observed": 119,
+      "n": 119
+     }
+    }
+   }
+  },
+  {
+   "season": "2020-21",
+   "season_type": "playoffs",
+   "box_games": 85,
+   "box_defender_games": 1864,
+   "box_players": 239,
+   "matchup_games": 85,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 15060,
+   "matchup_defender_games_total": 1861,
+   "joined_availability": {
+    "observed": 1861,
+    "missing": 3
+   },
+   "observed_with_positive_fga": 1711,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 474,
+     "n": 474
+    },
+    "20to30": {
+     "observed": 356,
+     "n": 356
+    },
+    "ge30": {
+     "observed": 638,
+     "n": 638
+    },
+    "lt10": {
+     "observed": 393,
+     "n": 396,
+     "missing": 3
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 204,
+     "n": 204
+    },
+    "F": {
+     "observed": 409,
+     "n": 409
+    },
+    "G": {
+     "observed": 468,
+     "n": 468
+    },
+    "reserve_or_unlisted": {
+     "observed": 780,
+     "n": 783,
+     "missing": 3
+    }
+   },
+   "hustle": {
+    "rows": 228,
+    "box_player_seasons": 239,
+    "status": {
+     "observed": 228,
+     "missing": 11
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.0024,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 48,
+      "n": 48
+     },
+     "20to30": {
+      "observed": 44,
+      "n": 44
+     },
+     "ge30": {
+      "observed": 59,
+      "n": 59
+     },
+     "lt10": {
+      "observed": 77,
+      "n": 88,
+      "missing": 11
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 21,
+      "n": 21
+     },
+     "F": {
+      "observed": 40,
+      "n": 40
+     },
+     "G": {
+      "observed": 46,
+      "n": 46
+     },
+     "reserve_or_unlisted": {
+      "observed": 121,
+      "n": 132,
+      "missing": 11
+     }
+    }
+   },
+   "rim": {
+    "rows": 239,
+    "box_player_seasons": 239,
+    "status": {
+     "observed": 239
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 34,
+    "median_relative_minutes_gap_vs_box": 0.002,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 48,
+      "n": 48
+     },
+     "20to30": {
+      "observed": 44,
+      "n": 44
+     },
+     "ge30": {
+      "observed": 59,
+      "n": 59
+     },
+     "lt10": {
+      "observed": 88,
+      "n": 88
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 21,
+      "n": 21
+     },
+     "F": {
+      "observed": 40,
+      "n": 40
+     },
+     "G": {
+      "observed": 46,
+      "n": 46
+     },
+     "reserve_or_unlisted": {
+      "observed": 132,
+      "n": 132
+     }
+    }
+   }
+  },
+  {
+   "season": "2021-22",
+   "season_type": "regular",
+   "box_games": 1230,
+   "box_defender_games": 26036,
+   "box_players": 605,
+   "matchup_games": 1229,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 229901,
+   "matchup_defender_games_total": 26007,
+   "joined_availability": {
+    "observed": 26003,
+    "missing": 33
+   },
+   "observed_with_positive_fga": 25115,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 8090,
+     "n": 8100,
+     "missing": 10
+    },
+    "20to30": {
+     "observed": 10126,
+     "n": 10132,
+     "missing": 6
+    },
+    "ge30": {
+     "observed": 5974,
+     "n": 5982,
+     "missing": 8
+    },
+    "lt10": {
+     "observed": 1813,
+     "n": 1822,
+     "missing": 9
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 4669,
+     "n": 4676,
+     "missing": 7
+    },
+    "F": {
+     "observed": 9406,
+     "n": 9415,
+     "missing": 9
+    },
+    "G": {
+     "observed": 9641,
+     "n": 9650,
+     "missing": 9
+    },
+    "reserve_or_unlisted": {
+     "observed": 2287,
+     "n": 2295,
+     "missing": 8
+    }
+   },
+   "hustle": {
+    "rows": 596,
+    "box_player_seasons": 605,
+    "status": {
+     "observed": 595,
+     "missing": 9,
+     "zero_minutes": 1
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.0039,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 204,
+      "n": 204
+     },
+     "20to30": {
+      "observed": 174,
+      "n": 174
+     },
+     "ge30": {
+      "observed": 97,
+      "n": 97
+     },
+     "lt10": {
+      "observed": 120,
+      "n": 130,
+      "missing": 9,
+      "zero_minutes": 1
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 91,
+      "n": 91
+     },
+     "F": {
+      "observed": 174,
+      "n": 174
+     },
+     "G": {
+      "observed": 173,
+      "n": 173
+     },
+     "reserve_or_unlisted": {
+      "observed": 157,
+      "n": 167,
+      "missing": 9,
+      "zero_minutes": 1
+     }
+    }
+   },
+   "rim": {
+    "rows": 605,
+    "box_player_seasons": 605,
+    "status": {
+     "observed": 605
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 22,
+    "median_relative_minutes_gap_vs_box": 0.0006,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 204,
+      "n": 204
+     },
+     "20to30": {
+      "observed": 174,
+      "n": 174
+     },
+     "ge30": {
+      "observed": 97,
+      "n": 97
+     },
+     "lt10": {
+      "observed": 130,
+      "n": 130
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 91,
+      "n": 91
+     },
+     "F": {
+      "observed": 174,
+      "n": 174
+     },
+     "G": {
+      "observed": 173,
+      "n": 173
+     },
+     "reserve_or_unlisted": {
+      "observed": 167,
+      "n": 167
+     }
+    }
+   }
+  },
+  {
+   "season": "2021-22",
+   "season_type": "playoffs",
+   "box_games": 87,
+   "box_defender_games": 1891,
+   "box_players": 217,
+   "matchup_games": 87,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 15312,
+   "matchup_defender_games_total": 1889,
+   "joined_availability": {
+    "observed": 1889,
+    "missing": 2
+   },
+   "observed_with_positive_fga": 1747,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 425,
+     "n": 425
+    },
+    "20to30": {
+     "observed": 464,
+     "n": 464
+    },
+    "ge30": {
+     "observed": 599,
+     "n": 599
+    },
+    "lt10": {
+     "observed": 401,
+     "n": 403,
+     "missing": 2
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 201,
+     "n": 201
+    },
+    "F": {
+     "observed": 433,
+     "n": 433
+    },
+    "G": {
+     "observed": 478,
+     "n": 478
+    },
+    "reserve_or_unlisted": {
+     "observed": 777,
+     "n": 779,
+     "missing": 2
+    }
+   },
+   "hustle": {
+    "rows": 211,
+    "box_player_seasons": 217,
+    "status": {
+     "observed": 211,
+     "missing": 6
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.0021,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 50,
+      "n": 50
+     },
+     "20to30": {
+      "observed": 42,
+      "n": 42
+     },
+     "ge30": {
+      "observed": 59,
+      "n": 59
+     },
+     "lt10": {
+      "observed": 60,
+      "n": 66,
+      "missing": 6
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 22,
+      "n": 22
+     },
+     "F": {
+      "observed": 39,
+      "n": 39
+     },
+     "G": {
+      "observed": 43,
+      "n": 43
+     },
+     "reserve_or_unlisted": {
+      "observed": 107,
+      "n": 113,
+      "missing": 6
+     }
+    }
+   },
+   "rim": {
+    "rows": 217,
+    "box_player_seasons": 217,
+    "status": {
+     "observed": 215,
+     "zero_minutes": 2
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 18,
+    "median_relative_minutes_gap_vs_box": 0.0019,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 50,
+      "n": 50
+     },
+     "20to30": {
+      "observed": 42,
+      "n": 42
+     },
+     "ge30": {
+      "observed": 59,
+      "n": 59
+     },
+     "lt10": {
+      "observed": 64,
+      "n": 66,
+      "zero_minutes": 2
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 22,
+      "n": 22
+     },
+     "F": {
+      "observed": 39,
+      "n": 39
+     },
+     "G": {
+      "observed": 43,
+      "n": 43
+     },
+     "reserve_or_unlisted": {
+      "observed": 111,
+      "n": 113,
+      "zero_minutes": 2
+     }
+    }
+   }
+  },
+  {
+   "season": "2022-23",
+   "season_type": "regular",
+   "box_games": 1230,
+   "box_defender_games": 25892,
+   "box_players": 539,
+   "matchup_games": 1230,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 229185,
+   "matchup_defender_games_total": 25875,
+   "joined_availability": {
+    "observed": 25875,
+    "missing": 17
+   },
+   "observed_with_positive_fga": 25056,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 8629,
+     "n": 8638,
+     "missing": 9
+    },
+    "20to30": {
+     "observed": 8760,
+     "n": 8760
+    },
+    "ge30": {
+     "observed": 6901,
+     "n": 6901
+    },
+    "lt10": {
+     "observed": 1585,
+     "n": 1593,
+     "missing": 8
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 4805,
+     "n": 4810,
+     "missing": 5
+    },
+    "F": {
+     "observed": 8789,
+     "n": 8791,
+     "missing": 2
+    },
+    "G": {
+     "observed": 9634,
+     "n": 9639,
+     "missing": 5
+    },
+    "reserve_or_unlisted": {
+     "observed": 2647,
+     "n": 2652,
+     "missing": 5
+    }
+   },
+   "hustle": {
+    "rows": 535,
+    "box_player_seasons": 539,
+    "status": {
+     "observed": 535,
+     "missing": 4
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 0,
+    "median_relative_minutes_gap_vs_box": 0.0053,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 196,
+      "n": 196
+     },
+     "20to30": {
+      "observed": 142,
+      "n": 142
+     },
+     "ge30": {
+      "observed": 108,
+      "n": 108
+     },
+     "lt10": {
+      "observed": 89,
+      "n": 93,
+      "missing": 4
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 92,
+      "n": 92
+     },
+     "F": {
+      "observed": 151,
+      "n": 151
+     },
+     "G": {
+      "observed": 169,
+      "n": 169
+     },
+     "reserve_or_unlisted": {
+      "observed": 123,
+      "n": 127,
+      "missing": 4
+     }
+    }
+   },
+   "rim": {
+    "rows": 539,
+    "box_player_seasons": 539,
+    "status": {
+     "observed": 539
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 12,
+    "median_relative_minutes_gap_vs_box": 0.0003,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 196,
+      "n": 196
+     },
+     "20to30": {
+      "observed": 142,
+      "n": 142
+     },
+     "ge30": {
+      "observed": 108,
+      "n": 108
+     },
+     "lt10": {
+      "observed": 93,
+      "n": 93
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 92,
+      "n": 92
+     },
+     "F": {
+      "observed": 151,
+      "n": 151
+     },
+     "G": {
+      "observed": 169,
+      "n": 169
+     },
+     "reserve_or_unlisted": {
+      "observed": 127,
+      "n": 127
+     }
+    }
+   }
+  },
+  {
+   "season": "2022-23",
+   "season_type": "playoffs",
+   "box_games": 84,
+   "box_defender_games": 1728,
+   "box_players": 217,
+   "matchup_games": 84,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 13817,
+   "matchup_defender_games_total": 1721,
+   "joined_availability": {
+    "observed": 1721,
+    "missing": 7
+   },
+   "observed_with_positive_fga": 1615,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 374,
+     "n": 374
+    },
+    "20to30": {
+     "observed": 388,
+     "n": 388
+    },
+    "ge30": {
+     "observed": 634,
+     "n": 634
+    },
+    "lt10": {
+     "observed": 325,
+     "n": 332,
+     "missing": 7
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 215,
+     "n": 215
+    },
+    "F": {
+     "observed": 460,
+     "n": 460
+    },
+    "G": {
+     "observed": 410,
+     "n": 410
+    },
+    "reserve_or_unlisted": {
+     "observed": 636,
+     "n": 643,
+     "missing": 7
+    }
+   },
+   "hustle": {
+    "rows": 210,
+    "box_player_seasons": 217,
+    "status": {
+     "observed": 210,
+     "missing": 7
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 2,
+    "median_relative_minutes_gap_vs_box": 0.0025,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 42,
+      "n": 42
+     },
+     "20to30": {
+      "observed": 43,
+      "n": 43
+     },
+     "ge30": {
+      "observed": 60,
+      "n": 60
+     },
+     "lt10": {
+      "observed": 65,
+      "n": 72,
+      "missing": 7
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 20,
+      "n": 20
+     },
+     "F": {
+      "observed": 45,
+      "n": 45
+     },
+     "G": {
+      "observed": 40,
+      "n": 40
+     },
+     "reserve_or_unlisted": {
+      "observed": 105,
+      "n": 112,
+      "missing": 7
+     }
+    }
+   },
+   "rim": {
+    "rows": 217,
+    "box_player_seasons": 217,
+    "status": {
+     "observed": 217
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 25,
+    "median_relative_minutes_gap_vs_box": 0.0018,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 42,
+      "n": 42
+     },
+     "20to30": {
+      "observed": 43,
+      "n": 43
+     },
+     "ge30": {
+      "observed": 60,
+      "n": 60
+     },
+     "lt10": {
+      "observed": 72,
+      "n": 72
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 20,
+      "n": 20
+     },
+     "F": {
+      "observed": 45,
+      "n": 45
+     },
+     "G": {
+      "observed": 40,
+      "n": 40
+     },
+     "reserve_or_unlisted": {
+      "observed": 112,
+      "n": 112
+     }
+    }
+   }
+  },
+  {
+   "season": "2023-24",
+   "season_type": "regular",
+   "box_games": 1230,
+   "box_defender_games": 26399,
+   "box_players": 572,
+   "matchup_games": 1228,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 230877,
+   "matchup_defender_games_total": 26337,
+   "joined_availability": {
+    "observed": 26328,
+    "missing": 70,
+    "zero_exposure": 1
+   },
+   "observed_with_positive_fga": 25265,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 8556,
+     "n": 8583,
+     "missing": 27
+    },
+    "20to30": {
+     "observed": 9115,
+     "n": 9130,
+     "missing": 15
+    },
+    "ge30": {
+     "observed": 6445,
+     "n": 6460,
+     "missing": 15
+    },
+    "lt10": {
+     "observed": 2212,
+     "n": 2226,
+     "missing": 13,
+     "zero_exposure": 1
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 4467,
+     "n": 4479,
+     "missing": 12
+    },
+    "F": {
+     "observed": 9659,
+     "n": 9683,
+     "missing": 24
+    },
+    "G": {
+     "observed": 8483,
+     "n": 8500,
+     "missing": 17
+    },
+    "reserve_or_unlisted": {
+     "observed": 3719,
+     "n": 3737,
+     "missing": 17,
+     "zero_exposure": 1
+    }
+   },
+   "hustle": {
+    "rows": 567,
+    "box_player_seasons": 572,
+    "status": {
+     "observed": 567,
+     "missing": 5
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.0106,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 198,
+      "n": 198
+     },
+     "20to30": {
+      "observed": 148,
+      "n": 148
+     },
+     "ge30": {
+      "observed": 98,
+      "n": 98
+     },
+     "lt10": {
+      "observed": 123,
+      "n": 128,
+      "missing": 5
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 81,
+      "n": 81
+     },
+     "F": {
+      "observed": 166,
+      "n": 166
+     },
+     "G": {
+      "observed": 145,
+      "n": 145
+     },
+     "reserve_or_unlisted": {
+      "observed": 175,
+      "n": 180,
+      "missing": 5
+     }
+    }
+   },
+   "rim": {
+    "rows": 572,
+    "box_player_seasons": 572,
+    "status": {
+     "observed": 572
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 16,
+    "median_relative_minutes_gap_vs_box": 0.0015,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 198,
+      "n": 198
+     },
+     "20to30": {
+      "observed": 148,
+      "n": 148
+     },
+     "ge30": {
+      "observed": 98,
+      "n": 98
+     },
+     "lt10": {
+      "observed": 128,
+      "n": 128
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 81,
+      "n": 81
+     },
+     "F": {
+      "observed": 166,
+      "n": 166
+     },
+     "G": {
+      "observed": 145,
+      "n": 145
+     },
+     "reserve_or_unlisted": {
+      "observed": 180,
+      "n": 180
+     }
+    }
+   }
+  },
+  {
+   "season": "2023-24",
+   "season_type": "playoffs",
+   "box_games": 82,
+   "box_defender_games": 1684,
+   "box_players": 214,
+   "matchup_games": 82,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 13600,
+   "matchup_defender_games_total": 1683,
+   "joined_availability": {
+    "observed": 1681,
+    "missing": 3
+   },
+   "observed_with_positive_fga": 1595,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 354,
+     "n": 354
+    },
+    "20to30": {
+     "observed": 302,
+     "n": 302
+    },
+    "ge30": {
+     "observed": 689,
+     "n": 689
+    },
+    "lt10": {
+     "observed": 336,
+     "n": 339,
+     "missing": 3
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 181,
+     "n": 181
+    },
+    "F": {
+     "observed": 365,
+     "n": 365
+    },
+    "G": {
+     "observed": 397,
+     "n": 397
+    },
+    "reserve_or_unlisted": {
+     "observed": 738,
+     "n": 741,
+     "missing": 3
+    }
+   },
+   "hustle": {
+    "rows": 210,
+    "box_player_seasons": 214,
+    "status": {
+     "observed": 210,
+     "missing": 4
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 2,
+    "median_relative_minutes_gap_vs_box": 0.0025,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 41,
+      "n": 41
+     },
+     "20to30": {
+      "observed": 35,
+      "n": 35
+     },
+     "ge30": {
+      "observed": 68,
+      "n": 68
+     },
+     "lt10": {
+      "observed": 66,
+      "n": 70,
+      "missing": 4
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 19,
+      "n": 19
+     },
+     "F": {
+      "observed": 39,
+      "n": 39
+     },
+     "G": {
+      "observed": 39,
+      "n": 39
+     },
+     "reserve_or_unlisted": {
+      "observed": 113,
+      "n": 117,
+      "missing": 4
+     }
+    }
+   },
+   "rim": {
+    "rows": 214,
+    "box_player_seasons": 214,
+    "status": {
+     "observed": 214
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 23,
+    "median_relative_minutes_gap_vs_box": 0.0019,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 41,
+      "n": 41
+     },
+     "20to30": {
+      "observed": 35,
+      "n": 35
+     },
+     "ge30": {
+      "observed": 68,
+      "n": 68
+     },
+     "lt10": {
+      "observed": 70,
+      "n": 70
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 19,
+      "n": 19
+     },
+     "F": {
+      "observed": 39,
+      "n": 39
+     },
+     "G": {
+      "observed": 39,
+      "n": 39
+     },
+     "reserve_or_unlisted": {
+      "observed": 117,
+      "n": 117
+     }
+    }
+   }
+  },
+  {
+   "season": "2024-25",
+   "season_type": "regular",
+   "box_games": 1230,
+   "box_defender_games": 26303,
+   "box_players": 569,
+   "matchup_games": 1230,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 231962,
+   "matchup_defender_games_total": 26272,
+   "joined_availability": {
+    "observed": 26268,
+    "missing": 34,
+    "zero_exposure": 1
+   },
+   "observed_with_positive_fga": 25291,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 8167,
+     "n": 8178,
+     "missing": 11
+    },
+    "20to30": {
+     "observed": 9642,
+     "n": 9649,
+     "missing": 7
+    },
+    "ge30": {
+     "observed": 6333,
+     "n": 6339,
+     "missing": 6
+    },
+    "lt10": {
+     "observed": 2126,
+     "n": 2137,
+     "missing": 10,
+     "zero_exposure": 1
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 4790,
+     "n": 4797,
+     "missing": 7
+    },
+    "F": {
+     "observed": 9768,
+     "n": 9776,
+     "missing": 8
+    },
+    "G": {
+     "observed": 8969,
+     "n": 8981,
+     "missing": 12
+    },
+    "reserve_or_unlisted": {
+     "observed": 2741,
+     "n": 2749,
+     "missing": 7,
+     "zero_exposure": 1
+    }
+   },
+   "hustle": {
+    "rows": 567,
+    "box_player_seasons": 569,
+    "status": {
+     "observed": 567,
+     "missing": 2
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.0078,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 187,
+      "n": 187
+     },
+     "20to30": {
+      "observed": 170,
+      "n": 170
+     },
+     "ge30": {
+      "observed": 101,
+      "n": 101
+     },
+     "lt10": {
+      "observed": 109,
+      "n": 111,
+      "missing": 2
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 93,
+      "n": 93
+     },
+     "F": {
+      "observed": 183,
+      "n": 183
+     },
+     "G": {
+      "observed": 157,
+      "n": 157
+     },
+     "reserve_or_unlisted": {
+      "observed": 134,
+      "n": 136,
+      "missing": 2
+     }
+    }
+   },
+   "rim": {
+    "rows": 569,
+    "box_player_seasons": 569,
+    "status": {
+     "observed": 569
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 7,
+    "median_relative_minutes_gap_vs_box": 0.0003,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 187,
+      "n": 187
+     },
+     "20to30": {
+      "observed": 170,
+      "n": 170
+     },
+     "ge30": {
+      "observed": 101,
+      "n": 101
+     },
+     "lt10": {
+      "observed": 111,
+      "n": 111
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 93,
+      "n": 93
+     },
+     "F": {
+      "observed": 183,
+      "n": 183
+     },
+     "G": {
+      "observed": 157,
+      "n": 157
+     },
+     "reserve_or_unlisted": {
+      "observed": 136,
+      "n": 136
+     }
+    }
+   }
+  },
+  {
+   "season": "2024-25",
+   "season_type": "playoffs",
+   "box_games": 84,
+   "box_defender_games": 1804,
+   "box_players": 219,
+   "matchup_games": 84,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 14999,
+   "matchup_defender_games_total": 1801,
+   "joined_availability": {
+    "observed": 1801,
+    "missing": 3
+   },
+   "observed_with_positive_fga": 1700,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 342,
+     "n": 342
+    },
+    "20to30": {
+     "observed": 435,
+     "n": 435
+    },
+    "ge30": {
+     "observed": 606,
+     "n": 606
+    },
+    "lt10": {
+     "observed": 418,
+     "n": 421,
+     "missing": 3
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 226,
+     "n": 227,
+     "missing": 1
+    },
+    "F": {
+     "observed": 386,
+     "n": 386
+    },
+    "G": {
+     "observed": 388,
+     "n": 388
+    },
+    "reserve_or_unlisted": {
+     "observed": 801,
+     "n": 803,
+     "missing": 2
+    }
+   },
+   "hustle": {
+    "rows": 215,
+    "box_player_seasons": 219,
+    "status": {
+     "observed": 215,
+     "missing": 4
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 6,
+    "median_relative_minutes_gap_vs_box": 0.0023,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 38,
+      "n": 38
+     },
+     "20to30": {
+      "observed": 39,
+      "n": 39
+     },
+     "ge30": {
+      "observed": 62,
+      "n": 62
+     },
+     "lt10": {
+      "observed": 76,
+      "n": 80,
+      "missing": 4
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 22,
+      "n": 22
+     },
+     "F": {
+      "observed": 39,
+      "n": 39
+     },
+     "G": {
+      "observed": 40,
+      "n": 40
+     },
+     "reserve_or_unlisted": {
+      "observed": 114,
+      "n": 118,
+      "missing": 4
+     }
+    }
+   },
+   "rim": {
+    "rows": 219,
+    "box_player_seasons": 219,
+    "status": {
+     "observed": 219
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 16,
+    "median_relative_minutes_gap_vs_box": 0.0018,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 38,
+      "n": 38
+     },
+     "20to30": {
+      "observed": 39,
+      "n": 39
+     },
+     "ge30": {
+      "observed": 62,
+      "n": 62
+     },
+     "lt10": {
+      "observed": 80,
+      "n": 80
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 22,
+      "n": 22
+     },
+     "F": {
+      "observed": 39,
+      "n": 39
+     },
+     "G": {
+      "observed": 40,
+      "n": 40
+     },
+     "reserve_or_unlisted": {
+      "observed": 118,
+      "n": 118
+     }
+    }
+   }
+  },
+  {
+   "season": "2025-26",
+   "season_type": "regular",
+   "box_games": 1230,
+   "box_defender_games": 26649,
+   "box_players": 582,
+   "matchup_games": 1230,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 240750,
+   "matchup_defender_games_total": 26617,
+   "joined_availability": {
+    "observed": 26614,
+    "missing": 34,
+    "zero_exposure": 1
+   },
+   "observed_with_positive_fga": 25719,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 8139,
+     "n": 8149,
+     "missing": 10
+    },
+    "20to30": {
+     "observed": 11298,
+     "n": 11301,
+     "missing": 3
+    },
+    "ge30": {
+     "observed": 5077,
+     "n": 5080,
+     "missing": 3
+    },
+    "lt10": {
+     "missing": 18,
+     "n": 2119,
+     "observed": 2100,
+     "zero_exposure": 1
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 4945,
+     "n": 4952,
+     "missing": 6,
+     "zero_exposure": 1
+    },
+    "F": {
+     "observed": 9385,
+     "n": 9394,
+     "missing": 9
+    },
+    "G": {
+     "observed": 9831,
+     "n": 9841,
+     "missing": 10
+    },
+    "reserve_or_unlisted": {
+     "observed": 2453,
+     "n": 2462,
+     "missing": 9
+    }
+   },
+   "hustle": {
+    "rows": 581,
+    "box_player_seasons": 582,
+    "status": {
+     "observed": 581,
+     "missing": 1
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.006,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 187,
+      "n": 187
+     },
+     "20to30": {
+      "observed": 201,
+      "n": 201
+     },
+     "ge30": {
+      "observed": 89,
+      "n": 89
+     },
+     "lt10": {
+      "observed": 104,
+      "n": 105,
+      "missing": 1
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 100,
+      "n": 100
+     },
+     "F": {
+      "observed": 169,
+      "n": 169
+     },
+     "G": {
+      "observed": 180,
+      "n": 180
+     },
+     "reserve_or_unlisted": {
+      "observed": 132,
+      "n": 133,
+      "missing": 1
+     }
+    }
+   },
+   "rim": {
+    "rows": 582,
+    "box_player_seasons": 582,
+    "status": {
+     "observed": 582
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 8,
+    "median_relative_minutes_gap_vs_box": 0.0003,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 187,
+      "n": 187
+     },
+     "20to30": {
+      "observed": 201,
+      "n": 201
+     },
+     "ge30": {
+      "observed": 89,
+      "n": 89
+     },
+     "lt10": {
+      "observed": 105,
+      "n": 105
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 100,
+      "n": 100
+     },
+     "F": {
+      "observed": 169,
+      "n": 169
+     },
+     "G": {
+      "observed": 180,
+      "n": 180
+     },
+     "reserve_or_unlisted": {
+      "observed": 133,
+      "n": 133
+     }
+    }
+   }
+  },
+  {
+   "season": "2025-26",
+   "season_type": "playoffs",
+   "box_games": 85,
+   "box_defender_games": 1921,
+   "box_players": 230,
+   "matchup_games": 85,
+   "matchup_games_outside_box": 0,
+   "pair_rows": 15909,
+   "matchup_defender_games_total": 1909,
+   "joined_availability": {
+    "observed": 1909,
+    "missing": 12
+   },
+   "observed_with_positive_fga": 1771,
+   "matchup_by_minutes_band": {
+    "10to20": {
+     "observed": 447,
+     "n": 449,
+     "missing": 2
+    },
+    "20to30": {
+     "observed": 324,
+     "n": 324
+    },
+    "ge30": {
+     "observed": 685,
+     "n": 685
+    },
+    "lt10": {
+     "observed": 453,
+     "n": 463,
+     "missing": 10
+    }
+   },
+   "matchup_by_role": {
+    "C": {
+     "observed": 216,
+     "n": 216
+    },
+    "F": {
+     "observed": 374,
+     "n": 374
+    },
+    "G": {
+     "observed": 464,
+     "n": 465,
+     "missing": 1
+    },
+    "reserve_or_unlisted": {
+     "observed": 855,
+     "n": 866,
+     "missing": 11
+    }
+   },
+   "hustle": {
+    "rows": 222,
+    "box_player_seasons": 230,
+    "status": {
+     "observed": 222,
+     "missing": 8
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 1,
+    "median_relative_minutes_gap_vs_box": 0.0027,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 45,
+      "n": 45
+     },
+     "20to30": {
+      "observed": 34,
+      "n": 34
+     },
+     "ge30": {
+      "observed": 67,
+      "n": 67
+     },
+     "lt10": {
+      "observed": 76,
+      "n": 84,
+      "missing": 8
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 20,
+      "n": 20
+     },
+     "F": {
+      "observed": 39,
+      "n": 39
+     },
+     "G": {
+      "observed": 44,
+      "n": 44
+     },
+     "reserve_or_unlisted": {
+      "observed": 119,
+      "n": 127,
+      "missing": 8
+     }
+    }
+   },
+   "rim": {
+    "rows": 230,
+    "box_player_seasons": 230,
+    "status": {
+     "observed": 230
+    },
+    "rows_for_players_outside_box": 0,
+    "zero_observed_rows": 22,
+    "median_relative_minutes_gap_vs_box": 0.0017,
+    "by_minutes_band": {
+     "10to20": {
+      "observed": 45,
+      "n": 45
+     },
+     "20to30": {
+      "observed": 34,
+      "n": 34
+     },
+     "ge30": {
+      "observed": 67,
+      "n": 67
+     },
+     "lt10": {
+      "observed": 84,
+      "n": 84
+     }
+    },
+    "by_role": {
+     "C": {
+      "observed": 20,
+      "n": 20
+     },
+     "F": {
+      "observed": 39,
+      "n": 39
+     },
+     "G": {
+      "observed": 44,
+      "n": 44
+     },
+     "reserve_or_unlisted": {
+      "observed": 127,
+      "n": 127
+     }
+    }
+   }
+  }
+ ],
+ "schema": {
+  "matchups": {
+   "baseline_columns": [
+    "off_team_id",
+    "off_team_city",
+    "off_team_name",
+    "off_team_tricode",
+    "off_team_slug",
+    "def_team_id",
+    "side",
+    "off_person_id",
+    "off_first_name",
+    "off_family_name",
+    "off_name_i",
+    "off_player_slug",
+    "off_position",
+    "off_comment",
+    "off_jersey_num",
+    "def_person_id",
+    "def_first_name",
+    "def_family_name",
+    "def_name_i",
+    "def_player_slug",
+    "def_jersey_num",
+    "matchup_minutes",
+    "matchup_minutes_sort",
+    "partial_possessions",
+    "percentage_defender_total_time",
+    "percentage_offensive_total_time",
+    "percentage_total_time_both_on",
+    "switches_on",
+    "player_points",
+    "team_points",
+    "matchup_assists",
+    "matchup_potential_assists",
+    "matchup_turnovers",
+    "matchup_blocks",
+    "matchup_field_goals_made",
+    "matchup_field_goals_attempted",
+    "matchup_field_goals_percentage",
+    "matchup_three_pointers_made",
+    "matchup_three_pointers_attempted",
+    "matchup_three_pointers_percentage",
+    "help_blocks",
+    "help_field_goals_made",
+    "help_field_goals_attempted",
+    "help_field_goals_percentage",
+    "matchup_free_throws_made",
+    "matchup_free_throws_attempted",
+    "shooting_fouls",
+    "game_id",
+    "season",
+    "season_type_id"
+   ],
+   "2017-18": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2018-19": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2019-20": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2020-21": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2021-22": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2022-23": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2023-24": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2024-25": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2025-26": {
+    "columns": 50,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   }
+  },
+  "hustle_regular": {
+   "baseline_columns": [
+    "player_id",
+    "player_name",
+    "team_id",
+    "team_abbreviation",
+    "age",
+    "g",
+    "min",
+    "contested_shots",
+    "contested_shots_2_pt",
+    "contested_shots_3_pt",
+    "deflections",
+    "charges_drawn",
+    "screen_assists",
+    "screen_ast_pts",
+    "off_loose_balls_recovered",
+    "def_loose_balls_recovered",
+    "loose_balls_recovered",
+    "pct_loose_balls_recovered_off",
+    "pct_loose_balls_recovered_def",
+    "off_boxouts",
+    "def_boxouts",
+    "box_out_player_team_rebs",
+    "box_out_player_rebs",
+    "box_outs",
+    "pct_box_outs_off",
+    "pct_box_outs_def",
+    "pct_box_outs_team_reb",
+    "pct_box_outs_reb",
+    "season",
+    "season_type",
+    "per_mode"
+   ],
+   "2017-18": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2018-19": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2019-20": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2020-21": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2021-22": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2022-23": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2023-24": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2024-25": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2025-26": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   }
+  },
+  "hustle_playoffs": {
+   "baseline_columns": [
+    "player_id",
+    "player_name",
+    "team_id",
+    "team_abbreviation",
+    "age",
+    "g",
+    "min",
+    "contested_shots",
+    "contested_shots_2_pt",
+    "contested_shots_3_pt",
+    "deflections",
+    "charges_drawn",
+    "screen_assists",
+    "screen_ast_pts",
+    "off_loose_balls_recovered",
+    "def_loose_balls_recovered",
+    "loose_balls_recovered",
+    "pct_loose_balls_recovered_off",
+    "pct_loose_balls_recovered_def",
+    "off_boxouts",
+    "def_boxouts",
+    "box_out_player_team_rebs",
+    "box_out_player_rebs",
+    "box_outs",
+    "pct_box_outs_off",
+    "pct_box_outs_def",
+    "pct_box_outs_team_reb",
+    "pct_box_outs_reb",
+    "season",
+    "season_type",
+    "per_mode"
+   ],
+   "2017-18": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2018-19": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2019-20": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2020-21": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2021-22": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2022-23": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2023-24": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2024-25": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2025-26": {
+    "columns": 31,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   }
+  },
+  "rim": {
+   "baseline_columns": [
+    "player_id",
+    "player_name",
+    "team_id",
+    "team_abbreviation",
+    "gp",
+    "w",
+    "l",
+    "min",
+    "stl",
+    "blk",
+    "dreb",
+    "def_rim_fgm",
+    "def_rim_fga",
+    "def_rim_fg_pct",
+    "season",
+    "league_id",
+    "season_type",
+    "per_mode"
+   ],
+   "2017-18": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2018-19": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2019-20": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2020-21": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2021-22": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2022-23": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2023-24": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2024-25": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   },
+   "2025-26": {
+    "columns": 18,
+    "added_vs_2017-18": [],
+    "removed_vs_2017-18": []
+   }
+  }
+ },
+ "mirror_agreement": [
+  {
+   "season": "2023-24",
+   "season_type": "regular",
+   "shufinskiy_rows": 230703,
+   "sdv_rows": 230877,
+   "shared_keys": 230703,
+   "same_values": 230703,
+   "shufinskiy_games": 1227,
+   "sdv_games": 1228,
+   "sdv_only_games": 1,
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 0,
+    "rows_changed_partial_possessions": 0,
+    "rows_changed_fgm": 0,
+    "rows_changed_fga": 0,
+    "rows_changed_turnovers": 0,
+    "max_abs_partial_possessions_change": 0.0,
+    "max_abs_fga_change": 0.0,
+    "keys_only_in_shufinskiy": 0,
+    "keys_only_in_sdv": 174,
+    "games_with_key_set_change": 1
+   }
+  },
+  {
+   "season": "2023-24",
+   "season_type": "playoffs",
+   "shufinskiy_rows": 13600,
+   "sdv_rows": 13600,
+   "shared_keys": 13600,
+   "same_values": 13600,
+   "shufinskiy_games": 82,
+   "sdv_games": 82,
+   "sdv_only_games": 0,
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 0,
+    "rows_changed_partial_possessions": 0,
+    "rows_changed_fgm": 0,
+    "rows_changed_fga": 0,
+    "rows_changed_turnovers": 0,
+    "max_abs_partial_possessions_change": 0.0,
+    "max_abs_fga_change": 0.0,
+    "keys_only_in_shufinskiy": 0,
+    "keys_only_in_sdv": 0,
+    "games_with_key_set_change": 0
+   }
+  },
+  {
+   "season": "2024-25",
+   "season_type": "regular",
+   "shufinskiy_rows": 231961,
+   "sdv_rows": 231962,
+   "shared_keys": 231942,
+   "same_values": 226581,
+   "shufinskiy_games": 1229,
+   "sdv_games": 1230,
+   "sdv_only_games": 1,
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 582,
+    "rows_changed_partial_possessions": 5178,
+    "rows_changed_fgm": 214,
+    "rows_changed_fga": 394,
+    "rows_changed_turnovers": 136,
+    "max_abs_partial_possessions_change": 2.8999999999999986,
+    "max_abs_fga_change": 17.0,
+    "keys_only_in_shufinskiy": 19,
+    "keys_only_in_sdv": 20,
+    "games_with_key_set_change": 24
+   }
+  },
+  {
+   "season": "2024-25",
+   "season_type": "playoffs",
+   "shufinskiy_rows": 15000,
+   "sdv_rows": 14999,
+   "shared_keys": 14994,
+   "same_values": 13673,
+   "shufinskiy_games": 84,
+   "sdv_games": 84,
+   "sdv_only_games": 0,
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 74,
+    "rows_changed_partial_possessions": 1291,
+    "rows_changed_fgm": 31,
+    "rows_changed_fga": 57,
+    "rows_changed_turnovers": 34,
+    "max_abs_partial_possessions_change": 2.0,
+    "max_abs_fga_change": 2.0,
+    "keys_only_in_shufinskiy": 6,
+    "keys_only_in_sdv": 5,
+    "games_with_key_set_change": 9
+   }
+  },
+  {
+   "season": "2025-26",
+   "season_type": "regular",
+   "shufinskiy_rows": 240839,
+   "sdv_rows": 240750,
+   "shared_keys": 240693,
+   "same_values": 236633,
+   "shufinskiy_games": 1230,
+   "sdv_games": 1230,
+   "sdv_only_games": 0,
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 172,
+    "rows_changed_partial_possessions": 3724,
+    "rows_changed_fgm": 241,
+    "rows_changed_fga": 613,
+    "rows_changed_turnovers": 91,
+    "max_abs_partial_possessions_change": 7.5,
+    "max_abs_fga_change": 3.0,
+    "keys_only_in_shufinskiy": 146,
+    "keys_only_in_sdv": 57,
+    "games_with_key_set_change": 87
+   }
+  },
+  {
+   "season": "2025-26",
+   "season_type": "playoffs",
+   "shufinskiy_rows": 15909,
+   "sdv_rows": 15909,
+   "shared_keys": 15909,
+   "same_values": 15768,
+   "shufinskiy_games": 85,
+   "sdv_games": 85,
+   "sdv_only_games": 0,
+   "shufinskiy_only_games": 0,
+   "revision": {
+    "games_with_changed_values": 8,
+    "rows_changed_partial_possessions": 133,
+    "rows_changed_fgm": 6,
+    "rows_changed_fga": 21,
+    "rows_changed_turnovers": 3,
+    "max_abs_partial_possessions_change": 5.199999999999999,
+    "max_abs_fga_change": 2.0,
+    "keys_only_in_shufinskiy": 0,
+    "keys_only_in_sdv": 0,
+    "games_with_key_set_change": 0
+   }
+  }
+ ],
+ "snapshot_history_2025_26_regular": {
+  "snapshots": [
+   {
+    "commit": "74f3b70d",
+    "date": "2025-11-13T17:08:51Z",
+    "games": 174,
+    "rows": 35328
+   },
+   {
+    "commit": "2939b590",
+    "date": "2025-11-28T18:17:19Z",
+    "games": 271,
+    "rows": 54419,
+    "vs_previous": {
+     "games_with_changed_rows": 0,
+     "changed_rows": 0,
+     "rows_dropped": 0
+    }
+   },
+   {
+    "commit": "3714406a",
+    "date": "2025-12-13T16:07:50Z",
+    "games": 370,
+    "rows": 73765,
+    "vs_previous": {
+     "games_with_changed_rows": 0,
+     "changed_rows": 0,
+     "rows_dropped": 0
+    }
+   },
+   {
+    "commit": "86134238",
+    "date": "2025-12-31T14:14:00Z",
+    "games": 480,
+    "rows": 95329,
+    "vs_previous": {
+     "games_with_changed_rows": 0,
+     "changed_rows": 0,
+     "rows_dropped": 0
+    }
+   },
+   {
+    "commit": "0738944c",
+    "date": "2026-01-31T17:09:25Z",
+    "games": 712,
+    "rows": 140375,
+    "vs_previous": {
+     "games_with_changed_rows": 0,
+     "changed_rows": 0,
+     "rows_dropped": 0
+    }
+   },
+   {
+    "commit": "4cf83036",
+    "date": "2026-03-19T12:23:17Z",
+    "games": 1031,
+    "rows": 202636,
+    "vs_previous": {
+     "games_with_changed_rows": 0,
+     "changed_rows": 0,
+     "rows_dropped": 0
+    }
+   },
+   {
+    "commit": "3acc402a",
+    "date": "2026-04-25T05:53:01Z",
+    "games": 1230,
+    "rows": 240839,
+    "vs_previous": {
+     "games_with_changed_rows": 0,
+     "changed_rows": 0,
+     "rows_dropped": 0
+    }
+   }
+  ],
+  "games_first_seen_lag_days": {
+   "n": 1230,
+   "min": 1,
+   "median": 15,
+   "p90": 36,
+   "max": 113
+  }
+ }
+}
