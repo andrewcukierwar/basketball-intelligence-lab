@@ -119,10 +119,14 @@ def fit_origin(
     logs: Mapping[int, Sequence[Appearance]],
     bundles: Mapping[int, SkillBundle],
     pins: Mapping[str, Any],
+    *,
+    allowed_seasons: Sequence[int] = CALIBRATION_SEASONS,
+    reference: str = "contiguous",
+    version: str = VERSION,
 ) -> tuple[dict[str, PriorPair], dict[str, Any]]:
     origin_day = date.fromisoformat(origin["cutoff"])
     seasons = origin["seasons"]
-    if {s for s, _ in labels} != set(seasons) or not set(seasons) <= set(CALIBRATION_SEASONS):
+    if {s for s, _ in labels} != set(seasons) or not set(seasons) <= set(allowed_seasons):
         raise ValueError("target rows differ from the registered calibration seasons")
     values = []
     responses: list[tuple[float, float]] = []
@@ -165,8 +169,8 @@ def fit_origin(
         name: fit_candidate(x, y, n, support, candidate)
         for name, candidate in FIT_CANDIDATES.items()
     }
-    record = model_records(models, f"contiguous@{origin_day}", origin, coverage, pins)
-    record["version"] = VERSION
+    record = model_records(models, f"{reference}@{origin_day}", origin, coverage, pins)
+    record["version"] = version
     record["feature_representation"] = "as_of_estimated_skills"
     del record["fit_id"]
     encoded = json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
