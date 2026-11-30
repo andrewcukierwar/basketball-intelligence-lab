@@ -69,12 +69,16 @@ class Game:
     margin: float | None  # home minus away; None for unflagged games
 
 
-def team_games(directory: Path, season: int) -> tuple[list[Game], dict[str, int]]:
-    """Official regular and playoff games of one season from the team log."""
+def team_games(
+    directory: Path, season: int, *, before: date | None = None
+) -> tuple[list[Game], dict[str, int]]:
+    """Read official team results, with an optional played-date cutoff before projection."""
+    prior = " WHERE game_date < ?" if before is not None else ""
+    params = [str(directory / TEAM_LOG)] if before is None else [str(directory / TEAM_LOG), before]
     with duckdb.connect() as connection:
         rows = connection.execute(
-            "SELECT game_id, team_id, game_date, home, pts FROM read_parquet(?) ORDER BY 1, 2",
-            [str(directory / TEAM_LOG)],
+            f"SELECT game_id, team_id, game_date, home, pts FROM read_parquet(?){prior} ORDER BY 1, 2",
+            params,
         ).fetchall()
     grouped: dict[str, list[tuple[Any, ...]]] = defaultdict(list)
     for row in rows:
