@@ -32,6 +32,7 @@ import contextlib
 import json
 import random
 import subprocess
+from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,7 +42,7 @@ from unittest import mock
 import duckdb
 
 from bil.data import pilot, pilot_sources, rapm_rows
-from bil.data.pilot_inputs import archive_rows, shot_rows
+from bil.data.pilot_inputs import GAME_PREFIXES, archive_rows, shot_rows
 from bil.data.v3_shot_mapping import ShotChart, map_shots
 
 FIXED_CLOCK = "2026-01-01T00:00:00Z"
@@ -142,16 +143,24 @@ def control_sample(
 
 
 def chart_differences(base: Chart, other: Chart, games: set[str]) -> dict[str, Any]:
-    """Shot rows that differ between two charts for the given games (sorted-list comparison)."""
+    """Shot rows that differ between two charts for the given games.
+
+    Rows are compared as multisets per game and team, so a repeated row counts each time.
+    """
     only_base: list[list[object]] = []
     only_other: list[list[object]] = []
     for game in sorted(games):
         for team in sorted(set(base.get(game, {})) | set(other.get(game, {}))):
-            a = sorted(base.get(game, {}).get(team, []))
-            b = sorted(other.get(game, {}).get(team, []))
-            only_base += [[game, team, *row] for row in a if row not in b]
-            only_other += [[game, team, *row] for row in b if row not in a]
+            a = Counter(base.get(game, {}).get(team, []))
+            b = Counter(other.get(game, {}).get(team, []))
+            only_base += [[game, team, *row] for row in sorted((a - b).elements())]
+            only_other += [[game, team, *row] for row in sorted((b - a).elements())]
     return {"only_in_shotdetail": only_base, "only_in_v3": only_other}
+
+
+def games_with_differences(diff: Mapping[str, Any]) -> set[str]:
+    """Game IDs named by a ``chart_differences`` result."""
+    return {row[0] for key in ("only_in_shotdetail", "only_in_v3") for row in diff[key]}
 
 
 def file_bytes_equal(left: Path, right: Path) -> dict[str, Any]:
@@ -276,10 +285,7 @@ def run_season(
         baseline_charts[suffix] = shot_rows(path)
         v3_charts[suffix] = v3_shot_reader(path)
     universe = sorted(
-        game
-        for chart in baseline_charts.values()
-        for game in chart
-        if game[:3] in pilot.GAME_PREFIXES
+        game for chart in baseline_charts.values() for game in chart if game[:3] in GAME_PREFIXES
     )
     games = (
         set(explicit)
@@ -317,11 +323,11 @@ def run_season(
             for group in ("pilot", "rapm_rows")
         },
     }
-    inputs = chart_differences(
-        {g: t for c in baseline_charts.values() for g, t in c.items()},
-        {g: t for c in v3_charts.values() for g, t in c.items()},
-        set(scope),
-    )
+    base_all = {g: t for c in baseline_charts.values() for g, t in c.items()}
+    v3_all = {g: t for c in v3_charts.values() for g, t in c.items()}
+    inputs = chart_differences(base_all, v3_all, set(scope))
+    everything = {g for g in base_all.keys() | v3_all.keys() if g[:3] in GAME_PREFIXES}
+    outside = chart_differences(base_all, v3_all, everything - set(scope))
     status = game_status(built["baseline"]["pilot"])
     return {
         "event_source": spec.event_source,
@@ -333,6 +339,8 @@ def run_season(
         "accepted_games": sum(1 for s in status.values() if s["accepted"]),
         "quarantined_games": sorted(g for g, s in status.items() if not s["accepted"]),
         "input_shot_rows_differing_in_scope": inputs,
+        "games_in_either_shot_source": len(everything),
+        "games_outside_scope_with_shot_differences": sorted(games_with_differences(outside)),
         "frozen_vs_baseline": {k: v for k, v in comparisons["frozen_vs_baseline"].items()},
         "baseline_vs_v3": {k: v for k, v in comparisons["baseline_vs_v3"].items()},
         "positive_control_drop_one_team": control_result,
