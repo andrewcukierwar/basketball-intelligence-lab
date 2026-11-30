@@ -126,6 +126,7 @@ class TrackingGame:
     player: int
     playoff: bool
     totals: Quad  # partial possessions, turnovers, FGA, FGM
+    failure: str | None = None
 
 
 def tracking_pins(path: Path = ASSETS) -> dict[int, tuple[str, str, int]]:
@@ -143,27 +144,35 @@ def tracking_pins(path: Path = ASSETS) -> dict[int, tuple[str, str, int]]:
 def link_tracking(
     totals: Iterable[tuple[str, int, int, Quad]],
     appearances: Sequence[Appearance],
+    *,
+    keep_unusable: bool = False,
 ) -> tuple[list[TrackingGame], dict[str, int]]:
     """Join defender-game totals to positive-minute box lines of the same game, player and team."""
     box = {(row.game_id, int(row.player_id)): row for row in appearances if row.minutes_ms > 0}
     games: list[TrackingGame] = []
     drops = {"unlinked": 0, "invalid_quantities": 0}
+    game_dates = {row.game_id: row.game_date for row in appearances} if keep_unusable else {}
     for game_id, player, team, values in totals:
         quantities = np.asarray(values, dtype=np.float64)
-        if not np.isfinite(quantities).all() or (quantities < 0).any() or values[3] > values[2]:
-            drops["invalid_quantities"] += 1
-            continue
         row = box.get((game_id, player))
-        if row is None or row.team_id != str(team):
-            drops["unlinked"] += 1
-            continue
         playoff = game_id.startswith("004")
+        failure = None
+        if not np.isfinite(quantities).all() or (quantities < 0).any() or values[3] > values[2]:
+            failure = "invalid_quantities"
+        elif row is None or row.team_id != str(team):
+            failure = "unlinked"
+        if failure is not None:
+            drops[failure] += 1
+            if keep_unusable and game_id in game_dates:
+                games.append(TrackingGame(game_dates[game_id], player, playoff, values, failure))
+            continue
+        assert row is not None
         games.append(TrackingGame(row.game_date, player, playoff, values))
     return games, drops
 
 
 def checked_tracking(
-    raw: Path, season: int, appearances: Sequence[Appearance]
+    raw: Path, season: int, appearances: Sequence[Appearance], *, keep_unusable: bool = False
 ) -> tuple[list[TrackingGame], dict[str, Any]]:
     if season not in SEASONS:
         raise ValueError(f"tracking season is outside the registered scope: {season}")
@@ -214,6 +223,7 @@ def checked_tracking(
             for g, p, t, a, b, c, d, _, nulls in rows
         ),
         appearances,
+        keep_unusable=keep_unusable,
     )
     box_games: dict[bool, int] = defaultdict(int)
     for row in appearances:
@@ -221,7 +231,8 @@ def checked_tracking(
             box_games[row.game_id.startswith("004")] += 1
     linked: dict[bool, int] = defaultdict(int)
     for game in games:
-        linked[game.playoff] += 1
+        if game.failure is None:
+            linked[game.playoff] += 1
     return games, {
         "file": name,
         "sha256": digest,
