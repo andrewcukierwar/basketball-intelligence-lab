@@ -1,0 +1,9 @@
+# Dated age and league opportunity features
+
+The #244 preparation run spans 2021–22 through 2024–25. It uses the three preceding box-log seasons at every opening, with first input season 2018–19. The source versions come from the frozen #30 and #36 box contracts. The chosen scope supplies a complete three-season warm-up at every opening and two later exposed seasons for a next-game comparison. Any extension requires separately pinned inputs.
+
+The keys are Eastern played date and NBA player ID. An origin is local midnight before any game that date. Prior positive-minute appearances determine the player universe and counts. A player's first date of appearance uses the base model's fallback until prior evidence exists. The history column identifies players first observed in the current season within the available window. This is a rookie-history proxy. Sparse history is defined descriptively as fewer than 20 positive-minute appearances. Neither diagnostic is a fitted threshold.
+
+Age is continuous on the Eastern origin date. The exact #217 ledger is capture-bound retrospective evidence. Missing, conflicting and invalid verified ages produce nulls with separate status codes. The ledger supplies birthdates, while the eligible earlier box appearances supply player history. [Identity source contract](player-age-roster-inputs.md)
+
+The league table includes separate season-to-date and three-prior-seasons-plus-current totals. Both use strictly earlier opportunities with the existing Skills numerators and denominators. Regular-season and playoff opportunities enter in their original chronology. Counts preserve missing components and zero opportunities separately, with the last positive-denominator observation per feature. The panel supplies inputs for #243. The frozen Skills runs and configurations remain the comparisons for that later experiment.
