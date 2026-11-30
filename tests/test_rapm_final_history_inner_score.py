@@ -193,6 +193,10 @@ def test_end_to_end_scoring_reconstructs_keys_before_outcomes_and_freezes_select
                     "cohort": "primary",
                     "registration_sha256": scorer.REGISTRATION_SHA256,
                     "preflight": scorer.PREFLIGHT_PINS,
+                    "inner_budget": {
+                        "fits_used": len(specs) * len(INNER_ORIGINS),
+                        "seconds_used": 3.0,
+                    },
                     "protocol": {**protocol, "head_commit": fit_commit},
                     "previous_inner_receipt_sha256": predecessor,
                 },
@@ -205,6 +209,8 @@ def test_end_to_end_scoring_reconstructs_keys_before_outcomes_and_freezes_select
         forecasts.append((directory, predecessor))
 
     monkeypatch.setattr(scorer, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(scorer, "preflight_budget", lambda *_: (22, 230.0))
+    monkeypatch.setattr(scorer, "perf_counter", lambda: 10.0)
     monkeypatch.setattr(scorer, "verify_protocol", lambda *_args: protocol)
     monkeypatch.setattr(
         scorer,

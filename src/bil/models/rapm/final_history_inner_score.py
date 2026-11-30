@@ -11,6 +11,7 @@ from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 from typing import Any
 
 import duckdb
@@ -18,7 +19,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from bil.data.pilot_sources import write_json
-from bil.models.rapm.final_history_forecast import KEYS, _forecast_keys
+from bil.models.rapm.final_history_forecast import KEYS, MAX_SECONDS, _forecast_keys
 from bil.models.rapm.final_history_inputs import (
     JOIN_COLUMNS,
     REGISTRATION_SHA256,
@@ -26,7 +27,12 @@ from bil.models.rapm.final_history_inputs import (
     _dates,
     _forecast,
 )
-from bil.models.rapm.final_history_run import PREFLIGHT_PINS, PROTOCOL, PROTOCOL_SHA256
+from bil.models.rapm.final_history_run import (
+    PREFLIGHT_PINS,
+    PROTOCOL,
+    PROTOCOL_SHA256,
+    preflight_budget,
+)
 from bil.models.rapm.final_history_selection import (
     INNER_ORIGINS,
     InnerLoss,
@@ -220,6 +226,8 @@ def score_inner_grid(
         raise ValueError("selection receipts must identify the current executing checkout")
     if re.fullmatch(r"[0-9a-f]{40}", fit_commit_sha) is None:
         raise ValueError("provide the exact independently reviewed fit commit")
+    started = perf_counter()
+    preflight_fits, preflight_seconds = preflight_budget(data)
     scorer_protocol = verify_protocol(repo / PROTOCOL, PROTOCOL_SHA256, repo)
     fit_protocol = {**scorer_protocol, "head_commit": fit_commit_sha}
     arms = {
@@ -229,10 +237,21 @@ def score_inner_grid(
     with TemporaryDirectory(prefix="bil-final-history-inner-score-") as temporary:
         source = HistorySource(data, Path(temporary), repo)
         blocks = _frozen_blocks(forecasts, source.registry, fit_protocol, arms)
+        directory, pin = forecasts[-1]
+        parent_budget = json.loads(_pinned_bytes(directory / "receipt.json", pin))["inputs"][
+            "inner_budget"
+        ]
+        if parent_budget["fits_used"] != len(arms) * len(INNER_ORIGINS):
+            raise ValueError("inner fit count differs from registered grid")
+        seconds_before = preflight_seconds + float(parent_budget["seconds_used"])
+        if not 0 <= seconds_before < MAX_SECONDS:
+            raise RuntimeError("preflight and inner fitting exhausted the registered budget")
         views = _canonical_views(source, blocks)
         losses = {}
         block_receipts = []
         for block, view in views:
+            if seconds_before + perf_counter() - started >= MAX_SECONDS:
+                raise RuntimeError("inner scoring exhausted the registered budget")
             model = data / "processed" / view.pin.label / view.pin.row_set / "model_row.parquet"
             actual, model_digest = _scored_points(model, view, block.cutoff, block.stop)
             with np.errstate(over="ignore", invalid="ignore"):
@@ -255,12 +274,19 @@ def score_inner_grid(
                 }
             )
     selected = select_history(losses)
+    total_seconds = seconds_before + perf_counter() - started
+    if total_seconds >= MAX_SECONDS:
+        raise RuntimeError("inner scoring exhausted the registered budget")
     receipt = {
         "schema_version": 1,
         "scorer_protocol": scorer_protocol,
         "fit_protocol": fit_protocol,
         "registration_sha256": REGISTRATION_SHA256,
         "blocks": block_receipts,
+        "budget": {
+            "fits_used": preflight_fits + parent_budget["fits_used"],
+            "seconds_used": total_seconds,
+        },
         "selection": {
             "career_window": selected.career_window,
             "by_window": {window: asdict(spec) for window, spec in selected.by_window.items()},

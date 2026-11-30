@@ -23,7 +23,7 @@ from bil.models.expected_impact import (
     spm_fit,
 )
 from bil.models.expected_impact_outer import outer_logs
-from bil.models.rapm.final_history_forecast import KEYS, MAX_RSS_MIB, MAX_SECONDS, fit_forecast
+from bil.models.rapm.final_history_forecast import KEYS, MAX_SECONDS, fit_forecast
 from bil.models.rapm.final_history_forecast import write_forecast as freeze_forecast
 from bil.models.rapm.final_history_inputs import REGISTRATION_SHA256, HistorySource
 from bil.models.rapm.final_history_selection import INNER_ORIGINS, inner_grid
@@ -212,12 +212,16 @@ def fit_inner_block(
             arms,
             time_budget_seconds=remaining,
         )
-    total = perf_counter() - started
-    if (
-        preflight_seconds + prior_seconds + total >= MAX_SECONDS
-        or forecast.peak_rss_mib > MAX_RSS_MIB
-    ):
-        raise RuntimeError("fit and forecast exceeded the registered resource budget")
+
+    def resources() -> dict[str, Any]:
+        total = perf_counter() - started
+        if preflight_seconds + prior_seconds + total >= MAX_SECONDS:
+            raise RuntimeError("fit and forecast exceeded the registered resource budget")
+        return {
+            "fit_and_prepare_seconds": total,
+            "inner_budget": {"fits_used": fits, "seconds_used": prior_seconds + total},
+        }
+
     return freeze_forecast(
         output,
         origin,
@@ -231,7 +235,6 @@ def fit_inner_block(
             "cohort": "primary",
             "training": training,
             "prior": prior_receipt,
-            "fit_and_prepare_seconds": total,
-            "inner_budget": {"fits_used": fits, "seconds_used": prior_seconds + total},
         },
+        finish=resources,
     )

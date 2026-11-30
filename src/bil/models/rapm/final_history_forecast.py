@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
@@ -206,6 +206,8 @@ def write_forecast(
     cutoff: date,
     forecast: BlockForecast,
     inputs: Mapping[str, Any],
+    *,
+    finish: Callable[[], Mapping[str, Any]] | None = None,
 ) -> str:
     """Freeze full possession keys, coefficients and predictions in a new private directory."""
     if output.exists():
@@ -288,7 +290,7 @@ def write_forecast(
             "specifications": specs,
             "window_support": support_pins,
             "w2_context": forecast.w2_context,
-            "inputs": dict(inputs),
+            "inputs": {**inputs, **(finish() if finish is not None else {})},
             "solver": forecast.solver,
             "seconds": forecast.seconds,
             "peak_rss_mib": forecast.peak_rss_mib,
