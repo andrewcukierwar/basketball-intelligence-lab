@@ -127,15 +127,21 @@ TABLES: dict[str, dict[str, str]] = {
 
 
 def load_appearances(
-    connection: duckdb.DuckDBPyConnection, directory: Path, *, season_start_year: int = 2022
+    connection: duckdb.DuckDBPyConnection,
+    directory: Path,
+    *,
+    season_start_year: int = 2022,
+    before: date | None = None,
 ) -> tuple[list[Appearance], dict[str, int]]:
-    """Read, scope and validate player appearances. Raises on any identity violation."""
+    """Validate appearances, optionally projecting dates before a cutoff in SQL."""
+    clock = " AND game_date < ?" if before is not None else ""
+    bound = [] if before is None else [before]
     teams = {
         (game_id, team_id): (game_date, opp, home)
         for game_id, team_id, opp, game_date, home in connection.execute(
             "SELECT game_id, team_id, opp_team_id, game_date, home FROM read_parquet(?) "
-            "WHERE left(game_id, 3) IN ('002', '004')",
-            [str(directory / TEAM_LOG)],
+            f"WHERE left(game_id, 3) IN ('002', '004'){clock}",
+            [str(directory / TEAM_LOG), *bound],
         ).fetchall()
     }
     columns = ", ".join(
@@ -152,9 +158,9 @@ def load_appearances(
         )
     )
     cursor = connection.execute(
-        f"SELECT {columns} FROM read_parquet(?) WHERE left(game_id, 3) IN ('002', '004') "
-        "ORDER BY game_id, player_id",
-        [str(directory / PLAYER_LOG)],
+        f"SELECT {columns} FROM read_parquet(?) WHERE left(game_id, 3) IN ('002', '004'){clock}"
+        " ORDER BY game_id, player_id",
+        [str(directory / PLAYER_LOG), *bound],
     )
     names = [d[0] for d in cursor.description]
     rows: list[Appearance] = []

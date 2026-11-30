@@ -379,6 +379,14 @@ def test_unflagged_neutral_site_home_pair(
             rows, profile = load_appearances(connection, tmp_path, season_start_year=2024)
             assert len(rows) == 1
             assert profile.get("unflagged_home_appearances", 0) == (home[0] == "NULL")
+            same_day, _ = load_appearances(
+                connection, tmp_path, season_start_year=2024, before=date(2024, 11, 2)
+            )
+            earlier_day, _ = load_appearances(
+                connection, tmp_path, season_start_year=2024, before=date(2024, 11, 3)
+            )
+            assert same_day == []
+            assert earlier_day == rows
         else:
             with pytest.raises(ValueError, match="team_join"):
                 load_appearances(connection, tmp_path, season_start_year=2024)
