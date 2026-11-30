@@ -252,7 +252,8 @@ def test_inner_runner_connects_the_pinned_projections_without_materializing_targ
     pin = final_history_run.fit_inner_block(tmp_path, "2021-R1", result, tmp_path)
     assert events == ["verify", "project"]
     assert pin == sha256_file(result / "receipt.json")
-    receipt = json.loads((result / "receipt.json").read_bytes())
+    original_receipt_bytes = (result / "receipt.json").read_bytes()
+    receipt = json.loads(original_receipt_bytes)
     assert len(receipt["specifications"]) == len(WINDOWS) * 7
     assert receipt["inputs"]["protocol"]["head_commit"] == "synthetic"
     with np.load(result / "predictions.npz", allow_pickle=False) as archive:
@@ -270,6 +271,26 @@ def test_inner_runner_connects_the_pinned_projections_without_materializing_targ
     assert next_pin == sha256_file(later / "receipt.json")
     later_receipt = json.loads((later / "receipt.json").read_bytes())
     assert later_receipt["inputs"]["previous_inner_receipt_sha256"] == pin
+    first_budget = receipt["inputs"]["inner_budget"]
+    next_budget = later_receipt["inputs"]["inner_budget"]
+    assert next_budget["fits_used"] == 2 * first_budget["fits_used"] == 98
+    assert next_budget["seconds_used"] >= first_budget["seconds_used"]
+
+    exhausted = dict(receipt)
+    exhausted["inputs"]["inner_budget"]["seconds_used"] = final_history_run.MAX_SECONDS
+    exhausted_receipt = result / "receipt.json"
+    exhausted_receipt.write_text(json.dumps(exhausted))
+    with pytest.raises(RuntimeError, match="run budget has been exhausted"):
+        final_history_run.fit_inner_block(
+            tmp_path,
+            "2021-R2",
+            tmp_path / "spent",
+            tmp_path,
+            predecessor=(result, sha256_file(exhausted_receipt)),
+        )
+    assert events.count("project") == 2
+    result_receipt = result / "receipt.json"
+    result_receipt.write_bytes(original_receipt_bytes)
 
     (result / "predictions.npz").write_bytes(b"corrupted after freezing")
     with pytest.raises(ValueError, match="unexpected input digest"):

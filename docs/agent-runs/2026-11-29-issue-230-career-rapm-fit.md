@@ -19,3 +19,7 @@ Independent review found that later inner blocks could be launched without the p
 ## Installed-package CI and archive anchor checks
 
 GitHub Actions installed the wheel before testing, which made two tests resolve fixture documents relative to site-packages. They now pass the checked-out repository root explicitly; the real fit entry point still binds provenance to the executing checkout. Added pinned #36 possession and #39 game-margin replay validators with exact cohort and tolerance checks. Synthetic tests exercise both archive formats, duplicate CSV headers, mismatches and corrupted prediction files. Producing and reviewing the real incumbent replay remains pending.
+
+## Inner-run budget and scoring handoff
+
+The inner receipt chain now carries accumulated fit count and fit/preparation wall time and refuses later origins after the registered ceiling. Synthetic checks exercise both accumulation and refusal before source projection. The separate scorer verifies all forecast artifacts and canonical key views before joining any synthetic outcomes. The benchmark and incumbent receipt producers, outer and pregame path, and complete experiment accounting remain pending.

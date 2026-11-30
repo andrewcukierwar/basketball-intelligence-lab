@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import date
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -30,6 +31,7 @@ from bil.models.rapm.multiseason import REPO_ROOT, SEASON_PINS, SeasonLoad
 from bil.models.rapm.targets import verify_protocol
 from bil.models.spm_build import checked_file, checked_log_snapshot, read_json
 
+MAX_FITS = 600
 PROTOCOL = "docs/research/final-rapm-history-protocol.md"
 PROTOCOL_SHA256 = "e855a8fdf5164d4648034d31f0f7c956f0ecacc464300f5f397cf57ca3698fbe"
 
@@ -96,12 +98,12 @@ def _training_receipt(load: SeasonLoad) -> dict[str, Any]:
 
 def _previous_receipt(
     origin: str, predecessor: tuple[Path, str] | None, protocol: Mapping[str, Any]
-) -> str | None:
+) -> tuple[str | None, int, float]:
     index = INNER_ORIGINS.index(origin)
     if index == 0:
         if predecessor is not None:
             raise ValueError("the first inner block cannot have a predecessor")
-        return None
+        return None, 0, 0.0
     previous_name = INNER_ORIGINS[index - 1]
     if predecessor is None:
         raise ValueError(f"freeze {previous_name} before opening outcomes for {origin}")
@@ -117,7 +119,17 @@ def _previous_receipt(
     ):
         raise ValueError("predecessor forecast does not match the registered inner phase")
     checked_file(directory / "predictions.npz", receipt["predictions_sha256"])
-    return digest
+    budget = inputs.get("inner_budget", {})
+    fits, seconds = budget.get("fits_used"), budget.get("seconds_used")
+    if (
+        type(fits) is not int
+        or fits != index * len(inner_grid())
+        or type(seconds) not in (int, float)
+        or not isfinite(seconds)
+        or seconds < 0
+    ):
+        raise ValueError("predecessor forecast does not record the registered inner budget")
+    return digest, fits, float(seconds)
 
 
 def fit_inner_block(
@@ -136,7 +148,12 @@ def fit_inner_block(
     if repo.resolve() != REPO_ROOT.resolve():
         raise ValueError("forecast receipts must identify the current executing checkout")
     protocol = verify_protocol(repo / PROTOCOL, PROTOCOL_SHA256, repo)
-    previous_pin = _previous_receipt(origin, predecessor, protocol)
+    previous_pin, prior_fits, prior_seconds = _previous_receipt(origin, predecessor, protocol)
+    grid = inner_grid()
+    fits = prior_fits + len(grid)
+    remaining = MAX_SECONDS - prior_seconds
+    if fits > MAX_FITS or remaining <= 0:
+        raise RuntimeError("registered inner run budget has been exhausted")
     started = perf_counter()
     with TemporaryDirectory(prefix="bil-final-history-fit-") as temporary:
         source = HistorySource(data, Path(temporary), repo)
@@ -150,14 +167,26 @@ def fit_inner_block(
         cutoff = origin_inputs.cutoff
         del origin_inputs
         arms = {
-            f"{spec.window}__{spec.offense_ridge:g}_{spec.defense_ridge:g}": spec
-            for spec in inner_grid()
+            f"{spec.window}__{spec.offense_ridge:g}_{spec.defense_ridge:g}": spec for spec in grid
         }
-        if perf_counter() - started >= MAX_SECONDS:
-            raise RuntimeError("origin preparation exceeded the registered wall-clock budget")
-        forecast = fit_forecast(rows, cutoff, scored, keys, prior, previous, current, arms)
+        remaining -= perf_counter() - started
+        if remaining <= 0:
+            raise RuntimeError(
+                "origin preparation exceeded the registered remaining wall-clock budget"
+            )
+        forecast = fit_forecast(
+            rows,
+            cutoff,
+            scored,
+            keys,
+            prior,
+            previous,
+            current,
+            arms,
+            time_budget_seconds=remaining,
+        )
     total = perf_counter() - started
-    if total >= MAX_SECONDS or forecast.peak_rss_mib > MAX_RSS_MIB:
+    if prior_seconds + total >= MAX_SECONDS or forecast.peak_rss_mib > MAX_RSS_MIB:
         raise RuntimeError("fit and forecast exceeded the registered resource budget")
     return freeze_forecast(
         output,
@@ -172,5 +201,6 @@ def fit_inner_block(
             "training": training,
             "prior": prior_receipt,
             "fit_and_prepare_seconds": total,
+            "inner_budget": {"fits_used": fits, "seconds_used": prior_seconds + total},
         },
     )

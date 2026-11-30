@@ -90,8 +90,12 @@ def fit_forecast(
     previous: Sequence[Appearance],
     current: Sequence[Appearance],
     arms: Mapping[str, Specification],
+    *,
+    time_budget_seconds: float = MAX_SECONDS,
 ) -> BlockForecast:
     """Fit all requested arms on shared history with no scored outcome vector."""
+    if not 0 < time_budget_seconds <= MAX_SECONDS:
+        raise ValueError("invalid forecast block time budget")
     started = perf_counter()
     train = rows.day < cutoff.toordinal()
     if not train.any() or scored.size == 0 or not arms:
@@ -127,7 +131,7 @@ def fit_forecast(
     ratings = {}
     support: dict[str, WindowSupport] = {}
     for name, spec in arms.items():
-        if perf_counter() - started >= MAX_SECONDS or _peak_memory_mib() > MAX_RSS_MIB:
+        if perf_counter() - started >= time_budget_seconds or _peak_memory_mib() > MAX_RSS_MIB:
             raise RuntimeError("forecast block exceeded registered wall-clock or memory budget")
         if spec.window not in support:
             support[spec.window] = _window_support(analysis, cutoff, spec.window)
@@ -151,7 +155,7 @@ def fit_forecast(
             },
         )
     seconds, rss = perf_counter() - started, _peak_memory_mib()
-    if seconds > MAX_SECONDS or rss > MAX_RSS_MIB:
+    if seconds >= time_budget_seconds or rss > MAX_RSS_MIB:
         raise RuntimeError("forecast block exceeded registered wall-clock or memory budget")
     w2_context = {
         "intercept": prepared.context_intercept,
