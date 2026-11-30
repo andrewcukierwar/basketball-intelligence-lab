@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -38,6 +39,8 @@ from bil.data.pilot_sources import sha256_file
 from bil.models.availability_minutes import RosterEvent
 
 VERSION = "player-identity-issue-217-v1"
+AGE_ARTIFACT_MANIFEST_SHA256 = "a80e0ca8a246ed630c9ab1217a27f6ad3a6d2274032b75327a68bc07f3cc368e"
+AGE_ARTIFACT_PARQUET_SHA256 = "0bdae03bcf8c40354e3bda6b8946b74a0f2d74fdd2674e3667fcfbf0ca80e88a"
 EASTERN = ZoneInfo("America/New_York")
 ATTRIBUTION = "NBA.com"
 BIRTH_FORMAT = "%b %d, %Y"
@@ -163,6 +166,86 @@ class AgeBuild:
     profile: Mapping[str, Any]
 
 
+def load_pinned_age_records(
+    artifact_dir: Path,
+    *,
+    expected_manifest_sha256: str = AGE_ARTIFACT_MANIFEST_SHA256,
+    expected_parquet_sha256: str = AGE_ARTIFACT_PARQUET_SHA256,
+) -> dict[int, AgeRecord]:
+    """Load the processed age ledger only after verifying its two immutable receipts.
+
+    This is a retrospective static-fact lookup: the artifact receipt is not evidence that
+    the birthdate was published before a historical origin.  Callers choose that policy via
+    ``age_years(..., strict=False)`` and label the result ``retrospective_capture_bound``.
+    """
+    manifest_path = artifact_dir / "manifest.json"
+    parquet_path = artifact_dir / "player_age.parquet"
+    if not manifest_path.is_file() or not parquet_path.is_file():
+        raise IdentityError("age artifact is missing its manifest or parquet")
+    manifest_bytes = manifest_path.read_bytes()
+    if sha256(manifest_bytes).hexdigest() != expected_manifest_sha256:
+        raise IdentityError("age artifact manifest differs from the pinned receipt")
+    parquet_bytes = parquet_path.read_bytes()
+    if sha256(parquet_bytes).hexdigest() != expected_parquet_sha256:
+        raise IdentityError("age artifact parquet differs from the pinned receipt")
+    try:
+        manifest = json.loads(manifest_bytes)
+        if (
+            not isinstance(manifest, dict)
+            or manifest.get("artifact") != "player_age"
+            or manifest.get("evidence_tier") != "retrospective_capture_bound"
+        ):
+            raise IdentityError("age artifact manifest has an unexpected identity")
+        if manifest.get("files", {}).get("player_age.parquet") != expected_parquet_sha256:
+            raise IdentityError("age artifact manifest does not pin its parquet")
+        # Query the exact verified bytes even if the source path changes later.
+        with TemporaryDirectory(prefix="bil-age-ledger-") as temporary:
+            verified = Path(temporary) / "player_age.parquet"
+            verified.write_bytes(parquet_bytes)
+            with duckdb.connect() as connection:
+                rows = connection.execute(
+                    "SELECT player_id, status, birth_date, known_at, first_season, last_season, "
+                    "source_sha256 FROM read_parquet(?) ORDER BY player_id",
+                    [str(verified)],
+                ).fetchall()
+    except IdentityError:
+        raise
+    except (AttributeError, TypeError, ValueError, OSError, duckdb.Error) as exc:
+        raise IdentityError("age artifact cannot be read") from exc
+    if manifest.get("rows") != len(rows):
+        raise IdentityError("age artifact row count differs from its receipt")
+    records: dict[int, AgeRecord] = {}
+    for player, status, born, known, first, last, sources in rows:
+        if (
+            type(player) is not int
+            or player <= 0
+            or player in records
+            or status not in {"verified", "missing", "conflict"}
+            or type(first) is not int
+            or type(last) is not int
+            or first > last
+            or not isinstance(sources, str)
+        ):
+            raise IdentityError("age artifact contains invalid or duplicate records")
+        digests = tuple(sources.split(",")) if sources else ()
+        if any(DIGEST.fullmatch(source) is None for source in digests):
+            raise IdentityError("age artifact contains invalid evidence digests")
+        if status == "verified" and (
+            type(born) is not date
+            or not EARLIEST_BIRTH <= born <= LATEST_BIRTH
+            or not isinstance(known, datetime)
+            or known.utcoffset() is None
+            or not digests
+        ):
+            raise IdentityError("verified age record lacks valid birthdate evidence")
+        if status != "verified" and (born is not None or known is not None):
+            raise IdentityError("unverified age record contains a birthdate or known time")
+        # The processed parquet only records bounds, so it cannot attest intermediate years.
+        seasons = (first,) if first == last else (first, last)
+        records[player] = AgeRecord(player, status, born, known, seasons, digests)
+    return records
+
+
 def build_age_records(capture: Capture) -> AgeBuild:
     """Merge every roster release into one ledger, refusing disagreeing birthdates."""
     dates: dict[int, dict[date, list[Asset]]] = defaultdict(lambda: defaultdict(list))
@@ -254,6 +337,19 @@ def age_years(
     if on <= record.birth_date:
         raise IdentityError("game date must follow the birthdate")
     return (on - record.birth_date).days / 365.25
+
+
+def age_at_origin(
+    records: Mapping[int, AgeRecord],
+    player_id: int,
+    origin: datetime,
+    *,
+    strict: bool,
+) -> float:
+    """Compute continuous age on the Eastern forecast date."""
+    if origin.utcoffset() is None:
+        raise IdentityError("forecast origins must include a timezone")
+    return age_years(records, player_id, origin.astimezone(EASTERN).date(), origin, strict=strict)
 
 
 # --- Roster events ----------------------------------------------------------------------------
