@@ -56,6 +56,14 @@ def test_non_shots_are_skipped() -> None:
     assert m.map_shots([action(1, isFieldGoal=0)]) == {}
 
 
+@pytest.mark.parametrize("bad", [None, "", " ", "1.0", "true", "TRUE", 2, "yes"])
+def test_malformed_field_goal_flag_raises(bad: object) -> None:
+    with pytest.raises(ValueError, match="isFieldGoal"):
+        m.is_shot({"isFieldGoal": bad})
+    with pytest.raises(ValueError, match="isFieldGoal"):
+        m.map_shots([{"gameId": "22300001"}])
+
+
 @pytest.mark.parametrize("flag", [1, "1", True])
 def test_field_goal_flag_forms(flag: object) -> None:
     assert m.map_action(action(1, isFieldGoal=flag)) is not None
@@ -125,6 +133,7 @@ V3_COLUMNS = (
     "gameId",
     "actionType",
     "description",
+    "shotValue",
 )
 SHOT_COLUMNS = (
     "GAME_ID",
@@ -160,6 +169,7 @@ def v3_row(number: int, x: int, y: int, team: int = TEAM_A, flag: int = 1, **ext
         "gameId": 22300001,
         "actionType": "Missed Shot",
         "description": "MISS Synthetic",
+        "shotValue": 2,
     }
     return row | extra
 
@@ -218,7 +228,7 @@ def test_compare_classifies_every_kind_of_difference(tmp_path: Path) -> None:
         2: "v3_placeholder",
         3: "shotdetail_placeholder",
         4: "both_located",
-        9: "both_located",
+        9: "team_id_only",
     }
     assert report["unmatched_v3"][0]["v3_actions_with_this_number"] == [
         ["Missed Shot", "1", "MISS Synthetic"],
@@ -249,3 +259,168 @@ def test_compare_is_exact_when_the_sources_agree(tmp_path: Path) -> None:
     assert m.map_shots(validate.archive_rows(v3)) == {
         g: {t: sorted(r) for t, r in teams.items()} for g, teams in shot_rows(shots).items()
     }
+
+
+# --- threshold, pins, run totals, determinism ------------------------------------------------
+
+
+def passing_result(**changes: object) -> dict[str, object]:
+    result: dict[str, object] = {
+        "shot_rows": 10000,
+        "v3_field_goals": 10000,
+        "matched": 10000,
+        "field_disagreement": {"TEAM_ID": 0, "all_fields": 0},
+        "distance_rule_exact_on_shot_rows": 10000,
+        "repeated_shot_keys": 0,
+        "max_game_discrepancies": 0,
+        "disagreements": [],
+    }
+    return result | changes
+
+
+def test_threshold_passes_and_fails_each_condition() -> None:
+    ok = validate.check_threshold(passing_result())
+    assert ok["adopt_allowed"] and all(ok["conditions"].values())
+    fails = {
+        "1_key_coverage": {"matched": 9990},
+        "2_field_agreement": {"field_disagreement": {"TEAM_ID": 0, "all_fields": 6}},
+        "3_team_and_distance_rule": {"field_disagreement": {"TEAM_ID": 1, "all_fields": 0}},
+        "4_no_repeated_shot_keys": {"repeated_shot_keys": 1},
+        "5_no_concentrated_failure": {"max_game_discrepancies": 6},
+        "6_no_unexplained_both_located_rows": {"disagreements": [{"category": "both_located"}]},
+    }
+    for name, change in fails.items():
+        verdict = validate.check_threshold(passing_result(**change))
+        assert not verdict["adopt_allowed"], name
+        assert not verdict["conditions"][name], name
+        assert sum(not v for v in verdict["conditions"].values()) >= 1
+    # Boundaries: 0.05% disagreement and 5 per game still pass; placeholders are not both-located.
+    edge = passing_result(
+        field_disagreement={"TEAM_ID": 0, "all_fields": 5},
+        max_game_discrepancies=5,
+        disagreements=[{"category": "v3_placeholder"}],
+    )
+    assert validate.check_threshold(edge)["adopt_allowed"]
+    assert not validate.check_threshold(passing_result(shot_rows=0))["adopt_allowed"]
+
+
+def test_compare_reports_game_concentration_and_threshold(tmp_path: Path) -> None:
+    v3 = archive(
+        tmp_path / "v3.tar.xz",
+        [v3_row(n, 10, 20) for n in range(1, 9)] + [v3_row(20, 5, 5)],
+        V3_COLUMNS,
+    )
+    shots = archive(
+        tmp_path / "shot.tar.xz",
+        [shot_row(n, 10 + n, 20) for n in range(1, 9)],
+        SHOT_COLUMNS,
+    )
+    report = validate.compare(v3, shots)
+    assert report["max_game_discrepancies"] == 9  # eight disagreeing rows and one V3-only row
+    assert not report["threshold"]["conditions"]["5_no_concentrated_failure"]
+    assert not report["threshold"]["adopt_allowed"]
+
+
+def test_pbpstats_shot_type_flips_are_recorded(tmp_path: Path) -> None:
+    v3 = archive(
+        tmp_path / "v3.tar.xz",
+        [v3_row(1, 223, 2, shotValue=3), v3_row(2, 10, 20), v3_row(3, 0, 405)],
+        V3_COLUMNS,
+    )
+    shots = archive(
+        tmp_path / "shot.tar.xz",
+        [shot_row(1, 195, 133), shot_row(2, 60, 50), shot_row(3, 0, 395)],
+        SHOT_COLUMNS,
+    )
+    flips = {
+        d["game_event_id"]: (d["pbpstats_shot_type"], d["pbpstats_heave_distance"])
+        for d in validate.compare(v3, shots)["disagreements"]
+    }
+    assert flips[1] == (["Corner3", "Arc3"], [False, False])
+    assert flips[2] == (["AtRim", "ShortMidRange"], [False, False])
+    assert flips[3][1] == [True, False]  # 40.5 ft against 39.5 ft
+
+
+def test_verify_pins_accepts_a_match_and_rejects_a_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pins = {}
+    for name in ("nbastatsv3", "nbastatsv3_po", "shotdetail", "shotdetail_po"):
+        path = tmp_path / f"{name}_2023.tar.xz"
+        path.write_bytes(name.encode())
+        pins[name] = (validate.pilot_sources.sha256_file(path), path.stat().st_size)
+    monkeypatch.setattr(validate.pilot_sources, "_pins", lambda year, conditional: pins)
+    digests = validate.verify_pins(tmp_path, 2023)
+    assert set(digests) == {f"{n}_2023.tar.xz" for n in pins}
+    (tmp_path / "shotdetail_2023.tar.xz").write_bytes(b"other")
+    with pytest.raises(ValueError, match="does not match its pin"):
+        validate.verify_pins(tmp_path, 2023)
+
+
+def _two_season_root(tmp_path: Path) -> Path:
+    root = tmp_path / "raw"
+    for year, rows in ((2023, 3), (2024, 4)):
+        folder = root / f"{year}-x"
+        folder.mkdir(parents=True)
+        for suffix in ("", "_po"):
+            archive(
+                folder / f"nbastatsv3{suffix}_{year}.tar.xz",
+                [v3_row(n, n, n) for n in range(1, rows)],
+                V3_COLUMNS,
+            )
+            archive(
+                folder / f"shotdetail{suffix}_{year}.tar.xz",
+                [shot_row(n, n, n + (n == 1 and suffix == "")) for n in range(1, rows)],
+                SHOT_COLUMNS,
+            )
+    return root
+
+
+def test_run_totals_and_byte_identical_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(validate, "verify_pins", lambda folder, year: {str(year): "pin"})
+    root = _two_season_root(tmp_path)
+    commit = {"commit": "abc", "tracked_files_modified": False}
+    seasons = validate.parse_seasons(["2023=2023-x", "2024=2024-x"])
+    report = validate.run(root, seasons, commit)
+    assert report["code"] == commit
+    assert sorted(report["seasons"]) == [
+        "2023-playoffs",
+        "2023-regular",
+        "2024-playoffs",
+        "2024-regular",
+    ]
+    assert report["totals"]["matched"] == 2 * 2 + 2 * 3 == 10
+    assert report["totals"]["disagreeing_rows"] == 2  # event 1 in both regular seasons
+    assert report["totals"]["coordinate_disagreeing_rows"] == 2
+    assert report["seasons"]["2023-playoffs"]["threshold"]["conditions"]["2_field_agreement"]
+    outputs = []
+    for name in ("a.json", "b.json"):
+        out = tmp_path / name
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "x",
+                "--raw-root",
+                str(root),
+                "--out",
+                str(out),
+                "--season",
+                "2023=2023-x",
+                "--season",
+                "2024=2024-x",
+            ],
+        )
+        monkeypatch.setattr(validate, "code_commit", lambda: commit)
+        validate.main()
+        outputs.append(out.read_bytes())
+    assert outputs[0] == outputs[1]
+
+
+def test_parse_seasons_rejects_malformed_pairs() -> None:
+    assert validate.parse_seasons(["2025=a/b"]) == {2025: "a/b"}
+    for bad in ("2025", "x=dir", "2025="):
+        with pytest.raises(ValueError):
+            validate.parse_seasons([bad])

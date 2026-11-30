@@ -17,7 +17,7 @@ The rule, validated in ``docs/research/v3-shot-mapping.md`` (Experimental):
   shots). It is ``isqrt(LOC_X**2 + LOC_Y**2) // 10``, whole feet of coordinates in tenths of a foot.
   That rule reproduces ``SHOT_DISTANCE`` on every archive row of 2023–24 to 2025–26 (Inferred).
 
-Malformed input raises ``ValueError`` and a repeated game and event raises as well, so no row is
+Malformed input, including a malformed `isFieldGoal`, raises ``ValueError`` and a repeated game and event raises as well, so no row is
 silently dropped or replaced.
 """
 
@@ -65,9 +65,16 @@ def _integer(action: Mapping[str, object], key: str) -> int:
 
 
 def is_shot(action: Mapping[str, object]) -> bool:
-    """Whether a V3 action is a field-goal attempt."""
+    """Whether a V3 action is a field-goal attempt.
+
+    The flag must be 1 or 0 (as a number, a boolean or text). A missing, empty or other value
+    raises, so a malformed flag cannot silently drop a shot.
+    """
     flag = action.get("isFieldGoal")
-    return flag is True or str(flag).strip() == "1"
+    text = "1" if flag is True else "0" if flag is False else str(flag).strip()
+    if flag is None or text not in ("0", "1"):
+        raise ValueError(f"V3 action has a malformed isFieldGoal: {flag!r}")
+    return text == "1"
 
 
 def map_action(action: Mapping[str, object]) -> tuple[str, int, tuple[int, ...]] | None:
