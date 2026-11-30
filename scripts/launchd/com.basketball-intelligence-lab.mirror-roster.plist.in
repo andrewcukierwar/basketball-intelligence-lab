@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- #256: daily roster-census capture (SportsDataverse nba_stats_rosters, GitHub only).
+<!-- #256: weekly roster-census capture (ADR-0048 approved weekly; a daily trial needs a maintainer decision) (SportsDataverse nba_stats_rosters, GitHub only), Monday 15:35 local; tracking runs 15:50.
      Template: scripts/install_mirror_capture_launchd.sh fills the @TOKENS@. Not loaded by default. -->
 <plist version="1.0">
 <dict>
@@ -24,6 +24,8 @@
 		<string>@STORE@</string>
 		<string>--groups</string>
 		<string>roster</string>
+		<string>--season-end-year</string>
+		<string>@SEASON@</string>
 	</array>
 	<key>RunAtLoad</key>
 	<false/>
@@ -37,6 +39,8 @@
 		<integer>15</integer>
 		<key>Minute</key>
 		<integer>35</integer>
+		<key>Weekday</key>
+		<integer>1</integer>
 	</dict>
 	<key>WorkingDirectory</key>
 	<string>@RUNTIME@</string>

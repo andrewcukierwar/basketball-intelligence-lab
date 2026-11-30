@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ import duckdb
 import pytest
 
 from bil.data import mirror_capture as mc
+from bil.data.mirror_capture import MirrorCapture
 from bil.data.player_identity import EASTERN, RosterBuild, blocked_players, effective_instant
 from bil.data.roster_census import (
     CensusError,
@@ -180,7 +182,9 @@ def test_a_census_supersedes_earlier_blocks_but_not_later_ones(tmp_path: Path) -
     )
     census = build_roster_census(root, capture)
     team = str(TEAMS[0])
-    early = block(1000, "2026-11-28")  # dated before the census; effective 11-29 00:00 ET
+    early = block(
+        1000, "2026-11-28", None, team
+    )  # agrees with the census (player 1000 on TEAMS[0])
     late = block(2000, "2026-11-30")  # effective 12-01 00:00 ET, after the census
     clean = block(3000, "2026-12-01", "Last3000, First3000", team)
     build = make_build(early, late, clean)
@@ -192,6 +196,7 @@ def test_a_census_supersedes_earlier_blocks_but_not_later_ones(tmp_path: Path) -
     result = roster_from_census(census, build, origin)
     assert result.unknown_players == {2000}
     assert 1000 in result.roster.members and 2000 not in result.roster.members
+    assert result.roster.teams == census.snapshot.complete_teams - {"9", str(TEAMS[1])}
     assert result.roster.members[3000].team_id == team  # clean event rolled forward
     assert (
         PIN in result.roster.source_sha256 and census.snapshot.sha256 in result.roster.source_sha256
@@ -204,6 +209,105 @@ def test_a_census_supersedes_earlier_blocks_but_not_later_ones(tmp_path: Path) -
     # An origin before the late block takes effect sees no unknowns at all.
     before = datetime(2026, 11, 30, 23, 0, tzinfo=EASTERN)
     assert roster_from_census(census, build, before).unknown_players == frozenset()
+
+
+LAG_UPDATED = "2026-11-29T16:00:00Z"  # 25 h before RETRIEVED
+
+
+def lag_census(tmp_path: Path):
+    root = tmp_path / "store"
+    capture = capture_roster(tmp_path, root, roster_bytes(tmp_path), RETRIEVED, LAG_UPDATED)
+    return build_roster_census(root, capture)
+
+
+def test_events_inside_the_mirror_lag_window_make_players_unknown(tmp_path: Path) -> None:
+    census = lag_census(tmp_path)
+    assert census.updated_at == datetime(2026, 11, 29, 16, 0, tzinfo=UTC)
+    new_team = str(TEAMS[5])
+    # Dated 11-29, effective 11-30 00:00 ET = 05:00Z: after updated_at, before retrieval.
+    clean = block(1000, "2026-11-29", "Last1000, First1000", new_team)
+    blocked = block(2000, "2026-11-29", None, new_team)
+    outside = block(3000, "2026-11-28", "Last3000, First3000", str(TEAMS[2]))  # in the bytes
+    build = make_build(clean, blocked, outside)
+    origin = datetime(2026, 12, 2, 19, 0, tzinfo=EASTERN)
+    # The naive date check would have ignored all of them.
+    assert blocked_players(build, origin, census.snapshot.effective_at) == frozenset()
+    result = roster_from_census(census, build, origin)
+    assert result.unknown_players == {1000, 2000}
+    assert 3000 in result.roster.members
+    old, mid = str(TEAMS[0]), str(TEAMS[1])
+    assert {old, mid, new_team}.isdisjoint(result.roster.teams)
+    assert str(TEAMS[2]) in result.roster.teams and len(result.roster.teams) == 27
+
+
+def test_block_superseded_only_when_the_census_agrees(tmp_path: Path) -> None:
+    census = lag_census(tmp_path)
+    origin = datetime(2026, 12, 2, 19, 0, tzinfo=EASTERN)
+    agrees = block(1000, "2026-11-27", None, str(TEAMS[0]))
+    disagrees = block(2000, "2026-11-27", None, str(TEAMS[5]))
+    departed = block(3000, "2026-11-27", None, None)  # waiver, but the census still lists him
+    result = roster_from_census(census, make_build(agrees, disagrees, departed), origin)
+    assert result.unknown_players == {2000, 3000}
+    assert 1000 in result.roster.members
+    assert str(TEAMS[0]) in result.roster.teams and str(TEAMS[1]) not in result.roster.teams
+
+
+def test_unknown_and_identity_less_rows_remove_their_teams(tmp_path: Path) -> None:
+    root = tmp_path / "store"
+    extra = [(TEAMS[0], 7, "Madonna"), (TEAMS[3], None, "No Id")]
+    capture = capture_roster(
+        tmp_path, root, roster_bytes(tmp_path, extra), RETRIEVED, "2026-11-30T16:00:00Z"
+    )
+    census = build_roster_census(root, capture)
+    assert census.unknown_teams == {str(TEAMS[0]), str(TEAMS[3])}
+    assert len(census.snapshot.complete_teams) == 28 and "row_without_identity" in census.flags
+    origin = datetime(2026, 12, 2, 19, 0, tzinfo=EASTERN)
+    assert roster_from_census(census, make_build(), origin).roster.teams == (
+        census.snapshot.complete_teams
+    )
+    no_team = capture_roster(
+        tmp_path,
+        root,
+        roster_bytes(tmp_path, [(None, 9, "Nina Nil")]),
+        RETRIEVED + timedelta(days=1),
+        "2026-12-01T16:00:00Z",
+    )
+    assert build_roster_census(root, no_team).snapshot.complete_teams == frozenset()
+
+
+def test_season_and_updated_at_are_validated(tmp_path: Path) -> None:
+    root = tmp_path / "store"
+    capture = capture_roster(
+        tmp_path, root, roster_bytes(tmp_path), RETRIEVED, "2026-11-30T16:00:00Z"
+    )
+    wrong = MirrorCapture(
+        capture.directory,
+        capture.manifest_sha256,
+        capture.captured_at,
+        2026,
+        capture.groups,
+        capture.assets,
+        capture.flags,
+        capture.failures,
+    )
+    with pytest.raises(CensusError, match="season"):
+        build_roster_census(root, wrong)
+    roster = capture.asset("roster")
+    assert roster is not None
+    bad = replace(roster, release_updated_at="yesterday-ish")
+    broken = replace(capture, assets=(bad,))
+    with pytest.raises(CensusError, match="malformed"):
+        build_roster_census(root, broken)
+
+
+def test_latest_census_falls_back_past_a_stale_newer_one(tmp_path: Path) -> None:
+    root = tmp_path / "store"
+    data = roster_bytes(tmp_path)
+    capture_roster(tmp_path, root, data, RETRIEVED, "2026-11-30T16:00:00Z")
+    capture_roster(tmp_path, root, data, RETRIEVED + timedelta(days=3), "2026-11-28T16:00:00Z")
+    series = census_series(root)
+    assert len(series) == 2 and not series[1].snapshot.complete_teams
+    assert latest_census(series, RETRIEVED + timedelta(days=4)) is series[0]
 
 
 def test_census_unknowns_carry_into_the_combined_result_and_future_census_is_refused(

@@ -62,6 +62,10 @@ class RosterCensus:
     rows: int
     mirror_lag: timedelta | None
     manifest_sha256: str
+    updated_at: datetime | None = (
+        None  # publisher asset ``updated_at``: when the bytes were uploaded
+    )
+    unknown_teams: frozenset[str] = frozenset()  # teams with a row we could not place
 
 
 def _utc(value: datetime) -> datetime:
@@ -85,11 +89,17 @@ def build_roster_census(
     if effective < retrieved:
         raise CensusError("a census cannot be effective before it was retrieved")
     flags: list[str] = []
+    updated: datetime | None = None
     lag: timedelta | None = None
     if asset.release_updated_at is None:
         flags.append("mirror_updated_at_unknown")
     else:
-        updated = _utc(datetime.fromisoformat(asset.release_updated_at.replace("Z", "+00:00")))
+        try:
+            updated = _utc(datetime.fromisoformat(asset.release_updated_at.replace("Z", "+00:00")))
+        except ValueError as error:
+            raise CensusError(
+                f"malformed release updated_at: {asset.release_updated_at!r}"
+            ) from error
         lag = retrieved - updated
         if lag < timedelta(0):
             raise CensusError("the mirror claims an update after the capture was retrieved")
@@ -103,29 +113,50 @@ def build_roster_census(
         if missing:
             raise CensusError(f"roster asset lacks columns: {sorted(missing)}")
         rows = connection.execute(
-            "SELECT team_id, player_id, player FROM read_parquet(?)", [str(root / asset.path)]
+            "SELECT team_id, player_id, player, season FROM read_parquet(?)",
+            [str(root / asset.path)],
         ).fetchall()
+    seasons = {r[3] for r in rows}
+    if seasons != {capture.season_end_year}:
+        raise CensusError(
+            f"roster seasons {sorted(map(str, seasons))} differ from the capture's "
+            f"season_end_year {capture.season_end_year}"
+        )
     seen = Counter(r[1] for r in rows)
     members: list[Member] = []
     unknown: set[int] = set()
+    unknown_teams: set[str] = set()
     per_team: Counter[str] = Counter()
-    for team_id, player_id, display in rows:
-        if player_id is None or team_id is None or int(player_id) <= 0:
+    for team_id, player_id, display, _ in rows:
+        valid_player = player_id is not None and int(player_id) > 0
+        if team_id is None:
+            flags.append("row_without_team")
+            continue
+        team = str(int(team_id))
+        if not valid_player:
             flags.append("row_without_identity")
+            unknown_teams.add(team)
             continue
         player = int(player_id)
         spelling = report_name(display)
         if seen[player] > 1 or spelling is None:
             unknown.add(player)
+            unknown_teams.add(team)
             continue
-        members.append(Member(player, str(int(team_id)), spelling))
-        per_team[str(int(team_id))] += 1
+        members.append(Member(player, team, spelling))
+        per_team[team] += 1
     members = [m for m in members if m.player_id not in unknown]
-    # A team is complete only if the unknown players cannot be what makes it incomplete.
-    complete = frozenset(t for t, n in per_team.items() if n >= MIN_TEAM_MEMBERS)
+    # A team with a row we could not place is not complete: its roster would silently lack him.
+    complete = frozenset(
+        t for t, n in per_team.items() if n >= MIN_TEAM_MEMBERS and t not in unknown_teams
+    )
     if len(complete) != EXPECTED_TEAMS:
         flags.append("fewer_than_30_complete_teams")
-    if "stale_mirror" in flags or "mirror_updated_at_unknown" in flags:
+    if (
+        "stale_mirror" in flags
+        or "mirror_updated_at_unknown" in flags
+        or "row_without_team" in flags
+    ):
         complete = frozenset()
     if unknown:
         flags.append("unknown_players_present")
@@ -144,6 +175,8 @@ def build_roster_census(
         rows=len(rows),
         mirror_lag=lag,
         manifest_sha256=capture.manifest_sha256,
+        updated_at=updated,
+        unknown_teams=frozenset(unknown_teams),
     )
 
 
@@ -198,28 +231,71 @@ def roster_from_census(
 ) -> CensusRoster:
     """Roster at ``origin`` from a census plus the #217 events, with per-player unknowns.
 
-    1. ``blocked_players(build, origin, census.effective_at)`` names players whose membership
-       is unknown because a blocking event post-dates the census. Blocks the census already
-       supersedes (effective at or before ``census.effective_at``) are ignored, which is what
-       makes a fresh census repair the stale-roster problem.
-    2. Those players, and the census's own ``unknown_players``, leave both the snapshot and the
-       events, so ``roster_at`` neither raises nor returns a stale team for them.
-    3. Whoever is left is rolled forward by ``roster_at`` with the events known at ``origin``.
+    The snapshot is dated at retrieval but its bytes reflect the mirror at ``updated_at``,
+    possibly many hours earlier. So an event effective in (``updated_at``, ``effective_at``]
+    is in neither the bytes nor ``roster_at``'s window (which only applies events strictly after
+    the snapshot). Every event known by ``origin`` is therefore classified:
 
-    The result is the pair (``RosterAt``, unknown players). A caller must never read an unknown
-    player's absence as "not on the roster".
+    * effective after ``census.effective_at``: ``roster_at`` applies it; a *blocking* one makes
+      the player unknown (``blocked_players`` with ``snapshot_effective_at=updated_at``).
+    * effective in the lag window: the player is unknown, blocking or not.
+    * effective at or before ``updated_at`` and blocking: superseded only if the census agrees
+      with the event (destination equals the census team, or a departure and the player absent).
+      Otherwise the player is unknown. Clean such events are reflected in the bytes.
+
+    Unknown players leave the snapshot and the events. Their census team, and the destination
+    team of each of their events, leave ``RosterAt.teams``, so a forecast cannot treat the team
+    as fully known (it would otherwise redistribute the player's minutes). The census's own
+    unknown teams are already excluded. Never read an unknown player's absence as "not on the
+    roster".
     """
     snapshot = census.snapshot
-    blocked = blocked_players(build, origin, snapshot.effective_at)
-    unknown = blocked | census.unknown_players
+    if census.updated_at is None or not snapshot.complete_teams:
+        raise CensusError("census has no usable mirror clock or complete team")
+    updated, effective = census.updated_at, snapshot.effective_at
+    members = {m.player_id: m for m in snapshot.members}
+    origin_utc = _utc(origin)
+    unknown = set(census.unknown_players)
+    teams_out = set(census.unknown_teams)
+
+    def mark(event: RosterEvent) -> None:
+        unknown.add(event.player_id)
+        if event.destination:
+            teams_out.add(event.destination)
+        if event.player_id in members:
+            teams_out.add(members[event.player_id].team_id)
+
+    unknown |= blocked_players(build, origin, updated)
+    pairs = [*zip(build.events, build.blocks, strict=True), *((e, "") for e in extra_events)]
+    for event, block in pairs:
+        if _utc(event.available_at) > origin_utc or _utc(event.effective_at) > origin_utc:
+            continue
+        applies = _utc(event.effective_at)
+        if applies > _utc(updated) and (applies <= _utc(effective) or block):
+            mark(event)
+        elif block and applies <= _utc(updated):
+            member = members.get(event.player_id)
+            agrees = (
+                member is not None and member.team_id == event.destination
+                if event.destination
+                else member is None and event.player_id not in census.unknown_players
+            )
+            if not agrees:
+                mark(event)
+    for player in unknown:
+        for event, _ in pairs:
+            if event.player_id == player and event.destination:
+                teams_out.add(event.destination)
+        if player in members:
+            teams_out.add(members[player].team_id)
     kept = RosterSnapshot(
         snapshot.effective_at,
         snapshot.available_at,
         snapshot.sha256,
-        snapshot.complete_teams,
+        snapshot.complete_teams - teams_out,
         tuple(m for m in snapshot.members if m.player_id not in unknown),
     )
-    events = [e for e in (*build.events, *extra_events) if e.player_id not in unknown]
+    events = [e for e, _ in pairs if e.player_id not in unknown]
     return CensusRoster(roster_at(kept, events, origin), frozenset(unknown), census.capture)
 
 

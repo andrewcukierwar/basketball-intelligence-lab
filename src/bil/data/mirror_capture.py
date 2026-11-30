@@ -52,7 +52,15 @@ MIN_INTERVAL_SECONDS = 2.0
 ALLOWED_HOSTS = {"github.com", "api.github.com", "raw.githubusercontent.com"}
 ALLOWED_SUFFIX = ".githubusercontent.com"
 GROUPS = ("tracking", "roster", "shufinskiy")
-DEFAULT_SEASON_END_YEAR = 2027
+DEFAULT_SEASON_END_YEAR = 2027  # used only as a typed default for helpers; the CLI derives it
+STALE_TEMP_AGE = 3600.0
+
+
+def current_season_end_year(now: datetime) -> int:
+    """Season ending year at ``now``: the season rolls over in October (2026-11 -> 2027)."""
+    return now.year + 1 if now.month >= 10 else now.year
+
+
 DEFAULT_TIMEOUT = 60
 
 
@@ -101,6 +109,9 @@ def host_allowed(url: str) -> bool:
 
 
 class _Guard(HTTPRedirectHandler):
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
     def redirect_request(
         self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
     ) -> Request | None:
@@ -108,6 +119,7 @@ class _Guard(HTTPRedirectHandler):
             raise HTTPError(
                 newurl, 403, "redirect to a host outside the GitHub allow-list", headers, fp
             )
+        self.seen.append(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -116,6 +128,7 @@ class Response:
     status: int
     body: bytes
     error: str | None = None
+    redirects: tuple[str, ...] = ()
 
 
 Fetcher = Callable[[str], Response]
@@ -133,13 +146,15 @@ def http_fetch(url: str) -> Response:
             "X-GitHub-Api-Version": "2022-11-28",
         },
     )
+    guard = _Guard()
     try:
-        with build_opener(_Guard).open(request, timeout=DEFAULT_TIMEOUT) as response:
-            return Response(int(response.status), response.read())
+        with build_opener(guard).open(request, timeout=DEFAULT_TIMEOUT) as response:
+            return Response(int(response.status), response.read(), None, tuple(guard.seen))
     except HTTPError as error:
-        return Response(int(error.code), b"", f"HTTP {error.code}: {error.reason}")
+        message = f"HTTP {error.code}: {error.reason}"
+        return Response(int(error.code), b"", message, tuple(guard.seen))
     except (URLError, TimeoutError, OSError) as error:
-        return Response(0, b"", f"{type(error).__name__}: {error}")
+        return Response(0, b"", f"{type(error).__name__}: {error}", tuple(guard.seen))
 
 
 # --- Store -----------------------------------------------------------------------------------
@@ -161,6 +176,23 @@ def object_relpath(digest: str, extension: str) -> str:
     return f"objects/{digest[:2]}/{digest}.{extension}"
 
 
+def clean_stale_temporaries(root: Path, now: float | None = None) -> int:
+    """Remove ``.tmp-*`` objects and ``.staging-*`` receipts left by a crashed run (over 1 h old)."""
+    cutoff = (time.time() if now is None else now) - STALE_TEMP_AGE
+    removed = 0
+    for pattern, base in ((".tmp-*", root / "objects"), (".staging-*", root / "captures")):
+        if not base.is_dir():
+            continue
+        for path in base.rglob(pattern):
+            if path.stat().st_mtime < cutoff:
+                if path.is_dir():
+                    shutil.rmtree(path, ignore_errors=True)
+                else:
+                    path.unlink(missing_ok=True)
+                removed += 1
+    return removed
+
+
 def store_object(root: Path, data: bytes, extension: str) -> tuple[str, str, bool]:
     """Write ``data`` once, content-addressed. Returns (digest, relative path, newly_written)."""
     digest = sha256_bytes(data)
@@ -172,6 +204,7 @@ def store_object(root: Path, data: bytes, extension: str) -> tuple[str, str, boo
         return digest, relative, False
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(f".tmp-{os.getpid()}-{digest}")
+    temporary.unlink(missing_ok=True)
     temporary.write_bytes(data)
     temporary.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
     os.replace(temporary, target)
@@ -465,6 +498,14 @@ class _Run:
                 f"{started:%Y-%m-%dT%H:%M:%SZ}\t{host}\t{key}\t{kind}\t{url}\t"
                 f"{response.status}\t{len(response.body)}\n"
             )
+        if response.redirects:
+            redirect_log = self.root / "redirect-log.tsv"
+            fresh = not redirect_log.exists()
+            with redirect_log.open("a") as handle:
+                if fresh:
+                    handle.write("utc\tkey\turl\tredirected_to\n")
+                for target in response.redirects:
+                    handle.write(f"{started:%Y-%m-%dT%H:%M:%SZ}\t{key}\t{url}\t{target}\n")
         if response.status != 200:
             self.failures.append(
                 {
@@ -662,7 +703,8 @@ def capture(
         raise CaptureError(f"the store's parent directory is missing (volume unmounted?): {root}")
     root.mkdir(exist_ok=True)
     started = clock().astimezone(UTC)
-    name = f"{started:%Y%m%dT%H%M%SZ}"
+    clean_stale_temporaries(root)
+    name = f"{started:%Y%m%dT%H%M%SZ}-{'+'.join(groups)}-p{os.getpid()}"
     final = root / "captures" / name
     if final.exists():
         raise CaptureError(f"capture {name} already exists; nothing was changed")
@@ -705,6 +747,7 @@ def capture(
     try:
         payload = json.dumps(manifest, indent=2, sort_keys=True).encode()
         (staging / "manifest.json").write_bytes(payload)
+        (staging / "manifest.json").chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
         os.rename(staging, final)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
@@ -738,12 +781,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--groups", default=",".join(GROUPS), help="comma list of: " + ", ".join(GROUPS)
     )
-    parser.add_argument("--season-end-year", type=int, default=DEFAULT_SEASON_END_YEAR)
+    parser.add_argument(
+        "--season-end-year",
+        type=int,
+        default=None,
+        help="season ending year (2027 = 2026-27); default derives it from today (October rollover)",
+    )
     args = parser.parse_args(argv)
+    season = args.season_end_year or current_season_end_year(datetime.now(UTC))
     summary = capture(
         args.root,
         groups=tuple(g for g in args.groups.split(",") if g),
-        season_end_year=args.season_end_year,
+        season_end_year=season,
     )
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 2 if summary["failures"] else 0

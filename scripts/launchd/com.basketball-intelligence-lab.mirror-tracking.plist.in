@@ -25,6 +25,8 @@
 		<string>@STORE@</string>
 		<string>--groups</string>
 		<string>tracking,shufinskiy</string>
+		<string>--season-end-year</string>
+		<string>@SEASON@</string>
 	</array>
 	<key>RunAtLoad</key>
 	<false/>

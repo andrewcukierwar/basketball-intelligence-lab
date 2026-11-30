@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -224,3 +226,66 @@ def test_each_key_is_compared_with_the_last_receipt_that_held_it(tmp_path: Path)
     assert ("row_count_fell", "matchups") in found
     assert ("bytes_unchanged", "hustle") in found
     assert not any(code in {"asset_not_captured", "new_asset"} for code, _ in found)
+
+
+def test_redirect_guard_refuses_nba_and_allows_github_asset_hosts() -> None:
+    guard = mc._Guard()
+    request = mc.Request("https://github.com/x/releases/download/t/a.parquet")
+    with pytest.raises(mc.HTTPError, match="allow-list"):
+        guard.redirect_request(request, None, 302, "Found", {}, "https://stats.nba.com/a")
+    followed = guard.redirect_request(
+        request, None, 302, "Found", {}, "https://release-assets.githubusercontent.com/a"
+    )
+    assert followed is not None and guard.seen == ["https://release-assets.githubusercontent.com/a"]
+
+
+def test_redirect_targets_are_logged(tmp_path: Path) -> None:
+    root, mirror = tmp_path / "store", FakeMirror(tmp_path)
+
+    def redirecting(url: str) -> mc.Response:
+        response = mirror(url)
+        if "/releases/download/" in url:
+            return mc.Response(
+                200, response.body, None, ("https://objects.githubusercontent.com/z",)
+            )
+        return response
+
+    mc.capture(root, groups=("roster",), fetch=redirecting, clock=lambda: T1, sleep=lambda s: None)
+    lines = (root / "redirect-log.tsv").read_text().splitlines()
+    assert len(lines) == 2 and lines[1].endswith("https://objects.githubusercontent.com/z")
+
+
+def test_size_fall_unreadable_receipt_and_same_second_jobs(tmp_path: Path) -> None:
+    root, mirror = tmp_path / "store", FakeMirror(tmp_path)
+    run(root, mirror, T1)
+    mirror.files["rosters_2027.parquet"] = parquet_bytes(tmp_path, 30, ("a",))
+    second = run(root, mirror, T1 + timedelta(days=1))
+    assert ("size_fell", "roster") in pairs(second)
+    first = root / "captures" / mc.list_captures(root)[0] / "manifest.json"
+    first.chmod(0o644)
+    first.write_text("{broken")
+    third = run(root, mirror, T1 + timedelta(days=2))
+    assert "previous_receipt_unreadable" in codes(third, "warning")
+    # Two different jobs in the same second keep separate receipts.
+    one = run(root, mirror, T1 + timedelta(days=3), groups=("roster",))
+    two = run(root, mirror, T1 + timedelta(days=3), groups=("tracking",))
+    assert one["capture"] != two["capture"]
+
+
+def test_receipts_are_read_only_and_stale_temporaries_are_removed(tmp_path: Path) -> None:
+    root, mirror = tmp_path / "store", FakeMirror(tmp_path)
+    summary = run(root, mirror, T1)
+    manifest = root / "captures" / summary["capture"] / "manifest.json"
+    assert manifest.stat().st_mode & 0o222 == 0
+    stale = root / "objects" / "ab" / ".tmp-1-deadbeef"
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_bytes(b"x")
+    old = time.time() - 7200
+    os.utime(stale, (old, old))
+    assert mc.clean_stale_temporaries(root) == 1 and not stale.exists()
+
+
+def test_season_rolls_over_in_october() -> None:
+    assert mc.current_season_end_year(datetime(2026, 11, 30, tzinfo=UTC)) == 2027
+    assert mc.current_season_end_year(datetime(2027, 6, 30, tzinfo=UTC)) == 2027
+    assert mc.current_season_end_year(datetime(2027, 10, 1, tzinfo=UTC)) == 2028

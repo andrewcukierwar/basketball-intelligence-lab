@@ -7,7 +7,7 @@
 #
 # Usage:
 #   scripts/install_mirror_capture_launchd.sh --store STORE_DIR [--python PY] [--render-dir DIR]
-#                                             [--support-dir DIR] [--install]
+#                                             [--support-dir DIR] [--season-end-year YYYY] [--install]
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,6 +15,7 @@ repo="$(cd "$here/.." && pwd)"
 support="$HOME/Library/Application Support/Basketball Intelligence Lab/mirror-capture-256"
 python="$HOME/Library/Application Support/Basketball Intelligence Lab/box-shadow-44/.venv/bin/python"
 store=""
+season=""
 render=""
 install=0
 
@@ -24,6 +25,7 @@ while [ $# -gt 0 ]; do
     --python) python="$2"; shift 2 ;;
     --render-dir) render="$2"; shift 2 ;;
     --support-dir) support="$2"; shift 2 ;;
+    --season-end-year) season="$2"; shift 2 ;;
     --install) install=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 64 ;;
   esac
@@ -33,6 +35,12 @@ done
 case "$store" in /*) ;; *) echo "--store must be an absolute path" >&2; exit 64 ;; esac
 [ -x "$python" ] || { echo "python not executable: $python" >&2; exit 66; }
 "$python" -c "import duckdb" 2>/dev/null || { echo "python lacks duckdb: $python" >&2; exit 66; }
+
+if [ -z "$season" ]; then
+  year="$(date +%Y)"; month="$(date +%m)"
+  if [ "$((10#$month))" -ge 10 ]; then season=$((year + 1)); else season=$year; fi
+fi
+case "$season" in [0-9][0-9][0-9][0-9]) ;; *) echo "bad --season-end-year: $season" >&2; exit 64 ;; esac
 
 labels=(mirror-roster mirror-tracking)
 runtime="$support/runtime"
@@ -49,6 +57,7 @@ for name in "${labels[@]}"; do
       -e "s|@STORE@|$store|g" \
       -e "s|@RUNTIME@|$runtime|g" \
       -e "s|@HOME_RUNTIME@|$support|g" \
+      -e "s|@SEASON@|$season|g" \
       "$here/launchd/com.basketball-intelligence-lab.$name.plist.in" > "$out"
   plutil -lint "$out" >/dev/null
   echo "rendered: $out"
