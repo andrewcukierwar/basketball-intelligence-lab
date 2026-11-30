@@ -23,12 +23,12 @@
 
 Facts the rule rests on:
 
-- **Distance rule (Inferred).** `SHOT_DISTANCE` equals the rule on all 700,078 `shotdetail` rows of the six archives. V3 `shotDistance` differs from `SHOT_DISTANCE` on 387,372 of 700,075 matched rows and is 0 on every placeholder row, so it is not used.
+- **Distance rule (Inferred).** `SHOT_DISTANCE` equals the rule on all 700,078 `shotdetail` rows of the six archives. V3 `shotDistance` differs from `SHOT_DISTANCE` on 369,714 of 700,075 matched rows (the sum of `v3_shot_distance_field_differs_from_shotdetail` in the counts), and is 0 on the 18 differing rows where V3 holds the placeholder, so it is not used. The adapter's file value is not read by pbpstats at all (§2, impact).
 - **Shared action numbers (Experimental).** V3 blocks share the action number of the shot they block, so a join on game and `actionNumber` must use field goals only. The `v3_actions_with_this_number` entries in the counts show it.
 
 ## 2. Validation (Experimental)
 
-`scripts/v3_shot_mapping_validate.py` maps each V3 archive and compares it with its `shotdetail` archive on game and event. The counts file is deterministic: two runs are byte identical. Its digest and location are in the [handoff](../agent-runs/2026-11-30-issue-254-v3-shots.md). It stays under the private `data/interim/`.
+`scripts/v3_shot_mapping_validate.py` maps each V3 archive and compares it with its `shotdetail` archive on game and event. The counts file records the code commit and a mechanical threshold verdict per season type, and is byte identical across runs at one commit. Its digest and location are in the [handoff](../agent-runs/2026-11-30-issue-254-v3-shots.md). It stays under the private `data/interim/`.
 
 ### Coverage
 
@@ -84,7 +84,7 @@ Every disagreement falls in one of three groups. No row differs because of the m
 
 **The placeholder is a shared upstream default (Inferred).** `(±223, 2)` appears on 517 matched V3 rows. On 499 of those `shotdetail` has the identical pair. It appears on 501 `shotdetail` rows. The two products use the same default and differ on 20 rows.
 
-**Effect of the placeholder on the adapter (Experimental).** The derived `SHOT_DISTANCE` of `(±223, 2)` is 22 feet, so the placeholder reads as a corner three. Against the 20 real values it differs by at most 1 foot in distance (for example 22 against 21, or 22 against 23). `LOC_X` moves by 4 to 28 tenths of a foot and `LOC_Y` by up to 131.
+**Effect of the placeholder (Experimental).** The derived `SHOT_DISTANCE` of `(±223, 2)` is 22 feet. Against the 20 rows with a real value in the other source it differs by at most 1 foot in the file's distance. That bound is on the `SHOT_DISTANCE` column only, which pbpstats does not read. What pbpstats reads is `LOC_X` and `LOC_Y`, and the effects on those are in the impact section below. `LOC_X` moves by 4 to 28 tenths of a foot and `LOC_Y` by up to 131.
 
 **The six rows where both are located (Experimental).** None has a placeholder. They lie in six different games.
 
@@ -99,30 +99,46 @@ Every disagreement falls in one of three groups. No row differs because of the m
 
 Each pair is a separate measurement of one shot. Nothing in the archives says which is correct or when each was captured, so no per-row cause can be proven (Inferred: independently maintained location values, possibly captured or corrected at different times). The play descriptions state a distance (for example `38'`, `75'`), and V3 `shotDistance` matches the description on all six, but both are V3's own values, so they do not settle which coordinate is right. Distance gaps above 1 foot occur on three of the six rows (3, 5 and 10 feet).
 
-**Falsification test, as the issue states it.** The clause rejects a mapping if disagreements on used fields cannot be explained. Twenty of 26 are explained by the placeholder. The remaining six, 0.00086% of matched rows, are a source-level difference that no mapping rule can resolve, since neither side is ground truth. They are reported here as unresolved at row level, so the maintainer can decide whether that meets the clause. The mapping is not shown to be wrong on any row.
+### Impact on the build (code read; Inferred pending a build-equivalence run)
+
+- **What pbpstats reads.** `StatsNbaEnhancedPbpLoader._add_shot_x_y_coords` (`stats_nba/enhanced_pbp/loader.py`) builds a dict keyed by `game_event_id` holding only `loc_x` and `loc_y`, and copies them onto each `FieldGoal`. `SHOT_DISTANCE` and `TEAM_ID` are not used, except that a team with no shot list raises `missing_shot_chart`. The dict is keyed by event, so the order of the shot list is irrelevant.
+- **What the coordinates feed.** `FieldGoal.distance` (hypot of the coordinates over 10), `shot_type`, `is_corner_3` (a three with `locY <= 87`), `is_heave` (distance over 40 ft and under 2 s left), `event_stats`, and through `shot_type` the rebound `event_stats` and `Possession.possession_start_type`.
+- **What this repository reads.** A search of `src/bil` and `scripts` for `locX`, `locY`, `shot_type`, `is_corner_3`, `is_heave`, `event_stats`, `start_type` and `.distance` finds no read of any of them. `pilot_parser` uses the possession loader's events, `count_as_possession` and the offense team, none of which depends on the location. So the differences probably do not change build outputs. This is a code reading and is untested.
+- **Real effects of the 26 differences on pbpstats fields (Experimental, from the counts).** A bound of one foot holds for the file's `SHOT_DISTANCE` column only, not for these fields.
+  - **Corner three against arc three:** 0022300362/654 (V3 placeholder gives Corner3, `shotdetail` gives Arc3, y 2 against 115) and 0022501142/71 (y 2 against 133).
+  - **At-rim against short mid-range:** 0022300326/451 (V3 gives ShortMidRange at 5.0 ft, `shotdetail` gives AtRim at 2.7 ft).
+  - **Heave distance cutoff:** 0022500209/515 (V3 37.6 ft, `shotdetail` 47.0 ft). It crosses the 40 ft cutoff, and `is_heave` also needs under 2 s left, which is not tested here.
+  - The other 22 rows keep the same shot type and the same side of the cutoffs. Placeholder rows that are corner threes in both sources stay corner threes (`locY` under 87 in both).
+  - 0022300465/474 flips `LOC_X` from 218 to -192 (`x` changes sign, and `y` is 368 against 435). It leaves the shot type unchanged and moves the distance from 42.8 to 47.5 ft.
+
+**Falsification test, as the issue states it.** The clause rejects a mapping if disagreements on used fields cannot be explained. `LOC_X` and `LOC_Y` are used fields. Twenty of the 26 disagreements are explained by the placeholder. Six are not, and they are 0.00086% of matched rows. **The clause is met as written, so the mapping is not adopted unless the maintainer rules otherwise.** The mapping copies V3's value on each of them, so it is not shown to be wrong, but the clause asks only whether the disagreement is explained.
 
 ## 3. Registered acceptance threshold for an unexamined season (Original)
 
-Seasons 2023–24 to 2025–26 are fully examined above, so no threshold is needed for them. Any other season, meaning an earlier one or 2026–27, has not been examined. For each such season the check is run once per season type against the pinned `nbastatsv3` and `shotdetail` archives of that season type, using `scripts/v3_shot_mapping_validate.py` at a recorded commit. A season type passes only if all of these hold:
+Seasons 2023–24 to 2025–26 are examined above. Any other season, meaning an earlier one or 2026–27, is not. For each such season the check is run once per season type against that season type's pinned `nbastatsv3` and `shotdetail` archives, with `scripts/v3_shot_mapping_validate.py` at a recorded commit. `check_threshold()` computes the verdict mechanically and writes it into the counts under `threshold`. All six conditions must hold:
 
-1. **Key coverage.** Matched rows are at least 99.95% of `shotdetail` rows and at least 99.95% of V3 field goals. The exposed worst case is 99.9991%.
-2. **Field agreement.** Matched rows differing in any of the four compared fields are at most 0.05%. The exposed worst case is 0.0055%.
-3. **Team and rule.** `TEAM_ID` never differs on a matched row, and the distance rule holds on 100% of that season type's `shotdetail` rows.
-4. **No repeats.** No game and event repeats in either archive.
-5. **No concentrated failure.** No game has more than 5 unmatched or disagreeing shots. The exposed worst case is 2.
-6. **Accounting.** Every unmatched row and every disagreement is listed with its group, as in §2.
+1. **Key coverage.** Matched rows are at least 99.95% of `shotdetail` rows and at least 99.95% of V3 field goals. Exposed worst case: 99.9991%.
+2. **Field agreement.** Matched rows differing in any compared field are at most 0.05%. Exposed worst case: 0.0055%.
+3. **Team and rule.** `TEAM_ID` never differs on a matched row, and the distance rule holds on every `shotdetail` row of the season type.
+4. **No repeated shot keys.** No game and event repeats in `shotdetail`. A repeat in the V3 archive aborts the run with an error, which counts as a failure.
+5. **No concentrated failure.** No game has more than 5 unmatched or disagreeing shots. Exposed worst case: 2, so the limit is 2.5 times it.
+6. **No unexplained disagreement.** No matched row has both sources located and different coordinates, because that group has no mechanical explanation and meets the falsification clause. The allowance is zero.
 
-The limits sit 9 to 55 times above the exposed worst cases. That leaves room for the observed placeholder behavior and fails a systematic change in coordinates or event numbering. A failed condition stops adoption for that season until a root cause is shown. It does not permit changing the rule or the limits afterward. Reading a 2026–27 file for this check needs its own registration under ADR-0048's exposure rules, and this document grants none.
+Conditions 1 and 2 have 9 to 55 times headroom over the exposed worst cases. Condition 5 has 2.5 times, and condition 6 has none, by design.
+
+**Failure is final.** A season type that fails any condition is not adopted. Changing the rule, the limits or the data afterward, or adopting despite the failure, needs a new registration or an explicit maintainer ruling recorded as an ADR. A failure is never cured by writing a root cause. Listing every unmatched row and disagreement with its group is a reporting requirement (the counts do it), not a condition.
+
+**Applied to the exposed data (Experimental).** Both playoff seasons pass, and 2024–25 regular passes. 2023–24 regular and 2025–26 regular fail condition 6 only, with 3 and 3 both-located rows. So the rule as registered would not adopt the mapping on the seasons it was developed on, which is consistent with the falsification finding above. Reading a 2026–27 file for this check needs its own registration, and this document grants none. ADR-0048 states that agents request no NBA host and that exposure overlapping Stage R must be accounted for before any value is read.
 
 ## 4. Fitness to replace `shotdetail` in a future registration (Original, judgment)
 
-**Fit as a candidate input, with conditions.** On exposed data the mapping reproduces the six fields on 99.9963% of matched rows and matches 99.9994% of rows by key. Every disagreement is accounted for at the source level. Differences from the archive are small and rare, and the one systematic cause, the placeholder, moves derived distance by at most a foot.
+**Not adopted on this evidence.** The falsification clause is met as written (§2), and the registered threshold fails on two of the six exposed season types (§3). The mapping reproduces the six fields on 99.9963% of matched rows and matches 99.9994% of rows by key, and the code reading suggests the differences may not reach build outputs. That makes it a reasonable candidate if the maintainer rules the six rows acceptable, but it is not fit to stand in for `shotdetail` unless that ruling is made and the build test below is run.
 
 It is not equal to `shotdetail`, and it is not yet shown harmless to a build:
 
-- **No build equivalence run.** This study compares inputs. It did not rebuild any game with the mapped input, so the effect of the 26 coordinate differences and 7 unmatched shots on pilot outputs is unmeasured. A registration must include that equivalence test on exposed games before it relies on the mapping. [Feasibility §2.1 (b)](direct-capture-feasibility.md) already requires a registered non-frozen entry point.
+- **No build equivalence run.** This study compares inputs. It did not rebuild any game with the mapped input, so the effect of the 26 coordinate differences and 7 unmatched shots on pilot outputs is unmeasured. The impact reading in §2 is Inferred. A registration must include that equivalence test on exposed games before it relies on the mapping. [Feasibility §2.1 (b)](direct-capture-feasibility.md) already requires a registered non-frozen entry point.
 - **Frozen path unchanged.** The revision-4 protocol and `pilot_sources.load_snapshot` require the pinned `shotdetail` archive. The mapping can serve only a separately registered path.
-- **List order.** Whether `pbpstats` depends on shot-list order is untested. The mapped lists keep V3 order, and equality was checked on sorted lists.
+- **List order.** Irrelevant: pbpstats keys the shot data by `game_event_id`. The mapped lists keep V3 order, and equality was checked on sorted lists.
 - **Unmatched shots.** Seven shots differ in presence. The mapping would add four shots that `shotdetail` lacks and omit three that it has, one of them a team heave.
 
 ## 5. Limits
