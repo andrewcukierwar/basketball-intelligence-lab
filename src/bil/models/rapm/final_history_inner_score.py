@@ -52,7 +52,7 @@ LEFT JOIN (
            season_type, season_start_year, model_points
     FROM read_parquet(?)
     WHERE game_date >= ? AND (?::DATE IS NULL OR game_date < ?)
-        AND season_start_year = ? AND season_type = 'regular'
+        AND season_start_year = ? AND season_type = ?
 ) modeled USING (
     game_id, stream_revision, game_revision, possession_seq, game_date, season_type, season_start_year
 )
@@ -166,17 +166,20 @@ def _canonical_views(
 
 
 def _scored_points(
-    model: Path, view: SeasonLoad, cutoff: date, stop: date | None
+    model: Path, view: SeasonLoad, cutoff: date, stop: date | None, role: str = "regular"
 ) -> tuple[NDArray[np.float64], str]:
     dates = _dates(view)
     if (
-        "model_points" in view.data
+        role not in ("regular", "playoffs")
+        or "model_points" in view.data
         or np.any(dates < np.datetime64(cutoff))
         or (stop is not None and np.any(dates >= np.datetime64(stop)))
-        or np.any(view.data["season_type"] != "regular")
+        or np.any(view.data["season_type"] != role)
         or np.any(view.data["season_start_year"] != view.season)
     ):
-        raise ValueError("outcome query requires canonical regular-season keys in the score window")
+        raise ValueError(
+            "outcome query requires canonical keys in the score window and requested season type"
+        )
     digest = next(
         item["sha256"]
         for item in view.row_manifest["output_artifacts"]
@@ -189,7 +192,7 @@ def _scored_points(
     with duckdb.connect() as connection:
         connection.register("eligible", {**columns, "position": position})
         result = connection.execute(
-            SCORED_POINTS_SQL, [str(model), cutoff, stop, stop, view.season]
+            SCORED_POINTS_SQL, [str(model), cutoff, stop, stop, view.season, role]
         ).fetchnumpy()
     if not np.array_equal(result["position"], position) or np.any(
         np.ma.getmaskarray(result["model_points"])
