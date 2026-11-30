@@ -175,7 +175,11 @@ def _venue_flags(data: Path, block: FrozenOuter) -> NDArray[np.bool_]:
     return np.isin(view.data["game_id"], [game for (game,) in tagged])
 
 
-def _metrics(blocks: Sequence[FrozenOuter], scored: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def _metrics(
+    blocks: Sequence[FrozenOuter],
+    scored: dict[str, dict[str, Any]],
+    eligible_slices: set[str] | None = None,
+) -> dict[str, Any]:
     y = np.concatenate([scored[b.origin]["points"] for b in blocks])
     actions, ending, garbage, v2 = (
         np.concatenate([scored[b.origin][key] for b in blocks])
@@ -230,6 +234,16 @@ def _metrics(blocks: Sequence[FrozenOuter], scored: dict[str, dict[str, Any]]) -
     ):
         flagged = np.concatenate([scored[b.origin][label] for b in blocks])
         slices[label], slices[f"without_{label}"] = flagged, ~flagged
+    if eligible_slices is None:
+        eligible_slices = {
+            label
+            for label, include in slices.items()
+            if all(
+                np.unique(game[include & (seasons == year)]).size >= 100
+                and np.unique(week[include & (seasons == year)]).size >= 8
+                for year in (2023, 2024)
+            )
+        }
     pairs = {}
     for arm, ref in PAIRS:
         delta = squared[arm] - squared[ref]
@@ -244,15 +258,10 @@ def _metrics(blocks: Sequence[FrozenOuter], scored: dict[str, dict[str, Any]]) -
                 "weeks": nweek,
                 "mse_contribution": float(delta[include].sum() / len(delta)),
             }
-            enough = all(
-                np.unique(game[include & (seasons == year)]).size >= 100
-                and np.unique(week[include & (seasons == year)]).size >= 8
-                for year in np.unique(seasons)
-            )
             if n:
                 summary["mse"] = (
                     _intervals(delta[include], game[include], week[include])
-                    if enough
+                    if label in eligible_slices
                     else {"delta": float(delta[include].mean())}
                 )
             detail[label] = summary
@@ -262,6 +271,7 @@ def _metrics(blocks: Sequence[FrozenOuter], scored: dict[str, dict[str, Any]]) -
             "slices": detail,
         }
     return {
+        "eligible_inference_slices": sorted(eligible_slices),
         "possessions": y.size,
         "games": np.unique(game).size,
         "weeks": np.unique(week).size,
@@ -314,20 +324,28 @@ def score_context_possessions(
             io.BytesIO(_pinned_bytes(block.directory / rating_pin["path"], rating_pin["sha256"])),
             allow_pickle=False,
         ) as rating:
-            roster, exposure = rating["player_id"], rating["exposure"]
-        for side in ("offense", "defense"):
+            roster = rating["player_id"]
+        support_pin = block.primary["window_support"]["W2"]
+        with np.load(
+            io.BytesIO(_pinned_bytes(block.directory / support_pin["path"], support_pin["sha256"])),
+            allow_pickle=False,
+        ) as support:
+            support_ids, exposure = support["player_id"], support["raw"]
+        for i, side in enumerate(("offense", "defense")):
             players = np.column_stack([view.data[f"{side[0]}{j}"] for j in range(1, 6)])
             scores[block.origin][side + "_cold"] = ~np.isin(players, roster).all(axis=1)
             scores[block.origin][side + "_exposure_lt_1000"] = ~np.isin(
-                players, roster[exposure >= 1000]
+                players, support_ids[exposure[:, i] >= 1000]
             ).all(axis=1)
     results = {}
     for role in ("regular", "playoffs"):
         by_role = [b for b in blocks if b.role == role]
+        pooled = _metrics(by_role, scores)
+        eligible = set(pooled["eligible_inference_slices"])
         results[role] = {
-            "pooled": _metrics(by_role, scores),
+            "pooled": pooled,
             **{
-                str(year): _metrics([b for b in by_role if b.view.season == year], scores)
+                str(year): _metrics([b for b in by_role if b.view.season == year], scores, eligible)
                 for year in (2023, 2024)
             },
         }
