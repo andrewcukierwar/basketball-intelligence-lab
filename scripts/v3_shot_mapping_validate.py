@@ -127,7 +127,8 @@ def compare(v3_archive: Path, shot_archive: Path) -> dict[str, Any]:
             continue
         per_game[key[0]] += 1
         description = by_key[key]["description"]
-        value = int(by_key[key]["shotValue"])
+        # The 2023–24 archive has no shotValue column, so a three is read from the description.
+        value = 3 if "3PT" in description else 2
         mine_type = pbpstats_shot_type(x, y, value)
         theirs_type = pbpstats_shot_type(theirs["LOC_X"], theirs["LOC_Y"], value)
         feet = FEET.search(description)

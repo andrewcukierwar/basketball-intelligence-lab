@@ -133,7 +133,6 @@ V3_COLUMNS = (
     "gameId",
     "actionType",
     "description",
-    "shotValue",
 )
 SHOT_COLUMNS = (
     "GAME_ID",
@@ -169,7 +168,6 @@ def v3_row(number: int, x: int, y: int, team: int = TEAM_A, flag: int = 1, **ext
         "gameId": 22300001,
         "actionType": "Missed Shot",
         "description": "MISS Synthetic",
-        "shotValue": 2,
     }
     return row | extra
 
@@ -324,7 +322,11 @@ def test_compare_reports_game_concentration_and_threshold(tmp_path: Path) -> Non
 def test_pbpstats_shot_type_flips_are_recorded(tmp_path: Path) -> None:
     v3 = archive(
         tmp_path / "v3.tar.xz",
-        [v3_row(1, 223, 2, shotValue=3), v3_row(2, 10, 20), v3_row(3, 0, 405)],
+        [
+            v3_row(1, 223, 2, description="MISS Synthetic 3PT Jump Shot"),
+            v3_row(2, 10, 20),
+            v3_row(3, 0, 405),
+        ],
         V3_COLUMNS,
     )
     shots = archive(
