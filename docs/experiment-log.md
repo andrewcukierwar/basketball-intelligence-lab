@@ -396,3 +396,7 @@ The registered November 30, 2026 comparison fit and scored 2023–24 and 2024–
 ### EXP-0027 — Home-court, score and time controls in fixed-W2 final RAPM
 
 The November 30, 2026 trial compared the incumbent rolling offset with no context, a frozen offset, and jointly estimated controls on the same 2023–25 keys. Rolling improved pooled regular-season possession MSE by 33.817 versus no context and by 4.773 on competitive action possessions. Joint fitting changed MSE by +0.063 versus rolling and worsened the disjoint centered K0 player diagnostic. Retain the rolling offset. [Full results and receipt pins](research/final-rapm-context-results.md)
+
+### EXP-0028 — Retrospective defensive tracking shrinkage
+
+The registered November 30, 2026 comparison improved pooled regular-season possession MSE by 0.000311 and realized team-game RMSE by 0.0948 points versus box. Shrinkage recovered 0.3060 of the low-minute defense RMSE versus unshrunk tracking. It still worsened defense RMSE by 0.0794 versus box, with the upper player interval above the registered +0.05 margin. Retain the box prior. [Full results and receipt pins](research/defensive-tracking-shrinkage-results.md)
