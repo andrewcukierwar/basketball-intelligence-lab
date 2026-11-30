@@ -1,5 +1,6 @@
 """Synthetic receipts and Parquet keys for the outcome isolation in #230."""
 
+import json
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -12,6 +13,7 @@ import pytest
 from bil.data.pilot_sources import sha256_file
 from bil.models.rapm.final_history_inputs import (
     HistorySource,
+    OriginInputs,
     _earlier_points,
     _verify_projection,
 )
@@ -199,3 +201,51 @@ def test_registered_scope_keeps_separate_history_sensitivities(tmp_path: Path) -
     assert source._years(2023, "incumbent") == [2021, 2022, 2023]
     with pytest.raises(ValueError, match="unregistered RAPM history origin"):
         source.load_origin("2025-R1")
+
+
+def test_capacity_uses_registered_metadata_and_generated_responses(tmp_path, monkeypatch):
+    from bil.models.rapm import final_history_capacity as capacity
+
+    training = projection(
+        2024,
+        [
+            ("0000000001", 1, 1, 1, "2024-10-02"),
+            ("0000000002", 1, 1, 1, "2024-10-12"),
+            ("0000000003", 1, 1, 1, "2024-10-22"),
+        ],
+    )
+    training.data["offense_home"] = np.asarray([True, False, True])
+    score = projection(2024, [("0000000004", 1, 1, 1, "2025-04-20")])
+    score.data["season_type"] = np.asarray(["playoffs"])
+    cutoff = date(2025, 4, 19)
+    source_origin = OriginInputs("2024-P", cutoff, 2024, "playoffs", (training,), score)
+    requested = []
+
+    class Source:
+        registry = {"origins": {"2023-P": {"career": 2}, "2024-P": {"career": 3}}}
+
+        def __init__(self, *_args):
+            pass
+
+        def project_origin(self, name):
+            requested.append(name)
+            return source_origin
+
+        def load_origin(self, *_args):
+            raise AssertionError("benchmark attempted to materialize archive outcomes")
+
+    monkeypatch.setattr(capacity, "HistorySource", Source)
+    monkeypatch.setattr(capacity, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(capacity, "verify_protocol", lambda *_args: {"head_commit": "synthetic"})
+    output = tmp_path / "capacity.json"
+    assert capacity.measure_capacity(tmp_path, output, tmp_path) == sha256_file(output)
+    receipt = json.loads(output.read_bytes())
+    assert requested == ["2024-P"]
+    assert receipt["training_rows"] == 3
+    assert receipt["evidence"] == "archive_design_with_synthetic_responses"
+    assert [fit["label"] for fit in receipt["solver"]] == ["CAREER-H365", "CAREER-H730"]
+    assert "model_points" not in training.data
+
+    training.data["model_points"] = np.zeros(3)
+    with pytest.raises(ValueError, match="must not contain archive outcomes"):
+        capacity.measure_capacity(tmp_path, tmp_path / "invalid.json", tmp_path)

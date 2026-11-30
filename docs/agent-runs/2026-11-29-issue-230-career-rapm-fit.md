@@ -23,3 +23,5 @@ GitHub Actions installed the wheel before testing, which made two tests resolve 
 ## Inner-run budget and scoring handoff
 
 The inner receipt chain now carries accumulated fit count and fit/preparation wall time and refuses later origins after the registered ceiling. Synthetic checks exercise both accumulation and refusal before source projection. The separate scorer verifies all forecast artifacts and canonical key views before joining any synthetic outcomes. The benchmark and incumbent receipt producers, outer and pregame path, and complete experiment accounting remain pending.
+
+Added a separate capacity probe that loads the largest registered design via an outcome-free projection, supplies seeded generated responses and priors, then measures both career kernels with split penalties. It emits resource and solver diagnostics only. Synthetic verification passed with 37 focused tests across capacity, inner fits, receipts, scoring and replay. This probe does not replace exact incumbent archive reproduction or the actual run's resource accounting.

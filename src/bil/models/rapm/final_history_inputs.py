@@ -141,8 +141,8 @@ class HistorySource:
         _verify_projection(season)
         return season
 
-    def load_origin(self, name: str, cohort: HistoryCohort = "primary") -> OriginInputs:
-        """Validate every projection before selecting and materializing strictly earlier outcomes."""
+    def project_origin(self, name: str, cohort: HistoryCohort = "primary") -> OriginInputs:
+        """Validate the exact earlier and forecasting cohorts without reading model points."""
         if name not in self.registry["origins"]:
             raise ValueError(f"unregistered RAPM history origin: {name}")
         year, block = name.split("-", 1)
@@ -179,7 +179,12 @@ class HistorySource:
             raise ValueError("a scored game overlaps the training keys")
         if cohort == "primary":
             _verify_origin_support(training, cutoff, record)
-        for load in training:
+        return OriginInputs(name, cutoff, season, role, tuple(training), forecast)
+
+    def load_origin(self, name: str, cohort: HistoryCohort = "primary") -> OriginInputs:
+        """Materialize strictly earlier outcomes only after the projections are valid."""
+        inputs = self.project_origin(name, cohort)
+        for load in inputs.training:
             model = (
                 self.data_root
                 / "processed"
@@ -187,8 +192,8 @@ class HistorySource:
                 / load.pin.row_set
                 / "model_row.parquet"
             )
-            load.data = {**load.data, "model_points": _earlier_points(model, load, cutoff)}
-        return OriginInputs(name, cutoff, season, role, tuple(training), forecast)
+            load.data = {**load.data, "model_points": _earlier_points(model, load, inputs.cutoff)}
+        return inputs
 
 
 def _dates(load: SeasonLoad) -> NDArray[np.datetime64]:
