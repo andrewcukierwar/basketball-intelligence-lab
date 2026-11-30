@@ -15,7 +15,7 @@ import numpy as np
 from bil.data.pilot_sources import sha256_file, write_json
 from bil.features.box import Accumulator, Appearance
 from bil.models.rapm.baseline import _peak_memory_mib
-from bil.models.rapm.final_history_forecast import KEYS
+from bil.models.rapm.final_history_forecast import KEYS, _forecast_keys
 from bil.models.rapm.multiseason import (
     REPO_ROOT,
     Rows,
@@ -341,7 +341,9 @@ def fit_tracking_trial(data: Path, output: Path) -> str:
                 **support,
                 cold=[float(m.intercept) for m in models["box"]],
             )
-            court: dict[str, Any] = {key: prospective.data[key] for key in KEYS}
+            court: dict[str, Any] = _forecast_keys(
+                {key: prospective.data[key] for key in KEYS}, opening
+            )
             np.savez_compressed(folder / "court.npz", **court, **values, tracked=tracked)
             np.savez_compressed(folder / "dated-support.npz", **dated)
             write_json(
