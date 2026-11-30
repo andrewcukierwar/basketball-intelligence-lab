@@ -6,6 +6,7 @@ import csv
 import io
 import sys
 import tarfile
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -346,3 +347,312 @@ def test_trial_outcomes_label_whether_the_open_choice_matters(tmp_path: Path) ->
     assert d.unresolved_possessions(first) == {
         "regular": {"possessions": 3, "unresolved": 0, "share": 0.0}
     }
+
+
+# --- recovery paths ---------------------------------------------------------------------------
+
+T1, T2, T3, X5 = 31, 32, 33, 35
+
+
+def custom(
+    names: dict[int, str],
+    roster: dict[int, int],
+    game: list[Action],
+    frozen: list[Action] | None = None,
+) -> d.Resolver:
+    """A resolver whose season knows ``names`` from shots; ``frozen`` is what the archive knew
+    (the whole season when None)."""
+    season = []
+    for person, name in names.items():
+        for i in range(3):
+            fields = act(
+                800 + 10 * person + i,
+                "Missed Shot",
+                "Jump Shot",
+                f"MISS {name} 3PT Jump Shot",
+                person,
+                roster[person],
+                period="2",
+            ).fields
+            season.append(Action(0, {**fields, "playerName": name}))
+    return d.Resolver(
+        name_forms([*(season if frozen is None else frozen), *game]),
+        d.season_names([{"x": [*season, *game]}]),
+        roster,
+        dict.fromkeys(roster, 600_000),
+    )
+
+
+def _named(game: list[Action], who: dict[int, str]) -> list[Action]:
+    return [
+        Action(a.line, {**a.fields, "playerName": who.get(a.number("personId"), "")}) for a in game
+    ]
+
+
+TWINS = {SMITH: "Smith", A1: "Aone", A2: "Atwo", H4: "Four", T1: "Twin", T2: "Twin", T3: "Twin"}
+
+
+def _jump_slots(game: list[Action], roster: dict[int, int]) -> tuple[d.Resolver, list[d.Slot]]:
+    names = custom({p: TWINS[p] for p in roster}, roster, game)
+    slots = [s for s in d.game_slots(game, names) if s.kind == "jump_ball"]
+    d.recover_slots(game, names, slots)
+    return names, slots
+
+
+def test_j1_drops_a_recoverer_who_left_the_court_earlier_in_the_period() -> None:
+    roster = {SMITH: HOME, H4: HOME, T1: HOME, T2: HOME, A1: AWAY}
+    game = _named(
+        [
+            act(1, "period", "start", "Start of 1st Period", 0, 0, "PT12M00.00S"),
+            act(2, "Substitution", "", "SUB: Four FOR Twin", T1, HOME, "PT11M00.00S"),
+            act(3, "Jump Ball", "", "Jump Ball Smith vs. Aone: Tip to Twin", SMITH, HOME),
+        ],
+        TWINS,
+    )
+    _, slots = _jump_slots(game, roster)
+    assert [(s.cause, s.recovered, s.rules) for s in slots] == [
+        ("recovered_name_ambiguous", T2, ["J1"])
+    ]
+
+
+def test_j2_keeps_the_recoverer_on_the_team_d3_names() -> None:
+    roster = {SMITH: HOME, T1: HOME, A1: AWAY, T3: AWAY}
+    game = _named(
+        [
+            act(3, "Jump Ball", "", "Jump Ball Smith vs. Aone: Tip to Twin", SMITH, HOME),
+            act(4, "Missed Shot", "Jump Shot", "MISS Smith Jump Shot", SMITH, HOME, "PT09M40.00S"),
+        ],
+        TWINS,
+    )
+    _, slots = _jump_slots(game, roster)
+    assert [(s.recovered, s.rules) for s in slots] == [(T1, ["J2"])]
+
+
+def test_j3_keeps_the_team_when_every_candidate_plays_for_it() -> None:
+    roster = {SMITH: HOME, T1: HOME, T2: HOME, A1: AWAY}
+    game = _named(
+        [act(3, "Jump Ball", "", "Jump Ball Smith vs. Aone: Tip to Twin", SMITH, HOME)], TWINS
+    )
+    names, slots = _jump_slots(game, roster)
+    slot = slots[0]
+    assert (slot.recovered, slot.recovered_team_only, slot.rules) == (HOME, True, ["J3"])
+    # The simulation must hand the frozen code a player: the lowest-numbered candidate.
+    assert d.game_repairs(game, names).names == {(3, "twin"): T1}
+
+
+def test_s2_uses_season_wide_forms_the_archive_lacked() -> None:
+    roster = {SMITH: HOME, A1: AWAY, A2: AWAY}
+    game = _named([act(4, "Substitution", "", "SUB: Aone FOR Atwo", A2, AWAY)], TWINS)
+    names = custom({p: TWINS[p] for p in roster}, roster, game, [])
+    names.frozen = name_forms(game)  # A1 never acted in this archive
+    names.unique = d._Names(names.frozen, roster)
+    slots = d.game_slots(game, names)
+    assert [s.cause for s in slots] == ["name_unknown"]
+    d.recover_slots(game, names, slots)
+    assert (slots[0].recovered, slots[0].rules) == (A1, ["S2"])
+
+
+def test_s4_names_the_only_team_player_without_any_form() -> None:
+    roster = {SMITH: HOME, A1: AWAY, A2: AWAY, X5: AWAY}
+    game = _named([act(4, "Substitution", "", "SUB: Mystery FOR Atwo", A2, AWAY)], TWINS)
+    names = custom({p: TWINS[p] for p in roster if p != X5}, roster, game, [])
+    slots = d.game_slots(game, names)
+    d.recover_slots(game, names, slots)
+    assert (slots[0].recovered, slots[0].rules) == (X5, ["S4"])
+
+
+# --- measurement against liveData -------------------------------------------------------------
+
+
+def test_evaluate_jumps_and_check_measure_against_the_reference() -> None:
+    game = [
+        act(2, "Jump Ball", "", "", SMITH, HOME, "PT12M00.00S"),
+        act(3, "Missed Shot", "Jump Shot", "MISS Aone Jump Shot", A1, AWAY, "PT11M40.00S"),
+        act(4, "Jump Ball", "", "", SMITH, HOME, "PT11M00.00S"),
+        act(5, "Foul", "Personal", "Aone P.FOUL", A1, AWAY, "PT10M50.00S"),
+        act(6, "Jump Ball", "", "", SMITH, HOME, "PT10M00.00S"),
+        act(7, "Foul", "Personal", "Aone P.FOUL", A1, AWAY, "PT09M50.00S"),
+        act(8, "Jump Ball", "", "", SMITH, HOME, "PT09M00.00S"),
+    ]
+    ref = d.Reference(
+        jump_players={(GAME_ID, n): (SMITH, A1, 0) for n in (2, 4, 6)},
+        jump_team={(GAME_ID, 2): AWAY, (GAME_ID, 4): HOME},  # 6: liveData records no team
+        incoming={(GAME_ID, 9): A1},
+        double={(GAME_ID, 10): (SMITH, 0)},
+    )
+    counter: Counter[str] = Counter()
+    d.evaluate_jumps(GAME_ID, game, [HOME, AWAY], ref, counter)
+    # Jump ball 8 is not in the reference (liveData rejected the game) and is not counted.
+    assert counter == {
+        "D3:agree": 1,
+        "E3:Foul:Personal:later:agree": 1,
+        "E3:Foul:Personal:later:disagree": 1,
+    }
+
+    def slot(number: int, kind: str, cause: str, recovered: int | None, **extra: object) -> d.Slot:
+        out = d.Slot(number, "1", "", kind, cause, "", HOME, SMITH, recovered=recovered)
+        for key, value in extra.items():
+            setattr(out, key, value)
+        return out
+
+    checked = [
+        slot(4, "jump_ball", "blank_d3_open", HOME, recovered_team_only=True),
+        slot(6, "jump_ball", "blank_d3_open", HOME, recovered_team_only=True),
+        slot(9, "substitution", "name_ambiguous", A1),
+        slot(10, "double_foul", "names_no_pair", 0, rules=["F2"]),
+        slot(11, "substitution", "name_ambiguous", A1),
+    ]
+    for one in checked:
+        d._check(one, GAME_ID, ref)
+    assert [(s.reference, s.agrees) for s in checked] == [
+        (HOME, True),
+        (0, False),
+        (A1, True),
+        ([0, SMITH], True),
+        (None, None),  # not in the reference: nothing measured
+    ]
+
+
+def test_load_reference_reads_team_recoveries_from_the_raw_actor(tmp_path: Path) -> None:
+    import duckdb
+
+    with duckdb.connect() as connection:
+        connection.execute(
+            f"COPY (SELECT '{GAME_ID}' AS game_id, true AS accepted, NULL::VARCHAR AS reason) "
+            f"TO '{tmp_path / 'game_review.parquet'}' (FORMAT parquet)"
+        )
+        connection.execute(
+            "COPY (SELECT * FROM (VALUES "
+            f"('{GAME_ID}', 1, 'jump_ball', '5'), ('{GAME_ID}', 2, 'substitution', '7'), "
+            f"('{GAME_ID}', 3, 'foul', '9')) t(game_id, seq, kind, source_event_id)) "
+            f"TO '{tmp_path / 'event.parquet'}' (FORMAT parquet)"
+        )
+        connection.execute(
+            "COPY (SELECT * FROM (VALUES "
+            f"('{GAME_ID}', 1, 1, '{SMITH}', '{HOME}', '{SMITH}'), "
+            f"('{GAME_ID}', 1, 2, '{A1}', '{AWAY}', '{A1}'), "
+            f"('{GAME_ID}', 1, 3, NULL, NULL, '{AWAY}'), "
+            f"('{GAME_ID}', 2, 2, '{YANG}', '{HOME}', '{YANG}'), "
+            f"('{GAME_ID}', 3, 1, '{SMITH}', '{HOME}', '{SMITH}')"
+            ") t(game_id, seq, slot, player_id, team_id, raw_actor_id)) "
+            f"TO '{tmp_path / 'event_actor.parquet'}' (FORMAT parquet)"
+        )
+        ref = d.load_reference(connection, tmp_path)
+    assert ref.accepted == {GAME_ID: True}
+    assert ref.jump_team == {(GAME_ID, 5): AWAY}
+    assert ref.jump_players == {(GAME_ID, 5): (SMITH, A1, 0)}
+    assert ref.incoming == {(GAME_ID, 7): YANG}
+    assert ref.double == {(GAME_ID, 9): (SMITH, 0)}
+
+
+# --- report arithmetic ------------------------------------------------------------------------
+
+
+def test_stage_counts_split_the_games_the_rules_leave() -> None:
+    games = [f"g{i:02d}" for i in range(100)]
+    simulated = [
+        (g, "regular", i < 90, "" if i < 90 else "v3_native_unresolved")
+        for i, g in enumerate(games)
+    ]
+    outcome = {
+        "g90": "immaterial:matches_livedata",
+        "g91": "immaterial:matches_livedata",
+        "g92": "both_accept_differ:one_matches_livedata",
+        "g93": "both_accept_differ:one_matches_livedata",
+        "g94": "both_accept_differ:neither_matches_livedata",
+        "g95": "neither",
+    }
+    live = {g: (True, None) for g in games}
+    live.update({"g00": (False, "parser_error"), "g95": (False, "x"), "g96": (False, "x")})
+    classified = {
+        "expected": {"regular": 100},
+        "accepted": {"regular": 80},
+        "livedata_accepted": {"regular": 97},
+    }
+    found = d.stage_counts(classified, simulated, outcome, live)["regular"]
+    assert {k: v for k, v in found.items() if k != "residual_after_rules_plus_immaterial"} == {
+        "expected": 100,
+        "floor_games": 97,
+        "frozen_fallback": 80,
+        "livedata_build": 97,
+        "rules": 90,
+        "rules_plus_immaterial": 92,
+        "margin_rules_plus_immaterial": -5,
+        "material": 3,
+        "oracle_upper_bound": 95,
+        "shared_with_livedata": 2,
+        "livedata_only_evidence": 3,
+        "rules_accept_livedata_rejects": ["g00|parser_error"],
+    }
+
+
+def test_rule_families_and_weakening_candidates() -> None:
+    def game(gid: str, kind: str, slots: list[dict[str, object]]) -> dict[str, object]:
+        return {"game_id": gid, "season_type": kind, "slots": slots}
+
+    def s(rules: list[str], recovered: int | None, implied: dict[str, int], ref: int) -> dict:
+        return {"rules": rules, "recovered": recovered, "implied": implied, "reference": ref}
+
+    games = [
+        game("a", "regular", [s(["S0"], SMITH, {}, SMITH)]),
+        game("b", "regular", [s(["S0"], SMITH, {}, SMITH), s(["E3"], HOME, {"E3": HOME}, HOME)]),
+        game("c", "regular", [s([], None, {"E2": HOME}, HOME)]),
+        game("d", "playoffs", [s([], None, {"E8": AWAY}, HOME)]),
+        game("e", "regular", [s(["S0"], SMITH, {}, SMITH)]),  # not recovered by the simulation
+    ]
+    accepted = {"a": True, "b": True, "e": False}
+    assert d.rule_families(games, accepted) == {
+        "E3/E6": {"games": 1, "alone": 0},
+        "S0": {"games": 2, "alone": 1},
+    }
+    outcome = {
+        "c": "both_accept_differ:one_matches_livedata",
+        "d": "both_accept_differ:one_matches_livedata",
+    }
+    found = d.weakening_candidates(games, outcome)
+    assert found["E2"] == {"games": {"regular": 1}, "agree": {"regular": 1}}
+    assert found["E2+E8"] == {
+        "games": {"playoffs": 1, "regular": 1},
+        "agree": {"regular": 1},
+    }
+
+
+# --- patching -------------------------------------------------------------------------------
+
+
+def test_patches_are_restored_after_an_exception() -> None:
+    from bil.data import pilot, pilot_v3_native, pilot_v3_r4
+
+    before = (
+        pilot.cross_feeds,
+        pilot_v3_r4.live_actions,
+        pilot_v3_r4.v3_actions,
+        pilot_v3_r4.live_from_v3,
+        pilot_v3_native._Names,
+        pilot_v3_native.recovering_team,
+    )
+    with pytest.raises(ValueError), d.without_livedata(), d.with_repairs({}):
+        raise ValueError("boom")
+    after = (
+        pilot.cross_feeds,
+        pilot_v3_r4.live_actions,
+        pilot_v3_r4.v3_actions,
+        pilot_v3_r4.live_from_v3,
+        pilot_v3_native._Names,
+        pilot_v3_native.recovering_team,
+    )
+    assert after == before
+
+
+def test_with_repairs_refuses_to_fall_back_silently(tmp_path: Path) -> None:
+    from bil.data import pilot_v3_r4
+
+    game = [act(3, "Substitution", "", "SUB: Smith FOR Four", H4, HOME)]
+    archive = _archive(tmp_path / "v3.tar.xz", game)
+    forms = name_forms(SEASON)
+    with d.with_repairs({}):
+        loaded = pilot_v3_r4.v3_actions(archive)
+        with pytest.raises(RuntimeError, match="no precomputed repairs"):
+            pilot_v3_r4.live_from_v3(loaded[GAME_ID], forms, ROSTER, blank_jumps=True)
+        with pytest.raises(RuntimeError, match="did not load"):
+            pilot_v3_r4.live_from_v3(list(game), forms, ROSTER, blank_jumps=True)

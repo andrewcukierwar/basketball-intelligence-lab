@@ -41,18 +41,26 @@ The proposed rules read only V3 actions, the game's box roster and box minutes:
   exit, or whose next later appearance is an entry, is excluded.
 - **J2, recovering team.** A recoverer's team must match rule D3's team when D3 gives one.
 - **J3, team only.** Candidates left on one team give that team, without a player, as rule D3
-  writes a blank jump ball.
+  writes a blank jump ball. The frozen code needs a player here, so the simulation inserts the
+  lowest-numbered candidate (``min(feasible)``); a real adapter would write the team only.
 - **J4, challenge stub.** A jump ball whose text is ``Coach Challenge`` is treated as blank.
 - **S4, formless player.** A name no form matches can mean only a team player with no form at all.
 - **E1–E4, E6–E8, blank jump balls D3 leaves open.** By the first action that blocks D3
   (``implied_teams``). The simulation adopts only ``EXTENSIONS`` (E3, E4, E6, E7).
 - **F1, double fouls.** The two names are resolved one per team, if exactly one assignment works.
 - **F2, double technicals.** Otherwise a double technical gets no second party, which is how the
-  liveData builds record it. A double technical changes no possession, lineup or score.
+  liveData builds record it. A double technical changes no possession, lineup or score. The
+  simulation hides the pair from the frozen ``live_from_v3`` by rewriting the action's
+  ``subType`` (``_prepared``); a real adapter would handle the action directly.
 
-``--reference`` names the liveData build of the same season. It is read only to measure, never
-to decide: which games liveData accepts, and whether each rule picks the player or team liveData
-records. No rule reads it.
+``--reference`` names the liveData build of the same season. No rule reads it when it runs, but
+the rules were developed against it on these exposed seasons: E3, E4, E6 and E7 were adopted
+because they agree with liveData on at least 99% of 2023-26 jump balls, a bar chosen while those
+rates were being examined, and defects found by comparison with liveData were fixed. Agreement
+figures are therefore development measurements, not an independent check.
+
+``bentes`` reads Bentes play-by-play (corroboration source C2) only to measure whether it would
+decide the material jump balls. No rule reads it.
 
     python scripts/v3_fallback_diagnosis.py build SNAPSHOT OUT [--reference] [--conditional-v3]
     python scripts/v3_fallback_diagnosis.py simulate SNAPSHOT OUT [--conditional-v3]
@@ -61,7 +69,10 @@ records. No rule reads it.
     python scripts/v3_fallback_diagnosis.py compare BUILD_A BUILD_B OUT_JSON
     python scripts/v3_fallback_diagnosis.py simulate SNAPSHOT OUT --trial {0,1} [--conditional-v3]
     python scripts/v3_fallback_diagnosis.py trials SIMULATED TRIAL0 TRIAL1 LIVEDATA_BUILD OUT_JSON
+    python scripts/v3_fallback_diagnosis.py bentes RUN_DIR SEASON PBP_REGULAR PBP_PLAYOFFS OUT_JSON
     python scripts/v3_fallback_diagnosis.py report RUN_DIR OUT_JSON
+
+``build`` and ``simulate`` take ``--code-commit SHA`` to record the commit in each manifest.
 
 ``simulate --trial`` fills each jump ball the rules leave open with one team (0: the first of
 the game's two teams, 1: the second), so ``trials`` can ask whether that choice matters.
@@ -131,14 +142,22 @@ def without_livedata() -> Iterator[None]:
 
 
 def run_build(
-    snapshot: Path, out: Path, conditional: bool, mode: str, trial: int | None = None
+    snapshot: Path,
+    out: Path,
+    conditional: bool,
+    mode: str,
+    trial: int | None = None,
+    code_commit: str = PLACEHOLDER_COMMIT,
 ) -> dict[str, Any]:
-    """``mode`` is ``fallback``, ``reference`` or ``simulate``. Returns the manifest coverage."""
+    """``mode`` is ``fallback``, ``reference`` or ``simulate``. Returns the manifest coverage.
+
+    ``code_commit`` is recorded in the manifest: the commit of this script and the frozen code.
+    """
     from bil.data.pilot import build_pilot
 
     def build() -> dict[str, Any]:
         manifest = build_pilot(
-            snapshot, out, PLACEHOLDER_COMMIT, event_source="v3r4", conditional=conditional
+            snapshot, out, code_commit, event_source="v3r4", conditional=conditional
         )
         return cast(dict[str, Any], manifest["coverage"])
 
@@ -296,6 +315,7 @@ class Slot:
     rules: list[str] = field(default_factory=list)
     recovered: int | None = None  # a player, or for J3 and E rules a team
     recovered_team_only: bool = False
+    implied: dict[str, int] = field(default_factory=dict)  # blank jump balls: every E rule's team
     reference: Any = None  # what liveData recorded (measurement only)
     agrees: bool | None = None
 
@@ -368,7 +388,8 @@ def _technical(sub: str) -> bool:
 
 # Extensions adopted in the simulation: those that met 99% agreement with liveData on 2023–26
 # jump balls (classify's ``jump_extension_agreement``). E1 (90%), E2 (98.3%) and E8 (45%) are
-# left out.
+# left out. Development on exposed data: the choice and the bar were made while these rates were
+# being measured, not registered beforehand.
 EXTENSIONS = ("E3", "E4", "E6", "E7")
 
 
@@ -611,6 +632,7 @@ def recover_slots(actions: Sequence[Action], names: Resolver, slots: Sequence[Sl
                 slot.recovered, slot.rules = blocking.number("teamId"), [*rules, "D3"]
             else:
                 implied = implied_teams(label, blocking, names.teams)
+                slot.implied = implied
                 rule = next((r for r in EXTENSIONS if r in implied), None)
                 if rule is not None:
                     slot.recovered, slot.rules = implied[rule], [*rules, rule]
@@ -759,6 +781,8 @@ def with_repairs(repairs: Mapping[str, Repairs]) -> Iterator[None]:
     """Supply the proposed rules' answers to the frozen ``live_from_v3`` (simulation only).
 
     The frozen function still resolves every name first; a repair is used only where it fails.
+    A game the build passes to ``live_from_v3`` without precomputed repairs, or a list of actions
+    the patched ``v3_actions`` did not load, raises: the simulation never falls back silently.
     """
     from bil.data import pilot_v3_native, pilot_v3_r4
 
@@ -799,7 +823,12 @@ def with_repairs(repairs: Mapping[str, Repairs]) -> Iterator[None]:
         roster: Mapping[int, int],
         blank_jumps: bool = False,
     ) -> list[Action]:
-        current[0] = repairs.get(game_of.get(id(actions), ""), Repairs())
+        game_id = game_of.get(id(actions))
+        if game_id is None:
+            raise RuntimeError("live_from_v3 got actions that v3_actions did not load")
+        if game_id not in repairs:
+            raise RuntimeError(f"no precomputed repairs for game {game_id}")
+        current[0] = repairs[game_id]
         return live_from_v3(_prepared(actions, current[0]), forms, roster, blank_jumps)
 
     with (
@@ -1196,6 +1225,173 @@ def floor_games(expected: int) -> int:
     return -(-expected * 97 // 100)
 
 
+RULE_FAMILIES = {
+    "S0": "S0",
+    "S1": "S1",
+    "S2": "S2/S3/S4",
+    "S3": "S2/S3/S4",
+    "S4": "S2/S3/S4",
+    "J1": "J1/J2",
+    "J2": "J1/J2",
+    "J3": "J3",
+    "J4": "J4",
+    "D3": "D3",
+    "E3": "E3/E6",
+    "E6": "E3/E6",
+    "E4": "E4",
+    "E7": "E7",
+    "F1": "F1/F2",
+    "F2": "F1/F2",
+}
+# Rule sets that would weaken a limit, tested on the material games (none is adopted).
+WEAKENING_SETS = {"E2": ("E2",), "E2+E8": ("E2", "E8"), "E1+E2+E8": ("E1", "E2", "E8")}
+
+
+def _material(label: str) -> bool:
+    return label.startswith("both_accept_differ")
+
+
+def stage_counts(
+    classified: Mapping[str, Any],
+    simulated: Sequence[tuple[str, str, bool, str]],
+    outcome: Mapping[str, str],
+    live: Mapping[str, tuple[bool, str | None]],
+) -> dict[str, dict[str, Any]]:
+    """Per season type: the ceiling arithmetic and how the games the rules leave are split."""
+    out: dict[str, dict[str, Any]] = {}
+    for kind, expected in classified["expected"].items():
+        rows = [r for r in simulated if r[1] == kind]
+        rules = sum(1 for r in rows if r[2])
+        rejected = [r for r in rows if not r[2]]
+        immaterial = sum(1 for r in rejected if outcome.get(r[0], "").startswith("immaterial"))
+        left = [r for r in rejected if not outcome.get(r[0], "").startswith("immaterial")]
+        material = sum(1 for r in left if _material(outcome.get(r[0], "")))
+        shared = sum(1 for r in left if not _material(outcome.get(r[0], "")) and not live[r[0]][0])
+        floor = floor_games(expected)
+        out[kind] = {
+            "expected": expected,
+            "floor_games": floor,
+            "frozen_fallback": classified["accepted"].get(kind, 0),
+            "livedata_build": classified["livedata_accepted"].get(kind, 0),
+            "rules": rules,
+            "rules_plus_immaterial": rules + immaterial,
+            "margin_rules_plus_immaterial": rules + immaterial - floor,
+            "material": material,
+            "oracle_upper_bound": rules + immaterial + material,
+            "shared_with_livedata": shared,
+            "livedata_only_evidence": len(left) - material - shared,
+            "rules_accept_livedata_rejects": sorted(
+                f"{r[0]}|{live[r[0]][1]}" for r in rows if r[2] and not live[r[0]][0]
+            ),
+            "residual_after_rules_plus_immaterial": _count(
+                f"{r[3]}|{outcome.get(r[0], '')}" for r in left
+            ),
+        }
+    return out
+
+
+def rule_families(
+    games: Sequence[Mapping[str, Any]], accepted: Mapping[str, bool]
+) -> dict[str, dict[str, int]]:
+    """Games the frozen fallback rejects and the rules recover, by the rule families they use.
+
+    ``games`` counts every game using the family; ``alone`` the games that need only it.
+    """
+    used: Counter[str] = Counter()
+    alone: Counter[str] = Counter()
+    for game in games:
+        if not accepted.get(game["game_id"]):
+            continue
+        families = {
+            RULE_FAMILIES[r] for s in game["slots"] for r in s["rules"] if r in RULE_FAMILIES
+        }
+        used.update(families)
+        if len(families) == 1:
+            alone.update(families)
+    return {f: {"games": used[f], "alone": alone[f]} for f in sorted(used)}
+
+
+def weakening_candidates(
+    games: Sequence[Mapping[str, Any]], outcome: Mapping[str, str]
+) -> dict[str, dict[str, Any]]:
+    """Per rule set and season type: material games whose every open slot the set would fill.
+
+    ``agree`` counts those games where every filled slot matches the team liveData records.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for name, rules in WEAKENING_SETS.items():
+        filled: Counter[str] = Counter()
+        agree: Counter[str] = Counter()
+        for game in games:
+            if not _material(outcome.get(game["game_id"], "")):
+                continue
+            open_slots = [s for s in game["slots"] if s["recovered"] is None]
+            teams = [
+                next((s["implied"][r] for r in rules if r in s["implied"]), None)
+                for s in open_slots
+            ]
+            if not open_slots or None in teams:
+                continue
+            filled[game["season_type"]] += 1
+            if all(t == s["reference"] for t, s in zip(teams, open_slots, strict=True)):
+                agree[game["season_type"]] += 1
+        out[name] = {"games": dict(sorted(filled.items())), "agree": dict(sorted(agree.items()))}
+    return out
+
+
+def material_possessions(
+    run: Path, season: str, material: Iterable[str]
+) -> dict[str, dict[str, int]]:
+    """Per season type: possessions and stints of the material games that differ by trial.
+
+    These are the possessions an accepted material game would have to mark unresolved.
+    """
+    import duckdb
+
+    games = sorted(material)
+    first, second = run / f"{season}-trial0", run / f"{season}-trial1"
+    out: dict[str, dict[str, int]] = {}
+    if not games:
+        return out
+    with duckdb.connect() as connection:
+        kinds = dict(
+            connection.execute(
+                "SELECT game_id, season_type FROM read_parquet(?)",
+                [str(first / "game_review.parquet")],
+            ).fetchall()
+        )
+        for table, key in (("possession", "possession_seq"), ("stint", "stint_seq")):
+            columns, _ = TABLES[table]
+            rows = connection.execute(
+                f"""WITH a AS (SELECT game_id, {key} AS k, CAST(ROW({columns}) AS VARCHAR) AS r
+                              FROM read_parquet(?)),
+                         b AS (SELECT game_id, {key} AS k, CAST(ROW({columns}) AS VARCHAR) AS r
+                              FROM read_parquet(?))
+                    SELECT game_id, count(*) FILTER (WHERE a.r IS DISTINCT FROM b.r),
+                           count(a.r)
+                    FROM a FULL JOIN b USING (game_id, k)
+                    WHERE game_id IN (SELECT unnest(?::VARCHAR[]))
+                    GROUP BY game_id""",
+                [str(first / f"{table}.parquet"), str(second / f"{table}.parquet"), games],
+            ).fetchall()
+            for game, differ, total in rows:
+                stage = out.setdefault(kinds[game], Counter())
+                stage[f"{table}_differ"] += differ
+                stage[f"{table}_total"] += total
+                stage[f"games_with_{table}_differ"] += bool(differ)
+    return {k: dict(sorted(v.items())) for k, v in sorted(out.items())}
+
+
+def blank_slot_agreement(slots: Iterable[Mapping[str, Any]]) -> dict[str, int]:
+    """Agreement with liveData where an adopted rule actually filled a slot."""
+    return _count(
+        f"{s['kind']}|{s['rules'][-1]}|"
+        f"{'no_reference' if s['agrees'] is None else 'agree' if s['agrees'] else 'disagree'}"
+        for s in slots
+        if s["recovered"] is not None and s["rules"]
+    )
+
+
 def season_report(run: Path, season: str) -> dict[str, Any]:
     """The counts for one season, from the files ``classify``, ``trials`` and ``compare`` wrote."""
     import duckdb
@@ -1204,36 +1400,22 @@ def season_report(run: Path, season: str) -> dict[str, Any]:
     trials = json.loads((run / f"{season}-trials.json").read_text())
     with duckdb.connect() as connection:
         simulated = connection.execute(
-            "SELECT game_id, season_type, accepted, reason FROM read_parquet(?)",
+            "SELECT game_id, season_type, accepted, reason FROM read_parquet(?) ORDER BY game_id",
             [str(run / f"{season}-simulate" / "game_review.parquet")],
         ).fetchall()
+        live = {
+            g: (bool(ok), why)
+            for g, ok, why in connection.execute(
+                "SELECT game_id, accepted, reason FROM read_parquet(?)",
+                [str(run / f"{season}-livedata" / "game_review.parquet")],
+            ).fetchall()
+        }
     games = classified["games"]
     outcome = trials["games"]
-    by_type: dict[str, dict[str, Any]] = {}
-    for kind, expected in classified["expected"].items():
-        rules = sum(1 for _, k, ok, _ in simulated if k == kind and ok)
-        immaterial = sum(
-            1
-            for game, k, ok, _ in simulated
-            if k == kind and not ok and outcome.get(game, "").startswith("immaterial")
-        )
-        residual = Counter(
-            f"{reason}|{outcome.get(game, '')}"
-            for game, k, ok, reason in simulated
-            if k == kind and not ok and not outcome.get(game, "").startswith("immaterial")
-        )
-        by_type[kind] = {
-            "expected": expected,
-            "floor_games": floor_games(expected),
-            "frozen_fallback": classified["accepted"].get(kind, 0),
-            "livedata_build": classified["livedata_accepted"].get(kind, 0),
-            "rules": rules,
-            "rules_plus_immaterial": rules + immaterial,
-            "residual_after_rules_plus_immaterial": dict(sorted(residual.items())),
-        }
     slots = [s for g in games for s in g["slots"]]
-    return {
-        "by_season_type": by_type,
+    accepted = {g: bool(ok) for g, _, ok, _ in simulated}
+    out = {
+        "by_season_type": stage_counts(classified, simulated, outcome, live),
         "taxonomy": _count(
             f"{g['season_type']}|{g['first_check']}|{g['root_cause']}|{g['recovery']}"
             for g in games
@@ -1248,6 +1430,12 @@ def season_report(run: Path, season: str) -> dict[str, Any]:
             for s in slots
             if s["cause"] in ("blank_d3_open", "challenge_stub")
         ),
+        "rule_slot_agreement": blank_slot_agreement(slots),
+        "rule_families": rule_families(games, accepted),
+        "weakening_candidates": weakening_candidates(games, outcome),
+        "material_differences": material_possessions(
+            run, season, (g for g, label in outcome.items() if _material(label))
+        ),
         "jump_extension_agreement": classified["jump_extension_agreement"],
         "trials": trials["outcomes"],
         "compare_frozen_fallback_vs_livedata": _compare_counts(run, season, "fallback"),
@@ -1256,7 +1444,123 @@ def season_report(run: Path, season: str) -> dict[str, Any]:
             build: unresolved_possessions(run / f"{season}-{build}")
             for build in ("fallback", "simulate", "livedata")
         },
+        "manifest_code_commits": sorted(
+            {
+                json.loads((run / f"{season}-{build}" / "manifest.json").read_text()).get(
+                    "code_commit", ""
+                )
+                for build in ("fallback", "livedata", "simulate", "trial0", "trial1")
+            }
+        ),
     }
+    bentes = run / f"{season}-bentes.json"
+    if bentes.exists():
+        out["bentes_on_material"] = json.loads(bentes.read_text())
+    return out
+
+
+def _bentes_seconds(clock: str) -> float | None:
+    try:
+        minutes, seconds = clock.split(":")
+        return int(minutes) * 60 + float(seconds)
+    except (AttributeError, ValueError):
+        return None
+
+
+def _bentes_person(name: str | None) -> int:
+    head = (name or "").split(" ", 1)[0]
+    return int(head) if head.isdigit() else 0
+
+
+def bentes_on_material(
+    classified: Mapping[str, Any],
+    outcome: Mapping[str, str],
+    pbp: Mapping[str, Path],
+    rosters: Mapping[str, Mapping[int, int]],
+) -> dict[str, Any]:
+    """Would Bentes play-by-play (C2) decide the open jump balls of the material games?
+
+    For each open slot: Bentes's jump-ball row at the same period and clock; its recoverer
+    (``player2_name``) if it names one, else the offense team on Bentes's next row. Measurement
+    only: feeding this into a build would make the C2 comparison circular.
+    """
+    import duckdb
+
+    per_slot: Counter[str] = Counter()
+    per_game: Counter[str] = Counter()
+    material = [g for g in classified["games"] if _material(outcome.get(g["game_id"], ""))]
+    with duckdb.connect() as connection:
+        for game in material:
+            game_id, kind = game["game_id"], game["season_type"]
+            rows = connection.execute(
+                """SELECT "order", period, clock, msg_type, team_abb, player1_name, player2_name,
+                          off_team_abb
+                   FROM read_parquet(?) WHERE game_id = ? ORDER BY 1""",
+                [str(pbp[kind]), game_id],
+            ).fetchall()
+            roster = rosters[game_id]
+            votes: Counter[tuple[str, int]] = Counter()
+            for row in rows:
+                person = _bentes_person(row[5])
+                if row[4] and person in roster:
+                    votes[(row[4], roster[person])] += 1
+            team_of: dict[str, int] = {}
+            for (abb, team), _ in votes.most_common():
+                team_of.setdefault(abb, team)
+            outcomes = []
+            for slot in game["slots"]:
+                if slot["recovered"] is not None or slot["kind"] != "jump_ball":
+                    continue
+                at = clock_seconds(slot["clock"])
+                found = [
+                    i
+                    for i, r in enumerate(rows)
+                    if r[3] == 10
+                    and str(int(r[1])) == slot["period"]
+                    and at is not None
+                    and (s := _bentes_seconds(r[2])) is not None
+                    and abs(s - at) < 0.05
+                ]
+                if len(found) != 1:
+                    outcomes.append("no_unique_bentes_jump_ball")
+                    continue
+                index = found[0]
+                recoverer = _bentes_person(rows[index][6])
+                if recoverer in roster:
+                    source, team = "recoverer", roster[recoverer]
+                else:
+                    later = next(
+                        (r for r in rows[index + 1 :] if r[1] == rows[index][1] and r[7]), None
+                    )
+                    source, team = "next_offense", team_of.get(later[7], 0) if later else 0
+                if not team:
+                    outcomes.append("undecided")
+                    continue
+                truth = slot["reference"]
+                if slot["cause"].startswith("recovered_"):
+                    agrees = recoverer == truth if source == "recoverer" else None
+                else:
+                    agrees = team == truth
+                verdict = "no_reference" if agrees is None else "agree" if agrees else "disagree"
+                outcomes.append(f"{source}:{verdict}")
+            per_slot.update(f"{kind}|{o}" for o in outcomes)
+            if all(o.endswith(":agree") for o in outcomes):
+                per_game[f"{kind}|all_slots_agree_with_livedata"] += 1
+            elif all(":" in o for o in outcomes):
+                per_game[f"{kind}|decided_not_all_agree"] += 1
+            else:
+                per_game[f"{kind}|not_decided"] += 1
+    return {"slots": dict(sorted(per_slot.items())), "games": dict(sorted(per_game.items()))}
+
+
+def bentes_season(
+    run: Path, season: str, snapshot: Path, pbp: Mapping[str, Path]
+) -> dict[str, Any]:
+    classified = json.loads((run / f"{season}-classify.json").read_text())
+    outcome = json.loads((run / f"{season}-trials.json").read_text())["games"]
+    _, players = _boxes(snapshot)
+    rosters = {g: {p: box.team_id for p, box in ps.items()} for g, ps in players.items()}
+    return bentes_on_material(classified, outcome, pbp, rosters)
 
 
 def unresolved_possessions(build: Path) -> dict[str, dict[str, Any]]:
@@ -1295,14 +1599,21 @@ def report(run: Path) -> dict[str, Any]:
     """The deterministic counts the research note reports, for every exposed season."""
     seasons = {season: season_report(run, season) for season in SEASONS}
     agreement: Counter[str] = Counter()
+    slot_agreement: Counter[str] = Counter()
+    families: dict[str, Counter[str]] = defaultdict(Counter)
     for data in seasons.values():
         agreement.update(data["jump_extension_agreement"])
+        slot_agreement.update(data["rule_slot_agreement"])
+        for family, counts in data["rule_families"].items():
+            families[family].update(counts)
     return {
         "issue": 253,
         "floor": FLOOR,
         "extensions_adopted": list(EXTENSIONS),
         "seasons": seasons,
         "jump_extension_agreement_2023_26": dict(sorted(agreement.items())),
+        "rule_slot_agreement_2023_26": dict(sorted(slot_agreement.items())),
+        "rule_families_2023_26": {f: dict(sorted(c.items())) for f, c in sorted(families.items())},
     }
 
 
@@ -1319,6 +1630,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         command.add_argument("snapshot", type=Path)
         command.add_argument("out", type=Path)
         command.add_argument("--conditional-v3", action="store_true")
+        command.add_argument("--code-commit", default=PLACEHOLDER_COMMIT)
         if name == "build":
             command.add_argument("--reference", action="store_true")
         else:
@@ -1336,15 +1648,32 @@ def main(argv: Sequence[str] | None = None) -> None:
     trials = sub.add_parser("trials")
     for name in ("base", "first", "second", "reference", "out"):
         trials.add_argument(name, type=Path)
+    bentes = sub.add_parser("bentes")
+    bentes.add_argument("run", type=Path)
+    bentes.add_argument("season", choices=SEASONS)
+    bentes.add_argument("snapshot", type=Path)
+    bentes.add_argument("pbp_regular", type=Path)
+    bentes.add_argument("pbp_playoffs", type=Path)
+    bentes.add_argument("out", type=Path)
     summary = sub.add_parser("report")
     summary.add_argument("run", type=Path, help="directory holding every season's outputs")
     summary.add_argument("out", type=Path)
     args = cli.parse_args(argv)
     if args.action == "build":
         mode = "reference" if args.reference else "fallback"
-        print(json.dumps(run_build(args.snapshot, args.out, args.conditional_v3, mode)))
+        coverage = run_build(
+            args.snapshot, args.out, args.conditional_v3, mode, code_commit=args.code_commit
+        )
+        print(json.dumps(coverage))
     elif args.action == "simulate":
-        coverage = run_build(args.snapshot, args.out, args.conditional_v3, "simulate", args.trial)
+        coverage = run_build(
+            args.snapshot,
+            args.out,
+            args.conditional_v3,
+            "simulate",
+            args.trial,
+            code_commit=args.code_commit,
+        )
         print(json.dumps(coverage))
     elif args.action == "classify":
         result = classify_season(args.snapshot, args.build, args.reference, args.conditional_v3)
@@ -1353,6 +1682,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         _write(args.out, compare_builds(args.first, args.second))
     elif args.action == "trials":
         _write(args.out, trial_outcomes(args.base, args.first, args.second, args.reference))
+    elif args.action == "bentes":
+        pbp = {"regular": args.pbp_regular, "playoffs": args.pbp_playoffs}
+        _write(args.out, bentes_season(args.run, args.season, args.snapshot, pbp))
     else:
         _write(args.out, report(args.run))
 
