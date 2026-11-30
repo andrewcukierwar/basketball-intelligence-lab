@@ -744,3 +744,29 @@ V2 remains the event source of record.
   - The 97% coverage floor per season type.
   - The #42 holdout and the #44 box-only prospective shadow protocol, with its denominator and receipts.
 - **Links:** [#191](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/191), [#133](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/133), [#166](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/166), [#167](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/167), ADR-0022, ADR-0044
+
+## ADR-0048 — Maintainer decisions on direct capture, next-day admission and mirror captures
+
+- **Date:** 2026-11-30
+- **Status:** Accepted (maintainer decisions on the #214, #216 and #217 approval requests, 2026-11-30). Each approved item still needs its own registration or review where noted. Nothing here changes a frozen protocol or verdict.
+- **Evidence class:** Original (policy).
+- **Decisions:**
+  - **Direct NBA agent access.** Agents do not bypass crawler restrictions or access controls. `www.nba.com/robots.txt` disallows `anthropic-ai`, `ClaudeBot` and `Claude-Web`. No agent requests NBA hosts for data. Direct NBA transaction capture is deferred until permitted access is established.
+  - **Original Stage R** (ADR-0047, [revision-4 protocol](research/v3-event-path-protocol-r4.md)) is preserved unchanged while awaiting the Shufinskiy 2026–27 archive.
+  - **Alternative qualification.** May be registered separately. The registration must explicitly account for any exposure that overlaps Stage R's cohort or its unexposed remainder before any value is read. The [Stage D draft](research/direct-capture-qualification-proposal.md) remains unregistered.
+  - **liveData requirement.** Develop a bounded V3-only alternative: research on exposed seasons only, aiming to raise the V3-native fallback above the 97% coverage floor (it is about 86–87% today) through event semantics, substitution information, box reconciliation and permitted corroborating feeds. Pursued in parallel with waiting for Shufinskiy. It does not lower any limit.
+  - **V3-derived shot detail.** Development and validation of the V3 → shot-detail mapping are approved, on exposed seasons.
+  - **Bill Mill raw mirror.** Not yet approved as a source. Investigate permitted use and the shared-lineage limits (C1 is built from the same bundles) before approval.
+  - **Universal 48-hour finality requirement.** Not adopted. Measure actual revision behavior first. A prospective forecast may use the data version available at prediction time if that version passes its registered quality requirements and is stored immutably; later corrections create new revisions and never rewrite earlier forecasts (consistent with ADR-0040 and ADR-0041). Three tiers are distinguished:
+    - preliminary, versioned data: potential next-day forecasting, after separate validation;
+    - independently reconciled data: higher-confidence model updates;
+    - finalized historical data: training and research archives.
+    A safe next-day admission path is to be investigated and registered. Existing source gates are not relaxed silently.
+  - **Metadata-only latency monitoring.** Approved (dataset names, update times, sizes and digests only; no values from unexposed seasons).
+  - **Weekly tracking mirror captures** (#216 §6) and **weekly birthdate/roster mirror captures** (#217): approved subject to permitted private research use.
+  - **Prospective roster census.** Prioritized, from permitted sources only.
+  - **Tracking experiments.** The retrospective tracking experiment (#221) is approved. The commit-dated tracking sensitivity is approved with retrospective labeling.
+  - **Additional rebounding and speed/distance tracking.** Audit after higher-priority work.
+- **Unchanged:** ADR-0033, ADR-0044 and ADR-0047, all registered protocols and every failed verdict; the 97% coverage floor and R1–R8 limits; the #42 holdout and the #44 shadow protocol.
+- **Follow-up issues:** #253 (V3-only failure diagnosis), #254 (V3-derived shot detail), #255 (revision measurement, next-day admission, latency monitor, Bill Mill permitted use), #256 (weekly mirror captures and roster census), #257 (rebounding and speed/distance audit).
+- **Links:** [#214](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/214), [#216](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/216), [#217](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/217), [#219](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/219), [feasibility](research/direct-capture-feasibility.md), [tracking audit](research/defensive-tracking-refresh-audit.md), [age and roster inputs](research/player-age-roster-inputs.md), ADR-0040, ADR-0041, ADR-0047
