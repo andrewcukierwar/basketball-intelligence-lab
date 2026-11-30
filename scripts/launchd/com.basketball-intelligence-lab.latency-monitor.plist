@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  #255 metadata-only latency monitor. TEMPLATE: scripts/install_latency_monitor.sh renders the
+  __PLACEHOLDERS__ into the runtime folder. It does not install or load this job; the lead does
+  that after review (see docs/research/possession-revision-behavior.md, "Monitor schedule").
+
+  Schedule: every hour at minute 35 local time. The #55 availability job runs at minute 05,
+  09:05-22:05 local, so the two never start together. One run makes 12 metadata requests.
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.latency-monitor</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONDONTWRITEBYTECODE</key>
+		<string>1</string>
+		<key>PYTHONPATH</key>
+		<string>__RUNTIME__/runtime/src</string>
+	</dict>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__PYTHON__</string>
+		<string>-B</string>
+		<string>-m</string>
+		<string>bil.latency_monitor</string>
+		<string>__RUNTIME__/data</string>
+		<string>capture</string>
+		<string>--until</string>
+		<string>__UNTIL__</string>
+	</array>
+	<key>StandardErrorPath</key>
+	<string>__RUNTIME__/capture.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>__RUNTIME__/capture.stdout.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Minute</key>
+		<integer>35</integer>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>__RUNTIME__/runtime</string>
+</dict>
+</plist>
