@@ -61,3 +61,10 @@ Implement the capture command, roster census and cadence proposal approved in AD
 3. After approval, run `scripts/install_mirror_capture_launchd.sh --store <store> --install`.
 4. Add the cadence decision to `docs/DECISIONS.md` once ADR-0048 has merged.
 5. #221 consumers use the first-capture-contains-game revision rule from the #216 audit.
+
+## Review round 2 (lead session)
+
+- N-B1 (blocker): `roster_from_census` removed the destination teams of an unknown player's events even when those events were not yet available or effective at the origin, so future transactions could change an as-of result. That loop now applies the same `available_at`/`effective_at <= origin` filter as the classification loop, with a regression test that fails without the fix.
+- NB2: rendered plists no longer pin the install-time season unless `--season-end-year` is passed, so the capture CLI's date-based rollover applies.
+- Deferred: NB1 (supersession compares each blocked event alone rather than the player's latest known event at or before `updated_at`), NB3 (receipt names changed format; ordering is unaffected).
+

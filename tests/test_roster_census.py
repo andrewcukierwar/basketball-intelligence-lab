@@ -335,3 +335,20 @@ def test_snapshot_type_matches_the_170_contract(tmp_path: Path) -> None:
         tmp_path, root, roster_bytes(tmp_path), RETRIEVED, "2026-11-30T16:00:00Z"
     )
     assert isinstance(build_roster_census(root, capture).snapshot, RosterSnapshot)
+
+
+def test_events_unknown_at_the_origin_do_not_shape_the_roster(tmp_path: Path) -> None:
+    root = tmp_path / "store"
+    extra = [(TEAMS[0], 7, "Madonna")]  # census-unknown player
+    capture = capture_roster(
+        tmp_path, root, roster_bytes(tmp_path, extra), RETRIEVED, "2026-11-30T16:00:00Z"
+    )
+    census = build_roster_census(root, capture)
+    origin = datetime(2026, 12, 2, 19, 0, tzinfo=EASTERN)
+    baseline = roster_from_census(census, make_build(), origin).roster.teams
+    later = replace(
+        block(7, "2026-12-05", "Last7, First7", str(TEAMS[4])),
+        available_at=datetime(2026, 12, 6, 12, 0, tzinfo=UTC),
+    )
+    assert roster_from_census(census, make_build(later), origin).roster.teams == baseline
+    assert str(TEAMS[4]) in baseline

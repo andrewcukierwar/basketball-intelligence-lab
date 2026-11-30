@@ -36,11 +36,14 @@ case "$store" in /*) ;; *) echo "--store must be an absolute path" >&2; exit 64 
 [ -x "$python" ] || { echo "python not executable: $python" >&2; exit 66; }
 "$python" -c "import duckdb" 2>/dev/null || { echo "python lacks duckdb: $python" >&2; exit 66; }
 
-if [ -z "$season" ]; then
-  year="$(date +%Y)"; month="$(date +%m)"
-  if [ "$((10#$month))" -ge 10 ]; then season=$((year + 1)); else season=$year; fi
+# Without an explicit --season-end-year the plists omit the flag, so the capture CLI derives
+# the season from the run date (October rollover) instead of pinning the install-time season.
+if [ -n "$season" ]; then
+  case "$season" in [0-9][0-9][0-9][0-9]) ;; *) echo "bad --season-end-year: $season" >&2; exit 64 ;; esac
+  season_filter=(-e "s|@SEASON@|$season|g")
+else
+  season_filter=(-e '/<string>--season-end-year<\/string>/d' -e '/@SEASON@/d')
 fi
-case "$season" in [0-9][0-9][0-9][0-9]) ;; *) echo "bad --season-end-year: $season" >&2; exit 64 ;; esac
 
 labels=(mirror-roster mirror-tracking)
 runtime="$support/runtime"
@@ -57,7 +60,7 @@ for name in "${labels[@]}"; do
       -e "s|@STORE@|$store|g" \
       -e "s|@RUNTIME@|$runtime|g" \
       -e "s|@HOME_RUNTIME@|$support|g" \
-      -e "s|@SEASON@|$season|g" \
+      "${season_filter[@]}" \
       "$here/launchd/com.basketball-intelligence-lab.$name.plist.in" > "$out"
   plutil -lint "$out" >/dev/null
   echo "rendered: $out"

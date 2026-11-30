@@ -284,6 +284,9 @@ def roster_from_census(
                 mark(event)
     for player in unknown:
         for event, _ in pairs:
+            # Only events known and effective by the origin may shape the as-of output.
+            if _utc(event.available_at) > origin_utc or _utc(event.effective_at) > origin_utc:
+                continue
             if event.player_id == player and event.destination:
                 teams_out.add(event.destination)
         if player in members:

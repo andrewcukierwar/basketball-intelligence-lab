@@ -139,7 +139,7 @@ The mirror refreshes **at most once per day**. Daily refresh is **observed for h
 | Roster census | `com.basketball-intelligence-lab.mirror-roster` | **weekly, Monday 15:35** (the ADR-0048 approval) | `--groups roster` | 2 |
 | Tracking and Shufinskiy tree | `com.basketball-intelligence-lab.mirror-tracking` | **weekly, Monday 15:50** | `--groups tracking,shufinskiy` | 8 |
 
-Both plists pass `--season-end-year` explicitly (the install script derives it from the date, October rollover) and must be reinstalled at each season change.
+By default the rendered plists omit `--season-end-year`, so each run derives the season from its own date (October rollover) and no reinstall is needed at a season change. Passing `--season-end-year` to the install script pins it explicitly.
 
 **Options needing a maintainer decision (not in the plists):**
 
