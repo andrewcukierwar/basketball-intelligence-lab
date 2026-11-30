@@ -111,7 +111,7 @@ def checked_logs(raw: Path, season: int) -> tuple[list[Appearance], dict[str, An
 
 
 def checked_log_snapshot(
-    directory: Path, season: int, digest: str
+    directory: Path, season: int, digest: str, *, before: date | None = None
 ) -> tuple[list[Appearance], dict[str, Any]]:
     """Verify a caller-registered historical box snapshot and load its appearances."""
     record = read_json(checked_file(directory / "snapshot.json", digest))
@@ -123,8 +123,10 @@ def checked_log_snapshot(
         if path.stat().st_size != assets[name]["size_bytes"]:
             raise ValueError("box log snapshot size mismatch")
     with duckdb.connect() as connection:
-        rows, profile = load_appearances(connection, directory, season_start_year=season)
-    if not rows or any(row.game_date >= DATA_END for row in rows):
+        rows, profile = load_appearances(
+            connection, directory, season_start_year=season, before=before
+        )
+    if (before is None and not rows) or any(row.game_date >= DATA_END for row in rows):
         raise ValueError("box log rows fall outside the registered dates")
     return rows, {
         "snapshot": directory.name,
