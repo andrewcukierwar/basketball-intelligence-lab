@@ -5,3 +5,5 @@
 - Verification: `PYTHONPATH=src .venv/bin/pytest -q tests/test_rapm_final_history_inner_score.py tests/test_rapm_final_history_selection.py` (7 passed); Ruff and mypy passed for the adapter/tests.
 - No real archive values, fits, GitHub mutations, or pushes were performed.
 - Commit: see branch `codex/issue-231-inner-score`.
+
+Extended the synthetic verification through two generated Parquet seasons, all eight pinned forecasts, the actual exact-key SQL outcome join, and deterministic selection output. Corrupting the last prediction file now verifies that no block's outcome query runs. All three scorer tests passed.
