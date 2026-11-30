@@ -40,6 +40,8 @@ Core R1 milestones (M0–M7) are complete with a frozen box-only Expected Impact
 - [2022–23 possession pilot](docs/data-pilot.md)
 - [Synthetic offensive/defensive RAPM](docs/research/rapm-synthetic.md)
 - [M2 RAPM baseline report and gate assessment](docs/research/rapm-m2-report.md)
+- [EPM fidelity gap audit, R1++ readiness gate and result index (#213)](docs/research/epm-fidelity-audit-and-readiness.md)
+- [Permitted EPM benchmark inventory and matched contract (#225)](docs/research/epm-benchmark-inventory.md)
 - [R1 box-only confirmatory report (2025–26)](docs/research/r1-report.md)
 - [External EPM agreement diagnostic (2021–25)](docs/research/epm-agreement.md)
 - [Refresh cadence results (#129)](docs/research/refresh-cadence.md)
