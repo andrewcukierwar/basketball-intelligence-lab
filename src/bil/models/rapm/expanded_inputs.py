@@ -95,7 +95,12 @@ def _verify_played_dates(raw: NDArray[Any], label: str, cutoff: np.datetime64 = 
 
 
 def _load_registered_season(
-    data_root: Path, temp: Path, record: dict[str, Any], *, include_model_points: bool = True
+    data_root: Path,
+    temp: Path,
+    record: dict[str, Any],
+    *,
+    include_model_points: bool = True,
+    include_game_revision: bool = False,
 ) -> SeasonLoad:
     season = record["year"]
     pin = SeasonPin(
@@ -131,6 +136,7 @@ def _load_registered_season(
         temp,
         {season: pin},
         include_stream_revision=True,
+        include_game_revision=include_game_revision,
         include_model_points=include_model_points,
     )
     _verify_played_dates(

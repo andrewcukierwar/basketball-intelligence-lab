@@ -388,3 +388,11 @@ Do not overwrite negative or unexpected results. New experiments should be appen
 - **Registration.** [#40 protocol](research/epm-agreement-protocol.md), committed at `12a225d` before any EPM value was read. EPM comes from four pinned Internet Archive captures of the free dunksandthrees.com page and is used with written permission, non-commercial only. [Results](research/epm-agreement.md)
 - **Finding.** Across 1,867 player-seasons, pooled Pearson r is 0.862 on offense, 0.699 on defense and 0.825 on total. EI agrees with EPM more than its SPM prior alone does on every side; the defense gain is +0.218 r [+0.172, +0.265]. EI totals sit +0.75 above EPM on average.
 - **Boundary.** This is a diagnostic only: agreement is not predictive validity, and nothing was tuned or selected. Season scope differs except in 2024–25, where both are expected ratings.
+
+### EXP-0026 — Career-decayed final RAPM against W2
+
+The registered November 30, 2026 comparison fit and scored 2023–24 and 2024–25, using 2021–22 and 2022–23 for selection. CAREER-H365 improved pooled regular-season possession MSE versus W2 by 1.435, with paired 95% intervals below zero. Its improvement over the five-year decay fit at the same penalties was 0.050, below the 1.0 requirement and with both intervals including zero. The strict regular-season game and disjoint player guardrails passed. Retain W2. [Full results and artifact pins](research/final-rapm-history-results.md)
+
+### EXP-0027 — Home-court, score and time controls in fixed-W2 final RAPM
+
+The November 30, 2026 trial compared the incumbent rolling offset with no context, a frozen offset, and jointly estimated controls on the same 2023–25 keys. Rolling improved pooled regular-season possession MSE by 33.817 versus no context and by 4.773 on competitive action possessions. Joint fitting changed MSE by +0.063 versus rolling and worsened the disjoint centered K0 player diagnostic. Retain the rolling offset. [Full results and receipt pins](research/final-rapm-context-results.md)

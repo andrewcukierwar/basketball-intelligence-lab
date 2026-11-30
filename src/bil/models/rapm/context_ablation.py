@@ -113,7 +113,7 @@ SELECT m.game_id, m.offense_team_id, m.season_type, m.offense_player_ids, m.defe
        m.offense_team_id = g.home_team_id AS offense_home, g.neutral_site,
        coalesce(c.home_points, 0) AS home_before, coalesce(c.away_points, 0) AS away_before,
        coalesce(c.elapsed_ms, 0) AS elapsed_before_ms, c.seq AS prior_seq,
-       m.stream_revision, m.possession_seq
+       m.stream_revision, m.possession_seq, m.game_revision
 FROM model_row m
 JOIN game g ON g.game_id = m.game_id AND g.revision = m.game_revision
 ASOF LEFT JOIN cum c ON c.game_id = m.game_id AND c.stream_revision = m.stream_revision
