@@ -24,7 +24,7 @@ from bil.models.rapm.final_history_game_replay import (
     read_game_plan,
 )
 from bil.models.rapm.final_history_inner_score import _pinned_bytes
-from bil.models.rapm.final_history_outer_score import FrozenOuter, verified_outer
+from bil.models.rapm.final_history_outer_score import ArchiveVerifier, FrozenOuter, verified_outer
 from bil.models.spm_build import checked_file
 from bil.models.team_outcomes import (
     Game,
@@ -83,7 +83,10 @@ def _snapshots(block: FrozenOuter) -> dict[str, Snapshot]:
 
 
 def _score(
-    games: Sequence[Game], forecasts: Mapping[str, tuple[FloatArray, FloatArray]], career: str
+    games: Sequence[Game],
+    forecasts: Mapping[str, tuple[FloatArray, FloatArray]],
+    candidate: str,
+    reference: str = "W2-fixed",
 ) -> dict[str, Any]:
     margin = np.asarray([game.margin for game in games], dtype=np.float64)
     if not np.isfinite(margin).all() or np.any(margin == 0):
@@ -103,12 +106,14 @@ def _score(
             clusters = {"game": np.flatnonzero(keep), "week": week[keep]}
             result[str(season) if season is not None else "pooled"] = {
                 "arms": {arm: metrics(actual, *prediction) for arm, prediction in models.items()},
-                "pairs_vs_W2_fixed": {
-                    arm: paired(actual, prediction, models["W2-fixed"], clusters)
+                f"pairs_vs_{reference.replace('-', '_')}": {
+                    arm: paired(actual, prediction, models[reference], clusters)
                     for arm, prediction in models.items()
-                    if arm != "W2-fixed"
+                    if arm != reference
                 },
-                "career_vs_team": paired(actual, models[career], models["team_rating"], clusters),
+                ("career_vs_team" if reference == "W2-fixed" else "candidate_vs_team"): paired(
+                    actual, models[candidate], models["team_rating"], clusters
+                ),
             }
         output[label] = result
     return output
@@ -122,6 +127,11 @@ def score_games(
     player_report: Path,
     player_pin: str,
     output: Path,
+    *,
+    verify_archive: ArchiveVerifier = verified_outer,
+    reference: str = "W2-fixed",
+    candidate: str | None = None,
+    max_seconds: float = MAX_SECONDS,
 ) -> str:
     frozen_path = output.with_name("game-forecasts.json")
     if output.exists() or frozen_path.exists():
@@ -131,13 +141,14 @@ def score_games(
     if player["fit_index_sha256"] != index_pin:
         raise ValueError("player report belongs to a different outer run")
     with TemporaryDirectory(prefix="bil-final-history-game-score-") as temp:
-        source, blocks, index, scorer = verified_outer(
+        source, blocks, index, scorer = verify_archive(
             data, directory, index_pin, fit_commit, Path(temp)
         )
+        name = candidate if candidate is not None else str(index["career"])
         budget = player["budget"]
         if (
             budget["fits_used"] != index["budget"]["fits_used"] + 2
-            or not index["budget"]["seconds_used"] <= budget["seconds_used"] < MAX_SECONDS
+            or not index["budget"]["seconds_used"] <= budget["seconds_used"] < max_seconds
         ):
             raise ValueError("invalid cumulative resource receipt for game scoring")
         unavailable: str | None
@@ -157,7 +168,7 @@ def score_games(
     raw: dict[str, list[float]] = defaultdict(list)
     forecast_games = []
     for (season, day), games in sorted(by_day.items()):
-        if budget["seconds_used"] + perf_counter() - started >= MAX_SECONDS:
+        if budget["seconds_used"] + perf_counter() - started >= max_seconds:
             raise RuntimeError("game scoring exhausted the registered time limit")
         box, history = _project_earlier_inputs(folders, season, day)
         if any(game.day >= day for game in history):
@@ -233,7 +244,7 @@ def score_games(
         label: {arm: (np.array(m), np.array(p)) for arm, (m, p) in values.items()}
         for label, values in restored["arms"].items()
     }
-    if budget["seconds_used"] + perf_counter() - started >= MAX_SECONDS:
+    if budget["seconds_used"] + perf_counter() - started >= max_seconds:
         raise RuntimeError("game forecasts exhausted the budget before opening official outcomes")
     official = {
         game.game_id: game
@@ -259,15 +270,15 @@ def score_games(
             raise ValueError("official game metadata differs from the frozen target key")
         observed.append(matched)
     result = {
-        "descriptive": _score(observed, forecasts["descriptive"], index["career"]),
+        "descriptive": _score(observed, forecasts["descriptive"], name, reference),
         "strict": (
-            _score([g for g in observed if g.season == 2024], forecasts["strict"], index["career"])
+            _score([g for g in observed if g.season == 2024], forecasts["strict"], name, reference)
             if "strict" in forecasts
             else None
         ),
     }
     seconds = budget["seconds_used"] + perf_counter() - started
-    if seconds >= MAX_SECONDS:
+    if seconds >= max_seconds:
         raise RuntimeError("game scoring exhausted the registered time limit")
     write_json(
         output,
@@ -277,7 +288,11 @@ def score_games(
             "player_sha256": player_pin,
             "game_forecasts_sha256": forecasts_pin,
             "strict_calibration_sha256": STRICT_CALIBRATION,
-            "career": index["career"],
+            **(
+                {"career": name}
+                if "career" in index
+                else {"candidate": name, "reference": reference}
+            ),
             "strict_unavailable": unavailable,
             "results": result,
             "budget": {**budget, "seconds_used": seconds},

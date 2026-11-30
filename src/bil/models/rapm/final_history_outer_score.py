@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -38,6 +38,12 @@ class FrozenOuter:
     predictions: dict[str, dict[str, NDArray[np.float64]]]
     directory: Path
     primary: dict[str, Any]
+
+
+ArchiveVerifier = Callable[
+    [Path, Path, str, str, Path],
+    tuple[HistorySource, list[FrozenOuter], dict[str, Any], dict[str, Any]],
+]
 
 
 def _open_forecasts(

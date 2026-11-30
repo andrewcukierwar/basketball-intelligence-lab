@@ -19,7 +19,7 @@ from bil.models.rapm.baseline import _peak_memory_mib
 from bil.models.rapm.final_history_forecast import MAX_RSS_MIB, MAX_SECONDS
 from bil.models.rapm.final_history_inner_score import _pinned_bytes, _scored_points
 from bil.models.rapm.final_history_inputs import _forecast
-from bil.models.rapm.final_history_outer_score import FrozenOuter, verified_outer
+from bil.models.rapm.final_history_outer_score import ArchiveVerifier, FrozenOuter, verified_outer
 from bil.models.rapm.final_history_run import MAX_FITS
 from bil.models.rapm.multiseason import assemble, build_matrix
 from bil.models.rapm.targets import fit_joint
@@ -81,6 +81,7 @@ def _summarize(
     ids: NDArray[np.int64],
     centered: Mapping[str, NDArray[np.float64]],
     raw: Mapping[str, NDArray[np.float64]],
+    reference: str = "W2-fixed",
 ) -> dict[str, Any]:
     return {
         "player_seasons": ids.size,
@@ -97,10 +98,10 @@ def _summarize(
             }
             for arm, error in centered.items()
         },
-        "pairs_vs_W2_fixed": {
-            arm: _player_intervals(ids, error, centered["W2-fixed"])
+        f"pairs_vs_{reference.replace('-', '_')}": {
+            arm: _player_intervals(ids, error, centered[reference])
             for arm, error in centered.items()
-            if arm != "W2-fixed"
+            if arm != reference
         },
     }
 
@@ -113,6 +114,11 @@ def score_players(
     possession_report: Path,
     possession_pin: str,
     output: Path,
+    *,
+    verify_archive: ArchiveVerifier = verified_outer,
+    reference: str = "W2-fixed",
+    max_fits: int = MAX_FITS,
+    max_seconds: float = MAX_SECONDS,
 ) -> str:
     """Use the previously scored possession budget and the exact frozen opening forecast archive."""
     if output.exists():
@@ -127,17 +133,17 @@ def score_players(
     raw_by_year = []
     errors_by_year = []
     with TemporaryDirectory(prefix="bil-final-history-players-") as temp:
-        source, blocks, index, scorer = verified_outer(
+        source, blocks, index, scorer = verify_archive(
             data, directory, index_pin, fit_commit, Path(temp)
         )
         if (
             budget["fits_used"] != index["budget"]["fits_used"]
-            or budget["fits_used"] + 2 > MAX_FITS
-            or not index["budget"]["seconds_used"] <= budget["seconds_used"] < MAX_SECONDS
+            or budget["fits_used"] + 2 > max_fits
+            or not index["budget"]["seconds_used"] <= budget["seconds_used"] < max_seconds
         ):
             raise RuntimeError("insufficient registered budget for both K0 solves")
         for block in (b for b in blocks if b.origin.endswith("-R1")):
-            if budget["seconds_used"] + perf_counter() - started >= MAX_SECONDS:
+            if budget["seconds_used"] + perf_counter() - started >= max_seconds:
                 raise RuntimeError("player scoring exhausted the registered time budget")
             view = _forecast(
                 source._project(block.view.season, matched=True), block.cutoff, None, "regular"
@@ -171,7 +177,7 @@ def score_players(
                 arm: _with_total(error - error.mean(axis=0)) for arm, error in scores.items()
             }
             summaries[str(view.season)] = {
-                **_summarize(players, centered, raw),
+                **_summarize(players, centered, raw, reference),
                 "model_row_sha256": digest,
                 "regular_possessions": points.size,
                 "solver": k0.info,
@@ -184,9 +190,10 @@ def score_players(
         np.concatenate(ids_by_year),
         {arm: np.concatenate([season[arm] for season in errors_by_year]) for arm in arms},
         {arm: np.concatenate([season[arm] for season in raw_by_year]) for arm in arms},
+        reference,
     )
     seconds = budget["seconds_used"] + perf_counter() - started
-    if seconds >= MAX_SECONDS:
+    if seconds >= max_seconds:
         raise RuntimeError("player scoring exhausted the registered time budget")
     write_json(
         output,
@@ -194,7 +201,7 @@ def score_players(
             "scorer_protocol": scorer,
             "fit_index_sha256": index_pin,
             "possession_sha256": possession_pin,
-            "career": index["career"],
+            **({"career": index["career"]} if "career" in index else {"reference": reference}),
             "seasons": summaries,
             "pooled": pooled,
             "budget": {
