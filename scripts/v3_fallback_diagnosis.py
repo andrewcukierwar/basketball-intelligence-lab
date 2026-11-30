@@ -69,7 +69,7 @@ decide the material jump balls. No rule reads it.
     python scripts/v3_fallback_diagnosis.py compare BUILD_A BUILD_B OUT_JSON
     python scripts/v3_fallback_diagnosis.py simulate SNAPSHOT OUT --trial {0,1} [--conditional-v3]
     python scripts/v3_fallback_diagnosis.py trials SIMULATED TRIAL0 TRIAL1 LIVEDATA_BUILD OUT_JSON
-    python scripts/v3_fallback_diagnosis.py bentes RUN_DIR SEASON PBP_REGULAR PBP_PLAYOFFS OUT_JSON
+    python scripts/v3_fallback_diagnosis.py bentes RUN_DIR SEASON SNAPSHOT PBP_REGULAR PBP_PLAYOFFS OUT_JSON
     python scripts/v3_fallback_diagnosis.py report RUN_DIR OUT_JSON
 
 ``build`` and ``simulate`` take ``--code-commit SHA`` to record the commit in each manifest.
@@ -796,6 +796,7 @@ def with_repairs(repairs: Mapping[str, Repairs]) -> Iterator[None]:
 
     def recorded(path: Path) -> dict[str, list[Action]]:
         loaded = load(path)
+        game_of.clear()
         game_of.update({id(actions): game_id for game_id, actions in loaded.items()})
         return loaded
 
@@ -829,7 +830,10 @@ def with_repairs(repairs: Mapping[str, Repairs]) -> Iterator[None]:
         if game_id not in repairs:
             raise RuntimeError(f"no precomputed repairs for game {game_id}")
         current[0] = repairs[game_id]
-        return live_from_v3(_prepared(actions, current[0]), forms, roster, blank_jumps)
+        try:
+            return live_from_v3(_prepared(actions, current[0]), forms, roster, blank_jumps)
+        finally:
+            current[0] = Repairs()
 
     with (
         mock.patch.object(pilot_v3_r4, "v3_actions", recorded),
@@ -1343,9 +1347,13 @@ def weakening_candidates(
 def open_jump_games(run: Path, season: str, games: Iterable[str]) -> dict[str, dict[str, Any]]:
     """Per season type: what the open jump balls of ``games`` change between the two trials.
 
-    A trial-0 possession is *affected* when trial 1 has no possession starting at the same
-    event with the same end and offense: the possessions an accepted game would have to mark
-    unresolved. Stints are compared the same way, by their starting event and lineups.
+    Trials are compared symmetrically via ``FULL OUTER JOIN`` on ``(game_id, start_seq)`` across
+    all possession content columns (``period``, ``end_seq``, ``offense_team_id``,
+    ``defense_team_id``, ``end_reason``, ``status``). A row is *affected* when it exists in only
+    one trial or differs on any compared column. Identical rows that already have
+    ``status = 'unresolved'`` are counted separately as ``existing_unresolved``. Stints are
+    compared symmetrically over ``period``, ``end_seq``, ``start_elapsed_ms``,
+    ``end_elapsed_ms``, ``home_lineup_id`` and ``away_lineup_id``.
     """
     import duckdb
 
@@ -1356,26 +1364,50 @@ def open_jump_games(run: Path, season: str, games: Iterable[str]) -> dict[str, d
         return out
     with duckdb.connect() as connection:
         rows = connection.execute(
-            """WITH a AS (SELECT game_id, start_seq, end_seq, offense_team_id
+            """WITH a AS (SELECT game_id, period, start_seq, end_seq, offense_team_id,
+                                 defense_team_id, end_reason, status
                           FROM read_parquet(?) WHERE game_id IN (SELECT unnest(?::VARCHAR[]))),
-                    b AS (SELECT game_id, start_seq, end_seq, offense_team_id
+                    b AS (SELECT game_id, period, start_seq, end_seq, offense_team_id,
+                                 defense_team_id, end_reason, status
                           FROM read_parquet(?) WHERE game_id IN (SELECT unnest(?::VARCHAR[]))),
-                    p AS (SELECT a.game_id, count(*) AS possessions,
-                                 count(*) FILTER (WHERE b.start_seq IS NULL
-                                     OR a.end_seq IS DISTINCT FROM b.end_seq
-                                     OR a.offense_team_id IS DISTINCT FROM b.offense_team_id)
-                                     AS affected
-                          FROM a LEFT JOIN b USING (game_id, start_seq) GROUP BY 1),
-                    s0 AS (SELECT game_id, start_seq, home_lineup_id, away_lineup_id
+                    pj AS (SELECT coalesce(a.game_id, b.game_id) AS game_id,
+                                  (a.start_seq IS NULL OR b.start_seq IS NULL
+                                      OR a.period IS DISTINCT FROM b.period
+                                      OR a.end_seq IS DISTINCT FROM b.end_seq
+                                      OR a.offense_team_id IS DISTINCT FROM b.offense_team_id
+                                      OR a.defense_team_id IS DISTINCT FROM b.defense_team_id
+                                      OR a.end_reason IS DISTINCT FROM b.end_reason
+                                      OR a.status IS DISTINCT FROM b.status) AS diff,
+                                  (a.status = 'unresolved' AND b.status = 'unresolved')
+                                      AS both_unresolved
+                           FROM a FULL OUTER JOIN b
+                             ON a.game_id = b.game_id AND a.start_seq = b.start_seq),
+                    p AS (SELECT game_id, count(*) AS possessions,
+                                 count(*) FILTER (WHERE diff) AS affected,
+                                 count(*) FILTER (WHERE NOT diff AND both_unresolved)
+                                     AS existing_unresolved
+                          FROM pj GROUP BY 1),
+                    s0 AS (SELECT game_id, period, start_seq, end_seq, start_elapsed_ms,
+                                  end_elapsed_ms, home_lineup_id, away_lineup_id
                            FROM read_parquet(?) WHERE game_id IN (SELECT unnest(?::VARCHAR[]))),
-                    s1 AS (SELECT game_id, start_seq, home_lineup_id, away_lineup_id
+                    s1 AS (SELECT game_id, period, start_seq, end_seq, start_elapsed_ms,
+                                  end_elapsed_ms, home_lineup_id, away_lineup_id
                            FROM read_parquet(?) WHERE game_id IN (SELECT unnest(?::VARCHAR[]))),
-                    s AS (SELECT s0.game_id, count(*) FILTER (WHERE s1.start_seq IS NULL
+                    s AS (SELECT coalesce(s0.game_id, s1.game_id) AS game_id,
+                                 count(*) FILTER (WHERE s0.start_seq IS NULL
+                                     OR s1.start_seq IS NULL
+                                     OR s0.period IS DISTINCT FROM s1.period
+                                     OR s0.end_seq IS DISTINCT FROM s1.end_seq
+                                     OR s0.start_elapsed_ms IS DISTINCT FROM s1.start_elapsed_ms
+                                     OR s0.end_elapsed_ms IS DISTINCT FROM s1.end_elapsed_ms
                                      OR s0.home_lineup_id IS DISTINCT FROM s1.home_lineup_id
                                      OR s0.away_lineup_id IS DISTINCT FROM s1.away_lineup_id)
                                      AS stints
-                          FROM s0 LEFT JOIN s1 USING (game_id, start_seq) GROUP BY 1)
-               SELECT r.season_type, p.game_id, p.possessions, p.affected, coalesce(s.stints, 0)
+                          FROM s0 FULL OUTER JOIN s1
+                            ON s0.game_id = s1.game_id AND s0.start_seq = s1.start_seq
+                          GROUP BY 1)
+               SELECT r.season_type, p.game_id, p.possessions, p.affected,
+                      p.existing_unresolved, coalesce(s.stints, 0)
                FROM p JOIN read_parquet(?) r USING (game_id) LEFT JOIN s USING (game_id)
                ORDER BY 1, 2""",
             [
@@ -1390,16 +1422,23 @@ def open_jump_games(run: Path, season: str, games: Iterable[str]) -> dict[str, d
                 str(first / "game_review.parquet"),
             ],
         ).fetchall()
-    for kind, game, possessions, affected, stints in rows:
+    for kind, game, possessions, affected, existing_unresolved, stints in rows:
         stage = out.setdefault(
             kind,
-            {"games": 0, "possessions": 0, "affected_possessions": 0, "stints_differ": 0},
+            {
+                "games": 0,
+                "possessions": 0,
+                "affected_possessions": 0,
+                "existing_unresolved": 0,
+                "stints_differ": 0,
+            },
         )
         stage["games"] += 1
         stage["possessions"] += possessions
         stage["affected_possessions"] += affected
+        stage["existing_unresolved"] += existing_unresolved
         stage["stints_differ"] += stints
-        stage.setdefault("by_game", {})[game] = [possessions, affected]
+        stage.setdefault("by_game", {})[game] = [possessions, affected, existing_unresolved]
     return out
 
 
@@ -1411,14 +1450,20 @@ def mark_unresolved(
 ) -> dict[str, Any]:
     """The option of accepting open-jump games with their affected possessions unresolved.
 
-    ``all``: every material game (immaterial games affect no possession). ``needed``: the fewest
-    material games, those with the fewest affected possessions, that reach the floor.
+    Includes both newly affected possessions and untouched pre-existing ``unresolved``
+    possessions in added immaterial and material games. ``all``: every material game.
+    ``needed``: the fewest material games, those contributing the fewest unresolved
+    possessions (affected + pre-existing), that reach the floor.
     """
-    bad = simulated.get("unresolved", 0)
+    bad = simulated.get("unresolved", 0) + immaterial.get("existing_unresolved", 0)
     total = simulated.get("possessions", 0) + immaterial.get("possessions", 0)
     by_game = material.get("by_game", {})
     need = max(0, stage["floor_games"] - stage["rules_plus_immaterial"])
-    taken = sorted(by_game.items(), key=lambda kv: (kv[1][1], kv[0]))[:need]
+
+    def game_bad(entry: Sequence[int]) -> int:
+        return entry[1] + (entry[2] if len(entry) > 2 else 0)
+
+    taken = sorted(by_game.items(), key=lambda kv: (game_bad(kv[1]), kv[0]))[:need]
 
     def share(extra_bad: int, extra_total: int) -> float:
         whole = total + extra_total
@@ -1427,10 +1472,12 @@ def mark_unresolved(
     return {
         "accepted_all": stage["rules_plus_immaterial"] + len(by_game),
         "unresolved_share_all": share(
-            sum(a for _, a in by_game.values()), sum(p for p, _ in by_game.values())
+            sum(game_bad(v) for v in by_game.values()), sum(v[0] for v in by_game.values())
         ),
         "games_needed": need,
-        "unresolved_share_needed": share(sum(v[1] for _, v in taken), sum(v[0] for _, v in taken)),
+        "unresolved_share_needed": share(
+            sum(game_bad(v) for _, v in taken), sum(v[0] for _, v in taken)
+        ),
         "limit": 0.001,
     }
 
@@ -1606,9 +1653,9 @@ def bentes_on_material(
                 verdict = "no_reference" if agrees is None else "agree" if agrees else "disagree"
                 outcomes.append(f"{source}:{verdict}")
             per_slot.update(f"{kind}|{o}" for o in outcomes)
-            if all(o.endswith(":agree") for o in outcomes):
+            if outcomes and all(o.endswith(":agree") for o in outcomes):
                 per_game[f"{kind}|all_slots_agree_with_livedata"] += 1
-            elif all(":" in o for o in outcomes):
+            elif outcomes and all(":" in o for o in outcomes):
                 per_game[f"{kind}|decided_not_all_agree"] += 1
             else:
                 per_game[f"{kind}|not_decided"] += 1

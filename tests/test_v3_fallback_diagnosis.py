@@ -658,15 +658,71 @@ def test_with_repairs_refuses_to_fall_back_silently(tmp_path: Path) -> None:
             pilot_v3_r4.live_from_v3(list(game), forms, ROSTER, blank_jumps=True)
 
 
+def test_open_jump_games_is_symmetric_and_tracks_status_and_existing_unresolved(
+    tmp_path: Path,
+) -> None:
+    import duckdb
+
+    t0, t1 = tmp_path / "2024-25-trial0", tmp_path / "2024-25-trial1"
+    t0.mkdir()
+    t1.mkdir()
+    with duckdb.connect() as conn:
+        for folder in (t0, t1):
+            conn.execute(
+                f"COPY (SELECT '{GAME_ID}' AS game_id, 'regular' AS season_type) "
+                f"TO '{folder / 'game_review.parquet'}' (FORMAT parquet)"
+            )
+            conn.execute(
+                "COPY (SELECT * FROM (VALUES "
+                f"('{GAME_ID}', 1, 1, 20, 0, 1000, 'h', 'a')"
+                ") t(game_id, period, start_seq, end_seq, start_elapsed_ms, end_elapsed_ms, "
+                "home_lineup_id, away_lineup_id)) "
+                f"TO '{folder / 'stint.parquet'}' (FORMAT parquet)"
+            )
+        # trial0 has 1 merged possession (1..10) + status-only diff (11..15) + pre-existing unresolved (16..20).
+        # trial1 splits (1..10) into (1..5) and (6..10), flips status on (11..15), keeps (16..20) unresolved.
+        conn.execute(
+            "COPY (SELECT * FROM (VALUES "
+            f"('{GAME_ID}', 1, 1, 10, {HOME}, {AWAY}, 'miss', 'accepted'), "
+            f"('{GAME_ID}', 1, 11, 15, {HOME}, {AWAY}, 'make', 'unresolved'), "
+            f"('{GAME_ID}', 1, 16, 20, {AWAY}, {HOME}, 'tov', 'unresolved')"
+            ") t(game_id, period, start_seq, end_seq, offense_team_id, defense_team_id, "
+            "end_reason, status)) "
+            f"TO '{t0 / 'possession.parquet'}' (FORMAT parquet)"
+        )
+        conn.execute(
+            "COPY (SELECT * FROM (VALUES "
+            f"('{GAME_ID}', 1, 1, 5, {HOME}, {AWAY}, 'tov', 'accepted'), "
+            f"('{GAME_ID}', 1, 6, 10, {AWAY}, {HOME}, 'miss', 'accepted'), "
+            f"('{GAME_ID}', 1, 11, 15, {HOME}, {AWAY}, 'make', 'accepted'), "
+            f"('{GAME_ID}', 1, 16, 20, {AWAY}, {HOME}, 'tov', 'unresolved')"
+            ") t(game_id, period, start_seq, end_seq, offense_team_id, defense_team_id, "
+            "end_reason, status)) "
+            f"TO '{t1 / 'possession.parquet'}' (FORMAT parquet)"
+        )
+    found = d.open_jump_games(tmp_path, "2024-25", [GAME_ID])["regular"]
+    # 4 joined rows: (1..10 vs 1..5) diff, (NULL vs 6..10) diff, (11..15 status flip) diff, (16..20) unchanged unresolved
+    assert found == {
+        "games": 1,
+        "possessions": 4,
+        "affected_possessions": 3,
+        "existing_unresolved": 1,
+        "stints_differ": 0,
+        "by_game": {GAME_ID: [4, 3, 1]},
+    }
+
+
 def test_mark_unresolved_option_takes_the_cheapest_material_games() -> None:
     stage = {"floor_games": 97, "rules_plus_immaterial": 95}
     simulated = {"possessions": 900, "unresolved": 0}
-    material = {"by_game": {"x": [50, 5], "y": [50, 1], "z": [100, 2]}}
-    found = d.mark_unresolved(stage, simulated, material, {"possessions": 0})
+    # y has 1 affected + 3 existing_unresolved = 4 total; x has 2 + 0 = 2; z has 2 + 1 = 3.
+    material = {"by_game": {"x": [50, 2, 0], "y": [50, 1, 3], "z": [100, 2, 1]}}
+    immaterial = {"possessions": 50, "existing_unresolved": 1}
+    found = d.mark_unresolved(stage, simulated, material, immaterial)
     assert found == {
         "accepted_all": 98,
-        "unresolved_share_all": round(8 / 1100, 6),
+        "unresolved_share_all": round((1 + 9) / 1150, 6),
         "games_needed": 2,
-        "unresolved_share_needed": round(3 / 1050, 6),  # y and z
+        "unresolved_share_needed": round((1 + 5) / 1100, 6),  # x (2) and z (3)
         "limit": 0.001,
     }

@@ -1,14 +1,14 @@
 # Agent run: diagnose the V3-native fallback rejections and bound a liveData-free route
 
 - **Date:** 2026-11-30
-- **Status:** Awaiting re-review (round 1 findings addressed)
+- **Status:** Independent review blockers fixed; awaiting focused re-review before PR merge
 - **Related issues:** #253 (follows #214, #191; ADR-0048)
-- **Branch / commit / PR:** `claude/issue-253-v3-fallback-diagnosis` on `2aaa3db`. Commits:
+- **Branch / commit / PR:** `claude/issue-253-v3-fallback-diagnosis` merged with `main` (`7cc6412`). Commits:
   - `b79bfe1`: diagnosis;
-  - `d4f80ec`: review fixes to the script and tests; run4 was built from it;
-  - a third commit: the note, handoff and final report aggregation.
-
-  Not pushed, no PR.
+  - `d4f80ec`: round-1 review fixes to the script and tests; `run4` was built from it;
+  - `45abca3`: round-1 note, handoff and report aggregation;
+  - `e0c33c9`: merge `main`;
+  - independent-review blocker fixes (`open_jump_games` symmetric diff + `existing_unresolved`, §4 minutes count, tests, regenerated `report` from `run4`).
 
 ## Objective and authorized scope
 
@@ -49,11 +49,11 @@
 
   Material games exceed every shortfall, so only a corroborating feed deciding them would flip the verdict.
 - **2025–26 playoffs pass at exactly 83 of 83 (Experimental).** That includes 0042500404, which the liveData build rejects. Six accepted games in all are rejected by the liveData build and inflate the ceiling.
-- **Mark-unresolved option (Experimental).** Material games differ only in possession ownership, 1–2 possessions each, with no stint differences. Marking those possessions unresolved keeps:
-  - 2023–24 playoffs within 0.1% (0.087%);
-  - 2024–25 regular within 0.1% (0.056%).
+- **Mark-unresolved option (Experimental).** Material games differ only in possession ownership, 1–4 possessions each (109 total plus 6 untouched pre-existing unresolved possessions), with no stint differences. Marking affected possessions unresolved keeps:
+  - 2023–24 playoffs within 0.1% when taking the 2 needed games (0.093%; accepting all 3 reaches 0.105%);
+  - 2024–25 regular within 0.1% (0.059%).
 
-  It breaks the limit in the 2024–25 playoffs (0.107%). So it flips two of the three short stages, not all three as the review expected. It is the accepted-game form of the rejected rule D2. It is excluded and named as a maintainer option.
+  It breaks the limit in the 2024–25 playoffs (0.120%). So it flips two of the three short stages, not all three as the review expected. It is the accepted-game form of the rejected rule D2. It is excluded and named as a maintainer option.
 - **Bentes (Experimental, 2023–25 only).** It names a recoverer for 1 of 29 open slots. Its offense label agrees with liveData on 16 of 29. Counting only agreeing decisions, two short stages still fail. As an input it would make R6 circular, so this is a maintainer decision. The 2025–26 Bentes files (evaluation directory) were not read.
 - **Development labelling (Original).**
   - The 99% bar was set after the rates were seen.

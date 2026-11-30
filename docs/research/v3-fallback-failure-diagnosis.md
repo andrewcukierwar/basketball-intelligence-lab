@@ -83,7 +83,7 @@ All rejected exposed games, regular season and playoffs combined (Experimental, 
 | --- | --- | ---: | ---: | ---: | ---: |
 | `v3_native_unresolved` | Substitution name not resolved | 88 | 43 | 95 | 226 |
 | `v3_native_unresolved` | Blank jump ball that D3 cannot assign | 36 | 64 | 53 | 153 |
-| `v3_native_unresolved` | Jump-ball recoverer name not resolved | 23 | 43 | 32 | 98 |
+| `v3_native_unresolved` | Jump-ball player name not resolved | 23 | 43 | 32 | 98 |
 | `v3_native_unresolved` | Jump ball and substitution | 7 | 5 | 9 | 21 |
 | `v3_native_unresolved` | Double-foul names not paired | 6 | 4 | 6 | 16 |
 | `v3_native_unresolved` | Double foul with jump ball or substitution | 1 | 0 | 3 | 4 |
@@ -205,18 +205,18 @@ Recovered games are those the frozen fallback rejects and the rule-supplied simu
 | **E2:** later non-lost-ball turnover gives the turnover's team | Material games fully filled: 2 (2023–24 regular), 4 (2024–25 regular), 9 (2025–26 regular). Of those, 2, 2 and 7 match liveData. | 98.3% overall agreement, below the 99% bar (Original). |
 | **E8 with E2** | 3/2, 10/3 and 16/1 games (regular/playoffs). Of those, 3/0, 2/0 and 8/0 match liveData. | E8 is worse than chance (44.8%, Experimental). E1 applies to no material game. |
 | **Bentes (C2) as adapter input** | All material games are decided mechanically | R6 compares the build with Bentes, so this makes R6 circular. That is a maintainer decision (Inferred). |
-| **Looser minutes tolerance** | 19 (2024–25 regular) | The liveData build rejects 16 of these too. It changes a check's limit (Inferred). |
+| **Looser minutes tolerance** | 19 (2024–25 regular) | The liveData build rejects all 19 of these too. It changes a check's limit (Inferred). |
 
 - **E2 and E8 together (Experimental).** They would reach the floor in every short stage (2024–25 regular 1,197; 2023–24 playoffs 80; 2024–25 playoffs 83). But only 2 of the 15 games they add in those stages match the liveData possessions.
 - **Marking the affected possessions unresolved (Experimental, `mark_unresolved_option`).**
-  - **How small the change is.** Material games differ only in possession ownership: no stint differs in any of them. The open jump ball affects 1–2 possessions per game: 71 over 52 material games, including 21 of 3,346 possessions in the 2024–25 regular season.
-  - **Projected unresolved share** if the fewest material games needed for the floor are accepted, choosing those with the fewest affected possessions:
+  - **How small the change is.** Material games differ only in possession ownership: no stint differs in any of them. Under a symmetric comparison across all possession fields, the open jump ball affects 1–4 possessions per game: 109 over 52 material games (plus 6 untouched pre-existing unresolved possessions), including 33 affected and 2 pre-existing unresolved out of 3,357 joined possession rows in the 2024–25 regular season.
+  - **Projected unresolved share** if the fewest material games needed for the floor are accepted, choosing those contributing the fewest unresolved possessions (affected plus pre-existing):
 
     | Stage | Projected share | Within 0.1%? |
     | --- | ---: | --- |
-    | 2023–24 playoffs | 0.087% | Yes, passes |
-    | 2024–25 regular | 0.056% | Yes, passes |
-    | 2024–25 playoffs | 0.107% | No, fails R2's unresolved limit |
+    | 2023–24 playoffs | 0.093% | Yes, passes (accepting all 3 material games gives 0.105%) |
+    | 2024–25 regular | 0.059% | Yes, passes |
+    | 2024–25 playoffs | 0.120% | No, fails R2's unresolved limit |
 
     In 2024–25 playoffs the base share is already 0.092%.
   - **So it flips two of the three short stages, not all three (Experimental).**
@@ -310,4 +310,4 @@ After the bounded rules and the immaterial games (Experimental):
   - **F2** is simulated by rewriting the action's `subType` before the frozen `live_from_v3` reads it.
 - **Trials fill all open slots in a game with one team (Experimental).** Only one material game has two open slots.
 - **Bentes measurement (Original).** The decision procedure is one plausible reading of Bentes's rows: its named recoverer, else its next offense label. A different reading could score differently. It would still be circular for R6.
-- **Single-model work.** Review so far is by the lead session, not a different model family.
+- **Independent review.** Reviewed by a fresh-context independent reviewer; the symmetric possession diff, pre-existing unresolved accounting, and §4 minutes-tolerance count were corrected and verified against `run4`.
