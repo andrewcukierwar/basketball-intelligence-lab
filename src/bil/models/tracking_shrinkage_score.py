@@ -254,30 +254,21 @@ def score_tracking_trial(
     with TemporaryDirectory(prefix="bil-tracking-score-") as temp:
         blocks = _verify(processed, run, index, Path(temp), calendar)
 
-    # Both opening and court forecasts for all four seasons are now hash and key verified.
-    truth = load_labels(target_dir / "evaluation_labels.csv", evaluation=True)[
-        reg[REFERENCE]["outer_seasons_use"]
-    ]
-    player = [_player_rows(block, truth) for block in blocks]
-    court: dict[str, dict[str, Any]] = {"regular": {}, "playoffs": {}}
+    # Recompute the archive anchor before constructing new scores or opening K0 labels.
+    # Its official outcomes are the same pinned rows that the new forecasts will score.
+    points_by_year = {}
     original_errors: list[Any] = []
     for block in blocks:
         view = block.view
         positions = np.empty(len(view.data["game_id"]))
-        for role in court:
+        for role in ("regular", "playoffs"):
             mask = view.data["season_type"] == role
             path = processed / view.pin.label / view.pin.row_set / "model_row.parquet"
             points, digest = _scored_points(path, _subset(view, mask), block.opening, None, role)
             if digest != index["folds"][str(block.season)]["model_row_sha256"]:
                 raise ValueError("scored model rows changed since the fit")
-            court[role][str(block.season)] = {
-                **{a: block.court[a][mask] for a in (*ARMS, "tracked")},
-                **{
-                    key: view.data[key][mask] for key in ("game_id", "game_date", "offense_team_id")
-                },
-                "y": points,
-            }
             positions[mask] = points
+        points_by_year[block.season] = positions
         with np.load(
             original / f"{REFERENCE}-{block.season}" / "court_predictions.npz", allow_pickle=False
         ) as archive:
@@ -290,6 +281,36 @@ def score_tracking_trial(
         original_mse, [old["context_full"], old["context_full_tracking"]], rtol=1e-9, atol=0
     ):
         raise ValueError("archived #38 pooled possession anchor no longer reproduces")
+    truth = load_labels(target_dir / "evaluation_labels.csv", evaluation=True)[
+        reg[REFERENCE]["outer_seasons_use"]
+    ]
+    player = [_player_rows(block, truth) for block in blocks]
+    court: dict[str, dict[str, Any]] = {"regular": {}, "playoffs": {}}
+    coverage = {}
+    for block in blocks:
+        view = block.view
+        year = str(block.season)
+        source = index["source_receipts"][year]["tracking"]
+        linked = sum(source["linked_defender_games"].values())
+        eligible = sum(source["positive_minute_box_appearances"].values())
+        if not 0 <= linked <= eligible or eligible == 0:
+            raise ValueError(f"{year} has invalid tracking coverage counts")
+        coverage[year] = {
+            "linked_defender_games": linked,
+            "positive_minute_box_appearances": eligible,
+            "coverage": linked / eligible,
+            "meets_98_percent": linked / eligible >= 0.98,
+            "quality_drops": source["dropped"],
+        }
+        for role in court:
+            mask = view.data["season_type"] == role
+            court[role][year] = {
+                **{a: block.court[a][mask] for a in (*ARMS, "tracked")},
+                **{
+                    key: view.data[key][mask] for key in ("game_id", "game_date", "offense_team_id")
+                },
+                "y": points_by_year[block.season][mask],
+            }
     scored = {
         role: {
             **{year: _court_summary([rows]) for year, rows in folds.items()},
@@ -306,6 +327,7 @@ def score_tracking_trial(
             "scorer_protocol": scorer,
             "fit_index_sha256": index_pin,
             "archived_possession_mse": original_mse.tolist(),
+            "linked_tracking_coverage": coverage,
             "court": scored,
             "players": {
                 "pooled": _player_pool(player),
