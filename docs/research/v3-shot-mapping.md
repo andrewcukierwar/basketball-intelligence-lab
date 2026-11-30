@@ -146,3 +146,37 @@ It is not equal to `shotdetail`, and it is not yet shown harmless to a build:
 - Three seasons from one provider's archives, sharing one lineage. They show agreement between two products, not the accuracy of either.
 - The placeholder rule `(±223, 2)` is read from data (Inferred) and is a diagnostic only.
 - A native V3 capture could differ from the Shufinskiy `nbastatsv3` archive. The #214 rehearsal found archive rows identical to native bytes on 1,608 rows of three games, which is not a shot-level test of this mapping.
+
+## 6. Build-equivalence run (#259)
+
+**Evidence class:** Experimental. Nothing here adopts or registers the mapping. The result goes to the maintainer for the ruling on the six both-located rows.
+
+**Harness.** `scripts/v3_shot_build_equivalence.py` (tests: `tests/test_v3_shot_build_equivalence.py`). It calls the unmodified `pilot.build_pilot` and `rapm_rows.build_rows` and edits no frozen module.
+
+**The seam (Original).** `pilot._season_games` reads shot data in exactly one place, `shot_rows(snapshot_dir / "shotdetail{suffix}_{year}.tar.xz")`. The harness replaces the module attribute `bil.data.pilot.shot_rows` for one build with `unittest.mock.patch.object`. Pin verification (`load_snapshot`), box scores, events, the parser and every acceptance rule run unchanged. The wall clock (`utc_now` in `pilot` and `rapm_rows`) is fixed to one constant so timestamp columns are comparable. Three modes:
+
+| Mode | Patch |
+| --- | --- |
+| `frozen` | none (clock fixed only) |
+| `baseline` | the original `shot_rows`, called through the patched attribute |
+| `v3` | `map_shots` over the sibling pinned `nbastatsv3` archive, same nested shape |
+
+`frozen` against `baseline` shows the patch changes nothing. `baseline` against `v3` isolates the shot rows, which is the only difference between those two builds.
+
+**Scope (Experimental).** Per season: every game holding one of the 26 disagreeing shots or one of the 7 unmatched shots (all 31 such games: 13, 5 and 13), plus 40 seeded random control games outside that set (seed 259). That is 151 games: 2023–24 (53, event source `v2`), 2024–25 (45, `v2`) and 2025–26 (53, conditional `v3r4`, the r4 candidate). It includes the six both-located rows, the three shot-type-flip games (0022300326, 0022300362, 0022501142) and the heave-cutoff game 0022500209. Full seasons were not built. The harness compared the shot rows of every game in either source (1,312, 1,314 and 1,315 games) and found no game outside the 31 with any shot difference (Experimental, `games_outside_scope_with_shot_differences` is empty in all three seasons). So every game whose input differs was built, and the control games add evidence about the rest. 2025–26 was built through the r4 candidate, which is not registered for that season, so the result is about the shot input, not that path.
+
+**Result (Experimental).** Each build writes 16 files (11 pilot files including the manifest, and 5 RAPM row files including the manifest). Per season, `baseline` against `v3` and `frozen` against `baseline` were compared byte for byte:
+
+| Season | Games | Accepted | Quarantined (controls) | `frozen` vs `baseline` | `baseline` vs `v3` |
+| --- | --- | --- | --- | --- | --- |
+| 2023–24 | 53 | 52 | 1 | 16 of 16 identical | 16 of 16 identical |
+| 2024–25 | 45 | 44 | 1 | 16 of 16 identical | 16 of 16 identical |
+| 2025–26 | 53 | 53 | 0 | 16 of 16 identical | 16 of 16 identical |
+
+**Every one of the 31 disagreement games is accepted and no build output differs.** Possessions, lineups, stints, events, score allocations, the RAPM model rows, dispositions and reconciliations, and both manifests (which carry the digest of every output table) are byte identical. The two quarantined games are control games that quarantine identically in all modes. The input difference was real in scope. The counts file (`input_shot_rows_differing_in_scope`) lists 29 rows only in `shotdetail` (13, 4 and 12) and 30 only in V3 (14, 5 and 11). That is 26 same-key pairs with changed values, plus 3 `shotdetail`-only shots and 4 V3-only shots.
+
+**Positive control (Experimental).** For one game per season the harness removed one team's shot list. 15 of the 16 output files differed (only the game table was identical) in each season, so the comparison can see a change. It is not part of the verdict.
+
+**What this shows.** `src/bil` does pass `LOC_X` and `LOC_Y` to pbpstats (`enhanced_pbp/loader.py:79-80`). What was measured is narrower: under default build flags, no build output (pilot tables, RAPM rows, manifests) changed on the 31 games that contain every known difference, and the shot rows of no other game differ. That agrees with the §2 code reading that nothing in `src/bil` reads the derived fields (Inferred, now consistent with a measurement). It does not show that the six both-located rows are correct. That is the maintainer's ruling, and the falsification clause as written (§2) concerns explanation, which this run does not alter.
+
+**Limits.** Only default build flags were run: no `order_repair`, `same_clock_rule`, `order_repair_v2`, `free_throw_miss_rule` or `control_ownership`. A build with one of them could in principle react differently to a changed shot row. The 120 control games sample the rest of the 3,941 games, and the whole-universe shot comparison above covers the input side. A future change that reads `locX`, `locY`, shot type or heave flags would void the result. Only the pinned archives were read, no network request was made, and the counts file records the code commit. The file is private under `data/interim/v3-shot-build-equivalence-2026-11-30/counts.json` (sha256 `50c6dafd86eb051e632092e959db17e21db10cc68228abad777d64be60fddf61`, code commit `362a3f0a664398aada8de4eec9c6df62712b3068`). A second full run at that commit reproduced every result of the first run (differences, quarantined games, file comparisons); byte stability of the counts file itself across reruns at one commit was not tested.
