@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,7 +19,7 @@ from bil.models.expected_impact import Ratings, SpmFit, as_of_ratings, predict_i
 from bil.models.rapm.baseline import _peak_memory_mib
 from bil.models.rapm.final_history import WINDOWS, fit_history
 from bil.models.rapm.final_history_selection import Specification
-from bil.models.rapm.multiseason import Analysis, Rows, Scenario, build_matrix
+from bil.models.rapm.multiseason import Analysis, PlayerFit, Rows, Scenario, build_matrix
 
 KEYS = ("game_id", "game_revision", "stream_revision", "possession_seq", "game_date")
 MAX_RSS_MIB = 6144
@@ -92,6 +92,7 @@ def fit_forecast(
     arms: Mapping[str, Specification],
     *,
     time_budget_seconds: float = MAX_SECONDS,
+    hybrids: Mapping[str, tuple[str, str]] | None = None,
 ) -> BlockForecast:
     """Fit all requested arms on shared history with no scored outcome vector."""
     if not 0 < time_budget_seconds <= MAX_SECONDS:
@@ -120,7 +121,12 @@ def fit_forecast(
         )
     ):
         raise ValueError("forecast keys are not aligned with design rows")
-    if set(arms).intersection((*KEYS, "allow_pickle")):
+    derived = hybrids or {}
+    if set(derived).intersection(arms) or any(
+        offense not in arms or defense not in arms for offense, defense in derived.values()
+    ):
+        raise ValueError("hybrids require distinct names and known role fits")
+    if set((*arms, *derived)).intersection((*KEYS, "allow_pickle")):
         raise ValueError("model arms and forecast keys must have distinct names")
 
     design = build_matrix(rows.offense, rows.defense)
@@ -130,14 +136,43 @@ def fit_forecast(
     predictions = {}
     ratings = {}
     support: dict[str, WindowSupport] = {}
-    for name, spec in arms.items():
+    specifications = dict(arms)
+    fitted: dict[Specification, PlayerFit] = {}
+    for name in (*arms, *derived):
         if perf_counter() - started >= time_budget_seconds or _peak_memory_mib() > MAX_RSS_MIB:
             raise RuntimeError("forecast block exceeded registered wall-clock or memory budget")
-        if spec.window not in support:
-            support[spec.window] = _window_support(analysis, cutoff, spec.window)
-        fit = fit_history(
-            analysis, prepared, spec.window, spec.offense_ridge, spec.defense_ridge, label=name
-        )
+        if name in derived:
+            offense, defense = derived[name]
+            left, right = fitted[arms[offense]], fitted[arms[defense]]
+            effects = np.concatenate((left.effects[: design.size], right.effects[design.size :]))
+            idx = prepared.index
+            residual = (
+                rows.y[idx]
+                - rows.context[idx] @ prepared.gamma
+                - prepared.offset[idx]
+                - design.players[idx] @ effects
+            )
+            fit = replace(
+                left,
+                effects=effects,
+                intercept=float(np.average(residual, weights=prepared.weights)),
+            )
+            spec = arms[offense]
+            specifications[name] = spec
+        else:
+            spec = arms[name]
+            if spec.window not in support:
+                support[spec.window] = _window_support(analysis, cutoff, spec.window)
+            if spec not in fitted:
+                fitted[spec] = fit_history(
+                    analysis,
+                    prepared,
+                    spec.window,
+                    spec.offense_ridge,
+                    spec.defense_ridge,
+                    label=name,
+                )
+            fit = fitted[spec]
         values = predict_informed(analysis, prepared, fit, scored)["ei"]
         if not np.isfinite(values).all():
             raise ValueError(f"{name} returned nonfinite forecast values")
@@ -166,7 +201,7 @@ def fit_forecast(
         "box_last": prepared.audit["box_last"],
     }
     return BlockForecast(
-        frozen_keys, dict(arms), predictions, ratings, log, support, w2_context, seconds, rss
+        frozen_keys, specifications, predictions, ratings, log, support, w2_context, seconds, rss
     )
 
 

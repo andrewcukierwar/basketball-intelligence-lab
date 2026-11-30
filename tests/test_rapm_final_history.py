@@ -343,3 +343,30 @@ def test_incumbent_replay_uses_unfiltered_w2_and_publishes_archive_comparisons(
     assert all(anchor["solver"]["temporal"] == "W2" for anchor in receipt["anchors"])
     with pytest.raises(FileExistsError):
         incumbent.replay_incumbent_possessions(tmp_path, output, tmp_path)
+
+
+def test_outer_arms_share_solves_and_hybrid_uses_the_two_role_deviations():
+    from bil.models.rapm.final_history_outer import HYBRIDS, _primary
+
+    rows, scored, keys, spm = block_data()
+    selection = {name: Specification(name, *PENALTIES) for name in WINDOWS}
+    arms = _primary(selection, "CAREER-H730", 0.75)
+    assert arms["same-penalty-W5"] == selection["W5-H730"]
+    assert arms["scaled-W5"] == Specification("W5-H730", 22.5, 45.0)
+    block = fit_forecast(rows, CUTOFF, scored, keys, spm, (), (), arms, hybrids=HYBRIDS)
+    assert len(block.solver) == len(set(arms.values()))
+    np.testing.assert_array_equal(
+        block.predictions["same-penalty-W5"], block.predictions["W5-H730"]
+    )
+    for name, (offense, defense) in HYBRIDS.items():
+        np.testing.assert_array_equal(
+            block.ratings[name].player_ids, block.ratings[offense].player_ids
+        )
+        np.testing.assert_allclose(
+            block.ratings[name].deviation,
+            np.column_stack(
+                (block.ratings[offense].deviation[:, 0], block.ratings[defense].deviation[:, 1])
+            ),
+            atol=0,
+            rtol=0,
+        )
