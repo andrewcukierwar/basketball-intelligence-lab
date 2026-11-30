@@ -1,7 +1,7 @@
 # Agent run: V3 shot build equivalence (#259)
 
 - **Date:** 2026-11-30
-- **Status:** Result ready for the maintainer's ruling. Independent review not yet done.
+- **Status:** Result ready for the maintainer's ruling. Review round 1 (no blockers) fixes applied.
 - **Related:** #259, #254, ADR-0048
 - **Branch:** `claude/issue-259-shot-build-equivalence`, local commits only, not pushed, no PR.
 
@@ -21,10 +21,10 @@ Measure whether replacing pinned `shotdetail` with V3-derived shots changes any 
 
 ## Decisions and caveats
 
-- Scope is the cohort, not full seasons (the other games have identical shot input). Full-season builds were not run.
-- 2023–24 and 2024–25 used event source `v2`; 2025–26 used conditional `v3r4`.
+- Scope is the cohort, not full seasons. After review round 1 the harness also compares shot rows of every game in either source and records games outside the cohort with any difference: none in all three seasons. Only default build flags were run.
+- 2023–24 and 2024–25 used event source `v2`; 2025–26 used conditional `v3r4` (the r4 candidate).
 - Clock fixed in both pilot and row builds so timestamps do not mask differences.
-- Counts file `data/interim/v3-shot-build-equivalence-2026-11-30/counts.json` (private, sha256 `363fe213960d4b158deb715c14a455848ea793d7bb88704595efac3dbbe43e5f`, code commit `4387d530c28a983a7d04b3c8b8b23de243419be2`). Byte stability across reruns not tested. Build outputs sit under `builds/` in the same directory (7.5 MB), not committed.
+- Counts file `data/interim/v3-shot-build-equivalence-2026-11-30/counts.json` (private, sha256 `50c6dafd86eb051e632092e959db17e21db10cc68228abad777d64be60fddf61`, code commit `362a3f0a664398aada8de4eec9c6df62712b3068`). The first run's output is kept beside it as `...-round1` (counts sha `363fe213...`); the rerun matched it on every result. Build outputs sit under `builds/` in the same directory (7.5 MB), not committed.
 
 ## Verification
 
