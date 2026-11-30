@@ -233,6 +233,8 @@ def score_games(
         label: {arm: (np.array(m), np.array(p)) for arm, (m, p) in values.items()}
         for label, values in restored["arms"].items()
     }
+    if budget["seconds_used"] + perf_counter() - started >= MAX_SECONDS:
+        raise RuntimeError("game forecasts exhausted the budget before opening official outcomes")
     official = {
         game.game_id: game
         for season in (2023, 2024)
