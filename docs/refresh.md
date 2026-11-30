@@ -293,9 +293,9 @@ Consumers read `bil.refresh.current(ROOT, origin)`:
 
 ## Source latency monitor (#255)
 
-`python -m bil.latency_monitor ROOT capture [--until DATE]` records, once per UTC hour, when the corroboration and archive sources update.
-- **Metadata only.** It reads Bill Mill `metadata.json`, sends HEAD requests for the current-season partitions, and reads GitHub API metadata for Bill Mill workflow runs, Bentes release assets and the Shufinskiy `datasets/` tree. It never reads a data value and never contacts an NBA host (ADR-0048).
-- **Receipts.** Each run writes an immutable receipt under `ROOT/receipts/<date>/<HH>Z/`. A rerun in the same hour reports `unchanged`.
+`python -m bil.latency_monitor ROOT capture [--until DATE]` (`--until` is the last UTC date captured, inclusive; later runs are no-ops) records, once per UTC hour, when the corroboration and archive sources update.
+- **Metadata only.** It reads Bill Mill `metadata.json`, sends HEAD requests for the current-season partitions, and reads GitHub API metadata for Bill Mill workflow runs, Bentes release assets and the Shufinskiy `datasets/` tree. It never reads a data value and never contacts an NBA host (ADR-0048). Every target is checked before any request, and redirects are refused rather than followed.
+- **Receipts.** Each run writes a read-only receipt under `ROOT/receipts/<date>/<HH>Z/`. A rerun in the same hour reports `unchanged`. Tampering is detected by the SHA-256 in the receipt's manifest.
 - **Report.** `report --out FILE` derives version timelines and observation lags deterministically from the receipts.
 
 The design, the proposed launchd schedule (hourly at minute 35, staggered from the #55 job) and the staging script `scripts/install_latency_monitor.sh` are in [possession revision behavior §5](research/possession-revision-behavior.md#5-metadata-only-latency-monitor-approved-by-adr-0048). The script never installs or loads the job.

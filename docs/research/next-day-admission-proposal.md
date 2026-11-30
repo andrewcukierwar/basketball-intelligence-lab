@@ -2,16 +2,22 @@
 
 > **Status: DRAFT for [#255](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/255). Not registered, not frozen, not approved.** It authorizes no capture, no recurring collection, no read of a 2026–27 value and no model use. Registration needs, in this order:
 > 1. the maintainer decisions in §8;
-> 2. an independent review of a frozen version of this file;
-> 3. merge of that version, which is the registration commit.
+> 2. an accepted ADR amending ADR-0040's `strict_rolling` finality rule and ADR-0041 for versioned, non-final data (§8 item 0). ADR-0048's implementation notes require it before any use of a preliminary next-day tier;
+> 3. an independent review of a frozen version of this file, consistent with that ADR;
+> 4. merge of that version, which is the registration commit.
 
-**Basis.** [ADR-0048](../DECISIONS.md) did not adopt a universal 48-hour finality rule. Under it, a prospective forecast may use the data version available at prediction time if that version passes its registered gates and is stored immutably. Later corrections create new revisions and never rewrite earlier forecasts, consistent with ADR-0040 and ADR-0041. ADR-0048 names three tiers: preliminary-versioned, reconciled and finalized. This draft defines them from the measurements in [possession revision behavior](possession-revision-behavior.md), not from an assumed 48 h.
+**Basis.** [ADR-0048](../DECISIONS.md) did not adopt a universal 48-hour finality rule. Under it, a prospective forecast may use the data version available at prediction time if that version passes its registered gates and is stored immutably. Later corrections create new revisions and never rewrite earlier forecasts. ADR-0048 names three tiers: preliminary-versioned, reconciled and finalized. This draft defines them from the measurements in [possession revision behavior](possession-revision-behavior.md), not from an assumed 48 h.
+
+**Conflict with accepted ADRs (Inferred).** Tier 1 is not consistent with ADR-0040 and ADR-0041 as accepted:
+- **ADR-0040.** Under `strict_rolling`, a live capture counts only if the source marks its content final. Tier 1 admits a version that is explicitly non-final, on a 3 h capture floor and V1 instead (§4.1), and it can reach forecasts after V1.
+- **ADR-0041.** It defines refuse-and-record for whole refresh artifacts. This draft adds per-game versions, a game-level `revisions.jsonl`, re-gating of new versions and withdrawal from `conditional_t2` (§3, §5), which ADR-0041 does not cover.
+- **So** ADR-0048's implementation note applies: a future ADR amending ADR-0040's `strict_rolling` finality rule and ADR-0041 must be accepted before any use. That ADR is a precondition of registration (§8 item 0). Tiers 2 and 3 are also non-final until F-a or F-b holds, so the amendment must cover them too.
 
 **Evidence class.** Original (policy design). Its numeric choices are Inferred from Experimental measurements on exposed 2025–26 data.
 
 ## 1. What does not change
 
-This draft adds tiers *on top of* the existing gates. It relaxes none of them.
+This draft adds tiers *on top of* the existing quality gates and relaxes none of the gates listed below. It does change the finality and revision rules of ADR-0040 `strict_rolling` and ADR-0041, which is why the amending ADR is a precondition (§8 item 0).
 
 - **The r4 protocol.**
   - The frozen [revision-4 protocol](v3-event-path-protocol-r4.md), with its Stage R, Stage P, cohort, pins and outcome rules, is unchanged.
@@ -29,9 +35,9 @@ This draft adds tiers *on top of* the existing gates. It relaxes none of them.
 | Finding | Value | Class | Used for |
 | --- | --- | --- | --- |
 | liveData edits after the last action | at most 2.04 h, in 1,230 games, including 902 games captured a week or more later | Experimental | Tier 1 capture floor (§4.1 P1) |
-| V3 and box, a capture about 1 h after the game vs one 8 h to 84 days later | 0 of 22 games changed; 95% upper bound about 14% | Experimental | Tier 1 is allowed, but only after prospective validation (V1) |
+| V3 and box, a capture about 1 h after the game vs one 8 h to 84 days later (archive mtimes, upper bounds) | 0 of 22 games changed; 95% upper bound about 14% | Experimental | Tier 1 is allowed, but only after prospective validation (V1) |
 | Shot detail, substantive changes after an early (< 24 h) capture | 4 of 52 game pairs (7.7%); 1 row added | Experimental | Shot-derived fields are provisional in tier 1 (P5) |
-| Shot detail, substantive changes after 1–4 weeks; after 30 days | 3 of 1,070; 0 of 2,529 (names only) | Experimental | Finalization horizon (§4.3) |
+| Shot detail, substantive changes when the earlier capture was 1–4 weeks old; at least 30 days old | 3 of 1,070; 0 of 2,529 (display names changed only) | Experimental | Finalization horizon (§4.3) |
 | Latest substantive change | between about 617 h and 975 h (26–41 days) | Experimental | Finalization horizon of 45 days |
 | Score changes, any comparison | 0 | Experimental | |
 | liveData archive vs Bentes copy | 60 of 555,376 non-substitution actions differ, in 27 games; no score field | Experimental, undated | Tier 2 corroboration, not tier 1 |
@@ -51,7 +57,7 @@ This draft adds tiers *on top of* the existing gates. It relaxes none of them.
      - team-box and player-box rows.
    - **The rule.** Two captures with equal digests are the same version. A capture with any different digest starts a **new version**.
 3. **Availability.**
-   - **When a version becomes available.** At the retrieval instant of the capture that completes it. That is ADR-0040 `strict_rolling` resolution: a version is visible to an origin only if it was available strictly before the origin's cutoff.
+   - **When a version becomes available.** At the retrieval instant of the capture that completes it. A version is visible to an origin only if it was available strictly before the origin's cutoff. That keeps `strict_rolling`'s strict-before-cutoff timing but drops its requirement that the source mark the content final. As accepted, ADR-0040 would refuse a tier-1 version, so this rule takes effect only through the amending ADR (§8 item 0).
    - **What a forecast uses.** The latest version visible at its cutoff whose tier the model's registration admits.
 4. **Revision record.**
    - **When.** Every new version of an already-versioned game appends a record to an append-only `revisions.jsonl`, as in ADR-0041.
@@ -75,7 +81,7 @@ A version is tier 1 when all of P0–P5 hold:
 
 - **P0. Qualified route.** The byte route and season type have qualified (§1). Otherwise no game is tier 1.
 - **P1. Capture timing.** The version's capture was retrieved at least **3 h** after the game's last action. That is the final liveData `timeActual` where present, or else the box's game end.
-  - **Why 3 h.** It is 1.5 times the longest measured liveData edit lag (2.04 h), and later than every sampled early V3 capture that matched later captures (0.3–2.2 h).
+  - **Why 3 h (Inferred).** It is 1.47 times the longest measured liveData edit lag (2.04 h), and later than every sampled early V3 capture that matched later captures (0.3–2.2 h). The 3 h value itself is a design choice, not a measurement.
   - **And the box must be final.** The publisher's box logs list the game as final: it has a team game-log row with points for both teams.
 - **P2. Batch gates without corroboration.**
   - The version, built in its batch exactly as r4 §6 runs 1–9, passes R1, R2 (including the unresolved-possession limit), R3 and R4, each exactly as registered.
@@ -133,7 +139,7 @@ A version is tier 3 when it is tier 2 and either F-a or F-b holds:
 
 - **F-a. Quiet horizon.**
   - A re-capture made at least **45 days** after the game's last action has the same version digest.
-  - **Why 45 days.** The latest substantive change measured was between 26 and 41 days. After 30 days only display names changed. So 45 days covers the observed range with a margin.
+  - **Why 45 days (Inferred).** The latest substantive change measured was between 26 and 41 days. There was no substantive change when the earlier capture was at least 30 days old; only display names changed. So 45 days covers the observed range with a margin.
 - **F-b. Season archive.**
   - The game's version equals its content in a pinned post-season snapshot of the same feeds, such as the archive's season-final release, and that snapshot is at least 45 days after the game.
   - That snapshot is then the version's retrospective pin (ADR-0040 `retrospective`).
@@ -160,7 +166,7 @@ Nothing is deleted or overwritten in any row.
 
 | | #214 draft (`provisional`, `qualified_daily`) | This draft |
 | --- | --- | --- |
-| Finality | 48 h after the last action, assumed | 3 h after the last action, measured (liveData ≤ 2.04 h), plus V1 prospective validation |
+| Finality | 48 h after the last action, assumed | Not final. Tier 1 needs a 3 h capture floor (Inferred from the measured liveData ≤ 2.04 h), V1 prospective validation and the amending ADR |
 | Next-day status | `provisional`: counts only, never used | Tier 1: usable by a pre-registered model only after V1 passes |
 | Admission | D+3, at about 57–60 h | Tier 2 from about D+1 13:00–17:00 UTC, if C1 and C2 cover the batch |
 | Revisions | quarantine and readmit | New version, re-gated. Old forecasts never rewritten. Tier-2 withdrawal on hard-field change |
@@ -177,11 +183,16 @@ Nothing is deleted or overwritten in any row.
 
 ## 8. Decisions needed before registration
 
+0. **An ADR amending ADR-0040 and ADR-0041.** Required by ADR-0048's implementation notes before any use of a preliminary next-day tier. It must:
+   - define how a non-final, versioned game resolves for an origin, replacing `strict_rolling`'s finality requirement for registrations that admit tiers 1–3 (§3 item 3);
+   - extend refuse-and-record to per-game versions, the game-level `revisions.jsonl` and tier-2 withdrawal (§3 items 4–5, §5);
+   - leave `strict_rolling` unchanged for every registration that does not name these tiers, including #44.
+   This draft cannot be registered until that ADR is accepted.
 1. **The byte route.** An ADR-0048 decision, and the Bill Mill mirror recommendation of [report §6](possession-revision-behavior.md#6-bill-mill-raw-mirror-permitted-use-and-shared-lineage-limits-adr-0048-item). Without an approved route, no tier exists.
 2. **Recurring capture for V1 and finalization.** Re-captures at the tier-2 point, at about 7 days and at 45 days. This is recurring collection and needs its own approval, which the metadata monitor does not grant.
 3. **The numeric limits.**
    - The 3 h floor.
-   - V1's 300 games, its 0 score changes and its 1.0% possession-change limit.
+   - V1's 300 games, its 0 score changes and its 1.0% possession-change limit. That limit is loose: a cohort at the limit, 3 of 300 games, has a 95% upper bound of about 2.9% on the true rate. Whether that is acceptable, or whether V1 needs a larger cohort or a lower limit, is a maintainer decision.
    - The 45-day horizon.
    - The 24 h shot check.
 4. **Tier-1 use.** Whether any registration (for example #167's possession-informed shadow) will use tier 1 at all, or start at tier 2.

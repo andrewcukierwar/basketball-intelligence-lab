@@ -21,23 +21,24 @@
 
 **What this supports (Inferred).**
 - **liveData.** In this archive, edits end within about 2 hours of the final action. That held for 52 games the archive captured within a day and for 902 it captured a week or more later (Experimental).
-- **V3 and box.** No sampled game changed between a capture taken 0.3–2.2 h after the final action and one taken 8 h to 84 days later (22 games). The sample is small: with 0 of 22, the 95% upper bound on the per-game rate of any V3 change in that window is about 14% (rule of three). It does not show that V3 never changes.
-- **Shot detail.** It is the least stable feed early. 4 of the 52 game pairs whose earlier capture was under 24 h old changed substantively later (7.7%). That compares with 3 of 1,070 at 1–4 weeks (0.3%) and 0 of 2,529 after 30 days. One of the four was a shot row missing at about 13.5 h. V3 already had that shot.
+- **V3 and box.** No sampled game changed between a capture taken 0.3–2.2 h after the final action and one taken 8 h to 84 days later (22 games; the later times are archive mtimes, which are upper bounds). The sample is small: with 0 of 22, the 95% upper bound on the per-game rate of any V3 change in that window is about 14% (rule of three). It does not show that V3 never changes.
+- **Shot detail.** It is the least stable feed early. 4 of the 52 game pairs whose earlier capture was under 24 h old changed substantively later (7.7%). That compares with 3 of 1,070 at 1–4 weeks (0.3%) and 0 of 2,529 when the earlier capture was at least 30 days old. One of the four was a shot row missing at about 13.5 h. V3 already had that shot.
 - **Scores.** No score-affecting change appeared in any comparison.
 
 ## 1. Sources and what each can show
 
 | Source | Version history | What it can show | Times |
 | --- | --- | --- | --- |
-| [Shufinskiy `nba_data`](https://github.com/shufinskiy/nba_data) git history of `nbastatsv3_2025`, `cdnnba_2025`, `shotdetail_2025` (8 versions each), and `*_po_2025` (2 versions) | Git commits | Shot detail: real refetches. V3 and liveData: append-only, so one capture per game | Tar member mtime and commit time: **unverified, Inferred upper bounds** on when the archive fetched a game, and lower bounds on public availability |
+| [Shufinskiy `nba_data`](https://github.com/shufinskiy/nba_data) git history of `nbastatsv3_2025`, `cdnnba_2025`, `shotdetail_2025` (8 versions each), and `*_po_2025` (2 versions) | Git commits | Shot detail: real refetches. V3 and liveData: append-only (Inferred, below), so one capture per game | Tar member mtime and commit time: **unverified, Inferred upper bounds** on when the archive fetched a game, and lower bounds on public availability |
 | [Bill Mill](https://github.com/llimllib/nba_data) raw bundles, `nba/raw/stats/2026/playbyplay/<id>.json.gz` (26 exposed games) | One capture per game | A second V3 and box capture to compare with the archive's | `meta.time` in the upstream response (read as Eastern, §2.2) |
 | Bill Mill `player_game_logs` 2025–26 (pinned snapshot) | One later capture | A second box capture | Snapshot retrieved 2026-11-28 |
 | [Bentes](https://github.com/ramirobentes/nba_data) `pbp_regular_2026` (pinned C2 file) | None. Release assets are replaced in place (`created_at` = `updated_at`) | A second, separately processed copy of CDN liveData | Unknown |
 
-**Why the V3 and liveData histories cannot show revisions (Documented).**
+**Why the V3 and liveData histories cannot show revisions (Inferred from the loader code; the archive does not document it).**
 - The archive's loader ([`loading/utils.R` at `3acc402a`](https://github.com/shufinskiy/nba_data/blob/3acc402a03b9b1714ac74c4b7395b7ac40f47569/loading/utils.R)) checks `file.exists` for each game's per-feed file and skips games it already has. [`build_dataset.R`](https://github.com/shufinskiy/nba_data/blob/3acc402a03b9b1714ac74c4b7395b7ac40f47569/build_dataset/build_dataset.R) then concatenates the per-game files.
-- So every V3 and liveData version only appends games. Consistent with that, all 3,908 regular-season and 60 playoff game pairs had identical digests across consecutive versions (Experimental).
-- **Shot detail is different.** It is one season-to-date file per team, which must be requested again for each update to include new games. Consecutive versions are therefore refetches of every earlier game (Inferred from the loader and the new games each version adds; 571 game pairs were reordered without any content change, consistent with refetching).
+- The shot-detail function has the same skip for its per-team file (`utils.R:599`), yet shot detail is refetched each update (below). So the maintainer must clear those files between updates, outside the published code, and the code alone does not show which files are kept.
+- We still infer that every V3 and liveData version only appends games: all 3,908 regular-season and 60 playoff game pairs had identical digests across consecutive versions (Experimental).
+- **Shot detail is different.** It is one season-to-date file per team, which must be requested again for each update to include new games. Consecutive versions are therefore refetches of every earlier game (Inferred from the new games each version adds; 571 game pairs were reordered without any content change, consistent with refetching).
 
 **How long after the game the archive captured it (Experimental).**
 - Measured from the game's last `timeActual` to the mtime of the first version containing it, which is an upper bound.
@@ -73,7 +74,7 @@
     - 22 of 26 stamps fall 0.28–2.2 h after the last action;
     - the others fall at 11.3 h, 66.5 h, 105 days and 153 days.
   - The archive's captures fall 7.8 h to 2,009 h after the last action (upper bounds).
-  - So 22 games compare a capture about one hour after the game with one taken 8 h to 84 days later, and none changed. 16 of those 22 later captures were at least 24 h after the game.
+  - So 22 games compare a capture about one hour after the game with one taken 8 h to 84 days later (upper bounds), and none changed. 16 of those 22 later captures were at least 24 h after the game.
 - **Lineups.** Every V3 substitution row is among the identical rows. So are the box minutes and plus-minus. No lineup change was seen.
 
 ### 2.3 Shot detail: consecutive season-wide refetches
@@ -146,8 +147,8 @@ Notes on the table:
   - V3 and box: 0 of 26.
 - **How late?**
   - liveData edits: at most 2.04 h.
-  - Shot detail: up to between about 26 and 41 days, after which only names changed.
-  - V3: no change observed from about 1 h to as late as 84 days, in 22 games.
+  - Shot detail: up to between about 26 and 41 days. There was no substantive change when the earlier capture was at least 30 days old; only display names changed.
+  - V3: no change observed from about 1 h to a later capture 8 h to 84 days after the game (upper bounds), in 22 games.
 - **Do possessions, lineups or scores change?**
   - **Scores:** never, in any comparison.
   - **Lineups:** never, in V3 and box.
@@ -176,18 +177,23 @@ Notes on the table:
 | GitHub `shufinskiy/nba_data` commits on `datasets/` and the `datasets` tree | GET (API) | commit SHA, time, first message line; file name, size, blob SHA |
 
 **Exposure guard (tested).**
-- `check_target` refuses, before any request:
+- `http_fetch` calls `check_target` before it opens any connection. `check_target` refuses:
   - a GET of anything but those metadata documents;
   - any data file except by HEAD;
   - any NBA host;
-  - any non-HTTPS URL.
+  - any non-HTTPS URL;
+  - a HEAD to any host but `basketball-data.billmill.org`, or to any path but a `season=YYYY/data.parquet` partition;
+  - a `.` or `..` path segment, or a `%` escape.
+  - Hosts are compared in lower case without a trailing dot. `nba.com`, `nba.net` and `nba.cloud` and their subdomains are forbidden.
+- **Redirects are refused, not followed.** The opener's redirect handler raises `FetchRefused`, so no request is ever sent to a redirect target (tested for 301, 302, 303, 307 and 308). The refusal is recorded as that target's failure.
 - A HEAD response that carries a body aborts the run.
 - Only allowlisted fields are kept. Metadata bodies are digested, never stored. So no 2026–27 value can be read or written.
 
 **Receipts.**
 - **Where.** `ROOT/receipts/<UTC date>/<HH>Z/{observations.json, manifest.json}`.
-- **Immutable.** Each receipt is staged in a temporary directory, synced and renamed into place. A rerun in the same UTC hour validates it and reports `unchanged`. A receipt whose observations do not match the manifest digest is refused.
-- **Failures are recorded, not raised.** That covers timeouts, HTTP errors and refused redirects.
+- **Immutable.** Each receipt is staged in a temporary directory, synced and renamed into place. Its files are then read-only (0444) and its directory 0555. A rerun in the same UTC hour validates it and reports `unchanged`.
+- **Tamper detection is SHA-based.** A receipt whose observations do not match the SHA-256 in its manifest is refused. The file modes only prevent accidents; a user who changes both files and the manifest digest is not detected.
+- **Failures are recorded, not raised.** That covers timeouts, HTTP errors, refused redirects, invalid JSON and an unexpected metadata shape, each per target. A naive or non-ISO `updated` hint is kept but excluded from the lag and update-hour figures.
 
 **Report.**
 - **Run it with:** `python -m bil.latency_monitor ROOT report --out FILE`.
@@ -207,7 +213,7 @@ Notes on the table:
 
 ### Monitor schedule (proposal; not installed)
 
-- **Cadence.** Hourly at minute 35, local time, for 14 days: `--until`, default install date + 14.
+- **Cadence.** Hourly at minute 35, local time, for exactly 14 UTC dates. `--until` is the last UTC date captured, inclusive, and the install script's default is the install date + 13.
 - **Template.** `scripts/launchd/com.basketball-intelligence-lab.latency-monitor.plist`.
 - **Staging.** `scripts/install_latency_monitor.sh` copies `src/bil/latency_monitor.py` from a pinned commit into `~/Library/Application Support/Basketball Intelligence Lab/latency-255/runtime/`. It renders the plist there and prints the `launchctl` commands. **It never copies into `~/Library/LaunchAgents` and never calls `launchctl`.** It was not run.
 - **Coordination with #55.**
@@ -218,7 +224,7 @@ Notes on the table:
   - 6 to the GitHub API per run, 144 a day, well under the unauthenticated limit of 60 an hour;
   - 6 to Bill Mill's object store, 1 GET and 5 HEAD.
 - **Resolution.** At least hourly. It catches Bill Mill's full runs (12:43 and 16:43 UTC) and Bentes's daily replacement within about an hour. Bill Mill's polling runs every 30 min overnight. A run that does not change a partition leaves its `Last-Modified` alone, so the polling runs that publish are still seen.
-- **Exit.** After `--until`, runs return `outside_capture_window` and write nothing. The lead then boots the job out and records the report.
+- **Exit.** launchd keeps firing the job hourly until it is booted out; nothing stops it automatically. Runs after `--until` are no-ops: they return `outside_capture_window`, make no request and write nothing. The lead then boots the job out and records the report.
 
 ## 6. Bill Mill raw mirror: permitted use and shared-lineage limits (ADR-0048 item)
 
@@ -231,7 +237,7 @@ Notes on the table:
   - `docs/v2.md` says scraping uses GitHub Actions "with the Tailscale exit node", which is needed "because nba.com and barttorvik.com block Azure IPs".
   - The pipeline uses `nba_api`, whose default headers mimic a browser (Inferred, #214 §1.5).
   - `update.yml` polls every 30 min from 19:05 to 11:35 UTC. Two full runs, at 12:43 and 16:43 UTC, refetch the last two days' play-by-play "for corrections".
-- **Shared lineage.** `pipeline/rotations.py` fetches each game's V3 play-by-play and box into `nba/raw/stats/<season>/playbyplay/<game_id>.json.gz` and builds `game_rotations` (C1) and `game_events` from them. It checks them against `player_game_logs`, which comes from the same publisher.
+- **Shared lineage (as `docs/v2.md` describes it; `rotations.py` itself was not read).** `pipeline/rotations.py` fetches each game's V3 play-by-play and box into `nba/raw/stats/<season>/playbyplay/<game_id>.json.gz` and builds `game_rotations` (C1) and `game_events` from them. It checks them against `player_game_logs`, which comes from the same publisher.
 - **NBA terms.** NBA.com Terms §9 allow private, non-commercial use with attribution, and exclude comprehensive, regularly updated databases without consent (#214 §1.3).
 
 **Inferred assessment.**
@@ -254,6 +260,8 @@ Notes on the table:
 ## 7. Requests made and data written
 
 **Requests: 73. None to NBA hosts.** Each is logged in `request-log.jsonl` with time, status, bytes and SHA-256, except the 12 monitor requests, whose receipt is the log.
+
+**Final URLs.** Each of the 49 successful direct GETs also logs its `final_url` after redirects, and all 49 equal the requested URL, so no redirect was followed. The `robots.txt` 403 and the 11 `gh` calls have no final URL logged. Future request logs should record `final_url` for every request. The monitor needs no such field: it refuses redirects, so a recorded response always comes from its checked target.
 
 | Host | Count | What |
 | --- | ---: | --- |

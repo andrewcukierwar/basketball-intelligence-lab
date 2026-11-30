@@ -15,14 +15,16 @@ per UTC hour:
   ``main``: file names, sizes and git blob digests. No archive is downloaded.
 
 **Exposure guard.** A ``GET`` is allowed only for the registered metadata documents. Every data
-file is observed with ``HEAD`` only. ``check_target`` enforces this before any request, and only
-allowlisted fields of a metadata document are kept: its body is digested, never stored. So no
-value from an unexposed season (2026–27) is read or written.
+file is observed with ``HEAD`` only. ``check_target`` enforces this before any request, and
+``http_fetch`` refuses every redirect instead of following it, so no request reaches an
+unchecked URL. Only allowlisted fields of a metadata document are kept: its body is digested,
+never stored. So no value from an unexposed season (2026–27) is read or written.
 
 **Receipts.** ``ROOT/receipts/<UTC date>/<UTC hour>Z/`` holds ``observations.json`` and
 ``manifest.json``. They are staged in a temporary directory and renamed into place, so a receipt
-is complete or absent. A rerun in the same hour validates the existing receipt and reports
-``unchanged``. Receipts are never rewritten.
+is complete or absent, and its files are then made read-only. Tamper detection is SHA-based
+(the manifest records the observations digest). A rerun in the same hour validates the existing
+receipt and reports ``unchanged``. Receipts are never rewritten.
 
 **Report.** ``report`` reads every valid receipt and derives, per tracked item, each distinct
 version with its first and last observation and its published hint. It depends only on the
@@ -47,7 +49,12 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import (
+    HTTPRedirectHandler,
+    OpenerDirector,
+    Request,
+    build_opener,
+)
 
 VERSION = "latency-monitor-issue-255-v1"
 SCHEMA = 1
@@ -68,7 +75,7 @@ BILLMILL_TABLES = (
 )
 BENTES_TAGS = ("pbp", "possessions", "lineup_stats")
 # NBA hosts are never contacted (ADR-0048, robots.txt disallows Anthropic agents).
-FORBIDDEN_HOSTS = ("nba.com", "nba.cloud")
+FORBIDDEN_HOSTS = ("nba.com", "nba.net", "nba.cloud")
 METADATA_HOSTS = ("basketball-data.billmill.org", "api.github.com")
 
 Method = Literal["GET", "HEAD"]
@@ -155,21 +162,42 @@ def targets(partition: int = CURRENT_PARTITION) -> tuple[Target, ...]:
     return tuple(items)
 
 
+BILLMILL_HOST = "basketball-data.billmill.org"
+PARTITION_PATH = re.compile(r"/nba/stats/[a-z_]+/season=[0-9]{4}/data\.parquet")
+
+
+def normalized_host(url: str) -> str:
+    """Lower-case host without a trailing dot, so ``CDN.NBA.COM.`` matches ``nba.com``."""
+    return (urlsplit(url).hostname or "").lower().rstrip(".")
+
+
 def check_target(target: Target) -> None:
-    """Refuse anything but metadata: GET only for metadata documents, HEAD for data files."""
+    """Refuse anything but metadata: GET only for metadata documents, HEAD for data files.
+
+    It runs before any request is sent, and the fetch refuses every redirect
+    (``NoRedirect``), so no request ever reaches a URL this function did not check.
+    """
     parts = urlsplit(target.url)
-    host = parts.hostname or ""
+    host = normalized_host(target.url)
     if parts.scheme != "https":
         raise MonitorError(f"{target.target_id}: only https is allowed")
     if any(host == h or host.endswith("." + h) for h in FORBIDDEN_HOSTS):
         raise MonitorError(f"{target.target_id}: NBA hosts are never contacted (ADR-0048)")
+    segments = parts.path.split("/")
+    if "%" in parts.path or any(segment in (".", "..") for segment in segments):
+        raise MonitorError(f"{target.target_id}: dot segments and escapes are not allowed")
     if target.method == "HEAD":
-        if target.kind != "partition_head":
-            raise MonitorError(f"{target.target_id}: HEAD is only for data partitions")
+        if (
+            target.kind != "partition_head"
+            or host != BILLMILL_HOST
+            or parts.query
+            or not PARTITION_PATH.fullmatch(parts.path)
+        ):
+            raise MonitorError(f"{target.target_id}: HEAD is only for Bill Mill data partitions")
         return
     if target.method != "GET" or host not in METADATA_HOSTS:
         raise MonitorError(f"{target.target_id}: GET is only for registered metadata hosts")
-    if host == "basketball-data.billmill.org":
+    if host == BILLMILL_HOST:
         if target.kind != "billmill_metadata" or parts.path != "/nba/metadata.json":
             raise MonitorError(f"{target.target_id}: only Bill Mill metadata.json may be read")
         return
@@ -177,7 +205,7 @@ def check_target(target: Target) -> None:
         "workflow_runs": re.compile(r"/repos/[\w.-]+/[\w.-]+/actions/workflows/[\w.-]+/runs"),
         "release": re.compile(r"/repos/[\w.-]+/[\w.-]+/releases/tags/[\w.-]+"),
         "commits": re.compile(r"/repos/[\w.-]+/[\w.-]+/commits"),
-        "tree": re.compile(r"/repos/[\w.-]+/[\w.-]+/git/trees/[\w.:/-]+"),
+        "tree": re.compile(r"/repos/[\w.-]+/[\w.-]+/git/trees/[\w.:-]+(/[\w.:-]+)*"),
     }
     pattern = allowed.get(target.kind)
     if pattern is None or not pattern.fullmatch(parts.path):
@@ -240,10 +268,10 @@ def extract(kind: Kind, payload: Any) -> Any:
         return [
             {
                 "sha": commit.get("sha"),
-                "committed_at": (commit.get("commit") or {}).get("committer", {}).get("date"),
-                "message": ((commit.get("commit") or {}).get("message") or "").splitlines()[0][
-                    :120
-                ],
+                "committed_at": ((commit.get("commit") or {}).get("committer") or {}).get("date"),
+                "message": (
+                    str((commit.get("commit") or {}).get("message") or "").splitlines() or [""]
+                )[0][:120],
             }
             for commit in commits
             if isinstance(commit, Mapping)
@@ -294,22 +322,46 @@ def observe(target: Target, fetch: Fetch, clock: Callable[[], datetime]) -> dict
     record["body_sha256"] = hashlib.sha256(response.body).hexdigest()
     if response.status == 200:
         try:
-            record["metadata"] = extract(target.kind, json.loads(response.body))
+            payload = json.loads(response.body)
         except (json.JSONDecodeError, UnicodeDecodeError):
             record["error"] = "invalid_json"
+            return record
+        try:
+            record["metadata"] = extract(target.kind, payload)
+        except (AttributeError, TypeError, KeyError, ValueError, IndexError):
+            # An unexpected document shape fails this target only, not the receipt.
+            record["error"] = "unexpected_metadata_shape"
     return record
 
 
-def http_fetch(target: Target) -> Response:
-    """The production fetch: honest headers, no body for HEAD, bounded body for GET."""
+class NoRedirect(HTTPRedirectHandler):
+    """Refuse every redirect before a request is sent to its destination."""
+
+    def redirect_request(
+        self, req: Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> Request | None:
+        raise FetchRefused(f"redirect {code} to an unchecked URL refused: {newurl}")
+
+
+def opener() -> OpenerDirector:
+    """The production opener: default handlers, with redirects refused."""
+    return build_opener(NoRedirect)
+
+
+def http_fetch(target: Target, director: OpenerDirector | None = None) -> Response:
+    """The production fetch: honest headers, no body for HEAD, bounded body for GET.
+
+    The target is checked before the request is sent. Redirects are refused by ``NoRedirect``
+    rather than followed, so no request goes to an unchecked URL.
+    """
     check_target(target)
     headers = {"User-Agent": USER_AGENT}
-    if urlsplit(target.url).hostname == "api.github.com":
+    if normalized_host(target.url) == "api.github.com":
         headers["Accept"] = "application/vnd.github+json"
         headers["X-GitHub-Api-Version"] = "2022-11-28"
     request = Request(target.url, method=target.method, headers=headers)
     try:
-        with urlopen(request, timeout=TIMEOUT_S) as response:
+        with (director or opener()).open(request, timeout=TIMEOUT_S) as response:
             if response.geturl() != target.url:
                 raise FetchRefused(f"{target.target_id}: unexpected redirect")
             body = b""
@@ -376,7 +428,17 @@ def capture(
     until: date | None = None,
     registered: Sequence[Target] | None = None,
 ) -> dict[str, Any]:
-    """Observe every target once for this UTC hour. Idempotent and never overwrites."""
+    """Observe every target once for this UTC hour. Idempotent and never overwrites.
+
+    ``until`` is the last UTC date captured (inclusive). After it, a run returns
+    ``outside_capture_window`` before any request and writes nothing. The launchd job keeps
+    firing until it is booted out; those later runs are no-ops.
+
+    The written receipt's files are made read-only (0444) and its directory 0555. Tamper
+    detection is SHA-based: ``validate_receipt`` compares ``observations.json`` with the digest
+    in ``manifest.json``. It detects an edited observations file, not a consistently rewritten
+    pair.
+    """
     day, hour = slot_of(now)
     if until is not None and now.astimezone(UTC).date() > until:
         return {"outcome": "outside_capture_window", "slot": f"{day}/{hour}"}
@@ -410,6 +472,8 @@ def capture(
             "observations_sha256": _sha(body),
         }
         (stage / "manifest.json").write_bytes(_dump(manifest))
+        for written in stage.iterdir():
+            written.chmod(0o444)
         _fsync_tree(stage)
         try:
             stage.rename(target)
@@ -421,6 +485,7 @@ def capture(
     finally:
         if stage.exists():
             shutil.rmtree(stage)
+    target.chmod(0o555)
     saved = validate_receipt(target)
     return {
         "outcome": "captured",
@@ -504,9 +569,22 @@ def items_of(observation: Mapping[str, Any]) -> dict[str, tuple[Any, str | None]
     return found
 
 
-def _hours(later: str, earlier: str) -> float:
-    delta = datetime.fromisoformat(later) - datetime.fromisoformat(earlier)
-    return round(delta.total_seconds() / 3600, 3)
+def _aware(value: Any) -> datetime | None:
+    """An ISO timestamp with a timezone, or ``None`` for anything else (skipped, not raised)."""
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.utcoffset() is not None else None
+
+
+def _hours(later: str, earlier: str) -> float | None:
+    end, start = _aware(later), _aware(earlier)
+    if end is None or start is None:
+        return None
+    return round((end - start).total_seconds() / 3600, 3)
 
 
 def report(root: Path) -> dict[str, Any]:
@@ -551,14 +629,13 @@ def report(root: Path) -> dict[str, Any]:
                     "published_hint": hint,
                     "first_observed_at": version["first_observed_at"],
                     "previous_last_observed_at": previous["last_observed_at"],
-                    "observation_lag_h": (
-                        _hours(version["first_observed_at"], hint) if hint else None
-                    ),
+                    "observation_lag_h": _hours(version["first_observed_at"], hint),
                 }
             )
-            if hint:
+            published = _aware(hint)
+            if published is not None:  # a non-ISO or naive hint is kept but not binned
                 family = item.split("/")[0] + "/" + item.split("/")[1]
-                update_hours[family][datetime.fromisoformat(hint).astimezone(UTC).hour] += 1
+                update_hours[family][published.astimezone(UTC).hour] += 1
     # NBA (not WNBA) archives of the unexposed season: the Stage R trigger, by name only.
     shufinskiy_2026 = sorted(
         name
@@ -612,7 +689,7 @@ def main(argv: Iterable[str] | None = None) -> None:
     parser.add_argument("root", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("capture")
-    run.add_argument("--until", type=date.fromisoformat)
+    run.add_argument("--until", type=date.fromisoformat, help="last UTC date captured (inclusive)")
     summary = commands.add_parser("report")
     summary.add_argument("--out", type=Path, required=True)
     commands.add_parser("targets")

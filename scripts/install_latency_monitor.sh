@@ -6,7 +6,9 @@
 # usage: scripts/install_latency_monitor.sh [--commit REV] [--until YYYY-MM-DD] [--python PATH]
 #   --commit  git revision whose monitor code is copied (default: HEAD). The runtime is a copy,
 #             so later checkouts never change a running job.
-#   --until   last UTC date to capture (default: 14 days from today, as #214 §4 proposed).
+#   --until   last UTC date to capture, inclusive (default: today + 13, so exactly 14 UTC dates,
+#             as #214 §4 proposed). The job keeps firing hourly until it is booted out; runs
+#             after this date return outside_capture_window without any request.
 #   --python  interpreter (default: the #44 venv that the #55 job already uses; the monitor
 #             needs only the standard library).
 set -euo pipefail
@@ -16,7 +18,7 @@ base="$HOME/Library/Application Support/Basketball Intelligence Lab"
 runtime="$base/latency-255"
 label="com.basketball-intelligence-lab.latency-monitor"
 commit="HEAD"
-until_date="$(date -u -v+14d +%Y-%m-%d)"
+until_date="$(date -u -v+13d +%Y-%m-%d)"
 python="$base/box-shadow-44/.venv/bin/python"
 
 while [[ $# -gt 0 ]]; do
@@ -48,7 +50,8 @@ PYTHONPATH="$runtime/runtime/src" "$python" -B -m bil.latency_monitor "$runtime/
   > /dev/null
 
 cat <<EOF
-Staged $label at $rev (captures through $until_date UTC).
+Staged $label at $rev (captures through $until_date UTC, inclusive).
+The job keeps firing hourly until bootout; runs after $until_date are no-ops.
 Runtime: $runtime
 Nothing was installed or loaded. After review, the lead runs:
 

@@ -364,7 +364,8 @@ def bundle_time(payload: Mapping[str, Any]) -> datetime | None:
 
     Read as UTC, 22 of 26 sampled stamps fall 2.8–4.7 h *before* the game's last action, and the
     offsets track daylight saving (about 5 h before 8 March 2026, about 4 h after). Read as
-    Eastern, they fall 0.2–1.0 h after it (Inferred; the NBA does not document the field).
+    Eastern, those 22 fall 0.28–2.2 h after it, and the other 4 at 11.3 h, 66.5 h, 105 days and
+    153 days (Inferred; the NBA does not document the field).
     """
     meta = payload.get("meta") or {}
     value = meta.get("time")

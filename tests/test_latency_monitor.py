@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import http.client
+import io
 import json
+import stat
+import urllib.request
+import urllib.response
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -144,6 +149,36 @@ def test_registered_targets_are_metadata_only() -> None:
         m.Target("x", "https://stats.nba.com/stats/x", "GET", "billmill_metadata"),
         m.Target("x", "http://api.github.com/repos/a/b/commits", "GET", "commits"),
         m.Target("x", "https://api.github.com/repos/a/b/commits", "HEAD", "commits"),
+        # N1: nba.net, case and trailing dots, HEAD host and path, dot segments, escapes.
+        m.Target("x", "https://stats.nba.net/x", "HEAD", "partition_head"),
+        m.Target("x", "https://CDN.NBA.COM./static/x.json", "HEAD", "partition_head"),
+        m.Target("x", "https://Stats.Nba.Com/stats/x", "GET", "billmill_metadata"),
+        m.Target(
+            "x",
+            "https://api.github.com/repos/a/b/stats/x/season=2027/data.parquet",
+            "HEAD",
+            "partition_head",
+        ),
+        m.Target(
+            "x",
+            "https://basketball-data.billmill.org/nba/raw/stats/2027/playbyplay/1.json.gz",
+            "HEAD",
+            "partition_head",
+        ),
+        m.Target(
+            "x",
+            "https://api.github.com/repos/a/b/git/trees/main:datasets/../../contents/x",
+            "GET",
+            "tree",
+        ),
+        m.Target("x", "https://api.github.com/repos/a/b/git/trees/main/..", "GET", "tree"),
+        m.Target("x", "https://api.github.com/repos/a/b/git/trees/main%2F..", "GET", "tree"),
+        m.Target(
+            "x",
+            "https://basketball-data.billmill.org/nba/stats/a/season=2027/../data.parquet",
+            "HEAD",
+            "partition_head",
+        ),
     ],
 )
 def test_check_target_refuses_value_reads(target: m.Target) -> None:
@@ -185,7 +220,14 @@ def test_capture_is_idempotent_and_never_rewrites(tmp_path: Path) -> None:
 def test_tampered_receipt_is_refused(tmp_path: Path) -> None:
     m.capture(tmp_path, NOW, fetch=FakeFetch(), clock=_clock(NOW))
     receipt = tmp_path / "receipts" / "2026-12-01" / "14Z"
-    (receipt / "observations.json").write_text("[]\n")
+    observations = receipt / "observations.json"
+    assert stat.S_IMODE(observations.stat().st_mode) == 0o444
+    assert stat.S_IMODE(receipt.stat().st_mode) == 0o555
+    with pytest.raises(PermissionError):
+        observations.write_text("[]\n")
+    receipt.chmod(0o755)
+    observations.chmod(0o644)
+    observations.write_text("[]\n")
     with pytest.raises(m.MonitorError):
         m.capture(tmp_path, NOW, fetch=FakeFetch(), clock=_clock(NOW))
 
@@ -256,6 +298,8 @@ def test_report_is_deterministic_and_finds_versions(tmp_path: Path) -> None:
 def test_report_skips_invalid_receipts(tmp_path: Path) -> None:
     _three_receipts(tmp_path)
     bad = tmp_path / "receipts" / "2026-12-01" / "13Z" / "manifest.json"
+    bad.parent.chmod(0o755)
+    bad.chmod(0o644)
     bad.write_text("{}")
     report = m.report(tmp_path)
     assert report["receipts"] == 2
@@ -300,8 +344,146 @@ def test_targets_command_makes_no_request(
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("no request may be made")
 
-    monkeypatch.setattr(m, "urlopen", refuse)
+    monkeypatch.setattr(m, "opener", refuse)
     m.main([str(tmp_path), "targets"])
     listed = json.loads(capsys.readouterr().out)["targets"]
     assert [t["target_id"] for t in listed] == [t.target_id for t in m.targets()]
     assert not (tmp_path / "receipts").exists()
+
+
+class FakeHTTPS(urllib.request.HTTPSHandler):
+    """Answers every HTTPS request locally; records each URL it is asked to open."""
+
+    def __init__(self, status: int, location: str | None = None, body: bytes = b"{}") -> None:
+        super().__init__()
+        self.status, self.location, self.body = status, location, body
+        self.calls: list[str] = []
+
+    def https_open(self, req: urllib.request.Request) -> urllib.response.addinfourl:
+        self.calls.append(req.full_url)
+        headers = http.client.HTTPMessage()
+        if self.location:
+            headers["Location"] = self.location
+        response = urllib.response.addinfourl(
+            io.BytesIO(self.body), headers, req.full_url, code=self.status
+        )
+        response.msg = "fake"  # type: ignore[attr-defined]
+        return response
+
+
+def _metadata_target() -> m.Target:
+    return next(t for t in m.targets() if t.target_id == "billmill/metadata")
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+@pytest.mark.parametrize(
+    "location",
+    [
+        "https://cdn.nba.com/static/json/liveData/playbyplay/playbyplay_1.json",
+        "http://basketball-data.billmill.org/nba/metadata.json",
+        "https://basketball-data.billmill.org/nba/stats/game_events/season=2027/data.parquet",
+    ],
+)
+def test_http_fetch_refuses_redirects_without_following(status: int, location: str) -> None:
+    handler = FakeHTTPS(status, location)
+    director = urllib.request.build_opener(m.NoRedirect, handler)
+    with pytest.raises(m.FetchRefused):
+        m.http_fetch(_metadata_target(), director)
+    assert handler.calls == [_metadata_target().url]  # the redirect target was never opened
+
+
+def test_observe_records_a_refused_redirect(tmp_path: Path) -> None:
+    handler = FakeHTTPS(302, "https://stats.nba.com/stats/x")
+    director = urllib.request.build_opener(m.NoRedirect, handler)
+
+    def fetch(target: m.Target) -> m.Response:
+        return m.http_fetch(target, director)
+
+    result = m.capture(
+        tmp_path, NOW, fetch=fetch, clock=_clock(NOW), registered=[_metadata_target()]
+    )
+    assert result["failures"] == ["billmill/metadata"]
+    receipt = tmp_path / "receipts" / "2026-12-01" / "14Z" / "observations.json"
+    (observation,) = json.loads(receipt.read_text())
+    assert observation["error"] == "FetchRefused"
+    assert handler.calls == [_metadata_target().url]
+
+
+def test_http_fetch_reads_metadata_and_heads_without_body() -> None:
+    handler = FakeHTTPS(200, body=b'{"datasets": {}}')
+    director = urllib.request.build_opener(m.NoRedirect, handler)
+    response = m.http_fetch(_metadata_target(), director)
+    assert (response.status, response.body) == (200, b'{"datasets": {}}')
+    head = next(t for t in m.targets() if t.method == "HEAD")
+    assert m.http_fetch(head, director).body == b""
+
+
+def test_http_fetch_checks_before_any_request() -> None:
+    handler = FakeHTTPS(200)
+    director = urllib.request.build_opener(m.NoRedirect, handler)
+    with pytest.raises(m.MonitorError):
+        m.http_fetch(m.Target("x", "https://cdn.nba.com/x", "HEAD", "partition_head"), director)
+    assert handler.calls == []
+
+
+def test_production_opener_refuses_redirects() -> None:
+    handlers = m.opener().handlers
+    assert any(isinstance(h, m.NoRedirect) for h in handlers)
+    assert not any(type(h) is urllib.request.HTTPRedirectHandler for h in handlers)
+
+
+def test_unexpected_metadata_shape_fails_one_target_only(tmp_path: Path) -> None:
+    def odd(target: m.Target) -> m.Response:
+        if target.kind == "commits":
+            body = [{"sha": "c", "commit": {"committer": None, "message": None}}]
+            return m.Response(200, {}, json.dumps(body).encode())
+        if target.kind == "release":
+            return m.Response(200, {}, json.dumps({"assets": 7}).encode())
+        return _payload(target, 0)
+
+    result = m.capture(tmp_path, NOW, fetch=odd, clock=_clock(NOW))
+    assert result["outcome"] == "captured"
+    assert set(result["failures"]) == {f"bentes/release/{tag}" for tag in m.BENTES_TAGS}
+    receipt = tmp_path / "receipts" / "2026-12-01" / "14Z" / "observations.json"
+    observations = {o["target_id"]: o for o in json.loads(receipt.read_text())}
+    assert observations["shufinskiy/commits/datasets"]["metadata"] == [
+        {"sha": "c", "committed_at": None, "message": ""}
+    ]
+    assert observations["bentes/release/pbp"]["error"] == "unexpected_metadata_shape"
+
+
+def test_report_skips_non_iso_and_naive_hints(tmp_path: Path) -> None:
+    for hour, stamp in ((12, "2026-12-01T12:08:00"), (13, "not a date"), (14, "2026-12-01")):
+
+        def fetch(target: m.Target, stamp: str = stamp) -> m.Response:
+            if target.kind != "billmill_metadata":
+                return _payload(target, 0)
+            body = {"datasets": {"game_rotations": {"updated": stamp}}}
+            return m.Response(200, {}, json.dumps(body).encode())
+
+        at = NOW.replace(hour=hour)
+        m.capture(tmp_path, at, fetch=fetch, clock=_clock(at))
+    report = m.report(tmp_path)
+    changes = [c for c in report["changes"] if c["item"] == "billmill/metadata/game_rotations"]
+    assert len(changes) == 2 and all(c["observation_lag_h"] is None for c in changes)
+    assert "billmill/metadata" not in report["update_hours_utc"]
+
+
+def test_install_script_never_invokes_launchctl() -> None:
+    text = (
+        Path(__file__).resolve().parents[1] / "scripts" / "install_latency_monitor.sh"
+    ).read_text()
+    in_heredoc = False
+    for line in text.splitlines():
+        stripped = line.strip()
+        if in_heredoc:
+            in_heredoc = stripped != "EOF"
+            continue
+        if stripped.startswith("cat <<EOF"):
+            in_heredoc = True
+            continue
+        if stripped.startswith("#"):
+            continue
+        assert "launchctl" not in line, line
+        assert "LaunchAgents" not in line, line
+    assert "date -u -v+13d" in text  # 14 UTC dates, with --until inclusive
