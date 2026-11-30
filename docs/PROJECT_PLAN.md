@@ -1,7 +1,7 @@
 # Basketball Intelligence Lab — Project Plan
 
 **Version:** 0.1 (2026-11-22)  
-**Status (2026-11-23):** M0 and the initial M1 exit gate are complete. The synthetic M2 reference is merged. The archived-feed pilot upgrade is awaiting integration.
+**Status (2026-11-30):** Core R1 milestones M0–M7 are complete, M8 local shadow, availability, latency-monitor and mirror-capture jobs are running (`#44`, `#55`, `#255`, `#256`), and the R1++ methodology/fidelity program (`#212`, `ADR-0048`/`ADR-0049`) is active before any R2 authorization. See [README.md](../README.md#status) and [DECISIONS.md](DECISIONS.md).
 
 **Initial research program:** R1 — Estimated Plus-Minus (EPM) methodology replication  
 **Repository:** andrewcukierwar/basketball-intelligence-lab

@@ -16,7 +16,7 @@ Our first objective is to reproduce the published methodology behind Taylor Snar
 
 **We will not train a model using EPM ratings as labels.** Dunks & Threes ratings, where their use is permitted, serve only as independent external diagnostics—not a loss function, training target, or hyperparameter optimization objective.
 
-M0 established the methodology specification, source audit and research contracts. M1 has a private, reconciled 2022–23 possession pilot. M2 starts with a synthetic RAPM reference for checking the estimator against known effects.
+Core R1 milestones (M0–M7) are complete with a frozen box-only Expected Impact v1 reference, local daily refresh infrastructure (M8) is running in shadow mode, and the R1++ program ([#212](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/212)) is closing remaining methodological, data-freshness, and predictive fidelity gaps before any R2 authorization.
 
 ## Long-term research
 
@@ -40,6 +40,12 @@ M0 established the methodology specification, source audit and research contract
 - [2022–23 possession pilot](docs/data-pilot.md)
 - [Synthetic offensive/defensive RAPM](docs/research/rapm-synthetic.md)
 - [M2 RAPM baseline report and gate assessment](docs/research/rapm-m2-report.md)
+- [R1 box-only confirmatory report (2025–26)](docs/research/r1-report.md)
+- [External EPM agreement diagnostic (2021–25)](docs/research/epm-agreement.md)
+- [Refresh cadence results (#129)](docs/research/refresh-cadence.md)
+- [Career RAPM (#215) and final context (#223) trials](docs/research/final-rapm-history-results.md)
+- [V3-native fallback diagnosis (#253)](docs/research/v3-fallback-failure-diagnosis.md)
+- [Daily refresh guide and recovery runbook](docs/refresh.md)
 - [Validation strategy](docs/validation-strategy.md)
 - [Evaluation run manifest](docs/run-manifest.md)
 - [Research decisions](docs/DECISIONS.md)
@@ -76,6 +82,12 @@ The committed `uv.lock` pins the local development environment. CI installs the 
 
 ## Status
 
-**M0 — Research foundation:** complete. **M1 — Historical NBA dataset:** the 2022–23 pilot accepts 1,292 of 1,314 games under documented invariants and tolerances, with archived-feed adjudication (ADR-0011). The 2023–24 and 2024–25 outer-validation folds are built under the same rules, accepting 1,299 of 1,312 and 1,289 of 1,314 games. Of the 2017–18 through 2021–22 development seasons, 2019–20 and 2020–21 meet the M1 thresholds. 2017–18, 2018–19 and 2021–22 do not and are recorded as unavailable. **M2 — RAPM baseline:** synthetic reference verified. See the [pilot guide](docs/data-pilot.md) and [project milestones](docs/PROJECT_PLAN.md#9-project-management).
+Updated **2026-11-30** (`ADR-0049`).
+
+- **M0–M7 (Core R1) — complete:** Independent historical possession/lineup pipeline (15+ validated seasons), sparse RAPM baseline (`W2` + rolling context), box-score SPM prior, Estimated Skills, and prior-informed Expected Impact v1 (`ADR-0031`). On archived public EPM (`#40`, diagnostic only), pooled agreement is `r = 0.825` (2021–25) and `r = 0.874` on the like-for-like 2024–25 expected snapshot. On the retrospective confirmatory 2025–26 box-only holdout (`#42`, on-court frozen at 2024–25), EI trailed the daily team-rating baseline (`+0.714` margin RMSE, `+0.0404` log loss, `ei_worse`). On 2023–25 (`#129`, `ADR-0038`), daily on-court refresh closed the detectable team-level gap (`Δ = −0.000 [−0.104, +0.098]`).
+- **M8 (Daily pipeline) — in progress:** Content-addressed atomic refresh (`#43`, `ADR-0039`–`0042`, 3.9 s cold daily job at 1.8 GiB RSS) passed all recovery drills. Live private local `launchd` jobs are running for the box-only shadow test (`#44`), 2026–27 availability snapshots (`#55`), 14-day metadata latency monitoring (`#255`), and weekly mirror/roster captures (`#256`).
+- **R1++ (`#212`) — active:** Recent trials retained the fixed `W2` window (`#215`), rolling context offset (`#223`), and frozen raw-box prior (`#148`, `#169`). Active workstreams target exposure-shrunk defensive tracking (`#221`), centering/cold-start shrinkage (`#218`), age/era (`#222`), skill context/rotations (`#224`/`#170`), and formal R1 readiness and benchmark contracts (`#213`, `#225`).
+- **Primary blocker:** Validated V2-free modern possession ingestion (`#133`, `#191`, `#219`) for 2025–26 backfill (`#166`) and 2026–27 live on-court refresh (`#167`). `#253` showed a `liveData`-free V3 route stays below the 97% floor; Stage R (`ADR-0047`, `ADR-0049`) awaits the Shufinskiy `liveData` release.
+- **R2–R5 (M9–M13):** Held by maintainer direction until R1++ readiness (`#212`, `#228`) is evaluated. See [project milestones](docs/PROJECT_PLAN.md#9-project-management) and [research decisions](docs/DECISIONS.md).
 
 This is an independent research project and is not affiliated with Dunks & Threes, DARKO, BBall Index or the NBA.
