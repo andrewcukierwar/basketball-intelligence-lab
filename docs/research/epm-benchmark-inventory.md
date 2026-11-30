@@ -24,7 +24,7 @@ From [docs/data-sources.md](../data-sources.md) (ledger entry for Dunks & Threes
 | **Live daily `/epm` captures or subscriber/API historical rating downloads** | **Not verified** — site terms restrict automated copying; subscriber/API access involves potential spend or narrower license terms. | Requires explicit maintainer authorization and verification against the written permission text (which is private to the maintainer). | **Blocked / Unverified.** Do not fetch without explicit approval. |
 | **Dunks & Threes game predictions (pre-tip spreads, win probabilities, forecast issue times)** | **UNVERIFIED / NOT COVERED by current record** — the 2026-11-26 ledger entry specifies "EPM" ratings only and makes no mention of game predictions, historical prediction tables, or contemporaneous capture of game pages. | Unknown until maintainer inspects the written permission text or requests expanded permission from Dunks & Threes. | **Unavailable** until verified; do not scrape or fetch. |
 
-### 1.3 Maintainer confirmations needed before registering `#225`
+### 1.3 Maintainer confirmations needed before expanding `#225` scope
 
 1. **Player-rating scope:** Does the 2026-11-26 written permission cover (a) additional historical Internet Archive captures of `dunksandthrees.com/epm` for mid-season date-aligned diagnostics, and/or (b) contemporaneous captures of the live public `dunksandthrees.com/epm` page during 2026–27?
 2. **Game-prediction scope:** Does the existing written permission cover Dunks & Threes pregame margins/win probabilities, or should head-to-head EPM game-forecast comparison be formally marked **unavailable** in `#227`/`#228` (unless separate permission is requested by the maintainer)?
@@ -47,7 +47,7 @@ All 10 files currently on disk under `data/raw/epm-wayback/` were inspected by *
 | `20260711203420.html` | 1,887,839 | `3d408d1b…89e4` | 2025–26 | `expected` (602 rows, metadata-only log) | `2026-06-13` | Unpinned sibling (not opened) |
 | `20260722045652.html` | 1,887,803 | `fa338f8e…ec76` | 2025–26 | `expected` (602 rows, metadata-only log) | `2026-06-13` | Unpinned sibling (not opened) |
 | `20260926063812.html` | 1,888,616 | `500af02a…b66c` | 2025–26 | `expected` (602 rows, metadata-only log) | `2026-06-13` | Unpinned sibling (not opened) |
-| `20260927063648.html` | 1,888,616 | `568217ec…596` | 2025–26 | `expected` (602 rows, metadata-only log) | `2026-06-13` | Unpinned sibling (not opened) |
+| `20260927063648.html` | 1,888,616 | `568217ec…5396` | 2025–26 | `expected` (602 rows, metadata-only log) | `2026-06-13` | Unpinned sibling (not opened) |
 
 ### Key metadata and vintage findings
 
