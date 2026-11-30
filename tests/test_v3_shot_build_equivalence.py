@@ -161,3 +161,28 @@ def test_file_comparison_reports_byte_and_row_differences(tmp_path: Path) -> Non
     summary = h.summarize({"pilot": result})
     assert summary["files_compared"] == 4 and summary["files_identical"] == 2
     assert summary["files_different"] == ["pilot/diff.parquet", "pilot/only_a.json"]
+
+
+def test_seam_restores_patches_when_the_build_raises() -> None:
+    shot, clock, rows_clock = pilot.shot_rows, pilot.utc_now, h.rapm_rows.utc_now
+    with pytest.raises(RuntimeError), h.seam("v3"):
+        raise RuntimeError("build failed")
+    assert pilot.shot_rows is shot
+    assert pilot.utc_now is clock
+    assert h.rapm_rows.utc_now is rows_clock
+
+
+def test_seam_patches_and_restores_the_rapm_rows_clock() -> None:
+    original = h.rapm_rows.utc_now
+    with h.seam("frozen"):
+        assert h.rapm_rows.utc_now() == h.FIXED_CLOCK
+    assert h.rapm_rows.utc_now is original
+
+
+def test_chart_differences_counts_duplicate_rows() -> None:
+    base = {"g": {1: [(1, 0, 0, 0), (1, 0, 0, 0)]}}
+    other = {"g": {1: [(1, 0, 0, 0)]}}
+    diff = h.chart_differences(base, other, {"g"})
+    assert diff == {"only_in_shotdetail": [["g", 1, 1, 0, 0, 0]], "only_in_v3": []}
+    assert h.games_with_differences(diff) == {"g"}
+    assert h.games_with_differences(h.chart_differences(base, base, {"g"})) == set()
