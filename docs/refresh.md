@@ -290,3 +290,12 @@ Consumers read `bil.refresh.current(ROOT, origin)`:
   - Coverage against the registered denominator, reconciled from `_outcomes.jsonl` (missed origins, retries, refusals) and `revisions.jsonl` (late revisions).
 - **Independent receipts.** Artifact IDs and outcome records are produced by the same process. #44's independent timestamping must hash `manifest.json` and `ratings.csv` into an external receipt before outcomes mature.
 - **Rollback during an injected failure.** This is exercised here on replay. #44 repeats it live, with backup and restore of `ROOT`.
+
+## Source latency monitor (#255)
+
+`python -m bil.latency_monitor ROOT capture [--until DATE]` records, once per UTC hour, when the corroboration and archive sources update.
+- **Metadata only.** It reads Bill Mill `metadata.json`, sends HEAD requests for the current-season partitions, and reads GitHub API metadata for Bill Mill workflow runs, Bentes release assets and the Shufinskiy `datasets/` tree. It never reads a data value and never contacts an NBA host (ADR-0048).
+- **Receipts.** Each run writes an immutable receipt under `ROOT/receipts/<date>/<HH>Z/`. A rerun in the same hour reports `unchanged`.
+- **Report.** `report --out FILE` derives version timelines and observation lags deterministically from the receipts.
+
+The design, the proposed launchd schedule (hourly at minute 35, staggered from the #55 job) and the staging script `scripts/install_latency_monitor.sh` are in [possession revision behavior §5](research/possession-revision-behavior.md#5-metadata-only-latency-monitor-approved-by-adr-0048). The script never installs or loads the job.
