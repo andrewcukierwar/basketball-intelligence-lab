@@ -1,0 +1,811 @@
+{
+ "extensions_adopted": [
+  "E3",
+  "E4",
+  "E6",
+  "E7"
+ ],
+ "floor": 0.97,
+ "issue": 253,
+ "jump_extension_agreement_2023_26": {
+  "D3:agree": 4896,
+  "D3:disagree": 2,
+  "E1:shot_same_clock:agree": 18,
+  "E1:shot_same_clock:disagree": 2,
+  "E2:Turnover:3 Second Violation:later:agree": 3,
+  "E2:Turnover:Backcourt Turnover:later:agree": 8,
+  "E2:Turnover:Bad Pass:later:agree": 271,
+  "E2:Turnover:Bad Pass:later:disagree": 4,
+  "E2:Turnover:Discontinue Dribble:later:agree": 1,
+  "E2:Turnover:Double Dribble:later:agree": 2,
+  "E2:Turnover:Jump Ball Violation:later:agree": 2,
+  "E2:Turnover:Jump Ball Violation:later:disagree": 2,
+  "E2:Turnover:Out of Bounds - Bad Pass Turnover:later:agree": 105,
+  "E2:Turnover:Out of Bounds - Bad Pass Turnover:later:disagree": 1,
+  "E2:Turnover:Out of Bounds Lost Ball Turnover:later:agree": 35,
+  "E2:Turnover:Out of Bounds Lost Ball Turnover:later:disagree": 1,
+  "E2:Turnover:Palming Turnover:later:agree": 2,
+  "E2:Turnover:Step Out of Bounds Turnover:later:agree": 22,
+  "E2:Turnover:Traveling:later:agree": 22,
+  "E3:Foul:Away From Play:later:agree": 1,
+  "E3:Foul:Defense 3 Second:later:agree": 6,
+  "E3:Foul:Loose Ball:later:agree": 23,
+  "E3:Foul:Offensive Charge:later:agree": 5,
+  "E3:Foul:Offensive Charge:later:disagree": 1,
+  "E3:Foul:Offensive:later:agree": 40,
+  "E3:Foul:Personal Take:later:agree": 7,
+  "E3:Foul:Personal Take:later:disagree": 1,
+  "E3:Foul:Personal:later:agree": 172,
+  "E3:Foul:Shooting:later:agree": 259,
+  "E4:Violation:Double Lane:same_clock:agree": 1,
+  "E4:Violation:Jump Ball:same_clock:agree": 13,
+  "E4:Violation:Kicked Ball:later:agree": 27,
+  "E6:Foul:Loose Ball:same_clock:agree": 23,
+  "E6:Foul:Offensive:same_clock:agree": 2,
+  "E6:Foul:Personal Take:same_clock:agree": 2,
+  "E6:Foul:Personal:same_clock:agree": 3,
+  "E6:Foul:Shooting:same_clock:agree": 2,
+  "E7:Turnover:Bad Pass:same_clock:agree": 46,
+  "E7:Turnover:Kicked Ball Violation:same_clock:disagree": 1,
+  "E7:Turnover:Lane Violation:same_clock:agree": 3,
+  "E7:Turnover:Lost Ball:same_clock:agree": 500,
+  "E7:Turnover:Out of Bounds - Bad Pass Turnover:same_clock:agree": 5,
+  "E7:Turnover:Out of Bounds Lost Ball Turnover:same_clock:agree": 3,
+  "E7:Turnover:Out of Bounds Lost Ball Turnover:same_clock:disagree": 1,
+  "E7:Turnover:Step Out of Bounds Turnover:same_clock:disagree": 2,
+  "E8:Turnover:Lost Ball:later:agree": 139,
+  "E8:Turnover:Lost Ball:later:disagree": 171,
+  "open:Foul:Delay Technical:later:team": 1,
+  "open:Foul:Double Technical:same_clock:team": 1,
+  "open:Foul:Flagrant Type 1:later:team": 2,
+  "open:Free Throw:same_clock:team": 2,
+  "open:Jump Ball:later:team": 15,
+  "open:Turnover:Shot Clock Turnover:later:team": 25,
+  "open:Turnover:Shot Clock Turnover:same_clock:team": 2,
+  "open:Violation:Delay Of Game:later:team": 2,
+  "open:Violation:Delay Of Game:same_clock:team": 5,
+  "open:period:later:team": 20,
+  "open:period:same_clock:team": 10
+ },
+ "seasons": {
+  "2023-24": {
+   "blank_jump_blockers": {
+    "Foul:Double Technical:same_clock|open": 1,
+    "Foul:Loose Ball:later|E3": 3,
+    "Foul:Loose Ball:same_clock|E6": 5,
+    "Foul:Loose Ball:same_clock|J4+E6": 1,
+    "Foul:Offensive:later|E3": 1,
+    "Foul:Personal:later|E3": 4,
+    "Foul:Personal:same_clock|E6": 1,
+    "Foul:Shooting:later|E3": 3,
+    "Foul:Shooting:later|J4+E3": 1,
+    "Jump Ball:later|open": 1,
+    "Turnover:Bad Pass:later|open": 2,
+    "Turnover:Bad Pass:same_clock|E7": 1,
+    "Turnover:Jump Ball Violation:later|open": 1,
+    "Turnover:Lost Ball:later|open": 3,
+    "Turnover:Lost Ball:same_clock|E7": 4,
+    "Turnover:Out of Bounds Lost Ball Turnover:later|open": 1,
+    "Turnover:Shot Clock Turnover:later|open": 2,
+    "Turnover:Traveling:later|open": 1,
+    "Violation:Jump Ball:same_clock|E4": 3,
+    "Violation:Jump Ball:same_clock|J4+E4": 1,
+    "period:later|open": 1
+   },
+   "by_season_type": {
+    "playoffs": {
+     "expected": 82,
+     "floor_games": 80,
+     "frozen_fallback": 72,
+     "livedata_build": 81,
+     "residual_after_rules_plus_immaterial": {
+      "unknown_possession_offense|neither": 1,
+      "v3_native_unresolved|both_accept_differ:one_matches_livedata": 3
+     },
+     "rules": 77,
+     "rules_plus_immaterial": 78
+    },
+    "regular": {
+     "expected": 1230,
+     "floor_games": 1194,
+     "frozen_fallback": 1070,
+     "livedata_build": 1221,
+     "residual_after_rules_plus_immaterial": {
+      "parser_error|neither": 2,
+      "player_plus_minus_mismatch|neither": 4,
+      "unsupported_reorder|neither": 1,
+      "v3_box_final_mismatch|neither": 1,
+      "v3_native_unresolved|both_accept_differ:one_matches_livedata": 5,
+      "v3_period_score_mismatch|neither": 1
+     },
+     "rules": 1211,
+     "rules_plus_immaterial": 1216
+    }
+   },
+   "compare_frozen_fallback_vs_livedata": {
+    "event": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1142
+    },
+    "games_accepted_by_both": 1142,
+    "jump_ball_actor": {
+     "differ": 43,
+     "identical": 1099
+    },
+    "possession": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1142
+    },
+    "stint": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1142
+    },
+    "substitution_actor": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1142
+    }
+   },
+   "compare_rules_vs_livedata": {
+    "event": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1287
+    },
+    "games_accepted_by_both": 1287,
+    "jump_ball_actor": {
+     "differ": 74,
+     "identical": 1213
+    },
+    "possession": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1287
+    },
+    "stint": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1287
+    },
+    "substitution_actor": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1287
+    }
+   },
+   "jump_extension_agreement": {
+    "D3:agree": 1615,
+    "E1:shot_same_clock:agree": 3,
+    "E2:Turnover:3 Second Violation:later:agree": 1,
+    "E2:Turnover:Backcourt Turnover:later:agree": 2,
+    "E2:Turnover:Bad Pass:later:agree": 82,
+    "E2:Turnover:Double Dribble:later:agree": 1,
+    "E2:Turnover:Jump Ball Violation:later:agree": 1,
+    "E2:Turnover:Out of Bounds - Bad Pass Turnover:later:agree": 27,
+    "E2:Turnover:Out of Bounds - Bad Pass Turnover:later:disagree": 1,
+    "E2:Turnover:Out of Bounds Lost Ball Turnover:later:agree": 10,
+    "E2:Turnover:Palming Turnover:later:agree": 1,
+    "E2:Turnover:Step Out of Bounds Turnover:later:agree": 7,
+    "E2:Turnover:Traveling:later:agree": 4,
+    "E3:Foul:Defense 3 Second:later:agree": 3,
+    "E3:Foul:Loose Ball:later:agree": 5,
+    "E3:Foul:Offensive Charge:later:agree": 2,
+    "E3:Foul:Offensive Charge:later:disagree": 1,
+    "E3:Foul:Offensive:later:agree": 13,
+    "E3:Foul:Personal Take:later:agree": 2,
+    "E3:Foul:Personal:later:agree": 54,
+    "E3:Foul:Shooting:later:agree": 83,
+    "E4:Violation:Jump Ball:same_clock:agree": 4,
+    "E4:Violation:Kicked Ball:later:agree": 8,
+    "E6:Foul:Loose Ball:same_clock:agree": 6,
+    "E6:Foul:Offensive:same_clock:agree": 1,
+    "E6:Foul:Personal Take:same_clock:agree": 1,
+    "E6:Foul:Personal:same_clock:agree": 2,
+    "E6:Foul:Shooting:same_clock:agree": 1,
+    "E7:Turnover:Bad Pass:same_clock:agree": 12,
+    "E7:Turnover:Kicked Ball Violation:same_clock:disagree": 1,
+    "E7:Turnover:Lane Violation:same_clock:agree": 1,
+    "E7:Turnover:Lost Ball:same_clock:agree": 139,
+    "E7:Turnover:Out of Bounds - Bad Pass Turnover:same_clock:agree": 2,
+    "E7:Turnover:Step Out of Bounds Turnover:same_clock:disagree": 1,
+    "E8:Turnover:Lost Ball:later:agree": 41,
+    "E8:Turnover:Lost Ball:later:disagree": 37,
+    "open:Foul:Double Technical:same_clock:team": 1,
+    "open:Jump Ball:later:team": 7,
+    "open:Turnover:Shot Clock Turnover:later:team": 7,
+    "open:Violation:Delay Of Game:same_clock:team": 2,
+    "open:period:later:team": 3,
+    "open:period:same_clock:team": 3
+   },
+   "slots": {
+    "double_foul|names_no_pair|F1|recovered|agrees=False": 2,
+    "double_foul|names_no_pair|F2|recovered|agrees=True": 3,
+    "double_foul|unreadable|F2|recovered|agrees=True": 2,
+    "jump_ball|blank_d3_open|-|open|agrees=None": 13,
+    "jump_ball|blank_d3_open|E3|recovered|agrees=True": 11,
+    "jump_ball|blank_d3_open|E4|recovered|agrees=True": 3,
+    "jump_ball|blank_d3_open|E6|recovered|agrees=True": 6,
+    "jump_ball|blank_d3_open|E7|recovered|agrees=True": 5,
+    "jump_ball|challenge_stub|J4+E3|recovered|agrees=True": 1,
+    "jump_ball|challenge_stub|J4+E4|recovered|agrees=True": 1,
+    "jump_ball|challenge_stub|J4+E6|recovered|agrees=True": 1,
+    "jump_ball|lost_name_ambiguous|S0|recovered|agrees=True": 2,
+    "jump_ball|recovered_name_ambiguous|-|open|agrees=None": 1,
+    "jump_ball|recovered_name_ambiguous|J1|recovered|agrees=None": 1,
+    "jump_ball|recovered_name_ambiguous|J1|recovered|agrees=True": 6,
+    "jump_ball|recovered_name_ambiguous|J2|recovered|agrees=None": 1,
+    "jump_ball|recovered_name_ambiguous|J2|recovered|agrees=True": 10,
+    "jump_ball|recovered_name_ambiguous|S0|recovered|agrees=True": 5,
+    "substitution|name_ambiguous|S0|recovered|agrees=True": 272,
+    "substitution|name_unknown|S2|recovered|agrees=True": 3,
+    "substitution|name_unknown|S4|recovered|agrees=True": 4
+   },
+   "taxonomy": {
+    "playoffs|unknown_possession_offense|possession_ownership|shared": 1,
+    "playoffs|v3_native_unresolved|blank_jump_ball|slots_open": 4,
+    "playoffs|v3_native_unresolved|blank_jump_ball|slots_recovered": 1,
+    "playoffs|v3_native_unresolved|double_foul_names|slots_recovered": 1,
+    "playoffs|v3_native_unresolved|substitution_name|slots_recovered": 3,
+    "regular|parser_error|event_order_parser|shared": 2,
+    "regular|player_plus_minus_mismatch|same_clock_score_credit|shared": 3,
+    "regular|unsupported_reorder|event_order_clock|shared": 1,
+    "regular|v3_box_final_mismatch|upstream_v3_final_score|shared": 1,
+    "regular|v3_native_unresolved|blank_jump_ball|slots_open": 6,
+    "regular|v3_native_unresolved|blank_jump_ball|slots_recovered": 25,
+    "regular|v3_native_unresolved|double_foul_names|slots_recovered": 5,
+    "regular|v3_native_unresolved|jump_ball_name|shared": 2,
+    "regular|v3_native_unresolved|jump_ball_name|slots_open": 1,
+    "regular|v3_native_unresolved|jump_ball_name|slots_recovered": 20,
+    "regular|v3_native_unresolved|mixed:double_foul+jump_ball|slots_partial": 1,
+    "regular|v3_native_unresolved|mixed:jump_ball+substitution|slots_partial": 2,
+    "regular|v3_native_unresolved|mixed:jump_ball+substitution|slots_recovered": 5,
+    "regular|v3_native_unresolved|substitution_name|slots_recovered": 85,
+    "regular|v3_period_score_mismatch|upstream_v3_period_score|livedata_evidence": 1
+   },
+   "trials": {
+    "playoffs|both_accept_differ:one_matches_livedata": 3,
+    "playoffs|immaterial:matches_livedata": 1,
+    "playoffs|neither": 1,
+    "regular|both_accept_differ:one_matches_livedata": 5,
+    "regular|immaterial:matches_livedata": 5,
+    "regular|neither": 9
+   },
+   "unresolved_possessions": {
+    "fallback": {
+     "playoffs": {
+      "possessions": 13504,
+      "share": 0.000444,
+      "unresolved": 6
+     },
+     "regular": {
+      "possessions": 213483,
+      "share": 0.000342,
+      "unresolved": 73
+     }
+    },
+    "livedata": {
+     "playoffs": {
+      "possessions": 15198,
+      "share": 0.000921,
+      "unresolved": 14
+     },
+     "regular": {
+      "possessions": 243543,
+      "share": 0.000345,
+      "unresolved": 84
+     }
+    },
+    "simulate": {
+     "playoffs": {
+      "possessions": 14446,
+      "share": 0.000692,
+      "unresolved": 10
+     },
+     "regular": {
+      "possessions": 241568,
+      "share": 0.000348,
+      "unresolved": 84
+     }
+    }
+   }
+  },
+  "2024-25": {
+   "blank_jump_blockers": {
+    "Foul:Loose Ball:later|E3": 7,
+    "Foul:Loose Ball:same_clock|E6": 11,
+    "Foul:Personal Take:later|E3": 1,
+    "Foul:Personal:later|E3": 4,
+    "Foul:Personal:same_clock|E6": 1,
+    "Foul:Shooting:later|E3": 3,
+    "Jump Ball:later|open": 1,
+    "Turnover:Backcourt Turnover:later|open": 1,
+    "Turnover:Bad Pass:later|open": 4,
+    "Turnover:Bad Pass:same_clock|E7": 2,
+    "Turnover:Lost Ball:later|open": 11,
+    "Turnover:Lost Ball:same_clock|E7": 9,
+    "Turnover:Out of Bounds - Bad Pass Turnover:later|open": 2,
+    "Turnover:Shot Clock Turnover:later|open": 1,
+    "Violation:Jump Ball:same_clock|E4": 3,
+    "Violation:Kicked Ball:later|E4": 1,
+    "period:later|open": 4,
+    "period:same_clock|open": 1,
+    "resolved|J4+D3": 3
+   },
+   "by_season_type": {
+    "playoffs": {
+     "expected": 84,
+     "floor_games": 82,
+     "frozen_fallback": 72,
+     "livedata_build": 84,
+     "residual_after_rules_plus_immaterial": {
+      "v3_native_unresolved|both_accept_differ:one_matches_livedata": 4
+     },
+     "rules": 79,
+     "rules_plus_immaterial": 80
+    },
+    "regular": {
+     "expected": 1230,
+     "floor_games": 1194,
+     "frozen_fallback": 1062,
+     "livedata_build": 1202,
+     "residual_after_rules_plus_immaterial": {
+      "player_minutes_mismatch|neither": 19,
+      "player_plus_minus_mismatch|neither": 3,
+      "unresolved_starters|neither": 1,
+      "v3_native_unresolved|both_accept_differ:one_matches_livedata": 17,
+      "v3_native_unresolved|neither": 2,
+      "v3_unmapped_action|neither": 1
+     },
+     "rules": 1176,
+     "rules_plus_immaterial": 1187
+    }
+   },
+   "compare_frozen_fallback_vs_livedata": {
+    "event": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1133
+    },
+    "games_accepted_by_both": 1133,
+    "jump_ball_actor": {
+     "differ": 38,
+     "identical": 1095
+    },
+    "possession": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1133
+    },
+    "stint": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1133
+    },
+    "substitution_actor": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1133
+    }
+   },
+   "compare_rules_vs_livedata": {
+    "event": {
+     "differ": 1,
+     "differ_games": [
+      "0022400345"
+     ],
+     "identical": 1252
+    },
+    "games_accepted_by_both": 1253,
+    "jump_ball_actor": {
+     "differ": 82,
+     "identical": 1171
+    },
+    "possession": {
+     "differ": 1,
+     "differ_games": [
+      "0022400345"
+     ],
+     "identical": 1252
+    },
+    "stint": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1253
+    },
+    "substitution_actor": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1253
+    }
+   },
+   "jump_extension_agreement": {
+    "D3:agree": 1619,
+    "D3:disagree": 2,
+    "E1:shot_same_clock:agree": 7,
+    "E1:shot_same_clock:disagree": 2,
+    "E2:Turnover:3 Second Violation:later:agree": 2,
+    "E2:Turnover:Backcourt Turnover:later:agree": 4,
+    "E2:Turnover:Bad Pass:later:agree": 87,
+    "E2:Turnover:Bad Pass:later:disagree": 3,
+    "E2:Turnover:Double Dribble:later:agree": 1,
+    "E2:Turnover:Out of Bounds - Bad Pass Turnover:later:agree": 38,
+    "E2:Turnover:Out of Bounds Lost Ball Turnover:later:agree": 9,
+    "E2:Turnover:Palming Turnover:later:agree": 1,
+    "E2:Turnover:Step Out of Bounds Turnover:later:agree": 7,
+    "E2:Turnover:Traveling:later:agree": 10,
+    "E3:Foul:Away From Play:later:agree": 1,
+    "E3:Foul:Defense 3 Second:later:agree": 2,
+    "E3:Foul:Loose Ball:later:agree": 10,
+    "E3:Foul:Offensive Charge:later:agree": 3,
+    "E3:Foul:Offensive:later:agree": 12,
+    "E3:Foul:Personal Take:later:agree": 1,
+    "E3:Foul:Personal Take:later:disagree": 1,
+    "E3:Foul:Personal:later:agree": 70,
+    "E3:Foul:Shooting:later:agree": 75,
+    "E4:Violation:Double Lane:same_clock:agree": 1,
+    "E4:Violation:Jump Ball:same_clock:agree": 3,
+    "E4:Violation:Kicked Ball:later:agree": 5,
+    "E6:Foul:Loose Ball:same_clock:agree": 11,
+    "E6:Foul:Shooting:same_clock:agree": 1,
+    "E7:Turnover:Bad Pass:same_clock:agree": 14,
+    "E7:Turnover:Lost Ball:same_clock:agree": 156,
+    "E7:Turnover:Out of Bounds - Bad Pass Turnover:same_clock:agree": 1,
+    "E7:Turnover:Out of Bounds Lost Ball Turnover:same_clock:agree": 2,
+    "E8:Turnover:Lost Ball:later:agree": 41,
+    "E8:Turnover:Lost Ball:later:disagree": 72,
+    "open:Foul:Flagrant Type 1:later:team": 2,
+    "open:Free Throw:same_clock:team": 1,
+    "open:Jump Ball:later:team": 2,
+    "open:Turnover:Shot Clock Turnover:later:team": 11,
+    "open:Violation:Delay Of Game:later:team": 2,
+    "open:period:later:team": 10,
+    "open:period:same_clock:team": 2
+   },
+   "slots": {
+    "double_foul|names_no_pair|F1|recovered|agrees=False": 2,
+    "double_foul|names_no_pair|F2|recovered|agrees=True": 1,
+    "double_foul|unreadable|F2|recovered|agrees=True": 1,
+    "jump_ball|blank_d3_open|-|open|agrees=None": 25,
+    "jump_ball|blank_d3_open|E3|recovered|agrees=False": 1,
+    "jump_ball|blank_d3_open|E3|recovered|agrees=None": 1,
+    "jump_ball|blank_d3_open|E3|recovered|agrees=True": 13,
+    "jump_ball|blank_d3_open|E4|recovered|agrees=True": 4,
+    "jump_ball|blank_d3_open|E6|recovered|agrees=None": 1,
+    "jump_ball|blank_d3_open|E6|recovered|agrees=True": 11,
+    "jump_ball|blank_d3_open|E7|recovered|agrees=True": 11,
+    "jump_ball|challenge_stub|J4+D3|recovered|agrees=True": 3,
+    "jump_ball|recovered_name_ambiguous|-|open|agrees=None": 9,
+    "jump_ball|recovered_name_ambiguous|J1|recovered|agrees=True": 10,
+    "jump_ball|recovered_name_ambiguous|J2|recovered|agrees=None": 1,
+    "jump_ball|recovered_name_ambiguous|J2|recovered|agrees=True": 21,
+    "jump_ball|recovered_name_ambiguous|S0+J2|recovered|agrees=True": 1,
+    "jump_ball|recovered_name_ambiguous|S0|recovered|agrees=True": 9,
+    "substitution|name_ambiguous|S0|recovered|agrees=None": 1,
+    "substitution|name_ambiguous|S0|recovered|agrees=True": 98,
+    "substitution|name_unknown|S4|open|agrees=None": 1
+   },
+   "taxonomy": {
+    "playoffs|v3_native_unresolved|blank_jump_ball|slots_open": 3,
+    "playoffs|v3_native_unresolved|blank_jump_ball|slots_recovered": 5,
+    "playoffs|v3_native_unresolved|double_foul_names|slots_recovered": 2,
+    "playoffs|v3_native_unresolved|jump_ball_name|slots_open": 1,
+    "playoffs|v3_native_unresolved|jump_ball_name|slots_partial": 1,
+    "regular|player_minutes_mismatch|substitution_timing_minutes|shared": 16,
+    "regular|player_plus_minus_mismatch|same_clock_score_credit|shared": 3,
+    "regular|unresolved_starters|period_start_lineup|shared": 1,
+    "regular|v3_native_unresolved|blank_jump_ball|shared": 3,
+    "regular|v3_native_unresolved|blank_jump_ball|slots_open": 18,
+    "regular|v3_native_unresolved|blank_jump_ball|slots_partial": 1,
+    "regular|v3_native_unresolved|blank_jump_ball|slots_recovered": 34,
+    "regular|v3_native_unresolved|double_foul_names|slots_recovered": 2,
+    "regular|v3_native_unresolved|jump_ball_name|shared": 1,
+    "regular|v3_native_unresolved|jump_ball_name|slots_open": 6,
+    "regular|v3_native_unresolved|jump_ball_name|slots_partial": 2,
+    "regular|v3_native_unresolved|jump_ball_name|slots_recovered": 32,
+    "regular|v3_native_unresolved|mixed:jump_ball+substitution|slots_partial": 1,
+    "regular|v3_native_unresolved|mixed:jump_ball+substitution|slots_recovered": 4,
+    "regular|v3_native_unresolved|substitution_name|shared": 2,
+    "regular|v3_native_unresolved|substitution_name|slots_recovered": 41,
+    "regular|v3_unmapped_action|unmapped_v3_action|shared": 1
+   },
+   "trials": {
+    "playoffs|both_accept_differ:one_matches_livedata": 4,
+    "playoffs|immaterial:matches_livedata": 1,
+    "regular|both_accept_differ:one_matches_livedata": 17,
+    "regular|immaterial:matches_livedata": 11,
+    "regular|neither": 26
+   },
+   "unresolved_possessions": {
+    "fallback": {
+     "playoffs": {
+      "possessions": 13944,
+      "share": 0.000932,
+      "unresolved": 13
+     },
+     "regular": {
+      "possessions": 212423,
+      "share": 0.000541,
+      "unresolved": 115
+     }
+    },
+    "livedata": {
+     "playoffs": {
+      "possessions": 16279,
+      "share": 0.001474,
+      "unresolved": 24
+     },
+     "regular": {
+      "possessions": 240688,
+      "share": 0.000615,
+      "unresolved": 148
+     }
+    },
+    "simulate": {
+     "playoffs": {
+      "possessions": 15304,
+      "share": 0.000915,
+      "unresolved": 14
+     },
+     "regular": {
+      "possessions": 235484,
+      "share": 0.000544,
+      "unresolved": 128
+     }
+    }
+   }
+  },
+  "2025-26": {
+   "blank_jump_blockers": {
+    "Foul:Delay Technical:later|open": 1,
+    "Foul:Loose Ball:later|E3": 8,
+    "Foul:Loose Ball:same_clock|E6": 7,
+    "Foul:Offensive:later|E3": 2,
+    "Foul:Personal Take:later|E3": 1,
+    "Foul:Personal:later|E3": 2,
+    "Foul:Shooting:later|E3": 1,
+    "Jump Ball:later|open": 2,
+    "Turnover:Bad Pass:later|open": 2,
+    "Turnover:Bad Pass:same_clock|E7": 2,
+    "Turnover:Jump Ball Violation:later|open": 2,
+    "Turnover:Lost Ball:later|open": 8,
+    "Turnover:Lost Ball:same_clock|E7": 12,
+    "Turnover:Out of Bounds - Bad Pass Turnover:later|open": 1,
+    "Turnover:Out of Bounds Lost Ball Turnover:later|open": 1,
+    "Turnover:Step Out of Bounds Turnover:later|open": 2,
+    "Turnover:Traveling:later|open": 1,
+    "Violation:Jump Ball:same_clock|E4": 4,
+    "Violation:Jump Ball:same_clock|J4+E4": 1,
+    "Violation:Kicked Ball:later|E4": 2,
+    "period:same_clock|open": 1
+   },
+   "by_season_type": {
+    "playoffs": {
+     "expected": 85,
+     "floor_games": 83,
+     "frozen_fallback": 72,
+     "livedata_build": 84,
+     "residual_after_rules_plus_immaterial": {
+      "unsupported_reorder|neither": 1,
+      "v3_native_unresolved|both_accept_differ:one_matches_livedata": 1
+     },
+     "rules": 83,
+     "rules_plus_immaterial": 83
+    },
+    "regular": {
+     "expected": 1230,
+     "floor_games": 1194,
+     "frozen_fallback": 1037,
+     "livedata_build": 1220,
+     "residual_after_rules_plus_immaterial": {
+      "parser_error|neither": 4,
+      "player_plus_minus_mismatch|neither": 2,
+      "v3_box_final_mismatch|neither": 1,
+      "v3_heave_unresolved|neither": 1,
+      "v3_native_unresolved|both_accept_differ:neither_matches_livedata": 1,
+      "v3_native_unresolved|both_accept_differ:one_matches_livedata": 21
+     },
+     "rules": 1197,
+     "rules_plus_immaterial": 1200
+    }
+   },
+   "compare_frozen_fallback_vs_livedata": {
+    "event": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1107
+    },
+    "games_accepted_by_both": 1107,
+    "jump_ball_actor": {
+     "differ": 43,
+     "identical": 1064
+    },
+    "possession": {
+     "differ": 1,
+     "differ_games": [
+      "0042500171"
+     ],
+     "identical": 1106
+    },
+    "stint": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1107
+    },
+    "substitution_actor": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1107
+    }
+   },
+   "compare_rules_vs_livedata": {
+    "event": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1277
+    },
+    "games_accepted_by_both": 1277,
+    "jump_ball_actor": {
+     "differ": 83,
+     "identical": 1194
+    },
+    "possession": {
+     "differ": 1,
+     "differ_games": [
+      "0042500171"
+     ],
+     "identical": 1276
+    },
+    "stint": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1277
+    },
+    "substitution_actor": {
+     "differ": 0,
+     "differ_games": [],
+     "identical": 1277
+    }
+   },
+   "jump_extension_agreement": {
+    "D3:agree": 1662,
+    "E1:shot_same_clock:agree": 8,
+    "E2:Turnover:Backcourt Turnover:later:agree": 2,
+    "E2:Turnover:Bad Pass:later:agree": 102,
+    "E2:Turnover:Bad Pass:later:disagree": 1,
+    "E2:Turnover:Discontinue Dribble:later:agree": 1,
+    "E2:Turnover:Jump Ball Violation:later:agree": 1,
+    "E2:Turnover:Jump Ball Violation:later:disagree": 2,
+    "E2:Turnover:Out of Bounds - Bad Pass Turnover:later:agree": 40,
+    "E2:Turnover:Out of Bounds Lost Ball Turnover:later:agree": 16,
+    "E2:Turnover:Out of Bounds Lost Ball Turnover:later:disagree": 1,
+    "E2:Turnover:Step Out of Bounds Turnover:later:agree": 8,
+    "E2:Turnover:Traveling:later:agree": 8,
+    "E3:Foul:Defense 3 Second:later:agree": 1,
+    "E3:Foul:Loose Ball:later:agree": 8,
+    "E3:Foul:Offensive:later:agree": 15,
+    "E3:Foul:Personal Take:later:agree": 4,
+    "E3:Foul:Personal:later:agree": 48,
+    "E3:Foul:Shooting:later:agree": 101,
+    "E4:Violation:Jump Ball:same_clock:agree": 6,
+    "E4:Violation:Kicked Ball:later:agree": 14,
+    "E6:Foul:Loose Ball:same_clock:agree": 6,
+    "E6:Foul:Offensive:same_clock:agree": 1,
+    "E6:Foul:Personal Take:same_clock:agree": 1,
+    "E6:Foul:Personal:same_clock:agree": 1,
+    "E7:Turnover:Bad Pass:same_clock:agree": 20,
+    "E7:Turnover:Lane Violation:same_clock:agree": 2,
+    "E7:Turnover:Lost Ball:same_clock:agree": 205,
+    "E7:Turnover:Out of Bounds - Bad Pass Turnover:same_clock:agree": 2,
+    "E7:Turnover:Out of Bounds Lost Ball Turnover:same_clock:agree": 1,
+    "E7:Turnover:Out of Bounds Lost Ball Turnover:same_clock:disagree": 1,
+    "E7:Turnover:Step Out of Bounds Turnover:same_clock:disagree": 1,
+    "E8:Turnover:Lost Ball:later:agree": 57,
+    "E8:Turnover:Lost Ball:later:disagree": 62,
+    "open:Foul:Delay Technical:later:team": 1,
+    "open:Free Throw:same_clock:team": 1,
+    "open:Jump Ball:later:team": 6,
+    "open:Turnover:Shot Clock Turnover:later:team": 7,
+    "open:Turnover:Shot Clock Turnover:same_clock:team": 2,
+    "open:Violation:Delay Of Game:same_clock:team": 3,
+    "open:period:later:team": 7,
+    "open:period:same_clock:team": 5
+   },
+   "slots": {
+    "double_foul|names_no_pair|F1|recovered|agrees=False": 6,
+    "double_foul|names_no_pair|F2|recovered|agrees=True": 2,
+    "double_foul|unreadable|F2|recovered|agrees=True": 2,
+    "jump_ball|blank_d3_open|-|open|agrees=None": 21,
+    "jump_ball|blank_d3_open|E3|recovered|agrees=True": 14,
+    "jump_ball|blank_d3_open|E4|recovered|agrees=None": 1,
+    "jump_ball|blank_d3_open|E4|recovered|agrees=True": 5,
+    "jump_ball|blank_d3_open|E6|recovered|agrees=None": 1,
+    "jump_ball|blank_d3_open|E6|recovered|agrees=True": 6,
+    "jump_ball|blank_d3_open|E7|recovered|agrees=True": 14,
+    "jump_ball|challenge_stub|J4+E4|recovered|agrees=True": 1,
+    "jump_ball|lost_name_unknown|S3|recovered|agrees=True": 1,
+    "jump_ball|recovered_name_ambiguous|-|open|agrees=None": 6,
+    "jump_ball|recovered_name_ambiguous|J1|recovered|agrees=True": 13,
+    "jump_ball|recovered_name_ambiguous|J2|recovered|agrees=True": 7,
+    "jump_ball|recovered_name_ambiguous|S0|recovered|agrees=True": 11,
+    "jump_ball|recovered_name_unknown|S3|recovered|agrees=True": 1,
+    "substitution|name_ambiguous|S0|recovered|agrees=True": 164,
+    "substitution|name_unknown|S3|recovered|agrees=True": 72
+   },
+   "taxonomy": {
+    "playoffs|unsupported_reorder|event_order_clock|livedata_evidence": 1,
+    "playoffs|v3_native_unresolved|blank_jump_ball|shared": 1,
+    "playoffs|v3_native_unresolved|blank_jump_ball|slots_open": 1,
+    "playoffs|v3_native_unresolved|blank_jump_ball|slots_recovered": 2,
+    "playoffs|v3_native_unresolved|jump_ball_name|slots_recovered": 1,
+    "playoffs|v3_native_unresolved|mixed:double_foul+substitution|slots_recovered": 1,
+    "playoffs|v3_native_unresolved|substitution_name|slots_recovered": 6,
+    "regular|parser_error|event_order_parser|shared": 3,
+    "regular|player_plus_minus_mismatch|same_clock_score_credit|shared": 2,
+    "regular|v3_box_final_mismatch|upstream_v3_final_score|shared": 1,
+    "regular|v3_heave_unresolved|heave_team_name|shared": 1,
+    "regular|v3_native_unresolved|blank_jump_ball|shared": 1,
+    "regular|v3_native_unresolved|blank_jump_ball|slots_open": 17,
+    "regular|v3_native_unresolved|blank_jump_ball|slots_partial": 1,
+    "regular|v3_native_unresolved|blank_jump_ball|slots_recovered": 30,
+    "regular|v3_native_unresolved|double_foul_names|slots_recovered": 6,
+    "regular|v3_native_unresolved|jump_ball_name|slots_open": 4,
+    "regular|v3_native_unresolved|jump_ball_name|slots_partial": 2,
+    "regular|v3_native_unresolved|jump_ball_name|slots_recovered": 25,
+    "regular|v3_native_unresolved|mixed:double_foul+jump_ball|slots_recovered": 1,
+    "regular|v3_native_unresolved|mixed:double_foul+substitution|slots_recovered": 1,
+    "regular|v3_native_unresolved|mixed:jump_ball+substitution|slots_partial": 1,
+    "regular|v3_native_unresolved|mixed:jump_ball+substitution|slots_recovered": 8,
+    "regular|v3_native_unresolved|substitution_name|slots_recovered": 89
+   },
+   "trials": {
+    "playoffs|both_accept_differ:one_matches_livedata": 1,
+    "playoffs|neither": 1,
+    "regular|both_accept_differ:neither_matches_livedata": 1,
+    "regular|both_accept_differ:one_matches_livedata": 21,
+    "regular|immaterial:matches_livedata": 3,
+    "regular|neither": 8
+   },
+   "unresolved_possessions": {
+    "fallback": {
+     "playoffs": {
+      "possessions": 13987,
+      "share": 0.000715,
+      "unresolved": 10
+     },
+     "regular": {
+      "possessions": 208600,
+      "share": 0.000523,
+      "unresolved": 109
+     }
+    },
+    "livedata": {
+     "playoffs": {
+      "possessions": 16312,
+      "share": 0.000858,
+      "unresolved": 14
+     },
+     "regular": {
+      "possessions": 245873,
+      "share": 0.000598,
+      "unresolved": 147
+     }
+    },
+    "simulate": {
+     "playoffs": {
+      "possessions": 16084,
+      "share": 0.000622,
+      "unresolved": 10
+     },
+     "regular": {
+      "possessions": 241150,
+      "share": 0.000522,
+      "unresolved": 126
+     }
+    }
+   }
+  }
+ }
+}
