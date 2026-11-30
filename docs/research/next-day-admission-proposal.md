@@ -11,7 +11,7 @@
 **Conflict with accepted ADRs (Inferred).** Tier 1 is not consistent with ADR-0040 and ADR-0041 as accepted:
 - **ADR-0040.** Under `strict_rolling`, a live capture counts only if the source marks its content final. Tier 1 admits a version that is explicitly non-final, on a 3 h capture floor and V1 instead (§4.1), and it can reach forecasts after V1.
 - **ADR-0041.** It defines refuse-and-record for whole refresh artifacts. This draft adds per-game versions, a game-level `revisions.jsonl`, re-gating of new versions and withdrawal from `conditional_t2` (§3, §5), which ADR-0041 does not cover.
-- **So** ADR-0048's implementation note applies: a future ADR amending ADR-0040's `strict_rolling` finality rule and ADR-0041 must be accepted before any use. That ADR is a precondition of registration (§8 item 0). Tiers 2 and 3 are also non-final until F-a or F-b holds, so the amendment must cover them too.
+- **So** ADR-0048's implementation note applies: a future ADR amending ADR-0040's `strict_rolling` finality rule and ADR-0041 must be accepted before any use. That ADR is a precondition of registration (§8 item 0). Tier 2 is also non-final, and tier 3 becomes final only through F-a or F-b, so the amendment must cover tiers 1 and 2 and the F-a/F-b finality rule.
 
 **Evidence class.** Original (policy design). Its numeric choices are Inferred from Experimental measurements on exposed 2025–26 data.
 

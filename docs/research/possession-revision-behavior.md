@@ -36,8 +36,8 @@
 
 **Why the V3 and liveData histories cannot show revisions (Inferred from the loader code; the archive does not document it).**
 - The archive's loader ([`loading/utils.R` at `3acc402a`](https://github.com/shufinskiy/nba_data/blob/3acc402a03b9b1714ac74c4b7395b7ac40f47569/loading/utils.R)) checks `file.exists` for each game's per-feed file and skips games it already has. [`build_dataset.R`](https://github.com/shufinskiy/nba_data/blob/3acc402a03b9b1714ac74c4b7395b7ac40f47569/build_dataset/build_dataset.R) then concatenates the per-game files.
-- The shot-detail function has the same skip for its per-team file (`utils.R:599`), yet shot detail is refetched each update (below). So the maintainer must clear those files between updates, outside the published code, and the code alone does not show which files are kept.
-- We still infer that every V3 and liveData version only appends games: all 3,908 regular-season and 60 playoff game pairs had identical digests across consecutive versions (Experimental).
+- The shot-detail function has the same skip for its per-team file (`utils.R:599`), yet shot detail is refetched each update (below). So the archive's maintainer must clear those files between updates, outside the published code, and the code alone does not show which files are kept.
+- So we cannot tell whether a V3 or liveData game was refetched between versions. All 3,908 regular-season and 60 playoff game pairs had identical digests across consecutive versions (Experimental), which fits either "kept and appended to" or "refetched and unchanged". We treat these histories as giving no revision evidence either way.
 - **Shot detail is different.** It is one season-to-date file per team, which must be requested again for each update to include new games. Consecutive versions are therefore refetches of every earlier game (Inferred from the new games each version adds; 571 game pairs were reordered without any content change, consistent with refetching).
 
 **How long after the game the archive captured it (Experimental).**
@@ -191,7 +191,7 @@ Notes on the table:
 
 **Receipts.**
 - **Where.** `ROOT/receipts/<UTC date>/<HH>Z/{observations.json, manifest.json}`.
-- **Immutable.** Each receipt is staged in a temporary directory, synced and renamed into place. Its files are then read-only (0444) and its directory 0555. A rerun in the same UTC hour validates it and reports `unchanged`.
+- **Immutable.** Each receipt is staged in a temporary directory, synced and renamed into place. Its files are then owner-read-only (0400) and its directory 0500. A rerun in the same UTC hour validates it and reports `unchanged`.
 - **Tamper detection is SHA-based.** A receipt whose observations do not match the SHA-256 in its manifest is refused. The file modes only prevent accidents; a user who changes both files and the manifest digest is not detected.
 - **Failures are recorded, not raised.** That covers timeouts, HTTP errors, refused redirects, invalid JSON and an unexpected metadata shape, each per target. A naive or non-ISO `updated` hint is kept but excluded from the lag and update-hour figures.
 

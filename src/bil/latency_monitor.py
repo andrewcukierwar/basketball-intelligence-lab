@@ -434,7 +434,7 @@ def capture(
     ``outside_capture_window`` before any request and writes nothing. The launchd job keeps
     firing until it is booted out; those later runs are no-ops.
 
-    The written receipt's files are made read-only (0444) and its directory 0555. Tamper
+    The written receipt's files are made read-only (0400) and its directory 0500, owner only. Tamper
     detection is SHA-based: ``validate_receipt`` compares ``observations.json`` with the digest
     in ``manifest.json``. It detects an edited observations file, not a consistently rewritten
     pair.
@@ -473,7 +473,7 @@ def capture(
         }
         (stage / "manifest.json").write_bytes(_dump(manifest))
         for written in stage.iterdir():
-            written.chmod(0o444)
+            written.chmod(0o400)
         _fsync_tree(stage)
         try:
             stage.rename(target)
@@ -485,7 +485,7 @@ def capture(
     finally:
         if stage.exists():
             shutil.rmtree(stage)
-    target.chmod(0o555)
+    target.chmod(0o500)
     saved = validate_receipt(target)
     return {
         "outcome": "captured",

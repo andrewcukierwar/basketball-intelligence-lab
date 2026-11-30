@@ -98,7 +98,7 @@ Fixed in a new commit after merging `origin/main` (`95ff6df`, which brings in AD
 - **B2. Missing ADR amendment.** The draft now says tier 1 conflicts with ADR-0040 `strict_rolling` finality and ADR-0041, adds the amending ADR to the header's registration order and as §8 item 0, and restates the basis, §1 and §3 item 3.
 - **N1.** HEAD only to `basketball-data.billmill.org` partition paths; `nba.net` forbidden; hosts lower-cased without a trailing dot; `.`/`..` segments and `%` escapes refused. Each is a parametrized test case.
 - **N2.** A null committer or message is kept as null or empty. Other shape errors record `unexpected_metadata_shape` for that target only. The report skips naive or non-ISO hints in lags and update hours.
-- **N3.** Receipt files are 0444 and their directory 0555 after writing. The docs state that tamper detection is SHA-based.
+- **N3.** Receipt files are 0444 and their directory 0555 after writing (narrowed to 0400/0500 by the lead after re-review, to keep the private umask). The docs state that tamper detection is SHA-based.
 - **N6.** `--until` is inclusive and the install default is +13 days, so exactly 14 UTC dates. The docs and printed text say the job fires until bootout and later runs are no-ops. A static test checks that the install script mentions `launchctl` and `LaunchAgents` only in comments or the printed heredoc.
 - **N8.** The loader claim is relabelled Inferred and cites `utils.R:599`.
 - **N9.** Upper-bound caveat on every "8 h to 84 days"; "no substantive change when the earlier capture was at least 30 days old"; 1.47×; the 3 h gate is Inferred; the `bundle_time` docstring now gives 0.28–2.2 h for 22 of 26.
@@ -118,3 +118,9 @@ Fixed in a new commit after merging `origin/main` (`95ff6df`, which brings in AD
 2. **Lead.** After review, run `scripts/install_latency_monitor.sh --commit <reviewed SHA>` and load the job with the printed commands, if approved. Optionally copy the 15Z receipt into the runtime's `data/receipts/`.
 3. **Maintainer.** Decide on the Bill Mill recommendation and the questions in §8 of the next-day proposal. Registration needs a frozen, reviewed version of the draft.
 4. After 14 days, record the monitor report: C1 and C2 update hours and observation lags. Use it to firm up the tier-2 latency claim.
+
+## Re-review (fresh Opus reviewer, same context as round 1)
+
+- e7f8671 re-reviewed: no blockers; B1, B2 and N1–N12 resolved without regressions (61 focused tests passed; `mypy src` clean).
+- Lead applied the small new nonblocking items: V3/liveData "append-only" wording now says identical digests cannot distinguish kept from refetched games; "the archive's maintainer" disambiguated; the tier-3 finality sentence corrected; receipt modes narrowed to 0400/0500 to keep the private umask.
+- Left as noted: an unclosed 3xx response object on a refused redirect (closed at garbage collection), and `MonitorError` being a `ValueError` subclass inside `observe` (unreachable with the current kinds).

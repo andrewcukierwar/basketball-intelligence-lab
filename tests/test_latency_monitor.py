@@ -221,8 +221,8 @@ def test_tampered_receipt_is_refused(tmp_path: Path) -> None:
     m.capture(tmp_path, NOW, fetch=FakeFetch(), clock=_clock(NOW))
     receipt = tmp_path / "receipts" / "2026-12-01" / "14Z"
     observations = receipt / "observations.json"
-    assert stat.S_IMODE(observations.stat().st_mode) == 0o444
-    assert stat.S_IMODE(receipt.stat().st_mode) == 0o555
+    assert stat.S_IMODE(observations.stat().st_mode) == 0o400
+    assert stat.S_IMODE(receipt.stat().st_mode) == 0o500
     with pytest.raises(PermissionError):
         observations.write_text("[]\n")
     receipt.chmod(0o755)
