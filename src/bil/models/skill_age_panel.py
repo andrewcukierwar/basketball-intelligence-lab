@@ -25,11 +25,12 @@ from bil.data.player_identity import (
     load_pinned_age_records,
 )
 from bil.features.box import FEATURES, Appearance
+from bil.models.expected_impact_outer import outer_logs
 from bil.models.rapm.final_history_inputs import REGISTRATION, REGISTRATION_SHA256
-from bil.models.rapm.multiseason import REPO_ROOT, SEASON_PINS
+from bil.models.rapm.multiseason import REPO_ROOT
 from bil.models.rapm.targets import verify_protocol
 from bil.models.skill_era import league_opportunity_summary
-from bil.models.spm_build import checked_file, checked_log_snapshot, checked_logs, read_json
+from bil.models.spm_build import checked_file, checked_logs, read_json
 
 FIRST_INPUT = 2018
 PANEL_SEASONS = (2021, 2022, 2023, 2024)
@@ -226,9 +227,8 @@ def build_age_era_panel(data: Path, output: Path) -> str:
             logs[season], pins[str(season)] = checked_logs(raw, season)
         else:
             spec = registered["box"][str(season)]
-            directory = raw / SEASON_PINS[season].label / spec["snapshot"]
-            logs[season], pins[str(season)] = checked_log_snapshot(
-                directory, season, spec["snapshot_sha256"]
+            logs[season], pins[str(season)] = outer_logs(
+                raw, season, {"snapshot": spec["snapshot"], "sha256": spec["snapshot_sha256"]}
             )
     output.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     with TemporaryDirectory(prefix=".bil-age-era-", dir=output.parent) as folder:
