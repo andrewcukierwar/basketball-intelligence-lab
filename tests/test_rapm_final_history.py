@@ -298,3 +298,47 @@ def test_inner_runner_connects_the_pinned_projections_without_materializing_targ
             tmp_path, "2021-R2", tmp_path / "retry", tmp_path, predecessor=(result, pin)
         )
     assert events.count("project") == 2
+
+
+def test_incumbent_replay_uses_unfiltered_w2_and_publishes_archive_comparisons(
+    tmp_path, monkeypatch
+):
+    from bil.models.rapm import final_history_incumbent as incumbent
+
+    rows, scored, keys, spm = block_data()
+    seen = []
+
+    class Source:
+        registry = {}
+
+        def __init__(self, *_args):
+            pass
+
+        def load_origin(self, name, cohort):
+            assert cohort == "incumbent"
+            seen.append(name)
+            return SimpleNamespace(
+                cutoff=CUTOFF,
+                season=2023,
+                forecast=SimpleNamespace(data=keys),
+                assemble=lambda: (rows, scored),
+            )
+
+    def check(_data, name, predictions):
+        assert set(predictions) == {*KEYS, "ei"}
+        assert np.isfinite(predictions["ei"]).all()
+        return {"origin": name, "maximum_absolute_gap": {"ei": 0.0}}
+
+    monkeypatch.setattr(incumbent, "REPO_ROOT", tmp_path)
+    monkeypatch.setattr(incumbent, "verify_protocol", lambda *_args: {"head_commit": "synthetic"})
+    monkeypatch.setattr(incumbent, "HistorySource", Source)
+    monkeypatch.setattr(incumbent, "load_priors", lambda *_args: (spm, [], [], {}))
+    monkeypatch.setattr(incumbent, "verify_possession_replay", check)
+    output = tmp_path / "incumbent.json"
+    assert incumbent.replay_incumbent_possessions(tmp_path, output, tmp_path) == sha256_file(output)
+    receipt = json.loads(output.read_bytes())
+    assert seen == list(incumbent.OUTER_ORIGINS)
+    assert len(receipt["anchors"]) == 10
+    assert all(anchor["solver"]["temporal"] == "W2" for anchor in receipt["anchors"])
+    with pytest.raises(FileExistsError):
+        incumbent.replay_incumbent_possessions(tmp_path, output, tmp_path)
