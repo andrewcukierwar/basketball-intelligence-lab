@@ -21,6 +21,7 @@ class TrackingRates:
     raw: FloatArray
     shrunk: FloatArray
     exposure: FloatArray
+    numerator: FloatArray
     observed_games: NDArray[np.int64]
     invalid_games: NDArray[np.int64]
     unlinked_games: NDArray[np.int64]
@@ -84,4 +85,13 @@ def estimate_tracking_rates(
         out=np.full_like(exposure, np.nan),
         where=exposure > 0,
     )
-    return TrackingRates(raw, shrunk, exposure, observed, invalid, bad_links, prior)
+    return TrackingRates(
+        raw,
+        shrunk,
+        exposure,
+        numerator / np.array([100, 100, 1]),
+        observed,
+        invalid,
+        bad_links,
+        prior,
+    )

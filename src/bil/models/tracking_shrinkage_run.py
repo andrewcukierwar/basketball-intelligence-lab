@@ -35,7 +35,7 @@ from bil.models.spm import (
 )
 from bil.models.spm_build import Labels, checked_logs, load_labels, target_inputs, verify_row_dates
 from bil.models.spm_evaluation import PriorPair
-from bil.models.tracking_shrinkage import estimate_tracking_rates
+from bil.models.tracking_shrinkage import HALF_LIVES, PSEUDO_EXPOSURE, estimate_tracking_rates
 from bil.models.tracking_shrinkage_fit import (
     SCORE_MODELS,
     TRACKING_MANIFEST,
@@ -92,14 +92,16 @@ def _training(
         rows["keys"].append(np.column_stack([np.full(len(players), year), players]))
         rows["box"].append(feature_matrix(history, players)[0])
         totals = estimate_tracking_rates(tracking[year], players, cutoff)
+        recent = estimate_tracking_rates(tracking[year], players, cutoff, recency=True)
+        regular = estimate_tracking_rates(tracking[year], players, cutoff, regular_only=True)
         rows["raw"].append(totals.raw)
-        rows["shrunk"].append(totals.shrunk)
-        rows["recent"].append(
-            estimate_tracking_rates(tracking[year], players, cutoff, recency=True).shrunk
-        )
-        rows["regular"].append(
-            estimate_tracking_rates(tracking[year], players, cutoff, regular_only=True).shrunk
-        )
+        for name, rated in (("shrunk", totals), ("recent", recent), ("regular", regular)):
+            rows[name].append(rated.shrunk)
+            rows.setdefault(name + "_raw_rates", []).append(rated.raw)
+            rows.setdefault(name + "_exposure", []).append(rated.exposure)
+            rows.setdefault(name + "_numerator", []).append(rated.numerator)
+            rows.setdefault(name + "_league_rate", []).append(rated.league_rate[None, :])
+        rows.setdefault("league_rate_year", []).append(np.asarray([year]))
         rows["labels"].append(np.asarray([labels[year, p].values for p in players]))
         rows["exposure"].append(np.asarray([labels[year, p].exposure for p in players]))
         rows["forward"].append(np.asarray([labels[year, p].forward for p in players]))
@@ -130,8 +132,11 @@ def _snapshot(
     support = {
         "minutes": minutes,
         "exposure": totals.exposure,
+        "numerator": totals.numerator,
         "regular_exposure": regular.exposure,
+        "regular_numerator": regular.numerator,
         "recency_exposure": recent.exposure,
+        "recency_numerator": recent.numerator,
         "league_rate": totals.league_rate,
         "regular_league_rate": regular.league_rate,
         "recency_league_rate": recent.league_rate,
@@ -318,9 +323,14 @@ def fit_tracking_trial(data: Path, output: Path) -> str:
                 )
             folder = stage / name
             folder.mkdir(mode=0o700)
+            training_support = {
+                field: values
+                for field, values in panel.items()
+                if field not in ("box", "labels", "forward")
+            }
             np.savez_compressed(
                 folder / "training.npz",
-                keys=panel["keys"],
+                **training_support,
                 complete=common,
                 regular_complete=use_regular,
             )
@@ -371,6 +381,8 @@ def fit_tracking_trial(data: Path, output: Path) -> str:
                 "target_pins": target_pins,
                 "tracking_reference_sha256": TRACKING_MANIFEST,
                 "source_receipts": sources,
+                "pseudo_exposure": PSEUDO_EXPOSURE.tolist(),
+                "recency_half_life_days": HALF_LIVES.tolist(),
                 "folds": evidence,
                 "seconds": perf_counter() - started,
                 "peak_rss_mib": _peak_memory_mib(),
@@ -391,6 +403,10 @@ def _original_predictions(
 ) -> Any:
     # Supply the duplicate regular-only anchor slot expected by the original #38 court code.
     models["full_tracking_regular_only"] = models["full"]
-    return predict_court(
-        rows, context, (previous, current), (previous_tracking, current_tracking), models
-    ).values[:, 1:3]
+    original_tracking = (
+        [game for game in previous_tracking if game.failure is None],
+        [game for game in current_tracking if game.failure is None],
+    )
+    return predict_court(rows, context, (previous, current), original_tracking, models).values[
+        :, 1:3
+    ]
