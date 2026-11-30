@@ -14,6 +14,7 @@ import pytest
 from bil.data.player_identity import (
     EASTERN,
     IdentityError,
+    age_at_origin,
     age_years,
     audit_against_box,
     blocked_players,
@@ -22,6 +23,7 @@ from bil.data.player_identity import (
     build_roster_events,
     effective_instant,
     load_capture,
+    load_pinned_age_records,
     parse_birth_date,
     parse_movement,
     report_name,
@@ -156,6 +158,56 @@ def test_age_strict_refuses_later_receipt_and_retrospective_labels_it(tmp_path: 
             age_years(records, bad, on, CAPTURED, strict=False)
     with pytest.raises(IdentityError, match="follow the birthdate"):
         age_years(records, 1, date(2001, 9, 6), CAPTURED, strict=False)
+
+
+def test_pinned_age_loader_checks_both_receipts_and_keeps_statuses(tmp_path: Path) -> None:
+    artifact = tmp_path / "age"
+    artifact.mkdir()
+    parquet = artifact / "player_age.parquet"
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE age (player_id BIGINT, status VARCHAR, birth_date DATE, "
+            "known_at TIMESTAMPTZ, first_season INTEGER, last_season INTEGER, source_sha256 VARCHAR)"
+        )
+        connection.executemany(
+            "INSERT INTO age VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [
+                (1, "verified", date(2000, 1, 2), CAPTURED, 2021, 2025, "a" * 64),
+                (2, "missing", None, None, 2025, 2025, ""),
+                (3, "conflict", None, None, 2024, 2025, "b" * 64),
+            ],
+        )
+        connection.execute("COPY age TO ? (FORMAT PARQUET)", [str(parquet)])
+    parquet_pin = sha256(parquet.read_bytes()).hexdigest()
+    manifest = {
+        "artifact": "player_age",
+        "evidence_tier": "retrospective_capture_bound",
+        "files": {"player_age.parquet": parquet_pin},
+        "rows": 3,
+    }
+    manifest_path = artifact / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest))
+    manifest_pin = sha256(manifest_path.read_bytes()).hexdigest()
+    records = load_pinned_age_records(
+        artifact, expected_manifest_sha256=manifest_pin, expected_parquet_sha256=parquet_pin
+    )
+    assert records[1].status == "verified"
+    assert records[1].seasons == (2021, 2025)
+    assert records[2].status == "missing"
+    assert records[3].status == "conflict"
+    assert (
+        age_years(records, 1, date(2025, 1, 1), datetime(2026, 1, 1, tzinfo=EASTERN), strict=False)
+        > 24
+    )
+    origin = datetime(2025, 1, 2, 2, tzinfo=UTC)
+    expected = (date(2025, 1, 1) - date(2000, 1, 2)).days / 365.25
+    assert age_at_origin(records, 1, origin, strict=False) == expected
+    with pytest.raises(IdentityError, match="not yet known"):
+        age_at_origin(records, 1, origin, strict=True)
+    with pytest.raises(IdentityError, match="parquet differs"):
+        load_pinned_age_records(
+            artifact, expected_manifest_sha256=manifest_pin, expected_parquet_sha256="0" * 64
+        )
 
 
 def test_report_names_are_provable_or_absent() -> None:
