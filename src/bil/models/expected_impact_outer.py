@@ -94,7 +94,9 @@ def parse_config(text: str) -> dict[str, Any]:
     return config
 
 
-def outer_logs(raw: Path, season: int, pin: Mapping[str, str]) -> tuple[list[Appearance], Any]:
+def outer_logs(
+    raw: Path, season: int, pin: Mapping[str, str], *, before: date | None = None
+) -> tuple[list[Appearance], Any]:
     """Verify one pinned NBA.com log snapshot; holdout seasons and later dates refuse."""
     if season >= HOLDOUT_START_YEAR:
         raise ValueError(f"season {season} is the confirmatory holdout or later")
@@ -108,8 +110,10 @@ def outer_logs(raw: Path, season: int, pin: Mapping[str, str]) -> tuple[list[App
         if path.stat().st_size != assets[name]["size_bytes"]:
             raise ValueError("box log snapshot size mismatch")
     with duckdb.connect() as connection:
-        rows, profile = load_appearances(connection, directory, season_start_year=season)
-    if not rows or any(row.game_date >= FINAL_CUTOFF for row in rows):
+        rows, profile = load_appearances(
+            connection, directory, season_start_year=season, before=before
+        )
+    if (before is None and not rows) or any(row.game_date >= FINAL_CUTOFF for row in rows):
         raise ValueError("box log rows fall outside the authorized dates")
     return rows, {"snapshot": pin["snapshot"], "snapshot_sha256": pin["sha256"], **profile}
 

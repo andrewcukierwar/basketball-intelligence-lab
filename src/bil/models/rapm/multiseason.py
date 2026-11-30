@@ -1409,7 +1409,7 @@ SELECT c.game_id, c.season_type, c.game_date, c.season_start_year, c.period,
        c.neutral_site IS NULL AS neutral_unknown, c.home_before, c.away_before,
        c.elapsed_before_ms, c.prior_seq IS NULL AS no_prior,
        len(c.offense_player_ids) AS off_n, len(c.defense_player_ids) AS def_n,
-       {stream_revision}{players}
+       {stream_revision}{game_revision}{players}
 FROM context c
 ORDER BY c.game_date, c.game_id, c.possession_seq
 """
@@ -1477,6 +1477,7 @@ def load_season(
     pins: Mapping[int, SeasonPin] = SEASON_PINS,
     *,
     include_stream_revision: bool = False,
+    include_game_revision: bool = False,
     include_model_points: bool = True,
 ) -> SeasonLoad:
     """Verify and read one season's rows and pre-possession context. Holdout seasons refuse."""
@@ -1522,6 +1523,7 @@ def load_season(
     query = ROW_SQL.format(
         players=players,
         stream_revision="c.stream_revision, " if include_stream_revision else "",
+        game_revision="c.game_revision, " if include_game_revision else "",
         outcome="c.model_points, " if include_model_points else "",
     )
     data = connection.execute(query).fetchnumpy()

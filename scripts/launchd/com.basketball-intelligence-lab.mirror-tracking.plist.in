@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- #256: weekly tracking capture (SportsDataverse matchups, hustle, rim; Shufinskiy tree listing).
+     GitHub only. Template: scripts/install_mirror_capture_launchd.sh fills the @TOKENS@.
+     Not loaded by default. -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONDONTWRITEBYTECODE</key>
+		<string>1</string>
+		<key>PYTHONPATH</key>
+		<string>@RUNTIME@/src</string>
+	</dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.mirror-tracking</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@PYTHON@</string>
+		<string>-B</string>
+		<string>-m</string>
+		<string>bil.data.mirror_capture</string>
+		<string>@STORE@</string>
+		<string>--groups</string>
+		<string>tracking,shufinskiy</string>
+		<string>--season-end-year</string>
+		<string>@SEASON@</string>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardErrorPath</key>
+	<string>@HOME_RUNTIME@/tracking.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@HOME_RUNTIME@/tracking.stdout.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>15</integer>
+		<key>Minute</key>
+		<integer>50</integer>
+		<key>Weekday</key>
+		<integer>1</integer>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>@RUNTIME@</string>
+</dict>
+</plist>
