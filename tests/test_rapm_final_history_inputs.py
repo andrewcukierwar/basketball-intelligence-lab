@@ -151,7 +151,7 @@ def test_projection_rejects_duplicate_or_mixed_games(wrong: tuple[str, int, int,
 def test_origin_keeps_loaded_forecast_outcome_free_and_chooses_one_block(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    source = HistorySource(tmp_path, tmp_path)
+    source = HistorySource(tmp_path, tmp_path, Path(__file__).resolve().parents[1])
     prior = ("001", 1, 1, 1, "2023-06-01")
     training = ("002", 4, 2, 1, "2023-11-30")
     forecast = ("003", 1, 5, 1, "2023-12-01")
@@ -189,7 +189,7 @@ def test_origin_keeps_loaded_forecast_outcome_free_and_chooses_one_block(
 
 
 def test_registered_scope_keeps_separate_history_sensitivities(tmp_path: Path) -> None:
-    source = HistorySource(tmp_path, tmp_path)
+    source = HistorySource(tmp_path, tmp_path, Path(__file__).resolve().parents[1])
     baseline = set(source._years(2023, "primary"))
     assert {2020, 2021, 2022, 2023} <= baseline
     assert not baseline.intersection({2001, 2002, 2003, 2011, 2012, 2013, 2017, 2024, 2025})
