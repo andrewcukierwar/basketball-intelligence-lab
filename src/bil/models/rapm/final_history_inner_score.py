@@ -26,7 +26,7 @@ from bil.models.rapm.final_history_inputs import (
     _dates,
     _forecast,
 )
-from bil.models.rapm.final_history_run import PROTOCOL, PROTOCOL_SHA256
+from bil.models.rapm.final_history_run import PREFLIGHT_PINS, PROTOCOL, PROTOCOL_SHA256
 from bil.models.rapm.final_history_selection import (
     INNER_ORIGINS,
     InnerLoss,
@@ -96,6 +96,7 @@ def _frozen_blocks(
             or receipt["cutoff"] != cutoff.isoformat()
             or inputs["cohort"] != "primary"
             or inputs["registration_sha256"] != REGISTRATION_SHA256
+            or inputs.get("preflight") != PREFLIGHT_PINS
             or inputs["protocol"] != fit_protocol
             or inputs["previous_inner_receipt_sha256"] != predecessor
         ):

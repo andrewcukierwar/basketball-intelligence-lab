@@ -192,6 +192,7 @@ def test_end_to_end_scoring_reconstructs_keys_before_outcomes_and_freezes_select
                 "inputs": {
                     "cohort": "primary",
                     "registration_sha256": scorer.REGISTRATION_SHA256,
+                    "preflight": scorer.PREFLIGHT_PINS,
                     "protocol": {**protocol, "head_commit": fit_commit},
                     "previous_inner_receipt_sha256": predecessor,
                 },

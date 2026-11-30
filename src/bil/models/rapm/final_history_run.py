@@ -36,6 +36,31 @@ PROTOCOL = "docs/research/final-rapm-history-protocol.md"
 PROTOCOL_SHA256 = "e855a8fdf5164d4648034d31f0f7c956f0ecacc464300f5f397cf57ca3698fbe"
 
 
+PREFLIGHT_PINS = {
+    "capacity.json": "54298886e49549a438007058318195b98c447f187ae2ef347a40dc2c9a71eed7",
+    "incumbent-possession-replay.json": "131cab546132ef4da6277a5725daaba2c9b04fb950e5d9fbfb49c7855c253cac",
+    "incumbent-game-replay.json": "3198e74f176494700b80fc390522f3c40dabc3a01f56b82fa09d163431129d69",
+}
+
+
+def preflight_budget(data: Path) -> tuple[int, float]:
+    """Verify the completed original replays before charging their resources to the trial."""
+    directory = data / "processed/final_rapm_history/issue-230-preflight-v1"
+    receipts = {
+        name: read_json(checked_file(directory / name, digest))
+        for name, digest in PREFLIGHT_PINS.items()
+    }
+    if any(
+        record["inputs_sha256"] != REGISTRATION_SHA256
+        or record["protocol"]["sha256"] != PROTOCOL_SHA256
+        for record in receipts.values()
+    ):
+        raise ValueError("preflight receipts differ from this registration")
+    capacity, possessions, games = receipts.values()
+    fits = len(capacity["solver"]) + len(possessions["anchors"]) + len(games["snapshots"])
+    return fits, sum(float(record["seconds"]) for record in receipts.values())
+
+
 def load_priors(
     data: Path, registry: Mapping[str, Any], season: int, cutoff: date
 ) -> tuple[SpmFit, list[Appearance], list[Appearance], dict[str, Any]]:
@@ -115,6 +140,7 @@ def _previous_receipt(
         or inputs["protocol"] != protocol
         or inputs["cohort"] != "primary"
         or inputs["registration_sha256"] != REGISTRATION_SHA256
+        or inputs["preflight"] != PREFLIGHT_PINS
         or len(receipt["specifications"]) != len(inner_grid())
     ):
         raise ValueError("predecessor forecast does not match the registered inner phase")
@@ -149,10 +175,11 @@ def fit_inner_block(
         raise ValueError("forecast receipts must identify the current executing checkout")
     protocol = verify_protocol(repo / PROTOCOL, PROTOCOL_SHA256, repo)
     previous_pin, prior_fits, prior_seconds = _previous_receipt(origin, predecessor, protocol)
+    preflight_fits, preflight_seconds = preflight_budget(data)
     grid = inner_grid()
     fits = prior_fits + len(grid)
-    remaining = MAX_SECONDS - prior_seconds
-    if fits > MAX_FITS or remaining <= 0:
+    remaining = MAX_SECONDS - preflight_seconds - prior_seconds
+    if preflight_fits + fits > MAX_FITS or remaining <= 0:
         raise RuntimeError("registered inner run budget has been exhausted")
     started = perf_counter()
     with TemporaryDirectory(prefix="bil-final-history-fit-") as temporary:
@@ -186,7 +213,10 @@ def fit_inner_block(
             time_budget_seconds=remaining,
         )
     total = perf_counter() - started
-    if prior_seconds + total >= MAX_SECONDS or forecast.peak_rss_mib > MAX_RSS_MIB:
+    if (
+        preflight_seconds + prior_seconds + total >= MAX_SECONDS
+        or forecast.peak_rss_mib > MAX_RSS_MIB
+    ):
         raise RuntimeError("fit and forecast exceeded the registered resource budget")
     return freeze_forecast(
         output,
@@ -197,6 +227,7 @@ def fit_inner_block(
             "protocol": protocol,
             "registration_sha256": REGISTRATION_SHA256,
             "previous_inner_receipt_sha256": previous_pin,
+            "preflight": PREFLIGHT_PINS,
             "cohort": "primary",
             "training": training,
             "prior": prior_receipt,

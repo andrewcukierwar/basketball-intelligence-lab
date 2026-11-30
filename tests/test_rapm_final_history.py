@@ -234,6 +234,7 @@ def test_inner_runner_connects_the_pinned_projections_without_materializing_targ
     monkeypatch.setattr(final_history_run, "REPO_ROOT", tmp_path)
     monkeypatch.setattr(final_history_run, "verify_protocol", verify)
     monkeypatch.setattr(final_history_run, "HistorySource", SyntheticSource)
+    monkeypatch.setattr(final_history_run, "preflight_budget", lambda _data: (22, 230.0))
     monkeypatch.setattr(
         final_history_run,
         "load_priors",
