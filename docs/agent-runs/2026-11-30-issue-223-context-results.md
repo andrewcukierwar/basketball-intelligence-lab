@@ -16,4 +16,4 @@ Ruff lint and format passed, and mypy checked 111 source files. The integrated p
 
 The rolling offset passed both registered possession utility gates. The joint fit failed the possession and disjoint player gates. The strict game comparison stayed within the regular-season guardrails. Its separate playoff log-loss interval upper bounds exceeded +0.003. No model change advances to #226.
 
-Next in the queue is the retrospective defensive-tracking shrinkage fit in #249. ADR-0048 explicitly approves the retrospective tier, and the frozen #38 inputs are present locally. The fit still needs its separately reviewed no-outcome forecast freeze. [ADR-0048](../DECISIONS.md#adr-0048--maintainer-decisions-on-data-capture-admission-and-mirror-captures)
+Next in the queue is the retrospective defensive-tracking shrinkage fit in #249. ADR-0048 explicitly approves the retrospective tier, and the frozen #38 inputs are present locally. The fit still needs its separately reviewed no-outcome forecast freeze. [ADR-0048](../DECISIONS.md#adr-0048--maintainer-decisions-on-direct-capture-next-day-admission-and-mirror-captures)
