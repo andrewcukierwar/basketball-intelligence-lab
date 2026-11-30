@@ -1225,6 +1225,8 @@ def floor_games(expected: int) -> int:
     return -(-expected * 97 // 100)
 
 
+# Proposed repairs, grouped as the research note ranks them. D3 is frozen revision-4 behaviour,
+# not a repair, so a J4 stub that D3 then assigns counts for J4 alone.
 RULE_FAMILIES = {
     "S0": "S0",
     "S1": "S1",
@@ -1235,7 +1237,6 @@ RULE_FAMILIES = {
     "J2": "J1/J2",
     "J3": "J3",
     "J4": "J4",
-    "D3": "D3",
     "E3": "E3/E6",
     "E6": "E3/E6",
     "E4": "E4",
@@ -1339,47 +1340,99 @@ def weakening_candidates(
     return out
 
 
-def material_possessions(
-    run: Path, season: str, material: Iterable[str]
-) -> dict[str, dict[str, int]]:
-    """Per season type: possessions and stints of the material games that differ by trial.
+def open_jump_games(run: Path, season: str, games: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """Per season type: what the open jump balls of ``games`` change between the two trials.
 
-    These are the possessions an accepted material game would have to mark unresolved.
+    A trial-0 possession is *affected* when trial 1 has no possession starting at the same
+    event with the same end and offense: the possessions an accepted game would have to mark
+    unresolved. Stints are compared the same way, by their starting event and lineups.
     """
     import duckdb
 
-    games = sorted(material)
+    wanted = sorted(games)
     first, second = run / f"{season}-trial0", run / f"{season}-trial1"
-    out: dict[str, dict[str, int]] = {}
-    if not games:
+    out: dict[str, dict[str, Any]] = {}
+    if not wanted:
         return out
     with duckdb.connect() as connection:
-        kinds = dict(
-            connection.execute(
-                "SELECT game_id, season_type FROM read_parquet(?)",
-                [str(first / "game_review.parquet")],
-            ).fetchall()
+        rows = connection.execute(
+            """WITH a AS (SELECT game_id, start_seq, end_seq, offense_team_id
+                          FROM read_parquet(?) WHERE game_id IN (SELECT unnest(?::VARCHAR[]))),
+                    b AS (SELECT game_id, start_seq, end_seq, offense_team_id
+                          FROM read_parquet(?) WHERE game_id IN (SELECT unnest(?::VARCHAR[]))),
+                    p AS (SELECT a.game_id, count(*) AS possessions,
+                                 count(*) FILTER (WHERE b.start_seq IS NULL
+                                     OR a.end_seq IS DISTINCT FROM b.end_seq
+                                     OR a.offense_team_id IS DISTINCT FROM b.offense_team_id)
+                                     AS affected
+                          FROM a LEFT JOIN b USING (game_id, start_seq) GROUP BY 1),
+                    s0 AS (SELECT game_id, start_seq, home_lineup_id, away_lineup_id
+                           FROM read_parquet(?) WHERE game_id IN (SELECT unnest(?::VARCHAR[]))),
+                    s1 AS (SELECT game_id, start_seq, home_lineup_id, away_lineup_id
+                           FROM read_parquet(?) WHERE game_id IN (SELECT unnest(?::VARCHAR[]))),
+                    s AS (SELECT s0.game_id, count(*) FILTER (WHERE s1.start_seq IS NULL
+                                     OR s0.home_lineup_id IS DISTINCT FROM s1.home_lineup_id
+                                     OR s0.away_lineup_id IS DISTINCT FROM s1.away_lineup_id)
+                                     AS stints
+                          FROM s0 LEFT JOIN s1 USING (game_id, start_seq) GROUP BY 1)
+               SELECT r.season_type, p.game_id, p.possessions, p.affected, coalesce(s.stints, 0)
+               FROM p JOIN read_parquet(?) r USING (game_id) LEFT JOIN s USING (game_id)
+               ORDER BY 1, 2""",
+            [
+                str(first / "possession.parquet"),
+                wanted,
+                str(second / "possession.parquet"),
+                wanted,
+                str(first / "stint.parquet"),
+                wanted,
+                str(second / "stint.parquet"),
+                wanted,
+                str(first / "game_review.parquet"),
+            ],
+        ).fetchall()
+    for kind, game, possessions, affected, stints in rows:
+        stage = out.setdefault(
+            kind,
+            {"games": 0, "possessions": 0, "affected_possessions": 0, "stints_differ": 0},
         )
-        for table, key in (("possession", "possession_seq"), ("stint", "stint_seq")):
-            columns, _ = TABLES[table]
-            rows = connection.execute(
-                f"""WITH a AS (SELECT game_id, {key} AS k, CAST(ROW({columns}) AS VARCHAR) AS r
-                              FROM read_parquet(?)),
-                         b AS (SELECT game_id, {key} AS k, CAST(ROW({columns}) AS VARCHAR) AS r
-                              FROM read_parquet(?))
-                    SELECT game_id, count(*) FILTER (WHERE a.r IS DISTINCT FROM b.r),
-                           count(a.r)
-                    FROM a FULL JOIN b USING (game_id, k)
-                    WHERE game_id IN (SELECT unnest(?::VARCHAR[]))
-                    GROUP BY game_id""",
-                [str(first / f"{table}.parquet"), str(second / f"{table}.parquet"), games],
-            ).fetchall()
-            for game, differ, total in rows:
-                stage = out.setdefault(kinds[game], Counter())
-                stage[f"{table}_differ"] += differ
-                stage[f"{table}_total"] += total
-                stage[f"games_with_{table}_differ"] += bool(differ)
-    return {k: dict(sorted(v.items())) for k, v in sorted(out.items())}
+        stage["games"] += 1
+        stage["possessions"] += possessions
+        stage["affected_possessions"] += affected
+        stage["stints_differ"] += stints
+        stage.setdefault("by_game", {})[game] = [possessions, affected]
+    return out
+
+
+def mark_unresolved(
+    stage: Mapping[str, Any],
+    simulated: Mapping[str, Any],
+    material: Mapping[str, Any],
+    immaterial: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The option of accepting open-jump games with their affected possessions unresolved.
+
+    ``all``: every material game (immaterial games affect no possession). ``needed``: the fewest
+    material games, those with the fewest affected possessions, that reach the floor.
+    """
+    bad = simulated.get("unresolved", 0)
+    total = simulated.get("possessions", 0) + immaterial.get("possessions", 0)
+    by_game = material.get("by_game", {})
+    need = max(0, stage["floor_games"] - stage["rules_plus_immaterial"])
+    taken = sorted(by_game.items(), key=lambda kv: (kv[1][1], kv[0]))[:need]
+
+    def share(extra_bad: int, extra_total: int) -> float:
+        whole = total + extra_total
+        return round((bad + extra_bad) / whole, 6) if whole else 0.0
+
+    return {
+        "accepted_all": stage["rules_plus_immaterial"] + len(by_game),
+        "unresolved_share_all": share(
+            sum(a for _, a in by_game.values()), sum(p for p, _ in by_game.values())
+        ),
+        "games_needed": need,
+        "unresolved_share_needed": share(sum(v[1] for _, v in taken), sum(v[0] for _, v in taken)),
+        "limit": 0.001,
+    }
 
 
 def blank_slot_agreement(slots: Iterable[Mapping[str, Any]]) -> dict[str, int]:
@@ -1433,9 +1486,6 @@ def season_report(run: Path, season: str) -> dict[str, Any]:
         "rule_slot_agreement": blank_slot_agreement(slots),
         "rule_families": rule_families(games, accepted),
         "weakening_candidates": weakening_candidates(games, outcome),
-        "material_differences": material_possessions(
-            run, season, (g for g, label in outcome.items() if _material(label))
-        ),
         "jump_extension_agreement": classified["jump_extension_agreement"],
         "trials": trials["outcomes"],
         "compare_frozen_fallback_vs_livedata": _compare_counts(run, season, "fallback"),
@@ -1453,6 +1503,18 @@ def season_report(run: Path, season: str) -> dict[str, Any]:
             }
         ),
     }
+    material = open_jump_games(run, season, (g for g, x in outcome.items() if _material(x)))
+    immaterial = open_jump_games(
+        run, season, (g for g, x in outcome.items() if x.startswith("immaterial"))
+    )
+    out["material_differences"] = material
+    for kind, stage in out["by_season_type"].items():
+        stage["mark_unresolved_option"] = mark_unresolved(
+            stage,
+            out["unresolved_possessions"]["simulate"].get(kind, {}),
+            material.get(kind, {}),
+            immaterial.get(kind, {}),
+        )
     bentes = run / f"{season}-bentes.json"
     if bentes.exists():
         out["bentes_on_material"] = json.loads(bentes.read_text())

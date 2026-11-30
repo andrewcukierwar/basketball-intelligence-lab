@@ -656,3 +656,17 @@ def test_with_repairs_refuses_to_fall_back_silently(tmp_path: Path) -> None:
             pilot_v3_r4.live_from_v3(loaded[GAME_ID], forms, ROSTER, blank_jumps=True)
         with pytest.raises(RuntimeError, match="did not load"):
             pilot_v3_r4.live_from_v3(list(game), forms, ROSTER, blank_jumps=True)
+
+
+def test_mark_unresolved_option_takes_the_cheapest_material_games() -> None:
+    stage = {"floor_games": 97, "rules_plus_immaterial": 95}
+    simulated = {"possessions": 900, "unresolved": 0}
+    material = {"by_game": {"x": [50, 5], "y": [50, 1], "z": [100, 2]}}
+    found = d.mark_unresolved(stage, simulated, material, {"possessions": 0})
+    assert found == {
+        "accepted_all": 98,
+        "unresolved_share_all": round(8 / 1100, 6),
+        "games_needed": 2,
+        "unresolved_share_needed": round(3 / 1050, 6),  # y and z
+        "limit": 0.001,
+    }

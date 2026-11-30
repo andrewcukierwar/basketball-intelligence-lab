@@ -1,74 +1,89 @@
 # Agent run: diagnose the V3-native fallback rejections and bound a liveData-free route
 
 - **Date:** 2026-11-30
-- **Status:** Awaiting review
-- **Related issues:** #253 (follows #214, #191)
-- **Branch / commit / PR:** `claude/issue-253-v3-fallback-diagnosis`, one commit `#253 …` on `origin/main` at 2aaa3db. Not pushed, no PR.
+- **Status:** Awaiting re-review (round 1 findings addressed)
+- **Related issues:** #253 (follows #214, #191; ADR-0048)
+- **Branch / commit / PR:** `claude/issue-253-v3-fallback-diagnosis` on `2aaa3db`. Commits:
+  - `b79bfe1`: diagnosis;
+  - `d4f80ec`: review fixes to the script and tests; run4 was built from it;
+  - a third commit: the note, handoff and final report aggregation.
+
+  Not pushed, no PR.
 
 ## Objective and authorized scope
 
-- **Goal.** Explain why the frozen `v3-native-1` + D3 fallback rejects about 13–14% of exposed games without liveData. Estimate what liveData-free evidence can recover, rank bounded repairs, name repairs that would weaken a limit, and draft a child issue with a coverage ceiling.
-- **Falsification.** If the ceiling is below 97% without liveData, report that the V3-only route is not viable.
-- **Constraints.** Exposed seasons only (2023–24, 2024–25, 2025–26). No NBA-host requests. No change to frozen adapters, protocols, limits or verdicts. Repairs are proposed, not implemented.
+- **Goal.** Explain why the frozen `v3-native-1` + D3 fallback rejects 13–16% of exposed games without liveData. Then estimate liveData-free recovery, rank bounded repairs, name repairs that weaken a limit, and draft a child issue with a ceiling.
+- **Falsification.** If the ceiling is below 97%, report the V3-only route as not viable.
+- **Constraints.** Exposed seasons only. No NBA hosts. No change to frozen adapters, protocols, limits, verdicts or ADRs.
 
 ## Work completed
 
-- **[`scripts/v3_fallback_diagnosis.py`](../../scripts/v3_fallback_diagnosis.py)** (new). Subcommands:
-  - `build`: forced fallback, or `--reference` for the liveData build;
-  - `classify`: every rejected game and every unresolved slot;
-  - `simulate`: the proposed rules fill only the slots the frozen code leaves open, optionally with `--trial 0|1`;
-  - `trials`, `compare` and `report`.
-  - Every build runs the frozen `build_pilot`, with module attributes replaced only during the call. No adapter file changed.
-- **[`tests/test_v3_fallback_diagnosis.py`](../../tests/test_v3_fallback_diagnosis.py)** (new, 18 tests). Fixture tests for S0, S3, S1, slot listing, the E rules, D3 precedence, F1/F2, stub and technical preparation, simulation scope, liveData withholding, root-cause classes, the floor, trial labels and unresolved-possession counting.
-- **[`docs/research/v3-fallback-failure-diagnosis.md`](../research/v3-fallback-failure-diagnosis.md)** (new): taxonomy, slot causes, ranked repairs, limit-weakening repairs, irreducible core and the child-issue draft.
-- **[`docs/research/v3-fallback-failure-diagnosis-counts.json`](../research/v3-fallback-failure-diagnosis-counts.json)** (new): written by `report`. A second run produced byte-identical output.
+- **[`scripts/v3_fallback_diagnosis.py`](../../scripts/v3_fallback_diagnosis.py).** Subcommands:
+  - `build` (forced fallback, or `--reference`) and `classify`;
+  - `simulate` (with `--trial 0|1`), `trials` and `compare`;
+  - `bentes` (C2 measurement on the material games) and `report`.
+
+  `build` and `simulate` record `--code-commit` in each manifest. `with_repairs` raises when a game has no precomputed repairs or its actions were not loaded through the patch.
+- **[`tests/test_v3_fallback_diagnosis.py`](../../tests/test_v3_fallback_diagnosis.py)** (30 tests). Added in round 1:
+  - J1, J2 and J3, S2 and S4;
+  - `evaluate_jumps` and `_check`;
+  - `load_reference` team recovery from `raw_actor_id`;
+  - `stage_counts`, `rule_families`, `weakening_candidates` and `mark_unresolved`;
+  - patch restoration after an exception;
+  - loud repair misses.
+- **[`docs/research/v3-fallback-failure-diagnosis.md`](../research/v3-fallback-failure-diagnosis.md)**, rewritten against run4.
+- **[`docs/research/v3-fallback-failure-diagnosis-counts.json`](../research/v3-fallback-failure-diagnosis-counts.json)**, written by `report` from run4. It now also carries:
+  - rule families and per-rule slot agreement;
+  - weakening-candidate counts;
+  - material-game possession differences and the mark-unresolved projection;
+  - Bentes results;
+  - the games the rules accept that liveData rejects;
+  - the manifest commits.
 
 ## Key decisions and discoveries
 
-- **Verdict (Experimental).** The V3-only route is not viable. With every bounded rule plus the immaterial-choice rule, the ceiling is 96.5% for the 2024–25 regular season (7 games short), 95.1% for the 2023–24 playoffs and 95.2% for the 2024–25 playoffs (2 short each). Keep waiting for Shufinskiy liveData.
-- **Cause (Experimental).** 518 of 556 rejections stop at V3 text slots:
-  - substitution names: S0 suffix ambiguity, display forms;
-  - blank jump balls D3 cannot assign;
-  - ambiguous jump-ball recoverers;
-  - double-foul pairs.
-- **Bounded rules (Experimental).** They recover 438 games, with lineups and possessions identical to liveData except in 2 games.
-- **Adoption threshold (Original).** E rules are adopted at 99% or better agreement with liveData. E2 (98.3%), E1 (90%) and E8 (44.8%) are rejected.
-- **Named, not made.** These repairs weaken a limit:
-  - the immaterial-choice rule, which relaxes the `v3_native_unresolved` hard check;
-  - E2, E8 and E1;
-  - Bentes or Bill Mill data as adapter input, which would break C1/C2 independence for R5/R6;
-  - a looser minutes tolerance.
-- **The hard checks never choose a team (Experimental).** Both team choices always gave the same accept/reject outcome, so box evidence is exhausted.
-- **Failed approaches, all fixed before the final run:**
-  - an "E5" rule that assumed liveData records no team;
-  - a reference loader that missed team-only recoveries (`raw_actor_id`);
-  - a display-form helper that also stripped suffixes;
-  - a lineup check that skipped single-candidate pools.
+- **Verdict (Experimental).** Not viable under non-weakening repairs that keep liveData and C2 independent. With every bounded rule plus the immaterial games, the ceiling is:
+  - 96.5% in the 2024–25 regular season (7 short);
+  - 95.1% in the 2023–24 playoffs (2 short);
+  - 95.2% in the 2024–25 playoffs (2 short).
+
+  Material games exceed every shortfall, so only a corroborating feed deciding them would flip the verdict.
+- **2025–26 playoffs pass at exactly 83 of 83 (Experimental).** That includes 0042500404, which the liveData build rejects. Six accepted games in all are rejected by the liveData build and inflate the ceiling.
+- **Mark-unresolved option (Experimental).** Material games differ only in possession ownership, 1–2 possessions each, with no stint differences. Marking those possessions unresolved keeps:
+  - 2023–24 playoffs within 0.1% (0.087%);
+  - 2024–25 regular within 0.1% (0.056%).
+
+  It breaks the limit in the 2024–25 playoffs (0.107%). So it flips two of the three short stages, not all three as the review expected. It is the accepted-game form of the rejected rule D2. It is excluded and named as a maintainer option.
+- **Bentes (Experimental, 2023–25 only).** It names a recoverer for 1 of 29 open slots. Its offense label agrees with liveData on 16 of 29. Counting only agreeing decisions, two short stages still fail. As an input it would make R6 circular, so this is a maintainer decision. The 2025–26 Bentes files (evaluation directory) were not read.
+- **Development labelling (Original).**
+  - The 99% bar was set after the rates were seen.
+  - Where E3/E6 actually fill slots, they agree on 63 of 64 (98.4%), indistinguishable from the rejected E2 (98.3%).
+  - J3 fired on 0 slots.
+  - J4 alone recovers 3 games once D3, which is frozen, is not counted as a family.
+- **Run4 reproduces run3 (Experimental).** Every stage count, taxonomy, slot, blocker, agreement, trial and comparison count is identical.
 
 ## Verification performed
 
 | Check | Actual result |
 | --- | --- |
-| `uv run pytest -q` | Pass: 722 passed, 3 skipped |
+| `uv run pytest -q` | Pass: 734 passed, 3 skipped |
 | `uv run ruff check .` | Pass |
-| `uv run ruff format --check .` | Pass: 436 files formatted |
-| `uv run mypy src` | Pass: no issues in 90 files. The script is outside `src`. Run under `mypy --strict`, it reports only two `attr-defined` errors, for the non-exported attributes it patches. |
-| Full rerun into `data/interim/v3-fallback-diagnosis-2026-11-30/run3/` | Completed: builds, classify, simulate, trials and compare for all three seasons |
-| `report` run twice | Byte-identical JSON |
-| liveData reference builds vs protocol §2 | Match: 1,221/81, 1,202/84, 1,220/84 |
+| `uv run ruff format --check .` | Pass |
+| `uv run mypy src` | Pass: no issues in 90 files. Under `mypy --strict` the script reports only two `attr-defined` errors, for the attributes it patches. |
+| Full rerun into `data/interim/v3-fallback-diagnosis-2026-11-30/run4/` from `d4f80ec` | Completed. Every manifest records `d4f80ec2…`. |
+| run4 against run3 | No count changed |
+| `report` run twice from run4 | Byte-identical JSON |
 
 ## Blockers and remaining risks
 
-- **No independent review yet.** The lead should arrange one.
-- **Two small differences not fully traced.**
-  - Forced-fallback acceptance is 1 and 4 games above protocol §2's 1,141 and 1,130.
-  - The D3 agreement denominator is 4,898, against protocol §2's 4,815.
-  - Neither changes the verdict.
-- **Trials fill all open slots in a game with one team.** Only one rejected game has two open slots.
-- **Data under `data/` is not committed.** Outputs are in `data/interim/v3-fallback-diagnosis-2026-11-30/`. `run3/` is final; the top-level files and `run2/` are superseded intermediates.
+- **Re-review.** The round 1 findings are addressed and need a focused re-review.
+- **Small untraced differences.** Forced-fallback acceptance is 1 and 4 games above protocol §2. The D3 denominator differs by 83. Neither changes the verdict.
+- **Simulation deviations.** J3 would insert `min(feasible)`, and F2 is simulated by rewriting `subType`. A real adapter could differ.
+- **Data under `data/` is not committed.** `run4/` is current. `run3/`, `run2/` and the top-level files are superseded and were not deleted.
 
 ## Next actions
 
-- Independent review of the diff and the research note.
-- The lead decides whether to file the child issue from §6 of the note. It would be an adapter revision (`v3-native-2`) needing protocol registration, not a qualification route.
-- Keep #214's Stage R waiting for the Shufinskiy liveData release.
+- Focused re-review of the round 1 fixes.
+- The lead decides whether to file the §6 child issue: a separately registered fallback path under ADR-0048, not a qualification route.
+- Maintainer decisions, if wanted: Bentes as input (R6 circularity), the mark-unresolved option and the immaterial-games acceptance.
+- Keep Stage R waiting for Shufinskiy liveData.

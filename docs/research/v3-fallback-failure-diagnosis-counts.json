@@ -67,8 +67,78 @@
   "open:period:later:team": 20,
   "open:period:same_clock:team": 10
  },
+ "rule_families_2023_26": {
+  "E3/E6": {
+   "alone": 54,
+   "games": 65
+  },
+  "E4": {
+   "alone": 12,
+   "games": 14
+  },
+  "E7": {
+   "alone": 25,
+   "games": 28
+  },
+  "F1/F2": {
+   "alone": 16,
+   "games": 19
+  },
+  "J1/J2": {
+   "alone": 59,
+   "games": 64
+  },
+  "J4": {
+   "alone": 3,
+   "games": 7
+  },
+  "S0": {
+   "alone": 199,
+   "games": 209
+  },
+  "S2/S3/S4": {
+   "alone": 49,
+   "games": 53
+  }
+ },
+ "rule_slot_agreement_2023_26": {
+  "double_foul|F1|disagree": 10,
+  "double_foul|F2|agree": 11,
+  "jump_ball|D3|agree": 3,
+  "jump_ball|E3|agree": 39,
+  "jump_ball|E3|disagree": 1,
+  "jump_ball|E3|no_reference": 1,
+  "jump_ball|E4|agree": 14,
+  "jump_ball|E4|no_reference": 1,
+  "jump_ball|E6|agree": 24,
+  "jump_ball|E6|no_reference": 2,
+  "jump_ball|E7|agree": 30,
+  "jump_ball|J1|agree": 29,
+  "jump_ball|J1|no_reference": 1,
+  "jump_ball|J2|agree": 39,
+  "jump_ball|J2|no_reference": 2,
+  "jump_ball|S0|agree": 27,
+  "jump_ball|S3|agree": 2,
+  "substitution|S0|agree": 534,
+  "substitution|S0|no_reference": 1,
+  "substitution|S2|agree": 3,
+  "substitution|S3|agree": 72,
+  "substitution|S4|agree": 4
+ },
  "seasons": {
   "2023-24": {
+   "bentes_on_material": {
+    "games": {
+     "playoffs|all_slots_agree_with_livedata": 1,
+     "playoffs|decided_not_all_agree": 2,
+     "regular|all_slots_agree_with_livedata": 5
+    },
+    "slots": {
+     "playoffs|next_offense:agree": 1,
+     "playoffs|next_offense:disagree": 2,
+     "regular|next_offense:agree": 5
+    }
+   },
    "blank_jump_blockers": {
     "Foul:Double Technical:same_clock|open": 1,
     "Foul:Loose Ball:later|E3": 3,
@@ -98,18 +168,42 @@
      "floor_games": 80,
      "frozen_fallback": 72,
      "livedata_build": 81,
+     "livedata_only_evidence": 0,
+     "margin_rules_plus_immaterial": -2,
+     "mark_unresolved_option": {
+      "accepted_all": 81,
+      "games_needed": 2,
+      "limit": 0.001,
+      "unresolved_share_all": 0.000987,
+      "unresolved_share_needed": 0.000867
+     },
+     "material": 3,
+     "oracle_upper_bound": 81,
      "residual_after_rules_plus_immaterial": {
       "unknown_possession_offense|neither": 1,
       "v3_native_unresolved|both_accept_differ:one_matches_livedata": 3
      },
      "rules": 77,
-     "rules_plus_immaterial": 78
+     "rules_accept_livedata_rejects": [],
+     "rules_plus_immaterial": 78,
+     "shared_with_livedata": 1
     },
     "regular": {
      "expected": 1230,
      "floor_games": 1194,
      "frozen_fallback": 1070,
      "livedata_build": 1221,
+     "livedata_only_evidence": 1,
+     "margin_rules_plus_immaterial": 22,
+     "mark_unresolved_option": {
+      "accepted_all": 1221,
+      "games_needed": 0,
+      "limit": 0.001,
+      "unresolved_share_all": 0.000378,
+      "unresolved_share_needed": 0.000346
+     },
+     "material": 5,
+     "oracle_upper_bound": 1221,
      "residual_after_rules_plus_immaterial": {
       "parser_error|neither": 2,
       "player_plus_minus_mismatch|neither": 4,
@@ -119,7 +213,11 @@
       "v3_period_score_mismatch|neither": 1
      },
      "rules": 1211,
-     "rules_plus_immaterial": 1216
+     "rules_accept_livedata_rejects": [
+      "0022300096|v3_substitution_unpaired"
+     ],
+     "rules_plus_immaterial": 1216,
+     "shared_with_livedata": 8
     }
    },
    "compare_frozen_fallback_vs_livedata": {
@@ -220,6 +318,109 @@
     "open:period:later:team": 3,
     "open:period:same_clock:team": 3
    },
+   "manifest_code_commits": [
+    "d4f80ec2c3a965095112d6d32afaf5ad20e22cf9"
+   ],
+   "material_differences": {
+    "playoffs": {
+     "affected_possessions": 5,
+     "by_game": {
+      "0042300116": [
+       182,
+       1
+      ],
+      "0042300202": [
+       186,
+       2
+      ],
+      "0042300315": [
+       196,
+       2
+      ]
+     },
+     "games": 3,
+     "possessions": 564,
+     "stints_differ": 0
+    },
+    "regular": {
+     "affected_possessions": 8,
+     "by_game": {
+      "0022300044": [
+       187,
+       2
+      ],
+      "0022300251": [
+       198,
+       1
+      ],
+      "0022300315": [
+       221,
+       2
+      ],
+      "0022300534": [
+       199,
+       2
+      ],
+      "0022300610": [
+       200,
+       1
+      ]
+     },
+     "games": 5,
+     "possessions": 1005,
+     "stints_differ": 0
+    }
+   },
+   "rule_families": {
+    "E3/E6": {
+     "alone": 15,
+     "games": 19
+    },
+    "E4": {
+     "alone": 3,
+     "games": 4
+    },
+    "E7": {
+     "alone": 5,
+     "games": 5
+    },
+    "F1/F2": {
+     "alone": 6,
+     "games": 6
+    },
+    "J1/J2": {
+     "alone": 17,
+     "games": 17
+    },
+    "J4": {
+     "alone": 0,
+     "games": 3
+    },
+    "S0": {
+     "alone": 88,
+     "games": 90
+    },
+    "S2/S3/S4": {
+     "alone": 7,
+     "games": 7
+    }
+   },
+   "rule_slot_agreement": {
+    "double_foul|F1|disagree": 2,
+    "double_foul|F2|agree": 5,
+    "jump_ball|E3|agree": 12,
+    "jump_ball|E4|agree": 4,
+    "jump_ball|E6|agree": 7,
+    "jump_ball|E7|agree": 5,
+    "jump_ball|J1|agree": 6,
+    "jump_ball|J1|no_reference": 1,
+    "jump_ball|J2|agree": 10,
+    "jump_ball|J2|no_reference": 1,
+    "jump_ball|S0|agree": 7,
+    "substitution|S0|agree": 272,
+    "substitution|S2|agree": 3,
+    "substitution|S4|agree": 4
+   },
    "slots": {
     "double_foul|names_no_pair|F1|recovered|agrees=False": 2,
     "double_foul|names_no_pair|F2|recovered|agrees=True": 3,
@@ -310,9 +511,51 @@
       "unresolved": 84
      }
     }
+   },
+   "weakening_candidates": {
+    "E1+E2+E8": {
+     "agree": {
+      "regular": 3
+     },
+     "games": {
+      "playoffs": 2,
+      "regular": 3
+     }
+    },
+    "E2": {
+     "agree": {
+      "regular": 2
+     },
+     "games": {
+      "regular": 2
+     }
+    },
+    "E2+E8": {
+     "agree": {
+      "regular": 3
+     },
+     "games": {
+      "playoffs": 2,
+      "regular": 3
+     }
+    }
    }
   },
   "2024-25": {
+   "bentes_on_material": {
+    "games": {
+     "playoffs|all_slots_agree_with_livedata": 1,
+     "playoffs|decided_not_all_agree": 3,
+     "regular|all_slots_agree_with_livedata": 9,
+     "regular|decided_not_all_agree": 8
+    },
+    "slots": {
+     "playoffs|next_offense:disagree": 3,
+     "playoffs|recoverer:agree": 1,
+     "regular|next_offense:agree": 9,
+     "regular|next_offense:disagree": 8
+    }
+   },
    "blank_jump_blockers": {
     "Foul:Loose Ball:later|E3": 7,
     "Foul:Loose Ball:same_clock|E6": 11,
@@ -340,17 +583,41 @@
      "floor_games": 82,
      "frozen_fallback": 72,
      "livedata_build": 84,
+     "livedata_only_evidence": 0,
+     "margin_rules_plus_immaterial": -2,
+     "mark_unresolved_option": {
+      "accepted_all": 84,
+      "games_needed": 2,
+      "limit": 0.001,
+      "unresolved_share_all": 0.00129,
+      "unresolved_share_needed": 0.00107
+     },
+     "material": 4,
+     "oracle_upper_bound": 84,
      "residual_after_rules_plus_immaterial": {
       "v3_native_unresolved|both_accept_differ:one_matches_livedata": 4
      },
      "rules": 79,
-     "rules_plus_immaterial": 80
+     "rules_accept_livedata_rejects": [],
+     "rules_plus_immaterial": 80,
+     "shared_with_livedata": 0
     },
     "regular": {
      "expected": 1230,
      "floor_games": 1194,
      "frozen_fallback": 1062,
      "livedata_build": 1202,
+     "livedata_only_evidence": 0,
+     "margin_rules_plus_immaterial": -7,
+     "mark_unresolved_option": {
+      "accepted_all": 1204,
+      "games_needed": 7,
+      "limit": 0.001,
+      "unresolved_share_all": 0.000618,
+      "unresolved_share_needed": 0.00056
+     },
+     "material": 17,
+     "oracle_upper_bound": 1204,
      "residual_after_rules_plus_immaterial": {
       "player_minutes_mismatch|neither": 19,
       "player_plus_minus_mismatch|neither": 3,
@@ -360,7 +627,12 @@
       "v3_unmapped_action|neither": 1
      },
      "rules": 1176,
-     "rules_plus_immaterial": 1187
+     "rules_accept_livedata_rejects": [
+      "0022400619|v3_substitution_unpaired",
+      "0022400920|player_minutes_mismatch"
+     ],
+     "rules_plus_immaterial": 1187,
+     "shared_with_livedata": 26
     }
    },
    "compare_frozen_fallback_vs_livedata": {
@@ -464,6 +736,159 @@
     "open:period:later:team": 10,
     "open:period:same_clock:team": 2
    },
+   "manifest_code_commits": [
+    "d4f80ec2c3a965095112d6d32afaf5ad20e22cf9"
+   ],
+   "material_differences": {
+    "playoffs": {
+     "affected_possessions": 7,
+     "by_game": {
+      "0042400102": [
+       190,
+       2
+      ],
+      "0042400224": [
+       198,
+       2
+      ],
+      "0042400406": [
+       203,
+       1
+      ],
+      "0042400407": [
+       187,
+       2
+      ]
+     },
+     "games": 4,
+     "possessions": 778,
+     "stints_differ": 0
+    },
+    "regular": {
+     "affected_possessions": 21,
+     "by_game": {
+      "0022400063": [
+       199,
+       1
+      ],
+      "0022400145": [
+       192,
+       1
+      ],
+      "0022400159": [
+       185,
+       0
+      ],
+      "0022400208": [
+       198,
+       1
+      ],
+      "0022400358": [
+       196,
+       2
+      ],
+      "0022400373": [
+       184,
+       1
+      ],
+      "0022400386": [
+       196,
+       2
+      ],
+      "0022400483": [
+       203,
+       1
+      ],
+      "0022400503": [
+       200,
+       2
+      ],
+      "0022400602": [
+       198,
+       2
+      ],
+      "0022400653": [
+       212,
+       1
+      ],
+      "0022400702": [
+       206,
+       1
+      ],
+      "0022400859": [
+       193,
+       1
+      ],
+      "0022400870": [
+       188,
+       2
+      ],
+      "0022400883": [
+       196,
+       1
+      ],
+      "0022400995": [
+       199,
+       1
+      ],
+      "0022401206": [
+       201,
+       1
+      ]
+     },
+     "games": 17,
+     "possessions": 3346,
+     "stints_differ": 0
+    }
+   },
+   "rule_families": {
+    "E3/E6": {
+     "alone": 23,
+     "games": 25
+    },
+    "E4": {
+     "alone": 4,
+     "games": 4
+    },
+    "E7": {
+     "alone": 10,
+     "games": 10
+    },
+    "F1/F2": {
+     "alone": 4,
+     "games": 4
+    },
+    "J1/J2": {
+     "alone": 25,
+     "games": 29
+    },
+    "J4": {
+     "alone": 3,
+     "games": 3
+    },
+    "S0": {
+     "alone": 48,
+     "games": 50
+    }
+   },
+   "rule_slot_agreement": {
+    "double_foul|F1|disagree": 2,
+    "double_foul|F2|agree": 2,
+    "jump_ball|D3|agree": 3,
+    "jump_ball|E3|agree": 13,
+    "jump_ball|E3|disagree": 1,
+    "jump_ball|E3|no_reference": 1,
+    "jump_ball|E4|agree": 4,
+    "jump_ball|E6|agree": 11,
+    "jump_ball|E6|no_reference": 1,
+    "jump_ball|E7|agree": 11,
+    "jump_ball|J1|agree": 10,
+    "jump_ball|J2|agree": 22,
+    "jump_ball|J2|no_reference": 1,
+    "jump_ball|S0|agree": 9,
+    "substitution|S0|agree": 98,
+    "substitution|S0|no_reference": 1
+   },
    "slots": {
     "double_foul|names_no_pair|F1|recovered|agrees=False": 2,
     "double_foul|names_no_pair|F2|recovered|agrees=True": 1,
@@ -555,6 +980,34 @@
       "unresolved": 128
      }
     }
+   },
+   "weakening_candidates": {
+    "E1+E2+E8": {
+     "agree": {
+      "regular": 2
+     },
+     "games": {
+      "playoffs": 3,
+      "regular": 10
+     }
+    },
+    "E2": {
+     "agree": {
+      "regular": 2
+     },
+     "games": {
+      "regular": 4
+     }
+    },
+    "E2+E8": {
+     "agree": {
+      "regular": 2
+     },
+     "games": {
+      "playoffs": 3,
+      "regular": 10
+     }
+    }
    }
   },
   "2025-26": {
@@ -587,18 +1040,44 @@
      "floor_games": 83,
      "frozen_fallback": 72,
      "livedata_build": 84,
+     "livedata_only_evidence": 1,
+     "margin_rules_plus_immaterial": 0,
+     "mark_unresolved_option": {
+      "accepted_all": 84,
+      "games_needed": 0,
+      "limit": 0.001,
+      "unresolved_share_all": 0.000736,
+      "unresolved_share_needed": 0.000622
+     },
+     "material": 1,
+     "oracle_upper_bound": 84,
      "residual_after_rules_plus_immaterial": {
       "unsupported_reorder|neither": 1,
       "v3_native_unresolved|both_accept_differ:one_matches_livedata": 1
      },
      "rules": 83,
-     "rules_plus_immaterial": 83
+     "rules_accept_livedata_rejects": [
+      "0042500404|v3_native_unresolved"
+     ],
+     "rules_plus_immaterial": 83,
+     "shared_with_livedata": 0
     },
     "regular": {
      "expected": 1230,
      "floor_games": 1194,
      "frozen_fallback": 1037,
      "livedata_build": 1220,
+     "livedata_only_evidence": 0,
+     "margin_rules_plus_immaterial": 6,
+     "mark_unresolved_option": {
+      "accepted_all": 1222,
+      "games_needed": 0,
+      "limit": 0.001,
+      "unresolved_share_all": 0.000625,
+      "unresolved_share_needed": 0.000521
+     },
+     "material": 22,
+     "oracle_upper_bound": 1222,
      "residual_after_rules_plus_immaterial": {
       "parser_error|neither": 4,
       "player_plus_minus_mismatch|neither": 2,
@@ -608,7 +1087,12 @@
       "v3_native_unresolved|both_accept_differ:one_matches_livedata": 21
      },
      "rules": 1197,
-     "rules_plus_immaterial": 1200
+     "rules_accept_livedata_rejects": [
+      "0022500463|invalid_lineup_size",
+      "0022501073|v3_substitution_unpaired"
+     ],
+     "rules_plus_immaterial": 1200,
+     "shared_with_livedata": 8
     }
    },
    "compare_frozen_fallback_vs_livedata": {
@@ -713,6 +1197,169 @@
     "open:period:later:team": 7,
     "open:period:same_clock:team": 5
    },
+   "manifest_code_commits": [
+    "d4f80ec2c3a965095112d6d32afaf5ad20e22cf9"
+   ],
+   "material_differences": {
+    "playoffs": {
+     "affected_possessions": 2,
+     "by_game": {
+      "0042500232": [
+       218,
+       2
+      ]
+     },
+     "games": 1,
+     "possessions": 218,
+     "stints_differ": 0
+    },
+    "regular": {
+     "affected_possessions": 28,
+     "by_game": {
+      "0022500113": [
+       214,
+       2
+      ],
+      "0022500170": [
+       198,
+       2
+      ],
+      "0022500201": [
+       229,
+       2
+      ],
+      "0022500239": [
+       205,
+       2
+      ],
+      "0022500240": [
+       251,
+       1
+      ],
+      "0022500303": [
+       195,
+       1
+      ],
+      "0022500323": [
+       204,
+       1
+      ],
+      "0022500377": [
+       204,
+       1
+      ],
+      "0022500402": [
+       203,
+       1
+      ],
+      "0022500418": [
+       192,
+       1
+      ],
+      "0022500506": [
+       194,
+       1
+      ],
+      "0022500512": [
+       210,
+       1
+      ],
+      "0022500561": [
+       193,
+       1
+      ],
+      "0022500580": [
+       193,
+       1
+      ],
+      "0022500587": [
+       197,
+       2
+      ],
+      "0022500655": [
+       203,
+       1
+      ],
+      "0022500705": [
+       213,
+       1
+      ],
+      "0022500725": [
+       196,
+       2
+      ],
+      "0022500952": [
+       205,
+       1
+      ],
+      "0022501074": [
+       208,
+       1
+      ],
+      "0022501097": [
+       209,
+       1
+      ],
+      "0022501131": [
+       186,
+       1
+      ]
+     },
+     "games": 22,
+     "possessions": 4502,
+     "stints_differ": 0
+    }
+   },
+   "rule_families": {
+    "E3/E6": {
+     "alone": 16,
+     "games": 21
+    },
+    "E4": {
+     "alone": 5,
+     "games": 6
+    },
+    "E7": {
+     "alone": 10,
+     "games": 13
+    },
+    "F1/F2": {
+     "alone": 6,
+     "games": 9
+    },
+    "J1/J2": {
+     "alone": 17,
+     "games": 18
+    },
+    "J4": {
+     "alone": 0,
+     "games": 1
+    },
+    "S0": {
+     "alone": 63,
+     "games": 69
+    },
+    "S2/S3/S4": {
+     "alone": 42,
+     "games": 46
+    }
+   },
+   "rule_slot_agreement": {
+    "double_foul|F1|disagree": 6,
+    "double_foul|F2|agree": 4,
+    "jump_ball|E3|agree": 14,
+    "jump_ball|E4|agree": 6,
+    "jump_ball|E4|no_reference": 1,
+    "jump_ball|E6|agree": 6,
+    "jump_ball|E6|no_reference": 1,
+    "jump_ball|E7|agree": 14,
+    "jump_ball|J1|agree": 13,
+    "jump_ball|J2|agree": 7,
+    "jump_ball|S0|agree": 11,
+    "jump_ball|S3|agree": 2,
+    "substitution|S0|agree": 164,
+    "substitution|S3|agree": 72
+   },
    "slots": {
     "double_foul|names_no_pair|F1|recovered|agrees=False": 6,
     "double_foul|names_no_pair|F2|recovered|agrees=True": 2,
@@ -803,6 +1450,34 @@
       "possessions": 241150,
       "share": 0.000522,
       "unresolved": 126
+     }
+    }
+   },
+   "weakening_candidates": {
+    "E1+E2+E8": {
+     "agree": {
+      "regular": 8
+     },
+     "games": {
+      "playoffs": 1,
+      "regular": 16
+     }
+    },
+    "E2": {
+     "agree": {
+      "regular": 7
+     },
+     "games": {
+      "regular": 9
+     }
+    },
+    "E2+E8": {
+     "agree": {
+      "regular": 8
+     },
+     "games": {
+      "playoffs": 1,
+      "regular": 16
      }
     }
    }
