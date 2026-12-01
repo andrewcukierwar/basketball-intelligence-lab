@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -174,6 +175,45 @@ def test_unverified_report_identity_falls_back_to_same_roster_baseline():
     )
     parent = ReportParent(Report("f" * 64, old, old, (row,)), game().game_id, "b" * 64, "a" * 64)
     result = forecast_minutes(game(), roster_at(census(), [], ORIGIN), box(), [parent], ORIGIN)
+    assert result.teams["h"].coverage == "ambiguous_player_crosswalk"
+    assert result.teams["h"].candidate == result.teams["h"].baseline
+
+
+@pytest.mark.parametrize(
+    ("roster_name", "report_name"),
+    [
+        ("Schröder, Dennis", "Schroder, Dennis"),
+        ("Caldwell-Pope, Kentavious", "Caldwell- Pope, Kentavious"),
+    ],
+)
+def test_same_team_report_spelling_variants_keep_the_player_id(roster_name, report_name):
+    snapshot = census()
+    snapshot = replace(snapshot, members=(Member(1, "h", roster_name), *snapshot.members[1:]))
+    old = ORIGIN - timedelta(hours=1)
+    row = TeamSubmission(
+        DAY, "AAA@BBB", "Home", "reported", (PlayerStatus(report_name, "out", 1, 21),), ()
+    )
+    parent = ReportParent(Report("f" * 64, old, old, (row,)), game().game_id, "b" * 64, "a" * 64)
+    result = forecast_minutes(game(), roster_at(snapshot, [], ORIGIN), box(), [parent], ORIGIN)
+    home = result.teams["h"]
+    assert home.coverage == "availability"
+    assert home.baseline == {1: 144, 2: 96}
+    assert home.candidate == {2: 240}
+
+
+@pytest.mark.parametrize("duplicate_roster_key", [True, False])
+def test_report_spelling_collisions_fail_closed(duplicate_roster_key):
+    snapshot = census()
+    first = Member(1, "h", "Schröder, Dennis")
+    second = Member(2, "h", "Schroder, Dennis") if duplicate_roster_key else snapshot.members[1]
+    snapshot = replace(snapshot, members=(first, second, *snapshot.members[2:]))
+    old = ORIGIN - timedelta(hours=1)
+    entries = (PlayerStatus("Schroder, Dennis", "out", 1, 21),)
+    if not duplicate_roster_key:
+        entries += (PlayerStatus("Schröder, Dennis", "available", 1, 22),)
+    row = TeamSubmission(DAY, "AAA@BBB", "Home", "reported", entries, ())
+    parent = ReportParent(Report("f" * 64, old, old, (row,)), game().game_id, "b" * 64, "a" * 64)
+    result = forecast_minutes(game(), roster_at(snapshot, [], ORIGIN), box(), [parent], ORIGIN)
     assert result.teams["h"].coverage == "ambiguous_player_crosswalk"
     assert result.teams["h"].candidate == result.teams["h"].baseline
 
