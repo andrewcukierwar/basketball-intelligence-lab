@@ -8,7 +8,7 @@
 ## Work Done
 - Implemented shared schedule/context state (`src/bil/models/skill_context_hist.py`), factorized daily fit/freeze runner (`src/bil/models/skill_context_run.py`), independent verifier & scorer (`src/bil/models/skill_context_score.py`), and synthetic tests (`tests/test_skill_context_hist.py`).
 - Obtained independent pre-run review on `b89f44e`; resolved both blockers (date-filtered per-day box projection before daily freeze, plus schedule reciprocity/bundle cutoff/same-day poisoning unit tests) and committed `5a5e77a`.
-- Executed `freeze_historical_context` (11.3 s; `index.json` SHA-256 `67dd87ea...`) and independent `score_historical_context` (4.9 s; `scores.json` SHA-256 `dc57746d...`) across 2023–24 and 2024–25.
+- Executed `freeze_historical_context` (11.3 s; `index.json` SHA-256 `67dd87ea...`) and independent `score_historical_context` (4.8 s; `scores.json` SHA-256 `dc57746d...`) across 2023–24 and 2024–25.
 - Published `docs/research/historical-skills-context-results.md` and `EXP-0031` in `docs/experiment-log.md`.
 
 ## Key Results & Decisions

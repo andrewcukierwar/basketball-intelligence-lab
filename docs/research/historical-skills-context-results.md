@@ -90,7 +90,7 @@ Note: Missing player box rows cannot establish DNPs; sparse and cold subsets are
 - **Protocol:** `docs/research/historical-skills-context-protocol.md` (`5448db460abffa39fa8077281efc29c95483d5772faf656e4a95e4f810a839e5`)
 - **Executable commit (fit & score):** `5a5e77a6f1cfc8b15fc7bc6e7a1811d0563721ba` (pre-run independent review on `b89f44e`; both blockers fixed and committed before execution)
 - **Private forecast archive:** `data/processed/expected_impact/issue-239-v1/index.json` (`67dd87ea4355cd969befb1155cd3cc0cc8996b89ee6d751819f60c8ba9fb2222`, 11.3 s runtime)
-- **Private score artifact:** `data/processed/expected_impact/issue-239-v1/scores.json` (`dc57746dfd6e953523c3033a4e1d63b706f0e6150ec3c3c4021c6fb29d5f1c39`, 4.9 s runtime)
+- **Private score artifact:** `data/processed/expected_impact/issue-239-v1/scores.json` (`dc57746dfd6e953523c3033a4e1d63b706f0e6150ec3c3c4021c6fb29d5f1c39`, 4.8 s runtime)
 - **Calibration row digests:** `6c814505420d9dfb6c12f63344e2c7d15e79137ceff1e06928d329f932f6098d` (2023–24), `ac50e00583e14666a85a1e3970b879646273e84967782e314ecb3c6daf90004e` (2024–25)
 - **Pinned parents:** `#125` manifest `97e083eae593e922a65e36412adc9b1f218a38a34e1dba318c0056f68e5bf529`, `#125` results `efcc73c338a138cc045a8cb2d3e5b57d7999cc0cb05a61517692e7e92db121ed`, `#215` box pins `36cee3a185b5c581fe5ec7343928a035c25840b96012eca013ea7fef6063807f`.
 - **Boundary:** Retrospective development evidence on exposed 2023–25 archives. The 2025–26 holdout remains unread. No external EPM ratings were read or used (ADR-0001).
