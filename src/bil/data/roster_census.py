@@ -25,7 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -40,7 +40,13 @@ from bil.data.mirror_capture import (
     list_captures,
     load_mirror_capture,
 )
-from bil.data.player_identity import RosterBuild, blocked_players, report_name
+from bil.data.player_identity import (
+    DEPARTURES,
+    RosterBuild,
+    blocked_players,
+    effective_instant,
+    report_name,
+)
 from bil.models.availability_minutes import Member, RosterAt, RosterEvent, RosterSnapshot, roster_at
 
 MIN_TEAM_MEMBERS = 13
@@ -259,8 +265,20 @@ def roster_from_census(
     unknown = set(census.unknown_players)
     teams_out = set(census.unknown_teams)
 
+    departures: dict[tuple[int, datetime], set[str]] = defaultdict(set)
+    for transaction in build.transactions:
+        team = transaction.team_id if transaction.kind in DEPARTURES else transaction.from_team_id
+        if team is not None:
+            key = (transaction.player_id, _utc(effective_instant(transaction.effective_date)))
+            departures[key].add(team)
+
+    captured_events = set(build.events)
+
     def mark(event: RosterEvent) -> None:
         unknown.add(event.player_id)
+        if event in captured_events:
+            key = (event.player_id, _utc(event.effective_at))
+            teams_out.update(departures.get(key, ()))
         if event.destination:
             teams_out.add(event.destination)
         if event.player_id in members:

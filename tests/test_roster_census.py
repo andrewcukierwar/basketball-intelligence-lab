@@ -13,7 +13,13 @@ import pytest
 
 from bil.data import mirror_capture as mc
 from bil.data.mirror_capture import MirrorCapture
-from bil.data.player_identity import EASTERN, RosterBuild, blocked_players, effective_instant
+from bil.data.player_identity import (
+    EASTERN,
+    RosterBuild,
+    Transaction,
+    blocked_players,
+    effective_instant,
+)
 from bil.data.roster_census import (
     CensusError,
     build_roster_census,
@@ -379,3 +385,32 @@ def test_later_clean_outcome_needs_visible_agreement_to_supersede_block(tmp_path
     conflict = replace(clean, destination=str(TEAMS[6]), sha256="c" * 64)
     conflicted = roster_from_census(census, make_build(old, clean, conflict), origin)
     assert conflicted.unknown_players == {1000}
+
+
+def test_unresolved_move_excludes_evidenced_departure_teams(tmp_path: Path) -> None:
+    census = lag_census(tmp_path)
+    origin = RETRIEVED + timedelta(hours=1)
+    trade = block(99000, "2026-11-29", None, str(TEAMS[1]))
+    waiver = block(99001, "2026-11-29", None, None)
+    day = trade.effective_at.date() - timedelta(days=1)
+    moves = (
+        Transaction("Trade", day, str(TEAMS[1]), 99000, str(TEAMS[0]), "", (), PIN),
+        Transaction("Waive", day, str(TEAMS[2]), 99001, None, "", (), PIN),
+    )
+    build = replace(make_build(trade, waiver), transactions=moves)
+    roster = roster_from_census(census, build, origin)
+    assert roster.unknown_players == {99000, 99001}
+    assert roster.roster.teams == census.snapshot.complete_teams - set(map(str, TEAMS[:3]))
+
+    # No known event at cutoff means no team can be excluded by its source metadata.
+    later = replace(trade, available_at=origin + timedelta(seconds=1))
+    build = replace(make_build(later, waiver), transactions=moves)
+    roster = roster_from_census(census, build, origin)
+    assert roster.unknown_players == {99001}
+    assert roster.roster.teams == census.snapshot.complete_teams - {str(TEAMS[2])}
+
+    # A visible event from another source cannot make the hidden original team's identity known.
+    extra = replace(trade, sha256="b" * 64)
+    roster = roster_from_census(census, build, origin, extra_events=(extra,))
+    assert roster.unknown_players == {99000, 99001}
+    assert roster.roster.teams == census.snapshot.complete_teams - set(map(str, TEAMS[1:3]))
