@@ -140,7 +140,9 @@ def load_pinned_bundles(data: Path) -> dict[int, SkillBundle]:
         raise ValueError("#125 manifest results.json digest mismatch")
     results = read_json(checked_file(root / "results.json", BUNDLE_RESULTS_PIN))
     by_season: dict[int, SkillBundle] = {}
-    for record in results["bundles"]:
+    bundles_obj = results["bundles"]
+    records = bundles_obj.values() if isinstance(bundles_obj, Mapping) else bundles_obj
+    for record in records:
         season = int(record["scoring_season"])
         if season not in BUNDLE_EXPECTATIONS:
             continue
