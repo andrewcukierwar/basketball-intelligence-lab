@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +15,23 @@ MANIFEST_PATH = REPO_ROOT / "docs/research/epm-candidate-manifest-v1.json"
 
 def _check_parity(a: float, b: float, tol: float, label: str) -> float:
     gap = abs(a - b)
-    if gap > tol:
+    if not isfinite(gap) or gap > tol:
         raise ValueError(f"{label} parity gap {gap:.3e} exceeds tolerance {tol:.3e}")
     return gap
+
+
+def _team_parity(result: dict[str, Any], max_delta: float) -> bool:
+    delta = float(result["delta"])
+    intervals = [result["ci95_game"], result["ci95_week"]]
+    for interval in intervals:
+        lower, upper = map(float, interval)
+        if not (isfinite(lower) and isfinite(upper) and lower <= upper):
+            raise ValueError("invalid paired team parity confidence interval")
+    return (
+        isfinite(delta)
+        and delta <= max_delta
+        and all(float(interval[0]) <= 0 for interval in intervals)
+    )
 
 
 def validate_candidate(
@@ -98,10 +113,8 @@ def validate_candidate(
         "calibration_slope": slope,
         "calibration_intercept": float(ei_daily["calibration"]["intercept"]),
         "team_daily_calibration_slope": float(team_daily["calibration"]["slope"]),
-        "rmse_parity_ok": rmse_delta <= 0.05
-        and float(pair_team["margin_rmse"]["ci95_week"][0]) <= 0.0,
-        "log_loss_parity_ok": ll_delta <= 0.0025
-        and float(pair_team["log_loss"]["ci95_week"][0]) <= 0.0,
+        "rmse_parity_ok": _team_parity(pair_team["margin_rmse"], 0.05),
+        "log_loss_parity_ok": _team_parity(pair_team["log_loss"], 0.0025),
         "calibration_slope_in_085_115": 0.85 <= slope <= 1.15,
     }
 
