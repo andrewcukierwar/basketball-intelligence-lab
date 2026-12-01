@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -8,7 +9,11 @@ from typing import Any
 import pytest
 
 from bil.evaluation.eligibility import ValidationError, digest
-from bil.models.epm_calibration_registration import ProspectivePin, verify_pretip_parent
+from bil.models.epm_calibration_registration import (
+    ProspectivePin,
+    verify_pretip_head,
+    verify_pretip_parent,
+)
 
 ORIGIN = datetime.fromisoformat("2026-12-10T14:00:00+00:00")
 PARENT = {
@@ -155,3 +160,61 @@ def test_exact_forecast_calibration_and_tip_are_verified() -> None:
             calibration,
             replace(pin, deadline_at=pin.witness_at - timedelta(seconds=1)),
         )
+
+
+CALIBRATED_MARGIN = 1.25 - 3.0 * 1.125
+FIT = {"ei": {"a": 1.25, "b": 1.125, "sigma": 13.5}}
+HEAD = {
+    "source": "ei",
+    "margin": CALIBRATED_MARGIN,
+    "home_win_prob": math.erfc(-CALIBRATED_MARGIN / (13.5 * math.sqrt(2))) / 2,
+}
+
+
+def test_witnessed_forecast_reproduces_the_registered_head() -> None:
+    verify_pretip_head(
+        *example(forecast_changes=HEAD, calibration_changes={"sources": FIT}), source="ei"
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "fit", "message"),
+    [
+        ({"margin": 0.0}, FIT, "do not reproduce"),
+        ({"home_win_prob": 0.5}, FIT, "do not reproduce"),
+        ({"home_win_prob": 0.0}, FIT, "do not reproduce"),
+        ({"source": "team_rating"}, FIT, "another calibration source"),
+        ({}, {"ei": {"a": 1.25, "b": 1.125, "sigma": 0}}, "sigma must be positive"),
+        ({}, {"ei": {"a": True, "b": 1.125, "sigma": 13.5}}, "finite numeric"),
+        ({}, {"team_rating": FIT["ei"]}, "lacks the registered head"),
+    ],
+)
+def test_witness_digest_does_not_authorize_wrong_head_math(
+    changes: dict[str, Any], fit: dict[str, Any], message: str
+) -> None:
+    # Each malformed product has a matching witness digest, parent and validated time chain.
+    args = example(forecast_changes={**HEAD, **changes}, calibration_changes={"sources": fit})
+    verify_pretip_parent(*args)
+    with pytest.raises(ValidationError, match=message):
+        verify_pretip_head(*args, source="ei")
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected", "outside", "wrong_inside"),
+    [
+        (-200.0, 1e-12, 1e-100, 1.1e-12),
+        (200.0, 1 - 1e-12, math.nextafter(1.0, 0.0), 1 - 1.1e-12),
+    ],
+)
+def test_witnessed_head_checks_both_clipped_probability_tails(
+    raw: float, expected: float, outside: float, wrong_inside: float
+) -> None:
+    fit = {"ei": {"a": 0.0, "b": 1.0, "sigma": 13.5}}
+    forecast = {"source": "ei", "margin": raw, "home_win_prob": expected}
+    verify_pretip_head(*example({"raw_margin": raw}, forecast, {"sources": fit}), source="ei")
+    for incorrect in (outside, wrong_inside):
+        args = example(
+            {"raw_margin": raw}, {**forecast, "home_win_prob": incorrect}, {"sources": fit}
+        )
+        with pytest.raises(ValidationError, match="do not reproduce"):
+            verify_pretip_head(*args, source="ei")
