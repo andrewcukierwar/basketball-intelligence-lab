@@ -404,3 +404,7 @@ The registered November 30, 2026 comparison improved pooled regular-season posse
 ### EXP-0029 — Next-game Skills age and league-era adjustments
 
 The 2021–23 inner correction fit froze coefficients for 13 statistics before evaluating 2023–25. Era normalization improved pooled regular-season NLL by 0.00001196 nats per exposure unit, with favorable game and week intervals, and missed the prespecified 0.001 minimum gain. The other corrections and direct interaction comparison also failed. Retain frozen Skills. [Full results and receipt pins](research/skill-age-era-results.md)
+
+### EXP-0030 — Expected Impact low-exposure shrinkage and cold-start replacement proxy (2023–25)
+
+The registered November 30, 2026 daily backtest evaluated 0.5× post-fit shrinkage on 1–999 exposure deviations and a 1–249 peer-mean cold replacement proxy across 416 daily cutoffs in 2023–24 and 2024–25 (`564865c`). Low-exposure shrinkage worsened pooled regular-season possession MSE by +0.1219 (game CI `[+0.0154, +0.2278]`, week CI `[+0.0263, +0.2230]`) and pregame margin RMSE by +0.0089. The cold replacement proxy improved treated regular-season possession MSE by −6.6709 (game CI `[−10.7863, −2.3479]`, week CI `[−9.7159, −1.3843]`) and opening K0 total RMSE by −0.0274, with exact 0.0 negative controls, but only 73 and 75 treated games per season fell below the preregistered 100-game support floor. Retain incumbent for both arms. [Full results and receipt pins](research/impact-identifiability-results.md)
