@@ -42,6 +42,13 @@ def _name(value: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", value).split()).casefold()
 
 
+def _report_player_key(value: str) -> str:
+    """Match report spelling variants without reordering or dropping name components."""
+    decomposed = unicodedata.normalize("NFD", _name(value))
+    unaccented = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return re.sub(r" *- *", "-", unaccented)
+
+
 @dataclass(frozen=True)
 class Member:
     player_id: int
@@ -305,10 +312,10 @@ def _adjust(
         return baseline, "unusable_team_submission"
     by_name: dict[str, list[int]] = defaultdict(list)
     for player, member in players.items():
-        by_name[_name(member.report_name)].append(player)
+        by_name[_report_player_key(member.report_name)].append(player)
     factors = {}
     for entry in submission.players:
-        matches = by_name[_name(entry.name)]
+        matches = by_name[_report_player_key(entry.name)]
         if len(matches) != 1 or matches[0] in factors or entry.status not in WEIGHTS:
             return baseline, "ambiguous_player_crosswalk"
         factors[matches[0]] = WEIGHTS[entry.status]

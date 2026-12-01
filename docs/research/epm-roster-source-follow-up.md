@@ -85,3 +85,20 @@ The Sportsleader transaction scraper caps each pass at five pages and stops afte
 On December 1 a one-off public read completed at 19:41:00.512497 UTC. The receipt binds 30,100 compressed bytes with SHA-256 `9085a2e27136c9031c82997705f219270ae9c2c82807bcc22a20884840bfc115`. The same digest appeared in an unedited GitHub issue comment at 19:42:51 UTC. The pinned #55 schedule's first proposed origin was 23:30 UTC. Both clocks precede all eight proposed origins, and seven games had two structurally complete roster teams before movement reconciliation. The source started its team requests around seven hours earlier. This one-off development receipt therefore clears the local clock check on the sample while leaving the intraday evidence gap open. No prospective cohort started. [Digest witness](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/282#issuecomment-7323284318)
 
 Rechecking the 43 earlier #55 PDFs found a third compound-name spelling, `Niederhauser, Yanic Konan`, in an LA Clippers submission. It drops the source roster's umlaut. Portland's exact `Yang, Hansen` spelling also exposes a case where the existing two-token conversion returns the wrong component order. The source's nickname field can help locate candidate aliases. A dated join must bind the exact injury-report spelling, team and unambiguous NBA player ID to evidence known at origin. The offline verifier and its reported coverage do not apply those aliases.
+
+### Report spelling and remaining coverage
+
+Replayed the same four development dates against the 43 verified PDFs and the exact #55 schedule and crosswalk digests. Only compare reports before the registered game cutoff with the same schedule revision. The scenario uses the source publication clocks to bound what the alternate roster archive could have supplied. Those older objects have no local pre-tip roster receipts.
+
+| Spelling policy | Two structural census teams | Also timely report | Both reports usable and all listed names matched |
+| --- | ---: | ---: | ---: |
+| Exact existing player comparison | 24 | 18 | 8 |
+| Exact comparison with four dated alias candidates | 29 | 23 | 10 |
+| Narrow spelling normalization | 24 | 18 | 15 |
+| Normalization with the dated alias candidates | 29 | 23 | 22 |
+
+The four evaluated identity candidates bind the exact native roster ID, team and spelling to the exact #55 report spelling. They include three compound names and one surname-first display. The earliest evidence is bounded by the later of the exact report and schedule observations. They remain a development scenario pending a reviewed alias ledger.
+
+All 16 unmatched player rows after applying those alias candidates had a unique same-team match after removing combining marks and PDF spaces next to literal hyphens. The normal matcher now handles these two spelling differences and still refuses ambiguity, a repeated player or an unusable submission. No generic token reordering, fuzzy matching or membership inference is involved.
+
+With both policies, one of 23 timely two-roster games still failed a team-submission check. It has a reason-only line at a page boundary without a provable player association. Three further games with timely reports have incomplete census names, including two Orlando games. Across the three post-startup dates, the joint development ceiling is 19 of 22 games, below the 90% prospective threshold even before movement reconciliation. The replay read inputs only and opened no outcomes.
