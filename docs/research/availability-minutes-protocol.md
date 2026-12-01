@@ -33,3 +33,19 @@ Secondary outcomes are paired team margin RMSE and game win log loss. Report all
 ## Readiness
 
 The checked #55 capture directory contains one timestamped report snapshot with an accompanying schedule crosswalk. Player-status parsing and an eligible pregame team/player crosswalk are prerequisite implementation. The reported work inspected capture metadata and collector interfaces only. No future denominator was selected and no realized outcomes or forecast scores were inspected.
+
+### First census compatibility check, 2026-12-01
+
+This input-only check used four already captured #55 schedule dates and the first two #256 roster census receipts. It verified the archived schedule and team-map SHA-256 digests, parsed and checked the pinned PDF and crosswalk from each of 43 #55 snapshots, and applied the proposed tip-minus-30-minute clock with the report's exact schedule revision. The denominator includes every regular-season game on the four captured schedule dates. It is a development denominator for input coverage only.
+
+| Eastern game date | Scheduled | Timely report | Census known at cutoff | Both teams usable with the transaction ledger |
+| --- | ---: | ---: | ---: | ---: |
+| 2026-11-27 | 11 | 4 | 0 | 0 |
+| 2026-11-28 | 5 | 5 | 0 | 0 |
+| 2026-11-29 | 10 | 10 | 0 | 0 |
+| 2026-11-30 | 7 | 7 | 7 | 0 |
+| Total | 33 | 26 | 7 | 0 |
+
+Both rosters began with 26 complete teams. Combining each with the exact pinned #217 movement ledger left zero complete teams. The later census still had 69 unknown players after correcting historical supersession, including unresolved older transactions whose destinations exclude otherwise complete teams. A later clean movement can retire an earlier block only when it was known by the forecast origin and agrees with the census. All visible movement source digests and the census receipt digest now travel with the roster provenance, including when an input causes a player to be excluded.
+
+The check opened no outcomes and produced no pregame forecast receipt. A single movement capture gives no independent evidence of transactions after its retrieval. The eight-week prospective benchmark still needs a roster and transaction path whose completeness survives the prescribed joins and a separately pinned schedule cohort. #240 remains dependent on it.

@@ -92,7 +92,7 @@ Source quirks, measured on the first capture (§5): one row per player, no dates
 | Effective after E, blocking | Player unknown (`blocked_players(build, origin, U)`). |
 | Effective in (U, E], blocking or clean | Player **unknown**: neither the bytes nor `roster_at` (which applies only events after E) reflect it. |
 | Effective at or before U, clean | Reflected in the bytes. |
-| Effective at or before U, blocking | Superseded **only if the census agrees** (census team equals the event's destination, or a departure with the player absent); otherwise unknown. |
+| Effective at or before U, blocking | A later eligible, unambiguous clean movement can supersede the block if the census agrees with that movement. Otherwise require agreement with the block itself. Players with unresolved blocks remain unknown. |
 
 Unknown players leave both the snapshot and the events (removing them from the events alone is unsafe, per #217). Their census team, and the destination team of each of their events, also leave `RosterAt.teams`, so the #170 forecast cannot treat the team as fully known and redistribute the missing player's minutes. The census's own unknown teams are already outside `complete_teams`. The result is `(RosterAt, unknown_players)`. Never read an unknown player's absence as "not on the roster".
 
