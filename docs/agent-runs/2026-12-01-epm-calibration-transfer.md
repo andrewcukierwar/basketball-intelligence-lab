@@ -7,3 +7,5 @@
 - The separate pre-tip product check layers exact parent and witness checks over computation of the claimed margin and both probability tails. Independent review found an absolute-tolerance edge that admitted a grossly understated tail probability. Repaired it using the shared clipping domain and relative checks on both (p) and (1-p), reran regressions, and obtained focused independent re-review. No existing forecast producer, receipt, frozen threshold, or running collector changed.
 
 The score pipeline has a stricter product check. The prospective study still needs its own fixed parent, denominator and independently verified witness path before evaluation can start.
+
+While CI ran, sampled four pinned historical #257 files from two seasons and independently reconciled tracking ID and exposure counts against official box keys. Adjusted rebound conversion is observable. Contested conversion lacks a split chance denominator. Speed and distance are almost universally populated and carry only retrospective season-type timing. [Tracking preflight](../research/tracking-aggregate-preflight.md)
