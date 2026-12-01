@@ -138,3 +138,42 @@ Fresh-context independent audit by Gemini 4 Neon (distinct model family from the
 ```sh
 uv run pytest -q tests/test_audit_checkpoint2_lineage.py
 ```
+
+## Final checkpoint — frozen historical candidate (2026-12-01)
+
+This checkpoint covers the candidate selected in #226, the preceding historical experiments, and #227's post-freeze diagnostic. The audit used main at `af8c44d11a7169e81850fa2024cd40e1fea61916` and the authentic execution commits for archived scorer replays. No modern on-court path has been admitted to this candidate. Any future admitted source or change to its availability clock requires its own audit before reuse.
+
+### Receipt and chronology checks
+
+| Evidence | Independent check |
+| --- | --- |
+| #243 next-game age and era | All three published inner, outer forecast index and scoring SHA-256 digests matched. Both-season forecast checking precedes target loading and scoring in the merged implementation. Retain frozen Skills. |
+| #218 EI shrinkage and cold prior | The forecast index, score receipt and both K0 target digests matched. Re-scoring under `564865c54d8323f52e8b9a29d7a17e0fc5965102` changed only three elapsed-time fields. Both arms retained the incumbent. |
+| #239 historical Skills context | The forecast index and score receipt digests matched. Re-scoring under `5a5e77a6f1cfc8b15fc7bc6e7a1811d0563721ba` changed only elapsed time. Opponent context qualifies for #240 once its availability prerequisites are met. |
+| #226 frozen candidate | Replayed the validation receipt byte for byte, verifying the manifest and all seven private pins. All four #129 versus #218 numerical parity gaps were exactly zero. The archive binds the existing #39 calibration and #129 daily reference. |
+| #227 external diagnostic | The diagnostic receipt replayed byte for byte. The verifier checks the frozen #226 manifest before reading rating captures. The repository isolation test passed, and the archived comparison remains non-gating. |
+
+ADR-0046 replay tags now preserve the earlier #253 and #259 execution commits (`replay/d4f80ec2c3a9` and `replay/362a3f0a6643`) and the #218 and #239 execution commits (`replay/564865c54d83` and `replay/5a5e77a6f1cf`). The three #243 execution commits are ancestors of main. The earlier #164 documentation digest drift remains recorded at Checkpoint 2 and does not affect the selected candidate.
+
+### Direct historical gate checks
+
+Candidate minus reference on the common 2023–25 regular-season population. The scorer first verified the full #218 forecast archive. Possession comparators were joined by unique game ID and possession sequence to SHA-pinned #36 predictions and the same eligible outcome keys. The home-court comparator used #39's frozen calibration on the same 2,455 official games. Intervals use 2,000 paired draws over games or Monday-start weeks with seed 218.
+
+| Comparison | Matched denominator | Delta | Game 95% CI | Week 95% CI |
+| --- | ---: | ---: | ---: | ---: |
+| Possession MSE vs zero-prior W2 | 418,479 | −9.7167 | [−11.2145, −8.1917] | [−11.4233, −8.0902] |
+| Possession MSE vs SPM-only | 418,479 | −14.9551 | [−17.4260, −12.5926] | [−16.9227, −13.0651] |
+| Margin RMSE vs home court | 2,455 | −1.6438 | [−1.8701, −1.4228] | [−1.8750, −1.4175] |
+| Win log loss vs home court | 2,455 | −0.08149 | [−0.09405, −0.06943] | [−0.09394, −0.07017] |
+
+The #226 validator previously decided team parity using the week interval alone. G4 requires both game and week intervals. Regression tests reproduce that case and cover non-finite parity inputs. The corrected check reproduces the published Tier A parity booleans and the exact #226 receipt. Tier A calibration still fails with slope **1.2521** against the **[0.85, 1.15]** band.
+
+### Reuse disposition
+
+| Use | Verified scope | Remaining dependency |
+| --- | --- | --- |
+| Historical EPM reference | The frozen #226 candidate reproduces its Tier A results. The matched possession and home-court comparisons above support that historical scope. | G4 calibration failure and unavailable Tier B and Tier C evidence continue to govern live readiness. |
+| Modern EPM on court | The source and shadow infrastructure in Checkpoint 2 remains available for its registered scope. | #166 and #167 require admitted modern possession inputs. #170 requires eligible as-of availability and roster coverage. |
+| Historical DARKO and LEBRON inputs | Earlier audited box, age and stable-lineup inputs remain eligible within their individual evidence and timing limits. | The #228 maintainer decision governs R2 implementation. Prospective uses need independently eligible inputs. |
+
+This closes the post-freeze audit of the selected historical candidate. See the [R1++ readiness review](r1pp-readiness-audit.md) for the outstanding promotion and R2 decisions.
