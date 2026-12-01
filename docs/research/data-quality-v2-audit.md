@@ -89,7 +89,7 @@ uv run python scripts/possession_coverage_funnel.py data docs/research/expanded-
 
 ## Checkpoint 2 — Independent cross-model audit (`8318450..f55e54f`, 2026-11-30)
 
-Fresh-context independent audit by Gemini 4 Neon (distinct model family from the Codex and Claude Code implementers) in an isolated worktree off `origin/main` (`f55e54f`), covering the 47 PRs merged since Checkpoint 1 (`8318450`): `#164` (`#180`, `#202`), `#168` (`#200`, `#201`), `#169` (`#204`, `#205`, `#206`, `#209`), `#162` (`#189`, `#210`), `#170` (`#203`, `#208`), `#215`/`#230–#232` (`#229`, `#234`), `#223` (`#235`, `#238`, `#261`), `#221`/`#248–#250` (`#252`, `#270`), `#217`/`#244` (`#236`, `#251`, `#271`), and `#253`–`#259` (`#258`, `#260`, `#262`–`#265`, `#267`, ADR-0048/0049). **Evidence class:** Original engineering / Experimental. No new outcome season and no unpinned EPM values were opened.
+Fresh-context independent audit by Gemini 4 Neon (distinct model family from the Codex and Claude Code implementers) in an isolated worktree off `origin/main` (`f55e54f`), covering the 49 PRs merged after Checkpoint 1 (`bbd6426`, `#185`; 50 since `8318450`): `#164` (`#180`, `#202`), `#168` (`#200`, `#201`), `#169` (`#204`, `#205`, `#206`, `#209`), `#162` (`#189`, `#210`), `#170` (`#203`, `#208`), `#215`/`#230–#232` (`#229`, `#234`), `#223` (`#235`, `#238`, `#261`), `#221`/`#248–#250` (`#252`, `#270`), `#217`/`#244` (`#236`, `#251`, `#271`), and `#253`–`#259` (`#258`, `#260`, `#262`–`#265`, `#267`, ADR-0048/0049). **Evidence class:** Original engineering / Experimental. No new outcome season and no unpinned EPM values were opened.
 
 ### Verdict (Checkpoint 2)
 
@@ -100,7 +100,7 @@ Fresh-context independent audit by Gemini 4 Neon (distinct model family from the
 | Workstream / PR | Published artifact / receipt verified | SHA-256 verification | Execution commit reachability |
 | --- | --- | --- | --- |
 | `#168` (`#201`) | `docs/research/expanded-rapm-modern-receipts-v1.json` | Match (`87b3858d…03f6`) | Earlier commits covered by ADR-0046 `replay/` tags |
-| `#164` (`#202`) | `rapm_targets/issue-164-matched-heldout-5d9bef7/score.json` | Match (`c68c86a1…b1f3`) | `5d9bef725e41` off-`main`, no `replay/` tag (Note 1) |
+| `#164` (`#202`) | `rapm_targets/issue-164-matched-heldout-5d9bef7/score.json` | Match (`c68c86a1…b1f3`) | `5d9bef725e41` off-`main`, preserved by `replay/5d9bef725e41` |
 | `#215` / `#230–#232` (`#234`) | `final_rapm_history/issue-230-preflight-v1/capacity.json`, `issue-230-candidate-v1/selection.json`, `outer/index.json` | All 3 match (`54298886…`, `569f2e83…`, `85f5b617…`) | All 5 execution commits (`9a4b6445`, `ecf0ec18`, `19547fb2`, `5e21d734`, `7b56909d`) reachable on `origin/main` |
 | `#223` (`#261`) | `final_rapm_history/issue-223-context-v1/{index,possessions,players,games,rating-stability}.json` | All 5 match (`1cc35017…`, `4c0169c7…`, `0b61cbe3…`, `64a73001…`, `5b4e656c…`) | All 3 execution commits (`d5967851`, `44021ffb`, `ceaffb5b`) reachable on `origin/main` |
 | `#221` / `#249–#250` (`#270`) | `tracking_spm/issue-249-shrinkage-v2/{index,scores}.json` | Both match (`a67239da…`, `cedd9a91…`) | Both commits (`7a972d89`, `d3c52b1a`) reachable on `origin/main` |
@@ -120,9 +120,9 @@ Fresh-context independent audit by Gemini 4 Neon (distinct model family from the
 
 ### Non-blocking notes (Checkpoint 2)
 
-1. **ADR-0046 replay tags missing for three squash-merged commits:** `5d9bef725e41` (`#164` held-out replay), `d4f80ec2c3a9` (`#253` run4), and `362a3f0a6643` (`#259` build-equivalence counts) are not ancestors of `origin/main` and do not yet carry `replay/<12-hex>` tags. Tag them under ADR-0046 before deleting their feature branches. (By contrast, all merge-preserved Codex execution commits from `#234`, `#261`, `#270`, and `#271` are directly reachable on `origin/main`.)
+1. **ADR-0046 replay tags missing for two squash-merged commits:** `d4f80ec2c3a9` (`#253` run4) and `362a3f0a6643` (`#259` build-equivalence counts) are not ancestors of `origin/main` and do not yet carry `replay/<12-hex>` tags. Tag them under ADR-0046 before deleting their feature branches. (`5d9bef725e41` already carries `replay/5d9bef725e41`, and all merge-preserved Codex execution commits from `#234`, `#261`, `#270`, and `#271` are directly reachable on `origin/main`.)
 2. **`#164` protocol digest drift on `main`:** `docs/research/multi-lineup-action-exposure-protocol.md` hashes to `74787c13e505…` on `main` vs. `cbf1df95…` cited in `docs/research/multi-lineup-heldout-results.md` (from PR `#180` before merge). Because `#164` retained the stable-lineup reference, no promoted artifact depends on it.
-3. **Checkpoint 1 Note 2 closed:** `bil.models.rapm.expanded_inputs._excluded_control_keys` (`line 129`) now verifies both `event.parquet` and `possession.parquet` against the pilot manifest.
+3. **Checkpoint 1 Note 2 closed:** `bil.models.rapm.expanded_inputs._load_registered_season` (`line 129`) now verifies both `event.parquet` and `possession.parquet` against the pilot manifest before calling `_excluded_control_keys` (`line 147`).
 
 ### Updated coverage and R2 reuse readiness matrix (2026-11-30)
 
