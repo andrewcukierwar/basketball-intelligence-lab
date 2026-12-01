@@ -27,7 +27,7 @@ import json
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -239,9 +239,10 @@ def roster_from_census(
     * effective after ``census.effective_at``: ``roster_at`` applies it; a *blocking* one makes
       the player unknown (``blocked_players`` with ``snapshot_effective_at=updated_at``).
     * effective in the lag window: the player is unknown, blocking or not.
-    * effective at or before ``updated_at`` and blocking: superseded only if the census agrees
-      with the event (destination equals the census team, or a departure and the player absent).
-      Otherwise the player is unknown. Clean such events are reflected in the bytes.
+    * effective at or before ``updated_at`` and blocking: a later clean event can supersede
+      it when the census agrees with that later outcome. Otherwise the census must agree
+      with the block itself (destination equals the census team, or a departure and the
+      player absent), or the player remains unknown.
 
     Unknown players leave the snapshot and the events. Their census team, and the destination
     team of each of their events, leave ``RosterAt.teams``, so a forecast cannot treat the team
@@ -267,30 +268,48 @@ def roster_from_census(
 
     unknown |= blocked_players(build, origin, updated)
     pairs = [*zip(build.events, build.blocks, strict=True), *((e, "") for e in extra_events)]
+    visible: list[tuple[RosterEvent, str]] = []
+    latest_clean: dict[int, RosterEvent] = {}
+    conflicting_clean: set[int] = set()
     for event, block in pairs:
         if _utc(event.available_at) > origin_utc or _utc(event.effective_at) > origin_utc:
             continue
+        visible.append((event, block))
+        if block or _utc(event.effective_at) > _utc(updated):
+            continue
+        last = latest_clean.get(event.player_id)
+        if last is None or last.effective_at < event.effective_at:
+            latest_clean[event.player_id] = event
+            conflicting_clean.discard(event.player_id)
+        elif last.effective_at == event.effective_at and (
+            last.destination != event.destination or last.report_name != event.report_name
+        ):
+            conflicting_clean.add(event.player_id)
+
+    def census_agrees(event: RosterEvent) -> bool:
+        member = members.get(event.player_id)
+        if event.destination:
+            return member is not None and member.team_id == event.destination
+        return member is None and event.player_id not in census.unknown_players
+
+    for event, block in visible:
         applies = _utc(event.effective_at)
         if applies > _utc(updated) and (applies <= _utc(effective) or block):
             mark(event)
         elif block and applies <= _utc(updated):
-            member = members.get(event.player_id)
-            agrees = (
-                member is not None and member.team_id == event.destination
-                if event.destination
-                else member is None and event.player_id not in census.unknown_players
+            later = latest_clean.get(event.player_id)
+            superseded = (
+                later is not None
+                and event.effective_at < later.effective_at
+                and event.player_id not in conflicting_clean
+                and census_agrees(later)
             )
-            if not agrees:
+            if not superseded and not census_agrees(event):
                 mark(event)
-    for player in unknown:
-        for event, _ in pairs:
-            # Only events known and effective by the origin may shape the as-of output.
-            if _utc(event.available_at) > origin_utc or _utc(event.effective_at) > origin_utc:
-                continue
-            if event.player_id == player and event.destination:
-                teams_out.add(event.destination)
-        if player in members:
-            teams_out.add(members[player].team_id)
+    for event, _ in visible:
+        if event.player_id in unknown and event.destination:
+            teams_out.add(event.destination)
+    teams_out.update(members[p].team_id for p in unknown if p in members)
     kept = RosterSnapshot(
         snapshot.effective_at,
         snapshot.available_at,
@@ -299,7 +318,11 @@ def roster_from_census(
         tuple(m for m in snapshot.members if m.player_id not in unknown),
     )
     events = [e for e, _ in pairs if e.player_id not in unknown]
-    return CensusRoster(roster_at(kept, events, origin), frozenset(unknown), census.capture)
+    roster = roster_at(kept, events, origin)
+    sources = {census.manifest_sha256, *roster.source_sha256, *(e.sha256 for e, _ in visible)}
+    return CensusRoster(
+        replace(roster, source_sha256=tuple(sorted(sources))), frozenset(unknown), census.capture
+    )
 
 
 def summarize(series: Sequence[RosterCensus]) -> list[Mapping[str, Any]]:

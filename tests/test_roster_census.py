@@ -352,3 +352,30 @@ def test_events_unknown_at_the_origin_do_not_shape_the_roster(tmp_path: Path) ->
     )
     assert roster_from_census(census, make_build(later), origin).roster.teams == baseline
     assert str(TEAMS[4]) in baseline
+
+
+def test_later_clean_outcome_needs_visible_agreement_to_supersede_block(tmp_path: Path) -> None:
+    census = lag_census(tmp_path)
+    team = str(TEAMS[0])
+    old = block(1000, "2026-11-26", None, str(TEAMS[5]))
+    clean = replace(block(1000, "2026-11-27", "Last1000, First1000", team), sha256="b" * 64)
+    origin = census.snapshot.available_at
+    expected = roster_from_census(census, make_build(old, clean), origin)
+    assert 1000 in expected.roster.members
+    assert expected.roster.teams == census.snapshot.complete_teams
+    assert set(expected.roster.source_sha256) == {
+        PIN,
+        clean.sha256,
+        census.snapshot.sha256,
+        census.manifest_sha256,
+    }
+
+    late = replace(clean, available_at=origin + timedelta(seconds=1))
+    unresolved = roster_from_census(census, make_build(old, late), origin)
+    assert unresolved.unknown_players == {1000}
+    assert clean.sha256 not in unresolved.roster.source_sha256
+    assert PIN in unresolved.roster.source_sha256
+
+    conflict = replace(clean, destination=str(TEAMS[6]), sha256="c" * 64)
+    conflicted = roster_from_census(census, make_build(old, clean, conflict), origin)
+    assert conflicted.unknown_players == {1000}
