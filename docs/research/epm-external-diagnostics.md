@@ -48,7 +48,7 @@ Kept strictly separate from 2024–25 like-for-like Expected EPM (per `#225` §4
 | 2021–22 | Cross-variant (Season Actual EPM regular vs BIL `2022-10-01`) | 478 | 0.839 | 0.702 | 0.817 / 0.785 | 1.804 / +0.626 |
 | 2022–23 | Cross-variant (Season Actual EPM regular vs BIL `2023-07-01`) | 450 | 0.864 | 0.610 | 0.798 / 0.764 | 1.990 / +0.772 |
 | 2023–24 | Cross-variant (Season Actual EPM regular vs BIL `2024-10-01`) | 457 | 0.879 | 0.690 | 0.839 / 0.809 | 1.923 / +0.866 |
-| 2025–26 (`#42` D1) | Box-only stale on-court (`#42` archived; `game_dt = 2026-06-13`) | 460 | — | — | 0.779 / — | — |
+| 2025–26 (`#42` D1) | Box-only stale on-court (`#42` archived; `game_dt = 2026-06-13`) | 398 | 0.823 | 0.691 | 0.779 / 0.748 | 1.574 / +0.542 |
 
 ## 3. Game-forecast head-to-head vs. EPM
 
