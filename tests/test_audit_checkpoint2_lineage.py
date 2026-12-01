@@ -39,20 +39,22 @@ def _appearance(
 
 def test_no_model_or_feature_module_imports_epm_agreement() -> None:
     """ADR-0001 / #171: published EPM must never enter training, features, or selection."""
+    diagnostic_modules = {"epm_agreement.py", "epm_external_diagnostics.py"}
+    epm_names = ("epm_agreement", "epm_external_diagnostics")
     offenders: list[str] = []
     for path in sorted((REPO_ROOT / "src" / "bil").rglob("*.py")):
-        if path.name == "epm_agreement.py":
+        if path.name in diagnostic_modules:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    if "epm_agreement" in alias.name:
+                    if any(name in alias.name for name in epm_names):
                         offenders.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}")
             elif isinstance(node, ast.ImportFrom):
                 mod = node.module or ""
-                if "epm_agreement" in mod or any(
-                    alias.name == "epm_agreement" for alias in node.names
+                if any(name in mod for name in epm_names) or any(
+                    alias.name in epm_names for alias in node.names
                 ):
                     offenders.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}")
     assert offenders == []
