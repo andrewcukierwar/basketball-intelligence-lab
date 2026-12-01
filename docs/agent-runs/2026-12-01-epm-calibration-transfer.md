@@ -9,3 +9,5 @@
 The score pipeline has a stricter product check. The prospective study still needs its own fixed parent, denominator and independently verified witness path before evaluation can start.
 
 While CI ran, sampled four pinned historical #257 files from two seasons and independently reconciled tracking ID and exposure counts against official box keys. Adjusted rebound conversion is observable. Contested conversion lacks a split chance denominator. Speed and distance are almost universally populated and carry only retrospective season-type timing. [Tracking preflight](../research/tracking-aggregate-preflight.md)
+
+Expanded #257 to all eight eligible historical seasons, with all 16 exact publisher assets and box parents verified. Player, game and exposure joins reran independently. Adjusted total conversion reconciles on all 5,992 recorded rows. Both full aggregate outputs replayed byte for byte. The archives provide no strict historical clock.

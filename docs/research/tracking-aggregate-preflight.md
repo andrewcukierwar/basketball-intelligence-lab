@@ -23,3 +23,16 @@ The four assets share an August 13, 2026 publisher update date, after both sampl
 Before modeling, verify information stability and missingness across the intervening years. A subsequent bounded comparison would keep denominators explicit, test adjusted conversion and opportunity together against matched independent RAPM targets, and introduce speed/distance only where incremental value can be isolated. Dropping the contested conversion hypothesis at this checkpoint follows directly from the available columns.
 
 The separate Python census reproduces the SQL coverage counts and records the GP and contest-count discrepancies. Both outputs repeat byte for byte on the local runtime. Pinned inputs and replay scripts are stored privately under `data/raw/tracking-aggregate-preflight-257` and `data/processed/tracking-aggregate-preflight-257`. Output SHA-256 `84bc5d124370f33573a1a8ac66d28cd016b6a50d26b00aafd8cb394f700958f5` for the coverage audit and `2b34a370380dabf397e14e145c7fc89d52af80a78be78a5bc0e43879489b66a5` for the separate check.
+
+## Expanded historical audit
+
+The second pass covered every season from 2017–18 through 2024–25. All 16 asset digests matched the pinned release inventory. Each family kept an identical schema and separate `Totals` partitions. The independent check repeated both joins and player-game counts.
+
+| Partition | Box player-seasons | Rebounding matches | Speed/distance matches | Positive adjusted defensive rebound denominators |
+| --- | ---: | ---: | ---: | ---: |
+| Regular season | 4,424 | 4,347 (98.26%) | 4,424 | 4,332 |
+| Playoffs | 1,744 | 1,645 (94.32%) | 1,744 | 1,624 |
+
+All 2,119 regular player-seasons above the 1,000-minute threshold matched rebounding. All 77 missing regular-season matches had fewer than 250 box minutes. Adjusted total rebound conversion reconciled in all 5,992 included regular and playoff rows, and 2,355 rows had contested plus uncontested counts different from total rebounds. This supports a test of adjusted total or defensive conversion using separate opportunities, with missing exposure retained. The contested-conversion estimand remains unsupported. Speed/distance had positive overall observations for 4,418 regular and 1,738 playoff player-seasons. Its reported GP exceeded the positive-minute box count for 20 player-seasons.
+
+These dates cover the documented modern defensive-tracking era through the last eligible comparison season. The expanded audit establishes column and coverage stability, while strict historical availability remains unavailable. No 2025–26 or current-season features were opened. Expanded coverage and semantics outputs reproduce byte for byte at SHA-256 `564b3bb7487d8cc879cc004cb2f626c8d67fedd0f58cc0f93e00f82b9be94fa1` and `36c1e75caff9b74e69acf05664947d88b74c9c11195d5819af15c737857ce963`.

@@ -17,7 +17,7 @@ from typing import Any
 
 import numpy as np
 
-from bil.evaluation.eligibility import digest, instant, require
+from bil.evaluation.eligibility import ValidationError, digest, instant, require
 from bil.evaluation.manifest import json_record, number
 from bil.features.box_build import TEAM_LOG
 from bil.models.calibration_lineage import Example, Parent, fit_post_freeze
@@ -124,9 +124,11 @@ def verify_pretip_head(
     child = json_record(forecast)
     fit = json_record(calibration)
     sources = fit.get("sources")
-    require(isinstance(sources, dict), "Calibration lacks its registered sources")
+    if not isinstance(sources, dict):
+        raise ValidationError("Calibration lacks its registered sources")
     coefficients = sources.get(source)
-    require(isinstance(coefficients, dict), "Calibration lacks the registered head")
+    if not isinstance(coefficients, dict):
+        raise ValidationError("Calibration lacks the registered head")
     require(child.get("source") == source, "Forecast uses another calibration source")
 
     sigma = number(coefficients.get("sigma"), "calibration sigma")
