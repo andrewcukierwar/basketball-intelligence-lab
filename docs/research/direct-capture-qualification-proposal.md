@@ -39,14 +39,14 @@ Stage D starts only after the maintainer records each of the following:
    - The route must comply with NBA terms and robots policy. `www.nba.com/robots.txt` disallows Anthropic agents, so no agent captures from NBA hosts.
    - Candidates include:
      - maintainer-operated, non-agent capture;
-     - a permitted mirror of native bytes. Bill Mill's raw bundles carry V3 and box only.
+     - a permitted mirror of native bytes. Bill Mill's bundles carry V3 and box only. ADR-0049 authorizes its existing exposed-season private research use. Standing 2026–27 byte use requires explicit acceptance of its routing posture, written publisher permission or terms, and exclusion of same-byte C1 evidence from independent R5/R8 corroboration.
 2. **liveData coverage.**
    - **Why it is required.** Without liveData the frozen fallback accepted about 86–87% of games in development, below R2's 97% ([feasibility §verdict](direct-capture-feasibility.md#verdict)).
    - **The check.** A metadata-only check (HTTP status and byte counts, no values) must show the approved route returning liveData for at least 97% of the expected cohort.
    - **Otherwise** Stage D does not start.
 3. **The shot input.**
    - **Default.** Native `shotchartdetail` result sets.
-   - **Alternative.** A V3-derived mapping, but only through a separate, earlier development record on exposed seasons; the 2025–26 rehearsal was inexact.
+   - **Alternative.** #259 compared 151 exposed games, including every game with a measured shot-input difference, and found byte-identical pilot and RAPM outputs. ADR-0049 permits V3-derived shots in a separately registered path whose outputs do not depend on those coordinates. Revalidate any path that reads coordinates, shot type or heave flags. Stage D still needs to pin its chosen shot input and validate its own build entry point.
 4. **The crosswalk.**
    - `scripts/direct_capture_crosswalk.py` is frozen at registration. It is extended, before freezing, to write archive-form `tar.xz` files from native bytes.
    - They are read through the **new** snapshot module and build entry point of §1. `pilot_sources.py` and the other Stage R frozen files are not edited.
@@ -54,7 +54,7 @@ Stage D starts only after the maintainer records each of the following:
      - It must do so for every exposed game whose native bytes the approved route supplies, and for at least 30 games per feed.
      - **The spread is mechanical.** At least 3 games from each calendar month of the exposed regular season (2025–26: October through April). Within each month, take the lowest game IDs the route supplies. If the route supplies fewer than 3 games for any month, Gate 0 fails.
      - **liveData is mandatory**: without a liveData equivalence pass, Gate 0 fails.
-     - So far only V3 is shown, on 3 games: 1,608 of 1,608 rows on each side, identical text, ordered lists identical. liveData and shots are unverified.
+     - Native V3 archive-form text and order matched for three games (1,608 rows). This is below the per-feed gate. Native liveData and shot archives still lack a passing crosswalk. If the registration selects the separately approved V3-derived shot path, its build-equivalence evidence is distinct from native shot archive equivalence.
 
 ## 3. Sources and pins
 
@@ -135,7 +135,7 @@ Stage D starts only after the maintainer records each of the following:
   - **the lineage note.**
     - **The Bill Mill mirror.** Bill Mill's `rotations.py` builds C1 from the same raw bundles. So if V3 comes from the mirror, V3, box, denominator and C1 all come from one pipeline, and C1 is a separate implementation over the *same* bytes.
     - **CDN liveData.** CDN-captured liveData shares its upstream with C2, since Bentes's 2025–26+ columns derive from the CDN feed.
-    - **Tier.** Both still meet ADR-0044 T2 (separate implementations, shared lineage), but more weakly than Stage R ([feasibility §2.2](direct-capture-feasibility.md#22-lineage-and-independence-inferred)).
+    - **Independent corroboration.** ADR-0049 excludes C1 from independent R5/R8 corroboration for any game whose V3 or box bytes came from the Bill Mill mirror. The registration must identify eligible evidence for those gates and state the remaining shared lineage. If that evidence is missing, the gate fails closed.
 - Every quarantined possession is listed with its digest, as in Stage R.
 
 ## 6. Outcome rules
@@ -159,3 +159,16 @@ Stage D starts only after the maintainer records each of the following:
   - The non-frozen build and check entry points.
   - Their byte-for-byte equivalence with the frozen build on exposed 2023–26 snapshots.
 - **Recurring collection.** Approval of any capture schedule.
+
+
+## Gate 0 status, 2026-12-01
+
+The ten verified hourly #255 receipts from 20:00 UTC on November 30 to 05:00 UTC on December 1 contained no target errors or registered NBA archive filenames. The untruncated public Shufinskiy datasets tree `6a5103760a38c19bb4413c9b616e46fe7288f8f2` independently showed none of Stage R's three registered regular-season archives. These are publisher metadata observations. The monitor remains scheduled through December 13 UTC.
+
+| Checkpoint | Evidence needed to proceed |
+| --- | --- |
+| Capture and normalization | Approved byte route for V3 and mandatory liveData, measured metadata coverage of at least 97%, a pinned shot-input choice and the exposed-season normalization and build-equivalence checks in §2. |
+| Registration and immutable pin | Record the approved cohort option and source lineage, resolve R5/R8 corroboration under ADR-0049, independently review and merge the registration, then make the separate immutable input pin with clocks and digests. |
+| Validation and handoff | Run the frozen applicable R1–R8 gates once on the registered cohort. Publish the exact eligible rows and source scope if it passes. #166's 2025–26 admission remains governed by its separate ADR-0047 conditions. |
+
+The monitor measures publisher timing and archive presence. It provides neither the approved liveData byte route nor evidence that the route covers the required games. Stage D remains a draft.
