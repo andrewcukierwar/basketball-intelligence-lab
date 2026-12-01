@@ -15,6 +15,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from bil.evaluation.eligibility import digest, instant, require
 from bil.evaluation.manifest import json_record, number
 from bil.features.box_build import TEAM_LOG
@@ -22,7 +24,7 @@ from bil.models.calibration_lineage import Example, Parent, fit_post_freeze
 from bil.models.expected_impact_outer import ADDENDUM, parse_config
 from bil.models.rapm.multiseason import REPO_ROOT, SEASON_PINS
 from bil.models.spm_build import checked_file, read_json
-from bil.models.team_outcomes import team_games
+from bil.models.team_outcomes import PROBABILITY_FLOOR, normal_cdf, team_games
 
 DEVELOPMENT_SEASON = 2023
 SELECTION_THROUGH = date(2023, 6, 30)
@@ -112,6 +114,37 @@ def verify_pretip_parent(
         "Parent, forecast or witness violates the pre-tip clocks",
     )
     number(raw["raw_margin"], "parent raw margin")
+
+
+def verify_pretip_head(
+    forecast: bytes, parent: bytes, calibration: bytes, pin: ProspectivePin, *, source: str
+) -> None:
+    """Verify that the witnessed predictions apply the selected head to the pinned raw margin."""
+    verify_pretip_parent(forecast, parent, calibration, pin)
+    child = json_record(forecast)
+    fit = json_record(calibration)
+    sources = fit.get("sources")
+    require(isinstance(sources, dict), "Calibration lacks its registered sources")
+    coefficients = sources.get(source)
+    require(isinstance(coefficients, dict), "Calibration lacks the registered head")
+    require(child.get("source") == source, "Forecast uses another calibration source")
+
+    sigma = number(coefficients.get("sigma"), "calibration sigma")
+    require(sigma > 0, "Calibration sigma must be positive")
+    raw = number(json_record(parent)["raw_margin"], "parent raw margin")
+    a = number(coefficients.get("a"), "calibration intercept")
+    b = number(coefficients.get("b"), "calibration multiplier")
+    margin = number(a + b * raw, "calibrated margin")
+    probability = float(normal_cdf(np.asarray([margin / sigma]))[0])
+    observed_margin = number(child.get("margin"), "witnessed margin")
+    observed_probability = number(child.get("home_win_prob"), "witnessed win probability")
+    require(
+        math.isclose(observed_margin, margin, rel_tol=0, abs_tol=1e-12)
+        and PROBABILITY_FLOOR <= observed_probability <= 1 - PROBABILITY_FLOOR
+        and math.isclose(observed_probability, probability, rel_tol=1e-12, abs_tol=0)
+        and math.isclose(1 - observed_probability, 1 - probability, rel_tol=1e-12, abs_tol=0),
+        "Witnessed predictions do not reproduce the pinned forecast head",
+    )
 
 
 def development_fit(data: Path) -> dict[str, Any]:

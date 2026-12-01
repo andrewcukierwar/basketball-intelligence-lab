@@ -264,10 +264,13 @@ def ridge_team_ratings(
 # --- metrics ---------------------------------------------------------------------------
 
 
+PROBABILITY_FLOOR = 1e-12
+
+
 def normal_cdf(values: FloatArray) -> FloatArray:
     erf = np.vectorize(math.erf)
     result: FloatArray = 0.5 * (1 + erf(values / math.sqrt(2)))
-    return np.clip(result, 1e-12, 1 - 1e-12)
+    return np.clip(result, PROBABILITY_FLOOR, 1 - PROBABILITY_FLOOR)
 
 
 def calibration(prob: FloatArray, won: FloatArray) -> dict[str, Any]:
