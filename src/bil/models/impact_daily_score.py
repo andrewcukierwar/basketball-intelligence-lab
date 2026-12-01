@@ -136,8 +136,8 @@ def _score_games_slice(
     if margin.size == 0:
         return {"games": 0}
     won = (margin > 0).astype(np.float64)
-    team_prob = np.clip(normal_cdf(team_margin / team_sigma), 1e-6, 1.0 - 1e-6)
-    probs = np.clip(game_prob, 1e-6, 1.0 - 1e-6)
+    team_prob = np.clip(normal_cdf(team_margin / team_sigma), 1e-12, 1.0 - 1e-12)
+    probs = np.clip(game_prob, 1e-12, 1.0 - 1e-12)
     clusters = {"game": game_id, "week": _monday_week(game_date)}
 
     def ll(p: FloatArray) -> FloatArray:
@@ -268,7 +268,7 @@ def decide(
             support_counts = {s: poss_seasons[s]["games"] for s in poss_seasons}
         else:
             support_counts = {s: cold_treated_seasons[s]["games"] for s in cold_treated_seasons}
-            support_ok = all(c >= 100 for c in support_counts.values())
+            support_ok = bool(support_counts) and all(c >= 100 for c in support_counts.values())
             primary = (
                 cold_treated_pooled["pairs"][key]["mse"]
                 if cold_treated_pooled.get("possessions", 0) > 0
@@ -346,8 +346,12 @@ def verified_daily(
         minutes_list: list[FloatArray] = []
         opening_ratings: dict[str, tuple[NDArray[np.int64], FloatArray, FloatArray]] = {}
         folder = directory / str(season)
+        previous_cutoff: date | None = None
         for entry in index["seasons"][str(season)]:
             cutoff = date.fromisoformat(entry["date"])
+            if previous_cutoff is not None and cutoff <= previous_cutoff:
+                raise ValueError(f"non-increasing cutoff date {cutoff} in {season}")
+            previous_cutoff = cutoff
             files = entry["files"]
             day = np.datetime64(cutoff, "D")
             local = np.flatnonzero(days == day)
@@ -362,11 +366,20 @@ def verified_daily(
                     if any(not np.array_equal(keys[k], view.data[k][local]) for k in KEYS):
                         raise ValueError(f"possession keys mismatch at {season}/{cutoff}")
                     pred = arc["prediction"]
-                    if pred.shape != (local.size, len(ARMS)) or not np.isfinite(pred).all():
+                    s_slots = arc["shrinkage_slots"]
+                    c_slots = arc["cold_slots"]
+                    if (
+                        pred.shape != (local.size, len(ARMS))
+                        or not np.isfinite(pred).all()
+                        or s_slots.shape != (local.size, 2)
+                        or c_slots.shape != (local.size, 2)
+                        or np.any(s_slots < 0)
+                        or np.any(c_slots < 0)
+                    ):
                         raise ValueError(f"invalid possession predictions at {season}/{cutoff}")
                     poss_pred[local] = pred
-                    shrink_slots[local] = arc["shrinkage_slots"]
-                    cold_slots[local] = arc["cold_slots"]
+                    shrink_slots[local] = s_slots
+                    cold_slots[local] = c_slots
                     seen_poss[local] = True
             day_games = [g for g in season_games if g.day == cutoff]
             if day_games:
@@ -377,14 +390,30 @@ def verified_daily(
                     io.BytesIO(_pinned_bytes(folder / fname, files[fname])), allow_pickle=False
                 ) as arc:
                     expected_gids = np.array([g.game_id for g in day_games], dtype=str)
-                    if not np.array_equal(arc["game"].astype(str), expected_gids):
-                        raise ValueError(f"game keys mismatch at {season}/{cutoff}")
+                    margin = arc["margin"]
+                    prob = arc["probability"]
+                    t_margin = arc["team_margin"]
+                    mins = arc["minutes"]
+                    if (
+                        not np.array_equal(arc["game"].astype(str), expected_gids)
+                        or margin.shape != (len(day_games), len(ARMS))
+                        or prob.shape != (len(day_games), len(ARMS))
+                        or t_margin.shape != (len(day_games),)
+                        or mins.shape != (len(day_games), 4)
+                        or not np.isfinite(margin).all()
+                        or not np.isfinite(prob).all()
+                        or not np.isfinite(t_margin).all()
+                        or not np.isfinite(mins).all()
+                    ):
+                        raise ValueError(f"invalid game forecasts at {season}/{cutoff}")
                     game_ids.append(expected_gids)
-                    game_margins.append(arc["margin"])
-                    game_probs.append(arc["probability"])
-                    team_margins.append(arc["team_margin"])
-                    minutes_list.append(arc["minutes"])
+                    game_margins.append(margin)
+                    game_probs.append(prob)
+                    team_margins.append(t_margin)
+                    minutes_list.append(mins)
             if "opening-ratings.npz" in files:
+                if cutoff != date(season, 10, 1):
+                    raise ValueError(f"opening-ratings.npz attached to non-opening date {cutoff}")
                 with np.load(
                     io.BytesIO(
                         _pinned_bytes(folder / "opening-ratings.npz", files["opening-ratings.npz"])
@@ -405,7 +434,13 @@ def verified_daily(
                         ):
                             raise ValueError(f"invalid opening ratings for {season}/{arm}")
                         opening_ratings[arm] = (ids, rating, cold)
-        if not seen_poss.all() or len(opening_ratings) != len(ARMS):
+        expected_season_gids = np.array([g.game_id for g in season_games], dtype=str)
+        actual_season_gids = np.concatenate(game_ids) if game_ids else np.array([], dtype=str)
+        if (
+            not seen_poss.all()
+            or len(opening_ratings) != len(ARMS)
+            or not np.array_equal(actual_season_gids, expected_season_gids)
+        ):
             raise ValueError(f"{season} forecast archive is incomplete")
         verified.append(
             VerifiedSeason(
@@ -414,7 +449,7 @@ def verified_daily(
                 poss_pred=poss_pred,
                 shrinkage_slots=shrink_slots,
                 cold_slots=cold_slots,
-                game_ids=np.concatenate(game_ids),
+                game_ids=actual_season_gids,
                 game_margin=np.vstack(game_margins),
                 game_prob=np.vstack(game_probs),
                 team_margin=np.concatenate(team_margins),
@@ -591,16 +626,27 @@ def score_daily(data: Path, directory: Path, index_pin: str, fit_commit: str, ou
                 raise RuntimeError(f"K0 fit failed to converge for {vs.season}")
             exposure = np.asarray(design.on_court.sum(axis=0)).reshape((2, -1)).T
             raw_eff = k0.effects.reshape((2, -1)).T
-            # Preserve #28 target-season role-exposure centering
+            # Preserve #28 target-season role-exposure centering (players active on both sides)
+            active = (exposure > 0).all(axis=1)
             centered_target = np.column_stack(
                 [
-                    raw_eff[:, role] - np.average(raw_eff[:, role], weights=exposure[:, role])
+                    raw_eff[:, role]
+                    - np.average(raw_eff[active, role], weights=exposure[active, role])
                     for role in (0, 1)
                 ]
             )
             eligible = (exposure >= MIN_K0_POSSESSIONS).all(axis=1)
             cohort = np.asarray(design.player_ids, dtype=np.int64)[eligible]
             target = centered_target[eligible]
+            target_path = output.parent / f"k0-target-{vs.season}.npz"
+            output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            np.savez_compressed(
+                target_path,
+                player_id=cohort,
+                target=target,
+                exposure=exposure[eligible],
+            )
+            target_sha = sha256_file(target_path)
             season_raw = {
                 arm: _with_total(_lookup_ratings(vs.opening_ratings[arm], cohort) - target)
                 for arm in ARMS
@@ -615,6 +661,8 @@ def score_daily(data: Path, directory: Path, index_pin: str, fit_commit: str, ou
             k0_by_season[str(vs.season)] = {
                 **_summarize_k0(cohort, season_raw, season_cen),
                 "possessions": int(points.size),
+                "target_artifact": target_path.name,
+                "target_sha256": target_sha,
                 "solver": k0.info,
             }
             k0_ids_all.append(cohort)
