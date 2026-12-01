@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import asdict
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 from bil.data.pilot_sources import sha256_file, write_json
 from bil.features.box import FEATURES, Appearance
 from bil.features.box_build import load_appearances
-from bil.features.skill_bundle import bundle_values
+from bil.features.skill_bundle import bundle_values, rows_digest
 from bil.features.skill_context import Adjustment, inverse_link, link_values
 from bil.features.skill_history import target_of
 from bil.models.rapm.multiseason import REPO_ROOT
@@ -61,8 +61,9 @@ def _league_rate(replay: SkillsReplay) -> FloatArray:
 def _season_run(
     season: int,
     stage: Path,
+    db: duckdb.DuckDBPyConnection,
     folders: dict[int, Path],
-    all_apps: dict[int, list[Appearance]],
+    prior_apps: dict[int, list[Appearance]],
     bundles: dict[int, Any],
 ) -> dict[str, Any]:
     bundle = bundles[season]
@@ -72,18 +73,22 @@ def _season_run(
     # Prior 3 seasons history strictly before cal_start
     prior_rows: list[Appearance] = []
     for y in bundle.history_seasons:
-        prior_rows.extend(all_apps[y])
+        prior_rows.extend(prior_apps[y])
     replay = SkillsReplay(prior_rows, bundle, cal_start)
 
-    # Group scoring-season schedule and box appearances by played date
+    # Group scoring-season schedule by played date
     sched_by_day: dict[date, list[Any]] = defaultdict(list)
     for g in audit.games:
         sched_by_day[g.game_date].append(g)
-    apps_by_day: dict[date, list[Appearance]] = defaultdict(list)
-    for a in all_apps[season]:
-        if not (cal_start <= a.game_date < end_date):
-            raise ValueError(f"appearance {a.key} date {a.game_date} outside {season}")
-        apps_by_day[a.game_date].append(a)
+
+    # Filter official Eastern played dates BEFORE projecting calibration box rows (< eval_start)
+    cal_apps, _ = load_appearances(db, folders[season], season_start_year=season, before=eval_start)
+    cal_digest = rows_digest(cal_apps)
+    cal_apps_by_day: dict[date, list[Appearance]] = defaultdict(list)
+    for a in cal_apps:
+        if not (cal_start <= a.game_date < eval_start):
+            raise ValueError(f"calibration appearance {a.key} date {a.game_date} outside window")
+        cal_apps_by_day[a.game_date].append(a)
 
     all_days = sorted(sched_by_day)
     cal_days = [d for d in all_days if d < eval_start]
@@ -107,7 +112,7 @@ def _season_run(
     cal_row_count = 0
     for day in cal_days:
         day_sched = sched_by_day[day]
-        day_apps = apps_by_day.get(day, [])
+        day_apps = cal_apps_by_day.get(day, [])
         # Evaluate strictly-earlier context and agnostic baseline BEFORE ingesting day
         ctx_cols, _ = ctx_state.features_for_day(day, day_sched)
         sched_idx = {(g.game_id, g.team_id): i for i, g in enumerate(day_sched)}
@@ -270,14 +275,23 @@ def _season_run(
             }
         )
 
-        # Ingest day's box appearances ONLY AFTER the day's forecast file is frozen and hashed.
-        day_apps = apps_by_day.get(day, [])
-        replay.ingest(day_apps)
-        ctx_state.ingest_day(day, day_sched, day_apps)
+        # Open and ingest day's box appearances ONLY AFTER the day's forecast file is frozen/hashed.
+        if day != eval_days[-1]:
+            day_apps, _ = load_appearances(
+                db,
+                folders[season],
+                season_start_year=season,
+                since=day,
+                before=day + timedelta(days=1),
+            )
+            replay.ingest(day_apps)
+            ctx_state.ingest_day(day, day_sched, day_apps)
 
     return {
         "bundle_fit_id": bundle.fit_id,
         "bundle_fit_cutoff": bundle.fit_cutoff.isoformat(),
+        "calibration_cutoff": eval_start.isoformat(),
+        "calibration_rows_digest": cal_digest,
         "replay_parity_max_abs_gap": parity_gap,
         "schedule_audit": {
             "total_games": audit.total_games,
@@ -300,21 +314,24 @@ def freeze_historical_context(data: Path, output: Path, protocol_pin: str = PROT
     protocol = verify_protocol(PROTOCOL, protocol_pin, REPO_ROOT)
     folders = verified_box_folders(data)
     bundles = load_pinned_bundles(data)
-    with duckdb.connect() as db:
-        all_apps = {
-            y: load_appearances(db, folders[y], season_start_year=y)[0]
-            for y in (2020, 2021, 2022, 2023, 2024)
-        }
 
     output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     started = perf_counter()
-    with TemporaryDirectory(dir=output.parent) as temp:
+    with TemporaryDirectory(dir=output.parent) as temp, duckdb.connect() as db:
         stage = Path(temp) / "forecasts"
         stage.mkdir(mode=0o700)
-        seasons_out = {
-            str(season): _season_run(season, stage, folders, all_apps, bundles)
-            for season in OUTER_SEASONS
+        # Preload only pre-outer history seasons (2020-2022) before 2023-24 begins.
+        prior_apps: dict[int, list[Appearance]] = {
+            y: load_appearances(db, folders[y], season_start_year=y)[0] for y in (2020, 2021, 2022)
         }
+        seasons_out: dict[str, Any] = {}
+        for season in OUTER_SEASONS:
+            if season == 2024:
+                # 2023-24 is now fully frozen; load 2023-24 strictly before 2024-07-01 as prior.
+                prior_apps[2023] = load_appearances(
+                    db, folders[2023], season_start_year=2023, before=date(2024, 7, 1)
+                )[0]
+            seasons_out[str(season)] = _season_run(season, stage, db, folders, prior_apps, bundles)
         write_json(
             stage / "index.json",
             {

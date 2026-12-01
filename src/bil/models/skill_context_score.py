@@ -143,6 +143,7 @@ def verified_context(
             day_sched = sched_by_day[day]
             exp_gids = np.array([g.game_id for g in day_sched], dtype=str)
             exp_tids = np.array([g.team_id for g in day_sched], dtype=str)
+            exp_desig_known = np.array([g.designation_known for g in day_sched], dtype=np.bool_)
             m = len(day_sched)
             if (
                 players.ndim != 1
@@ -151,7 +152,7 @@ def verified_context(
                 or league.shape != (len(FEATURES),)
                 or not np.array_equal(gids, exp_gids)
                 or not np.array_equal(tids, exp_tids)
-                or desig_known.shape != (m,)
+                or not np.array_equal(desig_known, exp_desig_known)
                 or delta.shape != (m, len(FEATURES), len(ARMS))
                 or not np.isfinite(base).all()
                 or not np.isfinite(league).all()
@@ -415,6 +416,7 @@ def score_historical_context(
     sparse_1_9_list: list[bool] = []
     low_min_list: list[bool] = []
     layoff_list: list[bool] = []
+    low_shoot_list: list[bool] = []
 
     gid_to_int: dict[str, int] = {}
     cold_count = 0
@@ -499,6 +501,8 @@ def score_historical_context(
 
                 if not any_pos:
                     continue
+                if (row.season_type == "playoffs") != (vd.day >= po_start):
+                    raise ValueError(f"season_type mismatch for {row.key} on {vd.day}")
 
                 g_int = gid_to_int.setdefault(row.game_id, len(gid_to_int))
                 loss_list.append(row_loss)
@@ -519,6 +523,7 @@ def score_historical_context(
                 low_min_list.append(pc > 0 and mean_min < 15.0)
                 last_d = prior_last_date.get(pid)
                 layoff_list.append(last_d is not None and (vd.day - last_d).days >= 10)
+                low_shoot_list.append(row.fga is not None and row.fga < 5)
 
             for row in day_apps:
                 if row.minutes_ms > 0:
@@ -582,6 +587,9 @@ def score_historical_context(
         ),
         "layoff_ge10d_regular": _slice(
             is_reg & np.asarray(layoff_list, dtype=np.bool_), with_ci=False
+        ),
+        "low_shooting_opp_regular": _slice(
+            is_reg & np.asarray(low_shoot_list, dtype=np.bool_), with_ci=False
         ),
     }
 
