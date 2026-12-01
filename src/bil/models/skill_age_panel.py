@@ -148,7 +148,7 @@ def _write_panel(
             season INTEGER, cutoff DATE, player_id BIGINT, prior_games INTEGER,
             first_observed_in_current_season BOOLEAN, age_years DOUBLE, age_status VARCHAR)""")
         db.execute("""CREATE TABLE league(
-            season INTEGER, cutoff DATE, window VARCHAR, feature VARCHAR, unit VARCHAR,
+            season INTEGER, cutoff DATE, history_window VARCHAR, feature VARCHAR, unit VARCHAR,
             numerator BIGINT, denominator BIGINT, observed BIGINT, missing BIGINT, zero_exposure BIGINT,
             latest_observed_date DATE)""")
         for season in PANEL_SEASONS:
@@ -207,7 +207,7 @@ def _write_panel(
             [str(tmp / "player-origins.parquet")],
         )
         db.execute(
-            "COPY (SELECT * FROM league ORDER BY season, cutoff, window, feature) TO ? (FORMAT parquet)",
+            "COPY (SELECT * FROM league ORDER BY season, cutoff, history_window, feature) TO ? (FORMAT parquet)",
             [str(tmp / "league-opportunities.parquet")],
         )
     return profile

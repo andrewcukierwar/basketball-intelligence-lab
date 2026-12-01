@@ -66,3 +66,30 @@ def test_cutoff_panel_ignores_same_day_and_future_appearances():
 def test_panel_refuses_uncertain_training_scope():
     with pytest.raises(ValueError, match="three prior-season"):
         next(panel_days(2021, {2021: []}, {}))
+
+
+def test_parquet_export_preserves_origin_keys_and_null_age(tmp_path, monkeypatch):
+    import duckdb
+
+    from bil.models import skill_age_panel
+
+    monkeypatch.setattr(skill_age_panel, "PANEL_SEASONS", (2021,))
+    logs = {
+        2018: [],
+        2019: [],
+        2020: [_row("002200001", 1, "2021-01-12")],
+        2021: [_row("002210001", 2, "2021-10-19"), _row("002210002", 3, "2021-10-20")],
+    }
+    result = skill_age_panel._write_panel(tmp_path, logs, {})
+    assert result["2021"]["player_origins"] == 3
+    with duckdb.connect() as db:
+        player = db.execute(
+            "SELECT player_id, age_years FROM read_parquet(?) ORDER BY cutoff, player_id",
+            [str(tmp_path / "player-origins.parquet")],
+        ).fetchall()
+        assert player == [(1, None), (1, None), (2, None)]
+        rows = db.execute(
+            "SELECT count(*) FROM read_parquet(?) WHERE latest_observed_date >= cutoff",
+            [str(tmp_path / "league-opportunities.parquet")],
+        ).fetchone()
+        assert rows == (0,)
