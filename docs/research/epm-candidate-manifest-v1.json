@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "candidate_id": "ei-v1-daily-r1pp-frozen",
+  "frozen_date": "2026-11-30",
+  "issue": 226,
+  "parent_issue": 212,
+  "promotion_status": "frozen_candidate_only_no_automatic_canonical_promotion",
+  "adr_0001_isolation": "No published EPM ratings or forecasts were read, used, or consulted in selecting or freezing this candidate.",
+  "architecture": {
+    "variant": "game_agnostic_expected_impact",
+    "spm_prior": "frozen_issue_30_raw_full_box_spm_5_season_contiguous",
+    "rapm_window": "W2_730d_unit_weights",
+    "rapm_penalties": {
+      "offense": 8000,
+      "defense": 8000
+    },
+    "rapm_context": "two_stage_rolling_home_score_time_offset",
+    "roster_and_cold_prior": "issue_135_as_of_roster_explicit_spm_intercept_cold_priors",
+    "refresh_cadence": "daily_on_court_and_box_refresh_issue_129_adr_0038",
+    "pregame_minutes": "issue_39_129_trailing_box_minutes_no_availability",
+    "team_calibration": "frozen_issue_39_ei_linear_and_normal_calibration"
+  },
+  "component_trials": {
+    "issue_129_daily_refresh": "adopted (ADR-0038; -0.142 [-0.191, -0.091] regular margin RMSE vs block)",
+    "issue_148_skills_spm": "retained_incumbent (ADR-0043)",
+    "issue_169_expanded_15s_spm": "retained_incumbent",
+    "issue_215_career_decay_rapm": "retained_incumbent (EXP-0026)",
+    "issue_223_joint_rapm_context": "retained_incumbent (EXP-0027)",
+    "issue_221_defensive_tracking_shrinkage": "retained_incumbent (EXP-0028)",
+    "issue_243_skills_age_era": "retained_incumbent (EXP-0029; #245/#246 blocked)",
+    "issue_218_low_exposure_shrinkage": "retained_incumbent (EXP-0030)",
+    "issue_218_cold_replacement_proxy": "retained_incumbent (EXP-0030; 73/75 < 100 treated games floor)",
+    "issue_239_historical_skills_context": "eligible_for_240 (EXP-0031; conditional next-game Skills only; leaves game-agnostic EI unchanged; #240 blocked on #170)"
+  },
+  "eligibility_scope": {
+    "tier_a_2023_25_retrospective_dev": "verified",
+    "tier_b_2025_26_on_court_backfill": "unavailable (blocked on #133/#191/#219 -> #166)",
+    "tier_c_2026_27_prospective_on_court": "unavailable (blocked on #167/#170; separate receipt lineage from #44 box-only shadow)"
+  },
+  "pinned_private_artifacts": {
+    "expected_impact/issue-36-v1/manifest.json": "f74fc2a5e76b7a22964ca8b96736344bc49f3611dd0acf37fbdaeb9ae130a131",
+    "team_outcomes/issue-39-v1/manifest.json": "8486bf8c42a30c708b12717c4955617d43aef044c4cf0cbc5b6da5fa8b1b1cee",
+    "team_outcomes/issue-39-v1/results.json": "ef0dd71e5b9723534eec4d8ee292f4110ce88b905f1fbb4671913ba2b980cee9",
+    "team_outcomes/issue-129-v1/manifest.json": "77cddbaf79b5871f5b52631ba8a506ac2ae0899d7ed9d921399f9a60f4b2916f",
+    "team_outcomes/issue-129-v1/results.json": "01301ce24cd759b8991b2b97ccbbf239c3958f2054236b2e81d604041dc21c31",
+    "expected_impact/issue-218-v1/index.json": "ef2a637505241ac5f7f29e5e6d2093390704df5a2357e8b31dd7311626020df2",
+    "expected_impact/issue-218-v1/scores.json": "40d04357faeedf19bb8baa46223833b0dec4bd244360a1c7e61f1dbce0447497"
+  }
+}
