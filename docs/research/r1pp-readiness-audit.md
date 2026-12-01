@@ -5,6 +5,12 @@
 > **Status: COMPLETE — MAINTAINER GO/NO-GO DECISION REQUIRED BEFORE ANY R2 (`#45`/`#46`) WORK.**
 > This audit evaluates the frozen `#226` candidate (`ei-v1-daily-r1pp-frozen`, manifest SHA-256 `9a4a60be...`) and all R1++ evidence against the maintainer-approved `G1`–`G6` gates ([epm-fidelity-audit-and-readiness.md](epm-fidelity-audit-and-readiness.md) §3.4). Every negative result is preserved, every unavailable gate is marked `UNAVAILABLE` (never presumed to pass), and `#45`/`#46` (R2 DARKO/LEBRON) remain strictly deferred until explicit maintainer approval.
 
+## December 1 follow-up
+
+The archived scorecard below records the original audit disposition. Rechecking it against the approved §3.4 rubric found that G1's strict calibration-lineage requirement fails for the frozen candidate. Its manifest pins #39, whose calibration examples precede their parent selection freeze under #136. Exact historical replay and the reported scores still stand. G2 met the local compute subcheck and still needs the registered 95% prospective receipt coverage, missed-origin reconciliation, and admitted on-court source. G4 applies to Tiers B and C under the registered rubric. The Tier A slope of 1.2521 is a development result outside the same band and cannot clear those tiers. The slope indicates compressed win-probability logits. The separate residual scale can be measured in margin units.
+
+[Calibration attribution](epm-calibration-attribution.md) reproduces the existing #129 chronological comparison without fitting a new head. [#283](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/283) tracks exact-parent calibration and separate prospective validation. [#282](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/282) tracks roster and movement qualification for #170. The readiness thresholds, frozen candidate and original study dispositions remain as registered.
+
 ---
 
 ## 1. Executive scorecard (`G1`–`G6`)
