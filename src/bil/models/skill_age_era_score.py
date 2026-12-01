@@ -14,7 +14,7 @@ import duckdb
 import numpy as np
 
 from bil.data.pilot_sources import sha256_file, write_json
-from bil.features.box import FEATURES
+from bil.features.box import FEATURES, Appearance
 from bil.features.box_build import load_appearances
 from bil.features.skill_decay import nll
 from bil.features.skill_history import target_of
@@ -76,7 +76,7 @@ def _frozen(
     return {name: np.concatenate([r[name] for r in rows]) for name in (*sorted(FIELDS), "date")}
 
 
-def _paired(loss: Any, weight: Any, cluster: Any) -> dict[str, Any]:
+def _paired(loss: Any, weight: Any, cluster: Any) -> dict[str, Any] | None:
     """Resample cluster sums with the same draw for all features and arms."""
     groups, idx = np.unique(cluster, return_inverse=True)
     n = groups.size
@@ -90,7 +90,7 @@ def _paired(loss: Any, weight: Any, cluster: Any) -> dict[str, Any]:
     den = draws @ w
     raw = (draws @ sums.reshape(n, -1)).reshape(2000, len(CODES), len(PAIRS))
     if np.any(den <= 0):
-        raise ValueError("cluster resampling lacks an eligible statistic")
+        return None
     diff = raw / den[:, :, None]
     bands = np.quantile(diff, [0.025, 0.975], axis=0)
     pooled = np.quantile(diff.mean(axis=1), [0.025, 0.975], axis=0)
@@ -120,6 +120,7 @@ def _summary(
         stats[feature] = {
             "rows": int((weight[selection, j] > 0).sum()),
             "exposure": float(w[j]),
+            "exposure_ratio_vs_baseline": dict.fromkeys(ARMS, 1.0 if w[j] else None),
             "nll": dict(zip(ARMS, (totals[j] / w[j]).tolist(), strict=True)) if w[j] else None,
             "mse": dict(zip(ARMS, (mre[j] / w[j]).tolist(), strict=True)) if w[j] else None,
         }
@@ -154,20 +155,26 @@ def _summary(
 
 def _targets(
     db: duckdb.DuckDBPyConnection, directory: Path, year: int, data: dict[str, Any]
-) -> tuple[Any, Any, Any]:
+) -> list[Appearance]:
     rows, _ = load_appearances(db, directory, season_start_year=year, before=date(year + 1, 7, 1))
     targets = {(r.game_id, int(r.player_id)): r for r in rows}
     keys = list(zip(data["game"].tolist(), data["player"].tolist(), strict=True))
-    if set(keys) != set(targets) or len(keys) != len(targets):
+    if set(keys) != set(targets) or len(keys) != len(rows):
         raise ValueError("scored appearances differ from frozen keys")
+    ordered = [targets[key] for key in keys]
+    if not np.array_equal(
+        np.array([r.game_date for r in ordered], dtype="datetime64[D]"), data["date"]
+    ):
+        raise ValueError("scored appearance dates differ from forecasts")
+    return ordered
+
+
+def _measure(rows: list[Appearance], data: dict[str, Any]) -> tuple[Any, Any, Any]:
     predictions = data["prediction"]
     weight = np.zeros(predictions.shape[:2])
     loss = np.zeros_like(predictions)
     squared = np.zeros_like(predictions)
-    for i, key in enumerate(keys):
-        row = targets[key]
-        if np.datetime64(row.game_date) != data["date"][i]:
-            raise ValueError("scored appearance date differs from forecast")
+    for i, row in enumerate(rows):
         if row.minutes_ms <= 0:
             continue
         for j, feature in enumerate(FEATURES):
@@ -181,6 +188,48 @@ def _targets(
             loss[i, j] = nll(feature, np.array(n, dtype=float), np.array(d, dtype=float), p)
             squared[i, j] = width * (p - n / width) ** 2
     return loss, squared, weight
+
+
+def _decide(regular: dict[str, Any]) -> dict[str, Any]:
+    pooled = regular["pooled"]
+    seasons = [regular[str(y)] for y in OUTER]
+    decisions: dict[str, Any] = {}
+    for a, b in PAIRS:
+        name = f"{ARMS[a]} vs {ARMS[b]}"
+        if (
+            pooled["differences"] is None
+            or "intervals" not in pooled
+            or any(interval is None for interval in pooled["intervals"].values())
+            or any(s["differences"] is None for s in seasons)
+        ):
+            decisions[name] = {"gate": "unavailable"}
+            continue
+        change = pooled["differences"][name]["nll"]
+        points = [s["differences"][name]["nll"] for s in seasons]
+        intervals = {kind: pooled["intervals"][kind][name] for kind in ("game", "week")}
+        harmed = []
+        for feature, entry in pooled["statistics"].items():
+            diff = entry["nll"][ARMS[a]] - entry["nll"][ARMS[b]]
+            if diff >= 0.005 and all(c["features"][feature][0] > 0 for c in intervals.values()):
+                harmed.append(feature)
+        checks = {
+            "practical_gain": change <= -0.001,
+            "both_intervals_favorable": all(c["pooled"][1] < 0 for c in intervals.values()),
+            "both_season_points_favorable": all(p < 0 for p in points),
+            "no_confirmed_feature_harm": not harmed,
+        }
+        decisions[name] = {
+            "gate": "passed" if all(checks.values()) else "failed",
+            "checks": checks,
+            "confirmed_harmed_features": harmed,
+        }
+    advanced = [
+        arm
+        for arm in ARMS[1:]
+        if decisions[f"{arm} vs baseline"]["gate"] == "passed"
+        and (arm != "interaction" or decisions["interaction vs additive"]["gate"] == "passed")
+    ]
+    return {"contrasts": decisions, "advanced": advanced}
 
 
 def score_outer(
@@ -206,7 +255,8 @@ def score_outer(
             y: _frozen(forecast_dir / str(y), index["seasons"][str(y)], game_keys(db, boxes[y], y))
             for y in OUTER
         }
-        measured = [_targets(db, boxes[y], y, frozen[y]) for y in OUTER]
+        targets = {y: _targets(db, boxes[y], y, frozen[y]) for y in OUTER}
+    measured = [_measure(targets[y], frozen[y]) for y in OUTER]
     loss, squared, weight = (np.concatenate(arrays) for arrays in zip(*measured, strict=True))
     combined = {
         name: np.concatenate([frozen[y][name] for y in OUTER])
@@ -243,7 +293,13 @@ def score_outer(
     with TemporaryDirectory(dir=output.parent) as temp:
         stage = Path(temp) / "score.json"
         write_json(
-            stage, {"protocol": protocol, "forecast_index_sha256": index_pin, "results": results}
+            stage,
+            {
+                "protocol": protocol,
+                "forecast_index_sha256": index_pin,
+                "results": results,
+                "decision": _decide(results["regular"]),
+            },
         )
         stage.chmod(0o600)
         output.hardlink_to(stage)
