@@ -132,10 +132,14 @@ def load_appearances(
     *,
     season_start_year: int = 2022,
     before: date | None = None,
+    since: date | None = None,
 ) -> tuple[list[Appearance], dict[str, int]]:
-    """Validate appearances, optionally projecting dates before a cutoff in SQL."""
+    """Validate appearances, optionally projecting a half-open date window in SQL."""
     clock = " AND game_date < ?" if before is not None else ""
     bound = [] if before is None else [before]
+    if since is not None:
+        clock += " AND game_date >= ?"
+        bound.append(since)
     teams = {
         (game_id, team_id): (game_date, opp, home)
         for game_id, team_id, opp, game_date, home in connection.execute(
