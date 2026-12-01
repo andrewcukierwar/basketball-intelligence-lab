@@ -400,3 +400,7 @@ The November 30, 2026 trial compared the incumbent rolling offset with no contex
 ### EXP-0028 — Retrospective defensive tracking shrinkage
 
 The registered November 30, 2026 comparison improved pooled regular-season possession MSE by 0.000311 and realized team-game RMSE by 0.0948 points versus box. Shrinkage recovered 0.3060 of the low-minute defense RMSE versus unshrunk tracking. It still worsened defense RMSE by 0.0794 versus box, with the upper player interval above the registered +0.05 margin. Retain the box prior. [Full results and receipt pins](research/defensive-tracking-shrinkage-results.md)
+
+### EXP-0029 — Next-game Skills age and league-era adjustments
+
+The 2021–23 inner correction fit froze coefficients for 13 statistics before evaluating 2023–25. Era normalization improved pooled regular-season NLL by 0.00001196 nats per exposure unit, with favorable game and week intervals, and missed the prespecified 0.001 minimum gain. The other corrections and direct interaction comparison also failed. Retain frozen Skills. [Full results and receipt pins](research/skill-age-era-results.md)
