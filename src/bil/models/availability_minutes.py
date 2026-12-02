@@ -286,6 +286,7 @@ class TeamForecast:
     coverage: str
     trade_seeds: int
     cold_roster_players: int
+    unmatched_players: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -302,27 +303,44 @@ class GameForecast:
 
 
 def _adjust(
-    baseline: dict[int, float], players: Mapping[int, Member], submission: TeamSubmission | None
-) -> tuple[dict[int, float], str]:
+    baseline: dict[int, float],
+    players: Mapping[int, Member],
+    submission: TeamSubmission | None,
+    *,
+    allow_unmatched_players: bool = False,
+) -> tuple[dict[int, float], str, tuple[str, ...]]:
     if (
         submission is None
         or submission.status not in ("reported", "no_injuries")
         or submission.issues
     ):
-        return baseline, "unusable_team_submission"
+        return baseline, "unusable_team_submission", ()
     by_name: dict[str, list[int]] = defaultdict(list)
     for player, member in players.items():
         by_name[_report_player_key(member.report_name)].append(player)
-    factors = {}
+    factors: dict[int, float] = {}
+    unmatched: list[str] = []
     for entry in submission.players:
         matches = by_name[_report_player_key(entry.name)]
-        if len(matches) != 1 or matches[0] in factors or entry.status not in WEIGHTS:
-            return baseline, "ambiguous_player_crosswalk"
+        if (
+            entry.status not in WEIGHTS
+            or len(matches) > 1
+            or (len(matches) == 1 and matches[0] in factors)
+        ):
+            return baseline, "ambiguous_player_crosswalk", ()
+        if len(matches) == 0:
+            if not allow_unmatched_players:
+                return baseline, "ambiguous_player_crosswalk", ()
+            unmatched.append(entry.name)
+            continue
         factors[matches[0]] = WEIGHTS[entry.status]
     candidate = _scale(
         {player: value * factors.get(player, 1.0) for player, value in baseline.items()}
     )
-    return (candidate, "availability") if candidate else (baseline, "all_adjusted_weights_zero")
+    if not candidate:
+        return baseline, "all_adjusted_weights_zero", tuple(unmatched)
+    label = "availability_with_unmatched" if unmatched else "availability"
+    return candidate, label, tuple(unmatched)
 
 
 def forecast_minutes(
@@ -331,6 +349,8 @@ def forecast_minutes(
     box: BoxAt,
     parents: Sequence[ReportParent],
     generated_at: datetime,
+    *,
+    allow_unmatched_players: bool = False,
 ) -> GameForecast:
     if (
         not game.home_id
@@ -391,6 +411,7 @@ def forecast_minutes(
         if team not in roster.teams or not baseline:
             teams[team] = TeamForecast({}, {}, "unavailable_roster_or_history", trades, cold)
             continue
+        unmatched: tuple[str, ...] = ()
         if selected is None:
             candidate, reason = baseline, "no_eligible_report"
         else:
@@ -403,8 +424,13 @@ def forecast_minutes(
             ]
             submission = matches[0] if len(matches) == 1 else None
             members = {p: m for p, m in roster.members.items() if m.team_id == team}
-            candidate, reason = _adjust(baseline, members, submission)
-        teams[team] = TeamForecast(baseline, candidate, reason, trades, cold)
+            candidate, reason, unmatched = _adjust(
+                baseline,
+                members,
+                submission,
+                allow_unmatched_players=allow_unmatched_players,
+            )
+        teams[team] = TeamForecast(baseline, candidate, reason, trades, cold, unmatched)
     return GameForecast(
         game.game_id,
         origin,
