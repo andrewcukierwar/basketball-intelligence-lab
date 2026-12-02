@@ -148,9 +148,9 @@ def artifact_id(
 
 
 def check_origin(origin: date, seasons: Sequence[int] = OUTER_SEASONS) -> int:
-    """Replay scope: an origin inside a pinned replay season and before the holdout."""
+    """Replay scope: an origin inside ``seasons``; 2025–26 confirmatory holdout stays refused."""
     season = season_of(origin)
-    if origin >= FINAL_CUTOFF or season not in seasons:
+    if season not in seasons or (origin >= FINAL_CUTOFF and season < 2026):
         raise RefreshError(f"origin {origin} is outside the replay seasons {list(seasons)}")
     return season
 
@@ -484,8 +484,8 @@ def replay_captures(
 
 
 def resolution_for(origin: date, inputs: Inputs) -> Resolution:
-    """The per-game source revisions this origin reads (#143)."""
-    if inputs.mode != "retrospective":
+    """The per-game source revisions this origin reads (#143, #304)."""
+    if inputs.mode != "retrospective" and not inputs.captures:
         raise RefreshError(
             "the replay refresh reads one pinned capture per source; strict resolution needs the "
             "live captures that the rest of #43 adds"
