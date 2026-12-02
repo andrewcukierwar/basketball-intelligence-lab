@@ -388,3 +388,39 @@ def test_polite_client_retries_429_then_succeeds() -> None:
     assert resp.status == 200
     assert attempts["n"] == 2
     assert len(sleeps) == 1
+
+
+def test_postgame_github_capture_validates_parquet_and_caches_304(tmp_path: Path) -> None:
+    from bil.data.local_capture import run_postgame_github_capture
+
+    valid_parquet = b"PAR1fake-parquet-bodyPAR1"
+
+    def fake_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
+        assert host_allowed(url)
+        if "team_box" in url:
+            return FetchResponse(200, b"<html>not parquet</html>", {"etag": '"bad"'}, url)
+        if headers.get("If-None-Match") == '"pq1"':
+            return FetchResponse(304, b"", {"etag": '"pq1"'}, url)
+        return FetchResponse(200, valid_parquet, {"etag": '"pq1"'}, url)
+
+    client = PoliteClient(fetcher=fake_fetch, min_interval=0.0, jitter=0.0, max_retries=1)
+    m1 = run_postgame_github_capture(
+        tmp_path,
+        client=client,
+        now_fn=lambda: datetime(2026, 12, 2, 8, 30, tzinfo=UTC),
+        season_end_year=2027,
+    )
+    assert m1["season_end_year"] == 2027
+    assert len(m1["entries"]) == 6
+    assert len(m1["failures"]) == 1
+    assert m1["failures"][0]["key"] == "sdv_espn_team_box"
+
+    m2 = run_postgame_github_capture(
+        tmp_path,
+        client=client,
+        now_fn=lambda: datetime(2026, 12, 3, 8, 30, tzinfo=UTC),
+        season_end_year=2027,
+    )
+    ok_entries = [e for e in m2["entries"] if e["ok"]]
+    assert len(ok_entries) == 5
+    assert all(e["status"] == 304 and e["not_modified"] is True for e in ok_entries)

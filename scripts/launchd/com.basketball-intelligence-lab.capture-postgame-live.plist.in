@@ -22,9 +22,7 @@
 		<string>-m</string>
 		<string>bil.data.local_capture</string>
 		<string>@STORE@</string>
-		<string>postgame</string>
-		<string>--lookback-days</string>
-		<string>3</string>
+		<string>postgame-github</string>
 	</array>
 	<key>RunAtLoad</key>
 	<false/>
