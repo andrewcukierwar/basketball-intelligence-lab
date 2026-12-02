@@ -42,7 +42,13 @@ from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 VERSION = "local-capture-adr-0051-v1"
-ALLOWED_HOSTS = frozenset({"cdn.nba.com", "stats.nba.com", "site.api.espn.com"})
+ALLOWED_HOSTS = frozenset(
+    {"cdn.nba.com", "stats.nba.com", "site.api.espn.com", "github.com", "api.github.com"}
+)
+ALLOWED_HOST_SUFFIXES = (".githubusercontent.com",)
+
+BENTES_RELEASE_BASE = "https://github.com/ramirobentes/nba_data/releases/download"
+SDV_RELEASE_BASE = "https://github.com/sportsdataverse/sportsdataverse-data/releases/download"
 
 CDN_SCOREBOARD_URL = "https://cdn.nba.com/static/json/liveData/scoreboard/todaysScoreboard_00.json"
 CDN_SCHEDULE_URL = "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json"
@@ -84,7 +90,11 @@ def host_allowed(url: str) -> bool:
     """Return True iff ``url`` is HTTPS targeting an ADR-0051 allowed host."""
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
-    return parsed.scheme == "https" and host in ALLOWED_HOSTS
+    if parsed.scheme != "https":
+        return False
+    return host in ALLOWED_HOSTS or any(
+        host.endswith(suf) and len(host) > len(suf) for suf in ALLOWED_HOST_SUFFIXES
+    )
 
 
 class _HostGuard(HTTPRedirectHandler):
@@ -110,9 +120,11 @@ def default_headers_for(url: str) -> dict[str, str]:
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
     }
-    if host in {"stats.nba.com", "cdn.nba.com"}:
+    if host == "stats.nba.com":
         headers["Referer"] = "https://www.nba.com/"
         headers["Origin"] = "https://www.nba.com"
+    elif host == "cdn.nba.com":
+        headers["Referer"] = "https://www.nba.com/"
     return headers
 
 
@@ -262,6 +274,7 @@ def _fetch_and_store(
     now_fn: Callable[[], datetime],
     use_cache: bool = True,
     validator: PayloadValidator | None = None,
+    ext: str = "json",
 ) -> tuple[dict[str, Any], bytes | None]:
     """Fetch ``url`` with optional conditional headers, validate, and store immutable bytes."""
     cached = http_cache.get(url) if use_cache else None
@@ -294,7 +307,7 @@ def _fetch_and_store(
             }
             return entry, None
         cached_digest = str(cached["sha256"])
-        cached_path = object_path(store, cached_digest)
+        cached_path = object_path(store, cached_digest, ext=ext)
         if not cached_path.exists():
             entry = {
                 "key": key,
@@ -322,7 +335,7 @@ def _fetch_and_store(
         }
         return entry, payload
 
-    digest, path, created = write_immutable_object(store, resp.body, ext="json")
+    digest, path, created = write_immutable_object(store, resp.body, ext=ext)
     if validator is not None:
         valid, err = validator(resp.body)
         if not valid:
@@ -798,6 +811,85 @@ def run_pregame_capture(
     return manifest
 
 
+def _validate_parquet_magic(payload: bytes) -> tuple[bool, str | None]:
+    if len(payload) < 12 or not payload.startswith(b"PAR1") or not payload.endswith(b"PAR1"):
+        return False, "payload does not have PAR1 Parquet magic bytes"
+    return True, None
+
+
+def current_season_end_year(now: datetime) -> int:
+    """NBA season ending year at ``now`` (rolls over in October: 2026-12 -> 2027)."""
+    return now.year + 1 if now.month >= 10 else now.year
+
+
+def run_postgame_github_capture(
+    store: Path,
+    *,
+    client: PoliteClient | None = None,
+    now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
+    season_end_year: int | None = None,
+) -> dict[str, Any]:
+    """Capture daily 2026-27+ PBP, possessions, stints, box scores, and rosters via GitHub."""
+    client = client or PoliteClient()
+    now = now_fn()
+    year = season_end_year if season_end_year is not None else current_season_end_year(now)
+    http_cache_path = store / "state" / "http_cache_postgame_github.json"
+    http_cache: dict[str, dict[str, Any]] = _load_json_file(http_cache_path, {})
+
+    targets: tuple[tuple[str, str], ...] = (
+        ("bentes_pbp_regular", f"{BENTES_RELEASE_BASE}/pbp/pbp_regular_{year}.parquet"),
+        (
+            "bentes_possessions_regular",
+            f"{BENTES_RELEASE_BASE}/possessions/possessions_regular_{year}.parquet",
+        ),
+        (
+            "bentes_lineup_stats_regular",
+            f"{BENTES_RELEASE_BASE}/lineup_stats/lineup_stats_regular_{year}.parquet",
+        ),
+        ("sdv_nba_rosters", f"{SDV_RELEASE_BASE}/nba_stats_rosters/rosters_{year}.parquet"),
+        (
+            "sdv_espn_player_box",
+            f"{SDV_RELEASE_BASE}/espn_nba_player_boxscores/player_box_{year}.parquet",
+        ),
+        (
+            "sdv_espn_team_box",
+            f"{SDV_RELEASE_BASE}/espn_nba_team_boxscores/team_box_{year}.parquet",
+        ),
+    )
+
+    entries: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    for key, url in targets:
+        entry, _ = _fetch_and_store(
+            store,
+            client,
+            http_cache,
+            key=key,
+            url=url,
+            now_fn=now_fn,
+            use_cache=True,
+            validator=_validate_parquet_magic,
+            ext="parquet",
+        )
+        entries.append(entry)
+        if not entry["ok"]:
+            failures.append(entry)
+
+    _save_json_file(http_cache_path, http_cache)
+    manifest = {
+        "version": VERSION,
+        "job": "postgame_github",
+        "season_end_year": year,
+        "captured_utc": _iso_utc(now),
+        "entries": entries,
+        "failures": failures,
+    }
+    manifest_path = store / "captures" / "postgame_github" / _utc_stamp(now) / "manifest.json"
+    _save_json_file(manifest_path, manifest)
+    manifest["manifest_path"] = str(manifest_path)
+    return manifest
+
+
 # --- CLI -------------------------------------------------------------------------------------
 
 
@@ -818,6 +910,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_pre.add_argument("--no-espn", action="store_true")
     p_pre.add_argument("--min-interval", type=float, default=DEFAULT_MIN_INTERVAL)
 
+    p_gh = sub.add_parser(
+        "postgame-github",
+        help="Capture daily 2026-27+ PBP, possessions, stints, rosters, and boxes from GitHub",
+    )
+    p_gh.add_argument("--season-end-year", type=int, default=None)
+    p_gh.add_argument("--min-interval", type=float, default=DEFAULT_MIN_INTERVAL)
+
     args = parser.parse_args(argv)
     client = PoliteClient(min_interval=args.min_interval)
 
@@ -828,6 +927,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             lookback_days=args.lookback_days,
             explicit_game_ids=args.game_ids,
             force_games=args.force_games,
+        )
+    elif args.job == "postgame-github":
+        manifest = run_postgame_github_capture(
+            args.store,
+            client=client,
+            season_end_year=args.season_end_year,
         )
     else:
         manifest = run_pregame_capture(
