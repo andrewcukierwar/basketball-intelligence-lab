@@ -1,7 +1,7 @@
 # Basketball Intelligence Lab — Project Plan
 
 **Version:** 0.1 (2026-11-22)  
-**Status (2026-11-30):** Core R1 milestones M0–M7 are complete, M8 local shadow, availability, latency-monitor and mirror-capture jobs are running (`#44`, `#55`, `#255`, `#256`), and the R1++ methodology/fidelity program (`#212`, `ADR-0048`/`ADR-0049`) is active before any R2 authorization. See [README.md](../README.md#status) and [DECISIONS.md](DECISIONS.md).
+**Status (2026-12-01):** Core R1 milestones M0–M7 and R1++ candidate freeze/audit (`#226`–`#228`) are complete, M8 local shadow/availability jobs are running (`#44`, `#55`, `#256`), and `ADR-0051` authorizes the local Mac mini collector suite (`#219`/`#282`), `silver` modern admission (`#166`/`#167`), and scoped historical R2 (`#45`/`#46`) development. See [README.md](../README.md#status) and [DECISIONS.md](DECISIONS.md).
 
 **Initial research program:** R1 — Estimated Plus-Minus (EPM) methodology replication  
 **Repository:** andrewcukierwar/basketball-intelligence-lab

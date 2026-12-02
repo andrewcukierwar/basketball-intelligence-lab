@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ADR-0051: nightly postgame capture of NBA liveData PBP + boxscores (cdn.nba.com), 03:30 local.
+     Template: scripts/install_local_capture_launchd.sh fills the @TOKENS@. Not loaded by default. -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONDONTWRITEBYTECODE</key>
+		<string>1</string>
+		<key>PYTHONPATH</key>
+		<string>@RUNTIME@/src</string>
+	</dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.capture-postgame-live</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@PYTHON@</string>
+		<string>-B</string>
+		<string>-m</string>
+		<string>bil.data.local_capture</string>
+		<string>@STORE@</string>
+		<string>postgame</string>
+		<string>--lookback-days</string>
+		<string>3</string>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardErrorPath</key>
+	<string>@HOME_RUNTIME@/postgame.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@HOME_RUNTIME@/postgame.stdout.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>3</integer>
+		<key>Minute</key>
+		<integer>30</integer>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>@RUNTIME@</string>
+</dict>
+</plist>
