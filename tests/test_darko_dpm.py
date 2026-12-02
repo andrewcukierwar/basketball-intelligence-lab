@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 import numpy as np
@@ -18,6 +19,7 @@ from bil.models.darko.dpm import (
     predict_dpm_possessions,
 )
 from bil.models.darko.kalman_skills import StatKalmanParams, project_skills_as_of
+from bil.models.darko.validation import _development_folds
 from bil.models.rapm.multiseason import Analysis, Rows, Scenario, Temporal, build_matrix
 
 
@@ -242,6 +244,35 @@ def test_fit_dpm_as_of_zero_leakage_and_uncertainty_shrinkage() -> None:
     assert snap.eff_off_poss[idx_120] == 0.0
     assert snap.total_std[idx_101] < snap.total_std[idx_120]
 
+    # Introduce a future game revision with a debutant and the box-only player 120.
+    # Neither the future roster nor its scores may affect a published snapshot.
+    extra = analysis.rows.day >= cutoff.toordinal()
+    first_future = np.flatnonzero(extra)[0]
+    offense = analysis.rows.offense.copy()
+    offense[first_future, :2] = (999, 120)
+    y = analysis.rows.y.copy()
+    y[first_future] = 700.0
+    revised_rows = replace(analysis.rows, offense=offense, y=y)
+    revised = Analysis(
+        revised_rows, build_matrix(offense, revised_rows.defense), analysis.scenario, [], []
+    )
+    revised_snap = fit_dpm_as_of(
+        revised,
+        cutoff=cutoff,
+        skill_snapshot=skill,
+        box_fit=box_fit,
+        kalman_params=params,
+        birthdates={**birthdates, "999": date(2004, 1, 1)},
+        temporal=Temporal("H365", 1825, 365.0),
+        offense_ridge=500.0,
+        defense_ridge=500.0,
+    )
+    np.testing.assert_array_equal(revised_snap.player_ids, snap.player_ids)
+    assert 999 not in revised_snap.to_net_map()
+    np.testing.assert_allclose(revised_snap.offense, snap.offense, atol=1e-9)
+    np.testing.assert_allclose(revised_snap.defense, snap.defense, atol=1e-9)
+    np.testing.assert_allclose(revised_snap.total_std, snap.total_std, atol=1e-9)
+
     # Scored predictions on rows after cutoff must be finite and exact shape.
     scored = np.flatnonzero(analysis.rows.day >= cutoff.toordinal()).astype(np.int64)
     p_full = predict_dpm_possessions(analysis, snap, scored, box_only=False)
@@ -262,3 +293,33 @@ def test_bayesian_posterior_variance_strictly_monotonic_at_realistic_scale() -> 
     post_var = diagonal_posterior_variance(box_var, exposures, sigma2_y)
     assert post_var[0] == pytest.approx(0.85)
     assert np.all(np.diff(post_var) < 0.0)
+
+
+def test_development_fold_uses_complete_prior_seasons_and_eligible_kalman_fit() -> None:
+    last_days = {
+        2018: date(2019, 6, 13),
+        2019: date(2020, 10, 11),
+        2020: date(2021, 7, 20),
+        2021: date(2022, 6, 16),
+        2022: date(2023, 6, 12),
+    }
+    logs = {s: [_make_appearance("101", day, str(s))] for s, day in last_days.items()}
+    targets = {
+        f"contiguous@{day + timedelta(days=1)}": {
+            (earlier, 101): (1.0, 1.0, 800.0, 800.0) for earlier in logs if earlier <= season
+        }
+        for season, day in last_days.items()
+    }
+    before = _development_folds(logs, targets, {})
+    logs[2021].append(_make_appearance("101", date(2022, 1, 1), "new", fg2m=0))
+    after = _development_folds(logs, targets, {})
+    fold = before[2021]
+    assert fold.cutoff == date(2021, 7, 21)
+    assert fold.last_game == date(2021, 7, 20)
+    assert fold.evaluation_origin == "contiguous@2022-06-17"
+    # Three appearances, including both delayed season finales, each at 30 minutes.
+    assert fold.train[0][-1, -2] == pytest.approx(np.log1p(90.0))
+    assert after[2021].params == fold.params
+    np.testing.assert_array_equal(after[2021].train[0], fold.train[0])
+    assert not np.array_equal(after[2021].validation[0], fold.validation[0])
+    assert after[2022].params != before[2022].params

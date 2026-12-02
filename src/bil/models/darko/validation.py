@@ -1,8 +1,8 @@
 """Chronological M9 DARKO/DPM development selection & EPM head-to-head validation (#299, #300).
 
-Executes a strict zero-leakage protocol:
+Replays development and previously inspected evaluation cohorts:
 1. **Pre-2023 Development Selection (< 2023-07-01)**:
-   - Uses frozen no-aging Kalman parameters from ``m9_skills_benchmark_v1.json`` (per #298).
+   - Fits no-aging Kalman parents up to each fold origin. The final outer parent comes from #298.
    - Evaluates Box DPM ``ridge``, ``gbdt``, and ``blend`` on chronological inner CV
      (2021-22 and 2022-23) against independent #28 multi-season RAPM targets.
    - Selects on-court temporal decay (``W2``, ``H180``, ``H365``, ``H730``) and ridge penalties
@@ -29,7 +29,9 @@ import math
 import time
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, timedelta
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -53,7 +55,8 @@ from bil.models.darko.dpm import (
     predict_box_dpm,
     predict_dpm_possessions,
 )
-from bil.models.darko.kalman_skills import StatKalmanParams
+from bil.models.darko.kalman_skills import SkillSnapshot, StatKalmanParams, fit_kalman_params
+from bil.models.darko.run_skills_benchmark import WARMUP_END
 from bil.models.ei_2025_silver_replay import SILVER_2025_PIN, _load_silver_season
 from bil.models.expected_impact import (
     SPM_MANIFEST,
@@ -89,6 +92,7 @@ from bil.models.team_outcomes import (
     BoxIndex,
     Game,
     Snapshot,
+    fit_calibration,
     metrics,
     normal_cdf,
     paired,
@@ -100,7 +104,7 @@ from bil.models.team_outcomes import (
 
 FloatArray = NDArray[np.float64]
 
-VERSION = "m9-darko-dpm-validation-v1"
+VERSION = "m9-darko-dpm-validation-v2"
 DEV_END = date(2023, 7, 1)
 TARGETS_CSV = Path("data/processed/rapm_targets/issue-28-v1/targets.csv")
 SKILLS_BENCH = Path("data/processed/darko/m9_skills_benchmark_v1.json")
@@ -109,6 +113,8 @@ AGE_PARQUET = Path("data/processed/player-age-v2-2026-11-29/player_age.parquet")
 
 def _load_kalman_params(path: Path) -> dict[str, StatKalmanParams]:
     raw = json.loads(path.read_text(encoding="utf-8"))
+    if date.fromisoformat(raw["train_cutoff"]) != DEV_END:
+        raise ValueError("unexpected final Kalman training cutoff")
     out: dict[str, StatKalmanParams] = {}
     for code, d in raw["params_no_age"].items():
         out[code] = StatKalmanParams(
@@ -172,22 +178,65 @@ def _load_all_logs_and_games(
 
 
 def _build_season_end_snapshots(
-    appearances: Sequence[Appearance],
+    logs: Mapping[int, Sequence[Appearance]],
     params: Mapping[str, StatKalmanParams],
     birthdates: Mapping[str, date],
     seasons: Sequence[int],
-) -> dict[int, Any]:
-    tracker = KalmanSkillTracker(appearances, params, birthdates)
-    snaps: dict[int, Any] = {}
-    for s in sorted(seasons):
-        snaps[s] = tracker.advance_to(date(s + 1, 7, 1))
-    return snaps
+) -> dict[int, SkillSnapshot]:
+    tracker = KalmanSkillTracker([a for s in seasons for a in logs[s]], params, birthdates)
+    return {
+        s: tracker.advance_to(max(a.game_date for a in logs[s]) + timedelta(days=1))
+        for s in seasons
+    }
+
+
+BoxDataset = tuple[FloatArray, FloatArray, FloatArray, FloatArray, FloatArray, FloatArray]
+
+
+@dataclass
+class DevelopmentFold:
+    cutoff: date
+    last_game: date
+    evaluation_origin: str
+    params: dict[str, StatKalmanParams]
+    train: BoxDataset
+    validation: BoxDataset
+
+
+def _development_folds(
+    logs: Mapping[int, Sequence[Appearance]],
+    targets: Mapping[str, Mapping[tuple[int, int], tuple[float, float, float, float]]],
+    birthdates: Mapping[str, date],
+) -> dict[int, DevelopmentFold]:
+    folds = {}
+    for season in (2021, 2022):
+        earlier = tuple(range(2018, season))
+        training = [a for s in earlier for a in logs[s]]
+        last_game = max(a.game_date for a in training)
+        cutoff = last_game + timedelta(days=1)
+        if min(a.game_date for a in logs[season]) <= cutoff:
+            raise ValueError("DARKO development seasons overlap")
+        origin = f"contiguous@{cutoff}"
+        params = fit_kalman_params(training, birthdates, score_after=WARMUP_END)
+        snapshots = _build_season_end_snapshots(logs, params, birthdates, (*earlier, season))
+        evaluation_origin = f"contiguous@{snapshots[season].cutoff}"
+        folds[season] = DevelopmentFold(
+            cutoff,
+            last_game,
+            evaluation_origin,
+            params,
+            _assemble_box_dataset(targets[origin], earlier, snapshots, params, birthdates),
+            _assemble_box_dataset(
+                targets[evaluation_origin], (season,), snapshots, params, birthdates
+            ),
+        )
+    return folds
 
 
 def _assemble_box_dataset(
     targets: Mapping[tuple[int, int], tuple[float, float, float, float]],
     seasons: Sequence[int],
-    snaps: Mapping[int, Any],
+    snaps: Mapping[int, SkillSnapshot],
     params: Mapping[str, StatKalmanParams],
     birthdates: Mapping[str, date],
 ) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray, FloatArray, FloatArray]:
@@ -217,28 +266,10 @@ def _assemble_box_dataset(
 
 
 def _select_box_dpm_dev(
-    targets_by_origin: Mapping[str, Mapping[tuple[int, int], tuple[float, float, float, float]]],
-    snaps: Mapping[int, Any],
-    params: Mapping[str, StatKalmanParams],
-    birthdates: Mapping[str, date],
-) -> tuple[BoxDPMFit, dict[str, BoxDPMFit], dict[str, Any]]:
-    """Chronological inner CV on 2021 & 2022 to select Box DPM model family & hyperparams."""
-    folds = (
-        (
-            "contiguous@2021-07-21",
-            (2018, 2019, 2020),
-            "contiguous@2022-06-17",
-            (2021,),
-            date(2021, 7, 1),
-        ),
-        (
-            "contiguous@2022-06-17",
-            (2018, 2019, 2020, 2021),
-            "contiguous@2023-06-13",
-            (2022,),
-            date(2022, 7, 1),
-        ),
-    )
+    folds: Mapping[int, DevelopmentFold],
+    full_tr: BoxDataset,
+) -> tuple[BoxDPMFit, dict[str, Any]]:
+    """Select model family on fold-local features and refit on the full development panel."""
     candidates: list[tuple[str, ModelKind, dict[str, Any]]] = [
         ("ridge_a10", "ridge", {"ridge_alpha": 10.0}),
         ("ridge_a50", "ridge", {"ridge_alpha": 50.0}),
@@ -278,15 +309,11 @@ def _select_box_dpm_dev(
     ]
 
     cv_scores: dict[str, dict[str, float]] = {}
-    fold_data = []
-    for tr_orig, tr_s, va_orig, va_s, cutoff in folds:
-        tr = _assemble_box_dataset(targets_by_origin[tr_orig], tr_s, snaps, params, birthdates)
-        va = _assemble_box_dataset(targets_by_origin[va_orig], va_s, snaps, params, birthdates)
-        fold_data.append((tr, va, cutoff))
 
     def _eval_cand(kind: ModelKind, kw: dict[str, Any]) -> dict[str, float]:
         se_o, se_d, se_t, w_o_sum, w_d_sum = 0.0, 0.0, 0.0, 0.0, 0.0
-        for tr, va, cutoff in fold_data:
+        for fold in folds.values():
+            tr, va, cutoff = fold.train, fold.validation, fold.cutoff
             fit = fit_box_dpm(
                 tr[0],
                 tr[2],
@@ -324,7 +351,7 @@ def _select_box_dpm_dev(
     blend_kw = {**best_ridge_kw, **best_gbdt_kw}
     cv_scores["blend_best"] = _eval_cand("blend", blend_kw)
 
-    all_cands = [
+    all_cands: list[tuple[str, ModelKind, dict[str, Any]]] = [
         (best_ridge_name, "ridge", best_ridge_kw),
         (best_gbdt_name, "gbdt", best_gbdt_kw),
         ("blend_best", "blend", blend_kw),
@@ -334,46 +361,16 @@ def _select_box_dpm_dev(
     )
 
     # Final pre-2023 refit on 2018-2022 (strictly < 2023-07-01).
-    full_tr = _assemble_box_dataset(
-        targets_by_origin["contiguous@2023-06-13"],
-        (2018, 2019, 2020, 2021, 2022),
-        snaps,
-        params,
-        birthdates,
+    selected = fit_box_dpm(
+        full_tr[0],
+        full_tr[2],
+        full_tr[3],
+        full_tr[4],
+        full_tr[5],
+        model_kind=winner_kind,
+        train_cutoff=DEV_END,
+        **winner_kw,
     )
-    refits: dict[str, BoxDPMFit] = {
-        "ridge": fit_box_dpm(
-            full_tr[0],
-            full_tr[2],
-            full_tr[3],
-            full_tr[4],
-            full_tr[5],
-            model_kind="ridge",
-            train_cutoff=DEV_END,
-            **best_ridge_kw,
-        ),
-        "gbdt": fit_box_dpm(
-            full_tr[0],
-            full_tr[2],
-            full_tr[3],
-            full_tr[4],
-            full_tr[5],
-            model_kind="gbdt",
-            train_cutoff=DEV_END,
-            **best_gbdt_kw,
-        ),
-        "blend": fit_box_dpm(
-            full_tr[0],
-            full_tr[2],
-            full_tr[3],
-            full_tr[4],
-            full_tr[5],
-            model_kind="blend",
-            train_cutoff=DEV_END,
-            **blend_kw,
-        ),
-    }
-    selected = refits[winner_kind]
     summary = {
         "cv_candidates": cv_scores,
         "best_ridge": best_ridge_name,
@@ -385,7 +382,7 @@ def _select_box_dpm_dev(
         "base_off_std": round(math.sqrt(selected.base_off_var), 4),
         "base_def_std": round(math.sqrt(selected.base_def_var), 4),
     }
-    return selected, refits, summary
+    return selected, summary
 
 
 def _dpm_to_team_snapshot(
@@ -410,15 +407,13 @@ def _select_oncourt_and_calib_dev(
     all_apps: Sequence[Appearance],
     all_games: Sequence[Game],
     index: BoxIndex,
-    params: Mapping[str, StatKalmanParams],
+    folds: Mapping[int, DevelopmentFold],
     birthdates: Mapping[str, date],
-    targets_by_origin: Mapping[str, Mapping[tuple[int, int], tuple[float, float, float, float]]],
-    snaps: Mapping[int, Any],
     winner_kind: ModelKind,
     winner_kw: Mapping[str, Any],
     pace: float,
     temp: Path,
-) -> tuple[Temporal, tuple[float, float], dict[str, float], dict[str, Any]]:
+) -> tuple[Temporal, tuple[float, float], dict[str, Any]]:
     """Select on-court temporal decay + ridge penalties & team calibration strictly on 2021-23."""
     loads = [
         load_season(processed, s, (2018, 2019, 2020, 2021, 2022), temp, SEASON_PINS)
@@ -430,11 +425,8 @@ def _select_oncourt_and_calib_dev(
 
     # Fit leak-free fold Box DPMs for 2021 (trained 2018-20) and 2022 (trained 2018-21).
     box_fits: dict[int, BoxDPMFit] = {}
-    for s, orig, tr_s, cut in (
-        (2021, "contiguous@2021-07-21", (2018, 2019, 2020), date(2021, 7, 1)),
-        (2022, "contiguous@2022-06-17", (2018, 2019, 2020, 2021), date(2022, 7, 1)),
-    ):
-        tr = _assemble_box_dataset(targets_by_origin[orig], tr_s, snaps, params, birthdates)
+    for s, fold in folds.items():
+        tr = fold.train
         box_fits[s] = fit_box_dpm(
             tr[0],
             tr[2],
@@ -442,7 +434,7 @@ def _select_oncourt_and_calib_dev(
             tr[4],
             tr[5],
             model_kind=winner_kind,
-            train_cutoff=cut,
+            train_cutoff=fold.cutoff,
             **winner_kw,
         )
 
@@ -454,8 +446,8 @@ def _select_oncourt_and_calib_dev(
     ]
     blocks.sort(key=lambda b: b.cutoff)
 
-    tracker = KalmanSkillTracker(all_apps, params, birthdates)
-    block_skills = {b.label: tracker.advance_to(b.cutoff) for b in blocks}
+    trackers = {s: KalmanSkillTracker(all_apps, f.params, birthdates) for s, f in folds.items()}
+    block_skills = {b.label: trackers[b.season].advance_to(b.cutoff) for b in blocks}
 
     temporals = [TEMPORAL_BY_NAME[n] for n in ("W2", "H180", "H365", "H730")]
     penalty_grid = ((4000.0, 8000.0), (6000.0, 12000.0), (8000.0, 16000.0), (12000.0, 24000.0))
@@ -477,7 +469,7 @@ def _select_oncourt_and_calib_dev(
                     cutoff=b.cutoff,
                     skill_snapshot=block_skills[b.label],
                     box_fit=box_fits[b.season],
-                    kalman_params=params,
+                    kalman_params=folds[b.season].params,
                     birthdates=birthdates,
                     temporal=temp_cfg,
                     offense_ridge=pen[0],
@@ -508,49 +500,53 @@ def _select_oncourt_and_calib_dev(
         and g.away is not None
         and g.margin is not None
     ]
-    by_season_blocks: dict[int, list[tuple[date, Snapshot]]] = defaultdict(list)
+    by_season_blocks: dict[int, dict[date, Snapshot]] = defaultdict(dict)
     for b in blocks:
-        by_season_blocks[b.season].append(
-            (
-                b.cutoff,
-                _dpm_to_team_snapshot(
-                    best_snaps[b.label],
-                    block_skills[b.label],
-                    box_fits[b.season],
-                    params,
-                    birthdates,
-                    label=f"dev_{b.label}",
-                ),
-            )
+        by_season_blocks[b.season][b.cutoff] = _dpm_to_team_snapshot(
+            best_snaps[b.label],
+            block_skills[b.label],
+            box_fits[b.season],
+            folds[b.season].params,
+            birthdates,
+            label=f"dev_{b.label}",
         )
-    for s in by_season_blocks:
-        by_season_blocks[s].sort(key=lambda x: x[0])
 
-    raw_x: list[float] = []
-    raw_y: list[float] = []
-    for g in dev_games:
+    # Retain only one daily rating map at a time. The two heads use identical
+    # games, projected minutes and pace, varying only the rating refresh cadence.
+    day_trackers = {s: KalmanSkillTracker(all_apps, f.params, birthdates) for s, f in folds.items()}
+    block_raw: list[float] = []
+    daily_raw: list[float] = []
+    margins: list[float] = []
+    current_day = None
+    for g in sorted(dev_games, key=lambda game: (game.day, game.game_id)):
         assert g.home is not None and g.away is not None and g.margin is not None
-        cut_list = by_season_blocks[g.season]
-        c_dates = [c[0] for c in cut_list]
-        chosen_day = latest(c_dates, g.day)
-        snap_obj = next(s_obj for d, s_obj in cut_list if d == chosen_day)
+        if g.day != current_day:
+            current_day = g.day
+            skills = day_trackers[g.season].advance_to(g.day)
+            params = folds[g.season].params
+            # Analysis memoizes windows. Each daily window is used only on this date.
+            day_analysis = Analysis(rows, design, analysis.scenario, [], [])
+            snap = fit_dpm_as_of(
+                day_analysis,
+                cutoff=g.day,
+                skill_snapshot=skills,
+                box_fit=box_fits[g.season],
+                kalman_params=params,
+                birthdates=birthdates,
+                temporal=sel_temporal,
+                offense_ridge=sel_penalties[0],
+                defense_ridge=sel_penalties[1],
+            )
+            daily = _dpm_to_team_snapshot(snap, skills, box_fits[g.season], params, birthdates)
+        cuts = by_season_blocks[g.season]
+        block = cuts[latest(sorted(cuts), g.day)]
         h = project_minutes(index, g.season, g.home, g.day)
         a = project_minutes(index, g.season, g.away, g.day)
-        (hn, _), (an, _) = (team_net(p.minutes, snap_obj) for p in (h, a))
-        raw_x.append((hn - an) * pace / 100.0)
-        raw_y.append(float(g.margin))
-
-    rx = np.asarray(raw_x, dtype=np.float64)
-    ry = np.asarray(raw_y, dtype=np.float64)
-    design_cal = np.column_stack([np.ones_like(rx), rx])
-    coef, _, _, _ = np.linalg.lstsq(design_cal, ry, rcond=None)
-    resid = ry - (coef[0] + coef[1] * rx)
-    darko_calib = {
-        "a": float(coef[0]),
-        "b": float(coef[1]),
-        "sigma": float(np.sqrt(np.mean(resid**2))),
-        "dev_games": int(rx.size),
-    }
+        for raw, snapshot in ((block_raw, block), (daily_raw, daily)):
+            raw.append(
+                (team_net(h.minutes, snapshot)[0] - team_net(a.minutes, snapshot)[0]) * pace / 100
+            )
+        margins.append(g.margin)
 
     dev_summary = {
         "temporal_penalty_grid_mse": grid_results,
@@ -560,9 +556,11 @@ def _select_oncourt_and_calib_dev(
             "defense_ridge": sel_penalties[1],
         },
         "best_dev_poss_mse": round(best_mse, 4),
-        "darko_dev_calibration": darko_calib,
+        "dev_games": len(margins),
+        "daily_calibration": fit_calibration(np.asarray(daily_raw), np.asarray(margins)),
+        "block_calibration": fit_calibration(np.asarray(block_raw), np.asarray(margins)),
     }
-    return sel_temporal, sel_penalties, darko_calib, dev_summary
+    return sel_temporal, sel_penalties, dev_summary
 
 
 def _run_period_benchmark(
@@ -579,6 +577,7 @@ def _run_period_benchmark(
     pace: float,
     ei_calib: Mapping[str, Any],
     darko_calib: Mapping[str, float],
+    block_calib: Mapping[str, float],
     spm: Any,
     ei_penalties: tuple[float, float],
     box_fit: BoxDPMFit,
@@ -744,6 +743,7 @@ def _run_period_benchmark(
     raw_preds: dict[str, list[float]] = {
         "darko_dpm_daily": [],
         "darko_dpm_ei_calib": [],
+        "darko_dpm_block_calib": [],
         "darko_box_dpm": [],
         "ei_daily": [],
         "team_daily": [],
@@ -759,6 +759,7 @@ def _run_period_benchmark(
         for name, snap_map in (
             ("darko_dpm_daily", darko_maps[day]),
             ("darko_dpm_ei_calib", darko_maps[day]),
+            ("darko_dpm_block_calib", darko_maps[day]),
             ("darko_box_dpm", darko_box_maps[day]),
             ("ei_daily", ei_maps[day]),
         ):
@@ -777,9 +778,10 @@ def _run_period_benchmark(
             c = ei_calib["hca"]
             m_hat = np.full(arr.shape, float(c["a"]), dtype=np.float64)
             calibrated[name] = (m_hat, normal_cdf(m_hat / float(c["sigma"])))
-        elif name in ("darko_dpm_daily", "darko_box_dpm"):
-            m_hat = float(darko_calib["a"]) + float(darko_calib["b"]) * arr
-            calibrated[name] = (m_hat, normal_cdf(m_hat / float(darko_calib["sigma"])))
+        elif name in ("darko_dpm_daily", "darko_box_dpm", "darko_dpm_block_calib"):
+            head = block_calib if name == "darko_dpm_block_calib" else darko_calib
+            m_hat = float(head["a"]) + float(head["b"]) * arr
+            calibrated[name] = (m_hat, normal_cdf(m_hat / float(head["sigma"])))
         elif name in ("darko_dpm_ei_calib", "ei_daily"):
             c = ei_calib["ei"]
             m_hat = float(c["a"]) + float(c["b"]) * arr
@@ -813,6 +815,11 @@ def _run_period_benchmark(
             margin, calibrated["darko_dpm_daily"], calibrated["hca"], clusters
         ),
     }
+
+    for comparator in ("darko_dpm_block_calib", "darko_dpm_ei_calib"):
+        contrasts[f"daily_head_minus_{comparator}"] = paired(
+            margin, calibrated["darko_dpm_daily"], calibrated[comparator], clusters
+        )
 
     return (
         {
@@ -958,9 +965,13 @@ def run_validation(raw: Path, processed: Path, output_json: Path) -> dict[str, A
         read_json(checked_file(spm_dir / addendum["spm_fit"], addendum["spm_fit_sha256"]))
     )
 
-    kalman_params = _load_kalman_params(SKILLS_BENCH)
-    birthdates = load_birthdates(AGE_PARQUET)
-    targets_by_origin = _load_contiguous_targets(TARGETS_CSV)
+    skills_path, age_path, targets_path = (
+        processed / p.relative_to("data/processed")
+        for p in (SKILLS_BENCH, AGE_PARQUET, TARGETS_CSV)
+    )
+    kalman_params = _load_kalman_params(skills_path)
+    birthdates = load_birthdates(age_path)
+    targets_by_origin = _load_contiguous_targets(targets_path)
 
     logs, all_games = _load_all_logs_and_games(raw, addendum)
     all_apps = [a for s in sorted(logs) for a in logs[s]]
@@ -969,31 +980,29 @@ def run_validation(raw: Path, processed: Path, output_json: Path) -> dict[str, A
 
     # Phase 1: Pre-2023 development selection (strictly < 2023-07-01).
     pre2023_apps = [a for s in (2018, 2019, 2020, 2021, 2022) for a in logs[s]]
-    pre2023_snaps = _build_season_end_snapshots(
-        pre2023_apps, kalman_params, birthdates, (2018, 2019, 2020, 2021, 2022)
+    folds = _development_folds(logs, targets_by_origin, birthdates)
+    seasons = tuple(range(2018, 2023))
+    pre2023_snaps = _build_season_end_snapshots(logs, kalman_params, birthdates, seasons)
+    full_target_origin = f"contiguous@{pre2023_snaps[2022].cutoff}"
+    full_tr = _assemble_box_dataset(
+        targets_by_origin[full_target_origin], seasons, pre2023_snaps, kalman_params, birthdates
     )
-    selected_box, _, box_dev_summary = _select_box_dpm_dev(
-        targets_by_origin, pre2023_snaps, kalman_params, birthdates
-    )
+    selected_box, box_dev_summary = _select_box_dpm_dev(folds, full_tr)
 
     with TemporaryDirectory(prefix=".darko-val-", dir=output_json.parent) as sandbox:
         temp = Path(sandbox) / "duckdb_tmp"
         temp.mkdir()
-        darko_temporal, darko_penalties, darko_calib, oncourt_dev_summary = (
-            _select_oncourt_and_calib_dev(
-                processed,
-                pre2023_apps,
-                all_games,
-                index,
-                kalman_params,
-                birthdates,
-                targets_by_origin,
-                pre2023_snaps,
-                selected_box.model_kind,
-                box_dev_summary["selected_hyperparams"],
-                pace,
-                temp,
-            )
+        darko_temporal, darko_penalties, oncourt_dev_summary = _select_oncourt_and_calib_dev(
+            processed,
+            pre2023_apps,
+            all_games,
+            index,
+            folds,
+            birthdates,
+            selected_box.model_kind,
+            box_dev_summary["selected_hyperparams"],
+            pace,
+            temp,
         )
 
         # Phase 2: Outer Gold Benchmark (2023-24 & 2024-25).
@@ -1018,7 +1027,8 @@ def run_validation(raw: Path, processed: Path, output_json: Path) -> dict[str, A
             team_config=team_config,
             pace=pace,
             ei_calib=ei_calib,
-            darko_calib=darko_calib,
+            darko_calib=oncourt_dev_summary["daily_calibration"],
+            block_calib=oncourt_dev_summary["block_calibration"],
             spm=spm,
             ei_penalties=ei_penalties,
             box_fit=selected_box,
@@ -1060,7 +1070,8 @@ def run_validation(raw: Path, processed: Path, output_json: Path) -> dict[str, A
             team_config=team_config,
             pace=pace,
             ei_calib=ei_calib,
-            darko_calib=darko_calib,
+            darko_calib=oncourt_dev_summary["daily_calibration"],
+            block_calib=oncourt_dev_summary["block_calibration"],
             spm=spm,
             ei_penalties=ei_penalties,
             box_fit=selected_box,
@@ -1086,10 +1097,27 @@ def run_validation(raw: Path, processed: Path, output_json: Path) -> dict[str, A
         "runtime_seconds": round(time.perf_counter() - started, 2),
         "peak_memory_mib": round(_peak_memory_mib(), 1),
         "protocol": {
-            "kalman_source": str(SKILLS_BENCH),
+            "kalman_source": str(skills_path),
             "kalman_aging_enabled": False,
-            "targets_source": str(TARGETS_CSV),
+            "targets_source": str(targets_path),
             "dev_cutoff": DEV_END.isoformat(),
+            "development_folds": {
+                s: {
+                    "last_training_game": str(f.last_game),
+                    "train_target_origin": f"contiguous@{f.cutoff}",
+                    "validation_target_origin": f.evaluation_origin,
+                }
+                for s, f in folds.items()
+            },
+            "season_snapshot_dates": {
+                s: str(snapshot.cutoff) for s, snapshot in pre2023_snaps.items()
+            },
+            "final_target_origin": full_target_origin,
+            "input_sha256": {
+                p.name: sha256(p.read_bytes()).hexdigest()
+                for p in (skills_path, targets_path, age_path)
+            },
+            "gold_provenance": "Previously inspected, including the M9.3 age ablation on 2023–25",
             "zero_darko_labels_used": True,
             "silver_provenance": "development_exposed (ADR-0051; #42 verdict unchanged)",
         },
@@ -1111,7 +1139,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--raw", type=Path, default=Path("data/raw"))
     parser.add_argument("--processed", type=Path, default=Path("data/processed"))
     parser.add_argument(
-        "--output", type=Path, default=Path("data/processed/darko/m9_dpm_validation_v1.json")
+        "--output", type=Path, default=Path("data/processed/darko/m9_dpm_validation_v2.json")
     )
     args = parser.parse_args(argv)
     res = run_validation(args.raw, args.processed, args.output)
