@@ -46,7 +46,7 @@ BIL replicates two configurations. They share one pipeline and differ only in th
 - `lebron-2026`, descriptive: player-season ratings from decay-pooled possessions over the 10 seasons ending at the end of that season.
 - Forecasting variant, for both: daily as-of ratings that use only information before each cutoff (§4). Only these variants enter the #318 outcome benchmark.
 
-**Cadence.** S4 shows 2026–27 ratings during the season, so BBall Index updates in season (**Documented**). The frequency is **Unknown**. BIL builds descriptive ratings per season and as-of ratings daily, at the #318 cutoffs (**Original**).
+**Cadence.** S4, the home page as observed on 2026-12-03, shows 2026–27 LEBRON leaders during the season, so BBall Index updates in season (**Inferred**, from observation). The frequency is **Unknown**. BIL builds descriptive ratings per season and as-of ratings daily, at the #318 cutoffs (**Original**).
 
 **Out of scope:**
 - Expected LEBRON. S3 calls it "the predictive counterpart": a particle filter on per-100 rates feeding a box prior, combined with decay RAPM "with parameters optimized for predictive accuracy."
@@ -71,12 +71,12 @@ Both can be proposed after #318.
 
 | Variant | p̂ and fitting | Label |
 | --- | --- | --- |
-| **A `goldstein-split`** (primary) | Fit the RAPM twice:<ul><li>Offense rule: p̂ = the shooter's season FT% and 3P%. This is the player-level reading of "teammates' season average," which keeps shooting skill and removes variance.</li><li>Defense rule: p̂ = the defending team's season opponent FT% and 3P%.</li></ul>Take O coefficients from the first fit and D coefficients from the second. | Inferred |
+| **A `goldstein-split`** (primary) | Fit the RAPM twice:<ul><li>Offense rule: p̂ = the shooter's season FT% and 3P%. This is the player-level reading of "teammates' season average." S6 only partially regresses on-court teammate 3P% toward the teammate pool, whereas A replaces each shooter's 3P% fully with his season rate.</li><li>Defense rule: p̂ = the defending team's season opponent FT% and 3P%, as in S6.</li></ul>Take O coefficients from the first fit and D coefficients from the second. | p̂ rules Inferred; two-fit construction Original |
 | **B `shooter-season`** | One target, p̂ = the shooter's season FT% and 3P% | Original |
-| **C `shooter-padded`** | One target, p̂ = the shooter's S7-padded rate: FT X = 24.11 FTA and 3P X = 242.61 3PA, toward league means (`lebron-classic`) or archetype means | Inferred, from a snippet |
+| **C `shooter-padded`** | One target, p̂ = the shooter's S7-padded rate: FT X = 24.11 FTA and 3P X = 242.61 3PA, toward league means | Inferred, from a snippet |
 | **N `none`** | No adjustment (BRONNY) | Documented as an unpublished variant |
 
-**Clocks.** S6 uses season-long averages: within-season look-ahead, acceptable for the descriptive estimand. In the forecasting variant, every p̂ uses only games before the possession's date. A shooter's own p̂ pads toward the prior-season rate when the current-season sample is small (**Original**).
+**Clocks.** S6 uses season-long averages: within-season look-ahead, acceptable for the descriptive estimand. In the forecasting variant, every p̂ uses only games before the possession's date. Early-season samples are padded with S7's X (24.11 FTA, 242.61 3PA) toward the prior-season rate (**Original**). This applies both to a shooter's own rate and to a defending team's opponent rate.
 
 ### 3.2 Box prior
 
@@ -207,9 +207,9 @@ Both can be proposed after #318.
 | Box rates, GS%, minutes, pace | Canonical box features (`bil.features.box*`) and starts | That season | Games before the cutoff |
 | boxPIPM coefficients, S7 X and league μ | External constants from 2018 and 2020: published method inputs, not LEBRON outputs | Fixed | Fixed. They were fit on seasons that overlap BIL's pre-2023 development period, so `lebron-classic` development metrics carry that label. They predate all 2023–26 evaluation seasons. |
 | Archetype means μ_k | Box rates by role | Same-season role means | Games before the cutoff in the current and previous season |
-| Role rules and centroids | #315 features | Thresholds, k-means and GMM fit before 2023-07-01, then frozen | Same frozen rules and centroids |
+| Role rules and centroids | #315 features | Dated parents: refit at each season boundary using only seasons that have ended. The 2023–26 evaluation uses the parents dated 2023-07-01 or later under the same rule. | Same dated parents as of each origin. No development-fold forecast uses rules or centroids fit on later data. |
 | Role membership | #315 features | Season-long | Games before the cutoff, padded toward prior-season membership |
-| Padding variant (ii) X | BIL player-games | Fit before 2023-07-01 | Same |
+| Padding variant (ii) X | BIL player-games | Dated parents: refit at each season boundary on ended seasons | Same dated parents as of each origin |
 | `lebron-2026` box weights | #28/#30 RAPM targets | Fit before 2023-07-01 | Dated parents per origin, under #305's corrected-fold rules (#310) |
 | RAPM rows | `gold` 2004–25 (#171) and `silver` 2025–26 (#166) | That season, or the 10-season window | Possessions before the cutoff |
 
@@ -240,12 +240,12 @@ Both can be proposed after #318.
 ## 7. Preregistered evaluation for #318
 
 - **Data periods:**
-  - Development and every selection (λ, half-life, padding (ii), `lebron-2026` box weights, role rules and centroids): before 2023-07-01, on #305's corrected folds.
+  - Development and every selection (λ, half-life, padding (ii), `lebron-2026` box weights, role rules and centroids): before 2023-07-01, on #305's corrected folds. Fitted components use dated parents at each origin (§4).
   - 2023–24 and 2024–25 `gold`: labeled previously inspected.
   - 2025–26 `silver`: labeled development-exposed.
 - **Primary arms:** `lebron-classic` and `lebron-2026`, both strict as-of daily, each with luck variant A and padding variant (i). Both are reported. Neither is ranked as the reference.
 - **Comparators:** frozen `ei_daily`, DARKO DPM on corrected folds (#310), `team_daily` and `hca`. All use matched #39 calibration, with minutes and pace held fixed.
-- **Primary metric:** regular-season possession MSE, with a game-clustered 95% bootstrap interval of the paired difference. An arm or ablation "improves" only if that interval lies entirely below 0.
+- **Primary metric:** regular-season possession MSE, scored against unadjusted actual points for every arm and luck variant, with a game-clustered 95% bootstrap interval of the paired difference. An arm or ablation "improves" only if that interval lies entirely below 0.
 - **Secondary metrics:**
   - Margin RMSE and win log loss, with game- and week-clustered intervals.
   - Calibration.
