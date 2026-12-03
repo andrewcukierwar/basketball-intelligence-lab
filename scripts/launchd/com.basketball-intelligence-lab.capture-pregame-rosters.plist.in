@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- ADR-0051: daily pregame capture of NBA_Player_Movement.json, cdn.nba.com scoreboard, and ESPN
-     injuries/scoreboard, at 11:00 and 16:30 local (offset from #55 at :05 and #255 at :35).
+<!-- ADR-0051: daily pregame capture of NBA_Player_Movement.json and ESPN injuries/scoreboard
+     (skipping cdn.nba.com todaysScoreboard_00.json, which returns HTTP 403), at 11:00 and 16:30
+     local (offset from #55 at :05 and #255 at :35).
      Template: scripts/install_local_capture_launchd.sh fills the @TOKENS@. Not loaded by default. -->
 <plist version="1.0">
 <dict>
@@ -24,6 +25,7 @@
 		<string>bil.data.local_capture</string>
 		<string>@STORE@</string>
 		<string>pregame</string>
+		<string>--no-cdn-scoreboard</string>
 	</array>
 	<key>RunAtLoad</key>
 	<false/>
