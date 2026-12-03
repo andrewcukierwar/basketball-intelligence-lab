@@ -848,6 +848,11 @@ V2 remains the event source of record.
   - **Published LEBRON values.**
     - Storage is authorized for post-freeze agreement diagnostics only.
     - Capture is a manual maintainer export, because agents must not fetch `bball-index.com/api/`, which its robots.txt disallows.
+    - **Amendment (2026-12-03, #322).** The maintainer directed a broad search for snapshots. Two capture routes are authorized:
+      - Agents may capture archived BBall Index pages from public archives such as the Internet Archive with `scripts/capture_lebron_wayback.py`, receipts included.
+      - The maintainer may run `scripts/capture_lebron_live.py` locally against the live site. Agents receive only its values-free `endpoints.json`.
+
+      The confirmation of the terms remains the maintainer's call. Capture scripts emit schemas and receipts only.
     - The maintainer confirms the BBall Index terms permit private noncommercial storage before the first capture.
     - Files go in `data/raw/external/bball-index/<retrieval-date>/` with SHA-256 receipts, as dated snapshots.
     - No agent or BIL code reads that directory until #318 commits a freeze record.
