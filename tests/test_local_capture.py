@@ -467,9 +467,14 @@ def test_pregame_cli_no_cdn_scoreboard_exits_zero(
             return FetchResponse(200, _json_bytes({"NBA_Player_Movement": {"rows": []}}), {}, url)
         return FetchResponse(200, _json_bytes({"ok": True}), {}, url)
 
-    monkeypatch.setattr(local_capture, "urllib_fetch", fake_fetch)
+    monkeypatch.setattr(
+        local_capture,
+        "PoliteClient",
+        lambda **_: PoliteClient(fetcher=fake_fetch, min_interval=0.0, jitter=0.0, max_retries=1),
+    )
     rc = local_capture.main(
         [str(tmp_path), "pregame", "--no-cdn-scoreboard", "--min-interval", "0"]
     )
     assert rc == 0
     assert CDN_SCOREBOARD_URL not in calls
+    assert calls == [NBA_PLAYER_MOVEMENT_URL, ESPN_INJURIES_URL, ESPN_SCOREBOARD_URL]
