@@ -452,3 +452,24 @@ def test_pregame_capture_can_skip_cdn_scoreboard(tmp_path: Path) -> None:
         "espn_scoreboard",
     ]
     assert CDN_SCOREBOARD_URL not in calls
+
+
+def test_pregame_cli_no_cdn_scoreboard_exits_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bil.data import local_capture
+
+    calls: list[str] = []
+
+    def fake_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
+        calls.append(url)
+        if url == NBA_PLAYER_MOVEMENT_URL:
+            return FetchResponse(200, _json_bytes({"NBA_Player_Movement": {"rows": []}}), {}, url)
+        return FetchResponse(200, _json_bytes({"ok": True}), {}, url)
+
+    monkeypatch.setattr(local_capture, "urllib_fetch", fake_fetch)
+    rc = local_capture.main(
+        [str(tmp_path), "pregame", "--no-cdn-scoreboard", "--min-interval", "0"]
+    )
+    assert rc == 0
+    assert CDN_SCOREBOARD_URL not in calls
