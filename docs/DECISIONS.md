@@ -851,6 +851,7 @@ V2 remains the event source of record.
     - **Amendment (2026-12-03, #322).** The maintainer directed a broad search for snapshots. Two capture routes are authorized:
       - Agents may capture archived BBall Index pages from public archives such as the Internet Archive with `scripts/capture_lebron_wayback.py`, receipts included.
       - The maintainer may run `scripts/capture_lebron_live.py` locally against the live site. Agents receive only its values-free `endpoints.json`.
+      - Agents may capture public third-party GitHub copies of published LEBRON tables, with their git history, using `scripts/capture_lebron_github.py`. A commit time is an upper bound on publication time. These copies are a secondary tier, with weaker provenance than BBall Index itself, and must be labeled as such in any diagnostic.
 
       The confirmation of the terms remains the maintainer's call. Capture scripts emit schemas and receipts only.
     - The maintainer confirms the BBall Index terms permit private noncommercial storage before the first capture.

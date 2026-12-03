@@ -22,6 +22,7 @@ import hashlib
 import json
 import re
 import time
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,9 @@ START_URLS = (
 )
 LINK_PATTERN = re.compile(r"lebron|ratings|leaderboard", re.IGNORECASE)
 SKIP_HOSTS = re.compile(r"google|doubleclick|facebook|segment|sentry|hotjar|stripe|intercom")
+# Direct JSON sources fetched once. nbarapm.com mirrors LEBRON, and its robots.txt disallows
+# /load/ for crawlers, so only this maintainer-run script requests it.
+DIRECT_JSON_URLS = ("https://nbarapm.com/load/lebron",)
 MAX_PAGES = 25
 MAX_OPTIONS_PER_SELECT = 60
 
@@ -57,6 +61,30 @@ class Recorder:
         self.endpoints: dict[str, dict[str, Any]] = {}
         (out / "responses").mkdir(parents=True, exist_ok=True)
 
+    def save(self, url: str, method: str, post_data: str | None, status: int, body: bytes) -> None:
+        try:
+            parsed = json.loads(body)
+        except ValueError:
+            return
+        digest = hashlib.sha256(body).hexdigest()
+        self.count += 1
+        name = f"{self.count:05d}_{digest[:12]}"
+        (self.out / "responses" / f"{name}.json").write_bytes(body)
+        receipt = {
+            "url": url,
+            "method": method,
+            "post_data": post_data,
+            "status": status,
+            "retrieved_at_utc": datetime.now(UTC).isoformat(),
+            "bytes": len(body),
+            "sha256": digest,
+        }
+        (self.out / "responses" / f"{name}.receipt.json").write_text(json.dumps(receipt, indent=2))
+        key = f"{method} {url.split('?')[0]}"
+        entry = self.endpoints.setdefault(key, {"examples": [], "shape": shape(parsed)})
+        if len(entry["examples"]) < 10:
+            entry["examples"].append({"url": url, "post_data": post_data})
+
     def on_response(self, response: Response) -> None:
         url = response.url
         if SKIP_HOSTS.search(urlsplit(url).netloc):
@@ -65,28 +93,10 @@ class Recorder:
             return
         try:
             body = response.body()
-            parsed = json.loads(body)
         except Exception:  # noqa: BLE001 - failed bodies are skipped, not fatal
             return
-        digest = hashlib.sha256(body).hexdigest()
-        self.count += 1
-        name = f"{self.count:05d}_{digest[:12]}"
-        (self.out / "responses" / f"{name}.json").write_bytes(body)
         request = response.request
-        receipt = {
-            "url": url,
-            "method": request.method,
-            "post_data": request.post_data,
-            "status": response.status,
-            "retrieved_at_utc": datetime.now(UTC).isoformat(),
-            "bytes": len(body),
-            "sha256": digest,
-        }
-        (self.out / "responses" / f"{name}.receipt.json").write_text(json.dumps(receipt, indent=2))
-        key = f"{request.method} {url.split('?')[0]}"
-        entry = self.endpoints.setdefault(key, {"examples": [], "shape": shape(parsed)})
-        if len(entry["examples"]) < 10:
-            entry["examples"].append({"url": url, "post_data": request.post_data})
+        self.save(url, request.method, request.post_data, response.status, body)
 
 
 def settle(page: Page) -> None:
@@ -121,6 +131,13 @@ def main() -> None:
     parser.add_argument("--headed", action="store_true", help="show the browser window")
     args = parser.parse_args()
     recorder = Recorder(args.out)
+    for url in DIRECT_JSON_URLS:
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(request, timeout=120) as response:
+                recorder.save(url, "GET", None, response.status, response.read())
+        except OSError as error:
+            print(f"skip {url}: {error}")
     visited: list[str] = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not args.headed)
