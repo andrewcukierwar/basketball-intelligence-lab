@@ -831,3 +831,28 @@ V2 remains the event source of record.
   - **Scoped Maintainer Waiver for R2 (`#228` Option B).** Authorize historical R2 development for DARKO (`#45`) and LEBRON (`#46`) on the already-audited 2004–25 canonical warehouse while live 2026–27 on-court refresh (`#167`) and prospective shadow accumulation (`#44`/`#55`) run in parallel.
 - **Unchanged:** ADR-0001 (zero EPM-label training), zero temporal leakage, zero oracle minutes in pregame forecasts, all 26 per-game accounting invariants for every admitted game (`gold` and `silver`), immutable SHA-256 receipts, preserved negative verdicts (including ADR-0033), and untouched frozen baselines (`ei-v1-daily-r1pp-frozen`, `#42`, `#44`).
 - **Links:** [#45](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/45), [#46](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/46), [#162](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/162), [#163](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/163), [#166](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/166), [#167](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/167), [#170](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/170), [#191](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/191), [#212](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/212), [#219](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/219), [#228](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/228), [#240](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/240), [#282](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/282)
+
+## ADR-0052 — LEBRON reference versions and use of published LEBRON values
+
+- **Date:** 2026-12-03.
+- **Status:** Accepted. The maintainer decided to replicate both versions and to store published values. The details follow the [LEBRON specification](research/lebron-methodology.md).
+- **Evidence class:** Original (policy). The methodology claims carry their own labels in the specification.
+- **Decisions:**
+  - **Two reference configurations on one pipeline.** BIL replicates two configurations:
+    - `lebron-classic`: the NBA writeups of 2020–22. It uses boxPIPM weights, S7 padding toward archetype means, 12 roles, and single-season luck-adjusted RAPM regularized toward the box prior.
+    - `lebron-2026`: the WNBA methodology page as displayed on 2026-12-03, applied to the NBA. That means 10-year decay-weighted RAPM and soft GMM archetypes, both undated page text, plus the box-prior formula change dated 2026-06-30, which fits offense and defense separately.
+
+    Both are references and neither is an innovation arm. Whether the NBA product adopted the 2026 configuration is Inferred. Both are reported, and neither is ranked as "the" reference. Neither may be chosen or relabeled based on agreement with published LEBRON.
+  - **Published method inputs are not LEBRON outputs.** The boxPIPM coefficients (Goldstein, 2018) and Medvedovsky's padding constants (2020) are documented method inputs and may be used directly.
+  - **Role inputs are a proxy.** Synergy play types and drive tracking are unavailable. The play-by-play role proxy (#315) is Original/Experimental, and reports must say so.
+  - **Published LEBRON values.**
+    - Storage is authorized for post-freeze agreement diagnostics only.
+    - Capture is a manual maintainer export, because agents must not fetch `bball-index.com/api/`, which its robots.txt disallows.
+    - The maintainer confirms the BBall Index terms permit private noncommercial storage before the first capture.
+    - Files go in `data/raw/external/bball-index/<retrieval-date>/` with SHA-256 receipts, as dated snapshots.
+    - No agent or BIL code reads that directory until #318 commits a freeze record.
+    - Nothing from them is committed except aggregate agreement statistics.
+    - They never enter training, selection, tuning, calibration or the choice of configuration.
+  - **Expected LEBRON is out of scope** for M10, as are the age-curve forecasting tools.
+- **Unchanged:** ADR-0001, ADR-0051, the project plan's rules 1–8 (now applied to LEBRON outputs as well as EPM), zero temporal leakage, and all frozen baselines.
+- **Links:** [#46](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/46), [#313](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/313), [#315](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/315), [#318](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/318), [specification](research/lebron-methodology.md), ADR-0001, ADR-0051
