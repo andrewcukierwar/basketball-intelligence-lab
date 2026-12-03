@@ -1,7 +1,7 @@
 # Agent run: published LEBRON snapshots (#322)
 
 - **Date:** 2026-12-03
-- **Status:** Capture in progress, awaiting review
+- **Status:** Captures complete. Awaiting maintainer confirmation of the ADR-0052 terms sentence, then merge.
 - **Related issues:** #46, #322, #316, #318
 - **Branch / commit / PR:** `claude/issue-46-lebron-capture`. The PR is linked from #322.
 
@@ -31,6 +31,7 @@ The maintainer asked agents to be scrappy in finding BBall Index LEBRON data: se
   - Near-daily in-season pages for 2020–21 and 2021–22.
   - The box-prior page (the 2021-02-24 capture is truncated at 1 MB), plus multi-year and playoff pages.
 - **GitHub copies:** `gabriel1200/site_Data` `lebron.csv` has 285 commits (2023-07-01 to 2026-12-03), which gives near-daily as-published values for the evaluation seasons. Its script fetches a BBall Index CSV download URL kept in a gitignored file. `nbarapm.com/load/lebron` serves LEBRON JSON, but nbarapm's robots.txt disallows `/load/`. It is not captured, and the GitHub history covers the same data.
+- **Published components:** the 2020-21 and 2021-22 Wayback pages and two 2021-22 GitHub copies carry boxLEBRON and LA-RAPM columns (O, D and total). These allow component-level agreement diagnostics after the freeze, never tuning.
 - **Linked Google Sheets:**
   - Three return 401 or 410.
   - One public sheet holds only a "READ ME NEW APP" notice.
@@ -44,11 +45,14 @@ The maintainer asked agents to be scrappy in finding BBall Index LEBRON data: se
 | Check | Actual result |
 | --- | --- |
 | `ruff check` / `ruff format --check` on both scripts | Pass |
-| Wayback capture | Running. Counts go in the PR when it finishes. |
+| Wayback capture | 176 snapshots, 121 with tables, 0 unavailable. 174 match their CDX digest; 2 `lebron-database` snapshots do not and are treated as unverified. 20 of 39 `lebron-database` snapshots and 10 of 15 box-prior snapshots are truncated HTML. Per-page counts are on #322. |
+| GitHub capture | 313 versions, all verified against their git blob SHA. `gabriel1200` `lebron.csv` has 285 distinct versions (2023-07-01 to 2026-12-03), seasons 2009-10 to 2026-27. |
 | Live script | Not run: maintainer-run by design |
 | Independent review | A fresh Opus reviewer found four blockers: the manifests could leak values; the spec §6 and ADR read rule contradicted the new routes; the terms precondition was ambiguous; nbarapm and the GitHub copies lacked rights coverage. The fixes are value-safe helpers checked by synthetic leak tests, schema output to `data/interim/bball-index-schema/`, a rewritten ADR and §6, and nbarapm removed. Both captures were stopped before writing any manifest and were rerun. |
 
 ## Next actions
+
+- The maintainer confirms the ADR-0052 sentence that their 2026-12-03 direction replaces the terms-check precondition. The reviewer required this before merge.
 
 - The maintainer runs `capture_lebron_live.py` and shares `endpoints.json`.
 - An agent then writes a direct, all-season fetcher if needed.
