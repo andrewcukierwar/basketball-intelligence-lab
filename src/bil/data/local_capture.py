@@ -746,6 +746,7 @@ def run_pregame_capture(
     client: PoliteClient | None = None,
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
     include_espn: bool = True,
+    include_cdn_scoreboard: bool = True,
 ) -> dict[str, Any]:
     """Capture daily pregame roster movements, scoreboard, and ESPN availability/odds."""
     client = client or PoliteClient()
@@ -762,8 +763,9 @@ def run_pregame_capture(
 
     targets: list[tuple[str, str, PayloadValidator]] = [
         ("nba_player_movement", NBA_PLAYER_MOVEMENT_URL, _validate_player_movement),
-        ("cdn_scoreboard", CDN_SCOREBOARD_URL, _validate_scoreboard),
     ]
+    if include_cdn_scoreboard:
+        targets.append(("cdn_scoreboard", CDN_SCOREBOARD_URL, _validate_scoreboard))
     if include_espn:
         targets.extend(
             [
@@ -801,6 +803,7 @@ def run_pregame_capture(
         "job": "pregame",
         "captured_utc": _iso_utc(now),
         "include_espn": include_espn,
+        "include_cdn_scoreboard": include_cdn_scoreboard,
         "movement_diff": movement_diff,
         "entries": entries,
         "failures": failures,
@@ -908,6 +911,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     p_pre = sub.add_parser("pregame", help="Capture NBA player movement, scoreboard, and ESPN")
     p_pre.add_argument("--no-espn", action="store_true")
+    p_pre.add_argument(
+        "--no-cdn-scoreboard",
+        action="store_true",
+        help="Skip cdn.nba.com todaysScoreboard_00.json (use espn_scoreboard instead)",
+    )
     p_pre.add_argument("--min-interval", type=float, default=DEFAULT_MIN_INTERVAL)
 
     p_gh = sub.add_parser(
@@ -939,6 +947,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.store,
             client=client,
             include_espn=not args.no_espn,
+            include_cdn_scoreboard=not args.no_cdn_scoreboard,
         )
 
     print(

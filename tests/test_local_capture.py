@@ -295,7 +295,9 @@ def test_install_local_capture_launchd_dry_run(tmp_path: Path) -> None:
     )
     assert "dry run" in proc.stdout
     assert (render_dir / "com.basketball-intelligence-lab.capture-postgame-live.plist").exists()
-    assert (render_dir / "com.basketball-intelligence-lab.capture-pregame-rosters.plist").exists()
+    pregame_plist = render_dir / "com.basketball-intelligence-lab.capture-pregame-rosters.plist"
+    assert pregame_plist.exists()
+    assert "--no-cdn-scoreboard" in pregame_plist.read_text(encoding="utf-8")
 
 
 def test_malformed_http_200_does_not_crash_or_poison_cache(tmp_path: Path) -> None:
@@ -424,3 +426,55 @@ def test_postgame_github_capture_validates_parquet_and_caches_304(tmp_path: Path
     ok_entries = [e for e in m2["entries"] if e["ok"]]
     assert len(ok_entries) == 5
     assert all(e["status"] == 304 and e["not_modified"] is True for e in ok_entries)
+
+
+def test_pregame_capture_can_skip_cdn_scoreboard(tmp_path: Path) -> None:
+    calls: list[str] = []
+
+    def fake_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
+        calls.append(url)
+        if url == NBA_PLAYER_MOVEMENT_URL:
+            return FetchResponse(200, _json_bytes({"NBA_Player_Movement": {"rows": []}}), {}, url)
+        return FetchResponse(200, _json_bytes({"ok": True}), {}, url)
+
+    client = PoliteClient(fetcher=fake_fetch, min_interval=0.0, jitter=0.0, max_retries=1)
+    manifest = run_pregame_capture(
+        tmp_path,
+        client=client,
+        now_fn=lambda: datetime(2026, 12, 3, 16, 0, tzinfo=UTC),
+        include_cdn_scoreboard=False,
+    )
+    assert manifest["include_cdn_scoreboard"] is False
+    assert manifest["failures"] == []
+    assert [e["key"] for e in manifest["entries"]] == [
+        "nba_player_movement",
+        "espn_injuries",
+        "espn_scoreboard",
+    ]
+    assert CDN_SCOREBOARD_URL not in calls
+
+
+def test_pregame_cli_no_cdn_scoreboard_exits_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bil.data import local_capture
+
+    calls: list[str] = []
+
+    def fake_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
+        calls.append(url)
+        if url == NBA_PLAYER_MOVEMENT_URL:
+            return FetchResponse(200, _json_bytes({"NBA_Player_Movement": {"rows": []}}), {}, url)
+        return FetchResponse(200, _json_bytes({"ok": True}), {}, url)
+
+    monkeypatch.setattr(
+        local_capture,
+        "PoliteClient",
+        lambda **_: PoliteClient(fetcher=fake_fetch, min_interval=0.0, jitter=0.0, max_retries=1),
+    )
+    rc = local_capture.main(
+        [str(tmp_path), "pregame", "--no-cdn-scoreboard", "--min-interval", "0"]
+    )
+    assert rc == 0
+    assert CDN_SCOREBOARD_URL not in calls
+    assert calls == [NBA_PLAYER_MOVEMENT_URL, ESPN_INJURIES_URL, ESPN_SCOREBOARD_URL]
