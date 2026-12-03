@@ -40,7 +40,7 @@ MAX_PAGES = 25
 MAX_OPTIONS_PER_SELECT = 60
 
 
-IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_ .-]{0,39}$")
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,39}$")
 
 
 def shape(value: Any, depth: int = 0) -> Any:

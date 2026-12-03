@@ -71,7 +71,8 @@ def fetch(url: str, attempts: int = 6) -> tuple[bytes, str]:
         except urllib.error.HTTPError as error:
             if error.code in (403, 404, 410):
                 raise Unavailable(f"{error.code} {url}") from error
-            wait = int(error.headers.get("Retry-After") or 0) or 30 * (attempt + 1)
+            retry_after = str(error.headers.get("Retry-After") or "")
+            wait = int(retry_after) if retry_after.isdigit() else 30 * (attempt + 1)
             if attempt == attempts - 1:
                 raise
             time.sleep(wait)
@@ -114,20 +115,31 @@ class Tables(HTMLParser):
             self.row, self.row_all_th, self.cell = None, True, None
             self.stack.append([])
         elif tag == "tr" and self.stack:
+            self.flush_row()
             self.row, self.row_all_th = [], True
         elif tag in ("td", "th") and self.row is not None:
+            self.flush_cell()
             self.cell = []
             self.row_all_th &= tag == "th"
 
-    def handle_endtag(self, tag: str) -> None:
-        if tag in ("td", "th") and self.cell is not None and self.row is not None:
+    def flush_cell(self) -> None:
+        if self.cell is not None and self.row is not None:
             self.row.append(" ".join(self.cell).strip())
-            self.cell = None
-        elif tag == "tr" and self.row is not None and self.stack:
-            if self.row:
-                self.stack[-1].append((self.row_all_th, self.row))
-            self.row = None
+        self.cell = None
+
+    def flush_row(self) -> None:
+        self.flush_cell()
+        if self.row and self.stack:
+            self.stack[-1].append((self.row_all_th, self.row))
+        self.row = None
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in ("td", "th"):
+            self.flush_cell()
+        elif tag == "tr":
+            self.flush_row()
         elif tag == "table" and self.stack:
+            self.flush_row()
             self.done.append(self.stack.pop())
             if self.saved:
                 self.row, self.row_all_th, self.cell = self.saved.pop()
@@ -163,7 +175,11 @@ def main() -> None:
     manifest: list[dict[str, object]] = []
     unavailable: list[str] = []
     for page in PAGES:
-        found = snapshots(page)
+        try:
+            found = snapshots(page)
+        except Unavailable as error:
+            unavailable.append(f"cdx {page}: {error}")
+            continue
         time.sleep(DELAY_SECONDS)
         for timestamp, digest, original in found:
             target = args.out / page / f"{timestamp}.html"

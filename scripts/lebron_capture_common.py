@@ -28,6 +28,8 @@ SEASON_HEADERS = ("season", "year", "yr")
 def safe_columns(header: Sequence[str], all_th: bool = True) -> dict[str, object]:
     """Emit column names only when the row is a genuine header. Otherwise emit the count."""
     names = [cell.strip() for cell in header]
+    if names and not names[0]:
+        names = ["<index>", *names[1:]]  # unnamed pandas index column
     genuine = (
         all_th
         and bool(names)
