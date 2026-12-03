@@ -1,6 +1,7 @@
 # M9 DARKO / DPM Validation & EPM Head-to-Head Benchmark
 
 **Issues:** `#45` (M9 parent), `#299` (M9.4 Box DPM & decayed on-court DPM), `#300` (M9.5 chronological validation)  
+**Follow-up (`#305` / M9.6):** See [darko-dpm-validation-v2.md](darko-dpm-validation-v2.md) for the corrected development-fold replay (`H730` selection) and walk-forward daily margin calibration benchmark.  
 **Machine-readable results:** `data/processed/darko/m9_dpm_validation_v1.json` (runtime `534.28s`, peak `3,314.8 MiB`)  
 **Prior M9.1–M9.3 artifacts:** [darko-methodology.md](darko-methodology.md), `data/processed/darko/m9_skills_benchmark_v1.json`
 
