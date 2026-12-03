@@ -4,23 +4,24 @@ Public repositories redistribute BBall Index LEBRON tables. Their git history tu
 a file into a dated snapshot: the commit time is an upper bound on when those values were published.
 This script stores every distinct blob version of each listed file under a private, gitignored
 directory, with one receipt per version (repo, path, commit SHA and date, blob SHA, SHA-256). It
-then writes a schema-only manifest: columns, row count and rows per season or year.
+then writes a schema-only manifest (column names or counts, row count, season counts), built by
+the value-safe helpers in ``lebron_capture_common``, outside the raw directory.
 
 These are secondary sources with weaker provenance than BBall Index itself. Values are never
 printed. ADR-0052 forbids reading them before the #318 freeze record. Listing commits uses the
 authenticated `gh` CLI.
 
 Usage:
-    python scripts/capture_lebron_github.py --out data/raw/external/bball-index/github
+    python scripts/capture_lebron_github.py --out data/raw/external/bball-index/github \\
+        --schema-out data/interim/bball-index-schema/github
     python scripts/capture_lebron_github.py --out ... --inventory   # counts only, no downloads
 """
 
 from __future__ import annotations
 
 import argparse
-import collections
 import csv
-import hashlib
+import http.client
 import io
 import json
 import subprocess
@@ -29,6 +30,14 @@ import urllib.parse
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
+
+from lebron_capture_common import (
+    atomic_write,
+    git_blob_sha,
+    safe_columns,
+    season_counts,
+    sha256_hex,
+)
 
 # (repository, file or directory). A directory captures files whose names contain "lebron".
 SOURCES = (
@@ -43,7 +52,6 @@ SOURCES = (
     ("mathgonzaga/NBADraftModel", "data/raw/lebron.csv"),
     ("zakhij/NBA-Stats", "itp487/LEBRON.csv"),
 )
-SEASON_COLUMNS = ("season", "year", "yr")
 
 
 def gh_json(endpoint: str) -> object:
@@ -88,19 +96,36 @@ def blob_sha(repo: str, path: str, ref: str) -> str | None:
 def schema(raw: bytes) -> dict[str, object]:
     rows = list(csv.reader(io.StringIO(raw.decode("utf-8", errors="replace"))))
     if not rows:
-        return {"columns": [], "rows": 0, "rows_by_season": {}}
+        return {"rows": 0, "column_count": 0, "rows_by_season": {}}
     header, body = rows[0], rows[1:]
-    lowered = [name.strip().lower() for name in header]
-    index = next((i for i, h in enumerate(lowered) if h in SEASON_COLUMNS), None)
-    seasons: collections.Counter[str] = collections.Counter()
-    if index is not None:
-        seasons.update(row[index] for row in body if len(row) > index)
-    return {"columns": header, "rows": len(body), "rows_by_season": dict(sorted(seasons.items()))}
+    result: dict[str, object] = {"rows": len(body)}
+    columns = safe_columns(header)
+    result.update(columns)
+    result["rows_by_season"] = season_counts(header, body) if "columns" in columns else {}
+    return result
+
+
+def download(url: str, expected_blob: str, attempts: int = 4) -> bytes:
+    """Download raw bytes and verify them against the git blob SHA."""
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as response:
+                raw = bytes(response.read())
+            if git_blob_sha(raw) == expected_blob:
+                return raw
+            error: Exception = ValueError(f"blob mismatch for {url}")
+        except (OSError, http.client.IncompleteRead) as caught:
+            error = caught
+        if attempt == attempts - 1:
+            raise error
+        time.sleep(5 * (attempt + 1))
+    raise AssertionError("unreachable")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--schema-out", type=Path)
     parser.add_argument("--inventory", action="store_true", help="count commits only")
     args = parser.parse_args()
     manifest: list[dict[str, object]] = []
@@ -112,38 +137,47 @@ def main() -> None:
                 print(f"{repo} {path}: {len(commits)} commits, {span}")
                 continue
             folder = args.out / repo.replace("/", "__") / path.replace("/", "__")
-            folder.mkdir(parents=True, exist_ok=True)
-            seen: dict[str, Path] = {}
+            versions: set[str] = set()
             for sha, date in reversed(commits):
-                blob = blob_sha(repo, path, sha)
-                if blob is None:
-                    continue
-                target = folder / f"blob_{blob}.csv"
-                if not target.exists():
-                    raw_url = (
-                        f"https://raw.githubusercontent.com/{repo}/{sha}/{urllib.parse.quote(path)}"
-                    )
-                    with urllib.request.urlopen(raw_url, timeout=120) as response:
-                        target.write_bytes(response.read())
-                    time.sleep(0.3)
-                raw = target.read_bytes()
-                receipt = {
-                    "repo": repo,
-                    "path": path,
-                    "commit_sha": sha,
-                    "commit_date_utc": date,
-                    "blob_sha": blob,
-                    "file": target.name,
-                    "first_seen_commit": blob not in seen,
-                    "bytes": len(raw),
-                    "sha256": hashlib.sha256(raw).hexdigest(),
-                    "retrieved_at_utc": datetime.now(UTC).isoformat(),
-                }
-                seen.setdefault(blob, target)
-                manifest.append({**receipt, **schema(raw)})
-            print(f"{repo} {path}: {len(commits)} commits, {len(seen)} distinct versions")
+                receipt_path = folder / f"commit_{date[:10]}_{sha[:12]}.receipt.json"
+                receipt: dict[str, object] | None = None
+                if receipt_path.exists():
+                    stored = json.loads(receipt_path.read_text())
+                    target = folder / str(stored["file"])
+                    if target.exists() and sha256_hex(target.read_bytes()) == stored["sha256"]:
+                        receipt = stored
+                if receipt is None:
+                    blob = blob_sha(repo, path, sha)
+                    if blob is None:
+                        continue
+                    target = folder / f"blob_{blob}.csv"
+                    if not (target.exists() and git_blob_sha(target.read_bytes()) == blob):
+                        quoted = urllib.parse.quote(path)
+                        raw_url = f"https://raw.githubusercontent.com/{repo}/{sha}/{quoted}"
+                        atomic_write(target, download(raw_url, blob))
+                        time.sleep(0.3)
+                    raw = target.read_bytes()
+                    receipt = {
+                        "repo": repo,
+                        "path": path,
+                        "commit_sha": sha,
+                        "commit_date_utc": date,
+                        "blob_sha": blob,
+                        "file": target.name,
+                        "bytes": len(raw),
+                        "sha256": sha256_hex(raw),
+                        "retrieved_at_utc": datetime.now(UTC).isoformat(),
+                    }
+                    atomic_write(receipt_path, (json.dumps(receipt, indent=2) + "\n").encode())
+                file = folder / str(receipt["file"])
+                versions.add(str(receipt["blob_sha"]))
+                manifest.append({**receipt, **schema(file.read_bytes())})
+            print(f"{repo} {path}: {len(commits)} commits, {len(versions)} distinct versions")
     if not args.inventory:
-        (args.out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+        if args.schema_out is None:
+            parser.error("--schema-out is required unless --inventory is given")
+        payload = (json.dumps(manifest, indent=2) + "\n").encode()
+        atomic_write(args.schema_out / "manifest.json", payload)
 
 
 if __name__ == "__main__":

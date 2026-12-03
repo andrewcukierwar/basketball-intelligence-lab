@@ -12,7 +12,8 @@ One-time setup:
     uv run --with playwright playwright install chromium
 Run:
     uv run --with playwright python scripts/capture_lebron_live.py \\
-        --out data/raw/external/bball-index/live/$(date -u +%Y-%m-%d)
+        --out data/raw/external/bball-index/live/$(date -u +%Y-%m-%d) \\
+        --schema-out data/interim/bball-index-schema/live/$(date -u +%Y-%m-%d)
 """
 
 from __future__ import annotations
@@ -21,8 +22,6 @@ import argparse
 import hashlib
 import json
 import re
-import time
-import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -36,19 +35,24 @@ START_URLS = (
 )
 LINK_PATTERN = re.compile(r"lebron|ratings|leaderboard", re.IGNORECASE)
 SKIP_HOSTS = re.compile(r"google|doubleclick|facebook|segment|sentry|hotjar|stripe|intercom")
-# Direct JSON sources fetched once. nbarapm.com mirrors LEBRON, and its robots.txt disallows
-# /load/ for crawlers, so only this maintainer-run script requests it.
-DIRECT_JSON_URLS = ("https://nbarapm.com/load/lebron",)
+SITE_HOST = "www.bball-index.com"
 MAX_PAGES = 25
 MAX_OPTIONS_PER_SELECT = 60
 
 
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_ .-]{0,39}$")
+
+
 def shape(value: Any, depth: int = 0) -> Any:
-    """Describe structure only: key names and lengths, never values."""
+    """Describe structure only. Data-keyed dicts collapse to a length and one value shape."""
     if depth > 3:
         return type(value).__name__
     if isinstance(value, dict):
-        return {key: shape(item, depth + 1) for key, item in list(value.items())[:60]}
+        keys = list(value)
+        if len(keys) > 20 or not all(isinstance(k, str) and IDENTIFIER.match(k) for k in keys):
+            first = shape(value[keys[0]], depth + 1) if keys else None
+            return {"dict_len": len(keys), "value": first}
+        return {key: shape(item, depth + 1) for key, item in value.items()}
     if isinstance(value, list):
         return {"list_len": len(value), "item": shape(value[0], depth + 1) if value else None}
     return type(value).__name__
@@ -93,10 +97,11 @@ class Recorder:
             return
         try:
             body = response.body()
-        except Exception:  # noqa: BLE001 - failed bodies are skipped, not fatal
+            request = response.request
+            post_data = request.post_data
+        except Exception:  # noqa: BLE001 - failed or binary bodies are skipped, not fatal
             return
-        request = response.request
-        self.save(url, request.method, request.post_data, response.status, body)
+        self.save(url, request.method, post_data, response.status, body)
 
 
 def settle(page: Page) -> None:
@@ -106,7 +111,7 @@ def settle(page: Page) -> None:
         pass
     for _ in range(6):
         page.mouse.wheel(0, 4000)
-        time.sleep(0.7)
+        page.wait_for_timeout(700)
 
 
 def exercise_selects(page: Page) -> None:
@@ -119,7 +124,7 @@ def exercise_selects(page: Page) -> None:
             continue
         for value in values[:MAX_OPTIONS_PER_SELECT]:
             try:
-                select.select_option(value)
+                select.select_option(value, timeout=5000)
                 settle(page)
             except Exception:  # noqa: BLE001
                 continue
@@ -128,16 +133,10 @@ def exercise_selects(page: Page) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--schema-out", type=Path, required=True)
     parser.add_argument("--headed", action="store_true", help="show the browser window")
     args = parser.parse_args()
     recorder = Recorder(args.out)
-    for url in DIRECT_JSON_URLS:
-        try:
-            request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(request, timeout=120) as response:
-                recorder.save(url, "GET", None, response.status, response.read())
-        except OSError as error:
-            print(f"skip {url}: {error}")
     visited: list[str] = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not args.headed)
@@ -160,16 +159,17 @@ def main() -> None:
                 "a[href]", "links => links.map(a => [a.href, a.textContent || ''])"
             )
             for href, text in hrefs:
-                same_site = urlsplit(href).netloc.endswith("bball-index.com")
+                same_site = urlsplit(href).netloc == SITE_HOST
                 if same_site and (LINK_PATTERN.search(href) or LINK_PATTERN.search(text)):
                     clean = href.split("#")[0]
                     if clean not in visited and clean not in queue and "/api/" not in clean:
                         queue.append(clean)
         browser.close()
     summary = {"visited": visited, "responses": recorder.count, "endpoints": recorder.endpoints}
-    (args.out / "endpoints.json").write_text(json.dumps(summary, indent=2) + "\n")
+    args.schema_out.mkdir(parents=True, exist_ok=True)
+    (args.schema_out / "endpoints.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(f"visited {len(visited)} pages, saved {recorder.count} JSON responses")
-    print(f"share {args.out / 'endpoints.json'} (URLs and shapes only, no values)")
+    print(f"share {args.schema_out / 'endpoints.json'} (URLs and shapes only, no values)")
 
 
 if __name__ == "__main__":

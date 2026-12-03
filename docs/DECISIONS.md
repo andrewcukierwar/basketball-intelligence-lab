@@ -839,26 +839,24 @@ V2 remains the event source of record.
 - **Evidence class:** Original (policy). The methodology claims carry their own labels in the specification.
 - **Decisions:**
   - **Two reference configurations on one pipeline.** BIL replicates two configurations:
-    - `lebron-classic`: the NBA writeups of 2020–22. It uses boxPIPM weights, S7 padding toward archetype means, 12 roles, and single-season luck-adjusted RAPM regularized toward the box prior.
+    - `lebron-classic`: the NBA writeups of 2020–22. It uses boxPIPM weights, per-archetype padding (S9) toward archetype means, 12 roles, and single-season luck-adjusted RAPM regularized toward the box prior.
     - `lebron-2026`: the WNBA methodology page as displayed on 2026-12-03, applied to the NBA. That means 10-year decay-weighted RAPM and soft GMM archetypes, both undated page text, plus the box-prior formula change dated 2026-06-30, which fits offense and defense separately.
 
     Both are references and neither is an innovation arm. Whether the NBA product adopted the 2026 configuration is Inferred. Both are reported, and neither is ranked as "the" reference. Neither may be chosen or relabeled based on agreement with published LEBRON.
   - **Published method inputs are not LEBRON outputs.** The boxPIPM coefficients (Goldstein, 2018) and Medvedovsky's padding constants (2020) are documented method inputs and may be used directly.
   - **Role inputs are a proxy.** Synergy play types and drive tracking are unavailable. The play-by-play role proxy (#315) is Original/Experimental, and reports must say so.
-  - **Published LEBRON values.**
-    - Storage is authorized for post-freeze agreement diagnostics only.
-    - Capture is a manual maintainer export, because agents must not fetch `bball-index.com/api/`, which its robots.txt disallows.
-    - **Amendment (2026-12-03, #322).** The maintainer directed a broad search for snapshots. Two capture routes are authorized:
-      - Agents may capture archived BBall Index pages from public archives such as the Internet Archive with `scripts/capture_lebron_wayback.py`, receipts included.
-      - The maintainer may run `scripts/capture_lebron_live.py` locally against the live site. Agents receive only its values-free `endpoints.json`.
-      - Agents may capture public third-party GitHub copies of published LEBRON tables, with their git history, using `scripts/capture_lebron_github.py`. A commit time is an upper bound on publication time. These copies are a secondary tier, with weaker provenance than BBall Index itself, and must be labeled as such in any diagnostic.
+  - **Published LEBRON values.** These rules supersede the first version of this ADR, which allowed only manual maintainer exports. The maintainer directed a broad search for snapshots on 2026-12-03 (#322).
+    - **Purpose:** storage is for post-freeze agreement diagnostics only. The values never enter training, selection, tuning, calibration or the choice of configuration.
+    - **Capture routes:**
+      - (a) Agents may capture archived BBall Index pages from public archives such as the Internet Archive with `scripts/capture_lebron_wayback.py`.
+      - (b) Agents may capture public third-party GitHub copies, with their git history, using `scripts/capture_lebron_github.py`. A commit time is an upper bound on publication time. These copies are a secondary provenance tier and must be labeled so in any diagnostic. A third-party repository's license cannot grant rights to BBall Index data.
+      - (c) The maintainer may run `scripts/capture_lebron_live.py` locally against the live site, since agents must not fetch `bball-index.com/api/`, which its robots.txt disallows.
 
-      The confirmation of the terms remains the maintainer's call. Capture scripts emit schemas and receipts only.
-    - The maintainer confirms the BBall Index terms permit private noncommercial storage before the first capture.
-    - Files go in `data/raw/external/bball-index/<retrieval-date>/` with SHA-256 receipts, as dated snapshots.
-    - No agent or BIL code reads that directory until #318 commits a freeze record.
-    - Nothing from them is committed except aggregate agreement statistics.
-    - They never enter training, selection, tuning, calibration or the choice of configuration.
+      Other mirrors whose robots.txt disallows the path, such as `nbarapm.com/load/`, are not captured.
+    - **Terms:** the BBall Index terms text has not been reviewed, because it is client-rendered. The maintainer's direction of 2026-12-03 replaces the earlier requirement to confirm the terms before the first capture. Use stays private and noncommercial, with no redistribution.
+    - **Storage:** raw files and per-snapshot receipts go under `data/raw/external/bball-index/{wayback,github,live/<date>}/`. Each capture is a dated snapshot.
+    - **Reading before the freeze:** no agent or BIL code reads raw files under `data/raw/external/bball-index/` until #318 commits a freeze record. There is one exception: the capture scripts may parse them to write schema-only outputs (column names or counts, row and season counts, receipts) under `data/interim/bball-index-schema/`. Agents may read those outputs, and the live script's `endpoints.json`, which holds URLs and shapes.
+    - **Commits:** nothing from these files is committed except aggregate agreement statistics, attributed to BBall Index.
   - **Expected LEBRON is out of scope** for M10, as are the age-curve forecasting tools.
 - **Unchanged:** ADR-0001, ADR-0051, the project plan's rules 1–8 (now applied to LEBRON outputs as well as EPM), zero temporal leakage, and all frozen baselines.
 - **Links:** [#46](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/46), [#313](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/313), [#315](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/315), [#318](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/318), [specification](research/lebron-methodology.md), ADR-0001, ADR-0051
