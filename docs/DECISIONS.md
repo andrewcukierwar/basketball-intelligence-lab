@@ -839,16 +839,18 @@ V2 remains the event source of record.
 - **Evidence class:** Original (policy). The methodology claims carry their own labels in the specification.
 - **Decisions:**
   - **Two reference configurations on one pipeline.** BIL replicates two configurations:
-    - `lebron-classic`: the NBA writeups of 2020–22. It uses boxPIPM weights, S7 padding toward archetype means, 12 hard roles, and single-season luck-adjusted RAPM regularized toward the box prior.
-    - `lebron-2026`: the changes dated 2026-06-30 on the WNBA methodology page. It uses 10-year decay-weighted RAPM, soft GMM archetypes, and separate offense and defense box models.
+    - `lebron-classic`: the NBA writeups of 2020–22. It uses boxPIPM weights, S7 padding toward archetype means, 12 roles, and single-season luck-adjusted RAPM regularized toward the box prior.
+    - `lebron-2026`: the WNBA methodology page as displayed on 2026-12-03, applied to the NBA. That means 10-year decay-weighted RAPM and soft GMM archetypes, both undated page text, plus the box-prior formula change dated 2026-06-30, which fits offense and defense separately.
 
-    Both are references and neither is an innovation arm. The 2026 configuration's NBA adoption is Inferred. Neither may be chosen or relabeled based on agreement with published LEBRON.
+    Both are references and neither is an innovation arm. Whether the NBA product adopted the 2026 configuration is Inferred. Both are reported, and neither is ranked as "the" reference. Neither may be chosen or relabeled based on agreement with published LEBRON.
+  - **Published method inputs are not LEBRON outputs.** The boxPIPM coefficients (Goldstein, 2018) and Medvedovsky's padding constants (2020) are documented method inputs and may be used directly.
   - **Role inputs are a proxy.** Synergy play types and drive tracking are unavailable. The play-by-play role proxy (#315) is Original/Experimental, and reports must say so.
   - **Published LEBRON values.**
     - Storage is authorized for post-freeze agreement diagnostics only.
     - Capture is a manual maintainer export, because agents must not fetch `bball-index.com/api/`, which its robots.txt disallows.
     - The maintainer confirms the BBall Index terms permit private noncommercial storage before the first capture.
     - Files go in `data/raw/external/bball-index/<retrieval-date>/` with SHA-256 receipts, as dated snapshots.
+    - No agent or BIL code reads that directory until #318 commits a freeze record.
     - Nothing from them is committed except aggregate agreement statistics.
     - They never enter training, selection, tuning, calibration or the choice of configuration.
   - **Expected LEBRON is out of scope** for M10, as are the age-curve forecasting tools.

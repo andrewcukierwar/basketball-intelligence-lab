@@ -18,9 +18,10 @@ The maintainer asked for research into LEBRON, a plan to replicate it, and GitHu
 ## Key decisions and discoveries
 
 - **Previously unread sources, now Documented:**
-  - Read the full-size source images, which turned these into Documented values: the boxPIPM coefficients (S5), PIPM combination weights, the Wins Added formula, and Medvedovsky's 26-stat padding table (S7).
+  - Read the full-size source images, which turned these into Documented values: the boxPIPM coefficients (S5), PIPM combination weights, the Wins Added formula, and Medvedovsky's 27-row padding table (S7).
   - The RAPM procedure is Ryan Davis' tutorial (S8, commit `0082864`): stint rows weighted by possessions, `RidgeCV` with λ ∈ {0.01, 0.05, 0.1}.
 - **2026 changes:** decay RAPM, soft GMM roles and separate offense and defense box models are documented only for the WNBA. Their NBA adoption is Inferred, which is why both configurations are kept.
+- **Luck adjustment:** Goldstein's offense and defense rules conflict at possession level. They are resolved by variant A, `goldstein-split`, which fits offense and defense coefficients from separate targets. The alternatives are registered as variants B, C and N.
 - **Unknowns:** the exact "tweaked" luck adjustment, per-archetype padding values, the decay half-life, role thresholds, centering and the restatement policy.
 - **Published ratings:** they come from `/api/`, which robots.txt disallows, so capture is a manual maintainer export.
 
@@ -31,7 +32,7 @@ The maintainer asked for research into LEBRON, a plan to replicate it, and GitHu
 | Source reads | S1–S4 are maintainer-supplied. S5–S7 text and full-size images were read directly. S8 was read through the GitHub API. |
 | BBall Index terms, `/lebron-box-prior/` | Not read: client-rendered |
 | Code checks | Not applicable: documentation only |
-| Independent review | See the PR |
+| Independent review | A fresh Opus reviewer confirmed every transcribed number and found five text blockers: the team adjustment, the luck-adjustment readings, #313 coverage, downstream issue conflicts and the ADR dating. All were fixed, and the downstream issue bodies were rewritten. Re-review is on the PR. |
 
 ## Blockers and remaining risks
 

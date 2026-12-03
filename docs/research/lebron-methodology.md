@@ -1,70 +1,87 @@
 # LEBRON: methodology specification and unknowns register (M10.1, #313)
 
-**Status:** Specification only, nothing implemented yet. It pins the reference estimand, the two published versions BIL replicates, the BIL input mapping and the #318 evaluation. [ADR-0052](../DECISIONS.md#adr-0052--lebron-reference-versions-and-use-of-published-lebron-values) records the decisions.
+**Status:** Specification only, nothing implemented yet. It pins the reference estimands, the two published configurations BIL replicates, the BIL input mapping and clocks, and the #318 evaluation. [ADR-0052](../DECISIONS.md#adr-0052--lebron-reference-versions-and-use-of-published-lebron-values) records the decisions.
 
 **Labels:**
-- **Documented:** stated by the LEBRON authors, or in a source they cite as the method.
+- **Documented:** stated by the LEBRON authors, or in a source they name as the method.
 - **Inferred:** a reading of indirect evidence.
 - **Experimental:** a BIL test arm.
 - **Original:** a BIL choice where the sources are silent.
 - **Unknown:** not published.
 
-Nothing here may be fit, selected or tuned against published LEBRON values. The project plan's rules 1 and 5 apply to LEBRON as they do to EPM.
+Nothing here may be fit, selected or tuned against published LEBRON values. The project plan's rules 1 and 5 apply to LEBRON outputs as they do to EPM.
 
 ## 1. Sources
 
-All sources were retrieved on 2026-12-03 unless noted.
+All sources were retrieved on 2026-12-03.
 
 | ID | Source | Notes |
 | --- | --- | --- |
-| S1 | BBall Index, [LEBRON Introduction](https://www.bball-index.com/nba/about/lebron), last updated 2022-05-24. First published around 2020-12. | The maintainer read it in a browser and supplied the text and screenshots, because agent fetches get only a client-rendered shell. Includes the FAQ. |
-| S2 | BBall Index, [Offensive Roles](https://www.bball-index.com/nba/about/offensive-roles), last updated 2022-08-19 | Maintainer-supplied text, as with S1. |
-| S3 | BBall Index, [WNBA LEBRON](https://www.bball-index.com/wnba/about/lebron), with an update dated 2026-06-30 | Maintainer screenshots. Covers decay RAPM, soft archetypes, the box-prior change and Expected LEBRON. |
-| S4 | BBall Index NBA home page (screenshot, 2026-12-03) | Shows current role labels: position class, offensive role and defensive role. |
-| S5 | Goldstein, [Introducing Player Impact Plus-Minus](https://fansided.com/2018/01/11/nylon-calculus-introducing-player-impact-plus-minus/), 2018-01-11 | Text, plus equation images read from the full-size originals. SHA-256: box table `474c4902…`, combination table `b394b291…`, Wins Added `f0f77cf3…`. |
-| S6 | Goldstein, [Defining and calculating luck-adjusted ratings](https://fansided.com/2018/01/08/nylon-calculus-calculating-luck-adjusted-ratings/), 2018-01-08 | Text, with a worked example: 2016–17 Kawhi Leonard. S1 credits the method to Nathan Walker and Goldstein. |
-| S7 | Medvedovsky, [NBA stabilization rates and the padding approach](https://kmedved.com/2020/08/06/nba-stabilization-rates-and-the-padding-approach/), 2020-08-06 | Text, plus the padding table image (SHA-256 `d19f7a77…`). |
+| S1 | BBall Index, [LEBRON Introduction](https://www.bball-index.com/nba/about/lebron), "Last updated May 24, 2022" | The maintainer read it in a browser and supplied the text and screenshots, because agent fetches return only a client-rendered shell. Includes the FAQ. |
+| S2 | BBall Index, [Offensive Roles](https://www.bball-index.com/nba/about/offensive-roles), "Last updated August 19, 2022" | Maintainer-supplied text, as with S1. |
+| S3 | BBall Index, [WNBA LEBRON](https://www.bball-index.com/wnba/about/lebron), as displayed on 2026-12-03 | Maintainer screenshots. Undated text on decay RAPM, k-means archetypes and soft GMM assignment, plus a dated "Update - 6/30/2026" and an Expected LEBRON section. |
+| S4 | BBall Index NBA home page (screenshot, 2026-12-03) | Shows 2026–27 LEBRON leaders during the season, and labels for position class, offensive role and defensive role. |
+| S5 | Goldstein, [Introducing Player Impact Plus-Minus](https://fansided.com/2018/01/11/nylon-calculus-introducing-player-impact-plus-minus/), 2018-01-11 | Text, plus full-size equation images. SHA-256: box table `474c490274f1595c210fa79d40db5bf1b20ff56a98beffff19e3adb8d8b261fb`; combination table `b394b2916d834510b8b31b2361054bf376a2431f4ae1d0799e972c8c35c4f377`; Wins Added `f0f77cf3da6cbcbd24dc59f2a5a6735db852fba83e92faaa0c8d494f2257c41e`. |
+| S6 | Goldstein, [Defining and calculating luck-adjusted ratings](https://fansided.com/2018/01/08/nylon-calculus-calculating-luck-adjusted-ratings/), 2018-01-08 | Text, with a worked example: 2016–17 Kawhi Leonard. S1 says the method "deserves credit from both Nathan Walker and Jacob Goldstein." |
+| S7 | Medvedovsky, [NBA stabilization rates and the padding approach](https://kmedved.com/2020/08/06/nba-stabilization-rates-and-the-padding-approach/), 2020-08-06 | Text, plus the padding table image (SHA-256 `d19f7a7742d17918f898d17a973a3e7511d98ad65a4aa1e5976d19431194c794`). |
 | S8 | Ryan Davis, [`rapm/rapm.py`](https://github.com/rd11490/NBA_Tutorials/blob/008286411d222a9c516dde4d776f9be593530e1b/rapm/rapm.py), commit `0082864` (2022-09-09) | S1: "We utilized Ryan Davis' tutorial script for our RAPM calculations." |
 
-**Not readable:** the BBall Index pages `/lebron-box-prior/` and terms and conditions, both client-rendered. The Thinking Basketball podcast (#74) has not been listened to. Search snippets from the first research pass (see #46) are used only where marked.
+**Not readable:** the BBall Index pages `/lebron-box-prior/` and terms and conditions, both client-rendered. The Thinking Basketball podcast (#74) has not been listened to. The first research pass (comment on #46) relied on search snippets, which are cited only where marked "snippet."
 
-## 2. Versions
+## 2. Configurations, estimands and cadence
 
-BIL replicates two versions. They share one pipeline and differ in four switches. Both are reference configurations; neither is an innovation arm.
+BIL replicates two configurations. They share one pipeline and differ only in the switches below. Both are reference configurations, not innovation arms. #318 reports both and does not rank either as "the" reference.
 
-| Switch | `lebron-classic`: NBA writeups S1/S2, 2020–22 | `lebron-2026`: S3 changes applied to the NBA |
+| Switch | `lebron-classic`: S1/S2, the NBA writeups of 2020–22 | `lebron-2026`: the S3 page as displayed 2026-12-03, applied to the NBA |
 | --- | --- | --- |
-| Plus-minus window | Single-season RAPM (**Inferred**: published per season, and S1 describes no pooling) | 10-year pooled RAPM with exponential decay (**Documented** for the WNBA, S3). The half-life is **Unknown**. |
-| Box prior | boxPIPM coefficients (**Documented**, S1+S5) | Separate offense and defense models fit directly on side-relevant features (**Documented**, S3). The coefficients and features are **Unknown**, so BIL refits them (**Inferred**). |
-| Roles | 12 hard roles from thresholds (**Documented**, S2) | k-means centroids with fixed-centroid soft GMM membership (**Documented**, S3) |
-| Role inputs | Synergy play types, drives per 75, 3PA rate, initiation and isolation rates (**Documented**, S2) | Play-type profiles (**Documented**, S3) |
+| Plus-minus window | Single season (**Inferred**: published per season, and S1 describes no pooling) | "Pools all possession data over the previous 10 years … via an exponential decay function" (**Documented for the WNBA**, undated S3 text). The half-life is **Unknown**. |
+| Box prior | boxPIPM coefficients (**Documented**, S1 + S5) | "Separate offensive and defensive models directly using only model features relevant to that side of the ball" (**Documented for the WNBA**, S3, dated 6/30/2026). The coefficients and features are **Unknown**, so BIL refits them (**Original**). |
+| Roles | 12 roles, one per player (**Documented**, S2) | k-means archetypes with "fixed-centroid Gaussian Mixture Model" soft membership (**Documented for the WNBA**, undated S3). The 6/30/2026 update added a Secondary Ball Handler archetype. |
+| Role inputs | Synergy play types, "drives per 75 offensive possessions," 3PA rate and an estimated initiation rate (**Documented**, S2) | "Play type profiles" (**Documented for the WNBA**, S3) |
 
-**Why both.** `lebron-classic` is the only version documented for the NBA. S3 describes its tweaks as adapting the method "for use in the WNBA (and other leagues)" because of smaller samples. Whether the NBA product uses decay RAPM is **Unknown**. The 2026 box-prior and role changes are dated changelog items, so their NBA adoption is **Inferred**. Building both costs only these switches, and they double as #318 ablations.
+**Why both.** `lebron-classic` is the only version documented for the NBA. S3 describes its tweaks as adapting the method "for use in the WNBA (and other leagues)" given smaller samples. Whether the current NBA product uses decay RAPM, soft roles or the new box prior is **Unknown**. Running both costs only these switches, and the switches double as #318 ablations.
 
-Expected LEBRON is out of scope. It is a separate predictive product (S3), built from a particle filter on per-100 rates plus decay RAPM, "optimized for predictive accuracy." So are the age-curve forecasting tools S1 mentions. Either can be proposed after #318.
+**Reference estimands (Original).** Both configurations report O-LEBRON, D-LEBRON and LEBRON = O + D, in points per 100 possessions.
+- `lebron-classic`, descriptive: player-season ratings from that season's luck-adjusted possessions, with every input on a season-long clock.
+- `lebron-2026`, descriptive: player-season ratings from decay-pooled possessions over the 10 seasons ending at the end of that season.
+- Forecasting variant, for both: daily as-of ratings that use only information before each cutoff (§4). Only these variants enter the #318 outcome benchmark.
+
+**Cadence.** S4 shows 2026–27 ratings during the season, so BBall Index updates in season (**Documented**). The frequency is **Unknown**. BIL builds descriptive ratings per season and as-of ratings daily, at the #318 cutoffs (**Original**).
+
+**Out of scope:**
+- Expected LEBRON. S3 calls it "the predictive counterpart": a particle filter on per-100 rates feeding a box prior, combined with decay RAPM "with parameters optimized for predictive accuracy."
+- The age-growth-curve forecasting tools in S1.
+
+Both can be proposed after #318.
 
 ## 3. Pipeline specification
 
 ### 3.1 Luck adjustment
 
-- **Documented (S1, S6):** On/off data is luck-adjusted following Walker and Goldstein. S1's example: "my teammates shooting better on free throws when I'm in the game … has nothing to do with me." The unpublished variant without luck adjustment is called BRONNY (S1).
-- **Documented (S6), season level:**
-  - Offense, free throws: replace on-court teammate FT% with the teammates' season FT%.
-  - Offense, threes: regress on-court teammate 3P% to the attempt-weighted pool of on-court and off-court teammate attempts.
-  - Defense: replace opponent 3P% and FT% with the team's season opponent averages.
-  - Adjusted points = actual + ΔFTM + 3·Δ3PM. Only free throws and threes are adjusted. Two-point shots and offensive rebounds after misses are not.
-- **Inferred, BIL possession-level adaptation:** RAPM needs one target per row, so each attempt's made value is replaced by its expected value:
-  - adjusted points = points + Σ_FT (p̂_FT − made) + 3·Σ_3PA (p̂_3P − made).
-  - Variant **A** (`season-shooter`) uses the shooter's season FT% and 3P%. This is the player-level analogue of S6's season-average replacement.
-  - Variant **B** (`padded-shooter`) uses the shooter's padded rate from S7: FT padding 24.11 FTA, 3P padding 242.61 3PA, toward league or archetype means. The only support is an APBR search snippet, so B is **Inferred**.
-  - Variant **C** (`none`) is BRONNY.
-  - Exactly what changed in the "tweaked" luck adjustment is **Unknown**.
-- **Clocks:** S6 uses season-long averages, which is within-season look-ahead and acceptable for the descriptive reference. The forecasting variant must compute p̂ only from games before the possession's game date (**Original**).
+- **Documented (S1):** "That LEBRON on-off data is also variance/luck adjusted." S1's example: "my teammates shooting better on free throws when I'm in the game … has nothing to do with me." "BRONNY" is the unpublished variant without the adjustment.
+- **Documented (S6), season-level player on/off, not RAPM:**
+  - **Offense, free throws:** for on-court teammates (the player's own shots excluded), replace their FT% with the teammates' season FT%.
+  - **Offense, threes:** regress on-court teammate 3P% to the attempt-weighted pool of on-court and off-court teammate attempts.
+  - **Defense:** replace opponent 3P% and FT% with the defending team's season opponent 3P% and FT%.
+  - **Adjusted points** = actual + ΔFTM + 3·Δ3PM.
+- **Inferred:** S6 adjusts only free throws and threes. It never mentions two-point shots or offensive rebounds after misses, so BIL leaves both unadjusted.
+- **Unknown:** what the "tweaked" LEBRON luck adjustment changed. This rests on a snippet from the APBRmetrics forum, not on S1.
+
+**Possession-level adaptation.** RAPM needs one target per row. S6's offense and defense rules give different expected values (p̂) for the same shot, and its "teammates only" exclusion cannot be expressed per row. BIL therefore registers competing readings instead of choosing one silently. For every variant, adjusted points = points + Σ_FTA (p̂_FT − made) + 3·Σ_3PA (p̂_3P − made).
+
+| Variant | p̂ and fitting | Label |
+| --- | --- | --- |
+| **A `goldstein-split`** (primary) | Fit the RAPM twice:<ul><li>Offense rule: p̂ = the shooter's season FT% and 3P%. This is the player-level reading of "teammates' season average," which keeps shooting skill and removes variance.</li><li>Defense rule: p̂ = the defending team's season opponent FT% and 3P%.</li></ul>Take O coefficients from the first fit and D coefficients from the second. | Inferred |
+| **B `shooter-season`** | One target, p̂ = the shooter's season FT% and 3P% | Original |
+| **C `shooter-padded`** | One target, p̂ = the shooter's S7-padded rate: FT X = 24.11 FTA and 3P X = 242.61 3PA, toward league means (`lebron-classic`) or archetype means | Inferred, from a snippet |
+| **N `none`** | No adjustment (BRONNY) | Documented as an unpublished variant |
+
+**Clocks.** S6 uses season-long averages: within-season look-ahead, acceptable for the descriptive estimand. In the forecasting variant, every p̂ uses only games before the possession's date. A shooter's own p̂ pads toward the prior-season rate when the current-season sample is small (**Original**).
 
 ### 3.2 Box prior
 
-- **Documented (S1):** "weighted using boxPIPM's weightings stabilized using Offensive Archetypes."
-- **Documented (S5): boxPIPM coefficients.** Inputs are pace-adjusted per-36 stats. The prior was fit by weighted regression to Engelmann's 15-year RAPM.
+- **Documented (S1):** "weighted using boxPIPM's weightings stabilized using Offensive Archetypes." "The coefficients for the boxscore component are as follows in that PIPM writeup page."
+- **Documented (S5): boxPIPM.** Inputs are "pace adjusted per 36 minute statistics." The prior was fit by "a weighted regression against a 15-year RAPM … provided by Jeremias Engelmann."
 
 | Input | OPI Box | DPI Box |
 | --- | ---: | ---: |
@@ -81,135 +98,171 @@ Expected LEBRON is out of scope. It is a separate predictive product (S3), built
 | 3PA/36 | −0.612 | −0.138 |
 | Intercept | −5.621 | −3.521 |
 
-  - GS% is read as games started divided by games played (**Inferred**).
-  - The PIPM team adjustment applies only before 2000–01 (S5), so it does not apply to BIL seasons.
-  - Whether the DPI Box was fit directly or as Total − Offense is **Unknown**. S3 calls "offense + total, defense as residual" the "historical practice."
-- **Stabilization (Documented, S1 + S7):** pad each input as (stat + X·μ) / (denominator + X). S7 gives the values below, fit by differential evolution on every player-game since 2001 to predict rest-of-season performance.
-  - The values most relevant to boxPIPM inputs:
+  - **Inferred:** GS% is games started divided by games played.
+  - **Unknown:** whether the DPI Box was fit directly or as Total − Offense. S3 calls offense + total, with defense as the residual, the "historical practice."
+  - **Unknown:** whether the intercepts, which reflect the league at fitting time, are re-centered each season. BIL re-centers the box prior to a possession-weighted league mean of 0 for each side and season before shrinkage (**Original**). #318 ablates this choice.
 
-    | Stat | X | Denominator |
-    | --- | ---: | --- |
-    | fg3a_100 | 29.29 | poss |
-    | ast_100 | 55.57 | poss |
-    | trb_100 | 60.52 | poss |
-    | fg2a_100 | 68.39 | poss |
-    | blk_100 | 151.22 | poss |
-    | fta_100 | 197.58 | poss |
-    | pf_100 | 218.92 | poss |
-    | tov_100 | 425.69 | poss |
-    | stl_100 | 632.61 | poss |
-    | fg2_pct | 127.33 | fg2a |
-    | fg3_pct | 242.61 | fg3a |
-    | ft_pct | 24.11 | fta |
+- **Team adjustment (Unknown).** S5 contradicts itself. It applies "a team adjustment … to the data for seasons before 2000-01," and also says "the last aspect of PIPM is a team adjustment in the same way of Box Plus-Minus" (usually under 0.5 points). Whether LEBRON's box prior or final ratings are team-adjusted is unpublished. BIL's primary has no team adjustment (**Original**). A BPM-style team adjustment of the box prior is an #316 ablation (**Experimental**).
 
-  - The full 26-row table lives in S7.
-  - **Documented (S1, S3):** LEBRON replaces the league mean μ with the archetype mean, e.g. "a Post Scorer's 3-point shooting % is regressed toward average 3P% of Post Scorers."
-  - **Unknown:** whether LEBRON re-estimated X per archetype (a search snippet says padding values were "calculated for each Offensive Archetype"), and how the "previous year" data in S1 enters.
-  - S7 has no points rate, so BIL pads the components and rebuilds points as 2·FG2A·FG2% + 3·FG3A·FG3% + FTA·FT% (**Inferred**).
+- **Stabilization (Documented, S1 + S7).** "Combining a technique outlined by Kostya Medvedovsky … with our Offensive Archetypes."
+  - S7's padding: padded rate = (count + X·μ) / (denominator + X). For per-100 stats μ is per 100 possessions, so the count added is X·μ/100.
+  - S7 fit X by differential evolution on every player-game since 2001, to predict rest-of-season performance. The table has 27 rows. The values relevant here:
+
+    | Stat | X | Denominator | League μ (S7) |
+    | --- | ---: | --- | ---: |
+    | fg3a_100 | 29.29 | poss | 4.322 |
+    | ast_100 | 55.57 | poss | 4.678 |
+    | trb_100 | 60.52 | poss | 9.059 |
+    | fg2a_100 | 68.39 | poss | 13.256 |
+    | fga_100 | 89.62 | poss | 17.578 |
+    | blk_100 | 151.22 | poss | 1.045 |
+    | fta_100 | 197.58 | poss | 5.114 |
+    | pf_100 | 218.92 | poss | 4.475 |
+    | tov_100 | 425.69 | poss | 2.949 |
+    | stl_100 | 632.61 | poss | 1.618 |
+    | fg2_pct | 127.33 | fg2a | 0.485 |
+    | fg3_pct | 242.61 | fg3a | 0.356 |
+    | ft_pct | 24.11 | fta | 0.758 |
+    | pm_100 | 1,007.21 | poss | 0 |
+
+  - **Documented (S1, S3):** LEBRON replaces league μ with archetype μ. S1: an Off-Screen Shooter "won't use the same average value in their calculations as a Roll & Cut Big." S3: "a Post Scorer's 3-point shooting % is regressed toward average 3P% of Post Scorers."
+  - **Unknown:**
+    - whether LEBRON re-estimated X per archetype (a snippet says padding values were "calculated for each Offensive Archetype")
+    - how "smaller minute players from previous year" data enters (S1)
+  - **Inferred:** S7 has no points rate, so BIL pads the shooting components and rebuilds points as 2·FG2A·FG2% + 3·FG3A·FG3% + FTA·FT%. Pace adjustment and per-36 scaling are applied after padding.
   - Variants:
-    - (i) S7's X with archetype μ is the primary.
-    - (ii) X re-estimated per archetype by S7's rest-of-season method on BIL data before 2023-07-01 (**Experimental**).
-    - (iii) Global μ (**Experimental**).
-    - (iv) Unpadded (**Experimental**).
-- **`lebron-2026` box prior:** separate offense and defense regressions on side-relevant padded features, refit on BIL's independent multi-season RAPM targets (#28/#30) using pre-2023 data only (**Inferred**). S3 reports WNBA holdout correlations of about 0.75 (offense) and 0.57 (defense). Only those relative magnitudes are a sanity check; they are not targets.
+    - (i) S7's X with archetype μ: the primary.
+    - (ii) X re-estimated per archetype by S7's rest-of-season method on BIL data before 2023-07-01.
+    - (iii) S7's X with league μ.
+    - (iv) Unpadded.
+
+    (ii)–(iv) are **Experimental**.
+
+- **`lebron-2026` box prior (Original).** Separate offense and defense ridge models on side-relevant padded features. They are fit against BIL's independent RAPM targets (#28/#30), possession-weighted, using data before 2023-07-01 only. S3 reports WNBA holdout correlations of about 0.75 (offense) and 0.57 (defense). These are context, not targets.
 
 ### 3.3 Offensive roles
 
-- **Documented (S2), classic:** 12 roles, assigned with thresholds hand-designed by the authors.
-  - Guard/wing roles: Primary Ball Handler, Secondary Ball Handler, Shot Creator, Slasher, Athletic Finisher, Off-Screen Shooter, Movement Shooter, Stationary Shooter.
-  - Big roles: Versatile Big, Post Scorer, Stretch Big, Roll & Cut Big.
-  - Inputs: Synergy play types, NBA drive tracking (so roles exist only from 2013), 3PA rate and an estimated initiation rate.
-  - Role transitions were reported for players with 100+ scoring possessions.
-  - How seasons before 2013 were handled is **Unknown**. LEBRON's database starts in 2009.
-- **Documented (S3), 2026:** k-means on play-type profiles defines centroids, and a fixed-centroid GMM gives soft membership probabilities.
-  - S4 shows current NBA labels for position class (On/Off-Ball Guard, Wing, Big) and defensive role (Anchor Big, Helper, Point of Attack, Mobile Big, Low Activity).
-  - Whether defensive roles enter LEBRON is **Unknown**.
-- **BIL proxy (Original/Experimental):** Synergy play types and drive tracking are unavailable, so #315 builds roles from play-by-play and shot detail:
+- **Documented (S2), classic:**
+  - The roles: "Without further ado, here are the 12 offensive roles."
+    - Guard/wing roles: Primary Ball Handler, Secondary Ball Handler, Shot Creator, Slasher, Athletic Finisher, Off Screen Shooter, Movement Shooter, Stationary Shooter.
+    - Big roles: Versatile Big, Post Scorer, Stretch Big, Roll & Cut Big.
+  - Inputs: Synergy play types, drives per 75, 3PA rate and an estimated initiation rate. Bigs "qualify based on frequencies of post up, roll man, putback, cut, and dump off chances."
+  - Roles are calculated "for the 2013-20 seasons" because they use drive data.
+  - S2's role-transition analysis used "100+ scoring possessions."
+- **Inferred:** assignment is rule-based, with cut points set where the authors found "natural divisions." The cut points and the handling of seasons before 2013 (LEBRON's database starts in 2009) are **Unknown**.
+- **Documented for the WNBA (S3), 2026:**
+  - "Re-trained … through k-means clustering, which identifies players with similar play type profiles."
+  - Then a "fixed-centroid Gaussian Mixture Model" assigns each player a probability for each archetype.
+- **Unknown:** S4 shows NBA position classes (On/Off-Ball Guard, Wing, Big) and defensive roles (e.g. Anchor Big, Helper, Point of Attack, Mobile Big). Whether either enters LEBRON is unpublished.
+- **BIL proxy (Original/Experimental), #315.** Synergy and drive tracking are unavailable, so roles come from play-by-play and shot detail:
   - shot zone and distance mix
   - assisted share
   - shot action types: driving, pull-up, step-back, cutting, putback, hook/post, alley-oop
   - 3PA rate, AST%, USG%, OREB% and FT rate
-- **Soft membership in padding (Inferred):** μ_soft = Σ_k p_k·μ_k.
+
+  The proxy covers every BIL season, which is a deviation from BBall Index's 2013 start.
+- **Inferred:** the soft-membership padding mean is μ_soft = Σ_k p_k·μ_k.
 
 ### 3.4 Prior-informed RAPM
 
 - **Documented (S8):**
   - Rows: stints with possessions > 0.
-  - Target: 100·points/possessions, weighted by possessions.
-  - Design: one regression with +1 offense columns and −1 defense columns for each player, plus an intercept.
-  - Fit: `RidgeCV`, 5-fold, λ ∈ {0.01, 0.05, 0.1}, α = λ·n/2.
-- **Documented (S1, S3):** shrinkage goes toward the box prior: "instead of being regularized toward zero … regressed toward the boxscore estimate."
-- **Inferred:** fit ridge on y − X·β_prior and add β_prior back. This is the standard equivalence.
-- **Original:** BIL uses its canonical possession rows, luck-adjusted per §3.1, with possession weights. λ is chosen by grouped CV on development data only, starting from S8's grid. Home court and other covariates follow S8, which uses none beyond the intercept.
-- **Windows:** classic is single-season. 2026 pools 10 seasons with exponential decay; the half-life is chosen on pre-2023 held-out possessions (**Experimental** grid).
-- **Combination:** LEBRON does not use PIPM's second-stage combination regression. S1 contrasts LEBRON's "actual RAPM calculations" with PIPM's "estimated RAPM." S5's combination weights (O: 0.247 On/Off, 0.479 Box, 0.205 AVG; D: 0.428, 0.503, 0.296) are recorded for provenance only.
+  - Target: y = 100·points/possessions, weighted by possessions.
+  - Design: one joint regression with +1 columns for the five offensive players and −1 columns for the five defenders, plus an intercept. A positive D coefficient means good defense.
+  - Fit: `RidgeCV`, 5-fold, λ ∈ {0.01, 0.05, 0.1}, α = λ·n/2, where n is the number of rows.
+  - S8 itself notes that O + D "should really be" weighted by offensive and defensive possessions.
+  - S8 uses scikit-learn's removed `normalize=False`, so BIL uses an equivalent unnormalized fit.
+- **Documented (S1, S3):** the prior replaces zero as the shrinkage target. "Instead of being regularized toward zero, the calculation is regressed toward the boxscore estimate."
+- **Inferred:** fit ridge on the residual r = y − (Σ_off β^O_prior − Σ_def β^D_prior), then add β_prior back.
+- **Original:**
+  - BIL uses canonical possession rows, luck-adjusted per §3.1, with possession weights.
+  - Variant A fits the model twice (§3.1).
+  - One λ for the joint regression is chosen by game-grouped CV on development data, starting from S8's grid.
+  - There are no covariates beyond the intercept, as in S8.
+- **Windows:**
+  - `lebron-classic`: a single season.
+  - `lebron-2026`: 10 seasons with exponential decay weights. The half-life is chosen on held-out possessions before 2023-07-01 (**Experimental** grid).
+- **Combination (Inferred).** LEBRON does not use PIPM's second-stage combination regression. S1 says LEBRON uses "actual RAPM calculations (not estimates of RAPM calculations)," while PIPM "utilized estimated RAPM calculations." S5's weights are recorded for provenance only:
+  - O-PIPM: 0.24714 O-On/Off, 0.47893 OPI Box, 0.20545 O-AVG, intercept −0.29177.
+  - D-PIPM: 0.42754 D-On/Off, 0.50307 DPI Box, 0.29603 D-AVG, intercept 0.00504.
 
 ### 3.5 Scale, centering, Wins Added
 
-- **Documented (S1):** LEBRON = O-LEBRON + D-LEBRON per 100 possessions. 0 is average and −2.7 is replacement level. LEBRON measures impact, not talent.
-- **Original:** centering on a possession-weighted league mean of 0 per season, because S1 does not give the method.
-- **Documented (S1, S5) Wins Added:**
+- **Documented (S1):** "LEBRON is broken up between LEBRON (overall impact), O-LEBRON (offensive impact), and D-LEBRON (defensive impact)," per 100 possessions. "0 is average and -2.7 is replacement level." LEBRON is "a measure of impact, not talent."
+- **Original (centering):** possession-weighted league mean 0 for each side and season. LEBRON = O + D. The S8 weighting caveat is reported as a sensitivity.
+- **Documented (S1 + S5): Wins Added.** S1 "leverages weights from Jacob Goldstein's formula … applied to LEBRON instead of PIPM." S5's formula:
 
   WA = [ (r̄ + L/2)^13.98 / ((r̄ + L/2)^13.98 + (r̄ − L/2)^13.98) − 0.426 ] × MP/48,
 
-  where L = LEBRON. Reading r̄ as the mean of the player's on-court ORTG and DRTG is **Inferred**. #317 treats Wins Added as optional.
+  where r̄ = Average(onORTG, onDRTG) and L replaces PIPM.
+  - **Inferred:** onORTG and onDRTG are the player's on-court team ratings, possibly luck-adjusted, as S5 defines O-AVG and D-AVG.
+  - **Unknown:** whether 13.98 and 0.426 were refit for LEBRON's −2.7 replacement level.
+  - Wins Added is optional in #317.
 
 ## 4. BIL inputs, clocks and leakage
 
-| Step | BIL input | Clock |
-| --- | --- | --- |
-| Luck adjustment | Pilot event rows: shooter, 3PA and FTA outcomes, possession ownership (#138) | Season-long for the descriptive build; strict as-of for forecasting |
-| Box inputs, GS%, minutes, possessions | Canonical box features (`bil.features.box*`) and starts | As-of the cutoff |
-| boxPIPM coefficients, S7 padding values | External constants published in 2018 and 2020 | Their fit data predates the 2023–26 evaluation seasons. No BIL outcome influences them. |
-| Roles | #315 proxy | Season-long for descriptive; prior games only for forecasting |
-| `lebron-2026` box weights | #28/#30 RAPM targets, fit before 2023-07-01 | Dated parents for each origin, using #305's corrected-fold rules |
-| RAPM rows | `gold` 2004–25 (#171) and `silver` 2025–26 (#166) | Possessions before the cutoff |
-
-The descriptive reference uses within-season information by construction. Only the strict as-of variants enter the #318 forecasting benchmark.
+| Step | BIL input | Descriptive clock | As-of clock (forecasting) |
+| --- | --- | --- | --- |
+| Luck p̂ | Pilot event rows: shooter, 3PA and FTA outcomes, possession ownership (#138) | Season-long shooter and team averages | Games before the possession's date only |
+| Box rates, GS%, minutes, pace | Canonical box features (`bil.features.box*`) and starts | That season | Games before the cutoff |
+| boxPIPM coefficients, S7 X and league μ | External constants from 2018 and 2020: published method inputs, not LEBRON outputs | Fixed | Fixed. They were fit on seasons that overlap BIL's pre-2023 development period, so `lebron-classic` development metrics carry that label. They predate all 2023–26 evaluation seasons. |
+| Archetype means μ_k | Box rates by role | Same-season role means | Games before the cutoff in the current and previous season |
+| Role rules and centroids | #315 features | Thresholds, k-means and GMM fit before 2023-07-01, then frozen | Same frozen rules and centroids |
+| Role membership | #315 features | Season-long | Games before the cutoff, padded toward prior-season membership |
+| Padding variant (ii) X | BIL player-games | Fit before 2023-07-01 | Same |
+| `lebron-2026` box weights | #28/#30 RAPM targets | Fit before 2023-07-01 | Dated parents per origin, under #305's corrected-fold rules (#310) |
+| RAPM rows | `gold` 2004–25 (#171) and `silver` 2025–26 (#166) | That season, or the 10-season window | Possessions before the cutoff |
 
 ## 5. Unknowns register
 
-1. The exact "tweaked" luck adjustment.
-2. Whether LEBRON re-estimates padding X per archetype, and how "previous year" data enters the padding.
-3. Whether the DPI Box was fit directly or as a residual.
-4. The 2026 box-prior features and coefficients.
-5. The NBA decay-RAPM half-life and whether the NBA product uses decay RAPM at all.
-6. The role thresholds and centroids, and the pre-2013 role handling.
-7. Whether defensive roles enter LEBRON.
-8. The centering method.
-9. The λ actually chosen.
-10. The restatement policy: whether published history was recomputed under the 2026 method.
-11. The BBall Index terms text.
+1. The "tweaked" luck adjustment, and LEBRON's handling of S6's offense/defense conflict at possession level.
+2. Whether padding X was re-estimated per archetype, and how previous-year data enters.
+3. Whether the DPI Box was fit directly or as a residual, and whether box intercepts are re-centered each season.
+4. Team adjustment: whether one exists, and where it is applied.
+5. The 2026 box-prior features and coefficients.
+6. Whether the NBA product uses decay RAPM, and its half-life.
+7. Role thresholds, centroids and pre-2013 handling.
+8. Whether position classes or defensive roles enter LEBRON.
+9. The chosen λ, and whether offense and defense share it.
+10. The centering method.
+11. Whether the Wins Added constants were refit, and which on-court ratings r̄ uses.
+12. Update frequency and restatement policy: whether published history was recomputed under later methods.
+13. The text of the BBall Index terms.
 
 ## 6. Published LEBRON values (ADR-0052)
 
 - **Who captures them:** the maintainer authorized storing published LEBRON values for comparison (2026-12-03). BBall Index serves its ratings through `/api/`, which its robots.txt disallows, so agents must not fetch them. Capture is a manual export by the maintainer.
 - **Terms:** the terms page is unreadable to agents. The maintainer confirms the terms permit private noncommercial storage before the first capture.
 - **Storage:** files go under `data/raw/external/bball-index/<retrieval-date>/`, which is gitignored, with a SHA-256 receipt and the retrieval date. Each capture is a dated snapshot, because history may be restated.
-- **Use:** an agreement diagnostic only, after the #318 configuration freeze is recorded. The values never enter training, padding, λ or half-life choice, role assignment, calibration, or the choice between `lebron-classic` and `lebron-2026`. The repository holds only aggregate agreement statistics, attributed to BBall Index. Agreement is not evidence of accuracy (project plan rule 5).
+- **Access before the freeze:** no agent or BIL code may read this directory until #318 commits a freeze record, a manifest hash of the frozen configurations and parameters.
+- **Use:** an agreement diagnostic only, after the freeze. The values never enter training, padding, λ or half-life choice, role assignment, calibration, or the choice between `lebron-classic` and `lebron-2026`. The repository holds only aggregate agreement statistics, attributed to BBall Index. Agreement is not evidence of accuracy (project plan rule 5).
 
 ## 7. Preregistered evaluation for #318
 
 - **Data periods:**
-  - Development and every selection (λ, half-life, padding re-estimation, `lebron-2026` box weights, role-proxy method): before 2023-07-01, on #305's corrected folds.
+  - Development and every selection (λ, half-life, padding (ii), `lebron-2026` box weights, role rules and centroids): before 2023-07-01, on #305's corrected folds.
   - 2023–24 and 2024–25 `gold`: labeled previously inspected.
   - 2025–26 `silver`: labeled development-exposed.
-- **Primary arms:** `lebron-classic` and `lebron-2026`, both strict as-of daily, each with luck variant A and padding variant (i).
-- **Comparators:** frozen `ei_daily`, DARKO DPM on corrected folds, `team_daily` and `hca`. All use matched #39 calibration, with minutes and pace held fixed.
-- **Metrics:**
-  - Possession MSE, margin RMSE, win log loss and calibration, with game- and week-clustered 95% intervals.
+- **Primary arms:** `lebron-classic` and `lebron-2026`, both strict as-of daily, each with luck variant A and padding variant (i). Both are reported. Neither is ranked as the reference.
+- **Comparators:** frozen `ei_daily`, DARKO DPM on corrected folds (#310), `team_daily` and `hca`. All use matched #39 calibration, with minutes and pace held fixed.
+- **Primary metric:** regular-season possession MSE, with a game-clustered 95% bootstrap interval of the paired difference. An arm or ablation "improves" only if that interval lies entirely below 0.
+- **Secondary metrics:**
+  - Margin RMSE and win log loss, with game- and week-clustered intervals.
+  - Calibration.
   - Year-to-year stability.
   - Prediction of next-season independent RAPM.
-- **Ablations:**
-  - Luck adjustment: A, B and C.
+- **Ablations, each run against the primary arm:**
+  - Luck adjustment: A, B, C and N.
   - Padding: (i)–(iv).
   - Roles: hard vs soft.
-  - Prior: box prior vs zero (plain RAPM).
+  - Box-prior re-centering: on vs off.
+  - Team adjustment (BPM-style).
+  - Prior: box prior vs zero.
   - Window: single-season vs decay.
   - Box prior alone.
-  - Clocks: descriptive vs as-of (stability only).
+  - Clocks: descriptive vs as-of, for stability only.
 - **Falsification:**
   - Report every negative ablation.
-  - If luck adjustment or role padding does not improve out-of-sample prediction, say so. The reference keeps the documented method regardless.
-  - If the full model cannot be distinguished from the box prior alone, report that against S1's claim that the prior alone does worse.
+  - If luck adjustment (A vs N) or role padding ((i) vs (iii)) does not improve the primary metric, report that. The reference keeps the documented method regardless (project plan rule 3).
+  - If the full model does not improve on the box prior alone, report that against S1's implication that the prior alone does worse.
 - **Agreement diagnostic:** against published values, after the freeze only (§6).
