@@ -641,12 +641,19 @@ def fit_dpm_as_of(
         dtype=np.int64,
     )
     player_ids = np.concatenate([design_ids, extra_ids])
-    str_ids = [str(int(p)) for p in player_ids]
+    # The matrix also contains players from future scoring rows. They receive the
+    # common cold prior for prediction and are absent from the published ratings.
+    weighted_diag = np.asarray(weights @ design.on_court[index], dtype=np.float64).ravel()
+    m = design.size
+    observed = np.array([str(p) in skill_snapshot.means for p in player_ids])
+    observed[:m] |= (weighted_diag[:m] + weighted_diag[m:]) > 0
+    str_ids = [
+        str(p) if known else "__cold__" for p, known in zip(player_ids, observed, strict=True)
+    ]
 
     x, var_ratio = build_box_dpm_features(skill_snapshot, str_ids, kalman_params, birthdates)
     box_off, box_def, box_off_var, box_def_var = predict_box_dpm(box_fit, x, var_ratio)
 
-    m = design.size
     prior_offset = np.asarray(
         design.players @ np.concatenate([box_off[:m], box_def[:m]]), dtype=np.float64
     )
@@ -666,7 +673,6 @@ def fit_dpm_as_of(
     dpm_def = box_def + delta_def
 
     # Compute effective decayed on-court exposure (diagonal of X^T W_d X).
-    weighted_diag = np.asarray(weights @ design.on_court[index], dtype=np.float64).ravel()
     eff_off = np.zeros(player_ids.size, dtype=np.float64)
     eff_def = np.zeros(player_ids.size, dtype=np.float64)
     eff_off[:m] = weighted_diag[:m]
@@ -685,20 +691,22 @@ def fit_dpm_as_of(
     def_std = np.sqrt(np.maximum(MIN_VAR, def_post_var))
     tot_std = np.sqrt(np.maximum(MIN_VAR, off_post_var + def_post_var))
 
+    public_index = np.flatnonzero(observed)
+    public_index = public_index[np.argsort(player_ids[public_index])]
     return DPMSnapshot(
         cutoff=cutoff,
-        player_ids=player_ids,
-        offense=dpm_off,
-        defense=dpm_def,
-        box_offense=box_off,
-        box_defense=box_def,
-        on_court_off_delta=delta_off,
-        on_court_def_delta=delta_def,
-        offense_std=off_std,
-        defense_std=def_std,
-        total_std=tot_std,
-        eff_off_poss=eff_off,
-        eff_def_poss=eff_def,
+        player_ids=player_ids[public_index],
+        offense=dpm_off[public_index],
+        defense=dpm_def[public_index],
+        box_offense=box_off[public_index],
+        box_defense=box_def[public_index],
+        on_court_off_delta=delta_off[public_index],
+        on_court_def_delta=delta_def[public_index],
+        offense_std=off_std[public_index],
+        defense_std=def_std[public_index],
+        total_std=tot_std[public_index],
+        eff_off_poss=eff_off[public_index],
+        eff_def_poss=eff_def[public_index],
         temporal_name=temporal.name,
         offense_ridge=offense_ridge,
         defense_ridge=defense_ridge,
