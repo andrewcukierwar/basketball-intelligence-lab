@@ -92,6 +92,7 @@ DEV_END = rapm.DEV_END
 CONFIGS = rapm.CONFIGS
 COMPARATORS = ("darko_dpm_daily", "ei_daily", "team_daily", "hca")
 DARKO_ARCHIVE = Path("darko/m9_dpm_validation_v2.json")
+DARKO_ARCHIVE_SHA256 = "b3cf2c9c3ff540d9ba0dbe3ea831dbeaf65aaed37132fdc13d856fa0c0829d65"
 NEXT_SEASON_PAIRS = {
     # Development pairs predate 2023-07-01 but are in-sample for λ and half-life selection.
     "development": ((2020, 2021), (2021, 2022)),
@@ -113,7 +114,17 @@ DEPENDENCIES = (
     "bil/models/rapm/multiseason.py",
     "bil/models/rapm/reference.py",
     "bil/models/expected_impact.py",
+    "bil/models/expected_impact_outer.py",
+    "bil/models/ei_2025_silver_replay.py",
     "bil/models/refresh_cadence.py",
+    "bil/models/darko/kalman_skills.py",
+    "bil/models/darko/aging.py",
+    "bil/models/darko/run_skills_benchmark.py",
+    "bil/models/spm.py",
+    "bil/models/spm_build.py",
+    "bil/models/rapm/baseline.py",
+    "bil/features/box.py",
+    "bil/features/box_build.py",
 )
 
 
@@ -658,7 +669,19 @@ def _constants() -> dict[str, Any]:
     }
 
 
+def _head_commit() -> str:
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain", "--", "src"], capture_output=True, text=True, check=True
+    ).stdout
+    if dirty.strip():
+        raise RuntimeError("freeze from a clean src/ tree, so the frozen code has a commit")
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
 def freeze_record(data_root: Path) -> dict[str, Any]:
+    commit = _head_commit()
     ctx = load_context(data_root)
     check = crosscheck(ctx, CALIBRATION_SEASONS)
     zero = select_zero_lambda(ctx)
@@ -668,6 +691,7 @@ def freeze_record(data_root: Path) -> dict[str, Any]:
     development = development_metrics(ctx)
     return {
         "version": VERSION,
+        "code_commit": commit,
         "code_sha256": dependency_hashes(),
         "inputs_sha256": ctx.inputs,
         "selection": {
@@ -696,20 +720,22 @@ def _committed(path: Path) -> bool:
     return tracked.returncode == 0 and clean.returncode == 0
 
 
-def check_freeze(frozen: Mapping[str, Any], ctx: Context) -> None:
-    """Refuse to evaluate if anything the freeze fixed has changed."""
-    checks = {
+def check_freeze(frozen: Mapping[str, Any], ctx: Context | None = None) -> None:
+    """Refuse to evaluate if anything the freeze fixed has changed. Without a context, only
+    the checks that need no data (run first, to fail fast)."""
+    checks: dict[str, tuple[Any, Any]] = {
         "version": (frozen["version"], VERSION),
         "code": (frozen["code_sha256"], dependency_hashes()),
-        "inputs": (frozen["inputs_sha256"], ctx.inputs),
-        "lambdas": (frozen["selection"]["lambdas"], ctx.selection["lambdas"]),
-        "half_life": (
-            frozen["selection"]["half_life_days"],
-            ctx.selection["half_life"]["half_life_days"],
-        ),
         "arms": (frozen["arms"], _arm_table()),
         "constants": (frozen["constants"], json.loads(json.dumps(_constants()))),
     }
+    if ctx is not None:
+        checks["inputs"] = (frozen["inputs_sha256"], ctx.inputs)
+        checks["lambdas"] = (frozen["selection"]["lambdas"], ctx.selection["lambdas"])
+        checks["half_life"] = (
+            frozen["selection"]["half_life_days"],
+            ctx.selection["half_life"]["half_life_days"],
+        )
     changed = [name for name, (a, b) in checks.items() if a != b]
     if changed:
         raise ValueError(f"the evaluation differs from the freeze record: {changed}")
@@ -943,20 +969,28 @@ def evaluate(data_root: Path, out: Path) -> dict[str, Any]:
     if not FREEZE.exists() or not _committed(FREEZE):
         raise RuntimeError("commit the freeze record before scoring 2023+ data")
     frozen = json.loads(FREEZE.read_text())
+    check_freeze(frozen)
+    archive = data_root / "processed" / DARKO_ARCHIVE
+    _verify(archive, DARKO_ARCHIVE_SHA256)
     started = time.perf_counter()
     staging = out.with_name(out.name + ".partial")
     staging.mkdir(parents=True, exist_ok=True)
-    (staging / "freeze_sha256").write_text(sha256(FREEZE.read_bytes()).hexdigest())
+    stamp = staging / "freeze_sha256"
+    freeze_digest = sha256(FREEZE.read_bytes()).hexdigest()
+    if stamp.exists() and stamp.read_text() != freeze_digest:
+        raise RuntimeError(f"{staging} was started under another freeze record")
+    stamp.write_text(freeze_digest)
     # DARKO first (comparators and the matched scoring set), then LEBRON, to limit peak memory.
     capture: dict[str, Any] = {}
     with TemporaryDirectory(prefix=".lebron-val-", dir=out.parent) as sandbox:
         darko_results = darko.run_validation(
             data_root / "raw", data_root / "processed", Path(sandbox) / "darko.json", capture
         )
-    archived = json.loads((data_root / "processed" / DARKO_ARCHIVE).read_text())
+    archived = json.loads(archive.read_text())
     for label in PERIODS:
-        if darko_results[label]["possessions"]["mse"] != archived[label]["possessions"]["mse"]:
-            raise ValueError(f"{label}: DARKO's rerun differs from {DARKO_ARCHIVE}")
+        for part in (("possessions", "mse"), ("regular_season", "arms")):
+            if darko_results[label][part[0]][part[1]] != archived[label][part[0]][part[1]]:
+                raise ValueError(f"{label}: DARKO's rerun {part} differs from {DARKO_ARCHIVE}")
     ctx = load_context(data_root)
     check_freeze(frozen, ctx)
     ctx.rater.zero_lambdas = frozen["selection"]["zero_prior_lambdas"]
@@ -974,7 +1008,7 @@ def evaluate(data_root: Path, out: Path) -> dict[str, Any]:
         "code_sha256": dependency_hashes(),
         "freeze_sha256": sha256(FREEZE.read_bytes()).hexdigest(),
         "runtime_seconds": round(time.perf_counter() - started, 1),
-        "darko_rerun_matches_archive": True,
+        "darko_rerun_matches_archive": {"sha256": DARKO_ARCHIVE_SHA256, "checked": True},
         "periods": periods,
         "next_season_rapm": next_season(ctx, NEXT_SEASON_PAIRS["evaluation"]),
         "stability": stability(ctx.rapm_dir, first_season=DEV_END.year - 1),
