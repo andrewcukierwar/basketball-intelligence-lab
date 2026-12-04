@@ -25,8 +25,9 @@ All sources were retrieved on 2026-12-03.
 | S6 | Goldstein, [Defining and calculating luck-adjusted ratings](https://fansided.com/2018/01/08/nylon-calculus-calculating-luck-adjusted-ratings/), 2018-01-08 | Text, with a worked example: 2016–17 Kawhi Leonard. S1 says the method "deserves credit from both Nathan Walker and Jacob Goldstein." |
 | S7 | Medvedovsky, [NBA stabilization rates and the padding approach](https://kmedved.com/2020/08/06/nba-stabilization-rates-and-the-padding-approach/), 2020-08-06 | Text, plus the padding table image (SHA-256 `d19f7a7742d17918f898d17a973a3e7511d98ad65a4aa1e5976d19431194c794`). |
 | S8 | Ryan Davis, [`rapm/rapm.py`](https://github.com/rd11490/NBA_Tutorials/blob/008286411d222a9c516dde4d776f9be593530e1b/rapm/rapm.py), commit `0082864` (2022-09-09) | S1: "We utilized Ryan Davis' tutorial script for our RAPM calculations." |
+| S9 | BBall Index, LEBRON Box Prior page, [Wayback snapshot 2021-02-24](https://web.archive.org/web/20210224200222/https://www.bball-index.com/lebron-box-prior/) | Methodology text read in full. It precedes the data table, so the capture's truncation at 1 MB does not affect it: "the modified boxPIPM used as a prior for Luck-Adjusted RAPM"; "boxBRON stabilizes/pads each box score input usually used in boxPIPM using padding values calculated for each Offensive Archetype." The page's data table is published values and falls under §6. |
 
-**Not readable:** the BBall Index pages `/lebron-box-prior/` and terms and conditions, both client-rendered. The Thinking Basketball podcast (#74) has not been listened to. The first research pass (comment on #46) relied on search snippets, which are cited only where marked "snippet."
+**Not readable live:** the BBall Index terms and conditions and the current app pages, which are client-rendered. S9 is the archived box-prior page. The Thinking Basketball podcast (#74) has not been listened to. The first research pass (comment on #46) relied on search snippets, which are cited only where marked "snippet."
 
 ## 2. Configurations, estimands and cadence
 
@@ -126,17 +127,18 @@ Both can be proposed after #318.
     | pm_100 | 1,007.21 | poss | 0 |
 
   - **Documented (S1, S3):** LEBRON replaces league μ with archetype μ. S1: an Off-Screen Shooter "won't use the same average value in their calculations as a Roll & Cut Big." S3: "a Post Scorer's 3-point shooting % is regressed toward average 3P% of Post Scorers."
+  - **Documented (S9):** padding values are "calculated for each Offensive Archetype." So LEBRON uses per-archetype X, not S7's single league-wide X.
   - **Unknown:**
-    - whether LEBRON re-estimated X per archetype (a snippet says padding values were "calculated for each Offensive Archetype")
+    - the per-archetype X values and how they were estimated. BIL uses S7's rest-of-season method (**Inferred**).
     - how "smaller minute players from previous year" data enters (S1)
   - **Inferred:** S7 has no points rate, so BIL pads the shooting components and rebuilds points as 2·FG2A·FG2% + 3·FG3A·FG3% + FTA·FT%. Pace adjustment and per-36 scaling are applied after padding.
   - Variants:
-    - (i) S7's X with archetype μ: the primary.
-    - (ii) X re-estimated per archetype by S7's rest-of-season method on BIL data before 2023-07-01.
+    - (ii) X re-estimated per archetype by S7's rest-of-season method, with archetype μ, as dated parents (§4). This is the primary (**Inferred**, from S9 and S7).
+    - (i) S7's league-wide X with archetype μ.
     - (iii) S7's X with league μ.
     - (iv) Unpadded.
 
-    (ii)–(iv) are **Experimental**.
+    (i), (iii) and (iv) are **Experimental**.
 
 - **`lebron-2026` box prior (Original).** Separate offense and defense ridge models on side-relevant padded features. They are fit against BIL's independent RAPM targets (#28/#30), possession-weighted, using data before 2023-07-01 only. S3 reports WNBA holdout correlations of about 0.75 (offense) and 0.57 (defense). These are context, not targets.
 
@@ -216,7 +218,7 @@ Both can be proposed after #318.
 ## 5. Unknowns register
 
 1. The "tweaked" luck adjustment, and LEBRON's handling of S6's offense/defense conflict at possession level.
-2. Whether padding X was re-estimated per archetype, and how previous-year data enters.
+2. The per-archetype padding values and their estimation method, and how previous-year data enters.
 3. Whether the DPI Box was fit directly or as a residual, and whether box intercepts are re-centered each season.
 4. Team adjustment: whether one exists, and where it is applied.
 5. The 2026 box-prior features and coefficients.
@@ -229,21 +231,32 @@ Both can be proposed after #318.
 12. Update frequency and restatement policy: whether published history was recomputed under later methods.
 13. The text of the BBall Index terms.
 
-## 6. Published LEBRON values (ADR-0052)
+## 6. Published LEBRON values (ADR-0052, amended for #322)
 
-- **Who captures them:** the maintainer authorized storing published LEBRON values for comparison (2026-12-03). BBall Index serves its ratings through `/api/`, which its robots.txt disallows, so agents must not fetch them. Capture is a manual export by the maintainer.
-- **Terms:** the terms page is unreadable to agents. The maintainer confirms the terms permit private noncommercial storage before the first capture.
-- **Storage:** files go under `data/raw/external/bball-index/<retrieval-date>/`, which is gitignored, with a SHA-256 receipt and the retrieval date. Each capture is a dated snapshot, because history may be restated.
-- **Access before the freeze:** no agent or BIL code may read this directory until #318 commits a freeze record, a manifest hash of the frozen configurations and parameters.
+- **Authorization:** the maintainer authorized storing published LEBRON values for comparison, and on 2026-12-03 directed a broad search for snapshots.
+- **Capture routes:**
+  - (a) Internet Archive snapshots, `scripts/capture_lebron_wayback.py`, agent-run.
+  - (b) Public third-party GitHub copies with their git history, `scripts/capture_lebron_github.py`, agent-run. These are a secondary provenance tier; a commit time is an upper bound on publication time.
+  - (c) The live site, `scripts/capture_lebron_live.py`, run only by the maintainer, because robots.txt disallows `/api/`.
+
+  Mirrors whose robots.txt disallows the path are not captured.
+- **Terms:** nobody has reviewed the BBall Index terms text (client-rendered). Instead of that review, the captures rely on the maintainer's 2026-12-03 direction to look for LEBRON data in the Internet Archive and other public copies (ADR-0052). Use stays private and noncommercial.
+- **Storage:**
+  - Raw files and per-snapshot receipts go under `data/raw/external/bball-index/{wayback,github,live/<date>}/`, which is gitignored. Each capture is a dated snapshot, because history may be restated.
+  - Schema-only outputs go under `data/interim/bball-index-schema/`: column names (only from genuine header rows) or counts, row counts, and season counts restricted to season-like keys.
+- **Access before the freeze:**
+  - No agent or BIL code reads the raw files until #318 commits a freeze record, a manifest hash of the frozen configurations and parameters.
+  - Exception: the capture scripts may parse the raw files to write the schema-only outputs, which agents may read.
+  - A known accidental exposure (about 20 rows of 2014–15 boxLEBRON) is recorded on #322 and #318.
 - **Use:** an agreement diagnostic only, after the freeze. The values never enter training, padding, λ or half-life choice, role assignment, calibration, or the choice between `lebron-classic` and `lebron-2026`. The repository holds only aggregate agreement statistics, attributed to BBall Index. Agreement is not evidence of accuracy (project plan rule 5).
 
 ## 7. Preregistered evaluation for #318
 
 - **Data periods:**
-  - Development and every selection (λ, half-life, padding (ii), `lebron-2026` box weights, role rules and centroids): before 2023-07-01, on #305's corrected folds. Fitted components use dated parents at each origin (§4).
+  - Development and every selection (λ, half-life, `lebron-2026` box weights): before 2023-07-01, on #305's corrected folds. Fitted components (padding (ii) X, role rules and centroids, box weights) are dated parents refit at each season boundary on ended seasons (§4). Their fitting rules are fixed before 2023-07-01.
   - 2023–24 and 2024–25 `gold`: labeled previously inspected.
   - 2025–26 `silver`: labeled development-exposed.
-- **Primary arms:** `lebron-classic` and `lebron-2026`, both strict as-of daily, each with luck variant A and padding variant (i). Both are reported. Neither is ranked as the reference.
+- **Primary arms:** `lebron-classic` and `lebron-2026`, both strict as-of daily, each with luck variant A and padding variant (ii). Both are reported. Neither is ranked as the reference.
 - **Comparators:** frozen `ei_daily`, DARKO DPM on corrected folds (#310), `team_daily` and `hca`. All use matched #39 calibration, with minutes and pace held fixed.
 - **Primary metric:** regular-season possession MSE, scored against unadjusted actual points for every arm and luck variant, with a game-clustered 95% bootstrap interval of the paired difference. An arm or ablation "improves" only if that interval lies entirely below 0.
 - **Secondary metrics:**
@@ -253,7 +266,7 @@ Both can be proposed after #318.
   - Prediction of next-season independent RAPM.
 - **Ablations, each run against the primary arm:**
   - Luck adjustment: A, B, C and N.
-  - Padding: (i)–(iv).
+  - Padding: primary (ii) vs (i), (iii) and (iv).
   - Roles: hard vs soft.
   - Box-prior re-centering: on vs off.
   - Team adjustment (BPM-style).
@@ -263,6 +276,6 @@ Both can be proposed after #318.
   - Clocks: descriptive vs as-of, for stability only.
 - **Falsification:**
   - Report every negative ablation.
-  - If luck adjustment (A vs N) or role padding ((i) vs (iii)) does not improve the primary metric, report that. The reference keeps the documented method regardless (project plan rule 3).
+  - If luck adjustment (A vs N) or role padding ((ii) vs (iii)) does not improve the primary metric, report that. The reference keeps the documented method regardless (project plan rule 3).
   - If the full model does not improve on the box prior alone, report that against S1's implication that the prior alone does worse.
 - **Agreement diagnostic:** against published values, after the freeze only (§6).
