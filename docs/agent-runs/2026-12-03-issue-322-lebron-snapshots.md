@@ -1,7 +1,7 @@
 # Agent run: published LEBRON snapshots (#322)
 
 - **Date:** 2026-12-03
-- **Status:** Captures complete. Awaiting maintainer confirmation of the ADR-0052 terms sentence, then merge.
+- **Status:** Routes (a) to (c) merged in #323. Route (d) is in PR #326, awaiting maintainer confirmation.
 - **Related issues:** #46, #322, #316, #318
 - **Branch / commit / PR:** `claude/issue-46-lebron-capture`. The PR is linked from #322.
 

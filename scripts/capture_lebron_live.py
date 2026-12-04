@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from playwright.sync_api import Page, Response, sync_playwright
+from playwright.sync_api import Page, Response, Route, sync_playwright
 
 START_URLS = (
     "https://www.bball-index.com/nba",
@@ -105,6 +105,21 @@ class Recorder:
         self.save(url, request.method, post_data, response.status, body)
 
 
+def disallowed_navigation(url: str, is_navigation: bool) -> bool:
+    """A top-level navigation (including a redirect hop) to a robots-disallowed site path."""
+    parts = urlsplit(url)
+    return is_navigation and parts.netloc == SITE_HOST and parts.path.startswith(ROBOTS_DISALLOWED)
+
+
+def guard(route: Route) -> None:
+    request = route.request
+    if disallowed_navigation(request.url, request.is_navigation_request()):
+        print(f"blocked navigation to {urlsplit(request.url).path}")
+        route.abort()
+    else:
+        route.continue_()
+
+
 def settle(page: Page) -> None:
     try:
         page.wait_for_load_state("networkidle", timeout=20000)
@@ -143,6 +158,7 @@ def main() -> None:
         browser = playwright.chromium.launch(headless=not args.headed)
         page = browser.new_page()
         page.on("response", recorder.on_response)
+        page.route("**/*", guard)  # the app's own /api/ requests are not navigations; they pass
         queue = list(START_URLS)
         while queue and len(visited) < MAX_PAGES:
             url = queue.pop(0)
@@ -154,6 +170,8 @@ def main() -> None:
             except Exception as error:  # noqa: BLE001
                 print(f"skip {url}: {error}")
                 continue
+            if page.url.split("#")[0] != url:
+                print(f"{url} landed on {page.url}")
             settle(page)
             exercise_selects(page)
             hrefs = page.eval_on_selector_all(

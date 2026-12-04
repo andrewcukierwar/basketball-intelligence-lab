@@ -35,6 +35,17 @@ USER_AGENT = "bil-research-capture/1.0 (private noncommercial research)"
 FIRST_SEASON = 2009
 DELAY_SECONDS = 2.0
 FIELD = re.compile(r"^[a-z_][a-z0-9_]{0,39}$")
+MAX_FIELDS = 40
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects so a data URL can never lead to a robots-disallowed path."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+OPENER = urllib.request.build_opener(NoRedirect)
 
 
 def seasons(last_start_year: int) -> list[str]:
@@ -42,7 +53,12 @@ def seasons(last_start_year: int) -> list[str]:
 
 
 def schema(raw: bytes) -> dict[str, object]:
-    """Season label, player count and field names. Field names only if all are identifiers."""
+    """Season label, player count and field names.
+
+    Field names are emitted only when every player record has the same small set of identifier
+    keys. Data-keyed records (player IDs or names as keys) differ between players or are too many,
+    so they collapse to a count.
+    """
     try:
         parsed = json.loads(raw)
     except ValueError:
@@ -58,10 +74,11 @@ def schema(raw: bytes) -> dict[str, object]:
         else None,
         "players": len(players),
     }
+    key_sets = {tuple(sorted(p)) if isinstance(p, dict) else None for p in players}
     keys = sorted({k for p in players if isinstance(p, dict) for k in p})
-    result.update(
-        {"fields": keys} if all(FIELD.match(k) for k in keys) else {"field_count": len(keys)}
-    )
+    uniform = len(key_sets) == 1 and None not in key_sets and len(players) > 1
+    safe = uniform and len(keys) <= MAX_FIELDS and all(FIELD.match(k) for k in keys)
+    result.update({"fields": keys} if safe else {"field_count": len(keys)})
     return result
 
 
@@ -79,17 +96,25 @@ def main() -> None:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         entry: dict[str, object] = {"season": season, "url": url}
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
+            with OPENER.open(request, timeout=60) as response:
                 raw = bytes(response.read())
                 headers = response.headers
                 entry["status"] = response.status
         except urllib.error.HTTPError as error:
             entry["status"] = error.code
+            entry["missing"] = f"HTTP {error.code} (redirects are refused)"
             manifest.append(entry)
             print(f"{season}: HTTP {error.code}")
             time.sleep(DELAY_SECONDS)
             continue
+        except OSError as error:  # URLError, timeouts and resets: record and move on
+            entry["missing"] = f"network error: {type(error).__name__}"
+            manifest.append(entry)
+            print(f"{season}: {entry['missing']}")
+            time.sleep(DELAY_SECONDS)
+            continue
         if "json" not in (headers.get("Content-Type") or ""):
+            entry["content_type"] = headers.get("Content-Type")
             entry["missing"] = "app page returned instead of a data file"
             manifest.append(entry)
             print(f"{season}: no data file")
