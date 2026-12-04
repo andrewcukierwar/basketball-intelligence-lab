@@ -1,0 +1,224 @@
+{
+  "margin_calibration": {
+    "development_daily": {
+      "2021": "fec02f027cc0b9902bf8fceb88b269d88e34740a3b6f2fd31d9c01059a6a556c",
+      "2022": "b9093eaeaa8dda28f45f7a934695f6a0d3bb82a0f8a948ad78ace30864cc6c92"
+    },
+    "ei39": {
+      "a": 2.020762981454405,
+      "b": 0.9504312761268033,
+      "sigma": 13.540484529271904
+    },
+    "games": 2460,
+    "heads": {
+      "box": {
+        "a": 2.1048572807413093,
+        "b": 4.041543416162537,
+        "sigma": 13.825028828303994
+      },
+      "box_adj": {
+        "a": 2.071338352102457,
+        "b": 1.4823157748540943,
+        "sigma": 13.849562590303849
+      },
+      "openrapm": {
+        "a": 2.084053620495436,
+        "b": 1.152462374933945,
+        "sigma": 13.508849068432873
+      },
+      "prior_adj": {
+        "a": 2.082186771029708,
+        "b": 1.2101304186314388,
+        "sigma": 13.525315167750083
+      },
+      "prior_rapm": {
+        "a": 2.085957027044874,
+        "b": 0.9309613336056195,
+        "sigma": 13.59983225788034
+      },
+      "prior_shrink": {
+        "a": 2.071043670268911,
+        "b": 1.1064209170312136,
+        "sigma": 13.541456194681455
+      },
+      "rapm": {
+        "a": 2.1214570501818475,
+        "b": 1.8585111866745658,
+        "sigma": 13.67069654441042
+      }
+    },
+    "pace": 99.92825203252032,
+    "years": [
+      2021,
+      2022
+    ]
+  },
+  "pins": {
+    "arms": [
+      "rapm",
+      "box",
+      "box_adj",
+      "prior_rapm",
+      "prior_adj",
+      "prior_shrink",
+      "openrapm"
+    ],
+    "booster_params": "30f77a5a454daf16a336d7742d7429c13d6902126370636c04e6499aca00f9a7",
+    "calibration_seasons": [
+      2021,
+      2022
+    ],
+    "capture_dates": {
+      "2004-05": {
+        "earliest_model_receipt": "2026-11-23 18:36:11.278908-05:00",
+        "latest_model_receipt": "2026-11-23 18:36:12.359825-05:00"
+      },
+      "2005-06": {
+        "earliest_model_receipt": "2026-11-23 18:36:23.405462-05:00",
+        "latest_model_receipt": "2026-11-23 18:36:23.405462-05:00"
+      },
+      "2006-07": {
+        "earliest_model_receipt": "2026-11-23 18:36:33.422919-05:00",
+        "latest_model_receipt": "2026-11-23 18:36:33.422919-05:00"
+      },
+      "2007-08": {
+        "earliest_model_receipt": "2026-11-23 18:36:44.459643-05:00",
+        "latest_model_receipt": "2026-11-23 18:36:44.459643-05:00"
+      },
+      "2008-09": {
+        "earliest_model_receipt": "2026-11-23 18:36:54.690835-05:00",
+        "latest_model_receipt": "2026-11-23 18:36:54.690835-05:00"
+      },
+      "2009-10": {
+        "earliest_model_receipt": "2026-11-23 18:37:04.995308-05:00",
+        "latest_model_receipt": "2026-11-23 18:37:05.189682-05:00"
+      },
+      "2010-11": {
+        "earliest_model_receipt": "2026-11-23 18:37:16.557168-05:00",
+        "latest_model_receipt": "2026-11-23 18:37:16.557168-05:00"
+      },
+      "2012-13": {
+        "earliest_model_receipt": "2026-11-23 18:37:34.914348-05:00",
+        "latest_model_receipt": "2026-11-23 18:37:34.914348-05:00"
+      },
+      "2014-15": {
+        "earliest_model_receipt": "2026-11-23 18:37:57.871648-05:00",
+        "latest_model_receipt": "2026-11-23 18:37:57.871648-05:00"
+      },
+      "2015-16": {
+        "earliest_model_receipt": "2026-11-23 18:38:10.982660-05:00",
+        "latest_model_receipt": "2026-11-23 18:38:10.982660-05:00"
+      },
+      "2016-17": {
+        "earliest_model_receipt": "2026-11-23 18:38:30.311824-05:00",
+        "latest_model_receipt": "2026-11-23 18:38:30.311824-05:00"
+      },
+      "2018-19": {
+        "earliest_model_receipt": "2026-11-23 18:39:07.752230-05:00",
+        "latest_model_receipt": "2026-11-23 18:39:07.752230-05:00"
+      },
+      "2019-20": {
+        "earliest_model_receipt": "2026-11-23 18:39:24.144886-05:00",
+        "latest_model_receipt": "2026-11-23 18:39:24.144886-05:00"
+      },
+      "2020-21": {
+        "earliest_model_receipt": "2026-11-23 18:39:44.112567-05:00",
+        "latest_model_receipt": "2026-11-23 18:39:44.112567-05:00"
+      },
+      "2021-22": {
+        "earliest_model_receipt": "2026-11-23 18:40:06.581407-05:00",
+        "latest_model_receipt": "2026-11-23 18:40:06.581407-05:00"
+      },
+      "2022-23": {
+        "earliest_model_receipt": "2026-11-23 13:04:04.634961-05:00",
+        "latest_model_receipt": "2026-11-23 13:04:04.634961-05:00"
+      },
+      "2023-24": {
+        "earliest_model_receipt": "2026-11-23 18:40:36.839017-05:00",
+        "latest_model_receipt": "2026-11-23 18:40:36.839017-05:00"
+      },
+      "2024-25": {
+        "earliest_model_receipt": "2026-11-23 18:41:01.764284-05:00",
+        "latest_model_receipt": "2026-11-23 18:41:01.764284-05:00"
+      },
+      "2025-26": {
+        "earliest_model_receipt": "2026-11-28 12:08:30.059649-05:00",
+        "latest_model_receipt": "2026-11-28 12:08:30.059649-05:00"
+      }
+    },
+    "clock": "historical archive replay; game_date < cutoff",
+    "code": {
+      "__init__.py": "10c22ec431fd95a970e71b6c8337a559f2c35ed8a72b208b2a8c7db451374a13",
+      "coverage.py": "338f81b98862827a45829224c19e2230cbc227f8a932a42b2e169ef24dd60000",
+      "development.py": "c2c48c085e7513eb301b51fb6777ec014e244d2ee774e5d96a5722998a46f721",
+      "held_back.py": "287f827444afd44c817dee62e2ad20d92f88b3939749b206548a7ffa934eb7b3",
+      "hustle.py": "4e0dc733dcd860c9535dd40ea39ec588529510e78a49bca76095bfa0dba90b8d",
+      "reallocation.py": "cd1b2fc7b409b51a159f3c156f80e24f6c71d9ece1697634985e57f5f006bd3e",
+      "reference.py": "5e030c17d8963ec2a9fc9e470f53276b3a244e15f79c7346ed6d3aa8f07d28c1",
+      "season_ridge.py": "dbb36d3544870c216e84717ba7cc8d0df3b7d5e5f700e364b5376b28e3befc74",
+      "targets.py": "2dadf5f96b12ac0f6359876410e4bb1bb9648b0534afd1d7eaacbe05e7a943ee",
+      "validation.py": "27393314879c4ab871b1db04ad7e840828ea9e57b76a67df9cf18b13bcd91930"
+    },
+    "cohort_registration": "dc94fd3ba01e5f78cd140acdc57663b7c51303534e45c86dd33c981e40de1367",
+    "config": "openrapm-r2-played-date-v1",
+    "donors": {
+      "donor-2012": "0f6b976bc401cc67fa4daff3409c621a7cbb69e16412d5d82120642fbb77121f",
+      "donor-2014": "14be6d59b8f23ac7e6d88ac98302e9a09fb7f9c9d1d3b60db5150251a3fefd1a",
+      "donor-2015": "b42754f62f25ee2ab34ffdabe41866ac6ab5e08d0f68dd861f67cc0170d33478",
+      "donor-2016": "fe5e53de72071550b519c6828eeb30a3b30cac84ae663dcb228ba2f5862b2def",
+      "donor-2018": "f1043d16822306e0b6672d73e49ee4eeade89869a32919d02de5556a188bb852",
+      "donor-2019": "ab769678eb2ae53e28d6ede1d6282f2830288b27a00085cc8e206d9a8bb98317",
+      "donor-2020": "15509b92ba164555acea15647b15b9a2ff83b10eaa75ff40467beefb4195f8a4",
+      "donor-2021": "0feb2189db9a8bfa2e436fdd053b263bda32ae513fba23ef1c8de0536dcdeb5b",
+      "donor-2022": "59c7d0428c3a0998b29de7e12631e00f4f816aa0608279d44fea70dd09a1dbed"
+    },
+    "exposure": {
+      "2023-24": "gold, previously inspected",
+      "2024-25": "gold, previously inspected",
+      "2025-26": "silver, development-exposed"
+    },
+    "fold_seasons": {
+      "outer_gold_2023_25": [
+        2023,
+        2024
+      ],
+      "silver_2025_26": [
+        2025
+      ]
+    },
+    "historical_parent_count": 8,
+    "lines": {
+      "line-2012": "8d30e2f4a2c26fbb93054a4dc807e96eb2dbacfbaecacf970922318afd9b3a6d",
+      "line-2014": "2a96fd22b663b6d908c46d32d5535364c59bdbf14ac9c3bda308b710330add70",
+      "line-2015": "e84ec8d518714062a05ccb37a84805c36416d9423a5f26172d15fd9bceed77c2",
+      "line-2016": "31b6fa8b01075c63cd1c0b437217f7f3e70d4b3d0cbb8c9e617a412a13e71524",
+      "line-2018": "36e9e7d566a8f727e7a3423327d89571dbd02ee534c2044607ee88d7faf17caa",
+      "line-2019": "5c8b18c8b9061eacae0e680e9df6e6cc9ecb16fa8e16a060fa8ab77a1d5d0e78",
+      "line-2020": "8f6a202659fa3beb7ede9a00dc820742b053c4ebfbe4f368baf5025a637425ac",
+      "line-2021": "8388750fc50e2d4364fd0534493344060d8d98db3de84c7ba37d60c87e156fd3",
+      "line-2022": "ec9edc992dc145f2b9fc43c595ce1699462e5e842634678aca98efa46224e924"
+    },
+    "matched_baseline_code": "1c511541a40425083e650f13682fcfc94030f3ee79b76589405fdf8827f66e30",
+    "prior_ridge": 13037.0,
+    "roster_manifest": "e520603f540cfa53aead812abb0f2fc94cef70e23f8617db4a403762e4299164",
+    "training": {
+      "training-2004": "0899a7ec307ac3ed7e563e66c3ba3aedec4565f90df7a4758845d676ffd12962",
+      "training-2005": "25818619aef84f6fad47bcc15f45895f62df5379d91ff7f766815207bc35b9d3",
+      "training-2006": "998907b8683a7b6c4a7d7c9cf4509b10064aa5d80cac62611e8168aa12207c14",
+      "training-2007": "f7fd811ab6630eb636e77a97fa492b7be514cb85107a4a8008879bd395a68e61",
+      "training-2008": "f14b5e83b3ea0f6bf6035025b62895bbba882f9020bb6845d4a82cf80ad55712",
+      "training-2009": "7b77c0bb03a58c42b06eddf73c06f0a6347f77bb496bacf9ea2ab19a7912ce97",
+      "training-2010": "bc701419e4653776180b277a6d453ee66afa10e95523807f9442b7b522d8c34f",
+      "training-2012": "769d107298ddc83f9b31fe1d492c111d69d61c80e93953cb399fa6e61f7ff43c",
+      "training-2014": "c7a15541c360b6478317dbc8245f2c02410d9c055dd7c1ed98af5bfe773e7c61",
+      "training-2015": "0b06cfbfed9bd2e46f5ea28781809b9386d54c4a9bbf4aa5371d5151b2340775",
+      "training-2016": "3ae31a36848d77a0cdf8325f9ad63fb05c4fa28271cc1cf3664c6adefd1cefe1",
+      "training-2018": "9ebd329682fab572a7acaa5fc14e3fd5efbec1a02be94b671bad111a0c214a72",
+      "training-2019": "180ab7a6d6b61ce78c16e0c09adb9414a6233322610fc8825a4c9cf912859534",
+      "training-2020": "f5e5ccccf721721d9df8f11193754a46bc447823be9ef6ac1df18df6d5cb4d49",
+      "training-2021": "3dcdf50cdf4520ad3da04d65b6ef0eaa57a2f10a2262e397f71a025dfd4f0236",
+      "training-2022": "8332d98d710d79b85ba851b56c9953bc11061a7e1fec22b072532e9510d53a70"
+    },
+    "upstream_revision": "06f3845590f87897cc3d2535ccaf6880ec9bfc4d"
+  }
+}
