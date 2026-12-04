@@ -314,3 +314,23 @@ def test_falsifiers_enforce_team_parity_slope_and_log_loss() -> None:
     )
     assert v_slope["verdict"] == "retain_frozen_head"
     assert "slope_in_085_115_band" in v_slope["failed_gates"]
+
+    v_inconc = evaluate_checkpoint2_verdict(
+        coverage_rate=1.0,
+        verified_games=320,
+        weeks=9,
+        candidate_slope=1.00,
+        candidate_minus_control={
+            "log_loss_ci95_game": [-0.003, 0.001],
+            "log_loss_ci95_week": [-0.003, 0.001],
+            "rmse_ci95_week": [-0.05, 0.04],
+        },
+        candidate_minus_team_daily=good_team,
+        has_hca=True,
+        player_and_possession_invariant=True,
+        single_frozen_head_across_cohort=True,
+        evidence_mode="prospective",
+    )
+    assert v_inconc["verdict"] == "retain_frozen_head"
+    assert "log_loss_game_ci_below_zero" in v_inconc["failed_gates"]
+    assert "log_loss_week_ci_below_zero" in v_inconc["failed_gates"]

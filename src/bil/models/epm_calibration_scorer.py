@@ -126,7 +126,7 @@ class VerifiedGame:
 
 
 def _is_sha256(value: Any) -> bool:
-    return isinstance(value, str) and bool(SHA256_RE.match(value))
+    return isinstance(value, str) and bool(SHA256_RE.fullmatch(value))
 
 
 def _head_numbers(
