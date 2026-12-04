@@ -30,7 +30,7 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 - **Docs:**
   - `docs/research/lebron-box-prior.md` and its JSON summary.
   - Spec §3.2 records the implementation choices.
-- **Private build:** `data/processed/lebron-box-prior-v2/`, manifest SHA-256 `de6d7fed…b7be`. A replay is byte-identical, and v1 is superseded.
+- **Private build:** `data/processed/lebron-box-prior-v3/`, manifest SHA-256 `4977940d…4225`. A replay is byte-identical, and v1 and v2 are superseded.
 
 ## Key decisions and discoveries
 
@@ -40,7 +40,8 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 - **Fitted X for (ii):** mostly larger than S7's league X. 78 of 5,472 values are at a grid edge.
 - **Penalties:** offense chose α = 0 (OLS) on a flat surface; defense chose α = 100. They were chosen on 2021–23 folds and applied to earlier dated parents; this is labeled as development selection.
 - **Review round (fresh Opus subagent, high effort):**
-  - **Blocker, fixed:** opening-day as-of rows were left uncentered, because no current-season possessions existed yet. They are now centered with the previous season's possessions, and a test covers it.
+  - **Blocker, fixed:** opening-day as-of rows were left uncentered, because no current-season possessions existed yet. A test covers the fix.
+  - **Second blocker, from the re-review:** the first fix weighted opening day over the whole season's roster, which is a look-ahead. Centering now covers only that day's players, weighted by their previous-season possessions. A test checks that a returning player who first plays later does not change opening day.
   - **Also taken:**
     - the league μ is recorded on both clocks
     - the full table of dated origins

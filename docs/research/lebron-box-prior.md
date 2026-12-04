@@ -99,14 +99,14 @@ In particular, the 2021–22 and 2022–23 `lebron-2026` priors are not out-of-s
 
 **Centering and ablations.**
 - Every box value is re-centered to a possession-weighted mean of 0. This applies per side, per season (or as-of date) and per arm.
-  - On an as-of season's opening day, no current-season possessions exist yet. The weights are then the players' previous-season possessions, or equal weights if none exist.
+  - On an as-of season's opening day, no current-season possessions exist yet. Centering then covers only that day's players, weighted by their previous-season possessions, or equally if none of them played last season. Who plays later in the season is never used.
   - The uncentered values are kept in `*_raw` columns.
   - The team adjustment exists only for centered values. #318 ablates centering on the unadjusted arm.
 - For the primary arm, `*_team` adds a BPM-style team adjustment, with no 1.2 multiplier. Each team's players are shifted equally so that 5 × their minute-weighted mean equals the team's net rating per 100 relative to the league, for that side.
 
 ## Output
 
-The build is private and stored under `data/processed/lebron-box-prior-v2/`.
+The build is private and stored under `data/processed/lebron-box-prior-v3/`.
 
 | File | Contents |
 | --- | --- |
@@ -185,10 +185,10 @@ The #318 test is role padding against league padding: (ii) against (iii). On sea
 ## Reproduction
 
 ```sh
-uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-prior-v2 \
+uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-prior-v3 \
     --summary docs/research/lebron-box-prior-v1.json
 ```
 
 - The build takes about 30 seconds.
 - A full replay produced a byte-identical manifest.
-- The manifest records the code's SHA-256 and every constant, with no timestamp. Its own SHA-256 is `de6d7fed0419d44715ed3a603715e7dee8f769705d716ef997608b40e7dbb7be`.
+- The manifest records the code's SHA-256 and every constant, with no timestamp. Its own SHA-256 is `4977940dcdb150739cdfea03f75be621fb08d3d485ca4c3fab666c83b37a4225`.

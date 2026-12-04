@@ -220,3 +220,16 @@ def test_opening_day_is_centered_and_same_day_games_are_isolated() -> None:
         assert np.mean(out[col][:2]) == pytest.approx(0.0, abs=1e-9)
         assert out[col][0] != out[col + "_raw"][0]
     assert any(m[2] == "league" and m[3] == -1 for m in mus)
+    # A player who first appears later (or only in the playoffs) does not change opening day.
+    # Player 4 played last season and returns only later this season.
+    prev4 = _season(
+        2009, [(p, "p1", date(2010, 1, 1), v) for p, v in ((1, 4.0), (2, 2.0), (4, 9.0))]
+    )
+    known = {1: uniform, 2: uniform, 4: uniform}
+    base, _ = bp.asof_season(_season(2010, rows), prev4, known, members, x, None)
+    later = [*rows, (4, "g4", date(2011, 1, 9), 7.0)]
+    members[(4, "g4")] = uniform
+    out2, _ = bp.asof_season(_season(2010, later), prev4, known, members, x, None)
+    out = base
+    for col in ("classic_ii_off", "classic_ii_def", "2026_ii_off"):
+        np.testing.assert_array_equal(np.asarray(out2[col][:2]), np.asarray(out[col][:2]))

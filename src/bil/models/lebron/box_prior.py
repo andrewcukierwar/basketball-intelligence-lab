@@ -838,6 +838,16 @@ def dated_models(
 # --- As-of clock ------------------------------------------------------------------------------
 
 
+def _today_weight(prior_poss: FloatArray, who: NDArray[np.int64]) -> FloatArray:
+    """Centering weights before any current-season possession: only the players of today's games,
+    by previous-season possessions (equal weights if none of them played last season)."""
+    weight = np.zeros(len(prior_poss))
+    weight[who] = prior_poss[who]
+    if weight.sum() <= 0:
+        weight[who] = 1.0
+    return weight
+
+
 def asof_season(
     season: Season,
     previous: Season,
@@ -853,9 +863,8 @@ def asof_season(
     tindex = {t: i for i, t in enumerate(teams)}
     p_players, p_counts, p_poss, *_ = _season_totals(previous)
     prev_poss = dict(zip(p_players.tolist(), p_poss.tolist(), strict=True))
+    # Opening day: today's players only, weighted by previous-season possessions.
     opening_weight = np.array([prev_poss.get(int(p), 0.0) for p in players])
-    if opening_weight.sum() <= 0:
-        opening_weight = np.ones(n)
     p_num, p_den = num_den(p_counts, p_poss)
     p_member = _members(p_players.tolist(), prev_members)
     prev_top = {cfg: p_member[cfg].T @ p_num for cfg in CONFIGS}
@@ -913,7 +922,7 @@ def asof_season(
             x=dict(x),
             team_minutes=tm,
             team_rating=rating,
-            center_weight=poss if poss.sum() > 0 else opening_weight,
+            center_weight=poss if poss.sum() > 0 else _today_weight(opening_weight, who),
         )
         cols, feats = evaluate(state, models)
         rows["player_id"].extend(season.player[today].tolist())
