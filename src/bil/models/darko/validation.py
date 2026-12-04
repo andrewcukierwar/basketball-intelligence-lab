@@ -586,8 +586,13 @@ def _run_period_benchmark(
     darko_temporal: Temporal,
     darko_penalties: tuple[float, float],
     diag_dates: Sequence[date],
+    capture: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """Run matched daily walk-forward benchmark for DARKO DPM vs frozen EPM & baselines."""
+    """Run matched daily walk-forward benchmark for DARKO DPM vs frozen EPM & baselines.
+
+    ``capture``, when given, receives the scored possessions' keys and predictions and the
+    scored games' calibrated predictions under ``label``, so another model (#318) can be
+    scored on exactly the same rows and games. It does not change any result."""
     t0 = time.perf_counter()
     rows = analysis.rows
     in_target = np.isin(rows.season, list(target_seasons))
@@ -821,6 +826,18 @@ def _run_period_benchmark(
             margin, calibrated["darko_dpm_daily"], calibrated[comparator], clusters
         )
 
+    if capture is not None:
+        capture[label] = {
+            "game_id": np.asarray([rows.game_ids[g] for g in rows.game[reg_idx]], dtype=str),
+            "possession_seq": rows.possession_seq[reg_idx].copy(),
+            "y": y_reg.copy(),
+            "pred": {k: v[reg_idx].copy() for k, v in pred_poss.items()},
+            "games": [g.game_id for g in scored_games],
+            "game_days": [g.day for g in scored_games],
+            "margin": margin.copy(),
+            "calibrated": calibrated,
+        }
+
     return (
         {
             "label": label,
@@ -941,7 +958,9 @@ def _compute_player_diagnostics(
     return {"darko_vs_epm": comparisons, "uncertainty_calibration": unc_calib}
 
 
-def run_validation(raw: Path, processed: Path, output_json: Path) -> dict[str, Any]:
+def run_validation(
+    raw: Path, processed: Path, output_json: Path, capture: dict[str, Any] | None = None
+) -> dict[str, Any]:
     started = time.perf_counter()
     output_json.parent.mkdir(parents=True, exist_ok=True)
 
@@ -1042,6 +1061,7 @@ def run_validation(raw: Path, processed: Path, output_json: Path) -> dict[str, A
                 date(2025, 1, 15),
                 date(2025, 4, 13),
             ),
+            capture=capture,
         )
 
         # Phase 3: 2025-26 Silver Benchmark (development_exposed).
@@ -1080,6 +1100,7 @@ def run_validation(raw: Path, processed: Path, output_json: Path) -> dict[str, A
             darko_temporal=darko_temporal,
             darko_penalties=darko_penalties,
             diag_dates=(date(2026, 1, 15), date(2026, 4, 12)),
+            capture=capture,
         )
 
     all_diags = {**gold_diags, **silver_diags}

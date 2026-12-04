@@ -474,8 +474,15 @@ def evaluate(
 MemberTable = dict[int, dict[str, FloatArray]]
 
 
+def harden(member: FloatArray) -> FloatArray:
+    """One-hot at the most probable archetype (first on ties): #318's hard-role ablation."""
+    out = np.zeros_like(member)
+    out[np.argmax(member)] = 1.0
+    return out
+
+
 def _load_roles(
-    build: Path,
+    build: Path, hard: bool = False
 ) -> tuple[dict[int, MemberTable], dict[tuple[int, str], dict[str, FloatArray]]]:
     manifest_path = build / "manifest.json"
     _verify(manifest_path, ROLES_MANIFEST_SHA256)
@@ -499,15 +506,18 @@ def _load_roles(
     for row in desc:
         onehot = np.zeros(K)
         onehot[roles.ROLES.index(row[2])] = 1.0
+        soft = np.asarray(row[3:], dtype=np.float64)
         d[int(row[0])][int(row[1])] = {
             "classic": onehot,
-            "2026": np.asarray(row[3:], dtype=np.float64),
+            "2026": harden(soft) if hard else soft,
         }
     a: dict[tuple[int, str], dict[str, FloatArray]] = {}
     for row in asof:
+        classic = np.asarray(row[3 : 3 + K], dtype=np.float64)
+        modern = np.asarray(row[3 + K :], dtype=np.float64)
         a[(int(row[1]), str(row[2]))] = {
-            "classic": np.asarray(row[3 : 3 + K], dtype=np.float64),
-            "2026": np.asarray(row[3 + K :], dtype=np.float64),
+            "classic": harden(classic) if hard else classic,
+            "2026": harden(modern) if hard else modern,
         }
     return dict(d), a
 
@@ -960,14 +970,15 @@ def asof_season(
 # --- Run --------------------------------------------------------------------------------------
 
 
-def run(data_root: Path, out: Path) -> dict[str, Any]:
+def run(data_root: Path, out: Path, hard_roles: bool = False) -> dict[str, Any]:
+    """Build the prior. ``hard_roles`` makes every membership one-hot (#318 ablation only)."""
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     raw, processed = data_root / "raw", data_root / "processed"
     staging = out.with_name(out.name + ".partial")
     staging.mkdir(parents=True)
     digests: dict[str, str] = {}
-    desc_members, asof_members = _load_roles(data_root.parent / ROLES_BUILD)
+    desc_members, asof_members = _load_roles(data_root.parent / ROLES_BUILD, hard_roles)
     digests[str(ROLES_BUILD / "manifest.json")] = ROLES_MANIFEST_SHA256
     targets, closes = load_targets(data_root.parent / TARGETS, digests)
     outputs = sorted(s.year for s in season_sources())
@@ -1094,7 +1105,7 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
         },
     }
     (staging / "parents.json").write_text(json.dumps(parents_json, indent=2, sort_keys=True) + "\n")
-    manifest = {
+    manifest: dict[str, Any] = {
         "contract": CONTRACT,
         "code_sha256": _sha256(Path(__file__)),
         "constants": {
@@ -1116,6 +1127,8 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
             for path in (desc_path, asof_path, mu_path, staging / "parents.json")
         },
     }
+    if hard_roles:
+        manifest["constants"]["hard_roles"] = True
     (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     staging.rename(out)
     return manifest
@@ -1226,9 +1239,10 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--summary-only", action="store_true")
+    parser.add_argument("--hard-roles", action="store_true", help="#318 ablation build only")
     args = parser.parse_args()
     if not args.summary_only:
-        run(args.data_root, args.out)
+        run(args.data_root, args.out, args.hard_roles)
     if args.summary:
         summary = summarize(args.out)
         args.summary.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
