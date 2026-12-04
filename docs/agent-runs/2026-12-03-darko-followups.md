@@ -1,6 +1,6 @@
 # DARKO follow-up replay handoff
 
-- Issues #306–#309. Isolated branch `codex/darko-306-309` at `/private/tmp/bil-darko-306-309`. Gemini's active checkout was separate.
+- Issues #306–#309. Isolated branch `codex/darko-306-309` at `/private/tmp/bil-darko-306-309`. Gemini's active checkout was separate. Review and integration are tracked by [PR #325](https://github.com/andrewcukierwar/basketball-intelligence-lab/pull/325).
 - Replay notes, scope, evidence, and commands are in [DARKO follow-up replays](../research/darko-followup-results.md). The [methodology](../research/darko-methodology.md) now distinguishes stat-level boosting, the Box DPM head, the age/draft/height rookie prior, and the published O/D formulas.
 - #306 replays chronology, validates the frozen #125 comparator against its canonical implementation, and tests supported rate substitutions in the frozen Box DPM head. The career history boundary and the weekly Gold cadence are documented.
 - #307 uses the public season bio mirror after the NBA data endpoints timed out or returned HTTP 403. It detects explicit undrafted status, historical identity gaps, and known prior NBA service. The historical archive contains season-level heights. The as-of API can also receive externally dated pre-debut inputs.
