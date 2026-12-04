@@ -1,6 +1,6 @@
 # LEBRON prior-informed luck-adjusted RAPM (#317)
 
-This implements [spec §3.4–3.5 and §4](lebron-methodology.md#34-prior-informed-rapm) for the LEBRON reference (#46). It produces the LEBRON ratings themselves. The code is `bil.models.lebron.rapm`. A machine-readable summary is in [lebron-rapm-v1.json](lebron-rapm-v1.json).
+This implements [spec §3.4–3.5 and §4](lebron-methodology.md#34-prior-informed-rapm) for the LEBRON reference (#46). It produces the LEBRON ratings themselves. The code is `bil.models.lebron.rapm`. A machine-readable summary is in [lebron-rapm-v1.json](lebron-rapm-v1.json). This is the first published summary; it describes build `lebron-rapm-v2`.
 
 **Evidence class.**
 
@@ -71,7 +71,7 @@ For a window of rows with weights w (all 1, or decay weights):
 **Half-life (`lebron-2026`).**
 - The criterion is possession MSE for unadjusted points in the 30 days after each monthly cutoff, in 2018–19 to 2022–23. There are 832,755 held-out possessions.
 - Predictions use variant A's as-of ratings at the cutoff, plus the window's decayed league mean.
-- Every half-life is scored with the λ selected at the provisional 365 days, which slightly favours 365. The margins are under 1.3 MSE points.
+- Every half-life is scored with the λ selected at the provisional 365 days, which slightly favours 365. The margins are small: 0.79 (180 days), 1.26 (730) and 3.13 (1460) MSE points above 365.
 
 | Half-life (days) | 180 | **365** | 730 | 1460 | Box prior alone |
 | --- | --- | --- | --- | --- | --- |
@@ -98,7 +98,7 @@ Each descriptive row carries:
 - The fit uses rows strictly before the game date: the current season for `classic`, and the decayed window for `2026`. Targets use the as-of luck columns.
 - Each player's prior is his latest #316 as-of row of the season, dated on or before the game. These are pre-game priors. Failing that, it is his latest earlier-season descriptive prior.
 - Same-date games never see each other.
-- On a season's opening day, `classic` has no rows. The rating is then the (already centered) prior, and `classic_league_mean` is null.
+- On a season's opening day, `classic` has no rows. The rating is then the (already centered) prior, and `classic_league_mean` is NaN.
 - Appending later games does not change earlier rows (a test checks this). λ and the half-life are fixed in the manifest. A rebuild with more seasons selects them again, from pre-2023 data only, so they do not change.
 - Only variants A and N are published as-of, because they are the primary arm and the luck ablation's baseline. #318 rebuilds B and C, and the zero-prior and window ablations, with `fit_window`.
 - Play-in games and box-score players with no possession rows have no as-of rows, the same as #316.
@@ -116,6 +116,7 @@ The figures are for the descriptive variant A, over players with 2,000 or more p
 | r(A, N), total | 0.991–0.995 (0.995, 0.996) | 0.949–0.977 (0.915, 0.942) |
 
 - **The prior dominates, especially for classic.** With the forecast-selected λ = 0.1, the RAPM residual moves a qualified classic rating by about 0.4–0.5 points per 100. `2026` moves more (0.8–0.9), because its 10-season window holds much more data per player. This is expected when the prior is the shrinkage target, and it matches S1's description of a box-informed RAPM.
+- **Caveat on λ and sample size.** α = λ·n/2 grows with the window. Classic λ was selected on season-to-date windows, which average about half a season. Applied to full-season descriptive fits, and to late-season as-of fits, it therefore shrinks harder toward the prior than the selection directly supports. This follows the spec's α = λ·n/2 and is not a defect. #318 should test the sensitivity.
 - **The configurations agree.** `lebron-classic` and `lebron-2026` correlate at 0.88–0.92 per season, or 0.68–0.73 in 2004–06. `2026` is narrower, because its box mapping is shrunk and its window pools seasons.
 - **Luck adjustment moves ratings only slightly.** A's offense equals B's by construction, since both use the shooter target.
 - **As-of vs descriptive.** Each player's last as-of rating of the season correlates 0.996 (classic) and 0.990 (`2026`) with his descriptive rating.
@@ -131,7 +132,7 @@ The figures are for the descriptive variant A, over players with 2,000 or more p
 | Gobert | −0.4 to −2.0 / +3.1 to +5.1 | −0.7 to +0.5 / +1.4 to +3.1 |
 | Westbrook | 0.0 to −1.9 / −1.0 to −1.7 | −0.5 to −1.6 / −0.5 to −1.2 |
 
-The top classic totals in 2022–23 were Jokić 10.6, Embiid 8.7, Dončić 8.7, Lillard 8.2, Davis 8.1, Butler 7.6, Antetokounmpo 7.1 and Haliburton 7.1.
+The top classic totals in 2022–23 were Jokić 10.6, Dončić 8.7, Embiid 8.7, Lillard 8.2, Davis 8.1, Butler 7.6, Antetokounmpo 7.1 and Haliburton 7.1.
 
 ## Falsification (#317)
 
