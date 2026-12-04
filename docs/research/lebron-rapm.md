@@ -8,7 +8,7 @@ This implements [spec §3.4–3.5 and §4](lebron-methodology.md#34-prior-inform
 | --- | --- |
 | Joint ridge, +1/−1 design, intercept, α = λ·n/2, the box prior as the shrinkage target | **Documented** (S8, S1, S3) |
 | Residual form of the shrinkage | **Inferred** |
-| Possession rows, luck variants and their two-fit combination, λ per target column, game-grouped CV, decay windows, exposure-weighted centering | **Original** |
+| Possession rows, luck variants and their two-fit combination, λ per target column, forward-chaining selection, decay windows, possession-weighted centering | **Original** |
 | The λ and half-life grids, and every number below | **Experimental** |
 
 No LEBRON value or EPM output was read or fit. All selection uses data before 2023-07-01.
@@ -28,7 +28,7 @@ For a window of rows with weights w (all 1, or decay weights):
 1. Offset each row by its prior: o = Σ_off O_prior − Σ_def D_prior.
 2. Fit the ridge on y − o, with y = 100 × the target's points, and α = λ·Σw/2 for both sides.
 3. Add the prior back. A player with no rows in the window keeps his prior.
-4. Center each side to a mean of 0, weighted by the window's (decayed) on-court possessions. LEBRON = O + D.
+4. Center each side to a mean of 0. Descriptive ratings are weighted by the season's own possessions; as-of ratings by the fit window's (decayed) on-court possessions. LEBRON = O + D.
 
 **Luck variants (#314).**
 
@@ -50,34 +50,42 @@ For a window of rows with weights w (all 1, or decay weights):
 
 ## Selection (before 2023-07-01)
 
-**λ, by game-grouped 5-fold CV.** Games are assigned to folds by game index. The prior and the season-clock target are used.
+**Method: forward-chaining forecasts.**
+- Both λ and the half-life are chosen this way. At each monthly cutoff, the model is fit on rows before the cutoff, using each player's pre-game #316 as-of prior at the cutoff.
+- It then forecasts the possessions in the next 30 days. Whole dates are held out, hence whole games, and nothing on or after 2023-07-01 is used.
+- Held-out games never inform the prior, and appending later seasons cannot change the selection; a test checks this.
+- This replaces the issue's "game-grouped CV" (**deviation**). A first version used game-index folds with the same-season descriptive prior. The independent review found two problems with it: the held-out games partly built the shrinkage target, and fold IDs shifted as later seasons were appended. It is recorded in spec §3.4.
 
-| Configuration | Fits | Selected λ |
-| --- | --- | --- |
-| `lebron-classic` | Single seasons, 2004–05 to 2022–23 | shooter 0.05, team 0.05, padded 0.05, unadjusted 0.1 |
-| `lebron-2026` | 10-season windows ending 2018–19 to 2022–23 at a provisional 365-day half-life; only the last season's games are held out | shooter 0.025, team 0.025, padded 0.025, unadjusted 0.05 |
+**λ.** Each target is scored on its own as-of points.
 
-- Every selected λ is interior to the grid {0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5}. An exploratory run on the first grid, which stopped at 0.1, put classic unadjusted at its edge, so the grid was widened before the canonical build.
-- The CV curves are flat near the optimum. For example, classic shooter MSE moves from 8,213.9 at 0.025 to 8,213.0 at 0.05 to 8,213.5 at 0.1.
-- Since a possession row is about a seventh of S8's stint, these values sit at the low end of S8's stint grid {0.01, 0.05, 0.1}, after conversion (**Inferred**).
+| Configuration | Fits | Held-out possessions | Selected λ |
+| --- | --- | --- | --- |
+| `lebron-classic` | Season-to-date, cutoffs in 2005–06 to 2022–23 (2004–05 has no as-of priors) | 2,527,264 | 0.1 for shooter, team, padded and unadjusted |
+| `lebron-2026` | Decay window at a provisional 365-day half-life, cutoffs in 2018–19 to 2022–23 | 832,755 | 0.025 for all four |
+
+- Every selected λ is interior to the grid {0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5}.
+- The grid was widened from {…, 0.1} after the first version's CV put classic unadjusted at 0.1.
+- The curves are flat near the optimum. Classic shooter MSE is 8,164.73 at 0.05, 8,164.12 at 0.1 and 8,165.27 at 0.25. For `2026`, it is 7,528.11 at 0.01, 7,527.05 at 0.025 and 7,527.71 at 0.05.
+- **Relation to S8 (Inferred).** S8's loss is possession-weighted over stints of about seven possessions, so equal penalties need λ_stint·n_stints = λ_row·n_rows. An S8 stint λ is therefore about seven times a possession-row λ. On that scale the picks are about 0.7 (classic) and 0.18 (`2026`), at or above the top of S8's grid {0.01, 0.05, 0.1}. This means stronger shrinkage toward the box prior than S8's zero-prior grid implies.
 
 **Half-life (`lebron-2026`).**
 - The criterion is possession MSE for unadjusted points in the 30 days after each monthly cutoff, in 2018–19 to 2022–23. There are 832,755 held-out possessions.
 - Predictions use variant A's as-of ratings at the cutoff, plus the window's decayed league mean.
+- Every half-life is scored with the λ selected at the provisional 365 days, which slightly favours 365. The margins are under 1.3 MSE points.
 
 | Half-life (days) | 180 | **365** | 730 | 1460 | Box prior alone |
 | --- | --- | --- | --- | --- | --- |
-| MSE | 14,051.99 | **14,051.20** | 14,052.47 | 14,054.35 | 14,059.87 |
+| MSE | 14,051.95 | **14,051.16** | 14,052.42 | 14,054.29 | 14,059.77 |
 
 The full model improves on the box prior alone at every half-life. This is development-period evidence. #318 runs the preregistered test.
 
 ## Output
 
-The build is private and stored under `data/processed/lebron-rapm-v1/`.
+The build is private and stored under `data/processed/lebron-rapm-v2/`. v1 used the superseded CV.
 
 | File | Contents |
 | --- | --- |
-| `selection.json` | The CV and half-life tables above |
+| `selection.json` | The λ and half-life tables above |
 | `descriptive.parquet` | One row per player-season. `classic` fits the season; `2026` fits the 10-season window ending with the season, using each player's latest descriptive prior. |
 | `asof-<season>.parquet` | One row per player-game from 2005–06, rated before the game date. Each row has `{classic,2026}_{A,N}_{off,def,total}`, the prior, the window's possessions and the league mean. |
 | `manifest.json` | Constants, selection, and input and output SHA-256s |
@@ -90,53 +98,53 @@ Each descriptive row carries:
 - The fit uses rows strictly before the game date: the current season for `classic`, and the decayed window for `2026`. Targets use the as-of luck columns.
 - Each player's prior is his latest #316 as-of row of the season, dated on or before the game. These are pre-game priors. Failing that, it is his latest earlier-season descriptive prior.
 - Same-date games never see each other.
-- On a season's opening day, `classic` has no rows, so the rating is the prior.
-- Appending later games does not change earlier rows; a test checks this.
+- On a season's opening day, `classic` has no rows. The rating is then the (already centered) prior, and `classic_league_mean` is null.
+- Appending later games does not change earlier rows (a test checks this). λ and the half-life are fixed in the manifest. A rebuild with more seasons selects them again, from pre-2023 data only, so they do not change.
 - Only variants A and N are published as-of, because they are the primary arm and the luck ablation's baseline. #318 rebuilds B and C, and the zero-prior and window ablations, with `fit_window`.
 - Play-in games and box-score players with no possession rows have no as-of rows, the same as #316.
 
 ## Results
 
-The figures are for the descriptive variant A, over players with 2,000 or more possessions, across 19 seasons. The full table is in the JSON summary.
+The figures are for the descriptive variant A, over players with 2,000 or more possessions. Ranges cover 2006–07 onward; 2004–06 values are in parentheses, where `2026` has no box prior. The full table is in the JSON summary.
 
 | Statistic | `lebron-classic` | `lebron-2026` |
 | --- | --- | --- |
-| Weighted SD, offense | 2.15–2.68 | 1.51–2.04 (1.34–1.41 in 2004–06, with no prior) |
-| Weighted SD, defense | 1.71–1.96 | 0.96–1.18 (1.03–1.21 in 2004–06) |
-| r(final, box prior) | 0.93–0.97 | 0.81–0.87 |
-| Mean \|final − prior\| | 0.61–0.75 | 0.76–0.93 |
-| r(A, N), total | 0.981–0.988 | 0.959–0.976 |
+| Weighted RMS, offense | 2.10–2.65 (2.34, 2.57) | 1.51–2.04 (1.41, 1.34) |
+| Weighted RMS, defense | 1.69–1.90 (1.80, 1.79) | 0.96–1.17 (1.21, 1.03) |
+| r(final, box prior) | 0.971–0.988 (0.977, 0.977) | 0.81–0.87 (no prior) |
+| Mean \|final − prior\| | 0.38–0.47 (0.44, 0.46) | 0.76–0.93 (1.34, 1.21) |
+| r(A, N), total | 0.991–0.995 (0.995, 0.996) | 0.949–0.977 (0.915, 0.942) |
 
-- **The prior dominates.** The RAPM residual moves a qualified player's rating by about 0.6–0.9 points per 100. This is expected when the prior is the shrinkage target and λ is chosen by CV, and it matches S1's description of a box-informed RAPM.
-- **The configurations agree.** `lebron-classic` and `lebron-2026` correlate at 0.90–0.94 per season, or 0.76–0.78 in 2004–06, when `2026` has no prior. `2026` is narrower, because its box mapping is shrunk and its window pools seasons.
-- **Luck adjustment moves ratings only slightly.** The (A, N) correlation is 0.98 or higher for classic. A's offense equals B's by construction, since both use the shooter target.
-- **As-of vs descriptive.** Each player's last as-of rating of the season correlates 0.993 (classic) and 0.990 (`2026`) with his descriptive rating.
-- **As-of output size.** There are 487,737 rows on 3,709 dates. #316 has 487,738 as-of rows; one player has no possession rows.
+- **The prior dominates, especially for classic.** With the forecast-selected λ = 0.1, the RAPM residual moves a qualified classic rating by about 0.4–0.5 points per 100. `2026` moves more (0.8–0.9), because its 10-season window holds much more data per player. This is expected when the prior is the shrinkage target, and it matches S1's description of a box-informed RAPM.
+- **The configurations agree.** `lebron-classic` and `lebron-2026` correlate at 0.88–0.92 per season, or 0.68–0.73 in 2004–06. `2026` is narrower, because its box mapping is shrunk and its window pools seasons.
+- **Luck adjustment moves ratings only slightly.** A's offense equals B's by construction, since both use the shooter target.
+- **As-of vs descriptive.** Each player's last as-of rating of the season correlates 0.996 (classic) and 0.990 (`2026`) with his descriptive rating.
+- **As-of output size.** There are 487,737 rows on 3,709 dates. #316 has 487,738 as-of rows; one player has no possession rows. 1,003 opening-day rows have `classic_league_mean` = NaN, because the window is empty.
 
 **Face validity, 2022–26, variant A (offense / defense):**
 
 | Player | `classic` | `2026` |
 | --- | --- | --- |
-| Jokić | +8.0 to +9.6 / +2.3 to +2.7 | +5.3 to +6.4 / +1.5 to +1.8 |
-| Gilgeous-Alexander | +5.8 to +9.1 / +0.6 to +2.6 | +3.5 to +5.4 / +0.3 to +2.7 |
-| Curry | +5.9 to +7.3 / −0.8 to −1.4 | +3.7 to +4.9 / −0.2 to +0.6 |
-| Gobert | −0.3 to −2.1 / +2.5 to +5.2 | −0.7 to +0.6 / +1.4 to +3.1 |
-| Westbrook | −0.2 to −2.3 / −1.0 to −1.8 | −0.4 to −1.6 / −0.5 to −1.2 |
+| Jokić | +8.1 to +9.4 / +2.3 to +2.5 | +5.2 to +6.4 / +1.5 to +1.8 |
+| Gilgeous-Alexander | +6.1 to +9.1 / +0.6 to +2.4 | +3.4 to +5.4 / +0.3 to +2.7 |
+| Curry | +6.1 to +7.4 / −0.8 to −1.4 | +3.7 to +4.8 / −0.2 to +0.6 |
+| Gobert | −0.4 to −2.0 / +3.1 to +5.1 | −0.7 to +0.5 / +1.4 to +3.1 |
+| Westbrook | 0.0 to −1.9 / −1.0 to −1.7 | −0.5 to −1.6 / −0.5 to −1.2 |
 
-The top classic totals in 2022–23 were Jokić 10.7, Embiid 8.2, Davis 8.1, Dončić 7.8, Lillard 7.7, Butler 7.1 and Antetokounmpo 7.0.
+The top classic totals in 2022–23 were Jokić 10.6, Embiid 8.7, Dončić 8.7, Lillard 8.2, Davis 8.1, Butler 7.6, Antetokounmpo 7.1 and Haliburton 7.1.
 
 ## Falsification (#317)
 
-On development possessions, the full model forecasts held-out possessions better than the box prior alone, at every half-life: MSE 14,051.2 against 14,059.9 at 365 days. The preregistered tests (prior vs zero, window, luck variants and box prior alone) belong to #318.
+On development possessions, the full model forecasts held-out possessions better than the box prior alone, at every half-life: MSE 14,051.2 against 14,059.8 at 365 days. λ was selected on the same 2018–23 cutoffs, so this is development evidence only. The preregistered tests (prior vs zero, window, luck variants and box prior alone) belong to #318.
 
 ## Reproduction
 
 ```sh
-uv run python -m bil.models.lebron.rapm --out data/processed/lebron-rapm-v1 \
+uv run python -m bil.models.lebron.rapm --out data/processed/lebron-rapm-v2 \
     --summary docs/research/lebron-rapm-v1.json
 ```
 
-- Selection took about 20 minutes on the Mac mini, and the as-of fits about 2.5 hours. The canonical build hit a 2-hour process limit and was resumed.
-- An interrupted build resumes per season from its `.partial` staging directory.
-- The manifest records the code's SHA-256 and every constant, with no timestamp. Its own SHA-256 is `7008a522f68861284637d737c98ab52229676123fc23f1bb354b3a5d6d03f452`.
-- A replay of `descriptive.parquet` and `asof-2005-06.parquet` from the recorded selection was byte-identical. A full replay (about 3 hours) was not run.
+- On the Mac mini, selection takes about 30 minutes and the as-of fits about 2 hours. The v2 build ran in one pass.
+- An interrupted build resumes per season from its `.partial` staging directory. It refuses to resume a staging directory that was started by different code.
+- The manifest records the code's SHA-256 and every constant, with no timestamp. Its own SHA-256 is `7ca98ee337d998f8b56c0e6fe8a8550f8cca555a1dd75a8b18920d196d7c2eb9`.
+- A replay of `descriptive.parquet` and `asof-2005-06.parquet` from the recorded selection was byte-identical. A full replay (about 2.5 hours) was not run.

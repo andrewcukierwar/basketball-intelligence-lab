@@ -1,9 +1,9 @@
 # Agent run: LEBRON prior-informed luck-adjusted RAPM (#317)
 
 - **Date:** 2026-12-04
-- **Status:** Awaiting review
+- **Status:** Awaiting re-review
 - **Related issues:** #46, #317; consumes #314, #315 and #316; feeds #318
-- **Branch / commit / PR:** `claude/issue-317-lebron-rapm`. The PR is linked from #317.
+- **Branch / commit / PR:** `claude/issue-317-lebron-rapm`, PR #372.
 
 ## Objective and authorized scope
 
@@ -25,50 +25,62 @@ Wins Added is optional.
   - Loads the 19 seasons' possession rows, verified, and joined to the `lebron-luck-v3` targets.
   - Pins the #316 priors.
   - `fit_window`: a residual ridge with the prior added back.
-  - λ CV for each configuration and target.
-  - Half-life forecast selection.
+  - Forward-chaining λ selection for each configuration and target, and the half-life selection.
   - Descriptive and per-season as-of outputs, plus a manifest and a `--summary` mode.
-  - Resumable per season.
-- **`tests/test_lebron_rapm.py`:**
-  - A huge λ returns the prior, and offsets are signed.
+  - Resumable per season, with a guard on the code hash and atomic writes.
+- **`tests/test_lebron_rapm.py` (9 tests):**
+  - Prior identity at a huge λ, and signed offsets.
   - Signal recovery and weighted centering.
   - Strict decay windows.
-  - Game-grouped folds.
+  - Forecast sets hold out whole dates before `DEV_END`.
+  - λ selection is unchanged when later seasons are appended.
   - As-of append invariance, and that the opening-day rating equals the prior.
   - As-of prior lookup.
-  - Monthly cutoffs stay inside development.
+  - Monthly cutoffs.
+  - Descriptive season centering.
 - **Docs:**
   - `docs/research/lebron-rapm.md` and `lebron-rapm-v1.json`.
-  - Spec §3.4 and §3.5 "as built" notes.
-- **Private build:** `data/processed/lebron-rapm-v1/`, manifest SHA-256 `7008a522…f452`. The code SHA matches commit `36f2dbd`.
+  - Spec §3.4 and §3.5 "as built" notes, including the selection deviation.
+- **Private build:** `data/processed/lebron-rapm-v2/`, manifest SHA-256 `7ca98ee3…2eb9`. The code SHA matches commit `7835c8c`. v1, built with the superseded CV, is left in place and is not used.
 
 ## Key decisions and discoveries
 
-- **λ:**
-  - Selected values: classic 0.05 (unadjusted 0.1); 2026 0.025 (unadjusted 0.05).
-  - The first exploratory grid stopped at 0.1, which put classic unadjusted at its edge. The grid was widened to 0.5 before the canonical build, and every pick is now interior.
-- **Half-life:** 365 days. The full model beats the box prior alone on held-out development possessions.
-- **The prior dominates:** final ratings correlate 0.93–0.97 (classic) and 0.81–0.87 (2026) with the prior.
-- **As-of publication:**
-  - Only A and N are published as-of. B, C and the zero-prior and window ablations would triple the runtime, so #318 builds them with `fit_window`.
-  - The as-of prior is the latest #316 as-of row of the current season, else the latest earlier-season descriptive prior.
-- **The 2026 window** has no 2011–12, 2013–14 or 2017–18 rows, because those seasons are absent from the canonical rows.
-- **Wins Added** is not built; it was optional.
+- **Review round 1** (fresh Opus subagent, high effort) found two blockers in the game-fold CV:
+  - Fold IDs came from a global `game_id` sort, so they shifted as later seasons were appended.
+  - The same-season descriptive prior was built partly from the held-out games.
+- **Fix for both:** λ is now selected like the half-life, by forward-chaining 30-day forecasts with pre-game as-of priors, all before 2023-07-01. This is a deviation from "game-grouped CV" and is recorded in spec §3.4.
+- **Non-blocking review items:**
+  - **Taken:**
+    - Corrected the S8 λ conversion: a stint λ is about seven times a row λ, so the picks sit at or above the top of S8's grid.
+    - `2026` descriptive is now centered on season possessions.
+    - The summary writes `null`, not `NaN`.
+    - Resume guard and atomic writes.
+    - 2004–06 values are now shown in the doc ranges.
+    - "SD" was renamed to "RMS".
+  - **Disclosed:**
+    - The provisional half-life bias in λ.
+    - The opening-day NaN league mean.
+- **Selected values:**
+  - λ: classic 0.1 and 2026 0.025, for every target. All are interior.
+  - Half-life: 365 days.
+  - The full model beats the box prior alone on development forecasts: MSE 14,051.2 against 14,059.8.
+- **As-of publication:** only A and N are published as-of. #318 builds B, C and the zero-prior and window ablations with `fit_window`.
+- **The 2026 window** has no 2011–12, 2013–14 or 2017–18 rows. Wins Added is not built.
 
 ## Verification performed
 
 | Check | Actual result |
 | --- | --- |
-| `pytest -q`, `ruff check`, `ruff format --check`, `mypy src` | 1126 passed, 3 skipped; ruff and mypy pass (before docs) |
-| `pytest tests/test_lebron_rapm.py` | 7 passed |
-| Canonical build | 19 descriptive seasons and 18 as-of seasons, 487,737 rows. The build was interrupted at the 2-hour process limit after 15 seasons and resumed with unchanged code. |
-| Replay | `descriptive.parquet` and `asof-2005-06.parquet` regenerated byte-identically, and the input digests match. A full 3-hour replay was not run. |
-| Independent review | See the PR |
+| `pytest tests/test_lebron_rapm.py` | 9 passed |
+| Full `pytest -q`, `ruff check`, `ruff format --check`, `mypy src` | 1128 passed, 3 skipped; ruff and mypy pass |
+| v2 build | 19 descriptive seasons and 18 as-of seasons, 487,737 rows, in one pass of about 2.5 hours. |
+| Replay | `descriptive.parquet` and `asof-2005-06.parquet` regenerated byte-identically, and the input digests match. A full replay was not run. |
+| Independent review | Round 1: two blockers, fixed. The round 2 re-review is on the PR. |
 
 ## Blockers and remaining risks
 
-- The CV curves are flat, so λ is weakly identified.
-- The 2026 configuration has no box prior in 2004–06, so it is RAPM-only there.
+- The forecast curves are flat, so λ is weakly identified.
+- 2026 has no box prior in 2004–06.
 
 ## Next actions
 
