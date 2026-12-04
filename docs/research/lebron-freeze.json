@@ -1,0 +1,837 @@
+{
+  "arms": [
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_A",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "shooter",
+      "name": "classic_luck_B",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "padded",
+      "name": "classic_luck_C",
+      "offense_target": "padded",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "none",
+      "name": "classic_luck_N",
+      "offense_target": "none",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_pad_i",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_i_off",
+        "classic_i_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_pad_iii",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_iii_off",
+        "classic_iii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_pad_iv",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_iv_off",
+        "classic_iv_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_roles_hard",
+      "offense_target": "shooter",
+      "prior": [
+        "hard",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_centering_off",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_ii_off_raw",
+        "classic_ii_def_raw"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_team_adjust",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_ii_off_team",
+        "classic_ii_def_team"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_zero_prior",
+      "offense_target": "shooter",
+      "prior": null,
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_window_decay",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": true,
+      "config": "classic",
+      "defense_target": "team",
+      "name": "classic_box_only",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_A",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "shooter",
+      "name": "2026_luck_B",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "padded",
+      "name": "2026_luck_C",
+      "offense_target": "padded",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "none",
+      "name": "2026_luck_N",
+      "offense_target": "none",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_pad_i",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_i_off",
+        "2026_i_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_pad_iii",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_iii_off",
+        "2026_iii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_pad_iv",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_iv_off",
+        "2026_iv_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_roles_hard",
+      "offense_target": "shooter",
+      "prior": [
+        "hard",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_centering_off",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_ii_off_raw",
+        "2026_ii_def_raw"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_team_adjust",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_ii_off_team",
+        "2026_ii_def_team"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_zero_prior",
+      "offense_target": "shooter",
+      "prior": null,
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_window_season",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": true,
+      "config": "2026",
+      "defense_target": "team",
+      "name": "2026_box_only",
+      "offense_target": "shooter",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    }
+  ],
+  "calibration": {
+    "games": 2460,
+    "heads": {
+      "2026_A": {
+        "a": 2.0265271551011668,
+        "b": 1.1564873793937078,
+        "sigma": 13.43713607317403
+      },
+      "classic_A": {
+        "a": 2.069868504377242,
+        "b": 0.8727972807342185,
+        "sigma": 13.633150002407577
+      }
+    },
+    "possession_mse": {
+      "2026_A": 14102.7862,
+      "classic_A": 14110.8099
+    },
+    "possessions": 418731,
+    "provenance": "development (before 2023-07-01); classic uses external constants (boxPIPM, S7 X) fit on overlapping seasons",
+    "seasons": [
+      2021,
+      2022
+    ]
+  },
+  "code_commit": "332ee0068e59cab0d739383bbd3a44b560165c0d",
+  "code_sha256": {
+    "bil/features/box.py": "66170e63fd0c8aafc8544280a02fb342fb0a66f0e57d0beb2be366069bea8278",
+    "bil/features/box_build.py": "4617d30b9cf0d7a44e9aa30f7eff8de5a485d4804117795994a2d3bec91b3518",
+    "bil/models/darko/aging.py": "b990df796490a44f00ce7b2a41824e77085169abf632167f383fec6979f8d982",
+    "bil/models/darko/dpm.py": "f6a899467bc050071a9c08d296e48a0b4cad33a1644fd02769b37770d2fcac9a",
+    "bil/models/darko/kalman_skills.py": "c49d53bb07eea2c2c08de49b1a8a35e97356c97a0ebc3250f560461f2b49b85b",
+    "bil/models/darko/run_skills_benchmark.py": "ebd7dd4f7e7da2cfaa2c8614aaaf57a95714d1f23021f01971508a7dc9c8a4f3",
+    "bil/models/darko/validation.py": "1c511541a40425083e650f13682fcfc94030f3ee79b76589405fdf8827f66e30",
+    "bil/models/ei_2025_silver_replay.py": "4203504f23f4e43ed85301f01a7115df435595ec46f8990282279da79dd7abc0",
+    "bil/models/expected_impact.py": "8bca8211b41a3078f9d6741296f2168325cde195f60daa0cbcfed104cbeb7855",
+    "bil/models/expected_impact_outer.py": "897dcb567836b0dfdf42891d0b77566d78cdcdeb15fff1463657b1aacbe72397",
+    "bil/models/lebron/luck.py": "f5af88463f7fcbec9b78b479ffaeb5df05375d33b342b9a307baef3af90ae518",
+    "bil/models/lebron/rapm.py": "c999bf1fb5fb32da2bbd4c21a79644b557f94aac46b1276c091e9dd58fe9ca98",
+    "bil/models/lebron/validation.py": "f7ec77232c372a286db5b37c1144b85c6fd0fd081bb2032f6821f6319be05336",
+    "bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
+    "bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
+    "bil/models/rapm/reference.py": "c73f7f1996e82a3df063b7ac9ad43be5cea720a08e54b3f787551d75d59542bc",
+    "bil/models/refresh_cadence.py": "5ea0d71a8c14b02cad82b64eb910497ce57984593eaaf4434aee9797cb5cdfec",
+    "bil/models/spm.py": "42b1cfd95d70ab3e37047738fc105d1570ca5b1957db53e2eb9c6224f1a64930",
+    "bil/models/spm_build.py": "8ca32d93ecd50f4573879f1cfbcf4659d7b7a12bca706d5fe541628f4eeb64fa",
+    "bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3"
+  },
+  "constants": {
+    "cold_rating": -2.7,
+    "fallback_half_life": 365.0,
+    "label_lambda": 0.05,
+    "label_min_possessions": 250.0,
+    "next_season_pairs": {
+      "development": [
+        [
+          2020,
+          2021
+        ],
+        [
+          2021,
+          2022
+        ]
+      ],
+      "evaluation": [
+        [
+          2022,
+          2023
+        ],
+        [
+          2023,
+          2024
+        ],
+        [
+          2024,
+          2025
+        ]
+      ]
+    },
+    "periods": {
+      "outer_gold_2023_25": [
+        2023,
+        2024
+      ],
+      "silver_2025_26": [
+        2025
+      ]
+    },
+    "provenance": {
+      "classic": "lebron-classic: external constants (boxPIPM, S7 X) fit on overlapping seasons; #315 classic role rules revised after a face-validity review that included 2023-26",
+      "outer_gold_2023_25": "gold 2023-25: previously inspected",
+      "silver_2025_26": "silver 2025-26: development-exposed (ADR-0051)"
+    },
+    "stability_min_possessions": 2000.0,
+    "zero_lambdas_grid": [
+      0.001,
+      0.0025,
+      0.005,
+      0.01,
+      0.025,
+      0.05,
+      0.1,
+      0.25,
+      0.5,
+      1.0,
+      2.5,
+      5.0,
+      10.0
+    ]
+  },
+  "crosscheck_vs_published_asof": {
+    "max_abs_difference": {
+      "2026_A": 4.999916591863496e-09,
+      "classic_A": 4.999999997368221e-09
+    },
+    "player_games": 5657
+  },
+  "development_checks": {
+    "next_season_rapm": {
+      "2020->2021": {
+        "2026_A": {
+          "r_defense": 0.3292,
+          "r_offense": 0.4522,
+          "r_total": 0.4758,
+          "weighted_rmse_total": 1.6749
+        },
+        "2026_box_only": {
+          "r_defense": 0.1838,
+          "r_offense": 0.4279,
+          "r_total": 0.406,
+          "weighted_rmse_total": 1.4692
+        },
+        "2026_zero_prior": {
+          "r_defense": 0.307,
+          "r_offense": 0.399,
+          "r_total": 0.4229,
+          "weighted_rmse_total": 1.7936
+        },
+        "classic_A": {
+          "r_defense": 0.1872,
+          "r_offense": 0.4307,
+          "r_total": 0.4311,
+          "weighted_rmse_total": 2.5419
+        },
+        "classic_box_only": {
+          "r_defense": 0.1369,
+          "r_offense": 0.4203,
+          "r_total": 0.4099,
+          "weighted_rmse_total": 2.6369
+        },
+        "classic_zero_prior": {
+          "r_defense": 0.2602,
+          "r_offense": 0.3806,
+          "r_total": 0.3852,
+          "weighted_rmse_total": 1.3251
+        },
+        "players": 406,
+        "unrated": 72
+      },
+      "2021->2022": {
+        "2026_A": {
+          "r_defense": 0.2991,
+          "r_offense": 0.4849,
+          "r_total": 0.4827,
+          "weighted_rmse_total": 1.64
+        },
+        "2026_box_only": {
+          "r_defense": 0.1212,
+          "r_offense": 0.4611,
+          "r_total": 0.3948,
+          "weighted_rmse_total": 1.4369
+        },
+        "2026_zero_prior": {
+          "r_defense": 0.3154,
+          "r_offense": 0.4269,
+          "r_total": 0.4524,
+          "weighted_rmse_total": 1.6815
+        },
+        "classic_A": {
+          "r_defense": 0.1406,
+          "r_offense": 0.43,
+          "r_total": 0.404,
+          "weighted_rmse_total": 2.5636
+        },
+        "classic_box_only": {
+          "r_defense": 0.0734,
+          "r_offense": 0.4222,
+          "r_total": 0.37,
+          "weighted_rmse_total": 2.6594
+        },
+        "classic_zero_prior": {
+          "r_defense": 0.335,
+          "r_offense": 0.324,
+          "r_total": 0.3791,
+          "weighted_rmse_total": 1.2464
+        },
+        "players": 403,
+        "unrated": 53
+      }
+    },
+    "stability": {
+      "2005->2006": {
+        "asof_season_end:2026_A_total": 0.7482,
+        "asof_season_end:2026_N_total": 0.7586,
+        "asof_season_end:classic_A_total": 0.8005,
+        "asof_season_end:classic_N_total": 0.7852,
+        "asof_season_end:players": 253,
+        "descriptive:2026_A_total": 0.7541,
+        "descriptive:2026_N_total": 0.7522,
+        "descriptive:classic_A_total": 0.7946,
+        "descriptive:classic_N_total": 0.7831,
+        "descriptive:players": 253
+      },
+      "2006->2007": {
+        "asof_season_end:2026_A_total": 0.8283,
+        "asof_season_end:2026_N_total": 0.8152,
+        "asof_season_end:classic_A_total": 0.77,
+        "asof_season_end:classic_N_total": 0.754,
+        "asof_season_end:players": 253,
+        "descriptive:2026_A_total": 0.8231,
+        "descriptive:2026_N_total": 0.8188,
+        "descriptive:classic_A_total": 0.7613,
+        "descriptive:classic_N_total": 0.7545,
+        "descriptive:players": 253
+      },
+      "2007->2008": {
+        "asof_season_end:2026_A_total": 0.8505,
+        "asof_season_end:2026_N_total": 0.8234,
+        "asof_season_end:classic_A_total": 0.773,
+        "asof_season_end:classic_N_total": 0.7565,
+        "asof_season_end:players": 252,
+        "descriptive:2026_A_total": 0.8444,
+        "descriptive:2026_N_total": 0.826,
+        "descriptive:classic_A_total": 0.7678,
+        "descriptive:classic_N_total": 0.76,
+        "descriptive:players": 252
+      },
+      "2008->2009": {
+        "asof_season_end:2026_A_total": 0.835,
+        "asof_season_end:2026_N_total": 0.8304,
+        "asof_season_end:classic_A_total": 0.7717,
+        "asof_season_end:classic_N_total": 0.7547,
+        "asof_season_end:players": 252,
+        "descriptive:2026_A_total": 0.8353,
+        "descriptive:2026_N_total": 0.8315,
+        "descriptive:classic_A_total": 0.765,
+        "descriptive:classic_N_total": 0.7514,
+        "descriptive:players": 252
+      },
+      "2009->2010": {
+        "asof_season_end:2026_A_total": 0.8256,
+        "asof_season_end:2026_N_total": 0.8078,
+        "asof_season_end:classic_A_total": 0.7282,
+        "asof_season_end:classic_N_total": 0.7125,
+        "asof_season_end:players": 270,
+        "descriptive:2026_A_total": 0.8092,
+        "descriptive:2026_N_total": 0.8042,
+        "descriptive:classic_A_total": 0.7119,
+        "descriptive:classic_N_total": 0.7052,
+        "descriptive:players": 270
+      },
+      "2014->2015": {
+        "asof_season_end:2026_A_total": 0.8179,
+        "asof_season_end:2026_N_total": 0.8036,
+        "asof_season_end:classic_A_total": 0.7865,
+        "asof_season_end:classic_N_total": 0.7712,
+        "asof_season_end:players": 281,
+        "descriptive:2026_A_total": 0.8148,
+        "descriptive:2026_N_total": 0.8033,
+        "descriptive:classic_A_total": 0.7805,
+        "descriptive:classic_N_total": 0.7717,
+        "descriptive:players": 281
+      },
+      "2015->2016": {
+        "asof_season_end:2026_A_total": 0.8783,
+        "asof_season_end:2026_N_total": 0.8433,
+        "asof_season_end:classic_A_total": 0.8177,
+        "asof_season_end:classic_N_total": 0.7972,
+        "asof_season_end:players": 277,
+        "descriptive:2026_A_total": 0.8777,
+        "descriptive:2026_N_total": 0.8454,
+        "descriptive:classic_A_total": 0.8124,
+        "descriptive:classic_N_total": 0.7981,
+        "descriptive:players": 277
+      },
+      "2018->2019": {
+        "asof_season_end:2026_A_total": 0.8388,
+        "asof_season_end:2026_N_total": 0.8277,
+        "asof_season_end:classic_A_total": 0.81,
+        "asof_season_end:classic_N_total": 0.8005,
+        "asof_season_end:players": 258,
+        "descriptive:2026_A_total": 0.8419,
+        "descriptive:2026_N_total": 0.8279,
+        "descriptive:classic_A_total": 0.8048,
+        "descriptive:classic_N_total": 0.7972,
+        "descriptive:players": 258
+      },
+      "2019->2020": {
+        "asof_season_end:2026_A_total": 0.8526,
+        "asof_season_end:2026_N_total": 0.807,
+        "asof_season_end:classic_A_total": 0.8143,
+        "asof_season_end:classic_N_total": 0.7964,
+        "asof_season_end:players": 271,
+        "descriptive:2026_A_total": 0.8516,
+        "descriptive:2026_N_total": 0.8131,
+        "descriptive:classic_A_total": 0.8087,
+        "descriptive:classic_N_total": 0.7951,
+        "descriptive:players": 271
+      },
+      "2020->2021": {
+        "asof_season_end:2026_A_total": 0.8554,
+        "asof_season_end:2026_N_total": 0.8383,
+        "asof_season_end:classic_A_total": 0.8176,
+        "asof_season_end:classic_N_total": 0.803,
+        "asof_season_end:players": 294,
+        "descriptive:2026_A_total": 0.8577,
+        "descriptive:2026_N_total": 0.8392,
+        "descriptive:classic_A_total": 0.806,
+        "descriptive:classic_N_total": 0.8029,
+        "descriptive:players": 294
+      },
+      "2021->2022": {
+        "asof_season_end:2026_A_total": 0.875,
+        "asof_season_end:2026_N_total": 0.8414,
+        "asof_season_end:classic_A_total": 0.8283,
+        "asof_season_end:classic_N_total": 0.8044,
+        "asof_season_end:players": 279,
+        "descriptive:2026_A_total": 0.8675,
+        "descriptive:2026_N_total": 0.8407,
+        "descriptive:classic_A_total": 0.8184,
+        "descriptive:classic_N_total": 0.7994,
+        "descriptive:players": 279
+      }
+    }
+  },
+  "inputs_sha256": {
+    "data/processed/lebron-box-prior-hard-v1/asof.parquet": "b7b1fc4a6c73e9932cae21da38881fa6e0bdde0e6bc33e3553dc9aebb54ab6df",
+    "data/processed/lebron-box-prior-hard-v1/descriptive.parquet": "5aac8e65d71e9952e4af5af8962fb70c51c47ea8b8e8260557f44207afd05ec2",
+    "data/processed/lebron-box-prior-hard-v1/manifest.json": "666d828597b473f1daf3865a5c54821efaf214df275355b016985722cec5306c",
+    "data/processed/lebron-box-prior-v3/asof.parquet": "d372acd4a5a8d82d0cf82fb96f26fb63b293d9a33db11d7be005e790a34d29d7",
+    "data/processed/lebron-box-prior-v3/descriptive.parquet": "eda279c3da92a01235a1de7884b04cf72379fb5781cbf7ad8e6b078e8ccb4e86",
+    "data/processed/lebron-box-prior-v3/manifest.json": "4977940dcdb150739cdfea03f75be621fb08d3d485ca4c3fab666c83b37a4225",
+    "data/processed/lebron-luck-v3/2004-05.parquet": "f2b373695cc7bbf0ee9e6bd54dc342b2caaf3f4b3adf1cf0d4de6a6bdd62bdd7",
+    "data/processed/lebron-luck-v3/2005-06.parquet": "e76b437888705a510f7359d3dfe8fe8027c4a5643e38c6d437157685a45f0d6d",
+    "data/processed/lebron-luck-v3/2006-07.parquet": "21906f4f38ee8296ff969c9e3e6f65b8e6849cd62e1ac8b3a0adc08d9485fddf",
+    "data/processed/lebron-luck-v3/2007-08.parquet": "278489a3edd9e00564e68d95f1e1adde311e1196841a630c4210bcc4b20522f3",
+    "data/processed/lebron-luck-v3/2008-09.parquet": "e510aea1a805f523940649d65285e98e92cef81fb3481aa34ffda01020188866",
+    "data/processed/lebron-luck-v3/2009-10.parquet": "e0b115ab2e10eed2ddbd0c93e56c49a4172548aee6e513f9f378d05f2c63fcc2",
+    "data/processed/lebron-luck-v3/2010-11.parquet": "25486d4cec7f1bc5d8bc834f9aa875e7b4e57a5fadd1fa973fb60c83e03aab55",
+    "data/processed/lebron-luck-v3/2012-13.parquet": "943cce360e3f6054593da43b396d0ef48fae1bcc5c72e28edb4feef9ff88ad81",
+    "data/processed/lebron-luck-v3/2014-15.parquet": "bf64b83205a1cdeec0f6a05da08b8cf772c35249ad4a356157c35b6ec36aebba",
+    "data/processed/lebron-luck-v3/2015-16.parquet": "f7631d36dbea9c883947217e9c9815fef8931ca3ccb6fb89ed84a524b0d09490",
+    "data/processed/lebron-luck-v3/2016-17.parquet": "6ce3f80a5e83d779c7804ff3c801455c80897523753647459fff2e1b5fb93bea",
+    "data/processed/lebron-luck-v3/2018-19.parquet": "0e66e90ca6b235b61e1d946ccf0eaca07e34d400b0d8055e83f22296d5b5a0f3",
+    "data/processed/lebron-luck-v3/2019-20.parquet": "1c68ab2da10c786e64bc696b75befb63dbe24d2cf672ed4f00a9efd77cfd71e3",
+    "data/processed/lebron-luck-v3/2020-21.parquet": "b0caa5755e2acd69d1f224bd5a935bce90a2179786f7f8527068a52bc4a86576",
+    "data/processed/lebron-luck-v3/2021-22.parquet": "903810c31f584be6f2f0ec39497a8c0e059350a1aec59c548f94e50015c81f17",
+    "data/processed/lebron-luck-v3/2022-23.parquet": "3504bae5eaeb4a11b3c88d3a04e53de02d3d36185f6b261bfb1c82376eaf1106",
+    "data/processed/lebron-luck-v3/2023-24.parquet": "d934d1bbda29b2c82a19e023b4c4e2fc93af25932d98ceee3d219f880f9c6aec",
+    "data/processed/lebron-luck-v3/2024-25.parquet": "703e8a87395dd16dd34ea809d5a09787dd07c4dc76080653a29f222267daab1d",
+    "data/processed/lebron-luck-v3/2025-26.parquet": "787292967402ab1a7734eab0dcaf55019a84a7faa9b556708b43c7eca1b24245",
+    "data/processed/lebron-rapm-v2/manifest.json": "7ca98ee337d998f8b56c0e6fe8a8550f8cca555a1dd75a8b18920d196d7c2eb9"
+  },
+  "primary": [
+    "classic_A",
+    "2026_A"
+  ],
+  "selection": {
+    "half_life_days": 365.0,
+    "lambdas": {
+      "2026": {
+        "none": 0.025,
+        "padded": 0.025,
+        "shooter": 0.025,
+        "team": 0.025
+      },
+      "classic": {
+        "none": 0.1,
+        "padded": 0.1,
+        "shooter": 0.1,
+        "team": 0.1
+      }
+    },
+    "zero_prior_lambdas": {
+      "2026": {
+        "shooter": 0.01,
+        "team": 0.01
+      },
+      "classic": {
+        "shooter": 0.05,
+        "team": 0.05
+      }
+    },
+    "zero_prior_selection": {
+      "2026": {
+        "possessions": 832755,
+        "seasons": [
+          2018,
+          2019,
+          2020,
+          2021,
+          2022
+        ],
+        "shooter": {
+          "at_grid_edge": false,
+          "lambda": 0.01,
+          "mse": {
+            "0.001": 7541.25,
+            "0.0025": 7534.747,
+            "0.005": 7531.071,
+            "0.01": 7529.107,
+            "0.025": 7529.591,
+            "0.05": 7531.862,
+            "0.1": 7534.986,
+            "0.25": 7539.167,
+            "0.5": 7541.646,
+            "1": 7543.315,
+            "10": 7545.204,
+            "2.5": 7544.525,
+            "5": 7544.972
+          }
+        },
+        "team": {
+          "at_grid_edge": false,
+          "lambda": 0.01,
+          "mse": {
+            "0.001": 7491.389,
+            "0.0025": 7484.795,
+            "0.005": 7480.985,
+            "0.01": 7478.817,
+            "0.025": 7478.936,
+            "0.05": 7480.889,
+            "0.1": 7483.715,
+            "0.25": 7487.606,
+            "0.5": 7489.952,
+            "1": 7491.543,
+            "10": 7493.351,
+            "2.5": 7492.7,
+            "5": 7493.128
+          }
+        }
+      },
+      "classic": {
+        "possessions": 2527264,
+        "seasons": [
+          2005,
+          2006,
+          2007,
+          2008,
+          2009,
+          2010,
+          2012,
+          2014,
+          2015,
+          2016,
+          2018,
+          2019,
+          2020,
+          2021,
+          2022
+        ],
+        "shooter": {
+          "at_grid_edge": false,
+          "lambda": 0.05,
+          "mse": {
+            "0.001": 8236.776,
+            "0.0025": 8210.887,
+            "0.005": 8193.074,
+            "0.01": 8179.321,
+            "0.025": 8169.54,
+            "0.05": 8167.61,
+            "0.1": 8168.551,
+            "0.25": 8172.011,
+            "0.5": 8175.049,
+            "1": 8177.574,
+            "10": 8180.975,
+            "2.5": 8179.679,
+            "5": 8180.522
+          }
+        },
+        "team": {
+          "at_grid_edge": false,
+          "lambda": 0.05,
+          "mse": {
+            "0.001": 8192.266,
+            "0.0025": 8166.405,
+            "0.005": 8148.531,
+            "0.01": 8134.622,
+            "0.025": 8124.5,
+            "0.05": 8122.263,
+            "0.1": 8122.908,
+            "0.25": 8126.05,
+            "0.5": 8128.923,
+            "1": 8131.341,
+            "10": 8134.624,
+            "2.5": 8133.37,
+            "5": 8134.185
+          }
+        }
+      }
+    }
+  },
+  "version": "lebron-validation-issue-318-v1"
+}
