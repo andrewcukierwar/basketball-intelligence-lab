@@ -238,6 +238,7 @@ Both can be proposed after #318.
   - (a) Internet Archive snapshots, `scripts/capture_lebron_wayback.py`, agent-run.
   - (b) Public third-party GitHub copies with their git history, `scripts/capture_lebron_github.py`, agent-run. These are a secondary provenance tier; a commit time is an upper bound on publication time.
   - (c) The live site, `scripts/capture_lebron_live.py`, run only by the maintainer, because robots.txt disallows `/api/`.
+  - (d) The per-season files the app loads, `/data/nba/lebron/<season>.json` (robots.txt allows `/data/`), `scripts/capture_lebron_static.py`, agent-run. Each run is a dated snapshot with the server's `Last-Modified` header.
 
   Mirrors whose robots.txt disallows the path are not captured.
 - **Terms:** nobody has reviewed the BBall Index terms text (client-rendered). Instead of that review, the captures rely on the maintainer's 2026-12-03 direction to look for LEBRON data in the Internet Archive and other public copies (ADR-0052). Use stays private and noncommercial.

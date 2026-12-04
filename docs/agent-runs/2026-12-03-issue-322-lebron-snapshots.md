@@ -56,3 +56,15 @@ The maintainer asked agents to be scrappy in finding BBall Index LEBRON data: se
 
 - The maintainer runs `capture_lebron_live.py` and shares `endpoints.json`.
 - An agent then writes a direct, all-season fetcher if needed.
+
+## Follow-up 2026-12-04: live run and static season files
+
+- **Maintainer live run:** visited 10 pages and saved 92 JSON responses under `data/raw/external/bball-index/live/2026-12-04/`. Its `endpoints.json` shows:
+  - Most `/api/nba/*` responses (players, xpm, shots, gamelogs and `lebron`) are encrypted (`{"iv", "d"}`). Agents do not decode them.
+  - The leaderboards redirect to sign-in.
+  - The app loads one plain file per season, `/data/nba/lebron/<season>.json`, with 20 fields per player. They include `lebron`, `o_lebron`, `d_lebron`, `war`, `offensive_archetype`, `defensive_role`, `rotation_role`, `nba_id` and `bref_id`.
+- **robots.txt (2026-12-04):** disallows only `/api/`, `/sign-in`, `/sign-up` and `/account`, so `/data/` is allowed. The live script now skips those paths; the first run had followed sign-in links.
+- **`scripts/capture_lebron_static.py`** (ADR-0052 route d):
+  - One agent run on 2026-12-04 stored 13 seasons, 2013-14 to 2025-26.
+  - 2009-10 to 2012-13 and 2026-27 return the app's HTML page instead of a data file, so they are recorded as missing.
+  - Every file's `Last-Modified` header is 2026-12-03 or 2026-12-04, so these files show the current, possibly restated, values and say nothing about when values were first published.

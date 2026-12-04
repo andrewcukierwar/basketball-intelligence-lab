@@ -36,6 +36,7 @@ START_URLS = (
 LINK_PATTERN = re.compile(r"lebron|ratings|leaderboard", re.IGNORECASE)
 SKIP_HOSTS = re.compile(r"google|doubleclick|facebook|segment|sentry|hotjar|stripe|intercom")
 SITE_HOST = "www.bball-index.com"
+ROBOTS_DISALLOWED = ("/api/", "/sign-in", "/sign-up", "/account")  # robots.txt, 2026-12-04
 MAX_PAGES = 25
 MAX_OPTIONS_PER_SELECT = 60
 
@@ -162,7 +163,8 @@ def main() -> None:
                 same_site = urlsplit(href).netloc == SITE_HOST
                 if same_site and (LINK_PATTERN.search(href) or LINK_PATTERN.search(text)):
                     clean = href.split("#")[0]
-                    if clean not in visited and clean not in queue and "/api/" not in clean:
+                    blocked = urlsplit(clean).path.startswith(ROBOTS_DISALLOWED)
+                    if clean not in visited and clean not in queue and not blocked:
                         queue.append(clean)
         browser.close()
     summary = {"visited": visited, "responses": recorder.count, "endpoints": recorder.endpoints}
