@@ -157,12 +157,13 @@ Both can be proposed after #318.
   - Then a "fixed-centroid Gaussian Mixture Model" assigns each player a probability for each archetype.
 - **Unknown:** S4 shows NBA position classes (On/Off-Ball Guard, Wing, Big) and defensive roles (e.g. Anchor Big, Helper, Point of Attack, Mobile Big). Whether either enters LEBRON is unpublished.
 - **BIL proxy (Original/Experimental), #315.** Synergy and drive tracking are unavailable, so roles come from play-by-play and shot detail:
-  - shot zone and distance mix
-  - assisted share
-  - shot action types: driving, pull-up, step-back, cutting, putback, hook/post, alley-oop
+  - shot zone mix (restricted area, paint, mid-range, corner 3, above-the-break 3)
+  - assisted share of made rim shots and made threes, and unassisted share of all makes
+  - shot action types: driving, pull-up, step-back, cutting, putback, hook/post, alley-oop, dunk
   - 3PA rate, AST%, USG%, OREB% and FT rate
+  - roster height
 
-  The proxy covers every BIL season, which is a deviation from BBall Index's 2013 start.
+  The proxy covers every BIL season, which is a deviation from BBall Index's 2013 start. Rules, parents and results: [lebron-roles.md](lebron-roles.md).
 - **Inferred:** the soft-membership padding mean is μ_soft = Σ_k p_k·μ_k.
 
 ### 3.4 Prior-informed RAPM
