@@ -1,5 +1,5 @@
 {
-  "build_manifest_sha256": "182c8c8fa66fc0fe5ffa64575d130860e50640672e76061035a6d67543df7cf6",
+  "build_manifest_sha256": "8545c8035297bfda1558442b3bbe55b9854eb7fcc39c2ffe46894f260a6b601c",
   "contract": "lebron-luck-issue-314-v1",
   "seasons": [
     {
@@ -59,10 +59,44 @@
         "ft_technical/made=1": 1555
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 2119,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 35682,
+            "multiple_lineups": 4380,
+            "pilot_excluded": 802,
+            "unresolved_control": 2
+          },
+          "in_model_rows_share": 0.8731,
+          "make_rate_by_disposition": {
+            "eligible": 0.3739,
+            "multiple_lineups": 0.2747,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 40866
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 34382,
+            "multiple_lineups": 30505,
+            "unresolved_control": 8
+          },
+          "in_model_rows_share": 0.5298,
+          "make_rate_by_disposition": {
+            "eligible": 0.7531,
+            "multiple_lineups": 0.756,
+            "unresolved_control": 0.0
+          },
+          "owned": 64895
+        }
+      },
       "owned_fg3_pct": 0.3739,
       "owned_fg3a": 35682,
       "owned_ft_pct": 0.7531,
       "owned_fta": 34382,
+      "owned_outside_model_rows": 35697,
       "points_sd": 1.101826,
       "rows": 203465,
       "sd_between_columns": {
@@ -79,6 +113,20 @@
         "shooter_season": 0.7215,
         "team_asof": 0.6478,
         "team_season": 0.2959
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -1.0998,
+          "sd": 0.9386
+        },
+        "shooter_padded_season": {
+          "mean": -0.6576,
+          "sd": 0.7381
+        },
+        "shooter_season": {
+          "mean": -0.8964,
+          "sd": 0.4137
+        }
       },
       "team_per_100": [
         {
@@ -799,10 +847,42 @@
         "ft_technical/made=1": 1606
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 36857,
+            "multiple_lineups": 4397,
+            "pilot_excluded": 794
+          },
+          "in_model_rows_share": 0.8765,
+          "make_rate_by_disposition": {
+            "eligible": 0.3755,
+            "multiple_lineups": 0.2713,
+            "pilot_excluded": 0.0
+          },
+          "owned": 42048
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 35932,
+            "multiple_lineups": 30799,
+            "unresolved_control": 3
+          },
+          "in_model_rows_share": 0.5384,
+          "make_rate_by_disposition": {
+            "eligible": 0.7436,
+            "multiple_lineups": 0.7459,
+            "unresolved_control": 0.0
+          },
+          "owned": 66734
+        }
+      },
       "owned_fg3_pct": 0.3755,
       "owned_fg3a": 36857,
       "owned_ft_pct": 0.7436,
       "owned_fta": 35932,
+      "owned_outside_model_rows": 35993,
       "points_sd": 1.103847,
       "rows": 205754,
       "sd_between_columns": {
@@ -819,6 +899,20 @@
         "shooter_season": 0.8591,
         "team_asof": 0.6215,
         "team_season": 0.3276
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.637,
+          "sd": 0.9014
+        },
+        "shooter_padded_season": {
+          "mean": -0.6191,
+          "sd": 0.7621
+        },
+        "shooter_season": {
+          "mean": -0.8773,
+          "sd": 0.346
+        }
       },
       "team_per_100": [
         {
@@ -1537,10 +1631,44 @@
         "ft_technical/made=1": 1791
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 38342,
+            "multiple_lineups": 4641,
+            "pilot_excluded": 803,
+            "unresolved_control": 3
+          },
+          "in_model_rows_share": 0.8756,
+          "make_rate_by_disposition": {
+            "eligible": 0.3737,
+            "multiple_lineups": 0.2846,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 43789
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 34127,
+            "multiple_lineups": 30410,
+            "unresolved_control": 9
+          },
+          "in_model_rows_share": 0.5287,
+          "make_rate_by_disposition": {
+            "eligible": 0.7483,
+            "multiple_lineups": 0.7511,
+            "unresolved_control": 0.0
+          },
+          "owned": 64546
+        }
+      },
       "owned_fg3_pct": 0.3737,
       "owned_fg3a": 38342,
       "owned_ft_pct": 0.7483,
       "owned_fta": 34127,
+      "owned_outside_model_rows": 35866,
       "points_sd": 1.109133,
       "rows": 204981,
       "sd_between_columns": {
@@ -1557,6 +1685,20 @@
         "shooter_season": 0.8343,
         "team_asof": 0.558,
         "team_season": 0.2919
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.6624,
+          "sd": 0.647
+        },
+        "shooter_padded_season": {
+          "mean": -0.5913,
+          "sd": 0.4605
+        },
+        "shooter_season": {
+          "mean": -0.8308,
+          "sd": 0.2968
+        }
       },
       "team_per_100": [
         {
@@ -2277,10 +2419,44 @@
         "ft_technical/made=1": 1460
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 41316,
+            "multiple_lineups": 4743,
+            "pilot_excluded": 885,
+            "unresolved_control": 3
+          },
+          "in_model_rows_share": 0.8801,
+          "make_rate_by_disposition": {
+            "eligible": 0.3784,
+            "multiple_lineups": 0.2768,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 46947
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 34145,
+            "multiple_lineups": 28749,
+            "unresolved_control": 9
+          },
+          "in_model_rows_share": 0.5428,
+          "make_rate_by_disposition": {
+            "eligible": 0.7564,
+            "multiple_lineups": 0.751,
+            "unresolved_control": 0.0
+          },
+          "owned": 62903
+        }
+      },
       "owned_fg3_pct": 0.3784,
       "owned_fg3a": 41316,
       "owned_ft_pct": 0.7564,
       "owned_fta": 34145,
+      "owned_outside_model_rows": 34389,
       "points_sd": 1.114396,
       "rows": 209831,
       "sd_between_columns": {
@@ -2297,6 +2473,20 @@
         "shooter_season": 1.0903,
         "team_asof": 0.5033,
         "team_season": 0.3513
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.902,
+          "sd": 0.82
+        },
+        "shooter_padded_season": {
+          "mean": -0.7273,
+          "sd": 0.635
+        },
+        "shooter_season": {
+          "mean": -1.0084,
+          "sd": 0.3596
+        }
       },
       "team_per_100": [
         {
@@ -3016,10 +3206,44 @@
         "ft_technical/made=1": 1583
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 41948,
+            "multiple_lineups": 4640,
+            "pilot_excluded": 849,
+            "unresolved_control": 3
+          },
+          "in_model_rows_share": 0.8842,
+          "make_rate_by_disposition": {
+            "eligible": 0.3815,
+            "multiple_lineups": 0.2938,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 47440
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 34477,
+            "multiple_lineups": 28191,
+            "unresolved_control": 12
+          },
+          "in_model_rows_share": 0.55,
+          "make_rate_by_disposition": {
+            "eligible": 0.7681,
+            "multiple_lineups": 0.7678,
+            "unresolved_control": 0.0
+          },
+          "owned": 62680
+        }
+      },
       "owned_fg3_pct": 0.3815,
       "owned_fg3a": 41948,
       "owned_ft_pct": 0.7681,
       "owned_fta": 34477,
+      "owned_outside_model_rows": 33695,
       "points_sd": 1.117094,
       "rows": 209819,
       "sd_between_columns": {
@@ -3036,6 +3260,20 @@
         "shooter_season": 1.0321,
         "team_asof": 0.5279,
         "team_season": 0.3031
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.9139,
+          "sd": 0.6124
+        },
+        "shooter_padded_season": {
+          "mean": -0.627,
+          "sd": 0.5024
+        },
+        "shooter_season": {
+          "mean": -0.8613,
+          "sd": 0.2982
+        }
       },
       "team_per_100": [
         {
@@ -3755,10 +3993,44 @@
         "ft_technical/made=1": 1457
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 41962,
+            "multiple_lineups": 4557,
+            "pilot_excluded": 829,
+            "unresolved_control": 2
+          },
+          "in_model_rows_share": 0.8862,
+          "make_rate_by_disposition": {
+            "eligible": 0.3701,
+            "multiple_lineups": 0.2747,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 47350
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 34125,
+            "multiple_lineups": 28214,
+            "unresolved_control": 5
+          },
+          "in_model_rows_share": 0.5474,
+          "make_rate_by_disposition": {
+            "eligible": 0.7613,
+            "multiple_lineups": 0.7524,
+            "unresolved_control": 0.0
+          },
+          "owned": 62344
+        }
+      },
       "owned_fg3_pct": 0.3701,
       "owned_fg3a": 41962,
       "owned_ft_pct": 0.7613,
       "owned_fta": 34125,
+      "owned_outside_model_rows": 33607,
       "points_sd": 1.11419,
       "rows": 211229,
       "sd_between_columns": {
@@ -3775,6 +4047,20 @@
         "shooter_season": 0.9884,
         "team_asof": 0.5615,
         "team_season": 0.271
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.1651,
+          "sd": 0.8122
+        },
+        "shooter_padded_season": {
+          "mean": -0.7119,
+          "sd": 0.7135
+        },
+        "shooter_season": {
+          "mean": -0.9568,
+          "sd": 0.3384
+        }
       },
       "team_per_100": [
         {
@@ -4495,10 +4781,44 @@
         "ft_technical/made=1": 1676
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 41037,
+            "multiple_lineups": 4764,
+            "pilot_excluded": 806,
+            "unresolved_control": 6
+          },
+          "in_model_rows_share": 0.8804,
+          "make_rate_by_disposition": {
+            "eligible": 0.374,
+            "multiple_lineups": 0.2743,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 46613
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 32883,
+            "multiple_lineups": 28192,
+            "unresolved_control": 8
+          },
+          "in_model_rows_share": 0.5383,
+          "make_rate_by_disposition": {
+            "eligible": 0.7625,
+            "multiple_lineups": 0.7622,
+            "unresolved_control": 0.0
+          },
+          "owned": 61083
+        }
+      },
       "owned_fg3_pct": 0.374,
       "owned_fg3a": 41037,
       "owned_ft_pct": 0.7625,
       "owned_fta": 32883,
+      "owned_outside_model_rows": 33776,
       "points_sd": 1.114068,
       "rows": 208010,
       "sd_between_columns": {
@@ -4515,6 +4835,20 @@
         "shooter_season": 1.0646,
         "team_asof": 0.7967,
         "team_season": 0.2525
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.7922,
+          "sd": 0.962
+        },
+        "shooter_padded_season": {
+          "mean": -0.7336,
+          "sd": 0.7779
+        },
+        "shooter_season": {
+          "mean": -0.9344,
+          "sd": 0.3634
+        }
       },
       "team_per_100": [
         {
@@ -5236,10 +5570,44 @@
         "ft_technical/made=1": 1248
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 45333,
+            "multiple_lineups": 5331,
+            "pilot_excluded": 717,
+            "unresolved_control": 6
+          },
+          "in_model_rows_share": 0.8822,
+          "make_rate_by_disposition": {
+            "eligible": 0.3724,
+            "multiple_lineups": 0.2816,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 51387
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 29856,
+            "multiple_lineups": 25752,
+            "unresolved_control": 9
+          },
+          "in_model_rows_share": 0.5368,
+          "make_rate_by_disposition": {
+            "eligible": 0.7509,
+            "multiple_lineups": 0.7512,
+            "unresolved_control": 0.0
+          },
+          "owned": 55617
+        }
+      },
       "owned_fg3_pct": 0.3724,
       "owned_fg3a": 45333,
       "owned_ft_pct": 0.7509,
       "owned_fta": 29856,
+      "owned_outside_model_rows": 31815,
       "points_sd": 1.122991,
       "rows": 206729,
       "sd_between_columns": {
@@ -5256,6 +5624,20 @@
         "shooter_season": 0.9396,
         "team_asof": 0.6427,
         "team_season": 0.2784
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.9944,
+          "sd": 0.9372
+        },
+        "shooter_padded_season": {
+          "mean": -0.638,
+          "sd": 0.7252
+        },
+        "shooter_season": {
+          "mean": -0.9409,
+          "sd": 0.4492
+        }
       },
       "team_per_100": [
         {
@@ -5976,10 +6358,44 @@
         "ft_technical/made=1": 979
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 51640,
+            "multiple_lineups": 6232,
+            "pilot_excluded": 727,
+            "unresolved_control": 4
+          },
+          "in_model_rows_share": 0.8812,
+          "make_rate_by_disposition": {
+            "eligible": 0.3635,
+            "multiple_lineups": 0.2762,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 58603
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 30437,
+            "multiple_lineups": 27404,
+            "unresolved_control": 6
+          },
+          "in_model_rows_share": 0.5262,
+          "make_rate_by_disposition": {
+            "eligible": 0.747,
+            "multiple_lineups": 0.7501,
+            "unresolved_control": 0.0
+          },
+          "owned": 57847
+        }
+      },
       "owned_fg3_pct": 0.3635,
       "owned_fg3a": 51640,
       "owned_ft_pct": 0.747,
       "owned_fta": 30437,
+      "owned_outside_model_rows": 34373,
       "points_sd": 1.132364,
       "rows": 211890,
       "sd_between_columns": {
@@ -5996,6 +6412,20 @@
         "shooter_season": 0.9696,
         "team_asof": 0.6127,
         "team_season": 0.3194
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.0776,
+          "sd": 0.8146
+        },
+        "shooter_padded_season": {
+          "mean": -0.6823,
+          "sd": 0.7628
+        },
+        "shooter_season": {
+          "mean": -0.9777,
+          "sd": 0.3962
+        }
       },
       "team_per_100": [
         {
@@ -6716,10 +7146,44 @@
         "ft_technical/made=1": 1188
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 55365,
+            "multiple_lineups": 6460,
+            "pilot_excluded": 716,
+            "unresolved_control": 6
+          },
+          "in_model_rows_share": 0.8852,
+          "make_rate_by_disposition": {
+            "eligible": 0.3663,
+            "multiple_lineups": 0.2862,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 62547
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 31093,
+            "multiple_lineups": 27457,
+            "unresolved_control": 5
+          },
+          "in_model_rows_share": 0.531,
+          "make_rate_by_disposition": {
+            "eligible": 0.7551,
+            "multiple_lineups": 0.7554,
+            "unresolved_control": 0.0
+          },
+          "owned": 58555
+        }
+      },
       "owned_fg3_pct": 0.3663,
       "owned_fg3a": 55365,
       "owned_ft_pct": 0.7551,
       "owned_fta": 31093,
+      "owned_outside_model_rows": 34644,
       "points_sd": 1.140336,
       "rows": 215087,
       "sd_between_columns": {
@@ -6736,6 +7200,20 @@
         "shooter_season": 1.1358,
         "team_asof": 0.66,
         "team_season": 0.3443
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.9139,
+          "sd": 0.7672
+        },
+        "shooter_padded_season": {
+          "mean": -0.6897,
+          "sd": 0.6564
+        },
+        "shooter_season": {
+          "mean": -0.9825,
+          "sd": 0.2704
+        }
       },
       "team_per_100": [
         {
@@ -7456,10 +7934,44 @@
         "ft_technical/made=1": 1161
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 62150,
+            "multiple_lineups": 7003,
+            "pilot_excluded": 753,
+            "unresolved_control": 12
+          },
+          "in_model_rows_share": 0.8889,
+          "make_rate_by_disposition": {
+            "eligible": 0.3694,
+            "multiple_lineups": 0.2926,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 69918
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 31191,
+            "multiple_lineups": 26703,
+            "unresolved_control": 6
+          },
+          "in_model_rows_share": 0.5387,
+          "make_rate_by_disposition": {
+            "eligible": 0.7702,
+            "multiple_lineups": 0.7723,
+            "unresolved_control": 0.0
+          },
+          "owned": 57900
+        }
+      },
       "owned_fg3_pct": 0.3694,
       "owned_fg3a": 62150,
       "owned_ft_pct": 0.7702,
       "owned_fta": 31191,
+      "owned_outside_model_rows": 34477,
       "points_sd": 1.157982,
       "rows": 215884,
       "sd_between_columns": {
@@ -7476,6 +7988,20 @@
         "shooter_season": 1.1637,
         "team_asof": 0.75,
         "team_season": 0.3502
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.8908,
+          "sd": 1.0114
+        },
+        "shooter_padded_season": {
+          "mean": -0.6456,
+          "sd": 0.9076
+        },
+        "shooter_season": {
+          "mean": -0.9611,
+          "sd": 0.3706
+        }
       },
       "team_per_100": [
         {
@@ -8196,10 +8722,44 @@
         "ft_technical/made=1": 1179
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 73752,
+            "multiple_lineups": 8022,
+            "pilot_excluded": 662,
+            "unresolved_control": 11
+          },
+          "in_model_rows_share": 0.8945,
+          "make_rate_by_disposition": {
+            "eligible": 0.3644,
+            "multiple_lineups": 0.2956,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 82447
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 30971,
+            "multiple_lineups": 26592,
+            "unresolved_control": 2
+          },
+          "in_model_rows_share": 0.538,
+          "make_rate_by_disposition": {
+            "eligible": 0.7706,
+            "multiple_lineups": 0.7618,
+            "unresolved_control": 0.0
+          },
+          "owned": 57565
+        }
+      },
       "owned_fg3_pct": 0.3644,
       "owned_fg3a": 73752,
       "owned_ft_pct": 0.7706,
       "owned_fta": 30971,
+      "owned_outside_model_rows": 35289,
       "points_sd": 1.17584,
       "rows": 223686,
       "sd_between_columns": {
@@ -8216,6 +8776,20 @@
         "shooter_season": 1.1431,
         "team_asof": 0.7296,
         "team_season": 0.2884
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.1928,
+          "sd": 0.7339
+        },
+        "shooter_padded_season": {
+          "mean": -0.6974,
+          "sd": 0.5927
+        },
+        "shooter_season": {
+          "mean": -1.0742,
+          "sd": 0.3937
+        }
       },
       "team_per_100": [
         {
@@ -8937,10 +9511,44 @@
         "ft_technical/made=1": 997
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 68393,
+            "multiple_lineups": 7994,
+            "pilot_excluded": 585,
+            "unresolved_control": 4
+          },
+          "in_model_rows_share": 0.8885,
+          "make_rate_by_disposition": {
+            "eligible": 0.3674,
+            "multiple_lineups": 0.306,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 76976
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 27433,
+            "multiple_lineups": 22963,
+            "unresolved_control": 2
+          },
+          "in_model_rows_share": 0.5443,
+          "make_rate_by_disposition": {
+            "eligible": 0.7726,
+            "multiple_lineups": 0.7747,
+            "unresolved_control": 0.0
+          },
+          "owned": 50398
+        }
+      },
       "owned_fg3_pct": 0.3674,
       "owned_fg3a": 68393,
       "owned_ft_pct": 0.7726,
       "owned_fta": 27433,
+      "owned_outside_model_rows": 31548,
       "points_sd": 1.18595,
       "rows": 195128,
       "sd_between_columns": {
@@ -8957,6 +9565,20 @@
         "shooter_season": 1.3124,
         "team_asof": 0.946,
         "team_season": 0.4352
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.8898,
+          "sd": 1.1218
+        },
+        "shooter_padded_season": {
+          "mean": -0.5353,
+          "sd": 0.8965
+        },
+        "shooter_season": {
+          "mean": -0.9677,
+          "sd": 0.3855
+        }
       },
       "team_per_100": [
         {
@@ -9677,10 +10299,42 @@
         "ft_technical/made=1": 929
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 71670,
+            "multiple_lineups": 7909,
+            "pilot_excluded": 520,
+            "unresolved_control": 2
+          },
+          "in_model_rows_share": 0.8947,
+          "make_rate_by_disposition": {
+            "eligible": 0.3748,
+            "multiple_lineups": 0.3155,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 80101
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 27268,
+            "multiple_lineups": 21833
+          },
+          "in_model_rows_share": 0.5553,
+          "make_rate_by_disposition": {
+            "eligible": 0.7758,
+            "multiple_lineups": 0.7774
+          },
+          "owned": 49101
+        }
+      },
       "owned_fg3_pct": 0.3748,
       "owned_fg3a": 71670,
       "owned_ft_pct": 0.7758,
       "owned_fta": 27268,
+      "owned_outside_model_rows": 30264,
       "points_sd": 1.190938,
       "rows": 200256,
       "sd_between_columns": {
@@ -9697,6 +10351,20 @@
         "shooter_season": 1.4054,
         "team_asof": 1.0021,
         "team_season": 0.3975
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.9319,
+          "sd": 1.2052
+        },
+        "shooter_padded_season": {
+          "mean": -0.4245,
+          "sd": 1.0644
+        },
+        "shooter_season": {
+          "mean": -0.9026,
+          "sd": 0.4446
+        }
       },
       "team_per_100": [
         {
@@ -10417,10 +11085,44 @@
         "ft_technical/made=1": 1223
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 81762,
+            "multiple_lineups": 9351,
+            "pilot_excluded": 628,
+            "unresolved_control": 1
+          },
+          "in_model_rows_share": 0.8912,
+          "make_rate_by_disposition": {
+            "eligible": 0.3638,
+            "multiple_lineups": 0.2876,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 91742
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 30269,
+            "multiple_lineups": 24973,
+            "unresolved_control": 4
+          },
+          "in_model_rows_share": 0.5479,
+          "make_rate_by_disposition": {
+            "eligible": 0.7743,
+            "multiple_lineups": 0.7746,
+            "unresolved_control": 0.0
+          },
+          "owned": 55246
+        }
+      },
       "owned_fg3_pct": 0.3638,
       "owned_fg3a": 81762,
       "owned_ft_pct": 0.7743,
       "owned_fta": 30269,
+      "owned_outside_model_rows": 34957,
       "points_sd": 1.190627,
       "rows": 223043,
       "sd_between_columns": {
@@ -10437,6 +11139,20 @@
         "shooter_season": 1.2553,
         "team_asof": 0.8913,
         "team_season": 0.385
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": 0.1791,
+          "sd": 0.9873
+        },
+        "shooter_padded_season": {
+          "mean": -0.7258,
+          "sd": 0.8825
+        },
+        "shooter_season": {
+          "mean": -1.131,
+          "sd": 0.4623
+        }
       },
       "team_per_100": [
         {
@@ -11157,10 +11873,44 @@
         "ft_technical/made=1": 1181
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 79173,
+            "multiple_lineups": 8617,
+            "pilot_excluded": 612,
+            "unresolved_control": 3
+          },
+          "in_model_rows_share": 0.8956,
+          "make_rate_by_disposition": {
+            "eligible": 0.3695,
+            "multiple_lineups": 0.2958,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 88405
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 32481,
+            "multiple_lineups": 25996,
+            "unresolved_control": 1
+          },
+          "in_model_rows_share": 0.5554,
+          "make_rate_by_disposition": {
+            "eligible": 0.7814,
+            "multiple_lineups": 0.7821,
+            "unresolved_control": 0.0
+          },
+          "owned": 58478
+        }
+      },
       "owned_fg3_pct": 0.3695,
       "owned_fg3a": 79173,
       "owned_ft_pct": 0.7814,
       "owned_fta": 32481,
+      "owned_outside_model_rows": 35229,
       "points_sd": 1.18661,
       "rows": 224039,
       "sd_between_columns": {
@@ -11177,6 +11927,20 @@
         "shooter_season": 1.3114,
         "team_asof": 0.8481,
         "team_season": 0.4188
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -1.0802,
+          "sd": 1.0977
+        },
+        "shooter_padded_season": {
+          "mean": -0.6997,
+          "sd": 0.9426
+        },
+        "shooter_season": {
+          "mean": -1.031,
+          "sd": 0.4779
+        }
       },
       "team_per_100": [
         {
@@ -11897,10 +12661,44 @@
         "ft_technical/made=1": 1255
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 81339,
+            "multiple_lineups": 8933,
+            "pilot_excluded": 598,
+            "unresolved_control": 2
+          },
+          "in_model_rows_share": 0.8951,
+          "make_rate_by_disposition": {
+            "eligible": 0.3752,
+            "multiple_lineups": 0.2965,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 90872
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 29995,
+            "multiple_lineups": 24357,
+            "unresolved_control": 2
+          },
+          "in_model_rows_share": 0.5518,
+          "make_rate_by_disposition": {
+            "eligible": 0.7865,
+            "multiple_lineups": 0.7781,
+            "unresolved_control": 0.0
+          },
+          "owned": 54354
+        }
+      },
       "owned_fg3_pct": 0.3752,
       "owned_fg3a": 81339,
       "owned_ft_pct": 0.7865,
       "owned_fta": 29995,
+      "owned_outside_model_rows": 33892,
       "points_sd": 1.192422,
       "rows": 223264,
       "sd_between_columns": {
@@ -11917,6 +12715,20 @@
         "shooter_season": 1.342,
         "team_asof": 0.8131,
         "team_season": 0.3158
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.98,
+          "sd": 0.8393
+        },
+        "shooter_padded_season": {
+          "mean": -0.7977,
+          "sd": 0.8013
+        },
+        "shooter_season": {
+          "mean": -1.2067,
+          "sd": 0.3847
+        }
       },
       "team_per_100": [
         {
@@ -12637,10 +13449,44 @@
         "ft_technical/made=1": 899
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 85714,
+            "multiple_lineups": 10071,
+            "pilot_excluded": 683,
+            "unresolved_control": 12
+          },
+          "in_model_rows_share": 0.8884,
+          "make_rate_by_disposition": {
+            "eligible": 0.3705,
+            "multiple_lineups": 0.2922,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 96480
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 29924,
+            "multiple_lineups": 24773,
+            "unresolved_control": 1
+          },
+          "in_model_rows_share": 0.5471,
+          "make_rate_by_disposition": {
+            "eligible": 0.7835,
+            "multiple_lineups": 0.774,
+            "unresolved_control": 0.0
+          },
+          "owned": 54698
+        }
+      },
       "owned_fg3_pct": 0.3705,
       "owned_fg3a": 85714,
       "owned_ft_pct": 0.7835,
       "owned_fta": 29924,
+      "owned_outside_model_rows": 35540,
       "points_sd": 1.200427,
       "rows": 221940,
       "sd_between_columns": {
@@ -12657,6 +13503,20 @@
         "shooter_season": 1.3027,
         "team_asof": 0.8677,
         "team_season": 0.3766
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.4419,
+          "sd": 1.0743
+        },
+        "shooter_padded_season": {
+          "mean": -0.9073,
+          "sd": 0.9911
+        },
+        "shooter_season": {
+          "mean": -1.293,
+          "sd": 0.5092
+        }
       },
       "team_per_100": [
         {
@@ -13378,10 +14238,44 @@
         "team_heave/made=0": 1140
       },
       "owned_attempts_without_shooter_box": 0,
+      "owned_attempts_without_team_box": 0,
+      "owned_coverage": {
+        "fg3": {
+          "attempts_by_disposition": {
+            "eligible": 85264,
+            "multiple_lineups": 10629,
+            "pilot_excluded": 133,
+            "unresolved_control": 9
+          },
+          "in_model_rows_share": 0.8878,
+          "make_rate_by_disposition": {
+            "eligible": 0.3695,
+            "multiple_lineups": 0.2783,
+            "pilot_excluded": 0.0,
+            "unresolved_control": 0.0
+          },
+          "owned": 96035
+        },
+        "ft": {
+          "attempts_by_disposition": {
+            "eligible": 30255,
+            "multiple_lineups": 29568,
+            "unresolved_control": 4
+          },
+          "in_model_rows_share": 0.5057,
+          "make_rate_by_disposition": {
+            "eligible": 0.7827,
+            "multiple_lineups": 0.7796,
+            "unresolved_control": 0.0
+          },
+          "owned": 59827
+        }
+      },
       "owned_fg3_pct": 0.3695,
       "owned_fg3a": 85264,
       "owned_ft_pct": 0.7827,
       "owned_fta": 30255,
+      "owned_outside_model_rows": 40343,
       "points_sd": 1.197508,
       "rows": 223996,
       "sd_between_columns": {
@@ -13398,6 +14292,20 @@
         "shooter_season": 1.3289,
         "team_asof": 0.953,
         "team_season": 0.3493
+      },
+      "team_offense_level_shift_per_100": {
+        "shooter_asof": {
+          "mean": -0.7561,
+          "sd": 1.0944
+        },
+        "shooter_padded_season": {
+          "mean": -0.9033,
+          "sd": 0.89
+        },
+        "shooter_season": {
+          "mean": -1.2694,
+          "sd": 0.4699
+        }
       },
       "team_per_100": [
         {

@@ -35,7 +35,7 @@ for the defense fit; B ``shooter-season`` uses ``shooter_*``; C ``shooter-padded
 ``shooter_padded_*``; N ``none`` is ``model_points``.
 
 Usage:
-    python -m bil.models.lebron.luck --data data --out data/processed/lebron-luck-v1
+    python -m bil.models.lebron.luck --data data --out data/processed/lebron-luck-v2
 """
 
 from __future__ import annotations
@@ -48,7 +48,6 @@ import math
 import tarfile
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -366,8 +365,9 @@ def _verified_tables(source: SeasonSource, processed: Path) -> dict[str, Path]:
         a["filename"]: a["sha256"]
         for a in json.loads((rows / "manifest.json").read_bytes())["output_artifacts"]
     }
-    tables["model_row"] = rows / "model_row.parquet"
-    _verify(tables["model_row"], row_listed["model_row.parquet"])
+    for name in ("model_row", "possession_disposition"):
+        tables[name] = rows / f"{name}.parquet"
+        _verify(tables[name], row_listed[f"{name}.parquet"])
     return tables
 
 
@@ -570,6 +570,7 @@ def build_season(source: SeasonSource, data_root: Path, out: Path, temp: Path) -
         ("possession", "pos"),
         ("score_allocation", "sa"),
         ("model_row", "mr"),
+        ("possession_disposition", "pd"),
     ):
         db.execute(f"CREATE VIEW {view} AS SELECT * FROM read_parquet({_quote(str(tables[name]))})")
     if _one(db, "SELECT count(*) FROM ev WHERE revises_seq IS NOT NULL"):
@@ -656,6 +657,13 @@ def build_season(source: SeasonSource, data_root: Path, out: Path, temp: Path) -
 
     target = out / f"{source.label}.parquet"
     db.execute(f"COPY result TO {_quote(str(target))} (FORMAT parquet)")
+    attempts = out / f"{source.label}.attempts.parquet"
+    p_hats = ", ".join(f"p_{name}" for name in P_HAT)
+    db.execute(
+        "COPY (SELECT game_id, stream_revision, seq, possession_seq, game_date, shooter_id, "
+        f"team_id AS offense_team_id, defense_team_id, cls, made, {p_hats} FROM rated "
+        f"ORDER BY game_id, stream_revision, seq) TO {_quote(str(attempts))} (FORMAT parquet)"
+    )
     receipt = {
         "season_start_year": source.year,
         "label": source.label,
@@ -667,6 +675,9 @@ def build_season(source: SeasonSource, data_root: Path, out: Path, temp: Path) -
         "box_pins": {str(y): list(BOX_PINS[y]) for y in (source.year - 1, source.year)},
         "output": target.name,
         "output_sha256": _sha256(target),
+        "attempts_output": attempts.name,
+        "attempts_output_sha256": _sha256(attempts),
+        "attempts": _one(db, "SELECT count(*) FROM rated"),
         "rows": rows,
     }
     receipt["diagnostics"] = _diagnostics(db)
@@ -695,6 +706,17 @@ def _diagnostics(db: duckdb.DuckDBPyConnection) -> dict[str, Any]:
         ).fetchall()
     }
     missing_box = _one(db, "SELECT count(*) FROM rated WHERE a_s = 0")
+    missing_team = _one(db, "SELECT count(*) FROM rated WHERE oa_s = 0 OR oa_p = 0")
+    by_disposition = {
+        f"{cls}/{reason}": {"attempts": n, "made": int(made)}
+        for cls, reason, n, made in db.execute(
+            "SELECT o.cls, coalesce(d.reason, 'no_disposition'), count(*), "
+            "sum(CASE WHEN o.pts > 0 THEN 1 ELSE 0 END) FROM owned o "
+            "LEFT JOIN pd d ON d.game_id = o.game_id AND d.stream_revision = o.stream_revision "
+            "AND d.possession_seq = o.possession_seq WHERE o.ownership = 'owned' "
+            "GROUP BY ALL ORDER BY ALL"
+        ).fetchall()
+    }
     stats: dict[str, Any] = {}
     for name in P_HAT:
         mean, sd, mean_abs = db.execute(
@@ -739,6 +761,8 @@ def _diagnostics(db: duckdb.DuckDBPyConnection) -> dict[str, Any]:
     return {
         "attempt_ownership": ownership,
         "owned_outside_model_rows": owned_not_row,
+        "owned_by_disposition": by_disposition,
+        "owned_attempts_without_team_box": missing_team,
         "excluded_technical_flagrant_team_heave": excluded,
         "owned_attempts_without_shooter_box": missing_box,
         "points_sd": round(points_sd, 6),
@@ -760,7 +784,7 @@ def run(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> dic
     temp.rmdir()
     manifest = {
         "contract": CONTRACT,
-        "generated_at_utc": datetime.now(UTC).isoformat(),
+        "code_sha256": _sha256(Path(__file__)),
         "x_ft": X_FT,
         "x_3p": X_3P,
         "box_game_prefixes": list(BOX_GAME_PREFIXES),
@@ -819,6 +843,7 @@ def summarize(build: Path) -> dict[str, Any]:
     for receipt in manifest["seasons"]:
         path = build / receipt["output"]
         _verify(path, receipt["output_sha256"])
+        _verify(build / receipt["attempts_output"], receipt["attempts_output_sha256"])
         source = f"read_parquet({_quote(str(path))})"
         corr = {
             f"{a}-vs-{b}": round(
@@ -837,6 +862,27 @@ def summarize(build: Path) -> dict[str, Any]:
         ).fetchone() or (0, 0, 0, 0)
         diagnostics = receipt["diagnostics"]
         defense = [t for t in diagnostics["team_per_100"] if t["side"] == "defense"]
+        offense = [t for t in diagnostics["team_per_100"] if t["side"] == "offense"]
+        disposition = diagnostics["owned_by_disposition"]
+        coverage = {}
+        for cls in ADJUSTED_CLASSES:
+            cells = {
+                k.split("/", 1)[1]: v for k, v in disposition.items() if k.startswith(cls + "/")
+            }
+            total = sum(v["attempts"] for v in cells.values())
+            coverage[cls] = {
+                "owned": total,
+                "in_model_rows_share": round(
+                    cells.get("eligible", {"attempts": 0})["attempts"] / total, 4
+                ),
+                "make_rate_by_disposition": {
+                    reason: round(v["made"] / v["attempts"], 4)
+                    for reason, v in sorted(cells.items())
+                },
+                "attempts_by_disposition": {
+                    reason: v["attempts"] for reason, v in sorted(cells.items())
+                },
+            }
         seasons.append(
             {
                 "season": receipt["label"],
@@ -854,6 +900,18 @@ def summarize(build: Path) -> dict[str, Any]:
                 "owned_attempts_without_shooter_box": diagnostics[
                     "owned_attempts_without_shooter_box"
                 ],
+                "owned_outside_model_rows": diagnostics["owned_outside_model_rows"],
+                "owned_coverage": coverage,
+                "owned_attempts_without_team_box": diagnostics["owned_attempts_without_team_box"],
+                "team_offense_level_shift_per_100": {
+                    name: {
+                        "mean": round(
+                            sum(t[f"adj_per_100_{name}"] for t in offense) / len(offense), 4
+                        ),
+                        "sd": _spread([t[f"adj_per_100_{name}"] for t in offense]),
+                    }
+                    for name in ("shooter_season", "shooter_asof", "shooter_padded_season")
+                },
                 "team_defense_per_100_sd": {
                     name: _spread([t[f"adj_per_100_{name}"] for t in defense]) for name in P_HAT
                 },

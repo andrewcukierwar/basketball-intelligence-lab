@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import duckdb
 import pytest
@@ -163,3 +164,74 @@ def test_asof_rates_use_only_earlier_games() -> None:
     assert p_asof == pytest.approx(luck.pad(5, 10, prior, luck.X_3P))
     assert p_padded_asof == pytest.approx(luck.pad(5, 10, 0.35, luck.X_3P))
     assert p_season == pytest.approx(15 / 30)  # season clock: look-ahead by design
+
+
+def test_box_rates_direction_filter_and_cumulation(tmp_path: Path) -> None:
+    """Opponent rates come from rows where the team is ``opp_team_id``; preseason is ignored;
+    as-of sums cover every earlier game and nothing on or after the date."""
+    db = duckdb.connect()
+    games = [
+        # (season, game_id, team, opp, date, fg3m, fg3a); team 9 defends against team 1.
+        (2019, "0021900001", 1, 9, "2019-12-01", 30, 100, 0, 0),
+        (2020, "0012000001", 1, 9, "2019-12-20", 50, 50, 0, 0),  # preseason: excluded
+        (2020, "0022000001", 1, 9, "2020-01-01", 3, 10, 0, 0),
+        (2020, "0022000002", 1, 9, "2020-01-02", 4, 10, 0, 0),
+        (2020, "0022000003", 1, 9, "2020-01-03", 9, 10, 0, 0),  # the possession's date
+        (2020, "0022000004", 9, 1, "2020-01-04", 0, 10, 0, 0),  # team 9's own offense
+    ]
+    for season in (2019, 2020):
+        team = tmp_path / f"team_{season}.parquet"
+        player = tmp_path / f"player_{season}.parquet"
+        db.execute(
+            "CREATE OR REPLACE TABLE t (game_id VARCHAR, team_id BIGINT, opp_team_id BIGINT, "
+            "player_id BIGINT, game_date DATE, fg3m INTEGER, fg3a INTEGER, ftm INTEGER, fta INTEGER)"
+        )
+        db.executemany(
+            "INSERT INTO t VALUES (?, ?, ?, 7, ?, ?, ?, ?, ?)",
+            [
+                (g, tm, op, d, m, a, fm, fa)
+                for s, g, tm, op, d, m, a, fm, fa in games
+                if s == season
+            ],
+        )
+        db.execute(f"COPY t TO '{team}' (FORMAT parquet)")
+        db.execute(f"COPY t TO '{player}' (FORMAT parquet)")
+    values = {
+        "now": 2020,
+        "prev": 2019,
+        "x_ft": repr(luck.X_FT),
+        "x_3p": repr(luck.X_3P),
+        "prefixes": "('002', '004', '005')",
+        **{
+            f"{kind}_{when}": luck._quote(str(tmp_path / f"{kind}_{year}.parquet"))
+            for kind in ("player", "team")
+            for when, year in (("now", 2020), ("prev", 2019))
+        },
+    }
+    luck._script(db, luck.BOX_SQL.format(**values))
+    db.execute(
+        "CREATE TABLE owned AS SELECT 'g' AS game_id, 1 AS stream_revision, 1 AS seq, '1' AS team_id, "
+        "CAST(7 AS BIGINT) AS shooter_id, 'fg3' AS cls, 0 AS pts, 'owned' AS ownership, "
+        "50 AS possession_seq"
+    )
+    db.execute(
+        "CREATE TABLE mr AS SELECT 'g' AS game_id, 1 AS stream_revision, 50 AS possession_seq, "
+        "DATE '2020-01-03' AS game_date, '1' AS offense_team_id, '9' AS defense_team_id"
+    )
+    luck._script(db, luck.RATE_SQL.format(**values))
+    row = db.execute(
+        "SELECT m_b, a_b, om_b, oa_b, om_s, oa_s, l_p, p_team_season, p_team_asof, "
+        "p_shooter_padded_season FROM rated"
+    ).fetchone()
+    assert row is not None
+    m_b, a_b, om_b, oa_b, om_s, oa_s, l_p, p_team_season, p_team_asof, p_padded = row
+    assert (m_b, a_b) == (7, 20)  # two earlier games, not the same-day one or preseason
+    assert (om_b, oa_b) == (7, 20)  # team 9 allowed these; its own 0-for-10 is excluded
+    assert (om_s, oa_s) == (16, 30)
+    assert l_p == pytest.approx(0.3)
+    assert p_team_season == pytest.approx(16 / 30)
+    prior_team = luck.pad(30, 100, 0.3, luck.X_3P)
+    assert p_team_asof == pytest.approx(luck.pad(7, 20, prior_team, luck.X_3P))
+    league_now = 16 / 40  # every 2020 regular-season row, both teams
+    # The synthetic player logs credit player 7 with every row: 16 of 40 for the season.
+    assert p_padded == pytest.approx(luck.pad(16, 40, league_now, luck.X_3P))
