@@ -19,7 +19,7 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 - **Docs:**
   - `docs/research/lebron-luck-adjustment.md` and its JSON summary (aggregate only).
   - Amended spec §3.1 and §4: p̂ now comes from box logs, and the prior-season padding rule is stated.
-- **Private build:** `data/processed/lebron-luck-v2/`, 19 seasons, 4,038,031 rows and 1,719,943 attempts, manifest SHA-256 `8545c803…601c`.
+- **Private build:** `data/processed/lebron-luck-v3/`, 19 seasons, 4,038,031 rows and 1,719,943 attempts, manifest SHA-256 `f2290c68…d791`.
 
 ## Key decisions and discoveries
 
@@ -39,7 +39,7 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 
 | Check | Actual result |
 | --- | --- |
-| `pytest -q`, `ruff check`, `ruff format --check`, `mypy src` | 1093 passed, 3 skipped; ruff and mypy pass |
+| `pytest -q`, `ruff check`, `ruff format --check`, `mypy src` | 1094 passed, 3 skipped; ruff and mypy pass |
 | `pytest tests/test_lebron_luck.py` | 6 passed |
 | Full build, all 19 seasons | Pass: every pin, the class and score agreement, ownership counts and the points identity |
 | Full replay into `/tmp` | Byte-identical, 19 of 19 |

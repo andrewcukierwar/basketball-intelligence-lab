@@ -11,7 +11,7 @@ The output has one row per canonical model row, for 19 seasons:
 - 2023–24 and 2024–25 `gold` (`issue-93-v1`)
 - 2025–26 `silver` (#166)
 
-That is 4,038,031 rows in total. The build is private and stored under `data/processed/lebron-luck-v2/` (gitignored), keyed by `game_id`, `stream_revision` and `possession_seq`.
+That is 4,038,031 rows in total. The build is private and stored under `data/processed/lebron-luck-v3/` (gitignored), keyed by `game_id`, `stream_revision` and `possession_seq`.
 
 A second file per season, `<season>.attempts.parquet`, holds the 1,719,943 adjusted attempts. Each row ties an attempt to its pilot event (`seq`), shooter, offense and defending teams, possession, class, result and six p̂ values. Its digest is in the manifest.
 
@@ -49,7 +49,7 @@ An attempt adjusts the possession whose `model_points` would hold its points:
 | Missed 3PA or FTA | The unique pilot possession whose event range contains the attempt and whose offense is the shooter's team. | On 2018–19 the same rule matched the allocation for every one of the 149,263 allocated makes, with 0 disagreements. Adjacent possessions share boundary events, so the offense-team condition is required. |
 | Technical and flagrant FTs | None (not adjusted). | Never allocated to a possession, so their points are outside `model_points`. 2018–19: 1,356 made technical and flagrant FTs, all unallocated. |
 | And-one, clear-path and other FTs | Ordinary possession FTs. | Allocated, apart from a few dozen dead-ball cases per season. |
-| End-of-period heaves by a player | Ordinary 3PA, with the shooter's full-season 3P% as p̂. | Published season 3P% includes them. Each heave inside a model row adds about 3 × (0.35 − 0.25) ≈ +0.3 expected points. 2018–19 has 1,741 model-row 3PA in a period's last 3 seconds, made at 24.9%. |
+| End-of-period heaves by a player | Ordinary 3PA, with the shooter's full-season 3P% as p̂. | Published season 3P% includes them. 2018–19 has 1,741 model-row 3PA in a period's last 3 seconds, made at 24.9%; each adds about +0.3 expected points on average. True heaves go in a few percent of the time, so each adds roughly +1. |
 | V3 team heaves (2025–26 only, 1,140) | None. | V3 `Heave` / "Team Field Goal Attempt" events have no shooter and are not field goals in V3 or in box 3PA. |
 
 Shot value comes from the source play-by-play: V2 descriptions containing "3PT", or V3 `shotValue`. In every season, each made shot's score change agrees with its class (3 for threes, 2 for twos, 1 for free throws).
@@ -63,7 +63,7 @@ Unowned 3PA and FTA, as a made attempt left unallocated, an uncovered miss or an
 | FTA | 51–56% | 74.4–78.7% | 74.6–78.2% |
 | 3PA | 87–90% | 36.4–38.2% | 27.1–31.6% |
 
-About half of all possession free throws fall outside the model rows, because fouls stop play and substitutions follow. Their make rates match those inside the rows, so this loses coverage without biasing the FT adjustment.
+About half of all possession free throws fall outside the model rows, because fouls stop play and substitutions follow. Their make rates are within about 1 percentage point of those inside the rows, so this loses coverage without biasing the FT adjustment.
 
 Threes are different: the dropped possessions shoot 6–10 points worse. A missed three makes a dead ball and a substitution more likely, so the selection depends on the outcome.
 
@@ -130,8 +130,8 @@ The variants differ in how luck is assigned to players and teams over a season, 
 ## Reproduction
 
 ```sh
-uv run python -m bil.models.lebron.luck --out data/processed/lebron-luck-v2
-uv run python -m bil.models.lebron.luck --out data/processed/lebron-luck-v2 \
+uv run python -m bil.models.lebron.luck --out data/processed/lebron-luck-v3
+uv run python -m bil.models.lebron.luck --out data/processed/lebron-luck-v3 \
     --summary docs/research/lebron-luck-adjustment-v1.json
 ```
 
@@ -142,6 +142,6 @@ The build verifies the following before reading anything:
 - each play-by-play archive, by the digest in its artifact ID
 - each box log
 
-It writes to a `.partial` directory and renames it on success. A replay of the earlier build was byte-identical for all 19 season files. The manifest has no timestamp and records the code's SHA-256, so it is stable too. The v2 build manifest SHA-256 is `8545c8035297bfda1558442b3bbe55b9854eb7fcc39c2ffe46894f260a6b601c`. The build takes about 7 minutes on the maintainer's Mac mini.
+It writes to a `.partial` directory and renames it on success. A replay of the earlier build was byte-identical for all 19 season files. The manifest has no timestamp and records the code's SHA-256, so it is stable too. v3 was rebuilt from the committed code (its `code_sha256` matches `luck.py` at this commit); every output receipt equals v2. The v3 build manifest SHA-256 is `f2290c68c42b3586d0b74c04d2ab9620c0b0d779ac79e5af93600431212ad791`. The build takes about 7 minutes on the maintainer's Mac mini.
 
 A 2004–05 note: 2,119 attempts were defended by the expansion Charlotte Bobcats, who have no prior season. Their as-of opponent rate correctly starts at the league rate; the JSON reports these attempts as `owned_attempts_without_team_box`.
