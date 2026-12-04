@@ -1,7 +1,7 @@
 # Agent run: published LEBRON snapshots (#322)
 
 - **Date:** 2026-12-03
-- **Status:** Routes (a) to (c) merged in #323. Route (d) is in PR #326, awaiting maintainer confirmation.
+- **Status:** Routes (a) to (c) merged in #323. Route (d) was approved by the maintainer on 2026-12-04 and merged in PR #326.
 - **Related issues:** #46, #322, #316, #318
 - **Branch / commit / PR:** `claude/issue-46-lebron-capture` (PR #323, merged); `claude/issue-322-lebron-static` (PR #326).
 

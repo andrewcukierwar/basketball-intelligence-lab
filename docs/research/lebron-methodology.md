@@ -241,7 +241,7 @@ Both can be proposed after #318.
   - (d) The per-season files the app loads, `/data/nba/lebron/<season>.json` (robots.txt allows `/data/`), `scripts/capture_lebron_static.py`, agent-run, refusing redirects. Each run is a dated snapshot with the server's `Last-Modified` header. On 2026-12-04 the in-season 2026-27 file was not served there.
 
   Mirrors whose robots.txt disallows the path are not captured.
-- **Terms:** nobody has reviewed the BBall Index terms text (client-rendered). Instead of that review, routes (a) to (c) rely on the maintainer's 2026-12-03 direction to look for LEBRON data in the Internet Archive and other public copies. Route (d) is agent-run because robots.txt allows `/data/`; the maintainer confirms it on PR #326 (ADR-0052). Use stays private and noncommercial.
+- **Terms:** nobody has reviewed the BBall Index terms text (client-rendered). Instead of that review, routes (a) to (c) rely on the maintainer's 2026-12-03 direction to look for LEBRON data in the Internet Archive and other public copies. Route (d) is agent-run because robots.txt allows `/data/`; the maintainer approved it on 2026-12-04 (PR #326, ADR-0052). Use stays private and noncommercial.
 - **Storage:**
   - Raw files and per-snapshot receipts go under `data/raw/external/bball-index/{wayback,github,live/<date>}/`, which is gitignored. Each capture is a dated snapshot, because history may be restated.
   - Schema-only outputs go under `data/interim/bball-index-schema/`: column or field names (only from genuine header rows or uniform identifier keys) or counts, row counts, and season counts restricted to season-like keys.
