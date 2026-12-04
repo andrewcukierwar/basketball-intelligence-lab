@@ -195,6 +195,12 @@ Both can be proposed after #318.
 - **Windows:**
   - `lebron-classic`: a single season.
   - `lebron-2026`: 10 seasons with exponential decay weights. The half-life is chosen on held-out possessions before 2023-07-01 (**Experimental** grid).
+- **As built (#317, [lebron-rapm.md](lebron-rapm.md)):**
+  - Rows are canonical possessions with unit weight, which is S8's possession weighting at the row level. α = λ·Σw/2.
+  - Because a possession row is about one seventh of an S8 stint, the λ grid is S8's grid extended downward and upward: {0.001, …, 0.5}.
+  - Each target column has its own λ: shooter, team, padded and unadjusted. λ is selected by game-grouped 5-fold CV on seasons ending by 2022–23.
+  - The `lebron-2026` half-life is selected from {180, 365, 730, 1460} days by forecasting the 30 days after monthly cutoffs in 2018–19 to 2022–23.
+  - The 10-season window has no rows for 2011–12, 2013–14 and 2017–18, the seasons absent from the canonical rows.
 - **Combination (Inferred).** LEBRON does not use PIPM's second-stage combination regression. S1 says LEBRON uses "actual RAPM calculations (not estimates of RAPM calculations)," while PIPM "utilized estimated RAPM calculations." S5's weights are recorded for provenance only:
   - O-PIPM: 0.24714 O-On/Off, 0.47893 OPI Box, 0.20545 O-AVG, intercept −0.29177.
   - D-PIPM: 0.42754 D-On/Off, 0.50307 DPI Box, 0.29603 D-AVG, intercept 0.00504.
@@ -203,6 +209,7 @@ Both can be proposed after #318.
 
 - **Documented (S1):** "LEBRON is broken up between LEBRON (overall impact), O-LEBRON (offensive impact), and D-LEBRON (defensive impact)," per 100 possessions. "0 is average and -2.7 is replacement level." LEBRON is "a measure of impact, not talent."
 - **Original (centering):** possession-weighted league mean 0 for each side and season. LEBRON = O + D. The S8 weighting caveat is reported as a sensitivity.
+  - **As built (#317):** each side is centered on the fit window's on-court possessions, decayed for `lebron-2026`. Wins Added is not built; it was optional and is deferred.
 - **Documented (S1 + S5): Wins Added.** S1 "leverages weights from Jacob Goldstein's formula … applied to LEBRON instead of PIPM." S5's formula:
 
   WA = [ (r̄ + L/2)^13.98 / ((r̄ + L/2)^13.98 + (r̄ − L/2)^13.98) − 0.426 ] × MP/48,
