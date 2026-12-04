@@ -76,7 +76,7 @@ def test_classic_rules_order() -> None:
             _row(**big),  # Roll & Cut Big
             _row(ast_pct=1.0, usg_pct=-3.0),  # Primary Ball Handler (all cuts are 0)
             _row(usg_pct=2.0, unassisted_share=1.0),  # Shot Creator
-            # A volume three-point shooter whose rim makes are assisted is not a finisher.
+            # A volume three-point shooter with finisher-like shot actions is not a finisher.
             _row(fg3a_rate=1.0, ast_rim_share=3.0, cut_share=3.0, corner3_share=1.0),
             _row(
                 dunk_share=2.0, alleyoop_share=2.0, cut_share=2.0, ast_rim_share=2.0, height_in=-3.0
@@ -123,3 +123,26 @@ def test_membership_padding() -> None:
     assert mixed[1, 0] == pytest.approx(100 / 600)
     assert mixed[2, 0] == pytest.approx(0.5)
     np.testing.assert_allclose(mixed.sum(axis=1), 1.0)
+
+
+def test_parent_window_uses_only_ended_seasons() -> None:
+    seasons = tuple(range(2004, 2026))
+    assert roles.parent_window(2004, seasons) == (2004,)  # first season: in-sample, flagged
+    assert roles.parent_window(2005, seasons) == (2004,)
+    assert roles.parent_window(2006, seasons) == (2004, 2005)
+    assert roles.parent_window(2020, seasons) == (2017, 2018, 2019)
+    # A missing season shortens the window; it never reaches forward.
+    assert roles.parent_window(2020, (2017, 2019, 2020, 2021)) == (2017, 2019)
+
+
+def test_cuts_and_posteriors() -> None:
+    x, _ = _clusters(5)
+    parent = roles.fit_parent(2010, (2010,), x, np.full(len(x), 2000.0), None)
+    z = parent.standardize(x)
+    assert np.all(np.abs(z) <= roles.Z_CLIP)
+    roles_ = roles.classic_roles(z, parent.cuts)
+    big_share = np.mean([roles.ROLES[r] in roles.ROLES[8:] for r in roles_])
+    assert big_share == pytest.approx(1 - roles.CUT_QUANTILES["big"][2], abs=0.01)
+    post = roles.soft_membership(parent, x)
+    np.testing.assert_allclose(post.sum(axis=1), 1.0)
+    assert np.all(post >= 0)

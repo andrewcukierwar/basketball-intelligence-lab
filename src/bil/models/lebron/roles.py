@@ -4,6 +4,10 @@
 BIL does not have. This module builds a proxy from public shot detail, V3 play-by-play, box logs
 and roster heights. It fits no BBall Index role label and no LEBRON value.
 
+Inputs are regular-season and playoff games (shot detail has no play-in games). Box logs are
+verified against ``BOX_PINS``; shot detail, V3 and roster files are hashed into the manifest.
+Standardized features are clipped at ±``Z_CLIP``.
+
 Features per player and window (sums over games, so both clocks share one definition):
 
 - Shot location mix (shot detail ``SHOT_ZONE_BASIC``): restricted area, paint, mid-range,
@@ -11,8 +15,8 @@ Features per player and window (sums over games, so both clocks share one defini
 - Assisted share of made rim shots, of made threes, and the unassisted share of all makes (V3
   descriptions carry the assister).
 - Shot action mix (shot detail ``ACTION_TYPE``): driving, pull-up, step-back, cutting, putback
-  (putback, tip, follow-up), hook/post (hook, post), alley-oop, dunk. Pull-up, step-back and
-  cutting labels only appear in modern seasons, which is why parents use recent seasons.
+  (putback, tip, follow-up), hook/post (hook, post), alley-oop, dunk. Pull-up and step-back
+  labels are absent before 2007-08 and sparse until about 2010-11; cutting starts in 2015-16.
 - Box: 3PA rate, FT rate, and minute-weighted AST%, USG%, OREB%.
 - Roster height in inches, where the roster lists it.
 
@@ -32,7 +36,8 @@ probabilities with those centroids fixed, a shared diagonal variance and the par
 shares.
 
 **Clocks.** Descriptive: one row per player-season from that season's games. As-of: one row per
-player-game, from that season's games strictly before the game's date. Below a 100-minute floor
+player-game, from that season's earlier games in (game date, game id) order; a player has one
+game per date except where the source dates a resumed game to its original date. Below a 100-minute floor
 the current-season features are ignored. Above it, membership is padded toward the player's
 prior-season descriptive membership with weight m / (m + 500 minutes). A player with no prior
 season is padded toward the parent's role shares. Later games never change an earlier row.
@@ -62,11 +67,16 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment  # type: ignore[import-untyped]
 
-from bil.models.lebron.luck import BOX_GAME_PREFIXES, BOX_PINS, _quote, _sha256, _verify
+from bil.models.lebron.luck import BOX_PINS, _quote, _sha256, _verify
 
 CONTRACT = "lebron-roles-issue-315-v1"
 SEASONS = tuple(range(2004, 2026))
 PARENT_WINDOW = 3
+# Regular season and playoffs. Shot detail has no play-in (005) games, so box-only play-in rows
+# would mix sources; they are left out of role inputs.
+ROLE_GAME_PREFIXES = ("002", "004")
+# Standardized features are clipped here, so a few extreme players cannot form an archetype.
+Z_CLIP = 4.0
 QUALIFIED_MINUTES = 500.0
 ASOF_FLOOR_MINUTES = 100.0
 PAD_MINUTES = 500.0
@@ -288,7 +298,7 @@ def load_player_games(db: duckdb.DuckDBPyConnection, raw: Path, year: int) -> Se
     box_snapshot, player_sha, _ = BOX_PINS[year]
     box = raw / _label(year) / box_snapshot / "player_game_logs.parquet"
     inputs.digests[str(box.relative_to(raw))] = _verify(box, player_sha)
-    prefixes = "(" + ", ".join(_quote(p) for p in BOX_GAME_PREFIXES) + ")"
+    prefixes = "(" + ", ".join(_quote(p) for p in ROLE_GAME_PREFIXES) + ")"
     db.execute(
         f"""
         CREATE OR REPLACE TEMP TABLE pg_{year} AS
@@ -341,6 +351,10 @@ def load_player_games(db: duckdb.DuckDBPyConnection, raw: Path, year: int) -> Se
     total = db.execute(f"SELECT count(*) FROM shot_{year}").fetchone()
     if unmatched is None or total is None or unmatched[0] > 0.001 * total[0]:
         raise ValueError(f"{_label(year)}: shots outside box player-games: {unmatched}/{total}")
+    # Reverse direction: box field-goal attempts that shot detail does not carry.
+    shots, fga = db.execute(f"SELECT sum(shots), sum(fga) FROM pg_{year}").fetchone() or (0, 0)
+    if not fga or abs(shots - fga) > 0.001 * fga:
+        raise ValueError(f"{_label(year)}: shot rows {shots} vs box FGA {fga}")
     return inputs
 
 
@@ -348,10 +362,12 @@ def load_heights(raw: Path, year: int) -> tuple[dict[int, float], str]:
     path = raw / ROSTERS / f"rosters_{year + 1}.parquet"
     with duckdb.connect() as db:
         rows = db.execute(
-            f"SELECT player_id::BIGINT, any_value(height) FROM read_parquet({_quote(str(path))}) "
-            "GROUP BY 1"
+            f"SELECT DISTINCT player_id::BIGINT, height FROM read_parquet({_quote(str(path))})"
         ).fetchall()
-    heights = {int(pid): h for pid, text in rows if (h := height_inches(text)) is not None}
+    heights: dict[int, float] = {}
+    for pid, text in rows:
+        if (h := height_inches(text)) is not None:
+            heights[int(pid)] = max(h, heights.get(int(pid), h))  # deterministic if listed twice
     return heights, _sha256(path)
 
 
@@ -390,7 +406,7 @@ class Parent:
 
     def standardize(self, x: FloatArray) -> FloatArray:
         filled = np.where(np.isnan(x), self.mean, x)
-        return (filled - self.mean) / self.sd
+        return np.clip((filled - self.mean) / self.sd, -Z_CLIP, Z_CLIP)
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -577,6 +593,15 @@ def _canonical_order(raw_centroids: FloatArray) -> NDArray[np.int64]:
     return np.asarray(keys, dtype=np.int64)
 
 
+def parent_window(season: int, available: Sequence[int]) -> tuple[int, ...]:
+    """Ended seasons a parent for ``season`` may use: up to the previous ``PARENT_WINDOW``.
+
+    The first season has none, so it falls back to itself (flagged ``in_sample_parent``).
+    """
+    ended = tuple(y for y in range(season - PARENT_WINDOW, season) if y in available)
+    return ended or (season,)
+
+
 def fit_parent(
     season: int,
     fit_seasons: tuple[int, ...],
@@ -588,7 +613,7 @@ def fit_parent(
     mean = np.nanmean(pool, axis=0)
     sd = np.nanstd(pool, axis=0)
     sd = np.where(sd > 1e-9, sd, 1.0)
-    z = (np.where(np.isnan(pool), mean, pool) - mean) / sd
+    z = np.clip((np.where(np.isnan(pool), mean, pool) - mean) / sd, -Z_CLIP, Z_CLIP)
     cuts = fit_cuts(z)
     roles = classic_roles(z, cuts)
     shares = np.bincount(roles, minlength=K).astype(np.float64) / len(roles)
@@ -723,9 +748,7 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
     prior_soft: dict[int, dict[int, FloatArray]] = {}
     asof_frames: list[dict[str, Any]] = []
     for year in SEASONS:
-        fit_years = tuple(y for y in range(year - PARENT_WINDOW, year) if y in season_sums) or (
-            year,
-        )
+        fit_years = parent_window(year, tuple(season_sums))
         stacked = [season_x(y) for y in fit_years]
         parent = fit_parent(
             year,
@@ -930,7 +953,7 @@ def _separation(db: duckdb.DuckDBPyConnection, desc: str, raw: Path) -> dict[str
     for year in SEASONS:
         snapshot, _, _ = BOX_PINS[year]
         box = raw / _label(year) / snapshot / "player_game_logs.parquet"
-        prefixes = "(" + ", ".join(_quote(p) for p in BOX_GAME_PREFIXES) + ")"
+        prefixes = "(" + ", ".join(_quote(p) for p in ROLE_GAME_PREFIXES) + ")"
         rows = db.execute(
             f"""
             WITH b AS (
