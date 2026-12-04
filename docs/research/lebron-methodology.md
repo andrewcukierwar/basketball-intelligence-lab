@@ -77,7 +77,7 @@ Both can be proposed after #318.
 | **C `shooter-padded`** | One target, p̂ = the shooter's S7-padded rate: FT X = 24.11 FTA and 3P X = 242.61 3PA, toward league means | Inferred, from a snippet |
 | **N `none`** | No adjustment (BRONNY) | Documented as an unpublished variant |
 
-**Clocks.** S6 uses season-long averages: within-season look-ahead, acceptable for the descriptive estimand. In the forecasting variant, every p̂ uses only games before the possession's date. Early-season samples are padded with S7's X (24.11 FTA, 242.61 3PA) toward the prior-season rate (**Original**). This applies both to a shooter's own rate and to a defending team's opponent rate.
+**Clocks.** S6 uses season-long averages: within-season look-ahead, acceptable for the descriptive estimand. In the forecasting variant, every p̂ uses only games before the possession's date. Early-season samples are padded with S7's X (24.11 FTA, 242.61 3PA) toward the prior-season rate (**Original**). This applies both to a shooter's own rate and to a defending team's opponent rate. The prior-season rate is itself padded with X toward the prior-season league rate, so a player or team with no prior season starts at the league rate; variant C's as-of form pads toward the prior-season league rate directly (**Original**, #314). The implementation and its ownership rules are in [lebron-luck-adjustment.md](lebron-luck-adjustment.md).
 
 ### 3.2 Box prior
 
@@ -205,7 +205,7 @@ Both can be proposed after #318.
 
 | Step | BIL input | Descriptive clock | As-of clock (forecasting) |
 | --- | --- | --- | --- |
-| Luck p̂ | Pilot event rows: shooter, 3PA and FTA outcomes, possession ownership (#138) | Season-long shooter and team averages | Games before the possession's date only |
+| Luck attempts and p̂ | Attempts: pilot event rows (shooter, 3PA and FTA outcomes), owned through `score_allocation` for makes and the offense's possession range for misses (#314). p̂: pinned box-score logs (regular season, play-in, playoffs), which cover every game and the prior seasons (**Original**, #314) | Season-long shooter and team averages | Box games before the possession's date only |
 | Box rates, GS%, minutes, pace | Canonical box features (`bil.features.box*`) and starts | That season | Games before the cutoff |
 | boxPIPM coefficients, S7 X and league μ | External constants from 2018 and 2020: published method inputs, not LEBRON outputs | Fixed | Fixed. They were fit on seasons that overlap BIL's pre-2023 development period, so `lebron-classic` development metrics carry that label. They predate all 2023–26 evaluation seasons. |
 | Archetype means μ_k | Box rates by role | Same-season role means | Games before the cutoff in the current and previous season |
