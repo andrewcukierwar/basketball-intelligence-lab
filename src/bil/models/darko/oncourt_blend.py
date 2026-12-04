@@ -130,7 +130,7 @@ def _reference_as_of(
     on_var = noise / (effective + np.array([snap.offense_ridge, snap.defense_ridge]))
     variance = (1 - blend.on_off_share) ** 2 * box_var + blend.on_off_share**2 * on_var
     z = (rows.y[scored] - pred) / np.sqrt(noise + design.on_court[scored] @ variance.T.ravel())
-    future_counts = np.asarray(design.on_court[scored].sum(axis=0)).reshape(2, m).mean(axis=0)
+    future_counts = np.asarray(design.on_court[scored].sum(axis=0)).reshape(2, m).sum(axis=0)
     avg_career = np.asarray(design.on_court[scored] @ np.tile(career, 2)) / 10
     known = np.isin(design.player_ids, snap.player_ids)
     center = float((box[0] - blend.box[0]).sum())
@@ -147,7 +147,7 @@ def _reference_as_of(
     # Future possession evidence by player, pooling the two sides without interpreting the
     # lineup residual as the player's own rating error.
     future_design = design.on_court[scored]
-    player_z2 = np.asarray(future_design.T @ (z**2)).reshape(2, m).mean(axis=0)
+    player_z2 = np.asarray(future_design.T @ (z**2)).reshape(2, m).sum(axis=0)
     diagnostics = {
         "player_z2": player_z2,
         "career": career,

@@ -114,10 +114,10 @@ def build_crosswalk(
     bio_first: dict[str, int] = {}
     with bios.open(newline="", encoding="utf-8") as src:
         for row in csv.DictReader(src):
-            year, name = int(row["season"][:4]), _identity(row["player_name"])
-            picks[year, name].add((row["draft_year"], row["draft_number"]))
+            bio_year, name = int(row["season"][:4]), _identity(row["player_name"])
+            picks[bio_year, name].add((row["draft_year"], row["draft_number"]))
             if int(row["gp"]) > 0:
-                bio_first[name] = min(year, bio_first.get(name, year))
+                bio_first[name] = min(bio_year, bio_first.get(name, bio_year))
     ids: dict[tuple[int, str], set[str]] = defaultdict(set)
     roster: dict[tuple[int, str], set[tuple[str, str | None]]] = defaultdict(set)
     identity_names: dict[str, set[str]] = defaultdict(set)

@@ -334,6 +334,7 @@ def run(raw: Path, processed: Path, output: Path, forecasts: Path) -> dict[str, 
     minutes = np.asarray([r["minutes"] for r in panel])
     role_p = np.asarray([r["role"].probability_play for r in panel])
     conditional_min = np.asarray([r["role"].minutes_if_playing for r in panel])
+    minutes_baseline = np.array([r["baseline_minutes"] for r in panel])
     moved = np.asarray([r["moved"] for r in panel], dtype=np.bool_)
     train = np.asarray([r["season"] == TRAIN for r in panel], dtype=np.bool_)
     test = ~train
@@ -380,9 +381,9 @@ def run(raw: Path, processed: Path, output: Path, forecasts: Path) -> dict[str, 
 
     scores: dict[str, Any] = {}
     game_ids = np.array([r["game"] for r in panel])
-    neutral_totals = rates["neutral"] * (conditional_min * role_p * pace_ratio / 36)[:, None]
+    neutral_totals = rates["neutral"] * (minutes_baseline * pace_ratio / 36)[:, None]
     for arm, strike in rates.items():
-        pred = strike * (conditional_min * role_p * pace_ratio / 36)[:, None]
+        pred = strike * (minutes_baseline * pace_ratio / 36)[:, None]
         oracle_diagnostic = strike * (minutes * pace_ratio / 36)[:, None]
         scores[arm] = {}
         for j, stat in enumerate(OUTCOMES):
@@ -412,7 +413,7 @@ def run(raw: Path, processed: Path, output: Path, forecasts: Path) -> dict[str, 
                 }
     shot_results = {}
     shot_supported = test & (past_shot >= 20)
-    scale = conditional_min * role_p * pace_ratio / 36
+    scale = minutes_baseline * pace_ratio / 36
     for stat in ("points", "threes"):
         j = OUTCOMES.index(stat)
         keep = shot_supported & np.isfinite(actual[:, j])
@@ -433,11 +434,10 @@ def run(raw: Path, processed: Path, output: Path, forecasts: Path) -> dict[str, 
     opening_eval = test & opening_eligible
     played = minutes > 0
     played_test = test & played
-    minutes_baseline = np.array([r["baseline_minutes"] for r in panel])
     p_play_base = float(np.mean(played[train]))
     p_start_base = float(np.mean(opening_y[train & opening_eligible]))
     point_residual = actual[:, 0] - neutral_totals[:, 0]
-    point_scale = np.sqrt(1 + conditional_min * role_p)
+    point_scale = np.sqrt(1 + minutes_baseline)
     scaled_resid = np.abs(point_residual) / point_scale
     stable_width = float(np.quantile(scaled_resid[train & ~moved & np.isfinite(scaled_resid)], 0.9))
     uncertainty = {}
@@ -461,6 +461,7 @@ def run(raw: Path, processed: Path, output: Path, forecasts: Path) -> dict[str, 
                 "p_play_proxy",
                 "p_opening_lineup_proxy",
                 "conditional_minutes",
+                "expected_minutes_39",
                 "projected_pace",
                 *OUTCOMES,
                 "points_lower_90",
@@ -485,6 +486,7 @@ def run(raw: Path, processed: Path, output: Path, forecasts: Path) -> dict[str, 
                     role_p[i],
                     r["role"].probability_start,
                     conditional_min[i],
+                    minutes_baseline[i],
                     r["pace"],
                     *projected.tolist(),
                     max(0.0, projected[0] - width),
