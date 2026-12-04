@@ -298,7 +298,7 @@ def _assert_bags(model: Any, train: Any) -> None:
             raise ValueError(f"bag {draw} has overlapping or misplaced held-out players")
 
 
-def run(data: Path, upstream: Path, output: Path) -> dict[str, Any]:
+def run(data: Path, upstream: Path, output: Path, *, held_back: bool = False) -> dict[str, Any]:
     """Exercise the upstream padding, LOO label and booster stages before the outer window."""
     start = time.perf_counter()
     mods = _source(upstream)
@@ -362,6 +362,7 @@ def run(data: Path, upstream: Path, output: Path) -> dict[str, Any]:
 
     targets = labels.ratings(penalties=(40000, 40000, 0))
     results = {}
+    models = {}
     for side, column in (("O", "offense"), ("D", "defense")):
         stats = f.FEATURE_SETS[FEATURE_SET][side]
         inputs = [*stats, *f.ROW_FEATURES]
@@ -375,6 +376,7 @@ def run(data: Path, upstream: Path, output: Path) -> dict[str, Any]:
         )
         model = b.fit_prior(train, inputs, params[side]["params"], n_folds=5, bags=10)
         _assert_bags(model, train)
+        models[side] = model
         table = b.rated_rows(rated[side], stats)
         prediction = np.asarray(b.predict(model, table))
         if not np.isfinite(prediction).all():
@@ -396,6 +398,19 @@ def run(data: Path, upstream: Path, output: Path) -> dict[str, Any]:
             "feature_missing": {n: int(table[n].isna().sum()) for n in inputs},
             "artifact_sha256": sha256_file(artifact),
         }
+    calibration_pin = None
+    if held_back:
+        from bil.models.openrapm import held_back as holdback
+
+        calibration = holdback.calibrate(
+            data, output, loaded, boxes, stints, box, assembled, models, mods
+        )
+        path = output / "held-back.json"
+        path.write_text(json.dumps(calibration, indent=2, allow_nan=False) + "\n")
+        calibration_pin = {
+            "artifact_sha256": sha256_file(path),
+            "calibrator_sha256": sha256_file(Path(holdback.__file__)),
+        }
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     receipt = {
         "mode": "retrospective-development-raw-points",
@@ -409,6 +424,8 @@ def run(data: Path, upstream: Path, output: Path) -> dict[str, Any]:
         "seconds": round(time.perf_counter() - start, 3),
         "peak_rss_mib": round(rss / (1024**2 if sys.platform == "darwin" else 1024), 3),
     }
+    if calibration_pin is not None:
+        receipt["held_back"] = calibration_pin
     (output / "manifest.json").write_text(json.dumps(receipt, indent=2) + "\n")
     return receipt
 
@@ -418,8 +435,11 @@ def main() -> None:
     parser.add_argument("upstream", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--data", type=Path, default=Path("data"))
+    parser.add_argument("--held-back", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(run(args.data, args.upstream, args.output), indent=2))
+    print(
+        json.dumps(run(args.data, args.upstream, args.output, held_back=args.held_back), indent=2)
+    )
 
 
 if __name__ == "__main__":
