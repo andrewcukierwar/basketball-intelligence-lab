@@ -213,15 +213,15 @@ R2 targets **eight** additional public-data impact models alongside R1 EPM (**ni
 - **BPM 2.0 (`M10c` — `#335`):** Implement Daniel Myers's published Box Plus/Minus 2.0 formula (Position 1–5 linear interpolation matrix, offensive role estimation, team-average constraint, low-minute regression, and VORP) as the pure box-score reference floor.
 - **OpenRAPM (`M10d` — `#340`):** Replicate Nathan Walker's open-source prior-informed RAPM pipeline (`bbstats/openrapm`, pinned at MIT commit `06f3845`—RAPM labels, player-grouped LightGBM `box_prior`, `Box Adj` teammate reallocation, prior-informed season RAPM, and held-back-game within-/between-team `prior_shrink`), building on BIL's existing solver-equivalence benchmark ([rapm-open-benchmark.md](research/rapm-open-benchmark.md)).
 
-#### Phase 2 — Shared benchmark gate (`M11 v1`)
+#### Phase 2 — Shared benchmark gate (`M11 v1` — `#47`, `#346`–`#348`)
 
-Before starting the three frontier architectural replications, stand up the common `M11 v1` time-aware evaluation harness across EPM, DARKO, LEBRON, PIPM, BPM 2.0, and OpenRAPM (possession MSE, game-margin RMSE/log-loss, and both actual-minutes and projected-minutes views). Every frontier model below must be scored on that frozen yardstick.
+Before starting the three frontier architectural replications, stand up the common `M11 v1` time-aware evaluation harness (`#346`–`#347`) and run the 6-model gate (`#348`) across EPM, DARKO, LEBRON, PIPM, BPM 2.0, and OpenRAPM (possession MSE, game-margin RMSE/log-loss, and both actual-minutes and projected-minutes views). Every frontier model below must be scored on that frozen yardstick.
 
 #### Phase 3 — Frontier architectural replications (after `M11 v1`)
 
 None of the three frontier models below publish open-source code or complete hyperparameter tables (and LUMA has not yet published a full ARC/LOKI technical paper). Each is scoped as a **faithful architectural replication** under BIL's `Documented / Inferred / Experimental / Original / Unknown` discipline with explicit timeboxed exit gates and 16-GB Apple Silicon compute budgets—never reverse-engineering undisclosed constants or training on published ratings:
 
-- **xPM (`M11a`):** Replicate the `xpmhoops.com` public-data predictive architecture—extending M10 luck adjustment to 100% FT, 100% 3PA, and 25% 2PA expected makes; time-decayed ridge RAPM with explicit score-margin, garbage-time, and intentional-fouling controls; ~20 box rates plus age, height, draft position, and experience priors; direct out-of-sample future-margin weight tuning; rolling in-season refreshes; and roster-overlap / back-to-back game-forecast adjustments.
+- **xPM (`M11a` — `#350`):** Replicate the `xpmhoops.com` public-data predictive architecture—extending M10 luck adjustment to 100% FT, 100% 3PA, and 25% 2PA expected makes; time-decayed ridge RAPM with explicit score-margin, garbage-time, and intentional-fouling controls; ~20 box rates plus age, height, draft position, and experience priors (reusing `#307` `RookieAttributes`); direct out-of-sample future-margin weight tuning; rolling 90-day box / 60-day plus-minus in-season refreshes; and roster-overlap / back-to-back (`−1.7`) game-forecast adjustments.
 - **PULSE (`M11b`):** Replicate CourtSignal's two-layer architecture in bounded stages—**Season PULSE** (stacked Ridge + LightGBM/XGBoost/CatBoost box/shot-location prior into stint RAPM) and **Current PULSE** (rolling 3-season box prior + chronological stint-level Kalman filter updating player impact game-by-game, directly testing stint-level Kalman filtering against M9 DARKO's stat-level Kalman + decayed ridge).
 - **ARC / LOKI (`M11c`):** Replicate LUMA Basketball Research's possession-scarcity framework—**ARC** (decomposable Shot Value + Possession Value Expected Value Prior Bayesian RAPM from public PBP/shot charts) and **LOKI** (action-level expected value blended inside RAPM plus covariant subskill aging, time decay, and team context). Sequenced last so any newly published LUMA technical paper can be incorporated and so its action-valuation and decomposition primitives flow directly into R4 (`M12`).
 
@@ -239,8 +239,8 @@ Every replication gets a written methodological specification, versioned code, s
 
 Run in two stages under `M11` (`#47`):
 
-1. **`M11 v1` (after `M10d`):** Establish the shared, leak-free comparative evaluation harness across EPM, DARKO, LEBRON, PIPM, BPM 2.0, and OpenRAPM using identical snapshots, cutoffs, cohorts, and both actual-minutes (diagnostic) and pregame projected-minutes views.
-2. **`M11 final` (after `M11c`):** Extend the identical benchmark across all **9** models (adding xPM, PULSE, and ARC/LOKI) to study where methodologies agree and diverge across offense vs. defense stability, rookies/low-minute players, age/role, uncertainty, lineup interactions, tracking value, model responsiveness, error correlations, and transport to game forecasts.
+1. **`M11 v1` (`#346`–`#348`, after `M10d`):** Establish the shared, leak-free comparative evaluation protocol and harness (`#346`–`#347`) and run the 6-model gate (`#348`) across EPM, DARKO, LEBRON, PIPM, BPM 2.0, and OpenRAPM using identical snapshots, cutoffs, cohorts, and both actual-minutes (diagnostic) and pregame projected-minutes views.
+2. **`M11 final` (`#349`, after `M11c`):** Extend the identical benchmark across all **9** models (adding xPM, PULSE, and ARC/LOKI) to study where methodologies agree and diverge across offense vs. defense stability, rookies/low-minute players, age/role, uncertainty, lineup interactions, tracking value, model responsiveness, error correlations, and transport to game forecasts.
 
 ### R4 — Original Basketball Intelligence model
 
