@@ -199,3 +199,24 @@ def test_asof_rows_use_only_earlier_games() -> None:
     # The first game's prior is the prior-season-informed mean, not the game's own 10 assists.
     assert first["classic_ii_in_ast"][0] == first["classic_ii_in_ast"][1]
     assert first["classic_ii_in_ast"][2] > first["classic_ii_in_ast"][3]
+
+
+def test_opening_day_is_centered_and_same_day_games_are_isolated() -> None:
+    prev = _season(2009, [(1, "p1", date(2010, 1, 1), 4.0), (2, "p1", date(2010, 1, 1), 2.0)])
+    rows = [
+        (1, "g1", date(2011, 1, 1), 10.0),
+        (2, "g2", date(2011, 1, 1), 0.0),  # another game, same date
+        (1, "g3", date(2011, 1, 3), 5.0),
+        (2, "g3", date(2011, 1, 3), 1.0),
+    ]
+    uniform = {cfg: np.full(K, 1.0 / K) for cfg in bp.CONFIGS}
+    members = {(p, g): uniform for p, g, _, _ in rows}
+    x = {cfg: np.tile(bp.S7_X, (K, 1)) for cfg in bp.CONFIGS}
+    out, mus = bp.asof_season(_season(2010, rows), prev, {1: uniform, 2: uniform}, members, x, None)
+    # Neither same-date game sees the other.
+    assert out["poss_before"][:2] == [0.0, 0.0]
+    # Opening day: centered with the previous season's possessions (60 each), not left raw.
+    for col in ("classic_ii_off", "classic_ii_def"):
+        assert np.mean(out[col][:2]) == pytest.approx(0.0, abs=1e-9)
+        assert out[col][0] != out[col + "_raw"][0]
+    assert any(m[2] == "league" and m[3] == -1 for m in mus)

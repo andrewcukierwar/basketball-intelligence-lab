@@ -399,6 +399,9 @@ class State:
     x: dict[str, FloatArray]  # config -> (K, stats), variant (ii)
     team_minutes: FloatArray  # (players, teams)
     team_rating: FloatArray  # (teams, 2): offense, defense relative to league per 100
+    # Centering weights; defaults to ``poss``. Before any current-season possession (an as-of
+    # season's opening day) the previous season's possessions are used instead.
+    center_weight: FloatArray | None = None
 
 
 def padded_inputs(state: State) -> dict[tuple[str, str], FloatArray]:
@@ -458,7 +461,8 @@ def evaluate(
         for side, raw in (("off", off), ("def", dfn)):
             name = f"{cfg}_{var}_{side}"
             cols[name + "_raw"] = raw
-            cols[name] = _center(raw, state.poss)
+            weight = state.poss if state.center_weight is None else state.center_weight
+            cols[name] = _center(raw, weight)
             if var == "ii":
                 cols[name + "_team"] = _team_adjust(cols[name], state, 0 if side == "off" else 1)
     return cols, feats
@@ -848,6 +852,10 @@ def asof_season(
     teams = np.unique(season.team_games["team"])
     tindex = {t: i for i, t in enumerate(teams)}
     p_players, p_counts, p_poss, *_ = _season_totals(previous)
+    prev_poss = dict(zip(p_players.tolist(), p_poss.tolist(), strict=True))
+    opening_weight = np.array([prev_poss.get(int(p), 0.0) for p in players])
+    if opening_weight.sum() <= 0:
+        opening_weight = np.ones(n)
     p_num, p_den = num_den(p_counts, p_poss)
     p_member = _members(p_players.tolist(), prev_members)
     prev_top = {cfg: p_member[cfg].T @ p_num for cfg in CONFIGS}
@@ -905,6 +913,7 @@ def asof_season(
             x=dict(x),
             team_minutes=tm,
             team_rating=rating,
+            center_weight=poss if poss.sum() > 0 else opening_weight,
         )
         cols, feats = evaluate(state, models)
         rows["player_id"].extend(season.player[today].tolist())
@@ -919,6 +928,7 @@ def asof_season(
                 rows[f"{cfg}_ii_in_{inp}"].extend(feats[(cfg, "ii")][who, j].tolist())
             for k in range(K):
                 mu_rows.append((season.year, day, cfg, k, *mu[cfg][k].tolist()))
+        mu_rows.append((season.year, day, "league", -1, *state.league_mu.tolist()))
         # Then add today's games.
         np.add.at(counts, who, season.counts[today])
         np.add.at(poss, who, season.poss[today])
@@ -1059,6 +1069,7 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
                     cfg: [[round(float(v), 2) for v in row] for row in parents[y]["x"][cfg]]
                     for cfg in CONFIGS
                 },
+                "league_mu_descriptive": [round(float(v), 6) for v in desc_state[y][1].league_mu],
                 "mu_descriptive": {
                     cfg: [[round(float(v), 6) for v in row] for row in desc_state[y][1].mu[cfg]]
                     for cfg in CONFIGS

@@ -37,7 +37,7 @@ For each player and window: padded = (count + X·μ) / (denominator + X).
 
 | Variant | X | μ |
 | --- | --- | --- |
-| (ii) primary | Per archetype and statistic, fitted on the parent's ended seasons (*s*−3 to *s*−1, as #315) | Archetype |
+| (ii) primary | Per archetype and statistic, fitted on the parent's ended seasons (*s*−3 to *s*−1, as #315). 2004–05 uses an in-sample parent fit on itself, as #315 does. | Archetype |
 | (i) | S7's league-wide values | Archetype |
 | (iii) | S7's league-wide values | League |
 | (iv) | Unpadded | — |
@@ -60,7 +60,7 @@ With mixed membership, μ = Σ p_k μ_k and X = Σ p_k X_k.
   - League rates, pace, GS% and team ratings also come only from earlier games.
   - Before a player's first known start, GS% falls back to the league share of appearances that are starts.
 
-Each as-of date's μ_k is written to `asof_mu.parquet`. Descriptive μ_k and the fitted X are in `parents.json`.
+Each as-of date's μ_k and league μ (`config = 'league'`, `archetype = -1`) are written to `asof_mu.parquet`. Descriptive μ_k, the league μ and the fitted X are in `parents.json`.
 
 ## Box mappings
 
@@ -81,19 +81,32 @@ The ridge penalty was chosen on DARKO M9.4's development folds, scoring seasons 
 
 | Output seasons | Origin |
 | --- | --- |
-| 2004–05, 2005–06 | None, so no `lebron-2026` prior |
+| 2004–05, 2005–06 | None, because no earlier target origin exists. These seasons have no `lebron-2026` prior. |
+| 2006–07, 2007–08 | `extended@2006-06-21` and `extended@2007-06-15` |
 | 2008–09 to 2015–16 | `extended@2008-06-18`. The protocol has no origins for 2008–14. |
+| 2016–17 | `extended@2016-06-20` |
+| 2018–19 | `extended@2017-06-13`. No origin closes 2017–18. |
+| 2019–20 to 2022–23 | The extended origin that closes the previous season |
 | 2023–24 onward | `extended@2023-06-13`, fit before 2023-07-01 |
+
+**Why the extended reference.** The extended reference covers 2005–08 and 2015–23. The contiguous reference starts in 2018. Production parents use the extended reference because only it gives pre-2018 output seasons a dated fit. The development folds use contiguous origins so that the scores are comparable with DARKO M9.4.
+
+**Early parents are weak.** The 2006–07 parent fits offense by OLS (α = 0) on 401 rows from a single season.
 
 The penalties were chosen using 2021–23 targets and are then applied to the earlier dated parents. This counts as a development-period selection under §7, with the same label as DARKO's.
 
+In particular, the 2021–22 and 2022–23 `lebron-2026` priors are not out-of-sample for α: their own labels chose it. If #317 or #318 tunes λ or a half-life on those seasons, this applies there too. The practical effect is small: the offense surface is flat, and for defense, α = 10 and α = 100 differ by 0.0006.
+
 **Centering and ablations.**
-- Every box value is re-centered to a possession-weighted mean of 0. This applies per side, per season (or as-of date) and per arm. The uncentered values are kept in `*_raw` columns.
+- Every box value is re-centered to a possession-weighted mean of 0. This applies per side, per season (or as-of date) and per arm.
+  - On an as-of season's opening day, no current-season possessions exist yet. The weights are then the players' previous-season possessions, or equal weights if none exist.
+  - The uncentered values are kept in `*_raw` columns.
+  - The team adjustment exists only for centered values. #318 ablates centering on the unadjusted arm.
 - For the primary arm, `*_team` adds a BPM-style team adjustment, with no 1.2 multiplier. Each team's players are shifted equally so that 5 × their minute-weighted mean equals the team's net rating per 100 relative to the league, for that side.
 
 ## Output
 
-The build is private and stored under `data/processed/lebron-box-prior-v1/`.
+The build is private and stored under `data/processed/lebron-box-prior-v2/`.
 
 | File | Contents |
 | --- | --- |
@@ -123,6 +136,7 @@ The table shows possession-weighted RMSE against the season's evaluation-origin 
 | `2026` (iii) | 1.351 / 1.090 / 1.798 | 0.61 / 0.32 / 0.59 | 1.241 / 1.049 / 1.710 | 0.66 / 0.30 / 0.61 |
 | `2026` (iv) | 1.359 / 1.092 / 1.803 | 0.60 / 0.30 / 0.58 | 1.237 / 1.050 / 1.703 | 0.67 / 0.29 / 0.62 |
 | `classic` (ii) | 1.827 / 1.681 / 2.396 | 0.57 / 0.33 / 0.54 | 2.045 / 1.696 / 2.520 | 0.60 / 0.31 / 0.58 |
+| `classic` (i) | 1.863 / 1.706 / 2.435 | 0.59 / 0.34 / 0.56 | 2.076 / 1.724 / 2.579 | 0.62 / 0.32 / 0.59 |
 | `classic` (iii) | 1.933 / 1.681 / 2.444 | 0.58 / 0.34 / 0.57 | 2.126 / 1.705 / 2.599 | 0.61 / 0.32 / 0.59 |
 | `classic` (iv) | 2.029 / 1.755 / 2.644 | 0.59 / 0.34 / 0.55 | 2.223 / 1.772 / 2.785 | 0.64 / 0.32 / 0.60 |
 
@@ -171,10 +185,10 @@ The #318 test is role padding against league padding: (ii) against (iii). On sea
 ## Reproduction
 
 ```sh
-uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-prior-v1 \
+uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-prior-v2 \
     --summary docs/research/lebron-box-prior-v1.json
 ```
 
 - The build takes about 30 seconds.
 - A full replay produced a byte-identical manifest.
-- The manifest records the code's SHA-256 and every constant, with no timestamp. Its own SHA-256 is `b58dff5bc7e43d5c113355e40ab4fee93c63ac150483a45776cc3946027d0e66`.
+- The manifest records the code's SHA-256 and every constant, with no timestamp. Its own SHA-256 is `de6d7fed0419d44715ed3a603715e7dee8f769705d716ef997608b40e7dbb7be`.

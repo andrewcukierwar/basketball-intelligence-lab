@@ -30,7 +30,7 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 - **Docs:**
   - `docs/research/lebron-box-prior.md` and its JSON summary.
   - Spec §3.2 records the implementation choices.
-- **Private build:** `data/processed/lebron-box-prior-v1/`, manifest SHA-256 `b58dff5b…6e66`. A replay is byte-identical.
+- **Private build:** `data/processed/lebron-box-prior-v2/`, manifest SHA-256 `de6d7fed…b7be`. A replay is byte-identical, and v1 is superseded.
 
 ## Key decisions and discoveries
 
@@ -39,21 +39,30 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 - **Padding variants:** they barely differ on the season-level labels of qualified players. #318's as-of test is where padding matters.
 - **Fitted X for (ii):** mostly larger than S7's league X. 78 of 5,472 values are at a grid edge.
 - **Penalties:** offense chose α = 0 (OLS) on a flat surface; defense chose α = 100. They were chosen on 2021–23 folds and applied to earlier dated parents; this is labeled as development selection.
+- **Review round (fresh Opus subagent, high effort):**
+  - **Blocker, fixed:** opening-day as-of rows were left uncentered, because no current-season possessions existed yet. They are now centered with the previous season's possessions, and a test covers it.
+  - **Also taken:**
+    - the league μ is recorded on both clocks
+    - the full table of dated origins
+    - an explicit note that α is not out-of-sample for 2021–23
+    - the rationale for using the extended reference
+    - disclosures for the weak early parent and the in-sample 2004 parent
+    - a same-date isolation test
 - **Offense centering shift:** classic grows to +3.7 by 2025, because the boxPIPM intercept is stale.
 
 ## Verification performed
 
 | Check | Actual result |
 | --- | --- |
-| `pytest -q`, `ruff check`, `ruff format --check`, `mypy src` | 1118 passed, 3 skipped; ruff and mypy pass |
-| `pytest tests/test_lebron_box_prior.py` | 9 passed |
+| `pytest -q`, `ruff check`, `ruff format --check`, `mypy src` | 1119 passed, 3 skipped; ruff and mypy pass |
+| `pytest tests/test_lebron_box_prior.py` | 10 passed |
 | Full build | 19 seasons; 487,738 as-of rows; about 30 s |
 | Replay into `/tmp` | Byte-identical manifest |
 | Independent review | See the PR |
 
 ## Blockers and remaining risks
 
-- `lebron-2026` has no prior for 2004–05 or 2005–06, because no earlier target origin exists.
+- `lebron-2026` has no prior for 2004–05 or 2005–06, because no target origin closes before 2006.
 - Inputs are recorded only for the primary arm (ii). The other arms' inputs can be recomputed from the manifest's constants.
 
 ## Next actions
