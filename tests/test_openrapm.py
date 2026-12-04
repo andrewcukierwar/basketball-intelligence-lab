@@ -126,3 +126,47 @@ def test_team_reallocation_accepts_integer_exposure_counts() -> None:
         hold_team_totals(np.array([1.0, 2.0]), np.zeros(2), np.array([[2, 2]])),
         [-0.5, 0.5],
     )
+
+
+def test_whole_game_folds_are_balanced_and_order_independent() -> None:
+    from bil.models.openrapm.held_back import game_folds
+
+    games = [f"002220{i:04d}" for i in range(51)]
+    for folds in (4, 10):
+        groups = game_folds(games, 2023, 0, folds)
+        assert groups == game_folds([*reversed(games), *games[:4]], 2023, 0, folds)
+        sizes = np.bincount(list(groups.values()))
+        assert max(sizes) - min(sizes) <= 1
+        assert len(groups) == len(games)
+        assert groups != game_folds(games, 2023, 1, folds)
+        for i in range(folds):
+            held = {g for g, f in groups.items() if f == i}
+            fit = set(games) - held
+            assert not held & fit
+            assert held | fit == set(games)
+
+
+def test_whole_game_folds_refuse_empty_holdbacks() -> None:
+    from bil.models.openrapm.held_back import game_folds
+
+    with pytest.raises(ValueError, match="one distinct game"):
+        game_folds(["g1", "g1", "g2"], 2023, 0, 3)
+
+
+def test_shrink_equations_remove_fold_specific_team_game_controls() -> None:
+    from bil.models.openrapm.held_back import profile_team_game_controls
+
+    rng = np.random.default_rng(342)
+    expected = np.array([0.7, 0.8, 0.9, 1.1])
+    gram = np.zeros((4, 4))
+    rhs = np.zeros(4)
+    for offset in (110.0, 120.0):
+        parts = rng.normal(size=(50, 4))
+        home = rng.integers(0, 2, 50)
+        # Include a redundant column and an empty playoff column.
+        controls = np.column_stack((np.ones(50), home, home, np.zeros(50)))
+        target = offset + 3 * home + parts @ expected
+        g, b = profile_team_game_controls(target, parts, controls, rng.uniform(1, 9, 50))
+        gram += g
+        rhs += b
+    np.testing.assert_allclose(np.linalg.solve(gram, rhs), expected, atol=1e-10)
