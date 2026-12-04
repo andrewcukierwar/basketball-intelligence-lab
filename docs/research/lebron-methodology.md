@@ -157,12 +157,15 @@ Both can be proposed after #318.
   - Then a "fixed-centroid Gaussian Mixture Model" assigns each player a probability for each archetype.
 - **Unknown:** S4 shows NBA position classes (On/Off-Ball Guard, Wing, Big) and defensive roles (e.g. Anchor Big, Helper, Point of Attack, Mobile Big). Whether either enters LEBRON is unpublished.
 - **BIL proxy (Original/Experimental), #315.** Synergy and drive tracking are unavailable, so roles come from play-by-play and shot detail:
-  - shot zone and distance mix
-  - assisted share
-  - shot action types: driving, pull-up, step-back, cutting, putback, hook/post, alley-oop
+  - shot zone mix (restricted area, paint, mid-range, corner 3, above-the-break 3)
+  - assisted share of made rim shots and made threes, and unassisted share of all makes
+  - shot action types: driving, pull-up, step-back, cutting, putback, hook/post, alley-oop, dunk
   - 3PA rate, AST%, USG%, OREB% and FT rate
+  - roster height
 
-  The proxy covers every BIL season, which is a deviation from BBall Index's 2013 start.
+  Two items in #315's feature list are deliberately omitted (a deviation): shot distance beyond the zones, and position. Height stands in for position.
+
+  The proxy covers every BIL season, which is a deviation from BBall Index's 2013 start. Rules, parents and results: [lebron-roles.md](lebron-roles.md).
 - **Inferred:** the soft-membership padding mean is μ_soft = Σ_k p_k·μ_k.
 
 ### 3.4 Prior-informed RAPM
@@ -256,6 +259,7 @@ Both can be proposed after #318.
 - **Data periods:**
   - Development and every selection (λ, half-life, `lebron-2026` box weights): before 2023-07-01, on #305's corrected folds. Fitted components (padding (ii) X, role rules and centroids, box weights) are dated parents refit at each season boundary on ended seasons (§4). Their fitting rules are fixed before 2023-07-01.
   - 2023–24 and 2024–25 `gold`: labeled previously inspected.
+  - **Recorded deviation (#315).** The `lebron-classic` rule order and two new cut quantiles were revised after a face-validity review of named players' roles. That review included seasons 2023–26. No outcome metric, LEBRON value or EPM output was used. The rules are frozen from #315's merge onward. The details are in [lebron-roles.md](lebron-roles.md#rule-revisions-before-this-build). #318 reports `lebron-classic` results with this label.
   - 2025–26 `silver`: labeled development-exposed.
 - **Primary arms:** `lebron-classic` and `lebron-2026`, both strict as-of daily, each with luck variant A and padding variant (ii). Both are reported. Neither is ranked as the reference.
 - **Comparators:** frozen `ei_daily`, DARKO DPM on corrected folds (#310), `team_daily` and `hca`. All use matched #39 calibration, with minutes and pace held fixed.
