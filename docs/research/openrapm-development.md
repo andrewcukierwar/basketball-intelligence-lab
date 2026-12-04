@@ -37,3 +37,5 @@ uv run --locked --extra pilot --extra rapm --extra openrapm \
 uv run --locked --extra pilot --extra rapm --extra openrapm \
   python scripts/benchmark_openrapm_prior.py "$openrapm_checkout"
 ```
+
+The [held-back development donor](openrapm-held-back-development.md) extends this adapter with the fitted prior-context line and post-fit shrinkage calibration.

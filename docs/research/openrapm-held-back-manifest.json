@@ -1,0 +1,176 @@
+{
+  "mode": "retrospective-development-raw-points",
+  "upstream_revision": "06f3845590f87897cc3d2535ccaf6880ec9bfc4d",
+  "booster_params_sha256": "30f77a5a454daf16a336d7742d7429c13d6902126370636c04e6499aca00f9a7",
+  "adapter_sha256": "8f8077057d31a0b9bd72b2aeaab690b8f49bad71f192c6dc54a76189c5c60254",
+  "training_end_years": [
+    2019,
+    2020,
+    2021,
+    2022
+  ],
+  "rated_end_year": 2023,
+  "inputs": {
+    "2019": {
+      "row_manifest_sha256": "c0fa49896b96827ec9ff6864bbcf5d3ddb55e8b6079ed693f4a88ebd4b1e1df1",
+      "pilot_manifest_sha256": "a5f52e4880666fb8eb887d82eecedf6cf7ebd1e6c5e5ba42e6fea25fdb43ce35",
+      "box": {
+        "snapshot": "issue-25-v1",
+        "snapshot_sha256": "3dddf8dd0731630f838b1375fc4f494e27cf8aecb4895618ba07154defdabfe1",
+        "source_rows": 27862,
+        "assets": {
+          "player_game_logs.parquet": "c47e47e027c63271cb5e52d85bb7b5855ab338bc176b71a0327f9870d3d0b844",
+          "team_game_logs.parquet": "e8e744d71159206a88be82bec62eeeefe54bd8083b8871158af643d1c9c17076"
+        },
+        "games": 1312,
+        "positive_minute_appearances": 27859
+      },
+      "roster_manifest_sha256": "e520603f540cfa53aead812abb0f2fc94cef70e23f8617db4a403762e4299164",
+      "roster_sha256": "b38b50ae409142a5cd0cfbda55a5fa6257d0781d4869adda2c79bfdf308518a8",
+      "lineup_sha256": "7bb62b423bf82c7fb998d8bbf1bc96122956547c6eeeb4922b098e550f27238a",
+      "stint_sha256": "ebe45ccf96de623c9958601c107df5d071d906e2f649e9bf7e768f758d89ac30"
+    },
+    "2020": {
+      "row_manifest_sha256": "f17dfd1bd9b39cdd022375656be2681cc119c65b5f66b97466f2992bbd6ed777",
+      "pilot_manifest_sha256": "334daf0237f3f9669d76ca807929802426bf667ad68f0932ffdcdfd0a0a52ac6",
+      "box": {
+        "snapshot": "issue-25-v1",
+        "snapshot_sha256": "b3d131f42a5588b9b39a2d2ee4a034c85a0addc10ce68ee04c728099baa8827b",
+        "source_rows": 24087,
+        "assets": {
+          "player_game_logs.parquet": "33b2b4be41b9f26a3e249f572d936a341f2a2165e83461267b1a635e552e7200",
+          "team_game_logs.parquet": "3bccb3f6d1381d64498172e81afb796815b072b8edfc357fc602a8ef4e9bcf53"
+        },
+        "games": 1142,
+        "positive_minute_appearances": 24084
+      },
+      "roster_manifest_sha256": "e520603f540cfa53aead812abb0f2fc94cef70e23f8617db4a403762e4299164",
+      "roster_sha256": "1b386911b2c6bb472b00dd687959f92e4ff5984537344b4d5cac90c50965a3e9",
+      "lineup_sha256": "ddbc2d47163b75dd72565263116af8a607bd4efbf3bedad9dc054e536662b6b1",
+      "stint_sha256": "a1bcceb9b8999b7fdbf5746a78fac00a4dcaeeef476af55195fde24091c9c321"
+    },
+    "2021": {
+      "row_manifest_sha256": "231f742dbf7aeeb02e99c5a4b1ff8c2c3eed5e5bfb484390d307ecf0d8c5e756",
+      "pilot_manifest_sha256": "c3c75d43236a93070fd8fb3dd90200f572894af6aa5f5c05b8f38881ede72a11",
+      "box": {
+        "snapshot": "issue-25-v1",
+        "snapshot_sha256": "45a78182453945572e404418c411b1490a7f20a21d4a00124ffaa94017e293df",
+        "source_rows": 24918,
+        "assets": {
+          "player_game_logs.parquet": "e162c06ebf9d1bf19c6cef955142f24213e602c632823f045a39958e76eb95b4",
+          "team_game_logs.parquet": "7d5289ca4eb37a692980e1b69d91a967d85546d6203a3a1721311bde596e7713"
+        },
+        "games": 1165,
+        "positive_minute_appearances": 24918
+      },
+      "roster_manifest_sha256": "e520603f540cfa53aead812abb0f2fc94cef70e23f8617db4a403762e4299164",
+      "roster_sha256": "2fc5a8f2dee203048c647086b538a3f7c745eded90d32a4da0256d2097372645",
+      "lineup_sha256": "e87b4fcd1c25970a0b42950112b6bc5e87dd18cba6392b9434832116b1c568eb",
+      "stint_sha256": "f1043abb5a7d90276245bcc824d3d742d18ab8796a6c38472dcd9510c516b7d1"
+    },
+    "2022": {
+      "row_manifest_sha256": "58fed85cce0822865e7b3bf369e55b5ba5a280f6a1347d19832381df383cc298",
+      "pilot_manifest_sha256": "49bb4a91c71d2f255a17ba1c52a3ae6e5c2737f1a8c6716c0405980949947075",
+      "box": {
+        "snapshot": "issue-25-v1",
+        "snapshot_sha256": "d634e22e6db4bcfcf4b0933b13835f034e32de62c564db9a4e5934ebd4c4570c",
+        "source_rows": 27930,
+        "assets": {
+          "player_game_logs.parquet": "6cea151853bbd901b84ddff93100eb571c6f8ca73d7124bcf0d127d6a06deb0e",
+          "team_game_logs.parquet": "ebfe309962d4d6c31550b25f4d2816d341946f8c2d6e58246faad237ba63f99c"
+        },
+        "games": 1317,
+        "positive_minute_appearances": 27927
+      },
+      "roster_manifest_sha256": "e520603f540cfa53aead812abb0f2fc94cef70e23f8617db4a403762e4299164",
+      "roster_sha256": "ed9659c847861b5be3a90983e85151eb46c24f94da48d771fa82a91e2b5fac8d",
+      "lineup_sha256": "c42fd6078138c906cda78694316b331f1eb46ac97802a2f425d6d37e43010ea8",
+      "stint_sha256": "c5a24358af9d5a9fb59b45933c2e5274967e7bd3f6d3140970b69e365055f64a"
+    },
+    "2023": {
+      "row_manifest_sha256": "2affb62a8d875963f05e5eb39e2e36d8e8fbab4df43840f1dc0062deb581a1ac",
+      "pilot_manifest_sha256": "89cb2e82af4d0fc4b7a95cf0f94b99b2b088361ffa893ce192de2b519d711570",
+      "box": {
+        "snapshot": "issue-5-v2",
+        "snapshot_sha256": "348eb8a072534659956082fd64cf3106c2d07092c87b5aca6f9d0ca056ae6611",
+        "source_rows": 27622,
+        "assets": {
+          "player_game_logs.parquet": "5f378f06b35f36bf2aa928d2fb77c4d14ed87a4f43161f43b4e4de30c601638e",
+          "team_game_logs.parquet": "bd3b4a9f745249c970970beffd27813ce2ed7e235a9df20228fde042535a6c43"
+        },
+        "games": 1314,
+        "positive_minute_appearances": 27620
+      },
+      "roster_manifest_sha256": "e520603f540cfa53aead812abb0f2fc94cef70e23f8617db4a403762e4299164",
+      "roster_sha256": "c03a1b30d7d08ebf66c37d742f13a39b6e4db80efd163ecff0d4c48921009e8d",
+      "lineup_sha256": "b8f003c1f390e58e16d7d8c1d55156f09280a18513bf5eead5dd2ca6f8133502",
+      "stint_sha256": "d9e0acf945938369f23a124358f347e8d46d2a7a67727ae9b2c28f264aa75a4c"
+    }
+  },
+  "sides": {
+    "O": {
+      "training_rows": 10671,
+      "training_players": 771,
+      "boosters_with_feature_splits": 60,
+      "rated_players": 541,
+      "feature_missing": {
+        "assists_per100": 0,
+        "assists_minus_turnovers_per100": 0,
+        "effective_fg_pct": 0,
+        "shots_per100": 0,
+        "free_throw_attempts_per100": 0,
+        "off_rebounds_per100": 0,
+        "off_rebound_share": 0,
+        "three_point_attempt_share": 0,
+        "team_possession_share": 0,
+        "points_per100": 0,
+        "steals_per100": 0,
+        "true_shooting_pct": 0,
+        "weight_lb": 0,
+        "screen_assists_vs_league_avg": 541,
+        "screen_assist_points_vs_league_avg": 541,
+        "off_box_outs_vs_league_avg": 541,
+        "loose_balls_recovered_vs_league_avg": 541,
+        "self_creation_per100": 0,
+        "row_possessions": 0,
+        "row_seasons": 0
+      },
+      "artifact_sha256": "96fd640b24b966468d930dafa1a34bff058e314c64838406acb7b02ef6677bc6"
+    },
+    "D": {
+      "training_rows": 10671,
+      "training_players": 771,
+      "boosters_with_feature_splits": 60,
+      "rated_players": 541,
+      "feature_missing": {
+        "blocks_per100": 0,
+        "def_rebounds_per100": 0,
+        "shots_per100": 0,
+        "games_started_share": 0,
+        "height_in": 0,
+        "team_possession_share": 0,
+        "points_per100": 0,
+        "steals_per100": 0,
+        "steals_plus_blocks_per100": 0,
+        "true_shooting_pct": 0,
+        "used_possessions_per100": 0,
+        "weight_lb": 0,
+        "deflections_vs_league_avg": 541,
+        "contested_twos_vs_league_avg": 541,
+        "contested_threes_vs_league_avg": 541,
+        "charges_drawn_vs_league_avg": 541,
+        "def_box_outs_vs_league_avg": 541,
+        "loose_balls_recovered_vs_league_avg": 541,
+        "row_possessions": 0,
+        "row_seasons": 0
+      },
+      "artifact_sha256": "80020a7c280256fda67e00e22a2306055f7b82fcf66f2c70bedc1967e68647d0"
+    }
+  },
+  "seconds": 199.841,
+  "peak_rss_mib": 1673.906,
+  "held_back": {
+    "artifact_sha256": "cc2da7394b4f9862d875891e9f7740d79172bdc2d79168c02b87ea00a351d785",
+    "calibrator_sha256": "8f213daf2f0e182a43d5919abe792920b99ef7a2a980d03405ac5b234a7d30bd"
+  }
+}
