@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-03
 - **Status:** Completed
-- **Related issues:** #328, #329, #330, #331, #332, #333 (milestone `M10b — PIPM replication`), #46, #47
-- **Branch / commit / PR:** `antigravity/r2-roadmap-project-plan` (worktree `/private/tmp/bil-r2-roadmap`)
+- **Related issues:** #328–#333 (`M10b` PIPM), #335–#339 (`M10c` BPM 2.0), #340–#344 (`M10d` OpenRAPM), #46, #47
+- **Branch / commit / PR:** `PR #334` (`1263149` on `main`), follow-up branch `antigravity/link-m10c-m10d-issues`
 
 ## Objective and authorized scope
 
@@ -22,6 +22,9 @@
   - `#331`: `[M10b.3] Build boxPIPM prior, second-stage PIPM combiner, team adjustment and Wins Added`
   - `#332`: `[M10b.4] Validate PIPM chronologically against LEBRON, DARKO and EPM with component ablations`
   - `#333`: `[M10b.5] Capture archived published PIPM snapshots for post-freeze agreement diagnostics` (`scope: optional`)
+- Created GitHub milestone **#16: `M10c — BPM 2.0 replication`** and 5 issues (`#335` parent; `#336` spec, `#337` implementation, `#338` chronological validation, `#339` optional manual Basketball-Reference arithmetic audit), wired with native sub-issues and `blocked_by` prerequisites (`#337` ← `#336`; `#338` ← `#337`; `#339` ← `#336`, `#337`).
+- Created GitHub milestone **#17: `M10d — OpenRAPM replication`** and 5 issues (`#340` parent; `#341` spec pinning MIT commit `06f3845590f87897cc3d2535ccaf6880ec9bfc4d`, `#342` feature panel + RAPM labels + player-grouped LightGBM `box_prior` + `Box Adj`, `#343` `prior_rapm` + `prior_shrink` + reference outputs, `#344` chronological validation + stage ablations), wired with native sub-issues and `blocked_by` prerequisites (`#342` ← `#341`; `#343` ← `#341`, `#342`; `#344` ← `#343`).
+- Linked `#335` and `#340` in `docs/PROJECT_PLAN.md`.
 - Wired GitHub native sub-issues (`#329`–`#333` under `#328`) and native `blocked_by` relationships (`#330` ← `#329`, `#314`; `#331` ← `#329`, `#330`; `#332` ← `#331`; `#333` ← `#329`).
 
 ## Key decisions and discoveries
@@ -44,6 +47,5 @@
 
 ## Next actions
 
-- Review/merge the `docs/PROJECT_PLAN.md` PR.
-- Begin `#329` (`[M10b.1]`) whenever ready alongside ongoing M10 LEBRON work (`#314`–`#318`).
-- When ready, build out GitHub issues for `M10c` (BPM 2.0) and `M10d` (OpenRAPM) following the same template.
+- Begin `#329` (`[M10b.1]` PIPM spec), `#336` (`[M10c.1]` BPM 2.0 spec), or `#341` (`[M10d.1]` OpenRAPM spec) in parallel with ongoing M10 LEBRON work (`#314`–`#318`).
+- After `M11 v1` (#47) is scoped, build out GitHub issues for the Phase 3 frontier architectural replications (`M11a` xPM, `M11b` PULSE, `M11c` ARC/LOKI).
