@@ -1,7 +1,7 @@
 # Basketball Intelligence Lab — Project Plan
 
-**Version:** 0.1 (2026-11-22)  
-**Status (2026-12-01):** Core R1 milestones M0–M7 and R1++ candidate freeze/audit (`#226`–`#228`) are complete, M8 local shadow/availability jobs are running (`#44`, `#55`, `#256`), and `ADR-0051` authorizes the local Mac mini collector suite (`#219`/`#282`), `silver` modern admission (`#166`/`#167`), and scoped historical R2 (`#45`/`#46`) development. See [README.md](../README.md#status) and [DECISIONS.md](DECISIONS.md).
+**Version:** 0.2 (2026-12-03)  
+**Status (2026-12-03):** Core R1 milestones M0–M7 and R1++ candidate freeze/audit (`#226`–`#228`) are complete, M8 local Mac mini collectors and daily refresh are running (`#44`, `#55`, `#256`, `#304`), `ADR-0051` authorizes scoped historical R2 development, M9 DARKO/DPM is complete through M9.6 (`#305`/`#310`), M10 LEBRON (`#46`) is underway, and the R2 replication roster and sequencing (9 total models including R1 EPM, ordered around an M11 v1 benchmark gate) are locked below. See [README.md](../README.md#status) and [DECISIONS.md](DECISIONS.md).
 
 **Initial research program:** R1 — Estimated Plus-Minus (EPM) methodology replication  
 **Repository:** andrewcukierwar/basketball-intelligence-lab
@@ -32,8 +32,8 @@ Longer term, replicate DARKO/DPM, LEBRON, and other important approaches; establ
 | Program | Purpose | Planned milestones |
 | --- | --- | --- |
 | **R1 — EPM methodology replication** | Build, validate, and operate independent EPM-like impact ratings | M0–M8 |
-| **R2 — Frontier replications** | DARKO/DPM, LEBRON, BPM, RAPM variants, selected other methodologies | M9–M10+ |
-| **R3 — Comparative research** | Common datasets, point-in-time evaluation, cross-model ablations | M11 |
+| **R2 — Frontier replications** | DARKO/DPM, LEBRON, PIPM, BPM 2.0, OpenRAPM, xPM, PULSE, ARC/LOKI | M9–M10d, M11a–M11c |
+| **R3 — Comparative research** | Common datasets, point-in-time evaluation, cross-model ablations (v1 before frontier models; final across all 9 models) | M11 (v1 & final) |
 | **R4 — Original intelligence model** | Novel player and team talent, context, interactions and uncertainty | M12 |
 | **R5 — Public intelligence platform** | Daily ratings, forecasts, research dashboards, explainability | M13 |
 
@@ -203,17 +203,44 @@ Each run should contain: code commit, config hash, source data/version hashes, f
 
 ### R2 — Methodology replication
 
-**DARKO / Daily Plus-Minus:** Reconstruct dynamically updated underlying skills, temporal/Bayesian filtering, career trajectories, and on-court-informed impact. Model the differences in aging assumptions, responsiveness and variance, as far as independently documented.
+R2 targets **eight** additional public-data impact models alongside R1 EPM (**nine total models**), ordered to maximize component reuse and to establish a shared frozen benchmark (`M11 v1`) before the three less-specified frontier architectural replications.
 
-**LEBRON:** Reconstruct published luck-adjusted plus-minus and box-score-informed priors, including player archetype/role components where described. Analyze what luck adjustment and role-based priors change.
+#### Phase 1 — Core & exact/near-exact baselines (before `M11 v1`)
 
-**Additional:** BPM, standard/multi-year RAPM, selected historical RPM/RAPTOR/PIPM concepts and other well-documented frontier models. Prioritize documented technical value and feasibility rather than brand recognition.
+- **DARKO / Daily Plus-Minus (`M9`, complete):** Reconstruct dynamically updated underlying skills, per-stat Kalman filtering, aging curves, rookie priors, Ridge/GBDT Box DPM, and exponentially decayed on-court DPM.
+- **LEBRON (`M10`, in progress — `#46`):** Reconstruct published luck-adjusted plus-minus (`#314`), PBP/shot-detail offensive role proxies (`#315`), role-padded `boxBRON` priors (`#316`), and prior-informed luck-adjusted RAPM (`#317`–`#318`).
+- **PIPM (`M10b` — `#328`):** Reconstruct Jacob Goldstein's Player Impact Plus-Minus using player-level luck-adjusted on/off (`O/D-On/Off`), luck-adjusted on-court rating vs. league average (`O/D-AVG`), the documented `boxPIPM` prior, Goldstein's second-stage combination weights, BPM-style team adjustment, and Wins Added—reusing M10's luck-attempt extraction and `boxPIPM` foundations.
+- **BPM 2.0 (`M10c`):** Implement Daniel Myers's published Box Plus/Minus 2.0 formula (Position 1–5 linear interpolation matrix, offensive role estimation, team-average constraint, low-minute regression, and VORP) as the pure box-score reference floor.
+- **OpenRAPM (`M10d`):** Replicate Nathan Walker's open-source prior-informed RAPM pipeline (`bbstats/openrapm`—stints, context terms, adjusted targets, learned priors), building on BIL's existing solver-equivalence benchmark ([rapm-open-benchmark.md](research/rapm-open-benchmark.md)).
 
-Every replication gets a written methodological specification, versioned code, strict point-in-time validity, independent outcome benchmarks and gaps report. Do not train one proprietary metric onto another.
+#### Phase 2 — Shared benchmark gate (`M11 v1`)
+
+Before starting the three frontier architectural replications, stand up the common `M11 v1` time-aware evaluation harness across EPM, DARKO, LEBRON, PIPM, BPM 2.0, and OpenRAPM (possession MSE, game-margin RMSE/log-loss, and both actual-minutes and projected-minutes views). Every frontier model below must be scored on that frozen yardstick.
+
+#### Phase 3 — Frontier architectural replications (after `M11 v1`)
+
+None of the three frontier models below publish open-source code or complete hyperparameter tables (and LUMA has not yet published a full ARC/LOKI technical paper). Each is scoped as a **faithful architectural replication** under BIL's `Documented / Inferred / Experimental / Original / Unknown` discipline with explicit timeboxed exit gates and 16-GB Apple Silicon compute budgets—never reverse-engineering undisclosed constants or training on published ratings:
+
+- **xPM (`M11a`):** Replicate the `xpmhoops.com` public-data predictive architecture—extending M10 luck adjustment to 100% FT, 100% 3PA, and 25% 2PA expected makes; time-decayed ridge RAPM with explicit score-margin, garbage-time, and intentional-fouling controls; ~20 box rates plus age, height, draft position, and experience priors; direct out-of-sample future-margin weight tuning; rolling in-season refreshes; and roster-overlap / back-to-back game-forecast adjustments.
+- **PULSE (`M11b`):** Replicate CourtSignal's two-layer architecture in bounded stages—**Season PULSE** (stacked Ridge + LightGBM/XGBoost/CatBoost box/shot-location prior into stint RAPM) and **Current PULSE** (rolling 3-season box prior + chronological stint-level Kalman filter updating player impact game-by-game, directly testing stint-level Kalman filtering against M9 DARKO's stat-level Kalman + decayed ridge).
+- **ARC / LOKI (`M11c`):** Replicate LUMA Basketball Research's possession-scarcity framework—**ARC** (decomposable Shot Value + Possession Value Expected Value Prior Bayesian RAPM from public PBP/shot charts) and **LOKI** (action-level expected value blended inside RAPM plus covariant subskill aging, time decay, and team context). Sequenced last so any newly published LUMA technical paper can be incorporated and so its action-valuation and decomposition primitives flow directly into R4 (`M12`).
+
+#### Explicitly dropped as standalone replications
+
+To keep R2 focused on distinct, verifiable technical paradigms, the following historical/proprietary models are **excluded** from the standalone replication queue:
+
+- **RPM (ESPN):** Proprietary, underwent an opaque post-2019 rebuild, and is discontinued; original Engelmann RPM math is already represented by R1 EPM / prior-centered RAPM.
+- **xRAPM:** Core box-prior RAPM formulation is redundant with R1 EPM, M10 LEBRON, and M11a xPM.
+- **RAPTOR and PREDATOR (FiveThirtyEight):** Discontinued, closed training weights, heavy dependence on fragmented/restricted player-tracking feeds, and superseded in predictive utility by DARKO, EPM, and xPM.
+
+Every replication gets a written methodological specification, versioned code, strict point-in-time validity, independent outcome benchmarks and gaps report. Do not train, select, tune or calibrate one model onto another metric's published outputs.
 
 ### R3 — Comparative research
 
-Use identical snapshots, split definitions and metrics to study where EPM, DARKO, LEBRON and simpler models agree and diverge. Investigate offensive vs defensive stability, player age/role, uncertainty, lineup interactions, tracking value, model responsiveness and transport to game forecasts.
+Run in two stages under `M11` (`#47`):
+
+1. **`M11 v1` (after `M10d`):** Establish the shared, leak-free comparative evaluation harness across EPM, DARKO, LEBRON, PIPM, BPM 2.0, and OpenRAPM using identical snapshots, cutoffs, cohorts, and both actual-minutes (diagnostic) and pregame projected-minutes views.
+2. **`M11 final` (after `M11c`):** Extend the identical benchmark across all **9** models (adding xPM, PULSE, and ARC/LOKI) to study where methodologies agree and diverge across offense vs. defense stability, rookies/low-minute players, age/role, uncertainty, lineup interactions, tracking value, model responsiveness, error correlations, and transport to game forecasts.
 
 ### R4 — Original Basketball Intelligence model
 
@@ -242,7 +269,14 @@ Potential outputs: public player-impact dashboards; skill histories and comparis
 | M8 | Daily model |
 | M9 | DARKO replication |
 | M10 | LEBRON replication |
-| M11 | Cross-model benchmark |
+| M10b | PIPM replication |
+| M10c | BPM 2.0 replication |
+| M10d | OpenRAPM replication |
+| M11 (v1) | Shared cross-model benchmark harness (EPM, DARKO, LEBRON, PIPM, BPM 2.0, OpenRAPM) |
+| M11a | xPM architectural replication |
+| M11b | PULSE architectural replication |
+| M11c | ARC / LOKI architectural replication |
+| M11 (final) | Full 9-model comparative benchmark and ablation synthesis |
 | M12 | Original Basketball Intelligence v1 |
 | M13 | Public platform |
 
@@ -268,7 +302,7 @@ The [GitHub milestones][live-milestones] and [issues][live-issues] track executi
 
 **R1 strong:** Broad historical coverage, defensive tracking, Actual EPM analogue, daily snapshots, meaningful external fidelity checks (if permitted), extensive ablations and published replication report.
 
-**Long term:** Credible independent replications of EPM/DARKO/LEBRON; reproducible shared benchmarks; a demonstrably improved original model; a useful continuously updated basketball intelligence platform.
+**Long term:** Credible independent replications across BIL's 9-model R1/R2 roster (EPM, DARKO, LEBRON, PIPM, BPM 2.0, OpenRAPM, xPM, PULSE, ARC/LOKI); reproducible shared benchmarks; a demonstrably improved original model; a useful continuously updated basketball intelligence platform.
 
 ## 11. Primary references
 
@@ -277,11 +311,17 @@ The [GitHub milestones][live-milestones] and [issues][live-issues] track executi
 - [Dunks & Threes: metric comparison](https://dunksandthrees.com/blog/metric-comparison)
 - [DARKO](https://www.darko.app/about)
 - [LEBRON introduction](https://www.bball-index.com/lebron-introduction/)
+- [PIPM introduction (Goldstein, 2018)](https://fansided.com/2018/01/11/nylon-calculus-introducing-player-impact-plus-minus/)
+- [PIPM luck-adjusted ratings (Goldstein, 2018)](https://fansided.com/2018/01/08/nylon-calculus-calculating-luck-adjusted-ratings/)
 - [Basketball-Reference BPM](https://www.basketball-reference.com/about/bpm2.html)
+- [OpenRAPM](https://github.com/bbstats/openrapm)
+- [XPM Hoops](https://xpmhoops.com/)
+- [CourtSignal PULSE](https://courtsignal.net/)
+- [LUMA Basketball Research (ARC / LOKI)](https://lumahoops.org/)
+- [Hoop Impact Bench](https://hoopimpactbench.org/)
 - [NBA Data (Ramiro Bentes)](https://github.com/ramirobentes/nba_data)
 - [pbpstats](https://pbpstats.readthedocs.io/)
 - [nba_api](https://github.com/swar/nba_api)
 - [Engelmann RAPM](https://github.com/jerryengelmann/RAPM)
-- [OpenRAPM](https://github.com/bbstats/openrapm)
 
 **First implementation priority:** M0, then one-season validated data, then a correct RAPM baseline. Everything else follows from reliable evidence.
