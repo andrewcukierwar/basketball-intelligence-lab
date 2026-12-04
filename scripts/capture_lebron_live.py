@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from playwright.sync_api import Page, Response, sync_playwright
+from playwright.sync_api import Page, Response, Route, sync_playwright
 
 START_URLS = (
     "https://www.bball-index.com/nba",
@@ -36,6 +36,7 @@ START_URLS = (
 LINK_PATTERN = re.compile(r"lebron|ratings|leaderboard", re.IGNORECASE)
 SKIP_HOSTS = re.compile(r"google|doubleclick|facebook|segment|sentry|hotjar|stripe|intercom")
 SITE_HOST = "www.bball-index.com"
+ROBOTS_DISALLOWED = ("/api/", "/sign-in", "/sign-up", "/account")  # robots.txt, 2026-12-04
 MAX_PAGES = 25
 MAX_OPTIONS_PER_SELECT = 60
 
@@ -104,6 +105,36 @@ class Recorder:
         self.save(url, request.method, post_data, response.status, body)
 
 
+def disallowed_navigation(url: str, is_navigation: bool) -> bool:
+    """A navigation request to a robots-disallowed site path."""
+    parts = urlsplit(url)
+    return is_navigation and parts.netloc == SITE_HOST and parts.path.startswith(ROBOTS_DISALLOWED)
+
+
+def guard(route: Route) -> None:
+    """Keep navigations off robots-disallowed paths, including server-side redirects.
+
+    Playwright calls a route handler only for the first URL of a redirect chain, so each site
+    navigation is fetched here without following redirects. Any 3xx is aborted rather than
+    followed, which means a redirect to ``/sign-in`` is never requested.
+    """
+    request = route.request
+    if disallowed_navigation(request.url, request.is_navigation_request()):
+        print(f"blocked navigation to {urlsplit(request.url).path}")
+        route.abort()
+        return
+    if request.is_navigation_request() and urlsplit(request.url).netloc == SITE_HOST:
+        response = route.fetch(max_redirects=0)
+        if 300 <= response.status < 400:
+            target = urlsplit(response.headers.get("location", "")).path
+            print(f"blocked redirect {urlsplit(request.url).path} -> {target}")
+            route.abort()
+            return
+        route.fulfill(response=response)
+        return
+    route.continue_()
+
+
 def settle(page: Page) -> None:
     try:
         page.wait_for_load_state("networkidle", timeout=20000)
@@ -140,8 +171,9 @@ def main() -> None:
     visited: list[str] = []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=not args.headed)
-        page = browser.new_page()
+        page = browser.new_page(service_workers="block")  # routes miss service-worker requests
         page.on("response", recorder.on_response)
+        page.route("**/*", guard)  # the app's own /api/ requests are not navigations; they pass
         queue = list(START_URLS)
         while queue and len(visited) < MAX_PAGES:
             url = queue.pop(0)
@@ -153,6 +185,8 @@ def main() -> None:
             except Exception as error:  # noqa: BLE001
                 print(f"skip {url}: {error}")
                 continue
+            if page.url.split("#")[0] != url:
+                print(f"{url} landed on {page.url}")
             settle(page)
             exercise_selects(page)
             hrefs = page.eval_on_selector_all(
@@ -162,7 +196,8 @@ def main() -> None:
                 same_site = urlsplit(href).netloc == SITE_HOST
                 if same_site and (LINK_PATTERN.search(href) or LINK_PATTERN.search(text)):
                     clean = href.split("#")[0]
-                    if clean not in visited and clean not in queue and "/api/" not in clean:
+                    blocked = urlsplit(clean).path.startswith(ROBOTS_DISALLOWED)
+                    if clean not in visited and clean not in queue and not blocked:
                         queue.append(clean)
         browser.close()
     summary = {"visited": visited, "responses": recorder.count, "endpoints": recorder.endpoints}
