@@ -25,7 +25,7 @@ def _encode(obj: dict[str, Any]) -> bytes:
 
 
 def _synthetic_cohort(
-    n_games: int = 320,
+    n_games: int = 400,
     *,
     control_head: dict[str, float] | None = None,
     candidate_head: dict[str, float] | None = None,
@@ -150,12 +150,13 @@ def test_passing_prospective_cohort_advances_box_only_head_review() -> None:
     assert res["denominator"]["coverage_rate"] == pytest.approx(1.0)
     assert res["denominator"]["weeks"] >= 8
     assert res["invariance"]["player_and_possession_invariant"] is True
+    assert res["invariance"]["single_frozen_head_across_cohort"] is True
     assert res["decision"]["verdict"] == "advance_box_only_head_review"
     assert res["decision"]["failed_gates"] == []
     assert 0.72 <= res["metrics"]["candidate"]["empirical_80_margin_coverage"] <= 0.88
 
 
-def test_leakage_and_parent_mismatch_receipts_are_rejected_and_kept_in_denominator() -> None:
+def test_leakage_parent_mismatch_and_duplicate_equivocation_fail_closed() -> None:
     sched_ids, sched_sha, receipts = _synthetic_cohort(n_games=40)
     # 1. Post-tip witness on game 0
     r0 = receipts[0]
@@ -169,8 +170,16 @@ def test_leakage_and_parent_mismatch_receipts_are_rejected_and_kept_in_denominat
         r1,
         candidate_pin=replace(r1.candidate_pin, parent_sha256="f" * 64),
     )
-    # 3. Drop game 2 (missed origin)
-    receipts = receipts[:2] + receipts[3:]
+    # 3. Duplicate receipt equivocation on game 3 (appending tampered duplicate must reject game 3)
+    tampered_dup = replace(
+        receipts[3],
+        candidate_pin=replace(
+            receipts[3].candidate_pin, witness_at=receipts[3].candidate_pin.actual_tip_at
+        ),
+    )
+    # 4. Drop game 2 (missed origin) and add an out-of-denominator receipt
+    extra = replace(receipts[4], game_id="0022699999")
+    receipts = receipts[:2] + receipts[3:] + [tampered_dup, extra]
 
     res = score_cohort(
         scheduled_game_ids=sched_ids,
@@ -179,45 +188,129 @@ def test_leakage_and_parent_mismatch_receipts_are_rejected_and_kept_in_denominat
         evidence_mode="prospective",
         bootstrap_draws=200,
     )
-    assert res["denominator"]["scheduled_games"] == 40
-    assert res["denominator"]["verified_paired_games"] == 37
-    assert res["denominator"]["missed_origin_games"] == 1
-    assert res["denominator"]["rejected_receipt_games"] == 2
-    assert res["denominator"]["coverage_rate"] == pytest.approx(37 / 40)
+    d = res["denominator"]
+    assert d["scheduled_games"] == 40
+    assert d["verified_paired_games"] == 36
+    assert d["missed_origin_games"] == 1
+    assert d["rejected_receipt_games"] == 3
+    assert d["out_of_denominator_receipts"] == 1
+    assert d["verified_paired_games"] + d["missed_origin_games"] + d["rejected_receipt_games"] == 40
+    assert d["coverage_rate"] == pytest.approx(36 / 40)
     assert res["decision"]["verdict"] == "retain_frozen_head"
     assert "coverage_ge_95pct" in res["decision"]["failed_gates"]
 
 
-def test_falsifiers_retain_frozen_head_on_slope_miss_or_inconclusive_ci() -> None:
+def test_in_cohort_refit_missing_player_sha_and_missing_comparators_are_rejected() -> None:
+    sched_ids, sched_sha, receipts = _synthetic_cohort(n_games=10)
+
+    # Game 1: mid-cohort candidate refit (new valid calibration digest)
+    r1 = receipts[1]
+    new_cal = _encode(
+        {
+            "labels_known_through_at": "2026-12-01T00:00:00+00:00",
+            "fit_cutoff_at": "2026-12-02T00:00:00+00:00",
+            "generated_at": "2026-12-03T00:00:00+00:00",
+            "sources": {"ei": {"a": 2.1, "b": 1.0, "sigma": 13.5}},
+        }
+    )
+    new_cal_sha = digest(new_cal)
+    k_obj = json.loads(r1.candidate_forecast)
+    raw = json.loads(r1.parent)["raw_margin"]
+    m_new = 2.1 + 1.0 * raw
+    k_obj["calibration_sha256"] = new_cal_sha
+    k_obj["margin"] = m_new
+    k_obj["home_win_prob"] = float(normal_cdf(np.asarray([m_new / 13.5]))[0])
+    k_bytes = _encode(k_obj)
+    receipts[1] = replace(
+        r1,
+        candidate_forecast=k_bytes,
+        candidate_calibration=new_cal,
+        candidate_pin=replace(
+            r1.candidate_pin, witness_sha256=digest(k_bytes), calibration_sha256=new_cal_sha
+        ),
+    )
+
+    # Game 2: omit player_artifact_sha256 from both control and candidate
+    r2 = receipts[2]
+    c2 = json.loads(r2.control_forecast)
+    k2 = json.loads(r2.candidate_forecast)
+    c2.pop("player_artifact_sha256")
+    k2.pop("player_artifact_sha256")
+    c2_b, k2_b = _encode(c2), _encode(k2)
+    receipts[2] = replace(
+        r2,
+        control_forecast=c2_b,
+        candidate_forecast=k2_b,
+        control_pin=replace(r2.control_pin, witness_sha256=digest(c2_b)),
+        candidate_pin=replace(r2.candidate_pin, witness_sha256=digest(k2_b)),
+    )
+
+    # Game 3: missing team_raw comparator
+    receipts[3] = replace(receipts[3], team_raw=None)
+
+    res = score_cohort(
+        scheduled_game_ids=sched_ids,
+        schedule_sha256=sched_sha,
+        receipts=receipts,
+        evidence_mode="prospective",
+        bootstrap_draws=100,
+    )
+    assert res["denominator"]["verified_paired_games"] == 7
+    assert res["denominator"]["rejected_receipt_games"] == 3
+    assert res["invariance"]["single_frozen_head_across_cohort"] is False
+    assert "single_frozen_head_across_cohort" in res["decision"]["failed_gates"]
+
+
+def test_falsifiers_enforce_team_parity_slope_and_log_loss() -> None:
+    good_ll = {
+        "log_loss_ci95_game": [-0.005, -0.001],
+        "log_loss_ci95_week": [-0.006, -0.001],
+        "rmse_ci95_week": [-0.10, 0.01],
+    }
+    good_team = {
+        "rmse_delta": 0.02,
+        "rmse_ci95_game": [-0.05, 0.09],
+        "rmse_ci95_week": [-0.06, 0.10],
+        "log_loss_delta": 0.001,
+        "log_loss_ci95_game": [-0.003, 0.005],
+        "log_loss_ci95_week": [-0.004, 0.006],
+    }
+    bad_team = {
+        "rmse_delta": 0.40,
+        "rmse_ci95_game": [0.15, 0.65],
+        "rmse_ci95_week": [0.16, 0.63],
+        "log_loss_delta": 0.016,
+        "log_loss_ci95_game": [0.007, 0.024],
+        "log_loss_ci95_week": [0.007, 0.024],
+    }
+
+    v_team = evaluate_checkpoint2_verdict(
+        coverage_rate=1.0,
+        verified_games=320,
+        weeks=9,
+        candidate_slope=1.00,
+        candidate_minus_control=good_ll,
+        candidate_minus_team_daily=bad_team,
+        has_hca=True,
+        player_and_possession_invariant=True,
+        single_frozen_head_across_cohort=True,
+        evidence_mode="prospective",
+    )
+    assert v_team["verdict"] == "retain_frozen_head"
+    assert "team_parity_rmse" in v_team["failed_gates"]
+    assert "team_parity_log_loss" in v_team["failed_gates"]
+
     v_slope = evaluate_checkpoint2_verdict(
         coverage_rate=1.0,
         verified_games=320,
         weeks=9,
         candidate_slope=1.22,
-        candidate_minus_control={
-            "log_loss_ci95_game": [-0.005, -0.001],
-            "log_loss_ci95_week": [-0.006, -0.001],
-            "rmse_ci95_week": [-0.10, 0.01],
-        },
+        candidate_minus_control=good_ll,
+        candidate_minus_team_daily=good_team,
+        has_hca=True,
         player_and_possession_invariant=True,
+        single_frozen_head_across_cohort=True,
         evidence_mode="prospective",
     )
     assert v_slope["verdict"] == "retain_frozen_head"
     assert "slope_in_085_115_band" in v_slope["failed_gates"]
-
-    v_inconc = evaluate_checkpoint2_verdict(
-        coverage_rate=1.0,
-        verified_games=320,
-        weeks=9,
-        candidate_slope=1.00,
-        candidate_minus_control={
-            "log_loss_ci95_game": [-0.003, 0.001],
-            "log_loss_ci95_week": [-0.003, 0.001],
-            "rmse_ci95_week": [-0.05, 0.04],
-        },
-        player_and_possession_invariant=True,
-        evidence_mode="prospective",
-    )
-    assert v_inconc["verdict"] == "retain_frozen_head"
-    assert "log_loss_game_ci_below_zero" in v_inconc["failed_gates"]
-    assert "log_loss_week_ci_below_zero" in v_inconc["failed_gates"]

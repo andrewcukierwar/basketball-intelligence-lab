@@ -6,14 +6,17 @@ Implements the separate scoring contract defined in
    ``verify_pretip_head`` (exact SHA-256 ancestry, strict pre-tip clocks, arithmetic
    reproduction of margin and both probability tails).
 2. Enforces head-only invariance (control and candidate bind identical raw parent bytes,
-   origin, schedule digest, and optional player artifact digest) and keeps missed-origin
-   and rejected receipts inside the full schedule denominator.
+   origin, schedule digest, and valid SHA-256 ``player_artifact_sha256``), enforces a single
+   frozen calibration head across the cohort (no in-cohort refits), fails closed on duplicate
+   receipts for the same game, and keeps missed-origin and rejected games inside the full
+   schedule denominator.
 3. Computes matched margin RMSE/MAE, win log loss/Brier, logistic calibration intercept
    and slope with decile reliability, nominal 80% margin interval coverage, Monday-week
    slope 95% bootstrap intervals (2,000 draws, seed 39), and paired game/week intervals
    against the frozen control, daily team ridge, and home-court floor.
-4. Evaluates every registered falsifier and defaults to ``retain_frozen_head`` on any
-   missing lineage, inadequate coverage, slope miss, observed harm, or inconclusive gain.
+4. Evaluates every registered falsifier (including team parity and HCA floor) and defaults
+   to ``retain_frozen_head`` on any missing lineage, inadequate coverage, slope miss,
+   observed harm, or inconclusive gain.
 """
 
 from __future__ import annotations
@@ -21,6 +24,8 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -56,6 +61,7 @@ VERSION = "epm-checked-calibration-scorer-issue-283-v1"
 BOOTSTRAP_DRAWS = 2000
 BOOTSTRAP_SEED = 39
 Z_80 = float(norm.ppf(0.9))
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 
 MIN_COVERAGE = 0.95
 MIN_VERIFIED_GAMES = 300
@@ -65,6 +71,16 @@ SLOPE_MAX = 1.15
 MAX_CANDIDATE_MINUS_CONTROL_RMSE_WEEK_UPPER = 0.05
 TEAM_PARITY_RMSE_TOL = 0.05
 TEAM_PARITY_LOG_LOSS_TOL = 0.0025
+
+THRESHOLDS: dict[str, Any] = {
+    "min_coverage": MIN_COVERAGE,
+    "min_verified_games": MIN_VERIFIED_GAMES,
+    "min_weeks": MIN_WEEKS,
+    "slope_band": [SLOPE_MIN, SLOPE_MAX],
+    "max_rmse_week_upper": MAX_CANDIDATE_MINUS_CONTROL_RMSE_WEEK_UPPER,
+    "team_parity_rmse_tol": TEAM_PARITY_RMSE_TOL,
+    "team_parity_log_loss_tol": TEAM_PARITY_LOG_LOSS_TOL,
+}
 
 
 @dataclass(frozen=True)
@@ -97,12 +113,33 @@ class VerifiedGame:
     candidate_margin: float
     candidate_prob: float
     candidate_sigma: float
-    team_margin: float | None
-    team_prob: float | None
-    team_sigma: float | None
-    hca_margin: float | None
-    hca_prob: float | None
-    hca_sigma: float | None
+    team_margin: float
+    team_prob: float
+    team_sigma: float
+    hca_margin: float
+    hca_prob: float
+    hca_sigma: float
+    control_calibration_sha256: str
+    candidate_calibration_sha256: str
+    team_head_key: tuple[float, float, float]
+    hca_head_key: tuple[float, float]
+
+
+def _is_sha256(value: Any) -> bool:
+    return isinstance(value, str) and bool(SHA256_RE.match(value))
+
+
+def _head_numbers(
+    mapping: Mapping[str, Any] | None, *, label: str, require_b: bool = True
+) -> tuple[float, float, float]:
+    if not isinstance(mapping, Mapping):
+        raise ValidationError(f"Missing {label} calibration head")
+    a = number(mapping.get("a"), f"{label} intercept")
+    b = number(mapping.get("b"), f"{label} multiplier") if require_b else 0.0
+    sigma = number(mapping.get("sigma"), f"{label} sigma")
+    if sigma <= 0:
+        raise ValidationError(f"{label} sigma must be positive")
+    return a, b, sigma
 
 
 def _verify_game_pair(
@@ -111,8 +148,10 @@ def _verify_game_pair(
     expected_schedule_sha256: str,
     control_source: str,
     candidate_source: str,
+    expected_control_calibration_sha256: str | None = None,
+    expected_candidate_calibration_sha256: str | None = None,
 ) -> VerifiedGame:
-    """Verify both arms' pre-tip receipts and enforce identical raw-parent invariance."""
+    """Verify both arms' pre-tip receipts and enforce identical raw-parent & player invariance."""
     if receipt.control_pin.game_id != receipt.game_id or (
         receipt.candidate_pin.game_id != receipt.game_id
     ):
@@ -126,6 +165,16 @@ def _verify_game_pair(
         raise ValidationError("Control and candidate do not share the exact raw parent digest")
     if receipt.control_pin.origin_at != receipt.candidate_pin.origin_at:
         raise ValidationError("Control and candidate do not share the same origin clock")
+    if (
+        expected_control_calibration_sha256 is not None
+        and receipt.control_pin.calibration_sha256 != expected_control_calibration_sha256
+    ):
+        raise ValidationError("Control calibration digest differs from cohort frozen head")
+    if (
+        expected_candidate_calibration_sha256 is not None
+        and receipt.candidate_pin.calibration_sha256 != expected_candidate_calibration_sha256
+    ):
+        raise ValidationError("Candidate calibration digest differs from cohort frozen head")
 
     verify_pretip_head(
         receipt.control_forecast,
@@ -144,7 +193,11 @@ def _verify_game_pair(
 
     c_child = json_record(receipt.control_forecast)
     k_child = json_record(receipt.candidate_forecast)
-    if c_child.get("player_artifact_sha256") != k_child.get("player_artifact_sha256"):
+    c_player_sha = c_child.get("player_artifact_sha256")
+    k_player_sha = k_child.get("player_artifact_sha256")
+    if not _is_sha256(c_player_sha) or not _is_sha256(k_player_sha):
+        raise ValidationError("Control and candidate must both bind a valid player_artifact_sha256")
+    if c_player_sha != k_player_sha:
         raise ValidationError("Control and candidate bind different player artifacts")
 
     c_sigma = number(
@@ -156,19 +209,16 @@ def _verify_game_pair(
         "candidate sigma",
     )
 
-    t_margin = t_prob = t_sigma = None
-    if receipt.team_raw is not None and receipt.team_calibration is not None:
-        tc = receipt.team_calibration
-        t_sigma = number(tc["sigma"], "team sigma")
-        t_margin = number(float(tc["a"]) + float(tc["b"]) * float(receipt.team_raw), "team margin")
-        t_prob = float(normal_cdf(np.asarray([t_margin / t_sigma]))[0])
+    if receipt.team_raw is None:
+        raise ValidationError("Missing required team_raw comparator")
+    team_raw_val = number(receipt.team_raw, "team_raw")
+    t_a, t_b, t_sigma = _head_numbers(receipt.team_calibration, label="team", require_b=True)
+    t_margin = number(t_a + t_b * team_raw_val, "team margin")
+    t_prob = float(normal_cdf(np.asarray([t_margin / t_sigma]))[0])
 
-    h_margin = h_prob = h_sigma = None
-    if receipt.hca_calibration is not None:
-        hc = receipt.hca_calibration
-        h_sigma = number(hc["sigma"], "hca sigma")
-        h_margin = number(float(hc["a"]), "hca margin")
-        h_prob = float(normal_cdf(np.asarray([h_margin / h_sigma]))[0])
+    h_a, _, h_sigma = _head_numbers(receipt.hca_calibration, label="hca", require_b=False)
+    h_margin = number(h_a, "hca margin")
+    h_prob = float(normal_cdf(np.asarray([h_margin / h_sigma]))[0])
 
     return VerifiedGame(
         game_id=receipt.game_id,
@@ -186,6 +236,10 @@ def _verify_game_pair(
         hca_margin=h_margin,
         hca_prob=h_prob,
         hca_sigma=h_sigma,
+        control_calibration_sha256=receipt.control_pin.calibration_sha256,
+        candidate_calibration_sha256=receipt.candidate_pin.calibration_sha256,
+        team_head_key=(t_a, t_b, t_sigma),
+        hca_head_key=(h_a, h_sigma),
     )
 
 
@@ -196,7 +250,10 @@ def evaluate_checkpoint2_verdict(
     weeks: int,
     candidate_slope: float,
     candidate_minus_control: Mapping[str, Any],
+    candidate_minus_team_daily: Mapping[str, Any] | None,
+    has_hca: bool,
     player_and_possession_invariant: bool,
+    single_frozen_head_across_cohort: bool,
     evidence_mode: str,
 ) -> dict[str, Any]:
     """Evaluate all registered #283 falsification rules and return a structured verdict."""
@@ -204,9 +261,24 @@ def evaluate_checkpoint2_verdict(
     ll_week_upper = float(candidate_minus_control["log_loss_ci95_week"][1])
     rmse_week_upper = float(candidate_minus_control["rmse_ci95_week"][1])
 
+    team_parity_rmse = False
+    team_parity_ll = False
+    if candidate_minus_team_daily is not None:
+        team_parity_rmse = (
+            float(candidate_minus_team_daily["rmse_delta"]) <= TEAM_PARITY_RMSE_TOL
+            and float(candidate_minus_team_daily["rmse_ci95_game"][0]) <= 0.0
+            and float(candidate_minus_team_daily["rmse_ci95_week"][0]) <= 0.0
+        )
+        team_parity_ll = (
+            float(candidate_minus_team_daily["log_loss_delta"]) <= TEAM_PARITY_LOG_LOSS_TOL
+            and float(candidate_minus_team_daily["log_loss_ci95_game"][0]) <= 0.0
+            and float(candidate_minus_team_daily["log_loss_ci95_week"][0]) <= 0.0
+        )
+
     gates = {
         "prospective_evidence_mode": evidence_mode == "prospective",
         "player_and_possession_invariant": player_and_possession_invariant,
+        "single_frozen_head_across_cohort": single_frozen_head_across_cohort,
         "coverage_ge_95pct": coverage_rate >= MIN_COVERAGE,
         "verified_games_ge_300": verified_games >= MIN_VERIFIED_GAMES,
         "weeks_ge_8": weeks >= MIN_WEEKS,
@@ -214,6 +286,9 @@ def evaluate_checkpoint2_verdict(
         "log_loss_game_ci_below_zero": ll_game_upper < 0.0,
         "log_loss_week_ci_below_zero": ll_week_upper < 0.0,
         "rmse_week_ci_upper_le_005": rmse_week_upper <= MAX_CANDIDATE_MINUS_CONTROL_RMSE_WEEK_UPPER,
+        "team_parity_rmse": team_parity_rmse,
+        "team_parity_log_loss": team_parity_ll,
+        "hca_floor_reported": has_hca,
     }
     failed = [name for name, ok in gates.items() if not ok]
     verdict = "advance_box_only_head_review" if not failed else "retain_frozen_head"
@@ -221,15 +296,7 @@ def evaluate_checkpoint2_verdict(
         "verdict": verdict,
         "gates": gates,
         "failed_gates": failed,
-        "thresholds": {
-            "min_coverage": MIN_COVERAGE,
-            "min_verified_games": MIN_VERIFIED_GAMES,
-            "min_weeks": MIN_WEEKS,
-            "slope_band": [SLOPE_MIN, SLOPE_MAX],
-            "max_rmse_week_upper": MAX_CANDIDATE_MINUS_CONTROL_RMSE_WEEK_UPPER,
-            "team_parity_rmse_tol": TEAM_PARITY_RMSE_TOL,
-            "team_parity_log_loss_tol": TEAM_PARITY_LOG_LOSS_TOL,
-        },
+        "thresholds": dict(THRESHOLDS),
     }
 
 
@@ -240,6 +307,8 @@ def score_cohort(
     receipts: Sequence[GameReceipt],
     control_source: str = "ei",
     candidate_source: str = "ei",
+    expected_control_calibration_sha256: str | None = None,
+    expected_candidate_calibration_sha256: str | None = None,
     evidence_mode: str = "prospective",
     bootstrap_draws: int = BOOTSTRAP_DRAWS,
     bootstrap_seed: int = BOOTSTRAP_SEED,
@@ -249,41 +318,76 @@ def score_cohort(
     if len(denom_set) != len(scheduled_game_ids) or not denom_set:
         raise ValidationError("Scheduled denominator must be non-empty and unique")
 
-    by_id: dict[str, GameReceipt] = {}
-    rejections: list[dict[str, str]] = []
+    grouped: dict[str, list[GameReceipt]] = defaultdict(list)
+    out_of_denominator: list[dict[str, str]] = []
     for rec in receipts:
         if rec.game_id not in denom_set:
-            rejections.append(
+            out_of_denominator.append(
                 {"game_id": rec.game_id, "reason": "Receipt game_id outside schedule denominator"}
             )
             continue
-        if rec.game_id in by_id:
-            rejections.append({"game_id": rec.game_id, "reason": "Duplicate receipt for game_id"})
-            continue
-        by_id[rec.game_id] = rec
+        grouped[rec.game_id].append(rec)
 
     verified: list[VerifiedGame] = []
     missed_origin_games: list[str] = []
+    rejected_games: list[dict[str, str]] = []
+
+    ctrl_head_sha = expected_control_calibration_sha256
+    cand_head_sha = expected_candidate_calibration_sha256
+    team_head_ref: tuple[float, float, float] | None = None
+    hca_head_ref: tuple[float, float] | None = None
+
     for gid in scheduled_game_ids:
-        found = by_id.get(gid)
-        if found is None:
+        items = grouped.get(gid)
+        if not items:
             missed_origin_games.append(gid)
             continue
-        try:
-            verified.append(
-                _verify_game_pair(
-                    found,
-                    expected_schedule_sha256=schedule_sha256,
-                    control_source=control_source,
-                    candidate_source=candidate_source,
-                )
+        if len(items) > 1:
+            rejected_games.append(
+                {
+                    "game_id": gid,
+                    "reason": f"Duplicate receipts for game_id ({len(items)} submitted; fail closed)",
+                }
             )
+            continue
+        try:
+            vg = _verify_game_pair(
+                items[0],
+                expected_schedule_sha256=schedule_sha256,
+                control_source=control_source,
+                candidate_source=candidate_source,
+                expected_control_calibration_sha256=ctrl_head_sha,
+                expected_candidate_calibration_sha256=cand_head_sha,
+            )
+            if ctrl_head_sha is None:
+                ctrl_head_sha = vg.control_calibration_sha256
+            if cand_head_sha is None:
+                cand_head_sha = vg.candidate_calibration_sha256
+            if team_head_ref is None:
+                team_head_ref = vg.team_head_key
+            elif vg.team_head_key != team_head_ref:
+                raise ValidationError("Team comparator calibration changed within cohort")
+            if hca_head_ref is None:
+                hca_head_ref = vg.hca_head_key
+            elif vg.hca_head_key != hca_head_ref:
+                raise ValidationError("HCA floor calibration changed within cohort")
+            verified.append(vg)
         except ValidationError as exc:
-            rejections.append({"game_id": gid, "reason": str(exc)})
+            rejected_games.append({"game_id": gid, "reason": str(exc)})
 
     n_sched = len(scheduled_game_ids)
     n_ver = len(verified)
     coverage = n_ver / n_sched
+    single_head = (
+        len({g.control_calibration_sha256 for g in verified}) <= 1
+        and len({g.candidate_calibration_sha256 for g in verified}) <= 1
+        and len({g.team_head_key for g in verified}) <= 1
+        and len({g.hca_head_key for g in verified}) <= 1
+        and not any(
+            "calibration" in r["reason"].lower() and "cohort" in r["reason"].lower()
+            for r in rejected_games
+        )
+    )
 
     if n_ver == 0:
         return {
@@ -293,13 +397,17 @@ def score_cohort(
             "denominator": {
                 "scheduled_games": n_sched,
                 "verified_paired_games": 0,
+                "weeks": 0,
                 "coverage_rate": 0.0,
                 "missed_origin_games": len(missed_origin_games),
-                "rejected_receipt_games": len(rejections),
-                "rejections": rejections,
+                "rejected_receipt_games": len(rejected_games),
+                "out_of_denominator_receipts": len(out_of_denominator),
+                "rejections": rejected_games,
+                "out_of_denominator": out_of_denominator,
             },
             "invariance": {
-                "player_and_possession_invariant": True,
+                "player_and_possession_invariant": False,
+                "single_frozen_head_across_cohort": single_head,
                 "evidence_boundary": (
                     "box_only_head_transformation_separate_from_live_on_court_readiness"
                 ),
@@ -310,6 +418,7 @@ def score_cohort(
                 "verdict": "retain_frozen_head",
                 "gates": {"verified_games_ge_300": False},
                 "failed_gates": ["verified_games_ge_300"],
+                "thresholds": dict(THRESHOLDS),
             },
         }
 
@@ -345,34 +454,26 @@ def score_cohort(
     k_p = np.asarray([g.candidate_prob for g in verified], dtype=np.float64)
     k_s = np.asarray([g.candidate_sigma for g in verified], dtype=np.float64)
 
+    t_m = np.asarray([g.team_margin for g in verified], dtype=np.float64)
+    t_p = np.asarray([g.team_prob for g in verified], dtype=np.float64)
+    t_s = np.asarray([g.team_sigma for g in verified], dtype=np.float64)
+
+    h_m = np.asarray([g.hca_margin for g in verified], dtype=np.float64)
+    h_p = np.asarray([g.hca_prob for g in verified], dtype=np.float64)
+    h_s = np.asarray([g.hca_sigma for g in verified], dtype=np.float64)
+
     arms_metrics: dict[str, Any] = {
         "control": _arm_stats(c_m, c_p, c_s),
         "candidate": _arm_stats(k_m, k_p, k_s),
+        "team_daily": _arm_stats(t_m, t_p, t_s),
+        "hca": _arm_stats(h_m, h_p, h_s),
     }
     contrasts: dict[str, Any] = {
         "candidate_minus_control": paired(y, (k_m, k_p), (c_m, c_p), clusters),
+        "candidate_minus_team_daily": paired(y, (k_m, k_p), (t_m, t_p), clusters),
+        "control_minus_team_daily": paired(y, (c_m, c_p), (t_m, t_p), clusters),
+        "candidate_minus_hca": paired(y, (k_m, k_p), (h_m, h_p), clusters),
     }
-
-    if all(
-        g.team_margin is not None and g.team_prob is not None and g.team_sigma is not None
-        for g in verified
-    ):
-        t_m = np.asarray([g.team_margin for g in verified], dtype=np.float64)
-        t_p = np.asarray([g.team_prob for g in verified], dtype=np.float64)
-        t_s = np.asarray([g.team_sigma for g in verified], dtype=np.float64)
-        arms_metrics["team_daily"] = _arm_stats(t_m, t_p, t_s)
-        contrasts["candidate_minus_team_daily"] = paired(y, (k_m, k_p), (t_m, t_p), clusters)
-        contrasts["control_minus_team_daily"] = paired(y, (c_m, c_p), (t_m, t_p), clusters)
-
-    if all(
-        g.hca_margin is not None and g.hca_prob is not None and g.hca_sigma is not None
-        for g in verified
-    ):
-        h_m = np.asarray([g.hca_margin for g in verified], dtype=np.float64)
-        h_p = np.asarray([g.hca_prob for g in verified], dtype=np.float64)
-        h_s = np.asarray([g.hca_sigma for g in verified], dtype=np.float64)
-        arms_metrics["hca"] = _arm_stats(h_m, h_p, h_s)
-        contrasts["candidate_minus_hca"] = paired(y, (k_m, k_p), (h_m, h_p), clusters)
 
     cand_slope = float(arms_metrics["candidate"]["calibration"]["slope"])
     decision = evaluate_checkpoint2_verdict(
@@ -381,7 +482,10 @@ def score_cohort(
         weeks=n_weeks,
         candidate_slope=cand_slope,
         candidate_minus_control=contrasts["candidate_minus_control"],
+        candidate_minus_team_daily=contrasts["candidate_minus_team_daily"],
+        has_hca=True,
         player_and_possession_invariant=True,
+        single_frozen_head_across_cohort=single_head,
         evidence_mode=evidence_mode,
     )
 
@@ -395,11 +499,16 @@ def score_cohort(
             "weeks": n_weeks,
             "coverage_rate": coverage,
             "missed_origin_games": len(missed_origin_games),
-            "rejected_receipt_games": len(rejections),
-            "rejections": rejections,
+            "rejected_receipt_games": len(rejected_games),
+            "out_of_denominator_receipts": len(out_of_denominator),
+            "rejections": rejected_games,
+            "out_of_denominator": out_of_denominator,
         },
         "invariance": {
             "player_and_possession_invariant": True,
+            "single_frozen_head_across_cohort": single_head,
+            "control_calibration_sha256": ctrl_head_sha,
+            "candidate_calibration_sha256": cand_head_sha,
             "evidence_boundary": (
                 "box_only_head_transformation_separate_from_live_on_court_readiness"
             ),
@@ -446,6 +555,9 @@ def verify_on_2024_25_transfer_replay(data: Path) -> dict[str, Any]:
         for g in team_games(directory, 2024, before=date(2025, 7, 1))[0]
         if not g.playoff and g.home and g.away and g.margin is not None
     }
+    sched_ids = [r["game_id"] for r in rows]
+    if set(outcomes) != set(sched_ids):
+        raise ValueError("2024-25 transfer replay outcome keys differ from pinned raw.csv")
 
     fit_cutoff = datetime(2024, 7, 1, 0, 0, tzinfo=UTC)
     ctrl_cal_bytes = _encode(
@@ -467,12 +579,13 @@ def verify_on_2024_25_transfer_replay(data: Path) -> dict[str, Any]:
     ctrl_cal_sha = digest(ctrl_cal_bytes)
     cand_cal_sha = digest(cand_cal_bytes)
 
-    sched_ids = [r["game_id"] for r in rows]
     receipts: list[GameReceipt] = []
     for r in rows:
         gid = r["game_id"]
         gday = date.fromisoformat(r["date"])
         g_out = outcomes[gid]
+        if (r["date"], r["home"], r["away"]) != (g_out.day.isoformat(), g_out.home, g_out.away):
+            raise ValueError(f"Outcome identity mismatch for {gid}")
         assert g_out.margin is not None
         origin = datetime(gday.year, gday.month, gday.day, 18, 0, tzinfo=UTC)
         ei_raw = float(r["ei_raw"])
@@ -549,6 +662,8 @@ def verify_on_2024_25_transfer_replay(data: Path) -> dict[str, Any]:
         receipts=receipts,
         control_source="ei",
         candidate_source="ei",
+        expected_control_calibration_sha256=ctrl_cal_sha,
+        expected_candidate_calibration_sha256=cand_cal_sha,
         evidence_mode="retrospective_development_verification",
     )
 
@@ -568,7 +683,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             {
                 "version": res["version"],
                 "evidence_mode": res["evidence_mode"],
-                "denominator": {k: v for k, v in res["denominator"].items() if k != "rejections"},
+                "denominator": {
+                    k: v
+                    for k, v in res["denominator"].items()
+                    if k not in ("rejections", "out_of_denominator")
+                },
                 "metrics": {
                     arm: {
                         "margin_rmse": round(m["margin_rmse"], 4),
