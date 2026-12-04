@@ -3,7 +3,7 @@
 - **Date:** 2026-12-03
 - **Status:** Routes (a) to (c) merged in #323. Route (d) is in PR #326, awaiting maintainer confirmation.
 - **Related issues:** #46, #322, #316, #318
-- **Branch / commit / PR:** `claude/issue-46-lebron-capture`. The PR is linked from #322.
+- **Branch / commit / PR:** `claude/issue-46-lebron-capture` (PR #323, merged); `claude/issue-322-lebron-static` (PR #326).
 
 ## Objective and authorized scope
 
