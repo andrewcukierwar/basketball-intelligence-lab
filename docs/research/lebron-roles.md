@@ -34,7 +34,7 @@ Each feature is a ratio of sums over a player's games, so the season and as-of c
 - Pull-up and step-back labels are absent before 2007–08 and sparse until about 2010–11. The qualified-player mean pull-up share is 0.008 in 2007–08 and 0.020 in 2009–10.
 - Cutting starts in 2015–16.
 
-**Heights.** Some roster files miss whole teams: 7–9% of qualified players have no height in 2018–19, 2019–20 and 2022–23. Missing heights take the parent mean.
+**Heights.** Some roster files miss whole teams. Missing heights affect 4–9% of qualified players in most seasons since 2018–19, and 9% in 2004–05. They take the parent mean.
 
 ## Dated parents
 
@@ -100,7 +100,7 @@ After the independent review, two further changes were made without looking at r
 
 ## Clocks and output
 
-The build is private and stored under `data/processed/lebron-roles-v2/` (gitignored):
+The build is private and stored under `data/processed/lebron-roles-v3/` (gitignored):
 
 - **`descriptive.parquet`:** one row per player-season, 11,068 rows. Each row has the season-long features, the classic role and `p00`–`p11`.
 - **`asof.parquet`:** one row per player-game from 2005–06, 565,594 rows. Each row is built from that season's earlier games in (game date, game id) order, as in `asof_sql`:
@@ -110,7 +110,7 @@ The build is private and stored under `data/processed/lebron-roles-v2/` (gitigno
   - Classic membership (`c00`–`c11`) is that padded mix of one-hot roles. `classic_role` is its argmax.
 - **`parents.json`**, also copied into the summary JSON.
 
-Appending later games never changes an earlier row; a test checks this.
+Appending later games never changes an earlier row; a test checks this. Play-in games have no as-of rows, so consumers carry the latest membership forward for them.
 
 **Known exception.** The source dates the resumed protested Heat–Hawks game (`0020700367`) to 2007-12-19, but its last 51.9 seconds were played on 2008-03-08. So the as-of rows of the 23 players in that game, from 2007-12-20 to 2008-03-08, include under a minute of play from the future. One of them, Shawn Marion, has two games on that date. The effect is negligible, and the build leaves it as is.
 
@@ -181,11 +181,12 @@ The roles are moderately stable. They separate most box rates well beyond the ch
 ## Reproduction
 
 ```sh
-uv run python -m bil.models.lebron.roles --out data/processed/lebron-roles-v2 \
+uv run python -m bil.models.lebron.roles --out data/processed/lebron-roles-v3 \
     --summary docs/research/lebron-roles-v1.json
 ```
 
 - The build takes about 75 seconds on the maintainer's Mac mini.
 - It writes to a `.partial` directory and renames it on success.
+- The manifest records the contract (`lebron-roles-issue-315-v2`) and every constant, including `z_clip` and the game prefixes. Its outputs are identical to the reviewed v2 build.
 - Sums use ordered aggregation, and a full replay into `/tmp` produced a byte-identical manifest.
-- The manifest records the code's SHA-256 and has no timestamp. Its own SHA-256 is `7db69f94e999106aa51ad95ab62e20b2f07081c2dee8ca57404a3339f8d0083e`.
+- The manifest records the code's SHA-256 and has no timestamp. Its own SHA-256 is `7dfa280f6d24698b60596cf46582738c7b3b09a8e9434b14774ef14a5ab893ed`.

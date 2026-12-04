@@ -508,7 +508,7 @@
       "players": 385
     }
   },
-  "build_manifest_sha256": "7db69f94e999106aa51ad95ab62e20b2f07081c2dee8ca57404a3339f8d0083e",
+  "build_manifest_sha256": "7dfa280f6d24698b60596cf46582738c7b3b09a8e9434b14774ef14a5ab893ed",
   "classic_role_mix_qualified": {
     "2004-05": {
       "Athletic Finisher": 29,
@@ -896,14 +896,19 @@
         0.75
       ]
     },
+    "game_prefixes": [
+      "002",
+      "004"
+    ],
     "k": 12,
     "kmeans_restarts": 20,
     "kmeans_seed_base": 315,
     "pad_minutes": 500.0,
     "parent_window": 3,
-    "qualified_minutes": 500.0
+    "qualified_minutes": 500.0,
+    "z_clip": 4.0
   },
-  "contract": "lebron-roles-issue-315-v1",
+  "contract": "lebron-roles-issue-315-v2",
   "coverage": {
     "2004-05": {
       "in_sample_parent": true,

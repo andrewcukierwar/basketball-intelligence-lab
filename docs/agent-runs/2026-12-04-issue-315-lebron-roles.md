@@ -31,7 +31,7 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 - **Docs:**
   - `docs/research/lebron-roles.md` and `lebron-roles-v1.json`.
   - Spec §3.3's feature list amended to match the build.
-- **Private build:** `data/processed/lebron-roles-v2/`, manifest SHA-256 `7db69f94…083e`. v1 is superseded.
+- **Private build:** `data/processed/lebron-roles-v3/`, manifest SHA-256 `7dfa280f…93ed`. Its outputs are identical to the reviewed v2; the manifest adds `z_clip`, the game prefixes and contract v2.
 
 ## Key decisions and discoveries
 
@@ -64,7 +64,7 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 | `pytest tests/test_lebron_roles.py` | 8 passed |
 | Full build | 22 seasons, 11,068 descriptive rows and 565,594 as-of rows |
 | Replay into `/tmp` | Byte-identical manifest, so all output SHAs match |
-| Independent review | See the PR |
+| Independent review | A fresh Opus subagent at high effort found no blockers and five should-fix items, all fixed or disclosed. The re-review at bbb7cbf was clean, and both of its optional nits were taken. |
 
 ## Blockers and remaining risks
 
@@ -73,4 +73,5 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 
 ## Next actions
 
+- #316 must carry the latest membership forward for play-in games, which have no as-of rows.
 - #316, the box prior, consumes the `asof.parquet` memberships (`c*` for classic, `p*` for 2026) and the descriptive memberships for the archetype means μ_k.

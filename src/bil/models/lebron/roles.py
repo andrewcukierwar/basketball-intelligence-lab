@@ -43,7 +43,7 @@ prior-season descriptive membership with weight m / (m + 500 minutes). A player 
 season is padded toward the parent's role shares. Later games never change an earlier row.
 
 Usage:
-    python -m bil.models.lebron.roles --out data/processed/lebron-roles-v1 \\
+    python -m bil.models.lebron.roles --out data/processed/lebron-roles-v3 \\
         --summary docs/research/lebron-roles-v1.json
 """
 
@@ -69,7 +69,7 @@ from scipy.optimize import linear_sum_assignment  # type: ignore[import-untyped]
 
 from bil.models.lebron.luck import BOX_PINS, _quote, _sha256, _verify
 
-CONTRACT = "lebron-roles-issue-315-v1"
+CONTRACT = "lebron-roles-issue-315-v2"
 SEASONS = tuple(range(2004, 2026))
 PARENT_WINDOW = 3
 # Regular season and playoffs. Shot detail has no play-in (005) games, so box-only play-in rows
@@ -822,6 +822,8 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
             "qualified_minutes": QUALIFIED_MINUTES,
             "asof_floor_minutes": ASOF_FLOOR_MINUTES,
             "pad_minutes": PAD_MINUTES,
+            "z_clip": Z_CLIP,
+            "game_prefixes": list(ROLE_GAME_PREFIXES),
             "k": K,
             "kmeans_restarts": KMEANS_RESTARTS,
             "kmeans_seed_base": KMEANS_SEED,
