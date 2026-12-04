@@ -853,7 +853,7 @@ V2 remains the event source of record.
       - (c) The maintainer may run `scripts/capture_lebron_live.py` locally against the live site, since agents must not fetch `bball-index.com/api/`, which its robots.txt disallows.
 
       Other mirrors whose robots.txt disallows the path, such as `nbarapm.com/load/`, are not captured.
-    - **Terms:** the BBall Index terms text has not been reviewed, because it is client-rendered. The maintainer's direction of 2026-12-03 replaces the earlier requirement to confirm the terms before the first capture. Use stays private and noncommercial, with no redistribution.
+    - **Terms:** nobody has reviewed the BBall Index terms text, because the page is client-rendered. The original decision required that review before any capture. On 2026-12-03 the maintainer instead directed agents to look for LEBRON data in the Internet Archive and other public copies, and offered to run the live-site script locally. The captures rely on that direction. Use stays private and noncommercial, with no redistribution.
     - **Storage:** raw files and per-snapshot receipts go under `data/raw/external/bball-index/{wayback,github,live/<date>}/`. Each capture is a dated snapshot.
     - **Reading before the freeze:** no agent or BIL code reads raw files under `data/raw/external/bball-index/` until #318 commits a freeze record. There is one exception: the capture scripts may parse them to write schema-only outputs (column names or counts, row and season counts, receipts) under `data/interim/bball-index-schema/`. Agents may read those outputs, and the live script's `endpoints.json`, which holds URLs and shapes.
     - **Commits:** nothing from these files is committed except aggregate agreement statistics, attributed to BBall Index.

@@ -240,7 +240,7 @@ Both can be proposed after #318.
   - (c) The live site, `scripts/capture_lebron_live.py`, run only by the maintainer, because robots.txt disallows `/api/`.
 
   Mirrors whose robots.txt disallows the path are not captured.
-- **Terms:** the BBall Index terms text has not been reviewed (client-rendered). The maintainer's direction replaces the earlier requirement to confirm the terms before capture. Use stays private and noncommercial.
+- **Terms:** nobody has reviewed the BBall Index terms text (client-rendered). Instead of that review, the captures rely on the maintainer's 2026-12-03 direction to look for LEBRON data in the Internet Archive and other public copies (ADR-0052). Use stays private and noncommercial.
 - **Storage:**
   - Raw files and per-snapshot receipts go under `data/raw/external/bball-index/{wayback,github,live/<date>}/`, which is gitignored. Each capture is a dated snapshot, because history may be restated.
   - Schema-only outputs go under `data/interim/bball-index-schema/`: column names (only from genuine header rows) or counts, row counts, and season counts restricted to season-like keys.
