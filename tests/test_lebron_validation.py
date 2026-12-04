@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import fields
 from datetime import date
 from pathlib import Path
@@ -122,3 +123,162 @@ def test_team_snapshot_rates_only_known_players() -> None:
 
 def test_untracked_freeze_record_is_not_committed(tmp_path: Path) -> None:
     assert not val._committed(tmp_path / "freeze.json")
+
+
+def test_missing_prior_values_fall_back_to_the_earlier_value() -> None:
+    rows = _rows(3)
+    priors = _priors(rows, ["x"])
+    priors.values["x"] = np.array([np.nan, 2.0])
+    priors.desc_pos = np.array([0], dtype=np.int64)
+    value, known = priors.at(START + 1, 2020, "x")
+    assert value[0] == 0.7 and known[0]  # NaN first-game row: earlier descriptive value
+    value, _ = priors.at(START + 2, 2020, "x")
+    assert value[0] == 2.0
+
+
+def test_zero_prior_arms_use_their_own_lambda() -> None:
+    rows = _rows(2)
+    lambdas = {c: {t: 0.1 for t in rapm.TARGETS} for c in rapm.CONFIGS}
+    zero = {c: {t: 2.5 for t in ("shooter", "team")} for c in rapm.CONFIGS}
+    rater = val.Rater(rows, {}, lambdas, 365.0, zero)
+    by_name = {a.name: a for a in val.arms()}
+    assert rater.lam(by_name["classic_zero_prior"], "shooter") == 2.5
+    assert rater.lam(by_name["classic_A"], "team") == 0.1
+    assert rater.lam(by_name["classic_window_decay"], "team") == 0.1
+
+
+def _write(path: Path, columns: dict[str, list[object]]) -> None:
+    import duckdb
+
+    names = list(columns)
+    values = ", ".join(
+        "(" + ", ".join(repr(columns[n][i]) for n in names) + ")"
+        for i in range(len(columns[names[0]]))
+    )
+    duckdb.sql(
+        f"COPY (SELECT * FROM (VALUES {values}) t({', '.join(names)})) TO '{path}' (FORMAT parquet)"
+    )
+
+
+def test_stability_skips_seasons_without_asof_rows(tmp_path: Path) -> None:
+    cols = ["classic_A_total", "2026_A_total", "classic_N_total", "2026_N_total"]
+    desc: dict[str, list[object]] = {
+        "season_start_year": [],
+        "player_id": [],
+        "poss_off": [],
+        "poss_def": [],
+        **{f'"{c}"': [] for c in cols},
+    }
+    for season in (2004, 2005, 2006):
+        for p in range(1, 6):
+            desc["season_start_year"].append(season)
+            desc["player_id"].append(p)
+            desc["poss_off"].append(1500.0)
+            desc["poss_def"].append(1500.0)
+            for c in cols:
+                desc[f'"{c}"'].append(float(p + season % 2))
+    _write(tmp_path / "descriptive.parquet", desc)
+    for season in (2005, 2006):
+        asof: dict[str, list[object]] = {
+            "season_start_year": [],
+            "player_id": [],
+            "game_date": [],
+            "game_id": [],
+            **{f'"{c}"': [] for c in cols},
+        }
+        for p in range(1, 6):
+            asof["season_start_year"].append(season)
+            asof["player_id"].append(p)
+            asof["game_date"].append(f"{season + 1}-01-01")
+            asof["game_id"].append("g")
+            for c in cols:
+                asof[f'"{c}"'].append(float(p * (1 if season == 2005 else -1)))
+        _write(tmp_path / f"asof-{season}.parquet", asof)
+    out = val.stability(tmp_path)
+    assert list(out) == ["2005->2006"]  # 2004 has no as-of rows
+    assert out["2005->2006"]["descriptive:classic_A_total"] == pytest.approx(1.0)
+    assert out["2005->2006"]["asof_season_end:classic_A_total"] == pytest.approx(-1.0)
+    assert out["2005->2006"]["asof_season_end:players"] == 5
+    assert val.stability(tmp_path, last_season=2005) == {}
+
+
+def test_check_freeze_refuses_any_drift() -> None:
+    ctx = object.__new__(val.Context)
+    ctx.inputs = {"a": "1"}
+    ctx.selection = {"lambdas": {"x": 1}, "half_life": {"half_life_days": 365.0}}
+    frozen = {
+        "version": val.VERSION,
+        "code_sha256": val.dependency_hashes(),
+        "inputs_sha256": {"a": "1"},
+        "selection": {"lambdas": {"x": 1}, "half_life_days": 365.0},
+        "arms": val._arm_table(),
+        "constants": json.loads(json.dumps(val._constants())),
+    }
+    val.check_freeze(frozen, ctx)
+    frozen["constants"]["label_lambda"] = 0.5
+    with pytest.raises(ValueError, match="constants"):
+        val.check_freeze(frozen, ctx)
+
+
+def test_evaluate_period_scores_a_matched_fake_capture() -> None:
+    from bil.models.team_outcomes import BoxIndex, Game
+
+    rows = _rows(6, per_day=20)
+    n = rows.day.size
+    game_id = np.array([f"g{d}-{i // 10}" for d, i in zip(rows.day, range(n), strict=True)])
+    keyed = val.KeyedRows(rows, game_id, np.arange(n, dtype=np.int64), np.zeros(n, dtype=bool))
+    priors = {"main": _priors(rows, ["o", "d"]), "hard": _priors(rows, ["o", "d"])}
+    lambdas = {c: {t: 0.05 for t in rapm.TARGETS} for c in rapm.CONFIGS}
+    rater = val.Rater(
+        rows, priors, lambdas, 365.0, {c: {"shooter": 1.0, "team": 1.0} for c in rapm.CONFIGS}
+    )
+    # Every arm's prior columns resolve to the two synthetic columns.
+    original = val.arms
+
+    def arms() -> list[val.Arm]:
+        out = []
+        for a in original():
+            prior = None if a.prior is None else (a.prior[0], "o", "d")
+            out.append(
+                val.Arm(a.name, a.config, a.window, a.off_target, a.def_target, prior, a.box_only)
+            )
+        return out
+
+    scored = np.flatnonzero(rows.day >= START + 3)
+    games = [
+        Game(f"x{d}", 2020, date.fromordinal(int(d)), False, "H", "A", ("H", "A"), 3.0)
+        for d in np.unique(rows.day[scored])
+    ]
+    k = len(games)
+    capture = {
+        "game_id": game_id[scored],
+        "possession_seq": scored,
+        "y": rows.y["none:asof"][scored],
+        "pred": {
+            c: np.full(scored.size, 100.0) for c in ("ei_daily", "darko_dpm_daily", "darko_box_dpm")
+        },
+        "games": [g.game_id for g in games],
+        "margin": np.full(k, 3.0),
+        "calibrated": {c: (np.full(k, 2.0), np.full(k, 0.55)) for c in val.COMPARATORS},
+    }
+    ctx = val.Context(
+        keyed=keyed,
+        rater=rater,
+        games=games,
+        index=BoxIndex.build({}),
+        pace=100.0,
+        ei_calib={"ei": {"a": 2.0, "b": 1.0, "sigma": 13.0}},
+        inputs={},
+        selection={},
+        rapm_dir=Path("."),
+    )
+    heads = {p: {"a": 2.0, "b": 1.0, "sigma": 13.0} for p in val.PRIMARY}
+    import unittest.mock
+
+    with unittest.mock.patch.object(val, "arms", arms):
+        result = val.evaluate_period(ctx, "outer_gold_2023_25", (2020,), capture, heads)
+    json.dumps(result)
+    assert result["possession"]["possessions"] == scored.size
+    assert set(result["possession"]["ablations"]) == {a.name for a in arms()} - set(val.PRIMARY)
+    assert result["team"]["games"] == k
+    assert "classic_A:own_vs_hca" in result["team"]["contrasts"]
