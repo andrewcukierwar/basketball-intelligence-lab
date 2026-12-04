@@ -141,6 +141,14 @@ Both can be proposed after #318.
     (i), (iii) and (iv) are **Experimental**.
 
 - **`lebron-2026` box prior (Original).** Separate offense and defense ridge models on side-relevant padded features. They are fit against BIL's independent RAPM targets (#28/#30), possession-weighted, using data before 2023-07-01 only. S3 reports WNBA holdout correlations of about 0.75 (offense) and 0.57 (defense). These are context, not targets.
+- **BIL implementation (#316):** see [lebron-box-prior.md](lebron-box-prior.md).
+  - Per-36 inputs are padded per-possession rates times the league's possessions per 36 player-minutes (**Inferred**).
+  - GS% comes from the pilot's opening lineups (**Original**).
+  - Variant (ii) fits X per archetype by S7's rest-of-season criterion on the parent's ended seasons. With mixed membership, X = Σ p_k X_k (**Original**).
+  - The `lebron-2026` ridge inputs are:
+    - offense: points, 2PA, 3PA, FTA, AST, TOV, TRB, the three shooting percentages and GS%²
+    - defense: STL, BLK, TRB, PF and GS%²
+  - Its penalty is chosen on DARKO M9.4's 2021–23 folds. Its dated parents are the latest extended-reference origin closing season *s*−1 or earlier, so seasons before 2006–07 have no `lebron-2026` prior.
 
 ### 3.3 Offensive roles
 
