@@ -14,11 +14,13 @@ from bil.models.rapm.multiseason import build_matrix
 START = date(2020, 10, 20).toordinal()
 
 
-def _rows(n_days: int, per_day: int = 40, seed: int = 0) -> rapm.Rows:
+def _rows(
+    n_days: int, per_day: int = 40, seed: int = 0, start: int = START, season: int = 2020
+) -> rapm.Rows:
     """Random lineups of ten from a pool of twelve players."""
     rng = np.random.default_rng(seed)
     n = n_days * per_day
-    day = np.repeat(np.arange(START, START + n_days), per_day).astype(np.int64)
+    day = np.repeat(np.arange(start, start + n_days), per_day).astype(np.int64)
     # Draw row by row, so a longer history extends a shorter one with identical earlier rows.
     draws = np.empty((n, 10), dtype=np.int64)
     noise = np.empty(n)
@@ -32,9 +34,8 @@ def _rows(n_days: int, per_day: int = 40, seed: int = 0) -> rapm.Rows:
     points = 100.0 + mean + noise
     y = {f"{t}:{c}": points.copy() for t in rapm.TARGETS for c in ("season", "asof")}
     return rapm.Rows(
-        season=np.full(n, 2020, dtype=np.int64),
+        season=np.full(n, season, dtype=np.int64),
         day=day,
-        game=(np.arange(n) // 10).astype(np.int64),
         y=y,
         design=build_matrix(offense, defense),
     )
@@ -76,26 +77,63 @@ def test_decay_window_is_strictly_before_the_cutoff() -> None:
     assert rows.day[index].min() >= late - rapm.WINDOW_DAYS
 
 
-def test_folds_keep_games_whole() -> None:
-    rows = _rows(3)
-    index = np.arange(len(rows.day), dtype=np.int64)
-    folds = rapm._folds(rows, index)
-    for g in np.unique(rows.game):
-        assert np.unique(folds[rows.game == g]).size == 1
-    assert set(folds.tolist()) == set(range(rapm.FOLDS))
+def _concat(first: rapm.Rows, second: rapm.Rows) -> rapm.Rows:
+    both = [first, second]
+    offense, defense = [], []
+    for r in both:
+        cols = r.design.players.indices.reshape(-1, 10)
+        ids = np.array(r.design.player_ids)
+        offense.append(ids[cols[:, :5]])
+        defense.append(ids[cols[:, 5:] - r.design.size])
+    return rapm.Rows(
+        season=np.concatenate([r.season for r in both]),
+        day=np.concatenate([r.day for r in both]),
+        y={k: np.concatenate([r.y[k] for r in both]) for k in first.y},
+        design=build_matrix(np.concatenate(offense), np.concatenate(defense)),
+    )
 
 
-def _priors(rows: rapm.Rows, last_day: int) -> rapm.PriorTable:
+def test_forecast_sets_hold_out_whole_dates_before_dev_end() -> None:
+    start = date(2022, 10, 18).toordinal()
+    rows = _rows(260, per_day=4, start=start, season=2022)
+    end = rapm.DEV_END.toordinal()
+    sets = rapm.forecast_sets(rows, [2022])
+    assert sets
+    for _, cutoff, hold in sets:
+        days = rows.day[hold]
+        assert days.min() >= cutoff and days.max() < min(cutoff + rapm.FORECAST_DAYS, end)
+        # Whole dates: every row of a held-out date is held out.
+        assert hold.size == int(np.isin(rows.day, np.unique(days)).sum())
+    assert max(rows.day) >= end  # the synthetic season runs past DEV_END
+
+
+def test_selection_ignores_rows_appended_after_development() -> None:
+    start = date(2022, 10, 18).toordinal()
+    dev = _rows(150, per_day=6, start=start, season=2022)
+    later = _rows(30, per_day=6, seed=1, start=date(2023, 10, 24).toordinal(), season=2023)
+    priors = _priors(dev, start + 149, season=2022, start=start)
+    first = rapm.select_lambda(dev, priors, "classic", [2022])
+    second = rapm.select_lambda(_concat(dev, later), priors, "classic", [2022])
+    assert first["possessions"] > 0
+    for target in rapm.TARGETS:
+        assert first[target]["lambda"] == second[target]["lambda"]
+        for lam, mse in first[target]["mse"].items():
+            assert second[target]["mse"][lam] == pytest.approx(mse, rel=1e-9)
+
+
+def _priors(
+    rows: rapm.Rows, last_day: int, season: int = 2020, start: int = START
+) -> rapm.PriorTable:
     table = object.__new__(rapm.PriorTable)
     ids = np.array(rows.design.player_ids, dtype=np.int64)
     table.desc = {
-        "season_start_year": np.full(ids.size, 2019, dtype=np.int64),
+        "season_start_year": np.full(ids.size, season - 1, dtype=np.int64),
         "player_id": ids,
         **{f"{c}_ii_{s}": np.full(ids.size, 0.5) for c in rapm.CONFIGS for s in ("off", "def")},
     }
-    days = np.arange(START, last_day + 1)
+    days = np.arange(start, last_day + 1)
     asof: dict[str, Any] = {
-        "season_start_year": np.full(days.size * ids.size, 2020, dtype=np.int64),
+        "season_start_year": np.full(days.size * ids.size, season, dtype=np.int64),
         "player_id": np.tile(ids, days.size),
         "game_id": np.repeat([f"g{d}" for d in days], ids.size),
         "game_date": np.repeat((days - date(1970, 1, 1).toordinal()), ids.size).astype(
@@ -105,7 +143,7 @@ def _priors(rows: rapm.Rows, last_day: int) -> rapm.PriorTable:
     for c in rapm.CONFIGS:
         for s in ("off", "def"):
             asof[f"{c}_ii_{s}"] = np.tile(np.linspace(-1, 1, ids.size), days.size) + 0.01 * (
-                np.repeat(days - START, ids.size)
+                np.repeat(days - start, ids.size)
             )
     table.asof = asof
     return table
@@ -150,3 +188,15 @@ def test_monthly_cutoffs_stay_inside_development() -> None:
     assert cutoffs and all(date.fromordinal(c).day == 1 for c in cutoffs)
     assert min(cutoffs) > START + 14
     assert max(cutoffs) < min(int(rows.day.max()), rapm.DEV_END.toordinal())
+
+
+def test_descriptive_sides_are_centered_on_season_possessions() -> None:
+    rows = _rows(20)
+    lambdas = {c: {t: 0.01 for t in rapm.TARGETS} for c in rapm.CONFIGS}
+    out = rapm.descriptive(rows, _priors(rows, START + 19), lambdas, 365.0)
+    weight = {s: np.asarray(out[f"poss_{s}"]) for s in ("off", "def")}
+    for config in rapm.CONFIGS:
+        for var in rapm.VARIANTS:
+            for side in ("off", "def"):
+                values = np.asarray(out[f"{config}_{var}_{side}"])
+                assert float((values * weight[side]).sum()) == pytest.approx(0.0, abs=1e-6)

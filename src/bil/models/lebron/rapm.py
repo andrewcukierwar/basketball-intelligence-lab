@@ -4,8 +4,9 @@
 possession row is S8's stint row weighted by its possessions). Target 100·points; +1 columns
 for the five offensive players, −1 for the five defenders, and an intercept, so a positive D
 coefficient is good defense. The penalty is α = λ·n/2 with n the (weighted) number of rows.
-S8's stints average about seven possessions, so a possession-row λ corresponds to roughly
-seven times S8's stint λ (**Inferred** conversion); λ is chosen by cross-validation anyway.
+S8's stints average about seven possessions and the loss is possession-weighted, so equal
+penalties need λ_stint·n_stints = λ_row·n_rows: a stint λ is about seven times a possession-row
+λ (**Inferred** conversion). λ is selected on data anyway.
 
 **Shrink to prior (S1/S3 Documented, residual form Inferred).** Fit the ridge on
 y − (Σ_off O_prior − Σ_def D_prior), then add the #316 box prior back.
@@ -17,14 +18,17 @@ defense-rule (team) target, two fits. B shooter, C shooter-padded, N unadjusted:
 old with weight 0.5^(age / half-life).
 
 **Selection, before 2023-07-01 only.**
-- λ per configuration and target: game-grouped 5-fold cross-validation, on single-season fits
-  (classic) or on 10-season windows holding out games of the window's last season (2026, at a
-  provisional 365-day half-life). Development seasons end by 2022–23.
-- Half-life (2026): forecasts of held-out possessions in the 30 days after monthly cutoffs in
-  2018–19 to 2022–23, with variant A ratings and the window's league mean.
+- Both use forward-chaining forecasts: fit on rows before each monthly cutoff with pre-game
+  #316 as-of priors, and score the possessions in the next 30 days (whole dates, hence whole
+  games, held out; nothing on or after 2023-07-01). Held-out games never inform the prior.
+- λ per configuration and target, scored on that target's as-of points: classic on single
+  seasons 2005–06 to 2022–23; 2026 on decay windows at a provisional 365-day half-life, with
+  cutoffs in 2018–19 to 2022–23.
+- Half-life (2026): unadjusted possessions after the same 2018–23 cutoffs, variant A ratings
+  and the window's league mean, with the λ selected above.
 
-**Scale.** Each side is centered to a mean of 0 weighted by the window's (decayed) on-court
-possessions; LEBRON = O + D. −2.7 is S1's replacement level (Documented; not re-derived).
+**Scale.** Each side is centered to a mean of 0: descriptive ratings over the season's own
+possessions, as-of ratings over the fit window's (decayed) on-court possessions; LEBRON = O + D. −2.7 is S1's replacement level (Documented; not re-derived).
 
 **Clocks.**
 - Descriptive: season-long rows and the descriptive box prior (classic: that season; 2026:
@@ -37,7 +41,7 @@ possessions; LEBRON = O + D. −2.7 is S1's replacement level (Documented; not r
 No LEBRON value or EPM output is read or fit.
 
 Usage:
-    python -m bil.models.lebron.rapm --out data/processed/lebron-rapm-v1 \\
+    python -m bil.models.lebron.rapm --out data/processed/lebron-rapm-v2 \\
         --summary docs/research/lebron-rapm-v1.json
 """
 
@@ -45,6 +49,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -88,7 +93,6 @@ LAMBDAS = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5)
 HALF_LIVES = (180.0, 365.0, 730.0, 1460.0)
 PROVISIONAL_HALF_LIFE = 365.0
 WINDOW_DAYS = 3650
-FOLDS = 5
 DEV_END = date(2023, 7, 1)
 FORECAST_DAYS = 30
 HALF_LIFE_SEASONS = (2018, 2019, 2020, 2021, 2022)
@@ -102,7 +106,6 @@ REPLACEMENT = -2.7
 class Rows:
     season: IntArray
     day: IntArray  # date ordinal
-    game: IntArray  # global game index, for grouped folds
     y: dict[str, FloatArray]  # "<target>:<clock>" -> 100·points
     design: Design
 
@@ -142,7 +145,6 @@ def load_rows(data_root: Path, digests: dict[str, str]) -> Rows:
     data = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
     order = np.lexsort((data["game_id"].astype(str), data["game_date"].astype("datetime64[D]")))
     data = {k: v[order] for k, v in data.items()}
-    _, game = np.unique(data["game_id"].astype(str), return_inverse=True)
     day = data["game_date"].astype("datetime64[D]").astype(np.int64) + date(1970, 1, 1).toordinal()
     offense = np.column_stack([data[f"o{i}"] for i in range(1, 6)]).astype(np.int64)
     defense = np.column_stack([data[f"d{i}"] for i in range(1, 6)]).astype(np.int64)
@@ -153,7 +155,6 @@ def load_rows(data_root: Path, digests: dict[str, str]) -> Rows:
     return Rows(
         season=data["season_start_year"].astype(np.int64),
         day=day.astype(np.int64),
-        game=game.astype(np.int64),
         y=y,
         design=build_matrix(offense, defense),
     )
@@ -288,62 +289,8 @@ def prior_vectors(
 # --- Selection --------------------------------------------------------------------------------
 
 
-def _folds(rows: Rows, index: IntArray) -> IntArray:
-    return np.asarray(rows.game[index] % FOLDS, dtype=np.int64)
-
-
-def cv_classic(rows: Rows, priors: PriorTable, dev_seasons: Sequence[int]) -> dict[str, Any]:
-    """Game-grouped 5-fold CV of single-season fits: λ per target (season clock)."""
-    design = rows.design
-    out: dict[str, Any] = {}
-    for target in TARGETS:
-        key = f"{target}:season"
-        mse = {lam: [0.0, 0.0] for lam in LAMBDAS}
-        for season in dev_seasons:
-            index = season_window(rows, season)
-            po, pd = prior_vectors(design, priors.descriptive(season, "classic"))
-            folds = _folds(rows, index)
-            for f in range(FOLDS):
-                train, test = index[folds != f], index[folds == f]
-                for lam in LAMBDAS:
-                    fit = fit_window(rows, train, np.ones(train.size), key, po, pd, lam)
-                    pred = predict_rows(rows, test, fit.offense, fit.defense, fit.intercept)
-                    mse[lam][0] += float(((rows.y[key][test] - pred) ** 2).sum())
-                    mse[lam][1] += test.size
-        scores = {f"{lam:g}": round(v[0] / v[1], 3) for lam, v in mse.items()}
-        out[target] = {"mse": scores, "lambda": min(LAMBDAS, key=lambda lam: mse[lam][0])}
-    return out
-
-
 def _end_ordinal(rows: Rows, season: int) -> int:
     return int(rows.day[rows.season == season].max()) + 1
-
-
-def cv_2026(rows: Rows, priors: PriorTable, dev_seasons: Sequence[int]) -> dict[str, Any]:
-    """λ per target on 10-season windows, holding out games of each window's last season."""
-    design = rows.design
-    out: dict[str, Any] = {}
-    for target in TARGETS:
-        key = f"{target}:season"
-        mse = {lam: [0.0, 0.0] for lam in LAMBDAS}
-        for season in dev_seasons:
-            index, weights = decay(rows, _end_ordinal(rows, season), PROVISIONAL_HALF_LIFE)
-            table = priors.latest_descriptive(season, "2026")
-            table.update(priors.descriptive(season, "2026"))
-            po, pd = prior_vectors(design, table)
-            last = rows.season[index] == season
-            folds = np.where(last, _folds(rows, index), -1)
-            for f in range(FOLDS):
-                keep = folds != f
-                test = index[folds == f]
-                for lam in LAMBDAS:
-                    fit = fit_window(rows, index[keep], weights[keep], key, po, pd, lam)
-                    pred = predict_rows(rows, test, fit.offense, fit.defense, fit.intercept)
-                    mse[lam][0] += float(((rows.y[key][test] - pred) ** 2).sum())
-                    mse[lam][1] += test.size
-        scores = {f"{lam:g}": round(v[0] / v[1], 3) for lam, v in mse.items()}
-        out[target] = {"mse": scores, "lambda": min(LAMBDAS, key=lambda lam: mse[lam][0])}
-    return out
 
 
 def _monthly_cutoffs(rows: Rows, season: int) -> list[int]:
@@ -396,6 +343,57 @@ class AsofPriors:
         return off, dfn
 
 
+def forecast_sets(rows: Rows, seasons: Sequence[int]) -> list[tuple[int, int, IntArray]]:
+    """(season, cutoff, held-out rows): the season's rows in the 30 days from each monthly
+    cutoff, all before ``DEV_END``. Whole dates, hence whole games, are held out."""
+    out = []
+    end = DEV_END.toordinal()
+    for season in seasons:
+        for cutoff in _monthly_cutoffs(rows, season):
+            hold = np.flatnonzero(
+                (rows.season == season)
+                & (rows.day >= cutoff)
+                & (rows.day < min(cutoff + FORECAST_DAYS, end))
+            ).astype(np.int64)
+            if hold.size:
+                out.append((season, cutoff, hold))
+    return out
+
+
+def select_lambda(
+    rows: Rows, priors: PriorTable, config: str, seasons: Sequence[int]
+) -> dict[str, Any]:
+    """λ per target by forward-chaining forecasts: fit on rows before each monthly cutoff with
+    pre-game as-of priors, score the target's as-of points over the next 30 days."""
+    design = rows.design
+    tracker = AsofPriors(priors, design, config)
+    sse = {t: {lam: 0.0 for lam in LAMBDAS} for t in TARGETS}
+    count = 0
+    for season, cutoff, hold in forecast_sets(rows, seasons):
+        po, pd = tracker.at(cutoff, season)
+        if config == "classic":
+            index = season_window(rows, season, cutoff)
+            weights = np.ones(index.size)
+        else:
+            index, weights = decay(rows, cutoff, PROVISIONAL_HALF_LIFE)
+        if index.size == 0:
+            continue
+        count += hold.size
+        for target in TARGETS:
+            key = f"{target}:asof"
+            for lam in LAMBDAS:
+                fit = fit_window(rows, index, weights, key, po, pd, lam)
+                pred = predict_rows(rows, hold, fit.offense, fit.defense, fit.intercept)
+                sse[target][lam] += float(((rows.y[key][hold] - pred) ** 2).sum())
+    out: dict[str, Any] = {"possessions": count, "seasons": list(seasons)}
+    for target, by_lam in sse.items():
+        out[target] = {
+            "mse": {f"{lam:g}": round(v / count, 3) for lam, v in by_lam.items()},
+            "lambda": min(LAMBDAS, key=lambda lam: by_lam[lam]),
+        }
+    return out
+
+
 def select_half_life(
     rows: Rows, priors: PriorTable, lambdas: Mapping[str, float]
 ) -> dict[str, Any]:
@@ -405,26 +403,20 @@ def select_half_life(
     off_t, def_t = VARIANTS["A"]
     sse = {h: 0.0 for h in HALF_LIVES}
     prior_sse, count = 0.0, 0
-    for season in HALF_LIFE_SEASONS:
-        for cutoff in _monthly_cutoffs(rows, season):
-            hold = np.flatnonzero(
-                (rows.day >= cutoff) & (rows.day < cutoff + FORECAST_DAYS) & (rows.season == season)
-            ).astype(np.int64)
-            if hold.size == 0:
-                continue
-            po, pd = asof.at(cutoff - 1, season)
-            truth = rows.y["none:asof"][hold]
-            for h in HALF_LIVES:
-                index, weights = decay(rows, cutoff, h)
-                fo = fit_window(rows, index, weights, f"{off_t}:asof", po, pd, lambdas[off_t])
-                fd = fit_window(rows, index, weights, f"{def_t}:asof", po, pd, lambdas[def_t])
-                o, d = centered(fo.offense, fo.off_weight), centered(fd.defense, fd.def_weight)
-                level = float(np.average(rows.y["none:asof"][index], weights=weights))
-                sse[h] += float(((truth - predict_rows(rows, hold, o, d, level)) ** 2).sum())
-            index, weights = decay(rows, cutoff, HALF_LIVES[0])
+    for season, cutoff, hold in forecast_sets(rows, HALF_LIFE_SEASONS):
+        po, pd = asof.at(cutoff, season)
+        truth = rows.y["none:asof"][hold]
+        for h in HALF_LIVES:
+            index, weights = decay(rows, cutoff, h)
+            fo = fit_window(rows, index, weights, f"{off_t}:asof", po, pd, lambdas[off_t])
+            fd = fit_window(rows, index, weights, f"{def_t}:asof", po, pd, lambdas[def_t])
+            o, d = centered(fo.offense, fo.off_weight), centered(fd.defense, fd.def_weight)
             level = float(np.average(rows.y["none:asof"][index], weights=weights))
-            prior_sse += float(((truth - predict_rows(rows, hold, po, pd, level)) ** 2).sum())
-            count += hold.size
+            sse[h] += float(((truth - predict_rows(rows, hold, o, d, level)) ** 2).sum())
+        index, weights = decay(rows, cutoff, HALF_LIVES[0])
+        level = float(np.average(rows.y["none:asof"][index], weights=weights))
+        prior_sse += float(((truth - predict_rows(rows, hold, po, pd, level)) ** 2).sum())
+        count += hold.size
     mse = {f"{h:g}": round(v / count, 4) for h, v in sse.items()}
     best = min(HALF_LIVES, key=lambda h: sse[h])
     return {
@@ -469,8 +461,9 @@ def descriptive(
             counts = np.asarray(design.on_court[own].sum(axis=0), dtype=np.float64).ravel()
             weight["off"], weight["def"] = counts[: design.size], counts[design.size :]
             for var, (ot, dt) in VARIANTS.items():
-                o = centered(cache[ot].offense, cache[ot].off_weight)
-                d = centered(cache[dt].defense, cache[dt].def_weight)
+                # Spec §3.5: mean 0 per side over the season's own possessions.
+                o = centered(cache[ot].offense, weight["off"])
+                d = centered(cache[dt].defense, weight["def"])
                 fits[f"{config}_{var}"] = (o, d)
             fits[f"{config}_prior"] = (po, pd)
         played = (weight["off"] + weight["def"]) > 0
@@ -559,6 +552,11 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     staging.mkdir(parents=True, exist_ok=True)  # an interrupted build resumes per season
+    code = _sha256(Path(__file__))
+    stamp = staging / "code_sha256"
+    if stamp.exists() and stamp.read_text() != code:
+        raise RuntimeError(f"{staging} was started by different code; remove it to rebuild")
+    stamp.write_text(code)
     digests: dict[str, str] = {}
     rows = load_rows(data_root, digests)
     priors = PriorTable(data_root, digests)
@@ -568,32 +566,37 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
     if selection_path.exists():
         selection = json.loads(selection_path.read_text())
     else:
-        classic = cv_classic(rows, priors, dev)
-        modern = cv_2026(rows, priors, [s for s in dev if s >= 2018])
+        # Classic: every development season with as-of priors (2004-05 has none).
+        classic = select_lambda(rows, priors, "classic", dev[1:])
+        modern = select_lambda(rows, priors, "2026", HALF_LIFE_SEASONS)
         lambdas = {
             "classic": {t: classic[t]["lambda"] for t in TARGETS},
             "2026": {t: modern[t]["lambda"] for t in TARGETS},
         }
         half = select_half_life(rows, priors, lambdas["2026"])
         selection = {
-            "cv_classic": classic,
-            "cv_2026": modern,
+            "lambda_classic": classic,
+            "lambda_2026": modern,
             "lambdas": lambdas,
             "half_life": half,
         }
-        selection_path.write_text(json.dumps(selection, indent=2, sort_keys=True) + "\n")
+        scratch_json = selection_path.with_suffix(".tmp")
+        scratch_json.write_text(json.dumps(selection, indent=2, sort_keys=True) + "\n")
+        scratch_json.rename(selection_path)
     lambdas = selection["lambdas"]
     half_life = float(selection["half_life"]["half_life_days"])
     db = duckdb.connect()
     desc_path = staging / "descriptive.parquet"
     if not desc_path.exists():
+        scratch = desc_path.with_suffix(".tmp")
         roles._write_parquet(
             db,
             _arrays(descriptive(rows, priors, lambdas, half_life)),
-            desc_path,
+            scratch,
             "season_start_year, player_id",
             staging,
         )
+        scratch.rename(desc_path)
     asof_paths = []
     for season in seasons:
         if season == seasons[0]:
@@ -613,13 +616,12 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
         asof_paths.append(path)
     manifest = {
         "contract": CONTRACT,
-        "code_sha256": _sha256(Path(__file__)),
+        "code_sha256": code,
         "constants": {
             "lambdas_grid": list(LAMBDAS),
             "half_lives_grid": list(HALF_LIVES),
             "provisional_half_life": PROVISIONAL_HALF_LIFE,
             "window_days": WINDOW_DAYS,
-            "folds": FOLDS,
             "dev_end": DEV_END.isoformat(),
             "forecast_days": FORECAST_DAYS,
             "half_life_seasons": list(HALF_LIFE_SEASONS),
@@ -631,12 +633,19 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
         "inputs_sha256": dict(sorted(digests.items())),
         "outputs_sha256": {p.name: _sha256(p) for p in (desc_path, selection_path, *asof_paths)},
     }
+    stamp.unlink()
     (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     staging.rename(out)
     return manifest
 
 
 # --- Summary ----------------------------------------------------------------------------------
+
+
+def _round(value: Any, digits: int) -> float | None:
+    if value is None or not math.isfinite(value):
+        return None
+    return round(float(value), digits)
 
 
 def summarize(build: Path) -> dict[str, Any]:
@@ -668,18 +677,18 @@ def summarize(build: Path) -> dict[str, Any]:
             assert row is not None
             entry[config] = {
                 "qualified": row[0],
-                "sd_off": round(row[1], 3),
-                "sd_def": round(row[2], 3),
-                "r_final_prior": round(row[3], 4),
-                "r_A_N": round(row[4], 4),
-                "r_A_B_off": round(row[5], 4),
-                "mean_abs_final_minus_prior": round(row[6], 3),
+                "rms_off": _round(row[1], 3),
+                "rms_def": _round(row[2], 3),
+                "r_final_prior": _round(row[3], 4),
+                "r_A_N": _round(row[4], 4),
+                "r_A_B_off": _round(row[5], 4),
+                "mean_abs_final_minus_prior": _round(row[6], 3),
             }
         r = db.execute(
             f'SELECT corr(classic_A_total, "2026_A_total") FROM {desc} '
             f"WHERE season_start_year = {season} AND poss_off + poss_def >= 2000"
         ).fetchone()
-        entry["r_classic_2026"] = None if r is None or r[0] is None else round(r[0], 4)
+        entry["r_classic_2026"] = None if r is None else _round(r[0], 4)
         seasons[roles._label(season)] = entry
     count = db.execute(f"SELECT count(*), count(DISTINCT game_date) FROM {asof}").fetchone()
     last = db.execute(
@@ -713,7 +722,7 @@ def summarize(build: Path) -> dict[str, Any]:
         "seasons": seasons,
         "asof_rows": count[0] if count else 0,
         "asof_dates": count[1] if count else 0,
-        "asof_last_vs_descriptive_r": None if last is None else [round(v, 4) for v in last],
+        "asof_last_vs_descriptive_r": None if last is None else [_round(v, 4) for v in last],
         "face_validity": faces,
     }
 
