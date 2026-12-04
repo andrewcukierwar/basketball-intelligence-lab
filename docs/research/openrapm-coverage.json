@@ -1,0 +1,198 @@
+{
+  "upstream_revision": "06f3845590f87897cc3d2535ccaf6880ec9bfc4d",
+  "development_end": "2023-07-01",
+  "outer_end": "2026-07-01",
+  "method": "Upper bound from both game and model-stream receipt clocks; no outcomes read",
+  "seasons": {
+    "2004-05": {
+      "model_rows": 203465,
+      "games": 1286,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:36:11.278908-05:00",
+      "latest_model_receipt": "2026-11-23 18:36:12.359825-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2005-06": {
+      "model_rows": 205754,
+      "games": 1308,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:36:23.405462-05:00",
+      "latest_model_receipt": "2026-11-23 18:36:23.405462-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2006-07": {
+      "model_rows": 204981,
+      "games": 1287,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:36:33.422919-05:00",
+      "latest_model_receipt": "2026-11-23 18:36:33.422919-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2007-08": {
+      "model_rows": 209831,
+      "games": 1300,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:36:44.459643-05:00",
+      "latest_model_receipt": "2026-11-23 18:36:44.459643-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2008-09": {
+      "model_rows": 209819,
+      "games": 1305,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:36:54.690835-05:00",
+      "latest_model_receipt": "2026-11-23 18:36:54.690835-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2009-10": {
+      "model_rows": 211229,
+      "games": 1302,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:37:04.995308-05:00",
+      "latest_model_receipt": "2026-11-23 18:37:05.189682-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2010-11": {
+      "model_rows": 208010,
+      "games": 1297,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:37:16.557168-05:00",
+      "latest_model_receipt": "2026-11-23 18:37:16.557168-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2012-13": {
+      "model_rows": 206729,
+      "games": 1285,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:37:34.914348-05:00",
+      "latest_model_receipt": "2026-11-23 18:37:34.914348-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2014-15": {
+      "model_rows": 211890,
+      "games": 1296,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:37:57.871648-05:00",
+      "latest_model_receipt": "2026-11-23 18:37:57.871648-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2015-16": {
+      "model_rows": 215087,
+      "games": 1293,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:38:10.982660-05:00",
+      "latest_model_receipt": "2026-11-23 18:38:10.982660-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2016-17": {
+      "model_rows": 215884,
+      "games": 1288,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:38:30.311824-05:00",
+      "latest_model_receipt": "2026-11-23 18:38:30.311824-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2018-19": {
+      "model_rows": 223686,
+      "games": 1286,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:39:07.752230-05:00",
+      "latest_model_receipt": "2026-11-23 18:39:07.752230-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2019-20": {
+      "model_rows": 195128,
+      "games": 1123,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:39:24.144886-05:00",
+      "latest_model_receipt": "2026-11-23 18:39:24.144886-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2020-21": {
+      "model_rows": 200256,
+      "games": 1157,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:39:44.112567-05:00",
+      "latest_model_receipt": "2026-11-23 18:39:44.112567-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2021-22": {
+      "model_rows": 223043,
+      "games": 1306,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:40:06.581407-05:00",
+      "latest_model_receipt": "2026-11-23 18:40:06.581407-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2022-23": {
+      "model_rows": 224039,
+      "games": 1292,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 13:04:04.634961-05:00",
+      "latest_model_receipt": "2026-11-23 13:04:04.634961-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2023-24": {
+      "model_rows": 223264,
+      "games": 1299,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:40:36.839017-05:00",
+      "latest_model_receipt": "2026-11-23 18:40:36.839017-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2024-25": {
+      "model_rows": 221940,
+      "games": 1289,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-23 18:41:01.764284-05:00",
+      "latest_model_receipt": "2026-11-23 18:41:01.764284-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    },
+    "2025-26": {
+      "model_rows": 223996,
+      "games": 1305,
+      "unknown_receipts": 0,
+      "earliest_model_receipt": "2026-11-28 12:08:30.059649-05:00",
+      "latest_model_receipt": "2026-11-28 12:08:30.059649-05:00",
+      "eligible_before_development_end": 0,
+      "eligible_before_outer_end": 0,
+      "eligible_next_calendar_day": 0
+    }
+  }
+}
