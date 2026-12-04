@@ -20,7 +20,7 @@ import numpy as np
 from bil.data.pilot_inputs import archive_rows, nba_game_id
 from bil.data.v3_shot_mapping import shot_distance
 from bil.features.box import FEATURE_CODES, FEATURES, Appearance
-from bil.models.availability_minutes import RosterAt
+from bil.models.availability_minutes import EASTERN, RosterAt
 from bil.models.darko.dpm import FloatArray, KalmanSkillTracker, _fit_ridge
 from bil.models.darko.validation import SKILLS_BENCH, _load_all_logs_and_games, _load_kalman_params
 from bil.models.expected_impact_outer import ADDENDUM, parse_config
@@ -67,7 +67,7 @@ def pregame_roles(
         last = earlier[-(HISTORY_GAMES - len(last)) :] + last
     boxes = [index.minutes[gid, team] for _, gid in last]
     if roster is not None:
-        if roster.origin.date() != day or team not in roster.teams:
+        if roster.origin.astimezone(EASTERN).date() != day or team not in roster.teams:
             raise ValueError("pregame roster must cover this day and team")
         players = {p for p, member in roster.members.items() if member.team_id == team}
     else:
