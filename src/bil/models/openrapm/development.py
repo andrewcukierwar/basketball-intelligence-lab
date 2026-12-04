@@ -181,12 +181,28 @@ def _body(raw: Path, season: int) -> Any:
         )
 
 
+def _starting_lineups(loaded: SeasonLoad, processed: Path) -> list[tuple[Any, ...]]:
+    pilot = processed / loaded.pin.label / loaded.pin.pilot_build
+    stints_path = _pinned_table(pilot, loaded.pin.pilot_manifest_sha256, "stint.parquet")
+    lineups_path = _pinned_table(pilot, loaded.pin.pilot_manifest_sha256, "lineup.parquet")
+    with duckdb.connect() as db:
+        return db.execute(
+            """SELECT s.game_id, s.stream_revision, l.team_id, l.player_ids
+            FROM read_parquet(?) s JOIN read_parquet(?) l
+              ON s.game_id=l.game_id AND s.stream_revision=l.stream_revision
+              AND l.lineup_id IN (s.home_lineup_id,s.away_lineup_id)
+            WHERE s.period=1 AND s.start_elapsed_ms=0 AND s.stint_seq=1""",
+            [str(stints_path), str(lineups_path)],
+        ).fetchall()
+
+
 def _roles(
     loaded: SeasonLoad,
     boxes: list[Appearance],
     prefix_games: set[str],
     processed: Path,
     pd: ModuleType,
+    starting_lineups: list[tuple[Any, ...]] | None = None,
 ) -> Any:
     data = loaded.data
     keep = np.isin(data["game_id"], list(prefix_games))
@@ -214,18 +230,7 @@ def _roles(
     share = (
         by_team.groupby("player_id").poss.sum() / by_team.groupby("player_id").team_total.mean()
     ).clip(upper=0.9)
-    pilot = processed / loaded.pin.label / loaded.pin.pilot_build
-    stints_path = _pinned_table(pilot, loaded.pin.pilot_manifest_sha256, "stint.parquet")
-    lineups_path = _pinned_table(pilot, loaded.pin.pilot_manifest_sha256, "lineup.parquet")
-    with duckdb.connect() as db:
-        lineups = db.execute(
-            """SELECT s.game_id, s.stream_revision, l.team_id, l.player_ids
-            FROM read_parquet(?) s JOIN read_parquet(?) l
-              ON s.game_id=l.game_id AND s.stream_revision=l.stream_revision
-              AND l.lineup_id IN (s.home_lineup_id,s.away_lineup_id)
-            WHERE s.period=1 AND s.start_elapsed_ms=0 AND s.stint_seq=1""",
-            [str(stints_path), str(lineups_path)],
-        ).fetchall()
+    lineups = _starting_lineups(loaded, processed) if starting_lineups is None else starting_lineups
     revisions = dict(zip(data["game_id"][keep], data["stream_revision"][keep], strict=True))
     starting = {
         (gid, str(team)): frozenset(ids)
@@ -261,14 +266,17 @@ def _panel(
     processed: Path,
     share: float,
     mods: dict[str, ModuleType],
+    *,
+    starting_lineups: list[tuple[Any, ...]] | None = None,
+    roster: Any = None,
 ) -> dict[str, Any]:
     f, b = mods["features"], mods["box_rates"]
     rates = b.box_rates(
         rated, pad_target="poss_conditional", pad_k_around="target", pad_bin_target="league"
     )
     pd = mods["pandas"]
-    roles = _roles(loaded, boxes, prefix, processed, pd)
-    body = _body(raw, loaded.season + 1)
+    roles = _roles(loaded, boxes, prefix, processed, pd, starting_lineups)
+    body = _body(raw, loaded.season + 1) if roster is None else roster
     body = body.reindex(roles.index).fillna(body.median())
     panel = {}
     for side in ("O", "D"):

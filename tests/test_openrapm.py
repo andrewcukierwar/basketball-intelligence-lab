@@ -170,3 +170,41 @@ def test_shrink_equations_remove_fold_specific_team_game_controls() -> None:
         gram += g
         rhs += b
     np.testing.assert_allclose(np.linalg.solve(gram, rhs), expected, atol=1e-10)
+
+
+def test_played_date_cutoff_excludes_entire_same_day() -> None:
+    from bil.models.openrapm.reference import played_before
+
+    dates = np.array(["2023-01-01", "2023-01-02", "2023-01-02", "2023-01-03"])
+    assert played_before(dates, date(2023, 1, 2)).tolist() == [True, False, False, False]
+
+
+def test_adjusted_shot_pools_ignore_held_games_and_leave_the_scored_game_out() -> None:
+    from bil.models.openrapm.targets import ShotTargets
+
+    targets = ShotTargets.__new__(ShotTargets)
+    targets.points = np.ones(4)
+    targets.games = np.array([0, 1, 0, 1])
+    targets.game_ids = np.array(["a", "b"])
+    targets.event_game = np.array([0, 1, 0, 1])
+    targets.shooter = np.zeros(4, dtype=int)
+    targets.shooter_game = targets.event_game
+    targets.n_shooter_games = 2
+    targets.n_shooters = 1
+    targets.cls = np.array(["ft", "ft", "fg3", "fg3"])
+    targets.made = np.array([1, 0, 0, 1])
+    targets.row = np.arange(4)
+    targets.late = np.array([False, False, True, False])
+    targets.half = np.array([0, 1])
+
+    def padding(made, attempts, *, min_att, fallback_rate):
+        return 0.6, 10
+
+    first = targets.for_games({"a"}, np.ones(4), padding)
+    assert first.offense[0] == pytest.approx(0.6)
+    assert first.offense[2] == 1
+    assert first.defense[[0, 2]].sum() == 2
+    targets.made[[1, 3]] = 1 - targets.made[[1, 3]]
+    second = targets.for_games({"a"}, np.ones(4), padding)
+    np.testing.assert_array_equal(first.offense, second.offense)
+    np.testing.assert_array_equal(first.defense, second.defense)
