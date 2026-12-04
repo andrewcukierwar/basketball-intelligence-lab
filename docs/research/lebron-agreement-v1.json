@@ -1,0 +1,1664 @@
+{
+ "version": "lebron-agreement-issue-318-v1",
+ "source": "BBall Index per-season LEBRON files (route (d), #322); aggregates only",
+ "snapshot": "data/raw/external/bball-index/live/2026-12-04/static",
+ "provenance": "Diagnostic only, run after the freeze record was committed. Agreement is not evidence of accuracy.",
+ "seasons": [
+  2014,
+  2015,
+  2016,
+  2018,
+  2019,
+  2020,
+  2021,
+  2022,
+  2023,
+  2024,
+  2025
+ ],
+ "published_player_seasons": 6942,
+ "matched_player_seasons": 5919,
+ "min_minutes": 500.0,
+ "by_config": {
+  "classic_A": {
+   "off": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.9349,
+     "pearson_minutes_weighted": 0.9421,
+     "spearman": 0.8978,
+     "slope_published_on_ours": 0.6223,
+     "mean_difference": -0.2068,
+     "rms_difference": 1.0294,
+     "sd_ours": 2.2636,
+     "sd_published": 1.5067
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.9259,
+      "pearson_minutes_weighted": 0.9333,
+      "spearman": 0.8962,
+      "slope_published_on_ours": 0.6628,
+      "mean_difference": -0.1805,
+      "rms_difference": 0.9063,
+      "sd_ours": 2.0544,
+      "sd_published": 1.4708
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.9295,
+      "pearson_minutes_weighted": 0.9376,
+      "spearman": 0.8787,
+      "slope_published_on_ours": 0.6487,
+      "mean_difference": -0.1708,
+      "rms_difference": 0.9058,
+      "sd_ours": 2.0428,
+      "sd_published": 1.4257
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.9461,
+      "pearson_minutes_weighted": 0.9543,
+      "spearman": 0.8993,
+      "slope_published_on_ours": 0.6469,
+      "mean_difference": -0.2277,
+      "rms_difference": 0.9968,
+      "sd_ours": 2.3284,
+      "sd_published": 1.5919
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.9327,
+      "pearson_minutes_weighted": 0.9406,
+      "spearman": 0.8917,
+      "slope_published_on_ours": 0.6314,
+      "mean_difference": -0.214,
+      "rms_difference": 0.9792,
+      "sd_ours": 2.1616,
+      "sd_published": 1.4633
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.9329,
+      "pearson_minutes_weighted": 0.9398,
+      "spearman": 0.8965,
+      "slope_published_on_ours": 0.6373,
+      "mean_difference": -0.1552,
+      "rms_difference": 0.9934,
+      "sd_ours": 2.2388,
+      "sd_published": 1.5293
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.9376,
+      "pearson_minutes_weighted": 0.944,
+      "spearman": 0.9059,
+      "slope_published_on_ours": 0.6187,
+      "mean_difference": -0.197,
+      "rms_difference": 1.0676,
+      "sd_ours": 2.3575,
+      "sd_published": 1.5556
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.9344,
+      "pearson_minutes_weighted": 0.9429,
+      "spearman": 0.9049,
+      "slope_published_on_ours": 0.6226,
+      "mean_difference": -0.2022,
+      "rms_difference": 0.9586,
+      "sd_ours": 2.1016,
+      "sd_published": 1.4003
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.9444,
+      "pearson_minutes_weighted": 0.9485,
+      "spearman": 0.8921,
+      "slope_published_on_ours": 0.5835,
+      "mean_difference": -0.2438,
+      "rms_difference": 1.1582,
+      "sd_ours": 2.4432,
+      "sd_published": 1.5095
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.9444,
+      "pearson_minutes_weighted": 0.9514,
+      "spearman": 0.9076,
+      "slope_published_on_ours": 0.5885,
+      "mean_difference": -0.2539,
+      "rms_difference": 1.1701,
+      "sd_ours": 2.4847,
+      "sd_published": 1.5485
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.9371,
+      "pearson_minutes_weighted": 0.9442,
+      "spearman": 0.9135,
+      "slope_published_on_ours": 0.6223,
+      "mean_difference": -0.2486,
+      "rms_difference": 1.0623,
+      "sd_ours": 2.3304,
+      "sd_published": 1.5475
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.9239,
+      "pearson_minutes_weighted": 0.9318,
+      "spearman": 0.8823,
+      "slope_published_on_ours": 0.6113,
+      "mean_difference": -0.1774,
+      "rms_difference": 1.0777,
+      "sd_ours": 2.2916,
+      "sd_published": 1.5161
+     }
+    }
+   },
+   "def": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.8841,
+     "pearson_minutes_weighted": 0.8888,
+     "spearman": 0.8782,
+     "slope_published_on_ours": 0.5445,
+     "mean_difference": -0.0797,
+     "rms_difference": 0.9612,
+     "sd_ours": 1.7777,
+     "sd_published": 1.0949
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.9019,
+      "pearson_minutes_weighted": 0.9008,
+      "spearman": 0.8961,
+      "slope_published_on_ours": 0.5745,
+      "mean_difference": -0.0905,
+      "rms_difference": 0.9141,
+      "sd_ours": 1.7948,
+      "sd_published": 1.1433
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.8901,
+      "pearson_minutes_weighted": 0.8958,
+      "spearman": 0.8778,
+      "slope_published_on_ours": 0.5621,
+      "mean_difference": -0.1109,
+      "rms_difference": 0.9687,
+      "sd_ours": 1.8362,
+      "sd_published": 1.1595
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.8904,
+      "pearson_minutes_weighted": 0.9006,
+      "spearman": 0.8764,
+      "slope_published_on_ours": 0.5495,
+      "mean_difference": -0.0768,
+      "rms_difference": 0.9586,
+      "sd_ours": 1.7997,
+      "sd_published": 1.1107
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.8874,
+      "pearson_minutes_weighted": 0.8912,
+      "spearman": 0.8802,
+      "slope_published_on_ours": 0.5259,
+      "mean_difference": -0.1023,
+      "rms_difference": 1.0124,
+      "sd_ours": 1.8407,
+      "sd_published": 1.0908
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.8854,
+      "pearson_minutes_weighted": 0.8912,
+      "spearman": 0.881,
+      "slope_published_on_ours": 0.5484,
+      "mean_difference": -0.0744,
+      "rms_difference": 1.0094,
+      "sd_ours": 1.8797,
+      "sd_published": 1.1641
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.8785,
+      "pearson_minutes_weighted": 0.881,
+      "spearman": 0.8792,
+      "slope_published_on_ours": 0.5398,
+      "mean_difference": -0.0515,
+      "rms_difference": 0.9603,
+      "sd_ours": 1.7568,
+      "sd_published": 1.0794
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.8726,
+      "pearson_minutes_weighted": 0.8773,
+      "spearman": 0.8662,
+      "slope_published_on_ours": 0.5489,
+      "mean_difference": -0.0847,
+      "rms_difference": 0.9335,
+      "sd_ours": 1.7034,
+      "sd_published": 1.0714
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.8754,
+      "pearson_minutes_weighted": 0.8747,
+      "spearman": 0.8768,
+      "slope_published_on_ours": 0.5306,
+      "mean_difference": -0.0634,
+      "rms_difference": 0.939,
+      "sd_ours": 1.6931,
+      "sd_published": 1.0261
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.9048,
+      "pearson_minutes_weighted": 0.9151,
+      "spearman": 0.902,
+      "slope_published_on_ours": 0.5132,
+      "mean_difference": -0.0856,
+      "rms_difference": 0.942,
+      "sd_ours": 1.7262,
+      "sd_published": 0.9792
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.8722,
+      "pearson_minutes_weighted": 0.8761,
+      "spearman": 0.8638,
+      "slope_published_on_ours": 0.5576,
+      "mean_difference": -0.0472,
+      "rms_difference": 0.9431,
+      "sd_ours": 1.7387,
+      "sd_published": 1.1115
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.8723,
+      "pearson_minutes_weighted": 0.8739,
+      "spearman": 0.8574,
+      "slope_published_on_ours": 0.5366,
+      "mean_difference": -0.0903,
+      "rms_difference": 0.9908,
+      "sd_ours": 1.7862,
+      "sd_published": 1.0988
+     }
+    }
+   },
+   "total": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.9177,
+     "pearson_minutes_weighted": 0.9234,
+     "spearman": 0.8927,
+     "slope_published_on_ours": 0.5786,
+     "mean_difference": -0.2866,
+     "rms_difference": 1.431,
+     "sd_ours": 2.8599,
+     "sd_published": 1.8031
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.9113,
+      "pearson_minutes_weighted": 0.9169,
+      "spearman": 0.8831,
+      "slope_published_on_ours": 0.6176,
+      "mean_difference": -0.2712,
+      "rms_difference": 1.2575,
+      "sd_ours": 2.5936,
+      "sd_published": 1.7578
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.9229,
+      "pearson_minutes_weighted": 0.9319,
+      "spearman": 0.8966,
+      "slope_published_on_ours": 0.6003,
+      "mean_difference": -0.2818,
+      "rms_difference": 1.3252,
+      "sd_ours": 2.7453,
+      "sd_published": 1.7855
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.929,
+      "pearson_minutes_weighted": 0.9364,
+      "spearman": 0.8993,
+      "slope_published_on_ours": 0.5807,
+      "mean_difference": -0.3045,
+      "rms_difference": 1.4085,
+      "sd_ours": 2.8716,
+      "sd_published": 1.7948
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.919,
+      "pearson_minutes_weighted": 0.925,
+      "spearman": 0.8915,
+      "slope_published_on_ours": 0.5682,
+      "mean_difference": -0.3163,
+      "rms_difference": 1.5159,
+      "sd_ours": 2.9898,
+      "sd_published": 1.8485
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.915,
+      "pearson_minutes_weighted": 0.9202,
+      "spearman": 0.8931,
+      "slope_published_on_ours": 0.5799,
+      "mean_difference": -0.2298,
+      "rms_difference": 1.446,
+      "sd_ours": 2.9031,
+      "sd_published": 1.8399
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.9093,
+      "pearson_minutes_weighted": 0.914,
+      "spearman": 0.8802,
+      "slope_published_on_ours": 0.5654,
+      "mean_difference": -0.2489,
+      "rms_difference": 1.4573,
+      "sd_ours": 2.8388,
+      "sd_published": 1.7651
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.9125,
+      "pearson_minutes_weighted": 0.9197,
+      "spearman": 0.8877,
+      "slope_published_on_ours": 0.5681,
+      "mean_difference": -0.2872,
+      "rms_difference": 1.3995,
+      "sd_ours": 2.7319,
+      "sd_published": 1.7007
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.924,
+      "pearson_minutes_weighted": 0.9258,
+      "spearman": 0.8949,
+      "slope_published_on_ours": 0.5554,
+      "mean_difference": -0.3074,
+      "rms_difference": 1.5128,
+      "sd_ours": 2.9595,
+      "sd_published": 1.779
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.9359,
+      "pearson_minutes_weighted": 0.9391,
+      "spearman": 0.9088,
+      "slope_published_on_ours": 0.5476,
+      "mean_difference": -0.3395,
+      "rms_difference": 1.5458,
+      "sd_ours": 3.0336,
+      "sd_published": 1.775
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.9138,
+      "pearson_minutes_weighted": 0.92,
+      "spearman": 0.8943,
+      "slope_published_on_ours": 0.5947,
+      "mean_difference": -0.2957,
+      "rms_difference": 1.4203,
+      "sd_ours": 2.8712,
+      "sd_published": 1.8686
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.9096,
+      "pearson_minutes_weighted": 0.911,
+      "spearman": 0.8847,
+      "slope_published_on_ours": 0.5993,
+      "mean_difference": -0.2677,
+      "rms_difference": 1.4272,
+      "sd_ours": 2.8889,
+      "sd_published": 1.9032
+     }
+    }
+   }
+  },
+  "2026_A": {
+   "off": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.896,
+     "pearson_minutes_weighted": 0.9055,
+     "spearman": 0.8526,
+     "slope_published_on_ours": 0.8551,
+     "mean_difference": -0.0858,
+     "rms_difference": 0.7122,
+     "sd_ours": 1.5787,
+     "sd_published": 1.5067
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.8979,
+      "pearson_minutes_weighted": 0.9088,
+      "spearman": 0.867,
+      "slope_published_on_ours": 0.7386,
+      "mean_difference": -0.1368,
+      "rms_difference": 0.8101,
+      "sd_ours": 1.7879,
+      "sd_published": 1.4708
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.9024,
+      "pearson_minutes_weighted": 0.9118,
+      "spearman": 0.8458,
+      "slope_published_on_ours": 0.7465,
+      "mean_difference": -0.1091,
+      "rms_difference": 0.7616,
+      "sd_ours": 1.7233,
+      "sd_published": 1.4257
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.8927,
+      "pearson_minutes_weighted": 0.9066,
+      "spearman": 0.8203,
+      "slope_published_on_ours": 0.8698,
+      "mean_difference": -0.0822,
+      "rms_difference": 0.7527,
+      "sd_ours": 1.6339,
+      "sd_published": 1.5919
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.8938,
+      "pearson_minutes_weighted": 0.9052,
+      "spearman": 0.8492,
+      "slope_published_on_ours": 0.8338,
+      "mean_difference": -0.0837,
+      "rms_difference": 0.711,
+      "sd_ours": 1.5687,
+      "sd_published": 1.4633
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.8912,
+      "pearson_minutes_weighted": 0.8975,
+      "spearman": 0.861,
+      "slope_published_on_ours": 0.8934,
+      "mean_difference": -0.0235,
+      "rms_difference": 0.7128,
+      "sd_ours": 1.5255,
+      "sd_published": 1.5293
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.904,
+      "pearson_minutes_weighted": 0.9129,
+      "spearman": 0.8489,
+      "slope_published_on_ours": 0.8911,
+      "mean_difference": -0.0878,
+      "rms_difference": 0.6924,
+      "sd_ours": 1.5782,
+      "sd_published": 1.5556
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.8983,
+      "pearson_minutes_weighted": 0.9078,
+      "spearman": 0.8644,
+      "slope_published_on_ours": 0.8808,
+      "mean_difference": -0.081,
+      "rms_difference": 0.6435,
+      "sd_ours": 1.4281,
+      "sd_published": 1.4003
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.9013,
+      "pearson_minutes_weighted": 0.9084,
+      "spearman": 0.843,
+      "slope_published_on_ours": 0.8711,
+      "mean_difference": -0.0872,
+      "rms_difference": 0.6897,
+      "sd_ours": 1.5619,
+      "sd_published": 1.5095
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.9023,
+      "pearson_minutes_weighted": 0.9138,
+      "spearman": 0.8556,
+      "slope_published_on_ours": 0.8988,
+      "mean_difference": -0.0789,
+      "rms_difference": 0.6904,
+      "sd_ours": 1.5546,
+      "sd_published": 1.5485
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.9081,
+      "pearson_minutes_weighted": 0.9166,
+      "spearman": 0.8788,
+      "slope_published_on_ours": 0.9296,
+      "mean_difference": -0.0983,
+      "rms_difference": 0.6639,
+      "sd_ours": 1.5118,
+      "sd_published": 1.5475
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.8921,
+      "pearson_minutes_weighted": 0.8973,
+      "spearman": 0.8341,
+      "slope_published_on_ours": 0.927,
+      "mean_difference": -0.072,
+      "rms_difference": 0.6969,
+      "sd_ours": 1.4592,
+      "sd_published": 1.5161
+     }
+    }
+   },
+   "def": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.7858,
+     "pearson_minutes_weighted": 0.7956,
+     "spearman": 0.766,
+     "slope_published_on_ours": 0.8324,
+     "mean_difference": -0.0377,
+     "rms_difference": 0.7,
+     "sd_ours": 1.0337,
+     "sd_published": 1.0949
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.7808,
+      "pearson_minutes_weighted": 0.7824,
+      "spearman": 0.7653,
+      "slope_published_on_ours": 0.7761,
+      "mean_difference": -0.043,
+      "rms_difference": 0.7606,
+      "sd_ours": 1.1502,
+      "sd_published": 1.1433
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.792,
+      "pearson_minutes_weighted": 0.788,
+      "spearman": 0.7709,
+      "slope_published_on_ours": 0.8444,
+      "mean_difference": -0.0389,
+      "rms_difference": 0.7288,
+      "sd_ours": 1.0877,
+      "sd_published": 1.1595
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.7723,
+      "pearson_minutes_weighted": 0.7787,
+      "spearman": 0.7611,
+      "slope_published_on_ours": 0.8595,
+      "mean_difference": -0.0321,
+      "rms_difference": 0.7201,
+      "sd_ours": 0.9981,
+      "sd_published": 1.1107
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.7742,
+      "pearson_minutes_weighted": 0.7883,
+      "spearman": 0.7421,
+      "slope_published_on_ours": 0.8087,
+      "mean_difference": -0.0401,
+      "rms_difference": 0.7199,
+      "sd_ours": 1.0443,
+      "sd_published": 1.0908
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.7758,
+      "pearson_minutes_weighted": 0.797,
+      "spearman": 0.7675,
+      "slope_published_on_ours": 0.8294,
+      "mean_difference": -0.0735,
+      "rms_difference": 0.7612,
+      "sd_ours": 1.0889,
+      "sd_published": 1.1641
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.775,
+      "pearson_minutes_weighted": 0.7895,
+      "spearman": 0.7459,
+      "slope_published_on_ours": 0.8247,
+      "mean_difference": -0.0398,
+      "rms_difference": 0.7061,
+      "sd_ours": 1.0143,
+      "sd_published": 1.0794
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.7979,
+      "pearson_minutes_weighted": 0.8067,
+      "spearman": 0.78,
+      "slope_published_on_ours": 0.8973,
+      "mean_difference": -0.0454,
+      "rms_difference": 0.6548,
+      "sd_ours": 0.9527,
+      "sd_published": 1.0714
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.7673,
+      "pearson_minutes_weighted": 0.7754,
+      "spearman": 0.7481,
+      "slope_published_on_ours": 0.8565,
+      "mean_difference": -0.001,
+      "rms_difference": 0.6712,
+      "sd_ours": 0.9193,
+      "sd_published": 1.0261
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.783,
+      "pearson_minutes_weighted": 0.7995,
+      "spearman": 0.752,
+      "slope_published_on_ours": 0.769,
+      "mean_difference": -0.0512,
+      "rms_difference": 0.6532,
+      "sd_ours": 0.997,
+      "sd_published": 0.9792
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.7985,
+      "pearson_minutes_weighted": 0.8147,
+      "spearman": 0.7762,
+      "slope_published_on_ours": 0.8579,
+      "mean_difference": -0.0259,
+      "rms_difference": 0.6855,
+      "sd_ours": 1.0346,
+      "sd_published": 1.1115
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.8288,
+      "pearson_minutes_weighted": 0.8389,
+      "spearman": 0.8088,
+      "slope_published_on_ours": 0.8539,
+      "mean_difference": -0.0269,
+      "rms_difference": 0.6348,
+      "sd_ours": 1.0665,
+      "sd_published": 1.0988
+     }
+    }
+   },
+   "total": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.8899,
+     "pearson_minutes_weighted": 0.9015,
+     "spearman": 0.8602,
+     "slope_published_on_ours": 0.8088,
+     "mean_difference": -0.1236,
+     "rms_difference": 0.9141,
+     "sd_ours": 1.9838,
+     "sd_published": 1.8031
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.8931,
+      "pearson_minutes_weighted": 0.9031,
+      "spearman": 0.8717,
+      "slope_published_on_ours": 0.7083,
+      "mean_difference": -0.18,
+      "rms_difference": 1.0373,
+      "sd_ours": 2.2163,
+      "sd_published": 1.7578
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.9003,
+      "pearson_minutes_weighted": 0.9153,
+      "spearman": 0.8667,
+      "slope_published_on_ours": 0.7365,
+      "mean_difference": -0.1481,
+      "rms_difference": 0.9781,
+      "sd_ours": 2.1828,
+      "sd_published": 1.7855
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.89,
+      "pearson_minutes_weighted": 0.904,
+      "spearman": 0.8449,
+      "slope_published_on_ours": 0.805,
+      "mean_difference": -0.1143,
+      "rms_difference": 0.9124,
+      "sd_ours": 1.9845,
+      "sd_published": 1.7948
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.8957,
+      "pearson_minutes_weighted": 0.9079,
+      "spearman": 0.8631,
+      "slope_published_on_ours": 0.8177,
+      "mean_difference": -0.1238,
+      "rms_difference": 0.9093,
+      "sd_ours": 2.0248,
+      "sd_published": 1.8485
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.8832,
+      "pearson_minutes_weighted": 0.8936,
+      "spearman": 0.8574,
+      "slope_published_on_ours": 0.8439,
+      "mean_difference": -0.0971,
+      "rms_difference": 0.9189,
+      "sd_ours": 1.9257,
+      "sd_published": 1.8399
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.8846,
+      "pearson_minutes_weighted": 0.8982,
+      "spearman": 0.841,
+      "slope_published_on_ours": 0.8162,
+      "mean_difference": -0.1278,
+      "rms_difference": 0.9041,
+      "sd_ours": 1.913,
+      "sd_published": 1.7651
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.8861,
+      "pearson_minutes_weighted": 0.8996,
+      "spearman": 0.8557,
+      "slope_published_on_ours": 0.8412,
+      "mean_difference": -0.1267,
+      "rms_difference": 0.8475,
+      "sd_ours": 1.7916,
+      "sd_published": 1.7007
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.8907,
+      "pearson_minutes_weighted": 0.8993,
+      "spearman": 0.8504,
+      "slope_published_on_ours": 0.8331,
+      "mean_difference": -0.0883,
+      "rms_difference": 0.8733,
+      "sd_ours": 1.9018,
+      "sd_published": 1.779
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.8957,
+      "pearson_minutes_weighted": 0.9081,
+      "spearman": 0.8692,
+      "slope_published_on_ours": 0.8131,
+      "mean_difference": -0.1302,
+      "rms_difference": 0.8795,
+      "sd_ours": 1.9553,
+      "sd_published": 1.775
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.8904,
+      "pearson_minutes_weighted": 0.9012,
+      "spearman": 0.8636,
+      "slope_published_on_ours": 0.8513,
+      "mean_difference": -0.1241,
+      "rms_difference": 0.9072,
+      "sd_ours": 1.9545,
+      "sd_published": 1.8686
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.8969,
+      "pearson_minutes_weighted": 0.9024,
+      "spearman": 0.8719,
+      "slope_published_on_ours": 0.8815,
+      "mean_difference": -0.0989,
+      "rms_difference": 0.8781,
+      "sd_ours": 1.9364,
+      "sd_published": 1.9032
+     }
+    }
+   }
+  },
+  "classic_prior": {
+   "off": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.9155,
+     "pearson_minutes_weighted": 0.9245,
+     "spearman": 0.8672,
+     "slope_published_on_ours": 0.6023,
+     "mean_difference": -0.1917,
+     "rms_difference": 1.1108,
+     "sd_ours": 2.2904,
+     "sd_published": 1.5067
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.9052,
+      "pearson_minutes_weighted": 0.9151,
+      "spearman": 0.8703,
+      "slope_published_on_ours": 0.6702,
+      "mean_difference": -0.1366,
+      "rms_difference": 0.9158,
+      "sd_ours": 1.9865,
+      "sd_published": 1.4708
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.9059,
+      "pearson_minutes_weighted": 0.9166,
+      "spearman": 0.8416,
+      "slope_published_on_ours": 0.6381,
+      "mean_difference": -0.1382,
+      "rms_difference": 0.9593,
+      "sd_ours": 2.0241,
+      "sd_published": 1.4257
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.93,
+      "pearson_minutes_weighted": 0.9405,
+      "spearman": 0.8702,
+      "slope_published_on_ours": 0.637,
+      "mean_difference": -0.203,
+      "rms_difference": 1.0467,
+      "sd_ours": 2.3241,
+      "sd_published": 1.5919
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.915,
+      "pearson_minutes_weighted": 0.9244,
+      "spearman": 0.8596,
+      "slope_published_on_ours": 0.6137,
+      "mean_difference": -0.2024,
+      "rms_difference": 1.0487,
+      "sd_ours": 2.182,
+      "sd_published": 1.4633
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.9138,
+      "pearson_minutes_weighted": 0.9259,
+      "spearman": 0.8572,
+      "slope_published_on_ours": 0.6175,
+      "mean_difference": -0.1538,
+      "rms_difference": 1.0764,
+      "sd_ours": 2.2629,
+      "sd_published": 1.5293
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.917,
+      "pearson_minutes_weighted": 0.9246,
+      "spearman": 0.8806,
+      "slope_published_on_ours": 0.6007,
+      "mean_difference": -0.1716,
+      "rms_difference": 1.1462,
+      "sd_ours": 2.3748,
+      "sd_published": 1.5556
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.9062,
+      "pearson_minutes_weighted": 0.9176,
+      "spearman": 0.8583,
+      "slope_published_on_ours": 0.6008,
+      "mean_difference": -0.1783,
+      "rms_difference": 1.0457,
+      "sd_ours": 2.1121,
+      "sd_published": 1.4003
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.9308,
+      "pearson_minutes_weighted": 0.9349,
+      "spearman": 0.8645,
+      "slope_published_on_ours": 0.5524,
+      "mean_difference": -0.2572,
+      "rms_difference": 1.2909,
+      "sd_ours": 2.5433,
+      "sd_published": 1.5095
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.9334,
+      "pearson_minutes_weighted": 0.9409,
+      "spearman": 0.8923,
+      "slope_published_on_ours": 0.5687,
+      "mean_difference": -0.2498,
+      "rms_difference": 1.2539,
+      "sd_ours": 2.5413,
+      "sd_published": 1.5485
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.9176,
+      "pearson_minutes_weighted": 0.9267,
+      "spearman": 0.8851,
+      "slope_published_on_ours": 0.6005,
+      "mean_difference": -0.2283,
+      "rms_difference": 1.1501,
+      "sd_ours": 2.3645,
+      "sd_published": 1.5475
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.9055,
+      "pearson_minutes_weighted": 0.9138,
+      "spearman": 0.8554,
+      "slope_published_on_ours": 0.5765,
+      "mean_difference": -0.1855,
+      "rms_difference": 1.2105,
+      "sd_ours": 2.3811,
+      "sd_published": 1.5161
+     }
+    }
+   },
+   "def": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.819,
+     "pearson_minutes_weighted": 0.8188,
+     "spearman": 0.8077,
+     "slope_published_on_ours": 0.5087,
+     "mean_difference": -0.0743,
+     "rms_difference": 1.0725,
+     "sd_ours": 1.7627,
+     "sd_published": 1.0949
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.8394,
+      "pearson_minutes_weighted": 0.8342,
+      "spearman": 0.8257,
+      "slope_published_on_ours": 0.5377,
+      "mean_difference": -0.097,
+      "rms_difference": 1.0375,
+      "sd_ours": 1.7847,
+      "sd_published": 1.1433
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.822,
+      "pearson_minutes_weighted": 0.8237,
+      "spearman": 0.807,
+      "slope_published_on_ours": 0.5155,
+      "mean_difference": -0.125,
+      "rms_difference": 1.1199,
+      "sd_ours": 1.8491,
+      "sd_published": 1.1595
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.8357,
+      "pearson_minutes_weighted": 0.8445,
+      "spearman": 0.813,
+      "slope_published_on_ours": 0.5136,
+      "mean_difference": -0.0896,
+      "rms_difference": 1.0737,
+      "sd_ours": 1.8073,
+      "sd_published": 1.1107
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.833,
+      "pearson_minutes_weighted": 0.8331,
+      "spearman": 0.8268,
+      "slope_published_on_ours": 0.4953,
+      "mean_difference": -0.0856,
+      "rms_difference": 1.1087,
+      "sd_ours": 1.8348,
+      "sd_published": 1.0908
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.8223,
+      "pearson_minutes_weighted": 0.8234,
+      "spearman": 0.8171,
+      "slope_published_on_ours": 0.5209,
+      "mean_difference": -0.0477,
+      "rms_difference": 1.1028,
+      "sd_ours": 1.8375,
+      "sd_published": 1.1641
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.8135,
+      "pearson_minutes_weighted": 0.813,
+      "spearman": 0.8108,
+      "slope_published_on_ours": 0.4967,
+      "mean_difference": -0.0372,
+      "rms_difference": 1.0894,
+      "sd_ours": 1.7676,
+      "sd_published": 1.0794
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.7994,
+      "pearson_minutes_weighted": 0.8015,
+      "spearman": 0.7879,
+      "slope_published_on_ours": 0.501,
+      "mean_difference": -0.0806,
+      "rms_difference": 1.0716,
+      "sd_ours": 1.7095,
+      "sd_published": 1.0714
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.8085,
+      "pearson_minutes_weighted": 0.7982,
+      "spearman": 0.8061,
+      "slope_published_on_ours": 0.4835,
+      "mean_difference": -0.0624,
+      "rms_difference": 1.0743,
+      "sd_ours": 1.7158,
+      "sd_published": 1.0261
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.8547,
+      "pearson_minutes_weighted": 0.8589,
+      "spearman": 0.8441,
+      "slope_published_on_ours": 0.4968,
+      "mean_difference": -0.0844,
+      "rms_difference": 0.9921,
+      "sd_ours": 1.6847,
+      "sd_published": 0.9792
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.7946,
+      "pearson_minutes_weighted": 0.7896,
+      "spearman": 0.7816,
+      "slope_published_on_ours": 0.5241,
+      "mean_difference": -0.0378,
+      "rms_difference": 1.0487,
+      "sd_ours": 1.6851,
+      "sd_published": 1.1115
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.794,
+      "pearson_minutes_weighted": 0.7871,
+      "spearman": 0.7715,
+      "slope_published_on_ours": 0.5089,
+      "mean_difference": -0.0716,
+      "rms_difference": 1.0772,
+      "sd_ours": 1.7146,
+      "sd_published": 1.0988
+     }
+    }
+   },
+   "total": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.881,
+     "pearson_minutes_weighted": 0.8874,
+     "spearman": 0.8452,
+     "slope_published_on_ours": 0.5529,
+     "mean_difference": -0.2661,
+     "rms_difference": 1.5647,
+     "sd_ours": 2.8728,
+     "sd_published": 1.8031
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.8726,
+      "pearson_minutes_weighted": 0.8833,
+      "spearman": 0.8262,
+      "slope_published_on_ours": 0.6037,
+      "mean_difference": -0.2337,
+      "rms_difference": 1.3435,
+      "sd_ours": 2.5407,
+      "sd_published": 1.7578
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.8791,
+      "pearson_minutes_weighted": 0.8892,
+      "spearman": 0.8379,
+      "slope_published_on_ours": 0.5738,
+      "mean_difference": -0.2633,
+      "rms_difference": 1.4674,
+      "sd_ours": 2.7357,
+      "sd_published": 1.7855
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.9075,
+      "pearson_minutes_weighted": 0.9198,
+      "spearman": 0.8647,
+      "slope_published_on_ours": 0.5566,
+      "mean_difference": -0.2925,
+      "rms_difference": 1.5291,
+      "sd_ours": 2.9266,
+      "sd_published": 1.7948
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.8888,
+      "pearson_minutes_weighted": 0.8942,
+      "spearman": 0.852,
+      "slope_published_on_ours": 0.5484,
+      "mean_difference": -0.288,
+      "rms_difference": 1.6222,
+      "sd_ours": 2.9959,
+      "sd_published": 1.8485
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.873,
+      "pearson_minutes_weighted": 0.8796,
+      "spearman": 0.8396,
+      "slope_published_on_ours": 0.5527,
+      "mean_difference": -0.2016,
+      "rms_difference": 1.5922,
+      "sd_ours": 2.906,
+      "sd_published": 1.8399
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.8714,
+      "pearson_minutes_weighted": 0.8768,
+      "spearman": 0.8356,
+      "slope_published_on_ours": 0.5406,
+      "mean_difference": -0.209,
+      "rms_difference": 1.5819,
+      "sd_ours": 2.8454,
+      "sd_published": 1.7651
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.8726,
+      "pearson_minutes_weighted": 0.8801,
+      "spearman": 0.8409,
+      "slope_published_on_ours": 0.5425,
+      "mean_difference": -0.2591,
+      "rms_difference": 1.5242,
+      "sd_ours": 2.7354,
+      "sd_published": 1.7007
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.8914,
+      "pearson_minutes_weighted": 0.8897,
+      "spearman": 0.8501,
+      "slope_published_on_ours": 0.5192,
+      "mean_difference": -0.3197,
+      "rms_difference": 1.7053,
+      "sd_ours": 3.0541,
+      "sd_published": 1.779
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.9134,
+      "pearson_minutes_weighted": 0.9149,
+      "spearman": 0.8792,
+      "slope_published_on_ours": 0.5295,
+      "mean_difference": -0.3343,
+      "rms_difference": 1.6459,
+      "sd_ours": 3.0618,
+      "sd_published": 1.775
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.8723,
+      "pearson_minutes_weighted": 0.8794,
+      "spearman": 0.8412,
+      "slope_published_on_ours": 0.5719,
+      "mean_difference": -0.2661,
+      "rms_difference": 1.5474,
+      "sd_ours": 2.85,
+      "sd_published": 1.8686
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.8588,
+      "pearson_minutes_weighted": 0.8568,
+      "spearman": 0.8221,
+      "slope_published_on_ours": 0.5631,
+      "mean_difference": -0.2571,
+      "rms_difference": 1.6201,
+      "sd_ours": 2.9027,
+      "sd_published": 1.9032
+     }
+    }
+   }
+  },
+  "2026_prior": {
+   "off": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.8761,
+     "pearson_minutes_weighted": 0.8863,
+     "spearman": 0.8189,
+     "slope_published_on_ours": 0.98,
+     "mean_difference": -0.0386,
+     "rms_difference": 0.7278,
+     "sd_ours": 1.3471,
+     "sd_published": 1.5067
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.8797,
+      "pearson_minutes_weighted": 0.8875,
+      "spearman": 0.8488,
+      "slope_published_on_ours": 0.8035,
+      "mean_difference": -0.0984,
+      "rms_difference": 0.774,
+      "sd_ours": 1.6103,
+      "sd_published": 1.4708
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.8771,
+      "pearson_minutes_weighted": 0.8927,
+      "spearman": 0.8194,
+      "slope_published_on_ours": 0.7727,
+      "mean_difference": -0.0741,
+      "rms_difference": 0.7809,
+      "sd_ours": 1.6184,
+      "sd_published": 1.4257
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.8865,
+      "pearson_minutes_weighted": 0.8987,
+      "spearman": 0.818,
+      "slope_published_on_ours": 1.0145,
+      "mean_difference": -0.006,
+      "rms_difference": 0.737,
+      "sd_ours": 1.391,
+      "sd_published": 1.5919
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.8895,
+      "pearson_minutes_weighted": 0.8972,
+      "spearman": 0.8296,
+      "slope_published_on_ours": 1.0077,
+      "mean_difference": -0.028,
+      "rms_difference": 0.6694,
+      "sd_ours": 1.2916,
+      "sd_published": 1.4633
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.8732,
+      "pearson_minutes_weighted": 0.8877,
+      "spearman": 0.7984,
+      "slope_published_on_ours": 1.0633,
+      "mean_difference": 0.0016,
+      "rms_difference": 0.7496,
+      "sd_ours": 1.2559,
+      "sd_published": 1.5293
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.892,
+      "pearson_minutes_weighted": 0.897,
+      "spearman": 0.8446,
+      "slope_published_on_ours": 1.0981,
+      "mean_difference": -0.0287,
+      "rms_difference": 0.7146,
+      "sd_ours": 1.2637,
+      "sd_published": 1.5556
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.8621,
+      "pearson_minutes_weighted": 0.8759,
+      "spearman": 0.803,
+      "slope_published_on_ours": 1.058,
+      "mean_difference": -0.0253,
+      "rms_difference": 0.7132,
+      "sd_ours": 1.141,
+      "sd_published": 1.4003
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.9115,
+      "pearson_minutes_weighted": 0.9149,
+      "spearman": 0.8295,
+      "slope_published_on_ours": 1.0087,
+      "mean_difference": -0.0499,
+      "rms_difference": 0.623,
+      "sd_ours": 1.364,
+      "sd_published": 1.5095
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.8879,
+      "pearson_minutes_weighted": 0.899,
+      "spearman": 0.826,
+      "slope_published_on_ours": 1.0486,
+      "mean_difference": -0.0116,
+      "rms_difference": 0.7152,
+      "sd_ours": 1.3112,
+      "sd_published": 1.5485
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.8733,
+      "pearson_minutes_weighted": 0.8842,
+      "spearman": 0.8166,
+      "slope_published_on_ours": 1.1064,
+      "mean_difference": -0.0417,
+      "rms_difference": 0.7661,
+      "sd_ours": 1.2215,
+      "sd_published": 1.5475
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.8706,
+      "pearson_minutes_weighted": 0.8769,
+      "spearman": 0.7974,
+      "slope_published_on_ours": 1.0377,
+      "mean_difference": -0.0586,
+      "rms_difference": 0.7497,
+      "sd_ours": 1.272,
+      "sd_published": 1.5161
+     }
+    }
+   },
+   "def": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.7502,
+     "pearson_minutes_weighted": 0.7425,
+     "spearman": 0.7363,
+     "slope_published_on_ours": 1.7914,
+     "mean_difference": -0.0012,
+     "rms_difference": 0.8099,
+     "sd_ours": 0.4585,
+     "sd_published": 1.0949
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.7576,
+      "pearson_minutes_weighted": 0.7437,
+      "spearman": 0.7322,
+      "slope_published_on_ours": 1.8681,
+      "mean_difference": 0.012,
+      "rms_difference": 0.848,
+      "sd_ours": 0.4636,
+      "sd_published": 1.1433
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.7629,
+      "pearson_minutes_weighted": 0.7509,
+      "spearman": 0.741,
+      "slope_published_on_ours": 1.8211,
+      "mean_difference": -0.0118,
+      "rms_difference": 0.8492,
+      "sd_ours": 0.4858,
+      "sd_published": 1.1595
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.7577,
+      "pearson_minutes_weighted": 0.7499,
+      "spearman": 0.7451,
+      "slope_published_on_ours": 1.9152,
+      "mean_difference": -0.0093,
+      "rms_difference": 0.829,
+      "sd_ours": 0.4394,
+      "sd_published": 1.1107
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.7377,
+      "pearson_minutes_weighted": 0.732,
+      "spearman": 0.7424,
+      "slope_published_on_ours": 1.672,
+      "mean_difference": 0.0027,
+      "rms_difference": 0.8043,
+      "sd_ours": 0.4813,
+      "sd_published": 1.0908
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.7389,
+      "pearson_minutes_weighted": 0.73,
+      "spearman": 0.7284,
+      "slope_published_on_ours": 1.8192,
+      "mean_difference": -0.0101,
+      "rms_difference": 0.8748,
+      "sd_ours": 0.4728,
+      "sd_published": 1.1641
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.7418,
+      "pearson_minutes_weighted": 0.7287,
+      "spearman": 0.7269,
+      "slope_published_on_ours": 1.7339,
+      "mean_difference": -0.0069,
+      "rms_difference": 0.7992,
+      "sd_ours": 0.4618,
+      "sd_published": 1.0794
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.7426,
+      "pearson_minutes_weighted": 0.7423,
+      "spearman": 0.7363,
+      "slope_published_on_ours": 1.7543,
+      "mean_difference": -0.0246,
+      "rms_difference": 0.7953,
+      "sd_ours": 0.4535,
+      "sd_published": 1.0714
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.7368,
+      "pearson_minutes_weighted": 0.7253,
+      "spearman": 0.7274,
+      "slope_published_on_ours": 1.6781,
+      "mean_difference": 0.0205,
+      "rms_difference": 0.7583,
+      "sd_ours": 0.4506,
+      "sd_published": 1.0261
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.7868,
+      "pearson_minutes_weighted": 0.7914,
+      "spearman": 0.7754,
+      "slope_published_on_ours": 1.7031,
+      "mean_difference": -0.0173,
+      "rms_difference": 0.6831,
+      "sd_ours": 0.4524,
+      "sd_published": 0.9792
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.7553,
+      "pearson_minutes_weighted": 0.7518,
+      "spearman": 0.741,
+      "slope_published_on_ours": 1.9249,
+      "mean_difference": 0.0148,
+      "rms_difference": 0.8328,
+      "sd_ours": 0.4362,
+      "sd_published": 1.1115
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.746,
+      "pearson_minutes_weighted": 0.7285,
+      "spearman": 0.7183,
+      "slope_published_on_ours": 1.8416,
+      "mean_difference": 0.0144,
+      "rms_difference": 0.8222,
+      "sd_ours": 0.4451,
+      "sd_published": 1.0988
+     }
+    }
+   },
+   "total": {
+    "pooled": {
+     "n": 3988,
+     "pearson": 0.8398,
+     "pearson_minutes_weighted": 0.8498,
+     "spearman": 0.7954,
+     "slope_published_on_ours": 1.0228,
+     "mean_difference": -0.0399,
+     "rms_difference": 0.9802,
+     "sd_ours": 1.4805,
+     "sd_published": 1.8031
+    },
+    "by_season": {
+     "2014": {
+      "n": 366,
+      "pearson": 0.8494,
+      "pearson_minutes_weighted": 0.8715,
+      "spearman": 0.7968,
+      "slope_published_on_ours": 0.8572,
+      "mean_difference": -0.0865,
+      "rms_difference": 0.9645,
+      "sd_ours": 1.7418,
+      "sd_published": 1.7578
+     },
+     "2015": {
+      "n": 350,
+      "pearson": 0.8492,
+      "pearson_minutes_weighted": 0.8678,
+      "spearman": 0.7988,
+      "slope_published_on_ours": 0.8431,
+      "mean_difference": -0.086,
+      "rms_difference": 0.988,
+      "sd_ours": 1.7983,
+      "sd_published": 1.7855
+     },
+     "2016": {
+      "n": 355,
+      "pearson": 0.8847,
+      "pearson_minutes_weighted": 0.9014,
+      "spearman": 0.8347,
+      "slope_published_on_ours": 1.0446,
+      "mean_difference": -0.0153,
+      "rms_difference": 0.8396,
+      "sd_ours": 1.52,
+      "sd_published": 1.7948
+     },
+     "2018": {
+      "n": 361,
+      "pearson": 0.8653,
+      "pearson_minutes_weighted": 0.8698,
+      "spearman": 0.8151,
+      "slope_published_on_ours": 1.0778,
+      "mean_difference": -0.0254,
+      "rms_difference": 0.9341,
+      "sd_ours": 1.4841,
+      "sd_published": 1.8485
+     },
+     "2019": {
+      "n": 339,
+      "pearson": 0.8311,
+      "pearson_minutes_weighted": 0.837,
+      "spearman": 0.7946,
+      "slope_published_on_ours": 1.1066,
+      "mean_difference": -0.0086,
+      "rms_difference": 1.0339,
+      "sd_ours": 1.3817,
+      "sd_published": 1.8399
+     },
+     "2020": {
+      "n": 362,
+      "pearson": 0.8336,
+      "pearson_minutes_weighted": 0.8325,
+      "spearman": 0.7794,
+      "slope_published_on_ours": 1.0899,
+      "mean_difference": -0.0359,
+      "rms_difference": 0.9832,
+      "sd_ours": 1.35,
+      "sd_published": 1.7651
+     },
+     "2021": {
+      "n": 375,
+      "pearson": 0.8299,
+      "pearson_minutes_weighted": 0.8412,
+      "spearman": 0.7851,
+      "slope_published_on_ours": 1.116,
+      "mean_difference": -0.0501,
+      "rms_difference": 0.9615,
+      "sd_ours": 1.2646,
+      "sd_published": 1.7007
+     },
+     "2022": {
+      "n": 367,
+      "pearson": 0.8666,
+      "pearson_minutes_weighted": 0.8652,
+      "spearman": 0.8077,
+      "slope_published_on_ours": 1.0285,
+      "mean_difference": -0.0295,
+      "rms_difference": 0.8891,
+      "sd_ours": 1.4989,
+      "sd_published": 1.779
+     },
+     "2023": {
+      "n": 360,
+      "pearson": 0.858,
+      "pearson_minutes_weighted": 0.8659,
+      "spearman": 0.8074,
+      "slope_published_on_ours": 1.0532,
+      "mean_difference": -0.0289,
+      "rms_difference": 0.9155,
+      "sd_ours": 1.446,
+      "sd_published": 1.775
+     },
+     "2024": {
+      "n": 375,
+      "pearson": 0.8253,
+      "pearson_minutes_weighted": 0.8363,
+      "spearman": 0.778,
+      "slope_published_on_ours": 1.1495,
+      "mean_difference": -0.0269,
+      "rms_difference": 1.0745,
+      "sd_ours": 1.3416,
+      "sd_published": 1.8686
+     },
+     "2025": {
+      "n": 378,
+      "pearson": 0.8005,
+      "pearson_minutes_weighted": 0.7966,
+      "spearman": 0.7628,
+      "slope_published_on_ours": 1.1078,
+      "mean_difference": -0.0442,
+      "rms_difference": 1.1511,
+      "sd_ours": 1.3752,
+      "sd_published": 1.9032
+     }
+    }
+   }
+  }
+ }
+}
