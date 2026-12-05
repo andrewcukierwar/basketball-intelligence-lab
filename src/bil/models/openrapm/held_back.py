@@ -241,18 +241,20 @@ def _box_line_sums(
     fills: tuple[float, float],
     rated_rows: dict[str, Any],
     mods: dict[str, Any],
+    fitted_targets: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> Any:
     line = mods["rating_line"]
     pd = mods["pandas"]
     ids = fit.spec.players.player_id.to_numpy(np.int64)
     train_z, train_f = mods["rapm"].design_blocks(fit)
     priors = line.prior_columns(values, ids, exposures)
+    offense_target, defense_target = (fit.y, fit.y) if fitted_targets is None else fitted_targets
     offense, defense, explained = line.ridge_parts(
         train_z,
         train_f,
         fit.w,
-        fit.y,
-        fit.y,
+        offense_target,
+        defense_target,
         priors,
         13037,
     )

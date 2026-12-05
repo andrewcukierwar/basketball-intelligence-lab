@@ -1,0 +1,477 @@
+"""Freeze and score the played-date OpenRAPM R2 reference on matched DARKO rows."""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import subprocess
+from collections.abc import Sequence
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+import duckdb
+import numpy as np
+
+from bil.data.pilot_sources import sha256_file
+from bil.models.darko import validation as darko
+from bil.models.expected_impact_outer import ADDENDUM, parse_config
+from bil.models.openrapm import UPSTREAM_REVISION
+from bil.models.openrapm.coverage import DEFAULT_REGISTRATION, _pinned_table, _registered_pins
+from bil.models.openrapm.development import ROSTER_MANIFEST_SHA256
+from bil.models.openrapm.reference import (
+    ARMS,
+    CLOCK,
+    EXPOSURE,
+    PARENTS,
+    PENALTY,
+    Season,
+    source_modules,
+)
+from bil.models.rapm.multiseason import paired_delta, verdict, week_clusters
+from bil.models.refresh_cadence import _published_games
+from bil.models.team_outcomes import (
+    BoxIndex,
+    Game,
+    Snapshot,
+    fit_calibration,
+    metrics,
+    normal_cdf,
+    oracle_minutes,
+    paired,
+    project_minutes,
+    team_net,
+)
+
+FREEZE = Path("docs/research/openrapm-freeze.json")
+DEVELOPMENT = (2021, 2022)
+PERIODS = {"outer_gold_2023_25": (2023, 2024), "silver_2025_26": (2025,)}
+CAPTURES = Path("docs/research/openrapm-coverage.json")
+CONFIG = "openrapm-r2-played-date-v1"
+
+
+def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
+    # Pin only development artifacts here. Outer donor roll forward is fixed by the
+    # season boundary rule and each daily artifact records the resulting parent hashes.
+    archive = json.loads(CAPTURES.read_text())["seasons"]
+    versions = {f.name: sha256_file(f) for f in sorted(Path(__file__).parent.glob("*.py"))}
+    return {
+        "config": CONFIG,
+        "clock": CLOCK,
+        "upstream_revision": UPSTREAM_REVISION,
+        "booster_params": sha256_file(upstream / "params/booster_params_lgb1_tune2.json"),
+        "code": versions,
+        "matched_baseline_code": sha256_file(Path(darko.__file__)),
+        "roster_manifest": ROSTER_MANIFEST_SHA256,
+        "cohort_registration": sha256_file(DEFAULT_REGISTRATION),
+        "calibration_seasons": list(DEVELOPMENT),
+        "fold_seasons": PERIODS,
+        "arms": list(ARMS),
+        "prior_ridge": PENALTY,
+        "historical_parent_count": PARENTS,
+        "capture_dates": {
+            label: {key: source[key] for key in ("earliest_model_receipt", "latest_model_receipt")}
+            for label, source in archive.items()
+        },
+        "exposure": EXPOSURE,
+        "training": {
+            path.parent.name: sha256_file(path)
+            for path in sorted(cache.glob("training-*/manifest.json"))
+            if int(path.parent.name.split("-")[1]) < 2023
+        },
+        "lines": {
+            path.stem: sha256_file(path)
+            for path in sorted(cache.glob("line-*.json"))
+            if int(path.stem.split("-")[1]) < 2023
+        },
+        "donors": {
+            path.stem: sha256_file(path)
+            for path in sorted(cache.glob("donor-*.json"))
+            if int(path.stem.split("-")[1]) < 2023
+        },
+    }
+
+
+def require_freeze(cache: Path, upstream: Path) -> dict[str, Any]:
+    if not FREEZE.is_file():
+        raise ValueError("Commit the OpenRAPM freeze before outer scoring")
+    try:
+        committed = subprocess.check_output(["git", "show", f"HEAD:{FREEZE.as_posix()}"])
+    except subprocess.CalledProcessError as exc:
+        raise ValueError("Commit the OpenRAPM freeze before outer scoring") from exc
+    if committed != FREEZE.read_bytes():
+        raise ValueError("The OpenRAPM freeze differs from the committed freeze")
+    freeze: dict[str, Any] = json.loads(committed)
+    if freeze["pins"] != json.loads(json.dumps(_pins(cache, upstream))):
+        raise ValueError("OpenRAPM inputs or configuration differ from the committed freeze")
+    return freeze
+
+
+def _ratings(path: Path, clock: str, year: int) -> Any:
+    folder = path / clock / str(year)
+    manifest = json.loads((folder / "manifest.json").read_text())
+    table = folder / "ratings.parquet"
+    if sha256_file(table) != manifest["ratings_sha256"]:
+        raise ValueError(f"Ratings digest mismatch for {year}")
+    with duckdb.connect() as db:
+        rows = db.read_parquet(str(table)).df()
+    rows["cutoff"] = rows.cutoff.dt.date
+    rows["fit_through"] = rows.fit_through.dt.date
+    if clock == "asof" and (rows.fit_through >= rows.cutoff).any():
+        raise ValueError("Daily ratings contain a same-day or future parent")
+    if rows.duplicated(["cutoff", "player_id"]).any():
+        raise ValueError(f"Duplicate player/cutoff ratings in {year}")
+    return rows
+
+
+def _context(data: Path) -> tuple[list[Game], BoxIndex, float, dict[str, Any]]:
+    config, _ = _published_games(data / "processed")
+    logs, games = darko._load_all_logs_and_games(data / "raw", parse_config(ADDENDUM.read_text()))
+    return games, BoxIndex.build(logs), float(config["pace"]), config["calibration"]
+
+
+def raw_margins(
+    games: Sequence[Game],
+    days: dict[date, Any],
+    index: BoxIndex,
+    pace: float,
+    *,
+    oracle: bool = False,
+) -> dict[str, np.ndarray]:
+    by_date: dict[date, dict[str, Snapshot]] = {}
+    result: dict[str, list[float]] = {arm: [] for arm in ARMS}
+    for g in games:
+        if g.home is None or g.away is None or g.margin is None:
+            raise ValueError("Game is absent from the matched margin sample")
+        if g.day not in by_date:
+            rating = days[g.day].set_index("player_id")
+            by_date[g.day] = {
+                arm: Snapshot(g.day, rating[f"{arm}_total"].to_dict(), 0.0, arm) for arm in ARMS
+            }
+        if oracle:
+            home, away = (
+                oracle_minutes(index, g.game_id, g.home),
+                oracle_minutes(index, g.game_id, g.away),
+            )
+        else:
+            home = project_minutes(index, g.season, g.home, g.day).minutes
+            away = project_minutes(index, g.season, g.away, g.day).minutes
+        for arm, rating in by_date[g.day].items():
+            result[arm].append((team_net(home, rating)[0] - team_net(away, rating)[0]) * pace / 100)
+    return {arm: np.asarray(values, dtype=float) for arm, values in result.items()}
+
+
+def _groups(artifact: Path, years: Sequence[int]) -> dict[date, Any]:
+    return {
+        day: table
+        for year in years
+        for day, table in _ratings(artifact, "asof", year).groupby("cutoff")
+    }
+
+
+def freeze(data: Path, artifact: Path, cache: Path, upstream: Path) -> dict[str, Any]:
+    all_games, index, pace, ei39 = _context(data)
+    days = _groups(artifact, DEVELOPMENT)
+    games = [
+        g
+        for g in all_games
+        if g.season in DEVELOPMENT and not g.playoff and g.margin is not None and g.day in days
+    ]
+    if not games or max(g.day for g in games) >= date(2023, 7, 1):
+        raise ValueError("Calibration needs eligible pre-July-2023 games")
+    raw = raw_margins(games, days, index, pace)
+    margins = np.asarray([g.margin for g in games], dtype=float)
+    return {
+        "pins": _pins(cache, upstream),
+        "margin_calibration": {
+            "games": len(games),
+            "years": sorted({g.season for g in games}),
+            "pace": pace,
+            "heads": {arm: fit_calibration(x, margins) for arm, x in raw.items()},
+            "ei39": ei39["ei"],
+            "development_daily": {
+                str(year): sha256_file(artifact / "asof" / str(year) / "manifest.json")
+                for year in DEVELOPMENT
+            },
+        },
+    }
+
+
+def possession_predictions(
+    data: Path, years: Sequence[int], capture: Any, days: dict[date, Any]
+) -> dict[str, np.ndarray]:
+    keys_by_season = _registered_pins(DEFAULT_REGISTRATION)
+    files = [
+        _pinned_table(
+            data / "processed" / keys_by_season[y].label / keys_by_season[y].row_set,
+            keys_by_season[y].row_manifest_sha256,
+            "model_row.parquet",
+        )
+        for y in years
+    ]
+    with duckdb.connect() as db:
+        db.read_parquet([str(p) for p in files]).create_view("model_rows")
+        db.execute(
+            "CREATE TEMP TABLE keys (game_id VARCHAR, possession_seq BIGINT, capture_index BIGINT)"
+        )
+        db.register(
+            "source_ids",
+            importlib.import_module("pandas").DataFrame(
+                {
+                    "game_id": capture["game_id"],
+                    "possession_seq": capture["possession_seq"],
+                    "capture_index": np.arange(len(capture["y"]), dtype=np.int64),
+                }
+            ),
+        )
+        db.execute("INSERT INTO keys SELECT game_id,possession_seq,capture_index FROM source_ids")
+        rows = db.sql("""
+            SELECT k.capture_index, m.game_date, m.offense_player_ids, m.defense_player_ids, m.model_points
+            FROM keys k JOIN model_rows m USING (game_id,possession_seq)
+            WHERE m.season_type='regular' ORDER BY k.capture_index
+        """).df()
+    if not np.array_equal(
+        rows["capture_index"].to_numpy(), np.arange(len(capture["y"]))
+    ) or not np.allclose(100 * rows.model_points.to_numpy(float), capture["y"], atol=1e-9, rtol=0):
+        raise ValueError("OpenRAPM and DARKO differ on scored possession keys or outcomes")
+    predictions = {arm: np.full(len(rows), np.nan) for arm in ARMS}
+    for day, games in rows.groupby(rows.game_date.dt.date):
+        day_ratings = days[day].set_index("player_id")
+        off = np.stack(games.offense_player_ids).astype(np.int64)
+        defense = np.stack(games.defense_player_ids).astype(np.int64)
+        level = float(day_ratings.poss_points_per100.iloc[0])
+        for arm in ARMS:
+            offense = day_ratings[f"{arm}_off"].reindex(off.ravel()).fillna(0).to_numpy()
+            allowed = day_ratings[f"{arm}_def"].reindex(defense.ravel()).fillna(0).to_numpy()
+            predictions[arm][games["capture_index"].to_numpy()] = (
+                level + offense.reshape(-1, 5).sum(axis=1) - allowed.reshape(-1, 5).sum(axis=1)
+            )
+    if not all(np.isfinite(values).all() for values in predictions.values()):
+        raise ValueError("Unscored possession in matched validation")
+    return predictions
+
+
+def _capture_baselines(data: Path) -> dict[str, Any]:
+    capture: dict[str, Any] = {}
+    with TemporaryDirectory(prefix="bil-openrapm-benchmark-") as tmp:
+        # Shared matched-row hook from LEBRON #318.
+        darko.run_validation(
+            data / "raw", data / "processed", Path(tmp) / "darko.json", capture=capture
+        )
+    return capture
+
+
+def save_baselines(data: Path, cache: Path, upstream: Path, path: Path) -> None:
+    require_freeze(cache, upstream)
+    capture = _capture_baselines(data)
+    arrays: dict[str, Any] = {"freeze": np.array(sha256_file(FREEZE))}
+    for label, rows in capture.items():
+        for name in ("game_id", "possession_seq", "y", "games", "margin"):
+            arrays[f"{label}/{name}"] = np.asarray(rows[name])
+        for name, estimate in rows["pred"].items():
+            arrays[f"{label}/possession/{name}"] = np.asarray(estimate)
+        for name, (margin, win) in rows["calibrated"].items():
+            arrays[f"{label}/margin/{name}"] = np.asarray(margin)
+            arrays[f"{label}/win/{name}"] = np.asarray(win)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    partial = path.with_suffix(".partial")
+    with partial.open("wb") as handle:
+        np.savez_compressed(handle, **arrays)
+    partial.replace(path)
+
+
+def _read_baselines(path: Path) -> dict[str, Any]:
+    result = {}
+    with np.load(path) as record:
+        if str(record["freeze"]) != sha256_file(FREEZE):
+            raise ValueError("Comparator export belongs to a different OpenRAPM freeze")
+        for period in PERIODS:
+            row = {}
+            for name in ("game_id", "possession_seq", "y", "games", "margin"):
+                row[name] = record[f"{period}/{name}"]
+            row["pred"] = {
+                key.rsplit("/", 1)[-1]: record[key]
+                for key in record.files
+                if key.startswith(f"{period}/possession/")
+            }
+            row["calibrated"] = {
+                key.rsplit("/", 1)[-1]: (record[key], record[key.replace("/margin/", "/win/")])
+                for key in record.files
+                if key.startswith(f"{period}/margin/")
+            }
+            result[period] = row
+    return result
+
+
+def evaluate(
+    data: Path, artifact: Path, cache: Path, upstream: Path, baseline_export: Path | None = None
+) -> dict[str, Any]:
+    frozen = require_freeze(cache, upstream)
+    games, index, pace, _ = _context(data)
+    heads = frozen["margin_calibration"]["heads"]
+    if pace != frozen["margin_calibration"]["pace"]:
+        raise ValueError("Frozen benchmark pace has drifted")
+    game_index = {game.game_id: game for game in games}
+    capture = (
+        _read_baselines(baseline_export)
+        if baseline_export is not None
+        else _capture_baselines(data)
+    )
+    result = {}
+    for period, years in PERIODS.items():
+        baseline = capture[period]
+        y = np.asarray(baseline["y"], dtype=float)
+        game_group = np.unique(baseline["game_id"], return_inverse=True)[1].astype(np.int64)
+        day = _groups(artifact, years)
+        predicted = possession_predictions(data, years, baseline, day)
+        poss = {**baseline["pred"], **predicted}
+        contrasts = {}
+        for arm, estimate in poss.items():
+            if arm != "openrapm":
+                value = paired_delta(y, predicted["openrapm"], estimate, {"game": game_group})
+                contrasts[arm] = {**value, "verdict": verdict(value)}
+        targets = [game_index[g] for g in baseline["games"]]
+        margin = np.asarray([g.margin for g in targets], dtype=float)
+        if not np.allclose(margin, baseline["margin"]):
+            raise ValueError("OpenRAPM and DARKO differ on scored game margins")
+        raw = raw_margins(targets, day, index, pace)
+        actual = raw_margins(targets, day, index, pace, oracle=True)
+        game_pred = dict(baseline["calibrated"])
+        diagnostic = {}
+        for name, prediction in raw.items():
+            head = heads[name]
+            m = head["a"] + head["b"] * prediction
+            game_pred[name] = m, normal_cdf(m / head["sigma"])
+            m_actual = head["a"] + head["b"] * actual[name]
+            diagnostic[name] = metrics(margin, m_actual, normal_cdf(m_actual / head["sigma"]))
+        frozen_head = frozen["margin_calibration"]["ei39"]
+        ei39_margin = frozen_head["a"] + frozen_head["b"] * raw["openrapm"]
+        game_pred["openrapm_ei39"] = ei39_margin, normal_cdf(ei39_margin / frozen_head["sigma"])
+        week = week_clusters(np.asarray([g.day.toordinal() for g in targets], dtype=np.int64))
+        groups = {"game": np.arange(len(targets), dtype=np.int64), "week": week}
+        result[period] = {
+            "years": list(years),
+            "possessions": {
+                "rows": len(y),
+                "games": len(np.unique(game_group)),
+                "mse": {k: float(np.mean((y - v) ** 2)) for k, v in poss.items()},
+                "openrapm_minus": contrasts,
+            },
+            "games": {
+                "rows": len(targets),
+                "actual_minutes_diagnostic": diagnostic,
+                "arms": {name: metrics(margin, *value) for name, value in game_pred.items()},
+                "openrapm_minus": {
+                    name: paired(margin, game_pred["openrapm"], value, groups)
+                    for name, value in game_pred.items()
+                    if name != "openrapm"
+                },
+            },
+        }
+    return {
+        "freeze_sha256": sha256_file(FREEZE),
+        "baseline_export": None if baseline_export is None else sha256_file(baseline_export),
+        "periods": result,
+        "yoy": year_over_year(data, artifact, cache, upstream),
+        "wowy": wowy(cache),
+    }
+
+
+def _alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
+    from scipy.stats import rankdata  # type: ignore[import-untyped]
+
+    if len(a) < 2 or not np.std(a) or not np.std(b):
+        return {"players": len(a), "pearson": None, "spearman": None}
+    return {
+        "players": len(a),
+        "pearson": float(np.corrcoef(a, b)[0, 1]),
+        "spearman": float(np.corrcoef(rankdata(a), rankdata(b))[0, 1]),
+        "mae": float(np.mean(np.abs(a - b))),
+        "rmse": float(np.sqrt(np.mean((a - b) ** 2))),
+    }
+
+
+def year_over_year(data: Path, artifact: Path, cache: Path, upstream: Path) -> dict[str, Any]:
+    """Forward-only source game-ARMSE diagnostic plus independent RAPM and stability."""
+    mod = source_modules(upstream)
+    scoring = importlib.import_module("openrapm.scoring")
+    results = {}
+    for year in (2023, 2024, 2025):
+        previous = _ratings(artifact, "asof", year - 1)
+        previous = previous.loc[previous.cutoff == previous.cutoff.max()]
+        current = _ratings(artifact, "asof", year)
+        current = current.loc[current.cutoff == current.cutoff.max()]
+        stable = previous.merge(current, on="player_id", suffixes=("_old", "_new"))
+        common = stable[(stable.possessions_old >= 2000) & (stable.possessions_new >= 2000)]
+        with TemporaryDirectory(prefix="bil-openrapm-yoy-") as temp:
+            season = Season(data, year, cache, mod, Path(temp))
+            regular = season.stints[season.stints.phase == "RS"]
+            design = season.assemble(regular, set(regular.game_id))
+            label = mod["rapm"].SeasonSums(min_possessions=250)
+            independent = label.add(year + 1, design).ratings(penalties=(40000, 40000, 0))
+            independent["total"] = independent.offense - independent.defense
+            joined = previous.merge(independent[["player_id", "total"]], on="player_id")
+            metrics_by_arm = {}
+            for arm in ARMS:
+                frame = previous[["player_id", f"{arm}_off", f"{arm}_def", "possessions"]].copy()
+                frame.columns = ["player_id", "o", "d", "poss"]
+                frame["d"] *= -1.0
+                fills = scoring.replacement_level(frame, shrink=0.25)
+                pred = scoring.predict_season(scoring.Ratings(frame, *fills), design)
+                score = scoring.score(pred)
+                metrics_by_arm[arm] = {
+                    "game_armse": float(scoring.armse(score["tg"])),
+                    "game_armse_level_only": float(scoring.armse(score["tg_base"])),
+                    "team_game_possessions": score["tg_n"],
+                    "fills_raw_sign": list(fills),
+                    "independent_rapm": _alignment(joined[f"{arm}_total"], joined.total),
+                    "stability": _alignment(common[f"{arm}_total_old"], common[f"{arm}_total_new"]),
+                }
+            results[f"{year - 1}_to_{year}"] = metrics_by_arm
+    return results
+
+
+def wowy(cache: Path) -> dict[str, Any]:
+    seasons = {}
+    for year in (2023, 2024, 2025):
+        source = cache / f"donor-{year}.json"
+        row = json.loads(source.read_text())["wowy"]
+        if row is None:
+            raise ValueError(f"Missing outer held-back WOWY diagnostic for {year}")
+        seasons[str(year)] = row
+    paired_scores = {}
+    for arm in ARMS:
+        if arm == "openrapm":
+            continue
+        delta = np.array([row["mse"]["openrapm"] - row["mse"][arm] for row in seasons.values()])
+        se = float(np.std(delta, ddof=1) / np.sqrt(len(delta)))
+        paired_scores[arm] = {
+            "mean_difference": float(delta.mean()),
+            "paired_t": float(delta.mean() / se) if se else None,
+        }
+    return {"seasons": seasons, "openrapm_minus": paired_scores}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=("freeze", "baseline", "evaluate"))
+    parser.add_argument("upstream", type=Path)
+    parser.add_argument("--data", type=Path, default=Path("data"))
+    parser.add_argument("--artifact", type=Path, default=Path("data/processed/openrapm/v1"))
+    parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--baseline-export", type=Path)
+    args = parser.parse_args()
+
+    if args.stage == "baseline":
+        save_baselines(args.data, args.cache, args.upstream, args.out)
+        return
+    common = (args.data, args.artifact, args.cache, args.upstream)
+    result = freeze(*common) if args.stage == "freeze" else evaluate(*common, args.baseline_export)
+    args.out.write_text(json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n")
+
+
+if __name__ == "__main__":
+    main()

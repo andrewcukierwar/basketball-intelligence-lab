@@ -1,0 +1,260 @@
+{
+  "attribution": "OpenRAPM by Nathan Walker",
+  "website": "https://openrapm.com",
+  "comparison_scope": "season aggregates over matching NBA player IDs",
+  "freeze_sha256": "0a7c736c08e05fea40ca97c1f37d363aada0e0091fdaf30a2f5f6d9246583095",
+  "published_file_sha256": "3e353ae6f7d5289e32d0c76db45b74bbbc4fad5671fd69569e33555b9432241d",
+  "seasons": {
+    "2005": {
+      "players": 445,
+      "pearson": 0.942503967406911,
+      "spearman": 0.9454625477564489,
+      "mae": 0.7588812602958422,
+      "rmse": 1.010578566611217,
+      "top_20_overlap": 14,
+      "top_k": 20,
+      "descriptive_players": 464,
+      "published_players": 445
+    },
+    "2006": {
+      "players": 440,
+      "pearson": 0.9659968676022802,
+      "spearman": 0.9690629523090728,
+      "mae": 0.7826471498256055,
+      "rmse": 1.0538267871041254,
+      "top_20_overlap": 18,
+      "top_k": 20,
+      "descriptive_players": 458,
+      "published_players": 440
+    },
+    "2007": {
+      "players": 444,
+      "pearson": 0.9540666179746001,
+      "spearman": 0.9591430003165698,
+      "mae": 0.6556738472688282,
+      "rmse": 0.860604575290598,
+      "top_20_overlap": 15,
+      "top_k": 20,
+      "descriptive_players": 458,
+      "published_players": 444
+    },
+    "2008": {
+      "players": 438,
+      "pearson": 0.9617170923740679,
+      "spearman": 0.9631936511819403,
+      "mae": 0.6379393215626061,
+      "rmse": 0.8316957994868989,
+      "top_20_overlap": 16,
+      "top_k": 20,
+      "descriptive_players": 451,
+      "published_players": 438
+    },
+    "2009": {
+      "players": 427,
+      "pearson": 0.9613669163227252,
+      "spearman": 0.9564335368821213,
+      "mae": 0.6131455990879242,
+      "rmse": 0.7958393649914342,
+      "top_20_overlap": 15,
+      "top_k": 20,
+      "descriptive_players": 445,
+      "published_players": 427
+    },
+    "2010": {
+      "players": 433,
+      "pearson": 0.9617722851536669,
+      "spearman": 0.9590827526702724,
+      "mae": 0.6070760627980087,
+      "rmse": 0.7800989425392558,
+      "top_20_overlap": 16,
+      "top_k": 20,
+      "descriptive_players": 442,
+      "published_players": 433
+    },
+    "2011": {
+      "players": 435,
+      "pearson": 0.9589470856337365,
+      "spearman": 0.9571724955622128,
+      "mae": 0.6971290636858785,
+      "rmse": 0.9267891260289136,
+      "top_20_overlap": 15,
+      "top_k": 20,
+      "descriptive_players": 452,
+      "published_players": 435
+    },
+    "2013": {
+      "players": 453,
+      "pearson": 0.9547313253010368,
+      "spearman": 0.9452286524213762,
+      "mae": 0.5873768374437487,
+      "rmse": 0.7302893779803208,
+      "top_20_overlap": 17,
+      "top_k": 20,
+      "descriptive_players": 471,
+      "published_players": 453
+    },
+    "2015": {
+      "players": 474,
+      "pearson": 0.9587711556480983,
+      "spearman": 0.9606701123556945,
+      "mae": 0.6636013854924465,
+      "rmse": 0.8566466864060963,
+      "top_20_overlap": 15,
+      "top_k": 20,
+      "descriptive_players": 491,
+      "published_players": 474
+    },
+    "2016": {
+      "players": 460,
+      "pearson": 0.9585856085005788,
+      "spearman": 0.9600225489100945,
+      "mae": 0.6094236329933796,
+      "rmse": 0.7962674565756769,
+      "top_20_overlap": 16,
+      "top_k": 20,
+      "descriptive_players": 478,
+      "published_players": 460
+    },
+    "2017": {
+      "players": 468,
+      "pearson": 0.9694111602923303,
+      "spearman": 0.9690819264862206,
+      "mae": 0.5808425283755175,
+      "rmse": 0.7252190749634088,
+      "top_20_overlap": 17,
+      "top_k": 20,
+      "descriptive_players": 486,
+      "published_players": 468
+    },
+    "2019": {
+      "players": 497,
+      "pearson": 0.9560621000611456,
+      "spearman": 0.957919476823963,
+      "mae": 0.5860652351073307,
+      "rmse": 0.8235286185305633,
+      "top_20_overlap": 17,
+      "top_k": 20,
+      "descriptive_players": 530,
+      "published_players": 497
+    },
+    "2020": {
+      "players": 504,
+      "pearson": 0.9593594208354663,
+      "spearman": 0.9607798558961118,
+      "mae": 0.5279777199278591,
+      "rmse": 0.6824196494478244,
+      "top_20_overlap": 17,
+      "top_k": 20,
+      "descriptive_players": 530,
+      "published_players": 504
+    },
+    "2021": {
+      "players": 523,
+      "pearson": 0.9724935424412194,
+      "spearman": 0.9697127081385786,
+      "mae": 0.5434153818245413,
+      "rmse": 0.6761109144303815,
+      "top_20_overlap": 17,
+      "top_k": 20,
+      "descriptive_players": 540,
+      "published_players": 523
+    },
+    "2022": {
+      "players": 546,
+      "pearson": 0.9676576597253184,
+      "spearman": 0.9584130378335485,
+      "mae": 0.5056041350388527,
+      "rmse": 0.6397370187953386,
+      "top_20_overlap": 15,
+      "top_k": 20,
+      "descriptive_players": 606,
+      "published_players": 546
+    },
+    "2023": {
+      "players": 517,
+      "pearson": 0.9725419510903535,
+      "spearman": 0.9741475289581625,
+      "mae": 0.4515334535183743,
+      "rmse": 0.5777279141201571,
+      "top_20_overlap": 16,
+      "top_k": 20,
+      "descriptive_players": 541,
+      "published_players": 517
+    },
+    "2024": {
+      "players": 539,
+      "pearson": 0.9692133440373203,
+      "spearman": 0.9668832960232706,
+      "mae": 0.5243166626328625,
+      "rmse": 0.6809491613447115,
+      "top_20_overlap": 17,
+      "top_k": 20,
+      "descriptive_players": 572,
+      "published_players": 539
+    },
+    "2025": {
+      "players": 542,
+      "pearson": 0.9703908385509962,
+      "spearman": 0.9675181000393203,
+      "mae": 0.5337366003526982,
+      "rmse": 0.6790154240196872,
+      "top_20_overlap": 15,
+      "top_k": 20,
+      "descriptive_players": 569,
+      "published_players": 542
+    },
+    "2026": {
+      "players": 556,
+      "pearson": 0.9517709882058116,
+      "spearman": 0.948496111211193,
+      "mae": 0.6378038517277463,
+      "rmse": 0.8073217718024969,
+      "top_20_overlap": 14,
+      "top_k": 20,
+      "descriptive_players": 582,
+      "published_players": 556
+    }
+  },
+  "descriptive_vs_final_game_day": {
+    "2022": {
+      "asof_cutoff": "2022-06-16",
+      "players": 606,
+      "pearson": 0.9659198344599058,
+      "spearman": 0.9577919930678107,
+      "mae": 0.5490555658806624,
+      "rmse": 0.6847912362057552
+    },
+    "2023": {
+      "asof_cutoff": "2023-06-12",
+      "players": 541,
+      "pearson": 0.9791351731487481,
+      "spearman": 0.9791502683973234,
+      "mae": 0.41541362022761325,
+      "rmse": 0.521447121966315
+    },
+    "2024": {
+      "asof_cutoff": "2024-06-17",
+      "players": 572,
+      "pearson": 0.982264329108803,
+      "spearman": 0.9818084740284244,
+      "mae": 0.42156624510517865,
+      "rmse": 0.547980116748138
+    },
+    "2025": {
+      "asof_cutoff": "2025-06-22",
+      "players": 569,
+      "pearson": 0.9947404508937108,
+      "spearman": 0.9939256573573344,
+      "mae": 0.2313179739492714,
+      "rmse": 0.2962945724659099
+    },
+    "2026": {
+      "asof_cutoff": "2026-06-13",
+      "players": 582,
+      "pearson": 0.9992468112376767,
+      "spearman": 0.9992101930686849,
+      "mae": 0.07633634571402315,
+      "rmse": 0.1044595918824016
+    }
+  }
+}

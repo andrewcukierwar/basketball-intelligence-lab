@@ -86,7 +86,14 @@ LOG_SEASONS = (2019, 2020, 2021, 2022, 2023, 2024, 2025)
 TARGET_SEASON = 2025
 
 
-def _load_silver_season(processed: Path, season: int, pin: SeasonPin, temp: Path) -> SeasonLoad:
+def _load_silver_season(
+    processed: Path,
+    season: int,
+    pin: SeasonPin,
+    temp: Path,
+    *,
+    include_stream_revision: bool = False,
+) -> SeasonLoad:
     """Verify and load an ADR-0051 silver modern season without relaxing multiseason's guard."""
     row_dir = processed / pin.label / pin.row_set
     pilot_dir = processed / pin.label / pin.pilot_build
@@ -118,7 +125,7 @@ def _load_silver_season(processed: Path, season: int, pin: SeasonPin, temp: Path
     )
     query = ROW_SQL.format(
         players=players,
-        stream_revision="",
+        stream_revision="c.stream_revision, " if include_stream_revision else "",
         game_revision="",
         outcome="c.model_points, ",
     )
