@@ -53,7 +53,7 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
   - `classic_A` correlates 0.93 with as-published LEBRON, but its spread is about 1.35–1.6 times too wide.
   - LA-RAPM agrees only weakly with #317 (r 0.49 / 0.61). It agrees just 0.66 with published LEBRON itself, so it is a different estimand.
   - Published values were restated (as-published vs current r 0.95).
-  - Published values were first read after the freeze commit, while the scored evaluation was running. The hash guard keeps them out of the results.
+  - Published values were first read about 12:31, after the freeze commit and before the scored run started (18:54). The hash guard keeps them out of the results.
 - **Interruption.** The evaluation run was interrupted once by a computer restart and rerun from the start, because no checkpoint had been written yet. It took 2.9 hours.
 
 ## Verification performed

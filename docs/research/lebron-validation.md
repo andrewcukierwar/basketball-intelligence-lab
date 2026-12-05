@@ -8,7 +8,7 @@ This runs the preregistered evaluation in [spec §7](lebron-methodology.md#7-pre
 
 1. The freeze record, [lebron-freeze.json](lebron-freeze.json), was committed at `96a711e`. It holds the code and input hashes, every selected parameter, the zero-prior λ, the calibration heads, the development checks and a crosscheck against the published #317 as-of ratings (max difference 5e-9 over 5,657 player-games).
 2. `evaluate` refused to run until that file was committed. It reran DARKO and checked it against the archived run (`darko/m9_dpm_validation_v2.json`, matched), and checked the freeze against the code and inputs again before scoring 2023+. The 20 frozen dependency files were byte-identical to the freeze's `code_sha256` (recorded in the results). The scored run started 2026-12-04 18:54 and finished 21:48. An earlier attempt was interrupted by a restart before writing any checkpoint.
-3. Published LEBRON values were first read after the freeze commit (§6), while the evaluation was running. They cannot have affected the results: every λ, arm, constant, head and input was fixed in the freeze, and `evaluate` refuses to run if any frozen hash differs.
+3. Published LEBRON values were first read at about 12:31 on 2026-12-04 (§6). That was after the freeze commit (12:29) and before the scored run started (18:54). They cannot have affected the results: every λ, arm, constant, head and input was fixed in the freeze, and `evaluate` refuses to run if any frozen hash differs.
 
 No selection used 2023+ outcomes, EPM, or published LEBRON.
 
@@ -70,7 +70,7 @@ Paired differences (primary − comparator), with game-clustered 95% intervals; 
 **Reading:**
 
 - At the game level, `2026_A` with its own head is level with or slightly better than DARKO DPM and `ei_daily` in 2023–25. Its RMSE gain over both, and its log-loss gain over `ei_daily`, have intervals entirely below 0. In 2025–26 it beats `ei_daily` on both metrics; the other contrasts are inconclusive.
-- **Under the matched `ei39` head,** neither primary can be told apart from DARKO DPM or `ei_daily` on either metric in either period, with one exception: in 2025–26, `classic_A:ei39` beats `ei_daily` on log loss (−0.0124 [−0.0239, −0.0016]), and `2026_A:ei39` is worse than `team_daily` on both metrics (RMSE +0.181 [+0.027, +0.335], log loss +0.0137 [+0.0050, +0.0226]).
+- **Under the matched `ei39` head,** neither primary can be told apart from DARKO DPM or `ei_daily` on either metric in either period, with one exception: in 2025–26, `classic_A:ei39` beats `ei_daily` on log loss (−0.0124 [−0.0239, −0.0016]). Separately, in 2025–26 `2026_A:ei39` is worse than `team_daily` on both metrics (RMSE +0.181 [+0.027, +0.335], log loss +0.0137 [+0.0050, +0.0226]).
 - `classic_A` is indistinguishable from DARKO, EI and `team_daily` on every contrast except log loss vs `ei_daily` in 2025–26 (better).
 - In 2025–26 `team_daily` is the best arm.
 - The possession-level deficit therefore does not carry over to team-game prediction once each arm's margin is calibrated.
