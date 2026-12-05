@@ -57,7 +57,7 @@ The maintainer asked for the new LEBRON issues from the Gemini review to be work
 | Builds | Roles about 75 s; box prior 35 s; luck sensitivity 6 s, with #314's columns rebuilt to 2e-15 |
 | `python -m bil.models.lebron.upstream` | 1,092 s after the review fixes (first run 1,669 s); wrote `lebron-upstream-v1.json` |
 | Default-path replay | Roles and box prior rebuilt with default options: `outputs_sha256` and constants identical to v3 |
-| Independent review | Fresh Opus subagent, high effort. One blocker: the aligned ridge left the `pts` collinearity in place (α at the grid edge). Fixed by dropping `pts` from the offense ridge; builds and comparison rerun. Non-blocking points taken: a distinct roles contract, sensitivity digests in the JSON, a stricter rebuild check, a game-identity check, team X disclosed as not as-of, wording, the SD definition, the test count and four tests. |
+| Independent review | Fresh Opus subagent, high effort. One blocker: the aligned ridge left the `pts` collinearity in place (α at the grid edge). Fixed by dropping `pts` from the offense ridge; builds and comparison rerun. A focused re-review found no blockers; its wording note was applied. Non-blocking points taken: a distinct roles contract, sensitivity digests in the JSON, a stricter rebuild check, a game-identity check, team X disclosed as not as-of, wording, the SD definition, the test count and four tests. |
 
 ## Blockers and remaining risks
 
