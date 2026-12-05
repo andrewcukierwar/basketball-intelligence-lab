@@ -76,7 +76,8 @@ def test_holdouts_score_each_regular_season_possession_once_after_its_cutoff() -
     playoff = rows.day >= START + 50
     cuts = penalty.cutoffs(rows, 2020)
     assert cuts[: len(penalty.EARLY_DAYS)] == [START + k for k in penalty.EARLY_DAYS]
-    assert all(b - a == penalty.STEP_DAYS for a, b in zip(cuts[5:], cuts[6:], strict=False))
+    late = cuts[len(penalty.EARLY_DAYS) - 1 :]  # from day 14 on
+    assert all(b - a == penalty.STEP_DAYS for a, b in zip(late, late[1:], strict=False))
     held = penalty.holdouts(rows, playoff, 2020)
     scored = np.concatenate([h for _, h in held])
     assert np.array_equal(np.sort(scored), np.flatnonzero(~playoff))

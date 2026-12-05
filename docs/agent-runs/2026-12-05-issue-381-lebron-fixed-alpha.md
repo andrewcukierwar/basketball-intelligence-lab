@@ -1,9 +1,9 @@
 # Agent run: LEBRON fixed-α penalty and possession level (#381)
 
 - **Date:** 2026-12-05
-- **Status:** Awaiting review
+- **Status:** Completed
 - **Related issues:** #46, #317, #318, #381; feeds #384
-- **Branch / commit / PR:** `claude/issue-381-lebron-fixed-alpha`; PR to follow.
+- **Branch / commit / PR:** `claude/issue-381-lebron-fixed-alpha`; PR #387.
 
 ## Objective and authorized scope
 
@@ -57,9 +57,12 @@ Falsification: if fixed α does not improve development MSE, keep the v2 referen
 | `uv run pytest -q` | 1169 passed, 3 skipped |
 | `ruff check .`, `ruff format --check .`, `mypy src` | Pass |
 | `python -m bil.models.lebron.penalty --half-life-check` | Completed in 996 s; wrote `lebron-penalty-v1.json` |
-| Independent review | Pending |
+| Independent review | Fresh Opus subagent, high effort: no blockers. Non-blocking points addressed in the docs (prior-arm centering, `2026` equivalence, half-life wording, skipped seasons, Day-4 mapping, criterion mapping) |
 
 ## Blockers and remaining risks
+
+- **Criteria mapping.** Early cutoffs (criterion 2) are a new module, not a change to `rapm.select_lambda` (rule 3). The tests are in `tests/test_lebron_penalty.py`; `select_half_life` and variant A were covered in #383.
+- **Hashes.** `rapm.py`'s `code_sha256` no longer matches the `lebron-rapm-v2` manifest; rebuild or replay that build from `96a711e`. Under `penalty="fixed"`, `fit_window`'s `lam` argument is α itself.
 
 - **The 2020–23 test seasons are not fresh.** They were part of #317's own λ selection, which, if anything, favors the frozen arm.
 - **Replay guard.** `rapm.py`'s hash changes, so #318's `evaluate` guard will refuse to run on this commit. A replay should use `96a711e`, as noted in the validation gaps report.
