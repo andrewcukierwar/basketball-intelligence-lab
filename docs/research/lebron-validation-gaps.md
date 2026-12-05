@@ -35,3 +35,7 @@ This lists where the #318 validation differs from, or does less than, the prereg
 | 2025–26 `silver` | Development-exposed (ADR-0051) |
 | `lebron-classic` | External constants (boxPIPM, S7 X) fit on seasons that overlap development. #315's classic role rules were revised after a face-validity review that included 2023–26 (spec §7). |
 | Pre-freeze exposure | On 2026-12-03, about 20 rows of 2014–15 boxLEBRON were seen; no LEBRON values (#322). No selection used them. |
+
+## Replay
+
+The evaluation ran at code commit `332ee00` with the freeze record committed at `96a711e`. After it finished, `main` changed one frozen dependency, `bil/models/ei_2025_silver_replay.py`: OpenRAPM (#374) added an optional keyword argument whose default leaves this module's output unchanged. `evaluate`'s guard compares file hashes, so it will refuse a rerun on later commits. To replay, check out `96a711e` (`darko/validation.py` on `main` is byte-identical to the frozen version).
