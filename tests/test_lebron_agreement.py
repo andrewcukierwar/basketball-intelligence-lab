@@ -2,12 +2,17 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 
+from bil.models.lebron import agreement
 from bil.models.lebron.agreement import (
     Snapshot,
+    _rank,
     choose,
     compare,
+    crosswalk,
     html_table,
+    latest_static,
     snapshot_rows,
     static_rows,
     stats,
@@ -68,3 +73,49 @@ def test_stats_and_compare_on_a_scaled_copy() -> None:
     assert block is not None
     assert block["pooled"]["n"] == 3
     assert set(block["by_season"]) == {"2020"}
+
+
+def test_spearman_uses_average_ranks_for_ties() -> None:
+    np.testing.assert_array_equal(_rank(np.array([2.0, 1.0, 2.0, 3.0])), [2.5, 1.0, 2.5, 4.0])
+    # Row order cannot change a tied comparison.
+    ours = np.array([1.0, 2.0, 2.0, 3.0, 4.0])
+    theirs = np.array([1.0, 3.0, 2.0, 3.0, 5.0])
+    w = np.ones(5)
+    order = np.array([4, 2, 0, 3, 1])
+    assert stats(ours, theirs, w)["spearman"] == stats(ours[order], theirs[order], w)["spearman"]
+
+
+def test_html_table_keeps_rows_with_duplicate_headers() -> None:
+    html = (
+        "<table><tr><th>Season</th><th>LEBRON</th><th>Tier</th><th>Tier</th></tr>"
+        "<tr><td>2020-21</td><td>1.5</td><td>A</td><td>B</td></tr>"
+        "<tr><td>2020-21</td><td>0.5</td><td>C</td><td>D</td></tr></table>"
+    )
+    rows = html_table(html, "LEBRON")
+    assert rows == [
+        {"Season": "2020-21", "LEBRON": "1.5", "Tier": "A", "Tier.1": "B"},
+        {"Season": "2020-21", "LEBRON": "0.5", "Tier": "C", "Tier.1": "D"},
+    ]
+
+
+def test_crosswalk_adds_ids_from_tables_without_overriding() -> None:
+    tables = [[{"bref_id": "old01", "NBA ID": "11"}, {"bref_id": "a01", "NBA ID": "99"}]]
+    assert crosswalk(tables, {"a01": 7}) == {"a01": 7, "old01": 11}
+
+
+def test_latest_static_picks_the_newest_capture_with_season_files(tmp_path: Path) -> None:
+    for day, files in (("2026-12-01", True), ("2026-12-04", True), ("2026-12-09", False)):
+        folder = tmp_path / day / "static"
+        folder.mkdir(parents=True)
+        if files:
+            (folder / "2022-23.json").write_text("{}")
+    assert latest_static(tmp_path) == tmp_path / "2026-12-04" / "static"
+
+
+def test_run_refuses_before_the_freeze_is_committed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(agreement, "_committed", lambda path: False)
+    with pytest.raises(RuntimeError, match="not committed"):
+        agreement.run(tmp_path, tmp_path, tmp_path / "out.json")
+    assert not (tmp_path / "out.json").exists()

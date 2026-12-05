@@ -1137,6 +1137,12 @@ def run(data_root: Path, out: Path, hard_roles: bool = False) -> dict[str, Any]:
 # --- Summary ----------------------------------------------------------------------------------
 
 
+def _pair(off: float | None, dfn: float | None) -> list[float] | None:
+    if off is None or dfn is None or not (math.isfinite(off) and math.isfinite(dfn)):
+        return None
+    return [round(off, 4), round(dfn, 4)]
+
+
 def summarize(build: Path) -> dict[str, Any]:
     """Aggregate diagnostics only: fold scores, magnitudes, variant agreement, X tables."""
     manifest_bytes = (build / "manifest.json").read_bytes()
@@ -1196,7 +1202,8 @@ def summarize(build: Path) -> dict[str, Any]:
           SELECT *, row_number() OVER (PARTITION BY season_start_year, player_id
             ORDER BY game_date DESC, game_id DESC) AS rk FROM {asof})
         SELECT a.season_start_year, corr(a.classic_ii_off, d.classic_ii_off),
-          corr(a.classic_ii_def, d.classic_ii_def)
+          corr(a.classic_ii_def, d.classic_ii_def),
+          corr(a."2026_ii_off", d."2026_ii_off"), corr(a."2026_ii_def", d."2026_ii_def")
         FROM a JOIN {desc} d USING (season_start_year, player_id)
         WHERE rk = 1 AND d.poss >= 2000 GROUP BY 1 ORDER BY 1
         """
@@ -1226,8 +1233,14 @@ def summarize(build: Path) -> dict[str, Any]:
         "x_ii": {s: v["x_ii"] for s, v in parents["seasons"].items()},
         "magnitudes": magnitudes,
         "asof_rows": asof_n[0] if asof_n else 0,
+        # Per season, [offense, defense] for each configuration; null where a
+        # configuration has no as-of values (2026 before 2006-07).
         "asof_last_vs_descriptive_r": {
-            roles._label(r[0]): [round(r[1], 4), round(r[2], 4)] for r in last
+            roles._label(r[0]): {
+                "classic_ii": _pair(r[1], r[2]),
+                "2026_ii": _pair(r[3], r[4]),
+            }
+            for r in last
         },
         "face_validity": faces,
     }

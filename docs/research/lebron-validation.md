@@ -116,6 +116,16 @@ Correlation of season s's end-of-season as-of rating with an independent zero-pr
 | 2023→24 | **0.444** | 0.322 | 0.437 | 0.391 | 0.358 | 0.448 | 417 |
 | 2024→25 | **0.469** | 0.336 | 0.450 | 0.418 | 0.381 | 0.433 | 418 |
 
+Possession-weighted RMSE of the total against the label (lower is better):
+
+| Pair | `2026_A` | `2026` box only | `2026` zero prior | `classic_A` | `classic` box only | `classic` zero prior |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2022→23 | 1.740 | 1.589 | 1.725 | 2.725 | 2.873 | **1.350** |
+| 2023→24 | 1.790 | 1.700 | 1.732 | 2.805 | 2.933 | **1.309** |
+| 2024→25 | 1.701 | 1.601 | 1.738 | 2.541 | 2.616 | **1.378** |
+
+RMSE and correlation disagree. The label is a zero-prior ridge, so it is strongly shrunk, and RMSE rewards arms whose scale matches it. `classic` zero prior has the lowest RMSE because it is built the same way. `classic_A` and `classic` box only have the highest RMSE because of `classic`'s wide prior spread (see the agreement section). Ranking quality is better read from r.
+
 `2026_A` has the highest r_total in every pair except 2023→24, where `classic` zero prior is slightly higher (0.448 vs 0.444). Offense is predicted better than defense in every arm (r_offense 0.40–0.49, r_defense 0.20–0.41). 53–71 players with labels were unrated at the end of s and are reported in the JSON, not imputed. The development pairs 2020→21 and 2021→22 (in the freeze record) show the same ordering for the primaries.
 
 ## Year-to-year stability
@@ -132,22 +142,26 @@ Luck adjustment (A) is more stable than unadjusted (N) in every evaluation pair 
 
 ## Agreement with published LEBRON (diagnostic only)
 
-Run after the freeze. Published values are BBall Index's (#322, ADR-0052); only aggregate statistics are stored. **Agreement is not evidence of accuracy** (project plan rule 5), and none of it was used to choose or relabel anything. Players with 500+ minutes; total = O + D, defense positive-is-good on both sides.
+Run after the freeze. Published values are BBall Index's (#322, ADR-0052); only aggregate statistics are stored. **Agreement is not evidence of accuracy** (project plan rule 5), and none of it was used to choose or relabel anything. Players with 500+ minutes; total = O + D, defense positive-is-good on both sides. Spearman correlations use average ranks for ties (published values are rounded to two decimals). This section reflects the #383 revision of [lebron-agreement-v1.json](lebron-agreement-v1.json); the first version (#375) used arbitrary tie ranks, left 553 pre-2013 snapshot rows unmapped (3,694 as-published player-seasons), and compared LA-RAPM only with prior-informed ratings.
 
 | Comparison | Seasons | Player-seasons | `classic_A` r (O / D / total) | `2026_A` r (O / D / total) |
 | --- | --- | --- | --- | --- |
 | Current `/data/` files (Last-Modified 2026-12) | 11 (2014–25, without 2017) | 3,988 | 0.93 / 0.88 / 0.92 | 0.90 / 0.79 / 0.89 |
-| As published: one Wayback snapshot per season | 11 (2009–22, without 2011, 2013, 2017) | 3,694 | 0.94 / 0.91 / 0.93 | 0.93 / 0.86 / 0.92 |
+| As published: one Wayback snapshot per season | 11 (2009–22, without 2011, 2013, 2017) | 3,888 | 0.93 / 0.91 / 0.93 | 0.93 / 0.86 / 0.92 |
 
-- **As-published snapshots.** For each season, the latest snapshot taken between April 15 and October 1 of the following year; otherwise the earliest later snapshot. 2020–21, 2021–22 and 2022–23 have off-season snapshots. 2009–10 to 2019–20 come from a 2020-12-27 database snapshot. It was taken after the next season began, so it does not meet the issue's "dated before the cutoff" rule (a disclosed deviation). Players not in the current files' Basketball-Reference map are excluded. 2023–24 and later have no qualifying snapshot. The only archived 2023–24 values are in a 2024-04-08 snapshot, taken six days before that regular season ended, which the rule excludes. Per-season r_total for `classic_A` is 0.92–0.95.
-- **Scale.** `classic_A` is spread about 1.35–1.6 times as wide as published LEBRON (SD of total 2.76–2.86 vs 1.80–2.04; slope of published on ours 0.58–0.69). `2026_A` matches the published scale (slope 0.81–0.93).
-- **Restatement.** Published values have been revised since first publication: as-published vs current r = 0.95 (O), 0.93 (D), 0.95 (total), RMS difference 0.67 on totals, over 2,872 player-seasons. Our ratings agree slightly better with the as-published versions than with the current ones.
+- **As-published snapshots.** For each season, the latest snapshot taken between April 15 and October 1 of the following year; otherwise the earliest later snapshot. 2020–21, 2021–22 and 2022–23 have off-season snapshots. 2009–10 to 2019–20 come from a 2020-12-27 database snapshot. It was taken after the next season began, so it does not meet the issue's "dated before the cutoff" rule (a disclosed deviation). Players are matched to NBA ids through a Basketball-Reference crosswalk built from the current files plus every snapshot table that carries both ids (#383), so no snapshot rows are left unmapped. 2023–24 and later have no qualifying snapshot. The only archived 2023–24 values are in a 2024-04-08 snapshot, taken six days before that regular season ended, which the rule excludes. Per-season r_total for `classic_A` is 0.92–0.95.
+- **Scale.** `classic_A` is spread about 1.35–1.6 times as wide as published LEBRON (SD of total 2.74–2.86 vs 1.80–2.03; slope of published on ours 0.58–0.69). `2026_A` matches the published scale (slope 0.81–0.93).
+- **Restatement.** Published values have been revised since first publication: as-published vs current r = 0.95 (O), 0.93 (D), 0.95 (total), RMS difference 0.67 on totals, over 2,875 player-seasons. Our ratings agree slightly better with the as-published versions than with the current ones.
 - **boxLEBRON vs the #316 prior.** From the box-prior page's 2026-06-14 Wayback snapshot (2014–15 to 2020–21, 1,906 player-seasons; a current-version comparison, not as-published): `classic` r = 0.95 / 0.87 / 0.91 (O / D / total), `2026` 0.91 / 0.79 / 0.89. The as-published snapshots for 2020–21 to 2022–23 (the two season pages' off-season snapshots and the 2023-06-02 database page) give the same picture (classic r_total 0.92).
-- **LA-RAPM vs #317.** Published luck-adjusted RAPM (2020–21 and 2021–22 only, 737 player-seasons) agrees weakly with our final ratings: `classic_A` r_total 0.49, `2026_A` 0.61. #317 does not publish a separate RAPM component, so this compares LA-RAPM with the same final ratings that agree 0.93 with published LEBRON. For context, published LA-RAPM agrees only 0.66 (total; 0.66 O, 0.60 D) with published LEBRON itself, and its spread is much smaller (SD 1.16 vs 1.83). So published LA-RAPM is a different estimand from published LEBRON, possibly more strongly shrunk. The low agreement does not point to a defect in #317.
+- **LA-RAPM.** Published luck-adjusted RAPM (2020–21 and 2021–22 only, 737 player-seasons) agrees weakly with our final, box-prior-informed ratings: `classic_A` r_total 0.49, `2026_A` 0.61. That comparison is not like for like, because LA-RAPM has no box prior. Against zero-prior ridges built with the frozen zero-prior λ and variant A targets (#383), agreement is higher, and the scale matches:
+  - `classic` zero prior (single season): r = 0.74 / 0.67 / 0.72 (O / D / total). By season, r_total is 0.89 in 2020–21 and 0.59 in 2021–22. SD of total is 1.11, against LA-RAPM's 1.16.
+  - `2026` zero prior (decay window): r_total 0.65, SD 1.92.
+  - So published LA-RAPM behaves like a prior-free single-season RAPM. The 2021–22 snapshot is dated 2022-06-07, before that season's Finals ended, which may explain part of the lower agreement that season.
+  - Published LA-RAPM agrees only 0.66 with published LEBRON itself (SD 1.16 vs 1.83), as expected of a prior-free component.
 
 ## Conclusions
 
 - **Possession level.** Neither LEBRON configuration matches DARKO or EI on the primary metric. Part of the gap is the missing context term, which is faithful to S8.
 - **Game level.** Under the matched #39 head (`ei39`), both configurations are level with DARKO and EI in both periods (except a `classic` log-loss gain over EI in 2025–26), and `lebron-2026` is worse than `team_daily` in 2025–26. With its own frozen head, `lebron-2026` is level with or slightly better than DARKO and EI in 2023–25, and better than EI in 2025–26. `lebron-classic` is level with the comparators under either head. Neither beats `team_daily` in 2025–26.
 - **R2 (luck and roles).** Luck adjustment makes players' ratings more stable year to year, but improves possession MSE only for `classic` in 2023–25. Soft vs hard roles changes nothing detectable. Role padding (ii) is not the best padding for `2026`. The box prior, the full model over the prior alone, and the decay window are the elements with clear, consistent effects.
-- **Agreement.** `lebron-classic`, the configuration built to follow BBall Index's documented method, ranks players most like published LEBRON (r 0.93 as published), but its scale is too wide. Published LA-RAPM is a different estimand from published LEBRON, and agrees weakly with both.
+- **Agreement.** `lebron-classic`, the configuration built to follow BBall Index's documented method, ranks players most like published LEBRON (r 0.93 as published), but its scale is too wide. Published LA-RAPM matches a zero-prior single-season ridge (r 0.72, same scale), not the final ratings.

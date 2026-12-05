@@ -200,3 +200,54 @@ def test_descriptive_sides_are_centered_on_season_possessions() -> None:
             for side in ("off", "def"):
                 values = np.asarray(out[f"{config}_{var}_{side}"])
                 assert float((values * weight[side]).sum()) == pytest.approx(0.0, abs=1e-6)
+
+
+def test_variant_a_takes_offense_from_shooter_and_defense_from_team() -> None:
+    rows = _rows(40, per_day=60, seed=3)
+    rng = np.random.default_rng(4)
+    design = rows.design
+    ids = list(design.player_ids)
+    m = design.size
+    players = design.players.toarray()
+    on_def_11 = players[:, m + ids.index(11)] != 0
+    on_off_2 = players[:, ids.index(2)] != 0
+    noise = rng.normal(0, 20, size=len(rows.day))
+    shooter = 100.0 + 6.0 * on_off_2 + noise  # offense signal only
+    team = 100.0 - 6.0 * on_def_11 + noise  # defense signal only: 11 allows 6 fewer
+    for clock in ("season", "asof"):
+        rows.y[f"shooter:{clock}"] = shooter
+        rows.y[f"team:{clock}"] = team
+        rows.y[f"padded:{clock}"] = 100.0 + noise
+        rows.y[f"none:{clock}"] = 100.0 + noise
+    lambdas = {c: {t: 0.001 for t in rapm.TARGETS} for c in rapm.CONFIGS}
+    out = rapm.descriptive(rows, _priors(rows, START + 39), lambdas, 365.0)
+    pid = np.asarray(out["player_id"])
+    i2, i11 = int(np.flatnonzero(pid == 2)[0]), int(np.flatnonzero(pid == 11)[0])
+    a_off, a_def = np.asarray(out["classic_A_off"]), np.asarray(out["classic_A_def"])
+    b_def = np.asarray(out["classic_B_def"])  # defense from the shooter fit
+    assert a_off[i2] > 3.0
+    assert a_def[i11] > 3.0  # positive defense is good
+    assert abs(b_def[i11]) < 2.0  # the shooter target carries no defensive signal
+
+
+def test_select_half_life_prefers_short_memory_when_skill_changes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # One season whose star changes sign two-thirds of the way through.
+    rows = _rows(240, per_day=80, seed=5)
+    ids = list(rows.design.player_ids)
+    on_off_2 = rows.design.players.toarray()[:, ids.index(2)] != 0
+    late = rows.day >= START + 120
+    shift = np.where(late & on_off_2, -16.0, 0.0)  # +4 becomes -12 per 100
+    for key in rows.y:
+        rows.y[key] = rows.y[key] + shift
+    monkeypatch.setattr(rapm, "HALF_LIFE_SEASONS", (2020,))
+    monkeypatch.setattr(rapm, "HALF_LIVES", (20.0, 1460.0))
+    priors = _priors(rows, START + 239)
+    lambdas = {t: 0.001 for t in rapm.TARGETS}
+    out = rapm.select_half_life(rows, priors, lambdas)
+    expected = sum(hold.size for _, _, hold in rapm.forecast_sets(rows, (2020,)))
+    assert out["possessions"] == expected > 0
+    assert set(out["mse"]) == {"20", "1460"}
+    assert out["half_life_days"] == 20.0
+    assert out["mse"]["20"] < out["mse"]["1460"]

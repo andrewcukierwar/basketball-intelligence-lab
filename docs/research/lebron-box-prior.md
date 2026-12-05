@@ -170,7 +170,7 @@ The figures below are possession-weighted SDs of the centered values, followed b
   | Classic (ii) and `2026` (ii), offense | 0.89–0.96 |
   | Classic (ii) and `2026` (ii), defense | 0.85–0.89 |
 
-- **As-of vs descriptive.** The as-of prior at each player's last game correlates 0.997 or higher with the descriptive value.
+- **As-of vs descriptive.** The as-of prior at each player's last game correlates with the descriptive value at 0.997 or higher for `classic`. For `2026` it is 0.995 or higher, except 2006–07 offense (0.984), its first as-of season.
 
 **Face validity, 2022–25, primary arm (offense / defense):**
 - **Jokić:** classic about +8.5 / +2.5; `2026` about +4.3 / +0.6.

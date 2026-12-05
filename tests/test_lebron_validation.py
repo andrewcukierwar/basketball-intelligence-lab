@@ -282,3 +282,96 @@ def test_evaluate_period_scores_a_matched_fake_capture() -> None:
     assert set(result["possession"]["ablations"]) == {a.name for a in arms()} - set(val.PRIMARY)
     assert result["team"]["games"] == k
     assert "classic_A:own_vs_hca" in result["team"]["contrasts"]
+
+
+def test_rater_cache_never_shares_fits_across_priors_or_dates() -> None:
+    rows = _rows(6)
+    priors = {"main": _priors(rows, ["o", "d", "o2", "d2"])}
+    priors["main"].values["o2"] = np.array([-3.0, -4.0])
+    lambdas = {c: {t: 0.05 for t in rapm.TARGETS} for c in rapm.CONFIGS}
+    zero = {c: {t: 0.5 for t in ("shooter", "team")} for c in rapm.CONFIGS}
+    arms = [
+        val.Arm("p1", "classic", "season", "shooter", "team", ("main", "o", "d")),
+        val.Arm("p2", "classic", "season", "shooter", "team", ("main", "o2", "d2")),
+        val.Arm("z", "classic", "season", "shooter", "team", None),
+    ]
+    shared = val.Rater(rows, priors, lambdas, 365.0, zero)
+    for cutoff in (START + 3, START + 5):
+        for arm in arms:
+            fresh = val.Rater(rows, priors, lambdas, 365.0, zero).rate(arm, cutoff, 2020)
+            got = shared.rate(arm, cutoff, 2020)
+            np.testing.assert_array_equal(got.offense, fresh.offense)
+            np.testing.assert_array_equal(got.defense, fresh.defense)
+    a = shared.rate(arms[0], START + 5, 2020)
+    b = shared.rate(arms[1], START + 5, 2020)
+    assert not np.allclose(a.offense, b.offense)
+
+
+def _dev_rows() -> rapm.Rows:
+    """Two development seasons, 2019 then 2020, of 150 days each."""
+    rows = _rows(300, per_day=20, seed=4)
+    rows.season[rows.day < START + 150] = 2019
+    return rows
+
+
+def test_select_zero_lambda_scores_every_held_out_possession_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(rapm, "HALF_LIFE_SEASONS", (2020,))
+    monkeypatch.setattr(val, "ZERO_LAMBDAS", (0.01, 1.0, 100.0))
+    rows = _dev_rows()
+    ctx = SimpleNamespace(
+        keyed=SimpleNamespace(rows=rows), selection={"half_life": {"half_life_days": 365.0}}
+    )
+    out = val.select_zero_lambda(ctx)  # type: ignore[arg-type]
+    classic = sum(h.size for _, _, h in rapm.forecast_sets(rows, [2020]))
+    assert out["classic"]["seasons"] == [2020]  # the first season has no earlier history
+    assert out["classic"]["possessions"] == classic > 0
+    for config in ("classic", "2026"):
+        for target in ("shooter", "team"):
+            entry = out[config][target]
+            assert set(entry["mse"]) == {"0.01", "1", "100"}
+            assert entry["lambda"] in (0.01, 1.0, 100.0)
+            assert entry["at_grid_edge"] == (entry["lambda"] in (0.01, 100.0))
+
+
+def test_zero_prior_label_is_centered_and_recovers_the_signal() -> None:
+    rows = _rows(80, per_day=40, seed=6)
+    o, d, wo, wd = val.zero_prior_label(rows, 2020)
+    ids = list(rows.design.player_ids)
+    assert float((o * wo).sum()) == pytest.approx(0.0, abs=1e-6)
+    assert float((d * wd).sum()) == pytest.approx(0.0, abs=1e-6)
+    assert o[ids.index(2)] == max(o)  # player 2 adds 3 points on offense
+
+
+def test_next_season_scores_only_rated_players_with_enough_label_possessions() -> None:
+    from types import SimpleNamespace
+
+    rows = _rows(120, per_day=40, seed=7)
+    rows.season[rows.day >= START + 60] = 2021
+    lo, ld, wo, wd = val.zero_prior_label(rows, 2021)
+    m = rows.design.size
+    calls: list[tuple[str, int, int]] = []
+
+    class StubRater:
+        def rate(self, arm: val.Arm, cutoff: int, season: int) -> val.Rating:
+            calls.append((arm.name, cutoff, season))
+            known = np.ones(m, dtype=bool)
+            known[0] = False  # one player unrated at the end of season s
+            if arm.name == "2026_A":
+                return val.Rating(lo.copy(), ld.copy(), 100.0, known)
+            rng = np.random.default_rng(len(arm.name))
+            return val.Rating(rng.normal(size=m), rng.normal(size=m), 100.0, known)
+
+    ctx = SimpleNamespace(keyed=SimpleNamespace(rows=rows), rater=StubRater())
+    out = val.next_season(ctx, [(2020, 2021)])  # type: ignore[arg-type]
+    entry = out["2020->2021"]
+    eligible = (wo >= val.LABEL_MIN_POSSESSIONS) & (wd >= val.LABEL_MIN_POSSESSIONS)
+    assert entry["players"] == int(eligible[1:].sum())
+    assert entry["unrated"] == int(eligible[0])
+    assert entry["2026_A"]["r_total"] == pytest.approx(1.0)
+    assert entry["2026_A"]["weighted_rmse_total"] == pytest.approx(0.0, abs=1e-9)
+    end = int(rows.day[rows.season == 2020].max()) + 1
+    assert {(c, s) for _, c, s in calls} == {(end, 2020)}  # rated at the end of season s only
