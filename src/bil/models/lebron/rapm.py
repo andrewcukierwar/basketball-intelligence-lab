@@ -181,8 +181,12 @@ def fit_window(
     prior_off: FloatArray,
     prior_def: FloatArray,
     lam: float,
+    penalty: str = "scaled",
 ) -> WindowFit:
-    """Prior-informed ridge on ``rows`` ``index``: residual fit, prior added back."""
+    """Prior-informed ridge on ``rows`` ``index``: residual fit, prior added back.
+
+    ``penalty="scaled"`` (the reference, S8) uses α = λ·Σw/2. ``penalty="fixed"`` is #381's
+    Experimental sample-size-independent form: α = ``lam`` itself."""
     design = rows.design
     m = design.size
     if index.size == 0:
@@ -191,7 +195,12 @@ def fit_window(
     prior = np.concatenate([prior_off, prior_def])
     offset = np.asarray(design.players[index] @ prior, dtype=np.float64)
     y = rows.y[target][index]
-    alpha = lam * float(weights.sum()) / 2
+    if penalty == "scaled":
+        alpha = lam * float(weights.sum()) / 2
+    elif penalty == "fixed":
+        alpha = lam
+    else:
+        raise ValueError(f"unknown penalty {penalty!r}")
     fit = fit_players(design, index, y - offset, weights, alpha, alpha)
     exposure = np.asarray(weights @ design.on_court[index], dtype=np.float64).ravel()
     return WindowFit(
