@@ -1,7 +1,7 @@
 # Agent run: LEBRON agreement fixes and test gaps (#383)
 
 - **Date:** 2026-12-05
-- **Status:** Awaiting review
+- **Status:** Completed
 - **Related issues:** #46, #318, #375, #383
 - **Branch / commit / PR:** `claude/issue-383-lebron-agreement-fixes`; PR to follow.
 
@@ -28,8 +28,8 @@ The maintainer asked for the new LEBRON issues filed by a Gemini review to be wo
 - **Docs:**
   - `lebron-validation.md`: next-season weighted RMSE table and the revised agreement figures, with a note on what changed since #375.
   - `lebron-box-prior.md`: the as-of line now covers 2026.
-- **Tests (+15):**
-  - Agreement: ties, duplicate headers, crosswalk, snapshot discovery, freeze guard.
+- **Tests (+16):**
+  - Agreement: ties, duplicate headers, crosswalk, snapshot discovery, freeze guard, `zero_prior_ratings`.
   - RAPM: variant A takes offense from the shooter fit and defense from the team fit; `select_half_life`.
   - Box prior: `fit_ridge` with α > 0 and uneven weights against the closed form; `evaluate()` with models; padding (iv) blanks.
   - Validation: `Rater` cache isolation, `select_zero_lambda`, `zero_prior_label`, `next_season`.
@@ -37,7 +37,7 @@ The maintainer asked for the new LEBRON issues filed by a Gemini review to be wo
 ## Key decisions and discoveries
 
 - **LA-RAPM.** Against the like-for-like zero-prior ridge, `classic` agreement with published LA-RAPM rises from r_total 0.49 to 0.72 (0.89 in 2020–21, 0.59 in 2021–22), with matching scale (SD 1.11 vs 1.16). Published LA-RAPM behaves like a prior-free single-season RAPM. The weak #375 figure was a comparison mismatch, not a #317 defect.
-- **Crosswalk.** The as-published comparison grows from 3,694 to 3,888 player-seasons. The headline r values are unchanged to two decimals.
+- **Crosswalk.** The as-published comparison grows from 3,694 to 3,888 player-seasons. Headline r values move by at most 0.01 (as-published `classic_A` offense 0.94 → 0.93).
 - **Spearman.** Average ranks change Spearman only in the third decimal.
 - **Next-season RMSE vs r.** The `classic` zero prior has the lowest RMSE, because the label is itself a shrunk zero-prior ridge. The `classic` prior arms have the highest RMSE, because of their wide spread. r stays the ranking measure.
 - **Not run.** No 2023+ result was rerun or used. Every change is diagnostic or a test.
@@ -50,7 +50,7 @@ The maintainer asked for the new LEBRON issues filed by a Gemini review to be wo
 | `ruff check .`, `ruff format --check .`, `mypy src` | Pass |
 | `python -m bil.models.lebron.agreement` | Regenerated `lebron-agreement-v1.json` in about 20 s |
 | Half-life test robustness | Short half-life wins for seeds 5–9 |
-| Independent review | Pending |
+| Independent review | Opus subagent, high effort: no blockers; non-blocking fixes applied (stale count, wording, docstring, a `zero_prior_ratings` test, unused constant) |
 
 ## Blockers and remaining risks
 

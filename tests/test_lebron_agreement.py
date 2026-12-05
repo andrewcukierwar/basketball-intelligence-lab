@@ -119,3 +119,39 @@ def test_run_refuses_before_the_freeze_is_committed(
     with pytest.raises(RuntimeError, match="not committed"):
         agreement.run(tmp_path, tmp_path, tmp_path / "out.json")
     assert not (tmp_path / "out.json").exists()
+
+
+def test_zero_prior_ratings_split_offense_and_defense_and_center_on_the_season() -> None:
+    from datetime import date
+
+    from bil.models.lebron import rapm
+    from bil.models.rapm.multiseason import build_matrix
+
+    rng = np.random.default_rng(8)
+    n = 3000
+    draws = np.array([rng.permutation(np.arange(1, 13))[:10] for _ in range(n)])
+    off, dfn = np.sort(draws[:, :5], axis=1), np.sort(draws[:, 5:], axis=1)
+    noise = rng.normal(0, 10, n)
+    y = {f"{t}:{c}": 100.0 + noise for t in rapm.TARGETS for c in ("season", "asof")}
+    for c in ("season", "asof"):
+        y[f"shooter:{c}"] = y[f"shooter:{c}"] + 5.0 * (off == 2).any(axis=1)
+        y[f"team:{c}"] = y[f"team:{c}"] - 5.0 * (dfn == 11).any(axis=1)
+    start = date(2020, 12, 22).toordinal()
+    rows = rapm.Rows(
+        season=np.full(n, 2020, dtype=np.int64),
+        day=np.repeat(np.arange(start, start + 30), n // 30).astype(np.int64),
+        y=y,
+        design=build_matrix(off, dfn),
+    )
+    lambdas = {c: {"shooter": 0.001, "team": 0.001} for c in ("classic", "2026")}
+    out = agreement.zero_prior_ratings(rows, [2020, 2021], lambdas, 365.0)
+    o, d = out["classic_zero_prior_off"], out["classic_zero_prior_def"]
+    assert {k[0] for k in o} == {2020}  # a season without rows adds nothing
+    assert o[(2020, 2)] == max(o.values()) and d[(2020, 11)] == max(d.values())
+    counts = np.asarray(rows.design.on_court.sum(axis=0)).ravel()
+    m = rows.design.size
+    for name, w in (("classic_zero_prior_off", counts[:m]), ("2026_zero_prior_def", counts[m:])):
+        values = np.array([out[name][(2020, p)] for p in rows.design.player_ids])
+        assert float((values * w).sum()) == pytest.approx(0.0, abs=1e-6)
+    total = out["classic_zero_prior_total"][(2020, 2)]
+    assert total == pytest.approx(o[(2020, 2)] + d[(2020, 2)])

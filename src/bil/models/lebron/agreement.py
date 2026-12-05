@@ -39,7 +39,6 @@ from bil.models.lebron.validation import FREEZE, RAPM_BUILD, RAPM_MANIFEST_SHA25
 
 VERSION = "lebron-agreement-issue-383-v2"
 EXTERNAL = Path("data/raw/external/bball-index")
-LIVE = EXTERNAL / "live"
 WAYBACK = EXTERNAL / "wayback"
 SEASON_PAGES = ("lebron-database", "2020-21-lebron-data", "2021-22-lebron-data")
 BOX_PAGE = "lebron-box-prior"
@@ -335,8 +334,9 @@ def load_ours(build: Path) -> dict[str, dict[Key, float]]:
 def zero_prior_ratings(
     rows: rapm.Rows, seasons: Iterable[int], lambdas: dict[str, dict[str, float]], half_life: float
 ) -> dict[str, dict[Key, float]]:
-    """End-of-season zero-prior ridge ratings (variant A targets), centered like #317's
-    descriptive ratings: `classic` on the season's rows, `2026` on the decay window."""
+    """End-of-season zero-prior ridge ratings (variant A targets). `classic` fits the
+    season's rows and `2026` the decay window ending with the season; both are centered on
+    the season's own possessions, like #317's descriptive ratings."""
     design = rows.design
     ids = np.asarray(design.player_ids, dtype=np.int64)
     zero = np.zeros(design.size)
