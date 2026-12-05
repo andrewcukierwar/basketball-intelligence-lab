@@ -7,8 +7,8 @@ This runs the preregistered evaluation in [spec §7](lebron-methodology.md#7-pre
 **Order of operations.**
 
 1. The freeze record, [lebron-freeze.json](lebron-freeze.json), was committed at `96a711e`. It holds the code and input hashes, every selected parameter, the zero-prior λ, the calibration heads, the development checks and a crosscheck against the published #317 as-of ratings (max difference 5e-9 over 5,657 player-games).
-2. `evaluate` refused to run until that file was committed. It reran DARKO and checked it against the archived run (`darko/m9_dpm_validation_v2.json`, matched), and checked the freeze against the code and inputs again before scoring 2023+.
-3. Only then were published LEBRON values read (§6).
+2. `evaluate` refused to run until that file was committed. It reran DARKO and checked it against the archived run (`darko/m9_dpm_validation_v2.json`, matched), and checked the freeze against the code and inputs again before scoring 2023+. The 20 frozen dependency files were byte-identical to the freeze's `code_sha256` (recorded in the results). The scored run started 2026-12-04 18:54 and finished 21:48. An earlier attempt was interrupted by a restart before writing any checkpoint.
+3. Published LEBRON values were first read after the freeze commit (§6), while the evaluation was running. They cannot have affected the results: every λ, arm, constant, head and input was fixed in the freeze, and `evaluate` refuses to run if any frozen hash differs.
 
 No selection used 2023+ outcomes, EPM, or published LEBRON.
 
@@ -18,9 +18,10 @@ No selection used 2023+ outcomes, EPM, or published LEBRON.
 | --- | --- |
 | Primary arms | `classic_A` and `2026_A`: strict as-of daily ratings from #317 (luck variant A, padding (ii), soft roles, centered box prior) |
 | Comparators | DARKO DPM (daily), DARKO's box DPM, frozen `ei_daily`, `team_daily`, `hca` |
-| Periods | 2023–24 and 2024–25 `gold` (previously inspected): 2,423 games, 418,479 possessions. 2025–26 `silver` (development-exposed, ADR-0051): 1,221 games, 210,318 possessions. |
+| Periods | 2023–24 and 2024–25 `gold` (previously inspected): 418,479 possessions in 2,423 games; team-game metrics over 2,455 games. 2025–26 `silver` (development-exposed, ADR-0051): 210,318 possessions in 1,221 games; team-game metrics over 1,225 games. Both counts are DARKO's. |
+| `lebron-classic` provenance | Uses external constants (boxPIPM, S7 X) fit on seasons that overlap development. #315's classic role rules were revised after a face-validity review that included 2023–26 (spec §7). |
 | Primary metric | Regular-season possession MSE against unadjusted actual points (×100), on DARKO's exact possessions. Game-clustered 95% interval of the paired difference. An arm "improves" only if the interval lies entirely below 0. |
-| Team-game metrics | Margin RMSE, win log loss, Brier, accuracy and calibration over DARKO's games. Each primary arm's raw margin (Σ team rating, minutes and pace held fixed) goes through two heads: `own`, fit on 2021–23 games (frozen), and `ei39`, the frozen #39 head (matched calibration). Game- and week-clustered intervals. |
+| Team-game metrics | Margin RMSE, win log loss, Brier, accuracy and calibration over DARKO's games. Each primary arm's raw margin (Σ team rating, minutes and pace held fixed) goes through two heads: `own`, fit on 2021–23 games and frozen, the same construction as DARKO DPM's head in its harness; and `ei39`, the frozen #39 head, which is the literal "matched #39 calibration" of §7. Both are reported (gaps report). Game- and week-clustered intervals. |
 | Ablations | 13 per configuration, each changing one element of the primary arm (gaps report) |
 
 ## Primary metric: possession MSE
@@ -69,11 +70,12 @@ Paired differences (primary − comparator), with game-clustered 95% intervals; 
 **Reading:**
 
 - At the game level, `2026_A` with its own head is level with or slightly better than DARKO DPM and `ei_daily` in 2023–25. Its RMSE gain over both, and its log-loss gain over `ei_daily`, have intervals entirely below 0. In 2025–26 it beats `ei_daily` on both metrics; the other contrasts are inconclusive.
+- **Under the matched `ei39` head,** neither primary can be told apart from DARKO DPM or `ei_daily` on either metric in either period, with one exception: in 2025–26, `classic_A:ei39` beats `ei_daily` on log loss (−0.0124 [−0.0239, −0.0016]), and `2026_A:ei39` is worse than `team_daily` on both metrics (RMSE +0.181 [+0.027, +0.335], log loss +0.0137 [+0.0050, +0.0226]).
 - `classic_A` is indistinguishable from DARKO, EI and `team_daily` on every contrast except log loss vs `ei_daily` in 2025–26 (better).
-- In 2025–26 `team_daily` is the best arm, and `2026_A:ei39` is worse than it on both metrics.
+- In 2025–26 `team_daily` is the best arm.
 - The possession-level deficit therefore does not carry over to team-game prediction once each arm's margin is calibrated.
-- **Calibration.** With the `own` heads the calibration slopes are 1.10–1.25, close to the comparators' 1.16–1.34. The `ei39` head is too flat for `2026_A` (slope 1.36–1.42), which is why `2026_A:own` beats `2026_A:ei39`.
-- `classic_A:own` − `2026_A:own` (not ranked): +0.167 [+0.081, +0.262] RMSE and +0.0092 [+0.0038, +0.0149] log loss in 2023–25; inconclusive in 2025–26.
+- **Calibration.** With the `own` heads the calibration slopes are 1.10–1.26, close to the comparators' 1.16–1.34. With the `ei39` head, `2026_A`'s slope is 1.36–1.42, so its probabilities are too compressed; that is consistent with `2026_A:own` scoring better than `2026_A:ei39`, though that difference was not tested.
+- `classic_A:own` − `2026_A:own` (descriptive, not ranked; the JSON's `verdict` field on this contrast is mechanical and is not a ranking): +0.167 [+0.081, +0.262] RMSE and +0.0092 [+0.0038, +0.0149] log loss in 2023–25; inconclusive in 2025–26.
 
 ## Ablations (possession MSE, ablation − primary)
 
@@ -81,14 +83,14 @@ Negative is better than the primary. Verdicts use the game-clustered 95% interva
 
 | Ablation | `2026` 2023–25 | `2026` 2025–26 | `classic` 2023–25 | `classic` 2025–26 |
 | --- | --- | --- | --- | --- |
-| Luck B (shooter only) | +0.00 [−0.57, +0.53] | −0.10 [−0.80, +0.55] | +0.02 [−0.54, +0.54] | −0.20 [−0.85, +0.43] |
+| Luck B (shooter only) | +0.00 [−0.57, +0.53] | −0.09 [−0.80, +0.55] | +0.02 [−0.54, +0.54] | −0.20 [−0.85, +0.43] |
 | Luck C (shooter-padded) | +0.60 [−0.02, +1.21] | +0.14 [−0.64, +0.85] | +0.45 [−0.17, +1.03] | −0.04 [−0.82, +0.69] |
 | **Luck N (no adjustment)** | −0.05 [−1.17, +1.06] | −0.56 [−2.16, +1.01] | **+2.57 [+0.95, +4.26] worse** | +1.50 [−0.60, +3.72] |
 | Padding (i) | **−0.55 [−0.75, −0.32] better** | **−0.40 [−0.70, −0.08] better** | +0.41 [−0.37, +1.18] | **+1.52 [+0.16, +2.86] worse** |
 | Padding (iii) | **−0.47 [−0.78, −0.17] better** | −0.41 [−0.85, +0.02] | +0.95 [−0.02, +1.91] | **+2.16 [+0.73, +3.65] worse** |
 | Padding (iv) | −0.62 [−1.90, +0.74] | +0.94 [−0.85, +2.90] | **+18.8 [+14.4, +23.8] worse** | **+24.8 [+18.6, +31.2] worse** |
 | Hard roles | −0.13 [−0.27, +0.02] | −0.03 [−0.22, +0.18] | −0.34 [−0.87, +0.19] | +0.73 [−0.02, +1.52] |
-| Centering off | −0.03 [−0.07, +0.02] | +0.02 [−0.02, +0.05] | −0.32 [−1.03, +0.39] | **+0.89 [+0.28, +1.75] worse** |
+| Centering off | −0.03 [−0.07, +0.02] | +0.02 [−0.02, +0.05] | −0.32 [−1.03, +0.39] | **+0.89 [+0.28, +1.74] worse** |
 | Team adjustment | +0.28 [−0.85, +1.35] | +0.80 [−0.76, +2.41] | **+2.29 [+1.13, +3.41] worse** | **+2.14 [+0.48, +3.89] worse** |
 | **Zero prior** | **+1.39 [+0.44, +2.37] worse** | **+3.25 [+1.56, +4.94] worse** | **+7.25 [+4.38, +10.18] worse** | **+14.0 [+9.7, +18.2] worse** |
 | Other window | **+5.08 [+3.52, +6.65] worse** (season) | **+6.87 [+4.61, +9.30] worse** (season) | **−6.52 [−8.23, −4.82] better** (decay) | **−5.61 [−8.01, −3.32] better** (decay) |
@@ -102,7 +104,7 @@ Negative is better than the primary. Verdicts use the game-clustered 95% interva
 - **The full model beats the box prior alone** in both configurations and both periods, consistent with S1's claim that the prior alone does worse.
 - **The box prior beats a zero prior** in both configurations and periods.
 - **The decay window beats the single-season window** in both directions: `classic` with a decay window is better, and `2026` with a season window is worse.
-- **Team adjustment** hurts `classic` in both periods and is inconclusive for `2026`. Centering off is a near no-op by construction (gaps report).
+- **Team adjustment** hurts `classic` in both periods and is inconclusive for `2026`. Centering off is a near no-op for `2026` (±0.03), as expected by construction (gaps report); for `classic` it is worse in 2025–26 (+0.89 [+0.28, +1.74]) and inconclusive in 2023–25, because classic's centering constant varies more across dates and seasons.
 
 ## Next-season independent RAPM
 
@@ -126,7 +128,7 @@ Correlation of a player's total rating in consecutive seasons (players with 2,00
 | 2023→24 | 0.882 | 0.846 | 0.842 | 0.822 | 0.840 | 276 |
 | 2024→25 | 0.866 | 0.833 | 0.802 | 0.783 | 0.794 | 279 |
 
-Luck adjustment (A) is more stable than unadjusted (N) in every pair for both configurations. As-of and descriptive clocks are within 0.01 of each other. `2026`'s descriptive stability is inflated by overlapping 10-season windows (gaps report).
+Luck adjustment (A) is more stable than unadjusted (N) in every evaluation pair for both configurations. In the freeze record's development pairs it is too, with one exception (`2026` as-of, 2005→06). As-of and descriptive clocks are within 0.01 of each other. `2026`'s descriptive stability is inflated by overlapping 10-season windows (gaps report).
 
 ## Agreement with published LEBRON (diagnostic only)
 
@@ -134,18 +136,18 @@ Run after the freeze. Published values are BBall Index's (#322, ADR-0052); only 
 
 | Comparison | Seasons | Player-seasons | `classic_A` r (O / D / total) | `2026_A` r (O / D / total) |
 | --- | --- | --- | --- | --- |
-| Current `/data/` files (Last-Modified 2026-12) | 11 (2014–25) | 3,988 | 0.93 / 0.88 / 0.92 | 0.90 / 0.79 / 0.89 |
-| As published: one Wayback snapshot per season | 11 (2009–22) | 3,694 | 0.94 / 0.91 / 0.93 | 0.93 / 0.86 / 0.92 |
+| Current `/data/` files (Last-Modified 2026-12) | 11 (2014–25, without 2017) | 3,988 | 0.93 / 0.88 / 0.92 | 0.90 / 0.79 / 0.89 |
+| As published: one Wayback snapshot per season | 11 (2009–22, without 2011, 2013, 2017) | 3,694 | 0.94 / 0.91 / 0.93 | 0.93 / 0.86 / 0.92 |
 
-- **As-published snapshots.** For each season, the latest snapshot taken between April 15 and October 1 of the following year; otherwise the earliest later snapshot. 2020–21, 2021–22 and 2022–23 have off-season snapshots. 2009–10 to 2019–20 come from a 2020-12-27 database snapshot (after the next season began), and players not in the current files' Basketball-Reference map are excluded. 2023–24 and later have no qualifying snapshot. Per-season r_total for `classic_A` is 0.92–0.95.
+- **As-published snapshots.** For each season, the latest snapshot taken between April 15 and October 1 of the following year; otherwise the earliest later snapshot. 2020–21, 2021–22 and 2022–23 have off-season snapshots. 2009–10 to 2019–20 come from a 2020-12-27 database snapshot. It was taken after the next season began, so it does not meet the issue's "dated before the cutoff" rule (a disclosed deviation). Players not in the current files' Basketball-Reference map are excluded. 2023–24 and later have no qualifying snapshot. The only archived 2023–24 values are in a 2024-04-08 snapshot, taken six days before that regular season ended, which the rule excludes. Per-season r_total for `classic_A` is 0.92–0.95.
 - **Scale.** `classic_A` is spread about 1.35–1.6 times as wide as published LEBRON (SD of total 2.76–2.86 vs 1.80–2.04; slope of published on ours 0.58–0.69). `2026_A` matches the published scale (slope 0.81–0.93).
 - **Restatement.** Published values have been revised since first publication: as-published vs current r = 0.95 (O), 0.93 (D), 0.95 (total), RMS difference 0.67 on totals, over 2,872 player-seasons. Our ratings agree slightly better with the as-published versions than with the current ones.
-- **boxLEBRON vs the #316 prior.** From the box-prior page (2014–15 to 2020–21, 1,906 player-seasons): `classic` r = 0.95 / 0.87 / 0.91 (O / D / total), `2026` 0.91 / 0.79 / 0.89. The in-season pages for 2020–22 give the same picture (classic r_total 0.92).
-- **LA-RAPM vs #317.** Published luck-adjusted RAPM (2020–21 and 2021–22 only, 737 player-seasons) agrees weakly with our RAPM: `classic_A` r_total 0.49, `2026_A` 0.61. Published LA-RAPM's spread is much smaller (SD 1.16 vs our 1.85–2.79), which suggests stronger shrinkage or a different estimand (for example, a multi-season fit). This is not explained here.
+- **boxLEBRON vs the #316 prior.** From the box-prior page's 2026-06-14 Wayback snapshot (2014–15 to 2020–21, 1,906 player-seasons; a current-version comparison, not as-published): `classic` r = 0.95 / 0.87 / 0.91 (O / D / total), `2026` 0.91 / 0.79 / 0.89. The as-published snapshots for 2020–21 to 2022–23 (the two season pages' off-season snapshots and the 2023-06-02 database page) give the same picture (classic r_total 0.92).
+- **LA-RAPM vs #317.** Published luck-adjusted RAPM (2020–21 and 2021–22 only, 737 player-seasons) agrees weakly with our final ratings: `classic_A` r_total 0.49, `2026_A` 0.61. #317 does not publish a separate RAPM component, so this compares LA-RAPM with the same final ratings that agree 0.93 with published LEBRON. For context, published LA-RAPM agrees only 0.66 (total; 0.66 O, 0.60 D) with published LEBRON itself, and its spread is much smaller (SD 1.16 vs 1.83). So published LA-RAPM is a different estimand from published LEBRON, possibly more strongly shrunk. The low agreement does not point to a defect in #317.
 
 ## Conclusions
 
 - **Possession level.** Neither LEBRON configuration matches DARKO or EI on the primary metric. Part of the gap is the missing context term, which is faithful to S8.
-- **Game level.** With its own calibration head, `lebron-2026` is level with or slightly better than DARKO and EI in 2023–25, and better than EI in 2025–26. `lebron-classic` is level with the comparators. Neither beats `team_daily` in 2025–26.
+- **Game level.** Under the matched #39 head (`ei39`), both configurations are level with DARKO and EI in both periods (except a `classic` log-loss gain over EI in 2025–26), and `lebron-2026` is worse than `team_daily` in 2025–26. With its own frozen head, `lebron-2026` is level with or slightly better than DARKO and EI in 2023–25, and better than EI in 2025–26. `lebron-classic` is level with the comparators under either head. Neither beats `team_daily` in 2025–26.
 - **R2 (luck and roles).** Luck adjustment makes players' ratings more stable year to year, but improves possession MSE only for `classic` in 2023–25. Soft vs hard roles changes nothing detectable. Role padding (ii) is not the best padding for `2026`. The box prior, the full model over the prior alone, and the decay window are the elements with clear, consistent effects.
-- **Agreement.** `lebron-classic`, the configuration built to follow BBall Index's documented method, ranks players most like published LEBRON (r 0.93 as published), but its scale is too wide and its RAPM component agrees only weakly with published LA-RAPM.
+- **Agreement.** `lebron-classic`, the configuration built to follow BBall Index's documented method, ranks players most like published LEBRON (r 0.93 as published), but its scale is too wide. Published LA-RAPM is a different estimand from published LEBRON, and agrees weakly with both.

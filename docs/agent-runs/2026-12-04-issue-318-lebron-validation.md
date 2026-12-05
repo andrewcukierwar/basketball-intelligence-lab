@@ -1,7 +1,7 @@
 # Agent run: LEBRON chronological validation and freeze (#318)
 
 - **Date:** 2026-12-04
-- **Status:** Awaiting review
+- **Status:** Awaiting re-review
 - **Related issues:** #46, #318; consumes #314–#317 and #322
 - **Branch / commit / PR:** `claude/issue-318-lebron-validation`; the freeze record was committed at `96a711e`; PR to follow.
 
@@ -46,13 +46,14 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
   - One of those checks caught the 2026 zero-prior λ at the lower edge of the grid. The grid was widened to 0.001 before the freeze; the pick stayed at 0.01, now interior.
 - **Results:**
   - **Possession MSE.** Both primaries are worse than DARKO and EI by 23–40, with every interval above 0. Part of the gap is the missing context term.
-  - **Team-game metrics.** `2026_A` with its own head is level with or better than DARKO and EI, and `classic_A` is level.
+  - **Team-game metrics.** Under the matched #39 head, both primaries are level with DARKO and EI. With its own frozen head, `2026_A` is level with or better than them, and `classic_A` is level.
   - **R2.** Luck adjustment improves stability, but improves the primary metric only for `classic` in 2023–25. Role padding (ii) is not the best padding for `2026`, and hard vs soft roles makes no difference.
   - **Clear effects.** The box prior, the full model over the prior alone, and the decay window.
 - **Agreement:**
   - `classic_A` correlates 0.93 with as-published LEBRON, but its spread is about 1.35–1.6 times too wide.
-  - LA-RAPM agrees only weakly with #317 (r 0.49 / 0.61).
+  - LA-RAPM agrees only weakly with #317 (r 0.49 / 0.61). It agrees just 0.66 with published LEBRON itself, so it is a different estimand.
   - Published values were restated (as-published vs current r 0.95).
+  - Published values were first read after the freeze commit, while the scored evaluation was running. The hash guard keeps them out of the results.
 - **Interruption.** The evaluation run was interrupted once by a computer restart and rerun from the start, because no checkpoint had been written yet. It took 2.9 hours.
 
 ## Verification performed
@@ -63,9 +64,9 @@ The maintainer asked for the open LEBRON issues to be worked autonomously, one b
 | `ruff check .`, `ruff format --check .`, `mypy src` | Pass |
 | Freeze crosscheck vs published #317 as-of | Max difference 5e-9 over 5,657 player-games |
 | DARKO rerun vs archive | Matched (`darko_rerun_matches_archive.checked: true`) |
-| Freeze guard at evaluate time | Passed, against code commit `332ee00` and the committed freeze |
+| Freeze guard at evaluate time | Passed: the 20 frozen dependency files matched `332ee00`'s hashes, against the committed freeze |
 | Pre-freeze independent review | Two rounds (Opus, high effort); round 2 found no blockers |
-| Post-results independent review | Pending, on the PR |
+| Post-results independent review | Opus subagent, high effort: no code bugs, no leakage. Two write-up blockers were fixed: the order of reading published values relative to the evaluation, and the matched `ei39` head result. Non-blocking items were applied. |
 
 ## Blockers and remaining risks
 

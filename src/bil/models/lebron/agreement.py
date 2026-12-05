@@ -33,9 +33,8 @@ import numpy as np
 
 from bil.models.lebron.validation import FREEZE, RAPM_BUILD, RAPM_MANIFEST_SHA256, _committed
 
-VERSION = "lebron-agreement-issue-318-v2"
+VERSION = "lebron-agreement-issue-318-v1"
 EXTERNAL = Path("data/raw/external/bball-index")
-STATIC = EXTERNAL / "live/2026-12-04/static"
 WAYBACK = EXTERNAL / "wayback"
 SEASON_PAGES = ("lebron-database", "2020-21-lebron-data", "2021-22-lebron-data")
 BOX_PAGE = "lebron-box-prior"
@@ -409,6 +408,15 @@ def run(rapm: Path, external: Path, summary: Path) -> dict[str, Any]:
                 "box_prior_page": box_page,
             },
             "la_rapm_vs_317": _block(ours, as_published, LA_RAPM, OURS[:2]),
+            # Context: how published LA-RAPM relates to published LEBRON itself.
+            "la_rapm_vs_published_lebron": {
+                side: compare(
+                    as_published.values.get(LEBRON[side], {}),
+                    as_published.values.get(col, {}),
+                    as_published.minutes,
+                )
+                for side, col in LA_RAPM.items()
+            },
         },
     }
     summary.write_text(json.dumps(out, indent=1, allow_nan=False) + "\n")
