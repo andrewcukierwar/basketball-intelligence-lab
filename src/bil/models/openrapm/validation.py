@@ -79,6 +79,7 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
         "prior_ridge": PENALTY,
         "shrink_parent_count": SHRINK_PARENTS,
         "box_parents": "all eligible archived seasons",
+        "box_adj_projection": "upstream spread_held with exact team re-projection for trades",
         "capture_dates": {
             label: {key: source[key] for key in ("earliest_model_receipt", "latest_model_receipt")}
             for label, source in archive.items()

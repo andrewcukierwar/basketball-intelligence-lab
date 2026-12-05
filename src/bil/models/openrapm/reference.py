@@ -332,6 +332,7 @@ def adjusted(
 ) -> tuple[Any, ...]:
     if line is None:
         return box, box, 0.0
+    pd = mod["pandas"]
     values, anchors = {}, {}
     error = 0.0
     for side in SIDES:
@@ -343,9 +344,16 @@ def adjusted(
         coeff = line[side][0]
         anchor = array[:, 0] * coeff[0]
         projection = hold_team_totals(array @ coeff, anchor, matrix)
+        prior = pd.Series(anchor, index=frame.index)
+        # Use upstream spread_held to prevent the fitted context from dominating the box
+        # anchor. Reapply the exact team constraint for players shared across teams.
+        held, _ = mod["second_prior"].hold_spread(
+            pd.Series(projection, index=frame.index), prior, exposures[side]
+        )
+        projection = hold_team_totals(held.to_numpy(float), anchor, matrix)
         error = max(error, float(np.max(np.abs(matrix @ (projection - anchor)))))
-        values[side] = mod["pandas"].Series(projection, index=frame.index)
-        anchors[side] = mod["pandas"].Series(anchor, index=frame.index)
+        values[side] = pd.Series(projection, index=frame.index)
+        anchors[side] = prior
     if error > 1e-6:
         raise ValueError(f"Box Adj does not conserve team credit: {error}")
     return values, anchors, error

@@ -173,7 +173,7 @@ def render(research: Path) -> str:
         f"| Verified ratings rows | {sum(p['rows'] for p in health['partitions'].values()):,} |",
         f"| Maximum team-credit residual | {max(p['credit_residual'] for p in health['partitions'].values()):.3g} |",
         "",
-        "The upstream booster parameters are pinned. BIL's shorter archive and the pinned defensive minimum leaf size limit defensive prior calibration. The health receipt records the actual donor box and adjusted scales and the pooled anchors for every rating partition.",
+        "The upstream spread-held projection controls within-team width. Exact team totals are reapplied for traded players. The upstream booster parameters are pinned. BIL's shorter archive and the pinned defensive minimum leaf size limit defensive prior calibration. The health receipt records the actual donor box and adjusted scales and the pooled anchors for every rating partition.",
         "",
         "| Forward pair | Prior-season zero-exposure carry rows excluded |",
         "| --- | ---: |",

@@ -876,3 +876,42 @@ def test_freeze_binds_the_candidate_control_and_original_comparator(tmp_path, mo
     seasons["2021"]["v2_manifest"] = "different"
     with pytest.raises(ValueError, match="not the published replay"):
         validation._verify_development_receipt(tmp_path, receipt)
+
+
+def test_box_adj_spread_reprojects_exact_team_credit_for_traded_players() -> None:
+    from types import SimpleNamespace
+
+    pd = pytest.importorskip("pandas")
+
+    from bil.models.openrapm.reference import adjusted
+
+    features = pd.DataFrame(
+        {"box_prior": [3.0, 1.0, -1.0], "context": [1.0, 2.0, -1.0]},
+        index=pd.Index([1, 2, 3], name="player_id"),
+    )
+    exposure = pd.DataFrame(
+        {"team": [10, 10, 20, 20], "player_id": [1, 2, 2, 3], "poss": [60.0, 40.0, 40.0, 60.0]}
+    )
+    weights = (
+        exposure.pivot(index="team", columns="player_id", values="poss").fillna(0.0).to_numpy()
+    )
+
+    def hold_spread(line, anchor, team_poss):
+        assert team_poss is exposure
+        # A main-team spread change can move credit on a traded player's other team.
+        changed = line + pd.Series([2.0, -3.0, 1.0], index=line.index)
+        assert np.max(np.abs(weights @ (changed - anchor))) > 1
+        return changed, 0.5
+
+    inputs = {side: features for side in ("O", "D")}
+    line = {side: np.array([[1.0, 1.0]]) for side in inputs}
+    ratings, anchors, error = adjusted(
+        {},
+        inputs,
+        {side: exposure for side in inputs},
+        line,
+        {"pandas": pd, "second_prior": SimpleNamespace(hold_spread=hold_spread)},
+    )
+    assert error < 1e-8
+    for side in inputs:
+        np.testing.assert_allclose(weights @ ratings[side], weights @ anchors[side])
