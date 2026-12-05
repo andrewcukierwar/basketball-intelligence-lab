@@ -78,6 +78,7 @@ from scipy.optimize import linear_sum_assignment  # type: ignore[import-untyped]
 from bil.models.lebron.luck import BOX_PINS, _quote, _sha256, _verify
 
 CONTRACT = "lebron-roles-issue-315-v2"
+ALIGNED_CONTRACT = "lebron-roles-issue-382-aligned-v1"
 SEASONS = tuple(range(2004, 2026))
 PARENT_WINDOW = 3
 # Regular season and playoffs. Shot detail has no play-in (005) games, so box-only play-in rows
@@ -875,7 +876,7 @@ def run(data_root: Path, out: Path, aligned: bool = False) -> dict[str, Any]:
     parents_json = {_label(y): p.to_json() for y, p in parents.items()}
     (staging / "parents.json").write_text(json.dumps(parents_json, indent=2, sort_keys=True) + "\n")
     manifest: dict[str, Any] = {
-        "contract": CONTRACT,
+        "contract": ALIGNED_CONTRACT if aligned else CONTRACT,
         "code_sha256": _sha256(Path(__file__)),
         "roles": list(ROLES),
         "features": list(FEATURES),

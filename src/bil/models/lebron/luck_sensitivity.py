@@ -236,6 +236,12 @@ def build_season(
         "max(abs(adj_team_asof - ref_team_asof)) FROM result"
     ).fetchone()
     assert worst is not None
+    missing = db.execute(
+        "SELECT count(*) FROM result WHERE adj_shooter_asof IS NULL OR adj_team_asof IS NULL "
+        "OR ref_shooter_asof IS NULL OR ref_team_asof IS NULL"
+    ).fetchone()
+    if missing is None or missing[0]:
+        raise ValueError(f"{label}: {missing} rebuilt or #314 values are missing")
     if max(float(worst[0] or 0), float(worst[1] or 0)) > 1e-9:
         raise ValueError(f"{label}: rebuilt #314 columns differ from the build by {worst}")
     target = out / f"{label}.parquet"

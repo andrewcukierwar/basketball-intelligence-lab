@@ -5,7 +5,7 @@ changes, on development possessions only (before 2023-07-01):
 
 - **Aligned roles and box prior.** ``lebron-box-prior-v4-aligned`` re-scores prior seasons
   under the current parent, adds a multi-season role lookback, sums ridge weights to 1 with
-  α > 0, and pads early-season pace, GS% and centering. It is compared with the frozen v3
+  α > 0, drops the offense ridge's ``pts``, and pads early-season pace, GS% and centering. It is compared with the frozen v3
   build for padding (ii), (i) and (iii). The falsification test: does (ii) beat (i) and (iii)
   once parent drift is removed?
 - **Team-level opponent-shooting padding.** ``team_teamx_asof`` replaces ``team_asof`` as the
@@ -48,10 +48,10 @@ FloatArray = NDArray[np.float64]
 
 VERSION = "lebron-upstream-issue-382-v1"
 ALIGNED_BOX_BUILD = Path("data/processed/lebron-box-prior-v4-aligned")
-ALIGNED_BOX_MANIFEST_SHA256 = "a8ea6cd91dd88e19f7b579e3ea0f939ed0154f5ef8c6746d99bef1bd611522c5"
+ALIGNED_BOX_MANIFEST_SHA256 = "b6e0586b447ada6665708075694c18ad015a74fc250689bdec83bb1bf66eac00"
 LUCK_SENSITIVITY_BUILD = Path("data/processed/lebron-luck-sensitivity-v1")
 LUCK_SENSITIVITY_MANIFEST_SHA256 = (
-    "8893d00e387620f3eb9fb21b1702050a6764b2c81308d19a575fd0c35043cbea"
+    "c2566d1574b5e21a2c3b3e913299fe4c989eabb00a5dca211085c3254cef8599"
 )
 FIXED_ALPHA = 3000.0  # #381's choice for both configurations
 PRIOR_SETS = {
@@ -79,17 +79,23 @@ CONTRASTS = (
 )
 
 
-def sensitivity_targets(data_root: Path, keyed: KeyedRows) -> dict[str, FloatArray]:
+def sensitivity_targets(
+    data_root: Path, keyed: KeyedRows, digests: dict[str, str] | None = None
+) -> dict[str, FloatArray]:
     """The #382 luck columns (×100), in ``keyed`` row order."""
     build = data_root.parent / LUCK_SENSITIVITY_BUILD
     _verify(build / "manifest.json", LUCK_SENSITIVITY_MANIFEST_SHA256)
+    if digests is not None:
+        digests[str(LUCK_SENSITIVITY_BUILD / "manifest.json")] = LUCK_SENSITIVITY_MANIFEST_SHA256
     manifest = json.loads((build / "manifest.json").read_bytes())
     columns = [c for _, c in LUCK_ARMS.values()]
     parts = []
     db = duckdb.connect()
     for season in manifest["seasons"]:
         path = build / season["output"]
-        _verify(path, season["output_sha256"])
+        digest = _verify(path, season["output_sha256"])
+        if digests is not None:
+            digests[str(LUCK_SENSITIVITY_BUILD / season["output"])] = digest
         parts.append(
             db.execute(
                 f"SELECT game_id, possession_seq, {', '.join(columns)} "
@@ -128,10 +134,11 @@ def summarize(
 ) -> dict[str, Any]:
     arrays = {name: penalty.arrays(s) for name, s in scored.items()}
     y, game, day, _ = arrays["v3_ii"]
-    for name, (yy, _, dd, _) in arrays.items():
-        if not (np.array_equal(yy, y) and np.array_equal(dd, day)):
-            raise ValueError(f"{name}: held-out possessions differ from v3_ii")
     games = np.concatenate(scored["v3_ii"].game)
+    for name, (yy, _, dd, _) in arrays.items():
+        same_games = np.array_equal(np.concatenate(scored[name].game), games)
+        if not (np.array_equal(yy, y) and np.array_equal(dd, day) and same_games):
+            raise ValueError(f"{name}: held-out possessions differ from v3_ii")
     test = np.isin(np.array([season_of[str(g)] for g in games]), penalty.TEST)
     subsets = {
         "all": np.ones(y.size, dtype=bool),
@@ -173,7 +180,8 @@ def run(data_root: Path, summary: Path) -> dict[str, Any]:
         last = max(SEASONS[config])
         if int(np.max(rows.day[rows.season == last])) >= rapm.DEV_END.toordinal():
             raise RuntimeError("development seasons reach past the development cutoff")
-    targets = sensitivity_targets(data_root, keyed)
+    targets = sensitivity_targets(data_root, keyed, digests)
+    digests[str(ALIGNED_BOX_BUILD / "manifest.json")] = ALIGNED_BOX_MANIFEST_SHA256
     season_of = {str(g): int(s) for g, s in zip(keyed.game_id, rows.season, strict=True)}
     priors = {
         name: rapm.PriorTable(data_root, digests, path, sha, variant)

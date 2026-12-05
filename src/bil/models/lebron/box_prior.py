@@ -48,8 +48,9 @@ changes four things; the default build is unchanged:
 - Archetype pooling uses one centroid basis. The (ii) X fit pools the parent window's seasons
   as re-scored under parent *s*, and the as-of μ_k adds the previous season under parent *s*.
 - The ridge normalizes possession weights to sum 1, so α means the same at every sample size,
-  and its grid excludes α = 0. ``pts`` is a nonlinear function of the shooting inputs, so OLS
-  is ill-conditioned.
+  and its grid excludes α = 0. The offense ridge drops ``pts``, which is rebuilt from the
+  shooting inputs it sits beside; with it, the development folds choose near-OLS and the
+  shooting percentages take negative weights.
 - Early in an as-of season, per-36 pace and the league GS% are padded toward the previous
   season (``PER36_PAD_MINUTES``, ``GS_PAD_APPEARANCES``).
 - Centering adds ``CENTER_PAD_POSS`` pseudo-possessions spread over the players seen so far by
@@ -171,9 +172,13 @@ DEV_FOLDS = (2021, 2022)
 # #382 aligned build (Experimental).
 ALIGNED_CONTRACT = "lebron-box-prior-issue-382-aligned-v1"
 ALIGNED_ROLES_BUILD = Path("data/processed/lebron-roles-v4-aligned")
-ALIGNED_ROLES_MANIFEST_SHA256 = "55338b1eb9b1f61fcedc99a720cda933fb0d1b3528e7bdc12a59ffde8978ea8b"
+ALIGNED_ROLES_MANIFEST_SHA256 = "b17f669bc31dc2822f3a3fbd6601d8bdc7450fdfe17d031a8eb0dbf3ab6adc32"
 # Weights sum to 1, so these are α per unit of total weight; the grid excludes 0.
 ALIGNED_RIDGE_ALPHAS = (1e-5, 3e-5, 1e-4, 3e-4, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0)
+ALIGNED_SIDE_INPUTS = {
+    "off": tuple(c for c in SIDE_INPUTS["off"] if c != "pts"),
+    "def": SIDE_INPUTS["def"],
+}
 PER36_PAD_MINUTES = 7_200.0  # about 15 games of player-minutes
 GS_PAD_APPEARANCES = 300.0  # about one night of player appearances
 CENTER_PAD_POSS = 20_000.0  # about one night of player possessions
@@ -403,8 +408,10 @@ def fit_ridge(
     """Possession-weighted ridge on standardized inputs; the intercept is not penalized.
 
     Weights are normalized to mean 1, so the penalty's relative strength falls with the number
-    of rows. ``aligned`` (#382) normalizes them to sum 1 instead."""
-    columns = tuple(INPUTS.index(c) for c in SIDE_INPUTS[side])
+    of rows. ``aligned`` (#382) normalizes them to sum 1 instead and drops offense ``pts``."""
+    columns = tuple(
+        INPUTS.index(c) for c in (ALIGNED_SIDE_INPUTS if aligned else SIDE_INPUTS)[side]
+    )
     x = inputs[:, columns]
     w = w / w.sum() if aligned else w / w.mean()
     mean = (w[:, None] * x).sum(0) / w.sum()
@@ -1235,6 +1242,7 @@ def run(
                 "aligned_issue_382": True,
                 "ridge_alphas": list(ALIGNED_RIDGE_ALPHAS),
                 "ridge_weights": "sum to 1",
+                "side_inputs": {k: list(v) for k, v in ALIGNED_SIDE_INPUTS.items()},
                 "per36_pad_minutes": PER36_PAD_MINUTES,
                 "gs_pad_appearances": GS_PAD_APPEARANCES,
                 "center_pad_poss": CENTER_PAD_POSS,

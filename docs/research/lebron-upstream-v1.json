@@ -45,10 +45,31 @@
   "data/processed/lebron-box-prior-v3/asof_mu.parquet": "5a92d0e576b56a86048b61bb6c91a65bb23db606b69c5d0f604b09367712922f",
   "data/processed/lebron-box-prior-v3/descriptive.parquet": "eda279c3da92a01235a1de7884b04cf72379fb5781cbf7ad8e6b078e8ccb4e86",
   "data/processed/lebron-box-prior-v3/parents.json": "f3155858ac54e2ea3b91bbfb0e4078a955677c62ac405a38a77269837b1416ba",
-  "data/processed/lebron-box-prior-v4-aligned/asof.parquet": "82a5600ec342a91dd3f6bc43d18de6aa079a85a184440717ff07d5ca732a6918",
+  "data/processed/lebron-box-prior-v4-aligned/asof.parquet": "ff42e5dd84f8f0e1ab3ceef7752b92ea7966ec73320d93ee5bd1041e102aeb1e",
   "data/processed/lebron-box-prior-v4-aligned/asof_mu.parquet": "d8aa455bd98a97e2647dea12113122be69c01a35fc6b1bf09293a5681f6ad9a5",
-  "data/processed/lebron-box-prior-v4-aligned/descriptive.parquet": "09a163846b96042a9290e6d68c7cbdd813bcc5e5a25cff55c6684496ee2c3c29",
-  "data/processed/lebron-box-prior-v4-aligned/parents.json": "3077ca29c67f456d36d9391abb0bcdc5c6002fe0e90038d0bfc85d02615e1c20",
+  "data/processed/lebron-box-prior-v4-aligned/descriptive.parquet": "197247bc389a3bed5e1b41c322fff9f3268d423c150dd5bf01bdbd299469d3b9",
+  "data/processed/lebron-box-prior-v4-aligned/manifest.json": "b6e0586b447ada6665708075694c18ad015a74fc250689bdec83bb1bf66eac00",
+  "data/processed/lebron-box-prior-v4-aligned/parents.json": "ef304f67f05b0437323b29b568c6b673b271af3236430bb1d9c9952b8406d259",
+  "data/processed/lebron-luck-sensitivity-v1/2004-05.parquet": "968d06669280c9e2b32191d4bfff5698d8f9f344ed2117ccf3a6f0edd94f78b8",
+  "data/processed/lebron-luck-sensitivity-v1/2005-06.parquet": "f523be783b5447c08085d8d42a012c6c0aeeff4a5bad667cc11d9ce777c8aa80",
+  "data/processed/lebron-luck-sensitivity-v1/2006-07.parquet": "753c095f06d1da97c7c4af3c754c8f207b5cb7d435cb3a81a280935d492847ae",
+  "data/processed/lebron-luck-sensitivity-v1/2007-08.parquet": "550a32480d93b864aae7cc81d27490b0821c62df09e62fcc535aba6a311c564e",
+  "data/processed/lebron-luck-sensitivity-v1/2008-09.parquet": "d7eb372326c404a21f81acded88c36b78defe5a1c3cfe7eda5249691e429c5a0",
+  "data/processed/lebron-luck-sensitivity-v1/2009-10.parquet": "c4c2747d9188ca080ca74dc1612a5175dcda332484a72cbc8676b63d5ac491bf",
+  "data/processed/lebron-luck-sensitivity-v1/2010-11.parquet": "03c53efb74e0c91f44d9c021df390efd0c6906383b9df05a3ca4054f7c463976",
+  "data/processed/lebron-luck-sensitivity-v1/2012-13.parquet": "8aba05ff8a0529582b2f9028a054087d67bfe2d186584ecb442feb276aa2c776",
+  "data/processed/lebron-luck-sensitivity-v1/2014-15.parquet": "7a2fda457cbba559ebefc5a7aacbdafdc927cfd9a4b411ce41e743e6da56486c",
+  "data/processed/lebron-luck-sensitivity-v1/2015-16.parquet": "b6ef29c0b5d0485e66532337e09eef2cc8b928a4eef934e9f52c0b5758640de8",
+  "data/processed/lebron-luck-sensitivity-v1/2016-17.parquet": "4d81c54c71b5e9454b7db13b6f2560d3b3c4e3419acae367e4506464dfcbda88",
+  "data/processed/lebron-luck-sensitivity-v1/2018-19.parquet": "258f69417a7042b6fd74daa54f2c25f609cef638305927beeeff7f362cd900a2",
+  "data/processed/lebron-luck-sensitivity-v1/2019-20.parquet": "c7c65a1ee3f86bd07ed85b0e46a5817cb09bddcacd2f277a6a46d97de9762f6f",
+  "data/processed/lebron-luck-sensitivity-v1/2020-21.parquet": "03b975cd919247ccda114efe0b67923af1ee41e5ec8c95a3017199024b1915fd",
+  "data/processed/lebron-luck-sensitivity-v1/2021-22.parquet": "895ed734a222fe3f53e109dad4263b197719e6190918cc93f2d266bdd5677c43",
+  "data/processed/lebron-luck-sensitivity-v1/2022-23.parquet": "e42d9c644becda99164f1a0a38b1691d51900f97b142f2145e1cba47b0bcafc4",
+  "data/processed/lebron-luck-sensitivity-v1/2023-24.parquet": "0717b9ca17297fa5c0a488fa79eb3531e0b250068d9bc597d77de238c8880dab",
+  "data/processed/lebron-luck-sensitivity-v1/2024-25.parquet": "91a9b4a4bc1ff8229362216661a8b5f7897142119c8f93e1247038464f3ee979",
+  "data/processed/lebron-luck-sensitivity-v1/2025-26.parquet": "007d46983977f6ac36831d2f4382918277b8977c0a8590ae98472bc169289d29",
+  "data/processed/lebron-luck-sensitivity-v1/manifest.json": "c2566d1574b5e21a2c3b3e913299fe4c989eabb00a5dca211085c3254cef8599",
   "data/processed/lebron-luck-v3/2004-05.parquet": "f2b373695cc7bbf0ee9e6bd54dc342b2caaf3f4b3adf1cf0d4de6a6bdd62bdd7",
   "data/processed/lebron-luck-v3/2005-06.parquet": "e76b437888705a510f7359d3dfe8fe8027c4a5643e38c6d437157685a45f0d6d",
   "data/processed/lebron-luck-v3/2006-07.parquet": "21906f4f38ee8296ff969c9e3e6f65b8e6849cd62e1ac8b3a0adc08d9485fddf",
@@ -735,19 +756,19 @@
       "prior": 13665.085
      },
      "v4_ii": {
-      "frozen": 13655.47,
-      "fixed": 13655.423,
-      "prior": 13665.156
+      "frozen": 13655.647,
+      "fixed": 13655.597,
+      "prior": 13665.959
      },
      "v4_i": {
-      "frozen": 13655.465,
-      "fixed": 13655.442,
-      "prior": 13665.004
+      "frozen": 13655.637,
+      "fixed": 13655.609,
+      "prior": 13665.812
      },
      "v4_iii": {
-      "frozen": 13655.513,
-      "fixed": 13655.512,
-      "prior": 13665.194
+      "frozen": 13655.553,
+      "fixed": 13655.548,
+      "prior": 13665.428
      },
      "team_teamx": {
       "frozen": 13655.326,
@@ -777,19 +798,19 @@
       "prior": 13560.042
      },
      "v4_ii": {
-      "frozen": 13551.78,
-      "fixed": 13551.774,
-      "prior": 13556.408
+      "frozen": 13551.802,
+      "fixed": 13551.808,
+      "prior": 13556.487
      },
      "v4_i": {
-      "frozen": 13552.874,
-      "fixed": 13553.006,
-      "prior": 13558.142
+      "frozen": 13552.721,
+      "fixed": 13552.861,
+      "prior": 13557.971
      },
      "v4_iii": {
-      "frozen": 13554.375,
-      "fixed": 13554.661,
-      "prior": 13560.386
+      "frozen": 13554.186,
+      "fixed": 13554.477,
+      "prior": 13560.313
      },
      "team_teamx": {
       "frozen": 13551.329,
@@ -819,19 +840,19 @@
       "prior": 14128.904
      },
      "v4_ii": {
-      "frozen": 14119.515,
-      "fixed": 14119.366,
-      "prior": 14129.274
+      "frozen": 14119.749,
+      "fixed": 14119.589,
+      "prior": 14130.458
      },
      "v4_i": {
-      "frozen": 14119.358,
-      "fixed": 14119.238,
-      "prior": 14128.707
+      "frozen": 14119.568,
+      "fixed": 14119.438,
+      "prior": 14129.882
      },
      "v4_iii": {
-      "frozen": 14119.541,
-      "fixed": 14119.437,
-      "prior": 14129.037
+      "frozen": 14119.595,
+      "fixed": 14119.487,
+      "prior": 14129.242
      },
      "team_teamx": {
       "frozen": 14119.42,
@@ -847,76 +868,76 @@
    },
    "contrasts": {
     "v4_ii_minus_v3_ii|frozen|all": {
-     "delta": 0.0566,
+     "delta": 0.2338,
      "ci95_game": [
-      -0.0209,
-      0.1345
+      0.1071,
+      0.3605
      ],
-     "verdict": "inconclusive"
+     "verdict": "worse"
     },
     "v4_ii_minus_v3_ii|frozen|days_0_14": {
-     "delta": 0.0466,
+     "delta": 0.0685,
      "ci95_game": [
-      -0.5164,
-      0.6166
+      -0.5043,
+      0.6884
      ],
      "verdict": "inconclusive"
     },
     "v4_ii_minus_v3_ii|frozen|test_2020_22": {
-     "delta": 0.058,
+     "delta": 0.2916,
      "ci95_game": [
-      -0.0618,
-      0.1818
+      0.0532,
+      0.544
      ],
-     "verdict": "inconclusive"
+     "verdict": "worse"
     },
     "v4_ii_minus_v3_ii|fixed|all": {
-     "delta": 0.0496,
+     "delta": 0.2233,
      "ci95_game": [
-      -0.0305,
-      0.1298
+      0.0949,
+      0.3511
      ],
-     "verdict": "inconclusive"
+     "verdict": "worse"
     },
     "v4_ii_minus_v3_ii|fixed|days_0_14": {
-     "delta": -0.0447,
+     "delta": -0.0101,
      "ci95_game": [
-      -0.6641,
-      0.5754
+      -0.6325,
+      0.6593
      ],
      "verdict": "inconclusive"
     },
     "v4_ii_minus_v3_ii|fixed|test_2020_22": {
-     "delta": 0.0509,
+     "delta": 0.2746,
      "ci95_game": [
-      -0.0658,
-      0.1724
+      0.0509,
+      0.5135
      ],
-     "verdict": "inconclusive"
+     "verdict": "worse"
     },
     "v4_ii_minus_v3_ii|prior|all": {
-     "delta": 0.1041,
+     "delta": 0.9072,
      "ci95_game": [
-      -0.0372,
-      0.2497
+      0.6625,
+      1.1498
      ],
-     "verdict": "inconclusive"
+     "verdict": "worse"
     },
     "v4_ii_minus_v3_ii|prior|days_0_14": {
-     "delta": 0.2401,
+     "delta": 0.3188,
      "ci95_game": [
-      -0.8963,
-      1.403
+      -0.8623,
+      1.5522
      ],
      "verdict": "inconclusive"
     },
     "v4_ii_minus_v3_ii|prior|test_2020_22": {
-     "delta": 0.1788,
+     "delta": 1.3628,
      "ci95_game": [
-      -0.0659,
-      0.4297
+      0.8825,
+      1.8678
      ],
-     "verdict": "inconclusive"
+     "verdict": "worse"
     },
     "v3_i_minus_v3_ii|frozen|all": {
      "delta": 0.0031,
@@ -1063,148 +1084,148 @@
      "verdict": "inconclusive"
     },
     "v4_i_minus_v4_ii|frozen|all": {
-     "delta": -0.0045,
+     "delta": -0.0093,
      "ci95_game": [
-      -0.1338,
-      0.1223
+      -0.1267,
+      0.1118
      ],
      "verdict": "inconclusive"
     },
     "v4_i_minus_v4_ii|frozen|days_0_14": {
-     "delta": 1.0943,
+     "delta": 0.919,
      "ci95_game": [
-      0.4272,
-      1.6905
+      0.2675,
+      1.5073
      ],
      "verdict": "worse"
     },
     "v4_i_minus_v4_ii|frozen|test_2020_22": {
-     "delta": -0.157,
+     "delta": -0.1808,
      "ci95_game": [
-      -0.3395,
-      0.0188
+      -0.3435,
+      -0.0268
      ],
-     "verdict": "inconclusive"
+     "verdict": "better"
     },
     "v4_i_minus_v4_ii|fixed|all": {
-     "delta": 0.0195,
+     "delta": 0.0127,
      "ci95_game": [
-      -0.1139,
-      0.1514
+      -0.1107,
+      0.1364
      ],
      "verdict": "inconclusive"
     },
     "v4_i_minus_v4_ii|fixed|days_0_14": {
-     "delta": 1.2317,
+     "delta": 1.0524,
      "ci95_game": [
-      0.5196,
-      1.89
+      0.3757,
+      1.6847
      ],
      "verdict": "worse"
     },
     "v4_i_minus_v4_ii|fixed|test_2020_22": {
-     "delta": -0.1277,
+     "delta": -0.1518,
      "ci95_game": [
-      -0.3033,
-      0.0437
+      -0.3112,
+      -0.0011
      ],
-     "verdict": "inconclusive"
+     "verdict": "better"
     },
     "v4_i_minus_v4_ii|prior|all": {
-     "delta": -0.1517,
+     "delta": -0.1466,
      "ci95_game": [
-      -0.3585,
-      0.0497
+      -0.3338,
+      0.0418
      ],
      "verdict": "inconclusive"
     },
     "v4_i_minus_v4_ii|prior|days_0_14": {
-     "delta": 1.7334,
+     "delta": 1.4841,
      "ci95_game": [
-      0.6205,
-      2.7761
+      0.4241,
+      2.4774
      ],
      "verdict": "worse"
     },
     "v4_i_minus_v4_ii|prior|test_2020_22": {
-     "delta": -0.5665,
+     "delta": -0.5753,
      "ci95_game": [
-      -0.8671,
-      -0.255
+      -0.8424,
+      -0.315
      ],
      "verdict": "better"
     },
     "v4_iii_minus_v4_ii|frozen|all": {
-     "delta": 0.0432,
+     "delta": -0.0933,
      "ci95_game": [
-      -0.1381,
-      0.2237
+      -0.2781,
+      0.0905
      ],
      "verdict": "inconclusive"
     },
     "v4_iii_minus_v4_ii|frozen|days_0_14": {
-     "delta": 2.5953,
+     "delta": 2.3839,
      "ci95_game": [
-      1.5744,
-      3.5991
+      1.4384,
+      3.2917
      ],
      "verdict": "worse"
     },
     "v4_iii_minus_v4_ii|frozen|test_2020_22": {
-     "delta": 0.0252,
+     "delta": -0.1539,
      "ci95_game": [
-      -0.238,
-      0.283
+      -0.4518,
+      0.1278
      ],
      "verdict": "inconclusive"
     },
     "v4_iii_minus_v4_ii|fixed|all": {
-     "delta": 0.0891,
+     "delta": -0.0485,
      "ci95_game": [
-      -0.0948,
-      0.2771
+      -0.2343,
+      0.1392
      ],
      "verdict": "inconclusive"
     },
     "v4_iii_minus_v4_ii|fixed|days_0_14": {
-     "delta": 2.8875,
+     "delta": 2.6691,
      "ci95_game": [
-      1.7909,
-      3.966
+      1.6374,
+      3.6765
      ],
      "verdict": "worse"
     },
     "v4_iii_minus_v4_ii|fixed|test_2020_22": {
-     "delta": 0.0711,
+     "delta": -0.102,
      "ci95_game": [
-      -0.185,
-      0.3217
+      -0.3858,
+      0.1699
      ],
      "verdict": "inconclusive"
     },
     "v4_iii_minus_v4_ii|prior|all": {
-     "delta": 0.0387,
+     "delta": -0.5308,
      "ci95_game": [
-      -0.2766,
-      0.3373
+      -0.866,
+      -0.2186
      ],
-     "verdict": "inconclusive"
+     "verdict": "better"
     },
     "v4_iii_minus_v4_ii|prior|days_0_14": {
-     "delta": 3.9778,
+     "delta": 3.8264,
      "ci95_game": [
-      2.3126,
-      5.6175
+      2.2428,
+      5.4004
      ],
      "verdict": "worse"
     },
     "v4_iii_minus_v4_ii|prior|test_2020_22": {
-     "delta": -0.2368,
+     "delta": -1.2156,
      "ci95_game": [
-      -0.687,
-      0.235
+      -1.7459,
+      -0.6897
      ],
-     "verdict": "inconclusive"
+     "verdict": "better"
     },
     "team_teamx_minus_v3_ii|frozen|all": {
      "delta": -0.0865,
@@ -1353,5 +1374,5 @@
    }
   }
  },
- "runtime_seconds": 1668.9
+ "runtime_seconds": 1092.3
 }

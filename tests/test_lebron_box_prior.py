@@ -360,3 +360,16 @@ def test_aligned_early_season_centering_and_pace_are_padded() -> None:
     # Opening night uses last season's pace either way; after it the aligned pace is padded.
     assert out["classic_ii_in_ast"][0] == pytest.approx(ref["classic_ii_in_ast"][0])
     assert out["classic_ii_in_ast"][1] != ref["classic_ii_in_ast"][1]
+
+
+def test_aligned_offense_ridge_drops_rebuilt_points() -> None:
+    """#382: ``pts`` is rebuilt from the shooting inputs, so the aligned offense fit omits it."""
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=(60, len(bp.INPUTS)))
+    y = rng.normal(size=60)
+    w = np.ones(60)
+    aligned = bp.fit_ridge("off", x, y, w, 0.01, aligned=True)
+    assert bp.INPUTS.index("pts") not in aligned.columns
+    assert [bp.INPUTS[c] for c in aligned.columns] == list(bp.ALIGNED_SIDE_INPUTS["off"])
+    assert bp.INPUTS.index("pts") in bp.fit_ridge("off", x, y, w, 1.0).columns
+    assert bp.ALIGNED_SIDE_INPUTS["def"] == bp.SIDE_INPUTS["def"]

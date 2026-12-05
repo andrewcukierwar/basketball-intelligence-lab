@@ -199,8 +199,9 @@ uv run python -m bil.models.lebron.roles --out data/processed/lebron-roles-v3 \
 uv run python -m bil.models.lebron.roles --out data/processed/lebron-roles-v4-aligned --aligned
 ```
 
-- `descriptive.parquet` and `parents.json` are byte-identical to v3.
+- `descriptive.parquet` and `parents.json` are byte-identical to v3. The manifest has its own contract, `lebron-roles-issue-382-aligned-v1`.
+- The lookback takes the latest window season, even a short one, as v3's any-*s*−1 rule does.
 - With a prior: 496,947 of 565,594 as-of rows, against 489,579 in v3. The extra 7,368 rows are mostly returns after a missed season.
-- Manifest SHA-256 `55338b1eb9b1f61fcedc99a720cda933fb0d1b3528e7bdc12a59ffde8978ea8b`.
+- Manifest SHA-256 `b17f669bc31dc2822f3a3fbd6601d8bdc7450fdfe17d031a8eb0dbf3ab6adc32`.
 - [lebron-upstream.md](lebron-upstream.md) has the development comparison. The reference keeps v3.
 - Not changed: #382 also notes that the untempered GMM gives near-hard memberships (median top probability 0.993 or more). Tempering is a separate method change and was not tested.

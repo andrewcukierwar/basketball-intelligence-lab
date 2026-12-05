@@ -150,7 +150,7 @@ A 2004–05 note: 2,119 attempts were defended by the expansion Charlotte Bobcat
 
 `bil.models.lebron.luck_sensitivity` recomputes p̂ from each season's `attempts` file. The #314 build is unchanged. As a check, every run rebuilds `adj_shooter_asof` and `adj_team_asof` from those files and compares them with the build; the largest difference is 2e-15. It adds three columns:
 
-- **`team_teamx_asof`.** The defending team's as-of opponent rate, padded with a *team* X. The team X is p(1−p)/var_true of team-season opponent rates on the 2004–05 to 2022–23 box logs: about 4,023 FTA and 4,117 3PA (S7's player values are 24.11 and 242.61). A team's year-to-date opponent shooting therefore gets little weight within a season.
+- **`team_teamx_asof`.** The defending team's as-of opponent rate, padded with a *team* X. The team X is p(1−p)/var_true of team-season opponent rates on the 2004–05 to 2022–23 box logs: about 4,023 FTA and 4,117 3PA (S7's player values are 24.11 and 242.61). A team's year-to-date opponent shooting therefore gets little weight within a season. Team X is a single constant fit on all development seasons, so it is not as-of: an earlier fold uses later seasons' box logs. With one scalar per statistic and a neutral result, the effect is negligible.
 - **`shooter_modelrow_asof`** and **`shooter_modelrow_season`.** The shooter's rate over his model-row attempts only.
 
 **Model-row p̂ and the selection shift.** With model-row p̂, the season-clock level shift per offense team falls from about −1.0 to about −0.1 per 100 possessions. Its SD across teams falls from 0.31–0.66 to 0.19–0.49 (development seasons).
@@ -160,5 +160,5 @@ uv run python -m bil.models.lebron.luck_sensitivity --out data/processed/lebron-
 ```
 
 - **Runtime.** About 6 seconds.
-- **Manifest.** SHA-256 `8893d00e387620f3eb9fb21b1702050a6764b2c81308d19a575fd0c35043cbea`.
+- **Manifest.** SHA-256 `c2566d1574b5e21a2c3b3e913299fe4c989eabb00a5dca211085c3254cef8599`.
 - **Results.** [lebron-upstream.md](lebron-upstream.md) reports the development forecast comparison.

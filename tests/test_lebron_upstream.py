@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
+import inspect
+import json
+from pathlib import Path
+
+import duckdb
 import numpy as np
 
 from bil.models.lebron import penalty, rapm, upstream
@@ -33,3 +39,40 @@ def test_design_is_fixed_in_advance() -> None:
     for config, seasons in upstream.SEASONS.items():
         assert set(penalty.TEST) <= set(seasons)
         assert max(seasons) < rapm.DEV_END.year
+
+
+def test_prior_table_variant_reads_under_the_primary_names(tmp_path: Path) -> None:
+    """``PriorTable(variant=...)`` aliases ``<config>_<variant>_<side>`` to the (ii) names."""
+    build = tmp_path / "processed" / "box"
+    build.mkdir(parents=True)
+    db = duckdb.connect()
+    cols = ", ".join(
+        f'{1.0 if v == "i" else 9.0} AS "{c}_{v}_{s}"'
+        for c in rapm.CONFIGS
+        for v in ("ii", "i")
+        for s in ("off", "def")
+    )
+    db.execute(
+        f"COPY (SELECT 2020 AS season_start_year, 7 AS player_id, {cols}) "
+        f"TO '{build / 'descriptive.parquet'}' (FORMAT parquet)"
+    )
+    db.execute(
+        f"COPY (SELECT 2020 AS season_start_year, 7 AS player_id, '0022000001' AS game_id, "
+        f"DATE '2020-12-23' AS game_date, {cols}) TO '{build / 'asof.parquet'}' (FORMAT parquet)"
+    )
+    outputs = {
+        name: hashlib.sha256((build / name).read_bytes()).hexdigest()
+        for name in ("descriptive.parquet", "asof.parquet")
+    }
+    (build / "manifest.json").write_text(json.dumps({"outputs_sha256": outputs}))
+    sha = hashlib.sha256((build / "manifest.json").read_bytes()).hexdigest()
+    data_root = tmp_path / "data"
+    table = rapm.PriorTable(data_root, {}, Path("processed/box"), sha, "i")
+    assert table.descriptive(2020, "classic") == {7: (1.0, 1.0)}
+    assert float(table.asof["2026_ii_off"][0]) == 1.0
+
+
+def test_forecast_defaults_are_the_381_grids() -> None:
+    defaults = inspect.signature(penalty.forecast).parameters
+    assert defaults["fixed_alphas"].default == penalty.FIXED_ALPHAS
+    assert defaults["scaled_lambdas"].default == penalty.SCALED_LAMBDAS

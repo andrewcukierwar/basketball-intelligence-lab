@@ -369,3 +369,8 @@ def test_model_row_and_team_rates_are_strictly_earlier() -> None:
             assert teamx == pytest.approx(0.35)  # league rate of the prior season
         else:
             assert teamx == pytest.approx(luck.pad(6, 10, luck.pad(35, 100, 0.35, 500.0), 500.0))
+
+
+def test_infinite_team_x_becomes_sql_null() -> None:
+    assert luck_sensitivity._sql_x(float("inf")) == "NULL"
+    assert luck_sensitivity._sql_x(4117.1) == "4117.1"
