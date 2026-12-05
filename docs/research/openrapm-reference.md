@@ -26,4 +26,4 @@ Run `warmup` for each prepared year beginning with 2007, `lines` beginning with 
 
 Each output has a manifest and SHA-256 for `ratings.parquet`. Game-day player rows carry cutoff, fit-through date, source clock, optional carryover fit-through date, possession exposure, each ablation, Box Adj anchor and delta, scaled prior, on-court deviation, shrink components, and final offense, defense and total ratings. The evaluation reports paired game intervals for possession MSE and game/week intervals for game margin and win loss. The forward-only team-game ARMSE uses the upstream level refit and is a separate descriptive diagnostic.
 
-The [original validation report](openrapm-validation.md) corresponds to the frozen v1 Parquet package at `data/processed/openrapm/v1`. The current commands produce a separate v2 package.
+The [original validation report](openrapm-validation.md) corresponds to the frozen v1 Parquet package at `data/processed/openrapm/v1`. The current commands produce the separate [v2 package and validation report](openrapm-validation-v2.md).
