@@ -83,7 +83,7 @@ BoolArray = NDArray[np.bool_]
 VERSION = "lebron-validation-issue-392-v2"
 FREEZE = Path("docs/research/lebron-freeze-v2.json")
 RAPM_BUILD = Path("data/processed/lebron-rapm-v3")
-RAPM_MANIFEST_SHA256 = "PENDING"
+RAPM_MANIFEST_SHA256 = "c8f7217241b3d032d61d1d4d762bf3bf994e3d7a6361bfbcbe1f962eb2f44dbb"
 HARD_BOX_BUILD = Path("data/processed/lebron-box-prior-hard-v1")
 # v1 (#318) records, read for the v1 -> v2 report only: the v1 arms are refit here.
 V1_FREEZE = Path("docs/research/lebron-freeze.json")
