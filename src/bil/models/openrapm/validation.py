@@ -24,6 +24,7 @@ from bil.models.openrapm.development import ROSTER_MANIFEST_SHA256
 from bil.models.openrapm.reference import (
     ARMS,
     CLOCK,
+    EARLY_DEVELOPMENT_YEARS,
     EXPOSURE,
     PENALTY,
     SHRINK_PARENTS,
@@ -46,7 +47,7 @@ from bil.models.team_outcomes import (
 )
 
 FREEZE = RESEARCH / "openrapm-freeze-v2.json"
-DEVELOPMENT = (2021, 2022)
+DEVELOPMENT = EARLY_DEVELOPMENT_YEARS
 PERIODS = {"outer_gold_2023_25": (2023, 2024), "silver_2025_26": (2025,)}
 CAPTURES = RESEARCH / "openrapm-coverage.json"
 CONFIG = "openrapm-r2-played-date-v2"

@@ -54,6 +54,7 @@ from bil.models.rapm.multiseason import load_season
 
 SIDES = ("O", "D")
 PENALTY = 13037.0
+EARLY_DEVELOPMENT_YEARS = (2021, 2022)
 SHRINK_PARENTS = 8
 MIN_PARENTS = 3
 MIN_ADJUSTMENT_LINES = 3
@@ -896,6 +897,28 @@ def _carry(
     return pd.concat([current, missing], axis=0).reset_index(), level
 
 
+def _snapshot_coverage(combined: Path) -> dict[str, Any]:
+    with duckdb.connect() as db:
+        maximum = db.execute(
+            "SELECT max(max_team_credit_residual) FROM read_parquet(?)", [str(combined)]
+        ).fetchone()
+        assert maximum is not None
+        error = float(maximum[0])
+        counts = db.execute(
+            "SELECT CAST(cutoff AS VARCHAR), source_clock, count(*) FROM read_parquet(?) "
+            "GROUP BY 1,2 ORDER BY 1,2",
+            [str(combined)],
+        ).fetchall()
+    coverage: dict[str, dict[str, int]] = {}
+    for day, clock, count in counts:
+        coverage.setdefault(day, {})[clock] = count
+    return {
+        "maximum_team_credit_residual": error,
+        "coverage": coverage,
+        "ratings_sha256": sha256_file(combined),
+    }
+
+
 def _daily(
     season: Season, cache: Path, upstream: Path, root: Path, *, stage: str
 ) -> dict[str, Any]:
@@ -905,7 +928,7 @@ def _daily(
     pd = season.mod["pandas"]
     prior = prior_digest = None
     opening = date.fromisoformat(season.first_played)
-    early = daily and season.year < 2023
+    early = daily and season.year in EARLY_DEVELOPMENT_YEARS
     if daily:
         prior, prior_digest = _opening_parent(root, season.year, opening)
     smoothing = daily and (
@@ -1032,29 +1055,13 @@ def _daily(
             partial = combined.with_suffix(".partial")
             db.read_parquet([str(p) for p in paths]).write_parquet(str(partial))
             partial.replace(combined)
-    with duckdb.connect() as db:
-        maximum = db.execute(
-            "SELECT max(max_team_credit_residual) FROM read_parquet(?)", [str(combined)]
-        ).fetchone()
-        assert maximum is not None
-        error = float(maximum[0])
-        counts = db.execute(
-            "SELECT CAST(cutoff AS VARCHAR), source_clock, count(*) FROM read_parquet(?) "
-            "GROUP BY 1,2 ORDER BY 1,2",
-            [str(combined)],
-        ).fetchall()
-    coverage: dict[str, dict[str, int]] = {}
-    for day, clock, count in counts:
-        coverage.setdefault(day, {})[clock] = count
     receipt = {
         **origin,
         "clock": "completed-season descriptive" if descriptive else CLOCK,
         "season": season.year,
         "archive_exposure": EXPOSURE.get(season.loaded.pin.label, "historical development"),
         "cutoffs": [d.isoformat() for d in days],
-        "maximum_team_credit_residual": error,
-        "coverage": coverage,
-        "ratings_sha256": sha256_file(combined),
+        **_snapshot_coverage(combined),
     }
     (output / "manifest.json").write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n")
     if raw_output is not None:
@@ -1065,11 +1072,10 @@ def _daily(
             partial.replace(table)
         raw_receipt = {
             **receipt,
-            "mode": "openrapm-early-control",
+            "development_variant": "early-control",
             "early_policy_enabled": False,
-            "ratings_sha256": sha256_file(table),
+            **_snapshot_coverage(table),
         }
-        raw_receipt.pop("coverage")
         (raw_output / "manifest.json").write_text(
             json.dumps(raw_receipt, indent=2, allow_nan=False) + "\n"
         )
