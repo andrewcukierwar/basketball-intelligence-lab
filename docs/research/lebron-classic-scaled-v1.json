@@ -1,0 +1,849 @@
+{
+ "version": "lebron-classic-scaled-issue-384-v1",
+ "provenance": "Development only (rows before 2023-07-01); #28 targets of origins closing by 2022-23. Experimental (#384); the documented classic arm is unchanged.",
+ "build_manifest_sha256": "33e9a6b31f501e083dc619b8bfb757e6cafb1a41ce172903835b30d660bf44bb",
+ "seasons": {
+  "classic": [
+   2005,
+   2006,
+   2007,
+   2008,
+   2009,
+   2010,
+   2012,
+   2014,
+   2015,
+   2016,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022
+  ],
+  "gap": [
+   2014,
+   2015,
+   2016,
+   2018,
+   2019,
+   2020,
+   2021,
+   2022
+  ]
+ },
+ "target_folds": {
+  "2021-22": {
+   "ii": {
+    "off": {
+     "scalar": 0.4794,
+     "rmse_unscaled": 1.8268,
+     "rmse_scaled": 1.4127,
+     "rmse_zero": 1.7857,
+     "r": 0.5661,
+     "rows": 478
+    },
+    "def": {
+     "scalar": 0.2721,
+     "rmse_unscaled": 1.6812,
+     "rmse_scaled": 1.0852,
+     "rmse_zero": 1.173,
+     "r": 0.3328,
+     "rows": 478
+    }
+   },
+   "i": {
+    "off": {
+     "scalar": 0.468,
+     "rmse_unscaled": 1.8629,
+     "rmse_scaled": 1.3896,
+     "rmse_zero": 1.7857,
+     "r": 0.5856,
+     "rows": 478
+    },
+    "def": {
+     "scalar": 0.267,
+     "rmse_unscaled": 1.7063,
+     "rmse_scaled": 1.0829,
+     "rmse_zero": 1.173,
+     "r": 0.3392,
+     "rows": 478
+    }
+   },
+   "iii": {
+    "off": {
+     "scalar": 0.4573,
+     "rmse_unscaled": 1.9328,
+     "rmse_scaled": 1.3992,
+     "rmse_zero": 1.7857,
+     "r": 0.5783,
+     "rows": 478
+    },
+    "def": {
+     "scalar": 0.2727,
+     "rmse_unscaled": 1.6807,
+     "rmse_scaled": 1.0812,
+     "rmse_zero": 1.173,
+     "r": 0.3427,
+     "rows": 478
+    }
+   }
+  },
+  "2022-23": {
+   "ii": {
+    "off": {
+     "scalar": 0.4955,
+     "rmse_unscaled": 2.0449,
+     "rmse_scaled": 1.3458,
+     "rmse_zero": 1.759,
+     "r": 0.6002,
+     "rows": 456
+    },
+    "def": {
+     "scalar": 0.2849,
+     "rmse_unscaled": 1.6963,
+     "rmse_scaled": 1.0522,
+     "rmse_zero": 1.1057,
+     "r": 0.3067,
+     "rows": 456
+    }
+   },
+   "i": {
+    "off": {
+     "scalar": 0.4826,
+     "rmse_unscaled": 2.0756,
+     "rmse_scaled": 1.3179,
+     "rmse_zero": 1.759,
+     "r": 0.621,
+     "rows": 456
+    },
+    "def": {
+     "scalar": 0.2801,
+     "rmse_unscaled": 1.7242,
+     "rmse_scaled": 1.0494,
+     "rmse_zero": 1.1057,
+     "r": 0.3161,
+     "rows": 456
+    }
+   },
+   "iii": {
+    "off": {
+     "scalar": 0.4689,
+     "rmse_unscaled": 2.1257,
+     "rmse_scaled": 1.3251,
+     "rmse_zero": 1.759,
+     "r": 0.6121,
+     "rows": 456
+    },
+    "def": {
+     "scalar": 0.2865,
+     "rmse_unscaled": 1.7046,
+     "rmse_scaled": 1.0487,
+     "rmse_zero": 1.1057,
+     "r": 0.3207,
+     "rows": 456
+    }
+   }
+  }
+ },
+ "classic": {
+  "possessions": {
+   "all": 2966276,
+   "days_0_14": 260284,
+   "test_2020_22": 604865
+  },
+  "mse": {
+   "all": {
+    "classic_v3_ii": {
+     "frozen": 13072.873,
+     "fixed": 13069.721,
+     "prior": 13076.017
+    },
+    "classic_v3_i": {
+     "frozen": 13073.99,
+     "fixed": 13070.742,
+     "prior": 13077.039
+    },
+    "classic_v3_iii": {
+     "frozen": 13074.303,
+     "fixed": 13071.082,
+     "prior": 13077.499
+    },
+    "scaled_ii": {
+     "frozen": 13071.993,
+     "fixed": 13068.576,
+     "prior": 13075.003
+    },
+    "scaled_i": {
+     "frozen": 13071.981,
+     "fixed": 13068.546,
+     "prior": 13074.365
+    },
+    "scaled_iii": {
+     "frozen": 13072.25,
+     "fixed": 13068.822,
+     "prior": 13074.723
+    }
+   },
+   "days_0_14": {
+    "classic_v3_ii": {
+     "frozen": 12998.521,
+     "fixed": 12971.92,
+     "prior": 12972.824
+    },
+    "classic_v3_i": {
+     "frozen": 13001.991,
+     "fixed": 12975.277,
+     "prior": 12975.519
+    },
+    "classic_v3_iii": {
+     "frozen": 13004.596,
+     "fixed": 12978.014,
+     "prior": 12978.875
+    },
+    "scaled_ii": {
+     "frozen": 12996.743,
+     "fixed": 12968.002,
+     "prior": 12968.898
+    },
+    "scaled_i": {
+     "frozen": 12997.937,
+     "fixed": 12968.856,
+     "prior": 12969.11
+    },
+    "scaled_iii": {
+     "frozen": 13000.645,
+     "fixed": 12971.509,
+     "prior": 12972.091
+    }
+   },
+   "test_2020_22": {
+    "classic_v3_ii": {
+     "frozen": 14128.111,
+     "fixed": 14125.136,
+     "prior": 14129.949
+    },
+    "classic_v3_i": {
+     "frozen": 14129.83,
+     "fixed": 14126.693,
+     "prior": 14131.591
+    },
+    "classic_v3_iii": {
+     "frozen": 14130.081,
+     "fixed": 14127.117,
+     "prior": 14132.388
+    },
+    "scaled_ii": {
+     "frozen": 14126.486,
+     "fixed": 14123.419,
+     "prior": 14128.699
+    },
+    "scaled_i": {
+     "frozen": 14126.327,
+     "fixed": 14123.285,
+     "prior": 14127.805
+    },
+    "scaled_iii": {
+     "frozen": 14126.44,
+     "fixed": 14123.469,
+     "prior": 14128.214
+    }
+   }
+  },
+  "contrasts": {
+   "scaled_ii_minus_classic_v3_ii|frozen|all": {
+    "delta": -0.8798,
+    "ci95_game": [
+     -1.3476,
+     -0.4187
+    ],
+    "verdict": "better"
+   },
+   "scaled_ii_minus_classic_v3_ii|frozen|days_0_14": {
+    "delta": -1.7782,
+    "ci95_game": [
+     -3.542,
+     -0.1758
+    ],
+    "verdict": "better"
+   },
+   "scaled_ii_minus_classic_v3_ii|frozen|test_2020_22": {
+    "delta": -1.6251,
+    "ci95_game": [
+     -2.8329,
+     -0.2976
+    ],
+    "verdict": "better"
+   },
+   "scaled_ii_minus_classic_v3_ii|fixed|all": {
+    "delta": -1.1448,
+    "ci95_game": [
+     -1.5928,
+     -0.6886
+    ],
+    "verdict": "better"
+   },
+   "scaled_ii_minus_classic_v3_ii|fixed|days_0_14": {
+    "delta": -3.9182,
+    "ci95_game": [
+     -5.8504,
+     -2.0375
+    ],
+    "verdict": "better"
+   },
+   "scaled_ii_minus_classic_v3_ii|fixed|test_2020_22": {
+    "delta": -1.7168,
+    "ci95_game": [
+     -2.8567,
+     -0.4969
+    ],
+    "verdict": "better"
+   },
+   "scaled_ii_minus_classic_v3_ii|prior|all": {
+    "delta": -1.0134,
+    "ci95_game": [
+     -1.6599,
+     -0.3778
+    ],
+    "verdict": "better"
+   },
+   "scaled_ii_minus_classic_v3_ii|prior|days_0_14": {
+    "delta": -3.9255,
+    "ci95_game": [
+     -5.9637,
+     -1.8527
+    ],
+    "verdict": "better"
+   },
+   "scaled_ii_minus_classic_v3_ii|prior|test_2020_22": {
+    "delta": -1.2495,
+    "ci95_game": [
+     -2.7994,
+     0.4329
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_i_minus_scaled_ii|frozen|all": {
+    "delta": -0.012,
+    "ci95_game": [
+     -0.1665,
+     0.1446
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_i_minus_scaled_ii|frozen|days_0_14": {
+    "delta": 1.194,
+    "ci95_game": [
+     0.4429,
+     1.9453
+    ],
+    "verdict": "worse"
+   },
+   "scaled_i_minus_scaled_ii|frozen|test_2020_22": {
+    "delta": -0.1583,
+    "ci95_game": [
+     -0.4851,
+     0.1683
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_i_minus_scaled_ii|fixed|all": {
+    "delta": -0.0302,
+    "ci95_game": [
+     -0.1912,
+     0.1339
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_i_minus_scaled_ii|fixed|days_0_14": {
+    "delta": 0.8541,
+    "ci95_game": [
+     -0.1081,
+     1.7813
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_i_minus_scaled_ii|fixed|test_2020_22": {
+    "delta": -0.1345,
+    "ci95_game": [
+     -0.4651,
+     0.2098
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_i_minus_scaled_ii|prior|all": {
+    "delta": -0.6388,
+    "ci95_game": [
+     -0.8511,
+     -0.4246
+    ],
+    "verdict": "better"
+   },
+   "scaled_i_minus_scaled_ii|prior|days_0_14": {
+    "delta": 0.2121,
+    "ci95_game": [
+     -0.8914,
+     1.2397
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_i_minus_scaled_ii|prior|test_2020_22": {
+    "delta": -0.8948,
+    "ci95_game": [
+     -1.3236,
+     -0.4416
+    ],
+    "verdict": "better"
+   },
+   "scaled_iii_minus_scaled_ii|frozen|all": {
+    "delta": 0.2571,
+    "ci95_game": [
+     0.0702,
+     0.4465
+    ],
+    "verdict": "worse"
+   },
+   "scaled_iii_minus_scaled_ii|frozen|days_0_14": {
+    "delta": 3.9022,
+    "ci95_game": [
+     2.6394,
+     5.1628
+    ],
+    "verdict": "worse"
+   },
+   "scaled_iii_minus_scaled_ii|frozen|test_2020_22": {
+    "delta": -0.0454,
+    "ci95_game": [
+     -0.4444,
+     0.3423
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_iii_minus_scaled_ii|fixed|all": {
+    "delta": 0.2458,
+    "ci95_game": [
+     0.0568,
+     0.4398
+    ],
+    "verdict": "worse"
+   },
+   "scaled_iii_minus_scaled_ii|fixed|days_0_14": {
+    "delta": 3.5071,
+    "ci95_game": [
+     2.1167,
+     4.8356
+    ],
+    "verdict": "worse"
+   },
+   "scaled_iii_minus_scaled_ii|fixed|test_2020_22": {
+    "delta": 0.0501,
+    "ci95_game": [
+     -0.3563,
+     0.4681
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_iii_minus_scaled_ii|prior|all": {
+    "delta": -0.2801,
+    "ci95_game": [
+     -0.5197,
+     -0.0513
+    ],
+    "verdict": "better"
+   },
+   "scaled_iii_minus_scaled_ii|prior|days_0_14": {
+    "delta": 3.1925,
+    "ci95_game": [
+     1.6936,
+     4.6394
+    ],
+    "verdict": "worse"
+   },
+   "scaled_iii_minus_scaled_ii|prior|test_2020_22": {
+    "delta": -0.4854,
+    "ci95_game": [
+     -0.9822,
+     0.0345
+    ],
+    "verdict": "inconclusive"
+   },
+   "classic_v3_i_minus_classic_v3_ii|frozen|all": {
+    "delta": 1.1171,
+    "ci95_game": [
+     0.8774,
+     1.375
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_i_minus_classic_v3_ii|frozen|days_0_14": {
+    "delta": 3.4693,
+    "ci95_game": [
+     2.2447,
+     4.6681
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_i_minus_classic_v3_ii|frozen|test_2020_22": {
+    "delta": 1.7196,
+    "ci95_game": [
+     1.0634,
+     2.3785
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_i_minus_classic_v3_ii|fixed|all": {
+    "delta": 1.0214,
+    "ci95_game": [
+     0.7682,
+     1.2856
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_i_minus_classic_v3_ii|fixed|days_0_14": {
+    "delta": 3.3563,
+    "ci95_game": [
+     1.8361,
+     4.844
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_i_minus_classic_v3_ii|fixed|test_2020_22": {
+    "delta": 1.5574,
+    "ci95_game": [
+     0.9005,
+     2.2457
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_i_minus_classic_v3_ii|prior|all": {
+    "delta": 1.0225,
+    "ci95_game": [
+     0.6884,
+     1.3681
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_i_minus_classic_v3_ii|prior|days_0_14": {
+    "delta": 2.6955,
+    "ci95_game": [
+     1.0011,
+     4.366
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_i_minus_classic_v3_ii|prior|test_2020_22": {
+    "delta": 1.6425,
+    "ci95_game": [
+     0.7858,
+     2.5568
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|frozen|all": {
+    "delta": 1.4298,
+    "ci95_game": [
+     1.1134,
+     1.7549
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|frozen|days_0_14": {
+    "delta": 6.0745,
+    "ci95_game": [
+     3.9626,
+     8.1342
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|frozen|test_2020_22": {
+    "delta": 1.9703,
+    "ci95_game": [
+     1.1246,
+     2.7956
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|fixed|all": {
+    "delta": 1.3613,
+    "ci95_game": [
+     1.03,
+     1.6899
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|fixed|days_0_14": {
+    "delta": 6.0933,
+    "ci95_game": [
+     3.779,
+     8.4517
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|fixed|test_2020_22": {
+    "delta": 1.9809,
+    "ci95_game": [
+     1.1218,
+     2.8884
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|prior|all": {
+    "delta": 1.4819,
+    "ci95_game": [
+     1.0823,
+     1.8825
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|prior|days_0_14": {
+    "delta": 6.0512,
+    "ci95_game": [
+     3.5714,
+     8.4879
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_iii_minus_classic_v3_ii|prior|test_2020_22": {
+    "delta": 2.4385,
+    "ci95_game": [
+     1.3842,
+     3.5181
+    ],
+    "verdict": "worse"
+   }
+  }
+ },
+ "gap_to_2026": {
+  "possessions": {
+   "all": 1599753,
+   "days_0_14": 141882,
+   "test_2020_22": 604865
+  },
+  "mse": {
+   "all": {
+    "2026_v3_ii": {
+     "frozen": 13655.413,
+     "fixed": 13655.373,
+     "prior": 13665.052
+    },
+    "classic_v3_ii": {
+     "frozen": 13663.113,
+     "fixed": 13660.276,
+     "prior": 13665.335
+    },
+    "scaled_ii": {
+     "frozen": 13662.105,
+     "fixed": 13659.106,
+     "prior": 13664.791
+    }
+   },
+   "days_0_14": {
+    "2026_v3_ii": {
+     "frozen": 13551.733,
+     "fixed": 13551.819,
+     "prior": 13556.168
+    },
+    "classic_v3_ii": {
+     "frozen": 13589.015,
+     "fixed": 13565.027,
+     "prior": 13566.043
+    },
+    "scaled_ii": {
+     "frozen": 13586.082,
+     "fixed": 13560.419,
+     "prior": 13561.363
+    }
+   },
+   "test_2020_22": {
+    "2026_v3_ii": {
+     "frozen": 14119.457,
+     "fixed": 14119.315,
+     "prior": 14129.095
+    },
+    "classic_v3_ii": {
+     "frozen": 14128.111,
+     "fixed": 14125.136,
+     "prior": 14129.949
+    },
+    "scaled_ii": {
+     "frozen": 14126.486,
+     "fixed": 14123.419,
+     "prior": 14128.699
+    }
+   }
+  },
+  "contrasts": {
+   "classic_v3_ii_minus_2026_v3_ii|frozen|all": {
+    "delta": 7.7004,
+    "ci95_game": [
+     6.3713,
+     9.0126
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_ii_minus_2026_v3_ii|frozen|days_0_14": {
+    "delta": 37.2816,
+    "ci95_game": [
+     28.2759,
+     46.7429
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_ii_minus_2026_v3_ii|frozen|test_2020_22": {
+    "delta": 8.6534,
+    "ci95_game": [
+     6.1991,
+     10.9873
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_ii_minus_2026_v3_ii|fixed|all": {
+    "delta": 4.9024,
+    "ci95_game": [
+     3.8009,
+     6.037
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_ii_minus_2026_v3_ii|fixed|days_0_14": {
+    "delta": 13.2084,
+    "ci95_game": [
+     6.9274,
+     19.8684
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_ii_minus_2026_v3_ii|fixed|test_2020_22": {
+    "delta": 5.8213,
+    "ci95_game": [
+     3.6272,
+     7.9453
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_ii_minus_2026_v3_ii|prior|all": {
+    "delta": 0.2838,
+    "ci95_game": [
+     -0.9539,
+     1.5331
+    ],
+    "verdict": "inconclusive"
+   },
+   "classic_v3_ii_minus_2026_v3_ii|prior|days_0_14": {
+    "delta": 9.8744,
+    "ci95_game": [
+     4.3564,
+     15.445
+    ],
+    "verdict": "worse"
+   },
+   "classic_v3_ii_minus_2026_v3_ii|prior|test_2020_22": {
+    "delta": 0.8541,
+    "ci95_game": [
+     -1.3217,
+     3.0586
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_ii_minus_2026_v3_ii|frozen|all": {
+    "delta": 6.6925,
+    "ci95_game": [
+     5.5901,
+     7.7926
+    ],
+    "verdict": "worse"
+   },
+   "scaled_ii_minus_2026_v3_ii|frozen|days_0_14": {
+    "delta": 34.3487,
+    "ci95_game": [
+     25.7714,
+     43.4283
+    ],
+    "verdict": "worse"
+   },
+   "scaled_ii_minus_2026_v3_ii|frozen|test_2020_22": {
+    "delta": 7.0283,
+    "ci95_game": [
+     4.9767,
+     9.025
+    ],
+    "verdict": "worse"
+   },
+   "scaled_ii_minus_2026_v3_ii|fixed|all": {
+    "delta": 3.7327,
+    "ci95_game": [
+     2.8876,
+     4.5814
+    ],
+    "verdict": "worse"
+   },
+   "scaled_ii_minus_2026_v3_ii|fixed|days_0_14": {
+    "delta": 8.6006,
+    "ci95_game": [
+     2.9063,
+     14.3601
+    ],
+    "verdict": "worse"
+   },
+   "scaled_ii_minus_2026_v3_ii|fixed|test_2020_22": {
+    "delta": 4.1045,
+    "ci95_game": [
+     2.4108,
+     5.7554
+    ],
+    "verdict": "worse"
+   },
+   "scaled_ii_minus_2026_v3_ii|prior|all": {
+    "delta": -0.2601,
+    "ci95_game": [
+     -0.9715,
+     0.4375
+    ],
+    "verdict": "inconclusive"
+   },
+   "scaled_ii_minus_2026_v3_ii|prior|days_0_14": {
+    "delta": 5.1948,
+    "ci95_game": [
+     0.9549,
+     9.4987
+    ],
+    "verdict": "worse"
+   },
+   "scaled_ii_minus_2026_v3_ii|prior|test_2020_22": {
+    "delta": -0.3955,
+    "ci95_game": [
+     -1.6315,
+     0.8789
+    ],
+    "verdict": "inconclusive"
+   }
+  }
+ },
+ "inputs_sha256": {
+  "data/processed/lebron-box-prior-classic-scaled-v1/asof.parquet": "7eadaa3bd665a764f70538a1c50a8225100ae35ede53e1ee1ce720ddadb7d2e8",
+  "data/processed/lebron-box-prior-classic-scaled-v1/descriptive.parquet": "8f85c8af50868924594114df6c76b440d8f6843c9e3e05b5fb42fc80d48d4e21",
+  "data/processed/lebron-box-prior-v3/asof.parquet": "d372acd4a5a8d82d0cf82fb96f26fb63b293d9a33db11d7be005e790a34d29d7",
+  "data/processed/lebron-box-prior-v3/asof_mu.parquet": "5a92d0e576b56a86048b61bb6c91a65bb23db606b69c5d0f604b09367712922f",
+  "data/processed/lebron-box-prior-v3/descriptive.parquet": "eda279c3da92a01235a1de7884b04cf72379fb5781cbf7ad8e6b078e8ccb4e86",
+  "data/processed/lebron-box-prior-v3/parents.json": "f3155858ac54e2ea3b91bbfb0e4078a955677c62ac405a38a77269837b1416ba",
+  "data/processed/lebron-luck-v3/2004-05.parquet": "f2b373695cc7bbf0ee9e6bd54dc342b2caaf3f4b3adf1cf0d4de6a6bdd62bdd7",
+  "data/processed/lebron-luck-v3/2005-06.parquet": "e76b437888705a510f7359d3dfe8fe8027c4a5643e38c6d437157685a45f0d6d",
+  "data/processed/lebron-luck-v3/2006-07.parquet": "21906f4f38ee8296ff969c9e3e6f65b8e6849cd62e1ac8b3a0adc08d9485fddf",
+  "data/processed/lebron-luck-v3/2007-08.parquet": "278489a3edd9e00564e68d95f1e1adde311e1196841a630c4210bcc4b20522f3",
+  "data/processed/lebron-luck-v3/2008-09.parquet": "e510aea1a805f523940649d65285e98e92cef81fb3481aa34ffda01020188866",
+  "data/processed/lebron-luck-v3/2009-10.parquet": "e0b115ab2e10eed2ddbd0c93e56c49a4172548aee6e513f9f378d05f2c63fcc2",
+  "data/processed/lebron-luck-v3/2010-11.parquet": "25486d4cec7f1bc5d8bc834f9aa875e7b4e57a5fadd1fa973fb60c83e03aab55",
+  "data/processed/lebron-luck-v3/2012-13.parquet": "943cce360e3f6054593da43b396d0ef48fae1bcc5c72e28edb4feef9ff88ad81",
+  "data/processed/lebron-luck-v3/2014-15.parquet": "bf64b83205a1cdeec0f6a05da08b8cf772c35249ad4a356157c35b6ec36aebba",
+  "data/processed/lebron-luck-v3/2015-16.parquet": "f7631d36dbea9c883947217e9c9815fef8931ca3ccb6fb89ed84a524b0d09490",
+  "data/processed/lebron-luck-v3/2016-17.parquet": "6ce3f80a5e83d779c7804ff3c801455c80897523753647459fff2e1b5fb93bea",
+  "data/processed/lebron-luck-v3/2018-19.parquet": "0e66e90ca6b235b61e1d946ccf0eaca07e34d400b0d8055e83f22296d5b5a0f3",
+  "data/processed/lebron-luck-v3/2019-20.parquet": "1c68ab2da10c786e64bc696b75befb63dbe24d2cf672ed4f00a9efd77cfd71e3",
+  "data/processed/lebron-luck-v3/2020-21.parquet": "b0caa5755e2acd69d1f224bd5a935bce90a2179786f7f8527068a52bc4a86576",
+  "data/processed/lebron-luck-v3/2021-22.parquet": "903810c31f584be6f2f0ec39497a8c0e059350a1aec59c548f94e50015c81f17",
+  "data/processed/lebron-luck-v3/2022-23.parquet": "3504bae5eaeb4a11b3c88d3a04e53de02d3d36185f6b261bfb1c82376eaf1106",
+  "data/processed/lebron-luck-v3/2023-24.parquet": "d934d1bbda29b2c82a19e023b4c4e2fc93af25932d98ceee3d219f880f9c6aec",
+  "data/processed/lebron-luck-v3/2024-25.parquet": "703e8a87395dd16dd34ea809d5a09787dd07c4dc76080653a29f222267daab1d",
+  "data/processed/lebron-luck-v3/2025-26.parquet": "787292967402ab1a7734eab0dcaf55019a84a7faa9b556708b43c7eca1b24245"
+ },
+ "runtime_seconds": 338.8
+}
