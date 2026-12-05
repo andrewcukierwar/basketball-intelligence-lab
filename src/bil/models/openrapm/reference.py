@@ -951,17 +951,21 @@ def _carry(
     missing["carryover_fit_through"] = missing["fit_through"]
     result = current if missing.empty else pd.concat([current, missing], axis=0)
     if 1 <= elapsed <= 7:
-        # The low-exposure guard also covers veteran carry, with zero current possessions.
-        sparse = (result.possessions < 20) & (result.openrapm_total.abs() > 5.0)
-        point_columns = [f"{arm}_{part}" for arm in ARMS for part in ("off", "def", "total")] + [
-            f"{name}_{side}"
-            for name in ("scaled_prior", "on_court", "shrunk_prior", "shrunk_on_court")
-            for side in ("off", "def")
-        ]
-        amplitude = result.loc[sparse, "openrapm_total"].abs().clip(lower=5.0)
-        result.loc[sparse, point_columns] = result.loc[sparse, point_columns].mul(
-            np.nextafter(5.0, 0.0) / amplitude, axis=0
-        )
+        # Each ablation uses its own total for the cap, including veteran carry rows.
+        components = {
+            "prior_adj": ("scaled_prior", "on_court"),
+            "openrapm": ("shrunk_prior", "shrunk_on_court"),
+        }
+        for arm in ARMS:
+            amplitude = result[f"{arm}_total"].abs()
+            sparse = (result.possessions < 20) & (amplitude > 5.0)
+            point_columns = [f"{arm}_{part}" for part in ("off", "def", "total")]
+            point_columns.extend(
+                f"{name}_{side}" for name in components.get(arm, ()) for side in ("off", "def")
+            )
+            result.loc[sparse, point_columns] = result.loc[sparse, point_columns].mul(
+                np.nextafter(5.0, 0.0) / amplitude[sparse], axis=0
+            )
         for side in ("off", "def"):
             result[f"box_anchor_{side}"] = (
                 result[f"box_adj_{side}"] - result[f"box_adj_delta_{side}"]

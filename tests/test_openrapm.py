@@ -825,11 +825,14 @@ def test_v3_low_possession_rookie_and_carry_are_bounded() -> None:
         )
 
     prior = panel(1, 500, 7.0)
+    prior[["prior_shrink_off", "prior_shrink_def"]] = 1.0
+    prior["prior_shrink_total"] = 2.0
     rookie = panel(2, 3, -20.0)
     early, _ = _carry(rookie, prior, 110.0, elapsed=2, games=14, enable=True, pd=pd)
     early = early.set_index("player_id")
     assert 0 < abs(early.loc[2, "openrapm_total"]) < 1
     assert early.loc[1, "openrapm_total"] <= 5.0
+    assert early.loc[1, "prior_shrink_total"] == 2.0
     np.testing.assert_allclose(early.box_adj_off, early.box_adj_delta_off + early.box_anchor_off)
     np.testing.assert_allclose(
         early.openrapm_off, early.shrunk_on_court_off + early.shrunk_prior_off
@@ -847,3 +850,29 @@ def test_shot_detail_pins_cover_all_registered_v2_cohorts() -> None:
         len(batch) == 2 and all(len(pin) == 64 for pin in batch)
         for batch in SHOT_DETAIL_PINS.values()
     )
+
+
+def test_freeze_binds_the_candidate_control_and_original_comparator(tmp_path, monkeypatch) -> None:
+    from bil.data.pilot_sources import sha256_file
+    from bil.models.openrapm import validation
+
+    previous = {"2021": "p1", "2022": "p2"}
+    monkeypatch.setattr(validation, "_v2_development_manifests", lambda: previous)
+    seasons = {}
+    for year, v2 in previous.items():
+        entries = {}
+        for stage in ("asof", "early-control"):
+            path = tmp_path / stage / year / "manifest.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(f"{year} {stage}")
+            entries[stage] = sha256_file(path)
+        seasons[year] = {"v2_manifest": v2, "manifests": entries}
+    receipt = {"seasons": seasons}
+    validation._verify_development_receipt(tmp_path, receipt)
+    changed = tmp_path / "early-control" / "2021" / "manifest.json"
+    changed.write_text("different")
+    with pytest.raises(ValueError, match="early-control differs"):
+        validation._verify_development_receipt(tmp_path, receipt)
+    seasons["2021"]["v2_manifest"] = "different"
+    with pytest.raises(ValueError, match="not the published replay"):
+        validation._verify_development_receipt(tmp_path, receipt)

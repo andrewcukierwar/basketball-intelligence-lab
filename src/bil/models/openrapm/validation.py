@@ -52,6 +52,7 @@ DEVELOPMENT = EARLY_DEVELOPMENT_YEARS
 PERIODS = {"outer_gold_2023_25": (2023, 2024), "silver_2025_26": (2025,)}
 CAPTURES = RESEARCH / "openrapm-coverage.json"
 CONFIG = "openrapm-r2-played-date-v3"
+V2_DEVELOPMENT = RESEARCH / "openrapm-development-v2-results.json"
 
 
 def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
@@ -62,6 +63,7 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
     return {
         "config": CONFIG,
         "early_development": sha256_file(cache / "early-development.json"),
+        "v2_development": sha256_file(V2_DEVELOPMENT),
         "clock": CLOCK,
         "upstream_revision": UPSTREAM_REVISION,
         "booster_params": sha256_file(upstream / "params/booster_params_lgb1_tune2.json"),
@@ -206,7 +208,8 @@ def freeze(data: Path, artifact: Path, cache: Path, upstream: Path) -> dict[str,
     check_ratings(artifact, cache, outer=False)
     all_games, index, pace, ei39 = _context(data)
     early = json.loads((cache / "early-development.json").read_text())
-    if not early["promoted"]:
+    _verify_development_receipt(artifact, early)
+    if not early["promoted"] or not _development_gate(early["seasons"]):
         raise ValueError("The v3 early development health and MSE gate did not pass")
     clock = "asof"
     days = _groups(artifact, DEVELOPMENT, clock=clock)
@@ -331,11 +334,48 @@ def _opening_spread(original: Any, candidate: Any) -> dict[str, Any]:
     }
 
 
+def _v2_development_manifests() -> dict[str, str]:
+    source = json.loads(V2_DEVELOPMENT.read_text())["seasons"]
+    return {str(year): source[str(year)]["manifests"]["asof"] for year in DEVELOPMENT}
+
+
+def _verify_development_receipt(artifact: Path, early: dict[str, Any]) -> None:
+    v2 = _v2_development_manifests()
+    if set(early["seasons"]) != set(v2):
+        raise ValueError("The development receipt does not cover the registered folds")
+    for year, result in early["seasons"].items():
+        if result["v2_manifest"] != v2[year]:
+            raise ValueError(f"{year}: v2 development comparison is not the published replay")
+        for stage in ("asof", "early-control"):
+            path = artifact / stage / year / "manifest.json"
+            if sha256_file(path) != result["manifests"][stage]:
+                raise ValueError(f"{year}: {stage} differs from the evaluated development receipt")
+
+
+def _development_gate(seasons: dict[str, Any]) -> bool:
+    return all(
+        result["openrapm_delta"] < 0
+        and result["mse"]["candidate"]["openrapm"] <= result["mse"]["v2"]["openrapm"]
+        and result["day_45_plus_openrapm_mse"]["candidate"]
+        <= result["day_45_plus_openrapm_mse"]["control"]
+        and (result["box_sd_day2_to_day3"] is None or result["box_sd_day2_to_day3"] < 1.5)
+        and all(
+            day["maximum_absolute_total"] <= 5.0 + 1e-12
+            for day in result["first_week_health"].values()
+        )
+        for result in seasons.values()
+    )
+
+
 def early_development(data: Path, artifact: Path, previous_version: Path) -> dict[str, Any]:
     """Test the early policy before opening the outer cohorts."""
     seasons: dict[str, Any] = {}
     pins = _registered_pins(DEFAULT_REGISTRATION)
+    v2_manifests = _v2_development_manifests()
     for year in DEVELOPMENT:
+        v2_manifest = sha256_file(previous_version / "asof" / str(year) / "manifest.json")
+        if v2_manifest != v2_manifests[str(year)]:
+            raise ValueError(f"{year}: v2 ratings do not match the published development receipt")
         candidate = _groups(artifact, (year,))
         control = _groups(artifact, (year,), clock="early-control")
         v2 = _groups(previous_version, (year,))
@@ -423,7 +463,7 @@ def early_development(data: Path, artifact: Path, previous_version: Path) -> dic
                 "cutoff": first.isoformat(),
                 **_opening_spread(control[first], candidate[first]),
             },
-            "v2_manifest": sha256_file(previous_version / "asof" / str(year) / "manifest.json"),
+            "v2_manifest": v2_manifest,
             "manifests": {
                 clock: sha256_file(artifact / clock / str(year) / "manifest.json")
                 for clock in ("asof", "early-control")
@@ -432,18 +472,7 @@ def early_development(data: Path, artifact: Path, previous_version: Path) -> dic
     return {
         "policy": "15-game league taper, 100-possession unseen-player taper, and a five-point low-exposure bound on days 1–7",
         "evaluation": "Matched canonical regular-season possessions for v3 candidate, v3 no-carry control, and frozen v2",
-        "promoted": all(
-            result["openrapm_delta"] < 0
-            and result["mse"]["candidate"]["openrapm"] <= result["mse"]["v2"]["openrapm"]
-            and result["day_45_plus_openrapm_mse"]["candidate"]
-            <= result["day_45_plus_openrapm_mse"]["control"]
-            and (result["box_sd_day2_to_day3"] is None or result["box_sd_day2_to_day3"] < 1.5)
-            and all(
-                day["maximum_absolute_total"] <= 5.0 + 1e-12
-                for day in result["first_week_health"].values()
-            )
-            for result in seasons.values()
-        ),
+        "promoted": _development_gate(seasons),
         "seasons": seasons,
     }
 

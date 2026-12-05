@@ -152,19 +152,37 @@ def check_ratings(artifact: Path, cache: Path, *, outer: bool) -> dict[str, Any]
                     if sparse is None or sparse > 5.0 + 1e-12:
                         raise ValueError(f"{year}: early low-exposure total reached {sparse}")
                     prior = artifact / "terminal" / str(year - 1)
-                    if sha256_file(prior / "manifest.json") != receipt["opening_parent"]:
+                    prior_manifest = prior / "manifest.json"
+                    if sha256_file(prior_manifest) != receipt["opening_parent"]:
                         raise ValueError(f"{year}: wrong opening parent")
+                    terminal = prior / "ratings.parquet"
+                    if (
+                        sha256_file(terminal)
+                        != json.loads(prior_manifest.read_text())["ratings_sha256"]
+                    ):
+                        raise ValueError(f"{year}: prior terminal digest mismatch")
+                    excluded = (
+                        "season, cutoff, possessions, poss_def, source_clock, carryover_fit_through"
+                    )
                     check = db.execute(
-                        """
+                        f"""
                         WITH prior AS (
-                          SELECT player_id, openrapm_total FROM read_parquet(?)
+                          SELECT * EXCLUDE ({excluded}), true AS opening_metadata_valid
+                          FROM read_parquet(?)
                         ), opening AS (
-                          SELECT player_id, openrapm_total FROM read_parquet(?) WHERE cutoff = ?
+                          SELECT * EXCLUDE ({excluded}),
+                                 (source_clock = 'prior-season-terminal' AND possessions = 0
+                                  AND poss_def = 0 AND carryover_fit_through = fit_through)
+                                    AS opening_metadata_valid
+                          FROM read_parquet(?) WHERE cutoff = ?
                         )
-                        SELECT count(*) FROM prior FULL OUTER JOIN opening USING (player_id)
-                        WHERE prior.openrapm_total IS DISTINCT FROM opening.openrapm_total
+                        SELECT count(*) FROM (
+                          (SELECT * FROM prior EXCEPT ALL SELECT * FROM opening)
+                          UNION ALL
+                          (SELECT * FROM opening EXCEPT ALL SELECT * FROM prior)
+                        )
                     """,
-                        [str(prior / "ratings.parquet"), str(table), receipt["cutoffs"][0]],
+                        [str(terminal), str(table), receipt["cutoffs"][0]],
                     ).fetchone()
                     if check != (0,):
                         raise ValueError(f"{year}: opening carry differs from prior terminal")

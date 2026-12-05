@@ -125,16 +125,18 @@ def render(research: Path) -> str:
         "",
         "## Published agreement",
         "",
-        "Pearson correlations compare BIL descriptive ratings with the published ratings by Nathan Walker. v1 reported total agreement.",
+        "Pearson correlations compare BIL descriptive ratings with the published ratings by Nathan Walker. The v1 offense and defense correlations were recomputed from its frozen descriptive artifacts against the same published file.",
         "",
-        "| Season | Offense v2 → v3 | Defense v2 → v3 | Total v1 → v2 → v3 |",
+        "| Season | Offense v1 → v2 → v3 | Defense v1 → v2 → v3 | Total v1 → v2 → v3 |",
         "| --- | ---: | ---: | ---: |",
     ]
     for year in ("2024", "2025", "2026"):
         values = [item["seasons"][year] for item in agreement]
+        v1 = agreement[-1]["v1_legacy_component_supplement"][year]
+        components = (v1, *(value["components"] for value in values[1:]))
         lines.append(
-            f"| {year} | {_sequence(a['components']['off']['pearson'] for a in values[1:])} | "
-            f"{_sequence(a['components']['def']['pearson'] for a in values[1:])} | "
+            f"| {year} | {_sequence(a['off']['pearson'] for a in components)} | "
+            f"{_sequence(a['def']['pearson'] for a in components)} | "
             f"{_sequence(a['pearson'] for a in values)} |"
         )
     lines += [
