@@ -40,21 +40,23 @@ def compare(artifact: Path, published: Path) -> dict[str, Any]:
                 )
             if short == "t":
                 published_total = other
+        if components:
+            seasons[str(year + 1)] = {"components": components, "descriptive_players": len(ratings)}
         if "total" in components:
             ours = ratings.loc[ratings.index.intersection(published_total), "openrapm_total"]
             source_total = ours.copy()
             source_total.iloc[:] = ours.index.map(published_total).to_numpy(float)
             top = min(20, len(ours))
-            seasons[str(year + 1)] = {
-                **components["total"],
-                "components": components,
-                "top_20_overlap": len(
-                    set(ours.nlargest(top).index) & set(source_total.nlargest(top).index)
-                ),
-                "top_k": top,
-                "descriptive_players": len(ratings),
-                "published_players": len(published_total),
-            }
+            seasons[str(year + 1)].update(
+                {
+                    **components["total"],
+                    "top_20_overlap": len(
+                        set(ours.nlargest(top).index) & set(source_total.nlargest(top).index)
+                    ),
+                    "top_k": top,
+                    "published_players": len(published_total),
+                }
+            )
 
         if (artifact / "asof" / folder.name / "manifest.json").is_file():
             daily = _ratings(artifact, "asof", year)

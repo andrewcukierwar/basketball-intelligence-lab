@@ -654,3 +654,53 @@ def test_daily_snapshots_read_a_verified_prior_without_refitting_it(tmp_path, mo
     assert prior.possessions.tolist() == [0, 0]
     assert prior.openrapm_off.tolist() == [1.0, 1.0]
     assert (rows.fit_through < rows.cutoff).all()
+
+
+def test_agreement_reports_available_offense_defense_and_total_scales(
+    tmp_path, monkeypatch
+) -> None:
+    import importlib.util
+    import json
+
+    pd = pytest.importorskip("pandas")
+
+    from bil.models.openrapm import REPO_ROOT
+
+    spec = importlib.util.spec_from_file_location(
+        "openrapm_agreement", REPO_ROOT / "scripts/openrapm_agreement.py"
+    )
+    assert spec is not None and spec.loader is not None
+    agreement = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(agreement)
+    ratings = pd.DataFrame(
+        {
+            "player_id": [1, 2, 3],
+            "openrapm_off": [0.0, 2.0, 4.0],
+            "openrapm_def": [-1.0, 0.0, 1.0],
+            "openrapm_total": [-1.0, 2.0, 5.0],
+        }
+    )
+    monkeypatch.setattr(agreement, "_ratings", lambda *args: ratings)
+    monkeypatch.setattr(agreement, "FREEZE", tmp_path / "freeze.json")
+    agreement.FREEZE.write_text("{}")
+    descriptive = tmp_path / "descriptive" / "2023"
+    descriptive.mkdir(parents=True)
+    (descriptive / "manifest.json").write_text("{}")
+    published = tmp_path / "published.json"
+    published.write_text(
+        json.dumps(
+            {
+                "rows": [
+                    {"s": 2024, "id": 1, "o": 0.0, "d": -2.0, "t": -2.0},
+                    {"s": 2024, "id": 2, "o": 1.0, "d": 0.0, "t": 1.0},
+                    {"s": 2024, "id": 3, "o": 2.0, "d": None, "t": 4.0},
+                ]
+            }
+        )
+    )
+    result = agreement.compare(tmp_path, published)["seasons"]["2024"]["components"]
+    assert result["off"]["scale_slope"] == pytest.approx(2.0)
+    assert result["def"]["scale_slope"] == pytest.approx(0.5)
+    assert result["def"]["players"] == 2
+    assert result["total"]["scale_slope"] == pytest.approx(1.0)
+    assert result["total"]["mae"] == pytest.approx(1.0)

@@ -64,6 +64,7 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
         "upstream_revision": UPSTREAM_REVISION,
         "booster_params": sha256_file(upstream / "params/booster_params_lgb1_tune2.json"),
         "code": versions,
+        "agreement_code": sha256_file(REPO_ROOT / "scripts/openrapm_agreement.py"),
         "matched_baseline_code": sha256_file(Path(darko.__file__)),
         "roster_manifest": ROSTER_MANIFEST_SHA256,
         "cohort_registration": sha256_file(DEFAULT_REGISTRATION),
