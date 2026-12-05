@@ -1,0 +1,284 @@
+"""Tests for LEBRON chronological validation (#318)."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import fields
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from bil.models.lebron import rapm
+from bil.models.lebron import validation as val
+from bil.models.rapm.multiseason import build_matrix
+
+START = date(2020, 10, 20).toordinal()
+
+
+def _rows(n_days: int, per_day: int = 30, seed: int = 0) -> rapm.Rows:
+    rng = np.random.default_rng(seed)
+    n = n_days * per_day
+    draws = np.array([rng.permutation(np.arange(1, 13))[:10] for _ in range(n)], dtype=np.int64)
+    offense, defense = np.sort(draws[:, :5], axis=1), np.sort(draws[:, 5:], axis=1)
+    points = 100.0 + 3.0 * (offense == 2).any(axis=1) + rng.normal(0, 30, n)
+    return rapm.Rows(
+        season=np.full(n, 2020, dtype=np.int64),
+        day=np.repeat(np.arange(START, START + n_days), per_day).astype(np.int64),
+        y={f"{t}:{c}": points.copy() for t in rapm.TARGETS for c in ("season", "asof")},
+        design=build_matrix(offense, defense),
+    )
+
+
+def _priors(rows: rapm.Rows, columns: list[str]) -> val.Priors:
+    """Two as-of rows for design player 0 (days 0 and 2) and a descriptive value for player 1."""
+    p = object.__new__(val.Priors)
+    p.size = rows.design.size
+    p.desc_season = np.array([2019], dtype=np.int64)
+    p.desc_pos = np.array([1], dtype=np.int64)
+    p.desc = {c: np.array([0.7]) for c in columns}
+    p.season = np.array([2020, 2020], dtype=np.int64)
+    p.day = np.array([START, START + 2], dtype=np.int64)
+    p.pos = np.array([0, 0], dtype=np.int64)
+    p.values = {c: np.array([1.0, 2.0]) for c in columns}
+    p._base = {}
+    return p
+
+
+def test_each_ablation_changes_one_element_of_its_primary() -> None:
+    all_arms = {a.name: a for a in val.arms()}
+    assert set(val.PRIMARY) <= set(all_arms)
+    assert len(all_arms) == 2 * 13
+    for arm in all_arms.values():
+        if arm.name in val.PRIMARY:
+            continue
+        primary = all_arms[f"{arm.config}_A"]
+        changed = {
+            f.name
+            for f in fields(val.Arm)
+            if f.name != "name" and getattr(arm, f.name) != getattr(primary, f.name)
+        }
+        if (
+            arm.name.endswith("_luck_B")
+            or arm.name.endswith("_luck_C")
+            or arm.name.endswith("_luck_N")
+        ):
+            assert changed <= {"off_target", "def_target"}
+        else:
+            assert len(changed) == 1, (arm.name, changed)
+
+
+def test_priors_take_the_latest_pre_game_row_else_earlier_descriptive() -> None:
+    rows = _rows(3)
+    priors = _priors(rows, ["x"])
+    value, known = priors.at(START + 1, 2020, "x")
+    assert value[0] == 1.0 and value[1] == 0.7 and known[:2].all() and not known[2:].any()
+    value, _ = priors.at(START + 2, 2020, "x")  # a game-day row is pre-game
+    assert value[0] == 2.0
+    value, known = priors.at(START - 1, 2020, "x")
+    assert value[0] == 0.0 and not known[0]
+
+
+def test_rater_box_only_opening_day_and_window_strictness() -> None:
+    rows = _rows(4)
+    priors = {"main": _priors(rows, ["o", "d"])}
+    lambdas = {c: {t: 0.01 for t in rapm.TARGETS} for c in rapm.CONFIGS}
+    rater = val.Rater(rows, priors, lambdas, 365.0)
+    box = val.Arm("b", "classic", "season", "shooter", "team", ("main", "o", "d"), box_only=True)
+    fit = val.Arm("f", "classic", "season", "shooter", "team", ("main", "o", "d"))
+    # Opening day: no earlier season rows; the level falls back, the rating is the prior.
+    r = rater.rate(fit, START, 2020)
+    assert r.offense[0] == 1.0 and r.defense[1] == 0.7 and np.isnan(r.level)
+    # Later: exposure-weighted centering on the window, strictly before the cutoff.
+    r = rater.rate(box, START + 2, 2020)
+    index, weights = rater.window("season", START + 2, 2020)
+    assert rows.day[index].max() == START + 1
+    exposure = np.asarray(weights @ rows.design.on_court[index]).ravel()[: rows.design.size]
+    assert float((r.offense * exposure).sum()) == pytest.approx(0.0, abs=1e-9)
+    assert r.level == pytest.approx(float(rows.y["none:asof"][index].mean()))
+
+
+def test_opening_day_level_uses_the_earlier_history() -> None:
+    rows = _rows(4)
+    rows.season[rows.day >= START + 2] = 2021
+    rater = val.Rater(rows, {"main": _priors(rows, ["o", "d"])}, {}, 365.0)
+    arm = val.Arm("z", "classic", "season", "shooter", "team", None, box_only=True)
+    r = rater.rate(arm, START + 2, 2021)
+    early = rows.day < START + 2
+    weights = 0.5 ** ((START + 2 - rows.day[early]) / val.FALLBACK_HALF_LIFE)
+    assert r.level == pytest.approx(float(np.average(rows.y["none:asof"][early], weights=weights)))
+
+
+def test_team_snapshot_rates_only_known_players() -> None:
+    rows = _rows(2)
+    m = rows.design.size
+    known = np.zeros(m, dtype=bool)
+    known[:3] = True
+    rating = val.Rating(np.arange(m, dtype=float), np.ones(m), 100.0, known)
+    snap = val.team_snapshot(rows.design, rating, date(2021, 1, 1), "t")
+    assert set(snap.total) == set(rows.design.player_ids[:3])
+    assert snap.cold == rapm.REPLACEMENT
+
+
+def test_untracked_freeze_record_is_not_committed(tmp_path: Path) -> None:
+    assert not val._committed(tmp_path / "freeze.json")
+
+
+def test_missing_prior_values_fall_back_to_the_earlier_value() -> None:
+    rows = _rows(3)
+    priors = _priors(rows, ["x"])
+    priors.values["x"] = np.array([np.nan, 2.0])
+    priors.desc_pos = np.array([0], dtype=np.int64)
+    value, known = priors.at(START + 1, 2020, "x")
+    assert value[0] == 0.7 and known[0]  # NaN first-game row: earlier descriptive value
+    value, _ = priors.at(START + 2, 2020, "x")
+    assert value[0] == 2.0
+
+
+def test_zero_prior_arms_use_their_own_lambda() -> None:
+    rows = _rows(2)
+    lambdas = {c: {t: 0.1 for t in rapm.TARGETS} for c in rapm.CONFIGS}
+    zero = {c: {t: 2.5 for t in ("shooter", "team")} for c in rapm.CONFIGS}
+    rater = val.Rater(rows, {}, lambdas, 365.0, zero)
+    by_name = {a.name: a for a in val.arms()}
+    assert rater.lam(by_name["classic_zero_prior"], "shooter") == 2.5
+    assert rater.lam(by_name["classic_A"], "team") == 0.1
+    assert rater.lam(by_name["classic_window_decay"], "team") == 0.1
+
+
+def _write(path: Path, columns: dict[str, list[object]]) -> None:
+    import duckdb
+
+    names = list(columns)
+    values = ", ".join(
+        "(" + ", ".join(repr(columns[n][i]) for n in names) + ")"
+        for i in range(len(columns[names[0]]))
+    )
+    duckdb.sql(
+        f"COPY (SELECT * FROM (VALUES {values}) t({', '.join(names)})) TO '{path}' (FORMAT parquet)"
+    )
+
+
+def test_stability_skips_seasons_without_asof_rows(tmp_path: Path) -> None:
+    cols = ["classic_A_total", "2026_A_total", "classic_N_total", "2026_N_total"]
+    desc: dict[str, list[object]] = {
+        "season_start_year": [],
+        "player_id": [],
+        "poss_off": [],
+        "poss_def": [],
+        **{f'"{c}"': [] for c in cols},
+    }
+    for season in (2004, 2005, 2006):
+        for p in range(1, 6):
+            desc["season_start_year"].append(season)
+            desc["player_id"].append(p)
+            desc["poss_off"].append(1500.0)
+            desc["poss_def"].append(1500.0)
+            for c in cols:
+                desc[f'"{c}"'].append(float(p + season % 2))
+    _write(tmp_path / "descriptive.parquet", desc)
+    for season in (2005, 2006):
+        asof: dict[str, list[object]] = {
+            "season_start_year": [],
+            "player_id": [],
+            "game_date": [],
+            "game_id": [],
+            **{f'"{c}"': [] for c in cols},
+        }
+        for p in range(1, 6):
+            asof["season_start_year"].append(season)
+            asof["player_id"].append(p)
+            asof["game_date"].append(f"{season + 1}-01-01")
+            asof["game_id"].append("g")
+            for c in cols:
+                asof[f'"{c}"'].append(float(p * (1 if season == 2005 else -1)))
+        _write(tmp_path / f"asof-{season}.parquet", asof)
+    out = val.stability(tmp_path)
+    assert list(out) == ["2005->2006"]  # 2004 has no as-of rows
+    assert out["2005->2006"]["descriptive:classic_A_total"] == pytest.approx(1.0)
+    assert out["2005->2006"]["asof_season_end:classic_A_total"] == pytest.approx(-1.0)
+    assert out["2005->2006"]["asof_season_end:players"] == 5
+    assert val.stability(tmp_path, last_season=2005) == {}
+
+
+def test_check_freeze_refuses_any_drift() -> None:
+    ctx = object.__new__(val.Context)
+    ctx.inputs = {"a": "1"}
+    ctx.selection = {"lambdas": {"x": 1}, "half_life": {"half_life_days": 365.0}}
+    frozen = {
+        "version": val.VERSION,
+        "code_sha256": val.dependency_hashes(),
+        "inputs_sha256": {"a": "1"},
+        "selection": {"lambdas": {"x": 1}, "half_life_days": 365.0},
+        "arms": val._arm_table(),
+        "constants": json.loads(json.dumps(val._constants())),
+    }
+    val.check_freeze(frozen, ctx)
+    frozen["constants"]["label_lambda"] = 0.5
+    with pytest.raises(ValueError, match="constants"):
+        val.check_freeze(frozen, ctx)
+
+
+def test_evaluate_period_scores_a_matched_fake_capture() -> None:
+    from bil.models.team_outcomes import BoxIndex, Game
+
+    rows = _rows(6, per_day=20)
+    n = rows.day.size
+    game_id = np.array([f"g{d}-{i // 10}" for d, i in zip(rows.day, range(n), strict=True)])
+    keyed = val.KeyedRows(rows, game_id, np.arange(n, dtype=np.int64), np.zeros(n, dtype=bool))
+    priors = {"main": _priors(rows, ["o", "d"]), "hard": _priors(rows, ["o", "d"])}
+    lambdas = {c: {t: 0.05 for t in rapm.TARGETS} for c in rapm.CONFIGS}
+    rater = val.Rater(
+        rows, priors, lambdas, 365.0, {c: {"shooter": 1.0, "team": 1.0} for c in rapm.CONFIGS}
+    )
+    # Every arm's prior columns resolve to the two synthetic columns.
+    original = val.arms
+
+    def arms() -> list[val.Arm]:
+        out = []
+        for a in original():
+            prior = None if a.prior is None else (a.prior[0], "o", "d")
+            out.append(
+                val.Arm(a.name, a.config, a.window, a.off_target, a.def_target, prior, a.box_only)
+            )
+        return out
+
+    scored = np.flatnonzero(rows.day >= START + 3)
+    games = [
+        Game(f"x{d}", 2020, date.fromordinal(int(d)), False, "H", "A", ("H", "A"), 3.0)
+        for d in np.unique(rows.day[scored])
+    ]
+    k = len(games)
+    capture = {
+        "game_id": game_id[scored],
+        "possession_seq": scored,
+        "y": rows.y["none:asof"][scored],
+        "pred": {
+            c: np.full(scored.size, 100.0) for c in ("ei_daily", "darko_dpm_daily", "darko_box_dpm")
+        },
+        "games": [g.game_id for g in games],
+        "margin": np.full(k, 3.0),
+        "calibrated": {c: (np.full(k, 2.0), np.full(k, 0.55)) for c in val.COMPARATORS},
+    }
+    ctx = val.Context(
+        keyed=keyed,
+        rater=rater,
+        games=games,
+        index=BoxIndex.build({}),
+        pace=100.0,
+        ei_calib={"ei": {"a": 2.0, "b": 1.0, "sigma": 13.0}},
+        inputs={},
+        selection={},
+        rapm_dir=Path("."),
+    )
+    heads = {p: {"a": 2.0, "b": 1.0, "sigma": 13.0} for p in val.PRIMARY}
+    import unittest.mock
+
+    with unittest.mock.patch.object(val, "arms", arms):
+        result = val.evaluate_period(ctx, "outer_gold_2023_25", (2020,), capture, heads)
+    json.dumps(result)
+    assert result["possession"]["possessions"] == scored.size
+    assert set(result["possession"]["ablations"]) == {a.name for a in arms()} - set(val.PRIMARY)
+    assert result["team"]["games"] == k
+    assert "classic_A:own_vs_hca" in result["team"]["contrasts"]

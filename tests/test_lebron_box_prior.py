@@ -233,3 +233,8 @@ def test_opening_day_is_centered_and_same_day_games_are_isolated() -> None:
     out = base
     for col in ("classic_ii_off", "classic_ii_def", "2026_ii_off"):
         np.testing.assert_array_equal(np.asarray(out2[col][:2]), np.asarray(out[col][:2]))
+
+
+def test_harden_is_one_hot_at_the_first_maximum() -> None:
+    np.testing.assert_array_equal(bp.harden(np.array([0.2, 0.5, 0.3])), [0.0, 1.0, 0.0])
+    np.testing.assert_array_equal(bp.harden(np.array([0.4, 0.4, 0.2])), [1.0, 0.0, 0.0])
