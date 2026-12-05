@@ -42,6 +42,22 @@ Every box value is re-centered to a possession-weighted league mean of 0 per sid
 as-of date) and arm (**Original**); ``*_raw`` columns are the off switch. A BPM-style team
 adjustment of the primary prior is an ablation (``*_team``; **Experimental**).
 
+**Aligned build (#382, Experimental).** ``--aligned`` reads #382's aligned roles build and
+changes four things; the default build is unchanged:
+
+- Archetype pooling uses one centroid basis. The (ii) X fit pools the parent window's seasons
+  as re-scored under parent *s*, and the as-of μ_k adds the previous season under parent *s*.
+- The ridge normalizes possession weights to sum 1, so α means the same at every sample size,
+  and its grid excludes α = 0. ``pts`` is a nonlinear function of the shooting inputs, so OLS
+  is ill-conditioned.
+- Early in an as-of season, per-36 pace and the league GS% are padded toward the previous
+  season (``PER36_PAD_MINUTES``, ``GS_PAD_APPEARANCES``).
+- Centering adds ``CENTER_PAD_POSS`` pseudo-possessions spread over the players seen so far by
+  their previous-season possessions. It no longer jumps from opening day's weights to the
+  first night's players alone.
+
+These constants are **Original** and not tuned.
+
 No LEBRON value or EPM output is read or fit.
 
 Usage:
@@ -151,6 +167,16 @@ SIDE_INPUTS = {
 }
 RIDGE_ALPHAS = (0.0, 0.1, 1.0, 10.0, 100.0, 1000.0)
 DEV_FOLDS = (2021, 2022)
+
+# #382 aligned build (Experimental).
+ALIGNED_CONTRACT = "lebron-box-prior-issue-382-aligned-v1"
+ALIGNED_ROLES_BUILD = Path("data/processed/lebron-roles-v4-aligned")
+ALIGNED_ROLES_MANIFEST_SHA256 = "55338b1eb9b1f61fcedc99a720cda933fb0d1b3528e7bdc12a59ffde8978ea8b"
+# Weights sum to 1, so these are α per unit of total weight; the grid excludes 0.
+ALIGNED_RIDGE_ALPHAS = (1e-5, 3e-5, 1e-4, 3e-4, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0)
+PER36_PAD_MINUTES = 7_200.0  # about 15 games of player-minutes
+GS_PAD_APPEARANCES = 300.0  # about one night of player appearances
+CENTER_PAD_POSS = 20_000.0  # about one night of player possessions
 
 
 # --- Inputs -----------------------------------------------------------------------------------
@@ -366,11 +392,21 @@ class Ridge:
         }
 
 
-def fit_ridge(side: str, inputs: FloatArray, y: FloatArray, w: FloatArray, alpha: float) -> Ridge:
-    """Possession-weighted ridge on standardized inputs; the intercept is not penalized."""
+def fit_ridge(
+    side: str,
+    inputs: FloatArray,
+    y: FloatArray,
+    w: FloatArray,
+    alpha: float,
+    aligned: bool = False,
+) -> Ridge:
+    """Possession-weighted ridge on standardized inputs; the intercept is not penalized.
+
+    Weights are normalized to mean 1, so the penalty's relative strength falls with the number
+    of rows. ``aligned`` (#382) normalizes them to sum 1 instead."""
     columns = tuple(INPUTS.index(c) for c in SIDE_INPUTS[side])
     x = inputs[:, columns]
-    w = w / w.mean()
+    w = w / w.sum() if aligned else w / w.mean()
     mean = (w[:, None] * x).sum(0) / w.sum()
     sd = np.sqrt((w[:, None] * (x - mean) ** 2).sum(0) / w.sum())
     sd = np.where(sd > 1e-12, sd, 1.0)
@@ -482,10 +518,10 @@ def harden(member: FloatArray) -> FloatArray:
 
 
 def _load_roles(
-    build: Path, hard: bool = False
+    build: Path, hard: bool = False, manifest_sha256: str = ROLES_MANIFEST_SHA256
 ) -> tuple[dict[int, MemberTable], dict[tuple[int, str], dict[str, FloatArray]]]:
     manifest_path = build / "manifest.json"
-    _verify(manifest_path, ROLES_MANIFEST_SHA256)
+    _verify(manifest_path, manifest_sha256)
     manifest = json.loads(manifest_path.read_bytes())
     for name, digest in manifest["outputs_sha256"].items():
         _verify(build / name, digest)
@@ -520,6 +556,23 @@ def _load_roles(
             "2026": harden(modern) if hard else modern,
         }
     return dict(d), a
+
+
+def _load_rescored(build: Path) -> dict[tuple[int, int], MemberTable]:
+    """#382 aligned roles: (parent season, season) -> player -> membership under that parent."""
+    cols = ", ".join([f"c{k:02d}" for k in range(K)] + [f"p{k:02d}" for k in range(K)])
+    with duckdb.connect() as db:
+        rows = db.execute(
+            f"SELECT parent_season, season_start_year, player_id, {cols} "
+            f"FROM read_parquet({_quote(str(build / 'rescored.parquet'))})"
+        ).fetchall()
+    out: dict[tuple[int, int], MemberTable] = defaultdict(dict)
+    for row in rows:
+        out[(int(row[0]), int(row[1]))][int(row[2])] = {
+            "classic": np.asarray(row[3 : 3 + K], dtype=np.float64),
+            "2026": np.asarray(row[3 + K :], dtype=np.float64),
+        }
+    return dict(out)
 
 
 def _members(
@@ -732,6 +785,7 @@ def development_folds(
     closes: Mapping[str, int],
     features: Mapping[tuple[str, str], Mapping[int, Mapping[int, FloatArray]]],
     centering: Mapping[int, FloatArray],
+    aligned: bool = False,
 ) -> dict[str, Any]:
     """DARKO M9.4 folds: train on the contiguous origin closing *s*−1, score season *s*.
 
@@ -750,7 +804,7 @@ def development_folds(
     alphas: dict[str, float] = {}
     for side_i, side in enumerate(("off", "def")):
         best = None
-        for alpha in RIDGE_ALPHAS:
+        for alpha in ALIGNED_RIDGE_ALPHAS if aligned else RIDGE_ALPHAS:
             se, wsum = 0.0, 0.0
             for season in DEV_FOLDS:
                 train_o = _origin(closes, "contiguous", season - 1)
@@ -758,7 +812,7 @@ def development_folds(
                 assert train_o and valid_o and closes[valid_o] == season
                 feats = features[("2026", "ii")]
                 x, yo, yd, wo, wd, _ = _design(targets[train_o], feats)
-                model = fit_ridge(side, x, (yo, yd)[side_i], (wo, wd)[side_i], alpha)
+                model = fit_ridge(side, x, (yo, yd)[side_i], (wo, wd)[side_i], alpha, aligned)
                 vx, vyo, vyd, vwo, vwd, keys = _design(targets[valid_o], feats, (season,))
                 pool = model.predict(np.array(list(feats[season].values())))
                 pred = centered(model.predict(vx), season, keys, pool)
@@ -787,8 +841,8 @@ def development_folds(
                     so, sd = classic_box(pool_x)
                 else:
                     x, yo, yd, wo, wd, _ = _design(targets[train_o], feats)
-                    mo = fit_ridge("off", x, yo, wo, alphas["off"])
-                    md = fit_ridge("def", x, yd, wd, alphas["def"])
+                    mo = fit_ridge("off", x, yo, wo, alphas["off"], aligned)
+                    md = fit_ridge("def", x, yd, wd, alphas["def"], aligned)
                     po, pd, so, sd = (
                         mo.predict(vx),
                         md.predict(vx),
@@ -822,6 +876,7 @@ def dated_models(
     features: Mapping[tuple[str, str], Mapping[int, Mapping[int, FloatArray]]],
     alphas: Mapping[str, float],
     seasons: Sequence[int],
+    aligned: bool = False,
 ) -> tuple[dict[int, dict[str, dict[str, Ridge]] | None], dict[str, str | None]]:
     """Per output season: ridge fits at the latest extended origin closing *s*−1 or earlier."""
     cache: dict[str, dict[str, dict[str, Ridge]]] = {}
@@ -838,8 +893,8 @@ def dated_models(
             for var in VARIANTS:
                 x, yo, yd, wo, wd, _ = _design(targets[origin], features[("2026", var)])
                 cache[origin][var] = {
-                    "off": fit_ridge("off", x, yo, wo, alphas["off"]),
-                    "def": fit_ridge("def", x, yd, wd, alphas["def"]),
+                    "off": fit_ridge("off", x, yo, wo, alphas["off"], aligned),
+                    "def": fit_ridge("def", x, yd, wd, alphas["def"], aligned),
                 }
         out[season] = cache[origin]
     return out, used
@@ -858,6 +913,15 @@ def _today_weight(prior_poss: FloatArray, who: NDArray[np.int64]) -> FloatArray:
     return weight
 
 
+def _padded_center(prior_poss: FloatArray, seen: NDArray[np.bool_]) -> FloatArray:
+    """#382: ``CENTER_PAD_POSS`` pseudo-possessions over the players seen so far this season, by
+    previous-season possessions (equal weights if none of them played last season)."""
+    weight = np.where(seen, prior_poss, 0.0)
+    if weight.sum() <= 0:
+        weight = seen.astype(np.float64)
+    return np.asarray(CENTER_PAD_POSS * weight / weight.sum(), dtype=np.float64)
+
+
 def asof_season(
     season: Season,
     previous: Season,
@@ -865,8 +929,13 @@ def asof_season(
     asof_members: Mapping[tuple[int, str], Mapping[str, FloatArray]],
     x: Mapping[str, FloatArray],
     models: Mapping[str, Mapping[str, Ridge]] | None,
+    aligned: bool = False,
 ) -> tuple[dict[str, list[Any]], list[tuple[Any, ...]]]:
-    """One row per player-game from the player's earlier games; μ rows per date and config."""
+    """One row per player-game from the player's earlier games; μ rows per date and config.
+
+    ``prev_members`` is the previous season's membership: its descriptive roles, or with
+    ``aligned`` (#382) re-scored under this season's parent. ``aligned`` also pads per-36 pace,
+    league GS% and the centering weights toward the previous season early on."""
     players, inverse = np.unique(season.player, return_inverse=True)
     n = len(players)
     teams = np.unique(season.team_games["team"])
@@ -886,6 +955,7 @@ def asof_season(
     counts, poss, minutes = np.zeros((n, len(COUNTS))), np.zeros(n), np.zeros(n)
     starts, known = np.zeros(n), np.zeros(n)
     member = {cfg: np.full((n, K), 1.0 / K) for cfg in CONFIGS}
+    seen = np.zeros(n, dtype=bool)
     tm = np.zeros((n, len(teams)))
     t_pts, t_opp, t_poss = np.zeros(len(teams)), np.zeros(len(teams)), np.zeros(len(teams))
     tg = season.team_games
@@ -919,20 +989,30 @@ def asof_season(
                     np.where(t_poss > 0, lg - t_opp / t_poss * 100, 0.0),
                 ]
             )
-        league_gs = starts.sum() / known.sum() if known.sum() > 0 else fallback_gs
+        seen[who] = True
+        if aligned:
+            pad = GS_PAD_APPEARANCES
+            league_gs = (starts.sum() + pad * fallback_gs) / (known.sum() + pad)
+            pad = PER36_PAD_MINUTES
+            per36 = float((poss.sum() + pad * prev_per36 / 36) / (minutes.sum() + pad) * 36)
+            center = poss + _padded_center(opening_weight, seen)
+        else:
+            league_gs = starts.sum() / known.sum() if known.sum() > 0 else fallback_gs
+            per36 = float(poss.sum() / minutes.sum() * 36) if minutes.sum() > 0 else prev_per36
+            center = poss if poss.sum() > 0 else _today_weight(opening_weight, who)
         state = State(
             num=num,
             den=den,
             poss=poss,
             gs=np.where(known > 0, starts / np.maximum(known, 1.0), league_gs),
-            per36=float(poss.sum() / minutes.sum() * 36) if minutes.sum() > 0 else prev_per36,
+            per36=per36,
             member=member,
             mu=mu,
             league_mu=_ratio(p_num.sum(0) + num.sum(0), p_den.sum(0) + den.sum(0)),
             x=dict(x),
             team_minutes=tm,
             team_rating=rating,
-            center_weight=poss if poss.sum() > 0 else _today_weight(opening_weight, who),
+            center_weight=center,
         )
         cols, feats = evaluate(state, models)
         rows["player_id"].extend(season.player[today].tolist())
@@ -970,16 +1050,27 @@ def asof_season(
 # --- Run --------------------------------------------------------------------------------------
 
 
-def run(data_root: Path, out: Path, hard_roles: bool = False) -> dict[str, Any]:
-    """Build the prior. ``hard_roles`` makes every membership one-hot (#318 ablation only)."""
+def run(
+    data_root: Path, out: Path, hard_roles: bool = False, aligned: bool = False
+) -> dict[str, Any]:
+    """Build the prior. ``hard_roles`` makes every membership one-hot (#318 ablation only);
+    ``aligned`` is #382's Experimental build (see the module docstring)."""
+    if hard_roles and aligned:
+        raise ValueError("hard_roles and aligned are separate builds")
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     raw, processed = data_root / "raw", data_root / "processed"
     staging = out.with_name(out.name + ".partial")
     staging.mkdir(parents=True)
     digests: dict[str, str] = {}
-    desc_members, asof_members = _load_roles(data_root.parent / ROLES_BUILD, hard_roles)
-    digests[str(ROLES_BUILD / "manifest.json")] = ROLES_MANIFEST_SHA256
+    roles_build, roles_sha = (
+        (ALIGNED_ROLES_BUILD, ALIGNED_ROLES_MANIFEST_SHA256)
+        if aligned
+        else (ROLES_BUILD, ROLES_MANIFEST_SHA256)
+    )
+    desc_members, asof_members = _load_roles(data_root.parent / roles_build, hard_roles, roles_sha)
+    rescored = _load_rescored(data_root.parent / roles_build) if aligned else {}
+    digests[str(roles_build / "manifest.json")] = roles_sha
     targets, closes = load_targets(data_root.parent / TARGETS, digests)
     outputs = sorted(s.year for s in season_sources())
     db = duckdb.connect()
@@ -990,7 +1081,13 @@ def run(data_root: Path, out: Path, hard_roles: bool = False) -> dict[str, Any]:
     parents: dict[int, dict[str, Any]] = {}
     for y in outputs:
         fit_years = roles.parent_window(y, roles.SEASONS)
-        parents[y] = {"fit_seasons": fit_years, "x": fit_parent_x(seasons, desc_members, fit_years)}
+        # Aligned: the window's seasons under parent y; 2004-05's in-sample parent is unchanged.
+        tables = (
+            {f: rescored[(y, f)] for f in fit_years}
+            if aligned and fit_years != (y,)
+            else desc_members
+        )
+        parents[y] = {"fit_seasons": fit_years, "x": fit_parent_x(seasons, tables, fit_years)}
 
     desc_state: dict[int, tuple[NDArray[np.int64], State, FloatArray]] = {}
     features: dict[tuple[str, str], dict[int, dict[int, FloatArray]]] = defaultdict(dict)
@@ -1000,9 +1097,11 @@ def run(data_root: Path, out: Path, hard_roles: bool = False) -> dict[str, Any]:
         for key, x in padded_inputs(state).items():
             features[key][y] = dict(zip(players.tolist(), x, strict=True))
     folds = development_folds(
-        targets, closes, features, {y: desc_state[y][1].poss for y in outputs}
+        targets, closes, features, {y: desc_state[y][1].poss for y in outputs}, aligned
     )
-    models, origins = dated_models(targets, closes, features, folds["selected_alpha"], outputs)
+    models, origins = dated_models(
+        targets, closes, features, folds["selected_alpha"], outputs, aligned
+    )
 
     desc_cols: dict[str, list[Any]] = defaultdict(list)
     for y in outputs:
@@ -1027,10 +1126,11 @@ def run(data_root: Path, out: Path, hard_roles: bool = False) -> dict[str, Any]:
         rows, mus = asof_season(
             seasons[y],
             seasons[y - 1],
-            desc_members[y - 1],
+            rescored[(y, y - 1)] if aligned else desc_members[y - 1],
             asof_members,
             parents[y]["x"],
             models[y],
+            aligned,
         )
         for col_name, col_values in rows.items():
             asof_cols[col_name].extend(col_values)
@@ -1106,7 +1206,7 @@ def run(data_root: Path, out: Path, hard_roles: bool = False) -> dict[str, Any]:
     }
     (staging / "parents.json").write_text(json.dumps(parents_json, indent=2, sort_keys=True) + "\n")
     manifest: dict[str, Any] = {
-        "contract": CONTRACT,
+        "contract": ALIGNED_CONTRACT if aligned else CONTRACT,
         "code_sha256": _sha256(Path(__file__)),
         "constants": {
             "stats": list(STATS),
@@ -1129,6 +1229,17 @@ def run(data_root: Path, out: Path, hard_roles: bool = False) -> dict[str, Any]:
     }
     if hard_roles:
         manifest["constants"]["hard_roles"] = True
+    if aligned:
+        manifest["constants"].update(
+            {
+                "aligned_issue_382": True,
+                "ridge_alphas": list(ALIGNED_RIDGE_ALPHAS),
+                "ridge_weights": "sum to 1",
+                "per36_pad_minutes": PER36_PAD_MINUTES,
+                "gs_pad_appearances": GS_PAD_APPEARANCES,
+                "center_pad_poss": CENTER_PAD_POSS,
+            }
+        )
     (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     staging.rename(out)
     return manifest
@@ -1253,9 +1364,10 @@ def main() -> None:
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--summary-only", action="store_true")
     parser.add_argument("--hard-roles", action="store_true", help="#318 ablation build only")
+    parser.add_argument("--aligned", action="store_true", help="#382 Experimental build")
     args = parser.parse_args()
     if not args.summary_only:
-        run(args.data_root, args.out, args.hard_roles)
+        run(args.data_root, args.out, args.hard_roles, args.aligned)
     if args.summary:
         summary = summarize(args.out)
         args.summary.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")

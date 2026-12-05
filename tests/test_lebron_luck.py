@@ -6,9 +6,10 @@ from datetime import date
 from pathlib import Path
 
 import duckdb
+import numpy as np
 import pytest
 
-from bil.models.lebron import luck
+from bil.models.lebron import luck, luck_sensitivity
 
 
 def test_s6_worked_example_arithmetic() -> None:
@@ -235,3 +236,136 @@ def test_box_rates_direction_filter_and_cumulation(tmp_path: Path) -> None:
     league_now = 16 / 40  # every 2020 regular-season row, both teams
     # The synthetic player logs credit player 7 with every row: 16 of 40 for the season.
     assert p_padded == pytest.approx(luck.pad(16, 40, league_now, luck.X_3P))
+
+
+def test_ownership_edge_cases() -> None:
+    """#382: ambiguous, uncovered, multiply allocated and out-of-range attempts are flagged."""
+    db = duckdb.connect()
+    db.execute(
+        "CREATE TABLE ev (game_id VARCHAR, stream_revision INTEGER, seq INTEGER, kind VARCHAR, "
+        "team_id VARCHAR, home_delta SMALLINT, away_delta SMALLINT, source_event_id VARCHAR)"
+    )
+    db.executemany(
+        "INSERT INTO ev VALUES ('g', 1, ?, ?, ?, ?, 0, ?)",
+        [
+            (5, "shot", "T1", 0, "e5"),  # missed three in two T1 possessions' ranges
+            (20, "shot", "T1", 0, "e20"),  # missed three outside every possession
+            (3, "shot", "T1", 3, "e3"),  # made three allocated to two possessions
+            (12, "free_throw", "T1", 1, "e12"),  # made FT allocated to a T2 possession
+        ],
+    )
+    db.execute(
+        "CREATE TABLE ea AS SELECT game_id, stream_revision, seq, 'shooter' AS role, "
+        "CAST(100 + seq AS VARCHAR) AS player_id FROM ev"
+    )
+    db.execute(
+        "CREATE TABLE cls AS SELECT * FROM (VALUES ('g', 'e5', 'fg3'), ('g', 'e20', 'fg3'), "
+        "('g', 'e3', 'fg3'), ('g', 'e12', 'ft')) t(game_id, event_id, cls)"
+    )
+    db.execute(
+        "CREATE TABLE pos AS SELECT * FROM (VALUES ('g', 1, 10, 1, 6, 'T1'), "
+        "('g', 1, 11, 5, 9, 'T1'), ('g', 1, 12, 10, 15, 'T2')) "
+        "t(game_id, stream_revision, possession_seq, start_seq, end_seq, offense_team_id)"
+    )
+    db.execute(
+        "CREATE TABLE sa AS SELECT * FROM (VALUES ('g', 1, 3, 10), ('g', 1, 3, 11), "
+        "('g', 1, 12, 12)) t(game_id, stream_revision, seq, possession_seq)"
+    )
+    db.execute(luck.ATTEMPT_SQL)
+    db.execute(luck.OWNED_SQL)
+    owned = dict(db.execute("SELECT seq, ownership FROM owned ORDER BY seq").fetchall())
+    assert owned == {
+        3: "made_multiply_allocated",
+        5: "miss_ambiguous",
+        12: "made_outside_range",
+        20: "miss_no_possession",
+    }
+
+
+def test_possession_sql_sums_owned_attempts_and_keeps_rows_without_any() -> None:
+    db = duckdb.connect()
+    db.execute(
+        "CREATE TABLE mr AS SELECT * FROM (VALUES ('g', 1, 1, DATE '2020-01-01', 2019, 'regular', "
+        "'T1', 'T2', 3.0), ('g', 1, 2, DATE '2020-01-01', 2019, 'regular', 'T2', 'T1', 0.0)) "
+        "t(game_id, stream_revision, possession_seq, game_date, season_start_year, season_type, "
+        "offense_team_id, defense_team_id, model_points)"
+    )
+    db.execute(
+        "CREATE TABLE rated AS SELECT * FROM (VALUES ('g', 1, 1, 7, 'fg3', 1, 3, 0.4::DOUBLE), "
+        "('g', 1, 1, 8, 'ft', 0, 1, 0.75::DOUBLE)) "
+        "t(game_id, stream_revision, possession_seq, seq, cls, made, value, p_x)"
+    )
+    adjusted = (
+        "m.model_points + coalesce(sum(r.value * (r.p_x - r.made) ORDER BY r.seq), 0) AS adj_x"
+    )
+    rows = db.execute(luck.POSSESSION_SQL.format(adjusted=adjusted)).fetchall()
+    first, second = rows
+    assert first[9:] == (1, 0, 1, 1, pytest.approx(3.0 + 3 * (0.4 - 1) + 0.75))
+    assert second[9:] == (0, 0, 0, 0, 0.0)
+
+
+def test_team_stabilization_recovers_signal_to_noise() -> None:
+    """#382: X = p(1−p)/var_true; no between-team signal means league p̂ (X = inf)."""
+    rng = np.random.default_rng(0)
+    true_sd, attempts = 0.02, np.full(3000, 2500.0)
+    made, att = [], []
+    for _ in range(4):
+        p = np.clip(0.36 + rng.normal(0, true_sd, attempts.size), 0, 1)
+        made.append(rng.binomial(attempts.astype(int), p).astype(float))
+        att.append(attempts)
+    x = luck_sensitivity.team_stabilization(made, att)
+    assert x == pytest.approx(0.36 * 0.64 / true_sd**2, rel=0.1)
+    flat = [rng.binomial(2500, 0.36, 3000).astype(float) for _ in range(3)]
+    assert luck_sensitivity.team_stabilization(flat, [attempts] * 3) > 5 * x
+
+
+def test_model_row_and_team_rates_are_strictly_earlier() -> None:
+    """#382: the model-row p̂ counts only earlier model-row attempts; team X and league p̂."""
+    db = duckdb.connect()
+    db.execute(
+        "CREATE TABLE pgame (year INTEGER, id BIGINT, game_date DATE, ftm INTEGER, fta INTEGER, "
+        "fg3m INTEGER, fg3a INTEGER)"
+    )
+    db.execute("CREATE TABLE tgame AS SELECT * FROM pgame")
+    db.executemany(
+        "INSERT INTO pgame VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (2019, 7, date(2019, 1, 1), 0, 0, 30, 100),
+            (2020, 7, date(2020, 1, 1), 0, 0, 9, 10),  # box: 9/10 before the date
+        ],
+    )
+    db.executemany(
+        "INSERT INTO tgame VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (2019, 9, date(2019, 1, 1), 70, 100, 35, 100),
+            (2020, 9, date(2020, 1, 1), 70, 100, 6, 10),
+        ],
+    )
+    db.execute(
+        "CREATE TABLE att AS SELECT * FROM (VALUES "
+        "('g1', 1, 1, 50, DATE '2020-01-01', CAST(7 AS BIGINT), '9', 'fg3', 1), "
+        "('g1', 1, 2, 51, DATE '2020-01-01', CAST(7 AS BIGINT), '9', 'fg3', 0), "
+        "('g2', 1, 1, 60, DATE '2020-01-03', CAST(7 AS BIGINT), '9', 'fg3', 0), "
+        "('g3', 1, 1, 70, DATE '2020-01-05', CAST(7 AS BIGINT), '9', 'fg3', 1)) "
+        "t(game_id, stream_revision, seq, possession_seq, game_date, shooter_id, "
+        "defense_team_id, cls, made)"
+    )
+    values = {"now": 2020, "prev": 2019, "x_ft": repr(luck.X_FT), "x_3p": repr(luck.X_3P)}
+    for tx_3p in ("500.0", "NULL"):
+        sql = luck_sensitivity.SENSITIVITY_SQL.format(**values, tx_ft="NULL", tx_3p=tx_3p)
+        luck._script(db, sql)
+        row = db.execute(
+            "SELECT p_shooter_asof, p_shooter_modelrow_asof, p_shooter_modelrow_season, "
+            "p_team_asof, p_team_teamx_asof FROM scored WHERE game_id = 'g2'"
+        ).fetchone()
+        assert row is not None
+        box, modelrow, season, team, teamx = row
+        prior = luck.pad(30, 100, 0.35, luck.X_3P)
+        assert box == pytest.approx(luck.pad(9, 10, prior, luck.X_3P))
+        assert modelrow == pytest.approx(luck.pad(1, 2, prior, luck.X_3P))  # g1 only
+        assert season == pytest.approx(2 / 4)
+        assert team == pytest.approx(luck.pad(6, 10, luck.pad(35, 100, 0.35, luck.X_3P), luck.X_3P))
+        if tx_3p == "NULL":
+            assert teamx == pytest.approx(0.35)  # league rate of the prior season
+        else:
+            assert teamx == pytest.approx(luck.pad(6, 10, luck.pad(35, 100, 0.35, 500.0), 500.0))

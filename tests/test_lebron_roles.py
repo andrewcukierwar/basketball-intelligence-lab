@@ -146,3 +146,30 @@ def test_cuts_and_posteriors() -> None:
     post = roles.soft_membership(parent, x)
     np.testing.assert_allclose(post.sum(axis=1), 1.0)
     assert np.all(post >= 0)
+
+
+def test_rescored_window_uses_one_parent_and_the_latest_season() -> None:
+    """#382: prior seasons are scored under the current parent, not their own."""
+    x_old, _ = _clusters(6)
+    x_new, _ = _clusters(7, shift=0.4)
+    minutes = np.full(len(x_old), 2000.0)
+    own = roles.fit_parent(2010, (2010,), x_old, minutes, None)  # the old season's own parent
+    current = roles.fit_parent(
+        2012, (2010, 2011), np.vstack([x_old, x_new]), np.r_[minutes, minutes], own
+    )
+    ids_old = np.arange(len(x_old), dtype=np.int64)
+    ids_new = ids_old[: len(x_old) // 2]  # half the players miss 2011
+    frames, latest = roles.rescore_window(
+        current, [(2010, x_old, ids_old), (2011, x_new[: ids_new.size], ids_new)]
+    )
+    assert [int(f["season_start_year"][0]) for f in frames] == [2010, 2011]
+    assert all(int(f["parent_season"][0]) == 2012 for f in frames)
+    under_current = roles.soft_membership(current, x_old)
+    soft_old = np.column_stack([frames[0][f"p{k:02d}"] for k in range(roles.K)])
+    np.testing.assert_allclose(soft_old, under_current)
+    # Players who played in 2011 take 2011; the others fall back to 2010, not to league shares.
+    i, j = int(ids_new[0]), int(ids_old[-1])
+    np.testing.assert_allclose(latest[i][1], roles.soft_membership(current, x_new[:1])[0])
+    np.testing.assert_allclose(latest[j][1], under_current[-1])
+    np.testing.assert_allclose(latest[j][0], roles.classic_onehot(current, x_old[-1:])[0])
+    assert len(latest) == ids_old.size

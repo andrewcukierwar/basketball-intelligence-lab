@@ -307,3 +307,56 @@ def test_evaluate_uses_fitted_models_and_padding_iv_leaves_unplayed_players_blan
     # Without models, 2026 is blank and classic still evaluates.
     blank, _ = bp.evaluate(state, None)
     assert np.isnan(blank["2026_ii_off"]).all() and np.isfinite(blank["classic_ii_off"]).all()
+
+
+def test_aligned_ridge_penalty_does_not_fade_with_more_rows() -> None:
+    """#382: with weights summing to 1, duplicating every row leaves the fit unchanged."""
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=(80, len(bp.INPUTS)))
+    cols = [bp.INPUTS.index(c) for c in bp.SIDE_INPUTS["def"]]
+    y = x[:, cols] @ rng.normal(size=len(cols)) + rng.normal(size=80)
+    w = rng.uniform(0.5, 3.0, size=80)
+    x2, y2, w2 = np.vstack([x, x]), np.r_[y, y], np.r_[w, w]
+    once = bp.fit_ridge("def", x, y, w, 0.1, aligned=True)
+    twice = bp.fit_ridge("def", x2, y2, w2, 0.1, aligned=True)
+    np.testing.assert_allclose(once.beta, twice.beta, rtol=1e-10)
+    # The reference normalization (mean 1) lets the same α shrink less as rows grow.
+    ref_once, ref_twice = bp.fit_ridge("def", x, y, w, 10.0), bp.fit_ridge("def", x2, y2, w2, 10.0)
+    assert np.linalg.norm(ref_twice.beta) > np.linalg.norm(ref_once.beta)
+    assert 0.0 not in bp.ALIGNED_RIDGE_ALPHAS
+
+
+def test_aligned_early_season_centering_and_pace_are_padded() -> None:
+    """#382: day 2 is not centered on opening night's players alone, and per-36 is padded."""
+    prev = _season(
+        2009, [(p, "p1", date(2010, 1, 1), v) for p, v in ((1, 4.0), (2, 2.0), (3, 6.0))]
+    )
+    prev.minutes = prev.minutes * 2  # a slower previous season, so padded pace differs
+    rows = [
+        (1, "g1", date(2011, 1, 1), 10.0),
+        (1, "g2", date(2011, 1, 2), 3.0),
+        (2, "g2", date(2011, 1, 2), 1.0),
+        (3, "g3", date(2011, 1, 2), 5.0),
+    ]
+    uniform = {cfg: np.full(K, 1.0 / K) for cfg in bp.CONFIGS}
+    members = {(p, g): uniform for p, g, _, _ in rows}
+    known = {p: uniform for p in (1, 2, 3)}
+    x = {cfg: np.tile(bp.S7_X, (K, 1)) for cfg in bp.CONFIGS}
+    ref, _ = bp.asof_season(_season(2010, rows), prev, known, members, x, None)
+    out, _ = bp.asof_season(_season(2010, rows), prev, known, members, x, None, aligned=True)
+    # Opening day (one player) is centered either way.
+    assert out["classic_ii_off"][0] == pytest.approx(0.0, abs=1e-9)
+    # Day 2: the reference weights only player 1's 60 possessions, so he alone sits at 0.
+    # The aligned weights include the pseudo-possessions of all of today's players.
+    day2 = slice(1, 4)
+    assert ref["classic_ii_off"][1] == pytest.approx(0.0, abs=1e-9)
+    assert out["classic_ii_off"][1] != pytest.approx(0.0, abs=1e-6)
+    raw = np.asarray(out["classic_ii_off_raw"][day2])
+    prior = np.array([60.0, 60.0, 60.0])  # each played 60 possessions last season
+    weight = np.array([60.0, 0.0, 0.0]) + bp.CENTER_PAD_POSS * prior / prior.sum()
+    np.testing.assert_allclose(
+        np.asarray(out["classic_ii_off"][day2]), raw - (raw * weight).sum() / weight.sum()
+    )
+    # Opening night uses last season's pace either way; after it the aligned pace is padded.
+    assert out["classic_ii_in_ast"][0] == pytest.approx(ref["classic_ii_in_ast"][0])
+    assert out["classic_ii_in_ast"][1] != ref["classic_ii_in_ast"][1]

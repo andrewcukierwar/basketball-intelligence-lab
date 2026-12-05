@@ -192,3 +192,23 @@ uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-pri
 - The build takes about 30 seconds.
 - A full replay produced a byte-identical manifest.
 - The manifest records the code's SHA-256 and every constant, with no timestamp. Its own SHA-256 is `4977940dcdb150739cdfea03f75be621fb08d3d485ca4c3fab666c83b37a4225`.
+
+## Aligned build (#382, Experimental)
+
+`--aligned` reads the aligned roles build (`lebron-roles-v4-aligned`) and changes four things:
+
+- **One centroid basis.** The (ii) X fit pools the parent window's seasons as re-scored under parent *s*. The as-of μ_k adds the previous season, also re-scored under parent *s*.
+- **Ridge scaling.** Possession weights sum to 1, so α no longer weakens as rows grow (with mean-1 weights, a fixed α = 100 shrinks 25% at N = 401 and 2.3% at N = 4,315). The grid is 1e-5 to 1 and excludes 0, so the ill-conditioned `pts` design is always regularized.
+- **Padded pace and GS%.** Early in an as-of season, per-36 pace and the league GS% are padded toward the previous season, with 7,200 player-minutes and 300 appearances.
+- **Centering.** Centering adds 20,000 pseudo-possessions, spread over the players seen so far by their previous-season possessions. On the second day, the season's debutants are no longer centered on opening night's players alone.
+
+These constants are **Original** and were not tuned.
+
+```sh
+uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-prior-v4-aligned --aligned
+```
+
+- **Selected α (sum-1 units).** Defense picks 0.1. Offense picks 1e-5, the grid's lower edge, on a flat surface: RMSE is 1.3019 for any α ≤ 3e-5 and 1.3042 at 0.001. Offense still prefers near-OLS, and its fold RMSE stays slightly above v3's α = 0 value of 1.2942.
+- **`2026` defensive prior SD.** It is 0.41–0.42 (v3: 0.44–0.45). #382's gap to the published boxDLEBRON's 1.00 is not caused by α scaling. The defensive targets are only weakly predictable from box inputs.
+- **Manifest.** SHA-256 `a8ea6cd91dd88e19f7b579e3ea0f939ed0154f5ef8c6746d99bef1bd611522c5`.
+- **Reference.** The reference keeps v3. [lebron-upstream.md](lebron-upstream.md) has the development comparison.

@@ -190,3 +190,17 @@ uv run python -m bil.models.lebron.roles --out data/processed/lebron-roles-v3 \
 - The manifest records the contract (`lebron-roles-issue-315-v2`) and every constant, including `z_clip` and the game prefixes. Its outputs are identical to the reviewed v2 build.
 - Sums use ordered aggregation, and a full replay into `/tmp` produced a byte-identical manifest.
 - The manifest records the code's SHA-256 and has no timestamp. Its own SHA-256 is `7dfa280f6d24698b60596cf46582738c7b3b09a8e9434b14774ef14a5ab893ed`.
+
+## Aligned build (#382, Experimental)
+
+`--aligned` changes only the as-of prior membership. It re-scores the player's latest season in the parent window (*s*−3 to *s*−1) under parent *s*, so every blended membership uses one centroid basis. A player who missed *s*−1 keeps a prior. The build also writes `rescored.parquet`, which holds each window season scored under parent *s*; the aligned box prior pools it. Parent *s* is fit on ended seasons only, so the re-scoring stays as-of.
+
+```sh
+uv run python -m bil.models.lebron.roles --out data/processed/lebron-roles-v4-aligned --aligned
+```
+
+- `descriptive.parquet` and `parents.json` are byte-identical to v3.
+- With a prior: 496,947 of 565,594 as-of rows, against 489,579 in v3. The extra 7,368 rows are mostly returns after a missed season.
+- Manifest SHA-256 `55338b1eb9b1f61fcedc99a720cda933fb0d1b3528e7bdc12a59ffde8978ea8b`.
+- [lebron-upstream.md](lebron-upstream.md) has the development comparison. The reference keeps v3.
+- Not changed: #382 also notes that the untempered GMM gives near-hard memberships (median top probability 0.993 or more). Tempering is a separate method change and was not tested.
