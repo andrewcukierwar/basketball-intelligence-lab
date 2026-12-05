@@ -1,6 +1,7 @@
-"""Post-freeze agreement diagnostic against published LEBRON (#318, spec §6).
+"""Post-freeze agreement diagnostic against published LEBRON (#318, spec §6; v2 in #392).
 
-Compares #317's descriptive end-of-season ratings, and #316's box prior, with
+Compares the reference's descriptive end-of-season ratings (v2: ``lebron-rapm-v3``), and
+#316's box prior, with
 BBall Index's published values captured under #322:
 
 - **current:** the per-season `/data/` files (route (d)). Their 2026-12
@@ -11,11 +12,13 @@ BBall Index's published values captured under #322:
 - **restatement:** as-published values against the current files.
 - **components (`lebron-classic`):** published boxLEBRON against the #316
   prior, and published LA-RAPM (2020-21, 2021-22) against #317 and against
-  zero-prior ridge ratings built here with the frozen zero-prior λ (#383).
+  zero-prior ridge ratings built here with the frozen zero-prior α (#383; v2's fixed α
+  and variant A targets).
 
 Only aggregate statistics are written. Agreement is not evidence of accuracy
 (project plan rule 5), and nothing here feeds back into any fit, selection or
-calibration. Refuses to run unless the #318 freeze record is committed.
+calibration. Refuses to run unless the v2 freeze record is committed. The v1 diagnostic
+(``lebron-agreement-v1.json``) was produced at commit c4cdc94 from ``lebron-rapm-v2``.
 """
 
 from __future__ import annotations
@@ -37,7 +40,7 @@ from bil.models.lebron import rapm
 from bil.models.lebron.luck import _quote
 from bil.models.lebron.validation import FREEZE, RAPM_BUILD, RAPM_MANIFEST_SHA256, _committed
 
-VERSION = "lebron-agreement-issue-383-v2"
+VERSION = "lebron-agreement-issue-392-v3"
 EXTERNAL = Path("data/raw/external/bball-index")
 WAYBACK = EXTERNAL / "wayback"
 SEASON_PAGES = ("lebron-database", "2020-21-lebron-data", "2021-22-lebron-data")
@@ -311,7 +314,7 @@ def compare(
 def load_ours(build: Path) -> dict[str, dict[Key, float]]:
     digest = hashlib.sha256((build / "manifest.json").read_bytes()).hexdigest()
     if digest != RAPM_MANIFEST_SHA256:
-        raise RuntimeError(f"{build} manifest {digest} is not the frozen #317 build")
+        raise RuntimeError(f"{build} manifest {digest} is not the frozen v2 build")
     names = [f"{c}_{s}" for c in OURS for s in SIDES]
     columns = ", ".join(f'"{n}"' for n in names)
     rows = (
@@ -332,11 +335,11 @@ def load_ours(build: Path) -> dict[str, dict[Key, float]]:
 
 
 def zero_prior_ratings(
-    rows: rapm.Rows, seasons: Iterable[int], lambdas: dict[str, dict[str, float]], half_life: float
+    rows: rapm.Rows, seasons: Iterable[int], alphas: dict[str, float], half_life: float
 ) -> dict[str, dict[Key, float]]:
-    """End-of-season zero-prior ridge ratings (variant A targets). `classic` fits the
+    """End-of-season zero-prior ridge ratings (variant A targets, fixed α). `classic` fits the
     season's rows and `2026` the decay window ending with the season; both are centered on
-    the season's own possessions, like #317's descriptive ratings."""
+    the season's own possessions, like the descriptive ratings."""
     design = rows.design
     ids = np.asarray(design.player_ids, dtype=np.int64)
     zero = np.zeros(design.size)
@@ -353,14 +356,13 @@ def zero_prior_ratings(
                 index, weights = own, np.ones(own.size)
             else:
                 index, weights = rapm.decay(rows, rapm._end_ordinal(rows, season), half_life)
-            off_fit = rapm.fit_window(
-                rows, index, weights, "shooter:season", zero, zero, lambdas[config]["shooter"]
+            off_t, def_t = (f"{t}:season" for t in rapm.VARIANTS["A"])
+            normal = rapm.Normal(rows, index, weights)
+            fits = rapm.fit_targets(
+                rows, normal, sorted({off_t, def_t}), zero, zero, float(alphas[config])
             )
-            def_fit = rapm.fit_window(
-                rows, index, weights, "team:season", zero, zero, lambdas[config]["team"]
-            )
-            o = rapm.centered(off_fit.offense, w_off)
-            d = rapm.centered(def_fit.defense, w_def)
+            o = rapm.centered(fits[off_t].offense, w_off)
+            d = rapm.centered(fits[def_t].defense, w_def)
             for i in np.flatnonzero(played):
                 key = (season, int(ids[i]))
                 out[f"{name}_off"][key] = float(o[i])
@@ -473,12 +475,12 @@ def run(
             "by_config": _block(ours, box_values, BOX, ("classic_prior", "2026_prior")),
         }
 
-    # Zero-prior ratings for the LA-RAPM seasons, with the frozen zero-prior λ.
+    # Zero-prior ratings for the LA-RAPM seasons, with the frozen zero-prior α.
     digests: dict[str, str] = {}
     zero = zero_prior_ratings(
-        rapm.load_rows(data_root, digests),
+        rapm.load_rows(data_root, digests).rows,
         LA_RAPM_SEASONS,
-        frozen["selection"]["zero_prior_lambdas"],
+        frozen["selection"]["zero_prior_alphas"],
         float(frozen["selection"]["half_life_days"]),
     )
     ours.update(zero)
@@ -535,7 +537,7 @@ def main() -> None:
     )
     parser.add_argument("--data-root", type=Path, default=Path("data"))
     parser.add_argument(
-        "--summary", type=Path, default=Path("docs/research/lebron-agreement-v1.json")
+        "--summary", type=Path, default=Path("docs/research/lebron-agreement-v2.json")
     )
     args = parser.parse_args()
     out = run(args.rapm, args.external, args.summary, args.static, args.data_root)

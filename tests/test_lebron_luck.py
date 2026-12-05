@@ -6,10 +6,9 @@ from datetime import date
 from pathlib import Path
 
 import duckdb
-import numpy as np
 import pytest
 
-from bil.models.lebron import luck, luck_sensitivity
+from bil.models.lebron import luck
 
 
 def test_s6_worked_example_arithmetic() -> None:
@@ -304,23 +303,9 @@ def test_possession_sql_sums_owned_attempts_and_keeps_rows_without_any() -> None
     assert second[9:] == (0, 0, 0, 0, 0.0)
 
 
-def test_team_stabilization_recovers_signal_to_noise() -> None:
-    """#382: X = p(1−p)/var_true; no between-team signal means league p̂ (X = inf)."""
-    rng = np.random.default_rng(0)
-    true_sd, attempts = 0.02, np.full(3000, 2500.0)
-    made, att = [], []
-    for _ in range(4):
-        p = np.clip(0.36 + rng.normal(0, true_sd, attempts.size), 0, 1)
-        made.append(rng.binomial(attempts.astype(int), p).astype(float))
-        att.append(attempts)
-    x = luck_sensitivity.team_stabilization(made, att)
-    assert x == pytest.approx(0.36 * 0.64 / true_sd**2, rel=0.1)
-    flat = [rng.binomial(2500, 0.36, 3000).astype(float) for _ in range(3)]
-    assert luck_sensitivity.team_stabilization(flat, [attempts] * 3) > 5 * x
-
-
-def test_model_row_and_team_rates_are_strictly_earlier() -> None:
-    """#382: the model-row p̂ counts only earlier model-row attempts; team X and league p̂."""
+def test_model_row_rates_are_strictly_earlier() -> None:
+    """#392 (luck v4): model-row p̂ counts only earlier owned model-row attempts; the prior
+    season still comes from the box logs; the other columns are unchanged."""
     db = duckdb.connect()
     db.execute(
         "CREATE TABLE pgame (year INTEGER, id BIGINT, game_date DATE, ftm INTEGER, fta INTEGER, "
@@ -341,36 +326,49 @@ def test_model_row_and_team_rates_are_strictly_earlier() -> None:
             (2020, 9, date(2020, 1, 1), 70, 100, 6, 10),
         ],
     )
+    attempts = [
+        ("g1", 50, 1, 3),
+        ("g1", 51, 2, 0),
+        ("g2", 60, 1, 0),
+        ("g3", 70, 1, 3),
+        ("g3", 71, 2, 0),  # not owned: excluded from the model-row counts
+    ]
     db.execute(
-        "CREATE TABLE att AS SELECT * FROM (VALUES "
-        "('g1', 1, 1, 50, DATE '2020-01-01', CAST(7 AS BIGINT), '9', 'fg3', 1), "
-        "('g1', 1, 2, 51, DATE '2020-01-01', CAST(7 AS BIGINT), '9', 'fg3', 0), "
-        "('g2', 1, 1, 60, DATE '2020-01-03', CAST(7 AS BIGINT), '9', 'fg3', 0), "
-        "('g3', 1, 1, 70, DATE '2020-01-05', CAST(7 AS BIGINT), '9', 'fg3', 1)) "
-        "t(game_id, stream_revision, seq, possession_seq, game_date, shooter_id, "
-        "defense_team_id, cls, made)"
+        "CREATE TABLE owned (game_id VARCHAR, stream_revision INTEGER, seq INTEGER, "
+        "team_id VARCHAR, shooter_id BIGINT, cls VARCHAR, pts INTEGER, allocated INTEGER, "
+        "candidates INTEGER[], ownership VARCHAR, possession_seq INTEGER)"
     )
+    db.executemany(
+        "INSERT INTO owned VALUES (?, 1, ?, '8', 7, 'fg3', ?, ?, [?], ?, ?)",
+        [
+            (g, seq, pts, pos, pos, "miss_ambiguous" if seq == 71 else "owned", pos)
+            for g, seq, pos, pts in attempts
+        ],
+    )
+    db.execute(
+        "CREATE TABLE mr AS SELECT * FROM (VALUES "
+        "('g1', 1, 1, DATE '2020-01-01'), ('g1', 1, 2, DATE '2020-01-01'), "
+        "('g2', 1, 1, DATE '2020-01-03'), ('g3', 1, 1, DATE '2020-01-05'), "
+        "('g3', 1, 2, DATE '2020-01-05')) t(game_id, stream_revision, possession_seq, game_date)"
+    )
+    db.execute("ALTER TABLE mr ADD COLUMN offense_team_id VARCHAR DEFAULT '8'")
+    db.execute("ALTER TABLE mr ADD COLUMN defense_team_id VARCHAR DEFAULT '9'")
     values = {"now": 2020, "prev": 2019, "x_ft": repr(luck.X_FT), "x_3p": repr(luck.X_3P)}
-    for tx_3p in ("500.0", "NULL"):
-        sql = luck_sensitivity.SENSITIVITY_SQL.format(**values, tx_ft="NULL", tx_3p=tx_3p)
-        luck._script(db, sql)
-        row = db.execute(
-            "SELECT p_shooter_asof, p_shooter_modelrow_asof, p_shooter_modelrow_season, "
-            "p_team_asof, p_team_teamx_asof FROM scored WHERE game_id = 'g2'"
-        ).fetchone()
-        assert row is not None
-        box, modelrow, season, team, teamx = row
-        prior = luck.pad(30, 100, 0.35, luck.X_3P)
-        assert box == pytest.approx(luck.pad(9, 10, prior, luck.X_3P))
-        assert modelrow == pytest.approx(luck.pad(1, 2, prior, luck.X_3P))  # g1 only
-        assert season == pytest.approx(2 / 4)
-        assert team == pytest.approx(luck.pad(6, 10, luck.pad(35, 100, 0.35, luck.X_3P), luck.X_3P))
-        if tx_3p == "NULL":
-            assert teamx == pytest.approx(0.35)  # league rate of the prior season
-        else:
-            assert teamx == pytest.approx(luck.pad(6, 10, luck.pad(35, 100, 0.35, 500.0), 500.0))
-
-
-def test_infinite_team_x_becomes_sql_null() -> None:
-    assert luck_sensitivity._sql_x(float("inf")) == "NULL"
-    assert luck_sensitivity._sql_x(4117.1) == "4117.1"
+    luck._script(db, luck.RATE_SQL.format(**values))
+    row = db.execute(
+        "SELECT p_shooter_asof, p_shooter_modelrow_asof, p_shooter_modelrow_season, "
+        "p_shooter_season, p_team_asof FROM rated WHERE game_id = 'g2'"
+    ).fetchone()
+    assert row is not None
+    box, modelrow, season, box_season, team = row
+    prior = luck.pad(30, 100, 0.35, luck.X_3P)
+    assert box == pytest.approx(luck.pad(9, 10, prior, luck.X_3P))
+    assert modelrow == pytest.approx(luck.pad(1, 2, prior, luck.X_3P))  # g1 only
+    assert season == pytest.approx(2 / 4)  # owned model-row attempts g1, g2, g3 (not seq 71)
+    assert box_season == pytest.approx(9 / 10)
+    assert team == pytest.approx(luck.pad(6, 10, luck.pad(35, 100, 0.35, luck.X_3P), luck.X_3P))
+    first = db.execute(
+        "SELECT p_shooter_modelrow_asof FROM rated WHERE game_id = 'g1' AND seq = 50"
+    ).fetchone()
+    assert first is not None and first[0] == pytest.approx(prior)  # nothing earlier
+    assert set(luck.P_HAT) >= {"shooter_modelrow_season", "shooter_modelrow_asof"}

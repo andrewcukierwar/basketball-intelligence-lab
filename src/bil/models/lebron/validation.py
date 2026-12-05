@@ -1,38 +1,41 @@
-"""Chronological LEBRON validation and ablations (#318, preregistered in spec §7).
+"""Chronological LEBRON v2 validation and ablations (#392; #318's design, spec §7).
 
 **Phases.**
-1. ``freeze`` (development only, before any 2023+ scoring). Fits each primary arm's daily
-   margin head (a, b, σ) on 2021–22 and 2022–23 regular-season games, as DARKO's daily head
-   does. It then writes the freeze record: every input manifest, the selected λ and half-life, the
-   arms and the heads. The record must be committed before ``evaluate`` runs.
+1. ``freeze`` (development only, before any 2023+ scoring). Refuses unless the ``lebron-rapm-v3``
+   build's development gate passed (v2 beats v1 on development folds; ``rapm.select``). Fits
+   each headed arm's daily margin head (a, b, σ) on 2021–22 and 2022–23 regular-season games,
+   as DARKO's daily head does, and checks the runner against the build's published as-of rows.
+   It then writes the freeze record: every input manifest, the selected α, levels and
+   zero-prior α, the arms and the heads. The record must be committed before ``evaluate`` runs.
 2. ``evaluate`` (refuses unless the freeze record is committed and matches). Daily as-of fits for
    every arm on 2023–24 and 2024–25 (``gold``, previously inspected) and 2025–26 (``silver``,
    development-exposed). Scored on exactly the possessions and games that DARKO's harness
    scores. DARKO DPM, frozen ``ei_daily``, ``team_daily`` and ``hca`` are re-run in process
-   through ``bil.models.darko.validation`` with its capture hook.
+   through ``bil.models.darko.validation`` with its capture hook. Then the early-season health
+   check on the build's outer as-of rows.
 
 **Arms.** For each configuration (``classic`` with a season window, ``2026`` with the decay
-window), the primary arm is luck variant A with padding (ii). Each ablation changes one element:
-luck B, C, N; padding (i), (iii), (iv); hard roles (a counterfactual #316 build); no box-prior
-re-centering (``_raw``); the BPM-style team adjustment (``_team``); a zero prior; the other
-window; and the box prior alone. λ is the frozen λ of the window used (season → classic,
-decay → 2026) and target.
+window), the primary arm ``<c>_A`` is v2: luck variant A (model-row p̂ offense, team defense),
+padding (ii), the selected fixed α and the recent level. ``<c>_v1`` is v1's primary arm (box-log
+p̂, α = λ·Σw/2 with #317's λ, window level), refit here so v1 → v2 differences are paired.
+Three arms undo one v2 change each (``_scaled_penalty``, ``_window_level``, ``_box_phat``).
+#318's ablations change one element of v2: luck B, C, N; padding (i), (iii), (iv); hard roles;
+no box-prior re-centering (``_raw``); the BPM-style team adjustment (``_team``); a zero prior
+(its own fixed α); the other window (with that window's α and level); the box prior alone.
 
 **Predictions (Original).** Possession: level + Σ_off O − Σ_def D, with each side centered on
-the window's on-court exposure and the level the window's (decayed) mean of unadjusted points,
-as in #317's half-life selection. No context or home-court term (S8 has no covariates). An
-empty window (classic on opening day) uses the decayed 365-day mean of the 10 years before the
-cutoff. A player with no rows and no prior is rated about 0 (league average) in possessions.
-Team-game: the minutes-weighted total over projected minutes (``project_minutes``) × league
-pace / 100, through the frozen head; there a player with no rows and no prior gets S1's
-replacement level, −2.7.
+the window's on-court exposure. No context or home-court term (S8 has no covariates). A player
+with no rows and no prior is rated about 0 (league average) in possessions. Team-game: the
+minutes-weighted total over projected minutes (``project_minutes``) × league pace / 100,
+through the frozen head; there a player with no rows and no prior gets S1's replacement
+level, −2.7.
 
 No LEBRON value or EPM output is read or fit.
 
 Usage:
     python -m bil.models.lebron.validation freeze
-    python -m bil.models.lebron.validation evaluate --out data/processed/lebron-validation-v1 \\
-        --summary docs/research/lebron-validation-v1.json
+    python -m bil.models.lebron.validation evaluate --out data/processed/lebron-validation-v2 \\
+        --summary docs/research/lebron-validation-v2.json
 """
 
 from __future__ import annotations
@@ -57,8 +60,9 @@ from bil.models.darko import validation as darko
 from bil.models.expected_impact_outer import ADDENDUM
 from bil.models.expected_impact_outer import parse_config as parse_addendum
 from bil.models.lebron import rapm
-from bil.models.lebron.luck import _quote, _sha256, _verified_tables, _verify, season_sources
-from bil.models.rapm.multiseason import Design, build_matrix, paired_delta, verdict, week_clusters
+from bil.models.lebron.luck import _quote, _sha256, _verify
+from bil.models.lebron.rapm import CONFIG_OF, BoxPriors, KeyedRows
+from bil.models.rapm.multiseason import Design, paired_delta, verdict, week_clusters
 from bil.models.refresh_cadence import _published_games
 from bil.models.team_outcomes import (
     BoxIndex,
@@ -76,18 +80,22 @@ FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
 BoolArray = NDArray[np.bool_]
 
-VERSION = "lebron-validation-issue-318-v1"
-FREEZE = Path("docs/research/lebron-freeze.json")
-RAPM_BUILD = Path("data/processed/lebron-rapm-v2")
-RAPM_MANIFEST_SHA256 = "7ca98ee337d998f8b56c0e6fe8a8550f8cca555a1dd75a8b18920d196d7c2eb9"
+VERSION = "lebron-validation-issue-392-v2"
+FREEZE = Path("docs/research/lebron-freeze-v2.json")
+RAPM_BUILD = Path("data/processed/lebron-rapm-v3")
+RAPM_MANIFEST_SHA256 = "PENDING"
 HARD_BOX_BUILD = Path("data/processed/lebron-box-prior-hard-v1")
+# v1 (#318) records, read for the v1 -> v2 report only: the v1 arms are refit here.
+V1_FREEZE = Path("docs/research/lebron-freeze.json")
+V1_RESULTS = Path("docs/research/lebron-validation-v1.json")
+HEALTH_DAYS = (1, 2, 3, 4, 5, 6, 7)
+HEALTH_RMS_DAYS = (3, 14, 150)
+HEALTH_MAX_ABS = 2.0
 CALIBRATION_SEASONS = (2021, 2022)
 PERIODS = {"outer_gold_2023_25": (2023, 2024), "silver_2025_26": (2025,)}
-LABEL_LAMBDA = 0.05  # zero-prior single-season RAPM label for next-season prediction
+LABEL_LAMBDA = 0.05  # v1's label: zero-prior single-season RAPM, α = λ·n/2 (kept for parity)
 LABEL_MIN_POSSESSIONS = 250.0
 STABILITY_MIN_POSSESSIONS = 2000.0
-FALLBACK_HALF_LIFE = 365.0
-ZERO_LAMBDAS = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0)
 DEV_END = rapm.DEV_END
 CONFIGS = rapm.CONFIGS
 COMPARATORS = ("darko_dpm_daily", "ei_daily", "team_daily", "hca")
@@ -100,14 +108,18 @@ NEXT_SEASON_PAIRS = {
 }
 PROVENANCE = {
     "outer_gold_2023_25": "gold 2023-25: previously inspected",
-    "silver_2025_26": "silver 2025-26: development-exposed (ADR-0051)",
+    "silver_2025_26": "silver 2025-26: development-exposed (ADR-0051); v1's results on it were "
+    "seen before v2 was specified (#392)",
     "classic": "lebron-classic: external constants (boxPIPM, S7 X) fit on overlapping seasons; "
     "#315 classic role rules revised after a face-validity review that included 2023-26",
+    "v2": "v2's changes (#381, #382) were chosen on development folds, but were proposed after "
+    "v1's 2023-26 results were seen (#318); gold and silver are not untouched for v2",
 }
 DEPENDENCIES = (
     "bil/models/lebron/validation.py",
     "bil/models/lebron/rapm.py",
     "bil/models/lebron/luck.py",
+    "bil/models/lebron/roles.py",
     "bil/models/darko/validation.py",
     "bil/models/darko/dpm.py",
     "bil/models/team_outcomes.py",
@@ -140,6 +152,8 @@ class Arm:
     def_target: str
     prior: tuple[str, str, str] | None  # (build, offense column, defense column)
     box_only: bool = False
+    penalty: str = "v2"  # "v2": the window's selected fixed α; "v1": α = λ·Σw/2 (#317 λ)
+    level: str = "v2"  # "v2": the window's selected recent level; "v1": the window mean
 
 
 def _prior(build: str, config: str, var: str, suffix: str = "") -> tuple[str, str, str]:
@@ -149,160 +163,36 @@ def _prior(build: str, config: str, var: str, suffix: str = "") -> tuple[str, st
 def arms() -> list[Arm]:
     out: list[Arm] = []
     for c in CONFIGS:
-        window = "season" if c == "classic" else "decay"
+        window = rapm.WINDOW_OF[c]
         other = "decay" if window == "season" else "season"
         ii = _prior("main", c, "ii")
+        a = ("modelrow", "team")
         out += [
-            Arm(f"{c}_A", c, window, "shooter", "team", ii),
-            Arm(f"{c}_luck_B", c, window, "shooter", "shooter", ii),
+            Arm(f"{c}_A", c, window, *a, ii),
+            Arm(f"{c}_v1", c, window, "shooter", "team", ii, penalty="v1", level="v1"),
+            Arm(f"{c}_scaled_penalty", c, window, *a, ii, penalty="v1"),
+            Arm(f"{c}_window_level", c, window, *a, ii, level="v1"),
+            Arm(f"{c}_box_phat", c, window, "shooter", "team", ii),
+            Arm(f"{c}_luck_B", c, window, "modelrow", "modelrow", ii),
             Arm(f"{c}_luck_C", c, window, "padded", "padded", ii),
             Arm(f"{c}_luck_N", c, window, "none", "none", ii),
-            *(
-                Arm(f"{c}_pad_{v}", c, window, "shooter", "team", _prior("main", c, v))
-                for v in ("i", "iii", "iv")
-            ),
-            Arm(f"{c}_roles_hard", c, window, "shooter", "team", _prior("hard", c, "ii")),
-            Arm(
-                f"{c}_centering_off", c, window, "shooter", "team", _prior("main", c, "ii", "_raw")
-            ),
-            Arm(f"{c}_team_adjust", c, window, "shooter", "team", _prior("main", c, "ii", "_team")),
-            Arm(f"{c}_zero_prior", c, window, "shooter", "team", None),
-            Arm(f"{c}_window_{other}", c, other, "shooter", "team", ii),
-            Arm(f"{c}_box_only", c, window, "shooter", "team", ii, box_only=True),
+            *(Arm(f"{c}_pad_{v}", c, window, *a, _prior("main", c, v)) for v in ("i", "iii", "iv")),
+            Arm(f"{c}_roles_hard", c, window, *a, _prior("hard", c, "ii")),
+            Arm(f"{c}_centering_off", c, window, *a, _prior("main", c, "ii", "_raw")),
+            Arm(f"{c}_team_adjust", c, window, *a, _prior("main", c, "ii", "_team")),
+            Arm(f"{c}_zero_prior", c, window, *a, None),
+            Arm(f"{c}_window_{other}", c, other, *a, ii),
+            Arm(f"{c}_box_only", c, window, *a, ii, box_only=True),
         ]
     return out
 
 
 PRIMARY = ("classic_A", "2026_A")
-
-
-# --- Rows with keys ---------------------------------------------------------------------------
-
-
-@dataclass
-class KeyedRows:
-    rows: rapm.Rows
-    game_id: NDArray[np.str_]
-    seq: IntArray
-    playoff: BoolArray
-
-
-def load_keyed_rows(data_root: Path, digests: dict[str, str]) -> KeyedRows:
-    """``rapm.load_rows`` with each row's game, possession sequence and season type."""
-    luck = data_root.parent / rapm.LUCK_BUILD
-    _verify(luck / "manifest.json", rapm.LUCK_MANIFEST_SHA256)
-    receipts = {s["label"]: s for s in json.loads((luck / "manifest.json").read_bytes())["seasons"]}
-    db = duckdb.connect()
-    parts: list[dict[str, Any]] = []
-    names = sorted({c for pair in rapm.TARGETS.values() for c in pair})
-    for source in sorted(season_sources(), key=lambda s: s.year):
-        tables = _verified_tables(source, data_root / "processed")
-        path = luck / f"{source.label}.parquet"
-        digests[str(rapm.LUCK_BUILD / path.name)] = _verify(
-            path, receipts[source.label]["output_sha256"]
-        )
-        players = ", ".join(
-            f"CAST(m.{side}_player_ids[{i}] AS BIGINT) AS {side[0]}{i}"
-            for side in ("offense", "defense")
-            for i in range(1, 6)
-        )
-        parts.append(
-            db.execute(
-                f"""
-                SELECT m.game_id, m.possession_seq, m.game_date, m.season_start_year,
-                  l.season_type, {players}, {", ".join(f"l.{c}" for c in names)}
-                FROM read_parquet({_quote(str(tables["model_row"]))}) m
-                JOIN read_parquet({_quote(str(path))}) l
-                  USING (game_id, stream_revision, possession_seq)
-                ORDER BY m.game_date, m.game_id, m.possession_seq
-                """
-            ).fetchnumpy()
-        )
-    data = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
-    order = np.lexsort((data["game_id"].astype(str), data["game_date"].astype("datetime64[D]")))
-    data = {k: v[order] for k, v in data.items()}
-    epoch = date(1970, 1, 1).toordinal()
-    day = data["game_date"].astype("datetime64[D]").astype(np.int64) + epoch
-    offense = np.column_stack([data[f"o{i}"] for i in range(1, 6)]).astype(np.int64)
-    defense = np.column_stack([data[f"d{i}"] for i in range(1, 6)]).astype(np.int64)
-    y = {}
-    for name, (season_col, asof_col) in rapm.TARGETS.items():
-        y[f"{name}:season"] = 100.0 * data[season_col].astype(np.float64)
-        y[f"{name}:asof"] = 100.0 * data[asof_col].astype(np.float64)
-    return KeyedRows(
-        rows=rapm.Rows(
-            season=data["season_start_year"].astype(np.int64),
-            day=day.astype(np.int64),
-            y=y,
-            design=build_matrix(offense, defense),
-        ),
-        game_id=data["game_id"].astype(str),
-        seq=data["possession_seq"].astype(np.int64),
-        playoff=data["season_type"].astype(str) == "playoffs",
-    )
-
-
-# --- Priors -----------------------------------------------------------------------------------
-
-
-class Priors:
-    """#316 box priors for any variant column: the latest non-missing as-of row of the season
-    dated on or before the cutoff (pre-game), else the latest non-missing earlier-season
-    descriptive value, else 0 and unknown. Padding (iv) is missing (NaN) on a player's first
-    game of a season, so it falls back to the earlier value."""
-
-    def __init__(self, build: Path, design: Design, columns: Sequence[str]) -> None:
-        cols = ", ".join(f'"{c}"' for c in columns)
-        db = duckdb.connect()
-        desc = db.execute(
-            f"SELECT season_start_year, player_id, {cols} "
-            f"FROM read_parquet({_quote(str(build / 'descriptive.parquet'))}) ORDER BY 1, 2"
-        ).fetchnumpy()
-        asof = db.execute(
-            f"SELECT season_start_year, player_id, game_date, {cols} "
-            f"FROM read_parquet({_quote(str(build / 'asof.parquet'))}) "
-            "ORDER BY game_date, game_id, player_id"
-        ).fetchnumpy()
-        pos = {int(p): i for i, p in enumerate(design.player_ids)}
-        self.size = design.size
-        self.desc_season = desc["season_start_year"].astype(np.int64)
-        self.desc_pos = np.array([pos.get(int(p), -1) for p in desc["player_id"]], dtype=np.int64)
-        self.desc = {c: desc[c].astype(np.float64) for c in columns}
-        self.season = asof["season_start_year"].astype(np.int64)
-        epoch = date(1970, 1, 1).toordinal()
-        self.day = asof["game_date"].astype("datetime64[D]").astype(np.int64) + epoch
-        self.pos = np.array([pos.get(int(p), -1) for p in asof["player_id"]], dtype=np.int64)
-        self.values = {c: asof[c].astype(np.float64) for c in columns}
-        self._base: dict[tuple[int, str], tuple[FloatArray, BoolArray]] = {}
-
-    def _latest_descriptive(self, season: int, column: str) -> tuple[FloatArray, BoolArray]:
-        key = (season, column)
-        if key not in self._base:
-            out = np.zeros(self.size)
-            known = np.zeros(self.size, dtype=bool)
-            values = self.desc[column]
-            for s in sorted({int(v) for v in self.desc_season if v < season}):
-                rows = np.flatnonzero(
-                    (self.desc_season == s) & (self.desc_pos >= 0) & np.isfinite(values)
-                )
-                out[self.desc_pos[rows]] = values[rows]
-                known[self.desc_pos[rows]] = True
-            self._base[key] = (out, known)
-        return self._base[key]
-
-    def at(self, cutoff: int, season: int, column: str) -> tuple[FloatArray, BoolArray]:
-        base, known = self._latest_descriptive(season, column)
-        out, known = base.copy(), known.copy()
-        values = self.values[column]
-        rows = np.flatnonzero(
-            (self.season == season) & (self.day <= cutoff) & (self.pos >= 0) & np.isfinite(values)
-        )
-        if rows.size:
-            _, first = np.unique(self.pos[rows][::-1], return_index=True)
-            last = rows[::-1][first]
-            out[self.pos[last]] = values[last]
-            known[self.pos[last]] = True
-        return out, known
+V1_ARMS = ("classic_v1", "2026_v1")
+HEADED = (*PRIMARY, *V1_ARMS)  # arms with a team-game head
+# v2 minus the arm without one v2 change (and minus v1 as a whole).
+CHANGES = {"v1": "v1", "fixed_alpha": "scaled_penalty", "recent_level": "window_level"}
+CHANGES["modelrow_phat"] = "box_phat"
 
 
 # --- Daily ratings ----------------------------------------------------------------------------
@@ -317,43 +207,41 @@ class Rating:
 
 
 class Rater:
-    """Every arm's as-of ratings at a cutoff, sharing fits across arms on the same date.
-
-    λ is the frozen λ of the window used (season → classic, decay → 2026) and target; the
-    zero-prior arms use λ selected the same way with a zero prior (``zero_lambdas``)."""
+    """Every arm's as-of ratings at a cutoff, sharing windows, factors and fits across arms on
+    the same date. α and the level follow the window used (season → classic, decay → 2026)."""
 
     def __init__(
         self,
         rows: rapm.Rows,
-        priors: Mapping[str, Priors],
-        lambdas: Mapping[str, Mapping[str, float]],
-        half_life: float,
-        zero_lambdas: Mapping[str, Mapping[str, float]] | None = None,
+        priors: Mapping[str, BoxPriors],
+        alphas: Mapping[str, float],
+        levels: Mapping[str, str],
+        zero_alphas: Mapping[str, float] | None = None,
+        half_life: float = rapm.HALF_LIFE,
     ) -> None:
         self.rows = rows
         self.priors = priors
-        self.lambdas = lambdas
-        self.zero_lambdas = zero_lambdas or {}
+        self.alphas = alphas
+        self.levels = levels
+        self.zero_alphas = zero_alphas or {}
         self.half_life = half_life
         self._key: tuple[int, int] = (-1, -1)
+        self._normal: dict[str, rapm.Normal] = {}
         self._fits: dict[tuple[Any, ...], rapm.WindowFit] = {}
-        self._windows: dict[str, tuple[IntArray, FloatArray]] = {}
         self._prior: dict[tuple[Any, ...], tuple[FloatArray, FloatArray, BoolArray]] = {}
+        self._level: dict[tuple[str, str], float] = {}
 
     def _reset(self, cutoff: int, season: int) -> None:
         if (cutoff, season) != self._key:
             self._key = (cutoff, season)
-            self._fits, self._windows, self._prior = {}, {}, {}
+            self._normal, self._fits, self._prior, self._level = {}, {}, {}, {}
 
-    def window(self, kind: str, cutoff: int, season: int) -> tuple[IntArray, FloatArray]:
+    def normal(self, kind: str, cutoff: int, season: int) -> rapm.Normal:
         self._reset(cutoff, season)
-        if kind not in self._windows:
-            if kind == "season":
-                index = rapm.season_window(self.rows, season, cutoff)
-                self._windows[kind] = (index, np.ones(index.size))
-            else:
-                self._windows[kind] = rapm.decay(self.rows, cutoff, self.half_life)
-        return self._windows[kind]
+        if kind not in self._normal:
+            index, weights = rapm.window(self.rows, kind, cutoff, season, self.half_life)
+            self._normal[kind] = rapm.Normal(self.rows, index, weights)
+        return self._normal[kind]
 
     def prior(
         self, spec: tuple[str, str, str] | None, cutoff: int, season: int
@@ -369,39 +257,40 @@ class Rater:
             self._prior[spec] = (po, pd, known_o | known_d)
         return self._prior[spec]
 
-    def level(self, index: IntArray, weights: FloatArray, cutoff: int) -> float:
-        if index.size:
-            return float(np.average(self.rows.y["none:asof"][index], weights=weights))
-        back, w = rapm.decay(self.rows, cutoff, FALLBACK_HALF_LIFE)
-        if back.size == 0:
-            return float("nan")  # no history at all; never the case in scored periods
-        return float(np.average(self.rows.y["none:asof"][back], weights=w))
+    def alpha(self, arm: Arm, sumw: float) -> float:
+        config = CONFIG_OF[arm.window]
+        if arm.penalty == "v1":
+            return rapm.penalty_alpha(f"scaled:{rapm.V1_LAMBDA[config]!r}", sumw)
+        table = self.zero_alphas if arm.prior is None else self.alphas
+        return float(table[config])
 
-    def lam(self, arm: Arm, target: str) -> float:
-        config = "classic" if arm.window == "season" else "2026"
-        table = self.zero_lambdas if arm.prior is None else self.lambdas
-        return float(table[config][target])
+    def level(self, arm: Arm, normal: rapm.Normal, cutoff: int) -> float:
+        kind = "window" if arm.level == "v1" else self.levels[CONFIG_OF[arm.window]]
+        key = (arm.window, kind)
+        if key not in self._level:
+            self._level[key] = rapm.level(self.rows, kind, normal.index, normal.weights, cutoff)
+        return self._level[key]
 
     def rate(self, arm: Arm, cutoff: int, season: int) -> Rating:
-        index, weights = self.window(arm.window, cutoff, season)
+        normal = self.normal(arm.window, cutoff, season)
         po, pd, known = self.prior(arm.prior, cutoff, season)
-        exposure = np.asarray(weights @ self.rows.design.on_court[index], dtype=np.float64).ravel()
         m = self.rows.design.size
-        off_w, def_w = exposure[:m], exposure[m:]
-        level = self.level(index, weights, cutoff)
+        off_w, def_w = normal.exposure[:m], normal.exposure[m:]
+        level = self.level(arm, normal, cutoff)
         known = known | (off_w + def_w > 0)
-        if arm.box_only or index.size == 0:
+        if arm.box_only or normal.index.size == 0:
             return Rating(rapm.centered(po, off_w), rapm.centered(pd, def_w), level, known)
-        fits = {}
-        for target in {arm.off_target, arm.def_target}:
-            key = (arm.window, target, arm.prior)
-            if key not in self._fits:
-                self._fits[key] = rapm.fit_window(
-                    self.rows, index, weights, f"{target}:asof", po, pd, self.lam(arm, target)
-                )
-            fits[target] = self._fits[key]
-        o = rapm.centered(fits[arm.off_target].offense, off_w)
-        d = rapm.centered(fits[arm.def_target].defense, def_w)
+        alpha = self.alpha(arm, normal.sumw)
+        targets = sorted({arm.off_target, arm.def_target})
+        missing = [t for t in targets if (arm.window, t, arm.prior, alpha) not in self._fits]
+        if missing:
+            fits = rapm.fit_targets(
+                self.rows, normal, [f"{t}:asof" for t in missing], po, pd, alpha
+            )
+            for t in missing:
+                self._fits[(arm.window, t, arm.prior, alpha)] = fits[f"{t}:asof"]
+        o = rapm.centered(self._fits[(arm.window, arm.off_target, arm.prior, alpha)].offense, off_w)
+        d = rapm.centered(self._fits[(arm.window, arm.def_target, arm.prior, alpha)].defense, def_w)
         return Rating(o, d, level, known)
 
 
@@ -445,10 +334,14 @@ class Context:
     rapm_dir: Path
 
 
+def _selected(selection: Mapping[str, Any], key: str) -> dict[str, Any]:
+    return {c: selection["configs"][c][key] for c in CONFIGS}
+
+
 def load_context(data_root: Path) -> Context:
     processed, raw = data_root / "processed", data_root / "raw"
     digests: dict[str, str] = {}
-    keyed = load_keyed_rows(data_root, digests)
+    keyed = rapm.load_rows(data_root, digests)
     rapm_dir = data_root.parent / RAPM_BUILD
     digests[str(RAPM_BUILD / "manifest.json")] = _verify(
         rapm_dir / "manifest.json", RAPM_MANIFEST_SHA256
@@ -457,33 +350,25 @@ def load_context(data_root: Path) -> Context:
     for name, digest in manifest["outputs_sha256"].items():
         _verify(rapm_dir / name, digest)
     selection = manifest["selection"]
-    box_dir = data_root.parent / rapm.BOX_BUILD
-    digests[str(rapm.BOX_BUILD / "manifest.json")] = _verify(
-        box_dir / "manifest.json", rapm.BOX_MANIFEST_SHA256
-    )
-    hard_dir = data_root.parent / HARD_BOX_BUILD
-    hard_manifest = json.loads((hard_dir / "manifest.json").read_bytes())
-    if not hard_manifest["constants"].get("hard_roles"):
+    box_dir = rapm.box_build(data_root, rapm.BOX_BUILD, rapm.BOX_MANIFEST_SHA256, digests)
+    hard_dir = rapm.box_build(data_root, HARD_BOX_BUILD, None, digests)
+    if not json.loads((hard_dir / "manifest.json").read_bytes())["constants"].get("hard_roles"):
         raise ValueError(f"{hard_dir} is not a hard-role build")
-    digests[str(HARD_BOX_BUILD / "manifest.json")] = _sha256(hard_dir / "manifest.json")
-    for build, rel, man in (
-        (box_dir, rapm.BOX_BUILD, None),
-        (hard_dir, HARD_BOX_BUILD, hard_manifest),
-    ):
-        outputs = (man or json.loads((build / "manifest.json").read_bytes()))["outputs_sha256"]
-        for name in ("descriptive.parquet", "asof.parquet"):
-            digests[str(rel / name)] = _verify(build / name, outputs[name])
     columns = sorted({c for a in arms() if a.prior and a.prior[0] == "main" for c in a.prior[1:]})
     hard_columns = sorted(
         {c for a in arms() if a.prior and a.prior[0] == "hard" for c in a.prior[1:]}
     )
     design = keyed.rows.design
     priors = {
-        "main": Priors(box_dir, design, columns),
-        "hard": Priors(hard_dir, design, hard_columns),
+        "main": BoxPriors(box_dir, design, columns),
+        "hard": BoxPriors(hard_dir, design, hard_columns),
     }
     rater = Rater(
-        keyed.rows, priors, selection["lambdas"], float(selection["half_life"]["half_life_days"])
+        keyed.rows,
+        priors,
+        _selected(selection, "alpha"),
+        _selected(selection, "level"),
+        _selected(selection, "zero_prior_alpha"),
     )
     addendum = parse_addendum(ADDENDUM.read_text(encoding="utf-8"))
     team_results, _ = _published_games(processed)
@@ -525,50 +410,10 @@ def dependency_hashes() -> dict[str, str]:
 # --- Freeze (development only) ----------------------------------------------------------------
 
 
-def select_zero_lambda(ctx: Context) -> dict[str, Any]:
-    """λ for the zero-prior arms, selected exactly as #317 selects λ (forward-chaining 30-day
-    forecasts before 2023-07-01) but with a zero prior: per window and luck-A target."""
-    rows = ctx.keyed.rows
-    seasons = {
-        "classic": sorted({int(s) for s in rows.season if date(int(s) + 1, 7, 1) <= DEV_END})[1:],
-        "2026": list(rapm.HALF_LIFE_SEASONS),
-    }
-    half_life = float(ctx.selection["half_life"]["half_life_days"])
-    zero = np.zeros(rows.design.size)
-    out: dict[str, Any] = {}
-    for config, chosen in seasons.items():
-        sse = {t: {lam: 0.0 for lam in ZERO_LAMBDAS} for t in ("shooter", "team")}
-        count = 0
-        for season, cutoff, hold in rapm.forecast_sets(rows, chosen):
-            if config == "classic":
-                index = rapm.season_window(rows, season, cutoff)
-                weights = np.ones(index.size)
-            else:
-                index, weights = rapm.decay(rows, cutoff, half_life)
-            if index.size == 0:
-                continue
-            count += hold.size
-            for target in sse:
-                key = f"{target}:asof"
-                for lam in ZERO_LAMBDAS:
-                    fit = rapm.fit_window(rows, index, weights, key, zero, zero, lam)
-                    pred = rapm.predict_rows(rows, hold, fit.offense, fit.defense, fit.intercept)
-                    sse[target][lam] += float(((rows.y[key][hold] - pred) ** 2).sum())
-        out[config] = {"possessions": count, "seasons": chosen}
-        for target, by_lam in sse.items():
-            best = min(ZERO_LAMBDAS, key=lambda lam: by_lam[lam])
-            out[config][target] = {
-                "mse": {f"{lam:g}": round(v / count, 3) for lam, v in by_lam.items()},
-                "lambda": best,
-                "at_grid_edge": best in (ZERO_LAMBDAS[0], ZERO_LAMBDAS[-1]),
-            }
-    return out
-
-
 def development_metrics(ctx: Context) -> dict[str, Any]:
-    """Primary arms on 2021–23 (development): daily margin heads on regular-season games, as
+    """Headed arms on 2021–23 (development): daily margin heads on regular-season games, as
     DARKO's daily head, and regular-season possession MSE. All rows predate 2023-07-01."""
-    primary = [a for a in arms() if a.name in PRIMARY]
+    headed = [a for a in arms() if a.name in HEADED]
     rows, keyed = ctx.keyed.rows, ctx.keyed
     games = _scorable(ctx.games, CALIBRATION_SEASONS)
     if max(g.day for g in games) >= DEV_END:
@@ -577,8 +422,8 @@ def development_metrics(ctx: Context) -> dict[str, Any]:
     if int(np.max(rows.day[scored])) >= DEV_END.toordinal():
         raise ValueError("development possessions must end before 2023-07-01")
     days = rows.day[scored]
-    pred = {a.name: np.full(scored.size, np.nan) for a in primary}
-    raw: dict[str, list[float]] = {a.name: [] for a in primary}
+    pred = {a.name: np.full(scored.size, np.nan) for a in headed}
+    raw: dict[str, list[float]] = {a.name: [] for a in headed}
     by_day: dict[int, list[Game]] = {}
     for g in games:
         by_day.setdefault(g.day.toordinal(), []).append(g)
@@ -586,7 +431,7 @@ def development_metrics(ctx: Context) -> dict[str, Any]:
     season_of.update({d: gs[0].season for d, gs in by_day.items()})
     for cutoff in sorted(season_of):
         at = np.flatnonzero(days == cutoff)
-        for a in primary:
+        for a in headed:
             rating = ctx.rater.rate(a, cutoff, season_of[cutoff])
             if at.size:
                 pred[a.name][at] = possession_predictions(rows, scored[at], rating)
@@ -608,8 +453,8 @@ def development_metrics(ctx: Context) -> dict[str, Any]:
 
 
 def crosscheck(ctx: Context, seasons: Sequence[int]) -> dict[str, Any]:
-    """The runner's primary-arm ratings against #317's published as-of rows (development
-    seasons only): every 10th date, every player rated that date."""
+    """The runner's primary-arm ratings and levels against the build's published as-of rows
+    (development seasons only): every 10th date, every player rated that date."""
     lookup = {a.name: a for a in arms()}
     pos = {int(p): i for i, p in enumerate(ctx.keyed.rows.design.player_ids)}
     worst = {name: 0.0 for name in PRIMARY}
@@ -619,7 +464,8 @@ def crosscheck(ctx: Context, seasons: Sequence[int]) -> dict[str, Any]:
         path = ctx.rapm_dir / f"asof-{season}-{str(season + 1)[2:]}.parquet"
         data = db.execute(
             'SELECT game_date, player_id, classic_A_off, classic_A_def, "2026_A_off", '
-            f'"2026_A_def" FROM read_parquet({_quote(str(path))}) ORDER BY game_date, player_id'
+            '"2026_A_def", classic_level, "2026_level" '
+            f"FROM read_parquet({_quote(str(path))}) ORDER BY game_date, player_id"
         ).fetchnumpy()
         epoch = date(1970, 1, 1).toordinal()
         days = data["game_date"].astype("datetime64[D]").astype(np.int64) + epoch
@@ -632,6 +478,7 @@ def crosscheck(ctx: Context, seasons: Sequence[int]) -> dict[str, Any]:
                 diff = max(
                     float(np.abs(rating.offense[idx] - data[f"{cfg}_A_off"][at]).max()),
                     float(np.abs(rating.defense[idx] - data[f"{cfg}_A_def"][at]).max()),
+                    float(np.abs(rating.level - data[f"{cfg}_level"][at]).max()),
                 )
                 worst[name] = max(worst[name], diff)
             checked += at.size
@@ -650,6 +497,8 @@ def _arm_table() -> list[dict[str, Any]]:
             "defense_target": a.def_target,
             "prior": list(a.prior) if a.prior else None,
             "box_only": a.box_only,
+            "penalty": a.penalty,
+            "level": a.level,
         }
         for a in arms()
     ]
@@ -660,11 +509,17 @@ def _constants() -> dict[str, Any]:
         "label_lambda": LABEL_LAMBDA,
         "label_min_possessions": LABEL_MIN_POSSESSIONS,
         "stability_min_possessions": STABILITY_MIN_POSSESSIONS,
-        "fallback_half_life": FALLBACK_HALF_LIFE,
+        "fallback_half_life": rapm.FALLBACK_HALF_LIFE,
+        "half_life": rapm.HALF_LIFE,
+        "v1_lambda": rapm.V1_LAMBDA,
         "cold_rating": rapm.REPLACEMENT,
-        "zero_lambdas_grid": list(ZERO_LAMBDAS),
         "periods": {k: list(v) for k, v in PERIODS.items()},
         "next_season_pairs": {k: [list(p) for p in v] for k, v in NEXT_SEASON_PAIRS.items()},
+        "health": {
+            "days": list(HEALTH_DAYS),
+            "rms_days": list(HEALTH_RMS_DAYS),
+            "max_abs": HEALTH_MAX_ABS,
+        },
         "provenance": PROVENANCE,
     }
 
@@ -683,11 +538,9 @@ def _head_commit() -> str:
 def freeze_record(data_root: Path) -> dict[str, Any]:
     commit = _head_commit()
     ctx = load_context(data_root)
+    if not ctx.selection["gate"]["passed"]:
+        raise RuntimeError("the development gate failed: v2 does not beat v1 on development folds")
     check = crosscheck(ctx, CALIBRATION_SEASONS)
-    zero = select_zero_lambda(ctx)
-    ctx.rater.zero_lambdas = {
-        c: {t: zero[c][t]["lambda"] for t in ("shooter", "team")} for c in zero
-    }
     development = development_metrics(ctx)
     return {
         "version": VERSION,
@@ -695,13 +548,16 @@ def freeze_record(data_root: Path) -> dict[str, Any]:
         "code_sha256": dependency_hashes(),
         "inputs_sha256": ctx.inputs,
         "selection": {
-            "lambdas": ctx.selection["lambdas"],
-            "half_life_days": ctx.selection["half_life"]["half_life_days"],
-            "zero_prior_lambdas": ctx.rater.zero_lambdas,
-            "zero_prior_selection": zero,
+            "alphas": ctx.rater.alphas,
+            "levels": ctx.rater.levels,
+            "zero_prior_alphas": ctx.rater.zero_alphas,
+            "half_life_days": rapm.HALF_LIFE,
+            "development_gate": ctx.selection["gate"],
+            "development_folds": ctx.selection["configs"],
         },
         "arms": _arm_table(),
         "primary": list(PRIMARY),
+        "v1_arms": list(V1_ARMS),
         "calibration": development,
         "crosscheck_vs_published_asof": check,
         "development_checks": {
@@ -731,10 +587,11 @@ def check_freeze(frozen: Mapping[str, Any], ctx: Context | None = None) -> None:
     }
     if ctx is not None:
         checks["inputs"] = (frozen["inputs_sha256"], ctx.inputs)
-        checks["lambdas"] = (frozen["selection"]["lambdas"], ctx.selection["lambdas"])
-        checks["half_life"] = (
-            frozen["selection"]["half_life_days"],
-            ctx.selection["half_life"]["half_life_days"],
+        checks["alphas"] = (frozen["selection"]["alphas"], ctx.rater.alphas)
+        checks["levels"] = (frozen["selection"]["levels"], ctx.rater.levels)
+        checks["zero_prior_alphas"] = (
+            frozen["selection"]["zero_prior_alphas"],
+            ctx.rater.zero_alphas,
         )
     changed = [name for name, (a, b) in checks.items() if a != b]
     if changed:
@@ -783,7 +640,7 @@ def evaluate_period(
     season_of = {int(d): int(s) for d, s in zip(days, rows.season[scored], strict=True)}
     games_by_id = {g.game_id: g for g in ctx.games}
     games = [games_by_id[g] for g in comparator["games"]]
-    raw = {name: np.full(len(games), np.nan) for name in PRIMARY}
+    raw = {name: np.full(len(games), np.nan) for name in HEADED}
     game_pos: dict[int, list[int]] = {}
     for i, g in enumerate(games):
         game_pos.setdefault(g.day.toordinal(), []).append(i)
@@ -795,7 +652,7 @@ def evaluate_period(
             if cutoff in by_day:
                 at = by_day[cutoff]
                 pred[arm.name][at] = possession_predictions(rows, scored[at], rating)
-            if arm.name in PRIMARY and cutoff in game_pos:
+            if arm.name in HEADED and cutoff in game_pos:
                 snap = team_snapshot(rows.design, rating, date.fromordinal(cutoff), arm.name)
                 for i in game_pos[cutoff]:
                     raw[arm.name][i] = raw_margin(ctx.index, games[i], snap, ctx.pace)
@@ -811,19 +668,40 @@ def evaluate_period(
         out["verdict"] = verdict(out)
         return out
 
+    early = np.zeros(scored.size, dtype=bool)
+    for season in seasons:
+        first = int(rows.day[rows.season == season].min())
+        in_season = rows.season[scored] == season
+        early |= in_season & (days - first <= rapm.EARLY_DAYS[-1])
+
     possession: dict[str, Any] = {
         "possessions": int(scored.size),
+        "possessions_days_0_14": int(early.sum()),
         "games": int(np.unique(games_cluster).size),
         "mse": {
             **{k: round(float(np.mean((y - v) ** 2)), 4) for k, v in pred.items()},
             **{k: round(float(np.mean((y - v) ** 2)), 4) for k, v in comp_pred.items()},
         },
+        "mse_days_0_14": {
+            k: round(float(np.mean((y[early] - v[early]) ** 2)), 4) for k, v in pred.items()
+        },
         "primary_vs_comparators": {
             f"{p}_minus_{c}": delta(pred[p], comp_pred[c])
-            for p in PRIMARY
+            for p in (*PRIMARY, *V1_ARMS)
             for c in ("ei_daily", "darko_dpm_daily", "darko_box_dpm")
         },
         "classic_A_minus_2026_A_descriptive_not_ranked": delta(pred["classic_A"], pred["2026_A"]),
+        "v2_changes": {
+            f"{c}_A_minus_{c}_{arm}|{change}": delta(pred[f"{c}_A"], pred[f"{c}_{arm}"])
+            for c in CONFIGS
+            for change, arm in CHANGES.items()
+        },
+        "v2_minus_v1_days_0_14": {
+            c: rapm.compare(
+                y[early], games_cluster[early], pred[f"{c}_A"][early], pred[f"{c}_v1"][early]
+            )
+            for c in CONFIGS
+        },
         "ablations": {
             a.name: delta(pred[a.name], pred[f"{a.config}_A"])
             for a in all_arms
@@ -836,7 +714,7 @@ def evaluate_period(
     weeks = week_clusters(np.asarray([g.day.toordinal() for g in games], dtype=np.int64))
     game_clusters = {"game": np.arange(len(games), dtype=np.int64), "week": weeks}
     calibrated: dict[str, tuple[FloatArray, FloatArray]] = {}
-    for name in PRIMARY:
+    for name in HEADED:
         for head_name, head in (("own", heads[name]), ("ei39", ctx.ei_calib["ei"])):
             m_hat = float(head["a"]) + float(head["b"]) * raw[name]
             calibrated[f"{name}:{head_name}"] = (m_hat, normal_cdf(m_hat / float(head["sigma"])))
@@ -845,10 +723,15 @@ def evaluate_period(
         calibrated[name] = (np.asarray(m, dtype=np.float64), np.asarray(p, dtype=np.float64))
     contrasts = {
         f"{p}:{h}_vs_{c}": paired(margin, calibrated[f"{p}:{h}"], calibrated[c], game_clusters)
-        for p in PRIMARY
+        for p in (*PRIMARY, *V1_ARMS)
         for h in ("own", "ei39")
         for c in COMPARATORS
     }
+    for c in CONFIGS:
+        for h in ("own", "ei39"):
+            contrasts[f"{c}_A:{h}_vs_{c}_v1:{h}"] = paired(
+                margin, calibrated[f"{c}_A:{h}"], calibrated[f"{c}_v1:{h}"], game_clusters
+            )
     contrasts["classic_A_vs_2026_A_descriptive_not_ranked"] = paired(
         margin, calibrated["classic_A:own"], calibrated["2026_A:own"], game_clusters
     )
@@ -871,10 +754,19 @@ def zero_prior_label(
     rows: rapm.Rows, season: int
 ) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
     """Independent single-season RAPM label (regular season and playoffs): zero prior,
-    unadjusted points, frozen λ, centered on the season's possessions."""
+    unadjusted points, v1's label λ (α = λ·n/2), centered on the season's possessions."""
     index = rapm.season_window(rows, season)
     zero = np.zeros(rows.design.size)
-    fit = rapm.fit_window(rows, index, np.ones(index.size), "none:season", zero, zero, LABEL_LAMBDA)
+    fit = rapm.fit_window(
+        rows,
+        index,
+        np.ones(index.size),
+        "none:season",
+        zero,
+        zero,
+        LABEL_LAMBDA,
+        penalty="scaled",
+    )
     o = rapm.centered(fit.offense, fit.off_weight)
     d = rapm.centered(fit.defense, fit.def_weight)
     return o, d, fit.off_weight, fit.def_weight
@@ -884,7 +776,14 @@ def next_season(ctx: Context, pairs: Sequence[Sequence[int]]) -> dict[str, Any]:
     """Season-end ratings for season s against season s+1's independent label, for players
     rated at the end of s (rows or a box prior) with 250+ label possessions per side."""
     rows = ctx.keyed.rows
-    names = [*PRIMARY, "classic_box_only", "2026_box_only", "classic_zero_prior", "2026_zero_prior"]
+    names = [
+        *PRIMARY,
+        *V1_ARMS,
+        "classic_box_only",
+        "2026_box_only",
+        "classic_zero_prior",
+        "2026_zero_prior",
+    ]
     lookup = {a.name: a for a in arms()}
     out: dict[str, Any] = {}
     for s, nxt in pairs:
@@ -963,6 +862,65 @@ def stability(
     return out
 
 
+def early_season_health(build: Path, seasons: Sequence[int]) -> dict[str, Any]:
+    """#392's health check on the build's as-of rows: ``classic_A``'s movement from its
+    centered box prior, among players with possessions in the window. Days 1–7: the largest
+    absolute movement must stay below ``HEALTH_MAX_ABS``. RMS movement on the first game date
+    on or after days 3, 14 and 150 must grow in that order."""
+    db = duckdb.connect()
+    out: dict[str, Any] = {"seasons": {}}
+    passed = True
+    for season in seasons:
+        path = build / f"asof-{season}-{str(season + 1)[2:]}.parquet"
+        data = db.execute(
+            "SELECT game_date, classic_A_total - classic_prior_centered_off "
+            "- classic_prior_centered_def AS move, classic_window_poss "
+            f"FROM read_parquet({_quote(str(path))})"
+        ).fetchnumpy()
+        stamp = np.asarray(data["game_date"]).astype("datetime64[D]").astype(np.int64)
+        day = stamp - int(np.min(stamp))
+        move = np.asarray(data["move"], dtype=np.float64)
+        rated = np.asarray(data["classic_window_poss"], dtype=np.float64) > 0
+        early = rated & np.isin(day, HEALTH_DAYS)
+        max_abs = float(np.abs(move[early]).max()) if early.any() else 0.0
+        rms: dict[str, Any] = {}
+        for d in HEALTH_RMS_DAYS:
+            on = int(np.min(day[day >= d]))
+            mask = rated & (day == on)
+            rms[str(d)] = {
+                "date_day": on,
+                "players": int(mask.sum()),
+                "rms": round(float(np.sqrt(np.mean(move[mask] ** 2))), 4),
+            }
+        values = [rms[str(d)]["rms"] for d in HEALTH_RMS_DAYS]
+        ok = max_abs < HEALTH_MAX_ABS and all(a < b for a, b in zip(values, values[1:]))
+        passed &= ok
+        out["seasons"][str(season)] = {
+            "days_1_7_player_games": int(early.sum()),
+            "days_1_7_max_abs": round(max_abs, 4),
+            "rms": rms,
+            "passed": ok,
+        }
+    out["passed"] = passed
+    return out
+
+
+def v1_reproduction(periods: Mapping[str, Any]) -> dict[str, Any]:
+    """The refit v1 arms against #318's published v1 results (possession MSE)."""
+    published = json.loads(V1_RESULTS.read_text())["periods"]
+    out: dict[str, Any] = {}
+    for label, period in periods.items():
+        for c in CONFIGS:
+            ours = period["possession"]["mse"][f"{c}_v1"]
+            theirs = published[label]["possession"]["mse"][f"{c}_A"]
+            out[f"{label}:{c}"] = {
+                "refit": ours,
+                "published_v1": theirs,
+                "difference": round(ours - theirs, 4),
+            }
+    return out
+
+
 def evaluate(data_root: Path, out: Path) -> dict[str, Any]:
     if out.exists():
         raise FileExistsError(f"{out} exists; each run uses a new output directory")
@@ -993,7 +951,6 @@ def evaluate(data_root: Path, out: Path) -> dict[str, Any]:
                 raise ValueError(f"{label}: DARKO's rerun {part} differs from {DARKO_ARCHIVE}")
     ctx = load_context(data_root)
     check_freeze(frozen, ctx)
-    ctx.rater.zero_lambdas = frozen["selection"]["zero_prior_lambdas"]
     heads = frozen["calibration"]["heads"]
     periods = {}
     for label, seasons in PERIODS.items():
@@ -1003,6 +960,7 @@ def evaluate(data_root: Path, out: Path) -> dict[str, Any]:
             continue
         periods[label] = evaluate_period(ctx, label, seasons, capture[label], heads)
         path.write_text(json.dumps(periods[label], indent=2, sort_keys=True) + "\n")
+    outer = sorted({s for v in PERIODS.values() for s in v})
     results = {
         "version": VERSION,
         "code_sha256": dependency_hashes(),
@@ -1010,6 +968,8 @@ def evaluate(data_root: Path, out: Path) -> dict[str, Any]:
         "runtime_seconds": round(time.perf_counter() - started, 1),
         "darko_rerun_matches_archive": {"sha256": DARKO_ARCHIVE_SHA256, "checked": True},
         "periods": periods,
+        "v1_reproduction": v1_reproduction(periods),
+        "early_season_health": early_season_health(ctx.rapm_dir, outer),
         "next_season_rapm": next_season(ctx, NEXT_SEASON_PAIRS["evaluation"]),
         "stability": stability(ctx.rapm_dir, first_season=DEV_END.year - 1),
     }

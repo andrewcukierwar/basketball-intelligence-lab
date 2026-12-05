@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -373,3 +374,24 @@ def test_aligned_offense_ridge_drops_rebuilt_points() -> None:
     assert [bp.INPUTS[c] for c in aligned.columns] == list(bp.ALIGNED_SIDE_INPUTS["off"])
     assert bp.INPUTS.index("pts") in bp.fit_ridge("off", x, y, w, 1.0).columns
     assert bp.ALIGNED_SIDE_INPUTS["def"] == bp.SIDE_INPUTS["def"]
+
+
+def test_smoothed_offense_ridge_keeps_points_and_attempts_but_drops_percentages() -> None:
+    """#392: the candidate offense ridge keeps ``pts`` (never dropped) and the attempts, drops
+    the redundant shooting percentages, and keeps the reference mean-1 weights."""
+    rng = np.random.default_rng(6)
+    x = rng.normal(size=(60, len(bp.INPUTS)))
+    y = rng.normal(size=60)
+    w = rng.uniform(0.5, 2.0, size=60)
+    fit = bp.fit_ridge("off", x, y, w, 1.0, smoothed=True)
+    names = [bp.INPUTS[c] for c in fit.columns]
+    assert names == list(bp.SMOOTHED_SIDE_INPUTS["off"])
+    assert {"pts", "fg2a", "fg3a", "fta"} <= set(names)
+    assert not any(n.endswith("_pct") for n in names)
+    assert bp.SMOOTHED_SIDE_INPUTS["def"] == bp.SIDE_INPUTS["def"]
+    # Mean-1 weights: rescaling the weights leaves the fit unchanged.
+    np.testing.assert_allclose(
+        fit.beta, bp.fit_ridge("off", x, y, 7.0 * w, 1.0, smoothed=True).beta, rtol=1e-10
+    )
+    with pytest.raises(ValueError, match="separate builds"):
+        bp.run(Path("data"), Path("/nonexistent/out"), aligned=True, smoothed=True)
