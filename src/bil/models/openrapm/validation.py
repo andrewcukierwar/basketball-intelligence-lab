@@ -359,6 +359,7 @@ def _development_gate(seasons: dict[str, Any]) -> bool:
         and result["mse"]["candidate"]["openrapm"] <= result["mse"]["v2"]["openrapm"]
         and result["day_45_plus_openrapm_mse"]["candidate"]
         <= result["day_45_plus_openrapm_mse"]["control"]
+        and result["day_45_plus_against_v2"]["ci95_game"][0] <= 0
         and (result["box_sd_day2_to_day3"] is None or result["box_sd_day2_to_day3"] < 1.5)
         and all(
             day["maximum_absolute_total"] <= 5.0 + 1e-12
@@ -429,6 +430,13 @@ def early_development(data: Path, artifact: Path, previous_version: Path) -> dic
             clock: float(np.mean((y[late] - arms["openrapm"][late]) ** 2))
             for clock, arms in estimates.items()
         }
+        game_clusters = np.unique(rows.loc[late, "game_id"].to_numpy(), return_inverse=True)[1]
+        late_vs_v2 = paired_delta(
+            y[late],
+            estimates["candidate"]["openrapm"][late],
+            estimates["v2"]["openrapm"][late],
+            {"game": game_clusters.astype(np.int64)},
+        )
         first = sorted(candidate)[1]
         early_days = {}
         for cutoff, ratings in candidate.items():
@@ -456,6 +464,7 @@ def early_development(data: Path, artifact: Path, previous_version: Path) -> dic
             "whole_regular_season_possessions": len(rows),
             "observed_day_45_plus_exact_check": True,
             "day_45_plus_openrapm_mse": late_mse,
+            "day_45_plus_against_v2": late_vs_v2,
             "held_box_defense_scale": float(control[first].box_scale_def.iloc[0]),
             "first_week_health": early_days,
             "box_sd_day2_to_day3": spike_ratio,
@@ -471,7 +480,7 @@ def early_development(data: Path, artifact: Path, previous_version: Path) -> dic
             },
         }
     return {
-        "policy": "15-game league taper, 100-possession player-exposure taper, and a five-point low-exposure bound on days 1–7",
+        "policy": "15-game league taper, 100-possession player-exposure taper, a five-point low-exposure bound on days 1–7, and half-strength inactive carry from day 45",
         "evaluation": "Matched canonical regular-season possessions for v3 candidate, v3 no-carry control, and frozen v2",
         "promoted": _development_gate(seasons),
         "seasons": seasons,

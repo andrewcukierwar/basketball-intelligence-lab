@@ -956,6 +956,21 @@ def _carry(
     missing[["possessions", "poss_def"]] = 0
     missing["source_clock"] = "prior-season-terminal"
     missing["carryover_fit_through"] = missing["fit_through"]
+    # A season of inactivity makes the terminal estimate less representative.
+    stale_weight = 1.0 - 0.5 * min(max((elapsed - 14) / 31.0, 0.0), 1.0)
+    carried_columns = [f"{arm}_{part}" for arm in ARMS for part in ("off", "def", "total")] + [
+        f"{name}_{side}"
+        for name in (
+            "box_adj_delta",
+            "box_anchor",
+            "scaled_prior",
+            "on_court",
+            "shrunk_prior",
+            "shrunk_on_court",
+        )
+        for side in ("off", "def")
+    ]
+    missing[carried_columns] *= stale_weight
     result = current if missing.empty else pd.concat([current, missing], axis=0)
     if 1 <= elapsed <= 7:
         # Each ablation uses its own total for the cap, including veteran carry rows.

@@ -305,7 +305,7 @@ def test_opening_carry_first_games_and_returning_player() -> None:
     np.testing.assert_array_equal(
         late.set_index("player_id").loc[[1, 3], "openrapm_off"], raw.openrapm_off
     )
-    assert late.set_index("player_id").loc[2, "openrapm_off"] == 4.0
+    assert late.set_index("player_id").loc[2, "openrapm_off"] == 2.0
 
 
 def test_reference_ratings_use_positive_good_defense_and_decompose(monkeypatch) -> None:

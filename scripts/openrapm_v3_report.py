@@ -47,18 +47,20 @@ def render(research: Path) -> str:
         "",
         "## Pre-2023 development gate",
         "",
-        "The paired control uses the same v3 fit with opening-day carry only. The candidate also carries unplayed players and limits reliance on a player's first few possessions. Observed-player ratings and league scoring levels matched the same-fit control exactly from day 45 onward.",
+        "The paired control uses the same v3 fit with opening-day carry only. The candidate also carries unplayed players and limits reliance on a player's first few possessions. The inactive carry tapers from day 14 to half strength by day 45. Observed-player ratings and league scoring levels matched the same-fit control exactly from day 45 onward.",
         "",
-        "| Season | Days 1–14 possessions | Control MSE | v2 MSE | v3 MSE | Day 45+ control / v2 / v3 MSE | Max sparse first-week total |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Season | Days 1–14 possessions | Control MSE | v2 MSE | v3 MSE | Day 45+ control / v2 / v3 MSE | Day 45+ v3 minus v2 (95% CI) | Max sparse first-week total |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for year, row in development["seasons"].items():
         early = row["mse"]
         late = row["day_45_plus_openrapm_mse"]
         maximum = max(d["maximum_absolute_total"] for d in row["first_week_health"].values())
+        paired = row["day_45_plus_against_v2"]
         lines.append(
             f"| {year} | {row['possessions']:,} | {early['control']['openrapm']:,.3f} | {early['v2']['openrapm']:,.3f} | "
-            f"{early['candidate']['openrapm']:,.3f} | {' / '.join(f'{late[k]:,.3f}' for k in ('control', 'v2', 'candidate'))} | {maximum:.3f} |"
+            f"{early['candidate']['openrapm']:,.3f} | {' / '.join(f'{late[k]:,.3f}' for k in ('control', 'v2', 'candidate'))} | "
+            f"{paired['delta']:+.3f} ({_interval(paired['ci95_game'])}) | {maximum:.3f} |"
         )
     lines += [
         "",
