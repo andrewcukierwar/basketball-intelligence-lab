@@ -1,9 +1,9 @@
 # Agent run: scaled boxPIPM prior for `lebron-classic` (#384)
 
 - **Date:** 2026-12-05
-- **Status:** Awaiting review
+- **Status:** Completed
 - **Related issues:** #46, #316, #318, #381, #382, #384
-- **Branch / commit / PR:** `claude/issue-384-classic-scaled`; PR to follow.
+- **Branch / commit / PR:** `claude/issue-384-classic-scaled`; PR #389.
 
 ## Objective and authorized scope
 
@@ -38,7 +38,7 @@ The last of the new LEBRON issues the maintainer asked to have worked autonomous
 | --- | --- |
 | Tests | Full suite: see the PR |
 | Build and comparison | Build in seconds; comparison 3–6 minutes. After the review restructure, a rebuild gave identical outputs and the comparison results were unchanged. |
-| Independent review | Fresh Opus subagent, high effort. One blocker: the build's manifest pin lived in the module that records its own `code_sha256`, so the build could not be reproduced. Fixed by moving the pin and the comparison to `classic_scaled_eval.py`. Non-blocking points taken: padding and attribution wording, scalar comparison, season ranges, origin-date guard, no-signal error, docstring, digests, the as-of disclosure, 2005–06 dilution, tests, explicit errors in place of asserts. |
+| Independent review | Fresh Opus subagent, high effort. One blocker: the build's manifest pin lived in the module that records its own `code_sha256`, so the build could not be reproduced. Fixed by moving the pin and the comparison to `classic_scaled_eval.py`. A focused re-review found no blockers. Non-blocking points taken: padding and attribution wording, scalar comparison, season ranges, origin-date guard, no-signal error, docstring, digests, the as-of disclosure, 2005–06 dilution, tests, explicit errors in place of asserts. |
 
 ## Next actions
 
