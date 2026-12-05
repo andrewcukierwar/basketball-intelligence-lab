@@ -10,7 +10,8 @@ BBall Index's published values captured under #322:
   else the earliest later snapshot, labeled as such.
 - **restatement:** as-published values against the current files.
 - **components (`lebron-classic`):** published boxLEBRON against the #316
-  prior, and published LA-RAPM (2020-21, 2021-22) against #317.
+  prior, and published LA-RAPM (2020-21, 2021-22) against #317 and against
+  zero-prior ridge ratings built here with the frozen zero-prior λ (#383).
 
 Only aggregate statistics are written. Agreement is not evidence of accuracy
 (project plan rule 5), and nothing here feeds back into any fit, selection or
@@ -30,10 +31,13 @@ from typing import Any
 
 import duckdb
 import numpy as np
+from scipy.stats import rankdata  # type: ignore[import-untyped]
 
+from bil.models.lebron import rapm
+from bil.models.lebron.luck import _quote
 from bil.models.lebron.validation import FREEZE, RAPM_BUILD, RAPM_MANIFEST_SHA256, _committed
 
-VERSION = "lebron-agreement-issue-318-v1"
+VERSION = "lebron-agreement-issue-383-v2"
 EXTERNAL = Path("data/raw/external/bball-index")
 WAYBACK = EXTERNAL / "wayback"
 SEASON_PAGES = ("lebron-database", "2020-21-lebron-data", "2021-22-lebron-data")
@@ -45,6 +49,8 @@ LEBRON = {"off": "O-LEBRON", "def": "D-LEBRON", "total": "LEBRON"}
 BOX = {"off": "boxOLEBRON", "def": "boxDLEBRON", "total": "boxLEBRON"}
 LA_RAPM = {"off": "LA-O-RAPM", "def": "LA-D-RAPM", "total": "LA-RAPM"}
 OURS = ("classic_A", "2026_A", "classic_prior", "2026_prior")
+ZERO = ("classic_zero_prior", "2026_zero_prior")
+LA_RAPM_SEASONS = (2020, 2021)
 
 Key = tuple[int, int]  # (season start year, NBA person id)
 
@@ -161,6 +167,17 @@ class _Tables(HTMLParser):
             self.cell.append(data.strip())
 
 
+def _unique(header: list[str]) -> list[str]:
+    """Header names with repeats suffixed (`x`, `x.1`, ...) so no column is lost."""
+    seen: dict[str, int] = {}
+    out = []
+    for name in header:
+        count = seen.get(name, 0)
+        seen[name] = count + 1
+        out.append(name if count == 0 else f"{name}.{count}")
+    return out
+
+
 def html_table(raw: str, required: str) -> list[dict[str, str]]:
     """The largest table whose header row contains `required`, as dicts."""
     parser = _Tables()
@@ -170,12 +187,27 @@ def html_table(raw: str, required: str) -> list[dict[str, str]]:
         header_at = next((i for i, r in enumerate(rows) if required in r), None)
         if header_at is None:
             continue
-        header = rows[header_at]
-        body = [dict(zip(header, r, strict=False)) for r in rows[header_at + 1 :]]
-        body = [r for r in body if len(r) == len(header)]
+        header = _unique(rows[header_at])
+        body = [
+            dict(zip(header, r, strict=True))
+            for r in rows[header_at + 1 :]
+            if len(r) == len(header)
+        ]
         if len(body) > len(best):
             best = body
     return best
+
+
+def crosswalk(tables: Iterable[list[dict[str, str]]], bref: dict[str, int]) -> dict[str, int]:
+    """Extend a Basketball-Reference to NBA id map from tables carrying both ids."""
+    out = dict(bref)
+    for rows in tables:
+        for row in rows:
+            key = row.get("bref_id", row.get("BBRID", "")).strip()
+            pid = _number(row.get("NBA ID"))
+            if key and pid is not None:
+                out.setdefault(key, int(pid))
+    return out
 
 
 def snapshot_rows(
@@ -238,10 +270,8 @@ def _weighted_corr(x: np.ndarray, y: np.ndarray, w: np.ndarray) -> float:
 
 
 def _rank(x: np.ndarray) -> np.ndarray:
-    order = np.argsort(x, kind="stable")
-    ranks = np.empty(len(x))
-    ranks[order] = np.arange(len(x))
-    return ranks
+    """Average ranks, so tied values (published values are rounded) share a rank."""
+    return np.asarray(rankdata(x, method="average"), dtype=np.float64)
 
 
 def stats(ours: np.ndarray, theirs: np.ndarray, w: np.ndarray) -> dict[str, Any]:
@@ -278,16 +308,17 @@ def compare(
     return {"pooled": stats(x, y, w), "by_season": by_season}
 
 
-def load_ours(rapm: Path) -> dict[str, dict[Key, float]]:
-    digest = hashlib.sha256((rapm / "manifest.json").read_bytes()).hexdigest()
+def load_ours(build: Path) -> dict[str, dict[Key, float]]:
+    digest = hashlib.sha256((build / "manifest.json").read_bytes()).hexdigest()
     if digest != RAPM_MANIFEST_SHA256:
-        raise RuntimeError(f"{rapm} manifest {digest} is not the frozen #317 build")
+        raise RuntimeError(f"{build} manifest {digest} is not the frozen #317 build")
     names = [f"{c}_{s}" for c in OURS for s in SIDES]
     columns = ", ".join(f'"{n}"' for n in names)
     rows = (
         duckdb.connect()
         .execute(
-            f"select season_start_year, player_id, {columns} from '{rapm / 'descriptive.parquet'}'"
+            f"select season_start_year, player_id, {columns} "
+            f"from read_parquet({_quote(str(build / 'descriptive.parquet'))})"
         )
         .fetchall()
     )
@@ -298,6 +329,52 @@ def load_ours(rapm: Path) -> dict[str, dict[Key, float]]:
             if value is not None and np.isfinite(value):
                 out[name][key] = float(value)
     return out
+
+
+def zero_prior_ratings(
+    rows: rapm.Rows, seasons: Iterable[int], lambdas: dict[str, dict[str, float]], half_life: float
+) -> dict[str, dict[Key, float]]:
+    """End-of-season zero-prior ridge ratings (variant A targets). `classic` fits the
+    season's rows and `2026` the decay window ending with the season; both are centered on
+    the season's own possessions, like #317's descriptive ratings."""
+    design = rows.design
+    ids = np.asarray(design.player_ids, dtype=np.int64)
+    zero = np.zeros(design.size)
+    out: dict[str, dict[Key, float]] = {f"{c}_{s}": {} for c in ZERO for s in SIDES}
+    for season in seasons:
+        own = rapm.season_window(rows, season)
+        if own.size == 0:
+            continue
+        counts = np.asarray(design.on_court[own].sum(axis=0), dtype=np.float64).ravel()
+        w_off, w_def = counts[: design.size], counts[design.size :]
+        played = (w_off + w_def) > 0
+        for config, name in zip(("classic", "2026"), ZERO, strict=True):
+            if config == "classic":
+                index, weights = own, np.ones(own.size)
+            else:
+                index, weights = rapm.decay(rows, rapm._end_ordinal(rows, season), half_life)
+            off_fit = rapm.fit_window(
+                rows, index, weights, "shooter:season", zero, zero, lambdas[config]["shooter"]
+            )
+            def_fit = rapm.fit_window(
+                rows, index, weights, "team:season", zero, zero, lambdas[config]["team"]
+            )
+            o = rapm.centered(off_fit.offense, w_off)
+            d = rapm.centered(def_fit.defense, w_def)
+            for i in np.flatnonzero(played):
+                key = (season, int(ids[i]))
+                out[f"{name}_off"][key] = float(o[i])
+                out[f"{name}_def"][key] = float(d[i])
+                out[f"{name}_total"][key] = float(o[i] + d[i])
+    return out
+
+
+def latest_static(live: Path) -> Path:
+    """The newest dated live capture that holds `/data/` season files."""
+    found = sorted(p for p in live.glob("*/static") if any(p.glob(SEASON_GLOB)))
+    if not found:
+        raise FileNotFoundError(f"no static season captures under {live}")
+    return found[-1]
 
 
 def _block(
@@ -317,20 +394,33 @@ def _block(
     }
 
 
-def run(rapm: Path, external: Path, summary: Path) -> dict[str, Any]:
+def run(
+    build: Path,
+    external: Path,
+    summary: Path,
+    static: Path | None = None,
+    data_root: Path = Path("data"),
+) -> dict[str, Any]:
     if not _committed(FREEZE):
         raise RuntimeError(f"{FREEZE} is not committed; published values stay unread")
-    ours = load_ours(rapm)
+    frozen = json.loads(FREEZE.read_text())
+    ours = load_ours(build)
     our_seasons = sorted({k[0] for k in ours["classic_A_total"]})
-    current, bref = static_rows(external / "live/2026-12-04/static")
+    static_dir = static if static is not None else latest_static(external / "live")
+    current, bref = static_rows(static_dir)
 
     # As-published end-of-season values: one snapshot per season.
     columns = [*LEBRON.values(), *BOX.values(), *LA_RAPM.values()]
     parsed: dict[str, tuple[Published, int]] = {}
     seasons_in: dict[str, set[int]] = {}
     candidates = snapshots(external / "wayback", SEASON_PAGES)
+    tables = {
+        s.path.as_posix(): html_table(s.path.read_text(errors="replace"), "LEBRON")
+        for s in candidates
+    }
+    bref = crosswalk(tables.values(), bref)  # snapshots with both ids cover pre-2013 players
     for snap in candidates:
-        rows = html_table(snap.path.read_text(errors="replace"), "LEBRON")
+        rows = tables[snap.path.as_posix()]
         parsed[snap.path.as_posix()] = snapshot_rows(rows, bref, columns)
         seasons_in[snap.path.as_posix()] = {k[0] for k in parsed[snap.path.as_posix()][0].minutes}
     chosen: dict[int, dict[str, Any]] = {}
@@ -383,6 +473,16 @@ def run(rapm: Path, external: Path, summary: Path) -> dict[str, Any]:
             "by_config": _block(ours, box_values, BOX, ("classic_prior", "2026_prior")),
         }
 
+    # Zero-prior ratings for the LA-RAPM seasons, with the frozen zero-prior λ.
+    digests: dict[str, str] = {}
+    zero = zero_prior_ratings(
+        rapm.load_rows(data_root, digests),
+        LA_RAPM_SEASONS,
+        frozen["selection"]["zero_prior_lambdas"],
+        float(frozen["selection"]["half_life_days"]),
+    )
+    ours.update(zero)
+
     out = {
         "version": VERSION,
         "source": "BBall Index LEBRON captures (#322): per-season /data/ files and Internet "
@@ -391,8 +491,9 @@ def run(rapm: Path, external: Path, summary: Path) -> dict[str, Any]:
         "is not evidence of accuracy. Defense is positive-is-good on both sides.",
         "min_minutes": MIN_MINUTES,
         "our_seasons": our_seasons,
+        "bref_crosswalk_size": len(bref),
         "current": {
-            "snapshot": "live/2026-12-04/static (Last-Modified 2026-12)",
+            "snapshot": f"{static_dir.parent.name}/static",
             "by_config": _block(ours, current, LEBRON, OURS[:2]),
         },
         "as_published": {
@@ -408,6 +509,8 @@ def run(rapm: Path, external: Path, summary: Path) -> dict[str, Any]:
                 "box_prior_page": box_page,
             },
             "la_rapm_vs_317": _block(ours, as_published, LA_RAPM, OURS[:2]),
+            # Like-for-like: LA-RAPM has no box prior, so compare zero-prior ridges too.
+            "la_rapm_vs_zero_prior": _block(ours, as_published, LA_RAPM, ZERO),
             # Context: how published LA-RAPM relates to published LEBRON itself.
             "la_rapm_vs_published_lebron": {
                 side: compare(
@@ -428,10 +531,14 @@ def main() -> None:
     parser.add_argument("--rapm", type=Path, default=RAPM_BUILD)
     parser.add_argument("--external", type=Path, default=EXTERNAL)
     parser.add_argument(
+        "--static", type=Path, help="a live/<date>/static capture (default: the newest)"
+    )
+    parser.add_argument("--data-root", type=Path, default=Path("data"))
+    parser.add_argument(
         "--summary", type=Path, default=Path("docs/research/lebron-agreement-v1.json")
     )
     args = parser.parse_args()
-    out = run(args.rapm, args.external, args.summary)
+    out = run(args.rapm, args.external, args.summary, args.static, args.data_root)
 
     def r(block: dict[str, Any] | None) -> object:
         return None if block is None else block["pooled"]["pearson"]
@@ -447,8 +554,9 @@ def main() -> None:
         comps["box_lebron_vs_316_prior"]["box_prior_page"].get("by_config", {}).items()
     ):
         print("box (page)", config, {s: r(v) for s, v in sides.items()})
-    for config, sides in comps["la_rapm_vs_317"].items():
-        print("la-rapm", config, {s: r(v) for s, v in sides.items()})
+    for key in ("la_rapm_vs_317", "la_rapm_vs_zero_prior"):
+        for config, sides in comps[key].items():
+            print(key, config, {s: r(v) for s, v in sides.items()})
     print(json.dumps(out["as_published"]["snapshots"], indent=0))
 
 
