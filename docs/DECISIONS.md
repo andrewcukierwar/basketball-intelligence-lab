@@ -862,3 +862,29 @@ V2 remains the event source of record.
   - **Expected LEBRON is out of scope** for M10, as are the age-curve forecasting tools.
 - **Unchanged:** ADR-0001, ADR-0051, the project plan's rules 1–8 (now applied to LEBRON outputs as well as EPM), zero temporal leakage, and all frozen baselines.
 - **Links:** [#46](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/46), [#313](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/313), [#315](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/315), [#318](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/318), [specification](research/lebron-methodology.md), ADR-0001, ADR-0051
+
+## ADR-0053 — LEBRON v2 reference: fixed α, recent level and model-row p̂
+
+- **Date:** 2026-12-05.
+- **Status:** Accepted. #392 records the maintainer's authorization to consolidate and freeze a v2 reference.
+- **Evidence class:** Experimental. Every selection was made on development folds (before 2023-07-01). The outer results are in [lebron-validation-v2.md](research/lebron-validation-v2.md).
+- **Decisions:**
+  - **v2 replaces v1 as the LEBRON reference entering M11.** Both configurations (`lebron-classic`, `lebron-2026`) use:
+    - a fixed ridge α, independent of the window's size, selected as 3,000 for both
+    - a recent possession level: `recent:30` for `classic`, `recent:90` for `2026`
+    - variant A's offense target from model-row p̂ (`lebron-luck-v4`)
+
+    Build `lebron-rapm-v3`, freeze record `docs/research/lebron-freeze-v2.json`. S8's α = λ·n/2 is kept only for v1 comparison arms and v1's next-season label.
+  - **Promotion rule.** A change enters the reference only if it beats the current reference on development folds, with game-clustered 95% intervals below 0. v2's gate required that for `classic` overall and in days 0–14, and for `2026` overall, on all development folds and on the held-out 2020–23 seasons. It passed. Under the same rule the smoothed box-prior candidate was not promoted; `lebron-box-prior-v3` stays.
+  - **Excluded:**
+    - dropping `pts` from the box-prior offense ridge
+    - weights normalized to sum 1
+    - team-level opponent-shooting X
+    - a scaled boxPIPM for `classic` (#382, #384)
+  - **Provenance.** The v1 records stay unchanged. v1 code runs at `96a711e`, and the retired #381, #382 and #384 study modules at `c4cdc94`.
+  - This amends ADR-0052's two-configuration scope only in method version. The rules on published LEBRON values are unchanged: the v2 agreement diagnostic ran after the v2 freeze.
+- **Known costs:**
+  - `2026` is worse in the first two weeks (Gold +2.6).
+  - `2026` next-season weighted RMSE is higher (+0.07).
+  - `classic` year-to-year stability is lower (−0.07).
+- **Links:** [#392](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/392), [#381](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/381), [#382](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/382), [#384](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/384), [#376](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/376), ADR-0052
