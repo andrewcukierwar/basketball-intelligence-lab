@@ -238,3 +238,72 @@ def test_opening_day_is_centered_and_same_day_games_are_isolated() -> None:
 def test_harden_is_one_hot_at_the_first_maximum() -> None:
     np.testing.assert_array_equal(bp.harden(np.array([0.2, 0.5, 0.3])), [0.0, 1.0, 0.0])
     np.testing.assert_array_equal(bp.harden(np.array([0.4, 0.4, 0.2])), [1.0, 0.0, 0.0])
+
+
+def test_ridge_with_penalty_and_uneven_weights_matches_closed_form() -> None:
+    rng = np.random.default_rng(1)
+    x = rng.normal(size=(120, len(bp.INPUTS)))
+    cols = [bp.INPUTS.index(c) for c in bp.SIDE_INPUTS["off"]]
+    y = 1.0 + x[:, cols] @ rng.normal(size=len(cols)) + rng.normal(size=120)
+    w = rng.uniform(0.2, 5.0, size=120)
+    model = bp.fit_ridge("off", x, y, w, alpha=25.0)
+    # Independent closed form: weights normalized to mean 1, standardized inputs,
+    # unpenalized intercept.
+    wn = w / w.mean()
+    mean = wn @ x[:, cols] / wn.sum()
+    sd = np.sqrt(wn @ (x[:, cols] - mean) ** 2 / wn.sum())
+    z = (x[:, cols] - mean) / sd
+    ybar = float(wn @ y / wn.sum())
+    beta = np.linalg.solve(
+        z.T @ (wn[:, None] * z) + 25.0 * np.eye(len(cols)), z.T @ (wn * (y - ybar))
+    )
+    np.testing.assert_allclose(model.beta, beta, rtol=1e-10)
+    assert model.intercept == pytest.approx(ybar)
+    # Rescaling every weight leaves the fit unchanged; a larger penalty shrinks it.
+    np.testing.assert_allclose(bp.fit_ridge("off", x, y, 7.0 * w, 25.0).beta, beta, rtol=1e-10)
+    assert np.linalg.norm(bp.fit_ridge("off", x, y, w, 250.0).beta) < np.linalg.norm(beta)
+
+
+def _state(poss: list[float]) -> bp.State:
+    rng = np.random.default_rng(2)
+    n = len(poss)
+    den = rng.uniform(50, 200, size=(n, J))
+    den[np.asarray(poss) <= 0] = 0.0
+    member = {cfg: np.tile(np.eye(K)[0], (n, 1)) for cfg in bp.CONFIGS}
+    return bp.State(
+        num=den * rng.uniform(0.2, 0.6, size=(n, J)),
+        den=den,
+        poss=np.asarray(poss),
+        gs=np.full(n, 0.5),
+        per36=1.0,
+        member=member,
+        mu={cfg: np.full((K, J), 0.4) for cfg in bp.CONFIGS},
+        league_mu=np.full(J, 0.4),
+        x={cfg: np.tile(bp.S7_X, (K, 1)) for cfg in bp.CONFIGS},
+        team_minutes=np.ones((n, 1)),
+        team_rating=np.zeros((1, 2)),
+    )
+
+
+def test_evaluate_uses_fitted_models_and_padding_iv_leaves_unplayed_players_blank() -> None:
+    state = _state([100.0, 300.0, 0.0])
+    rng = np.random.default_rng(3)
+    x = rng.normal(size=(50, len(bp.INPUTS)))
+    models = {
+        var: {side: bp.fit_ridge(side, x, rng.normal(size=50), np.ones(50), 1.0)
+              for side in ("off", "def")}
+        for var in bp.VARIANTS
+    }  # fmt: skip
+    cols, feats = bp.evaluate(state, models)
+    for var in bp.VARIANTS:
+        raw = models[var]["off"].predict(feats[("2026", var)])
+        np.testing.assert_array_equal(cols[f"2026_{var}_off_raw"], raw)
+        centered = cols[f"2026_{var}_off"]
+        ok = np.isfinite(centered) & (state.poss > 0)
+        assert float((centered[ok] * state.poss[ok]).sum()) == pytest.approx(0.0, abs=1e-9)
+    # (iv) uses the player's own rates only: none at all for a player with no possessions.
+    assert np.isnan(cols["classic_iv_off"][2]) and np.isnan(cols["2026_iv_def"][2])
+    assert np.isfinite(cols["classic_ii_off"][2])  # padding fills the same player in (ii)
+    # Without models, 2026 is blank and classic still evaluates.
+    blank, _ = bp.evaluate(state, None)
+    assert np.isnan(blank["2026_ii_off"]).all() and np.isfinite(blank["classic_ii_off"]).all()
