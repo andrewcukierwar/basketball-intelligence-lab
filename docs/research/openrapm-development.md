@@ -2,6 +2,8 @@
 
 This run delivers the [M10d methodology](openrapm-methodology.md), an availability audit of the pinned archive, a pre-2023 retrospective box-prior build, and direct synthetic parity on the pinned source. The strict historical benchmark remains gated on eligible source revisions.
 
+The following receipt audit records archive capture timing. The maintainer subsequently authorized historical played-date replay on the same pins for the M10d benchmark. [Played-date contract](openrapm-methodology.md#clock-contracts)
+
 ## Historical availability
 
 The audit joined each admitted model row to its exact game revision. It required both the model stream and game receipt, then tested their later timestamp against the evaluation boundary in NBA Eastern time. It read identifiers and availability metadata only. The earlier registered archives are counted before the later control-conflict exclusions, so these counts are upper bounds. [Machine-readable receipt](openrapm-coverage.json)

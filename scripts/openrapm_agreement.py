@@ -1,0 +1,80 @@
+"""Post-freeze aggregate agreement with a locally held OpenRAPM ratings file."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+from bil.data.pilot_sources import sha256_file
+from bil.models.openrapm.validation import FREEZE, _alignment, _ratings, require_freeze
+
+
+def compare(artifact: Path, published: Path) -> dict[str, Any]:
+    rows = json.loads(published.read_text())["rows"]
+    seasons = {}
+    clocks = {}
+    for folder in sorted((artifact / "descriptive").iterdir()):
+        if not (folder / "manifest.json").is_file():
+            continue
+        year = int(folder.name)
+        ratings = _ratings(artifact, "descriptive", year).set_index("player_id")
+        other = {
+            int(row["id"]): float(row["t"])
+            for row in rows
+            if int(row["s"]) == year + 1 and row["id"] is not None and row["t"] is not None
+        }
+        ours = ratings.loc[ratings.index.intersection(other), "openrapm_total"]
+        if not ours.empty:
+            published_total = ours.copy()
+            published_total[:] = ours.index.map(other).to_numpy(float)
+            top = min(20, len(ours))
+            seasons[str(year + 1)] = {
+                **_alignment(ours.to_numpy(float), published_total.to_numpy(float)),
+                "top_20_overlap": len(
+                    set(ours.nlargest(top).index) & set(published_total.nlargest(top).index)
+                ),
+                "top_k": top,
+                "descriptive_players": len(ratings),
+                "published_players": len(other),
+            }
+
+        if (artifact / "asof" / folder.name / "manifest.json").is_file():
+            daily = _ratings(artifact, "asof", year)
+            last = daily.loc[daily.cutoff == daily.cutoff.max()].set_index("player_id")
+            match = last.join(ratings, lsuffix="_asof", rsuffix="_desc", how="inner")
+            clocks[str(year + 1)] = {
+                "asof_cutoff": str(last.cutoff.iloc[0]),
+                **_alignment(
+                    match.openrapm_total_asof.to_numpy(), match.openrapm_total_desc.to_numpy()
+                ),
+            }
+    if not seasons:
+        raise ValueError("No overlapping descriptive seasons and player IDs")
+    return {
+        "attribution": "OpenRAPM by Nathan Walker",
+        "website": "https://openrapm.com",
+        "comparison_scope": "season aggregates over matching NBA player IDs",
+        "freeze_sha256": sha256_file(FREEZE),
+        "published_file_sha256": sha256_file(published),
+        "seasons": seasons,
+        "descriptive_vs_final_game_day": clocks,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--artifact", type=Path, required=True)
+    parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--upstream", type=Path, required=True)
+    parser.add_argument("--published", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    require_freeze(args.cache, args.upstream)
+    result = compare(args.artifact, args.published)
+    args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
+
+
+if __name__ == "__main__":
+    main()
