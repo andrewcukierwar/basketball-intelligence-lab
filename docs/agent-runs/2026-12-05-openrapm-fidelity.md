@@ -1,0 +1,13 @@
+# OpenRAPM fidelity replay
+
+Worktree branch `codex/openrapm-fidelity` covers #377–#380. The original v1 freeze and published evidence remain at the original paths. The v2 freeze follows the Days 1–14 development check and precedes the outer fits.
+
+The production event bridge recovered 13,213 of 13,213 missing Gold 2023–24 stable three-point distances and 14,139 of 14,139 in Gold 2024–25. The same omission affected 12,659 of 79,173 attempts in the 2022–23 development season. All 12,659 were recovered. Every replacement is a unique pinned game/event join with matching shooter, team, shot class and result.
+
+The development job uses `data/processed/openrapm/fidelity-cache` and logs to `data/processed/openrapm/fidelity-run/development-stages.log`. Completed training, warm-up and donor artifacts are reusable within this v2 run. The focused suite passed 25 tests with the optional OpenRAPM dependencies. The independent code review confirmed the chronology and archive recovery. It identified the need to measure later prediction effects separately from the exact post-Day-45 rating check for observed players. The validation computes both checks.
+
+The paired development policy passed the frozen gate. Full OpenRAPM possession MSE fell by 6.216 in 2021–22 and 11.228 in 2022–23 over calendar Days 1–14. From day 45 onward the observed ratings and scoring levels matched exactly in both seasons. The remaining prediction change from carries lowered late MSE by 0.180 and 0.033, respectively. The paired development receipt and the freeze are tracked under `docs/research/`. Commit `61128d3` froze the policy before outer fitting. Gold and Silver matched possession MSE fell by 1.18 and 1.19 from v1. Gold margin RMSE improved to 14.080, and Silver increased to 14.529. Box Adj remained inconclusive in both cohorts. The defensive box scale moved toward upstream in every outer year and remained above the reported range.
+
+The local `data/processed/openrapm/v2` package contains 705,022 rows across 29 verified partitions. Package checks confirmed exact opening carry, strict chronology, finite ratings, and a maximum team-credit residual of 1.68e-08. The [v2 report](../research/openrapm-validation-v2.md) links the matched scores and agreement results for 19 descriptive seasons. The original v1 freeze and package remain at their original paths.
+
+Logs and resumable stages are in `data/processed/openrapm/fidelity-run`. The matched benchmark reused the exact v1 export after checking the published source checksum and all matching benchmark pins. PR [#386](https://github.com/andrewcukierwar/basketball-intelligence-lab/pull/386) is the integration record.

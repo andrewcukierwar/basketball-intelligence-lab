@@ -1,8 +1,8 @@
 # M10d OpenRAPM played-date validation
 
-Full OpenRAPM scored 418,479 matched regular-season possessions and 2,455 games in 2023–25 gold, and 210,318 possessions and 1,225 games in 2025–26 silver. Gold was previously inspected. Silver was development-exposed. [Machine-readable results](openrapm-validation-results.json)
+Full OpenRAPM scored 418,479 matched regular-season possessions from 2,423 games in 2023–25 gold, and 210,318 possessions from 1,221 games in 2025–26 silver. The separate game-margin samples had 2,455 Gold and 1,225 Silver games. Gold was previously inspected. Silver was development-exposed. [Machine-readable results](openrapm-validation-results.json)
 
-Shrinkage lowered possession MSE in both cohorts, with both paired intervals below zero. Box Adj’s incremental effect was inconclusive in both cohorts. The full pipeline improved on prior-informed RAPM in silver, while the gold interval included zero. Full OpenRAPM had higher possession MSE than frozen EI daily and DARKO daily in both cohorts.
+Shrinkage lowered possession MSE in both cohorts, with both paired intervals below zero. Box Adj’s incremental effect was inconclusive in both cohorts. The full pipeline improved on prior-informed RAPM in silver, while the gold interval included zero. Full OpenRAPM had higher possession MSE than frozen EI daily and DARKO daily in both cohorts. The DARKO and EI predictions include pre-possession context terms. OpenRAPM uses its scoring level and lineup ratings. [Shared context evaluation](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/376)
 
 ## Possession prediction
 
@@ -44,6 +44,8 @@ Margins use projected minutes and the frozen pace. The result file includes game
 | Frozen EI daily | 14.091 | 0.6082 | 14.759 | 0.6114 |
 | Team daily | 14.091 | 0.6097 | 14.544 | 0.5948 |
 | Home court | 15.735 | 0.6897 | 16.430 | 0.6873 |
+
+In Silver, OpenRAPM lowered margin RMSE by 0.236 against DARKO daily (game-clustered 95% CI −0.410 to −0.070) and 0.267 against frozen EI daily (−0.460 to −0.080). Both week-clustered RMSE intervals include zero. Win log loss fell by 0.0149 and 0.0191, respectively, with both game- and week-clustered intervals below zero.
 
 ## Secondary diagnostics
 

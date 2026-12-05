@@ -15,12 +15,32 @@ import duckdb
 import numpy as np
 
 from bil.models.lebron.luck import _artifact, _verified_tables, classify_v2, classify_v3
+from bil.models.lebron.roles import _csv_rows
 
 DISTANCE = re.compile(r"\b(\d+)\s*['’]")
 RIM = re.compile(r"layup|dunk|tip (?:shot|in)|alley oop", re.IGNORECASE)
 KEY = ["game_id", "stream_revision", "possession_seq"]
 SHOTS = ("fg2", "fg3", "ft", "ft_flagrant", "ft_technical")
 ZONES = ("rim", "short_mid", "long_mid", "zone_three", "long_three")
+
+
+# Exact V2 event-ID pairs audited on regular season and playoff attempts.
+SHOT_DETAIL_PINS = {
+    2022: (
+        "62533f4e444ef0fc3354cdf6bbc04e249eb14ba9f444e6cd247c3e95d235e46d",
+        "9e3137fd28b590d8c7a446c286500fc01d786e483b51fcc85f461d5a89cdbe37",
+    ),
+    2023: (
+        "303e71f967c199568b345cd73a75e595f1f99532cca3e6ce59afb286b63f840d",
+        "36d6a1794c2003ae7ca4a27978956fd0385aa2619d4e35f2b32637554191fdb4",
+    ),
+    2024: (
+        "950100f9c84fe750ae2ac8eaeb82d24cdfb9f60a9ed04ceaa66f64789d7c216e",
+        "2a972625db433504486d837c38c917146da269939e6d984b8024f148d3d79507",
+    ),
+}
+# Unaffected seasons retain the original event cache schema and content.
+BASE_EVENT_REVISION = "2dadf5f96b12"
 
 
 def _events(path: Path) -> Iterator[tuple[str, str, str, float | None]]:
@@ -102,6 +122,74 @@ ORDER BY a.game_id,a.stream_revision,a.seq
 """
 
 
+DISTANCE_SQL = """
+WITH unique_detail AS (
+    SELECT * FROM detail QUALIFY count(*) OVER (PARTITION BY game_id, source_event_id)=1
+)
+SELECT a.*, CASE WHEN a.cls='fg3' AND a.distance IS NULL THEN d.detail_distance END recovered
+FROM owned a
+JOIN events e USING (game_id,stream_revision,seq)
+LEFT JOIN unique_detail d
+  ON e.game_id=d.game_id AND e.source_event_id=d.source_event_id
+ AND a.shooter=d.shooter AND a.team_id=d.detail_team AND a.made=d.detail_made
+WHERE a.cls='fg3' AND a.distance IS NULL AND d.detail_distance IS NOT NULL
+"""
+
+
+def _recover_distance(db: Any, attempts: Any, source: Any, data: Path, pd: Any) -> dict[str, Any]:
+    if source.year not in SHOT_DETAIL_PINS:
+        return {}
+    pins = [
+        f"shotdetail_{phase}{source.year}.tar.xz@{digest}"
+        for phase, digest in zip(("", "po_"), SHOT_DETAIL_PINS[source.year], strict=True)
+    ]
+    records = []
+    for pin in pins:
+        for row in _csv_rows(_artifact(data / "raw", source.label, pin)):
+            if row["SHOT_TYPE"].startswith("3") and row["SHOT_DISTANCE"]:
+                distance = float(row["SHOT_DISTANCE"])
+                if np.isfinite(distance) and distance >= 0:
+                    records.append(
+                        (
+                            row["GAME_ID"].zfill(10),
+                            str(int(row["GAME_EVENT_ID"])),
+                            int(row["PLAYER_ID"]),
+                            row["TEAM_ID"],
+                            row["SHOT_MADE_FLAG"] == "1",
+                            distance,
+                        )
+                    )
+    db.register(
+        "detail",
+        pd.DataFrame(
+            records,
+            columns=[
+                "game_id",
+                "source_event_id",
+                "shooter",
+                "detail_team",
+                "detail_made",
+                "detail_distance",
+            ],
+        ),
+    )
+    db.register("owned", attempts)
+    hits = db.sql(DISTANCE_SQL).df().set_index(["game_id", "stream_revision", "seq"])
+    joined = hits.recovered.reindex(
+        pd.MultiIndex.from_frame(attempts[["game_id", "stream_revision", "seq"]])
+    )
+    before = (attempts.cls == "fg3") & attempts.stable & attempts.distance.isna()
+    attempts["distance"] = attempts.distance.fillna(
+        pd.Series(joined.to_numpy(), index=attempts.index)
+    )
+    return {
+        "shot_detail_artifacts": pins,
+        "stable_fg3_distance_missing_before": int(before.sum()),
+        "stable_fg3_distance_recovered": int((before & attempts.distance.notna()).sum()),
+        "stable_fg3_distance_unresolved": int((before & attempts.distance.isna()).sum()),
+    }
+
+
 def event_inputs(source: Any, data: Path, pd: Any) -> tuple[Any, dict[str, Any]]:
     tables = _verified_tables(source, data / "processed")
     names = {
@@ -143,6 +231,7 @@ def event_inputs(source: Any, data: Path, pd: Any) -> tuple[Any, dict[str, Any]]
             "stable_events": {
                 name: int(n) for name, n in attempts[attempts.stable].groupby("cls").size().items()
             },
+            **_recover_distance(db, attempts, source, data, pd),
             "distance_known": int(attempts.distance.notna().sum()),
         }
         return attempts, receipt
