@@ -1,7 +1,7 @@
 {
  "version": "lebron-classic-scaled-issue-384-v1",
  "provenance": "Development only (rows before 2023-07-01); #28 targets of origins closing by 2022-23. Experimental (#384); the documented classic arm is unchanged.",
- "build_manifest_sha256": "33e9a6b31f501e083dc619b8bfb757e6cafb1a41ce172903835b30d660bf44bb",
+ "build_manifest_sha256": "4ef9a2d0fd7dfe8e51fa081e90e4520686b0ee5c69a647be996b2c7bb9532910",
  "seasons": {
   "classic": [
    2005,
@@ -821,6 +821,7 @@
  "inputs_sha256": {
   "data/processed/lebron-box-prior-classic-scaled-v1/asof.parquet": "7eadaa3bd665a764f70538a1c50a8225100ae35ede53e1ee1ce720ddadb7d2e8",
   "data/processed/lebron-box-prior-classic-scaled-v1/descriptive.parquet": "8f85c8af50868924594114df6c76b440d8f6843c9e3e05b5fb42fc80d48d4e21",
+  "data/processed/lebron-box-prior-classic-scaled-v1/manifest.json": "4ef9a2d0fd7dfe8e51fa081e90e4520686b0ee5c69a647be996b2c7bb9532910",
   "data/processed/lebron-box-prior-v3/asof.parquet": "d372acd4a5a8d82d0cf82fb96f26fb63b293d9a33db11d7be005e790a34d29d7",
   "data/processed/lebron-box-prior-v3/asof_mu.parquet": "5a92d0e576b56a86048b61bb6c91a65bb23db606b69c5d0f604b09367712922f",
   "data/processed/lebron-box-prior-v3/descriptive.parquet": "eda279c3da92a01235a1de7884b04cf72379fb5781cbf7ad8e6b078e8ccb4e86",
@@ -843,7 +844,8 @@
   "data/processed/lebron-luck-v3/2022-23.parquet": "3504bae5eaeb4a11b3c88d3a04e53de02d3d36185f6b261bfb1c82376eaf1106",
   "data/processed/lebron-luck-v3/2023-24.parquet": "d934d1bbda29b2c82a19e023b4c4e2fc93af25932d98ceee3d219f880f9c6aec",
   "data/processed/lebron-luck-v3/2024-25.parquet": "703e8a87395dd16dd34ea809d5a09787dd07c4dc76080653a29f222267daab1d",
-  "data/processed/lebron-luck-v3/2025-26.parquet": "787292967402ab1a7734eab0dcaf55019a84a7faa9b556708b43c7eca1b24245"
+  "data/processed/lebron-luck-v3/2025-26.parquet": "787292967402ab1a7734eab0dcaf55019a84a7faa9b556708b43c7eca1b24245",
+  "data/processed/rapm_targets/issue-28-v1/targets.csv": "40cc6c2ce4dd6d869842eb337c5826da48315fc87005d84121bc36af63a37dd6"
  },
- "runtime_seconds": 338.8
+ "runtime_seconds": 204.2
 }

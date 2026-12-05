@@ -1,8 +1,8 @@
 # Scaled boxPIPM prior for `lebron-classic` (#384)
 
-`lebron-classic` uses the documented boxPIPM coefficients (S5) unchanged. Against BIL's independent RAPM targets (#28), the classic prior ranks players almost as well as `lebron-2026`'s ridge (r 0.54–0.60 against 0.59–0.62). But its spread is too wide, so its RMSE is worse than predicting zero (#316). #384 asks how much of `lebron-classic`'s forecast gap to `lebron-2026` comes from this over-dispersion.
+`lebron-classic` uses the documented boxPIPM coefficients (S5) unchanged. Against BIL's independent RAPM targets (#28), the classic prior ranks players almost as well as `lebron-2026`'s ridge (r 0.54–0.60 across padding variants, 0.54–0.58 for (ii), against 0.59–0.62). But its spread is too wide, so its RMSE is worse than predicting zero (#316). #384 asks how much of `lebron-classic`'s forecast gap to `lebron-2026` comes from this over-dispersion.
 
-The code is `bil.models.lebron.classic_scaled`, and the results are in [lebron-classic-scaled-v1.json](lebron-classic-scaled-v1.json).
+The code is `bil.models.lebron.classic_scaled` (build) and `classic_scaled_eval` (comparison), and the results are in [lebron-classic-scaled-v1.json](lebron-classic-scaled-v1.json).
 
 **Evidence class.** **Experimental.** Only development rows are used (before 2023-07-01). The scalars come from #28 targets of origins that close by 2022–23. No LEBRON, boxLEBRON or EPM value is read or fit. The documented classic arm is unchanged (project plan rule 3).
 
@@ -11,11 +11,11 @@ The code is `bil.models.lebron.classic_scaled`, and the results are in [lebron-c
 | Item | Value |
 | --- | --- |
 | Arm `classic_scaled` | The frozen v3 classic prior times (s_off, s_def), per output season *s* and padding variant |
-| Scalars | Possession-weighted least-squares slope through the origin of the #28 targets on the season-matched descriptive classic prior. Each is fit at the latest extended-reference origin closing *s*−1 or earlier, dated exactly as the `lebron-2026` ridge (#316). 2004–05 and 2005–06 have no such origin and keep 1. |
+| Scalars | Possession-weighted least-squares slope through the origin of the #28 targets on the season-matched descriptive classic prior. Each is fit at the latest extended-reference origin closing *s*−1 or earlier, dated exactly as the `lebron-2026` ridge (#316). 2004–05 and 2005–06 have no such origin and keep 1, so the scaled arm equals the unscaled one for most of 2005–06. The scalars are fit on the season-end prior and applied to the as-of prior too. |
 | Fitted values (ii) | s_off 0.54–0.77, s_def 0.19–0.29 across output seasons |
 | Target folds | #316's folds: train at the contiguous origin closing *s*−1, score season *s* (2021–22, 2022–23) |
 | Forecasts | #381's and #382's design: every regular-season development possession scored once, variant A, window level, frozen λ and fixed α = 3,000, game-clustered 95% intervals. No selection. |
-| Seasons | `classic`: 2005–06 to 2022–23 (15 seasons, 2.97 M possessions). The gap to `lebron-2026` is measured on 2014–15 to 2022–23 (1.60 M), each configuration with its own frozen λ. |
+| Seasons | `classic`: 2005–06 to 2022–23 (15 seasons, 2.97 M possessions). The gap to `lebron-2026` is measured on `lebron-2026`'s 8 development seasons, 2014–15 to 2022–23 without 2017–18 (1.60 M), each configuration with its own frozen λ. |
 
 The prior-only arm is uncentered, as in #381. The model arms are the result.
 
@@ -30,7 +30,7 @@ The prior-only arm is uncentered, as in #381. The model arms are the result.
 | 2022–23 | Offense | 2.045 | **1.346** | 1.759 | 0.50 |
 | 2022–23 | Defense | 1.696 | **1.052** | 1.106 | 0.28 |
 
-Scaled, the classic prior beats the zero baseline on both sides. The defensive scalar (about 0.27) is about half the defensive slope in #384's diagnosis, which compared against published boxLEBRON; that comparison was not used here.
+Scaled, the classic prior beats the zero baseline on both sides. Both fold scalars are smaller than the slopes in #384's diagnosis: defense 0.27–0.28 against 0.479 (a little over half), and offense 0.48–0.50 against 0.605. Those slopes came from published boxLEBRON regressed on our prior; that comparison was not used here.
 
 **Possession forecasts** (paired MSE differences; frozen λ, then fixed α):
 
@@ -57,18 +57,20 @@ Every gap row is "worse" for `classic`.
 ## Conclusions
 
 - **Scaling fixes the prior's scale.** On the #28 target folds, the scaled classic prior moves from worse than zero to better than zero on both sides. Possession forecasts improve by 0.9–1.7 points overall and in 2020–23, and by 1.8–3.9 in the first two weeks.
-- **Falsification: the gap to `lebron-2026` mostly remains.** Scaling closes 13% of the overall gap under the frozen λ (7.7 to 6.7) and 24% under the fixed α (4.9 to 3.7). #381's fixed α closes more (7.7 to 4.9), and the two combine to 3.7. Most of `lebron-classic`'s deficit is elsewhere: its season-only window and its early-season fits, where the gap is still 34 points under the frozen λ. Over-dispersion is a real but secondary cause. The arm is not promoted.
-- **Padding.** With the scale removed, (i) is level with (ii) overall and in 2020–23. (ii)'s lead shrinks to the first two weeks: about 1 point against (i) and about 4 points against (iii). Much of (ii)'s advantage for unscaled `classic` came from shrinking an over-dispersed prior, as #384 suspected. The orderings for `classic` and `2026` are now alike: (ii) leads only early in the season (#382).
+- **Falsification: the gap to `lebron-2026` mostly remains.** Scaling closes 13% of the overall gap under the frozen λ (7.7 to 6.7) and 24% under the fixed α (4.9 to 3.7). #381's fixed α closes more (7.7 to 4.9), and the two combine to 3.7. Most of `lebron-classic`'s deficit is elsewhere. Its season-only window and its early-season fits are the likely sources (**Inferred**, not tested here): in the first two weeks the gap is still 34 points under the frozen λ. Over-dispersion is a real but secondary cause. The arm is not promoted.
+- **Padding.**
+  - With the scale removed, (i) is level with (ii) overall and in 2020–23, and (ii) leads it only in the first two weeks (about 1 point). Much of (ii)'s advantage over (i) for unscaled `classic` came from shrinking an over-dispersed prior, as #384 suspected.
+  - (iii) is still worse than (ii) overall (+0.26 [+0.07, +0.45]) and by about 4 points in the first two weeks. For `2026` (#382), (iii) − (ii) is inconclusive overall.
+  - So the (i)-versus-(ii) ordering for `classic` now resembles `2026`'s, but the (iii) ordering does not. The two configurations are scored on different seasons (15 against 8).
 - **Status.** The documented classic arm is unchanged. A maintainer reopening the reference could add a scaled classic prior alongside #381's fixed α. Neither closes the gap to `lebron-2026`.
 - **Not done.** #384 also asks for "matched M11 benchmark metrics". These were not run: every M11 benchmark period from 2023 on is out of sample, and this arm is not frozen.
 
 ## Reproduction
 
 ```sh
-uv run python -m bil.models.lebron.classic_scaled build --out data/processed/lebron-box-prior-classic-scaled-v1
-uv run python -m bil.models.lebron.classic_scaled evaluate --summary docs/research/lebron-classic-scaled-v1.json
+uv run python -m bil.models.lebron.classic_scaled --out data/processed/lebron-box-prior-classic-scaled-v1
+uv run python -m bil.models.lebron.classic_scaled_eval --summary docs/research/lebron-classic-scaled-v1.json
 ```
 
-- The build takes seconds. Its manifest SHA-256 is `33e9a6b31f501e083dc619b8bfb757e6cafb1a41ce172903835b30d660bf44bb`, and the code pins it.
-- The pin lives in the same file as the build, so the manifest's `code_sha256` records the file as it was just before that pin line was filled in.
-- The evaluation takes about 6 minutes.
+- **Build.** Takes seconds. Its manifest SHA-256 is `4ef9a2d0fd7dfe8e51fa081e90e4520686b0ee5c69a647be996b2c7bb9532910`, and `classic_scaled_eval.py` pins it.
+- **Evaluation.** About 3–6 minutes.

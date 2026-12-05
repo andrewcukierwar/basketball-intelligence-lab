@@ -3,7 +3,7 @@
 - **Date:** 2026-12-05
 - **Status:** Awaiting review
 - **Related issues:** #46, #316, #318, #381, #382, #384
-- **Branch / commit / PR:** `claude/issue-384-classic-scaled`, stacked on #382's branch; PR to follow after #388 merges.
+- **Branch / commit / PR:** `claude/issue-384-classic-scaled`; PR to follow.
 
 ## Objective and authorized scope
 
@@ -14,11 +14,13 @@ The last of the new LEBRON issues the maintainer asked to have worked autonomous
 
 ## Work completed
 
-- **`src/bil/models/lebron/classic_scaled.py`:**
-  - The `build` command writes a derived prior: v3's classic columns times per-season (s_off, s_def), dated like the `2026` ridge. The `2026` columns are copied.
-  - The `evaluate` command runs the #316 target folds and #381's forecast design for scaled and unscaled `classic`, plus the gap to `2026`.
+- **`src/bil/models/lebron/classic_scaled.py` and `classic_scaled_eval.py`:**
+  - The build (`classic_scaled`) writes a derived prior: v3's classic columns times per-season (s_off, s_def), dated like the `2026` ridge. The `2026` columns are copied.
+  - The comparison (`classic_scaled_eval`, which pins the build) runs the #316 target folds and #381's forecast design for scaled and unscaled `classic`, plus the gap to `2026`.
 - **`upstream.summarize`:** generalized with contrasts, a base set and arm keys per set. #382's call is unchanged.
-- **`tests/test_lebron_classic_scaled.py` (3 tests):** the slope; dating, with no forward origin and a guard against origins after 2022–23; scaling only the classic columns.
+- **Tests (+5):**
+  - `test_lebron_classic_scaled.py`: the slope and its no-signal error; dating, with no forward origin and guards on origins closing after 2022–23 or dated after 2023-07-01; scaling only the classic columns; each configuration's own frozen λ in the gap.
+  - `test_lebron_upstream.py`: `summarize` with per-set arm keys and the held-out identity check.
 - **Docs:** `docs/research/lebron-classic-scaled.md` and its JSON.
 
 ## Key decisions and discoveries
@@ -34,9 +36,9 @@ The last of the new LEBRON issues the maintainer asked to have worked autonomous
 
 | Check | Actual result |
 | --- | --- |
-| Tests | New tests pass; the full suite runs before the PR |
-| `classic_scaled build` / `evaluate` | Build in seconds; evaluation about 6 minutes; wrote `lebron-classic-scaled-v1.json` |
-| Independent review | Pending |
+| Tests | Full suite: see the PR |
+| Build and comparison | Build in seconds; comparison 3–6 minutes. After the review restructure, a rebuild gave identical outputs and the comparison results were unchanged. |
+| Independent review | Fresh Opus subagent, high effort. One blocker: the build's manifest pin lived in the module that records its own `code_sha256`, so the build could not be reproduced. Fixed by moving the pin and the comparison to `classic_scaled_eval.py`. Non-blocking points taken: padding and attribution wording, scalar comparison, season ranges, origin-date guard, no-signal error, docstring, digests, the as-of disclosure, 2005–06 dilution, tests, explicit errors in place of asserts. |
 
 ## Next actions
 

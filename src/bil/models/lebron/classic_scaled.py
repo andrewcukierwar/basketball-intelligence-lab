@@ -10,29 +10,33 @@ The ``classic_scaled`` arm multiplies the frozen v3 classic prior by two scalars
 season *s*, one per side (s_off, s_def), for padding (ii), (i) and (iii). Each scalar is a
 possession-weighted least-squares slope through the origin of the #28 targets on the
 season-matched descriptive prior. It is fit at the latest extended-reference origin that
-closes *s*−1 or earlier, exactly as the ``lebron-2026`` ridge is dated (#316). Every origin
-closes by 2022–23 and is dated before 2023-07-01. Seasons with no such origin (2004–05 and
-2005–06) keep a multiplier of 1 and are flagged. No LEBRON, boxLEBRON or EPM value is read.
+closes *s*−1 or earlier, exactly as the ``lebron-2026`` ridge is dated (#316). The build
+refuses any origin that closes after 2022–23 or is dated on or after 2023-07-01. Seasons with
+no such origin (2004–05 and 2005–06) keep a multiplier of 1, recorded as origin ``null``.
+No LEBRON, boxLEBRON or EPM value is read.
 
-The build writes a derived prior with the same columns as the v3 build: classic columns
-scaled, ``2026`` columns copied. The development comparison then reuses #381's and #382's
-forecast design (``bil.models.lebron.upstream``).
+The scalars are fit on the season-end (descriptive) prior and applied to both clocks, so
+early as-of priors, whose spread differs, are scaled by the same factor.
+
+The build writes a derived prior holding the keys and the (ii), (i) and (iii) prior columns,
+which are all ``rapm.PriorTable`` reads. Classic columns are scaled; ``2026`` columns are
+copied, re-rounded to 1e-10. Padding (iv), ``asof_mu`` and ``parents.json`` are not carried
+over. The development comparison is ``bil.models.lebron.classic_scaled_eval``, which pins
+this build's manifest.
 
 **Evidence class.** **Experimental.** The documented classic arm is unchanged (project plan
 rule 3).
 
 Usage:
-    python -m bil.models.lebron.classic_scaled build --out data/processed/lebron-box-prior-classic-scaled-v1
-    python -m bil.models.lebron.classic_scaled evaluate --summary docs/research/lebron-classic-scaled-v1.json
+    python -m bil.models.lebron.classic_scaled --out data/processed/lebron-box-prior-classic-scaled-v1
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import math
-import time
 from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -40,26 +44,26 @@ import duckdb
 import numpy as np
 from numpy.typing import NDArray
 
-from bil.models.lebron import box_prior, penalty, rapm, roles, upstream
+from bil.models.lebron import box_prior, rapm, roles
 from bil.models.lebron.luck import _quote, _sha256, _verify
-from bil.models.lebron.validation import load_keyed_rows
 
 FloatArray = NDArray[np.float64]
 
-VERSION = "lebron-classic-scaled-issue-384-v1"
 CONTRACT = "lebron-box-prior-classic-scaled-issue-384-v1"
 BUILD = Path("data/processed/lebron-box-prior-classic-scaled-v1")
-BUILD_MANIFEST_SHA256 = "33e9a6b31f501e083dc619b8bfb757e6cafb1a41ce172903835b30d660bf44bb"
 VARIANTS = ("ii", "i", "iii")
 SIDES = ("off", "def")
 LAST_TARGET_SEASON = 2022  # every #28 origin must close by 2022-23
+DEV_END = rapm.DEV_END  # and be dated before 2023-07-01
 
 
 def slope(x: FloatArray, y: FloatArray, w: FloatArray) -> float:
-    """Weighted least-squares slope through the origin."""
+    """Weighted least-squares slope through the origin; an error when there is no signal."""
     ok = np.isfinite(x) & np.isfinite(y) & (w > 0)
     den = float((w[ok] * x[ok] ** 2).sum())
-    return float((w[ok] * x[ok] * y[ok]).sum()) / den if den > 0 else 1.0
+    if den <= 0:
+        raise ValueError("no weighted prior variation to fit a scalar on")
+    return float((w[ok] * x[ok] * y[ok]).sum()) / den
 
 
 def _desc_lookup(desc: Mapping[str, NDArray[Any]], column: str) -> dict[tuple[int, int], float]:
@@ -78,6 +82,8 @@ def fit_scalars(
     """Per output season: the origin used and (s_off, s_def) per padding variant."""
     if max(closes.values()) > LAST_TARGET_SEASON:
         raise ValueError("a #28 origin closes after 2022-23")
+    if any(date.fromisoformat(o.split("@")[1]) >= DEV_END for o in closes):
+        raise ValueError("a #28 origin is dated on or after 2023-07-01")
     lookups = {
         (v, side): _desc_lookup(desc, f"classic_{v}_{side}") for v in VARIANTS for side in SIDES
     }
@@ -184,166 +190,12 @@ def build(data_root: Path, out: Path) -> dict[str, Any]:
     return result
 
 
-def target_folds(data_root: Path) -> dict[str, Any]:
-    """#316's development folds (2021-22, 2022-23) for the classic prior: weighted RMSE and r
-    against the season's contiguous #28 targets, unscaled, scaled (scalar fit at the origin
-    closing the previous season) and zero."""
-    source = data_root.parent / rapm.BOX_BUILD
-    _verify(source / "manifest.json", rapm.BOX_MANIFEST_SHA256)
-    targets, closes = box_prior.load_targets(data_root.parent / box_prior.TARGETS, {})
-    desc = (
-        duckdb.connect()
-        .execute(
-            "SELECT season_start_year, player_id, "
-            + ", ".join(f'"classic_{v}_{s}"' for v in VARIANTS for s in SIDES)
-            + f" FROM read_parquet({_quote(str(source / 'descriptive.parquet'))})"
-        )
-        .fetchnumpy()
-    )
-    out: dict[str, Any] = {}
-    for season in box_prior.DEV_FOLDS:
-        train = box_prior._origin(closes, "contiguous", season - 1)
-        valid = box_prior._origin(closes, "contiguous", season)
-        assert train and valid and closes[valid] == season
-        fold: dict[str, Any] = {}
-        for v in VARIANTS:
-            entry: dict[str, Any] = {}
-            for side_i, side in enumerate(SIDES):
-                look = _desc_lookup(desc, f"classic_{v}_{side}")
-                tk = [k for k in targets[train] if k in look]
-                s = slope(
-                    np.array([look[k] for k in tk]),
-                    np.array([targets[train][k][side_i] for k in tk]),
-                    np.array([targets[train][k][2 + side_i] for k in tk]),
-                )
-                vk = [k for k in targets[valid] if k[0] == season and k in look]
-                x = np.array([look[k] for k in vk])
-                y = np.array([targets[valid][k][side_i] for k in vk])
-                w = np.array([targets[valid][k][2 + side_i] for k in vk])
-
-                def rmse(pred: FloatArray, y: FloatArray = y, w: FloatArray = w) -> float:
-                    return round(math.sqrt(float((w * (y - pred) ** 2).sum() / w.sum())), 4)
-
-                entry[side] = {
-                    "scalar": round(s, 4),
-                    "rmse_unscaled": rmse(x),
-                    "rmse_scaled": rmse(s * x),
-                    "rmse_zero": rmse(0 * x),
-                    "r": round(float(np.corrcoef(x, y)[0, 1]), 4),
-                    "rows": len(vk),
-                }
-            fold[v] = entry
-        out[roles._label(season)] = fold
-    return out
-
-
-PRIOR_SETS = {
-    "classic_v3_ii": (rapm.BOX_BUILD, rapm.BOX_MANIFEST_SHA256, "ii"),
-    "classic_v3_i": (rapm.BOX_BUILD, rapm.BOX_MANIFEST_SHA256, "i"),
-    "classic_v3_iii": (rapm.BOX_BUILD, rapm.BOX_MANIFEST_SHA256, "iii"),
-    "scaled_ii": (BUILD, BUILD_MANIFEST_SHA256, "ii"),
-    "scaled_i": (BUILD, BUILD_MANIFEST_SHA256, "i"),
-    "scaled_iii": (BUILD, BUILD_MANIFEST_SHA256, "iii"),
-}
-CONTRASTS = (
-    ("scaled_ii", "classic_v3_ii"),
-    ("scaled_i", "scaled_ii"),
-    ("scaled_iii", "scaled_ii"),
-    ("classic_v3_i", "classic_v3_ii"),
-    ("classic_v3_iii", "classic_v3_ii"),
-)
-GAP_CONTRASTS = (("classic_v3_ii", "2026_v3_ii"), ("scaled_ii", "2026_v3_ii"))
-
-
-def evaluate(data_root: Path, summary: Path) -> dict[str, Any]:
-    started = time.perf_counter()
-    digests: dict[str, str] = {}
-    keyed = load_keyed_rows(data_root, digests)
-    rows = keyed.rows
-    seasons = upstream.SEASONS
-    for config in rapm.CONFIGS:
-        last = max(seasons[config])
-        if int(np.max(rows.day[rows.season == last])) >= rapm.DEV_END.toordinal():
-            raise RuntimeError("development seasons reach past the development cutoff")
-    season_of = {str(g): int(s) for g, s in zip(keyed.game_id, rows.season, strict=True)}
-
-    def score(config: str, table: rapm.PriorTable, which: Sequence[int]) -> penalty.Scored:
-        t0 = time.perf_counter()
-        out = penalty.forecast(
-            rows,
-            keyed.game_id,
-            keyed.playoff,
-            table,
-            config,
-            which,
-            rapm.PROVISIONAL_HALF_LIFE,
-            levels=("window",),
-            log=False,
-            fixed_alphas=(upstream.FIXED_ALPHA,),
-            scaled_lambdas=(penalty.FROZEN[config],),
-        )
-        print(f"{config}: {time.perf_counter() - t0:.0f}s", flush=True)
-        return out
-
-    scored = {
-        name: score("classic", rapm.PriorTable(data_root, digests, *spec), seasons["classic"])
-        for name, spec in PRIOR_SETS.items()
-    }
-    classic = upstream.summarize(scored, "classic", season_of, CONTRASTS, base="classic_v3_ii")
-    # The gap to lebron-2026 on the seasons both configurations score.
-    common = seasons["2026"]
-    gap_scored = {
-        "2026_v3_ii": score("2026", rapm.PriorTable(data_root, digests), common),
-        **{
-            name: score("classic", rapm.PriorTable(data_root, digests, *PRIOR_SETS[name]), common)
-            for name in ("classic_v3_ii", "scaled_ii")
-        },
-    }
-    gap = upstream.summarize(
-        gap_scored, "2026", season_of, GAP_CONTRASTS, base="2026_v3_ii", arms_of=_gap_arms
-    )
-    out = {
-        "version": VERSION,
-        "provenance": "Development only (rows before 2023-07-01); #28 targets of origins closing "
-        "by 2022-23. Experimental (#384); the documented classic arm is unchanged.",
-        "build_manifest_sha256": BUILD_MANIFEST_SHA256,
-        "seasons": {"classic": list(seasons["classic"]), "gap": list(common)},
-        "target_folds": target_folds(data_root),
-        "classic": classic,
-        "gap_to_2026": gap,
-        "inputs_sha256": dict(sorted(digests.items())),
-        "runtime_seconds": round(time.perf_counter() - started, 1),
-    }
-    summary.write_text(json.dumps(out, indent=1, allow_nan=False) + "\n")
-    return out
-
-
-def _gap_arms(name: str) -> dict[str, str]:
-    """Each set's own frozen λ: classic sets use classic's, the 2026 set uses 2026's."""
-    config = "2026" if name.startswith("2026") else "classic"
-    return {
-        "frozen": f"scaled:{penalty.FROZEN[config]:g}|window",
-        "fixed": f"fixed:{upstream.FIXED_ALPHA:g}|window",
-        "prior": "prior|window",
-    }
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    sub = parser.add_subparsers(dest="command", required=True)
-    b = sub.add_parser("build")
-    b.add_argument("--data-root", type=Path, default=Path("data"))
-    b.add_argument("--out", type=Path, default=BUILD)
-    e = sub.add_parser("evaluate")
-    e.add_argument("--data-root", type=Path, default=Path("data"))
-    e.add_argument(
-        "--summary", type=Path, default=Path("docs/research/lebron-classic-scaled-v1.json")
-    )
+    parser.add_argument("--data-root", type=Path, default=Path("data"))
+    parser.add_argument("--out", type=Path, default=BUILD)
     args = parser.parse_args()
-    if args.command == "build":
-        build(args.data_root, args.out)
-    else:
-        evaluate(args.data_root, args.summary)
+    build(args.data_root, args.out)
 
 
 if __name__ == "__main__":
