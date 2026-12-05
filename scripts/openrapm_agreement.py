@@ -13,10 +13,15 @@ from bil.data.pilot_sources import sha256_file
 from bil.models.openrapm.validation import FREEZE, _alignment, _ratings, require_freeze
 
 
+def _defense_slice(ours: Any, published: dict[int, float]) -> dict[str, Any]:
+    return _alignment(ours.to_numpy(float), ours.index.map(published).to_numpy(float))
+
+
 def compare(artifact: Path, published: Path) -> dict[str, Any]:
     rows = json.loads(published.read_text())["rows"]
     seasons = {}
     clocks = {}
+    defense = {}
     for folder in sorted((artifact / "descriptive").iterdir()):
         if not (folder / "manifest.json").is_file():
             continue
@@ -38,6 +43,21 @@ def compare(artifact: Path, published: Path) -> dict[str, Any]:
                 components[field] = _alignment(
                     ours.to_numpy(float), ours.index.map(other).to_numpy(float)
                 )
+                if short == "d" and year >= 2023:
+                    possessions = ratings.loc[ours.index, "poss_def"]
+                    defense[str(year + 1)] = {
+                        "target_hustle_assets": sorted(
+                            json.loads((folder / "manifest.json").read_text())[
+                                "target_hustle_assets"
+                            ]
+                        ),
+                        "below_1000_defensive_possessions": _defense_slice(
+                            ours[possessions < 1000], other
+                        ),
+                        "at_least_1000_defensive_possessions": _defense_slice(
+                            ours[possessions >= 1000], other
+                        ),
+                    }
             if short == "t":
                 published_total = other
         if components:
@@ -79,6 +99,7 @@ def compare(artifact: Path, published: Path) -> dict[str, Any]:
         "published_file_sha256": sha256_file(published),
         "seasons": seasons,
         "descriptive_vs_final_game_day": clocks,
+        "outer_defense_by_exposure": defense,
     }
 
 

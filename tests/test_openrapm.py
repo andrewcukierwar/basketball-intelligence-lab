@@ -224,15 +224,17 @@ def test_reference_uses_all_completed_parents_and_only_eight_mature_shrink_donor
             json.dumps(
                 {
                     "last_played": last,
-                    "line_parent_years": [2004, 2005, 2006] if year != 2022 else [2004, 2005],
+                    "line_parent_years": [2004, 2005, 2006],
+                    "scale": {"box": [2.0, 2.0], "adj": [1.0, 1.0]},
                 }
             )
         )
     assert _parents(tmp_path, 2023, "2023-10-24") == [*range(2010, 2021), 2022]
     assert _parents(tmp_path, 2023, None) == [*range(2010, 2023), 2024]
-    assert [year for year, _ in _donors(tmp_path, 2023, "2023-10-24")] == list(
-        range(2020, 2012, -1)
-    )
+    assert [year for year, _ in _donors(tmp_path, 2023, "2023-10-24")] == [
+        2022,
+        *range(2020, 2013, -1),
+    ]
 
 
 def test_regular_schedule_share_ignores_playoffs_and_uses_shortened_2020() -> None:
@@ -634,8 +636,15 @@ def test_daily_snapshots_read_a_verified_prior_without_refitting_it(tmp_path, mo
         reference, "_donors", lambda *args: [(2020, {"scale": {"box": [1, 1], "adj": [1, 1]}})]
     )
     (cache / "donor-2020.json").write_text("{}")
-    monkeypatch.setattr(reference, "_line_parents", lambda *args: [])
-    monkeypatch.setattr(reference, "_line_coefficients", lambda *args: object())
+    (cache / "line-2020.json").write_text("{}")
+    monkeypatch.setattr(
+        reference,
+        "_line_parents",
+        lambda *args: [(2020, {"column_order": {"O": ["box_prior"], "D": ["box_prior"]}})],
+    )
+    monkeypatch.setattr(
+        reference, "_line_coefficients", lambda *args: {"O": np.ones((1, 1)), "D": np.ones((1, 1))}
+    )
     monkeypatch.setattr(reference, "_parameters", lambda *args: {})
     monkeypatch.setattr(reference, "_multipliers", lambda *args: object())
     monkeypatch.setattr(reference, "_ratings", rating)
@@ -677,6 +686,7 @@ def test_agreement_reports_available_offense_defense_and_total_scales(
             "player_id": [1, 2, 3],
             "openrapm_off": [0.0, 2.0, 4.0],
             "openrapm_def": [-1.0, 0.0, 1.0],
+            "poss_def": [500, 1200, 2000],
             "openrapm_total": [-1.0, 2.0, 5.0],
         }
     )
@@ -685,7 +695,7 @@ def test_agreement_reports_available_offense_defense_and_total_scales(
     agreement.FREEZE.write_text("{}")
     descriptive = tmp_path / "descriptive" / "2023"
     descriptive.mkdir(parents=True)
-    (descriptive / "manifest.json").write_text("{}")
+    (descriptive / "manifest.json").write_text('{"target_hustle_assets": {}}')
     published = tmp_path / "published.json"
     published.write_text(
         json.dumps(
@@ -704,3 +714,136 @@ def test_agreement_reports_available_offense_defense_and_total_scales(
     assert result["def"]["players"] == 2
     assert result["total"]["scale_slope"] == pytest.approx(1.0)
     assert result["total"]["mae"] == pytest.approx(1.0)
+
+
+def test_opening_spread_matches_defense_only_players_and_rejects_missing_players() -> None:
+    pd = pytest.importorskip("pandas")
+    from bil.models.openrapm.validation import _opening_spread
+
+    control = pd.DataFrame(
+        {
+            "player_id": [1, 2],
+            "possessions": [15, 0],
+            "poss_def": [15, 10],
+            "box_total": [3.0, -1.0],
+            "prior_rapm_total": [8.0, -4.0],
+            "poss_points_per100": [109.0, 109.0],
+        }
+    )
+    candidate = pd.DataFrame(
+        {
+            "player_id": [3, 2, 1],
+            "box_total": [100.0, 0.0, 2.0],
+            "prior_rapm_total": [-500.0, 1.0, 3.0],
+            "poss_points_per100": 110.0,
+        }
+    )
+    result = _opening_spread(control, candidate)
+    assert result["matched_players"] == 2
+    assert result["candidate_observed_prior_rapm_sd"] == 1.0
+    assert result["raw_prior_rapm_sd"] == 6.0
+    with pytest.raises(ValueError, match="omitted"):
+        _opening_spread(control, candidate[candidate.player_id != 2])
+
+
+def test_yoy_final_observations_exclude_carry_and_keep_defense_only() -> None:
+    pd = pytest.importorskip("pandas")
+    from bil.models.openrapm.validation import _observed_final
+
+    frame = pd.DataFrame(
+        {
+            "cutoff": [1, 2, 2, 2],
+            "player_id": [1, 1, 2, 3],
+            "possessions": [5, 5, 0, 0],
+            "poss_def": [0, 0, 7, 0],
+        }
+    )
+    observed, excluded = _observed_final(frame)
+    assert observed.player_id.tolist() == [1, 2]
+    assert excluded == 1
+
+
+@pytest.mark.parametrize(
+    ("stem", "scale", "within"),
+    [("warmup", -20.402, 0.0524), ("warmup", 3.0, 0.0524), ("donor", 0.36, 0.9)],
+)
+def test_invalid_active_donor_fails_before_pooling(tmp_path, stem, scale, within) -> None:
+    import json
+
+    from bil.models.openrapm.reference import _donors
+
+    (tmp_path / f"{stem}-2018.json").write_text(
+        json.dumps(
+            {
+                "last_played": "2019-06-01",
+                "box_parents": {str(year): "" for year in range(2004, 2008)},
+                "line_parent_years": [2008, 2009, 2010],
+                "scale": {"box": [3.0, scale if stem == "warmup" else 3.0], "adj": [1.0, scale]},
+                "within": [1.0, 1.0, within, 1.0],
+            }
+        )
+    )
+    with pytest.raises(ValueError, match=f"Unhealthy {stem}"):
+        _donors(tmp_path, 2021, "2021-10-20", warmup=stem == "warmup")
+
+
+def test_v3_low_possession_rookie_and_carry_are_bounded() -> None:
+    pd = pytest.importorskip("pandas")
+    from bil.models.openrapm.reference import ARMS, _carry
+
+    def panel(player_id, possessions, total):
+        arms = {
+            f"{name}_{side}": total if side == "total" else total / 2
+            for name in ARMS
+            for side in ("off", "def", "total")
+        }
+        pieces = {
+            f"{name}_{side}": total / 4
+            for name in (
+                "box_adj_delta",
+                "box_anchor",
+                "scaled_prior",
+                "on_court",
+                "shrunk_prior",
+                "shrunk_on_court",
+            )
+            for side in ("off", "def")
+        }
+        return pd.DataFrame(
+            {
+                "player_id": [player_id],
+                "possessions": possessions,
+                "poss_def": possessions,
+                "source_clock": "current-season",
+                "fit_through": pd.Timestamp("2022-06-16"),
+                "carryover_fit_through": pd.NaT,
+                "max_team_credit_residual": 0.0,
+                "poss_points_per100": 110.0,
+                **arms,
+                **pieces,
+            }
+        )
+
+    prior = panel(1, 500, 7.0)
+    rookie = panel(2, 3, -20.0)
+    early, _ = _carry(rookie, prior, 110.0, elapsed=2, games=14, enable=True, pd=pd)
+    early = early.set_index("player_id")
+    assert 0 < abs(early.loc[2, "openrapm_total"]) < 1
+    assert early.loc[1, "openrapm_total"] <= 5.0
+    np.testing.assert_allclose(early.box_adj_off, early.box_adj_delta_off + early.box_anchor_off)
+    np.testing.assert_allclose(
+        early.openrapm_off, early.shrunk_on_court_off + early.shrunk_prior_off
+    )
+    later, _ = _carry(rookie, prior, 110.0, elapsed=45, games=400, enable=True, pd=pd)
+    assert later.set_index("player_id").loc[2, "openrapm_total"] == -20.0
+
+
+def test_shot_detail_pins_cover_all_registered_v2_cohorts() -> None:
+    from bil.models.openrapm.coverage import DEFAULT_REGISTRATION, _registered_pins
+    from bil.models.openrapm.targets import SHOT_DETAIL_PINS
+
+    assert set(SHOT_DETAIL_PINS) == set(_registered_pins(DEFAULT_REGISTRATION)) - {2025}
+    assert all(
+        len(batch) == 2 and all(len(pin) == 64 for pin in batch)
+        for batch in SHOT_DETAIL_PINS.values()
+    )
