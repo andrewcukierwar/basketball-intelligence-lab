@@ -8,6 +8,7 @@ from typing import Any
 import duckdb
 
 from bil.data.pilot_sources import sha256_file
+from bil.models.openrapm import RESEARCH
 
 HUSTLE = {
     "screen_assists": "screen_assists",
@@ -33,7 +34,7 @@ def _assets(raw: Path, year: int) -> list[tuple[Path, str]]:
     }
     pins = {}
     for filename, dirname in ASSET_REGISTERS.items():
-        with (Path("docs/research") / filename).open(newline="") as handle:
+        with (RESEARCH / filename).open(newline="") as handle:
             for row in csv.DictReader(handle):
                 if row["file"] in names:
                     pins[row["file"]] = (raw / dirname / row["file"], row["sha256"])
@@ -66,6 +67,6 @@ def overlay(panel: Any, raw: Path, year: int) -> tuple[Any, dict[str, str]]:
         feature = f"{name}_vs_league_avg"
         if feature in result.columns:
             result[feature] = dashboard.padded_relative(
-                totals[column].to_numpy(float), result.possessions.to_numpy(float), measured=True
+                totals[column].to_numpy(float), result.possessions.to_numpy(float), measured=False
             )
     return result, {path.name: pin for path, pin in assets}

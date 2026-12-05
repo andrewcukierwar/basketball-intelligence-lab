@@ -7,7 +7,7 @@ import importlib
 import json
 import subprocess
 from collections.abc import Sequence
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -18,15 +18,16 @@ import numpy as np
 from bil.data.pilot_sources import sha256_file
 from bil.models.darko import validation as darko
 from bil.models.expected_impact_outer import ADDENDUM, parse_config
-from bil.models.openrapm import UPSTREAM_REVISION
+from bil.models.openrapm import REPO_ROOT, RESEARCH, UPSTREAM_REVISION
 from bil.models.openrapm.coverage import DEFAULT_REGISTRATION, _pinned_table, _registered_pins
 from bil.models.openrapm.development import ROSTER_MANIFEST_SHA256
 from bil.models.openrapm.reference import (
     ARMS,
     CLOCK,
+    EARLY_DEVELOPMENT_YEARS,
     EXPOSURE,
-    PARENTS,
     PENALTY,
+    SHRINK_PARENTS,
     Season,
     source_modules,
 )
@@ -45,11 +46,11 @@ from bil.models.team_outcomes import (
     team_net,
 )
 
-FREEZE = Path("docs/research/openrapm-freeze.json")
-DEVELOPMENT = (2021, 2022)
+FREEZE = RESEARCH / "openrapm-freeze-v2.json"
+DEVELOPMENT = EARLY_DEVELOPMENT_YEARS
 PERIODS = {"outer_gold_2023_25": (2023, 2024), "silver_2025_26": (2025,)}
-CAPTURES = Path("docs/research/openrapm-coverage.json")
-CONFIG = "openrapm-r2-played-date-v1"
+CAPTURES = RESEARCH / "openrapm-coverage.json"
+CONFIG = "openrapm-r2-played-date-v2"
 
 
 def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
@@ -59,10 +60,12 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
     versions = {f.name: sha256_file(f) for f in sorted(Path(__file__).parent.glob("*.py"))}
     return {
         "config": CONFIG,
+        "early_development": sha256_file(cache / "early-development.json"),
         "clock": CLOCK,
         "upstream_revision": UPSTREAM_REVISION,
         "booster_params": sha256_file(upstream / "params/booster_params_lgb1_tune2.json"),
         "code": versions,
+        "agreement_code": sha256_file(REPO_ROOT / "scripts/openrapm_agreement.py"),
         "matched_baseline_code": sha256_file(Path(darko.__file__)),
         "roster_manifest": ROSTER_MANIFEST_SHA256,
         "cohort_registration": sha256_file(DEFAULT_REGISTRATION),
@@ -70,7 +73,8 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
         "fold_seasons": PERIODS,
         "arms": list(ARMS),
         "prior_ridge": PENALTY,
-        "historical_parent_count": PARENTS,
+        "shrink_parent_count": SHRINK_PARENTS,
+        "box_parents": "all eligible archived seasons",
         "capture_dates": {
             label: {key: source[key] for key in ("earliest_model_receipt", "latest_model_receipt")}
             for label, source in archive.items()
@@ -80,6 +84,11 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
             path.parent.name: sha256_file(path)
             for path in sorted(cache.glob("training-*/manifest.json"))
             if int(path.parent.name.split("-")[1]) < 2023
+        },
+        "warmup": {
+            path.stem: sha256_file(path)
+            for path in sorted(cache.glob("warmup-*.json"))
+            if int(path.stem.split("-")[1]) < 2023
         },
         "lines": {
             path.stem: sha256_file(path)
@@ -98,7 +107,15 @@ def require_freeze(cache: Path, upstream: Path) -> dict[str, Any]:
     if not FREEZE.is_file():
         raise ValueError("Commit the OpenRAPM freeze before outer scoring")
     try:
-        committed = subprocess.check_output(["git", "show", f"HEAD:{FREEZE.as_posix()}"])
+        committed = subprocess.check_output(
+            [
+                "git",
+                "-C",
+                str(REPO_ROOT),
+                "show",
+                f"HEAD:{FREEZE.relative_to(REPO_ROOT).as_posix()}",
+            ]
+        )
     except subprocess.CalledProcessError as exc:
         raise ValueError("Commit the OpenRAPM freeze before outer scoring") from exc
     if committed != FREEZE.read_bytes():
@@ -119,8 +136,12 @@ def _ratings(path: Path, clock: str, year: int) -> Any:
         rows = db.read_parquet(str(table)).df()
     rows["cutoff"] = rows.cutoff.dt.date
     rows["fit_through"] = rows.fit_through.dt.date
-    if clock == "asof" and (rows.fit_through >= rows.cutoff).any():
+    if clock != "descriptive" and (rows.fit_through >= rows.cutoff).any():
         raise ValueError("Daily ratings contain a same-day or future parent")
+    if "carryover_fit_through" in rows:
+        carried = rows.loc[rows.carryover_fit_through.notna()]
+        if (carried.carryover_fit_through.dt.date >= carried.cutoff).any():
+            raise ValueError("Carryover ratings contain a same-day or future parent")
     if rows.duplicated(["cutoff", "player_id"]).any():
         raise ValueError(f"Duplicate player/cutoff ratings in {year}")
     return rows
@@ -128,7 +149,9 @@ def _ratings(path: Path, clock: str, year: int) -> Any:
 
 def _context(data: Path) -> tuple[list[Game], BoxIndex, float, dict[str, Any]]:
     config, _ = _published_games(data / "processed")
-    logs, games = darko._load_all_logs_and_games(data / "raw", parse_config(ADDENDUM.read_text()))
+    logs, games = darko._load_all_logs_and_games(
+        data / "raw", parse_config((REPO_ROOT / ADDENDUM).read_text())
+    )
     return games, BoxIndex.build(logs), float(config["pace"]), config["calibration"]
 
 
@@ -163,17 +186,19 @@ def raw_margins(
     return {arm: np.asarray(values, dtype=float) for arm, values in result.items()}
 
 
-def _groups(artifact: Path, years: Sequence[int]) -> dict[date, Any]:
+def _groups(artifact: Path, years: Sequence[int], *, clock: str = "asof") -> dict[date, Any]:
     return {
         day: table
         for year in years
-        for day, table in _ratings(artifact, "asof", year).groupby("cutoff")
+        for day, table in _ratings(artifact, clock, year).groupby("cutoff")
     }
 
 
 def freeze(data: Path, artifact: Path, cache: Path, upstream: Path) -> dict[str, Any]:
     all_games, index, pace, ei39 = _context(data)
-    days = _groups(artifact, DEVELOPMENT)
+    early = json.loads((cache / "early-development.json").read_text())
+    clock = "asof" if early["promoted"] else "early-control"
+    days = _groups(artifact, DEVELOPMENT, clock=clock)
     games = [
         g
         for g in all_games
@@ -190,13 +215,28 @@ def freeze(data: Path, artifact: Path, cache: Path, upstream: Path) -> dict[str,
             "years": sorted({g.season for g in games}),
             "pace": pace,
             "heads": {arm: fit_calibration(x, margins) for arm, x in raw.items()},
+            "development_holdout": _development_margin_holdout(games, raw, margins),
             "ei39": ei39["ei"],
+            "development_clock": clock,
             "development_daily": {
-                str(year): sha256_file(artifact / "asof" / str(year) / "manifest.json")
+                str(year): sha256_file(artifact / clock / str(year) / "manifest.json")
                 for year in DEVELOPMENT
             },
         },
     }
+
+
+def _development_margin_holdout(
+    games: Sequence[Game], predictions: dict[str, np.ndarray], margins: np.ndarray
+) -> dict[str, Any]:
+    latest = max(DEVELOPMENT)
+    held = np.asarray([game.season == latest for game in games], dtype=np.bool_)
+    arms = {}
+    for arm, raw in predictions.items():
+        head = fit_calibration(raw[~held], margins[~held])
+        forecast = head["a"] + head["b"] * raw[held]
+        arms[arm] = metrics(margins[held], forecast, normal_cdf(forecast / head["sigma"]))
+    return {"season": latest, "games": int(held.sum()), "arms": arms}
 
 
 def possession_predictions(
@@ -236,6 +276,10 @@ def possession_predictions(
         rows["capture_index"].to_numpy(), np.arange(len(capture["y"]))
     ) or not np.allclose(100 * rows.model_points.to_numpy(float), capture["y"], atol=1e-9, rtol=0):
         raise ValueError("OpenRAPM and DARKO differ on scored possession keys or outcomes")
+    return _lineup_predictions(rows, days)
+
+
+def _lineup_predictions(rows: Any, days: dict[date, Any]) -> dict[str, np.ndarray]:
     predictions = {arm: np.full(len(rows), np.nan) for arm in ARMS}
     for day, games in rows.groupby(rows.game_date.dt.date):
         day_ratings = days[day].set_index("player_id")
@@ -251,6 +295,103 @@ def possession_predictions(
     if not all(np.isfinite(values).all() for values in predictions.values()):
         raise ValueError("Unscored possession in matched validation")
     return predictions
+
+
+def early_development(data: Path, artifact: Path) -> dict[str, Any]:
+    """Test the early policy before opening the outer cohorts."""
+    seasons: dict[str, Any] = {}
+    pins = _registered_pins(DEFAULT_REGISTRATION)
+    for year in DEVELOPMENT:
+        candidate = _groups(artifact, (year,))
+        control = _groups(artifact, (year,), clock="early-control")
+        opening = min(candidate)
+        point_columns = [f"{arm}_{side}" for arm in ARMS for side in ("off", "def", "total")]
+        point_columns.append("poss_points_per100")
+        for day, control_daily in control.items():
+            if day >= opening + timedelta(days=45):
+                observed_daily = (
+                    candidate[day].set_index("player_id").reindex(control_daily.player_id)
+                )
+                np.testing.assert_array_equal(
+                    observed_daily[point_columns], control_daily[point_columns]
+                )
+        pin = pins[year]
+        path = _pinned_table(
+            data / "processed" / pin.label / pin.row_set,
+            pin.row_manifest_sha256,
+            "model_row.parquet",
+        )
+        with duckdb.connect() as db:
+            db.read_parquet(str(path)).create_view("model_rows")
+            rows = db.execute(
+                """SELECT game_date, game_id, offense_player_ids, defense_player_ids, model_points
+                   FROM model_rows WHERE season_type='regular'
+                   ORDER BY game_id, possession_seq""",
+            ).df()
+        dates = rows.game_date.dt.date
+        early = ((dates > opening) & (dates <= opening + timedelta(days=14))).to_numpy()
+        if not early.any():
+            raise ValueError(f"Missing early development games for {year}")
+        rows["capture_index"] = np.arange(len(rows))
+        y = 100 * rows.model_points.to_numpy(float)
+        estimates = {
+            clock: _lineup_predictions(rows, days)
+            for clock, days in (("candidate", candidate), ("control", control))
+        }
+        paired = {
+            clock: {
+                arm: float(np.mean((y[early] - value[early]) ** 2)) for arm, value in arms.items()
+            }
+            for clock, arms in estimates.items()
+        }
+        full = {
+            clock: {arm: float(np.mean((y - value) ** 2)) for arm, value in arms.items()}
+            for clock, arms in estimates.items()
+        }
+        late = (dates >= opening + timedelta(days=45)).to_numpy()
+        late_mse = {
+            clock: float(np.mean((y[late] - arms["openrapm"][late]) ** 2))
+            for clock, arms in estimates.items()
+        }
+        observed = candidate[sorted(candidate)[1]]
+        original = control[sorted(control)[1]]
+        seasons[str(year)] = {
+            "opening": opening.isoformat(),
+            "possessions": int(early.sum()),
+            "games": int(rows.loc[early, "game_id"].nunique()),
+            "mse": paired,
+            "whole_regular_season_mse": full,
+            "whole_regular_season_possessions": len(rows),
+            "observed_day_45_plus_exact_check": True,
+            "day_45_plus_openrapm_mse": late_mse,
+            "held_box_defense_scale": float(original.box_scale_def.iloc[0]),
+            "openrapm_delta": paired["candidate"]["openrapm"] - paired["control"]["openrapm"],
+            "first_post_opening": {
+                "cutoff": sorted(candidate)[1].isoformat(),
+                "raw_coverage": len(original),
+                "candidate_coverage": len(observed),
+                "raw_level": float(original.poss_points_per100.iloc[0]),
+                "candidate_level": float(observed.poss_points_per100.iloc[0]),
+                "raw_box_sd": float(original.box_total.std(ddof=0)),
+                "candidate_observed_box_sd": float(
+                    observed.loc[observed.possessions > 0, "box_total"].std(ddof=0)
+                ),
+                "raw_prior_rapm_sd": float(original.prior_rapm_total.std(ddof=0)),
+                "candidate_observed_prior_rapm_sd": float(
+                    observed.loc[observed.possessions > 0, "prior_rapm_total"].std(ddof=0)
+                ),
+            },
+            "manifests": {
+                clock: sha256_file(artifact / clock / str(year) / "manifest.json")
+                for clock in ("asof", "early-control")
+            },
+        }
+    return {
+        "policy": "one 15-game prior slate, tapered linearly by calendar day 45, with returning player carry",
+        "evaluation": "Same v2 fits on canonical regular season possessions, calendar days 1–14",
+        "promoted": all(result["openrapm_delta"] < 0 for result in seasons.values()),
+        "seasons": seasons,
+    }
 
 
 def _capture_baselines(data: Path) -> dict[str, Any]:
@@ -280,6 +421,39 @@ def save_baselines(data: Path, cache: Path, upstream: Path, path: Path) -> None:
     with partial.open("wb") as handle:
         np.savez_compressed(handle, **arrays)
     partial.replace(path)
+
+
+def adopt_baselines(cache: Path, upstream: Path, previous_export: Path, output: Path) -> None:
+    """Reuse the exact published v1 comparator arrays under matching benchmark pins."""
+    current = require_freeze(cache, upstream)["pins"]
+    prior_freeze = RESEARCH / "openrapm-freeze.json"
+    original = json.loads(prior_freeze.read_text())["pins"]
+    for field in (
+        "upstream_revision",
+        "matched_baseline_code",
+        "roster_manifest",
+        "fold_seasons",
+        "cohort_registration",
+        "capture_dates",
+        "clock",
+    ):
+        if current[field] != original[field]:
+            raise ValueError(f"Comparator benchmark changed ({field}); regenerate the export")
+    previous_result = json.loads((RESEARCH / "openrapm-validation-results.json").read_text())
+    digest = sha256_file(previous_export)
+    if previous_result["baseline_export"] != digest:
+        raise ValueError("Comparator export differs from the published v1 result")
+    with np.load(previous_export) as source:
+        if str(source["freeze"]) != sha256_file(prior_freeze):
+            raise ValueError("Comparator export is missing its original freeze")
+        arrays = {key: source[key] for key in source.files}
+    arrays["freeze"] = np.array(sha256_file(FREEZE))
+    arrays["original_baseline_export"] = np.array(digest)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    partial = output.with_suffix(".partial")
+    with partial.open("wb") as handle:
+        np.savez_compressed(handle, **arrays)
+    partial.replace(output)
 
 
 def _read_baselines(path: Path) -> dict[str, Any]:
@@ -382,14 +556,17 @@ def evaluate(
 def _alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
     from scipy.stats import rankdata  # type: ignore[import-untyped]
 
-    if len(a) < 2 or not np.std(a) or not np.std(b):
-        return {"players": len(a), "pearson": None, "spearman": None}
+    correlation = len(a) > 1 and np.std(a) > 0 and np.std(b) > 0
+    published_variance = float(np.var(b)) if len(b) else 0.0
     return {
         "players": len(a),
-        "pearson": float(np.corrcoef(a, b)[0, 1]),
-        "spearman": float(np.corrcoef(rankdata(a), rankdata(b))[0, 1]),
-        "mae": float(np.mean(np.abs(a - b))),
-        "rmse": float(np.sqrt(np.mean((a - b) ** 2))),
+        "pearson": float(np.corrcoef(a, b)[0, 1]) if correlation else None,
+        "spearman": float(np.corrcoef(rankdata(a), rankdata(b))[0, 1]) if correlation else None,
+        "mae": float(np.mean(np.abs(a - b))) if len(a) else None,
+        "rmse": float(np.sqrt(np.mean((a - b) ** 2))) if len(a) else None,
+        "scale_slope": float(np.mean((a - a.mean()) * (b - b.mean())) / published_variance)
+        if published_variance
+        else None,
     }
 
 
@@ -399,7 +576,9 @@ def year_over_year(data: Path, artifact: Path, cache: Path, upstream: Path) -> d
     scoring = importlib.import_module("openrapm.scoring")
     results = {}
     for year in (2023, 2024, 2025):
-        previous = _ratings(artifact, "asof", year - 1)
+        early = json.loads((cache / "early-development.json").read_text())
+        previous_clock = "early-control" if year == 2023 and not early["promoted"] else "asof"
+        previous = _ratings(artifact, previous_clock, year - 1)
         previous = previous.loc[previous.cutoff == previous.cutoff.max()]
         current = _ratings(artifact, "asof", year)
         current = current.loc[current.cutoff == current.cutoff.max()]
@@ -456,10 +635,12 @@ def wowy(cache: Path) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("freeze", "baseline", "evaluate"))
+    parser.add_argument(
+        "stage", choices=("early", "freeze", "baseline", "adopt-baseline", "evaluate")
+    )
     parser.add_argument("upstream", type=Path)
     parser.add_argument("--data", type=Path, default=Path("data"))
-    parser.add_argument("--artifact", type=Path, default=Path("data/processed/openrapm/v1"))
+    parser.add_argument("--artifact", type=Path, default=Path("data/processed/openrapm/v2"))
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--baseline-export", type=Path)
@@ -467,6 +648,15 @@ def main() -> None:
 
     if args.stage == "baseline":
         save_baselines(args.data, args.cache, args.upstream, args.out)
+        return
+    if args.stage == "adopt-baseline":
+        if args.baseline_export is None:
+            parser.error("adopt-baseline requires --baseline-export")
+        adopt_baselines(args.cache, args.upstream, args.baseline_export, args.out)
+        return
+    if args.stage == "early":
+        result = early_development(args.data, args.artifact)
+        args.out.write_text(json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n")
         return
     common = (args.data, args.artifact, args.cache, args.upstream)
     result = freeze(*common) if args.stage == "freeze" else evaluate(*common, args.baseline_export)

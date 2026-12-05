@@ -1,0 +1,143 @@
+{
+  "evaluation": "Same v2 fits on canonical regular season possessions, calendar days 1\u201314",
+  "policy": "one 15-game prior slate, tapered linearly by calendar day 45, with returning player carry",
+  "promoted": true,
+  "seasons": {
+    "2021": {
+      "day_45_plus_openrapm_mse": {
+        "candidate": 14185.023624552154,
+        "control": 14185.203523807766
+      },
+      "first_post_opening": {
+        "candidate_coverage": 544,
+        "candidate_level": 108.85030478061253,
+        "candidate_observed_box_sd": 0.5032879362818647,
+        "candidate_observed_prior_rapm_sd": 2.1996526291215788,
+        "cutoff": "2021-10-20",
+        "raw_box_sd": 1.239106679827956,
+        "raw_coverage": 47,
+        "raw_level": 104.60704607046071,
+        "raw_prior_rapm_sd": 4.45406005246637
+      },
+      "games": 102,
+      "held_box_defense_scale": 3.1209853074145903,
+      "manifests": {
+        "asof": "e722c314d868e396270600db64b1aea3c6d4bfe1ec430cee2a2f8a9c15820215",
+        "early-control": "37880aad9d297f295168fa79ccdac8ea380e4b6973bf00afd57f2fbe1a794471"
+      },
+      "mse": {
+        "candidate": {
+          "box": 14010.095729147588,
+          "box_adj": 14041.766434467836,
+          "openrapm": 14012.301085214,
+          "prior_adj": 14014.158160761164,
+          "prior_rapm": 14011.04726750495,
+          "prior_shrink": 14008.889169613723,
+          "rapm": 14012.297834015631
+        },
+        "control": {
+          "box": 14008.841333180204,
+          "box_adj": 14080.8235696762,
+          "openrapm": 14018.516656481142,
+          "prior_adj": 14021.937836651276,
+          "prior_rapm": 14016.240969414988,
+          "prior_shrink": 14012.557438948492,
+          "rapm": 14011.644916774367
+        }
+      },
+      "observed_day_45_plus_exact_check": true,
+      "opening": "2021-10-19",
+      "openrapm_delta": -6.215571267142877,
+      "possessions": 17747,
+      "whole_regular_season_mse": {
+        "candidate": {
+          "box": 14157.421167714878,
+          "box_adj": 14164.7449650748,
+          "openrapm": 14145.721509494939,
+          "prior_adj": 14149.065999318349,
+          "prior_rapm": 14148.707300877091,
+          "prior_shrink": 14144.73628067347,
+          "rapm": 14155.002803700285
+        },
+        "control": {
+          "box": 14157.387548119055,
+          "box_adj": 14168.233486356792,
+          "openrapm": 14146.391188710197,
+          "prior_adj": 14149.82545190757,
+          "prior_rapm": 14149.272618989868,
+          "prior_shrink": 14145.181959484047,
+          "rapm": 14155.090322650163
+        }
+      },
+      "whole_regular_season_possessions": 208789
+    },
+    "2022": {
+      "day_45_plus_openrapm_mse": {
+        "candidate": 14080.37353766319,
+        "control": 14080.406154095279
+      },
+      "first_post_opening": {
+        "candidate_coverage": 613,
+        "candidate_level": 108.61627548649066,
+        "candidate_observed_box_sd": 0.5573243002345878,
+        "candidate_observed_prior_rapm_sd": 2.316393106977455,
+        "cutoff": "2022-10-19",
+        "raw_box_sd": 1.2015408709522037,
+        "raw_coverage": 45,
+        "raw_level": 107.22222222222223,
+        "raw_prior_rapm_sd": 4.820884255689399
+      },
+      "games": 104,
+      "held_box_defense_scale": 3.081998042269448,
+      "manifests": {
+        "asof": "1fa0b7d5e7489cbd2121b130539a8731f6e9699bcdc960cb48533575dbae1dec",
+        "early-control": "1e383e403b2eb485e12e8d61dcbb403656b9725e150a69baa42803fd04e54c35"
+      },
+      "mse": {
+        "candidate": {
+          "box": 14055.323972674978,
+          "box_adj": 14065.905019892527,
+          "openrapm": 14049.420273383605,
+          "prior_adj": 14051.79165709623,
+          "prior_rapm": 14067.04752783362,
+          "prior_shrink": 14059.804788319267,
+          "rapm": 14053.680165141534
+        },
+        "control": {
+          "box": 14058.874316662344,
+          "box_adj": 14081.872161058942,
+          "openrapm": 14060.648401006109,
+          "prior_adj": 14063.2582099458,
+          "prior_rapm": 14078.327896779087,
+          "prior_shrink": 14070.039578993243,
+          "rapm": 14059.267625841401
+        }
+      },
+      "observed_day_45_plus_exact_check": true,
+      "opening": "2022-10-18",
+      "openrapm_delta": -11.228127622503962,
+      "possessions": 17981,
+      "whole_regular_season_mse": {
+        "candidate": {
+          "box": 14074.600651830628,
+          "box_adj": 14076.076266703507,
+          "openrapm": 14064.2743000709,
+          "prior_adj": 14065.586617582809,
+          "prior_rapm": 14067.801672071291,
+          "prior_shrink": 14065.239147887978,
+          "rapm": 14075.38179656155
+        },
+        "control": {
+          "box": 14074.925361983196,
+          "box_adj": 14077.660349829892,
+          "openrapm": 14065.364386438612,
+          "prior_adj": 14066.689333915698,
+          "prior_rapm": 14068.865640905178,
+          "prior_shrink": 14066.221669804736,
+          "rapm": 14075.922598906727
+        }
+      },
+      "whole_regular_season_possessions": 209942
+    }
+  }
+}
