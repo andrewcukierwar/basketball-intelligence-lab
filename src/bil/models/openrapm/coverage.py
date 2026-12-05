@@ -12,11 +12,11 @@ import duckdb
 
 from bil.data.pilot_sources import sha256_file
 from bil.models.ei_2025_silver_replay import SILVER_2025_PIN
-from bil.models.openrapm import UPSTREAM_REVISION
+from bil.models.openrapm import RESEARCH, UPSTREAM_REVISION
 from bil.models.rapm.expanded_inputs import REGISTRATION_SHA256
 from bil.models.rapm.multiseason import SEASON_PINS, SeasonPin
 
-DEFAULT_REGISTRATION = Path("docs/research/expanded-rapm-cohort-v1.json")
+DEFAULT_REGISTRATION = RESEARCH / "expanded-rapm-cohort-v1.json"
 OUTER_END = date(2026, 7, 1)
 DEV_END = date(2023, 7, 1)
 

@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+
 from bil.data.pilot_sources import sha256_file
 from bil.models.openrapm.validation import FREEZE, _alignment, _ratings, require_freeze
 
@@ -20,24 +22,38 @@ def compare(artifact: Path, published: Path) -> dict[str, Any]:
             continue
         year = int(folder.name)
         ratings = _ratings(artifact, "descriptive", year).set_index("player_id")
-        other = {
-            int(row["id"]): float(row["t"])
-            for row in rows
-            if int(row["s"]) == year + 1 and row["id"] is not None and row["t"] is not None
-        }
-        ours = ratings.loc[ratings.index.intersection(other), "openrapm_total"]
-        if not ours.empty:
-            published_total = ours.copy()
-            published_total[:] = ours.index.map(other).to_numpy(float)
+        components = {}
+        published_total = {}
+        for short, field in (("o", "off"), ("d", "def"), ("t", "total")):
+            other = {
+                int(row["id"]): float(row[short])
+                for row in rows
+                if int(row["s"]) == year + 1
+                and row.get("id") is not None
+                and row.get(short) is not None
+                and np.isfinite(float(row[short]))
+            }
+            ours = ratings.loc[ratings.index.intersection(other), f"openrapm_{field}"]
+            if not ours.empty:
+                components[field] = _alignment(
+                    ours.to_numpy(float), ours.index.map(other).to_numpy(float)
+                )
+            if short == "t":
+                published_total = other
+        if "total" in components:
+            ours = ratings.loc[ratings.index.intersection(published_total), "openrapm_total"]
+            source_total = ours.copy()
+            source_total.iloc[:] = ours.index.map(published_total).to_numpy(float)
             top = min(20, len(ours))
             seasons[str(year + 1)] = {
-                **_alignment(ours.to_numpy(float), published_total.to_numpy(float)),
+                **components["total"],
+                "components": components,
                 "top_20_overlap": len(
-                    set(ours.nlargest(top).index) & set(published_total.nlargest(top).index)
+                    set(ours.nlargest(top).index) & set(source_total.nlargest(top).index)
                 ),
                 "top_k": top,
                 "descriptive_players": len(ratings),
-                "published_players": len(other),
+                "published_players": len(published_total),
             }
 
         if (artifact / "asof" / folder.name / "manifest.json").is_file():
@@ -56,6 +72,7 @@ def compare(artifact: Path, published: Path) -> dict[str, Any]:
         "attribution": "OpenRAPM by Nathan Walker",
         "website": "https://openrapm.com",
         "comparison_scope": "season aggregates over matching NBA player IDs",
+        "scale_slope": "OLS slope of BIL ratings on published ratings, with intercept",
         "freeze_sha256": sha256_file(FREEZE),
         "published_file_sha256": sha256_file(published),
         "seasons": seasons,

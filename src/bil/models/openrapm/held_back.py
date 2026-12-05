@@ -242,6 +242,8 @@ def _box_line_sums(
     rated_rows: dict[str, Any],
     mods: dict[str, Any],
     fitted_targets: tuple[np.ndarray, np.ndarray] | None = None,
+    *,
+    within: tuple[float, ...] = (1, 1, 1, 1),
 ) -> Any:
     line = mods["rating_line"]
     pd = mods["pandas"]
@@ -277,8 +279,7 @@ def _box_line_sums(
         [np.isin(test_ids, rated_rows[side].player_id.to_numpy(np.int64)) for side in ("O", "D")]
     )
     held = line.HeldBack(test_z, test.y, test.w, levels, rated, fills)
-    # The pilot isolates the context line before shrink and holds the within weights at 1.
-    return line.held_back_sums(held, (targets[:n], targets[n:]), params, correction, (1, 1, 1, 1))
+    return line.held_back_sums(held, (targets[:n], targets[n:]), params, correction, within)
 
 
 def _project_same_donor(

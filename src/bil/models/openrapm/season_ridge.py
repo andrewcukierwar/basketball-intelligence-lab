@@ -1,4 +1,7 @@
-"""Independent OpenRAPM prior-scale ridge kernel on an aligned single-response design."""
+"""Benchmark-only ridge kernel for OpenRAPM solver parity.
+
+The as-of and descriptive references use the pinned upstream prior_rapm fit.
+"""
 
 from __future__ import annotations
 

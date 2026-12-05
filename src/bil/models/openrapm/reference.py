@@ -7,7 +7,7 @@ import importlib
 import json
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -43,15 +43,21 @@ from bil.models.openrapm.held_back import (
 )
 from bil.models.openrapm.hustle import overlay
 from bil.models.openrapm.reallocation import hold_team_totals
-from bil.models.openrapm.targets import ShotTargets, event_inputs
+from bil.models.openrapm.targets import (
+    BASE_EVENT_REVISION,
+    SHOT_DETAIL_PINS,
+    ShotTargets,
+    event_inputs,
+)
 from bil.models.rapm.expanded_inputs import _load_registered_season
 from bil.models.rapm.multiseason import load_season
 
 SIDES = ("O", "D")
 PENALTY = 13037.0
-PARENTS = 8
+SHRINK_PARENTS = 8
 MIN_PARENTS = 3
-REGULAR_SCHEDULE = {2012: 990, 2020: 1230, 2021: 1080}
+MIN_ADJUSTMENT_LINES = 3
+REGULAR_SCHEDULE = {2012: 990, 2020: 1059, 2021: 1080}
 CLOCK = "historical archive replay; game_date < cutoff"
 EXPOSURE = {
     "2023-24": "gold, previously inspected",
@@ -122,7 +128,7 @@ class Season:
         if self.end_year < 2020:
             self.roster["height_in"] -= 0.575
         self.starts = _starting_lineups(loaded, data / "processed")
-        source = next(s for s in season_sources() if s.year == year)
+        source = next(s for s in season_sources(DEFAULT_REGISTRATION) if s.year == year)
         self.receipt: dict[str, Any] = {
             "year": year,
             "model_rows": len(self.stints),
@@ -135,7 +141,12 @@ class Season:
         }
         # Verified cache keys include the event bridge, warehouse pins and selected box revisions.
         cache.mkdir(parents=True, exist_ok=True)
-        key = f"{year}-{loaded.pin.pilot_manifest_sha256[:12]}-{sha256_file(Path(__file__).with_name('targets.py'))[:12]}"
+        revision = (
+            sha256_file(Path(__file__).with_name("targets.py"))[:12]
+            if year in SHOT_DETAIL_PINS
+            else BASE_EVENT_REVISION
+        )
+        key = f"{year}-{loaded.pin.pilot_manifest_sha256[:12]}-{revision}"
         events_file = cache / f"events-{key}.parquet"
         receipt_file = cache / f"events-{key}.json"
         if receipt_file.exists():
@@ -251,17 +262,7 @@ class Season:
             ((stints.period.to_numpy() == 4) & (stints.frac_rem.to_numpy() <= 5 / 48))
             | (stints.period.to_numpy() > 4)
         ) & (np.abs(stints.margin_h.to_numpy()) <= 5)
-        typ = fit.parents["O"].copy()
-        typ["age"] = 0.0
-        # The pinned type pack includes garbage exposure. Use the adapter's pre-possession flag.
-        long = self.pd.DataFrame(
-            {
-                "player_id": rows[[f"o{i}" for i in range(1, 6)]].to_numpy().ravel(),
-                "garbage": np.repeat(stints.is_gt.to_numpy(float), 5),
-            }
-        )
-        typ["garbage_time_share"] = typ.player_id.map(long.groupby("player_id").garbage.mean())
-        typ = second.standardised_types(typ, second.type_scale(typ))
+        typ = second.standardised_types(self.type_panel(fit), models["type_scale"])
         inputs = second.side_inputs(
             box,
             second.context_numbers(rows, answers["O"], answers["D"]),
@@ -273,6 +274,20 @@ class Season:
         for side in SIDES:
             inputs[side] = inputs[side].fillna(0.0)
         return box, inputs, exposure
+
+    def type_panel(self, fit: FitData) -> Any:
+        panel = fit.parents["O"].copy()
+        panel["age"] = 0.0
+        # Use offensive possession exposure and the pre-possession garbage flag.
+        rows = _context_rows(fit.design, self.meta, self.pd)
+        long = self.pd.DataFrame(
+            {
+                "player_id": rows[[f"o{i}" for i in range(1, 6)]].to_numpy().ravel(),
+                "garbage": np.repeat(self.stints.iloc[fit.stints].is_gt.to_numpy(float), 5),
+            }
+        )
+        panel["garbage_time_share"] = panel.player_id.map(long.groupby("player_id").garbage.mean())
+        return panel
 
 
 def rate(
@@ -356,26 +371,30 @@ def _training(season: Season, output: Path) -> None:
         )
         hashes[path.name] = sha256_file(path)
         path = target / f"full-{side}.parquet"
-        hashes[path.name] = _write(fit.parents[side], path)
+        panel = season.type_panel(fit) if side == "O" else fit.parents[side]
+        hashes[path.name] = _write(panel, path)
         path = target / f"prefix-{side}.parquet"
         hashes[path.name] = _write(pd.concat(part[side], ignore_index=True), path)
     receipt["artifacts"] = hashes
     (target / "manifest.json").write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n")
 
 
-def _parents(cache: Path, target: int, descriptive: bool) -> list[int]:
-    existing = []
-    for folder in cache.glob("training-*"):
-        if (folder / "manifest.json").is_file():
-            year = int(folder.name.removeprefix("training-"))
-            if year != target and (descriptive or year < target):
-                existing.append(year)
-    nearest = sorted(existing, key=lambda year: (abs(target - year), year))[:PARENTS]
-    if len(nearest) < MIN_PARENTS:
+def _eligible(year: int, target: int, last: str, before: str | None) -> bool:
+    return year != target and (before is None or (year < target and last < before))
+
+
+def _parents(cache: Path, target: int, before: str | None) -> list[int]:
+    eligible = []
+    for path in cache.glob("training-*/manifest.json"):
+        year = int(path.parent.name.removeprefix("training-"))
+        last = json.loads(path.read_text())["last_played"]
+        if _eligible(year, target, last, before):
+            eligible.append(year)
+    if len(eligible) < MIN_PARENTS:
         raise ValueError(
-            f"Need {MIN_PARENTS} finished box-prior parents for {target}, got {nearest}"
+            f"Need {MIN_PARENTS} finished box-prior parents for {target}, got {eligible}"
         )
-    return sorted(nearest)
+    return sorted(eligible)
 
 
 def train(
@@ -383,15 +402,15 @@ def train(
     upstream: Path,
     target: int,
     mod: dict[str, Any],
-    descriptive: bool = False,
     *,
-    before: str | None = None,
+    before: str | None,
     descriptive_raw: Path | None = None,
 ) -> tuple[Any, ...]:
     rapm, b, pd = (mod[m] for m in ("rapm", "box_prior", "pandas"))
     params = json.loads((upstream / mod["settings"].PriorSettings().booster_file).read_text())
-    parents = _parents(cache, target, descriptive)
+    parents = _parents(cache, target, before)
     receipts = {}
+    hustle_assets = {}
     models = {}
     for side, value in (("O", "offense"), ("D", "defense")):
         sums = rapm.SeasonSums(min_possessions=100)
@@ -401,8 +420,6 @@ def train(
             path = folder / "manifest.json"
             receipts[str(year)] = sha256_file(path)
             receipt = json.loads(path.read_text())
-            if not descriptive and receipt["last_played"] >= (before or f"{target}-10-15"):
-                raise ValueError(f"Box-prior parent {year} had yet to finish before {target}")
             for name in (f"normal-{side}.npz", f"full-{side}.parquet", f"prefix-{side}.parquet"):
                 if sha256_file(folder / name) != receipt["artifacts"][name]:
                     raise ValueError(f"Invalid box-prior cache artifact {folder / name}")
@@ -422,8 +439,23 @@ def train(
                 prefixes.append(db.read_parquet(str(folder / f"prefix-{side}.parquet")).df())
             if descriptive_raw is not None:
                 panel, assets = overlay(panel, descriptive_raw, year)
-                receipts.update(assets)
+                hustle_assets.update(assets)
             panels.append(panel)
+        if side == "O":
+            # Use the same measurement scale for later donors and daily fits.
+            # Box Adj starts after the first four archived seasons are complete.
+            scale_years = {2004, 2005, 2006, 2007}
+            scale_panels = [
+                panel for year, panel in zip(parents, panels, strict=True) if year in scale_years
+            ]
+            if descriptive_raw is not None and target in scale_years:
+                with duckdb.connect() as db:
+                    scale_panels.append(
+                        db.read_parquet(str(cache / f"training-{target}" / "full-O.parquet")).df()
+                    )
+            models["type_scale"] = mod["second_prior"].type_scale(
+                pd.concat(scale_panels, ignore_index=True)
+            )
         labels = sums.ratings(penalties=(40000, 40000, 0))
         if side == "D":
             labels = rapm.unshrink(labels, value, 40000)
@@ -444,32 +476,31 @@ def train(
         )
         _assert_bags(model, training)
         models[side] = model
-    return models, receipts
+    return models, receipts, hustle_assets
 
 
 def _donors(
-    cache: Path, target: int, descriptive: bool = False
+    cache: Path, target: int, before: str | None, *, warmup: bool = False
 ) -> list[tuple[int, dict[str, Any]]]:
     available = {}
-    for path in cache.glob("donor-*.json"):
+    prefix = "warmup" if warmup else "donor"
+    for path in cache.glob(f"{prefix}-*.json"):
         year = int(path.stem.split("-")[1])
-        if year != target and (descriptive or year < target):
-            payload = json.loads(path.read_text())
-            if descriptive or payload["last_played"] < f"{target}-10-15":
+        payload = json.loads(path.read_text())
+        if _eligible(year, target, payload["last_played"], before):
+            if warmup or len(payload["line_parent_years"]) >= MIN_ADJUSTMENT_LINES:
                 available[year] = payload
-    return [
-        (y, available[y]) for y in sorted(available, key=lambda y: (abs(y - target), y))[:PARENTS]
-    ]
+    nearest = sorted(available, key=lambda y: (abs(y - target), y))[:SHRINK_PARENTS]
+    return [(year, available[year]) for year in nearest]
 
 
-def _line_parents(
-    cache: Path, target: int, descriptive: bool = False
-) -> list[tuple[int, dict[str, Any]]]:
+def _line_parents(cache: Path, target: int, before: str | None) -> list[tuple[int, dict[str, Any]]]:
     rows = []
     for path in sorted(cache.glob("line-*.json")):
         year = int(path.stem.split("-")[1])
-        if year != target and (descriptive or year < target):
-            rows.append((year, json.loads(path.read_text())))
+        payload = json.loads(path.read_text())
+        if _eligible(year, target, payload["last_played"], before):
+            rows.append((year, payload))
     return rows
 
 
@@ -549,7 +580,9 @@ def _folds(season: Season, count: int) -> Any:
         print(f"{season.year} {count}-fold repeat {repeat + 1}/3", flush=True)
 
 
-def _line_donor(season: Season, models: dict[str, Any]) -> dict[str, Any]:
+def _line_donor(
+    season: Season, models: dict[str, Any], within: tuple[float, ...]
+) -> dict[str, Any]:
     """Fit Box Adj on raw box-centered held-game ridges independently of shrink donors."""
     mod, lines, names = season.mod, [], {}
     for repeat, fold, fit, test in _folds(season, 4):
@@ -570,6 +603,7 @@ def _line_donor(season: Season, models: dict[str, Any]) -> dict[str, Any]:
                 holder.rows,
                 mod,
                 (fit.off.y, fit.defense.y),
+                within=within,
             )
         )
     total = sum(lines[1:], lines[0])
@@ -577,6 +611,7 @@ def _line_donor(season: Season, models: dict[str, Any]) -> dict[str, Any]:
         "last_played": season.last_played,
         "column_order": names,
         "folds": len(lines),
+        "within": list(within),
         "line": {
             "gram": total.Q.tolist(),
             "rhs": total.c.tolist(),
@@ -742,6 +777,9 @@ def _ratings(
     if mult is not None:
         for name in mod["prior_shrink"].MULTIPLIER_COLUMNS:
             out[name] = float(mult[name].iloc[0])
+    for side in ("off", "def"):
+        out[f"box_scale_{side}"] = float(raw_rating[f"prior_scale_{side}"].iloc[0])
+        out[f"adj_scale_{side}"] = float(adj_rating[f"prior_scale_{side}"].iloc[0])
     final = out.reset_index()
     if not np.isfinite(final.select_dtypes(include="number").to_numpy(float)).all():
         raise ValueError(f"{season.year}: nonfinite reference ratings")
@@ -782,21 +820,112 @@ def _wowy(test: Any, metadata: Any, ratings: Any, mod: dict[str, Any]) -> dict[s
     return dict(zip(ARMS, np.square(adjusted).sum(axis=0).tolist(), strict=True))
 
 
+def _opening_parent(output: Path, year: int, opening: date) -> tuple[Any, str]:
+    folder = output / "terminal" / str(year - 1)
+    path = folder / "ratings.parquet"
+    manifest_path = folder / "manifest.json"
+    receipt = json.loads(manifest_path.read_text())
+    if (
+        receipt["season"] != year - 1
+        or receipt["mode"] != "openrapm-asof-terminal"
+        or receipt["ratings_sha256"] != sha256_file(path)
+        or receipt["input"]["last_played"] >= receipt["cutoffs"][0]
+        or receipt["cutoffs"][0] > opening.isoformat()
+    ):
+        raise ValueError(f"Opening parent for {year} is not a verified finished as-of snapshot")
+    with duckdb.connect() as db:
+        prior = db.read_parquet(str(path)).df()
+    cutoff = date.fromisoformat(receipt["cutoffs"][0])
+    if (
+        prior.empty
+        or prior.player_id.duplicated().any()
+        or not (prior.cutoff.dt.date == cutoff).all()
+        or not (prior.fit_through.dt.date < cutoff).all()
+        or not (prior.source_clock == "current-season").all()
+    ):
+        raise ValueError(f"Opening parent for {year} has invalid player or cutoff rows")
+    return prior, sha256_file(manifest_path)
+
+
+def _carry(
+    rating: Any, prior: Any, level: float, *, elapsed: int, games: int, enable: bool, pd: Any
+) -> tuple[Any, float]:
+    """Blend current observations with the finished prior and retain unplayed players."""
+    if rating is None:
+        opening = prior.copy()
+        opening[["possessions", "poss_def"]] = 0
+        opening["source_clock"] = "prior-season-terminal"
+        return opening, float(prior.poss_points_per100.iloc[0])
+    if not enable:
+        return rating, level
+    previous = prior.set_index("player_id")
+    current = rating.set_index("player_id")
+    # Give the prior about one full slate of games initially, fading it out
+    # by day 45. An unseen rookie starts from the league-centred zero prior.
+    pseudo_games = 15.0 * max(1.0 - elapsed / 45.0, 0.0)
+    weight = games / (games + pseudo_games)
+    if weight < 1.0:
+        point_columns = [
+            f"{name}_{side}"
+            for name in (*ARMS, "scaled_prior", "on_court", "shrunk_prior", "shrunk_on_court")
+            for side in ("off", "def")
+        ]
+        current[point_columns] = current[point_columns] * weight + previous[point_columns].reindex(
+            current.index
+        ).fillna(0) * (1 - weight)
+        for side in ("off", "def"):
+            current[f"box_adj_delta_{side}"] *= weight
+            current[f"box_anchor_{side}"] = (
+                current[f"box_adj_{side}"] - current[f"box_adj_delta_{side}"]
+            )
+        for arm in ARMS:
+            current[f"{arm}_total"] = current[f"{arm}_off"] + current[f"{arm}_def"]
+        matched = current.index.isin(previous.index)
+        current.loc[matched, "source_clock"] = "current-and-prior-season"
+        current.loc[matched, "carryover_fit_through"] = previous.fit_through.reindex(
+            current.index[matched]
+        )
+        level = weight * level + (1 - weight) * float(prior.poss_points_per100.iloc[0])
+        current["max_team_credit_residual"] *= weight
+    missing = previous.loc[~previous.index.isin(current.index)].copy()
+    missing[["possessions", "poss_def"]] = 0
+    missing["source_clock"] = "prior-season-terminal"
+    missing["carryover_fit_through"] = missing["fit_through"]
+    if missing.empty:
+        return current.reset_index(), level
+    return pd.concat([current, missing], axis=0).reset_index(), level
+
+
 def _daily(
-    season: Season, cache: Path, upstream: Path, temp: Path, output: Path, *, descriptive: bool
+    season: Season, cache: Path, upstream: Path, root: Path, *, stage: str
 ) -> dict[str, Any]:
+    output = root / stage / str(season.year)
+    descriptive = stage == "descriptive"
+    daily = stage == "asof"
+    pd = season.mod["pandas"]
+    prior = prior_digest = None
+    opening = date.fromisoformat(season.first_played)
+    early = daily and season.year < 2023
+    if daily:
+        prior, prior_digest = _opening_parent(root, season.year, opening)
+    smoothing = daily and (
+        early or json.loads((cache / "early-development.json").read_text())["promoted"]
+    )
+    raw_output = root / "early-control" / str(season.year) if early else None
+    if raw_output is not None:
+        raw_output.mkdir(parents=True, exist_ok=True)
     mod = season.mod
-    models, parents = train(
+    before = None if descriptive else season.first_played
+    models, parents, hustle_assets = train(
         cache,
         upstream,
         season.year,
         mod,
-        descriptive,
-        before=season.first_played,
+        before=before,
         descriptive_raw=season.data / "raw" if descriptive else None,
     )
-    donors = _donors(cache, season.year, descriptive)
-    lines = _line_parents(cache, season.year, descriptive)
+    donors = _donors(cache, season.year, before)
+    lines = _line_parents(cache, season.year, before)
     line = _line_coefficients(lines, season.year, mod)
     frames = _parameters(donors, season.year, mod)
     kept_scales = (
@@ -812,11 +941,14 @@ def _daily(
     paths: list[Path] = []
     origin_path = output / "origin.json"
     origin = {
-        "mode": "openrapm-descriptive" if descriptive else "openrapm-asof",
+        "mode": f"openrapm-{stage}" if stage != "terminal" else "openrapm-asof-terminal",
+        "opening_parent": prior_digest,
+        "early_policy_enabled": smoothing,
         "code": sha256_file(Path(__file__)),
         "settings": sha256_file(upstream / mod["settings"].PriorSettings().booster_file),
         "input": season.receipt,
         "box_parents": parents,
+        "hustle_assets": hustle_assets,
         "donors": {str(y): sha256_file(cache / f"donor-{y}.json") for y, _ in donors},
         "lines": {str(y): sha256_file(cache / f"line-{y}.json") for y, _ in lines},
     }
@@ -829,11 +961,15 @@ def _daily(
         origin_path.write_text(json.dumps(origin, indent=2, allow_nan=False) + "\n")
     if descriptive:
         days = [date.fromisoformat(season.last_played)]
-    else:
+    elif daily:
         days = season.schedule_days
+    else:
+        days = [date.fromisoformat(season.last_played) + timedelta(days=1)]
     for i, cutoff in enumerate(days):
         path = output / f"{cutoff}.parquet"
-        if path.exists():
+        elapsed = (cutoff - opening).days
+        raw_path = raw_output / path.name if raw_output is not None else None
+        if path.exists() and (raw_path is None or raw_path.exists()):
             paths.append(path)
             continue
         games = season.game_ids if descriptive else season.before(cutoff)
@@ -855,26 +991,38 @@ def _daily(
                 blend=mod["prior_rapm"].blend_weight(share, 0.75, 0.25),
             )
             parent_through = str(season.day[np.isin(season.stints.game_id, sorted(games))].max())
+            rating["source_clock"] = "current-season"
+            rating["fit_through"] = pd.Timestamp(parent_through)
+            rating["carryover_fit_through"] = pd.NaT
+            rating["max_team_credit_residual"] = error
         else:
-            previous = Season(season.data, max(map(int, parents)), cache, mod, temp)
-            if previous.last_played >= cutoff.isoformat():
-                raise ValueError("Opening-day carry is not from a finished played-date parent")
-            rating, level, error = _ratings(
-                previous,
-                previous.select(previous.game_ids, 1.0),
-                models,
-                line,
-                _multipliers(frames, previous.year, 1.0, mod),
+            rating, level = None, 0.0
+
+        def write_snapshot(rows: Any, scoring_level: float, destination: Path) -> None:
+            rows["season"] = season.year
+            rows["cutoff"] = cutoff
+            rows["poss_points_per100"] = scoring_level
+            for column in ("fit_through", "carryover_fit_through"):
+                rows[column] = pd.to_datetime(rows[column])
+            partial = destination.with_suffix(".partial")
+            _write(rows, partial)
+            partial.replace(destination)
+
+        if daily:
+            if raw_path is not None:
+                raw, raw_level = _carry(
+                    rating, prior, level, elapsed=elapsed, games=len(games), enable=False, pd=pd
+                )
+                raw = raw.copy()
+                if not games:
+                    raw["carryover_fit_through"] = raw["fit_through"]
+                write_snapshot(raw, raw_level, raw_path)
+            rating, level = _carry(
+                rating, prior, level, elapsed=elapsed, games=len(games), enable=smoothing, pd=pd
             )
-            parent_through = previous.last_played
-        rating["season"] = season.year
-        rating["cutoff"] = cutoff
-        rating["fit_through"] = date.fromisoformat(parent_through)
-        rating["poss_points_per100"] = level
-        rating["max_team_credit_residual"] = error
-        partial = path.with_suffix(".partial")
-        _write(rating, partial)
-        partial.replace(path)
+            if not games:
+                rating["carryover_fit_through"] = rating["fit_through"]
+        write_snapshot(rating, level, path)
         paths.append(path)
         if i % 10 == 0:
             print(f"{season.year} {cutoff} {i + 1}/{len(days)}", flush=True)
@@ -890,6 +1038,14 @@ def _daily(
         ).fetchone()
         assert maximum is not None
         error = float(maximum[0])
+        counts = db.execute(
+            "SELECT CAST(cutoff AS VARCHAR), source_clock, count(*) FROM read_parquet(?) "
+            "GROUP BY 1,2 ORDER BY 1,2",
+            [str(combined)],
+        ).fetchall()
+    coverage: dict[str, dict[str, int]] = {}
+    for day, clock, count in counts:
+        coverage.setdefault(day, {})[clock] = count
     receipt = {
         **origin,
         "clock": "completed-season descriptive" if descriptive else CLOCK,
@@ -897,33 +1053,69 @@ def _daily(
         "archive_exposure": EXPOSURE.get(season.loaded.pin.label, "historical development"),
         "cutoffs": [d.isoformat() for d in days],
         "maximum_team_credit_residual": error,
+        "coverage": coverage,
         "ratings_sha256": sha256_file(combined),
     }
     (output / "manifest.json").write_text(json.dumps(receipt, indent=2, allow_nan=False) + "\n")
+    if raw_output is not None:
+        with duckdb.connect() as db:
+            table = raw_output / "ratings.parquet"
+            partial = table.with_suffix(".partial")
+            db.read_parquet([str(raw_output / p.name) for p in paths]).write_parquet(str(partial))
+            partial.replace(table)
+        raw_receipt = {
+            **receipt,
+            "mode": "openrapm-early-control",
+            "early_policy_enabled": False,
+            "ratings_sha256": sha256_file(table),
+        }
+        raw_receipt.pop("coverage")
+        (raw_output / "manifest.json").write_text(
+            json.dumps(raw_receipt, indent=2, allow_nan=False) + "\n"
+        )
     return receipt
 
 
 def _run_one(args: argparse.Namespace, year: int) -> None:
     mod = source_modules(args.upstream)
-    path = args.cache / f"{'line' if args.stage == 'lines' else 'donor'}-{year}.json"
+    prefix = {"lines": "line", "donors": "donor"}.get(args.stage, args.stage)
+    path = args.cache / f"{prefix}-{year}.json"
     with TemporaryDirectory(prefix="bil-openrapm-reference-") as temp:
         if args.stage == "prepare" and (args.cache / f"training-{year}/manifest.json").exists():
             return
-        if args.stage in ("lines", "donors") and path.exists():
+        if args.stage in ("warmup", "lines", "donors") and path.exists():
             return
         print(f"{args.stage} {year}", flush=True)
         season = Season(args.data, year, args.cache, mod, Path(temp))
         if args.stage == "prepare":
             _training(season, args.cache)
-        elif args.stage in ("lines", "donors"):
-            models, parents = train(
+        elif args.stage in ("warmup", "lines", "donors"):
+            models, parents, _ = train(
                 args.cache, args.upstream, year, mod, before=season.first_played
             )
             if args.stage == "lines":
-                result = _line_donor(season, models)
+                warmup = _donors(args.cache, year, season.first_played, warmup=True)
+                frames = _parameters(warmup, year, mod)
+                if frames is None:
+                    raise ValueError(f"No earlier box-only shrinkage donor for {year}")
+                factors = _multipliers(frames, year, 0.75, mod)
+                within = tuple(
+                    float(factors[name].iloc[0]) for name in mod["prior_shrink"].WITHIN_COLUMNS
+                )
+                result = _line_donor(season, models, within)
+                result["warmup_parents"] = {
+                    str(y): sha256_file(args.cache / f"warmup-{y}.json") for y, _ in warmup
+                }
+            elif args.stage == "warmup":
+                result = _donor(season, models, [], [])
             else:
+                lines = _line_parents(args.cache, year, season.first_played)
+                if len(lines) < MIN_ADJUSTMENT_LINES:
+                    raise ValueError(
+                        f"Need {MIN_ADJUSTMENT_LINES} earlier Box Adj lines for donor {year}"
+                    )
                 result = _donor(
-                    season, models, _line_parents(args.cache, year), _donors(args.cache, year)
+                    season, models, lines, _donors(args.cache, year, season.first_played)
                 )
             result["box_parents"] = parents
             result["source"] = season.receipt
@@ -935,9 +1127,8 @@ def _run_one(args: argparse.Namespace, year: int) -> None:
                 season,
                 args.cache,
                 args.upstream,
-                Path(temp),
-                args.output / args.stage / str(year),
-                descriptive=args.stage == "descriptive",
+                args.output,
+                stage=args.stage,
             )
 
 
@@ -962,11 +1153,13 @@ def _run(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("prepare", "lines", "donors", "asof", "descriptive"))
+    parser.add_argument(
+        "stage", choices=("prepare", "warmup", "lines", "donors", "terminal", "asof", "descriptive")
+    )
     parser.add_argument("upstream", type=Path)
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--cache", type=Path, required=True)
-    parser.add_argument("--output", type=Path, default=Path("data/processed/openrapm/v1"))
+    parser.add_argument("--output", type=Path, default=Path("data/processed/openrapm/v2"))
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("years", type=int, nargs="+")
     _run(parser.parse_intermixed_args())
