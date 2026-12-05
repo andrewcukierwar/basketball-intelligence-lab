@@ -145,3 +145,20 @@ The build verifies the following before reading anything:
 It writes to a `.partial` directory and renames it on success. A replay of the earlier build was byte-identical for all 19 season files. The manifest has no timestamp and records the code's SHA-256, so it is stable too. v3 was rebuilt from the committed code (its `code_sha256` matches `luck.py` at this commit); every output receipt equals v2. The v3 build manifest SHA-256 is `f2290c68c42b3586d0b74c04d2ab9620c0b0d779ac79e5af93600431212ad791`. The build takes about 7 minutes on the maintainer's Mac mini.
 
 A 2004–05 note: 2,119 attempts were defended by the expansion Charlotte Bobcats, who have no prior season. Their as-of opponent rate correctly starts at the league rate; the JSON reports these attempts as `owned_attempts_without_team_box`.
+
+## Team padding and model-row p̂ (#382, Experimental)
+
+`bil.models.lebron.luck_sensitivity` recomputes p̂ from each season's `attempts` file. The #314 build is unchanged. As a check, every run rebuilds `adj_shooter_asof` and `adj_team_asof` from those files and compares them with the build; the largest difference is 2e-15. It adds three columns:
+
+- **`team_teamx_asof`.** The defending team's as-of opponent rate, padded with a *team* X. The team X is p(1−p)/var_true of team-season opponent rates on the 2004–05 to 2022–23 box logs: about 4,023 FTA and 4,117 3PA (S7's player values are 24.11 and 242.61). A team's year-to-date opponent shooting therefore gets little weight within a season. Team X is a single constant fit on all development seasons, so it is not as-of: an earlier fold uses later seasons' box logs. With one scalar per statistic and a neutral result, the effect is negligible.
+- **`shooter_modelrow_asof`** and **`shooter_modelrow_season`.** The shooter's rate over his model-row attempts only.
+
+**Model-row p̂ and the selection shift.** With model-row p̂, the season-clock level shift per offense team falls from about −1.0 to about −0.1 per 100 possessions. Its SD across teams falls from 0.31–0.66 to 0.19–0.49 (development seasons).
+
+```sh
+uv run python -m bil.models.lebron.luck_sensitivity --out data/processed/lebron-luck-sensitivity-v1
+```
+
+- **Runtime.** About 6 seconds.
+- **Manifest.** SHA-256 `c2566d1574b5e21a2c3b3e913299fe4c989eabb00a5dca211085c3254cef8599`.
+- **Results.** [lebron-upstream.md](lebron-upstream.md) reports the development forecast comparison.

@@ -250,13 +250,25 @@ def season_window(rows: Rows, season: int, cutoff: int | None = None) -> IntArra
 class PriorTable:
     """Box priors by player: descriptive per season, and as-of per player-game."""
 
-    def __init__(self, data_root: Path, digests: dict[str, str]) -> None:
-        build = data_root.parent / BOX_BUILD
-        _verify(build / "manifest.json", BOX_MANIFEST_SHA256)
+    def __init__(
+        self,
+        data_root: Path,
+        digests: dict[str, str],
+        build_path: Path = BOX_BUILD,
+        manifest_sha256: str = BOX_MANIFEST_SHA256,
+        variant: str = "ii",
+    ) -> None:
+        """``build_path``, ``manifest_sha256`` and ``variant`` select another prior build or
+        padding variant (#382 development comparison). Its columns are read under the primary
+        variant's names (``<config>_ii_<side>``), so the rest of the code is unchanged."""
+        build = data_root.parent / build_path
+        _verify(build / "manifest.json", manifest_sha256)
         manifest = json.loads((build / "manifest.json").read_bytes())
         for name, digest in manifest["outputs_sha256"].items():
-            digests[str(BOX_BUILD / name)] = _verify(build / name, digest)
-        cols = ", ".join(f'"{c}_ii_{s}"' for c in CONFIGS for s in ("off", "def"))
+            digests[str(build_path / name)] = _verify(build / name, digest)
+        cols = ", ".join(
+            f'"{c}_{variant}_{s}" AS "{c}_ii_{s}"' for c in CONFIGS for s in ("off", "def")
+        )
         db = duckdb.connect()
         self.desc = db.execute(
             f"SELECT season_start_year, player_id, {cols} "

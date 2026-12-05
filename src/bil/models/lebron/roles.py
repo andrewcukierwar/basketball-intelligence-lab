@@ -42,6 +42,14 @@ the current-season features are ignored. Above it, membership is padded toward t
 prior-season descriptive membership with weight m / (m + 500 minutes). A player with no prior
 season is padded toward the parent's role shares. Later games never change an earlier row.
 
+**Aligned build (#382, Experimental).** ``--aligned`` keeps every rule above except the as-of
+prior membership. Instead of the prior season's descriptive membership, which was scored under
+that season's parent, it re-scores the player's latest season within the parent window (*s*−3
+to *s*−1) under parent *s*. A player who missed *s*−1 keeps a prior, and every blended membership
+uses one centroid basis. It also writes ``rescored.parquet``: each parent window season scored
+under parent *s*, which the aligned box prior pools. Parent *s* is fit on ended seasons only, so
+the re-scoring remains strictly as-of. The default build is unchanged.
+
 Usage:
     python -m bil.models.lebron.roles --out data/processed/lebron-roles-v3 \\
         --summary docs/research/lebron-roles-v1.json
@@ -70,6 +78,7 @@ from scipy.optimize import linear_sum_assignment  # type: ignore[import-untyped]
 from bil.models.lebron.luck import BOX_PINS, _quote, _sha256, _verify
 
 CONTRACT = "lebron-roles-issue-315-v2"
+ALIGNED_CONTRACT = "lebron-roles-issue-382-aligned-v1"
 SEASONS = tuple(range(2004, 2026))
 PARENT_WINDOW = 3
 # Regular season and playoffs. Shot detail has no play-in (005) games, so box-only play-in rows
@@ -653,6 +662,31 @@ def classic_onehot(parent: Parent, x: FloatArray) -> FloatArray:
     return np.eye(K, dtype=np.float64)[roles]
 
 
+def rescore_window(
+    parent: Parent, window: Sequence[tuple[int, FloatArray, NDArray[np.int64]]]
+) -> tuple[list[dict[str, Any]], dict[int, tuple[FloatArray, FloatArray]]]:
+    """#382: score each (season, features, ids) of a parent's window under that parent.
+
+    Returns one frame per season, and each player's (classic, soft) membership from his latest
+    season in the window (``window`` is in ascending season order)."""
+    frames: list[dict[str, Any]] = []
+    latest: dict[int, tuple[FloatArray, FloatArray]] = {}
+    for prev, x, ids in window:
+        classic, soft = classic_onehot(parent, x), soft_membership(parent, x)
+        frames.append(
+            {
+                "parent_season": np.full(len(ids), parent.season, dtype=np.int64),
+                "season_start_year": np.full(len(ids), prev, dtype=np.int64),
+                "player_id": ids,
+                **{f"c{k:02d}": classic[:, k] for k in range(K)},
+                **{f"p{k:02d}": soft[:, k] for k in range(K)},
+            }
+        )
+        for i, pid in enumerate(ids.tolist()):
+            latest[pid] = (classic[i], soft[i])
+    return frames, latest
+
+
 def asof_sql(table: str) -> str:
     """Per player-game sums over the player's earlier games of the season (strictly before)."""
     sums = ", ".join(f"coalesce(sum({c}) OVER w, 0) AS {c}" for c in SUM_COLUMNS)
@@ -715,7 +749,8 @@ def _sums(db: duckdb.DuckDBPyConnection, sql: str) -> dict[str, NDArray[Any]]:
     return dict(db.execute(sql).fetchnumpy())
 
 
-def run(data_root: Path, out: Path) -> dict[str, Any]:
+def run(data_root: Path, out: Path, aligned: bool = False) -> dict[str, Any]:
+    """Build the roles. ``aligned`` is #382's Experimental re-scoring (see the module docstring)."""
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     raw = data_root / "raw"
@@ -747,6 +782,7 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
     prior_classic: dict[int, dict[int, FloatArray]] = {}
     prior_soft: dict[int, dict[int, FloatArray]] = {}
     asof_frames: list[dict[str, Any]] = []
+    rescored_frames: list[dict[str, Any]] = []
     for year in SEASONS:
         fit_years = parent_window(year, tuple(season_sums))
         stacked = [season_x(y) for y in fit_years]
@@ -775,6 +811,12 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
                     **{f: float(x[i, j]) for j, f in enumerate(FEATURES)},
                 }
             )
+        # Aligned: the parent window's seasons re-scored under this parent; the latest wins.
+        latest: dict[int, tuple[FloatArray, FloatArray]] = {}
+        if aligned and fit_years != (year,):
+            window = [(prev, *season_x(prev)[::2]) for prev in fit_years]
+            frames, latest = rescore_window(parent, window)
+            rescored_frames.extend(frames)
         if year == SEASONS[0]:
             continue
         cum = _sums(db, asof_sql(f"pg_{year}"))
@@ -783,9 +825,16 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
         ax = features(cum, h)
         m = np.asarray(cum["minutes"], dtype=np.float64)
         weight = current_weight(m)
-        pc = np.array([prior_classic[year - 1].get(int(i), parent.classic_shares) for i in aids])
-        ps = np.array([prior_soft[year - 1].get(int(i), parent.weights) for i in aids])
-        has_prior = np.array([int(i) in prior_classic[year - 1] for i in aids])
+        if aligned:
+            pc = np.array([latest.get(int(i), (parent.classic_shares,))[0] for i in aids])
+            ps = np.array([latest[int(i)][1] if int(i) in latest else parent.weights for i in aids])
+            has_prior = np.array([int(i) in latest for i in aids])
+        else:
+            pc = np.array(
+                [prior_classic[year - 1].get(int(i), parent.classic_shares) for i in aids]
+            )
+            ps = np.array([prior_soft[year - 1].get(int(i), parent.weights) for i in aids])
+            has_prior = np.array([int(i) in prior_classic[year - 1] for i in aids])
         classic_mix = pad_membership(classic_onehot(parent, ax), pc, m)
         soft_mix = pad_membership(soft_membership(parent, ax), ps, m)
         asof_frames.append(
@@ -810,10 +859,24 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
     _write_parquet(
         db, asof_columns, asof_path, "season_start_year, player_id, game_date, game_id", staging
     )
+    outputs = [descriptive_path, asof_path]
+    if aligned:
+        rescored_columns = {
+            k: np.concatenate([frame[k] for frame in rescored_frames]) for k in rescored_frames[0]
+        }
+        rescored_path = staging / "rescored.parquet"
+        _write_parquet(
+            db,
+            rescored_columns,
+            rescored_path,
+            "parent_season, season_start_year, player_id",
+            staging,
+        )
+        outputs.append(rescored_path)
     parents_json = {_label(y): p.to_json() for y, p in parents.items()}
     (staging / "parents.json").write_text(json.dumps(parents_json, indent=2, sort_keys=True) + "\n")
-    manifest = {
-        "contract": CONTRACT,
+    manifest: dict[str, Any] = {
+        "contract": ALIGNED_CONTRACT if aligned else CONTRACT,
         "code_sha256": _sha256(Path(__file__)),
         "roles": list(ROLES),
         "features": list(FEATURES),
@@ -830,10 +893,10 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
             "cut_quantiles": {k: list(v) for k, v in CUT_QUANTILES.items()},
         },
         "inputs_sha256": dict(sorted(digests.items())),
-        "outputs_sha256": {
-            p.name: _sha256(p) for p in (descriptive_path, asof_path, staging / "parents.json")
-        },
+        "outputs_sha256": {p.name: _sha256(p) for p in (*outputs, staging / "parents.json")},
     }
+    if aligned:
+        manifest["constants"]["aligned_issue_382"] = True
     (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     staging.rename(out)
     return manifest
@@ -996,9 +1059,12 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--summary", type=Path, help="write the aggregate summary JSON here")
     parser.add_argument("--summary-only", action="store_true", help="summarize an existing build")
+    parser.add_argument(
+        "--aligned", action="store_true", help="#382 Experimental: re-score priors under parent s"
+    )
     args = parser.parse_args()
     if not args.summary_only:
-        run(args.data, args.out)
+        run(args.data, args.out, args.aligned)
     if args.summary is not None:
         body = json.dumps(summarize(args.out, args.data / "raw"), indent=2, sort_keys=True)
         args.summary.write_text(body + "\n")

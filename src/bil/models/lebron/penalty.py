@@ -232,11 +232,14 @@ def forecast(
     half_life: float,
     levels: Sequence[str] = LEVELS,
     log: bool = True,
+    fixed_alphas: Sequence[float] = FIXED_ALPHAS,
+    scaled_lambdas: Sequence[float] = SCALED_LAMBDAS,
 ) -> Scored:
     """Predictions for every arm on every held-out regular-season possession.
 
-    Arms: `prior` (box prior only), `fixed:<α>` and `scaled:<λ>` (α = λ·Σw/2), each
-    with every level in `levels` as `<arm>|<level>`."""
+    Arms: `prior` (box prior only), `fixed:<α>` for α in ``fixed_alphas`` and `scaled:<λ>`
+    (α = λ·Σw/2) for λ in ``scaled_lambdas``, each with every level in `levels` as
+    `<arm>|<level>`."""
     tracker = rapm.AsofPriors(priors, rows.design, config)
     out = Scored([], [], [], {}, {})
     for season in seasons:
@@ -252,16 +255,16 @@ def forecast(
             lv = {k: level(rows, k, index, weights, cutoff) for k in levels}
             arms: dict[str, tuple[FloatArray, FloatArray]] = {"prior": (po, pd)}
             sumw = float(weights.sum())
-            scaled = {lam * sumw / 2: lam for lam in SCALED_LAMBDAS}
-            for alpha, o, d in ratings(rows, index, weights, po, pd, [*FIXED_ALPHAS, *scaled]):
-                if alpha in FIXED_ALPHAS:
+            scaled = {lam * sumw / 2: lam for lam in scaled_lambdas}
+            for alpha, o, d in ratings(rows, index, weights, po, pd, [*fixed_alphas, *scaled]):
+                if alpha in fixed_alphas:
                     arms[f"fixed:{alpha:g}"] = (o, d)
                 if alpha in scaled:
                     arms[f"scaled:{scaled[alpha]:g}"] = (o, d)
             if index.size == 0:  # no fit: every arm is the prior, as in #318
-                for alpha in FIXED_ALPHAS:
+                for alpha in fixed_alphas:
                     arms[f"fixed:{alpha:g}"] = (po, pd)
-                for lam in SCALED_LAMBDAS:
+                for lam in scaled_lambdas:
                     arms[f"scaled:{lam:g}"] = (po, pd)
             out.y.append(rows.y["none:asof"][hold])
             out.game.append(game_id[hold])

@@ -192,3 +192,29 @@ uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-pri
 - The build takes about 30 seconds.
 - A full replay produced a byte-identical manifest.
 - The manifest records the code's SHA-256 and every constant, with no timestamp. Its own SHA-256 is `4977940dcdb150739cdfea03f75be621fb08d3d485ca4c3fab666c83b37a4225`.
+
+## Aligned build (#382, Experimental)
+
+`--aligned` reads the aligned roles build (`lebron-roles-v4-aligned`) and changes four things:
+
+- **One centroid basis.** The (ii) X fit pools the parent window's seasons as re-scored under parent *s*. The as-of μ_k adds the previous season, also re-scored under parent *s*.
+- **Ridge scaling and collinearity.**
+  - Possession weights sum to 1, so α no longer weakens as rows grow. With mean-1 weights, a fixed α = 100 shrinks 25% at N = 401 and 2.3% at N = 4,315.
+  - The grid is 1e-5 to 1 and excludes 0.
+  - The offense ridge drops `pts`, which is rebuilt from the shooting inputs beside it. With `pts` in, the folds chose the grid's lower edge (1e-5, effectively OLS), and fg2% and ft% kept #382's negative weights (−0.43, −0.17).
+- **Padded pace and GS%.** Early in an as-of season, per-36 pace and the league GS% are padded toward the previous season, with 7,200 player-minutes and 300 appearances.
+- **Centering.** Centering adds 20,000 pseudo-possessions, spread over the players seen so far by their previous-season possessions. On the second day, the season's debutants are no longer centered on opening night's players alone.
+
+These constants are **Original** and were not tuned.
+
+```sh
+uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-prior-v4-aligned --aligned
+```
+
+- **Selected α (sum-1 units).**
+  - Offense picks 0.01, an interior value; defense picks 0.1 (about 430 in mean-1 units, stronger than v3's 100).
+  - For 2025–26, every offense shooting-percentage weight is now positive (fg2% +0.26, fg3% +0.11, ft% +0.13).
+  - The price: `2026` (ii) offense fold RMSE is 1.38 and 1.29, against v3's 1.36 and 1.23. Without `pts`, the box offense fits the targets slightly worse.
+- **`2026` defensive prior SD.** The possession-weighted SD (#316's `weighted_sd`) is 0.41–0.42, against v3's 0.44–0.45. The stronger defensive α accounts for part of the drop. #382's gap to the published boxDLEBRON's 1.00 is not caused by α scaling: the defensive targets are only weakly predictable from box inputs.
+- **Manifest.** SHA-256 `b6e0586b447ada6665708075694c18ad015a74fc250689bdec83bb1bf66eac00`.
+- **Reference.** The reference keeps v3. [lebron-upstream.md](lebron-upstream.md) has the development comparison.
