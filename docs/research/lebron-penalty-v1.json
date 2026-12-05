@@ -1,0 +1,878 @@
+{
+ "version": "lebron-penalty-issue-381-v1",
+ "provenance": "Development only (rows before 2023-07-01). Experimental (#381); the #317 reference keeps \u03b1 = \u03bb\u00b7n/2 (project plan rule 3).",
+ "fixed_alphas": [
+  30.0,
+  100.0,
+  300.0,
+  1000.0,
+  3000.0,
+  10000.0,
+  30000.0,
+  100000.0
+ ],
+ "scaled_lambdas": [
+  0.001,
+  0.0025,
+  0.005,
+  0.01,
+  0.025,
+  0.05,
+  0.1,
+  0.25,
+  0.5
+ ],
+ "early_days": [
+  0,
+  1,
+  3,
+  7,
+  14
+ ],
+ "step_days": 14,
+ "inputs_sha256": {
+  "data/processed/lebron-box-prior-v3/asof.parquet": "d372acd4a5a8d82d0cf82fb96f26fb63b293d9a33db11d7be005e790a34d29d7",
+  "data/processed/lebron-box-prior-v3/asof_mu.parquet": "5a92d0e576b56a86048b61bb6c91a65bb23db606b69c5d0f604b09367712922f",
+  "data/processed/lebron-box-prior-v3/descriptive.parquet": "eda279c3da92a01235a1de7884b04cf72379fb5781cbf7ad8e6b078e8ccb4e86",
+  "data/processed/lebron-box-prior-v3/parents.json": "f3155858ac54e2ea3b91bbfb0e4078a955677c62ac405a38a77269837b1416ba",
+  "data/processed/lebron-luck-v3/2004-05.parquet": "f2b373695cc7bbf0ee9e6bd54dc342b2caaf3f4b3adf1cf0d4de6a6bdd62bdd7",
+  "data/processed/lebron-luck-v3/2005-06.parquet": "e76b437888705a510f7359d3dfe8fe8027c4a5643e38c6d437157685a45f0d6d",
+  "data/processed/lebron-luck-v3/2006-07.parquet": "21906f4f38ee8296ff969c9e3e6f65b8e6849cd62e1ac8b3a0adc08d9485fddf",
+  "data/processed/lebron-luck-v3/2007-08.parquet": "278489a3edd9e00564e68d95f1e1adde311e1196841a630c4210bcc4b20522f3",
+  "data/processed/lebron-luck-v3/2008-09.parquet": "e510aea1a805f523940649d65285e98e92cef81fb3481aa34ffda01020188866",
+  "data/processed/lebron-luck-v3/2009-10.parquet": "e0b115ab2e10eed2ddbd0c93e56c49a4172548aee6e513f9f378d05f2c63fcc2",
+  "data/processed/lebron-luck-v3/2010-11.parquet": "25486d4cec7f1bc5d8bc834f9aa875e7b4e57a5fadd1fa973fb60c83e03aab55",
+  "data/processed/lebron-luck-v3/2012-13.parquet": "943cce360e3f6054593da43b396d0ef48fae1bcc5c72e28edb4feef9ff88ad81",
+  "data/processed/lebron-luck-v3/2014-15.parquet": "bf64b83205a1cdeec0f6a05da08b8cf772c35249ad4a356157c35b6ec36aebba",
+  "data/processed/lebron-luck-v3/2015-16.parquet": "f7631d36dbea9c883947217e9c9815fef8931ca3ccb6fb89ed84a524b0d09490",
+  "data/processed/lebron-luck-v3/2016-17.parquet": "6ce3f80a5e83d779c7804ff3c801455c80897523753647459fff2e1b5fb93bea",
+  "data/processed/lebron-luck-v3/2018-19.parquet": "0e66e90ca6b235b61e1d946ccf0eaca07e34d400b0d8055e83f22296d5b5a0f3",
+  "data/processed/lebron-luck-v3/2019-20.parquet": "1c68ab2da10c786e64bc696b75befb63dbe24d2cf672ed4f00a9efd77cfd71e3",
+  "data/processed/lebron-luck-v3/2020-21.parquet": "b0caa5755e2acd69d1f224bd5a935bce90a2179786f7f8527068a52bc4a86576",
+  "data/processed/lebron-luck-v3/2021-22.parquet": "903810c31f584be6f2f0ec39497a8c0e059350a1aec59c548f94e50015c81f17",
+  "data/processed/lebron-luck-v3/2022-23.parquet": "3504bae5eaeb4a11b3c88d3a04e53de02d3d36185f6b261bfb1c82376eaf1106",
+  "data/processed/lebron-luck-v3/2023-24.parquet": "d934d1bbda29b2c82a19e023b4c4e2fc93af25932d98ceee3d219f880f9c6aec",
+  "data/processed/lebron-luck-v3/2024-25.parquet": "703e8a87395dd16dd34ea809d5a09787dd07c4dc76080653a29f222267daab1d",
+  "data/processed/lebron-luck-v3/2025-26.parquet": "787292967402ab1a7734eab0dcaf55019a84a7faa9b556708b43c7eca1b24245"
+ },
+ "configs": {
+  "classic": {
+   "selection": {
+    "seasons": [
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018,
+     2019
+    ],
+    "possessions": 2361411,
+    "mse": {
+     "prior|window": 12806.057,
+     "prior|recent:30": 12805.076,
+     "prior|recent:90": 12805.412,
+     "prior|recent:365": 12806.274,
+     "fixed:30|window": 12895.234,
+     "fixed:30|recent:30": 12894.338,
+     "fixed:30|recent:90": 12894.202,
+     "fixed:30|recent:365": 12894.78,
+     "fixed:100|window": 12846.619,
+     "fixed:100|recent:30": 12845.758,
+     "fixed:100|recent:90": 12845.756,
+     "fixed:100|recent:365": 12846.369,
+     "fixed:300|window": 12818.172,
+     "fixed:300|recent:30": 12817.312,
+     "fixed:300|recent:90": 12817.417,
+     "fixed:300|recent:365": 12818.078,
+     "fixed:1000|window": 12802.811,
+     "fixed:1000|recent:30": 12801.919,
+     "fixed:1000|recent:90": 12802.129,
+     "fixed:1000|recent:365": 12802.864,
+     "fixed:3000|window": 12799.381,
+     "fixed:3000|recent:30": 12798.45,
+     "fixed:3000|recent:90": 12798.736,
+     "fixed:3000|recent:365": 12799.542,
+     "fixed:10000|window": 12800.896,
+     "fixed:10000|recent:30": 12799.941,
+     "fixed:10000|recent:90": 12800.274,
+     "fixed:10000|recent:365": 12801.132,
+     "fixed:30000|window": 12803.228,
+     "fixed:30000|recent:30": 12802.271,
+     "fixed:30000|recent:90": 12802.619,
+     "fixed:30000|recent:365": 12803.495,
+     "fixed:100000|window": 12804.938,
+     "fixed:100000|recent:30": 12803.983,
+     "fixed:100000|recent:90": 12804.336,
+     "fixed:100000|recent:365": 12805.218,
+     "scaled:0.5|window": 12802.698,
+     "scaled:0.5|recent:30": 12801.69,
+     "scaled:0.5|recent:90": 12801.976,
+     "scaled:0.5|recent:365": 12802.84,
+     "scaled:0.001|window": 13018.405,
+     "scaled:0.001|recent:30": 13017.063,
+     "scaled:0.001|recent:90": 13016.554,
+     "scaled:0.001|recent:365": 13017.098,
+     "scaled:0.0025|window": 12931.968,
+     "scaled:0.0025|recent:30": 12930.707,
+     "scaled:0.0025|recent:90": 12930.291,
+     "scaled:0.0025|recent:365": 12930.905,
+     "scaled:0.005|window": 12881.463,
+     "scaled:0.005|recent:30": 12880.26,
+     "scaled:0.005|recent:90": 12879.944,
+     "scaled:0.005|recent:365": 12880.606,
+     "scaled:0.01|window": 12845.048,
+     "scaled:0.01|recent:30": 12843.89,
+     "scaled:0.01|recent:90": 12843.694,
+     "scaled:0.01|recent:365": 12844.398,
+     "scaled:0.025|window": 12816.852,
+     "scaled:0.025|recent:30": 12815.734,
+     "scaled:0.025|recent:90": 12815.698,
+     "scaled:0.025|recent:365": 12816.457,
+     "scaled:0.05|window": 12806.787,
+     "scaled:0.05|recent:30": 12805.694,
+     "scaled:0.05|recent:90": 12805.765,
+     "scaled:0.05|recent:365": 12806.559,
+     "scaled:0.1|window": 12802.579,
+     "scaled:0.1|recent:30": 12801.511,
+     "scaled:0.1|recent:90": 12801.67,
+     "scaled:0.1|recent:365": 12802.494,
+     "scaled:0.25|window": 12801.764,
+     "scaled:0.25|recent:30": 12800.732,
+     "scaled:0.25|recent:90": 12800.976,
+     "scaled:0.25|recent:365": 12801.827
+    },
+    "mse_days_0_14": {
+     "prior|window": 12675.988,
+     "prior|recent:30": 12676.536,
+     "prior|recent:90": 12678.729,
+     "prior|recent:365": 12678.833,
+     "fixed:30|window": 12891.674,
+     "fixed:30|recent:30": 12891.226,
+     "fixed:30|recent:90": 12891.88,
+     "fixed:30|recent:365": 12891.834,
+     "fixed:100|window": 12745.945,
+     "fixed:100|recent:30": 12745.956,
+     "fixed:100|recent:90": 12747.15,
+     "fixed:100|recent:365": 12747.167,
+     "fixed:300|window": 12694.78,
+     "fixed:300|recent:30": 12695.09,
+     "fixed:300|recent:90": 12696.683,
+     "fixed:300|recent:365": 12696.753,
+     "fixed:1000|window": 12677.407,
+     "fixed:1000|recent:30": 12677.925,
+     "fixed:1000|recent:90": 12679.854,
+     "fixed:1000|recent:365": 12679.981,
+     "fixed:3000|window": 12674.948,
+     "fixed:3000|recent:30": 12675.563,
+     "fixed:3000|recent:90": 12677.682,
+     "fixed:3000|recent:365": 12677.844,
+     "fixed:10000|window": 12675.533,
+     "fixed:10000|recent:30": 12676.191,
+     "fixed:10000|recent:90": 12678.405,
+     "fixed:10000|recent:365": 12678.588,
+     "fixed:30000|window": 12676.031,
+     "fixed:30000|recent:30": 12676.703,
+     "fixed:30000|recent:90": 12678.949,
+     "fixed:30000|recent:365": 12679.139,
+     "fixed:100000|window": 12676.258,
+     "fixed:100000|recent:30": 12676.934,
+     "fixed:100000|recent:90": 12679.192,
+     "fixed:100000|recent:365": 12679.385,
+     "scaled:0.5|window": 12677.088,
+     "scaled:0.5|recent:30": 12677.215,
+     "scaled:0.5|recent:90": 12678.876,
+     "scaled:0.5|recent:365": 12679.016,
+     "scaled:0.001|window": 14114.729,
+     "scaled:0.001|recent:30": 14109.335,
+     "scaled:0.001|recent:90": 14106.695,
+     "scaled:0.001|recent:365": 14106.403,
+     "scaled:0.0025|window": 13505.916,
+     "scaled:0.0025|recent:30": 13501.63,
+     "scaled:0.0025|recent:90": 13499.065,
+     "scaled:0.0025|recent:365": 13499.177,
+     "scaled:0.005|window": 13184.111,
+     "scaled:0.005|recent:30": 13180.731,
+     "scaled:0.005|recent:90": 13178.551,
+     "scaled:0.005|recent:365": 13178.792,
+     "scaled:0.01|window": 12967.321,
+     "scaled:0.01|recent:30": 12964.786,
+     "scaled:0.01|recent:90": 12963.222,
+     "scaled:0.01|recent:365": 12963.483,
+     "scaled:0.025|window": 12802.077,
+     "scaled:0.025|recent:30": 12800.493,
+     "scaled:0.025|recent:90": 12799.869,
+     "scaled:0.025|recent:365": 12800.079,
+     "scaled:0.05|window": 12737.372,
+     "scaled:0.05|recent:30": 12736.365,
+     "scaled:0.05|recent:90": 12736.423,
+     "scaled:0.05|recent:365": 12736.585,
+     "scaled:0.1|window": 12702.895,
+     "scaled:0.1|recent:30": 12702.34,
+     "scaled:0.1|recent:90": 12703.008,
+     "scaled:0.1|recent:365": 12703.141,
+     "scaled:0.25|window": 12682.608,
+     "scaled:0.25|recent:30": 12682.491,
+     "scaled:0.25|recent:90": 12683.806,
+     "scaled:0.25|recent:365": 12683.933
+    },
+    "picks": {
+     "fixed": "fixed:3000|window",
+     "scaled": "scaled:0.25|window"
+    },
+    "level_for_fixed": "recent:30"
+   },
+   "test": {
+    "seasons": [
+     2020,
+     2021,
+     2022
+    ],
+    "possessions": 604865,
+    "early_possessions": 54925,
+    "mse": {
+     "prior|window": 14129.949,
+     "fixed:3000|window": 14125.136,
+     "fixed:3000|recent:30": 14122.423,
+     "scaled:0.1|window": 14128.111,
+     "scaled:0.25|window": 14127.407
+    },
+    "mse_days_0_14": {
+     "prior|window": 14082.663,
+     "fixed:3000|window": 14082.268,
+     "scaled:0.1|window": 14103.839,
+     "scaled:0.25|window": 14088.003
+    },
+    "contrasts": {
+     "fixed_minus_frozen": {
+      "delta": -2.9746,
+      "ci95_game": [
+       -4.1039,
+       -1.8582
+      ],
+      "verdict": "better"
+     },
+     "fixed_minus_reselected_scaled": {
+      "delta": -2.271,
+      "ci95_game": [
+       -3.1936,
+       -1.367
+      ],
+      "verdict": "better"
+     },
+     "reselected_scaled_minus_frozen": {
+      "delta": -0.7035,
+      "ci95_game": [
+       -1.4401,
+       -0.0132
+      ],
+      "verdict": "better"
+     },
+     "frozen_minus_prior": {
+      "delta": -1.8383,
+      "ci95_game": [
+       -3.4446,
+       -0.1846
+      ],
+      "verdict": "better"
+     },
+     "level_change_for_fixed": {
+      "delta": -2.7131,
+      "ci95_game": [
+       -3.341,
+       -2.0531
+      ],
+      "verdict": "better"
+     }
+    },
+    "contrasts_days_0_14": {
+     "fixed_minus_frozen_days_0_14": {
+      "delta": -21.5708,
+      "ci95_game": [
+       -31.87,
+       -11.051
+      ],
+      "verdict": "better"
+     }
+    }
+   }
+  },
+  "2026": {
+   "selection": {
+    "seasons": [
+     2014,
+     2015,
+     2016,
+     2018,
+     2019
+    ],
+    "possessions": 994888,
+    "mse": {
+     "prior|window": 13382.926,
+     "prior|recent:30": 13381.27,
+     "prior|recent:90": 13381.163,
+     "prior|recent:365": 13382.926,
+     "fixed:30|window": 13402.216,
+     "fixed:30|recent:30": 13402.579,
+     "fixed:30|recent:90": 13401.878,
+     "fixed:30|recent:365": 13402.216,
+     "fixed:100|window": 13389.772,
+     "fixed:100|recent:30": 13389.979,
+     "fixed:100|recent:90": 13389.357,
+     "fixed:100|recent:365": 13389.772,
+     "fixed:300|window": 13380.755,
+     "fixed:300|recent:30": 13380.72,
+     "fixed:300|recent:90": 13380.215,
+     "fixed:300|recent:365": 13380.755,
+     "fixed:1000|window": 13374.577,
+     "fixed:1000|recent:30": 13374.136,
+     "fixed:1000|recent:90": 13373.814,
+     "fixed:1000|recent:365": 13374.577,
+     "fixed:3000|window": 13373.31,
+     "fixed:3000|recent:30": 13372.42,
+     "fixed:3000|recent:90": 13372.274,
+     "fixed:3000|recent:365": 13373.31,
+     "fixed:10000|window": 13375.448,
+     "fixed:10000|recent:30": 13374.141,
+     "fixed:10000|recent:90": 13374.137,
+     "fixed:10000|recent:365": 13375.448,
+     "fixed:30000|window": 13378.425,
+     "fixed:30000|recent:30": 13376.895,
+     "fixed:30000|recent:90": 13376.962,
+     "fixed:30000|recent:365": 13378.425,
+     "fixed:100000|window": 13380.86,
+     "fixed:100000|recent:30": 13379.226,
+     "fixed:100000|recent:90": 13379.325,
+     "fixed:100000|recent:365": 13380.86,
+     "scaled:0.001|window": 13390.458,
+     "scaled:0.001|recent:30": 13390.646,
+     "scaled:0.001|recent:90": 13390.035,
+     "scaled:0.001|recent:365": 13390.458,
+     "scaled:0.0025|window": 13382.347,
+     "scaled:0.0025|recent:30": 13382.335,
+     "scaled:0.0025|recent:90": 13381.82,
+     "scaled:0.0025|recent:365": 13382.347,
+     "scaled:0.005|window": 13377.649,
+     "scaled:0.005|recent:30": 13377.428,
+     "scaled:0.005|recent:90": 13377.011,
+     "scaled:0.005|recent:365": 13377.649,
+     "scaled:0.01|window": 13374.587,
+     "scaled:0.01|recent:30": 13374.109,
+     "scaled:0.01|recent:90": 13373.804,
+     "scaled:0.01|recent:365": 13374.587,
+     "scaled:0.025|window": 13373.287,
+     "scaled:0.025|recent:30": 13372.429,
+     "scaled:0.025|recent:90": 13372.275,
+     "scaled:0.025|recent:365": 13373.287,
+     "scaled:0.05|window": 13374.01,
+     "scaled:0.05|recent:30": 13372.882,
+     "scaled:0.05|recent:90": 13372.824,
+     "scaled:0.05|recent:365": 13374.01,
+     "scaled:0.1|window": 13375.608,
+     "scaled:0.1|recent:30": 13374.266,
+     "scaled:0.1|recent:90": 13374.277,
+     "scaled:0.1|recent:365": 13375.608,
+     "scaled:0.25|window": 13378.152,
+     "scaled:0.25|recent:30": 13376.627,
+     "scaled:0.25|recent:90": 13376.694,
+     "scaled:0.25|recent:365": 13378.152,
+     "scaled:0.5|window": 13379.815,
+     "scaled:0.5|recent:30": 13378.214,
+     "scaled:0.5|recent:90": 13378.304,
+     "scaled:0.5|recent:365": 13379.815
+    },
+    "mse_days_0_14": {
+     "prior|window": 13228.862,
+     "prior|recent:30": 13234.105,
+     "prior|recent:90": 13229.495,
+     "prior|recent:365": 13228.862,
+     "fixed:30|window": 13275.528,
+     "fixed:30|recent:30": 13281.487,
+     "fixed:30|recent:90": 13277.294,
+     "fixed:30|recent:365": 13275.528,
+     "fixed:100|window": 13244.518,
+     "fixed:100|recent:30": 13250.052,
+     "fixed:100|recent:90": 13246.133,
+     "fixed:100|recent:365": 13244.518,
+     "fixed:300|window": 13230.266,
+     "fixed:300|recent:30": 13235.259,
+     "fixed:300|recent:90": 13231.728,
+     "fixed:300|recent:365": 13230.266,
+     "fixed:1000|window": 13223.452,
+     "fixed:1000|recent:30": 13227.724,
+     "fixed:1000|recent:90": 13224.739,
+     "fixed:1000|recent:365": 13223.452,
+     "fixed:3000|window": 13222.78,
+     "fixed:3000|recent:30": 13226.493,
+     "fixed:3000|recent:90": 13223.923,
+     "fixed:3000|recent:365": 13222.78,
+     "fixed:10000|window": 13225.142,
+     "fixed:10000|recent:30": 13228.517,
+     "fixed:10000|recent:90": 13226.185,
+     "fixed:10000|recent:365": 13225.142,
+     "fixed:30000|window": 13227.712,
+     "fixed:30000|recent:30": 13230.966,
+     "fixed:30000|recent:90": 13228.72,
+     "fixed:30000|recent:365": 13227.712,
+     "fixed:100000|window": 13229.621,
+     "fixed:100000|recent:30": 13232.827,
+     "fixed:100000|recent:90": 13230.617,
+     "fixed:100000|recent:365": 13229.621,
+     "scaled:0.001|window": 13251.685,
+     "scaled:0.001|recent:30": 13257.253,
+     "scaled:0.001|recent:90": 13253.375,
+     "scaled:0.001|recent:365": 13251.685,
+     "scaled:0.0025|window": 13235.888,
+     "scaled:0.0025|recent:30": 13241.02,
+     "scaled:0.0025|recent:90": 13237.447,
+     "scaled:0.0025|recent:365": 13235.888,
+     "scaled:0.005|window": 13228.775,
+     "scaled:0.005|recent:30": 13233.512,
+     "scaled:0.005|recent:90": 13230.228,
+     "scaled:0.005|recent:365": 13228.775,
+     "scaled:0.01|window": 13224.593,
+     "scaled:0.01|recent:30": 13228.908,
+     "scaled:0.01|recent:90": 13225.939,
+     "scaled:0.01|recent:365": 13224.593,
+     "scaled:0.025|window": 13222.655,
+     "scaled:0.025|recent:30": 13226.473,
+     "scaled:0.025|recent:90": 13223.866,
+     "scaled:0.025|recent:365": 13222.655,
+     "scaled:0.05|window": 13223.131,
+     "scaled:0.05|recent:30": 13226.682,
+     "scaled:0.05|recent:90": 13224.256,
+     "scaled:0.05|recent:365": 13223.131,
+     "scaled:0.1|window": 13224.486,
+     "scaled:0.1|recent:30": 13227.87,
+     "scaled:0.1|recent:90": 13225.548,
+     "scaled:0.1|recent:365": 13224.486,
+     "scaled:0.25|window": 13226.711,
+     "scaled:0.25|recent:30": 13229.982,
+     "scaled:0.25|recent:90": 13227.728,
+     "scaled:0.25|recent:365": 13226.711,
+     "scaled:0.5|window": 13228.224,
+     "scaled:0.5|recent:30": 13231.454,
+     "scaled:0.5|recent:90": 13229.227,
+     "scaled:0.5|recent:365": 13228.224
+    },
+    "picks": {
+     "fixed": "fixed:3000|window",
+     "scaled": "scaled:0.025|window"
+    },
+    "level_for_fixed": "recent:90"
+   },
+   "test": {
+    "seasons": [
+     2020,
+     2021,
+     2022
+    ],
+    "possessions": 604865,
+    "early_possessions": 54925,
+    "mse": {
+     "prior|window": 14129.095,
+     "fixed:3000|window": 14119.315,
+     "fixed:3000|recent:90": 14117.36,
+     "scaled:0.025|window": 14119.457
+    },
+    "mse_days_0_14": {
+     "prior|window": 14074.357,
+     "fixed:3000|window": 14072.751,
+     "scaled:0.025|window": 14072.728
+    },
+    "contrasts": {
+     "fixed_minus_frozen": {
+      "delta": -0.1424,
+      "ci95_game": [
+       -0.2863,
+       -0.0023
+      ],
+      "verdict": "better"
+     },
+     "fixed_minus_reselected_scaled": {
+      "delta": -0.1424,
+      "ci95_game": [
+       -0.2863,
+       -0.0023
+      ],
+      "verdict": "better"
+     },
+     "reselected_scaled_minus_frozen": {
+      "delta": 0.0,
+      "ci95_game": [
+       0.0,
+       0.0
+      ],
+      "verdict": "inconclusive"
+     },
+     "frozen_minus_prior": {
+      "delta": -9.6377,
+      "ci95_game": [
+       -11.1408,
+       -8.0594
+      ],
+      "verdict": "better"
+     },
+     "level_change_for_fixed": {
+      "delta": -1.9552,
+      "ci95_game": [
+       -2.5062,
+       -1.3941
+      ],
+      "verdict": "better"
+     }
+    },
+    "contrasts_days_0_14": {
+     "fixed_minus_frozen_days_0_14": {
+      "delta": 0.0223,
+      "ci95_game": [
+       -0.2825,
+       0.3227
+      ],
+      "verdict": "inconclusive"
+     }
+    }
+   }
+  }
+ },
+ "day_deviation_classic": [
+  {
+   "season": 2020,
+   "day": 1,
+   "players": 53,
+   "frozen_scaled": {
+    "alpha": 18.7,
+    "max_abs": 21.968,
+    "rms": 9.271
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 0.456,
+    "rms": 0.178
+   }
+  },
+  {
+   "season": 2020,
+   "day": 3,
+   "players": 306,
+   "frozen_scaled": {
+    "alpha": 126.6,
+    "max_abs": 11.995,
+    "rms": 3.069
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 1.003,
+    "rms": 0.252
+   }
+  },
+  {
+   "season": 2020,
+   "day": 7,
+   "players": 390,
+   "frozen_scaled": {
+    "alpha": 393.1,
+    "max_abs": 6.401,
+    "rms": 1.885
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 1.234,
+    "rms": 0.358
+   }
+  },
+  {
+   "season": 2020,
+   "day": 14,
+   "players": 441,
+   "frozen_scaled": {
+    "alpha": 880.5,
+    "max_abs": 4.109,
+    "rms": 1.241
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 1.638,
+    "rms": 0.454
+   }
+  },
+  {
+   "season": 2020,
+   "day": 60,
+   "players": 483,
+   "frozen_scaled": {
+    "alpha": 3731.7,
+    "max_abs": 2.365,
+    "rms": 0.648
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 2.789,
+    "rms": 0.767
+   }
+  },
+  {
+   "season": 2020,
+   "day": 150,
+   "players": 540,
+   "frozen_scaled": {
+    "alpha": 9306.7,
+    "max_abs": 1.918,
+    "rms": 0.461
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 4.181,
+    "rms": 1.019
+   }
+  },
+  {
+   "season": 2021,
+   "day": 1,
+   "players": 47,
+   "frozen_scaled": {
+    "alpha": 18.4,
+    "max_abs": 17.23,
+    "rms": 7.098
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 0.6,
+    "rms": 0.227
+   }
+  },
+  {
+   "season": 2021,
+   "day": 3,
+   "players": 331,
+   "frozen_scaled": {
+    "alpha": 144.0,
+    "max_abs": 10.07,
+    "rms": 2.855
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 0.782,
+    "rms": 0.264
+   }
+  },
+  {
+   "season": 2021,
+   "day": 7,
+   "players": 402,
+   "frozen_scaled": {
+    "alpha": 415.2,
+    "max_abs": 6.749,
+    "rms": 1.829
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 1.226,
+    "rms": 0.36
+   }
+  },
+  {
+   "season": 2021,
+   "day": 14,
+   "players": 430,
+   "frozen_scaled": {
+    "alpha": 863.8,
+    "max_abs": 4.415,
+    "rms": 1.268
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 1.903,
+    "rms": 0.48
+   }
+  },
+  {
+   "season": 2021,
+   "day": 60,
+   "players": 491,
+   "frozen_scaled": {
+    "alpha": 3699.1,
+    "max_abs": 2.524,
+    "rms": 0.651
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 2.948,
+    "rms": 0.762
+   }
+  },
+  {
+   "season": 2021,
+   "day": 150,
+   "players": 597,
+   "frozen_scaled": {
+    "alpha": 8831.5,
+    "max_abs": 1.524,
+    "rms": 0.425
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 3.347,
+    "rms": 0.912
+   }
+  },
+  {
+   "season": 2022,
+   "day": 1,
+   "players": 45,
+   "frozen_scaled": {
+    "alpha": 18.0,
+    "max_abs": 26.629,
+    "rms": 9.325
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 0.599,
+    "rms": 0.254
+   }
+  },
+  {
+   "season": 2022,
+   "day": 3,
+   "players": 331,
+   "frozen_scaled": {
+    "alpha": 140.6,
+    "max_abs": 8.415,
+    "rms": 3.01
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 0.724,
+    "rms": 0.231
+   }
+  },
+  {
+   "season": 2022,
+   "day": 7,
+   "players": 404,
+   "frozen_scaled": {
+    "alpha": 442.8,
+    "max_abs": 5.12,
+    "rms": 1.675
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 1.103,
+    "rms": 0.339
+   }
+  },
+  {
+   "season": 2022,
+   "day": 14,
+   "players": 439,
+   "frozen_scaled": {
+    "alpha": 883.1,
+    "max_abs": 3.712,
+    "rms": 1.167
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 1.587,
+    "rms": 0.436
+   }
+  },
+  {
+   "season": 2022,
+   "day": 60,
+   "players": 488,
+   "frozen_scaled": {
+    "alpha": 3781.4,
+    "max_abs": 2.478,
+    "rms": 0.58
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 2.946,
+    "rms": 0.693
+   }
+  },
+  {
+   "season": 2022,
+   "day": 150,
+   "players": 519,
+   "frozen_scaled": {
+    "alpha": 8937.6,
+    "max_abs": 1.805,
+    "rms": 0.465
+   },
+   "fixed": {
+    "alpha": 3000.0,
+    "max_abs": 3.82,
+    "rms": 0.999
+   }
+  }
+ ],
+ "half_life_check_2026": {
+  "180": {
+   "best_fixed": {
+    "window": "fixed:3000|window",
+    "recent:30": "fixed:3000|recent:30",
+    "recent:90": "fixed:3000|recent:90",
+    "recent:365": "fixed:3000|recent:365"
+   },
+   "best_fixed_mse": {
+    "window": 13373.949,
+    "recent:30": 13373.735,
+    "recent:90": 13373.579,
+    "recent:365": 13375.094
+   },
+   "frozen_mse": 13374.995
+  },
+  "365": {
+   "best_fixed": {
+    "window": "fixed:3000|window",
+    "recent:30": "fixed:3000|recent:30",
+    "recent:90": "fixed:3000|recent:90",
+    "recent:365": "fixed:3000|recent:365"
+   },
+   "best_fixed_mse": {
+    "window": 13373.31,
+    "recent:30": 13372.42,
+    "recent:90": 13372.274,
+    "recent:365": 13373.31
+   },
+   "frozen_mse": 13373.287
+  },
+  "730": {
+   "best_fixed": {
+    "window": "fixed:3000|window",
+    "recent:30": "fixed:3000|recent:30",
+    "recent:90": "fixed:3000|recent:90",
+    "recent:365": "fixed:3000|recent:365"
+   },
+   "best_fixed_mse": {
+    "window": 13373.414,
+    "recent:30": 13372.16,
+    "recent:90": 13372.102,
+    "recent:365": 13372.575
+   },
+   "frozen_mse": 13373.87
+  },
+  "1460": {
+   "best_fixed": {
+    "window": "fixed:3000|window",
+    "recent:30": "fixed:3000|recent:30",
+    "recent:90": "fixed:3000|recent:90",
+    "recent:365": "fixed:3000|recent:365"
+   },
+   "best_fixed_mse": {
+    "window": 13374.152,
+    "recent:30": 13372.907,
+    "recent:90": 13372.932,
+    "recent:365": 13373.129
+   },
+   "frozen_mse": 13375.177
+  }
+ },
+ "runtime_seconds": 995.9
+}
