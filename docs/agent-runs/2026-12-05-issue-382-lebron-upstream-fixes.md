@@ -1,9 +1,9 @@
 # Agent run: LEBRON upstream fixes (#382)
 
 - **Date:** 2026-12-05
-- **Status:** Awaiting review
+- **Status:** Completed
 - **Related issues:** #46, #314, #315, #316, #318, #381, #382
-- **Branch / commit / PR:** `claude/issue-382-lebron-upstream-fixes`; PR to follow.
+- **Branch / commit / PR:** `claude/issue-382-lebron-upstream-fixes`; PR #388.
 
 ## Objective and authorized scope
 

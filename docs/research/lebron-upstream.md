@@ -47,8 +47,8 @@ In the table, "(i) − (ii)" is the MSE with padding (i) minus the MSE with (ii)
 ## Conclusions
 
 - **Alignment: no gain detected, and a small loss for `2026`.**
-  - `classic` uses no ridge, so it isolates the role changes (re-scoring, lookback and early-season padding). It shows no detectable effect: every interval includes 0, though the days 0–14 interval (±0.9) is not small.
-  - `2026` is slightly worse with the aligned build: +0.23 overall and +0.29 in 2020–23. That arm also drops `pts` from the offense ridge, which raises the offense fold RMSE ([lebron-box-prior.md](lebron-box-prior.md)), so the loss is most likely that change.
+  - `classic` uses no ridge, so it shows the role changes (re-scoring, lookback and early-season padding) under its one-hot roles. It shows no detectable effect: every interval includes 0, though the days 0–14 interval (±0.9) is not small.
+  - `2026` is slightly worse with the aligned build: +0.23 overall and +0.29 in 2020–23. The loss comes from dropping `pts` from the offense ridge, which raises the offense fold RMSE ([lebron-box-prior.md](lebron-box-prior.md)). The first run of this comparison (commit `0666439`) used the same aligned build with `pts` kept and found +0.06 [−0.02, +0.13] for `2026`.
   - The arm bundles four changes, so this null result cannot be pinned on parent drift alone.
 - **Falsification: role padding (ii) is not rejected overall, but it leads only early.**
   - **`classic`:** (ii) beats (i) and (iii) in every subset, aligned or not, by 1–2 points overall and 3–6 in the first two weeks.
