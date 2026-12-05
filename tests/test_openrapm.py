@@ -837,6 +837,9 @@ def test_v3_low_possession_rookie_and_carry_are_bounded() -> None:
     np.testing.assert_allclose(
         early.openrapm_off, early.shrunk_on_court_off + early.shrunk_prior_off
     )
+    returning = rookie.assign(player_id=1)
+    returning, _ = _carry(returning, prior, 110.0, elapsed=8, games=50, enable=True, pd=pd)
+    assert returning.openrapm_total.item() > 6.0
     later, _ = _carry(rookie, prior, 110.0, elapsed=45, games=400, enable=True, pd=pd)
     assert later.set_index("player_id").loc[2, "openrapm_total"] == -20.0
 

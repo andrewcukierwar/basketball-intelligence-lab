@@ -471,7 +471,7 @@ def early_development(data: Path, artifact: Path, previous_version: Path) -> dic
             },
         }
     return {
-        "policy": "15-game league taper, 100-possession unseen-player taper, and a five-point low-exposure bound on days 1–7",
+        "policy": "15-game league taper, 100-possession player-exposure taper, and a five-point low-exposure bound on days 1–7",
         "evaluation": "Matched canonical regular-season possessions for v3 candidate, v3 no-carry control, and frozen v2",
         "promoted": _development_gate(seasons),
         "seasons": seasons,

@@ -936,7 +936,6 @@ def _carry(
         # Limit early reliance on that observation independently of the league calendar.
         pseudo_possessions = 100.0 * max(1.0 - elapsed / 45.0, 0.0)
         own_weight = (exposure / (exposure + pseudo_possessions)).clip(upper=weight)
-        own_weight = own_weight.where(~matched, weight)
         current[point_columns] = current[point_columns].mul(own_weight, axis=0) + previous[
             point_columns
         ].reindex(current.index).fillna(0).mul(1 - own_weight, axis=0)
