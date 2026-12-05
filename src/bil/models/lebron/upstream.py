@@ -32,7 +32,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -130,15 +130,23 @@ def _arms(config: str) -> dict[str, str]:
 
 
 def summarize(
-    scored: Mapping[str, penalty.Scored], config: str, season_of: Mapping[str, int]
+    scored: Mapping[str, penalty.Scored],
+    config: str,
+    season_of: Mapping[str, int],
+    contrasts: Sequence[tuple[str, str]] = CONTRASTS,
+    base: str = "v3_ii",
+    arms_of: Callable[[str], dict[str, str]] | None = None,
 ) -> dict[str, Any]:
+    """MSE per set and arm, and paired contrasts, overall, in days 0-14 and in 2020-23.
+
+    ``arms_of`` maps a set name to its arm keys (default: ``config``'s frozen λ for all)."""
     arrays = {name: penalty.arrays(s) for name, s in scored.items()}
-    y, game, day, _ = arrays["v3_ii"]
-    games = np.concatenate(scored["v3_ii"].game)
+    y, game, day, _ = arrays[base]
+    games = np.concatenate(scored[base].game)
     for name, (yy, _, dd, _) in arrays.items():
         same_games = np.array_equal(np.concatenate(scored[name].game), games)
         if not (np.array_equal(yy, y) and np.array_equal(dd, day) and same_games):
-            raise ValueError(f"{name}: held-out possessions differ from v3_ii")
+            raise ValueError(f"{name}: held-out possessions differ from {base}")
     test = np.isin(np.array([season_of[str(g)] for g in games]), penalty.TEST)
     subsets = {
         "all": np.ones(y.size, dtype=bool),
@@ -146,28 +154,29 @@ def summarize(
         "test_2020_22": test,
     }
     out: dict[str, Any] = {"possessions": {k: int(m.sum()) for k, m in subsets.items()}}
-    arms = _arms(config)
+    arms = {name: (arms_of(name) if arms_of else _arms(config)) for name in arrays}
     out["mse"] = {
         subset: {
             name: {
-                a: round(float(np.mean((y[m] - preds[key][m]) ** 2)), 3) for a, key in arms.items()
+                a: round(float(np.mean((y[m] - preds[key][m]) ** 2)), 3)
+                for a, key in arms[name].items()
             }
             for name, (_, _, _, preds) in arrays.items()
         }
         for subset, m in subsets.items()
     }
-    contrasts: dict[str, Any] = {}
-    for a, b in CONTRASTS:
-        for arm, key in arms.items():
+    result: dict[str, Any] = {}
+    for a, b in contrasts:
+        for arm in arms[a]:
             for subset, m in subsets.items():
                 pred = {
-                    "a": arrays[a][3][key][m],
-                    "b": arrays[b][3][key][m],
+                    "a": arrays[a][3][arms[a][arm]][m],
+                    "b": arrays[b][3][arms[b][arm]][m],
                 }
-                contrasts[f"{a}_minus_{b}|{arm}|{subset}"] = penalty.compare(
+                result[f"{a}_minus_{b}|{arm}|{subset}"] = penalty.compare(
                     y[m], game[m], pred, "a", "b"
                 )
-    out["contrasts"] = contrasts
+    out["contrasts"] = result
     return out
 
 
