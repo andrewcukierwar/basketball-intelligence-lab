@@ -82,49 +82,70 @@ def _fetch(db: duckdb.DuckDBPyConnection, sql: str) -> list[dict[str, Any]]:
     return [dict(zip(names, r, strict=True)) for r in cursor.fetchall()]
 
 
-def test_kawhi_offense_matches_s6() -> None:
+def test_kawhi_from_raw_inputs_is_within_s6_rounding() -> None:
+    # From S6's raw inputs the code differs from S6's figures only by S6's intermediate rounding.
     r = _fetch(_component_db([KAWHI_STATE]), "SELECT * FROM stint")[0]
-    # Recomputed from S6's inputs; S6 rounds intermediates (489.7 FTM, 40.3% -> 314.3 made).
-    assert r["adj_o_ft"] == pytest.approx(7.7, abs=0.2)
-    assert r["adj_o_3"] == pytest.approx(-35.1, abs=0.5)
-    assert r["adj_pts"] == pytest.approx(5522.6, abs=0.5)
+    assert r["adj_o_ft"] == pytest.approx(642 * 0.763 - 482)  # 7.846; S6 rounds to 7.7
+    assert r["adj_d_ft"] == pytest.approx(1019 * 0.771 - 804)  # -18.351; S6 -18.1
+    assert r["adj_d_3"] == pytest.approx(3 * (1202 * 0.344 - 452))  # -115.54; S6 -115.6
+    p_tilde = (326 + 1533 * 0.395) / (780 + 1533)
+    assert r["adj_o_3"] == pytest.approx(3 * (780 * p_tilde - 326))  # -35.59; S6 -35.1
+    # Conservation: off-court points are the team total minus adjusted on-court points.
+    off = 100 * (8637 - r["adj_pts"]) / (7742 - r["poss"])
+    assert r["o_onoff"] == pytest.approx(r["ortg_on"] - off)
+
+
+def _exact_kawhi() -> dict[str, float]:
+    """Team totals chosen so the code's rates equal S6's stated intermediates (spec §3.1)."""
+    pool_3m = 314.3 / 780 * (780 + 1533) - 326  # makes p-tilde exactly 314.3 / 780
+    return dict(
+        KAWHI_STATE,
+        t_fta=642.0,
+        t_ftm=489.7,
+        t_3a=1533.0,
+        t_3m=pool_3m,
+        t_ofta=1019.0,
+        t_oftm=785.9,
+        t_of3a=1202.0,
+        t_of3m=413.5,
+    )
+
+
+def test_kawhi_s6_fixture_exactly() -> None:
+    r = _fetch(_component_db([_exact_kawhi()]), "SELECT * FROM stint")[0]
+    assert r["adj_o_ft"] == pytest.approx(7.7, abs=1e-9)
+    assert r["adj_o_3"] == pytest.approx(-35.1, abs=1e-9)
+    assert r["adj_d_ft"] == pytest.approx(-18.1, abs=1e-9)
+    assert r["adj_d_3"] == pytest.approx(-115.5, abs=1e-9)  # S6 prints -115.6 (unrounded rate)
+    assert r["adj_pts"] == pytest.approx(5522.6, abs=1e-9)
+    assert r["t_pts"] - r["adj_pts"] == pytest.approx(3114.4, abs=1e-9)
+    # Ratings within 0.1: S6's possession shares are rounded to 0.1%.
     assert r["ortg_on"] == pytest.approx(114.86, abs=0.1)
     assert r["o_onoff"] == pytest.approx(8.71, abs=0.1)
-    # The off-court side absorbs the adjustment: the team total is conserved.
-    off_pts = r["t_pts"] - r["adj_pts"]
-    assert off_pts == pytest.approx(3114.4, abs=0.5)
-    # S6: the adjusted offensive on-off is "about 1.5 points worse than the true value".
-    assert r["o_onoff_raw"] - r["o_onoff"] == pytest.approx(1.5, abs=0.1)
-
-
-def test_kawhi_s6_intermediates_exactly() -> None:
-    # S6's stated intermediates give its stated adjustments to the stated precision.
-    assert round(489.7 - 482, 1) == 7.7
-    p_tilde = (780 * 0.418 + 1533 * 0.395) / (780 + 1533)
-    assert round(p_tilde, 3) == 0.403
-    assert round(3 * (314.3 - 326), 1) == -35.1
-    assert round(785.9 - 804, 1) == -18.1
-    assert 3 * (413.5 - 452) == pytest.approx(-115.6, abs=0.1)
-    assert round(5550 + 7.7 - 35.1, 1) == 5522.6
-    assert round(8637 - 5522.6, 1) == 3114.4
-
-
-def test_kawhi_defense_matches_s6() -> None:
-    r = _fetch(_component_db([KAWHI_STATE]), "SELECT * FROM stint")[0]
-    assert r["adj_d_3"] == pytest.approx(-115.6, abs=0.1)
-    assert r["adj_d_ft"] == pytest.approx(-18.1, abs=0.3)
     assert r["drtg_on"] == pytest.approx(104.11, abs=0.1)
-    # Positive means better defense; S6's raw -8.6 becomes about -1.3, a change of 7.3.
+    # Signs and identities: offense moves about 1.5 below raw; defense improves about 7.3 from
+    # S6's raw -8.6 (the points-allowed total is pinned from S6's own 102.79, so 0.2 tolerance).
+    assert r["o_onoff_raw"] - r["o_onoff"] == pytest.approx(1.5, abs=0.1)
     assert r["d_onoff_raw"] == pytest.approx(-8.6, abs=0.2)
     assert r["d_onoff"] - r["d_onoff_raw"] == pytest.approx(7.3, abs=0.1)
     assert r["d_onoff"] < 0
 
 
+def test_avg_signs_against_league() -> None:
+    r = _fetch(_component_db([_exact_kawhi()]), "SELECT * FROM stint")[0]
+    assert r["lg_rtg"] == pytest.approx(106.0)
+    assert r["o_avg"] == pytest.approx(r["ortg_on"] - 106.0)
+    assert r["d_avg"] == pytest.approx(106.0 - r["drtg_on"])  # positive = better defense
+    assert r["o_avg_raw"] == pytest.approx(100 * 5550 / r["poss"] - 106.0)
+
+
 def test_zero_possession_rules() -> None:
-    s = dict(KAWHI_STATE, dposs=KAWHI_STATE["t_dposs"])  # never off the floor on defense
-    r = _fetch(_component_db([s]), "SELECT * FROM stint")[0]
-    assert r["d_onoff"] == 0 and r["d_onoff_raw"] == 0
-    assert r["d_avg"] != 0  # on-court rating is still defined
+    never_off = dict(KAWHI_STATE, dposs=KAWHI_STATE["t_dposs"])
+    never_on = dict(KAWHI_STATE, poss=0.0, pts=0.0, tm_fta=0.0, tm_ftm=0.0, tm_3a=0.0, tm_3m=0.0)
+    a, b = _fetch(_component_db([never_off, never_on]), "SELECT * FROM stint ORDER BY player")
+    assert a["d_onoff"] == 0 and a["d_onoff_raw"] == 0
+    assert a["d_avg"] != 0  # on-court rating is still defined
+    assert b["o_onoff"] == 0 and b["o_avg"] == 0 and b["o_onoff_raw"] == 0 and b["o_avg_raw"] == 0
 
 
 # --- Synthetic league (season and as-of clocks) ------------------------------------------------
@@ -224,16 +245,18 @@ def test_traded_player_is_possession_weighted() -> None:
 
 
 def test_asof_has_zero_leakage() -> None:
-    _, before = _run(_league(6), "asof")
-    _, after = _run(_league(6, extra_days=4), "asof")
+    before = _run(_league(6), "asof")
+    after = _run(_league(6, extra_days=4), "asof")
     last = START + timedelta(days=5)
-    early = {(r["cutoff"], r["player"]): r for r in after if r["cutoff"] <= last}
-    assert len(early) == len(before)
-    for r in before:
-        twin = early[(r["cutoff"], r["player"])]
-        for key, value in r.items():
-            if isinstance(value, float):
-                assert twin[key] == pytest.approx(value, nan_ok=True), key
+    for kind, keys in ((0, ("cutoff", "team", "player")), (1, ("cutoff", "player"))):
+        early = {tuple(r[k] for k in keys): r for r in after[kind] if r["cutoff"] <= last}
+        assert len(early) == len(before[kind])
+        for r in before[kind]:
+            twin = early[tuple(r[k] for k in keys)]
+            for key, value in r.items():
+                if isinstance(value, float):
+                    assert twin[key] == pytest.approx(value, nan_ok=True), key
+    before = before[1]
     # The first cutoff has no earlier games, so nobody has a state yet.
     assert min(r["cutoff"] for r in before) == START + timedelta(days=1)
 
@@ -251,3 +274,53 @@ def test_asof_pads_toward_prior_and_season_clock_does_not() -> None:
     assert [r["player"] for r in padded] == [r["player"] for r in season]
     assert [r["o_onoff_raw"] for r in padded] == pytest.approx([r["o_onoff_raw"] for r in season])
     assert any(abs(a["adj_pts"] - b["adj_pts"]) > 1e-9 for a, b in zip(padded, season, strict=True))
+
+
+def test_teammate_exclusion_ignores_own_shots() -> None:
+    """S6: a player's own FTs and threes are never adjusted, on court or in the pool."""
+    base = _league(6)
+    n_own = base.execute(
+        f"SELECT count(*) FROM att WHERE shooter = 2 AND off_team = {A} AND cls = 'ft'"
+    ).fetchone()
+    assert n_own is not None and n_own[0] > 0
+    stints0, _ = _run(base, "season")
+    flipped = _league(6)
+    flipped.execute(f"UPDATE att SET made = 1 - made WHERE shooter = 2 AND off_team = {A}")
+    stints1, _ = _run(flipped, "season")
+    s0 = {(s["team"], s["player"]): s for s in stints0}
+    s1 = {(s["team"], s["player"]): s for s in stints1}
+    # Player 2's own makes enter neither his teammate attempts nor his teammate pool.
+    for key in ("adj_o_ft", "adj_o_3"):
+        assert s1[(A, 2)][key] == pytest.approx(s0[(A, 2)][key]), key
+    # His teammates' adjustments do change: his shots are their teammates' shots.
+    assert any(abs(s1[(A, p)]["adj_o_ft"] - s0[(A, p)]["adj_o_ft"]) > 1e-9 for p in (3, 4, 5, 6))
+
+
+def test_asof_padded_rate_values() -> None:
+    db = _league(3)
+    onoff._clock(db, "asof")
+    rows = _fetch(
+        db,
+        f"SELECT s.*, k.adj_o_ft, k.adj_d_ft FROM state s JOIN stint k "
+        f"USING (cutoff, team, player) WHERE team = {A}",
+    )
+    assert rows
+    for r in rows:
+        assert r["pr_ft_own"] == pytest.approx(0.8) and r["pr_ft_opp"] == pytest.approx(0.7)
+        p_tm = (r["t_ftm"] - r["own_ftm"] + onoff.X_FT * 0.8) / (
+            r["t_fta"] - r["own_fta"] + onoff.X_FT
+        )
+        p_opp = (r["t_oftm"] + onoff.X_FT * 0.7) / (r["t_ofta"] + onoff.X_FT)
+        assert r["adj_o_ft"] == pytest.approx(r["tm_fta"] * p_tm - r["tm_ftm"])
+        assert r["adj_d_ft"] == pytest.approx(r["op_fta"] * p_opp - r["op_ftm"])
+    # A team with no prior season falls back to the prior league rate.
+    other = _fetch(db, f"SELECT DISTINCT pr_ft_own FROM state WHERE team = {B}")
+    assert [r["pr_ft_own"] for r in other] == pytest.approx([0.75])
+
+
+def test_player_shrunk_columns() -> None:
+    _, players = _run(_league(4), "season")
+    for p in players:
+        for c in onoff.COMPONENTS:
+            assert p[f"{c}_shrunk"] == pytest.approx(p[c] * p["shrink"])
+            assert p[f"{c}_raw_shrunk"] == pytest.approx(p[f"{c}_raw"] * p["shrink"])

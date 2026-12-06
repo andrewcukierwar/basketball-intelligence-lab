@@ -1,9 +1,9 @@
 {
   "asof_player_rows": 1390031,
-  "code_sha256": "39ae9c7acb3e28074bbb961b3eed68d5bcf33d3c85edfe3f2185b2dc0bab4d85",
+  "code_sha256": "b569befbca471fb0578ae0d1cbeef4f35407f26f2c262de6e754c09c48cfea0d",
   "contract": "pipm-onoff-issue-330-v1",
   "development_seasons_end": 2022,
-  "manifest_sha256": "e6ad2e4188e1b07430fb8121abde0094ea3a0c31fa4fc609ddf9cbdce3202037",
+  "manifest_sha256": "472ee7996c6fc38f0dd400404601f816933b04750f60cc6c31ea84d13ad4e7bf",
   "min_half_possessions": 500,
   "min_year_possessions": 1000,
   "seasons": [
@@ -235,52 +235,52 @@
     "year_to_year": {
       "d_avg": {
         "adjusted": {
-          "n": 3136,
-          "r": 0.4168
+          "n": 3128,
+          "r": 0.4169
         },
         "raw": {
-          "n": 3136,
-          "r": 0.3756
+          "n": 3128,
+          "r": 0.3753
         }
       },
       "d_onoff": {
         "adjusted": {
-          "n": 3136,
-          "r": 0.2901
+          "n": 3128,
+          "r": 0.2911
         },
         "raw": {
-          "n": 3136,
-          "r": 0.2288
+          "n": 3128,
+          "r": 0.2294
         }
       },
       "net_onoff": {
         "adjusted": {
-          "n": 3136,
-          "r": 0.3636
+          "n": 3128,
+          "r": 0.3639
         },
         "raw": {
-          "n": 3136,
-          "r": 0.3067
+          "n": 3128,
+          "r": 0.3071
         }
       },
       "o_avg": {
         "adjusted": {
-          "n": 3136,
-          "r": 0.4367
+          "n": 3128,
+          "r": 0.4369
         },
         "raw": {
-          "n": 3136,
-          "r": 0.4214
+          "n": 3128,
+          "r": 0.4212
         }
       },
       "o_onoff": {
         "adjusted": {
-          "n": 3136,
-          "r": 0.4213
+          "n": 3128,
+          "r": 0.4215
         },
         "raw": {
-          "n": 3136,
-          "r": 0.3936
+          "n": 3128,
+          "r": 0.3941
         }
       }
     }

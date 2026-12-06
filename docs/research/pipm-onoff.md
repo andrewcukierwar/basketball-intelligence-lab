@@ -38,18 +38,21 @@ The build is private and stored under `data/processed/pipm-onoff-v1/`. Each seas
 - `o_onoff`, `d_onoff`, `o_avg` and `d_avg`, each with a `_raw` twin
 - the on-court ratings and MP
 
-**Player rows** are per (cutoff, player). They hold possession-weighted means over the player's stints (offense weighted by offensive possessions, defense by defensive possessions), MP summed, and `shrink` = √(MP/3936). #331 applies the shrink factor, so these columns stay unshrunk as the diagnostic version.
+**Player rows** are per (cutoff, player). They hold possession-weighted means over the player's stints (offense weighted by offensive possessions, defense by defensive possessions), MP summed, and `shrink` = √(MP/3936). They also carry `<component>_shrunk` and `<component>_raw_shrunk`: S5's first regression (spec §3.5 step 1). The unshrunk columns are the diagnostic and the "none" arm of #332's preregistered shrinkage ablation.
 
-The full build has 1,390,031 as-of player rows. It ran in 13 seconds at a peak of 0.46 GB.
+The full build has 1,390,031 as-of player rows. In this run it took 12 seconds at a peak of 0.46 GB (observed with `/usr/bin/time`, not recorded in the manifest). Its manifest and summary carry the committed module's SHA-256.
 
 ## Checks
 
-- **S6 worked example** (tests):
-  - Offense: from S6's raw inputs the adjustments land within S6's intermediate rounding. ORTG on/off is 114.86 / 106.15, O-On/Off is 8.71, and the adjusted value is 1.5 below raw.
-  - Defense: from S6's inputs plus the pinned points-allowed total, DRTG on is 104.11 ± 0.1, raw D-On/Off is −8.6, and the change is 7.3.
-  - The stated intermediates (489.7, 40.3%, 314.3, 785.9, 413.5) reproduce S6's adjustments.
+- **S6 worked example** (tests, through the module's SQL):
+  - **Exact fixture (spec §3.1):** team totals are set so the code's rates equal S6's stated intermediates (489.7, 40.3% → 314.3, 785.9, 413.5). The code then gives +7.7, −35.1 and −18.1, adjusted totals of 5,522.6 and 3,114.4, and −115.5 for opponent threes (S6 prints −115.6 from an unrounded rate).
+  - **Ratings, within 0.1:** ORTG on 114.86, O-On/Off 8.71 and DRTG on 104.11. The offense is 1.5 below raw. On defense, raw D-On/Off is −8.6 (±0.2, from the pinned points-allowed total) and the change is 7.3.
+  - **From S6's raw inputs alone:** the adjustments are +7.85, −35.59, −18.35 and −115.54, against S6's rounded +7.7, −35.1, −18.1 and −115.6. The adjusted D-On/Off is then −1.15 against S6's −1.32, which is not checked because S6 rounds its possession shares.
+- **Teammate exclusion:** flipping a player's own makes leaves his adjustments unchanged and changes his teammates'. A mutation check confirms this: removing the exclusion on court, or in the pool, fails the tests.
+- **AVG signs:** O-AVG = ORTG on − league, and D-AVG = league − DRTG on. With no on-court possessions, On/Off and AVG are both 0; with no off-court possessions, On/Off is 0.
+- **As-of padding:** the padded teammate and opponent FT rates equal (made + X·prior) / (attempts + X), with the team's prior rate. A team with no prior season uses the prior league rate.
 - **Lineup accounting:** in every team-season, the on-court possessions over stints equal exactly 5 × team possessions, on both sides. The error is 0 in all 19 seasons.
-- **Zero leakage:** a test appends later game days to a synthetic league and confirms that every earlier as-of row is unchanged.
+- **Zero leakage:** a test appends later game days to a synthetic league and confirms that every earlier as-of stint and player row is unchanged. Prior-season inputs come only from the previous season's box logs.
 - **Traded players:** a test confirms player rows are the possession-weighted means of the team stints, with MP summed.
 - **Level:** on the season clock, defensive adjustments sum to exactly 0 league-wide, because each team's opponent rate is its own season rate. Offensive adjustments average −0.03 to +0.03 per 100, because of the teammate exclusion and the 3P regression.
 
@@ -57,17 +60,17 @@ The full build has 1,390,031 as-of player rows. It ran in 13 seconds at a peak o
 
 Development seasons only (2004–05 to 2022–23).
 - **Split-half:** even against odd games, for players with at least 500 possessions per side in each half.
-- **Year-to-year:** consecutive canonical seasons, for players with at least 1,000 offensive possessions in both. Pairs across the missing 2011–12, 2013–14 and 2017–18 seasons are skipped.
+- **Year-to-year:** consecutive canonical seasons, for players with at least 1,000 possessions per side in both. Pairs across the missing 2011–12, 2013–14 and 2017–18 seasons are skipped.
 
 | Component | Split-half r, adjusted / raw | Year-to-year r, adjusted / raw |
 | --- | --- | --- |
 | O-On/Off | **0.443** / 0.403 | **0.421** / 0.394 |
-| D-On/Off | **0.283** / 0.234 | **0.290** / 0.229 |
+| D-On/Off | **0.283** / 0.234 | **0.291** / 0.229 |
 | Net On/Off | **0.305** / 0.226 | **0.364** / 0.307 |
 | O-AVG | **0.562** / 0.517 | **0.437** / 0.421 |
-| D-AVG | **0.531** / 0.469 | **0.417** / 0.376 |
+| D-AVG | **0.531** / 0.469 | **0.417** / 0.375 |
 
-The split-half sample is n = 4,997 player-seasons, and the year-to-year sample is n = 3,136 pairs.
+The split-half sample is n = 4,997 player-seasons, and the year-to-year sample is n = 3,128 pairs.
 
 The luck-adjusted components are more stable than the raw ones in all ten comparisons. The largest gains are on defense, where S6 argues players have the least control over opponent shooting. The falsification condition (no stability gain) is not met. These are point estimates without intervals, and they are descriptive diagnostics, not the #332 outcome evaluation.
 
@@ -81,4 +84,4 @@ The following belong to #331:
 - prior-season carry
 - Wins Added
 
-Players with box minutes but no possessions on canonical rows have no row here. #331 treats their four components as 0 (§3.8 zero-possession rule) and takes their MP from the box logs.
+Players with box minutes but no possessions on canonical rows have no row here. #331 treats their four components as 0 (§3.8 zero-possession rule) and takes their MP from the box logs. There are two such stints in 2004–05 and 2016–17 combined, each under 4 minutes. Each regular-season game date is a cutoff, so a game reads the cutoff equal to its own date. There is no cutoff after the last game.

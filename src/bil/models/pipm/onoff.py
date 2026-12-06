@@ -75,11 +75,10 @@ JOIN rows r USING (game_id, stream_revision, possession_seq)
 WHERE a.cls IN ('ft', 'fg3');
 CREATE OR REPLACE TEMP TABLE mins AS
 SELECT team_id::BIGINT AS team, player_id::BIGINT AS player, game_date::DATE AS gdate,
-       sum(coalesce(min, 0))::DOUBLE AS mp,
-       (any_value(game_id)::BIGINT % 2)::INTEGER AS parity
+       max(coalesce(min, 0))::DOUBLE AS mp, (game_id::BIGINT % 2)::INTEGER AS parity
 FROM read_parquet({player_box})
 WHERE substr(lpad(game_id::VARCHAR, 10, '0'), 1, 3) = '002'
-GROUP BY ALL;
+GROUP BY team, player, gdate, game_id;
 """
 
 PRIOR_SQL = """
@@ -282,6 +281,13 @@ def _weighted() -> str:
     return ",\n  ".join(parts)
 
 
+def _shrunk() -> str:
+    """S5's first regression: every component times sqrt(MP / 3936) (spec §3.5 step 1)."""
+    return ",\n  ".join(
+        f"{c}{s} * shrink AS {c}{s}_shrunk" for s in ("", "_raw") for c in COMPONENTS
+    )
+
+
 def compute(db: duckdb.DuckDBPyConnection, padded: bool) -> None:
     """Turn the ``rows_v``/``att_v``/``mins_v`` views and ``cutoffs`` into ``stint``/``player``."""
     db.execute(DAILY_SQL)
@@ -296,6 +302,7 @@ def compute(db: duckdb.DuckDBPyConnection, padded: bool) -> None:
         )
     )
     db.execute(PLAYER_SQL.format(full=FULL_MINUTES, weighted=_weighted()))
+    db.execute(f"CREATE OR REPLACE TEMP TABLE player AS SELECT *, {_shrunk()} FROM player")
 
 
 def _clock(db: duckdb.DuckDBPyConnection, clock: str) -> None:
@@ -484,7 +491,13 @@ def summarize(build: Path) -> dict[str, Any]:
                 for k, a in season.items()
                 if k[0] + 1 <= DEVELOPMENT_END
                 and (k[0] + 1, k[1]) in season
-                and min(a["poss"], season[(k[0] + 1, k[1])]["poss"]) >= MIN_STABILITY_POSS
+                and min(
+                    a["poss"],
+                    a["dposs"],
+                    season[(k[0] + 1, k[1])]["poss"],
+                    season[(k[0] + 1, k[1])]["dposs"],
+                )
+                >= MIN_STABILITY_POSS
             ]
             stability["split_half"].setdefault(metric, {})[label] = {
                 "r": _round(_corr(halves)),
