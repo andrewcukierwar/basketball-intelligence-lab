@@ -16,10 +16,22 @@
   - Opening day is carry only.
   - A date with no canonical games, such as 2024-12-09, reuses the previous cutoff. That cutoff is stale by at most one game day and does not leak.
   - Players with neither get the native cold prior (−1.7, −0.3).
+  - `classic_nocarry` gives every player in `classic`'s carry universe the replacement level until he has an as-of rating, so opening days have a snapshot.
+- **Review round 1 (Opus) fixes:**
+  - the nocarry opening-day crash
+  - no native verdicts against DARKO or EI, whose native heads include context
+  - the structural head-to-head is now against M11's lag-1 `lebron`, with same-day `lebron_native` secondary
+  - the primary result is named: native view, `outer_gold_2023_25`, all possessions; days 0–14 is the preregistered early result
+  - the build outputs are verified against the manifest
+  - the bootstrap code, resamples and seed are pinned
+  - `shared` checks the freeze and the export digests
+  - the cold-prior deviation in the shared game views is recorded
+  - `lebron-2026` is recorded as unavailable
+  - the secondary stability definition is frozen
 - **Level source:** `lebron_native` (same-day, as in LEBRON v2's own validation) rather than M11's lag-1 `lebron` head. Both LEBRON heads are reported as comparators.
 
 ## Verification
-- `tests/test_pipm_validation.py`: 4 tests covering the carry union, the stale date, opening day, the cold prior, levels and the M11 canonical loader.
+- `tests/test_pipm_validation.py`: 6 tests covering nocarry, a date with no snapshot, the carry union, the stale date, opening day, the cold prior, levels and the M11 canonical loader.
 - Smoke export on real data: 816 dates, no duplicate keys, and M11's `canonical_parquet` accepts it.
 
 ## Next

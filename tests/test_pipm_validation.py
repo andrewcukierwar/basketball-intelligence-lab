@@ -25,6 +25,11 @@ def _build(tmp: Path) -> Path:
                 (2024, DATE '2024-10-25', 1::BIGINT, 2.0, 0.5),
                 (2024, DATE '2024-10-25', 3::BIGINT, 0.5, -0.5)
             ) t(season, cutoff, player, classic_o, classic_d))
+            TO '{build / "classic.parquet"}' (FORMAT PARQUET)""")
+        db.execute(f"""
+            COPY (SELECT *, classic_o AS classic_nocarry_o, classic_d AS classic_nocarry_d,
+                         classic_o AS classic_toff_o, classic_d AS classic_toff_d
+                  FROM '{build / "classic.parquet"}')
             TO '{build / "2024-25.asof.parquet"}' (FORMAT PARQUET)""")
         db.execute(f"""
             COPY (SELECT * FROM (VALUES
@@ -90,3 +95,22 @@ def test_ablation_arms_are_registered() -> None:
     assert all(a in known and r in known for a, r in v.ABLATIONS.values())
     assert set(v.PRIMARY) <= set(v.ARMS)
     assert len(v.ARMS) == 13
+
+
+def test_nocarry_starts_classic_universe_at_replacement(tmp_path: Path) -> None:
+    build = _build(tmp_path)
+    with duckdb.connect() as db:
+        rows = v.snapshots(db, build, "classic_nocarry", DATES, "a" * 64, tmp_path / "n.parquet")
+    by_day: dict[date, dict[int, tuple[float, float]]] = {}
+    for _, day, player, o, d in rows:
+        by_day.setdefault(day, {})[player] = (o, d)
+    # Opening day has a snapshot: classic's carried players at replacement, not their carry.
+    assert by_day[date(2024, 10, 22)] == {1: v.COLD, 4: v.COLD}
+    assert by_day[date(2024, 10, 23)] == {1: (1.0, 0.5), 2: (-1.0, 0.0), 4: v.COLD}
+
+
+def test_snapshots_reject_a_date_without_rows(tmp_path: Path) -> None:
+    build = _build(tmp_path)
+    with duckdb.connect() as db, pytest.raises(ValueError, match="dates have no snapshot"):
+        # classic_toff has no carry rows, so opening day (before any cutoff) is empty.
+        v.snapshots(db, build, "classic_toff", DATES, "a" * 64, tmp_path / "x.parquet")

@@ -37,7 +37,7 @@ from bil.evaluation.m11_inputs import (
 )
 from bil.evaluation.m11_ratings import DailyRatings, from_records
 from bil.models.pipm import rating
-from bil.models.rapm.baseline import _peak_memory_mib
+from bil.models.rapm.baseline import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, _peak_memory_mib
 from bil.models.rapm.multiseason import paired_delta, verdict
 
 VERSION = "pipm-freeze-v1"
@@ -49,7 +49,10 @@ SEASONS = (2021, 2022, 2023, 2024, 2025)
 EARLY_DAYS = 14
 LEVEL_MODEL = "lebron_native"
 COLD = (rating.REPLACEMENT["off"][1], rating.REPLACEMENT["def"][1])
-COMPARATORS = ("lebron_native", "lebron", "darko_dpm", "ei_daily")
+# Native-view comparators. DARKO and EI native heads include a fitted context term, so their
+# native MSE is reported without a verdict; their verdicts come from the shared M11 views.
+COMPARATORS = ("lebron", "lebron_native", "darko_dpm", "ei_daily")
+PRIMARY_COHORT = "outer_gold_2023_25"
 # Each ablation is (arm, reference): a negative delta means the arm predicts better.
 ABLATIONS = {
     "luck_adjustment_off": ("classic_raw", "classic"),
@@ -64,10 +67,11 @@ ABLATIONS = {
     "no_first_shrinkage": ("classic_noshrink", "classic"),
     "no_carry": ("classic_nocarry", "classic"),
     "refit_coefficients": ("refit", "classic"),
-    "structural_vs_lebron": ("classic", "lebron_native"),
-    "refit_vs_lebron": ("refit", "lebron_native"),
-    "classic_vs_darko": ("classic", "darko_dpm"),
-    "classic_vs_ei": ("classic", "ei_daily"),
+    # Structural head-to-head against M11's leak-safe lag-1 LEBRON head. The same-day
+    # `lebron_native` head is a release-parity diagnostic only (M11 protocol).
+    "structural_vs_lebron": ("classic", "lebron"),
+    "refit_vs_lebron": ("refit", "lebron"),
+    "structural_vs_lebron_same_day": ("classic", "lebron_native"),
 }
 CODE = (
     "src/bil/models/pipm/onoff.py",
@@ -76,7 +80,11 @@ CODE = (
     "src/bil/evaluation/m11.py",
     "src/bil/evaluation/m11_inputs.py",
     "src/bil/evaluation/m11_ratings.py",
+    "src/bil/evaluation/m11_replay.py",
     "src/bil/evaluation/m11_run.py",
+    "src/bil/models/rapm/baseline.py",
+    "src/bil/models/rapm/multiseason.py",
+    "src/bil/models/team_outcomes.py",
 )
 
 
@@ -95,6 +103,7 @@ def code_hashes() -> dict[str, str]:
 def input_hashes(build: Path, cache: Path) -> dict[str, str]:
     return {
         "pipm_rating_manifest": sha256_file(build / "manifest.json"),
+        "pipm_rating_outputs_verified": str(_verify_outputs(build)),
         "pipm_onoff_manifest": json.loads((build / "manifest.json").read_text())[
             "onoff_manifest_sha256"
         ],
@@ -104,6 +113,15 @@ def input_hashes(build: Path, cache: Path) -> dict[str, str]:
         "m11_protocol": sha256_file(RESEARCH / "m11-benchmark-protocol.md"),
         "lebron_freeze": sha256_file(RESEARCH / "lebron-freeze-v2.json"),
     }
+
+
+def _verify_outputs(build: Path) -> int:
+    """Check every build output against the build manifest's digests."""
+    outputs = json.loads((build / "manifest.json").read_text())["outputs"]
+    for name, digest in outputs.items():
+        if sha256_file(build / name) != digest:
+            raise ValueError(f"{name} differs from the PIPM build manifest")
+    return len(outputs)
 
 
 def record(build: Path, cache: Path) -> dict[str, Any]:
@@ -130,17 +148,44 @@ def record(build: Path, cache: Path) -> dict[str, Any]:
             "context": "none in the native view; the M11 shared-context views come from "
             "bil.evaluation.m11_run.run",
             "ratings": "as-of rating at the latest cutoff on or before the date (games strictly "
-            "before that cutoff), else the arm's prior-season carry",
+            "before that cutoff), else the arm's prior-season carry. classic_nocarry has no "
+            "carry: every player in classic's carry universe without an as-of rating gets the "
+            "replacement level, so opening days have a snapshot",
             "cold_prior": list(COLD),
         },
         "harness": "bil.evaluation (M11, #347) at the code hashes above",
         "cohorts": {label: [list(s), exposure] for label, (s, exposure) in COHORTS.items()},
         "calibration_seasons": [2021, 2022],
         "early_days": EARLY_DAYS,
-        "comparators": list(COMPARATORS),
+        "comparators": {
+            "native": list(COMPARATORS),
+            "native_verdicts": "only against lebron (primary, lag-1) and lebron_native "
+            "(same-day, secondary); darko_dpm and ei_daily native heads include context, so "
+            "their native MSE has no verdict",
+            "shared": "m11_run REFERENCES (ei_daily, darko_dpm, team_daily, hca) in the "
+            "context_matched and context_free possession views and the game views",
+            "unavailable": "lebron-2026 is not in the M11 cache and is not scored",
+        },
         "ablations": {name: list(pair) for name, pair in ABLATIONS.items()},
         "decision_rule": "improves only if the game-clustered 95% bootstrap interval of the "
         "paired possession-MSE difference lies entirely below 0",
+        "primary_result": f"native view, {PRIMARY_COHORT}, all regular-season possessions; "
+        "days_0_14 is the preregistered early-season result. after_day_14, by_season, "
+        "silver_2025_26 and every shared M11 view are secondary",
+        "bootstrap": {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED},
+        "secondary": {
+            "clock_stability": "Pearson r of total rating between consecutive seasons "
+            "2005-2025, players with at least 500 MP in both, season clock vs the final as-of "
+            "cutoff; arms classic, refit, classic_raw",
+            "shared_diagnostics": "m11_run year_to_year and next_season_rapm on end-of-season "
+            "snapshots",
+            "component_stability_and_drift": "reported from pipm-onoff-v1.json (#330) and "
+            "pipm-rating-v2.json (#331); not rescored",
+        },
+        "known_deviations": [
+            "shared game views load canonical exports, whose cold prior is 0 rather than "
+            "PIPM's replacement (-2.0 total); the native possession view uses (-1.7, -0.3)",
+        ],
         "labels": {
             "outer_gold_2023_25": "previously inspected",
             "silver_2025_26": "development-exposed",
@@ -227,16 +272,31 @@ def snapshots(
     db.execute("CREATE OR REPLACE TEMP TABLE needed (season INTEGER, day DATE)")
     db.executemany("INSERT INTO needed VALUES (?, ?)", dates)
     seasons = sorted({s for s, _ in dates})
-    db.execute(
-        "CREATE OR REPLACE TEMP TABLE carry AS SELECT season, player, o, d "
-        f"FROM read_parquet('{build / 'carry.parquet'}') WHERE arm = ?",
-        [arm],
-    )
+    carry = build / "carry.parquet"
+    if arm == "classic_nocarry":
+        # No carry: everyone classic would carry instead starts at the replacement level.
+        db.execute(
+            "CREATE OR REPLACE TEMP TABLE carry AS SELECT season, player, "
+            f"{COLD[0]}::DOUBLE AS o, {COLD[1]}::DOUBLE AS d "
+            f"FROM read_parquet('{carry}') WHERE arm = 'classic'"
+        )
+    else:
+        db.execute(
+            "CREATE OR REPLACE TEMP TABLE carry AS SELECT season, player, o, d "
+            f"FROM read_parquet('{carry}') WHERE arm = ?",
+            [arm],
+        )
     files = [str(build / f"{_year(s)}.asof.parquet") for s in seasons]
     db.execute("CREATE OR REPLACE TEMP TABLE snap AS " + SNAPSHOT_SQL.format(arm=arm, files=files))
     bad = db.execute("SELECT count(*) FROM snap WHERE NOT (isfinite(o) AND isfinite(d))").fetchone()
     if bad != (0,):
         raise ValueError(f"{arm}: non-finite exported rating")
+    missing = db.execute(
+        "SELECT count(*) FROM needed n WHERE NOT EXISTS "
+        "(SELECT 1 FROM snap s WHERE s.season = n.season AND s.day = n.day)"
+    ).fetchone()
+    if missing != (0,):
+        raise ValueError(f"{arm}: {missing[0] if missing else '?'} dates have no snapshot")
     db.execute(
         f"""COPY (
             SELECT ? AS model_id, ? AS config_hash, 'pregame' AS clock_type, season,
@@ -286,10 +346,54 @@ def _score(y: Any, clusters: Any, preds: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+STABILITY_ARMS = ("classic", "refit", "classic_raw")
+STABILITY_MP = 500
+
+STABILITY_SQL = """
+WITH final AS (
+    SELECT season, max(cutoff) AS cutoff FROM read_parquet({asof}) GROUP BY season
+),
+r AS (
+    SELECT 'season' AS clock, season, player, mp, {arm} AS v FROM read_parquet({season})
+    UNION ALL
+    SELECT 'asof', a.season, a.player, a.mp, a.{arm}
+    FROM read_parquet({asof}) a JOIN final f USING (season, cutoff)
+)
+SELECT a.clock, b.season, corr(a.v, b.v) AS r, count(*) AS n
+FROM r a JOIN r b ON a.clock = b.clock AND a.player = b.player AND b.season = a.season + 1
+WHERE a.mp >= {mp} AND b.mp >= {mp} AND a.v IS NOT NULL AND b.v IS NOT NULL
+GROUP BY ALL ORDER BY ALL
+"""
+
+
+def stability(db: Any, build: Path) -> dict[str, Any]:
+    """Year-to-year stability of total ratings on both clocks (spec §7, secondary)."""
+    names = json.loads((build / "manifest.json").read_text())["outputs"]
+    asof = [str(build / n) for n in sorted(names) if n.endswith(".asof.parquet")]
+    season = [str(build / n) for n in sorted(names) if n.endswith(".season.parquet")]
+    out: dict[str, Any] = {}
+    for arm in STABILITY_ARMS:
+        rows = db.execute(
+            STABILITY_SQL.format(arm=arm, asof=asof, season=season, mp=STABILITY_MP)
+        ).fetchall()
+        out[arm] = {
+            clock: {str(s): {"r": float(r), "n": int(n)} for c, s, r, n in rows if c == clock}
+            for clock in ("season", "asof")
+        }
+    return out
+
+
+def _clean_tree() -> str:
+    if subprocess.check_output(["git", "status", "--porcelain", "--", "src"], cwd=ROOT):
+        raise ValueError("Commit the source tree before scoring")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+
+
 def score(data: Path, build: Path, cache: Path, baseline: Path, output: Path) -> None:
     import duckdb
 
     started = time.perf_counter()
+    commit = _clean_tree()
     digest = check_freeze(build, cache)
     verify_cache(cache, required={"outer", "development", "lebron"})
     output.mkdir(parents=True, exist_ok=False)
@@ -310,6 +414,7 @@ def score(data: Path, build: Path, cache: Path, baseline: Path, output: Path) ->
             natives[arm] = native_adapter(arm, digest, rows, levels)
             coverage[arm] = {"rows": len(rows), "dates": len({(s, d) for s, d, *_ in rows})}
             print(f"exported {arm}: {len(rows)} rows", flush=True)
+        stable = stability(db, build)
 
     reference, captures = archived_inputs(data, baseline)
     del reference
@@ -357,10 +462,9 @@ def score(data: Path, build: Path, cache: Path, baseline: Path, output: Path) ->
         output / "native.json",
         {
             "freeze_sha256": digest,
-            "git_commit": subprocess.check_output(
-                ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-            ).strip(),
+            "git_commit": commit,
             "coverage": coverage,
+            "stability": stable,
             "results": results,
             "exports_sha256": {name: sha256_file(p) for name, (p, _) in exports.items()},
             "runtime_seconds": time.perf_counter() - started,
@@ -369,11 +473,20 @@ def score(data: Path, build: Path, cache: Path, baseline: Path, output: Path) ->
     )
 
 
-def shared(data: Path, cache: Path, baseline: Path, output: Path, exports: Path) -> None:
+def shared(
+    data: Path, build: Path, cache: Path, baseline: Path, output: Path, exports: Path
+) -> None:
     """The M11 shared scorer on the exported snapshots (run after `score`)."""
     from bil.evaluation.m11_run import run
 
-    digest = sha256_file(FREEZE)
+    _clean_tree()
+    digest = check_freeze(build, cache)
+    native = json.loads((exports / "native.json").read_text())
+    if native["freeze_sha256"] != digest:
+        raise ValueError("The exports were made under a different freeze")
+    for name, expected in native["exports_sha256"].items():
+        if sha256_file(exports / f"{name}.parquet") != expected:
+            raise ValueError(f"{name} export differs from native.json")
     canonical = {model_id(arm): (exports / f"{model_id(arm)}.parquet", digest) for arm in ARMS}
     run(data, cache, baseline, output, canonical=canonical)
 
@@ -403,7 +516,7 @@ def main() -> None:
     elif args.command == "score":
         score(args.data, args.build, args.cache, args.baseline, args.output)
     else:
-        shared(args.data, args.cache, args.baseline, args.output, args.exports)
+        shared(args.data, args.build, args.cache, args.baseline, args.output, args.exports)
 
 
 if __name__ == "__main__":

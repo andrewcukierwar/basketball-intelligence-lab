@@ -8,14 +8,6 @@
       "classic_boxcenter",
       "classic"
     ],
-    "classic_vs_darko": [
-      "classic",
-      "darko_dpm"
-    ],
-    "classic_vs_ei": [
-      "classic",
-      "ei_daily"
-    ],
     "final_recentering": [
       "classic_toff_centered",
       "classic_toff"
@@ -42,9 +34,13 @@
     ],
     "refit_vs_lebron": [
       "refit",
-      "lebron_native"
+      "lebron"
     ],
     "structural_vs_lebron": [
+      "classic",
+      "lebron"
+    ],
+    "structural_vs_lebron_same_day": [
       "classic",
       "lebron_native"
     ],
@@ -80,6 +76,10 @@
     "classic_noshrink",
     "classic_nocarry"
   ],
+  "bootstrap": {
+    "resamples": 2000,
+    "seed": 2023
+  },
   "calibration_seasons": [
     2021,
     2022
@@ -88,10 +88,14 @@
     "src/bil/evaluation/m11.py": "5a0f55a5a64f1d03aabf3a9b1d2741769b5c69ccd5c4e1db82dacd4966614f49",
     "src/bil/evaluation/m11_inputs.py": "9d0938037c0298d4fc65c2849cfc546acdf12896f84b36ed480412b2c95b2aca",
     "src/bil/evaluation/m11_ratings.py": "e194e5d0789f0c96a6a3e1a82a1d40f5155e4b41d85da3fdba2cf5c51ba298b6",
+    "src/bil/evaluation/m11_replay.py": "09da4a7fd07e74e594303c11df4227f022d56ee9338b9777e7224fde602f3300",
     "src/bil/evaluation/m11_run.py": "759a6962dfad994c1dd289268c5c7d6e0142b59dac908a65381a186c2b238b6e",
     "src/bil/models/pipm/onoff.py": "b569befbca471fb0578ae0d1cbeef4f35407f26f2c262de6e754c09c48cfea0d",
     "src/bil/models/pipm/rating.py": "791b3492a55319914723950d5f0d50bffe02999314ae1798da26198982cb531d",
-    "src/bil/models/pipm/validation.py": "4c8c0391df9ba0f3dcceb2f365f5f2cb48972254f5d15bdaf42dbc16e7318529"
+    "src/bil/models/pipm/validation.py": "a20f05a1d0e5c886eaa52cfcc054b48faf2da6070d0eb680ca18dcd886523c7f",
+    "src/bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
+    "src/bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
+    "src/bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3"
   },
   "cohorts": {
     "outer_gold_2023_25": [
@@ -108,12 +112,17 @@
       "development_exposed"
     ]
   },
-  "comparators": [
-    "lebron_native",
-    "lebron",
-    "darko_dpm",
-    "ei_daily"
-  ],
+  "comparators": {
+    "native": [
+      "lebron",
+      "lebron_native",
+      "darko_dpm",
+      "ei_daily"
+    ],
+    "native_verdicts": "only against lebron (primary, lag-1) and lebron_native (same-day, secondary); darko_dpm and ei_daily native heads include context, so their native MSE has no verdict",
+    "shared": "m11_run REFERENCES (ei_daily, darko_dpm, team_daily, hca) in the context_matched and context_free possession views and the game views",
+    "unavailable": "lebron-2026 is not in the M11 cache and is not scored"
+  },
   "decision_rule": "improves only if the game-clustered 95% bootstrap interval of the paired possession-MSE difference lies entirely below 0",
   "early_days": 14,
   "harness": "bil.evaluation (M11, #347) at the code hashes above",
@@ -124,9 +133,13 @@
     "m11_rating_cache": "22110c19ddce0ef904a3eb5bcdfc15c5959287feef83e091f7da2a3083d5b296",
     "m11_replay": "bdff5692e4a7131c72b9aa06d2ef7381e80ed6b26d5d3ded543882a4f5113420",
     "pipm_onoff_manifest": "472ee7996c6fc38f0dd400404601f816933b04750f60cc6c31ea84d13ad4e7bf",
-    "pipm_rating_manifest": "6f4cbe516dbe76b882af3865674dbd925b1bd5d79649e0ae154d8e5204492936"
+    "pipm_rating_manifest": "6f4cbe516dbe76b882af3865674dbd925b1bd5d79649e0ae154d8e5204492936",
+    "pipm_rating_outputs_verified": "39"
   },
   "issue": 332,
+  "known_deviations": [
+    "shared game views load canonical exports, whose cold prior is 0 rather than PIPM's replacement (-2.0 total); the native possession view uses (-1.7, -0.3)"
+  ],
   "labels": {
     "outer_gold_2023_25": "previously inspected",
     "pipm_classic": "external 2018 constants fit on overlapping pre-2018 seasons; zero overlap with 2023-26",
@@ -140,12 +153,13 @@
     "context": "none in the native view; the M11 shared-context views come from bil.evaluation.m11_run.run",
     "level": "M11 cache head 'lebron_native' (LEBRON v2 classic_A, recent:30, fit on games before the date; ADR-0053)",
     "possession": "level + sum offense O - sum defense D, per 100 possessions",
-    "ratings": "as-of rating at the latest cutoff on or before the date (games strictly before that cutoff), else the arm's prior-season carry"
+    "ratings": "as-of rating at the latest cutoff on or before the date (games strictly before that cutoff), else the arm's prior-season carry. classic_nocarry has no carry: every player in classic's carry universe without an as-of rating gets the replacement level, so opening days have a snapshot"
   },
   "primary": [
     "classic",
     "refit"
   ],
+  "primary_result": "native view, outer_gold_2023_25, all regular-season possessions; days_0_14 is the preregistered early-season result. after_day_14, by_season, silver_2025_26 and every shared M11 view are secondary",
   "rating_build_git_commit": "c5f725ef315a841d457aa9bb96b591e6b6fcf979",
   "rating_contract": "pipm-rating-issue-332-v2",
   "refit_parents": {
@@ -1109,6 +1123,11 @@
       },
       "origin": "extended@2023-06-13"
     }
+  },
+  "secondary": {
+    "clock_stability": "Pearson r of total rating between consecutive seasons 2005-2025, players with at least 500 MP in both, season clock vs the final as-of cutoff; arms classic, refit, classic_raw",
+    "component_stability_and_drift": "reported from pipm-onoff-v1.json (#330) and pipm-rating-v2.json (#331); not rescored",
+    "shared_diagnostics": "m11_run year_to_year and next_season_rapm on end-of-season snapshots"
   },
   "selected_parameters": "none: pipm-classic uses S5 constants; pipm-refit uses dated parents fit on #28 labels closing in 2022 or earlier (rating.LAST_LABEL_SEASON)",
   "specification": "docs/research/pipm-methodology.md \u00a77",
