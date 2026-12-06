@@ -313,3 +313,57 @@ def test_refit_arm_uses_dated_parent_coefficients() -> None:
     o0 = 0.5 * 2.0 + 0.4 * box + 0.3 * 1.0 + 0.2
     assert r["o_box_arm"] == pytest.approx(box)
     assert r["o"] == pytest.approx((1000 * o0 + 350 * -1.7) / 1350)
+
+
+def test_tluck_uses_box_possessions_when_ledgers_differ(tmp_path: Any) -> None:
+    db = _db()
+    _box_league(db, 4)
+    db.execute("UPDATE tg SET fg3m = 14 WHERE team = 10")  # team 10 shoots luckily from three
+    stint = tmp_path / "stint.parquet"
+    # The canonical ledger keeps only half the box possessions.
+    db.execute(
+        "COPY (SELECT c.cutoff, t.team, 0.5 * sum(t.poss) AS t_poss, 0.5 * sum(t.opp_poss) "
+        "AS t_dposs, 0.5 * sum(t.pts) AS t_pts, 0.5 * sum(t.opp_pts) AS t_dpts, 100.0 AS lg_rtg "
+        "FROM cutoffs c JOIN tg t ON t.gdate < c.cutoff GROUP BY ALL) "
+        f"TO '{stint}' (FORMAT parquet)"
+    )
+    rating.features(db, 2019, "asof", None, f"'{stint}'")
+    rows = db.execute(
+        "SELECT r.luck_o - r.raw_o, 100 * b.luck_own / b.poss, r.raw_d - r.luck_d, "
+        "100 * b.luck_opp / b.opp_poss FROM trel r JOIN tbox b USING (cutoff, team)"
+    ).fetchall()
+    assert rows and any(abs(r[1]) > 1e-6 for r in rows)
+    for got_o, want_o, got_d, want_d in rows:
+        assert got_o == pytest.approx(want_o) and got_d == pytest.approx(want_d)
+
+
+def test_check_complete_rejects_null_and_missing() -> None:
+    db = _db()
+    _two_teams(db)
+    for arm in rating.ARMS:
+        for clock in ("season", "asof"):
+            db.execute(
+                f"CREATE OR REPLACE TABLE arm_{arm.name}_{clock} AS "
+                f"SELECT season, cutoff, player, 1.0 AS o, 1.0 AS d FROM feat "
+                f"WHERE clock = '{clock}'"
+            )
+    parents = {2019: {}}
+    assert rating.check_complete(db, [2019], parents)["classic:season"] == 0
+    db.execute("UPDATE arm_classic_season SET o = NULL WHERE player = 1")
+    with pytest.raises(ValueError, match="classic season"):
+        rating.check_complete(db, [2019], parents)
+    db.execute("UPDATE arm_classic_season SET o = 1.0")
+    db.execute("DELETE FROM arm_refit_season WHERE player = 2")
+    with pytest.raises(ValueError, match="refit season"):
+        rating.check_complete(db, [2019], parents)
+    # Without a parent, refit rows are absent by design and only counted.
+    assert rating.check_complete(db, [2019], {})["refit:season"] == 1
+
+
+def test_refit_parents_never_use_labels_after_2022() -> None:
+    db = _db()
+    _feat(db, 1, 1000.0)
+    closes = {"extended@2023-06-13": 2022, "extended@2024-06-20": 2023}
+    labels = {(2019, 1): (1.0, 0.5, 1000.0, 1000.0)}
+    parents = rating.fit_parents(db, {o: labels for o in closes}, closes, [2024, 2025], [2019])
+    assert {p["origin"] for p in parents.values()} == {"extended@2023-06-13"}
