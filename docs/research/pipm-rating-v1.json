@@ -16,16 +16,285 @@
   ],
   "code_sha256": {
     "onoff.py": "b569befbca471fb0578ae0d1cbeef4f35407f26f2c262de6e754c09c48cfea0d",
-    "rating.py": "0f6a84b487b3028b3815788d61febc24ff8bf61b2aea1cb481505ec3942e3e4b"
+    "rating.py": "435b30744667b82cbf8ed8293e5f45ea7190ce3f87071e9266b9de0846cad8dd"
   },
   "contract": "pipm-rating-issue-331-v1",
+  "early_season_offense_shift": [
+    {
+      "arm": "classic",
+      "days_0_14_max": 6.056,
+      "days_0_14_p99": 3.192,
+      "later_p99": 1.272,
+      "season": 2004
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.41,
+      "days_0_14_p99": 1.245,
+      "later_p99": 1.146,
+      "season": 2004
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 5.782,
+      "days_0_14_p99": 4.296,
+      "later_p99": 1.185,
+      "season": 2005
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.141,
+      "days_0_14_p99": 1.087,
+      "later_p99": 1.164,
+      "season": 2005
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 6.761,
+      "days_0_14_p99": 4.491,
+      "later_p99": 1.14,
+      "season": 2006
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.277,
+      "days_0_14_p99": 1.142,
+      "later_p99": 0.996,
+      "season": 2006
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 3.993,
+      "days_0_14_p99": 3.737,
+      "later_p99": 1.236,
+      "season": 2007
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.478,
+      "days_0_14_p99": 1.369,
+      "later_p99": 1.074,
+      "season": 2007
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 4.101,
+      "days_0_14_p99": 3.199,
+      "later_p99": 1.121,
+      "season": 2008
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 0.939,
+      "days_0_14_p99": 0.924,
+      "later_p99": 0.932,
+      "season": 2008
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 6.272,
+      "days_0_14_p99": 3.782,
+      "later_p99": 1.175,
+      "season": 2009
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.034,
+      "days_0_14_p99": 0.967,
+      "later_p99": 0.892,
+      "season": 2009
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 5.441,
+      "days_0_14_p99": 4.215,
+      "later_p99": 1.272,
+      "season": 2010
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.398,
+      "days_0_14_p99": 1.314,
+      "later_p99": 1.07,
+      "season": 2010
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 4.076,
+      "days_0_14_p99": 3.125,
+      "later_p99": 0.937,
+      "season": 2012
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.03,
+      "days_0_14_p99": 0.938,
+      "later_p99": 0.888,
+      "season": 2012
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 7.347,
+      "days_0_14_p99": 4.483,
+      "later_p99": 1.411,
+      "season": 2014
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 2.606,
+      "days_0_14_p99": 2.199,
+      "later_p99": 1.385,
+      "season": 2014
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 5.238,
+      "days_0_14_p99": 4.621,
+      "later_p99": 1.047,
+      "season": 2015
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 0.969,
+      "days_0_14_p99": 0.936,
+      "later_p99": 0.92,
+      "season": 2015
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 4.698,
+      "days_0_14_p99": 3.498,
+      "later_p99": 1.573,
+      "season": 2016
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.433,
+      "days_0_14_p99": 1.327,
+      "later_p99": 1.563,
+      "season": 2016
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 5.26,
+      "days_0_14_p99": 3.683,
+      "later_p99": 1.544,
+      "season": 2018
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.167,
+      "days_0_14_p99": 1.103,
+      "later_p99": 1.51,
+      "season": 2018
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 5.32,
+      "days_0_14_p99": 3.968,
+      "later_p99": 1.47,
+      "season": 2019
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.295,
+      "days_0_14_p99": 1.244,
+      "later_p99": 1.244,
+      "season": 2019
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 4.222,
+      "days_0_14_p99": 3.234,
+      "later_p99": 1.434,
+      "season": 2020
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.136,
+      "days_0_14_p99": 1.079,
+      "later_p99": 1.469,
+      "season": 2020
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 7.112,
+      "days_0_14_p99": 6.129,
+      "later_p99": 1.597,
+      "season": 2021
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.017,
+      "days_0_14_p99": 0.955,
+      "later_p99": 1.482,
+      "season": 2021
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 4.766,
+      "days_0_14_p99": 3.334,
+      "later_p99": 1.826,
+      "season": 2022
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.486,
+      "days_0_14_p99": 1.335,
+      "later_p99": 1.84,
+      "season": 2022
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 4.087,
+      "days_0_14_p99": 3.579,
+      "later_p99": 1.906,
+      "season": 2023
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.187,
+      "days_0_14_p99": 1.074,
+      "later_p99": 1.979,
+      "season": 2023
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 5.847,
+      "days_0_14_p99": 3.788,
+      "later_p99": 1.91,
+      "season": 2024
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.362,
+      "days_0_14_p99": 1.278,
+      "later_p99": 1.992,
+      "season": 2024
+    },
+    {
+      "arm": "classic",
+      "days_0_14_max": 5.564,
+      "days_0_14_p99": 4.231,
+      "later_p99": 1.745,
+      "season": 2025
+    },
+    {
+      "arm": "classic_tpad",
+      "days_0_14_max": 1.334,
+      "days_0_14_p99": 1.124,
+      "later_p99": 1.679,
+      "season": 2025
+    }
+  ],
   "fallback_seasons": [
     2003,
     2011,
     2013,
     2017
   ],
-  "manifest_sha256": "263dce1b3e8a055e3d0c70e65227e935655a7006b34b3852c15e80dcd47e08f8",
+  "git_commit": "d016237c5c4ce655baa62016daa88f52b91f0bab",
+  "manifest_sha256": "526cf78694448482ecffa021ac86b19af26e4b7cb23704040da4601d8ee3d09a",
   "nonfinite_by_arm": {
     "asof": {
       "classic": 0,
@@ -79,7 +348,15 @@
       "n": 1192,
       "origin": "extended@2008-06-18"
     },
+    "2011": {
+      "n": 1192,
+      "origin": "extended@2008-06-18"
+    },
     "2012": {
+      "n": 1192,
+      "origin": "extended@2008-06-18"
+    },
+    "2013": {
       "n": 1192,
       "origin": "extended@2008-06-18"
     },
@@ -94,6 +371,10 @@
     "2016": {
       "n": 1617,
       "origin": "extended@2016-06-20"
+    },
+    "2017": {
+      "n": 2039,
+      "origin": "extended@2017-06-13"
     },
     "2018": {
       "n": 2039,
@@ -128,10 +409,12 @@
       "origin": "extended@2023-06-13"
     }
   },
+  "peak_rss_bytes": 3269935104,
   "rows": {
     "asof": 1390999,
     "season": 9559
   },
+  "runtime_seconds": 18.3,
   "seasons": [
     {
       "classic_max": 7.4747,
