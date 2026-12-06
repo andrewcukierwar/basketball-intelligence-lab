@@ -106,10 +106,10 @@ Projected-minutes game metrics use daily margin heads fit on 2021–23. Possessi
 - `T-pad` and `T-off` on games, projected view:
   - In Gold, every interval against `team_daily`, DARKO and EI is inconclusive.
   - In Silver, `T-off` beats DARKO (margin RMSE **−0.171 [−0.273, −0.067]**, log loss **−0.0076**) and also beats EI.
-  - In Silver, `T-pad`'s log loss is worse than `team_daily`'s (**+0.0092 [+0.0012, +0.0183]**).
+  - In Silver, `T-pad`'s log loss is worse than `team_daily`'s (**+0.0092 [+0.0012, +0.0183]**) but better than EI's (**−0.0071 [−0.0136, −0.0003]**).
 - Calibration bins are in the shared `benchmark.json` but are not summarized here.
 
-**Playoffs, held at the last regular-season day.** `pipm-classic` and `T-pad` are worse than `team_daily` on possessions (`classic` **+73.5** in Gold and **+90.0** in Silver). `pipm-refit` is inconclusive in Gold (+18.4 [−3.8, +42.1]) and worse in Silver (**+34.7**). Gold game intervals are inconclusive. In Silver, every PIPM arm has worse projected margin RMSE than `team_daily`: `classic` **+1.00 [+0.32, +1.69]**, `refit` **+0.85**, `T-pad` **+0.99** and `T-off` **+0.86**.
+**Playoffs, held at the last regular-season day.** `pipm-classic` and `T-pad` are worse than `team_daily` on possessions (`classic` **+73.5** in Gold and **+90.0** in Silver). `pipm-refit` is inconclusive in Gold (+18.4 [−3.8, +42.1]) and worse in Silver (**+34.7**). Gold game intervals against `team_daily` are inconclusive. Against other references, a few Gold intervals exclude 0 (see the JSON). In Silver, every PIPM arm has worse projected margin RMSE than `team_daily`: `classic` **+1.00 [+0.32, +1.69]**, `refit` **+0.85**, `T-pad` **+0.99** and `T-off` **+0.86**.
 
 ## Stability (secondary)
 
@@ -125,7 +125,7 @@ Projected-minutes game metrics use daily margin heads fit on 2021–23. Possessi
 | `classic_nocarry` | 0.460 | 0.469 |
 | `classic_tsos` | 0.459 | 0.464 |
 | `classic_tpad` | 0.456 | 0.462 |
-| `classic_raw` | 0.456 | 0.458 |
+| `classic_raw` | 0.455 | 0.458 |
 | `classic_pm` | 0.452 | 0.443 |
 | `darko_dpm` | 0.445 | 0.422 |
 | `classic_tluck` | 0.438 | 0.435 |
@@ -136,7 +136,7 @@ Projected-minutes game metrics use daily margin heads fit on 2021–23. Possessi
 | `classic_box` | 0.398 | 0.389 |
 
 - In both years, most PIPM arms correlate with next-season RAPM more than every non-PIPM comparator does.
-- The arms without the team adjustment (`T-off`, centered or not) score higher than `pipm-classic`, so the team adjustment does not help this target either.
+- The arms without the team adjustment (`T-off`, centered or not) score higher than `pipm-classic`, so the team adjustment does not help this target.
 - These are point estimates without intervals.
 
 **Year-to-year r, seasons N to N+1, players with at least 500 MP in both.** Columns are labeled by the later season N+1. The 2005–22 mean covers 12 pairs for `classic` and `classic_raw` and 10 for `refit`, which has no rating before 2006. Pairs that touch a box-log gap season are skipped.
