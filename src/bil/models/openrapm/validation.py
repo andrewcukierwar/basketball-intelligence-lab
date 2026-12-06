@@ -21,6 +21,7 @@ from bil.models.expected_impact_outer import ADDENDUM, parse_config
 from bil.models.openrapm import REPO_ROOT, RESEARCH, UPSTREAM_REVISION
 from bil.models.openrapm.coverage import DEFAULT_REGISTRATION, _pinned_table, _registered_pins
 from bil.models.openrapm.development import ROSTER_MANIFEST_SHA256
+from bil.models.openrapm.health import check_cache, check_ratings
 from bil.models.openrapm.reference import (
     ARMS,
     CLOCK,
@@ -46,11 +47,12 @@ from bil.models.team_outcomes import (
     team_net,
 )
 
-FREEZE = RESEARCH / "openrapm-freeze-v2.json"
+FREEZE = RESEARCH / "openrapm-freeze-v3.json"
 DEVELOPMENT = EARLY_DEVELOPMENT_YEARS
 PERIODS = {"outer_gold_2023_25": (2023, 2024), "silver_2025_26": (2025,)}
 CAPTURES = RESEARCH / "openrapm-coverage.json"
-CONFIG = "openrapm-r2-played-date-v2"
+CONFIG = "openrapm-r2-played-date-v3"
+V2_DEVELOPMENT = RESEARCH / "openrapm-development-v2-results.json"
 
 
 def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
@@ -61,11 +63,13 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
     return {
         "config": CONFIG,
         "early_development": sha256_file(cache / "early-development.json"),
+        "v2_development": sha256_file(V2_DEVELOPMENT),
         "clock": CLOCK,
         "upstream_revision": UPSTREAM_REVISION,
         "booster_params": sha256_file(upstream / "params/booster_params_lgb1_tune2.json"),
         "code": versions,
         "agreement_code": sha256_file(REPO_ROOT / "scripts/openrapm_agreement.py"),
+        "report_code": sha256_file(REPO_ROOT / "scripts/openrapm_v3_report.py"),
         "matched_baseline_code": sha256_file(Path(darko.__file__)),
         "roster_manifest": ROSTER_MANIFEST_SHA256,
         "cohort_registration": sha256_file(DEFAULT_REGISTRATION),
@@ -75,6 +79,7 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
         "prior_ridge": PENALTY,
         "shrink_parent_count": SHRINK_PARENTS,
         "box_parents": "all eligible archived seasons",
+        "box_adj_projection": "upstream spread_held with exact team re-projection for trades",
         "capture_dates": {
             label: {key: source[key] for key in ("earliest_model_receipt", "latest_model_receipt")}
             for label, source in archive.items()
@@ -94,6 +99,11 @@ def _pins(cache: Path, upstream: Path) -> dict[str, Any]:
             path.stem: sha256_file(path)
             for path in sorted(cache.glob("line-*.json"))
             if int(path.stem.split("-")[1]) < 2023
+        },
+        "rejected": {
+            path.stem: sha256_file(path)
+            for path in sorted(cache.glob("rejected-*.json"))
+            if int(path.stem.rsplit("-", 1)[-1]) < 2023
         },
         "donors": {
             path.stem: sha256_file(path)
@@ -195,9 +205,14 @@ def _groups(artifact: Path, years: Sequence[int], *, clock: str = "asof") -> dic
 
 
 def freeze(data: Path, artifact: Path, cache: Path, upstream: Path) -> dict[str, Any]:
+    check_cache(cache, outer=False)
+    check_ratings(artifact, cache, outer=False)
     all_games, index, pace, ei39 = _context(data)
     early = json.loads((cache / "early-development.json").read_text())
-    clock = "asof" if early["promoted"] else "early-control"
+    _verify_development_receipt(artifact, early)
+    if not early["promoted"] or not _development_gate(early["seasons"]):
+        raise ValueError("The v3 early development health and MSE gate did not pass")
+    clock = "asof"
     days = _groups(artifact, DEVELOPMENT, clock=clock)
     games = [
         g
@@ -297,13 +312,75 @@ def _lineup_predictions(rows: Any, days: dict[date, Any]) -> dict[str, np.ndarra
     return predictions
 
 
-def early_development(data: Path, artifact: Path) -> dict[str, Any]:
+def _opening_spread(original: Any, candidate: Any) -> dict[str, Any]:
+    columns = ["box_total", "prior_rapm_total"]
+    matched = original[["player_id", *columns]].merge(
+        candidate[["player_id", *columns]],
+        on="player_id",
+        suffixes=("_control", "_candidate"),
+        validate="one_to_one",
+    )
+    if len(matched) != len(original):
+        raise ValueError("The candidate omitted players observed in the control")
+    return {
+        "matched_players": len(matched),
+        "raw_coverage": len(original),
+        "candidate_coverage": len(candidate),
+        "raw_level": float(original.poss_points_per100.iloc[0]),
+        "candidate_level": float(candidate.poss_points_per100.iloc[0]),
+        "raw_box_sd": float(matched.box_total_control.std(ddof=0)),
+        "candidate_observed_box_sd": float(matched.box_total_candidate.std(ddof=0)),
+        "raw_prior_rapm_sd": float(matched.prior_rapm_total_control.std(ddof=0)),
+        "candidate_observed_prior_rapm_sd": float(matched.prior_rapm_total_candidate.std(ddof=0)),
+    }
+
+
+def _v2_development_manifests() -> dict[str, str]:
+    source = json.loads(V2_DEVELOPMENT.read_text())["seasons"]
+    return {str(year): source[str(year)]["manifests"]["asof"] for year in DEVELOPMENT}
+
+
+def _verify_development_receipt(artifact: Path, early: dict[str, Any]) -> None:
+    v2 = _v2_development_manifests()
+    if set(early["seasons"]) != set(v2):
+        raise ValueError("The development receipt does not cover the registered folds")
+    for year, result in early["seasons"].items():
+        if result["v2_manifest"] != v2[year]:
+            raise ValueError(f"{year}: v2 development comparison is not the published replay")
+        for stage in ("asof", "early-control"):
+            path = artifact / stage / year / "manifest.json"
+            if sha256_file(path) != result["manifests"][stage]:
+                raise ValueError(f"{year}: {stage} differs from the evaluated development receipt")
+
+
+def _development_gate(seasons: dict[str, Any]) -> bool:
+    return all(
+        result["openrapm_delta"] < 0
+        and result["mse"]["candidate"]["openrapm"] <= result["mse"]["v2"]["openrapm"]
+        and result["day_45_plus_openrapm_mse"]["candidate"]
+        <= result["day_45_plus_openrapm_mse"]["control"]
+        and result["day_45_plus_against_v2"]["ci95_game"][0] <= 0
+        and (result["box_sd_day2_to_day3"] is None or result["box_sd_day2_to_day3"] < 1.5)
+        and all(
+            day["maximum_absolute_total"] <= 5.0 + 1e-12
+            for day in result["first_week_health"].values()
+        )
+        for result in seasons.values()
+    )
+
+
+def early_development(data: Path, artifact: Path, previous_version: Path) -> dict[str, Any]:
     """Test the early policy before opening the outer cohorts."""
     seasons: dict[str, Any] = {}
     pins = _registered_pins(DEFAULT_REGISTRATION)
+    v2_manifests = _v2_development_manifests()
     for year in DEVELOPMENT:
+        v2_manifest = sha256_file(previous_version / "asof" / str(year) / "manifest.json")
+        if v2_manifest != v2_manifests[str(year)]:
+            raise ValueError(f"{year}: v2 ratings do not match the published development receipt")
         candidate = _groups(artifact, (year,))
         control = _groups(artifact, (year,), clock="early-control")
+        v2 = _groups(previous_version, (year,))
         opening = min(candidate)
         point_columns = [f"{arm}_{side}" for arm in ARMS for side in ("off", "def", "total")]
         point_columns.append("poss_points_per100")
@@ -336,7 +413,7 @@ def early_development(data: Path, artifact: Path) -> dict[str, Any]:
         y = 100 * rows.model_points.to_numpy(float)
         estimates = {
             clock: _lineup_predictions(rows, days)
-            for clock, days in (("candidate", candidate), ("control", control))
+            for clock, days in (("candidate", candidate), ("control", control), ("v2", v2))
         }
         paired = {
             clock: {
@@ -353,8 +430,31 @@ def early_development(data: Path, artifact: Path) -> dict[str, Any]:
             clock: float(np.mean((y[late] - arms["openrapm"][late]) ** 2))
             for clock, arms in estimates.items()
         }
-        observed = candidate[sorted(candidate)[1]]
-        original = control[sorted(control)[1]]
+        game_clusters = np.unique(rows.loc[late, "game_id"].to_numpy(), return_inverse=True)[1]
+        late_vs_v2 = paired_delta(
+            y[late],
+            estimates["candidate"]["openrapm"][late],
+            estimates["v2"]["openrapm"][late],
+            {"game": game_clusters.astype(np.int64)},
+        )
+        first = sorted(candidate)[1]
+        early_days = {}
+        for cutoff, ratings in candidate.items():
+            elapsed = (cutoff - opening).days
+            if 1 <= elapsed <= 7:
+                sparse = ratings.loc[ratings.possessions < 20, "openrapm_total"]
+                active = control[cutoff].player_id
+                early_days[str(elapsed)] = {
+                    "low_exposure_players": len(sparse),
+                    "maximum_absolute_total": float(sparse.abs().max())
+                    if not sparse.empty
+                    else 0.0,
+                    "observed_box_sd": float(
+                        ratings.set_index("player_id").loc[active, "box_total"].std(ddof=0)
+                    ),
+                }
+        day_two, day_three = (early_days.get(str(day), {}).get("observed_box_sd") for day in (2, 3))
+        spike_ratio = day_two / day_three if day_two and day_three else None
         seasons[str(year)] = {
             "opening": opening.isoformat(),
             "possessions": int(early.sum()),
@@ -364,32 +464,25 @@ def early_development(data: Path, artifact: Path) -> dict[str, Any]:
             "whole_regular_season_possessions": len(rows),
             "observed_day_45_plus_exact_check": True,
             "day_45_plus_openrapm_mse": late_mse,
-            "held_box_defense_scale": float(original.box_scale_def.iloc[0]),
+            "day_45_plus_against_v2": late_vs_v2,
+            "held_box_defense_scale": float(control[first].box_scale_def.iloc[0]),
+            "first_week_health": early_days,
+            "box_sd_day2_to_day3": spike_ratio,
             "openrapm_delta": paired["candidate"]["openrapm"] - paired["control"]["openrapm"],
             "first_post_opening": {
-                "cutoff": sorted(candidate)[1].isoformat(),
-                "raw_coverage": len(original),
-                "candidate_coverage": len(observed),
-                "raw_level": float(original.poss_points_per100.iloc[0]),
-                "candidate_level": float(observed.poss_points_per100.iloc[0]),
-                "raw_box_sd": float(original.box_total.std(ddof=0)),
-                "candidate_observed_box_sd": float(
-                    observed.loc[observed.possessions > 0, "box_total"].std(ddof=0)
-                ),
-                "raw_prior_rapm_sd": float(original.prior_rapm_total.std(ddof=0)),
-                "candidate_observed_prior_rapm_sd": float(
-                    observed.loc[observed.possessions > 0, "prior_rapm_total"].std(ddof=0)
-                ),
+                "cutoff": first.isoformat(),
+                **_opening_spread(control[first], candidate[first]),
             },
+            "v2_manifest": v2_manifest,
             "manifests": {
                 clock: sha256_file(artifact / clock / str(year) / "manifest.json")
                 for clock in ("asof", "early-control")
             },
         }
     return {
-        "policy": "one 15-game prior slate, tapered linearly by calendar day 45, with returning player carry",
-        "evaluation": "Same v2 fits on canonical regular season possessions, calendar days 1–14",
-        "promoted": all(result["openrapm_delta"] < 0 for result in seasons.values()),
+        "policy": "15-game league taper, 100-possession player-exposure taper, a five-point low-exposure bound on days 1–7, and half-strength inactive carry from day 45",
+        "evaluation": "Matched canonical regular-season possessions for v3 candidate, v3 no-carry control, and frozen v2",
+        "promoted": _development_gate(seasons),
         "seasons": seasons,
     }
 
@@ -548,6 +641,10 @@ def evaluate(
         "freeze_sha256": sha256_file(FREEZE),
         "baseline_export": None if baseline_export is None else sha256_file(baseline_export),
         "periods": result,
+        "health": {
+            **check_cache(cache, outer=True),
+            "partitions": check_ratings(artifact, cache, outer=True),
+        },
         "yoy": year_over_year(data, artifact, cache, upstream),
         "wowy": wowy(cache),
     }
@@ -570,6 +667,12 @@ def _alignment(a: np.ndarray, b: np.ndarray) -> dict[str, Any]:
     }
 
 
+def _observed_final(rows: Any) -> tuple[Any, int]:
+    final = rows.loc[rows.cutoff == rows.cutoff.max()]
+    active = (final.possessions + final.poss_def) > 0
+    return final.loc[active], int((~active).sum())
+
+
 def year_over_year(data: Path, artifact: Path, cache: Path, upstream: Path) -> dict[str, Any]:
     """Forward-only source game-ARMSE diagnostic plus independent RAPM and stability."""
     mod = source_modules(upstream)
@@ -578,10 +681,8 @@ def year_over_year(data: Path, artifact: Path, cache: Path, upstream: Path) -> d
     for year in (2023, 2024, 2025):
         early = json.loads((cache / "early-development.json").read_text())
         previous_clock = "early-control" if year == 2023 and not early["promoted"] else "asof"
-        previous = _ratings(artifact, previous_clock, year - 1)
-        previous = previous.loc[previous.cutoff == previous.cutoff.max()]
-        current = _ratings(artifact, "asof", year)
-        current = current.loc[current.cutoff == current.cutoff.max()]
+        previous, excluded_previous = _observed_final(_ratings(artifact, previous_clock, year - 1))
+        current, excluded_current = _observed_final(_ratings(artifact, "asof", year))
         stable = previous.merge(current, on="player_id", suffixes=("_old", "_new"))
         common = stable[(stable.possessions_old >= 2000) & (stable.possessions_new >= 2000)]
         with TemporaryDirectory(prefix="bil-openrapm-yoy-") as temp:
@@ -592,7 +693,9 @@ def year_over_year(data: Path, artifact: Path, cache: Path, upstream: Path) -> d
             independent = label.add(year + 1, design).ratings(penalties=(40000, 40000, 0))
             independent["total"] = independent.offense - independent.defense
             joined = previous.merge(independent[["player_id", "total"]], on="player_id")
-            metrics_by_arm = {}
+            metrics_by_arm: dict[str, Any] = {
+                "excluded_carryover": {"previous": excluded_previous, "current": excluded_current},
+            }
             for arm in ARMS:
                 frame = previous[["player_id", f"{arm}_off", f"{arm}_def", "possessions"]].copy()
                 frame.columns = ["player_id", "o", "d", "poss"]
@@ -636,16 +739,25 @@ def wowy(cache: Path) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "stage", choices=("early", "freeze", "baseline", "adopt-baseline", "evaluate")
+        "stage", choices=("early", "freeze", "baseline", "adopt-baseline", "evaluate", "health")
     )
     parser.add_argument("upstream", type=Path)
     parser.add_argument("--data", type=Path, default=Path("data"))
-    parser.add_argument("--artifact", type=Path, default=Path("data/processed/openrapm/v2"))
+    parser.add_argument("--artifact", type=Path, default=Path("data/processed/openrapm/v3"))
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--baseline-export", type=Path)
+    parser.add_argument("--previous-version", type=Path)
     args = parser.parse_args()
 
+    if args.stage == "health":
+        require_freeze(args.cache, args.upstream)
+        output = {
+            **check_cache(args.cache, outer=True),
+            "partitions": check_ratings(args.artifact, args.cache, outer=True),
+        }
+        args.out.write_text(json.dumps(output, indent=2, sort_keys=True, allow_nan=False) + "\n")
+        return
     if args.stage == "baseline":
         save_baselines(args.data, args.cache, args.upstream, args.out)
         return
@@ -655,7 +767,8 @@ def main() -> None:
         adopt_baselines(args.cache, args.upstream, args.baseline_export, args.out)
         return
     if args.stage == "early":
-        result = early_development(args.data, args.artifact)
+        previous = args.previous_version or args.artifact.parent / "v2"
+        result = early_development(args.data, args.artifact, previous)
         args.out.write_text(json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n")
         return
     common = (args.data, args.artifact, args.cache, args.upstream)

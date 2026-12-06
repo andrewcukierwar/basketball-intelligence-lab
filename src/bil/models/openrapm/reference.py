@@ -41,7 +41,7 @@ from bil.models.openrapm.held_back import (
     game_folds,
     profile_team_game_controls,
 )
-from bil.models.openrapm.hustle import overlay
+from bil.models.openrapm.hustle import _assets, overlay
 from bil.models.openrapm.reallocation import hold_team_totals
 from bil.models.openrapm.targets import (
     BASE_EVENT_REVISION,
@@ -58,6 +58,10 @@ EARLY_DEVELOPMENT_YEARS = (2021, 2022)
 SHRINK_PARENTS = 8
 MIN_PARENTS = 3
 MIN_ADJUSTMENT_LINES = 3
+MIN_WARMUP_BOX_PARENTS = 4
+MIN_BOX_SCALE = 0.15
+MIN_MATURE_ADJ_SCALE = 0.5
+MIN_WITHIN, MAX_WITHIN = 0.25, 4.0
 REGULAR_SCHEDULE = {2012: 990, 2020: 1059, 2021: 1080}
 CLOCK = "historical archive replay; game_date < cutoff"
 EXPOSURE = {
@@ -328,6 +332,7 @@ def adjusted(
 ) -> tuple[Any, ...]:
     if line is None:
         return box, box, 0.0
+    pd = mod["pandas"]
     values, anchors = {}, {}
     error = 0.0
     for side in SIDES:
@@ -339,9 +344,16 @@ def adjusted(
         coeff = line[side][0]
         anchor = array[:, 0] * coeff[0]
         projection = hold_team_totals(array @ coeff, anchor, matrix)
+        prior = pd.Series(anchor, index=frame.index)
+        # Use upstream spread_held to prevent the fitted context from dominating the box
+        # anchor. Reapply the exact team constraint for players shared across teams.
+        held, _ = mod["second_prior"].hold_spread(
+            pd.Series(projection, index=frame.index), prior, exposures[side]
+        )
+        projection = hold_team_totals(held.to_numpy(float), anchor, matrix)
         error = max(error, float(np.max(np.abs(matrix @ (projection - anchor)))))
-        values[side] = mod["pandas"].Series(projection, index=frame.index)
-        anchors[side] = mod["pandas"].Series(anchor, index=frame.index)
+        values[side] = pd.Series(projection, index=frame.index)
+        anchors[side] = prior
     if error > 1e-6:
         raise ValueError(f"Box Adj does not conserve team credit: {error}")
     return values, anchors, error
@@ -480,6 +492,42 @@ def train(
     return models, receipts, hustle_assets
 
 
+def _scales_healthy(scales: Any, minimum: float) -> bool:
+    values = np.asarray(scales, dtype=float)
+    return bool(values.shape == (2,) and np.isfinite(values).all() and (values > minimum).all())
+
+
+def _within_healthy(factors: Any) -> bool:
+    values = np.asarray(factors, dtype=float)
+    return bool(
+        values.shape == (4,)
+        and np.isfinite(values).all()
+        and (values >= MIN_WITHIN).all()
+        and (values <= MAX_WITHIN).all()
+    )
+
+
+def _donor_healthy(year: int, payload: dict[str, Any], *, warmup: bool) -> bool:
+    if not _scales_healthy(payload["scale"]["box"], MIN_BOX_SCALE):
+        return False
+    if warmup:
+        return len(payload["box_parents"]) >= MIN_WARMUP_BOX_PARENTS and _within_healthy(
+            payload["within"]
+        )
+    minimum = MIN_MATURE_ADJ_SCALE if year >= 2016 else MIN_BOX_SCALE
+    return len(payload["line_parent_years"]) >= MIN_ADJUSTMENT_LINES and _scales_healthy(
+        payload["scale"]["adj"], minimum
+    )
+
+
+def _anchors(line: Any, order: dict[str, list[str]]) -> dict[str, float]:
+    return {side: float(line[side][0, order[side].index("box_prior")]) for side in SIDES}
+
+
+def _anchors_healthy(anchors: dict[str, float]) -> bool:
+    return all(np.isfinite(anchors[side]) and anchors[side] > 0 for side in SIDES)
+
+
 def _donors(
     cache: Path, target: int, before: str | None, *, warmup: bool = False
 ) -> list[tuple[int, dict[str, Any]]]:
@@ -489,8 +537,9 @@ def _donors(
         year = int(path.stem.split("-")[1])
         payload = json.loads(path.read_text())
         if _eligible(year, target, payload["last_played"], before):
-            if warmup or len(payload["line_parent_years"]) >= MIN_ADJUSTMENT_LINES:
-                available[year] = payload
+            if not _donor_healthy(year, payload, warmup=warmup):
+                raise ValueError(f"Unhealthy {prefix} in active cache: {year}")
+            available[year] = payload
     nearest = sorted(available, key=lambda y: (abs(y - target), y))[:SHRINK_PARENTS]
     return [(year, available[year]) for year in nearest]
 
@@ -501,12 +550,18 @@ def _line_parents(cache: Path, target: int, before: str | None) -> list[tuple[in
         year = int(path.stem.split("-")[1])
         payload = json.loads(path.read_text())
         if _eligible(year, target, payload["last_played"], before):
+            if not _within_healthy(payload["within"]) or not _anchors_healthy(payload["anchors"]):
+                raise ValueError(f"Unhealthy line in active cache: {year}")
             rows.append((year, payload))
     return rows
 
 
 def _line_coefficients(
-    parents: list[tuple[int, dict[str, Any]]], year: int, mod: dict[str, Any]
+    parents: list[tuple[int, dict[str, Any]]],
+    year: int,
+    mod: dict[str, Any],
+    *,
+    diagnostic: bool = False,
 ) -> Any:
     if not parents:
         return None
@@ -523,7 +578,11 @@ def _line_coefficients(
                 second.season_weight(parent, year, half_life)
             )
         )
-    return line.coefficients(normals, 5, 1e-4)
+    result = line.coefficients(normals, 5, 1e-4)
+    anchors = _anchors(result, order)
+    if not diagnostic and not _anchors_healthy(anchors):
+        raise ValueError(f"{year}: unacceptable pooled Box Adj anchors {anchors}")
+    return result
 
 
 def _parameters(
@@ -871,9 +930,15 @@ def _carry(
             for name in (*ARMS, "scaled_prior", "on_court", "shrunk_prior", "shrunk_on_court")
             for side in ("off", "def")
         ]
-        current[point_columns] = current[point_columns] * weight + previous[point_columns].reindex(
-            current.index
-        ).fillna(0) * (1 - weight)
+        matched = current.index.isin(previous.index)
+        exposure = (current.possessions + current.poss_def) / 2
+        # A rookie's box counts can have zero fitted padding prior to their second game.
+        # Limit early reliance on that observation independently of the league calendar.
+        pseudo_possessions = 100.0 * max(1.0 - elapsed / 45.0, 0.0)
+        own_weight = (exposure / (exposure + pseudo_possessions)).clip(upper=weight)
+        current[point_columns] = current[point_columns].mul(own_weight, axis=0) + previous[
+            point_columns
+        ].reindex(current.index).fillna(0).mul(1 - own_weight, axis=0)
         for side in ("off", "def"):
             current[f"box_adj_delta_{side}"] *= weight
             current[f"box_anchor_{side}"] = (
@@ -881,7 +946,6 @@ def _carry(
             )
         for arm in ARMS:
             current[f"{arm}_total"] = current[f"{arm}_off"] + current[f"{arm}_def"]
-        matched = current.index.isin(previous.index)
         current.loc[matched, "source_clock"] = "current-and-prior-season"
         current.loc[matched, "carryover_fit_through"] = previous.fit_through.reindex(
             current.index[matched]
@@ -892,9 +956,43 @@ def _carry(
     missing[["possessions", "poss_def"]] = 0
     missing["source_clock"] = "prior-season-terminal"
     missing["carryover_fit_through"] = missing["fit_through"]
-    if missing.empty:
-        return current.reset_index(), level
-    return pd.concat([current, missing], axis=0).reset_index(), level
+    # A season of inactivity makes the terminal estimate less representative.
+    stale_weight = 1.0 - 0.5 * min(max((elapsed - 14) / 31.0, 0.0), 1.0)
+    carried_columns = [f"{arm}_{part}" for arm in ARMS for part in ("off", "def", "total")] + [
+        f"{name}_{side}"
+        for name in (
+            "box_adj_delta",
+            "box_anchor",
+            "scaled_prior",
+            "on_court",
+            "shrunk_prior",
+            "shrunk_on_court",
+        )
+        for side in ("off", "def")
+    ]
+    missing[carried_columns] *= stale_weight
+    result = current if missing.empty else pd.concat([current, missing], axis=0)
+    if 1 <= elapsed <= 7:
+        # Each ablation uses its own total for the cap, including veteran carry rows.
+        components = {
+            "prior_adj": ("scaled_prior", "on_court"),
+            "openrapm": ("shrunk_prior", "shrunk_on_court"),
+        }
+        for arm in ARMS:
+            amplitude = result[f"{arm}_total"].abs()
+            sparse = (result.possessions < 20) & (amplitude > 5.0)
+            point_columns = [f"{arm}_{part}" for part in ("off", "def", "total")]
+            point_columns.extend(
+                f"{name}_{side}" for name in components.get(arm, ()) for side in ("off", "def")
+            )
+            result.loc[sparse, point_columns] = result.loc[sparse, point_columns].mul(
+                np.nextafter(5.0, 0.0) / amplitude[sparse], axis=0
+            )
+        for side in ("off", "def"):
+            result[f"box_anchor_{side}"] = (
+                result[f"box_adj_{side}"] - result[f"box_adj_delta_{side}"]
+            )
+    return result.reset_index(), level
 
 
 def _snapshot_coverage(combined: Path) -> dict[str, Any]:
@@ -972,8 +1070,14 @@ def _daily(
         "input": season.receipt,
         "box_parents": parents,
         "hustle_assets": hustle_assets,
+        "target_hustle_assets": {
+            path.name: digest for path, digest in _assets(season.data / "raw", season.year)
+        }
+        if descriptive
+        else {},
         "donors": {str(y): sha256_file(cache / f"donor-{y}.json") for y, _ in donors},
         "lines": {str(y): sha256_file(cache / f"line-{y}.json") for y, _ in lines},
+        "box_adj_anchors": _anchors(line, lines[0][1]["column_order"]),
     }
     output.mkdir(parents=True, exist_ok=True)
     if origin_path.exists() and json.loads(origin_path.read_text()) != origin:
@@ -1089,7 +1193,8 @@ def _run_one(args: argparse.Namespace, year: int) -> None:
     with TemporaryDirectory(prefix="bil-openrapm-reference-") as temp:
         if args.stage == "prepare" and (args.cache / f"training-{year}/manifest.json").exists():
             return
-        if args.stage in ("warmup", "lines", "donors") and path.exists():
+        rejected = path.with_name(f"rejected-{path.name}")
+        if args.stage in ("warmup", "lines", "donors") and (path.exists() or rejected.exists()):
             return
         print(f"{args.stage} {year}", flush=True)
         season = Season(args.data, year, args.cache, mod, Path(temp))
@@ -1099,6 +1204,7 @@ def _run_one(args: argparse.Namespace, year: int) -> None:
             models, parents, _ = train(
                 args.cache, args.upstream, year, mod, before=season.first_played
             )
+            reason = None
             if args.stage == "lines":
                 warmup = _donors(args.cache, year, season.first_played, warmup=True)
                 frames = _parameters(warmup, year, mod)
@@ -1108,12 +1214,31 @@ def _run_one(args: argparse.Namespace, year: int) -> None:
                 within = tuple(
                     float(factors[name].iloc[0]) for name in mod["prior_shrink"].WITHIN_COLUMNS
                 )
+                if not _within_healthy(within):
+                    raise ValueError(f"{year}: unacceptable pooled within multipliers {within}")
                 result = _line_donor(season, models, within)
+                line = _line_coefficients([(year, result)], year, mod, diagnostic=True)
+                result["anchors"] = _anchors(line, result["column_order"])
+                if not _anchors_healthy(result["anchors"]):
+                    reason = "standalone Box Adj anchor is nonpositive"
                 result["warmup_parents"] = {
                     str(y): sha256_file(args.cache / f"warmup-{y}.json") for y, _ in warmup
                 }
             elif args.stage == "warmup":
+                if len(parents) < MIN_WARMUP_BOX_PARENTS:
+                    raise ValueError(
+                        f"{year}: need at least {MIN_WARMUP_BOX_PARENTS} finished box parents"
+                    )
                 result = _donor(season, models, [], [])
+                result["box_parents"] = parents
+                frames = _parameters([(year, result)], year, mod)
+                assert frames is not None
+                factors = _multipliers(frames, year, 0.75, mod)
+                result["within"] = [
+                    float(factors[name].iloc[0]) for name in mod["prior_shrink"].WITHIN_COLUMNS
+                ]
+                if not _donor_healthy(year, result, warmup=True):
+                    reason = "invalid warm-up box scales or within multipliers"
             else:
                 lines = _line_parents(args.cache, year, season.first_played)
                 if len(lines) < MIN_ADJUSTMENT_LINES:
@@ -1123,8 +1248,14 @@ def _run_one(args: argparse.Namespace, year: int) -> None:
                 result = _donor(
                     season, models, lines, _donors(args.cache, year, season.first_played)
                 )
+                if not _donor_healthy(year, result, warmup=False):
+                    reason = "box or adjusted prior scale is below the health floor"
             result["box_parents"] = parents
             result["source"] = season.receipt
+            if reason is not None:
+                print(f"{year}: {reason}; excluded from downstream fits", flush=True)
+                result["rejected_because"] = reason
+                path = rejected
             partial = path.with_suffix(".partial")
             partial.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
             partial.replace(path)
@@ -1165,7 +1296,7 @@ def main() -> None:
     parser.add_argument("upstream", type=Path)
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument("--cache", type=Path, required=True)
-    parser.add_argument("--output", type=Path, default=Path("data/processed/openrapm/v2"))
+    parser.add_argument("--output", type=Path, default=Path("data/processed/openrapm/v3"))
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("years", type=int, nargs="+")
     _run(parser.parse_intermixed_args())

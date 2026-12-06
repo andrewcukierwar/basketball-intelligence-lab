@@ -1,0 +1,275 @@
+{
+  "evaluation": "Matched canonical regular-season possessions for v3 candidate, v3 no-carry control, and frozen v2",
+  "policy": "15-game league taper, 100-possession player-exposure taper, a five-point low-exposure bound on days 1\u20137, and half-strength inactive carry from day 45",
+  "promoted": true,
+  "seasons": {
+    "2021": {
+      "box_sd_day2_to_day3": 1.358744207475465,
+      "day_45_plus_against_v2": {
+        "ci95_game": [
+          -1.0614357485870136,
+          1.5089224356768054
+        ],
+        "delta": 0.23740385971360556
+      },
+      "day_45_plus_openrapm_mse": {
+        "candidate": 14185.261028411864,
+        "control": 14185.387529973146,
+        "v2": 14185.023624552154
+      },
+      "first_post_opening": {
+        "candidate_coverage": 544,
+        "candidate_level": 108.85030478061253,
+        "candidate_observed_box_sd": 0.48753581421103265,
+        "candidate_observed_prior_rapm_sd": 2.144351563324274,
+        "cutoff": "2021-10-20",
+        "matched_players": 47,
+        "raw_box_sd": 1.239106679827956,
+        "raw_coverage": 47,
+        "raw_level": 104.60704607046071,
+        "raw_prior_rapm_sd": 4.2877985417657865
+      },
+      "first_week_health": {
+        "1": {
+          "low_exposure_players": 508,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.48753581421103265
+        },
+        "2": {
+          "low_exposure_players": 332,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.543467437654062
+        },
+        "3": {
+          "low_exposure_players": 293,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.3999777402281036
+        },
+        "4": {
+          "low_exposure_players": 280,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.4217023433514397
+        },
+        "5": {
+          "low_exposure_players": 275,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.4347685952572795
+        },
+        "6": {
+          "low_exposure_players": 272,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.4360318993938961
+        },
+        "7": {
+          "low_exposure_players": 262,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.4478531646793593
+        }
+      },
+      "games": 102,
+      "held_box_defense_scale": 3.03348639110638,
+      "manifests": {
+        "asof": "b8403b7db77ea3e2ac888c6f9a69e79609583e4e639f5884af814938b08eebc7",
+        "early-control": "947fd9be91ca86f6c318dafe0c445ecf789ca437c886e405f05e65ad54b3b006"
+      },
+      "mse": {
+        "candidate": {
+          "box": 14010.222744673401,
+          "box_adj": 14011.137515231338,
+          "openrapm": 14009.733076451528,
+          "prior_adj": 14009.206508328329,
+          "prior_rapm": 14009.095815522103,
+          "prior_shrink": 14008.937337340758,
+          "rapm": 14011.190212812293
+        },
+        "control": {
+          "box": 14008.841333180204,
+          "box_adj": 14009.747556570004,
+          "openrapm": 14022.400646342701,
+          "prior_adj": 14021.249370331565,
+          "prior_rapm": 14015.113506441194,
+          "prior_shrink": 14014.453867116747,
+          "rapm": 14011.644916774367
+        },
+        "v2": {
+          "box": 14010.095729147588,
+          "box_adj": 14041.766434467836,
+          "openrapm": 14012.301085214,
+          "prior_adj": 14014.158160761164,
+          "prior_rapm": 14011.04726750495,
+          "prior_shrink": 14008.889169613723,
+          "rapm": 14012.297834015631
+        }
+      },
+      "observed_day_45_plus_exact_check": true,
+      "opening": "2021-10-19",
+      "openrapm_delta": -12.667569891173116,
+      "possessions": 17747,
+      "v2_manifest": "e722c314d868e396270600db64b1aea3c6d4bfe1ec430cee2a2f8a9c15820215",
+      "whole_regular_season_mse": {
+        "candidate": {
+          "box": 14157.467420951127,
+          "box_adj": 14156.514717996643,
+          "openrapm": 14145.367093465207,
+          "prior_adj": 14147.178531279806,
+          "prior_rapm": 14148.10828161961,
+          "prior_shrink": 14146.384138825184,
+          "rapm": 14154.856133152382
+        },
+        "control": {
+          "box": 14157.387548119055,
+          "box_adj": 14156.415406602413,
+          "openrapm": 14146.723176049398,
+          "prior_adj": 14148.486399473903,
+          "prior_rapm": 14148.91297343086,
+          "prior_shrink": 14147.111245022037,
+          "rapm": 14155.090322650163
+        },
+        "v2": {
+          "box": 14157.421167714878,
+          "box_adj": 14164.7449650748,
+          "openrapm": 14145.721509494939,
+          "prior_adj": 14149.065999318349,
+          "prior_rapm": 14148.707300877091,
+          "prior_shrink": 14144.73628067347,
+          "rapm": 14155.002803700285
+        }
+      },
+      "whole_regular_season_possessions": 208789
+    },
+    "2022": {
+      "box_sd_day2_to_day3": 1.2249599290830604,
+      "day_45_plus_against_v2": {
+        "ci95_game": [
+          -0.479781708070489,
+          1.4872224055772214
+        ],
+        "delta": 0.5167937944536374
+      },
+      "day_45_plus_openrapm_mse": {
+        "candidate": 14080.890331457646,
+        "control": 14080.894114821353,
+        "v2": 14080.37353766319
+      },
+      "first_post_opening": {
+        "candidate_coverage": 613,
+        "candidate_level": 108.61627548649066,
+        "candidate_observed_box_sd": 0.5572228924765157,
+        "candidate_observed_prior_rapm_sd": 2.2573199988450137,
+        "cutoff": "2022-10-19",
+        "matched_players": 45,
+        "raw_box_sd": 1.2015408709522037,
+        "raw_coverage": 45,
+        "raw_level": 107.22222222222223,
+        "raw_prior_rapm_sd": 4.648025275599379
+      },
+      "first_week_health": {
+        "1": {
+          "low_exposure_players": 578,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.5572228924765157
+        },
+        "2": {
+          "low_exposure_players": 387,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.5603056212188249
+        },
+        "3": {
+          "low_exposure_players": 369,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.45740730608081176
+        },
+        "4": {
+          "low_exposure_players": 353,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.46917672284661777
+        },
+        "5": {
+          "low_exposure_players": 347,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.47619199031994036
+        },
+        "6": {
+          "low_exposure_players": 343,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.48453852299764094
+        },
+        "7": {
+          "low_exposure_players": 336,
+          "maximum_absolute_total": 4.999999999999999,
+          "observed_box_sd": 0.48099511129386385
+        }
+      },
+      "games": 104,
+      "held_box_defense_scale": 2.988606550135794,
+      "manifests": {
+        "asof": "4ff4c2ced598ae0cb8b7503691c6eb267916fe4129eea7c0aed7aaba7b911092",
+        "early-control": "011ff70cc87ab76311af88f427795a72701f2a681a08818189bbbe0ed76b8191"
+      },
+      "mse": {
+        "candidate": {
+          "box": 14055.131618667452,
+          "box_adj": 14051.264428215321,
+          "openrapm": 14047.254565487694,
+          "prior_adj": 14049.050235352512,
+          "prior_rapm": 14061.538005348622,
+          "prior_shrink": 14059.659238080176,
+          "rapm": 14052.123699519412
+        },
+        "control": {
+          "box": 14058.874316662344,
+          "box_adj": 14058.942510980303,
+          "openrapm": 14065.21625435009,
+          "prior_adj": 14066.987547268218,
+          "prior_rapm": 14076.66092184433,
+          "prior_shrink": 14074.272786101592,
+          "rapm": 14059.267625841401
+        },
+        "v2": {
+          "box": 14055.323972674978,
+          "box_adj": 14065.905019892527,
+          "openrapm": 14049.420273383605,
+          "prior_adj": 14051.79165709623,
+          "prior_rapm": 14067.04752783362,
+          "prior_shrink": 14059.804788319267,
+          "rapm": 14053.680165141534
+        }
+      },
+      "observed_day_45_plus_exact_check": true,
+      "opening": "2022-10-18",
+      "openrapm_delta": -17.96168886239684,
+      "possessions": 17981,
+      "v2_manifest": "1fa0b7d5e7489cbd2121b130539a8731f6e9699bcdc960cb48533575dbae1dec",
+      "whole_regular_season_mse": {
+        "candidate": {
+          "box": 14074.659266747069,
+          "box_adj": 14070.098495017464,
+          "openrapm": 14064.287809413718,
+          "prior_adj": 14065.243834680488,
+          "prior_rapm": 14067.016436249358,
+          "prior_shrink": 14066.000303549177,
+          "rapm": 14075.168429049838
+        },
+        "control": {
+          "box": 14074.925361983196,
+          "box_adj": 14070.615223878243,
+          "openrapm": 14066.026177377553,
+          "prior_adj": 14066.937551241921,
+          "prior_rapm": 14068.470493866507,
+          "prior_shrink": 14067.453163874,
+          "rapm": 14075.922598906727
+        },
+        "v2": {
+          "box": 14074.600651830628,
+          "box_adj": 14076.076266703507,
+          "openrapm": 14064.2743000709,
+          "prior_adj": 14065.586617582809,
+          "prior_rapm": 14067.801672071291,
+          "prior_shrink": 14065.239147887978,
+          "rapm": 14075.38179656155
+        }
+      },
+      "whole_regular_season_possessions": 209942
+    }
+  }
+}
