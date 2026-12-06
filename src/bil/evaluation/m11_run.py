@@ -43,6 +43,7 @@ from bil.evaluation.m11_inputs import (
     read,
     season_pin,
     verify_cache,
+    verify_silver_logs,
 )
 from bil.evaluation.m11_ratings import FloatArray, HeldRatings
 from bil.models.darko import validation as darko
@@ -266,6 +267,7 @@ def run(
     if set(model_sources).intersection((*MODELS, *BASELINES)):
         raise ValueError("Canonical slots cannot override a pinned model or baseline")
     model_ids = (*MODELS, *sorted(set(model_sources) - set(MODELS)))
+    silver_logs = verify_silver_logs(data)
     config = parse_config(ADDENDUM.read_text())
     logs, games = darko._load_all_logs_and_games(data / "raw", config)
     index = BoxIndex.build(logs)
@@ -634,6 +636,7 @@ def run(
                 ("\n".join(g.game_id for g in dev) + "\n").encode()
             ).hexdigest(),
             "rating_cache_receipt": cache_receipt,
+            "silver_game_and_minutes_log_hashes": silver_logs,
             "calibration_games": len(dev),
             "heads": heads,
             "runtime_seconds": time.perf_counter() - started,

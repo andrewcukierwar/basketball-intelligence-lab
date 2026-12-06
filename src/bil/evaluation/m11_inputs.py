@@ -33,6 +33,21 @@ def read(path: Path) -> Any:
     return json.loads(path.read_text())
 
 
+def verify_silver_logs(data: Path) -> dict[str, str]:
+    """Verify the game and minutes histories against the existing #166 source snapshot pin."""
+    pilot = data / "processed" / SILVER_2025_PIN.label / SILVER_2025_PIN.pilot_build
+    manifest = read(checked_file(pilot / "manifest.json", SILVER_2025_PIN.pilot_manifest_sha256))
+    raw = data / "raw" / SILVER_2025_PIN.label / "issue-133-r3-v1"
+    snapshot_sha256 = manifest["source_snapshot_sha256"]
+    snapshot = read(checked_file(raw / "snapshot.json", snapshot_sha256))
+    sources = {asset["name"]: asset["sha256"] for asset in snapshot["artifacts"]}
+    result = {"snapshot.json": snapshot_sha256}
+    for name in ("player_game_logs.parquet", "team_game_logs.parquet"):
+        checked_file(raw / name, sources[name])
+        result[name] = sources[name]
+    return result
+
+
 def verify_cache(cache: Path, *, required: set[str]) -> dict[str, Any]:
     receipt: dict[str, Any] = read(cache / "rating-cache.json")
     if not required.issubset(receipt["stages"]):

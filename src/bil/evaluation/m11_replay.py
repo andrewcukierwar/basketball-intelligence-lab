@@ -16,7 +16,7 @@ from typing import Any, cast
 import numpy as np
 
 from bil.data.pilot_sources import sha256_file
-from bil.evaluation.m11_inputs import RESEARCH, load_rows, read, verify_cache
+from bil.evaluation.m11_inputs import RESEARCH, load_rows, read, verify_cache, verify_silver_logs
 from bil.models.darko import validation
 from bil.models.darko.aging import load_birthdates
 from bil.models.darko.dpm import (
@@ -91,6 +91,7 @@ def _record(
 def export(data: Path, output: Path) -> None:
     import duckdb
 
+    verify_silver_logs(data)
     output.mkdir(parents=True, exist_ok=True)
     for name in ("replay.duckdb", "replay.json"):
         if (output / name).exists():
@@ -395,6 +396,7 @@ def augment(data: Path, output: Path, stage: str) -> None:
     import duckdb
 
     started = time.perf_counter()
+    verify_silver_logs(data)
     receipt = verify_cache(output, required={"outer"})
     if stage in receipt["stages"]:
         raise ValueError(f"The rating cache already has the {stage} stage")
