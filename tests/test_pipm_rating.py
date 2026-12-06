@@ -217,3 +217,99 @@ def test_box_features_have_zero_leakage() -> None:
         results.append((feat, trel))
     assert results[0] == results[1]
     assert results[0][0]  # rows exist
+
+
+def test_box_expression_matches_s5_by_hand() -> None:
+    db = duckdb.connect()
+    values = {
+        "gs2": 0.81,
+        "pts36": 22.0,
+        "trb36": 7.0,
+        "ast36": 5.0,
+        "stl36": 1.2,
+        "blk36": 0.6,
+        "tov36": 2.5,
+        "pf36": 2.8,
+        "fta36": 5.5,
+        "fg2a36": 10.0,
+        "fg3a36": 6.0,
+    }
+    cols = ", ".join(f"{v} AS {k}" for k, v in values.items())
+    o, d = db.execute(
+        f"SELECT {rating._box_expr(0)}, {rating._box_expr(1)} FROM (SELECT {cols})"
+    ).fetchall()[0]
+    hand_o = (
+        0.632 * 0.81
+        + 1.144 * 22
+        + 0.143 * 7
+        + 0.705 * 5
+        + 0.597 * 1.2
+        - 0.013 * 0.6
+        - 1.695 * 2.5
+        - 0.059 * 2.8
+        - 0.308 * 5.5
+        - 0.910 * 10
+        - 0.612 * 6
+        - 5.621
+    )
+    hand_d = (
+        1.924 * 0.81
+        + 0.049 * 22
+        + 0.259 * 7
+        + 0.192 * 5
+        + 1.694 * 1.2
+        + 1.393 * 0.6
+        - 0.874 * 2.5
+        + 0.251 * 2.8
+        + 0.055 * 5.5
+        - 0.191 * 10
+        - 0.138 * 6
+        - 3.521
+    )
+    assert o == pytest.approx(hand_o) and d == pytest.approx(hand_d)
+
+
+def test_fill_carry_same_arm_fallback_and_skips() -> None:
+    db = _db()
+    for arm in ("a", "b"):
+        db.execute(
+            f"CREATE TABLE arm_{arm}_season AS SELECT 2019 AS season, 1::BIGINT AS player, "
+            f"{1.0 if arm == 'a' else 2.0} AS o, 0.5 AS d"
+        )
+    db.execute("INSERT INTO fallback VALUES ('a', 2017, 1, 7.0, 0.1), ('b', 2017, 1, 8.0, 0.2)")
+    rating.fill_carry(db, Arm("a"), [2018, 2019, 2020])
+    rating.fill_carry(db, Arm("b"), [2018, 2019, 2020])
+    rating.fill_carry(db, Arm("n", carry=False), [2018, 2019, 2020])
+    got = sorted(db.execute("SELECT arm, season, o FROM carry").fetchall())
+    # 2020 carries 2019's same-arm rating; 2018 carries the arm's own box-log fallback (2017).
+    assert got == [("a", 2018, 7.0), ("a", 2020, 1.0), ("b", 2018, 8.0), ("b", 2020, 2.0)]
+
+
+def test_fallback_arm_keeps_team_rule_and_coefficients() -> None:
+    arm = rating.fallback_arm(Arm("x", team="sos", coef="refit", box_center=True))
+    assert (arm.terms, arm.carry, arm.team, arm.coef, arm.box_center) == (
+        "box",
+        False,
+        "sos",
+        "refit",
+        True,
+    )
+
+
+def test_refit_arm_uses_dated_parent_coefficients() -> None:
+    db = _db()
+    _feat(db, 1, 1000.0, gs2=0.5, pts36=20.0, o_onoff_shrunk=2.0, o_avg_shrunk=1.0)
+    box_o = [0.1] * len(rating.BOX_INPUTS) + [-1.0]
+    db.execute(
+        f"INSERT INTO parents VALUES (2019, 'off', 'o', {', '.join(map(str, box_o))}, "
+        "0.5, 0.4, 0.3, 0.2)"
+    )
+    db.execute(
+        f"INSERT INTO parents VALUES (2019, 'def', 'o', {', '.join(['0.0'] * len(box_o))}, "
+        "0.0, 0.0, 0.0, 0.0)"
+    )
+    r = _arm(db, Arm("refit", coef="refit", team="off"))[1]
+    box = 0.1 * 0.5 + 0.1 * 20.0 - 1.0
+    o0 = 0.5 * 2.0 + 0.4 * box + 0.3 * 1.0 + 0.2
+    assert r["o_box_arm"] == pytest.approx(box)
+    assert r["o"] == pytest.approx((1000 * o0 + 350 * -1.7) / 1350)

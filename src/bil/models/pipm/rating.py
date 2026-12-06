@@ -17,7 +17,11 @@ or EPM value is read; ``pipm-refit`` fits only #28's independent RAPM labels bef
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
+import resource
+import subprocess
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -140,8 +144,8 @@ def _box_column(name: str) -> str:
 
 def _box_expr(side: int) -> str:
     """S5 boxPIPM over the feature columns (spec §3.3)."""
-    terms = [f"({BOX_PIPM[k][side]}) * {_box_column(k)}" for k in BOX_INPUTS]
-    return " + ".join(terms) + f" + ({BOX_PIPM_INTERCEPT[side]})"
+    terms = [f"({BOX_PIPM[k][side]}::DOUBLE) * {_box_column(k)}" for k in BOX_INPUTS]
+    return " + ".join(terms) + f" + ({BOX_PIPM_INTERCEPT[side]}::DOUBLE)"
 
 
 def _refit_box_expr(q: str) -> str:
@@ -262,7 +266,7 @@ CREATE TABLE trel (season INT, clock VARCHAR, cutoff DATE, team BIGINT, raw_o DO
   pad_d DOUBLE);
 CREATE TABLE parents (season INT, side VARCHAR, origin VARCHAR, {coef_types});
 CREATE TABLE carry (arm VARCHAR, season INT, player BIGINT, o DOUBLE, d DOUBLE);
-CREATE TABLE fallback (season INT, player BIGINT, o DOUBLE, d DOUBLE);
+CREATE TABLE fallback (arm VARCHAR, season INT, player BIGINT, o DOUBLE, d DOUBLE);
 """
 REFIT_BOX = tuple(f"b_{k}" for k in BOX_INPUTS) + ("b_0",)
 REFIT_COMBINE = ("c_onoff", "c_box", "c_avg", "c_0")
@@ -383,12 +387,18 @@ def fit_parents(
     targets: dict[str, Any],
     closes: dict[str, int],
     seasons: Sequence[int],
+    fit_seasons: Sequence[int],
 ) -> dict[int, dict[str, Any]]:
-    """For each canonical season, fit box then combination weights at its dated parent origin."""
+    """For each output season, fit box then combination weights at its dated parent origin.
+
+    Only canonical seasons (``fit_seasons``) supply training rows; box-log fallback seasons get a
+    parent (for their carry targets) but never train one.
+    """
     box_cols = [_box_column(k) for k in BOX_INPUTS]
     rows = db.execute(
         f"SELECT season, player, {', '.join(box_cols)}, o_onoff_shrunk, o_avg_shrunk, "
-        "d_onoff_shrunk, d_avg_shrunk FROM feat WHERE clock = 'season'"
+        f"d_onoff_shrunk, d_avg_shrunk FROM feat WHERE clock = 'season' "
+        f"AND season IN ({', '.join(map(str, fit_seasons))})"
     ).fetchall()
     feats = {(r[0], r[1]): np.asarray(r[2:], dtype=np.float64) for r in rows}
     fits: dict[str, dict[str, Any]] = {}
@@ -572,23 +582,26 @@ def run_arm(
     )
 
 
-def fill_carry(db: duckdb.DuckDBPyConnection, arm: Arm, canonical: Sequence[int]) -> None:
-    """Spec §4: as-of targets for season s are the arm's season s-1 descriptive ratings.
+def fallback_arm(arm: Arm) -> Arm:
+    """Spec §4: a box-log season's carry target is the arm's own box-only form."""
+    return dataclasses.replace(arm, terms="box", carry=False)
 
-    Seasons without canonical rows use the box-only fallback; a player with no s-1 rating keeps
-    the replacement targets (no row).
+
+def fill_carry(db: duckdb.DuckDBPyConnection, arm: Arm, canonical: Sequence[int]) -> None:
+    """Spec §4: as-of targets for season s are the same arm's season s-1 descriptive ratings.
+
+    Box-log seasons use the arm's box-only fallback. Arms without carry get no rows, and a player
+    (or arm, e.g. ``refit`` before 2006-07) with no s-1 rating keeps the replacement targets.
     """
+    if not arm.carry:
+        return
     for season in canonical:
-        if season - 1 in canonical:
-            db.execute(
-                f"INSERT INTO carry SELECT '{arm.name}', {season}, player, o, d "
-                f"FROM arm_{arm.name}_season WHERE season = {season - 1}"
-            )
-        else:
-            db.execute(
-                f"INSERT INTO carry SELECT '{arm.name}', {season}, player, o, d "
-                f"FROM fallback WHERE season = {season - 1}"
-            )
+        source = (
+            f"arm_{arm.name}_season WHERE season = {season - 1}"
+            if season - 1 in canonical
+            else f"fallback WHERE arm = '{arm.name}' AND season = {season - 1}"
+        )
+        db.execute(f"INSERT INTO carry SELECT '{arm.name}', {season}, player, o, d FROM {source}")
 
 
 # --- Build -------------------------------------------------------------------------------------
@@ -617,9 +630,17 @@ def build(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> d
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     root = data_root / ONOFF_BUILD
     onoff_manifest = _verify(root / "manifest.json", ONOFF_MANIFEST_SHA256)
+    onoff_outputs = {
+        name: sha
+        for season in json.loads((root / "manifest.json").read_bytes())["seasons"]
+        for name, sha in season["outputs"].items()
+    }
+    started = time.time()
+    every = [s.year for s in season_sources()]
     sources = [s for s in season_sources() if seasons is None or s.year in seasons]
     canonical = [s.year for s in sources]
-    fallback = sorted({y - 1 for y in canonical if y - 1 not in canonical and y - 1 in BOX_PINS})
+    # Only true box-log seasons fall back; a canonical s-1 outside a partial build has no carry.
+    fallback = sorted({y - 1 for y in canonical if y - 1 not in every and y - 1 in BOX_PINS})
     staging = out.with_name(out.name + ".partial")
     staging.mkdir(parents=True)
     temp = staging / "duckdb-temp"
@@ -642,27 +663,40 @@ def build(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> d
             for a in json.loads((pilot / "manifest.json").read_bytes())["output_artifacts"]
         }
         for name in ("stint", "lineup"):
-            _verify(pilot / f"{name}.parquet", listed[f"{name}.parquet"])
+            path = pilot / f"{name}.parquet"
+            digests[str(path)] = _verify(path, listed[f"{name}.parquet"])
         digests.update(load_box(db, data_root, source.year, pilot))
         prior_team(db, data_root, source.year)
         for clock in ("season", "asof"):
+            for kind in ("player", "stint"):
+                name = f"{source.label}.{clock}.{kind}.parquet"
+                digests[str(root / name)] = _verify(root / name, onoff_outputs[name])
             player_path, stint_path = _onoff_paths(data_root, source.label, clock)
             _cutoffs(db, clock, player_path)
             features(db, source.year, clock, player_path, stint_path)
     _league_ratings(db, data_root, sources)
     targets, closes = load_targets(data_root / TARGETS, digests)
-    parents = fit_parents(db, targets, closes, canonical)
+    parents = fit_parents(db, targets, closes, sorted(canonical + fallback), canonical)
     store_parents(db, parents)
-    # Box-only fallback (spec §4): classic box, replacement second regression, T-raw from box.
+    # Box-only fallback per arm (spec §4): the arm's box form, replacement targets, its team rule.
     if fallback:
-        db.execute(arm_sql(Arm("fallback", terms="box", carry=False), "season", fallback))
-        db.execute("INSERT INTO fallback SELECT season, player, o, d FROM arm_out")
+        for arm in ARMS:
+            db.execute(arm_sql(fallback_arm(arm), "season", fallback))
+            db.execute(
+                f"INSERT INTO fallback SELECT '{arm.name}', season, player, o, d FROM arm_out"
+            )
     for arm in ARMS:
         run_arm(db, arm, "season", canonical)
         fill_carry(db, arm, canonical)
     for arm in ARMS:
         run_arm(db, arm, "asof", canonical)
     files = _write(db, staging, sources)
+    cutoff_counts = {
+        f"{s}:{c}": n
+        for s, c, n in db.execute(
+            "SELECT season, clock, count(DISTINCT cutoff) FROM feat GROUP BY ALL ORDER BY ALL"
+        ).fetchall()
+    }
     db.close()
     (staging / "work.duckdb").unlink()
     temp.rmdir()
@@ -678,10 +712,25 @@ def build(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> d
         "parents": {str(k): v for k, v in parents.items()},
         "inputs": digests,
         "outputs": files,
+        "git_commit": _git_commit(),
+        "cutoffs": cutoff_counts,
+        "runtime_seconds": round(time.time() - started, 1),
+        "peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
     }
     (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     staging.rename(out)
     return manifest
+
+
+def _git_commit() -> str | None:
+    """The checked-out commit, recorded for provenance (None outside a git checkout)."""
+    try:
+        out = subprocess.run(
+            ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return out.stdout.strip()
 
 
 def _league_ratings(db: duckdb.DuckDBPyConnection, data_root: Path, sources: Any) -> None:
@@ -704,7 +753,9 @@ def _write(db: duckdb.DuckDBPyConnection, staging: Path, sources: Any) -> dict[s
         select = ", ".join(
             f"{a.name}.o AS {a.name}_o, {a.name}.d AS {a.name}_d, "
             f"{a.name}.o + {a.name}.d AS {a.name}, {a.name}.team_o AS {a.name}_team_o, "
-            f"{a.name}.team_d AS {a.name}_team_d"
+            f"{a.name}.team_d AS {a.name}_team_d, {a.name}.o1 AS {a.name}_o1, "
+            f"{a.name}.d1 AS {a.name}_d1, {a.name}.o_box_arm AS {a.name}_o_box, "
+            f"{a.name}.d_box_arm AS {a.name}_d_box"
             + (f", {a.name}.wa AS {a.name}_wa" if clock == "season" else "")
             for a in ARMS
         )
@@ -783,9 +834,30 @@ def summarize(build: Path) -> dict[str, Any]:
         clock: db.execute(f"SELECT count(*) FROM read_parquet({path})").fetchall()[0][0]
         for clock, path in (("season", season), ("asof", asof))
     }
+    early = [
+        dict(zip(("season", "arm", "days_0_14_p99", "days_0_14_max", "later_p99"), r, strict=True))
+        for r in db.execute(
+            f"""
+            WITH a AS (
+              SELECT f.season, f.cutoff - min(f.cutoff) OVER (PARTITION BY f.season) AS day,
+                abs(classic_team_o) AS classic, abs(classic_tpad_team_o) AS classic_tpad
+              FROM read_parquet({asof}) f
+            ), u AS (UNPIVOT a ON classic, classic_tpad INTO NAME arm VALUE shift)
+            SELECT season, arm,
+              round(quantile_cont(shift, 0.99) FILTER (WHERE day <= 14), 3),
+              round(max(shift) FILTER (WHERE day <= 14), 3),
+              round(quantile_cont(shift, 0.99) FILTER (WHERE day > 14), 3)
+            FROM u GROUP BY ALL ORDER BY ALL
+            """
+        ).fetchall()
+    ]
     db.close()
     return {
         "contract": manifest["contract"],
+        "runtime_seconds": manifest.get("runtime_seconds"),
+        "peak_rss_bytes": manifest.get("peak_rss_bytes"),
+        "git_commit": manifest.get("git_commit"),
+        "early_season_offense_shift": early,
         "manifest_sha256": _sha256(build / "manifest.json"),
         "code_sha256": manifest["code_sha256"],
         "arms": arms,
