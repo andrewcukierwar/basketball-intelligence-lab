@@ -71,7 +71,7 @@ The build is private and stored under `data/processed/pipm-rating-v2/`:
   - A player without an as-of row at a cutoff has MP = 0, so his rating is his row in `carry.parquet` for that arm and season, or the replacement level if he has none (§3.8).
   - `classic_nocarry` has no rows.
 - a manifest with:
-  - `opening_days` (each season's first canonical game date) and `expected_missing` (only `refit` in seasons without a parent)
+  - `opening_days` (each season's first box-log regular-season game date) and `expected_missing` (only `refit` in seasons without a parent)
   - every input digest (box logs, pilot starters, #330 outputs, #28 labels)
   - code hashes and the git commit
   - cutoff counts, parents, fallback seasons, runtime and peak memory
