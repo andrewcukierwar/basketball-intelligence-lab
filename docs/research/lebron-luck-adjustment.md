@@ -146,9 +146,26 @@ It writes to a `.partial` directory and renames it on success. A replay of the e
 
 A 2004–05 note: 2,119 attempts were defended by the expansion Charlotte Bobcats, who have no prior season. Their as-of opponent rate correctly starts at the league rate; the JSON reports these attempts as `owned_attempts_without_team_box`.
 
+## Model-row p̂ at the source: `lebron-luck-v4` (#392)
+
+LEBRON v2 uses model-row p̂ for variant A's offense target. `luck.py` now computes it in the same `RATE_SQL` pass as the other columns. It does not live in a separate patch module. The owned attempts on model rows (`base`) feed per-shooter daily counts (`mgame`), their running totals (`mcum`, joined strictly before the date) and season totals (`mtot`). The prior season still comes from the box logs. There are two new columns:
+
+| Column | p̂ |
+| --- | --- |
+| `shooter_modelrow_season` | the shooter's season FT% / 3P% over his owned model-row attempts (look-ahead) |
+| `shooter_modelrow_asof` | as `shooter_asof`, with this season's counts taken from his earlier model-row attempts |
+
+```sh
+uv run python -m bil.models.lebron.luck --data data --out data/processed/lebron-luck-v4
+```
+
+- **Checks.** The build covers 4,038,031 model rows. Every v3 column (`model_points`, the attempt counts and the six v3 adjustments) is identical to `lebron-luck-v3` (maximum difference 0). The two new columns match #382's `lebron-luck-sensitivity-v1` to 9e-16.
+- **Manifest.** SHA-256 `82a04180b8eed575c18aa0653b048ad5bc5628a2c982e084aba68a8926f9f347` (contract `lebron-luck-issue-392-v4`), pinned in `rapm.py`.
+- **Runtime.** About 7 minutes.
+
 ## Team padding and model-row p̂ (#382, Experimental)
 
-`bil.models.lebron.luck_sensitivity` recomputes p̂ from each season's `attempts` file. The #314 build is unchanged. As a check, every run rebuilds `adj_shooter_asof` and `adj_team_asof` from those files and compares them with the build; the largest difference is 2e-15. It adds three columns:
+(Model-row p̂ is now built at the source in `lebron-luck-v4`, #392; `luck_sensitivity` was retired then and runs at commit `c4cdc94`.) `bil.models.lebron.luck_sensitivity` recomputed p̂ from each season's `attempts` file. The #314 build is unchanged. As a check, every run rebuilds `adj_shooter_asof` and `adj_team_asof` from those files and compares them with the build; the largest difference is 2e-15. It adds three columns:
 
 - **`team_teamx_asof`.** The defending team's as-of opponent rate, padded with a *team* X. The team X is p(1−p)/var_true of team-season opponent rates on the 2004–05 to 2022–23 box logs: about 4,023 FTA and 4,117 3PA (S7's player values are 24.11 and 242.61). A team's year-to-date opponent shooting therefore gets little weight within a season. Team X is a single constant fit on all development seasons, so it is not as-of: an earlier fold uses later seasons' box logs. With one scalar per statistic and a neutral result, the effect is negligible.
 - **`shooter_modelrow_asof`** and **`shooter_modelrow_season`.** The shooter's rate over his model-row attempts only.

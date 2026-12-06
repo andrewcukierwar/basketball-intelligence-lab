@@ -27,15 +27,24 @@ game, including games the warehouse did not accept, and the prior seasons needed
 | ``shooter_asof`` | games before the date, padded with X toward the shooter's prior season | strict as-of |
 | ``team_asof`` | games before the date, padded with X toward the team's prior season | strict as-of |
 | ``shooter_padded_asof`` | games before the date, padded with X toward the prior-season league | strict as-of |
+| ``shooter_modelrow_season`` | shooter's season FT% / 3P% over his model-row attempts (#392) | season-long (look-ahead) |
+| ``shooter_modelrow_asof`` | as ``shooter_asof``, but this season's counts are the shooter's earlier model-row attempts (#392) | strict as-of |
+
+**Model-row p̂ (#392, ``lebron-luck-v4``).** Box-log season rates include attempts in
+possessions the model drops (``multiple_lineups``, period ends). Using them as p̂ shifts the
+adjustment by a team-dependent −0.8 to −1.3 per 100 (#314, #382). The ``modelrow`` columns
+count only the attempts this build owns on a model row. The prior season still comes from the
+box logs. The other columns are unchanged from ``lebron-luck-v3``.
 
 Prior-season rates are themselves padded with X toward the prior-season league rate, so a
 player or team without a prior season starts at the league rate. X is S7's 24.11 FTA and
 242.61 3PA. Variants: A ``goldstein-split`` uses ``shooter_*`` for the offense fit and ``team_*``
 for the defense fit; B ``shooter-season`` uses ``shooter_*``; C ``shooter-padded`` uses
-``shooter_padded_*``; N ``none`` is ``model_points``.
+``shooter_padded_*``; N ``none`` is ``model_points``. LEBRON v2 (#392) uses
+``shooter_modelrow_*`` in place of ``shooter_*`` for A and B.
 
 Usage:
-    python -m bil.models.lebron.luck --data data --out data/processed/lebron-luck-v2
+    python -m bil.models.lebron.luck --data data --out data/processed/lebron-luck-v4
 """
 
 from __future__ import annotations
@@ -58,7 +67,7 @@ from bil.models.ei_2025_silver_replay import SILVER_2025_PIN
 from bil.models.rapm.expanded_inputs import REGISTRATION_SHA256
 from bil.models.rapm.multiseason import SEASON_PINS
 
-CONTRACT = "lebron-luck-issue-314-v1"
+CONTRACT = "lebron-luck-issue-392-v4"
 REGISTRATION = Path("docs/research/expanded-rapm-cohort-v1.json")
 COHORT = "conditional_16"
 X_FT = 24.11
@@ -71,6 +80,8 @@ P_HAT = (
     "shooter_asof",
     "team_asof",
     "shooter_padded_asof",
+    "shooter_modelrow_season",  # #392 (lebron-luck-v4): counts from model-row attempts
+    "shooter_modelrow_asof",
 )
 ADJUSTED_CLASSES = ("fg3", "ft")
 POINTS = {"fg2": 2, "fg3": 3, "ft": 1, "ft_technical": 1, "ft_flagrant": 1}
@@ -470,17 +481,32 @@ CREATE OR REPLACE TEMP TABLE tcum AS
 SELECT id, game_date,
   sum(ftm) OVER w ftm, sum(fta) OVER w fta, sum(fg3m) OVER w fg3m, sum(fg3a) OVER w fg3a
 FROM tgame WHERE year = {now} WINDOW w AS (PARTITION BY id ORDER BY game_date);
+CREATE OR REPLACE TEMP TABLE base AS
+SELECT o.*, m.game_date, m.offense_team_id, m.defense_team_id,
+  CASE WHEN o.cls = 'ft' THEN {x_ft} ELSE {x_3p} END AS x,
+  CASE WHEN o.cls = 'ft' THEN 1 ELSE 3 END AS value,
+  CASE WHEN o.pts > 0 THEN 1 ELSE 0 END AS made
+FROM owned o
+JOIN mr m ON m.game_id = o.game_id AND m.stream_revision = o.stream_revision
+  AND m.possession_seq = o.possession_seq
+WHERE o.ownership = 'owned';
+-- #392: the shooter's model-row attempts (owned, on a model row) per date, cumulative
+-- (inclusive; joined strictly before the date) and season totals.
+CREATE OR REPLACE TEMP TABLE mgame AS
+SELECT shooter_id AS id, game_date,
+  sum(made) FILTER (WHERE cls = 'ft') AS ftm, count(*) FILTER (WHERE cls = 'ft') AS fta,
+  sum(made) FILTER (WHERE cls = 'fg3') AS fg3m, count(*) FILTER (WHERE cls = 'fg3') AS fg3a
+FROM base GROUP BY shooter_id, game_date;
+CREATE OR REPLACE TEMP TABLE mcum AS
+SELECT id, game_date,
+  sum(coalesce(ftm, 0)) OVER w ftm, sum(fta) OVER w fta,
+  sum(coalesce(fg3m, 0)) OVER w fg3m, sum(fg3a) OVER w fg3a
+FROM mgame WINDOW w AS (PARTITION BY id ORDER BY game_date);
+CREATE OR REPLACE TEMP TABLE mtot AS
+SELECT id, sum(coalesce(ftm, 0)) ftm, sum(fta) fta, sum(coalesce(fg3m, 0)) fg3m, sum(fg3a) fg3a
+FROM mgame GROUP BY id;
 CREATE OR REPLACE TEMP TABLE rated AS
-WITH base AS (
-  SELECT o.*, m.game_date, m.offense_team_id, m.defense_team_id,
-    CASE WHEN o.cls = 'ft' THEN {x_ft} ELSE {x_3p} END AS x,
-    CASE WHEN o.cls = 'ft' THEN 1 ELSE 3 END AS value,
-    CASE WHEN o.pts > 0 THEN 1 ELSE 0 END AS made
-  FROM owned o
-  JOIN mr m ON m.game_id = o.game_id AND m.stream_revision = o.stream_revision
-    AND m.possession_seq = o.possession_seq
-  WHERE o.ownership = 'owned'
-), joined AS (
+WITH joined AS (
   SELECT b.*,
     CASE WHEN b.cls = 'ft' THEN ls.ft ELSE ls.fg3 END AS l_s,
     CASE WHEN b.cls = 'ft' THEN lp.ft ELSE lp.fg3 END AS l_p,
@@ -495,7 +521,11 @@ WITH base AS (
     CASE WHEN b.cls = 'ft' THEN tp.ftm ELSE tp.fg3m END AS om_p,
     CASE WHEN b.cls = 'ft' THEN tp.fta ELSE tp.fg3a END AS oa_p,
     CASE WHEN b.cls = 'ft' THEN tc.ftm ELSE tc.fg3m END AS om_b,
-    CASE WHEN b.cls = 'ft' THEN tc.fta ELSE tc.fg3a END AS oa_b
+    CASE WHEN b.cls = 'ft' THEN tc.fta ELSE tc.fg3a END AS oa_b,
+    CASE WHEN b.cls = 'ft' THEN mc.ftm ELSE mc.fg3m END AS mm_b,
+    CASE WHEN b.cls = 'ft' THEN mc.fta ELSE mc.fg3a END AS ma_b,
+    CASE WHEN b.cls = 'ft' THEN mt.ftm ELSE mt.fg3m END AS mm_s,
+    CASE WHEN b.cls = 'ft' THEN mt.fta ELSE mt.fg3a END AS ma_s
   FROM base b
   JOIN league ls ON ls.year = {now}
   JOIN league lp ON lp.year = {prev}
@@ -506,12 +536,16 @@ WITH base AS (
   ASOF LEFT JOIN pcum pc ON pc.id = b.shooter_id AND b.game_date > pc.game_date
   ASOF LEFT JOIN tcum tc ON tc.id = CAST(b.defense_team_id AS BIGINT)
     AND b.game_date > tc.game_date
+  LEFT JOIN mtot mt ON mt.id = b.shooter_id
+  ASOF LEFT JOIN mcum mc ON mc.id = b.shooter_id AND b.game_date > mc.game_date
 ), filled AS (
   SELECT * REPLACE (
     coalesce(m_s, 0) AS m_s, coalesce(a_s, 0) AS a_s, coalesce(m_p, 0) AS m_p,
     coalesce(a_p, 0) AS a_p, coalesce(m_b, 0) AS m_b, coalesce(a_b, 0) AS a_b,
     coalesce(om_s, 0) AS om_s, coalesce(oa_s, 0) AS oa_s, coalesce(om_p, 0) AS om_p,
-    coalesce(oa_p, 0) AS oa_p, coalesce(om_b, 0) AS om_b, coalesce(oa_b, 0) AS oa_b)
+    coalesce(oa_p, 0) AS oa_p, coalesce(om_b, 0) AS om_b, coalesce(oa_b, 0) AS oa_b,
+    coalesce(mm_b, 0) AS mm_b, coalesce(ma_b, 0) AS ma_b, coalesce(mm_s, 0) AS mm_s,
+    coalesce(ma_s, 0) AS ma_s)
   FROM joined
 )
 SELECT *,
@@ -520,7 +554,9 @@ SELECT *,
   (m_s + x * l_s) / (a_s + x) AS p_shooter_padded_season,
   (m_b + x * ((m_p + x * l_p) / (a_p + x))) / (a_b + x) AS p_shooter_asof,
   (om_b + x * ((om_p + x * l_p) / (oa_p + x))) / (oa_b + x) AS p_team_asof,
-  (m_b + x * l_p) / (a_b + x) AS p_shooter_padded_asof
+  (m_b + x * l_p) / (a_b + x) AS p_shooter_padded_asof,
+  CASE WHEN ma_s > 0 THEN mm_s / ma_s ELSE l_s END AS p_shooter_modelrow_season,
+  (mm_b + x * ((m_p + x * l_p) / (a_p + x))) / (ma_b + x) AS p_shooter_modelrow_asof
 FROM filled;
 """
 
@@ -791,6 +827,10 @@ def run(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> dic
         "p_hat_columns": list(P_HAT),
         "variants": {
             "A_goldstein_split": {"offense_fit": "adj_shooter_*", "defense_fit": "adj_team_*"},
+            "A_v2_modelrow": {
+                "offense_fit": "adj_shooter_modelrow_*",
+                "defense_fit": "adj_team_*",
+            },
             "B_shooter_season": "adj_shooter_*",
             "C_shooter_padded": "adj_shooter_padded_*",
             "N_none": "model_points",
@@ -910,7 +950,13 @@ def summarize(build: Path) -> dict[str, Any]:
                         ),
                         "sd": _spread([t[f"adj_per_100_{name}"] for t in offense]),
                     }
-                    for name in ("shooter_season", "shooter_asof", "shooter_padded_season")
+                    for name in (
+                        "shooter_season",
+                        "shooter_asof",
+                        "shooter_padded_season",
+                        "shooter_modelrow_season",
+                        "shooter_modelrow_asof",
+                    )
                 },
                 "team_defense_per_100_sd": {
                     name: _spread([t[f"adj_per_100_{name}"] for t in defense]) for name in P_HAT

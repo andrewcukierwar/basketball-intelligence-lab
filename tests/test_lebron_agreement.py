@@ -134,7 +134,7 @@ def test_zero_prior_ratings_split_offense_and_defense_and_center_on_the_season()
     noise = rng.normal(0, 10, n)
     y = {f"{t}:{c}": 100.0 + noise for t in rapm.TARGETS for c in ("season", "asof")}
     for c in ("season", "asof"):
-        y[f"shooter:{c}"] = y[f"shooter:{c}"] + 5.0 * (off == 2).any(axis=1)
+        y[f"modelrow:{c}"] = y[f"modelrow:{c}"] + 5.0 * (off == 2).any(axis=1)
         y[f"team:{c}"] = y[f"team:{c}"] - 5.0 * (dfn == 11).any(axis=1)
     start = date(2020, 12, 22).toordinal()
     rows = rapm.Rows(
@@ -143,8 +143,8 @@ def test_zero_prior_ratings_split_offense_and_defense_and_center_on_the_season()
         y=y,
         design=build_matrix(off, dfn),
     )
-    lambdas = {c: {"shooter": 0.001, "team": 0.001} for c in ("classic", "2026")}
-    out = agreement.zero_prior_ratings(rows, [2020, 2021], lambdas, 365.0)
+    alphas = {"classic": 10.0, "2026": 10.0}
+    out = agreement.zero_prior_ratings(rows, [2020, 2021], alphas, 365.0)
     o, d = out["classic_zero_prior_off"], out["classic_zero_prior_def"]
     assert {k[0] for k in o} == {2020}  # a season without rows adds nothing
     assert o[(2020, 2)] == max(o.values()) and d[(2020, 11)] == max(d.values())

@@ -9,6 +9,8 @@ This note tests a sample-size-independent α, the Bayesian (MAP) form where α i
 
 **Evidence class.** **Experimental** throughout. Only development rows (before 2023-07-01) are used. Values are chosen on earlier development seasons and compared on later ones. Nothing here changes the #317 reference or the #318 results (project plan rule 3).
 
+**Code retired in #392.** LEBRON v2 consolidated this study's solver, folds and levels into `bil.models.lebron.rapm`, and removed the study module. The commands below run at commit `c4cdc94`, where the code and pinned builds match these results.
+
 ## Design
 
 | Item | Value |

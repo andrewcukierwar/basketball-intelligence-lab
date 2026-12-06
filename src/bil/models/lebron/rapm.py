@@ -1,48 +1,59 @@
-"""Prior-informed luck-adjusted RAPM: the LEBRON reference ratings (#317, spec §3.4–3.5, §4).
+"""Prior-informed luck-adjusted RAPM: the LEBRON v2 reference ratings (#392; #317, spec §3.4–3.5).
 
 **Design (S8, Documented).** One joint ridge on canonical possession rows (unit weight, so a
 possession row is S8's stint row weighted by its possessions). Target 100·points; +1 columns
 for the five offensive players, −1 for the five defenders, and an intercept, so a positive D
-coefficient is good defense. The penalty is α = λ·n/2 with n the (weighted) number of rows.
-S8's stints average about seven possessions and the loss is possession-weighted, so equal
-penalties need λ_stint·n_stints = λ_row·n_rows: a stint λ is about seven times a possession-row
-λ (**Inferred** conversion). λ is selected on data anyway.
+coefficient is good defense.
 
 **Shrink to prior (S1/S3 Documented, residual form Inferred).** Fit the ridge on
 y − (Σ_off O_prior − Σ_def D_prior), then add the #316 box prior back.
 
-**Luck variants (#314).** A: O from the offense-rule (shooter) target and D from the
-defense-rule (team) target, two fits. B shooter, C shooter-padded, N unadjusted: one fit each.
+**v2 changes (#392, from #381 and #382; Experimental evidence on development folds).**
+
+- **Penalty.** A fixed α, independent of the window's size (the Bayesian MAP form), replaces
+  S8's α = λ·n/2 for every fit. S8's form grows with the window, so opening-week fits barely
+  shrink and moved players by ±10–27 points per 100 (#381). ``fit_window(..., penalty=
+  "scaled")`` keeps α = λ·Σw/2 for v1 comparisons, labeled as such.
+- **Level.** A possession's level is a decayed mean of all earlier unadjusted points with
+  half-life h days (``recent:h``), not the fit window's mean, which lags rising scoring.
+- **Luck.** Variant A's offense target is ``shooter_modelrow`` (``lebron-luck-v4``): p̂ counts
+  only the model-row attempts, removing a −1.0 per 100 team-dependent shift (#382). Variant
+  ``A_v1`` is v1's A (box-log p̂).
+
+α and h are selected jointly per configuration on development folds (``select``): cutoffs on
+days 0, 1, 3, 7 and 14 of each season, then every 14 days, each scoring the regular-season
+possessions up to the next cutoff, so every development possession is scored once. Selection
+uses #381's selection seasons; #381's test seasons (2020–23) are the gate's held-out folds. The
+zero-prior α (ablation and agreement) is selected the same way with a zero prior. The 2026
+half-life stays #317's 365 days (#381 found the surface flat). Nothing on or after 2023-07-01
+is read by the selection.
+
+**Luck variants (#314).** A: O from the offense-rule target and D from the defense-rule
+(team) target, two fits. B offense rule on both sides, C shooter-padded, N unadjusted.
 
 **Windows.** ``lebron-classic``: one season. ``lebron-2026``: rows up to 10 seasons (3,650 days)
 old with weight 0.5^(age / half-life).
 
-**Selection, before 2023-07-01 only.**
-- Both use forward-chaining forecasts: fit on rows before each monthly cutoff with pre-game
-  #316 as-of priors, and score the possessions in the next 30 days (whole dates, hence whole
-  games, held out; nothing on or after 2023-07-01). Held-out games never inform the prior.
-- λ per configuration and target, scored on that target's as-of points: classic on single
-  seasons 2005–06 to 2022–23; 2026 on decay windows at a provisional 365-day half-life, with
-  cutoffs in 2018–19 to 2022–23.
-- Half-life (2026): unadjusted possessions after the same 2018–23 cutoffs, variant A ratings
-  and the window's league mean, with the λ selected above.
+**Solver.** Exact ridge solves on a window's active columns: the intercept is eliminated by
+weighted centering, and one Cholesky factor per α serves every target and prior (``Normal``).
 
 **Scale.** Each side is centered to a mean of 0: descriptive ratings over the season's own
-possessions, as-of ratings over the fit window's (decayed) on-court possessions; LEBRON = O + D. −2.7 is S1's replacement level (Documented; not re-derived).
+possessions, as-of ratings over the fit window's (decayed) on-court possessions; LEBRON = O + D.
+−2.7 is S1's replacement level (Documented; not re-derived).
 
 **Clocks.**
 - Descriptive: season-long rows and the descriptive box prior (classic: that season; 2026:
-  the 10-season window ending with the season, with each player's latest descriptive prior).
+  the 10-season window ending with the season, with each player's latest descriptive prior),
+  fit with the selected fixed α.
 - As-of: before each game date, rows strictly before the date and each player's latest #316
   as-of prior (else the latest earlier-season descriptive prior). One row per player-game from
-  2005–06 (#315 and #316 as-of outputs start then). Luck variants A and N are published; the
-  other arms can be rebuilt with ``fit_window`` for #318.
+  2005–06. Luck variants A and N are published, with the centered prior and the level.
 
 No LEBRON value or EPM output is read or fit.
 
 Usage:
-    python -m bil.models.lebron.rapm --out data/processed/lebron-rapm-v2 \\
-        --summary docs/research/lebron-rapm-v1.json
+    python -m bil.models.lebron.rapm --out data/processed/lebron-rapm-v3 \\
+        --summary docs/research/lebron-rapm-v3.json
 """
 
 from __future__ import annotations
@@ -50,52 +61,69 @@ from __future__ import annotations
 import argparse
 import json
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import date, timedelta
+import time
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import date
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import duckdb
 import numpy as np
+import scipy.linalg  # type: ignore[import-untyped]
 from numpy.typing import NDArray
 
 from bil.models.lebron import roles
 from bil.models.lebron.luck import _quote, _sha256, _verified_tables, _verify, season_sources
-from bil.models.rapm.multiseason import Design, build_matrix, fit_players
+from bil.models.rapm.multiseason import Design, build_matrix, paired_delta, verdict
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
+BoolArray = NDArray[np.bool_]
 
-CONTRACT = "lebron-rapm-issue-317-v1"
-LUCK_BUILD = Path("data/processed/lebron-luck-v3")
-LUCK_MANIFEST_SHA256 = "f2290c68c42b3586d0b74c04d2ab9620c0b0d779ac79e5af93600431212ad791"
+CONTRACT = "lebron-rapm-issue-392-v3"
+LUCK_BUILD = Path("data/processed/lebron-luck-v4")
+LUCK_MANIFEST_SHA256 = "82a04180b8eed575c18aa0653b048ad5bc5628a2c982e084aba68a8926f9f347"
 BOX_BUILD = Path("data/processed/lebron-box-prior-v3")
 BOX_MANIFEST_SHA256 = "4977940dcdb150739cdfea03f75be621fb08d3d485ca4c3fab666c83b37a4225"
 CONFIGS = ("classic", "2026")
+WINDOW_OF = {"classic": "season", "2026": "decay"}
+CONFIG_OF = {"season": "classic", "decay": "2026"}
 # Target columns: (name, season-clock luck column, as-of luck column).
 TARGETS = {
     "shooter": ("adj_shooter_season", "adj_shooter_asof"),
     "team": ("adj_team_season", "adj_team_asof"),
     "padded": ("adj_shooter_padded_season", "adj_shooter_padded_asof"),
+    "modelrow": ("adj_shooter_modelrow_season", "adj_shooter_modelrow_asof"),
     "none": ("model_points", "model_points"),
 }
 # Luck variants: (offense target, defense target).
 VARIANTS = {
-    "A": ("shooter", "team"),
-    "B": ("shooter", "shooter"),
+    "A": ("modelrow", "team"),
+    "B": ("modelrow", "modelrow"),
     "C": ("padded", "padded"),
     "N": ("none", "none"),
+    "A_v1": ("shooter", "team"),  # v1's variant A (box-log p̂)
 }
 ASOF_VARIANTS = ("A", "N")
-LAMBDAS = (0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5)
-HALF_LIVES = (180.0, 365.0, 730.0, 1460.0)
-PROVISIONAL_HALF_LIFE = 365.0
+FIXED_ALPHAS = (30.0, 100.0, 300.0, 1000.0, 3000.0, 10000.0, 30000.0, 100000.0)
+LEVELS = ("window", "recent:30", "recent:90", "recent:365")
+HALF_LIFE = 365.0  # #317's selected 2026 half-life, kept (#381: the surface is flat)
+FALLBACK_HALF_LIFE = 365.0  # the `window` level of an empty window
+# v1 (#317 freeze, docs/research/lebron-freeze.json): α = λ·Σw/2, window level, variant A_v1.
+V1_LAMBDA = {"classic": 0.1, "2026": 0.025}
+V1_ZERO_LAMBDA = {"classic": 0.05, "2026": 0.01}
 WINDOW_DAYS = 3650
 DEV_END = date(2023, 7, 1)
-FORECAST_DAYS = 30
-HALF_LIFE_SEASONS = (2018, 2019, 2020, 2021, 2022)
+EARLY_DAYS = (0, 1, 3, 7, 14)  # cutoffs this many days after the season's first game day
+STEP_DAYS = 14
+# #381's seasons (2011-12, 2013-14 and 2017-18 have no luck rows; 2004-05 no as-of priors).
+SELECT = {
+    "classic": (2005, 2006, 2007, 2008, 2009, 2010, 2012, 2014, 2015, 2016, 2018, 2019),
+    "2026": (2014, 2015, 2016, 2018, 2019),
+}
+TEST = (2020, 2021, 2022)
 REPLACEMENT = -2.7
 
 
@@ -110,36 +138,49 @@ class Rows:
     design: Design
 
 
-def load_rows(data_root: Path, digests: dict[str, str]) -> Rows:
+@dataclass
+class KeyedRows:
+    rows: Rows
+    game_id: NDArray[np.str_]
+    seq: IntArray
+    playoff: BoolArray
+
+
+def load_rows(data_root: Path, digests: dict[str, str]) -> KeyedRows:
+    """Every model row with its luck targets, game, possession sequence and season type."""
     luck = data_root.parent / LUCK_BUILD
-    _verify(luck / "manifest.json", LUCK_MANIFEST_SHA256)
+    digests[str(LUCK_BUILD / "manifest.json")] = _verify(
+        luck / "manifest.json", LUCK_MANIFEST_SHA256
+    )
     receipts = {s["label"]: s for s in json.loads((luck / "manifest.json").read_bytes())["seasons"]}
-    parts: list[dict[str, Any]] = []
     db = duckdb.connect()
+    parts: list[dict[str, Any]] = []
+    names = sorted({c for pair in TARGETS.values() for c in pair})
     for source in sorted(season_sources(), key=lambda s: s.year):
         tables = _verified_tables(source, data_root / "processed")
         path = luck / f"{source.label}.parquet"
         digests[str(LUCK_BUILD / path.name)] = _verify(
             path, receipts[source.label]["output_sha256"]
         )
-        targets = ", ".join(f"l.{c}" for c in sorted({c for p in TARGETS.values() for c in p}))
+        players = ", ".join(
+            f"CAST(m.{side}_player_ids[{i}] AS BIGINT) AS {side[0]}{i}"
+            for side in ("offense", "defense")
+            for i in range(1, 6)
+        )
         data = db.execute(
             f"""
-            SELECT m.game_id, m.game_date, m.season_start_year,
-              {", ".join(f"CAST(m.offense_player_ids[{i}] AS BIGINT) AS o{i}" for i in range(1, 6))},
-              {", ".join(f"CAST(m.defense_player_ids[{i}] AS BIGINT) AS d{i}" for i in range(1, 6))},
-              {targets}
+            SELECT m.game_id, m.possession_seq, m.game_date, m.season_start_year,
+              l.season_type, {players}, {", ".join(f"l.{c}" for c in names)}
             FROM read_parquet({_quote(str(tables["model_row"]))}) m
             JOIN read_parquet({_quote(str(path))}) l
               USING (game_id, stream_revision, possession_seq)
             ORDER BY m.game_date, m.game_id, m.possession_seq
             """
         ).fetchnumpy()
-        rows = len(data["game_id"])
         model_rows = db.execute(
             f"SELECT count(*) FROM read_parquet({_quote(str(tables['model_row']))})"
         ).fetchone()
-        if model_rows is None or model_rows[0] != rows:
+        if model_rows is None or model_rows[0] != len(data["game_id"]):
             raise ValueError(f"{source.label}: luck rows do not cover every model row")
         parts.append(data)
     data = {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
@@ -152,79 +193,20 @@ def load_rows(data_root: Path, digests: dict[str, str]) -> Rows:
     for name, (season_col, asof_col) in TARGETS.items():
         y[f"{name}:season"] = 100.0 * data[season_col].astype(np.float64)
         y[f"{name}:asof"] = 100.0 * data[asof_col].astype(np.float64)
-    return Rows(
-        season=data["season_start_year"].astype(np.int64),
-        day=day.astype(np.int64),
-        y=y,
-        design=build_matrix(offense, defense),
+    return KeyedRows(
+        rows=Rows(
+            season=data["season_start_year"].astype(np.int64),
+            day=day.astype(np.int64),
+            y=y,
+            design=build_matrix(offense, defense),
+        ),
+        game_id=data["game_id"].astype(str),
+        seq=data["possession_seq"].astype(np.int64),
+        playoff=data["season_type"].astype(str) == "playoffs",
     )
 
 
-# --- Fitting ----------------------------------------------------------------------------------
-
-
-@dataclass
-class WindowFit:
-    offense: FloatArray  # per design player, prior + residual effect (uncentered)
-    defense: FloatArray
-    off_weight: FloatArray  # (decayed) on-court possessions in the window
-    def_weight: FloatArray
-    intercept: float
-    league_mean: float
-
-
-def fit_window(
-    rows: Rows,
-    index: IntArray,
-    weights: FloatArray,
-    target: str,
-    prior_off: FloatArray,
-    prior_def: FloatArray,
-    lam: float,
-    penalty: str = "scaled",
-) -> WindowFit:
-    """Prior-informed ridge on ``rows`` ``index``: residual fit, prior added back.
-
-    ``penalty="scaled"`` (the reference, S8) uses α = λ·Σw/2. ``penalty="fixed"`` is #381's
-    Experimental sample-size-independent form: α = ``lam`` itself."""
-    design = rows.design
-    m = design.size
-    if index.size == 0:
-        zero = np.zeros(m)
-        return WindowFit(prior_off.copy(), prior_def.copy(), zero, zero, 0.0, float("nan"))
-    prior = np.concatenate([prior_off, prior_def])
-    offset = np.asarray(design.players[index] @ prior, dtype=np.float64)
-    y = rows.y[target][index]
-    if penalty == "scaled":
-        alpha = lam * float(weights.sum()) / 2
-    elif penalty == "fixed":
-        alpha = lam
-    else:
-        raise ValueError(f"unknown penalty {penalty!r}")
-    fit = fit_players(design, index, y - offset, weights, alpha, alpha)
-    exposure = np.asarray(weights @ design.on_court[index], dtype=np.float64).ravel()
-    return WindowFit(
-        prior_off + fit.effects[:m],
-        prior_def + fit.effects[m:],
-        exposure[:m],
-        exposure[m:],
-        fit.intercept,
-        float(np.average(y, weights=weights)),
-    )
-
-
-def centered(values: FloatArray, weight: FloatArray) -> FloatArray:
-    total = float(weight.sum())
-    if total <= 0:
-        return values
-    return values - float((values * weight).sum() / total)
-
-
-def predict_rows(
-    rows: Rows, index: IntArray, offense: FloatArray, defense: FloatArray, level: float
-) -> FloatArray:
-    """League level + Σ offense − Σ defense for each row."""
-    return np.asarray(level + rows.design.players[index] @ np.concatenate([offense, defense]))
+# --- Windows and level ------------------------------------------------------------------------
 
 
 def decay(rows: Rows, cutoff: int, half_life: float | None) -> tuple[IntArray, FloatArray]:
@@ -244,254 +226,635 @@ def season_window(rows: Rows, season: int, cutoff: int | None = None) -> IntArra
     return np.flatnonzero(mask).astype(np.int64)
 
 
+def window(
+    rows: Rows, kind: str, cutoff: int, season: int, half_life: float = HALF_LIFE
+) -> tuple[IntArray, FloatArray]:
+    """The as-of fit window: ``season`` (classic) or ``decay`` (2026), rows before ``cutoff``."""
+    if kind == "season":
+        index = season_window(rows, season, cutoff)
+        return index, np.ones(index.size)
+    if kind == "decay":
+        return decay(rows, cutoff, half_life)
+    raise ValueError(f"unknown window {kind!r}")
+
+
+def level(rows: Rows, kind: str, index: IntArray, weights: FloatArray, cutoff: int) -> float:
+    """The possession level. ``window``: v1's (the fit window's weighted mean of unadjusted
+    points; a decayed 365-day mean when the window is empty). ``recent:h``: a decayed mean of
+    all earlier rows with half-life h days, across seasons."""
+    if kind == "window" and index.size:
+        return float(np.average(rows.y["none:asof"][index], weights=weights))
+    h = FALLBACK_HALF_LIFE if kind == "window" else float(kind.split(":")[1])
+    back, w = decay(rows, cutoff, h)
+    return float(np.average(rows.y["none:asof"][back], weights=w)) if back.size else float("nan")
+
+
+# --- Solver -----------------------------------------------------------------------------------
+
+
+def penalty_alpha(penalty: str, sumw: float) -> float:
+    """``fixed:<α>`` is α itself; ``scaled:<λ>`` is S8's α = λ·Σw/2 (v1)."""
+    kind, value = penalty.split(":")
+    if kind == "fixed":
+        return float(value)
+    if kind == "scaled":
+        return float(value) * sumw / 2
+    raise ValueError(f"unknown penalty {penalty!r}")
+
+
+class Normal:
+    """Weighted, intercept-centered normal equations of one window's active player columns,
+    with one Cholesky factor per α shared by every response."""
+
+    def __init__(self, rows: Rows, index: IntArray, weights: FloatArray) -> None:
+        design = rows.design
+        self.index, self.weights = index, weights
+        self.size = design.size
+        self.sumw = float(weights.sum())
+        self.exposure = np.asarray(weights @ design.on_court[index], dtype=np.float64).ravel()
+        self._factors: dict[float, Any] = {}
+        if index.size == 0:
+            self.cols = np.zeros(0, dtype=np.int64)
+            return
+        x = design.players[index]
+        self.cols = np.flatnonzero(np.bincount(x.indices, minlength=x.shape[1]) > 0).astype(
+            np.int64
+        )
+        xa = x[:, self.cols].tocsc()
+        weighted = xa.multiply(weights[:, None]).tocsc()
+        gram = np.asarray((xa.T @ weighted).toarray(), dtype=np.float64)
+        s = np.asarray(xa.T @ weights, dtype=np.float64).ravel()
+        gram -= np.outer(s, s) / self.sumw
+        self.gram, self.xbar = gram, s / self.sumw
+        self.matrix = xa.tocsr()
+
+    def factor(self, alpha: float) -> Any:
+        if alpha not in self._factors:
+            eye = np.eye(len(self.cols))
+            self._factors[alpha] = scipy.linalg.cho_factor(
+                self.gram + alpha * eye, check_finite=False
+            )
+        return self._factors[alpha]
+
+    def solve(
+        self, responses: Mapping[str, FloatArray], alpha: float
+    ) -> dict[str, tuple[FloatArray, float]]:
+        """Player effects (2m, zero for inactive columns) and the intercept per response."""
+        if not np.isfinite(alpha) or alpha <= 0:
+            raise ValueError("α must be positive and finite")
+        out: dict[str, tuple[FloatArray, float]] = {}
+        if self.index.size == 0:
+            return {k: (np.zeros(2 * self.size), float("nan")) for k in responses}
+        names = list(responses)
+        rhs, means = [], []
+        for name in names:
+            r = responses[name]
+            mean = float(self.weights @ r) / self.sumw
+            rhs.append(np.asarray(self.matrix.T @ (self.weights * (r - mean)), dtype=np.float64))
+            means.append(mean)
+        beta = scipy.linalg.cho_solve(self.factor(alpha), np.column_stack(rhs), check_finite=False)
+        for j, name in enumerate(names):
+            full = np.zeros(2 * self.size)
+            full[self.cols] = beta[:, j]
+            out[name] = (full, means[j] - float(self.xbar @ beta[:, j]))
+        return out
+
+
+@dataclass
+class WindowFit:
+    offense: FloatArray  # per design player, prior + residual effect (uncentered)
+    defense: FloatArray
+    off_weight: FloatArray  # (decayed) on-court possessions in the window
+    def_weight: FloatArray
+    intercept: float
+    league_mean: float
+
+
+def fit_targets(
+    rows: Rows,
+    normal: Normal,
+    targets: Sequence[str],
+    prior_off: FloatArray,
+    prior_def: FloatArray,
+    alpha: float,
+) -> dict[str, WindowFit]:
+    """Prior-informed ridge fits of several ``targets`` (``<name>:<clock>``) on one window."""
+    m = rows.design.size
+    index, weights = normal.index, normal.weights
+    if index.size == 0:
+        zero = np.zeros(m)
+        return {
+            t: WindowFit(prior_off.copy(), prior_def.copy(), zero, zero, 0.0, float("nan"))
+            for t in targets
+        }
+    prior = np.concatenate([prior_off, prior_def])
+    offset = np.asarray(rows.design.players[index] @ prior, dtype=np.float64)
+    responses = {t: rows.y[t][index] - offset for t in targets}
+    out = {}
+    for t, (effects, intercept) in normal.solve(responses, alpha).items():
+        out[t] = WindowFit(
+            prior_off + effects[:m],
+            prior_def + effects[m:],
+            normal.exposure[:m],
+            normal.exposure[m:],
+            intercept,
+            float(np.average(rows.y[t][index], weights=weights)),
+        )
+    return out
+
+
+def fit_window(
+    rows: Rows,
+    index: IntArray,
+    weights: FloatArray,
+    target: str,
+    prior_off: FloatArray,
+    prior_def: FloatArray,
+    lam: float,
+    *,
+    penalty: str,
+) -> WindowFit:
+    """One prior-informed ridge fit. ``penalty="fixed"`` (v2) uses α = ``lam``;
+    ``penalty="scaled"`` (S8, v1) uses α = λ·Σw/2."""
+    if penalty not in ("fixed", "scaled"):
+        raise ValueError(f"unknown penalty {penalty!r}")
+    normal = Normal(rows, index, weights)
+    alpha = penalty_alpha(f"{penalty}:{lam!r}", normal.sumw)
+    return fit_targets(rows, normal, [target], prior_off, prior_def, alpha)[target]
+
+
+def centered(values: FloatArray, weight: FloatArray) -> FloatArray:
+    total = float(weight.sum())
+    if total <= 0:
+        return values
+    return values - float((values * weight).sum() / total)
+
+
+def predict_rows(
+    rows: Rows, index: IntArray, offense: FloatArray, defense: FloatArray, level: float
+) -> FloatArray:
+    """Level + Σ offense − Σ defense for each row."""
+    return np.asarray(level + rows.design.players[index] @ np.concatenate([offense, defense]))
+
+
 # --- Priors -----------------------------------------------------------------------------------
 
 
-class PriorTable:
-    """Box priors by player: descriptive per season, and as-of per player-game."""
+def box_build(
+    data_root: Path, build_path: Path, manifest_sha256: str | None, digests: dict[str, str]
+) -> Path:
+    """Verify a #316 box-prior build (manifest pin, when given, and its outputs)."""
+    build = data_root.parent / build_path
+    manifest = build / "manifest.json"
+    digests[str(build_path / "manifest.json")] = (
+        _verify(manifest, manifest_sha256) if manifest_sha256 else _sha256(manifest)
+    )
+    outputs = json.loads(manifest.read_bytes())["outputs_sha256"]
+    for name in ("descriptive.parquet", "asof.parquet"):
+        digests[str(build_path / name)] = _verify(build / name, outputs[name])
+    return build
 
-    def __init__(
-        self,
-        data_root: Path,
-        digests: dict[str, str],
-        build_path: Path = BOX_BUILD,
-        manifest_sha256: str = BOX_MANIFEST_SHA256,
-        variant: str = "ii",
-    ) -> None:
-        """``build_path``, ``manifest_sha256`` and ``variant`` select another prior build or
-        padding variant (#382 development comparison). Its columns are read under the primary
-        variant's names (``<config>_ii_<side>``), so the rest of the code is unchanged."""
-        build = data_root.parent / build_path
-        _verify(build / "manifest.json", manifest_sha256)
-        manifest = json.loads((build / "manifest.json").read_bytes())
-        for name, digest in manifest["outputs_sha256"].items():
-            digests[str(build_path / name)] = _verify(build / name, digest)
-        cols = ", ".join(
-            f'"{c}_{variant}_{s}" AS "{c}_ii_{s}"' for c in CONFIGS for s in ("off", "def")
-        )
+
+class BoxPriors:
+    """#316 box priors for any column. As-of: the latest non-missing as-of row of the season
+    dated on or before the cutoff (pre-game), else the latest non-missing earlier-season
+    descriptive value, else 0 and unknown. Padding (iv) is missing (NaN) on a player's first
+    game of a season, so it falls back to the earlier value."""
+
+    def __init__(self, build: Path, design: Design, columns: Sequence[str]) -> None:
+        cols = ", ".join(f'"{c}"' for c in columns)
         db = duckdb.connect()
-        self.desc = db.execute(
+        desc = db.execute(
             f"SELECT season_start_year, player_id, {cols} "
             f"FROM read_parquet({_quote(str(build / 'descriptive.parquet'))}) ORDER BY 1, 2"
         ).fetchnumpy()
-        self.asof = db.execute(
+        asof = db.execute(
             f"SELECT season_start_year, player_id, game_id, game_date, {cols} "
             f"FROM read_parquet({_quote(str(build / 'asof.parquet'))}) "
             "ORDER BY game_date, game_id, player_id"
         ).fetchnumpy()
-        for table in (self.desc, self.asof):
-            for key in list(table):
-                if key.endswith("_off") or key.endswith("_def"):
-                    table[key] = np.nan_to_num(table[key].astype(np.float64))
+        pos = {int(p): i for i, p in enumerate(design.player_ids)}
+        self.size = design.size
+        self.desc_season = desc["season_start_year"].astype(np.int64)
+        self.desc_pos = np.array([pos.get(int(p), -1) for p in desc["player_id"]], dtype=np.int64)
+        self.desc = {c: desc[c].astype(np.float64) for c in columns}
+        self.season = asof["season_start_year"].astype(np.int64)
+        epoch = date(1970, 1, 1).toordinal()
+        self.day = asof["game_date"].astype("datetime64[D]").astype(np.int64) + epoch
+        self.pos = np.array([pos.get(int(p), -1) for p in asof["player_id"]], dtype=np.int64)
+        self.player_id = asof["player_id"].astype(np.int64)
+        self.game_id = asof["game_id"].astype(str)
+        self.values = {c: asof[c].astype(np.float64) for c in columns}
+        self._base: dict[tuple[int, str], tuple[FloatArray, BoolArray]] = {}
 
-    def descriptive(self, season: int, config: str) -> dict[int, tuple[float, float]]:
-        mask = self.desc["season_start_year"] == season
-        ids = self.desc["player_id"][mask]
-        off = self.desc[f"{config}_ii_off"][mask]
-        dfn = self.desc[f"{config}_ii_def"][mask]
-        return {int(p): (float(o), float(d)) for p, o, d in zip(ids, off, dfn, strict=True)}
+    def descriptive(self, season: int, column: str) -> tuple[FloatArray, BoolArray]:
+        """The season's own descriptive value (0 and unknown if missing)."""
+        out, known = np.zeros(self.size), np.zeros(self.size, dtype=bool)
+        values = self.desc[column]
+        rows = np.flatnonzero(
+            (self.desc_season == season) & (self.desc_pos >= 0) & np.isfinite(values)
+        )
+        out[self.desc_pos[rows]] = values[rows]
+        known[self.desc_pos[rows]] = True
+        return out, known
 
-    def latest_descriptive(self, before: int, config: str) -> dict[int, tuple[float, float]]:
-        """Each player's descriptive prior from his latest season before ``before``."""
-        out: dict[int, tuple[float, float]] = {}
-        for season in sorted({int(s) for s in self.desc["season_start_year"] if s < before}):
-            out.update(self.descriptive(season, config))
-        return out
+    def latest_descriptive(self, before: int, column: str) -> tuple[FloatArray, BoolArray]:
+        """Each player's latest non-missing descriptive value from seasons before ``before``."""
+        key = (before, column)
+        if key not in self._base:
+            out = np.zeros(self.size)
+            known = np.zeros(self.size, dtype=bool)
+            for s in sorted({int(v) for v in self.desc_season if v < before}):
+                values, have = self.descriptive(s, column)
+                out[have] = values[have]
+                known |= have
+            self._base[key] = (out, known)
+        return self._base[key]
+
+    def at(self, cutoff: int, season: int, column: str) -> tuple[FloatArray, BoolArray]:
+        base, known = self.latest_descriptive(season, column)
+        out, known = base.copy(), known.copy()
+        values = self.values[column]
+        rows = np.flatnonzero(
+            (self.season == season) & (self.day <= cutoff) & (self.pos >= 0) & np.isfinite(values)
+        )
+        if rows.size:
+            _, first = np.unique(self.pos[rows][::-1], return_index=True)
+            last = rows[::-1][first]
+            out[self.pos[last]] = values[last]
+            known[self.pos[last]] = True
+        return out, known
 
 
-def prior_vectors(
-    design: Design, table: Mapping[int, tuple[float, float]]
+def prior_columns(config: str, variant: str = "ii", suffix: str = "") -> tuple[str, str]:
+    return (f"{config}_{variant}_off{suffix}", f"{config}_{variant}_def{suffix}")
+
+
+def asof_prior(
+    priors: BoxPriors, config: str, cutoff: int, season: int
 ) -> tuple[FloatArray, FloatArray]:
-    off = np.array([table.get(int(p), (0.0, 0.0))[0] for p in design.player_ids])
-    dfn = np.array([table.get(int(p), (0.0, 0.0))[1] for p in design.player_ids])
-    return off, dfn
+    off_col, def_col = prior_columns(config)
+    return priors.at(cutoff, season, off_col)[0], priors.at(cutoff, season, def_col)[0]
 
 
-# --- Selection --------------------------------------------------------------------------------
+# --- Development folds ------------------------------------------------------------------------
+
+
+def cutoffs(rows: Rows, season: int) -> list[int]:
+    """Early-season cutoffs, then every two weeks, all before 2023-07-01."""
+    days = rows.day[rows.season == season]
+    if days.size == 0:
+        return []
+    first, last = int(days.min()), int(days.max())
+    out = [first + k for k in EARLY_DAYS]
+    nxt = first + EARLY_DAYS[-1] + STEP_DAYS
+    while nxt <= last:
+        out.append(nxt)
+        nxt += STEP_DAYS
+    end = DEV_END.toordinal()
+    return [c for c in out if c <= last and c < end]
+
+
+def holdouts(rows: Rows, playoff: BoolArray, season: int) -> list[tuple[int, IntArray]]:
+    """Each cutoff with its regular-season rows up to the next cutoff: every regular-season
+    development possession is scored exactly once."""
+    cuts = cutoffs(rows, season)
+    end = DEV_END.toordinal()
+    out = []
+    for i, c in enumerate(cuts):
+        nxt = cuts[i + 1] if i + 1 < len(cuts) else end
+        mask = (rows.season == season) & (rows.day >= c) & (rows.day < min(nxt, end)) & ~playoff
+        hold = np.flatnonzero(mask).astype(np.int64)
+        if hold.size:
+            out.append((c, hold))
+    return out
+
+
+@dataclass(frozen=True)
+class Spec:
+    """A forecast arm: prior (``box`` or ``zero``), luck variant and penalty."""
+
+    prior: str
+    variant: str
+    penalty: str  # "fixed:<α>" or "scaled:<λ>"
+
+    @property
+    def name(self) -> str:
+        return f"{self.prior}/{self.variant}/{self.penalty}"
+
+
+@dataclass
+class Scored:
+    """Held-out truth and level-free predictions per arm, plus each level, row-aligned."""
+
+    y: list[FloatArray] = field(default_factory=list)
+    game: list[NDArray[np.str_]] = field(default_factory=list)
+    day: list[IntArray] = field(default_factory=list)  # days since the season's first game
+    season: list[IntArray] = field(default_factory=list)
+    base: dict[str, list[FloatArray]] = field(default_factory=dict)
+    levels: dict[str, list[FloatArray]] = field(default_factory=dict)
+
+
+class Preds(Mapping[str, FloatArray]):
+    """``<arm>|<level>`` predictions, built on demand from bases and levels."""
+
+    def __init__(self, base: dict[str, FloatArray], levels: dict[str, FloatArray]) -> None:
+        self.base, self.levels = base, levels
+
+    def __getitem__(self, key: str) -> FloatArray:
+        arm, kind = key.split("|")
+        return self.base[arm] + self.levels[kind]
+
+    def __iter__(self) -> Iterator[str]:
+        return (f"{a}|{k}" for a in self.base for k in self.levels)
+
+    def __len__(self) -> int:
+        return len(self.base) * len(self.levels)
+
+
+@dataclass
+class Folds:
+    y: FloatArray
+    game: IntArray  # game codes for clustering
+    day: IntArray
+    season: IntArray
+    preds: Preds
+
+
+def arrays(scored: Scored) -> Folds:
+    return Folds(
+        y=np.concatenate(scored.y),
+        game=np.unique(np.concatenate(scored.game), return_inverse=True)[1].astype(np.int64),
+        day=np.concatenate(scored.day),
+        season=np.concatenate(scored.season),
+        preds=Preds(
+            {k: np.concatenate(v) for k, v in scored.base.items()},
+            {k: np.concatenate(v) for k, v in scored.levels.items()},
+        ),
+    )
+
+
+def forecast(
+    keyed: KeyedRows,
+    priors: BoxPriors,
+    config: str,
+    seasons: Sequence[int],
+    specs: Sequence[Spec],
+    levels: Sequence[str] = LEVELS,
+    log: bool = True,
+) -> Scored:
+    """Predictions for every arm in ``specs`` on every held-out regular-season possession of
+    ``seasons``, plus the centered box prior alone (``box_only``)."""
+    rows = keyed.rows
+    m = rows.design.size
+    out = Scored()
+    groups: dict[tuple[str, str], list[Spec]] = {}
+    for spec in specs:
+        groups.setdefault((spec.prior, spec.penalty), []).append(spec)
+    zero = np.zeros(m)
+    for season in seasons:
+        started = time.perf_counter()
+        first = int(rows.day[rows.season == season].min())
+        for cutoff, hold in holdouts(rows, keyed.playoff, season):
+            po, pd = asof_prior(priors, config, cutoff, season)
+            index, weights = window(rows, WINDOW_OF[config], cutoff, season)
+            normal = Normal(rows, index, weights)
+            off_w, def_w = normal.exposure[:m], normal.exposure[m:]
+            out.y.append(rows.y["none:asof"][hold])
+            out.game.append(keyed.game_id[hold])
+            out.day.append((rows.day[hold] - first).astype(np.int64))
+            out.season.append(np.full(hold.size, season, dtype=np.int64))
+            for kind in levels:
+                value = level(rows, kind, index, weights, cutoff)
+                out.levels.setdefault(kind, []).append(np.full(hold.size, value))
+            box = (centered(po, off_w), centered(pd, def_w))
+            out.base.setdefault("box_only", []).append(predict_rows(rows, hold, *box, 0.0))
+            for (prior, penalty), group in groups.items():
+                p_off, p_def = (po, pd) if prior == "box" else (zero, zero)
+                targets = sorted({f"{t}:asof" for s in group for t in VARIANTS[s.variant]})
+                fits = fit_targets(
+                    rows, normal, targets, p_off, p_def, penalty_alpha(penalty, normal.sumw)
+                )
+                for spec in group:
+                    ot, dt = VARIANTS[spec.variant]
+                    o = centered(fits[f"{ot}:asof"].offense, off_w)
+                    d = centered(fits[f"{dt}:asof"].defense, def_w)
+                    out.base.setdefault(spec.name, []).append(predict_rows(rows, hold, o, d, 0.0))
+        if log:
+            print(f"{config} {season}: {time.perf_counter() - started:.0f}s", flush=True)
+    return out
+
+
+def compare(y: FloatArray, game: IntArray, a: FloatArray, b: FloatArray) -> dict[str, Any]:
+    """Paired MSE difference a − b with a game-clustered 95% interval."""
+    out = paired_delta(y, a, b, {"game": game})
+    return {
+        "delta": round(float(out["delta"]), 4),
+        "ci95_game": [round(float(x), 4) for x in out["ci95_game"]],
+        "verdict": verdict(out),
+    }
+
+
+def _mse(y: FloatArray, pred: FloatArray) -> float:
+    return round(float(np.mean((y - pred) ** 2)), 4)
+
+
+def select(keyed: KeyedRows, priors: BoxPriors, log: bool = True) -> dict[str, Any]:
+    """Joint (α, level) selection per configuration on the selection seasons, the zero-prior α
+    at that level, and the v1 → v2 gate on the development folds."""
+    rows = keyed.rows
+    if int(np.max(rows.day[rows.season == max(TEST)])) >= DEV_END.toordinal():
+        raise RuntimeError("development seasons reach past the development cutoff")
+    out: dict[str, Any] = {}
+    for config in CONFIGS:
+        v1_penalty = f"scaled:{V1_LAMBDA[config]:g}"
+        fixed = [f"fixed:{a:g}" for a in FIXED_ALPHAS]
+        specs = [
+            *(Spec("box", v, p) for v in ("A", "A_v1") for p in (*fixed, v1_penalty)),
+            *(Spec("zero", "A", p) for p in fixed),
+        ]
+        seasons = sorted({*SELECT[config], *TEST})
+        f = arrays(forecast(keyed, priors, config, seasons, specs, log=log))
+        sel = np.isin(f.season, SELECT[config])
+        test = np.isin(f.season, TEST)
+        early = f.day <= EARLY_DAYS[-1]
+        grid = {
+            f"{p}|{k}": _mse(f.y[sel], f.preds[f"box/A/{p}|{k}"][sel])
+            for p in fixed
+            for k in LEVELS
+        }
+        if not all(math.isfinite(v) for v in grid.values()):
+            raise ValueError(f"{config}: a selection forecast has no level (no earlier rows)")
+        best = min(grid, key=lambda k: grid[k])
+        penalty, kind = best.split("|")
+        zero_grid = {p: _mse(f.y[sel], f.preds[f"zero/A/{p}|{kind}"][sel]) for p in fixed}
+        zero_penalty = min(zero_grid, key=lambda k: zero_grid[k])
+        v2 = f.preds[f"box/A/{penalty}|{kind}"]
+        v1 = f.preds[f"box/A_v1/{v1_penalty}|window"]
+        others = {
+            "fixed_alpha": f.preds[f"box/A/{v1_penalty}|{kind}"],
+            "recent_level": f.preds[f"box/A/{penalty}|window"],
+            "modelrow_phat": f.preds[f"box/A_v1/{penalty}|{kind}"],
+        }
+        subsets = {
+            "development": np.ones(f.y.size, dtype=bool),
+            "development_days_0_14": early,
+            "test": test,
+            "test_days_0_14": test & early,
+        }
+        gate = {
+            name: compare(f.y[mask], f.game[mask], v2[mask], v1[mask])
+            for name, mask in subsets.items()
+        }
+        components = {
+            name: {
+                subset: compare(f.y[mask], f.game[mask], v2[mask], other[mask])
+                for subset, mask in subsets.items()
+                if subset in ("development", "test")
+            }
+            for name, other in others.items()
+        }
+        out[config] = {
+            "seasons": {"select": list(SELECT[config]), "test": list(TEST)},
+            "possessions": {k: int(v.sum()) for k, v in subsets.items()},
+            "alpha": float(penalty.split(":")[1]),
+            "level": kind,
+            "zero_prior_alpha": float(zero_penalty.split(":")[1]),
+            "at_grid_edge": {
+                "alpha": penalty in (fixed[0], fixed[-1]),
+                "zero_prior_alpha": zero_penalty in (fixed[0], fixed[-1]),
+            },
+            "select_mse": grid,
+            "select_zero_prior_mse": zero_grid,
+            "mse": {
+                subset: {
+                    "v2": _mse(f.y[mask], v2[mask]),
+                    "v1": _mse(f.y[mask], v1[mask]),
+                    "box_only_recent": _mse(f.y[mask], f.preds[f"box_only|{kind}"][mask]),
+                }
+                for subset, mask in subsets.items()
+            },
+            "gate_v2_minus_v1": gate,
+            "v2_minus_without": components,
+        }
+    required = [
+        ("classic", "development"),
+        ("classic", "development_days_0_14"),
+        ("classic", "test"),
+        ("classic", "test_days_0_14"),
+        ("2026", "development"),
+        ("2026", "test"),
+    ]
+    return {
+        "configs": out,
+        "gate": {
+            "rule": "v2 minus v1 possession MSE, game-clustered 95% interval entirely below 0, "
+            "for every listed (configuration, subset)",
+            "required": [f"{c}:{s}" for c, s in required],
+            "passed": all(out[c]["gate_v2_minus_v1"][s]["ci95_game"][1] < 0 for c, s in required),
+        },
+    }
+
+
+def compare_priors(
+    keyed: KeyedRows, base: BoxPriors, candidate: BoxPriors, log: bool = True
+) -> dict[str, Any]:
+    """#392's optional box-prior check on the development folds. Each prior gets its own
+    (α, level) chosen on the selection seasons, as ``select`` does; the candidate is promoted
+    only if it beats the base on every development fold (game-clustered interval below 0 for
+    both configurations, overall and on the held-out test seasons) and is not worse in the
+    first two weeks."""
+    fixed = [f"fixed:{a:g}" for a in FIXED_ALPHAS]
+    specs = [Spec("box", "A", p) for p in fixed]
+    out: dict[str, Any] = {}
+    passed = True
+    for config in CONFIGS:
+        seasons = sorted({*SELECT[config], *TEST})
+        folds = {
+            name: arrays(forecast(keyed, priors, config, seasons, specs, log=log))
+            for name, priors in (("base", base), ("candidate", candidate))
+        }
+        f = folds["base"]
+        if not (
+            np.array_equal(f.y, folds["candidate"].y)
+            and np.array_equal(f.day, folds["candidate"].day)
+        ):
+            raise ValueError("the two priors scored different possessions")
+        sel = np.isin(f.season, SELECT[config])
+        pick: dict[str, str] = {}
+        for name, g in folds.items():
+            grid = {
+                f"box/A/{p}|{k}": _mse(g.y[sel], g.preds[f"box/A/{p}|{k}"][sel])
+                for p in fixed
+                for k in LEVELS
+            }
+            pick[name] = min(grid, key=lambda k: grid[k])
+        a = folds["candidate"].preds[pick["candidate"]]
+        b = f.preds[pick["base"]]
+        early = f.day <= EARLY_DAYS[-1]
+        test = np.isin(f.season, TEST)
+        subsets = {
+            "development": np.ones(f.y.size, dtype=bool),
+            "development_days_0_14": early,
+            "test": test,
+        }
+        contrasts = {k: compare(f.y[m], f.game[m], a[m], b[m]) for k, m in subsets.items()}
+        ok = (
+            contrasts["development"]["ci95_game"][1] < 0
+            and contrasts["test"]["ci95_game"][1] < 0
+            and contrasts["development_days_0_14"]["ci95_game"][0] <= 0
+        )
+        passed &= ok
+        out[config] = {"picks": pick, "candidate_minus_base": contrasts, "beats_base": ok}
+    return {"configs": out, "promote": passed}
+
+
+# --- Outputs ----------------------------------------------------------------------------------
 
 
 def _end_ordinal(rows: Rows, season: int) -> int:
     return int(rows.day[rows.season == season].max()) + 1
 
 
-def _monthly_cutoffs(rows: Rows, season: int) -> list[int]:
-    days = np.unique(rows.day[rows.season == season])
-    first, last = date.fromordinal(int(days[0])), date.fromordinal(int(days[-1]))
-    out = []
-    month = date(first.year, first.month, 1)
-    while month <= last:
-        month = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
-        if date.fromordinal(int(days[0])) + timedelta(days=14) < month < min(last, DEV_END):
-            out.append(month.toordinal())
-    return out
-
-
-class AsofPriors:
-    """Each player's box prior at a cutoff: his latest as-of row of the season dated on or
-    before the cutoff (as-of rows are pre-game priors, so a game-day row may be used), else
-    his descriptive prior from his latest earlier season, else 0."""
-
-    def __init__(self, priors: PriorTable, design: Design, config: str) -> None:
-        a = priors.asof
-        epoch = date(1970, 1, 1).toordinal()
-        self.season = a["season_start_year"].astype(np.int64)
-        self.day = a["game_date"].astype("datetime64[D]").astype(np.int64) + epoch
-        pos = {int(p): i for i, p in enumerate(design.player_ids)}
-        self.pos = np.array([pos.get(int(p), -1) for p in a["player_id"]], dtype=np.int64)
-        self.off = a[f"{config}_ii_off"]
-        self.dfn = a[f"{config}_ii_def"]
-        self.priors = priors
-        self.design = design
-        self.config = config
-        self._base: dict[int, tuple[FloatArray, FloatArray]] = {}
-
-    def base(self, season: int) -> tuple[FloatArray, FloatArray]:
-        if season not in self._base:
-            self._base[season] = prior_vectors(
-                self.design, self.priors.latest_descriptive(season, self.config)
-            )
-        return self._base[season]
-
-    def at(self, cutoff: int, season: int) -> tuple[FloatArray, FloatArray]:
-        off, dfn = (v.copy() for v in self.base(season))
-        rows = np.flatnonzero((self.season == season) & (self.day <= cutoff) & (self.pos >= 0))
-        if rows.size:
-            # Rows are in date order: keep each player's last one.
-            _, first = np.unique(self.pos[rows][::-1], return_index=True)
-            last = rows[::-1][first]
-            off[self.pos[last]] = self.off[last]
-            dfn[self.pos[last]] = self.dfn[last]
-        return off, dfn
-
-
-def forecast_sets(rows: Rows, seasons: Sequence[int]) -> list[tuple[int, int, IntArray]]:
-    """(season, cutoff, held-out rows): the season's rows in the 30 days from each monthly
-    cutoff, all before ``DEV_END``. Whole dates, hence whole games, are held out."""
-    out = []
-    end = DEV_END.toordinal()
-    for season in seasons:
-        for cutoff in _monthly_cutoffs(rows, season):
-            hold = np.flatnonzero(
-                (rows.season == season)
-                & (rows.day >= cutoff)
-                & (rows.day < min(cutoff + FORECAST_DAYS, end))
-            ).astype(np.int64)
-            if hold.size:
-                out.append((season, cutoff, hold))
-    return out
-
-
-def select_lambda(
-    rows: Rows, priors: PriorTable, config: str, seasons: Sequence[int]
-) -> dict[str, Any]:
-    """λ per target by forward-chaining forecasts: fit on rows before each monthly cutoff with
-    pre-game as-of priors, score the target's as-of points over the next 30 days."""
-    design = rows.design
-    tracker = AsofPriors(priors, design, config)
-    sse = {t: {lam: 0.0 for lam in LAMBDAS} for t in TARGETS}
-    count = 0
-    for season, cutoff, hold in forecast_sets(rows, seasons):
-        po, pd = tracker.at(cutoff, season)
-        if config == "classic":
-            index = season_window(rows, season, cutoff)
-            weights = np.ones(index.size)
-        else:
-            index, weights = decay(rows, cutoff, PROVISIONAL_HALF_LIFE)
-        if index.size == 0:
-            continue
-        count += hold.size
-        for target in TARGETS:
-            key = f"{target}:asof"
-            for lam in LAMBDAS:
-                fit = fit_window(rows, index, weights, key, po, pd, lam)
-                pred = predict_rows(rows, hold, fit.offense, fit.defense, fit.intercept)
-                sse[target][lam] += float(((rows.y[key][hold] - pred) ** 2).sum())
-    out: dict[str, Any] = {"possessions": count, "seasons": list(seasons)}
-    for target, by_lam in sse.items():
-        out[target] = {
-            "mse": {f"{lam:g}": round(v / count, 3) for lam, v in by_lam.items()},
-            "lambda": min(LAMBDAS, key=lambda lam: by_lam[lam]),
-        }
-    return out
-
-
-def select_half_life(
-    rows: Rows, priors: PriorTable, lambdas: Mapping[str, float]
-) -> dict[str, Any]:
-    """Forecast held-out possessions (model points) 30 days after monthly cutoffs."""
-    design = rows.design
-    asof = AsofPriors(priors, design, "2026")
-    off_t, def_t = VARIANTS["A"]
-    sse = {h: 0.0 for h in HALF_LIVES}
-    prior_sse, count = 0.0, 0
-    for season, cutoff, hold in forecast_sets(rows, HALF_LIFE_SEASONS):
-        po, pd = asof.at(cutoff, season)
-        truth = rows.y["none:asof"][hold]
-        for h in HALF_LIVES:
-            index, weights = decay(rows, cutoff, h)
-            fo = fit_window(rows, index, weights, f"{off_t}:asof", po, pd, lambdas[off_t])
-            fd = fit_window(rows, index, weights, f"{def_t}:asof", po, pd, lambdas[def_t])
-            o, d = centered(fo.offense, fo.off_weight), centered(fd.defense, fd.def_weight)
-            level = float(np.average(rows.y["none:asof"][index], weights=weights))
-            sse[h] += float(((truth - predict_rows(rows, hold, o, d, level)) ** 2).sum())
-        index, weights = decay(rows, cutoff, HALF_LIVES[0])
-        level = float(np.average(rows.y["none:asof"][index], weights=weights))
-        prior_sse += float(((truth - predict_rows(rows, hold, po, pd, level)) ** 2).sum())
-        count += hold.size
-    mse = {f"{h:g}": round(v / count, 4) for h, v in sse.items()}
-    best = min(HALF_LIVES, key=lambda h: sse[h])
-    return {
-        "mse": mse,
-        "prior_only_mse": round(prior_sse / count, 4),
-        "possessions": count,
-        "half_life_days": best,
-    }
-
-
-# --- Outputs ----------------------------------------------------------------------------------
-
-
 def descriptive(
-    rows: Rows,
-    priors: PriorTable,
-    lambdas: Mapping[str, Mapping[str, float]],
-    half_life: float,
+    rows: Rows, priors: BoxPriors, alphas: Mapping[str, float], half_life: float = HALF_LIFE
 ) -> dict[str, list[Any]]:
+    """Season-long ratings for every variant, with the selected fixed α."""
     design = rows.design
+    m = design.size
     out: dict[str, list[Any]] = {k: [] for k in ("season_start_year", "player_id")}
     ids = np.asarray(design.player_ids, dtype=np.int64)
+    targets = [f"{t}:season" for t in TARGETS]
     for season in sorted({int(s) for s in rows.season}):
         fits: dict[str, Any] = {}
-        weight: dict[str, FloatArray] = {}
+        own = season_window(rows, season)
+        counts = np.asarray(design.on_court[own].sum(axis=0), dtype=np.float64).ravel()
+        w_off, w_def = counts[:m], counts[m:]
         for config in CONFIGS:
+            off_col, def_col = prior_columns(config)
             if config == "classic":
-                index = season_window(rows, season)
-                weights = np.ones(index.size)
-                table = priors.descriptive(season, config)
+                index, weights = own, np.ones(own.size)
+                po, pd = (
+                    priors.descriptive(season, off_col)[0],
+                    priors.descriptive(season, def_col)[0],
+                )
             else:
                 index, weights = decay(rows, _end_ordinal(rows, season), half_life)
-                table = priors.latest_descriptive(season, config)
-                table.update(priors.descriptive(season, config))
-            po, pd = prior_vectors(design, table)
-            cache: dict[str, WindowFit] = {}
-            for target in TARGETS:
-                cache[target] = fit_window(
-                    rows, index, weights, f"{target}:season", po, pd, lambdas[config][target]
-                )
-            own = season_window(rows, season)
-            counts = np.asarray(design.on_court[own].sum(axis=0), dtype=np.float64).ravel()
-            weight["off"], weight["def"] = counts[: design.size], counts[design.size :]
+                po = priors.latest_descriptive(season + 1, off_col)[0]
+                pd = priors.latest_descriptive(season + 1, def_col)[0]
+            normal = Normal(rows, index, weights)
+            cache = fit_targets(rows, normal, targets, po, pd, alphas[config])
             for var, (ot, dt) in VARIANTS.items():
                 # Spec §3.5: mean 0 per side over the season's own possessions.
-                o = centered(cache[ot].offense, weight["off"])
-                d = centered(cache[dt].defense, weight["def"])
+                o = centered(cache[f"{ot}:season"].offense, w_off)
+                d = centered(cache[f"{dt}:season"].defense, w_def)
                 fits[f"{config}_{var}"] = (o, d)
             fits[f"{config}_prior"] = (po, pd)
-        played = (weight["off"] + weight["def"]) > 0
+        played = (w_off + w_def) > 0
         out["season_start_year"].extend([season] * int(played.sum()))
         out["player_id"].extend(ids[played].tolist())
-        for side in ("off", "def"):
-            out.setdefault(f"poss_{side}", []).extend(weight[side][played].tolist())
+        out.setdefault("poss_off", []).extend(w_off[played].tolist())
+        out.setdefault("poss_def", []).extend(w_def[played].tolist())
         for name, (o, d) in fits.items():
             out.setdefault(f"{name}_off", []).extend(o[played].tolist())
             out.setdefault(f"{name}_def", []).extend(d[played].tolist())
@@ -499,20 +862,52 @@ def descriptive(
     return out
 
 
+def asof_ratings(
+    rows: Rows,
+    priors: BoxPriors,
+    config: str,
+    cutoff: int,
+    season: int,
+    alpha: float,
+    level_kind: str,
+    variants: Sequence[str] = ASOF_VARIANTS,
+    normal: Normal | None = None,
+) -> dict[str, Any]:
+    """A configuration's as-of ratings at ``cutoff`` (rows strictly before it): per variant,
+    centered (offense, defense), plus the prior (raw and centered), exposure and level."""
+    m = rows.design.size
+    po, pd = asof_prior(priors, config, cutoff, season)
+    if normal is None:
+        index, weights = window(rows, WINDOW_OF[config], cutoff, season)
+        normal = Normal(rows, index, weights)
+    off_w, def_w = normal.exposure[:m], normal.exposure[m:]
+    targets = sorted({f"{t}:asof" for v in variants for t in VARIANTS[v]})
+    fits = fit_targets(rows, normal, targets, po, pd, alpha)
+    out: dict[str, Any] = {
+        "prior": (po, pd),
+        "prior_centered": (centered(po, off_w), centered(pd, def_w)),
+        "exposure": off_w + def_w,
+        "level": level(rows, level_kind, normal.index, normal.weights, cutoff),
+    }
+    for v in variants:
+        ot, dt = VARIANTS[v]
+        out[v] = (
+            centered(fits[f"{ot}:asof"].offense, off_w),
+            centered(fits[f"{dt}:asof"].defense, def_w),
+        )
+    return out
+
+
 def asof_season(
     rows: Rows,
-    priors: PriorTable,
+    priors: BoxPriors,
     season: int,
-    lambdas: Mapping[str, Mapping[str, float]],
-    half_life: float,
+    alphas: Mapping[str, float],
+    levels: Mapping[str, str],
 ) -> dict[str, list[Any]]:
     """One row per player-game: ratings fit on rows strictly before the game date."""
-    design = rows.design
-    trackers = {config: AsofPriors(priors, design, config) for config in CONFIGS}
-    a = priors.asof
-    games = np.flatnonzero(a["season_start_year"] == season)
-    gday = trackers["classic"].day[games]
-    gpos = trackers["classic"].pos[games]
+    games = np.flatnonzero(priors.season == season)
+    gday, gpos = priors.day[games], priors.pos[games]
     # Box-score players with no model rows (no on-court possession) have no rating.
     keep = gpos >= 0
     games, gday, gpos = games[keep], gday[keep], gpos[keep]
@@ -520,37 +915,22 @@ def asof_season(
     for cutoff in np.unique(gday).tolist():
         today = games[gday == cutoff]
         out.setdefault("season_start_year", []).extend([season] * today.size)
-        out.setdefault("player_id", []).extend(a["player_id"][today].astype(np.int64).tolist())
-        out.setdefault("game_id", []).extend(a["game_id"][today].astype(str).tolist())
+        out.setdefault("player_id", []).extend(priors.player_id[today].tolist())
+        out.setdefault("game_id", []).extend(priors.game_id[today].tolist())
         out.setdefault("game_date", []).extend([date.fromordinal(cutoff)] * today.size)
         here = gpos[gday == cutoff]
         for config in CONFIGS:
-            po, pd = trackers[config].at(cutoff, season)
-            if config == "classic":
-                index = season_window(rows, season, cutoff)
-                weights = np.ones(index.size)
-            else:
-                index, weights = decay(rows, cutoff, half_life)
-            cache: dict[str, WindowFit] = {}
+            r = asof_ratings(rows, priors, config, cutoff, season, alphas[config], levels[config])
+            for name, (o, d) in (("prior", r["prior"]), ("prior_centered", r["prior_centered"])):
+                out.setdefault(f"{config}_{name}_off", []).extend(o[here].tolist())
+                out.setdefault(f"{config}_{name}_def", []).extend(d[here].tolist())
             for var in ASOF_VARIANTS:
-                for target in VARIANTS[var]:
-                    if target not in cache:
-                        cache[target] = fit_window(
-                            rows, index, weights, f"{target}:asof", po, pd, lambdas[config][target]
-                        )
-            out.setdefault(f"{config}_prior_off", []).extend(po[here].tolist())
-            out.setdefault(f"{config}_prior_def", []).extend(pd[here].tolist())
-            for var in ASOF_VARIANTS:
-                ot, dt = VARIANTS[var]
-                o = centered(cache[ot].offense, cache[ot].off_weight)[here]
-                d = centered(cache[dt].defense, cache[dt].def_weight)[here]
-                out.setdefault(f"{config}_{var}_off", []).extend(o.tolist())
-                out.setdefault(f"{config}_{var}_def", []).extend(d.tolist())
-                out.setdefault(f"{config}_{var}_total", []).extend((o + d).tolist())
-            weight = cache["none"].off_weight + cache["none"].def_weight
-            out.setdefault(f"{config}_window_poss", []).extend(weight[here].tolist())
-            mean = cache["none"].league_mean
-            out.setdefault(f"{config}_league_mean", []).extend([mean] * today.size)
+                o, d = r[var]
+                out.setdefault(f"{config}_{var}_off", []).extend(o[here].tolist())
+                out.setdefault(f"{config}_{var}_def", []).extend(d[here].tolist())
+                out.setdefault(f"{config}_{var}_total", []).extend((o + d)[here].tolist())
+            out.setdefault(f"{config}_window_poss", []).extend(r["exposure"][here].tolist())
+            out.setdefault(f"{config}_level", []).extend([r["level"]] * today.size)
     return out
 
 
@@ -568,6 +948,14 @@ def _arrays(cols: Mapping[str, list[Any]]) -> dict[str, NDArray[Any]]:
     return out
 
 
+def load_priors(
+    data_root: Path, design: Design, digests: dict[str, str], columns: Sequence[str] | None = None
+) -> BoxPriors:
+    build = box_build(data_root, BOX_BUILD, BOX_MANIFEST_SHA256, digests)
+    cols = columns or [c for config in CONFIGS for c in prior_columns(config)]
+    return BoxPriors(build, design, cols)
+
+
 def run(data_root: Path, out: Path) -> dict[str, Any]:
     staging = out.with_name(out.name + ".partial")
     if out.exists():
@@ -579,40 +967,29 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
         raise RuntimeError(f"{staging} was started by different code; remove it to rebuild")
     stamp.write_text(code)
     digests: dict[str, str] = {}
-    rows = load_rows(data_root, digests)
-    priors = PriorTable(data_root, digests)
+    keyed = load_rows(data_root, digests)
+    rows = keyed.rows
+    priors = load_priors(data_root, rows.design, digests)
     seasons = sorted({int(s) for s in rows.season})
-    dev = [s for s in seasons if date(s + 1, 7, 1) <= DEV_END]
     selection_path = staging / "selection.json"
     if selection_path.exists():
         selection = json.loads(selection_path.read_text())
     else:
-        # Classic: every development season with as-of priors (2004-05 has none).
-        classic = select_lambda(rows, priors, "classic", dev[1:])
-        modern = select_lambda(rows, priors, "2026", HALF_LIFE_SEASONS)
-        lambdas = {
-            "classic": {t: classic[t]["lambda"] for t in TARGETS},
-            "2026": {t: modern[t]["lambda"] for t in TARGETS},
-        }
-        half = select_half_life(rows, priors, lambdas["2026"])
-        selection = {
-            "lambda_classic": classic,
-            "lambda_2026": modern,
-            "lambdas": lambdas,
-            "half_life": half,
-        }
+        started = time.perf_counter()
+        selection = select(keyed, priors)
+        selection["runtime_seconds"] = round(time.perf_counter() - started, 1)
         scratch_json = selection_path.with_suffix(".tmp")
         scratch_json.write_text(json.dumps(selection, indent=2, sort_keys=True) + "\n")
         scratch_json.rename(selection_path)
-    lambdas = selection["lambdas"]
-    half_life = float(selection["half_life"]["half_life_days"])
+    alphas = {c: float(selection["configs"][c]["alpha"]) for c in CONFIGS}
+    levels = {c: str(selection["configs"][c]["level"]) for c in CONFIGS}
     db = duckdb.connect()
     desc_path = staging / "descriptive.parquet"
     if not desc_path.exists():
         scratch = desc_path.with_suffix(".tmp")
         roles._write_parquet(
             db,
-            _arrays(descriptive(rows, priors, lambdas, half_life)),
+            _arrays(descriptive(rows, priors, alphas)),
             scratch,
             "season_start_year, player_id",
             staging,
@@ -624,7 +1001,8 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
             continue
         path = staging / f"asof-{roles._label(season)}.parquet"
         if not path.exists():
-            cols = asof_season(rows, priors, season, lambdas, half_life)
+            started = time.perf_counter()
+            cols = asof_season(rows, priors, season, alphas, levels)
             scratch = path.with_suffix(".tmp")
             roles._write_parquet(
                 db,
@@ -634,18 +1012,23 @@ def run(data_root: Path, out: Path) -> dict[str, Any]:
                 staging,
             )
             scratch.rename(path)
+            print(f"as-of {season}: {time.perf_counter() - started:.0f}s", flush=True)
         asof_paths.append(path)
     manifest = {
         "contract": CONTRACT,
         "code_sha256": code,
         "constants": {
-            "lambdas_grid": list(LAMBDAS),
-            "half_lives_grid": list(HALF_LIVES),
-            "provisional_half_life": PROVISIONAL_HALF_LIFE,
+            "fixed_alphas_grid": list(FIXED_ALPHAS),
+            "levels_grid": list(LEVELS),
+            "half_life": HALF_LIFE,
+            "fallback_half_life": FALLBACK_HALF_LIFE,
+            "v1_lambda": V1_LAMBDA,
             "window_days": WINDOW_DAYS,
             "dev_end": DEV_END.isoformat(),
-            "forecast_days": FORECAST_DAYS,
-            "half_life_seasons": list(HALF_LIFE_SEASONS),
+            "early_days": list(EARLY_DAYS),
+            "step_days": STEP_DAYS,
+            "select_seasons": {k: list(v) for k, v in SELECT.items()},
+            "test_seasons": list(TEST),
             "variants": {k: list(v) for k, v in VARIANTS.items()},
             "asof_variants": list(ASOF_VARIANTS),
             "replacement": REPLACEMENT,
@@ -690,7 +1073,7 @@ def summarize(build: Path) -> dict[str, Any]:
                   sqrt(sum(poss_def * "{config}_A_def"^2) / sum(poss_def)),
                   corr("{config}_A_total", "{config}_prior_total"),
                   corr("{config}_A_total", "{config}_N_total"),
-                  corr("{config}_A_off", "{config}_B_off"),
+                  corr("{config}_A_total", "{config}_A_v1_total"),
                   avg(abs("{config}_A_total" - "{config}_prior_total"))
                 FROM {desc} WHERE season_start_year = {season} AND poss_off + poss_def >= 2000
                 """
@@ -702,7 +1085,7 @@ def summarize(build: Path) -> dict[str, Any]:
                 "rms_def": _round(row[2], 3),
                 "r_final_prior": _round(row[3], 4),
                 "r_A_N": _round(row[4], 4),
-                "r_A_B_off": _round(row[5], 4),
+                "r_A_A_v1": _round(row[5], 4),
                 "mean_abs_final_minus_prior": _round(row[6], 3),
             }
         r = db.execute(
@@ -751,10 +1134,35 @@ def summarize(build: Path) -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-root", type=Path, default=Path("data"))
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--summary", type=Path)
     parser.add_argument("--summary-only", action="store_true")
+    parser.add_argument(
+        "--compare-prior",
+        nargs=2,
+        metavar=("BUILD", "MANIFEST_SHA256"),
+        help="#392's box-prior check: a candidate build against the pinned prior; writes --summary",
+    )
     args = parser.parse_args()
+    if args.compare_prior:
+        if args.summary is None:
+            parser.error("--compare-prior needs --summary")
+        digests: dict[str, str] = {}
+        keyed = load_rows(args.data_root, digests)
+        base = load_priors(args.data_root, keyed.rows.design, digests)
+        build, sha = Path(args.compare_prior[0]), args.compare_prior[1]
+        cols = [c for config in CONFIGS for c in prior_columns(config)]
+        candidate = BoxPriors(
+            box_build(args.data_root, build, sha, digests), keyed.rows.design, cols
+        )
+        started = time.perf_counter()
+        result = compare_priors(keyed, base, candidate)
+        result["inputs_sha256"] = dict(sorted(digests.items()))
+        result["runtime_seconds"] = round(time.perf_counter() - started, 1)
+        args.summary.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+        return
+    if args.out is None:
+        parser.error("--out is required")
     if not args.summary_only:
         run(args.data_root, args.out)
     if args.summary:
