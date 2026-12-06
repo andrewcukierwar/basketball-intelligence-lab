@@ -11,7 +11,7 @@ The code is `bil.models.lebron.validation` at the frozen commit. The results are
 - Gold 2023–25 was previously inspected, and Silver 2025–26 is development-exposed (ADR-0051).
 - v2's changes were proposed after v1's 2023–26 results had been seen (#318, #381, #382).
 - `lebron-classic` also inherits external constants (boxPIPM, S7 X) fit on overlapping seasons.
-- The `lebron-rapm-v3` build wrote 2023+ as-of rows, and `lebron-rapm.md` committed their descriptive summaries before the freeze (as v1 did). No outcome was scored on them before the freeze.
+- The `lebron-rapm-v3` build wrote 2023+ as-of rows, and `lebron-rapm-v3.json` (commit `c2e06df`) recorded their descriptive summaries before the freeze, as v1 did. No outcome was scored on them before the freeze.
 
 No LEBRON value or EPM output was read or fit before the freeze.
 
