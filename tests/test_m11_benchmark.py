@@ -1,0 +1,139 @@
+from dataclasses import replace
+from datetime import date
+
+import numpy as np
+import pytest
+
+from bil.evaluation.m11 import (
+    ContextHead,
+    align,
+    daily_head,
+    game_raw,
+    possession_ratings,
+    possession_scores,
+)
+from bil.evaluation.m11_ratings import DailyRatings, RatingSnapshot
+from bil.models.rapm.multiseason import CONTEXT_COLUMNS, Rows, pre_possession_features
+from bil.models.team_outcomes import BoxIndex, Game
+
+DAY = date(2023, 10, 25)
+
+
+def snapshots() -> tuple[RatingSnapshot, DailyRatings]:
+    rating = RatingSnapshot(
+        "example",
+        "frozen",
+        DAY,
+        2023,
+        np.arange(1, 11),
+        np.arange(10, dtype=float),
+        np.arange(10, dtype=float) / 2,
+        native_level=111.0,
+        native_gamma=np.zeros(len(CONTEXT_COLUMNS)),
+    )
+    return rating, DailyRatings("example", "frozen", {(2023, DAY): rating})
+
+
+def rows() -> Rows:
+    day = DAY.toordinal()
+    return Rows(
+        season=np.array([2023, 2023]),
+        playoff=np.array([False, False]),
+        day=np.array([day, day]),
+        game=np.array([0, 0]),
+        game_ids=("game",),
+        team_game=np.array([0, 1]),
+        possession_seq=np.array([1, 2]),
+        period=np.array([1, 1]),
+        y=np.array([200.0, 0.0]),
+        offense=np.array([[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]]),
+        defense=np.array([[6, 7, 8, 9, 10], [1, 2, 3, 4, 11]]),
+        context=pre_possession_features(
+            {
+                "period": np.array([1, 1]),
+                "offense_home": np.array([True, False]),
+                "home_before": np.array([0, 2]),
+                "away_before": np.array([0, 0]),
+                "elapsed_before_ms": np.array([0, 718_000]),
+                "neutral": np.array([False, False]),
+                "neutral_unknown": np.array([False, False]),
+            }
+        ),
+        no_livedata=np.array([False, False]),
+    )
+
+
+def test_context_is_shared_and_independent_of_actual_outcome() -> None:
+    rating, adapter = snapshots()
+    data = rows()
+    idx = np.array([0, 1])
+    gamma = np.zeros(len(CONTEXT_COLUMNS))
+    gamma[CONTEXT_COLUMNS.index("offense_home")] = 2
+    gamma[CONTEXT_COLUMNS.index("end_of_period")] = -32
+    head = ContextHead(111, gamma, date(2023, 4, 9))
+    np.testing.assert_allclose(head.offset(data, idx), [2, -34])
+    scored = possession_ratings(data, idx, adapter)
+    altered = replace(rating, native_gamma=gamma * 4)
+    other = replace(adapter, days={(2023, DAY): altered})
+    changed_y = replace(data, y=np.array([0.0, 400.0]))
+    both = possession_ratings(changed_y, idx, other)
+    np.testing.assert_array_equal(scored.signal, both.signal)
+    np.testing.assert_allclose(head.offset(changed_y, idx), head.offset(data, idx))
+    assert scored.native is not None and both.native is not None
+    np.testing.assert_allclose(both.native - scored.native, [8, -136])
+    assert scored.fallback_offense.tolist() == [0, 0]
+    assert scored.fallback_defense.tolist() == [0, 1]
+    with pytest.raises(ValueError, match="overlapping"):
+        replace(head, fit_through=DAY).offset(data, idx)
+
+
+def test_projected_rotation_ignores_same_day_actual_minutes_and_future_rating() -> None:
+    rating, adapter = snapshots()
+    game = Game("game", 2023, DAY, False, "home", "away", ("home", "away"), 5)
+    prior = date(2023, 10, 24)
+    history = BoxIndex(
+        team_games={
+            (2023, "home"): [(prior, "earlier"), (DAY, "game")],
+            (2023, "away"): [(prior, "earlier"), (DAY, "game")],
+        },
+        minutes={
+            ("earlier", "home"): {1: 10},
+            ("earlier", "away"): {2: 10},
+            ("game", "home"): {1: 12},
+            ("game", "away"): {2: 14},
+        },
+        player_days={1: [prior, DAY], 2: [prior, DAY], 3: [DAY]},
+        player_teams={1: ["home", "home"], 2: ["away", "away"], 3: ["home"]},
+    )
+    before, _ = game_raw([game], history, adapter, 100, view="projected")
+    actual, _ = game_raw([game], history, adapter, 100, view="actual")
+    history.minutes["game", "home"] = {3: 48}
+    future = date(2023, 10, 26)
+    future_rating = replace(rating, as_of_date=future, o_impact=rating.o_impact + 100)
+    plus_future = replace(adapter, days={**adapter.days, (2023, future): future_rating})
+    after, _ = game_raw([game], history, plus_future, 100, view="projected")
+    changed, _ = game_raw([game], history, plus_future, 100, view="actual")
+    np.testing.assert_array_equal(before, after)
+    assert changed[0] != actual[0]
+    with pytest.raises(ValueError, match="clock mismatch"):
+        game_raw(
+            [game],
+            history,
+            replace(adapter, days={(2023, DAY): future_rating}),
+            100,
+            view="projected",
+        )
+    with pytest.raises(ValueError, match="before the cutoff"):
+        daily_head([game, game, game], np.zeros(3))
+
+
+def test_identical_unique_keys_and_paired_bootstrap() -> None:
+    np.testing.assert_array_equal(align([("a", 1), ("b", 2)], [("b", 2), ("a", 1)]), [1, 0])
+    with pytest.raises(ValueError, match="keys differ"):
+        align(["a"], ["b"])
+    with pytest.raises(ValueError, match="Duplicate"):
+        align(["a", "a"], ["a", "a"])
+    y = np.array([100.0, 0.0, 200.0])
+    result = possession_scores(y, np.array([1, 1, 2]), {"a": y, "b": y + 2}, ("a",))
+    assert result["mse"] == {"a": 0, "b": 4}
+    assert result["paired"]["b_minus_a"] == {"delta": 4, "ci95_game": [4, 4]}

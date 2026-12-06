@@ -1,0 +1,30 @@
+{
+  "columns": [
+    "offense_home",
+    "margin_clipped",
+    "period_2",
+    "period_3",
+    "period_4",
+    "overtime",
+    "end_of_period",
+    "final_two_minutes"
+  ],
+  "fit_before": "2023-07-01",
+  "fit_through": "2023-04-09",
+  "gamma": [
+    1.2524537725822842,
+    -0.14474386680859952,
+    -0.8835505783964562,
+    0.7629402707713364,
+    -0.9573771598401553,
+    -2.5517604583960884,
+    -29.960645097180688,
+    -2.5560004507658745
+  ],
+  "level": 111.19767066919445,
+  "regular_possessions": 418731,
+  "row_manifests": {
+    "2021": "58fed85cce0822865e7b3bf369e55b5ba5a280f6a1347d19832381df383cc298",
+    "2022": "2affb62a8d875963f05e5eb39e2e36d8e8fbab4df43840f1dc0062deb581a1ac"
+  }
+}
