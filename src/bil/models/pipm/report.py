@@ -1,0 +1,124 @@
+"""Summarize a frozen #332 PIPM validation run into a committed machine-readable record.
+
+Reads `native/native.json` and `shared/benchmark.json` and `shared/manifest.json` written by
+`bil.models.pipm.validation` (`score` then `shared`). It adds no scoring of its own.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+from bil.data.pilot_sources import sha256_file
+from bil.models.pipm.validation import ARMS, FREEZE, model_id
+
+KEY_MODELS = (
+    *(model_id(a) for a in ARMS),
+    "lebron",
+    "darko_dpm",
+    "ei_daily",
+    "openrapm",
+    "team_daily",
+    "hca",
+)
+REFERENCES = ("team_daily", "darko_dpm", "ei_daily", "hca")
+
+
+def _round(obj: Any, digits: int = 4) -> Any:
+    if isinstance(obj, float):
+        return round(obj, digits)
+    if isinstance(obj, dict):
+        return {k: _round(v, digits) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_round(v, digits) for v in obj]
+    return obj
+
+
+def _shared_cohort(cohort: dict[str, Any]) -> dict[str, Any]:
+    pipm = [model_id(a) for a in ARMS]
+    out: dict[str, Any] = {"exposure": cohort["exposure"], "possessions": {}, "games": {}}
+    for view in ("context_matched", "context_free"):
+        scored = cohort["possessions"][view]
+        out["possessions"][view] = {
+            "mse": {m: v for m, v in scored["mse"].items() if m in KEY_MODELS},
+        }
+        if view != "context_matched":
+            continue
+        out["possessions"][view]["paired"] = {
+            f"{m}_minus_{r}": scored["paired"][f"{m}_minus_{r}"]
+            for m in pipm
+            for r in REFERENCES
+            if f"{m}_minus_{r}" in scored["paired"]
+        }
+    for slot in ("projected", "actual"):
+        scored = cohort["games"][slot]
+        out["games"][slot] = {
+            "arms": {m: v for m, v in scored["arms"].items() if m in KEY_MODELS},
+            "paired": {
+                f"{m}_minus_{r}": scored["paired"][f"{m}_minus_{r}"]
+                for m in pipm
+                for r in REFERENCES
+                if f"{m}_minus_{r}" in scored["paired"]
+            },
+        }
+    return out
+
+
+def _next_season(diagnostics: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for season, block in diagnostics.items():
+        pairs = block.get("next_season_rapm", {}).get("pairs", {})
+        row = {}
+        for key, value in pairs.items():
+            a, b = key.split("__")
+            if "independent_rapm" in (a, b):
+                model = b if a == "independent_rapm" else a
+                if model in KEY_MODELS:
+                    row[model] = value["total"]["pearson"]
+        if row:
+            out[season] = row
+    return out
+
+
+def summarize(run: Path) -> Any:
+    native = json.loads((run / "native" / "native.json").read_text())
+    bench = json.loads((run / "shared" / "benchmark.json").read_text())
+    manifest = json.loads((run / "shared" / "manifest.json").read_text())
+    if native["freeze_sha256"] != sha256_file(FREEZE):
+        raise ValueError("The run was made under a different freeze record")
+    return _round(
+        {
+            "freeze_sha256": native["freeze_sha256"],
+            "git_commit": native["git_commit"],
+            "native": {
+                "results": native["results"],
+                "stability": native["stability"],
+                "coverage": native["coverage"],
+                "runtime_seconds": native["runtime_seconds"],
+                "peak_memory_mib": native["peak_memory_mib"],
+            },
+            "shared": {
+                "cohorts": {k: _shared_cohort(v) for k, v in bench["cohorts"].items()},
+                "next_season_rapm_pearson": _next_season(bench["player_diagnostics"]),
+                "runtime_seconds": manifest.get("runtime_seconds"),
+                "peak_memory_mib": manifest.get("peak_memory_mib"),
+                "outputs_sha256": manifest.get("outputs_sha256"),
+            },
+        }
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", type=Path, default=Path("data/processed/pipm-validation-v1"))
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    args.output.write_text(
+        json.dumps(summarize(args.run), indent=1, sort_keys=True, allow_nan=False) + "\n"
+    )
+
+
+if __name__ == "__main__":
+    main()
