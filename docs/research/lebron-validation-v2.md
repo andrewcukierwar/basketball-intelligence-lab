@@ -11,6 +11,7 @@ The code is `bil.models.lebron.validation` at the frozen commit. The results are
 - Gold 2023–25 was previously inspected, and Silver 2025–26 is development-exposed (ADR-0051).
 - v2's changes were proposed after v1's 2023–26 results had been seen (#318, #381, #382).
 - `lebron-classic` also inherits external constants (boxPIPM, S7 X) fit on overlapping seasons.
+- The `lebron-rapm-v3` build wrote 2023+ as-of rows, and `lebron-rapm.md` committed their descriptive summaries before the freeze (as v1 did). No outcome was scored on them before the freeze.
 
 No LEBRON value or EPM output was read or fit before the freeze.
 
@@ -93,13 +94,13 @@ v1's opening-week swings of ±11–27 points per 100 are gone: every day 1–7 m
 | Luck N (unadjusted) | **+1.60 [+0.22, +2.97]** | +0.50 [−0.76, +1.73] | +1.32 [−0.63, +3.37] | −0.22 [−2.04, +1.57] |
 | Padding (i) | +0.30 [−0.51, +1.08] | **−0.47 [−0.66, −0.26]** | +1.15 [−0.15, +2.44] | **−0.35 [−0.63, −0.05]** |
 | Padding (iii) | **+1.09 [+0.10, +2.04]** | **−0.35 [−0.63, −0.06]** | **+1.58 [+0.14, +3.09]** | −0.35 [−0.75, +0.06] |
-| Padding (iv) | **+21.17 [+16.20, +26.72]** | −0.32 [−1.52, +0.99] | **+24.99 [+18.72, +31.51]** | +1.04 [−0.70, +2.92] |
+| Padding (iv) | **+21.17 [+16.20, +26.72]** | −0.32 [−1.52, +0.99] | **+24.98 [+18.72, +31.51]** | +1.04 [−0.70, +2.92] |
 | Hard roles | **−0.61 [−1.14, −0.08]** | **−0.17 [−0.31, −0.03]** | +0.46 [−0.25, +1.21] | −0.04 [−0.23, +0.16] |
 | No re-centering | −0.19 [−0.89, +0.54] | −0.03 [−0.07, +0.01] | +0.51 [−0.09, +1.34] | +0.00 [−0.03, +0.04] |
 | BPM-style team adjustment | **+4.62 [+2.73, +6.47]** | +0.42 [−0.60, +1.38] | **+4.01 [+1.58, +6.67]** | +0.98 [−0.43, +2.44] |
 | Zero prior | **+5.86 [+3.14, +8.54]** | **+1.50 [+0.48, +2.53]** | **+11.65 [+7.72, +15.55]** | **+3.29 [+1.56, +4.98]** |
-| Other window | **−4.69 [−6.18, −3.09]** | **+3.03 [+1.60, +4.44]** | **−4.03 [−6.11, −1.92]** | **+3.81 [+1.88, +5.65]** |
-| Box prior only | **+6.63 [+4.75, +8.55]** | **+13.78 [+11.45, +16.05]** | **+6.03 [+3.43, +8.61]** | **+14.49 [+10.92, +17.93]** |
+| Other window | **−4.68 [−6.18, −3.09]** | **+3.03 [+1.60, +4.44]** | **−4.03 [−6.11, −1.92]** | **+3.81 [+1.88, +5.65]** |
+| Box prior only | **+6.63 [+4.75, +8.55]** | **+13.78 [+11.45, +16.05]** | **+6.03 [+3.43, +8.61]** | **+14.49 [+10.91, +17.92]** |
 
 The ablation pattern mostly matches v1's. `classic` still forecasts better with the 10-year decay window, and for `2026` role padding (ii) still trails (i) and (iii). That second point is #318's and #382's finding, and v2 does not change the box prior.
 
@@ -113,7 +114,7 @@ The ablation pattern mostly matches v1's. `classic` still forecasts better with 
 | 2023→24 | 0.391 / 2.805 | 0.416 / 2.749 | 0.444 / 1.790 | 0.449 / 1.857 |
 | 2024→25 | 0.418 / 2.541 | 0.441 / 2.549 | 0.469 / 1.701 | 0.473 / 1.774 |
 
-`classic` v2 correlates better in two of three pairs and has lower RMSE in two. `2026` v2 correlates about the same (+0.00 to +0.01) but has higher weighted RMSE in all three pairs (+0.07). With a fixed α, a full season's data moves season-end ratings further from the prior than v1's λ·n/2 does (#381's day-150 table), which widens their spread.
+`classic` v2 correlates better in two of three pairs and has lower RMSE in two. `2026` v2 correlates about the same (−0.005 to +0.005) but has higher weighted RMSE in all three pairs (+0.07). With a fixed α, a full season's data moves season-end ratings further from the prior than v1's λ·n/2 does (#381's day-150 table), which widens their spread.
 
 **Year-to-year stability.** Correlation of season totals for players with 2,000+ possessions in both seasons (descriptive / as-of season-end):
 
@@ -127,7 +128,7 @@ v2 `classic` is less stable from year to year (about −0.07). A full season und
 
 ## Agreement with published LEBRON (post-freeze diagnostic)
 
-[lebron-agreement-v2.json](lebron-agreement-v2.json) has the full results. This is a diagnostic only, run after the freeze; agreement is not evidence of accuracy, and nothing feeds back. The table shows pooled minute-weighted Pearson r of totals, with v1 from [lebron-agreement-v1.json](lebron-agreement-v1.json).
+[lebron-agreement-v2.json](lebron-agreement-v2.json) has the full results. This is a diagnostic only, run after the freeze; agreement is not evidence of accuracy, and nothing feeds back. The table shows pooled unweighted Pearson r of totals (the JSON `pearson` field; the key `la_rapm_vs_317` is a legacy name for the v2 LA-RAPM comparison), with v1 from [lebron-agreement-v1.json](lebron-agreement-v1.json).
 
 | Comparison | `classic` v1 | `classic` v2 | `2026` v1 | `2026` v2 |
 | --- | --- | --- | --- | --- |
