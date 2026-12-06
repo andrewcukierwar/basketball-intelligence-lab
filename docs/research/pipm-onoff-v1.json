@@ -1,0 +1,288 @@
+{
+  "asof_player_rows": 1390031,
+  "code_sha256": "39ae9c7acb3e28074bbb961b3eed68d5bcf33d3c85edfe3f2185b2dc0bab4d85",
+  "contract": "pipm-onoff-issue-330-v1",
+  "development_seasons_end": 2022,
+  "manifest_sha256": "e6ad2e4188e1b07430fb8121abde0094ea3a0c31fa4fc609ddf9cbdce3202037",
+  "min_half_possessions": 500,
+  "min_year_possessions": 1000,
+  "seasons": [
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": -0.005573,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": -0.005573,
+      "season": 2004,
+      "stints": 525
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": -0.0,
+      "mean_o_adjustment_per100": -0.028674,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": -0.028674,
+      "season": 2005,
+      "stints": 511
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": -0.008672,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": -0.008672,
+      "season": 2006,
+      "stints": 487
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": -0.0,
+      "mean_o_adjustment_per100": -0.019845,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": -0.019845,
+      "season": 2007,
+      "stints": 527
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": -0.014659,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": -0.014659,
+      "season": 2008,
+      "stints": 515
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": -0.01684,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": -0.01684,
+      "season": 2009,
+      "stints": 511
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": -0.0,
+      "mean_o_adjustment_per100": -0.001855,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": -0.001855,
+      "season": 2010,
+      "stints": 542
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": 0.001695,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": 0.001695,
+      "season": 2012,
+      "stints": 520
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": 0.008191,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": 0.008191,
+      "season": 2014,
+      "stints": 574
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": -0.0,
+      "mean_o_adjustment_per100": -0.006248,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": -0.006248,
+      "season": 2015,
+      "stints": 528
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": 0.013383,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": 0.013383,
+      "season": 2016,
+      "stints": 541
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": 0.015999,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": 0.015999,
+      "season": 2018,
+      "stints": 622
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": -0.0,
+      "mean_o_adjustment_per100": -0.019161,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": -0.019161,
+      "season": 2019,
+      "stints": 591
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": 0.024928,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": 0.024928,
+      "season": 2020,
+      "stints": 626
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": -0.002717,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": -0.002717,
+      "season": 2021,
+      "stints": 715
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": 0.020795,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": 0.020795,
+      "season": 2022,
+      "stints": 609
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": 0.012431,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": 0.012431,
+      "season": 2023,
+      "stints": 657
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": 0.0,
+      "mean_o_adjustment_per100": 0.020684,
+      "poss_weighted_d_avg": 0.0,
+      "poss_weighted_o_avg": 0.020684,
+      "season": 2024,
+      "stints": 654
+    },
+    {
+      "lineup_error": 0.0,
+      "mean_d_adjustment_per100": -0.0,
+      "mean_o_adjustment_per100": 0.014304,
+      "poss_weighted_d_avg": -0.0,
+      "poss_weighted_o_avg": 0.014304,
+      "season": 2025,
+      "stints": 661
+    }
+  ],
+  "stability": {
+    "split_half": {
+      "d_avg": {
+        "adjusted": {
+          "n": 4997,
+          "r": 0.5306
+        },
+        "raw": {
+          "n": 4997,
+          "r": 0.4691
+        }
+      },
+      "d_onoff": {
+        "adjusted": {
+          "n": 4997,
+          "r": 0.2826
+        },
+        "raw": {
+          "n": 4997,
+          "r": 0.2344
+        }
+      },
+      "net_onoff": {
+        "adjusted": {
+          "n": 4997,
+          "r": 0.3053
+        },
+        "raw": {
+          "n": 4997,
+          "r": 0.226
+        }
+      },
+      "o_avg": {
+        "adjusted": {
+          "n": 4997,
+          "r": 0.5616
+        },
+        "raw": {
+          "n": 4997,
+          "r": 0.5168
+        }
+      },
+      "o_onoff": {
+        "adjusted": {
+          "n": 4997,
+          "r": 0.4427
+        },
+        "raw": {
+          "n": 4997,
+          "r": 0.4025
+        }
+      }
+    },
+    "year_to_year": {
+      "d_avg": {
+        "adjusted": {
+          "n": 3136,
+          "r": 0.4168
+        },
+        "raw": {
+          "n": 3136,
+          "r": 0.3756
+        }
+      },
+      "d_onoff": {
+        "adjusted": {
+          "n": 3136,
+          "r": 0.2901
+        },
+        "raw": {
+          "n": 3136,
+          "r": 0.2288
+        }
+      },
+      "net_onoff": {
+        "adjusted": {
+          "n": 3136,
+          "r": 0.3636
+        },
+        "raw": {
+          "n": 3136,
+          "r": 0.3067
+        }
+      },
+      "o_avg": {
+        "adjusted": {
+          "n": 3136,
+          "r": 0.4367
+        },
+        "raw": {
+          "n": 3136,
+          "r": 0.4214
+        }
+      },
+      "o_onoff": {
+        "adjusted": {
+          "n": 3136,
+          "r": 0.4213
+        },
+        "raw": {
+          "n": 3136,
+          "r": 0.3936
+        }
+      }
+    }
+  }
+}
