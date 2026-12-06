@@ -888,3 +888,18 @@ V2 remains the event source of record.
   - `2026` next-season weighted RMSE is higher (+0.07).
   - `classic` year-to-year stability is lower (−0.07).
 - **Links:** [#392](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/392), [#381](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/381), [#382](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/382), [#384](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/384), [#376](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/376), ADR-0052
+
+## ADR-0054 — PIPM reference and use of published PIPM values
+
+- **Date:** 2026-12-06.
+- **Status:** Accepted. On 2026-12-06 the maintainer assigned M10b (#328) to Claude in parallel with Codex's M11 work. The decisions are recorded on #329 and follow the [PIPM specification](research/pipm-methodology.md).
+- **Evidence class:** Original (policy). The methodology claims carry their own labels in the specification.
+- **Decisions:**
+  - **One pipeline, two coefficient sets.** `pipm-classic` applies Goldstein's 2018 published box and second-stage coefficients, both shrinkage steps and a BPM-style team adjustment, and is the documented reference. `pipm-refit` refits both coefficient sets on BIL's independent RAPM targets (#28) with dated parents, using data before 2023-07-01 for the evaluation seasons. It is Experimental. Both are reported, and neither may be chosen or relabeled by agreement with published PIPM.
+  - **Published method inputs are not PIPM outputs.** The boxPIPM and combination coefficients, the shrinkage constants (3936 minutes; 350 minutes at −1.7; 450 minutes at −0.3), the Wins Added constants (13.98, 0.426) and S7's padding constants may be used directly.
+  - **Zero PIPM labels.** No published PIPM value enters training, selection, shrinkage, re-centering, team-adjustment choice, calibration or the choice of configuration. That covers Goldstein's spreadsheets, BBall Index tables, archived snapshots and in-text examples. Published values may be used only for an aggregate agreement diagnostic after #332 commits its freeze record. The repository holds only aggregate statistics, with attribution. Agreement is not evidence of accuracy (project plan rule 5).
+  - **No capture is authorized here.** Any capture of published PIPM (#333) needs its own route and data-rights check under ADR-0051, with raw files stored privately and unread before the freeze. #333 stays blocked until that route is approved.
+  - **Forecasting estimand.** The as-of rating regresses toward the player's prior-season PIPM instead of S5's replacement level (Original). The literal current-season-only form is a preregistered ablation.
+  - **Frozen LEBRON code is read-only.** PIPM may import `bil.models.lebron` helpers and read its artifacts but must not edit `src/bil/models/lebron/`, because `lebron-freeze-v2.json` hashes its modules and artifacts.
+- **Unchanged:** ADR-0001, ADR-0051, ADR-0052, ADR-0053, the project plan's rules 1–8 (now applied to PIPM outputs as well), zero temporal leakage, and all frozen baselines.
+- **Links:** [#328](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/328), [#329](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/329), [#332](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/332), [#333](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/333), [specification](research/pipm-methodology.md), ADR-0051, ADR-0052, ADR-0053
