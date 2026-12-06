@@ -1,0 +1,4428 @@
+{
+  "code_sha256": {
+    "bil/features/box.py": "66170e63fd0c8aafc8544280a02fb342fb0a66f0e57d0beb2be366069bea8278",
+    "bil/features/box_build.py": "4617d30b9cf0d7a44e9aa30f7eff8de5a485d4804117795994a2d3bec91b3518",
+    "bil/models/darko/aging.py": "b990df796490a44f00ce7b2a41824e77085169abf632167f383fec6979f8d982",
+    "bil/models/darko/dpm.py": "f6a899467bc050071a9c08d296e48a0b4cad33a1644fd02769b37770d2fcac9a",
+    "bil/models/darko/kalman_skills.py": "c49d53bb07eea2c2c08de49b1a8a35e97356c97a0ebc3250f560461f2b49b85b",
+    "bil/models/darko/run_skills_benchmark.py": "ebd7dd4f7e7da2cfaa2c8614aaaf57a95714d1f23021f01971508a7dc9c8a4f3",
+    "bil/models/darko/validation.py": "1c511541a40425083e650f13682fcfc94030f3ee79b76589405fdf8827f66e30",
+    "bil/models/ei_2025_silver_replay.py": "9c4b2b845461efe66ef9b76cb1d0f0740e2a75c99637e70766289e45f67f886b",
+    "bil/models/expected_impact.py": "8bca8211b41a3078f9d6741296f2168325cde195f60daa0cbcfed104cbeb7855",
+    "bil/models/expected_impact_outer.py": "897dcb567836b0dfdf42891d0b77566d78cdcdeb15fff1463657b1aacbe72397",
+    "bil/models/lebron/luck.py": "23d7f7983059854e71abd443cde56a4c8c7b33d08946db9b81e0e3122dfefb8d",
+    "bil/models/lebron/rapm.py": "c62d1d2ead6ff51f03dc106143ef00891bf7134da1c1835a2a1fc29ebda36bfb",
+    "bil/models/lebron/roles.py": "d132f3be1a154b0f3e3f6f90ce15ccf89e9ded35c4a45773e0740d15cb7b42f0",
+    "bil/models/lebron/validation.py": "868f60e8485b872e5b5c21f3674052b5cab43395198ee02c8add6f1834aca207",
+    "bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
+    "bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
+    "bil/models/rapm/reference.py": "c73f7f1996e82a3df063b7ac9ad43be5cea720a08e54b3f787551d75d59542bc",
+    "bil/models/refresh_cadence.py": "5ea0d71a8c14b02cad82b64eb910497ce57984593eaaf4434aee9797cb5cdfec",
+    "bil/models/spm.py": "42b1cfd95d70ab3e37047738fc105d1570ca5b1957db53e2eb9c6224f1a64930",
+    "bil/models/spm_build.py": "8ca32d93ecd50f4573879f1cfbcf4659d7b7a12bca706d5fe541628f4eeb64fa",
+    "bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3"
+  },
+  "darko_rerun_matches_archive": {
+    "checked": true,
+    "sha256": "b3cf2c9c3ff540d9ba0dbe3ea831dbeaf65aaed37132fdc13d856fa0c0829d65"
+  },
+  "early_season_health": {
+    "passed": true,
+    "seasons": {
+      "2023": {
+        "days_1_7_max_abs": 1.0385,
+        "days_1_7_player_games": 775,
+        "passed": true,
+        "rms": {
+          "14": {
+            "date_day": 15,
+            "players": 293,
+            "rms": 0.4877
+          },
+          "150": {
+            "date_day": 150,
+            "players": 167,
+            "rms": 1.0077
+          },
+          "3": {
+            "date_day": 3,
+            "players": 204,
+            "rms": 0.2492
+          }
+        }
+      },
+      "2024": {
+        "days_1_7_max_abs": 1.1217,
+        "days_1_7_player_games": 858,
+        "passed": true,
+        "rms": {
+          "14": {
+            "date_day": 15,
+            "players": 255,
+            "rms": 0.5389
+          },
+          "150": {
+            "date_day": 150,
+            "players": 218,
+            "rms": 1.0293
+          },
+          "3": {
+            "date_day": 3,
+            "players": 211,
+            "rms": 0.2242
+          }
+        }
+      },
+      "2025": {
+        "days_1_7_max_abs": 1.5067,
+        "days_1_7_player_games": 889,
+        "passed": true,
+        "rms": {
+          "14": {
+            "date_day": 14,
+            "players": 138,
+            "rms": 0.5418
+          },
+          "150": {
+            "date_day": 150,
+            "players": 121,
+            "rms": 1.1212
+          },
+          "3": {
+            "date_day": 3,
+            "players": 237,
+            "rms": 0.2828
+          }
+        }
+      }
+    }
+  },
+  "freeze_sha256": "cae322cbcaefa37a67f3bfaa995d1b1cb85be4af5205d8a4ccc66570397c0cc3",
+  "next_season_rapm": {
+    "2022->2023": {
+      "2026_A": {
+        "r_defense": 0.3416,
+        "r_offense": 0.4815,
+        "r_total": 0.4444,
+        "weighted_rmse_total": 1.8143
+      },
+      "2026_box_only": {
+        "r_defense": 0.2571,
+        "r_offense": 0.494,
+        "r_total": 0.3979,
+        "weighted_rmse_total": 1.5885
+      },
+      "2026_v1": {
+        "r_defense": 0.3462,
+        "r_offense": 0.4923,
+        "r_total": 0.4488,
+        "weighted_rmse_total": 1.7403
+      },
+      "2026_zero_prior": {
+        "r_defense": 0.3113,
+        "r_offense": 0.3888,
+        "r_total": 0.3885,
+        "weighted_rmse_total": 1.9634
+      },
+      "classic_A": {
+        "r_defense": 0.2547,
+        "r_offense": 0.4611,
+        "r_total": 0.4075,
+        "weighted_rmse_total": 2.6382
+      },
+      "classic_box_only": {
+        "r_defense": 0.1996,
+        "r_offense": 0.4892,
+        "r_total": 0.41,
+        "weighted_rmse_total": 2.8734
+      },
+      "classic_v1": {
+        "r_defense": 0.2357,
+        "r_offense": 0.4813,
+        "r_total": 0.4161,
+        "weighted_rmse_total": 2.7251
+      },
+      "classic_zero_prior": {
+        "r_defense": 0.2568,
+        "r_offense": 0.3785,
+        "r_total": 0.3453,
+        "weighted_rmse_total": 1.5423
+      },
+      "players": 401,
+      "unrated": 53
+    },
+    "2023->2024": {
+      "2026_A": {
+        "r_defense": 0.3989,
+        "r_offense": 0.4797,
+        "r_total": 0.4487,
+        "weighted_rmse_total": 1.8566
+      },
+      "2026_box_only": {
+        "r_defense": 0.2584,
+        "r_offense": 0.4458,
+        "r_total": 0.3217,
+        "weighted_rmse_total": 1.7004
+      },
+      "2026_v1": {
+        "r_defense": 0.3957,
+        "r_offense": 0.4822,
+        "r_total": 0.444,
+        "weighted_rmse_total": 1.79
+      },
+      "2026_zero_prior": {
+        "r_defense": 0.3954,
+        "r_offense": 0.4229,
+        "r_total": 0.4281,
+        "weighted_rmse_total": 1.9794
+      },
+      "classic_A": {
+        "r_defense": 0.3554,
+        "r_offense": 0.4455,
+        "r_total": 0.4159,
+        "weighted_rmse_total": 2.7489
+      },
+      "classic_box_only": {
+        "r_defense": 0.2483,
+        "r_offense": 0.4399,
+        "r_total": 0.3582,
+        "weighted_rmse_total": 2.9333
+      },
+      "classic_v1": {
+        "r_defense": 0.3057,
+        "r_offense": 0.4443,
+        "r_total": 0.3907,
+        "weighted_rmse_total": 2.8048
+      },
+      "classic_zero_prior": {
+        "r_defense": 0.3949,
+        "r_offense": 0.3931,
+        "r_total": 0.4314,
+        "weighted_rmse_total": 1.5078
+      },
+      "players": 417,
+      "unrated": 59
+    },
+    "2024->2025": {
+      "2026_A": {
+        "r_defense": 0.4013,
+        "r_offense": 0.475,
+        "r_total": 0.4726,
+        "weighted_rmse_total": 1.7736
+      },
+      "2026_box_only": {
+        "r_defense": 0.2866,
+        "r_offense": 0.4234,
+        "r_total": 0.3364,
+        "weighted_rmse_total": 1.6005
+      },
+      "2026_v1": {
+        "r_defense": 0.4072,
+        "r_offense": 0.4767,
+        "r_total": 0.4692,
+        "weighted_rmse_total": 1.701
+      },
+      "2026_zero_prior": {
+        "r_defense": 0.3639,
+        "r_offense": 0.4213,
+        "r_total": 0.4382,
+        "weighted_rmse_total": 1.9928
+      },
+      "classic_A": {
+        "r_defense": 0.3312,
+        "r_offense": 0.4511,
+        "r_total": 0.4411,
+        "weighted_rmse_total": 2.5491
+      },
+      "classic_box_only": {
+        "r_defense": 0.2463,
+        "r_offense": 0.4273,
+        "r_total": 0.3805,
+        "weighted_rmse_total": 2.6164
+      },
+      "classic_v1": {
+        "r_defense": 0.2999,
+        "r_offense": 0.4448,
+        "r_total": 0.4184,
+        "weighted_rmse_total": 2.5407
+      },
+      "classic_zero_prior": {
+        "r_defense": 0.3668,
+        "r_offense": 0.4001,
+        "r_total": 0.4238,
+        "weighted_rmse_total": 1.5773
+      },
+      "players": 418,
+      "unrated": 71
+    }
+  },
+  "periods": {
+    "outer_gold_2023_25": {
+      "label": "outer_gold_2023_25",
+      "possession": {
+        "ablations": {
+          "2026_box_only": {
+            "ci95_game": [
+              11.452383239274669,
+              16.048568828937945
+            ],
+            "delta": 13.781778306939723,
+            "verdict": "worse"
+          },
+          "2026_box_phat": {
+            "ci95_game": [
+              0.0057766523580342006,
+              0.18064558435574607
+            ],
+            "delta": 0.09319391055314971,
+            "verdict": "worse"
+          },
+          "2026_centering_off": {
+            "ci95_game": [
+              -0.07253689063301991,
+              0.012754470275525178
+            ],
+            "delta": -0.027401682300138737,
+            "verdict": "inconclusive"
+          },
+          "2026_luck_B": {
+            "ci95_game": [
+              -0.7856566735901412,
+              0.3718874548884999
+            ],
+            "delta": -0.18467258714098328,
+            "verdict": "inconclusive"
+          },
+          "2026_luck_C": {
+            "ci95_game": [
+              -0.06354498582715067,
+              1.2414705971197104
+            ],
+            "delta": 0.5869914526668554,
+            "verdict": "inconclusive"
+          },
+          "2026_luck_N": {
+            "ci95_game": [
+              -0.7620348165179163,
+              1.7255439260922933
+            ],
+            "delta": 0.5026920837015768,
+            "verdict": "inconclusive"
+          },
+          "2026_pad_i": {
+            "ci95_game": [
+              -0.6549826255313144,
+              -0.2612767101678287
+            ],
+            "delta": -0.46767244882719267,
+            "verdict": "better"
+          },
+          "2026_pad_iii": {
+            "ci95_game": [
+              -0.6325796258839556,
+              -0.061824183601165074
+            ],
+            "delta": -0.3470015372520972,
+            "verdict": "better"
+          },
+          "2026_pad_iv": {
+            "ci95_game": [
+              -1.5219596811987295,
+              0.986147524125884
+            ],
+            "delta": -0.31657247307699726,
+            "verdict": "inconclusive"
+          },
+          "2026_roles_hard": {
+            "ci95_game": [
+              -0.3136712642147616,
+              -0.02795824551342627
+            ],
+            "delta": -0.1726977641353678,
+            "verdict": "better"
+          },
+          "2026_scaled_penalty": {
+            "ci95_game": [
+              0.3025704060730386,
+              0.7873623072343009
+            ],
+            "delta": 0.5543465806826261,
+            "verdict": "worse"
+          },
+          "2026_team_adjust": {
+            "ci95_game": [
+              -0.600411523289086,
+              1.3833248972609646
+            ],
+            "delta": 0.42108077015926615,
+            "verdict": "inconclusive"
+          },
+          "2026_v1": {
+            "ci95_game": [
+              0.5058804359998367,
+              2.038574095371577
+            ],
+            "delta": 1.2943399604459622,
+            "verdict": "worse"
+          },
+          "2026_window_level": {
+            "ci95_game": [
+              -0.13684737486184684,
+              1.2963895075643561
+            ],
+            "delta": 0.5920825541315793,
+            "verdict": "inconclusive"
+          },
+          "2026_window_season": {
+            "ci95_game": [
+              1.6005055194001105,
+              4.443303258406903
+            ],
+            "delta": 3.0291686703294345,
+            "verdict": "worse"
+          },
+          "2026_zero_prior": {
+            "ci95_game": [
+              0.4813266956191531,
+              2.5316668826190574
+            ],
+            "delta": 1.494504067535011,
+            "verdict": "worse"
+          },
+          "classic_box_only": {
+            "ci95_game": [
+              4.748071497128186,
+              8.551176778952158
+            ],
+            "delta": 6.630540523114974,
+            "verdict": "worse"
+          },
+          "classic_box_phat": {
+            "ci95_game": [
+              -0.04771012903023708,
+              0.12945632329757
+            ],
+            "delta": 0.04194273550897032,
+            "verdict": "inconclusive"
+          },
+          "classic_centering_off": {
+            "ci95_game": [
+              -0.8894404239216919,
+              0.5349506695323131
+            ],
+            "delta": -0.1935552336805688,
+            "verdict": "inconclusive"
+          },
+          "classic_luck_B": {
+            "ci95_game": [
+              -0.712574607466676,
+              0.4601694353551632
+            ],
+            "delta": -0.11186357989378644,
+            "verdict": "inconclusive"
+          },
+          "classic_luck_C": {
+            "ci95_game": [
+              -0.2396524978636236,
+              1.1004631227476818
+            ],
+            "delta": 0.4385622026254233,
+            "verdict": "inconclusive"
+          },
+          "classic_luck_N": {
+            "ci95_game": [
+              0.21642698463567678,
+              2.970357944365354
+            ],
+            "delta": 1.5967391683521062,
+            "verdict": "worse"
+          },
+          "classic_pad_i": {
+            "ci95_game": [
+              -0.5093157385215248,
+              1.078399881005631
+            ],
+            "delta": 0.29886644640337495,
+            "verdict": "inconclusive"
+          },
+          "classic_pad_iii": {
+            "ci95_game": [
+              0.09529495049478245,
+              2.0385251620450395
+            ],
+            "delta": 1.0901757901059221,
+            "verdict": "worse"
+          },
+          "classic_pad_iv": {
+            "ci95_game": [
+              16.201969992300967,
+              26.72238241795077
+            ],
+            "delta": 21.168611932975224,
+            "verdict": "worse"
+          },
+          "classic_roles_hard": {
+            "ci95_game": [
+              -1.1358686186144358,
+              -0.08005823054737424
+            ],
+            "delta": -0.6072947719578679,
+            "verdict": "better"
+          },
+          "classic_scaled_penalty": {
+            "ci95_game": [
+              0.4457442263951502,
+              2.465488027006269
+            ],
+            "delta": 1.4987941326633967,
+            "verdict": "worse"
+          },
+          "classic_team_adjust": {
+            "ci95_game": [
+              2.7280367836603796,
+              6.470670493606928
+            ],
+            "delta": 4.622192176447363,
+            "verdict": "worse"
+          },
+          "classic_v1": {
+            "ci95_game": [
+              1.7092711581301987,
+              3.871095406511605
+            ],
+            "delta": 2.8303800903620027,
+            "verdict": "worse"
+          },
+          "classic_window_decay": {
+            "ci95_game": [
+              -6.182936526071949,
+              -3.0850646346537927
+            ],
+            "delta": -4.684980458966799,
+            "verdict": "better"
+          },
+          "classic_window_level": {
+            "ci95_game": [
+              0.9051540399506197,
+              1.962489921917185
+            ],
+            "delta": 1.4281166739123141,
+            "verdict": "worse"
+          },
+          "classic_zero_prior": {
+            "ci95_game": [
+              3.139158394015655,
+              8.536181011400444
+            ],
+            "delta": 5.864353901900542,
+            "verdict": "worse"
+          }
+        },
+        "classic_A_minus_2026_A_descriptive_not_ranked": {
+          "ci95_game": [
+            1.9961668976012517,
+            6.4216451679906115
+          ],
+          "delta": 4.302580884722102,
+          "verdict": "worse"
+        },
+        "games": 2423,
+        "mse": {
+          "2026_A": 14289.076,
+          "2026_box_only": 14302.8578,
+          "2026_box_phat": 14289.1692,
+          "2026_centering_off": 14289.0486,
+          "2026_luck_B": 14288.8914,
+          "2026_luck_C": 14289.663,
+          "2026_luck_N": 14289.5787,
+          "2026_pad_i": 14288.6084,
+          "2026_pad_iii": 14288.729,
+          "2026_pad_iv": 14288.7595,
+          "2026_roles_hard": 14288.9033,
+          "2026_scaled_penalty": 14289.6304,
+          "2026_team_adjust": 14289.4971,
+          "2026_v1": 14290.3704,
+          "2026_window_level": 14289.6681,
+          "2026_window_season": 14292.1052,
+          "2026_zero_prior": 14290.5705,
+          "classic_A": 14293.3786,
+          "classic_box_only": 14300.0092,
+          "classic_box_phat": 14293.4206,
+          "classic_centering_off": 14293.1851,
+          "classic_luck_B": 14293.2667,
+          "classic_luck_C": 14293.8172,
+          "classic_luck_N": 14294.9754,
+          "classic_pad_i": 14293.6775,
+          "classic_pad_iii": 14294.4688,
+          "classic_pad_iv": 14314.5472,
+          "classic_roles_hard": 14292.7713,
+          "classic_scaled_penalty": 14294.8774,
+          "classic_team_adjust": 14298.0008,
+          "classic_v1": 14296.209,
+          "classic_window_decay": 14288.6936,
+          "classic_window_level": 14294.8067,
+          "classic_zero_prior": 14299.243,
+          "darko_box_dpm": 14265.9149,
+          "darko_dpm_daily": 14256.1881,
+          "ei_daily": 14257.7665
+        },
+        "mse_days_0_14": {
+          "2026_A": 14201.4612,
+          "2026_box_only": 14219.9058,
+          "2026_box_phat": 14201.4813,
+          "2026_centering_off": 14201.4554,
+          "2026_luck_B": 14201.4871,
+          "2026_luck_C": 14201.8864,
+          "2026_luck_N": 14204.2615,
+          "2026_pad_i": 14200.5296,
+          "2026_pad_iii": 14201.0217,
+          "2026_pad_iv": 14203.3202,
+          "2026_roles_hard": 14201.0041,
+          "2026_scaled_penalty": 14201.8703,
+          "2026_team_adjust": 14212.2752,
+          "2026_v1": 14198.8653,
+          "2026_window_level": 14198.44,
+          "2026_window_season": 14212.5347,
+          "2026_zero_prior": 14198.7017,
+          "classic_A": 14224.2918,
+          "classic_box_only": 14229.4749,
+          "classic_box_phat": 14224.3119,
+          "classic_centering_off": 14222.3036,
+          "classic_luck_B": 14224.3945,
+          "classic_luck_C": 14224.5,
+          "classic_luck_N": 14225.7036,
+          "classic_pad_i": 14224.6358,
+          "classic_pad_iii": 14224.4724,
+          "classic_pad_iv": 14330.5545,
+          "classic_roles_hard": 14222.4669,
+          "classic_scaled_penalty": 14230.0346,
+          "classic_team_adjust": 14265.7131,
+          "classic_v1": 14235.5643,
+          "classic_window_decay": 14204.411,
+          "classic_window_level": 14231.7433,
+          "classic_zero_prior": 14217.5269
+        },
+        "possessions": 418479,
+        "possessions_days_0_14": 36367,
+        "primary_vs_comparators": {
+          "2026_A_minus_darko_box_dpm": {
+            "ci95_game": [
+              18.9227658280047,
+              27.41945255357902
+            ],
+            "delta": 23.16115277833677,
+            "verdict": "worse"
+          },
+          "2026_A_minus_darko_dpm_daily": {
+            "ci95_game": [
+              29.19462445190188,
+              36.59675844046994
+            ],
+            "delta": 32.887973466231806,
+            "verdict": "worse"
+          },
+          "2026_A_minus_ei_daily": {
+            "ci95_game": [
+              27.402605569257517,
+              35.28271157623056
+            ],
+            "delta": 31.309559988953367,
+            "verdict": "worse"
+          },
+          "2026_v1_minus_darko_box_dpm": {
+            "ci95_game": [
+              20.375599431511322,
+              28.52551566685199
+            ],
+            "delta": 24.45549273878273,
+            "verdict": "worse"
+          },
+          "2026_v1_minus_darko_dpm_daily": {
+            "ci95_game": [
+              30.513447101665523,
+              37.891213817790515
+            ],
+            "delta": 34.182313426677766,
+            "verdict": "worse"
+          },
+          "2026_v1_minus_ei_daily": {
+            "ci95_game": [
+              28.808681276039493,
+              36.63089878155439
+            ],
+            "delta": 32.603899949399334,
+            "verdict": "worse"
+          },
+          "classic_A_minus_darko_box_dpm": {
+            "ci95_game": [
+              22.58969556664889,
+              32.439954462668055
+            ],
+            "delta": 27.46373366305887,
+            "verdict": "worse"
+          },
+          "classic_A_minus_darko_dpm_daily": {
+            "ci95_game": [
+              32.80239899159116,
+              41.6230197890179
+            ],
+            "delta": 37.19055435095391,
+            "verdict": "worse"
+          },
+          "classic_A_minus_ei_daily": {
+            "ci95_game": [
+              31.028650861341088,
+              40.25426517824092
+            ],
+            "delta": 35.61214087367547,
+            "verdict": "worse"
+          },
+          "classic_v1_minus_darko_box_dpm": {
+            "ci95_game": [
+              25.510025214150456,
+              35.19429699696735
+            ],
+            "delta": 30.294113753420874,
+            "verdict": "worse"
+          },
+          "classic_v1_minus_darko_dpm_daily": {
+            "ci95_game": [
+              35.67420160889848,
+              44.42479923202701
+            ],
+            "delta": 40.02093444131591,
+            "verdict": "worse"
+          },
+          "classic_v1_minus_ei_daily": {
+            "ci95_game": [
+              33.85364514795834,
+              43.14786502597079
+            ],
+            "delta": 38.44252096403747,
+            "verdict": "worse"
+          }
+        },
+        "v2_changes": {
+          "2026_A_minus_2026_box_phat|modelrow_phat": {
+            "ci95_game": [
+              -0.18064558435574612,
+              -0.005776652358034218
+            ],
+            "delta": -0.09319391055314971,
+            "verdict": "better"
+          },
+          "2026_A_minus_2026_scaled_penalty|fixed_alpha": {
+            "ci95_game": [
+              -0.787362307234301,
+              -0.3025704060730389
+            ],
+            "delta": -0.5543465806826261,
+            "verdict": "better"
+          },
+          "2026_A_minus_2026_v1|v1": {
+            "ci95_game": [
+              -2.038574095371577,
+              -0.5058804359998367
+            ],
+            "delta": -1.2943399604459622,
+            "verdict": "better"
+          },
+          "2026_A_minus_2026_window_level|recent_level": {
+            "ci95_game": [
+              -1.2963895075643574,
+              0.1368473748618468
+            ],
+            "delta": -0.5920825541315793,
+            "verdict": "inconclusive"
+          },
+          "classic_A_minus_classic_box_phat|modelrow_phat": {
+            "ci95_game": [
+              -0.1294563232975701,
+              0.047710129030237025
+            ],
+            "delta": -0.04194273550897032,
+            "verdict": "inconclusive"
+          },
+          "classic_A_minus_classic_scaled_penalty|fixed_alpha": {
+            "ci95_game": [
+              -2.465488027006269,
+              -0.4457442263951505
+            ],
+            "delta": -1.4987941326633967,
+            "verdict": "better"
+          },
+          "classic_A_minus_classic_v1|v1": {
+            "ci95_game": [
+              -3.871095406511607,
+              -1.7092711581301991
+            ],
+            "delta": -2.8303800903620027,
+            "verdict": "better"
+          },
+          "classic_A_minus_classic_window_level|recent_level": {
+            "ci95_game": [
+              -1.962489921917185,
+              -0.90515403995062
+            ],
+            "delta": -1.4281166739123141,
+            "verdict": "better"
+          }
+        },
+        "v2_minus_v1_days_0_14": {
+          "2026": {
+            "ci95_game": [
+              1.1062,
+              4.0737
+            ],
+            "delta": 2.5959,
+            "verdict": "worse"
+          },
+          "classic": {
+            "ci95_game": [
+              -19.2875,
+              -3.1133
+            ],
+            "delta": -11.2725,
+            "verdict": "better"
+          }
+        }
+      },
+      "provenance": "gold 2023-25: previously inspected",
+      "runtime_seconds": 700.0,
+      "seasons": [
+        2023,
+        2024
+      ],
+      "team": {
+        "arms": {
+          "2026_A:ei39": {
+            "accuracy": 0.6668024439918534,
+            "brier": 0.2097485921251626,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.27335011615400134,
+                  "win_rate": 0.1951219512195122
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.3761672097351513,
+                  "win_rate": 0.2764227642276423
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.44150063228312514,
+                  "win_rate": 0.4146341463414634
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.49120080095198904,
+                  "win_rate": 0.483739837398374
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5385573394056805,
+                  "win_rate": 0.573170731707317
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5805051090789334,
+                  "win_rate": 0.5428571428571428
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6249186001165961,
+                  "win_rate": 0.636734693877551
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6713450180155142,
+                  "win_rate": 0.6693877551020408
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7256554810660195,
+                  "win_rate": 0.7714285714285715
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8134070784138479,
+                  "win_rate": 0.8775510204081632
+                }
+              ],
+              "intercept": -0.11356790571290738,
+              "slope": 1.3584381685217974
+            },
+            "games": 2455,
+            "log_loss": 0.6069786129619855,
+            "margin_mae": 10.965423158666516,
+            "margin_rmse": 14.027351834879703
+          },
+          "2026_A:own": {
+            "accuracy": 0.6659877800407332,
+            "brier": 0.20829450817558215,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.23216700698877307,
+                  "win_rate": 0.1951219512195122
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.3458175051882102,
+                  "win_rate": 0.2764227642276423
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4213745557162757,
+                  "win_rate": 0.4146341463414634
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4796635140666628,
+                  "win_rate": 0.483739837398374
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5354750769613259,
+                  "win_rate": 0.573170731707317
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5848801611610039,
+                  "win_rate": 0.5428571428571428
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6368889290715329,
+                  "win_rate": 0.636734693877551
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6906384875779497,
+                  "win_rate": 0.6693877551020408
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7521599087584503,
+                  "win_rate": 0.7714285714285715
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8461921911194898,
+                  "win_rate": 0.8775510204081632
+                }
+              ],
+              "intercept": -0.06674226989041472,
+              "slope": 1.1452722719261412
+            },
+            "games": 2455,
+            "log_loss": 0.6029109135635734,
+            "margin_mae": 10.916206089166298,
+            "margin_rmse": 13.962220996114267
+          },
+          "2026_v1:ei39": {
+            "accuracy": 0.6680244399185336,
+            "brier": 0.21050078560101218,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.28545377205858863,
+                  "win_rate": 0.1951219512195122
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.384734569704046,
+                  "win_rate": 0.2886178861788618
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4465922433215754,
+                  "win_rate": 0.4065040650406504
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4938185070496387,
+                  "win_rate": 0.483739837398374
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.538864879741556,
+                  "win_rate": 0.5487804878048781
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5798051779785589,
+                  "win_rate": 0.5714285714285714
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6221623347985227,
+                  "win_rate": 0.6244897959183674
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.666831259026583,
+                  "win_rate": 0.673469387755102
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7188199848998532,
+                  "win_rate": 0.7714285714285715
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8037207022532898,
+                  "win_rate": 0.8775510204081632
+                }
+              ],
+              "intercept": -0.1288740733492714,
+              "slope": 1.423388543781494
+            },
+            "games": 2455,
+            "log_loss": 0.6088779964332132,
+            "margin_mae": 10.994717396305672,
+            "margin_rmse": 14.066302998567117
+          },
+          "2026_v1:own": {
+            "accuracy": 0.6704684317718941,
+            "brier": 0.20852218626092725,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.2348667892771841,
+                  "win_rate": 0.1951219512195122
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.3478295634396311,
+                  "win_rate": 0.2886178861788618
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.42202623171961556,
+                  "win_rate": 0.4065040650406504
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.47960567917972174,
+                  "win_rate": 0.483739837398374
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5348477549255554,
+                  "win_rate": 0.5487804878048781
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5850142939304634,
+                  "win_rate": 0.5714285714285714
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6365604038229574,
+                  "win_rate": 0.6244897959183674
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6901901235930551,
+                  "win_rate": 0.673469387755102
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7510198184083174,
+                  "win_rate": 0.7714285714285715
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.844058244176067,
+                  "win_rate": 0.8775510204081632
+                }
+              ],
+              "intercept": -0.068373246531186,
+              "slope": 1.1521347475787334
+            },
+            "games": 2455,
+            "log_loss": 0.6034511484388766,
+            "margin_mae": 10.924607851676651,
+            "margin_rmse": 13.973926254584791
+          },
+          "classic_A:ei39": {
+            "accuracy": 0.6672097759674135,
+            "brier": 0.21076096588036444,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.23360285850045745,
+                  "win_rate": 0.18292682926829268
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.3490193072938327,
+                  "win_rate": 0.3130081300813008
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4240868245635622,
+                  "win_rate": 0.45121951219512196
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.48150365490073804,
+                  "win_rate": 0.43902439024390244
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5368400688055426,
+                  "win_rate": 0.5528455284552846
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5855793950370425,
+                  "win_rate": 0.5918367346938775
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6333959492041435,
+                  "win_rate": 0.6204081632653061
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6860838099144111,
+                  "win_rate": 0.6530612244897959
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7473468372332885,
+                  "win_rate": 0.7795918367346939
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8453678309977376,
+                  "win_rate": 0.8571428571428571
+                }
+              ],
+              "intercept": -0.05789430247121071,
+              "slope": 1.1048481821268312
+            },
+            "games": 2455,
+            "log_loss": 0.6088477506941281,
+            "margin_mae": 10.972647096786684,
+            "margin_rmse": 14.053635434822958
+          },
+          "classic_A:own": {
+            "accuracy": 0.6672097759674135,
+            "brier": 0.210897599942682,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.2405258844193616,
+                  "win_rate": 0.18292682926829268
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.3547932474968867,
+                  "win_rate": 0.3130081300813008
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.42849070017690377,
+                  "win_rate": 0.45121951219512196
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.48469895891490905,
+                  "win_rate": 0.43902439024390244
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5388021062510094,
+                  "win_rate": 0.5528455284552846
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5864353584580455,
+                  "win_rate": 0.5918367346938775
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6331824463408217,
+                  "win_rate": 0.6204081632653061
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6847504814169046,
+                  "win_rate": 0.6530612244897959
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7448649481645877,
+                  "win_rate": 0.7795918367346939
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8418020128509861,
+                  "win_rate": 0.8571428571428571
+                }
+              ],
+              "intercept": -0.07081856671090063,
+              "slope": 1.131008320926261
+            },
+            "games": 2455,
+            "log_loss": 0.6092068252602372,
+            "margin_mae": 10.976346102354508,
+            "margin_rmse": 14.056983793258135
+          },
+          "classic_v1:ei39": {
+            "accuracy": 0.670061099796334,
+            "brier": 0.21179628799443773,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.23172117877453646,
+                  "win_rate": 0.2032520325203252
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.3447716517062888,
+                  "win_rate": 0.3170731707317073
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.421829394673757,
+                  "win_rate": 0.4186991869918699
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4818178926113208,
+                  "win_rate": 0.43089430894308944
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5366758257429121,
+                  "win_rate": 0.5975609756097561
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5851757018936558,
+                  "win_rate": 0.5673469387755102
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6359404641360252,
+                  "win_rate": 0.6285714285714286
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6901261195010174,
+                  "win_rate": 0.6530612244897959
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7531186064166203,
+                  "win_rate": 0.7755102040816326
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.844093329558489,
+                  "win_rate": 0.8489795918367347
+                }
+              ],
+              "intercept": -0.05226703401166063,
+              "slope": 1.0679115104251289
+            },
+            "games": 2455,
+            "log_loss": 0.6114173622940036,
+            "margin_mae": 11.028915436480746,
+            "margin_rmse": 14.127539493186234
+          },
+          "classic_v1:own": {
+            "accuracy": 0.6733197556008147,
+            "brier": 0.2122889116647818,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.25621407030850035,
+                  "win_rate": 0.2032520325203252
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.36361110848826134,
+                  "win_rate": 0.3170731707317073
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4347851077772562,
+                  "win_rate": 0.4186991869918699
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4896705854142317,
+                  "win_rate": 0.43089430894308944
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5396999544815142,
+                  "win_rate": 0.5975609756097561
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5839306187484027,
+                  "win_rate": 0.5673469387755102
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6303578511273351,
+                  "win_rate": 0.6285714285714286
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6802371135710699,
+                  "win_rate": 0.6530612244897959
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7389281388795739,
+                  "win_rate": 0.7755102040816326
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8265559509439696,
+                  "win_rate": 0.8489795918367347
+                }
+              ],
+              "intercept": -0.08238965885402734,
+              "slope": 1.1756265994018076
+            },
+            "games": 2455,
+            "log_loss": 0.612688047975234,
+            "margin_mae": 11.03534787593755,
+            "margin_rmse": 14.140547872230133
+          },
+          "darko_dpm_daily": {
+            "accuracy": 0.6696537678207739,
+            "brier": 0.2101753298357424,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.2654278177772573,
+                  "win_rate": 0.2073170731707317
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.36901882453752327,
+                  "win_rate": 0.32113821138211385
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.43646599219554544,
+                  "win_rate": 0.3861788617886179
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.48966062469415134,
+                  "win_rate": 0.45121951219512196
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5357846459614418,
+                  "win_rate": 0.5853658536585366
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.581277813336598,
+                  "win_rate": 0.5346938775510204
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.628584142979619,
+                  "win_rate": 0.6040816326530613
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6776727100410734,
+                  "win_rate": 0.726530612244898
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7339002189611682,
+                  "win_rate": 0.7306122448979592
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8210735061418075,
+                  "win_rate": 0.8938775510204081
+                }
+              ],
+              "intercept": -0.09990563223482657,
+              "slope": 1.2817149440282019
+            },
+            "games": 2455,
+            "log_loss": 0.6074688790617645,
+            "margin_mae": 11.011494571854907,
+            "margin_rmse": 14.061027577963406
+          },
+          "ei_daily": {
+            "accuracy": 0.6696537678207739,
+            "brier": 0.21053206439483113,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.2612871376905283,
+                  "win_rate": 0.1991869918699187
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.3643996982950173,
+                  "win_rate": 0.34552845528455284
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.434145328436802,
+                  "win_rate": 0.36585365853658536
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.49109018938135157,
+                  "win_rate": 0.4634146341463415
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5367269961186133,
+                  "win_rate": 0.573170731707317
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.580404334685612,
+                  "win_rate": 0.5387755102040817
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6274713790211877,
+                  "win_rate": 0.6571428571428571
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6799099239945398,
+                  "win_rate": 0.6857142857142857
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7338327071914807,
+                  "win_rate": 0.7224489795918367
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8232125814799662,
+                  "win_rate": 0.889795918367347
+                }
+              ],
+              "intercept": -0.09073336132093685,
+              "slope": 1.2520904045122045
+            },
+            "games": 2455,
+            "log_loss": 0.6082183826358936,
+            "margin_mae": 11.018179382597129,
+            "margin_rmse": 14.090843765167623
+          },
+          "hca": {
+            "accuracy": 0.5437881873727087,
+            "brier": 0.2482798971853636,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5528455284552846
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.6056910569105691
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.532520325203252
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.508130081300813
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.516260162601626
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.6122448979591837
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.49387755102040815
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5306122448979592
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.563265306122449
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5224489795918368
+                }
+              ],
+              "intercept": 0.16702571113747774,
+              "slope": 0.03690914447305517
+            },
+            "games": 2455,
+            "log_loss": 0.6897065866885451,
+            "margin_mae": 12.505907307138244,
+            "margin_rmse": 15.734629019967082
+          },
+          "team_daily": {
+            "accuracy": 0.6545824847250509,
+            "brier": 0.21130934456235262,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 246,
+                  "mean_prob": 0.24989254140555883,
+                  "win_rate": 0.18699186991869918
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.35795700314848145,
+                  "win_rate": 0.3130081300813008
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4319487706371491,
+                  "win_rate": 0.42276422764227645
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.4908407431602699,
+                  "win_rate": 0.532520325203252
+                },
+                {
+                  "games": 246,
+                  "mean_prob": 0.5406041986147816,
+                  "win_rate": 0.516260162601626
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.5834106589048857,
+                  "win_rate": 0.5387755102040817
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6300719666749206,
+                  "win_rate": 0.6122448979591837
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.6845750389207971,
+                  "win_rate": 0.6693877551020408
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.7459842591448046,
+                  "win_rate": 0.7755102040816326
+                },
+                {
+                  "games": 245,
+                  "mean_prob": 0.8337222044002086,
+                  "win_rate": 0.8734693877551021
+                }
+              ],
+              "intercept": -0.08300350867975932,
+              "slope": 1.1646642047183007
+            },
+            "games": 2455,
+            "log_loss": 0.6096954114423072,
+            "margin_mae": 11.017273748006966,
+            "margin_rmse": 14.091313062703064
+          }
+        },
+        "contrasts": {
+          "2026_A:ei39_vs_2026_v1:ei39": {
+            "log_loss_ci95_game": [
+              -0.002610562128454727,
+              -0.0011401445790371115
+            ],
+            "log_loss_ci95_week": [
+              -0.0027324610685079353,
+              -0.0011329472330321195
+            ],
+            "log_loss_delta": -0.0018993834712276447,
+            "rmse_ci95_game": [
+              -0.05371884529553843,
+              -0.02432279105541887
+            ],
+            "rmse_ci95_week": [
+              -0.054266158996100836,
+              -0.023558410053961327
+            ],
+            "rmse_delta": -0.03895116368741469
+          },
+          "2026_A:ei39_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.00454751983981577,
+              0.003794766906949374
+            ],
+            "log_loss_ci95_week": [
+              -0.005617807083659385,
+              0.004093902344030838
+            ],
+            "log_loss_delta": -0.0004902660997789798,
+            "rmse_ci95_game": [
+              -0.1058034924697615,
+              0.04124079958524342
+            ],
+            "rmse_ci95_week": [
+              -0.11865145919717492,
+              0.04231357225598828
+            ],
+            "rmse_delta": -0.03367574308370358
+          },
+          "2026_A:ei39_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.005143276825991897,
+              0.0025552477996916537
+            ],
+            "log_loss_ci95_week": [
+              -0.005980922397489441,
+              0.003104762779618042
+            ],
+            "log_loss_delta": -0.0012397696739080422,
+            "rmse_ci95_game": [
+              -0.1339708080243248,
+              0.010584614567557856
+            ],
+            "rmse_ci95_week": [
+              -0.1430787823146024,
+              0.014171117419706955
+            ],
+            "rmse_delta": -0.06349193028792044
+          },
+          "2026_A:ei39_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.09382032378715686,
+              -0.07097031852770509
+            ],
+            "log_loss_ci95_week": [
+              -0.09299341320289445,
+              -0.07234319140265529
+            ],
+            "log_loss_delta": -0.0827279737265596,
+            "rmse_ci95_game": [
+              -1.9265112813292122,
+              -1.4922289411245475
+            ],
+            "rmse_ci95_week": [
+              -1.9216981641644761,
+              -1.4866959937072939
+            ],
+            "rmse_delta": -1.7072771850873796
+          },
+          "2026_A:ei39_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.009137426671494983,
+              0.003330600600716053
+            ],
+            "log_loss_ci95_week": [
+              -0.00948189525020201,
+              0.0041180974314051315
+            ],
+            "log_loss_delta": -0.0027167984803216916,
+            "rmse_ci95_game": [
+              -0.17184412978373048,
+              0.04484224231613802
+            ],
+            "rmse_ci95_week": [
+              -0.1886817734457648,
+              0.0548975661034104
+            ],
+            "rmse_delta": -0.063961227823361
+          },
+          "2026_A:own_vs_2026_v1:own": {
+            "log_loss_ci95_game": [
+              -0.0011456621890430009,
+              9.899172864603065e-05
+            ],
+            "log_loss_ci95_week": [
+              -0.0012391443434307536,
+              8.370267266312951e-05
+            ],
+            "log_loss_delta": -0.0005402348753031916,
+            "rmse_ci95_game": [
+              -0.023560020401699865,
+              -0.000503283675598005
+            ],
+            "rmse_ci95_week": [
+              -0.023061114549095096,
+              0.0004429568752383841
+            ],
+            "rmse_delta": -0.011705258470524171
+          },
+          "2026_A:own_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.009052790087167481,
+              0.0001695527458932019
+            ],
+            "log_loss_ci95_week": [
+              -0.01013114845489713,
+              0.00042928173335598753
+            ],
+            "log_loss_delta": -0.004557965498191097,
+            "rmse_ci95_game": [
+              -0.18519841255959024,
+              -0.008172984869202937
+            ],
+            "rmse_ci95_week": [
+              -0.19472345913658837,
+              -0.011906648583199338
+            ],
+            "rmse_delta": -0.09880658184913926
+          },
+          "2026_A:own_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.009571584946891563,
+              -0.000765269604218577
+            ],
+            "log_loss_ci95_week": [
+              -0.0102543053259714,
+              -0.0006732228557361445
+            ],
+            "log_loss_delta": -0.005307469072320159,
+            "rmse_ci95_game": [
+              -0.21100198652438365,
+              -0.042411939924327825
+            ],
+            "rmse_ci95_week": [
+              -0.22200888960011816,
+              -0.04151284548234787
+            ],
+            "rmse_delta": -0.12862276905335612
+          },
+          "2026_A:own_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.099938989672192,
+              -0.07308880779749298
+            ],
+            "log_loss_ci95_week": [
+              -0.09866305816727514,
+              -0.07491405239246804
+            ],
+            "log_loss_delta": -0.08679567312497172,
+            "rmse_ci95_game": [
+              -2.0222839567817985,
+              -1.5216801888610323
+            ],
+            "rmse_ci95_week": [
+              -2.0174382527061376,
+              -1.5235819582971024
+            ],
+            "rmse_delta": -1.7724080238528153
+          },
+          "2026_A:own_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.013584914616704863,
+              -0.000244433549534926
+            ],
+            "log_loss_ci95_week": [
+              -0.014414489583450702,
+              0.00036977977384019503
+            ],
+            "log_loss_delta": -0.006784497878733808,
+            "rmse_ci95_game": [
+              -0.2451371914284411,
+              -0.011868973948917193
+            ],
+            "rmse_ci95_week": [
+              -0.2652682527495779,
+              -0.00031565435841553294
+            ],
+            "rmse_delta": -0.12909206658879668
+          },
+          "2026_v1:ei39_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.0025335327939875196,
+              0.005582379796419052
+            ],
+            "log_loss_ci95_week": [
+              -0.0033393323971965677,
+              0.005811183412401339
+            ],
+            "log_loss_delta": 0.0014091173714486649,
+            "rmse_ci95_game": [
+              -0.06220761357582445,
+              0.0754016076444429
+            ],
+            "rmse_ci95_week": [
+              -0.07816211453883244,
+              0.07596858284539001
+            ],
+            "rmse_delta": 0.005275420603711112
+          },
+          "2026_v1:ei39_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.0033703301275856135,
+              0.004381940229728789
+            ],
+            "log_loss_ci95_week": [
+              -0.003934341206820474,
+              0.005007626037814719
+            ],
+            "log_loss_delta": 0.0006596137973196026,
+            "rmse_ci95_game": [
+              -0.09261561561999346,
+              0.045285702978550606
+            ],
+            "rmse_ci95_week": [
+              -0.10269033398146395,
+              0.04885405430072535
+            ],
+            "rmse_delta": -0.024540766600505748
+          },
+          "2026_v1:ei39_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.09141244545414574,
+              -0.0694580693850411
+            ],
+            "log_loss_ci95_week": [
+              -0.09042560593334399,
+              -0.07087900588494095
+            ],
+            "log_loss_delta": -0.08082859025533196,
+            "rmse_ci95_game": [
+              -1.8770836082670035,
+              -1.4626684983939156
+            ],
+            "rmse_ci95_week": [
+              -1.8677261317354736,
+              -1.4580562083275486
+            ],
+            "rmse_delta": -1.6683260213999649
+          },
+          "2026_v1:ei39_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.007190794664828487,
+              0.005410808773652995
+            ],
+            "log_loss_ci95_week": [
+              -0.007487854939900632,
+              0.0058987345079372444
+            ],
+            "log_loss_delta": -0.0008174150090940469,
+            "rmse_ci95_game": [
+              -0.1330529717557337,
+              0.08341401536709286
+            ],
+            "rmse_ci95_week": [
+              -0.1441342653509549,
+              0.0901663218031053
+            ],
+            "rmse_delta": -0.02501006413594631
+          },
+          "2026_v1:own_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.008333725784181598,
+              0.000690870012766578
+            ],
+            "log_loss_ci95_week": [
+              -0.009360453153156941,
+              0.0008747380485024039
+            ],
+            "log_loss_delta": -0.004017730622887905,
+            "rmse_ci95_game": [
+              -0.17064497991117053,
+              -0.002833483568193041
+            ],
+            "rmse_ci95_week": [
+              -0.17882592208186146,
+              -0.005217335126338948
+            ],
+            "rmse_delta": -0.08710132337861509
+          },
+          "2026_v1:own_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.008951866276638132,
+              -0.0004494071761457561
+            ],
+            "log_loss_ci95_week": [
+              -0.009491865676768806,
+              -0.0002675671092286279
+            ],
+            "log_loss_delta": -0.004767234197016967,
+            "rmse_ci95_game": [
+              -0.1959987696995728,
+              -0.03626395237552362
+            ],
+            "rmse_ci95_week": [
+              -0.20237439719125622,
+              -0.03527528496299267
+            ],
+            "rmse_delta": -0.11691751058283195
+          },
+          "2026_v1:own_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.09927992689386334,
+              -0.07262409137081624
+            ],
+            "log_loss_ci95_week": [
+              -0.09788013516198964,
+              -0.07463736925198872
+            ],
+            "log_loss_delta": -0.08625543824966853,
+            "rmse_ci95_game": [
+              -2.0130323920192392,
+              -1.5124787850391321
+            ],
+            "rmse_ci95_week": [
+              -2.0031407206888625,
+              -1.51419800035883
+            ],
+            "rmse_delta": -1.760702765382291
+          },
+          "2026_v1:own_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.012862633293282789,
+              0.00010104341710717836
+            ],
+            "log_loss_ci95_week": [
+              -0.01345990181494113,
+              0.0007218044961646586
+            ],
+            "log_loss_delta": -0.006244263003430617,
+            "rmse_ci95_game": [
+              -0.23166295723165903,
+              -0.001481320192551423
+            ],
+            "rmse_ci95_week": [
+              -0.2469699291236651,
+              0.006948817341174754
+            ],
+            "rmse_delta": -0.11738680811827251
+          },
+          "classic_A:ei39_vs_classic_v1:ei39": {
+            "log_loss_ci95_game": [
+              -0.005642459467444358,
+              0.00043535408617744706
+            ],
+            "log_loss_ci95_week": [
+              -0.006007596047787514,
+              0.00025572181744766824
+            ],
+            "log_loss_delta": -0.0025696115998754543,
+            "rmse_ci95_game": [
+              -0.12560767867227973,
+              -0.02037099205405979
+            ],
+            "rmse_ci95_week": [
+              -0.13377440886965938,
+              -0.021924381666646627
+            ],
+            "rmse_delta": -0.07390405836327574
+          },
+          "classic_A:ei39_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.005390260988470027,
+              0.008322824960372342
+            ],
+            "log_loss_ci95_week": [
+              -0.006636964716131948,
+              0.009640611169727338
+            ],
+            "log_loss_delta": 0.0013788716323636097,
+            "rmse_ci95_game": [
+              -0.12900639030224453,
+              0.12501691388728967
+            ],
+            "rmse_ci95_week": [
+              -0.1464906074879983,
+              0.14319308980945153
+            ],
+            "rmse_delta": -0.007392143140448226
+          },
+          "classic_A:ei39_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.006071385311129865,
+              0.007290471397430916
+            ],
+            "log_loss_ci95_week": [
+              -0.007244437284964345,
+              0.008503242312707632
+            ],
+            "log_loss_delta": 0.0006293680582345473,
+            "rmse_ci95_game": [
+              -0.15280321298461907,
+              0.09296935193993723
+            ],
+            "rmse_ci95_week": [
+              -0.180794293764898,
+              0.11871564020587069
+            ],
+            "rmse_delta": -0.037208330344665086
+          },
+          "classic_A:ei39_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.09360724229782678,
+              -0.06683356567055566
+            ],
+            "log_loss_ci95_week": [
+              -0.09366128183086792,
+              -0.06830571120233633
+            ],
+            "log_loss_delta": -0.08085883599441701,
+            "rmse_ci95_game": [
+              -1.9363643492621805,
+              -1.416267142045727
+            ],
+            "rmse_ci95_week": [
+              -1.9401619133302936,
+              -1.4107518305581508
+            ],
+            "rmse_delta": -1.6809935851441242
+          },
+          "classic_A:ei39_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.007703648132807811,
+              0.006264452706572931
+            ],
+            "log_loss_ci95_week": [
+              -0.008920491931210653,
+              0.007169076614721376
+            ],
+            "log_loss_delta": -0.0008476607481791021,
+            "rmse_ci95_game": [
+              -0.164465789907297,
+              0.09377828817341027
+            ],
+            "rmse_ci95_week": [
+              -0.1798930011985196,
+              0.1138596045998359
+            ],
+            "rmse_delta": -0.037677627880105646
+          },
+          "classic_A:own_vs_classic_v1:own": {
+            "log_loss_ci95_game": [
+              -0.006357459403930876,
+              -0.0005286437045806417
+            ],
+            "log_loss_ci95_week": [
+              -0.006671392717866154,
+              -0.0007219265470977432
+            ],
+            "log_loss_delta": -0.0034812227149968455,
+            "rmse_ci95_game": [
+              -0.1350094503949065,
+              -0.02899958099506903
+            ],
+            "rmse_ci95_week": [
+              -0.13964068250057013,
+              -0.02994350656131695
+            ],
+            "rmse_delta": -0.0835640789719978
+          },
+          "classic_A:own_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.004818395906699099,
+              0.008478640256896052
+            ],
+            "log_loss_ci95_week": [
+              -0.006070429899827867,
+              0.009904358289449277
+            ],
+            "log_loss_delta": 0.001737946198472673,
+            "rmse_ci95_game": [
+              -0.12224334688494304,
+              0.12657116290659115
+            ],
+            "rmse_ci95_week": [
+              -0.14109568131661093,
+              0.14502222139750723
+            ],
+            "rmse_delta": -0.004043784705270781
+          },
+          "classic_A:own_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.005523014708436589,
+              0.0075225560981259845
+            ],
+            "log_loss_ci95_week": [
+              -0.00668213362838353,
+              0.008764569371850975
+            ],
+            "log_loss_delta": 0.0009884426243436106,
+            "rmse_ci95_game": [
+              -0.1468901256157062,
+              0.09314682571457714
+            ],
+            "rmse_ci95_week": [
+              -0.17599189012599684,
+              0.12103722784517527
+            ],
+            "rmse_delta": -0.03385997190948764
+          },
+          "classic_A:own_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.09294223541708721,
+              -0.06680082569728796
+            ],
+            "log_loss_ci95_week": [
+              -0.09308686500119087,
+              -0.06820128968045017
+            ],
+            "log_loss_delta": -0.08049976142830795,
+            "rmse_ci95_game": [
+              -1.928972870416051,
+              -1.4187028080741098
+            ],
+            "rmse_ci95_week": [
+              -1.9346718561219833,
+              -1.4101811798406416
+            ],
+            "rmse_delta": -1.6776452267089468
+          },
+          "classic_A:own_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.007220532640477656,
+              0.006441855767154309
+            ],
+            "log_loss_ci95_week": [
+              -0.00841964678750531,
+              0.007406432737022258
+            ],
+            "log_loss_delta": -0.0004885861820700388,
+            "rmse_ci95_game": [
+              -0.15904630151656982,
+              0.09404548452762167
+            ],
+            "rmse_ci95_week": [
+              -0.17414256662325062,
+              0.11659419992355924
+            ],
+            "rmse_delta": -0.0343292694449282
+          },
+          "classic_A_vs_2026_A_descriptive_not_ranked": {
+            "log_loss_ci95_game": [
+              0.0016113484662484633,
+              0.01107872901715408
+            ],
+            "log_loss_ci95_week": [
+              0.0012005366863232253,
+              0.011879748324312564
+            ],
+            "log_loss_delta": 0.00629591169666377,
+            "rmse_ci95_game": [
+              0.018992910321311788,
+              0.18043076266064292
+            ],
+            "rmse_ci95_week": [
+              -0.0022821840081670873,
+              0.20258808543898493
+            ],
+            "rmse_delta": 0.09476279714386848
+          },
+          "classic_v1:ei39_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.0034436666589457237,
+              0.011172461297226871
+            ],
+            "log_loss_ci95_week": [
+              -0.0042999091070695826,
+              0.012550029105688728
+            ],
+            "log_loss_delta": 0.003948483232239064,
+            "rmse_ci95_game": [
+              -0.05497059964889202,
+              0.19906315389579052
+            ],
+            "rmse_ci95_week": [
+              -0.07716615040444434,
+              0.22710936323653297
+            ],
+            "rmse_delta": 0.06651191522282751
+          },
+          "classic_v1:ei39_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.004442405922464587,
+              0.010435608617375237
+            ],
+            "log_loss_ci95_week": [
+              -0.005105488044704879,
+              0.012004046936360093
+            ],
+            "log_loss_delta": 0.0031989796581100016,
+            "rmse_ci95_game": [
+              -0.08491586640412305,
+              0.17345369469576413
+            ],
+            "rmse_ci95_week": [
+              -0.11113665120211894,
+              0.2079264240727273
+            ],
+            "rmse_delta": 0.03669572801861065
+          },
+          "classic_v1:ei39_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.09174208786925488,
+              -0.06358117197326184
+            ],
+            "log_loss_ci95_week": [
+              -0.0909968720509953,
+              -0.06524936281777886
+            ],
+            "log_loss_delta": -0.07828922439454156,
+            "rmse_ci95_game": [
+              -1.8669413647325743,
+              -1.341525043575142
+            ],
+            "rmse_ci95_week": [
+              -1.870242184497204,
+              -1.3208526249425443
+            ],
+            "rmse_delta": -1.6070895267808485
+          },
+          "classic_v1:ei39_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.005718066349532369,
+              0.009403214256374744
+            ],
+            "log_loss_ci95_week": [
+              -0.00660746818992535,
+              0.009618221231668738
+            ],
+            "log_loss_delta": 0.0017219508516963522,
+            "rmse_ci95_game": [
+              -0.1045241406915439,
+              0.17575063295237517
+            ],
+            "rmse_ci95_week": [
+              -0.10458240769616856,
+              0.18646266395413907
+            ],
+            "rmse_delta": 0.03622643048317009
+          },
+          "classic_v1:own_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.0017199424128652773,
+              0.011745716116152315
+            ],
+            "log_loss_ci95_week": [
+              -0.0024338516253685463,
+              0.013399162820013334
+            ],
+            "log_loss_delta": 0.0052191689134695185,
+            "rmse_ci95_game": [
+              -0.031984991788469676,
+              0.19869227891713442
+            ],
+            "rmse_ci95_week": [
+              -0.055294992874621404,
+              0.2252791081784438
+            ],
+            "rmse_delta": 0.07952029426672702
+          },
+          "classic_v1:own_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.002512156664236645,
+              0.011254860657895648
+            ],
+            "log_loss_ci95_week": [
+              -0.00316049690253114,
+              0.012516169860703393
+            ],
+            "log_loss_delta": 0.004469665339340456,
+            "rmse_ci95_game": [
+              -0.06354972771522052,
+              0.17122970423622894
+            ],
+            "rmse_ci95_week": [
+              -0.0894461533568756,
+              0.20188901743310103
+            ],
+            "rmse_delta": 0.04970410706251016
+          },
+          "classic_v1:own_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.08916231088534579,
+              -0.06358399165949373
+            ],
+            "log_loss_ci95_week": [
+              -0.08867246621350763,
+              -0.06505681108363112
+            ],
+            "log_loss_delta": -0.0770185387133111,
+            "rmse_ci95_game": [
+              -1.8315272936756268,
+              -1.3511770975307928
+            ],
+            "rmse_ci95_week": [
+              -1.8369464134959792,
+              -1.3315129913572996
+            ],
+            "rmse_delta": -1.594081147736949
+          },
+          "classic_v1:own_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.004276775513170042,
+              0.010194570564369664
+            ],
+            "log_loss_ci95_week": [
+              -0.004611710323477181,
+              0.010115089343324378
+            ],
+            "log_loss_delta": 0.0029926365329268068,
+            "rmse_ci95_game": [
+              -0.08206723689821871,
+              0.17851132700952982
+            ],
+            "rmse_ci95_week": [
+              -0.08001240667825966,
+              0.18802276523074438
+            ],
+            "rmse_delta": 0.0492348095270696
+          }
+        },
+        "games": 2455,
+        "weeks": 50
+      }
+    },
+    "silver_2025_26": {
+      "label": "silver_2025_26",
+      "possession": {
+        "ablations": {
+          "2026_box_only": {
+            "ci95_game": [
+              10.914795134656385,
+              17.92467306097879
+            ],
+            "delta": 14.490971891614741,
+            "verdict": "worse"
+          },
+          "2026_box_phat": {
+            "ci95_game": [
+              -0.07038566345915445,
+              0.18911164395277322
+            ],
+            "delta": 0.06242353128205745,
+            "verdict": "inconclusive"
+          },
+          "2026_centering_off": {
+            "ci95_game": [
+              -0.03273490574667541,
+              0.03783918624869294
+            ],
+            "delta": 0.0029512816276409675,
+            "verdict": "inconclusive"
+          },
+          "2026_luck_B": {
+            "ci95_game": [
+              -1.0081243361581,
+              0.44476397285012054
+            ],
+            "delta": -0.2506364337034083,
+            "verdict": "inconclusive"
+          },
+          "2026_luck_C": {
+            "ci95_game": [
+              -0.7785992476024438,
+              0.9303873050628729
+            ],
+            "delta": 0.10377862564989047,
+            "verdict": "inconclusive"
+          },
+          "2026_luck_N": {
+            "ci95_game": [
+              -2.034867314369541,
+              1.5688935726687514
+            ],
+            "delta": -0.22182770135432966,
+            "verdict": "inconclusive"
+          },
+          "2026_pad_i": {
+            "ci95_game": [
+              -0.6327050690142674,
+              -0.04871858620760223
+            ],
+            "delta": -0.3484410423218706,
+            "verdict": "better"
+          },
+          "2026_pad_iii": {
+            "ci95_game": [
+              -0.7542733365024713,
+              0.059828877479695335
+            ],
+            "delta": -0.345785682463048,
+            "verdict": "inconclusive"
+          },
+          "2026_pad_iv": {
+            "ci95_game": [
+              -0.6962978685842145,
+              2.921989564774265
+            ],
+            "delta": 1.0415587396937258,
+            "verdict": "inconclusive"
+          },
+          "2026_roles_hard": {
+            "ci95_game": [
+              -0.2265519713532745,
+              0.16416160449748246
+            ],
+            "delta": -0.03768732101351792,
+            "verdict": "inconclusive"
+          },
+          "2026_scaled_penalty": {
+            "ci95_game": [
+              0.2531721385486563,
+              1.032047792948478
+            ],
+            "delta": 0.6347523331864915,
+            "verdict": "worse"
+          },
+          "2026_team_adjust": {
+            "ci95_game": [
+              -0.43414155961126494,
+              2.4385764786531205
+            ],
+            "delta": 0.9811613453532516,
+            "verdict": "inconclusive"
+          },
+          "2026_v1": {
+            "ci95_game": [
+              0.6389045118004837,
+              1.6284003557306452
+            ],
+            "delta": 1.12341698821893,
+            "verdict": "worse"
+          },
+          "2026_window_level": {
+            "ci95_game": [
+              0.14546650591516463,
+              0.6873536557698309
+            ],
+            "delta": 0.4229641692748865,
+            "verdict": "worse"
+          },
+          "2026_window_season": {
+            "ci95_game": [
+              1.8844993462692887,
+              5.645755949345802
+            ],
+            "delta": 3.814030766307108,
+            "verdict": "worse"
+          },
+          "2026_zero_prior": {
+            "ci95_game": [
+              1.554957536370769,
+              4.977886281921926
+            ],
+            "delta": 3.2879456320719718,
+            "verdict": "worse"
+          },
+          "classic_box_only": {
+            "ci95_game": [
+              3.4304848176888436,
+              8.613756689512094
+            ],
+            "delta": 6.0292878104350125,
+            "verdict": "worse"
+          },
+          "classic_box_phat": {
+            "ci95_game": [
+              -0.09112924693483555,
+              0.1701797458029465
+            ],
+            "delta": 0.043813363883090685,
+            "verdict": "inconclusive"
+          },
+          "classic_centering_off": {
+            "ci95_game": [
+              -0.08614080451876568,
+              1.3444126211981662
+            ],
+            "delta": 0.5052665257986704,
+            "verdict": "inconclusive"
+          },
+          "classic_luck_B": {
+            "ci95_game": [
+              -1.2415720200203255,
+              0.20587273344752027
+            ],
+            "delta": -0.511767512141234,
+            "verdict": "inconclusive"
+          },
+          "classic_luck_C": {
+            "ci95_game": [
+              -1.0485619082225395,
+              0.6617671822742386
+            ],
+            "delta": -0.15445712300600395,
+            "verdict": "inconclusive"
+          },
+          "classic_luck_N": {
+            "ci95_game": [
+              -0.6284512259756961,
+              3.373198390650381
+            ],
+            "delta": 1.3228808950325797,
+            "verdict": "inconclusive"
+          },
+          "classic_pad_i": {
+            "ci95_game": [
+              -0.15386803620799672,
+              2.4367254710845536
+            ],
+            "delta": 1.1521351310820784,
+            "verdict": "inconclusive"
+          },
+          "classic_pad_iii": {
+            "ci95_game": [
+              0.13762942479013307,
+              3.0846259113568655
+            ],
+            "delta": 1.5789590821404642,
+            "verdict": "worse"
+          },
+          "classic_pad_iv": {
+            "ci95_game": [
+              18.720962623469404,
+              31.51443937574549
+            ],
+            "delta": 24.98451490857351,
+            "verdict": "worse"
+          },
+          "classic_roles_hard": {
+            "ci95_game": [
+              -0.24722091941898988,
+              1.2113825391882596
+            ],
+            "delta": 0.4606428558178405,
+            "verdict": "inconclusive"
+          },
+          "classic_scaled_penalty": {
+            "ci95_game": [
+              0.5319738927320922,
+              3.6383647840159554
+            ],
+            "delta": 1.986427404269609,
+            "verdict": "worse"
+          },
+          "classic_team_adjust": {
+            "ci95_game": [
+              1.5832202466708187,
+              6.671976344852035
+            ],
+            "delta": 4.010259401666973,
+            "verdict": "worse"
+          },
+          "classic_v1": {
+            "ci95_game": [
+              0.9885480082261014,
+              4.29777871167918
+            ],
+            "delta": 2.5463626401920387,
+            "verdict": "worse"
+          },
+          "classic_window_decay": {
+            "ci95_game": [
+              -6.113602664629901,
+              -1.9164994735041452
+            ],
+            "delta": -4.030124501125962,
+            "verdict": "better"
+          },
+          "classic_window_level": {
+            "ci95_game": [
+              -0.0554714803915823,
+              0.6199340810228284
+            ],
+            "delta": 0.28393218644429946,
+            "verdict": "inconclusive"
+          },
+          "classic_zero_prior": {
+            "ci95_game": [
+              7.723215833582324,
+              15.55323707666823
+            ],
+            "delta": 11.645281696662318,
+            "verdict": "worse"
+          }
+        },
+        "classic_A_minus_2026_A_descriptive_not_ranked": {
+          "ci95_game": [
+            -1.215437201315394,
+            4.728710167792084
+          ],
+          "delta": 1.6559002091231916,
+          "verdict": "inconclusive"
+        },
+        "games": 1221,
+        "mse": {
+          "2026_A": 14318.2596,
+          "2026_box_only": 14332.7505,
+          "2026_box_phat": 14318.322,
+          "2026_centering_off": 14318.2625,
+          "2026_luck_B": 14318.0089,
+          "2026_luck_C": 14318.3634,
+          "2026_luck_N": 14318.0378,
+          "2026_pad_i": 14317.9111,
+          "2026_pad_iii": 14317.9138,
+          "2026_pad_iv": 14319.3011,
+          "2026_roles_hard": 14318.2219,
+          "2026_scaled_penalty": 14318.8943,
+          "2026_team_adjust": 14319.2407,
+          "2026_v1": 14319.383,
+          "2026_window_level": 14318.6825,
+          "2026_window_season": 14322.0736,
+          "2026_zero_prior": 14321.5475,
+          "classic_A": 14319.9155,
+          "classic_box_only": 14325.9448,
+          "classic_box_phat": 14319.9593,
+          "classic_centering_off": 14320.4207,
+          "classic_luck_B": 14319.4037,
+          "classic_luck_C": 14319.761,
+          "classic_luck_N": 14321.2384,
+          "classic_pad_i": 14321.0676,
+          "classic_pad_iii": 14321.4944,
+          "classic_pad_iv": 14344.9,
+          "classic_roles_hard": 14320.3761,
+          "classic_scaled_penalty": 14321.9019,
+          "classic_team_adjust": 14323.9257,
+          "classic_v1": 14322.4618,
+          "classic_window_decay": 14315.8854,
+          "classic_window_level": 14320.1994,
+          "classic_zero_prior": 14331.5608,
+          "darko_box_dpm": 14296.0698,
+          "darko_dpm_daily": 14283.7622,
+          "ei_daily": 14285.9045
+        },
+        "mse_days_0_14": {
+          "2026_A": 14327.0712,
+          "2026_box_only": 14338.379,
+          "2026_box_phat": 14327.1216,
+          "2026_centering_off": 14326.9836,
+          "2026_luck_B": 14327.7895,
+          "2026_luck_C": 14327.8114,
+          "2026_luck_N": 14326.8546,
+          "2026_pad_i": 14326.0001,
+          "2026_pad_iii": 14326.5773,
+          "2026_pad_iv": 14333.6753,
+          "2026_roles_hard": 14326.8335,
+          "2026_scaled_penalty": 14327.3103,
+          "2026_team_adjust": 14337.8215,
+          "2026_v1": 14327.0774,
+          "2026_window_level": 14326.7877,
+          "2026_window_season": 14338.2687,
+          "2026_zero_prior": 14328.9774,
+          "classic_A": 14339.9844,
+          "classic_box_only": 14341.5402,
+          "classic_box_phat": 14339.9175,
+          "classic_centering_off": 14345.9015,
+          "classic_luck_B": 14339.9678,
+          "classic_luck_C": 14340.0796,
+          "classic_luck_N": 14341.4457,
+          "classic_pad_i": 14339.9649,
+          "classic_pad_iii": 14340.1856,
+          "classic_pad_iv": 14447.3119,
+          "classic_roles_hard": 14343.5786,
+          "classic_scaled_penalty": 14352.9333,
+          "classic_team_adjust": 14376.5155,
+          "classic_v1": 14355.5877,
+          "classic_window_decay": 14326.5512,
+          "classic_window_level": 14340.1002,
+          "classic_zero_prior": 14347.7485
+        },
+        "possessions": 210318,
+        "possessions_days_0_14": 18708,
+        "primary_vs_comparators": {
+          "2026_A_minus_darko_box_dpm": {
+            "ci95_game": [
+              15.976048611324517,
+              28.916323735436773
+            ],
+            "delta": 22.18979238240969,
+            "verdict": "worse"
+          },
+          "2026_A_minus_darko_dpm_daily": {
+            "ci95_game": [
+              28.85114620788891,
+              40.33209890368373
+            ],
+            "delta": 34.49740506380354,
+            "verdict": "worse"
+          },
+          "2026_A_minus_ei_daily": {
+            "ci95_game": [
+              26.646876757050716,
+              38.08352166421134
+            ],
+            "delta": 32.35511927163825,
+            "verdict": "worse"
+          },
+          "2026_v1_minus_darko_box_dpm": {
+            "ci95_game": [
+              17.159044038016024,
+              29.883874064256503
+            ],
+            "delta": 23.31320937062862,
+            "verdict": "worse"
+          },
+          "2026_v1_minus_darko_dpm_daily": {
+            "ci95_game": [
+              30.113317490131166,
+              41.39761136638204
+            ],
+            "delta": 35.620822052022476,
+            "verdict": "worse"
+          },
+          "2026_v1_minus_ei_daily": {
+            "ci95_game": [
+              27.893606700156077,
+              39.223492464256125
+            ],
+            "delta": 33.47853625985719,
+            "verdict": "worse"
+          },
+          "classic_A_minus_darko_box_dpm": {
+            "ci95_game": [
+              16.797776135663735,
+              31.05282663022837
+            ],
+            "delta": 23.84569259153288,
+            "verdict": "worse"
+          },
+          "classic_A_minus_darko_dpm_daily": {
+            "ci95_game": [
+              29.830425411030397,
+              42.69369526051976
+            ],
+            "delta": 36.15330527292674,
+            "verdict": "worse"
+          },
+          "classic_A_minus_ei_daily": {
+            "ci95_game": [
+              27.628927420139778,
+              40.29254549111637
+            ],
+            "delta": 34.01101948076145,
+            "verdict": "worse"
+          },
+          "classic_v1_minus_darko_box_dpm": {
+            "ci95_game": [
+              19.542504179503467,
+              33.8335410483351
+            ],
+            "delta": 26.392055231724918,
+            "verdict": "worse"
+          },
+          "classic_v1_minus_darko_dpm_daily": {
+            "ci95_game": [
+              32.473650032830285,
+              45.40207148371796
+            ],
+            "delta": 38.69966791311877,
+            "verdict": "worse"
+          },
+          "classic_v1_minus_ei_daily": {
+            "ci95_game": [
+              30.230698776575405,
+              43.22174693137344
+            ],
+            "delta": 36.557382120953484,
+            "verdict": "worse"
+          }
+        },
+        "v2_changes": {
+          "2026_A_minus_2026_box_phat|modelrow_phat": {
+            "ci95_game": [
+              -0.18911164395277355,
+              0.07038566345915435
+            ],
+            "delta": -0.06242353128205745,
+            "verdict": "inconclusive"
+          },
+          "2026_A_minus_2026_scaled_penalty|fixed_alpha": {
+            "ci95_game": [
+              -1.0320477929484781,
+              -0.25317213854865633
+            ],
+            "delta": -0.6347523331864915,
+            "verdict": "better"
+          },
+          "2026_A_minus_2026_v1|v1": {
+            "ci95_game": [
+              -1.6284003557306452,
+              -0.638904511800484
+            ],
+            "delta": -1.12341698821893,
+            "verdict": "better"
+          },
+          "2026_A_minus_2026_window_level|recent_level": {
+            "ci95_game": [
+              -0.687353655769831,
+              -0.1454665059151648
+            ],
+            "delta": -0.4229641692748865,
+            "verdict": "better"
+          },
+          "classic_A_minus_classic_box_phat|modelrow_phat": {
+            "ci95_game": [
+              -0.17017974580294662,
+              0.0911292469348355
+            ],
+            "delta": -0.043813363883090685,
+            "verdict": "inconclusive"
+          },
+          "classic_A_minus_classic_scaled_penalty|fixed_alpha": {
+            "ci95_game": [
+              -3.6383647840159576,
+              -0.5319738927320923
+            ],
+            "delta": -1.986427404269609,
+            "verdict": "better"
+          },
+          "classic_A_minus_classic_v1|v1": {
+            "ci95_game": [
+              -4.2977787116791815,
+              -0.9885480082261018
+            ],
+            "delta": -2.5463626401920387,
+            "verdict": "better"
+          },
+          "classic_A_minus_classic_window_level|recent_level": {
+            "ci95_game": [
+              -0.6199340810228287,
+              0.055471480391582215
+            ],
+            "delta": -0.28393218644429946,
+            "verdict": "inconclusive"
+          }
+        },
+        "v2_minus_v1_days_0_14": {
+          "2026": {
+            "ci95_game": [
+              -0.7322,
+              0.7731
+            ],
+            "delta": -0.0063,
+            "verdict": "inconclusive"
+          },
+          "classic": {
+            "ci95_game": [
+              -30.7262,
+              -1.5823
+            ],
+            "delta": -15.6033,
+            "verdict": "better"
+          }
+        }
+      },
+      "provenance": "silver 2025-26: development-exposed (ADR-0051); v1's results on it were seen before v2 was specified (#392)",
+      "runtime_seconds": 365.3,
+      "seasons": [
+        2025
+      ],
+      "team": {
+        "arms": {
+          "2026_A:ei39": {
+            "accuracy": 0.6718367346938775,
+            "brier": 0.20920764004724426,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.27011317629555287,
+                  "win_rate": 0.18699186991869918
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.3808606814503232,
+                  "win_rate": 0.2682926829268293
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.44016155404638513,
+                  "win_rate": 0.4634146341463415
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.48557942367219736,
+                  "win_rate": 0.5040650406504065
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5347373037113189,
+                  "win_rate": 0.5121951219512195
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5769270130187605,
+                  "win_rate": 0.6639344262295082
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.624260750522323,
+                  "win_rate": 0.5983606557377049
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6745599785813349,
+                  "win_rate": 0.7377049180327869
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.7323348991724153,
+                  "win_rate": 0.8032786885245902
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8240241383411907,
+                  "win_rate": 0.8114754098360656
+                }
+              ],
+              "intercept": -0.05152184195831876,
+              "slope": 1.292219747511667
+            },
+            "games": 1225,
+            "log_loss": 0.6068704699246706,
+            "margin_mae": 11.489159757282986,
+            "margin_rmse": 14.681866376675648
+          },
+          "2026_A:own": {
+            "accuracy": 0.6726530612244898,
+            "brier": 0.2078909473527262,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.22888568421537855,
+                  "win_rate": 0.18699186991869918
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.3511705407451826,
+                  "win_rate": 0.2682926829268293
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4197993021068691,
+                  "win_rate": 0.4634146341463415
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.47304765116456465,
+                  "win_rate": 0.5040650406504065
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5309703966354511,
+                  "win_rate": 0.5121951219512195
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5806731927799036,
+                  "win_rate": 0.6639344262295082
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6361160626875455,
+                  "win_rate": 0.5983606557377049
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6943228921913497,
+                  "win_rate": 0.7377049180327869
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.7596245179788786,
+                  "win_rate": 0.8032786885245902
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8568179957139223,
+                  "win_rate": 0.8114754098360656
+                }
+              ],
+              "intercept": -0.0068348049102322376,
+              "slope": 1.087649206719256
+            },
+            "games": 1225,
+            "log_loss": 0.6038406327854018,
+            "margin_mae": 11.411625796744586,
+            "margin_rmse": 14.613591720682518
+          },
+          "2026_v1:ei39": {
+            "accuracy": 0.6710204081632654,
+            "brier": 0.20986028941947404,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.28326481549245575,
+                  "win_rate": 0.18699186991869918
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.3902817335008929,
+                  "win_rate": 0.2682926829268293
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4463405268029796,
+                  "win_rate": 0.44715447154471544
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.48945056016877275,
+                  "win_rate": 0.4715447154471545
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5359272046673869,
+                  "win_rate": 0.5528455284552846
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5750540360307528,
+                  "win_rate": 0.6885245901639344
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6222899604691318,
+                  "win_rate": 0.5819672131147541
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6689244980854879,
+                  "win_rate": 0.7459016393442623
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.7239208622448507,
+                  "win_rate": 0.7868852459016393
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8140609575762794,
+                  "win_rate": 0.819672131147541
+                }
+              ],
+              "intercept": -0.06900385743511034,
+              "slope": 1.363837038487156
+            },
+            "games": 1225,
+            "log_loss": 0.608489913940248,
+            "margin_mae": 11.528519917598032,
+            "margin_rmse": 14.724591464908464
+          },
+          "2026_v1:own": {
+            "accuracy": 0.6751020408163265,
+            "brier": 0.20799140702678406,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.2327195262699356,
+                  "win_rate": 0.18699186991869918
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.35437981677484115,
+                  "win_rate": 0.2682926829268293
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.42170554176831887,
+                  "win_rate": 0.44715447154471544
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4742576488769533,
+                  "win_rate": 0.4715447154471545
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5312428032784816,
+                  "win_rate": 0.5528455284552846
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5792040290168549,
+                  "win_rate": 0.6885245901639344
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6367016953107425,
+                  "win_rate": 0.5819672131147541
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6926634559519034,
+                  "win_rate": 0.7459016393442623
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.75690216006279,
+                  "win_rate": 0.7868852459016393
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8545191805099781,
+                  "win_rate": 0.819672131147541
+                }
+              ],
+              "intercept": -0.010837773928810863,
+              "slope": 1.1017144166037174
+            },
+            "games": 1225,
+            "log_loss": 0.6041791964775287,
+            "margin_mae": 11.418626029448529,
+            "margin_rmse": 14.626436719171293
+          },
+          "classic_A:ei39": {
+            "accuracy": 0.6840816326530612,
+            "brier": 0.20562849245405734,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.24013597917240523,
+                  "win_rate": 0.16260162601626016
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.35730649104003326,
+                  "win_rate": 0.3333333333333333
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4219178427391033,
+                  "win_rate": 0.3983739837398374
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.47361753963884573,
+                  "win_rate": 0.45528455284552843
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5288487609230222,
+                  "win_rate": 0.5284552845528455
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5811960653833761,
+                  "win_rate": 0.6639344262295082
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6360171233660599,
+                  "win_rate": 0.7131147540983607
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6908784719357333,
+                  "win_rate": 0.6639344262295082
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.7563591345782517,
+                  "win_rate": 0.7868852459016393
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8459777923967197,
+                  "win_rate": 0.8442622950819673
+                }
+              ],
+              "intercept": -0.025101123506737582,
+              "slope": 1.1906626156248266
+            },
+            "games": 1225,
+            "log_loss": 0.5981169750448355,
+            "margin_mae": 11.289045292964326,
+            "margin_rmse": 14.594082548325568
+          },
+          "classic_A:own": {
+            "accuracy": 0.6840816326530612,
+            "brier": 0.20581171583018307,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.24704328233757647,
+                  "win_rate": 0.16260162601626016
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.3629488997661399,
+                  "win_rate": 0.3333333333333333
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.42636553939982746,
+                  "win_rate": 0.3983739837398374
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4769855708596082,
+                  "win_rate": 0.45528455284552843
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5309910647443302,
+                  "win_rate": 0.5284552845528455
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5821514619528195,
+                  "win_rate": 0.6639344262295082
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6357463189967817,
+                  "win_rate": 0.7131147540983607
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6894488166990914,
+                  "win_rate": 0.6639344262295082
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.7537256321205951,
+                  "win_rate": 0.7868852459016393
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.842418183339598,
+                  "win_rate": 0.8442622950819673
+                }
+              ],
+              "intercept": -0.038983709995598484,
+              "slope": 1.218770043056447
+            },
+            "games": 1225,
+            "log_loss": 0.5986090685386759,
+            "margin_mae": 11.301681685259013,
+            "margin_rmse": 14.60324179463182
+          },
+          "classic_v1:ei39": {
+            "accuracy": 0.6816326530612244,
+            "brier": 0.20620730726729988,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.22957897673550945,
+                  "win_rate": 0.18699186991869918
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.3532351796436091,
+                  "win_rate": 0.3089430894308943
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4146759334034703,
+                  "win_rate": 0.3983739837398374
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4695841942552307,
+                  "win_rate": 0.4634146341463415
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5256109463663936,
+                  "win_rate": 0.5365853658536586
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5789417598612028,
+                  "win_rate": 0.6557377049180327
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6358700338510686,
+                  "win_rate": 0.6885245901639344
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6938522767396889,
+                  "win_rate": 0.7049180327868853
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.759872699390357,
+                  "win_rate": 0.7377049180327869
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.851588932586451,
+                  "win_rate": 0.8688524590163934
+                }
+              ],
+              "intercept": -0.005785453494073702,
+              "slope": 1.139768320919962
+            },
+            "games": 1225,
+            "log_loss": 0.5990042873715459,
+            "margin_mae": 11.366896826417191,
+            "margin_rmse": 14.665421314268967
+          },
+          "classic_v1:own": {
+            "accuracy": 0.6857142857142857,
+            "brier": 0.20691576540620155,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.2540155385664955,
+                  "win_rate": 0.18699186991869918
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.3715045896328078,
+                  "win_rate": 0.3089430894308943
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.42821411184326963,
+                  "win_rate": 0.3983739837398374
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.47850219385023735,
+                  "win_rate": 0.4634146341463415
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5296139671507544,
+                  "win_rate": 0.5365853658536586
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5782409243588358,
+                  "win_rate": 0.6557377049180327
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.630294644626379,
+                  "win_rate": 0.6885245901639344
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6836902172854451,
+                  "win_rate": 0.7049180327868853
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.7452801584006646,
+                  "win_rate": 0.7377049180327869
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8340304078237476,
+                  "win_rate": 0.8688524590163934
+                }
+              ],
+              "intercept": -0.037827064397399024,
+              "slope": 1.2547893466944064
+            },
+            "games": 1225,
+            "log_loss": 0.6009183437992827,
+            "margin_mae": 11.405329577494234,
+            "margin_rmse": 14.691736226326594
+          },
+          "darko_dpm_daily": {
+            "accuracy": 0.6816326530612244,
+            "brier": 0.20947336770175104,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.27835699752426835,
+                  "win_rate": 0.23577235772357724
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.3874260832284681,
+                  "win_rate": 0.2682926829268293
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4436816096603758,
+                  "win_rate": 0.4065040650406504
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4897508698537935,
+                  "win_rate": 0.42276422764227645
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5330851481955098,
+                  "win_rate": 0.6097560975609756
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5764070246540994,
+                  "win_rate": 0.6557377049180327
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6260449219110886,
+                  "win_rate": 0.5901639344262295
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6740003017211214,
+                  "win_rate": 0.7295081967213115
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.7329751662921858,
+                  "win_rate": 0.7786885245901639
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8160700791530623,
+                  "win_rate": 0.8524590163934426
+                }
+              ],
+              "intercept": -0.06841226493103005,
+              "slope": 1.3350894635824004
+            },
+            "games": 1225,
+            "log_loss": 0.6072759982967986,
+            "margin_mae": 11.55090709844667,
+            "margin_rmse": 14.728700820220837
+          },
+          "ei_daily": {
+            "accuracy": 0.6791836734693878,
+            "brier": 0.21124952179446266,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.27114635962042793,
+                  "win_rate": 0.2032520325203252
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.38198118629272565,
+                  "win_rate": 0.36585365853658536
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.43990765882141675,
+                  "win_rate": 0.37398373983739835
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4879640094169745,
+                  "win_rate": 0.4878048780487805
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5317553618614961,
+                  "win_rate": 0.5528455284552846
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5754419563356654,
+                  "win_rate": 0.5655737704918032
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6279277859580432,
+                  "win_rate": 0.6639344262295082
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6783762627733981,
+                  "win_rate": 0.7049180327868853
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.7391899044070626,
+                  "win_rate": 0.819672131147541
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8234918300263765,
+                  "win_rate": 0.8114754098360656
+                }
+              ],
+              "intercept": -0.04723079769129699,
+              "slope": 1.2267210671127884
+            },
+            "games": 1225,
+            "log_loss": 0.6114383784512832,
+            "margin_mae": 11.597349392482984,
+            "margin_rmse": 14.75912628133827
+          },
+          "hca": {
+            "accuracy": 0.5542857142857143,
+            "brier": 0.24706565602427305,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5934959349593496
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5365853658536586
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5284552845528455
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5447154471544715
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5934959349593496
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5327868852459017
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.45081967213114754
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5655737704918032
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.5901639344262295
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5578346295824319,
+                  "win_rate": 0.6065573770491803
+                }
+              ],
+              "intercept": 0.20649435490743762,
+              "slope": 0.04952175797786341
+            },
+            "games": 1225,
+            "log_loss": 0.6872671860560424,
+            "margin_mae": 13.111471046955367,
+            "margin_rmse": 16.430107340277566
+          },
+          "team_daily": {
+            "accuracy": 0.6979591836734694,
+            "brier": 0.20364614225900757,
+            "calibration": {
+              "bins": [
+                {
+                  "games": 123,
+                  "mean_prob": 0.24718557038992808,
+                  "win_rate": 0.17886178861788618
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.3573856316433901,
+                  "win_rate": 0.3252032520325203
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.4254062514068073,
+                  "win_rate": 0.3170731707317073
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.48576885030203903,
+                  "win_rate": 0.4715447154471545
+                },
+                {
+                  "games": 123,
+                  "mean_prob": 0.5341701238439444,
+                  "win_rate": 0.6097560975609756
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.5805254240304346,
+                  "win_rate": 0.6229508196721312
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6313637549741957,
+                  "win_rate": 0.6229508196721312
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.6904087981210136,
+                  "win_rate": 0.7622950819672131
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.754871516331366,
+                  "win_rate": 0.7868852459016393
+                },
+                {
+                  "games": 122,
+                  "mean_prob": 0.8432305189062218,
+                  "win_rate": 0.8524590163934426
+                }
+              ],
+              "intercept": -0.04774588502488708,
+              "slope": 1.25911288306453
+            },
+            "games": 1225,
+            "log_loss": 0.5947659147713608,
+            "margin_mae": 11.3641306902856,
+            "margin_rmse": 14.544008139194379
+          }
+        },
+        "contrasts": {
+          "2026_A:ei39_vs_2026_v1:ei39": {
+            "log_loss_ci95_game": [
+              -0.0026696544280250924,
+              -0.0004719826103390569
+            ],
+            "log_loss_ci95_week": [
+              -0.002857716462288595,
+              -0.0004087118613924179
+            ],
+            "log_loss_delta": -0.0016194440155773426,
+            "rmse_ci95_game": [
+              -0.06346912439318028,
+              -0.021275912637901188
+            ],
+            "rmse_ci95_week": [
+              -0.07314914529057344,
+              -0.01427348261153105
+            ],
+            "rmse_delta": -0.04272508823281562
+          },
+          "2026_A:ei39_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.006284231059707618,
+              0.005467965195678818
+            ],
+            "log_loss_ci95_week": [
+              -0.005787276482306238,
+              0.004592661966084243
+            ],
+            "log_loss_delta": -0.0004055283721279279,
+            "rmse_ci95_game": [
+              -0.15822767322773582,
+              0.05943594114041935
+            ],
+            "rmse_ci95_week": [
+              -0.16490961334438156,
+              0.06701744984708251
+            ],
+            "rmse_delta": -0.04683444354518862
+          },
+          "2026_A:ei39_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.009342379188857322,
+              0.0003059053139846622
+            ],
+            "log_loss_ci95_week": [
+              -0.008905696067361867,
+              -0.00030975975771180015
+            ],
+            "log_loss_delta": -0.004567908526612596,
+            "rmse_ci95_game": [
+              -0.16815351100733938,
+              0.009632391482578115
+            ],
+            "rmse_ci95_week": [
+              -0.15146671390292724,
+              0.00556265082221709
+            ],
+            "rmse_delta": -0.07725990466262189
+          },
+          "2026_A:ei39_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.09770231071346042,
+              -0.062296431394762194
+            ],
+            "log_loss_ci95_week": [
+              -0.10296577254772891,
+              -0.056056976203521354
+            ],
+            "log_loss_delta": -0.08039671613137178,
+            "rmse_ci95_game": [
+              -2.059104726630681,
+              -1.4069129817372827
+            ],
+            "rmse_ci95_week": [
+              -2.1932778463208993,
+              -1.2578324192467212
+            ],
+            "rmse_delta": -1.7482409636019174
+          },
+          "2026_A:ei39_vs_team_daily": {
+            "log_loss_ci95_game": [
+              0.0030795954112161628,
+              0.021395005751398247
+            ],
+            "log_loss_ci95_week": [
+              0.003081897359590405,
+              0.021119126189080004
+            ],
+            "log_loss_delta": 0.012104555153309882,
+            "rmse_ci95_game": [
+              -0.015915773885931416,
+              0.2913481066511307
+            ],
+            "rmse_ci95_week": [
+              -0.018713229419895016,
+              0.29548598451660313
+            ],
+            "rmse_delta": 0.1378582374812698
+          },
+          "2026_A:own_vs_2026_v1:own": {
+            "log_loss_ci95_game": [
+              -0.0011239407931617651,
+              0.00045763866590412477
+            ],
+            "log_loss_ci95_week": [
+              -0.001135423067848157,
+              0.00045923426586773065
+            ],
+            "log_loss_delta": -0.0003385636921269253,
+            "rmse_ci95_game": [
+              -0.028228331817659713,
+              0.002791019273087238
+            ],
+            "rmse_ci95_week": [
+              -0.033912197660993515,
+              0.006806056193152736
+            ],
+            "rmse_delta": -0.012844998488775516
+          },
+          "2026_A:own_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.010688051019628973,
+              0.004319252581346436
+            ],
+            "log_loss_ci95_week": [
+              -0.010148517849734324,
+              0.003734583370499716
+            ],
+            "log_loss_delta": -0.003435365511396782,
+            "rmse_ci95_game": [
+              -0.25197942163512066,
+              0.0218819432715282
+            ],
+            "rmse_ci95_week": [
+              -0.25875894390431015,
+              0.036520460013144865
+            ],
+            "rmse_delta": -0.11510909953831927
+          },
+          "2026_A:own_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.013567305088929652,
+              -0.001738289475967968
+            ],
+            "log_loss_ci95_week": [
+              -0.012738660344110387,
+              -0.0019142239150066773
+            ],
+            "log_loss_delta": -0.00759774566588145,
+            "rmse_ci95_game": [
+              -0.25376220636324776,
+              -0.0374103469992476
+            ],
+            "rmse_ci95_week": [
+              -0.25433812768436714,
+              -0.01962457496912894
+            ],
+            "rmse_delta": -0.14553456065575254
+          },
+          "2026_A:own_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.10386575468534744,
+              -0.062090172976682484
+            ],
+            "log_loss_ci95_week": [
+              -0.10935061243822193,
+              -0.05505573683784712
+            ],
+            "log_loss_delta": -0.08342655327064064,
+            "rmse_ci95_game": [
+              -2.1778790150507947,
+              -1.4203878054032275
+            ],
+            "rmse_ci95_week": [
+              -2.329493583072398,
+              -1.251032284710496
+            ],
+            "rmse_delta": -1.816515619595048
+          },
+          "2026_A:own_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.0006340447014904603,
+              0.019191258694028473
+            ],
+            "log_loss_ci95_week": [
+              -0.0004021063821726622,
+              0.01821326603021539
+            ],
+            "log_loss_delta": 0.009074718014041028,
+            "rmse_ci95_game": [
+              -0.09357883437085675,
+              0.24244563153121812
+            ],
+            "rmse_ci95_week": [
+              -0.09717717771017989,
+              0.2433964857120928
+            ],
+            "rmse_delta": 0.06958358148813915
+          },
+          "2026_v1:ei39_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.004482966521960352,
+              0.006761439110072155
+            ],
+            "log_loss_ci95_week": [
+              -0.004362670584925737,
+              0.005954207973093744
+            ],
+            "log_loss_delta": 0.0012139156434494147,
+            "rmse_ci95_game": [
+              -0.11163115526770259,
+              0.09727332553416522
+            ],
+            "rmse_ci95_week": [
+              -0.1244594574096654,
+              0.11162146892229022
+            ],
+            "rmse_delta": -0.0041093553123729976
+          },
+          "2026_v1:ei39_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.007866916153650708,
+              0.0018952047881122377
+            ],
+            "log_loss_ci95_week": [
+              -0.007518389378217932,
+              0.0013735873458493178
+            ],
+            "log_loss_delta": -0.0029484645110352536,
+            "rmse_ci95_game": [
+              -0.12319436239260048,
+              0.05290850942508074
+            ],
+            "rmse_ci95_week": [
+              -0.11382753179349328,
+              0.044958962580865
+            ],
+            "rmse_delta": -0.03453481642980627
+          },
+          "2026_v1:ei39_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.0952286349990333,
+              -0.061689400874991356
+            ],
+            "log_loss_ci95_week": [
+              -0.10032123550036072,
+              -0.05547377301908139
+            ],
+            "log_loss_delta": -0.07877727211579444,
+            "rmse_ci95_game": [
+              -2.001324546526136,
+              -1.3835388833551585
+            ],
+            "rmse_ci95_week": [
+              -2.1247438397406144,
+              -1.2392456409072827
+            ],
+            "rmse_delta": -1.7055158753691018
+          },
+          "2026_v1:ei39_vs_team_daily": {
+            "log_loss_ci95_game": [
+              0.004951161705467791,
+              0.022598358472976973
+            ],
+            "log_loss_ci95_week": [
+              0.004779107370751387,
+              0.022689244799412877
+            ],
+            "log_loss_delta": 0.013723999168887224,
+            "rmse_ci95_game": [
+              0.02672480883998292,
+              0.3345298827575983
+            ],
+            "rmse_ci95_week": [
+              0.02197701737517299,
+              0.3348218736370928
+            ],
+            "rmse_delta": 0.18058332571408542
+          },
+          "2026_v1:own_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.010442989063842029,
+              0.00444265116832078
+            ],
+            "log_loss_ci95_week": [
+              -0.009606029534797838,
+              0.004071062209833526
+            ],
+            "log_loss_delta": -0.0030968018192698565,
+            "rmse_ci95_game": [
+              -0.23592206676569819,
+              0.03140157606841547
+            ],
+            "rmse_ci95_week": [
+              -0.24596477523896104,
+              0.047768715754378625
+            ],
+            "rmse_delta": -0.10226410104954375
+          },
+          "2026_v1:own_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.013148940128793482,
+              -0.001597691571136324
+            ],
+            "log_loss_ci95_week": [
+              -0.012305661296251815,
+              -0.0017352610141491956
+            ],
+            "log_loss_delta": -0.007259181973754525,
+            "rmse_ci95_game": [
+              -0.23876407316660062,
+              -0.026161133894337153
+            ],
+            "rmse_ci95_week": [
+              -0.2360601166137178,
+              -0.011846322907183354
+            ],
+            "rmse_delta": -0.13268956216697703
+          },
+          "2026_v1:own_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.10307744614911482,
+              -0.06225478125532162
+            ],
+            "log_loss_ci95_week": [
+              -0.10889595669219714,
+              -0.05464506745458979
+            ],
+            "log_loss_delta": -0.08308798957851371,
+            "rmse_ci95_game": [
+              -2.1620736222779646,
+              -1.4155966753446492
+            ],
+            "rmse_ci95_week": [
+              -2.3043369549525545,
+              -1.2428652622425185
+            ],
+            "rmse_delta": -1.8036706211062725
+          },
+          "2026_v1:own_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.00013142259945365936,
+              0.019384128113998977
+            ],
+            "log_loss_ci95_week": [
+              0.00013726166351326897,
+              0.0182974432263662
+            ],
+            "log_loss_delta": 0.009413281706167953,
+            "rmse_ci95_game": [
+              -0.07564334092652829,
+              0.2524800257317504
+            ],
+            "rmse_ci95_week": [
+              -0.07798620259746061,
+              0.25546546852922486
+            ],
+            "rmse_delta": 0.08242857997691466
+          },
+          "classic_A:ei39_vs_classic_v1:ei39": {
+            "log_loss_ci95_game": [
+              -0.005847083647914206,
+              0.003591282300203731
+            ],
+            "log_loss_ci95_week": [
+              -0.0072800927414239875,
+              0.0032728194859821392
+            ],
+            "log_loss_delta": -0.0008873123267103544,
+            "rmse_ci95_game": [
+              -0.15915172078324766,
+              0.007463022500546674
+            ],
+            "rmse_ci95_week": [
+              -0.23799833358277186,
+              0.039705747980197985
+            ],
+            "rmse_delta": -0.07133876594339839
+          },
+          "classic_A:ei39_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.0192516805454869,
+              0.00028436013147101744
+            ],
+            "log_loss_ci95_week": [
+              -0.018174846140369724,
+              0.00039514731566800404
+            ],
+            "log_loss_delta": -0.00915902325196305,
+            "rmse_ci95_game": [
+              -0.3267946832846479,
+              0.035985874454536784
+            ],
+            "rmse_ci95_week": [
+              -0.3446736344839844,
+              0.09517979758373103
+            ],
+            "rmse_delta": -0.13461827189526865
+          },
+          "classic_A:ei39_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.02333517259440772,
+              -0.003559173243456936
+            ],
+            "log_loss_ci95_week": [
+              -0.021029455339214048,
+              -0.004474703876300836
+            ],
+            "log_loss_delta": -0.013321403406447718,
+            "rmse_ci95_game": [
+              -0.3515928474268487,
+              0.009339568407760514
+            ],
+            "rmse_ci95_week": [
+              -0.37569325620753113,
+              0.056836221518371956
+            ],
+            "rmse_delta": -0.16504373301270192
+          },
+          "classic_A:ei39_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.10879799943083997,
+              -0.06923024785748694
+            ],
+            "log_loss_ci95_week": [
+              -0.11504465604906818,
+              -0.06049148974300978
+            ],
+            "log_loss_delta": -0.0891502110112069,
+            "rmse_ci95_game": [
+              -2.186307617461535,
+              -1.465374965379962
+            ],
+            "rmse_ci95_week": [
+              -2.34906867550275,
+              -1.2820204054260278
+            ],
+            "rmse_delta": -1.8360247919519974
+          },
+          "classic_A:ei39_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.006093238511733853,
+              0.012912992396468195
+            ],
+            "log_loss_ci95_week": [
+              -0.005169059897018977,
+              0.011187871742284231
+            ],
+            "log_loss_delta": 0.0033510602734747597,
+            "rmse_ci95_game": [
+              -0.13371480993802973,
+              0.2168965901499435
+            ],
+            "rmse_ci95_week": [
+              -0.1473905323793842,
+              0.22783193129311988
+            ],
+            "rmse_delta": 0.05007440913118977
+          },
+          "classic_A:own_vs_classic_v1:own": {
+            "log_loss_ci95_game": [
+              -0.006850540588289928,
+              0.002092846501081566
+            ],
+            "log_loss_ci95_week": [
+              -0.007341620456969006,
+              0.0012373293177790298
+            ],
+            "log_loss_delta": -0.002309275260606758,
+            "rmse_ci95_game": [
+              -0.17627958548300254,
+              -0.007022432435203522
+            ],
+            "rmse_ci95_week": [
+              -0.22663824481861358,
+              0.011644596345812984
+            ],
+            "rmse_delta": -0.08849443169477311
+          },
+          "classic_A:own_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.01856797901746402,
+              0.0004517724675356066
+            ],
+            "log_loss_ci95_week": [
+              -0.01731239400293172,
+              0.0005227434270745037
+            ],
+            "log_loss_delta": -0.008666929758122666,
+            "rmse_ci95_game": [
+              -0.3120701285034549,
+              0.04210598812105179
+            ],
+            "rmse_ci95_week": [
+              -0.3322929356083192,
+              0.09724332715204098
+            ],
+            "rmse_delta": -0.12545902558901645
+          },
+          "classic_A:own_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.022800259667710546,
+              -0.003118673338178418
+            ],
+            "log_loss_ci95_week": [
+              -0.020289649492223803,
+              -0.004420804870459163
+            ],
+            "log_loss_delta": -0.012829309912607334,
+            "rmse_ci95_game": [
+              -0.3395071938934048,
+              0.01583423945018743
+            ],
+            "rmse_ci95_week": [
+              -0.36211470449732513,
+              0.06182662694924077
+            ],
+            "rmse_delta": -0.15588448670644972
+          },
+          "classic_A:own_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.10783189263664801,
+              -0.06910419233818581
+            ],
+            "log_loss_ci95_week": [
+              -0.11410982962819,
+              -0.060470537894926
+            ],
+            "log_loss_delta": -0.08865811751736652,
+            "rmse_ci95_game": [
+              -2.1715654788883825,
+              -1.4643088787942304
+            ],
+            "rmse_ci95_week": [
+              -2.330501218797776,
+              -1.2812552986981043
+            ],
+            "rmse_delta": -1.8268655456457452
+          },
+          "classic_A:own_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.005489803398004253,
+              0.013336997054510906
+            ],
+            "log_loss_ci95_week": [
+              -0.004528850139416704,
+              0.0114077993517375
+            ],
+            "log_loss_delta": 0.003843153767315144,
+            "rmse_ci95_game": [
+              -0.12265292381428558,
+              0.22388482967511963
+            ],
+            "rmse_ci95_week": [
+              -0.13628859965536472,
+              0.23433605872409088
+            ],
+            "rmse_delta": 0.05923365543744197
+          },
+          "classic_A_vs_2026_A_descriptive_not_ranked": {
+            "log_loss_ci95_game": [
+              -0.013500617255418568,
+              0.002533276337121638
+            ],
+            "log_loss_ci95_week": [
+              -0.01099966148281441,
+              0.00010095795413352642
+            ],
+            "log_loss_delta": -0.005231564246725884,
+            "rmse_ci95_game": [
+              -0.1533164848356814,
+              0.12241491209772588
+            ],
+            "rmse_ci95_week": [
+              -0.2018405900771623,
+              0.15563803714527144
+            ],
+            "rmse_delta": -0.010349926050697178
+          },
+          "classic_v1:ei39_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.019491871895758614,
+              0.002611014144117286
+            ],
+            "log_loss_ci95_week": [
+              -0.017927947875535862,
+              0.0024882582470065074
+            ],
+            "log_loss_delta": -0.008271710925252695,
+            "rmse_ci95_game": [
+              -0.2684879127305039,
+              0.13263470455770135
+            ],
+            "rmse_ci95_week": [
+              -0.2845468150665882,
+              0.19632597796348883
+            ],
+            "rmse_delta": -0.06327950595187026
+          },
+          "classic_v1:ei39_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.023867416884384644,
+              -0.0016483587875692374
+            ],
+            "log_loss_ci95_week": [
+              -0.022035326557073895,
+              -0.00200637729607917
+            ],
+            "log_loss_delta": -0.012434091079737364,
+            "rmse_ci95_game": [
+              -0.28771199874176767,
+              0.1046352451618163
+            ],
+            "rmse_ci95_week": [
+              -0.3167849699567951,
+              0.16289221843154644
+            ],
+            "rmse_delta": -0.09370496706930354
+          },
+          "classic_v1:ei39_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.10789530616922083,
+              -0.06902029787939011
+            ],
+            "log_loss_ci95_week": [
+              -0.11614039129693543,
+              -0.057473343539055546
+            ],
+            "log_loss_delta": -0.08826289868449655,
+            "rmse_ci95_game": [
+              -2.120179771492845,
+              -1.4049550464808762
+            ],
+            "rmse_ci95_week": [
+              -2.3124143801687045,
+              -1.160346945924422
+            ],
+            "rmse_delta": -1.764686026008599
+          },
+          "classic_v1:ei39_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.005805276867263504,
+              0.014944108855626604
+            ],
+            "log_loss_ci95_week": [
+              -0.005107682331428892,
+              0.014008111647100148
+            ],
+            "log_loss_delta": 0.004238372600185114,
+            "rmse_ci95_game": [
+              -0.0572503947201771,
+              0.3033214683344991
+            ],
+            "rmse_ci95_week": [
+              -0.10389742526763786,
+              0.34642688301715624
+            ],
+            "rmse_delta": 0.12141317507458815
+          },
+          "classic_v1:own_vs_darko_dpm_daily": {
+            "log_loss_ci95_game": [
+              -0.016940134146845972,
+              0.0036740120443384144
+            ],
+            "log_loss_ci95_week": [
+              -0.014744489865810107,
+              0.002366695532295007
+            ],
+            "log_loss_delta": -0.006357654497515908,
+            "rmse_ci95_game": [
+              -0.2235222199873354,
+              0.14402156230431692
+            ],
+            "rmse_ci95_week": [
+              -0.23353917614790837,
+              0.18787725955921888
+            ],
+            "rmse_delta": -0.036964593894243336
+          },
+          "classic_v1:own_vs_ei_daily": {
+            "log_loss_ci95_game": [
+              -0.021364043094904618,
+              -0.000361676232443072
+            ],
+            "log_loss_ci95_week": [
+              -0.018644954694635275,
+              -0.0016960280439922793
+            ],
+            "log_loss_delta": -0.010520034652000576,
+            "rmse_ci95_game": [
+              -0.25198480176015786,
+              0.11575364586248556
+            ],
+            "rmse_ci95_week": [
+              -0.2611637423112964,
+              0.15330174205299543
+            ],
+            "rmse_delta": -0.06739005501167661
+          },
+          "classic_v1:own_vs_hca": {
+            "log_loss_ci95_game": [
+              -0.10431499927569661,
+              -0.06879112250741934
+            ],
+            "log_loss_ci95_week": [
+              -0.11202284460468251,
+              -0.05801923332499711
+            ],
+            "log_loss_delta": -0.08634884225675976,
+            "rmse_ci95_game": [
+              -2.0653763771962654,
+              -1.4016729515029402
+            ],
+            "rmse_ci95_week": [
+              -2.2422864698604976,
+              -1.1795787868625593
+            ],
+            "rmse_delta": -1.738371113950972
+          },
+          "classic_v1:own_vs_team_daily": {
+            "log_loss_ci95_game": [
+              -0.0037235189270395956,
+              0.01666252484269811
+            ],
+            "log_loss_ci95_week": [
+              -0.0023709009105270544,
+              0.014948886591748253
+            ],
+            "log_loss_delta": 0.006152429027921902,
+            "rmse_ci95_game": [
+              -0.0290148105971189,
+              0.3241778914330686
+            ],
+            "rmse_ci95_week": [
+              -0.0560613055346189,
+              0.34375580294174823
+            ],
+            "rmse_delta": 0.14772808713221508
+          }
+        },
+        "games": 1225,
+        "weeks": 25
+      }
+    }
+  },
+  "runtime_seconds": 1930.3,
+  "stability": {
+    "2022->2023": {
+      "asof_season_end:2026_A_total": 0.8447,
+      "asof_season_end:2026_N_total": 0.8303,
+      "asof_season_end:classic_A_total": 0.768,
+      "asof_season_end:classic_N_total": 0.6917,
+      "asof_season_end:players": 284,
+      "descriptive:2026_A_total": 0.8489,
+      "descriptive:2026_N_total": 0.8358,
+      "descriptive:classic_A_total": 0.7625,
+      "descriptive:classic_N_total": 0.6937,
+      "descriptive:players": 284
+    },
+    "2023->2024": {
+      "asof_season_end:2026_A_total": 0.8715,
+      "asof_season_end:2026_N_total": 0.8319,
+      "asof_season_end:classic_A_total": 0.7804,
+      "asof_season_end:classic_N_total": 0.7109,
+      "asof_season_end:players": 276,
+      "descriptive:2026_A_total": 0.8659,
+      "descriptive:2026_N_total": 0.8386,
+      "descriptive:classic_A_total": 0.7734,
+      "descriptive:classic_N_total": 0.7191,
+      "descriptive:players": 276
+    },
+    "2024->2025": {
+      "asof_season_end:2026_A_total": 0.8598,
+      "asof_season_end:2026_N_total": 0.8215,
+      "asof_season_end:classic_A_total": 0.7472,
+      "asof_season_end:classic_N_total": 0.6726,
+      "asof_season_end:players": 279,
+      "descriptive:2026_A_total": 0.852,
+      "descriptive:2026_N_total": 0.8298,
+      "descriptive:classic_A_total": 0.7258,
+      "descriptive:classic_N_total": 0.6751,
+      "descriptive:players": 279
+    }
+  },
+  "v1_reproduction": {
+    "outer_gold_2023_25:2026": {
+      "difference": 0.0,
+      "published_v1": 14290.3704,
+      "refit": 14290.3704
+    },
+    "outer_gold_2023_25:classic": {
+      "difference": 0.0,
+      "published_v1": 14296.209,
+      "refit": 14296.209
+    },
+    "silver_2025_26:2026": {
+      "difference": 0.0,
+      "published_v1": 14319.383,
+      "refit": 14319.383
+    },
+    "silver_2025_26:classic": {
+      "difference": 0.0,
+      "published_v1": 14322.4618,
+      "refit": 14322.4618
+    }
+  },
+  "version": "lebron-validation-issue-392-v2"
+}

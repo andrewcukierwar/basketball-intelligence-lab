@@ -15,6 +15,8 @@ This note measures what they change in forecasts. The code is `bil.models.lebron
 
 **Evidence class.** **Experimental.** Only development rows (before 2023-07-01) are used, and nothing is selected: every arm and constant was fixed before the run. The #317 reference, its builds and the #318 results are unchanged (project plan rule 3).
 
+**Code retired in #392.** LEBRON v2 consolidated this study's solver, folds and levels into `bil.models.lebron.rapm`, and removed the study module. The commands below run at commit `c4cdc94`, where the code and pinned builds match these results.
+
 ## Design
 
 | Item | Value |

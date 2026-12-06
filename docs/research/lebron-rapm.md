@@ -13,6 +13,67 @@ This implements [spec §3.4–3.5 and §4](lebron-methodology.md#34-prior-inform
 
 No LEBRON value or EPM output was read or fit. All selection uses data before 2023-07-01.
 
+## v2: `lebron-rapm-v3` (#392)
+
+This is the current reference. The v1 build (`lebron-rapm-v2`), described in the sections after this one, is kept for provenance. The v1 code runs at commit `96a711e`, the v1 freeze commit. v2 combines three fixes that #381 and #382 validated on development data:
+
+| Change | v1 | v2 | Evidence class |
+| --- | --- | --- | --- |
+| Penalty | α = λ·n/2 (S8) | A fixed α, independent of the window's size (MAP form), for every fit | **Experimental** (#381) |
+| Possession level | The fit window's mean | `recent:h`, a decayed mean of all earlier unadjusted points | **Experimental** (#381) |
+| Offense luck target (variant A) | `shooter_*`: box-log p̂ | `shooter_modelrow_*`: model-row p̂ (`lebron-luck-v4`) | **Experimental** (#382) |
+
+The box prior stays `lebron-box-prior-v3`, because the isolated smoothed candidate was not promoted ([lebron-box-prior.md](lebron-box-prior.md)). Team-X padding and a scaled boxPIPM are excluded (#392).
+
+**Code.** One module, `bil.models.lebron.rapm`, holds the components shared by the build, `validation.py` and `agreement.py`:
+- the exact ridge solver (`Normal`: one Cholesky factor per α, shared by every target and prior)
+- the prior loader (`BoxPriors`)
+- the level function (`level`)
+- the development-fold harness (`cutoffs`, `holdouts`, `forecast`)
+
+**Selection (before 2023-07-01 only).** Cutoffs fall on days 0, 1, 3, 7 and 14 of each season, then every 14 days. Each cutoff scores the regular-season possessions up to the next one, so every development possession is scored once, including the opening weeks.
+- **(α, level).** Chosen jointly per configuration on #381's selection seasons, over α ∈ {30, …, 100,000} and levels {`window`, `recent:30`, `recent:90`, `recent:365`}.
+- **Zero-prior α.** Chosen the same way, at the chosen level.
+- **Half-life.** The `2026` half-life stays #317's 365 days; #381 found the surface flat.
+- **Descriptive clock.** Uses the same fixed α.
+
+| | `classic` | `2026` |
+| --- | --- | --- |
+| α | 3,000 | 3,000 |
+| Level | `recent:30` | `recent:90` |
+| Zero-prior α | 3,000 | 1,000 |
+
+None of these values is at the edge of its grid.
+
+**Development gate (v2 − v1, possession MSE, game-clustered 95% intervals).** v1 is refit here with box-log p̂, α = λ·n/2 and the window level. "Development" covers every scored development possession (selection and test seasons). "Test" is the held-out 2020–23 seasons.
+
+| Subset | `classic` | `2026` |
+| --- | --- | --- |
+| Development | **−4.49 [−5.03, −3.91]** | **−1.45 [−1.81, −1.12]** |
+| Development, days 0–14 | **−26.07 [−31.45, −21.16]** | +2.09 [+0.92, +3.24] worse |
+| Test 2020–23 | **−5.81 [−7.16, −4.48]** | **−2.20 [−2.79, −1.62]** |
+| Test, days 0–14 | **−21.34 [−33.36, −9.35]** | +3.50 [+2.03, +4.96] worse |
+
+The gate required `classic` overall and in days 0–14, and `2026` overall, each on both development and test. It **passed**. `2026` in the first two weeks is worse under v2. That slice was not part of the gate, and it is reported rather than tuned away. Two likely sources are not separated here: early in the season the `recent:90` level is dominated by the previous season's late and playoff games, and a fixed α lets two weeks of rows move a 10-year window slightly more than v1's.
+
+**One change at a time (v2 minus v2 without the change).**
+
+| Change | `classic` development | `classic` test | `2026` development | `2026` test |
+| --- | --- | --- | --- | --- |
+| Fixed α (vs. λ·n/2) | **−2.98 [−3.47, −2.46]** | **−2.67 [−3.82, −1.60]** | −0.05 [−0.17, +0.07] | −0.11 [−0.25, +0.03] |
+| Recent level (vs. window) | **−1.29 [−1.49, −1.09]** | **−2.71 [−3.34, −2.05]** | **−1.39 [−1.73, −1.07]** | **−1.96 [−2.51, −1.40]** |
+| Model-row p̂ (vs. box-log) | **−0.04 [−0.07, −0.01]** | **−0.12 [−0.19, −0.05]** | −0.03 [−0.07, +0.02] | **−0.11 [−0.18, −0.04]** |
+
+These results are in the build's `selection.json`, and in [lebron-rapm-v3.json](lebron-rapm-v3.json) under `selection`. The selection and gate took 365 s.
+
+**As-of output.** v2's as-of rows add `<config>_prior_centered_off/_def` (the box prior centered on the window's exposure) and `<config>_level` (the possession level). They drop v1's `<config>_league_mean`.
+
+```sh
+uv run python -m bil.models.lebron.luck --data data --out data/processed/lebron-luck-v4
+uv run python -m bil.models.lebron.rapm --out data/processed/lebron-rapm-v3 \
+    --summary docs/research/lebron-rapm-v3.json
+```
+
 ## Inputs
 
 | Input | Source |

@@ -1,0 +1,1330 @@
+{
+  "arms": [
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_A",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v1",
+      "name": "classic_v1",
+      "offense_target": "shooter",
+      "penalty": "v1",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_scaled_penalty",
+      "offense_target": "modelrow",
+      "penalty": "v1",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v1",
+      "name": "classic_window_level",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_box_phat",
+      "offense_target": "shooter",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "modelrow",
+      "level": "v2",
+      "name": "classic_luck_B",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "padded",
+      "level": "v2",
+      "name": "classic_luck_C",
+      "offense_target": "padded",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "none",
+      "level": "v2",
+      "name": "classic_luck_N",
+      "offense_target": "none",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_pad_i",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_i_off",
+        "classic_i_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_pad_iii",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_iii_off",
+        "classic_iii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_pad_iv",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_iv_off",
+        "classic_iv_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_roles_hard",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "hard",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_centering_off",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off_raw",
+        "classic_ii_def_raw"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_team_adjust",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off_team",
+        "classic_ii_def_team"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_zero_prior",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": null,
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_window_decay",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": true,
+      "config": "classic",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "classic_box_only",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "classic_ii_off",
+        "classic_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_A",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v1",
+      "name": "2026_v1",
+      "offense_target": "shooter",
+      "penalty": "v1",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_scaled_penalty",
+      "offense_target": "modelrow",
+      "penalty": "v1",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v1",
+      "name": "2026_window_level",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_box_phat",
+      "offense_target": "shooter",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "modelrow",
+      "level": "v2",
+      "name": "2026_luck_B",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "padded",
+      "level": "v2",
+      "name": "2026_luck_C",
+      "offense_target": "padded",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "none",
+      "level": "v2",
+      "name": "2026_luck_N",
+      "offense_target": "none",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_pad_i",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_i_off",
+        "2026_i_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_pad_iii",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_iii_off",
+        "2026_iii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_pad_iv",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_iv_off",
+        "2026_iv_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_roles_hard",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "hard",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_centering_off",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off_raw",
+        "2026_ii_def_raw"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_team_adjust",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off_team",
+        "2026_ii_def_team"
+      ],
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_zero_prior",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": null,
+      "window": "decay"
+    },
+    {
+      "box_only": false,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_window_season",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "season"
+    },
+    {
+      "box_only": true,
+      "config": "2026",
+      "defense_target": "team",
+      "level": "v2",
+      "name": "2026_box_only",
+      "offense_target": "modelrow",
+      "penalty": "v2",
+      "prior": [
+        "main",
+        "2026_ii_off",
+        "2026_ii_def"
+      ],
+      "window": "decay"
+    }
+  ],
+  "calibration": {
+    "games": 2460,
+    "heads": {
+      "2026_A": {
+        "a": 2.026491054639411,
+        "b": 1.1112960694764995,
+        "sigma": 13.434354403411433
+      },
+      "2026_v1": {
+        "a": 2.026527155099726,
+        "b": 1.156487379393401,
+        "sigma": 13.437136073173994
+      },
+      "classic_A": {
+        "a": 2.073337194953638,
+        "b": 0.9305507606927734,
+        "sigma": 13.558287019883922
+      },
+      "classic_v1": {
+        "a": 2.0698685043785323,
+        "b": 0.8727972807340674,
+        "sigma": 13.633150002408748
+      }
+    },
+    "possession_mse": {
+      "2026_A": 14100.4832,
+      "2026_v1": 14102.7862,
+      "classic_A": 14104.8449,
+      "classic_v1": 14110.8099
+    },
+    "possessions": 418731,
+    "provenance": "development (before 2023-07-01); classic uses external constants (boxPIPM, S7 X) fit on overlapping seasons",
+    "seasons": [
+      2021,
+      2022
+    ]
+  },
+  "code_commit": "c2e06df09bb8df3f8606825868a8eb7a93621dfd",
+  "code_sha256": {
+    "bil/features/box.py": "66170e63fd0c8aafc8544280a02fb342fb0a66f0e57d0beb2be366069bea8278",
+    "bil/features/box_build.py": "4617d30b9cf0d7a44e9aa30f7eff8de5a485d4804117795994a2d3bec91b3518",
+    "bil/models/darko/aging.py": "b990df796490a44f00ce7b2a41824e77085169abf632167f383fec6979f8d982",
+    "bil/models/darko/dpm.py": "f6a899467bc050071a9c08d296e48a0b4cad33a1644fd02769b37770d2fcac9a",
+    "bil/models/darko/kalman_skills.py": "c49d53bb07eea2c2c08de49b1a8a35e97356c97a0ebc3250f560461f2b49b85b",
+    "bil/models/darko/run_skills_benchmark.py": "ebd7dd4f7e7da2cfaa2c8614aaaf57a95714d1f23021f01971508a7dc9c8a4f3",
+    "bil/models/darko/validation.py": "1c511541a40425083e650f13682fcfc94030f3ee79b76589405fdf8827f66e30",
+    "bil/models/ei_2025_silver_replay.py": "9c4b2b845461efe66ef9b76cb1d0f0740e2a75c99637e70766289e45f67f886b",
+    "bil/models/expected_impact.py": "8bca8211b41a3078f9d6741296f2168325cde195f60daa0cbcfed104cbeb7855",
+    "bil/models/expected_impact_outer.py": "897dcb567836b0dfdf42891d0b77566d78cdcdeb15fff1463657b1aacbe72397",
+    "bil/models/lebron/luck.py": "23d7f7983059854e71abd443cde56a4c8c7b33d08946db9b81e0e3122dfefb8d",
+    "bil/models/lebron/rapm.py": "c62d1d2ead6ff51f03dc106143ef00891bf7134da1c1835a2a1fc29ebda36bfb",
+    "bil/models/lebron/roles.py": "d132f3be1a154b0f3e3f6f90ce15ccf89e9ded35c4a45773e0740d15cb7b42f0",
+    "bil/models/lebron/validation.py": "868f60e8485b872e5b5c21f3674052b5cab43395198ee02c8add6f1834aca207",
+    "bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
+    "bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
+    "bil/models/rapm/reference.py": "c73f7f1996e82a3df063b7ac9ad43be5cea720a08e54b3f787551d75d59542bc",
+    "bil/models/refresh_cadence.py": "5ea0d71a8c14b02cad82b64eb910497ce57984593eaaf4434aee9797cb5cdfec",
+    "bil/models/spm.py": "42b1cfd95d70ab3e37047738fc105d1570ca5b1957db53e2eb9c6224f1a64930",
+    "bil/models/spm_build.py": "8ca32d93ecd50f4573879f1cfbcf4659d7b7a12bca706d5fe541628f4eeb64fa",
+    "bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3"
+  },
+  "constants": {
+    "cold_rating": -2.7,
+    "fallback_half_life": 365.0,
+    "half_life": 365.0,
+    "health": {
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "max_abs": 2.0,
+      "rms_days": [
+        3,
+        14,
+        150
+      ]
+    },
+    "label_lambda": 0.05,
+    "label_min_possessions": 250.0,
+    "next_season_pairs": {
+      "development": [
+        [
+          2020,
+          2021
+        ],
+        [
+          2021,
+          2022
+        ]
+      ],
+      "evaluation": [
+        [
+          2022,
+          2023
+        ],
+        [
+          2023,
+          2024
+        ],
+        [
+          2024,
+          2025
+        ]
+      ]
+    },
+    "periods": {
+      "outer_gold_2023_25": [
+        2023,
+        2024
+      ],
+      "silver_2025_26": [
+        2025
+      ]
+    },
+    "provenance": {
+      "classic": "lebron-classic: external constants (boxPIPM, S7 X) fit on overlapping seasons; #315 classic role rules revised after a face-validity review that included 2023-26",
+      "outer_gold_2023_25": "gold 2023-25: previously inspected",
+      "silver_2025_26": "silver 2025-26: development-exposed (ADR-0051); v1's results on it were seen before v2 was specified (#392)",
+      "v2": "v2's changes (#381, #382) were chosen on development folds, but were proposed after v1's 2023-26 results were seen (#318); gold and silver are not untouched for v2"
+    },
+    "stability_min_possessions": 2000.0,
+    "v1_lambda": {
+      "2026": 0.025,
+      "classic": 0.1
+    }
+  },
+  "crosscheck_vs_published_asof": {
+    "max_abs_difference": {
+      "2026_A": 4.999338054645364e-09,
+      "classic_A": 4.999999997368221e-09
+    },
+    "player_games": 5657
+  },
+  "development_checks": {
+    "next_season_rapm": {
+      "2020->2021": {
+        "2026_A": {
+          "r_defense": 0.3274,
+          "r_offense": 0.447,
+          "r_total": 0.4721,
+          "weighted_rmse_total": 1.7279
+        },
+        "2026_box_only": {
+          "r_defense": 0.1838,
+          "r_offense": 0.4279,
+          "r_total": 0.406,
+          "weighted_rmse_total": 1.4692
+        },
+        "2026_v1": {
+          "r_defense": 0.3292,
+          "r_offense": 0.4522,
+          "r_total": 0.4758,
+          "weighted_rmse_total": 1.6749
+        },
+        "2026_zero_prior": {
+          "r_defense": 0.3001,
+          "r_offense": 0.3841,
+          "r_total": 0.4131,
+          "weighted_rmse_total": 1.994
+        },
+        "classic_A": {
+          "r_defense": 0.2172,
+          "r_offense": 0.4323,
+          "r_total": 0.4398,
+          "weighted_rmse_total": 2.5409
+        },
+        "classic_box_only": {
+          "r_defense": 0.1369,
+          "r_offense": 0.4203,
+          "r_total": 0.4099,
+          "weighted_rmse_total": 2.6369
+        },
+        "classic_v1": {
+          "r_defense": 0.1872,
+          "r_offense": 0.4307,
+          "r_total": 0.4311,
+          "weighted_rmse_total": 2.5419
+        },
+        "classic_zero_prior": {
+          "r_defense": 0.2472,
+          "r_offense": 0.3678,
+          "r_total": 0.3782,
+          "weighted_rmse_total": 1.4992
+        },
+        "players": 406,
+        "unrated": 72
+      },
+      "2021->2022": {
+        "2026_A": {
+          "r_defense": 0.3007,
+          "r_offense": 0.4789,
+          "r_total": 0.4811,
+          "weighted_rmse_total": 1.7261
+        },
+        "2026_box_only": {
+          "r_defense": 0.1212,
+          "r_offense": 0.4611,
+          "r_total": 0.3948,
+          "weighted_rmse_total": 1.4369
+        },
+        "2026_v1": {
+          "r_defense": 0.2991,
+          "r_offense": 0.4849,
+          "r_total": 0.4827,
+          "weighted_rmse_total": 1.64
+        },
+        "2026_zero_prior": {
+          "r_defense": 0.3055,
+          "r_offense": 0.4137,
+          "r_total": 0.4446,
+          "weighted_rmse_total": 1.9497
+        },
+        "classic_A": {
+          "r_defense": 0.2013,
+          "r_offense": 0.4192,
+          "r_total": 0.423,
+          "weighted_rmse_total": 2.5454
+        },
+        "classic_box_only": {
+          "r_defense": 0.0734,
+          "r_offense": 0.4222,
+          "r_total": 0.37,
+          "weighted_rmse_total": 2.6594
+        },
+        "classic_v1": {
+          "r_defense": 0.1406,
+          "r_offense": 0.43,
+          "r_total": 0.404,
+          "weighted_rmse_total": 2.5636
+        },
+        "classic_zero_prior": {
+          "r_defense": 0.3185,
+          "r_offense": 0.3138,
+          "r_total": 0.3791,
+          "weighted_rmse_total": 1.4468
+        },
+        "players": 403,
+        "unrated": 53
+      }
+    },
+    "stability": {
+      "2005->2006": {
+        "asof_season_end:2026_A_total": 0.7559,
+        "asof_season_end:2026_N_total": 0.7632,
+        "asof_season_end:classic_A_total": 0.7283,
+        "asof_season_end:classic_N_total": 0.6882,
+        "asof_season_end:players": 253,
+        "descriptive:2026_A_total": 0.7593,
+        "descriptive:2026_N_total": 0.7564,
+        "descriptive:classic_A_total": 0.7146,
+        "descriptive:classic_N_total": 0.6839,
+        "descriptive:players": 253
+      },
+      "2006->2007": {
+        "asof_season_end:2026_A_total": 0.8323,
+        "asof_season_end:2026_N_total": 0.8148,
+        "asof_season_end:classic_A_total": 0.705,
+        "asof_season_end:classic_N_total": 0.6542,
+        "asof_season_end:players": 253,
+        "descriptive:2026_A_total": 0.8278,
+        "descriptive:2026_N_total": 0.8196,
+        "descriptive:classic_A_total": 0.6897,
+        "descriptive:classic_N_total": 0.6517,
+        "descriptive:players": 253
+      },
+      "2007->2008": {
+        "asof_season_end:2026_A_total": 0.845,
+        "asof_season_end:2026_N_total": 0.8138,
+        "asof_season_end:classic_A_total": 0.6868,
+        "asof_season_end:classic_N_total": 0.6376,
+        "asof_season_end:players": 252,
+        "descriptive:2026_A_total": 0.8423,
+        "descriptive:2026_N_total": 0.82,
+        "descriptive:classic_A_total": 0.672,
+        "descriptive:classic_N_total": 0.6372,
+        "descriptive:players": 252
+      },
+      "2008->2009": {
+        "asof_season_end:2026_A_total": 0.8294,
+        "asof_season_end:2026_N_total": 0.8229,
+        "asof_season_end:classic_A_total": 0.6816,
+        "asof_season_end:classic_N_total": 0.6384,
+        "asof_season_end:players": 252,
+        "descriptive:2026_A_total": 0.8334,
+        "descriptive:2026_N_total": 0.8266,
+        "descriptive:classic_A_total": 0.6736,
+        "descriptive:classic_N_total": 0.6317,
+        "descriptive:players": 252
+      },
+      "2009->2010": {
+        "asof_season_end:2026_A_total": 0.8273,
+        "asof_season_end:2026_N_total": 0.8031,
+        "asof_season_end:classic_A_total": 0.6592,
+        "asof_season_end:classic_N_total": 0.6195,
+        "asof_season_end:players": 270,
+        "descriptive:2026_A_total": 0.8115,
+        "descriptive:2026_N_total": 0.8029,
+        "descriptive:classic_A_total": 0.6322,
+        "descriptive:classic_N_total": 0.6088,
+        "descriptive:players": 270
+      },
+      "2014->2015": {
+        "asof_season_end:2026_A_total": 0.8218,
+        "asof_season_end:2026_N_total": 0.8046,
+        "asof_season_end:classic_A_total": 0.7292,
+        "asof_season_end:classic_N_total": 0.688,
+        "asof_season_end:players": 281,
+        "descriptive:2026_A_total": 0.819,
+        "descriptive:2026_N_total": 0.805,
+        "descriptive:classic_A_total": 0.7211,
+        "descriptive:classic_N_total": 0.6857,
+        "descriptive:players": 281
+      },
+      "2015->2016": {
+        "asof_season_end:2026_A_total": 0.8753,
+        "asof_season_end:2026_N_total": 0.8352,
+        "asof_season_end:classic_A_total": 0.7619,
+        "asof_season_end:classic_N_total": 0.6972,
+        "asof_season_end:players": 277,
+        "descriptive:2026_A_total": 0.8747,
+        "descriptive:2026_N_total": 0.8397,
+        "descriptive:classic_A_total": 0.7487,
+        "descriptive:classic_N_total": 0.6925,
+        "descriptive:players": 277
+      },
+      "2018->2019": {
+        "asof_season_end:2026_A_total": 0.8405,
+        "asof_season_end:2026_N_total": 0.8276,
+        "asof_season_end:classic_A_total": 0.7441,
+        "asof_season_end:classic_N_total": 0.7118,
+        "asof_season_end:players": 258,
+        "descriptive:2026_A_total": 0.8435,
+        "descriptive:2026_N_total": 0.8273,
+        "descriptive:classic_A_total": 0.7343,
+        "descriptive:classic_N_total": 0.7021,
+        "descriptive:players": 258
+      },
+      "2019->2020": {
+        "asof_season_end:2026_A_total": 0.8459,
+        "asof_season_end:2026_N_total": 0.7985,
+        "asof_season_end:classic_A_total": 0.7511,
+        "asof_season_end:classic_N_total": 0.6964,
+        "asof_season_end:players": 271,
+        "descriptive:2026_A_total": 0.8494,
+        "descriptive:2026_N_total": 0.8125,
+        "descriptive:classic_A_total": 0.7354,
+        "descriptive:classic_N_total": 0.6879,
+        "descriptive:players": 271
+      },
+      "2020->2021": {
+        "asof_season_end:2026_A_total": 0.8488,
+        "asof_season_end:2026_N_total": 0.8307,
+        "asof_season_end:classic_A_total": 0.7583,
+        "asof_season_end:classic_N_total": 0.7128,
+        "asof_season_end:players": 294,
+        "descriptive:2026_A_total": 0.854,
+        "descriptive:2026_N_total": 0.8336,
+        "descriptive:classic_A_total": 0.7526,
+        "descriptive:classic_N_total": 0.7154,
+        "descriptive:players": 294
+      },
+      "2021->2022": {
+        "asof_season_end:2026_A_total": 0.8654,
+        "asof_season_end:2026_N_total": 0.8291,
+        "asof_season_end:classic_A_total": 0.7634,
+        "asof_season_end:classic_N_total": 0.6846,
+        "asof_season_end:players": 279,
+        "descriptive:2026_A_total": 0.8577,
+        "descriptive:2026_N_total": 0.8313,
+        "descriptive:classic_A_total": 0.748,
+        "descriptive:classic_N_total": 0.6806,
+        "descriptive:players": 279
+      }
+    }
+  },
+  "inputs_sha256": {
+    "data/processed/lebron-box-prior-hard-v1/asof.parquet": "b7b1fc4a6c73e9932cae21da38881fa6e0bdde0e6bc33e3553dc9aebb54ab6df",
+    "data/processed/lebron-box-prior-hard-v1/descriptive.parquet": "5aac8e65d71e9952e4af5af8962fb70c51c47ea8b8e8260557f44207afd05ec2",
+    "data/processed/lebron-box-prior-hard-v1/manifest.json": "666d828597b473f1daf3865a5c54821efaf214df275355b016985722cec5306c",
+    "data/processed/lebron-box-prior-v3/asof.parquet": "d372acd4a5a8d82d0cf82fb96f26fb63b293d9a33db11d7be005e790a34d29d7",
+    "data/processed/lebron-box-prior-v3/descriptive.parquet": "eda279c3da92a01235a1de7884b04cf72379fb5781cbf7ad8e6b078e8ccb4e86",
+    "data/processed/lebron-box-prior-v3/manifest.json": "4977940dcdb150739cdfea03f75be621fb08d3d485ca4c3fab666c83b37a4225",
+    "data/processed/lebron-luck-v4/2004-05.parquet": "dd50c284137dd55549f6e0d4f21a2778fc1f3ce7d365291276be3950c5f98ff4",
+    "data/processed/lebron-luck-v4/2005-06.parquet": "6984845da4cd52601596104b7a7c204de81939fe7e8e16deab820e5e4dcf19d0",
+    "data/processed/lebron-luck-v4/2006-07.parquet": "433deb1bc38d6964a27deae9ece7c50881ee09d41a82a9bf1bda3d76116a9ce0",
+    "data/processed/lebron-luck-v4/2007-08.parquet": "e92d3d16aafe47b19ade778234e62545dc7f7033f23a0d412e6956d2dc344207",
+    "data/processed/lebron-luck-v4/2008-09.parquet": "1c2e73853637629745fca7d83bc735fd76983e7133285e98f66c5d118ac02dbc",
+    "data/processed/lebron-luck-v4/2009-10.parquet": "86c73fe8e2c8823cde86f2f40f1eaf35ff8724fba59ebb76bb707e74f3d6046c",
+    "data/processed/lebron-luck-v4/2010-11.parquet": "abcbb6a991016e9fc02cd54185956037b6f4d479a3f8217f28d2ef6d4265f4c4",
+    "data/processed/lebron-luck-v4/2012-13.parquet": "df4abf795851c86e867c1bb2d02228bff1165e0f609bc5200beaf6747fc3b888",
+    "data/processed/lebron-luck-v4/2014-15.parquet": "9d7ab67b76ab338875b309d9c5ac2e74b697c4dc0b92b41390834c53cb2de4b1",
+    "data/processed/lebron-luck-v4/2015-16.parquet": "480421f3048ad1e36edb2f42bc421e6a1d8246d806eeed60ce39c2c5b41f9aab",
+    "data/processed/lebron-luck-v4/2016-17.parquet": "e22e17542f8de245d74ebc01b6069aa0107513d0258e5c7eb315c71ca5b099d1",
+    "data/processed/lebron-luck-v4/2018-19.parquet": "ab584a69ff134baca56ef2c5852123a81a31ba00c9424c45c77e4ec6173a6f12",
+    "data/processed/lebron-luck-v4/2019-20.parquet": "2d8d26f880f310672c9fae872f45e235ca94039196f5e7222cbc8f3887508f7c",
+    "data/processed/lebron-luck-v4/2020-21.parquet": "250248e9c4b551fca8c70270e8c3e7006617589f4228b0addd3c2475f5fef37e",
+    "data/processed/lebron-luck-v4/2021-22.parquet": "cd7d5a21f9e3f7e558d8c1315bc99692102f86016dd30d054ab94814617c38a0",
+    "data/processed/lebron-luck-v4/2022-23.parquet": "e81121c774f1b31882a9c6740bc8895acc9fc7b8389c8fc9901004ef5561a006",
+    "data/processed/lebron-luck-v4/2023-24.parquet": "b142ada3f76fa54f31be84d5d4646bb06249c0d247ab6911afb6d77c63cda226",
+    "data/processed/lebron-luck-v4/2024-25.parquet": "097fa957f607c05f56c7d49a31fa21c4dc1add6803e9f6e68e0eee426028d98a",
+    "data/processed/lebron-luck-v4/2025-26.parquet": "e3959c7151772db334fb77b2a7bd070c08780f4dff28875251cad79d3cb8a979",
+    "data/processed/lebron-luck-v4/manifest.json": "82a04180b8eed575c18aa0653b048ad5bc5628a2c982e084aba68a8926f9f347",
+    "data/processed/lebron-rapm-v3/manifest.json": "c8f7217241b3d032d61d1d4d762bf3bf994e3d7a6361bfbcbe1f962eb2f44dbb"
+  },
+  "primary": [
+    "classic_A",
+    "2026_A"
+  ],
+  "selection": {
+    "alphas": {
+      "2026": 3000.0,
+      "classic": 3000.0
+    },
+    "development_folds": {
+      "2026": {
+        "alpha": 3000.0,
+        "at_grid_edge": {
+          "alpha": false,
+          "zero_prior_alpha": false
+        },
+        "gate_v2_minus_v1": {
+          "development": {
+            "ci95_game": [
+              -1.8068,
+              -1.1151
+            ],
+            "delta": -1.4507,
+            "verdict": "better"
+          },
+          "development_days_0_14": {
+            "ci95_game": [
+              0.9152,
+              3.2383
+            ],
+            "delta": 2.0869,
+            "verdict": "worse"
+          },
+          "test": {
+            "ci95_game": [
+              -2.7911,
+              -1.6218
+            ],
+            "delta": -2.2044,
+            "verdict": "better"
+          },
+          "test_days_0_14": {
+            "ci95_game": [
+              2.0319,
+              4.9622
+            ],
+            "delta": 3.4968,
+            "verdict": "worse"
+          }
+        },
+        "level": "recent:90",
+        "mse": {
+          "development": {
+            "box_only_recent": 13662.8268,
+            "v1": 13655.4129,
+            "v2": 13653.9622
+          },
+          "development_days_0_14": {
+            "box_only_recent": 13560.4822,
+            "v1": 13551.7331,
+            "v2": 13553.8201
+          },
+          "test": {
+            "box_only_recent": 14126.4084,
+            "v1": 14119.4572,
+            "v2": 14117.2529
+          },
+          "test_days_0_14": {
+            "box_only_recent": 14080.7357,
+            "v1": 14072.7282,
+            "v2": 14076.225
+          }
+        },
+        "possessions": {
+          "development": 1599753,
+          "development_days_0_14": 141882,
+          "test": 604865,
+          "test_days_0_14": 54925
+        },
+        "seasons": {
+          "select": [
+            2014,
+            2015,
+            2016,
+            2018,
+            2019
+          ],
+          "test": [
+            2020,
+            2021,
+            2022
+          ]
+        },
+        "select_mse": {
+          "fixed:100000|recent:30": 13379.219,
+          "fixed:100000|recent:365": 13380.854,
+          "fixed:100000|recent:90": 13379.3183,
+          "fixed:100000|window": 13380.854,
+          "fixed:10000|recent:30": 13374.1379,
+          "fixed:10000|recent:365": 13375.4468,
+          "fixed:10000|recent:90": 13374.1322,
+          "fixed:10000|window": 13375.4468,
+          "fixed:1000|recent:30": 13374.197,
+          "fixed:1000|recent:365": 13374.6394,
+          "fixed:1000|recent:90": 13373.8662,
+          "fixed:1000|window": 13374.6394,
+          "fixed:100|recent:30": 13390.1116,
+          "fixed:100|recent:365": 13389.899,
+          "fixed:100|recent:90": 13389.469,
+          "fixed:100|window": 13389.899,
+          "fixed:30000|recent:30": 13376.8848,
+          "fixed:30000|recent:365": 13378.415,
+          "fixed:30000|recent:90": 13376.9505,
+          "fixed:30000|window": 13378.415,
+          "fixed:3000|recent:30": 13372.4451,
+          "fixed:3000|recent:365": 13373.3363,
+          "fixed:3000|recent:90": 13372.294,
+          "fixed:3000|window": 13373.3363,
+          "fixed:300|recent:30": 13380.8227,
+          "fixed:300|recent:365": 13380.8559,
+          "fixed:300|recent:90": 13380.3032,
+          "fixed:300|window": 13380.8559,
+          "fixed:30|recent:30": 13402.7313,
+          "fixed:30|recent:365": 13402.3574,
+          "fixed:30|recent:90": 13402.0041,
+          "fixed:30|window": 13402.3574
+        },
+        "select_zero_prior_mse": {
+          "fixed:100": 13389.4956,
+          "fixed:1000": 13375.6805,
+          "fixed:10000": 13382.7367,
+          "fixed:100000": 13394.573,
+          "fixed:30": 13401.9397,
+          "fixed:300": 13380.7238,
+          "fixed:3000": 13376.7691,
+          "fixed:30000": 13389.3741
+        },
+        "v2_minus_without": {
+          "fixed_alpha": {
+            "development": {
+              "ci95_game": [
+                -0.1672,
+                0.0719
+              ],
+              "delta": -0.0452,
+              "verdict": "inconclusive"
+            },
+            "test": {
+              "ci95_game": [
+                -0.2539,
+                0.0287
+              ],
+              "delta": -0.1105,
+              "verdict": "inconclusive"
+            }
+          },
+          "modelrow_phat": {
+            "development": {
+              "ci95_game": [
+                -0.073,
+                0.0156
+              ],
+              "delta": -0.0277,
+              "verdict": "inconclusive"
+            },
+            "test": {
+              "ci95_game": [
+                -0.1769,
+                -0.0403
+              ],
+              "delta": -0.1067,
+              "verdict": "better"
+            }
+          },
+          "recent_level": {
+            "development": {
+              "ci95_game": [
+                -1.7347,
+                -1.0717
+              ],
+              "delta": -1.391,
+              "verdict": "better"
+            },
+            "test": {
+              "ci95_game": [
+                -2.5119,
+                -1.4029
+              ],
+              "delta": -1.9646,
+              "verdict": "better"
+            }
+          }
+        },
+        "zero_prior_alpha": 1000.0
+      },
+      "classic": {
+        "alpha": 3000.0,
+        "at_grid_edge": {
+          "alpha": false,
+          "zero_prior_alpha": false
+        },
+        "gate_v2_minus_v1": {
+          "development": {
+            "ci95_game": [
+              -5.0326,
+              -3.9132
+            ],
+            "delta": -4.4863,
+            "verdict": "better"
+          },
+          "development_days_0_14": {
+            "ci95_game": [
+              -31.445,
+              -21.1555
+            ],
+            "delta": -26.0658,
+            "verdict": "better"
+          },
+          "test": {
+            "ci95_game": [
+              -7.1599,
+              -4.4757
+            ],
+            "delta": -5.8079,
+            "verdict": "better"
+          },
+          "test_days_0_14": {
+            "ci95_game": [
+              -33.3559,
+              -9.3472
+            ],
+            "delta": -21.3443,
+            "verdict": "better"
+          }
+        },
+        "level": "recent:30",
+        "mse": {
+          "development": {
+            "box_only_recent": 13074.6711,
+            "v1": 13072.8731,
+            "v2": 13068.3868
+          },
+          "development_days_0_14": {
+            "box_only_recent": 12973.8777,
+            "v1": 12998.5213,
+            "v2": 12972.4555
+          },
+          "test": {
+            "box_only_recent": 14127.2209,
+            "v1": 14128.1107,
+            "v2": 14122.3028
+          },
+          "test_days_0_14": {
+            "box_only_recent": 14083.7111,
+            "v1": 14103.8391,
+            "v2": 14082.4948
+          }
+        },
+        "possessions": {
+          "development": 2966276,
+          "development_days_0_14": 260284,
+          "test": 604865,
+          "test_days_0_14": 54925
+        },
+        "seasons": {
+          "select": [
+            2005,
+            2006,
+            2007,
+            2008,
+            2009,
+            2010,
+            2012,
+            2014,
+            2015,
+            2016,
+            2018,
+            2019
+          ],
+          "test": [
+            2020,
+            2021,
+            2022
+          ]
+        },
+        "select_mse": {
+          "fixed:100000|recent:30": 12803.9796,
+          "fixed:100000|recent:365": 12805.2145,
+          "fixed:100000|recent:90": 12804.3322,
+          "fixed:100000|window": 12804.9344,
+          "fixed:10000|recent:30": 12799.9256,
+          "fixed:10000|recent:365": 12801.1154,
+          "fixed:10000|recent:90": 12800.2588,
+          "fixed:10000|window": 12800.8797,
+          "fixed:1000|recent:30": 12801.903,
+          "fixed:1000|recent:365": 12802.844,
+          "fixed:1000|recent:90": 12802.1105,
+          "fixed:1000|window": 12802.7913,
+          "fixed:100|recent:30": 12845.7771,
+          "fixed:100|recent:365": 12846.3829,
+          "fixed:100|recent:90": 12845.772,
+          "fixed:100|window": 12846.6323,
+          "fixed:30000|recent:30": 12802.2615,
+          "fixed:30000|recent:365": 12803.4857,
+          "fixed:30000|recent:90": 12802.6099,
+          "fixed:30000|window": 12803.2184,
+          "fixed:3000|recent:30": 12798.4309,
+          "fixed:3000|recent:365": 12799.5207,
+          "fixed:3000|recent:90": 12798.716,
+          "fixed:3000|window": 12799.3604,
+          "fixed:300|recent:30": 12817.3085,
+          "fixed:300|recent:365": 12818.0704,
+          "fixed:300|recent:90": 12817.4111,
+          "fixed:300|window": 12818.1639,
+          "fixed:30|recent:30": 12894.3863,
+          "fixed:30|recent:365": 12894.8227,
+          "fixed:30|recent:90": 12894.2471,
+          "fixed:30|window": 12895.277
+        },
+        "select_zero_prior_mse": {
+          "fixed:100": 12845.494,
+          "fixed:1000": 12804.5597,
+          "fixed:10000": 12808.76,
+          "fixed:100000": 12817.9765,
+          "fixed:30": 12893.904,
+          "fixed:300": 12817.9175,
+          "fixed:3000": 12803.7783,
+          "fixed:30000": 12814.1345
+        },
+        "v2_minus_without": {
+          "fixed_alpha": {
+            "development": {
+              "ci95_game": [
+                -3.4714,
+                -2.4639
+              ],
+              "delta": -2.976,
+              "verdict": "better"
+            },
+            "test": {
+              "ci95_game": [
+                -3.8152,
+                -1.5982
+              ],
+              "delta": -2.667,
+              "verdict": "better"
+            }
+          },
+          "modelrow_phat": {
+            "development": {
+              "ci95_game": [
+                -0.0687,
+                -0.0098
+              ],
+              "delta": -0.0394,
+              "verdict": "better"
+            },
+            "test": {
+              "ci95_game": [
+                -0.1923,
+                -0.0491
+              ],
+              "delta": -0.1202,
+              "verdict": "better"
+            }
+          },
+          "recent_level": {
+            "development": {
+              "ci95_game": [
+                -1.4879,
+                -1.0885
+              ],
+              "delta": -1.2921,
+              "verdict": "better"
+            },
+            "test": {
+              "ci95_game": [
+                -3.335,
+                -2.0469
+              ],
+              "delta": -2.7077,
+              "verdict": "better"
+            }
+          }
+        },
+        "zero_prior_alpha": 3000.0
+      }
+    },
+    "development_gate": {
+      "passed": true,
+      "required": [
+        "classic:development",
+        "classic:development_days_0_14",
+        "classic:test",
+        "classic:test_days_0_14",
+        "2026:development",
+        "2026:test"
+      ],
+      "rule": "v2 minus v1 possession MSE, game-clustered 95% interval entirely below 0, for every listed (configuration, subset)"
+    },
+    "half_life_days": 365.0,
+    "levels": {
+      "2026": "recent:90",
+      "classic": "recent:30"
+    },
+    "zero_prior_alphas": {
+      "2026": 1000.0,
+      "classic": 3000.0
+    }
+  },
+  "v1_arms": [
+    "classic_v1",
+    "2026_v1"
+  ],
+  "version": "lebron-validation-issue-392-v2"
+}

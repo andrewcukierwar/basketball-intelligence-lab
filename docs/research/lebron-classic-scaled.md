@@ -65,6 +65,8 @@ Every gap row is "worse" for `classic`.
 - **Status.** The documented classic arm is unchanged. A maintainer reopening the reference could add a scaled classic prior alongside #381's fixed α. Neither closes the gap to `lebron-2026`.
 - **Not done.** #384 also asks for "matched M11 benchmark metrics". These were not run: every M11 benchmark period from 2023 on is out of sample, and this arm is not frozen.
 
+**Code retired in #392.** LEBRON v2 consolidated this study's solver, folds and levels into `bil.models.lebron.rapm`, and removed the study module. The commands below run at commit `c4cdc94`, where the code and pinned builds match these results.
+
 ## Reproduction
 
 ```sh

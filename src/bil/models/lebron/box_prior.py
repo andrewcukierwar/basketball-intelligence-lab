@@ -59,6 +59,12 @@ changes four things; the default build is unchanged:
 
 These constants are **Original** and not tuned.
 
+**Smoothed candidate (#392, Experimental).** ``--smoothed`` isolates two of #382's changes on
+the default (v3) roles: the early-season padding of pace, GS% and centering above, and a
+``lebron-2026`` offense ridge that keeps ``pts`` and the attempts but drops the shooting
+percentages (``SMOOTHED_SIDE_INPUTS``), with the default mean-1 weights and α grid. It is
+promoted only if it beats v3 on development folds (``rapm.compare_priors``).
+
 No LEBRON value or EPM output is read or fit.
 
 Usage:
@@ -177,6 +183,14 @@ ALIGNED_ROLES_MANIFEST_SHA256 = "b17f669bc31dc2822f3a3fbd6601d8bdc7450fdfe17d031
 ALIGNED_RIDGE_ALPHAS = (1e-5, 3e-5, 1e-4, 3e-4, 0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0)
 ALIGNED_SIDE_INPUTS = {
     "off": tuple(c for c in SIDE_INPUTS["off"] if c != "pts"),
+    "def": SIDE_INPUTS["def"],
+}
+# #392 isolated candidate (Experimental): #382's early-season smoothing with the v3 roles,
+# and a 2026 offense ridge without the shooting percentages, whose information ``pts`` and
+# the attempts already carry (pts = 2·fg2a·fg2% + 3·fg3a·fg3% + fta·ft%). Weights keep mean 1.
+SMOOTHED_CONTRACT = "lebron-box-prior-issue-392-smoothed-v1"
+SMOOTHED_SIDE_INPUTS = {
+    "off": tuple(c for c in SIDE_INPUTS["off"] if not c.endswith("_pct")),
     "def": SIDE_INPUTS["def"],
 }
 PER36_PAD_MINUTES = 7_200.0  # about 15 games of player-minutes
@@ -404,14 +418,15 @@ def fit_ridge(
     w: FloatArray,
     alpha: float,
     aligned: bool = False,
+    smoothed: bool = False,
 ) -> Ridge:
     """Possession-weighted ridge on standardized inputs; the intercept is not penalized.
 
     Weights are normalized to mean 1, so the penalty's relative strength falls with the number
-    of rows. ``aligned`` (#382) normalizes them to sum 1 instead and drops offense ``pts``."""
-    columns = tuple(
-        INPUTS.index(c) for c in (ALIGNED_SIDE_INPUTS if aligned else SIDE_INPUTS)[side]
-    )
+    of rows. ``aligned`` (#382) normalizes them to sum 1 instead and drops offense ``pts``.
+    ``smoothed`` (#392) keeps mean-1 weights and drops the offense shooting percentages."""
+    table = ALIGNED_SIDE_INPUTS if aligned else SMOOTHED_SIDE_INPUTS if smoothed else SIDE_INPUTS
+    columns = tuple(INPUTS.index(c) for c in table[side])
     x = inputs[:, columns]
     w = w / w.sum() if aligned else w / w.mean()
     mean = (w[:, None] * x).sum(0) / w.sum()
@@ -793,6 +808,7 @@ def development_folds(
     features: Mapping[tuple[str, str], Mapping[int, Mapping[int, FloatArray]]],
     centering: Mapping[int, FloatArray],
     aligned: bool = False,
+    smoothed: bool = False,
 ) -> dict[str, Any]:
     """DARKO M9.4 folds: train on the contiguous origin closing *s*−1, score season *s*.
 
@@ -819,7 +835,9 @@ def development_folds(
                 assert train_o and valid_o and closes[valid_o] == season
                 feats = features[("2026", "ii")]
                 x, yo, yd, wo, wd, _ = _design(targets[train_o], feats)
-                model = fit_ridge(side, x, (yo, yd)[side_i], (wo, wd)[side_i], alpha, aligned)
+                model = fit_ridge(
+                    side, x, (yo, yd)[side_i], (wo, wd)[side_i], alpha, aligned, smoothed
+                )
                 vx, vyo, vyd, vwo, vwd, keys = _design(targets[valid_o], feats, (season,))
                 pool = model.predict(np.array(list(feats[season].values())))
                 pred = centered(model.predict(vx), season, keys, pool)
@@ -848,8 +866,8 @@ def development_folds(
                     so, sd = classic_box(pool_x)
                 else:
                     x, yo, yd, wo, wd, _ = _design(targets[train_o], feats)
-                    mo = fit_ridge("off", x, yo, wo, alphas["off"], aligned)
-                    md = fit_ridge("def", x, yd, wd, alphas["def"], aligned)
+                    mo = fit_ridge("off", x, yo, wo, alphas["off"], aligned, smoothed)
+                    md = fit_ridge("def", x, yd, wd, alphas["def"], aligned, smoothed)
                     po, pd, so, sd = (
                         mo.predict(vx),
                         md.predict(vx),
@@ -884,6 +902,7 @@ def dated_models(
     alphas: Mapping[str, float],
     seasons: Sequence[int],
     aligned: bool = False,
+    smoothed: bool = False,
 ) -> tuple[dict[int, dict[str, dict[str, Ridge]] | None], dict[str, str | None]]:
     """Per output season: ridge fits at the latest extended origin closing *s*−1 or earlier."""
     cache: dict[str, dict[str, dict[str, Ridge]]] = {}
@@ -900,8 +919,8 @@ def dated_models(
             for var in VARIANTS:
                 x, yo, yd, wo, wd, _ = _design(targets[origin], features[("2026", var)])
                 cache[origin][var] = {
-                    "off": fit_ridge("off", x, yo, wo, alphas["off"], aligned),
-                    "def": fit_ridge("def", x, yd, wd, alphas["def"], aligned),
+                    "off": fit_ridge("off", x, yo, wo, alphas["off"], aligned, smoothed),
+                    "def": fit_ridge("def", x, yd, wd, alphas["def"], aligned, smoothed),
                 }
         out[season] = cache[origin]
     return out, used
@@ -937,12 +956,14 @@ def asof_season(
     x: Mapping[str, FloatArray],
     models: Mapping[str, Mapping[str, Ridge]] | None,
     aligned: bool = False,
+    smoothed: bool = False,
 ) -> tuple[dict[str, list[Any]], list[tuple[Any, ...]]]:
     """One row per player-game from the player's earlier games; μ rows per date and config.
 
     ``prev_members`` is the previous season's membership: its descriptive roles, or with
     ``aligned`` (#382) re-scored under this season's parent. ``aligned`` also pads per-36 pace,
-    league GS% and the centering weights toward the previous season early on."""
+    league GS% and the centering weights toward the previous season early on, as does
+    ``smoothed`` (#392) without the re-scoring."""
     players, inverse = np.unique(season.player, return_inverse=True)
     n = len(players)
     teams = np.unique(season.team_games["team"])
@@ -997,7 +1018,7 @@ def asof_season(
                 ]
             )
         seen[who] = True
-        if aligned:
+        if aligned or smoothed:
             pad = GS_PAD_APPEARANCES
             league_gs = (starts.sum() + pad * fallback_gs) / (known.sum() + pad)
             pad = PER36_PAD_MINUTES
@@ -1058,12 +1079,17 @@ def asof_season(
 
 
 def run(
-    data_root: Path, out: Path, hard_roles: bool = False, aligned: bool = False
+    data_root: Path,
+    out: Path,
+    hard_roles: bool = False,
+    aligned: bool = False,
+    smoothed: bool = False,
 ) -> dict[str, Any]:
     """Build the prior. ``hard_roles`` makes every membership one-hot (#318 ablation only);
-    ``aligned`` is #382's Experimental build (see the module docstring)."""
-    if hard_roles and aligned:
-        raise ValueError("hard_roles and aligned are separate builds")
+    ``aligned`` is #382's Experimental build and ``smoothed`` #392's isolated candidate (see
+    the module docstring)."""
+    if sum((hard_roles, aligned, smoothed)) > 1:
+        raise ValueError("hard_roles, aligned and smoothed are separate builds")
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     raw, processed = data_root / "raw", data_root / "processed"
@@ -1104,10 +1130,10 @@ def run(
         for key, x in padded_inputs(state).items():
             features[key][y] = dict(zip(players.tolist(), x, strict=True))
     folds = development_folds(
-        targets, closes, features, {y: desc_state[y][1].poss for y in outputs}, aligned
+        targets, closes, features, {y: desc_state[y][1].poss for y in outputs}, aligned, smoothed
     )
     models, origins = dated_models(
-        targets, closes, features, folds["selected_alpha"], outputs, aligned
+        targets, closes, features, folds["selected_alpha"], outputs, aligned, smoothed
     )
 
     desc_cols: dict[str, list[Any]] = defaultdict(list)
@@ -1138,6 +1164,7 @@ def run(
             parents[y]["x"],
             models[y],
             aligned,
+            smoothed,
         )
         for col_name, col_values in rows.items():
             asof_cols[col_name].extend(col_values)
@@ -1213,7 +1240,7 @@ def run(
     }
     (staging / "parents.json").write_text(json.dumps(parents_json, indent=2, sort_keys=True) + "\n")
     manifest: dict[str, Any] = {
-        "contract": ALIGNED_CONTRACT if aligned else CONTRACT,
+        "contract": ALIGNED_CONTRACT if aligned else SMOOTHED_CONTRACT if smoothed else CONTRACT,
         "code_sha256": _sha256(Path(__file__)),
         "constants": {
             "stats": list(STATS),
@@ -1243,6 +1270,16 @@ def run(
                 "ridge_alphas": list(ALIGNED_RIDGE_ALPHAS),
                 "ridge_weights": "sum to 1",
                 "side_inputs": {k: list(v) for k, v in ALIGNED_SIDE_INPUTS.items()},
+                "per36_pad_minutes": PER36_PAD_MINUTES,
+                "gs_pad_appearances": GS_PAD_APPEARANCES,
+                "center_pad_poss": CENTER_PAD_POSS,
+            }
+        )
+    if smoothed:
+        manifest["constants"].update(
+            {
+                "smoothed_issue_392": True,
+                "side_inputs": {k: list(v) for k, v in SMOOTHED_SIDE_INPUTS.items()},
                 "per36_pad_minutes": PER36_PAD_MINUTES,
                 "gs_pad_appearances": GS_PAD_APPEARANCES,
                 "center_pad_poss": CENTER_PAD_POSS,
@@ -1373,9 +1410,10 @@ def main() -> None:
     parser.add_argument("--summary-only", action="store_true")
     parser.add_argument("--hard-roles", action="store_true", help="#318 ablation build only")
     parser.add_argument("--aligned", action="store_true", help="#382 Experimental build")
+    parser.add_argument("--smoothed", action="store_true", help="#392 isolated candidate")
     args = parser.parse_args()
     if not args.summary_only:
-        run(args.data_root, args.out, args.hard_roles, args.aligned)
+        run(args.data_root, args.out, args.hard_roles, args.aligned, args.smoothed)
     if args.summary:
         summary = summarize(args.out)
         args.summary.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")

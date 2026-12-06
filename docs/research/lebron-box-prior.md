@@ -218,3 +218,29 @@ uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-pri
 - **`2026` defensive prior SD.** The possession-weighted SD (#316's `weighted_sd`) is 0.41–0.42, against v3's 0.44–0.45. The stronger defensive α accounts for part of the drop. #382's gap to the published boxDLEBRON's 1.00 is not caused by α scaling: the defensive targets are only weakly predictable from box inputs.
 - **Manifest.** SHA-256 `b6e0586b447ada6665708075694c18ad015a74fc250689bdec83bb1bf66eac00`.
 - **Reference.** The reference keeps v3. [lebron-upstream.md](lebron-upstream.md) has the development comparison.
+
+## Smoothed candidate (#392, Experimental, not promoted)
+
+#392 asked for two of #382's changes to be tested in isolation on the v3 roles. A candidate would be promoted to `lebron-box-prior-v4` only if it strictly beat v3 on development folds.
+
+- **Early-season smoothing.** Per-36 pace, GS% and centering are padded early in the season (`PER36_PAD_MINUTES`, `GS_PAD_APPEARANCES`, `CENTER_PAD_POSS`), as in the aligned build, but without re-scoring.
+- **A non-collinear `2026` offense ridge.** The ridge keeps `pts` and the attempts and drops `fg2_pct`, `fg3_pct` and `ft_pct`, since `pts` and the attempts already carry them. It keeps the reference mean-1 weights and α grid. `pts` is never dropped, and weights are never normalized to sum 1.
+
+```sh
+uv run python -m bil.models.lebron.box_prior --out data/processed/lebron-box-prior-v4-smoothed --smoothed
+uv run python -m bil.models.lebron.rapm --compare-prior data/processed/lebron-box-prior-v4-smoothed \
+    8dd6cbfa0947bd2d6e000f4b6a8ee37958522f923a11ec087c7f4bebdda07ec4 \
+    --summary docs/research/lebron-box-prior-v4-check.json
+```
+
+**Descriptive folds (2021–23).** The candidate ridge again selects α = 0 for offense and 100 for defense. Offense RMSE is slightly worse than v3's: 1.361 and 1.238, against 1.356 and 1.230. The `classic` folds are unchanged, because smoothing only affects the as-of clock.
+
+**Development forecasts.** The check uses v2's forecast design: variant A with model-row p̂, fixed α, and the recent level. Each prior gets its own (α, level) selected on #381's selection seasons, and both get α = 3,000 with `recent:30` for `classic` and `recent:90` for `2026`. The table shows candidate minus v3 possession MSE with game-clustered 95% intervals. Results are in [lebron-box-prior-v4-check.json](lebron-box-prior-v4-check.json).
+
+| Subset | `classic` | `2026` |
+| --- | --- | --- |
+| All development folds | **−0.09 [−0.15, −0.03] better** | −0.05 [−0.12, +0.03] |
+| Days 0–14 | **−1.02 [−1.69, −0.35] better** | +0.26 [−0.09, +0.62] |
+| Test seasons 2020–23 | −0.11 [−0.25, +0.04] | +0.07 [−0.03, +0.18] |
+
+**Decision.** Not promoted. The candidate does not beat v3 for `2026` in any subset, and for `classic` it does not beat v3 on the held-out test seasons. v2 keeps `lebron-box-prior-v3`. The `classic` early-season gain comes from smoothing alone. It is a candidate for a later, separately validated change.
