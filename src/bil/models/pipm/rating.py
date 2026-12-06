@@ -41,11 +41,13 @@ from bil.models.lebron.luck import (
 )
 from bil.models.pipm import onoff
 
-CONTRACT = "pipm-rating-issue-331-v1"
+CONTRACT = "pipm-rating-issue-332-v2"
 ONOFF_BUILD = Path("processed/pipm-onoff-v1")
 ONOFF_MANIFEST_SHA256 = "472ee7996c6fc38f0dd400404601f816933b04750f60cc6c31ea84d13ad4e7bf"
 TARGETS = Path("processed/rapm_targets/issue-28-v1")
 TARGET_REFERENCE = "extended"
+# pipm-refit parents may use labels only from seasons ending before 2023-07-01 (spec §3.4).
+LAST_LABEL_SEASON = 2022
 
 # S5 (spec §3.4, §3.5, §3.7).
 COMBINE = {
@@ -225,8 +227,8 @@ CREATE OR REPLACE TEMP TABLE traw AS {raw_source};
 INSERT INTO trel
 SELECT {season}, '{clock}', r.cutoff, r.team, r.raw_o, r.raw_d,
   r.raw_o + coalesce(s.sos_o, 0), r.raw_d + coalesce(s.sos_d, 0),
-  r.raw_o + coalesce(100 * b.luck_own / nullif(r.t_poss, 0), 0),
-  r.raw_d - coalesce(100 * b.luck_opp / nullif(r.t_dposs, 0), 0),
+  r.raw_o + coalesce(100 * b.luck_own / nullif(b.poss, 0), 0),
+  r.raw_d - coalesce(100 * b.luck_opp / nullif(b.opp_poss, 0), 0),
   {pad_o}, {pad_d}
 FROM traw r
 LEFT JOIN tsos s USING (cutoff, team)
@@ -266,6 +268,7 @@ CREATE TABLE trel (season INT, clock VARCHAR, cutoff DATE, team BIGINT, raw_o DO
   pad_d DOUBLE);
 CREATE TABLE parents (season INT, side VARCHAR, origin VARCHAR, {coef_types});
 CREATE TABLE carry (arm VARCHAR, season INT, player BIGINT, o DOUBLE, d DOUBLE);
+CREATE TABLE opening (season INT, day DATE);
 CREATE TABLE fallback (arm VARCHAR, season INT, player BIGINT, o DOUBLE, d DOUBLE);
 """
 REFIT_BOX = tuple(f"b_{k}" for k in BOX_INPUTS) + ("b_0",)
@@ -405,7 +408,9 @@ def fit_parents(
     out: dict[int, dict[str, Any]] = {}
     for season in seasons:
         eligible = [
-            (c, o) for o, c in closes.items() if o.startswith(TARGET_REFERENCE + "@") and c < season
+            (c, o)
+            for o, c in closes.items()
+            if o.startswith(TARGET_REFERENCE + "@") and c < season and c <= LAST_LABEL_SEASON
         ]
         if not eligible:
             continue
@@ -666,6 +671,7 @@ def build(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> d
             path = pilot / f"{name}.parquet"
             digests[str(path)] = _verify(path, listed[f"{name}.parquet"])
         digests.update(load_box(db, data_root, source.year, pilot))
+        db.execute(f"INSERT INTO opening SELECT {source.year}, min(gdate) FROM bd")
         prior_team(db, data_root, source.year)
         for clock in ("season", "asof"):
             for kind in ("player", "stint"):
@@ -690,6 +696,10 @@ def build(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> d
         fill_carry(db, arm, canonical)
     for arm in ARMS:
         run_arm(db, arm, "asof", canonical)
+    expected_missing = check_complete(db, canonical, parents)
+    opening_days = {
+        str(s): str(d) for s, d in db.execute("SELECT * FROM opening ORDER BY 1").fetchall()
+    }
     files = _write(db, staging, sources)
     cutoff_counts = {
         f"{s}:{c}": n
@@ -713,6 +723,8 @@ def build(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> d
         "inputs": digests,
         "outputs": files,
         "git_commit": _git_commit(),
+        "expected_missing": expected_missing,
+        "opening_days": opening_days,
         "cutoffs": cutoff_counts,
         "runtime_seconds": round(time.time() - started, 1),
         "peak_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
@@ -720,6 +732,41 @@ def build(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> d
     (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     staging.rename(out)
     return manifest
+
+
+def check_complete(
+    db: duckdb.DuckDBPyConnection, canonical: Sequence[int], parents: dict[int, Any]
+) -> dict[str, int]:
+    """Fail on any missing, NULL or non-finite rating.
+
+    The only exemption is ``refit`` in seasons without a dated parent (2004-05, 2005-06), whose
+    rows are absent by design. Returns those expected-missing counts per arm and clock.
+    """
+    seasons = ", ".join(map(str, canonical))
+    no_parent = [s for s in canonical if s not in parents]
+    expected: dict[str, int] = {}
+    for arm in ARMS:
+        for clock in ("season", "asof"):
+            table = f"arm_{arm.name}_{clock}"
+            bad = db.execute(
+                f"SELECT count(*) FROM {table} "
+                "WHERE o IS NULL OR d IS NULL OR NOT isfinite(o) OR NOT isfinite(d)"
+            ).fetchall()[0][0]
+            missing = dict(
+                db.execute(
+                    f"SELECT f.season, count(*) FROM feat f WHERE f.clock = '{clock}' "
+                    f"AND f.season IN ({seasons}) AND NOT EXISTS (SELECT 1 FROM {table} a "
+                    "WHERE a.season = f.season AND a.cutoff = f.cutoff AND a.player = f.player) "
+                    "GROUP BY 1"
+                ).fetchall()
+            )
+            allowed = sum(n for s, n in missing.items() if arm.coef == "refit" and s in no_parent)
+            if bad or sum(missing.values()) != allowed:
+                raise ValueError(
+                    f"{arm.name} {clock}: {bad} non-finite and {missing} missing ratings"
+                )
+            expected[f"{arm.name}:{clock}"] = int(allowed)
+    return expected
 
 
 def _git_commit() -> str | None:
@@ -825,7 +872,7 @@ def summarize(build: Path) -> dict[str, Any]:
     arms = [a.name for a in ARMS]
     nonfinite = {
         clock: db.execute(
-            f"SELECT {', '.join(f'count(*) FILTER (WHERE NOT isfinite({a}))' for a in arms)} "
+            f"SELECT {', '.join(f'count(*) FILTER (WHERE {a} IS NULL OR NOT isfinite({a}))' for a in arms)} "
             f"FROM read_parquet({path})"
         ).fetchall()[0]
         for clock, path in (("season", season), ("asof", asof))
@@ -834,15 +881,22 @@ def summarize(build: Path) -> dict[str, Any]:
         clock: db.execute(f"SELECT count(*) FROM read_parquet({path})").fetchall()[0][0]
         for clock, path in (("season", season), ("asof", asof))
     }
+    db.execute("CREATE TABLE opening (season INT, day DATE)")
+    for s, d in manifest["opening_days"].items():
+        db.execute("INSERT INTO opening VALUES (?, ?)", [int(s), d])
     early = [
         dict(zip(("season", "arm", "days_0_14_p99", "days_0_14_max", "later_p99"), r, strict=True))
         for r in db.execute(
             f"""
             WITH a AS (
-              SELECT f.season, f.cutoff - min(f.cutoff) OVER (PARTITION BY f.season) AS day,
-                abs(classic_team_o) AS classic, abs(classic_tpad_team_o) AS classic_tpad
-              FROM read_parquet({asof}) f
-            ), u AS (UNPIVOT a ON classic, classic_tpad INTO NAME arm VALUE shift)
+              SELECT f.season, f.cutoff - o.day AS day,
+                abs(classic_team_o) AS classic_o, abs(classic_tpad_team_o) AS classic_tpad_o,
+                abs(classic_team_d) AS classic_d, abs(classic_tpad_team_d) AS classic_tpad_d
+              FROM read_parquet({asof}) f JOIN opening o USING (season)
+            ), u AS (
+              UNPIVOT a ON classic_o, classic_tpad_o, classic_d, classic_tpad_d
+              INTO NAME arm VALUE shift
+            )
             SELECT season, arm,
               round(quantile_cont(shift, 0.99) FILTER (WHERE day <= 14), 3),
               round(max(shift) FILTER (WHERE day <= 14), 3),
@@ -857,12 +911,15 @@ def summarize(build: Path) -> dict[str, Any]:
         "runtime_seconds": manifest.get("runtime_seconds"),
         "peak_rss_bytes": manifest.get("peak_rss_bytes"),
         "git_commit": manifest.get("git_commit"),
-        "early_season_offense_shift": early,
+        "early_season_team_shift": early,
+        "expected_missing": manifest["expected_missing"],
         "manifest_sha256": _sha256(build / "manifest.json"),
         "code_sha256": manifest["code_sha256"],
         "arms": arms,
         "rows": rows,
-        "nonfinite_by_arm": {c: dict(zip(arms, v, strict=True)) for c, v in nonfinite.items()},
+        "null_or_nonfinite_by_arm": {
+            c: dict(zip(arms, v, strict=True)) for c, v in nonfinite.items()
+        },
         "parents": {
             k: {"origin": v["origin"], "n": v["n"]} for k, v in manifest["parents"].items()
         },
