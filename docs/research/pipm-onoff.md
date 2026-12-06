@@ -84,4 +84,4 @@ The following belong to #331:
 - prior-season carry
 - Wins Added
 
-Players with box minutes but no possessions on canonical rows have no row here. #331 treats their four components as 0 (§3.8 zero-possession rule) and takes their MP from the box logs. There are two such stints in 2004–05 and 2016–17 combined, each under 4 minutes. Each regular-season game date is a cutoff, so a game reads the cutoff equal to its own date. There is no cutoff after the last game.
+Players with box minutes but no possessions on canonical rows have no row here. #331 treats their four components as 0 (§3.8 zero-possession rule) and takes their MP from the box logs. Across the 19 seasons there are 8 such stints, the largest with 36.5 minutes. Each regular-season game date is a cutoff, so a game reads the cutoff equal to its own date. There is no cutoff after the last game.
