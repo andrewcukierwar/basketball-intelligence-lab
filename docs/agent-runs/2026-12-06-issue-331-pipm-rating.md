@@ -29,10 +29,10 @@ Implement spec §3.3–§3.8 and §4: the box prior, combination, both shrinkage
 
 | Check | Actual result |
 | --- | --- |
-| `uv run pytest -q` | See PR. 13 PIPM rating tests pass. |
+| `uv run pytest -q` | 1215 passed, 15 skipped |
 | `ruff check`, `ruff format --check`, `mypy src` | Pass |
 | Build | No non-finite values in any arm or clock. Manifest code hashes and git commit match. |
-| Independent review (fresh Opus Explore, high effort) | Round 1: 1 blocker (fallback carry not same-arm), now fixed with per-arm fallback. Most of the 13 non-blocking items were addressed. Round 2: see PR. |
+| Independent review (fresh Opus Explore, high effort) | Round 1: 1 blocker (fallback carry not same-arm) and 13 non-blocking. Round 2: blocker resolved, no new blockers; doc nits fixed. Open code nits: `_git_commit` uses the current directory and ignores a dirty tree; `peak_rss_bytes` is in KB on Linux. |
 
 ## Blockers and remaining risks
 

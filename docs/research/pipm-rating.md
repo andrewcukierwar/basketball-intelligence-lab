@@ -20,7 +20,7 @@ No published PIPM, LEBRON or EPM value was read. `pipm-refit` fits only #28's in
    - Per-36 inputs are per-possession rates times the league's possessions per 36 minutes, on the same clock.
    - Points are 2·2PM + 3·3PM + FTM.
    - GS% is starts over games with a known opening lineup (pilot). A player with no known lineup falls back to the league share of starts (**Original**, as in LEBRON's box prior).
-   - MP is box-log minutes. #330's √(MP/3936) factor used the same minutes summed over stints with on/off rows, so the two differ only for the 8 stints without canonical possessions. `o_box_c` and `d_box_c` hold the possession-weighted re-centered values.
+   - MP is box-log minutes. #330's √(MP/3936) factor used the same minutes summed over stints with on/off rows, so the two differ only for player-seasons with no on/off row (4 on the season clock). `o_box_c` and `d_box_c` hold the possession-weighted re-centered values.
 2. **Combination (§3.4)** of #330's √(MP/3936)-shrunk On/Off and AVG with the box prior: S5's weights for `classic`, and dated-parent weights for `refit`.
    - `refit` fits the box weights first and then the combination, by possession-weighted least squares against `issue-28-v1` labels with at least 250 possessions per side.
    - Each output season *s* uses the latest `extended` origin closing *s*−1 or earlier. From 2023–24 onward that is `extended@2023-06-13`, fit on 4,315 player-seasons.
@@ -121,4 +121,4 @@ This is the minute-weighted league mean of `classic` before the team adjustment,
 - `refit` drifts by at most 0.45 in absolute value in any season, and by −0.12 to −0.18 in 2023–26.
 - `classic_boxcenter`, `classic_toff` and `refit` are already in #332's ablation grid.
 
-**Early-season team shifts (as of, 2023–26).** The 99th percentile of |offensive team shift| for `classic` is 3.6–4.2 points in a season's first 14 days (maximum 5.8), against 1.7–1.9 later. This happens because `T-raw` imposes an unshrunk team rating after a few games. The preregistered `T-pad` arm cuts it to 1.1–1.3. Both are reported, and #332 scores days 0–14 separately.
+**Early-season team shifts (as of, 2023–26).** The 99th percentile of |offensive team shift| for `classic` is 3.6–4.2 points in days 0–14 of a season (its first 15 cutoff days; maximum 5.8), against 1.7–1.9 later. This happens because `T-raw` imposes an unshrunk team rating after a few games. The preregistered `T-pad` arm cuts it to 1.1–1.3, though its later-season 99th percentile (1.7–2.0) is about the same as `classic`'s. Both are reported, and #332 scores days 0–14 separately.
