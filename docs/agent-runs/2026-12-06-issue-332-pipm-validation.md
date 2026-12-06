@@ -8,8 +8,12 @@
 - **Primary:** `pipm-classic` is worse than LEBRON v2 on Gold possessions (+6.07 [+2.85, +9.43]), almost entirely in days 0–14. After day 14 the difference is inconclusive in Gold and worse in Silver. Refit is worse than classic.
 - **Ablations that help:** the luck adjustment, the box term, the plus-minus terms, the first shrinkage and carry.
 - **Team rules that beat `T-raw`:** `T-pad`, `T-sos` and `T-luck`. Final centering of `T-off` beats `T-raw`, though that comparison is descriptive only.
-- **Falsification, reported:** `T-raw`'s value comes from removing the drift, and its shifts hurt prediction.
-- **Secondary:** PIPM is the best at predicting next-season RAPM. On games it is worse than `team_daily` under `T-raw`, and level with the comparators under `T-pad` or `T-off`.
+- **Falsification, reported:** the registered `team_off` pair shows the team adjustment worsens days 0–14 (Gold −55.6, Silver −54.5). The drift reading is descriptive only.
+- **Secondary:**
+  - Most PIPM arms beat the non-PIPM comparators on next-season RAPM r, with the arms without the team adjustment highest.
+  - On games, `T-raw` is worse than `team_daily`. `T-pad` and `T-off` are inconclusive in Gold. In Silver, `T-off` beats DARKO and EI, and `T-pad`'s log loss is worse than `team_daily`'s.
+
+- **Review:** an Opus subagent found four overclaims, all now fixed.
 
 ## Not done
 - #333 (blocked), so there is no agreement diagnostic.

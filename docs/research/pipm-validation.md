@@ -18,7 +18,7 @@ This is the preregistered validation of [spec §7](pipm-methodology.md#7-preregi
 | Shared M11 views (secondary) | `bil.evaluation.m11_run.run` on canonical exports. Possessions are scored as the shared context head plus mean-centered signals. Game metrics use daily margin heads fit on 2021–23. |
 | Scored | DARKO's exact possessions and games. Gold: 418,479 possessions in 2,423 games (36,367 in days 0–14). Silver: 210,318 in 1,221 games (18,708 in days 0–14). |
 | Decision rule | An arm improves only if the game-clustered 95% interval (2,000 resamples, seed 2023) of the paired possession-MSE difference lies entirely below 0. |
-| Run | Native: 22 s, 1.8 GB peak. Shared: 87 s, 2.3 GB peak. |
+| Run | Native: 22 s, 1.9 GB peak. Shared: 87 s, 2.3 GB peak. |
 
 ## Primary result: native view, Gold 2023–25
 
@@ -39,13 +39,13 @@ Possession MSE, where lower is better. Differences are arm − reference, with g
 | `pipm-classic` − `lebron_native` (same-day) | **+5.50 worse** | **+53.45 worse** | +0.94 |
 | `pipm-refit` − `pipm-classic` | **+1.91 [+0.14, +3.49] worse** | +0.99 [−4.36, +6.43] | **+2.00 worse** |
 
-`pipm-classic` is worse than LEBRON v2 in both periods: Silver adds +8.75 [+4.02, +13.80]. Almost all of the Gold deficit comes from the first 15 days. After day 14 the two are indistinguishable in Gold, and PIPM is worse by +4.40 [+0.66, +8.36] in Silver. Refit's dated coefficients do not help.
+`pipm-classic` is worse than LEBRON v2 in Gold and Silver: Silver adds +8.75 [+4.02, +13.80]. Almost all of the Gold deficit comes from the first 15 days. After day 14 the Gold difference is inconclusive, and PIPM is worse by +4.40 [+0.66, +8.36] in Silver. Refit's dated coefficients do not help.
 
 DARKO and EI have native heads with a fitted context term, so their native MSE is shown without a verdict. Their paired comparisons are in the shared views below.
 
 ## Ablations against `pipm-classic` (native view)
 
-These are possession-MSE differences, ablation − `classic`. A positive value means the PIPM component helps. Bold marks an interval that excludes 0.
+These are possession-MSE differences, ablation − `classic`. A positive value means `classic`'s choice beats the alternative, and a negative value is a negative ablation for `classic`. The final re-centering row is the exception: it is `T-off` centered − `T-off`, so a negative value means centering helps. Bold marks a game-clustered interval that excludes 0.
 
 | Ablation | Gold, all | Gold, days 0–14 | Silver, all |
 | --- | --- | --- | --- |
@@ -63,22 +63,27 @@ These are possession-MSE differences, ablation − `classic`. A positive value m
 
 ## Falsification (spec §7)
 
-- **Full PIPM beats box only.** The combination's on/off and AVG terms add information in every period, and so does the box term (plus-minus only is worse).
-- **The luck adjustment improves possession MSE.** It does so in both Gold and Silver, which matches #330's stability result.
-- **The team adjustment helps only by fixing the offensive drift.**
-  - The preregistered `T-off` pair says `T-raw` beats no adjustment in Gold overall (+13.57). However, `T-off` with final re-centering beats `T-raw` in every period, for example 14,289.97 against 14,298.88 in Gold.
-  - That centered-versus-`T-raw` comparison is descriptive only, because it is not a registered pair and has no interval.
-  - In days 0–14, uncentered `T-off` already beats `T-raw` by 55.6.
-  - **Reported directly:** `T-raw`'s per-player team shifts hurt prediction. Their value comes from re-centering the 2018 intercepts against the 2023–26 offensive drift that #331 reported (+1.07 to +1.16 per 100).
-  - In the shared views, which center every snapshot, `T-off` beats `T-raw` on possessions (14,272.36 against 14,283.42) and on projected game margin RMSE (14.02 against 14.36).
-- **`T-raw`'s early-season instability is the main weakness.** The preregistered `T-pad` arm fixes most of it: −72.6 in days 0–14 and −3.1 after day 14 in Gold, and better than `T-raw` in every slice.
-  - `T-pad` brings PIPM to 14,289.73, below `lebron`'s 14,292.81 in Gold. That is a descriptive ordering, not a registered pair.
+- **Full PIPM against box only, overall.**
+  - Full PIPM beats box only in Gold and Silver overall, and plus-minus only is also worse there.
+  - The early slices are weaker. Plus-minus only is inconclusive in Gold days 0–14 (+1.89 [−4.96, +8.80]), and box only is inconclusive in Silver days 0–14 (+3.09 [−5.42, +11.62]).
+- **The luck adjustment improves possession MSE overall** in Gold and Silver, which matches #330's stability result. It is inconclusive in Silver days 0–14 (+1.66 [−1.94, +5.47]).
+- **The team adjustment worsens early-season possession MSE (registered `team_off` pair, reported directly).**
+  - In days 0–14, removing it improves MSE: Gold −55.58 [−83.27, −28.58] and Silver −54.50 [−90.03, −19.41].
+  - Overall, `T-raw` beats no adjustment in Gold (+13.57 [+8.40, +18.58]) and is inconclusive in Silver (+5.70 [−1.07, +12.37]).
+- **Descriptive reading, not registered and without intervals.**
+  - `T-off` with final re-centering has lower MSE than `T-raw` in every slice, for example 14,289.97 against 14,298.88 in Gold.
+  - The shared views center every snapshot, and there `T-off` also has lower MSE than `T-raw`: 14,272.36 against 14,283.42 on possessions and 14.02 against 14.36 on projected margin RMSE.
+  - One reading is that `T-raw`'s overall benefit comes from re-centering the 2018 intercepts against the 2023–26 offensive drift (+1.07 to +1.16 per 100, #331), rather than from its per-player shifts. This is an interpretation, not a tested result.
+- **`T-pad`, the preregistered early-season rule, beats `T-raw` in every slice.**
+  - In Gold it is −72.56 in days 0–14 and −3.11 after day 14, and it is also better in Silver.
+  - Descriptively, `T-pad`'s Gold MSE (14,289.73) is below `lebron`'s (14,292.81). That is not a registered pair.
   - `pipm-classic` stays the documented reference (project plan rule 3).
-- **Drift.** The #331 drift check triggered, as was already reported. The re-centering and `refit` arms answer it as preregistered. Refit does not fix it in prediction.
+- **Other negative ablations.** Box re-centering helps in Silver (−1.07 [−2.05, −0.05]) and is inconclusive in Gold. `T-sos` and `T-luck` beat `T-raw` in Gold overall.
+- **Drift.** The #331 drift check triggered, as was already reported. The re-centering and `refit` arms answer it as preregistered, and refit does not improve prediction.
 
 ## Shared M11 views (secondary)
 
-Projected-minutes game metrics use daily margin heads fit on 2021–23. Possession MSE is context-matched. Bold marks a game-clustered interval that excludes 0.
+Projected-minutes game metrics use daily margin heads fit on 2021–23. Possession MSE is context-matched. The harness pairs each model only with `team_daily`, `darko_dpm`, `ei_daily` and `hca`, so there is no paired PIPM–LEBRON comparison in these views.
 
 | Model | Gold possession MSE | Gold margin RMSE | Gold log loss | Silver possession MSE | Silver margin RMSE | Silver log loss |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -90,32 +95,53 @@ Projected-minutes game metrics use daily margin heads fit on 2021–23. Possessi
 | `openrapm` | 14,274.46 | 14.010 | 0.6065 | 14,293.43 | 14.433 | 0.5870 |
 | `pipm-classic_tpad` | 14,274.61 | 14.031 | 0.6072 | 14,291.14 | 14.655 | 0.6040 |
 | `team_daily` | 14,277.64 | 14.091 | 0.6097 | 14,303.83 | 14.544 | 0.5948 |
-| **`pipm-classic`** | **14,283.42** | **14.360** | **0.6244** | **14,299.29** | **14.990** | **0.6160** |
+| `pipm-classic` (reference) | 14,283.42 | 14.360 | 0.6244 | 14,299.29 | 14.990 | 0.6160 |
 | `hca` | 14,293.65 | 15.735 | 0.6897 | 14,321.57 | 16.430 | 0.6873 |
 
 **Paired comparisons for `pipm-classic`:**
 - Gold possessions: worse than DARKO (**+15.93**) and EI (**+24.13**), inconclusive against `team_daily` (+5.79 [−0.69, +12.49]), and better than `hca` (**−10.22**).
 - Gold projected game margin RMSE: worse than `team_daily` (**+0.27 [+0.15, +0.39]**), with log loss also worse.
-- Silver: the same pattern.
+- Silver: the same pattern for `pipm-classic`.
 - `pipm-refit` beats `team_daily` on possessions (Gold **−7.99**, Silver **−8.91**) but not on games.
-- `T-pad` and `T-off` are level with LEBRON, DARKO and `team_daily` on games.
+- `T-pad` and `T-off` on games, projected view:
+  - In Gold, every interval against `team_daily`, DARKO and EI is inconclusive.
+  - In Silver, `T-off` beats DARKO (margin RMSE **−0.171 [−0.273, −0.067]**, log loss **−0.0076**) and also beats EI.
+  - In Silver, `T-pad`'s log loss is worse than `team_daily`'s (**+0.0092 [+0.0012, +0.0183]**).
+- Calibration bins are in the shared `benchmark.json` but are not summarized here.
 
-**Playoffs, held at the last regular-season day.** `pipm-classic` and `T-pad` are worse than `team_daily` on possessions (`classic` **+73.5** in Gold and **+90.0** in Silver). `pipm-refit` is inconclusive in Gold (+18.4 [−3.8, +42.1]) and worse in Silver (**+34.7**). Game intervals are mostly inconclusive.
+**Playoffs, held at the last regular-season day.** `pipm-classic` and `T-pad` are worse than `team_daily` on possessions (`classic` **+73.5** in Gold and **+90.0** in Silver). `pipm-refit` is inconclusive in Gold (+18.4 [−3.8, +42.1]) and worse in Silver (**+34.7**). Gold game intervals are inconclusive. In Silver, every PIPM arm has worse projected margin RMSE than `team_daily`: `classic` **+1.00 [+0.32, +1.69]**, `refit` **+0.85**, `T-pad` **+0.99** and `T-off` **+0.86**.
 
 ## Stability (secondary)
 
 **Next-season independent RAPM** (M11's end-of-season snapshots, Pearson r of total ratings):
 
-| Season | `pipm-classic` | `pipm-refit` | `classic_tpad` | `classic_raw` | Box only | LEBRON | DARKO | EI | OpenRAPM |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2023 → 2024 | 0.461 | **0.486** | 0.456 | 0.455 | 0.398 | 0.411 | 0.445 | 0.423 | 0.416 |
-| 2024 → 2025 | **0.466** | 0.463 | 0.462 | 0.458 | 0.389 | 0.446 | 0.422 | 0.422 | 0.405 |
+| Model | 2023 → 2024 | 2024 → 2025 |
+| --- | --- | --- |
+| `pipm-refit` | 0.486 | 0.463 |
+| `classic_toff` | 0.475 | 0.483 |
+| `classic_toff_centered` | 0.474 | 0.483 |
+| `classic_boxcenter` | 0.463 | 0.480 |
+| `pipm-classic` | 0.461 | 0.466 |
+| `classic_nocarry` | 0.460 | 0.469 |
+| `classic_tsos` | 0.459 | 0.464 |
+| `classic_tpad` | 0.456 | 0.462 |
+| `classic_raw` | 0.456 | 0.458 |
+| `classic_pm` | 0.452 | 0.443 |
+| `darko_dpm` | 0.445 | 0.422 |
+| `classic_tluck` | 0.438 | 0.435 |
+| `classic_noshrink` | 0.434 | 0.459 |
+| `ei_daily` | 0.423 | 0.422 |
+| `openrapm` | 0.416 | 0.405 |
+| `lebron` | 0.411 | 0.446 |
+| `classic_box` | 0.398 | 0.389 |
 
-PIPM's season-end ratings predict next-season RAPM at least as well as every comparator. The team adjustment that hurts daily prediction does not hurt this descriptive target.
+- In both years, most PIPM arms correlate with next-season RAPM more than every non-PIPM comparator does.
+- The arms without the team adjustment (`T-off`, centered or not) score higher than `pipm-classic`, so the team adjustment does not help this target either.
+- These are point estimates without intervals.
 
-**Year-to-year r, seasons N to N+1, players with at least 500 MP in both:**
+**Year-to-year r, seasons N to N+1, players with at least 500 MP in both.** Columns are labeled by the later season N+1. The 2005–22 mean covers 12 pairs for `classic` and `classic_raw` and 10 for `refit`, which has no rating before 2006. Pairs that touch a box-log gap season are skipped.
 
-| Arm | Season clock, 2004–22 mean | Season clock, 2023 / 2024 / 2025 | Final as-of cutoff, 2004–22 mean | Final as-of cutoff, 2023 / 2024 / 2025 |
+| Arm | Season clock, mean of pairs ending 2005–22 | Season clock, pairs ending 2023 / 2024 / 2025 | Final as-of cutoff, mean of pairs ending 2005–22 | Final as-of cutoff, pairs ending 2023 / 2024 / 2025 |
 | --- | --- | --- | --- | --- |
 | `classic` | 0.633 | 0.676 / 0.695 / 0.647 | 0.730 | 0.763 / 0.788 / 0.760 |
 | `classic_raw` | 0.588 | 0.626 / 0.646 / 0.607 | 0.695 | 0.726 / 0.749 / 0.730 |
