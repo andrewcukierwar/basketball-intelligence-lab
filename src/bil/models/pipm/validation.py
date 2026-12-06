@@ -47,7 +47,8 @@ PRIMARY = ("classic", "refit")
 ARMS = tuple(arm.name for arm in rating.ARMS)
 SEASONS = (2021, 2022, 2023, 2024, 2025)
 EARLY_DAYS = 14
-LEVEL_MODEL = "lebron_native"
+# M11's lag-1 LEBRON head, so the primary head-to-head differs only in player ratings.
+LEVEL_MODEL = "lebron"
 COLD = (rating.REPLACEMENT["off"][1], rating.REPLACEMENT["def"][1])
 # Native-view comparators. DARKO and EI native heads include a fitted context term, so their
 # native MSE is reported without a verdict; their verdicts come from the shared M11 views.
@@ -143,8 +144,8 @@ def record(build: Path, cache: Path) -> dict[str, Any]:
         "refit_parents": manifest["parents"],
         "predictor": {
             "possession": "level + sum offense O - sum defense D, per 100 possessions",
-            "level": f"M11 cache head '{LEVEL_MODEL}' (LEBRON v2 classic_A, recent:30, "
-            "fit on games before the date; ADR-0053)",
+            "level": f"M11 cache head '{LEVEL_MODEL}' (LEBRON v2 classic_A, recent:30 "
+            "level, fit the day before the date as in M11; ADR-0053)",
             "context": "none in the native view; the M11 shared-context views come from "
             "bil.evaluation.m11_run.run",
             "ratings": "as-of rating at the latest cutoff on or before the date (games strictly "
@@ -174,8 +175,8 @@ def record(build: Path, cache: Path) -> dict[str, Any]:
         "silver_2025_26 and every shared M11 view are secondary",
         "bootstrap": {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED},
         "secondary": {
-            "clock_stability": "Pearson r of total rating between consecutive seasons "
-            "2005-2025, players with at least 500 MP in both, season clock vs the final as-of "
+            "clock_stability": "Pearson r of total rating between seasons N and N+1 "
+            "(both in 2004-2025 with rating rows), players with at least 500 MP in both, season clock vs the final as-of "
             "cutoff; arms classic, refit, classic_raw",
             "shared_diagnostics": "m11_run year_to_year and next_season_rapm on end-of-season "
             "snapshots",
@@ -185,6 +186,9 @@ def record(build: Path, cache: Path) -> dict[str, Any]:
         "known_deviations": [
             "shared game views load canonical exports, whose cold prior is 0 rather than "
             "PIPM's replacement (-2.0 total); the native possession view uses (-1.7, -0.3)",
+            "classic_nocarry snapshots include replacement rows for classic's whole carry "
+            "universe, which shifts the snapshot mean used for centering in the shared matched "
+            "views; the native view is unaffected",
         ],
         "labels": {
             "outer_gold_2023_25": "previously inspected",

@@ -92,7 +92,7 @@
     "src/bil/evaluation/m11_run.py": "759a6962dfad994c1dd289268c5c7d6e0142b59dac908a65381a186c2b238b6e",
     "src/bil/models/pipm/onoff.py": "b569befbca471fb0578ae0d1cbeef4f35407f26f2c262de6e754c09c48cfea0d",
     "src/bil/models/pipm/rating.py": "791b3492a55319914723950d5f0d50bffe02999314ae1798da26198982cb531d",
-    "src/bil/models/pipm/validation.py": "a20f05a1d0e5c886eaa52cfcc054b48faf2da6070d0eb680ca18dcd886523c7f",
+    "src/bil/models/pipm/validation.py": "a7983cec466c8476bc2d9bc92f3c9e8458c80dcc9c3d028e2dc1836bf915db8c",
     "src/bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
     "src/bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
     "src/bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3"
@@ -138,7 +138,8 @@
   },
   "issue": 332,
   "known_deviations": [
-    "shared game views load canonical exports, whose cold prior is 0 rather than PIPM's replacement (-2.0 total); the native possession view uses (-1.7, -0.3)"
+    "shared game views load canonical exports, whose cold prior is 0 rather than PIPM's replacement (-2.0 total); the native possession view uses (-1.7, -0.3)",
+    "classic_nocarry snapshots include replacement rows for classic's whole carry universe, which shifts the snapshot mean used for centering in the shared matched views; the native view is unaffected"
   ],
   "labels": {
     "outer_gold_2023_25": "previously inspected",
@@ -151,7 +152,7 @@
       -0.3
     ],
     "context": "none in the native view; the M11 shared-context views come from bil.evaluation.m11_run.run",
-    "level": "M11 cache head 'lebron_native' (LEBRON v2 classic_A, recent:30, fit on games before the date; ADR-0053)",
+    "level": "M11 cache head 'lebron' (LEBRON v2 classic_A, recent:30 level, fit the day before the date as in M11; ADR-0053)",
     "possession": "level + sum offense O - sum defense D, per 100 possessions",
     "ratings": "as-of rating at the latest cutoff on or before the date (games strictly before that cutoff), else the arm's prior-season carry. classic_nocarry has no carry: every player in classic's carry universe without an as-of rating gets the replacement level, so opening days have a snapshot"
   },
@@ -1125,7 +1126,7 @@
     }
   },
   "secondary": {
-    "clock_stability": "Pearson r of total rating between consecutive seasons 2005-2025, players with at least 500 MP in both, season clock vs the final as-of cutoff; arms classic, refit, classic_raw",
+    "clock_stability": "Pearson r of total rating between seasons N and N+1 (both in 2004-2025 with rating rows), players with at least 500 MP in both, season clock vs the final as-of cutoff; arms classic, refit, classic_raw",
     "component_stability_and_drift": "reported from pipm-onoff-v1.json (#330) and pipm-rating-v2.json (#331); not rescored",
     "shared_diagnostics": "m11_run year_to_year and next_season_rapm on end-of-season snapshots"
   },

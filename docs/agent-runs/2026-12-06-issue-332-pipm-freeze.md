@@ -8,7 +8,7 @@
   - the 13 arms, the predictor, the cold prior, the cohorts, the ablation pairs and the decision rule
 - **Runner:** `bil.models.pipm.validation`.
   - `freeze` writes the record.
-  - `score` refuses to run unless the record is committed and unchanged. It then exports M11 canonical daily snapshots per arm and scores the native possession predictor (level + ΣO − ΣD). The level comes from the M11 cache's `lebron_native` head, which is LEBRON v2 `classic_A` `recent:30`. Scores are reported overall, for days 0–14 and after, and by season.
+  - `score` refuses to run unless the record is committed and unchanged. It then exports M11 canonical daily snapshots per arm and scores the native possession predictor (level + ΣO − ΣD). The level comes from the M11 cache's lag-1 `lebron` head (LEBRON v2 `classic_A`, `recent:30`). Scores are reported overall, for days 0–14 and after, and by season.
   - `shared` runs `bil.evaluation.m11_run.run` on the exports, for the shared-context views and game metrics.
 
 ## Decisions
@@ -28,7 +28,7 @@
   - the cold-prior deviation in the shared game views is recorded
   - `lebron-2026` is recorded as unavailable
   - the secondary stability definition is frozen
-- **Level source:** `lebron_native` (same-day, as in LEBRON v2's own validation) rather than M11's lag-1 `lebron` head. Both LEBRON heads are reported as comparators.
+- **Level source:** M11's lag-1 `lebron` head (LEBRON v2 `classic_A`, `recent:30`). The primary structural pair against `lebron` therefore differs only in ratings. Same-day `lebron_native` is a secondary comparator.
 
 ## Verification
 - `tests/test_pipm_validation.py`: 6 tests covering nocarry, a date with no snapshot, the carry union, the stale date, opening day, the cold prior, levels and the M11 canonical loader.
