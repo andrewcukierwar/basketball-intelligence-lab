@@ -48,7 +48,13 @@ from bil.evaluation.m11_ratings import FloatArray, HeldRatings
 from bil.models.darko import validation as darko
 from bil.models.expected_impact_outer import ADDENDUM, parse_config
 from bil.models.rapm.baseline import _peak_memory_mib
-from bil.models.rapm.multiseason import CONTEXT_COLUMNS, Rows, build_matrix, fit_players
+from bil.models.rapm.multiseason import (
+    CONTEXT_COLUMNS,
+    Rows,
+    build_matrix,
+    fit_players,
+    paired_delta,
+)
 from bil.models.refresh_cadence import _published_games
 from bil.models.team_outcomes import BoxIndex, Game, ridge_team_ratings
 
@@ -322,6 +328,8 @@ def run(
         signal = {"hca": np.zeros(len(selected)), "team_daily": team_signal}
         offset = head.offset(rows, selected)
         native = {}
+        offsets = {}
+        role_signals: dict[str, dict[str, FloatArray]] = {"offense_only": {}, "defense_only": {}}
         coverage: dict[str, dict[str, float | int]] = {}
         ps = _segments(
             rows.season[selected],
@@ -376,8 +384,11 @@ def run(
                 raise ValueError(f"{name}: configuration changed between cohorts")
             pred = possession_ratings(rows, selected, adapter)
             signal[name] = pred.signal
-            if pred.native is not None:
+            role_signals["offense_only"][name] = pred.offense_signal
+            role_signals["defense_only"][name] = pred.defense_signal
+            if pred.native is not None and pred.native_offset is not None:
                 native[name] = pred.native
+                offsets[name] = pred.native_offset
             coverage[name] = {
                 "missing_offense_slots": int(pred.fallback_offense.sum()),
                 "missing_defense_slots": int(pred.fallback_defense.sum()),
@@ -514,6 +525,24 @@ def run(
             "reference_native_possession_mse": {
                 "lebron_same_day_v2": released_lebron_mse,
                 "openrapm_v3": released_openrapm_mse,
+            },
+            "native_context_only_minus_shared": {
+                name: paired_delta(
+                    y,
+                    head.level + signal[name] + native_offset,
+                    head.level + signal[name] + offset,
+                    {"game": clusters},
+                )
+                for name, native_offset in offsets.items()
+            },
+            "role_only_context_matched": {
+                role: possession_scores(
+                    y,
+                    clusters,
+                    {name: head.level + offset + values for name, values in arms.items()},
+                    ("ei_daily", "darko_dpm"),
+                )
+                for role, arms in role_signals.items()
             },
             "native_minus_shared_mse": {
                 name: mse - poss_results["context_matched"]["mse"][name]

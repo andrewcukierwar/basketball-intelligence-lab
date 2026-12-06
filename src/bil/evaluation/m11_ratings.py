@@ -170,7 +170,7 @@ def from_records(
         groups[season, day].append(tuple(values))
     snapshots = {}
     for (season, day), rows in groups.items():
-        ids, offense, defense, uncertainty = zip(*sorted(rows), strict=True)
+        ids, offense, defense, uncertainty = zip(*sorted(rows, key=lambda row: row[0]), strict=True)
         level, gamma, off, deff = (heads or {}).get((season, day), (None, None, 0.0, 0.0))
         snapshots[season, day] = RatingSnapshot(
             model,
@@ -196,7 +196,9 @@ def canonical_parquet(model: str, config_hash: str, path: Path) -> DailyRatings:
     import duckdb
 
     with duckdb.connect() as db:
-        db.read_parquet(str(path)).create_view("ratings")
+        parquet = db.read_parquet(str(path))
+        uncertainty = "uncertainty_std" if "uncertainty_std" in parquet.columns else "NULL"
+        parquet.create_view("ratings")
         metadata = db.execute("""
             SELECT DISTINCT model_id, config_hash, clock_type FROM ratings
         """).fetchall()
@@ -210,8 +212,8 @@ def canonical_parquet(model: str, config_hash: str, path: Path) -> DailyRatings:
         """).fetchone()
         if bad != (0,):
             raise ValueError(f"{path}: invalid chronology or inconsistent total")
-        rows = db.execute("""
-            SELECT season, as_of_date, player_id, o_impact, d_impact, uncertainty_std
+        rows = db.execute(f"""
+            SELECT season, as_of_date, player_id, o_impact, d_impact, {uncertainty}
             FROM ratings
         """).fetchall()
     return from_records(model, config_hash, rows)

@@ -78,7 +78,9 @@ and the pre-possession `end_of_period` flag.
 - **Native diagnostic**. Report the model's native level and available
   context on the identical keys, with its MSE delta against the shared
   view. Treat that delta as a change in the full prediction head, since
-  levels, centering and cold priors can also differ.
+  levels, centering and cold priors can also differ. The context-only
+  contrast swaps just the context offset while holding the common level
+  and centered ratings fixed.
 
 The shared level and eight coefficients are from unit-weight OLS on the
 2021–23 regular development possessions, published in
@@ -92,7 +94,8 @@ For both matched views report possession-weighted MSE and paired
 model-minus-reference differences against `ei_daily`, `darko_dpm`,
 `team_daily` and `hca`. Use the existing seeded 95% percentile bootstrap,
 sampling complete games with replacement and recomputing the weighted
-difference. Apply the same estimand to rookies, established-only lineups,
+difference. Report offense-only and defense-only diagnostics by zeroing the other
+rating component under the shared context. Apply the paired estimand to rookies, established-only lineups,
 home and away offensive possessions, low-minute players (prior-season
 mean below 15 minutes), and traded players after their first appearance
 with a different team that season. Playoff tables follow the same rules

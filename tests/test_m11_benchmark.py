@@ -173,3 +173,26 @@ def test_nullable_player_uncertainty() -> None:
     mixed[0] = np.inf
     with pytest.raises(ValueError, match="uncertainty"):
         replace(rating, uncertainty_std=mixed)
+
+
+def test_canonical_parquet_uses_strict_parent_clock(tmp_path) -> None:
+    import duckdb
+
+    from bil.evaluation.m11_ratings import canonical_parquet
+
+    path = tmp_path / "ratings.parquet"
+    with duckdb.connect() as db:
+        db.sql("""
+            SELECT 2023 season, DATE '2023-10-25' as_of_date, 1 player_id,
+                   1.0 o_impact, 2.0 d_impact, 3.0 total_impact,
+                   'pipm' model_id, 'digest' config_hash, 'pregame' clock_type,
+                   DATE '2023-10-24' fit_through
+        """).write_parquet(str(path))
+        adapter = canonical_parquet("pipm", "digest", path)
+        assert adapter.snapshot(2023, DAY).total_impact.tolist() == [3.0]
+        future = tmp_path / "future.parquet"
+        db.read_parquet(str(path)).project("* REPLACE (as_of_date AS fit_through)").write_parquet(
+            str(future)
+        )
+        with pytest.raises(ValueError, match="chronology"):
+            canonical_parquet("pipm", "digest", future)

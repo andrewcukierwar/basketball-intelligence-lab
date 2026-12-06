@@ -88,10 +88,16 @@ def _days(season: IntArray, days: IntArray) -> dict[tuple[int, date], IntArray]:
 
 @dataclass(frozen=True)
 class PossessionRatings:
-    signal: FloatArray
+    offense_signal: FloatArray
+    defense_signal: FloatArray
     native: FloatArray | None
+    native_offset: FloatArray | None
     fallback_offense: NDArray[np.bool_]
     fallback_defense: NDArray[np.bool_]
+
+    @property
+    def signal(self) -> FloatArray:
+        return self.offense_signal + self.defense_signal
 
 
 def possession_ratings(
@@ -99,8 +105,10 @@ def possession_ratings(
     selected: IntArray,
     adapter: RatingAdapter,
 ) -> PossessionRatings:
-    signal = np.empty(selected.size)
+    offense_signal = np.empty(selected.size)
+    defense_signal = np.empty(selected.size)
     native = np.full(selected.size, np.nan)
+    native_offset = np.full(selected.size, np.nan)
     missing_o = np.zeros((selected.size, rows.offense.shape[1]), dtype=bool)
     missing_d = missing_o.copy()
     for (season, day), positions in _days(rows.season[selected], rows.day[selected]).items():
@@ -109,20 +117,25 @@ def possession_ratings(
         off_ids, def_ids = rows.offense[at], rows.defense[at]
         off, _ = snapshot.component(off_ids, 0, native=False)
         defense, _ = snapshot.component(def_ids, 1, native=False)
-        signal[positions] = off.sum(axis=1) - defense.sum(axis=1)
+        offense_signal[positions] = off.sum(axis=1)
+        defense_signal[positions] = -defense.sum(axis=1)
         missing_o[positions] = ~np.isin(off_ids, snapshot.player_id)
         missing_d[positions] = ~np.isin(def_ids, snapshot.player_id)
         if snapshot.native_level is not None:
             off, _ = snapshot.component(off_ids, 0, native=True)
             defense, _ = snapshot.component(def_ids, 1, native=True)
             native[positions] = snapshot.native_level + off.sum(axis=1) - defense.sum(axis=1)
-            if snapshot.native_gamma is not None:
-                native[positions] += rows.context[at] @ snapshot.native_gamma
+            native_offset[positions] = (
+                0.0 if snapshot.native_gamma is None else rows.context[at] @ snapshot.native_gamma
+            )
+            native[positions] += native_offset[positions]
     if np.isfinite(native).any() and not np.isfinite(native).all():
         raise ValueError(f"{adapter.model_id}: incomplete native head")
     return PossessionRatings(
-        signal,
+        offense_signal,
+        defense_signal,
         native if np.isfinite(native).all() else None,
+        native_offset if np.isfinite(native_offset).all() else None,
         missing_o,
         missing_d,
     )
