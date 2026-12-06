@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
+import time
 from collections.abc import Callable
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import FunctionType
@@ -12,7 +15,8 @@ from typing import Any, cast
 
 import numpy as np
 
-from bil.evaluation.m11_inputs import RESEARCH, load_rows, read
+from bil.data.pilot_sources import sha256_file
+from bil.evaluation.m11_inputs import RESEARCH, load_rows, read, verify_cache
 from bil.models.darko import validation
 from bil.models.darko.aging import load_birthdates
 from bil.models.darko.dpm import (
@@ -33,6 +37,7 @@ from bil.models.expected_impact import (
 )
 from bil.models.expected_impact_outer import ADDENDUM, parse_config
 from bil.models.lebron import validation as lebron
+from bil.models.rapm.baseline import _peak_memory_mib
 from bil.models.rapm.multiseason import TEMPORAL_BY_NAME, Analysis, Scenario, build_matrix
 from bil.models.refresh_cadence import _snapshot
 from bil.models.spm_build import checked_file
@@ -197,6 +202,7 @@ def development(data: Path, db: Any) -> None:
     design = build_matrix(rows.offense, rows.defense)
     scenario = Scenario("primary", np.ones(len(rows), dtype=bool))
     for season, fold in folds.items():
+        print(f"Exporting development snapshots for {season}", flush=True)
         tr = fold.train
         box_fit = fit_box_dpm(
             tr[0],
@@ -283,28 +289,115 @@ def export_lebron(data: Path, db: Any) -> None:
         for g in ctx.games
         if 2021 <= g.season <= 2025 and not g.playoff and g.home is not None and g.away is not None
     }
-    for season, day in sorted(dates):
-        snapshot = ctx.rater.rate(arm, day.toordinal(), season)
+    rows = ctx.keyed.rows
+    regular = (rows.season >= 2021) & (rows.season <= 2025) & ~ctx.keyed.playoff
+    dates.update(
+        (int(s), date.fromordinal(int(d)))
+        for s, d in np.unique(np.column_stack((rows.season[regular], rows.day[regular])), axis=0)
+    )
+    # The v2 box export can contain same-day appearance membership. A full calendar-day
+    # lag keeps that information behind the forecast clock. Preserve the original daily
+    # fit independently to compare its native possession MSE against the released benchmark.
+    requests: dict[tuple[int, Any], list[tuple[str, Any]]] = {}
+    for season, day in dates:
+        requests.setdefault((season, day - timedelta(days=1)), []).append(("lebron", day))
+        if season >= 2023:
+            requests.setdefault((season, day), []).append(("lebron_native", day))
+    active_season = None
+    for (season, fit_day), targets in sorted(requests.items()):
+        if active_season != season:
+            print(f"Exporting LEBRON snapshots for {season}", flush=True)
+            active_season = season
+        snapshot = ctx.rater.rate(arm, fit_day.toordinal(), season)
         keep = snapshot.known
-        _record(
-            db,
-            "lebron",
-            day,
-            ids[keep],
-            snapshot.offense[keep],
-            snapshot.defense[keep],
-            [None] * int(keep.sum()),
-            snapshot.level,
-            np.zeros(8),
-            (0.0, 0.0),
-        )
+        unknown = ~keep
+        cold = (0.0, 0.0)
+        if unknown.any():
+            cold = (float(snapshot.offense[unknown][0]), float(snapshot.defense[unknown][0]))
+            np.testing.assert_allclose(snapshot.offense[unknown], cold[0], rtol=0, atol=1e-12)
+            np.testing.assert_allclose(snapshot.defense[unknown], cold[1], rtol=0, atol=1e-12)
+        for model, day in targets:
+            _record(
+                db,
+                model,
+                day,
+                ids[keep],
+                snapshot.offense[keep],
+                snapshot.defense[keep],
+                [None] * int(keep.sum()),
+                snapshot.level,
+                np.zeros(8),
+                cold,
+            )
+
+
+def _write_receipt(
+    output: Path,
+    stage: str,
+    stages: dict[str, Any],
+    telemetry: dict[str, Any],
+    *,
+    captured_here: bool = True,
+) -> None:
+    root = RESEARCH.parents[1]
+    commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    stages[stage] = {"commit": commit if captured_here else None, **telemetry}
+    receipt = {
+        "stages": stages,
+        "ratings_sha256": sha256_file(output / "replay.duckdb"),
+        "m96_replay_sha256": sha256_file(output / "replay.json"),
+        "m96_archive_sha256": lebron.DARKO_ARCHIVE_SHA256,
+        "lebron_freeze_sha256": sha256_file(RESEARCH / "lebron-freeze-v2.json"),
+        "lebron_forecast_prior_lag_days": 1,
+    }
+    pending = output / "rating-cache.partial"
+    pending.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
+    pending.replace(output / "rating-cache.json")
+
+
+def _check_metrics(actual: Any, expected: Any, path: str) -> None:
+    if isinstance(expected, dict) and isinstance(actual, dict) and actual.keys() == expected.keys():
+        for key in expected:
+            _check_metrics(actual[key], expected[key], f"{path}/{key}")
+    elif isinstance(expected, list) and isinstance(actual, list) and len(actual) == len(expected):
+        for i, (a, e) in enumerate(zip(actual, expected, strict=True)):
+            _check_metrics(a, e, f"{path}/{i}")
+    elif isinstance(expected, float) and isinstance(actual, (float, int)):
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6, err_msg=path)
+    elif actual != expected:
+        raise ValueError(f"Outer replay differs from the M9.6 archive at {path}")
+
+
+def seal_outer(data: Path, output: Path, *, captured_here: bool = False) -> None:
+    """Bind the captured cache to a reproduction of both archived outer cohorts."""
+    if (output / "rating-cache.json").exists():
+        raise FileExistsError(output / "rating-cache.json")
+    archive = read(
+        checked_file(data / "processed" / lebron.DARKO_ARCHIVE, lebron.DARKO_ARCHIVE_SHA256)
+    )
+    replay = read(output / "replay.json")
+    for label in ("outer_gold_2023_25", "silver_2025_26"):
+        for name in ("possessions", "regular_season"):
+            _check_metrics(replay[label][name], archive[label][name], f"{label}/{name}")
+    _write_receipt(
+        output,
+        "outer",
+        {},
+        {
+            "runtime_seconds": replay["runtime_seconds"],
+            "peak_memory_mib": replay["peak_memory_mib"],
+        },
+        captured_here=captured_here,
+    )
 
 
 def augment(data: Path, output: Path, stage: str) -> None:
     import duckdb
 
-    if not (output / "replay.json").is_file():
-        raise ValueError("Complete the outer replay before augmenting the rating cache")
+    started = time.perf_counter()
+    receipt = verify_cache(output, required={"outer"})
+    if stage in receipt["stages"]:
+        raise ValueError(f"The rating cache already has the {stage} stage")
     with duckdb.connect(str(output / "replay.duckdb")) as db:
         db.begin()
         if stage == "development":
@@ -313,20 +406,33 @@ def augment(data: Path, output: Path, stage: str) -> None:
             development(data, db)
         else:
             for table in ("heads", "ratings"):
-                db.execute(f"DELETE FROM {table} WHERE model_id = 'lebron'")
+                db.execute(f"DELETE FROM {table} WHERE model_id IN ('lebron', 'lebron_native')")
             export_lebron(data, db)
         db.commit()
-    (output / f"{stage}.json").write_text(json.dumps({"stage": stage, "complete": True}) + "\n")
+    _write_receipt(
+        output,
+        stage,
+        receipt["stages"],
+        {
+            "runtime_seconds": time.perf_counter() - started,
+            "peak_memory_mib": _peak_memory_mib(),
+        },
+    )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--stage", choices=("outer", "development", "lebron"), default="outer")
+    parser.add_argument(
+        "--stage", choices=("outer", "seal", "development", "lebron"), default="outer"
+    )
     args = parser.parse_args()
     if args.stage == "outer":
         export(args.data, args.output)
+        seal_outer(args.data, args.output, captured_here=True)
+    elif args.stage == "seal":
+        seal_outer(args.data, args.output)
     else:
         augment(args.data, args.output, args.stage)
 

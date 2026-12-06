@@ -10,6 +10,7 @@ from itertools import combinations
 from typing import Any, Literal
 
 import numpy as np
+from numpy.typing import NDArray
 
 from bil.evaluation.m11_ratings import (
     FloatArray,
@@ -89,8 +90,8 @@ def _days(season: IntArray, days: IntArray) -> dict[tuple[int, date], IntArray]:
 class PossessionRatings:
     signal: FloatArray
     native: FloatArray | None
-    fallback_offense: IntArray
-    fallback_defense: IntArray
+    fallback_offense: NDArray[np.bool_]
+    fallback_defense: NDArray[np.bool_]
 
 
 def possession_ratings(
@@ -100,7 +101,7 @@ def possession_ratings(
 ) -> PossessionRatings:
     signal = np.empty(selected.size)
     native = np.full(selected.size, np.nan)
-    missing_o = np.zeros(selected.size, dtype=np.int64)
+    missing_o = np.zeros((selected.size, rows.offense.shape[1]), dtype=bool)
     missing_d = missing_o.copy()
     for (season, day), positions in _days(rows.season[selected], rows.day[selected]).items():
         snapshot = checked_snapshot(adapter, season, day)
@@ -109,8 +110,8 @@ def possession_ratings(
         off, _ = snapshot.component(off_ids, 0, native=False)
         defense, _ = snapshot.component(def_ids, 1, native=False)
         signal[positions] = off.sum(axis=1) - defense.sum(axis=1)
-        missing_o[positions] = (~np.isin(off_ids, snapshot.player_id)).sum(axis=1)
-        missing_d[positions] = (~np.isin(def_ids, snapshot.player_id)).sum(axis=1)
+        missing_o[positions] = ~np.isin(off_ids, snapshot.player_id)
+        missing_d[positions] = ~np.isin(def_ids, snapshot.player_id)
         if snapshot.native_level is not None:
             off, _ = snapshot.component(off_ids, 0, native=True)
             defense, _ = snapshot.component(def_ids, 1, native=True)

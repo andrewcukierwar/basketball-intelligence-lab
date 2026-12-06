@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any, Protocol
@@ -43,13 +43,15 @@ class RatingSnapshot:
             or np.any(np.diff(self.player_id) <= 0)
         ):
             raise ValueError("Snapshot player IDs must be positive, unique and sorted")
-        for values in (self.o_impact, self.d_impact, self.uncertainty_std):
-            if values is not None and (
-                values.shape != self.player_id.shape or not np.isfinite(values).all()
-            ):
+        for values in (self.o_impact, self.d_impact):
+            if values.shape != self.player_id.shape or not np.isfinite(values).all():
                 raise ValueError("Invalid rating values")
-        if self.uncertainty_std is not None and np.any(self.uncertainty_std < 0):
-            raise ValueError("Negative rating uncertainty")
+        if self.uncertainty_std is not None and (
+            self.uncertainty_std.shape != self.player_id.shape
+            or np.isinf(self.uncertainty_std).any()
+            or (self.uncertainty_std < 0).any()
+        ):
+            raise ValueError("Invalid rating uncertainty")
         if not np.isfinite(self.cold).all() or len(self.cold) != 2:
             raise ValueError("Invalid cold prior")
         if self.native_level is not None and not np.isfinite(self.native_level):
@@ -101,35 +103,59 @@ class DailyRatings:
     model_id: str
     config_hash: str
     days: dict[tuple[int, date], RatingSnapshot]
+    carry: dict[tuple[int, date], date] = field(default_factory=dict)
 
     def snapshot(self, season: int, day: date) -> RatingSnapshot:
+        source_day = self.carry.get((season, day), day)
+        if source_day > day:
+            raise ValueError(f"{self.model_id}: future source for {season}/{day}")
         try:
-            result = self.days[season, day]
+            return self.days[season, source_day]
         except KeyError as exc:
             raise ValueError(
                 f"{self.model_id}: missing pregame snapshot for {season}/{day}"
             ) from exc
-        if (
-            result.season,
-            result.as_of_date,
-            result.model_id,
-            result.config_hash,
-            result.clock_type,
-        ) != (season, day, self.model_id, self.config_hash, "pregame"):
-            raise ValueError("Snapshot identity or pregame clock mismatch")
-        return result
+
+
+@dataclass(frozen=True)
+class HeldRatings:
+    """Explicitly use a common earlier checkpoint for a registered postseason diagnostic."""
+
+    source: RatingAdapter
+    checkpoints: dict[int, date]
+
+    @property
+    def model_id(self) -> str:
+        return self.source.model_id
+
+    @property
+    def config_hash(self) -> str:
+        return self.source.config_hash
+
+    def snapshot(self, season: int, day: date) -> RatingSnapshot:
+        checkpoint = self.checkpoints[season]
+        if day <= checkpoint:
+            raise ValueError("Held checkpoint must precede every postseason prediction")
+        return checked_snapshot(self.source, season, checkpoint)
 
 
 def checked_snapshot(adapter: RatingAdapter, season: int, day: date) -> RatingSnapshot:
     snapshot = adapter.snapshot(season, day)
+    source = adapter.carry.get((season, day), day) if isinstance(adapter, DailyRatings) else day
+    valid_date = (
+        snapshot.as_of_date < day
+        if isinstance(adapter, HeldRatings)
+        else snapshot.as_of_date == source <= day
+    )
     if (
-        snapshot.season != season
-        or snapshot.as_of_date != day
+        not valid_date
+        or snapshot.season != season
         or snapshot.clock_type != "pregame"
         or snapshot.model_id != adapter.model_id
         or snapshot.config_hash != adapter.config_hash
     ):
-        raise ValueError(f"{adapter.model_id}: invalid pregame snapshot for {season}/{day}")
+        raise ValueError(f"{adapter.model_id}: invalid pregame clock mismatch for {season}/{day}")
+
     return snapshot
 
 

@@ -7,7 +7,9 @@ import csv
 import json
 import subprocess
 import time
+from dataclasses import asdict
 from datetime import date
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -39,8 +41,10 @@ from bil.evaluation.m11_inputs import (
     match_games,
     match_possessions,
     read,
+    season_pin,
+    verify_cache,
 )
-from bil.evaluation.m11_ratings import FloatArray
+from bil.evaluation.m11_ratings import FloatArray, HeldRatings
 from bil.models.darko import validation as darko
 from bil.models.expected_impact_outer import ADDENDUM, parse_config
 from bil.models.rapm.baseline import _peak_memory_mib
@@ -83,15 +87,18 @@ def team_raw(
     history: list[Game],
     half_life: float,
     ridge: float,
+    *,
+    checkpoints: dict[int, date] | None = None,
 ) -> FloatArray:
     teams = sorted({t for g in history for t in g.teams})
     daily = {}
     raw = []
     for g in games:
-        if g.day not in daily:
-            daily[g.day] = ridge_team_ratings(history, g.day, teams, half_life, ridge)[1]
+        cutoff = g.day if checkpoints is None else checkpoints[g.season]
+        if cutoff not in daily:
+            daily[cutoff] = ridge_team_ratings(history, cutoff, teams, half_life, ridge)[1]
         assert g.home is not None and g.away is not None
-        raw.append(daily[g.day][g.home] - daily[g.day][g.away])
+        raw.append(daily[cutoff][g.home] - daily[cutoff][g.away])
     return np.asarray(raw)
 
 
@@ -178,15 +185,16 @@ def _segments(
     rookie = np.zeros(len(day), dtype=bool)
     low = rookie.copy()
     traded = rookie.copy()
-    rookie_slots = 0
+    rookie_offense = np.zeros(offense.shape, dtype=bool)
+    rookie_defense = np.zeros(defense.shape, dtype=bool)
     for year in np.unique(season):
         prior = date(int(year), 7, 1)
         at = season == year
         ids = np.unique(np.concatenate((offense[at].ravel(), defense[at].ravel())))
         new = [p for p in ids if p not in index.player_days or index.player_days[p][0] >= prior]
-        count = np.isin(offense[at], new).sum(axis=1) + np.isin(defense[at], new).sum(axis=1)
-        rookie[at] = count > 0
-        rookie_slots += int(count.sum())
+        rookie_offense[at] = np.isin(offense[at], new)
+        rookie_defense[at] = np.isin(defense[at], new)
+        rookie[at] = rookie_offense[at].any(axis=1) | rookie_defense[at].any(axis=1)
         prior_minutes: dict[int, list[float]] = {}
         for (s, team), events in index.team_games.items():
             if s != year - 1:
@@ -214,7 +222,8 @@ def _segments(
         "established": ~rookie,
         "low_minute": low,
         "traded": traded,
-        "rookie_slots": rookie_slots,
+        "rookie_offense": rookie_offense,
+        "rookie_defense": rookie_defense,
     }
 
 
@@ -230,6 +239,9 @@ def run(
 
     started = time.perf_counter()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    tracked = ["src/bil/evaluation", "src/bil/models", str(PROTOCOL.relative_to(ROOT))]
+    if subprocess.check_output(["git", "diff", "HEAD", "--", *tracked], cwd=ROOT):
+        raise ValueError("Commit the benchmark code and protocol before outer scoring")
     for path in (PROTOCOL, CONTEXT_FREEZE):
         frozen = subprocess.check_output(
             ["git", "show", f"{commit}:{path.relative_to(ROOT)}"], cwd=ROOT
@@ -243,7 +255,10 @@ def run(
         context["level"], np.asarray(context["gamma"]), date.fromisoformat(context["fit_through"])
     )
     reference, captures = archived_inputs(data, baseline)
+    cache_receipt = verify_cache(cache, required={"outer", "development", "lebron"})
     model_sources = canonical or {}
+    if set(model_sources).intersection((*MODELS, *BASELINES)):
+        raise ValueError("Canonical slots cannot override a pinned model or baseline")
     model_ids = (*MODELS, *sorted(set(model_sources) - set(MODELS)))
     config = parse_config(ADDENDUM.read_text())
     logs, games = darko._load_all_logs_and_games(data / "raw", config)
@@ -323,6 +338,36 @@ def run(
             for slot in SLOTS
         }
         annual: dict[int, dict[str, Any]] = {s: {} for s in seasons}
+        playoff = np.flatnonzero(rows.playoff)
+        playoff_games = [
+            g
+            for g in games
+            if g.season in seasons and g.playoff and g.home is not None and g.away is not None
+        ]
+        checkpoints = {s: max(g.day for g in actual_games if g.season == s) for s in seasons}
+        playoff_raw = team_raw(
+            playoff_games, games, team_cfg["half_life"], team_cfg["ridge"], checkpoints=checkpoints
+        )
+        playoff_team = {g.game_id: x for g, x in zip(playoff_games, playoff_raw, strict=True)}
+        playoff_signal = {
+            "team_daily": np.asarray(
+                [playoff_team.get(rows.game_ids[i], 0.0) for i in rows.game[playoff]]
+            )
+            * rows.context[playoff, 0]
+            * 50
+            / pace,
+            "hca": np.zeros(len(playoff)),
+        }
+        playoff_game_pred = {
+            slot: {
+                name: calibrate(raw, heads[slot][name])
+                for name, raw in (
+                    ("team_daily", playoff_raw),
+                    ("hca", np.zeros(len(playoff_games))),
+                )
+            }
+            for slot in SLOTS
+        }
         for name in model_ids:
             adapter = load_rating_adapter(
                 name, data, cache / "replay.duckdb", seasons, canonical=model_sources.get(name)
@@ -337,12 +382,17 @@ def run(
                 "missing_offense_slots": int(pred.fallback_offense.sum()),
                 "missing_defense_slots": int(pred.fallback_defense.sum()),
                 "possessions_with_fallback": int(
-                    (pred.fallback_offense + pred.fallback_defense > 0).sum()
+                    (pred.fallback_offense.any(axis=1) | pred.fallback_defense.any(axis=1)).sum()
                 ),
-                "rookie_possessions_with_fallback": int(
-                    ((pred.fallback_offense + pred.fallback_defense > 0) & ps["rookie"]).sum()
+                "missing_rookie_offense_slots": int(
+                    (pred.fallback_offense & ps["rookie_offense"]).sum()
+                ),
+                "missing_rookie_defense_slots": int(
+                    (pred.fallback_defense & ps["rookie_defense"]).sum()
                 ),
             }
+            held = HeldRatings(adapter, checkpoints)
+            playoff_signal[name] = possession_ratings(rows, playoff, held).signal
             for slot in SLOTS:
                 view = "projected" if slot == "projected" else "actual"
                 raw, cold = game_raw(
@@ -355,6 +405,16 @@ def run(
                 )
                 game_pred[slot][name] = calibrate(raw, heads[slot][name])
                 coverage[name][f"{slot}_cold_minute_share"] = float(np.mean(cold))
+                if playoff_games:
+                    playoff_prediction, _ = game_raw(
+                        playoff_games,
+                        index,
+                        held,
+                        pace,
+                        view=view,
+                        established=slot == "actual_established",
+                    )
+                    playoff_game_pred[slot][name] = calibrate(playoff_prediction, heads[slot][name])
             for season in seasons:
                 end = max(g.day for g in actual_games if g.season == season)
                 annual[season][name] = _player_table(adapter.snapshot(season, end))
@@ -388,6 +448,28 @@ def run(
                     np.testing.assert_allclose(
                         estimate, capture[f"{field}/{key}"], rtol=0, atol=1e-6
                     )
+        lebron_released = load_rating_adapter(
+            "lebron_native", data, cache / "replay.duckdb", seasons
+        )
+        lebron_prediction = possession_ratings(rows, selected, lebron_released).native
+        if lebron_prediction is None:
+            raise ValueError("LEBRON v2 native parity export is missing")
+        released_lebron_mse = float(np.mean((y - lebron_prediction) ** 2))
+        released_openrapm_mse = float(np.mean((y - native["openrapm"]) ** 2))
+        original_lebron = read(RESEARCH / "lebron-validation-v2.json")["periods"][label]
+        original_openrapm = read(RESEARCH / "openrapm-validation-v3-results.json")["periods"][label]
+        np.testing.assert_allclose(
+            round(released_lebron_mse, 4),
+            original_lebron["possession"]["mse"]["classic_A"],
+            rtol=0,
+            atol=1e-6,
+        )
+        np.testing.assert_allclose(
+            released_openrapm_mse,
+            original_openrapm["possessions"]["mse"]["openrapm"],
+            rtol=0,
+            atol=1e-6,
+        )
         native_scores = possession_scores(y, clusters, native, ("ei_daily", "darko_dpm"))
         game_results = {
             slot: game_scores(actual_games, preds, REFERENCES) for slot, preds in game_pred.items()
@@ -408,7 +490,10 @@ def run(
             masks.update(offense_home=home_sign > 0, offense_away=home_sign < 0)
             scored["segments"] = {
                 key: possession_scores(
-                    y[mask], clusters[mask], {name: a[mask] for name, a in predictions.items()}, ()
+                    y[mask],
+                    clusters[mask],
+                    {name: a[mask] for name, a in predictions.items()},
+                    REFERENCES,
                 )
                 for key, mask in masks.items()
                 if mask.any()
@@ -426,17 +511,65 @@ def run(
             "games": game_results,
             "native": native_scores,
             "m9_parity_absolute_error": parity,
+            "reference_native_possession_mse": {
+                "lebron_same_day_v2": released_lebron_mse,
+                "openrapm_v3": released_openrapm_mse,
+            },
             "native_minus_shared_mse": {
                 name: mse - poss_results["context_matched"]["mse"][name]
                 for name, mse in native_scores["mse"].items()
             },
             "coverage": coverage,
-            "rookie_slots": ps["rookie_slots"],
+            "rookie_offense_slots": int(ps["rookie_offense"].sum()),
+            "rookie_defense_slots": int(ps["rookie_defense"].sum()),
             "rookie_possessions": int(ps["rookie"].sum()),
         }
 
+        if playoff.size and playoff_games:
+            po_offset = head.offset(rows, playoff)
+            po_results = {
+                view: possession_scores(
+                    rows.y[playoff],
+                    rows.game[playoff],
+                    {n: head.level + s + offset for n, s in playoff_signal.items()},
+                    REFERENCES,
+                )
+                for view, offset in (("context_matched", po_offset), ("context_free", 0.0))
+            }
+            po_games = {
+                slot: game_scores(playoff_games, preds, REFERENCES)
+                for slot, preds in playoff_game_pred.items()
+            }
+            result[f"{label}_playoffs"] = {
+                "exposure": exposure,
+                "rating_checkpoints": {str(s): d.isoformat() for s, d in checkpoints.items()},
+                "possessions": po_results,
+                "games": po_games,
+            }
+            for view_name, score in po_results.items():
+                for name, mse in score["mse"].items():
+                    table.append(
+                        (f"{label}_playoffs", exposure, view_name, name, "possession_mse", mse)
+                    )
+            for slot, score in po_games.items():
+                for name, values in score["arms"].items():
+                    for measure in ("margin_rmse", "log_loss"):
+                        table.append(
+                            (f"{label}_playoffs", exposure, slot, name, measure, values[measure])
+                        )
+
     output.mkdir(parents=True, exist_ok=False)
-    _write(output / "benchmark.json", {"cohorts": result, "player_diagnostics": diagnostics})
+    _write(
+        output / "benchmark.json",
+        {
+            "cohorts": result,
+            "player_diagnostics": diagnostics,
+            "unregistered_cohorts": {
+                "silver_preliminary_2026_27": "awaiting cohort pin",
+                "future_untouched": "awaiting authorized cohort pin",
+            },
+        },
+    )
     with (output / "metrics.csv").open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(("cohort", "exposure", "view", "model_id", "metric", "value"))
@@ -459,7 +592,19 @@ def run(
             "canonical_artifact_hashes": {
                 model: sha256_file(path) for model, (path, _) in model_sources.items()
             },
-            "cohorts": COHORTS,
+            "cohorts": {
+                label: {
+                    "seasons": list(seasons),
+                    "exposure": exposure,
+                    "row_and_pilot_pins": {str(s): asdict(season_pin(s)) for s in seasons},
+                }
+                for label, (seasons, exposure) in COHORTS.items()
+            },
+            "calibration_row_and_pilot_pins": {str(s): asdict(season_pin(s)) for s in DEV_YEARS},
+            "calibration_game_key_sha256": sha256(
+                ("\n".join(g.game_id for g in dev) + "\n").encode()
+            ).hexdigest(),
+            "rating_cache_receipt": cache_receipt,
             "calibration_games": len(dev),
             "heads": heads,
             "runtime_seconds": time.perf_counter() - started,
@@ -492,6 +637,8 @@ def main() -> None:
         _write(args.output, context_record(args.data))
     else:
         artifacts = {name: (Path(path), digest) for name, path, digest in args.adapter}
+        if len(artifacts) != len(args.adapter):
+            parser.error("Each canonical adapter model ID must be unique")
         run(args.data, args.cache, args.baseline, args.output, canonical=artifacts)
 
 

@@ -33,9 +33,12 @@ no positive-minute NBA appearance in the pinned history before July 1
 of that season. Established-player oracle weights are renormalized to
 240 minutes per team.
 
-LEBRON's public player-game file is conditioned on who appeared in the game.
-The LEBRON adapter uses a full pregame rating export from the frozen rater and
-verified input artifacts. EI and DARKO use daily exports from the M9.6 replay.
+LEBRON's player-game and box-prior exports use observed same-day appearances.
+The benchmark uses the frozen rater with a one-calendar-day lag, including
+its opening-day prior and lineup-fit membership. Its separate same-day
+native diagnostic reproduces the v2 release. EI and DARKO use daily exports
+from the M9.6 replay. For the Cup semifinal possessions on 2024-12-14 and
+2025-12-13, those two adapters use their prior daily cutoff, as M9.6 did.
 OpenRAPM loads the pinned daily Parquet and checks both its fit and carryover
 clocks. The scorer never fits or modifies a model.
 
@@ -46,7 +49,7 @@ clocks. The scorer never fits or modifies a model.
 | 2021–22 and 2022–23 regular season | Corrected #305/#310 development folds. Train origins 2021-07-21 and 2022-06-17. Evaluation target origins 2022-06-17 and 2023-06-13. All calibration games and shared-context observations precede 2023-07-01. | Development |
 | 2023–24 and 2024–25 regular season | M9.6 Gold pins and exact archived eligibility keys | Previously inspected |
 | 2025–26 regular season | #166 Silver pin and exact archived M9.6 eligibility keys | Development-exposed |
-| Playoffs | Separate rows and game keys, never pooled into the regular-season table | Previously inspected or development-exposed, according to parent season |
+| Playoffs | Separate possession and game tables holding all player ratings at the last regular-season game date's pregame checkpoint | Previously inspected or development-exposed, according to parent season |
 | 2026–27 Silver preliminary | Separate versioned table, pending a cohort pin | Preliminary |
 | Future untouched seasons | Separate registered, access-controlled table following the freeze | Untouched until inspected |
 
@@ -64,7 +67,7 @@ The outcome is unadjusted actual points allocated to the pinned eligible
 possession, multiplied by 100. Use the existing `home_score_time` columns
 in their registered order. Their values come from audited prior events,
 with own-possession points excluded from the pre-possession score. The
-elapsed clock is capped at the start of the possession's period on period
+elapsed clock is bounded below by the start of the possession's period on period
 transitions. Use the existing signed, neutral-site-aware `offense_home`
 and the pre-possession `end_of_period` flag.
 
@@ -93,7 +96,9 @@ difference. Apply the same estimand to rookies, established-only lineups,
 home and away offensive possessions, low-minute players (prior-season
 mean below 15 minutes), and traded players after their first appearance
 with a different team that season. Playoff tables follow the same rules
-when frozen snapshots are registered.
+with the common held rating checkpoint. Their projected minutes still use
+only earlier games, with both postseason game views applying the frozen
+regular-season heads.
 
 ## Team-game scoring and player diagnostics
 
@@ -144,3 +149,6 @@ The scorer checks native EI and DARKO possession predictions and projected
 DARKO margins against the archived M9.6 capture. Native paired MSE and
 daily margin RMSE must match #305/#310 within `1e-6` before M11.3. The
 M9.6 parity head and the shared-context views have distinct estimands.
+Native LEBRON and OpenRAPM possession MSE also reproduce their frozen
+release receipts. For canonical PIPM, BPM, or frontier data, pass
+`--adapter MODEL PARQUET CONFIG_HASH` for each separately frozen model.

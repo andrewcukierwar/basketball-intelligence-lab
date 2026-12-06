@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from bil.evaluation.m11 import align
 from bil.evaluation.m11_ratings import DailyRatings, IntArray, canonical_parquet, from_records
 from bil.models.ei_2025_silver_replay import SILVER_2025_PIN, _load_silver_season
 from bil.models.lebron import validation as lebron
-from bil.models.rapm.multiseason import SEASON_PINS, Rows, assemble, load_season
+from bil.models.rapm.multiseason import SEASON_PINS, Rows, SeasonPin, assemble, load_season
 from bil.models.spm_build import checked_file
 from bil.models.team_outcomes import Game
 
@@ -30,6 +31,21 @@ MODEL_SLOTS = ("ei_daily", "darko_dpm", "lebron", "openrapm", "pipm", "bpm")
 
 def read(path: Path) -> Any:
     return json.loads(path.read_text())
+
+
+def verify_cache(cache: Path, *, required: set[str]) -> dict[str, Any]:
+    receipt: dict[str, Any] = read(cache / "rating-cache.json")
+    if not required.issubset(receipt["stages"]):
+        raise ValueError(f"Rating cache is missing stages {required - set(receipt['stages'])}")
+    checked_file(cache / "replay.duckdb", receipt["ratings_sha256"])
+    checked_file(cache / "replay.json", receipt["m96_replay_sha256"])
+    if receipt["m96_archive_sha256"] != lebron.DARKO_ARCHIVE_SHA256:
+        raise ValueError("Rating cache is pinned to a different M9.6 archive")
+    if "lebron" in required and receipt["lebron_freeze_sha256"] != sha256_file(
+        RESEARCH / "lebron-freeze-v2.json"
+    ):
+        raise ValueError("Rating cache is pinned to a different LEBRON freeze")
+    return receipt
 
 
 def replay_ratings(path: Path, model: str, seasons: Sequence[int], config: str) -> DailyRatings:
@@ -55,7 +71,18 @@ def replay_ratings(path: Path, model: str, seasons: Sequence[int], config: str) 
             ).fetchall()
             if (_season(day), day) in heads
         ]
-    return from_records(model, config, records, heads)
+    adapter = from_records(model, config, records, heads)
+    if model in {"darko_dpm", "ei_daily"}:
+        # The M9.6 day schedule has no official team-game record for these Cup dates.
+        # Its native possession replay carries the most recent available daily fit.
+        absent = {(2024, date(2024, 12, 14)), (2025, date(2025, 12, 13))}
+        carry = {
+            (year, missing): max(day for s, day in adapter.days if s == year and day < missing)
+            for year, missing in absent
+            if year in seasons
+        }
+        return replace(adapter, carry=carry)
+    return adapter
 
 
 def _season(day: date) -> int:
@@ -112,13 +139,17 @@ def load_rating_adapter(
         return canonical_parquet(model, canonical[1], canonical[0])
     if model == "openrapm":
         return openrapm_ratings(data / "processed" / "openrapm" / "v3", seasons)
-    if model == "lebron":
+    if model in {"lebron", "lebron_native"}:
         config = sha256_file(RESEARCH / "lebron-freeze-v2.json")
     elif model in ("ei_daily", "darko_dpm"):
         config = lebron.DARKO_ARCHIVE_SHA256
     else:
         raise ValueError(f"{model} needs a frozen canonical rating artifact")
     return replay_ratings(replay, model, seasons, config)
+
+
+def season_pin(season: int) -> SeasonPin:
+    return SILVER_2025_PIN if season == 2025 else SEASON_PINS[season]
 
 
 def load_rows(processed: Path, seasons: Sequence[int], temp: Path) -> Rows:

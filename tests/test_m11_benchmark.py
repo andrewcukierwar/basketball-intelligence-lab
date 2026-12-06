@@ -81,8 +81,8 @@ def test_context_is_shared_and_independent_of_actual_outcome() -> None:
     np.testing.assert_allclose(head.offset(changed_y, idx), head.offset(data, idx))
     assert scored.native is not None and both.native is not None
     np.testing.assert_allclose(both.native - scored.native, [8, -136])
-    assert scored.fallback_offense.tolist() == [0, 0]
-    assert scored.fallback_defense.tolist() == [0, 1]
+    assert scored.fallback_offense.sum(axis=1).tolist() == [0, 0]
+    assert scored.fallback_defense.sum(axis=1).tolist() == [0, 1]
     with pytest.raises(ValueError, match="overlapping"):
         replace(head, fit_through=DAY).offset(data, idx)
 
@@ -137,3 +137,39 @@ def test_identical_unique_keys_and_paired_bootstrap() -> None:
     result = possession_scores(y, np.array([1, 1, 2]), {"a": y, "b": y + 2}, ("a",))
     assert result["mse"] == {"a": 0, "b": 4}
     assert result["paired"]["b_minus_a"] == {"delta": 4, "ci95_game": [4, 4]}
+
+
+def test_context_builder_ignores_terminal_inputs_and_clamps_period_boundary() -> None:
+    raw = {
+        "period": np.array([2, 2, 2]),
+        "offense_home": np.array([True, False, True]),
+        "neutral": np.array([False, False, True]),
+        "neutral_unknown": np.array([False, False, False]),
+        "home_before": np.array([10, 10, 10]),
+        "away_before": np.array([8, 8, 8]),
+        "elapsed_before_ms": np.array([718_000, 1_438_000, 723_000]),
+        "model_points": np.array([0, 1, 2]),
+        "elapsed_after_ms": np.array([1_438_000, 1_438_000, 1_438_000]),
+        "home_after": np.array([100, 100, 100]),
+    }
+    original = pre_possession_features(raw)
+    poisoned = pre_possession_features(
+        {
+            **raw,
+            "model_points": raw["model_points"] + 900,
+            "elapsed_after_ms": raw["elapsed_after_ms"] - 250_000,
+            "home_after": raw["home_after"] + 10_000,
+        }
+    )
+    np.testing.assert_array_equal(original, poisoned)
+    np.testing.assert_array_equal(original[:, CONTEXT_COLUMNS.index("end_of_period")], [0, 1, 0])
+    np.testing.assert_array_equal(original[:, CONTEXT_COLUMNS.index("offense_home")], [1, -1, 0])
+
+
+def test_nullable_player_uncertainty() -> None:
+    rating, _ = snapshots()
+    mixed = np.array([0.2, *([np.nan] * 9)])
+    assert replace(rating, uncertainty_std=mixed).uncertainty_std is mixed
+    mixed[0] = np.inf
+    with pytest.raises(ValueError, match="uncertainty"):
+        replace(rating, uncertainty_std=mixed)
