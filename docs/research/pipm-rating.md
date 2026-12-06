@@ -1,6 +1,6 @@
 # PIPM ratings: box prior, combination, team adjustment, carry and Wins Added (#331)
 
-This implements [spec §3.3–§3.8 and §4](pipm-methodology.md) on top of #330's components ([pipm-onoff.md](pipm-onoff.md)). The code is `bil.models.pipm.rating`, and the machine-readable summary is [pipm-rating-v1.json](pipm-rating-v1.json).
+This implements [spec §3.3–§3.8 and §4](pipm-methodology.md) on top of #330's components ([pipm-onoff.md](pipm-onoff.md)). The code is `bil.models.pipm.rating`, and the machine-readable summary is [pipm-rating-v2.json](pipm-rating-v2.json). The superseded #331 summary is [pipm-rating-v1.json](pipm-rating-v1.json); see [v2 changes](#v2-changes-before-the-332-freeze).
 
 **Evidence class.**
 
@@ -31,7 +31,7 @@ No published PIPM, LEBRON or EPM value was read. `pipm-refit` fits only #28's in
 4. **Team adjustment (§3.6).** Each team stint gets one shift per side, so that 5 × the minute-weighted mean equals the team's rating relative to the league. A traded player's shift is the minute-weighted mean over his stints. The rules:
    - `T-raw`: canonical ledger, from #330's stint totals.
    - `T-sos`: plus the possession-weighted mean of the opponents' opposite-side box-log rating on the same clock. **Original:** opponent ratings come from the team box logs, and both sides are weighted by the team's own possessions.
-   - `T-luck`: own and opponent FT and 3P revalued at league rates. **Original:** attempts and league rates come from the team box logs, divided by canonical possessions.
+   - `T-luck`: own and opponent FT and 3P revalued at league rates. **Original:** attempts, league rates and the possessions that divide the luck points all come from the team box logs, so the correction is per 100 box-log possessions. (v1 divided by canonical possessions; see below.)
    - `T-pad`, as-of only: padded with X = 1,007.21 possessions toward the team's prior-season box-log rating.
    - `T-off`: none, optionally re-centered to a minute-weighted league mean of 0.
 5. **Wins Added (§3.7)**, on the season clock:
@@ -65,12 +65,13 @@ The 13 arms are the #332 grid (spec §7). Each is materialized on both clocks, a
 
 ## Output
 
-The build is private and stored under `data/processed/pipm-rating-v1/`:
+The build is private and stored under `data/processed/pipm-rating-v2/`:
 - `<season>.season.parquet` (9,559 player-seasons) and `<season>.asof.parquet` (1,390,999 player-cutoffs)
 - `carry.parquet`, which holds each carrying arm's as-of targets.
   - A player without an as-of row at a cutoff has MP = 0, so his rating is his row in `carry.parquet` for that arm and season, or the replacement level if he has none (§3.8).
   - `classic_nocarry` has no rows.
 - a manifest with:
+  - `opening_days` (each season's first canonical game date) and `expected_missing` (only `refit` in seasons without a parent)
   - every input digest (box logs, pilot starters, #330 outputs, #28 labels)
   - code hashes and the git commit
   - cutoff counts, parents, fallback seasons, runtime and peak memory
@@ -102,7 +103,7 @@ The tests are in `tests/test_pipm_rating.py`:
 - zero leakage of box features and team ratings when later games are appended
 
 Build checks:
-- No arm has a non-finite value on either clock.
+- `check_complete` fails the build on any NULL, non-finite or missing arm value on either clock. The only exemption is `refit` in seasons without a dated parent (138,995 as-of and 922 season rows, all 2004–05 and 2005–06).
 - Wins Added sums to 901–913 per 82-game season (784–796 in the shortened 2019–20 and 2020–21). This matches the mechanical expectation for a centered league, (0.5 − 0.426) × about 12,300 player-games ≈ 910.
 - The 2018–19 leaders by `classic` are plausible (Antetokounmpo +7.6, then Curry, George, Lillard, Harden and Durant).
 
@@ -121,4 +122,27 @@ This is the minute-weighted league mean of `classic` before the team adjustment,
 - `refit` drifts by at most 0.45 in absolute value in any season, and by −0.12 to −0.18 in 2023–26.
 - `classic_boxcenter`, `classic_toff` and `refit` are already in #332's ablation grid.
 
-**Early-season team shifts (as of, 2023–26).** The 99th percentile of |offensive team shift| for `classic` is 3.6–4.2 points in days 0–14 of a season (its first 15 cutoff days; maximum 5.8), against 1.7–1.9 later. This happens because `T-raw` imposes an unshrunk team rating after a few games. The preregistered `T-pad` arm cuts it to 1.1–1.3, though its later-season 99th percentile (1.7–2.0) is about the same as `classic`'s. Both are reported, and #332 scores days 0–14 separately.
+**Early-season team shifts (as of, 2023–26).** Days 0–14 are counted from each season's opening day (v1 counted from the first cutoff). The summary's `early_season_team_shift` reports every season:
+
+| Season | `classic` offense, days 0–14 p99 (max) | `classic` defense, days 0–14 p99 (max) | Later p99, O / D | `T-pad` days 0–14 p99, O / D |
+| --- | --- | --- | --- | --- |
+| 2023–24 | 3.59 (4.09) | 3.69 (4.53) | 1.91 / 1.43 | 1.04 / 0.88 |
+| 2024–25 | 3.79 (5.85) | 4.77 (8.00) | 1.91 / 1.28 | 1.29 / 0.91 |
+| 2025–26 | 4.23 (5.56) | 5.69 (6.48) | 1.75 / 1.87 | 1.12 / 0.89 |
+
+This happens because `T-raw` imposes an unshrunk team rating after a few games, on defense as much as offense. The preregistered `T-pad` arm cuts it to about 1, though its later-season offensive 99th percentile (1.7–2.0) is about the same as `classic`'s. Both are reported, and #332 scores days 0–14 separately.
+
+## v2 changes before the #332 freeze
+
+An independent cross-model review (Gemini) of #331 found two defects and one hardening gap. All three are fixed in contract `pipm-rating-issue-332-v2` before anything is frozen or scored:
+
+1. **`T-luck` denominator.** v1 divided box-log luck points by canonical possessions. The two ledgers differ (canonical rows are missing for some games, such as 2024-12-09), so the correction was misscaled. v2 divides by box-log own and opponent possessions, with a zero-possession guard. A unit test builds a team whose box and canonical possessions differ.
+2. **NULL guard.** v1's finiteness check skipped NULLs. v2's `check_complete` raises on NULL, non-finite or missing rows, and the summary counts `IS NULL OR NOT isfinite`.
+3. **Label guard.** `refit` parents may use only labels closing in 2022 or earlier (`LAST_LABEL_SEASON`), enforced in code and tested, rather than only by the label dates.
+
+Only `classic_tluck` changed (by at most 4.53 points). Every other arm matches v1 within 1e-13.
+
+Review notes carried into #332 (**Inferred**, not defects):
+- An as-of rating exists only for players with minutes before the cutoff. #332 unions each cutoff with `carry.parquet`, which covers opening day and MP = 0 players, and uses the replacement level (−1.7, −0.3) for players with no carry row.
+- The last as-of cutoff is strictly before the last game date, so a held end-of-regular-season checkpoint uses the season-clock rating.
+- The review measured `refit`'s ratings as more compressed than `classic`'s (a standard deviation ratio of 1.39–1.56). #332 reports this and does not tune it away.
