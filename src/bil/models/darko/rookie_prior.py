@@ -18,6 +18,11 @@ from typing import Any, Literal
 import duckdb
 import numpy as np
 
+from bil.data.draft_history import (
+    classify_draft_slot,
+    draft_coverage_years,
+    load_draft_history,
+)
 from bil.features.box import FEATURES, Appearance
 from bil.features.skill_history import season_start_year
 from bil.models.darko.aging import load_birthdates
@@ -158,6 +163,85 @@ def build_crosswalk(
             (bio_first[n] for n in identity_names[pid] if n in bio_first and bio_first[n] < season),
             default=None,
         )
+        crosswalk[pid] = RookieAttributes(
+            pid,
+            debut.game_date,
+            birthdates.get(pid),
+            next(iter(heights)) if len(heights) == 1 else None,
+            year,
+            pick,
+            status,
+            earlier,
+        )
+    return crosswalk
+
+
+def build_crosswalk_from_draft_history(
+    careers: Mapping[str, Sequence[Appearance]],
+    draft_dir: Path,
+    rosters: Path,
+    birthdates: Mapping[str, date],
+    *,
+    digests: dict[str, str] | None = None,
+    min_covered_draft_year: int | None = None,
+    max_covered_draft_year: int | None = None,
+) -> dict[str, RookieAttributes]:
+    """Direct ``player_id`` join to pinned SportsDataverse draft history (#413).
+
+    Preserves leak-free ``known_as_of`` semantics: scans all roster files up to
+    the latest debut season in ``careers`` so earlier-season experience records
+    are captured, while ignoring any roster with ``season > debut_season`` for
+    a given player. Draft records are accepted only when
+    ``draft_year <= debut_season`` and ``draft_record.known_as_of <= debut.game_date``.
+    """
+    draft_records = load_draft_history(draft_dir, verify=True, digests=digests)
+    manifest_min, manifest_max = draft_coverage_years(draft_dir)
+    min_year = manifest_min if min_covered_draft_year is None else min_covered_draft_year
+    max_year = manifest_max if max_covered_draft_year is None else max_covered_draft_year
+
+    debut_seasons = {pid: season_start_year(rows[0].game_id) for pid, rows in careers.items()}
+    max_debut_season = max(debut_seasons.values(), default=-1)
+    heights_by_season: dict[tuple[int, str], set[int]] = defaultdict(set)
+    roster_first: dict[str, int] = {}
+    with duckdb.connect() as db:
+        for path in sorted(rosters.glob("rosters_*.parquet")):
+            end_year = int(path.stem.split("_")[1])
+            season = end_year - 1
+            if season > max_debut_season:
+                continue
+            for pid, height_text, exp in db.execute(
+                "SELECT DISTINCT player_id, height, exp FROM read_parquet(?) "
+                "WHERE player_id IS NOT NULL",
+                [str(path)],
+            ).fetchall():
+                key = str(pid)
+                debut_season = debut_seasons.get(key)
+                if debut_season is None or season > debut_season:
+                    continue
+                if season == debut_season:
+                    inches = _height(height_text)
+                    if inches is not None:
+                        heights_by_season[season, key].add(inches)
+                if exp == "R" or str(exp).isdigit():
+                    implied = season - (0 if exp == "R" else int(exp))
+                    roster_first[key] = min(roster_first.get(key, implied), implied)
+
+    crosswalk: dict[str, RookieAttributes] = {}
+    for pid, rows in careers.items():
+        debut = rows[0]
+        season = debut_seasons[pid]
+        heights = heights_by_season[season, pid]
+        career_first = min(season, roster_first.get(pid, season))
+        year, pick, status = classify_draft_slot(
+            pid,
+            debut_season=season,
+            debut_date=debut.game_date,
+            first_career_season=career_first,
+            draft_records=draft_records,
+            min_covered_draft_year=min_year,
+            max_covered_draft_year=max_year,
+        )
+        earlier = career_first if career_first < season else None
         crosswalk[pid] = RookieAttributes(
             pid,
             debut.game_date,
