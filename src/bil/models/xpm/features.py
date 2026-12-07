@@ -39,9 +39,15 @@ from numpy.typing import NDArray
 
 import bil.models.lebron.box_prior as lebron_box_prior
 import bil.models.lebron.roles as roles
-from bil.features.box import MS_PER_36, Feature, _count, _per36
+from bil.data.draft_history import DEFAULT_DRAFT_DIR
+from bil.features.box import MS_PER_36, Appearance, Feature, _count, _per36
+from bil.features.skill_history import season_start_year
 from bil.models.darko.aging import load_birthdates
-from bil.models.darko.rookie_prior import RookieAttributes, _height
+from bil.models.darko.rookie_prior import (
+    RookieAttributes,
+    _height,
+    build_crosswalk_from_draft_history,
+)
 from bil.models.lebron.luck import BOX_PINS, _box_paths, _quote, _sha256, season_sources
 from bil.models.xpm.rapm import _git_commit, peak_rss_bytes, write_parquet
 
@@ -454,10 +460,12 @@ class AttributeTable:
         return out
 
 
-def load_attributes(data_root: Path, box: BoxTable, digests: dict[str, str]) -> AttributeTable:
+def load_attributes_without_draft(
+    data_root: Path, box: BoxTable, digests: dict[str, str]
+) -> AttributeTable:
     """#307 attributes for every box-log player 2003-26: debut date as ``known_as_of``, birth from
-    the #217 ledger, height from the dated rosters. The draft slot needs the season-level bios
-    file, which this machine does not hold, so ``draft_status`` is "missing" for everyone."""
+    the #217 ledger, height from the dated rosters, and no draft slot (``draft_status`` "missing"
+    for everyone). Kept for the no-draft comparison; ``load_attributes`` is the primary."""
     first_day: dict[int, int] = {}
     first_year: dict[int, int] = {}
     for i in np.argsort(box.day, kind="stable"):
@@ -495,6 +503,45 @@ def load_attributes(data_root: Path, box: BoxTable, digests: dict[str, str]) -> 
         )
         first[key] = min(first_year[p], roster_first.get(p, first_year[p]))
     return AttributeTable.from_rookie(attrs, first)
+
+
+def load_attributes(
+    data_root: Path,
+    box: BoxTable,
+    digests: dict[str, str],
+    draft_dir: Path | None = None,
+) -> AttributeTable:
+    """#307 attributes with the pinned draft history (#413): ``build_crosswalk_from_draft_history``
+    on each player's debut row. A draft record is accepted only when its ``known_as_of`` is on or
+    before the debut date; pre-1996 veterans stay "missing". Height is read from the debut
+    season's roster and the first season from the rosters' ``exp``, never from later files."""
+    draft_dir = draft_dir or data_root / DEFAULT_DRAFT_DIR
+    careers: dict[str, list[Appearance]] = {}
+    for i in np.argsort(box.day, kind="stable"):
+        key = str(int(box.player[i]))
+        if key not in careers:
+            careers[key] = [
+                Appearance(
+                    str(box.game[i]), key, str(box.team[i]), "0", "regular",
+                    date.fromordinal(int(box.day[i])), 1,
+                    *([None] * 14),
+                )
+            ]  # fmt: skip
+    ledger = data_root / PLAYER_AGE_LEDGER
+    digests[str(ledger)] = _sha256(ledger)
+    rosters = data_root / ROSTERS
+    for path in sorted(rosters.glob("rosters_*.parquet")):
+        digests[str(path)] = _sha256(path)
+    crosswalk = build_crosswalk_from_draft_history(
+        careers, draft_dir, rosters, load_birthdates(ledger), digests=digests
+    )
+    first = {
+        pid: a.earlier_bio_season
+        if a.earlier_bio_season is not None
+        else season_start_year(careers[pid][0].game_id)
+        for pid, a in crosswalk.items()
+    }
+    return AttributeTable.from_rookie(crosswalk, first)
 
 
 # --- Season features -------------------------------------------------------------------------
@@ -1021,6 +1068,8 @@ def run_prior(data_root: Path, out: Path) -> dict[str, Any]:
     alpha, alpha_report = select_alpha(ctx, targets, closes)
     parents, used = dated_parents(ctx, targets, closes, alpha, OUTPUT_SEASONS)
     falsification = falsify_demographics(ctx, targets, closes, alpha)
+    no_draft = Context.build(ctx.box, load_attributes_without_draft(data_root, ctx.box, {}))
+    falsification_no_draft = falsify_demographics(no_draft, targets, closes, alpha)
     columns: dict[str, list[FloatArray]] = defaultdict(list)
     for season in OUTPUT_SEASONS:
         parent = parents[season]
@@ -1042,6 +1091,7 @@ def run_prior(data_root: Path, out: Path) -> dict[str, Any]:
             o: {v: p.to_json() for v, p in pair.items()} for o, pair in sorted(unique.items())
         },
         "falsification": falsification,
+        "falsification_no_draft": falsification_no_draft,
     }
     (staging / "parents.json").write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
     manifest = {
@@ -1054,7 +1104,7 @@ def run_prior(data_root: Path, out: Path) -> dict[str, Any]:
             "min_label_possessions": MIN_LABEL_POSSESSIONS,
             "league_pad_minutes": LEAGUE_PAD_MINUTES,
             "output_seasons": list(OUTPUT_SEASONS),
-            "draft_slot": "unavailable: season-level bios file absent; draft columns constant 0",
+            "draft_slot": "pinned SportsDataverse draft history (#413), known_as_of <= debut date",
             "selected_alpha": alpha,
         },
         "input_sha256": dict(sorted(digests.items())),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -360,3 +361,31 @@ def test_dated_parents_and_falsification_run_end_to_end() -> None:
         assert np.isfinite(entry["paired"]["total"]["box_minus_demo_mse"])
     rows = xf.prior_rows(ctx, parents[2009] or {}, 2009)
     assert np.all(np.isfinite(rows["p_off"])) and "after_opener" in rows
+
+
+DATA = Path("/Volumes/Mini SSD/code/basketball-intelligence-lab/data")
+
+
+@pytest.mark.skipif(
+    not (DATA / "raw/nba-draft-2026-12-07/manifest.json").exists(), reason="private warehouse"
+)
+def test_load_attributes_wires_the_pinned_draft_history_without_leaks() -> None:
+    digests: dict[str, str] = {}
+    box = xf.load_box(DATA, digests)
+    table = xf.load_attributes(DATA, box, digests)
+    first_day = {}
+    for i in np.argsort(box.day, kind="stable"):
+        first_day.setdefault(int(box.player[i]), int(box.day[i]))
+    rookies = np.array(
+        [p for p, d in first_day.items() if date.fromordinal(d) >= date(2022, 10, 1)
+         and date.fromordinal(d) < date(2023, 7, 1)]
+    )  # fmt: skip
+    at = table.position(rookies)
+    assert np.all(at >= 0)
+    known = np.isfinite(table.pick[at]) | (table.undrafted[at] > 0)
+    assert known.all()  # 100% of 2022-23 rookies carry a drafted pick or an undrafted flag
+    drafted = np.isfinite(table.pick[at])
+    assert drafted.sum() > 30 and (table.pick[at][drafted] <= 60).all()
+    # the draft is known only from its own date: demographics at the debut read the pick
+    demo = table.demographics(rookies, table.known_as_of[at], None)
+    assert np.all(demo[drafted, 4] > 0)
