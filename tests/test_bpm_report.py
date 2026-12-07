@@ -9,6 +9,10 @@ from bil.data.pilot_sources import sha256_file
 from bil.models.bpm import report
 from bil.models.bpm.validation import FREEZE
 
+pytestmark = pytest.mark.skipif(
+    not FREEZE.exists(), reason="needs a source checkout (editable install)"
+)
+
 
 def _write(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
