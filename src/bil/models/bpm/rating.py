@@ -653,7 +653,7 @@ def _pilot_tables(
 def _write_stint(
     db: duckdb.DuckDBPyConnection, out: Path, year: int, clock: str
 ) -> tuple[str, str]:
-    name = f"{season_label(year)}.stint.{clock}.parquet"
+    name = f"{season_label(year)}.{clock}.stint.parquet"
     db.execute(
         "COPY (SELECT * FROM stint_out ORDER BY arm, cutoff, team, player) "
         f"TO {_quote(str(out / name))} (FORMAT parquet, COMPRESSION zstd)"
@@ -841,7 +841,7 @@ def summarize(build_dir: Path) -> dict[str, Any]:
         for clock, path in (("season", season), ("asof", asof))
     }
     labels = [f"{a}_{c}" for a in arms for c in PLAYER_COLUMNS]
-    stint_path = _quote(str(build_dir / "*.stint.season.parquet"))
+    stint_path = _quote(str(build_dir / "*.season.stint.parquet"))
     lbar = [
         dict(zip(("season", "teams", "min", "p05", "median", "p95", "max"), r, strict=True))
         for r in db.execute(
