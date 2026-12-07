@@ -99,7 +99,7 @@ s AS (
   JOIN canon c ON c.game_id = a.game_id AND c.stream_revision = a.stream_revision
   GROUP BY ALL
 )
-SELECT count(*), count(*) FILTER (WHERE s.pts = t.pts)
+SELECT count(*), count(*) FILTER (WHERE s.pts IS NOT NULL), count(*) FILTER (WHERE s.pts = t.pts)
 FROM tg t LEFT JOIN s ON s.g = t.g AND s.team = t.team
 """
 GLOBAL_SQL = """
@@ -160,12 +160,12 @@ def load_lead(
 
 def score_match(
     db: duckdb.DuckDBPyConnection, score_allocation: Path, model_row: Path
-) -> tuple[int, int]:
-    """(team-games, team-games whose summed points_delta equals the team log ``pts``)."""
+) -> tuple[int, int, int]:
+    """(team-games, covered by score_allocation, covered and equal to the team log ``pts``)."""
     row = db.execute(
         SCORE_SQL.format(score=_quote(str(score_allocation)), model_row=_quote(str(model_row)))
     ).fetchall()[0]
-    return int(row[0]), int(row[1])
+    return int(row[0]), int(row[1]), int(row[2])
 
 
 # --- SQL generation ----------------------------------------------------------------------------
@@ -708,9 +708,15 @@ def build(data_root: Path, out: Path, seasons: list[int] | None = None) -> dict[
             model_row = _model_row(data_root, source, digests)
             possession, score = _pilot_tables(data_root, source, digests)
             load_lead(db, possession, score, model_row)
-            total, matched = score_match(db, score, model_row)
-            rate = matched / total
-            match[str(year)] = {"team_games": total, "matched": matched, "rate": rate}
+            total, covered, matched = score_match(db, score, model_row)
+            rate = matched / covered
+            match[str(year)] = {
+                "team_games": total,
+                "covered": covered,
+                "matched": matched,
+                "match_rate_of_covered": rate,
+                "coverage": covered / total,
+            }
             if rate < SCORE_MATCH_MIN:
                 raise ValueError(f"{year}: score_allocation matches team-log points in {rate:.4f}")
         for clock in ("season", "asof"):

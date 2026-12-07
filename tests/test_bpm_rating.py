@@ -691,9 +691,11 @@ def test_lead_from_complete_scoring_sql(tmp_path: Any) -> None:
     # Team-log points: team 10 scored 5, team 20 scored 3 in the canonical revision.
     db.execute("CREATE TABLE tg (g VARCHAR, team BIGINT, pts DOUBLE)")
     db.execute("INSERT INTO tg VALUES ('0021900001', 10, 5), ('0021900001', 20, 3)")
-    assert rating.score_match(db, score, model_row) == (2, 2)
+    assert rating.score_match(db, score, model_row) == (2, 2, 2)
+    db.execute("INSERT INTO tg VALUES ('0021900002', 10, 90)")  # game absent from scoring
+    assert rating.score_match(db, score, model_row) == (3, 2, 2)
     db.execute("UPDATE tg SET pts = 4 WHERE team = 20")
-    assert rating.score_match(db, score, model_row) == (2, 1)
+    assert rating.score_match(db, score, model_row) == (3, 2, 1)
 
 
 def test_stint_output_audits_invariant() -> None:
