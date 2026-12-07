@@ -140,13 +140,22 @@ def test_demographics_match_rookie_attributes_design_and_gate_on_known_as_of() -
     assert miss[7] == 1.0 and miss[0] == 0.5 and miss[3] == -0.5
 
 
-def synthetic_context() -> xf.Context:
+def synthetic_context(
+    seasons: tuple[int, ...] = (2020, 2021),
+    players: int = 8,
+    debut: dict[int, int] | None = None,
+    span: int = 150,
+) -> xf.Context:
+    """Box rows every other day for ``players`` players; ``debut[p]`` is a player's first season."""
+    debut = debut or {}
     rng = np.random.default_rng(1)
     rows: list[tuple[int, int, int, bool, int, np.ndarray]] = []
-    for season in (2020, 2021):
+    for season in seasons:
         opener = date(season, 10, 20).toordinal()
-        for d in range(0, 150, 2):
-            for p in range(1, 9):
+        for d in range(0, span, 2):
+            for p in range(1, players + 1):
+                if season < debut.get(p, 0):
+                    continue
                 vec = np.zeros(len(xf.SUMS))
                 m = 20.0 + p
                 vec[[C["minutes"], C["games"], C["g_known"]]] = (m, 1, 1)
@@ -169,11 +178,17 @@ def synthetic_context() -> xf.Context:
     attrs = xf.AttributeTable.from_rookie(
         {
             str(p): RookieAttributes(
-                str(p), date(2019, 10, 20), date(1995, 1, 1), 78, None, None, "missing"
+                str(p),
+                date(debut.get(p, seasons[0]), 10, 20),
+                date(1995, 1, 1),
+                78 + p % 5,
+                None,
+                None,
+                "missing",
             )
-            for p in range(1, 9)
+            for p in range(1, players + 1)
         },
-        {str(p): 2019 for p in range(1, 9)},
+        {str(p): debut.get(p, seasons[0] - 1) for p in range(1, players + 1)},
     )
     return xf.Context.build(box, attrs)
 
@@ -227,7 +242,6 @@ def test_future_games_cannot_change_earlier_rolling_values() -> None:
         ctx.box.team[keep], ctx.box.game[keep], ctx.box.values[keep],
     )  # fmt: skip
     ctx2 = xf.Context.build(short, ctx.attrs)
-    ctx2.season_sums[2021] = ctx2.season_sums[2021]
     after = xf.rolling_box(ctx2, parent, 2021, d)
     for key in ("p_off", "p_def", "b90_off", "b90_def", "box_p_off", "minutes_90"):
         assert np.allclose(before[key], after[key]), key
@@ -256,3 +270,93 @@ def test_ridge_ignores_constant_inputs_and_is_finite_without_labels_of_variance(
     r = xf.fit_ridge(("a", "b"), x, np.arange(6.0), np.ones(6), 1.0)
     assert r.beta[0] == 0.0
     assert np.all(np.isfinite(r.predict(np.array([[1.0, 2.0]]))))
+
+
+def test_b90_window_starts_ninety_days_back_once_past_the_opener() -> None:
+    ctx = synthetic_context(span=240)
+    parent = synthetic_parent()
+    opener = ctx.opener[2021]
+    d = opener + 150
+    snap = xf.rolling_box(ctx, parent, 2021, date.fromordinal(d))
+    window = (ctx.box.season == 2021) & (ctx.box.day >= d - 90) & (ctx.box.day < d)
+    assert d - 90 > opener
+    want = ctx.box.values[window & (ctx.box.player == 2), C["minutes"]].sum()
+    assert snap["minutes_90"][list(snap["player_id"]).index(2)] == pytest.approx(want)
+    full_season = ctx.box.values[
+        (ctx.box.season == 2021) & (ctx.box.day < d) & (ctx.box.player == 2), C["minutes"]
+    ].sum()
+    assert want < full_season
+
+
+def test_season_of_handles_the_2020_bubble() -> None:
+    days = np.array(
+        [date(2020, 7, 31), date(2020, 10, 5), date(2020, 12, 22), date(2021, 7, 1)],
+        dtype="datetime64[D]",
+    )
+    ordinals = np.array([d.astype(object).toordinal() for d in days])
+    assert list(xf.season_of(ordinals)) == [2019, 2019, 2020, 2021]
+    assert list(xf.season_of(np.array([date(2019, 7, 1).toordinal()]))) == [2019]
+
+
+def test_missing_source_seasons_raise_instead_of_falling_back() -> None:
+    ctx = synthetic_context()
+    parent = synthetic_parent()
+    with pytest.raises(ValueError, match="no box rows"):
+        xf.feature_matrix(ctx, "ahead", 2020, np.array([1]), demographics=False, impute=None)
+    with pytest.raises(ValueError, match="previous-season"):
+        xf.rolling_box(ctx, parent, 2020, date(2020, 12, 1))
+
+
+def test_prior_as_of_filters_rows_dated_after_the_day() -> None:
+    rows = {
+        "player_id": np.array([1, 2, 3]),
+        "as_of_day": np.array([100, 150, 200]),
+        "p_off": np.array([0.1, 0.2, 0.3]),
+    }
+    got = xf.prior_as_of(rows, 150)
+    assert list(got["player_id"]) == [1, 2]
+    assert list(xf.prior_as_of(rows, 99)["player_id"]) == []
+
+
+def tiny_labels() -> tuple[xf.Targets, dict[str, int], xf.Context]:
+    debut = {p: 2006 for p in range(21, 31)}
+    ctx = synthetic_context(tuple(range(2004, 2010)), 30, debut, span=60)
+    rng = np.random.default_rng(5)
+    closes = {
+        "extended@2006-06-21": 2005,
+        "extended@2007-06-15": 2006,
+        "extended@2008-06-18": 2007,
+    }
+    targets: xf.Targets = {}
+    for origin, close in closes.items():
+        label = {}
+        for season in range(2005, close + 1):
+            for p in range(1, 31):
+                if season >= debut.get(p, 0):
+                    label[(season, p)] = (
+                        float(rng.normal(0, 1.5)),
+                        float(rng.normal(0, 1)),
+                        400.0,
+                        400.0,
+                    )
+        targets[origin] = label
+    return targets, closes, ctx
+
+
+def test_dated_parents_and_falsification_run_end_to_end() -> None:
+    targets, closes, ctx = tiny_labels()
+    alpha = {f"{m}/{s}": 1.0 for m in xf.MAPPINGS for s in xf.SIDES}
+    parents, used = xf.dated_parents(ctx, targets, closes, alpha, (2005, 2006, 2007, 2009))
+    assert parents[2005] is None and used[2005] is None
+    assert used[2006] == "extended@2006-06-21" and used[2009] == "extended@2008-06-18"
+    parent = parents[2009]
+    assert parent is not None and parent["demo"].label_seasons == (2005, 2006, 2007)
+    assert parent["box"].fits[("ahead", "off")].names == xf.column_names(False)
+    result = xf.falsify_demographics(ctx, targets, closes, alpha, resamples=50)
+    assert set(result["folds"]) == {"2006", "2007"}
+    for name in ("all", "rookie", "low_experience"):
+        entry = result["slices"][name]
+        assert entry["demo"]["rows"] > 0
+        assert np.isfinite(entry["paired"]["total"]["box_minus_demo_mse"])
+    rows = xf.prior_rows(ctx, parents[2009] or {}, 2009)
+    assert np.all(np.isfinite(rows["p_off"])) and "after_opener" in rows
