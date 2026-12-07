@@ -53,7 +53,8 @@ STRATA = {"all": 0.0, "mp500": 500.0, "mp1000": 1000.0}
 TOP_N = 20
 MP_TOLERANCE = 0.10
 PRIMARY_PAGE = "bball-index-pipm"
-GITHUB_REPO = "the-pudding/nba-player-data"
+GITHUB_FILE = ("the-pudding/nba-player-data", "input/pipm.csv")
+GITHUB_REPO = GITHUB_FILE[0]
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,7 @@ def verified_captures(raw: Path, schema: Path) -> dict[str, Path]:
     """Map each used capture to its raw file after checking it against the #333 receipt."""
     found: dict[str, Path] = {}
     for entry in json.loads(schema.read_text())["snapshots"]:
-        if entry["route"] == "github" and entry["repo"] == GITHUB_REPO:
+        if entry["route"] == "github" and (entry["repo"], entry["path"]) == GITHUB_FILE:
             folder = (
                 raw / "github" / GITHUB_REPO.replace("/", "__") / entry["path"].replace("/", "__")
             )
@@ -161,12 +162,20 @@ class _Table(HTMLParser):
 def parse_primary(raw: bytes, season: int) -> list[Published]:
     parser = _Table()
     parser.feed(raw.decode("utf-8", errors="replace"))
-    header_at = next(i for i, row in enumerate(parser.rows) if "PIPM" in row and "Player" in row)
+    header_at = next(
+        (i for i, row in enumerate(parser.rows) if "PIPM" in row and "Player" in row), None
+    )
+    if header_at is None:
+        raise ValueError("No PIPM table in the primary capture")
     header = parser.rows[header_at]
     index = {name: header.index(name) for name in ("Player", "MP", *PUBLISHED.values())}
     out = []
+    skipped = 0
     for row in parser.rows[header_at + 1 :]:
-        if len(row) != len(header) or row == header:
+        if row == header:
+            continue
+        if len(row) != len(header):
+            skipped += 1
             continue
         out.append(
             Published(
@@ -176,6 +185,8 @@ def parse_primary(raw: bytes, season: int) -> list[Published]:
                 {side: _number(row[index[col]]) for side, col in PUBLISHED.items()},
             )
         )
+    if skipped:
+        raise ValueError(f"{skipped} primary rows do not fit the header")
     return out
 
 
@@ -224,7 +235,14 @@ def crosswalk(
     candidates: Mapping[int, float],
     names: Mapping[int, set[str]],
 ) -> tuple[dict[int, int], dict[str, int]]:
-    """Map published row index -> NBA ID among one season's rated players (ID -> BIL minutes)."""
+    """Map published row index -> NBA ID among one season's rated players (ID -> BIL minutes).
+
+    Pass 1 resolves exact and suffix-stripped names. Pass 2 tries a unique first-initial and
+    surname match within 10% of minutes, over IDs pass 1 left unclaimed. In either pass, a name
+    with several IDs, or an ID claimed by several rows, is ambiguous and every claimant is
+    dropped, so the result does not depend on row order. Published MP appears to include playoff
+    minutes (Inferred), so pass 2 can miss heavy playoff players.
+    """
     keys: list[dict[str, set[int]]] = [defaultdict(set) for _ in range(3)]
     for player in candidates:
         for name in names.get(player, ()):
@@ -233,42 +251,56 @@ def crosswalk(
             keys[2][_initial_surname(name)].add(player)
     matched: dict[int, int] = {}
     counts = {"exact": 0, "suffix": 0, "initial_mp": 0, "ambiguous": 0, "unmatched": 0}
-    used: set[int] = set()
+
+    def resolve(claims: dict[int, list[tuple[int, str]]]) -> None:
+        for player, rows in claims.items():
+            if len(rows) == 1:
+                matched[rows[0][0]] = player
+                counts[rows[0][1]] += 1
+            else:
+                counts["ambiguous"] += len(rows)
+
+    first: dict[int, list[tuple[int, str]]] = defaultdict(list)
+    later: list[int] = []
     for i, row in enumerate(published):
         name = normalize_name(row.name)
-        tier, hits = "unmatched", set()
-        for label, key in (("exact", name), ("suffix", strip_name_suffix(name))):
-            hits = keys[0 if label == "exact" else 1].get(key, set())
+        hits: set[int] = set()
+        tier = ""
+        for label, key, table in (("exact", name, 0), ("suffix", strip_name_suffix(name), 1)):
+            hits = keys[table].get(key, set())
             if hits:
                 tier = label
                 break
-        if not hits:
-            near = {
-                p
-                for p in keys[2].get(_initial_surname(name), set())
-                if abs(candidates[p] - row.mp) <= MP_TOLERANCE * max(row.mp, 1.0)
-            }
-            hits, tier = near, "initial_mp" if near else "unmatched"
         if len(hits) > 1:
             counts["ambiguous"] += 1
-            continue
-        if not hits:
-            counts["unmatched"] += 1
-            continue
-        player = next(iter(hits))
-        if player in used:
+        elif hits:
+            first[next(iter(hits))].append((i, tier))
+        else:
+            later.append(i)
+    resolve(first)
+    claimed = set(first)
+    second: dict[int, list[tuple[int, str]]] = defaultdict(list)
+    for i in later:
+        row = published[i]
+        near = {
+            p
+            for p in keys[2].get(_initial_surname(normalize_name(row.name)), set())
+            if p not in claimed and abs(candidates[p] - row.mp) <= MP_TOLERANCE * max(row.mp, 1.0)
+        }
+        if len(near) > 1:
             counts["ambiguous"] += 1
-            continue
-        used.add(player)
-        matched[i] = player
-        counts[tier] += 1
+        elif near:
+            second[next(iter(near))].append((i, "initial_mp"))
+        else:
+            counts["unmatched"] += 1
+    resolve(second)
     return matched, counts
 
 
 # ---------------------------------------------------------------- statistics
 
 
-def stats(ours: np.ndarray, theirs: np.ndarray) -> dict[str, Any]:
+def stats(ours: np.ndarray, theirs: np.ndarray, top: bool = True) -> dict[str, Any]:
     """Pearson, tie-aware Spearman, MAE, RMSE, signed bias (ours minus published), SD ratio and
     top-N overlap for one side."""
     keep = ~(np.isnan(ours) | np.isnan(theirs))
@@ -277,15 +309,17 @@ def stats(ours: np.ndarray, theirs: np.ndarray) -> dict[str, Any]:
     if len(ours) < 3:
         return out
     diff = ours - theirs
+    if np.std(ours) == 0 or np.std(theirs) == 0:
+        return out
     out |= {
         "pearson": float(np.corrcoef(ours, theirs)[0, 1]),
         "spearman": float(np.corrcoef(rankdata(ours), rankdata(theirs))[0, 1]),
         "mae": float(np.mean(np.abs(diff))),
         "rmse": float(np.sqrt(np.mean(diff**2))),
         "bias": float(np.mean(diff)),
-        "sd_ratio": float(np.std(ours) / np.std(theirs)) if np.std(theirs) > 0 else None,
+        "sd_ratio": float(np.std(ours) / np.std(theirs)),
     }
-    if len(ours) >= TOP_N:
+    if top and len(ours) >= TOP_N:
         top_ours = set(np.argsort(-ours, kind="stable")[:TOP_N].tolist())
         top_theirs = set(np.argsort(-theirs, kind="stable")[:TOP_N].tolist())
         out[f"top{TOP_N}_overlap"] = len(top_ours & top_theirs) / TOP_N
@@ -318,7 +352,10 @@ def summarize(rows: Iterable[Matched]) -> dict[str, Any]:
         if kept:
             mp = np.array([r.mp for r in kept])
             pmp = np.array([r.published_mp for r in kept])
-            block["minutes_check"] = stats(mp, pmp)
+            block["minutes_check"] = stats(mp, pmp, top=False) | {
+                "share_published_above_bil_by_50": round(float(np.mean(pmp - mp > 50)), 4),
+                "share_bil_above_published_by_50": round(float(np.mean(mp - pmp > 50)), 4),
+            }
             for arm in ARMS:
                 block[arm] = {
                     side: stats(
@@ -433,7 +470,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     result = run(args.build, args.raw, args.schema, args.rosters)
-    args.out.write_text(json.dumps(result, indent=2) + "\n")
+    args.out.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     pooled = result["pooled"]["all"]
     print(f"pooled player-seasons: {pooled['n']}; written {args.out}")
 

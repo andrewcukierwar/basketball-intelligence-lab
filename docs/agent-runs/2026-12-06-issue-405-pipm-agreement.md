@@ -24,9 +24,9 @@ Run an aggregate agreement diagnostic between the frozen descriptive PIPM rating
 ## Key decisions and discoveries
 
 - Both 2018-10 BBall Index snapshots equal The Pudding's 2017–18 slice exactly. MP differs by at most 0.5.
-- 4,969 of 5,088 published player-seasons matched (97.7%).
-- `pipm-classic` total PIPM r is 0.902 across all matched rows and 0.942 at 500+ minutes. All-rows D-PIPM r is 0.899, just under the issue's 0.90 threshold, driven by low-minute players.
-- Agreement is highest for `classic` (`T-raw`). `T-sos` is nearly the same. `T-luck` and centered `T-off` are lower, and `refit`'s defense is compressed (SD ratio 0.58).
+- 4,970 of 5,088 published player-seasons matched (97.7%), with a two-pass, order-independent crosswalk.
+- `pipm-classic` total PIPM r is 0.902 across all matched rows and 0.942 at 500+ minutes. All-rows D-PIPM r is 0.899, under the issue's 0.90 threshold, and only 0.910 at 500+ minutes. The divergence is documented and not acted on.
+- By r, agreement is highest for `classic` (`T-raw`, an Original reading), and `T-sos` is indistinguishable from it. Centering is not isolated. `refit`'s defense is compressed (SD ratio 0.58).
 - The published MP totals exceed a regular season by about one postseason, so they likely include playoff minutes (Inferred).
 - BIL has no 2017–18 build, so the issue's "2017–18 box-only fallback" comparison is not possible.
 
@@ -34,14 +34,14 @@ Run an aggregate agreement diagnostic between the frozen descriptive PIPM rating
 
 | Check | Actual result |
 | --- | --- |
-| Diagnostic run (from the worktree with `PYTHONPATH=src`, main-checkout data) | 4,969 pooled player-seasons. A rerun was byte-identical before the minute totals were added. |
-| `pytest -q` | 1236 passed, 15 skipped |
+| Diagnostic run (from the worktree with `PYTHONPATH=src`, main-checkout data) | 4,970 pooled player-seasons. Reruns are deterministic. |
+| `pytest -q` | 1237 passed, 16 skipped (the published-name leak test skips in a worktree without data; run by hand, it found 0 leaks) |
 | `ruff check .`, `ruff format --check .`, `mypy src` | Clean |
 
 ## Blockers and remaining risks
 
 - The source of the remaining disagreement was not isolated: playoff inputs, spec §5 readings, or restatement.
-- The crosswalk drops 119 rows. Unmatched rows are mostly low-minute players.
+- The crosswalk drops 118 rows. Unmatched rows are mostly low-minute players.
 
 ## Next actions
 

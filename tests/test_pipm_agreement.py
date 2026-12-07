@@ -49,6 +49,10 @@ def test_freeze_guard_refuses_uncommitted_or_mismatched_builds(
     with pytest.raises(ValueError, match="not committed"):
         agreement.check_freeze(build)
     committed["bytes"] = freeze.read_bytes()
+    (build / "a.parquet").write_bytes(b"changed")  # same manifest, changed output
+    with pytest.raises(ValueError, match="differs from the PIPM build manifest"):
+        agreement.check_freeze(build)
+    (build / "a.parquet").write_bytes(b"a")
     (build / "manifest.json").write_text(json.dumps(manifest) + " ")
     with pytest.raises(ValueError, match="manifest differs"):
         agreement.check_freeze(build)
@@ -119,6 +123,20 @@ def test_crosswalk_tiers_and_ambiguity() -> None:
     assert counts == {"exact": 1, "suffix": 1, "initial_mp": 1, "ambiguous": 1, "unmatched": 2}
 
 
+def test_crosswalk_is_order_independent_when_two_rows_claim_one_id() -> None:
+    names = {1: {"tony parker"}, 2: {"anthony parker"}}
+    candidates = {1: 2000.0, 2: 1500.0}
+    rows = [published("Tony Parker", 2000.0), published("Tony Parker", 300.0)]
+    for order in (rows, rows[::-1]):
+        matched, counts = agreement.crosswalk(order, candidates, names)
+        assert matched == {}
+        assert counts["ambiguous"] == 2
+    # A pass-2 match cannot take an ID that pass 1 already claimed.
+    rows = [published("Tony Parker", 2000.0), published("A. Parker", 1550.0)]
+    matched, _ = agreement.crosswalk(rows, candidates, names)
+    assert matched == {0: 1, 1: 2}
+
+
 def test_primary_table_parse_and_cross_check() -> None:
     header = "".join(
         f"<th>{c}</th>"
@@ -138,48 +156,107 @@ def test_primary_table_parse_and_cross_check() -> None:
     assert check["max_abs_diff"]["MP"] == pytest.approx(0.4)
 
 
-ALLOWED_KEY = re.compile(
-    r"^(\d{4}-\d{2}|primary_\d{14}|secondary|[a-z_]+\d*|top20_overlap|O-PIPM|D-PIPM|PIPM|"
-    r"Wins Added|MP)$"
-)
+STAT_KEYS = {
+    "n",
+    "pearson",
+    "spearman",
+    "mae",
+    "rmse",
+    "bias",
+    "sd_ratio",
+    "top20_overlap",
+    "share_published_above_bil_by_50",
+    "share_bil_above_published_by_50",
+}
+FIXED_KEYS = {
+    "version",
+    "issue",
+    "attribution",
+    "caveat",
+    "freeze_sha256",
+    "rating_manifest_sha256",
+    "capture_sha256",
+    "roster_release_sha256",
+    "clock",
+    "bias_sign",
+    "arms",
+    "strata",
+    "source_cross_check",
+    "seasons_compared",
+    "published_seasons_without_bil_build",
+    "pooled",
+    "by_season",
+    "published_rows",
+    "bil_rated_players",
+    "bil_total_mp",
+    "published_total_mp",
+    "crosswalk",
+    "match_rate",
+    "minutes_check",
+    "primary_rows",
+    "secondary_rows",
+    "matched_by_name",
+    "max_abs_diff",
+    "identical_rows",
+    "exact",
+    "suffix",
+    "initial_mp",
+    "ambiguous",
+    "unmatched",
+    "MP",
+    *agreement.STRATA,
+    *agreement.ARMS,
+    *agreement.SIDES,
+    *agreement.PUBLISHED.values(),
+}
+PATTERN_KEY = re.compile(r"^(\d{4}-\d{2}|primary_\d{14}|secondary)$")
 
 
 def _keys(obj: Any) -> list[str]:
     if isinstance(obj, dict):
-        return [k for k, v in obj.items() for k in (k, *_keys(v))]
+        return [k for key, v in obj.items() for k in (key, *_keys(v))]
     if isinstance(obj, list):
         return [k for v in obj for k in _keys(v)]
     return []
 
 
+def _lists(obj: Any) -> list[list[Any]]:
+    if isinstance(obj, dict):
+        return [x for v in obj.values() for x in _lists(v)]
+    if isinstance(obj, list):
+        return [obj, *(x for v in obj for x in _lists(v))]
+    return []
+
+
+def _arm_blocks(stratum: dict[str, Any]) -> list[dict[str, Any]]:
+    return [stratum[arm][side] for arm in agreement.ARMS for side in agreement.SIDES]
+
+
 def test_committed_output_holds_aggregates_only() -> None:
     result = json.loads(COMMITTED.read_text())
     assert result["version"] == agreement.VERSION
-    bad = [k for k in _keys(result) if not ALLOWED_KEY.match(k)]
+    bad = [k for k in _keys(result) if k not in FIXED_KEYS | STAT_KEYS and not PATTERN_KEY.match(k)]
     assert not bad, bad
-    # Every per-arm block is a set of summary statistics over many player-seasons.
-    for stratum in result["pooled"].values():
-        for arm in agreement.ARMS:
-            for side in agreement.SIDES:
-                block = stratum[arm][side]
-                assert block["n"] >= 100
-                assert set(block) <= {
-                    "n",
-                    "pearson",
-                    "spearman",
-                    "mae",
-                    "rmse",
-                    "bias",
-                    "sd_ratio",
-                    "top20_overlap",
-                }
-    strings = [v for v in _leaves(result) if isinstance(v, str)]
-    assert all(len(s) < 400 for s in strings)
+    for values in _lists(result):  # lists hold labels and digests, never numbers
+        assert all(isinstance(v, str) for v in values)
+    blocks = [(s, 100) for s in result["pooled"].values()] + [
+        (season[s], 20) for season in result["by_season"].values() for s in agreement.STRATA
+    ]
+    for stratum, floor in blocks:
+        for block in [stratum["minutes_check"], *_arm_blocks(stratum)]:
+            assert set(block) <= STAT_KEYS
+            # refit has no dated parent before 2006-07, so its early seasons are empty
+            assert block["n"] >= floor or set(block) == {"n"}
 
 
-def _leaves(obj: Any) -> list[Any]:
-    if isinstance(obj, dict):
-        return [x for v in obj.values() for x in _leaves(v)]
-    if isinstance(obj, list):
-        return [x for v in obj for x in _leaves(v)]
-    return [obj]
+def test_no_published_name_in_committed_files() -> None:
+    root = Path(__file__).resolve().parents[1]
+    copies = list((root / "data/raw/external/pipm/github").rglob("blob_*.csv"))
+    if not copies:
+        pytest.skip("private #333 capture not present")
+    import csv
+
+    names = {row["Player"] for row in csv.DictReader(copies[0].open(encoding="utf-8"))}
+    texts = [COMMITTED.read_text(), (root / "docs/research/pipm-agreement.md").read_text()]
+    leaked = [n for n in names if len(n) > 5 and any(n in text for text in texts)]
+    assert not leaked
