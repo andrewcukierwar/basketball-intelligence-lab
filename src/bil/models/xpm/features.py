@@ -16,7 +16,7 @@ season before the label) and ``box-now`` (same-season inputs). An output season 
 latest extended origin closing the season before it or earlier.
 
 Usage:
-    python -m bil.models.xpm.features prior <data_root> <out>
+    python -m bil.models.xpm.features <data_root> <out>
 """
 
 from __future__ import annotations
@@ -140,7 +140,7 @@ NEW_FEATURES: tuple[Feature, ...] = (
     Feature(
         "ts_pct",
         "offense",
-        lambda r: r.pts,
+        lambda r: None if r.pts is None else 100 * r.pts,
         lambda r: None if None in (r.fga, r.fta) else 200 * r.fga + 88 * r.fta,  # type: ignore[operator]
         1,
     ),
