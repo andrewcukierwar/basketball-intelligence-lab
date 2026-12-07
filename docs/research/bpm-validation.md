@@ -99,7 +99,7 @@ Other slices:
 
 ## Falsification (spec §7)
 
-- **Does as-of `bpm2` beat `hca` and `team_daily` on possession MSE? Not established. The falsification condition is met in both cohorts.** These pairs exist only in the shared M11 views (context-matched possessions):
+- **Does as-of `bpm2` beat `hca` and `team_daily` on possession MSE? Not established under the frozen M11 view. The falsification condition is met in both cohorts.** These pairs exist only in the shared M11 views (context-matched possessions), which are strongly affected by the #403 unweighted snapshot centering bias (see the post-review addendum below):
   - Gold: against `team_daily` **+15.47 [+8.25, +22.59]** (worse); against `hca` −0.54 [−8.51, +7.43] (inconclusive).
   - Silver: against `team_daily` +2.84 [−6.03, +11.97] (inconclusive); against `hca` **−14.90 [−25.09, −4.46]** (better).
   - Playoffs, held at the last regular-season day: `bpm2` is worse than both `team_daily` and `hca` in Gold (**+92.58**, **+83.38**) and Silver (**+111.54**, **+91.01**).
@@ -164,7 +164,9 @@ Possession MSE is context-matched. Game metrics are projected-minutes heads. Low
 Reading:
 - On possessions, `bpm2` loses to DARKO and EI in both cohorts and to `team_daily` in Gold. Possession MSE is the primary metric.
 - On game margin and log loss, `bpm2` has the lowest Gold values in the table above and, in Silver, the lowest among the displayed models except `openrapm` (14.433, 0.5870). `t_raw` is also lower in Silver margin RMSE (14.491 against 14.499, not in the table). It beats `hca` in every projected and actual slice and `team_daily` in most Gold slices. Against DARKO it is inconclusive in Gold (projected) and better in Silver. Against EI it is better on Gold projected RMSE only (log loss inconclusive) and better in Silver.
-- **Probable cause of the possession-versus-game split (Inferred, untested).** The shared possession view scores the shared context head plus the mean-centered ratings at unit slope (`m11_run.py`, `m11_ratings.py`). The game heads instead fit `a + b·raw` per model (`m11.py`). The fitted projected-head slopes `b` in `shared/manifest.json` are `bpm2` 0.722, `pos3` 0.712 and `pipm_classic` 0.524, against `lebron` 0.926, `darko_dpm` 0.869, `ei_daily` 0.962, `openrapm` 1.087 and `team_daily` 0.982. BPM sums are therefore about 1.4 times over-dispersed. The game heads shrink them, and the possession view penalizes them at unit slope. The same over-dispersion probably contributes to the possession-MSE loss to `team_daily`. No rescaled possession score was run, because that would be a new analysis.
+- **Probable cause of the possession-versus-game split.** Two effects operate together in the frozen shared possession view (`m11_run.py`, `m11_ratings.py`):
+  1. **Unweighted snapshot centering bias (#403, measured in the post-review addendum below):** subtracting each role's unweighted snapshot mean (`mean(O) − mean(D) = −1.472` for `bpm2` in 2023–24, amplified by retaining inactive zero-minute prior-season carry players with asymmetric O/D replacement shrinkage) injects a `+5.347` pts/100 constant bias (`bias² = 28.59`) in Gold regular season, `+3.761` (`14.14`) in Silver regular season, and `+10.310` / `+10.084` (`106.31` / `101.69`) in Gold/Silver playoffs. This accounts for the bulk of `bpm2`'s apparent loss to `team_daily` and `hca`, its playoff deficit, and `12.02` of `pos3`'s `12.82` apparent Gold shared-view lead over `bpm2`.
+  2. **Over-dispersion at unit slope (Inferred, untested):** the game heads fit `a + b·raw` per model (`m11.py`), with projected-head slopes `b` in `shared/manifest.json` of `bpm2` 0.722, `pos3` 0.712 and `pipm_classic` 0.524, against `lebron` 0.926, `darko_dpm` 0.869, `ei_daily` 0.962, `openrapm` 1.087 and `team_daily` 0.982. Even on `var_mse` (removing `bias²`), `bpm2` remains about 6.5–8.8 MSE behind `ei_daily` and `darko_dpm` in Gold. No rescaled possession score was run, because that would be a new analysis.
 - **Calibration.** Projected-view calibration slopes and intercepts on logit win probability (Gold, Silver): `bpm2` 1.19 / −0.07 and 1.27 / −0.04, `lebron` 1.13 / −0.07 and 1.16 / −0.03, `darko_dpm` 1.28 / −0.10 and 1.34 / −0.07, `team_daily` 1.16 / −0.08 and 1.26 / −0.05, `pipm_classic` 1.38 / −0.13 and 1.43 / −0.10, `hca` 0.04 / 0.17 and 0.05 / 0.21. Slopes above 1 suggest the margin-head probabilities are somewhat under-dispersed. `t_off` is 1.30 / −0.10 and 1.57 / −0.11. The decile bins are in `benchmark.json` and the JSON, not tabulated here.
 - **Playoffs, held at the last regular-season day** (unregistered cohorts in the harness). `bpm2` possession MSE is worse than `team_daily`, `hca`, EI, LEBRON, OpenRAPM and DARKO, with `pipm_classic` closer to them: 14,250.35 against `team_daily` 14,157.76 in Gold, 14,192.52 against 14,080.98 in Silver. Game intervals against `team_daily` are inconclusive in both (game-clustered projected RMSE, Gold +0.326 [−0.089, +0.725], Silver +0.622 [−0.057, +1.326]). The week-clustered intervals against `team_daily` exclude 0 and say worse: Gold [+0.054, +0.574], Silver [+0.055, +1.306]. The two clusterings disagree, so the playoff game result against `team_daily` is not settled. Against `hca`, Gold projected is inconclusive and the Silver projected interval is **−0.993 [−1.847, −0.081]**.
 
@@ -227,7 +229,8 @@ Reading:
 | Native level borrowed from LEBRON `recent:30`, no context term | Native BPM and LEBRON are comparable. DARKO and EI native heads are not. | By design (§7). |
 | Shared-view cold prior of 0 | Possible small bias in rookie-heavy games | Known deviation. |
 | Raw BPM has an intercept-free level near +9 | Drives the `T-off` result. | Inferred. Not scored with a re-centered `T-off`. |
-| Possession versus game-metric split in the shared views | `bpm2` loses on possessions and wins on margin and log loss | Probable cause: BPM sums are about 1.4 times over-dispersed (projected-head slopes 0.72 for `bpm2`, 0.71 for `pos3`, 0.52 for `pipm_classic`, against 0.87 to 1.09 for others). Game heads shrink them, possessions score at unit slope. **Inferred**, not tested. |
+| Possession versus game-metric split in the shared views | `bpm2` loses on possessions and wins on margin and log loss | Measured (#403 addendum below): `bias²` from unweighted snapshot centering adds `28.59` (Gold reg), `14.14` (Silver reg), and `106.31` / `101.69` (Gold/Silver PO), explaining the `team_daily`/`hca` reversal and the `pos3` ranking inversion. Remaining `var_mse` gap to EI/DARKO (~6.5–8.8 Gold) is plausibly over-dispersion (`b = 0.722`, **Inferred**). Tracked in #403. |
+| Offensive-only `lbar`, omitted final regular-season day cutoff, and truncated S8 fetch | Biases league-mean `lbar` by −0.50 to −0.64; drops last regular-season game day from playoffs/next-season RAPM/stability; omits 120% team-rating multiplier and leaves `B` unresolved (2016–17 LeBron `+0.51` vs S8) | Tracked in #414 for a post-#339 `bpm-rating-v4` / `bpm-freeze-v2`; `v1` frozen code left untouched. |
 | Arm-versus-`lebron` native pairs | Only `bpm2` was paired with `lebron`. `t_pad` and others have lower point MSE in days 0–14. | **Not run.** No intervals. |
 | Game and possession cohorts differ in size | Game metrics use 2,455 (Gold) and 1,225 (Silver) games, possessions 2,423 and 1,221 | Harness definition. Not reconciled here. |
 | `context_free` possession and `actual_established` game views | Computed by the harness | **Not reported** here (in `benchmark.json`, partly in the JSON). |
@@ -239,6 +242,42 @@ Reading:
 | Week-clustered intervals on possession MSE | The harness gives week intervals for game metrics only. | **Missing.** Game-clustered only. |
 | Per-arm paired possession pairs against `lebron` in the shared views | Not in the harness. | **Missing.** |
 | Published BPM agreement | #339 pending. | Not run, by registration. |
+
+## Post-review addendum: #403 unweighted snapshot centering decomposition
+
+**Evidence class:** Unregistered post-review diagnostic on the frozen `data/processed/bpm-validation-v1` exports (no ratings, snapshots, or frozen code were modified; `bpm-freeze-v1.json` remains intact).
+
+Under the frozen M11 protocol (`src/bil/evaluation/m11_ratings.py:79`), `context_matched` possession predictions subtract each side's unweighted snapshot mean (`ratings.mean()`). Because BPM's canonical snapshots retain inactive zero-minute prior-season carry players with asymmetric offense/defense replacement shrinkage (`2023–24` unweighted means: `bpm_bpm2` `mean(O) = −1.612`, `mean(D) = −0.140`, difference `−1.472`; `bpm_pos3` `mean(O) = −1.530`, `mean(D) = −0.320`, difference `−1.210`), unweighted centering injects a large positive level bias into every possession prediction—and an even larger bias in starter-heavy playoffs (#403).
+
+Decomposing `context_matched` MSE into `MSE = bias² + var_mse` (`bias = mean(pred − y)`, `var_mse = Var(pred − y)`):
+
+| Cohort | Model | Reg `cm_mse` | Reg `bias` | Reg `bias²` | Reg `var_mse` | PO `cm_mse` | PO `bias` | PO `bias²` | PO `var_mse` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Gold 2023–25 | `bpm_bpm2` | 14,293.11 | +5.347 | 28.59 | **14,264.52** | 14,250.35 | +10.310 | 106.31 | **14,144.04** |
+| Gold 2023–25 | `bpm_pos3` | 14,280.29 | +4.071 | 16.57 | 14,263.72 | 14,210.46 | +8.228 | 67.71 | 14,142.75 |
+| Gold 2023–25 | `bpm_t_pad` | 14,291.96 | +5.334 | 28.45 | 14,263.51 | 14,249.46 | +10.275 | 105.58 | 14,143.88 |
+| Gold 2023–25 | `bpm_lead_off` | 14,293.10 | +5.347 | 28.59 | 14,264.51 | 14,249.95 | +10.311 | 106.32 | 14,143.63 |
+| Gold 2023–25 | `bpm_t_off` | 14,328.84 | +7.256 | 52.65 | 14,276.18 | 14,302.35 | +12.096 | 146.32 | 14,156.02 |
+| Gold 2023–25 | `pipm_classic` | 14,283.42 | +4.234 | 17.92 | 14,265.50 | 14,231.24 | +9.433 | 88.97 | 14,142.26 |
+| Gold 2023–25 | `ei_daily` | 14,259.29 | +1.129 | 1.27 | 14,258.02 | 14,167.51 | +5.168 | 26.71 | 14,140.80 |
+| Gold 2023–25 | `lebron` | 14,263.13 | +2.058 | 4.24 | 14,258.89 | 14,170.20 | +5.595 | 31.30 | 14,138.89 |
+| Gold 2023–25 | `darko_dpm` | 14,267.50 | +3.427 | 11.74 | 14,255.76 | 14,207.87 | +7.965 | 63.44 | 14,144.42 |
+| Gold 2023–25 | `hca` | 14,293.65 | −1.771 | 3.14 | 14,290.51 | 14,166.97 | +0.290 | 0.08 | 14,166.89 |
+| Silver 2025–26 | `bpm_bpm2` | 14,306.67 | +3.761 | 14.14 | **14,292.53** | 14,192.52 | +10.084 | 101.69 | **14,090.83** |
+| Silver 2025–26 | `bpm_pos3` | 14,297.71 | +2.668 | 7.12 | 14,290.59 | 14,151.44 | +8.006 | 64.09 | 14,087.35 |
+| Silver 2025–26 | `bpm_t_pad` | 14,305.37 | +3.733 | 13.94 | 14,291.44 | 14,195.88 | +10.209 | 104.23 | 14,091.65 |
+| Silver 2025–26 | `bpm_lead_off` | 14,306.86 | +3.761 | 14.15 | 14,292.72 | 14,193.40 | +10.083 | 101.67 | 14,091.74 |
+| Silver 2025–26 | `bpm_t_off` | 14,330.98 | +5.017 | 25.17 | 14,305.81 | 14,257.51 | +12.359 | 152.75 | 14,104.76 |
+| Silver 2025–26 | `pipm_classic` | 14,299.29 | +2.796 | 7.82 | 14,291.47 | 14,170.99 | +9.087 | 82.58 | 14,088.42 |
+| Silver 2025–26 | `ei_daily` | 14,285.35 | +0.617 | 0.38 | 14,284.97 | 14,118.84 | +5.564 | 30.96 | 14,087.88 |
+| Silver 2025–26 | `lebron` | 14,286.07 | +1.691 | 2.86 | 14,283.21 | 14,131.77 | +6.975 | 48.66 | 14,083.12 |
+| Silver 2025–26 | `darko_dpm` | 14,290.49 | +2.705 | 7.32 | 14,283.17 | 14,150.04 | +8.034 | 64.54 | 14,085.50 |
+| Silver 2025–26 | `hca` | 14,321.57 | −1.844 | 3.40 | 14,318.17 | 14,101.51 | +2.127 | 4.52 | 14,096.99 |
+
+Takeaways (diagnostic only; does not alter any registered verdict above):
+- **Falsification context:** on `var_mse`, `bpm_bpm2` beats `hca` by `−25.99` (Gold regular), `−22.85` (Gold playoffs), `−25.64` (Silver regular), and `−6.16` (Silver playoffs); beats `team_daily`'s total `cm_mse` in both regular-season and playoff cohorts; beats `pipm_classic` in Gold regular (`14,264.52` vs `14,265.50`); and edges `darko_dpm` in Gold playoffs (`14,144.04` vs `14,144.42`).
+- **Ranking inversion explained:** `12.02` of `bpm_pos3`'s `12.82` Gold shared-view lead over `bpm_bpm2` (`7.02` of `8.96` in Silver) is `bias²` rather than variance (`var_mse` differs by `0.80` in Gold and `1.94` in Silver).
+- **Remaining gap:** after removing `bias²`, `bpm_bpm2` still trails `ei_daily`, `lebron`, and `darko_dpm` on `var_mse` by `5.6`–`8.8` (Gold regular) and `7.6`–`9.4` (Silver regular), consistent with BPM's pure box-score floor and unit-slope over-dispersion (`b = 0.722`). Resolution of the centering protocol is tracked in #403 before #348; BPM implementation fixes are tracked in #414.
 
 ## Reproduce
 
