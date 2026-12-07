@@ -70,7 +70,8 @@ def wayback_snapshots(url: str, match: str = "exact") -> list[tuple[str, str, st
     )
     raw, _ = wayback.fetch(f"{wayback.CDX}?{query}")
     rows = (line.split() for line in raw.decode().split("\n"))
-    return [(row[0], row[1], row[2]) for row in rows if len(row) == 3]
+    # Sorted so the "-dup" stems below are stable across runs (prefix CDX order is not).
+    return sorted((row[0], row[1], row[2]) for row in rows if len(row) == 3)
 
 
 def verified(receipt_path: Path, folder: Path) -> dict[str, object] | None:
