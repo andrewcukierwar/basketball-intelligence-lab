@@ -35,7 +35,8 @@ from bil.models.lebron.luck import (
     season_sources,
 )
 
-CONTRACT = "bpm-rating-issue-337-v2"
+CONTRACT = "bpm-rating-issue-337-v3"
+SCORE_MATCH_MIN = 0.99
 ROSTERS = Path("raw/player-identity-2026-11-29/sportsdataverse-rosters")
 DESCRIPTIVE = "9999-12-31"
 INVARIANT_TOL = 1e-6
@@ -57,33 +58,49 @@ CREATE OR REPLACE TEMP TABLE tg AS
 SELECT t.game_date::DATE AS gdate, t.team_id::BIGINT AS team, t.opp_team_id::BIGINT AS opp,
   t.pts::DOUBLE pts, o.pts::DOUBLE opp_pts, t.poss::DOUBLE poss, o.poss::DOUBLE opp_poss,
   t.fga::DOUBLE fga, t.fta::DOUBLE fta, t.oreb::DOUBLE oreb, t.dreb::DOUBLE dreb,
-  t.ast::DOUBLE ast, t.stl::DOUBLE stl, t.blk::DOUBLE blk, t.pf::DOUBLE pf
+  t.ast::DOUBLE ast, t.stl::DOUBLE stl, t.blk::DOUBLE blk, t.pf::DOUBLE pf,
+  lpad(t.game_id::VARCHAR, 10, '0') AS g
 FROM read_parquet({team_box}) t
 JOIN read_parquet({team_box}) o ON o.game_id = t.game_id AND o.team_id = t.opp_team_id
 WHERE substr(lpad(t.game_id::VARCHAR, 10, '0'), 1, 3) = '002';
 """
 
-# Original (spec 3.6): L-bar is the margin of the possession's offense at its start, reconstructed
-# from cumulative model_points within the game (model_row has no explicit score columns).
+# Original (spec 3.6): L-bar is the offense's margin at the start of each regular-season
+# possession in the pilot build's complete `possession` table (all statuses), from every
+# `score_allocation` event with seq < start_seq in the same game and canonical stream revision
+# (the revision the model rows use). Game dates come from the box logs (`bd`).
 LEAD_SQL = """
 CREATE OR REPLACE TEMP TABLE lead AS
-WITH r AS (
-  SELECT game_id, game_date::DATE AS gdate, possession_seq,
-    offense_team_id::BIGINT AS off_team, defense_team_id::BIGINT AS def_team,
-    model_points::DOUBLE AS pts, stream_revision
-  FROM read_parquet({model_row}) WHERE season_type = 'regular'
-), x AS (
-  SELECT *, least(off_team, def_team) AS ref,
-    CASE WHEN off_team = least(off_team, def_team) THEN pts ELSE -pts END AS signed
-  FROM r
-), y AS (
-  SELECT *, coalesce(sum(signed) OVER (PARTITION BY game_id, stream_revision
-    ORDER BY possession_seq ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS diff
-  FROM x
+WITH canon AS (SELECT DISTINCT game_id, stream_revision FROM read_parquet({model_row})),
+gd AS (SELECT DISTINCT g AS game_id, gdate FROM bd),
+p AS (
+  SELECT p.game_id, p.stream_revision, p.possession_seq, p.start_seq,
+    p.offense_team_id::BIGINT AS off, gd.gdate
+  FROM read_parquet({possession}) p
+  JOIN canon c ON c.game_id = p.game_id AND c.stream_revision = p.stream_revision
+  JOIN gd ON gd.game_id = p.game_id
+  WHERE substr(p.game_id, 1, 3) = '002'
+), m AS (
+  SELECT p.game_id, p.stream_revision, p.possession_seq, p.off, p.gdate,
+    coalesce(sum(CASE WHEN s.scoring_team_id::BIGINT = p.off THEN s.points_delta
+      ELSE -s.points_delta END), 0) AS margin
+  FROM p LEFT JOIN read_parquet({score}) s ON s.game_id = p.game_id
+    AND s.stream_revision = p.stream_revision AND s.seq < p.start_seq
+  GROUP BY ALL
 )
-SELECT gdate, off_team AS team, sum(CASE WHEN off_team = ref THEN diff ELSE -diff END) AS lsum,
-  count(*)::DOUBLE AS n
-FROM y GROUP BY gdate, off_team;
+SELECT gdate, off AS team, sum(margin)::DOUBLE AS lsum, count(*)::DOUBLE AS n
+FROM m GROUP BY gdate, off;
+"""
+SCORE_SQL = """
+WITH canon AS (SELECT DISTINCT game_id, stream_revision FROM read_parquet({model_row})),
+s AS (
+  SELECT a.game_id AS g, a.scoring_team_id::BIGINT AS team, sum(a.points_delta)::DOUBLE AS pts
+  FROM read_parquet({score}) a
+  JOIN canon c ON c.game_id = a.game_id AND c.stream_revision = a.stream_revision
+  GROUP BY ALL
+)
+SELECT count(*), count(*) FILTER (WHERE s.pts = t.pts)
+FROM tg t LEFT JOIN s ON s.g = t.g AND s.team = t.team
 """
 GLOBAL_SQL = """
 CREATE TABLE IF NOT EXISTS desc_player (arm VARCHAR, season INT, player BIGINT, bpm DOUBLE,
@@ -101,6 +118,12 @@ def listed_case(column: str) -> str:
     return f"CASE {column} {cases} ELSE {spec.LISTED_MISSING} END"
 
 
+def roster_path(data_root: Path, year: int, clock: str) -> Path:
+    """Spec 4: the descriptive clock reads the season's own file (``rosters_<year+1>``), the as-of
+    clock the previous season's (``rosters_<year>``)."""
+    return data_root / ROSTERS / f"rosters_{year + 1 if clock == 'season' else year}.parquet"
+
+
 def load_roster(db: duckdb.DuckDBPyConnection, path: Path | None) -> None:
     """``roster(player, pos)`` from one SportsDataverse file; empty when the file is absent."""
     if path is None:
@@ -114,13 +137,35 @@ def load_roster(db: duckdb.DuckDBPyConnection, path: Path | None) -> None:
     )
 
 
-def load_lead(db: duckdb.DuckDBPyConnection, model_row: Path | None) -> None:
-    if model_row is None:
+def load_lead(
+    db: duckdb.DuckDBPyConnection,
+    possession: Path | None,
+    score_allocation: Path | None,
+    model_row: Path | None,
+) -> None:
+    """``lead(gdate, team, lsum, n)``; empty for seasons without canonical rows. Needs ``bd``."""
+    if possession is None or score_allocation is None or model_row is None:
         db.execute(
             "CREATE OR REPLACE TEMP TABLE lead (gdate DATE, team BIGINT, lsum DOUBLE, n DOUBLE)"
         )
-    else:
-        db.execute(LEAD_SQL.format(model_row=_quote(str(model_row))))
+        return
+    db.execute(
+        LEAD_SQL.format(
+            possession=_quote(str(possession)),
+            score=_quote(str(score_allocation)),
+            model_row=_quote(str(model_row)),
+        )
+    )
+
+
+def score_match(
+    db: duckdb.DuckDBPyConnection, score_allocation: Path, model_row: Path
+) -> tuple[int, int]:
+    """(team-games, team-games whose summed points_delta equals the team log ``pts``)."""
+    row = db.execute(
+        SCORE_SQL.format(score=_quote(str(score_allocation)), model_row=_quote(str(model_row)))
+    ).fetchall()[0]
+    return int(row[0]), int(row[1])
 
 
 # --- SQL generation ----------------------------------------------------------------------------
@@ -480,8 +525,21 @@ def run_clock(
     """
     prepare_clock(db, clock, b_fit, year)
     violations: dict[str, float] = {}
-    for arm in arms:
+    for n, arm in enumerate(arms):
         violations[arm.name] = run_arm(db, arm, clock, b_fit, year)
+        targets = "NULL::DOUBLE, NULL::DOUBLE" if arm.team == "off" else "t, t_o"
+        stint = (
+            f"SELECT {year} AS season, '{clock}' AS clock, '{arm.name}' AS arm, cutoff, team, "
+            "player, mp, g, poss, sh AS share, position, role, shift AS pts_shift, "
+            "raw_b AS raw_bpm, raw_o AS raw_obpm, raw_b - raw_o AS raw_dbpm, c_b AS team_c, "
+            "c_o AS team_c_o, pre_b AS pre_bpm, pre_o AS pre_obpm, lbar, "
+            f"{targets.split(', ')[0]} AS team_target, {targets.split(', ')[1]} AS team_target_o "
+            "FROM sb"
+        )
+        if n == 0:
+            db.execute(f"CREATE OR REPLACE TEMP TABLE stint_out AS {stint}")
+        else:
+            db.execute(f"INSERT INTO stint_out {stint}")
         if clock == "season":
             db.execute(
                 f"INSERT INTO desc_player SELECT '{arm.name}', {year}, a.player, a.bpm, a.obpm, "
@@ -528,13 +586,11 @@ def check_complete(db: duckdb.DuckDBPyConnection, clock: str, arms: tuple[Arm, .
 # --- Build -------------------------------------------------------------------------------------
 
 
-def fit_baseline(data_root: Path, digests: dict[str, str]) -> float:
-    """B (spec 3.5, Original): league PTS per TSA over the pinned 2003-04 to 2015-16 team logs."""
+def baseline_from_paths(paths: list[Path]) -> float:
+    """League regular-season PTS per TSA over the given team logs."""
     db = duckdb.connect()
     totals = np.zeros(2)
-    for year in spec.FIT_SEASONS:
-        _, team = _box_paths(data_root / "raw", year)
-        digests[str(team)] = _sha256(team)
+    for team in paths:
         pts, tsa = db.execute(
             f"SELECT sum(pts::DOUBLE), sum(fga::DOUBLE + {spec.FTA_WEIGHT} * fta::DOUBLE) "
             f"FROM read_parquet({_quote(str(team))}) "
@@ -543,6 +599,16 @@ def fit_baseline(data_root: Path, digests: dict[str, str]) -> float:
         totals += (pts, tsa)
     db.close()
     return float(totals[0] / totals[1])
+
+
+def fit_baseline(data_root: Path, digests: dict[str, str]) -> float:
+    """B (spec 3.5, Original): league PTS per TSA over the pinned 2003-04 to 2015-16 team logs."""
+    paths = []
+    for year in spec.FIT_SEASONS:
+        _, team = _box_paths(data_root / "raw", year)
+        digests[str(team)] = _sha256(team)
+        paths.append(team)
+    return baseline_from_paths(paths)
 
 
 def _git_commit() -> str | None:
@@ -567,6 +633,34 @@ def _model_row(data_root: Path, source: SeasonSource, digests: dict[str, str]) -
     return path
 
 
+def _pilot_tables(
+    data_root: Path, source: SeasonSource, digests: dict[str, str]
+) -> tuple[Path, Path]:
+    pilot = data_root / "processed" / source.label / source.pilot_build
+    _verify(pilot / "manifest.json", source.pilot_manifest_sha256)
+    listed = {
+        a["filename"]: a["sha256"]
+        for a in json.loads((pilot / "manifest.json").read_bytes())["output_artifacts"]
+    }
+    out = []
+    for name in ("possession", "score_allocation"):
+        path = pilot / f"{name}.parquet"
+        digests[str(path)] = _verify(path, listed[f"{name}.parquet"])
+        out.append(path)
+    return out[0], out[1]
+
+
+def _write_stint(
+    db: duckdb.DuckDBPyConnection, out: Path, year: int, clock: str
+) -> tuple[str, str]:
+    name = f"{season_label(year)}.stint.{clock}.parquet"
+    db.execute(
+        "COPY (SELECT * FROM stint_out ORDER BY arm, cutoff, team, player) "
+        f"TO {_quote(str(out / name))} (FORMAT parquet, COMPRESSION zstd)"
+    )
+    return name, _sha256(out / name)
+
+
 def _write(db: duckdb.DuckDBPyConnection, out: Path, year: int, clock: str) -> tuple[str, str]:
     name = f"{season_label(year)}.{clock}.parquet"
     db.execute(f"COPY out_{clock} TO {_quote(str(out / name))} (FORMAT parquet, COMPRESSION zstd)")
@@ -576,11 +670,15 @@ def _write(db: duckdb.DuckDBPyConnection, out: Path, year: int, clock: str) -> t
 def build(data_root: Path, out: Path, seasons: list[int] | None = None) -> dict[str, Any]:
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
+    years = sorted(y for y in BOX_PINS if y >= 2003 and (seasons is None or y in seasons))
+    first = min(BOX_PINS)
+    for y in years:  # carry and T-pad need season y-1 under every arm (spec 3.6, 3.8)
+        if y > first and y - 1 not in years:
+            raise ValueError(f"season {y} needs season {y - 1} for carry and T-pad; add it")
     started = time.time()
     digests: dict[str, str] = {}
     b_fit = fit_baseline(data_root, digests)
     sources = {s.year: s for s in season_sources()}
-    years = sorted(y for y in BOX_PINS if y >= 2003 and (seasons is None or y in seasons))
     staging = out.with_name(out.name + ".partial")
     staging.mkdir(parents=True)
     temp = staging / "duckdb-temp"
@@ -594,6 +692,7 @@ def build(data_root: Path, out: Path, seasons: list[int] | None = None) -> dict[
     rows: dict[str, int] = {}
     no_rows: list[int] = []
     violations: dict[str, float] = {}
+    match: dict[str, dict[str, float]] = {}
     for year in years:
         player_box, team_box = _box_paths(data_root / "raw", year)
         digests[str(player_box)] = _sha256(player_box)
@@ -604,14 +703,19 @@ def build(data_root: Path, out: Path, seasons: list[int] | None = None) -> dict[
         source = sources.get(year)
         if source is None:
             no_rows.append(year)
-            load_lead(db, None)
+            load_lead(db, None, None, None)
         else:
-            load_lead(db, _model_row(data_root, source, digests))
+            model_row = _model_row(data_root, source, digests)
+            possession, score = _pilot_tables(data_root, source, digests)
+            load_lead(db, possession, score, model_row)
+            total, matched = score_match(db, score, model_row)
+            rate = matched / total
+            match[str(year)] = {"team_games": total, "matched": matched, "rate": rate}
+            if rate < SCORE_MATCH_MIN:
+                raise ValueError(f"{year}: score_allocation matches team-log points in {rate:.4f}")
         for clock in ("season", "asof"):
             # Spec 4: descriptive uses the season's own roster file, as-of the previous one.
-            roster = (
-                data_root / ROSTERS / f"rosters_{year + 1 if clock == 'season' else year}.parquet"
-            )
+            roster = roster_path(data_root, year, clock)
             if roster.exists():
                 digests[str(roster)] = _sha256(roster)
                 load_roster(db, roster)
@@ -638,6 +742,8 @@ def build(data_root: Path, out: Path, seasons: list[int] | None = None) -> dict[
             )
             name, digest = _write(db, staging, year, clock)
             files[name] = digest
+            name, digest = _write_stint(db, staging, year, clock)
+            files[name] = digest
     worst = max(violations.values(), default=0.0)
     if worst > INVARIANT_TOL:
         raise ValueError(f"team invariant violated by {worst}")
@@ -655,6 +761,7 @@ def build(data_root: Path, out: Path, seasons: list[int] | None = None) -> dict[
         "arms": [dataclasses.asdict(a) for a in ARMS],
         "seasons": years,
         "seasons_without_lead_rows": no_rows,
+        "score_match": match,
         "inputs": digests,
         "outputs": files,
         "rows": rows,
@@ -728,6 +835,18 @@ def summarize(build_dir: Path) -> dict[str, Any]:
         for clock, path in (("season", season), ("asof", asof))
     }
     labels = [f"{a}_{c}" for a in arms for c in PLAYER_COLUMNS]
+    stint_path = _quote(str(build_dir / "*.stint.season.parquet"))
+    lbar = [
+        dict(zip(("season", "teams", "min", "p05", "median", "p95", "max"), r, strict=True))
+        for r in db.execute(
+            f"""
+            SELECT season, count(*), round(min(l), 3), round(quantile_cont(l, 0.05), 3),
+              round(quantile_cont(l, 0.5), 3), round(quantile_cont(l, 0.95), 3), round(max(l), 3)
+            FROM (SELECT DISTINCT season, team, lbar AS l FROM read_parquet({stint_path})
+              WHERE arm = 'bpm2') GROUP BY season ORDER BY season
+            """
+        ).fetchall()
+    ]
     carry_names = (
         "season",
         "carry_only_rows",
@@ -764,6 +883,8 @@ def summarize(build_dir: Path) -> dict[str, Any]:
             "range": round(max(drift) - min(drift), 4),
             "exceeds_one_point": max(drift) - min(drift) > 1.0,
         },
+        "score_match": manifest["score_match"],
+        "lbar_by_season": lbar,
         "descriptive": per_season,
         "asof_carry": [dict(zip(carry_names, r, strict=True)) for r in carry],
     }

@@ -79,9 +79,11 @@ def _game(day: int, pair: int, a: int, b: int) -> tuple[list[Any], list[Any]]:
         totals[team] = total
     teams = [
         [gdate, a, b, totals[a]["pts"], totals[b]["pts"], poss, poss]
-        + [totals[a][s] for s in ("fga", "fta", "oreb", "dreb", "ast", "stl", "blk", "pf")],
+        + [totals[a][s] for s in ("fga", "fta", "oreb", "dreb", "ast", "stl", "blk", "pf")]
+        + [gid],
         [gdate, b, a, totals[b]["pts"], totals[a]["pts"], poss, poss]
-        + [totals[b][s] for s in ("fga", "fta", "oreb", "dreb", "ast", "stl", "blk", "pf")],
+        + [totals[b][s] for s in ("fga", "fta", "oreb", "dreb", "ast", "stl", "blk", "pf")]
+        + [gid],
     ]
     return teams, players
 
@@ -97,14 +99,14 @@ def make_db(days: int, traded: bool = False, clock: str = "asof") -> duckdb.Duck
     db.execute(
         "CREATE TABLE tg (gdate DATE, team BIGINT, opp BIGINT, pts DOUBLE, opp_pts DOUBLE, "
         "poss DOUBLE, opp_poss DOUBLE, fga DOUBLE, fta DOUBLE, oreb DOUBLE, dreb DOUBLE, "
-        "ast DOUBLE, stl DOUBLE, blk DOUBLE, pf DOUBLE)"
+        "ast DOUBLE, stl DOUBLE, blk DOUBLE, pf DOUBLE, g VARCHAR)"
     )
     pairings = [((1, 2), (3, 4)), ((1, 3), (2, 4)), ((1, 4), (2, 3))]
     for day in range(days):
         for pair, (a, b) in enumerate(pairings[day % 3]):
             team_rows, player_rows = _game(day, pair, a, b)
             for row in team_rows:
-                db.execute(f"INSERT INTO tg VALUES ({', '.join('?' * 15)})", row)
+                db.execute(f"INSERT INTO tg VALUES ({', '.join('?' * 16)})", row)
             for row in player_rows:
                 if traded and row[3] == 107 and day >= days // 2:
                     row[2] = 2  # player 107 moves from team 1 to team 2 midway
@@ -634,3 +636,133 @@ def test_carry_target_is_regressed_with_s8_small_sample_rule() -> None:
             assert cameo[f"{arm.name}_bpm"] == pytest.approx(est * 0 + -4.75)
         # 2,000 minutes: w' = 0, so the target is his prior BPM exactly.
         assert by[999][f"{arm.name}_bpm"] == pytest.approx(7.0 + i if arm.carry else -4.75)
+
+
+# --- L-bar from complete scoring, stint output, roster, baseline, fail-fast --------------------
+
+
+def _lead_files(tmp_path: Any) -> list[Any]:
+    tmp = duckdb.connect()
+    tmp.execute(
+        "CREATE TABLE possession (game_id VARCHAR, stream_revision INT, possession_seq INT, "
+        "start_seq INT, offense_team_id VARCHAR, defense_team_id VARCHAR, status VARCHAR)"
+    )
+    for r in [
+        ("0021900001", 1, 1, 1, "10", "20", "accepted"),
+        ("0021900001", 1, 2, 5, "20", "10", "excluded"),  # all statuses count
+        ("0021900001", 1, 3, 9, "10", "20", "accepted"),
+        ("0021900001", 1, 4, 12, "20", "10", "unresolved"),
+        ("0021900001", 2, 1, 1, "10", "20", "accepted"),  # non-canonical revision
+        ("0041900001", 1, 1, 1, "10", "20", "accepted"),  # playoffs
+    ]:
+        tmp.execute("INSERT INTO possession VALUES (?, ?, ?, ?, ?, ?, ?)", list(r))
+    tmp.execute(
+        "CREATE TABLE score_allocation (game_id VARCHAR, stream_revision INT, seq INT, "
+        "scoring_team_id VARCHAR, points_delta SMALLINT)"
+    )
+    for r in [
+        ("0021900001", 1, 3, "10", 2),
+        ("0021900001", 1, 7, "20", 3),
+        ("0021900001", 1, 10, "10", 3),
+        ("0021900001", 2, 2, "20", 9),
+    ]:
+        tmp.execute("INSERT INTO score_allocation VALUES (?, ?, ?, ?, ?)", list(r))
+    tmp.execute("CREATE TABLE model_row AS SELECT '0021900001' AS game_id, 1 AS stream_revision")
+    paths = []
+    for name in ("possession", "score_allocation", "model_row"):
+        path = tmp_path / f"{name}.parquet"
+        tmp.execute(f"COPY {name} TO '{path}' (FORMAT parquet)")
+        paths.append(path)
+    return paths
+
+
+def test_lead_from_complete_scoring_sql(tmp_path: Any) -> None:
+    possession, score, model_row = _lead_files(tmp_path)
+    db = duckdb.connect()
+    db.execute("CREATE TABLE bd (g VARCHAR, gdate DATE)")
+    db.execute("INSERT INTO bd VALUES ('0021900001', DATE '2019-10-22')")
+    db.execute("INSERT INTO bd VALUES ('0021900001', DATE '2019-10-22')")
+    rating.load_lead(db, possession, score, model_row)
+    got = {r["team"]: r for r in rows(db, "lead")}
+    # Offense margin at each possession start: team 10 sees 0 and -1; team 20 sees -2 and -2.
+    assert got[10]["lsum"] == -1.0 and got[10]["n"] == 2.0
+    assert got[20]["lsum"] == -4.0 and got[20]["n"] == 2.0
+    assert len(got) == 2 and all(r["gdate"] == date(2019, 10, 22) for r in got.values())
+    # Team-log points: team 10 scored 5, team 20 scored 3 in the canonical revision.
+    db.execute("CREATE TABLE tg (g VARCHAR, team BIGINT, pts DOUBLE)")
+    db.execute("INSERT INTO tg VALUES ('0021900001', 10, 5), ('0021900001', 20, 3)")
+    assert rating.score_match(db, score, model_row) == (2, 2)
+    db.execute("UPDATE tg SET pts = 4 WHERE team = 20")
+    assert rating.score_match(db, score, model_row) == (2, 1)
+
+
+def test_stint_output_audits_invariant() -> None:
+    db = make_db(8)
+    add_prior(db)
+    rating.run_clock(db, 2019, "asof", B_FIT)
+    arms = db.execute("SELECT count(DISTINCT arm) FROM stint_out").fetchall()[0][0]
+    assert arms == len(ARMS)
+    bad = db.execute(
+        """SELECT max(abs(b - t)), max(abs(o - t_o)) FROM (
+        SELECT arm, cutoff, team, any_value(team_target) t, any_value(team_target_o) t_o,
+          sum(share * pre_bpm) b, sum(share * pre_obpm) o FROM stint_out
+        WHERE arm <> 't_off' GROUP BY ALL)"""
+    ).fetchall()[0]
+    assert bad[0] < 1e-6 and bad[1] < 1e-6
+    off = db.execute(
+        "SELECT count(*) FROM stint_out WHERE arm = 't_off' AND team_target IS NOT NULL"
+    )
+    assert off.fetchall()[0][0] == 0
+    # As-of VORP is not emitted (spec 2: VORP is descriptive only).
+    cols = {d[0] for d in db.execute("SELECT * FROM out_asof").description}
+    assert "bpm2_vorp" not in cols
+
+
+def test_roster_year_mapping_and_loading(tmp_path: Any) -> None:
+    assert rating.roster_path(tmp_path, 2018, "season").name == "rosters_2019.parquet"
+    assert rating.roster_path(tmp_path, 2018, "asof").name == "rosters_2018.parquet"
+    tmp = duckdb.connect()
+    tmp.execute("CREATE TABLE r (player_id BIGINT, team_id BIGINT, position VARCHAR)")
+    tmp.execute(
+        "INSERT INTO r VALUES (1, 5, 'G'), (2, 5, 'F-C'), (3, 5, 'C'), (3, 4, 'F'), "
+        "(4, 5, 'F-G'), (5, 5, NULL), (6, 5, 'G-F')"
+    )
+    path = tmp_path / "rosters_2019.parquet"
+    tmp.execute(f"COPY r TO '{path}' (FORMAT parquet)")
+    db = duckdb.connect()
+    rating.load_roster(db, path)
+    got = dict(db.execute("SELECT player, pos FROM roster").fetchall())
+    assert got == {1: 1.5, 2: 4.5, 3: 3.5, 4: 2.5, 6: 2.5}  # player 3: first by team id (4 -> F)
+    rating.load_roster(db, None)
+    assert db.execute("SELECT count(*) FROM roster").fetchall()[0][0] == 0
+
+
+def test_fit_baseline_uses_only_2003_to_2015(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requested: list[int] = []
+
+    def fake_paths(raw: Any, year: int) -> tuple[Any, Any]:
+        requested.append(year)
+        path = tmp_path / f"team_{year}.parquet"
+        tmp = duckdb.connect()
+        pts = 100.0 if year <= 2015 else 5000.0  # later seasons would move B a lot
+        tmp.execute(
+            f"COPY (SELECT '0021900001' AS game_id, {pts} AS pts, 80.0 AS fga, 25.0 AS fta "
+            "UNION ALL SELECT '0041900001', 999.0, 1.0, 1.0) "
+            f"TO '{path}' (FORMAT parquet)"
+        )
+        return path, path
+
+    monkeypatch.setattr(rating, "_box_paths", fake_paths)
+    digests: dict[str, str] = {}
+    b = rating.fit_baseline(tmp_path, digests)
+    assert requested == list(range(2003, 2016))
+    assert b == pytest.approx(100.0 / (80.0 + 0.44 * 25.0))  # playoffs excluded
+    assert len(digests) == 13
+
+
+def test_subset_without_previous_season_fails_fast(tmp_path: Any) -> None:
+    with pytest.raises(ValueError, match="needs season 2004"):
+        rating.build(tmp_path, tmp_path / "out", seasons=[2005])
+    assert not (tmp_path / "out.partial").exists()
