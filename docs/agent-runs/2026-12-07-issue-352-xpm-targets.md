@@ -25,7 +25,7 @@ Implement spec §3.1, §3.2, the control construction of §3.3, and ADR-0056 for
 | Check | Actual result |
 | --- | --- |
 | Full build, 19 seasons | 4,038,031 rows, 355 s, 0.92 GB peak RSS |
-| `uv run pytest -q` | 1290 passed, 16 skipped |
+| `uv run pytest -q` | 1292 passed, 16 skipped (after merging origin/main) |
 | `uv run ruff check .`, `ruff format --check .`, `uv run mypy src` | Pass |
 | Independent review | Done: no blockers, doc fixes applied |
 
