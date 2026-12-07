@@ -1,6 +1,6 @@
 # xPM luck-adjusted possession targets and game-state controls (M11a.2, #352)
 
-**Status:** Built, and the #352 falsification check **fails on the drift criterion** (below). Implements specification [§3.1, §3.2](xpm-methodology.md), the control construction of §3.3 (the RAPM fit is #353), §3.9 and §4, under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates: [xpm-possessions-v1.json](xpm-possessions-v1.json). Code: `src/bil/models/xpm/possessions.py`. Tests: `tests/test_xpm_possessions.py`.
+**Status:** v2 supersedes v1. v1 failed the #352 drift criterion (below). v2 adds an as-of league recentering of p̂ (Original amendment, [§3.2](xpm-methodology.md)) and reduces the drift but **still exceeds 0.2 per 100 in some seasons** (see [v2](#v2-as-of-league-recentering-supersedes-v1)). Implements specification [§3.1, §3.2](xpm-methodology.md), the control construction of §3.3 (the RAPM fit is #353), §3.9 and §4, under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates: [v1](xpm-possessions-v1.json), [v2](xpm-possessions-v2.json). Code: `src/bil/models/xpm/possessions.py`. Tests: `tests/test_xpm_possessions.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. No xPM, EPM or game-line value is read anywhere.
 
@@ -26,7 +26,7 @@
 8. **Playoff and play-in rows** stay in the build (the specification trains on regular season and playoffs). The falsification reports `all` and `regular` scopes.
 9. **Residual variance** is operationalized as the variance of the target after removing additive offense-team and defense-team season means (30 alternating passes), per season. Split-half (even and odd game-id) correlation of team offense and defense means is reported alongside.
 
-## Falsification (pre-2023 development seasons only)
+## v1 falsification (pre-2023 development seasons only; superseded by v2)
 
 Computed only on 16 seasons with start years ≤ 2022 (all end before 2023-07-01). Seasons from 2023–24 were built but never read by the check. Regular-season scope. Drift is the league mean of adjusted minus actual points per 100.
 
@@ -56,3 +56,38 @@ Computed only on 16 seasons with start years ≤ 2022 (all end before 2023-07-01
   - The drift is mostly the 3PA term (a mean p̂ about 0.5 to 1.5 points of make rate below the realized rate in most seasons). The 2PA term adds about −0.04 to −0.27 per 100 per 0.25 of weight, because mean p̂ is about 0.1 to 1.0 points of make rate low in most seasons.
   - By season third, the shortfall is largest in the first two thirds and often vanishes or reverses in the last third, which points to the prior (prior-season box-log rate, padded) sitting below the current in-season model-row make rate while the as-of counts are still thin (`drift_decomposition` in the JSON). Candidate causes (Inferred, untested): the box-log prior counts attempts the model rows drop, and league shooting rates rise across seasons. This is a diagnostic, not a fix. The specification pins the p̂ rule, so nothing was retuned.
 - **Consequence.** Under #352's falsification clause, the 2PA padding and prior logic must be diagnosed before #354 relies on these targets. A constant level shift is absorbed by the RAPM intercept (the controls are unpenalized and the model has an intercept), but the drift varies by season and by team-shooter mix, so the maintainer should decide whether the deviation is acceptable or the prior needs an Original rule (for example a league-level as-of recentering) before #353 and #354.
+
+## v2: as-of league recentering (supersedes v1)
+
+**Why.** v1's drift (mean signed −0.48, −0.65 and −0.82 per 100 at w0, w25 and w50) was inherited from #314's padded p̂, which sits below the realized make rate while attempt counts are thin. The lead amended the specification (Original, 2026-12-07, before any #355 freeze, no 2023+ outcome inspected) to recenter p̂ by shot class:
+
+- δ_c(d) = league realized make rate − league mean p̂ over regular-season, same-season, model-row owned attempts dated strictly before *d*. p̂′ = clip(p̂ + δ_c(d), 0.001, 0.999).
+- δ = 0 below 500 prior league attempts of the class (Original; not tuned), which includes opening day.
+- p̂′ drives every arm. The unrecentered p̂ is kept in the output as `d0_ft`, `d0_fg3`, `d0_fg2` (Σ p̂ − made) for audit only. #314 and LEBRON are unchanged.
+- Build `data/processed/xpm-possessions-v2/` (new directory; v1 is kept). 4,038,031 rows, 358 s, peak RSS 1.06 GB. With the threshold set above any count, 2018–19 `y_w0` again equals #314 `adj_shooter_modelrow_asof` to 9e-16. No constant was tuned.
+
+**Falsification, v2** (16 start years 2004 to 2022 only, regular season; drift per 100, residual-variance ratio to raw, split-half offense correlation):
+
+| Season | Drift w0 | Drift w25 | Drift w50 | Var. ratio w0 | w25 | w50 | Split-half r raw | w25 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2004–05 | -0.175 | -0.197 | -0.220 | 0.730 | 0.514 | 0.371 | 0.74 | 0.86 |
+| 2005–06 | -0.142 | -0.239 | -0.336 | 0.720 | 0.508 | 0.366 | 0.70 | 0.79 |
+| 2006–07 | -0.348 | -0.325 | -0.303 | 0.714 | 0.507 | 0.369 | 0.65 | 0.77 |
+| 2007–08 | -0.145 | -0.314 | -0.482 | 0.699 | 0.493 | 0.356 | 0.74 | 0.83 |
+| 2008–09 | -0.193 | -0.309 | -0.424 | 0.700 | 0.496 | 0.360 | 0.64 | 0.80 |
+| 2009–10 | -0.118 | -0.161 | -0.204 | 0.701 | 0.496 | 0.360 | 0.72 | 0.70 |
+| 2010–11 | +0.123 | +0.014 | -0.094 | 0.701 | 0.495 | 0.359 | 0.70 | 0.71 |
+| 2012–13 | +0.131 | -0.005 | -0.142 | 0.679 | 0.482 | 0.350 | 0.73 | 0.78 |
+| 2014–15 | +0.063 | +0.137 | +0.210 | 0.651 | 0.463 | 0.339 | 0.86 | 0.87 |
+| 2015–16 | -0.172 | -0.290 | -0.408 | 0.630 | 0.448 | 0.327 | 0.73 | 0.87 |
+| 2016–17 | -0.028 | -0.097 | -0.165 | 0.600 | 0.432 | 0.320 | 0.62 | 0.84 |
+| 2018–19 | -0.021 | -0.023 | -0.025 | 0.558 | 0.406 | 0.306 | 0.69 | 0.86 |
+| 2019–20 | -0.107 | -0.259 | -0.412 | 0.537 | 0.395 | 0.301 | 0.55 | 0.65 |
+| 2020–21 | +0.206 | +0.172 | +0.137 | 0.528 | 0.389 | 0.298 | 0.72 | 0.83 |
+| 2021–22 | -0.682 | -0.878 | -1.074 | 0.525 | 0.387 | 0.296 | 0.77 | 0.88 |
+| 2022–23 | -0.137 | -0.208 | -0.279 | 0.542 | 0.405 | 0.314 | 0.57 | 0.66 |
+
+- **Drift: improved, not passed.** Seasons beyond ±0.2: 3 of 16 at w0, 8 at w25 and 11 at w50 (v1: 13, 13, 15). Mean signed drift −0.11, −0.19, −0.26 (v1: −0.48, −0.65, −0.82). Mean absolute drift 0.17, 0.23, 0.31. The largest is 2021–22 (−0.68, −0.88, −1.07). 37 season, scope and arm cells are flagged across scopes.
+- **Residual decomposition** (`drift_decomposition` in the JSON, full weight, per 100). In 2021–22, fg3 is −0.58 and fg2 is −0.59. The 2PA term is the larger driver in most remaining failures (for example 2007–08 −0.40, 2019–20 −0.51 at full weight), and it scales with w₂, so the w25 and w50 arms exceed 0.2 more often than w0. Likely (Inferred, untested): the recentering cannot fix the first weeks (δ = 0 below 500 league attempts, and 2PA attempts reach that count within days, but the shooter-level padding is still thin), and same-season league rates that move late are not seen as of *d*. These are reported, not tuned, per the lead's instruction.
+- **Variance: unchanged and passing.** The ratio to raw is 0.53 to 0.73 at w0, 0.39 to 0.51 at w25 and 0.30 to 0.37 at w50, and no arm fails to reduce it in any season or scope. Team offense split-half reliability still rises with w₂ in most seasons.
+- **Status for #354.** The drift criterion remains unmet in some seasons and arms. The decision to proceed, or to add another Original rule, belongs to the maintainer.

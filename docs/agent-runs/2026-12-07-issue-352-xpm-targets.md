@@ -12,7 +12,7 @@ Implement spec §3.1, §3.2, the control construction of §3.3, and ADR-0056 for
 ## Work completed
 
 - `src/bil/models/xpm/possessions.py`: build, manifest, falsification. Output `data/processed/xpm-possessions-v1/` (private).
-- `tests/test_xpm_possessions.py`: 12 tests (arithmetic, as-of padding and no look-ahead, widened ownership, context timing, garbage parity incl. real 2021-22, foul edges).
+- `tests/test_xpm_possessions.py`: 17 tests (arithmetic, as-of padding and no look-ahead, widened ownership, context timing, garbage parity incl. real 2021-22, foul edges).
 - `docs/research/xpm-possessions.md` and `xpm-possessions-v1.json`: decisions and aggregate falsification (2004-05 to 2022-23 only).
 
 ## Key decisions and discoveries
@@ -36,3 +36,7 @@ The drift criterion fails, so #352's falsification clause says to diagnose p̂ b
 ## Next actions
 
 Maintainer decision on the p̂ drift (accept, or add an Original as-of recentering rule), then independent review, then #353.
+
+## Update: v2 recentering (lead decision)
+
+Added strictly as-of league recentering of p̂ by shot class (500-attempt minimum, clip [0.001, 0.999], Original), amended in spec §3.2 and ADR-0056. Rebuilt as `xpm-possessions-v2` (358 s, 1.06 GB peak RSS). Drift improved (mean signed −0.11, −0.19, −0.26 per 100 at w0, w25, w50) but still exceeds 0.2 in 3, 8 and 11 of 16 seasons; 2021–22 is worst. Variance results unchanged. No constants tuned. Details in `docs/research/xpm-possessions.md`.
