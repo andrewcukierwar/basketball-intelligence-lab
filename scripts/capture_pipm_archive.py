@@ -37,23 +37,32 @@ from lebron_capture_common import atomic_write, git_blob_sha, sha256_hex, waybac
 TIER_PRIMARY = "primary: Internet Archive snapshot of a BBall Index/Goldstein-hosted page"
 TIER_SECONDARY = "secondary: third-party GitHub copy; commit time bounds publication time"
 
-# (label, archived URL). CDX matches the exact URL, ignoring scheme, port and "www.".
+# (label, archived URL, CDX match type). "exact" ignores scheme, port and "www."; "prefix" also
+# takes query-string variants such as "?usp=sharing". The sheets are the 2018 /player-impact-plus-
+# minus/ page's link and the four Google Sheets the Nylon Calculus introduction (S5) linked.
+SHEET = "docs.google.com/spreadsheets/d/{}/edit"
 WAYBACK_PAGES = (
-    ("bball-index-pipm", "bball-index.com/pipm/"),
-    ("bball-index-player-impact-plus-minus", "bball-index.com/player-impact-plus-minus/"),
+    ("bball-index-pipm", "bball-index.com/pipm/", "exact"),
+    ("bball-index-player-impact-plus-minus", "bball-index.com/player-impact-plus-minus/", "exact"),
     (
         "goldstein-pipm-sheet",
-        "docs.google.com/spreadsheets/d/1iiDqGlkcIa_0nnMsxsxEdOPmGSqKQgMX7BjAhpiC51g/edit",
+        SHEET.format("1iiDqGlkcIa_0nnMsxsxEdOPmGSqKQgMX7BjAhpiC51g"),
+        "prefix",
     ),
+    ("nylon-sheet-1", SHEET.format("1l-5R5maQQjjU5Pm7UOsfrvvgI0tc6803n7gc2p-3EQM"), "prefix"),
+    ("nylon-sheet-2", SHEET.format("1l6PWeds4w99_z1aQ5sxrwwjyTST_-esvRbQxAQHbsyE"), "prefix"),
+    ("nylon-sheet-3", SHEET.format("1qywrSHC38WGLRW5ECFOASd3r-BWrwQP75yKlVi0mc0I"), "prefix"),
+    ("nylon-sheet-4", SHEET.format("1wNsTQq-qdLxyJ424gJBmncQFtVu09ylDTDfvFZK9mn4"), "prefix"),
 )
 # (repository, path). The Pudding's input table: player-seasons 1973-74 to 2017-18.
 GITHUB_FILES = (("the-pudding/nba-player-data", "input/pipm.csv"),)
 
 
-def wayback_snapshots(url: str) -> list[tuple[str, str, str]]:
+def wayback_snapshots(url: str, match: str = "exact") -> list[tuple[str, str, str]]:
     query = urllib.parse.urlencode(
         {
             "url": url,
+            "matchType": match,
             "filter": "statuscode:200",
             "collapse": "digest",
             "fl": "timestamp,digest,original",
@@ -66,27 +75,35 @@ def wayback_snapshots(url: str) -> list[tuple[str, str, str]]:
 
 def verified(receipt_path: Path, folder: Path) -> dict[str, object] | None:
     """A stored receipt whose file still matches its SHA-256, else None."""
-    if not receipt_path.exists():
+    try:
+        stored: dict[str, object] = json.loads(receipt_path.read_text())
+        target = folder / str(stored["file"])
+    except (OSError, ValueError, KeyError, TypeError):
         return None
-    stored: dict[str, object] = json.loads(receipt_path.read_text())
-    target = folder / str(stored["file"])
-    if target.exists() and sha256_hex(target.read_bytes()) == stored["sha256"]:
+    if stored.get("final_url", stored.get("source_url")) != stored.get("source_url"):
+        return None  # a redirected snapshot is another capture's content
+    if target.exists() and sha256_hex(target.read_bytes()) == stored.get("sha256"):
         return stored
     return None
 
 
 def capture_wayback(out: Path, unavailable: list[str]) -> list[dict[str, object]]:
     manifest: list[dict[str, object]] = []
-    for label, url in WAYBACK_PAGES:
+    for label, url, match in WAYBACK_PAGES:
         try:
-            found = wayback_snapshots(url)
+            found = wayback_snapshots(url, match)
         except wayback.Unavailable as error:
             unavailable.append(f"cdx {label}: {error}")
             continue
         time.sleep(wayback.DELAY_SECONDS)
         folder = out / "wayback" / label
+        seen: set[str] = set()
         for timestamp, digest, original in found:
-            receipt_path = folder / f"{timestamp}.receipt.json"
+            stem = timestamp
+            while stem in seen:  # prefix matches can share a timestamp across URL variants
+                stem += "-dup"
+            seen.add(stem)
+            receipt_path = folder / f"{stem}.receipt.json"
             receipt = verified(receipt_path, folder)
             if receipt is None:
                 source = f"https://web.archive.org/web/{timestamp}id_/{original}"
@@ -96,7 +113,12 @@ def capture_wayback(out: Path, unavailable: list[str]) -> list[dict[str, object]
                     unavailable.append(str(error))
                     continue
                 time.sleep(wayback.DELAY_SECONDS)
-                target = folder / f"{timestamp}.html"
+                if final_url != source:
+                    # The archive served a different capture; storing it under this timestamp
+                    # would misdate it. That capture is listed under its own timestamp.
+                    unavailable.append(f"redirected {source} -> {final_url}")
+                    continue
+                target = folder / f"{stem}.html"
                 atomic_write(target, raw)
                 receipt = {
                     "route": "wayback",

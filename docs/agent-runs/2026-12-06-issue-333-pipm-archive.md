@@ -1,7 +1,7 @@
 # Agent run: capture archived published PIPM (#333)
 
 - **Date:** 2026-12-06
-- **Status:** Awaiting review
+- **Status:** Completed (independent review by a fresh Opus Explore subagent; no blockers, its one should-fix and wording points addressed)
 - **Related issues:** #333 (parent #328; policy #329, ADR-0054; freeze #332)
 - **Branch / commit / PR:** `claude/issue-333-pipm-archive`
 
@@ -19,20 +19,21 @@ Audit and capture archived published PIPM tables for post-freeze agreement diagn
 
 - **Audit:**
   - Wayback CDX has `bball-index.com/pipm/`, which has two 200 snapshots from 2018-10 with one 540-row table (Player, Pos, Age, Team, MP, Wins Added, O-PIPM, D-PIPM, PIPM). The table has no season column; its row count matches the 2017–18 count in the GitHub copy (Inferred).
-  - `/player-impact-plus-minus/` has 45 distinct snapshots of the article page, none with a table.
-  - The 2018 page linked Goldstein's Google Sheet. Its three 2020 Wayback snapshots render only about 51 rows of a player-finder tab, so they are not usable. Tab captions show a "2018-19 Data" tab, which was not rendered.
+  - `/player-impact-plus-minus/` has 44 distinct stored snapshots of the article page, none with a table. One CDX entry (2025-02-18) redirected to the 2025-03-02 capture; the script now records redirects as unavailable instead of storing them under the wrong timestamp (review finding).
+  - Nylon Calculus: the S5 article (Wayback 2018-01-13) links four Google Sheets, and the 2018 BBall Index page links a fifth. All five have Wayback `edit` snapshots (17 in total, 2019–25). Each renders only 4–101 rows of its first tab, so none is usable. One sheet's tab captions include "2018-19 Data", which was not rendered.
   - GitHub search found one copy, `the-pudding/nba-player-data` `input/pipm.csv`: one commit (2018-10-25), 17,614 rows covering 1973–74 to 2017–18. It is secondary tier and the repository has no license.
-- **Falsification:** partial. 2018–19 and 2019–20 were not recovered, and nothing overlaps the 2023–26 evaluation seasons. Any agreement diagnostic can only compare descriptive seasons from 2004–05 to 2017–18.
+- **Falsification:** partial. 2018–19 and 2019–20 were not recovered, and nothing overlaps the 2023–26 evaluation seasons. Any agreement diagnostic can only compare descriptive seasons from 2004–05 to 2017–18 (Inferred from BIL's coverage).
+- robots.txt: requests went only to the Internet Archive and GitHub. docs.google.com's robots.txt allows `/spreadsheet`; bball-index.com's could not be read.
 - The live BBall Index site was not requested. It now serves a Vercel bot checkpoint even for robots.txt.
 
 ## Verification performed
 
 | Check | Actual result |
 | --- | --- |
-| Capture run (main checkout `data/`) | 51 snapshots, 0 unavailable. All Wayback digests match except one 2025 article snapshot. |
-| `pytest -q tests/test_pipm_capture.py tests/test_lebron_capture_static.py` | 10 passed |
+| Capture run (main checkout `data/`) | 64 snapshots (64 distinct SHA-256), 1 unavailable (the redirect). All Wayback digests match. |
+| `pytest -q tests/test_pipm_capture.py` | 6 passed (including mocked redirect and corrupt-receipt cases) |
 | `ruff check`, `ruff format --check` on new files | Pass |
-| `pytest -q` (full), `ruff check .`, `ruff format --check .`, `mypy src` | 1228 passed, 15 skipped; all clean |
+| `pytest -q` (full), `ruff check .`, `ruff format --check .`, `mypy src` | 1230 passed, 15 skipped; all clean |
 
 ## Blockers and remaining risks
 

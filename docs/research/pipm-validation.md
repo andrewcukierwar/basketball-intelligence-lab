@@ -162,7 +162,7 @@ Projected-minutes game metrics use daily margin heads fit on 2021–23. Possessi
 | `classic_nocarry` snapshots carry replacement rows for classic's whole carry universe | Shifts the centering mean in the shared matched views. The native view is unaffected. | Known deviation in the freeze record |
 | 2024-12-09 has no canonical rows | That date reuses the previous cutoff, at most one game day stale | Documented in the freeze record |
 | `lebron-2026` is not in the M11 cache | No PIPM-versus-`lebron-2026` pair | Not scored |
-| Published PIPM captured after the freeze (#333): one primary 2017–18 table and a secondary copy to 2017–18; no 2018–19 or later | No agreement diagnostic has run yet, and none can cover the 2023–26 evaluation seasons | Agreement diagnostic is a follow-up. Agreement is not evidence of accuracy (rule 5). |
+| Published PIPM captured after the freeze (#333): one primary 2017–18 table and a secondary copy to 2017–18; no 2018–19 or later | No agreement diagnostic has run yet. None can cover the 2023–26 evaluation seasons, and overlap with BIL's descriptive seasons is 2004–05 to 2017–18 (Inferred) | Agreement diagnostic is a follow-up. Agreement is not evidence of accuracy (rule 5). |
 | Refit's ratings have about 1.4–1.6× smaller spread than classic's | Refit does not improve on classic | Reported. Not tuned. |
 | Box-log gaps (2003, 2011, 2013, 2017) | Year-to-year pairs skip those seasons | Documented |
 
