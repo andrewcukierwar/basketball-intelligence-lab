@@ -212,6 +212,9 @@ def test_freeze_record_is_checked_against_the_commit_and_current_inputs(
         v.check_freeze(tmp_path, tmp_path, tmp_path)
 
 
+@pytest.mark.skipif(
+    not (v.ROOT / "src" / "bil").is_dir(), reason="needs a source checkout (editable install)"
+)
 def test_committed_freeze_record_matches_the_hashed_code() -> None:
     frozen = json.loads(v.FREEZE.read_text())
     assert frozen["version"] == v.VERSION
