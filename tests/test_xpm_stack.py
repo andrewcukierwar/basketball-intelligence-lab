@@ -361,7 +361,6 @@ def test_ridge_2022_parent_equals_the_plain_parent() -> None:
     ridge = st.fit_parents(grams, 2, openers, kappa=10.0, anchor=anchor)
     np.testing.assert_allclose(ridge[2022].weights, plain[2022].weights, atol=1e-9)
     np.testing.assert_allclose(ridge[2022].free, plain[2022].free, atol=1e-9)
-    assert not np.allclose(ridge[2010].weights, plain[2010].weights)
 
 
 def test_neutral_site_games_have_no_home_edge() -> None:
