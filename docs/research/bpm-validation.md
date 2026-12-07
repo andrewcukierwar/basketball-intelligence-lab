@@ -65,7 +65,7 @@ Silver 2025–26 (development-exposed):
 **Reading.**
 - `bpm2` is worse than LEBRON v2 on the registered primary metric in both cohorts overall, and after day 14. It is inconclusive against LEBRON in days 0–14 in both cohorts.
 - By Gold season, `bpm2` − `lebron` is **+5.77 [+1.60, +9.65]** in 2023 and +1.82 [−2.35, +6.38] in 2024.
-- `bpm2` is the only arm paired with `lebron` natively, and its interval is never entirely below 0, so it does not improve on LEBRON in the preregistered sense. Other arms were not paired with `lebron` (gap below). Their point MSE in days 0–14 is lower than `lebron`'s: Gold `t_pad` (−4.45), `lead_off` (−2.75), `pos3` (−0.83); Silver `t_pad` (−15.33) and others. No interval was computed for those, so none is a result.
+- `bpm2` is the only arm paired with `lebron` natively, and its interval is never entirely below 0, so it does not improve on LEBRON in the preregistered sense. Other arms were not paired with `lebron` (gap below). Their point MSE in days 0–14 is lower than `lebron`'s: Gold `t_pad` (−4.45), `lead_off` (−2.75), `pos3` (−0.83), `pts_season` (−0.23); Silver `t_pad` (−15.33) and others. No interval was computed for those, so none is a result.
 - Per the freeze record, Gold, all regular-season possessions and days 0–14 are the primary result. Silver and after day 14 are secondary.
 - The pure box-score floor sits about 40 possession-MSE points above DARKO and EI on the native view. Those native heads carry a context term, so this gap is descriptive.
 
