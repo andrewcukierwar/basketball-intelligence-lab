@@ -25,9 +25,9 @@ Implement spec §3.1, §3.2, the control construction of §3.3, and ADR-0056 for
 | Check | Actual result |
 | --- | --- |
 | Full build, 19 seasons | 4,038,031 rows, 355 s, 0.92 GB peak RSS |
-| `uv run pytest -q` | 1285 passed, 16 skipped |
+| `uv run pytest -q` | 1290 passed, 16 skipped |
 | `uv run ruff check .`, `ruff format --check .`, `uv run mypy src` | Pass |
-| Independent review | Not run |
+| Independent review | Done: no blockers, doc fixes applied |
 
 ## Blockers and remaining risks
 
@@ -43,7 +43,7 @@ Added strictly as-of league recentering of p̂ by shot class (500-attempt minimu
 
 ## Decision (lead, 2026-12-07)
 
-- The #352 drift criterion is still met in some seasons after the as-of recentering, mainly through the 2PA term and in 2021-22. The falsification is recorded as triggered and diagnosed, not fixed.
+- The #352 drift criterion (|drift| ≤ 0.2 per 100) is still exceeded in some seasons after the as-of recentering, mainly through the 2PA term and in 2021-22. The falsification is recorded as triggered and diagnosed, not fixed.
 - Per the specification's exit gate, no further p̂ rules or constants are added. v2 is accepted.
-- The residual drift is a near-uniform season-level shift in the target. #353's RAPM therefore includes an unpenalized per-season intercept (specification §3.3), so level drift does not load onto player ratings.
-- The `w2-0` arm, which has the lowest drift, is already a preregistered #355 ablation that tests whether 2PA luck helps despite the drift.
+- The residual drift is not uniform within a season. An independent review found 2021-22 regular-season drift at w25 of Oct +1.40, Nov −0.44, Dec −1.21, Jan −0.20, Feb −1.15, Mar −1.80 and Apr −2.62 per 100 (season mean about −0.9). #353's RAPM therefore includes one unpenalized intercept per season and calendar month (specification §3.3). That absorbs month-level drift. Within-month drift is not absorbed and could load onto players whose minutes cluster in time.
+- The `w2-0` arm, which has the lowest drift, is already a preregistered #355 ablation. It tests whether 2PA luck helps despite the drift, and whether the monthly intercept is enough.

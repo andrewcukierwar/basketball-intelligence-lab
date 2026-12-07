@@ -189,7 +189,7 @@ def game_state(
 OWNED_XPM_SQL = OWNED_SQL.replace(
     "WHERE t.cls IN ('fg3', 'ft')", "WHERE t.cls IN ('fg2', 'fg3', 'ft')"
 )
-if OWNED_XPM_SQL == OWNED_SQL:  # pragma: no cover - guards a change to #314's text
+if OWNED_SQL.count("WHERE t.cls IN ('fg3', 'ft')") != 1:  # pragma: no cover - guards #314's text
     raise RuntimeError("#314 OWNED_SQL no longer has the expected class filter")
 
 # Outputs ``pl`` (player box logs, seasons now and prev) and ``tl`` (league totals by season).

@@ -170,7 +170,7 @@ def test_no_look_ahead_across_dates_or_within_the_game_clock() -> None:
     changed = p_hats(synthetic_rating(same_day))
     for s in (1, 2, 3, 4, 5):
         assert changed[("g1", s)] == base[("g1", s)]
-    # Same-day games: a doubleheader-style second game cannot see the first.
+    # A later date does see the earlier date's attempts, so its p̂ differs from the opener's.
     assert base[("g2", 1)] != base[("g1", 1)]
 
 
