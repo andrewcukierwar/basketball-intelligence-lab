@@ -30,7 +30,7 @@ X1: "XPM rates every NBA player in points per 100 possessions above an average p
 - `oXPM` and `dXPM` in points per 100 possessions. Positive is good on both sides. `XPM = oXPM + dXPM` (**Inferred** from "on offense and defense" and from X2's single total rating per player).
 - **Season-ahead (Documented as a product):** ratings before a season's first game, used for that season's games. X1 reports season-ahead test rows.
 - **In-season daily as-of (Documented as a product):** "The ratings refresh every morning from the in-season version of the model." BIL emits a rating for every date *d* from regular-season and playoff games strictly before *d*. Only this estimand enters #355's outcome benchmark, as M11 requires.
-- **Primary configuration `xpm`:** 2PA luck weight 0.25, full game-state controls, box and demographic prior, future-margin-tuned stack, in-season refresh on, overlap penalty `overlap-load`, B2B −1.70. Every alternative is an ablation of `xpm` (§7).
+- **Primary configuration `xpm`:** 2PA luck weight 0.25, full game-state controls, box and demographic prior, future-margin-tuned stack, in-season refresh on, overlap penalty `overlap-load`, and X2's B2B −1.70 in the forecast layer only (every fit uses the pre-2023 b̂, §3.6). Every alternative is an ablation of `xpm` (§7).
 
 **Out of scope:**
 - X1's uncertainty range, trade machine, season and playoff simulator, schedule-strength table, starting-five diagnostics, playoff-minutes re-rating, and career projections.
@@ -62,7 +62,7 @@ X1 lists "Five steps": lineups, luck out, game state in, box score and aging, tu
   y_xpm = points + Σ_FTA (p̂_FT − made) + 3 · Σ_3PA (p̂_3P − made) + w₂ · 2 · Σ_2PA (p̂_2P − made), with w₂ = 0.25.
 
 - **Ablation switch (#352):** w₂ ∈ {0, 0.25, 0.50}, plus `raw` (y = `model_points`).
-- **Shooter p̂ on both sides (Documented):** the expected make is the shooter's. A defense's possessions use the opposing shooters' p̂. There is no team-opponent rate, unlike PIPM and LEBRON variant A. This is #314 variant B in its model-row form (`shooter_modelrow_asof`, ADR-0053).
+- **Shooter p̂ on both sides.** The expected make is the shooter's (**Documented**). **Inferred:** a defense's possessions therefore use the opposing shooters' p̂, with no team-opponent rate, unlike PIPM and LEBRON variant A. This is #314 variant B in its model-row form (`shooter_modelrow_asof`, ADR-0053).
 - **Ownership (Original, reusing #314 and #138).** An attempt adjusts the possession whose `model_points` hold its points: makes by `score_allocation`, misses by the unique possession of the shooter's team containing the event. #314's `OWNED_SQL` admits only `fg3` and `ft`. #352 adds `fg2` with the same rules. Ambiguous or uncovered misses are counted and left unadjusted. Technical and flagrant free throws stay outside `model_points` and are not adjusted. V3 team heaves are not field goals and are not adjusted. Offensive rebounds and later points after a miss are not adjusted (**Inferred**, as LEBRON §3.1).
 - **Strict as-of p̂ (Original, #314 pattern).** For a possession on date *d*, p̂ is the shooter's model-row makes and attempts this season before *d*, padded with S7's X toward his prior-season rate. The prior-season rate is padded with the same X toward the prior-season league rate, so a shooter without a prior season starts at the league rate. The padding constants are X_FT = 24.11, X_3P = 242.61 (#314) and X_2P = 127.33 (S7's `fg2_pct` row, new here). Prior-season rates come from the pinned box logs (`BOX_PINS`), as in `lebron-luck-v4`. Each possession's target is computed once on its own date and reused by every fit whose window contains it. No later information enters a target.
 - **Code boundary.** #352 builds `src/bil/models/xpm/possessions.py`. It imports `bil.models.lebron.luck` helpers (`pad`, the SQL fragments, `season_sources`) read-only and never edits `src/bil/models/lebron/` (ADR-0056).
@@ -101,11 +101,12 @@ over possessions before *d* aged at most 1,825 days.
   - `gt-weight`: garbage rows down-weighted to 0.5 in place of the `garbage` column (#24's `W_half` rule).
   - `foul-wide`: `foul_state` over ≤ 120 s and offense leads by 1 to 12.
 - **Hyperparameters (Original).** Half-life h ∈ {90, 180, 365, 730} days (#26's `H*` temporal set in `bil.models.rapm.multiseason`, maximum age 1,825 days) and λ_O, λ_D ∈ {1,000, 2,000, 4,000, 8,000, 16,000, 32,000} (#26's `PENALTY_GRID`).
-  - They are chosen once, for `xpm`, on the corrected development folds (#305/#310) scoring 2021–22 and 2022–23.
-  - The criterion is possession MSE against unadjusted actual points, predicted as intercept + context + lineup sum from the fit at each fold origin.
+  - They are chosen once, for `xpm`, on #26's development blocks: the four regular-season blocks of each of 2021–22 and 2022–23, so eight fit origins.
+  - The search is #26's one-pass coordinate search, not a full grid. For each h, a shared λ is chosen on the grid. Then λ_D is varied over λ* × {1/4, 1/2, 2, 4} with λ_O held, and then λ_O with λ_D held. This needs at most 4 × (6 + 4 + 4) = 56 configurations × 8 origins = 448 fits, plus #26's edge extensions.
+  - The criterion is pooled possession MSE against unadjusted actual points over the eight blocks, predicted as intercept + context + lineup sum from the fit at each block's cutoff.
   - Every ablation reuses the selected values. Nothing is re-tuned per arm (#24's rule).
   - Selected λ and h are labeled a development-period selection, as LEBRON's α.
-- **Code boundary.** #223's `final_context.fit_context_arm` is specific to its W2 window and 2023-10-01 opening offset, and `multiseason` refuses 2025–26. xPM therefore calls `fit_joint` and the column functions directly, with its own loader over #314's season sources. No `bil.models.rapm` module is edited.
+- **Code boundary.** #223's `final_context.fit_context_arm` is specific to its W2 window and 2023-10-01 opening offset, and `multiseason` refuses 2025–26. xPM therefore calls `fit_joint` and #24's `feature_columns` directly, with its own loader over #314's season sources. `final_context_masks.garbage_time` takes a `SeasonLoad`, which `multiseason` cannot build for 2025–26. #352 therefore restates its rule on xPM's own arrays: period ≥ 4 and |`home_before` − `away_before`| ≥ 20. A parity test checks the restated rule against `garbage_time` on a 2018–22 `SeasonLoad`. No `bil.models.rapm` module is edited.
 
 ### 3.4 Box-score and demographic prior and aging
 
@@ -134,7 +135,7 @@ over possessions before *d* aged at most 1,825 days.
 | 17 | `ts_pct` | pts / (2 · (fga + 0.44·fta)) | new | Rebuilt from padded parts |
 | 18 | `fta_rate` | fta / fga | new | Rebuilt from padded parts |
 | 19 | `mpg` | minutes per game played | new | 5 games at the league rotation mean (Original) |
-| 20 | `gs_share` | games started / games played, from the pilot's opening lineups (LEBRON box prior's rule) | new | 10 games at the league share of appearances that are starts (Original) |
+| 20 | `gs_share` | games started / games played, from the pilot's opening lineups (LEBRON box prior's rule). Seasons without pilot lineups (2003–04, 2011–12, 2013–14, 2017–18) use the [PIPM spec's](pipm-methodology.md#4-bil-inputs-clocks-and-leakage) proxy: the share of the player's games in which his minutes ranked in his team's top five | new | 10 games at the league share of appearances that are starts (Original) |
 
 - **Padding (Original).** Each rate is padded toward the league mean on the same clock: (count + X·μ) / (denominator + X), as in the LEBRON box prior. S7's possession X is converted to minutes as X · 48 / (league possessions per 48), computed on the same clock. A player with no minutes in the window gets every rate at μ.
 - **Demographics (Documented inputs, Original form).** From #307's `RookieAttributes`, read only where `known_as_of ≤ d`:
@@ -149,7 +150,7 @@ over possessions before *d* aged at most 1,825 days.
   - `box-now`: inputs and target from the same season. It maps the rolling 90-day rates to B90 (§3.5).
   - α ∈ {0.1, 1, 10, 100, 1,000}, chosen on the DARKO M9.4 development folds scoring 2021–22 and 2022–23, as the LEBRON box prior did. This is labeled a development-period selection.
 - **Dated parents.** As the [LEBRON box prior's table](lebron-box-prior.md#box-mappings): output season *s* uses the fit at the latest extended-reference origin closing *s*−1 or earlier. Output seasons from 2023–24 use `extended@2023-06-13`, which uses data before 2023-07-01 only. 2004–05 and 2005–06 have no dated parent; they are burn-in seasons with no xPM output (§4).
-- **Ablation `prior-box`.** Demographics and experience removed from both mappings. A player with no box data then sits at the mapping's intercept.
+- **Ablation `prior-box`.** Demographics and experience removed from both mappings. A player with no box data then sits at the mapping's intercept. It refits both mappings' dated parents with the selected α, which is not reselected.
 
 ### 3.5 In-season components
 
@@ -180,8 +181,8 @@ margin_g = Npos_g/100 · [ h + b · (B2B_home − B2B_away) + Σ_{c,k} w_{c,k} �
 
 - ΔS_{c,k,g} = Σ_home (m_i/48) C_{i,k} − Σ_away (m_i/48) C_{i,k}.
 - m_i is the expected minutes (below). h is 0 at neutral sites.
-- b is fixed at −1.70 for `xpm` (§3.8). h and the weights are fitted.
-- Npos is the game's actual mean possessions (**Inferred**: X2's scoring rule, applied here to the training games only). Pregame forecasts use #39's frozen pace instead (§3.8).
+- h, b and the weights are fitted jointly by least squares on the same pre-2023 games (b is free in sign; NNLS applies to the weights only). This b is b̂, the `b2b-refit` value (§3.8). Each stack parent has its own b̂: season-ahead ratings use the season-ahead parent's and in-season ratings the in-season parent's. X2's −1.70 never enters any fit; it enters only the forecast layer of the arms that use it.
+- Npos is the game's actual mean possessions (**Inferred**: X2's scoring rule, applied here to the training games only), from canonical rows. Target seasons without canonical rows (2011–12, 2013–14, 2017–18) use the mean of the two teams' box-log `poss` for the game (Original). Pregame forecasts use #39's frozen pace instead (§3.8).
 
 **Expected minutes (Original reuse, leak-free).** `bil.models.team_outcomes.project_minutes` (#39): the mean of each player's minutes over the team's last 10 earlier games, falling back to the previous season at the opener, with players whose last earlier team differs pruned, rescaled to 240. It is the projection #240 and M11's projected-minutes view use. Realized minutes never enter tuning.
 - X2's live-test rule uses the mean possession share over a player's previous 10 games, summed over the players who appeared. It is **Documented** for the live test only. BIL does not use same-day appearances.
@@ -192,13 +193,13 @@ margin_g = Npos_g/100 · [ h + b · (B2B_home − B2B_away) + Σ_{c,k} w_{c,k} �
 - In-season: every regular-season game in [cutoff, cutoff + 7 days) for each weekly cutoff, rated at that cutoff. Target seasons 2006–07 to 2022–23 with canonical rows. 2011–12, 2013–14 and 2017–18 have none and are excluded.
 - Every target game ends before 2023-07-01.
 
-**Fit (Original).** Nonnegative least squares on the weights, with h free and equal game weights. Each side's weights are separate, so O and D are identified by their separate regressors.
+**Fit (Original).** Nonnegative least squares on the weights, with h and b free and equal game weights. Each side's weights are separate, so O and D are identified by their separate regressors.
 
 **Dated parents.** Output season *s* uses the stack fit on target seasons 2006–07 to *s*−1. Seasons from 2023–24 use the fit on target seasons through 2022–23. A parent needs at least 3 target seasons, so outputs start in 2009–10. 2004–05 to 2008–09 are burn-in seasons that feed later fits but have no xPM output.
 
-**Comparator `stack-poss` (Experimental, #354).** The same components, fitted by NNLS on pre-2023 possession outcomes instead of game margins. Unadjusted points per 100 = level + Σ_offense Σ_c w_{c,O} C_O − Σ_defense Σ_c w_{c,D} C_D. The in-season rows are possessions in the week after each cutoff; the season-ahead rows are the following season. The parents are dated in the same way.
+**Comparator `stack-poss` (Experimental, #354).** The same components, refit by NNLS on pre-2023 possession outcomes instead of game margins. Unadjusted points per 100 = level + Σ_offense Σ_c w_{c,O} C_O − Σ_defense Σ_c w_{c,D} C_D. The in-season rows are possessions in the week after each cutoff; the season-ahead rows are the following season. The parents are dated in the same way. It retunes the stack weights and then γ (and γ′). It keeps λ, h, α and the RAPM, prior, B90 and M60 components of `xpm`. Its game-layer home edge and b̂ come from a least-squares fit of the pre-2023 game margins on the `stack-poss` team signal.
 
-**Stability (#354's falsification).** #354 reports each weight across the dated parents. If any in-season weight changes by more than 50% of its 2022–23-parent value across the last five parents, or flips between zero and nonzero more than once, the stack is unstable. The preregistered remedy is a ridge penalty toward the 2022–23-parent weights, with its strength chosen by chronological inner folds on 2016–17 to 2022–23 (forward-chaining, one target season per fold). This is applied to both objectives alike and recorded before the #355 freeze. No other remedy is permitted.
+**Stability (#354's falsification).** #354 reports each weight across the dated parents. If any in-season weight changes by more than 50% of its 2022–23-parent value across the last five parents, or flips between zero and nonzero more than once, the stack is unstable. The preregistered remedy is a ridge penalty toward the 2022–23-parent weights, with its strength chosen by chronological inner folds on 2016–17 to 2022–23 (forward-chaining, one target season per fold). This is applied to both objectives alike and recorded before the #355 freeze. No other remedy is permitted. The ridge strength is chosen on folds that include 2021–23, so it carries the development-period label.
 
 ### 3.7 Zero-centering
 
@@ -218,10 +219,10 @@ T_t = Σ_i XPM_i · m_i/48 − Pen_t + b · B2B_t
 Here m_i is the #39 projected minutes for the game, which play the role of X1's projected minutes. Players without a rating get the replacement level (below).
 
 **Overlap penalty, primary `overlap-load` (Original; the form is not published).**
-- For four role dimensions k ∈ {`usage_per_36`, `ast_per_36`, `oreb_per_36`, `dreb_per_36`}, the team's minute-weighted load is ρ_k = Σ_i (m_i/240) r_{i,k} / μ_k.
-- r_{i,k} is the player's padded B90 rate, or his season-ahead *s*−1 rate before he has played. μ_k is the league's minute-weighted mean on the same clock.
+- For four role dimensions k ∈ {usage, assists, offensive rebounds, defensive rebounds}, the team's minute-weighted load is ρ_k = Σ_i (m_i/240) r_{i,k} / μ_k.
+- r_{i,k} is the player's rate per 100 on-court possessions (usage = fga + 0.44·fta + tov), from his box-log `poss`, padded with §3.4's S7 constants in possessions. It uses his B90 window, or his season *s*−1 games before he has played this season. Per-100 rates remove pace differences between teams. μ_k is the league's minute-weighted mean on the same clock.
 - Pen_t = γ · Σ_k max(0, ρ_k − 1), with γ ≥ 0. It penalizes rosters whose combined demand for the ball, assists or rebounds exceeds a league-typical team, and never rewards a shortfall.
-- γ is fitted by constrained least squares on the in-season stack's pre-2023 game residuals, with stack weights held at their dated parents, on target games from 2009–10 to 2022–23.
+- γ is fitted by constrained least squares on the in-season stack's pre-2023 game residuals, with the stack weights, h and b̂ held at their dated parents, on target games from 2009–10 to 2022–23. Those games include 2021–23, so γ carries the development-period label.
 
 **Alternative `overlap-cos` (Experimental).**
 - Pen_t = γ′ · max(0, S_t − S̄), where S_t = Σ_{i<j} (m_i m_j / 240²) · cos(z_i, z_j).
@@ -231,12 +232,13 @@ Here m_i is the #39 projected minutes for the game, which play the role of X1's 
 **Off switch.** `overlap-off` sets Pen = 0.
 
 **Back-to-back (Documented, X2).** "B2B = 1 when the team played on the previous calendar day; b = −0.0170 points per possession (−1.70 per 100), fit on XPM's 2016-17 to 2025-26 forecast residuals." X1's displayed value is a runtime placeholder.
-- **Data-period caveat.** The constant was fit on seasons that overlap BIL's 2023–26 evaluation seasons. The `xpm` arm therefore carries the label "external constant fit on overlapping evaluation seasons," which is stricter than PIPM's or BPM's constants, which predate 2023.
-- **`b2b-refit` (Experimental).** b is refit by OLS of the `xpm` in-season residuals (computed with b = 0) on Npos/100 · ΔB2B over 2016–17 to 2022–23. These are X2's seasons truncated before 2023-07-01. 2017–18 is excluded because it has no in-season sample.
-- **`b2b-off`.** b = 0.
+- **Where −1.70 enters.** Only in this forecast layer, for the primary `xpm` arm and every arm that inherits its layer. It enters no fit. The stack, h, γ, γ′ and the native game-view margin head all use b̂, fitted jointly on pre-2023 games (§3.6, §7).
+- **Data-period caveat.** The constant was fit on seasons that overlap BIL's 2023–26 evaluation seasons. Arms whose forecast layer uses it carry the label "external constant fit on overlapping evaluation seasons," which is stricter than PIPM's or BPM's constants, which predate 2023.
+- **`b2b-refit` (Experimental).** The forecast-layer b is b̂. The arm differs from `xpm` only in that one number and retunes nothing.
+- **`b2b-off`.** The forecast-layer b is 0. It retunes nothing.
 - **B2B source (Original).** The team box logs, counting any NBA game (regular season, play-in or playoffs) on the previous calendar day.
 
-**Replacement level (Documented, X1).** End-of-bench minutes are rated "at replacement level (−2 per 100)." BIL uses −2 for any projected minutes held by a player without an xPM row. It is also xPM's game replacement value in the M11 game views.
+**Replacement level.** **Documented (X1):** the end-of-bench players who absorb a listed-out player's remaining minutes are rated "at replacement level (−2 per 100)." **Original:** BIL extends −2 to any projected minutes held by a player without an xPM row, which is wider than X1's use. It is also xPM's game replacement value in the M11 game views.
 
 **Minutes redistribution for listed-out players (Documented, not built).**
 - X1's rule: teammates absorb an out player's minutes in proportion to their own, gaining at most 6 and never exceeding 38, with the rest going to replacement-level players.
@@ -260,12 +262,13 @@ Here m_i is the #39 projected minutes for the game, which play the role of X1's 
 | Decayed RAPM R, context slopes | §3.3 | Weekly fit at the latest cutoff ≤ *d* | λ, h: dev folds scoring 2021–23. Slopes and players: rows before the cutoff |
 | `prior-ahead`, `box-now` | Box logs, opening lineups, #307 attributes, #28 labels | Inputs before *d*; attributes with `known_as_of` ≤ *d* | Dated parents (§3.4); evaluation seasons use `extended@2023-06-13` |
 | B90, M60 | §3.5 | Current-season games before *d* | Mapping from the dated parent; M60 uses the selected λ |
-| Stack weights, h | Box-log margins, #39 minutes | — | Dated parents (§3.6); target games end before 2023-07-01 |
-| γ, b (`b2b-refit`) | Stack residuals | — | Target games before 2023-07-01 |
-| b = −1.70 | X2 | — | External, fit on 2016–26 (overlaps evaluation; labeled) |
+| Stack weights, h, b̂ | Box-log margins, #39 minutes | — | Dated parents (§3.6); target games end before 2023-07-01. Includes 2021–23: development-period label |
+| γ, γ′, stability ridge | Stack residuals; inner folds | — | Games before 2023-07-01. Includes 2021–23: development-period label |
+| xPM native game-view head | xPM team signal | — | 2021–23 development games: development-period label |
+| b = −1.70 | X2 | — | External, fit on 2016–26 (overlaps evaluation). Forecast layer only; enters no fit |
 | M11 margin heads, pace, context head | M11 harness | — | 2021–23 development games (M11 freeze) |
 
-**Data-period rule.** Every parameter BIL fits uses only data before 2023-07-01, through dated parents as in PIPM (`pipm-refit`) and the LEBRON box prior. Development-season outputs that use in-sample parents carry that label. The only post-2023 information in any arm is X2's documented B2B constant, labeled above and isolated by `b2b-refit`.
+**Data-period rule.** Every parameter BIL fits uses only data before 2023-07-01, through dated parents as in PIPM (`pipm-refit`) and the LEBRON box prior. Development-season outputs that use in-sample parents carry that label. The only post-2023 information in any arm is X2's −1.70, and only in the forecast layer of the arms that use it. No fitted parameter depends on it, and `b2b-refit` and `b2b-off` replace just that one number.
 
 **Leakage guardrails.**
 - Every as-of value for date *d* uses only games dated before *d*. A test must show that appending later games leaves earlier as-of values, luck targets, windows and centering unchanged.
@@ -291,6 +294,7 @@ Here m_i is the #39 projected minutes for the game, which play the role of X1's 
 10. **Expected-minutes construction for tuning.** X1 says "expected"; X2 gives the live-test share rule. BIL uses #39 (§3.6).
 11. **Runtime values** not retrieved: the game-odds mixture weights, pace, home edge, spread, uncertainty λ and s², the in-season note.
 12. **Whether xPM's historical ratings were restated** by later model versions. X1 says its test seasons "were scored several times while the model was built."
+13. **xPM's own selection seasons (Documented, X1):** "the 2013-14 to 2016-17 seasons used to choose settings," with test seasons 2017–18 to 2025–26. Which settings were chosen there is Unknown. BIL's selections use its own pre-2023 folds (§4), not xPM's split.
 
 **Architectural exit gate.** BIL does not chase undisclosed constants. Each unknown above is closed by the stated Original or Inferred rule and, where it could change results, by one preregistered alternative. No further forms are added after #355's freeze. In particular, no search over penalty forms, thresholds or window lengths may be run on 2023+ outcomes, and none may be run to match published xPM values. #355 delivers M11a when the frozen reference, the registered ablations and the gaps report are published, whatever their outcome. A later improvement needs a new issue and a new freeze.
 
@@ -298,7 +302,12 @@ Here m_i is the #39 projected minutes for the game, which play the role of X1's 
 
 - Published xPM ratings, forecasts, game odds, frozen layers (including X2's −3.82 fill and `frozen_layers.json`), live-test snapshots and the DraftKings lines on the track record are xPM outputs or market data. They never enter fitting, selection, tuning, calibration, centering, the overlap or B2B choice, or arm choice.
 - X1's and X2's stated rules and constants are documented method inputs, not outputs: the 100/100/25% luck weights, the B2B coefficient −1.70 (with its data-period label), the −2 replacement level, and the 6- and 38-minute caps. They may be used directly. X1's forecast-error tables are not targets.
-- **Post-freeze aggregate diagnostic (permitted, optional).** Only after #355 commits its freeze record, an agent may download X1's published rating files (robots.txt allows it). They are stored privately under `data/raw/external/xpm/` with SHA-256 receipts. Only aggregate statistics are committed (correlations, mean differences and RMSE on matched player-dates), with attribution to xpmhoops.com. The site's terms of use are unverified: none was found. Agreement is not evidence of accuracy (project plan rule 5).
+- **Post-freeze aggregate diagnostic (permitted, optional).** Only after #355 commits its freeze record, an agent may download X1's published rating files from the origin site.
+  - This is a deliberate departure from ADR-0054's archive-only route for PIPM. It rests on robots.txt (`User-agent: *` / `Allow: /`, read 2026-12-07) and X1's statement "Every rating and forecast can be downloaded."
+  - Files are stored privately under `data/raw/external/xpm/` with SHA-256 receipts. Use stays private and noncommercial.
+  - Only aggregate statistics are committed (correlations, mean differences and RMSE on matched player-dates), with attribution to xpmhoops.com.
+  - The site's terms of use are unverified: none was found.
+  - Agreement is not evidence of accuracy (project plan rule 5).
 
 ## 7. Preregistered evaluation for #355
 
@@ -310,8 +319,8 @@ Here m_i is the #39 projected minutes for the game, which play the role of X1's 
   - The 2026–27 preliminary table and future untouched seasons are not scored until a cohort pin is authorized.
 - **Freeze first.** Before any 2023+ outcome is scored, commit `docs/research/xpm-freeze-v1.json`, following `pipm-freeze-v1.json` (and `bpm-freeze-v1.json` once #338 commits it). It holds:
   - the manifest hashes of every xPM build and arm;
-  - the selected λ, h and α;
-  - every dated stack weight, h, γ, γ′ and the refit b;
+  - the selected λ_O, λ_D, h and α;
+  - every arm's dated stack weights, h, b̂, γ, γ′ and any stability-ridge strength;
   - the configuration hash of each arm;
   - the M11 harness commit.
 - **Primary arm:** as-of daily `xpm` (§2).
@@ -334,25 +343,26 @@ Here m_i is the #39 projected minutes for the game, which play the role of X1's 
   - Scored on DARKO's exact possession and game keys. The freeze record names the harness commit.
 - **xPM native game view (Original).** Only xPM's game layer carries overlap and B2B, so the shared game views (player ratings only) cannot test them.
   - The signal is (pace/100) · (T_home − T_away) with §3.8's T, #39 projected minutes and frozen #39 pace.
-  - It is mapped through an OLS margin head and Gaussian scale fit per arm on the 2021–23 development games, by the M11 game-head rule.
+  - It is mapped through an OLS margin head and Gaussian scale fit per arm on the 2021–23 development games, by the M11 game-head rule. The head is fit on the signal computed with b̂, the pre-2023 B2B value (§3.6), never with −1.70. At scoring, T uses the arm's forecast-layer b: −1.70 for `xpm`, b̂ for `b2b-refit`, 0 for `b2b-off`.
+  - The head carries the development-period label, because its games are 2021–23.
   - It is scored on M11's projected-view game keys.
 - **Decision metrics.**
-  - **Possession MSE** (native view; unadjusted actual points; overall and days 0–14). This is primary for luck, game state, prior and in-season refresh.
-  - **Projected-minutes margin MSE** (xPM native game view). This is primary for the stack objective, overlap and B2B, which act only at game level, and for the external-claim check.
+  - **Overall possession MSE** (native view; unadjusted actual points). This decides luck, game state, prior and in-season refresh. Days 0–14 and after day 14 are reported but do not decide.
+  - **Overall projected-minutes margin MSE** (xPM native game view). This decides the stack objective, overlap and B2B, which act only at game level, and for the external-claim check.
   - **Rule:** an arm or ablation improves only if the game-clustered 95% bootstrap interval of the paired difference (2,000 resamples, seed 2023) lies entirely below 0. Each mechanism is its own question; there is no multiplicity correction (as #332, #338 and X2).
 - **Secondary metrics:**
   - margin RMSE and win log loss with game- and week-clustered intervals;
   - Brier score and calibration;
   - year-to-year stability of the last regular-season snapshot;
   - prediction of next-season independent RAPM (≥ 250 possessions per role, #28 labels).
-- **Ablations, each against `xpm` (retuned end to end on the same pre-2023 data unless noted):**
-  - **2PA luck:** `w2-0` (FT and 3PA only), `w2-50`, `raw`.
-  - **Game state:** `ctx-base` (#223's context).
-  - **Sub-form sensitivity (frozen-stack substitution, not retuned):** `gt-weight`, `foul-wide`. They are reported as sensitivities and never replace the primary.
-  - **Prior:** `prior-box` (demographic, draft, height and experience off).
-  - **Stack objective:** `stack-poss`.
-  - **In-season refresh:** `static`, the season-ahead stack held all season (no B90 or M60, no weekly R update).
-  - **Game modifiers (stack frozen):** `overlap-off`, `overlap-cos`; `b2b-refit`, `b2b-off`.
+- **Ablations, each against `xpm`.** No ablation reselects λ, h or α: those stay at the values selected for `xpm`. "Refit" below means the dated parents are refit on the same pre-2023 data.
+  - **2PA luck:** `w2-0` (FT and 3PA only), `w2-50`, `raw`. These rebuild the luck targets and refit R and M60, then the stack weights, h and b̂ (§3.6), then γ.
+  - **Game state:** `ctx-base` (#223's context). It refits R and M60 with the baseline controls, then the stack weights, h and b̂, then γ.
+  - **Sub-form sensitivity:** `gt-weight` and `foul-wide`. They refit R and M60 for the evaluation seasons only and substitute them into `xpm`'s frozen stack weights, h, b̂ and γ, with nothing retuned. They are reported as sensitivities and never replace the primary.
+  - **Prior:** `prior-box` (demographic, draft, height and experience off). It refits the `prior-ahead` and `box-now` parents at the selected α, then the stack weights, h and b̂, then γ.
+  - **Stack objective:** `stack-poss`. It refits the stack weights, the game-layer home edge and b̂, then γ (§3.6).
+  - **In-season refresh:** `static`, the season-ahead stack held all season (no B90 or M60, no weekly R update). It uses `xpm`'s season-ahead weights and refits only γ on its own residuals.
+  - **Game modifiers:** `overlap-off` (γ = 0), `overlap-cos` (fits only γ′), `b2b-refit` and `b2b-off` (change only the forecast-layer b). Nothing else is refit.
   - **Structural head-to-heads:** `xpm` vs `ei_daily` and vs `darko_dpm` on projected-minutes margin MSE. X1 claims its game forecasts "beat DARKO's in every setup and edged EPM's by an amount within the noise." `xpm` vs `lebron` on possession MSE.
 - **Falsification:**
   - Report every negative ablation.
