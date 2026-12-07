@@ -269,10 +269,11 @@ def test_no_published_name_in_committed_files() -> None:
     import csv
 
     names = {row["Player"] for row in csv.DictReader(copies[0].open(encoding="utf-8"))}
+    # Files this diagnostic writes. The methodology spec is excluded: it names S6's documented
+    # worked-example player, which is a source citation, not a published rating.
     paths = [
         COMMITTED,
         root / "docs/research/pipm-agreement.md",
-        root / "docs/research/pipm-methodology.md",
         *(root / "docs/agent-runs").glob("*pipm-agreement*.md"),
     ]
     texts = [path.read_text().lower() for path in paths]
