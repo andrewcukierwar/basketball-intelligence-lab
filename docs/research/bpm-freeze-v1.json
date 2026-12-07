@@ -1,0 +1,273 @@
+{
+  "ablations": {
+    "carry_none": [
+      "bpm_carry_none",
+      "bpm_bpm2"
+    ],
+    "lead_off": [
+      "bpm_lead_off",
+      "bpm_bpm2"
+    ],
+    "position_role_fixed_3": [
+      "bpm_pos3",
+      "bpm_bpm2"
+    ],
+    "pts_off": [
+      "bpm_pts_off",
+      "bpm_bpm2"
+    ],
+    "pts_season": [
+      "bpm_pts_season",
+      "bpm_bpm2"
+    ],
+    "structural_vs_pipm_classic": [
+      "bpm_bpm2",
+      "pipm_classic"
+    ],
+    "team_off": [
+      "bpm_t_off",
+      "bpm_bpm2"
+    ],
+    "team_pad": [
+      "bpm_t_pad",
+      "bpm_bpm2"
+    ],
+    "team_raw": [
+      "bpm_t_raw",
+      "bpm_bpm2"
+    ]
+  },
+  "arm_model_ids": {
+    "bpm2": "bpm_bpm2",
+    "carry_none": "bpm_carry_none",
+    "lead_off": "bpm_lead_off",
+    "pos3": "bpm_pos3",
+    "pts_off": "bpm_pts_off",
+    "pts_season": "bpm_pts_season",
+    "t_off": "bpm_t_off",
+    "t_pad": "bpm_t_pad",
+    "t_raw": "bpm_t_raw"
+  },
+  "arms": [
+    "bpm2",
+    "t_off",
+    "t_raw",
+    "lead_off",
+    "t_pad",
+    "pos3",
+    "pts_season",
+    "pts_off",
+    "carry_none"
+  ],
+  "bootstrap": {
+    "resamples": 2000,
+    "seed": 2023
+  },
+  "calibration_seasons": [
+    2021,
+    2022
+  ],
+  "code_sha256": {
+    "src/bil/evaluation/m11.py": "5a0f55a5a64f1d03aabf3a9b1d2741769b5c69ccd5c4e1db82dacd4966614f49",
+    "src/bil/evaluation/m11_inputs.py": "9d0938037c0298d4fc65c2849cfc546acdf12896f84b36ed480412b2c95b2aca",
+    "src/bil/evaluation/m11_ratings.py": "e194e5d0789f0c96a6a3e1a82a1d40f5155e4b41d85da3fdba2cf5c51ba298b6",
+    "src/bil/evaluation/m11_replay.py": "09da4a7fd07e74e594303c11df4227f022d56ee9338b9777e7224fde602f3300",
+    "src/bil/evaluation/m11_run.py": "759a6962dfad994c1dd289268c5c7d6e0142b59dac908a65381a186c2b238b6e",
+    "src/bil/models/bpm/rating.py": "aa09e4d27745f606e32c96b65e23e72c5f66d35b9f08f8cc7f139f2ba9870905",
+    "src/bil/models/bpm/spec.py": "4720689ff8492d42dda9627a6c66d08ee356dc75b825bba9248c230f62454e76",
+    "src/bil/models/bpm/validation.py": "335b84a0c57c9cd0d3eb9c6663397bf6445aab319c7fd255d03777ff4db552b6",
+    "src/bil/models/pipm/onoff.py": "b569befbca471fb0578ae0d1cbeef4f35407f26f2c262de6e754c09c48cfea0d",
+    "src/bil/models/pipm/rating.py": "791b3492a55319914723950d5f0d50bffe02999314ae1798da26198982cb531d",
+    "src/bil/models/pipm/validation.py": "a7983cec466c8476bc2d9bc92f3c9e8458c80dcc9c3d028e2dc1836bf915db8c",
+    "src/bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
+    "src/bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
+    "src/bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3"
+  },
+  "cohorts": {
+    "outer_gold_2023_25": [
+      [
+        2023,
+        2024
+      ],
+      "previously_inspected"
+    ],
+    "silver_2025_26": [
+      [
+        2025
+      ],
+      "development_exposed"
+    ]
+  },
+  "comparators": {
+    "native": [
+      "lebron",
+      "lebron_native",
+      "darko_dpm",
+      "ei_daily",
+      "pipm_classic"
+    ],
+    "native_verdicts": "only against pipm_classic (structural pair), lebron (primary, lag-1) and lebron_native (same-day, secondary); darko_dpm and ei_daily native heads include context, so their native MSE has no verdict",
+    "shared": "m11_run REFERENCES (ei_daily, darko_dpm, team_daily, hca) in the context_matched and context_free possession views and the game views, with the matched #39 daily margin heads fit on 2021-23 development games, minutes and pace held fixed",
+    "unavailable": "none known at the freeze. lebron-2026 is not in the M11 cache and is not scored. If a comparator fails to load at scoring, the run stops and the failure is recorded in the report"
+  },
+  "decision_rule": "improves only if the game-clustered 95% bootstrap interval of the paired possession-MSE difference lies entirely below 0",
+  "early_days": 14,
+  "harness": "bil.evaluation (M11, #347) at the code hashes above",
+  "harness_commit_note": "the commit that contains this record and those code hashes; `score` writes it as git_commit in native.json",
+  "head_to_head": {
+    "bpm2_vs_lebron": [
+      "bpm_bpm2",
+      "lebron"
+    ],
+    "bpm2_vs_lebron_same_day": [
+      "bpm_bpm2",
+      "lebron_native"
+    ]
+  },
+  "inputs_sha256": {
+    "bpm_methodology": "1244de62b6ee29176f8d829d8b434304a89373d5a4345c7d34b02594b732dbf9",
+    "bpm_rating_manifest": "3048d4626d267f17f882a71f17e88efa63afb94a75d207050807bc4ac1730036",
+    "bpm_rating_outputs_verified": "92",
+    "bpm_rating_summary": "6f90c6387342a78b2382a5aa08a4b4aed7707d057420a4e310b6dc06b2a8f51a",
+    "lebron_freeze": "cae322cbcaefa37a67f3bfaa995d1b1cb85be4af5205d8a4ccc66570397c0cc3",
+    "m11_context_freeze": "de1fd9afedadb5ee05df04e8a9d194d3f70558f856913d48c675626625e8226a",
+    "m11_protocol": "c7cd1cd506babde4a82fe0b2cc016e54799f4db3b9295edd2d68d09c4401a78c",
+    "m11_rating_cache": "22110c19ddce0ef904a3eb5bcdfc15c5959287feef83e091f7da2a3083d5b296",
+    "m11_replay": "bdff5692e4a7131c72b9aa06d2ef7381e80ed6b26d5d3ded543882a4f5113420",
+    "pipm_freeze": "0b15f438f5f205740eb9529201edef06055a4e5bd43622001e7fa2ab65c9825c",
+    "pipm_rating_manifest": "6f4cbe516dbe76b882af3865674dbd925b1bd5d79649e0ae154d8e5204492936",
+    "pipm_rating_outputs_verified": "39"
+  },
+  "interpretation_choices": [
+    "ablation names: team_off=T-off, team_raw=T-raw, lead_off, team_pad=T-pad, position_role_fixed_3=pos3, pts_season, pts_off, carry_none; all against bpm2",
+    "head-to-heads against lebron and lebron_native are secondary additions to spec section 7, with the same decision rule",
+    "the opening day is the first as-of cutoff of the season in the BPM build",
+    "stability uses the as-of clock's final cutoff against the descriptive clock"
+  ],
+  "issue": 338,
+  "known_deviations": [
+    "shared game views load canonical exports, whose cold prior is 0 rather than the replacement split; the native possession view uses (-1.7, -0.3)",
+    "t_off as-of values mix scales for low-minute players (bpm-rating.md item 12)"
+  ],
+  "labels": {
+    "development_2021_23": "S8's coefficients were fit on 1996-97 to 2015-16 RAPM and pts-fit B on 2003-04 to 2015-16 team logs, overlapping the pre-2023 development folds; zero overlap with 2023-26",
+    "outer_gold_2023_25": "previously inspected",
+    "silver_2025_26": "development-exposed"
+  },
+  "metrics": {
+    "clock_stability": "Pearson r of total BPM between seasons N and N+1, players with at least 500 MP in both, descriptive clock vs the final as-of cutoff; arms bpm2 and t_off",
+    "drift": "minute-weighted league mean of raw BPM by season, reported from the build summary (bpm-rating-v3.json), not rescored",
+    "primary": "regular-season possession MSE against unadjusted actual points, overall and for days 0-14 and after day 14, paired differences with game-clustered 95% bootstrap intervals",
+    "secondary": "team-game margin RMSE and win log loss with game- and week-clustered intervals, calibration, year-to-year stability of descriptive BPM and next-season independent RAPM prediction (#28 labels), from the M11 shared scorer"
+  },
+  "predictor": {
+    "cold_prior": [
+      -1.7,
+      -0.3
+    ],
+    "context": "none in the native view; the M11 shared-context views come from bil.evaluation.m11_run.run",
+    "level": "M11 cache head 'lebron' (LEBRON v2 classic_A, recent:30 level, fit the day before the date as in M11; ADR-0053), reused without reselection",
+    "possession": "level + sum offense OBPM - sum defense DBPM, per 100 possessions",
+    "ratings": "as-of OBPM and DBPM at the latest cutoff on or before the date (games strictly before that cutoff). Carry rows are rows of the as-of files. A scored date with no cutoff on or before it raises; a player without a row gets the replacement split"
+  },
+  "primary": [
+    "bpm2"
+  ],
+  "primary_result": "native view, outer_gold_2023_25, all regular-season possessions; days_0_14 is the preregistered early-season result. after_day_14, by_season, silver_2025_26 and every shared M11 view are secondary",
+  "pts_fit_b": 1.0727218262631566,
+  "pts_fit_seasons": [
+    2003,
+    2015
+  ],
+  "rating_arm_definitions": [
+    {
+      "carry": true,
+      "lead": true,
+      "name": "bpm2",
+      "pos3": false,
+      "pts": "fit",
+      "team": "sos"
+    },
+    {
+      "carry": true,
+      "lead": true,
+      "name": "t_off",
+      "pos3": false,
+      "pts": "fit",
+      "team": "off"
+    },
+    {
+      "carry": true,
+      "lead": true,
+      "name": "t_raw",
+      "pos3": false,
+      "pts": "fit",
+      "team": "raw"
+    },
+    {
+      "carry": true,
+      "lead": false,
+      "name": "lead_off",
+      "pos3": false,
+      "pts": "fit",
+      "team": "sos"
+    },
+    {
+      "carry": true,
+      "lead": true,
+      "name": "t_pad",
+      "pos3": false,
+      "pts": "fit",
+      "team": "pad"
+    },
+    {
+      "carry": true,
+      "lead": true,
+      "name": "pos3",
+      "pos3": true,
+      "pts": "fit",
+      "team": "sos"
+    },
+    {
+      "carry": true,
+      "lead": true,
+      "name": "pts_season",
+      "pos3": false,
+      "pts": "season",
+      "team": "sos"
+    },
+    {
+      "carry": true,
+      "lead": true,
+      "name": "pts_off",
+      "pos3": false,
+      "pts": "off",
+      "team": "sos"
+    },
+    {
+      "carry": false,
+      "lead": true,
+      "name": "carry_none",
+      "pos3": false,
+      "pts": "fit",
+      "team": "sos"
+    }
+  ],
+  "rating_build_directory": "data/processed/bpm-rating-v3",
+  "rating_build_git_commit": "4d73f2fc8a5e4c77303a7c9182d04e58d11240a7",
+  "rating_build_manifest_sha256": "3048d4626d267f17f882a71f17e88efa63afb94a75d207050807bc4ac1730036",
+  "rating_contract": "bpm-rating-issue-337-v3",
+  "scope": "DARKO's exact scored possessions and games (match_possessions and match_games against the archived outer captures)",
+  "selected_parameters": "none: bpm2 uses S8's documented constants, pts-fit B from 2003-04 to 2015-16 team logs, and no fitted or tuned value; every ablation is fixed by spec \u00a77",
+  "spec_amendment": "\u00a73.8 carry targets apply S8's small-sample rule to the prior season. Amended before this freeze, after #337's v1 build output (rating values and sanity summaries) had been seen. No outcome (possession, margin, win) was scored then or before this freeze, in any season",
+  "specification": "docs/research/bpm-methodology.md \u00a77 (carry amended in \u00a73.8 on 2026-12-06)",
+  "stability_arms": [
+    "bpm2",
+    "t_off"
+  ],
+  "structural_comparator": {
+    "model_id": "pipm_classic",
+    "source": "frozen pipm-classic build, snapshots by bil.models.pipm.validation.snapshots (as-of rows at the latest cutoff on or before the date, then its prior-season carry), scored with the same level and cold prior"
+  },
+  "version": "bpm-freeze-v1"
+}
