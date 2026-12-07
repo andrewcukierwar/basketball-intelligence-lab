@@ -1,0 +1,423 @@
+"""xPM stack build driver (#354): fit, forecast, write.
+
+Usage:
+    python -m bil.models.xpm.stack_run <data_root> <out> [--npos box|canonical]
+
+Reads the private #352/#353 builds (``xpm-possessions-v2``, ``xpm-rapm-v2``, ``xpm-prior-v3``,
+``xpm-rolling-v2``), tunes every stack on target games dated before 2023-07-01 and writes
+daily as-of ratings (M11 canonical interchange), team-game forecasts, parameters and a
+manifest to a new output directory. No metric is computed on any outcome dated 2023-07-01 or
+later: the tuning samples are asserted to stop before it, and the forecast tables carry no
+outcomes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import platform
+import time
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+
+import bil.models.xpm.features as features
+import bil.models.xpm.forecast as fc
+import bil.models.xpm.rapm as rapm
+import bil.models.xpm.stack as st
+import bil.models.xpm.stack_data as sd
+from bil.models.lebron.luck import _sha256
+from bil.models.xpm.stack_build import (
+    MARGIN_ARMS,
+    OUTPUT_ARMS,
+    STACK_POSS,
+    STATIC,
+    RateBook,
+    RatingSink,
+    TeamFeatures,
+    code_hashes,
+    config_hash,
+    family_json,
+    fit_overlap,
+    fit_stack_family,
+    forecast_rows,
+    model_id,
+    penalty_features,
+    poss_grams,
+    residuals,
+    season_grams,
+    team_features,
+    total_gram,
+)
+
+FloatArray = NDArray[np.float64]
+IntArray = NDArray[np.int64]
+
+TARGET_SEASONS = tuple(range(st.FIRST_TARGET, st.LAST_TARGET + 1))
+OUTPUT_SEASONS = tuple(range(st.FIRST_OUTPUT, 2026))
+UPSTREAM = (
+    ("xpm-possessions-v2", ("manifest.json",)),
+    ("xpm-rapm-v2", ("manifest.json", "selection.json")),
+    ("xpm-prior-v3", ("manifest.json", "parents.json", "prior_ahead.parquet")),
+    ("xpm-rolling-v2", ("manifest.json", "box_rolling.parquet")),
+)
+
+
+@dataclass
+class ArmState:
+    """Everything one arm's stack needs: dated snapshots, features and Grams."""
+
+    tables: sd.ArmTables
+    ahead: dict[int, fc.Snapshot] = field(default_factory=dict)
+    inseason: dict[tuple[int, int], fc.Snapshot] = field(default_factory=dict)
+    feats_ahead: TeamFeatures | None = None
+    feats_ins: TeamFeatures | None = None
+    grams_ahead: dict[int, st.Gram] = field(default_factory=dict)
+    grams_ins: dict[int, st.Gram] = field(default_factory=dict)
+
+
+def build_arm(
+    tables: sd.ArmTables,
+    games: sd.Games,
+    proj: sd.Projections,
+    omega: Any,
+    cutoffs: Mapping[int, IntArray],
+    seasons: Sequence[int],
+) -> ArmState:
+    state = ArmState(tables)
+    for s in seasons:
+        snap = sd.ahead_snapshot(tables, s, omega)
+        if snap is not None:
+            state.ahead[s] = snap
+        if len(cutoffs.get(s, ())) > 1:
+            for c in cutoffs[s]:
+                one = sd.inseason_snapshot(tables, s, int(c), omega)
+                if one is not None:
+                    state.inseason[s, int(c)] = one
+    in_season = {s for s in seasons if len(cutoffs.get(s, ())) > 1}
+    in_mask = np.isin(games.season, sorted(in_season))
+    all_mask = np.isin(games.season, list(seasons))
+
+    def ahead_for(season: int, day: int) -> fc.Snapshot | None:
+        return state.ahead.get(season)
+
+    def ins_for(season: int, day: int) -> fc.Snapshot | None:
+        c = sd.rating_cutoff(cutoffs[season], day)
+        return state.inseason.get((season, c)) if c is not None else None
+
+    state.feats_ahead = team_features(games, proj, ahead_for, 2, all_mask)
+    state.feats_ins = team_features(games, proj, ins_for, 4, in_mask)
+    state.grams_ahead = season_grams(games, state.feats_ahead, TARGET_SEASONS)
+    state.grams_ins = season_grams(games, state.feats_ins, TARGET_SEASONS)
+    return state
+
+
+def canonical_ratio(games: sd.Games, canonical: Mapping[str, float], season: int) -> float:
+    m = np.flatnonzero(games.season == season)
+    vals = [
+        canonical[g] / b
+        for g, b in zip(games.game[m], games.npos_box[m], strict=True)
+        if g in canonical
+    ]
+    return float(np.mean(vals)) if vals else float("nan")
+
+
+def with_game_layer(
+    parents: Mapping[int, st.StackFit], margin_grams: Mapping[int, st.Gram]
+) -> dict[int, st.StackFit]:
+    """stack-poss parents with (h, b-hat) least-squares fitted on the pre-2023 margin sample
+    with the possession-tuned weights held fixed (spec §3.6)."""
+    out: dict[int, st.StackFit] = {}
+    for t, p in parents.items():
+        if not any(s <= t for s in margin_grams):
+            continue
+        free = st.free_given_weights(total_gram(margin_grams, t), 2, p.weights)
+        out[t] = st.StackFit(free, p.weights, p.n, p.mse, p.ridge, p.seasons)
+    return out
+
+
+def inner_fold_report(
+    xs: ArmState,
+    fam_xpm: Mapping[str, Any],
+    pfam: Mapping[str, Any],
+    pgrams: Mapping[str, Mapping[int, st.Gram]],
+    poss_game_parents: Mapping[str, Mapping[int, st.StackFit]],
+) -> dict[str, Any]:
+    """Pre-2023 inner folds: the parent dated t-1 scored on target season t, both objectives on
+    both metrics (margin MSE; possession MSE, per-100 squared), plus each objective's weight
+    stability. Every target season is before 2023-07-01."""
+    out: dict[str, Any] = {}
+    for kind, margin_grams in (("ahead", xs.grams_ahead), ("ins", xs.grams_ins)):
+        mfam, pf, grams = fam_xpm[kind], pfam[kind], pgrams[kind]
+        rows: dict[str, Any] = {}
+        for t in st.INNER_FOLDS:
+            if t not in margin_grams or (t - 1) not in mfam["plain"] or (t - 1) not in pf["plain"]:
+                continue
+            w_m = mfam["plain"][t - 1].weights
+            row: dict[str, Any] = {
+                "margin_mse_margin_tuned": margin_grams[t].mse(mfam["plain"][t - 1].beta),
+                "margin_mse_poss_tuned": margin_grams[t].mse(poss_game_parents[kind][t - 1].beta),
+            }
+            if mfam["ridge"] is not None and (t - 1) in mfam["ridge"]:
+                row["margin_mse_margin_ridge"] = margin_grams[t].mse(mfam["ridge"][t - 1].beta)
+            if t in grams and any(s <= t - 1 for s in grams):
+                level_m = st.free_given_weights(total_gram(grams, t - 1), 1, w_m)
+                row["poss_mse_poss_tuned"] = grams[t].mse(pf["plain"][t - 1].beta)
+                row["poss_mse_margin_tuned"] = grams[t].mse(np.concatenate([level_m, w_m]))
+            rows[str(t)] = row
+        out[kind] = {
+            "folds": rows,
+            "margin_stability": mfam.get("stability"),
+            "poss_stability": pf.get("stability"),
+        }
+    return out
+
+
+def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict[str, Any]:
+    if out.exists():
+        raise FileExistsError(f"{out} exists; each build uses a new output directory")
+    if npos not in ("box", "canonical"):
+        raise ValueError("npos must be 'box' or 'canonical'")
+    started = time.perf_counter()
+    staging = out.with_name(out.name + ".partial")
+    staging.mkdir(parents=True)
+    processed = data_root / "processed"
+    poss_dir, rapm_dir = processed / "xpm-possessions-v2", processed / "xpm-rapm-v2"
+    prior_dir, rolling_dir = processed / "xpm-prior-v3", processed / "xpm-rolling-v2"
+    digests: dict[str, str] = {}
+    canonical = sd.canonical_possession_counts(poss_dir, digests)
+    games = sd.load_games(data_root, digests, canonical if npos == "canonical" else None)
+    pace_check = float(games.npos_box[np.isin(games.season, (2021, 2022))].mean())
+    if abs(pace_check - fc.FROZEN_PACE) > 1e-6:
+        raise ValueError(f"frozen #39 pace mismatch: {pace_check} vs {fc.FROZEN_PACE}")
+    ratio = {str(s): canonical_ratio(games, canonical, s) for s in (2006, 2012, 2022)}
+    log(f"games {len(games)}; canonical/box possession ratio {ratio}")
+    box = features.load_box(data_root, digests)
+    rows = rapm.load_rows(data_root, poss_dir, digests=digests)
+    log(f"box {len(box)} rows, possessions {len(rows)} rows")
+    proj = sd.Projections(sd.build_box_index(box))
+    counts = sd.PossessionCounts(rows)
+    omega_cache: dict[tuple[int, int], FloatArray] = {}
+
+    def omega(ids: IntArray, season: int, cutoff: int) -> FloatArray:
+        key = (season, cutoff)
+        if key not in omega_cache:
+            omega_cache[key] = counts.before(season, cutoff)
+        at = np.minimum(np.searchsorted(counts.pids, ids), len(counts.pids) - 1)
+        present = counts.pids[at] == ids
+        cur = np.where(present[:, None], omega_cache[key][at], 0.0)
+        prev = np.where(present[:, None], counts.whole(season - 1)[at], 0.0)
+        return fc.centering_weights(cur, prev)
+
+    openers = {int(s): int(games.day[games.season == s].min()) for s in np.unique(games.season)}
+    last_regular = {
+        int(s): int(games.day[games.season == s].max()) for s in np.unique(games.season)
+    }
+    cache: dict[str, Any] = {}
+    states: dict[str, ArmState] = {}
+    cutoffs: dict[int, IntArray] = {}
+    seasons = tuple(range(st.FIRST_TARGET, 2026))
+    for arm in MARGIN_ARMS:
+        tables = sd.load_arm_tables(rapm_dir, rolling_dir, prior_dir, *sd.SOURCES[arm], cache)
+        if not cutoffs:
+            cutoffs = {s: t.cutoffs for s, t in tables.roll.items()}
+        states[arm] = build_arm(tables, games, proj, omega, cutoffs, seasons)
+        log(f"arm {arm}: {len(states[arm].inseason)} in-season snapshots, grams built")
+    in_seasons = sorted(s for s in seasons if len(cutoffs.get(s, ())) > 1)
+    log("penalty features")
+    pen = penalty_features(games, proj, RateBook(box))
+
+    xs = states["xpm"]
+    pg_ahead = poss_grams(
+        rows, counts.key, TARGET_SEASONS, xs.ahead, xs.inseason, cutoffs, "ahead", 2
+    )
+    pg_ins = poss_grams(rows, counts.key, TARGET_SEASONS, xs.ahead, xs.inseason, cutoffs, "ins", 4)
+    log(f"stack-poss grams: ahead {sorted(pg_ahead)}, in-season {sorted(pg_ins)}")
+
+    # The primary in-season stack's stability verdict decides the remedy for every arm alike.
+    primary = fit_stack_family(xs.grams_ins, 2, openers, flagged=False)
+    flagged = bool(primary.get("stability", {}).get("unstable", False))
+    log(f"primary in-season stack unstable: {flagged}")
+    fam: dict[str, dict[str, dict[str, Any]]] = {
+        arm: {
+            "ahead": fit_stack_family(states[arm].grams_ahead, 2, openers, flagged=False),
+            "ins": fit_stack_family(states[arm].grams_ins, 2, openers, flagged=flagged),
+        }
+        for arm in MARGIN_ARMS
+    }
+    pfam = {
+        "ahead": fit_stack_family(pg_ahead, 1, openers, flagged=False),
+        "ins": fit_stack_family(pg_ins, 1, openers, flagged=flagged),
+    }
+    game_parents: dict[str, dict[str, Mapping[int, st.StackFit]]] = {
+        arm: {k: fam[arm][k]["used"] for k in ("ahead", "ins")} for arm in MARGIN_ARMS
+    }
+    game_parents[STATIC] = {"ahead": fam["xpm"]["ahead"]["used"], "ins": {}}
+    game_parents[STACK_POSS] = {
+        "ahead": with_game_layer(pfam["ahead"]["used"], xs.grams_ahead),
+        "ins": with_game_layer(pfam["ins"]["used"], xs.grams_ins),
+    }
+    state_of = {a: states[a] for a in MARGIN_ARMS}
+    state_of[STATIC] = xs
+    state_of[STACK_POSS] = xs
+
+    base = (games.season >= st.FIRST_OUTPUT) & (games.season <= st.LAST_TARGET)
+    ins_games = base & np.isin(games.season, in_seasons)
+    gammas: dict[str, tuple[float, float, int, float, float]] = {}
+    for arm in OUTPUT_ARMS:
+        if arm == STATIC:
+            feats, parents, mask = xs.feats_ahead, game_parents[arm]["ahead"], base
+        else:
+            feats, parents, mask = state_of[arm].feats_ins, game_parents[arm]["ins"], ins_games
+        assert feats is not None
+        idx, res, _ = residuals(games, feats, parents, mask)
+        g, gc, g_ols, gc_ols = fit_overlap(games, pen, idx, res)
+        gammas[arm] = (g, gc, len(idx), g_ols, gc_ols)
+        log(
+            f"gamma {arm}: load {g:.5f} (ols {g_ols:.5f}) cos {gc:.5f} (ols {gc_ols:.5f}) on {len(idx)} games"
+        )
+
+    table: dict[str, list[Any]] = defaultdict(list)
+    out_mask = np.isin(games.season, OUTPUT_SEASONS)
+    ins_out = out_mask & np.isin(games.season, in_seasons)
+    for arm in OUTPUT_ARMS:
+        state = state_of[arm]
+        g, gc = gammas[arm][:2]
+        assert state.feats_ahead is not None and state.feats_ins is not None
+        if arm == STATIC:
+            forecast_rows(
+                arm, games, state.feats_ahead, pen, game_parents[arm]["ahead"], g, gc,
+                out_mask, "ahead", table,
+            )  # fmt: skip
+            continue
+        forecast_rows(
+            arm, games, state.feats_ins, pen, game_parents[arm]["ins"], g, gc,
+            ins_out, "inseason", table,
+        )  # fmt: skip
+        forecast_rows(
+            arm, games, state.feats_ahead, pen, game_parents[arm]["ahead"], g, gc,
+            out_mask & ~ins_out, "ahead-fallback", table,
+        )  # fmt: skip
+    forecasts = {k: np.asarray(v) for k, v in table.items()}
+    rapm.write_parquet(staging / "team_game_forecasts.parquet", forecasts)
+    log(f"forecast rows {len(forecasts['game_id'])}")
+
+    params: dict[str, Any] = {
+        "contract": st.CONTRACT,
+        "npos_source": npos,
+        "frozen_pace": fc.FROZEN_PACE,
+        "b2b_x2": fc.B2B_X2,
+        "replacement": fc.REPLACEMENT,
+        "dev_end": st.DEV_END.isoformat(),
+        "stability_flagged": flagged,
+        "canonical_over_box_possessions": ratio,
+        "neutral_or_malformed_games_skipped": games.neutral_skipped,
+        "arms": {},
+    }
+    arm_params: dict[str, Any] = params["arms"]
+    for arm in OUTPUT_ARMS:
+        g, gc, n_gamma, g_ols, gc_ols = gammas[arm]
+        entry: dict[str, Any] = {
+            "gamma_load": g,
+            "gamma_cos": gc,
+            "gamma_load_unconstrained": g_ols,
+            "gamma_cos_unconstrained": gc_ols,
+            "gamma_games": n_gamma,
+        }
+        if arm in MARGIN_ARMS:
+            entry["ahead"] = family_json(fam[arm]["ahead"], st.AHEAD_COMPONENTS)
+            entry["inseason"] = family_json(fam[arm]["ins"], st.INSEASON_COMPONENTS)
+        elif arm == STATIC:
+            entry["ahead"] = "xpm season-ahead parents, no refit"
+        else:
+            entry["ahead"] = family_json(pfam["ahead"], st.AHEAD_COMPONENTS)
+            entry["inseason"] = family_json(pfam["ins"], st.INSEASON_COMPONENTS)
+            entry["game_layer"] = {
+                kind: {
+                    str(t): {"h": float(p.free[0]), "b_hat": float(p.free[1])}
+                    for t, p in sorted(game_parents[arm][kind].items())
+                }
+                for kind in ("ahead", "ins")
+            }
+        arm_params[arm] = entry
+    params["inner_folds"] = inner_fold_report(
+        xs,
+        fam["xpm"],
+        pfam,
+        {"ahead": pg_ahead, "ins": pg_ins},
+        game_parents[STACK_POSS],
+    )
+    hashes = {arm: config_hash(arm_params[arm]) for arm in OUTPUT_ARMS}
+    params["config_hash"] = hashes
+
+    rating_rows: dict[str, int] = {}
+    for arm in OUTPUT_ARMS:
+        state = state_of[arm]
+        sink = RatingSink()
+        for s in OUTPUT_SEASONS:
+            t = st.parent_key(s)
+            sched = cutoffs.get(s)
+            if sched is None or len(sched) < 2:
+                sched = sd.weekly_schedule(openers[s], last_regular[s])
+            if arm != STATIC and s in in_seasons:
+                vec = game_parents[arm]["ins"][t].weights
+                for c in sched:
+                    snap = state.inseason.get((s, int(c)))
+                    if snap is not None:
+                        sink.add(s, int(c), snap, vec)
+            else:
+                snap_a = state.ahead.get(s)
+                if snap_a is None:
+                    continue
+                vec = game_parents[arm]["ahead"][t].weights
+                for c in sched:
+                    sink.add(s, int(c), snap_a, vec)
+        rating_rows[arm] = sink.write(
+            staging / f"ratings_{arm}.parquet", model_id(arm), hashes[arm]
+        )
+        log(f"ratings {arm}: {rating_rows[arm]} rows")
+
+    (staging / "parameters.json").write_text(
+        json.dumps(params, indent=2, sort_keys=True, default=str) + "\n"
+    )
+    outputs = {p.name: _sha256(p) for p in sorted(staging.glob("*.parquet"))}
+    upstream = {f"{d}/{f}": _sha256(processed / d / f) for d, files in UPSTREAM for f in files}
+    manifest = {
+        "contract": st.CONTRACT,
+        "git_commit": rapm._git_commit(),
+        "code_sha256": code_hashes(),
+        "config": {
+            "npos_source": npos,
+            "output_seasons": [OUTPUT_SEASONS[0], OUTPUT_SEASONS[-1]],
+            "parameters_sha256": _sha256(staging / "parameters.json"),
+        },
+        "upstream_sha256": dict(sorted(upstream.items())),
+        "input_sha256": dict(sorted(digests.items())),
+        "output_sha256": outputs,
+        "rating_rows": rating_rows,
+        "forecast_rows": int(len(forecasts["game_id"])),
+        "python": platform.python_version(),
+        "runtime_seconds": round(time.perf_counter() - started, 1),
+        "peak_rss_bytes": rapm.peak_rss_bytes(),
+    }
+    (staging / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    staging.rename(out)
+    return {"manifest": manifest, "params": params}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("data_root", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--npos", choices=("box", "canonical"), default="box")
+    args = parser.parse_args()
+    run(args.data_root, args.out, args.npos)
+
+
+if __name__ == "__main__":
+    main()
