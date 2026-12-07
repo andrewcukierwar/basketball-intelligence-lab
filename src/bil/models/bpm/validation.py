@@ -21,6 +21,7 @@ show the pipeline executes. It never loads a 2023+ outcome.
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import subprocess
 import time
@@ -91,30 +92,54 @@ HEAD_TO_HEAD = {
 }
 STABILITY_ARMS = ("bpm2", "t_off")
 STABILITY_MP = 500
-CODE = (
-    "src/bil/models/bpm/rating.py",
-    "src/bil/models/bpm/spec.py",
-    "src/bil/models/bpm/validation.py",
-    "src/bil/models/pipm/onoff.py",
-    "src/bil/models/pipm/rating.py",
-    "src/bil/models/pipm/validation.py",
-    "src/bil/evaluation/m11.py",
-    "src/bil/evaluation/m11_inputs.py",
-    "src/bil/evaluation/m11_ratings.py",
-    "src/bil/evaluation/m11_replay.py",
-    "src/bil/evaluation/m11_run.py",
-    "src/bil/models/rapm/baseline.py",
-    "src/bil/models/rapm/multiseason.py",
-    "src/bil/models/team_outcomes.py",
-)
+# The frozen code is the transitive closure of every `bil.*` module these two roots import.
+ROOTS = ("bil.models.bpm.validation", "bil.evaluation.m11_run")
 
 
 def _year(season: int) -> str:
     return f"{season}-{(season + 1) % 100:02d}"
 
 
+def _module_file(name: str) -> Path | None:
+    base = ROOT / "src" / Path(*name.split("."))
+    for candidate in (base.with_suffix(".py"), base / "__init__.py"):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _imports(path: Path) -> set[str]:
+    """Every `bil.*` module named by an import statement anywhere in the file."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.Import):
+            found.update(a.name for a in node.names if a.name.split(".")[0] == "bil")
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            if node.module.split(".")[0] == "bil":
+                found.add(node.module)
+                found.update(f"{node.module}.{a.name}" for a in node.names)
+    return found
+
+
+def import_closure(roots: tuple[str, ...] | None = None) -> list[str]:
+    """Sorted repo-relative paths of every module reachable from `roots`, with parent packages."""
+    seen: set[str] = set()
+    todo = list(roots or ROOTS)
+    while todo:
+        name = todo.pop()
+        file = _module_file(name)
+        if file is None or name in seen:
+            continue  # an attribute imported from a module, not a module
+        seen.add(name)
+        todo.extend(_imports(file))
+        if "." in name:
+            todo.append(name.rsplit(".", 1)[0])  # the parent package's __init__
+    files = [_module_file(n) for n in seen]
+    return sorted(str(f.relative_to(ROOT)) for f in files if f is not None)
+
+
 def code_hashes() -> dict[str, str]:
-    return {path: sha256_file(ROOT / path) for path in CODE}
+    return {path: sha256_file(ROOT / path) for path in import_closure()}
 
 
 def _manifest(build: Path) -> Any:
@@ -166,6 +191,10 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
         "before this freeze, in any season",
         "rating_contract": rating.CONTRACT,
         "rating_build_git_commit": manifest["git_commit"],
+        "rating_build_commit_note": "4d73f2f exists only on the claude/issue-337-bpm-build "
+        "branch; its squash merge on main is d5e90dd (#408)",
+        "rating_build_squash_commit": "d5e90dd",
+        "code_closure_roots": list(ROOTS),
         "rating_build_directory": "data/processed/bpm-rating-v3",
         "rating_build_manifest_sha256": sha256_file(build / "manifest.json"),
         "pts_fit_b": manifest["b_fit"],
@@ -207,9 +236,9 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
         "against the archived outer captures)",
         "comparators": {
             "native": [*COMPARATORS, STRUCTURAL],
-            "native_verdicts": "only against pipm_classic (structural pair), lebron (primary, "
-            "lag-1) and lebron_native (same-day, secondary); darko_dpm and ei_daily native "
-            "heads include context, so their native MSE has no verdict",
+            "native_verdicts": "verdicts are issued for the 8 ablations and for the pipm_classic, "
+            "lebron and lebron_native pairs; darko_dpm and ei_daily native heads include "
+            "context, so their native MSE has no verdict",
             "shared": "m11_run REFERENCES (ei_daily, darko_dpm, team_daily, hca) in the "
             "context_matched and context_free possession views and the game views, with the "
             "matched #39 daily margin heads fit on 2021-23 development games, minutes and "
@@ -243,6 +272,9 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
         "known_deviations": [
             "shared game views load canonical exports, whose cold prior is 0 rather than the "
             "replacement split; the native possession view uses (-1.7, -0.3)",
+            "under carry_none, zero-minute prior-season players get Est -4.75 (O -4.0375, D "
+            "-0.7125) while players with no row get the replacement split (-2.0 total, spec "
+            "3.8 and 7); early-season carry_none results must be read with that in mind",
             "t_off as-of values mix scales for low-minute players (bpm-rating.md item 12)",
         ],
         "interpretation_choices": [
@@ -250,7 +282,8 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
             "position_role_fixed_3=pos3, pts_season, pts_off, carry_none; all against bpm2",
             "head-to-heads against lebron and lebron_native are secondary additions to spec "
             "section 7, with the same decision rule",
-            "the opening day is the first as-of cutoff of the season in the BPM build",
+            "the opening day is the first as-of cutoff of the season in the BPM build; `score` "
+            "asserts it equals the PIPM build's opening_days for 2021-2025",
             "stability uses the as-of clock's final cutoff against the descriptive clock",
         ],
         "labels": {
@@ -418,6 +451,14 @@ def opening_days(db: Any, build: Path) -> dict[int, date]:
     return {int(s): d for s, d in rows}
 
 
+def check_opening_days(opening: dict[int, date], pipm_build: Path) -> None:
+    """The BPM build's first cutoff per season must equal PIPM's opening day, 2021-2025."""
+    expected = _manifest(pipm_build)["opening_days"]
+    for season in pipm_validation.SEASONS:
+        if opening[season] != date.fromisoformat(expected[str(season)]):
+            raise ValueError(f"{season}: BPM opening day differs from the PIPM build's")
+
+
 def _clean_tree() -> str:
     if subprocess.check_output(["git", "status", "--porcelain", "--", "src"], cwd=ROOT):
         raise ValueError("Commit the source tree before scoring")
@@ -466,6 +507,7 @@ def score(
     levels = pipm_validation.level_heads(cache)
     with duckdb.connect() as db:
         opening = opening_days(db, build)
+        check_opening_days(opening, pipm_build)
         natives, exports, coverage = export_all(
             db, build, pipm_build, dates, levels, digest, output
         )
@@ -538,6 +580,7 @@ def dry(data: Path, build: Path, pipm_build: Path, cache: Path, output: Path) ->
     levels = pipm_validation.level_heads(cache)
     with duckdb.connect() as db:
         opening = opening_days(db, build)
+        check_opening_days(opening, pipm_build)
         natives, _, coverage = export_all(db, build, pipm_build, dates, levels, "0" * 64, output)
         stable = stability(db, build, (DRY_SEASON,))
     with TemporaryDirectory(prefix="bpm-dry-") as tmp:
@@ -619,8 +662,14 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--exports", type=Path)
+    parser.add_argument("--force", action="store_true", help="overwrite a committed record")
     args = parser.parse_args()
     if args.command == "freeze":
+        tracked = subprocess.run(
+            ["git", "cat-file", "-e", f"HEAD:{FREEZE.relative_to(ROOT)}"], cwd=ROOT
+        ).returncode
+        if tracked == 0 and not args.force:
+            parser.error("A freeze record is already committed; pass --force to overwrite it")
         _write(FREEZE, record(args.build, args.pipm_build, args.cache))
     elif args.command == "score":
         score(args.data, args.build, args.pipm_build, args.cache, args.baseline, args.output)

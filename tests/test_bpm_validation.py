@@ -77,13 +77,31 @@ def test_snapshot_uses_latest_cutoff_on_or_before_the_date(tmp_path: Path) -> No
     assert adapter.snapshot(2024, date(2024, 10, 24)).player_id.tolist() == [1, 2]
 
 
-def test_no_later_cutoff_leaks_into_an_earlier_date(tmp_path: Path) -> None:
+def test_later_cutoff_rows_appear_only_from_their_date(tmp_path: Path) -> None:
     build = _build(tmp_path)
     with duckdb.connect() as db:
-        rows = v.snapshots(db, build, "bpm2", DATES[:3], "a" * 64, tmp_path / "out.parquet")
-    # Dates before 10-25 never see player 3, whose first row has cutoff 10-25.
-    assert all(player != 3 for _, _, player, _, _ in rows)
-    assert {day for _, day, *_ in rows} == {d for _, d in DATES[:3]}
+        rows = v.snapshots(db, build, "bpm2", DATES, "a" * 64, tmp_path / "out.parquet")
+    # Player 3's first row has cutoff 10-25 (games strictly before it): he is absent on every
+    # earlier date and present on the 10-25 date itself, and no earlier date sees 10-25's values.
+    first: dict[int, date] = {}
+    for _, day, player, *_ in rows:
+        first[player] = min(first.get(player, day), day)
+    assert first[3] == date(2024, 10, 25)
+    by_day = _by_day(rows)
+    assert all(by_day[d].get(1) != (2.0, 0.5) for _, d in DATES[:3])
+    assert by_day[date(2024, 10, 25)][1] == (2.0, 0.5)
+
+
+def test_opening_days_must_match_the_pipm_build(tmp_path: Path) -> None:
+    days = {s: date(s, 10, 20) for s in pipm_validation.SEASONS}
+    pipm = tmp_path / "pipm"
+    pipm.mkdir()
+    manifest = {"opening_days": {str(s): d.isoformat() for s, d in days.items()}}
+    (pipm / "manifest.json").write_text(json.dumps(manifest))
+    v.check_opening_days({**days, 1999: date(1999, 1, 1)}, pipm)
+    days[2023] = date(2023, 10, 21)
+    with pytest.raises(ValueError, match="2023: BPM opening day differs"):
+        v.check_opening_days(days, pipm)
 
 
 def test_native_predictor_uses_level_and_replacement_cold(tmp_path: Path) -> None:
@@ -198,7 +216,107 @@ def test_committed_freeze_record_matches_the_hashed_code() -> None:
     frozen = json.loads(v.FREEZE.read_text())
     assert frozen["version"] == v.VERSION
     assert frozen["code_sha256"] == v.code_hashes()
-    assert set(frozen["code_sha256"]) == set(v.CODE)
+    assert set(frozen["code_sha256"]) == set(v.import_closure())
+    for module in ("rapm/context_ablation", "evaluation/eligibility", "darko/validation"):
+        assert any(module in path for path in frozen["code_sha256"])
     assert frozen["bootstrap"] == {"resamples": 2000, "seed": 2023}
     assert len(frozen["rating_build_manifest_sha256"]) == 64
     assert set(frozen["ablations"]) == set(v.ABLATIONS)
+
+
+def test_closure_follows_imports_transitively(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = tmp_path / "src" / "bil"
+    (src / "sub").mkdir(parents=True)
+    (src / "__init__.py").write_text("")
+    (src / "sub" / "__init__.py").write_text("")
+    (src / "root.py").write_text("from bil.sub import leaf\n")
+    (src / "sub" / "leaf.py").write_text("def f():\n    from bil import deep\n")
+    (src / "deep.py").write_text("import json\n")
+    monkeypatch.setattr(v, "ROOT", tmp_path)
+    assert v.import_closure(("bil.root",)) == [
+        "src/bil/__init__.py",
+        "src/bil/deep.py",
+        "src/bil/root.py",
+        "src/bil/sub/__init__.py",
+        "src/bil/sub/leaf.py",
+    ]
+
+
+def test_check_freeze_recomputes_the_real_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bil.models.bpm import rating
+
+    root = tmp_path / "repo"
+    research = root / "docs" / "research"
+    research.mkdir(parents=True)
+    (root / "src" / "bil").mkdir(parents=True)
+    code = root / "src" / "bil" / "fake.py"
+    code.write_text("X = 1\n")
+    for name in (
+        "pipm-freeze-v1.json",
+        "m11-context-freeze.json",
+        "m11-benchmark-protocol.md",
+        "lebron-freeze-v2.json",
+        "bpm-methodology.md",
+        "bpm-rating-v3.json",
+    ):
+        (research / name).write_text(name)
+    builds = {}
+    for label in ("bpm", "pipm"):
+        build = tmp_path / label
+        build.mkdir()
+        (build / "a.parquet").write_text(label)
+        manifest = {
+            "contract": rating.CONTRACT,
+            "code_sha256": {},
+            "git_commit": "c" * 40,
+            "b_fit": 1.0,
+            "b_fit_seasons": [2003, 2015],
+            "arms": [],
+            "outputs": {"a.parquet": v.sha256_file(build / "a.parquet")},
+        }
+        (build / "manifest.json").write_text(json.dumps(manifest))
+        builds[label] = build
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    (cache / "rating-cache.json").write_text("{}")
+    (cache / "replay.duckdb").write_text("db")
+    monkeypatch.setattr(v, "ROOT", root)
+    monkeypatch.setattr(v, "RESEARCH", research)
+    monkeypatch.setattr(v, "FREEZE", research / "bpm-freeze-v1.json")
+    monkeypatch.setattr(v, "ROOTS", ("bil.fake",))
+    args = (builds["bpm"], builds["pipm"], cache)
+    v.FREEZE.write_text(json.dumps(v.record(*args)))
+
+    def git(*a: str) -> None:
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+            cwd=root,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    git("add", ".")
+    git("commit", "-qm", "freeze")
+    assert len(v.check_freeze(*args)) == 64
+    # A changed code file refuses.
+    code.write_text("X = 2\n")
+    with pytest.raises(ValueError, match="code_sha256"):
+        v.check_freeze(*args)
+    code.write_text("X = 1\n")
+    # A new module in the import closure refuses.
+    code.write_text("import bil.extra\nX = 1\n")
+    (root / "src" / "bil" / "extra.py").write_text("")
+    with pytest.raises(ValueError, match="code_sha256"):
+        v.check_freeze(*args)
+    code.write_text("X = 1\n")
+    # A changed build manifest refuses.
+    manifest = json.loads((builds["bpm"] / "manifest.json").read_text())
+    manifest["b_fit"] = 2.0
+    (builds["bpm"] / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="differs from the freeze record"):
+        v.check_freeze(*args)

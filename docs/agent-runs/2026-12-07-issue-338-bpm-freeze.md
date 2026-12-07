@@ -46,3 +46,11 @@ No independent review has run yet.
 ## Next actions
 
 Independent review of the freeze, merge to main, then stage 2: `score`, `shared`, `docs/research/bpm-validation.md` and the gaps report.
+
+## Review round 1 fixes
+
+- The record now hashes the full `bil.*` import closure of `bpm.validation` and `evaluation.m11_run` (computed with `ast`, 53 modules), and `check_freeze` recomputes it.
+- `score` and `dry` assert the BPM build's opening days equal PIPM's `opening_days` for 2021-2025.
+- Recorded: the `carry_none` cold values, build commit 4d73f2f (branch only) and its squash d5e90dd, and the corrected `native_verdicts` wording.
+- `freeze` refuses to overwrite a committed record without `--force`.
+- Tests: an unmocked `check_freeze` against a synthetic build, closure and opening-day tests, and a non-circular leakage test.
