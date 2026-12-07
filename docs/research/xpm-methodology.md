@@ -75,7 +75,7 @@ X1 lists "Five steps": lineups, luck out, game state in, box score and aging, tu
 
 **Model (Inferred form, Original details).** For cutoff *d*, minimize
 
-Σ_p w_p (y_p − a − C_p g − X_p b)² + λ_O |b_O|² + λ_D |b_D|²
+Σ_p w_p (y_p − a_{s(p),m(p),r(p)} − C_p g − X_p b)² + λ_O |b_O|² + λ_D |b_D|²
 
 over possessions before *d* aged at most 1,825 days.
 - y_p is the luck-adjusted target (§3.2), times 100.
@@ -97,6 +97,7 @@ over possessions before *d* aged at most 1,825 days.
 
 - **Why a state flag for fouling (Original).** Intentional fouls are identified by the trailing defense's behavior during the possession. Flagging the foul event itself would condition on the possession's outcome, which #352 forbids. The flag marks the pre-possession states in which the trailing team typically fouls. The 0–2 s bucket finding in [rapm-context-ablations-2022-23](rapm-context-ablations-2022-23.md) is consistent with large point rates in these states.
 - **Per-season-month intercept (Original, amended).** The ridge fit includes one unpenalized intercept per season and calendar month (per side if the fit separates offense and defense). This absorbs month-level drift in the luck-adjusted target (#352: 2021-22 at w25 runs from +1.40 in October to −2.62 per 100 in April, season mean about −0.9). Within-month drift is not absorbed and could load onto players whose minutes cluster in time. #355's `w2-0` ablation, the arm with the least drift, tests whether this matters. Amended 2026-12-07 before any #355 freeze; no 2023+ outcome inspected.
+- **Intercept notation and forecast rule (Original, #353).** a_{s,m,r} is the intercept of the cell (season s, calendar month m, regular or playoff r). The fit does not separate sides, so there is one intercept per cell, not one per side. Playoff rows train the fit (§3.1) and have their own month cells. In the solver the chronologically last cell is the reference and the others are unpenalized dummy columns. Scoring a possession whose cell has no fitted intercept (a cutoff inside a month with no earlier rows) uses the latest fitted regular cell at or before it in the same season, else the previous season's last fitted regular cell. A playoff possession uses the latest fitted playoff cell of its season, else its season's last fitted regular cell. The rule was fixed before any outcome was scored.
 - **Controls, not weights (Inferred).** X1 says "controls," so each enters as a covariate in the joint fit. No row is dropped or down-weighted in the primary.
 - **Baseline context (ablation `ctx-base`).** #223's `home_score_time` family only: no late margin, garbage or foul columns.
 - **Sub-form alternatives (Original, at most one per unknown):**
@@ -146,6 +147,8 @@ over possessions before *d* aged at most 1,825 days.
   - log1p(pick) / 4 and an undrafted flag, as in `design`;
   - experience = log1p(min(15, seasons since the first NBA season)). The first season is the earliest of the first box-log appearance (2003–04 onward) and the bios' `earlier_bio_season`. Otherwise it is the draft year + 1 (Original);
   - an attribute-missing flag. Missing attributes are imputed with the training mean of first-season players (Original).
+  - **Draft source and experience fallback (Original, #353, #413).** The season-level bios file is not used. Draft slot comes from the pinned SportsDataverse draft history (`bil.data.draft_history`, `build_crosswalk_from_draft_history`, 1996 to 2025 drafts), joined by NBA player ID. A record is read only when its `known_as_of` (`draft_known_as_of`) is on or before the player's debut date. Pre-1996 veterans stay "missing" and are never labeled undrafted. The first season is the earliest of the first box-log season and the season implied by the dated rosters' `exp` field (roster season minus `exp`, 0 for `R`), read only from roster files of the debut season or earlier. Height and birth date are static attributes from those rosters and the #217 ledger.
+  - **Season-ahead rows are dated.** A player's season-ahead `P` is dated `max(opener, known_as_of)`, so a rookie's row is dated at his debut. #354's season-ahead consumer must read only rows with `as_of_day ≤ d` (`features.prior_as_of`), and `prior_ahead.parquet` carries an `after_opener` flag.
   - #307's crosswalk was built for 2018–25 careers. #353 extends it to every 2003–26 player with the same bios pin and rules, and reports coverage by season.
 - **Two dated ridge mappings per side (Original).** Each uses inputs = the 20 standardized padded rates + demographics + a no-minutes flag. Targets are #28's `issue-28-v1` independent RAPM labels, keyed by (origin, target season, player). Fits are weighted by label possessions, with players having ≥ 250 possessions per side (#30, LEBRON).
   - `prior-ahead`: inputs from season *s*−1 (demographics at the target date), target season *s*. This is the season-ahead starting estimate P. Its age terms carry the aging path.
