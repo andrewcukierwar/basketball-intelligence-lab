@@ -1,7 +1,7 @@
 # Agent run: xPM methodology specification and ADR-0056 (#351)
 
 - **Date:** 2026-12-07
-- **Status:** Awaiting review (one independent review round addressed)
+- **Status:** Reviewed. Independent re-review of `643c245` found no blockers.
 - **Related issues:** #351 (parent #350; unblocks #352–#355)
 - **Branch / commit / PR:** `claude/issue-351-xpm-spec`, from `origin/main` `d5e90dd`; first commit `560d7cf`, review fixes in the following commit. Not pushed and no PR.
 
@@ -44,7 +44,7 @@ Write the source-linked xPM specification, unknowns register, architectural exit
 | --- | --- |
 | `uv run pytest -q -k "doc or link or decision"` | Pass (7 passed, 1 skipped), after the review fixes |
 | `uv run ruff format --check .` | Pass |
-| Independent review of `560d7cf` | Ran (requested by the lead); B1 and nonblocking items addressed in the follow-up commit. Re-review not yet run |
+| Independent review of `560d7cf` | Ran (requested by the lead); B1 and nonblocking items addressed in the follow-up commit. Focused re-review of `643c245`: no blockers left |
 
 ## Blockers and remaining risks
 
@@ -54,6 +54,6 @@ Write the source-linked xPM specification, unknowns register, architectural exit
 
 ## Next actions
 
-- Focused re-review of the fix commit.
+- #352 (luck-adjusted targets) and the box and demographic half of #353 can start.
 - Push and open a PR when authorized.
 - Then #352 (luck targets and controls) and the box and demographic half of #353 can start.
