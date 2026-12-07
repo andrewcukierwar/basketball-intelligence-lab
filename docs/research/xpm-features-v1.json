@@ -1,0 +1,341 @@
+{
+ "compute_fallback_used": false,
+ "contract": "xpm-features-issue-353-v1",
+ "not_built": [
+  "gt-weight RAPM arm",
+  "foul-wide RAPM arm",
+  "draft slot (bios file absent)"
+ ],
+ "prior": {
+  "alpha": {
+   "ahead/def": 1.0,
+   "ahead/off": 1.0,
+   "now/def": 1.0,
+   "now/off": 1.0
+  },
+  "alpha_search_rmse": {
+   "ahead/def": {
+    "0.1": 1.0429,
+    "1": 1.04261,
+    "10": 1.04306,
+    "100": 1.04425,
+    "1000": 1.05327
+   },
+   "ahead/off": {
+    "0.1": 1.39129,
+    "1": 1.39034,
+    "10": 1.39092,
+    "100": 1.40143,
+    "1000": 1.43727
+   },
+   "now/def": {
+    "0.1": 1.01786,
+    "1": 1.01773,
+    "10": 1.01802,
+    "100": 1.01827,
+    "1000": 1.03384
+   },
+   "now/off": {
+    "0.1": 1.25447,
+    "1": 1.25399,
+    "10": 1.25466,
+    "100": 1.26298,
+    "1000": 1.32381
+   }
+  },
+  "falsification": {
+   "all": {
+    "def": {
+     "box_minus_demo": 0.0218,
+     "box_mse": 1.1012,
+     "ci95": [
+      -0.0011,
+      0.0468
+     ],
+     "demo_mse": 1.0794,
+     "zero_mse": 1.3017
+    },
+    "off": {
+     "box_minus_demo": -0.0161,
+     "box_mse": 2.3228,
+     "ci95": [
+      -0.0468,
+      0.0142
+     ],
+     "demo_mse": 2.3389,
+     "zero_mse": 3.5978
+    },
+    "rows": 3914.0,
+    "total": {
+     "box_minus_demo": 0.0058,
+     "box_mse": 3.7369,
+     "ci95": [
+      -0.037,
+      0.0519
+     ],
+     "demo_mse": 3.7311,
+     "zero_mse": 5.5164
+    }
+   },
+   "low_experience": {
+    "def": {
+     "box_minus_demo": 0.0543,
+     "box_mse": 1.2014,
+     "ci95": [
+      0.0132,
+      0.0955
+     ],
+     "demo_mse": 1.1471,
+     "zero_mse": 1.3286
+    },
+    "off": {
+     "box_minus_demo": -0.0081,
+     "box_mse": 2.3039,
+     "ci95": [
+      -0.0689,
+      0.0519
+     ],
+     "demo_mse": 2.312,
+     "zero_mse": 3.0239
+    },
+    "rows": 1471.0,
+    "total": {
+     "box_minus_demo": 0.0135,
+     "box_mse": 3.8756,
+     "ci95": [
+      -0.0741,
+      0.0983
+     ],
+     "demo_mse": 3.8621,
+     "zero_mse": 5.0489
+    }
+   },
+   "rookie": {
+    "def": {
+     "box_minus_demo": 0.0647,
+     "box_mse": 0.9825,
+     "ci95": [
+      0.0146,
+      0.1216
+     ],
+     "demo_mse": 0.9177,
+     "zero_mse": 1.0926
+    },
+    "off": {
+     "box_minus_demo": -0.1697,
+     "box_mse": 2.6463,
+     "ci95": [
+      -0.3064,
+      -0.0569
+     ],
+     "demo_mse": 2.816,
+     "zero_mse": 3.4461
+    },
+    "rows": 598.0,
+    "total": {
+     "box_minus_demo": 0.0359,
+     "box_mse": 4.0627,
+     "ci95": [
+      -0.121,
+      0.1814
+     ],
+     "demo_mse": 4.0268,
+     "zero_mse": 5.5778
+    }
+   }
+  },
+  "folds": {
+   "2006": {
+    "label_origin": "extended@2007-06-15",
+    "low_experience": 150,
+    "rookies": 62,
+    "rows": 397,
+    "train_origin": "extended@2006-06-21"
+   },
+   "2007": {
+    "label_origin": "extended@2008-06-18",
+    "low_experience": 128,
+    "rookies": 52,
+    "rows": 394,
+    "train_origin": "extended@2007-06-15"
+   },
+   "2015": {
+    "label_origin": "extended@2016-06-20",
+    "low_experience": 140,
+    "rookies": 57,
+    "rows": 425,
+    "train_origin": "extended@2008-06-18"
+   },
+   "2016": {
+    "label_origin": "extended@2017-06-13",
+    "low_experience": 154,
+    "rookies": 73,
+    "rows": 422,
+    "train_origin": "extended@2016-06-20"
+   },
+   "2018": {
+    "label_origin": "extended@2019-06-14",
+    "low_experience": 176,
+    "rookies": 70,
+    "rows": 447,
+    "train_origin": "extended@2017-06-13"
+   },
+   "2019": {
+    "label_origin": "extended@2020-10-12",
+    "low_experience": 180,
+    "rookies": 70,
+    "rows": 436,
+    "train_origin": "extended@2019-06-14"
+   },
+   "2020": {
+    "label_origin": "extended@2021-07-21",
+    "low_experience": 192,
+    "rookies": 68,
+    "rows": 459,
+    "train_origin": "extended@2020-10-12"
+   },
+   "2021": {
+    "label_origin": "extended@2022-06-17",
+    "low_experience": 191,
+    "rookies": 80,
+    "rows": 478,
+    "train_origin": "extended@2021-07-21"
+   },
+   "2022": {
+    "label_origin": "extended@2023-06-13",
+    "low_experience": 160,
+    "rookies": 66,
+    "rows": 456,
+    "train_origin": "extended@2022-06-17"
+   }
+  },
+  "git_commit": "6caf666abb94118e2be83f0d722a460849219f7f",
+  "parent_origin_by_season": {
+   "2006": "extended@2006-06-21",
+   "2007": "extended@2007-06-15",
+   "2008": "extended@2008-06-18",
+   "2009": "extended@2008-06-18",
+   "2010": "extended@2008-06-18",
+   "2011": "extended@2008-06-18",
+   "2012": "extended@2008-06-18",
+   "2013": "extended@2008-06-18",
+   "2014": "extended@2008-06-18",
+   "2015": "extended@2008-06-18",
+   "2016": "extended@2016-06-20",
+   "2017": "extended@2017-06-13",
+   "2018": "extended@2017-06-13",
+   "2019": "extended@2019-06-14",
+   "2020": "extended@2020-10-12",
+   "2021": "extended@2021-07-21",
+   "2022": "extended@2022-06-17",
+   "2023": "extended@2023-06-13",
+   "2024": "extended@2023-06-13",
+   "2025": "extended@2023-06-13"
+  },
+  "peak_rss_gb": 0.72,
+  "runtime_seconds": 1.6
+ },
+ "rapm": {
+  "arms": {
+   "ctx-base": {
+    "cutoffs": 468,
+    "non_converged": 0,
+    "player_rows": 390840,
+    "seconds": 1269.5
+   },
+   "raw": {
+    "cutoffs": 468,
+    "non_converged": 0,
+    "player_rows": 390840,
+    "seconds": 1347.9
+   },
+   "w2-0": {
+    "cutoffs": 468,
+    "non_converged": 0,
+    "player_rows": 390840,
+    "seconds": 1354.0
+   },
+   "w2-50": {
+    "cutoffs": 468,
+    "non_converged": 0,
+    "player_rows": 390840,
+    "seconds": 1379.1
+   },
+   "xpm": {
+    "cutoffs": 468,
+    "non_converged": 0,
+    "player_rows": 390840,
+    "seconds": 1311.8
+   }
+  },
+  "git_commit": "daf1e5830441f74a94792804741af0346840aea1",
+  "peak_rss_gb": 5.91,
+  "per_half_life": {
+   "180": {
+    "configurations": 15,
+    "defense_ridge": 1000.0,
+    "fits": 120,
+    "offense_ridge": 1000.0,
+    "pooled_mse": 14074.404491359024,
+    "seconds": 344.0
+   },
+   "365": {
+    "configurations": 15,
+    "defense_ridge": 1000.0,
+    "fits": 120,
+    "offense_ridge": 1000.0,
+    "pooled_mse": 14073.438715905502,
+    "seconds": 379.1
+   },
+   "730": {
+    "configurations": 14,
+    "defense_ridge": 2000.0,
+    "fits": 112,
+    "offense_ridge": 2000.0,
+    "pooled_mse": 14073.327343835868,
+    "seconds": 331.0
+   },
+   "90": {
+    "configurations": 15,
+    "defense_ridge": 1000.0,
+    "fits": 120,
+    "offense_ridge": 1000.0,
+    "pooled_mse": 14076.583958053658,
+    "seconds": 316.3
+   }
+  },
+  "runtime_seconds": 8036.7,
+  "selected": {
+   "defense_ridge": 2000.0,
+   "half_life_days": 730.0,
+   "offense_ridge": 2000.0
+  }
+ },
+ "rolling": {
+  "git_commit": "6caf666abb94118e2be83f0d722a460849219f7f",
+  "m60": {
+   "ctx-base": {
+    "empty_windows": 30,
+    "rows": 405757
+   },
+   "raw": {
+    "empty_windows": 30,
+    "rows": 405757
+   },
+   "w2-0": {
+    "empty_windows": 30,
+    "rows": 405757
+   },
+   "w2-50": {
+    "empty_windows": 30,
+    "rows": 405757
+   },
+   "xpm": {
+    "empty_windows": 30,
+    "rows": 405757
+   }
+  },
+  "peak_rss_gb": 3.95,
+  "runtime_seconds": 231.4
+ }
+}

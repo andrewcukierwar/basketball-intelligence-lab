@@ -75,7 +75,7 @@ X1 lists "Five steps": lineups, luck out, game state in, box score and aging, tu
 
 **Model (Inferred form, Original details).** For cutoff *d*, minimize
 
-Σ_p w_p (y_p − a − C_p g − X_p b)² + λ_O |b_O|² + λ_D |b_D|²
+Σ_p w_p (y_p − a_{s(p),m(p),r(p)} − C_p g − X_p b)² + λ_O |b_O|² + λ_D |b_D|²
 
 over possessions before *d* aged at most 1,825 days.
 - y_p is the luck-adjusted target (§3.2), times 100.
@@ -97,6 +97,7 @@ over possessions before *d* aged at most 1,825 days.
 
 - **Why a state flag for fouling (Original).** Intentional fouls are identified by the trailing defense's behavior during the possession. Flagging the foul event itself would condition on the possession's outcome, which #352 forbids. The flag marks the pre-possession states in which the trailing team typically fouls. The 0–2 s bucket finding in [rapm-context-ablations-2022-23](rapm-context-ablations-2022-23.md) is consistent with large point rates in these states.
 - **Per-season-month intercept (Original, amended).** The ridge fit includes one unpenalized intercept per season and calendar month (per side if the fit separates offense and defense). This absorbs month-level drift in the luck-adjusted target (#352: 2021-22 at w25 runs from +1.40 in October to −2.62 per 100 in April, season mean about −0.9). Within-month drift is not absorbed and could load onto players whose minutes cluster in time. #355's `w2-0` ablation, the arm with the least drift, tests whether this matters. Amended 2026-12-07 before any #355 freeze; no 2023+ outcome inspected.
+- **Intercept notation and forecast rule (Original, #353).** a_{s,m,r} is the intercept of the cell (season s, calendar month m, regular or playoff r). The fit does not separate sides, so there is one intercept per cell, not one per side. Playoff rows train the fit (§3.1) and have their own month cells. In the solver the chronologically last cell is the reference and the others are unpenalized dummy columns. Scoring a possession whose cell has no fitted intercept (a cutoff inside a month with no earlier rows) uses the latest fitted regular cell at or before it in the same season, else the previous season's last fitted regular cell. A playoff possession uses the latest fitted playoff cell of its season, else its season's last fitted regular cell. The rule was fixed before any outcome was scored.
 - **Controls, not weights (Inferred).** X1 says "controls," so each enters as a covariate in the joint fit. No row is dropped or down-weighted in the primary.
 - **Baseline context (ablation `ctx-base`).** #223's `home_score_time` family only: no late margin, garbage or foul columns.
 - **Sub-form alternatives (Original, at most one per unknown):**
