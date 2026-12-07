@@ -91,3 +91,10 @@ Computed only on 16 seasons with start years ≤ 2022 (all end before 2023-07-01
 - **Residual decomposition** (`drift_decomposition` in the JSON, full weight, per 100). In 2021–22, fg3 is −0.58 and fg2 is −0.59. The 2PA term is the larger driver in most remaining failures (for example 2007–08 −0.40, 2019–20 −0.51 at full weight), and it scales with w₂, so the w25 and w50 arms exceed 0.2 more often than w0. Likely (Inferred, untested): the recentering cannot fix the first weeks (δ = 0 below 500 league attempts, and 2PA attempts reach that count within days, but the shooter-level padding is still thin), and same-season league rates that move late are not seen as of *d*. These are reported, not tuned, per the lead's instruction.
 - **Variance: unchanged and passing.** The ratio to raw is 0.53 to 0.73 at w0, 0.39 to 0.51 at w25 and 0.30 to 0.37 at w50, and no arm fails to reduce it in any season or scope. Team offense split-half reliability still rises with w₂ in most seasons.
 - **Status for #354.** The drift criterion remains unmet in some seasons and arms. The decision to proceed, or to add another Original rule, belongs to the maintainer.
+
+## Decision (lead, 2026-12-07)
+
+- The #352 drift criterion is still met in some seasons after the as-of recentering, mainly through the 2PA term and in 2021-22. The falsification is recorded as triggered and diagnosed, not fixed.
+- Per the specification's exit gate, no further p̂ rules or constants are added. v2 is accepted.
+- The residual drift is a near-uniform season-level shift in the target. #353's RAPM therefore includes an unpenalized per-season intercept (specification §3.3), so level drift does not load onto player ratings.
+- The `w2-0` arm, which has the lowest drift, is already a preregistered #355 ablation that tests whether 2PA luck helps despite the drift.

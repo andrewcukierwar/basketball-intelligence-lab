@@ -1,7 +1,7 @@
 # Agent run: xPM luck-adjusted possession targets and game-state controls
 
 - **Date:** 2026-12-07
-- **Status:** Awaiting review. The #352 drift falsification fails (below).
+- **Status:** Awaiting review. The #352 drift falsification is triggered and diagnosed, not fixed (see Decision).
 - **Related issues:** #352 (parent #350), spec #351
 - **Branch / commit / PR:** `claude/issue-352-xpm-targets`, not pushed, no PR.
 
@@ -40,3 +40,10 @@ Maintainer decision on the p̂ drift (accept, or add an Original as-of recenteri
 ## Update: v2 recentering (lead decision)
 
 Added strictly as-of league recentering of p̂ by shot class (500-attempt minimum, clip [0.001, 0.999], Original), amended in spec §3.2 and ADR-0056. Rebuilt as `xpm-possessions-v2` (358 s, 1.06 GB peak RSS). Drift improved (mean signed −0.11, −0.19, −0.26 per 100 at w0, w25, w50) but still exceeds 0.2 in 3, 8 and 11 of 16 seasons; 2021–22 is worst. Variance results unchanged. No constants tuned. Details in `docs/research/xpm-possessions.md`.
+
+## Decision (lead, 2026-12-07)
+
+- The #352 drift criterion is still met in some seasons after the as-of recentering, mainly through the 2PA term and in 2021-22. The falsification is recorded as triggered and diagnosed, not fixed.
+- Per the specification's exit gate, no further p̂ rules or constants are added. v2 is accepted.
+- The residual drift is a near-uniform season-level shift in the target. #353's RAPM therefore includes an unpenalized per-season intercept (specification §3.3), so level drift does not load onto player ratings.
+- The `w2-0` arm, which has the lowest drift, is already a preregistered #355 ablation that tests whether 2PA luck helps despite the drift.

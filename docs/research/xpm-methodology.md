@@ -96,6 +96,7 @@ over possessions before *d* aged at most 1,825 days.
 | End-of-game fouling | `foul_state`: period ≥ 4, ≤ 60 s left in the period, and the offense leads by 1 to 10 points before the possession | Documented control, Original definition | New in #352 |
 
 - **Why a state flag for fouling (Original).** Intentional fouls are identified by the trailing defense's behavior during the possession. Flagging the foul event itself would condition on the possession's outcome, which #352 forbids. The flag marks the pre-possession states in which the trailing team typically fouls. The 0–2 s bucket finding in [rapm-context-ablations-2022-23](rapm-context-ablations-2022-23.md) is consistent with large point rates in these states.
+- **Per-season intercept (Original, amended).** The ridge fit includes one unpenalized intercept per season (per season and side if the fit separates offense and defense), so season-level drift in the luck-adjusted target (#352: up to about 1 per 100 in 2021-22 at w25) loads on the intercept, not on player coefficients. Amended 2026-12-07 before any #355 freeze; no 2023+ outcome inspected.
 - **Controls, not weights (Inferred).** X1 says "controls," so each enters as a covariate in the joint fit. No row is dropped or down-weighted in the primary.
 - **Baseline context (ablation `ctx-base`).** #223's `home_score_time` family only: no late margin, garbage or foul columns.
 - **Sub-form alternatives (Original, at most one per unknown):**
