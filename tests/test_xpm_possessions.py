@@ -63,7 +63,9 @@ def test_a_possession_with_a_known_shot_mix() -> None:
 # --- Strict as-of p̂ ---------------------------------------------------------------------------
 
 
-def synthetic_rating(attempts: list[tuple[Any, ...]], now: int = 2019) -> duckdb.DuckDBPyConnection:
+def synthetic_rating(
+    attempts: list[tuple[Any, ...]], now: int = 2019, *, recenter: bool = True
+) -> duckdb.DuckDBPyConnection:
     """attempts: (game_id, seq, possession_seq, game_date, shooter, cls, made)."""
     db = duckdb.connect()
     db.execute(
@@ -73,7 +75,7 @@ def synthetic_rating(attempts: list[tuple[Any, ...]], now: int = 2019) -> duckdb
     )
     db.execute(
         "CREATE TABLE mr (game_id VARCHAR, stream_revision INTEGER, possession_seq INTEGER, "
-        "game_date DATE, offense_team_id VARCHAR, defense_team_id VARCHAR)"
+        "game_date DATE, season_type VARCHAR, offense_team_id VARCHAR, defense_team_id VARCHAR)"
     )
     for game, seq, pos, day, shooter, cls, made in attempts:
         value = {"ft": 1, "fg3": 3, "fg2": 2}[cls] * made
@@ -82,7 +84,7 @@ def synthetic_rating(attempts: list[tuple[Any, ...]], now: int = 2019) -> duckdb
             [game, seq, pos, shooter, cls, value, pos if made else None],
         )
         db.execute(
-            "INSERT INTO mr SELECT ?, 0, ?, CAST(? AS DATE), 'A', 'B' "
+            "INSERT INTO mr SELECT ?, 0, ?, CAST(? AS DATE), 'regular', 'A', 'B' "
             "WHERE NOT EXISTS (SELECT 1 FROM mr WHERE game_id = ? AND possession_seq = ?)",
             [game, pos, day, game, pos],
         )
@@ -99,7 +101,7 @@ def synthetic_rating(attempts: list[tuple[Any, ...]], now: int = 2019) -> duckdb
         "fg2m BIGINT, fg2a BIGINT)"
     )
     db.execute(f"INSERT INTO tl VALUES ({now - 1}, 75, 100, 35, 100, 50, 100)")
-    xp.build_rated(db, now)
+    xp.build_rated(db, now, recenter=recenter)
     return db
 
 
@@ -374,3 +376,85 @@ def test_game_state_covariates_and_gt_weight() -> None:
     assert state["foul_state"].tolist() == [False, False, False, False]
     assert state["foul_state_wide"].tolist() == [True, False, False, False]
     assert state["remaining_s"].tolist() == [120.0, 30.0, 690.0, 10.0]
+
+
+# --- League recentering (Original amendment, 2026-12-07) ----------------------------------------
+
+
+def deltas(db: duckdb.DuckDBPyConnection) -> dict[tuple[str, int], float]:
+    return {
+        (g, s): d
+        for g, s, d in db.execute("SELECT game_id, seq, recenter_delta FROM rated").fetchall()
+    }
+
+
+def test_recentering_matches_the_as_of_league_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 3)
+    db = synthetic_rating(ATTEMPTS)
+    raw = dict(
+        ((g, s), p)
+        for g, s, p in db.execute("SELECT game_id, seq, p_hat_raw FROM rated").fetchall()
+    )
+    cur = p_hats(db)
+    d = deltas(db)
+    # g1 (opening date): no prior attempts, so delta is zero and p_hat is unchanged.
+    assert all(d[("g1", s)] == 0 for s in range(1, 6))
+    # g2: three earlier FT attempts league-wide (shooter 7 made 1 of 2, shooter 8 made 1 of 1).
+    gap = 2 / 3 - (raw[("g1", 1)] + raw[("g1", 2)] + raw[("g1", 5)]) / 3
+    assert d[("g2", 1)] == pytest.approx(gap)
+    assert cur[("g2", 1)] == pytest.approx(raw[("g2", 1)] + gap)
+    # 3P and 2P have only one earlier attempt on g2's date, below the threshold.
+    assert d[("g2", 2)] == 0 and d[("g2", 3)] == 0
+    assert d[("g3", 2)] == 0  # two earlier 3PA only
+
+
+def test_recentering_threshold_is_500_by_default() -> None:
+    assert xp.RECENTER_MIN_ATTEMPTS == 500
+    db = synthetic_rating(ATTEMPTS)
+    assert set(deltas(db).values()) == {0.0}
+    assert p_hats(db) == dict(
+        ((g, s), p)
+        for g, s, p in db.execute("SELECT game_id, seq, p_hat_raw FROM rated").fetchall()
+    )
+
+
+def test_recentering_never_looks_ahead(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 2)
+    base = deltas(synthetic_rating(ATTEMPTS))
+    flipped = [
+        (g, s, pos, d, sh, c, 1 - made if d > "2019-11-03" else made)
+        for g, s, pos, d, sh, c, made in ATTEMPTS
+    ]
+    later = deltas(synthetic_rating(flipped))
+    truncated = deltas(synthetic_rating([a for a in ATTEMPTS if a[0] != "g3"]))
+    assert any(v != 0 for v in base.values())
+    for key in (("g1", 1), ("g1", 4), ("g2", 1), ("g2", 2), ("g2", 3)):
+        assert later[key] == base[key]
+    for key, value in truncated.items():
+        assert value == base[key]
+    # A same-date outcome never feeds the delta of its own date.
+    same_day = [
+        (g, s, pos, d, sh, c, 1 - made if g == "g2" else made)
+        for g, s, pos, d, sh, c, made in ATTEMPTS
+    ]
+    changed = deltas(synthetic_rating(same_day))
+    assert all(changed[("g2", s)] == base[("g2", s)] for s in (1, 2, 3))
+
+
+def test_recentered_p_hat_is_clipped(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 3)
+    monkeypatch.setattr(xp, "P_HAT_CLIP", (0.35, 0.60))
+    cur = p_hats(synthetic_rating(ATTEMPTS))
+    assert min(cur.values()) == 0.35 and max(cur.values()) == 0.60
+
+
+def test_disabling_recentering_gives_the_314_padding(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 1)
+    off = synthetic_rating(ATTEMPTS, recenter=False)
+    on = synthetic_rating(ATTEMPTS, recenter=True)
+    assert p_hats(off) != p_hats(on)
+    assert set(deltas(off).values()) == {0.0}
+    prior = pad(60, 100, 0.75, X_FT)
+    p = p_hats(off)
+    assert p[("g2", 1)] == pytest.approx(pad(1, 2, prior, X_FT))
+    assert p[("g3", 1)] == pytest.approx(pad(2, 3, prior, X_FT))

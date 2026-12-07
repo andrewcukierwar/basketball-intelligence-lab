@@ -74,7 +74,9 @@ FloatArray = NDArray[np.float64]
 BoolArray = NDArray[np.bool_]
 IntArray = NDArray[np.int64]
 
-CONTRACT = "xpm-possessions-issue-352-v1"
+CONTRACT = "xpm-possessions-issue-352-v2"
+RECENTER_MIN_ATTEMPTS = 500  # Original: prior league attempts of the class needed to recenter
+P_HAT_CLIP = (0.001, 0.999)  # Original
 X_2P = 127.33  # S7 fg2_pct stabilization (xpm-methodology.md §3.2)
 W_2PA = {"w0": 0.0, "w25": 0.25, "w50": 0.50}
 TARGETS = ("raw", *W_2PA)  # columns y_raw, y_w0, y_w25, y_w50
@@ -226,7 +228,7 @@ SELECT year, id, 'ft' AS cls, sum(ftm) AS m, sum(fta) AS a FROM pl GROUP BY year
 UNION ALL SELECT year, id, 'fg3', sum(fg3m), sum(fg3a) FROM pl GROUP BY year, id
 UNION ALL SELECT year, id, 'fg2', sum(fg2m), sum(fg2a) FROM pl GROUP BY year, id;
 CREATE OR REPLACE TEMP TABLE base AS
-SELECT o.*, m.game_date, m.offense_team_id, m.defense_team_id,
+SELECT o.*, m.game_date, m.season_type, m.offense_team_id, m.defense_team_id,
   CASE o.cls WHEN 'ft' THEN {x_ft} WHEN 'fg3' THEN {x_3p} ELSE {x_2p} END AS x,
   CASE WHEN o.pts > 0 THEN 1 ELSE 0 END AS made
 FROM owned o
@@ -239,7 +241,7 @@ FROM base GROUP BY shooter_id, cls, game_date;
 CREATE OR REPLACE TEMP TABLE mcum AS
 SELECT id, cls, game_date, sum(m) OVER w AS m, sum(a) OVER w AS a
 FROM mgame WINDOW w AS (PARTITION BY id, cls ORDER BY game_date);
-CREATE OR REPLACE TEMP TABLE rated AS
+CREATE OR REPLACE TEMP TABLE rated0 AS
 WITH joined AS (
   SELECT b.*, lp.rate AS l_p,
     coalesce(pp.m, 0) AS m_p, coalesce(pp.a, 0) AS a_p,
@@ -250,7 +252,27 @@ WITH joined AS (
   ASOF LEFT JOIN mcum mc ON mc.id = b.shooter_id AND mc.cls = b.cls
     AND b.game_date > mc.game_date
 )
-SELECT *, (m_b + x * ((m_p + x * l_p) / (a_p + x))) / (a_b + x) AS p_hat FROM joined
+SELECT *, (m_b + x * ((m_p + x * l_p) / (a_p + x))) / (a_b + x) AS p_hat_raw FROM joined;
+-- Original amendment (2026-12-07): strictly as-of league recentering of p̂ by class. delta is the
+-- league's realized make rate minus its mean p̂ over regular-season attempts dated before the
+-- possession's date this season, zero below the attempt threshold.
+CREATE OR REPLACE TEMP TABLE ldaily AS
+SELECT cls, game_date, sum(made) AS m, count(*) AS a, sum(p_hat_raw) AS sp
+FROM rated0 WHERE season_type = 'regular' GROUP BY cls, game_date;
+CREATE OR REPLACE TEMP TABLE lcum AS
+SELECT cls, game_date, sum(m) OVER w AS m, sum(a) OVER w AS a, sum(sp) OVER w AS sp
+FROM ldaily WINDOW w AS (PARTITION BY cls ORDER BY game_date);
+CREATE OR REPLACE TEMP TABLE rated AS
+WITH d AS (
+  SELECT r.*, CASE WHEN {recenter} AND coalesce(c.a, 0) >= {min_attempts}
+                   THEN c.m / c.a - c.sp / c.a ELSE 0.0 END AS delta
+  FROM rated0 r ASOF LEFT JOIN lcum c ON c.cls = r.cls AND r.game_date > c.game_date
+)
+SELECT * EXCLUDE (delta),
+  delta AS recenter_delta,
+  CASE WHEN {recenter} THEN least({hi}, greatest({lo}, p_hat_raw + delta)) ELSE p_hat_raw END
+    AS p_hat
+FROM d
 """
 
 DELTA_SQL = """
@@ -264,7 +286,10 @@ SELECT game_id, stream_revision, possession_seq,
   CAST(coalesce(sum(made) FILTER (WHERE cls = 'fg2'), 0) AS INTEGER) AS fg2m,
   coalesce(sum(p_hat - made ORDER BY seq) FILTER (WHERE cls = 'ft'), 0) AS d_ft,
   coalesce(sum(p_hat - made ORDER BY seq) FILTER (WHERE cls = 'fg3'), 0) AS d_fg3,
-  coalesce(sum(p_hat - made ORDER BY seq) FILTER (WHERE cls = 'fg2'), 0) AS d_fg2
+  coalesce(sum(p_hat - made ORDER BY seq) FILTER (WHERE cls = 'fg2'), 0) AS d_fg2,
+  coalesce(sum(p_hat_raw - made ORDER BY seq) FILTER (WHERE cls = 'ft'), 0) AS d0_ft,
+  coalesce(sum(p_hat_raw - made ORDER BY seq) FILTER (WHERE cls = 'fg3'), 0) AS d0_fg3,
+  coalesce(sum(p_hat_raw - made ORDER BY seq) FILTER (WHERE cls = 'fg2'), 0) AS d0_fg2
 FROM rated GROUP BY game_id, stream_revision, possession_seq
 """
 
@@ -277,7 +302,9 @@ SELECT c.game_id, c.stream_revision, c.game_revision, c.possession_seq, c.game_d
        coalesce(d.fta, 0) AS fta, coalesce(d.ftm, 0) AS ftm,
        coalesce(d.fg3a, 0) AS fg3a, coalesce(d.fg3m, 0) AS fg3m,
        coalesce(d.fg2a, 0) AS fg2a, coalesce(d.fg2m, 0) AS fg2m,
-       coalesce(d.d_ft, 0) AS d_ft, coalesce(d.d_fg3, 0) AS d_fg3, coalesce(d.d_fg2, 0) AS d_fg2
+       coalesce(d.d_ft, 0) AS d_ft, coalesce(d.d_fg3, 0) AS d_fg3, coalesce(d.d_fg2, 0) AS d_fg2,
+       coalesce(d.d0_ft, 0) AS d0_ft, coalesce(d.d0_fg3, 0) AS d0_fg3,
+       coalesce(d.d0_fg2, 0) AS d0_fg2
 FROM context c
 JOIN mr m ON m.game_id = c.game_id AND m.stream_revision = c.stream_revision
   AND m.possession_seq = c.possession_seq
@@ -301,9 +328,21 @@ KEY_COLUMNS = (
 )
 
 
-def build_rated(db: duckdb.DuckDBPyConnection, now: int) -> None:
-    """Create ``rated`` and ``delta`` from ``owned``, ``mr``, ``pl`` and ``tl`` (prior now-1)."""
-    values = {"prev": now - 1, "x_ft": repr(X_FT), "x_3p": repr(X_3P), "x_2p": repr(X_2P)}
+def build_rated(db: duckdb.DuckDBPyConnection, now: int, *, recenter: bool = True) -> None:
+    """Create ``rated`` and ``delta`` from ``owned``, ``mr``, ``pl`` and ``tl`` (prior now-1).
+
+    ``recenter=False`` reproduces #314's ``shooter_modelrow_asof`` for the FT and 3PA terms.
+    """
+    values = {
+        "prev": now - 1,
+        "x_ft": repr(X_FT),
+        "x_3p": repr(X_3P),
+        "x_2p": repr(X_2P),
+        "recenter": "true" if recenter else "false",
+        "min_attempts": RECENTER_MIN_ATTEMPTS,
+        "lo": P_HAT_CLIP[0],
+        "hi": P_HAT_CLIP[1],
+    }
     _script(db, RATE_XPM_SQL.format(**values))
     db.execute(DELTA_SQL)
 
@@ -477,7 +516,7 @@ def build_season(
     columns["model_points"] = np.asarray(data["model_points"], dtype=np.float64)
     for name in INT_COLUMNS:
         columns[name] = np.asarray(data[name], dtype=np.int32)
-    for name in ("d_ft", "d_fg3", "d_fg2"):
+    for name in ("d_ft", "d_fg3", "d_fg2", "d0_ft", "d0_fg3", "d0_fg2"):
         columns[name] = np.asarray(data[name], dtype=np.float64)
     columns.update(target_arrays(data))
     columns["home_before"] = np.asarray(data["home_before"], dtype=np.int32)
@@ -531,6 +570,7 @@ def run(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> dic
             "x_3p": X_3P,
             "x_2p": X_2P,
             "w_2pa": W_2PA,
+            "recenter": {"min_attempts": RECENTER_MIN_ATTEMPTS, "clip": list(P_HAT_CLIP)},
             "targets": [f"y_{t}" for t in TARGETS],
             "garbage": {"period_at_least": GARBAGE_PERIOD, "abs_margin_at_least": GARBAGE_MARGIN},
             "foul_state": {"seconds": FOUL_SECONDS, "lead": list(FOUL_LEAD)},
