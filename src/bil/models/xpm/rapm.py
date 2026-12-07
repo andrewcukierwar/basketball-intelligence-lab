@@ -115,11 +115,15 @@ EXTRA_COLUMNS = ("foul_state_wide", "gt_weight")
 
 def cell_key(season: int, month: int, playoff: bool) -> int:
     """Chronologically sortable (season, calendar month, regular/playoff) cell."""
-    return season * 100 + (PLAYOFF_CELL if playoff else 0) + (month - 10) % 12
+    index = (month - 4) % 12 if playoff else (month - 10) % 12
+    return season * 100 + (PLAYOFF_CELL if playoff else 0) + index
 
 
 def cell_keys(season: IntArray, month: IntArray, playoff: BoolArray) -> IntArray:
-    return season * 100 + np.where(playoff, PLAYOFF_CELL, 0) + (month - 10) % 12
+    """Playoff cells count months from April, so the 2019-20 bubble's October 2020 playoff cell
+    sorts after its August and September cells; regular cells count from October."""
+    index = np.where(playoff, (month - 4) % 12, (month - 10) % 12)
+    return season * 100 + np.where(playoff, PLAYOFF_CELL, 0) + index
 
 
 # --- Rows ------------------------------------------------------------------------------------
@@ -367,17 +371,27 @@ def predict_rows(
 def months_of(rows: XpmRows) -> IntArray:
     """Calendar month per row, recovered from the cell key."""
     rest = rows.cell % 100
-    rest = np.where(rest >= PLAYOFF_CELL, rest - PLAYOFF_CELL, rest)
-    return np.asarray((rest + 10 - 1) % 12 + 1, dtype=np.int64)
+    playoff = rest >= PLAYOFF_CELL
+    rest = np.where(playoff, rest - PLAYOFF_CELL, rest)
+    return np.asarray(np.where(playoff, (rest + 3) % 12 + 1, (rest + 9) % 12 + 1), dtype=np.int64)
 
 
 # --- Selection (development origins only) ------------------------------------------------------
 
 
-def dev_blocks(season: int) -> list[tuple[date, date | None]]:
-    """#26's four regular-season blocks of one season: [cutoff, next cutoff), the last open."""
+Block = tuple[int, date, date | None]
+
+
+def dev_blocks(season: int) -> list[Block]:
+    """#26's four regular-season blocks of one season: (season, cutoff, next cutoff). Scoring is
+    restricted to that season's regular-season rows, as ``multiseason.season_blocks`` does."""
     cut = [date(season, 10, 1), date(season, 12, 1), date(season + 1, 2, 1), date(season + 1, 4, 1)]
-    return [(cut[0], cut[1]), (cut[1], cut[2]), (cut[2], cut[3]), (cut[3], None)]
+    return [
+        (season, cut[0], cut[1]),
+        (season, cut[1], cut[2]),
+        (season, cut[2], cut[3]),
+        (season, cut[3], None),
+    ]
 
 
 @dataclass(slots=True)
@@ -388,21 +402,29 @@ class DevScorer:
     design: Design
     arm: Arm
     months: IntArray
-    blocks: list[tuple[date, date | None]]
+    blocks: list[Block]
     memo: dict[tuple[float, float, float], float] = field(default_factory=dict)
     fits: int = 0
 
+    def scored_index(self, season: int, cutoff: date, end: date | None) -> IntArray:
+        """Regular-season rows of ``season`` in [cutoff, end): never another season's rows."""
+        scored = (
+            (self.rows.season == season)
+            & (~self.rows.playoff)
+            & (self.rows.day >= cutoff.toordinal())
+        )
+        if end is not None:
+            scored &= self.rows.day < end.toordinal()
+        return np.asarray(np.flatnonzero(scored), dtype=np.int64)
+
     def block_mse(
-        self, cutoff: date, end: date | None, half_life: float, lo: float, ld: float
+        self, season: int, cutoff: date, end: date | None, half_life: float, lo: float, ld: float
     ) -> tuple[float, int]:
         fit = fit_cutoff(self.rows, self.design, cutoff, self.arm, half_life, lo, ld)
         if fit is None:
             raise ValueError(f"no rows before {cutoff}")
         self.fits += 1
-        scored = (~self.rows.playoff) & (self.rows.day >= cutoff.toordinal())
-        if end is not None:
-            scored &= self.rows.day < end.toordinal()
-        index = np.flatnonzero(scored)
+        index = self.scored_index(season, cutoff, end)
         pred = predict_rows(self.rows, self.design, fit, index, self.months[index])
         err = self.rows.y["y_raw"][index] - pred
         return float(np.sum(err * err)), int(index.size)
@@ -411,8 +433,8 @@ class DevScorer:
         key = (half_life, lo, ld)
         if key not in self.memo:
             total, count = 0.0, 0
-            for cutoff, end in self.blocks:
-                s, n = self.block_mse(cutoff, end, half_life, lo, ld)
+            for season, cutoff, end in self.blocks:
+                s, n = self.block_mse(season, cutoff, end, half_life, lo, ld)
                 total += s
                 count += n
             self.memo[key] = total / count
@@ -468,7 +490,7 @@ def select_hyperparameters(
         "pooled_mse": best[0],
         "penalty_grid": list(PENALTY_GRID),
         "split_factors": list(SPLIT_FACTORS),
-        "origins": [f"{c.isoformat()}" for c, _ in blocks],
+        "origins": [f"{c.isoformat()}" for _, c, _ in blocks],
         "per_half_life": report,
     }
 
@@ -662,7 +684,10 @@ def run(
     elif (staging / "selection.json").exists():
         chosen = json.loads((staging / "selection.json").read_bytes())
     else:
+        t_sel = time.perf_counter()
         chosen = select_hyperparameters(rows.before(DEV_END), log=log)
+        chosen["runtime_seconds"] = round(time.perf_counter() - t_sel, 1)
+        chosen["peak_rss_bytes_after_selection"] = peak_rss_bytes()
         (staging / "selection.json").write_text(json.dumps(chosen, indent=2, sort_keys=True) + "\n")
     h, lo, ld = chosen["half_life_days"], chosen["offense_ridge"], chosen["defense_ridge"]
     log(f"selected h={h} lambda_O={lo} lambda_D={ld}")
@@ -721,6 +746,8 @@ def run(
         "arms": receipts,
         "rows": len(rows),
         "python": platform.python_version(),
+        "selection_runtime_seconds": chosen.get("runtime_seconds"),
+        "selection_peak_rss_bytes": chosen.get("peak_rss_bytes_after_selection"),
         "runtime_seconds": round(time.perf_counter() - started, 1),
         "peak_rss_bytes": peak_rss_bytes(),
     }

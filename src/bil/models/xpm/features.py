@@ -367,9 +367,16 @@ def _per36_fga(
 
 
 def season_of(day: IntArray) -> IntArray:
-    """NBA season start year of an ordinal day (a date from July on belongs to the new season)."""
+    """NBA season start year of an ordinal day (a date from July on belongs to the new season),
+    except July to November 2020: the 2019-20 bubble and playoffs ran to October 11, 2020."""
     days = [date.fromordinal(int(d)) for d in day]
-    return np.array([d.year if d.month >= 7 else d.year - 1 for d in days], dtype=np.int64)
+
+    def one(d: date) -> int:
+        if d.year == 2020 and 7 <= d.month <= 11:
+            return 2019
+        return d.year if d.month >= 7 else d.year - 1
+
+    return np.array([one(d) for d in days], dtype=np.int64)
 
 
 @dataclass(slots=True)
@@ -471,6 +478,8 @@ def load_attributes(data_root: Path, box: BoxTable, digests: dict[str, str]) -> 
                 "SELECT player_id, height, exp FROM read_parquet(?) WHERE player_id IS NOT NULL",
                 [str(path)],
             ).fetchall():
+                if end_year - 1 > first_year.get(int(pid), -1):
+                    continue  # only rosters of the debut season or earlier (static-attribute rule)
                 inches = _height(text)
                 if inches is not None:
                     height.setdefault(str(pid), inches)
@@ -545,10 +554,8 @@ def feature_matrix(
     source = season - 1 if kind == "ahead" else season
     sums = ctx.season_sums.get(source)
     if sums is None:
-        sums = np.zeros((len(ctx.pids), len(SUMS)))
-        league = ctx.season_league[min(ctx.season_league)]
-    else:
-        league = ctx.season_league[source]
+        raise ValueError(f"no box rows for source season {source} (label season {season})")
+    league = ctx.season_league[source]
     rates, flag = ctx.rates(sums, league, ids)
     parts = [rates]
     if demographics:
@@ -919,7 +926,15 @@ def prior_rows(ctx: Context, parent: Mapping[str, Parent], season: int) -> dict[
     out["as_of_day"] = np.maximum(
         ctx.demo_day(season, ids), ctx.attrs.known_as_of[ctx.attrs.position(ids).clip(0)]
     ).astype(np.int64)
+    out["after_opener"] = (out["as_of_day"] > ctx.demo_day(season, ids)).astype(np.float64)
     return out
+
+
+def prior_as_of(rows: Mapping[str, Any], day: int) -> dict[str, Any]:
+    """The season-ahead rows a consumer may use on ``day`` (ordinal): ``as_of_day <= day``.
+    A rookie's row is dated at his debut, so it must not be read earlier."""
+    keep = np.asarray(rows["as_of_day"]) <= day
+    return {k: np.asarray(v)[keep] for k, v in rows.items()}
 
 
 def rolling_box(
@@ -938,7 +953,9 @@ def rolling_box(
     start = max(day - window_days, opener)
     in_window = (box.season == season) & box.regular & (box.day >= start) & (box.day < day)
     sums = window_sums(box, in_window, ctx.pidx, len(ctx.pids))
-    league = league_reference(sums, ctx.season_league.get(season - 1))
+    if season - 1 not in ctx.season_sums:
+        raise ValueError(f"no previous-season box rows for {season}")
+    league = league_reference(sums, ctx.season_league[season - 1])
     so_far = window_sums(box, (box.season == season) & (box.day < day), ctx.pidx, len(ctx.pids))
     prev = ctx.season_sums.get(season - 1)
     recent = so_far[:, COL["minutes"]] > 0
@@ -955,8 +972,9 @@ def rolling_box(
         "player_id": ids,
         "minutes_90": sums[keep, COL["minutes"]],
     }
-    prior_sums = prev if prev is not None else np.zeros_like(sums)
-    prior_league = ctx.season_league.get(season - 1, ctx.season_league[season])
+    assert prev is not None
+    prior_sums = prev
+    prior_league = ctx.season_league[season - 1]
     prior_rates = padded_rates(prior_sums[keep], prior_league)
     now_rates = padded_rates(sums[keep], league)
     flag_prior = (prior_sums[keep, COL["minutes"]] <= 0).astype(np.float64)

@@ -13,7 +13,12 @@ DEV = xr.DEV_END
 
 
 def synthetic_rows(
-    start: date, days: int, seed: int = 0, per_day: int = 40, extra_after: int = 0
+    start: date,
+    days: int,
+    seed: int = 0,
+    per_day: int = 40,
+    extra_after: int = 0,
+    playoff_from: int | None = None,
 ) -> xr.XpmRows:
     """Possessions among 14 players over consecutive days; month offsets in the target."""
     rng = np.random.default_rng(seed)
@@ -35,6 +40,8 @@ def synthetic_rows(
     season = np.array([date.fromordinal(int(d)).year for d in day])
     season = np.where(months >= 7, season, season - 1)
     playoff = np.zeros(n, dtype=bool)
+    if playoff_from is not None:
+        playoff[day >= start.toordinal() + playoff_from] = True
     controls = {c: np.zeros(n) for c in (*xr.FULL_CONTROLS, *xr.EXTRA_COLUMNS)}
     controls["offense_home"] = rng.choice([-1.0, 1.0], n)
     controls["margin_clipped"] = rng.normal(0, 5, n)
@@ -146,3 +153,64 @@ def test_weekly_cutoffs_start_at_the_opener() -> None:
     cuts = xr.weekly_cutoffs(date(2022, 10, 18), date(2022, 11, 10))
     assert cuts[0] == date(2022, 10, 18)
     assert [b - a for a, b in zip(cuts, cuts[1:], strict=False)] == [timedelta(days=7)] * 3
+
+
+def test_cell_order_and_month_roundtrip_including_the_bubble() -> None:
+    # 2019-20 bubble: playoffs in August, September and October 2020 sort in that order
+    keys = [xr.cell_key(2019, m, True) for m in (8, 9, 10)]
+    assert keys == sorted(keys)
+    assert xr.cell_key(2019, 8, False) < xr.cell_key(2019, 8, True)
+    for playoff in (False, True):
+        months = np.arange(1, 13, dtype=np.int64)
+        season = np.full(12, 2019, dtype=np.int64)
+        flag = np.full(12, playoff)
+        cells = xr.cell_keys(season, months, flag)
+        assert [xr.cell_key(2019, int(m), playoff) for m in months] == list(cells)
+
+
+def test_scored_rows_never_cross_the_block_season() -> None:
+    rows = synthetic_rows(date(2021, 10, 20), 420)  # runs into the next season's October
+    assert set(np.unique(rows.season)) == {2021, 2022}
+    design = xr.make_design(rows)
+    scorer = xr.DevScorer(rows, design, xr.ARMS["xpm"], xr.months_of(rows), xr.dev_blocks(2021))
+    last = None
+    for season, cutoff, end in scorer.blocks:
+        index = scorer.scored_index(season, cutoff, end)
+        assert index.size > 0 and np.all(rows.season[index] == season)
+        assert not rows.playoff[index].any()
+        last = index
+    assert last is not None  # the open-ended April block stops at the season's last row
+    assert rows.day[last].max() < date(2022, 10, 1).toordinal()
+
+
+def test_playoff_rows_enter_the_fit_with_their_own_cells_and_m60_excludes_them() -> None:
+    rows = synthetic_rows(date(2021, 10, 20), 100, playoff_from=70)
+    design = xr.make_design(rows)
+    cutoff = date(2022, 2, 1)
+    fit = xr.fit_cutoff(rows, design, cutoff, xr.ARMS["xpm"], None, 10.0, 10.0)
+    assert fit is not None
+    before = int((rows.day < cutoff.toordinal()).sum())
+    assert fit.rows == before  # playoff rows are in the fit
+    assert any(k % 100 >= xr.PLAYOFF_CELL for k in fit.intercepts)
+    opener = date(2021, 10, 20)
+    m60 = xr.fit_m60(rows, design, cutoff, opener, xr.ARMS["xpm"], 10.0, 10.0)
+    assert m60 is not None
+    window = (rows.day >= (cutoff - timedelta(days=60)).toordinal()) & (
+        rows.day < cutoff.toordinal()
+    )
+    assert m60.rows == int((window & ~rows.playoff).sum()) < int(window.sum())
+    assert not any(k % 100 >= xr.PLAYOFF_CELL for k in m60.intercepts)
+
+
+def test_arms_differ_in_target_and_controls() -> None:
+    rows = synthetic_rows(date(2021, 10, 20), 90)
+    rows.y["y_w0"] = rows.y["y_w25"] + 4.0 * (rows.offense == 100).any(axis=1)
+    design = xr.make_design(rows)
+    cutoff = date(2022, 1, 15)
+    a = xr.fit_cutoff(rows, design, cutoff, xr.ARMS["xpm"], None, 10.0, 10.0)
+    b = xr.fit_cutoff(rows, design, cutoff, xr.ARMS["w2-0"], None, 10.0, 10.0)
+    c = xr.fit_cutoff(rows, design, cutoff, xr.ARMS["ctx-base"], None, 10.0, 10.0)
+    assert a is not None and b is not None and c is not None
+    at = design.player_ids.index(100)
+    assert b.offense[at] > a.offense[at] + 0.5
+    assert len(a.gamma) == len(xr.FULL_CONTROLS) and len(c.gamma) == len(xr.BASE_CONTROLS)
