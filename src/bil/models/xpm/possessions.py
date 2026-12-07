@@ -585,11 +585,48 @@ def _split_half(y: FloatArray, team: IntArray, parity: IntArray) -> float:
     return float(np.corrcoef(means[0], means[1])[0, 1])
 
 
+def _decompose(db: duckdb.DuckDBPyConnection, path: Path, label: str) -> dict[str, Any]:
+    """Where the drift comes from: p̂ minus the make rate by class, overall and by season third."""
+    rows = db.execute(
+        "WITH s AS (SELECT *, least(2, CAST(floor(3.0 * date_diff('day', min(game_date) OVER (), "
+        "game_date) / (date_diff('day', min(game_date) OVER (), max(game_date) OVER ()) + 1)) "
+        "AS INTEGER)) AS third "
+        f"FROM read_parquet({_quote(str(path))}) WHERE season_start_year <= {DEVELOPMENT_END_YEAR}) "
+        "SELECT third, count(*), sum(fta), sum(ftm), sum(d_ft), sum(fg3a), sum(fg3m), sum(d_fg3), "
+        "sum(fg2a), sum(fg2m), sum(d_fg2) FROM s GROUP BY ROLLUP (third) ORDER BY third NULLS FIRST"
+    ).fetchall()
+    out: dict[str, Any] = {"season": label}
+    for third, n, fta, ftm, d_ft, fg3a, fg3m, d_fg3, fg2a, fg2m, d_fg2 in rows:
+        key = "all" if third is None else f"third_{third + 1}"
+        out[key] = {
+            "possessions": int(n),
+            "ft": {
+                "make_rate": round(ftm / fta, 4),
+                "mean_p_hat_minus_make_rate": round(d_ft / fta, 5),
+            },
+            "fg3": {
+                "make_rate": round(fg3m / fg3a, 4),
+                "mean_p_hat_minus_make_rate": round(d_fg3 / fg3a, 5),
+            },
+            "fg2": {
+                "make_rate": round(fg2m / fg2a, 4),
+                "mean_p_hat_minus_make_rate": round(d_fg2 / fg2a, 5),
+            },
+            "contribution_per_100_at_full_weight": {
+                "ft": round(100 * d_ft / n, 4),
+                "fg3": round(300 * d_fg3 / n, 4),
+                "fg2": round(200 * d_fg2 / n, 4),
+            },
+        }
+    return out
+
+
 def falsify(build: Path) -> dict[str, Any]:
     """Aggregates on seasons that end before 2023-07-01 only; later seasons are never read."""
     manifest = json.loads((build / "manifest.json").read_bytes())
     db = duckdb.connect()
     seasons: list[dict[str, Any]] = []
+    decomposition: list[dict[str, Any]] = []
     for receipt in manifest["seasons"]:
         if receipt["season_start_year"] > DEVELOPMENT_END_YEAR:
             continue
@@ -637,6 +674,7 @@ def falsify(build: Path) -> dict[str, Any]:
                     "split_half_defense_corr": round(_split_half(y, dfn, parity), 4),
                 }
             seasons.append(entry)
+        decomposition.append(_decompose(db, path, receipt["label"]))
     db.close()
     flagged = [
         f"{e['season']}/{e['scope']}/{t}"
@@ -656,6 +694,7 @@ def falsify(build: Path) -> dict[str, Any]:
         "development_end_season_start_year": DEVELOPMENT_END_YEAR,
         "drift_limit_per_100": DRIFT_LIMIT,
         "seasons": seasons,
+        "drift_decomposition": decomposition,
         "drift_flags": flagged,
         "residual_variance_not_reduced": not_reduced,
         "mean_abs_drift_per_100": {
