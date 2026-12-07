@@ -38,12 +38,12 @@ Write the report for the frozen #338 scoring that the lead already ran at `ac28c
 | `uv run ruff check .` | Pass |
 | `uv run ruff format --check .` | Pass |
 | `uv run mypy src` | Pass (192 files) |
-| Independent review | Not run |
+| Independent review | Done by the coordinator's reviewer (numbers and wording); fixes applied in a second commit |
 
 ## Blockers and remaining risks
 
 - No independent review has been done; it is required before merge.
-- Several shared-view numbers in the report were transcribed from a throwaway script's output and should be spot-checked against the JSON.
+- An independent review checked the numbers against the raw run; ten rounding or transcription errors in the markdown were corrected from the JSON, and the possession-versus-game split was attributed (Inferred) to BPM over-dispersion. A report.py helper to generate the markdown was not built.
 - The pre-2023 folds were not scored here.
 
 ## Next actions

@@ -39,8 +39,8 @@ Paired differences, `bpm2` − comparator, with game-clustered 95% intervals. Ne
 | `bpm2` − `lebron` | **+3.80 [+0.71, +6.75]** worse | −2.01 [−15.22, +11.18] | **+4.36 [+1.31, +7.35]** worse |
 | `bpm2` − `lebron_native` (same-day) | **+3.23 [+0.07, +6.25]** worse | −12.81 [−27.65, +0.79] | **+4.76 [+1.72, +7.79]** worse |
 | `bpm2` − `pipm_classic` (structural) | −2.27 [−5.47, +0.87] | **−66.26 [−89.31, −43.98]** better | **+3.82 [+1.38, +6.25]** worse |
-| `bpm2` − `darko_dpm` | +40.42 (no interval) | +46.22 (no interval) | +39.87 (no interval) |
-| `bpm2` − `ei_daily` | +38.84 (no interval) | +40.55 (no interval) | +38.68 (no interval) |
+| `bpm2` − `darko_dpm` | +40.42 (no interval) | +46.21 (no interval) | +39.87 (no interval) |
+| `bpm2` − `ei_daily` | +38.85 (no interval) | +40.55 (no interval) | +38.68 (no interval) |
 
 DARKO and EI native heads include a fitted context term, so their native MSE is shown without a verdict (as in #332). Their verdicts come from the shared views below. The native view has no `team_daily` or `hca`; those comparisons are also in the shared views.
 
@@ -49,7 +49,7 @@ Silver 2025–26 (development-exposed):
 | Model | All | Days 0–14 | After day 14 |
 | --- | --- | --- | --- |
 | `darko_dpm` (native head includes context) | 14,283.76 | 14,304.54 | 14,281.73 |
-| `ei_daily` (native head includes context) | 14,285.90 | 14,306.05 | 14,283.94 |
+| `ei_daily` (native head includes context) | 14,285.90 | 14,306.04 | 14,283.94 |
 | `lebron` (lag-1) | 14,320.33 | 14,348.72 | 14,317.56 |
 | **`bpm2`** | **14,328.77** | **14,338.24** | **14,327.84** |
 | `pipm_classic` | 14,329.08 | 14,402.00 | 14,321.96 |
@@ -59,13 +59,14 @@ Silver 2025–26 (development-exposed):
 | `bpm2` − `lebron` | **+8.43 [+3.91, +13.28]** worse | −10.48 [−28.86, +7.09] | **+10.28 [+5.88, +14.71]** worse |
 | `bpm2` − `lebron_native` | **+8.85 [+4.41, +13.51]** worse | −1.75 [−20.68, +17.59] | **+9.88 [+5.52, +14.32]** worse |
 | `bpm2` − `pipm_classic` | −0.32 [−4.90, +4.42] | **−63.77 [−95.80, −33.56]** better | **+5.88 [+2.28, +9.47]** worse |
-| `bpm2` − `darko_dpm` | +45.01 (no interval) | +33.70 (no interval) | +46.11 (no interval) |
-| `bpm2` − `ei_daily` | +42.87 (no interval) | +32.19 (no interval) | +43.90 (no interval) |
+| `bpm2` − `darko_dpm` | +45.00 (no interval) | +33.70 (no interval) | +46.11 (no interval) |
+| `bpm2` − `ei_daily` | +42.86 (no interval) | +32.19 (no interval) | +43.90 (no interval) |
 
 **Reading.**
 - `bpm2` is worse than LEBRON v2 on the registered primary metric in both cohorts overall, and after day 14. It is inconclusive against LEBRON in days 0–14 in both cohorts.
 - By Gold season, `bpm2` − `lebron` is **+5.77 [+1.60, +9.65]** in 2023 and +1.82 [−2.35, +6.38] in 2024.
-- No arm has an interval entirely below 0 against `lebron`, so `bpm2` does not improve on the 100%-box-score comparison in the preregistered sense.
+- `bpm2` is the only arm paired with `lebron` natively, and its interval is never entirely below 0, so it does not improve on LEBRON in the preregistered sense. Other arms were not paired with `lebron` (gap below). Their point MSE in days 0–14 is lower than `lebron`'s: Gold `t_pad` (−4.45), `lead_off` (−2.75), `pos3` (−0.83); Silver `t_pad` (−15.33) and others. No interval was computed for those, so none is a result.
+- Per the freeze record, Gold, all regular-season possessions and days 0–14 are the primary result. Silver and after day 14 are secondary.
 - The pure box-score floor sits about 40 possession-MSE points above DARKO and EI on the native view. Those native heads carry a context term, so this gap is descriptive.
 
 ## Ablations against `bpm2` (native view)
@@ -104,7 +105,9 @@ Other slices:
   - Playoffs, held at the last regular-season day: `bpm2` is worse than both `team_daily` and `hca` in Gold (**+92.58**, **+83.38**) and Silver (**+111.54**, **+91.01**).
   - Margin RMSE and log loss are more favorable than possessions. See the shared-views section.
 - **Does the team adjustment hurt? No, in the registered pair.** `T-off` − `bpm2` is **+144.58 [+135.41, +154.53]** in Gold, and it is worse in every slice, season and cohort scored. In the shared views `T-off` is also worse than `bpm2` (14,328.84 against 14,293.11 in Gold, margin RMSE 14.605 against 13.980).
-  - Caveat, **Inferred** and untested: raw BPM is an intercept-free sum whose league mean sits near +8 to +11 (bpm-rating.md), and `t_off` mixes scales for low-minute players (known deviation). The large native gap is therefore probably mostly a level and scale effect rather than a measure of how much the team constraint helps rank players. #332 saw the opposite pattern for a re-centered `T-off`. No re-centered `T-off` was preregistered here, so none was scored.
+  - Caveat, **Inferred**, partly tested: raw BPM is an intercept-free sum whose league mean sits near +8 to +11 (bpm-rating.md), and `t_off` mixes scales for low-minute players (known deviation). Level and scale plausibly explain most of the +145 native gap.
+  - They do not explain all of it. `t_off` is still worse in the mean-centered shared possession view (14,328.84 against 14,293.11), under game heads that remove level and scale (margin RMSE 14.605 against 13.980), and on scale-invariant next-season RAPM r (0.299 against 0.396 for 2023 to 2024). So the team adjustment helps beyond level and scale. How much it helps is not isolated.
+  - #332 saw a different pattern for a re-centered `T-off`. No re-centered `T-off` was preregistered here, so none was scored.
   - Among the team-adjustment variants, `T-raw` is slightly worse than `bpm2` and `T-pad` slightly better, as listed above.
 - **Raw-BPM drift triggered.** The minute-weighted league mean of raw BPM ranges from 8.35 to 10.71 across 2003–04 to 2025–26, a range of **2.37 points per 100**, above the 1-point threshold (`bpm-rating-v3.json`). It is reported, not fixed. `pts-season`, the registered answer in the grid, is worse than `bpm2` (+1.75 [+1.37, +2.13]), so it does not help.
 - **Every negative ablation** is listed in the ablations section: `lead-off` and `T-pad` beat `bpm2`, `pos3` is inconclusive, and the structural pair is mixed (see below).
@@ -122,7 +125,7 @@ Other slices:
 
 ## Shared M11 views (secondary)
 
-Possession MSE is context-matched. Game metrics are projected-minutes heads. Lower is better. Both views use the harness's matched daily margin heads. The cold prior in the shared view is 0, not the replacement split (known deviation below).
+Possession MSE is context-matched. Game metrics are projected-minutes heads. Lower is better. Both views use the harness's matched daily margin heads. The cold prior in the shared view is 0, meaning a neutral deviation from the snapshot mean, not the replacement split (known deviation below).
 
 | Model | Gold possession MSE | Gold margin RMSE | Gold log loss | Silver possession MSE | Silver margin RMSE | Silver log loss |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -148,7 +151,7 @@ Possession MSE is context-matched. Game metrics are projected-minutes heads. Low
 | Possession MSE vs `hca` | −0.54 [−8.51, +7.43] | **−14.90 [−25.09, −4.46]** |
 | Possession MSE vs `darko_dpm` | **+25.61 [+21.93, +29.05]** | **+16.18 [+11.42, +21.33]** |
 | Possession MSE vs `ei_daily` | **+33.82 [+29.07, +38.47]** | **+21.32 [+15.25, +27.62]** |
-| Projected margin RMSE vs `team_daily` | **−0.111 [−0.188, −0.034]** (week **[−0.187, −0.037]**) | −0.044 [−0.162, +0.073] |
+| Projected margin RMSE vs `team_daily` | **−0.111 [−0.187, −0.034]** (week **[−0.187, −0.037]**) | −0.045 [−0.162, +0.073] |
 | Projected margin RMSE vs `hca` | **−1.754 [−1.995, −1.521]** | **−1.931 [−2.279, −1.583]** |
 | Projected margin RMSE vs `darko_dpm` | −0.081 [−0.172, +0.016] | **−0.229 [−0.370, −0.091]** (week **[−0.374, −0.082]**) |
 | Projected margin RMSE vs `ei_daily` | **−0.106 [−0.200, −0.006]** (week [−0.220, +0.008], inconclusive) | **−0.253 [−0.398, −0.104]** |
@@ -160,10 +163,10 @@ Possession MSE is context-matched. Game metrics are projected-minutes heads. Low
 
 Reading:
 - On possessions, `bpm2` loses to DARKO and EI in both cohorts and to `team_daily` in Gold. Possession MSE is the primary metric.
-- On game margin and log loss, `bpm2` has the lowest Gold values in the table above and, in Silver, the lowest except `openrapm` (14.433, 0.5870). It beats `hca` in every projected and actual slice and `team_daily` in most Gold slices. Against DARKO it is inconclusive in Gold (projected) and better in Silver. Against EI it is better on Gold projected RMSE only (log loss inconclusive) and better in Silver.
-- This split between possession and game metrics is not explained here. The possession head uses a context term shared with the benchmark models, and the game heads are fit by the harness on separate calibration games. No test isolates the cause.
+- On game margin and log loss, `bpm2` has the lowest Gold values in the table above and, in Silver, the lowest among the displayed models except `openrapm` (14.433, 0.5870). `t_raw` is also lower in Silver margin RMSE (14.491 against 14.499, not in the table). It beats `hca` in every projected and actual slice and `team_daily` in most Gold slices. Against DARKO it is inconclusive in Gold (projected) and better in Silver. Against EI it is better on Gold projected RMSE only (log loss inconclusive) and better in Silver.
+- **Probable cause of the possession-versus-game split (Inferred, untested).** The shared possession view scores the shared context head plus the mean-centered ratings at unit slope (`m11_run.py`, `m11_ratings.py`). The game heads instead fit `a + b·raw` per model (`m11.py`). The fitted projected-head slopes `b` in `shared/manifest.json` are `bpm2` 0.722, `pos3` 0.712 and `pipm_classic` 0.524, against `lebron` 0.926, `darko_dpm` 0.869, `ei_daily` 0.962, `openrapm` 1.087 and `team_daily` 0.982. BPM sums are therefore about 1.4 times over-dispersed. The game heads shrink them, and the possession view penalizes them at unit slope. The same over-dispersion probably contributes to the possession-MSE loss to `team_daily`. No rescaled possession score was run, because that would be a new analysis.
 - **Calibration.** Projected-view calibration slopes and intercepts on logit win probability (Gold, Silver): `bpm2` 1.19 / −0.07 and 1.27 / −0.04, `lebron` 1.13 / −0.07 and 1.16 / −0.03, `darko_dpm` 1.28 / −0.10 and 1.34 / −0.07, `team_daily` 1.16 / −0.08 and 1.26 / −0.05, `pipm_classic` 1.38 / −0.13 and 1.43 / −0.10, `hca` 0.04 / 0.17 and 0.05 / 0.21. Slopes above 1 suggest the margin-head probabilities are somewhat under-dispersed. `t_off` is 1.30 / −0.10 and 1.57 / −0.11. The decile bins are in `benchmark.json` and the JSON, not tabulated here.
-- **Playoffs, held at the last regular-season day** (unregistered cohorts in the harness). `bpm2` possession MSE is worse than `team_daily`, `hca`, EI, LEBRON, OpenRAPM and DARKO, with `pipm_classic` closer to them: 14,250.35 against `team_daily` 14,157.76 in Gold, 14,192.52 against 14,080.98 in Silver. Game intervals against `team_daily` are inconclusive in both (projected Gold +0.326 [−0.088, +0.725], Silver +0.622 [−0.057, +1.325]). Against `hca`, Gold projected is inconclusive and the Silver projected interval is **−0.993 [−1.847, −0.081]**.
+- **Playoffs, held at the last regular-season day** (unregistered cohorts in the harness). `bpm2` possession MSE is worse than `team_daily`, `hca`, EI, LEBRON, OpenRAPM and DARKO, with `pipm_classic` closer to them: 14,250.35 against `team_daily` 14,157.76 in Gold, 14,192.52 against 14,080.98 in Silver. Game intervals against `team_daily` are inconclusive in both (game-clustered projected RMSE, Gold +0.326 [−0.089, +0.725], Silver +0.622 [−0.057, +1.326]). The week-clustered intervals against `team_daily` exclude 0 and say worse: Gold [+0.054, +0.574], Silver [+0.055, +1.306]. The two clusterings disagree, so the playoff game result against `team_daily` is not settled. Against `hca`, Gold projected is inconclusive and the Silver projected interval is **−0.993 [−1.847, −0.081]**.
 
 ## Stability and next-season RAPM (secondary)
 
@@ -196,7 +199,7 @@ Reading:
 | --- | --- | --- | --- | --- |
 | `bpm2`, season clock | 0.760 | 0.816 | 0.788 | 0.761 |
 | `bpm2`, as-of final | 0.759 | 0.816 | 0.786 | 0.762 |
-| `t_off`, season clock | 0.750 | 0.801 | 0.788 | 0.746 |
+| `t_off`, season clock | 0.750 | 0.801 | 0.789 | 0.746 |
 | `t_off`, as-of final | 0.748 | 0.800 | 0.787 | 0.746 |
 
 - Descriptive and as-of clocks agree to within 0.003 for `bpm2`, so the as-of clock loses almost nothing at season end. The clock ablation is for stability only, as registered.
@@ -213,7 +216,7 @@ Reading:
 
 | Gap | Effect | Status |
 | --- | --- | --- |
-| Unknown 1: the team-context baseline B and form of the points adjustment | `pts-fit` is the reference. `pts-season` and `pts-off` are both worse by about +1.75 [+1.4, +2.1] in Gold. | Tested (Original ablations). Not tuned. |
+| Unknown 1: the team-context baseline B and form of the points adjustment | `pts-fit` is the reference. `pts-season` and `pts-off` are both worse by about +1.75 in Gold ([+1.37, +2.13] and [+1.30, +2.18]). | Tested (Original ablations). Not tuned. |
 | Unknown 2: the OBPM AST coefficient at position 5 | One value is read as constant. Cannot be ablated without a number. | **Not testable.** #339's post-freeze audit may reveal it. |
 | Unknown 3: schedule adjustment of the team target | `T-raw` is slightly worse (+0.77 Gold). | Tested. |
 | Unknown 4: sign of the lead correction | `lead-off` is slightly better (−0.38 Gold, inconclusive Silver). | Tested. `bpm2` keeps the arithmetic. |
@@ -224,7 +227,11 @@ Reading:
 | Native level borrowed from LEBRON `recent:30`, no context term | Native BPM and LEBRON are comparable. DARKO and EI native heads are not. | By design (§7). |
 | Shared-view cold prior of 0 | Possible small bias in rookie-heavy games | Known deviation. |
 | Raw BPM has an intercept-free level near +9 | Drives the `T-off` result. | Inferred. Not scored with a re-centered `T-off`. |
-| Possession versus game-metric split in the shared views | `bpm2` loses on possessions and wins on margin and log loss | **Unexplained.** Not tested. |
+| Possession versus game-metric split in the shared views | `bpm2` loses on possessions and wins on margin and log loss | Probable cause: BPM sums are about 1.4 times over-dispersed (projected-head slopes 0.72 for `bpm2`, 0.71 for `pos3`, 0.52 for `pipm_classic`, against 0.87 to 1.09 for others). Game heads shrink them, possessions score at unit slope. **Inferred**, not tested. |
+| Arm-versus-`lebron` native pairs | Only `bpm2` was paired with `lebron`. `t_pad` and others have lower point MSE in days 0–14. | **Not run.** No intervals. |
+| Game and possession cohorts differ in size | Game metrics use 2,455 (Gold) and 1,225 (Silver) games, possessions 2,423 and 1,221 | Harness definition. Not reconciled here. |
+| `context_free` possession and `actual_established` game views | Computed by the harness | **Not reported** here (in `benchmark.json`, partly in the JSON). |
+| Playoff week-clustered intervals | Gold [+0.054, +0.574] and Silver [+0.055, +1.306] for `bpm2` − `team_daily` projected RMSE, against inconclusive game-clustered intervals | Reported in the shared-views section. Clustering disagreement not resolved. |
 | Playoffs | The harness holds ratings at the last regular-season day. | Reported descriptively. |
 | `bpm2`–`lebron` pairs in the shared views | The harness pairs only with `team_daily`, `darko_dpm`, `ei_daily`, `hca` | **Missing.** Only native `lebron` pairs exist. |
 | Native DARKO and EI verdicts | Their heads include context. | **Missing.** Descriptive differences only. |
