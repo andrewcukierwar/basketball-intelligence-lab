@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-07
 - **Status:** Awaiting review
-- **Related issues:** #353 (parent #350), #351, #352
-- **Branch / commit / PR:** `claude/issue-353-xpm-features`, no PR (not authorized)
+- **Related issues:** #353 (parent #350), #351, #352, #413 (draft-slot source, resolved by PR #416)
+- **Branch / commit / PR:** `claude/issue-353-xpm-features`, no PR (not authorized). Build code commit `31ea15e`.
 
 ## Objective and authorized scope
 
@@ -11,29 +11,26 @@ Implement the xPM box and demographic prior with dated parents, the time-decayed
 
 ## Work completed
 
-- `src/bil/models/xpm/rapm.py`: decayed ridge RAPM on #352's targets (month and playoff cells, forecast-intercept rule, #26 coordinate search, weekly cutoffs, M60).
-- `src/bil/models/xpm/features.py`: 20 padded box rates, demographics from `RookieAttributes`, dated `prior-ahead` and `box-now` mappings, box-only variant, alpha selection, the falsification, season-ahead P, B90.
-- `src/bil/models/xpm/rolling.py`: daily and weekly rolling builds.
-- `tests/test_xpm_rapm.py`, `tests/test_xpm_features.py`; `docs/research/xpm-features.md` and `xpm-features-v1.json`; spec §3.3 amended (intercept notation, forecast rule, playoffs).
-- Builds (private): `xpm-rapm-v1`, `xpm-prior-v1`, `xpm-rolling-v1`. Commands are in `docs/research/xpm-features.md`.
+- `src/bil/models/xpm/rapm.py`, `features.py`, `rolling.py`; `tests/test_xpm_rapm.py`, `tests/test_xpm_features.py`; `docs/research/xpm-features.md` and `xpm-features-v1.json`; spec §3.3 and §3.4 amended.
+- Review fixes: B1 (development blocks scored the next season too; selection rerun), bubble cell order and `season_of`, raising fallbacks, dated season-ahead rows (`after_opener`, `prior_as_of`), roster-date restriction, extra tests.
+- Draft slot wired through #413's reader (merged main, no rebase).
+- Builds (private): `xpm-rapm-v2`, `xpm-prior-v3`, `xpm-rolling-v2`. v1 and prior-v2 are superseded and untouched.
 
 ## Key decisions and discoveries
 
-- Selected h = 730 days, lambda_O = lambda_D = 2,000 (flat surface), alpha = 1 for all four box ridges.
-- Falsification triggered: the demographic prior does not reliably beat box-only on total MSE for rookies or low experience; defense gains are significant, rookie offense is worse. Draft slot is absent because the bios file is not on this machine, so the test covers age, height and experience only.
-- No compute fallback was needed (about 22 minutes per RAPM arm).
-- `fit_joint` handles the month intercepts as dummy columns with no change to `bil.models.rapm`.
+- v2 selection: h = 730 days, lambda_O = 2,000, lambda_D = 1,000 (v1 had 2,000 / 2,000, biased by the scoring bug). Box ridge alpha 1 (offense) and 100 (defense).
+- Falsification with draft slot still triggered: no total interval excludes zero; rookie offense is significantly worse with demographics.
+- No compute fallback needed (about 25 minutes per RAPM arm, 8,852 s total).
 
 ## Verification performed
 
-See the final report for exact outputs of `pytest`, `ruff check`, `ruff format --check` and `mypy src`. No independent review has run.
+See the final report for the outputs of `pytest`, `ruff check`, `ruff format --check` and `mypy src`. No independent re-review of the v2 changes has run.
 
 ## Blockers and remaining risks
 
-- Draft slot missing (bios file). Supply it and rerun `features` and `rolling` to activate the draft terms.
 - `gt-weight` and `foul-wide` arms not built.
-- Independent review of the RAPM and leakage logic is still needed before merge.
+- Sparse-month intercepts are noisy; the half-life sits at the top of a flat grid.
 
 ## Next actions
 
-Independent review; if the bios become available, rebuild the prior; then #354 (stack) can read `xpm-prior-v1`, `xpm-rapm-v1` and `xpm-rolling-v1`.
+Re-review the fixes; #354 reads `xpm-prior-v3`, `xpm-rapm-v2`, `xpm-rolling-v2` and must filter season-ahead rows by `as_of_day <= d`.
