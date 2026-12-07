@@ -169,6 +169,9 @@ def input_hashes(build: Path, pipm_build: Path, cache: Path) -> dict[str, str]:
         "m11_context_freeze": sha256_file(RESEARCH / "m11-context-freeze.json"),
         "m11_protocol": sha256_file(RESEARCH / "m11-benchmark-protocol.md"),
         "lebron_freeze": sha256_file(RESEARCH / "lebron-freeze-v2.json"),
+        "expected_impact_outer_addendum": sha256_file(
+            RESEARCH / "expected-impact-outer-addendum.md"
+        ),
     }
 
 
