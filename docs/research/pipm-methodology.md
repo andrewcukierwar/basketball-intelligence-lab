@@ -210,6 +210,7 @@ Competing readings that could change results enter #332 as preregistered ablatio
 - Published PIPM values are agreement diagnostics only, after #332 commits its freeze record. This covers Goldstein's spreadsheets, BBall Index tables and archived snapshots (#333). They never enter fitting, shrinkage, re-centering, team-adjustment choice, calibration, or the choice between configurations.
 - S5's coefficients and constants are documented method inputs, not PIPM outputs, and may be used directly. S5's in-text examples (for example Curry's 2016–17 +12.1) are not targets either. The one carve-out is S6's Kawhi arithmetic, used as a unit-test fixture of the formulas (§3.1) and never as a selection criterion.
 - This specification does not authorize any capture, so #333 stays blocked until a capture route is approved. #333 must follow ADR-0051 and ADR-0054, store raw files privately, and commit only aggregate statistics with attribution.
+- **Update (2026-12-06):** the ADR-0054 amendment approved #333's archive and GitHub-copy routes after the #332 freeze. The capture recovered a primary-tier 2017–18 table and a secondary-tier copy covering 1973–74 to 2017–18. See the [data-source ledger](../data-sources.md).
 
 ## 7. Preregistered evaluation for #332
 
