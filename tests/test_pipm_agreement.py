@@ -124,15 +124,17 @@ def test_crosswalk_tiers_and_ambiguity() -> None:
 
 
 def test_crosswalk_is_order_independent_when_two_rows_claim_one_id() -> None:
-    names = {1: {"tony parker"}, 2: {"anthony parker"}}
+    names = {1: {"andre parker"}, 2: {"anthony parker"}}
     candidates = {1: 2000.0, 2: 1500.0}
-    rows = [published("Tony Parker", 2000.0), published("Tony Parker", 300.0)]
+    rows = [published("Andre Parker", 2000.0), published("Andre Parker", 300.0)]
     for order in (rows, rows[::-1]):
         matched, counts = agreement.crosswalk(order, candidates, names)
         assert matched == {}
         assert counts["ambiguous"] == 2
-    # A pass-2 match cannot take an ID that pass 1 already claimed.
-    rows = [published("Tony Parker", 2000.0), published("A. Parker", 1550.0)]
+    # A pass-2 match cannot take an ID that pass 1 already claimed: both IDs share the key
+    # "a parker", and only the unclaimed one is eligible.
+    candidates = {1: 1550.0, 2: 1500.0}
+    rows = [published("Andre Parker", 1550.0), published("A. Parker", 1520.0)]
     matched, _ = agreement.crosswalk(rows, candidates, names)
     assert matched == {0: 1, 1: 2}
 
@@ -245,8 +247,18 @@ def test_committed_output_holds_aggregates_only() -> None:
     for stratum, floor in blocks:
         for block in [stratum["minutes_check"], *_arm_blocks(stratum)]:
             assert set(block) <= STAT_KEYS
-            # refit has no dated parent before 2006-07, so its early seasons are empty
-            assert block["n"] >= floor or set(block) == {"n"}
+            if floor == 100:  # pooled
+                assert block["n"] >= floor
+    for season, values in result["by_season"].items():
+        for s in agreement.STRATA:
+            for arm in agreement.ARMS:
+                for side in agreement.SIDES:
+                    block = values[s][arm][side]
+                    # refit has no dated parent before 2006-07, so only those blocks are empty
+                    if arm == "refit" and season in ("2004-05", "2005-06"):
+                        assert block == {"n": 0}
+                    else:
+                        assert block["n"] >= 20 and "pearson" in block
 
 
 def test_no_published_name_in_committed_files() -> None:
@@ -257,6 +269,12 @@ def test_no_published_name_in_committed_files() -> None:
     import csv
 
     names = {row["Player"] for row in csv.DictReader(copies[0].open(encoding="utf-8"))}
-    texts = [COMMITTED.read_text(), (root / "docs/research/pipm-agreement.md").read_text()]
-    leaked = [n for n in names if len(n) > 5 and any(n in text for text in texts)]
+    paths = [
+        COMMITTED,
+        root / "docs/research/pipm-agreement.md",
+        root / "docs/research/pipm-methodology.md",
+        *(root / "docs/agent-runs").glob("*pipm-agreement*.md"),
+    ]
+    texts = [path.read_text().lower() for path in paths]
+    leaked = [n for n in names if len(n) > 5 and any(n.lower() in text for text in texts)]
     assert not leaked
