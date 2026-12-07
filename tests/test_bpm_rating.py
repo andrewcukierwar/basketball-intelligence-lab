@@ -145,13 +145,14 @@ def add_prior(db: duckdb.DuckDBPyConnection, year: int = 2018) -> None:
         for k in range(8):
             player = 100 + k
             db.execute(
-                "INSERT INTO desc_player VALUES (?, ?, ?, ?, ?)",
+                "INSERT INTO desc_player VALUES (?, ?, ?, ?, ?, 2000.0, 70.0)",
                 [arm.name, year, player, 1.0 * i + k / 10, 0.5 * i + k / 20],
             )
     # A retired player with a prior rating but no minutes this season.
     for i, arm in enumerate(ARMS):
         db.execute(
-            "INSERT INTO desc_player VALUES (?, ?, 999, ?, ?)", [arm.name, year, 7.0 + i, 3.0]
+            "INSERT INTO desc_player VALUES (?, ?, 999, ?, ?, 2000.0, 70.0)",
+            [arm.name, year, 7.0 + i, 3.0],
         )
 
 
@@ -607,3 +608,29 @@ def test_t_pad_weights_prior_target() -> None:
     assert padded[key]["t_o"] == pytest.approx(
         (plain[key]["t_o"] * poss + spec.X_TEAM * (3 - 2.5)) / (poss + spec.X_TEAM)
     )
+
+
+def test_carry_target_is_regressed_with_s8_small_sample_rule() -> None:
+    db = make_db(5)
+    add_prior(db)
+    for arm in ARMS:
+        db.execute(
+            "INSERT INTO desc_player VALUES (?, 2018, 998, 103.0, 80.0, 5.0, 2.0)", [arm.name]
+        )
+    rating.run_clock(db, 2019, "asof", B_FIT)
+    cut = START + timedelta(days=2)
+    by = {r["player"]: r for r in rows(db, "out_asof") if r["cutoff"] == cut}
+    est = -4.75 + 0.175 * 5.0 / (2.0 + 4)
+    w = (450 - 5.0) / 3
+    for i, arm in enumerate(ARMS):
+        cameo = by[998]
+        if arm.carry:
+            assert cameo[f"{arm.name}_bpm"] == pytest.approx((5 * 103.0 + w * est) / (5 + w))
+            assert cameo[f"{arm.name}_obpm"] == pytest.approx(
+                (5 * 80.0 + w * est * 1.7 / 2.0) / (5 + w)
+            )
+            assert abs(cameo[f"{arm.name}_bpm"] - est) < 4  # close to Est', not 103
+        else:
+            assert cameo[f"{arm.name}_bpm"] == pytest.approx(est * 0 + -4.75)
+        # 2,000 minutes: w' = 0, so the target is his prior BPM exactly.
+        assert by[999][f"{arm.name}_bpm"] == pytest.approx(7.0 + i if arm.carry else -4.75)

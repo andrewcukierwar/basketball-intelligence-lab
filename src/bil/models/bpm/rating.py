@@ -35,7 +35,7 @@ from bil.models.lebron.luck import (
     season_sources,
 )
 
-CONTRACT = "bpm-rating-issue-337-v1"
+CONTRACT = "bpm-rating-issue-337-v2"
 ROSTERS = Path("raw/player-identity-2026-11-29/sportsdataverse-rosters")
 DESCRIPTIVE = "9999-12-31"
 INVARIANT_TOL = 1e-6
@@ -87,7 +87,7 @@ FROM y GROUP BY gdate, off_team;
 """
 GLOBAL_SQL = """
 CREATE TABLE IF NOT EXISTS desc_player (arm VARCHAR, season INT, player BIGINT, bpm DOUBLE,
-  obpm DOUBLE);
+  obpm DOUBLE, mp DOUBLE, g DOUBLE);
 CREATE TABLE IF NOT EXISTS desc_team (season INT, team BIGINT, t DOUBLE, t_o DOUBLE);
 """
 
@@ -431,8 +431,12 @@ def run_arm(db: duckdb.DuckDBPyConnection, arm: Arm, clock: str, b_fit: float, y
         )
     else:
         db.execute(
-            "CREATE OR REPLACE TEMP TABLE carry AS SELECT player, bpm, obpm FROM desc_player "
-            f"WHERE arm = '{arm.name}' AND season = {year - 1}"
+            "CREATE OR REPLACE TEMP TABLE carry AS "
+            f"WITH d AS (SELECT *, {spec.EST_INTERCEPT} + {spec.EST_SLOPE} * mp / "
+            f"(g + {spec.EST_GAMES_OFFSET}) AS est, greatest(0, ({spec.FULL_MINUTES} - mp) / 3) "
+            f"AS w FROM desc_player WHERE arm = '{arm.name}' AND season = {year - 1}) "
+            "SELECT player, (mp * bpm + w * est) / (mp + w) AS bpm, "
+            f"(mp * obpm + w * est * {spec.OBPM_SPLIT!r}) / (mp + w) AS obpm FROM d"
         )
         est = f"({spec.EST_INTERCEPT} + {spec.EST_SLOPE} * u.mp / (u.g + {spec.EST_GAMES_OFFSET}))"
         tb = f"coalesce(k.bpm, {est})" if arm.carry else est
@@ -480,8 +484,8 @@ def run_clock(
         violations[arm.name] = run_arm(db, arm, clock, b_fit, year)
         if clock == "season":
             db.execute(
-                f"INSERT INTO desc_player SELECT '{arm.name}', {year}, player, bpm, obpm "
-                f"FROM arm_{arm.name}"
+                f"INSERT INTO desc_player SELECT '{arm.name}', {year}, a.player, a.bpm, a.obpm, "
+                f"u.mp, u.g FROM arm_{arm.name} a JOIN uni u USING (cutoff, player)"
             )
             if arm.name == "bpm2":  # T-pad's prior-season target (spec 3.6)
                 db.execute(f"INSERT INTO desc_team SELECT {year}, team, t, t_o FROM tgt")
