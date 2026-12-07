@@ -38,8 +38,8 @@ S8's sequence, per team (stint) and clock: per-100 box rates → position and ro
 ### 3.1 Per-100 rates and possessions
 
 - **Documented (S8):** all statistics are per 100 team possessions.
-- **Original:** player per-100 rates are stat × 100 / player possessions, where player possessions are the summed `poss` column of the pinned regular-season player game logs (`BOX_PINS`, the logs PIPM and LEBRON use). That column counts the team's possessions with the player on court. Team possessions are the team log's `poss`. S8 does not give a possession estimator; B-Ref's box-derived estimate may differ from the NBA's, which is a known source of difference for #339.
-- **Possession share** sᵢ = player possessions / team possessions. It sums to about 5 over a team and is S8's "% of possessions played" (S8's LeBron VORP example uses 0.70).
+- **Original:** player per-100 rates are stat × 100 / player possessions, where player possessions are the summed `poss` column of the pinned regular-season player game logs (`BOX_PINS`, the logs PIPM and LEBRON use). That column counts possessions with the player on court (**Inferred**: an offense/defense average, as NBA Stats reports it). Team possessions are the team log's `poss`. S8 does not give a possession estimator; B-Ref's box-derived estimate may differ from the NBA's, which is a known source of difference for #339.
+- **Possession share (Original scaling):** sᵢ = 5 · possᵢ / Σⱼ possⱼ, summing over every player of the team on the same clock. It is S8's "% of possessions played" (S8's LeBron VORP example uses 0.70). Raw player `poss` divided by team `poss` sums to about 5.06 per team (2018–19 logs: 5.02–5.11), so it is rescaled to sum to exactly 5. For a traded player, possᵢ is his possessions with that team and the denominator is that team's full total, so stint shares never exceed the team's.
 - **Adjusted shot attempts (Inferred):** TSA = FGA + 0.44 · FTA. S8 labels the FTA row "FTA (=0.44*FGA)", and in all four role rows the FTA coefficient equals 0.44 × the FGA coefficient (−0.246 = 0.44 × −0.560, −0.343, −0.145, −0.208 likewise).
 
 ### 3.2 Position estimate
@@ -86,7 +86,7 @@ Role_reg = 6.00 − 6.642 · %AST − 8.544 · %ThreshPts
 | FGA | −0.560 | −0.780 | −0.330 | −0.472 |
 | FTA | −0.246 | −0.343 | −0.145 | −0.208 |
 
-- **Single-value rows (Inferred).** S8's table shows one value for BPM PTS, 3PM, TOV and PF and for OBPM PTS, 3PM, AST and PF. The BPM values are confirmed constant by the LeBron example (they enter unchanged at position 2.3). The OBPM ones are read as constant across positions. For OBPM AST, S8's prose says assists count less for bigs than in total BPM; a constant 0.476 against BPM's 1.034 at position 5 satisfies that, but a lost second cell cannot be excluded (unknown 2).
+- **Single-value rows (Inferred).** S8's table shows one value for BPM PTS, 3PM, TOV and PF and for OBPM PTS, 3PM, AST and PF. The BPM values are confirmed constant by the LeBron example, whose rows use 0.860, 0.389, −0.964 and −0.367 unchanged at position 2.3 (**Documented**). The OBPM ones are read as constant across positions. For OBPM AST, S8's prose says assists count less for bigs than in total BPM; a constant 0.476 against BPM's 1.034 at position 5 satisfies that, but a lost second cell cannot be excluded (unknown 2).
 - **Position constant (Documented):** 0 for positions ≥ 3, falling linearly to −0.818 (BPM) or −1.698 (OBPM) at position 1: −0.818 · (3 − p)/2 for p < 3.
 - **Role constant (Documented endpoints, Inferred shape):** −2.774 at role 1, 0 at role 3, +2.774 at role 5 (OBPM: ∓0.860). BIL reads it as linear through all three points: 2.774 · (r − 3)/2. S8's example uses the role < 3 branch.
 - **Raw BPM (Documented):** raw = Σ_k c_k(p, r) · x_k + position constant + role constant, with x_k the per-100 rates. Raw OBPM is the same with OBPM coefficients.
@@ -96,7 +96,7 @@ Role_reg = 6.00 − 6.642 · %AST − 8.544 · %ThreshPts
 **Documented (S8):** "Calculate the team-average points per adjusted shot attempt and compare this to the baseline points per adjusted shot attempt used by the regression." Then "adding a constant points per adjusted shot attempt to all players on the team."
 
 - **Inferred (form):** Adj. PTSᵢ = PTSᵢ + TSAᵢ · (B − PPTSA_team), per 100. The constant is in points per adjusted shot attempt, so it becomes points through the player's own attempts. S8's LeBron cell ("34.9 adjusted to 30.4") is consistent in direction: an efficient team's players are adjusted down.
-- **Unknown (baseline B).** S8 gives no value. **Primary `pts-fit` (Original):** B is the league PTS/TSA over the pinned box logs for 2003–04 to 2015–16, the overlap of BIL's data with S8's fitting window (1996–97 to 2015–16, §6). It is one constant, computed once from box totals and recorded in the build manifest.
+- **Unknown (baseline B).** S8 gives no value. **Primary `pts-fit` (Original):** B is the league PTS/TSA over the pinned box logs for 2003–04 to 2015–16, the overlap of BIL's data with S8's fitting window (1996–97 to 2015–16, §6). It is one constant, computed once from box totals and recorded in the build manifest. Like S8's coefficients, it is a fixed fit-era constant: it is pre-cutoff for every 2016–17 and later value, including all 2023–26 evaluation seasons, and it overlaps (uses later seasons for) as-of values in 2003–04 to 2015–16. Development metrics for those seasons carry that label.
 - **Ablation `pts-season` (Experimental):** B is the league PTS/TSA on the same clock, which removes era drift in shooting.
 - **Ablation `pts-off`:** no adjustment.
 - The LeBron cell is not a target and B is never chosen to reproduce it (§6).
@@ -110,7 +110,7 @@ Role_reg = 6.00 − 6.642 · %AST − 8.544 · %ThreshPts
 - **Unknown (meaning of "adjusted").** **Primary `T-sos` (Inferred):** T = net rating per 100 relative to league (ORtg − DRtg, unadjusted points over box-log possessions) plus the possession-weighted mean of opponents' net ratings on the same clock, plus the lead correction. This is PIPM's `T-sos` rule (#331). "Adjusted efficiency" usually means schedule-adjusted on Basketball-Reference.
 - **Ablation `T-raw`:** no schedule term. **Ablation `lead-off`:** L̄ = 0. **Ablation `T-off`:** no team adjustment, emitting `raw_bpm`, `raw_obpm` and `raw_dbpm` = raw_bpm − raw_obpm. **Ablation `T-pad` (as of only):** the as-of team target is padded toward the team's prior-season descriptive target with S7's `pm_100` X = 1,007.21 possessions, as in PIPM.
 - **OBPM (Unknown, Original):** S8 does not describe OBPM's own constant. BIL applies the same rule with the offensive target T_O = (ORtg − league) + the offensive half of the schedule term + 0.0875 · L̄ (half the lead correction). Then DBPM = BPM − OBPM satisfies Σ sᵢ · DBPMᵢ = T − T_O.
-- **Invariant:** within each team stint, Σ sᵢ · BPMᵢ = T and Σ sᵢ · OBPMᵢ = T_O to 1e-6 (#337's falsification).
+- **Invariant:** within each team stint and on both clocks, the team-adjusted values *before* the as-of low-minute regression (§3.8) satisfy Σ sᵢ · BPMᵢ = T and Σ sᵢ · OBPMᵢ = T_O to 1e-6 (#337's falsification). The regression then moves low-minute players, so final as-of values are not constrained; #337 emits both.
 - **No team games before the cutoff:** *c* = 0.
 
 ### 3.7 Traded players (Original)
@@ -123,19 +123,19 @@ S8 is silent. Position, role, team context and team adjustment are computed per 
   - **Descriptive clock:** not applied. S8's season BPM has only the position and role shrinkage.
   - **As-of clock (Original application):** applied after the team adjustment. **Primary `carry`:** Est is replaced by the player's season *s*−1 descriptive BPM when he has one (same configuration and ablation as the arm), keeping S8's weight *w*. Otherwise S8's Est. **Ablation `carry-none`:** S8's Est for everyone.
   - **OBPM (Original):** the same weight, toward the prior-season OBPM under `carry`, otherwise toward Est · 1.7/2.0 (S8's replacement split, −1.7 offense and −0.3 defense, below). DBPM = BPM − OBPM.
-  - **MP = 0:** BPM and OBPM equal their targets.
+  - **MP = 0 before the cutoff** (a carried player who has not yet played this season): BPM and OBPM equal their targets. A player with neither current-season minutes nor a prior-season rating, such as a rookie before his first game, has no as-of row; the #338 predictor gives him the replacement split (§7).
 - **VORP (Documented):** (BPM + 2.0) · sᵢ · (team games / 82), per stint, summed. S8's example: (7.6 + 2.0) × 0.70 × 82/82 = 6.7. S8 states replacement level as about −1.7 offense and −0.3 defense.
 
 ### 3.9 Worked-example fixture
 
-S8's LeBron 2017 example is a unit-test fixture of §3.4's arithmetic only (as PIPM used S6's Kawhi example): from S8's stated per-100 inputs, position 2.3 and role 1.0, the test checks each interpolated coefficient to ±0.001, the position (−0.3) and role (−2.8) constants to ±0.05, and the raw sum (15.6) to ±0.15 (S8 rounds its column total). It never selects B, the team target or any variant (§6).
+S8's LeBron 2017 example is a unit-test fixture of §3.4's arithmetic only (as PIPM used S6's Kawhi example): from S8's stated per-100 inputs, position 2.3 and role 1.0, the test checks each unrounded interpolated coefficient to ±0.0015, the position (−0.3) and role (−2.8) constants to ±0.05, and the raw sum (15.6) to ±0.15 (S8 rounds its column total). It never selects B, the team target or any variant (§6).
 
 ## 4. BIL inputs, clocks and leakage
 
 | Step | BIL input | Descriptive clock | As-of clock |
 | --- | --- | --- | --- |
 | Box counts, MP, possessions, G | Pinned regular-season player and team game logs (`BOX_PINS`, 2003–04 onward) | That season | Games dated before the cutoff |
-| Listed position | SportsDataverse rosters | Season *s* file | Season *s*−1 file, else 3.0 |
+| Listed position | SportsDataverse rosters (ending-year file names: `rosters_2011` is 2010–11) | Season *s* file | Season *s*−1 file, else 3.0. The files are end-of-season or latest-refresh lists, so a season *s*−1 file may carry later corrections; this is a minor caveat for a static attribute that enters with 50 minutes' weight. |
 | Team context B, PPTSA | Team logs | `pts-fit` constant; team PPTSA over the season | Same constant; team PPTSA before the cutoff |
 | Team ratings and schedule term | Team logs, as PIPM `T-sos` | That season | Before the cutoff |
 | Lead correction L̄ | Canonical model rows | That season | Before the cutoff |
@@ -146,7 +146,7 @@ S8's LeBron 2017 example is a unit-test fixture of §3.4's arithmetic only (as P
 **Leakage guardrails.**
 - Every as-of value for date *d* uses only games dated before *d*. A test must show that appending later games leaves earlier as-of values unchanged.
 - Prior-season targets and positions use only ended seasons.
-- `pts-fit`'s B uses 2003–04 to 2015–16 only.
+- `pts-fit`'s B uses 2003–04 to 2015–16 only, and is labeled as overlapping for as-of values in those seasons (§3.5).
 
 ## 5. Unknowns register
 
@@ -154,12 +154,12 @@ S8's LeBron 2017 example is a unit-test fixture of §3.4's arithmetic only (as P
 2. The OBPM AST coefficient at position 5 (§3.4): one value shown, read as constant. Not ablatable without a number; #339's post-freeze audit may reveal it.
 3. Whether the team target is schedule-adjusted (§3.6). Ablation `T-raw`.
 4. The sign of the lead correction (text and arithmetic disagree; BIL follows the arithmetic). Ablation `lead-off`.
-5. OBPM's own team constant and the split of the lead correction (§3.6).
-6. Minutes versus possession weights in the team adjustment (§3.6). Not ablated: on box logs the two differ only by on-court pace.
-7. How "% of Team X" is scaled (§3.2) and whether the team denominator includes opponents.
-8. The listed-position mapping and the role-constant shape above role 3 (§3.2, §3.4).
+5. OBPM's own team constant and the split of the lead correction (§3.6). Not ablated: the lead term is a fraction of a point per 100 for most teams, and BPM itself does not depend on the split.
+6. Minutes versus possession weights in the team adjustment (§3.6). Not ablated: after the §3.1 rescaling the two differ only through on-court pace differences between players of one team.
+7. How "% of Team X" is scaled (§3.2) and whether the team denominator includes opponents. Not ablated: at the 0.2 scale a team-average player maps to position 2.13 + 0.2 · 5.305 = 3.19 and role 6 − 0.2 · 15.186 = 2.96, both near the 3.0 team mean, while a team-plus-opponent denominator gives position near 2.3. That supports the chosen scale, and the team normalization absorbs any level difference.
+8. The listed-position mapping and the role-constant shape above role 3 (§3.2, §3.4). Not ablated: the listed position enters with 50 minutes' weight before normalization, and the role constant's endpoints are documented.
 9. Whether and how S8's small-sample rule applies to season or daily ratings (§3.8). Ablation `carry-none`.
-10. Traded players (§3.7).
+10. Traded players (§3.7). Not ablated: per-stint context is the natural reading of a team-based method, and traded stints are a small share of possessions.
 11. Whether published BPM history has been restated since 2020.
 
 ## 6. Published BPM values (ADR-0055)
@@ -180,7 +180,7 @@ S8's LeBron 2017 example is a unit-test fixture of §3.4's arithmetic only (as P
 - **Primary arm:** as-of daily `bpm2`: `pts-fit`, `T-sos` with lead correction, `carry`.
 - **Comparators:** frozen `ei_daily`, DARKO DPM on corrected folds (#310), LEBRON v2 (`lebron-classic`), PIPM (`pipm-classic`, #332), `team_daily` and `hca`.
 - **Possession predictor (fixed now).** Each scored possession is predicted as level + Σ_offense OBPM − Σ_defense DBPM, per 100 possessions, from the as-of ratings before the game's date. The level is LEBRON v2 `classic`'s `recent:30` head reused without reselection, as in #332. Players with no rating get the replacement split (−1.7, −0.3) (S8). Every arm and ablation uses this predictor.
-- **Harness:** the M11 shared scorer (`src/bil/evaluation/`), exactly as #332: native view primary, shared M11 views secondary, on DARKO's exact scored possessions and games. The freeze record names the harness commit.
+- **Harness:** the M11 shared scorer (`src/bil/evaluation/`), exactly as #332: native view primary, shared M11 views secondary, on DARKO's exact scored possessions and games. Game metrics use the matched #39 daily margin heads fit on 2021–23 development games, with minutes and pace held fixed, as for LEBRON v2 and PIPM. The freeze record names the harness commit.
 - **Primary metric:** regular-season possession MSE against unadjusted actual points, overall and for days 0–14. The paired difference gets a game-clustered 95% bootstrap interval (2,000 resamples, seed 2023). An arm or ablation "improves" only if that interval lies entirely below 0.
 - **Secondary metrics:** team-game margin RMSE and win log loss with game- and week-clustered intervals; calibration; year-to-year stability of descriptive BPM; prediction of next-season independent RAPM (#28 labels).
 - **Ablations, each against `bpm2`:**
