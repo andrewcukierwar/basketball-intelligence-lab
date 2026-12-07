@@ -260,6 +260,7 @@ def test_check_freeze_recomputes_the_real_record(
         "m11-context-freeze.json",
         "m11-benchmark-protocol.md",
         "lebron-freeze-v2.json",
+        "expected-impact-outer-addendum.md",
         "bpm-methodology.md",
         "bpm-rating-v3.json",
     ):
