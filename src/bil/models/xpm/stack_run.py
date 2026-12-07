@@ -172,10 +172,29 @@ def inner_fold_report(
             rows[str(t)] = row
         out[kind] = {
             "folds": rows,
+            "pooled": pooled_folds(rows, margin_grams, grams),
             "margin_stability": mfam.get("stability"),
             "poss_stability": pf.get("stability"),
         }
     return out
+
+
+def pooled_folds(
+    rows: Mapping[str, Mapping[str, float]],
+    margin_grams: Mapping[int, st.Gram],
+    poss_grams_: Mapping[int, st.Gram],
+) -> dict[str, float]:
+    """Fold MSEs pooled with game (margin) or possession (possession) weights."""
+    out: dict[str, float] = {}
+    for key in {k for r in rows.values() for k in r}:
+        grams = margin_grams if key.startswith("margin") else poss_grams_
+        num = den = 0.0
+        for t, r in rows.items():
+            if key in r:
+                num += r[key] * grams[int(t)].n
+                den += grams[int(t)].n
+        out[key] = num / den if den else float("nan")
+    return dict(sorted(out.items()))
 
 
 def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict[str, Any]:
@@ -399,6 +418,7 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         "upstream_sha256": dict(sorted(upstream.items())),
         "input_sha256": dict(sorted(digests.items())),
         "output_sha256": outputs,
+        "parameters": params,
         "rating_rows": rating_rows,
         "forecast_rows": int(len(forecasts["game_id"])),
         "python": platform.python_version(),

@@ -398,6 +398,7 @@ def fit_stack_family(
         out["kappa"] = sel["kappa"]
         if sel["kappa"] > 0:
             out["ridge"] = st.fit_parents(grams, n_free, openers, sel["kappa"], anchor)
+            out["stability_ridge"] = st.stability({t: f.weights for t, f in out["ridge"].items()})
     out["used"] = out["ridge"] if out["ridge"] is not None else plain
     return out
 
@@ -603,6 +604,7 @@ def family_json(family: Mapping[str, Any], components: Sequence[str]) -> dict[st
         "kappa": family["kappa"],
         "selection": family["selection"],
         "stability": family.get("stability"),
+        "stability_after_ridge": family.get("stability_ridge"),
         "plain": {str(t): fit_json(f, components) for t, f in sorted(family["plain"].items())},
     }
     if family["ridge"] is not None:
