@@ -32,6 +32,7 @@ import bil.models.xpm.rapm as rapm
 import bil.models.xpm.stack as st
 import bil.models.xpm.stack_data as sd
 from bil.models.lebron.luck import _sha256
+from bil.models.xpm.features import COL
 from bil.models.xpm.stack_build import (
     MARGIN_ARMS,
     OUTPUT_ARMS,
@@ -47,12 +48,14 @@ from bil.models.xpm.stack_build import (
     fit_stack_family,
     forecast_rows,
     model_id,
+    output_days,
     penalty_features,
     poss_grams,
     residuals,
     season_grams,
     team_features,
     total_gram,
+    tree_state,
 )
 
 FloatArray = NDArray[np.float64]
@@ -73,12 +76,21 @@ class ArmState:
     """Everything one arm's stack needs: dated snapshots, features and Grams."""
 
     tables: sd.ArmTables
-    ahead: dict[int, fc.Snapshot] = field(default_factory=dict)
+    omega: Any = None
+    ahead: dict[int, fc.Snapshot] = field(default_factory=dict)  # centered at the opener
+    ahead_cache: dict[tuple[int, int], fc.Snapshot | None] = field(default_factory=dict)
     inseason: dict[tuple[int, int], fc.Snapshot] = field(default_factory=dict)
     feats_ahead: TeamFeatures | None = None
     feats_ins: TeamFeatures | None = None
     grams_ahead: dict[int, st.Gram] = field(default_factory=dict)
     grams_ins: dict[int, st.Gram] = field(default_factory=dict)
+
+    def ahead_at(self, season: int, day: int) -> fc.Snapshot | None:
+        """The frozen season-ahead components re-centered at ``day`` (spec §3.7: per cutoff)."""
+        key = (season, day)
+        if key not in self.ahead_cache:
+            self.ahead_cache[key] = sd.ahead_snapshot(self.tables, season, self.omega, day)
+        return self.ahead_cache[key]
 
 
 def build_arm(
@@ -89,7 +101,7 @@ def build_arm(
     cutoffs: Mapping[int, IntArray],
     seasons: Sequence[int],
 ) -> ArmState:
-    state = ArmState(tables)
+    state = ArmState(tables, omega)
     for s in seasons:
         snap = sd.ahead_snapshot(tables, s, omega)
         if snap is not None:
@@ -104,7 +116,7 @@ def build_arm(
     all_mask = np.isin(games.season, list(seasons))
 
     def ahead_for(season: int, day: int) -> fc.Snapshot | None:
-        return state.ahead.get(season)
+        return state.ahead_at(season, day)
 
     def ins_for(season: int, day: int) -> fc.Snapshot | None:
         c = sd.rating_cutoff(cutoffs[season], day)
@@ -202,6 +214,9 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     if npos not in ("box", "canonical"):
         raise ValueError("npos must be 'box' or 'canonical'")
+    tree = tree_state()
+    if tree["dirty"]:
+        raise ValueError("Commit src and tests before building: the manifest binds the commit")
     started = time.perf_counter()
     staging = out.with_name(out.name + ".partial")
     staging.mkdir(parents=True)
@@ -210,7 +225,8 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
     prior_dir, rolling_dir = processed / "xpm-prior-v3", processed / "xpm-rolling-v2"
     digests: dict[str, str] = {}
     canonical = sd.canonical_possession_counts(poss_dir, digests)
-    games = sd.load_games(data_root, digests, canonical if npos == "canonical" else None)
+    neutral = sd.neutral_site_games(poss_dir)
+    games = sd.load_games(data_root, digests, canonical if npos == "canonical" else None, neutral)
     pace_check = float(games.npos_box[np.isin(games.season, (2021, 2022))].mean())
     if abs(pace_check - fc.FROZEN_PACE) > 1e-6:
         raise ValueError(f"frozen #39 pace mismatch: {pace_check} vs {fc.FROZEN_PACE}")
@@ -222,6 +238,19 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
     proj = sd.Projections(sd.build_box_index(box))
     counts = sd.PossessionCounts(rows)
     omega_cache: dict[tuple[int, int], FloatArray] = {}
+    box_pids, box_inverse = np.unique(box.player, return_inverse=True)
+    box_poss_cache: dict[int, FloatArray] = {}
+
+    def box_possessions(season: int, ids: IntArray) -> FloatArray:
+        """Per-player box-log possessions of ``season`` (regular and playoff), Original fallback
+        for centering weights when the season has no canonical rows."""
+        if season not in box_poss_cache:
+            m = box.season == season
+            box_poss_cache[season] = np.bincount(
+                box_inverse[m], weights=box.values[m, COL["poss"]], minlength=len(box_pids)
+            )
+        at = np.minimum(np.searchsorted(box_pids, ids), len(box_pids) - 1)
+        return np.where(box_pids[at] == ids, box_poss_cache[season][at], 0.0)
 
     def omega(ids: IntArray, season: int, cutoff: int) -> FloatArray:
         key = (season, cutoff)
@@ -231,6 +260,8 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         present = counts.pids[at] == ids
         cur = np.where(present[:, None], omega_cache[key][at], 0.0)
         prev = np.where(present[:, None], counts.whole(season - 1)[at], 0.0)
+        if prev.sum() <= 0.0:  # previous season has no canonical rows: box-log possessions
+            prev = np.repeat(box_possessions(season - 1, ids)[:, None], 2, axis=1)
         return fc.centering_weights(cur, prev)
 
     openers = {int(s): int(games.day[games.season == s].min()) for s in np.unique(games.season)}
@@ -288,18 +319,32 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
     base = (games.season >= st.FIRST_OUTPUT) & (games.season <= st.LAST_TARGET)
     ins_games = base & np.isin(games.season, in_seasons)
     gammas: dict[str, tuple[float, float, int, float, float]] = {}
+    plain_gammas: dict[str, tuple[float, float, float, float]] = {}
+    plain_parents: dict[str, dict[str, Mapping[int, st.StackFit]]] = {
+        arm: {k: fam[arm][k]["plain"] for k in ("ahead", "ins")} for arm in MARGIN_ARMS
+    }
+    plain_parents[STATIC] = {"ahead": fam["xpm"]["ahead"]["plain"], "ins": {}}
+    plain_parents[STACK_POSS] = {
+        "ahead": with_game_layer(pfam["ahead"]["plain"], xs.grams_ahead),
+        "ins": with_game_layer(pfam["ins"]["plain"], xs.grams_ins),
+    }
     for arm in OUTPUT_ARMS:
-        if arm == STATIC:
-            feats, parents, mask = xs.feats_ahead, game_parents[arm]["ahead"], base
-        else:
-            feats, parents, mask = state_of[arm].feats_ins, game_parents[arm]["ins"], ins_games
-        assert feats is not None
-        idx, res, _ = residuals(games, feats, parents, mask)
-        g, gc, g_ols, gc_ols = fit_overlap(games, pen, idx, res)
-        gammas[arm] = (g, gc, len(idx), g_ols, gc_ols)
-        log(
-            f"gamma {arm}: load {g:.5f} (ols {g_ols:.5f}) cos {gc:.5f} (ols {gc_ols:.5f}) on {len(idx)} games"
-        )
+        for used, target in ((game_parents, gammas), (plain_parents, plain_gammas)):
+            if arm == STATIC:
+                feats, parents, mask = xs.feats_ahead, used[arm]["ahead"], base
+            else:
+                feats, parents, mask = state_of[arm].feats_ins, used[arm]["ins"], ins_games
+            assert feats is not None
+            idx, res, _ = residuals(games, feats, parents, mask)
+            g, gc, g_ols, gc_ols = fit_overlap(games, pen, idx, res)
+            if target is gammas:
+                gammas[arm] = (g, gc, len(idx), g_ols, gc_ols)
+                log(
+                    f"gamma {arm}: load {g:.5f} (ols {g_ols:.5f}) cos {gc:.5f} "
+                    f"(ols {gc_ols:.5f}) on {len(idx)} games"
+                )
+            else:
+                plain_gammas[arm] = (g, gc, g_ols, gc_ols)
 
     table: dict[str, list[Any]] = defaultdict(list)
     out_mask = np.isin(games.season, OUTPUT_SEASONS)
@@ -336,6 +381,7 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         "stability_flagged": flagged,
         "canonical_over_box_possessions": ratio,
         "neutral_or_malformed_games_skipped": games.neutral_skipped,
+        "neutral_site_games": int(games.neutral.sum()),
         "arms": {},
     }
     arm_params: dict[str, Any] = params["arms"]
@@ -347,6 +393,12 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
             "gamma_load_unconstrained": g_ols,
             "gamma_cos_unconstrained": gc_ols,
             "gamma_games": n_gamma,
+            "plain_parents": {
+                "gamma_load": plain_gammas[arm][0],
+                "gamma_cos": plain_gammas[arm][1],
+                "gamma_load_unconstrained": plain_gammas[arm][2],
+                "gamma_cos_unconstrained": plain_gammas[arm][3],
+            },
         }
         if arm in MARGIN_ARMS:
             entry["ahead"] = family_json(fam[arm]["ahead"], st.AHEAD_COMPONENTS)
@@ -380,22 +432,22 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         sink = RatingSink()
         for s in OUTPUT_SEASONS:
             t = st.parent_key(s)
-            sched = cutoffs.get(s)
-            if sched is None or len(sched) < 2:
-                sched = sd.weekly_schedule(openers[s], last_regular[s])
-            if arm != STATIC and s in in_seasons:
-                vec = game_parents[arm]["ins"][t].weights
-                for c in sched:
-                    snap = state.inseason.get((s, int(c)))
-                    if snap is not None:
-                        sink.add(s, int(c), snap, vec)
-            else:
-                snap_a = state.ahead.get(s)
-                if snap_a is None:
-                    continue
-                vec = game_parents[arm]["ahead"][t].weights
-                for c in sched:
-                    sink.add(s, int(c), snap_a, vec)
+            sched = cutoffs.get(s, np.zeros(0, dtype=np.int64))
+            use_ins = arm != STATIC and s in in_seasons
+            # One snapshot per calendar day. In-season arms carry the latest cutoff snapshot
+            # at or before the day forward (as-of safe); season-ahead ratings are re-centered
+            # at the day.
+            for d in output_days(openers[s], last_regular[s]):
+                if use_ins:
+                    c = sd.rating_cutoff(sched, d)
+                    snap = state.inseason.get((s, c)) if c is not None else None
+                    vec = game_parents[arm]["ins"][t].weights
+                else:
+                    snap = state.ahead_at(s, d)
+                    vec = game_parents[arm]["ahead"][t].weights
+                if snap is None:
+                    raise ValueError(f"{arm}: no snapshot for season {s} day {d}")
+                sink.add(s, d, snap, vec)
         rating_rows[arm] = sink.write(
             staging / f"ratings_{arm}.parquet", model_id(arm), hashes[arm]
         )
@@ -408,7 +460,8 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
     upstream = {f"{d}/{f}": _sha256(processed / d / f) for d, files in UPSTREAM for f in files}
     manifest = {
         "contract": st.CONTRACT,
-        "git_commit": rapm._git_commit(),
+        "git_commit": tree["git_commit"],
+        "tree_dirty": tree["dirty"],
         "code_sha256": code_hashes(),
         "config": {
             "npos_source": npos,

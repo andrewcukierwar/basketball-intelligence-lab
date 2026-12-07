@@ -257,7 +257,7 @@ def test_s_bar_uses_only_earlier_team_games() -> None:
     s_total = np.array([2.0, 4.0, 6.0, 8.0, 10.0, 20.0])
     bar = sb.s_bar(season, day, s_total, minimum=4)
     season_one = (2 + 4 + 6 + 8) / 8
-    assert bar[0] == pytest.approx(season_one)  # no earlier game, no earlier season: own mean
+    assert bar[0] == 0.0  # no earlier game and no earlier season: never the season's own mean
     assert bar[1] == pytest.approx(2.0 / 2)  # one earlier game, nothing before season 1
     assert bar[2] == pytest.approx(2.0 / 2)  # same date: the other day-2 game is not earlier
     assert bar[3] == pytest.approx((2.0 + 4.0 + 6.0) / 6)  # six earlier team-games
@@ -287,3 +287,75 @@ def test_forecast_inputs_use_only_games_before_the_date() -> None:
     s2, u2 = fc.team_sums(snap, ids2, mins2, day)
     np.testing.assert_allclose(s1, s2)
     assert u1 == u2
+
+
+def test_daily_adapter_covers_every_calendar_day_with_carried_snapshots(tmp_path: Path) -> None:
+    ids = np.array([1, 2], dtype=np.int64)
+    comps = np.random.default_rng(1).normal(0, 1, (2, 2, 2))
+    snap = fc.Snapshot(0, ids, comps, np.zeros(2, dtype=np.int64))
+    opener, last = date(2024, 10, 22).toordinal(), date(2025, 4, 13).toordinal()
+    cutoffs = np.arange(opener, opener + 169, dtype=np.int64)  # daily cutoffs stop early
+    sink = sb.RatingSink()
+    days = sb.output_days(opener, last)
+    assert days[0] == opener and days[-1] == last and len(days) == last - opener + 1
+    for d in days:
+        c = sd.rating_cutoff(cutoffs, d)
+        assert c is not None and c <= d  # as-of safe: never a later cutoff
+        sink.add(2024, d, snap, np.array([0.5, 0.2, 0.4, 0.1]))
+    path = tmp_path / "r.parquet"
+    sink.write(path, "xpm", "h")
+    adapter = canonical_parquet("xpm", "h", path)
+    for d in (opener, date(2025, 4, 12).toordinal(), last):
+        got = checked_snapshot(adapter, 2024, date.fromordinal(d))
+        assert got.as_of_date == date.fromordinal(d)
+
+
+def test_season_ahead_centering_is_zero_at_every_cutoff() -> None:
+    ids = np.arange(1, 9, dtype=np.int64)
+    rng = np.random.default_rng(3)
+    comps = rng.normal(1.0, 2.0, (8, 2, 2))
+    as_of = np.zeros(8, dtype=np.int64)
+    weights_by_cutoff = {c: rng.uniform(0.0, 50.0, (8, 2)) for c in (10, 11, 40)}
+    vec = np.array([0.7, 0.4, 0.5, 0.3])
+    for c, omega in weights_by_cutoff.items():
+        snap = fc.Snapshot(c, ids, fc.center(comps, omega), as_of)
+        o, d = fc.ratings(snap.comps, vec)
+        assert (omega[:, 0] * o).sum() / omega[:, 0].sum() == pytest.approx(0.0, abs=1e-9)
+        assert (omega[:, 1] * d).sum() / omega[:, 1].sum() == pytest.approx(0.0, abs=1e-9)
+
+
+def test_possession_counts_before_a_cutoff_ignore_later_rows() -> None:
+    from bil.models.xpm.rapm import XpmRows
+
+    rng = np.random.default_rng(5)
+
+    def rows(n: int, start: int) -> XpmRows:
+        day = start + np.sort(rng.integers(0, 50, n))
+        off = np.vstack([rng.permutation(12)[:5] + 100 for _ in range(n)]).astype(np.int64)
+        dfn = np.vstack([rng.permutation(12)[:5] + 100 for _ in range(n)]).astype(np.int64)
+        return XpmRows(
+            season=np.full(n, 2008, dtype=np.int64),
+            playoff=np.zeros(n, dtype=bool),
+            day=day.astype(np.int64),
+            cell=np.zeros(n, dtype=np.int64),
+            y={"y_raw": np.zeros(n)},
+            controls={},
+            offense=off,
+            defense=dfn,
+        )
+
+    first = rows(200, 1000)
+    later = rows(100, 1060)
+    both = XpmRows(
+        *(
+            np.concatenate([getattr(first, f), getattr(later, f)])
+            for f in ("season", "playoff", "day", "cell")
+        ),
+        {"y_raw": np.zeros(300)},
+        {},
+        np.vstack([first.offense, later.offense]),
+        np.vstack([first.defense, later.defense]),
+    )
+    a, b = sd.PossessionCounts(first), sd.PossessionCounts(both)
+    np.testing.assert_array_equal(a.before(2008, 1055), b.before(2008, 1055))
+    assert not np.array_equal(a.before(2008, 1200), b.before(2008, 1200))

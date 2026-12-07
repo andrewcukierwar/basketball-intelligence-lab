@@ -13,6 +13,7 @@ tuning samples are asserted to stop before it, and the forecast tables carry no 
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
@@ -24,6 +25,7 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+import bil.models.team_outcomes as team_outcomes
 import bil.models.xpm.features as features
 import bil.models.xpm.forecast as fc
 import bil.models.xpm.rapm as rapm
@@ -60,6 +62,7 @@ def margin_design(
     u_home: FloatArray,
     u_away: FloatArray,
     margin: FloatArray,
+    neutral: NDArray[np.bool_] | None = None,
 ) -> tuple[FloatArray, FloatArray]:
     """Spec §3.6: margin = Npos/100 * [h + b dB2B + sum w dS] + replacement offset + error.
 
@@ -69,7 +72,7 @@ def margin_design(
     d = s_home - s_away  # (G, C, 2)
     x = np.column_stack(
         [
-            scale,
+            scale * (1.0 if neutral is None else 1.0 - neutral),
             scale * (b2b_home - b2b_away),
             scale[:, None] * d[:, :, 0],
             scale[:, None] * d[:, :, 1],
@@ -134,8 +137,7 @@ def s_bar(
                 out[i] = season_mean[int(s) - 1]
             elif n > 0:
                 out[i] = cum[k - 1] / n
-            else:
-                out[i] = season_mean[int(s)]
+            # else: no earlier team-game and no earlier season: 0 (never the season's own mean)
     return out
 
 
@@ -307,6 +309,7 @@ def season_grams(
             feats.u_home[m],
             feats.u_away[m],
             games.margin[m],
+            games.neutral[m],
         )
         out[s] = st.Gram.from_design(x, y, int(games.day[m].max()))
     return out
@@ -422,6 +425,7 @@ def residuals(
         core_home = fc.core_rating(feats.s_home[i], float(feats.u_home[i]), p.weights)
         core_away = fc.core_rating(feats.s_away[i], float(feats.u_away[i]), p.weights)
         db2b = games.b2b_home[i] - games.b2b_away[i]
+        h *= 0.0 if games.neutral[i] else 1.0
         res[j] = games.margin[i] - games.npos[i] / 100.0 * (h + b * db2b + core_home - core_away)
         bhat[j] = b
     return idx, res, bhat
@@ -494,6 +498,7 @@ def forecast_rows(
             if free_override is not None
             else (float(p.free[0]), float(p.free[1]))
         )
+        h_eff = 0.0 if games.neutral[i] else h
         core_home = fc.core_rating(feats.s_home[i], float(feats.u_home[i]), p.weights)
         core_away = fc.core_rating(feats.s_away[i], float(feats.u_away[i]), p.weights)
         b2b = (int(games.b2b_home[i]), int(games.b2b_away[i]))
@@ -530,7 +535,8 @@ def forecast_rows(
             "signal_overlap_cos": sig["overlap-cos"],
             "signal_b2b_refit": sig["b2b-refit"],
             "signal_b2b_off": sig["b2b-off"],
-            "home_edge_points": fc.FROZEN_PACE / 100.0 * h,
+            "neutral_site": bool(games.neutral[i]),
+            "home_edge_points": fc.FROZEN_PACE / 100.0 * h_eff,
         }
         for k, v in row.items():
             out[k].append(v)
@@ -613,8 +619,26 @@ def family_json(family: Mapping[str, Any], components: Sequence[str]) -> dict[st
 
 
 def code_hashes() -> dict[str, str]:
-    mods = [sys.modules[__name__], st, fc, sd, features, rapm]
-    return {m.__name__: _sha256(Path(m.__file__ or "")) for m in mods}
+    mods = [sys.modules[__name__], st, fc, sd, features, rapm, team_outcomes]
+    out = {m.__name__: _sha256(Path(m.__file__ or "")) for m in mods}
+    out["bil.models.xpm.stack_run"] = _sha256(Path(__file__).with_name("stack_run.py"))
+    return out
+
+
+def tree_state() -> dict[str, Any]:
+    """The git commit and whether ``src`` or ``tests`` hold uncommitted changes."""
+    root = Path(__file__).resolve().parents[4]
+    dirty = subprocess.run(
+        ["git", "status", "--porcelain", "--", "src", "tests"],
+        capture_output=True, text=True, check=False, cwd=root,
+    ).stdout.strip()  # fmt: skip
+    return {"git_commit": rapm._git_commit(), "dirty": bool(dirty)}
+
+
+def output_days(opener: int, last: int) -> list[int]:
+    """Every calendar day from the opener to the last regular-season date (M11 needs a pregame
+    snapshot for each game day)."""
+    return list(range(opener, last + 1))
 
 
 def config_hash(params: Mapping[str, Any]) -> str:

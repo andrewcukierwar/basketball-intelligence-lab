@@ -60,6 +60,7 @@ class Games:
     npos_box: FloatArray
     b2b_home: IntArray
     b2b_away: IntArray
+    neutral: NDArray[np.bool_]  # canonical rows code the game neutral-site (h = 0)
     neutral_skipped: int = 0
 
     def __len__(self) -> int:
@@ -67,7 +68,10 @@ class Games:
 
 
 def load_games(
-    data_root: Path, digests: dict[str, str], canonical_npos: Mapping[str, float] | None = None
+    data_root: Path,
+    digests: dict[str, str],
+    canonical_npos: Mapping[str, float] | None = None,
+    neutral_games: Iterable[str] = (),
 ) -> Games:
     """Team logs of every pinned season. Margins are read for every season, but tuning code
     refuses games dated 2023-07-01 or later (``stack_fit``)."""
@@ -99,6 +103,7 @@ def load_games(
             played.add((team, day))
         if game[:3] == "002":
             pairs.setdefault(game, []).append((team, day, home, pts, poss, season))
+    neutral_set = set(neutral_games)
     out: dict[str, list[Any]] = {
         k: [] for k in Games.__dataclass_fields__ if k != "neutral_skipped"
     }
@@ -126,6 +131,7 @@ def load_games(
         out["npos"].append(box_poss if npos is None else float(npos))
         out["b2b_home"].append(int((home[0], day - 1) in played))
         out["b2b_away"].append(int((away[0], day - 1) in played))
+        out["neutral"].append(game in neutral_set)
     order = np.lexsort((np.asarray(out["game"]), np.asarray(out["day"])))
     arrays: dict[str, Any] = {}
     for k, v in out.items():
@@ -142,6 +148,7 @@ def load_games(
         npos_box=arrays["npos_box"].astype(np.float64),
         b2b_home=arrays["b2b_home"].astype(np.int64),
         b2b_away=arrays["b2b_away"].astype(np.int64),
+        neutral=arrays["neutral"].astype(bool),
         neutral_skipped=skipped,
     )
 
@@ -161,6 +168,23 @@ def canonical_possession_counts(possessions_dir: Path, digests: dict[str, str]) 
             f"SELECT game_id, count(*) FROM read_parquet({_quote(str(table))}) GROUP BY 1"
         ).fetchall():
             out[str(game)] = count / 2.0
+    return out
+
+
+def neutral_site_games(possessions_dir: Path) -> set[str]:
+    """Games whose canonical possession rows all carry ``offense_home == 0``: the neutral-site
+    coding M11's context sign uses (+1 home offense, -1 away, 0 neutral). Seasons without
+    canonical rows cannot be checked and have none."""
+    manifest = json.loads((possessions_dir / "manifest.json").read_bytes())
+    out: set[str] = set()
+    db = duckdb.connect()
+    for entry in manifest["seasons"]:
+        table = possessions_dir / entry["output"]
+        for (game,) in db.execute(
+            f"SELECT game_id FROM read_parquet({_quote(str(table))}) "
+            "GROUP BY 1 HAVING max(abs(offense_home)) = 0"
+        ).fetchall():
+            out.add(str(game))
     return out
 
 
@@ -357,8 +381,10 @@ def ahead_snapshot(
     arm: ArmTables,
     season: int,
     omega: Callable[[IntArray, int, int], FloatArray],
+    cutoff: int | None = None,
 ) -> Snapshot | None:
-    """P (rows dated by ``as_of_day``) and R at the opener, centered with the opener's weights.
+    """P (rows dated by ``as_of_day``) and R at the opener, centered at ``cutoff`` (default the
+    opener) with that cutoff's possession weights (spec §3.7, per cutoff).
 
     Rookies enter at their debut date, with zero weight (they have no earlier possessions)."""
     if season not in arm.ahead or season not in arm.r:
@@ -370,8 +396,8 @@ def ahead_snapshot(
     comps[:, 0, :] = p
     if r is not None:
         comps[:, 1, :] = _align(ids, r[1], r[2])
-    comps = center(comps, omega(ids, season, opener))
-    return Snapshot(opener, ids, comps, as_of)
+    comps = center(comps, omega(ids, season, opener if cutoff is None else cutoff))
+    return Snapshot(opener if cutoff is None else cutoff, ids, comps, as_of)
 
 
 def load_arm_tables(

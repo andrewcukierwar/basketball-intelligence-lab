@@ -239,6 +239,7 @@ def synthetic_world(
         npos_box=np.full(g, 100.0),
         b2b_home=np.zeros(g, dtype=np.int64),
         b2b_away=np.zeros(g, dtype=np.int64),
+        neutral=np.zeros(g, dtype=bool),
     )
     ids = np.array(sorted({int(p) for p in box.player}), dtype=np.int64)
     comps = np.random.default_rng(9).normal(0, 1, (len(ids), 2, 2))
@@ -351,3 +352,23 @@ def test_poss_design_signs_and_level() -> None:
     assert x[0, 1] == 0 + 1 + 2 + 3 + 4  # offense sum of O component
     assert x[0, 2] == -(5 + 6 + 7 + 8 + 9) * 10  # negated defense sum of D component
     assert y[0] == 110.0
+
+
+def test_ridge_2022_parent_equals_the_plain_parent() -> None:
+    grams, openers = season_grams_synthetic(range(2006, 2023))
+    plain = st.fit_parents(grams, 2, openers)
+    anchor = plain[2022].weights
+    ridge = st.fit_parents(grams, 2, openers, kappa=10.0, anchor=anchor)
+    np.testing.assert_allclose(ridge[2022].weights, plain[2022].weights, atol=1e-9)
+    np.testing.assert_allclose(ridge[2022].free, plain[2022].free, atol=1e-9)
+    assert not np.allclose(ridge[2010].weights, plain[2010].weights)
+
+
+def test_neutral_site_games_have_no_home_edge() -> None:
+    n = 5
+    x, y = sb.margin_design(
+        np.full(n, 100.0), np.zeros(n, dtype=np.int64), np.zeros(n, dtype=np.int64),
+        np.zeros((n, 1, 2)), np.zeros((n, 1, 2)), np.zeros(n), np.zeros(n), np.zeros(n),
+        np.array([False, True, False, True, False]),
+    )  # fmt: skip
+    assert x[:, 0].tolist() == [1.0, 0.0, 1.0, 0.0, 1.0]
