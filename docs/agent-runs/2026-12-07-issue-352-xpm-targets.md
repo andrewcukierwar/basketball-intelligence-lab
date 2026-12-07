@@ -1,0 +1,38 @@
+# Agent run: xPM luck-adjusted possession targets and game-state controls
+
+- **Date:** 2026-12-07
+- **Status:** Awaiting review. The #352 drift falsification fails (below).
+- **Related issues:** #352 (parent #350), spec #351
+- **Branch / commit / PR:** `claude/issue-352-xpm-targets`, not pushed, no PR.
+
+## Objective and authorized scope
+
+Implement spec §3.1, §3.2, the control construction of §3.3, and ADR-0056 for xPM: `w_2pa` in {0, 0.25, 0.5} and `raw` targets, strict as-of p̂ with an fg2 class, pre-possession margin, late margin, garbage time, `foul_state`, `foul_state_wide` and `gt_weight`. No edits to `bil.models.{lebron,pipm,bpm,darko,rapm}` or `bil.evaluation`.
+
+## Work completed
+
+- `src/bil/models/xpm/possessions.py`: build, manifest, falsification. Output `data/processed/xpm-possessions-v1/` (private).
+- `tests/test_xpm_possessions.py`: 12 tests (arithmetic, as-of padding and no look-ahead, widened ownership, context timing, garbage parity incl. real 2021-22, foul edges).
+- `docs/research/xpm-possessions.md` and `xpm-possessions-v1.json`: decisions and aggregate falsification (2004-05 to 2022-23 only).
+
+## Key decisions and discoveries
+
+- `y_w0` equals #314's frozen `adj_shooter_modelrow_asof` to 1e-15 on every development season.
+- Drift versus actual points exceeds 0.2 per 100 in 13 of 16 regular seasons at w0 and w25 and 15 of 16 at w50 (mean signed -0.48, -0.65, -0.82). It is inherited from #314's p̂ and dominated by the 3PA term, concentrated early in seasons. Residual variance falls in every season. Open decisions are in the note.
+
+## Verification performed
+
+| Check | Actual result |
+| --- | --- |
+| Full build, 19 seasons | 4,038,031 rows, 355 s, 0.92 GB peak RSS |
+| `uv run pytest -q` | 1285 passed, 16 skipped |
+| `uv run ruff check .`, `ruff format --check .`, `uv run mypy src` | Pass |
+| Independent review | Not run |
+
+## Blockers and remaining risks
+
+The drift criterion fails, so #352's falsification clause says to diagnose p̂ before #354. No fix was applied because the spec pins the rule.
+
+## Next actions
+
+Maintainer decision on the p̂ drift (accept, or add an Original as-of recentering rule), then independent review, then #353.
