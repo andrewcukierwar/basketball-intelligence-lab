@@ -39,19 +39,33 @@ The maintainer authorized autonomous M11b work on 2026-12-06. On 2026-12-08 the 
   | Distinct players | 2,259 |
   | Stints | 623,610 (520,310 before 2023-24) |
 
-  A dense full-history covariance fits in memory (163 MB) but would take about 1 to 1.7 hours per filter pass, so it is rejected. The pinned design is an active-cohort block over a 400-day cohort (Original). It has a diagonal ablation, a preregistered runtime fallback, and a synthetic-recovery test that must pass first.
+  A dense full-history covariance fits in memory (163 MB), and one filtering pass would take about 1 to 1.7 hours. An MLE over it would take hundreds of hours, so it is not used.
+  - θ is fit by MLE with the diagonal filter.
+  - Ratings use an active-cohort block covariance over 250 canonical game days (Original).
+  - The design has a diagonal ablation, a preregistered runtime guard, and a synthetic-recovery test that must pass first.
 - **Fouls drawn** (catalog input) are not in BIL box logs. They are omitted. The lineup-regression features are omitted too, because they would need a shot-quality model.
 - **The 2023 parent is frozen for evaluation seasons.** This departs from CourtSignal's season-by-season refit and follows the data-period rule.
 - `uv` resolves `catboost==1.2.10` and `xgboost==3.4.1` on the local Python 3.14.
+
+## Review
+
+A fresh-context Opus reviewer returned *changes required* on e8fba8d with five blockers:
+- the evidence label on the plain-penalty values, and a contradiction in the home-term treatment;
+- the units of σ_ε²;
+- a block-filter MLE that could not run within the spec's own runtime budget;
+- REML starting values taken from published ranges;
+- an undefined rolling-prior input mismatch.
+
+All five were fixed in the follow-up commit, together with the non-blocking items on in-sample labels, the eviction clock, the synthetic test, `current-lgbm`, the freeze contents, ADR-0054 departure wording and CI/typing.
 
 ## Verification performed
 
 | Check | Actual result |
 | --- | --- |
-| `uv run pytest -q` | See PR |
-| `uv run ruff check .` / `ruff format --check .` | See PR |
-| `uv run mypy src` | See PR |
-| Independent review | See PR |
+| `uv run pytest -q` | Pass: 1380 passed, 15 skipped |
+| `uv run ruff check .` / `ruff format --check .` | Pass |
+| `uv run mypy src` | Pass (strict) |
+| Independent review (Opus, fresh context) | Changes required on e8fba8d; fixed, focused re-review below/PR |
 
 ## Blockers and remaining risks
 

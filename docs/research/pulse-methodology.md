@@ -26,7 +26,7 @@ This is an **architectural** replication. CourtSignal publishes a method write-u
 | ID | Source | Used for |
 | --- | --- | --- |
 | C1 | [CourtSignal research page](https://courtsignal.net/research). The page renders the Markdown file `https://courtsignal.net/data/research-page.md` (SHA-256 `35c8c15404ee5f8769b4cdf689fc7afd6b8571ad8ee1806be86bdda0feec09c4`, 11,886 bytes). Retrieved 2026-12-08. | Both estimands, the stint design, the four-model prior, the long-run target, cross-fitting, the REML lineup regression, the Kalman filter, the MLE period and the stated caveats |
-| C2 | [`https://courtsignal.net/data/catalog.json`](https://courtsignal.net/data/catalog.json) `methods` block (SHA-256 `7184e5a35f6c7d1685a9a45e4a98529b1e77df3b4ee2be7d5c1bc86a73409ccc`). Retrieved 2026-12-08. | The 15 box inputs, plain-RAPM penalties (3,000 offense, 4,500 defense, 300 home), and the "PULSE prior + lineup update" decomposition |
+| C2 | [`https://courtsignal.net/data/catalog.json`](https://courtsignal.net/data/catalog.json) `methods` block (SHA-256 `7184e5a35f6c7d1685a9a45e4a98529b1e77df3b4ee2be7d5c1bc86a73409ccc`). Retrieved 2026-12-08. | The 15 box inputs; the earlier write-up's lineup-update penalties (3,000 offense, 4,500 defense, 300 home); the "PULSE prior + lineup update" decomposition |
 | C0 | `https://courtsignal.net/robots.txt` (`User-agent: *` / `Allow: /`, SHA-256 `f187e75f…`) and `sitemap.xml` (SHA-256 `bbe3c3b7…`). Retrieved 2026-12-08. | Access policy (ADR-0057) |
 
 **Retrieval (2026-12-08).** The lead read each file once. The site is a client-rendered app. The method text was found as C1 through the `ResearchView` chunk's `fetch` of `/data/research-page.md`. No terms-of-use page exists: `/terms`, `/about` and `/privacy` return 404, and the sitemap lists none. No player rating, leaderboard, benchmark JSON, projection or findings file was downloaded. Values that live only in those files are **Unknown**.
@@ -34,15 +34,15 @@ This is an **architectural** replication. CourtSignal publishes a method write-u
 **C1 and C2 disagree.**
 - C2's `methods.pulse` describes "Ridge model of nine-year normal RAPM from one season of 15 per-100 box inputs" and "one joint score-conserving lineup-stint ridge fit … 3000 offense, 4500 defense, and 300 home penalties".
 - C1 describes a four-model stack, a target with a two-season half-life, and REML penalties of 12,200 to 74,000.
-- C1 is the current write-up; C2 matches its "Earlier write-up" link. **BIL follows C1.** It uses C2 only for:
+- C1 is the current write-up. C2's own `catalog.models` note ("Statistical stack prior updated with one season of lineup evidence (REML penalties)") agrees with C1; only its `methods` block is older. **BIL follows C1.** It uses C2 only for:
   - the input list, as a floor for C1's broader description;
-  - the plain-RAPM penalties of the `prior-zero` ablation. C1 also states "3,000 to 4,500 of a plain RAPM".
+  - the 3,000/4,500/300 penalties. C2 gives these for its earlier lineup update, and C1 calls "3,000 to 4,500" the penalties "of a plain RAPM". BIL uses them as the plain-RAPM penalties of the long-run target (§3.2) and of `prior-zero`. This use is **Inferred**.
 
 ## 2. Estimands
 
 C1: "Season PULSE measures season credit… Current PULSE measures expected impact." Ratings are "a player's contribution to point margin per 100 possessions … Offense is points added per 100 possessions. Defense is points prevented. Net is offense plus defense." **Documented.**
 
-- **`o`, `d` and `net = o + d`.** In points per 100, positive is good on both sides, and zero is a league-average player (Documented). Season PULSE and Current PULSE are each possession-weighted centered at zero per side and season (Inferred from "Zero is a league-average player").
+- **`o`, `d` and `net = o + d`.** In points per 100, positive is good on both sides, and zero is a league-average player (Documented). Each side is possession-weighted centered at zero: per season for Season PULSE, per date for Current PULSE (§3.8). This is Inferred from "Zero is a league-average player".
 - **Season PULSE (season t).** End-of-season credit from season t's regular-season stints and box rates, pulled toward a cross-fitted stacked box prior. It is a retrospective rating, not as-of. M11 scores it only in **season-ahead use**: the season-t rating is held for every date of season t+1. This is C1 §2.6's external benchmark, "Each rating of season t predicts the games of season t+1."
 - **Current PULSE (date *d*).** The rolling box prior plus the Kalman lineup deviation, both from games strictly before *d*. "It updates after every game date." **This is the primary M11 estimand.**
 - **Primary configurations:**
@@ -66,21 +66,27 @@ C1: "Season PULSE measures season credit… Current PULSE measures expected impa
 - **Season PULSE** uses regular-season rows only. **Documented:** "every regular-season game." The Kalman filter (§3.6) reads regular-season and playoff rows in date order. **Inferred:** "reads every stint in date order."
 - **Stint.** A maximal run of consecutive rows in one game with the same sorted ten-player set. Each stint gives two directed observations, one per team on offense, with n possessions and y points (**Inferred**; the stint definition is C1's). The ridge fits of §3.4 run on possession rows, which gives the same normal equations as stint aggregation with possession weights.
 - **Points.** `model_points`, the unadjusted actual points (C1: no luck adjustment, "None of them predicted better").
-  - Technical free throws are excluded if the canonical rows identify them. Otherwise this is **Unknown**, and #359 records the share it could not remove.
+  - Technical and flagrant free throws are already outside `model_points` (xPM specification §3.2), which satisfies C1's exclusion.
   - C1's "Every game reconciles with its official final score, or we leave it out" maps to BIL's existing canonical verification (#171). No new reconciliation is added.
-- **Home term.** `offense_home` ∈ {+1, −1}, as in `xpm-possessions-v2`.
+- **Home term.** `offense_home` is +1, −1, or 0 at neutral sites, as in `xpm-possessions-v2`.
 - **Coverage (BIL).** Canonical seasons are 2004-05 to 2025-26, except that 2011-12, 2013-14 and 2017-18 have no canonical rows. In those seasons Season PULSE is the prior alone (flag `prior_only_season`), and the Kalman filter applies drift only (§3.6).
 
 ### 3.2 Long-run RAPM target
 
 C1: "The models learn to predict a long-run RAPM. The target pools every earlier season, with weights that halve every two seasons. Training is walk-forward: the models that rate season t learn only from seasons before t." **Documented**.
 
-- **Parent t.** One plain multi-season ridge RAPM, R⁽ᵗ⁾, is fit on the regular-season canonical rows of all seasons k < t. Row weight is ω_k = 0.5^((t − 1 − k)/2), and the penalties are λ_O = 3,000 and λ_D = 4,500 (C2 and C1's "plain RAPM", **Documented**). The home term is unpenalized: C2's 300 home penalty is applied as 300. There is one unpenalized intercept per season.
-- **Training rows.** Player-seasons (i, k) with k < t and at least 100 regular-season minutes in season k. This includes box-only seasons and, for features, box-log seasons before 2004-05 back to the first `BOX_PINS` season.
+- **Parent t.** One plain multi-season ridge RAPM, R⁽ᵗ⁾, is fit on the regular-season canonical rows of all seasons k < t, with row weight ω_k = 0.5^((t − 1 − k)/2).
+  - Penalties are λ_O = 3,000 and λ_D = 4,500. The home coefficient h is penalized toward 0 with λ_h = 300. All three are **Inferred** from C2's penalties and C1's "plain RAPM" range.
+  - There is one unpenalized intercept per season.
+- **Training rows.** Player-seasons (i, k) with k < t and at least 100 regular-season minutes in season k. Box-only seasons are included. For features, box-log seasons before 2004-05 are included back to the first `BOX_PINS` season.
   - The target for every row of player i is R⁽ᵗ⁾_i (o and d separately). The target is the player's long-run level, not his season-k value; this reading is **Inferred** from "long-run".
   - A row's sample weight is min(possessions of i in R⁽ᵗ⁾'s weighted fit, 10,000) (**Original**).
   - Players with no possessions in R⁽ᵗ⁾'s fit are dropped.
-- **Early seasons.** C1: "For 1996-97 to 2004-05, which have too few earlier seasons, the models learn from every season except the one they rate." BIL applies the same rule to rated seasons with fewer than three earlier canonical seasons, which are 2004-05, 2005-06 and 2006-07. For these, R is fit on every canonical season before 2023-07-01 except t, with ω = 1. They carry the `in_sample_parent` label. **Documented rule, Original window.**
+- **Early seasons.** C1: "For 1996-97 to 2004-05, which have too few earlier seasons, the models learn from every season except the one they rate." BIL applies the same rule to rated seasons with fewer than three earlier canonical seasons: 2004-05, 2005-06 and 2006-07.
+  - For these parents, R is fit on every canonical season before 2023-07-01 except t, with ω = 1.
+  - The training rows are player-seasons k ≠ t from before 2023-07-01.
+  - They carry the `in_sample_parent` label. The label is carried into every output that uses these parents: Season PULSE for those seasons, the rolling-prior maps for dates in 2004-05 to 2006-07 (§3.5), and the Kalman residuals of those dates. Those dates fall in the MLE period (§3.6) and are recorded with θ's provenance.
+  - **Documented rule, Original window.**
 - **Data period.** Parents t ≤ 2022 follow the walk-forward rule. **Rated seasons 2023-24 to 2025-26 use the 2023 parent**, which is trained on k ≤ 2022 with R⁽²⁰²³⁾ from rows before 2023-07-01. C1 would refit each season; the frozen parent follows BIL's data-period rule (§4). **Original deviation.**
 
 ### 3.3 Cross-fitted four-model box prior
@@ -94,11 +100,11 @@ C1: "a ridge regression (weight 0.4) and three gradient-boosted tree models, Lig
 
   using the fold f = g(i) models. The weights are **Documented** and fixed; they are not refit.
 - **Features.** The model input for player-season (i, t) is computed from season t's regular-season box logs and canonical rows. **Inferred/Original:** C1 lists the categories "scoring, shot location, usage, turnovers, rebounding, blocks, steals and fouls", and C2 lists 15 inputs.
-  1. **Box rates per 100 possessions.** pts, ast, tov, stl, blk, oreb, dreb, pf, fta, ftm, fg2a, fg2m, fg3a and fg3m (14 rates). Player possessions are minutes/48 × the team's box-log possessions per game.
+  1. **Box rates per 100 possessions.** pts, ast, tov, stl, blk, oreb, dreb, pf, fta, ftm, fg2a, fg2m, fg3a and fg3m (14 rates). A player's possessions in a game are his minutes ÷ (team minutes / 5) × the team's box-log possessions in that game, which handles overtime.
      - C2's 15th input, "fouls drawn", is not in BIL's box logs (`bil.features.box.COUNT_FIELDS`). It is **omitted (Original)**.
   2. **Shot location.** The shares of field-goal attempts by shot-detail `SHOT_ZONE_BASIC`: restricted area, paint (non-RA), mid-range, corner 3 and above-the-break 3. These are built as in `bil.models.lebron.roles`. They are missing when shot detail is absent.
   3. **Usage and volume.** `usage_per_36` (as in `bil.models.xpm.features`), the minutes share of team minutes, and log(1 + possessions).
-  4. **Context.** C1: "the numbers of his teammates and opponents". This is the on-court possession-weighted mean of teammates' and of opponents' season box rates (item 1). It uses canonical rows where present; in box-only seasons it uses minutes-weighted team and opponent rates. That gives 28 features.
+  4. **Context.** C1: "the numbers of his teammates and opponents". This is the on-court possession-weighted mean of teammates' and of opponents' season box rates (item 1). It uses canonical rows where present; in box-only seasons it uses minutes-weighted team and opponent rates. This block has 28 features, and the full input has 50 (14 + 5 + 3 + 28).
   5. **Lineup-regression inputs.** C1: "small lineup regressions on specific outcomes, such as the expected points of the shots a player's lineups allow". **Unknown and omitted (Original).** BIL has no shot-quality model in this pipeline. The omission is recorded as a gap.
 - **Missing values.** The three GBDTs receive NaN natively. The ridge receives the parent's training mean plus a missingness indicator for each feature group.
 - **Hyperparameters.** These are **Original** and fixed; no search beyond the ridge α. Features are standardized on the fold's training rows (ridge only). seed = 2023.
@@ -106,6 +112,7 @@ C1: "a ridge regression (weight 0.4) and three gradient-boosted tree models, Lig
   - **LightGBM:** 500 trees, learning_rate 0.03, num_leaves 15, min_data_in_leaf 50, feature_fraction 0.8, bagging_fraction 0.8, bagging_freq 1, lambda_l2 1, deterministic=true, num_threads 1.
   - **XGBoost:** 500 rounds, eta 0.03, max_depth 4, min_child_weight 50, subsample 0.8, colsample_bytree 0.8, lambda 1, tree_method "hist", nthread 1.
   - **CatBoost:** 500 iterations, learning_rate 0.03, depth 4, l2_leaf_reg 3, thread_count 1.
+- **Low exposure (Original).** Players rated with fewer than 100 regular-season minutes get a shrunken prior: m/(m + 250) · stack(x) + 250/(m + 250) · r_s, where m is their minutes and r_s is the parent's rookie mean (§3.5).
 - **Reproducibility.** Library versions are pinned (§3.9) and recorded in the manifest. A rerun on the same inputs must reproduce the priors to within 1e-9 for the ridge and bit-identical output for the GBDTs with one thread.
 
 ### 3.4 Prior-informed stint ridge (Season PULSE)
@@ -118,26 +125,45 @@ C1: "For each season we fit one ridge regression to the stints. It pulls each pl
   Σ_r (y_r − μ − h·home_r − Σ_{i∈O_r} o_i + Σ_{j∈D_r} d_j)² + λ_O Σ_i (o_i − p_O,i)² + λ_D Σ_j (d_j − p_D,j)²
 
   μ and h are unpenalized. C2's "score-conserving" constraint is **Unknown** and is not imposed.
-- **REML.** The model is y = Fβ + Z_O u_O − Z_D u_D + Zp + ε, with u_s = rating − prior ~ N(0, τ_s² I) and ε ~ N(0, σ²). Then λ_s = σ²/τ_s².
-  - REML maximizes the restricted likelihood over (σ², τ_O², τ_D²), with β = (μ, h) profiled. It uses Nelder–Mead on the log parameters, starting from λ = (30,000, 15,000) and stopping at a relative tolerance of 1e-6.
-  - **Penalty for season t ≥ BIL's fourth canonical season (2007-08).** The pooled REML over the three most recent earlier canonical seasons, each with its own cross-fitted prior and season intercept. The window is **Original**: C1 says "earlier seasons only".
+- **REML.** The model is y − (Z_O p_O − Z_D p_D) = Fβ + Z_O u_O − Z_D u_D + ε, where:
+  - the prior offset Z_O p_O − Z_D p_D is fixed;
+  - u_s = rating − prior ~ N(0, τ_s² I) per player-season;
+  - ε ~ N(0, σ²) per possession row, in per-100 units.
+
+  Then λ_s = σ²/τ_s².
+  - REML maximizes the restricted likelihood over (σ², τ_O², τ_D²), with β profiled. β is μ and h per season.
+  - The optimizer is Nelder–Mead on the log parameters, stopping at a relative tolerance of 1e-6.
+  - The starting point is the plain penalties λ = (3,000, 4,500), with σ² set to the pooled residual variance of the plain fit (**Original**). It does not start from C1's published REML ranges (§6).
+  - **Penalty for season t from 2007-08 on (BIL's fourth canonical season).** The pooled REML over the three most recent earlier canonical seasons k.
+    - Each season k has its own random effects, prior, μ_k and h_k.
+    - Each season k uses the prior produced by its own parent k: the cross-fitted fold model for each player.
+    - The window is **Original**: C1 says "earlier seasons only".
   - **2004-05 to 2006-07** share one pooled penalty per side, estimated on those three seasons together (**Documented** rule, BIL window).
   - **Evaluation seasons 2023-24 onward** use the 2023 parent's penalty: REML on 2020-21 to 2022-23.
 - **Centering.** Possession-weighted means of o and of d over the season's players are set to 0. μ absorbs the shift.
-- C1 §2.4's published penalty ranges (12,200 to 74,000) are published fit outputs. They are reported beside BIL's REML estimates for context only, after the #361 freeze (ADR-0057).
+- C1 §2.3's published penalty ranges (12,200 to 74,000) are published fit outputs. They are reported beside BIL's REML estimates for context only, after the #361 freeze (ADR-0057).
+- **Evaluation seasons.** Season PULSE solves for o, d, μ and h on 2023-24 and 2024-25 rows with frozen hyperparameters (parent, penalties). That is rating computation, not fitting, in the same sense as the Kalman state (§4).
 
 ### 3.5 Current PULSE rolling box prior
 
 C1: "The prior uses his numbers from before the date, over the current season and the two before it, with older games counting less." **Documented.**
 
 - **Inputs for date d in season s.**
-  - The §3.3 features are computed from regular-season and playoff appearances in seasons s−2, s−1 and s that are dated before d.
-  - Each game is weighted by 0.5^(age_days/365). The half-life is **Original**.
-  - Rates are ratios of weighted sums.
+  - The §3.3 features are computed from regular-season appearances in seasons s−2, s−1 and s that are dated before d.
+    - Playoffs are excluded so the inputs match the regular-season training rows (**Original**).
+  - Each game is weighted by w_g = 0.5^(age_days/365). The half-life is **Original**.
+  - Rates and shares are ratios of weighted sums.
+  - **Volume features are one-season equivalents.**
+    - Minutes share = Σ w_g·min_g / Σ w_g·team_min_g.
+    - The possessions feature is log(1 + 82 · Σ w_g·poss_g / Σ w_g·team_games_g), where the denominator counts the weighted games of the player's teams.
   - Context features use the same weighted canonical rows.
+  - **Low exposure.** The §3.3 shrinkage applies, with m = Σ w_g·min_g.
+  - **Train/apply mismatch.** The models are trained on single-season rows and applied to three-season weighted inputs. This is disclosed in §5.
 - **Map.** The rolling inputs go through the §3.3 stacked models of the dated parent for season s (parent s for s ≤ 2022 and parent 2023 afterwards), using the fold excluding g(i). **Inferred:** C1 speaks of "prior maps" per season ("ratings before 2005-06 use the 2005-06 prior maps") and calls its settings "interim until a refit on the cross-fitted prior".
 - **Rookies and players with no earlier games.** The prior is the parent's rookie mean: the possession-weighted mean first-season Season PULSE of rookies in the parent's training seasons, per side. This is **Original**. C1's draft model is out of scope and recorded as a gap.
-- **Centering.** The possession-weighted mean of the prior is set to 0 at each d over the active players. The weights are the current season's possessions before d, or the previous season's at the opener.
+- **Centering.** The possession-weighted mean of the prior is set to 0 at each d over the active players.
+  - The weights are the current season's box-log possessions before d.
+  - At the opener they are the previous season's box-log possessions. Box logs cover the seasons that have no canonical rows.
 
 ### 3.6 Stint-level Kalman filter (Current PULSE)
 
@@ -147,15 +173,17 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 - **Observation for directed stint s** on date d, with offense set O, defense set D, n possessions and y points:
   - z_s = 100·y/n − μ_d − h·home_s − Σ_{i∈O} p_O,i(d) + Σ_{j∈D} p_D,j(d)
   - H_s has +1 on δ_O,i for i ∈ O and −1 on δ_D,j for j ∈ D
-  - R_s = σ_ε² · 100² / n
+  - R_s = σ_ε² · 100² / n. **σ_ε² is the per-possession points variance in points²**, about 1, and is used in this unit everywhere.
   - Standard update: S = H P Hᵀ + R, K = P Hᵀ / S, δ ← δ + K(z − Hδ), P ← P − K S Kᵀ.
   - P is re-symmetrized after each date. Everything is float64.
   - The two directed observations of a stint are processed in sequence, home offense first.
 - **Level and home terms.**
-  - μ_d is the league mean of 100·y/n over directed observations in the 30 days before d within season s. Before 30 days of the season have elapsed, the window extends into season s−1's last games (**Original**, mirroring M11's `recent:30` level).
-  - h is the parent's pooled home edge per 100 from pre-2023 regular-season rows, fixed per parent (**Original**).
+  - μ_d is the possession-weighted league level, 100·Σy / Σn, over directed observations in the 30 days before d within season s.
+    - Before 30 days of the season have elapsed, the window extends into the last 30 days of the most recent earlier season with canonical rows (**Original**, mirroring M11's `recent:30` level).
+  - h is the home coefficient of the long-run target R⁽ˢ⁾ of the season's dated parent: seasons before s, or the 2023 parent for s ≥ 2023. It is fixed per parent (**Original**).
 - **Prediction step (drift).** At each game date d, before any update:
-  - P_ii += q_s · Δ_i, where Δ_i is the number of days since the previous processed date. Drift is an independent random walk per player and side (**Inferred**: "adding some uncertainty before each update").
+  - P_ii += q_s · Δ for every cohort member. Δ is the global number of calendar days since the previous processed game date, the same for all members, so drift is added exactly once per elapsed day. Evicted players accrue drift only at re-entry (§3.7).
+  - Drift is an independent random walk per player and side (**Inferred**: "adding some uncertainty before each update").
   - At the first date of a new season, P_ii += Q_s,off is added once (**Inferred**: "injury, age, role or coaching"; offseason as a distinct jump is Original).
   - In seasons without canonical rows, only the prediction step runs.
 - **Entry and initialization.**
@@ -164,13 +192,17 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 - **As-of output.** The rating for date d uses δ and p after all updates from dates before d and before any update on d.
 - **Parameters.** θ = (σ_ε², q_O, q_D, Q_O,off, Q_D,off, σ_0,O², σ_0,D²): seven positive values, fit on the log scale.
   - **Fitting.** Maximize the prediction-error log-likelihood Σ_s [−½ log(2π S_s) − ½ (z_s − H_s δ)²/S_s] over regular-season directed stints on dates from 2005-10-01 to 2023-06-30, with 2004-05 as burn-in.
-  - **Optimizer.** L-BFGS-B on log θ, with central finite-difference gradients (step 1e-3 in log space), at most 40 iterations and a relative tolerance of 1e-7.
+  - **Filter used for the MLE.** The likelihood is evaluated with the **diagonal filter** (§3.7), and the resulting θ is used unchanged by the block-covariance filter that produces `current_pulse`.
+    - This is **Original**, preregistered for runtime: a block-filter MLE would need hundreds of passes, and each pass takes minutes (§3.7).
+    - The manifest records `theta_source = "diag-mle"`.
+  - **Optimizer.** L-BFGS-B on log θ, with forward finite-difference gradients (step 1e-3 in log space), at most 40 iterations and a relative tolerance of 1e-7.
   - **Starting values.**
-    - σ_ε² starts at 100² · Var(points per possession) over regular-season rows from the MLE period.
+    - σ_ε² starts at Var(points per possession) over regular-season rows from the MLE period.
     - q_s starts at (1 per 100)² / 365 per day, Q_s,off at (1 per 100)², and σ_0,s² at (2 per 100)².
     - These are Original. They are start points only and are not used in any final estimate.
   - **Data period.** The MLE period is BIL's analog of C1's 2005-06 to 2017-18 and ends before 2023-07-01, so it carries the development-period label for 2021-23 outputs. **Original.**
-  - θ is fit once and frozen. Every arm that needs its own θ (`kalman-diag`, `drift-season`) refits it by the same procedure on the same period.
+  - θ is fit once and frozen. `drift-season` refits θ by the same procedure on the same period, with q fixed at 0. `kalman-diag` uses the primary θ unchanged, so it isolates covariance alone. `current-ridge`, `current-lgbm` and `kalman-off` also keep the primary θ.
+  - **Double counting (Inferred, disclosed).** δ is a deviation from a prior that is refreshed from the same box games the stints come from. Information can therefore enter o = p + δ twice when p moves. BIL does not correct for this (§5).
 
 ### 3.7 Covariance architecture for the 16-GB host (pinned)
 
@@ -185,39 +217,48 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 | Stints, 2004-05 to 2022-23 / to 2025-26 | 520,310 / 623,610 (×2 directed observations) |
 | Game dates per season | 187 to 212 |
 
-- **Dense full history (rejected).** The state has n = 2 × 2,259 = 4,518 dimensions. P takes 4,518² × 8 B = 163 MB, so **memory is feasible**. Compute is not:
-  - Each scalar update touches all of P: about 2n² ≈ 41 M flops and roughly 2 × 163 MB of memory traffic. On Apple Silicon that is about 3 to 5 ms.
-  - 1.25 M directed observations therefore take about 1 to 1.7 hours per filter pass.
-  - L-BFGS-B with 7 parameters and central differences needs about 15 passes per iteration. A 40-iteration MLE would take about 600 to 1,000 hours.
-  - Dense is therefore **rejected on runtime**, not memory. This is the issue's falsification condition in its runtime form.
-- **Pinned primary: active-cohort block covariance (Original).**
-  - **Cohort.** The cohort on date d is the set of players with a stint in the 400 days before d. Dense P is kept over the cohort only: δ and P_cohort.
-  - **Eviction.** At the first date of each season and at every 28th game date, any player with no stint in the last 400 days is evicted. His δ_i and P_ii are stored with his last date, and his cross-covariances are dropped.
-  - **Re-entry.** On his next stint he re-enters with the stored δ_i and P_ii + q_s·Δ_i + Q_s,off·(season boundaries crossed), capped at σ_0,s², with zero cross-covariance.
-  - **Size and cost.** The cohort is expected to hold at most about 1.6 × the players per season, so n ≲ 2 × 1,000 = 2,000 and P ≲ 32 MB. A scalar update costs about 8 M flops, roughly 0.3 to 0.7 ms. A pass over 1.25 M observations takes about 6 to 15 minutes.
+- **Dense full history (not used).** The state has n = 2 × 2,259 = 4,518 dimensions. P takes 4,518² × 8 B = 163 MB, so **memory is feasible**.
+  - Each scalar update touches all of P: about 2n² ≈ 41 M flops and roughly 326 MB of memory traffic. On Apple Silicon that is about 3 to 5 ms.
+  - 1.25 M directed observations therefore take about 1 to 1.7 hours per pass. One filtering pass is feasible.
+  - An MLE is not. L-BFGS-B with 7 parameters and forward differences needs about 8 passes per iteration, which is hundreds of hours.
+  - Every arm rebuild would also cost 6 to 10 times the block design.
+  - This is the issue's falsification condition in its runtime form.
+- **Pinned design (Original).** θ comes from the diagonal-filter MLE (§3.6). Ratings come from one pass of the active-cohort block filter with that θ.
+  - **Cohort and activity clock.** Activity is measured in **canonical game days**, meaning dates that have canonical stints, so seasons without canonical rows do not evict the whole league. The cohort on date d is the set of players with a stint within the last 250 canonical game days before d, about 1.2 seasons. Dense P is kept over the cohort only: δ and P_cohort.
+  - **Eviction.** At the first date of each season and at every 28th game date, any player outside the cohort is evicted. His δ_i and P_ii are stored with his last date, and his cross-covariances are dropped.
+  - **Re-entry.** On his next stint he re-enters with the stored δ_i and P_ii + q_s·(calendar days since eviction) + Q_s,off·(season boundaries crossed), capped at σ_0,s², with zero cross-covariance.
+  - **Size and cost.** The cohort is expected to hold at most about 1.6 × the players per season, so n ≲ 2 × 1,000 = 2,000 and P ≲ 32 MB. #360 measures the actual maximum and records it in the freeze. A scalar update costs about 8 M flops, roughly 0.3 to 0.7 ms. A pass over 1.25 M observations takes about 6 to 15 minutes.
   - **Updates.** H has only 10 nonzeros, so P Hᵀ is a 10-column gather and the rank-1 downdate is the only O(n²) step.
-- **Runtime fallback (preregistered).** Applies if one block pass exceeds 20 minutes, or the MLE exceeds 12 hours.
-  - θ for `current_pulse` is fit with the diagonal filter and then reused unchanged in the block filter.
-  - The manifest records `theta_source = "diag"`. In that case `kalman-diag` differs only in covariance. **Original; it must be disclosed.**
-- **Diagonal ablation (`kalman-diag`).** P is diagonal, and after each update only the diagonal of K S Kᵀ is subtracted. It takes O(10) per update, a pass runs in seconds, and it has its own MLE θ.
+- **Runtime guard (preregistered).** #360 times the first 2 seasons of the block pass before the full run and extrapolates. If the projected full pass exceeds 3 hours, `current_pulse` uses the diagonal filter, the manifest records `filter = "diag"`, and `kalman-diag` becomes identical and is dropped. **Original; it must be disclosed.**
+- **Diagonal filter (MLE and `kalman-diag`).** P is diagonal, and after each update only the diagonal of K S Kᵀ is subtracted. It costs O(10) per update, so a pass runs in seconds.
 - **Memory budget.** Peak RSS must stay below 12 GB. The stint panel is about 1.25 M × (10 int32 ids + 6 float64) ≈ 110 MB.
-- **Synthetic recovery (must pass in #360 before any full-history fit).** The simulation has 300 players over 3 seasons, with 30 teams of 10 each and random five-player units. It draws 60,000 directed stints with n ~ Poisson(4) + 1, and uses a known θ and true δ paths drawn from the drift model. Pass criteria:
-  1. The block filter with no evictions equals the dense filter to 1e-8.
-  2. With a 400-day cohort and simulated retirements and returns, the block filter's filtered δ correlates with truth at least 0.98 × the dense filter's correlation.
-  3. The MLE recovers every θ component within ±30% on the log scale, and σ_ε² within ±10%.
-  4. Appending later stints leaves every earlier as-of rating unchanged.
+- **Synthetic recovery (must pass in #360 before any full-history fit).**
+  - **Setup.** 300 players over 6 seasons, 30 teams of 10 each, and random five-player units. 120,000 directed stints with n ~ Poisson(4) + 1. True δ paths are drawn from the drift model with the true θ pinned at:
+    - σ_ε² = 1.0
+    - q_O = q_D = 0.01 per day
+    - Q_O,off = Q_D,off = 1.0
+    - σ_0,O² = σ_0,D² = 4.0
+  - **Pass criteria:**
+    1. The block filter with no evictions equals the dense filter to an absolute tolerance of 1e-8 on δ and P.
+    2. With a 250-game-day cohort and simulated retirements and returns, the block filter's filtered δ correlates with the truth at least 0.98 × the dense filter's correlation.
+    3. The diagonal-filter MLE recovers σ_ε² with |log θ̂ − log θ| ≤ log 1.1 and σ_0² with ≤ log 1.5. For q and Q_off it must give a 95% profile-likelihood interval that covers the truth. Weak identification of the drift terms is expected and is reported.
+    4. Appending later stints leaves every earlier as-of rating unchanged.
 
 ### 3.8 Centering and outputs
 
 - Both systems emit o, d and net per player. Season PULSE is per season. Current PULSE is per date, from the opener to the last regular-season date of each season, with the M11 adapter schema (#346) carried forward on dates without games.
 - Current PULSE centering: at each d, the possession-weighted means of o and d over players with possessions in the current season before d are set to 0. At the opener, the previous season's possessions are used.
-- There is no replacement level: unrated players get 0 in M11 views, which is the canonical cold value. C1 publishes no replacement level (**Original**).
+- There is no replacement level: unrated players get 0 in M11 views, which is the canonical cold value and `game_cold = 0`. This differs from xPM's −2 wrapper. C1 publishes no replacement level (**Original**).
+- **`season_pulse_ahead`.** Only players with a season-t Season PULSE are rated on dates in season t+1. Rookies and players absent in season t are unrated (0). Values are the season-t centered ratings.
+- **M11 model IDs:** `current_pulse`, `season_pulse_ahead`, and one ID per §7 arm, such as `current_pulse_kalman_diag`. They are scored with `m11_run score --adapter <id> <parquet> <config_hash>`, with no harness edit.
 
 ### 3.9 Optional dependencies
 
 - **Extra.** #359 adds a new `pulse` extra to `pyproject.toml`: `lightgbm==4.7.0` (already pinned in `openrapm`), `xgboost==3.4.1` and `catboost==1.2.10`. On 2026-12-08, `uv` resolved all three on the local Python 3.14 host. #359 must also confirm Linux wheels for CI's Python 3.12, and `uv.lock` must stay in sync.
 - **Fail closed.** The `season_pulse` and `current_pulse` builds **refuse to run** if any of the three is missing. There is no silent reweighting. Arms that need only the ridge (`prior-ridge`, `prior-zero`) run without them.
-- **Tests.** Unit tests of the GBDT path use `pytest.importorskip`. #359 either adds `pulse` to the CI install or documents the skips.
+- **Tests.** Unit tests of the GBDT path use `pytest.importorskip`. CI installs with `pip install ".[dev,pilot,rapm,openrapm]"` on Python 3.12, which provides LightGBM but not XGBoost or CatBoost. #359 either adds `pulse` to the CI install or documents the skips.
+- **Typing.** `mypy src` is strict. GBDT libraries are imported through `importlib.import_module`, as in `bil.models.openrapm.development`, never with top-level imports.
+- **Install check.** The `uv` resolution done on 2026-12-08 is not an install test. #359 installs the wheels on Python 3.14 macOS arm64 and Python 3.12 Linux, and records the result.
 - **Versions.** Recorded in every manifest. A change of library version is a new build.
 
 ## 4. BIL inputs, clocks, data periods and feasibility
@@ -252,16 +293,16 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 
 1. **Feature list.** C1 gives categories, C2 gives 15 inputs, and fouls drawn is unavailable. BIL uses §3.3's Original list, and the lineup-regression inputs are omitted.
 2. **The four models' hyperparameters and training weights.** Unknown; BIL uses the §3.3 Original values.
-3. **Long-run target details.** The penalty, intercepts, minimum exposure and how "every earlier season" is weighted beyond the half-life are Unknown. BIL's §3.2 readings apply.
+3. **Long-run target details.** The penalty, intercepts, minimum exposure and how "every earlier season" is weighted beyond the half-life are Unknown. The earlier write-up (C2) used "nine-year normal RAPM". BIL maps every player-season (i, k) to the player's single long-run R⁽ᵗ⁾_i (§3.2). The alternative reading, mapping each season to a season-centered target, is not run.
 4. **Cross-fit grouping rule.** Unknown; BIL hashes player ids into 5 groups.
 5. **REML window and fixed effects.** Unknown; BIL uses three earlier seasons with μ and h fixed effects. Whether C2's "score-conserving" constraint survives in C1 is Unknown.
 6. **Kalman state form.** Whether the state is a deviation from a moving prior or a level, whether there is mean reversion, whether the observation is per stint or per possession, how μ and home are handled, and whether playoffs are read are all Inferred or Original (§3.6).
 7. **Covariance form.** C1 does not say. BIL's active-cohort block is Original (§3.7).
-8. **Rolling prior weights and the "prior maps".** Unknown; BIL uses a 365-day half-life and the dated Season PULSE stack.
+8. **Rolling prior weights and the "prior maps".** Unknown. BIL uses a 365-day half-life, regular season only, and the dated Season PULSE stack. Those models were trained on single-season rows, and applying them to three-season weighted inputs is a train/apply mismatch. BIL keeps it and discloses it.
 9. **Initialization and rookies.** C1 uses 1995-96 PIPM plus age; BIL starts cold at 2004-05. C1's draft model is not replicated.
 10. **Interim settings.** C1 says its filter settings are "interim until a refit on the cross-fitted prior". Which version is live is Unknown.
-11. **Restatement.** Whether historical published ratings were restated by later versions is Unknown. C1: "These seasons also guided some of our modelling choices."
-12. **Technical free throws.** Whether BIL's canonical rows can isolate them is Unknown (§3.1).
+11. **Restatement.** Whether historical published ratings were restated by later versions is Unknown. C1 publishes no version history.
+12. **Double counting** between the refreshed prior and δ (§3.6) is not corrected.
 
 **Architectural exit gate.** BIL does not chase undisclosed constants. Each unknown is closed by the stated Original or Inferred rule and, where it could change results, by at most one preregistered alternative (§7). No further forms are added after #361's freeze. No search over features, hyperparameters, windows or θ may be run on 2023+ outcomes or against published PULSE values. #361 delivers M11b when the frozen reference, the registered ablations and the gaps report are published, whatever they show. A later improvement needs a new issue and a new freeze.
 
@@ -272,12 +313,16 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
   - the 0.4/0.2/0.2/0.2 stack weights;
   - the two-season half-life;
   - five groups;
-  - the plain-RAPM penalties of 3,000, 4,500 and 300;
+  - the 3,000, 4,500 and 300 penalties (C2's earlier lineup update and C1's plain-RAPM range, used as plain penalties: Inferred);
   - the three-season rolling window;
   - the "earlier seasons only" REML rule;
   - the MLE-not-forecast-error rule.
 - **Post-freeze aggregate diagnostic (optional, permitted).** Only after #361 commits its freeze record, an agent may download CourtSignal's published rating files from the origin site.
-  - **Basis.** robots.txt (`User-agent: *` / `Allow: /`, read 2026-12-08). No terms-of-use page exists, so the terms are unverified.
+  - **Basis.** robots.txt alone (`User-agent: *` / `Allow: /`, read 2026-12-08).
+    - Unlike xPM, the site does not say its ratings can be downloaded. They are internal data shards of the web app.
+    - No terms-of-use page exists, so the terms are unverified.
+    - This departs from ADR-0054's archive-only route.
+  - **Capture limits.** One pass only, at most 1 request per second. Only the named season rating shards needed for matching are fetched (`/data/ratings-*.json`, `/data/current-ranks/season-*.json`), and their list is recorded before the fetch.
   - **Storage.** Private, under `data/raw/external/pulse/`, with SHA-256 receipts.
   - **What may be committed.** Only aggregate statistics: correlations, mean differences and RMSE on matched player-seasons or player-dates, with attribution to courtsignal.net.
   - Use stays private and noncommercial. Agreement is not evidence of accuracy (project plan rule 5).
@@ -292,7 +337,10 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 **Freeze first.** Before any 2023+ outcome is scored, commit `docs/research/pulse-freeze-v1.json`, following `xpm-freeze-v1.json`. It holds:
 - the `bil.*` import-closure hashes;
 - the manifest hashes of every PULSE build and arm;
-- parent α values, REML penalties, θ for each Kalman arm, and the `theta_source`;
+- parent α values, REML penalties, h per parent, the μ_d rule, rookie means and the fold-hash map;
+- θ for each Kalman arm, `theta_source`, and the filter used;
+- the synthetic-recovery result and the measured cohort maximum;
+- per-arm configuration hashes and `omitted_arms`;
 - library versions;
 - the M11 harness commit;
 - the specification and ADR text hashes.
@@ -344,22 +392,24 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
   - `prior-nocf`: no cross-fitting. One model per parent is fit on all training rows.
   - `prior-zero`: plain one-season RAPM, λ = 3,000 and 4,500, with zero prior. This mirrors C1's plain-RAPM comparison.
   - Each refits its own REML penalty, except `prior-zero`, whose penalties are fixed.
-- **Current PULSE ablations** (scored as daily arms):
+  - **Not run:** C1's primary Season PULSE checks (same-season game credit, within-game and absence). The M11 harness has no split-half view, so Season PULSE is tested only in season-ahead use.
+- **Current PULSE ablations** (scored as daily arms; all except `drift-season` keep the primary θ):
   - `current-ridge`: rolling prior maps from the ridge only.
+  - `current-lgbm`: rolling prior maps from LightGBM only.
   - `kalman-off`: δ ≡ 0, rolling prior only.
-  - `kalman-diag`: diagonal covariance with its own MLE θ.
+  - `kalman-diag`: diagonal covariance.
   - `drift-season`: q_O = q_D = 0 with the offseason jump kept, and the other θ refit by MLE.
-- **Structural head-to-heads:**
-  - `current_pulse` against `darko_dpm` on projected-minutes margin MSE (the external claim) and on possession MSE.
+- **Structural head-to-heads.** Each is decided on possession MSE (native view) and on projected-minutes margin MSE (shared view):
+  - `current_pulse` against `darko_dpm`. The game metric is the external claim. C1's own comparison uses "games 0 to 6 days after each Monday", a different protocol.
   - `current_pulse` against `ei_daily`, `lebron`, `xpm` and `season_pulse_ahead`.
   - `season_pulse_ahead` against `bpm_bpm2` and `pipm_classic`.
 
 **Falsification** (from #357, #359 to #361)
 - Report every negative ablation.
-- **Four-model stack.** If `prior-ridge` or `prior-lgbm` is not worse than `season_pulse` in Gold, the stack is not a demonstrated gain. Say so directly.
+- **Four-model stack.** If `prior-ridge` or `prior-lgbm` is not worse than `season_pulse_ahead` in Gold, or `current-ridge` or `current-lgbm` is not worse than `current_pulse` in Gold, the stack is not a demonstrated gain for that estimand. Say so directly.
 - **Stint-level Kalman.** If `kalman-off` is not worse than `current_pulse` in Gold, the filter adds nothing over the rolling prior. If `current_pulse` does not beat `darko_dpm` on projected-minutes margin MSE in Gold, record that BIL's replication does not reproduce C1's claim. This is not evidence about PULSE itself.
 - **Baselines.** If `current_pulse` does not beat `hca` and `team_daily` on projected-minutes margin MSE, or `hca` on possession MSE, report it.
-- **Runtime fallback.** If the §3.7 runtime fallback fired, report it beside every Kalman result.
+- **Runtime guard.** If the §3.7 runtime guard fired, report it beside every Kalman result.
 - Only mechanisms with reproducible out-of-sample gains go forward to M11 final (#349) and M12.
 
 **Outputs**
