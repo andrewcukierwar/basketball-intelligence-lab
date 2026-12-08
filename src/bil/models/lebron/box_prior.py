@@ -65,6 +65,11 @@ the default (v3) roles: the early-season padding of pace, GS% and centering abov
 percentages (``SMOOTHED_SIDE_INPUTS``), with the default mean-1 weights and α grid. It is
 promoted only if it beats v3 on development folds (``rapm.compare_priors``).
 
+**Smoothing-only candidate (#395, Experimental).** ``--smoothing-only`` keeps just the
+early-season padding of pace, GS% and centering from ``--smoothed``; the ridge, its inputs
+(shooting percentages included) and its α grid are the default build's. ``lebron-classic`` uses
+no ridge, so its columns match ``--smoothed``. Checked by ``lebron.followups prior``.
+
 No LEBRON value or EPM output is read or fit.
 
 Usage:
@@ -193,6 +198,8 @@ SMOOTHED_SIDE_INPUTS = {
     "off": tuple(c for c in SIDE_INPUTS["off"] if not c.endswith("_pct")),
     "def": SIDE_INPUTS["def"],
 }
+# #395 isolated candidate (Experimental): the #392 early-season smoothing alone.
+SMOOTHING_ONLY_CONTRACT = "lebron-box-prior-issue-395-smoothing-only-v1"
 PER36_PAD_MINUTES = 7_200.0  # about 15 games of player-minutes
 GS_PAD_APPEARANCES = 300.0  # about one night of player appearances
 CENTER_PAD_POSS = 20_000.0  # about one night of player possessions
@@ -1084,12 +1091,13 @@ def run(
     hard_roles: bool = False,
     aligned: bool = False,
     smoothed: bool = False,
+    smoothing_only: bool = False,
 ) -> dict[str, Any]:
     """Build the prior. ``hard_roles`` makes every membership one-hot (#318 ablation only);
-    ``aligned`` is #382's Experimental build and ``smoothed`` #392's isolated candidate (see
-    the module docstring)."""
-    if sum((hard_roles, aligned, smoothed)) > 1:
-        raise ValueError("hard_roles, aligned and smoothed are separate builds")
+    ``aligned`` is #382's Experimental build, ``smoothed`` #392's isolated candidate and
+    ``smoothing_only`` #395's (see the module docstring)."""
+    if sum((hard_roles, aligned, smoothed, smoothing_only)) > 1:
+        raise ValueError("hard_roles, aligned, smoothed and smoothing_only are separate builds")
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     raw, processed = data_root / "raw", data_root / "processed"
@@ -1164,7 +1172,7 @@ def run(
             parents[y]["x"],
             models[y],
             aligned,
-            smoothed,
+            smoothed or smoothing_only,  # the early-season padding only; the ridge is default
         )
         for col_name, col_values in rows.items():
             asof_cols[col_name].extend(col_values)
@@ -1240,7 +1248,13 @@ def run(
     }
     (staging / "parents.json").write_text(json.dumps(parents_json, indent=2, sort_keys=True) + "\n")
     manifest: dict[str, Any] = {
-        "contract": ALIGNED_CONTRACT if aligned else SMOOTHED_CONTRACT if smoothed else CONTRACT,
+        "contract": ALIGNED_CONTRACT
+        if aligned
+        else SMOOTHED_CONTRACT
+        if smoothed
+        else SMOOTHING_ONLY_CONTRACT
+        if smoothing_only
+        else CONTRACT,
         "code_sha256": _sha256(Path(__file__)),
         "constants": {
             "stats": list(STATS),
@@ -1280,6 +1294,15 @@ def run(
             {
                 "smoothed_issue_392": True,
                 "side_inputs": {k: list(v) for k, v in SMOOTHED_SIDE_INPUTS.items()},
+                "per36_pad_minutes": PER36_PAD_MINUTES,
+                "gs_pad_appearances": GS_PAD_APPEARANCES,
+                "center_pad_poss": CENTER_PAD_POSS,
+            }
+        )
+    if smoothing_only:
+        manifest["constants"].update(
+            {
+                "smoothing_only_issue_395": True,
                 "per36_pad_minutes": PER36_PAD_MINUTES,
                 "gs_pad_appearances": GS_PAD_APPEARANCES,
                 "center_pad_poss": CENTER_PAD_POSS,
@@ -1411,9 +1434,17 @@ def main() -> None:
     parser.add_argument("--hard-roles", action="store_true", help="#318 ablation build only")
     parser.add_argument("--aligned", action="store_true", help="#382 Experimental build")
     parser.add_argument("--smoothed", action="store_true", help="#392 isolated candidate")
+    parser.add_argument("--smoothing-only", action="store_true", help="#395 isolated candidate")
     args = parser.parse_args()
     if not args.summary_only:
-        run(args.data_root, args.out, args.hard_roles, args.aligned, args.smoothed)
+        run(
+            args.data_root,
+            args.out,
+            args.hard_roles,
+            args.aligned,
+            args.smoothed,
+            args.smoothing_only,
+        )
     if args.summary:
         summary = summarize(args.out)
         args.summary.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
