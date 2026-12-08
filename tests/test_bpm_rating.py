@@ -131,7 +131,7 @@ def make_db(days: int, traded: bool = False, clock: str = "asof") -> duckdb.Duck
     if clock == "season":
         db.execute("CREATE TABLE cutoffs AS SELECT DATE '9999-12-31' AS cutoff")
     else:
-        db.execute("CREATE TABLE cutoffs AS SELECT DISTINCT gdate AS cutoff FROM tg")
+        db.execute(rating.ASOF_CUTOFFS_SQL)
     return db
 
 
@@ -685,8 +685,10 @@ def test_lead_from_complete_scoring_sql(tmp_path: Any) -> None:
     rating.load_lead(db, possession, score, model_row)
     got = {r["team"]: r for r in rows(db, "lead")}
     # Offense margin at each possession start: team 10 sees 0 and -1; team 20 sees -2 and -2.
-    assert got[10]["lsum"] == -1.0 and got[10]["n"] == 2.0
-    assert got[20]["lsum"] == -4.0 and got[20]["n"] == 2.0
+    # Each team also sees the negated margin on its defensive possessions (#414).
+    assert got[10]["lsum"] == -1.0 + 4.0 and got[10]["n"] == 4.0
+    assert got[20]["lsum"] == -4.0 + 1.0 and got[20]["n"] == 4.0
+    assert sum(r["lsum"] for r in got.values()) == 0.0  # league mean L-bar is exactly 0
     assert len(got) == 2 and all(r["gdate"] == date(2019, 10, 22) for r in got.values())
     # Team-log points: team 10 scored 5, team 20 scored 3 in the canonical revision.
     db.execute("CREATE TABLE tg (g VARCHAR, team BIGINT, pts DOUBLE)")
@@ -696,6 +698,22 @@ def test_lead_from_complete_scoring_sql(tmp_path: Any) -> None:
     assert rating.score_match(db, score, model_row) == (3, 2, 2)
     db.execute("UPDATE tg SET pts = 4 WHERE team = 20")
     assert rating.score_match(db, score, model_row) == (3, 2, 1)
+
+
+def test_asof_cutoffs_include_the_day_after_the_season() -> None:
+    db = make_db(6)
+    cuts = [r[0] for r in db.execute("SELECT cutoff FROM cutoffs ORDER BY cutoff").fetchall()]
+    last = START + timedelta(days=5)
+    assert cuts[-1] == last + timedelta(days=1) and len(cuts) == 7
+    add_prior(db)
+    rating.run_clock(db, 2019, "asof", B_FIT)
+    # The post-season cutoff sees every regular-season minute, including the final day's.
+    final = db.execute(
+        "SELECT sum(mp) FROM uni WHERE cutoff = ?", [last + timedelta(days=1)]
+    ).fetchall()[0][0]
+    total = db.execute("SELECT sum(min) FROM bd").fetchall()[0][0]
+    before = db.execute("SELECT sum(mp) FROM uni WHERE cutoff = ?", [last]).fetchall()[0][0]
+    assert final == pytest.approx(total) and before < total
 
 
 def test_stint_output_audits_invariant() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from datetime import date
@@ -353,13 +354,32 @@ def test_freeze_record_is_checked_against_the_commit_and_current_inputs(
         v.check_freeze(tmp_path, tmp_path)
 
 
+# The squash commit that landed the scored freeze (#355, PR #419).
+XPM_FREEZE_COMMIT = "f6aae53cde19dc17ea70692b1f53968494943da5"
+
+
+def _has_commit(commit: str) -> bool:
+    if not (v.ROOT / ".git").exists():
+        return False
+    probe = subprocess.run(
+        ["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=v.ROOT, capture_output=True
+    )
+    return probe.returncode == 0
+
+
 @pytest.mark.skipif(
-    not v.FREEZE.exists(), reason="needs a source checkout with the committed freeze record"
+    not _has_commit(XPM_FREEZE_COMMIT), reason="needs a git checkout with the freeze commit"
 )
 def test_committed_freeze_record_matches_the_hashed_code() -> None:
+    """The xPM freeze is historical since #414 changed BPM code in its import closure.
+
+    It must match the code at its freeze commit; rescoring needs a replay at that commit.
+    """
     frozen = json.loads(v.FREEZE.read_text())
     assert frozen["version"] == v.VERSION
-    assert frozen["code_sha256"] == v.code_hashes()
+    for path, digest in frozen["code_sha256"].items():
+        blob = subprocess.check_output(["git", "show", f"{XPM_FREEZE_COMMIT}:{path}"], cwd=v.ROOT)
+        assert hashlib.sha256(blob).hexdigest() == digest, path
     assert set(frozen["code_sha256"]) == set(v.import_closure())
     assert frozen["bootstrap"] == {"resamples": 2000, "seed": 2023}
     assert frozen["omitted_arms"]["arms"] == list(v.OMITTED_ARMS)

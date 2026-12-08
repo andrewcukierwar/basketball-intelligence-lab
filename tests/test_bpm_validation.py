@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 from datetime import date
@@ -75,6 +76,15 @@ def test_snapshot_uses_latest_cutoff_on_or_before_the_date(tmp_path: Path) -> No
     assert _by_day(other)[date(2024, 10, 23)][1] == (1.0 + 1, 0.5)
     adapter = canonical_parquet("bpm_bpm2", "a" * 64, tmp_path / "out.parquet")
     assert adapter.snapshot(2024, date(2024, 10, 24)).player_id.tolist() == [1, 2]
+    # fit_through is the day before the snapshot's cutoff, not the day before the date (#414).
+    fits = dict(
+        duckdb.connect()
+        .execute(f"SELECT DISTINCT as_of_date, fit_through FROM '{tmp_path / 'out.parquet'}'")
+        .fetchall()
+    )
+    assert fits[date(2024, 10, 24)] == date(2024, 10, 22)  # cutoff 10-23
+    assert fits[date(2024, 10, 25)] == date(2024, 10, 24)  # cutoff on the date itself
+    assert all(f < d for d, f in fits.items())
 
 
 def test_later_cutoff_rows_appear_only_from_their_date(tmp_path: Path) -> None:
@@ -212,19 +222,39 @@ def test_freeze_record_is_checked_against_the_commit_and_current_inputs(
         v.check_freeze(tmp_path, tmp_path, tmp_path)
 
 
+V1_FREEZE_COMMIT = "ac28c26f5a0d8d65a71d40238489b32124313d7e"  # #409
+
+
+def _has_commit(commit: str) -> bool:
+    if not (v.ROOT / ".git").exists():
+        return False
+    probe = subprocess.run(
+        ["git", "cat-file", "-e", f"{commit}^{{commit}}"], cwd=v.ROOT, capture_output=True
+    )
+    return probe.returncode == 0
+
+
 @pytest.mark.skipif(
-    not (v.ROOT / "src" / "bil").is_dir(), reason="needs a source checkout (editable install)"
+    not _has_commit(V1_FREEZE_COMMIT), reason="needs a git checkout with the v1 freeze commit"
 )
 def test_committed_freeze_record_matches_the_hashed_code() -> None:
+    """v1 is historical since #414 (bpm-rating-v4): it must match the code at its freeze commit.
+
+    Scoring v1 again means a clean-tree replay at that commit; the live code at HEAD is v4 and
+    awaits its own freeze record (bpm-freeze-v2) before any rescoring.
+    """
     frozen = json.loads(v.FREEZE.read_text())
     assert frozen["version"] == v.VERSION
-    assert frozen["code_sha256"] == v.code_hashes()
-    assert set(frozen["code_sha256"]) == set(v.import_closure())
+    for path, digest in frozen["code_sha256"].items():
+        blob = subprocess.check_output(["git", "show", f"{V1_FREEZE_COMMIT}:{path}"], cwd=v.ROOT)
+        assert hashlib.sha256(blob).hexdigest() == digest, path
     for module in ("rapm/context_ablation", "evaluation/eligibility", "darko/validation"):
         assert any(module in path for path in frozen["code_sha256"])
     assert frozen["bootstrap"] == {"resamples": 2000, "seed": 2023}
     assert len(frozen["rating_build_manifest_sha256"]) == 64
     assert set(frozen["ablations"]) == set(v.ABLATIONS)
+    # The live code has moved on, so check_freeze refuses v1 at HEAD.
+    assert frozen["code_sha256"] != v.code_hashes()
 
 
 def test_closure_follows_imports_transitively(

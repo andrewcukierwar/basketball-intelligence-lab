@@ -1,7 +1,7 @@
 # Agent run: BPM 2.0 validation report (#338, stage 2)
 
 - **Date:** 2026-12-07
-- **Status:** Awaiting review
+- **Status:** Completed (merged as PR #411; corrections tracked in #414)
 - **Related issues:** #338 (parent #335), #336, #337, #339 (pending)
 - **Branch / commit / PR:** `claude/issue-338-bpm-validation`, from `origin/main` at `ac28c26` (freeze, #409). Not pushed, no PR.
 

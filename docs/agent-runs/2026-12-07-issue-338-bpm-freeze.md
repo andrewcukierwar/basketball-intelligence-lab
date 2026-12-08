@@ -1,9 +1,9 @@
 # Agent run: BPM 2.0 freeze record and validation runner (#338, stage 1)
 
 - **Date:** 2026-12-07
-- **Status:** Awaiting review (stage 2 scoring not started)
+- **Status:** Completed (freeze merged as PR #409; scoring followed in PR #411)
 - **Related issues:** #338 (parent #335), #336 spec, #337 build
-- **Branch / commit / PR:** `claude/issue-338-bpm-freeze`, not pushed, no PR. Nothing dated 2023-07-01 or later was scored, loaded or inspected.
+- **Branch / commit / PR:** `claude/issue-338-bpm-freeze`, merged as PR #409. Nothing dated 2023-07-01 or later was scored, loaded or inspected.
 
 ## Objective and authorized scope
 

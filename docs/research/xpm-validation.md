@@ -1,6 +1,6 @@
 # xPM validation on the M11 harness (#355)
 
-This is the preregistered validation of [specification §7](xpm-methodology.md#7-preregistered-evaluation-for-355), run on the M11 harness. The ratings are the private `xpm-stack-v2` build ([xpm-stack.md](xpm-stack.md)). The freeze record is [xpm-freeze-v1.json](xpm-freeze-v1.json), committed at `f294cf0` before any outcome dated 2023-07-01 or later was scored. The run used that commit's source tree and freeze hash `cb1b88a9…36cc`. The machine-readable results are in [xpm-validation-v1.json](xpm-validation-v1.json), built by `bil.models.xpm.report` from the private run outputs.
+This is the preregistered validation of [specification §7](xpm-methodology.md#7-preregistered-evaluation-for-355), run on the M11 harness. The ratings are the private `xpm-stack-v2` build ([xpm-stack.md](xpm-stack.md)). The freeze record is [xpm-freeze-v1.json](xpm-freeze-v1.json), committed at `f294cf0` before any outcome dated 2023-07-01 or later was scored. The run used that commit's source tree and freeze hash `cb1b88a9…36cc`. **Since #414** changed BPM code in its import closure, the freeze is historical at HEAD: `check_freeze` refuses there, and a rerun replays at `f294cf0` (or the equivalent squash commit `f6aae53`). The machine-readable results are in [xpm-validation-v1.json](xpm-validation-v1.json), built by `bil.models.xpm.report` from the private run outputs.
 
 **Evidence class.** Every result is **Experimental**:
 - Gold 2023–25 was previously inspected and Silver 2025–26 is development-exposed (ADR-0051).

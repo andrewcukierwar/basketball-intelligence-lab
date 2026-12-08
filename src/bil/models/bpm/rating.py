@@ -1,7 +1,8 @@
 """BPM 2.0 ratings on two clocks (spec docs/research/bpm-methodology.md sections 3 and 4, #337).
 
 - ``season`` (descriptive): that whole regular season, no low-minute regression, VORP;
-- ``asof`` (forecasting): every regular-season game date as a cutoff, inputs strictly before it,
+- ``asof`` (forecasting): every regular-season game date and the day after the last one as a
+  cutoff, inputs strictly before it,
   low-minute regression toward the same arm's previous-season descriptive rating (``carry``).
 
 Each preregistered arm is a full pipeline over the same stint table. Published BPM, OBPM, DBPM and
@@ -35,7 +36,7 @@ from bil.models.lebron.luck import (
     season_sources,
 )
 
-CONTRACT = "bpm-rating-issue-337-v3"
+CONTRACT = "bpm-rating-issue-414-v4"
 SCORE_MATCH_MIN = 0.99
 ROSTERS = Path("raw/player-identity-2026-11-29/sportsdataverse-rosters")
 DESCRIPTIVE = "9999-12-31"
@@ -65,32 +66,43 @@ JOIN read_parquet({team_box}) o ON o.game_id = t.game_id AND o.team_id = t.opp_t
 WHERE substr(lpad(t.game_id::VARCHAR, 10, '0'), 1, 3) = '002';
 """
 
-# Original (spec 3.6): L-bar is the offense's margin at the start of each regular-season
-# possession in the pilot build's complete `possession` table (all statuses), from every
-# `score_allocation` event with seq < start_seq in the same game and canonical stream revision
-# (the revision the model rows use). Game dates come from the box logs (`bd`).
+# Original (spec 3.6, amended at #414): L-bar is the team's average score margin at the start of
+# every regular-season possession it plays, on offense and on defense, in the pilot build's
+# complete `possession` table (all statuses). The margin comes from every `score_allocation`
+# event with seq < start_seq in the same game and canonical stream revision (the revision the
+# model rows use). Each possession counts once for each team with opposite signs, so the league
+# mean of L-bar is exactly 0 (v3 used offensive possessions only, which biased it by about -0.55).
+# Game dates come from the box logs (`bd`).
 LEAD_SQL = """
 CREATE OR REPLACE TEMP TABLE lead AS
 WITH canon AS (SELECT DISTINCT game_id, stream_revision FROM read_parquet({model_row})),
 gd AS (SELECT DISTINCT g AS game_id, gdate FROM bd),
 p AS (
   SELECT p.game_id, p.stream_revision, p.possession_seq, p.start_seq,
-    p.offense_team_id::BIGINT AS off, gd.gdate
+    p.offense_team_id::BIGINT AS off, p.defense_team_id::BIGINT AS def, gd.gdate
   FROM read_parquet({possession}) p
   JOIN canon c ON c.game_id = p.game_id AND c.stream_revision = p.stream_revision
   JOIN gd ON gd.game_id = p.game_id
   WHERE substr(p.game_id, 1, 3) = '002'
 ), m AS (
-  SELECT p.game_id, p.stream_revision, p.possession_seq, p.off, p.gdate,
+  SELECT p.game_id, p.stream_revision, p.possession_seq, p.off, p.def, p.gdate,
     coalesce(sum(CASE WHEN s.scoring_team_id::BIGINT = p.off THEN s.points_delta
       ELSE -s.points_delta END), 0) AS margin
   FROM p LEFT JOIN read_parquet({score}) s ON s.game_id = p.game_id
     AND s.stream_revision = p.stream_revision AND s.seq < p.start_seq
   GROUP BY ALL
 )
-SELECT gdate, off AS team, sum(margin)::DOUBLE AS lsum, count(*)::DOUBLE AS n
-FROM m GROUP BY gdate, off;
+SELECT gdate, team, sum(margin)::DOUBLE AS lsum, count(*)::DOUBLE AS n FROM (
+  SELECT gdate, off AS team, margin FROM m
+  UNION ALL SELECT gdate, def AS team, -margin FROM m
+) GROUP BY gdate, team;
 """
+# As-of cutoffs (#414): every regular-season game date, plus the day after the last one, so the
+# final day's games enter the post-season snapshot used for playoffs and the season's end.
+ASOF_CUTOFFS_SQL = (
+    "CREATE OR REPLACE TEMP TABLE cutoffs AS SELECT DISTINCT gdate AS cutoff FROM tg "
+    "UNION SELECT CAST(max(gdate) + INTERVAL 1 DAY AS DATE) FROM tg"
+)
 SCORE_SQL = """
 WITH canon AS (SELECT DISTINCT game_id, stream_revision FROM read_parquet({model_row})),
 s AS (
@@ -732,9 +744,7 @@ def build(data_root: Path, out: Path, seasons: list[int] | None = None) -> dict[
                     f"CREATE OR REPLACE TEMP TABLE cutoffs AS SELECT DATE '{DESCRIPTIVE}' AS cutoff"
                 )
             else:
-                db.execute(
-                    "CREATE OR REPLACE TEMP TABLE cutoffs AS SELECT DISTINCT gdate AS cutoff FROM tg"
-                )
+                db.execute(ASOF_CUTOFFS_SQL)
                 db.execute(
                     "CREATE OR REPLACE TEMP TABLE prior_t AS SELECT team, t, t_o FROM desc_team "
                     f"WHERE season = {year - 1}"
