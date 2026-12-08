@@ -1,21 +1,21 @@
 # xPM stack, centering and game-forecast layer (M11a.4, #354)
 
-**Status:** Built and tested on synthetic data; one private build, `xpm-stack-v1`. Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v1.json](xpm-stack-v1.json). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
+**Status:** Built and tested on synthetic data; one private build, `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v1.json](xpm-stack-v1.json) (file name kept; the numbers are the v2 build's). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. Nothing was fit, selected or tuned against xPM, EPM, LEBRON or game-line values. No metric was computed on any outcome dated 2023-07-01 or later: every tuning sample is asserted to end before it (`stack_build.season_grams` and `poss_grams` raise otherwise) and the forecast table carries no outcomes. Ratings and forecasts for 2023-24 to 2025-26 were produced from parents fixed before that date and are not scored here (#355 scores them after its freeze).
 
 ## Build (private, gitignored)
 
-`data/processed/xpm-stack-v1/`, command `python -m bil.models.xpm.stack_run <data> <out>` (default `--npos box`).
+`data/processed/xpm-stack-v2/`, command `python -m bil.models.xpm.stack_run <data> <out>` (default `--npos box`).
 
 | File | Contents |
 | --- | --- |
-| `ratings_<arm>.parquet` | Daily as-of oXPM and dXPM in the M11 canonical interchange (`bil.evaluation.m11_ratings.canonical_parquet`: `model_id`, `config_hash`, `clock_type = pregame`, `season`, `as_of_date`, `fit_through = as_of_date - 1`, `player_id`, `o_impact`, `d_impact`, `total_impact`). Arms: `xpm`, `w2-0`, `w2-50`, `raw`, `ctx-base`, `prior-box`, `static`, `stack-poss`. `model_id` is `xpm` for the primary and `xpm-<arm>` otherwise. Seasons 2009-10 to 2025-26. Weekly snapshots through 2022-23, one snapshot every day from the opener to the last regular-season date for 2023-24 onward. |
+| `ratings_<arm>.parquet` | Daily as-of oXPM and dXPM in the M11 canonical interchange (`bil.evaluation.m11_ratings.canonical_parquet`: `model_id`, `config_hash`, `clock_type = pregame`, `season`, `as_of_date`, `fit_through = as_of_date - 1`, `player_id`, `o_impact`, `d_impact`, `total_impact`). Arms: `xpm`, `w2-0`, `w2-50`, `raw`, `ctx-base`, `prior-box`, `static`, `stack-poss`. `model_id` is `xpm` for the primary and `xpm-<arm>` otherwise. Seasons 2009-10 to 2025-26, **one snapshot per calendar day** from the opener to the last regular-season date in every season (about 1.78 million rows per arm), so M11's `checked_snapshot` finds a pregame snapshot for every game day, including 2021-22 and 2022-23. In-season arms carry the latest cutoff snapshot at or before the day forward (as-of safe). Season-ahead ratings are re-centered at the day. See Original decisions 15 and 16. |
 | `team_game_forecasts.parquet` | One row per regular-season game and arm (162,704 rows): the two teams' core ratings, penalty units, B2B flags, γ, γ′, h, b̂, `t_home`, `t_away`, the primary `signal` and the four registered variants (`signal_overlap_off`, `signal_overlap_cos`, `signal_b2b_refit`, `signal_b2b_off`), and `home_edge_points`. `margin forecast = signal + home_edge_points`, to be mapped through M11's margin head. |
 | `parameters.json` | Every fitted parameter (also embedded in the manifest and copied to `docs/research/xpm-stack-v1.json`). |
-| `manifest.json` | Input and upstream SHA-256s (`xpm-possessions-v2`, `xpm-rapm-v2`, `xpm-prior-v3`, `xpm-rolling-v2` manifests and key tables, pinned box logs), code SHA-256s, git commit `71db0c9`, parameters, output hashes, runtime and peak RSS. |
+| `manifest.json` | Input and upstream SHA-256s (`xpm-possessions-v2`, `xpm-rapm-v2`, `xpm-prior-v3`, `xpm-rolling-v2` manifests and key tables, pinned box logs), code SHA-256s, git commit `d25744d` (clean tree; the manifest records `tree_dirty`), parameters, output hashes, runtime and peak RSS. |
 
-Runtime **26.7 s** end to end (data load, six arms of features, all stacks, eight rating files); peak RSS **3.9 GB**; output **92 MB**. The expensive work was #353's R and M60 builds. The 12 GB limit and the 12-hour fallback are not in play.
+Runtime **45.3 s** end to end (data load, six arms of features, all stacks, eight daily rating files); peak RSS **3.8 GB**; output **158 MB**. The expensive work was #353's R and M60 builds. The 12 GB limit and the 12-hour fallback are not in play.
 
 ## What the stack is
 
@@ -34,11 +34,11 @@ Margin-tuned, unregularized, weights per dated parent. Columns are the O weights
 | Parent *T* (output season) | P_O | R_O | B90_O | M60_O | P_D | R_D | B90_D | M60_D | h | b̂ |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2008 (2009-10) | 0.018 | 0.701 | 0.264 | 0.003 | 0.000 | 0.515 | 0.000 | 0.384 | 3.142 | −1.767 |
-| 2012 (2013-14) | 0.253 | 0.503 | 0.136 | 0.192 | 0.115 | 0.485 | 0.332 | 0.365 | 2.993 | −1.982 |
-| 2018 (2019-20) | 0.283 | 0.521 | 0.133 | 0.199 | 0.313 | 0.545 | 0.000 | 0.314 | 2.829 | −1.812 |
-| 2020 (2021-22) | 0.329 | 0.476 | 0.151 | 0.231 | 0.336 | 0.568 | 0.000 | 0.283 | 2.588 | −1.912 |
-| 2021 (2022-23) | 0.338 | 0.489 | 0.151 | 0.217 | 0.308 | 0.596 | 0.010 | 0.281 | 2.478 | −2.012 |
-| **2022 (2023-24 on)** | 0.351 | 0.482 | 0.170 | 0.202 | 0.187 | 0.607 | 0.101 | 0.263 | 2.464 | −2.046 |
+| 2012 (2013-14) | 0.253 | 0.504 | 0.136 | 0.192 | 0.116 | 0.485 | 0.332 | 0.365 | 2.994 | −1.982 |
+| 2018 (2019-20) | 0.284 | 0.521 | 0.132 | 0.199 | 0.313 | 0.545 | 0.000 | 0.314 | 2.830 | −1.812 |
+| 2020 (2021-22) | 0.330 | 0.476 | 0.151 | 0.231 | 0.337 | 0.568 | 0.000 | 0.283 | 2.589 | −1.912 |
+| 2021 (2022-23) | 0.338 | 0.489 | 0.151 | 0.217 | 0.309 | 0.596 | 0.010 | 0.281 | 2.479 | −2.012 |
+| **2022 (2023-24 on)** | 0.352 | 0.482 | 0.170 | 0.202 | 0.188 | 0.607 | 0.100 | 0.263 | 2.465 | −2.046 |
 
 Season-ahead stack (P_O, R_O, P_D, R_D, h, b̂): 2008: 0.299, 0.701, 0.028, 0.628, 3.116, −1.764. 2012: 0.584, 0.467, 0.968, 0.503, 2.966, −1.971. 2018: 0.681, 0.378, 0.745, 0.627, 2.714, −1.823. 2021: 0.748, 0.368, 0.707, 0.654, 2.454, −1.956. **2022: 0.767, 0.373, 0.574, 0.669, 2.443, −1.989.**
 
@@ -46,15 +46,8 @@ The 2022 parents of every arm (in-season; the file has every parent):
 
 | Arm | P_O | R_O | B90_O | M60_O | P_D | R_D | B90_D | M60_D | h | b̂ |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `xpm` | 0.351 | 0.482 | 0.170 | 0.202 | 0.187 | 0.607 | 0.101 | 0.263 | 2.464 | −2.046 |
-| `w2-0` | 0.341 | 0.477 | 0.203 | 0.142 | 0.177 | 0.533 | 0.000 | 0.232 | 2.464 | −2.041 |
-| `w2-50` | 0.369 | 0.476 | 0.144 | 0.269 | 0.206 | 0.660 | 0.328 | 0.278 | 2.465 | −2.053 |
-| `raw` | 0.302 | 0.450 | 0.145 | 0.138 | 0.123 | 0.508 | 0.000 | 0.132 | 2.456 | −2.040 |
-| `ctx-base` | 0.347 | 0.484 | 0.175 | 0.199 | 0.189 | 0.592 | 0.099 | 0.276 | 2.465 | −2.047 |
-| `prior-box` | 0.313 | 0.500 | 0.209 | 0.170 | 0.278 | 0.596 | 0.140 | 0.260 | 2.466 | −2.047 |
-| `stack-poss` | 0.360 | 0.504 | 0.479 | 0.000 | 0.417 | 0.711 | 0.439 | 0.123 | 2.468 | −2.051 |
 
-The weights sum to about 1.2 on offense and 1.16 on defense for `xpm`. The possession-tuned stack leans harder on B90 and not at all on offense M60. (`stack-poss` weights are on per-100 possession points, so they are not on the same scale as the margin weights' ΔS design, but both multiply the same centered components.)
+The weights sum to about 1.2 on offense and 1.16 on defense for `xpm`. The possession-tuned stack leans harder on B90 and not at all on offense M60. The `stack-poss` h and b̂ are its game-layer least-squares values.
 
 ## h and b̂ against −1.70
 
@@ -62,7 +55,7 @@ The weights sum to about 1.2 on offense and 1.16 on defense for `xpm`. The posse
 | --- | --- | --- | --- |
 | b̂, all parents | −1.77 to −2.05 | −1.76 to −1.99 | −1.70 (fit on 2016-26, overlapping the evaluation seasons) |
 | b̂, 2022-23 parent | **−2.046** | **−1.989** | |
-| h, 2022-23 parent | **2.464** per 100 | **2.443** per 100 | 1.97 per 100 (0.0197, averaged 2021-22 to 2025-26; not used) |
+| h, 2022-23 parent | **2.465** per 100 | **2.443** per 100 | 1.97 per 100 (0.0197, averaged 2021-22 to 2025-26; not used) |
 
 BIL's pre-2023 b̂ is 0.3 to 0.35 points per 100 more negative than X2's coefficient and has the same sign in every parent. `xpm` uses −1.70 in the forecast layer only; `b2b-refit` uses b̂ and `b2b-off` uses 0. None retunes anything.
 
@@ -70,36 +63,38 @@ BIL's pre-2023 b̂ is 0.3 to 0.35 points per 100 more negative than X2's coeffic
 
 γ is fitted after the stack with its dated parents, b̂ and h held, on 2009-10 to 2022-23 games rated by the in-season stack (13,208 games; `static`: all 16,658 games).
 
-| Arm | γ (`overlap-load`, constrained) | Unconstrained γ | γ′ (`overlap-cos`) |
-| --- | --- | --- | --- |
-| `xpm` | **0.000** | −1.51 | 27.37 |
-| `w2-0` | 0.000 | −1.49 | 25.76 |
-| `w2-50` | 0.000 | −1.75 | 29.28 |
-| `raw` | 0.000 | −1.61 | 20.64 |
-| `ctx-base` | 0.000 | −1.46 | 27.62 |
-| `prior-box` | 0.000 | −1.52 | 27.25 |
-| `static` | 0.000 | −4.46 | 40.25 |
-| `stack-poss` | 0.000 | −0.78 | 23.52 |
+| Arm | γ (`overlap-load`) | Unconstrained γ | γ′ (`overlap-cos`) | γ, plain parents | Unconstrained γ, plain | γ′, plain parents |
+| --- | --- | --- | --- | --- | --- | --- |
+| `xpm` | 0.000 | −1.51 | 27.44 | 0.000 | −1.90 | 29.34 |
+| `w2-0` | 0.000 | −1.49 | 25.82 | 0.000 | −1.95 | 27.23 |
+| `w2-50` | 0.000 | −1.75 | 29.34 | 0.000 | −2.06 | 31.46 |
+| `raw` | 0.000 | −1.61 | 20.70 | 0.000 | −1.92 | 21.06 |
+| `ctx-base` | 0.000 | −1.46 | 27.68 | 0.000 | −1.85 | 29.57 |
+| `prior-box` | 0.000 | −1.52 | 27.32 | 0.000 | −1.97 | 29.26 |
+| `static` | 0.000 | −4.46 | 40.25 | 0.000 | −4.46 | 40.25 |
+| `stack-poss` | 0.000 | −0.78 | 23.32 | 0.000 | −0.98 | 24.83 |
 
-**The primary `overlap-load` penalty fits to γ = 0 in every arm.** The unconstrained estimate is negative: rosters that carry more usage, assist or rebound load than a league-typical team did slightly better than the stack predicted. With γ ≥ 0 the primary therefore equals `overlap-off` on these data. The registered form is kept, since no search over penalty forms is allowed, and the null result is the finding. `overlap-cos` fits a positive γ′ (27.4 per unit of S − S̄, for `xpm`); #355 decides whether it helps out of sample. Both γ and γ′ were fitted on games that include 2021-23, so they carry the development-period label.
+"Plain parents" are the unregularized parents (before the ridge remedy), recorded so #355 can report both. The ridge changes γ′ by about 2 per unit (for `xpm` 27.4 with the ridge, 29.3 without) and so changes 2023+ `overlap-cos` signals; γ is zero either way.
+
+**The primary `overlap-load` penalty fits to γ = 0 in every arm.** The unconstrained estimate is negative: rosters that carry more usage, assist or rebound load than a league-typical team did slightly better than the stack predicted. With γ ≥ 0 the primary therefore equals `overlap-off` on these data. The registered form is kept, since no search over penalty forms is allowed, and the null result is the finding. `overlap-cos` fits a positive γ′ (27.4 per unit of S − S̄ for `xpm`, 29.3 on the plain parents); #355 decides whether it helps out of sample. Both γ and γ′ were fitted on games that include 2021-23, so they carry the development-period label.
 
 ## Falsification: direct future-margin tuning against possession tuning
 
 The preregistered check (spec §3.6, #354): any in-season weight moving more than 50% of its 2022-23 value across the last five parents (2018 to 2022), or flipping between zero and nonzero more than once.
 
-- **In-season `xpm` (margin-tuned): unstable.** Two of eight weights moved by more than 50%: `P_D` (up to 80% of its 2022 value) and `B90_D` (a flip from 0.000 to 0.101 across parents; its reference value 0.101 is small, so the relative change is 100%). `w2-50` and `prior-box` trip the same rule (two weights each), `raw` and `ctx-base` trip it with one and two. `w2-0` does not.
-- **In-season `stack-poss`: stable.** No weight moved more than 26% (`P_D`), no flips.
+- **In-season `xpm` (margin-tuned): unstable.** Two of eight weights moved by more than 50%: `P_D` (up to 79% of its 2022 value) and `B90_D` (a flip from 0.000 to 0.100 across parents; its reference value is small, so the relative change is 100%). `w2-50` and `prior-box` trip the same rule (two weights each), `raw` and `ctx-base` trip it with one and two. `w2-0` does not.
+- **In-season `stack-poss`: stable.** No weight moved more than 27% (`P_D`), no flips.
 - **Season-ahead stacks of both objectives: stable** (largest movement 36% in `prior-box`; 30% in `xpm`).
-- **Remedy applied (in-season stacks only, both objectives, every arm).** The ridge penalty toward the 2022-23 parent, strength chosen by forward-chaining inner folds on target seasons 2016-17 to 2022-23. The grid is {0, 0.001, 0.01, 0.1, 1, 10, 100} × tr(G_ww)/p (Original grid). The inner-fold score fell monotonically with strength, so **the grid edge (100) was selected for every arm and both objectives**: the regularized parents are nearly the 2022-23 weights. After the ridge every arm passes the stability rule. The ridge anchors on the 2022-23 parent, which has already seen every fold's test season, so the fold scores favour strong shrinkage by construction; this is the preregistered scheme as written and the strength carries the development-period label. **The ridge changes nothing for the evaluation seasons**: the 2022-23 parent is fit on the same data as its own anchor, so the 2022-23 parent is the plain fit. It changes only the pre-2023 parents (and so γ, γ′, and the pre-2023 ratings). The unregularized and regularized weights are both in `xpm-stack-v1.json` (`plain` and `ridge` per parent), as the specification requires.
+- **Remedy applied (in-season stacks only, both objectives, every arm).** The ridge penalty toward the 2022-23 parent, strength chosen by forward-chaining inner folds on target seasons 2016-17 to 2022-23. The grid is {0, 0.001, 0.01, 0.1, 1, 10, 100} × tr(G_ww)/p (Original grid). The inner-fold score fell monotonically with strength, so **the grid edge (100) was selected for every arm and both objectives**: the regularized parents are nearly the 2022-23 weights. After the ridge every arm passes the stability rule. The ridge anchors on the 2022-23 parent, which has already seen every fold's test season, so the fold scores favour strong shrinkage by construction; this is the preregistered scheme as written and the strength carries the development-period label. **The ridge leaves the 2022-23 parent's weights, h and b̂ unchanged**: that parent is fit on the same data as its own anchor, so it is the plain fit (tested). The ridge does change the pre-2023 parents, and through them the pre-2023 signals that #355's native head is fit on, and γ′ (so the 2023+ `overlap-cos` signals); γ is zero either way. The unregularized and regularized weights are both in `xpm-stack-v1.json` (`plain` and `ridge` per parent), as the specification requires.
 
 Pooled pre-2023 inner folds (the parent dated *t*−1 scored on target season *t*, 2016-17 to 2022-23, unregularized unless noted; margin MSE in points squared per game, possession MSE in points per 100 squared):
 
 | Stack | Margin-tuned margin MSE | Margin-tuned with ridge | Possession-tuned margin MSE | Margin-tuned possession MSE | Possession-tuned possession MSE |
 | --- | --- | --- | --- | --- | --- |
-| In-season | 175.855 | 175.563 | 175.808 | 13,940.92 | 13,939.13 |
-| Season-ahead | 178.204 | n/a | 178.992 | 13,948.24 | 13,947.63 |
+| In-season | 175.852 | 175.560 | 175.790 | 13,940.83 | 13,939.02 |
+| Season-ahead | 178.204 | n/a | 178.478 | 13,944.40 | 13,943.81 |
 
-Reading: possession tuning is not worse than future-margin tuning on the margin metric in the in-season stack (175.81 against 175.86) and is worse in the season-ahead stack (178.99 against 178.20); on possession MSE it is better in both (by 1.8 and 0.6). All the differences are under 0.5%, so the data do not separate the objectives on pre-2023 folds. The direct margin objective has the less stable weights in the in-season stack, which met the preregistered falsification trigger; the regularized stack gains 0.29 (0.17%) margin MSE on the inner folds. The full comparison against #355's out-of-sample numbers belongs to M11a.5.
+Reading: possession tuning is not worse than future-margin tuning on the margin metric in the in-season stack (175.79 against 175.85) and is worse in the season-ahead stack (178.48 against 178.20); on possession MSE it is better in both (by 1.8 and 0.6). All the differences are under 0.5%, so the data do not separate the objectives on pre-2023 folds. The direct margin objective has the less stable weights in the in-season stack, which met the preregistered falsification trigger; the regularized stack gains 0.29 (0.17%) margin MSE on the inner folds. The full comparison against #355's out-of-sample numbers belongs to M11a.5.
 
 ## Back-to-back, replacement and forecast arithmetic
 
@@ -109,7 +104,7 @@ Reading: possession tuning is not worse than future-margin tuning on the margin 
 
 ## Sensitivity: canonical possession counts
 
-`--npos canonical` uses the canonical rows' count as Npos, which is what the specification text says. A build with it (not kept) gave 2022-23 in-season weights about 17% larger (`R_O` 0.566, `R_D` 0.712), h 2.87, b̂ −2.39, γ′ 33.3 and the same instability verdict. The primary build uses box-log possessions (Original decision 1).
+`--npos canonical` uses the canonical rows' count as Npos, which is what the specification text says. A v1-era build with it (not kept) gave 2022-23 in-season weights about 17% larger (`R_O` 0.566, `R_D` 0.712), h 2.87, b̂ −2.39, γ′ 33.3 and the same instability verdict. The primary build uses box-log possessions (Original decision 1).
 
 ## Original decisions
 
@@ -127,6 +122,17 @@ Reading: possession tuning is not worse than future-margin tuning on the margin 
 12. **Ratings schedule.** Seasons without in-season components get weekly snapshots from the opener to the last regular-season date; `static` uses the in-season schedule.
 13. **Games.** 10 regular-season games with no single home team (equal or missing home flags) are skipped. Margins and B2B come from the pinned team logs.
 14. **Identifiers.** `config_hash` is the SHA-256 of the arm's fitted-parameter JSON.
+15. **Stale snapshots after the #353 daily cutoffs.** #353's daily 2023+ cutoffs end at opener + 168 days, and its pre-2023 cutoffs are weekly. Every output day takes the latest cutoff snapshot at or before it (as-of safe), so later 2023+ days (for example 2024-04-12) are rated from a snapshot up to a few days old. This departs from §3.5's "P, B90 and M60 are recomputed daily for the evaluation seasons" (Original). The forecast table uses the same snapshot for a game's date.
+16. **Season-ahead centering is per cutoff** (§3.7): `static` and the `ahead-fallback` seasons are re-centered at each output day and each game day with that day's possession weights, the same rule as the in-season path. When the previous season has no canonical rows (the 2012-13, 2014-15 and 2018-19 openers), the opening-day weights are the previous season's box-log possessions (Original), not equal weights. `stack-poss`'s possession Grams use the opener-centered snapshot (a constant shift is absorbed by its level, except through unrated players).
+17. **Neutral sites.** The home column of the margin regression and `home_edge_points` are zeroed for games whose canonical rows all carry `offense_home == 0` (M11's context sign, `m11_run.py`). The canonical rows contain no such game, so no game is affected; the ten games with no single home flag are skipped as before.
+18. **Provenance.** The build refuses a dirty `src` or `tests`; the manifest records the commit and `tree_dirty` and hashes `stack_run.py`, `stack_data.py` and `team_outcomes.py` too. S̄ is 0 when a game has no earlier team-game and no earlier season (never the season's own mean).
+
+## Notes for #355
+
+- The native game head is fit on `signal_b2b_refit` (the b̂ signal, spec §4 and §7); `signal` (−1.70) is used at scoring only. `home_edge_points` is added to either.
+- M11's canonical loader gives non-LEBRON models a cold value of 0 (`m11_ratings.py`), so #355 must supply xPM's −2 game replacement value itself; the forecast table already applies it to unrated minutes.
+- `gt-weight` and `foul-wide` need RAPM and M60 arms that #353 did not build. #355 must build them, or record their omission, before the freeze.
+- Report both the plain-parent and ridge γ′, and the unregularized and regularized weights.
 
 ## Risks and caveats
 

@@ -3,7 +3,7 @@
 - **Date:** 2026-12-07
 - **Status:** Awaiting review
 - **Related issues:** #354 (parent #350), #351 (spec), #352, #353
-- **Branch / commit / PR:** `claude/issue-354-xpm-stack` from `origin/main` at c28956e. No push, no PR (not authorized). Build code commit `71db0c9`.
+- **Branch / commit / PR:** `claude/issue-354-xpm-stack` from `origin/main` at c28956e. No push, no PR (not authorized). Build code commit `d25744d` (`xpm-stack-v2`; v1 superseded after review).
 
 ## Objective and authorized scope
 
@@ -14,7 +14,7 @@ Implement the future-margin-tuned stack (season-ahead and in-season, dated paren
 - New modules `src/bil/models/xpm/stack.py` (Gram-based NNLS, dated parents, stability, ridge selection), `forecast.py` (centering, snapshots, team sums, replacement, penalties, B2B arithmetic, γ fit), `stack_data.py` (games, #39 projections, cutoff tables, possession counts, snapshots), `stack_build.py` (designs, features, Grams, forecast rows, M11 rating writer), `stack_run.py` (driver and CLI).
 - Tests `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py` (29 tests, synthetic).
 - `docs/research/xpm-stack.md`, `docs/research/xpm-stack-v1.json` (parameters and aggregates), this handoff.
-- Private build `data/processed/xpm-stack-v1/` (92 MB): eight rating files in the M11 canonical interchange, `team_game_forecasts.parquet`, `parameters.json`, `manifest.json`. A scratch canonical-Npos sensitivity build and a first scratch build were deleted.
+- Private build `data/processed/xpm-stack-v2/` (158 MB, daily snapshots): eight rating files in the M11 canonical interchange, `team_game_forecasts.parquet`, `parameters.json`, `manifest.json`. A scratch canonical-Npos sensitivity build and a first scratch build were deleted.
 
 ## Key decisions and discoveries
 
@@ -28,14 +28,20 @@ Implement the future-margin-tuned stack (season-ahead and in-season, dated paren
 
 | Check | Actual result |
 | --- | --- |
-| `uv run pytest -q` | 1357 passed, 16 skipped |
+| `uv run pytest -q` | 1362 passed, 16 skipped |
 | `uv run ruff check .` | All checks passed |
 | `uv run ruff format --check .` | 758 files already formatted |
 | `uv run mypy src` | Success: no issues found in 203 source files |
-| `python -m bil.models.xpm.stack_run <data> <data>/processed/xpm-stack-v1` | Completed in 26.7 s, peak RSS 3.9 GB |
+| `python -m bil.models.xpm.stack_run <data> <data>/processed/xpm-stack-v2` | Completed in 45.3 s, peak RSS 3.8 GB, clean tree |
 | M11 loader on `ratings_xpm`, `ratings_static`, `ratings_stack-poss` | `canonical_parquet` and `checked_snapshot` accepted all three (2024-01-15 snapshot) |
 
 No independent reviewer has run on this diff.
+
+## Review round (Opus review, changes required)
+
+Fixed: daily M11 coverage (one snapshot per calendar day, carried cutoff snapshots, `checked_snapshot` verified at 2021-10-20 and 2024-04-12 for `xpm`, `static`, `stack-poss`); season-ahead centering per cutoff with a box-log opener fallback; plain-parent γ and γ′ recorded; neutral-site h (no such game exists in the canonical rows); manifest hashes `stack_run`, `stack_data`, `team_outcomes`, build refuses a dirty tree; S̄ lookahead fallback removed; ADR-0056 amended for Npos; extra tests.
+
+For #355: the native head is fit on `signal_b2b_refit`, `signal` (−1.70) is for scoring; M11's loader gives non-LEBRON cold 0, so supply the −2 replacement; build `gt-weight` and `foul-wide` arms or record their omission before the freeze.
 
 ## Blockers and remaining risks
 
