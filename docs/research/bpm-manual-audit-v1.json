@@ -1,0 +1,281 @@
+{
+ "arm": "bpm2",
+ "attribution_clean": {
+  "bpm": {
+   "corr_diff_x": 0.824,
+   "implied_delta_b_bil_minus_bref": 0.0496,
+   "mae_after_removing_slope_term": 0.239,
+   "mae_before": 0.374,
+   "mean_resid": -0.112,
+   "mean_resid_by_position": {
+    "pos_2_5_to_3_5": -0.031,
+    "pos_ge_3_5": -0.127,
+    "pos_lt_2_5": -0.132
+   },
+   "n": 164,
+   "r2_uncentered": 0.607,
+   "share_resid_gt_0_3": 0.287,
+   "slope_through_origin": 0.0427
+  },
+  "dbpm": {
+   "corr_diff_x": 0.703,
+   "mae_after_removing_slope_term": 0.122,
+   "mae_before": 0.148,
+   "mean_resid": -0.065,
+   "mean_resid_by_position": {
+    "pos_2_5_to_3_5": -0.047,
+    "pos_ge_3_5": -0.082,
+    "pos_lt_2_5": -0.061
+   },
+   "n": 164,
+   "r2_uncentered": 0.327,
+   "share_resid_gt_0_3": 0.049,
+   "slope_through_origin": 0.0127
+  },
+  "obpm": {
+   "corr_diff_x": 0.821,
+   "implied_delta_b_bil_minus_bref": 0.0494,
+   "mae_after_removing_slope_term": 0.14,
+   "mae_before": 0.245,
+   "mean_resid": -0.048,
+   "mean_resid_by_position": {
+    "pos_2_5_to_3_5": 0.003,
+    "pos_ge_3_5": -0.051,
+    "pos_lt_2_5": -0.064
+   },
+   "n": 164,
+   "r2_uncentered": 0.669,
+   "share_resid_gt_0_3": 0.079,
+   "slope_through_origin": 0.0299
+  }
+ },
+ "b_fit": 1.0727218262631566,
+ "build": {
+  "contract": "bpm-rating-issue-414-v4",
+  "git_commit": "da8242dd5326e113e422d11ccd599e98a79ef0b2"
+ },
+ "clean_definition": "single_team, B-Ref MP >= 1000, |BIL MP - B-Ref MP| <= 1% + 5",
+ "clock": "season",
+ "issue": 339,
+ "matched": 210,
+ "minutes_max_abs_diff_all": 9.3,
+ "minutes_mean_abs_diff": {
+  "all": 0.37,
+  "clean_full_season": 0.39,
+  "multi_team_stint": 0.28,
+  "multi_team_total": 0.33,
+  "single_team": 0.39,
+  "single_team_under_1000_min": 0.26
+ },
+ "players": 17,
+ "rows": 210,
+ "seasons": 23,
+ "source": "Basketball-Reference.com (Sports Reference LLC), maintainer-checked sample",
+ "strata": {
+  "all": {
+   "bpm": {
+    "corr": 0.9937,
+    "mae": 0.397,
+    "max_abs_diff": 2.188,
+    "mean_diff_bil_minus_bref": 0.104,
+    "n": 210,
+    "share_abs_diff_gt_0_3": 0.529
+   },
+   "dbpm": {
+    "corr": 0.9819,
+    "mae": 0.175,
+    "max_abs_diff": 0.994,
+    "mean_diff_bil_minus_bref": 0.002,
+    "n": 210,
+    "share_abs_diff_gt_0_3": 0.167
+   },
+   "obpm": {
+    "corr": 0.9972,
+    "mae": 0.244,
+    "max_abs_diff": 1.372,
+    "mean_diff_bil_minus_bref": 0.103,
+    "n": 210,
+    "share_abs_diff_gt_0_3": 0.305
+   },
+   "vorp": {
+    "corr": 0.9969,
+    "mae": 0.199,
+    "max_abs_diff": 0.778,
+    "mean_diff_bil_minus_bref": 0.066,
+    "n": 210,
+    "share_abs_diff_gt_0_3": 0.238
+   }
+  },
+  "clean_full_season": {
+   "bpm": {
+    "corr": 0.9947,
+    "mae": 0.374,
+    "max_abs_diff": 1.259,
+    "mean_diff_bil_minus_bref": 0.088,
+    "n": 164,
+    "share_abs_diff_gt_0_3": 0.506
+   },
+   "dbpm": {
+    "corr": 0.9882,
+    "mae": 0.148,
+    "max_abs_diff": 0.718,
+    "mean_diff_bil_minus_bref": -0.005,
+    "n": 164,
+    "share_abs_diff_gt_0_3": 0.116
+   },
+   "obpm": {
+    "corr": 0.9975,
+    "mae": 0.245,
+    "max_abs_diff": 0.92,
+    "mean_diff_bil_minus_bref": 0.093,
+    "n": 164,
+    "share_abs_diff_gt_0_3": 0.323
+   },
+   "vorp": {
+    "corr": 0.9969,
+    "mae": 0.209,
+    "max_abs_diff": 0.778,
+    "mean_diff_bil_minus_bref": 0.061,
+    "n": 164,
+    "share_abs_diff_gt_0_3": 0.238
+   }
+  },
+  "multi_team_stint": {
+   "bpm": {
+    "corr": 0.9815,
+    "mae": 0.555,
+    "max_abs_diff": 2.188,
+    "mean_diff_bil_minus_bref": 0.267,
+    "n": 24,
+    "share_abs_diff_gt_0_3": 0.667
+   },
+   "dbpm": {
+    "corr": 0.9267,
+    "mae": 0.314,
+    "max_abs_diff": 0.816,
+    "mean_diff_bil_minus_bref": 0.049,
+    "n": 24,
+    "share_abs_diff_gt_0_3": 0.458
+   },
+   "obpm": {
+    "corr": 0.9941,
+    "mae": 0.281,
+    "max_abs_diff": 1.372,
+    "mean_diff_bil_minus_bref": 0.23,
+    "n": 24,
+    "share_abs_diff_gt_0_3": 0.25
+   },
+   "vorp": {
+    "corr": 0.9843,
+    "mae": 0.211,
+    "max_abs_diff": 0.619,
+    "mean_diff_bil_minus_bref": 0.164,
+    "n": 24,
+    "share_abs_diff_gt_0_3": 0.333
+   }
+  },
+  "multi_team_total": {
+   "bpm": {
+    "corr": 0.9893,
+    "mae": 0.408,
+    "max_abs_diff": 0.977,
+    "mean_diff_bil_minus_bref": 0.157,
+    "n": 12,
+    "share_abs_diff_gt_0_3": 0.583
+   },
+   "dbpm": {
+    "corr": 0.9215,
+    "mae": 0.258,
+    "max_abs_diff": 0.51,
+    "mean_diff_bil_minus_bref": -0.011,
+    "n": 12,
+    "share_abs_diff_gt_0_3": 0.333
+   },
+   "obpm": {
+    "corr": 0.9976,
+    "mae": 0.201,
+    "max_abs_diff": 0.662,
+    "mean_diff_bil_minus_bref": 0.168,
+    "n": 12,
+    "share_abs_diff_gt_0_3": 0.167
+   },
+   "vorp": {
+    "corr": 0.9896,
+    "mae": 0.176,
+    "max_abs_diff": 0.424,
+    "mean_diff_bil_minus_bref": 0.023,
+    "n": 12,
+    "share_abs_diff_gt_0_3": 0.25
+   }
+  },
+  "single_team": {
+   "bpm": {
+    "corr": 0.9951,
+    "mae": 0.374,
+    "max_abs_diff": 1.259,
+    "mean_diff_bil_minus_bref": 0.078,
+    "n": 174,
+    "share_abs_diff_gt_0_3": 0.506
+   },
+   "dbpm": {
+    "corr": 0.9863,
+    "mae": 0.15,
+    "max_abs_diff": 0.994,
+    "mean_diff_bil_minus_bref": -0.003,
+    "n": 174,
+    "share_abs_diff_gt_0_3": 0.115
+   },
+   "obpm": {
+    "corr": 0.9978,
+    "mae": 0.242,
+    "max_abs_diff": 0.92,
+    "mean_diff_bil_minus_bref": 0.081,
+    "n": 174,
+    "share_abs_diff_gt_0_3": 0.322
+   },
+   "vorp": {
+    "corr": 0.9972,
+    "mae": 0.199,
+    "max_abs_diff": 0.778,
+    "mean_diff_bil_minus_bref": 0.056,
+    "n": 174,
+    "share_abs_diff_gt_0_3": 0.224
+   }
+  },
+  "single_team_under_1000_min": {
+   "bpm": {
+    "corr": 0.9696,
+    "mae": 0.367,
+    "max_abs_diff": 1.125,
+    "mean_diff_bil_minus_bref": -0.089,
+    "n": 10,
+    "share_abs_diff_gt_0_3": 0.5
+   },
+   "dbpm": {
+    "corr": 0.9466,
+    "mae": 0.184,
+    "max_abs_diff": 0.994,
+    "mean_diff_bil_minus_bref": 0.03,
+    "n": 10,
+    "share_abs_diff_gt_0_3": 0.1
+   },
+   "obpm": {
+    "corr": 0.9936,
+    "mae": 0.201,
+    "max_abs_diff": 0.394,
+    "mean_diff_bil_minus_bref": -0.118,
+    "n": 10,
+    "share_abs_diff_gt_0_3": 0.3
+   },
+   "vorp": {
+    "corr": 0.987,
+    "mae": 0.046,
+    "max_abs_diff": 0.162,
+    "mean_diff_bil_minus_bref": -0.036,
+    "n": 10,
+    "share_abs_diff_gt_0_3": 0.0
+   }
+  }
+ },
+ "threshold_pts_per_100": 0.3
+}
