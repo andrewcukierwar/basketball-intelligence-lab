@@ -112,7 +112,7 @@ C1: "a ridge regression (weight 0.4) and three gradient-boosted tree models, Lig
   - **LightGBM:** 500 trees, learning_rate 0.03, num_leaves 15, min_data_in_leaf 50, feature_fraction 0.8, bagging_fraction 0.8, bagging_freq 1, lambda_l2 1, deterministic=true, num_threads 1.
   - **XGBoost:** 500 rounds, eta 0.03, max_depth 4, min_child_weight 50, subsample 0.8, colsample_bytree 0.8, lambda 1, tree_method "hist", nthread 1.
   - **CatBoost:** 500 iterations, learning_rate 0.03, depth 4, l2_leaf_reg 3, thread_count 1.
-- **Low exposure (Original).** Players rated with fewer than 100 regular-season minutes get a shrunken prior: m/(m + 250) · stack(x) + 250/(m + 250) · r_s, where m is their minutes and r_s is the parent's rookie mean (§3.5).
+- **Low exposure (Original).** Players rated with m < 250 regular-season minutes get a shrunken prior: (m/250) · stack(x) + (1 − m/250) · r_s, where r_s is the parent's rookie mean (§3.5). The weight is continuous and reaches 1 at 250 minutes.
 - **Reproducibility.** Library versions are pinned (§3.9) and recorded in the manifest. A rerun on the same inputs must reproduce the priors to within 1e-9 for the ridge and bit-identical output for the GBDTs with one thread.
 
 ### 3.4 Prior-informed stint ridge (Season PULSE)
@@ -160,7 +160,11 @@ C1: "The prior uses his numbers from before the date, over the current season an
   - **Low exposure.** The §3.3 shrinkage applies, with m = Σ w_g·min_g.
   - **Train/apply mismatch.** The models are trained on single-season rows and applied to three-season weighted inputs. This is disclosed in §5.
 - **Map.** The rolling inputs go through the §3.3 stacked models of the dated parent for season s (parent s for s ≤ 2022 and parent 2023 afterwards), using the fold excluding g(i). **Inferred:** C1 speaks of "prior maps" per season ("ratings before 2005-06 use the 2005-06 prior maps") and calls its settings "interim until a refit on the cross-fitted prior".
-- **Rookies and players with no earlier games.** The prior is the parent's rookie mean: the possession-weighted mean first-season Season PULSE of rookies in the parent's training seasons, per side. This is **Original**. C1's draft model is out of scope and recorded as a gap.
+- **Rookies and players with no earlier games.** The prior is the parent's rookie mean r_s, per side.
+  - r_s is the possession-weighted mean of rookies' first-season **plain one-season RAPM**, with λ = 3,000 and 4,500 and zero prior, as in `prior-zero`.
+  - The rookies are those whose first season is one of the parent's training canonical seasons.
+  - r_s does not depend on Season PULSE, so it is well defined for the in-sample parents as well.
+  - This is **Original**. C1's draft model is out of scope and recorded as a gap.
 - **Centering.** The possession-weighted mean of the prior is set to 0 at each d over the active players.
   - The weights are the current season's box-log possessions before d.
   - At the opener they are the previous season's box-log possessions. Box logs cover the seasons that have no canonical rows.
@@ -184,8 +188,8 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 - **Prediction step (drift).** At each game date d, before any update:
   - P_ii += q_s · Δ for every cohort member. Δ is the global number of calendar days since the previous processed game date, the same for all members, so drift is added exactly once per elapsed day. Evicted players accrue drift only at re-entry (§3.7).
   - Drift is an independent random walk per player and side (**Inferred**: "adding some uncertainty before each update").
-  - At the first date of a new season, P_ii += Q_s,off is added once (**Inferred**: "injury, age, role or coaching"; offseason as a distinct jump is Original).
-  - In seasons without canonical rows, only the prediction step runs.
+  - At the first processed date of a new season, P_ii += Q_s,off · (season boundaries crossed since the previous processed date), for cohort members and re-entering players alike. This is **Inferred** from "injury, age, role or coaching"; treating the offseason as a distinct jump is Original.
+  - Seasons without canonical rows have no processed dates. Their calendar days and boundaries accrue at the next processed date.
 - **Entry and initialization.**
   - A player's first stint enters him with δ = 0, P_ii = σ_0,s² and zero cross-covariance.
   - BIL starts at the 2004-05 opener with every player at entry values. C1's 1995-96 PIPM start is replaced, which is **Original**. 2004-05 is burn-in.
@@ -221,7 +225,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
   - Each scalar update touches all of P: about 2n² ≈ 41 M flops and roughly 326 MB of memory traffic. On Apple Silicon that is about 3 to 5 ms.
   - 1.25 M directed observations therefore take about 1 to 1.7 hours per pass. One filtering pass is feasible.
   - An MLE is not. L-BFGS-B with 7 parameters and forward differences needs about 8 passes per iteration, which is hundreds of hours.
-  - Every arm rebuild would also cost 6 to 10 times the block design.
+  - Every arm rebuild would also cost about 4 to 17 times the block design.
   - This is the issue's falsification condition in its runtime form.
 - **Pinned design (Original).** θ comes from the diagonal-filter MLE (§3.6). Ratings come from one pass of the active-cohort block filter with that θ.
   - **Cohort and activity clock.** Activity is measured in **canonical game days**, meaning dates that have canonical stints, so seasons without canonical rows do not evict the whole league. The cohort on date d is the set of players with a stint within the last 250 canonical game days before d, about 1.2 seasons. Dense P is kept over the cohort only: δ and P_cohort.
@@ -243,11 +247,14 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
     2. With a 250-game-day cohort and simulated retirements and returns, the block filter's filtered δ correlates with the truth at least 0.98 × the dense filter's correlation.
     3. The diagonal-filter MLE recovers σ_ε² with |log θ̂ − log θ| ≤ log 1.1 and σ_0² with ≤ log 1.5. For q and Q_off it must give a 95% profile-likelihood interval that covers the truth. Weak identification of the drift terms is expected and is reported.
     4. Appending later stints leaves every earlier as-of rating unchanged.
+    5. The block filter with the diagonal-MLE θ̂ gives filtered δ whose correlation with the truth is at least 0.98 × that of the block filter with the true θ. This checks the configuration used in production.
+  - **Calendar.** 180 game days per season and a 150-day offseason. Each season, 5% of players retire and are replaced by rookies, and a third of the retirees return after one missed season.
+  - **Failure.** If any criterion fails, #360 stops before the full-history fit and reports. There is no silent fallback.
 
 ### 3.8 Centering and outputs
 
 - Both systems emit o, d and net per player. Season PULSE is per season. Current PULSE is per date, from the opener to the last regular-season date of each season, with the M11 adapter schema (#346) carried forward on dates without games.
-- Current PULSE centering: at each d, the possession-weighted means of o and d over players with possessions in the current season before d are set to 0. At the opener, the previous season's possessions are used.
+- Current PULSE centering: at each d, the possession-weighted means of o and d are set to 0 over players with possessions in the current season before d. The weights are the same box-log possessions as the prior centering (§3.5): the current season before d, or the previous season at the opener.
 - There is no replacement level: unrated players get 0 in M11 views, which is the canonical cold value and `game_cold = 0`. This differs from xPM's −2 wrapper. C1 publishes no replacement level (**Original**).
 - **`season_pulse_ahead`.** Only players with a season-t Season PULSE are rated on dates in season t+1. Rookies and players absent in season t are unrated (0). Values are the season-t centered ratings.
 - **M11 model IDs:** `current_pulse`, `season_pulse_ahead`, and one ID per §7 arm, such as `current_pulse_kalman_diag`. They are scored with `m11_run score --adapter <id> <parquet> <config_hash>`, with no harness edit.
@@ -266,7 +273,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 | Step | BIL input | As-of clock | Fitted parameters and data period |
 | --- | --- | --- | --- |
 | Stint panel | Canonical model rows (#314 sources) | Rows dated before *d* | — |
-| Long-run target R⁽ᵗ⁾ | Regular-season rows, seasons < t | — | Fixed λ (C2). Parents ≤ 2022 walk-forward; 2023 parent for evaluation |
+| Long-run target R⁽ᵗ⁾ | Regular-season rows, seasons < t | — | Fixed λ (Inferred from C2 and C1). Parents ≤ 2022 walk-forward; 2023 parent for evaluation |
 | Box prior models | Box logs (`BOX_PINS`), shot detail, rows | Season t's appearances (Season PULSE) | Cross-fitted fold models per parent; ridge α by inner grouped CV |
 | REML penalties | Three earlier seasons' rows and priors | — | Per parent; evaluation uses 2020-23 |
 | Rolling prior | Box logs and rows in s−2..s before *d* | Games before *d* | Parent maps (above) |
@@ -322,7 +329,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
     - Unlike xPM, the site does not say its ratings can be downloaded. They are internal data shards of the web app.
     - No terms-of-use page exists, so the terms are unverified.
     - This departs from ADR-0054's archive-only route.
-  - **Capture limits.** One pass only, at most 1 request per second. Only the named season rating shards needed for matching are fetched (`/data/ratings-*.json`, `/data/current-ranks/season-*.json`), and their list is recorded before the fetch.
+  - **Capture limits.** One pass only, at most 1 request per second. Only the named season rating shards needed for matching are fetched (the `/data/ratings-*.json` and `/data/current-ranks/season-*.json` patterns, seen in the app's `data` chunk `data-BpQ2eErY.js` on 2026-12-08), and their list is recorded before the fetch.
   - **Storage.** Private, under `data/raw/external/pulse/`, with SHA-256 receipts.
   - **What may be committed.** Only aggregate statistics: correlations, mean differences and RMSE on matched player-seasons or player-dates, with attribution to courtsignal.net.
   - Use stays private and noncommercial. Agreement is not evidence of accuracy (project plan rule 5).
@@ -398,7 +405,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
   - `current-lgbm`: rolling prior maps from LightGBM only.
   - `kalman-off`: δ ≡ 0, rolling prior only.
   - `kalman-diag`: diagonal covariance.
-  - `drift-season`: q_O = q_D = 0 with the offseason jump kept, and the other θ refit by MLE.
+  - `drift-season`: q_O = q_D = 0 with the offseason jump kept, and the other θ refit by the diagonal MLE. Its ratings come from the block filter, or from the diagonal filter if the runtime guard fired.
 - **Structural head-to-heads.** Each is decided on possession MSE (native view) and on projected-minutes margin MSE (shared view):
   - `current_pulse` against `darko_dpm`. The game metric is the external claim. C1's own comparison uses "games 0 to 6 days after each Monday", a different protocol.
   - `current_pulse` against `ei_daily`, `lebron`, `xpm` and `season_pulse_ahead`.
