@@ -103,6 +103,27 @@ with the common held rating checkpoint. Their projected minutes still use
 only earlier games, with both postseason game views applying the frozen
 regular-season heads.
 
+### Amendment: level bias and the calibrated view (#403, 2026-12-08)
+
+This amendment adds to the protocol and changes no existing view (ADR-0058, Option A).
+- **The bias.** Unweighted snapshot centering subtracts each role's mean over every player in the snapshot. That includes inactive and replacement-prior players. When a model's offense and defense means differ, every matched prediction is shifted by −5(mean O − mean D). The shift is a constant bias, and it grows in starter-heavy playoffs.
+- **Unchanged views.** `context_matched` and `context_free` stay exactly as registered, for parity with #347 and the completed validations.
+
+The amendment adds the following, before the #348 freeze:
+
+- **Decomposition.** Every possession score reports, per arm:
+  - `mean_error`: the mean of y − prediction;
+  - `bias_sq` = mean_error²;
+  - `var_mse` = MSE − bias_sq.
+
+  `var_mse` is a diagnostic only. It removes the oracle mean of the outer cohort and is not a forecast.
+- **`context_calibrated` view (regular season and playoffs).** It is `context_matched` plus one intercept α per arm. α is the arm's mean residual, under the frozen shared level and context, over the shared head's own fit set: the 2021–23 regular development possessions before 2023-07-01. Properties:
+  - α uses no outcome on or after 2023-07-01.
+  - It is zero for an arm with no signal (`hca`). The scorer checks this to confirm that the development rows equal the context freeze.
+  - Playoffs use the regular-season α, as the frozen game heads do.
+  - The manifest records α and the development possession count.
+- **Verdicts.** `context_matched` stays the registered primary view for existing results. For #348, `context_calibrated` is the primary possession view and `context_matched` is reported beside it. Paired intervals and segments follow the same rules.
+
 ## Team-game scoring and player diagnostics
 
 The actual-minutes view is an oracle diagnostic for player-impact quality.

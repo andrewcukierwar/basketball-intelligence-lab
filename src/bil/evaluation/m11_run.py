@@ -23,6 +23,8 @@ from bil.evaluation.m11 import (
     MinutesView,
     calibrate,
     daily_head,
+    development_intercepts,
+    development_possessions,
     fit_shared_context,
     game_raw,
     game_scores,
@@ -295,11 +297,28 @@ def run(
     bindings: dict[str, str] = {}
     previous: dict[str, Any] | None = None
     diagnostics: dict[str, Any] = {}
+    # #403 Option A: per-arm development intercepts on the context head's own fit set.
+    with TemporaryDirectory(prefix="m11-dev-") as tmp:
+        dev_rows = load_rows(data / "processed", DEV_YEARS, Path(tmp))
+    dev_selected = development_possessions(dev_rows)
+    if dev_selected.size != context["regular_possessions"]:
+        raise ValueError("Development possessions differ from the context freeze")
+    dev_team_by_game = {g.game_id: x for g, x in zip(dev, dev_team, strict=True)}
+    dev_signals: dict[str, FloatArray] = {
+        "hca": np.zeros(dev_selected.size),
+        "team_daily": np.array(
+            [dev_team_by_game.get(dev_rows.game_ids[i], 0.0) for i in dev_rows.game[dev_selected]]
+        )
+        * dev_rows.context[dev_selected, 0]
+        * 50
+        / pace,
+    }
     for name in model_ids:
         adapter = load_rating_adapter(
             name, data, cache / "replay.duckdb", DEV_YEARS, canonical=model_sources.get(name)
         )
         bindings[name] = adapter.config_hash
+        dev_signals[name] = possession_ratings(dev_rows, dev_selected, adapter).signal
         for slot in SLOTS:
             view: MinutesView = "projected" if slot == "projected" else "actual"
             raw, _ = game_raw(
@@ -307,6 +326,10 @@ def run(
             )
             heads[slot][name] = daily_head(dev, raw)
 
+    intercepts = development_intercepts(dev_rows, dev_selected, head, dev_signals)
+    if abs(intercepts["hca"]) > 1e-6:
+        raise ValueError("The zero-signal intercept must vanish on the context fit set")
+    del dev_rows, dev_signals
     frozen_dpm_head = reference["dev_selection"]["oncourt_and_calibration"]["daily_calibration"]
     for key, value in frozen_dpm_head.items():
         np.testing.assert_allclose(heads["projected"]["darko_dpm"][key], value, rtol=0, atol=1e-9)
@@ -493,11 +516,15 @@ def run(
         }
         parity = _parity(native_scores, game_results["projected"], reference[label], archived_mse)
         poss_results = {}
-        for poss_view, common in (
-            ("context_matched", head.level + offset),
-            ("context_free", head.level),
+        for poss_view, common, level in (
+            ("context_matched", head.level + offset, None),
+            ("context_free", head.level, None),
+            ("context_calibrated", head.level + offset, intercepts),
         ):
-            predictions = {name: values + common for name, values in signal.items()}
+            predictions = {
+                name: values + common + (0.0 if level is None else level[name])
+                for name, values in signal.items()
+            }
             scored = possession_scores(y, clusters, predictions, REFERENCES)
             masks = {key: ps[key] for key in ("rookie", "established", "low_minute", "traded")}
             masks.update(offense_home=home_sign > 0, offense_away=home_sign < 0)
@@ -562,10 +589,17 @@ def run(
                 view: possession_scores(
                     rows.y[playoff],
                     rows.game[playoff],
-                    {n: head.level + s + offset for n, s in playoff_signal.items()},
+                    {
+                        n: head.level + s + offset + (0.0 if level is None else level[n])
+                        for n, s in playoff_signal.items()
+                    },
                     REFERENCES,
                 )
-                for view, offset in (("context_matched", po_offset), ("context_free", 0.0))
+                for view, offset, level in (
+                    ("context_matched", po_offset, None),
+                    ("context_free", 0.0, None),
+                    ("context_calibrated", po_offset, intercepts),
+                )
             }
             po_games = {
                 slot: game_scores(playoff_games, preds, REFERENCES)
@@ -638,6 +672,8 @@ def run(
             "rating_cache_receipt": cache_receipt,
             "silver_game_and_minutes_log_hashes": silver_logs,
             "calibration_games": len(dev),
+            "development_intercepts": intercepts,
+            "development_possessions": int(dev_selected.size),
             "heads": heads,
             "runtime_seconds": time.perf_counter() - started,
             "peak_memory_mib": _peak_memory_mib(),
