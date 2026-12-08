@@ -1,0 +1,249 @@
+"""Season PULSE (#359): solvers, REML, cross-fitting, parents and outputs on synthetic data."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import duckdb
+import numpy as np
+import pytest
+
+from bil.models.pulse import prior as pr
+from bil.models.pulse import ridge as rg
+from bil.models.pulse import season as ss
+
+
+def _lineups(rng: np.random.Generator, players: int, rows: int) -> tuple[np.ndarray, np.ndarray]:
+    ids = np.arange(1, players + 1)
+    off = np.empty((rows, 5), dtype=np.int64)
+    de = np.empty((rows, 5), dtype=np.int64)
+    for r in range(rows):
+        pick = rng.choice(ids, 10, replace=False)
+        off[r], de[r] = pick[:5], pick[5:]
+    return off, de
+
+
+def _dense(off: np.ndarray, de: np.ndarray, ids: np.ndarray) -> np.ndarray:
+    z = rg.lineup_matrix(off, de, ids).toarray()
+    return np.asarray(z)
+
+
+def test_lineup_matrix_signs_and_layout() -> None:
+    off = np.array([[1, 2, 3, 4, 5]])
+    de = np.array([[6, 7, 8, 9, 10]])
+    z = _dense(off, de, np.arange(1, 11))
+    assert z.shape == (1, 20)
+    assert np.all(z[0, :5] == 1) and np.all(z[0, 15:] == -1) and z.sum() == 0
+
+
+def test_solve_matches_direct_prior_informed_ridge() -> None:
+    rng = np.random.default_rng(1)
+    off, de = _lineups(rng, 30, 400)
+    ids = np.arange(1, 31)
+    fixed = np.column_stack([rng.choice([-1.0, 1.0], 400), np.ones(400)])
+    y = rng.normal(100, 10, 400)
+    w = rng.uniform(0.5, 2.0, 400)
+    prior = rng.normal(0, 2, 60)
+    g = rg.gram(off, de, fixed, y, w, ids)
+    sol = rg.solve(g, 50.0, 80.0, prior, np.array([5.0, 0.0]))
+    z = _dense(off, de, ids)
+    x = np.column_stack([fixed, z])
+    pen = np.diag(np.r_[5.0, 0.0, np.full(30, 50.0), np.full(30, 80.0)])
+    target = np.r_[0.0, 0.0, prior]
+    a = x.T @ (x * w[:, None]) + pen
+    b = x.T @ (w * y) + pen @ target
+    beta = np.linalg.solve(a, b)
+    np.testing.assert_allclose(sol.fixed, beta[:2], atol=1e-8)
+    np.testing.assert_allclose(np.r_[sol.offense, sol.defense], beta[2:], atol=1e-8)
+
+
+def test_add_grams_shares_home_and_keeps_intercepts() -> None:
+    rng = np.random.default_rng(2)
+    grams = []
+    for _ in range(2):
+        off, de = _lineups(rng, 20, 200)
+        fixed = np.column_stack([rng.choice([-1.0, 1.0], 200), np.ones(200)])
+        grams.append(rg.gram(off, de, fixed, rng.normal(size=200), np.ones(200), np.arange(1, 21)))
+    total = rg.add_grams([(1.0, grams[0]), (0.5, grams[1])], np.arange(1, 21), shared=1)
+    assert total.ff.shape == (3, 3)  # one home column plus two season intercepts
+    assert total.ff[1, 2] == 0.0
+    np.testing.assert_allclose(total.zz, grams[0].zz + 0.5 * grams[1].zz)
+
+
+def test_reml_recovers_variance_ratio() -> None:
+    rng = np.random.default_rng(3)
+    players, rows = 60, 20_000
+    off, de = _lineups(rng, players, rows)
+    ids = np.arange(1, players + 1)
+    tau_o, tau_d, sigma = 2.0, 1.0, 12.0
+    u = np.r_[rng.normal(0, tau_o, players), rng.normal(0, tau_d, players)]
+    z = rg.lineup_matrix(off, de, ids)
+    y = 100.0 + z @ u + rng.normal(0, sigma, rows)
+    fixed = np.column_stack([np.zeros(rows), np.ones(rows)])
+    fixed[:, 0] = rng.choice([-1.0, 1.0], rows)
+    g = rg.gram(off, de, fixed, y, np.ones(rows), ids)
+    fit = rg.reml([g], [np.zeros(2 * players)], (100.0, 100.0))
+    assert fit.converged
+    # true lambdas are 144/4 = 36 and 144/1 = 144; REML with 60 players is noisy
+    assert 36 / 3 < fit.lam_o < 36 * 3
+    assert 144 / 3 < fit.lam_d < 144 * 3
+
+
+def test_player_groups_are_stable_and_balanced() -> None:
+    groups = [pr.player_group(p) for p in range(1, 5001)]
+    assert pr.player_group(201939) == pr.player_group(201939)
+    counts = np.bincount(groups, minlength=5)
+    assert counts.min() > 900
+
+
+def test_cross_fit_never_rates_a_player_with_his_own_rows() -> None:
+    rng = np.random.default_rng(4)
+    n = 400
+    players = np.arange(1000, 1000 + n)
+    x = rng.normal(size=(n, 50))
+    # A target a tree could memorize: each player's own target is far from the rest.
+    target = np.column_stack([rng.normal(size=n) * 10, rng.normal(size=n)])
+    tr = pr.Training(x, players, np.full(n, 2010), np.ones(n), target)
+    models = pr.fit_parent(tr, which=("ridge",))
+    comps = pr.predict_components(models, x, players)
+    groups = np.array([pr.player_group(int(p)) for p in players])
+    for f in range(pr.FOLDS):
+        rows = groups == f
+        own = models.folds["o"][f]["ridge"].predict(x[rows])
+        np.testing.assert_allclose(comps["o"]["ridge"][rows], own)
+    # The no-cross-fit model trained on everything fits the training targets better.
+    err_cf = np.mean((comps["o"]["ridge"] - target[:, 0]) ** 2)
+    err_nocf = np.mean((comps["o"]["nocf_ridge"] - target[:, 0]) ** 2)
+    assert err_nocf < err_cf
+
+
+@pytest.mark.parametrize("model", ["ridge", "lgbm", "xgb", "cat"])
+def test_fold_models_never_see_their_own_group(model: str) -> None:
+    if model != "ridge":
+        pytest.importorskip({"lgbm": "lightgbm", "xgb": "xgboost", "cat": "catboost"}[model])
+    rng = np.random.default_rng(7)
+    n = 300
+    players = np.arange(5000, 5000 + n)
+    x = rng.normal(size=(n, 50))
+    target = np.column_stack([x[:, 0] + rng.normal(size=n), rng.normal(size=n)])
+    groups = np.array([pr.player_group(int(p)) for p in players])
+    base = pr.fit_parent(pr.Training(x, players, np.full(n, 2010), np.ones(n), target), (model,))
+    for f in (0,):  # one held-out group keeps the GBDT cases fast
+        moved = target.copy()
+        moved[groups == f] += rng.normal(0, 50, size=(int((groups == f).sum()), 2))
+        other = pr.fit_parent(
+            pr.Training(x, players, np.full(n, 2010), np.ones(n), moved), (model,)
+        )
+        rows = groups == f
+        a = base.folds["o"][f][model].predict(x[rows])
+        b = other.folds["o"][f][model].predict(x[rows])
+        np.testing.assert_array_equal(a, b)  # fold f never trained on group f's targets
+        assert not np.array_equal(
+            base.folds["o"][(f + 1) % pr.FOLDS][model].predict(x),
+            other.folds["o"][(f + 1) % pr.FOLDS][model].predict(x),
+        )
+
+
+def test_reml_uses_row_count_with_weights() -> None:
+    rng = np.random.default_rng(8)
+    players, rows = 12, 300
+    off, de = _lineups(rng, players, rows)
+    ids = np.arange(1, players + 1)
+    fixed = np.column_stack([rng.choice([-1.0, 1.0], rows), np.ones(rows)])
+    y = rng.normal(0, 3, rows)
+    w = rng.uniform(0.5, 2.0, rows)
+    g = rg.gram(off, de, fixed, y, w, ids)
+    assert g.rows == rows
+    z = rg.lineup_matrix(off, de, ids).toarray()
+
+    def direct(lo: float, ld: float) -> float:
+        h = np.diag(1.0 / w) + z[:, :players] @ z[:, :players].T / lo
+        h += z[:, players:] @ z[:, players:].T / ld
+        hi = np.linalg.inv(h)
+        a = fixed.T @ hi @ fixed
+        beta = np.linalg.solve(a, fixed.T @ hi @ y)
+        r = y - fixed @ beta
+        dof = rows - 2
+        logdet = 2.0 * np.sum(np.log(np.diag(np.linalg.cholesky(h))))
+        logdet += 2.0 * np.sum(np.log(np.diag(np.linalg.cholesky(a))))
+        return float(dof * np.log(r @ hi @ r / dof) + logdet)
+
+    prior = np.zeros(2 * players)
+    for lo, ld in ((5.0, 20.0), (50.0, 8.0)):
+        ours = rg.reml_objective([g], [prior], np.log([lo, ld]))
+        ref = rg.reml_objective([g], [prior], np.log([10.0, 10.0]))
+        assert ours - ref == pytest.approx(direct(lo, ld) - direct(10.0, 10.0), rel=1e-8)
+
+
+def test_gbdt_components_fit_and_are_deterministic() -> None:
+    pytest.importorskip("lightgbm")
+    pytest.importorskip("xgboost")
+    pytest.importorskip("catboost")
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=(300, 50))
+    y = x[:, 0] * 2 + rng.normal(size=300)
+    w = rng.uniform(1, 5, 300)
+    players = np.arange(300)
+    a = pr.fit_models(x, y, w, players)
+    b = pr.fit_models(x, y, w, players)
+    for name in pr.MODELS:
+        np.testing.assert_array_equal(a[name].predict(x), b[name].predict(x))
+        assert np.corrcoef(a[name].predict(x), y)[0, 1] > 0.6
+
+
+def test_ridge_handles_missing_zones() -> None:
+    rng = np.random.default_rng(6)
+    x = rng.normal(size=(200, 50))
+    x[:40, pr.ZONE_SLICE] = np.nan
+    y = rng.normal(size=200)
+    model = pr.fit_ridge(x, y, np.ones(200), np.arange(200))
+    assert np.all(np.isfinite(model.predict(x)))
+
+
+def test_parents_are_walk_forward_except_the_early_seasons() -> None:
+    canonical = [2004, 2005, 2006, 2007, 2008, 2009, 2010, 2012, 2022]
+    box = list(range(2003, 2026))
+    assert [k for k, _ in ss.target_parts(2010, canonical)] == [2004, 2005, 2006, 2007, 2008, 2009]
+    assert max(ss.training_seasons(2010, box)) == 2009
+    weights = dict(ss.target_parts(2010, canonical))
+    assert weights[2009] == 1.0 and weights[2007] == pytest.approx(0.5)
+    early = [k for k, _ in ss.target_parts(2005, canonical)]
+    assert 2005 not in early and max(early) == 2022
+    assert (
+        2005 not in ss.training_seasons(2005, box) and max(ss.training_seasons(2005, box)) == 2022
+    )
+    assert ss.parent_of(2024) == 2023 and ss.parent_of(2019) == 2019
+    assert max(ss.training_seasons(ss.parent_of(2025), box)) == 2022
+
+
+def test_reml_windows() -> None:
+    canonical = [2004, 2005, 2006, 2007, 2008, 2009, 2010, 2012, 2014, 2020, 2021, 2022, 2023]
+    assert ss.reml_window(2005, canonical) == (2004, 2005, 2006)
+    assert ss.reml_window(2007, canonical) == (2004, 2005, 2006)  # in-sample-parent priors
+    assert ss.reml_window(2012, canonical) == (2008, 2009, 2010)
+    assert ss.reml_window(2024, canonical) == (2020, 2021, 2022)
+    assert ss.reml_window(2023, canonical) == (2020, 2021, 2022)
+
+
+def test_low_exposure_shrink_is_continuous() -> None:
+    minutes = np.array([0.0, 125.0, 249.999, 250.0, 2000.0])
+    out = ss.shrink(np.full(5, 4.0), minutes, -2.0)
+    np.testing.assert_allclose(out[[0, 1, 3, 4]], [-2.0, 1.0, 4.0, 4.0])
+    assert abs(out[2] - 4.0) < 1e-3
+
+
+def test_write_daily_carries_previous_season_every_day(tmp_path: Path) -> None:
+    ids = np.array([10, 20])
+    ratings = {2021: (ids, np.array([1.0, -1.0]), np.array([0.5, 0.0]))}
+    cal = {2021: (738000, 738100), 2022: (738400, 738402)}
+    path = tmp_path / "x.parquet"
+    rows = ss.write_daily(path, "season_pulse_ahead", "abc", ratings, cal)
+    assert rows == 6
+    got = (
+        duckdb.connect()
+        .execute(f"SELECT season, as_of_date, fit_through, player_id, total_impact FROM '{path}'")
+        .fetchall()
+    )
+    assert {r[0] for r in got} == {2022}
+    assert got[0][2] < got[0][1]
+    assert sorted({r[4] for r in got}) == [-1.0, 1.5]

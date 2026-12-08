@@ -13,7 +13,7 @@ AGENTS.md, imported above, is the shared policy for every coding agent. This fil
 ## Commands
 
 ```sh
-uv sync --locked --extra dev --extra pilot --extra rapm
+uv sync --locked --extra dev --extra pilot --extra rapm --extra pulse
 uv run pytest -q
 uv run ruff check .
 uv run ruff format --check .

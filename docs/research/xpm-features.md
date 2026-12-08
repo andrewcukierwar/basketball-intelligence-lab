@@ -1,0 +1,96 @@
+# xPM features, prior, decayed RAPM and rolling layers (M11a.3, #353)
+
+**Status:** Built (v2 RAPM and rolling, v3 prior) and tested on synthetic data. Implements [specification](xpm-methodology.md) §3.3 to §3.5, §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates, including the full penalty-search table: [xpm-features-v1.json](xpm-features-v1.json). Code: `src/bil/models/xpm/{rapm,features,rolling}.py`. Tests: `tests/test_xpm_rapm.py`, `tests/test_xpm_features.py`.
+
+**Labels:** Documented, Inferred, Experimental, Original, as in the specification. Nothing was fit, selected or tuned against xPM, EPM or LEBRON outputs. No metric was computed on outcomes dated 2023-07-01 or later. Ratings for 2023 onward were built from parents and hyperparameters fixed before that date.
+
+## Superseded builds
+
+- `xpm-rapm-v1` is **superseded** (kept, untouched). Its development scoring let the 2021-22 R4 block also score all of 2022-23 (642.7k rows instead of about 418.7k), which contradicts spec §3.3 and #26's `season_blocks`. The v1 selection (h = 730, lambda = 2,000 / 2,000) was therefore biased. `xpm-rolling-v1` consumed it and is superseded too.
+- `xpm-prior-v1` (no `after_opener` flag, bubble cell order and roster-date rules differ) and `xpm-prior-v2` (no draft slot) are superseded by `xpm-prior-v3`.
+- The draft-slot gap is resolved by #413 (PR #416, merged to main as a35bfc9), wired in here.
+
+## Builds (private, gitignored under `data/processed/`)
+
+All three manifests bind code commit `31ea15e` (RAPM v2: the commit before it, `c228d54`, whose `rapm.py` is byte-identical; the manifest records the file hash).
+
+| Directory | Command | Contents |
+| --- | --- | --- |
+| `xpm-rapm-v2` | `python -m bil.models.xpm.rapm <data> <out> --arms xpm,w2-0,w2-50,raw,ctx-base` | `selection.json` (full search), per arm `r_<arm>.parquet` (weekly decayed R by cutoff and player), `_fits`, `_cells` (cell intercepts), `manifest.json` |
+| `xpm-prior-v3` | `python -m bil.models.xpm.features <data> <out>` | `prior_ahead.parquet` (season-ahead P, both variants, `as_of_day`, `after_opener`), `parents.json` (every dated parent's ridge coefficients including `box-now`, alpha search, falsification with and without draft), `manifest.json` |
+| `xpm-rolling-v2` | `python -m bil.models.xpm.rolling <data> <out> --prior xpm-prior-v3 --rapm xpm-rapm-v2` | `box_rolling.parquet` (P and B90, both variants), `m60_<arm>.parquet`, `manifest.json` |
+
+Manifests record input SHA-256s, code SHA-256s, git commit, configuration, selection runtime and RSS, runtime and peak RSS. Cutoff dates are `date.toordinal()` integers.
+
+## Hyperparameters (development-period selection, rows before 2023-07-01 only)
+
+- **Decayed RAPM (`xpm`, w25), v2:** half-life **730 days**, **lambda_O = 2,000, lambda_D = 1,000**. #26's coordinate search on the eight origins, each block scoring its own season's regular-season rows. Pooled possession MSE per 100: h = 730: 14,088.66 (2,000 / 1,000); 365: 14,088.90 (1,000 / 1,000); 180: 14,089.85; 90: 14,091.68. The surface is flat (0.02 percent). h and lambda_O are unchanged from v1; **lambda_D moved from 2,000 to 1,000**. The full table of evaluated (lambda_O, lambda_D) pairs per half-life is in the JSON.
+- **Box mappings, v3 (with draft):** alpha = 1 for the offense mappings and 100 for the defense mappings (`prior-ahead` and `box-now`), chosen on DARKO M9.4's development folds. The grids are flat (defense RMSE 1.0534 at 100 against 1.0539 at 1).
+
+## Runtime and memory
+
+| Stage | Runtime | Peak RSS |
+| --- | --- | --- |
+| RAPM selection (472 development fits over 4 half-lives) | 1,378 s | 5.6 GB |
+| RAPM v2, five arms, 468 cutoffs each, including selection | 8,852 s (arms 1,413 to 1,543 s) | 5.8 GB |
+| Prior v3 (features, parents, both falsifications) | 2.2 s | 0.7 GB |
+| Rolling v2 (box layers and five M60 arms) | 253 s | 4.4 GB |
+
+The 12-hour fallback was **not used**; every arm used the weekly cadence. The solver is `bil.models.rapm.targets.fit_joint` unchanged (about 2 to 3 s a fit).
+
+## What was built and what was not
+
+- **Built:** RAPM arms `xpm`, `w2-0`, `w2-50`, `raw`, `ctx-base` (468 weekly cutoffs each, no non-converged solve; opener only for 2011-12, 2013-14 and 2017-18, which have no canonical rows). Prior for 2006-07 to 2025-26. B90, P and M60 on the schedule below.
+- **Schedule:** weekly cutoffs (opener, then every 7th day) before 2023, every day from the opener to the last regular-season date for 2023-24 to 2025-26.
+- **Not built:** the `gt-weight` and `foul-wide` RAPM arms (the code supports them; the spec needs them only for evaluation seasons and #355). No 2023+ evaluation of any rating.
+
+## Original decisions
+
+1. **Model formula.** The spec §3.3 formula reads `a_{s,m,r}`: one unpenalized intercept per season, calendar month and regular or playoff status, one per cell and not per side (the fit does not separate sides). Spec text amended.
+2. **Forecast intercept.** A possession whose cell has no fitted intercept uses the latest fitted regular cell at or before it in the same season, else the previous season's last regular cell. A playoff possession uses its season's latest playoff cell, else its season's last regular cell (`rapm.intercept_for`). Fixed before any outcome was scored.
+3. **Playoffs.** Spec §3.1 trains on them, so they are in the fit with their own cells. B90 and M60 use regular-season rows only. Playoff cells count months from April, so the 2019-20 bubble's October 2020 cell sorts last. `season_of` assigns July to November 2020 to 2019-20.
+4. **Development scoring.** Each block scores only its own season's regular-season rows (B1 fix).
+5. **Cells in the solver.** The chronologically last cell is the reference; the others are dense dummy columns of `fit_joint`'s unpenalized block. Effects are zero-mean in each fit (centering is #354's, §3.7).
+6. **M60.** Zero-prior uniform-weight ridge on regular-season rows in [max(d - 60, opener), d) with the selected lambdas, the controls and the cells. An empty window (the opener, 30 per arm) writes no row and reads as 0.
+7. **B90 and P.** B90 pads toward the league mean of its window pooled with the previous season's league totals rescaled to 12,000 minutes (about three league game nights; not tuned). P reads the previous season's regular and playoff rows with demographics at d. The mappings train on regular plus playoff season rows. Missing previous-season data raises instead of falling back.
+8. **Per-36 padding in minutes** (S7 possession X times 48 over league possessions per 48). `fg3_share`, `usage_per_36`, `ts_pct`, `fta_rate` and `pts_per_36` are rebuilt from padded parts. `mpg` pads 5 games and `gs_share` 10. Starts come from pilot opening lineups, or the top-five-minutes proxy for 2003-04, 2011-12, 2013-14, 2017-18.
+9. **Demographics and draft slot.** `bil.models.darko.rookie_prior.build_crosswalk_from_draft_history` on each player's debut row, with the pinned SportsDataverse draft history (#413). A draft record is accepted only when its `known_as_of` is on or before the debut date, so no value is read before it was knowable. Pre-1996 veterans stay "missing" (draft terms 0). Age uses the #217 ledger, height the debut-season roster, and the first season the rosters' `exp` field (spec §3.4). Attributes are read at `max(day, known_as_of)`.
+10. **Dated season-ahead rows.** A rookie's P is dated at his debut. `prior_ahead.parquet` has `as_of_day` and `after_opener`; #354's season-ahead consumer must filter `as_of_day <= d` with `features.prior_as_of`.
+11. **Rolling universe.** Players known by the cutoff who played last season, played this season, or debuted this season.
+12. **Ridge.** As the LEBRON box prior: possession-weighted (mean 1) ridge on standardized inputs, players with at least 250 label possessions per side; a constant input gets coefficient 0.
+
+Static-attribute caveat: birth date comes from a ledger captured in 2026 and the roster `exp` fields from rosters of the same release. Both describe facts that were true on the date they are read (restricted to the debut season's roster or earlier for height and first season), but they were recorded later.
+
+## Falsification: demographic prior against box-only (with draft slot)
+
+`prior-ahead` with demographics (including the draft slot) against the same ridge without them (`prior-box`), at the selected alpha, on nine pre-2023 folds (label seasons 2006, 2007, 2015, 2016, 2018 to 2022; 3,914 rows). Each fold trains on the latest extended origin closing the season before and scores the labels of the origin closing that season. Predictions are re-centered to the weighted mean. Rookies have no previous-season minutes (598 rows), low experience is at most two earlier seasons (1,472 rows). MSE is possession-weighted, in points per 100 squared. The difference is box-only minus demographic (positive favors the demographic prior) with a player-clustered 95 percent bootstrap (2,000 resamples, seed 353).
+
+| Slice | Side | Box-only | Demographic | Box minus demo | 95% interval |
+| --- | --- | --- | --- | --- | --- |
+| All | Offense | 2.323 | 2.332 | -0.009 | -0.040 to 0.022 |
+| All | Defense | 1.105 | 1.089 | 0.016 | -0.005 to 0.038 |
+| All | Total | 3.716 | 3.714 | 0.002 | -0.038 to 0.047 |
+| Low experience | Offense | 2.304 | 2.315 | -0.011 | -0.072 to 0.048 |
+| Low experience | Defense | 1.192 | 1.158 | 0.034 | -0.005 to 0.073 |
+| Low experience | Total | 3.849 | 3.879 | -0.030 | -0.112 to 0.049 |
+| Rookie | Offense | 2.646 | 2.778 | -0.131 | -0.260 to -0.025 |
+| Rookie | Defense | 0.982 | 0.980 | 0.003 | -0.052 to 0.052 |
+| Rookie | Total | 4.063 | 4.034 | 0.030 | -0.119 to 0.167 |
+
+**Without the draft slot** (same folds, same alpha): total difference all -0.008 (the demographic prior is slightly worse; interval -0.046 to 0.033), low experience -0.051, rookies -0.011; rookie offense -0.139 (interval -0.265 to -0.035). Adding the draft slot moves the totals by 0.01 to 0.04 in the demographic prior's favor but changes no interval's sign.
+
+**Result: the falsification triggered.** No total interval excludes zero in any slice, and rookie offense is significantly worse with demographics. The demographic and draft terms do not reliably improve rookie or low-experience prediction over a box-only league prior. Recorded as a negative result; `xpm` keeps the documented design (demographics on) per project plan rule 3, and the `prior-box` variant is built alongside (`box_p_*`, `box_b90_*`) for #355.
+
+Caveats: fold 2015 uses a seven-year-old parent (`extended@2008-06-18`, because no origin closes 2009 to 2014); the box-only variant reuses the demographic variant's alpha rather than its own; the 2021 and 2022 folds' alpha was selected on the same label seasons (the surface is flat); slices are small (about 66 rookies a fold); labels are #28's retrospective RAPM, not outcomes.
+
+## Leakage controls and tests
+
+- R and M60 fit rows strictly before the cutoff and at most 1,825 days old; selection takes a development view and refuses rows from 2023-07-01 on.
+- A season's parent comes from the latest extended origin closing the previous season or earlier; 2023-24 to 2025-26 use `extended@2023-06-13`. 2004-05 and 2005-06 have no parent and no output.
+- Synthetic tests: a fit on the full frame equals a fit on the frame truncated before the cutoff; dev blocks never score another season; playoff rows enter the R fit and not M60; arms differ in target and controls; B90 windows (opener-clipped and 90-day); appending later box games leaves earlier P and B90 unchanged; month intercepts, forecast rule and bubble ordering; `season_of`; missing-source raising; `prior_as_of`; dated parents and the falsification end to end; padding arithmetic and parity with `bil.features.box`; demographics against `RookieAttributes.design`. One real-data test (skipped without the warehouse) checks that every 2022-23 rookie carries a pick or an undrafted flag.
+
+## Risks
+
+- Early-season B90 and M60 are noisy by design; #354 weights them.
+- Sparse months give noisy cell intercepts, with no minimum in the forecast rule.
+- The chosen half-life is at the top of a flat grid.
