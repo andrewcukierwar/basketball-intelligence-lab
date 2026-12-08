@@ -24,7 +24,7 @@ Freeze, then score, the preregistered §7 evaluation of the #354 xPM build on th
 - **Results (Gold, Experimental).**
   - Possession MSE decisions: the 25% 2PA weight beats 50% and raw but is indistinguishable from 0%; full game-state controls and the demographic prior show no possession gain; the in-season refresh helps clearly (+5.44, `static` worse).
   - Game margin MSE decisions: future-margin tuning beats possession tuning (`stack-poss` +1.02, worse); `overlap-load` fit γ = 0 so it equals `overlap-off`; `overlap-cos` inconclusive in Gold and better in Silver; B2B −1.70 beats off (+1.80) and is indistinguishable from b̂.
-  - `xpm` beats `hca` on both metrics, beats `team_daily` on Gold game MSE (inconclusive in Silver), beats `darko_dpm` and `ei_daily` on native projected-minutes margin MSE in both cohorts (in the shared ratings-only view the Gold `xpm` − `darko_dpm` difference is not significant, and `b2b-refit` is indistinguishable from `xpm`, so the native advantage comes from the game layer and its margin head, not from −1.70; `ei_daily` is BIL's R1 replication and says nothing about published EPM), and beats `lebron` on Gold possession MSE.
+  - `xpm` beats `hca` on both metrics, beats `team_daily` on Gold game MSE (inconclusive in Silver), beats `darko_dpm` and `ei_daily` on native projected-minutes margin MSE in both cohorts (in the shared ratings-only view the Gold `xpm` − `darko_dpm` difference is not significant, and `b2b-refit` is indistinguishable from `xpm`, so the native advantage is not attributable to −1.70; `ei_daily` is BIL's R1 replication and says nothing about published EPM), and beats `lebron` on Gold possession MSE.
   - Luck drift is below 0.2 per 100 in 2023–24 to 2025–26.
 - `w2-0` and `prior-box` are better than `xpm` on Gold game margin MSE (not their decision metric); `stack-poss` is better on possession MSE (its own objective). Reported, not acted on.
 - Observation to check: in the 2021–23 development game view `openrapm` and `ei_daily` had identical margin MSE to two decimals (dry run, in-sample heads). In the scored cohorts they differ, so it was not pursued.
@@ -55,7 +55,7 @@ No independent reviewer has run on this diff.
 
 1. Independent review of the diff and of the run.
 2. Decide whether to build `gt-weight` and `foul-wide` (new issue, new freeze).
-3. Gold-only gains so far (in-season refresh and future-margin tuning hold in Silver too; the luck adjustment vs raw and the 25% weight vs 50% are Gold-led; B2B vs off is Gold-only, Silver +0.73 [−0.84, +2.29], and −1.70 carries the overlapping-constant label). None is an established reproducible gain, and the 25% 2PA weight is not a gain over FT+3PA-only. The maintainer should decide what goes toward M11 final (#349) and M12.
+3. Gold gains so far (in-season refresh and future-margin tuning hold in Silver too; the luck adjustment vs raw and the 25% weight vs 50% are Gold-led; B2B vs off is Gold-only, Silver +0.73 [−0.84, +2.29], and −1.70 carries the overlapping-constant label). None is an established reproducible gain, and the 25% 2PA weight is not a gain over FT+3PA-only. The maintainer should decide what goes toward M11 final (#349) and M12.
 
 ## Post-freeze errata (review round)
 
