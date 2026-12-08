@@ -287,4 +287,4 @@ uv run python -m bil.models.bpm.validation shared --exports <dir>/native --outpu
 uv run python -m bil.models.bpm.report --run <dir> --output docs/research/bpm-validation-v1.json
 ```
 
-The defaults read `data/processed/bpm-rating-v3` and the M11 rating cache named in the freeze record. The `data/processed/bpm-validation-v1` build is private. `bil.models.bpm.report` is outside the frozen code closure, and `bil.models.bpm.validation` does not import it.
+**Since #414,** HEAD carries `bpm-rating-v4` code, and `score` refuses to run against `bpm-freeze-v1`. To reproduce these v1 results, replay at the freeze commit `ac28c26` (clean worktree). A v4 rescore needs `bpm-freeze-v2`. The defaults read `data/processed/bpm-rating-v3` and the M11 rating cache named in the freeze record. The `data/processed/bpm-validation-v1` build is private. `bil.models.bpm.report` is outside the frozen code closure, and `bil.models.bpm.validation` does not import it.

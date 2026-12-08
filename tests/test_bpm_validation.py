@@ -76,6 +76,15 @@ def test_snapshot_uses_latest_cutoff_on_or_before_the_date(tmp_path: Path) -> No
     assert _by_day(other)[date(2024, 10, 23)][1] == (1.0 + 1, 0.5)
     adapter = canonical_parquet("bpm_bpm2", "a" * 64, tmp_path / "out.parquet")
     assert adapter.snapshot(2024, date(2024, 10, 24)).player_id.tolist() == [1, 2]
+    # fit_through is the day before the snapshot's cutoff, not the day before the date (#414).
+    fits = dict(
+        duckdb.connect()
+        .execute(f"SELECT DISTINCT as_of_date, fit_through FROM '{tmp_path / 'out.parquet'}'")
+        .fetchall()
+    )
+    assert fits[date(2024, 10, 24)] == date(2024, 10, 22)  # cutoff 10-23
+    assert fits[date(2024, 10, 25)] == date(2024, 10, 24)  # cutoff on the date itself
+    assert all(f < d for d, f in fits.items())
 
 
 def test_later_cutoff_rows_appear_only_from_their_date(tmp_path: Path) -> None:
