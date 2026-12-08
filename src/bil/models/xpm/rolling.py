@@ -33,13 +33,20 @@ CONTRACT = "xpm-rolling-issue-353-v1"
 
 
 def cutoff_schedule(rapm_manifest: dict[str, Any], ctx: features.Context) -> dict[int, list[date]]:
-    """Weekly cutoffs of the RAPM build before 2023, daily opener-to-last-regular-day after."""
+    """Weekly cutoffs of the RAPM build before 2023, daily opener-to-last-regular-day after.
+
+    The last daily cutoff is the season's last regular-season date in the box logs, not the
+    RAPM build's last weekly cutoff (opener + 168), which stopped 5 days early (#425)."""
     out: dict[int, list[date]] = {}
     for key, days in rapm_manifest["schedule"].items():
         season = int(key)
         dates = [date.fromisoformat(d) for d in days]
         if season >= EVAL_START_SEASON:
-            first, last = dates[0], dates[-1]
+            regular = (ctx.box.season == season) & ctx.box.regular
+            first = dates[0]
+            last = dates[-1]
+            if regular.any():
+                last = max(last, date.fromordinal(int(ctx.box.day[regular].max())))
             dates = [first + timedelta(days=i) for i in range((last - first).days + 1)]
         out[season] = dates
     return out
