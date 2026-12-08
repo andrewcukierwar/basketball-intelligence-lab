@@ -196,3 +196,106 @@ def test_canonical_parquet_uses_strict_parent_clock(tmp_path) -> None:
         )
         with pytest.raises(ValueError, match="chronology"):
             canonical_parquet("pipm", "digest", future)
+
+
+def _asymmetric_world(days: list[date]) -> tuple[Rows, DailyRatings]:
+    """Ten centered on-court players plus 30 inactive (-1.7, -0.3) replacement entries."""
+    rng = np.random.default_rng(403)
+    o = rng.normal(0, 2, 10)
+    d = rng.normal(0, 1, 10)
+    o -= o.mean()
+    d -= d.mean()
+    ids = np.arange(1, 41)
+    o_all = np.r_[o, np.full(30, -1.7)]
+    d_all = np.r_[d, np.full(30, -0.3)]
+    per_day = 40
+    n = per_day * len(days)
+    offense = np.empty((n, 5), dtype=np.int64)
+    defense = np.empty((n, 5), dtype=np.int64)
+    lineup = rng.permutation(10) + 1
+    for k in range(n):  # alternate the two units, so the true signal averages exactly 0
+        a, b = (lineup[:5], lineup[5:]) if k % 2 == 0 else (lineup[5:], lineup[:5])
+        offense[k], defense[k] = a, b
+    truth = o[offense - 1].sum(axis=1) - d[defense - 1].sum(axis=1)
+    day = np.repeat([x.toordinal() for x in days], per_day)
+    season = np.repeat([x.year if x.month >= 7 else x.year - 1 for x in days], per_day)
+    data = Rows(
+        season=season,
+        playoff=np.zeros(n, dtype=bool),
+        day=day,
+        game=np.arange(n),
+        game_ids=tuple(f"g{k}" for k in range(n)),
+        team_game=np.arange(n),
+        possession_seq=np.ones(n, dtype=np.int64),
+        period=np.ones(n, dtype=np.int64),
+        y=111.0 + truth + rng.normal(0, 0.1, n),
+        offense=offense,
+        defense=defense,
+        context=np.zeros((n, len(CONTEXT_COLUMNS))),
+        no_livedata=np.zeros(n, dtype=bool),
+    )
+    snaps = {
+        (int(s), x): RatingSnapshot("asym", "frozen", x, int(s), ids, o_all, d_all)
+        for s, x in zip(season[::per_day], days, strict=True)
+    }
+    return data, DailyRatings("asym", "frozen", snaps)
+
+
+def test_calibrated_view_removes_asymmetric_prior_level_bias() -> None:
+    from bil.evaluation.m11 import (
+        development_intercepts,
+        development_possessions,
+        fit_shared_context,
+        mse_decomposition,
+    )
+
+    days = [date(2022, 11, 1), date(2023, 1, 5), date(2023, 11, 1), date(2024, 1, 5)]
+    data, adapter = _asymmetric_world(days)
+    head = fit_shared_context(data, date(2023, 7, 1))
+    dev = development_possessions(data)
+    outer = np.flatnonzero(data.day >= date(2023, 7, 1).toordinal())
+    assert dev.size == outer.size == 80
+    signals = {
+        "asym": possession_ratings(data, dev, adapter).signal,
+        "hca": np.zeros(dev.size),
+    }
+    alpha = development_intercepts(data, dev, head, signals)
+    assert alpha["hca"] == pytest.approx(0.0, abs=1e-9)  # the OLS head already fits the level
+    # Unweighted centering adds -5 (mean O - mean D) = +5.25 to every prediction.
+    assert alpha["asym"] == pytest.approx(5 * (-1.7 * 0.75 + 0.3 * 0.75), abs=0.05)
+
+    y = data.y[outer]
+    matched = (
+        head.level + head.offset(data, outer) + possession_ratings(data, outer, adapter).signal
+    )
+    bias = mse_decomposition(y, matched)
+    calibrated = mse_decomposition(y, matched + alpha["asym"])
+    assert bias["bias_sq"] > 25  # about 5.25 points per 100 squared
+    assert calibrated["bias_sq"] < 0.01
+    assert calibrated["var_mse"] == pytest.approx(bias["var_mse"])
+    assert bias["mean_error"] ** 2 + bias["var_mse"] == pytest.approx(np.mean((y - matched) ** 2))
+
+
+def test_development_intercepts_reject_outer_or_playoff_possessions() -> None:
+    from bil.evaluation.m11 import development_intercepts, fit_shared_context
+
+    days = [date(2022, 11, 1), date(2023, 11, 1)]
+    data, _ = _asymmetric_world(days)
+    head = fit_shared_context(data, date(2023, 7, 1))
+    later = np.flatnonzero(data.day >= date(2023, 7, 1).toordinal())
+    with pytest.raises(ValueError, match="before 2023-07-01"):
+        development_intercepts(data, later, head, {"x": np.zeros(later.size)})
+    early = np.flatnonzero(data.day < date(2023, 7, 1).toordinal())
+    po = replace(data, playoff=np.ones(data.y.size, dtype=bool))
+    with pytest.raises(ValueError, match="regular-season"):
+        development_intercepts(po, early, head, {"x": np.zeros(early.size)})
+    late_head = replace(head, fit_through=date(2023, 7, 1))
+    with pytest.raises(ValueError, match="fit before"):
+        development_intercepts(data, early, late_head, {"x": np.zeros(early.size)})
+
+
+def test_possession_scores_report_bias_variance_decomposition() -> None:
+    y = np.array([1.0, 3.0, 5.0])
+    out = possession_scores(y, np.array([1, 1, 2]), {"a": y - 2, "b": y}, ("b",))
+    assert out["decomposition"]["a"] == {"mean_error": 2.0, "bias_sq": 4.0, "var_mse": 0.0}
+    assert out["decomposition"]["b"]["bias_sq"] == 0.0

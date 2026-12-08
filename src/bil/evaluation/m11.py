@@ -141,6 +141,44 @@ def possession_ratings(
     )
 
 
+def mse_decomposition(y: FloatArray, prediction: FloatArray) -> dict[str, float]:
+    """``MSE = bias² + var_mse`` with ``mean_error = mean(y - prediction)`` (#403)."""
+    error = y - prediction
+    mean_error = float(np.mean(error))
+    mse = float(np.mean(error**2))
+    return {"mean_error": mean_error, "bias_sq": mean_error**2, "var_mse": mse - mean_error**2}
+
+
+def development_possessions(rows: Rows) -> IntArray:
+    """Regular-season possessions before ``DEV_END``: the shared context head's fit set."""
+    return np.flatnonzero(~rows.playoff & (rows.day < DEV_END.toordinal()))
+
+
+def development_intercepts(
+    rows: Rows, selected: IntArray, head: ContextHead, signals: Mapping[str, FloatArray]
+) -> dict[str, float]:
+    """Per-arm level correction for the calibrated matched view (#403, Option A).
+
+    The intercept is the arm's mean residual under the shared context head on the development
+    possessions it was fit on, so it absorbs any constant the arm's unweighted snapshot
+    centering adds. ``selected`` must lie strictly before ``DEV_END``. An arm with zero signal
+    gets exactly zero, because the OLS head already fits the level there.
+    """
+    if not selected.size or np.any(rows.day[selected] >= DEV_END.toordinal()):
+        raise ValueError("Development intercepts must use possessions before 2023-07-01")
+    if np.any(rows.playoff[selected]):
+        raise ValueError("Development intercepts use regular-season possessions only")
+    if head.fit_through >= DEV_END:
+        raise ValueError("The context head must be fit before 2023-07-01")
+    base = head.level + rows.context[selected] @ head.gamma
+    out = {}
+    for name, signal in signals.items():
+        if signal.shape != selected.shape or not np.isfinite(signal).all():
+            raise ValueError(f"{name}: incomplete development signal")
+        out[name] = float(np.mean(rows.y[selected] - base - signal))
+    return out
+
+
 def possession_scores(
     y: FloatArray,
     clusters: IntArray,
@@ -157,6 +195,9 @@ def possession_scores(
         "games": int(np.unique(clusters).size),
         "mse": {
             name: float(np.mean((y - prediction) ** 2)) for name, prediction in predictions.items()
+        },
+        "decomposition": {
+            name: mse_decomposition(y, prediction) for name, prediction in predictions.items()
         },
         "paired": {
             f"{name}_minus_{ref}": paired_delta(y, prediction, predictions[ref], {"game": clusters})

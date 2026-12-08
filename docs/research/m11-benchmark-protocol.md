@@ -103,6 +103,35 @@ with the common held rating checkpoint. Their projected minutes still use
 only earlier games, with both postseason game views applying the frozen
 regular-season heads.
 
+### Amendment: level bias and the calibrated view (#403, 2026-12-08)
+
+This amendment adds to the protocol and changes no existing view (ADR-0058, Option A).
+- **The bias.** Unweighted snapshot centering subtracts each role's mean over every player in the snapshot. That includes inactive and replacement-prior players. When a model's offense and defense means differ, every matched prediction is shifted by −5(mean O − mean D). The shift is a constant bias, and it grows in starter-heavy playoffs.
+- **Unchanged views.** `context_matched` and `context_free` stay exactly as registered, for parity with #347 and the completed validations.
+
+The amendment adds the following, before the #348 freeze:
+
+- **Decomposition.** Every possession score reports, per arm:
+  - `mean_error`: the mean of y − prediction;
+  - `bias_sq` = mean_error²;
+  - `var_mse` = MSE − bias_sq.
+
+  `var_mse` is a diagnostic only. It removes the oracle mean of the outer cohort and is not a forecast. Sign convention: `mean_error` is y − prediction, the opposite of the `bias` in #403 and in the `bpm-validation.md` addendum. BPM's +5.35 there appears here as −5.35.
+- **`context_calibrated` view (regular season and playoffs).** It is `context_matched` plus one intercept α per arm. α is the arm's mean residual, under the frozen shared level and context, over the shared head's own fit set: the 2021–23 regular development possessions before 2023-07-01. Properties:
+  - α uses no outcome on or after 2023-07-01.
+  - It is zero for an arm with no signal (`hca`). The scorer checks this to confirm that the development rows equal the context freeze.
+  - Playoffs use the regular-season α, as the frozen game heads do.
+  - The manifest records α and the development possession count.
+- **Verdicts.** `context_matched` stays the registered primary possession view, including for #348 unless the maintainer amends it. `context_calibrated` and the decomposition are secondary diagnostics, with the same paired intervals and segments.
+- **Known limitation (Experimental, seen on real data).**
+  - α removes each arm's *development-era* centering offset. If the snapshot universe changes between 2021–23 and the outer seasons, for example through carry players or a growing universe, the residual −5Δ(mean O − mean D) passes straight into the calibrated level.
+  - In the four-model harness check, calibrated mean errors landed on both sides of the shared league drift (`hca` +1.77 in Gold), from +0.38 (OpenRAPM) to +2.17 (EI). That reordered the Gold regular-season MSE ranking: EI goes from best to worst, and EI − DARKO goes from −8.2 matched to +6.33 [4.71, 7.91] calibrated. About 4.1 of that 6.33 is leftover bias². On `var_mse`, EI − DARKO is +2.26.
+  - So `context_calibrated` is not a level-neutral comparison.
+- **Outcome exposure.** The rule was committed at `c04a797` before any run. Four-model results for every view were then seen on Gold (previously inspected) and Silver (development-exposed) before the #348 freeze. Commit `ff83aae` reverted `c04a797`'s calibrated-primary rule after the Gold and Silver results were seen, on a structural review finding, and restored the original #346 primary. That reversion is outcome-informed. Any later change of #348's primary possession view is also outcome-informed, and only a prospective 2026–27 slice would be clean for it. Options raised for the maintainer:
+  - keep `context_matched` primary and report `var_mse` beside it;
+  - an uncentered view plus a per-arm development intercept, which cancels the composition term exactly;
+  - make the calibrated view co-primary.
+
 ## Team-game scoring and player diagnostics
 
 The actual-minutes view is an oracle diagnostic for player-impact quality.
