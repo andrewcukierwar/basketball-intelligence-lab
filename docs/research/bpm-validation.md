@@ -241,7 +241,7 @@ Reading:
 | Intervals on stability and next-season RAPM | Not produced by the harness. | **Missing.** Point estimates only. |
 | Week-clustered intervals on possession MSE | The harness gives week intervals for game metrics only. | **Missing.** Game-clustered only. |
 | Per-arm paired possession pairs against `lebron` in the shared views | Not in the harness. | **Missing.** |
-| Published BPM agreement | Clean full-season BPM MAE 0.37, corr 0.995 ([#339 audit](#published-bpm-agreement-audit-339)) | Run on v4 after the freeze. The 0.3 falsification fired. Its usage-shaped component sits in the adjusted-points term, probably Unknown 1. The residual is unexplained (#433). No formula defect was found and nothing was tuned. |
+| Published BPM agreement | Clean full-season BPM MAE 0.37, corr 0.995 ([#339 audit](#published-bpm-agreement-audit-339)) | Run on v4 after the freeze. The 0.3 falsification fired. Its usage-shaped component sits in the adjusted-points term, probably Unknown 1. With B-Ref box possessions (#433) the usage term explains R² 0.84, and the residual falls to MAE 0.17 (15% of rows > 0.3). No formula defect was found and nothing was tuned. |
 
 ## Post-review addendum: #403 unweighted snapshot centering decomposition
 
@@ -331,7 +331,7 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
   - S8's game-level summation: B-Ref's BPM since 1985 is "summed-up game level values". That is out of scope in spec §1, and BIL computes season-level values.
   - The team target T (Unknown 3).
   - The possession estimator (NBA `poss` vs B-Ref's box estimate, spec §3.1).
-- **Possession reconciliation was not run.** The issue's falsification precondition was therefore not met. The reconciliation is filed as #433.
+- **Possession reconciliation** was run afterwards, in #433. See [Possession reconciliation](#possession-reconciliation-433).
 - **Rounding** to 0.1 adds only about 0.025 to MAE.
 - **Multi-team stints** show the largest BPM gaps: MAE 0.56. Short stints magnify differences in team context and in stint attribution (Unknown 10).
 
@@ -339,8 +339,36 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
 
 **Limits:**
 - The sample is 17 players' careers, so rows are clustered and correlations and R² overstate the effective sample size.
-- The residual remains open in #433.
+- After possession reconciliation (#433), a smaller residual remains.
 - #339 closes on the agreement report and on the attribution of the main component.
+
+### Possession reconciliation (#433)
+
+**The rebuild.** #339's falsification applies "after reconciling possession-count definitions". `scripts/bpm_possession_variant.py` rebuilds descriptive `bpm2` with the frozen v4 SQL and changes only the possessions.
+- **Team possessions:** Basketball-Reference's box estimate per game, averaged over both teams (Documented, B-Ref glossary): 0.5·Σ(FGA + 0.4·FTA − 1.07·ORB/(ORB + Opp DRB)·(FGA − FG) + TOV).
+- **Player possessions:** Poss × MP / (team MP/5).
+- **Unchanged:** B, L̄ and every constant.
+- **Storage:** the build is a private scratch build (`bpm-poss-variant-v1`, at `de050f2`), and its aggregates are in [bpm-possession-variant-audit-v1.json](bpm-possession-variant-audit-v1.json).
+- **Policy:** this is a diagnostic only. The published values select nothing, and v4 and `bpm-freeze-v2` are untouched.
+- **Consistent regressor:** the audit's regressor x now uses the audited build's own possessions. Rerunning it on v4 reproduces the v4 JSON byte for byte.
+
+| Clean full-season (n = 164) | NBA possessions (v4) | Box-estimate possessions |
+| --- | --- | --- |
+| BPM MAE / max / corr | 0.37 / 1.26 / 0.995 | 0.45 / 1.33 / 0.995 |
+| BPM mean diff (BIL − B-Ref) | +0.09 | +0.19 |
+| Share of BPM diffs > 0.3 | 51% | 62% |
+| corr(diff, x), BPM / OBPM | 0.83 / 0.82 | 0.92 / 0.94 |
+| Implied ΔB, BPM / OBPM | 0.049 / 0.049 | 0.066 / 0.066 |
+| Uncentered R² of k·x, BPM / OBPM | 0.61 / 0.67 | 0.84 / 0.90 |
+| BPM residual after k·x: MAE / share > 0.3 | 0.24 / 29% | 0.17 / 15% |
+| OBPM residual after k·x: MAE / share > 0.3 | 0.14 / 7% | 0.09 / 2% |
+
+**Reading (Inferred).**
+- **Raw agreement gets worse.** Box estimates give about 1.6% fewer possessions (2016–17), which raises every per-100 rate. That widens the usage-shaped gap.
+- **The structure gets cleaner.** Once possessions match B-Ref's definition, the single adjusted-points term explains 84% of the BPM differences and 90% of the OBPM differences. BPM and OBPM imply the same ΔB, 0.066. The S8 LeBron cell implies 0.073, so the two are now closer.
+- **Conclusion.** After possession reconciliation, the falsification still fires on raw differences. Its cause is a different value of the unpublished baseline B (Unknown 1), not a formula defect. The implied ΔB is **not adopted**; adopting it would be calibration against published BPM (spec §6).
+- **What remains.** The residual is MAE 0.17, with 15% of rows above 0.3 and a mean of −0.08. Game-level summation and the team target T (Unknown 3) remain untested candidates.
+- **Not run:** a game-level-summed variant (S8 Coverage). It is out of scope in spec §1 and would need a spec amendment first.
 
 ## v2 rescore on `bpm-rating-v4` (#414)
 
@@ -368,6 +396,8 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
 ```sh
 uv run python scripts/bpm_manual_audit.py data/raw/external/bpm/manual-audit-sample.csv \
   data/processed/bpm-rating-v4 docs/research/bpm-manual-audit-v1.json   # #339, private table
+uv run python scripts/bpm_possession_variant.py data data/processed/bpm-poss-variant-v1 \
+  --seasons $(seq 2003 2025)   # #433 scratch build, then audit it as above
 uv run python -m bil.models.bpm.validation score --output <dir>/native   # checks the freeze first
 uv run python -m bil.models.bpm.validation shared --exports <dir>/native --output <dir>/shared
 uv run python -m bil.models.bpm.report --run <dir> --output docs/research/bpm-validation-v2.json
