@@ -409,6 +409,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 - **Season PULSE ablations** (scored as `season_pulse_ahead` variants):
   - `prior-ridge`: ridge only, weight 1.
   - `prior-lgbm`: LightGBM only. This is the single-GBDT comparison.
+  - `prior-ridge-lgbm`: ridge 0.4 and LightGBM 0.2, renormalized to 2/3 and 1/3. **Amended at #359 (2026-12-08):** registered because the #359 falsification fired. On rated seasons 2008–2022, against R(t+1), the four-model stack's pooled prior RMSE (o 1.107, d 0.927) was worse than this leaner stack's (o 1.100, d 0.925). As #359 prescribes, the four-model stack stays the primary `season_pulse_ahead`. Details are in `docs/research/pulse-season.md`.
   - `prior-nocf`: no cross-fitting. One model per parent is fit on all training rows.
   - `prior-zero`: plain one-season RAPM, λ = 3,000 and 4,500, with zero prior. This mirrors C1's plain-RAPM comparison.
   - Each refits its own REML penalty, except `prior-zero`, whose penalties are fixed.
@@ -426,7 +427,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 
 **Falsification** (from #357, #359 to #361)
 - Report every negative ablation.
-- **Four-model stack.** If `prior-ridge` or `prior-lgbm` is not worse than `season_pulse_ahead` in Gold, or `current-ridge` or `current-lgbm` is not worse than `current_pulse` in Gold, the stack is not a demonstrated gain for that estimand. Say so directly.
+- **Four-model stack.** If `prior-ridge`, `prior-lgbm` or `prior-ridge-lgbm` is not worse than `season_pulse_ahead` in Gold, or `current-ridge` or `current-lgbm` is not worse than `current_pulse` in Gold, the stack is not a demonstrated gain for that estimand. Say so directly.
 - **Stint-level Kalman.** If `kalman-off` is not worse than `current_pulse` in Gold, the filter adds nothing over the rolling prior. If `current_pulse` does not beat `darko_dpm` on projected-minutes margin MSE in Gold, record that BIL's replication does not reproduce C1's claim. This is not evidence about PULSE itself.
 - **Baselines.** If `current_pulse` does not beat `hca` and `team_daily` on projected-minutes margin MSE, or `hca` on possession MSE, report it.
 - **Runtime guard.** If the §3.7 runtime guard fired, report it beside every Kalman result.

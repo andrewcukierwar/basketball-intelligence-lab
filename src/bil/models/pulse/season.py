@@ -63,6 +63,8 @@ ARMS: dict[str, dict[str, float] | None] = {
     "pulse": pr.STACK,
     "prior-ridge": {"ridge": 1.0},
     "prior-lgbm": {"lgbm": 1.0},
+    # Registered after the #359 falsification (ridge 0.4 + LightGBM 0.2, renormalized).
+    "prior-ridge-lgbm": {"ridge": 0.4, "lgbm": 0.2},
     "prior-nocf": {f"nocf_{k}": v for k, v in pr.STACK.items()},
     "prior-zero": None,  # plain one-season RAPM, zero prior, fixed penalties
 }
@@ -70,6 +72,7 @@ MODEL_IDS = {
     "pulse": "season_pulse_ahead",
     "prior-ridge": "season_pulse_ahead_prior_ridge",
     "prior-lgbm": "season_pulse_ahead_prior_lgbm",
+    "prior-ridge-lgbm": "season_pulse_ahead_prior_ridge_lgbm",
     "prior-nocf": "season_pulse_ahead_prior_nocf",
     "prior-zero": "season_pulse_ahead_prior_zero",
 }
