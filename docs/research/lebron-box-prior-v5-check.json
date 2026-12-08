@@ -1,0 +1,109 @@
+{
+  "candidate_build": "data/processed/lebron-box-prior-v5-smoothing-only",
+  "code_commit": "d4c451df246ef32a52f823dc6f1efd1a2563194f",
+  "code_sha256": {
+    "bil/models/lebron/box_prior.py": "47ef9a4ce28ee43eb614bc914b898c8262f2e9c0f194c89feae0a1a168a78f21",
+    "bil/models/lebron/followups.py": "d975559c451efc1c13a5b799bc7aa41d766c366175b3bd696d6971104a2bd0cb",
+    "bil/models/lebron/luck.py": "23d7f7983059854e71abd443cde56a4c8c7b33d08946db9b81e0e3122dfefb8d",
+    "bil/models/lebron/rapm.py": "c62d1d2ead6ff51f03dc106143ef00891bf7134da1c1835a2a1fc29ebda36bfb",
+    "bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317"
+  },
+  "configs": {
+    "2026": {
+      "beats_base": false,
+      "candidate_minus_base": {
+        "development": {
+          "ci95_game": [
+            -0.0053,
+            0.0456
+          ],
+          "delta": 0.0193,
+          "verdict": "inconclusive"
+        },
+        "development_days_0_14": {
+          "ci95_game": [
+            -0.0682,
+            0.4907
+          ],
+          "delta": 0.207,
+          "verdict": "inconclusive"
+        },
+        "test": {
+          "ci95_game": [
+            -0.0117,
+            0.1021
+          ],
+          "delta": 0.0429,
+          "verdict": "inconclusive"
+        }
+      },
+      "picks": {
+        "base": "box/A/fixed:3000|recent:90",
+        "candidate": "box/A/fixed:3000|recent:90"
+      }
+    },
+    "classic": {
+      "beats_base": false,
+      "candidate_minus_base": {
+        "development": {
+          "ci95_game": [
+            -0.1539,
+            -0.0311
+          ],
+          "delta": -0.0934,
+          "verdict": "better"
+        },
+        "development_days_0_14": {
+          "ci95_game": [
+            -1.6904,
+            -0.3541
+          ],
+          "delta": -1.0205,
+          "verdict": "better"
+        },
+        "test": {
+          "ci95_game": [
+            -0.2519,
+            0.0427
+          ],
+          "delta": -0.1072,
+          "verdict": "inconclusive"
+        }
+      },
+      "picks": {
+        "base": "box/A/fixed:3000|recent:30",
+        "candidate": "box/A/fixed:3000|recent:30"
+      }
+    }
+  },
+  "inputs_sha256": {
+    "data/processed/lebron-box-prior-v3/asof.parquet": "d372acd4a5a8d82d0cf82fb96f26fb63b293d9a33db11d7be005e790a34d29d7",
+    "data/processed/lebron-box-prior-v3/descriptive.parquet": "eda279c3da92a01235a1de7884b04cf72379fb5781cbf7ad8e6b078e8ccb4e86",
+    "data/processed/lebron-box-prior-v3/manifest.json": "4977940dcdb150739cdfea03f75be621fb08d3d485ca4c3fab666c83b37a4225",
+    "data/processed/lebron-box-prior-v5-smoothing-only/asof.parquet": "0ac117d8bf2bb3c36cbb478260448c8eb116eae44bf760a6fe35ab380a674a59",
+    "data/processed/lebron-box-prior-v5-smoothing-only/descriptive.parquet": "eda279c3da92a01235a1de7884b04cf72379fb5781cbf7ad8e6b078e8ccb4e86",
+    "data/processed/lebron-box-prior-v5-smoothing-only/manifest.json": "adb92c499ac9b440b0a51c03942e9a49f35090f4e1bc084eb2bd41362bff04e5",
+    "data/processed/lebron-luck-v4/2004-05.parquet": "dd50c284137dd55549f6e0d4f21a2778fc1f3ce7d365291276be3950c5f98ff4",
+    "data/processed/lebron-luck-v4/2005-06.parquet": "6984845da4cd52601596104b7a7c204de81939fe7e8e16deab820e5e4dcf19d0",
+    "data/processed/lebron-luck-v4/2006-07.parquet": "433deb1bc38d6964a27deae9ece7c50881ee09d41a82a9bf1bda3d76116a9ce0",
+    "data/processed/lebron-luck-v4/2007-08.parquet": "e92d3d16aafe47b19ade778234e62545dc7f7033f23a0d412e6956d2dc344207",
+    "data/processed/lebron-luck-v4/2008-09.parquet": "1c2e73853637629745fca7d83bc735fd76983e7133285e98f66c5d118ac02dbc",
+    "data/processed/lebron-luck-v4/2009-10.parquet": "86c73fe8e2c8823cde86f2f40f1eaf35ff8724fba59ebb76bb707e74f3d6046c",
+    "data/processed/lebron-luck-v4/2010-11.parquet": "abcbb6a991016e9fc02cd54185956037b6f4d479a3f8217f28d2ef6d4265f4c4",
+    "data/processed/lebron-luck-v4/2012-13.parquet": "df4abf795851c86e867c1bb2d02228bff1165e0f609bc5200beaf6747fc3b888",
+    "data/processed/lebron-luck-v4/2014-15.parquet": "9d7ab67b76ab338875b309d9c5ac2e74b697c4dc0b92b41390834c53cb2de4b1",
+    "data/processed/lebron-luck-v4/2015-16.parquet": "480421f3048ad1e36edb2f42bc421e6a1d8246d806eeed60ce39c2c5b41f9aab",
+    "data/processed/lebron-luck-v4/2016-17.parquet": "e22e17542f8de245d74ebc01b6069aa0107513d0258e5c7eb315c71ca5b099d1",
+    "data/processed/lebron-luck-v4/2018-19.parquet": "ab584a69ff134baca56ef2c5852123a81a31ba00c9424c45c77e4ec6173a6f12",
+    "data/processed/lebron-luck-v4/2019-20.parquet": "2d8d26f880f310672c9fae872f45e235ca94039196f5e7222cbc8f3887508f7c",
+    "data/processed/lebron-luck-v4/2020-21.parquet": "250248e9c4b551fca8c70270e8c3e7006617589f4228b0addd3c2475f5fef37e",
+    "data/processed/lebron-luck-v4/2021-22.parquet": "cd7d5a21f9e3f7e558d8c1315bc99692102f86016dd30d054ab94814617c38a0",
+    "data/processed/lebron-luck-v4/2022-23.parquet": "e81121c774f1b31882a9c6740bc8895acc9fc7b8389c8fc9901004ef5561a006",
+    "data/processed/lebron-luck-v4/2023-24.parquet": "b142ada3f76fa54f31be84d5d4646bb06249c0d247ab6911afb6d77c63cda226",
+    "data/processed/lebron-luck-v4/2024-25.parquet": "097fa957f607c05f56c7d49a31fa21c4dc1add6803e9f6e68e0eee426028d98a",
+    "data/processed/lebron-luck-v4/2025-26.parquet": "e3959c7151772db334fb77b2a7bd070c08780f4dff28875251cad79d3cb8a979",
+    "data/processed/lebron-luck-v4/manifest.json": "82a04180b8eed575c18aa0653b048ad5bc5628a2c982e084aba68a8926f9f347"
+  },
+  "promote": false,
+  "runtime_seconds": 426.4
+}

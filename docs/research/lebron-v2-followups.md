@@ -9,7 +9,7 @@ This section was committed before either check ran.
 Both checks reuse v2's development-fold harness (`rapm.forecast`):
 - cutoffs on days 0, 1, 3, 7 and 14 of each season, then every 14 days
 - every regular-season development possession scored once
-- selection seasons from #381; 2020–22 as the held-out test seasons
+- selection seasons from #381; 2020–23 (2020–21 to 2022–23) as the held-out test seasons
 - possession MSE with game-clustered 95% intervals (`rapm.compare`)
 
 No LEBRON value or EPM output is read or fit.
@@ -52,4 +52,48 @@ The check also reports v2 − v1 again, as a reproduction of #392's gate cells, 
 
 ## Results
 
-Pending.
+Both checks ran at code commit `d4c451d` (the preregistration commit), from a clean `src/` tree. Each JSON records the commit, the code hashes and every input digest. Intervals are game-clustered 95%; negative is better.
+
+### 1. Level: `start:90:10000` passes the rule (Experimental)
+
+Results: [`lebron-level-check-v1.json`](lebron-level-check-v1.json). Runtime: 163 s.
+
+**Reproduction.** v2 − v1 reproduces #392's gate cells exactly: −1.4507, +2.0869, −2.2044 and +3.4968.
+
+**Selection.** `start:90:10000` was selected, with selection-season MSE 13,372.249 against `recent:90`'s 13,372.294. The overall surface is nearly flat: the top five candidates are within 0.07. So the choice turns mostly on days 0–14, where the candidates differ by up to 4.9 MSE.
+
+| `start:90:10000` minus | Development, all | Development, days 0–14 | Test 2020–23, all | Test, days 0–14 |
+| --- | --- | --- | --- | --- |
+| v2 (`recent:90`) | −0.16 [−0.30, −0.01] | **−2.07 [−3.04, −1.15]** | −0.35 [−0.68, −0.02] | **−3.75 [−5.77, −1.78]** |
+| v1 | −1.61 [−1.99, −1.23] | +0.02 [−1.24, 1.24] | −2.56 [−3.25, −1.84] | −0.25 [−2.04, 1.57] |
+
+**Decision.** Passes the preregistered rule. Days 0–14 are better than v2 on development and test. Overall is better too, though the rule only required it not to be worse. The blend removes v2's early-season regression against v1: the days 0–14 cells are now inconclusive around 0. It also keeps v2's overall gain over v1.
+
+**Diagnostic, not used for selection.** The early-season mean residual (y − prediction, days 0–14, selection seasons) is negative for every candidate, from −0.23 to −1.98 points per 100. Every level is too high at season start, so early-season scoring runs below any backward-looking mean. Excluding playoffs alone (`recent_rs:90`) does not help: −1.60, against `recent:90`'s −1.58. The gain comes from the season-start blend, which moves to the season's own possessions within about a week (k = 10,000 is roughly 8 nights of possessions).
+
+**Caveats.**
+- The selection margin is small, and the gain sits in the early season, which is about 9% of possessions.
+- The 2020–23 test seasons were held out from selection but are development data. #392's days 0–14 cells on them were seen before the candidates were set.
+- Gold and Silver (2023+) were not read.
+
+### 2. Smoothing-only box prior: not promoted (Experimental)
+
+Results: [`lebron-box-prior-v5-check.json`](lebron-box-prior-v5-check.json). Runtime: 426 s.
+
+The build is `lebron-box-prior-v5-smoothing-only`, manifest sha256 `adb92c49…f04e5`. Its `classic` as-of columns equal `--smoothed`'s exactly. Its `2026` offense differs from both v3 and `--smoothed` (maximum 0.51 and 2.36). Its `2026` defense equals `--smoothed`'s.
+
+| Candidate minus v3 | Development, all | Development, days 0–14 | Test 2020–23 |
+| --- | --- | --- | --- |
+| `classic` | −0.09 [−0.15, −0.03] | −1.02 [−1.69, −0.35] | −0.11 [−0.25, 0.04] |
+| `2026` | +0.02 [−0.01, 0.05] | +0.21 [−0.07, 0.49] | +0.04 [−0.01, 0.10] |
+
+**Decision.** Not promoted. `classic` reproduces #392 exactly, as predicted, and its test cell is inconclusive. `2026` is inconclusive everywhere, with point estimates slightly worse. Smoothing does not help `2026` even with the default ridge. v2 keeps `lebron-box-prior-v3`.
+
+### What this means for v2
+
+v2 remains the reference. Promoting the `2026` level needs a new versioned freeze (v3), which needs:
+- a `rapm` level kind and a rebuilt as-of export
+- a new validation freeze committed before any 2023+ scoring, carrying item 3's explicit hard-prior pin
+- a decision on which freeze M11 uses: M11 currently pins `lebron-freeze-v2.json`
+
+That is a separate, approval-gated step.
