@@ -1,9 +1,9 @@
 # Agent run: BPM rating v4 corrections from the cross-model review (#414)
 
 - **Date:** 2026-12-08
-- **Status:** Awaiting review
+- **Status:** Merged: PR #423, squash `3b7e900`. Freeze and rescore followed in PR #435 (`e69aad6`).
 - **Related issues:** #414 (parent #335; related #339, #403, #348); PR #415 (Gemini's review addendum, merged before this branch)
-- **Branch / commit / PR:** `claude/issue-414-bpm-rating-v4`; build commit `da8242d`; PR to follow (Refs #414, does not close it)
+- **Branch / commit / PR:** `claude/issue-414-bpm-rating-v4`; build commit `da8242d`; PR #423 (Refs #414; #414 closed by PR #435)
 
 ## Objective and authorized scope
 
@@ -50,7 +50,7 @@ Out of scope here:
 | `ruff check`, `ruff format --check`, `mypy src` | Pass |
 | Build `bpm-rating-v4` | 61.5 s, invariant 5.3e-14, manifest `caf5dcf7…`, commit `da8242d` |
 | v3 → v4 comparison | Described above (descriptive clock, `bpm2`) |
-| Independent review | Pending |
+| Independent review | Opus (high effort) approved PR #423 with no blockers, and an independent cross-model review followed (#430, #431) |
 
 ## Blockers and remaining risks
 
@@ -63,3 +63,8 @@ Out of scope here:
 1. Run the independent review of this PR, then wait for CI and merge.
 2. After #403: write `bpm-freeze-v2` for v4, rescore, and report the v4 results beside v3.
 3. The maintainer decides how #339's audit table is sourced.
+
+## Post-merge note (#431)
+
+The guard against an empty `tg` in `ASOF_CUTOFFS_SQL` (`rating.py`) is a documented no-op for now. With an empty `tg` the `UNION` emits a single `NULL` cutoff, which cannot happen on real seasons. Editing `rating.py` would change its SHA-256 against the `bpm-rating-v4` manifest and `bpm-freeze-v2`. Add `HAVING max(gdate) IS NOT NULL` and a synthetic test with the next rating build.
+
