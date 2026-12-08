@@ -117,6 +117,64 @@ def test_cross_fit_never_rates_a_player_with_his_own_rows() -> None:
     assert err_nocf < err_cf
 
 
+@pytest.mark.parametrize("model", ["ridge", "lgbm", "xgb", "cat"])
+def test_fold_models_never_see_their_own_group(model: str) -> None:
+    if model != "ridge":
+        pytest.importorskip({"lgbm": "lightgbm", "xgb": "xgboost", "cat": "catboost"}[model])
+    rng = np.random.default_rng(7)
+    n = 300
+    players = np.arange(5000, 5000 + n)
+    x = rng.normal(size=(n, 50))
+    target = np.column_stack([x[:, 0] + rng.normal(size=n), rng.normal(size=n)])
+    groups = np.array([pr.player_group(int(p)) for p in players])
+    base = pr.fit_parent(pr.Training(x, players, np.full(n, 2010), np.ones(n), target), (model,))
+    for f in (0,):  # one held-out group keeps the GBDT cases fast
+        moved = target.copy()
+        moved[groups == f] += rng.normal(0, 50, size=(int((groups == f).sum()), 2))
+        other = pr.fit_parent(
+            pr.Training(x, players, np.full(n, 2010), np.ones(n), moved), (model,)
+        )
+        rows = groups == f
+        a = base.folds["o"][f][model].predict(x[rows])
+        b = other.folds["o"][f][model].predict(x[rows])
+        np.testing.assert_array_equal(a, b)  # fold f never trained on group f's targets
+        assert not np.array_equal(
+            base.folds["o"][(f + 1) % pr.FOLDS][model].predict(x),
+            other.folds["o"][(f + 1) % pr.FOLDS][model].predict(x),
+        )
+
+
+def test_reml_uses_row_count_with_weights() -> None:
+    rng = np.random.default_rng(8)
+    players, rows = 12, 300
+    off, de = _lineups(rng, players, rows)
+    ids = np.arange(1, players + 1)
+    fixed = np.column_stack([rng.choice([-1.0, 1.0], rows), np.ones(rows)])
+    y = rng.normal(0, 3, rows)
+    w = rng.uniform(0.5, 2.0, rows)
+    g = rg.gram(off, de, fixed, y, w, ids)
+    assert g.rows == rows
+    z = rg.lineup_matrix(off, de, ids).toarray()
+
+    def direct(lo: float, ld: float) -> float:
+        h = np.diag(1.0 / w) + z[:, :players] @ z[:, :players].T / lo
+        h += z[:, players:] @ z[:, players:].T / ld
+        hi = np.linalg.inv(h)
+        a = fixed.T @ hi @ fixed
+        beta = np.linalg.solve(a, fixed.T @ hi @ y)
+        r = y - fixed @ beta
+        dof = rows - 2
+        logdet = 2.0 * np.sum(np.log(np.diag(np.linalg.cholesky(h))))
+        logdet += 2.0 * np.sum(np.log(np.diag(np.linalg.cholesky(a))))
+        return float(dof * np.log(r @ hi @ r / dof) + logdet)
+
+    prior = np.zeros(2 * players)
+    for lo, ld in ((5.0, 20.0), (50.0, 8.0)):
+        ours = rg.reml_objective([g], [prior], np.log([lo, ld]))
+        ref = rg.reml_objective([g], [prior], np.log([10.0, 10.0]))
+        assert ours - ref == pytest.approx(direct(lo, ld) - direct(10.0, 10.0), rel=1e-8)
+
+
 def test_gbdt_components_fit_and_are_deterministic() -> None:
     pytest.importorskip("lightgbm")
     pytest.importorskip("xgboost")
@@ -161,6 +219,7 @@ def test_parents_are_walk_forward_except_the_early_seasons() -> None:
 def test_reml_windows() -> None:
     canonical = [2004, 2005, 2006, 2007, 2008, 2009, 2010, 2012, 2014, 2020, 2021, 2022, 2023]
     assert ss.reml_window(2005, canonical) == (2004, 2005, 2006)
+    assert ss.reml_window(2007, canonical) == (2004, 2005, 2006)  # in-sample-parent priors
     assert ss.reml_window(2012, canonical) == (2008, 2009, 2010)
     assert ss.reml_window(2024, canonical) == (2020, 2021, 2022)
     assert ss.reml_window(2023, canonical) == (2020, 2021, 2022)

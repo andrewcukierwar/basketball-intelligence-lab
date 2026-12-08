@@ -8,7 +8,9 @@ one model per parent on every training row.
 GBDT libraries are imported through ``importlib``, so ``mypy --strict`` needs no stubs, and the
 build fails closed when one of them is missing (spec §3.9). Sample weights are rescaled to mean
 1 before fitting (Original). That makes XGBoost's ``min_child_weight = 50`` mean about 50
-average rows; the ridge and LightGBM fits are unchanged by the rescaling.
+average rows. For the ridge, rescaling weights by c is equivalent to dividing alpha by c, so the
+alpha grid applies to mean-1 weights; LightGBM's ``min_child_samples`` counts rows and is
+unaffected.
 """
 
 from __future__ import annotations

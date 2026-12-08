@@ -1,7 +1,7 @@
 # Agent run: Season PULSE build (#359)
 
 - **Date:** 2026-12-08
-- **Status:** Awaiting review
+- **Status:** Reviewed (Opus, high effort: approve, no blockers); merging after CI
 - **Related issues:** #359 (parent #357; spec #358; next #360, #361)
 - **Branch / commit / PR:** `claude/issue-359-season-pulse`; build commit `8231a40`; PR to follow
 
@@ -50,12 +50,14 @@ This is part of the user's overnight M11b authorization. No EPM or published PUL
 | Determinism | v2 and v3 outputs are byte-identical for the shared arms and `priors.parquet` |
 | M11 `checked_snapshot` | Pass for all six model IDs on four dates |
 | CI on Python 3.12 Linux with the `pulse` extra | Pending (the PR) |
-| Independent review | Pending |
+| Independent review (Opus subagent, high effort) | APPROVE, no blockers. It verified REML against a direct likelihood, walk-forward windows, centering, daily-row provenance and v2/v3 digests. |
+| Review fixes | REML degrees of freedom now use the row count (inert for the unit-weight build). A real cross-fit isolation test covers all four models; tests cover REML with weights and `reml_window(2007)`. The prior docstring is fixed. The doc discloses the in-sample λ for 2007–09, the reversed v1 falsification and the unisolated scipy crash. |
 
 ## Blockers and remaining risks
 
 - The margins of the stack-versus-ridge+LightGBM comparison are small and have no interval. #361 decides the question in Gold.
-- The 2004–06 parents are in-sample by design (spec §3.2). Their ratings are excluded from any out-of-sample claim.
+- The 2004–06 parents are in-sample by design (spec §3.2). Through the REML windows they also inform λ for 2007–09. Daily dates from 2005-06 to 2010-11 carry no flag, so #361 must exclude them from pre-2023 diagnostics.
+- The build was made at `8231a40`. The later REML degrees-of-freedom change does not affect it, because all build Grams have unit weights, where the row count equals the weight sum.
 - The Linux wheels for XGBoost and CatBoost are confirmed only once CI passes.
 
 ## Next actions

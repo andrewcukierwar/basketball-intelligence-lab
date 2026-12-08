@@ -35,7 +35,7 @@ Every number below comes from BIL's own data: canonical possessions (#352's `xpm
 
 ## Falsification: the four-model stack (#359)
 
-**Protocol (Documented in #359; Original metric choice in the spec).** For each rated season t from 2008 to 2022, each raw prior variant from parent t is scored against the independent long-run target R⁽ᵗ⁺¹⁾. That target uses only seasons ≤ t, so it is walk-forward. Players need ≥ 100 minutes and target exposure. Weights are exposure, capped at 10,000. RMSE is pooled over the seasons.
+**Protocol (the comparison is Documented in #359; the metric is Original and was fixed in code at `cd54451`, before the first build).** For each rated season t from 2008 to 2022, each raw prior variant from parent t is scored against the independent long-run target R⁽ᵗ⁺¹⁾. That target uses only seasons ≤ t, so it is walk-forward. Players need ≥ 100 minutes and target exposure. Weights are exposure, capped at 10,000. RMSE is pooled over the seasons.
 
 | Prior | Offense RMSE | Defense RMSE |
 | --- | --- | --- |
@@ -51,6 +51,8 @@ Every number below comes from BIL's own data: canonical possessions (#352's `xpm
 - the leaner stack is registered as the `prior-ridge-lgbm` ablation in spec §7 for #361 to score in Gold.
 
 Per-season RMSEs are in the JSON.
+
+**Disclosure.** The discarded `pulse-season-v1` build (see Known issues) showed the opposite ordering: stack O 1.250 / D 0.976 against ridge + LightGBM 1.268 / 0.981. Only the solver changed between v1 and v2. v1's damaged targets collapsed the prior spread in six seasons, so its table is not evidence. The correction went against the primary arm.
 
 ## REML penalties
 
@@ -109,10 +111,18 @@ Each season's penalty is the REML estimate over its window of three earlier cano
 
 ## Known issues and discoveries
 
-- **scipy `cho_factor(lower=True)` heap corruption (Documented here, reproduced).** With scipy 1.18.1 on the Accelerate backend, `cho_factor(..., lower=True)` on large SPD matrices corrupts the heap. Factors around n ≥ 6,000 returned correct values, and the process then crashed in a later garbage collection.
+- **scipy `cho_factor(lower=True)` crash (observed, not isolated).** With scipy 1.18.1 on the Accelerate backend, the old solver path segfaulted twice in diagnostic runs, inside `cho_factor` on the multi-season target matrices. A loop of `cho_factor(lower=True)` calls on random SPD matrices of increasing size, up to n = 6,000, also crashed in a later garbage collection. The independent reviewer did not reproduce that crash in isolated runs at n = 6,500, so the root cause is not pinned down. Treat it as a defect observed in this environment.
   - The first build, `pulse-season-v1`, was hit. Some multi-season targets were silently damaged, and the prior spread collapsed in 2004, 2007, 2009, 2015, 2016 and 2019. That build is invalid and was never published.
   - `ridge.solve` now calls LAPACK `dpotrf` and `dpotrs` directly.
   - `bil.models.lebron.rapm` still calls `cho_factor` with the default `lower=False`, which did not reproduce the crash. It is flagged in the handoff.
+- **In-sample information in early development-period outputs (disclosed).**
+  - The REML windows for 2007, 2008 and 2009 contain 2004–06. They therefore use priors from the in-sample parents, which were trained on data up to 2022, so those seasons' λ depend on post-t data.
+  - The daily parquets carry no in-sample flag. Two date ranges are affected:
+    - dates in 2005-06 to 2007-08 hold the in-sample 2004–06 ratings;
+    - dates in 2008-09 to 2010-11 hold ratings with those λ.
+  - `prior-zero` rows for 2004–06 carry `in_sample_parent = True` although that arm uses no parent.
+  - Nothing reaches 2023 or later. #361 should exclude those dates from any pre-2023 diagnostic.
+- **Ridge missingness.** The ridge component adds a missingness indicator for the zone group only. Missing rate and context values, which are rare, are mean-filled without an indicator. Spec §3.3 asks for one indicator per group. This is a small deviation, recorded here.
 - **Issue text versus spec.** #359 names `season_pulse.py`, `data/processed/pulse/season/` and "descriptive and strict daily" clocks. The spec (#358), which governs, uses the `bil.models.pulse` package, one new build directory per build (the repository rule), the descriptive `season_ratings.parquet` and the strict `season_pulse_ahead` daily clock.
 
 ## Evidence labels

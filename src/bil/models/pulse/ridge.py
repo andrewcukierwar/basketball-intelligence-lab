@@ -63,6 +63,7 @@ class Gram:
     yy: float
     n: float
     exposure: FloatArray  # weighted on-court rows per player (offense + defense)
+    rows: int = 0  # unweighted row count (REML degrees of freedom); summed by add_grams
 
     @property
     def players(self) -> int:
@@ -95,6 +96,7 @@ def gram(
         yy=float(np.dot(weights * y, y)),
         n=float(weights.sum()),
         exposure=on,
+        rows=int(offense.shape[0]),
     )
 
 
@@ -116,6 +118,7 @@ def add_grams(parts: Sequence[tuple[float, Gram]], ids: IntArray, shared: int) -
     exposure = np.zeros(count)
     yy = 0.0
     n = 0.0
+    rows = 0
     for k, (w, g) in enumerate(parts):
         if g.ff.shape[0] != shared + own:
             raise ValueError("every season must have the same fixed columns")
@@ -132,7 +135,8 @@ def add_grams(parts: Sequence[tuple[float, Gram]], ids: IntArray, shared: int) -
         exposure[pos] += w * g.exposure
         yy += w * g.yy
         n += w * g.n
-    return Gram(ids, zz, fz, ff, zy, fy, yy, n, exposure)
+        rows += g.rows
+    return Gram(ids, zz, fz, ff, zy, fy, yy, n, exposure, rows)
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,7 +197,7 @@ def reml_objective(
         s = solve(g, lam_o, lam_d, p)
         sse += s.sse
         logdet += s.logdet
-        n += g.n
+        n += g.rows  # e ~ N(0, s^2 W^-1): the dof count rows, not the weight sum
         fixed += g.ff.shape[0]
         q_log += g.players * (np.log(lam_o) + np.log(lam_d))
     dof = n - fixed
