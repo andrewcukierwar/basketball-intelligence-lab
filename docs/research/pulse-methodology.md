@@ -115,6 +115,13 @@ C1: "a ridge regression (weight 0.4) and three gradient-boosted tree models, Lig
 - **Low exposure (Original).** Players rated with m < 250 regular-season minutes get a shrunken prior: (m/250) · stack(x) + (1 − m/250) · r_s, where r_s is the parent's rookie mean (§3.5). The weight is continuous and reaches 1 at 250 minutes.
 - **Reproducibility.** Library versions are pinned (§3.9) and recorded in the manifest. A rerun on the same inputs must reproduce the priors to within 1e-9 for the ridge and bit-identical output for the GBDTs with one thread.
 
+**Amended at #359 (Original, 2026-12-08, before any fit).** The changes below are implemented in `bil.models.pulse.features` and `prior`.
+- **Context features.** They use box-log co-appearance in every season: the minutes-weighted season rates of teammates and of opponents in the games played. They do not use on-court canonical rows, so canonical and box-only seasons share one definition.
+- **Usage.** It is measured per 100 possessions, not per 36 minutes.
+- **Shot-zone shares.** They come from the LEBRON roles build's descriptive table (`lebron-roles-v4-aligned`), which pools the regular season and playoffs.
+- **Sample weights.** They are rescaled to a mean of 1 before every model fit.
+- **First rated season.** Training rows start with the first pinned box season, 2003-04.
+
 ### 3.4 Prior-informed stint ridge (Season PULSE)
 
 C1: "For each season we fit one ridge regression to the stints. It pulls each player toward his prior instead of toward zero… We estimate it by restricted maximum likelihood (REML), separately for offense and defense. From 2006-07 on we use earlier seasons only… Seasons 1996-97 to 2005-06 … share one penalty per side … estimated on those seasons together." **Documented.**
@@ -261,6 +268,12 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 
 ### 3.9 Optional dependencies
 
+**Amended at #359 (2026-12-08, before any fit).**
+- `xgboost==3.4.1` requires Python 3.12 or newer, so it carries the marker `python_version >= '3.12'`. On Python 3.11 the primary build therefore fails closed.
+- `scikit-learn==1.9.1`, the version `openrapm` already pins, is added because the LightGBM and XGBoost estimator wrappers need it.
+- On macOS, LightGBM and XGBoost need the OpenMP runtime (`brew install libomp`).
+- CI installs the `pulse` extra.
+
 - **Extra.** #359 adds a new `pulse` extra to `pyproject.toml`: `lightgbm==4.7.0` (already pinned in `openrapm`), `xgboost==3.4.1` and `catboost==1.2.10`. On 2026-12-08, `uv` resolved all three on the local Python 3.14 host. #359 must also confirm Linux wheels for CI's Python 3.12, and `uv.lock` must stay in sync.
 - **Fail closed.** The `season_pulse` and `current_pulse` builds **refuse to run** if any of the three is missing. There is no silent reweighting. Arms that need only the ridge (`prior-ridge`, `prior-zero`) run without them.
 - **Tests.** Unit tests of the GBDT path use `pytest.importorskip`. CI installs with `pip install ".[dev,pilot,rapm,openrapm]"` on Python 3.12, which provides LightGBM but not XGBoost or CatBoost. #359 either adds `pulse` to the CI install or documents the skips.
@@ -396,6 +409,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 - **Season PULSE ablations** (scored as `season_pulse_ahead` variants):
   - `prior-ridge`: ridge only, weight 1.
   - `prior-lgbm`: LightGBM only. This is the single-GBDT comparison.
+  - `prior-ridge-lgbm`: ridge 0.4 and LightGBM 0.2, renormalized to 2/3 and 1/3. **Amended at #359 (2026-12-08):** registered because the #359 falsification fired. On rated seasons 2008–2022, against R(t+1), the four-model stack's pooled prior RMSE (o 1.107, d 0.927) was worse than this leaner stack's (o 1.100, d 0.925). As #359 prescribes, the four-model stack stays the primary `season_pulse_ahead`. Details are in `docs/research/pulse-season.md`.
   - `prior-nocf`: no cross-fitting. One model per parent is fit on all training rows.
   - `prior-zero`: plain one-season RAPM, λ = 3,000 and 4,500, with zero prior. This mirrors C1's plain-RAPM comparison.
   - Each refits its own REML penalty, except `prior-zero`, whose penalties are fixed.
@@ -413,7 +427,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 
 **Falsification** (from #357, #359 to #361)
 - Report every negative ablation.
-- **Four-model stack.** If `prior-ridge` or `prior-lgbm` is not worse than `season_pulse_ahead` in Gold, or `current-ridge` or `current-lgbm` is not worse than `current_pulse` in Gold, the stack is not a demonstrated gain for that estimand. Say so directly.
+- **Four-model stack.** If `prior-ridge`, `prior-lgbm` or `prior-ridge-lgbm` is not worse than `season_pulse_ahead` in Gold, or `current-ridge` or `current-lgbm` is not worse than `current_pulse` in Gold, the stack is not a demonstrated gain for that estimand. Say so directly.
 - **Stint-level Kalman.** If `kalman-off` is not worse than `current_pulse` in Gold, the filter adds nothing over the rolling prior. If `current_pulse` does not beat `darko_dpm` on projected-minutes margin MSE in Gold, record that BIL's replication does not reproduce C1's claim. This is not evidence about PULSE itself.
 - **Baselines.** If `current_pulse` does not beat `hca` and `team_daily` on projected-minutes margin MSE, or `hca` on possession MSE, report it.
 - **Runtime guard.** If the §3.7 runtime guard fired, report it beside every Kalman result.

@@ -32,6 +32,12 @@ rapm = [
     "numpy>=1.26,<3",
     "scipy>=1.15,<2",
 ]
+pulse = [
+    "catboost==1.2.10",
+    "lightgbm==4.7.0",
+    "scikit-learn==1.9.1",
+    "xgboost==3.4.1; python_version >= '3.12'",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/bil"]

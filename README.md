@@ -69,13 +69,13 @@ The repository begins as a lightweight Python research scaffold; modeling and in
 
 Requirements: Python 3.11+ (CI uses 3.12). Recommended: [uv](https://docs.astral.sh/uv/).
 
-    uv sync --locked --extra dev --extra pilot --extra rapm
+    uv sync --locked --extra dev --extra pilot --extra rapm --extra pulse
     uv run pytest
     uv run ruff check .
     uv run ruff format --check .
     uv run mypy src
 
-The committed `uv.lock` pins the local development environment. CI installs the same extras with pip on Python 3.12. The [pilot guide](docs/data-pilot.md) and [synthetic RAPM guide](docs/research/rapm-synthetic.md) describe how to reproduce the research checks.
+The `pulse` extra (LightGBM, XGBoost, CatBoost) needs the OpenMP runtime on macOS: `brew install libomp`. The committed `uv.lock` pins the local development environment. CI installs the same extras with pip on Python 3.12. The [pilot guide](docs/data-pilot.md) and [synthetic RAPM guide](docs/research/rapm-synthetic.md) describe how to reproduce the research checks.
 
 ## Research standards
 
