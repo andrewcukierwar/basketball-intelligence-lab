@@ -73,6 +73,15 @@ def _box(db: duckdb.DuckDBPyConnection, raw: Path, years: list[int]) -> None:
             f"INSERT INTO team SELECT {y}, team_id, count(DISTINCT game_id), "
             f"sum(fga + {w} * fta) FROM read_parquet('{team}') WHERE {REGULAR} GROUP BY ALL"
         )
+
+
+def _xs(db: duckdb.DuckDBPyConnection, stint: str) -> None:
+    """Use the audited build's own stint possessions, so x matches its possession definition."""
+    db.execute(
+        f"UPDATE box SET poss = s.poss FROM (SELECT season, team, player, poss "
+        f"FROM read_parquet('{stint}') WHERE arm = 'bpm2') s "
+        "WHERE s.season = box.season AND s.team = box.team AND s.player = box.player"
+    )
     db.execute(
         "CREATE TABLE xs AS SELECT b.season, b.team, b.player, b.poss, t.games, "
         "100 * b.tsa / nullif(b.poss, 0) - 100 * t.tsa / sum(b.poss) OVER "
@@ -89,6 +98,7 @@ def _load(csv: Path, build: Path, raw: Path) -> list[dict[str, Any]]:
     _box(db, raw, years)
     season = str(build / "*.season.parquet")
     stint = str(build / "*.season.stint.parquet")
+    _xs(db, stint)
     sql = f"""
     WITH t AS (
       SELECT t.season, t.team, t.player, t.mp, t.g, t.share, t.pre_bpm bpm, t.pre_obpm obpm,
