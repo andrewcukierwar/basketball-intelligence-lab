@@ -38,7 +38,7 @@ SEGMENTS = ("rookie", "low_minute", "established", "traded")
 SLOTS = ("projected", "actual", "actual_established")
 
 
-def _round(obj: Any, digits: int = 4) -> Any:
+def _round(obj: Any, digits: int = 6) -> Any:
     if isinstance(obj, float):
         return round(obj, digits)
     if isinstance(obj, dict):

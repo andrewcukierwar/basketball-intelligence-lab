@@ -16,7 +16,7 @@ This is the preregistered validation of [specification §7](xpm-methodology.md#7
 | Arms | `xpm` (primary), `w2-0`, `w2-50`, `raw`, `ctx-base`, `prior-box`, `stack-poss`, `static`. Game-layer variants of `xpm`: `overlap-off`, `overlap-cos`, `b2b-refit`, `b2b-off`. |
 | Not run | `gt-weight` and `foul-wide` (see [Not done](#not-done)). |
 | Native possession predictor (decides luck, game state, prior, refresh) | level + ΣoXPM(offense) − ΣdXPM(defense), per 100. The level is M11's lag-1 LEBRON v2 `classic_A` `recent:30` head, reused without reselection. No context or home term. Unrated players get 0. |
-| Native game view (decides stack objective, overlap, B2B, external claim) | The #354 forecast table's team-game signal, (pace/100)·(T_home − T_away) + home edge, with T = core − γ·penalty + b·B2B and unrated projected minutes at −2 per 100. An OLS margin head with Gaussian scale per scored layer, fit on the 2021–22 and 2022–23 regular-season games on the b̂ layer. Scored on M11's projected-minutes game keys. |
+| Native game view (decides stack objective, overlap, B2B, external claim) | The #354 forecast table's team-game signal, (pace/100)·(T_home − T_away) + home edge, with T = core − γ·penalty + b·B2B and unrated projected minutes at −2 per 100. An OLS margin head with Gaussian scale per scored layer, fit on the 2021–22 and 2022–23 regular-season games on the b̂ layer. Scored on M11's projected-minutes game keys. The heads are in-sample on 2021–23 signals, whose pre-2023 parents were shrunk onto the 2022–23 weights by the stability ridge, so the 2021–23 fit is optimistic and the head carries the development label. |
 | Shared M11 views (secondary) | `bil.evaluation.m11_run.run` on canonical exports, with `xpm*` unrated minutes at −2 through a wrapper of the canonical loader (no harness edit). |
 | Scored | DARKO's exact possessions and games. Gold: 418,479 possessions in 2,423 games, 2,455 game keys. Silver: 210,318 possessions in 1,221 games, 1,225 game keys. Unrated player slots in the native view: 1,395 (Gold) and 956 (Silver) for `xpm`. |
 | Decision rule | An arm improves only if the game-clustered 95% interval (2,000 resamples, seed 2023) of the paired difference (arm − `xpm` or model − reference) lies entirely below 0. No multiplicity correction. |
@@ -32,10 +32,10 @@ Possession-MSE deltas are points² per 100 possessions in the native view (all r
 | --- | --- | --- | --- | --- | --- |
 | 2PA luck 25% vs 0% | `w2-0` | possession MSE | -0.22 [-0.54, +0.09] inconclusive | -0.18 [-0.62, +0.24] inconclusive | no gain shown (inconclusive) |
 | 2PA luck 25% vs 50% | `w2-50` | possession MSE | **+0.88 [+0.52, +1.26]** worse | **+0.79 [+0.29, +1.32]** worse | gain (arm is worse) |
-| 2PA luck 25% vs raw | `raw` | possession MSE | **+2.00 [+0.93, +3.06]** worse | +0.81 [-0.73, +2.46] inconclusive | gain (arm is worse) |
+| Luck adjustment vs raw | `raw` | possession MSE | **+2.00 [+0.93, +3.06]** worse | +0.81 [-0.73, +2.46] inconclusive | gain (arm is worse) |
 | Full game-state controls | `ctx-base` | possession MSE | -0.06 [-0.15, +0.04] inconclusive | -0.05 [-0.17, +0.07] inconclusive | no gain shown (inconclusive) |
 | Demographic, draft, height prior | `prior-box` | possession MSE | -0.09 [-0.26, +0.08] inconclusive | -0.18 [-0.45, +0.10] inconclusive | no gain shown (inconclusive) |
-| In-season refresh | `static` | possession MSE | **+5.44 [+3.94, +6.92]** worse | **+7.47 [+5.40, +9.61]** worse | gain (arm is worse) |
+| In-season refresh | `static` | possession MSE | **+5.44 [+3.94, +6.91]** worse | **+7.47 [+5.40, +9.61]** worse | gain (arm is worse) |
 | Future-margin vs possession tuning | `stack-poss` | game margin MSE | **+1.02 [+0.15, +1.97]** worse | **+1.78 [+0.41, +3.16]** worse | gain (arm is worse) |
 | Overlap penalty (load) | `overlap-off` | game margin MSE | +0.00 [+0.00, +0.00] inconclusive | +0.00 [+0.00, +0.00] inconclusive | no gain (identical to `xpm`: γ = 0) |
 | Overlap penalty (cosine, experimental) | `overlap-cos` | game margin MSE | -0.07 [-0.55, +0.43] inconclusive | **-0.84 [-1.52, -0.18]** better | no gain shown (inconclusive) |
@@ -48,16 +48,18 @@ Two direction reversals worth stating plainly. First, `stack-poss` is **better**
 
 | Check | Gold | Silver | Reading |
 | --- | --- | --- | --- |
-| `xpm` − `hca`, possession MSE (shared matched view) | -38.19 [-42.06, -34.49] | -38.74 [-43.91, -33.72] | `xpm` beats `hca` |
+| `xpm` − `hca`, possession MSE (shared matched view) | **-38.19 [-42.06, -34.49]** better | **-38.74 [-43.91, -33.72]** better | `xpm` beats `hca` |
 | `xpm` − `hca`, game margin MSE | **-53.78 [-61.80, -46.13]** better | **-60.57 [-72.45, -48.15]** better | `xpm` beats `hca` |
 | `xpm` − `team_daily`, game margin MSE | **-4.77 [-8.14, -1.48]** better | -2.15 [-6.87, +2.37] inconclusive | beats it in Gold; inconclusive in Silver |
-| `xpm` − `darko_dpm`, game margin MSE (external claim) | **-3.92 [-6.77, -1.13]** better | **-7.56 [-11.86, -3.26]** better | BIL's replication reproduces the direction of X1's claim in both cohorts |
-| `xpm` − `ei_daily`, game margin MSE | **-4.63 [-7.44, -1.99]** better | **-8.27 [-12.24, -4.23]** better | `xpm` is better than BIL's EPM replication, more than "within the noise" |
+| `xpm` − `darko_dpm`, game margin MSE (external claim) | **-3.92 [-6.77, -1.13]** better | **-7.56 [-11.86, -3.26]** better | native view only: better in both cohorts. In the shared ratings-only view the Gold difference is not significant (see below) |
+| `xpm` − `ei_daily`, game margin MSE | **-4.63 [-7.44, -1.99]** better | **-8.27 [-12.24, -4.23]** better | better than BIL's R1 EPM replication (`ei_daily`), which says nothing about published EPM |
 | `xpm` − `lebron`, possession MSE (native) | **-4.89 [-7.37, -2.47]** better | -0.70 [-4.41, +2.63] inconclusive | better in Gold, inconclusive in Silver |
 | Luck drift, `w25` (max abs over 2023–24 to 2025–26) | 0.080 per 100 | | below 0.2 in every season and weight; nothing flagged |
 | Stack instability (§3.6) | in-season margin-tuned stack tripped the rule before the freeze | | both weight sets are in [xpm-stack-v2.json](xpm-stack-v2.json) and the freeze record |
 
-Caveats on the external-claim row. `xpm`'s native game view uses the forecast layer with B2B −1.70 (an external constant fit on overlapping seasons), #39 projected minutes and its own margin head fit on 2021–23; `darko_dpm` and `ei_daily` go through M11's shared game view, which has no B2B term. The shared ratings-only comparison in [Shared M11 views](#shared-m11-views) removes that layer: the projected-minutes `xpm` − `darko_dpm` RMSE difference is -0.074 [-0.164, +0.021] in Gold (includes 0) and -0.228 [-0.365, -0.094] in Silver. So part of the native margin MSE advantage comes from the game layer. This is a statement about BIL's replication, not about xPM itself.
+The luck rows read as follows: the 25% 2PA weight does not count as an xPM gain over FT+3PA-only (`w2-0` is inconclusive on possession MSE and better on Gold game MSE). The luck adjustment as a whole beats raw targets in Gold, and 25% beats 50%.
+
+Caveats on the external-claim row. `xpm`'s native game view uses the forecast layer with B2B −1.70 (an external constant fit on overlapping seasons), #39 projected minutes and its own margin head fit on 2021–23; `darko_dpm` and `ei_daily` go through M11's shared game view, which has no B2B term. The shared ratings-only comparison in [Shared M11 views](#shared-m11-views) removes that layer: the projected-minutes `xpm` − `darko_dpm` RMSE difference is -0.074 [-0.164, +0.021] in Gold (includes 0) and -0.228 [-0.365, -0.094] in Silver. Since `b2b-refit` is indistinguishable from `xpm` in Gold, the native advantage comes from the game layer and its margin head, not from the −1.70 constant. This is a statement about BIL's replication, not about xPM itself.
 
 ## Native possession view
 
@@ -66,9 +68,9 @@ Possession MSE against unadjusted actual points, lower is better. DARKO and EI n
 | Model | Gold all | Gold days 0–14 | Gold after day 14 | Silver all | Silver days 0–14 | Silver after day 14 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `darko_dpm` | 14,256.19 | 14,165.26 | 14,264.84 | 14,283.76 | 14,304.54 | 14,281.73 |
-| `ei_daily` | 14,257.77 | 14,170.93 | 14,266.03 | 14,285.90 | 14,306.05 | 14,283.94 |
+| `ei_daily` | 14,257.77 | 14,170.93 | 14,266.03 | 14,285.90 | 14,306.04 | 14,283.94 |
 | `xpm-stack-poss` | 14,286.32 | 14,196.55 | 14,294.86 | 14,317.26 | 14,326.25 | 14,316.39 |
-| `xpm-w2-0` | 14,287.69 | 14,196.68 | 14,296.35 | 14,319.46 | 14,329.25 | 14,318.50 |
+| `xpm-w2-0` | 14,287.69 | 14,196.68 | 14,296.36 | 14,319.46 | 14,329.25 | 14,318.50 |
 | `xpm-prior-box` | 14,287.83 | 14,197.69 | 14,296.41 | 14,319.46 | 14,328.80 | 14,318.54 |
 | `xpm-ctx-base` | 14,287.86 | 14,197.48 | 14,296.46 | 14,319.59 | 14,329.04 | 14,318.67 |
 | **`xpm`** | 14,287.92 | 14,197.56 | 14,296.51 | 14,319.64 | 14,329.04 | 14,318.72 |
@@ -92,7 +94,7 @@ Gold has 418,479 possessions in 2,423 games (36,367 in 210 games in days 0–14)
 | `raw` | **+2.00 [+0.93, +3.06]** worse | +2.18 [-0.86, +5.00] inconclusive | **+1.98 [+0.82, +3.16]** worse | +0.81 [-0.73, +2.46] inconclusive | +1.22 [-2.45, +4.79] inconclusive | +0.77 [-0.84, +2.51] inconclusive |
 | `ctx-base` | -0.06 [-0.15, +0.04] inconclusive | -0.08 [-0.36, +0.18] inconclusive | -0.06 [-0.15, +0.05] inconclusive | -0.05 [-0.17, +0.07] inconclusive | +0.01 [-0.33, +0.35] inconclusive | -0.05 [-0.18, +0.09] inconclusive |
 | `prior-box` | -0.09 [-0.26, +0.08] inconclusive | +0.13 [-0.52, +0.74] inconclusive | -0.11 [-0.28, +0.07] inconclusive | -0.18 [-0.45, +0.10] inconclusive | -0.24 [-1.19, +0.72] inconclusive | -0.17 [-0.46, +0.13] inconclusive |
-| `static` | **+5.44 [+3.94, +6.92]** worse | -2.19 [-4.88, +0.56] inconclusive | **+6.17 [+4.43, +7.71]** worse | **+7.47 [+5.40, +9.61]** worse | -1.68 [-5.47, +2.23] inconclusive | **+8.37 [+6.11, +10.60]** worse |
+| `static` | **+5.44 [+3.94, +6.91]** worse | -2.19 [-4.88, +0.56] inconclusive | **+6.17 [+4.43, +7.71]** worse | **+7.47 [+5.40, +9.61]** worse | -1.68 [-5.47, +2.23] inconclusive | **+8.37 [+6.11, +10.60]** worse |
 | `stack-poss` | **-1.60 [-2.29, -0.87]** better | -1.01 [-3.39, +1.29] inconclusive | **-1.66 [-2.40, -0.89]** better | **-2.37 [-3.41, -1.31]** better | -2.78 [-5.83, +0.27] inconclusive | **-2.33 [-3.42, -1.29]** better |
 
 Days 0–14 and after day 14 are reported and do not decide.
@@ -126,7 +128,7 @@ Arm ablations on the rookie and low-minute slices (arm minus `xpm`):
 | `w2-50` | **+0.89 [+0.32, +1.40]** worse | **+0.73 [+0.22, +1.21]** worse | **+0.84 [+0.18, +1.50]** worse | **+0.83 [+0.21, +1.44]** worse |
 | `raw` | **+2.54 [+1.06, +4.06]** worse | **+1.84 [+0.41, +3.30]** worse | +0.81 [-1.34, +3.03] inconclusive | +1.18 [-0.61, +3.13] inconclusive |
 | `ctx-base` | -0.09 [-0.22, +0.05] inconclusive | -0.11 [-0.24, +0.01] inconclusive | +0.01 [-0.17, +0.18] inconclusive | -0.06 [-0.21, +0.09] inconclusive |
-| `prior-box` | -0.14 [-0.39, +0.08] inconclusive | -0.15 [-0.37, +0.07] inconclusive | -0.30 [-0.70, +0.10] inconclusive | -0.18 [-0.51, +0.14] inconclusive |
+| `prior-box` | -0.14 [-0.39, +0.08] inconclusive | -0.15 [-0.37, +0.07] inconclusive | -0.30 [-0.70, +0.10] inconclusive | -0.19 [-0.51, +0.14] inconclusive |
 | `static` | **+7.30 [+5.19, +9.42]** worse | **+5.85 [+3.91, +7.79]** worse | **+8.59 [+5.70, +11.46]** worse | **+8.17 [+5.70, +10.60]** worse |
 | `stack-poss` | **-2.78 [-3.78, -1.77]** better | **-1.80 [-2.75, -0.85]** better | **-2.70 [-4.13, -1.26]** better | **-2.36 [-3.57, -1.14]** better |
 
@@ -146,11 +148,11 @@ Margin MSE in points² per game on M11's projected-minutes game keys, lower is b
 
 | Model | Gold MSE | Gold RMSE | Gold log loss | Gold Brier | Gold cal. intercept | Gold cal. slope | Silver MSE | Silver RMSE | Silver log loss | Silver Brier |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `xpm-w2-0` | 193.17 | 13.899 | 0.5993 | 0.2066 | -0.050 | 1.182 | 208.82 | 14.450 | 0.5960 | 0.2048 |
-| `xpm-prior-box` | 193.34 | 13.905 | 0.5993 | 0.2067 | -0.050 | 1.175 | 209.21 | 14.464 | 0.5968 | 0.2051 |
+| `xpm-w2-0` | 193.17 | 13.899 | 0.5993 | 0.2066 | -0.050 | 1.182 | 208.82 | 14.451 | 0.5960 | 0.2048 |
+| `xpm-prior-box` | 193.34 | 13.905 | 0.5993 | 0.2067 | -0.049 | 1.175 | 209.21 | 14.464 | 0.5968 | 0.2051 |
 | `xpm-raw` | 193.43 | 13.908 | 0.5995 | 0.2066 | -0.060 | 1.224 | 210.87 | 14.521 | 0.6000 | 0.2066 |
-| `xpm-b2b-refit` | 193.64 | 13.915 | 0.5998 | 0.2069 | -0.052 | 1.185 | 209.44 | 14.472 | 0.5976 | 0.2055 |
-| `xpm-overlap-cos` | 193.72 | 13.918 | 0.6004 | 0.2071 | -0.052 | 1.201 | 208.54 | 14.441 | 0.5963 | 0.2050 |
+| `xpm-b2b-refit` | 193.64 | 13.915 | 0.5998 | 0.2069 | -0.053 | 1.185 | 209.44 | 14.472 | 0.5976 | 0.2055 |
+| `xpm-overlap-cos` | 193.72 | 13.918 | 0.6004 | 0.2071 | -0.053 | 1.201 | 208.54 | 14.441 | 0.5963 | 0.2050 |
 | **`xpm`** | 193.79 | 13.921 | 0.6001 | 0.2070 | -0.053 | 1.188 | 209.38 | 14.470 | 0.5973 | 0.2053 |
 | `xpm-overlap-off` | 193.79 | 13.921 | 0.6001 | 0.2070 | -0.053 | 1.188 | 209.38 | 14.470 | 0.5973 | 0.2053 |
 | `xpm-ctx-base` | 193.93 | 13.926 | 0.6004 | 0.2071 | -0.053 | 1.190 | 209.29 | 14.467 | 0.5972 | 0.2053 |
@@ -159,7 +161,7 @@ Margin MSE in points² per game on M11's projected-minutes game keys, lower is b
 | `bpm_bpm2` | 195.45 | 13.980 | 0.6045 | 0.2087 | -0.075 | 1.188 | 210.23 | 14.499 | 0.5937 | 0.2034 |
 | `xpm-b2b-off` | 195.60 | 13.986 | 0.6032 | 0.2084 | -0.048 | 1.168 | 210.11 | 14.495 | 0.5975 | 0.2053 |
 | `openrapm` | 196.27 | 14.010 | 0.6065 | 0.2096 | -0.071 | 1.151 | 208.32 | 14.433 | 0.5870 | 0.2010 |
-| `lebron` | 197.55 | 14.055 | 0.6086 | 0.2106 | -0.066 | 1.131 | 215.32 | 14.674 | 0.6032 | 0.2076 |
+| `lebron` | 197.55 | 14.055 | 0.6086 | 0.2106 | -0.066 | 1.132 | 215.32 | 14.674 | 0.6032 | 0.2076 |
 | `darko_dpm` | 197.71 | 14.061 | 0.6075 | 0.2102 | -0.100 | 1.282 | 216.93 | 14.729 | 0.6073 | 0.2095 |
 | `ei_daily` | 198.42 | 14.086 | 0.6078 | 0.2104 | -0.087 | 1.228 | 217.65 | 14.753 | 0.6111 | 0.2111 |
 | `team_daily` | 198.57 | 14.091 | 0.6097 | 0.2113 | -0.083 | 1.165 | 211.53 | 14.544 | 0.5948 | 0.2036 |
@@ -179,7 +181,7 @@ Margin MSE delta with game-clustered (decides) and week-clustered intervals. Ref
 | `xpm-w2-50` − `xpm` | **+1.37 [+0.78, +2.00]** worse | +1.37 [+0.84, +1.92] worse | **+1.47 [+0.61, +2.36]** worse | +1.47 [+0.39, +2.65] worse |
 | `xpm-raw` − `xpm` | -0.37 [-2.43, +1.68] inconclusive | -0.37 [-2.40, +1.54] inconclusive | +1.49 [-1.29, +4.37] inconclusive | +1.49 [-0.82, +4.03] inconclusive |
 | `xpm-ctx-base` − `xpm` | **+0.13 [+0.00, +0.26]** worse | +0.13 [+0.00, +0.26] worse | -0.09 [-0.26, +0.09] inconclusive | -0.09 [-0.24, +0.05] inconclusive |
-| `xpm-prior-box` − `xpm` | **-0.45 [-0.77, -0.15]** better | -0.45 [-0.74, -0.17] better | -0.17 [-0.77, +0.41] inconclusive | -0.17 [-0.82, +0.44] inconclusive |
+| `xpm-prior-box` − `xpm` | **-0.45 [-0.77, -0.15]** better | -0.45 [-0.74, -0.17] better | -0.17 [-0.77, +0.42] inconclusive | -0.17 [-0.82, +0.44] inconclusive |
 | `xpm-static` − `xpm` | **+10.42 [+7.24, +13.65]** worse | +10.42 [+6.93, +13.59] worse | **+17.66 [+13.06, +22.63]** worse | +17.66 [+11.54, +24.21] worse |
 | `xpm-stack-poss` − `xpm` | **+1.02 [+0.15, +1.97]** worse | +1.02 [+0.14, +1.88] worse | **+1.78 [+0.41, +3.16]** worse | +1.78 [+0.41, +3.24] worse |
 | `xpm-overlap-off` − `xpm` | +0.00 [+0.00, +0.00] inconclusive | +0.00 [+0.00, +0.00] inconclusive | +0.00 [+0.00, +0.00] inconclusive | +0.00 [+0.00, +0.00] inconclusive |
@@ -253,11 +255,11 @@ RMSE deltas in points with game-clustered 95% intervals. The shared views use th
 | View | Cohort | `xpm` RMSE | `darko_dpm` RMSE | `ei_daily` RMSE | `team_daily` RMSE | `hca` RMSE | `xpm` − `darko_dpm` | `xpm` − `ei_daily` | `xpm` − `team_daily` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | projected | Gold | 13.987 | 14.061 | 14.086 | 14.091 | 15.735 | -0.074 [-0.164, +0.021] | -0.099 [-0.187, -0.015] | -0.104 [-0.220, +0.014] |
-| projected | Silver | 14.501 | 14.729 | 14.753 | 14.544 | 16.430 | -0.228 [-0.365, -0.094] | -0.252 [-0.382, -0.130] | -0.043 [-0.192, +0.102] |
-| actual | Gold | 13.878 | 13.895 | 14.006 | 14.091 | 15.735 | -0.016 [-0.113, +0.086] | -0.127 [-0.222, -0.032] | -0.213 [-0.346, -0.077] |
+| projected | Silver | 14.501 | 14.729 | 14.753 | 14.544 | 16.430 | -0.228 [-0.365, -0.094] | -0.252 [-0.382, -0.130] | -0.043 [-0.192, +0.103] |
+| actual | Gold | 13.878 | 13.895 | 14.006 | 14.091 | 15.735 | -0.016 [-0.113, +0.087] | -0.127 [-0.222, -0.032] | -0.213 [-0.346, -0.077] |
 | actual | Silver | 14.294 | 14.450 | 14.579 | 14.544 | 16.430 | -0.156 [-0.304, -0.019] | -0.285 [-0.422, -0.152] | -0.250 [-0.449, -0.065] |
-| actual_established | Gold | 13.935 | 14.022 | 14.080 | 14.091 | 15.735 | -0.086 [-0.181, +0.017] | -0.145 [-0.242, -0.047] | -0.156 [-0.291, -0.013] |
-| actual_established | Silver | 14.348 | 14.469 | 14.592 | 14.544 | 16.430 | -0.120 [-0.270, +0.029] | -0.244 [-0.380, -0.119] | -0.196 [-0.425, +0.014] |
+| actual_established | Gold | 13.935 | 14.022 | 14.080 | 14.091 | 15.735 | -0.086 [-0.181, +0.017] | -0.145 [-0.243, -0.047] | -0.156 [-0.291, -0.013] |
+| actual_established | Silver | 14.348 | 14.469 | 14.592 | 14.544 | 16.430 | -0.121 [-0.270, +0.029] | -0.244 [-0.380, -0.119] | -0.196 [-0.425, +0.014] |
 
 ### Playoffs (held regular-season checkpoint)
 
@@ -275,11 +277,11 @@ Both come from the M11 shared scorer on end-of-regular-season snapshots. Year-to
 | Model | Year-to-year 2023→24 | Year-to-year 2024→25 | Next-season RAPM, 2023 | Next-season RAPM, 2024 |
 | --- | --- | --- | --- | --- |
 | `xpm` | 0.846 | 0.856 | 0.451 | 0.482 |
-| `xpm-w2-0` | 0.850 | 0.860 | 0.447 | 0.477 |
-| `xpm-w2-50` | 0.845 | 0.855 | 0.452 | 0.482 |
+| `xpm-w2-0` | 0.850 | 0.859 | 0.447 | 0.477 |
+| `xpm-w2-50` | 0.845 | 0.854 | 0.452 | 0.482 |
 | `xpm-raw` | 0.849 | 0.855 | 0.429 | 0.460 |
 | `xpm-ctx-base` | 0.843 | 0.853 | 0.450 | 0.483 |
-| `xpm-prior-box` | 0.851 | 0.860 | 0.456 | 0.482 |
+| `xpm-prior-box` | 0.851 | 0.860 | 0.456 | 0.483 |
 | `xpm-stack-poss` | 0.891 | 0.895 | 0.453 | 0.474 |
 | `xpm-static` | 0.817 | 0.824 | 0.342 | 0.415 |
 | `lebron` | 0.889 | 0.881 | 0.411 | 0.446 |
@@ -289,7 +291,9 @@ Both come from the M11 shared scorer on end-of-regular-season snapshots. Year-to
 | `bpm_bpm2` | 0.820 | 0.810 | 0.396 | 0.374 |
 | `pipm_classic` | 0.835 | 0.816 | 0.461 | 0.466 |
 
-Players in common: year-to-year 583 and 576; next-season RAPM 414 and 415. Offense and defense correlations are in the JSON. `xpm` is less stable year to year than `darko_dpm` and `lebron`, and `static` (season-ahead only) predicts next-season RAPM worse than the in-season arms in both years.
+Player counts for year-to-year 2023→24 and 2024→25: `xpm` 583 and 576; `xpm-w2-0` 583 and 576; `xpm-w2-50` 583 and 576; `xpm-raw` 583 and 576; `xpm-ctx-base` 583 and 576; `xpm-prior-box` 583 and 576; `xpm-stack-poss` 583 and 576; `xpm-static` 584 and 579; `lebron` 2,051 and 2,154; `darko_dpm` 1,071 and 1,174; `ei_daily` 600 and 636; `openrapm` 583 and 577; `bpm_bpm2` 583 and 577; `pipm_classic` 583 and 577.
+
+Players in common (xpm): year-to-year 583 and 576; next-season RAPM 414 and 415. Offense and defense correlations are in the JSON. Player sets differ by model (each correlation uses the players that model rates in both seasons; counts below), so cross-model year-to-year comparisons are only indicative, and no common-set recomputation was done (it would be a new post-freeze analysis). `xpm` has lower year-to-year correlations than `darko_dpm` and `lebron` on those sets, and `static` (season-ahead only) predicts next-season RAPM worse than the in-season arms in both years.
 
 ## Frozen parameters and the overlap and B2B layer
 
@@ -299,7 +303,7 @@ Selected before 2023-07-01: RAPM half-life 730 days, offense ridge 2,000, defens
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `xpm` | 0.000 | -1.51 | 27.44 | 29.34 | -2.046 | -1.989 | 2.465 |
 | `w2-0` | 0.000 | -1.49 | 25.82 | 27.23 | -2.041 | -1.991 | 2.465 |
-| `w2-50` | 0.000 | -1.75 | 29.34 | 31.46 | -2.053 | -1.987 | 2.465 |
+| `w2-50` | 0.000 | -1.75 | 29.34 | 31.46 | -2.052 | -1.987 | 2.465 |
 | `raw` | 0.000 | -1.61 | 20.70 | 21.06 | -2.040 | -1.988 | 2.457 |
 | `ctx-base` | 0.000 | -1.46 | 27.68 | 29.57 | -2.047 | -1.989 | 2.465 |
 | `prior-box` | 0.000 | -1.52 | 27.32 | 29.26 | -2.047 | -1.990 | 2.466 |
@@ -349,7 +353,16 @@ Every **Original** or **Inferred** point in BIL's xPM reference where the publis
 | Uncertainty, simulators, trade machine, schedule table, starting-five diagnostics, playoff re-rating, career projections | Published features | Not built | Out of scope |
 | Published values | XPM publishes ratings, forecasts and downloads | Never used for fitting, selection, tuning or arm choice (ADR-0056). The optional post-freeze aggregate diagnostic was not run | Policy |
 | Selection seasons | X1 chose settings on 2013-14 to 2016-17 and tests 2017-18 onward | BIL selects on its own pre-2023 folds; X1's settings are unknown | Unknown / Original |
+| Which quantities are future-tuned | "Every weight" is fit to predict future margins (§5 item 7) | Only the stack weights, γ, γ′, h and b̂ are tuned on future margins. λ, half-life and the box coefficients are tuned on possession MSE or label folds, not future margins | Original (§5 item 7) |
+| Historical restatement | Whether xPM's historical ratings were restated by later model versions (§5 item 12) | Unknown. BIL's ratings are strict as-of and never restated | Unknown |
+| Game to cutoff, ratings schedule and season-ahead centering | n/a | A game is rated at the latest cutoff at or before its date (weekly through 2022-23, daily after); seasons without in-season components get weekly snapshots; season-ahead ratings are re-centered per cutoff using box-log weights when the previous season has no canonical rows (#354 Original decisions 5, 12 and 16). Known limitation: in the box-only seasons 2011-12, 2013-14 and 2017-18 the fallback is centered on the previous season's canonical weights, offsetting means by up to about -0.17 per 100 (pre-2023 output only) | Original |
+| #355 shared-view replacement and heads | n/a | The -2 game replacement in the shared views is a wrapper of the canonical loader, and the native game head is fit per scored layer on the b-hat layer (see the decisions above) | Original |
 | Sub-form sensitivities | n/a | `gt-weight` (garbage down-weighting) and `foul-wide` (wider foul window) were registered but not run | Original (omitted) |
+
+## Pre-freeze deviation and post-freeze errata
+
+- **Pre-freeze deviation from the preregistration.** Specification §7 registers `gt-weight` and `foul-wide` as sensitivities. They were dropped before the freeze for the reasons in [Not done](#not-done), which removes two registered sensitivities. §7.1 of the specification lists the omission among decisions that "fill gaps" and says they add no new arm; that wording is inaccurate. It is a deviation, not a gap fill, and the specification is left unedited because the freeze hashes it. Building them later needs a new issue and a v2 freeze.
+- **Erratum, `validation.py` docstring.** The module docstring (lines 17-18) says `dry` "never loads a 2023+ outcome". It loads the box and game logs for all seasons through the harness loader but scores nothing dated 2023-07-01 or later; it should read "never scores". The file is hashed by the freeze, so the text is left unchanged.
 
 ## Not done
 
@@ -367,6 +380,7 @@ python -m bil.models.xpm.validation freeze --data data
 python -m bil.models.xpm.validation score  --data data --output data/processed/xpm-validation-v1/native
 python -m bil.models.xpm.validation shared --data data --exports data/processed/xpm-validation-v1/native --output data/processed/xpm-validation-v1/shared
 python -m bil.models.xpm.report --output docs/research/xpm-validation-v1.json
+python scripts/gen_xpm_validation_doc.py   # writes docs/research/xpm-validation.md from the JSON
 ```
 
 `score` and `shared` refuse to run unless the freeze record is committed and every hashed input and source file still matches it.

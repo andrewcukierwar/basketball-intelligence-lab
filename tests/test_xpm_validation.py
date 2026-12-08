@@ -297,6 +297,7 @@ def test_arm_parameters_keep_plain_and_ridge_weights() -> None:
     assert out["plain_parents"] == {"gamma_cos": 29.0}
 
 
+@needs_source
 def test_closure_contains_this_module_and_the_harness_but_not_the_report() -> None:
     closure = v.import_closure()
     assert "src/bil/models/xpm/validation.py" in closure
