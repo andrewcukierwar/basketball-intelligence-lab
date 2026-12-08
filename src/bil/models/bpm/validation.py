@@ -8,7 +8,7 @@ unless that record is committed and still matches the code and inputs. It then:
    cutoff. Carry rows (zero-minute players with a prior-season rating, spec §3.8) are already
    rows of the as-of files, so no separate carry table exists;
 2. scores the preregistered possession predictor, level + sum offense OBPM - sum defense DBPM.
-   The level is LEBRON v2 `classic`'s same-day `recent:30` head from the M11 cache, with no
+   The level is LEBRON v2 `classic`'s lag-1 `recent:30` head from the M11 cache, with no
    BPM-specific parameter. The structural comparator `pipm_classic` is exported from the frozen
    PIPM build with PIPM's own snapshot rule and scored the same way;
 3. runs the M11 shared scorer (`bil.evaluation.m11_run.run`) on the same snapshots (`shared`),
@@ -325,7 +325,7 @@ src AS (
     FROM needed n LEFT JOIN cuts c ON c.season = n.season AND c.cutoff <= n.day
     GROUP BY ALL
 )
-SELECT s.season, s.day, a.player, a.o, a.d
+SELECT s.season, s.day, s.cutoff, a.player, a.o, a.d
 FROM src s JOIN asrows a ON a.season = s.season AND a.cutoff = s.cutoff
 ORDER BY s.season, s.day, a.player
 """
@@ -355,7 +355,7 @@ def snapshots(
     db.execute(
         f"""COPY (
             SELECT ? AS model_id, ? AS config_hash, 'pregame' AS clock_type, season,
-                   day AS as_of_date, CAST(day - INTERVAL 1 DAY AS DATE) AS fit_through,
+                   day AS as_of_date, CAST(cutoff - INTERVAL 1 DAY AS DATE) AS fit_through,
                    player AS player_id, o AS o_impact, d AS d_impact, o + d AS total_impact
             FROM snap ORDER BY season, day, player
         ) TO '{path}' (FORMAT PARQUET)""",
