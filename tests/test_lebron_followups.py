@@ -102,3 +102,31 @@ def test_promotion_follows_the_preregistered_rule(
     monkeypatch.setattr(followups, "REFERENCE", out["selected"])
     again = followups.level_check(_keyed(rows), priors, 300.0, log=False)
     assert again["selected"] == followups.REFERENCE and again["promote"] is False
+
+
+@pytest.mark.parametrize(
+    "failing", ["development", "test", "development_days_0_14", "test_days_0_14"]
+)
+def test_each_part_of_the_rule_can_block_promotion(
+    monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    """Better everywhere except one subset: worse overall, or not better in days 0-14."""
+    monkeypatch.setattr(rapm, "SELECT", {"classic": (2020,), "2026": (2020,)})
+    monkeypatch.setattr(rapm, "TEST", (2021,))
+    rows = _two_seasons()
+    priors = _priors(rows, date(2022, 1, 1).toordinal(), season=2021, start=START)
+    keyed = _keyed(rows)
+    base = followups.level_check(keyed, priors, 300.0, log=False)
+    assert base["selected"] != followups.REFERENCE  # the toy data select a non-reference level
+    sizes = base["possessions"]
+    by_size = {n: k for k, n in sizes.items()}
+    assert len(by_size) == len(sizes)  # each subset is identified by its size
+
+    def compare(y, *a):  # type: ignore[no-untyped-def]
+        subset = by_size[y.size]
+        bad = [1.0, 2.0] if failing.endswith("0_14") else [0.5, 2.0]
+        ci = bad if subset == failing else [-2.0, -1.0]
+        return {"delta": 0.0, "ci95_game": ci, "verdict": "x"}
+
+    monkeypatch.setattr(rapm, "compare", compare)
+    assert followups.level_check(keyed, priors, 300.0, log=False)["promote"] is False

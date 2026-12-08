@@ -58,6 +58,8 @@ The constraints:
 
 ## Blockers and remaining risks
 
+- `followups.py` is left byte-identical to `d4c451d`, so it still matches the hash recorded in the JSONs. Its docstring still says the module "reads nothing on or after 2023-07-01"; the accurate wording is loaded but unused, as the research doc says. Its `CODE` list still hashes `box_prior.py`, so a rerun at HEAD would record the reverted file. Fix both when building v3.
+
 - The level's selection margin is small, since the overall surface is flat. Its benefit is early-season only.
 - The 2020–23 test seasons' days 0–14 v2 cells were seen (#392) before the candidates were set.
 - Adopting the level changes nothing until a v3 freeze exists.
