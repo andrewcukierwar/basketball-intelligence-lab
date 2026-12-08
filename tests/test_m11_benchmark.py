@@ -289,6 +289,9 @@ def test_development_intercepts_reject_outer_or_playoff_possessions() -> None:
     po = replace(data, playoff=np.ones(data.y.size, dtype=bool))
     with pytest.raises(ValueError, match="regular-season"):
         development_intercepts(po, early, head, {"x": np.zeros(early.size)})
+    late_head = replace(head, fit_through=date(2023, 7, 1))
+    with pytest.raises(ValueError, match="fit before"):
+        development_intercepts(data, early, late_head, {"x": np.zeros(early.size)})
 
 
 def test_possession_scores_report_bias_variance_decomposition() -> None:

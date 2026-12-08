@@ -39,7 +39,7 @@ Choose between Option A and Option B for the unweighted snapshot-centering bias 
 | `pytest -q` | 1423 passed, 4 skipped |
 | `ruff check`, `ruff format --check`, `mypy src` | Pass |
 | Real-data M11 four-model score at `c04a797` (37 s) | `hca` intercept 0.000; development count 418,731 matches the freeze. See below. |
-| Independent review | See PR |
+| Independent review (Opus, high effort) | One blocker: overstated claims and leftover-bias reordering. Fixed by demoting the view and escalating; wiring, leakage and parity confirmed. |
 
 ## Real-data check (four pinned models)
 
@@ -65,11 +65,16 @@ Choose between Option A and Option B for the unweighted snapshot-centering bias 
   | EI | −1.13 | +2.17 |
   | `hca` | +1.77 | +1.77 |
 
-  The calibrated arms move toward the league-level drift every arm shares, which `hca` shows. `var_mse` is unchanged by construction.
-- **EI.** EI's α over-corrects by about 0.4 relative to `hca`, so its calibrated MSE is 3.4 higher than its matched MSE. The intercept removes each arm's *development-era* centering offset, not its outer one.
-- **Gold playoffs.** The bias falls but does not vanish, for example DARKO −7.97 → −3.73. Playoff lineups are starter-heavy, and the regular-season α does not cover that.
+  The calibrated mean errors land on both sides of the drift every arm shares (`hca` +1.77). `var_mse` is unchanged by construction.
+- **Blocker from independent review.** Leftover bias reorders the models.
+  - Gold regular-season MSE order is EI < LEBRON < DARKO < OpenRAPM matched, but DARKO < OpenRAPM < LEBRON < EI calibrated.
+  - EI − DARKO is +6.33 [4.71, 7.91] calibrated, while on `var_mse` it is +2.26.
+  - In Silver the calibrated order comes entirely from leftover bias².
+  - **Cause:** α removes the development-era centering offset, and snapshot composition drifts after it.
+  - **Response:** `context_calibrated` was demoted to a secondary diagnostic, and `context_matched` stays primary. The primary-view choice for #348 is escalated to the maintainer on #348, because it is now outcome-informed.
+- **Gold playoffs.** The bias falls but does not vanish, for example DARKO −7.97 → −3.73.
 
 ## Next actions
 
 - #414 and #430: cut `bpm-freeze-v2` on the amended harness, then rescore v4 with the calibrated view.
-- #348: report `context_calibrated` as the primary possession view.
+- #348: the maintainer chooses the primary possession view. Options: keep matched with `var_mse` beside it, uncentered plus intercept, or co-primary.

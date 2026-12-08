@@ -166,8 +166,10 @@ def development_intercepts(
     """
     if not selected.size or np.any(rows.day[selected] >= DEV_END.toordinal()):
         raise ValueError("Development intercepts must use possessions before 2023-07-01")
-    if np.any(rows.playoff[selected]) or head.fit_through >= DEV_END:
+    if np.any(rows.playoff[selected]):
         raise ValueError("Development intercepts use regular-season possessions only")
+    if head.fit_through >= DEV_END:
+        raise ValueError("The context head must be fit before 2023-07-01")
     base = head.level + rows.context[selected] @ head.gamma
     out = {}
     for name, signal in signals.items():

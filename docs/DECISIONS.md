@@ -980,16 +980,23 @@ V2 remains the event source of record.
 - **Date:** 2026-12-08.
 - **Status:** Accepted. On 2026-12-08 the maintainer asked Claude to tackle #403. #403 asked for a choice between Option A and Option B before #348's freeze.
 - **Evidence class:** Original (protocol). The bias itself is Documented in #403 and in the #338 addendum.
-- **Context.** M11's matched views subtract each role's unweighted snapshot mean. Asymmetric replacement priors and carried inactive players make mean O − mean D strongly negative. That adds a constant +5·|mean O − mean D| to every prediction. In Gold regular-season scoring this bias² is 17.9 for PIPM and 28.6 for BPM 2.0, which is enough to invert rankings.
+- **Context.** M11's matched views subtract each role's unweighted snapshot mean. Asymmetric replacement priors and carried inactive players make mean O − mean D strongly negative. That adds the constant −5(mean O − mean D) to every prediction. In Gold regular-season scoring this bias² is 17.9 for PIPM and 28.6 for BPM 2.0, which is enough to invert rankings.
 - **Decision: Option A, additive.**
   - The frozen `context_matched` and `context_free` views are unchanged.
   - Every possession score adds `mean_error`, `bias_sq` and `var_mse`.
   - A new `context_calibrated` view adds a per-arm intercept, fit as the arm's mean residual on the shared context head's 2021–23 regular development possessions, before 2023-07-01 ([protocol amendment](research/m11-benchmark-protocol.md#amendment-level-bias-and-the-calibrated-view-403-2026-12-08)).
-  - #348 uses `context_calibrated` as its primary possession view.
-- **Why not Option B.** Replacing the centering in place would change completed, frozen results: #332 PIPM, #338 BPM, xPM and the #347 parity tables. Option A keeps them reproducible and still removes the level artifact where it matters. A minutes-weighted centering was rejected because a snapshot has no common, leakage-free exposure weight across all adapters.
+  - `context_matched` stays the registered primary view, including for #348. `context_calibrated` and `var_mse` are secondary diagnostics.
+- **Why not Option B.** Replacing the centering in place would change completed, frozen results: #332 PIPM, #338 BPM, xPM and the #347 parity tables. Option A keeps them reproducible. A minutes-weighted centering was rejected because a snapshot has no common, leakage-free exposure weight across all adapters.
 - **Consequences.**
   - `bil.evaluation.m11` and `m11_run` change. So `pipm-freeze-v1`, which hashes them, becomes historical, like `bpm-freeze-v1` and `xpm-freeze-v1`: it is reproducible at its freeze commit.
   - New freezes (`bpm-freeze-v2` and #348) bind the amended code.
   - The M9.6 and #347 parity checks are untouched: native and projected-game parity do not use the matched views.
-- **Unchanged:** ADR-0051 to ADR-0057, the frozen context head, and all completed validation results.
+- **Limitation found on real data (Experimental).**
+  - The development intercept does not remove level bias when the snapshot universe drifts between 2021–23 and the outer seasons.
+  - In the four-model harness check it reordered Gold regular-season MSE, with leftover bias² up to 4.7.
+  - Any change to #348's primary possession view is now outcome-informed, because Gold and Silver results were seen. That choice is left to the maintainer, with the options listed in the protocol amendment.
+- **Unchanged:**
+  - ADR-0051 to ADR-0057. ADR-0057's read-only rule for `bil.evaluation` applies to PULSE code, and this change is #403's authorized harness change.
+  - The frozen context head.
+  - All completed validation results.
 
