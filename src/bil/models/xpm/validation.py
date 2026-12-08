@@ -36,7 +36,7 @@ from typing import Any
 import numpy as np
 
 from bil.data.pilot_sources import sha256_file
-from bil.evaluation import m11_inputs, m11_ratings, m11_run
+from bil.evaluation import freeze, m11_inputs, m11_ratings, m11_run
 from bil.evaluation.m11 import (
     calibrate,
     daily_head,
@@ -54,10 +54,8 @@ from bil.evaluation.m11_inputs import (
     verify_cache,
 )
 from bil.evaluation.m11_ratings import DailyRatings, from_records
-from bil.models.bpm import validation as bpm_validation
 from bil.models.darko import validation as darko
 from bil.models.expected_impact_outer import ADDENDUM, parse_config
-from bil.models.pipm import validation as pipm_validation
 from bil.models.rapm.baseline import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, _peak_memory_mib
 from bil.models.rapm.multiseason import paired_delta, verdict, week_clusters
 from bil.models.refresh_cadence import _published_games
@@ -79,7 +77,10 @@ PRIMARY_COHORT = "outer_gold_2023_25"
 DRY_SEASON = 2021
 # xPM's -2 per 100 replacement level (X1) as the shared game views' value for unrated minutes.
 GAME_COLD = forecast.REPLACEMENT
-LEVEL_MODEL = pipm_validation.LEVEL_MODEL
+LEVEL_MODEL = freeze.LEVEL_MODEL
+# BPM validation's cold (unrated) O/D split for bpm_bpm2 and pipm_classic, copied rather than
+# imported so BPM code stays out of the frozen closure (#424); a test pins it to BPM's value.
+BPM_COLD = (-1.7, -0.3)
 # Native-view comparators from the M11 cache and frozen artifacts. DARKO and EI native heads
 # include a fitted context term, so their native possession MSE has no verdict.
 COMPARATORS = ("lebron", "lebron_native", "darko_dpm", "ei_daily", "openrapm")
@@ -87,7 +88,9 @@ BPM_COMPARATORS = ("bpm_bpm2", "pipm_classic")
 GAME_COMPARATORS = ("ei_daily", "darko_dpm", "lebron", "openrapm", *BPM_COMPARATORS)
 BASELINES = ("team_daily", "hca")
 IGNORED_IN_CHECK = ("harness_base_commit",)
-# The frozen code is the transitive closure of every `bil.*` module these roots import.
+# The frozen code is the transitive closure of every `bil.*` module these roots import. It must
+# not reach another model's package (`bil.models.bpm`, `bil.models.pipm`, ...), or edits there
+# break this freeze (#424).
 ROOTS = ("bil.models.xpm.validation", "bil.evaluation.m11_run")
 UPSTREAM = ("xpm-possessions-v2", "xpm-rapm-v2", "xpm-prior-v3", "xpm-rolling-v2")
 STACK = "xpm-stack-v2"
@@ -140,7 +143,7 @@ XPM_MODELS = tuple(model_id(a) for a in ARMS)
 
 
 def import_closure() -> list[str]:
-    return bpm_validation.import_closure(ROOTS)
+    return freeze.import_closure(ROOTS)
 
 
 def code_hashes() -> dict[str, str]:
@@ -492,13 +495,14 @@ def native_adapter(
     digest: str,
     rows: list[tuple[int, date, int, float, float]],
     levels: dict[tuple[int, date], float],
+    cold: tuple[float, float] = (0.0, 0.0),
 ) -> DailyRatings:
     days = {(s, d) for s, d, *_ in rows}
     missing = sorted(days - levels.keys())
     if missing and any(s >= 2023 for s, _ in missing):
         raise ValueError(f"No LEBRON level for {missing[:3]}")
     scored = {key for key in days if key in levels}
-    heads = {key: (levels[key], None, 0.0, 0.0) for key in scored}
+    heads = {key: (levels[key], None, *cold) for key in scored}
     records = [(s, d, p, o, dd, None) for s, d, p, o, dd in rows if (s, d) in scored]
     return from_records(model, digest, records, heads)
 
@@ -514,7 +518,7 @@ def opening_days(db: Any, build: Path) -> dict[int, date]:
 
 def check_opening_days(opening: dict[int, date], pipm_build: Path) -> None:
     expected = _json(pipm_build / "manifest.json")["opening_days"]
-    for season in pipm_validation.SEASONS:
+    for season in freeze.SEASONS:
         if opening[season] != date.fromisoformat(expected[str(season)]):
             raise ValueError(f"{season}: xPM opening day differs from the PIPM build's")
 
@@ -572,7 +576,7 @@ def bpm_exports(
                 f"FROM read_parquet('{path}')"
             ).fetchall()
             rows = [(int(s), d, int(p), float(o), float(dd)) for s, d, p, o, dd in raw]
-            adapters[name] = bpm_validation.native_adapter(name, digest, rows, levels)
+            adapters[name] = native_adapter(name, digest, rows, levels, BPM_COLD)
     return adapters, paths
 
 
@@ -842,8 +846,8 @@ def score(data: Path, cache: Path, baseline: Path, output: Path) -> None:
     digest = check_freeze(processed, cache)
     verify_cache(cache, required={"outer", "development", "lebron"})
     output.mkdir(parents=True, exist_ok=False)
-    dates = pipm_validation.needed_dates(cache)
-    levels = pipm_validation.level_heads(cache)
+    dates = freeze.needed_dates(cache)
+    levels = freeze.level_heads(cache)
     with duckdb.connect() as db:
         opening = opening_days(db, stack)
         check_opening_days(opening, processed / "pipm-rating-v2")
@@ -972,8 +976,8 @@ def dry(data: Path, cache: Path, output: Path) -> None:
     processed = data / "processed"
     stack = processed / STACK
     output.mkdir(parents=True, exist_ok=False)
-    dates = [(s, d) for s, d in pipm_validation.needed_dates(cache) if s == DRY_SEASON]
-    levels = pipm_validation.level_heads(cache)
+    dates = [(s, d) for s, d in freeze.needed_dates(cache) if s == DRY_SEASON]
+    levels = freeze.level_heads(cache)
     with duckdb.connect() as db:
         opening = opening_days(db, stack)
         check_opening_days(opening, processed / "pipm-rating-v2")
