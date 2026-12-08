@@ -379,3 +379,15 @@ Here m_i is the #39 projected minutes for the game, which play the role of X1's 
   - Only mechanisms with reproducible out-of-sample gains go forward to M11 final (#349) and M12.
 - **Outputs.** `docs/research/xpm-validation.md`, `xpm-validation-v1.json`, the M11 leaderboard artifacts, and a gaps report listing every Original and Inferred deviation from X1 and X2 (§5).
 - **Agreement diagnostic.** Only after the freeze (§6).
+
+### 7.1 Implementation decisions made at the #355 freeze (Original)
+
+Recorded before the freeze commit, with no 2023+ outcome inspected. They fill gaps in §7 and add no new arm.
+
+- **`gt-weight` and `foul-wide` are not run.** Both need fresh R and M60 fits substituted into `xpm`'s frozen stack, #353 built neither arm (about 25 minutes of ridge fits per arm on the full schedule, plus rolling M60 fits), and the #354 driver has no fixed-weight substitution mode. The freeze record lists them under `omitted_arms`. §5 closes the unknowns they probe by the primary definitions, so the omission leaves two registered sensitivities unreported.
+- **Shared game views and the −2 replacement.** The M11 canonical loader gives every non-LEBRON model a game value of 0 for unrated minutes. `bil.models.xpm.validation` wraps `m11_inputs.canonical_parquet` so `xpm*` snapshots carry `game_cold = -2` and leaves every other model untouched. The harness is not edited. The BPM and PIPM comparators keep 0, as in their own validations. The native possession view uses 0 for unrated players (§7).
+- **Native game heads.** One OLS margin head and Gaussian scale per scored layer, fit on the 2021–22 and 2022–23 regular-season games on the same layer computed with b̂: the overlap-load layer for every arm, `overlap-off` and `b2b-refit`/`b2b-off`; the overlap-cos layer for `overlap-cos`. The scored signal swaps in the arm's forecast-layer b (−1.70, b̂ or 0) and its γ or γ′. The raw input is the signal plus `home_edge_points`. The layers are rebuilt from the forecast table's columns and checked against its own signal columns.
+- **Comparators in the native game view** go through `game_raw` (projected view) and per-comparator daily heads on the same development games, exactly as `m11_run.run` builds them, so the paired differences use the shared game keys. The decision statistic is the paired margin-MSE difference with a game-clustered 2,000-resample interval, seed 2023. The week-clustered interval and the RMSE and log-loss deltas are reported too.
+- **`xpm` vs the structural comparators on possessions** use native heads for `lebron`, `lebron_native`, `openrapm`, `bpm_bpm2` and `pipm_classic` (no context term). `darko_dpm` and `ei_daily` native heads include a fitted context term, so only their shared-view pairs carry a verdict. `hca` and `team_daily` possession comparisons come from the shared views.
+- **Variants share `xpm`'s ratings.** `overlap-off`, `overlap-cos`, `b2b-refit` and `b2b-off` change only the forecast layer, so they have no separate possession result.
+- **Luck drift** is `mean(y_w − y_raw)` per 100 over regular-season rows of `xpm-possessions-v2`, by season, for 2023–24 to 2025–26, computed after the freeze.
