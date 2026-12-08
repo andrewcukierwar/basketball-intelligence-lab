@@ -96,7 +96,10 @@ class FilterResult:
     loglik: float  # prediction-error log-likelihood over observations with date in the window
     observations: int  # observations counted in loglik
     delta: FloatArray  # final (2, players): row 0 offense, row 1 defense
-    var: FloatArray  # final (2, players) marginal variances (NaN for never-seen players)
+    # Final (2, players) marginal variances (NaN for never-seen players). diag_filter reports
+    # each player's variance at his own last processed date; dense_filter and block_filter
+    # report it at the panel's last processed date (block: evicted players at eviction).
+    var: FloatArray
     max_cohort: int = 0
     evictions: int = 0
     extra: dict[str, float] = field(default_factory=dict)
@@ -104,7 +107,8 @@ class FilterResult:
 
 Snapshot = Callable[[int, int, FloatArray, FloatArray, NDArray[np.bool_]], None]
 """Called once per processed date with (date, season, delta (2, players), var (2, players),
-seen (players,)) holding the as-of state before any update on that date."""
+seen (players,)) holding the as-of state before any update on that date. ``seen`` includes
+players debuting on that date (delta 0, var s0), so it is not a "rated before d" mask."""
 
 
 def _window(date: IntArray, lo: int | None, hi: int | None) -> NDArray[np.bool_]:

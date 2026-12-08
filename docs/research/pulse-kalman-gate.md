@@ -27,10 +27,16 @@
 | Criterion | Result | Pass |
 | --- | --- | --- |
 | 1. Block with no evictions equals dense | max \|Δδ\| 1.8e-13, max \|ΔP\| 5.4e-13 | Yes |
-| 2. 250-day cohort correlation ≥ 0.98 × dense | 0.78631 / 0.78631 (40 evictions, maximum cohort 325) | Yes |
+| 2. 250-day cohort correlation ≥ 0.98 × dense | 0.78631 / 0.78631 (40 evictions, maximum cohort 325) | Yes, but **not informative** (see below) |
 | 3. Diagonal MLE recovery | σ_ε² and σ_0² within tolerance; **q_O and Q_off,O not covered** | **No** |
 | 4. Append invariance | 540 earlier dates identical | Yes |
 | 5. Block filter with θ̂ ≥ 0.98 × block with true θ | 0.7857 / 0.7863 = 0.999 | Yes |
+
+**Criterion 2 is vacuous in the specified world.** The independent review found this.
+- Returners miss exactly one season: at most 183 canonical game days, below the 250-day window. So no evicted player ever re-entered on seed 2023, and all 40 evictions were permanent retirees.
+- Evicting a player who never returns is exact marginalization, which is why the ratio is 1.0000000000000007.
+- Capped re-entry with zero cross-covariance, the one approximation in the block design, was therefore never exercised.
+- **Proposal (not adopted):** when the gate is rerun, use a world in which some returners are absent for more than 250 game days.
 
 **Criterion 3 in detail.** The unrestricted maximum is the best of three fits: from the spec start, from the truth, and a refit from the best. Each profile is the best of three starts.
 
@@ -51,8 +57,17 @@
 | Diagonal θ̂ | **−632,512.0** | −632,410.5 |
 
 - The exact likelihood prefers the truth by 4.3 units, while the diagonal likelihood prefers θ̂ by 15.1. So the failure is not optimizer imprecision or plain weak identification.
-- Dropping cross-covariances mis-states how much a player's deviation has already been learned. The diagonal likelihood then shifts offensive drift from the daily random walk (q_O → 0) into the offseason jump (Q_off,O × 3.2).
+- On seed 2023, the diagonal likelihood moved offensive drift from the daily random walk (q_O → 0) into the offseason jump (Q_off,O × 3.2). That is one seed's outcome, not a general mechanism.
+- **Multi-seed check (independent reviewer's scratch runs, seeds 7, 11, 13, 17 and 2023; not committed).**
+  - On all five seeds, the diagonal likelihood prefers θ̂ over the truth by 6.6 to 15.1, while the exact likelihood prefers the truth by 2.6 to 9.1. The disagreement is systematic.
+  - Criterion 3 fails on 3 of 5 seeds (2023; 11 on q_D, LR 4.37; 17 on q_O, LR 5.34) and passes on 7 and 13. A single-seed pass would have been luck.
+  - The direction of the bias is not systematic. Seed 7 drives Q_off toward 0, the other seeds inflate it, and the offense/defense asymmetry flips.
 - On this panel the ratings are nearly unaffected: criterion 5's ratio is 0.999. The failure concerns θ itself, which the spec treats as a reported parameter and which `drift-season` and the runtime guard depend on.
+
+## Other points for the remedy decision
+
+- **Optimizer tolerance.** The objective offset in `fit_theta` makes SciPy's ftol test act on f of order 10. The "1e-7 relative" tolerance then becomes about 1e-6 absolute, far stricter than a literal reading of §3.6 (about 0.06 log-likelihood units at 632k). This deviation should be recorded with the chosen remedy.
+- **No cap in the diagonal filter.** The diagonal filter has no eviction or cap, so returners' variance grows without limit, while the block filter caps re-entry at σ0². θ is therefore fitted under a no-cap model, and `kalman-diag` differs from `current_pulse` in the cap as well as the covariance. This is a spec ambiguity (§3.6 says it "isolates covariance alone").
 
 ## Options (for maintainer decision, not taken)
 

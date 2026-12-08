@@ -25,7 +25,7 @@ Build Current PULSE per spec §3.5–§3.7. The spec requires the §3.7 syntheti
 
 ## Key decisions and discoveries
 
-- **Gate results.** Criteria 1, 2, 4 and 5 pass. Criterion 3 fails: the diagonal MLE's 95% profile intervals exclude the true q_O (LR 7.6) and Q_off,O (LR 4.4).
+- **Gate results.** Criteria 1, 2, 4 and 5 pass. Criterion 2 is vacuous, because no evicted player re-enters in the specified world. Criterion 3 fails: the diagonal MLE's 95% profile intervals exclude the true q_O (LR 7.6) and Q_off,O (LR 4.4).
 - **Cause.** The exact filter's likelihood prefers the truth, while the diagonal filter's prefers θ̂. The failure is therefore bias from the diagonal approximation, not optimizer noise.
 - **Optimizer fixes.**
   - The first gate attempt showed a false pass, with negative profile LRs. L-BFGS-B was stopping after 5 iterations because the relative tolerance acted on the large constant part of the log-likelihood.
@@ -40,7 +40,7 @@ Build Current PULSE per spec §3.5–§3.7. The spec requires the §3.7 syntheti
 | `uv run pytest -q` | All passed at `92d59fb`, including 8 new tests |
 | `ruff check`, `ruff format --check`, `mypy src` | Pass |
 | Gate, seed 2023 | Criteria 1, 2, 4 and 5 pass; criterion 3 fails; 933 s |
-| Independent review | Pending (PR) |
+| Independent review (Opus, high effort) | No implementation bugs. One doc blocker, criterion 2 being vacuous, now fixed. The reviewer's 5-seed rerun confirms systematic diagonal bias; criterion 3 fails on 3 of 5 seeds. |
 
 ## Blockers and remaining risks
 
@@ -51,7 +51,7 @@ Build Current PULSE per spec §3.5–§3.7. The spec requires the §3.7 syntheti
   - μ_d and h;
   - the real-data θ fit;
   - the outputs.
-- Only one seed was run.
+- Only one seed was committed. The reviewer's five-seed scratch runs are summarized in the report.
 
 ## Next actions
 
