@@ -43,7 +43,9 @@ def test_attribution_recovers_one_adjusted_points_shift_from_bpm_and_obpm() -> N
     assert bpm["r2_uncentered"] == pytest.approx(1.0)
     assert bpm["share_resid_gt_0_3"] == 0.0
     ratio = bpm["slope_through_origin"] / obpm["slope_through_origin"]
-    assert ratio == pytest.approx(audit.ADJ_PTS["bpm"] / audit.ADJ_PTS["obpm"], rel=5e-3)  # slopes rounded to 4 dp
+    assert ratio == pytest.approx(
+        audit.ADJ_PTS["bpm"] / audit.ADJ_PTS["obpm"], rel=5e-3
+    )  # slopes rounded to 4 dp
 
 
 def test_stats_reports_aggregates_only() -> None:
