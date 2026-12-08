@@ -47,7 +47,7 @@ The constraints:
 
 | Check | Actual result |
 | --- | --- |
-| `pytest -q` (full) | 1,430 passed, 3 skipped |
+| `pytest -q` (full) | 1,432 passed, 3 skipped (after review fixes) |
 | `ruff check`, `ruff format --check`, `mypy src` | Pass |
 | v2 freeze code hashes at HEAD | No drift (21 files) |
 | Smoothing-only build against `--smoothed` and v3 | `classic` as-of equals `--smoothed` (max 0). `2026` off differs (0.51 against v3, 2.36 against smoothed). `2026` def equals smoothed |
