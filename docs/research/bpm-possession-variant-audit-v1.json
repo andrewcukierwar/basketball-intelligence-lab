@@ -52,7 +52,7 @@
  "b_fit": 1.0727218262631566,
  "build": {
   "contract": "bpm-possession-variant-issue-433-v1",
-  "git_commit": "de050f2336a797d9bbc1fd1ad3ca21ec6533295d"
+  "git_commit": "dd60871dec3ddc0436b587ef3d775953cd4929f3"
  },
  "clean_definition": "single_team, B-Ref MP >= 1000, |BIL MP - B-Ref MP| <= 1% + 5",
  "clock": "season",

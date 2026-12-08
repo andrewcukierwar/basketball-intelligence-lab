@@ -348,7 +348,7 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
 - **Team possessions:** Basketball-Reference's box estimate per game, averaged over both teams (Documented, B-Ref glossary): 0.5·Σ(FGA + 0.4·FTA − 1.07·ORB/(ORB + Opp DRB)·(FGA − FG) + TOV).
 - **Player possessions:** Poss × MP / (team MP/5).
 - **Unchanged:** B, L̄ and every constant.
-- **Storage:** the build is a private scratch build (`bpm-poss-variant-v1`, at `de050f2`), and its aggregates are in [bpm-possession-variant-audit-v1.json](bpm-possession-variant-audit-v1.json).
+- **Storage:** the build is a private scratch build (`bpm-poss-variant-v1`, at `dd60871`), and its aggregates are in [bpm-possession-variant-audit-v1.json](bpm-possession-variant-audit-v1.json).
 - **Policy:** this is a diagnostic only. The published values select nothing, and v4 and `bpm-freeze-v2` are untouched.
 - **Consistent regressor:** the audit's regressor x now uses the audited build's own possessions. Rerunning it on v4 reproduces the v4 JSON byte for byte.
 

@@ -10,7 +10,7 @@
 - `scripts/bpm_possession_variant.py` builds a private scratch rebuild of descriptive `bpm2`, using the frozen v4 SQL through `bil.models.bpm.rating` imports (the module is not edited).
   - The NBA `poss` columns are replaced by Basketball-Reference's per-game box estimate.
   - Player possessions are Poss × MP / (team MP/5).
-  - Build: `data/processed/bpm-poss-variant-v1`, at `de050f2`, 23 seasons in about 6 s. Every player row received an estimate.
+  - Build: `data/processed/bpm-poss-variant-v1`, at `dd60871`, 23 seasons in about 6 s. Every player row received an estimate.
 - `scripts/bpm_manual_audit.py`: the regressor x now uses the audited build's stint possessions. v4 output is byte-identical.
 - `tests/test_bpm_possession_variant.py`: the estimator SQL, checked against a hand computation; preseason rows are ignored.
 - `docs/research/bpm-possession-variant-audit-v1.json` (aggregates only) and the "Possession reconciliation (#433)" section in `bpm-validation.md`.
