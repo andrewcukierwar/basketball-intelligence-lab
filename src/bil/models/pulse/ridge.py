@@ -165,9 +165,15 @@ def solve(
     lam = np.r_[np.full(count, lam_o), np.full(count, lam_d)]
     c = np.block([[g.ff + np.diag(pen_f), g.fz], [g.fz.T, g.zz + np.diag(lam)]])
     rhs = np.r_[fy, zy]
-    factor = linalg.cho_factor(c, lower=True, check_finite=False)
-    sol = linalg.cho_solve(factor, rhs, check_finite=False)
-    logdet = 2.0 * float(np.sum(np.log(np.diag(factor[0]))))
+    # Direct LAPACK: scipy 1.18's cho_factor(lower=True) corrupted the heap on large matrices
+    # with the Accelerate backend (reproduced at n >= 6000; the crash surfaced later in GC).
+    factor, info = linalg.lapack.dpotrf(c, lower=1, clean=0, overwrite_a=1)
+    if info != 0:
+        raise np.linalg.LinAlgError(f"dpotrf failed (info={info})")
+    sol, info = linalg.lapack.dpotrs(factor, rhs, lower=1)
+    if info != 0:
+        raise np.linalg.LinAlgError(f"dpotrs failed (info={info})")
+    logdet = 2.0 * float(np.sum(np.log(np.diag(factor))))
     u = sol[nf:]
     b = p + u
     return Solution(b[:count], b[count:], sol[:nf], yy - float(sol @ rhs), logdet)
