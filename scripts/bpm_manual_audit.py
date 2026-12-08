@@ -48,6 +48,7 @@ BREF_TEAM_IDS = {
     "DET": 1610612765, "CHA": 1610612766, "CHO": 1610612766,
 }  # fmt: skip
 
+REGULAR = "substr(lpad(game_id::VARCHAR, 10, '0'), 1, 3) = '002'"  # as rating.BOX_SQL
 METRICS = ("bpm", "obpm", "dbpm", "vorp")
 CLEAN_MINUTES = 1000
 THRESHOLD = 0.3
@@ -65,11 +66,12 @@ def _box(db: duckdb.DuckDBPyConnection, raw: Path, years: list[int]) -> None:
         player, team = _box_paths(raw, y)
         db.execute(
             f"INSERT INTO box SELECT {y}, team_id, player_id, sum(fga + {w} * fta), "
-            f"sum(coalesce(poss, 0)) FROM read_parquet('{player}') GROUP BY ALL"
+            f"sum(coalesce(poss, 0)) FROM read_parquet('{player}') "
+            f"WHERE {REGULAR} AND coalesce(min, 0) > 0 GROUP BY ALL"
         )
         db.execute(
             f"INSERT INTO team SELECT {y}, team_id, count(DISTINCT game_id), "
-            f"sum(fga + {w} * fta) FROM read_parquet('{team}') GROUP BY ALL"
+            f"sum(fga + {w} * fta) FROM read_parquet('{team}') WHERE {REGULAR} GROUP BY ALL"
         )
     db.execute(
         "CREATE TABLE xs AS SELECT b.season, b.team, b.player, b.poss, t.games, "
@@ -115,6 +117,17 @@ def _load(csv: Path, build: Path, raw: Path) -> list[dict[str, Any]]:
       AND t.player = a.player_id AND t.team = tm.team
     ORDER BY a.season_year, a.player_id, a.row_type, a.team
     """
+    check = db.execute(f"""
+    WITH t AS (
+      SELECT t.season, t.player, sum((t.pre_bpm + 2.0) * t.share * x.games / 82.0) v
+      FROM read_parquet('{stint}') t JOIN xs x USING (season, team, player)
+      WHERE t.arm = 'bpm2' AND (t.season, t.player) IN (SELECT (season_year, player_id) FROM a)
+      GROUP BY ALL
+    )
+    SELECT coalesce(max(abs(t.v - s.bpm2_vorp)), 0) FROM t
+    JOIN read_parquet('{season}') s USING (season, player)""").fetchone()
+    if check is None or check[0] > 1e-6:
+        raise RuntimeError(f"stint VORP does not sum to season VORP: {check}")
     cur = db.execute(sql)
     cols = [d[0] for d in cur.description]
     return [dict(zip(cols, r, strict=True)) for r in cur.fetchall()]

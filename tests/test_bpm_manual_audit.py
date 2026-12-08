@@ -34,7 +34,7 @@ def _rows(delta_b: float) -> list[dict[str, float]]:
     return rows
 
 
-def test_attribution_recovers_one_baseline_shift_from_bpm_and_obpm() -> None:
+def test_attribution_recovers_one_adjusted_points_shift_from_bpm_and_obpm() -> None:
     rows = _rows(0.05)
     bpm = audit._attribution(rows, "bpm")
     obpm = audit._attribution(rows, "obpm")
@@ -42,9 +42,8 @@ def test_attribution_recovers_one_baseline_shift_from_bpm_and_obpm() -> None:
     assert obpm["implied_delta_b_bil_minus_bref"] == pytest.approx(0.05, abs=1e-4)
     assert bpm["r2_uncentered"] == pytest.approx(1.0)
     assert bpm["share_resid_gt_0_3"] == 0.0
-    # DBPM inherits the difference of the two coefficients.
-    dbpm = audit._attribution(rows, "dbpm")
-    assert dbpm["slope_through_origin"] == pytest.approx((0.860 - 0.605) * 0.05, abs=1e-4)
+    ratio = bpm["slope_through_origin"] / obpm["slope_through_origin"]
+    assert ratio == pytest.approx(audit.ADJ_PTS["bpm"] / audit.ADJ_PTS["obpm"], rel=5e-3)  # slopes rounded to 4 dp
 
 
 def test_stats_reports_aggregates_only() -> None:

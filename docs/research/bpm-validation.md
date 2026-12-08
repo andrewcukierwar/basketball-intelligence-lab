@@ -241,7 +241,7 @@ Reading:
 | Intervals on stability and next-season RAPM | Not produced by the harness. | **Missing.** Point estimates only. |
 | Week-clustered intervals on possession MSE | The harness gives week intervals for game metrics only. | **Missing.** Game-clustered only. |
 | Per-arm paired possession pairs against `lebron` in the shared views | Not in the harness. | **Missing.** |
-| Published BPM agreement | Clean full-season BPM MAE 0.37, corr 0.995 ([#339 audit](#published-bpm-agreement-audit-339)) | Run on v4 after the freeze. The 0.3 falsification fired and was diagnosed as Unknown 1 plus game-level summation. No formula defect was found and nothing was tuned. |
+| Published BPM agreement | Clean full-season BPM MAE 0.37, corr 0.995 ([#339 audit](#published-bpm-agreement-audit-339)) | Run on v4 after the freeze. The 0.3 falsification fired. Its usage-shaped component sits in the adjusted-points term, probably Unknown 1. The residual is unexplained (#433). No formula defect was found and nothing was tuned. |
 
 ## Post-review addendum: #403 unweighted snapshot centering decomposition
 
@@ -303,43 +303,44 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
 | Clean full-season | 164 | 0.37 / 1.26 / 0.995 | 0.25 / 0.92 / 0.998 | 0.15 / 0.72 / 0.988 | 0.21 / 0.78 / 0.997 |
 | Single team, under 1,000 minutes | 10 | 0.37 / 1.13 / 0.970 | 0.20 / 0.39 / 0.994 | 0.18 / 0.99 / 0.947 | 0.05 / 0.16 / 0.987 |
 | Multi-team totals | 12 | 0.41 / 0.98 / 0.989 | 0.20 / 0.66 / 0.998 | 0.26 / 0.51 / 0.922 | 0.18 / 0.42 / 0.990 |
-| Multi-team stints | 24 | 0.56 / 2.19 / 0.982 | 0.28 / 1.37 / 0.994 | 0.31 / 0.82 / 0.927 | 0.21 / 0.62 / 0.984 |
-| All rows | 210 | 0.40 / 2.19 / 0.994 | 0.24 / 1.37 / 0.997 | 0.18 / 0.99 / 0.982 | 0.20 / 0.78 / 0.997 |
+| Multi-team stints | 24 | 0.56 / 2.19 / 0.982 | 0.28 / 1.37 / 0.994 | 0.31 / 0.82 / 0.927 | 0.09 / 0.33 / 0.990 |
+| All rows | 210 | 0.40 / 2.19 / 0.994 | 0.24 / 1.37 / 0.997 | 0.18 / 0.99 / 0.982 | 0.19 / 0.78 / 0.997 |
 
 **Falsification fired.** In the clean stratum, 51% of BPM differences exceed 0.3, so #339 requires a diagnosis. The mean clean difference is small (+0.09 BPM), but its spread follows usage: high-volume scorers come out higher in BIL and low-usage players lower.
 
 ### Attribution
 
-**1. Baseline B (Unknown 1) explains most of the gap.**
-- **Why B is the candidate.** B is the only usage-scaled unknown in the formula. A difference ΔB moves raw BPM by 0.860·TSA100·ΔB and raw OBPM by 0.605·TSA100·ΔB. The team adjustment then removes the team's share-weighted mean.
-- **Test.** If B causes the gap, each difference should be k·x, where x is the player's TSA per 100 minus the team's TSA per 100 player-possessions. BPM and OBPM must imply the same ΔB, and DBPM must carry the difference of the two coefficients.
-- **Result.** On the 164 clean rows, all three checks hold.
+**1. Most of the gap is a usage-shaped difference in the adjusted-points term (Inferred: probably baseline B, Unknown 1).**
+- **The term.** The adjusted-points shift is TSA100·(B − team PPTSA) (spec §3.5). It enters raw BPM with coefficient 0.860 and raw OBPM with 0.605. After the team adjustment, a change in that term moves player i by k·x, where x is the player's TSA per 100 minus the team's TSA per 100 player-possessions.
+- **The test.** If the gap enters through this term, the BPM and OBPM slopes on x must stand in the ratio 0.860 : 0.605. The DBPM slope (0.0126) adds no independent evidence: BIL's DBPM is BPM − OBPM, so it follows by algebra.
 
-| | corr(diff, x) | slope k | implied ΔB (BIL − B-Ref) | uncentered R² | MAE before → after removing k·x | share > 0.3 after |
+| | corr(diff, x) | slope k | k / adj_pts coefficient (implied ΔB, BIL − B-Ref) | uncentered R² | MAE before → after removing k·x | share > 0.3 after |
 | --- | --- | --- | --- | --- | --- | --- |
-| BPM | 0.82 | 0.0427 | 0.0496 | 0.61 | 0.37 → 0.24 | 29% |
-| OBPM | 0.82 | 0.0299 | 0.0494 | 0.67 | 0.25 → 0.14 | 8% |
-| DBPM | 0.70 | 0.0127 (predicted 0.255 × 0.0495 = 0.0126) | — | 0.33 | 0.15 → 0.12 | 5% |
+| BPM | 0.83 | 0.0424 | 0.0493 | 0.61 | 0.37 → 0.24 | 29% |
+| OBPM | 0.82 | 0.0298 | 0.0492 | 0.67 | 0.25 → 0.14 | 7% |
 
-- BPM and OBPM imply the same ΔB to within 0.0002. The DBPM slope matches its prediction.
-- B-Ref's effective baseline is therefore about 0.05 points per adjusted shot attempt below BIL's `pts-fit` B (1.0727). The S8 worked example points the same way: S8 adjusts LeBron's 2016–17 points by −4.5 per 100, while BIL's shift is −2.42.
-- This is a registered unknown with a different value, not a formula defect. **The implied ΔB is not adopted.** Adopting it would calibrate B against published BPM, which spec §6 forbids. Any change to B needs a registered rationale that does not use these numbers.
+- **Result.** The two implied shifts agree to within 0.0001, so the usage-shaped gap enters through the adjusted-points term.
+- **Why B is the likely cause.** B is the registered unknown in that term, and the S8 worked example points the same way: S8 adjusts LeBron's 2016–17 points by −4.5 per 100, while BIL's shift is −2.42.
+- **What the test cannot separate.** Any other difference in that term that scales with relative TSA100 would pass it too. Examples are a league-relative baseline or a different team-PPTSA definition. This audit did not separate those.
+- **Not adopted.** The implied ΔB of about 0.05 points per adjusted shot attempt is not adopted. Adopting it would calibrate B against published BPM, which spec §6 forbids. Any change to B needs a registered rationale that does not use these numbers, and `bpm-freeze-v2` must not use it.
 
-**2. The residual matches documented input and aggregation differences (Inferred).**
-- **Size.** After removing k·x, the BPM residual has MAE 0.24 and mean −0.11, and 29% of rows exceed 0.3. It correlates with steals per 100 (−0.31) and weakly with turnovers (+0.19), and shows no position pattern.
-- **Candidate explanations (Inferred, not separated in this audit):**
-  - S8 says B-Ref's BPM since 1985 is "summed-up game level values", to handle strength of schedule better. Game-level BPM is out of scope in spec §1, so BIL computes season-level values.
-  - The team target T (Unknown 3: B-Ref's "adjusted" rating).
-  - Possession estimators: BIL uses NBA possessions, B-Ref uses box-derived estimates (spec §3.1).
-- **Possession reconciliation was not run.** Doing it would need an alternative-possession rebuild, which is a proposed follow-up.
-- **Multi-team stints show the largest gaps.** Their MAE is 0.56, with a maximum of 2.19 on a 479-minute stint. Short stints magnify differences in team context and in stint attribution (Unknown 10).
+**2. The residual is unexplained.**
+- **Size.** After removing k·x, the clean BPM residual has MAE 0.24 and mean −0.11, and 29% of rows still exceed 0.3.
+- **Ad hoc checks, not in the JSON:** the residual leans negative for high-steal players and shows no position-band pattern.
+- **Candidate causes (Inferred, untested):**
+  - S8's game-level summation: B-Ref's BPM since 1985 is "summed-up game level values". That is out of scope in spec §1, and BIL computes season-level values.
+  - The team target T (Unknown 3).
+  - The possession estimator (NBA `poss` vs B-Ref's box estimate, spec §3.1).
+- **Possession reconciliation was not run.** The issue's falsification precondition was therefore not met. The reconciliation is filed as #433.
+- **Rounding** to 0.1 adds only about 0.025 to MAE.
+- **Multi-team stints** show the largest BPM gaps: MAE 0.56. Short stints magnify differences in team context and in stint attribution (Unknown 10).
 
-**3. No formula bug was found.** Every pattern above traces to a registered unknown (1, 3 or 10) or to a documented scope difference. There is no evidence of the following:
-- an arithmetic error;
-- a sign error;
-- a wrong coefficient. The OBPM position-5 AST (Unknown 2) is checked by the mean OBPM residual for position ≥ 3.5, which is −0.05.
+**3. No formula defect was found.** The usage-shaped component sits in a registered-unknown term. Nothing here points to an arithmetic error, a sign error or a wrong coefficient. The OBPM AST coefficient at position 5 (Unknown 2) has a weak check: the mean OBPM residual for position ≥ 3.5 is −0.05, which does not contradict the constant reading.
 
-So #339 closes with no change to the rating code.
+**Limits:**
+- The sample is 17 players' careers, so rows are clustered and correlations and R² overstate the effective sample size.
+- The residual remains open in #433.
+- #339 closes on the agreement report and on the attribution of the main component.
 
 ## Reproduce
 
