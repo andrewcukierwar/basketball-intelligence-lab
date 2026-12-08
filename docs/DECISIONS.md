@@ -939,3 +939,34 @@ V2 remains the event source of record.
   - **Frozen code is read-only.** xPM code lives in `src/bil/models/xpm/`. It may import `bil.models.lebron`, `bil.models.pipm`, `bil.models.bpm` and `bil.models.darko` helpers and read their artifacts, but must not edit those packages, because their freeze records hash them. It also leaves `bil.features.box` (`box-v1`) and the #223 RAPM modules unchanged and adds its seven extra box rates in its own package.
 - **Unchanged:** ADR-0001, ADR-0051, ADR-0052, ADR-0053, ADR-0054, ADR-0055, the project plan's rules 1–8 (now applied to xPM outputs as well), zero temporal leakage, and all frozen baselines.
 - **Links:** [#350](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/350), [#351](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/351), [#352](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/352), [#353](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/353), [#354](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/354), [#355](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/355), [specification](research/xpm-methodology.md), ADR-0051, ADR-0054, ADR-0055
+
+## ADR-0057 — PULSE architectural reference and use of published PULSE values
+
+- **Date:** 2026-12-08.
+- **Status:** Accepted. On 2026-12-06 the maintainer asked Claude to work through M11b (#357) autonomously after M11a. Decisions follow the [PULSE specification](research/pulse-methodology.md).
+- **Evidence class:** Original (policy). Methodology claims carry their own labels in the specification.
+- **Decisions:**
+  - **Architectural replication, not constant recovery.** `season_pulse` and `current_pulse` implement CourtSignal's published mechanisms on BIL's canonical possessions, box logs and shot detail:
+    - the regular-season stint design;
+    - the walk-forward, player-grouped cross-fitted four-model prior (Ridge 0.4, LightGBM 0.2, XGBoost 0.2, CatBoost 0.2);
+    - the REML prior-informed stint ridge;
+    - the rolling three-season prior;
+    - the stint-level Kalman filter with MLE drift.
+
+    Every undisclosed form gets one Original or Inferred rule and at most one preregistered alternative. No form is searched on 2023+ outcomes or against published PULSE values (specification §5).
+  - **Source precedence.** The current research write-up (`/data/research-page.md`, SHA-256 `35c8c154…`) governs. The catalog's older `methods` block (SHA-256 `7184e5a3…`) is used only for the input list and for the 3,000/4,500/300 penalties, which BIL uses as plain-RAPM penalties (Inferred).
+  - **Zero PULSE labels.** No published PULSE rating, projection, leaderboard, findings or benchmark file, and none of the write-up's result tables (including its REML penalty ranges), enters training, selection, tuning, calibration, centering, feature choice or arm choice. The stated rules and constants are method inputs and may be used directly: stack weights, the two-season half-life, five groups, the 3,000/4,500/300 penalties (as plain-RAPM penalties, Inferred), the three-season window, and the earlier-seasons-only and MLE rules.
+  - **Data period.** Every parameter BIL fits uses only data before 2023-07-01. Evaluation seasons use the 2023 parent, the 2020-23 REML penalties and the frozen Kalman θ. Rolling-prior and Kalman *state* updates on 2023+ games before each date are filtering, not fitting. The frozen 2023 parent departs from CourtSignal's season-by-season refit (Original).
+  - **Kalman covariance.** Dense full-history covariance (about 4,518 states) fits in memory (163 MB) and one filtering pass would take 1 to 1.7 hours, but an MLE over it would take hundreds of hours.
+    - The pinned design fits θ by MLE with the diagonal filter (`theta_source = "diag-mle"`, Original).
+    - Ratings come from an active-cohort block-covariance filter: a cohort of 250 canonical game days, with eviction and capped re-entry.
+    - `kalman-diag` (same θ) isolates covariance.
+    - A runtime guard is preregistered, and a synthetic-recovery test must pass before any full-history fit (specification §3.7).
+  - **Optional dependencies fail closed.** A `pulse` extra pins `lightgbm==4.7.0`, `xgboost==3.4.1` and `catboost==1.2.10`. The primary builds refuse to run without all three; there is no silent reweighting.
+  - **Source access and diagnostic.** The lead read the research Markdown, the catalog, robots.txt and the sitemap once each on 2026-12-08. `courtsignal.net/robots.txt` is `User-agent: *` / `Allow: /`, and no terms-of-use page exists (404). No rating or data file was downloaded.
+    - **Download timing.** Only after #361 commits its freeze record may an agent download published rating files from the origin site.
+    - **Departure from ADR-0054.** This departs from ADR-0054's archive-only route, as ADR-0056 did. Unlike ADR-0056, it rests on robots.txt alone, because CourtSignal does not state that its ratings are downloadable.
+    - **Capture limits.** One pass, at most 1 request per second, of named shards listed before the fetch (specification §6). They go privately under `data/raw/external/pulse/` with SHA-256 receipts. Only aggregate statistics with attribution are committed, use stays private and noncommercial, and agreement is not evidence of accuracy (project plan rule 5).
+  - **Frozen code is read-only.** PULSE code lives in `src/bil/models/pulse/`. It may import other models' helpers and read their artifacts, but it must not edit packages hashed by existing freeze records: `bil.evaluation`, `lebron`, `pipm`, `bpm`, `darko`, `rapm`, `xpm` and `bil.features.box`.
+- **Unchanged:** ADR-0001 and ADR-0051 to ADR-0056 (the post-freeze diagnostic departs from ADR-0054's archive-only route, as stated above), the project plan's rules 1 to 8 (now applied to PULSE outputs as well), zero temporal leakage, and all frozen baselines.
+- **Links:** [#357](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/357), [#358](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/358), [#359](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/359), [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), [#361](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/361), [specification](research/pulse-methodology.md), ADR-0054, ADR-0056
