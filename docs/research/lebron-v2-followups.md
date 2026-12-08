@@ -1,6 +1,6 @@
 # LEBRON v2 follow-ups: the `2026` early-season level and a smoothing-only box prior (#395)
 
-**Status:** Experimental. Development data only (nothing on or after 2023-07-01 is read). v2 ([`lebron-freeze-v2.json`](lebron-freeze-v2.json)) stays the reference unless a candidate passes its rule below. Promotion requires a new versioned freeze, which this issue does not build.
+**Status:** Experimental. Development data only. Every season's rows are loaded, but no cutoff, scored possession or level uses anything on or after 2023-07-01 (`rapm.cutoffs`, `rapm.holdouts` and `rapm.decay` stop at `DEV_END`; a test checks that later rows change nothing). v2 ([`lebron-freeze-v2.json`](lebron-freeze-v2.json)) stays the reference unless a candidate passes its rule below. Promotion requires a new versioned freeze, which this issue does not build.
 
 ## Preregistration
 
@@ -9,7 +9,7 @@ This section was committed before either check ran.
 Both checks reuse v2's development-fold harness (`rapm.forecast`):
 - cutoffs on days 0, 1, 3, 7 and 14 of each season, then every 14 days
 - every regular-season development possession scored once
-- selection seasons from #381; 2020–23 (2020–21 to 2022–23) as the held-out test seasons
+- selection seasons from #381; 2020–22 as the held-out test seasons
 - possession MSE with game-clustered 95% intervals (`rapm.compare`)
 
 No LEBRON value or EPM output is read or fit.
@@ -52,6 +52,8 @@ The check also reports v2 − v1 again, as a reproduction of #392's gate cells, 
 
 ## Results
 
+In the results, "2020–23" means the test seasons 2020–21 to 2022–23 (`rapm.TEST` = 2020, 2021, 2022), the same seasons as the preregistration's "2020–22".
+
 Both checks ran at code commit `d4c451d` (the preregistration commit), from a clean `src/` tree. Each JSON records the commit, the code hashes and every input digest. Intervals are game-clustered 95%; negative is better.
 
 ### 1. Level: `start:90:10000` passes the rule (Experimental)
@@ -60,7 +62,7 @@ Results: [`lebron-level-check-v1.json`](lebron-level-check-v1.json). Runtime: 16
 
 **Reproduction.** v2 − v1 reproduces #392's gate cells exactly: −1.4507, +2.0869, −2.2044 and +3.4968.
 
-**Selection.** `start:90:10000` was selected, with selection-season MSE 13,372.249 against `recent:90`'s 13,372.294. The overall surface is nearly flat: the top five candidates are within 0.07. So the choice turns mostly on days 0–14, where the candidates differ by up to 4.9 MSE.
+**Selection.** `start:90:10000` was selected, with selection-season MSE 13,372.249 against `recent:90`'s 13,372.294. The overall surface is nearly flat: the top five candidates are within 0.07. `start:90:10000`'s margin over `recent:90` comes from days 0–14 (13,222.84 against 13,223.85). It is not the best candidate on days 0–14 alone: `start:365:10000`, `start:365:30000`, `window` and `recent:365` are lower there. Overall selection, as preregistered, chose it.
 
 | `start:90:10000` minus | Development, all | Development, days 0–14 | Test 2020–23, all | Test, days 0–14 |
 | --- | --- | --- | --- | --- |
@@ -74,13 +76,13 @@ Results: [`lebron-level-check-v1.json`](lebron-level-check-v1.json). Runtime: 16
 **Caveats.**
 - The selection margin is small, and the gain sits in the early season, which is about 9% of possessions.
 - The 2020–23 test seasons were held out from selection but are development data. #392's days 0–14 cells on them were seen before the candidates were set.
-- Gold and Silver (2023+) were not read.
+- Gold and Silver (2023+) were loaded with every season but not scored or used.
 
 ### 2. Smoothing-only box prior: not promoted (Experimental)
 
 Results: [`lebron-box-prior-v5-check.json`](lebron-box-prior-v5-check.json). Runtime: 426 s.
 
-The build is `lebron-box-prior-v5-smoothing-only`, manifest sha256 `adb92c49…f04e5`. Its `classic` as-of columns equal `--smoothed`'s exactly. Its `2026` offense differs from both v3 and `--smoothed` (maximum 0.51 and 2.36). Its `2026` defense equals `--smoothed`'s.
+The build is `lebron-box-prior-v5-smoothing-only`, manifest sha256 `adb92c49…f04e5`. It was built with `box_prior --smoothing-only` at commit `771fb66`. That flag was then removed from HEAD: `box_prior.py` is hashed by `bpm-freeze-v2.json`, and keeping the flag would make BPM v2's `check_freeze` refuse at HEAD. Rebuild at `771fb66`. Its descriptive output equals v3's byte for byte (sha256 `eda279…`), so the ridge is unchanged. The checks against `--smoothed` and v3 below were ad hoc DuckDB queries, recorded in the #395 handoff rather than by the check script. Its `classic` as-of columns equal `--smoothed`'s exactly. Its `2026` offense differs from both v3 and `--smoothed` (maximum 0.51 and 2.36). Its `2026` defense equals `--smoothed`'s.
 
 | Candidate minus v3 | Development, all | Development, days 0–14 | Test 2020–23 |
 | --- | --- | --- | --- |

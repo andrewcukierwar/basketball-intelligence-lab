@@ -245,4 +245,4 @@ uv run python -m bil.models.lebron.rapm --compare-prior data/processed/lebron-bo
 
 **Decision.** Not promoted. The candidate does not beat v3 for `2026` in any subset, and for `classic` it does not beat v3 on the held-out test seasons. v2 keeps `lebron-box-prior-v3`. The `classic` early-season gain comes from smoothing alone. It is a candidate for a later, separately validated change.
 
-**Smoothing alone (#395).** `--smoothing-only` keeps this early-season smoothing with the default ridge. It was not promoted: `classic` reproduces the cells above exactly, and `2026` is inconclusive everywhere. See [lebron-v2-followups.md](lebron-v2-followups.md).
+**Smoothing alone (#395).** `--smoothing-only` (built at commit `771fb66`, not kept at HEAD because `bpm-freeze-v2` hashes this module) keeps this early-season smoothing with the default ridge. It was not promoted: `classic` reproduces the cells above exactly, and `2026` is inconclusive everywhere. See [lebron-v2-followups.md](lebron-v2-followups.md).

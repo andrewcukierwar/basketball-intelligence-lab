@@ -395,5 +395,3 @@ def test_smoothed_offense_ridge_keeps_points_and_attempts_but_drops_percentages(
     )
     with pytest.raises(ValueError, match="separate builds"):
         bp.run(Path("data"), Path("/nonexistent/out"), aligned=True, smoothed=True)
-    with pytest.raises(ValueError, match="separate builds"):
-        bp.run(Path("data"), Path("/nonexistent/out"), smoothed=True, smoothing_only=True)

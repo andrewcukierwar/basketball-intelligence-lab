@@ -82,3 +82,23 @@ def test_candidate_grid_contains_v2_and_is_preregistered() -> None:
     assert followups.REFERENCE in followups.CANDIDATES
     assert set(rapm.LEVELS) <= set(followups.CANDIDATES)
     assert len(followups.CANDIDATES) == len(set(followups.CANDIDATES)) == 4 + 3 + 6
+
+
+@pytest.mark.parametrize(("ci", "expected"), [((-2.0, -1.0), True), ((1.0, 2.0), False)])
+def test_promotion_follows_the_preregistered_rule(
+    monkeypatch: pytest.MonkeyPatch, ci: tuple[float, float], expected: bool
+) -> None:
+    monkeypatch.setattr(rapm, "SELECT", {"classic": (2020,), "2026": (2020,)})
+    monkeypatch.setattr(rapm, "TEST", (2021,))
+    monkeypatch.setattr(
+        rapm, "compare", lambda *a: {"delta": 0.0, "ci95_game": list(ci), "verdict": "x"}
+    )
+    rows = _two_seasons()
+    priors = _priors(rows, date(2022, 1, 1).toordinal(), season=2021, start=START)
+    out = followups.level_check(_keyed(rows), priors, 300.0, log=False)
+    # Better everywhere promotes a non-reference selection; worse everywhere never promotes.
+    assert out["promote"] is (expected and out["selected"] != followups.REFERENCE)
+    # The reference itself is never promoted, even when every interval is "better".
+    monkeypatch.setattr(followups, "REFERENCE", out["selected"])
+    again = followups.level_check(_keyed(rows), priors, 300.0, log=False)
+    assert again["selected"] == followups.REFERENCE and again["promote"] is False
