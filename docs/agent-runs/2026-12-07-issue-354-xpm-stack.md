@@ -13,7 +13,7 @@ Implement the future-margin-tuned stack (season-ahead and in-season, dated paren
 
 - New modules `src/bil/models/xpm/stack.py` (Gram-based NNLS, dated parents, stability, ridge selection), `forecast.py` (centering, snapshots, team sums, replacement, penalties, B2B arithmetic, γ fit), `stack_data.py` (games, #39 projections, cutoff tables, possession counts, snapshots), `stack_build.py` (designs, features, Grams, forecast rows, M11 rating writer), `stack_run.py` (driver and CLI).
 - Tests `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py` (29 tests, synthetic).
-- `docs/research/xpm-stack.md`, `docs/research/xpm-stack-v1.json` (parameters and aggregates), this handoff.
+- `docs/research/xpm-stack.md`, `docs/research/xpm-stack-v2.json` (parameters and aggregates), this handoff.
 - Private build `data/processed/xpm-stack-v2/` (158 MB, daily snapshots): eight rating files in the M11 canonical interchange, `team_game_forecasts.parquet`, `parameters.json`, `manifest.json`. A scratch canonical-Npos sensitivity build and a first scratch build were deleted.
 
 ## Key decisions and discoveries
@@ -48,10 +48,10 @@ For #355: the native head is fit on `signal_b2b_refit`, `signal` (−1.70) is fo
 - Independent review is outstanding (AGENTS.md requires it for material changes).
 - The ridge selection is at the grid edge and anchored to a parent that saw the fold test seasons; flagged, not tuned further.
 - `gt-weight` and `foul-wide` are not built (they need RAPM arms #353 did not produce).
-- No 2023+ outcome has been scored; the #355 freeze must hash this build's manifest and `docs/research/xpm-stack-v1.json`.
+- No 2023+ outcome has been scored; the #355 freeze must hash this build's manifest and `docs/research/xpm-stack-v2.json`.
 
 ## Next actions
 
 1. Independent review of the diff, then remediate.
-2. #355: freeze record (arm manifests, parameters from `xpm-stack-v1.json`), then evaluation through the M11 harness (`m11_run --adapter xpm`, replacement −2). Forecast signal plus `home_edge_points` feeds the native game view.
+2. #355: freeze record (arm manifests, parameters from `xpm-stack-v2.json`), then evaluation through the M11 harness (`m11_run --adapter xpm`, replacement −2). The native game head is fit on `signal_b2b_refit` (b̂) plus `home_edge_points`; `signal` (−1.70) is used only at scoring, and #355 must supply the −2 replacement because M11's canonical loader gives non-LEBRON models a cold value of 0.
 3. Optionally build `gt-weight` and `foul-wide` RAPM arms if #355 wants those sensitivities.
