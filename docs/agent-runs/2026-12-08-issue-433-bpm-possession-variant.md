@@ -17,12 +17,12 @@
 
 ## Findings
 
-- **Clean BPM agreement gets worse with B-Ref possessions:** MAE 0.37 → 0.45. B-Ref possessions are about 1.6% fewer (checked on 2016–17), so per-100 rates rise.
+- **Clean BPM agreement gets worse with B-Ref possessions:** MAE 0.37 → 0.45. In 2016–17, B-Ref team possessions are 0.6% fewer and player possessions 1.6% fewer, because the NBA player `poss` column overcounts by about 1.1% against 5 × team possessions. Player per-100 rates rise about 1.7%.
 - **The difference becomes almost entirely the adjusted-points term:**
   - R² rises from 0.61 to 0.84 (BPM) and from 0.67 to 0.90 (OBPM).
   - BPM and OBPM imply the same ΔB, 0.066 (the S8 LeBron cell implies 0.073).
   - The residual falls to MAE 0.17, with 15% of rows above 0.3.
-- **Conclusion:** after possession reconciliation, the falsification still fires, and the cause is Unknown 1 (B), not a formula defect. The ΔB is not adopted.
+- **Conclusion:** after possession reconciliation, the falsification still fires, and the pattern is consistent with Unknown 1 (B), and no formula defect was found. The ΔB is not adopted.
 - **Not run:** a game-level-summed variant, which is out of scope in spec §1 and needs an amendment first.
 
 ## Verification
@@ -32,4 +32,4 @@
 | `pytest -q` | 1425 passed, 4 skipped |
 | `ruff check`, `ruff format --check`, `mypy src` | Pass |
 | v4 audit re-run with the new regressor | Byte-identical to `bpm-manual-audit-v1.json` |
-| Independent review | See PR |
+| Independent review (Opus, high effort) | No blockers. All numbers reproduced byte-for-byte, the estimator was verified on all 23 seasons, and the freeze is unaffected. Its wording and robustness suggestions are applied. |

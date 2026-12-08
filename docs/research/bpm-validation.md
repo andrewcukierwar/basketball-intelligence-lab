@@ -241,7 +241,7 @@ Reading:
 | Intervals on stability and next-season RAPM | Not produced by the harness. | **Missing.** Point estimates only. |
 | Week-clustered intervals on possession MSE | The harness gives week intervals for game metrics only. | **Missing.** Game-clustered only. |
 | Per-arm paired possession pairs against `lebron` in the shared views | Not in the harness. | **Missing.** |
-| Published BPM agreement | Clean full-season BPM MAE 0.37, corr 0.995 ([#339 audit](#published-bpm-agreement-audit-339)) | Run on v4 after the freeze. The 0.3 falsification fired. Its usage-shaped component sits in the adjusted-points term, probably Unknown 1. With B-Ref box possessions (#433) the usage term explains R² 0.84, and the residual falls to MAE 0.17 (15% of rows > 0.3). No formula defect was found and nothing was tuned. |
+| Published BPM agreement | Clean full-season BPM MAE 0.37, corr 0.995 ([#339 audit](#published-bpm-agreement-audit-339)) | Run on v4 after the freeze. The 0.3 falsification fired. Its usage-shaped component sits in the adjusted-points term, probably Unknown 1. With B-Ref box possessions (#433), raw MAE worsens to 0.45, but the usage term explains R² 0.84 and the residual falls to MAE 0.17 (15% of rows > 0.3). No formula defect was found and nothing was tuned. |
 
 ## Post-review addendum: #403 unweighted snapshot centering decomposition
 
@@ -364,9 +364,9 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
 | OBPM residual after k·x: MAE / share > 0.3 | 0.14 / 7% | 0.09 / 2% |
 
 **Reading (Inferred).**
-- **Raw agreement gets worse.** Box estimates give about 1.6% fewer possessions (2016–17), which raises every per-100 rate. That widens the usage-shaped gap.
-- **The structure gets cleaner.** Once possessions match B-Ref's definition, the single adjusted-points term explains 84% of the BPM differences and 90% of the OBPM differences. BPM and OBPM imply the same ΔB, 0.066. The S8 LeBron cell implies 0.073, so the two are now closer.
-- **Conclusion.** After possession reconciliation, the falsification still fires on raw differences. Its cause is a different value of the unpublished baseline B (Unknown 1), not a formula defect. The implied ΔB is **not adopted**; adopting it would be calibration against published BPM (spec §6).
+- **Raw agreement gets worse.** In 2016–17, box-estimated team possessions are 0.6% fewer than NBA possessions, and player possessions are 1.6% fewer. The extra 1.1% comes from the NBA player `poss` column itself: in v4 it sums to about 1.06% more than 5 × team possessions in every season checked, a small discovery about the inputs. The variant forces exactly 5×. Player per-100 rates therefore rise about 1.7%, which widens the usage-shaped gap.
+- **The structure gets cleaner.** Once possessions match B-Ref's definition, the centered correlation of the differences with x rises from 0.83 to 0.92 (BPM) and from 0.82 to 0.94 (OBPM). The single adjusted-points term explains 84% and 90% of them (uncentered R², which also absorbs the +0.19 mean offset). BPM and OBPM imply the same ΔB, 0.066. The S8 LeBron cell implies 0.073, so the two are now closer.
+- **Conclusion.** After possession reconciliation, the falsification still fires on raw differences. The pattern is consistent with a different value of the unpublished baseline B (Unknown 1), and no formula defect was found. This rests on one through-origin regressor and 17 clustered careers. The implied ΔB is **not adopted**; adopting it would be calibration against published BPM (spec §6).
 - **What remains.** The residual is MAE 0.17, with 15% of rows above 0.3 and a mean of −0.08. Game-level summation and the team target T (Unknown 3) remain untested candidates.
 - **Not run:** a game-level-summed variant (S8 Coverage). It is out of scope in spec §1 and would need a spec amendment first.
 

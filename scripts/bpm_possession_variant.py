@@ -94,7 +94,10 @@ def build(data_root: Path, out: Path, seasons: list[int]) -> dict[str, object]:
         db.execute(
             f"CREATE OR REPLACE TEMP TABLE cutoffs AS SELECT DATE '{rating.DESCRIPTIVE}' AS cutoff"
         )
-        rating.run_clock(db, year, "season", b_fit, arms=BPM2)
+        info = rating.run_clock(db, year, "season", b_fit, arms=BPM2)
+        worst = max(info["invariant_violation"].values(), default=0.0)
+        if worst > rating.INVARIANT_TOL:
+            raise ValueError(f"{year}: team invariant violated by {worst}")
         rating.check_complete(db, "season", arms=BPM2)
         name, digest = rating._write(db, staging, year, "season")
         files[name] = digest
@@ -105,7 +108,11 @@ def build(data_root: Path, out: Path, seasons: list[int]) -> dict[str, object]:
     (staging / "work.duckdb").unlink()
     (staging / "duckdb-temp").rmdir()
     commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+        ["git", "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=Path(__file__).resolve().parent,
     ).stdout.strip()
     manifest = {
         "contract": "bpm-possession-variant-issue-433-v1",
