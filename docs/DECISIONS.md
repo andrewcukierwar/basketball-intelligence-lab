@@ -994,7 +994,8 @@ V2 remains the event source of record.
 - **Limitation found on real data (Experimental).**
   - The development intercept does not remove level bias when the snapshot universe drifts between 2021–23 and the outer seasons.
   - In the four-model harness check it reordered Gold regular-season MSE, with leftover bias² up to 4.7.
-  - Any change to #348's primary possession view is now outcome-informed, because Gold and Silver results were seen. That choice is left to the maintainer, with the options listed in the protocol amendment.
+  - Commit `ff83aae` reverted `c04a797`'s calibrated-primary rule after the Gold and Silver results were seen, on a structural review finding, and restored the original #346 primary. That reversion is outcome-informed.
+  - Any further change to #348's primary possession view is also outcome-informed, because Gold and Silver results were seen. That choice is left to the maintainer, with the options listed in the protocol amendment.
 - **Unchanged:**
   - ADR-0051 to ADR-0057. ADR-0057's read-only rule for `bil.evaluation` applies to PULSE code, and this change is #403's authorized harness change.
   - The frozen context head.

@@ -43,7 +43,7 @@ Choose between Option A and Option B for the unweighted snapshot-centering bias 
 
 ## Real-data check (four pinned models)
 
-- **Timing.** The calibrated view was coded and committed at `c04a797` *before* this run. The run is a harness check on previously inspected Gold data and development-exposed Silver data. No rule was changed after it.
+- **Timing.** The calibrated view was coded and committed at `c04a797` *before* this run. The run is a harness check on previously inspected Gold data and development-exposed Silver data. After the run and the review, `ff83aae` reverted the calibrated-primary rule to the original `context_matched` primary. That reversion is outcome-informed, and it is disclosed in the amendment and in ADR-0058.
 - **Development intercepts α:**
 
   | Arm | α |
@@ -76,5 +76,5 @@ Choose between Option A and Option B for the unweighted snapshot-centering bias 
 
 ## Next actions
 
-- #414 and #430: cut `bpm-freeze-v2` on the amended harness, then rescore v4 with the calibrated view.
+- #414 and #430: cut `bpm-freeze-v2` on the amended harness, then rescore v4 with `context_matched` as primary and `context_calibrated` reported as a diagnostic.
 - #348: the maintainer chooses the primary possession view. Options: keep matched with `var_mse` beside it, uncentered plus intercept, or co-primary.
