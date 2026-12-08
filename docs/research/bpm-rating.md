@@ -11,7 +11,7 @@
 > - 61.5 s, peak RSS 1.30 GB, invariant 5.3e-14.
 > - Summary: [bpm-rating-v4.json](bpm-rating-v4.json).
 >
-> **Scoring status.** The #338 validation scored v3 under `bpm-freeze-v1`, which is now historical and reproducible only at its freeze commit. v4 needs `bpm-freeze-v2` before any rescoring, sequenced after the #403 harness fix (#414). The rest of this page describes v3; items 2 and 4 below note the v4 changes.
+> **Scoring status.** The #338 validation scored v3 under `bpm-freeze-v1`, which is now historical and reproducible only at its freeze commit. v4 was rescored under `bpm-freeze-v2` after #403, with no verdict changed ([v2 rescore](bpm-validation.md#v2-rescore-on-bpm-rating-v4-414)). The rest of this page describes v3; items 2 and 4 below note the v4 changes.
 
 This implements [spec sections 3 and 4](bpm-methodology.md) and [ADR-0055](../DECISIONS.md#adr-0055--bpm-20-reference-and-use-of-published-bpm-values). The code is `bil.models.bpm.rating` (SQL pipeline, CLI, summary) and `bil.models.bpm.spec` (constants, arms, helpers). The machine-readable summary, with no player-level data, is [bpm-rating-v3.json](bpm-rating-v3.json). Nothing here is scored against any outcome: #338 does that after its freeze.
 

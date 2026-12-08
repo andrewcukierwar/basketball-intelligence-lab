@@ -38,7 +38,14 @@ def _run(tmp_path: Path, freeze_sha: str) -> tuple[Path, Path]:
     games = {"arms": {"bpm_bpm2": {"log_loss": 0.6}, "secret_model": {}}, "paired": paired}
     cohort = {
         "exposure": "previously_inspected",
-        "possessions": {"context_matched": scored, "context_free": scored},
+        "possessions": {
+            "context_matched": scored,
+            "context_free": scored,
+            "context_calibrated": {
+                **scored,
+                "decomposition": {"bpm_bpm2": {"bias_sq": 1.0}, "secret_model": {}},
+            },
+        },
         "games": {"projected": games, "actual": games},
     }
     rapm = {
@@ -69,6 +76,9 @@ def test_summarize_keeps_aggregates_and_key_models(tmp_path: Path) -> None:
     assert list(cohort["possessions"]["context_matched"]["paired"]) == ["bpm_bpm2_minus_hca"]
     assert "context_matched" in cohort["possessions"]
     assert "paired" not in cohort["possessions"]["context_free"]
+    calibrated = cohort["possessions"]["context_calibrated"]
+    assert calibrated["decomposition"] == {"bpm_bpm2": {"bias_sq": 1.0}}
+    assert "paired" not in calibrated
     assert "secret_model" not in cohort["games"]["actual"]["arms"]
     assert out["shared"]["next_season_rapm_pearson"] == {"2023": {"bpm_bpm2": 0.5}}
 

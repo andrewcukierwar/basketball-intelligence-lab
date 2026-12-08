@@ -1,6 +1,6 @@
 # BPM 2.0 chronological validation (#338)
 
-This is the preregistered validation of [spec §7](bpm-methodology.md#7-preregistered-evaluation-for-338), run on the M11 harness. The ratings are [bpm-rating-v3](bpm-rating.md). The freeze record is [bpm-freeze-v1.json](bpm-freeze-v1.json), merged at `ac28c26` (#409) before any 2023+ outcome was scored. The run used that commit's source tree and freeze hash `39c5aecc…e408`. The machine-readable results are in [bpm-validation-v1.json](bpm-validation-v1.json), built by `bil.models.bpm.report` from the private run outputs.
+This is the preregistered validation of [spec §7](bpm-methodology.md#7-preregistered-evaluation-for-338), run on the M11 harness. The ratings are [bpm-rating-v3](bpm-rating.md). The freeze record is [bpm-freeze-v1.json](bpm-freeze-v1.json), merged at `ac28c26` (#409) before any 2023+ outcome was scored. The run used that commit's source tree and freeze hash `39c5aecc…e408`. The machine-readable results are in [bpm-validation-v1.json](bpm-validation-v1.json), built by `bil.models.bpm.report` from the private run outputs. `bpm-rating-v4` was rescored under `bpm-freeze-v2`; see the [v2 rescore](#v2-rescore-on-bpm-rating-v4-414).
 
 **Evidence class.** Every result is **Experimental**:
 - Gold 2023–25 was previously inspected, and Silver 2025–26 is development-exposed (ADR-0051).
@@ -230,7 +230,7 @@ Reading:
 | Shared-view cold prior of 0 | Possible small bias in rookie-heavy games | Known deviation. |
 | Raw BPM has an intercept-free level near +9 | Drives the `T-off` result. | Inferred. Not scored with a re-centered `T-off`. |
 | Possession versus game-metric split in the shared views | `bpm2` loses on possessions and wins on margin and log loss | Measured (#403 addendum below): `bias²` from unweighted snapshot centering adds `28.59` (Gold reg), `14.14` (Silver reg), and `106.31` / `101.69` (Gold/Silver PO), explaining the `team_daily`/`hca` reversal and the `pos3` ranking inversion. Remaining `var_mse` gap to EI/DARKO (~6.5–8.8 Gold) is plausibly over-dispersion (`b = 0.722`, **Inferred**). Tracked in #403. |
-| Offensive-only `lbar`, omitted final regular-season day cutoff, and truncated S8 fetch | Biases league-mean `lbar` by −0.50 to −0.64; drops last regular-season game day from playoffs/next-season RAPM/stability; omits 120% team-rating multiplier and leaves `B` unresolved (2016–17 LeBron `+0.51` vs S8) | #414: `bpm-rating-v4` fixes `lbar` and the final-day cutoff. The full S8 text has no 120% multiplier in BPM 2.0, and B remains a registered unknown (see `bpm-methodology.md` §1). Rescoring needs `bpm-freeze-v2` after #403. The v1 code is reproducible at its freeze commit. |
+| Offensive-only `lbar`, omitted final regular-season day cutoff, and truncated S8 fetch | Biases league-mean `lbar` by −0.50 to −0.64; drops last regular-season game day from playoffs/next-season RAPM/stability; omits 120% team-rating multiplier and leaves `B` unresolved (2016–17 LeBron `+0.51` vs S8) | #414: `bpm-rating-v4` fixes `lbar` and the final-day cutoff. The full S8 text has no 120% multiplier in BPM 2.0, and B remains a registered unknown (see `bpm-methodology.md` §1). Rescored under `bpm-freeze-v2` ([v2 rescore](#v2-rescore-on-bpm-rating-v4-414)), with no verdict changed. The v1 code is reproducible at its freeze commit. |
 | Arm-versus-`lebron` native pairs | Only `bpm2` was paired with `lebron`. `t_pad` and others have lower point MSE in days 0–14. | **Not run.** No intervals. |
 | Game and possession cohorts differ in size | Game metrics use 2,455 (Gold) and 1,225 (Silver) games, possessions 2,423 and 1,221 | Harness definition. Not reconciled here. |
 | `context_free` possession and `actual_established` game views | Computed by the harness | **Not reported** here (in `benchmark.json`, partly in the JSON). |
@@ -342,6 +342,27 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
 - The residual remains open in #433.
 - #339 closes on the agreement report and on the attribution of the main component.
 
+## v2 rescore on `bpm-rating-v4` (#414)
+
+`bpm-rating-v4` fixes the one-sided L̄ and the missing post-season cutoff (#414). It was rescored under [bpm-freeze-v2.json](bpm-freeze-v2.json), committed at `eef948c` before scoring. The results are in [bpm-validation-v2.json](bpm-validation-v2.json). The harness includes the #403 decomposition and the secondary `context_calibrated` view (ADR-0058). `context_matched` stays primary.
+
+**Disclosure.** Every 2023–26 outcome scored here had already been seen under v1. The v4 changes came from structural review, not from outcomes. Nothing in the v4 build was changed after #339's published-BPM audit or #403's decomposition, so `bpm2` still has no fitted or tuned value. v2 is a robustness check of v1 on the corrected ratings, not fresh evidence (Experimental).
+
+**Erratum in the freeze record.** The `spec_amendment` field of `bpm-freeze-v2.json` repeats v1-era wording: "No outcome … was scored then or before this freeze". That is not true of v2. The record's `rescore_disclosure` field governs. The generator text lives inside the frozen closure, so it will be reworded at the next freeze.
+
+**Result: every v1 conclusion stands.**
+- Across both cohorts and all periods, no ablation or head-to-head verdict changed. The largest change in a paired delta is 0.019.
+- Native `bpm2` possession MSE moved by at most 0.02: Gold all-period 14,296.61 → 14,296.62.
+- Shared `context_matched` MSEs agree with v1 to within 0.01; the largest gap is 0.007, for `carry_none`. Centering removes v4's league-level L̄ shift.
+- Raw-BPM drift is identical to v1 (range 2.37), because the L̄ fix acts after raw BPM.
+- Gold `bpm2` − `lebron`: +3.81 [+0.72, +6.76], still worse.
+
+**Decomposition (#403; mean error = y − prediction):**
+- **Gold regular season.** `bpm2` has a larger centering offset than every non-BPM comparator: mean error −5.35 under `context_matched`, against −3.43 for DARKO and +1.77 for `hca`. Some BPM ablations are larger still: `t_off` −7.26, `carry_none` −5.72, `pts_*` −5.57.
+- **`context_calibrated` (secondary).** Gold `bpm2` MSE falls from 14,293.11 to 14,267.61, mean error +1.76. It still trails every non-BPM rating comparator: DARKO 14,256.41, OpenRAPM 14,260.40, LEBRON 14,261.68, EI 14,262.74 and `pipm_classic` 14,266.91. It is ahead of `team_daily` (14,277.64) and `hca`.
+- **Caveat on that view.** ADR-0058 records that this view leaves arm-specific leftover bias and can reorder arms. Treat calibrated rankings as indicative only.
+- **Gold playoffs.** The calibrated `bpm2` mean error is −3.21. Starter-heavy lineups keep part of the bias.
+
 ## Reproduce
 
 ```sh
@@ -349,7 +370,7 @@ uv run python scripts/bpm_manual_audit.py data/raw/external/bpm/manual-audit-sam
   data/processed/bpm-rating-v4 docs/research/bpm-manual-audit-v1.json   # #339, private table
 uv run python -m bil.models.bpm.validation score --output <dir>/native   # checks the freeze first
 uv run python -m bil.models.bpm.validation shared --exports <dir>/native --output <dir>/shared
-uv run python -m bil.models.bpm.report --run <dir> --output docs/research/bpm-validation-v1.json
+uv run python -m bil.models.bpm.report --run <dir> --output docs/research/bpm-validation-v2.json
 ```
 
-**Since #414,** HEAD carries `bpm-rating-v4` code, and `score` refuses to run against `bpm-freeze-v1`. To reproduce these v1 results, replay at the freeze commit `ac28c26` (clean worktree). A v4 rescore needs `bpm-freeze-v2`. The defaults read `data/processed/bpm-rating-v3` and the M11 rating cache named in the freeze record. The `data/processed/bpm-validation-v1` build is private. `bil.models.bpm.report` is outside the frozen code closure, and `bil.models.bpm.validation` does not import it.
+**At HEAD** the defaults read `data/processed/bpm-rating-v4` and `bpm-freeze-v2.json`, and the commands above reproduce the v2 rescore into `data/processed/bpm-validation-v2`. Report it with `--output docs/research/bpm-validation-v2.json`. The v1 results need a clean-tree replay at the v1 freeze commit `ac28c26`, which reads `bpm-rating-v3`. Both validation builds are private. `bil.models.bpm.report` is outside the frozen code closure, and `bil.models.bpm.validation` does not import it.

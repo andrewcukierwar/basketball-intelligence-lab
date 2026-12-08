@@ -49,9 +49,9 @@ from bil.models.pipm import validation as pipm_validation
 from bil.models.rapm.baseline import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, _peak_memory_mib
 from bil.models.rapm.multiseason import paired_delta, verdict
 
-VERSION = "bpm-freeze-v1"
+VERSION = "bpm-freeze-v2"
 ROOT = RESEARCH.parents[1]
-FREEZE = RESEARCH / "bpm-freeze-v1.json"
+FREEZE = RESEARCH / "bpm-freeze-v2.json"
 PRIMARY = ("bpm2",)
 ARMS = tuple(arm.name for arm in spec.ARMS)
 EARLY_DAYS = 14
@@ -160,7 +160,7 @@ def input_hashes(build: Path, pipm_build: Path, cache: Path) -> dict[str, str]:
         "bpm_rating_manifest": sha256_file(build / "manifest.json"),
         "bpm_rating_outputs_verified": str(_verify_outputs(build)),
         "bpm_methodology": sha256_file(RESEARCH / "bpm-methodology.md"),
-        "bpm_rating_summary": sha256_file(RESEARCH / "bpm-rating-v3.json"),
+        "bpm_rating_summary": sha256_file(RESEARCH / "bpm-rating-v4.json"),
         "pipm_rating_manifest": sha256_file(pipm_build / "manifest.json"),
         "pipm_rating_outputs_verified": str(pipm_validation._verify_outputs(pipm_build)),
         "pipm_freeze": sha256_file(RESEARCH / "pipm-freeze-v1.json"),
@@ -185,7 +185,15 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
             raise ValueError("The BPM build was made by different rating code than the tree")
     return {
         "version": VERSION,
-        "issue": 338,
+        "issue": 414,
+        "supersedes": "bpm-freeze-v1 (#338, merged at ac28c26), historical since bpm-rating-v4",
+        "rescore_disclosure": "v1 scored 2023-26 outcomes for every arm under bpm-rating-v3. "
+        "The v4 changes (two-sided L-bar, post-season cutoff, #414) were bug fixes from "
+        "structural review of the formula and the cutoffs, not from outcomes. After v1, the "
+        "#403 bias decomposition and the #339 published-BPM agreement audit were also seen; "
+        "neither changed a rating constant, arm or B. Every outcome scored under v2 has been "
+        "seen under v1, so v2 results are confirmatory only for the fixes' direction, not "
+        "fresh evidence",
         "specification": "docs/research/bpm-methodology.md §7 (carry amended in §3.8 on "
         "2026-12-06)",
         "spec_amendment": "§3.8 carry targets apply S8's small-sample rule to the prior season. "
@@ -194,11 +202,11 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
         "before this freeze, in any season",
         "rating_contract": rating.CONTRACT,
         "rating_build_git_commit": manifest["git_commit"],
-        "rating_build_commit_note": "4d73f2f exists only on the claude/issue-337-bpm-build "
-        "branch; its squash merge on main is d5e90dd (#408)",
-        "rating_build_squash_commit": "d5e90dd",
+        "rating_build_commit_note": "da8242d exists only on the claude/issue-414-bpm-rating-v4 "
+        "branch; its squash merge on main is 3b7e900 (#423)",
+        "rating_build_squash_commit": "3b7e900",
         "code_closure_roots": list(ROOTS),
-        "rating_build_directory": "data/processed/bpm-rating-v3",
+        "rating_build_directory": "data/processed/bpm-rating-v4",
         "rating_build_manifest_sha256": sha256_file(build / "manifest.json"),
         "pts_fit_b": manifest["b_fit"],
         "pts_fit_seasons": manifest["b_fit_seasons"],
@@ -243,7 +251,9 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
             "lebron and lebron_native pairs; darko_dpm and ei_daily native heads include "
             "context, so their native MSE has no verdict",
             "shared": "m11_run REFERENCES (ei_daily, darko_dpm, team_daily, hca) in the "
-            "context_matched and context_free possession views and the game views, with the "
+            "context_matched (primary) and context_free possession views, plus the #403 "
+            "secondary context_calibrated view and bias/variance decomposition (ADR-0058), "
+            "and the game views, with the "
             "matched #39 daily margin heads fit on 2021-23 development games, minutes and "
             "pace held fixed",
             "unavailable": "none known at the freeze. lebron-2026 is not in the M11 cache and "
@@ -269,7 +279,7 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
             "at least 500 MP in both, descriptive clock vs the final as-of cutoff; arms bpm2 "
             "and t_off",
             "drift": "minute-weighted league mean of raw BPM by season, reported from the "
-            "build summary (bpm-rating-v3.json), not rescored",
+            "build summary (bpm-rating-v4.json), not rescored",
         },
         "stability_arms": list(STABILITY_ARMS),
         "known_deviations": [
@@ -653,7 +663,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("freeze", "score", "shared", "dry"))
     parser.add_argument("--data", type=Path, default=Path("data"))
-    parser.add_argument("--build", type=Path, default=Path("data/processed/bpm-rating-v3"))
+    parser.add_argument("--build", type=Path, default=Path("data/processed/bpm-rating-v4"))
     parser.add_argument("--pipm-build", type=Path, default=Path("data/processed/pipm-rating-v2"))
     parser.add_argument(
         "--cache",
