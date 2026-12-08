@@ -115,6 +115,13 @@ C1: "a ridge regression (weight 0.4) and three gradient-boosted tree models, Lig
 - **Low exposure (Original).** Players rated with m < 250 regular-season minutes get a shrunken prior: (m/250) · stack(x) + (1 − m/250) · r_s, where r_s is the parent's rookie mean (§3.5). The weight is continuous and reaches 1 at 250 minutes.
 - **Reproducibility.** Library versions are pinned (§3.9) and recorded in the manifest. A rerun on the same inputs must reproduce the priors to within 1e-9 for the ridge and bit-identical output for the GBDTs with one thread.
 
+**Amended at #359 (Original, 2026-12-08, before any fit).** The changes below are implemented in `bil.models.pulse.features` and `prior`.
+- **Context features.** They use box-log co-appearance in every season: the minutes-weighted season rates of teammates and of opponents in the games played. They do not use on-court canonical rows, so canonical and box-only seasons share one definition.
+- **Usage.** It is measured per 100 possessions, not per 36 minutes.
+- **Shot-zone shares.** They come from the LEBRON roles build's descriptive table (`lebron-roles-v4-aligned`), which pools the regular season and playoffs.
+- **Sample weights.** They are rescaled to a mean of 1 before every model fit.
+- **First rated season.** Training rows start with the first pinned box season, 2003-04.
+
 ### 3.4 Prior-informed stint ridge (Season PULSE)
 
 C1: "For each season we fit one ridge regression to the stints. It pulls each player toward his prior instead of toward zero… We estimate it by restricted maximum likelihood (REML), separately for offense and defense. From 2006-07 on we use earlier seasons only… Seasons 1996-97 to 2005-06 … share one penalty per side … estimated on those seasons together." **Documented.**
@@ -260,6 +267,12 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 - **M11 model IDs:** `current_pulse`, `season_pulse_ahead`, and one ID per §7 arm, such as `current_pulse_kalman_diag`. They are scored with `m11_run score --adapter <id> <parquet> <config_hash>`, with no harness edit.
 
 ### 3.9 Optional dependencies
+
+**Amended at #359 (2026-12-08, before any fit).**
+- `xgboost==3.4.1` requires Python 3.12 or newer, so it carries the marker `python_version >= '3.12'`. On Python 3.11 the primary build therefore fails closed.
+- `scikit-learn==1.9.1`, the version `openrapm` already pins, is added because the LightGBM and XGBoost estimator wrappers need it.
+- On macOS, LightGBM and XGBoost need the OpenMP runtime (`brew install libomp`).
+- CI installs the `pulse` extra.
 
 - **Extra.** #359 adds a new `pulse` extra to `pyproject.toml`: `lightgbm==4.7.0` (already pinned in `openrapm`), `xgboost==3.4.1` and `catboost==1.2.10`. On 2026-12-08, `uv` resolved all three on the local Python 3.14 host. #359 must also confirm Linux wheels for CI's Python 3.12, and `uv.lock` must stay in sync.
 - **Fail closed.** The `season_pulse` and `current_pulse` builds **refuse to run** if any of the three is missing. There is no silent reweighting. Arms that need only the ridge (`prior-ridge`, `prior-zero`) run without them.
