@@ -1,6 +1,6 @@
 # BPM 2.0 chronological validation (#338)
 
-This is the preregistered validation of [spec §7](bpm-methodology.md#7-preregistered-evaluation-for-338), run on the M11 harness. The ratings are [bpm-rating-v3](bpm-rating.md). The freeze record is [bpm-freeze-v1.json](bpm-freeze-v1.json), merged at `ac28c26` (#409) before any 2023+ outcome was scored. The run used that commit's source tree and freeze hash `39c5aecc…e408`. The machine-readable results are in [bpm-validation-v1.json](bpm-validation-v1.json), built by `bil.models.bpm.report` from the private run outputs.
+This is the preregistered validation of [spec §7](bpm-methodology.md#7-preregistered-evaluation-for-338), run on the M11 harness. The ratings are [bpm-rating-v3](bpm-rating.md). The freeze record is [bpm-freeze-v1.json](bpm-freeze-v1.json), merged at `ac28c26` (#409) before any 2023+ outcome was scored. The run used that commit's source tree and freeze hash `39c5aecc…e408`. The machine-readable results are in [bpm-validation-v1.json](bpm-validation-v1.json), built by `bil.models.bpm.report` from the private run outputs. `bpm-rating-v4` was rescored under `bpm-freeze-v2`; see the [v2 rescore](#v2-rescore-on-bpm-rating-v4-414).
 
 **Evidence class.** Every result is **Experimental**:
 - Gold 2023–25 was previously inspected, and Silver 2025–26 is development-exposed (ADR-0051).
@@ -348,15 +348,18 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
 
 **Disclosure.** Every 2023–26 outcome scored here had already been seen under v1. The v4 changes came from structural review, not from outcomes. Nothing in the v4 build was changed after #339's published-BPM audit or #403's decomposition, so `bpm2` still has no fitted or tuned value. v2 is a robustness check of v1 on the corrected ratings, not fresh evidence (Experimental).
 
+**Erratum in the freeze record.** The `spec_amendment` field of `bpm-freeze-v2.json` repeats v1-era wording: "No outcome … was scored then or before this freeze". That is not true of v2. The record's `rescore_disclosure` field governs. The generator text lives inside the frozen closure, so it will be reworded at the next freeze.
+
 **Result: every v1 conclusion stands.**
 - Across both cohorts and all periods, no ablation or head-to-head verdict changed. The largest change in a paired delta is 0.019.
 - Native `bpm2` possession MSE moved by at most 0.02: Gold all-period 14,296.61 → 14,296.62.
-- Shared `context_matched` MSEs agree with v1 to the second decimal. Centering removes v4's league-level L̄ shift.
+- Shared `context_matched` MSEs agree with v1 to within 0.01; the largest gap is 0.007, for `carry_none`. Centering removes v4's league-level L̄ shift.
+- Raw-BPM drift is identical to v1 (range 2.37), because the L̄ fix acts after raw BPM.
 - Gold `bpm2` − `lebron`: +3.81 [+0.72, +6.76], still worse.
 
 **Decomposition (#403; mean error = y − prediction):**
-- **Gold regular season.** `bpm2` has the largest centering offset of the shared arms: mean error −5.35 under `context_matched`, against −3.43 for DARKO and +1.77 for `hca`.
-- **`context_calibrated` (secondary).** Gold `bpm2` MSE falls from 14,293.11 to 14,267.61, mean error +1.76. That ranks it behind DARKO (14,256.41) and ahead of `team_daily` (14,277.64).
+- **Gold regular season.** `bpm2` has a larger centering offset than every non-BPM comparator: mean error −5.35 under `context_matched`, against −3.43 for DARKO and +1.77 for `hca`. Some BPM ablations are larger still: `t_off` −7.26, `carry_none` −5.72, `pts_*` −5.57.
+- **`context_calibrated` (secondary).** Gold `bpm2` MSE falls from 14,293.11 to 14,267.61, mean error +1.76. It still trails every non-BPM rating comparator: DARKO 14,256.41, OpenRAPM 14,260.40, LEBRON 14,261.68, EI 14,262.74 and `pipm_classic` 14,266.91. It is ahead of `team_daily` (14,277.64) and `hca`.
 - **Caveat on that view.** ADR-0058 records that this view leaves arm-specific leftover bias and can reorder arms. Treat calibrated rankings as indicative only.
 - **Gold playoffs.** The calibrated `bpm2` mean error is −3.21. Starter-heavy lineups keep part of the bias.
 

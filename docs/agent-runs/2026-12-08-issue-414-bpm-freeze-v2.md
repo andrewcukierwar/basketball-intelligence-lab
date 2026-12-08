@@ -22,7 +22,7 @@
 ## Results
 
 - **No verdict changed.** Every ablation and head-to-head keeps its v1 verdict in both cohorts and all periods. The largest change in a paired delta is 0.019, and native `bpm2` MSE moved by at most 0.02.
-- **Shared `context_matched` MSE** equals v1 to the second decimal: centering absorbs the L̄ level shift.
+- **Shared `context_matched` MSE** is within 0.01 of v1: centering absorbs the L̄ level shift.
 - **#403 decomposition.** `bpm2` has the largest centering offset among the shared arms (Gold mean error −5.35). In the calibrated view, which is secondary and caveated, Gold MSE is 14,267.61.
 
 ## Verification
@@ -32,9 +32,11 @@
 | `pytest -q` at `eef948c` | 1423 passed, 4 skipped |
 | `ruff check`, `ruff format --check`, `mypy src` | Pass |
 | `check_freeze` (inside `score` and `shared`) | Passed against v4 and `bpm-freeze-v2` |
-| Independent review | See PR |
+| Independent review (Opus, high effort) | No blockers; `check_freeze` re-verified at head; all numbers checked |
 
 ## Notes
 
 - #431 item 1, the guard for an empty `tg` in `ASOF_CUTOFFS_SQL`, was deliberately *not* bundled. Editing `rating.py` would break v4's manifest code hash and this freeze. It stays a documented no-op until a future rating build.
-- Every 2023–26 outcome had been seen under v1, so v2 is a robustness check, not fresh evidence. This is disclosed in the freeze record.
+- Every 2023–26 outcome had been seen under v1, so v2 is a robustness check, not fresh evidence. This is disclosed in the freeze record's `rescore_disclosure`.
+- **Erratum:** the record's `spec_amendment` field repeats v1-era "no outcome scored" wording. It is generated inside the closure, so reword it at the next freeze.
+- **Review:** an independent Opus review (high effort) found no blockers. Its four wording fixes and the stale-note suggestions are applied.

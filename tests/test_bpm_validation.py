@@ -240,8 +240,8 @@ def _has_commit(commit: str) -> bool:
 def test_committed_freeze_record_matches_the_hashed_code() -> None:
     """v1 is historical since #414 (bpm-rating-v4): it must match the code at its freeze commit.
 
-    Scoring v1 again means a clean-tree replay at that commit; the live code at HEAD is v4 and
-    awaits its own freeze record (bpm-freeze-v2) before any rescoring.
+    Scoring v1 again means a clean-tree replay at that commit; the live code at HEAD is v4,
+    frozen by bpm-freeze-v2 (#414).
     """
     frozen = json.loads((v.RESEARCH / "bpm-freeze-v1.json").read_text())
     assert frozen["version"] == "bpm-freeze-v1"
@@ -255,6 +255,21 @@ def test_committed_freeze_record_matches_the_hashed_code() -> None:
     assert set(frozen["ablations"]) == set(v.ABLATIONS)
     # The live code has moved on, so check_freeze refuses v1 at HEAD.
     assert frozen["code_sha256"] != v.code_hashes()
+
+
+V2_FREEZE_COMMIT = "eef948c9dc1c73de5de9c8461ac64f0f469e4b20"  # #414
+
+
+@pytest.mark.skipif(
+    not _has_commit(V2_FREEZE_COMMIT), reason="needs a git checkout with the v2 freeze commit"
+)
+def test_v2_freeze_record_matches_the_code_at_its_freeze_commit() -> None:
+    frozen = json.loads(v.FREEZE.read_text())
+    assert frozen["version"] == v.VERSION == "bpm-freeze-v2"
+    assert frozen["rating_contract"] == "bpm-rating-issue-414-v4"
+    for path, digest in frozen["code_sha256"].items():
+        blob = subprocess.check_output(["git", "show", f"{V2_FREEZE_COMMIT}:{path}"], cwd=v.ROOT)
+        assert hashlib.sha256(blob).hexdigest() == digest, path
 
 
 def test_closure_follows_imports_transitively(
