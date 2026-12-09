@@ -1,0 +1,78 @@
+{
+  "ablation_pairs": [
+    [
+      "arc",
+      "arc_box_reg"
+    ],
+    [
+      "arc",
+      "arc_unit_scale"
+    ],
+    [
+      "loki",
+      "loki_diag"
+    ],
+    [
+      "loki",
+      "loki_no_aging"
+    ],
+    [
+      "loki",
+      "loki_no_context"
+    ],
+    [
+      "loki",
+      "arc"
+    ]
+  ],
+  "arms": [
+    "loki",
+    "loki_diag",
+    "loki_no_aging",
+    "loki_no_context",
+    "arc",
+    "arc_unit_scale",
+    "arc_box_reg"
+  ],
+  "code_sha256": {
+    "src/bil/models/arc_loki/__init__.py": "d6ec1a3550d0a54c74bab1704380f74d6b1eb6263bf6871bd3e157b7510780e9",
+    "src/bil/models/arc_loki/action_ev.py": "777dd8c49823e4418ee52cd838d7b2ceeae2f85d02df1ba944020a78987d41ad",
+    "src/bil/models/arc_loki/arc.py": "79347e053790bb9e38df5f259ce5c6b1102e5c52d0f9d3d84870bbcc1e72b37c",
+    "src/bil/models/arc_loki/loki.py": "98f82912008789a3deba772831086148134847667f4ca928475fabdec3e177da",
+    "src/bil/models/arc_loki/validation.py": "9dcc9f5ee1b76c23a4148bcf9b9a3365aa9b901ce1cbeccbdc452c0cef130dbd"
+  },
+  "contract": "arc-loki-validation-issue-367-v1",
+  "docs_sha256": {
+    "docs/research/arc-loki-methodology.md": "0d36562e0ca9cef1e4d45cf7529aaad9fe684be8ef320608dc2c43ad30bf3f18"
+  },
+  "frozen_parameters": {
+    "action_ev_frozen_parent_year": 2022,
+    "alpha_ast": 0.25,
+    "alpha_foul": 0.5,
+    "arc_frozen_s_d": 1.605803564431189,
+    "arc_frozen_s_o": 1.0119291581242953,
+    "arc_h_box_seasons": 3.0,
+    "arc_h_lineup_seasons": 1.5,
+    "arc_k_ebv": 1000.0,
+    "arc_lambda_d": 8000.0,
+    "arc_lambda_o": 2000.0,
+    "loki_cov_beats_diag_pre2023": true,
+    "loki_frozen_scales": {
+      "s_d": 1.1257579689715513,
+      "s_o": 0.7991556209067272
+    }
+  },
+  "git_head_at_freeze": "db6cd6d042926f8878b316ecd6e4be523c26e842",
+  "manifests_sha256": {
+    "data/processed/arc_loki/action_ev/manifest.json": "51bded8596e98ffd6474b1e7edf0438facd51db0925594380d081585faff6090",
+    "data/processed/arc_loki/arc/dev_selection.json": "93108c266859da3e8e85b741e3c1fde26c2812aab954776f6cc8b4b5d81b2726",
+    "data/processed/arc_loki/arc/manifest.json": "1d17db4b9cadb94f5c15b8a050e30a7bb07d8b66a564e12db3dcb33b8eea18c2",
+    "data/processed/arc_loki/loki/loki_fit.json": "4a10f6492eb0f261ec84ce6b78686594d4e0ef004a8cd0ad00465595de237b1b",
+    "data/processed/arc_loki/loki/manifest.json": "38670c3c859ccac815f014e9ac2f0d5f0cdbe7aed07701713ce76bd607032865"
+  },
+  "primary_arms": [
+    "loki",
+    "arc"
+  ],
+  "zero_label_attestation": "No published lumahoops.org ARC or LOKI rating outputs were read, downloaded, or used in any parameter fit, credit split, or model selection."
+}
