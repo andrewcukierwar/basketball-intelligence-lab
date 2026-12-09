@@ -430,6 +430,12 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "xpm and its b2b arms use X2's -1.70, a constant fit on 2016-26 that overlaps the "
             "evaluation seasons (overlapping-external-constant label)",
             "overlap-load fits gamma = 0 in every arm, so the primary equals overlap-off",
+            "the #425 rolling universe keeps players with box minutes in the 1,825 days before "
+            "the cutoff, so v2 snapshots carry about 46% more rows than v1 (mostly inactive "
+            "players). The stack centering is possession-weighted and the native views use only "
+            "on-court or projected players, so the decision metrics are unaffected; M11's shared "
+            "views subtract the unweighted snapshot mean (ADR-0058), so shared-view levels "
+            "shift with these rows and context_calibrated is the comparable shared view",
             "the shared game views report xpm arms with a -2 game replacement through a loader "
             "wrapper; the BPM and PIPM comparators keep the canonical default 0",
         ],
