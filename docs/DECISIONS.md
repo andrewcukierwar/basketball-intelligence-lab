@@ -1002,3 +1002,22 @@ V2 remains the event source of record.
   - The frozen context head.
   - All completed validation results.
 
+
+## ADR-0059 — LEBRON v2 stays the reference; no v3 for the #395 level
+
+- **Date:** 2026-12-08.
+- **Status:** Accepted. Decided by the maintainer after #395 (PR #439), following an outside review (Gemini) that they endorsed.
+- **Context.** #395's season-start blend for the `2026` level (`start:90:10000`) passed its preregistered development rule:
+  - days 0–14 against v2: −2.07 on development and −3.75 on test
+  - overall: −0.16 and −0.35
+
+  Adopting it would need a LEBRON v3: an as-of rebuild, a new freeze and evaluation, and a decision on which freeze M11 pins.
+- **Decision.** No LEBRON v3. `lebron-freeze-v2.json` stays the reference, including for M11 (#348). The level is only an additive possession intercept:
+  - It changes no player O, D or total rating, no stability or next-season result, and no published agreement.
+  - Its gain is small, early-season only (about 9% of possessions), and its candidate set was designed after #392's days 0–14 cells were seen.
+  - A v3 cycle would cost more than it returns while M11 is ready to run.
+- **Carried forward (Experimental, for M12 #48).** Early-season NBA scoring runs below every backward-looking league mean we tried: mean residual −0.2 to −2 per 100 in days 0–14. Excluding playoffs alone does not fix it. A season-start blend that hands over to the season's own possessions within about a week (k ≈ 10,000 possessions) does. An original model's possession level should account for this. See [lebron-v2-followups.md](research/lebron-v2-followups.md).
+- **Deferred with v3, not scheduled:**
+  - the explicit `lebron-box-prior-hard-v1` manifest pin in `validation.py` (v2 already enforces it through `inputs_sha256`)
+  - the `followups.py` docstring and `CODE` cleanups
+- **Unchanged:** ADR-0052, ADR-0053 and every frozen record.
