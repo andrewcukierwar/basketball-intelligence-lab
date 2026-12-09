@@ -43,7 +43,7 @@ Per [PROJECT_PLAN.md §8](../PROJECT_PLAN.md#r2--methodology-replication), every
 | Telescoping Markov possession-state accounting identity for exact team-level conservation | **Original** | BIL's exact closed-form accounting tree ensuring team-summed EBV reconciles to empirical ORtg/DRtg without double-counting |
 | Exact assist/shooter credit split ($\alpha_{\text{ast}} = 0.25$, ablation $\{0.0, 0.40\}$) | **Original** | L1/L4 note assisted makes split credit between shooter and passer; exact fraction is **Unknown** |
 | Defensive box-to-lineup residual allocation across 5 on-court defenders for D-Shot Value & team D-Possession Value | **Original** | LUMA's defensive box-prior formula is **Unknown** (and noted as under rebuild in ARC v4.0) |
-| Bounded 28-subskill LOKI catalog & Ledoit-Wolf empirical Bayes multivariate normal shrinkage | **Original** | L2 mentions ">100 skills" without disclosing the list or covariance estimator (**Unknown**) |
+| Bounded 24-subskill LOKI catalog & Ledoit-Wolf empirical Bayes multivariate normal shrinkage | **Original** | L2 mentions ">100 skills" without disclosing the list or covariance estimator (**Unknown**) |
 | Piecewise-linear delta-method aging curves & teammate-context linear adjustment | **Original** | Functional forms are **Unknown** in L2 |
 | Strict pre-`2023-07-01` frozen parent parameters for 2023–25 Gold and 2025–26 Silver | **Original** | BIL data-period and leakage policy (consistent with M11a/M11b) |
 
@@ -102,45 +102,51 @@ For any pricing parent $P$ (for descriptive ARC: the target season itself; for s
 Consider an accepted possession $p$ with actual points $Y_p$, offensive lineup $\mathcal{O}_p$ (5 players), and defensive lineup $\mathcal{D}_p$ (5 players). We decompose $Y_p - \mu$ into **exact additive offensive channels** and **exact additive defensive channels** such that summing across all players on the floor reconciles to team scoring margin per 100 possessions:
 
 #### Offensive Tree (`O-EBV`)
-Every offensive terminal/continuation event $e \in p$ is decomposed into four leaf channels:
+Let $V_{\text{start}}(p) = \mu_{\text{trans}}$ if possession $p$ immediately follows an opponent live-ball steal, and $V_{\text{start}}(p) = \mu$ otherwise. Every offensive terminal/continuation event $e \in p$ is decomposed into four leaf channels relative to the current possession state $V_{\text{before}}(e)$ (initialized at $V_{\text{start}}(p)$, reset to $V_{\text{oreb}}$ after each offensive rebound):
 
 1. **`o_shot_selection`** (Shot Value — Selection):
-   - On each FGA in zone $z$: $x\text{PTS}(z) - \mu$.
-   - On each free-throw trip (drawn foul): $x\text{PTS}_{\text{ft\_trip}}(k) - \mu$ (for non-and-1 trips) or $p_{\text{ft}} \cdot 1$ (for and-1 bonus FT).
-   - Credited to shooter (or split $(1 - \alpha_{\text{ast}})$ shooter / $\alpha_{\text{ast}}$ passer on assisted shots; primary $\alpha_{\text{ast}} = 0.25$, ablation $\alpha_{\text{ast}} \in \{0.0, 0.40\}$).
+   - On each FGA in zone $z$: $x\text{PTS}(z) - V_{\text{before}}(e)$.
+   - On each non-and-1 free-throw trip ($k$ shots): $x\text{PTS}_{\text{ft\_trip}}(k) - V_{\text{before}}(e)$. On an and-1 bonus FT: $+p_{\text{ft}}$ (expected bonus point).
+   - Credited to shooter (or split $(1 - \alpha_{\text{ast}})$ shooter / $\alpha_{\text{ast}}$ passer on assisted makes; primary $\alpha_{\text{ast}} = 0.25$, ablation $\alpha_{\text{ast}} \in \{0.0, 0.40\}$).
 2. **`o_shot_conversion`** (Shot Value — Conversion):
    - On a made FGA in zone $z$: $v(z) - x\text{PTS}(z)$, split $(1 - \alpha_{\text{ast}})$ shooter / $\alpha_{\text{ast}}$ passer if assisted (100% shooter if unassisted).
    - On a missed FGA in zone $z$: $V_{\text{miss}}(z) - x\text{PTS}(z) = -p_{\text{make}}(z)(v(z) - V_{\text{miss}}(z))$ to shooter.
-   - On each free-throw trip: $\text{FTM}_{\text{trip}} + \mathbb{I}[\text{last missed}] \cdot V_{\text{miss,ft}} - x\text{PTS}_{\text{ft\_trip}}(k)$ to FT shooter.
+   - On each free-throw trip: $\text{FTM}_{\text{trip}} + \mathbb{I}[\text{last missed}] \cdot V_{\text{miss,ft}} - x\text{PTS}_{\text{ft\_trip}}(k)$ (or $\text{FTM} - p_{\text{ft}}$ for an and-1 bonus FT) to FT shooter.
 3. **`o_poss_generation`** (Possession Value — Generation / Offensive Rebounds):
-   - On each missed FGA / final FT that yields an offensive rebound: $+(\mu_{\text{oreb\_actual}} - V_{\text{miss}}(z))$ where $\mu_{\text{oreb\_actual}} = V_{\text{oreb}}$; if the miss ends in a defensive rebound: $-V_{\text{miss}}(z)$ absorbed by the team rebound balance (allocated equally across the 4 non-shooting teammates + shooter, or directly so that team-summed O-Gen = $\sum \text{OReb} \cdot (V_{\text{oreb}} - V_{\text{miss}}) - \sum \text{DReb\_opp} \cdot V_{\text{miss}}$).
-   - Crucially, an offensive rebound resets the possession state to $V_{\text{oreb}}$, so the subsequent shot/turnover on the extended possession is priced relative to $V_{\text{oreb}}$ rather than $\mu$! Thus:
-     $$\text{selection} + \text{conversion} + \text{oreb\_step} = Y_p - \mu \quad \text{identically on every shot/rebound sequence!}$$
+   - On a missed FGA / final FT recovered by the offense (OReb): $+(V_{\text{oreb}} - V_{\text{miss}}(z))$ to the offensive rebounder (`slot=1`). The possession state resets to $V_{\text{before}} = V_{\text{oreb}}$.
+   - On a missed FGA / final FT recovered by the defense (DReb): $-V_{\text{miss}}(z)$ allocated equally ($-V_{\text{miss}}(z)/5$) across the 5 on-court offensive players as the missed-rebound opportunity balance.
+   - Check: on every shot-rebound sequence, `selection + conversion + oreb_step` telescopes identically to $Y_p - V_{\text{start}}(p)$!
 4. **`o_poss_retention`** (Possession Value — Retention / Ball Security):
-   - On a dead-ball turnover (no `slot=2` stealer): $-\mu$ (or $-V_{\text{oreb}}$ if after an OReb) to the turnover committer.
-   - On a live-ball turnover (`slot=2` stealer present): $-(\mu + \Delta_{\text{trans}})$ to the turnover committer.
-   - Plus a league-zero-sum **transition-start credit** $+\Delta_{\text{trans}}/5$ to the 5 offensive players on any possession that starts immediately after an opponent steal (so the offense is not penalized for starting at $\mu_{\text{trans}}$ rather than $\mu$, and the team sum over a game reconciles identically to actual points minus $\mu \times \text{poss}$!).
+   - On a dead-ball turnover (no `slot=2` stealer): $-V_{\text{before}}(e)$ to the turnover committer (`slot=1`).
+   - On a live-ball turnover (`slot=2` stealer present): $-(V_{\text{before}}(e) + \Delta_{\text{trans}})$ to the turnover committer (`slot=1`).
 
 #### Defensive Tree (`D-EBV`)
-Because box-score defensive events (steals, defensive rebounds, blocks, personal fouls) capture only part of defensive impact while opponent shot selection and opponent shot conversion occur against the 5-man defense, `D-EBV` uses the exact mirror of the offensive possession accounting:
+`D-EBV` is the exact sign-reversed mirror of every offensive event on possession $p$ so that on every possession $p$, $\sum_{i \in \mathcal{O}_p} \text{O-EBV}_{p,i} + \sum_{j \in \mathcal{D}_p} \text{D-EBV}_{p,j} = 0$ identically (with the sole cross-possession transfer $\pm \Delta_{\text{trans}}$ balancing between Team B's steal on possession $p$ and Team B's ensuing transition offense on possession $p+1$):
 
 1. **`d_poss_generation`** (Forced Turnovers):
-   - Live-ball steal: $+(\mu + \Delta_{\text{trans}})$ to the stealer (`slot=2`).
-   - Non-steal forced turnover (charge, 24-sec violation, bad pass out of bounds): $+\mu / 5$ to each of the 5 on-court defenders.
+   - Live-ball steal: $+(V_{\text{before}}(e) + \Delta_{\text{trans}})$ to the stealer (`slot=2`).
+   - Dead-ball / non-steal forced turnover: $+V_{\text{before}}(e) / 5$ to each of the 5 on-court defenders.
 2. **`d_poss_retention`** (Defensive Rebounds):
-   - Individual defensive rebound: $+(V_{\text{oreb}} - V_{\text{miss}})$ to the rebounder (`slot=1` on defense), offset by $-V_{\text{miss}}/5$ per on-court defender on allowed offensive rebounds (and team-rebound balance so that team-summed D-Reb value equals exact defensive-rebounding points saved relative to league expectation).
+   - Individual defensive rebound on a missed FGA / final FT: $+V_{\text{miss}}(z)$ to the defensive rebounder (`slot=1` on defense; exact mirror of offensive $-V_{\text{miss}}(z)$).
+   - Allowed offensive rebound: $-(V_{\text{oreb}} - V_{\text{miss}}(z)) / 5$ to each of the 5 on-court defenders (exact mirror of offensive $+(V_{\text{oreb}} - V_{\text{miss}}(z))$).
 3. **`d_shot_selection`** (Defensive Shot Selection):
-   - On every opponent FGA in zone $z$ or non-and-1 FT trip: $-(\text{selection value}) / 5$ to each of the 5 on-court defenders (with personal fouls on shooting fouls attributing a preregistered share $\alpha_{\text{foul}} = 0.50$ of the foul's FT-trip selection cost to the fouler `slot=1` and $0.50/5$ to the 5 defenders).
+   - On every opponent FGA in zone $z$: $-(x\text{PTS}(z) - V_{\text{before}}(e)) / 5$ to each of the 5 on-court defenders.
+   - On opponent FT trips: shooting fouler (`slot=1`) receives $-\alpha_{\text{foul}} \cdot \text{sel}_{\text{ft}}$ (primary $\alpha_{\text{foul}} = 0.50$) and the 5 on-court defenders split $-(1 - \alpha_{\text{foul}}) \cdot \text{sel}_{\text{ft}} / 5$ (exact mirror of offensive FT selection).
 4. **`d_shot_conversion`** (Defensive Shot Conversion):
-   - Blocked shot (`slot=3` present on a missed FGA): the blocker receives direct individual credit $+p_{\text{make}}(z)(v(z) - V_{\text{miss}}(z))$ (preventing an expected make), and the remaining opponent conversion residual on each shot is shared across the 5 on-court defenders (so that team-summed D-Conversion = $-\sum \text{opp\_shot\_conversion}$).
+   - On a blocked shot (`slot=3` present on a missed FGA): the blocker receives direct credit $+p_{\text{make}}(z)(v(z) - V_{\text{miss}}(z))$ (exact mirror of the shooter's miss conversion debit!).
+   - On all other opponent FGA / FT outcomes: $-\text{conversion} / 5$ to each of the 5 on-court defenders (exact mirror of offensive conversion).
 
 ### 3.4 Exact Conservation Identity (Falsification Gate for `#364`)
 
-On every team-season (and every game), summing all player offensive channel totals and dividing by team offensive possessions $\times 100$ MUST satisfy:
-$$\frac{100}{N_{\text{off}}} \sum_{i} \left(\text{O-ShotSel}_i + \text{O-ShotConv}_i + \text{O-PossGen}_i + \text{O-PossRet}_i\right) = \text{ORtg}_{\text{team}} - 100\mu$$
-and symmetrically on defense:
-$$\frac{100}{N_{\text{def}}} \sum_{i} \left(\text{D-ShotSel}_i + \text{D-ShotConv}_i + \text{D-PossGen}_i + \text{D-PossRet}_i\right) = 100\mu - \text{DRtg}_{\text{team}}$$
-up to period-end / scoreless-truncation edge cases (which we track explicitly in an `end_of_period` residual and verify total conservation tolerance `< 0.25 pts/100` across all 19 seasons, and `< 1e-9` exact additivity between parent and child nodes for every player).
+Because every event telescopes from $V_{\text{start}}(p)$ to $0$ (plus $\pm \Delta_{\text{trans}}$ on live-ball steals), summing all player offensive and defensive channel totals over any team's accepted non-period-end possessions satisfies two exact identities:
+
+1. **Per-side identity (with explicit transition-start transfer):**
+   $$\frac{100}{N_{\text{off}}} \sum_{i} \text{O-EBV}_i = (\text{ORtg}_{\text{team}} - 100\mu) - \frac{100 \Delta_{\text{trans}}}{N_{\text{off}}} \left(n_{\text{live\_tov,off}} + n_{\text{trans\_start,off}}\right)$$
+   $$\frac{100}{N_{\text{def}}} \sum_{i} \text{D-EBV}_i = (100\mu - \text{DRtg}_{\text{team}}) + \frac{100 \Delta_{\text{trans}}}{N_{\text{def}}} \left(n_{\text{steal,def}} + n_{\text{trans\_start,def}}\right)$$
+   Notice why: every live-ball steal by Team B transfers $+\Delta_{\text{trans}}$ from Team B's ensuing transition offense ($n_{\text{trans\_start,off}} = n_{\text{steal,def}}$) onto Team B's triggering steal on defense, and symmetrically transfers $-\Delta_{\text{trans}}$ from Team A's ensuing transition defense ($n_{\text{trans\_start,def}} = n_{\text{live\_tov,off}}$) onto Team A's turnover on offense!
+2. **Exact team-net conservation identity:** Because $n_{\text{steal,def}} = n_{\text{trans\_start,off}}$ and $n_{\text{live\_tov,off}} = n_{\text{trans\_start,def}}$ within every game (up to period-end steals with no ensuing possession), summing offensive and defensive EBV across a team's roster cancels the transition transfer identically and reconciles directly to empirical team Net Rating per 100 possessions:
+   $$\frac{100}{N_{\text{off}}} \sum_i \text{O-EBV}_i + \frac{100}{N_{\text{def}}} \sum_i \text{D-EBV}_i = \text{ORtg}_{\text{team}} - \text{DRtg}_{\text{team}} \quad (\text{tolerance } < 0.25\text{ pts/100 for period-end edge cases})$$
+   Every player's parent/child node sum (`O-Shot + O-Poss == O-EBV`, `D-Shot + D-Poss == D-EBV`) must hold to `< 1e-9`.
 
 ### 3.5 Player Per-100 Rate & Small-Sample Stabilization
 
@@ -168,14 +174,17 @@ Notice two critical properties:
    - $\text{ARC}_i = \text{O-ARC}_i + \text{D-ARC}_i$
    where $\delta_{O,i}, \delta_{D,i}$ are the `o_rapm_residual` and `d_rapm_residual` ("lineups") terms.
 
-### 4.2 Centering & Hyperparameter Selection
+### 4.2 Clocks, Centering, and Hyperparameter Selection
 
-- **Neutral-rotation centering (`0.0`):** After each solve, `o_arc` and `d_arc` are centered so the possession-weighted mean across active players is `0.0` (absorbing the shift into $\mu$). Cold-start / unseen players receive `cold = (cold_o, cold_d)` estimated as the pre-2023 mean of rookie/low-exposure players (matching M11 native view rules).
-- **Development selection (strictly `< 2023-07-01`):**
+- **Fit vs. Freeze separation across clocks (consistent with ADR-0060):**
+  - **Descriptive season ARC:** Fits $(\mu, \gamma, s_O, s_D, \delta_O, \delta_D)$ jointly on the target season's possessions (non-causal retrospective summary, stability diagnostics only).
+  - **Development ARC (`< 2023-07-01`):** Fits $(s_O, s_D)$ jointly inside the pre-2023 development solves and selects $(\lambda_O, \lambda_D, K_{\text{ebv}}, h_{\text{lineup}}, h_{\text{box}})$ on chronological 2021–22 and 2022–23 development folds by regular-season possession MSE. The final pre-`2023-07-01` parent freezes $(s_O^*, s_D^*, \lambda_O^*, \lambda_D^*, K_{\text{ebv}}^*, h_{\text{lineup}}^*, h_{\text{box}}^*)$.
+  - **Strict daily as-of evaluation ARC / LOKI (`2023–25` Gold, `2025–26` Silver):** Fixes $(s_O^*, s_D^*, \lambda_O^*, \lambda_D^*, K_{\text{ebv}}^*, h_{\text{lineup}}^*, h_{\text{box}}^*)$ from the frozen pre-`2023-07-01` parent (zero hyperparameter or prior-scale refitting on 2023+ data). Each daily snapshot at date $d$ solves strictly for $(\mu, \gamma, \delta_O, \delta_D)$ using possessions with `game_date < d`.
+- **Neutral-rotation centering (`0.0`) & exact player-tree additivity:** After each solve, let $\bar{o}$ and $\bar{d}$ be the possession-weighted means of raw `o_arc` and `d_arc` across active players. We subtract $\bar{o}$ from `o_rapm_residual` ($\delta_{O,i} \leftarrow \delta_{O,i} - \bar{o}$) and $\bar{d}$ from `d_rapm_residual` ($\delta_{D,i} \leftarrow \delta_{D,i} - \bar{d}$), absorbing $5(\bar{o} - \bar{d})$ into $\mu$. Because the centering shift enters `rapm_residual`, exact player-level tree additivity (`s_O * o_ebv + o_rapm_residual == o_arc`, `s_D * d_ebv + d_rapm_residual == d_arc`) holds to `< 1e-9` AND predictions are unchanged. Cold-start / unseen players receive `cold = (cold_o, cold_d)` estimated as the pre-2023 mean of rookie/low-exposure players.
+- **Development selection grid (strictly `< 2023-07-01`):**
   - Regularization grid: $\lambda_O, \lambda_D \in \{1000, 2000, 4000, 8000, 16000\}$ (side-specific).
   - Multi-season decay (for daily as-of ARC): lineup half-life $h_{\text{lineup}} \in \{1.5, 2.0, 3.0\}$ seasons, EBV box half-life $h_{\text{box}} \in \{3.0, 6.0\}$ seasons (mirroring L1's Live view).
-  - Selected on chronological 2021–22 and 2022–23 development folds by regular-season possession MSE.
-- **Matched box-regression comparator (`arc_box_reg`):** Identical RAPM rows, weights, controls, and $(\lambda_O, \lambda_D)$, replacing the bottom-up EBV prior with a Ridge-regressed box-score SPM prior fit to pre-cutoff RAPM targets using standard per-100 box features (`pts, fga, fg3a, fta, oreb, dreb, ast, tov, stl, blk, pf`).
+- **Matched box-regression comparator (`arc_box_reg`):** Identical RAPM rows, weights, controls, and $(\lambda_O, \lambda_D)$, replacing the bottom-up EBV prior with a Ridge-regressed box-score SPM prior whose linear weights are fit strictly on `< 2023-07-01` development RAPM targets and evaluated on strictly pre-cutoff (`game_date < d`) per-100 box features (`pts, fga, fg3a, fta, oreb, dreb, ast, tov, stl, blk, pf`).
 
 ---
 
@@ -192,13 +201,16 @@ To capture granular basketball skill covariance within BIL's 16-GB Apple Silicon
 | Playmaking & ball security (per 100 O-poss) | `ast_100`, `live_tov_100`, `dead_tov_100`, `oreb_100` (4) |
 | Defensive box & on-court channels (per 100 D-poss) | `stl_100`, `blk_100`, `dreb_100`, `pf_100`, `d_opp_rim_freq_100`, `d_opp_3p_freq_100`, `d_opp_efg_diff`, `d_team_tov_forced_100` (8) |
 
-All 24 subskills are directly priced by the `#364` action-EV tree into projected `O-EBV` and `D-EBV` without any opaque regression layer!
+All 24 subskills map deterministically into the 8 EBV leaves using the frozen pre-cutoff `#364` action-EV pricing parent $P$:
+- **Shot-zone selection & conversion:** For each zone $z \in \{\text{rim, paint, mid, c3, atb3}\}$, projected attempts `att_z` and make rate $\hat{p}_z$ price selection as $\text{att}_z \cdot (x\text{PTS}(z) - \mu)$ and conversion as $\text{att}_z \cdot (\hat{p}_z - p_{\text{make}}(z))(v(z) - V_{\text{miss}}(z))$. To conserve assist credit, projected shooter makes are scaled by $(1 - \alpha_{\text{ast}} \bar{r}_{\text{ast}}(z))$ where $\bar{r}_{\text{ast}}(z)$ is the frozen parent's league-average assisted share in zone $z$, and projected `ast_100` receives $\alpha_{\text{ast}} \cdot \bar{v}_{\text{ast}}$ (the frozen parent's league-average assisted-make selection + conversion credit).
+- **Free-throw trips:** Using the frozen parent's league-average trip length $\bar{k}_{\text{ft}}$ and and-1 share $p_{\text{and1}}$, projected `ft_trips_100` and $\hat{p}_{\text{ft}}$ price FT selection as $\text{ft\_trips} \cdot (\bar{x}\text{PTS}_{\text{ft}} - (1 - p_{\text{and1}})\mu)$ and FT conversion as $\text{ft\_trips} \cdot (\hat{p}_{\text{ft}} - p_{\text{ft}})(\bar{k}_{\text{ft}} - (1 - p_{\text{and1}})p_{\text{oreb,ft}} V_{\text{oreb}})$.
+- **Possession channels & defense:** `oreb_100` prices at $(V_{\text{oreb}} - \bar{V}_{\text{miss}})$ (net of league-average team miss balance); `live_tov_100` at $-(\mu + \Delta_{\text{trans}})$; `dead_tov_100` at $-\mu$; `stl_100` at $+(\mu + \Delta_{\text{trans}})$; `d_team_tov_forced_100` at $+\mu/5$; `dreb_100` at $+\bar{V}_{\text{miss}}$; `blk_100` at $+\bar{p}_{\text{make}}(2 - \bar{V}_{\text{miss}})$; `pf_100` at $-\alpha_{\text{foul}} \bar{s}_{\text{ft}}$; and `d_opp_rim_freq_100`, `d_opp_3p_freq_100`, `d_opp_efg_diff` map directly via the frozen parent's zone-EV differentials into `d_shot_selection` and `d_shot_conversion`.
 
 ### 5.2 Time Decay, Aging Curves, and Team Context
 
 1. **Stat-specific exponential recency decay:** For each subskill $m \in \{1,\dots,M\}$, player $i$'s exponentially decayed effective sample size $n_{i,m}(d)$ and weighted mean $\bar{z}_{i,m}(d)$ over all games strictly before date $d$ use decay factor $\rho_m^{\Delta t}$ (in game-days / seasons), with $\rho_m$ selected per subskill on pre-2023 next-season prediction MSE.
 2. **Empirical aging curves:** Delta-method piecewise-linear aging curves $\Delta_m(\text{age})$ (knots at ages 21, 24, 27, 30, 33, 36) estimated strictly on pre-2023 consecutive player-seasons using `player-age-v2-2026-11-29/player_age.parquet`. Missing birthdates default to league-average age (26.0, zero aging shift).
-3. **Team-context adjustment:** Linear adjustment on teammate-average offensive usage/spacing (excluding player $i$) and team pace, fit strictly on pre-2023 data, adjusting observed rate subskills to a neutral-team context before projection.
+3. **Team-context adjustment:** Linear adjustment on strictly pre-cutoff (`game_date < d`) teammate-average offensive usage/spacing (excluding player $i$) and team pace, with linear coefficients fit strictly on `< 2023-07-01` data and frozen for evaluation, adjusting observed rate subskills to a neutral-team context before projection.
 
 ### 5.3 Regularized Covariant Cross-Skill Shrinkage
 
@@ -209,7 +221,7 @@ Let $\bar{\mathbf{z}}_i \in \mathbb{R}^M$ be player $i$'s time-decayed, context-
 - **Empirical Bayes Multivariate Normal posterior:**
   $$\hat{\boldsymbol{\theta}}_i = \left(\hat{\mathbf{\Sigma}}_0^{-1} + \mathbf{D}_i^{-1}\right)^{-1} \left(\hat{\mathbf{\Sigma}}_0^{-1} \boldsymbol{\mu}_{\text{age}, i} + \mathbf{D}_i^{-1} \bar{\mathbf{z}}_i\right)$$
   where $\boldsymbol{\mu}_{\text{age}, i}$ is the age-adjusted population prior (rookies/cold-start players have $\mathbf{D}_i^{-1} = \mathbf{0}$ and smoothly receive $\boldsymbol{\mu}_{\text{age}, i}$).
-- **Compute & memory bound:** $M = 24$, so $\hat{\mathbf{\Sigma}}_0$ is $24 \times 24$ (4.6 KB!). Inverting a $24 \times 24$ SPD matrix for 600 active players per snapshot takes `< 5 ms` per date and `< 50 MB` peak RAM—comfortably within BIL's 16-GB Apple Silicon budget.
+- **Compute & memory bound (estimated; to be benchmarked in `#366`):** $M = 24$, so $\hat{\mathbf{\Sigma}}_0$ is $24 \times 24$ (4.6 KB). Inverting a $24 \times 24$ SPD matrix for ~600 active players per snapshot is estimated at `< 5 ms` per date and `< 50 MB` peak RAM—comfortably within BIL's 16-GB Apple Silicon budget.
 - **Diagonal ablation arm (`loki_diag`):** Replaces $\hat{\mathbf{\Sigma}}_0$ with $\text{diag}(\hat{\mathbf{\Sigma}}_0)$ on the exact same 24 subskills, decay rates, aging curves, and RAPM solve.
 
 ### 5.4 Predictive EBV-RAPM Blend
@@ -234,7 +246,7 @@ Projected subskills $\hat{\boldsymbol{\theta}}_i(d)$ are mapped deterministicall
 ## 7. Preregistered M11 Validation & Ablation Contract (`#367`)
 
 1. **Freeze-first rule:** Before scoring any 2023–25 Gold or 2025–26 Silver possession, commit `docs/research/arc-loki-freeze-v1.json` containing SHA-256 hashes of all code under `src/bil/models/arc_loki/`, action-EV pricing parents, ARC/LOKI hyperparameters, and manifest digests.
-2. **Shared M11 harness (`#347`):** Evaluate strict daily as-of **LOKI** (`loki`) and **ARC** (`arc`) on `outer_gold_2023_25` (*previously inspected*) and `silver_2025_26` (*development-exposed*) across:
+2. **Shared M11 harness (`#347`):** Evaluate strict daily as-of **LOKI** (`loki`) and **ARC** (`arc`) against the frozen **M11 v1** 6-model yardstick (`#348`), **M11a xPM** (`#355`), and **M11b PULSE** (`#361`) on `outer_gold_2023_25` (*previously inspected*) and `silver_2025_26` (*development-exposed*) across:
    - Regular-season possession MSE (`context_matched` primary, `context_calibrated`, `native`, `var_mse`, `bias_sq`, game-clustered 95% paired CIs)
    - Actual-minutes diagnostic game margin RMSE & log loss
    - Pregame projected-minutes game margin RMSE & log loss
@@ -244,5 +256,6 @@ Projected subskills $\hat{\boldsymbol{\theta}}_i(d)$ are mapped deterministicall
    - **Covariant subskills:** `loki` (Ledoit-Wolf covariant MVN) vs. `loki_diag` (diagonal/independent) vs. M9 `darko_dpm`
    - **Context & aging layers:** `loki_no_aging` (aging off) and `loki_no_context` (team context off)
    - **Descriptive vs. as-of:** descriptive season ARC vs. strict daily as-of ARC/LOKI (stability diagnostics only)
-4. **Zero-label rule & optional post-freeze diagnostic:** Published `lumahoops.org` ARC/LOKI ratings are NEVER used for training, tuning, or model selection. Strictly *after* committing `arc-loki-freeze-v1.json`, an optional post-freeze agreement diagnostic may compare aggregate historical ratings against LUMA's CC BY 4.0 open-data releases (attributed to LUMA Basketball Research; agreement is descriptive only and not evidence of accuracy, per Project Plan Rule 5).
-5. **Falsification:** Every negative ablation is reported faithfully in `docs/research/arc-loki-validation.md`. Only mechanisms showing reproducible out-of-sample gains (or matched accuracy with strictly superior additive explainability) advance to `M12` (`#48`).
+4. **Required validation outputs:** `docs/research/arc-loki-validation.md`, an architectural gaps section documenting every **Original/Inferred** choice vs. LUMA's public documentation, and machine-readable M11 leaderboard artifacts (`docs/research/arc-loki-validation-v1.json`).
+5. **Zero-label rule & optional post-freeze diagnostic:** Published `lumahoops.org` ARC/LOKI ratings are NEVER used for training, tuning, or model selection. Strictly *after* committing `arc-loki-freeze-v1.json`, an optional post-freeze agreement diagnostic may compare aggregate historical ratings against LUMA's CC BY 4.0 open-data releases (attributed to LUMA Basketball Research; agreement is descriptive only and not evidence of accuracy, per Project Plan Rule 5).
+6. **Falsification:** Every negative ablation is reported faithfully in `docs/research/arc-loki-validation.md`. Only mechanisms showing reproducible out-of-sample gains (or matched accuracy with strictly superior additive explainability) advance to `M12` (`#48`).
