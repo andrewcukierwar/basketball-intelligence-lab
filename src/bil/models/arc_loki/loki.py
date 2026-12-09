@@ -44,11 +44,13 @@ from bil.models.arc_loki.action_ev import (
     ActionPricing,
 )
 from bil.models.arc_loki.arc import (
+    ACTIVITY_WINDOW_DAYS,
     ALL_RAPM_SEASONS,
     ASOF_OUTPUT_SEASONS,
     DEV_END_ORD,
     SEASON_DAYS,
     _write_asof_partition,
+    active_player_mask,
     build_design_matrix,
     load_arc_daily_ratings,
     solve_ebv_rapm_from_gram,
@@ -58,11 +60,17 @@ from bil.models.rapm.multiseason import Rows
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
 
-CONTRACT = "loki-covariant-ebv-rapm-issue-366-v1"
+CONTRACT = "loki-covariant-ebv-rapm-issue-460-v2"
 PLAYER_AGE_RELPATH = "processed/player-age-v2-2026-11-29/player_age.parquet"
 DEFAULT_AGE = 26.0
 AGE_KNOTS: tuple[float, ...] = (21.0, 24.0, 27.0, 30.0, 33.0, 36.0)
 DECAY_GRID: tuple[float, ...] = (0.5, 1.0, 2.0, 4.0, 8.0)
+MIN_EXPOSURE_100 = 4.0  # >= 400 O-poss and >= 400 D-poss
+NOISE_DEBIAS_FRAC = 0.5
+NOISE_DIAG_FLOOR = 0.15
+AGING_RIDGE = 50.0
+CONTEXT_RIDGE = 500.0
+CONTEXT_WINDOW_DAYS = 180  # Matches ~175-day NBA regular season length
 
 SUBSKILL_NAMES: tuple[str, ...] = (
     # 0..5: Shot-zone frequency per 100 O-poss
@@ -124,8 +132,10 @@ class LokiSubskillModel:
     sigma_diag: FloatArray  # shape (24, 24) diagonal ablation covariance
     lw_shrinkage: float
     aging_slopes: FloatArray  # shape (24, len(AGE_KNOTS) - 1)
-    ctx_mean: FloatArray  # shape (2,) [teammate_fga_100, teammate_3pa_100]
-    ctx_weights: FloatArray  # shape (24, 2)
+    ctx_mean: FloatArray  # shape (3,) [teammate_fga_100, teammate_3pa_100, team_pace]
+    ctx_weights: FloatArray  # shape (24, 3)
+    league_opp_fga_100: float
+    foul_ft_share: float
     cov_dev_mse: float
     diag_dev_mse: float
 
@@ -136,10 +146,13 @@ class LokiSubskillModel:
             "pop_mean": self.pop_mean.tolist(),
             "within_var": self.within_var.tolist(),
             "lw_shrinkage": self.lw_shrinkage,
+            "league_opp_fga_100": self.league_opp_fga_100,
+            "foul_ft_share": self.foul_ft_share,
             "cov_dev_mse": self.cov_dev_mse,
             "diag_dev_mse": self.diag_dev_mse,
             "aging_knots": list(AGE_KNOTS),
             "aging_slopes": self.aging_slopes.tolist(),
+            "ctx_features": ["teammate_fga_100", "teammate_3pa_100", "team_pace"],
             "ctx_mean": self.ctx_mean.tolist(),
             "ctx_weights": self.ctx_weights.tolist(),
         }
@@ -340,10 +353,12 @@ def _season_player_aggregates(
             np.add.at(agg[:, c], idx, table.counts[sm, c])
         vals, denoms = counts_to_subskills_and_denoms(agg, league_opp_efg=league_opp_efg)
 
-        # Teammate context per player in season s: average team FGA/100 and 3PA/100 excluding self
+        # Teammate context per player in season s: average team FGA/100, 3PA/100 (excluding self),
+        # and team pace (average team offensive possessions per game = sum(o_poss) / (5 * n_games)).
         team_tot_fga: dict[str, float] = {}
         team_tot_3pa: dict[str, float] = {}
         team_tot_oposs: dict[str, float] = {}
+        team_game_days: dict[str, set[int]] = {}
         sm_indices = np.flatnonzero(sm)
         player_primary_team: dict[int, tuple[str, float]] = {}
         for r_i in sm_indices:
@@ -363,12 +378,13 @@ def _season_player_aggregates(
             team_tot_fga[tid] = team_tot_fga.get(tid, 0.0) + fga
             team_tot_3pa[tid] = team_tot_3pa.get(tid, 0.0) + tpa
             team_tot_oposs[tid] = team_tot_oposs.get(tid, 0.0) + op
+            team_game_days.setdefault(tid, set()).add(int(table.day[int(r_i)]))
             p_int = int(table.player_id[int(r_i)])
             prev = player_primary_team.get(p_int)
             if prev is None or op > prev[1]:
                 player_primary_team[p_int] = (tid, op)
 
-        ctx = np.zeros((uniq_p.size, 2), dtype=np.float64)
+        ctx = np.zeros((uniq_p.size, 3), dtype=np.float64)
         for k_i, p_int in enumerate(uniq_p):
             tid = player_primary_team[int(p_int)][0]
             self_fga = float(
@@ -381,8 +397,10 @@ def _season_player_aggregates(
             self_3pa = float(agg[k_i, SUB_COL_IDX["c3_fga"]] + agg[k_i, SUB_COL_IDX["atb3_fga"]])
             self_op = float(agg[k_i, SUB_COL_IDX["o_poss"]])
             rem_op = max(team_tot_oposs[tid] - self_op, 100.0)
+            n_games = max(len(team_game_days.get(tid, set())), 1)
             ctx[k_i, 0] = 100.0 * max(team_tot_fga[tid] - self_fga, 0.0) / rem_op
             ctx[k_i, 1] = 100.0 * max(team_tot_3pa[tid] - self_3pa, 0.0) / rem_op
+            ctx[k_i, 2] = team_tot_oposs[tid] / (5.0 * n_games)
 
         out[int(s)] = (uniq_p, vals, denoms, ctx)
     return out
@@ -419,26 +437,13 @@ def shrink_subskills_mvn(
     return out
 
 
-def fit_loki_subskill_model(
-    table: SubskillDailyTable,
-    birthdates: Mapping[int, date],
-    *,
-    cutoff_ord: int = DEV_END_ORD,
-    league_opp_efg: float = 0.54,
-) -> LokiSubskillModel:
-    """Fit stat-specific decay, aging curves, team-context weights, and Ledoit-Wolf covariance.
-
-    Uses strictly games with ``game_date < cutoff_ord``.
-    """
-    season_aggs = _season_player_aggregates(table, cutoff_ord, league_opp_efg)
-    seasons = sorted(season_aggs.keys())
-    if len(seasons) < 3:
-        raise ValueError(f"Need at least 3 historical seasons before {cutoff_ord}, got {seasons}")
-
-    # 1. Population mean and within-player sampling variance
-    all_vals = np.vstack([season_aggs[s][1] for s in seasons])
-    all_denoms = np.vstack([season_aggs[s][2] for s in seasons])
-    all_ctx = np.vstack([season_aggs[s][3] for s in seasons])
+def _fit_subskill_priors_and_half_lives(
+    season_aggs: Mapping[int, tuple[IntArray, FloatArray, FloatArray, FloatArray]],
+    train_seasons: Sequence[int],
+) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray, float, FloatArray]:
+    """Fit pop_mean, within_var, Sigma_cov, Sigma_diag, lw_alpha, and half_lives strictly on ``train_seasons``."""
+    all_vals = np.vstack([season_aggs[s][1] for s in train_seasons])
+    all_denoms = np.vstack([season_aggs[s][2] for s in train_seasons])
 
     pop_mean = np.zeros(N_SUBSKILLS, dtype=np.float64)
     within_var = np.zeros(N_SUBSKILLS, dtype=np.float64)
@@ -448,27 +453,21 @@ def fit_loki_subskill_model(
         mu_m = float((w @ all_vals[:, m]) / w_sum) if w_sum > 0 else 0.0
         pop_mean[m] = mu_m
         if m in (6, 7, 8, 9, 10, 11):
-            # Binomial variance p*(1-p) per attempt
             p_clip = float(np.clip(mu_m, 0.05, 0.95))
             within_var[m] = p_clip * (1.0 - p_clip)
         elif m == 22:
-            # Opponent eFG% sampling variance per opponent FGA (~0.30)
             within_var[m] = 0.30
         else:
-            # Poisson-like count rate per 100 poss: var(count/o_100) ~ rate / o_100
             within_var[m] = max(mu_m * 1.15, 0.5)
 
-    # 2. Between-player covariance with Ledoit-Wolf shrinkage (using high-exposure player-seasons)
-    # Use exposure-weighted player-seasons with >= 5.0 (500 O-poss)
+    # Exposure-weighted player-seasons with >= 4.0 (400 O-poss & 400 D-poss)
     exp_w = np.minimum(all_denoms[:, 0], all_denoms[:, 16])
-    valid = exp_w >= 4.0
+    valid = exp_w >= MIN_EXPOSURE_100
     if np.sum(valid) < 50:
         valid = exp_w > 0.0
 
-    # Standardize slightly? Keep in native units and de-bias diagonal by mean sampling variance!
     x_c = all_vals[valid] - pop_mean[None, :]
     s_shrunk, lw_alpha = ledoit_wolf_covariance(x_c, exp_w[valid])
-    # Subtract average sampling noise from diagonal so Sigma_0 reflects between-player true talent
     avg_noise = np.zeros(N_SUBSKILLS, dtype=np.float64)
     for m in range(N_SUBSKILLS):
         d_v = all_denoms[valid, m]
@@ -476,8 +475,7 @@ def fit_loki_subskill_model(
         if np.any(pos):
             avg_noise[m] = float(np.median(within_var[m] / d_v[pos]))
     diag_raw = np.diag(s_shrunk)
-    diag_true = np.maximum(diag_raw - 0.5 * avg_noise, 0.15 * diag_raw)
-    # Rescale correlation matrix to true-talent diagonal
+    diag_true = np.maximum(diag_raw - NOISE_DEBIAS_FRAC * avg_noise, NOISE_DIAG_FLOOR * diag_raw)
     scale_ratio = np.sqrt(diag_true / np.maximum(diag_raw, 1e-12))
     sigma_cov = s_shrunk * np.outer(scale_ratio, scale_ratio)
     eigvals, eigvecs = np.linalg.eigh(sigma_cov)
@@ -485,6 +483,87 @@ def fit_loki_subskill_model(
     sigma_cov = (eigvecs * eigvals) @ eigvecs.T
     sigma_cov = 0.5 * (sigma_cov + sigma_cov.T)
     sigma_diag = np.diag(np.diag(sigma_cov))
+
+    # Stat-specific recency decay selection strictly within train_seasons
+    half_lives = np.full(N_SUBSKILLS, 2.0, dtype=np.float64)
+    if len(train_seasons) >= 2:
+        inner_eval = list(train_seasons[max(1, len(train_seasons) - 4) :])
+        for m in range(N_SUBSKILLS):
+            best_h = 2.0
+            best_err = float("inf")
+            for h in DECAY_GRID:
+                err_sum = 0.0
+                w_tot = 0.0
+                for s_t in inner_eval:
+                    pt, vt, dt, _ = season_aggs[s_t]
+                    prior_s = [s for s in train_seasons if s < s_t]
+                    if not prior_s:
+                        continue
+                    num_acc = np.zeros(pt.size, dtype=np.float64)
+                    den_acc = np.zeros(pt.size, dtype=np.float64)
+                    for s_p in prior_s:
+                        dec = 0.5 ** ((s_t - s_p) / h)
+                        pp, vp, dp, _ = season_aggs[s_p]
+                        idx = np.searchsorted(pp, pt)
+                        hit = (idx < pp.size) & (pp[np.minimum(idx, pp.size - 1)] == pt)
+                        if np.any(hit):
+                            hi = idx[hit]
+                            num_acc[hit] += dec * dp[hi, m] * vp[hi, m]
+                            den_acc[hit] += dec * dp[hi, m]
+                    obs = np.where(den_acc > 1e-9, num_acc / np.maximum(den_acc, 1e-9), pop_mean[m])
+                    k_m = within_var[m] / max(float(sigma_diag[m, m]), 1e-8)
+                    pred = (den_acc * obs + k_m * pop_mean[m]) / (den_acc + k_m)
+                    diff = vt[:, m] - pred
+                    err_sum += float(np.sum(dt[:, m] * diff * diff))
+                    w_tot += float(np.sum(dt[:, m]))
+                mse_m = err_sum / max(w_tot, 1.0)
+                if mse_m < best_err:
+                    best_err = mse_m
+                    best_h = h
+            half_lives[m] = best_h
+
+    return pop_mean, within_var, sigma_cov, sigma_diag, lw_alpha, half_lives
+
+
+def fit_loki_subskill_model(
+    table: SubskillDailyTable,
+    birthdates: Mapping[int, date],
+    *,
+    cutoff_ord: int = DEV_END_ORD,
+    league_opp_efg: float = 0.54,
+) -> LokiSubskillModel:
+    """Fit stat-specific decay, aging curves, team-context weights, and Ledoit-Wolf covariance.
+
+    Uses strictly games with ``game_date < cutoff_ord``. The covariant vs. diagonal
+    diagnostic is computed strictly out-of-sample per target season.
+    """
+    season_aggs = _season_player_aggregates(table, cutoff_ord, league_opp_efg)
+    seasons = sorted(season_aggs.keys())
+    if len(seasons) < 3:
+        raise ValueError(f"Need at least 3 historical seasons before {cutoff_ord}, got {seasons}")
+
+    # Derive pricing-aligned empirical constants strictly from pre-cutoff subskill counts
+    pre_mask = table.day < cutoff_ord
+    pre_counts = table.counts[pre_mask]
+    tot_d_poss = float(pre_counts[:, SUB_COL_IDX["d_poss"]].sum())
+    tot_opp_fga = float(pre_counts[:, SUB_COL_IDX["d_opp_fga"]].sum())
+    league_opp_fga_100 = 100.0 * tot_opp_fga / tot_d_poss if tot_d_poss > 0.0 else 88.0
+    tot_pf = float(pre_counts[:, SUB_COL_IDX["pf"]].sum())
+    tot_ft_trips = float(pre_counts[:, SUB_COL_IDX["ft_trips"]].sum())
+    foul_ft_share = float(np.clip(tot_ft_trips / tot_pf, 0.10, 1.0)) if tot_pf > 0.0 else 0.50
+
+    # 1-2. Final pre-cutoff priors, Ledoit-Wolf covariance, and stat-specific half-lives
+    pop_mean, within_var, sigma_cov, sigma_diag, lw_alpha, half_lives = (
+        _fit_subskill_priors_and_half_lives(season_aggs, seasons)
+    )
+
+    all_vals = np.vstack([season_aggs[s][1] for s in seasons])
+    all_denoms = np.vstack([season_aggs[s][2] for s in seasons])
+    all_ctx = np.vstack([season_aggs[s][3] for s in seasons])
+    exp_w = np.minimum(all_denoms[:, 0], all_denoms[:, 16])
+    valid = exp_w >= MIN_EXPOSURE_100
+    if np.sum(valid) < 50:
+        valid = exp_w > 0.0
 
     # 3. Empirical delta-method aging curves on consecutive pre-cutoff seasons
     n_seg = len(AGE_KNOTS) - 1
@@ -522,75 +601,42 @@ def fit_loki_subskill_model(
         for m in range(N_SUBSKILLS):
             wm = wa[:, m]
             if float(wm.sum()) > 10.0:
-                xtx = (xa.T * wm) @ xa + 50.0 * np.eye(n_seg)
+                xtx = (xa.T * wm) @ xa + AGING_RIDGE * np.eye(n_seg)
                 xty = (xa.T * wm) @ ya[:, m]
                 aging_slopes[m] = np.linalg.solve(xtx, xty)
 
-    # 4. Team-context linear weights on rate subskills
+    # 4. Team-context linear weights on rate subskills (3 features: teammate FGA, 3PA, team pace)
     ctx_w = exp_w[valid]
     ctx_mean = np.average(all_ctx[valid], axis=0, weights=ctx_w)
     ctx_c = all_ctx[valid] - ctx_mean[None, :]
-    ctx_weights = np.zeros((N_SUBSKILLS, 2), dtype=np.float64)
-    ctc = (ctx_c.T * ctx_w) @ ctx_c + 500.0 * np.eye(2)
+    n_ctx_feat = all_ctx.shape[1]
+    ctx_weights = np.zeros((N_SUBSKILLS, n_ctx_feat), dtype=np.float64)
+    ctc = (ctx_c.T * ctx_w) @ ctx_c + CONTEXT_RIDGE * np.eye(n_ctx_feat)
     for m in RATE_IDXS:
         cty = (ctx_c.T * ctx_w) @ (all_vals[valid, m] - pop_mean[m])
         ctx_weights[m] = np.linalg.solve(ctc, cty)
 
-    # 5. Stat-specific recency decay selection on consecutive pre-cutoff seasons
-    half_lives = np.full(N_SUBSKILLS, 2.0, dtype=np.float64)
+    # 5. Strictly out-of-sample pre-cutoff check: covariant MVN vs diagonal next-season MSE.
+    # For each target season s_t, fit pop_mean, within_var, Sigma_cov, Sigma_diag, and half_lives
+    # exclusively on prior seasons (< s_t).
     eval_seasons = [s for s in seasons if s >= max(seasons[-4], seasons[2])]
-    for m in range(N_SUBSKILLS):
-        best_h = 2.0
-        best_err = float("inf")
-        for h in DECAY_GRID:
-            err_sum = 0.0
-            w_tot = 0.0
-            for s_t in eval_seasons:
-                pt, vt, dt, _ = season_aggs[s_t]
-                prior_s = [s for s in seasons if s < s_t]
-                if not prior_s:
-                    continue
-                num_acc = np.zeros(pt.size, dtype=np.float64)
-                den_acc = np.zeros(pt.size, dtype=np.float64)
-                for s_p in prior_s:
-                    dec = 0.5 ** ((s_t - s_p) / h)
-                    pp, vp, dp, _ = season_aggs[s_p]
-                    idx = np.searchsorted(pp, pt)
-                    hit = (idx < pp.size) & (pp[np.minimum(idx, pp.size - 1)] == pt)
-                    if np.any(hit):
-                        hi = idx[hit]
-                        num_acc[hit] += dec * dp[hi, m] * vp[hi, m]
-                        den_acc[hit] += dec * dp[hi, m]
-                obs = np.where(den_acc > 1e-9, num_acc / np.maximum(den_acc, 1e-9), pop_mean[m])
-                # Simple EB univariate shrinkage for decay grid selection
-                k_m = within_var[m] / max(float(sigma_diag[m, m]), 1e-8)
-                pred = (den_acc * obs + k_m * pop_mean[m]) / (den_acc + k_m)
-                diff = vt[:, m] - pred
-                err_sum += float(np.sum(dt[:, m] * diff * diff))
-                w_tot += float(np.sum(dt[:, m]))
-            mse_m = err_sum / max(w_tot, 1.0)
-            if mse_m < best_err:
-                best_err = mse_m
-                best_h = h
-        half_lives[m] = best_h
-
-    # 6. Pre-cutoff falsification check: covariant MVN vs diagonal standardized next-season MSE
     cov_err_sum = 0.0
     diag_err_sum = 0.0
     tot_eval_w = 0.0
-    inv_std = 1.0 / np.sqrt(np.maximum(np.diag(sigma_cov), 1e-8))
     for s_t in eval_seasons:
-        pt, vt, dt, _ = season_aggs[s_t]
         prior_s = [s for s in seasons if s < s_t]
-        if not prior_s:
+        if len(prior_s) < 2:
             continue
+        pm_t, wv_t, sc_t, sd_t, _, hl_t = _fit_subskill_priors_and_half_lives(season_aggs, prior_s)
+        inv_std_t = 1.0 / np.sqrt(np.maximum(np.diag(sc_t), 1e-8))
+        pt, vt, dt, _ = season_aggs[s_t]
         obs_mat = np.zeros((pt.size, N_SUBSKILLS), dtype=np.float64)
         den_mat = np.zeros((pt.size, N_SUBSKILLS), dtype=np.float64)
         for m in range(N_SUBSKILLS):
             num_acc = np.zeros(pt.size, dtype=np.float64)
             den_acc = np.zeros(pt.size, dtype=np.float64)
             for s_p in prior_s:
-                dec = 0.5 ** ((s_t - s_p) / half_lives[m])
+                dec = 0.5 ** ((s_t - s_p) / hl_t[m])
                 pp, vp, dp, _ = season_aggs[s_p]
                 idx = np.searchsorted(pp, pt)
                 hit = (idx < pp.size) & (pp[np.minimum(idx, pp.size - 1)] == pt)
@@ -598,16 +644,14 @@ def fit_loki_subskill_model(
                     hi = idx[hit]
                     num_acc[hit] += dec * dp[hi, m] * vp[hi, m]
                     den_acc[hit] += dec * dp[hi, m]
-            obs_mat[:, m] = np.where(
-                den_acc > 1e-9, num_acc / np.maximum(den_acc, 1e-9), pop_mean[m]
-            )
+            obs_mat[:, m] = np.where(den_acc > 1e-9, num_acc / np.maximum(den_acc, 1e-9), pm_t[m])
             den_mat[:, m] = den_acc
-        prior_mat = np.broadcast_to(pop_mean[None, :], (pt.size, N_SUBSKILLS)).copy()
-        pred_cov = shrink_subskills_mvn(obs_mat, den_mat, prior_mat, sigma_cov, within_var)
-        pred_diag = shrink_subskills_mvn(obs_mat, den_mat, prior_mat, sigma_diag, within_var)
+        prior_mat = np.broadcast_to(pm_t[None, :], (pt.size, N_SUBSKILLS)).copy()
+        pred_cov = shrink_subskills_mvn(obs_mat, den_mat, prior_mat, sc_t, wv_t)
+        pred_diag = shrink_subskills_mvn(obs_mat, den_mat, prior_mat, sd_t, wv_t)
         w_row = dt[:, 0]
-        cov_err_sum += float(np.sum(w_row[:, None] * ((vt - pred_cov) * inv_std[None, :]) ** 2))
-        diag_err_sum += float(np.sum(w_row[:, None] * ((vt - pred_diag) * inv_std[None, :]) ** 2))
+        cov_err_sum += float(np.sum(w_row[:, None] * ((vt - pred_cov) * inv_std_t[None, :]) ** 2))
+        diag_err_sum += float(np.sum(w_row[:, None] * ((vt - pred_diag) * inv_std_t[None, :]) ** 2))
         tot_eval_w += float(w_row.sum()) * N_SUBSKILLS
 
     return LokiSubskillModel(
@@ -620,6 +664,8 @@ def fit_loki_subskill_model(
         aging_slopes=aging_slopes,
         ctx_mean=ctx_mean,
         ctx_weights=ctx_weights,
+        league_opp_fga_100=league_opp_fga_100,
+        foul_ft_share=foul_ft_share,
         cov_dev_mse=cov_err_sum / max(tot_eval_w, 1.0),
         diag_dev_mse=diag_err_sum / max(tot_eval_w, 1.0),
     )
@@ -633,6 +679,9 @@ def project_subskills_to_ebv_leaves(
     *,
     alpha_ast: float = DEFAULT_ALPHA_AST,
     alpha_foul: float = DEFAULT_ALPHA_FOUL,
+    league_opp_fga_100: float = 88.0,
+    foul_ft_share: float = 0.50,
+    center: bool = True,
 ) -> FloatArray:
     """Deterministically price 24 projected subskills into 8 EBV leaves per §5.1."""
     n_p = theta.shape[0]
@@ -694,16 +743,16 @@ def project_subskills_to_ebv_leaves(
     rim_edge = pricing.xpts["rim"] - mu
     three_edge = 0.5 * (pricing.xpts["corner3"] + pricing.xpts["atb3"]) - mu
     leaves[:, 4] = (
-        -alpha_foul * pf_100 * pricing.ft_sel_avg * 0.25
+        -alpha_foul * pf_100 * foul_ft_share * pricing.ft_sel_avg
         - (opp_rim_100 * rim_edge + opp_3p_100 * three_edge) / 5.0
     )
 
     # Blocks + on-court opponent eFG% differential -> d_shot_conversion
     blk_100 = np.maximum(theta[:, 17], 0.0)
     opp_efg_diff = theta[:, 22]
-    # ~88 opp FGA per 100 D-poss * 2 pts per eFG unit, shared across 5 defenders
     leaves[:, 5] = (
-        blk_100 * pricing.p_make_2pt_avg * (2.0 - v_miss_avg) - (88.0 * 2.0 * opp_efg_diff) / 5.0
+        blk_100 * pricing.p_make_2pt_avg * (2.0 - v_miss_avg)
+        - (league_opp_fga_100 * 2.0 * opp_efg_diff) / 5.0
     )
 
     # 4. Defensive possession generation (steals + forced TOV) & retention (DReb)
@@ -714,14 +763,15 @@ def project_subskills_to_ebv_leaves(
     leaves[:, 7] = dreb_100 * v_miss_avg
 
     # Center each leaf on neutral-rotation (possession-weighted) baseline = 0.0
-    ow_s = float(o_weights.sum())
-    dw_s = float(d_weights.sum())
-    if ow_s > 0.0:
-        o_means = (o_weights @ leaves[:, 0:4]) / ow_s
-        leaves[:, 0:4] -= o_means[None, :]
-    if dw_s > 0.0:
-        d_means = (d_weights @ leaves[:, 4:8]) / dw_s
-        leaves[:, 4:8] -= d_means[None, :]
+    if center:
+        ow_s = float(o_weights.sum())
+        dw_s = float(d_weights.sum())
+        if ow_s > 0.0:
+            o_means = (o_weights @ leaves[:, 0:4]) / ow_s
+            leaves[:, 0:4] -= o_means[None, :]
+        if dw_s > 0.0:
+            d_means = (d_weights @ leaves[:, 4:8]) / dw_s
+            leaves[:, 4:8] -= d_means[None, :]
     return leaves
 
 
@@ -778,12 +828,14 @@ def _compute_daily_subskills(
         denoms[:, cols_m] = den_hl[:, cols_m]
 
     if use_context:
-        # Recent-window (< 180 days) team context excluding self
-        recent_start = int(np.searchsorted(days, cutoff_ord - 180, side="left"))
+        # Recent-window (< CONTEXT_WINDOW_DAYS = 180 days, ~1 regular season) team context:
+        # teammate FGA/100, teammate 3PA/100 (excluding self), and team pace (poss/game).
+        recent_start = int(np.searchsorted(days, cutoff_ord - CONTEXT_WINDOW_DAYS, side="left"))
         if recent_start < end:
             t_fga: dict[str, float] = {}
             t_3pa: dict[str, float] = {}
             t_op: dict[str, float] = {}
+            t_days: dict[str, set[int]] = {}
             p_team: dict[int, str] = {}
             p_fga = np.zeros(n_p, dtype=np.float64)
             p_3pa = np.zeros(n_p, dtype=np.float64)
@@ -803,6 +855,7 @@ def _compute_daily_subskills(
                 t_fga[tid] = t_fga.get(tid, 0.0) + fga
                 t_3pa[tid] = t_3pa.get(tid, 0.0) + tpa
                 t_op[tid] = t_op.get(tid, 0.0) + op
+                t_days.setdefault(tid, set()).add(int(table.day[r_i]))
                 p_int = int(table.player_id[r_i])
                 p_team[p_int] = tid
                 pi = int(np.searchsorted(player_ids, p_int))
@@ -815,10 +868,17 @@ def _compute_daily_subskills(
                 if tid_i is None:
                     continue
                 rem_op = max(t_op[tid_i] - p_op[i], 100.0)
+                n_games = max(len(t_days.get(tid_i, set())), 1)
                 tm_fga = 100.0 * max(t_fga[tid_i] - p_fga[i], 0.0) / rem_op
                 tm_3pa = 100.0 * max(t_3pa[tid_i] - p_3pa[i], 0.0) / rem_op
+                tm_pace = t_op[tid_i] / (5.0 * n_games)
                 ctx_delta = np.array(
-                    [tm_fga - model.ctx_mean[0], tm_3pa - model.ctx_mean[1]], dtype=np.float64
+                    [
+                        tm_fga - model.ctx_mean[0],
+                        tm_3pa - model.ctx_mean[1],
+                        tm_pace - model.ctx_mean[2],
+                    ],
+                    dtype=np.float64,
                 )
                 for m in RATE_IDXS:
                     if denoms[i, m] > 0.0:
@@ -953,8 +1013,8 @@ def _materialize_loki(
     off_idx_all = np.searchsorted(all_pids, all_rows.offense)
     def_idx_all = np.searchsorted(all_pids, all_rows.defense)
 
-    # Fit strictly causal pre-season prior scales (s_O, s_D) for 2021, 2022, and frozen 2023+
-    loki_scales: dict[int, tuple[float, float]] = {}
+    # Fit strictly causal pre-season prior scales (s_O, s_D) separately for EACH arm (#460)
+    loki_scales: dict[int, dict[str, tuple[float, float]]] = {}
     for s_cut in (2021, 2022, 2023):
         cut_ord = date(s_cut, 7, 1).toordinal()
         pre_mask = all_rows.day < cut_ord
@@ -969,6 +1029,8 @@ def _materialize_loki(
         y_pre = all_rows.y[pre_mask]
         g_pre = (m_pre.T @ diags(w_pre) @ m_pre).toarray()
         r_pre = np.asarray(m_pre.T @ (w_pre * y_pre), dtype=np.float64)
+        y_sq_pre = float(np.sum(w_pre * y_pre * y_pre))
+        w_sum_pre = float(np.sum(w_pre))
         ow_pre = np.zeros(all_pids.size, dtype=np.float64)
         dw_pre = np.zeros(all_pids.size, dtype=np.float64)
         oi_pre = np.searchsorted(all_pids, all_rows.offense[pre_mask])
@@ -978,7 +1040,7 @@ def _materialize_loki(
             np.add.at(dw_pre, di_pre[:, col], w_pre)
         pr = pricings[s_cut - 1]
         mdl = models_by_cutoff[s_cut]
-        z_obs, den, p_mean = _compute_daily_subskills(
+        z_ctx_pre, den_ctx_pre, pm_age_pre = _compute_daily_subskills(
             sub_table,
             all_pids,
             cut_ord,
@@ -988,23 +1050,68 @@ def _materialize_loki(
             use_aging=True,
             use_context=True,
         )
-        theta_pre = shrink_subskills_mvn(z_obs, den, p_mean, mdl.sigma_cov, mdl.within_var)
-        leaves_pre = project_subskills_to_ebv_leaves(theta_pre, pr, ow_pre, dw_pre)
-        fit_pre = solve_ebv_rapm_from_gram(
-            g_pre,
-            r_pre,
-            float(np.sum(w_pre * y_pre * y_pre)),
-            float(np.sum(w_pre)),
+        z_noctx_pre, den_noctx_pre, _ = _compute_daily_subskills(
+            sub_table,
             all_pids,
-            n_ctx,
-            leaves_pre,
-            ow_pre,
-            dw_pre,
-            lambda_o=lam_o,
-            lambda_d=lam_d,
-            fixed_scales=None,
+            cut_ord,
+            mdl,
+            birthdates,
+            pr.league_opp_efg,
+            use_aging=True,
+            use_context=False,
         )
-        loki_scales[s_cut] = (fit_pre.s_o, fit_pre.s_d)
+        pm_noage_pre = np.broadcast_to(mdl.pop_mean[None, :], (all_pids.size, N_SUBSKILLS))
+        pre_arm_thetas: list[tuple[str, FloatArray]] = [
+            (
+                "loki",
+                shrink_subskills_mvn(
+                    z_ctx_pre, den_ctx_pre, pm_age_pre, mdl.sigma_cov, mdl.within_var
+                ),
+            ),
+            (
+                "loki_diag",
+                shrink_subskills_mvn(
+                    z_ctx_pre, den_ctx_pre, pm_age_pre, mdl.sigma_diag, mdl.within_var
+                ),
+            ),
+            (
+                "loki_no_aging",
+                shrink_subskills_mvn(
+                    z_ctx_pre, den_ctx_pre, pm_noage_pre, mdl.sigma_cov, mdl.within_var
+                ),
+            ),
+            (
+                "loki_no_context",
+                shrink_subskills_mvn(
+                    z_noctx_pre, den_noctx_pre, pm_age_pre, mdl.sigma_cov, mdl.within_var
+                ),
+            ),
+        ]
+        loki_scales[s_cut] = {}
+        for arm_name, theta_pre in pre_arm_thetas:
+            leaves_pre = project_subskills_to_ebv_leaves(
+                theta_pre,
+                pr,
+                ow_pre,
+                dw_pre,
+                league_opp_fga_100=mdl.league_opp_fga_100,
+                foul_ft_share=mdl.foul_ft_share,
+            )
+            fit_pre = solve_ebv_rapm_from_gram(
+                g_pre,
+                r_pre,
+                y_sq_pre,
+                w_sum_pre,
+                all_pids,
+                n_ctx,
+                leaves_pre,
+                ow_pre,
+                dw_pre,
+                lambda_o=lam_o,
+                lambda_d=lam_d,
+                fixed_scales=None,
+            )
+            loki_scales[s_cut][arm_name] = (fit_pre.s_o, fit_pre.s_d)
 
     unique_days = np.unique(all_rows.day)
     day_starts = np.searchsorted(all_rows.day, unique_days, side="left")
@@ -1014,6 +1121,7 @@ def _materialize_loki(
     rhs = np.zeros(n_base, dtype=np.float64)
     o_w = np.zeros(all_pids.size, dtype=np.float64)
     d_w = np.zeros(all_pids.size, dtype=np.float64)
+    last_played_day = np.full(all_pids.size, -(10**9), dtype=np.int64)
     y_sq_sum = 0.0
     w_sum = 0.0
     prev_day = int(unique_days[0])
@@ -1052,15 +1160,13 @@ def _materialize_loki(
             h_day[np.arange(n_base), np.arange(n_base)] += diag_pen
             day_chol = np.asarray(np.linalg.cholesky(h_day), dtype=np.float64)
 
-            # Active players with any prior history OR appearing in this season (rookie cold-start)
-            active_mask = (o_w > 0.0) | (d_w > 0.0)
-            active_idx = np.flatnonzero(active_mask)
+            has_rapm = (o_w > 0.0) | (d_w > 0.0)
 
             for s_out in out_seasons_today:
                 parent_key = min(s_out, 2023)
                 mdl = models_by_cutoff[parent_key]
                 pr = pricings[FROZEN_PARENT_YEAR if s_out >= 2023 else s_out - 1]
-                scales = loki_scales[parent_key]
+                arm_scales = loki_scales[parent_key]
 
                 # Compute base observed subskills with context on and context off
                 z_ctx, den_ctx, pm_age = _compute_daily_subskills(
@@ -1085,11 +1191,10 @@ def _materialize_loki(
                 )
                 pm_noage = np.broadcast_to(mdl.pop_mean[None, :], (all_pids.size, N_SUBSKILLS))
 
-                # Include players with subskill history too
+                # Causal activity pruning (#460): emit only players active within ACTIVITY_WINDOW_DAYS
                 has_sub = den_ctx[:, 0] > 0.0
-                emit_idx = np.flatnonzero(active_mask | has_sub)
-                if emit_idx.size == 0:
-                    emit_idx = active_idx
+                emit_mask = active_player_mask(last_played_day, day_int, has_rapm | has_sub)
+                emit_idx = np.flatnonzero(emit_mask)
 
                 arm_thetas: list[tuple[str, FloatArray]] = [
                     (
@@ -1116,7 +1221,14 @@ def _materialize_loki(
                     ),
                 ]
                 for arm_name, theta_arm in arm_thetas:
-                    leaves_arm = project_subskills_to_ebv_leaves(theta_arm, pr, o_w, d_w)
+                    leaves_arm = project_subskills_to_ebv_leaves(
+                        theta_arm,
+                        pr,
+                        o_w,
+                        d_w,
+                        league_opp_fga_100=mdl.league_opp_fga_100,
+                        foul_ft_share=mdl.foul_ft_share,
+                    )
                     fit_d = solve_ebv_rapm_from_gram(
                         gram,
                         rhs,
@@ -1129,7 +1241,7 @@ def _materialize_loki(
                         d_w,
                         lambda_o=lam_o,
                         lambda_d=lam_d,
-                        fixed_scales=scales,
+                        fixed_scales=arm_scales[arm_name],
                         precomputed_chol=day_chol,
                     )
                     max_additivity_err = max(max_additivity_err, fit_d.check_additivity())
@@ -1175,8 +1287,12 @@ def _materialize_loki(
         y_sq_sum += float(np.dot(y_day, y_day))
         w_sum += float(e_i - s_i)
         for col in range(5):
-            np.add.at(o_w, off_idx_all[s_i:e_i, col], 1.0)
-            np.add.at(d_w, def_idx_all[s_i:e_i, col], 1.0)
+            o_col = off_idx_all[s_i:e_i, col]
+            d_col = def_idx_all[s_i:e_i, col]
+            np.add.at(o_w, o_col, 1.0)
+            np.add.at(d_w, d_col, 1.0)
+            last_played_day[o_col] = day_int
+            last_played_day[d_col] = day_int
 
     for arm in LOKI_ARMS:
         for s in ASOF_OUTPUT_SEASONS:
@@ -1192,6 +1308,7 @@ def _materialize_loki(
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
     manifest: dict[str, Any] = {
         "contract": CONTRACT,
+        "activity_window_days": ACTIVITY_WINDOW_DAYS,
         "arms": list(LOKI_ARMS),
         "asof_seasons": list(ASOF_OUTPUT_SEASONS),
         "dev_diagnostic_seasons": [2021, 2022],
@@ -1199,7 +1316,14 @@ def _materialize_loki(
         "action_ev_manifest_sha256": _sha256_file(action_ev_dir / "manifest.json"),
         "arc_manifest_sha256": _sha256_file(arc_dir / "manifest.json"),
         "loki_fit_sha256": artifacts["loki_fit.json"],
-        "frozen_loki_scales": {"s_o": loki_scales[2023][0], "s_d": loki_scales[2023][1]},
+        "frozen_loki_scales": {
+            "s_o": loki_scales[2023]["loki"][0],
+            "s_d": loki_scales[2023]["loki"][1],
+        },
+        "frozen_arm_scales": {
+            arm: {"s_o": loki_scales[2023][arm][0], "s_d": loki_scales[2023][arm][1]}
+            for arm in LOKI_ARMS
+        },
         "cov_beats_diag_pre2023": fit_meta["cov_beats_diag_pre2023"],
         "cov_dev_mse": fit_meta["cov_dev_mse"],
         "diag_dev_mse": fit_meta["diag_dev_mse"],
