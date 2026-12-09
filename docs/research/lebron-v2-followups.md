@@ -99,3 +99,5 @@ v2 remains the reference. Promoting the `2026` level needs a new versioned freez
 - a decision on which freeze M11 uses: M11 currently pins `lebron-freeze-v2.json`
 
 That is a separate, approval-gated step.
+
+**Maintainer decision (2026-12-08, [ADR-0059](../DECISIONS.md)).** No v3 will be built. v2 stays the reference, including for M11. The early-season level finding is carried forward to M12 (#48) as a design note.
