@@ -7,7 +7,7 @@
 
 ## Objective and authorized scope
 
-Implement and run the preregistered EPM v2 protocol (`epm-v2-protocol.md`, `4caacaf6…`; addendum 1, `6176fee2…`) on pre-2023 folds, then freeze the outcome (`epm-freeze-v2.json`, ADR-0060). The maintainer asked to keep the common row universe in memory so stage 2 takes about 1–3 h.
+Implement and run the preregistered EPM v2 protocol (`epm-v2-protocol.md`, `4caacaf6…`; addendum 1, `6176fee2…`) on pre-2023 folds, then freeze the outcome (`epm-freeze-v2.json`, ADR-0062). The maintainer asked to keep the common row universe in memory so stage 2 takes about 1–3 h.
 
 ## Work completed
 
@@ -19,7 +19,7 @@ Implement and run the preregistered EPM v2 protocol (`epm-v2-protocol.md`, `4caa
   - `v2_score`: stage-1 scorer and 35-cell parity.
   - `v2_select`: stage-2 selection, gate and K0 surrogate guardrail.
   - `v2_stage3`: #218 cold-proxy toggle runner and scorer.
-- **Results:** the input audit and the three stage results are in `docs/research/`: `epm-v2-inputs-v1.json`, `epm-v2-stage{1,2,3}-v1.json`, `epm-freeze-v2.json`. ADR-0060 is in `docs/DECISIONS.md`.
+- **Results:** the input audit and the three stage results are in `docs/research/`: `epm-v2-inputs-v1.json`, `epm-v2-stage{1,2,3}-v1.json`, `epm-freeze-v2.json`. ADR-0062 is in `docs/DECISIONS.md`.
 - **Private runs** are under `data/processed/epm_v2/stage{1,2,3}-v1`. Index SHA-256 values: `4358a13c…`, `5da2d802…`, `65430cc7…`.
 
 | Stage | Commit | Fits / origins | Wall time | Peak RSS |

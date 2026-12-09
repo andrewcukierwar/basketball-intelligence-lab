@@ -1,5 +1,5 @@
 {
-  "adr": "ADR-0060",
+  "adr": "ADR-0062",
   "code_commit": "5cf5e50e2e3f361a26b5282a00177ec1bf7e42c5",
   "code_sha256": {
     "bil/features/box.py": "66170e63fd0c8aafc8544280a02fb342fb0a66f0e57d0beb2be366069bea8278",

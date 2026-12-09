@@ -159,10 +159,12 @@ def inner_fold_report(
     pfam: Mapping[str, Any],
     pgrams: Mapping[str, Mapping[int, st.Gram]],
     poss_game_parents: Mapping[str, Mapping[int, st.StackFit]],
+    poss_game_ridge: Mapping[str, Mapping[int, st.StackFit]] | None = None,
 ) -> dict[str, Any]:
     """Pre-2023 inner folds: the parent dated t-1 scored on target season t, both objectives on
     both metrics (margin MSE; possession MSE, per-100 squared), plus each objective's weight
-    stability. Every target season is before 2023-07-01."""
+    stability. Every target season is before 2023-07-01. ``poss_game_parents`` must be the
+    unregularized possession parents (#426); the ridge ones are reported separately."""
     out: dict[str, Any] = {}
     for kind, margin_grams in (("ahead", xs.grams_ahead), ("ins", xs.grams_ins)):
         mfam, pf, grams = fam_xpm[kind], pfam[kind], pgrams[kind]
@@ -177,6 +179,10 @@ def inner_fold_report(
             }
             if mfam["ridge"] is not None and (t - 1) in mfam["ridge"]:
                 row["margin_mse_margin_ridge"] = margin_grams[t].mse(mfam["ridge"][t - 1].beta)
+            if pf["ridge"] is not None and poss_game_ridge is not None:
+                ridge_parent = poss_game_ridge[kind].get(t - 1)
+                if ridge_parent is not None:
+                    row["margin_mse_poss_ridge"] = margin_grams[t].mse(ridge_parent.beta)
             if t in grams and any(s <= t - 1 for s in grams):
                 level_m = st.free_given_weights(total_gram(grams, t - 1), 1, w_m)
                 row["poss_mse_poss_tuned"] = grams[t].mse(pf["plain"][t - 1].beta)
@@ -421,6 +427,7 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         fam["xpm"],
         pfam,
         {"ahead": pg_ahead, "ins": pg_ins},
+        plain_parents[STACK_POSS],
         game_parents[STACK_POSS],
     )
     hashes = {arm: config_hash(arm_params[arm]) for arm in OUTPUT_ARMS}

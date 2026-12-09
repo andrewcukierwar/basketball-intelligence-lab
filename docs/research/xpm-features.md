@@ -1,6 +1,6 @@
 # xPM features, prior, decayed RAPM and rolling layers (M11a.3, #353)
 
-**Status:** Built (v2 RAPM and rolling, v3 prior) and tested on synthetic data. Implements [specification](xpm-methodology.md) §3.3 to §3.5, §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates, including the full penalty-search table: [xpm-features-v1.json](xpm-features-v1.json). Code: `src/bil/models/xpm/{rapm,features,rolling}.py`. Tests: `tests/test_xpm_rapm.py`, `tests/test_xpm_features.py`.
+**Status:** Built (v2 RAPM, v4 prior, v3 rolling) and tested on synthetic data. The #425 fixes and the rebuilt prior and rolling layers are described in [#425 revision](#425-revision-prior-v4-and-rolling-v3). Implements [specification](xpm-methodology.md) §3.3 to §3.5, §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates, including the full penalty-search table: [xpm-features-v1.json](xpm-features-v1.json). Code: `src/bil/models/xpm/{rapm,features,rolling}.py`. Tests: `tests/test_xpm_rapm.py`, `tests/test_xpm_features.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. Nothing was fit, selected or tuned against xPM, EPM or LEBRON outputs. No metric was computed on outcomes dated 2023-07-01 or later. Ratings for 2023 onward were built from parents and hyperparameters fixed before that date.
 
@@ -8,6 +8,7 @@
 
 - `xpm-rapm-v1` is **superseded** (kept, untouched). Its development scoring let the 2021-22 R4 block also score all of 2022-23 (642.7k rows instead of about 418.7k), which contradicts spec §3.3 and #26's `season_blocks`. The v1 selection (h = 730, lambda = 2,000 / 2,000) was therefore biased. `xpm-rolling-v1` consumed it and is superseded too.
 - `xpm-prior-v1` (no `after_opener` flag, bubble cell order and roster-date rules differ) and `xpm-prior-v2` (no draft slot) are superseded by `xpm-prior-v3`.
+- `xpm-prior-v3` and `xpm-rolling-v2` are **superseded** by `xpm-prior-v4` and `xpm-rolling-v3` (#425). They are kept untouched because `xpm-stack-v2` and `xpm-validation-v1` read them.
 - The draft-slot gap is resolved by #413 (PR #416, merged to main as a35bfc9), wired in here.
 
 ## Builds (private, gitignored under `data/processed/`)
@@ -56,7 +57,7 @@ The 12-hour fallback was **not used**; every arm used the weekly cadence. The so
 8. **Per-36 padding in minutes** (S7 possession X times 48 over league possessions per 48). `fg3_share`, `usage_per_36`, `ts_pct`, `fta_rate` and `pts_per_36` are rebuilt from padded parts. `mpg` pads 5 games and `gs_share` 10. Starts come from pilot opening lineups, or the top-five-minutes proxy for 2003-04, 2011-12, 2013-14, 2017-18.
 9. **Demographics and draft slot.** `bil.models.darko.rookie_prior.build_crosswalk_from_draft_history` on each player's debut row, with the pinned SportsDataverse draft history (#413). A draft record is accepted only when its `known_as_of` is on or before the debut date, so no value is read before it was knowable. Pre-1996 veterans stay "missing" (draft terms 0). Age uses the #217 ledger, height the debut-season roster, and the first season the rosters' `exp` field (spec §3.4). Attributes are read at `max(day, known_as_of)`.
 10. **Dated season-ahead rows.** A rookie's P is dated at his debut. `prior_ahead.parquet` has `as_of_day` and `after_opener`; #354's season-ahead consumer must filter `as_of_day <= d` with `features.prior_as_of`.
-11. **Rolling universe.** Players known by the cutoff who played last season, played this season, or debuted this season.
+11. **Rolling universe.** Players known by the cutoff who played last season, played this season, debuted this season, or (from #425) logged box minutes in the 1,825 days before the cutoff. This is R's exposure horizon measured at the daily cutoff. R itself is read at the latest weekly cutoff, so the two can differ by up to six days at the boundary.
 12. **Ridge.** As the LEBRON box prior: possession-weighted (mean 1) ridge on standardized inputs, players with at least 250 label possessions per side; a constant input gets coefficient 0.
 
 Static-attribute caveat: birth date comes from a ledger captured in 2026 and the roster `exp` fields from rosters of the same release. Both describe facts that were true on the date they are read (restricted to the debut season's roster or earlier for height and first season), but they were recorded later.
@@ -82,6 +83,51 @@ Static-attribute caveat: birth date comes from a ledger captured in 2026 and the
 **Result: the falsification triggered.** No total interval excludes zero in any slice, and rookie offense is significantly worse with demographics. The demographic and draft terms do not reliably improve rookie or low-experience prediction over a box-only league prior. Recorded as a negative result; `xpm` keeps the documented design (demographics on) per project plan rule 3, and the `prior-box` variant is built alongside (`box_p_*`, `box_b90_*`) for #355.
 
 Caveats: fold 2015 uses a seven-year-old parent (`extended@2008-06-18`, because no origin closes 2009 to 2014); the box-only variant reuses the demographic variant's alpha rather than its own; the 2021 and 2022 folds' alpha was selected on the same label seasons (the surface is flat); slices are small (about 66 rookies a fold); labels are #28's retrospective RAPM, not outcomes.
+
+## #425 revision: prior v4 and rolling v3
+
+Code commit `7e8ca61` (branch `claude/issue-425-xpm-features-fixes`). Both manifests bind it.
+
+| Directory | Command |
+| --- | --- |
+| `xpm-prior-v4` | `python -m bil.models.xpm.features <data> <out>` |
+| `xpm-rolling-v3` | `python -m bil.models.xpm.rolling <data> <out> --prior xpm-prior-v4 --rapm xpm-rapm-v2` |
+
+**Fixes.**
+
+1. **Demographics imputation** (`AttributeTable.demographics`). Before the fix, a missing height also overwrote a known age with the training mean, which affected 137 players with a known birth date and no height. The age terms (`age_z`, `age_z2`, `age_hinge34`) and `height_z` are now imputed independently, and `attr_missing` still flags either one missing.
+2. **Daily schedule end** (`rolling.cutoff_schedule`). Evaluation seasons previously ran daily only to the RAPM build's last weekly cutoff (opener + 168). They now run to the season's last regular-season date in the box logs.
+3. **Returning veterans** (`rolling_box`). Players who missed season − 1 were dropped from the universe until they played. The universe now also admits players with box minutes in the 1,825 days strictly before the cutoff. Membership never reads a game on or after the cutoff, and a test checks this.
+
+**Effect on the builds** (membership and dates only; no 2023+ outcome was scored):
+
+| Season | Last regular date | v2 last cutoff (games after) | v3 last cutoff (games after) | Returning veterans unrated on first game, v2 → v3 |
+| --- | --- | --- | --- | --- |
+| 2023-24 | 2024-04-14 | 2024-04-09 (43) | 2024-04-14 (0) | 19 → 0 |
+| 2024-25 | 2025-04-13 | 2025-04-08 (45) | 2025-04-13 (0) | 18 → 2 |
+| 2025-26 | 2026-04-12 | 2026-04-07 (43) | 2026-04-12 (0) | 15 → 1 |
+
+Each of the three players still unrated last played 1,892, 1,995 and 2,751 days earlier. That is outside the 1,825-day horizon, so they have no live R either, and this is the intended boundary.
+
+**Box-mapping alpha.** The selection, rerun on the same development folds, moved both defense mappings from alpha 100 to 1. Defense RMSE went from 1.0534 to 1.0502 (`prior-ahead`) and from 1.0254 to 1.0229 (`box-now`). As before, the grid is flat. Offense stays at 1.
+
+**Falsification rerun** (same folds, rows and bootstrap as above; prior v4; box minus demographic, positive favors demographics):
+
+| Slice | Side | Box-only | Demographic | Box minus demo | 95% interval |
+| --- | --- | --- | --- | --- | --- |
+| All | Offense | 2.323 | 2.332 | -0.010 | -0.042 to 0.022 |
+| All | Defense | 1.101 | 1.083 | 0.018 | -0.004 to 0.041 |
+| All | Total | 3.737 | 3.731 | 0.005 | -0.036 to 0.053 |
+| Low experience | Offense | 2.304 | 2.313 | -0.008 | -0.069 to 0.050 |
+| Low experience | Defense | 1.202 | 1.158 | 0.043 | 0.004 to 0.082 |
+| Low experience | Total | 3.873 | 3.868 | 0.005 | -0.080 to 0.087 |
+| Rookie | Offense | 2.646 | 2.778 | -0.131 | -0.254 to -0.029 |
+| Rookie | Defense | 0.982 | 0.953 | 0.030 | -0.017 to 0.076 |
+| Rookie | Total | 4.063 | 4.002 | 0.060 | -0.094 to 0.199 |
+
+Without the draft slot, the total differences are -0.006 for all players, -0.026 for low experience and 0.027 for rookies. Rookie offense is -0.137 (interval -0.262 to -0.034).
+
+**Result: the falsification still triggers.** No total interval excludes zero. Low-experience defense now favors demographics (interval 0.004 to 0.082), but rookie offense remains significantly worse with them. The imputation fix moves the totals by 0.003 to 0.035 in the demographic prior's favor without changing the conclusion. `xpm` keeps demographics on, as before, and `prior-box` stays built for comparison.
 
 ## Leakage controls and tests
 
