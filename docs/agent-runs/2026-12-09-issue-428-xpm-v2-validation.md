@@ -33,13 +33,14 @@ Rebuild xPM on the #425–#427 fixes and commit `xpm-freeze-v2` before any v2 20
 | Check | Actual result |
 | --- | --- |
 | Pre-scoring independent review (Opus, fresh context) | One blocker: stale hashed docs. Fixed, re-frozen and re-reviewed with no blockers. |
-| `check_freeze` on the final branch tree | `74b44dbe…`, which matches the scored freeze |
+| `check_freeze` | `74b44dbe…` at `77a1a8f`. After merging `origin/main` it refuses: ADR-0062 now follows ADR-0061, so the extracted ADR-0061 text gains one trailing blank line (identical after `rstrip()`). The freeze is historical at HEAD; replay at `ccba48f`. |
 | v1 aggregate regenerated with the new report code and the v1 freeze | Identical apart from the three new keys |
 | `pytest -q`; ruff check; ruff format --check; mypy src | 1465 passed, 4 skipped; clean; clean; clean |
 
 ## Blockers and remaining risks
 
 - The `xpm-rapm-v3` and `xpm-prior-v4` manifests record branch commits (`97fa6e2` and `7e8ca61`). Their module hashes equal the frozen code. This is disclosed in §7.2.
+- `adr_text` hashes trailing whitespace, so any ADR appended after the last bound ADR makes the freeze historical. A future freeze version should `rstrip()` the extracted section; v2's code is frozen and left unchanged.
 - The stability rule still flags the in-season stack after the causal ridge. This is reported, not retuned.
 
 ## Next actions
