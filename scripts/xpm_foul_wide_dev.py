@@ -24,6 +24,7 @@ from bil.models.xpm import rapm
 ARMS = ("xpm", "foul-wide")
 HALF_LIFE, OFFENSE_RIDGE, DEFENSE_RIDGE = 730.0, 2000.0, 1000.0
 RESAMPLES, SEED = 2000, 456
+SCRIPT_DIR = Path(__file__).resolve().parent
 FIRST_SEASON = 2016  # 1,825-day decay window behind the first origin (2021-10-01)
 
 
@@ -100,7 +101,11 @@ def run(data_root: Path, possessions: Path) -> dict[str, Any]:
     dev_regular = (~rows.playoff) & np.isin(rows.season, rapm.DEV_SEASONS)
     flags = {c: rows.controls[c][dev_regular] for c in ("foul_state", "foul_state_wide")}
     commit = subprocess.run(
-        ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
+        ["git", "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=SCRIPT_DIR,
     ).stdout.strip()
     return {
         "issue": 456,
