@@ -67,8 +67,9 @@ Every arm in every stage, including the v1 replay, uses one row universe and one
   - A player without such history gets both raw-SPM intercepts. These are the v1 explicit cold priors.
 - **`skills`.** The #148 Skills-trained linear SPM on frozen #125 DE-tuned Estimated Skills, with the fit closing 2020–21 serving 2021–22 and the 2021–22 close serving 2022–23.
   - Features at `C` are `bil.features.skill_bundle` values computed from box rows played strictly before `C`, using the #125 archived bundle for season `S` under its recorded settings. `check_bundle` and the pinned source-view check in `bundle_values` must pass.
-  - "Has box history" uses the same #35 previous-plus-current-season rule as `raw`, so both arms treat the same players as cold.
-  - A cold player gets both intercepts of the serving Skills fit.
+  - "Has box history" follows #125/#148: at least one positive-minute appearance in seasons `S-3` through `S` before `C`, as built by `bundle_values`. This keeps the returning-veteran carryover that motivates the arm.
+  - A player without that history gets both intercepts of the serving Skills fit.
+  - The cold sets of the two arms therefore differ. Their sizes and overlap are reported at every origin.
   - If the audit cannot reproduce the as-of Skills values at every 2021–23 origin, or the Skills parity gate in §7 fails, the `skills` arm is **unavailable**. It is reported as such and is not substituted.
 
 ### 4.2 Decay family
@@ -98,7 +99,7 @@ A full daily grid needs about 70 × ~410 origins, roughly 28,700 fits, many of t
    - For each `(prior, decay)` cell, select the pair with the lowest pooled regular-season possession MSE over the eight blocks. Ties follow #215's rules: within 1e-6, prefer `(8000,8000)`, then the earliest listed pair.
    - Output: up to 10 finalists, and the full 70-cell table with per-block values.
 2. **Stage 2: daily finalist run.**
-   - Run every finalist and the **v1 replay**, `raw × W2 × (8000,8000)`, on every daily origin in §3. The v1 replay is the frozen candidate's method on the common universe with #35's dated priors, not the frozen outer arrays.
+   - Run every finalist and the **v1 replay**, `raw × W2 × (8000,8000)`, on every daily origin in §3. The v1 replay is the frozen candidate's method on the common universe with #35's dated priors, not the frozen outer arrays. At every origin, record how many W2 rows the #138 anti-join removes, to show how far the replay is from the unfiltered method.
    - Freeze each origin's keys and predictions before outcome access, following #215's "Fit, score and decision gates" item 1.
    - **Selection.** The candidate is the finalist with the lowest pooled 2021–23 regular-season possession MSE. Ties within 1e-6 are broken lexicographically: prior `raw` before `skills`, then decay in the §4.2 table order, then penalty pair in the §4.3 order.
    - **Promotion gate against the v1 replay.** All of the following must hold:
@@ -118,7 +119,7 @@ A full daily grid needs about 70 × ~410 origins, roughly 28,700 fits, many of t
      - the pooled regular-season MSE difference has game and week upper bounds below 0;
      - the difference is negative in each season;
      - guardrails (c) and (d) pass.
-   - **Departures from #218.** #218's 0.25 minimum improvement and its 100-treated-games-per-season floor both applied to a treated-subset endpoint. This endpoint covers all possessions, where #218 measured −0.0846 on 2023–25, so both are dropped. This is a **data-informed** design change and is labeled as such in the results. Treated-slot counts, peer support and the ADR-0058 centering interaction are reported descriptively.
+   - **Departures from #218.** #218's 0.25 minimum improvement and its 100-treated-games-per-season floor both applied to a treated-subset endpoint. This endpoint covers all possessions, where #218 measured −0.0846 on 2023–25, so both are dropped. This is a **data-informed** design change. It is labeled as such in the results and in the decision record of `epm-freeze-v2.json`. Treated-slot counts, peer support and the ADR-0058 centering interaction are reported descriptively.
 
 If stage 2 retains v1, stage 3 is not run, and #348 uses `ei-v1-daily-r1pp-frozen`.
 
@@ -141,8 +142,8 @@ Each arm predicts the cohort using its opening ratings at 1 October, or the cold
   - Run the per-origin assertions in §3 and the daily Skills reproducibility check in §4.1.
 - **Parity gates.** A failed gate stops the stage.
   - **Raw stage 1.** All 35 `raw` cells must reproduce the per-cell pooled inner MSE in the #215 inner receipt to 1e-6. #215's inner table covered these seven penalty pairs for the five decay codes used here.
-  - **Daily v1 anchor.** At each of the eight block cutoff dates, the stage-2 v1 replay's predictions for that date's possessions must equal #215's W2 (8000/8000) inner block predictions to 1e-6. Daily and block fits coincide on a cutoff date. No archived 2021–23 daily v1 arrays exist; #129 ran only 2023–25.
-  - **Skills.** `skills × W2 × (8000,8000)` at the block cutoffs must reproduce the archived #148 2021–23 development-fold predictions to 1e-6 if the audit finds #148's row set equal to the common universe. Otherwise it must reproduce #148's recorded per-cutoff prior values to 1e-9. If neither archived reference can be matched, `skills` is unavailable.
+  - **Daily v1 anchor.** At each of the eight block cutoff dates, the stage-2 v1 replay's fitted player-role ratings and residual intercept must equal #215's W2 (8000/8000) inner block fit at that cutoff to 1e-6. Daily and block fits coincide on a cutoff date. The comparison is on fitted arrays, not that date's possessions, because no games are played on the two 1 October cutoffs. No archived 2021–23 daily v1 arrays exist; #129 ran only 2023–25.
+  - **Skills.** `skills × W2 × (8000,8000)` at the block cutoffs must reproduce the archived #148 2021–23 development-fold predictions to 1e-6 if the audit finds #148's row set equal to the common universe. Otherwise it must reproduce #148's recorded per-cutoff prior values to 1e-9. If neither archived reference can be matched, `skills` is unavailable. #148 used the unfiltered #125/#35 row sets, so the prior-value branch is the expected one.
   - **Outer.** The outer v1 arm must reproduce the #129/#218 daily possession arrays at gap 0.0.
 - **Capacity.** Run on one worker with a 6 GiB peak RSS limit. First fit the largest 2022–23 CAREER origin at both half-lives with generated responses.
   - **Stage 1:** at most 720 fits and 90 minutes. #215 ran 522 solves in 21.44 minutes.
