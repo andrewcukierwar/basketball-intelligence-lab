@@ -440,3 +440,21 @@ def test_b2b_term_is_the_pre_2023_schedule_layer() -> None:
     term = v.b2b_term(t, games)  # type: ignore[arg-type]
     pace = forecast.FROZEN_PACE / 100.0
     np.testing.assert_allclose(term, [pace * 2.0, -pace * 2.0])
+
+
+def test_committed_v2_freeze_record_describes_v2() -> None:
+    """xpm-freeze-v2 (#428) binds the v3/v4 builds, runs the substitution arms and records the
+    B2B-matched diagnostic and ADR-0061."""
+    if not v.FREEZE.exists():
+        pytest.skip("needs the source checkout")
+    frozen = json.loads(v.FREEZE.read_text())
+    assert frozen["version"] == v.VERSION == "xpm-freeze-v2" and frozen["issue"] == 428
+    assert set(frozen["builds"]) == {*v.UPSTREAM, v.STACK}
+    assert frozen["omitted_arms"]["arms"] == []
+    assert frozen["substitution_arms"]["arms"] == list(v.SUBSTITUTION_ARMS)
+    assert set(frozen["b2b_matched"]["pairs"]) == set(v.GAME_B2B_MATCHED)
+    assert set(frozen["arm_parameters"]) == set(v.ARMS)
+    assert "adr_0061_text" in frozen["inputs_sha256"]
+    for arm in v.SUBSTITUTION_ARMS:
+        params = frozen["arm_parameters"][arm]
+        assert params["gamma_cos"] == frozen["arm_parameters"]["xpm"]["gamma_cos"]

@@ -1,6 +1,6 @@
 # xPM stack, centering and game-forecast layer (M11a.4, #354)
 
-**Status:** Built and tested on synthetic data. The current build is `xpm-stack-v3` (#426 fixes on v2's inputs; see [#426 revision](#426-revision-xpm-stack-v3)). Before it came `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v3.json](xpm-stack-v3.json) and [xpm-stack-v2.json](xpm-stack-v2.json) (the superseded v1 parameter file was removed). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
+**Status:** Built and tested on synthetic data. The current build is `xpm-stack-v4` (#428, frozen as `xpm-freeze-v2`; see [v4](#v4-428-the-v2-freeze-build)). `xpm-stack-v3` applied the #426 fixes to v2's inputs (see [#426 revision](#426-revision-xpm-stack-v3)). Before it came `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v3.json](xpm-stack-v3.json) and [xpm-stack-v2.json](xpm-stack-v2.json) (the superseded v1 parameter file was removed). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. Nothing was fit, selected or tuned against xPM, EPM, LEBRON or game-line values. No metric was computed on any outcome dated 2023-07-01 or later: every tuning sample is asserted to end before it (`stack_build.season_grams` and `poss_grams` raise otherwise) and the forecast table carries no outcomes. Ratings and forecasts for 2023-24 to 2025-26 were produced from parents fixed before that date and are not scored here (#355 scores them after its freeze).
 
@@ -25,7 +25,7 @@ Runtime **45.3 s** end to end (data load, six arms of features, all stacks, eigh
 - **Dated parents.** A parent dated *T* uses target seasons 2006-07 to *T* only, needs at least three, and asserts that no held game falls on or after its origin (the next season's opener, capped at 2023-07-01). Output season *s* uses the parent *min(s−1, 2022)*, so every evaluation season shares the 2022-23 parent. Outputs start in 2009-10; 2004-05 to 2008-09 are burn-in.
 - **Samples.** Season-ahead: every regular-season game 2006-07 to 2022-23, including 2011-12, 2013-14 and 2017-18 (box-log margins and minutes), rated by the opener snapshot. In-season: games rated by the latest cutoff at or before their date, for the 14 target seasons with canonical rows (the three without them are excluded).
 - **`stack-poss` (Experimental).** The same components, NNLS on unadjusted points per 100 over regular-season possessions, `level + Σ_off Σ_c w_O C_O − Σ_def Σ_c w_D C_D`. In-season rows are the possessions in each week after a cutoff, season-ahead rows the whole following season (2011-12, 2013-14 and 2017-18 have no canonical rows and so no possession sample). The game layer's h and b̂ are least squares on the pre-2023 margins with the possession-tuned signal held at coefficient 1, per parent.
-- **RAPM-arm refits.** `w2-0`, `w2-50`, `raw` and `ctx-base` use their own R and M60 and refit both stacks, h, b̂ and γ. `prior-box` uses the box-only P and B90 and refits the same. `static` is `xpm`'s season-ahead stack held all season and refits only γ. None re-selects λ, half-life or α. `gt-weight` and `foul-wide` need RAPM arms #353 did not build and are not built.
+- **RAPM-arm refits.** `w2-0`, `w2-50`, `raw` and `ctx-base` use their own R and M60 and refit both stacks, h, b̂ and γ. `prior-box` uses the box-only P and B90 and refits the same. `static` is `xpm`'s season-ahead stack held all season and refits only γ. None re-selects λ, half-life or α. `gt-weight` and `foul-wide` need RAPM arms #353 did not build and are not built in v2 or v3. `xpm-stack-v4` runs them as fixed-weight substitutions (see [v4](#v4-428-the-v2-freeze-build)).
 
 ## Fitted weights (xpm)
 
@@ -151,6 +151,27 @@ Reading: possession tuning is not worse than future-margin tuning on the margin 
 
 The objectives still cannot be separated. In-season, the margin difference is 0.02% and the possession difference about 0.004%. Season-ahead, margin tuning is ahead by 0.15%. The causal ridge gains 0.010 margin MSE, against the 0.29 that v2's non-causal anchor appeared to gain.
 
+## v4 (#428): the v2 freeze build
+
+`xpm-stack-v4`, code commit `9b1bcff`, built with the command below. It took 65 s, with a peak RSS of 3.7 GB; aggregates are in [xpm-stack-v4.json](xpm-stack-v4.json).
+
+```
+python -m bil.models.xpm.stack_run <data> <out> --possessions xpm-possessions-v3 --rapm xpm-rapm-v3 \
+  --prior xpm-prior-v4 --rolling xpm-rolling-v4 --substitutions gt-weight,foul-wide
+```
+
+It combines the #425 prior and rolling fixes, the #427 targets and the #426 stack rules. Every fit uses games before 2023-07-01.
+
+- **Snapshots.** There are 887 in-season snapshots (v3: 872), because the 2023+ daily schedule now runs to the last regular-season date. Each arm has 2,608,542 rating rows, against 1,782,497 in v3, because the #425 universe also keeps players who are inactive but within the horizon (see spec §7.2).
+- **Stability ridge** (lagged anchor). κ is 10 for `xpm`, `w2-50` and `ctx-base`; 1 for `w2-0` and `prior-box`; 100 for `raw`; and 0 for `stack-poss`. The stability rule still triggers after the ridge. The `xpm` 2022 ridge parent's weights are 0.335, 0.495, 0.160 and 0.205 on offense and 0.247, 0.600, 0.021 and 0.278 on defense; h is 2.465 and b̂ is −2.045.
+- **Overlap.** γ = 0 in every arm, with unconstrained estimates from −0.97 (`stack-poss`) to −4.30 (`static`); for `xpm` it is −1.94. γ′ is 33.93 for `xpm`, with a range of 21.20 (`stack-poss`) to 56.16 (`static`).
+- **Inner folds** (in-season, pooled):
+
+  | Margin-tuned | With ridge | Possession-tuned (plain) | Possession MSE, margin-tuned | Possession MSE, possession-tuned |
+  | --- | --- | --- | --- | --- |
+  | 175.857 | 175.837 | 175.805 | 13,940.70 | 13,938.82 |
+- **Substitution arms.** `gt-weight` and `foul-wide` (`--substitutions`) use their own R (`r_gt-weight`: garbage-time rows weighted 0.5 and no `garbage` control; `r_foul-wide`: the ≤120 s, lead 1–12 foul state) and their own M60. They use `xpm`'s P and B90, dated parents, h, b̂, γ and γ′, and nothing is refit (spec §7.2). `parameters.json` records `substitution_of: xpm`.
+
 ## Back-to-back, replacement and forecast arithmetic
 
 - `T_t = Σ_i XPM_i · m_i/48 − γ·Pen_t + b·B2B_t` (points per 100). B2B_t is 1 when the team played any official game (`002`, `004`, `005` or `006`) on the previous calendar day. The game signal is `(pace/100)·(T_home − T_away)` with #39's frozen pace 99.92825203252032 (asserted against the 2021-22 and 2022-23 team logs at build time), and `home_edge_points = pace/100 · h` for the parent.
@@ -186,7 +207,7 @@ The objectives still cannot be separated. In-season, the margin difference is 0.
 
 - The native game head is fit on `signal_b2b_refit` (the b̂ signal, spec §4 and §7); `signal` (−1.70) is used at scoring only. `home_edge_points` is added to either.
 - M11's canonical loader gives non-LEBRON models a cold value of 0 (`m11_ratings.py`), so #355 must supply xPM's −2 game replacement value itself; the forecast table already applies it to unrated minutes.
-- `gt-weight` and `foul-wide` need RAPM and M60 arms that #353 did not build. #355 must build them, or record their omission, before the freeze.
+- `gt-weight` and `foul-wide` need RAPM and M60 arms that #353 did not build. #355 recorded their omission. #428 builds them (v4).
 - Report both the plain-parent and ridge γ′, and the unregularized and regularized weights.
 
 ## Risks and caveats

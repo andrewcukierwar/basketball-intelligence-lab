@@ -442,7 +442,7 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
         "interpretation_choices": [
             "gt-weight and foul-wide are fixed-weight substitutions (substitution_arms)",
             "variants share xpm's possession predictions, so possession ablations list only the "
-            "seven arms that differ in ratings",
+            "nine arms that differ in ratings",
             "an overlap-cos head is fit on the cos layer with b-hat; the registered text fits "
             "one head per arm, and the cos layer is the arm's signal for that variant",
             "static and stack-poss enter the game view with their own forecast rows and heads",
