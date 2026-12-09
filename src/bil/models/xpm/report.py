@@ -1,4 +1,4 @@
-"""Summarize a frozen #355 xPM validation run into a committed machine-readable record.
+"""Summarize a frozen #355/#428 xPM validation run into a committed machine-readable record.
 
 Reads `native/native.json`, `shared/benchmark.json` and `shared/manifest.json` written by
 `bil.models.xpm.validation` (`score` then `shared`) and the committed freeze record. It adds no
@@ -15,7 +15,6 @@ from typing import Any
 
 from bil.data.pilot_sources import sha256_file
 from bil.models.xpm.validation import (
-    ARMS,
     BPM_COMPARATORS,
     COMPARATORS,
     FREEZE,
@@ -36,6 +35,9 @@ KEY_MODELS = (
 )
 SEGMENTS = ("rookie", "low_minute", "established", "traded")
 SLOTS = ("projected", "actual", "actual_established")
+# context_calibrated exists only in harness runs after ADR-0058 (the v2 run); v1 has the other two.
+VIEWS = ("context_matched", "context_calibrated", "context_free")
+PAIRED_VIEWS = ("context_matched", "context_calibrated")
 
 
 def _round(obj: Any, digits: int = 6) -> Any:
@@ -59,10 +61,12 @@ def _pairs(paired: dict[str, Any]) -> dict[str, Any]:
 
 def _shared_cohort(cohort: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"exposure": cohort["exposure"], "possessions": {}, "games": {}}
-    for view in ("context_matched", "context_free"):
+    for view in VIEWS:
+        if view not in cohort["possessions"]:
+            continue
         scored = cohort["possessions"][view]
         block: dict[str, Any] = {"mse": {m: v for m, v in scored["mse"].items() if m in KEY_MODELS}}
-        if view == "context_matched":
+        if view in PAIRED_VIEWS:
             block["paired"] = _pairs(scored["paired"])
             block["segments"] = {
                 seg: {
@@ -164,12 +168,15 @@ def summarize(run: Path, freeze_path: Path = FREEZE) -> Any:
     diagnostics = bench["player_diagnostics"]
     return _round(
         {
+            "version": freeze.get("version"),
             "freeze_sha256": native["freeze_sha256"],
             "git_commit": native["git_commit"],
-            "arms": list(ARMS),
+            "arms": freeze["arms"],
             "game_variants": [variant_id(v) for v in freeze["game_variants"]],
             "native_comparators": [*COMPARATORS, *BPM_COMPARATORS],
             "omitted_arms": freeze["omitted_arms"]["arms"],
+            "substitution_arms": freeze.get("substitution_arms", {}).get("arms", []),
+            "b2b_matched": freeze.get("b2b_matched", {}).get("pairs", {}),
             "selected_parameters": freeze["selected_parameters"],
             "frozen_parameters": _frozen_parameters(freeze),
             "stability_flagged": freeze["stability_flagged"],
@@ -196,11 +203,13 @@ def summarize(run: Path, freeze_path: Path = FREEZE) -> Any:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", type=Path, default=Path("data/processed/xpm-validation-v1"))
+    parser.add_argument("--run", type=Path, default=Path("data/processed/xpm-validation-v2"))
+    parser.add_argument("--freeze", type=Path, default=FREEZE)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.write_text(
-        json.dumps(summarize(args.run), indent=1, sort_keys=True, allow_nan=False) + "\n"
+        json.dumps(summarize(args.run, args.freeze), indent=1, sort_keys=True, allow_nan=False)
+        + "\n"
     )
 
 
