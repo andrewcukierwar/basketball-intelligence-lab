@@ -6,8 +6,9 @@
 - ``supplement`` recomputes the key possession contrasts with M11's own functions on the same
   keys, adds Monday-week cluster intervals and scores the outer opening K0.
 - ``report`` writes the public summary, ``docs/research/epm-validation-v2.json``.
-- ``diagnostic`` is the post-freeze descriptive #225 agreement (§9). It runs only after the
-  report exists.
+
+The post-freeze #225 agreement (§9) is the separate diagnostic module
+``bil.models.epm_v2_external_diagnostic``, so no model module imports published EPM.
 """
 
 from __future__ import annotations
@@ -523,65 +524,9 @@ def report(benchmark: Path, supplement_path: Path, exports: Path, gate: Path) ->
     }
 
 
-# --- post-freeze #225 diagnostic (§9) ----------------------------------------------------------
-
-
-def diagnostic(data: Path, exports: Path) -> dict[str, Any]:
-    from bil.models.epm_agreement import PINS, agreement, load_capture, load_ei, top_overlap
-
-    check_freeze()
-    if not REPORT.is_file():
-        raise ValueError("the §9 diagnostic runs only after the outer validation report")
-    verify_exports(exports)
-    pin = PINS[2024]
-    epm, capture = load_capture(data / "raw", 2024)
-    ei_tables, ei_inputs = load_ei(data / "processed")
-    ei = ei_tables[pin.ei_run, pin.ei_as_of]
-    terminal = date(2025, 7, 1)
-    tables: dict[str, dict[int, tuple[float, float]]] = {
-        "ei_v1_original": {p: r.rating for p, r in ei.items()}
-    }
-    with duckdb.connect() as db:
-        for model in MODELS:
-            rows = db.execute(
-                f"SELECT player_id, o_impact, d_impact FROM "
-                f"read_parquet('{_quote(exports / f'{model}.parquet')}') "
-                "WHERE season = 2024 AND as_of_date = ?",
-                [terminal],
-            ).fetchall()
-            if not rows:
-                raise ValueError(f"{model} has no 2025-07-01 snapshot")
-            tables[model] = {int(p): (float(o), float(d)) for p, o, d in rows}
-    cohort = sorted(
-        p
-        for p in epm
-        if p in ei
-        and ei[p].window_possessions >= 1000
-        and all(p in table for table in tables.values())
-    )
-    target = np.asarray([[epm[p].offense, epm[p].defense, epm[p].total] for p in cohort])
-    out = {}
-    for name, table in tables.items():
-        values = np.asarray([[*table[p], sum(table[p])] for p in cohort])
-        out[name] = {
-            **agreement(values, target),
-            "top25_overlap": top_overlap(values[:, 2], target[:, 2], 25),
-            "top50_overlap": top_overlap(values[:, 2], target[:, 2], 50),
-        }
-    return {
-        "evidence": "Post-freeze descriptive external agreement (ADR-0001). Selects nothing.",
-        "capture": capture,
-        "ei_inputs": ei_inputs,
-        "ei_snapshot": {"run": pin.ei_run, "as_of": pin.ei_as_of},
-        "v2_snapshot": terminal.isoformat(),
-        "cohort": {"players": len(cohort), "rule": "matched in every table; EI window >= 1,000"},
-        "agreement": out,
-    }
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("shared", "supplement", "report", "diagnostic"))
+    parser.add_argument("command", choices=("shared", "supplement", "report"))
     parser.add_argument("--data", type=Path, default=Path("data"))
     parser.add_argument(
         "--cache",
@@ -613,14 +558,9 @@ def main() -> None:
         supplement(
             args.data, args.cache, args.baseline, args.exports, args.benchmark, args.supplement
         )
-    elif args.command == "report":
-        write_json(
-            args.output or REPORT, report(args.benchmark, args.supplement, args.exports, args.gate)
-        )
     else:
         write_json(
-            args.output or RESEARCH / "epm-v2-external-diagnostic.json",
-            diagnostic(args.data, args.exports),
+            args.output or REPORT, report(args.benchmark, args.supplement, args.exports, args.gate)
         )
 
 
