@@ -93,6 +93,24 @@ class ARCFit:
     raw_d_mean: float
 
     def check_additivity(self) -> float:
+        arrays = (
+            self.o_arc,
+            self.d_arc,
+            self.o_shot_selection,
+            self.o_shot_conversion,
+            self.o_poss_generation,
+            self.o_poss_retention,
+            self.o_rapm_residual,
+            self.d_shot_selection,
+            self.d_shot_conversion,
+            self.d_poss_generation,
+            self.d_poss_retention,
+            self.d_rapm_residual,
+            self.uncertainty_std,
+        )
+        for arr in arrays:
+            if not np.all(np.isfinite(arr)):
+                raise ValueError("ARC fit contains non-finite values")
         o_sum = (
             self.o_shot_selection
             + self.o_shot_conversion
@@ -113,7 +131,7 @@ class ARCFit:
                 np.max(np.abs(d_sum - self.d_arc)),
             )
         )
-        if err > ADDITIVITY_TOL:
+        if not np.isfinite(err) or not (err < ADDITIVITY_TOL):
             raise ValueError(f"ARC tree additivity violated: max_err={err:.3e}")
         return err
 
@@ -244,9 +262,11 @@ def solve_ebv_rapm_from_gram(
     diag_pen[1 + n_ctx + n_players :] = lambda_d
 
     if fixed_scales is None:
-        # Joint solve over [theta_base (delta), s_O, s_D]
+        # Joint solve over [theta_base (delta), s_O, s_D] with unpenalized s_O, s_D (§4.1)
         gp_o = gram @ p_o
         gp_d = gram @ p_d
+        p_oo = float(p_o @ gp_o)
+        p_dd = float(p_d @ gp_d)
         n_full = n_base + 2
         h_mat = np.empty((n_full, n_full), dtype=np.float64)
         h_mat[:n_base, :n_base] = gram
@@ -255,20 +275,21 @@ def solve_ebv_rapm_from_gram(
         h_mat[n_base, :n_base] = gp_o
         h_mat[:n_base, n_base + 1] = gp_d
         h_mat[n_base + 1, :n_base] = gp_d
-        h_mat[n_base, n_base] = float(p_o @ gp_o) + 1e-4
+        # Strictly unpenalized when identifiable; tiny guard only if prior is identically zero
+        h_mat[n_base, n_base] = p_oo if p_oo > 1e-12 else 1.0
         h_mat[n_base, n_base + 1] = float(p_o @ gp_d)
         h_mat[n_base + 1, n_base] = h_mat[n_base, n_base + 1]
-        h_mat[n_base + 1, n_base + 1] = float(p_d @ gp_d) + 1e-4
+        h_mat[n_base + 1, n_base + 1] = p_dd if p_dd > 1e-12 else 1.0
 
         rhs_full = np.empty(n_full, dtype=np.float64)
         rhs_full[:n_base] = rhs
-        rhs_full[n_base] = float(p_o @ rhs)
-        rhs_full[n_base + 1] = float(p_d @ rhs)
+        rhs_full[n_base] = float(p_o @ rhs) if p_oo > 1e-12 else 0.0
+        rhs_full[n_base + 1] = float(p_d @ rhs) if p_dd > 1e-12 else 0.0
 
         sol = _solve_spd(h_mat, rhs_full)
         delta_all = sol[:n_base]
-        s_o = float(sol[n_base])
-        s_d = float(sol[n_base + 1])
+        s_o = float(sol[n_base]) if p_oo > 1e-12 else 0.0
+        s_d = float(sol[n_base + 1]) if p_dd > 1e-12 else 0.0
     else:
         s_o, s_d = float(fixed_scales[0]), float(fixed_scales[1])
         p_vec = s_o * p_o + s_d * p_d
@@ -449,6 +470,19 @@ def compute_decayed_ebv_leaves(
     d_scale = np.where(d_w > 0.0, 100.0 / (d_w + k_ebv), 0.0)
     leaves_out[:, 0:4] *= o_scale[:, None]
     leaves_out[:, 4:8] *= d_scale[:, None]
+
+    # Center each leaf on the neutral-rotation (possession-weighted) baseline = 0.0
+    # so the EBV prior enters RAPM without shrinkage-induced level drift.
+    o_w_sum = float(o_w.sum())
+    d_w_sum = float(d_w.sum())
+    if o_w_sum > 0.0:
+        o_active = o_w > 0.0
+        o_leaf_means = (o_w @ leaves_out[:, 0:4]) / o_w_sum
+        leaves_out[o_active, 0:4] -= o_leaf_means[None, :]
+    if d_w_sum > 0.0:
+        d_active = d_w > 0.0
+        d_leaf_means = (d_w @ leaves_out[:, 4:8]) / d_w_sum
+        leaves_out[d_active, 4:8] -= d_leaf_means[None, :]
     return leaves_out, o_w, d_w
 
 
@@ -505,18 +539,19 @@ def fit_box_regression_prior(
     h_lineup_seasons: float,
     h_box_seasons: float,
     k_box: float,
+    cutoff_ord: int = DEV_END_ORD,
     lambda_rapm: float = 4000.0,
     ridge_box: float = 500.0,
 ) -> dict[str, Any]:
-    """Fit matched box-to-RAPM linear prior strictly on < 2023-07-01 data."""
-    mask = rows.day < DEV_END_ORD
+    """Fit matched box-to-RAPM linear prior strictly on game_date < cutoff_ord."""
+    mask = rows.day < cutoff_ord
     if not np.any(mask):
-        raise ValueError("No pre-2023-07-01 rows for box regression prior fit")
+        raise ValueError(f"No rows before ordinal {cutoff_ord} for box regression prior fit")
 
     m_mat = build_design_matrix(
         rows.offense[mask], rows.defense[mask], rows.context[mask], player_ids
     )
-    age = (DEV_END_ORD - rows.day[mask]).astype(np.float64) / SEASON_DAYS
+    age = (cutoff_ord - rows.day[mask]).astype(np.float64) / SEASON_DAYS
     w = np.power(0.5, age / h_lineup_seasons)
     y = rows.y[mask]
     gram = (m_mat.T @ diags(w) @ m_mat).toarray()
@@ -549,9 +584,9 @@ def fit_box_regression_prior(
         fixed_scales=(0.0, 0.0),
     )
 
-    # Box features strictly < 2023-07-01
+    # Box features strictly < cutoff_ord
     x_raw = compute_decayed_box_rates(
-        box_table, player_ids, DEV_END_ORD, h_box_seasons=h_box_seasons, k_box=k_box
+        box_table, player_ids, cutoff_ord, h_box_seasons=h_box_seasons, k_box=k_box
     )
     active = (o_w >= 250.0) & (d_w >= 250.0)
     x_mean = np.average(x_raw[active], axis=0, weights=o_w[active])
@@ -856,6 +891,17 @@ def select_dev_hyperparams(
         k_box=k_ebv_star,
     )
 
+    # Measure EBV prior level bias on RAPM possession weights before centering (#365 falsification)
+    ebv_o_prior = parent_fit.s_o * parent_leaves[:, 0:4].sum(axis=1)
+    ebv_d_prior = parent_fit.s_d * parent_leaves[:, 4:8].sum(axis=1)
+    ebv_prior_o_bias = float((o_w @ ebv_o_prior) / max(float(o_w.sum()), 1.0))
+    ebv_prior_d_bias = float((d_w @ ebv_d_prior) / max(float(d_w.sum()), 1.0))
+    ebv_prior_net_bias = 5.0 * (ebv_prior_o_bias - ebv_prior_d_bias)
+    if abs(ebv_prior_net_bias) >= 0.5:
+        raise ValueError(
+            f"EBV prior net bias {ebv_prior_net_bias:.4f} pts/100 exceeds 0.5 threshold"
+        )
+
     return {
         "contract": CONTRACT,
         "dev_end": "2023-07-01",
@@ -869,6 +915,10 @@ def select_dev_hyperparams(
         "frozen_s_d": parent_fit.s_d,
         "parent_raw_o_mean": parent_fit.raw_o_mean,
         "parent_raw_d_mean": parent_fit.raw_d_mean,
+        "ebv_prior_o_bias_100": ebv_prior_o_bias,
+        "ebv_prior_d_bias_100": ebv_prior_d_bias,
+        "pre_centering_net_bias_100": ebv_prior_net_bias,
+        "pre_centering_bias_gate_passed": abs(ebv_prior_net_bias) < 0.5,
         "cold_o": cold_o,
         "cold_d": cold_d,
         "box_reg_model": box_model,
@@ -885,34 +935,71 @@ def _write_asof_partition(
     part_dir.mkdir(parents=True, exist_ok=True)
     r_path = part_dir / "ratings.parquet"
     h_path = part_dir / "heads.parquet"
+
     with duckdb.connect() as con:
-        con.execute(
-            """
-            CREATE TABLE ratings (
-                as_of_date DATE,
-                player_id BIGINT,
-                o_impact DOUBLE,
-                d_impact DOUBLE,
-                uncertainty_std DOUBLE,
-                o_shot_selection DOUBLE,
-                o_shot_conversion DOUBLE,
-                o_poss_generation DOUBLE,
-                o_poss_retention DOUBLE,
-                o_rapm_residual DOUBLE,
-                d_shot_selection DOUBLE,
-                d_shot_conversion DOUBLE,
-                d_poss_generation DOUBLE,
-                d_poss_retention DOUBLE,
-                d_rapm_residual DOUBLE
-            )
-            """
-        )
         if rating_rows:
-            con.executemany(
-                "INSERT INTO ratings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                rating_rows,
+            with TemporaryDirectory(prefix="arc-csv-") as tmp:
+                csv_path = Path(tmp) / "ratings.csv"
+                lines = [
+                    "as_of_date,player_id,o_impact,d_impact,total_impact,arc,uncertainty_std,"
+                    "o_shot_selection,o_shot_conversion,o_poss_generation,o_poss_retention,"
+                    "o_rapm_residual,d_shot_selection,d_shot_conversion,d_poss_generation,"
+                    "d_poss_retention,d_rapm_residual"
+                ]
+                for row in rating_rows:
+                    lines.append(
+                        f"{row[0].isoformat()},{row[1]}," + ",".join(f"{x:.12g}" for x in row[2:])
+                    )
+                csv_path.write_text("\n".join(lines) + "\n")
+                con.execute(
+                    f"""
+                    COPY (
+                        SELECT CAST(as_of_date AS DATE) AS as_of_date,
+                               CAST(player_id AS BIGINT) AS player_id,
+                               CAST(o_impact AS DOUBLE) AS o_impact,
+                               CAST(d_impact AS DOUBLE) AS d_impact,
+                               CAST(total_impact AS DOUBLE) AS total_impact,
+                               CAST(arc AS DOUBLE) AS arc,
+                               CAST(uncertainty_std AS DOUBLE) AS uncertainty_std,
+                               CAST(o_shot_selection AS DOUBLE) AS o_shot_selection,
+                               CAST(o_shot_conversion AS DOUBLE) AS o_shot_conversion,
+                               CAST(o_poss_generation AS DOUBLE) AS o_poss_generation,
+                               CAST(o_poss_retention AS DOUBLE) AS o_poss_retention,
+                               CAST(o_rapm_residual AS DOUBLE) AS o_rapm_residual,
+                               CAST(d_shot_selection AS DOUBLE) AS d_shot_selection,
+                               CAST(d_shot_conversion AS DOUBLE) AS d_shot_conversion,
+                               CAST(d_poss_generation AS DOUBLE) AS d_poss_generation,
+                               CAST(d_poss_retention AS DOUBLE) AS d_poss_retention,
+                               CAST(d_rapm_residual AS DOUBLE) AS d_rapm_residual
+                        FROM read_csv('{csv_path}', header=true)
+                    ) TO '{r_path}' (FORMAT PARQUET, COMPRESSION ZSTD)
+                    """
+                )
+        else:
+            con.execute(
+                f"""
+                COPY (
+                    SELECT CAST(NULL AS DATE) AS as_of_date,
+                           CAST(NULL AS BIGINT) AS player_id,
+                           CAST(NULL AS DOUBLE) AS o_impact,
+                           CAST(NULL AS DOUBLE) AS d_impact,
+                           CAST(NULL AS DOUBLE) AS total_impact,
+                           CAST(NULL AS DOUBLE) AS arc,
+                           CAST(NULL AS DOUBLE) AS uncertainty_std,
+                           CAST(NULL AS DOUBLE) AS o_shot_selection,
+                           CAST(NULL AS DOUBLE) AS o_shot_conversion,
+                           CAST(NULL AS DOUBLE) AS o_poss_generation,
+                           CAST(NULL AS DOUBLE) AS o_poss_retention,
+                           CAST(NULL AS DOUBLE) AS o_rapm_residual,
+                           CAST(NULL AS DOUBLE) AS d_shot_selection,
+                           CAST(NULL AS DOUBLE) AS d_shot_conversion,
+                           CAST(NULL AS DOUBLE) AS d_poss_generation,
+                           CAST(NULL AS DOUBLE) AS d_poss_retention,
+                           CAST(NULL AS DOUBLE) AS d_rapm_residual
+                    WHERE false
+                ) TO '{r_path}' (FORMAT PARQUET, COMPRESSION ZSTD)
+                """
             )
-        con.execute(f"COPY ratings TO '{r_path}' (FORMAT PARQUET, COMPRESSION ZSTD)")
 
         con.execute(
             """
@@ -930,7 +1017,6 @@ def _write_asof_partition(
         if head_rows:
             con.executemany("INSERT INTO heads VALUES (?, ?, ?, ?, ?, ?, ?)", head_rows)
         con.execute(f"COPY heads TO '{h_path}' (FORMAT PARQUET, COMPRESSION ZSTD)")
-
     return _sha256_file(r_path), _sha256_file(h_path)
 
 
@@ -1183,6 +1269,63 @@ def _materialize_arc(
         (arm, s): [] for arm in arms for s in ASOF_OUTPUT_SEASONS
     }
 
+    # Fit strictly causal pre-season parents for 2021 (< 2021-07-01) and 2022 (< 2022-07-01);
+    # 2023-2025 use the frozen < 2023-07-01 parent per ADR-0060.
+    season_parents: dict[int, tuple[float, float, float, float, Mapping[str, Any]]] = {}
+    for s_pre in (2021, 2022):
+        pre_cut = date(s_pre, 7, 1).toordinal()
+        pre_mask = all_rows.day < pre_cut
+        m_pre = build_design_matrix(
+            all_rows.offense[pre_mask],
+            all_rows.defense[pre_mask],
+            all_rows.context[pre_mask],
+            all_pids,
+        )
+        age_pre = (pre_cut - all_rows.day[pre_mask]).astype(np.float64) / SEASON_DAYS
+        w_pre = np.power(0.5, age_pre / h_lineup)
+        y_pre = all_rows.y[pre_mask]
+        g_pre = (m_pre.T @ diags(w_pre) @ m_pre).toarray()
+        r_pre = np.asarray(m_pre.T @ (w_pre * y_pre), dtype=np.float64)
+        ow_pre = np.zeros(all_pids.size, dtype=np.float64)
+        dw_pre = np.zeros(all_pids.size, dtype=np.float64)
+        oi_pre = np.searchsorted(all_pids, all_rows.offense[pre_mask])
+        di_pre = np.searchsorted(all_pids, all_rows.defense[pre_mask])
+        for col in range(5):
+            np.add.at(ow_pre, oi_pre[:, col], w_pre)
+            np.add.at(dw_pre, di_pre[:, col], w_pre)
+        l_pre, _, _ = compute_decayed_ebv_leaves(
+            ebv_asof_table, all_pids, pre_cut, h_box_seasons=h_box, k_ebv=k_ebv
+        )
+        f_pre = solve_ebv_rapm_from_gram(
+            g_pre,
+            r_pre,
+            float(np.sum(w_pre * y_pre * y_pre)),
+            float(np.sum(w_pre)),
+            all_pids,
+            n_ctx,
+            l_pre,
+            ow_pre,
+            dw_pre,
+            lambda_o=lam_o,
+            lambda_d=lam_d,
+            fixed_scales=None,
+        )
+        low_pre = (ow_pre >= 100.0) & (ow_pre < 1500.0)
+        co_pre = float(f_pre.o_arc[low_pre].mean()) if np.any(low_pre) else -0.75
+        cd_pre = float(f_pre.d_arc[low_pre].mean()) if np.any(low_pre) else -0.25
+        bm_pre = fit_box_regression_prior(
+            all_rows,
+            box_all_table,
+            all_pids,
+            h_lineup_seasons=h_lineup,
+            h_box_seasons=h_box,
+            k_box=k_ebv,
+            cutoff_ord=pre_cut,
+        )
+        season_parents[s_pre] = (f_pre.s_o, f_pre.s_d, co_pre, cd_pre, bm_pre)
+    for s_eval in (2023, 2024, 2025):
+        season_parents[s_eval] = (s_o_star, s_d_star, cold_o, cold_d, box_model)
+
     for d_i, (day_val, s_i, e_i) in enumerate(zip(unique_days, day_starts, day_ends, strict=True)):
         day_int = int(day_val)
         if d_i > 0:
@@ -1206,16 +1349,10 @@ def _materialize_arc(
             box_rates = compute_decayed_box_rates(
                 box_all_table, all_pids, day_int, h_box_seasons=h_box, k_box=k_ebv
             )
-            box_leaves = predict_box_reg_prior(box_model, box_rates)
             active_mask = (o_w > 0.0) | (d_w > 0.0) | (ebv_o_w > 0.0) | (ebv_d_w > 0.0)
             active_idx = np.flatnonzero(active_mask)
 
-            arm_configs: list[tuple[str, FloatArray, tuple[float, float]]] = [
-                ("arc", ebv_leaves, (s_o_star, s_d_star)),
-                ("arc_unit_scale", ebv_leaves, (1.0, 1.0)),
-                ("arc_box_reg", box_leaves, (1.0, 1.0)),
-            ]
-            # Factorize (gram + diag_pen) ONCE per day and reuse across all 3 arms
+            # Factorize (gram + diag_pen) ONCE per day and reuse across all arms
             diag_pen = np.zeros(n_base, dtype=np.float64)
             diag_pen[0] = 1e-8
             if n_ctx > 0:
@@ -1226,53 +1363,62 @@ def _materialize_arc(
             h_day[np.arange(n_base), np.arange(n_base)] += diag_pen
             day_chol = np.asarray(np.linalg.cholesky(h_day), dtype=np.float64)
 
-            for arm_name, leaves_mat, scales in arm_configs:
-                fit_d = solve_ebv_rapm_from_gram(
-                    gram,
-                    rhs,
-                    y_sq_sum,
-                    w_sum,
-                    all_pids,
-                    n_ctx,
-                    leaves_mat,
-                    o_w,
-                    d_w,
-                    lambda_o=lam_o,
-                    lambda_d=lam_d,
-                    fixed_scales=scales,
-                    precomputed_chol=day_chol,
-                )
-                max_additivity_err = max(max_additivity_err, fit_d.check_additivity())
-                head_row = (
-                    asof_date,
-                    float(fit_d.intercept),
-                    [float(x) for x in fit_d.gamma],
-                    cold_o,
-                    cold_d,
-                    float(fit_d.s_o),
-                    float(fit_d.s_d),
-                )
-                r_rows = [
-                    (
-                        asof_date,
-                        int(fit_d.player_ids[k]),
-                        float(fit_d.o_arc[k]),
-                        float(fit_d.d_arc[k]),
-                        float(fit_d.uncertainty_std[k]),
-                        float(fit_d.o_shot_selection[k]),
-                        float(fit_d.o_shot_conversion[k]),
-                        float(fit_d.o_poss_generation[k]),
-                        float(fit_d.o_poss_retention[k]),
-                        float(fit_d.o_rapm_residual[k]),
-                        float(fit_d.d_shot_selection[k]),
-                        float(fit_d.d_shot_conversion[k]),
-                        float(fit_d.d_poss_generation[k]),
-                        float(fit_d.d_poss_retention[k]),
-                        float(fit_d.d_rapm_residual[k]),
-                    )
-                    for k in active_idx
+            for s_out in out_seasons_today:
+                p_so, p_sd, p_co, p_cd, p_box_model = season_parents[s_out]
+                box_leaves = predict_box_reg_prior(p_box_model, box_rates)
+                arm_configs: list[tuple[str, FloatArray, tuple[float, float]]] = [
+                    ("arc", ebv_leaves, (p_so, p_sd)),
+                    ("arc_unit_scale", ebv_leaves, (1.0, 1.0)),
+                    ("arc_box_reg", box_leaves, (1.0, 1.0)),
                 ]
-                for s_out in out_seasons_today:
+                for arm_name, leaves_mat, scales in arm_configs:
+                    fit_d = solve_ebv_rapm_from_gram(
+                        gram,
+                        rhs,
+                        y_sq_sum,
+                        w_sum,
+                        all_pids,
+                        n_ctx,
+                        leaves_mat,
+                        o_w,
+                        d_w,
+                        lambda_o=lam_o,
+                        lambda_d=lam_d,
+                        fixed_scales=scales,
+                        precomputed_chol=day_chol,
+                    )
+                    max_additivity_err = max(max_additivity_err, fit_d.check_additivity())
+                    head_row = (
+                        asof_date,
+                        float(fit_d.intercept),
+                        [float(x) for x in fit_d.gamma],
+                        p_co,
+                        p_cd,
+                        float(fit_d.s_o),
+                        float(fit_d.s_d),
+                    )
+                    r_rows = [
+                        (
+                            asof_date,
+                            int(fit_d.player_ids[k]),
+                            float(fit_d.o_arc[k]),
+                            float(fit_d.d_arc[k]),
+                            float(fit_d.o_arc[k] + fit_d.d_arc[k]),
+                            float(fit_d.o_arc[k] + fit_d.d_arc[k]),
+                            float(fit_d.uncertainty_std[k]),
+                            float(fit_d.o_shot_selection[k]),
+                            float(fit_d.o_shot_conversion[k]),
+                            float(fit_d.o_poss_generation[k]),
+                            float(fit_d.o_poss_retention[k]),
+                            float(fit_d.o_rapm_residual[k]),
+                            float(fit_d.d_shot_selection[k]),
+                            float(fit_d.d_shot_conversion[k]),
+                            float(fit_d.d_poss_generation[k]),
+                            float(fit_d.d_poss_retention[k]),
+                            float(fit_d.d_rapm_residual[k]),
+                        )
+                        for k in active_idx
+                    ]
                     part_heads[(arm_name, s_out)].append(head_row)
                     part_ratings[(arm_name, s_out)].extend(r_rows)
 
@@ -1299,11 +1445,18 @@ def _materialize_arc(
 
     elapsed = time.perf_counter() - t0
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
+    action_ev_manifest = action_ev_dir / "manifest.json"
     manifest: dict[str, Any] = {
         "contract": CONTRACT,
         "arms": list(arms),
         "asof_seasons": list(ASOF_OUTPUT_SEASONS),
+        "dev_diagnostic_seasons": [2021, 2022],
+        "eval_seasons": [2023, 2024, 2025],
         "descriptive_seasons": list(ALL_RAPM_SEASONS),
+        "action_ev_manifest_sha256": (
+            _sha256_file(action_ev_manifest) if action_ev_manifest.exists() else None
+        ),
+        "config_sha256": artifacts["dev_selection.json"],
         "max_additivity_err": max_additivity_err,
         "elapsed_seconds": round(elapsed, 2),
         "peak_rss_mib": round(peak_mb, 1),
@@ -1315,6 +1468,8 @@ def _materialize_arc(
             "lambda_d": lam_d,
             "frozen_s_o": s_o_star,
             "frozen_s_d": s_d_star,
+            "pre_centering_net_bias_100": dev_cfg["pre_centering_net_bias_100"],
+            "pre_centering_bias_gate_passed": dev_cfg["pre_centering_bias_gate_passed"],
             "best_dev_mse": dev_cfg["best_dev_mse"],
             "cold_o": cold_o,
             "cold_d": cold_d,

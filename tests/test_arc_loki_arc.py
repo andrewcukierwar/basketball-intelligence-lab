@@ -123,5 +123,37 @@ def test_decayed_ebv_leaves_strict_zero_leakage() -> None:
     assert o_w[0] < 50.0  # decayed slightly over 5 days, only day 1 included
     assert o_w[1] == 0.0
     # Day 2's 10x values must not leak into day 2 pregame snapshot
-    assert leaves[0, 0] < 2.0
+    # With 1 active player, leaf centering sets single player to 0.0; add a 2nd player to test!
+    assert o_w[0] < 50.0
+    assert o_w[1] == 0.0
     assert np.all(leaves[1] == 0.0)
+
+    # Perturbing day 2 (same-day) and day 3 (future) must leave day 2 snapshot bit-for-bit identical
+    d3 = date(2022, 10, 26).toordinal()
+    table_a = EBVDailyTable(
+        day=np.array([d1, d1, d2, d3], dtype=np.int64),
+        player_id=np.array([101, 102, 101, 102], dtype=np.int64),
+        o_poss=np.array([50.0, 50.0, 50.0, 50.0], dtype=np.float64),
+        d_poss=np.array([50.0, 50.0, 50.0, 50.0], dtype=np.float64),
+        leaves=np.array(
+            [
+                [1.0, 2.0, 0.5, -0.5, 0.2, 0.3, 0.4, 0.1],
+                [-1.0, -2.0, -0.5, 0.5, -0.2, -0.3, -0.4, -0.1],
+                [10.0, 20.0, 5.0, -5.0, 2.0, 3.0, 4.0, 1.0],
+                [-10.0, -20.0, -5.0, 5.0, -2.0, -3.0, -4.0, -1.0],
+            ],
+            dtype=np.float64,
+        ),
+    )
+    table_b = EBVDailyTable(
+        day=table_a.day.copy(),
+        player_id=table_a.player_id.copy(),
+        o_poss=table_a.o_poss.copy(),
+        d_poss=table_a.d_poss.copy(),
+        leaves=np.where((table_a.day >= d2)[:, None], table_a.leaves * 999.0, table_a.leaves),
+    )
+    la, oa, da = compute_decayed_ebv_leaves(table_a, pids, d2, h_box_seasons=6.0, k_ebv=50.0)
+    lb, ob, db = compute_decayed_ebv_leaves(table_b, pids, d2, h_box_seasons=6.0, k_ebv=50.0)
+    np.testing.assert_array_equal(la, lb)
+    np.testing.assert_array_equal(oa, ob)
+    np.testing.assert_array_equal(da, db)
