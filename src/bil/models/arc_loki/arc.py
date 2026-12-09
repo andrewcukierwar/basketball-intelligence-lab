@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import json
 import resource
+import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -170,6 +171,23 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def arc_loki_code_hashes(pkg_dir: Path | None = None) -> dict[str, str]:
+    """Return SHA-256 digests of all Python modules under ``src/bil/models/arc_loki``."""
+    base = pkg_dir or Path(__file__).resolve().parent
+    return {f"src/bil/models/arc_loki/{p.name}": _sha256_file(p) for p in sorted(base.glob("*.py"))}
+
+
+def git_head_sha(cwd: Path | None = None) -> str:
+    """Resolve current git HEAD SHA for build-manifest provenance."""
+    target = cwd or Path(__file__).resolve().parent
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=target, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
 
 
 def build_design_matrix(
@@ -1697,6 +1715,8 @@ def _materialize_arc(
     action_ev_manifest = action_ev_dir / "manifest.json"
     manifest: dict[str, Any] = {
         "contract": CONTRACT,
+        "git_head": git_head_sha(),
+        "code_sha256": arc_loki_code_hashes(),
         "arms": list(arms),
         "asof_seasons": list(ASOF_OUTPUT_SEASONS),
         "dev_diagnostic_seasons": [2021, 2022],

@@ -10,11 +10,14 @@ import pytest
 
 import bil.models.arc_loki.validation as val_mod
 from bil.models.arc_loki.validation import (
+    CODE_FILES,
     _sha256_file,
     compute_paired_possession_views,
     score_frozen,
     verify_benchmark_binding,
+    verify_build_manifest_code_hashes,
     verify_freeze,
+    write_freeze,
 )
 
 
@@ -122,3 +125,111 @@ def test_score_frozen_clears_stale_cache_and_enforces_binding(
     with pytest.raises(ValueError, match="Benchmark binding mismatch"):
         score_frozen(tmp_path / "freeze.json", out_dir=out_dir, results_path=tmp_path / "out.json")
     assert saw_cleared
+
+
+def test_write_freeze_enforces_build_manifest_code_hashes_and_resolves_tags(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Create minimal fake repo tree with code, doc, and manifests
+    for rel in (*CODE_FILES, "docs/research/arc-loki-methodology.md"):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"# {rel}\n")
+
+    code_hashes = {rel: _sha256_file(tmp_path / rel) for rel in CODE_FILES}
+    arc_dir = tmp_path / "arc"
+    loki_dir = tmp_path / "loki"
+    aev_dir = tmp_path / "action_ev"
+    for d in (arc_dir, loki_dir, aev_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    (aev_dir / "manifest.json").write_text(
+        json.dumps({"frozen_parent_year": 2022, "alpha_ast": 0.25, "alpha_foul": 0.5})
+    )
+    (arc_dir / "dev_selection.json").write_text(
+        json.dumps(
+            {
+                "activity_window_days": 365,
+                "h_lineup_seasons": 1.5,
+                "h_box_seasons": 1.5,
+                "k_ebv": 4000.0,
+                "lambda_o": 2000.0,
+                "lambda_d": 8000.0,
+                "frozen_s_o": 1.46,
+                "frozen_s_d": 2.33,
+                "box_reg_h_box_seasons": 6.0,
+                "box_reg_k_box": 500.0,
+                "box_reg_frozen_s_o": 1.75,
+                "box_reg_frozen_s_d": 3.55,
+            }
+        )
+    )
+    loki_base = {
+        "code_sha256": code_hashes,
+        "frozen_loki_scales": {"s_o": 0.79, "s_d": 1.11},
+        "frozen_arm_scales": {"loki": {"s_o": 0.79, "s_d": 1.11}},
+        "cov_beats_diag_pre2023": True,
+        "cov_dev_mse": 0.84,
+        "diag_dev_mse": 0.92,
+    }
+    (loki_dir / "manifest.json").write_text(json.dumps(loki_base))
+    (loki_dir / "loki_fit.json").write_text("{}")
+
+    man_files = (
+        "action_ev/manifest.json",
+        "arc/manifest.json",
+        "arc/dev_selection.json",
+        "loki/manifest.json",
+        "loki/loki_fit.json",
+    )
+
+    # 1. Missing code_sha256 in arc manifest -> write_freeze must refuse
+    (arc_dir / "manifest.json").write_text(json.dumps({"contract": "test"}))
+    with pytest.raises(ValueError, match="missing 'code_sha256'"):
+        write_freeze(
+            tmp_path / "freeze.json",
+            root=tmp_path,
+            arc_dir=arc_dir,
+            loki_dir=loki_dir,
+            action_ev_dir=aev_dir,
+            manifest_files=man_files,
+        )
+
+    # 2. Mismatched code_sha256 in arc manifest -> write_freeze must refuse
+    bad_hashes = {**code_hashes, CODE_FILES[0]: "0" * 64}
+    (arc_dir / "manifest.json").write_text(json.dumps({"code_sha256": bad_hashes}))
+    with pytest.raises(ValueError, match="code_sha256 mismatch"):
+        verify_build_manifest_code_hashes(
+            {"code_sha256": bad_hashes}, code_hashes, label="arc/manifest.json"
+        )
+    with pytest.raises(ValueError, match="code_sha256 mismatch"):
+        write_freeze(
+            tmp_path / "freeze.json",
+            root=tmp_path,
+            arc_dir=arc_dir,
+            loki_dir=loki_dir,
+            action_ev_dir=aev_dir,
+            manifest_files=man_files,
+        )
+
+    # 3. Matching code_sha256 -> succeeds and resolves tag SHAs via _git_rev_parse
+    (arc_dir / "manifest.json").write_text(json.dumps({"code_sha256": code_hashes}))
+    fake_refs = {
+        "HEAD": "a" * 40,
+        "m11c-prescoring-freeze": "d3dc1ea9cd33fe61bab4a2d475615c3f5bbfa765",
+        "m11c-prescoring-freeze-initial": "0796efb8d3f0b66aa7f39378a6927a82e96b409f",
+    }
+    monkeypatch.setattr(val_mod, "_git_rev_parse", lambda ref, *, root=tmp_path: fake_refs[ref])
+    rec = write_freeze(
+        tmp_path / "freeze.json",
+        root=tmp_path,
+        arc_dir=arc_dir,
+        loki_dir=loki_dir,
+        action_ev_dir=aev_dir,
+        manifest_files=man_files,
+    )
+    assert rec["prescoring_tags"]["m11c-prescoring-freeze"] == fake_refs["m11c-prescoring-freeze"]
+    assert (
+        rec["prescoring_tags"]["m11c-prescoring-freeze-initial"]
+        == fake_refs["m11c-prescoring-freeze-initial"]
+    )

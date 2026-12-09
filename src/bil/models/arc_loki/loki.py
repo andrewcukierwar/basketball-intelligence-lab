@@ -51,7 +51,9 @@ from bil.models.arc_loki.arc import (
     SEASON_DAYS,
     _write_asof_partition,
     active_player_mask,
+    arc_loki_code_hashes,
     build_design_matrix,
+    git_head_sha,
     load_arc_daily_ratings,
     solve_ebv_rapm_from_gram,
 )
@@ -1308,6 +1310,8 @@ def _materialize_loki(
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
     manifest: dict[str, Any] = {
         "contract": CONTRACT,
+        "git_head": git_head_sha(),
+        "code_sha256": arc_loki_code_hashes(),
         "activity_window_days": ACTIVITY_WINDOW_DAYS,
         "arms": list(LOKI_ARMS),
         "asof_seasons": list(ASOF_OUTPUT_SEASONS),
