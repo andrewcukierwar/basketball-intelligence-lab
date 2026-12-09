@@ -1021,3 +1021,18 @@ V2 remains the event source of record.
   - the explicit `lebron-box-prior-hard-v1` manifest pin in `validation.py` (v2 already enforces it through `inputs_sha256`)
   - the `followups.py` docstring and `CODE` cleanups
 - **Unchanged:** ADR-0052, ADR-0053 and every frozen record.
+
+
+## ADR-0060 — ARC / LOKI replication contract and zero-label policy (M11c)
+
+- **Date:** 2026-12-08.
+- **Status:** Accepted (preregistered under #362 / #363 before any ARC or LOKI implementation or 2023+ scoring).
+- **Evidence class:** Original (replication protocol and zero-label governance); LUMA's high-level ARC v3 and LOKI architecture is Documented in the public one-pagers and research notes audited on 2026-12-08.
+- **Context.** M11c (#362–#367) builds a faithful architectural replication of LUMA Basketball Research's **ARC v3** (Expected Box Value prior Bayesian RAPM) and **LOKI** (covariant-subskill predictive ARC) on BIL's verified 2004–26 canonical warehouse. As of 2026-12-08, LUMA's full technical papers remain unpublished (`Full paper coming soon`), while published rating outputs are released under CC BY 4.0 (*"the model and its method are not open source"*).
+- **Decision.**
+  - **Zero-label discipline.** Published `lumahoops.org` ARC and LOKI ratings must never be read, downloaded, or used for training, hyperparameter tuning, credit-split selection, or model selection during `#363`–`#366`.
+  - **Data-period boundary.** Every fitted parameter (pricing parents for forecasting clocks, RAPM penalties, prior scales, subskill decay half-lives, aging curves, team-context weights, and Ledoit-Wolf skill covariance) uses strictly data before `2023-07-01`. Evaluation seasons (`2023–25` Gold, `2025–26` Silver) freeze all fitted parents and perform strictly causal pre-cutoff filtering.
+  - **Optional post-freeze agreement diagnostic.** Only strictly *after* `#367` commits its freeze record (`docs/research/arc-loki-freeze-v1.json`) may an agent fetch LUMA's CC BY 4.0 open-data outputs (at most 1 request/second, stored privately under `data/raw/external/arc_loki/` with SHA-256 receipts, never committed) for aggregate correlation/agreement diagnostics with attribution to LUMA Basketball Research. Agreement is never treated as evidence of accuracy (Project Plan Rule 5).
+  - **Frozen code is read-only.** ARC/LOKI implementation lives in `src/bil/models/arc_loki/` and must not mutate packages hashed by existing freeze records (`lebron`, `pipm`, `bpm`, `darko`, `rapm`, `xpm`, `pulse`, `bil.features.box`).
+- **Unchanged:** ADR-0001, ADR-0051 through ADR-0059, Project Plan Rules 1–8, zero temporal leakage, and all frozen M11 baselines.
+- **Links:** [#362](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/362), [#363](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/363), [#364](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/364), [#365](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/365), [#366](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/366), [#367](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/367), [specification](research/arc-loki-methodology.md)
