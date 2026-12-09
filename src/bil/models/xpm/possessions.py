@@ -74,8 +74,11 @@ FloatArray = NDArray[np.float64]
 BoolArray = NDArray[np.bool_]
 IntArray = NDArray[np.int64]
 
-CONTRACT = "xpm-possessions-issue-352-v2"
+CONTRACT = "xpm-possessions-issue-427-v3"
 RECENTER_MIN_ATTEMPTS = 500  # Original: prior league attempts of the class needed to recenter
+RECENTER_MODES = ("cumulative", "trailing", "prior")  # cumulative is v2's rule (#427 double count)
+RECENTER_MODE = "trailing"  # Original (#427), the primary rule declared before any build
+RECENTER_WINDOW_DAYS = 30  # Original (#427), trailing window length; not tuned
 P_HAT_CLIP = (0.001, 0.999)  # Original
 X_2P = 127.33  # S7 fg2_pct stabilization (xpm-methodology.md §3.2)
 W_2PA = {"w0": 0.0, "w25": 0.25, "w50": 0.50}
@@ -252,20 +255,24 @@ WITH joined AS (
   ASOF LEFT JOIN mcum mc ON mc.id = b.shooter_id AND mc.cls = b.cls
     AND b.game_date > mc.game_date
 )
-SELECT *, (m_b + x * ((m_p + x * l_p) / (a_p + x))) / (a_b + x) AS p_hat_raw FROM joined;
--- Original amendment (2026-12-07): strictly as-of league recentering of p̂ by class. delta is the
--- league's realized make rate minus its mean p̂ over regular-season attempts dated before the
--- possession's date this season, zero below the attempt threshold.
+SELECT *, (m_p + x * l_p) / (a_p + x) AS p_prior, x / (a_b + x) AS w_prior,
+  (m_b + x * ((m_p + x * l_p) / (a_p + x))) / (a_b + x) AS p_hat_raw FROM joined;
+-- Original amendments: strictly as-of league recentering of p̂ by class, over regular-season
+-- attempts dated before the possession's date this season, zero below the attempt threshold.
+--   cumulative (v2, 2026-12-07): delta = realized - mean p_hat_raw, season to date; p_hat_raw + delta.
+--   trailing (#427): the same gap over the {window} days ending at the last earlier game date.
+--   prior (#427): delta = realized - mean prior-season p_prior, season to date, added to the
+--     prior only, so p_hat_raw + w_prior * delta. A shooter's own makes never enter twice.
 CREATE OR REPLACE TEMP TABLE ldaily AS
-SELECT cls, game_date, sum(made) AS m, count(*) AS a, sum(p_hat_raw) AS sp
+SELECT cls, game_date, sum(made) AS m, count(*) AS a, sum({reference}) AS sp
 FROM rated0 WHERE season_type = 'regular' GROUP BY cls, game_date;
 CREATE OR REPLACE TEMP TABLE lcum AS
 SELECT cls, game_date, sum(m) OVER w AS m, sum(a) OVER w AS a, sum(sp) OVER w AS sp
-FROM ldaily WINDOW w AS (PARTITION BY cls ORDER BY game_date);
+FROM ldaily WINDOW w AS (PARTITION BY cls ORDER BY game_date {frame});
 CREATE OR REPLACE TEMP TABLE rated AS
 WITH d AS (
   SELECT r.*, CASE WHEN {recenter} AND coalesce(c.a, 0) >= {min_attempts}
-                   THEN c.m / c.a - c.sp / c.a ELSE 0.0 END AS delta
+                   THEN ({scale}) * (c.m / c.a - c.sp / c.a) ELSE 0.0 END AS delta
   FROM rated0 r ASOF LEFT JOIN lcum c ON c.cls = r.cls AND r.game_date > c.game_date
 )
 SELECT * EXCLUDE (delta),
@@ -328,11 +335,17 @@ KEY_COLUMNS = (
 )
 
 
-def build_rated(db: duckdb.DuckDBPyConnection, now: int, *, recenter: bool = True) -> None:
+def build_rated(
+    db: duckdb.DuckDBPyConnection, now: int, *, recenter: bool = True, mode: str | None = None
+) -> None:
     """Create ``rated`` and ``delta`` from ``owned``, ``mr``, ``pl`` and ``tl`` (prior now-1).
 
     ``recenter=False`` reproduces #314's ``shooter_modelrow_asof`` for the FT and 3PA terms.
+    ``mode`` picks the recentering rule (``RECENTER_MODES``; default ``RECENTER_MODE``).
     """
+    mode = RECENTER_MODE if mode is None else mode
+    if mode not in RECENTER_MODES:
+        raise ValueError(f"unknown recentering mode {mode!r}")
     values = {
         "prev": now - 1,
         "x_ft": repr(X_FT),
@@ -342,6 +355,14 @@ def build_rated(db: duckdb.DuckDBPyConnection, now: int, *, recenter: bool = Tru
         "min_attempts": RECENTER_MIN_ATTEMPTS,
         "lo": P_HAT_CLIP[0],
         "hi": P_HAT_CLIP[1],
+        "window": RECENTER_WINDOW_DAYS,
+        "reference": "p_prior" if mode == "prior" else "p_hat_raw",
+        "scale": "r.w_prior" if mode == "prior" else "1.0",
+        "frame": (
+            f"RANGE BETWEEN INTERVAL {RECENTER_WINDOW_DAYS - 1} DAYS PRECEDING AND CURRENT ROW"
+            if mode == "trailing"
+            else "ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"
+        ),
     }
     _script(db, RATE_XPM_SQL.format(**values))
     db.execute(DELTA_SQL)
@@ -427,7 +448,12 @@ def _classes(
 
 
 def build_season(
-    source: SeasonSource, data_root: Path, out: Path, temp: Path, digests: dict[str, str]
+    source: SeasonSource,
+    data_root: Path,
+    out: Path,
+    temp: Path,
+    digests: dict[str, str],
+    mode: str | None = None,
 ) -> dict[str, Any]:
     """Write one season's xPM possession rows and return its receipt."""
     processed, raw = data_root / "processed", data_root / "raw"
@@ -481,7 +507,7 @@ def build_season(
             team_prev=_quote(str(team_prev)),
         ),
     )
-    build_rated(db, source.year)
+    build_rated(db, source.year, mode=mode)
     db.execute(f"CREATE TEMP TABLE context AS {CONTEXT_SQL}")
     data = db.execute(ROWS_SQL).fetchnumpy()
     rows = len(data["game_id"])
@@ -545,7 +571,10 @@ def build_season(
     return receipt
 
 
-def run(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> dict[str, Any]:
+def run(
+    data_root: Path, out: Path, seasons: Sequence[int] | None = None, mode: str | None = None
+) -> dict[str, Any]:
+    mode = RECENTER_MODE if mode is None else mode
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     started = time.perf_counter()
@@ -555,7 +584,7 @@ def run(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> dic
     temp = staging / "duckdb-temp"
     temp.mkdir()
     digests: dict[str, str] = {}
-    receipts = [build_season(s, data_root, staging, temp, digests) for s in sources]
+    receipts = [build_season(s, data_root, staging, temp, digests, mode) for s in sources]
     temp.rmdir()
     code = {
         m.__name__: _sha256(Path(m.__file__ or ""))
@@ -570,7 +599,12 @@ def run(data_root: Path, out: Path, seasons: Sequence[int] | None = None) -> dic
             "x_3p": X_3P,
             "x_2p": X_2P,
             "w_2pa": W_2PA,
-            "recenter": {"min_attempts": RECENTER_MIN_ATTEMPTS, "clip": list(P_HAT_CLIP)},
+            "recenter": {
+                "mode": mode,
+                "min_attempts": RECENTER_MIN_ATTEMPTS,
+                "clip": list(P_HAT_CLIP),
+                "window_days": RECENTER_WINDOW_DAYS if mode == "trailing" else None,
+            },
             "targets": [f"y_{t}" for t in TARGETS],
             "garbage": {"period_at_least": GARBAGE_PERIOD, "abs_margin_at_least": GARBAGE_MARGIN},
             "foul_state": {"seconds": FOUL_SECONDS, "lead": list(FOUL_LEAD)},
@@ -674,6 +708,7 @@ def falsify(build: Path) -> dict[str, Any]:
         _verify(path, receipt["output_sha256"])
         data = db.execute(
             "SELECT season_type, offense_team_id, defense_team_id, game_id, model_points, "
+            "month(game_date) AS month, "
             + ", ".join(f"y_{t}" for t in TARGETS)
             + f" FROM read_parquet({_quote(str(path))})"
             + f" WHERE season_start_year <= {DEVELOPMENT_END_YEAR}"
@@ -713,6 +748,25 @@ def falsify(build: Path) -> dict[str, Any]:
                     "split_half_offense_corr": round(_split_half(y, off, parity), 4),
                     "split_half_defense_corr": round(_split_half(y, dfn, parity), 4),
                 }
+            if scope == "regular":
+                month = np.asarray(data["month"], dtype=np.int64)[keep]
+                entry["monthly_drift_per_100"] = {
+                    t: {
+                        str(m): round(
+                            100
+                            * float(
+                                (
+                                    np.asarray(data[f"y_{t}"], dtype=np.float64)[keep][month == m]
+                                    - actual[month == m]
+                                ).mean()
+                            ),
+                            4,
+                        )
+                        for m in np.unique(month).tolist()
+                    }
+                    for t in TARGETS
+                    if t != "raw"
+                }
             seasons.append(entry)
         decomposition.append(_decompose(db, path, receipt["label"]))
     db.close()
@@ -737,6 +791,24 @@ def falsify(build: Path) -> dict[str, Any]:
         "drift_decomposition": decomposition,
         "drift_flags": flagged,
         "residual_variance_not_reduced": not_reduced,
+        "recenter": manifest["config"]["recenter"],
+        "mean_abs_monthly_drift_per_100": {
+            t: round(
+                float(
+                    np.mean(
+                        [
+                            abs(v)
+                            for e in seasons
+                            if e["scope"] == "regular"
+                            for v in e["monthly_drift_per_100"][t].values()
+                        ]
+                    )
+                ),
+                4,
+            )
+            for t in TARGETS
+            if t != "raw"
+        },
         "mean_abs_drift_per_100": {
             t: round(float(np.mean([abs(e["targets"][t]["drift_per_100"]) for e in seasons])), 4)
             for t in TARGETS
@@ -750,12 +822,13 @@ def main() -> None:
     parser.add_argument("out", type=Path, help="a new output directory")
     parser.add_argument("--season", type=int, action="append", help="limit to these start years")
     parser.add_argument("--falsify-json", type=Path, help="write development-season aggregates")
+    parser.add_argument("--recenter", choices=RECENTER_MODES, default=RECENTER_MODE)
     parser.add_argument(
         "--falsify-only", action="store_true", help="skip the build; out must already exist"
     )
     args = parser.parse_args()
     if not args.falsify_only:
-        manifest = run(args.data_root, args.out, args.season)
+        manifest = run(args.data_root, args.out, args.season, args.recenter)
         print(
             json.dumps(
                 {
