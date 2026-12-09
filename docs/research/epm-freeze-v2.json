@@ -2,7 +2,10 @@
   "adr": "ADR-0062",
   "code_commit": "5cf5e50e2e3f361a26b5282a00177ec1bf7e42c5",
   "code_sha256": {
+    "bil/data/pilot_sources.py": "3fc95e378a45d6f893fea87ffec975dbf29b9ef1670419e1f92f4ce243742e86",
     "bil/features/box.py": "66170e63fd0c8aafc8544280a02fb342fb0a66f0e57d0beb2be366069bea8278",
+    "bil/features/skill_bundle.py": "e9bcdc504e2e6f44455b98217effb357c724493501912ed7813e14baa0ca0ad5",
+    "bil/features/skill_snapshot.py": "fbf4a39249249a566f45141b97bd2cebefdc321a476c60c07faa6cfb1f6b265b",
     "bil/models/epm/v2_audit.py": "f26a63a8d471751405f99aed42b5b43f767c0792a2553cef10ee3f9eaa0b903c",
     "bil/models/epm/v2_gates.py": "f1432ea13dde19be778a6cd375442cf9b56a98715cc2641103a34ae22b6b0ea6",
     "bil/models/epm/v2_inputs.py": "2ff39604d4e3b392d755a2ebe24631bf940cea20d3f81d01434fd5acbf702c0d",
@@ -19,9 +22,11 @@
     "bil/models/rapm/final_history_inner_score.py": "6476a869598da3357917748ecb027f3d3b94f9051350fe75a15da7eca3c99a64",
     "bil/models/rapm/final_history_inputs.py": "430879fe196ef802b6afb9c5b652ac0a7ee64c738463d115dadccc9376e82c62",
     "bil/models/rapm/final_history_run.py": "94e556ded2e58241a4f36a4a8c8ba6d26010b354d4c284293b8c7971bcaa0a5a",
+    "bil/models/rapm/final_history_selection.py": "7882cf414855b0719ee76786df9fac81c68cb67b90bc0b202f1ea801d671e55b",
     "bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
     "bil/models/rapm/targets.py": "a450a4fe500dc238ac89af19bad01110307c22bc50029be7fa4b2bdf62e07280",
-    "bil/models/spm.py": "42b1cfd95d70ab3e37047738fc105d1570ca5b1957db53e2eb9c6224f1a64930"
+    "bil/models/spm.py": "42b1cfd95d70ab3e37047738fc105d1570ca5b1957db53e2eb9c6224f1a64930",
+    "bil/models/spm_build.py": "8ca32d93ecd50f4573879f1cfbcf4659d7b7a12bca706d5fe541628f4eeb64fa"
   },
   "configuration": {
     "cadence": "daily (#129), fits on rows strictly before each origin",
@@ -53,7 +58,8 @@
   "decision": {
     "caveats": [
       "The candidate is the best of 10 finalists on the same folds, so the stage-2 gate is optimistic by construction (\u00a75).",
-      "Stage 3 drops #218's 0.25 minimum improvement and 100-treated-games floor: a data-informed design change registered in \u00a75.3."
+      "Stage 3 drops #218's 0.25 minimum improvement and 100-treated-games floor: a data-informed design change registered in \u00a75.3.",
+      "Effects are small relative to possession noise: about 0.9 (stage 2) and 0.1 (stage 3) points^2 per possession on an MSE of about 14,074."
     ],
     "result": "epm_v2 = raw x W5-H365 x (4000,4000) + #218 cold proxy; ei-v1-daily-r1pp-frozen stays frozen and unchanged",
     "stage2": "promote raw|W5-H365|4000_4000 over the v1 replay",
@@ -197,6 +203,9 @@
     "path": "docs/research/epm-v2-protocol.md",
     "sha256": "4caacaf6d4e17309251d22681a512b931a61e012e275cb65c062f02b8cfffa31"
   },
+  "provenance_notes": [
+    "The stage-2 result was scored at 5467036, before the scorer-input pinning in a9e1a1c, and was not regenerated. The pinning does not change the computation, and an independent recompute from the hashed archive matched exactly."
+  ],
   "run_commits": {
     "input_audit": "b9ab37e25320b711a4822b9b0a746fa9a20f2435",
     "stage1": "7cd04f391e2c6fe9219fbd69728cfa9e018055f4",

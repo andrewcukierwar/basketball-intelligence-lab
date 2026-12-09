@@ -3,7 +3,7 @@
 - **Date:** 2026-12-09
 - **Status:** Development selection and freeze completed. Outer validation and the M11 export are not started.
 - **Related issues:** #438. Earlier: `2026-12-08-epm-v2-registration.md`.
-- **Branch / commit / PR:** `claude/issue-438-epm-v2-runners`, PR #444 (freeze commit `a6a9b4f`).
+- **Branch / commit / PR:** `claude/issue-438-epm-v2-runners`, PR #444 (freeze first committed in `a6a9b4f`; final content, renumbered ADR-0062, after the merge with main).
 
 ## Objective and authorized scope
 
@@ -45,7 +45,7 @@ Implement and run the preregistered EPM v2 protocol (`epm-v2-protocol.md`, `4caa
 | `pytest -q` (full) | 1452 passed, 4 skipped |
 | `ruff check .`, `ruff format --check .`, `mypy src` | Pass |
 | #215 raw parity, 35 cells | Pass, max gap 9.5e-11 |
-| #215 anchors (stages 1–3) | ≤ 8e-14 |
+| #215 anchors (stages 1–3) | ≤ 8.2e-14 |
 | Skills gate | Pass, gap 0.0 |
 | Stage-2 recompute from the archive (independent script and reviewer) | Exact match |
 | Stage-3 negative control vs the stage-2 archive | Exact on all untreated possessions |
@@ -57,7 +57,8 @@ Implement and run the preregistered EPM v2 protocol (`epm-v2-protocol.md`, `4caa
 - Deferred review items:
   - an explicit #148 label-closure date assertion in the audit;
   - later-origin lineup poisoning, Skills-arm and `run_stage` publish/budget tests;
-  - reporting would-be-treated counts at origins without peer support (stage 3 had zero such origins).
+  - reporting would-be-treated counts at origins without peer support (stage 3 had zero such origins);
+  - unit tests for the scorer `main()` pins (stage-1 finalists, stage-2 result and surrogate digests).
 
 ## Next actions
 
