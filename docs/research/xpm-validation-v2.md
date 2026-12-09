@@ -36,7 +36,7 @@ Every delta is *arm minus `xpm`*, so a negative delta favours the arm. Possessio
 | Garbage-time 0.5 weight (sub-form) | `gt-weight` | possession | not run | +0.02 [-0.12, +0.16] | **+0.47** [+0.21, +0.72] | no difference shown |
 | Wider foul state (sub-form) | `foul-wide` | possession | not run | **-0.05** [-0.07, -0.03] | **-0.04** [-0.07, -0.01] | **arm better** (sensitivity only) |
 | Demographic, draft, height prior | `prior-box` | possession | -0.09 [-0.26, +0.08] | +0.03 [-0.13, +0.20] | -0.03 [-0.30, +0.23] | no gain shown |
-| In-season refresh | `static` | possession | **+5.44** [+3.94, +6.91] | **+5.45** [+3.96, +6.93] | **+7.55** [+5.45, +9.70] | gain |
+| In-season refresh | `static` | possession | **+5.44** [+3.94, +6.91] | **+5.45** [+3.96, +6.92] | **+7.55** [+5.45, +9.70] | gain |
 | Future-margin vs possession tuning | `stack-poss` | game | **+1.02** [+0.15, +1.97] | **+1.24** [+0.27, +2.26] | **+2.43** [+0.95, +3.95] | gain |
 | Overlap penalty (load) | `overlap-off` | game | +0.00 (γ = 0) | +0.00 (γ = 0) | +0.00 | no gain: γ = 0 again |
 | Overlap penalty (cosine, experimental) | `overlap-cos` | game | -0.07 [-0.55, +0.43] | -0.39 [-1.11, +0.37] | **-1.49** [-2.48, -0.46] | no gain shown |
