@@ -278,9 +278,13 @@ def load_season_possessions(data_root: Path, source: SeasonSource) -> list[Posse
             )
             SELECT m.game_id, m.possession_seq, e.seq, e.kind,
                    COALESCE(e.team_id, '') AS team_id,
-                   CAST(e.home_delta + e.away_delta AS DOUBLE) AS pts,
+                   CASE
+                       WHEN sa.attribution_rule = 'unassigned_dead_ball' THEN 0.0
+                       ELSE CAST(e.home_delta + e.away_delta AS DOUBLE)
+                   END AS pts,
                    e.source_event_id,
-                   a.p1, a.p2, a.p3
+                   a.p1, a.p2, a.p3,
+                   COALESCE(sa.attribution_rule, '') AS attribution_rule
             FROM read_parquet('{row_dir}/model_row.parquet') m
             JOIN read_parquet('{pilot_dir}/event.parquet') e
               ON e.game_id = m.game_id
@@ -290,13 +294,19 @@ def load_season_possessions(data_root: Path, source: SeasonSource) -> list[Posse
               ON a.game_id = e.game_id
              AND a.stream_revision = e.stream_revision
              AND a.seq = e.seq
+            LEFT JOIN read_parquet('{pilot_dir}/score_allocation.parquet') sa
+              ON sa.game_id = e.game_id
+             AND sa.stream_revision = e.stream_revision
+             AND sa.seq = e.seq
             WHERE e.kind IN ('shot', 'free_throw', 'rebound', 'turnover', 'foul')
             ORDER BY m.game_id, m.possession_seq, e.seq
             """
         ).fetchall()
 
     events_by_poss: dict[tuple[str, int], list[PossessionEvent]] = defaultdict(list)
-    for gid, pseq, seq, kind, team_id, pts, src_eid, p1, p2, p3 in ev_rows:
+    for gid, pseq, seq, kind, team_id, pts, src_eid, p1, p2, p3, attr_rule in ev_rows:
+        if kind == "free_throw" and attr_rule == "unassigned_dead_ball":
+            continue
         zone: str | None = None
         if kind == "shot":
             zone = shot_zones.get((gid, str(src_eid)))
@@ -467,7 +477,10 @@ def estimate_action_pricing(season: int, possessions: Sequence[PossessionRecord]
 
         # FT trips
         trips = _iter_ft_trips(evs, rec.offense_team_id)
-        for _, last_idx, is_and1, _, ft_evs in trips:
+        ft_internal_idxs: set[int] = set()
+        for first_idx, last_idx, is_and1, _, ft_evs in trips:
+            for k in range(first_idx, last_idx + 1):
+                ft_internal_idxs.add(k)
             ft_trip_n += 1
             ft_trip_k_sum += len(ft_evs)
             if is_and1:
@@ -504,7 +517,11 @@ def estimate_action_pricing(season: int, possessions: Sequence[PossessionRecord]
                             break
                         if evs[k].kind in ("shot", "turnover"):
                             break
-            elif ev.kind == "rebound" and ev.team_id == rec.offense_team_id:
+            elif (
+                ev.kind == "rebound"
+                and ev.team_id == rec.offense_team_id
+                and idx not in ft_internal_idxs
+            ):
                 oreb_n += 1
                 oreb_rem_pts += suffix_pts[idx + 1]
             elif ev.kind == "turnover" and ev.team_id == rec.offense_team_id:
@@ -794,9 +811,29 @@ def score_possessions(
                 ft_made = sum(1 for fe in ft_evs if fe.pts > 0)
                 last_missed = ft_evs[-1].pts == 0.0
 
+                # Detect retained-possession FTs (e.g., flagrant/clear-path/technical):
+                # another offensive shot/turnover/FT follows without an intervening rebound.
+                retained_poss = False
+                if not is_and1:
+                    for fwd in range(last_idx + 1, len(evs)):
+                        fev = evs[fwd]
+                        if fev.kind == "rebound":
+                            break
+                        if fev.team_id == off_tid and fev.kind in (
+                            "shot",
+                            "turnover",
+                            "free_throw",
+                        ):
+                            retained_poss = True
+                            break
+
                 if is_and1:
                     sel = xpts_and1
                     conv = float(ft_made) + (v_miss_ft if last_missed else 0.0) - xpts_and1
+                elif retained_poss:
+                    xp_bonus = float(len(ft_evs)) * pricing.p_ft
+                    sel = xp_bonus
+                    conv = float(ft_made) - xp_bonus
                 else:
                     xp_ft = xpts_ft_trip[str(k_len)]
                     sel = xp_ft - v_before
@@ -820,7 +857,9 @@ def score_possessions(
                         sa[13] += float(len(ft_evs))  # fta
                         sa[14] += float(ft_made)  # ftm
 
-                if last_missed:
+                if retained_poss:
+                    pending_miss_v = None
+                elif last_missed:
                     pending_miss_v = v_miss_ft
                 else:
                     pending_miss_v = None
@@ -1144,6 +1183,81 @@ def _write_subskills_parquet(
         con.execute(f"COPY sub TO '{path}' (FORMAT PARQUET, COMPRESSION ZSTD)")
 
 
+def aggregate_asof_player_ebv(
+    asof_dir: Path,
+    season: int,
+    target_date: date,
+    *,
+    k_ebv: float = 250.0,
+) -> dict[int, dict[str, float]]:
+    """Aggregate strict pre-cutoff (game_date < target_date) player EBV per 100 possessions.
+
+    Applies uniform pseudocount shrinkage ``N / (N + k_ebv)`` to every leaf channel so
+    exact tree additivity (``O-Shot + O-Poss == O-EBV``, ``D-Shot + D-Poss == D-EBV``)
+    is preserved to machine precision (< 1e-12).
+    """
+    path = asof_dir / f"{season}.parquet"
+    if not path.exists():
+        raise FileNotFoundError(f"Missing as-of EBV parquet: {path}")
+    with duckdb.connect() as con:
+        rows = con.execute(
+            f"""
+            SELECT player_id,
+                   SUM(o_poss) AS o_poss,
+                   SUM(d_poss) AS d_poss,
+                   SUM(o_shot_selection),
+                   SUM(o_shot_conversion),
+                   SUM(o_poss_generation),
+                   SUM(o_poss_retention),
+                   SUM(d_shot_selection),
+                   SUM(d_shot_conversion),
+                   SUM(d_poss_generation),
+                   SUM(d_poss_retention),
+                   MAX(pricing_season) AS pricing_season
+            FROM read_parquet('{path}')
+            WHERE game_date < ?
+            GROUP BY player_id
+            """,
+            [target_date],
+        ).fetchall()
+
+    out: dict[int, dict[str, float]] = {}
+    for row in rows:
+        pid = int(row[0])
+        o_poss = float(row[1])
+        d_poss = float(row[2])
+        p_season = int(row[11])
+        if p_season >= season:
+            raise ValueError(
+                f"Temporal leakage: as-of EBV for season {season} uses pricing_season={p_season}"
+            )
+        o_scale = (100.0 / (o_poss + k_ebv)) if o_poss > 0 else 0.0
+        d_scale = (100.0 / (d_poss + k_ebv)) if d_poss > 0 else 0.0
+        o_sel = float(row[3]) * o_scale
+        o_conv = float(row[4]) * o_scale
+        o_gen = float(row[5]) * o_scale
+        o_ret = float(row[6]) * o_scale
+        d_sel = float(row[7]) * d_scale
+        d_conv = float(row[8]) * d_scale
+        d_gen = float(row[9]) * d_scale
+        d_ret = float(row[10]) * d_scale
+        out[pid] = {
+            "o_poss": o_poss,
+            "d_poss": d_poss,
+            "o_shot_selection": o_sel,
+            "o_shot_conversion": o_conv,
+            "o_poss_generation": o_gen,
+            "o_poss_retention": o_ret,
+            "o_ebv": o_sel + o_conv + o_gen + o_ret,
+            "d_shot_selection": d_sel,
+            "d_shot_conversion": d_conv,
+            "d_poss_generation": d_gen,
+            "d_poss_retention": d_ret,
+            "d_ebv": d_sel + d_conv + d_gen + d_ret,
+        }
+    return out
+
+
 def build_action_ev(
     data_root: Path,
     out_dir: Path,
@@ -1155,16 +1269,37 @@ def build_action_ev(
     """Build action-EV pricing, descriptive & as-of EBV tables, and subskill counts."""
     t0 = time.perf_counter()
     out_dir.mkdir(parents=True, exist_ok=True)
-    all_sources = sorted(season_sources(), key=lambda s: s.year)
+    canonical_sources = sorted(season_sources(), key=lambda s: s.year)
+    earliest_year = canonical_sources[0].year
+    prev_year_map = {
+        canonical_sources[i].year: canonical_sources[i - 1].year
+        for i in range(1, len(canonical_sources))
+    }
     if seasons is not None:
         wanted = set(seasons)
-        all_sources = [s for s in all_sources if s.year in wanted]
+        all_sources = [s for s in canonical_sources if s.year in wanted]
+    else:
+        all_sources = canonical_sources
 
     pricings: dict[int, ActionPricing] = {}
     reconciliations: list[dict[str, Any]] = []
+    asof_reconciliations: list[dict[str, Any]] = []
     artifacts: dict[str, str] = {}
 
-    for idx, src in enumerate(all_sources):
+    def _load_or_get_pricing(year: int) -> ActionPricing:
+        if year in pricings:
+            return pricings[year]
+        p_path = out_dir / "pricing" / f"{year}.json"
+        if p_path.exists():
+            loaded = ActionPricing.from_dict(json.loads(p_path.read_text()))
+            pricings[year] = loaded
+            return loaded
+        raise ValueError(
+            f"Strict as-of pricing parent for season {year} is missing; "
+            f"build season {year} before scoring dependent seasons"
+        )
+
+    for src in all_sources:
         poss = load_season_possessions(data_root, src)
         desc_pricing = estimate_action_pricing(src.year, poss)
         pricings[src.year] = desc_pricing
@@ -1193,46 +1328,51 @@ def build_action_ev(
         _write_subskills_parquet(sub_path, src.year, sub_acc)
         artifacts[f"player_game_subskills/{src.year}.parquet"] = _sha256_file(sub_path)
 
-        # Strict as-of pricing parent: prior finished season, frozen at 2022 for 2023+
-        if src.year >= 2023:
-            if FROZEN_PARENT_YEAR not in pricings:
-                raise ValueError(
-                    f"Frozen pricing parent {FROZEN_PARENT_YEAR} must be built before {src.year}"
-                )
-            asof_pricing = pricings[FROZEN_PARENT_YEAR]
-        elif idx == 0:
-            asof_pricing = desc_pricing
-        else:
-            prev_year = all_sources[idx - 1].year
-            asof_pricing = pricings[prev_year]
+        # Strict as-of pricing parent: strictly prior finished season (frozen at 2022 for 2023+).
+        # The earliest canonical season (2004) has no prior PBP season and emits descriptive only.
+        if src.year == earliest_year:
+            continue
+        parent_year = FROZEN_PARENT_YEAR if src.year >= 2023 else prev_year_map[src.year]
+        asof_pricing = _load_or_get_pricing(parent_year)
+        if asof_pricing.season >= src.year:
+            raise ValueError(f"Temporal leakage: parent {asof_pricing.season} >= target {src.year}")
 
-        ebv_asof, _, _ = score_possessions(
+        ebv_asof, _, team_stats_asof = score_possessions(
             poss,
             asof_pricing,
             alpha_ast=alpha_ast,
             alpha_foul=alpha_foul,
             collect_subskills=False,
         )
+        asof_rec = verify_team_reconciliation(team_stats_asof, asof_pricing)
+        asof_rec["target_season"] = src.year
+        asof_rec["pricing_season"] = asof_pricing.season
+        asof_reconciliations.append(asof_rec)
+
         asof_path = out_dir / "player_game_ebv_asof" / f"{src.year}.parquet"
         _write_ebv_parquet(asof_path, src.year, asof_pricing.season, ebv_asof)
         artifacts[f"player_game_ebv_asof/{src.year}.parquet"] = _sha256_file(asof_path)
 
     rec_path = out_dir / "team_reconciliation.json"
-    rec_path.write_text(json.dumps(reconciliations, indent=2) + "\n")
+    rec_path.write_text(
+        json.dumps({"descriptive": reconciliations, "asof": asof_reconciliations}, indent=2) + "\n"
+    )
     artifacts["team_reconciliation.json"] = _sha256_file(rec_path)
 
     elapsed = time.perf_counter() - t0
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
+    all_recs = reconciliations + asof_reconciliations
     manifest: dict[str, Any] = {
         "contract": CONTRACT,
         "alpha_ast": alpha_ast,
         "alpha_foul": alpha_foul,
         "frozen_parent_year": FROZEN_PARENT_YEAR,
         "seasons": [s.year for s in all_sources],
+        "asof_seasons": [r["target_season"] for r in asof_reconciliations],
         "elapsed_seconds": round(elapsed, 2),
         "peak_rss_mib": round(peak_mb, 1),
-        "max_abs_net_err_100": max(r["max_abs_net_err_100"] for r in reconciliations),
-        "all_within_tolerance": all(r["within_tolerance"] for r in reconciliations),
+        "max_abs_net_err_100": max(r["max_abs_net_err_100"] for r in all_recs),
+        "all_within_tolerance": all(r["within_tolerance"] for r in all_recs),
         "artifacts": artifacts,
     }
     manifest_path = out_dir / "manifest.json"
