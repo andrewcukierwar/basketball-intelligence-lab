@@ -1,6 +1,6 @@
 # xPM stack, centering and game-forecast layer (M11a.4, #354)
 
-**Status:** Built and tested on synthetic data; one private build, `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v2.json](xpm-stack-v2.json) (the superseded v1 parameter file was removed). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
+**Status:** Built and tested on synthetic data. The current build is `xpm-stack-v3` (#426 fixes on v2's inputs; see [#426 revision](#426-revision-xpm-stack-v3)). Before it came `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v3.json](xpm-stack-v3.json) and [xpm-stack-v2.json](xpm-stack-v2.json) (the superseded v1 parameter file was removed). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. Nothing was fit, selected or tuned against xPM, EPM, LEBRON or game-line values. No metric was computed on any outcome dated 2023-07-01 or later: every tuning sample is asserted to end before it (`stack_build.season_grams` and `poss_grams` raise otherwise) and the forecast table carries no outcomes. Ratings and forecasts for 2023-24 to 2025-26 were produced from parents fixed before that date and are not scored here (#355 scores them after its freeze).
 
@@ -46,8 +46,15 @@ The 2022 parents of every arm (in-season; the file has every parent):
 
 | Arm | P_O | R_O | B90_O | M60_O | P_D | R_D | B90_D | M60_D | h | b̂ |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `xpm` | 0.352 | 0.482 | 0.170 | 0.202 | 0.188 | 0.607 | 0.100 | 0.263 | 2.465 | −2.046 |
+| `w2-0` | 0.341 | 0.477 | 0.202 | 0.142 | 0.177 | 0.533 | 0.000 | 0.232 | 2.465 | −2.041 |
+| `w2-50` | 0.369 | 0.476 | 0.143 | 0.269 | 0.207 | 0.660 | 0.328 | 0.278 | 2.465 | −2.052 |
+| `raw` | 0.302 | 0.450 | 0.145 | 0.138 | 0.124 | 0.508 | 0.000 | 0.132 | 2.457 | −2.040 |
+| `ctx-base` | 0.347 | 0.484 | 0.175 | 0.199 | 0.190 | 0.592 | 0.099 | 0.275 | 2.465 | −2.047 |
+| `prior-box` | 0.314 | 0.500 | 0.209 | 0.170 | 0.278 | 0.596 | 0.139 | 0.260 | 2.466 | −2.047 |
+| `stack-poss` | 0.382 | 0.503 | 0.464 | 0.000 | 0.407 | 0.710 | 0.447 | 0.123 | 2.468 | −2.050 |
 
-The weights sum to about 1.2 on offense and 1.16 on defense for `xpm`. The possession-tuned stack leans harder on B90 and not at all on offense M60. The `stack-poss` h and b̂ are its game-layer least-squares values.
+The table was empty in the version of this report merged with #354. The rows above (added under #426) are `xpm-stack-v2`'s unregularized 2022 parents. In v2 the ridge 2022 parent equals the unregularized one. `static` reuses `xpm`'s season-ahead parents. The weights sum to about 1.2 on offense and 1.16 on defense for `xpm`. The possession-tuned stack leans harder on B90 and not at all on offense M60. The `stack-poss` h and b̂ are its game-layer least-squares values.
 
 ## h and b̂ against −1.70
 
@@ -91,10 +98,58 @@ Pooled pre-2023 inner folds (the parent dated *t*−1 scored on target season *t
 
 | Stack | Margin-tuned margin MSE | Margin-tuned with ridge | Possession-tuned margin MSE | Margin-tuned possession MSE | Possession-tuned possession MSE |
 | --- | --- | --- | --- | --- | --- |
-| In-season | 175.852 | 175.560 | 175.790 | 13,940.83 | 13,939.02 |
+| In-season | 175.852 | 175.560 | 175.790 (ridge parents; see below) | 13,940.83 | 13,939.02 |
 | Season-ahead | 178.204 | n/a | 178.478 | 13,944.40 | 13,943.81 |
 
+**Correction (#426).** The in-season "possession-tuned margin MSE" of 175.790 was computed with the **ridge-regularized** possession parents, not the unregularized ones the table header states. The margin-tuned columns were unregularized as stated. With unregularized possession parents the value is 175.813 (`xpm-stack-v3`, whose stack Grams are identical to v2's). The conclusion below is unchanged. See [#426 revision](#426-revision-xpm-stack-v3).
+
 Reading: possession tuning is not worse than future-margin tuning on the margin metric in the in-season stack (175.79 against 175.85) and is worse in the season-ahead stack (178.48 against 178.20); on possession MSE it is better in both (by 1.8 and 0.6). All the differences are under 0.5%, so the data do not separate the objectives on pre-2023 folds. The direct margin objective has the less stable weights in the in-season stack, which met the preregistered falsification trigger; the regularized stack gains 0.29 (0.17%) margin MSE on the inner folds. The full comparison against #355's out-of-sample numbers belongs to M11a.5.
+
+## #426 revision (`xpm-stack-v3`)
+
+`xpm-stack-v3` uses code commit `b70ecf3` and the **same upstream inputs as v2** (`xpm-possessions-v2`, `xpm-rapm-v2`, `xpm-prior-v3`, `xpm-rolling-v2`), so only the #426 fixes differ. #428 rebuilds the stack on the #425 and #427 inputs. Every number here is fit on games before 2023-07-01.
+
+**Fixes.**
+
+1. **`RateBook.at` weights.** Once the 90-day window is live (at least 5,000 player-possessions), the league mean μ_k and the standardization of the role vectors are weighted by window minutes only. Previously, players with no window minutes carried their full previous-season minutes: 39.6% of the weight on 2021-11-15. These players keep their own previous-season rates, but they no longer weight the league reference. Spec §3.8 amended.
+2. **Causal stability anchor.** The ridge parent dated *t* is shrunk toward the unregularized parent dated *t*−1 (`stack.lagged_anchors`), not toward the 2022-23 parent. Inner fold *t* fits parent *t*−1, which is anchored on parent *t*−2. No fold's anchor has seen its test season, and no 2021-23 signal comes from a parent shrunk toward weights fit on those games. The first parent has no anchor and stays unregularized. Spec §3.6 amended.
+3. **Inner-fold report.** "Possession-tuned margin MSE" now uses the unregularized possession parents. The ridge parents are reported separately as `margin_mse_poss_ridge` when a ridge is selected.
+
+**Ridge strength and stability.** With the causal anchor, the inner-fold score is no longer monotone in κ. The selected strength is interior for most arms. After the ridge, **no in-season arm passes the stability rule.** For `xpm`, the only failing weight is `B90_D`: its 2022 ridge value is 0.011, and it flips between zero and nonzero twice across 2018 to 2022. The v2 "pass after ridge" came from pulling every parent onto the 2022 weights. The rule and grid are preregistered, so nothing was retuned. #428 reports both the unregularized and regularized weights, as §7 requires.
+
+| Margin stack (in-season) | Score at κ = 0 | Best score | κ |
+| --- | --- | --- | --- |
+| v2 (2022 anchor) | 175.852 | 175.560 | 100 (grid edge) |
+| v3 (lagged anchor) | 175.852 | 175.842 | 1 |
+
+`stack-poss` selects κ = 0 in v3: its possession-MSE score rises with any shrinkage.
+
+**2022 ridge parents (v3).** These now differ from the unregularized 2022 parents, because the anchor is the 2021 parent. For `xpm`, the regularized weights are 0.342, 0.486, 0.156 and 0.214 on offense and 0.303, 0.594, 0.011 and 0.277 on defense; h is 2.465 and b̂ is −2.045. The 2023+ ratings of every ridge arm change accordingly.
+
+**Overlap penalties** (pre-2023 games, unchanged samples):
+
+| Arm | κ v2 → v3 | Stable after ridge (v3) | γ v2 → v3 | Unconstrained γ v2 → v3 | γ′ v2 → v3 | γ′ plain v2 → v3 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `ctx-base` | 100.0 → 1.0 | no | 0.000 → 0.000 | -1.46 → -1.84 | 27.68 → 34.23 | 29.57 → 34.35 |
+| `prior-box` | 100.0 → 1.0 | no | 0.000 → 0.000 | -1.52 → -1.98 | 27.32 → 32.91 | 29.26 → 33.02 |
+| `raw` | 100.0 → 100.0 | no | 0.000 → 0.000 | -1.61 → -1.94 | 20.70 → 22.05 | 21.06 → 21.82 |
+| `stack-poss` | 100.0 → 0.0 | n/a (no ridge) | 0.000 → 0.000 | -0.78 → -1.01 | 23.32 → 21.38 | 24.83 → 21.38 |
+| `static` | n/a | n/a (no ridge) | 0.000 → 0.000 | -4.46 → -4.33 | 40.25 → 56.15 | 40.25 → 56.15 |
+| `w2-0` | 100.0 → 1.0 | no | 0.000 → 0.000 | -1.49 → -1.98 | 25.82 → 31.31 | 27.23 → 31.38 |
+| `w2-50` | 100.0 → 10.0 | no | 0.000 → 0.000 | -1.75 → -2.04 | 29.34 → 36.64 | 31.46 → 36.51 |
+| `xpm` | 100.0 → 1.0 | no | 0.000 → 0.000 | -1.51 → -1.90 | 27.44 → 33.87 | 29.34 → 33.97 |
+
+- **`overlap-load` remains null.** γ = 0 in every arm, and the unconstrained estimate becomes more negative (−1.51 → −1.90 for `xpm`). Correcting the league reference does not rescue the registered load penalty. #428 reports this as a negative mechanism result.
+- **`overlap-cos` γ′ rises** by about 20% in most arms (`xpm` 27.4 → 33.9) and by 40% in `static`. Previously, the depressed and mixed-weight standardization shrank S − S̄. #428 tests whether γ′ helps out of sample.
+
+**Inner folds (v3, pooled 2016-17 to 2022-23):**
+
+| Stack | Margin-tuned margin MSE | Margin-tuned with ridge | Possession-tuned margin MSE (plain) | Margin-tuned possession MSE | Possession-tuned possession MSE |
+| --- | --- | --- | --- | --- | --- |
+| In-season | 175.852 | 175.842 | 175.813 | 13,940.83 | 13,939.02 |
+| Season-ahead | 178.204 | n/a | 178.478 | 13,944.40 | 13,943.81 |
+
+The objectives still cannot be separated: every difference is under 0.03%. The causal ridge gains 0.010 margin MSE, against the 0.29 that v2's non-causal anchor appeared to gain.
 
 ## Back-to-back, replacement and forecast arithmetic
 
