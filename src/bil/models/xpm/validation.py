@@ -1,9 +1,9 @@
-"""Chronological xPM validation on the M11 harness (#355, spec §7).
+"""Chronological xPM validation on the M11 harness (#355 v1, #428 v2; spec §7).
 
 `freeze` writes the freeze record before any 2023+ outcome is scored. `score` refuses to run
 unless that record is committed and still matches the code and inputs. It then:
 
-1. exports each arm's as-of ratings from the private `xpm-stack-v2` build as M11 canonical daily
+1. exports each arm's as-of ratings from the private `xpm-stack-v4` build (v1: `xpm-stack-v2`) as M11 canonical daily
    snapshots (one per scored date; the build already has one snapshot per calendar day);
 2. scores the preregistered native possession predictor, level + sum offense oXPM - sum defense
    dXPM, with the level from LEBRON v2 `classic`'s lag-1 `recent:30` head (no context term);
@@ -62,13 +62,19 @@ from bil.models.refresh_cadence import _published_games
 from bil.models.team_outcomes import BoxIndex, Game, metrics, paired
 from bil.models.xpm import forecast
 
-VERSION = "xpm-freeze-v1"
+VERSION = "xpm-freeze-v2"  # #428; v1 (#355) is historical, verified at its freeze commit
 ROOT = RESEARCH.parents[1]
-FREEZE = RESEARCH / "xpm-freeze-v1.json"
+FREEZE = RESEARCH / "xpm-freeze-v2.json"
+FREEZE_V1 = RESEARCH / "xpm-freeze-v1.json"
 PRIMARY = ("xpm",)
-# Arms in the private xpm-stack-v2 build. `gt-weight` and `foul-wide` are not built (omitted).
-ARMS = ("xpm", "w2-0", "w2-50", "raw", "ctx-base", "prior-box", "stack-poss", "static")
-OMITTED_ARMS = ("gt-weight", "foul-wide")
+# Arms in the private xpm-stack-v4 build. `gt-weight` and `foul-wide` are fixed-weight
+# substitutions into xpm's frozen stack (#428); v1 omitted them.
+SUBSTITUTION_ARMS = ("gt-weight", "foul-wide")
+ARMS = (
+    "xpm", "w2-0", "w2-50", "raw", "ctx-base", "prior-box", "stack-poss", "static",
+    *SUBSTITUTION_ARMS,
+)  # fmt: skip
+OMITTED_ARMS: tuple[str, ...] = ()
 # Forecast-layer variants of `xpm` (spec §7 "Game modifiers"): they change only the game layer.
 VARIANTS = ("overlap-off", "overlap-cos", "b2b-refit", "b2b-off")
 DEV_YEARS = (2021, 2022)
@@ -92,16 +98,17 @@ IGNORED_IN_CHECK = ("harness_base_commit",)
 # not reach another model's package (`bil.models.bpm`, `bil.models.pipm`, ...), or edits there
 # break this freeze (#424).
 ROOTS = ("bil.models.xpm.validation", "bil.evaluation.m11_run")
-UPSTREAM = ("xpm-possessions-v2", "xpm-rapm-v2", "xpm-prior-v3", "xpm-rolling-v2")
-STACK = "xpm-stack-v2"
+UPSTREAM = ("xpm-possessions-v3", "xpm-rapm-v3", "xpm-prior-v4", "xpm-rolling-v4")
+POSSESSIONS, RAPM, PRIOR, ROLLING = UPSTREAM
+STACK = "xpm-stack-v4"
 BPM_NATIVE = "bpm-validation-v1/native"
 DOCS = (
     "xpm-methodology.md",
     "xpm-possessions.md",
     "xpm-features.md",
     "xpm-stack.md",
-    "xpm-stack-v2.json",
-    "xpm-possessions-v2.json",
+    "xpm-stack-v4.json",
+    "xpm-possessions-v3.json",
     "xpm-features-v1.json",
 )
 SEGMENTS = ("rookie", "established", "low_minute", "traded")
@@ -119,6 +126,7 @@ def variant_id(variant: str) -> str:
 POSSESSION_ABLATIONS = {
     arm: (model_id(arm), model_id("xpm"))
     for arm in ("w2-0", "w2-50", "raw", "ctx-base", "prior-box", "static", "stack-poss")
+    + SUBSTITUTION_ARMS
 }
 # Game ablations against `xpm` on projected-minutes margin MSE: every arm and the four
 # forecast-layer variants.
@@ -136,6 +144,19 @@ POSSESSION_STRUCTURAL = {
     "xpm_vs_pipm_classic": ("xpm", "pipm_classic"),
 }
 GAME_STRUCTURAL = {f"xpm_vs_{name}": ("xpm", name) for name in (*GAME_COMPARATORS, *BASELINES)}
+# B2B-matched diagnostic (#428): the comparators' game signals carry no back-to-back term, so
+# `xpm-b2b-off` against each comparator separates rating accuracy from the schedule layer, and
+# each comparator with xPM's pre-2023 b-hat B2B term added (head refit on dev) is the secondary
+# view. Reported; they decide nothing.
+B2B_SUFFIX = "+b2b"
+GAME_B2B_MATCHED = {
+    **{f"xpm_b2b_off_vs_{name}": (variant_id("b2b-off"), name) for name in GAME_COMPARATORS},
+    **{f"xpm_vs_{name}{B2B_SUFFIX}": ("xpm", f"{name}{B2B_SUFFIX}") for name in GAME_COMPARATORS},
+    **{
+        f"xpm_b2b_refit_vs_{name}{B2B_SUFFIX}": (variant_id("b2b-refit"), f"{name}{B2B_SUFFIX}")
+        for name in GAME_COMPARATORS
+    },
+}
 XPM_MODELS = tuple(model_id(a) for a in ARMS)
 
 
@@ -229,9 +250,11 @@ def input_hashes(processed: Path, cache: Path) -> dict[str, str]:
             "xpm_stack_manifest": sha256_file(stack / "manifest.json"),
             "xpm_stack_outputs_verified": str(verify_stack_outputs(stack)),
             "xpm_stack_parameters": sha256_file(stack / "parameters.json"),
-            "xpm_rapm_selection": sha256_file(processed / "xpm-rapm-v2" / "selection.json"),
-            "xpm_prior_parents": sha256_file(processed / "xpm-prior-v3" / "parents.json"),
+            "xpm_rapm_selection": sha256_file(processed / RAPM / "selection.json"),
+            "xpm_prior_parents": sha256_file(processed / PRIOR / "parents.json"),
             "adr_0056_text": _sha_text(adr_text()),
+            "adr_0061_text": _sha_text(adr_text("ADR-0061")),
+            "xpm_freeze_v1": sha256_file(FREEZE_V1),
             "bpm_freeze": sha256_file(RESEARCH / "bpm-freeze-v1.json"),
             "bpm_validation_native": sha256_file(processed / BPM_NATIVE / "native.json"),
             "m11_rating_cache": sha256_file(cache / "rating-cache.json"),
@@ -252,8 +275,8 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
     stack = processed / STACK
     manifest = _json(stack / "manifest.json")
     parameters = _json(stack / "parameters.json")
-    selection = _json(processed / "xpm-rapm-v2" / "selection.json")
-    parents = _json(processed / "xpm-prior-v3" / "parents.json")
+    selection = _json(processed / RAPM / "selection.json")
+    parents = _json(processed / PRIOR / "parents.json")
     builds = {
         name: {
             "manifest_sha256": sha256_file(processed / name / "manifest.json"),
@@ -264,8 +287,9 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
     }
     return {
         "version": VERSION,
-        "issue": 355,
-        "specification": "docs/research/xpm-methodology.md §7 and §5, ADR-0056",
+        "issue": 428,
+        "specification": "docs/research/xpm-methodology.md §7 and §5, ADR-0056, ADR-0061 "
+        "(amendments after v1 scoring; xpm-freeze-v1 stays the clean preregistered record)",
         "harness_base_commit": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip(),
@@ -296,14 +320,20 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
         "arms": list(ARMS),
         "arm_model_ids": {arm: model_id(arm) for arm in ARMS},
         "game_variants": {v: variant_id(v) for v in VARIANTS},
-        "omitted_arms": {
-            "arms": list(OMITTED_ARMS),
-            "reason": "Spec §7 makes them sensitivities that substitute fresh RAPM and M60 fits "
-            "into xpm's frozen stack. #353 built no gt-weight or foul-wide RAPM arm (each arm "
-            "took about 25 minutes of ridge fits on the full cutoff schedule, plus rolling M60 "
-            "fits), and the #354 stack driver has no fixed-weight substitution mode. Building "
-            "both needs new fits and a new driver, so they are recorded as not run. §5 forbids "
-            "adding forms after the freeze",
+        "omitted_arms": {"arms": list(OMITTED_ARMS), "reason": "none omitted in v2"},
+        "substitution_arms": {
+            "arms": list(SUBSTITUTION_ARMS),
+            "rule": "spec §7 frozen-stack substitution: each arm's own decayed R and M60 (built "
+            "in xpm-rapm-v3 and xpm-rolling-v4 with xpm's selected h and lambdas) enter xpm's "
+            "dated stack weights, h, b-hat, gamma and gamma-prime unchanged; nothing is refit",
+        },
+        "b2b_matched": {
+            "pairs": {n: list(p) for n, p in GAME_B2B_MATCHED.items()},
+            "comparator_b2b": "comparator game raw signal + (pace/100) * b-hat * (B2B_home - "
+            "B2B_away), with b-hat the xpm forecast row's pre-2023 parent value and the "
+            "comparator's daily head refit on the 2021-23 development games with the same term",
+            "role": "diagnostic; separates player-rating accuracy from the schedule layer. "
+            "No verdict decides anything",
         },
         "predictor": {
             "possession": "level + sum offense oXPM - sum defense dXPM, per 100 possessions",
@@ -388,12 +418,15 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
         "scope": "DARKO's exact scored possessions and games (match_possessions and match_games "
         "against the archived outer captures)",
         "luck_drift_check": "post-freeze: mean(y_w - y_raw) per 100 of regular-season rows of "
-        "xpm-possessions-v2 for 2023-24 to 2025-26, flagged above 0.2 in absolute value",
+        f"{POSSESSIONS} for 2023-24 to 2025-26, flagged above 0.2 in absolute value",
         "external_diagnostic": "not run (optional, spec §6)",
         "known_deviations": [
             "the stack was tuned and its parents dated before 2023-07-01, but gamma and gamma-"
-            "prime were fit on 2009-10 to 2022-23 games and the stability ridge is anchored on "
-            "the 2022-23 parent: development-period label",
+            "prime were fit on 2009-10 to 2022-23 games, and the stability ridge shrinks the "
+            "parent dated t toward the unregularized parent dated t-1 (ADR-0061, #426), so the "
+            "2022-23 ridge parent touches 2021-23: development-period label",
+            "v2 amends #425-#427 after xpm-freeze-v1 was scored on 2023-26 (ADR-0061): Gold is "
+            "previously inspected and Silver development-exposed for every v2 comparison",
             "xpm and its b2b arms use X2's -1.70, a constant fit on 2016-26 that overlaps the "
             "evaluation seasons (overlapping-external-constant label)",
             "overlap-load fits gamma = 0 in every arm, so the primary equals overlap-off",
@@ -401,7 +434,7 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "wrapper; the BPM and PIPM comparators keep the canonical default 0",
         ],
         "interpretation_choices": [
-            "gt-weight and foul-wide are recorded as not run (omitted_arms)",
+            "gt-weight and foul-wide are fixed-weight substitutions (substitution_arms)",
             "variants share xpm's possession predictions, so possession ablations list only the "
             "seven arms that differ in ratings",
             "an overlap-cos head is fit on the cos layer with b-hat; the registered text fits "
@@ -686,6 +719,13 @@ def forecast_positions(t: dict[str, Any], games: list[Game]) -> Any:
     return at
 
 
+def b2b_term(t: dict[str, Any], games: list[Game]) -> Any:
+    """xPM's pre-2023 back-to-back term in margin points per game: (pace/100) * b-hat *
+    (B2B_home - B2B_away), with b-hat each forecast row's dated parent (#428 diagnostic)."""
+    c = _sub(t, forecast_positions(t, games))
+    return forecast.FROZEN_PACE / 100.0 * c["b_hat"] * (c["b2b_home"] - c["b2b_away"])
+
+
 def _sub(t: dict[str, Any], at: Any) -> dict[str, Any]:
     return {k: v[at] for k, v in t.items() if k != "pos" and hasattr(v, "__getitem__")}
 
@@ -755,8 +795,12 @@ def comparator_game_preds(
     pace: float,
     team_cfg: dict[str, Any],
     canonical: dict[str, tuple[Path, str]],
+    b2b: tuple[Any, Any] | None = None,
 ) -> dict[str, tuple[Any, Any]]:
-    """M11's projected-view game predictions for the comparators, as `m11_run.run` builds them."""
+    """M11's projected-view game predictions for the comparators, as `m11_run.run` builds them.
+
+    With ``b2b`` (dev and scored B2B terms), each comparator is also scored with that term added
+    to its raw signal and its head refit on dev with the term (``<name>+b2b``)."""
     replay = cache / "replay.duckdb"
     dev_team = m11_run.team_raw(dev, all_games, team_cfg["half_life"], team_cfg["ridge"])
     raw_team = m11_run.team_raw(games, all_games, team_cfg["half_life"], team_cfg["ridge"])
@@ -767,9 +811,14 @@ def comparator_game_preds(
     for name in GAME_COMPARATORS:
         source = canonical.get(name)
         dev_adapter = load_rating_adapter(name, data, replay, DEV_YEARS, canonical=source)
-        head = daily_head(dev, game_raw(dev, index, dev_adapter, pace, view="projected")[0])
+        dev_raw = game_raw(dev, index, dev_adapter, pace, view="projected")[0]
+        head = daily_head(dev, dev_raw)
         adapter = load_rating_adapter(name, data, replay, seasons, canonical=source)
-        preds[name] = calibrate(game_raw(games, index, adapter, pace, view="projected")[0], head)
+        raw = game_raw(games, index, adapter, pace, view="projected")[0]
+        preds[name] = calibrate(raw, head)
+        if b2b is not None:
+            head_b2b = daily_head(dev, dev_raw + b2b[0])
+            preds[f"{name}{B2B_SUFFIX}"] = calibrate(raw + b2b[1], head_b2b)
     return preds
 
 
@@ -786,7 +835,7 @@ GROUP BY ALL ORDER BY ALL
 
 def luck_drift(db: Any, processed: Path, first: int = 2023, last: int = 9999) -> dict[str, Any]:
     """League-mean adjusted-minus-actual points per 100 by season (spec §7 luck drift)."""
-    files = [str(p) for p in sorted((processed / "xpm-possessions-v2").glob("20*.parquet"))]
+    files = [str(p) for p in sorted((processed / POSSESSIONS).glob("20*.parquet"))]
     rows = db.execute(DRIFT_SQL.format(files=files, first=first, last=last)).fetchall()
     return {
         str(int(s)): {
@@ -928,9 +977,10 @@ def score(data: Path, cache: Path, baseline: Path, output: Path) -> None:
                 pace,
                 team_cfg,
                 bpm_files,
+                (b2b_term(tables["xpm"], dev), b2b_term(tables["xpm"], actual_games)),
             )
         )
-        game_pairs = {**GAME_ABLATIONS, **GAME_STRUCTURAL}
+        game_pairs = {**GAME_ABLATIONS, **GAME_STRUCTURAL, **GAME_B2B_MATCHED}
         game_year = np.array([g.season for g in actual_games])
         by_game_season = {
             str(s): game_block(
@@ -1030,10 +1080,20 @@ def dry(data: Path, cache: Path, output: Path) -> None:
             game_preds.update({variant_id(var): variants[var] for var in VARIANTS})
     game_preds.update(
         comparator_game_preds(
-            data, cache, dev, index, games, dev, DEV_YEARS, pace, team_cfg, bpm_files
+            data,
+            cache,
+            dev,
+            index,
+            games,
+            dev,
+            DEV_YEARS,
+            pace,
+            team_cfg,
+            bpm_files,
+            (b2b_term(tables["xpm"], dev),) * 2,
         )
     )
-    game = game_block(dev, game_preds, {**GAME_ABLATIONS, **GAME_STRUCTURAL})
+    game = game_block(dev, game_preds, {**GAME_ABLATIONS, **GAME_STRUCTURAL, **GAME_B2B_MATCHED})
     with xpm_game_replacement():
         adapter = load_rating_adapter(
             "xpm",

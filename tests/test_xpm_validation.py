@@ -53,12 +53,17 @@ def test_model_ids_and_pairs_follow_spec_section_7() -> None:
         "prior-box",
         "static",
         "stack-poss",
+        "gt-weight",
+        "foul-wide",
     }
     assert set(v.GAME_ABLATIONS) == {*v.ARMS[1:], *v.VARIANTS}
     for a, r in (*v.POSSESSION_ABLATIONS.values(), *v.GAME_ABLATIONS.values()):
         assert r == "xpm" and a != "xpm"
-    assert set(v.OMITTED_ARMS) == {"gt-weight", "foul-wide"}
-    assert not set(v.OMITTED_ARMS) & set(v.ARMS)
+    assert v.OMITTED_ARMS == () and set(v.SUBSTITUTION_ARMS) <= set(v.ARMS)
+    # B2B-matched diagnostic (#428): b2b-off against each comparator, and comparators with b-hat
+    for name in v.GAME_COMPARATORS:
+        assert v.GAME_B2B_MATCHED[f"xpm_b2b_off_vs_{name}"] == ("xpm-b2b-off", name)
+        assert v.GAME_B2B_MATCHED[f"xpm_vs_{name}+b2b"] == ("xpm", f"{name}+b2b")
     assert v.BOOTSTRAP_RESAMPLES == 2000 and v.BOOTSTRAP_SEED == 2023
 
 
@@ -266,7 +271,7 @@ def test_game_block_reports_margin_mse_with_game_and_week_intervals() -> None:
 
 
 def test_luck_drift_is_the_adjusted_minus_raw_mean_per_100(tmp_path: Path) -> None:
-    root = tmp_path / "xpm-possessions-v2"
+    root = tmp_path / v.POSSESSIONS
     root.mkdir()
     with duckdb.connect() as db:
         db.execute(f"""COPY (SELECT * FROM (VALUES
@@ -398,16 +403,40 @@ def test_committed_freeze_record_matches_the_hashed_code() -> None:
     #424 moved the closure off BPM and PIPM, so the v1 closure no longer matches HEAD's and
     `check_freeze` refuses to rescore v1; a rescore needs a replay at that commit.
     """
-    frozen = json.loads(v.FREEZE.read_text())
-    assert frozen["version"] == v.VERSION
+    frozen = json.loads(v.FREEZE_V1.read_text())
+    assert frozen["version"] == "xpm-freeze-v1"
     for path, digest in frozen["code_sha256"].items():
         blob = subprocess.check_output(["git", "show", f"{XPM_FREEZE_COMMIT}:{path}"], cwd=v.ROOT)
         assert hashlib.sha256(blob).hexdigest() == digest, path
     assert frozen["bootstrap"] == {"resamples": 2000, "seed": 2023}
-    assert frozen["omitted_arms"]["arms"] == list(v.OMITTED_ARMS)
-    assert set(frozen["arm_parameters"]) == set(v.ARMS)
-    assert set(frozen["game_ablations"]) == set(v.GAME_ABLATIONS)
-    assert set(frozen["possession_ablations"]) == set(v.POSSESSION_ABLATIONS)
+    assert frozen["omitted_arms"]["arms"] == ["gt-weight", "foul-wide"]
+    v1_arms = set(v.ARMS) - set(v.SUBSTITUTION_ARMS)
+    assert set(frozen["arm_parameters"]) == v1_arms
+    assert set(frozen["game_ablations"]) == {*v1_arms - {"xpm"}, *v.VARIANTS}
+    assert set(frozen["possession_ablations"]) == set(v.POSSESSION_ABLATIONS) - set(
+        v.SUBSTITUTION_ARMS
+    )
     for name in ("xpm-possessions-v2", "xpm-rapm-v2", "xpm-prior-v3", "xpm-rolling-v2"):
         assert len(frozen["builds"][name]["manifest_sha256"]) == 64
     assert frozen["selected_parameters"]["b2b_x2"] == forecast.B2B_X2
+
+
+def test_b2b_term_is_the_pre_2023_schedule_layer() -> None:
+    from types import SimpleNamespace
+
+    t = {
+        "game_id": np.array(["g1", "g2"]),
+        "game_date": np.array([date(2024, 1, 2).toordinal(), date(2024, 1, 3).toordinal()]),
+        "b_hat": np.array([-2.0, -2.0]),
+        "b2b_home": np.array([1.0, 0.0]),
+        "b2b_away": np.array([0.0, 1.0]),
+        "neutral_site": np.array([False, False]),
+    }
+    t["pos"] = {"g1": 0, "g2": 1}
+    games = [
+        SimpleNamespace(game_id="g2", day=date(2024, 1, 3)),
+        SimpleNamespace(game_id="g1", day=date(2024, 1, 2)),
+    ]
+    term = v.b2b_term(t, games)  # type: ignore[arg-type]
+    pace = forecast.FROZEN_PACE / 100.0
+    np.testing.assert_allclose(term, [pace * 2.0, -pace * 2.0])
