@@ -1036,3 +1036,22 @@ V2 remains the event source of record.
   - **Frozen code is read-only.** ARC/LOKI implementation lives in `src/bil/models/arc_loki/` and must not mutate packages hashed by existing freeze records (`lebron`, `pipm`, `bpm`, `darko`, `rapm`, `xpm`, `pulse`, `bil.features.box`).
 - **Unchanged:** ADR-0001, ADR-0051 through ADR-0059, Project Plan Rules 1–8, zero temporal leakage, and all frozen M11 baselines.
 - **Links:** [#362](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/362), [#363](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/363), [#364](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/364), [#365](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/365), [#366](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/366), [#367](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/367), [specification](research/arc-loki-methodology.md)
+
+## ADR-0061 — xPM v2 amendments after v1 scoring (#425, #426, #427)
+
+- **Date:** 2026-12-09.
+- **Status:** Accepted (lead, under the maintainer's 2026-12-09 instruction to work through #425–#428). This decision binds `xpm-freeze-v2` (#428).
+- **Evidence class:** Original (governance and methodology amendments).
+- **Context.** `xpm-freeze-v1` was committed and scored on 2023–26 outcomes in #355, and its results are published in [xpm-validation.md](research/xpm-validation.md). Among other things, it reports `overlap-cos` helping in Silver, the stability ridge outcome, and B2B carrying most of the native game-view gain. An independent review of the **pre-2023** code and artifacts then found defects: demographics imputation, the daily schedule end, the returning-veteran universe, the RateBook weights, the non-causal stability anchor, the inner-fold report, and double counting in the p̂ recentering. These were filed as #425, #426 and #427.
+- **Decisions.**
+  - **The fixes are amendments made after v1 scoring, and are disclosed as such.** Each corrects a defect found in pre-2023 code or artifacts. Each replacement rule is either a direct correction of the defect or was chosen on development seasons only, and for #427 the selection criterion was declared before either candidate was built. No 2023+ outcome was read to design, select or tune any of them. The authors had, however, seen v1's 2023+ results, so the amendments are not blind to them.
+  - **Evidence labels for v2.** Gold (2023–25) is *previously inspected* and Silver (2025–26) is *development-exposed* for every v2 comparison. v2 results are diagnostics of the corrected implementation, not a fresh holdout confirmation. `xpm-freeze-v1` remains the clean preregistered record and is never overwritten.
+  - **Amended rules.**
+    - Spec §3.2: trailing 30-day recentering (#427).
+    - Spec §3.6: the stability ridge is anchored on the parent dated *t*−1 (#426).
+    - Spec §3.8: the RateBook weights follow the league reference (#426).
+    - #425: imputation and universe corrections; no spec rule changed.
+    - No other preregistered rule, arm, threshold or decision metric changes.
+  - **Reporting.** `xpm-validation-v2` reports v2 against v1 on every decision metric, including v1 findings that v2 reverses, and every null or negative mechanism result.
+- **Unchanged:** ADR-0056, project plan rules 1–8, zero temporal leakage, and `xpm-freeze-v1` and its results.
+- **Links:** [#425](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/425), [#426](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/426), [#427](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/427), [#428](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/428), [#355](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/355), ADR-0056, ADR-0058

@@ -107,7 +107,7 @@ Reading: possession tuning is not worse than future-margin tuning on the margin 
 
 ## #426 revision (`xpm-stack-v3`)
 
-`xpm-stack-v3` uses code commit `b70ecf3` and the **same upstream inputs as v2** (`xpm-possessions-v2`, `xpm-rapm-v2`, `xpm-prior-v3`, `xpm-rolling-v2`), so only the #426 fixes differ. #428 rebuilds the stack on the #425 and #427 inputs. Every number here is fit on games before 2023-07-01.
+`xpm-stack-v3` uses code commit `b70ecf3` and the **same upstream inputs as v2** (`xpm-possessions-v2`, `xpm-rapm-v2`, `xpm-prior-v3`, `xpm-rolling-v2`), so only the #426 fixes differ. #428 rebuilds the stack on the #425 and #427 inputs. Every number here is fit on games before 2023-07-01. These fixes came after `xpm-freeze-v1` was scored (ADR-0061).
 
 **Fixes.**
 
@@ -140,7 +140,7 @@ Reading: possession tuning is not worse than future-margin tuning on the margin 
 | `xpm` | 100.0 → 1.0 | no | 0.000 → 0.000 | -1.51 → -1.90 | 27.44 → 33.87 | 29.34 → 33.97 |
 
 - **`overlap-load` remains null.** γ = 0 in every arm, and the unconstrained estimate becomes more negative (−1.51 → −1.90 for `xpm`). Correcting the league reference does not rescue the registered load penalty. #428 reports this as a negative mechanism result.
-- **`overlap-cos` γ′ rises** by about 20% in most arms (`xpm` 27.4 → 33.9) and by 40% in `static`. Previously, the depressed and mixed-weight standardization shrank S − S̄. #428 tests whether γ′ helps out of sample.
+- **`overlap-cos` γ′ rises** by about 20% in most arms (`xpm` 27.4 → 33.9) and by 40% in `static`, but only 6.5% in `raw`, and it falls in `stack-poss` (23.3 → 21.4). Previously, the depressed and mixed-weight standardization shrank S − S̄. v1 (#355) already found `overlap-cos` better in Silver. #428 rescores it under `xpm-freeze-v2`, and its 2023+ results carry the previously-inspected labels of [ADR-0061](../DECISIONS.md#adr-0061--xpm-v2-amendments-after-v1-scoring-425-426-427).
 
 **Inner folds (v3, pooled 2016-17 to 2022-23):**
 
@@ -149,7 +149,7 @@ Reading: possession tuning is not worse than future-margin tuning on the margin 
 | In-season | 175.852 | 175.842 | 175.813 | 13,940.83 | 13,939.02 |
 | Season-ahead | 178.204 | n/a | 178.478 | 13,944.40 | 13,943.81 |
 
-The objectives still cannot be separated: every difference is under 0.03%. The causal ridge gains 0.010 margin MSE, against the 0.29 that v2's non-causal anchor appeared to gain.
+The objectives still cannot be separated. In-season, the margin difference is 0.02% and the possession difference about 0.004%. Season-ahead, margin tuning is ahead by 0.15%. The causal ridge gains 0.010 margin MSE, against the 0.29 that v2's non-causal anchor appeared to gain.
 
 ## Back-to-back, replacement and forecast arithmetic
 
