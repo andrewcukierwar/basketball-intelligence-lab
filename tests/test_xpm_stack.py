@@ -175,7 +175,7 @@ def test_select_ridge_scores_every_kappa_and_prefers_the_anchor_when_data_are_no
         grams[s] = st.Gram.from_design(x, y, date(s + 1, 4, 1).toordinal())
     openers[2023] = date(2023, 10, 25).toordinal()
     anchor = np.array([1.0, 0.5, 0.2])
-    sel = st.select_ridge(grams, 2, openers, anchor)
+    sel = st.select_ridge(grams, 2, openers, {t: anchor for t in grams})
     assert set(sel["scores"]) == {str(k) for k in st.RIDGE_KAPPAS}
     assert sel["kappa"] in st.RIDGE_KAPPAS
     assert sel["kappa"] > 0  # a short noisy sample is better shrunk toward the anchor
@@ -371,3 +371,73 @@ def test_neutral_site_games_have_no_home_edge() -> None:
         np.array([False, True, False, True, False]),
     )  # fmt: skip
     assert x[:, 0].tolist() == [1.0, 0.0, 1.0, 0.0, 1.0]
+
+
+# --- #426: causal stability anchor --------------------------------------------------------------
+
+
+def test_lagged_anchor_parents_never_see_a_later_season() -> None:
+    """The ridge parent dated t is shrunk toward the plain parent dated t - 1, so replacing the
+    2022 sample leaves every earlier ridge parent unchanged (a 2022 anchor would move them)."""
+    grams, openers = season_grams_synthetic(range(2006, 2023))
+    plain = st.fit_parents(grams, 2, openers)
+    anchors = st.lagged_anchors(plain)
+    assert set(anchors) == {t for t in plain if t - 1 in plain}
+    ridge = st.fit_parents(grams, 2, openers, kappa=10.0, anchors=anchors)
+    other = dict(grams)
+    x, y = make_design(n=300, true_w=(9.0, 9.0, 9.0, 9.0))
+    other[2022] = st.Gram.from_design(x, y, last_day=date(2023, 4, 10).toordinal())
+    other_plain = st.fit_parents(other, 2, openers)
+    other_ridge = st.fit_parents(
+        other, 2, openers, kappa=10.0, anchors=st.lagged_anchors(other_plain)
+    )
+    for t in range(min(ridge), 2022):
+        np.testing.assert_array_equal(other_ridge[t].weights, ridge[t].weights)
+    # the old fixed anchor (the 2022 parent) moves them
+    fixed = st.fit_parents(grams, 2, openers, kappa=10.0, anchor=plain[2022].weights)
+    moved = st.fit_parents(other, 2, openers, kappa=10.0, anchor=other_plain[2022].weights)
+    assert not np.allclose(fixed[2021].weights, moved[2021].weights)
+    # the first parent has no earlier parent to anchor on and is fit unregularized
+    first = min(plain)
+    assert ridge[first].ridge == 0.0
+    np.testing.assert_array_equal(ridge[first].weights, plain[first].weights)
+
+
+def test_select_ridge_folds_skip_parents_without_an_anchor() -> None:
+    grams, openers = season_grams_synthetic(range(2006, 2023))
+    plain = st.fit_parents(grams, 2, openers)
+    sel = st.select_ridge(grams, 2, openers, st.lagged_anchors(plain))
+    assert sel["kappa"] in st.RIDGE_KAPPAS
+    assert all(np.isfinite(v) for v in sel["scores"].values())
+    assert np.isnan(st.select_ridge(grams, 2, openers, {})["scores"]["0.0"])
+
+
+def test_inner_fold_report_scores_plain_possession_parents_and_ridge_separately() -> None:
+    """#426: the "possession-tuned" margin MSE uses the unregularized parents; the ridge parents
+    go to their own key."""
+    from types import SimpleNamespace
+
+    import bil.models.xpm.stack_run as sr
+
+    grams, openers = season_grams_synthetic(range(2006, 2023))
+    pgrams: dict[int, st.Gram] = {}
+    for s in grams:
+        x, y = make_design(n=300)
+        pgrams[s] = st.Gram.from_design(x[:, [0, 2, 3, 4, 5]], y, last_day=grams[s].last_day)
+    plain = st.fit_parents(grams, 2, openers)
+    ridge = st.fit_parents(grams, 2, openers, kappa=100.0, anchors=st.lagged_anchors(plain))
+    fam = {"plain": plain, "ridge": None, "stability": None}
+    pfam = {"plain": st.fit_parents(pgrams, 1, openers), "ridge": {}, "stability": None}
+    xs = SimpleNamespace(grams_ahead=grams, grams_ins=grams)
+    out = sr.inner_fold_report(
+        xs,  # type: ignore[arg-type]
+        {"ahead": fam, "ins": fam},
+        {"ahead": pfam, "ins": pfam},
+        {"ahead": pgrams, "ins": pgrams},
+        {"ahead": plain, "ins": plain},
+        {"ahead": ridge, "ins": ridge},
+    )
+    row = out["ins"]["folds"]["2022"]
+    assert row["margin_mse_poss_tuned"] == pytest.approx(grams[2022].mse(plain[2021].beta))
+    assert row["margin_mse_poss_ridge"] == pytest.approx(grams[2022].mse(ridge[2021].beta))
+    assert row["margin_mse_poss_tuned"] != row["margin_mse_poss_ridge"]
