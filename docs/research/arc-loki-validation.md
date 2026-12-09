@@ -232,7 +232,7 @@ Single-season descriptive `arc` has mean year-to-year $r = 0.6568$ (2021→2025)
 | `loki − loki_no_context` | `−0.47 [−1.04, +0.10]` | `−0.97 [−1.85, −0.04]` | `−0.02 [−0.55, +0.52]` | `+0.17 [−0.69, +1.10]` | `+0.0272 [−0.0010, +0.0563]` | `+0.0600 [+0.0155, +0.1051]` |
 | `loki − arc` | `+1.61 [+0.44, +2.80]` | `+2.92 [+1.13, +4.82]` | `+1.37 [+0.17, +2.57]` | `+1.28 [−0.45, +3.06]` | `+0.0410 [+0.0006, +0.0845]` | `+0.0574 [−0.0029, +0.1197]` |
 
-- **Next-season independent zero-prior RAPM (2021→2022 .. 2024→2025):** `arc_box_reg` (`mean_r = 0.5013`, `RMSE = 2.714`) > `arc_unit_scale` (`0.4902`, `2.172`) > `arc` (`0.4556`, `2.902`) > `loki_no_aging` (`0.4384`) > `loki` (`0.4364`) > `loki_diag` (`0.4352`) > `loki_no_context` (`0.4319`).
+- **Next-season independent zero-prior RAPM (2022→2023, 2023→2024):** `arc_box_reg` (`mean_r = 0.5013`, `RMSE = 2.714`) > `arc_unit_scale` (`0.4902`, `2.172`) > `arc` (`0.4556`, `2.902`) > `loki_no_aging` (`0.4384`) > `loki` (`0.4364`) > `loki_diag` (`0.4352`) > `loki_no_context` (`0.4319`).
 - **Rookie / low-minute slices (point `var_mse`, no paired slice CIs in M11):** On Gold, `arc_box_reg` (`14196.56` rookie, `14288.39` low-minute) and `arc` (`14197.01` / `14289.05`) both outperform `loki` (`14198.79` / `14290.23`) and `loki_diag` (`14199.19` / `14290.61`); same pattern on Silver (`arc` `14263.60` rookie vs. `loki` `14266.13`).
 
 ### 8.4 Outcome-Informed v2 Verdicts & M12 Recommendation
