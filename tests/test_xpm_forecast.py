@@ -359,3 +359,53 @@ def test_possession_counts_before_a_cutoff_ignore_later_rows() -> None:
     a, b = sd.PossessionCounts(first), sd.PossessionCounts(both)
     np.testing.assert_array_equal(a.before(2008, 1055), b.before(2008, 1055))
     assert not np.array_equal(a.before(2008, 1200), b.before(2008, 1200))
+
+
+# --- #426: one league reference for the role-rate weights ---------------------------------------
+
+
+def two_season_box(inactive_minutes: float, days: int) -> tuple[sb.RateBook, int]:
+    """Four players in 2007 and 2008, and player 5 only in 2007 with ``inactive_minutes``."""
+    from bil.models.xpm.features import BoxTable
+
+    rows = []  # (season, day, player, minutes, poss, oreb)
+    open07, open08 = date(2007, 10, 30).toordinal(), date(2008, 10, 28).toordinal()
+    for k in range(60):
+        for p in (1, 2, 3, 4):
+            rows.append((2007, open07 + k, p, 30.0, 60.0, 1.0 + p))
+    rows.append((2007, open07 + 61, 5, inactive_minutes, inactive_minutes * 2, inactive_minutes))
+    for k in range(days):
+        for p in (1, 2, 3, 4):
+            rows.append((2008, open08 + k, p, 30.0, 60.0, 1.0 + p))
+    n = len(rows)
+    values = np.zeros((n, len(SUMS)))
+    for i, (_, _, _, m, poss, oreb) in enumerate(rows):
+        values[i, COL["minutes"]] = m
+        values[i, COL["games"]] = 1.0
+        values[i, COL["poss"]] = poss
+        values[i, COL["oreb"]] = oreb
+    box = BoxTable(
+        season=np.array([r[0] for r in rows], dtype=np.int64),
+        day=np.array([r[1] for r in rows], dtype=np.int64),
+        regular=np.ones(n, dtype=bool),
+        player=np.array([r[2] for r in rows], dtype=np.int64),
+        team=np.full(n, "T1"),
+        game=np.array([f"{r[0]}{r[1]}" for r in rows]),
+        values=values,
+    )
+    return sb.RateBook(box), open08 + days
+
+
+def test_inactive_prior_season_players_cannot_shift_the_live_league_mean() -> None:
+    small, cutoff = two_season_box(100.0, days=40)  # 40 * 4 * 60 = 9,600 window possessions
+    big, _ = two_season_box(5000.0, days=40)
+    a_rates, a_mu, a_z = small.at(2008, cutoff)
+    b_rates, b_mu, b_z = big.at(2008, cutoff)
+    np.testing.assert_allclose(a_mu, b_mu)
+    np.testing.assert_allclose(a_z[:4], b_z[:4])
+    # the inactive player still carries his own previous-season rates
+    assert not np.allclose(a_rates[4], b_rates[4])
+    # before the window is live the reference is the previous season, which he is part of
+    early_small, early = two_season_box(100.0, days=10)  # 2,400 window possessions
+    early_big, _ = two_season_box(5000.0, days=10)
+    assert not np.allclose(early_small.at(2008, early)[1], early_big.at(2008, early)[1])
