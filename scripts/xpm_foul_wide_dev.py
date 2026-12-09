@@ -64,11 +64,9 @@ def run(data_root: Path, possessions: Path) -> dict[str, Any]:
     gammas: dict[str, list[dict[str, Any]]] = {a: [] for a in ARMS}
     scored_day: list[np.ndarray] = []
     scored_season: list[np.ndarray] = []
+    scorer = rapm.DevScorer(rows, design, rapm.ARMS["xpm"], months, blocks)
     for season, cutoff, end in blocks:
-        mask = (rows.season == season) & (~rows.playoff) & (rows.day >= cutoff.toordinal())
-        if end is not None:
-            mask &= rows.day < end.toordinal()
-        index = np.flatnonzero(mask)
+        index = scorer.scored_index(season, cutoff, end)  # DevScorer's own scored rows
         scored_day.append(rows.day[index])
         scored_season.append(rows.season[index])
         for arm in ARMS:
