@@ -427,7 +427,11 @@ class AttributeTable:
         value never uses a record dated after the day it describes. Missing age or height is
         imputed from ``impute`` (training mean) and flagged. Age (the three age terms) and height
         are imputed independently: a known age is never replaced because height is missing
-        (#425). ``attr_missing`` flags either one missing."""
+        (#425). A veteran with an unknown birth date (one or more seasons since debut) gets the
+        rookie mean age plus those seasons, and its three age terms follow from that age (#454,
+        Original; minute-weighted age rises about 0.95 years per season before 2023). Rookies
+        and players without a record keep the column means. ``attr_missing`` flags either one
+        missing."""
         at = self.position(players)
         present = at >= 0
         safe = np.where(present, at, 0)
@@ -442,11 +446,10 @@ class AttributeTable:
         draft = np.where(np.isfinite(pick), np.log1p(pick) / 4.0, 0.0)
         undrafted = np.where(present, self.undrafted[safe], 0.0)
         draft = np.where(undrafted > 0, np.log1p(60.0) / 4.0, draft)
-        experience = np.where(
-            present,
-            np.log1p(np.minimum(15, np.maximum(0, season_of(effective) - self.first_season[safe]))),
-            0.0,
+        seasons_in = np.where(
+            present, np.minimum(15, np.maximum(0, season_of(effective) - self.first_season[safe])), 0
         )
+        experience = np.log1p(seasons_in).astype(np.float64)
         out = np.column_stack(
             [
                 age_z,
@@ -461,6 +464,12 @@ class AttributeTable:
         )
         for j, rows in ((0, age_missing), (1, age_missing), (2, age_missing), (3, height_missing)):
             out[rows, j] = 0.0 if impute is None else impute[j]
+        veteran = age_missing & present & (seasons_in >= 1)
+        if impute is not None and veteran.any():
+            z = impute[0] + seasons_in[veteran] / 3.0
+            out[veteran, 0] = z
+            out[veteran, 1] = z**2
+            out[veteran, 2] = np.maximum(21.0 + 3.0 * z - AGE_HINGE, 0.0) / 3.0
         return out
 
 

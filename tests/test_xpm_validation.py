@@ -341,6 +341,16 @@ def test_adr_text_is_the_accepted_section() -> None:
     assert "## ADR-0057" not in text
 
 
+def test_adr_text_ignores_a_later_appended_adr() -> None:
+    """#455: appending an ADR after the bound one leaves its hashed text unchanged."""
+    last = "# Decisions\n\n## ADR-0061 — v2\n\n- body\n"
+    appended = last + "\n## ADR-0062 — later\n\n- other\n"
+    assert v.adr_text("ADR-0061", last) == v.adr_text("ADR-0061", appended)
+    assert v.adr_text("ADR-0061", appended) == "## ADR-0061 — v2\n\n- body\n"
+    with pytest.raises(ValueError, match="ADR-0099"):
+        v.adr_text("ADR-0099", last)
+
+
 def test_freeze_record_is_checked_against_the_commit_and_current_inputs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
