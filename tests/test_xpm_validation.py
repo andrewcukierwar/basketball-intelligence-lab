@@ -308,6 +308,28 @@ def test_closure_contains_this_module_and_the_harness_but_not_the_report() -> No
 
 
 @needs_source
+def test_closure_reaches_no_other_rating_model() -> None:
+    """Edits to BPM or PIPM must not move the xPM freeze (#424)."""
+    closure = v.import_closure()
+    for package in ("bpm", "pipm", "pulse"):
+        assert not any(p.startswith(f"src/bil/models/{package}/") for p in closure), package
+    assert "src/bil/evaluation/freeze.py" in closure
+
+
+@needs_source
+def test_neutral_helpers_match_the_bpm_and_pipm_copies() -> None:
+    from bil.evaluation import freeze
+    from bil.models.bpm import validation as bpm_validation
+    from bil.models.pipm import validation as pipm_validation
+
+    assert freeze.import_closure(bpm_validation.ROOTS) == bpm_validation.import_closure()
+    assert freeze.ROOT == bpm_validation.ROOT == v.ROOT
+    assert freeze.LEVEL_MODEL == pipm_validation.LEVEL_MODEL == v.LEVEL_MODEL
+    assert freeze.SEASONS == pipm_validation.SEASONS
+    assert v.BPM_COLD == bpm_validation.COLD
+
+
+@needs_source
 def test_adr_text_is_the_accepted_section() -> None:
     text = v.adr_text()
     assert text.startswith("## ADR-0056") and "Zero xPM labels" in text
@@ -354,7 +376,7 @@ def test_freeze_record_is_checked_against_the_commit_and_current_inputs(
         v.check_freeze(tmp_path, tmp_path)
 
 
-# The squash commit that landed the scored freeze (#355, PR #419).
+# The squash commit that landed the scored xPM v1 freeze (#355, PR #419).
 XPM_FREEZE_COMMIT = "f6aae53cde19dc17ea70692b1f53968494943da5"
 
 
@@ -371,16 +393,16 @@ def _has_commit(commit: str) -> bool:
     not _has_commit(XPM_FREEZE_COMMIT), reason="needs a git checkout with the freeze commit"
 )
 def test_committed_freeze_record_matches_the_hashed_code() -> None:
-    """The xPM freeze is historical since #414 changed BPM code in its import closure.
+    """xpm-freeze-v1 is historical: it matches the code at its freeze commit, not HEAD.
 
-    It must match the code at its freeze commit; rescoring needs a replay at that commit.
+    #424 moved the closure off BPM and PIPM, so the v1 closure no longer matches HEAD's and
+    `check_freeze` refuses to rescore v1; a rescore needs a replay at that commit.
     """
     frozen = json.loads(v.FREEZE.read_text())
     assert frozen["version"] == v.VERSION
     for path, digest in frozen["code_sha256"].items():
         blob = subprocess.check_output(["git", "show", f"{XPM_FREEZE_COMMIT}:{path}"], cwd=v.ROOT)
         assert hashlib.sha256(blob).hexdigest() == digest, path
-    assert set(frozen["code_sha256"]) == set(v.import_closure())
     assert frozen["bootstrap"] == {"resamples": 2000, "seed": 2023}
     assert frozen["omitted_arms"]["arms"] == list(v.OMITTED_ARMS)
     assert set(frozen["arm_parameters"]) == set(v.ARMS)
