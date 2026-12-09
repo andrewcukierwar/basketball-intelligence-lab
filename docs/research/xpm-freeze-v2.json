@@ -5905,7 +5905,7 @@
     "src/bil/models/xpm/forecast.py": "f068dcd125d5682773d29792b9cfe93df0ed64bf8e73f5d47916902473369f54",
     "src/bil/models/xpm/possessions.py": "e58e5e1a9b84e563b6550a8501dd85092d628a12fc0a304de12bd624c30665f9",
     "src/bil/models/xpm/rapm.py": "6482df5feb8c12d69d46154f6d71241c798750231cef42057eca92130cac88bc",
-    "src/bil/models/xpm/validation.py": "36232f8d210baa8250ea5fca3a7dd2e5c184c3805532a274d7100ee387fa8f4e"
+    "src/bil/models/xpm/validation.py": "3387b55cb135c5a771f8c44904f5ad83814b7ee2c29b044292b937b86cd3e399"
   },
   "cohorts": {
     "outer_gold_2023_25": [
@@ -6061,7 +6061,7 @@
     "overlap-cos": "xpm-overlap-cos",
     "overlap-off": "xpm-overlap-off"
   },
-  "harness_base_commit": "c670634d5767422b41db5c4c44f72dcef9ba1aba",
+  "harness_base_commit": "eadcbebfd58fb7772ea4314513871b79e7dd708d",
   "harness_base_commit_note": "HEAD when this record was written; the freeze commit is the commit that adds this file and the code hashes below, and `score` writes it as git_commit in native.json. Not part of the freeze check",
   "inputs_sha256": {
     "adr_0056_text": "06e114b260177f2220f8a19db4ab784495ef706892f2fca926aa6f59d86e9110",
@@ -6069,12 +6069,12 @@
     "bpm_freeze": "39c5aecc2a08003d8a526bd44c439cf5287bbfb4ecf4a5111902f5e68a01e408",
     "bpm_validation_native": "9bb45cfb8b514a1c6bd7e079d147f2df974e9ab6e3c6677102ea4833a2ecfcfe",
     "doc_xpm-features-v1.json": "beba96c286841b4a0c9efb21bccc9cfdeb2addb4f0f2f2d4b5ee29925ad3dc13",
-    "doc_xpm-features.md": "096d40fb3f483bec2b84de0398b6d490f0ce58d6ec75a93045500c202eb6360a",
-    "doc_xpm-methodology.md": "1ddca6efac3a9cf08da32a4f1178b6b03041840f424b1c968dd76c4538078901",
+    "doc_xpm-features.md": "f17981352df86e39309446a785318110d351ec7077d8568b901af6417bd3aef7",
+    "doc_xpm-methodology.md": "8b7a7889baef68758e743dcead8a820c5b064051f7608fd871581e1b1fa7129a",
     "doc_xpm-possessions-v3.json": "ca15ba254a32c7bfe4f1d8709253e4dd2807de60e13c6e25971b6f53776ebe69",
     "doc_xpm-possessions.md": "c816aea0a122331cf170eb34fba5bba4a4eb6ce4c2ecd5b83543d6242fe9e98e",
     "doc_xpm-stack-v4.json": "780e1c92f0317f24354bfee7475bf0cc5a7f52bea0ba15e7537dcfa229a6a529",
-    "doc_xpm-stack.md": "a0a74d675d2d9086fe6b0122184ab2693bd736e36fdefc1ddc9fedbe2341c929",
+    "doc_xpm-stack.md": "9cd6f00b5f91f548f7abe87fa815748cce14d5045e5d5105864afe049f876de0",
     "expected_impact_outer_addendum": "1076ab0bcfd022f39b68e99eaf9398ce7bec6d99985933821bf8f8bd68762d7c",
     "lebron_freeze": "cae322cbcaefa37a67f3bfaa995d1b1cb85be4af5205d8a4ccc66570397c0cc3",
     "m11_context_freeze": "de1fd9afedadb5ee05df04e8a9d194d3f70558f856913d48c675626625e8226a",
@@ -6094,7 +6094,7 @@
   },
   "interpretation_choices": [
     "gt-weight and foul-wide are fixed-weight substitutions (substitution_arms)",
-    "variants share xpm's possession predictions, so possession ablations list only the seven arms that differ in ratings",
+    "variants share xpm's possession predictions, so possession ablations list only the nine arms that differ in ratings",
     "an overlap-cos head is fit on the cos layer with b-hat; the registered text fits one head per arm, and the cos layer is the arm's signal for that variant",
     "static and stack-poss enter the game view with their own forecast rows and heads",
     "opening days equal the PIPM build's, asserted for 2021-2025"
