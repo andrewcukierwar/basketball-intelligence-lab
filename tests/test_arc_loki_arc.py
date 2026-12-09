@@ -9,11 +9,17 @@ import pytest
 from scipy.sparse import diags  # type: ignore[import-untyped]
 
 from bil.models.arc_loki.arc import (
+    ACTIVITY_WINDOW_DAYS,
+    BOX_FEATURES,
+    BoxDailyTable,
     EBVDailyTable,
+    active_player_mask,
     build_design_matrix,
     compute_decayed_ebv_leaves,
+    fit_box_regression_prior,
     solve_ebv_rapm_from_gram,
 )
+from bil.models.rapm.multiseason import Rows
 
 
 def test_ebv_rapm_exact_additivity_centering_and_joint_vs_fixed_scales() -> None:
@@ -157,3 +163,129 @@ def test_decayed_ebv_leaves_strict_zero_leakage() -> None:
     np.testing.assert_array_equal(la, lb)
     np.testing.assert_array_equal(oa, ob)
     np.testing.assert_array_equal(da, db)
+
+
+def test_activity_pruning_drops_inactive_players() -> None:
+    day_int = date(2024, 11, 1).toordinal()
+    last_played = np.array(
+        [
+            day_int - 10,  # active 10 days ago -> KEEP
+            day_int - ACTIVITY_WINDOW_DAYS,  # active exactly at boundary -> KEEP
+            day_int - ACTIVITY_WINDOW_DAYS - 1,  # inactive 366 days ago -> DROP
+            day_int,  # played today (not strictly < day_int) -> DROP
+            -(10**9),  # never played -> DROP
+        ],
+        dtype=np.int64,
+    )
+    has_hist = np.array([True, True, True, True, True], dtype=np.bool_)
+    mask = active_player_mask(last_played, day_int, has_hist)
+    np.testing.assert_array_equal(mask, np.array([True, True, False, False, False]))
+
+
+def test_fit_box_regression_prior_strictly_pre_cutoff() -> None:
+    rng = np.random.default_rng(99)
+    n_players = 16
+    pids = np.arange(1, n_players + 1, dtype=np.int64)
+    cutoff_ord = date(2023, 7, 1).toordinal()
+
+    # 120 possessions before cutoff, 40 possessions on/after cutoff
+    n_pre, n_post = 120, 40
+    n_tot = n_pre + n_post
+    days = np.concatenate(
+        [
+            np.full(n_pre, cutoff_ord - 60, dtype=np.int64),
+            np.full(n_post, cutoff_ord, dtype=np.int64),
+        ]
+    )
+    off = np.empty((n_tot, 5), dtype=np.int64)
+    dfn = np.empty((n_tot, 5), dtype=np.int64)
+    for r in range(n_tot):
+        perm = rng.choice(pids, size=10, replace=False)
+        off[r] = perm[:5]
+        dfn[r] = perm[5:]
+    ctx = np.zeros((n_tot, 1), dtype=np.float64)
+    y_base = rng.normal(110.0, 15.0, size=n_tot)
+    seasons = np.where(days < cutoff_ord, 2022, 2023).astype(np.int64)
+    playoff = np.zeros(n_tot, dtype=np.bool_)
+    game_idx = np.arange(n_tot, dtype=np.int64)
+    game_ids = tuple(f"G{i}" for i in range(n_tot))
+    ones_i = np.ones(n_tot, dtype=np.int64)
+    no_live = np.zeros(n_tot, dtype=np.bool_)
+
+    rows_a = Rows(
+        season=seasons,
+        playoff=playoff,
+        day=days,
+        game=game_idx,
+        game_ids=game_ids,
+        team_game=game_idx,
+        possession_seq=ones_i,
+        period=ones_i,
+        y=y_base.copy(),
+        offense=off,
+        defense=dfn,
+        context=ctx,
+        no_livedata=no_live,
+    )
+    y_perturbed = y_base.copy()
+    y_perturbed[n_pre:] += 5000.0
+    rows_b = Rows(
+        season=seasons,
+        playoff=playoff,
+        day=days,
+        game=game_idx,
+        game_ids=game_ids,
+        team_game=game_idx,
+        possession_seq=ones_i,
+        period=ones_i,
+        y=y_perturbed,
+        offense=off,
+        defense=dfn,
+        context=ctx,
+        no_livedata=no_live,
+    )
+
+    n_feat = len(BOX_FEATURES)
+    box_days = np.concatenate(
+        [
+            np.full(n_players, cutoff_ord - 30, dtype=np.int64),
+            np.full(n_players, cutoff_ord, dtype=np.int64),
+        ]
+    )
+    box_pids = np.concatenate([pids, pids])
+    box_poss = np.full(2 * n_players, 50.0, dtype=np.float64)
+    box_stats_a = rng.uniform(1.0, 10.0, size=(2 * n_players, n_feat))
+    box_stats_b = box_stats_a.copy()
+    box_stats_b[n_players:] *= 999.0
+
+    bt_a = BoxDailyTable(day=box_days, player_id=box_pids, poss=box_poss, stats=box_stats_a)
+    bt_b = BoxDailyTable(day=box_days, player_id=box_pids, poss=box_poss, stats=box_stats_b)
+
+    m_a = fit_box_regression_prior(
+        rows_a,
+        bt_a,
+        pids,
+        h_lineup_seasons=2.0,
+        h_box_seasons=3.0,
+        k_box=500.0,
+        cutoff_ord=cutoff_ord,
+        lambda_o=2000.0,
+        lambda_d=8000.0,
+    )
+    m_b = fit_box_regression_prior(
+        rows_b,
+        bt_b,
+        pids,
+        h_lineup_seasons=2.0,
+        h_box_seasons=3.0,
+        k_box=500.0,
+        cutoff_ord=cutoff_ord,
+        lambda_o=2000.0,
+        lambda_d=8000.0,
+    )
+    assert m_a["lambda_o"] == 2000.0
+    assert m_a["lambda_d"] == 8000.0
+    np.testing.assert_array_equal(m_a["w_o"], m_b["w_o"])
+    np.testing.assert_array_equal(m_a["w_d"], m_b["w_d"])
+    np.testing.assert_array_equal(m_a["x_mean"], m_b["x_mean"])
+    np.testing.assert_array_equal(m_a["x_std"], m_b["x_std"])

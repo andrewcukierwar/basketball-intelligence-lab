@@ -27,7 +27,7 @@ import json
 import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -63,17 +63,19 @@ from bil.models.team_outcomes import BoxIndex, paired
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
 
-CONTRACT = "arc-loki-validation-issue-367-v2"
-OUTCOME_STATUS = "outcome_exposed"
+CONTRACT = "arc-loki-validation-issue-460-v2"
+OUTCOME_STATUS = "outcome_informed"
 ROOT = RESEARCH.parents[1]
-FREEZE_PATH = RESEARCH / "arc-loki-freeze-v1-rescore.json"
-RESULTS_PATH = RESEARCH / "arc-loki-validation-v2.json"
+FREEZE_PATH = RESEARCH / "arc-loki-freeze-v2.json"
+RESULTS_PATH = RESEARCH / "arc-loki-validation-v3.json"
 
 DATA_ROOT = ROOT / "data"
 ARC_LOKI_DIR = DATA_ROOT / "processed" / "arc_loki"
+ARC_DIR = ARC_LOKI_DIR / "arc_v2"
+LOKI_DIR = ARC_LOKI_DIR / "loki_v2"
 M11_CACHE = DATA_ROOT / "processed" / "m11" / "issue-347-four-model-v1" / "rating-cache"
 M11_BASELINE = DATA_ROOT / "processed" / "openrapm" / "v3-run" / "baseline.npz"
-M11_OUT_DIR = ARC_LOKI_DIR / "validation-v2"
+M11_OUT_DIR = ARC_LOKI_DIR / "validation-v3"
 
 ARC_ARMS: tuple[str, ...] = ("arc", "arc_unit_scale", "arc_box_reg")
 LOKI_ARMS: tuple[str, ...] = ("loki", "loki_diag", "loki_no_aging", "loki_no_context")
@@ -91,10 +93,10 @@ CODE_FILES: tuple[str, ...] = (
 DOC_FILES: tuple[str, ...] = ("docs/research/arc-loki-methodology.md",)
 MANIFEST_FILES: tuple[str, ...] = (
     "data/processed/arc_loki/action_ev/manifest.json",
-    "data/processed/arc_loki/arc/manifest.json",
-    "data/processed/arc_loki/arc/dev_selection.json",
-    "data/processed/arc_loki/loki/manifest.json",
-    "data/processed/arc_loki/loki/loki_fit.json",
+    "data/processed/arc_loki/arc_v2/manifest.json",
+    "data/processed/arc_loki/arc_v2/dev_selection.json",
+    "data/processed/arc_loki/loki_v2/manifest.json",
+    "data/processed/arc_loki/loki_v2/loki_fit.json",
 )
 
 
@@ -111,13 +113,13 @@ def _git_head() -> str:
 
 
 def write_freeze(freeze_path: Path = FREEZE_PATH) -> dict[str, Any]:
-    """Build and write the freeze record for ARC and LOKI validation (#367 / #459)."""
+    """Build and write the outcome-informed v2 freeze record for ARC and LOKI (#460)."""
     code_hashes = {rel: _sha256_file(ROOT / rel) for rel in CODE_FILES}
     doc_hashes = {rel: _sha256_file(ROOT / rel) for rel in DOC_FILES}
     manifest_hashes = {rel: _sha256_file(ROOT / rel) for rel in MANIFEST_FILES}
 
-    arc_dev = json.loads((ARC_LOKI_DIR / "arc" / "dev_selection.json").read_text())
-    loki_manifest = json.loads((ARC_LOKI_DIR / "loki" / "manifest.json").read_text())
+    arc_dev = json.loads((ARC_DIR / "dev_selection.json").read_text())
+    loki_manifest = json.loads((LOKI_DIR / "manifest.json").read_text())
     action_ev_manifest = json.loads((ARC_LOKI_DIR / "action_ev" / "manifest.json").read_text())
 
     record: dict[str, Any] = {
@@ -125,13 +127,14 @@ def write_freeze(freeze_path: Path = FREEZE_PATH) -> dict[str, Any]:
         "outcome_status": OUTCOME_STATUS,
         "git_head_at_freeze": _git_head(),
         "prescoring_tags": {
-            "m11c-prescoring-freeze": "d3dc1ea",
-            "m11c-prescoring-freeze-initial": "0796efb",
+            "m11c-prescoring-freeze": "d3dc1ea72b5be8a686843fc4284e6f715d91828e",
+            "m11c-prescoring-freeze-initial": "0796efb47775f18b7e8aa668c4483a71856c0d39",
         },
         "arms": list(ALL_ARMS),
         "primary_arms": ["loki", "arc"],
         "ablation_pairs": [
             ["arc", "arc_box_reg"],
+            ["arc_unit_scale", "arc_box_reg"],
             ["arc", "arc_unit_scale"],
             ["loki", "loki_diag"],
             ["loki", "loki_no_aging"],
@@ -145,6 +148,7 @@ def write_freeze(freeze_path: Path = FREEZE_PATH) -> dict[str, Any]:
             "action_ev_frozen_parent_year": action_ev_manifest["frozen_parent_year"],
             "alpha_ast": action_ev_manifest["alpha_ast"],
             "alpha_foul": action_ev_manifest["alpha_foul"],
+            "activity_window_days": arc_dev["activity_window_days"],
             "arc_h_lineup_seasons": arc_dev["h_lineup_seasons"],
             "arc_h_box_seasons": arc_dev["h_box_seasons"],
             "arc_k_ebv": arc_dev["k_ebv"],
@@ -152,8 +156,15 @@ def write_freeze(freeze_path: Path = FREEZE_PATH) -> dict[str, Any]:
             "arc_lambda_d": arc_dev["lambda_d"],
             "arc_frozen_s_o": arc_dev["frozen_s_o"],
             "arc_frozen_s_d": arc_dev["frozen_s_d"],
+            "arc_box_reg_h_box_seasons": arc_dev["box_reg_h_box_seasons"],
+            "arc_box_reg_k_box": arc_dev["box_reg_k_box"],
+            "arc_box_reg_frozen_s_o": arc_dev["box_reg_frozen_s_o"],
+            "arc_box_reg_frozen_s_d": arc_dev["box_reg_frozen_s_d"],
             "loki_frozen_scales": loki_manifest["frozen_loki_scales"],
+            "loki_frozen_arm_scales": loki_manifest["frozen_arm_scales"],
             "loki_cov_beats_diag_pre2023": loki_manifest["cov_beats_diag_pre2023"],
+            "loki_cov_dev_mse_oos": loki_manifest["cov_dev_mse"],
+            "loki_diag_dev_mse_oos": loki_manifest["diag_dev_mse"],
         },
         "zero_label_attestation": (
             "No published lumahoops.org ARC or LOKI rating outputs were read, downloaded, "
@@ -210,11 +221,14 @@ def export_canonical_parquets(
     config_hash: str,
     *,
     seasons: Sequence[int] = EXPORT_SEASONS,
+    arc_dir: Path = ARC_DIR,
+    loki_dir: Path = LOKI_DIR,
 ) -> dict[str, tuple[Path, str]]:
     """Export all 7 ARC/LOKI arms as canonical M11 interchange Parquets.
 
     For any scheduled game date without canonical PBP rows (e.g. 2024-12-09),
-    causally carries forward the most recent strictly earlier pregame snapshot.
+    causally carries forward the most recent strictly earlier pregame snapshot
+    with ``fit_through = src_d - 1 day``.
     """
     export_dir = out_dir / "canonical"
     export_dir.mkdir(parents=True, exist_ok=True)
@@ -237,7 +251,7 @@ def export_canonical_parquets(
                 game_dates_by_season[s] = set()
 
     for arm in ALL_ARMS:
-        src_root = ARC_LOKI_DIR / ("arc" if arm in ARC_ARMS else "loki") / "asof" / arm
+        src_root = (arc_dir if arm in ARC_ARMS else loki_dir) / "asof" / arm
         out_path = export_dir / f"{arm}.parquet"
         union_parts = []
         for s in seasons:
@@ -273,6 +287,7 @@ def export_canonical_parquets(
                 if not earlier:
                     continue
                 src_d = earlier[-1]
+                src_fit_through = src_d - timedelta(days=1)
                 union_parts.append(
                     f"""
                     SELECT '{arm}' AS model_id,
@@ -280,7 +295,7 @@ def export_canonical_parquets(
                            'pregame' AS clock_type,
                            CAST({s} AS INTEGER) AS season,
                            DATE '{missing_d.isoformat()}' AS as_of_date,
-                           CAST(as_of_date - INTERVAL 1 DAY AS DATE) AS fit_through,
+                           DATE '{src_fit_through.isoformat()}' AS fit_through,
                            player_id,
                            o_impact,
                            d_impact,
@@ -436,7 +451,7 @@ def _compute_next_season_rapm_prediction() -> dict[str, Any]:
             }
 
         for arm in ALL_ARMS:
-            root = ARC_LOKI_DIR / ("arc" if arm in ARC_ARMS else "loki") / "asof" / arm
+            root = (ARC_DIR if arm in ARC_ARMS else LOKI_DIR) / "asof" / arm
             arm_pairs: dict[str, dict[str, float | int]] = {}
             for s, next_s in pairs:
                 if next_s not in targets:
@@ -529,7 +544,7 @@ def _compute_stability_diagnostics() -> dict[str, Any]:
     desc_by_season: dict[int, dict[int, float]] = {}
     with duckdb.connect() as con:
         for s in EXPORT_SEASONS:
-            p = ARC_LOKI_DIR / "arc" / "descriptive" / f"{s}.parquet"
+            p = ARC_DIR / "descriptive" / f"{s}.parquet"
             desc_by_season[s] = {
                 int(pid): float(val)
                 for pid, val in con.execute(
@@ -540,7 +555,7 @@ def _compute_stability_diagnostics() -> dict[str, Any]:
     asof_by_arm: dict[str, dict[int, dict[int, float]]] = {"arc": {}, "loki": {}, "loki_diag": {}}
     with duckdb.connect() as con:
         for arm in asof_by_arm:
-            root = ARC_LOKI_DIR / ("arc" if arm == "arc" else "loki") / "asof" / arm
+            root = (ARC_DIR if arm == "arc" else LOKI_DIR) / "asof" / arm
             for s in EXPORT_SEASONS:
                 p = root / str(s) / "ratings.parquet"
                 asof_by_arm[arm][s] = {
@@ -572,9 +587,8 @@ def _compute_stability_diagnostics() -> dict[str, Any]:
 
     return {
         "caveat": (
-            "Multi-season as-of snapshots share underlying games under 1.5/3.0-season decay "
-            "and retain inactive players, so r ~ 0.92-0.94 measures mechanical overlap rather "
-            "than independent year-to-year stability."
+            "Multi-season as-of snapshots share underlying games under multi-season decay, "
+            "so high r reflects mechanical overlap rather than independent year-to-year stability."
         ),
         "descriptive_single_season_arc": _yoy_corr(desc_by_season),
         "asof_arc": _yoy_corr(asof_by_arm["arc"]),
@@ -626,8 +640,12 @@ def score_frozen(
                 "M11b PULSE (#361) has not yet published a frozen daily M11 validation export."
             ),
             "u1_alpha_ast_ablation": (
-                "Deferred out of #459 because #459 prohibits modifying model code or rebuilding "
-                "model artifacts; tracked for #460 / future pre-2023 development study."
+                "Alpha_ast fixed at 0.25 (v1 action-EV layer unchanged in #460); sensitivity "
+                "ablation over {0.0, 0.40} remains deferred to a future action-EV study."
+            ),
+            "rookie_paired_cis": (
+                "Rookie and low-minute comparisons use M11's point var_mse slice values; "
+                "paired game-clustered CIs on player-level rookie slices are not yet in M11."
             ),
         },
     }

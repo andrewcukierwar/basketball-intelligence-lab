@@ -43,7 +43,7 @@ from bil.models.rapm.multiseason import Rows
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
 
-CONTRACT = "arc-ebv-rapm-issue-365-v1"
+CONTRACT = "arc-ebv-rapm-issue-460-v2"
 DEV_END_ORD = date(2023, 7, 1).toordinal()
 DEV_HISTORY_SEASONS: tuple[int, ...] = (2018, 2019, 2020, 2021, 2022)
 ALL_RAPM_SEASONS: tuple[int, ...] = (2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025)
@@ -51,6 +51,13 @@ DEV_SCORED_SEASONS: tuple[int, ...] = (2021, 2022)
 ASOF_OUTPUT_SEASONS: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025)
 
 SEASON_DAYS = 365.25
+# Causal activity pruning rule (Original, outcome-informed, #460): emit a player on
+# `as_of_date` iff they have played strictly before `as_of_date` within the last 365 days.
+ACTIVITY_WINDOW_DAYS = 365
+H_LINEUP_GRID: tuple[float, ...] = (0.75, 1.0, 1.5, 2.0, 3.0)
+H_BOX_GRID: tuple[float, ...] = (1.5, 2.0, 3.0, 6.0)
+K_PRIOR_GRID: tuple[float, ...] = (250.0, 500.0, 1000.0, 2000.0, 4000.0)
+LAMBDA_GRID: tuple[float, ...] = (1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
 BOX_FEATURES: tuple[str, ...] = (
     "pts",
     "fga",
@@ -531,19 +538,76 @@ def compute_decayed_box_rates(
     return shrink[:, None] * raw_rate + (1.0 - shrink[:, None]) * lg_rate[None, :]
 
 
-def fit_box_regression_prior(
-    rows: Rows,
+def active_player_mask(
+    last_played_day: IntArray,
+    day_int: int,
+    has_history: NDArray[np.bool_],
+    *,
+    window_days: int = ACTIVITY_WINDOW_DAYS,
+) -> NDArray[np.bool_]:
+    """Causal activity filter: player has prior history and played within ``window_days``."""
+    return np.asarray(
+        has_history & (last_played_day < day_int) & (last_played_day >= day_int - window_days),
+        dtype=np.bool_,
+    )
+
+
+def _fit_box_reg_from_target(
     box_table: BoxDailyTable,
+    player_ids: IntArray,
+    o_w: FloatArray,
+    d_w: FloatArray,
+    target_o: FloatArray,
+    target_d: FloatArray,
+    *,
+    h_box_seasons: float,
+    k_box: float,
+    cutoff_ord: int,
+    lambda_o: float,
+    lambda_d: float,
+    ridge_box: float,
+) -> dict[str, Any]:
+    x_raw = compute_decayed_box_rates(
+        box_table, player_ids, cutoff_ord, h_box_seasons=h_box_seasons, k_box=k_box
+    )
+    active = (o_w >= 250.0) & (d_w >= 250.0)
+    if int(np.sum(active)) < 10:
+        active = (o_w > 0.0) & (d_w > 0.0)
+    x_mean = np.average(x_raw[active], axis=0, weights=o_w[active])
+    x_std = np.sqrt(np.average((x_raw[active] - x_mean) ** 2, axis=0, weights=o_w[active]))
+    x_std = np.where(x_std > 1e-6, x_std, 1.0)
+    z = (x_raw[active] - x_mean) / x_std
+    z_aug = np.column_stack([np.ones(z.shape[0]), z])
+    wt = o_w[active]
+
+    ztz = (z_aug.T * wt) @ z_aug
+    pen = np.diag([0.0] + [ridge_box] * z.shape[1])
+    w_o = np.linalg.solve(ztz + pen, (z_aug.T * wt) @ target_o[active])
+    w_d = np.linalg.solve(ztz + pen, (z_aug.T * wt) @ target_d[active])
+
+    return {
+        "features": list(BOX_FEATURES),
+        "x_mean": x_mean.tolist(),
+        "x_std": x_std.tolist(),
+        "w_o": w_o.tolist(),
+        "w_d": w_d.tolist(),
+        "h_box_seasons": h_box_seasons,
+        "k_box": k_box,
+        "ridge_box": ridge_box,
+        "lambda_o": lambda_o,
+        "lambda_d": lambda_d,
+    }
+
+
+def _compute_zero_prior_rapm_target(
+    rows: Rows,
     player_ids: IntArray,
     *,
     h_lineup_seasons: float,
-    h_box_seasons: float,
-    k_box: float,
-    cutoff_ord: int = DEV_END_ORD,
-    lambda_rapm: float = 4000.0,
-    ridge_box: float = 500.0,
-) -> dict[str, Any]:
-    """Fit matched box-to-RAPM linear prior strictly on game_date < cutoff_ord."""
+    cutoff_ord: int,
+    lambda_o: float,
+    lambda_d: float,
+) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
     mask = rows.day < cutoff_ord
     if not np.any(mask):
         raise ValueError(f"No rows before ordinal {cutoff_ord} for box regression prior fit")
@@ -568,7 +632,6 @@ def fit_box_regression_prior(
         np.add.at(o_w, off_idx[:, col], w)
         np.add.at(d_w, def_idx[:, col], w)
 
-    # Zero-prior RAPM target on < 2023-07-01
     rapm_fit = solve_ebv_rapm_from_gram(
         gram,
         rhs,
@@ -579,37 +642,49 @@ def fit_box_regression_prior(
         zero_leaves,
         o_w,
         d_w,
-        lambda_o=lambda_rapm,
-        lambda_d=lambda_rapm,
+        lambda_o=lambda_o,
+        lambda_d=lambda_d,
         fixed_scales=(0.0, 0.0),
     )
+    return o_w, d_w, rapm_fit.o_arc, rapm_fit.d_arc
 
-    # Box features strictly < cutoff_ord
-    x_raw = compute_decayed_box_rates(
-        box_table, player_ids, cutoff_ord, h_box_seasons=h_box_seasons, k_box=k_box
+
+def fit_box_regression_prior(
+    rows: Rows,
+    box_table: BoxDailyTable,
+    player_ids: IntArray,
+    *,
+    h_lineup_seasons: float,
+    h_box_seasons: float,
+    k_box: float,
+    cutoff_ord: int = DEV_END_ORD,
+    lambda_o: float = 4000.0,
+    lambda_d: float = 4000.0,
+    ridge_box: float = 500.0,
+) -> dict[str, Any]:
+    """Fit matched box-to-RAPM linear prior strictly on game_date < cutoff_ord."""
+    o_w, d_w, target_o, target_d = _compute_zero_prior_rapm_target(
+        rows,
+        player_ids,
+        h_lineup_seasons=h_lineup_seasons,
+        cutoff_ord=cutoff_ord,
+        lambda_o=lambda_o,
+        lambda_d=lambda_d,
     )
-    active = (o_w >= 250.0) & (d_w >= 250.0)
-    x_mean = np.average(x_raw[active], axis=0, weights=o_w[active])
-    x_std = np.sqrt(np.average((x_raw[active] - x_mean) ** 2, axis=0, weights=o_w[active]))
-    x_std = np.where(x_std > 1e-6, x_std, 1.0)
-    z = (x_raw[active] - x_mean) / x_std
-    z_aug = np.column_stack([np.ones(z.shape[0]), z])
-    wt = o_w[active]
-
-    ztz = (z_aug.T * wt) @ z_aug
-    pen = np.diag([0.0] + [ridge_box] * z.shape[1])
-    w_o = np.linalg.solve(ztz + pen, (z_aug.T * wt) @ rapm_fit.o_arc[active])
-    w_d = np.linalg.solve(ztz + pen, (z_aug.T * wt) @ rapm_fit.d_arc[active])
-
-    return {
-        "features": list(BOX_FEATURES),
-        "x_mean": x_mean.tolist(),
-        "x_std": x_std.tolist(),
-        "w_o": w_o.tolist(),
-        "w_d": w_d.tolist(),
-        "ridge_box": ridge_box,
-        "lambda_rapm": lambda_rapm,
-    }
+    return _fit_box_reg_from_target(
+        box_table,
+        player_ids,
+        o_w,
+        d_w,
+        target_o,
+        target_d,
+        h_box_seasons=h_box_seasons,
+        k_box=k_box,
+        cutoff_ord=cutoff_ord,
+        lambda_o=lambda_o,
+        lambda_d=lambda_d,
+        ridge_box=ridge_box,
+    )
 
 
 def predict_box_reg_prior(
@@ -782,14 +857,14 @@ def select_dev_hyperparams(
 
     # Stage 1: select (h_lineup, h_box, k_ebv) at baseline lambda=4000 (1 Gram pass per h_lineup)
     stage1_results: list[dict[str, Any]] = []
-    best_s1 = (float("inf"), 2.0, 6.0, 250.0)
+    best_s1 = (float("inf"), 2.0, 3.0, 1000.0)
     best_ckpts: list[_DevCheckpoint] = []
-    for h_lineup in (1.5, 2.0, 3.0):
+    for h_lineup in H_LINEUP_GRID:
         ckpts = _precompute_dev_checkpoints(
             dev_rows, player_ids, h_lineup=h_lineup, checkpoint_stride=18
         )
-        for h_box in (3.0, 6.0):
-            for k_ebv in (100.0, 250.0, 500.0, 1000.0):
+        for h_box in H_BOX_GRID:
+            for k_ebv in K_PRIOR_GRID:
                 mse = _score_dev_checkpoints(
                     dev_rows,
                     ckpts,
@@ -819,8 +894,8 @@ def select_dev_hyperparams(
     # Stage 2: select side-specific (lambda_o, lambda_d) reusing best_ckpts
     stage2_results: list[dict[str, Any]] = []
     best_s2 = (float("inf"), 4000.0, 4000.0)
-    for lam_o in (1000.0, 2000.0, 4000.0, 8000.0, 16000.0):
-        for lam_d in (1000.0, 2000.0, 4000.0, 8000.0, 16000.0):
+    for lam_o in LAMBDA_GRID:
+        for lam_d in LAMBDA_GRID:
             mse = _score_dev_checkpoints(
                 dev_rows,
                 best_ckpts,
@@ -838,6 +913,93 @@ def select_dev_hyperparams(
                 best_s2 = (mse, lam_o, lam_d)
 
     best_mse, lam_o_star, lam_d_star = best_s2
+
+    # Stage 3 (#460 matched ablation): select arc_box_reg's own (h_box, k_box) on the exact same
+    # pre-2023 dev checkpoints and (lam_o_star, lam_d_star), with strictly causal pre-season
+    # box-regression weights (< 2021-07-01 for 2021 checkpoints, < 2022-07-01 for 2022 checkpoints).
+    n_ctx = dev_rows.context.shape[1]
+    cut_2021 = date(2021, 7, 1).toordinal()
+    cut_2022 = date(2022, 7, 1).toordinal()
+    rapm_tgt_2021 = _compute_zero_prior_rapm_target(
+        dev_rows,
+        player_ids,
+        h_lineup_seasons=h_lineup_star,
+        cutoff_ord=cut_2021,
+        lambda_o=lam_o_star,
+        lambda_d=lam_d_star,
+    )
+    rapm_tgt_2022 = _compute_zero_prior_rapm_target(
+        dev_rows,
+        player_ids,
+        h_lineup_seasons=h_lineup_star,
+        cutoff_ord=cut_2022,
+        lambda_o=lam_o_star,
+        lambda_d=lam_d_star,
+    )
+    box_stage_results: list[dict[str, Any]] = []
+    best_box = (float("inf"), h_box_star, k_ebv_star)
+    for h_b in H_BOX_GRID:
+        for k_b in K_PRIOR_GRID:
+            bm_2021 = _fit_box_reg_from_target(
+                box_table,
+                player_ids,
+                *rapm_tgt_2021,
+                h_box_seasons=h_b,
+                k_box=k_b,
+                cutoff_ord=cut_2021,
+                lambda_o=lam_o_star,
+                lambda_d=lam_d_star,
+                ridge_box=500.0,
+            )
+            bm_2022 = _fit_box_reg_from_target(
+                box_table,
+                player_ids,
+                *rapm_tgt_2022,
+                h_box_seasons=h_b,
+                k_box=k_b,
+                cutoff_ord=cut_2022,
+                lambda_o=lam_o_star,
+                lambda_d=lam_d_star,
+                ridge_box=500.0,
+            )
+            sq_err = 0.0
+            n_sc = 0
+            for ckpt in best_ckpts:
+                bm_c = bm_2021 if ckpt.day_int < cut_2022 else bm_2022
+                b_rates = compute_decayed_box_rates(
+                    box_table, player_ids, ckpt.day_int, h_box_seasons=h_b, k_box=k_b
+                )
+                b_leaves = predict_box_reg_prior(bm_c, b_rates)
+                b_fit = solve_ebv_rapm_from_gram(
+                    ckpt.gram,
+                    ckpt.rhs,
+                    ckpt.y_sq_sum,
+                    ckpt.w_sum,
+                    player_ids,
+                    n_ctx,
+                    b_leaves,
+                    ckpt.o_w,
+                    ckpt.d_w,
+                    lambda_o=lam_o_star,
+                    lambda_d=lam_d_star,
+                    fixed_scales=None,
+                )
+                idx = ckpt.scored_idx
+                pred = (
+                    b_fit.intercept
+                    + dev_rows.context[idx] @ b_fit.gamma
+                    + b_fit.o_arc[off_idx_all[idx]].sum(axis=1)
+                    - b_fit.d_arc[def_idx_all[idx]].sum(axis=1)
+                )
+                diff = dev_rows.y[idx] - pred
+                sq_err += float(np.dot(diff, diff))
+                n_sc += int(idx.size)
+            mse_b = sq_err / max(n_sc, 1)
+            box_stage_results.append({"h_box": h_b, "k_box": k_b, "mse": round(mse_b, 6)})
+            if mse_b < best_box[0]:
+                best_box = (mse_b, h_b, k_b)
+
+    box_best_mse, box_h_box_star, box_k_box_star = best_box
 
     # Final pre-2023-07-01 parent fit to freeze (s_O*, s_D*, cold_o, cold_d)
     mask = dev_rows.day < DEV_END_ORD
@@ -868,7 +1030,7 @@ def select_dev_hyperparams(
         y_sq,
         w_sum,
         player_ids,
-        dev_rows.context.shape[1],
+        n_ctx,
         parent_leaves,
         o_w,
         d_w,
@@ -887,8 +1049,32 @@ def select_dev_hyperparams(
         box_table,
         player_ids,
         h_lineup_seasons=h_lineup_star,
-        h_box_seasons=h_box_star,
-        k_box=k_ebv_star,
+        h_box_seasons=box_h_box_star,
+        k_box=box_k_box_star,
+        lambda_o=lam_o_star,
+        lambda_d=lam_d_star,
+    )
+    parent_box_rates = compute_decayed_box_rates(
+        box_table,
+        player_ids,
+        DEV_END_ORD,
+        h_box_seasons=box_h_box_star,
+        k_box=box_k_box_star,
+    )
+    parent_box_leaves = predict_box_reg_prior(box_model, parent_box_rates)
+    parent_box_fit = solve_ebv_rapm_from_gram(
+        gram,
+        rhs,
+        y_sq,
+        w_sum,
+        player_ids,
+        n_ctx,
+        parent_box_leaves,
+        o_w,
+        d_w,
+        lambda_o=lam_o_star,
+        lambda_d=lam_d_star,
+        fixed_scales=None,
     )
 
     # Measure EBV prior level bias on RAPM possession weights before centering (#365 falsification)
@@ -905,6 +1091,7 @@ def select_dev_hyperparams(
     return {
         "contract": CONTRACT,
         "dev_end": "2023-07-01",
+        "activity_window_days": ACTIVITY_WINDOW_DAYS,
         "h_lineup_seasons": h_lineup_star,
         "h_box_seasons": h_box_star,
         "k_ebv": k_ebv_star,
@@ -913,6 +1100,11 @@ def select_dev_hyperparams(
         "best_dev_mse": round(best_mse, 6),
         "frozen_s_o": parent_fit.s_o,
         "frozen_s_d": parent_fit.s_d,
+        "box_reg_h_box_seasons": box_h_box_star,
+        "box_reg_k_box": box_k_box_star,
+        "box_reg_best_dev_mse": round(box_best_mse, 6),
+        "box_reg_frozen_s_o": parent_box_fit.s_o,
+        "box_reg_frozen_s_d": parent_box_fit.s_d,
         "parent_raw_o_mean": parent_fit.raw_o_mean,
         "parent_raw_d_mean": parent_fit.raw_d_mean,
         "ebv_prior_o_bias_100": ebv_prior_o_bias,
@@ -924,6 +1116,7 @@ def select_dev_hyperparams(
         "box_reg_model": box_model,
         "stage1_grid": stage1_results,
         "stage2_grid": stage2_results,
+        "box_reg_stage_grid": box_stage_results,
     }
 
 
@@ -1131,6 +1324,10 @@ def build_arc(
     lam_d = float(dev_cfg["lambda_d"])
     s_o_star = float(dev_cfg["frozen_s_o"])
     s_d_star = float(dev_cfg["frozen_s_d"])
+    box_h_box = float(dev_cfg["box_reg_h_box_seasons"])
+    box_k_box = float(dev_cfg["box_reg_k_box"])
+    box_s_o_star = float(dev_cfg["box_reg_frozen_s_o"])
+    box_s_d_star = float(dev_cfg["box_reg_frozen_s_d"])
     cold_o = float(dev_cfg["cold_o"])
     cold_d = float(dev_cfg["cold_d"])
     box_model = dev_cfg["box_reg_model"]
@@ -1153,6 +1350,10 @@ def build_arc(
             lam_d=lam_d,
             s_o_star=s_o_star,
             s_d_star=s_d_star,
+            box_h_box=box_h_box,
+            box_k_box=box_k_box,
+            box_s_o_star=box_s_o_star,
+            box_s_d_star=box_s_d_star,
             cold_o=cold_o,
             cold_d=cold_d,
             box_model=box_model,
@@ -1175,6 +1376,10 @@ def _materialize_arc(
     lam_d: float,
     s_o_star: float,
     s_d_star: float,
+    box_h_box: float,
+    box_k_box: float,
+    box_s_o_star: float,
+    box_s_d_star: float,
     cold_o: float,
     cold_d: float,
     box_model: Mapping[str, Any],
@@ -1257,6 +1462,7 @@ def _materialize_arc(
     rhs = np.zeros(n_base, dtype=np.float64)
     o_w = np.zeros(all_pids.size, dtype=np.float64)
     d_w = np.zeros(all_pids.size, dtype=np.float64)
+    last_played_day = np.full(all_pids.size, -(10**9), dtype=np.int64)
     y_sq_sum = 0.0
     w_sum = 0.0
     prev_day = int(unique_days[0])
@@ -1271,7 +1477,9 @@ def _materialize_arc(
 
     # Fit strictly causal pre-season parents for 2021 (< 2021-07-01) and 2022 (< 2022-07-01);
     # 2023-2025 use the frozen < 2023-07-01 parent per ADR-0060.
-    season_parents: dict[int, tuple[float, float, float, float, Mapping[str, Any]]] = {}
+    season_parents: dict[
+        int, tuple[float, float, float, float, Mapping[str, Any], float, float]
+    ] = {}
     for s_pre in (2021, 2022):
         pre_cut = date(s_pre, 7, 1).toordinal()
         pre_mask = all_rows.day < pre_cut
@@ -1318,13 +1526,49 @@ def _materialize_arc(
             box_all_table,
             all_pids,
             h_lineup_seasons=h_lineup,
-            h_box_seasons=h_box,
-            k_box=k_ebv,
+            h_box_seasons=box_h_box,
+            k_box=box_k_box,
             cutoff_ord=pre_cut,
+            lambda_o=lam_o,
+            lambda_d=lam_d,
         )
-        season_parents[s_pre] = (f_pre.s_o, f_pre.s_d, co_pre, cd_pre, bm_pre)
+        b_rates_pre = compute_decayed_box_rates(
+            box_all_table, all_pids, pre_cut, h_box_seasons=box_h_box, k_box=box_k_box
+        )
+        b_leaves_pre = predict_box_reg_prior(bm_pre, b_rates_pre)
+        fb_pre = solve_ebv_rapm_from_gram(
+            g_pre,
+            r_pre,
+            float(np.sum(w_pre * y_pre * y_pre)),
+            float(np.sum(w_pre)),
+            all_pids,
+            n_ctx,
+            b_leaves_pre,
+            ow_pre,
+            dw_pre,
+            lambda_o=lam_o,
+            lambda_d=lam_d,
+            fixed_scales=None,
+        )
+        season_parents[s_pre] = (
+            f_pre.s_o,
+            f_pre.s_d,
+            co_pre,
+            cd_pre,
+            bm_pre,
+            fb_pre.s_o,
+            fb_pre.s_d,
+        )
     for s_eval in (2023, 2024, 2025):
-        season_parents[s_eval] = (s_o_star, s_d_star, cold_o, cold_d, box_model)
+        season_parents[s_eval] = (
+            s_o_star,
+            s_d_star,
+            cold_o,
+            cold_d,
+            box_model,
+            box_s_o_star,
+            box_s_d_star,
+        )
 
     for d_i, (day_val, s_i, e_i) in enumerate(zip(unique_days, day_starts, day_ends, strict=True)):
         day_int = int(day_val)
@@ -1342,14 +1586,15 @@ def _materialize_arc(
         out_seasons_today = [int(s) for s in day_seasons if int(s) in ASOF_OUTPUT_SEASONS]
         if out_seasons_today:
             asof_date = date.fromordinal(day_int)
-            # Active players with any prior history strictly < asof_date
+            # Active players with prior history strictly < asof_date within ACTIVITY_WINDOW_DAYS
             ebv_leaves, ebv_o_w, ebv_d_w = compute_decayed_ebv_leaves(
                 ebv_asof_table, all_pids, day_int, h_box_seasons=h_box, k_ebv=k_ebv
             )
             box_rates = compute_decayed_box_rates(
-                box_all_table, all_pids, day_int, h_box_seasons=h_box, k_box=k_ebv
+                box_all_table, all_pids, day_int, h_box_seasons=box_h_box, k_box=box_k_box
             )
-            active_mask = (o_w > 0.0) | (d_w > 0.0) | (ebv_o_w > 0.0) | (ebv_d_w > 0.0)
+            has_hist = (o_w > 0.0) | (d_w > 0.0) | (ebv_o_w > 0.0) | (ebv_d_w > 0.0)
+            active_mask = active_player_mask(last_played_day, day_int, has_hist)
             active_idx = np.flatnonzero(active_mask)
 
             # Factorize (gram + diag_pen) ONCE per day and reuse across all arms
@@ -1364,12 +1609,12 @@ def _materialize_arc(
             day_chol = np.asarray(np.linalg.cholesky(h_day), dtype=np.float64)
 
             for s_out in out_seasons_today:
-                p_so, p_sd, p_co, p_cd, p_box_model = season_parents[s_out]
+                p_so, p_sd, p_co, p_cd, p_box_model, p_box_so, p_box_sd = season_parents[s_out]
                 box_leaves = predict_box_reg_prior(p_box_model, box_rates)
                 arm_configs: list[tuple[str, FloatArray, tuple[float, float]]] = [
                     ("arc", ebv_leaves, (p_so, p_sd)),
                     ("arc_unit_scale", ebv_leaves, (1.0, 1.0)),
-                    ("arc_box_reg", box_leaves, (1.0, 1.0)),
+                    ("arc_box_reg", box_leaves, (p_box_so, p_box_sd)),
                 ]
                 for arm_name, leaves_mat, scales in arm_configs:
                     fit_d = solve_ebv_rapm_from_gram(
@@ -1430,8 +1675,12 @@ def _materialize_arc(
         y_sq_sum += float(np.dot(y_day, y_day))
         w_sum += float(e_i - s_i)
         for col in range(5):
-            np.add.at(o_w, off_idx_all[s_i:e_i, col], 1.0)
-            np.add.at(d_w, def_idx_all[s_i:e_i, col], 1.0)
+            o_col = off_idx_all[s_i:e_i, col]
+            d_col = def_idx_all[s_i:e_i, col]
+            np.add.at(o_w, o_col, 1.0)
+            np.add.at(d_w, d_col, 1.0)
+            last_played_day[o_col] = day_int
+            last_played_day[d_col] = day_int
 
     for arm in arms:
         for s in ASOF_OUTPUT_SEASONS:
@@ -1461,6 +1710,7 @@ def _materialize_arc(
         "elapsed_seconds": round(elapsed, 2),
         "peak_rss_mib": round(peak_mb, 1),
         "dev_selection_summary": {
+            "activity_window_days": ACTIVITY_WINDOW_DAYS,
             "h_lineup_seasons": h_lineup,
             "h_box_seasons": h_box,
             "k_ebv": k_ebv,
@@ -1468,9 +1718,14 @@ def _materialize_arc(
             "lambda_d": lam_d,
             "frozen_s_o": s_o_star,
             "frozen_s_d": s_d_star,
+            "box_reg_h_box_seasons": box_h_box,
+            "box_reg_k_box": box_k_box,
+            "box_reg_frozen_s_o": box_s_o_star,
+            "box_reg_frozen_s_d": box_s_d_star,
             "pre_centering_net_bias_100": dev_cfg["pre_centering_net_bias_100"],
             "pre_centering_bias_gate_passed": dev_cfg["pre_centering_bias_gate_passed"],
             "best_dev_mse": dev_cfg["best_dev_mse"],
+            "box_reg_best_dev_mse": dev_cfg["box_reg_best_dev_mse"],
             "cold_o": cold_o,
             "cold_d": cold_d,
         },

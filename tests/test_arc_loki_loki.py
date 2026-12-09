@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import numpy as np
 import pytest
 
-from bil.models.arc_loki.action_ev import ZONES, ActionPricing
+from bil.models.arc_loki.action_ev import SUBSKILL_COUNT_COLUMNS, ZONES, ActionPricing
 from bil.models.arc_loki.loki import (
+    AGE_KNOTS,
     N_SUBSKILLS,
+    LokiSubskillModel,
+    SubskillDailyTable,
+    _compute_daily_subskills,
+    _fit_subskill_priors_and_half_lives,
+    _season_player_aggregates,
     ledoit_wolf_covariance,
     project_subskills_to_ebv_leaves,
     shrink_subskills_mvn,
@@ -138,3 +146,172 @@ def test_ledoit_wolf_spd_and_subskill_pricing_centering() -> None:
         assert float((o_w @ leaves[:, c]) / o_w.sum()) == pytest.approx(0.0, abs=1e-12)
     for c in range(4, 8):
         assert float((d_w @ leaves[:, c]) / d_w.sum()) == pytest.approx(0.0, abs=1e-12)
+
+
+def test_pricing_map_balances_at_league_means() -> None:
+    pricing = _sample_pricing()
+    # Construct exact league-average subskill vector consistent with pricing
+    atts = {"rim": 5.0, "paint": 3.0, "midrange": 3.0, "corner3": 2.0, "atb3": 5.0}
+    vals_z = {"rim": 2.0, "paint": 2.0, "midrange": 2.0, "corner3": 3.0, "atb3": 3.0}
+    tot_ast = sum(atts[z] * pricing.p_make[z] * pricing.ast_share[z] for z in atts)
+    v_ast_conv_exact = (
+        sum(
+            atts[z] * pricing.p_make[z] * pricing.ast_share[z] * (vals_z[z] - pricing.xpts[z])
+            for z in atts
+        )
+        / tot_ast
+    )
+    exact_pricing = ActionPricing(
+        **{**pricing.to_dict(), "v_ast_conv": v_ast_conv_exact},
+    )
+    theta_lg = np.array(
+        [
+            [
+                atts["rim"],
+                atts["paint"],
+                atts["midrange"],
+                atts["corner3"],
+                atts["atb3"],
+                2.5,
+                pricing.p_make["rim"],
+                pricing.p_make["paint"],
+                pricing.p_make["midrange"],
+                pricing.p_make["corner3"],
+                pricing.p_make["atb3"],
+                pricing.p_ft,
+                tot_ast,
+                1.0,
+                1.0,
+                1.5,
+                1.2,
+                0.8,
+                5.0,
+                3.0,
+                5.0,
+                7.0,
+                0.0,
+                1.5,
+            ]
+        ],
+        dtype=np.float64,
+    )
+    # Uncentered o_shot_conversion balances to 0.0 at exact league means (shooter + passer + FT)
+    raw_leaves = project_subskills_to_ebv_leaves(
+        theta_lg, exact_pricing, np.ones(1), np.ones(1), center=False
+    )
+    assert raw_leaves[0, 1] == pytest.approx(0.0, abs=1e-12)
+    # Centered leaves balance to 0.0 across all 8 leaves
+    centered = project_subskills_to_ebv_leaves(
+        theta_lg, exact_pricing, np.ones(1), np.ones(1), center=True
+    )
+    np.testing.assert_allclose(centered[0], np.zeros(8), atol=1e-12)
+
+
+def test_aging_and_context_switch_off_cleanly() -> None:
+    d_game = date(2022, 11, 10).toordinal()
+    cutoff = date(2022, 11, 20).toordinal()
+    n_cols = len(SUBSKILL_COUNT_COLUMNS)
+    col_i = {c: i for i, c in enumerate(SUBSKILL_COUNT_COLUMNS)}
+
+    counts = np.zeros((2, n_cols), dtype=np.float64)
+    # Player 1 and teammate 2 on team "T1" with extreme teammate FGA/3PA and pace
+    counts[:, col_i["o_poss"]] = [100.0, 400.0]
+    counts[:, col_i["d_poss"]] = [100.0, 400.0]
+    counts[:, col_i["rim_fga"]] = [6.0, 60.0]
+    counts[:, col_i["c3_fga"]] = [3.0, 40.0]
+    table = SubskillDailyTable(
+        season=np.array([2022, 2022], dtype=np.int64),
+        day=np.array([d_game, d_game], dtype=np.int64),
+        player_id=np.array([1, 2], dtype=np.int64),
+        team_id=("T1", "T1"),
+        counts=counts,
+    )
+    pids = np.array([1, 2], dtype=np.int64)
+    # Player 1 is 21 years old (far from DEFAULT_AGE = 26)
+    birthdates = {1: date(2001, 11, 20), 2: date(1996, 11, 20)}
+
+    model = LokiSubskillModel(
+        half_lives=np.full(N_SUBSKILLS, 2.0, dtype=np.float64),
+        pop_mean=np.ones(N_SUBSKILLS, dtype=np.float64),
+        within_var=np.ones(N_SUBSKILLS, dtype=np.float64),
+        sigma_cov=np.eye(N_SUBSKILLS, dtype=np.float64),
+        sigma_diag=np.eye(N_SUBSKILLS, dtype=np.float64),
+        lw_shrinkage=0.2,
+        aging_slopes=np.full((N_SUBSKILLS, len(AGE_KNOTS) - 1), 0.5, dtype=np.float64),
+        ctx_mean=np.array([10.0, 5.0, 95.0], dtype=np.float64),
+        ctx_weights=np.full((N_SUBSKILLS, 3), 0.1, dtype=np.float64),
+        league_opp_fga_100=90.0,
+        foul_ft_share=0.65,
+        cov_dev_mse=0.7,
+        diag_dev_mse=0.8,
+    )
+
+    z_both, _, pm_both = _compute_daily_subskills(
+        table, pids, cutoff, model, birthdates, 0.54, use_aging=True, use_context=True
+    )
+    z_noage, _, pm_noage = _compute_daily_subskills(
+        table, pids, cutoff, model, birthdates, 0.54, use_aging=False, use_context=True
+    )
+    z_noctx, _, pm_noctx = _compute_daily_subskills(
+        table, pids, cutoff, model, birthdates, 0.54, use_aging=True, use_context=False
+    )
+
+    # Aging off -> prior_mean == pop_mean identically; aging on -> shifts 21-year-old prior
+    np.testing.assert_allclose(pm_noage[0], model.pop_mean, atol=1e-12)
+    assert not np.allclose(pm_both[0], model.pop_mean)
+    np.testing.assert_allclose(pm_both, pm_noctx, atol=1e-12)
+
+    # Context off -> z_obs unchanged by teammate stats; context on -> shifts rate subskills
+    assert not np.allclose(z_both[0, 0], z_noctx[0, 0])
+    np.testing.assert_allclose(z_both, z_noage, atol=1e-12)
+
+
+def test_oos_covariant_priors_exclude_target_season() -> None:
+    rng = np.random.default_rng(11)
+    n_cols = len(SUBSKILL_COUNT_COLUMNS)
+    col_i = {c: i for i, c in enumerate(SUBSKILL_COUNT_COLUMNS)}
+    seasons_list = [2019, 2020, 2021, 2022]
+    n_p = 15
+    rows_s, rows_d, rows_p, rows_t, rows_c = [], [], [], [], []
+    for s in seasons_list:
+        d = date(s, 11, 15).toordinal()
+        for p in range(1, n_p + 1):
+            c = np.zeros(n_cols, dtype=np.float64)
+            c[col_i["o_poss"]] = 500.0
+            c[col_i["d_poss"]] = 500.0
+            c[col_i["rim_fga"]] = float(rng.uniform(10.0, 30.0))
+            c[col_i["rim_fgm"]] = 0.6 * c[col_i["rim_fga"]]
+            c[col_i["d_opp_fga"]] = 450.0
+            c[col_i["d_opp_fgm"]] = 200.0
+            c[col_i["pf"]] = 15.0
+            c[col_i["ft_trips"]] = 10.0
+            rows_s.append(s)
+            rows_d.append(d)
+            rows_p.append(p)
+            rows_t.append("T1" if p <= 8 else "T2")
+            rows_c.append(c)
+
+    tab_a = SubskillDailyTable(
+        season=np.array(rows_s, dtype=np.int64),
+        day=np.array(rows_d, dtype=np.int64),
+        player_id=np.array(rows_p, dtype=np.int64),
+        team_id=tuple(rows_t),
+        counts=np.vstack(rows_c),
+    )
+    counts_b = tab_a.counts.copy()
+    counts_b[tab_a.season == 2022] *= 100.0
+    tab_b = SubskillDailyTable(
+        season=tab_a.season,
+        day=tab_a.day,
+        player_id=tab_a.player_id,
+        team_id=tab_a.team_id,
+        counts=counts_b,
+    )
+    cutoff = date(2023, 7, 1).toordinal()
+    aggs_a = _season_player_aggregates(tab_a, cutoff, 0.54)
+    aggs_b = _season_player_aggregates(tab_b, cutoff, 0.54)
+    prior_seasons = [2019, 2020, 2021]
+    res_a = _fit_subskill_priors_and_half_lives(aggs_a, prior_seasons)
+    res_b = _fit_subskill_priors_and_half_lives(aggs_b, prior_seasons)
+    for arr_a, arr_b in zip(res_a, res_b, strict=True):
+        np.testing.assert_array_equal(arr_a, arr_b)
