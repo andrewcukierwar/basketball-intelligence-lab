@@ -1,0 +1,134 @@
+{
+ "bootstrap": {
+  "cluster": "calendar date",
+  "resamples": 2000,
+  "seed": 456
+ },
+ "ci95_date": [
+  0.0813721879214038,
+  0.5092319409093391
+ ],
+ "criterion": "docs/research/xpm-foul-wide-dev.md (pre-declared at 0c1da10)",
+ "delta_foul_wide_minus_xpm": 0.3068201602895572,
+ "foul_gamma_by_origin": {
+  "foul-wide": [
+   {
+    "cutoff": "2021-10-01",
+    "foul_state_wide": -2.241890507645869
+   },
+   {
+    "cutoff": "2021-12-01",
+    "foul_state_wide": -2.366852413193729
+   },
+   {
+    "cutoff": "2022-02-01",
+    "foul_state_wide": -3.1965784902977408
+   },
+   {
+    "cutoff": "2022-04-01",
+    "foul_state_wide": -2.5164080383018987
+   },
+   {
+    "cutoff": "2022-10-01",
+    "foul_state_wide": -2.195494833175391
+   },
+   {
+    "cutoff": "2022-12-01",
+    "foul_state_wide": -2.5068228536151387
+   },
+   {
+    "cutoff": "2023-02-01",
+    "foul_state_wide": -3.011169683948569
+   },
+   {
+    "cutoff": "2023-04-01",
+    "foul_state_wide": -3.5209716203221215
+   }
+  ],
+  "xpm": [
+   {
+    "cutoff": "2021-10-01",
+    "foul_state": 1.890919914420077
+   },
+   {
+    "cutoff": "2021-12-01",
+    "foul_state": 1.630176702736338
+   },
+   {
+    "cutoff": "2022-02-01",
+    "foul_state": 1.8444655565551007
+   },
+   {
+    "cutoff": "2022-04-01",
+    "foul_state": 2.420381476707406
+   },
+   {
+    "cutoff": "2022-10-01",
+    "foul_state": 2.6464882385657282
+   },
+   {
+    "cutoff": "2022-12-01",
+    "foul_state": 1.707744602986885
+   },
+   {
+    "cutoff": "2023-02-01",
+    "foul_state": 0.9090246895306572
+   },
+   {
+    "cutoff": "2023-04-01",
+    "foul_state": 0.1515232580479872
+   }
+  ]
+ },
+ "foul_rows_2021_23_regular": {
+  "differ": 3163,
+  "foul_state": 2636,
+  "foul_state_wide": 5799,
+  "rows": 418731
+ },
+ "git_commit": "45d17eb4fb46470f46350ddd619f535463aa9d5f",
+ "hyperparameters": {
+  "defense_ridge": 1000.0,
+  "half_life_days": 730.0,
+  "offense_ridge": 2000.0
+ },
+ "issue": 456,
+ "latest_row_day": "2023-06-12",
+ "origins": [
+  "2021-10-01",
+  "2021-12-01",
+  "2022-02-01",
+  "2022-04-01",
+  "2022-10-01",
+  "2022-12-01",
+  "2023-02-01",
+  "2023-04-01"
+ ],
+ "per_season": {
+  "2021": {
+   "ci95_date": [
+    0.4664591431246946,
+    1.0640183065254636
+   ],
+   "delta": 0.7537741370558503,
+   "rows": 208789
+  },
+  "2022": {
+   "ci95_date": [
+    -0.4290191665564085,
+    0.15923945999905012
+   ],
+   "delta": -0.13767914835310377,
+   "rows": 209942
+  }
+ },
+ "pooled_mse": {
+  "foul-wide": 14089.128390589924,
+  "xpm": 14088.821570429636
+ },
+ "possessions_manifest_sha256": "c0f236843a86a2393f961dcb8a605f0425d848fdc9ab84c01ea9d48c84a15e91",
+ "runtime_seconds": 59.3,
+ "scored_dates": 329,
+ "scored_rows": 418731,
+ "verdict": "keep foul_state"
+}
