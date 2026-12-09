@@ -147,8 +147,8 @@ Without the draft slot, the total differences are -0.006 for all players, -0.026
 - Veterans account for about 2,400 minutes across 29 players.
 
 **Effect on the private build `xpm-prior-v5` against `xpm-prior-v4`** (same inputs, built at `2e207d2`):
-- **Season-ahead rows.** 344 of the 625 rows with missing attributes and experience above zero move: mean |Δ(P_O)| + |Δ(P_D)| is 0.095 per 100, and the largest single side is 0.80. 2,535 other rows (seasons 2022–25) move by at most 0.002 because their parents' ridges are refit. Box-only rows are unchanged.
-- **Alpha.** The selection is unchanged (1 for every mapping), and the RMSEs move in the fifth decimal.
+- **Season-ahead rows.** 344 of the 625 rows with missing attributes and experience above zero move. Over those 344 rows, mean |Δ(P_O)| + |Δ(P_D)| is 0.172 per 100 (0.095 over all 625), and the largest single side is 0.80. 2,535 other rows (seasons 2022–25) move by at most 0.002 because their parents' ridges are refit. Box-only rows are unchanged.
+- **Alpha.** The selection is unchanged (1 for every mapping), and the RMSEs move by at most 2e-4.
 - **Falsification.** The demographic-minus-box total difference moves from 0.00539 to 0.00526 (interval about −0.036 to 0.053). Demographics are still not better.
 
 `xpm-freeze-v2` scored `xpm-prior-v4`, and its results stand. v5 enters only a future freeze version.

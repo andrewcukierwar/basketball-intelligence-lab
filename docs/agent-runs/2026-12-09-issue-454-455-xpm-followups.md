@@ -19,14 +19,14 @@
 ## Key decisions
 
 - **One year per season.** Pre-2023 data shows about 0.95 years of age per season of experience. Using one year per season keeps the rule closed-form, so no new stored parameters are needed.
-- **No new freeze.** Both modules are hashed only by `xpm-freeze-v1` and `xpm-freeze-v2`, which were already historical at HEAD. v5 feeds a future freeze version only.
+- **No new freeze.** Both modules are hashed only by `xpm-freeze-v1` and `xpm-freeze-v2`. Before this change, v2's code hashes still matched `main`; it was historical only because of the ADR-0061 text. This change also breaks v2's code hashes, which the issues anticipated: a new freeze version is needed. v5 feeds a future freeze version only.
 
 ## Verification
 
 | Check | Result |
 | --- | --- |
 | `pytest -q`, ruff check/format, mypy strict | 1482 passed, 4 skipped; clean |
-| prior-v5 vs v4 | 344 affected veteran rows (mean Δ 0.095 per 100), other rows ≤ 0.002. α unchanged. The falsification total moves from 0.00539 to 0.00526. |
+| prior-v5 vs v4 | 344 veteran rows moved (mean Δ 0.172 per 100 over those rows), other rows ≤ 0.002. α unchanged. The falsification total moves from 0.00539 to 0.00526. |
 | v2 freeze ADR hashes under the new rule | ADR-0061 matches the frozen value; ADR-0056 does not; the code hashes differ. The freeze stays historical. |
 
 ## Next actions
