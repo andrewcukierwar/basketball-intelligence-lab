@@ -447,7 +447,9 @@ class AttributeTable:
         undrafted = np.where(present, self.undrafted[safe], 0.0)
         draft = np.where(undrafted > 0, np.log1p(60.0) / 4.0, draft)
         seasons_in = np.where(
-            present, np.minimum(15, np.maximum(0, season_of(effective) - self.first_season[safe])), 0
+            present,
+            np.minimum(15, np.maximum(0, season_of(effective) - self.first_season[safe])),
+            0,
         )
         experience = np.log1p(seasons_in).astype(np.float64)
         out = np.column_stack(
