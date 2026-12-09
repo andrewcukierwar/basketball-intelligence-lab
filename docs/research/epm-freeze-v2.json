@@ -1,0 +1,216 @@
+{
+  "adr": "ADR-0062",
+  "code_commit": "5cf5e50e2e3f361a26b5282a00177ec1bf7e42c5",
+  "code_sha256": {
+    "bil/data/pilot_sources.py": "3fc95e378a45d6f893fea87ffec975dbf29b9ef1670419e1f92f4ce243742e86",
+    "bil/features/box.py": "66170e63fd0c8aafc8544280a02fb342fb0a66f0e57d0beb2be366069bea8278",
+    "bil/features/skill_bundle.py": "e9bcdc504e2e6f44455b98217effb357c724493501912ed7813e14baa0ca0ad5",
+    "bil/features/skill_snapshot.py": "fbf4a39249249a566f45141b97bd2cebefdc321a476c60c07faa6cfb1f6b265b",
+    "bil/models/epm/v2_audit.py": "f26a63a8d471751405f99aed42b5b43f767c0792a2553cef10ee3f9eaa0b903c",
+    "bil/models/epm/v2_gates.py": "f1432ea13dde19be778a6cd375442cf9b56a98715cc2641103a34ae22b6b0ea6",
+    "bil/models/epm/v2_inputs.py": "2ff39604d4e3b392d755a2ebe24631bf940cea20d3f81d01434fd5acbf702c0d",
+    "bil/models/epm/v2_run.py": "24dccf66e1617353616f4e1ecca2187875f6428981b9dc94fa4d87d22cd33690",
+    "bil/models/epm/v2_score.py": "15a2ee9d04e346148f33545ee8c3bee3c8c5d6229b4b91f75afd6be0d271821a",
+    "bil/models/epm/v2_select.py": "af491cc19ac54c870696be99640d68b576b6aa86b2d6d268f3c3e173e69e1093",
+    "bil/models/epm/v2_stage3.py": "b7610a889798d05bf7f530604deb5a906ce08a78202f44da664c4097f504cf15",
+    "bil/models/expected_impact.py": "8bca8211b41a3078f9d6741296f2168325cde195f60daa0cbcfed104cbeb7855",
+    "bil/models/expected_impact_skills.py": "4d38ed322dab7147d2da6aaf9bd5f85104573f89226ca34e0175a2654daafd55",
+    "bil/models/impact_shrinkage.py": "08704716a51deccf5926e9d1121bda9ade44f582016d0a8f63e7948b24bb6028",
+    "bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
+    "bil/models/rapm/expanded_inputs.py": "39ec57ed20602c13aa730cb31c238fd96a455bb5c5f5abbfd664d02cb171068c",
+    "bil/models/rapm/final_history.py": "9c019cb4c9bf323327978e029e254a75b99b12a2d1b712141d2ffd0dfc1064c2",
+    "bil/models/rapm/final_history_inner_score.py": "6476a869598da3357917748ecb027f3d3b94f9051350fe75a15da7eca3c99a64",
+    "bil/models/rapm/final_history_inputs.py": "430879fe196ef802b6afb9c5b652ac0a7ee64c738463d115dadccc9376e82c62",
+    "bil/models/rapm/final_history_run.py": "94e556ded2e58241a4f36a4a8c8ba6d26010b354d4c284293b8c7971bcaa0a5a",
+    "bil/models/rapm/final_history_selection.py": "7882cf414855b0719ee76786df9fac81c68cb67b90bc0b202f1ea801d671e55b",
+    "bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
+    "bil/models/rapm/targets.py": "a450a4fe500dc238ac89af19bad01110307c22bc50029be7fa4b2bdf62e07280",
+    "bil/models/spm.py": "42b1cfd95d70ab3e37047738fc105d1570ca5b1957db53e2eb9c6224f1a64930",
+    "bil/models/spm_build.py": "8ca32d93ecd50f4573879f1cfbcf4659d7b7a12bca706d5fe541628f4eeb64fa"
+  },
+  "configuration": {
+    "cadence": "daily (#129), fits on rows strictly before each origin",
+    "cold_fallback": {
+      "m11_export": "same role pair as the absent-player fallback",
+      "min_peers_per_role": 20,
+      "peer_exposure_limit": 250,
+      "rule": "#218 peer replacement proxy within the arm's own fit support",
+      "unsupported": "SPM cold pair"
+    },
+    "context": "W2-matched context-only fit, held fixed (#215)",
+    "decay": "W5-H365",
+    "defense_ridge": 4000.0,
+    "half_life_days": 365,
+    "intercept": "unpenalized residual intercept",
+    "model": "epm_v2",
+    "offense_ridge": 4000.0,
+    "prior": "raw",
+    "raw_spm": "#35 dated raw SPM serving each season",
+    "response": "points per 100, offense +1 defense -1",
+    "rows": "#161 expanded_15 with the #138 ownership anti-join (common universe)",
+    "weights": "absolute, unnormalized 0.5**(age/365)",
+    "window_days": [
+      1,
+      1825
+    ]
+  },
+  "configuration_sha256": "0745cf52e51fe10e1a032d817665566bbd438c74939c241c3ec08e25f457b633",
+  "decision": {
+    "caveats": [
+      "The candidate is the best of 10 finalists on the same folds, so the stage-2 gate is optimistic by construction (\u00a75).",
+      "Stage 3 drops #218's 0.25 minimum improvement and 100-treated-games floor: a data-informed design change registered in \u00a75.3.",
+      "Effects are small relative to possession noise: about 0.9 (stage 2) and 0.1 (stage 3) points^2 per possession on an MSE of about 14,074."
+    ],
+    "result": "epm_v2 = raw x W5-H365 x (4000,4000) + #218 cold proxy; ei-v1-daily-r1pp-frozen stays frozen and unchanged",
+    "stage2": "promote raw|W5-H365|4000_4000 over the v1 replay",
+    "stage3": "promote the #218 cold-replacement toggle"
+  },
+  "development_summary": {
+    "stage2_k0_vs_v1": {
+      "ci95_player": [
+        -0.020691846457370953,
+        0.02624837141955021
+      ],
+      "player_seasons": 932,
+      "rmse_delta": 0.002759462018049552,
+      "unique_players": 556
+    },
+    "stage2_playoffs_vs_v1": {
+      "ci95_game": [
+        -3.4042482248015133,
+        1.6313425910328538
+      ],
+      "ci95_week": [
+        -3.314795236648508,
+        1.7491411627433615
+      ],
+      "delta": -0.8694776760106123,
+      "possessions": 28351
+    },
+    "stage2_regular_vs_v1": {
+      "ci95_game": [
+        -1.5854311062151523,
+        -0.1795670951337901
+      ],
+      "ci95_week": [
+        -1.6763973093502467,
+        -0.11590345275702522
+      ],
+      "delta": -0.8695949907857446,
+      "possessions": 418718
+    },
+    "stage2_regular_vs_v1_by_season": {
+      "2021": -1.3462094055901241,
+      "2022": -0.3956185961299919
+    },
+    "stage3_k0_vs_stage2": {
+      "ci95_player": [
+        -0.026980300247663274,
+        0.03512293679281072
+      ],
+      "player_seasons": 932,
+      "rmse_delta": 0.003477973740832807,
+      "unique_players": 556
+    },
+    "stage3_negative_control": {
+      "2021": {
+        "exact": true,
+        "stored_stage2_matches_archive": true,
+        "untreated_possessions": 219812
+      },
+      "2022": {
+        "exact": true,
+        "stored_stage2_matches_archive": true,
+        "untreated_possessions": 221512
+      }
+    },
+    "stage3_playoffs_vs_stage2": {
+      "ci95_game": [
+        -0.167417971129458,
+        0.0
+      ],
+      "ci95_week": [
+        -0.1585526106967554,
+        0.0
+      ],
+      "delta": -0.05560516478951145,
+      "possessions": 28351
+    },
+    "stage3_regular_vs_stage2": {
+      "ci95_game": [
+        -0.21248359695408556,
+        -0.03515130951029256
+      ],
+      "ci95_week": [
+        -0.2474333501442879,
+        -0.019453773887589385
+      ],
+      "delta": -0.12240232804987143,
+      "possessions": 418718
+    },
+    "stage3_regular_vs_stage2_by_season": {
+      "2021": -0.207385829752512,
+      "2022": -0.03788920278325294
+    },
+    "stage3_treated": {
+      "2021": {
+        "treated_possessions": 3220,
+        "treated_slots": 3863
+      },
+      "2022": {
+        "treated_possessions": 2525,
+        "treated_slots": 3033
+      }
+    }
+  },
+  "evidence": "Experimental (pre-2023 development selection under a preregistered protocol)",
+  "issue": 438,
+  "next": [
+    "outer validation (docs/research/epm-validation-v2.md, \u00a78)",
+    "M11 export for #348 (\u00a78)",
+    "post-freeze #225 external diagnostic (\u00a79)"
+  ],
+  "parents": {
+    "final_rapm_history_registration_sha256": "36cee3a185b5c581fe5ec7343928a035c25840b96012eca013ea7fef6063807f",
+    "inner_215_selection_sha256": "569f2e833946c2c49607b55f8752c83d8f027ef85288f790fd8133df8907d7a0",
+    "input_audit_sha256": "3b406737dbd5dbebe84ae6a143ec3a99630e0c2b695a61d71fdb55cf64cef4f9",
+    "k0_surrogates_sha256": {
+      "2021": "f6f7150627848dd20afea95ba4cafef81a941c8a13c94a518ffad2685fea6cb6",
+      "2022": "f39574f1a36d8b40043b0654ca151f2327c33b181184e90630ade9ab3b7df634"
+    },
+    "raw_spm_fits": {
+      "2021": {
+        "fit_id": "89f8469438c3cd139ed6993178d740574e7c231510cda9defa5a197ad5c97439",
+        "origin": "2021-07-21"
+      },
+      "2022": {
+        "fit_id": "b092bcca62c68831d4c9b5ae37181ef5e2481f79c80db5cfffd43f0cecd0b20a",
+        "origin": "2022-06-17"
+      }
+    },
+    "skills_125_manifest_sha256": "97e083eae593e922a65e36412adc9b1f218a38a34e1dba318c0056f68e5bf529",
+    "skills_148_manifest_sha256": "6d988c3af63c0034674e50824221de030bf64729928c6f93044a8c96bc91c697",
+    "stage1_index_sha256": "4358a13c3d508545fe9d93c833df378e968e2513d29849e0d3d733674a709674",
+    "stage1_result_sha256": "351f3ed5f27b31a5a88cc7599242b8aeb47d42a8c5ac3d72313b38ea2ffb6dc1",
+    "stage2_index_sha256": "5da2d8021f22d7d0a59f6b5e400ac9617cf287c15d7573a5dca7e398b7c53441",
+    "stage2_result_sha256": "d7b1111af4edf75370f495760b62979fc5656f2e37ff72608ff6bdbb930f154b",
+    "stage3_index_sha256": "65430cc7366d68a7abedd419c0801d1bb244449c820c1056b6b8a5f13d64baa4",
+    "stage3_result_sha256": "328254f6ac8e4d1ef23305755e4b5a0373023fe5a04e9dbeabd588b5765f62d2"
+  },
+  "protocol": {
+    "addendum_path": "docs/research/epm-v2-addendum-1.md",
+    "addendum_sha256": "6176fee2dd113a9c655bf1cc529e7c5c19240e225b72b3f41320633161bec1b8",
+    "path": "docs/research/epm-v2-protocol.md",
+    "sha256": "4caacaf6d4e17309251d22681a512b931a61e012e275cb65c062f02b8cfffa31"
+  },
+  "provenance_notes": [
+    "The stage-2 result was scored at 5467036, before the scorer-input pinning in a9e1a1c, and was not regenerated. The pinning does not change the computation, and an independent recompute from the hashed archive matched exactly."
+  ],
+  "run_commits": {
+    "input_audit": "b9ab37e25320b711a4822b9b0a746fa9a20f2435",
+    "stage1": "7cd04f391e2c6fe9219fbd69728cfa9e018055f4",
+    "stage2": "5467036325a95ff2e213f424e04f8d5d8c4860ae",
+    "stage3": "4d707b21da258d82b0c83137db604548fa883237"
+  },
+  "version": "epm-freeze-v2"
+}

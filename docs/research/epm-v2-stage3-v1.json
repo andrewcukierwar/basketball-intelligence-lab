@@ -1,0 +1,89 @@
+{
+  "candidate": "raw|W5-H365|4000_4000",
+  "code_commit": "4d707b21da258d82b0c83137db604548fa883237",
+  "data_informed_departures": "#218's 0.25 minimum improvement and 100-treated-games floor are dropped (\u00a75.3)",
+  "decision": "promote_toggle",
+  "gate": {
+    "checks": {
+      "c_playoff_week_lower_bound_at_most_0.25": true,
+      "d_k0_player_lower_bound_at_most_0.01": true,
+      "negative_each_season": true,
+      "regular_upper_bounds_below_zero": true
+    },
+    "passed": true
+  },
+  "index_sha256": "65430cc7366d68a7abedd419c0801d1bb244449c820c1056b6b8a5f13d64baa4",
+  "k0_surrogates": {
+    "2021": {
+      "cohort": 478,
+      "surrogate_sha256": "f6f7150627848dd20afea95ba4cafef81a941c8a13c94a518ffad2685fea6cb6"
+    },
+    "2022": {
+      "cohort": 454,
+      "surrogate_sha256": "f39574f1a36d8b40043b0654ca151f2327c33b181184e90630ade9ab3b7df634"
+    }
+  },
+  "k0_vs_stage2": {
+    "ci95_player": [
+      -0.026980300247663274,
+      0.03512293679281072
+    ],
+    "player_seasons": 932,
+    "rmse_delta": 0.003477973740832807,
+    "unique_players": 556
+  },
+  "negative_control": {
+    "2021": {
+      "exact": true,
+      "stored_stage2_matches_archive": true,
+      "untreated_possessions": 219812
+    },
+    "2022": {
+      "exact": true,
+      "stored_stage2_matches_archive": true,
+      "untreated_possessions": 221512
+    }
+  },
+  "origins": 421,
+  "peer_support_failures": 0,
+  "playoffs_vs_stage2": {
+    "ci95_game": [
+      -0.167417971129458,
+      0.0
+    ],
+    "ci95_week": [
+      -0.1585526106967554,
+      0.0
+    ],
+    "delta": -0.05560516478951145,
+    "possessions": 28351
+  },
+  "regular_vs_stage2": {
+    "ci95_game": [
+      -0.21248359695408556,
+      -0.03515130951029256
+    ],
+    "ci95_week": [
+      -0.2474333501442879,
+      -0.019453773887589385
+    ],
+    "delta": -0.12240232804987143,
+    "possessions": 418718
+  },
+  "regular_vs_stage2_by_season": {
+    "2021": -0.207385829752512,
+    "2022": -0.03788920278325294
+  },
+  "stage": "stage3",
+  "stage2_index_sha256": "5da2d8021f22d7d0a59f6b5e400ac9617cf287c15d7573a5dca7e398b7c53441",
+  "treated": {
+    "2021": {
+      "treated_possessions": 3220,
+      "treated_slots": 3863
+    },
+    "2022": {
+      "treated_possessions": 2525,
+      "treated_slots": 3033
+    }
+  }
+}
