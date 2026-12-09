@@ -39,7 +39,7 @@
     "src/bil/models/arc_loki/action_ev.py": "777dd8c49823e4418ee52cd838d7b2ceeae2f85d02df1ba944020a78987d41ad",
     "src/bil/models/arc_loki/arc.py": "79347e053790bb9e38df5f259ce5c6b1102e5c52d0f9d3d84870bbcc1e72b37c",
     "src/bil/models/arc_loki/loki.py": "98f82912008789a3deba772831086148134847667f4ca928475fabdec3e177da",
-    "src/bil/models/arc_loki/validation.py": "9dcc9f5ee1b76c23a4148bcf9b9a3365aa9b901ce1cbeccbdc452c0cef130dbd"
+    "src/bil/models/arc_loki/validation.py": "424d9ef3df214d15a4b0d530ff46ec01deb83e730eea4f32922df0e394cfb5aa"
   },
   "contract": "arc-loki-validation-issue-367-v1",
   "docs_sha256": {
@@ -62,7 +62,7 @@
       "s_o": 0.7991556209067272
     }
   },
-  "git_head_at_freeze": "db6cd6d042926f8878b316ecd6e4be523c26e842",
+  "git_head_at_freeze": "9e9b6f9add88782880b990238e8d4adbd3ca3b78",
   "manifests_sha256": {
     "data/processed/arc_loki/action_ev/manifest.json": "51bded8596e98ffd6474b1e7edf0438facd51db0925594380d081585faff6090",
     "data/processed/arc_loki/arc/dev_selection.json": "93108c266859da3e8e85b741e3c1fde26c2812aab954776f6cc8b4b5d81b2726",

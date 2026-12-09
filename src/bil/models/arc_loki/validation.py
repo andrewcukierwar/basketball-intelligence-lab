@@ -39,6 +39,7 @@ from bil.evaluation.m11_inputs import (
     load_rows,
     match_possessions,
 )
+from bil.models.lebron.luck import BOX_PINS
 from bil.models.rapm.multiseason import paired_delta
 
 CONTRACT = "arc-loki-validation-issue-367-v1"
@@ -156,10 +157,30 @@ def export_canonical_parquets(
     *,
     seasons: Sequence[int] = EXPORT_SEASONS,
 ) -> dict[str, tuple[Path, str]]:
-    """Export all 7 ARC/LOKI arms as canonical M11 interchange Parquets."""
+    """Export all 7 ARC/LOKI arms as canonical M11 interchange Parquets.
+
+    For any scheduled game date without canonical PBP rows (e.g. 2024-12-09),
+    causally carries forward the most recent strictly earlier pregame snapshot.
+    """
     export_dir = out_dir / "canonical"
     export_dir.mkdir(parents=True, exist_ok=True)
     canonical: dict[str, tuple[Path, str]] = {}
+
+    # All scheduled regular-season & playoff game dates per season from team_game_logs
+    game_dates_by_season: dict[int, set[date]] = {}
+    with duckdb.connect() as con:
+        for s in seasons:
+            label = f"{s}-{str(s + 1)[-2:]}"
+            tlog = DATA_ROOT / "raw" / label / BOX_PINS[s][0] / "team_game_logs.parquet"
+            if tlog.exists():
+                game_dates_by_season[s] = {
+                    d
+                    for (d,) in con.execute(
+                        f"SELECT DISTINCT game_date FROM read_parquet('{tlog}') WHERE game_date IS NOT NULL"
+                    ).fetchall()
+                }
+            else:
+                game_dates_by_season[s] = set()
 
     for arm in ALL_ARMS:
         src_root = ARC_LOKI_DIR / ("arc" if arm in ARC_ARMS else "loki") / "asof" / arm
@@ -185,6 +206,36 @@ def export_canonical_parquets(
                 FROM read_parquet('{r_path}')
                 """
             )
+            with duckdb.connect() as con:
+                present_dates = sorted(
+                    d
+                    for (d,) in con.execute(
+                        f"SELECT DISTINCT as_of_date FROM read_parquet('{r_path}')"
+                    ).fetchall()
+                )
+            present_set = set(present_dates)
+            for missing_d in sorted(game_dates_by_season[s] - present_set):
+                earlier = [d for d in present_dates if d < missing_d]
+                if not earlier:
+                    continue
+                src_d = earlier[-1]
+                union_parts.append(
+                    f"""
+                    SELECT '{arm}' AS model_id,
+                           '{config_hash}' AS config_hash,
+                           'pregame' AS clock_type,
+                           CAST({s} AS INTEGER) AS season,
+                           DATE '{missing_d.isoformat()}' AS as_of_date,
+                           CAST(as_of_date - INTERVAL 1 DAY AS DATE) AS fit_through,
+                           player_id,
+                           o_impact,
+                           d_impact,
+                           o_impact + d_impact AS total_impact,
+                           uncertainty_std
+                    FROM read_parquet('{r_path}')
+                    WHERE as_of_date = DATE '{src_d.isoformat()}'
+                    """
+                )
         sql = " UNION ALL ".join(union_parts)
         with duckdb.connect() as con:
             con.execute(f"COPY ({sql}) TO '{out_path}' (FORMAT PARQUET, COMPRESSION ZSTD)")
