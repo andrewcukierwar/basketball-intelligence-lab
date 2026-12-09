@@ -2,6 +2,8 @@
 
 This is the preregistered validation of [specification §7](xpm-methodology.md#7-preregistered-evaluation-for-355), run on the M11 harness. The ratings are the private `xpm-stack-v2` build ([xpm-stack.md](xpm-stack.md)). The freeze record is [xpm-freeze-v1.json](xpm-freeze-v1.json), committed at `f294cf0` before any outcome dated 2023-07-01 or later was scored. The run used that commit's source tree and freeze hash `cb1b88a9…36cc`. **Since #414** changed BPM code in its import closure, the freeze is historical at HEAD: `check_freeze` refuses there, and a rerun replays at `f294cf0` (or the equivalent squash commit `f6aae53`). The machine-readable results are in [xpm-validation-v1.json](xpm-validation-v1.json), built by `bil.models.xpm.report` from the private run outputs.
 
+**Superseded diagnostic (#428).** The corrected v2 pipeline (#425–#427, ADR-0061) is validated in [xpm-validation-v2.md](xpm-validation-v2.md). Every mechanism verdict on its decision metric below reproduces there. One secondary game-view verdict does not: `ctx-base`, worse in Gold here, is inconclusive in v2. With the back-to-back term matched, and in the calibrated shared possession view, the external comparison with DARKO is no longer significant in Gold. This v1 record is unchanged.
+
 **Evidence class.** Every result is **Experimental**:
 - Gold 2023–25 was previously inspected and Silver 2025–26 is development-exposed (ADR-0051).
 - Every fitted quantity (RAPM hyperparameters, prior α, stack weights, h, b̂, the stability ridge) uses data before 2023-07-01. γ, γ′, the ridge strength and the native game-view margin heads were fit on games that include 2021–23, so they carry the development-period label.

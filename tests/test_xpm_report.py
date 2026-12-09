@@ -42,6 +42,7 @@ def _run(tmp_path: Path, freeze_sha: str) -> tuple[Path, Path]:
     _write(
         freeze,
         {
+            "arms": ["xpm"],
             "game_variants": {"overlap-off": "xpm-overlap-off"},
             "omitted_arms": {"arms": ["gt-weight", "foul-wide"]},
             "selected_parameters": {"prior_alpha": 1.0},
@@ -105,6 +106,9 @@ def test_summarize_keeps_aggregates_and_key_models(tmp_path: Path) -> None:
     (run / "native" / "native.json").write_text(json.dumps(native))
     out = report.summarize(run, freeze)
     assert out["omitted_arms"] == ["gt-weight", "foul-wide"]
+    assert out["arms"] == ["xpm"] and out["version"] is None
+    assert out["substitution_arms"] == [] and out["b2b_matched"] == {}
+    assert "context_calibrated" not in out["shared"]["cohorts"]["gold"]["possessions"]
     assert out["native"]["results"]["gold"]["possession"]["all"]["mse"]["xpm"] == 1.234568
     cohort = out["shared"]["cohorts"]["gold"]
     assert "secret_model" not in cohort["possessions"]["context_matched"]["mse"]
@@ -126,3 +130,27 @@ def test_summarize_rejects_other_freeze(tmp_path: Path) -> None:
     run, freeze = _run(tmp_path, "0" * 64)
     with pytest.raises(ValueError, match="freeze"):
         report.summarize(run, freeze)
+
+
+def test_summarize_reports_v2_calibrated_view_and_substitutions(tmp_path: Path) -> None:
+    run, freeze = _run(tmp_path, "")
+    record = json.loads(freeze.read_text())
+    record["version"] = "xpm-freeze-v2"
+    record["substitution_arms"] = {"arms": ["gt-weight", "foul-wide"], "rule": "frozen stack"}
+    record["b2b_matched"] = {"pairs": {"xpm_vs_lebron+b2b": ["xpm", "lebron+b2b"]}}
+    freeze.write_text(json.dumps(record))
+    bench_path = run / "shared" / "benchmark.json"
+    bench = json.loads(bench_path.read_text())
+    possessions = bench["cohorts"]["gold"]["possessions"]
+    possessions["context_calibrated"] = possessions["context_matched"]
+    bench_path.write_text(json.dumps(bench))
+    native = json.loads((run / "native" / "native.json").read_text())
+    native["freeze_sha256"] = sha256_file(freeze)
+    (run / "native" / "native.json").write_text(json.dumps(native))
+    out = report.summarize(run, freeze)
+    assert out["version"] == "xpm-freeze-v2"
+    assert out["substitution_arms"] == ["gt-weight", "foul-wide"]
+    assert out["b2b_matched"] == {"xpm_vs_lebron+b2b": ["xpm", "lebron+b2b"]}
+    calibrated = out["shared"]["cohorts"]["gold"]["possessions"]["context_calibrated"]
+    assert list(calibrated["paired"]) == ["xpm_minus_hca"]
+    assert "secret_model" not in calibrated["mse"]

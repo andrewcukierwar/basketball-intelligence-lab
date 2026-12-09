@@ -58,6 +58,7 @@ def run(
     prior_dir: Path,
     rapm_dir: Path,
     arms: list[str],
+    possessions_dir: Path | None = None,
     log: Any = print,
 ) -> dict[str, Any]:
     if out.exists():
@@ -85,7 +86,10 @@ def run(
         staging / "box_rolling.parquet", {k: np.concatenate(v) for k, v in columns.items()}
     )
     log("box layers done")
-    rows = rapm.load_rows(data_root, data_root / "processed/xpm-possessions-v2", digests=digests)
+    possessions_dir = possessions_dir or data_root / "processed/xpm-possessions-v2"
+    if _sha256(possessions_dir / "manifest.json") != manifest_r["possessions_manifest_sha256"]:
+        raise ValueError(f"{possessions_dir} is not the possession build {rapm_dir} was fit on")
+    rows = rapm.load_rows(data_root, possessions_dir, digests=digests)
     design = rapm.make_design(rows)
     ids = np.asarray(design.player_ids, dtype=np.int64)
     receipts: dict[str, Any] = {}
@@ -137,6 +141,7 @@ def run(
             "eval_start_season": EVAL_START_SEASON,
             "prior_manifest_sha256": _sha256(prior_dir / "manifest.json"),
             "rapm_manifest_sha256": _sha256(rapm_dir / "manifest.json"),
+            "possessions_manifest_sha256": _sha256(possessions_dir / "manifest.json"),
         },
         "input_sha256": dict(sorted(digests.items())),
         "box_rolling_sha256": _sha256(staging / "box_rolling.parquet"),
@@ -157,8 +162,9 @@ def main() -> None:
     parser.add_argument("--prior", type=Path, required=True)
     parser.add_argument("--rapm", type=Path, required=True)
     parser.add_argument("--arms", default="xpm,w2-0,w2-50,raw,ctx-base")
+    parser.add_argument("--possessions", type=Path, default=None, help="must match --rapm's")
     args = parser.parse_args()
-    run(args.data_root, args.out, args.prior, args.rapm, args.arms.split(","))
+    run(args.data_root, args.out, args.prior, args.rapm, args.arms.split(","), args.possessions)
 
 
 if __name__ == "__main__":

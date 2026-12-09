@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -442,3 +443,12 @@ def test_inner_fold_report_scores_plain_possession_parents_and_ridge_separately(
     assert row["margin_mse_poss_tuned"] == pytest.approx(grams[2022].mse(plain[2021].beta))
     assert row["margin_mse_poss_ridge"] == pytest.approx(grams[2022].mse(ridge[2021].beta))
     assert row["margin_mse_poss_ridge"] > row["margin_mse_poss_tuned"] + 1e-6
+
+
+def test_stack_run_rejects_unknown_substitution_arms(tmp_path: Path) -> None:
+    import bil.models.xpm.stack_run as sr
+
+    assert set(sr.SUBSTITUTION_OF) == {"gt-weight", "foul-wide"}
+    assert set(sr.SUBSTITUTION_OF.values()) == {"xpm"}
+    with pytest.raises(ValueError, match="unknown substitution"):
+        sr.run(tmp_path, tmp_path / "out", substitutions=["bogus"])

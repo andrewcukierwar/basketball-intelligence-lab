@@ -1,6 +1,6 @@
 # xPM features, prior, decayed RAPM and rolling layers (M11a.3, #353)
 
-**Status:** Built (v2 RAPM, v4 prior, v3 rolling) and tested on synthetic data. The #425 fixes and the rebuilt prior and rolling layers are described in [#425 revision](#425-revision-prior-v4-and-rolling-v3). Implements [specification](xpm-methodology.md) §3.3 to §3.5, §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates, including the full penalty-search table: [xpm-features-v1.json](xpm-features-v1.json). Code: `src/bil/models/xpm/{rapm,features,rolling}.py`. Tests: `tests/test_xpm_rapm.py`, `tests/test_xpm_features.py`.
+**Status:** Built. The v2-freeze inputs are `xpm-rapm-v3`, `xpm-prior-v4` and `xpm-rolling-v4` (#428; see [v2 freeze inputs](#v2-freeze-inputs-428-rapm-v3-and-rolling-v4)). Before them came v2 RAPM, v4 prior and v3 rolling and tested on synthetic data. The #425 fixes and the rebuilt prior and rolling layers are described in [#425 revision](#425-revision-prior-v4-and-rolling-v3). Implements [specification](xpm-methodology.md) §3.3 to §3.5, §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates, including the full penalty-search table: [xpm-features-v1.json](xpm-features-v1.json). Code: `src/bil/models/xpm/{rapm,features,rolling}.py`. Tests: `tests/test_xpm_rapm.py`, `tests/test_xpm_features.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. Nothing was fit, selected or tuned against xPM, EPM or LEBRON outputs. No metric was computed on outcomes dated 2023-07-01 or later. Ratings for 2023 onward were built from parents and hyperparameters fixed before that date.
 
@@ -43,7 +43,7 @@ The 12-hour fallback was **not used**; every arm used the weekly cadence. The so
 
 - **Built:** RAPM arms `xpm`, `w2-0`, `w2-50`, `raw`, `ctx-base` (468 weekly cutoffs each, no non-converged solve; opener only for 2011-12, 2013-14 and 2017-18, which have no canonical rows). Prior for 2006-07 to 2025-26. B90, P and M60 on the schedule below.
 - **Schedule:** weekly cutoffs (opener, then every 7th day) before 2023, every day from the opener to the last regular-season date for 2023-24 to 2025-26.
-- **Not built:** the `gt-weight` and `foul-wide` RAPM arms (the code supports them; the spec needs them only for evaluation seasons and #355). No 2023+ evaluation of any rating.
+- **Not built (v2):** the `gt-weight` and `foul-wide` RAPM arms. #428 builds them in `xpm-rapm-v3` (see [v2 freeze inputs](#v2-freeze-inputs-428-rapm-v3-and-rolling-v4)). No 2023+ evaluation of any rating.
 
 ## Original decisions
 
@@ -128,6 +128,15 @@ Each of the three players still unrated last played 1,892, 1,995 and 2,751 days 
 Without the draft slot, the total differences are -0.006 for all players, -0.026 for low experience and 0.027 for rookies. Rookie offense is -0.137 (interval -0.262 to -0.034).
 
 **Result: the falsification still triggers.** No total interval excludes zero. Low-experience defense now favors demographics (interval 0.004 to 0.082), but rookie offense remains significantly worse with them. The imputation fix moves the totals by 0.003 to 0.035 in the demographic prior's favor without changing the conclusion. `xpm` keeps demographics on, as before, and `prior-box` stays built for comparison.
+
+## v2 freeze inputs (#428): rapm-v3 and rolling-v4
+
+| Directory | Command | Notes |
+| --- | --- | --- |
+| `xpm-rapm-v3` | `python -m bil.models.xpm.rapm <data> <out> --possessions xpm-possessions-v3 --arms xpm,w2-0,w2-50,raw,ctx-base,gt-weight,foul-wide` | Selection is rerun on the #427 targets with the same procedure (eight development origins, rows before 2023-07-01; 1,914 s). It again selects **h = 730, λ_O = 2,000, λ_D = 1,000**, with pooled MSE 14,088.82. Seven arms, 468 weekly cutoffs each, no non-converged fit, 13,571 s in total. Manifest commit `97fa6e2`; `rapm.py` is unchanged. |
+| `xpm-rolling-v4` | `python -m bil.models.xpm.rolling <data> <out> --prior xpm-prior-v4 --rapm xpm-rapm-v3 --possessions xpm-possessions-v3 --arms xpm,w2-0,w2-50,raw,ctx-base,gt-weight,foul-wide` | The #425 box layers and universe, plus M60 for seven arms (413,596 rows each). `--possessions` must match the RAPM build's possession manifest, which is checked. 384 s, 4.1 GB. Commit `9b1bcff`. |
+
+`gt-weight` uses `gt_weight` (0.5 on garbage-time rows) as a row weight and drops the `garbage` control. `foul-wide` replaces `foul_state` with `foul_state_wide` (≤120 s, offense lead 1–12). Both use `xpm`'s selected h and λ, and neither is re-selected. The full penalty search is in the build's private `selection.json`, and the committed aggregates of the v2 selection stay in [xpm-features-v1.json](xpm-features-v1.json).
 
 ## Leakage controls and tests
 

@@ -2,6 +2,7 @@
 
 Usage:
     python -m bil.models.xpm.stack_run <data_root> <out> [--npos box|canonical]
+        [--possessions D] [--rapm D] [--prior D] [--rolling D] [--substitutions gt-weight,foul-wide]
 
 Reads the private #352/#353 builds (``xpm-possessions-v2``, ``xpm-rapm-v2``, ``xpm-prior-v3``,
 ``xpm-rolling-v2``), tunes every stack on target games dated before 2023-07-01 and writes
@@ -63,12 +64,22 @@ IntArray = NDArray[np.int64]
 
 TARGET_SEASONS = tuple(range(st.FIRST_TARGET, st.LAST_TARGET + 1))
 OUTPUT_SEASONS = tuple(range(st.FIRST_OUTPUT, 2026))
-UPSTREAM = (
-    ("xpm-possessions-v2", ("manifest.json",)),
-    ("xpm-rapm-v2", ("manifest.json", "selection.json")),
-    ("xpm-prior-v3", ("manifest.json", "parents.json", "prior_ahead.parquet")),
-    ("xpm-rolling-v2", ("manifest.json", "box_rolling.parquet")),
-)
+UPSTREAM_FILES = {
+    "possessions": ("manifest.json",),
+    "rapm": ("manifest.json", "selection.json"),
+    "prior": ("manifest.json", "parents.json", "prior_ahead.parquet"),
+    "rolling": ("manifest.json", "box_rolling.parquet"),
+}
+# The #354 v2 inputs; #428 passes the v3/v4 builds explicitly.
+DEFAULT_UPSTREAM = {
+    "possessions": "xpm-possessions-v2",
+    "rapm": "xpm-rapm-v2",
+    "prior": "xpm-prior-v3",
+    "rolling": "xpm-rolling-v2",
+}
+# Fixed-weight substitution sensitivities (spec §7, #428): the arm's own R and M60 enter the
+# frozen `xpm` stack. Weights, h, b-hat, gamma and gamma' are xpm's; nothing is refit.
+SUBSTITUTION_OF = {"gt-weight": "xpm", "foul-wide": "xpm"}
 
 
 @dataclass
@@ -215,7 +226,19 @@ def pooled_folds(
     return dict(sorted(out.items()))
 
 
-def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict[str, Any]:
+def run(
+    data_root: Path,
+    out: Path,
+    npos: str = "box",
+    log: Any = print,
+    upstream: Mapping[str, str] | None = None,
+    substitutions: Sequence[str] = (),
+) -> dict[str, Any]:
+    inputs = {**DEFAULT_UPSTREAM, **(upstream or {})}
+    unknown = [a for a in substitutions if a not in SUBSTITUTION_OF]
+    if unknown:
+        raise ValueError(f"unknown substitution arms {unknown}")
+    output_arms = (*OUTPUT_ARMS, *substitutions)
     if out.exists():
         raise FileExistsError(f"{out} exists; each build uses a new output directory")
     if npos not in ("box", "canonical"):
@@ -227,8 +250,8 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
     staging = out.with_name(out.name + ".partial")
     staging.mkdir(parents=True)
     processed = data_root / "processed"
-    poss_dir, rapm_dir = processed / "xpm-possessions-v2", processed / "xpm-rapm-v2"
-    prior_dir, rolling_dir = processed / "xpm-prior-v3", processed / "xpm-rolling-v2"
+    poss_dir, rapm_dir = processed / inputs["possessions"], processed / inputs["rapm"]
+    prior_dir, rolling_dir = processed / inputs["prior"], processed / inputs["rolling"]
     digests: dict[str, str] = {}
     canonical = sd.canonical_possession_counts(poss_dir, digests)
     neutral = sd.neutral_site_games(poss_dir)
@@ -284,6 +307,10 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
             cutoffs = {s: t.cutoffs for s, t in tables.roll.items()}
         states[arm] = build_arm(tables, games, proj, omega, cutoffs, seasons)
         log(f"arm {arm}: {len(states[arm].inseason)} in-season snapshots, grams built")
+    for arm in substitutions:  # own R and M60, xpm's prior variant; never fit
+        tables = sd.load_arm_tables(rapm_dir, rolling_dir, prior_dir, arm, "demo", cache)
+        states[arm] = build_arm(tables, games, proj, omega, cutoffs, seasons)
+        log(f"substitution arm {arm}: {len(states[arm].inseason)} in-season snapshots")
     in_seasons = sorted(s for s in seasons if len(cutoffs.get(s, ())) > 1)
     log("penalty features")
     pen = penalty_features(games, proj, RateBook(box))
@@ -321,6 +348,9 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
     state_of = {a: states[a] for a in MARGIN_ARMS}
     state_of[STATIC] = xs
     state_of[STACK_POSS] = xs
+    for arm in substitutions:
+        game_parents[arm] = game_parents[SUBSTITUTION_OF[arm]]
+        state_of[arm] = states[arm]
 
     base = (games.season >= st.FIRST_OUTPUT) & (games.season <= st.LAST_TARGET)
     ins_games = base & np.isin(games.season, in_seasons)
@@ -334,6 +364,8 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         "ahead": with_game_layer(pfam["ahead"]["plain"], xs.grams_ahead),
         "ins": with_game_layer(pfam["ins"]["plain"], xs.grams_ins),
     }
+    for arm in substitutions:
+        plain_parents[arm] = plain_parents[SUBSTITUTION_OF[arm]]
     for arm in OUTPUT_ARMS:
         for used, target in ((game_parents, gammas), (plain_parents, plain_gammas)):
             if arm == STATIC:
@@ -352,10 +384,13 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
             else:
                 plain_gammas[arm] = (g, gc, g_ols, gc_ols)
 
+    for arm in substitutions:  # gamma and gamma' are the frozen xpm values, not refit
+        gammas[arm] = gammas[SUBSTITUTION_OF[arm]]
+        plain_gammas[arm] = plain_gammas[SUBSTITUTION_OF[arm]]
     table: dict[str, list[Any]] = defaultdict(list)
     out_mask = np.isin(games.season, OUTPUT_SEASONS)
     ins_out = out_mask & np.isin(games.season, in_seasons)
-    for arm in OUTPUT_ARMS:
+    for arm in output_arms:
         state = state_of[arm]
         g, gc = gammas[arm][:2]
         assert state.feats_ahead is not None and state.feats_ins is not None
@@ -391,7 +426,7 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         "arms": {},
     }
     arm_params: dict[str, Any] = params["arms"]
-    for arm in OUTPUT_ARMS:
+    for arm in output_arms:
         g, gc, n_gamma, g_ols, gc_ols = gammas[arm]
         entry: dict[str, Any] = {
             "gamma_load": g,
@@ -411,6 +446,10 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
             entry["inseason"] = family_json(fam[arm]["ins"], st.INSEASON_COMPONENTS)
         elif arm == STATIC:
             entry["ahead"] = "xpm season-ahead parents, no refit"
+        elif arm in SUBSTITUTION_OF:
+            entry["substitution_of"] = SUBSTITUTION_OF[arm]
+            entry["rapm_arm"] = arm
+            entry["ahead"] = entry["inseason"] = "xpm parents, gamma and gamma' (fixed weights)"
         else:
             entry["ahead"] = family_json(pfam["ahead"], st.AHEAD_COMPONENTS)
             entry["inseason"] = family_json(pfam["ins"], st.INSEASON_COMPONENTS)
@@ -430,11 +469,11 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         plain_parents[STACK_POSS],
         game_parents[STACK_POSS],
     )
-    hashes = {arm: config_hash(arm_params[arm]) for arm in OUTPUT_ARMS}
+    hashes = {arm: config_hash(arm_params[arm]) for arm in output_arms}
     params["config_hash"] = hashes
 
     rating_rows: dict[str, int] = {}
-    for arm in OUTPUT_ARMS:
+    for arm in output_arms:
         state = state_of[arm]
         sink = RatingSink()
         for s in OUTPUT_SEASONS:
@@ -464,7 +503,11 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
         json.dumps(params, indent=2, sort_keys=True, default=str) + "\n"
     )
     outputs = {p.name: _sha256(p) for p in sorted(staging.glob("*.parquet"))}
-    upstream = {f"{d}/{f}": _sha256(processed / d / f) for d, files in UPSTREAM for f in files}
+    upstream_sha = {
+        f"{inputs[k]}/{f}": _sha256(processed / inputs[k] / f)
+        for k, files in UPSTREAM_FILES.items()
+        for f in files
+    }
     manifest = {
         "contract": st.CONTRACT,
         "git_commit": tree["git_commit"],
@@ -475,7 +518,8 @@ def run(data_root: Path, out: Path, npos: str = "box", log: Any = print) -> dict
             "output_seasons": [OUTPUT_SEASONS[0], OUTPUT_SEASONS[-1]],
             "parameters_sha256": _sha256(staging / "parameters.json"),
         },
-        "upstream_sha256": dict(sorted(upstream.items())),
+        "upstream_sha256": dict(sorted(upstream_sha.items())),
+        "upstream": inputs,
         "input_sha256": dict(sorted(digests.items())),
         "output_sha256": outputs,
         "parameters": params,
@@ -495,8 +539,19 @@ def main() -> None:
     parser.add_argument("data_root", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--npos", choices=("box", "canonical"), default="box")
+    for key, default in DEFAULT_UPSTREAM.items():
+        parser.add_argument(f"--{key}", default=default, help=f"build under processed/ ({key})")
+    parser.add_argument(
+        "--substitutions", default="", help="comma-separated fixed-weight arms (gt-weight,...)"
+    )
     args = parser.parse_args()
-    run(args.data_root, args.out, args.npos)
+    run(
+        args.data_root,
+        args.out,
+        args.npos,
+        upstream={k: getattr(args, k) for k in DEFAULT_UPSTREAM},
+        substitutions=[a for a in args.substitutions.split(",") if a],
+    )
 
 
 if __name__ == "__main__":
