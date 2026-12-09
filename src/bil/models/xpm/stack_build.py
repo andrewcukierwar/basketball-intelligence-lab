@@ -177,7 +177,10 @@ class RateBook:
     A player's basis is his regular-season window [max(c-90, opener), c) of the season when he
     has minutes in it, else his previous regular season (spec §3.8). The league reference is
     the window's league totals unless fewer than ``RATE_LEAGUE_MIN_POSS`` player-possessions
-    fall in it, then the previous season's."""
+    fall in it, then the previous season's. The weights of the league mean and of the
+    standardization follow the same reference (#426): window minutes when the window is live,
+    so an inactive player's full previous season never outweighs active players' short windows,
+    else previous-season minutes."""
 
     def __init__(self, box: BoxTable) -> None:
         self.box = box
@@ -198,11 +201,12 @@ class RateBook:
         win = features.window_sums(box, mask, self.pidx, len(self.pids))
         prior = self.season_sums[season - 1]
         league = win.sum(axis=0)
-        if league[COL["poss"]] < sd.RATE_LEAGUE_MIN_POSS:
+        live = league[COL["poss"]] >= sd.RATE_LEAGUE_MIN_POSS
+        if not live:
             league = prior.sum(axis=0)
         has_window = win[:, COL["minutes"]] > 0
         basis = np.where(has_window[:, None], win, prior)
-        weight = basis[:, COL["minutes"]]
+        weight = win[:, COL["minutes"]] if live else prior[:, COL["minutes"]]
         rates = fc.role_rates(basis, league)
         mu = fc.minute_weighted_mean(rates, weight)
         z = np.nan_to_num(features.padded_rates(basis, league))
@@ -395,12 +399,12 @@ def fit_stack_family(
     if st.LAST_TARGET in plain:
         out["stability"] = st.stability({t: f.weights for t, f in plain.items()})
     if flagged and st.LAST_TARGET in plain:
-        anchor = plain[st.LAST_TARGET].weights
-        sel = st.select_ridge(grams, n_free, openers, anchor)
+        anchors = st.lagged_anchors(plain)
+        sel = st.select_ridge(grams, n_free, openers, anchors)
         out["selection"] = sel
         out["kappa"] = sel["kappa"]
         if sel["kappa"] > 0:
-            out["ridge"] = st.fit_parents(grams, n_free, openers, sel["kappa"], anchor)
+            out["ridge"] = st.fit_parents(grams, n_free, openers, sel["kappa"], anchors=anchors)
             out["stability_ridge"] = st.stability({t: f.weights for t, f in out["ridge"].items()})
     out["used"] = out["ridge"] if out["ridge"] is not None else plain
     return out

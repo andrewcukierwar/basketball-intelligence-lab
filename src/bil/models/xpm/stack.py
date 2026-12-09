@@ -201,6 +201,12 @@ def fit_parent(
     return fit
 
 
+def lagged_anchors(plain: Mapping[int, StackFit]) -> dict[int, FloatArray]:
+    """Causal stability anchors (#426 amendment of spec §3.6, Original): the parent dated t is
+    shrunk toward the unregularized parent dated t - 1, whose sample ends before season t."""
+    return {t: plain[t - 1].weights for t in plain if (t - 1) in plain}
+
+
 def fit_parents(
     grams: Mapping[int, Gram],
     n_free: int,
@@ -208,10 +214,17 @@ def fit_parents(
     kappa: float = 0.0,
     anchor: FloatArray | None = None,
     targets: Sequence[int] | None = None,
+    anchors: Mapping[int, FloatArray] | None = None,
 ) -> dict[int, StackFit]:
+    """Parents for every target. ``anchors`` (per target) overrides ``anchor``; a target without
+    an anchor in ``anchors`` is fit unregularized."""
     out: dict[int, StackFit] = {}
     for t in targets if targets is not None else range(FIRST_TARGET, LAST_TARGET + 1):
-        fit = fit_parent(grams, t, n_free, openers, kappa, anchor)
+        a, k = anchor, kappa
+        if anchors is not None:
+            a = anchors.get(t)
+            k = kappa if a is not None else 0.0
+        fit = fit_parent(grams, t, n_free, openers, k, a)
         if fit is not None:
             out[t] = fit
     return out
@@ -262,22 +275,22 @@ def select_ridge(
     grams: Mapping[int, Gram],
     n_free: int,
     openers: Mapping[int, int],
-    anchor: FloatArray,
+    anchors: Mapping[int, FloatArray],
     folds: Sequence[int] = INNER_FOLDS,
     kappas: Sequence[float] = RIDGE_KAPPAS,
 ) -> dict[str, Any]:
     """Forward-chaining inner folds (one target season each): fit on seasons < t, score season t.
 
-    The anchor is the 2022-23 parent (spec §3.6), so a fold's training fit is shrunk toward
-    weights that already saw the fold's test season: the criterion is preregistered as written
-    and the strength it selects carries the development-period label."""
+    The parent dated t - 1 is shrunk toward ``anchors[t - 1]``. With ``lagged_anchors`` that is
+    the unregularized parent dated t - 2, so no fold's anchor has seen its test season (#426).
+    Folds without an anchor are skipped, so every strength is scored on the same folds."""
     scores: dict[float, float] = {}
     for kappa in kappas:
         sse = n = 0.0
         for t in folds:
-            if t not in grams:
+            if t not in grams or (t - 1) not in anchors:
                 continue
-            fit = fit_parent(grams, t - 1, n_free, openers, kappa, anchor)
+            fit = fit_parent(grams, t - 1, n_free, openers, kappa, anchors[t - 1])
             if fit is None:
                 continue
             sse += grams[t].sse(fit.beta)
