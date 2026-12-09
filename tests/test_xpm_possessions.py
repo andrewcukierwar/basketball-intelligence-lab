@@ -418,8 +418,10 @@ def test_recentering_threshold_is_500_by_default() -> None:
     )
 
 
-def test_recentering_never_looks_ahead(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("mode", xp.RECENTER_MODES)
+def test_recentering_never_looks_ahead(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
     monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 2)
+    monkeypatch.setattr(xp, "RECENTER_MODE", mode)
     base = deltas(synthetic_rating(ATTEMPTS))
     flipped = [
         (g, s, pos, d, sh, c, 1 - made if d > "2019-11-03" else made)
@@ -458,3 +460,102 @@ def test_disabling_recentering_gives_the_314_padding(monkeypatch: pytest.MonkeyP
     p = p_hats(off)
     assert p[("g2", 1)] == pytest.approx(pad(1, 2, prior, X_FT))
     assert p[("g3", 1)] == pytest.approx(pad(2, 3, prior, X_FT))
+
+
+# --- #427: recentering without double counting ------------------------------------------------
+
+
+def shooting_season(rates: list[float]) -> list[tuple[Any, ...]]:
+    """20 FT a day by two shooters without a prior season (prior = league .75); deterministic
+    makes at each day's rate."""
+    from datetime import date, timedelta
+
+    out: list[tuple[Any, ...]] = []
+    for k, rate in enumerate(rates):
+        day = (date(2019, 10, 22) + timedelta(days=k)).isoformat()
+        for j in range(20):
+            made = 1 if ((j * 7) % 20) / 20 < rate else 0
+            out.append((f"g{k:03d}", j + 1, j + 1, day, 9 if j % 2 else 10, "ft", made))
+    return out
+
+
+def late_bias(db: duckdb.DuckDBPyConnection, column: str = "p_hat") -> float:
+    row = db.execute(
+        f"SELECT avg({column} - made) FROM rated WHERE game_date >= DATE '2020-01-20'"
+    ).fetchone()
+    assert row is not None
+    return float(row[0])
+
+
+def test_cumulative_recentering_overshoots_a_constant_shift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A season-long shift above the prior: own makes already pull p̂_raw up, so adding the
+    season-to-date residual double counts it late in the season. The #427 rules do not."""
+    monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 20)
+    season = shooting_season([0.9] * 120)
+    bias = {}
+    for mode in xp.RECENTER_MODES:
+        monkeypatch.setattr(xp, "RECENTER_MODE", mode)
+        bias[mode] = late_bias(synthetic_rating(season))
+    assert bias["cumulative"] > 0.01  # overshoot: p̂ above the realized rate
+    assert abs(bias["trailing"]) < 0.002 and abs(bias["prior"]) < 0.002
+
+
+def test_trailing_recentering_does_not_carry_an_early_slump(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cold first 20 days, then shooting at the prior: the late bias of the trailing rule is
+    smaller than the cumulative rule's and than no recentering's."""
+    monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 20)
+    season = shooting_season([0.5] * 20 + [0.75] * 100)
+    bias = {}
+    for mode in xp.RECENTER_MODES:
+        monkeypatch.setattr(xp, "RECENTER_MODE", mode)
+        db = synthetic_rating(season)
+        bias[mode] = late_bias(db)
+    raw = late_bias(db, "p_hat_raw")
+    assert abs(bias["trailing"]) < abs(bias["cumulative"]) < abs(raw)
+    assert abs(bias["trailing"]) < 0.01
+
+
+def test_trailing_window_drops_attempts_older_than_the_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 1)
+    monkeypatch.setattr(xp, "RECENTER_MODE", "trailing")
+    season = shooting_season([0.5] * 40)
+    db = synthetic_rating(season)
+    # delta on day 35 uses the 30 days ending on day 34 (days 5 to 34), never days 0 to 4
+    got = db.execute(
+        "SELECT DISTINCT recenter_delta FROM rated WHERE game_date = DATE '2019-11-26'"
+    ).fetchall()
+    want = db.execute(
+        "SELECT avg(made) - avg(p_hat_raw) FROM rated WHERE game_date BETWEEN "
+        "DATE '2019-10-27' AND DATE '2019-11-25'"
+    ).fetchone()
+    assert want is not None and len(got) == 1
+    assert got[0][0] == pytest.approx(want[0])
+
+
+def test_prior_mode_shifts_only_the_prior_share(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(xp, "RECENTER_MIN_ATTEMPTS", 3)
+    monkeypatch.setattr(xp, "RECENTER_MODE", "prior")
+    db = synthetic_rating(ATTEMPTS)
+    rows = {
+        (g, s): (raw, pp, w, d, p)
+        for g, s, raw, pp, w, d, p in db.execute(
+            "SELECT game_id, seq, p_hat_raw, p_prior, w_prior, recenter_delta, p_hat FROM rated"
+        ).fetchall()
+    }
+    # g2 FT: the three g1 FT attempts (2 made) against their prior-season means
+    gap = 2 / 3 - (rows[("g1", 1)][1] + rows[("g1", 2)][1] + rows[("g1", 5)][1]) / 3
+    raw, _, w, d, p = rows[("g2", 1)]
+    assert w == pytest.approx(X_FT / (2 + X_FT))
+    assert d == pytest.approx(w * gap)
+    assert p == pytest.approx(raw + w * gap)
+
+
+def test_unknown_recentering_mode_raises() -> None:
+    with pytest.raises(ValueError, match="unknown recentering mode"):
+        xp.build_rated(duckdb.connect(), 2019, mode="weekly")
