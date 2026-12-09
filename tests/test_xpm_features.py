@@ -389,3 +389,80 @@ def test_load_attributes_wires_the_pinned_draft_history_without_leaks() -> None:
     # the draft is known only from its own date: demographics at the debut read the pick
     demo = table.demographics(rookies, table.known_as_of[at], None)
     assert np.all(demo[drafted, 4] > 0)
+
+
+# --- #425: demographics imputation, daily schedule end, returning veterans ---------------------
+
+
+def test_known_age_survives_missing_height() -> None:
+    """A known birth date with no height keeps the real age terms; only height is imputed."""
+    vet = RookieAttributes("3", date(2005, 10, 20), date(1985, 1, 1), None, 2005, 10, "lottery")
+    table = xf.AttributeTable.from_rookie({"3": vet}, {"3": 2005})
+    fill = np.array([0.5, 0.25, 0.0, -0.5, 0, 0, 0, 0])
+    day = date(2023, 1, 1)
+    got = table.demographics(np.array([3]), np.array([day.toordinal()]), fill)[0]
+    age = (day.toordinal() - date(1985, 1, 1).toordinal()) / 365.2425
+    assert got[0] == pytest.approx((age - 21.0) / 3.0)
+    assert got[1] == pytest.approx(((age - 21.0) / 3.0) ** 2)
+    assert got[2] == pytest.approx((age - xf.AGE_HINGE) / 3.0) and got[2] > 0
+    assert got[3] == -0.5 and got[7] == 1.0
+    # the reverse: known height, unknown birth date keeps the height
+    tall = RookieAttributes("4", date(2005, 10, 20), None, 83, 2005, 10, "lottery")
+    table = xf.AttributeTable.from_rookie({"4": tall}, {"4": 2005})
+    got = table.demographics(np.array([4]), np.array([day.toordinal()]), fill)[0]
+    assert got[:3].tolist() == [0.5, 0.25, 0.0]
+    assert got[3] == pytest.approx(1.0) and got[7] == 1.0
+
+
+def test_daily_schedule_runs_to_the_last_regular_season_date() -> None:
+    from bil.models.xpm import rolling as xr
+
+    ctx = synthetic_context(seasons=(2022, 2023), span=200)
+    weekly = {
+        str(s): [date.fromordinal(ctx.opener[s] + 7 * k).isoformat() for k in range(25)]
+        for s in (2022, 2023)
+    }  # the last weekly cutoff is opener + 168
+    out = xr.cutoff_schedule({"schedule": weekly}, ctx)
+    assert out[2022] == [date.fromisoformat(d) for d in weekly["2022"]]  # tuning: weekly
+    last = date.fromordinal(int(ctx.box.day[ctx.box.season == 2023].max()))
+    assert last.toordinal() == ctx.opener[2023] + 198
+    days = out[2023]
+    assert days[0] == date.fromordinal(ctx.opener[2023]) and days[-1] == last
+    assert all((b - a).days == 1 for a, b in zip(days, days[1:], strict=False))
+
+
+def test_returning_veteran_who_missed_last_season_stays_in_the_universe() -> None:
+    ctx = synthetic_context(seasons=(2019, 2020, 2021))
+    gone = (ctx.box.player == 3) & (ctx.box.season == 2020)
+    # player 3 also sits out the first 30 days of 2021
+    late = (ctx.box.player == 3) & (ctx.box.season == 2021) & (ctx.box.day < ctx.opener[2021] + 30)
+    keep = ~(gone | late)
+    import dataclasses
+
+    box = xf.BoxTable(*(getattr(ctx.box, f.name)[keep] for f in dataclasses.fields(xf.BoxTable)))
+    ctx = xf.Context.build(box, ctx.attrs)
+    parent = synthetic_parent()
+    back = int(box.day[(box.player == 3) & (box.season == 2021)].min())
+    for day in (ctx.opener[2021], back):
+        snap = xf.rolling_box(ctx, parent, 2021, date.fromordinal(day))
+        assert 3 in snap["player_id"].tolist(), date.fromordinal(day)
+        at = snap["player_id"].tolist().index(3)
+        assert np.isfinite(snap["p_off"][at]) and snap["minutes_90"][at] == 0
+    # membership is strictly as of the cutoff: dropping his 2021 games changes nothing earlier
+    early = xf.rolling_box(ctx, parent, 2021, date.fromordinal(ctx.opener[2021]))
+    future = ~((box.player == 3) & (box.season == 2021))
+    short = xf.BoxTable(*(getattr(box, f.name)[future] for f in dataclasses.fields(xf.BoxTable)))
+    same = xf.rolling_box(xf.Context.build(short, ctx.attrs), parent, 2021,
+                          date.fromordinal(ctx.opener[2021]))  # fmt: skip
+    assert early["player_id"].tolist() == same["player_id"].tolist()
+
+
+def test_players_gone_past_the_r_horizon_leave_the_universe() -> None:
+    ctx = synthetic_context(seasons=(2014, 2019, 2020, 2021), players=4)
+    import dataclasses
+
+    keep = ~((ctx.box.player == 2) & (ctx.box.season >= 2019))  # last played in 2014-15
+    box = xf.BoxTable(*(getattr(ctx.box, f.name)[keep] for f in dataclasses.fields(xf.BoxTable)))
+    ctx = xf.Context.build(box, ctx.attrs)
+    snap = xf.rolling_box(ctx, synthetic_parent(), 2021, date.fromordinal(ctx.opener[2021]))
+    assert 2 not in snap["player_id"].tolist()
