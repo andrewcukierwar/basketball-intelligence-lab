@@ -175,12 +175,14 @@ def _json(path: Path) -> Any:
     return json.loads(path.read_text())
 
 
-def adr_text(name: str = "ADR-0056") -> str:
-    text = (ROOT / "docs" / "DECISIONS.md").read_text()
+def adr_text(name: str = "ADR-0056", decisions: str | None = None) -> str:
+    """The ``name`` section of docs/DECISIONS.md, with trailing whitespace normalized to one
+    newline so that appending a later ADR does not change the hashed text (#455)."""
+    text = (ROOT / "docs" / "DECISIONS.md").read_text() if decisions is None else decisions
     match = re.search(rf"^## {name} .*?(?=^## ADR-|\Z)", text, re.S | re.M)
     if match is None:
         raise ValueError(f"{name} not found in docs/DECISIONS.md")
-    return match.group(0)
+    return match.group(0).rstrip() + "\n"
 
 
 def _sha_text(text: str) -> str:

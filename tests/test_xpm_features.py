@@ -406,11 +406,12 @@ def test_known_age_survives_missing_height() -> None:
     assert got[1] == pytest.approx(((age - 21.0) / 3.0) ** 2)
     assert got[2] == pytest.approx((age - xf.AGE_HINGE) / 3.0) and got[2] > 0
     assert got[3] == -0.5 and got[7] == 1.0
-    # the reverse: known height, unknown birth date keeps the height
+    # the reverse: known height, unknown birth date keeps the height (the age of this veteran,
+    # 15+ seasons in, is the rookie mean plus 15 years under #454)
     tall = RookieAttributes("4", date(2005, 10, 20), None, 83, 2005, 10, "lottery")
     table = xf.AttributeTable.from_rookie({"4": tall}, {"4": 2005})
     got = table.demographics(np.array([4]), np.array([day.toordinal()]), fill)[0]
-    assert got[:3].tolist() == [0.5, 0.25, 0.0]
+    assert got[0] == pytest.approx(0.5 + 15 / 3.0)
     assert got[3] == pytest.approx(1.0) and got[7] == 1.0
 
 
@@ -466,3 +467,55 @@ def test_players_gone_past_the_r_horizon_leave_the_universe() -> None:
     ctx = xf.Context.build(box, ctx.attrs)
     snap = xf.rolling_box(ctx, synthetic_parent(), 2021, date.fromordinal(ctx.opener[2021]))
     assert 2 not in snap["player_id"].tolist()
+
+
+def test_veteran_with_unknown_birth_gets_rookie_mean_age_plus_seasons() -> None:
+    """#454: an unknown birth date three seasons after debut is imputed as the rookie mean age
+    plus three years, with consistent age terms; a rookie keeps the column means."""
+    table = attrs_table()
+    fill = np.array([0.5, 0.25, 0.1, -0.5, 0, 0, 0, 0])
+    rookie = table.demographics(np.array([2]), np.array([date(2021, 11, 1).toordinal()]), fill)[0]
+    assert rookie[:4].tolist() == [0.5, 0.25, 0.1, -0.5]
+    vet = table.demographics(np.array([2]), np.array([date(2024, 11, 1).toordinal()]), fill)[0]
+    z = 0.5 + 3 / 3.0
+    assert vet[0] == pytest.approx(z) and vet[1] == pytest.approx(z**2)
+    assert vet[2] == 0.0  # 21 + 3 * 1.5 = 25.5 is below the hinge
+    assert vet[3] == -0.5 and vet[7] == 1.0
+    assert vet[6] == pytest.approx(np.log1p(3))
+    old = table.demographics(np.array([2]), np.array([date(2040, 11, 1).toordinal()]), fill)[0]
+    z_cap = 0.5 + 15 / 3.0  # 19 seasons since debut cap at 15
+    age = 21.0 + 3.0 * z_cap
+    assert old[0] == pytest.approx(z_cap) and old[1] == pytest.approx(z_cap**2)
+    assert old[2] == pytest.approx((age - xf.AGE_HINGE) / 3.0) and old[2] > 0
+    # uncapped hinge: rookie mean age 33 (z = 4) plus 3 seasons is 36
+    hinge = table.demographics(
+        np.array([2]),
+        np.array([date(2024, 11, 1).toordinal()]),
+        np.array([4.0, 16, 0, 0, 0, 0, 0, 0]),
+    )[0]
+    assert hinge[2] == pytest.approx((36.0 - xf.AGE_HINGE) / 3.0)
+    # an unknown player (no record) keeps the means; impute=None keeps zeros
+    absent = table.demographics(np.array([9]), np.array([date(2024, 11, 1).toordinal()]), fill)[0]
+    assert absent[:3].tolist() == [0.5, 0.25, 0.1]
+    bare = table.demographics(np.array([2]), np.array([date(2024, 11, 1).toordinal()]), None)[0]
+    assert bare[:3].tolist() == [0.0, 0.0, 0.0]
+
+
+def test_age_imputation_is_aligned_in_a_mixed_batch() -> None:
+    """#454: one call mixing a known-age veteran, an unknown-age veteran and rookie, and an
+    absent player imputes each row by its own rule."""
+    known = RookieAttributes("1", date(2015, 10, 20), date(1995, 1, 1), 80, 2015, 5, "lottery")
+    vet = RookieAttributes("2", date(2016, 10, 20), None, 79, 2016, None, "missing")
+    rookie = RookieAttributes("3", date(2021, 10, 20), None, None, 2021, None, "missing")
+    table = xf.AttributeTable.from_rookie(
+        {"1": known, "2": vet, "3": rookie}, {"1": 2015, "2": 2016, "3": 2021}
+    )
+    fill = np.array([0.5, 0.25, 0.1, -0.5, 0, 0, 0, 0])
+    day = date(2021, 11, 1).toordinal()
+    got = table.demographics(np.array([3, 9, 2, 1]), np.full(4, day), fill)
+    assert got[0, :3].tolist() == [0.5, 0.25, 0.1]  # rookie
+    assert got[1, :3].tolist() == [0.5, 0.25, 0.1]  # absent
+    assert got[2, 0] == pytest.approx(0.5 + 5 / 3.0)  # five seasons since 2016
+    age = (day - date(1995, 1, 1).toordinal()) / 365.2425
+    assert got[3, 0] == pytest.approx((age - 21.0) / 3.0)  # known age kept
+    assert got[2, 3] == pytest.approx((79 - 78) / 5.0) and got[3, 7] == 0.0

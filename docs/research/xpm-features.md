@@ -138,6 +138,21 @@ Without the draft slot, the total differences are -0.006 for all players, -0.026
 
 `gt-weight` uses `gt_weight` (0.5 on garbage-time rows) as a row weight and drops the `garbage` control. `foul-wide` replaces `foul_state` with `foul_state_wide` (≤120 s, offense lead 1–12). Both use `xpm`'s selected h and λ, and neither is re-selected. The full penalty search is in the build's private `selection.json`, and the committed aggregates of the v2 selection stay in [xpm-features-v1.json](xpm-features-v1.json).
 
+## #454 revision: veteran age imputation (prior v5)
+
+**Rule (Original, #454).** v4 gave a player with an unknown birth date the training mean of first-season players' age terms, whatever their experience. Now a veteran (one or more seasons since debut, capped at 15) gets the rookie mean age plus those seasons. Its three age terms (age_z, age_z², hinge) are computed from that age, and `attr_missing` stays 1. Rookies, and players with no attribute record, keep the column means. Before 2023, minute-weighted age rises about 0.95 years per season of experience (22.1 at debut, 25.0 at three seasons, 30.7 at nine, 36.3 at fifteen), so one year per season is a close, simple rule.
+
+**Scope.**
+- Unknown birth dates cover 17,399 of 14.3M box minutes (0.12%), and most of those are rookies (15,014 minutes, 195 players).
+- Veterans account for about 2,400 minutes across 29 players.
+
+**Effect on the private build `xpm-prior-v5` against `xpm-prior-v4`** (same inputs, built at `2e207d2`):
+- **Season-ahead rows.** 344 of the 625 rows with missing attributes and experience above zero move. Over those 344 rows, mean |Δ(P_O)| + |Δ(P_D)| is 0.172 per 100 (0.095 over all 625), and the largest single side is 0.80. 2,535 other rows (seasons 2022–25) move by at most 0.002 because their parents' ridges are refit. Box-only rows are unchanged.
+- **Alpha.** The selection is unchanged (1 for every mapping), and the RMSEs move by at most 2e-4.
+- **Falsification.** The demographic-minus-box total difference moves from 0.00539 to 0.00526 (interval about −0.036 to 0.053). Demographics are still not better.
+
+`xpm-freeze-v2` scored `xpm-prior-v4`, and its results stand. v5 enters only a future freeze version.
+
 ## Leakage controls and tests
 
 - R and M60 fit rows strictly before the cutoff and at most 1,825 days old; selection takes a development view and refuses rows from 2023-07-01 on.
