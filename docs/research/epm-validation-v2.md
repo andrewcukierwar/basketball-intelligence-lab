@@ -11,17 +11,20 @@
 | Step | Commit | Result |
 | --- | --- | --- |
 | Addendum 2 and outer export runner | `93c4ef8` | Registered before any `epm_v2` outer fit |
-| Daily export, 2021–26 (`bil.models.epm.v2_outer`) | `93c4ef8` (clean worktree) | 1,051 origins × 2 arms. 4.5–5.3 min and ≤ 3.6 GiB per season. |
+| Daily export, 2021–26 (`bil.models.epm.v2_outer`) | `93c4ef8` (clean worktree) | 1,051 origins × 2 arms. 4.4–5.3 min and ≤ 3.6 GiB per season. |
 | Archive parity gate (2021–23) | `93c4ef8` | **0.0** at all 419 archived origins (stage 3 for `epm_v2`, stage-2 v1 column for `epm_v1_replay`) |
 | Outer v1 gate | `93c4ef8` | **0.0** on all 445,204 #129 possessions in 2023–24 and 2024–25 |
 | M11 run (`v2_validate shared`) | `ed03527` | M9.6 parity errors ≤ 1.4e-14. 56 s. |
 | Week supplement and outer K0 | `ed03527` | Reproduces M11's MSE at gap 0.0 |
 | §9 diagnostic | `ed03527` | After the report was written |
+| Native reproduction (post-review check) | `16bc9c9` | The M11 native prediction rebuilt from `epm_v2.parquet` + `heads.parquet` equals the frozen stage-3 forecasts within 2.8e-14 on 5,207 possessions (5 archived 2021–22 origins, one in the playoffs) |
 
 **Arms.**
 - `epm_v2`: the frozen configuration.
 - `epm_v1_replay`: the v1 method on the same common universe.
 - `ei_daily`: M11's M9.6 replay, the registered reference.
+
+**Reference vs #129 (addendum 2 §5).** M11's `ei_daily` (the M9.6 replay) is the registered reference, but it is not bit-identical to #129's daily arrays. Measured on the 418,479 Gold keys before addendum 2 was committed, it differs on 10.2% of possessions: maximum gap 0.293, mean absolute gap 7.8e-5, and MSE 14,257.766 against 14,257.763 for #129. That 0.003 MSE gap is two orders of magnitude below every `epm_v2 − ei_daily` contrast reported here. The record keeps it as `ei_daily_vs_129`.
 
 **The replay matches the incumbent.** `epm_v1_replay` is within 0.01 MSE of `ei_daily` in every possession view, and identical on game metrics. So the different row universe (the #138 anti-join removes nothing after 2022) and the implementation contribute essentially nothing. The `epm_v2` contrasts below measure the frozen method change: the five-year 365-day-decay window, 4000/4000 penalties and the cold proxy.
 
@@ -41,6 +44,7 @@ The game- and week-cluster intervals are 95% intervals.
 - This is the #403 snapshot-centering effect. The W5 roster is larger than v1's W2 roster, so the role means used for centering shift.
 - It offsets the variance gain in `context_matched` and reverses it in `context_free`.
 - Removing each arm's development intercept (`context_calibrated`) or the bias (`var_mse`) shows the gain.
+- **Part of the calibrated gain is level.** In `context_calibrated`, bias² falls from 4.72 to 2.27 on Gold and from 7.21 to 5.70 on Silver. The level-free part of the gain is the `var_mse` difference, −2.03 on Gold and −2.41 on Silver.
 
 **Against DARKO.** `epm_v2` beats `darko_dpm` in `context_matched`: −8.6 on Gold, −7.3 on Silver. It is worse in `context_calibrated`: +1.85 on Gold, +2.75 on Silver.
 
@@ -71,7 +75,7 @@ The game- and week-cluster intervals are 95% intervals.
 
 ## Team games (regular season, shared walk-forward pre-2023 heads)
 
-| Slot | Gold margin RMSE (v1 → v2) | Δ [game] [week] | Δ log loss | Silver margin RMSE | Δ [game] |
+| Slot | Gold margin RMSE (`ei_daily` → `epm_v2`) | Δ [game] [week] | Δ log loss | Silver margin RMSE | Δ [game] |
 | --- | --- | --- | --- | --- | --- |
 | Projected minutes | 14.086 → 14.021 | **−0.066** [−0.098, −0.035] [−0.101, −0.030] | −0.0024 | 14.753 → 14.662 | **−0.091** [−0.135, −0.050] |
 | Actual (oracle) | 14.006 → 13.932 | **−0.074** [−0.108, −0.040] | −0.0036 | 14.579 → 14.472 | **−0.106** [−0.156, −0.061] |
@@ -80,14 +84,15 @@ The game- and week-cluster intervals are 95% intervals.
 - **Brier.** Brier falls in every regular slot; for example, Gold projected goes from 0.2104 to 0.2093.
 - **Calibration slope.** It is essentially unchanged. Gold projected goes from 1.228 to 1.216, and Silver projected from 1.203 to 1.212.
 - **Log-loss intervals.** They exclude 0 in every regular slot.
+- **Win accuracy falls** in five of six regular slots, for example Gold projected from 0.669 to 0.666 and Silver projected from 0.679 to 0.676. Silver actual rises, from 0.688 to 0.691. Accuracy thresholds probabilities at 0.5, so it is a coarse measure, but the drop is reported.
 
 ## Player-level diagnostics
 
 - **Opening K0.** Surrogates on 2023–24, 2024–25 and 2025–26 cover 1,413 player-seasons and 648 players. Centered total RMSE goes from 2.085 to 2.067, a change of **−0.017** [−0.036, −0.0004].
 - **Season-end ratings against next-season independent RAPM.**
   - Pearson r is higher: total 0.438 vs 0.423 for 2023, and 0.436 vs 0.422 for 2024.
-  - RMSE is also higher: 1.83 vs 1.67. The lighter 4000/4000 penalties spread the ratings more.
-- **Year-to-year stability is mixed.** For 2024, defense r is 0.745 vs 0.735 and offense r is 0.772 vs 0.817.
+  - RMSE is also higher: 1.83 vs 1.67 for 2023, and 1.89 vs 1.75 for 2024. The lighter 4000/4000 penalties spread the ratings more.
+- **Year-to-year stability is worse.** Total r is 0.791 vs 0.818 for 2024 and 0.690 vs 0.768 for 2025. For 2025 it is lower on every side (offense 0.684 vs 0.752, defense 0.707 vs 0.724); for 2024 only defense improves (0.745 vs 0.735). The cohorts differ: `epm_v2`'s larger W5 roster gives 926 and 970 players, against 600 and 636 for `ei_daily`.
 
 ## Post-freeze external diagnostic (§9, descriptive only)
 
@@ -101,16 +106,21 @@ The comparison is with the pinned #225 2024–25 Expected EPM capture. The cohor
 
 `epm_v2` agrees slightly more with EPM's expected ratings, consistent with EPM's own documented decay. This selected and tuned nothing (ADR-0001).
 
+## Disclosures
+
+- **Addendum 2 status wording.** The addendum says neither pre-addendum step computed a v2 value. Step 1 did fit both arms at the Silver 1 October origin, outcome-free, with nothing revealed or scored. The addendum is hash-pinned, so the wording is corrected here rather than there.
+
 ## Verdict
 
 - **Gains.** On regular-season outcomes, `epm_v2` improves on `ei_daily` in:
   - team-game margin RMSE, log loss and Brier, in both cohorts and every minutes view;
   - native and calibrated possession MSE, and `var_mse`;
   - opening K0.
-- **Gold weaknesses.**
+- **Weaknesses.**
+  - Win accuracy and year-to-year rating stability are worse.
   - The primary Gold `context_matched` delta is inconclusive, −0.43.
   - Gold `context_free` and Gold playoffs are worse in the shared views, driven by a centering level shift (#403), not by ranking.
-- **Silver.** Every view is better, including playoffs.
+- **Silver.** Every possession view is better, including playoffs, and every game RMSE view.
 
 The freeze stands. For #348, the `context_calibrated` and native views and the game tables are the fairer cross-model readings for `epm_v2`, as ADR-0058 already notes for models with different roster sizes.
 

@@ -60,3 +60,22 @@
 
 - Independent review, PR, merge, then close #438.
 - #348: load `epm_v2` through `native_heads`, or plain `--adapter`. Prefer the calibrated and native views for cross-model reading (ADR-0058).
+
+## Review
+
+- **Reviewer.** An independent Opus review (fresh-context `Explore` agent) of PR #467 at `16bc9c9`.
+- **Findings.** It found no code blockers. Its one blocking item was in the docs: the `ei_daily` vs #129 difference promised by addendum 2 §5 was missing. That difference is now in `epm-validation-v2.md` and in the record's `ei_daily_vs_129` field. The regenerated JSON is otherwise identical.
+- **Doc fixes applied:**
+  - a note that part of the calibrated gain is a level effect;
+  - the fall in win accuracy;
+  - worse year-to-year stability, with cohort sizes;
+  - next-season RMSE for both years;
+  - header and timing fixes;
+  - a disclosure correcting the addendum's status wording.
+- **Native reproduction.** Added as a post-review check: the export plus heads reproduces stage 3 within 2.8e-14 (5,207 possessions).
+- **Deferred, non-blocking.** These would move code after the scoring commits:
+  - assert that `epm_v2`'s gamma equals its own prepared gamma (`v2_outer.py:521`);
+  - an end-to-end `export_season` heads test;
+  - `OuterUniverse.reveal` / `silver_points` tests;
+  - a per-season bound in `season_dates`;
+  - `_verify_projection` on Silver.

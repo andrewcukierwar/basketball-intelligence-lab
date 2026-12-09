@@ -68,6 +68,16 @@ RESEARCH = REPO_ROOT / "docs" / "research"
 REPORT = RESEARCH / "epm-validation-v2.json"
 OUTER = (2023, 2024, 2025)
 SHOWN = ("ei_daily", "epm_v2", "epm_v1_replay", "darko_dpm", "team_daily", "hca")
+# Addendum 2, status item 2: M11's ei_daily (M9.6 replay) against #129's daily arrays on the
+# 418,479 Gold keys, measured before the addendum was committed.
+EI_DAILY_VS_129 = {
+    "possessions": 418479,
+    "share_differing": 0.1016,
+    "max_abs_gap": 0.2932,
+    "mean_abs_gap": 7.8e-05,
+    "mse_ei_daily": 14257.766,
+    "mse_129": 14257.763,
+}
 CONTRASTS = (
     ("epm_v2", "ei_daily"),
     ("epm_v2", "epm_v1_replay"),
@@ -518,6 +528,7 @@ def report(benchmark: Path, supplement_path: Path, exports: Path, gate: Path) ->
         },
         "exports": {"index": index, "seasons": seasons},
         "outer_v1_gate": read_json(gate),
+        "ei_daily_vs_129": EI_DAILY_VS_129,
         "m11_results": summarize(bench),
         "week_supplement": supp["week"],
         "opening_k0": supp["k0"],

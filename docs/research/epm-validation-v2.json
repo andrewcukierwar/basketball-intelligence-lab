@@ -1,5 +1,13 @@
 {
   "configuration_sha256": "0745cf52e51fe10e1a032d817665566bbd438c74939c241c3ec08e25f457b633",
+  "ei_daily_vs_129": {
+    "max_abs_gap": 0.2932,
+    "mean_abs_gap": 7.8e-05,
+    "mse_129": 14257.763,
+    "mse_ei_daily": 14257.766,
+    "possessions": 418479,
+    "share_differing": 0.1016
+  },
   "evidence": "Experimental. Gold 2023-25 previously inspected; Silver 2025-26 development-exposed (ADR-0051).",
   "exports": {
     "index": {
