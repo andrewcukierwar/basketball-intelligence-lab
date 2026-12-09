@@ -426,7 +426,8 @@ def test_inner_fold_report_scores_plain_possession_parents_and_ridge_separately(
         x, y = make_design(n=300)
         pgrams[s] = st.Gram.from_design(x[:, [0, 2, 3, 4, 5]], y, last_day=grams[s].last_day)
     plain = st.fit_parents(grams, 2, openers)
-    ridge = st.fit_parents(grams, 2, openers, kappa=100.0, anchors=st.lagged_anchors(plain))
+    zeros = {t: np.zeros_like(p.weights) for t, p in plain.items()}  # far from plain
+    ridge = st.fit_parents(grams, 2, openers, kappa=100.0, anchors=zeros)
     fam = {"plain": plain, "ridge": None, "stability": None}
     pfam = {"plain": st.fit_parents(pgrams, 1, openers), "ridge": {}, "stability": None}
     xs = SimpleNamespace(grams_ahead=grams, grams_ins=grams)
@@ -441,7 +442,7 @@ def test_inner_fold_report_scores_plain_possession_parents_and_ridge_separately(
     row = out["ins"]["folds"]["2022"]
     assert row["margin_mse_poss_tuned"] == pytest.approx(grams[2022].mse(plain[2021].beta))
     assert row["margin_mse_poss_ridge"] == pytest.approx(grams[2022].mse(ridge[2021].beta))
-    assert row["margin_mse_poss_tuned"] != row["margin_mse_poss_ridge"]
+    assert row["margin_mse_poss_ridge"] > row["margin_mse_poss_tuned"] + 1e-6
 
 
 def test_stack_run_rejects_unknown_substitution_arms(tmp_path: Path) -> None:
