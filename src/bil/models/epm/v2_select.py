@@ -82,7 +82,9 @@ def load_stage2(
     names: list[str] = index["arms"]
     seasons: dict[str, dict[str, Any]] = {}
     for season, entries in index["seasons"].items():
-        parts: dict[str, list[Any]] = {k: [] for k in ("game", "day", "role", "prediction", "y")}
+        parts: dict[str, list[Any]] = {
+            k: [] for k in ("game", "seq", "day", "role", "prediction", "y")
+        }
         extras = ("treated_slots", "stage2_prediction") if stage == "stage3" else ()
         for k in extras:
             parts[k] = []
@@ -123,8 +125,8 @@ def load_stage2(
                 raise ValueError(f"{season} {label} repeats a scored key")
             seen |= keys
             for k, v in zip(
-                ("game", "day", "role", "prediction", "y"),
-                (game, day, role, prediction, y),
+                ("game", "seq", "day", "role", "prediction", "y"),
+                (game, seq, day, role, prediction, y),
                 strict=True,
             ):
                 parts[k].append(v)
@@ -192,7 +194,14 @@ def opening_ratings(path: Path, sha256: str, arm: str, cohort: NDArray[np.int64]
         ids = data[f"{i}_player_id"]
         value = data[f"{i}_prior"] + data[f"{i}_deviation"]
         cold = data[f"{i}_cold"]
-    if not np.all(np.diff(ids) > 0) or not np.isfinite(value).all() or cold.shape != (2,):
+    if (
+        ids.ndim != 1
+        or not np.all(np.diff(ids) > 0)
+        or value.shape != (ids.size, 2)
+        or not np.isfinite(value).all()
+        or cold.shape != (2,)
+        or not np.isfinite(cold).all()
+    ):
         raise ValueError(f"{arm} opening ratings are invalid")
     out = np.broadcast_to(cold, (cohort.size, 2)).copy()
     at = np.searchsorted(ids, cohort)
@@ -337,12 +346,17 @@ def main() -> None:
     parser.add_argument("run", type=Path)
     parser.add_argument("index_sha256")
     parser.add_argument("output", type=Path)
-    parser.add_argument("--finalists", nargs="+", required=True)
+    parser.add_argument("stage1_result", type=Path, help="committed epm-v2-stage1 result JSON")
+    parser.add_argument("stage1_sha256")
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
     with TemporaryDirectory(prefix="bil-epm-v2-select-") as temp:
-        record = score_stage2(args.data, args.run, args.index_sha256, args.finalists, Path(temp))
+        stage1 = read_json(checked_file(args.stage1_result, args.stage1_sha256))
+        if not stage1["raw_parity"]["passed"] or not stage1["finalists"]:
+            raise ValueError("stage 1 released no finalists")
+        finalists = sorted(stage1["finalists"].values())
+        record = score_stage2(args.data, args.run, args.index_sha256, finalists, Path(temp))
     write_json(args.output, record)
     print(json.dumps({"candidate": record["candidate"], "decision": record["decision"]}))
 

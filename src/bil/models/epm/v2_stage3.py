@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -41,7 +41,7 @@ from bil.models.epm.v2_select import (
 from bil.models.expected_impact import as_of_ratings, cold_prior
 from bil.models.impact_shrinkage import MIN_PEERS_PER_ROLE, PEER_EXPOSURE_LIMIT
 from bil.models.rapm.final_history import WINDOWS
-from bil.models.spm_build import checked_file
+from bil.models.spm_build import checked_file, read_json
 
 FloatArray = NDArray[np.float64]
 
@@ -131,6 +131,7 @@ def run_stage3(data: Path, output: Path, candidate: str, skills_manifest: str | 
 
 def score_stage3(
     data: Path,
+    stage2_result: Mapping[str, Any],
     stage2: Path,
     stage2_sha256: str,
     stage3: Path,
@@ -139,6 +140,12 @@ def score_stage3(
     temp: Path,
 ) -> dict[str, Any]:
     """Toggle against the stage-2 candidate: negative control, paired gate, guardrails."""
+    if (
+        stage2_result["decision"] != "promote"
+        or stage2_result["candidate"] != candidate
+        or stage2_result["index_sha256"] != stage2_sha256
+    ):
+        raise ValueError("stage 3 runs only on the promoted stage-2 candidate of this archive")
     index2, seasons2 = load_stage2(stage2, stage2_sha256)
     index3, seasons3 = load_stage2(stage3, stage3_sha256, stage="stage3")
     if index3["arms"] != [candidate] or candidate not in index2["arms"]:
@@ -157,7 +164,7 @@ def score_stage3(
     per_season, control, treated = {}, {}, {}
     for s in seasons2:
         a, b = seasons2[s], seasons3[s]
-        if not (np.array_equal(a["game"], b["game"]) and np.array_equal(a["day"], b["day"])):
+        if not all(np.array_equal(a[k], b[k]) for k in ("game", "seq", "day", "role")):
             raise ValueError(f"{s}: stage-3 keys differ from stage 2")
         if not np.array_equal(a["y"], b["y"]):
             raise ValueError(f"{s}: stage-3 outcomes differ from stage 2")
@@ -200,6 +207,8 @@ def score_stage3(
         path = temp / f"k0-{season}.npz"
         np.savez_compressed(path, player_id=sur["players"], target=sur["target"])
         digest = sha256_file(path)
+        if digest != stage2_result["k0_surrogates"][s]["surrogate_sha256"]:
+            raise ValueError(f"the {season} K0 surrogate differs from stage 2's")
         surrogates[s] = {"surrogate_sha256": digest, "cohort": int(sur["players"].size)}
         with np.load(checked_file(path, digest)) as frozen:
             cohort, target = frozen["player_id"], frozen["target"]
@@ -261,8 +270,10 @@ def main() -> None:
     run.add_argument("candidate")
     run.add_argument("--skills-manifest", default=None)
     score = sub.add_parser("score")
-    for name in ("data", "stage2"):
-        score.add_argument(name, type=Path)
+    score.add_argument("data", type=Path)
+    score.add_argument("stage2_result", type=Path)
+    score.add_argument("stage2_result_sha256")
+    score.add_argument("stage2", type=Path)
     score.add_argument("stage2_sha256")
     score.add_argument("stage3", type=Path)
     score.add_argument("stage3_sha256")
@@ -278,6 +289,7 @@ def main() -> None:
     with TemporaryDirectory(prefix="bil-epm-v2-stage3-") as temp:
         record = score_stage3(
             args.data,
+            read_json(checked_file(args.stage2_result, args.stage2_result_sha256)),
             args.stage2,
             args.stage2_sha256,
             args.stage3,
