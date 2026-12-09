@@ -1,0 +1,3390 @@
+{
+  "build_manifest_sha256": "aceae0aeacb30861dda852dbe0868104c9da9c25edf09a59238eaf6805ee3aed",
+  "contract": "xpm-possessions-issue-427-v3",
+  "development_end_season_start_year": 2022,
+  "drift_decomposition": [
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.0247,
+          "fg3": -0.0959,
+          "ft": -0.0208
+        },
+        "fg2": {
+          "make_rate": 0.477,
+          "mean_p_hat_minus_make_rate": 0.00017
+        },
+        "fg3": {
+          "make_rate": 0.3739,
+          "mean_p_hat_minus_make_rate": -0.00182
+        },
+        "ft": {
+          "make_rate": 0.7531,
+          "mean_p_hat_minus_make_rate": -0.00123
+        },
+        "possessions": 203465
+      },
+      "season": "2004-05",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.0142,
+          "fg3": -0.1502,
+          "ft": -0.0532
+        },
+        "fg2": {
+          "make_rate": 0.4734,
+          "mean_p_hat_minus_make_rate": -0.0001
+        },
+        "fg3": {
+          "make_rate": 0.367,
+          "mean_p_hat_minus_make_rate": -0.00292
+        },
+        "ft": {
+          "make_rate": 0.7527,
+          "mean_p_hat_minus_make_rate": -0.00318
+        },
+        "possessions": 85875
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.033,
+          "fg3": -0.1731,
+          "ft": -0.0331
+        },
+        "fg2": {
+          "make_rate": 0.4785,
+          "mean_p_hat_minus_make_rate": 0.00023
+        },
+        "fg3": {
+          "make_rate": 0.3798,
+          "mean_p_hat_minus_make_rate": -0.00329
+        },
+        "ft": {
+          "make_rate": 0.7551,
+          "mean_p_hat_minus_make_rate": -0.00195
+        },
+        "possessions": 86562
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.109,
+          "fg3": 0.27,
+          "ft": 0.1035
+        },
+        "fg2": {
+          "make_rate": 0.483,
+          "mean_p_hat_minus_make_rate": 0.00076
+        },
+        "fg3": {
+          "make_rate": 0.3762,
+          "mean_p_hat_minus_make_rate": 0.00481
+        },
+        "ft": {
+          "make_rate": 0.7485,
+          "mean_p_hat_minus_make_rate": 0.00605
+        },
+        "possessions": 31028
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.3429,
+          "fg3": 0.0231,
+          "ft": -0.0966
+        },
+        "fg2": {
+          "make_rate": 0.4849,
+          "mean_p_hat_minus_make_rate": -0.00244
+        },
+        "fg3": {
+          "make_rate": 0.3755,
+          "mean_p_hat_minus_make_rate": 0.00043
+        },
+        "ft": {
+          "make_rate": 0.7436,
+          "mean_p_hat_minus_make_rate": -0.00553
+        },
+        "possessions": 205754
+      },
+      "season": "2005-06",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.6468,
+          "fg3": -0.2339,
+          "ft": -0.1153
+        },
+        "fg2": {
+          "make_rate": 0.4802,
+          "mean_p_hat_minus_make_rate": -0.00455
+        },
+        "fg3": {
+          "make_rate": 0.3747,
+          "mean_p_hat_minus_make_rate": -0.00454
+        },
+        "ft": {
+          "make_rate": 0.7404,
+          "mean_p_hat_minus_make_rate": -0.00653
+        },
+        "possessions": 85576
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.1321,
+          "fg3": 0.0573,
+          "ft": -0.1078
+        },
+        "fg2": {
+          "make_rate": 0.4868,
+          "mean_p_hat_minus_make_rate": -0.00094
+        },
+        "fg3": {
+          "make_rate": 0.3783,
+          "mean_p_hat_minus_make_rate": 0.00105
+        },
+        "ft": {
+          "make_rate": 0.747,
+          "mean_p_hat_minus_make_rate": -0.00625
+        },
+        "possessions": 87271
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.1115,
+          "fg3": 0.601,
+          "ft": -0.0184
+        },
+        "fg2": {
+          "make_rate": 0.4922,
+          "mean_p_hat_minus_make_rate": -0.00081
+        },
+        "fg3": {
+          "make_rate": 0.3705,
+          "mean_p_hat_minus_make_rate": 0.01039
+        },
+        "ft": {
+          "make_rate": 0.7428,
+          "mean_p_hat_minus_make_rate": -0.00105
+        },
+        "possessions": 32907
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.2704,
+          "fg3": -0.2422,
+          "ft": -0.0055
+        },
+        "fg2": {
+          "make_rate": 0.4907,
+          "mean_p_hat_minus_make_rate": 0.00195
+        },
+        "fg3": {
+          "make_rate": 0.3737,
+          "mean_p_hat_minus_make_rate": -0.00432
+        },
+        "ft": {
+          "make_rate": 0.7483,
+          "mean_p_hat_minus_make_rate": -0.00033
+        },
+        "possessions": 204981
+      },
+      "season": "2006-07",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.4473,
+          "fg3": -0.219,
+          "ft": -0.108
+        },
+        "fg2": {
+          "make_rate": 0.4889,
+          "mean_p_hat_minus_make_rate": 0.00323
+        },
+        "fg3": {
+          "make_rate": 0.3667,
+          "mean_p_hat_minus_make_rate": -0.00397
+        },
+        "ft": {
+          "make_rate": 0.7523,
+          "mean_p_hat_minus_make_rate": -0.00643
+        },
+        "possessions": 86245
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.0378,
+          "fg3": -0.3103,
+          "ft": 0.0738
+        },
+        "fg2": {
+          "make_rate": 0.4918,
+          "mean_p_hat_minus_make_rate": 0.00027
+        },
+        "fg3": {
+          "make_rate": 0.3782,
+          "mean_p_hat_minus_make_rate": -0.00553
+        },
+        "ft": {
+          "make_rate": 0.7461,
+          "mean_p_hat_minus_make_rate": 0.00455
+        },
+        "possessions": 83866
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.3927,
+          "fg3": -0.1356,
+          "ft": 0.0573
+        },
+        "fg2": {
+          "make_rate": 0.4928,
+          "mean_p_hat_minus_make_rate": 0.00286
+        },
+        "fg3": {
+          "make_rate": 0.3795,
+          "mean_p_hat_minus_make_rate": -0.00231
+        },
+        "ft": {
+          "make_rate": 0.7437,
+          "mean_p_hat_minus_make_rate": 0.00332
+        },
+        "possessions": 34870
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.4044,
+          "fg3": 0.013,
+          "ft": -0.046
+        },
+        "fg2": {
+          "make_rate": 0.4898,
+          "mean_p_hat_minus_make_rate": -0.0029
+        },
+        "fg3": {
+          "make_rate": 0.3784,
+          "mean_p_hat_minus_make_rate": 0.00022
+        },
+        "ft": {
+          "make_rate": 0.7564,
+          "mean_p_hat_minus_make_rate": -0.00283
+        },
+        "possessions": 209831
+      },
+      "season": "2007-08",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.4782,
+          "fg3": 0.0483,
+          "ft": -0.0406
+        },
+        "fg2": {
+          "make_rate": 0.4859,
+          "mean_p_hat_minus_make_rate": -0.00344
+        },
+        "fg3": {
+          "make_rate": 0.3732,
+          "mean_p_hat_minus_make_rate": 0.00083
+        },
+        "ft": {
+          "make_rate": 0.7513,
+          "mean_p_hat_minus_make_rate": -0.00254
+        },
+        "possessions": 89533
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.7866,
+          "fg3": -0.3757,
+          "ft": -0.0907
+        },
+        "fg2": {
+          "make_rate": 0.4936,
+          "mean_p_hat_minus_make_rate": -0.00562
+        },
+        "fg3": {
+          "make_rate": 0.3868,
+          "mean_p_hat_minus_make_rate": -0.00631
+        },
+        "ft": {
+          "make_rate": 0.7606,
+          "mean_p_hat_minus_make_rate": -0.00553
+        },
+        "possessions": 88045
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.8437,
+          "fg3": 0.9758,
+          "ft": 0.0611
+        },
+        "fg2": {
+          "make_rate": 0.4904,
+          "mean_p_hat_minus_make_rate": 0.00603
+        },
+        "fg3": {
+          "make_rate": 0.3698,
+          "mean_p_hat_minus_make_rate": 0.01607
+        },
+        "ft": {
+          "make_rate": 0.7586,
+          "mean_p_hat_minus_make_rate": 0.00364
+        },
+        "possessions": 32253
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.29,
+          "fg3": -0.0835,
+          "ft": -0.0085
+        },
+        "fg2": {
+          "make_rate": 0.4908,
+          "mean_p_hat_minus_make_rate": -0.00209
+        },
+        "fg3": {
+          "make_rate": 0.3815,
+          "mean_p_hat_minus_make_rate": -0.00139
+        },
+        "ft": {
+          "make_rate": 0.7681,
+          "mean_p_hat_minus_make_rate": -0.00052
+        },
+        "possessions": 209819
+      },
+      "season": "2008-09",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.5758,
+          "fg3": -0.243,
+          "ft": -0.0168
+        },
+        "fg2": {
+          "make_rate": 0.4866,
+          "mean_p_hat_minus_make_rate": -0.00417
+        },
+        "fg3": {
+          "make_rate": 0.3764,
+          "mean_p_hat_minus_make_rate": -0.00411
+        },
+        "ft": {
+          "make_rate": 0.765,
+          "mean_p_hat_minus_make_rate": -0.00103
+        },
+        "possessions": 88300
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.4227,
+          "fg3": -0.1834,
+          "ft": -0.0662
+        },
+        "fg2": {
+          "make_rate": 0.4947,
+          "mean_p_hat_minus_make_rate": -0.00304
+        },
+        "fg3": {
+          "make_rate": 0.3877,
+          "mean_p_hat_minus_make_rate": -0.00306
+        },
+        "ft": {
+          "make_rate": 0.7749,
+          "mean_p_hat_minus_make_rate": -0.00408
+        },
+        "possessions": 87959
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.8096,
+          "fg3": 0.5981,
+          "ft": 0.1644
+        },
+        "fg2": {
+          "make_rate": 0.4913,
+          "mean_p_hat_minus_make_rate": 0.00589
+        },
+        "fg3": {
+          "make_rate": 0.3785,
+          "mean_p_hat_minus_make_rate": 0.00958
+        },
+        "ft": {
+          "make_rate": 0.7594,
+          "mean_p_hat_minus_make_rate": 0.00947
+        },
+        "possessions": 33560
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.0068,
+          "fg3": -0.0416,
+          "ft": -0.0313
+        },
+        "fg2": {
+          "make_rate": 0.4973,
+          "mean_p_hat_minus_make_rate": 5e-05
+        },
+        "fg3": {
+          "make_rate": 0.3701,
+          "mean_p_hat_minus_make_rate": -0.0007
+        },
+        "ft": {
+          "make_rate": 0.7613,
+          "mean_p_hat_minus_make_rate": -0.00194
+        },
+        "possessions": 211229
+      },
+      "season": "2009-10",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.0724,
+          "fg3": -0.0734,
+          "ft": -0.0773
+        },
+        "fg2": {
+          "make_rate": 0.4949,
+          "mean_p_hat_minus_make_rate": 0.00052
+        },
+        "fg3": {
+          "make_rate": 0.368,
+          "mean_p_hat_minus_make_rate": -0.00126
+        },
+        "ft": {
+          "make_rate": 0.7603,
+          "mean_p_hat_minus_make_rate": -0.0048
+        },
+        "possessions": 89623
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.1028,
+          "fg3": 0.0062,
+          "ft": -0.0178
+        },
+        "fg2": {
+          "make_rate": 0.4979,
+          "mean_p_hat_minus_make_rate": -0.00074
+        },
+        "fg3": {
+          "make_rate": 0.3703,
+          "mean_p_hat_minus_make_rate": 0.0001
+        },
+        "ft": {
+          "make_rate": 0.7632,
+          "mean_p_hat_minus_make_rate": -0.00112
+        },
+        "possessions": 90991
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.1408,
+          "fg3": -0.0906,
+          "ft": 0.0632
+        },
+        "fg2": {
+          "make_rate": 0.5029,
+          "mean_p_hat_minus_make_rate": 0.00103
+        },
+        "fg3": {
+          "make_rate": 0.3752,
+          "mean_p_hat_minus_make_rate": -0.00142
+        },
+        "ft": {
+          "make_rate": 0.7586,
+          "mean_p_hat_minus_make_rate": 0.00371
+        },
+        "possessions": 30615
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.1681,
+          "fg3": 0.2174,
+          "ft": -0.0468
+        },
+        "fg2": {
+          "make_rate": 0.4923,
+          "mean_p_hat_minus_make_rate": -0.00121
+        },
+        "fg3": {
+          "make_rate": 0.374,
+          "mean_p_hat_minus_make_rate": 0.00367
+        },
+        "ft": {
+          "make_rate": 0.7625,
+          "mean_p_hat_minus_make_rate": -0.00296
+        },
+        "possessions": 208010
+      },
+      "season": "2010-11",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.0891,
+          "fg3": -0.0264,
+          "ft": 0.0609
+        },
+        "fg2": {
+          "make_rate": 0.4891,
+          "mean_p_hat_minus_make_rate": -0.00064
+        },
+        "fg3": {
+          "make_rate": 0.3772,
+          "mean_p_hat_minus_make_rate": -0.00044
+        },
+        "ft": {
+          "make_rate": 0.7559,
+          "mean_p_hat_minus_make_rate": 0.0038
+        },
+        "possessions": 87705
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.5506,
+          "fg3": 0.3021,
+          "ft": -0.1022
+        },
+        "fg2": {
+          "make_rate": 0.4953,
+          "mean_p_hat_minus_make_rate": -0.00392
+        },
+        "fg3": {
+          "make_rate": 0.3736,
+          "mean_p_hat_minus_make_rate": 0.00511
+        },
+        "ft": {
+          "make_rate": 0.7637,
+          "mean_p_hat_minus_make_rate": -0.00657
+        },
+        "possessions": 87361
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.6359,
+          "fg3": 0.6414,
+          "ft": -0.1864
+        },
+        "fg2": {
+          "make_rate": 0.493,
+          "mean_p_hat_minus_make_rate": 0.00455
+        },
+        "fg3": {
+          "make_rate": 0.3666,
+          "mean_p_hat_minus_make_rate": 0.01086
+        },
+        "ft": {
+          "make_rate": 0.777,
+          "mean_p_hat_minus_make_rate": -0.01169
+        },
+        "possessions": 32944
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.3144,
+          "fg3": 0.2298,
+          "ft": 0.0199
+        },
+        "fg2": {
+          "make_rate": 0.4892,
+          "mean_p_hat_minus_make_rate": -0.00231
+        },
+        "fg3": {
+          "make_rate": 0.3724,
+          "mean_p_hat_minus_make_rate": 0.00349
+        },
+        "ft": {
+          "make_rate": 0.7509,
+          "mean_p_hat_minus_make_rate": 0.00138
+        },
+        "possessions": 206729
+      },
+      "season": "2012-13",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.4766,
+          "fg3": 0.1079,
+          "ft": -0.027
+        },
+        "fg2": {
+          "make_rate": 0.4838,
+          "mean_p_hat_minus_make_rate": -0.00349
+        },
+        "fg3": {
+          "make_rate": 0.3717,
+          "mean_p_hat_minus_make_rate": 0.00164
+        },
+        "ft": {
+          "make_rate": 0.7517,
+          "mean_p_hat_minus_make_rate": -0.00187
+        },
+        "possessions": 90049
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.7439,
+          "fg3": 0.1255,
+          "ft": 0.0818
+        },
+        "fg2": {
+          "make_rate": 0.4955,
+          "mean_p_hat_minus_make_rate": -0.00546
+        },
+        "fg3": {
+          "make_rate": 0.375,
+          "mean_p_hat_minus_make_rate": 0.00194
+        },
+        "ft": {
+          "make_rate": 0.7484,
+          "mean_p_hat_minus_make_rate": 0.00567
+        },
+        "possessions": 88856
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 1.5821,
+          "fg3": 0.9577,
+          "ft": -0.0258
+        },
+        "fg2": {
+          "make_rate": 0.4866,
+          "mean_p_hat_minus_make_rate": 0.01178
+        },
+        "fg3": {
+          "make_rate": 0.3671,
+          "mean_p_hat_minus_make_rate": 0.01396
+        },
+        "ft": {
+          "make_rate": 0.7563,
+          "mean_p_hat_minus_make_rate": -0.00178
+        },
+        "possessions": 27824
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.4672,
+          "fg3": 0.1114,
+          "ft": 0.055
+        },
+        "fg2": {
+          "make_rate": 0.4919,
+          "mean_p_hat_minus_make_rate": 0.00355
+        },
+        "fg3": {
+          "make_rate": 0.3635,
+          "mean_p_hat_minus_make_rate": 0.00152
+        },
+        "ft": {
+          "make_rate": 0.747,
+          "mean_p_hat_minus_make_rate": 0.00383
+        },
+        "possessions": 211890
+      },
+      "season": "2014-15",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.2046,
+          "fg3": -0.0208,
+          "ft": 0.0607
+        },
+        "fg2": {
+          "make_rate": 0.4952,
+          "mean_p_hat_minus_make_rate": 0.00155
+        },
+        "fg3": {
+          "make_rate": 0.3653,
+          "mean_p_hat_minus_make_rate": -0.00029
+        },
+        "ft": {
+          "make_rate": 0.7522,
+          "mean_p_hat_minus_make_rate": 0.00422
+        },
+        "possessions": 91963
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.6679,
+          "fg3": 0.1288,
+          "ft": -0.0534
+        },
+        "fg2": {
+          "make_rate": 0.4885,
+          "mean_p_hat_minus_make_rate": 0.00507
+        },
+        "fg3": {
+          "make_rate": 0.3617,
+          "mean_p_hat_minus_make_rate": 0.00176
+        },
+        "ft": {
+          "make_rate": 0.754,
+          "mean_p_hat_minus_make_rate": -0.00377
+        },
+        "possessions": 87520
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.6702,
+          "fg3": 0.4396,
+          "ft": 0.3315
+        },
+        "fg2": {
+          "make_rate": 0.4919,
+          "mean_p_hat_minus_make_rate": 0.00517
+        },
+        "fg3": {
+          "make_rate": 0.3633,
+          "mean_p_hat_minus_make_rate": 0.00564
+        },
+        "ft": {
+          "make_rate": 0.7142,
+          "mean_p_hat_minus_make_rate": 0.02241
+        },
+        "possessions": 32407
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.1959,
+          "fg3": -0.0947,
+          "ft": 0.0109
+        },
+        "fg2": {
+          "make_rate": 0.4968,
+          "mean_p_hat_minus_make_rate": -0.00154
+        },
+        "fg3": {
+          "make_rate": 0.3663,
+          "mean_p_hat_minus_make_rate": -0.00123
+        },
+        "ft": {
+          "make_rate": 0.7551,
+          "mean_p_hat_minus_make_rate": 0.00075
+        },
+        "possessions": 215087
+      },
+      "season": "2015-16",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.4557,
+          "fg3": -0.3359,
+          "ft": 0.0783
+        },
+        "fg2": {
+          "make_rate": 0.4915,
+          "mean_p_hat_minus_make_rate": -0.00356
+        },
+        "fg3": {
+          "make_rate": 0.3636,
+          "mean_p_hat_minus_make_rate": -0.00443
+        },
+        "ft": {
+          "make_rate": 0.7528,
+          "mean_p_hat_minus_make_rate": 0.00555
+        },
+        "possessions": 95632
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.4673,
+          "fg3": -0.0073,
+          "ft": -0.0654
+        },
+        "fg2": {
+          "make_rate": 0.5032,
+          "mean_p_hat_minus_make_rate": -0.00365
+        },
+        "fg3": {
+          "make_rate": 0.3686,
+          "mean_p_hat_minus_make_rate": -9e-05
+        },
+        "ft": {
+          "make_rate": 0.7575,
+          "mean_p_hat_minus_make_rate": -0.00442
+        },
+        "possessions": 90728
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 1.526,
+          "fg3": 0.4318,
+          "ft": 0.0272
+        },
+        "fg2": {
+          "make_rate": 0.4945,
+          "mean_p_hat_minus_make_rate": 0.0122
+        },
+        "fg3": {
+          "make_rate": 0.3675,
+          "mean_p_hat_minus_make_rate": 0.00519
+        },
+        "ft": {
+          "make_rate": 0.7545,
+          "mean_p_hat_minus_make_rate": 0.00186
+        },
+        "possessions": 28727
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.1948,
+          "fg3": 0.0487,
+          "ft": -0.0233
+        },
+        "fg2": {
+          "make_rate": 0.5097,
+          "mean_p_hat_minus_make_rate": -0.00159
+        },
+        "fg3": {
+          "make_rate": 0.3694,
+          "mean_p_hat_minus_make_rate": 0.00056
+        },
+        "ft": {
+          "make_rate": 0.7702,
+          "mean_p_hat_minus_make_rate": -0.00161
+        },
+        "possessions": 215884
+      },
+      "season": "2016-17",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.233,
+          "fg3": -0.6474,
+          "ft": -0.0552
+        },
+        "fg2": {
+          "make_rate": 0.5024,
+          "mean_p_hat_minus_make_rate": -0.00189
+        },
+        "fg3": {
+          "make_rate": 0.3711,
+          "mean_p_hat_minus_make_rate": -0.0076
+        },
+        "ft": {
+          "make_rate": 0.7679,
+          "mean_p_hat_minus_make_rate": -0.00387
+        },
+        "possessions": 92373
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.4372,
+          "fg3": 0.4788,
+          "ft": 0.016
+        },
+        "fg2": {
+          "make_rate": 0.5152,
+          "mean_p_hat_minus_make_rate": -0.00358
+        },
+        "fg3": {
+          "make_rate": 0.3692,
+          "mean_p_hat_minus_make_rate": 0.00559
+        },
+        "ft": {
+          "make_rate": 0.7693,
+          "mean_p_hat_minus_make_rate": 0.00109
+        },
+        "possessions": 89201
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.5383,
+          "fg3": 0.8044,
+          "ft": -0.0395
+        },
+        "fg2": {
+          "make_rate": 0.5151,
+          "mean_p_hat_minus_make_rate": 0.00447
+        },
+        "fg3": {
+          "make_rate": 0.3655,
+          "mean_p_hat_minus_make_rate": 0.00881
+        },
+        "ft": {
+          "make_rate": 0.7786,
+          "mean_p_hat_minus_make_rate": -0.00273
+        },
+        "possessions": 34310
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.1802,
+          "fg3": 0.0756,
+          "ft": 0.0121
+        },
+        "fg2": {
+          "make_rate": 0.5248,
+          "mean_p_hat_minus_make_rate": 0.00156
+        },
+        "fg3": {
+          "make_rate": 0.3644,
+          "mean_p_hat_minus_make_rate": 0.00076
+        },
+        "ft": {
+          "make_rate": 0.7706,
+          "mean_p_hat_minus_make_rate": 0.00088
+        },
+        "possessions": 223686
+      },
+      "season": "2018-19",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.0016,
+          "fg3": 0.0476,
+          "ft": 0.0253
+        },
+        "fg2": {
+          "make_rate": 0.5235,
+          "mean_p_hat_minus_make_rate": -1e-05
+        },
+        "fg3": {
+          "make_rate": 0.3634,
+          "mean_p_hat_minus_make_rate": 0.0005
+        },
+        "ft": {
+          "make_rate": 0.7667,
+          "mean_p_hat_minus_make_rate": 0.00184
+        },
+        "possessions": 97405
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.1328,
+          "fg3": -0.0453,
+          "ft": -0.0561
+        },
+        "fg2": {
+          "make_rate": 0.5265,
+          "mean_p_hat_minus_make_rate": 0.00116
+        },
+        "fg3": {
+          "make_rate": 0.3663,
+          "mean_p_hat_minus_make_rate": -0.00045
+        },
+        "ft": {
+          "make_rate": 0.7764,
+          "mean_p_hat_minus_make_rate": -0.00403
+        },
+        "possessions": 91481
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.8135,
+          "fg3": 0.4716,
+          "ft": 0.1548
+        },
+        "fg2": {
+          "make_rate": 0.5243,
+          "mean_p_hat_minus_make_rate": 0.00715
+        },
+        "fg3": {
+          "make_rate": 0.3623,
+          "mean_p_hat_minus_make_rate": 0.00456
+        },
+        "ft": {
+          "make_rate": 0.7663,
+          "mean_p_hat_minus_make_rate": 0.01115
+        },
+        "possessions": 34800
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.5065,
+          "fg3": -0.0477,
+          "ft": -0.0402
+        },
+        "fg2": {
+          "make_rate": 0.5294,
+          "mean_p_hat_minus_make_rate": -0.00464
+        },
+        "fg3": {
+          "make_rate": 0.3674,
+          "mean_p_hat_minus_make_rate": -0.00045
+        },
+        "ft": {
+          "make_rate": 0.7726,
+          "mean_p_hat_minus_make_rate": -0.00286
+        },
+        "possessions": 195128
+      },
+      "season": "2019-20",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.5673,
+          "fg3": -0.0516,
+          "ft": -0.0607
+        },
+        "fg2": {
+          "make_rate": 0.5267,
+          "mean_p_hat_minus_make_rate": -0.00511
+        },
+        "fg3": {
+          "make_rate": 0.3664,
+          "mean_p_hat_minus_make_rate": -0.0005
+        },
+        "ft": {
+          "make_rate": 0.7715,
+          "mean_p_hat_minus_make_rate": -0.00439
+        },
+        "possessions": 140004
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.9911,
+          "fg3": -0.1198,
+          "ft": 0.0517
+        },
+        "fg2": {
+          "make_rate": 0.5394,
+          "mean_p_hat_minus_make_rate": -0.00922
+        },
+        "fg3": {
+          "make_rate": 0.3692,
+          "mean_p_hat_minus_make_rate": -0.00112
+        },
+        "ft": {
+          "make_rate": 0.7693,
+          "mean_p_hat_minus_make_rate": 0.00368
+        },
+        "possessions": 26217
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.2272,
+          "fg3": 0.0367,
+          "ft": -0.0242
+        },
+        "fg2": {
+          "make_rate": 0.534,
+          "mean_p_hat_minus_make_rate": 0.00221
+        },
+        "fg3": {
+          "make_rate": 0.3705,
+          "mean_p_hat_minus_make_rate": 0.00033
+        },
+        "ft": {
+          "make_rate": 0.7804,
+          "mean_p_hat_minus_make_rate": -0.00159
+        },
+        "possessions": 28907
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.0131,
+          "fg3": 0.3444,
+          "ft": -0.0381
+        },
+        "fg2": {
+          "make_rate": 0.5355,
+          "mean_p_hat_minus_make_rate": -0.00012
+        },
+        "fg3": {
+          "make_rate": 0.3748,
+          "mean_p_hat_minus_make_rate": 0.00321
+        },
+        "ft": {
+          "make_rate": 0.7758,
+          "mean_p_hat_minus_make_rate": -0.0028
+        },
+        "possessions": 200256
+      },
+      "season": "2020-21",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.111,
+          "fg3": -0.108,
+          "ft": -0.1114
+        },
+        "fg2": {
+          "make_rate": 0.5328,
+          "mean_p_hat_minus_make_rate": -0.00102
+        },
+        "fg3": {
+          "make_rate": 0.3772,
+          "mean_p_hat_minus_make_rate": -0.001
+        },
+        "ft": {
+          "make_rate": 0.774,
+          "mean_p_hat_minus_make_rate": -0.00817
+        },
+        "possessions": 88495
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.109,
+          "fg3": 0.4967,
+          "ft": 0.0086
+        },
+        "fg2": {
+          "make_rate": 0.5377,
+          "mean_p_hat_minus_make_rate": -0.00099
+        },
+        "fg3": {
+          "make_rate": 0.3738,
+          "mean_p_hat_minus_make_rate": 0.00466
+        },
+        "ft": {
+          "make_rate": 0.7755,
+          "mean_p_hat_minus_make_rate": 0.00063
+        },
+        "possessions": 89990
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.7813,
+          "fg3": 1.5535,
+          "ft": 0.067
+        },
+        "fg2": {
+          "make_rate": 0.5373,
+          "mean_p_hat_minus_make_rate": 0.00703
+        },
+        "fg3": {
+          "make_rate": 0.3693,
+          "mean_p_hat_minus_make_rate": 0.01418
+        },
+        "ft": {
+          "make_rate": 0.7842,
+          "mean_p_hat_minus_make_rate": 0.00493
+        },
+        "possessions": 21771
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.5907,
+          "fg3": -0.5756,
+          "ft": -0.0454
+        },
+        "fg2": {
+          "make_rate": 0.5375,
+          "mean_p_hat_minus_make_rate": -0.00545
+        },
+        "fg3": {
+          "make_rate": 0.3638,
+          "mean_p_hat_minus_make_rate": -0.00523
+        },
+        "ft": {
+          "make_rate": 0.7743,
+          "mean_p_hat_minus_make_rate": -0.00335
+        },
+        "possessions": 223043
+      },
+      "season": "2021-22",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.5045,
+          "fg3": -0.2654,
+          "ft": -0.042
+        },
+        "fg2": {
+          "make_rate": 0.5289,
+          "mean_p_hat_minus_make_rate": -0.00467
+        },
+        "fg3": {
+          "make_rate": 0.3586,
+          "mean_p_hat_minus_make_rate": -0.0024
+        },
+        "ft": {
+          "make_rate": 0.7728,
+          "mean_p_hat_minus_make_rate": -0.0033
+        },
+        "possessions": 97940
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.9677,
+          "fg3": -0.739,
+          "ft": -0.0699
+        },
+        "fg2": {
+          "make_rate": 0.544,
+          "mean_p_hat_minus_make_rate": -0.00884
+        },
+        "fg3": {
+          "make_rate": 0.3657,
+          "mean_p_hat_minus_make_rate": -0.00677
+        },
+        "ft": {
+          "make_rate": 0.7744,
+          "mean_p_hat_minus_make_rate": -0.00498
+        },
+        "possessions": 93154
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.2444,
+          "fg3": -1.0499,
+          "ft": 0.0156
+        },
+        "fg2": {
+          "make_rate": 0.5442,
+          "mean_p_hat_minus_make_rate": 0.0023
+        },
+        "fg3": {
+          "make_rate": 0.3744,
+          "mean_p_hat_minus_make_rate": -0.0095
+        },
+        "ft": {
+          "make_rate": 0.7777,
+          "mean_p_hat_minus_make_rate": 0.00106
+        },
+        "possessions": 31949
+      }
+    },
+    {
+      "all": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.0799,
+          "fg3": 0.0169,
+          "ft": 0.0015
+        },
+        "fg2": {
+          "make_rate": 0.5514,
+          "mean_p_hat_minus_make_rate": -0.00073
+        },
+        "fg3": {
+          "make_rate": 0.3695,
+          "mean_p_hat_minus_make_rate": 0.00016
+        },
+        "ft": {
+          "make_rate": 0.7814,
+          "mean_p_hat_minus_make_rate": 0.0001
+        },
+        "possessions": 224039
+      },
+      "season": "2022-23",
+      "third_1": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": -0.5794,
+          "fg3": -0.1354,
+          "ft": -0.0168
+        },
+        "fg2": {
+          "make_rate": 0.5484,
+          "mean_p_hat_minus_make_rate": -0.00531
+        },
+        "fg3": {
+          "make_rate": 0.3662,
+          "mean_p_hat_minus_make_rate": -0.00128
+        },
+        "ft": {
+          "make_rate": 0.7795,
+          "mean_p_hat_minus_make_rate": -0.00117
+        },
+        "possessions": 99942
+      },
+      "third_2": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 0.0408,
+          "fg3": -0.3492,
+          "ft": 0.015
+        },
+        "fg2": {
+          "make_rate": 0.5547,
+          "mean_p_hat_minus_make_rate": 0.00037
+        },
+        "fg3": {
+          "make_rate": 0.3761,
+          "mean_p_hat_minus_make_rate": -0.00331
+        },
+        "ft": {
+          "make_rate": 0.7837,
+          "mean_p_hat_minus_make_rate": 0.00101
+        },
+        "possessions": 89355
+      },
+      "third_3": {
+        "contribution_per_100_at_full_weight": {
+          "fg2": 1.0464,
+          "fg3": 1.3964,
+          "ft": 0.0191
+        },
+        "fg2": {
+          "make_rate": 0.5515,
+          "mean_p_hat_minus_make_rate": 0.0094
+        },
+        "fg3": {
+          "make_rate": 0.3623,
+          "mean_p_hat_minus_make_rate": 0.01302
+        },
+        "ft": {
+          "make_rate": 0.7803,
+          "mean_p_hat_minus_make_rate": 0.00137
+        },
+        "possessions": 34742
+      }
+    }
+  ],
+  "drift_flags": [
+    "2004-05/regular/w50",
+    "2005-06/all/w50",
+    "2005-06/regular/w25",
+    "2005-06/regular/w50",
+    "2006-07/all/w0",
+    "2006-07/regular/w0",
+    "2006-07/regular/w25",
+    "2006-07/regular/w50",
+    "2007-08/all/w50",
+    "2007-08/regular/w25",
+    "2007-08/regular/w50",
+    "2008-09/all/w50",
+    "2008-09/regular/w25",
+    "2008-09/regular/w50",
+    "2009-10/regular/w50",
+    "2012-13/all/w0",
+    "2014-15/all/w25",
+    "2014-15/all/w50",
+    "2014-15/regular/w50",
+    "2015-16/regular/w25",
+    "2015-16/regular/w50",
+    "2019-20/all/w25",
+    "2019-20/all/w50",
+    "2019-20/regular/w25",
+    "2019-20/regular/w50",
+    "2020-21/all/w0",
+    "2020-21/all/w25",
+    "2020-21/all/w50",
+    "2020-21/regular/w0",
+    "2021-22/all/w0",
+    "2021-22/all/w25",
+    "2021-22/all/w50",
+    "2021-22/regular/w0",
+    "2021-22/regular/w25",
+    "2021-22/regular/w50",
+    "2022-23/regular/w25",
+    "2022-23/regular/w50"
+  ],
+  "drift_limit_per_100": 0.2,
+  "mean_abs_drift_per_100": {
+    "raw": 0.0,
+    "w0": 0.1638,
+    "w25": 0.2064,
+    "w50": 0.2658
+  },
+  "mean_abs_monthly_drift_per_100": {
+    "w0": 0.4225,
+    "w25": 0.463,
+    "w50": 0.5579
+  },
+  "recenter": {
+    "clip": [
+      0.001,
+      0.999
+    ],
+    "min_attempts": 500
+  },
+  "residual_variance_not_reduced": [],
+  "seasons": [
+    {
+      "actual_points_per_100": 100.9943,
+      "possessions": 203465,
+      "scope": "all",
+      "season": "2004-05",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 100.9943,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6935,
+          "split_half_offense_corr": 0.7831,
+          "team_fe_residual_variance": 1.211657,
+          "variance": 1.214022
+        },
+        "w0": {
+          "adjusted_points_per_100": 100.8777,
+          "drift_flag": false,
+          "drift_per_100": -0.1166,
+          "residual_variance_ratio_to_raw": 0.728684,
+          "split_half_defense_corr": 0.7856,
+          "split_half_offense_corr": 0.8428,
+          "team_fe_residual_variance": 0.882915,
+          "variance": 0.885002
+        },
+        "w25": {
+          "adjusted_points_per_100": 100.8838,
+          "drift_flag": false,
+          "drift_per_100": -0.1105,
+          "residual_variance_ratio_to_raw": 0.513438,
+          "split_half_defense_corr": 0.7684,
+          "split_half_offense_corr": 0.885,
+          "team_fe_residual_variance": 0.622111,
+          "variance": 0.623882
+        },
+        "w50": {
+          "adjusted_points_per_100": 100.89,
+          "drift_flag": false,
+          "drift_per_100": -0.1043,
+          "residual_variance_ratio_to_raw": 0.370844,
+          "split_half_defense_corr": 0.7449,
+          "split_half_offense_corr": 0.9109,
+          "team_fe_residual_variance": 0.449335,
+          "variance": 0.450875
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 100.9074,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.3635,
+          "11": -0.2333,
+          "12": -0.2567,
+          "2": -0.4263,
+          "3": 0.2034,
+          "4": -0.0121
+        },
+        "w25": {
+          "1": -0.2664,
+          "11": -0.2444,
+          "12": -0.3068,
+          "2": -0.5184,
+          "3": 0.2467,
+          "4": -0.1882
+        },
+        "w50": {
+          "1": -0.1692,
+          "11": -0.2555,
+          "12": -0.3568,
+          "2": -0.6104,
+          "3": 0.29,
+          "4": -0.3643
+        }
+      },
+      "possessions": 190976,
+      "scope": "regular",
+      "season": "2004-05",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 100.9074,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7027,
+          "split_half_offense_corr": 0.7427,
+          "team_fe_residual_variance": 1.210403,
+          "variance": 1.212724
+        },
+        "w0": {
+          "adjusted_points_per_100": 100.7321,
+          "drift_flag": false,
+          "drift_per_100": -0.1754,
+          "residual_variance_ratio_to_raw": 0.730266,
+          "split_half_defense_corr": 0.8033,
+          "split_half_offense_corr": 0.8052,
+          "team_fe_residual_variance": 0.883916,
+          "variance": 0.885994
+        },
+        "w25": {
+          "adjusted_points_per_100": 100.71,
+          "drift_flag": false,
+          "drift_per_100": -0.1974,
+          "residual_variance_ratio_to_raw": 0.514223,
+          "split_half_defense_corr": 0.7855,
+          "split_half_offense_corr": 0.8598,
+          "team_fe_residual_variance": 0.622417,
+          "variance": 0.624167
+        },
+        "w50": {
+          "adjusted_points_per_100": 100.688,
+          "drift_flag": true,
+          "drift_per_100": -0.2195,
+          "residual_variance_ratio_to_raw": 0.370975,
+          "split_half_defense_corr": 0.7576,
+          "split_half_offense_corr": 0.8953,
+          "team_fe_residual_variance": 0.449029,
+          "variance": 0.450535
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 101.4362,
+      "possessions": 205754,
+      "scope": "all",
+      "season": "2005-06",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 101.4362,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7754,
+          "split_half_offense_corr": 0.7081,
+          "team_fe_residual_variance": 1.216389,
+          "variance": 1.218477
+        },
+        "w0": {
+          "adjusted_points_per_100": 101.3627,
+          "drift_flag": false,
+          "drift_per_100": -0.0735,
+          "residual_variance_ratio_to_raw": 0.718816,
+          "split_half_defense_corr": 0.8518,
+          "split_half_offense_corr": 0.7352,
+          "team_fe_residual_variance": 0.87436,
+          "variance": 0.875914
+        },
+        "w25": {
+          "adjusted_points_per_100": 101.277,
+          "drift_flag": false,
+          "drift_per_100": -0.1592,
+          "residual_variance_ratio_to_raw": 0.506862,
+          "split_half_defense_corr": 0.8324,
+          "split_half_offense_corr": 0.8056,
+          "team_fe_residual_variance": 0.616541,
+          "variance": 0.617764
+        },
+        "w50": {
+          "adjusted_points_per_100": 101.1913,
+          "drift_flag": true,
+          "drift_per_100": -0.2449,
+          "residual_variance_ratio_to_raw": 0.365711,
+          "split_half_defense_corr": 0.776,
+          "split_half_offense_corr": 0.8548,
+          "team_fe_residual_variance": 0.444847,
+          "variance": 0.44585
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 101.3308,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.1801,
+          "11": -0.452,
+          "12": -0.115,
+          "2": 0.1139,
+          "3": -0.3747,
+          "4": 0.3688
+        },
+        "w25": {
+          "1": -0.3152,
+          "11": -0.3296,
+          "12": -0.4802,
+          "2": 0.2039,
+          "3": -0.4661,
+          "4": 0.1757
+        },
+        "w50": {
+          "1": -0.4503,
+          "11": -0.2072,
+          "12": -0.8454,
+          "2": 0.2939,
+          "3": -0.5575,
+          "4": -0.0174
+        }
+      },
+      "possessions": 192218,
+      "scope": "regular",
+      "season": "2005-06",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 101.3308,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7763,
+          "split_half_offense_corr": 0.697,
+          "team_fe_residual_variance": 1.215371,
+          "variance": 1.217524
+        },
+        "w0": {
+          "adjusted_points_per_100": 101.1888,
+          "drift_flag": false,
+          "drift_per_100": -0.1419,
+          "residual_variance_ratio_to_raw": 0.720032,
+          "split_half_defense_corr": 0.8428,
+          "split_half_offense_corr": 0.7243,
+          "team_fe_residual_variance": 0.875105,
+          "variance": 0.876697
+        },
+        "w25": {
+          "adjusted_points_per_100": 101.0921,
+          "drift_flag": true,
+          "drift_per_100": -0.2387,
+          "residual_variance_ratio_to_raw": 0.507653,
+          "split_half_defense_corr": 0.8326,
+          "split_half_offense_corr": 0.7886,
+          "team_fe_residual_variance": 0.616986,
+          "variance": 0.618208
+        },
+        "w50": {
+          "adjusted_points_per_100": 100.9953,
+          "drift_flag": true,
+          "drift_per_100": -0.3355,
+          "residual_variance_ratio_to_raw": 0.366237,
+          "split_half_defense_corr": 0.7901,
+          "split_half_offense_corr": 0.834,
+          "team_fe_residual_variance": 0.445113,
+          "variance": 0.446081
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 101.3343,
+      "possessions": 204981,
+      "scope": "all",
+      "season": "2006-07",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 101.3343,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7522,
+          "split_half_offense_corr": 0.6208,
+          "team_fe_residual_variance": 1.228328,
+          "variance": 1.230175
+        },
+        "w0": {
+          "adjusted_points_per_100": 101.0866,
+          "drift_flag": true,
+          "drift_per_100": -0.2477,
+          "residual_variance_ratio_to_raw": 0.712152,
+          "split_half_defense_corr": 0.8115,
+          "split_half_offense_corr": 0.6846,
+          "team_fe_residual_variance": 0.874756,
+          "variance": 0.876326
+        },
+        "w25": {
+          "adjusted_points_per_100": 101.1542,
+          "drift_flag": false,
+          "drift_per_100": -0.18,
+          "residual_variance_ratio_to_raw": 0.50567,
+          "split_half_defense_corr": 0.7826,
+          "split_half_offense_corr": 0.7779,
+          "team_fe_residual_variance": 0.621129,
+          "variance": 0.622397
+        },
+        "w50": {
+          "adjusted_points_per_100": 101.2218,
+          "drift_flag": false,
+          "drift_per_100": -0.1124,
+          "residual_variance_ratio_to_raw": 0.368281,
+          "split_half_defense_corr": 0.7308,
+          "split_half_offense_corr": 0.85,
+          "team_fe_residual_variance": 0.45237,
+          "variance": 0.453411
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 101.4437,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.4733,
+          "10": -1.5673,
+          "11": -0.117,
+          "12": -0.376,
+          "2": -0.3941,
+          "3": -0.0573,
+          "4": -0.8338
+        },
+        "w25": {
+          "1": -0.4429,
+          "10": -2.7305,
+          "11": 0.029,
+          "12": -0.351,
+          "2": -0.1925,
+          "3": -0.1108,
+          "4": -1.099
+        },
+        "w50": {
+          "1": -0.4126,
+          "10": -3.8937,
+          "11": 0.175,
+          "12": -0.3259,
+          "2": 0.0091,
+          "3": -0.1644,
+          "4": -1.3642
+        }
+      },
+      "possessions": 193042,
+      "scope": "regular",
+      "season": "2006-07",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 101.4437,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.748,
+          "split_half_offense_corr": 0.6493,
+          "team_fe_residual_variance": 1.227424,
+          "variance": 1.229301
+        },
+        "w0": {
+          "adjusted_points_per_100": 101.0959,
+          "drift_flag": true,
+          "drift_per_100": -0.3479,
+          "residual_variance_ratio_to_raw": 0.713548,
+          "split_half_defense_corr": 0.8012,
+          "split_half_offense_corr": 0.686,
+          "team_fe_residual_variance": 0.875826,
+          "variance": 0.877447
+        },
+        "w25": {
+          "adjusted_points_per_100": 101.1184,
+          "drift_flag": true,
+          "drift_per_100": -0.3253,
+          "residual_variance_ratio_to_raw": 0.506508,
+          "split_half_defense_corr": 0.7679,
+          "split_half_offense_corr": 0.7708,
+          "team_fe_residual_variance": 0.6217,
+          "variance": 0.623001
+        },
+        "w50": {
+          "adjusted_points_per_100": 101.141,
+          "drift_flag": true,
+          "drift_per_100": -0.3028,
+          "residual_variance_ratio_to_raw": 0.368706,
+          "split_half_defense_corr": 0.7103,
+          "split_half_offense_corr": 0.8371,
+          "team_fe_residual_variance": 0.452559,
+          "variance": 0.453617
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 103.0296,
+      "possessions": 209831,
+      "scope": "all",
+      "season": "2007-08",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 103.0296,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7108,
+          "split_half_offense_corr": 0.7241,
+          "team_fe_residual_variance": 1.239415,
+          "variance": 1.241878
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.9965,
+          "drift_flag": false,
+          "drift_per_100": -0.033,
+          "residual_variance_ratio_to_raw": 0.698882,
+          "split_half_defense_corr": 0.6604,
+          "split_half_offense_corr": 0.7908,
+          "team_fe_residual_variance": 0.866204,
+          "variance": 0.868127
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.8954,
+          "drift_flag": false,
+          "drift_per_100": -0.1341,
+          "residual_variance_ratio_to_raw": 0.493335,
+          "split_half_defense_corr": 0.6084,
+          "split_half_offense_corr": 0.8338,
+          "team_fe_residual_variance": 0.611447,
+          "variance": 0.613005
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.7943,
+          "drift_flag": true,
+          "drift_per_100": -0.2352,
+          "residual_variance_ratio_to_raw": 0.356696,
+          "split_half_defense_corr": 0.4988,
+          "split_half_offense_corr": 0.8658,
+          "team_fe_residual_variance": 0.442094,
+          "variance": 0.443376
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 103.064,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.243,
+          "10": -1.3598,
+          "11": 0.2755,
+          "12": 0.0021,
+          "2": -0.5886,
+          "3": -0.5016,
+          "4": 0.4634
+        },
+        "w25": {
+          "1": -0.4144,
+          "10": -0.206,
+          "11": -0.0197,
+          "12": 0.0407,
+          "2": -0.7315,
+          "3": -0.7787,
+          "4": 0.2103
+        },
+        "w50": {
+          "1": -0.5857,
+          "10": 0.9477,
+          "11": -0.315,
+          "12": 0.0794,
+          "2": -0.8744,
+          "3": -1.0558,
+          "4": -0.0427
+        }
+      },
+      "possessions": 196672,
+      "scope": "regular",
+      "season": "2007-08",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 103.064,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7417,
+          "split_half_offense_corr": 0.74,
+          "team_fe_residual_variance": 1.24002,
+          "variance": 1.242553
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.9192,
+          "drift_flag": false,
+          "drift_per_100": -0.1448,
+          "residual_variance_ratio_to_raw": 0.698936,
+          "split_half_defense_corr": 0.7059,
+          "split_half_offense_corr": 0.7997,
+          "team_fe_residual_variance": 0.866695,
+          "variance": 0.868673
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.7505,
+          "drift_flag": true,
+          "drift_per_100": -0.3135,
+          "residual_variance_ratio_to_raw": 0.493037,
+          "split_half_defense_corr": 0.6726,
+          "split_half_offense_corr": 0.8327,
+          "team_fe_residual_variance": 0.611376,
+          "variance": 0.612965
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.5819,
+          "drift_flag": true,
+          "drift_per_100": -0.4821,
+          "residual_variance_ratio_to_raw": 0.356048,
+          "split_half_defense_corr": 0.5915,
+          "split_half_offense_corr": 0.8543,
+          "team_fe_residual_variance": 0.441507,
+          "variance": 0.442794
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 103.4797,
+      "possessions": 209819,
+      "scope": "all",
+      "season": "2008-09",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 103.4797,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.726,
+          "split_half_offense_corr": 0.6271,
+          "team_fe_residual_variance": 1.246047,
+          "variance": 1.247899
+        },
+        "w0": {
+          "adjusted_points_per_100": 103.3876,
+          "drift_flag": false,
+          "drift_per_100": -0.092,
+          "residual_variance_ratio_to_raw": 0.699244,
+          "split_half_defense_corr": 0.6736,
+          "split_half_offense_corr": 0.7361,
+          "team_fe_residual_variance": 0.871292,
+          "variance": 0.872724
+        },
+        "w25": {
+          "adjusted_points_per_100": 103.3151,
+          "drift_flag": false,
+          "drift_per_100": -0.1645,
+          "residual_variance_ratio_to_raw": 0.495662,
+          "split_half_defense_corr": 0.6477,
+          "split_half_offense_corr": 0.8119,
+          "team_fe_residual_variance": 0.617619,
+          "variance": 0.618778
+        },
+        "w50": {
+          "adjusted_points_per_100": 103.2426,
+          "drift_flag": true,
+          "drift_per_100": -0.237,
+          "residual_variance_ratio_to_raw": 0.360043,
+          "split_half_defense_corr": 0.592,
+          "split_half_offense_corr": 0.863,
+          "team_fe_residual_variance": 0.448631,
+          "variance": 0.449599
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 103.547,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.7599,
+          "10": 1.2248,
+          "11": -0.6609,
+          "12": 0.1894,
+          "2": -0.1001,
+          "3": -0.0498,
+          "4": 0.3627
+        },
+        "w25": {
+          "1": -0.9946,
+          "10": 1.4619,
+          "11": -0.9211,
+          "12": 0.1979,
+          "2": -0.2961,
+          "3": -0.0629,
+          "4": 0.3757
+        },
+        "w50": {
+          "1": -1.2294,
+          "10": 1.6991,
+          "11": -1.1814,
+          "12": 0.2064,
+          "2": -0.4921,
+          "3": -0.076,
+          "4": 0.3887
+        }
+      },
+      "possessions": 196673,
+      "scope": "regular",
+      "season": "2008-09",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 103.547,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7367,
+          "split_half_offense_corr": 0.6442,
+          "team_fe_residual_variance": 1.245578,
+          "variance": 1.247464
+        },
+        "w0": {
+          "adjusted_points_per_100": 103.3537,
+          "drift_flag": false,
+          "drift_per_100": -0.1933,
+          "residual_variance_ratio_to_raw": 0.700275,
+          "split_half_defense_corr": 0.6889,
+          "split_half_offense_corr": 0.7309,
+          "team_fe_residual_variance": 0.872247,
+          "variance": 0.873733
+        },
+        "w25": {
+          "adjusted_points_per_100": 103.2382,
+          "drift_flag": true,
+          "drift_per_100": -0.3088,
+          "residual_variance_ratio_to_raw": 0.496069,
+          "split_half_defense_corr": 0.6731,
+          "split_half_offense_corr": 0.8026,
+          "team_fe_residual_variance": 0.617893,
+          "variance": 0.619087
+        },
+        "w50": {
+          "adjusted_points_per_100": 103.1226,
+          "drift_flag": true,
+          "drift_per_100": -0.4244,
+          "residual_variance_ratio_to_raw": 0.360034,
+          "split_half_defense_corr": 0.6306,
+          "split_half_offense_corr": 0.8521,
+          "team_fe_residual_variance": 0.44845,
+          "variance": 0.449435
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 103.3939,
+      "possessions": 211229,
+      "scope": "all",
+      "season": "2009-10",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 103.3939,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6829,
+          "split_half_offense_corr": 0.7507,
+          "team_fe_residual_variance": 1.239488,
+          "variance": 1.241419
+        },
+        "w0": {
+          "adjusted_points_per_100": 103.321,
+          "drift_flag": false,
+          "drift_per_100": -0.0729,
+          "residual_variance_ratio_to_raw": 0.699643,
+          "split_half_defense_corr": 0.7094,
+          "split_half_offense_corr": 0.6897,
+          "team_fe_residual_variance": 0.867199,
+          "variance": 0.868626
+        },
+        "w25": {
+          "adjusted_points_per_100": 103.3228,
+          "drift_flag": false,
+          "drift_per_100": -0.0712,
+          "residual_variance_ratio_to_raw": 0.495292,
+          "split_half_defense_corr": 0.7236,
+          "split_half_offense_corr": 0.7381,
+          "team_fe_residual_variance": 0.613908,
+          "variance": 0.615092
+        },
+        "w50": {
+          "adjusted_points_per_100": 103.3245,
+          "drift_flag": false,
+          "drift_per_100": -0.0695,
+          "residual_variance_ratio_to_raw": 0.359489,
+          "split_half_defense_corr": 0.7431,
+          "split_half_offense_corr": 0.7746,
+          "team_fe_residual_variance": 0.445582,
+          "variance": 0.446601
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 103.3519,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.5662,
+          "10": -0.2559,
+          "11": 0.2056,
+          "12": 0.0125,
+          "2": 0.0988,
+          "3": -0.0599,
+          "4": -0.4921
+        },
+        "w25": {
+          "1": -0.3889,
+          "10": -0.3652,
+          "11": 0.0657,
+          "12": 0.114,
+          "2": 0.059,
+          "3": -0.1747,
+          "4": -0.9325
+        },
+        "w50": {
+          "1": -0.2115,
+          "10": -0.4744,
+          "11": -0.0741,
+          "12": 0.2154,
+          "2": 0.0193,
+          "3": -0.2895,
+          "4": -1.3729
+        }
+      },
+      "possessions": 198545,
+      "scope": "regular",
+      "season": "2009-10",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 103.3519,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6555,
+          "split_half_offense_corr": 0.7228,
+          "team_fe_residual_variance": 1.238431,
+          "variance": 1.240353
+        },
+        "w0": {
+          "adjusted_points_per_100": 103.2341,
+          "drift_flag": false,
+          "drift_per_100": -0.1178,
+          "residual_variance_ratio_to_raw": 0.700769,
+          "split_half_defense_corr": 0.679,
+          "split_half_offense_corr": 0.6452,
+          "team_fe_residual_variance": 0.867854,
+          "variance": 0.869252
+        },
+        "w25": {
+          "adjusted_points_per_100": 103.1907,
+          "drift_flag": false,
+          "drift_per_100": -0.1612,
+          "residual_variance_ratio_to_raw": 0.495841,
+          "split_half_defense_corr": 0.6983,
+          "split_half_offense_corr": 0.7006,
+          "team_fe_residual_variance": 0.614065,
+          "variance": 0.615217
+        },
+        "w50": {
+          "adjusted_points_per_100": 103.1473,
+          "drift_flag": true,
+          "drift_per_100": -0.2045,
+          "residual_variance_ratio_to_raw": 0.359573,
+          "split_half_defense_corr": 0.7184,
+          "split_half_offense_corr": 0.746,
+          "team_fe_residual_variance": 0.445306,
+          "variance": 0.446284
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 102.7806,
+      "possessions": 208010,
+      "scope": "all",
+      "season": "2010-11",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 102.7806,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.8192,
+          "split_half_offense_corr": 0.687,
+          "team_fe_residual_variance": 1.239121,
+          "variance": 1.241148
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.9512,
+          "drift_flag": false,
+          "drift_per_100": 0.1706,
+          "residual_variance_ratio_to_raw": 0.700333,
+          "split_half_defense_corr": 0.7473,
+          "split_half_offense_corr": 0.625,
+          "team_fe_residual_variance": 0.867797,
+          "variance": 0.869223
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.9092,
+          "drift_flag": false,
+          "drift_per_100": 0.1286,
+          "residual_variance_ratio_to_raw": 0.495337,
+          "split_half_defense_corr": 0.7421,
+          "split_half_offense_corr": 0.7231,
+          "team_fe_residual_variance": 0.613782,
+          "variance": 0.614955
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.8672,
+          "drift_flag": false,
+          "drift_per_100": 0.0866,
+          "residual_variance_ratio_to_raw": 0.359222,
+          "split_half_defense_corr": 0.7199,
+          "split_half_offense_corr": 0.8028,
+          "team_fe_residual_variance": 0.44512,
+          "variance": 0.446113
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 102.8926,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": 0.2566,
+          "10": -0.2436,
+          "11": -0.0799,
+          "12": 0.1725,
+          "2": 0.5667,
+          "3": -0.0452,
+          "4": -0.1021
+        },
+        "w25": {
+          "1": 0.1256,
+          "10": -0.0042,
+          "11": -0.158,
+          "12": 0.1736,
+          "2": 0.3229,
+          "3": -0.1292,
+          "4": -0.402
+        },
+        "w50": {
+          "1": -0.0054,
+          "10": 0.2352,
+          "11": -0.2361,
+          "12": 0.1747,
+          "2": 0.0791,
+          "3": -0.2131,
+          "4": -0.702
+        }
+      },
+      "possessions": 195773,
+      "scope": "regular",
+      "season": "2010-11",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 102.8926,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7981,
+          "split_half_offense_corr": 0.7033,
+          "team_fe_residual_variance": 1.239581,
+          "variance": 1.241679
+        },
+        "w0": {
+          "adjusted_points_per_100": 103.0153,
+          "drift_flag": false,
+          "drift_per_100": 0.1227,
+          "residual_variance_ratio_to_raw": 0.700621,
+          "split_half_defense_corr": 0.6873,
+          "split_half_offense_corr": 0.6272,
+          "team_fe_residual_variance": 0.868476,
+          "variance": 0.869942
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.9068,
+          "drift_flag": false,
+          "drift_per_100": 0.0142,
+          "residual_variance_ratio_to_raw": 0.495402,
+          "split_half_defense_corr": 0.6918,
+          "split_half_offense_corr": 0.7146,
+          "team_fe_residual_variance": 0.614091,
+          "variance": 0.615299
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.7983,
+          "drift_flag": false,
+          "drift_per_100": -0.0943,
+          "residual_variance_ratio_to_raw": 0.358992,
+          "split_half_defense_corr": 0.6853,
+          "split_half_offense_corr": 0.7885,
+          "team_fe_residual_variance": 0.445,
+          "variance": 0.446016
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 101.9093,
+      "possessions": 206729,
+      "scope": "all",
+      "season": "2012-13",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 101.9093,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.838,
+          "split_half_offense_corr": 0.7241,
+          "team_fe_residual_variance": 1.259205,
+          "variance": 1.261108
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.159,
+          "drift_flag": true,
+          "drift_per_100": 0.2498,
+          "residual_variance_ratio_to_raw": 0.678607,
+          "split_half_defense_corr": 0.8268,
+          "split_half_offense_corr": 0.7391,
+          "team_fe_residual_variance": 0.854505,
+          "variance": 0.855922
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.0804,
+          "drift_flag": false,
+          "drift_per_100": 0.1712,
+          "residual_variance_ratio_to_raw": 0.481713,
+          "split_half_defense_corr": 0.7966,
+          "split_half_offense_corr": 0.7855,
+          "team_fe_residual_variance": 0.606576,
+          "variance": 0.607655
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.0018,
+          "drift_flag": false,
+          "drift_per_100": 0.0926,
+          "residual_variance_ratio_to_raw": 0.350932,
+          "split_half_defense_corr": 0.7166,
+          "split_half_offense_corr": 0.8121,
+          "team_fe_residual_variance": 0.441895,
+          "variance": 0.442727
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 102.0331,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": 0.3696,
+          "10": 0.1671,
+          "11": -0.5017,
+          "12": 0.467,
+          "2": -0.1871,
+          "3": 0.3689,
+          "4": 0.2217
+        },
+        "w25": {
+          "1": 0.1204,
+          "10": 0.3478,
+          "11": -0.6023,
+          "12": 0.399,
+          "2": -0.3218,
+          "3": 0.2036,
+          "4": 0.1302
+        },
+        "w50": {
+          "1": -0.1289,
+          "10": 0.5285,
+          "11": -0.703,
+          "12": 0.3309,
+          "2": -0.4565,
+          "3": 0.0383,
+          "4": 0.0386
+        }
+      },
+      "possessions": 193600,
+      "scope": "regular",
+      "season": "2012-13",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 102.0331,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.8281,
+          "split_half_offense_corr": 0.7331,
+          "team_fe_residual_variance": 1.258665,
+          "variance": 1.260589
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.1638,
+          "drift_flag": false,
+          "drift_per_100": 0.1308,
+          "residual_variance_ratio_to_raw": 0.678977,
+          "split_half_defense_corr": 0.8411,
+          "split_half_offense_corr": 0.7407,
+          "team_fe_residual_variance": 0.854605,
+          "variance": 0.856053
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.0277,
+          "drift_flag": false,
+          "drift_per_100": -0.0054,
+          "residual_variance_ratio_to_raw": 0.481564,
+          "split_half_defense_corr": 0.8193,
+          "split_half_offense_corr": 0.7773,
+          "team_fe_residual_variance": 0.606128,
+          "variance": 0.60722
+        },
+        "w50": {
+          "adjusted_points_per_100": 101.8915,
+          "drift_flag": false,
+          "drift_per_100": -0.1416,
+          "residual_variance_ratio_to_raw": 0.350367,
+          "split_half_defense_corr": 0.7457,
+          "split_half_offense_corr": 0.7968,
+          "team_fe_residual_variance": 0.440995,
+          "variance": 0.441816
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 101.959,
+      "possessions": 211890,
+      "scope": "all",
+      "season": "2014-15",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 101.959,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7665,
+          "split_half_offense_corr": 0.8581,
+          "team_fe_residual_variance": 1.280307,
+          "variance": 1.282249
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.1254,
+          "drift_flag": false,
+          "drift_per_100": 0.1664,
+          "residual_variance_ratio_to_raw": 0.64925,
+          "split_half_defense_corr": 0.8001,
+          "split_half_offense_corr": 0.8591,
+          "team_fe_residual_variance": 0.831239,
+          "variance": 0.832805
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.2422,
+          "drift_flag": true,
+          "drift_per_100": 0.2832,
+          "residual_variance_ratio_to_raw": 0.462202,
+          "split_half_defense_corr": 0.7885,
+          "split_half_offense_corr": 0.896,
+          "team_fe_residual_variance": 0.59176,
+          "variance": 0.593063
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.359,
+          "drift_flag": true,
+          "drift_per_100": 0.4,
+          "residual_variance_ratio_to_raw": 0.338305,
+          "split_half_defense_corr": 0.75,
+          "split_half_offense_corr": 0.9144,
+          "team_fe_residual_variance": 0.433134,
+          "variance": 0.434242
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 102.0223,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": 0.6265,
+          "10": 0.3839,
+          "11": -0.2534,
+          "12": 0.0276,
+          "2": 0.6647,
+          "3": -0.6242,
+          "4": 0.1196
+        },
+        "w25": {
+          "1": 0.8509,
+          "10": 0.4046,
+          "11": -0.2458,
+          "12": 0.0598,
+          "2": 0.9754,
+          "3": -0.5923,
+          "4": -0.1253
+        },
+        "w50": {
+          "1": 1.0753,
+          "10": 0.4253,
+          "11": -0.2381,
+          "12": 0.0919,
+          "2": 1.2861,
+          "3": -0.5603,
+          "4": -0.3702
+        }
+      },
+      "possessions": 198834,
+      "scope": "regular",
+      "season": "2014-15",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 102.0223,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.7357,
+          "split_half_offense_corr": 0.859,
+          "team_fe_residual_variance": 1.278449,
+          "variance": 1.280453
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.0856,
+          "drift_flag": false,
+          "drift_per_100": 0.0633,
+          "residual_variance_ratio_to_raw": 0.651247,
+          "split_half_defense_corr": 0.7966,
+          "split_half_offense_corr": 0.8255,
+          "team_fe_residual_variance": 0.832586,
+          "variance": 0.834159
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.1589,
+          "drift_flag": false,
+          "drift_per_100": 0.1366,
+          "residual_variance_ratio_to_raw": 0.463405,
+          "split_half_defense_corr": 0.7813,
+          "split_half_offense_corr": 0.8678,
+          "team_fe_residual_variance": 0.592439,
+          "variance": 0.593737
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.2322,
+          "drift_flag": true,
+          "drift_per_100": 0.2099,
+          "residual_variance_ratio_to_raw": 0.33887,
+          "split_half_defense_corr": 0.7333,
+          "split_half_offense_corr": 0.8934,
+          "team_fe_residual_variance": 0.433229,
+          "variance": 0.434322
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 102.5985,
+      "possessions": 215087,
+      "scope": "all",
+      "season": "2015-16",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 102.5985,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6885,
+          "split_half_offense_corr": 0.7466,
+          "team_fe_residual_variance": 1.298579,
+          "variance": 1.300366
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.5146,
+          "drift_flag": false,
+          "drift_per_100": -0.0839,
+          "residual_variance_ratio_to_raw": 0.628495,
+          "split_half_defense_corr": 0.7186,
+          "split_half_offense_corr": 0.8488,
+          "team_fe_residual_variance": 0.81615,
+          "variance": 0.817506
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.4656,
+          "drift_flag": false,
+          "drift_per_100": -0.1328,
+          "residual_variance_ratio_to_raw": 0.447579,
+          "split_half_defense_corr": 0.7182,
+          "split_half_offense_corr": 0.8884,
+          "team_fe_residual_variance": 0.581216,
+          "variance": 0.582383
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.4167,
+          "drift_flag": false,
+          "drift_per_100": -0.1818,
+          "residual_variance_ratio_to_raw": 0.327213,
+          "split_half_defense_corr": 0.7258,
+          "split_half_offense_corr": 0.9138,
+          "team_fe_residual_variance": 0.424912,
+          "variance": 0.425963
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 102.6153,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.1918,
+          "10": -0.0619,
+          "11": -0.6973,
+          "12": -0.0485,
+          "2": 0.2158,
+          "3": -0.0029,
+          "4": -0.3471
+        },
+        "w25": {
+          "1": -0.3194,
+          "10": 0.0987,
+          "11": -0.7784,
+          "12": -0.2583,
+          "2": -0.035,
+          "3": -0.0214,
+          "4": -0.429
+        },
+        "w50": {
+          "1": -0.4471,
+          "10": 0.2594,
+          "11": -0.8596,
+          "12": -0.4681,
+          "2": -0.2858,
+          "3": -0.0398,
+          "4": -0.511
+        }
+      },
+      "possessions": 201472,
+      "scope": "regular",
+      "season": "2015-16",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 102.6153,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6976,
+          "split_half_offense_corr": 0.7344,
+          "team_fe_residual_variance": 1.296744,
+          "variance": 1.298489
+        },
+        "w0": {
+          "adjusted_points_per_100": 102.4435,
+          "drift_flag": false,
+          "drift_per_100": -0.1717,
+          "residual_variance_ratio_to_raw": 0.629837,
+          "split_half_defense_corr": 0.7221,
+          "split_half_offense_corr": 0.8352,
+          "team_fe_residual_variance": 0.816738,
+          "variance": 0.818048
+        },
+        "w25": {
+          "adjusted_points_per_100": 102.3256,
+          "drift_flag": true,
+          "drift_per_100": -0.2897,
+          "residual_variance_ratio_to_raw": 0.448246,
+          "split_half_defense_corr": 0.726,
+          "split_half_offense_corr": 0.8743,
+          "team_fe_residual_variance": 0.58126,
+          "variance": 0.582362
+        },
+        "w50": {
+          "adjusted_points_per_100": 102.2076,
+          "drift_flag": true,
+          "drift_per_100": -0.4076,
+          "residual_variance_ratio_to_raw": 0.327307,
+          "split_half_defense_corr": 0.7261,
+          "split_half_offense_corr": 0.8992,
+          "team_fe_residual_variance": 0.424434,
+          "variance": 0.425393
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 105.3997,
+      "possessions": 215884,
+      "scope": "all",
+      "season": "2016-17",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 105.3997,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.3926,
+          "split_half_offense_corr": 0.6718,
+          "team_fe_residual_variance": 1.339262,
+          "variance": 1.340922
+        },
+        "w0": {
+          "adjusted_points_per_100": 105.4251,
+          "drift_flag": false,
+          "drift_per_100": 0.0254,
+          "residual_variance_ratio_to_raw": 0.599091,
+          "split_half_defense_corr": 0.3711,
+          "split_half_offense_corr": 0.8215,
+          "team_fe_residual_variance": 0.802339,
+          "variance": 0.803701
+        },
+        "w25": {
+          "adjusted_points_per_100": 105.3764,
+          "drift_flag": false,
+          "drift_per_100": -0.0233,
+          "residual_variance_ratio_to_raw": 0.431331,
+          "split_half_defense_corr": 0.3668,
+          "split_half_offense_corr": 0.8618,
+          "team_fe_residual_variance": 0.577665,
+          "variance": 0.578848
+        },
+        "w50": {
+          "adjusted_points_per_100": 105.3276,
+          "drift_flag": false,
+          "drift_per_100": -0.072,
+          "residual_variance_ratio_to_raw": 0.319879,
+          "split_half_defense_corr": 0.3545,
+          "split_half_offense_corr": 0.8948,
+          "team_fe_residual_variance": 0.428402,
+          "variance": 0.429445
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 105.2414,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.0957,
+          "10": 0.2145,
+          "11": -0.9851,
+          "12": -0.6239,
+          "2": 0.2746,
+          "3": 1.0134,
+          "4": 0.5002
+        },
+        "w25": {
+          "1": -0.2895,
+          "10": 0.3854,
+          "11": -0.9263,
+          "12": -0.8353,
+          "2": 0.1444,
+          "3": 1.0895,
+          "4": 0.3951
+        },
+        "w50": {
+          "1": -0.4832,
+          "10": 0.5564,
+          "11": -0.8676,
+          "12": -1.0466,
+          "2": 0.0143,
+          "3": 1.1655,
+          "4": 0.2901
+        }
+      },
+      "possessions": 203037,
+      "scope": "regular",
+      "season": "2016-17",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 105.2414,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.4229,
+          "split_half_offense_corr": 0.6187,
+          "team_fe_residual_variance": 1.337021,
+          "variance": 1.338644
+        },
+        "w0": {
+          "adjusted_points_per_100": 105.2134,
+          "drift_flag": false,
+          "drift_per_100": -0.028,
+          "residual_variance_ratio_to_raw": 0.600205,
+          "split_half_defense_corr": 0.394,
+          "split_half_offense_corr": 0.7979,
+          "team_fe_residual_variance": 0.802486,
+          "variance": 0.803811
+        },
+        "w25": {
+          "adjusted_points_per_100": 105.1447,
+          "drift_flag": false,
+          "drift_per_100": -0.0967,
+          "residual_variance_ratio_to_raw": 0.431729,
+          "split_half_defense_corr": 0.3998,
+          "split_half_offense_corr": 0.8394,
+          "team_fe_residual_variance": 0.57723,
+          "variance": 0.578362
+        },
+        "w50": {
+          "adjusted_points_per_100": 105.076,
+          "drift_flag": false,
+          "drift_per_100": -0.1654,
+          "residual_variance_ratio_to_raw": 0.319733,
+          "split_half_defense_corr": 0.3906,
+          "split_half_offense_corr": 0.8733,
+          "team_fe_residual_variance": 0.42749,
+          "variance": 0.428469
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 107.2316,
+      "possessions": 223686,
+      "scope": "all",
+      "season": "2018-19",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 107.2316,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.63,
+          "split_half_offense_corr": 0.6858,
+          "team_fe_residual_variance": 1.380875,
+          "variance": 1.3826
+        },
+        "w0": {
+          "adjusted_points_per_100": 107.3193,
+          "drift_flag": false,
+          "drift_per_100": 0.0877,
+          "residual_variance_ratio_to_raw": 0.55666,
+          "split_half_defense_corr": 0.6769,
+          "split_half_offense_corr": 0.817,
+          "team_fe_residual_variance": 0.768678,
+          "variance": 0.770058
+        },
+        "w25": {
+          "adjusted_points_per_100": 107.3643,
+          "drift_flag": false,
+          "drift_per_100": 0.1327,
+          "residual_variance_ratio_to_raw": 0.405667,
+          "split_half_defense_corr": 0.6353,
+          "split_half_offense_corr": 0.854,
+          "team_fe_residual_variance": 0.560176,
+          "variance": 0.561313
+        },
+        "w50": {
+          "adjusted_points_per_100": 107.4094,
+          "drift_flag": false,
+          "drift_per_100": 0.1778,
+          "residual_variance_ratio_to_raw": 0.306379,
+          "split_half_defense_corr": 0.568,
+          "split_half_offense_corr": 0.8694,
+          "team_fe_residual_variance": 0.423071,
+          "variance": 0.424025
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 107.2989,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.1809,
+          "10": -0.1993,
+          "11": 0.4011,
+          "12": -0.0488,
+          "2": -0.0249,
+          "3": 0.0569,
+          "4": -0.5804
+        },
+        "w25": {
+          "1": -0.2016,
+          "10": -0.3546,
+          "11": 0.338,
+          "12": 0.117,
+          "2": -0.1052,
+          "3": 0.2185,
+          "4": -0.925
+        },
+        "w50": {
+          "1": -0.2223,
+          "10": -0.5099,
+          "11": 0.275,
+          "12": 0.2829,
+          "2": -0.1855,
+          "3": 0.3801,
+          "4": -1.2697
+        }
+      },
+      "possessions": 210210,
+      "scope": "regular",
+      "season": "2018-19",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 107.2989,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.611,
+          "split_half_offense_corr": 0.6948,
+          "team_fe_residual_variance": 1.380098,
+          "variance": 1.381814
+        },
+        "w0": {
+          "adjusted_points_per_100": 107.278,
+          "drift_flag": false,
+          "drift_per_100": -0.0209,
+          "residual_variance_ratio_to_raw": 0.557622,
+          "split_half_defense_corr": 0.6475,
+          "split_half_offense_corr": 0.825,
+          "team_fe_residual_variance": 0.769574,
+          "variance": 0.770933
+        },
+        "w25": {
+          "adjusted_points_per_100": 107.2761,
+          "drift_flag": false,
+          "drift_per_100": -0.0228,
+          "residual_variance_ratio_to_raw": 0.406075,
+          "split_half_defense_corr": 0.5982,
+          "split_half_offense_corr": 0.857,
+          "team_fe_residual_variance": 0.560423,
+          "variance": 0.561533
+        },
+        "w50": {
+          "adjusted_points_per_100": 107.2743,
+          "drift_flag": false,
+          "drift_per_100": -0.0246,
+          "residual_variance_ratio_to_raw": 0.30633,
+          "split_half_defense_corr": 0.5199,
+          "split_half_offense_corr": 0.8692,
+          "team_fe_residual_variance": 0.422765,
+          "variance": 0.423683
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 107.3495,
+      "possessions": 195128,
+      "scope": "all",
+      "season": "2019-20",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 107.3495,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6078,
+          "split_half_offense_corr": 0.5914,
+          "team_fe_residual_variance": 1.404838,
+          "variance": 1.406477
+        },
+        "w0": {
+          "adjusted_points_per_100": 107.2616,
+          "drift_flag": false,
+          "drift_per_100": -0.0879,
+          "residual_variance_ratio_to_raw": 0.534094,
+          "split_half_defense_corr": 0.732,
+          "split_half_offense_corr": 0.5491,
+          "team_fe_residual_variance": 0.750316,
+          "variance": 0.751266
+        },
+        "w25": {
+          "adjusted_points_per_100": 107.135,
+          "drift_flag": true,
+          "drift_per_100": -0.2145,
+          "residual_variance_ratio_to_raw": 0.393118,
+          "split_half_defense_corr": 0.718,
+          "split_half_offense_corr": 0.6473,
+          "team_fe_residual_variance": 0.552267,
+          "variance": 0.552999
+        },
+        "w50": {
+          "adjusted_points_per_100": 107.0084,
+          "drift_flag": true,
+          "drift_per_100": -0.3412,
+          "residual_variance_ratio_to_raw": 0.299887,
+          "split_half_defense_corr": 0.6965,
+          "split_half_offense_corr": 0.7326,
+          "team_fe_residual_variance": 0.421292,
+          "variance": 0.421881
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 107.3466,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": 0.3351,
+          "10": 0.1795,
+          "11": -0.8714,
+          "12": 0.5383,
+          "2": -0.7095,
+          "3": 0.0025,
+          "7": 1.5913,
+          "8": -0.311
+        },
+        "w25": {
+          "1": -0.0223,
+          "10": -0.0532,
+          "11": -0.8835,
+          "12": 0.5177,
+          "2": -0.8753,
+          "3": -0.3093,
+          "7": 0.8764,
+          "8": -0.3263
+        },
+        "w50": {
+          "1": -0.3797,
+          "10": -0.286,
+          "11": -0.8957,
+          "12": 0.4971,
+          "2": -1.0412,
+          "3": -0.6211,
+          "7": 0.1615,
+          "8": -0.3417
+        }
+      },
+      "possessions": 181335,
+      "scope": "regular",
+      "season": "2019-20",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 107.3466,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6211,
+          "split_half_offense_corr": 0.5473,
+          "team_fe_residual_variance": 1.401644,
+          "variance": 1.40331
+        },
+        "w0": {
+          "adjusted_points_per_100": 107.2395,
+          "drift_flag": false,
+          "drift_per_100": -0.1071,
+          "residual_variance_ratio_to_raw": 0.536901,
+          "split_half_defense_corr": 0.7418,
+          "split_half_offense_corr": 0.5513,
+          "team_fe_residual_variance": 0.752544,
+          "variance": 0.753507
+        },
+        "w25": {
+          "adjusted_points_per_100": 107.0873,
+          "drift_flag": true,
+          "drift_per_100": -0.2594,
+          "residual_variance_ratio_to_raw": 0.394873,
+          "split_half_defense_corr": 0.7252,
+          "split_half_offense_corr": 0.6498,
+          "team_fe_residual_variance": 0.553471,
+          "variance": 0.554203
+        },
+        "w50": {
+          "adjusted_points_per_100": 106.935,
+          "drift_flag": true,
+          "drift_per_100": -0.4116,
+          "residual_variance_ratio_to_raw": 0.300925,
+          "split_half_defense_corr": 0.6934,
+          "split_half_offense_corr": 0.7311,
+          "team_fe_residual_variance": 0.42179,
+          "variance": 0.422371
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 109.4289,
+      "possessions": 200256,
+      "scope": "all",
+      "season": "2020-21",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 109.4289,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.5466,
+          "split_half_offense_corr": 0.7341,
+          "team_fe_residual_variance": 1.416412,
+          "variance": 1.418333
+        },
+        "w0": {
+          "adjusted_points_per_100": 109.7352,
+          "drift_flag": true,
+          "drift_per_100": 0.3063,
+          "residual_variance_ratio_to_raw": 0.528124,
+          "split_half_defense_corr": 0.3783,
+          "split_half_offense_corr": 0.8433,
+          "team_fe_residual_variance": 0.748041,
+          "variance": 0.749297
+        },
+        "w25": {
+          "adjusted_points_per_100": 109.7319,
+          "drift_flag": true,
+          "drift_per_100": 0.303,
+          "residual_variance_ratio_to_raw": 0.38953,
+          "split_half_defense_corr": 0.3908,
+          "split_half_offense_corr": 0.8789,
+          "team_fe_residual_variance": 0.551735,
+          "variance": 0.552869
+        },
+        "w50": {
+          "adjusted_points_per_100": 109.7287,
+          "drift_flag": true,
+          "drift_per_100": 0.2997,
+          "residual_variance_ratio_to_raw": 0.298375,
+          "split_half_defense_corr": 0.4102,
+          "split_half_offense_corr": 0.9014,
+          "team_fe_residual_variance": 0.422621,
+          "variance": 0.423669
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 109.3073,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.2334,
+          "12": -0.4835,
+          "2": 0.0874,
+          "3": 0.5383,
+          "4": 0.3865,
+          "5": 0.6368
+        },
+        "w25": {
+          "1": -0.1685,
+          "12": -0.4526,
+          "2": -0.0332,
+          "3": 0.5482,
+          "4": 0.2876,
+          "5": 0.5912
+        },
+        "w50": {
+          "1": -0.1037,
+          "12": -0.4217,
+          "2": -0.1538,
+          "3": 0.5581,
+          "4": 0.1887,
+          "5": 0.5456
+        }
+      },
+      "possessions": 186134,
+      "scope": "regular",
+      "season": "2020-21",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 109.3073,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.5531,
+          "split_half_offense_corr": 0.7169,
+          "team_fe_residual_variance": 1.41596,
+          "variance": 1.417869
+        },
+        "w0": {
+          "adjusted_points_per_100": 109.5136,
+          "drift_flag": true,
+          "drift_per_100": 0.2063,
+          "residual_variance_ratio_to_raw": 0.527664,
+          "split_half_defense_corr": 0.3741,
+          "split_half_offense_corr": 0.7919,
+          "team_fe_residual_variance": 0.747151,
+          "variance": 0.748364
+        },
+        "w25": {
+          "adjusted_points_per_100": 109.479,
+          "drift_flag": false,
+          "drift_per_100": 0.1717,
+          "residual_variance_ratio_to_raw": 0.389173,
+          "split_half_defense_corr": 0.382,
+          "split_half_offense_corr": 0.8338,
+          "team_fe_residual_variance": 0.551053,
+          "variance": 0.552129
+        },
+        "w50": {
+          "adjusted_points_per_100": 109.4444,
+          "drift_flag": false,
+          "drift_per_100": 0.1371,
+          "residual_variance_ratio_to_raw": 0.29803,
+          "split_half_defense_corr": 0.3951,
+          "split_half_offense_corr": 0.8629,
+          "team_fe_residual_variance": 0.421999,
+          "variance": 0.422976
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 108.8064,
+      "possessions": 223043,
+      "scope": "all",
+      "season": "2021-22",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 108.8064,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.5039,
+          "split_half_offense_corr": 0.7556,
+          "team_fe_residual_variance": 1.415892,
+          "variance": 1.417593
+        },
+        "w0": {
+          "adjusted_points_per_100": 108.1854,
+          "drift_flag": true,
+          "drift_per_100": -0.621,
+          "residual_variance_ratio_to_raw": 0.525134,
+          "split_half_defense_corr": 0.5778,
+          "split_half_offense_corr": 0.8577,
+          "team_fe_residual_variance": 0.743533,
+          "variance": 0.744549
+        },
+        "w25": {
+          "adjusted_points_per_100": 108.0377,
+          "drift_flag": true,
+          "drift_per_100": -0.7687,
+          "residual_variance_ratio_to_raw": 0.387568,
+          "split_half_defense_corr": 0.4886,
+          "split_half_offense_corr": 0.8887,
+          "team_fe_residual_variance": 0.548754,
+          "variance": 0.54962
+        },
+        "w50": {
+          "adjusted_points_per_100": 107.89,
+          "drift_flag": true,
+          "drift_per_100": -0.9163,
+          "residual_variance_ratio_to_raw": 0.296923,
+          "split_half_defense_corr": 0.3631,
+          "split_half_offense_corr": 0.9068,
+          "team_fe_residual_variance": 0.420411,
+          "variance": 0.421176
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 108.8525,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": 0.03,
+          "10": 1.4256,
+          "11": -0.2699,
+          "12": -1.1269,
+          "2": -0.8516,
+          "3": -1.5077,
+          "4": -2.3961
+        },
+        "w25": {
+          "1": -0.1956,
+          "10": 1.402,
+          "11": -0.4364,
+          "12": -1.2089,
+          "2": -1.1462,
+          "3": -1.7983,
+          "4": -2.6163
+        },
+        "w50": {
+          "1": -0.4212,
+          "10": 1.3783,
+          "11": -0.6028,
+          "12": -1.2909,
+          "2": -1.4409,
+          "3": -2.0888,
+          "4": -2.8365
+        }
+      },
+      "possessions": 208789,
+      "scope": "regular",
+      "season": "2021-22",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 108.8525,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.5644,
+          "split_half_offense_corr": 0.7661,
+          "team_fe_residual_variance": 1.414789,
+          "variance": 1.416592
+        },
+        "w0": {
+          "adjusted_points_per_100": 108.1707,
+          "drift_flag": true,
+          "drift_per_100": -0.6818,
+          "residual_variance_ratio_to_raw": 0.525197,
+          "split_half_defense_corr": 0.5785,
+          "split_half_offense_corr": 0.8505,
+          "team_fe_residual_variance": 0.743044,
+          "variance": 0.74407
+        },
+        "w25": {
+          "adjusted_points_per_100": 107.9745,
+          "drift_flag": true,
+          "drift_per_100": -0.878,
+          "residual_variance_ratio_to_raw": 0.387226,
+          "split_half_defense_corr": 0.4917,
+          "split_half_offense_corr": 0.8756,
+          "team_fe_residual_variance": 0.547844,
+          "variance": 0.548722
+        },
+        "w50": {
+          "adjusted_points_per_100": 107.7782,
+          "drift_flag": true,
+          "drift_per_100": -1.0742,
+          "residual_variance_ratio_to_raw": 0.296242,
+          "split_half_defense_corr": 0.3728,
+          "split_half_offense_corr": 0.8888,
+          "team_fe_residual_variance": 0.41912,
+          "variance": 0.419894
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 111.182,
+      "possessions": 224039,
+      "scope": "all",
+      "season": "2022-23",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 111.182,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6789,
+          "split_half_offense_corr": 0.5082,
+          "team_fe_residual_variance": 1.4069,
+          "variance": 1.408044
+        },
+        "w0": {
+          "adjusted_points_per_100": 111.2003,
+          "drift_flag": false,
+          "drift_per_100": 0.0183,
+          "residual_variance_ratio_to_raw": 0.542774,
+          "split_half_defense_corr": 0.741,
+          "split_half_offense_corr": 0.5988,
+          "team_fe_residual_variance": 0.763629,
+          "variance": 0.764379
+        },
+        "w25": {
+          "adjusted_points_per_100": 111.1803,
+          "drift_flag": false,
+          "drift_per_100": -0.0017,
+          "residual_variance_ratio_to_raw": 0.404901,
+          "split_half_defense_corr": 0.7174,
+          "split_half_offense_corr": 0.6695,
+          "team_fe_residual_variance": 0.569655,
+          "variance": 0.570283
+        },
+        "w50": {
+          "adjusted_points_per_100": 111.1603,
+          "drift_flag": false,
+          "drift_per_100": -0.0216,
+          "residual_variance_ratio_to_raw": 0.314766,
+          "split_half_defense_corr": 0.6788,
+          "split_half_offense_corr": 0.713,
+          "team_fe_residual_variance": 0.442844,
+          "variance": 0.443399
+        }
+      }
+    },
+    {
+      "actual_points_per_100": 111.265,
+      "monthly_drift_per_100": {
+        "w0": {
+          "1": -0.6176,
+          "10": -0.4332,
+          "11": 0.0591,
+          "12": -0.5665,
+          "2": 0.5941,
+          "3": -0.1658,
+          "4": 0.9259
+        },
+        "w25": {
+          "1": -0.577,
+          "10": -0.5553,
+          "11": -0.193,
+          "12": -0.6439,
+          "2": 0.6462,
+          "3": -0.23,
+          "4": 0.8653
+        },
+        "w50": {
+          "1": -0.5364,
+          "10": -0.6773,
+          "11": -0.4452,
+          "12": -0.7212,
+          "2": 0.6984,
+          "3": -0.2941,
+          "4": 0.8048
+        }
+      },
+      "possessions": 209942,
+      "scope": "regular",
+      "season": "2022-23",
+      "targets": {
+        "raw": {
+          "adjusted_points_per_100": 111.265,
+          "drift_flag": false,
+          "drift_per_100": 0.0,
+          "residual_variance_ratio_to_raw": 1.0,
+          "split_half_defense_corr": 0.6846,
+          "split_half_offense_corr": 0.5704,
+          "team_fe_residual_variance": 1.407235,
+          "variance": 1.408436
+        },
+        "w0": {
+          "adjusted_points_per_100": 111.1286,
+          "drift_flag": false,
+          "drift_per_100": -0.1365,
+          "residual_variance_ratio_to_raw": 0.542439,
+          "split_half_defense_corr": 0.7579,
+          "split_half_offense_corr": 0.595,
+          "team_fe_residual_variance": 0.763339,
+          "variance": 0.764137
+        },
+        "w25": {
+          "adjusted_points_per_100": 111.0573,
+          "drift_flag": true,
+          "drift_per_100": -0.2077,
+          "residual_variance_ratio_to_raw": 0.404575,
+          "split_half_defense_corr": 0.7494,
+          "split_half_offense_corr": 0.6597,
+          "team_fe_residual_variance": 0.569332,
+          "variance": 0.569989
+        },
+        "w50": {
+          "adjusted_points_per_100": 110.986,
+          "drift_flag": true,
+          "drift_per_100": -0.279,
+          "residual_variance_ratio_to_raw": 0.31427,
+          "split_half_defense_corr": 0.7245,
+          "split_half_offense_corr": 0.6984,
+          "team_fe_residual_variance": 0.442252,
+          "variance": 0.442818
+        }
+      }
+    }
+  ]
+}

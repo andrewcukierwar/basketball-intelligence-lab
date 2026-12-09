@@ -11,7 +11,7 @@ Replace v2's cumulative league recentering with a strictly as-of rule that does 
 
 ## Work completed
 
-- `possessions.py`: `RECENTER_MODES` (`cumulative` for v2, `trailing` as the default, `prior`), a 30-day `RECENTER_WINDOW_DAYS`, a `--recenter` flag and the mode recorded in the manifest. `falsify` now adds monthly drift by season and the mean |monthly drift|. The contract is `xpm-possessions-issue-427-v3`. The p̂ columns `p_prior` and `w_prior` are kept for audit.
+- `possessions.py`: `RECENTER_MODES` (`cumulative` for v2, `trailing` as the default, `prior`), a 30-day `RECENTER_WINDOW_DAYS`, a `--recenter` flag and the mode recorded in the manifest. `falsify` now adds monthly drift by season and the mean |monthly drift|. The contract is `xpm-possessions-issue-427-v3`. `p_prior` and `w_prior` are computed in the intermediate `rated` table; the output schema is unchanged.
 - Tests:
   - overshoot of the cumulative rule under a constant shift;
   - an early slump, where `trailing` beats `cumulative`, which beats no recentering;
@@ -34,6 +34,10 @@ Replace v2's cumulative league recentering with a strictly as-of rule that does 
 | ruff, ruff format, mypy src | Clean |
 | Builds | 4,038,031 rows each, 444 s, about 0.95 GB |
 | Freeze hashes | Only the historical `xpm-freeze-v1` hashes `possessions.py` |
+
+## Review
+
+An independent Opus review found no blockers, and its doc nits are fixed. Two non-blocking `falsify` nits are deferred to avoid changing the hash of the code the v3 builds bind: `.get("recenter")` for v1 manifests, and echoing the build's contract.
 
 ## Next actions
 
