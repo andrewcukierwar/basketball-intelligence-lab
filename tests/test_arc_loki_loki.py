@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
 
+import bil.models.arc_loki.loki as loki_mod
 from bil.models.arc_loki.action_ev import SUBSKILL_COUNT_COLUMNS, ZONES, ActionPricing
 from bil.models.arc_loki.loki import (
     AGE_KNOTS,
@@ -20,6 +22,7 @@ from bil.models.arc_loki.loki import (
     project_subskills_to_ebv_leaves,
     shrink_subskills_mvn,
 )
+from bil.models.rapm.multiseason import Rows
 
 
 def _sample_pricing() -> ActionPricing:
@@ -315,3 +318,91 @@ def test_oos_covariant_priors_exclude_target_season() -> None:
     res_b = _fit_subskill_priors_and_half_lives(aggs_b, prior_seasons)
     for arr_a, arr_b in zip(res_a, res_b, strict=True):
         np.testing.assert_array_equal(arr_a, arr_b)
+
+
+def test_materialize_loki_rejects_mid_build_code_or_head_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    d_pre = date(2020, 11, 10).toordinal()
+    off = np.array([[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]], dtype=np.int64)
+    dfn = np.array([[6, 7, 8, 9, 10], [1, 2, 3, 4, 5]], dtype=np.int64)
+    rows = Rows(
+        season=np.array([2020, 2020], dtype=np.int64),
+        playoff=np.array([False, False], dtype=np.bool_),
+        day=np.array([d_pre, d_pre], dtype=np.int64),
+        game=np.array([0, 1], dtype=np.int64),
+        game_ids=("G0", "G1"),
+        team_game=np.array([0, 1], dtype=np.int64),
+        possession_seq=np.array([1, 1], dtype=np.int64),
+        period=np.array([1, 1], dtype=np.int64),
+        y=np.array([100.0, 120.0], dtype=np.float64),
+        offense=off,
+        defense=dfn,
+        context=np.zeros((2, 1), dtype=np.float64),
+        no_livedata=np.array([False, False], dtype=np.bool_),
+    )
+    n_cols = len(SUBSKILL_COUNT_COLUMNS)
+    sub_table = SubskillDailyTable(
+        season=np.array([2020], dtype=np.int64),
+        day=np.array([d_pre], dtype=np.int64),
+        player_id=np.array([1], dtype=np.int64),
+        team_id=("T1",),
+        counts=np.zeros((1, n_cols), dtype=np.float64),
+    )
+    model = LokiSubskillModel(
+        half_lives=np.full(N_SUBSKILLS, 2.0, dtype=np.float64),
+        pop_mean=np.zeros(N_SUBSKILLS, dtype=np.float64),
+        within_var=np.ones(N_SUBSKILLS, dtype=np.float64),
+        sigma_cov=np.eye(N_SUBSKILLS, dtype=np.float64),
+        sigma_diag=np.eye(N_SUBSKILLS, dtype=np.float64),
+        lw_shrinkage=0.2,
+        aging_slopes=np.zeros((N_SUBSKILLS, len(AGE_KNOTS) - 1), dtype=np.float64),
+        ctx_mean=np.zeros(3, dtype=np.float64),
+        ctx_weights=np.zeros((N_SUBSKILLS, 3), dtype=np.float64),
+        league_opp_fga_100=90.0,
+        foul_ft_share=0.65,
+        cov_dev_mse=0.8,
+        diag_dev_mse=0.9,
+    )
+    pr = _sample_pricing()
+    models_by_cutoff = {2021: model, 2022: model, 2023: model}
+    pricings = {2020: pr, 2021: pr, 2022: pr}
+
+    monkeypatch.setattr(loki_mod, "ASOF_OUTPUT_SEASONS", ())
+    monkeypatch.setattr(loki_mod, "_write_asof_partition", lambda *_a, **_k: ("0" * 64, "0" * 64))
+
+    def _run(end_hashes: dict[str, str], end_head: str) -> None:
+        monkeypatch.setattr(loki_mod, "arc_loki_code_hashes", lambda: end_hashes)
+        monkeypatch.setattr(loki_mod, "git_head_sha", lambda: end_head)
+        loki_mod._materialize_loki(
+            all_rows=rows,
+            sub_table=sub_table,
+            birthdates={},
+            models_by_cutoff=models_by_cutoff,
+            pricings=pricings,
+            action_ev_dir=tmp_path,
+            arc_dir=tmp_path,
+            out_dir=tmp_path / "out",
+            h_lineup=1.5,
+            lam_o=2000.0,
+            lam_d=8000.0,
+            cold_o=-1.0,
+            cold_d=-0.5,
+            fit_meta={
+                "cov_beats_diag_pre2023": True,
+                "cov_dev_mse": 0.8,
+                "diag_dev_mse": 0.9,
+            },
+            artifacts={"loki_fit.json": "0" * 64},
+            t0=0.0,
+            start_code_hashes={"src/bil/models/arc_loki/loki.py": "a" * 64},
+            start_git_head="1" * 40,
+        )
+
+    # 1. Code hash changes mid-build -> RuntimeError
+    with pytest.raises(RuntimeError, match="changed during build"):
+        _run({"src/bil/models/arc_loki/loki.py": "b" * 64}, "1" * 40)
+
+    # 2. Git HEAD changes mid-build -> RuntimeError
+    with pytest.raises(RuntimeError, match="changed during build"):
+        _run({"src/bil/models/arc_loki/loki.py": "a" * 64}, "2" * 40)
