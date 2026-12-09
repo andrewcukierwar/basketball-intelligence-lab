@@ -1,12 +1,12 @@
 # BPM 2.0 chronological validation (#338)
 
-This is the preregistered validation of [spec §7](bpm-methodology.md#7-preregistered-evaluation-for-338), run on the M11 harness. The ratings are [bpm-rating-v3](bpm-rating.md). The freeze record is [bpm-freeze-v1.json](bpm-freeze-v1.json), merged at `ac28c26` (#409) before any 2023+ outcome was scored. The run used that commit's source tree and freeze hash `39c5aecc…e408`. The machine-readable results are in [bpm-validation-v1.json](bpm-validation-v1.json), built by `bil.models.bpm.report` from the private run outputs.
+This is the preregistered validation of [spec §7](bpm-methodology.md#7-preregistered-evaluation-for-338), run on the M11 harness. The ratings are [bpm-rating-v3](bpm-rating.md). The freeze record is [bpm-freeze-v1.json](bpm-freeze-v1.json), merged at `ac28c26` (#409) before any 2023+ outcome was scored. The run used that commit's source tree and freeze hash `39c5aecc…e408`. The machine-readable results are in [bpm-validation-v1.json](bpm-validation-v1.json), built by `bil.models.bpm.report` from the private run outputs. `bpm-rating-v4` was rescored under `bpm-freeze-v2`; see the [v2 rescore](#v2-rescore-on-bpm-rating-v4-414).
 
 **Evidence class.** Every result is **Experimental**:
 - Gold 2023–25 was previously inspected, and Silver 2025–26 is development-exposed (ADR-0051).
 - `bpm2` uses S8's published 2020 coefficients, fit on 1996–97 to 2015–16 RAPM. The `pts-fit` team-context baseline B was fit on 2003–04 to 2015–16 team logs. The pre-2023 development folds overlap those windows, and there is zero overlap with 2023–26. This run scored only Gold and Silver and the 2021–22 calibration games for the margin heads, so no pre-2023 fold is a headline result here.
 - Nothing was selected on any fold. `bpm2` has no fitted parameter, and every variant was fixed in the spec before scoring.
-- No published BPM, EPM or other output was used. Published BPM is an agreement diagnostic only, after the freeze (#339, pending).
+- No published BPM, EPM or other output was used. Published BPM is an agreement diagnostic only, used after the freeze ([#339 audit](#published-bpm-agreement-audit-339)).
 
 ## Design
 
@@ -219,18 +219,18 @@ Reading:
 | Gap | Effect | Status |
 | --- | --- | --- |
 | Unknown 1: the team-context baseline B and form of the points adjustment | `pts-fit` is the reference. `pts-season` and `pts-off` are both worse by about +1.75 in Gold ([+1.37, +2.13] and [+1.30, +2.18]). | Tested (Original ablations). Not tuned. |
-| Unknown 2: the OBPM AST coefficient at position 5 | One value is read as constant. Cannot be ablated without a number. | **Not testable.** #339's post-freeze audit may reveal it. |
+| Unknown 2: the OBPM AST coefficient at position 5 | One value is read as constant. Cannot be ablated without a number. | Not ablatable. #339 audit: no position-5 OBPM residual (mean −0.05 for position ≥ 3.5), so the constant reading is not contradicted (**Inferred**). |
 | Unknown 3: schedule adjustment of the team target | `T-raw` is slightly worse (+0.77 Gold). | Tested. |
 | Unknown 4: sign of the lead correction | `lead-off` is slightly better (−0.38 Gold, inconclusive Silver). | Tested. `bpm2` keeps the arithmetic. |
 | Unknowns 5, 6, 7, 8, 10: OBPM team constant and lead split, minutes versus possession weights, "% of team" scaling, listed-position mapping and role-constant shape, traded players | Not ablated in the spec. | **Not tested.** |
 | Unknown 9: small-sample rule in daily ratings | `carry-none` is worse, strongly early (+66.97 Gold days 0–14), but see its two cold values. | Tested with caveat. |
-| Unknown 11: restated published BPM history | No published BPM was used. | **Not testable** here. #339 pending (manual 15–25 player-season table only). |
+| Unknown 11: restated published BPM history | No published BPM was used. | Not tested here. The #339 table was checked on 2026-12-08 and reflects B-Ref's current values. |
 | The pre-2023 development folds | Overlap S8's coefficient window and B's window. Not scored in this run. | Labeled. No headline result uses them. |
 | Native level borrowed from LEBRON `recent:30`, no context term | Native BPM and LEBRON are comparable. DARKO and EI native heads are not. | By design (§7). |
 | Shared-view cold prior of 0 | Possible small bias in rookie-heavy games | Known deviation. |
 | Raw BPM has an intercept-free level near +9 | Drives the `T-off` result. | Inferred. Not scored with a re-centered `T-off`. |
 | Possession versus game-metric split in the shared views | `bpm2` loses on possessions and wins on margin and log loss | Measured (#403 addendum below): `bias²` from unweighted snapshot centering adds `28.59` (Gold reg), `14.14` (Silver reg), and `106.31` / `101.69` (Gold/Silver PO), explaining the `team_daily`/`hca` reversal and the `pos3` ranking inversion. Remaining `var_mse` gap to EI/DARKO (~6.5–8.8 Gold) is plausibly over-dispersion (`b = 0.722`, **Inferred**). Tracked in #403. |
-| Offensive-only `lbar`, omitted final regular-season day cutoff, and truncated S8 fetch | Biases league-mean `lbar` by −0.50 to −0.64; drops last regular-season game day from playoffs/next-season RAPM/stability; omits 120% team-rating multiplier and leaves `B` unresolved (2016–17 LeBron `+0.51` vs S8) | Tracked in #414 for a post-#339 `bpm-rating-v4` / `bpm-freeze-v2`; `v1` frozen code left untouched. |
+| Offensive-only `lbar`, omitted final regular-season day cutoff, and truncated S8 fetch | Biases league-mean `lbar` by −0.50 to −0.64; drops last regular-season game day from playoffs/next-season RAPM/stability; omits 120% team-rating multiplier and leaves `B` unresolved (2016–17 LeBron `+0.51` vs S8) | #414: `bpm-rating-v4` fixes `lbar` and the final-day cutoff. The full S8 text has no 120% multiplier in BPM 2.0, and B remains a registered unknown (see `bpm-methodology.md` §1). Rescored under `bpm-freeze-v2` ([v2 rescore](#v2-rescore-on-bpm-rating-v4-414)), with no verdict changed. The v1 code is reproducible at its freeze commit. |
 | Arm-versus-`lebron` native pairs | Only `bpm2` was paired with `lebron`. `t_pad` and others have lower point MSE in days 0–14. | **Not run.** No intervals. |
 | Game and possession cohorts differ in size | Game metrics use 2,455 (Gold) and 1,225 (Silver) games, possessions 2,423 and 1,221 | Harness definition. Not reconciled here. |
 | `context_free` possession and `actual_established` game views | Computed by the harness | **Not reported** here (in `benchmark.json`, partly in the JSON). |
@@ -241,7 +241,7 @@ Reading:
 | Intervals on stability and next-season RAPM | Not produced by the harness. | **Missing.** Point estimates only. |
 | Week-clustered intervals on possession MSE | The harness gives week intervals for game metrics only. | **Missing.** Game-clustered only. |
 | Per-arm paired possession pairs against `lebron` in the shared views | Not in the harness. | **Missing.** |
-| Published BPM agreement | #339 pending. | Not run, by registration. |
+| Published BPM agreement | Clean full-season BPM MAE 0.37, corr 0.995 ([#339 audit](#published-bpm-agreement-audit-339)) | Run on v4 after the freeze. The 0.3 falsification fired. Its usage-shaped component sits in the adjusted-points term, probably Unknown 1. With B-Ref box possessions (#433), raw MAE worsens to 0.45, but the usage term explains R² 0.84 and the residual falls to MAE 0.17 (15% of rows > 0.3). No formula defect was found and nothing was tuned. |
 
 ## Post-review addendum: #403 unweighted snapshot centering decomposition
 
@@ -275,16 +275,132 @@ Decomposing `context_matched` MSE into `MSE = bias² + var_mse` (`bias = mean(pr
 | Silver 2025–26 | `hca` | 14,321.57 | −1.844 | 3.40 | 14,318.17 | 14,101.51 | +2.127 | 4.52 | 14,096.99 |
 
 Takeaways (diagnostic only; does not alter any registered verdict above):
-- **Falsification context:** on `var_mse`, `bpm_bpm2` beats `hca` by `−25.99` (Gold regular), `−22.85` (Gold playoffs), `−25.64` (Silver regular), and `−6.16` (Silver playoffs); beats `team_daily`'s total `cm_mse` in both regular-season and playoff cohorts; beats `pipm_classic` in Gold regular (`14,264.52` vs `14,265.50`); and edges `darko_dpm` in Gold playoffs (`14,144.04` vs `14,144.42`).
+- **Falsification context:** on `var_mse`, `bpm_bpm2` beats `hca` by `−25.99` (Gold regular), `−22.85` (Gold playoffs), `−25.64` (Silver regular) and `−6.16` (Silver playoffs). It also beats `pipm_classic` in Gold regular (`14,264.52` vs `14,265.50`) and edges `darko_dpm` in Gold playoffs (`14,144.04` vs `14,144.42`). `team_daily` is not decomposed here, so no like-for-like `var_mse` comparison against it is available. *(Corrected at #414: the original wording compared `bpm_bpm2`'s de-biased `var_mse` with `team_daily`'s total MSE.)*
 - **Ranking inversion explained:** `12.02` of `bpm_pos3`'s `12.82` Gold shared-view lead over `bpm_bpm2` (`7.02` of `8.96` in Silver) is `bias²` rather than variance (`var_mse` differs by `0.80` in Gold and `1.94` in Silver).
 - **Remaining gap:** after removing `bias²`, `bpm_bpm2` still trails `ei_daily`, `lebron`, and `darko_dpm` on `var_mse` by `5.6`–`8.8` (Gold regular) and `7.6`–`9.4` (Silver regular), consistent with BPM's pure box-score floor and unit-slope over-dispersion (`b = 0.722`). Resolution of the centering protocol is tracked in #403 before #348; BPM implementation fixes are tracked in #414.
+
+## Published BPM agreement audit (#339)
+
+This section compares BIL's descriptive `bpm2` (season clock) with published values from [Basketball-Reference.com](https://www.basketball-reference.com/) (Sports Reference LLC), as required by #339.
+- **Ratings:** `bpm-rating-v4` (contract `bpm-rating-issue-414-v4`, commit `da8242d`).
+- **Audit table:** supplied and checked by the maintainer on 2026-12-08. It has 210 rows covering 17 players and 23 seasons, 2003–04 to 2025–26:
+  - 174 single-team seasons;
+  - 12 multi-team totals;
+  - 24 multi-team stints.
+- **Where things are kept:** the table stays private under `data/raw/external/`. The repo holds only the aggregates in [bpm-manual-audit-v1.json](bpm-manual-audit-v1.json), from `scripts/bpm_manual_audit.py`.
+- **Policy:**
+  - No agent fetched Basketball-Reference.
+  - The published values are an agreement diagnostic only. No parameter, arm or constant was fitted, chosen or changed against them, and `bpm-freeze-v2` must not use them (spec §6).
+
+**Evidence class:** the agreement numbers are Experimental, and the attributions are Inferred.
+
+### Agreement
+
+Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean" means a single-team season with at least 1,000 minutes and minutes within 1% + 5; 164 rows qualify. Differences are BIL − B-Ref, in points per 100 (VORP in its own units).
+
+| Stratum | n | BPM MAE / max / corr | OBPM MAE / max / corr | DBPM MAE / max / corr | VORP MAE / max / corr |
+| --- | --- | --- | --- | --- | --- |
+| Clean full-season | 164 | 0.37 / 1.26 / 0.995 | 0.25 / 0.92 / 0.998 | 0.15 / 0.72 / 0.988 | 0.21 / 0.78 / 0.997 |
+| Single team, under 1,000 minutes | 10 | 0.37 / 1.13 / 0.970 | 0.20 / 0.39 / 0.994 | 0.18 / 0.99 / 0.947 | 0.05 / 0.16 / 0.987 |
+| Multi-team totals | 12 | 0.41 / 0.98 / 0.989 | 0.20 / 0.66 / 0.998 | 0.26 / 0.51 / 0.922 | 0.18 / 0.42 / 0.990 |
+| Multi-team stints | 24 | 0.56 / 2.19 / 0.982 | 0.28 / 1.37 / 0.994 | 0.31 / 0.82 / 0.927 | 0.09 / 0.33 / 0.990 |
+| All rows | 210 | 0.40 / 2.19 / 0.994 | 0.24 / 1.37 / 0.997 | 0.18 / 0.99 / 0.982 | 0.19 / 0.78 / 0.997 |
+
+**Falsification fired.** In the clean stratum, 51% of BPM differences exceed 0.3, so #339 requires a diagnosis. The mean clean difference is small (+0.09 BPM), but its spread follows usage: high-volume scorers come out higher in BIL and low-usage players lower.
+
+### Attribution
+
+**1. Most of the gap is a usage-shaped difference in the adjusted-points term (Inferred: probably baseline B, Unknown 1).**
+- **The term.** The adjusted-points shift is TSA100·(B − team PPTSA) (spec §3.5). It enters raw BPM with coefficient 0.860 and raw OBPM with 0.605. After the team adjustment, a change in that term moves player i by k·x, where x is the player's TSA per 100 minus the team's TSA per 100 player-possessions.
+- **The test.** If the gap enters through this term, the BPM and OBPM slopes on x must stand in the ratio 0.860 : 0.605. The DBPM slope (0.0126) adds no independent evidence: BIL's DBPM is BPM − OBPM, so it follows by algebra.
+
+| | corr(diff, x) | slope k | k / adj_pts coefficient (implied ΔB, BIL − B-Ref) | uncentered R² | MAE before → after removing k·x | share > 0.3 after |
+| --- | --- | --- | --- | --- | --- | --- |
+| BPM | 0.83 | 0.0424 | 0.0493 | 0.61 | 0.37 → 0.24 | 29% |
+| OBPM | 0.82 | 0.0298 | 0.0492 | 0.67 | 0.25 → 0.14 | 7% |
+
+- **Result.** The two implied shifts agree to within 0.0001, so the usage-shaped gap enters through the adjusted-points term.
+- **Why B is the likely cause.** B is the registered unknown in that term, and the S8 worked example points the same way: S8 adjusts LeBron's 2016–17 points by −4.5 per 100, while BIL's shift is −2.42.
+- **What the test cannot separate.** Any other difference in that term that scales with relative TSA100 would pass it too. Examples are a league-relative baseline or a different team-PPTSA definition. This audit did not separate those.
+- **Not adopted.** The implied ΔB of about 0.05 points per adjusted shot attempt is not adopted. Adopting it would calibrate B against published BPM, which spec §6 forbids. Any change to B needs a registered rationale that does not use these numbers, and `bpm-freeze-v2` must not use it.
+
+**2. The residual is unexplained.**
+- **Size.** After removing k·x, the clean BPM residual has MAE 0.24 and mean −0.11, and 29% of rows still exceed 0.3.
+- **Ad hoc checks, not in the JSON:** the residual leans negative for high-steal players and shows no position-band pattern.
+- **Candidate causes (Inferred, untested):**
+  - S8's game-level summation: B-Ref's BPM since 1985 is "summed-up game level values". That is out of scope in spec §1, and BIL computes season-level values.
+  - The team target T (Unknown 3).
+  - The possession estimator (NBA `poss` vs B-Ref's box estimate, spec §3.1).
+- **Possession reconciliation** was run afterwards, in #433. See [Possession reconciliation](#possession-reconciliation-433).
+- **Rounding** to 0.1 adds only about 0.025 to MAE.
+- **Multi-team stints** show the largest BPM gaps: MAE 0.56. Short stints magnify differences in team context and in stint attribution (Unknown 10).
+
+**3. No formula defect was found.** The usage-shaped component sits in a registered-unknown term. Nothing here points to an arithmetic error, a sign error or a wrong coefficient. The OBPM AST coefficient at position 5 (Unknown 2) has a weak check: the mean OBPM residual for position ≥ 3.5 is −0.05, which does not contradict the constant reading.
+
+**Limits:**
+- The sample is 17 players' careers, so rows are clustered and correlations and R² overstate the effective sample size.
+- After possession reconciliation (#433), a smaller residual remains.
+- #339 closes on the agreement report and on the attribution of the main component.
+
+### Possession reconciliation (#433)
+
+**The rebuild.** #339's falsification applies "after reconciling possession-count definitions". `scripts/bpm_possession_variant.py` rebuilds descriptive `bpm2` with the frozen v4 SQL and changes only the possessions.
+- **Team possessions:** Basketball-Reference's box estimate per game, averaged over both teams (Documented, B-Ref glossary): 0.5·Σ(FGA + 0.4·FTA − 1.07·ORB/(ORB + Opp DRB)·(FGA − FG) + TOV).
+- **Player possessions:** Poss × MP / (team MP/5).
+- **Unchanged:** B, L̄ and every constant.
+- **Storage:** the build is a private scratch build (`bpm-poss-variant-v1`, at `dd60871`), and its aggregates are in [bpm-possession-variant-audit-v1.json](bpm-possession-variant-audit-v1.json).
+- **Policy:** this is a diagnostic only. The published values select nothing, and v4 and `bpm-freeze-v2` are untouched.
+- **Consistent regressor:** the audit's regressor x now uses the audited build's own possessions. Rerunning it on v4 reproduces the v4 JSON byte for byte.
+
+| Clean full-season (n = 164) | NBA possessions (v4) | Box-estimate possessions |
+| --- | --- | --- |
+| BPM MAE / max / corr | 0.37 / 1.26 / 0.995 | 0.45 / 1.33 / 0.995 |
+| BPM mean diff (BIL − B-Ref) | +0.09 | +0.19 |
+| Share of BPM diffs > 0.3 | 51% | 62% |
+| corr(diff, x), BPM / OBPM | 0.83 / 0.82 | 0.92 / 0.94 |
+| Implied ΔB, BPM / OBPM | 0.049 / 0.049 | 0.066 / 0.066 |
+| Uncentered R² of k·x, BPM / OBPM | 0.61 / 0.67 | 0.84 / 0.90 |
+| BPM residual after k·x: MAE / share > 0.3 | 0.24 / 29% | 0.17 / 15% |
+| OBPM residual after k·x: MAE / share > 0.3 | 0.14 / 7% | 0.09 / 2% |
+
+**Reading (Inferred).**
+- **Raw agreement gets worse.** In 2016–17, box-estimated team possessions are 0.6% fewer than NBA possessions, and player possessions are 1.6% fewer. The extra 1.1% comes from the NBA player `poss` column itself: in v4 it sums to about 1.06% more than 5 × team possessions in every season checked, a small discovery about the inputs. The variant forces exactly 5×. Player per-100 rates therefore rise about 1.7%, which widens the usage-shaped gap.
+- **The structure gets cleaner.** Once possessions match B-Ref's definition, the centered correlation of the differences with x rises from 0.83 to 0.92 (BPM) and from 0.82 to 0.94 (OBPM). The single adjusted-points term explains 84% and 90% of them (uncentered R², which also absorbs the +0.19 mean offset). BPM and OBPM imply the same ΔB, 0.066. The S8 LeBron cell implies 0.073, so the two are now closer.
+- **Conclusion.** After possession reconciliation, the falsification still fires on raw differences. The pattern is consistent with a different value of the unpublished baseline B (Unknown 1), and no formula defect was found. This rests on one through-origin regressor and 17 clustered careers. The implied ΔB is **not adopted**; adopting it would be calibration against published BPM (spec §6).
+- **What remains.** The residual is MAE 0.17, with 15% of rows above 0.3 and a mean of −0.08. Game-level summation and the team target T (Unknown 3) remain untested candidates.
+- **Not run:** a game-level-summed variant (S8 Coverage). It is out of scope in spec §1 and would need a spec amendment first.
+
+## v2 rescore on `bpm-rating-v4` (#414)
+
+`bpm-rating-v4` fixes the one-sided L̄ and the missing post-season cutoff (#414). It was rescored under [bpm-freeze-v2.json](bpm-freeze-v2.json), committed at `eef948c` before scoring. The results are in [bpm-validation-v2.json](bpm-validation-v2.json). The harness includes the #403 decomposition and the secondary `context_calibrated` view (ADR-0058). `context_matched` stays primary.
+
+**Disclosure.** Every 2023–26 outcome scored here had already been seen under v1. The v4 changes came from structural review, not from outcomes. Nothing in the v4 build was changed after #339's published-BPM audit or #403's decomposition, so `bpm2` still has no fitted or tuned value. v2 is a robustness check of v1 on the corrected ratings, not fresh evidence (Experimental).
+
+**Erratum in the freeze record.** The `spec_amendment` field of `bpm-freeze-v2.json` repeats v1-era wording: "No outcome … was scored then or before this freeze". That is not true of v2. The record's `rescore_disclosure` field governs. The generator text lives inside the frozen closure, so it will be reworded at the next freeze.
+
+**Result: every v1 conclusion stands.**
+- Across both cohorts and all periods, no ablation or head-to-head verdict changed. The largest change in a paired delta is 0.019.
+- Native `bpm2` possession MSE moved by at most 0.02: Gold all-period 14,296.61 → 14,296.62.
+- Shared `context_matched` MSEs agree with v1 to within 0.01; the largest gap is 0.007, for `carry_none`. Centering removes v4's league-level L̄ shift.
+- Raw-BPM drift is identical to v1 (range 2.37), because the L̄ fix acts after raw BPM.
+- Gold `bpm2` − `lebron`: +3.81 [+0.72, +6.76], still worse.
+
+**Decomposition (#403; mean error = y − prediction):**
+- **Gold regular season.** `bpm2` has a larger centering offset than every non-BPM comparator: mean error −5.35 under `context_matched`, against −3.43 for DARKO and +1.77 for `hca`. Some BPM ablations are larger still: `t_off` −7.26, `carry_none` −5.72, `pts_*` −5.57.
+- **`context_calibrated` (secondary).** Gold `bpm2` MSE falls from 14,293.11 to 14,267.61, mean error +1.76. It still trails every non-BPM rating comparator: DARKO 14,256.41, OpenRAPM 14,260.40, LEBRON 14,261.68, EI 14,262.74 and `pipm_classic` 14,266.91. It is ahead of `team_daily` (14,277.64) and `hca`.
+- **Caveat on that view.** ADR-0058 records that this view leaves arm-specific leftover bias and can reorder arms. Treat calibrated rankings as indicative only.
+- **Gold playoffs.** The calibrated `bpm2` mean error is −3.21. Starter-heavy lineups keep part of the bias.
 
 ## Reproduce
 
 ```sh
+uv run python scripts/bpm_manual_audit.py data/raw/external/bpm/manual-audit-sample.csv \
+  data/processed/bpm-rating-v4 docs/research/bpm-manual-audit-v1.json   # #339, private table
+uv run python scripts/bpm_possession_variant.py data data/processed/bpm-poss-variant-v1 \
+  --seasons $(seq 2003 2025)   # #433 scratch build, then audit it as above
 uv run python -m bil.models.bpm.validation score --output <dir>/native   # checks the freeze first
 uv run python -m bil.models.bpm.validation shared --exports <dir>/native --output <dir>/shared
-uv run python -m bil.models.bpm.report --run <dir> --output docs/research/bpm-validation-v1.json
+uv run python -m bil.models.bpm.report --run <dir> --output docs/research/bpm-validation-v2.json
 ```
 
-The defaults read `data/processed/bpm-rating-v3` and the M11 rating cache named in the freeze record. The `data/processed/bpm-validation-v1` build is private. `bil.models.bpm.report` is outside the frozen code closure, and `bil.models.bpm.validation` does not import it.
+**At HEAD** the defaults read `data/processed/bpm-rating-v4` and `bpm-freeze-v2.json`, and the commands above reproduce the v2 rescore into `data/processed/bpm-validation-v2`. Report it with `--output docs/research/bpm-validation-v2.json`. The v1 results need a clean-tree replay at the v1 freeze commit `ac28c26`, which reads `bpm-rating-v3`. Both validation builds are private. `bil.models.bpm.report` is outside the frozen code closure, and `bil.models.bpm.validation` does not import it.

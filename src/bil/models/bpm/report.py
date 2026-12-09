@@ -1,7 +1,7 @@
 """Summarize a frozen #338 BPM 2.0 validation run into a committed machine-readable record.
 
 Reads `native/native.json`, `shared/benchmark.json` and `shared/manifest.json` written by
-`bil.models.bpm.validation` (`score` then `shared`) and the drift record in `bpm-rating-v3.json`.
+`bil.models.bpm.validation` (`score` then `shared`) and the drift record in `bpm-rating-v4.json`.
 It adds no scoring of its own and keeps aggregates only. This module is not part of the frozen
 code closure: `bil.models.bpm.validation` must never import it.
 """
@@ -16,7 +16,7 @@ from typing import Any
 from bil.data.pilot_sources import sha256_file
 from bil.models.bpm.validation import ARMS, FREEZE, STRUCTURAL, model_id
 
-RATING_RECORD = FREEZE.parent / "bpm-rating-v3.json"
+RATING_RECORD = FREEZE.parent / "bpm-rating-v4.json"
 BPM = [model_id(a) for a in ARMS]
 KEY_MODELS = (
     *BPM,
@@ -53,11 +53,17 @@ def _pairs(paired: dict[str, Any]) -> dict[str, Any]:
 
 def _shared_cohort(cohort: dict[str, Any]) -> dict[str, Any]:
     out: dict[str, Any] = {"exposure": cohort["exposure"], "possessions": {}, "games": {}}
-    for view in ("context_matched", "context_free"):
+    for view in ("context_matched", "context_free", "context_calibrated"):
+        if view not in cohort["possessions"]:  # context_calibrated arrived with #403
+            continue
         scored = cohort["possessions"][view]
         out["possessions"][view] = {
             "mse": {m: v for m, v in scored["mse"].items() if m in KEY_MODELS}
         }
+        if "decomposition" in scored:
+            out["possessions"][view]["decomposition"] = {
+                m: v for m, v in scored["decomposition"].items() if m in KEY_MODELS
+            }
         if view == "context_matched":
             out["possessions"][view]["paired"] = _pairs(scored["paired"])
     for slot in ("projected", "actual"):
@@ -117,7 +123,7 @@ def summarize(run: Path, rating_record: Path = RATING_RECORD) -> Any:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", type=Path, default=Path("data/processed/bpm-validation-v1"))
+    parser.add_argument("--run", type=Path, default=Path("data/processed/bpm-validation-v2"))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.write_text(

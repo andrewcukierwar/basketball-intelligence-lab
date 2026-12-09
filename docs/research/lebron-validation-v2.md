@@ -172,3 +172,9 @@ uv run python -m bil.models.lebron.agreement --rapm data/processed/lebron-rapm-v
 | Freeze | About 7 minutes |
 | Evaluate | 1,930 s (32 minutes), including DARKO's rerun |
 | Agreement | A few minutes |
+
+## Follow-ups (#395)
+
+[lebron-v2-followups.md](lebron-v2-followups.md) has two development-only checks:
+- A season-start blend for the `2026` level (`start:90:10000`) passes its preregistered rule and removes the days 0–14 regression against v1. Adopting it needs a v3 freeze; v2 remains the reference until then.
+- A smoothing-only box prior was not promoted.
