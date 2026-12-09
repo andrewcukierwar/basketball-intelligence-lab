@@ -8,9 +8,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import bil.models.arc_loki.validation as val_mod
 from bil.models.arc_loki.validation import (
     _sha256_file,
     compute_paired_possession_views,
+    score_frozen,
     verify_benchmark_binding,
     verify_freeze,
 )
@@ -90,3 +92,33 @@ def test_paired_possession_views_separate_level_offset_from_variance() -> None:
     assert views["calibrated"]["delta"] == pytest.approx(0.0, abs=1e-12)
     # Demeaned (var_mse analogue) cancels the constant bias identically
     assert views["demeaned"]["delta"] == pytest.approx(0.0, abs=1e-12)
+
+
+def test_score_frozen_clears_stale_cache_and_enforces_binding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out_dir = tmp_path / "val_out"
+    stale_dir = out_dir / "m11_results"
+    stale_dir.mkdir(parents=True)
+    stale_marker = stale_dir / "stale.txt"
+    stale_marker.write_text("old")
+
+    monkeypatch.setattr(val_mod, "verify_freeze", lambda _p: ({"ablation_pairs": []}, "deadbeef"))
+    monkeypatch.setattr(val_mod, "export_canonical_parquets", lambda _o, _h: {})
+
+    saw_cleared = False
+
+    def _fake_run(_dr: Path, _cache: Path, _base: Path, m11_out: Path, **_kw: object) -> None:
+        nonlocal saw_cleared
+        saw_cleared = not stale_marker.exists()
+        m11_out.mkdir(parents=True, exist_ok=True)
+        (m11_out / "benchmark.json").write_text("{}")
+        (m11_out / "manifest.json").write_text(
+            json.dumps({"adapter_config_hashes": {"loki": "wronghash"}})
+        )
+
+    monkeypatch.setattr(val_mod.m11_run, "run", _fake_run)
+
+    with pytest.raises(ValueError, match="Benchmark binding mismatch"):
+        score_frozen(tmp_path / "freeze.json", out_dir=out_dir, results_path=tmp_path / "out.json")
+    assert saw_cleared
