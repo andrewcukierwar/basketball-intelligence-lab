@@ -1,6 +1,6 @@
 # xPM luck-adjusted possession targets and game-state controls (M11a.2, #352)
 
-**Status:** v2 supersedes v1. v1 failed the #352 drift criterion (below). v2 adds an as-of league recentering of p̂ (Original amendment, [§3.2](xpm-methodology.md)) and reduces the drift but **still exceeds 0.2 per 100 in some seasons** (see [v2](#v2-as-of-league-recentering-supersedes-v1)). Implements specification [§3.1, §3.2](xpm-methodology.md), the control construction of §3.3 (the RAPM fit is #353), §3.9 and §4, under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates: [v1](xpm-possessions-v1.json), [v2](xpm-possessions-v2.json). Code: `src/bil/models/xpm/possessions.py`. Tests: `tests/test_xpm_possessions.py`.
+**Status:** v3 (#427, trailing-window recentering) supersedes v2, which superseded v1. See [v3](#v3-trailing-window-recentering-427). v1 failed the #352 drift criterion (below). v2 adds an as-of league recentering of p̂ (Original amendment, [§3.2](xpm-methodology.md)) and reduces the drift but **still exceeds 0.2 per 100 in some seasons** (see [v2](#v2-as-of-league-recentering-supersedes-v1)). Implements specification [§3.1, §3.2](xpm-methodology.md), the control construction of §3.3 (the RAPM fit is #353), §3.9 and §4, under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Aggregates: [v1](xpm-possessions-v1.json), [v2](xpm-possessions-v2.json). Code: `src/bil/models/xpm/possessions.py`. Tests: `tests/test_xpm_possessions.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. No xPM, EPM or game-line value is read anywhere.
 
@@ -98,3 +98,32 @@ Computed only on 16 seasons with start years ≤ 2022 (all end before 2023-07-01
 - Per the specification's exit gate, no further p̂ rules or constants are added. v2 is accepted.
 - The residual drift is not uniform within a season. An independent review found 2021-22 regular-season drift at w25 of Oct +1.40, Nov −0.44, Dec −1.21, Jan −0.20, Feb −1.15, Mar −1.80 and Apr −2.62 per 100 (season mean about −0.9). #353's RAPM therefore includes one unpenalized intercept per season and calendar month (specification §3.3). That absorbs month-level drift. Within-month drift is not absorbed and could load onto players whose minutes cluster in time.
 - The `w2-0` arm, which has the lowest drift, is already a preregistered #355 ablation. It tests whether 2PA luck helps despite the drift, and whether the monthly intercept is enough.
+
+## v3: trailing-window recentering (#427)
+
+**Why.** v2 added δ(d), the season-to-date league residual of made minus p̂_raw, to p̂_raw. But p̂_raw already moves toward each shooter's own makes. Under a constant league shift *s*, an attempt's residual is *s* times its prior weight x/(a_b + x). That weight falls as the shooter accumulates attempts, so the cumulative mean overstates the current gap, and an early-season anomaly is carried into spring. In 2021-22, w25 drift ran from +1.40 in October to −2.62 in April. Synthetic tests (`tests/test_xpm_possessions.py`) show the overshoot under a constant shift and an early slump. The two new rules do not overshoot.
+
+**Rules compared** (declared, with the selection criterion, before either build; `--recenter`):
+
+- `trailing`, the primary: the same gap over the attempts in the 30 days ending at the last game date before *d*.
+- `prior`, the sensitivity: δ is estimated against each attempt's prior-season mean and added with weight x/(a_b + x).
+- `cumulative`: v2's rule, kept for reproducibility.
+
+**Selection criterion:** fewer development seasons beyond ±0.2 per 100 at w25; ties broken by mean |monthly drift|.
+
+**Builds** (private), at commit `b560266`: `xpm-possessions-v3` (trailing; 4,038,031 rows, 444 s, 0.96 GB) and `xpm-possessions-v3-prior` (the sensitivity). Aggregates are in [v3](xpm-possessions-v3.json) and [v3-prior](xpm-possessions-v3-prior.json). v2 was re-falsified with the same code, which adds the monthly profile. Only start years 2004 to 2022 are used, regular season.
+
+| Rule | Seasons beyond ±0.2 (w0 / w25 / w50) | Mean signed drift w25 | Mean \|monthly drift\| w25 | 2021-22 w25 | Residual-variance ratio w25 |
+| --- | --- | --- | --- | --- | --- |
+| v2 cumulative | 3 / 8 / 11 | −0.186 | 0.463 | −0.878 | 0.4572 |
+| **v3 trailing** | **1 / 2 / 2** | **−0.088** | **0.374** | **−0.293** | 0.4578 |
+| prior-weighted | 6 / 11 / 12 | −0.200 | 0.461 | −0.609 | 0.4572 |
+
+**2021-22 monthly drift at w25** (per 100):
+
+| Rule | Oct | Nov | Dec | Jan | Feb | Mar | Apr |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| v2 cumulative | +1.40 | −0.44 | −1.21 | −0.20 | −1.15 | −1.80 | −2.62 |
+| v3 trailing | +1.40 | −0.45 | −0.48 | −0.02 | −0.62 | −0.51 | −0.83 |
+
+**Result: improved, but the falsification still triggers.** `trailing` is selected under the declared rule. At w25 it still exceeds 0.2 in 2019-20 (−0.20, the bubble season) and 2021-22 (−0.29), and at w0 in 2021-22 (−0.23). Residual-variance reduction and split-half reliability are unchanged (ratio 0.4578 against 0.4572; offense split-half 0.792 against 0.794). October is unchanged because δ is 0 or near 0 in the first days. The early-season gap comes from the prior-season padding, which no as-of league rule can see before games are played. The prior-weighted rule is worse than v2, because it does not correct the lag in each shooter's own season average. No constant was tuned, and no 2023+ outcome was read for this change. It does, however, come after `xpm-freeze-v1` was scored on 2023+ outcomes ([ADR-0061](../DECISIONS.md#adr-0061--xpm-v2-amendments-after-v1-scoring-425-426-427)). #428 builds `xpm-rapm-v3` and the downstream layers on `xpm-possessions-v3`. The `#314` `lebron.luck` code is unchanged.
