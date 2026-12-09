@@ -106,6 +106,9 @@ def test_summarize_keeps_aggregates_and_key_models(tmp_path: Path) -> None:
     (run / "native" / "native.json").write_text(json.dumps(native))
     out = report.summarize(run, freeze)
     assert out["omitted_arms"] == ["gt-weight", "foul-wide"]
+    assert out["arms"] == ["xpm"] and out["version"] is None
+    assert out["substitution_arms"] == [] and out["b2b_matched"] == {}
+    assert "context_calibrated" not in out["shared"]["cohorts"]["gold"]["possessions"]
     assert out["native"]["results"]["gold"]["possession"]["all"]["mse"]["xpm"] == 1.234568
     cohort = out["shared"]["cohorts"]["gold"]
     assert "secret_model" not in cohort["possessions"]["context_matched"]["mse"]

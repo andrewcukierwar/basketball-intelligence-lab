@@ -31,25 +31,25 @@ Every delta is *arm minus `xpm`*, so a negative delta favours the arm. Possessio
 | --- | --- | --- | --- | --- | --- | --- |
 | 2PA luck 25% vs 0% | `w2-0` | possession | -0.22 [-0.54, +0.09] | -0.23 [-0.55, +0.08] | -0.22 [-0.65, +0.20] | no gain shown |
 | 2PA luck 25% vs 50% | `w2-50` | possession | **+0.88** [+0.52, +1.26] | **+0.96** [+0.59, +1.35] | **+0.88** [+0.37, +1.42] | gain |
-| Luck adjustment vs raw | `raw` | possession | **+2.00** [+0.93, +3.06] | **+1.99** [+0.92, +3.07] | +0.63 [-0.95, +2.27] | gain |
+| Luck adjustment vs raw | `raw` | possession | **+2.00** [+0.93, +3.06] | **+1.99** [+0.92, +3.07] | +0.62 [-0.94, +2.27] | gain |
 | Full game-state controls | `ctx-base` | possession | -0.06 [-0.15, +0.04] | -0.07 [-0.16, +0.03] | -0.06 [-0.18, +0.07] | no gain shown |
 | Garbage-time 0.5 weight (sub-form) | `gt-weight` | possession | not run | +0.02 [-0.12, +0.16] | **+0.47** [+0.21, +0.72] | no difference shown |
 | Wider foul state (sub-form) | `foul-wide` | possession | not run | **-0.05** [-0.07, -0.03] | **-0.04** [-0.07, -0.01] | **arm better** (sensitivity only) |
-| Demographic, draft, height prior | `prior-box` | possession | -0.09 [-0.26, +0.08] | +0.03 [-0.13, +0.20] | -0.03 [-0.31, +0.23] | no gain shown |
-| In-season refresh | `static` | possession | **+5.44** [+3.94, +6.91] | **+5.45** [+3.96, +6.93] | **+7.56** [+5.45, +9.70] | gain |
+| Demographic, draft, height prior | `prior-box` | possession | -0.09 [-0.26, +0.08] | +0.03 [-0.13, +0.20] | -0.03 [-0.30, +0.23] | no gain shown |
+| In-season refresh | `static` | possession | **+5.44** [+3.94, +6.91] | **+5.45** [+3.96, +6.93] | **+7.55** [+5.45, +9.70] | gain |
 | Future-margin vs possession tuning | `stack-poss` | game | **+1.02** [+0.15, +1.97] | **+1.24** [+0.27, +2.26] | **+2.43** [+0.95, +3.95] | gain |
 | Overlap penalty (load) | `overlap-off` | game | +0.00 (γ = 0) | +0.00 (γ = 0) | +0.00 | no gain: γ = 0 again |
-| Overlap penalty (cosine, experimental) | `overlap-cos` | game | -0.07 [-0.55, +0.43] | -0.39 [-1.11, +0.37] | **-1.49** [-2.48, -0.47] | no gain shown |
-| B2B −1.70 vs b̂ | `b2b-refit` | game | -0.16 [-0.37, +0.05] | -0.15 [-0.37, +0.05] | +0.06 [-0.25, +0.38] | no gain shown |
+| Overlap penalty (cosine, experimental) | `overlap-cos` | game | -0.07 [-0.55, +0.43] | -0.39 [-1.11, +0.37] | **-1.49** [-2.48, -0.46] | no gain shown |
+| B2B −1.70 vs b̂ | `b2b-refit` | game | -0.16 [-0.37, +0.05] | -0.15 [-0.36, +0.05] | +0.06 [-0.25, +0.38] | no gain shown |
 | B2B −1.70 vs off | `b2b-off` | game | **+1.80** [+0.79, +2.83] | **+1.80** [+0.79, +2.84] | +0.73 [-0.85, +2.30] | gain |
 
-**Reading.** Each mechanism's Gold verdict is the same in v1 and v2. The #425–#427 corrections change no conclusion, and the point estimates move by less than 0.13 everywhere except `stack-poss` (+0.22) and `overlap-cos` (−0.31). `xpm`'s own Gold MSE is 14,287.96 against v1's 14,287.92 for possessions, and 193.87 against 193.79 for game margins. The secondary readings from v1 also persist. On possession MSE (its own objective), `stack-poss` is better than `xpm` (Gold -1.63 [-2.35, -0.89]). On Gold game margin MSE, `prior-box` (-0.56 [-0.88, -0.26]) and `w2-0` (-0.69 [-1.21, -0.18]) are better, which is not their decision metric.
+**Reading.** Each mechanism's Gold verdict on its decision metric is the same in v1 and v2. The #425–#427 corrections change no conclusion, and the point estimates move by less than 0.13 everywhere except `stack-poss` (+0.22) and `overlap-cos` (−0.31). `xpm`'s own Gold MSE is 14,287.96 against v1's 14,287.92 for possessions, and 193.87 against 193.79 for game margins. Most secondary readings from v1 persist, with one reversal. v1 found `ctx-base` **worse** on Gold game margin MSE (+0.13 [+0.00, +0.26]). In v2 it is inconclusive (+0.14 [-0.00, +0.27]); the interval only just reaches 0. The readings that persist: on possession MSE (its own objective), `stack-poss` is better than `xpm` (Gold -1.63 [-2.35, -0.89]). On Gold game margin MSE, `prior-box` (-0.56 [-0.88, -0.26]) and `w2-0` (-0.69 [-1.21, -0.18]) are better, which is not their decision metric.
 
 ## Null and negative mechanism results
 
 Every result below is reported as it stands, and none of them changes the registered primary (project plan rule 3).
 
-- **Overlap-load is still inert.** γ fit to 0 in every v2 arm; the unconstrained estimate is negative in all of them (`xpm` −1.94; v1 −1.51). The #426 RateBook correction made the unconstrained γ more negative, not less, so it did not revive the penalty. `xpm` and `overlap-off` are again the same predictor.
+- **Overlap-load is still inert.** γ fit to 0 in every v2 arm; the unconstrained estimate is negative in all of them (`xpm` −1.94; v1 −1.51). Under the v2 pipeline, which includes the #426 RateBook correction alongside #425 and #427 (no isolated RateBook run exists), the unconstrained γ became more negative, not less, so the penalty was not revived. `xpm` and `overlap-off` are again the same predictor.
 - **Overlap-cos is not a Gold gain.** γ′ rose from 27.44 to 33.93 for `xpm`. The arm is again inconclusive in Gold and better than `xpm` only in Silver, which is development-exposed. A Silver-only improvement for an experimental arm decides nothing.
 - **Demographics.** The demographic, draft and height prior does not beat the box-only prior on Gold possession MSE. The v1 point estimate slightly favoured `prior-box`, and the v2 estimate slightly favours `xpm`, but both intervals straddle 0. `prior-box` is again better on Gold game margin MSE, which is a secondary reading.
 - **gt-weight.** On Gold possession MSE it is indistinguishable from `xpm`. In Silver, the 0.5 garbage-time weight is **worse** (+0.47 [+0.21, +0.72]), so the primary `garbage` column holds up there. In the game view it is inconclusive in both cohorts (Gold +0.08 [-0.11, +0.29]).
@@ -58,18 +58,24 @@ Every result below is reported as it stands, and none of them changes the regist
 
 ## B2B-matched diagnostic (native game view, diagnostic only)
 
-v1's native external claim compared `xpm`, which has a back-to-back term, with comparators that have none. §7.2 adds three matched sets of pairs. The cleanest pair is `xpm-b2b-refit` against `<comparator>+b2b`, because both sides carry the same pre-2023 b̂ schedule term and each has a head refit on 2021–23. Each delta is model minus comparator margin MSE.
+v1's native external claim compared `xpm`, which has a back-to-back term, with comparators that have none. §7.2 adds three matched sets of pairs, and all three are shown. The cleanest pair is `xpm-b2b-refit` against `<comparator>+b2b`, because both sides carry the same pre-2023 b̂ schedule term and each has a head refit on 2021–23. Each delta is model minus comparator margin MSE.
 
-| Comparator | v1 `xpm` vs raw comparator, Gold | v2 `xpm` vs raw comparator, Gold | **v2 `xpm-b2b-refit` vs comparator+b2b, Gold** | v2 matched, Silver |
-| --- | --- | --- | --- | --- |
-| `darko_dpm` | **-3.92** [-6.77, -1.13] | **-3.84** [-6.77, -1.00] | -1.97 [-4.67, +0.71] | **-6.12** [-10.14, -2.03] |
-| `ei_daily` | **-4.63** [-7.44, -1.99] | **-4.55** [-7.42, -1.80] | **-2.64** [-5.28, -0.16] | **-6.91** [-10.61, -3.22] |
-| `lebron` | **-3.75** [-6.67, -0.87] | **-3.68** [-6.62, -0.76] | -1.83 [-4.66, +0.91] | **-4.58** [-9.06, -0.50] |
-| `openrapm` | -2.48 [-5.34, +0.26] | -2.40 [-5.32, +0.35] | -0.41 [-3.07, +2.09] | +2.04 [-3.35, +7.38] |
-| `bpm_bpm2` | -1.65 [-4.93, +1.61] | -1.57 [-4.89, +1.68] | +0.06 [-3.13, +3.32] | +0.49 [-3.96, +4.77] |
-| `pipm_classic` | **-12.41** [-16.42, -8.49] | **-12.33** [-16.47, -8.37] | **-10.94** [-14.83, -6.97] | **-14.03** [-20.39, -8.17] |
+| Comparator | v1 `xpm` vs comparator, Gold | v2 `xpm` vs comparator, Gold | v2 `xpm-b2b-off` vs comparator, Gold | v2 `xpm` vs comparator+b2b, Gold | **v2 `xpm-b2b-refit` vs comparator+b2b, Gold** | v2 refit vs +b2b, Silver |
+| --- | --- | --- | --- | --- | --- | --- |
+| `darko_dpm` | **-3.92** [-6.77, -1.13] | **-3.84** [-6.77, -1.00] | -2.04 [-4.81, +0.65] | -1.81 [-4.48, +0.83] | -1.97 [-4.67, +0.71] | **-6.12** [-10.14, -2.03] |
+| `ei_daily` | **-4.63** [-7.44, -1.99] | **-4.55** [-7.42, -1.80] | **-2.75** [-5.38, -0.20] | -2.48 [-5.11, +0.00] | **-2.64** [-5.28, -0.16] | **-6.91** [-10.61, -3.22] |
+| `lebron` | **-3.75** [-6.67, -0.87] | **-3.68** [-6.62, -0.76] | -1.87 [-4.73, +0.89] | -1.68 [-4.49, +1.03] | -1.83 [-4.66, +0.91] | **-4.58** [-9.06, -0.49] |
+| `openrapm` | -2.48 [-5.34, +0.26] | -2.40 [-5.32, +0.35] | -0.59 [-3.28, +1.94] | -0.26 [-2.94, +2.27] | -0.41 [-3.07, +2.09] | +2.04 [-3.34, +7.38] |
+| `bpm_bpm2` | -1.65 [-4.93, +1.61] | -1.57 [-4.89, +1.68] | +0.23 [-2.98, +3.52] | +0.21 [-2.95, +3.45] | +0.06 [-3.13, +3.32] | +0.49 [-3.96, +4.77] |
+| `pipm_classic` | **-12.41** [-16.42, -8.49] | **-12.33** [-16.47, -8.37] | **-10.53** [-14.48, -6.57] | **-10.79** [-14.64, -6.84] | **-10.94** [-14.83, -6.97] | **-14.03** [-20.39, -8.17] |
 
-**Reading.** Adding the same B2B term to a comparator cuts its Gold margin MSE by about 1 to 2 points² (for example `darko_dpm` 197.71 → 195.69 and `lebron` 197.55 → 195.55). That removes about half of `xpm`'s native Gold lead. **With B2B matched, `xpm`'s Gold advantage over `darko_dpm` and `lebron` is no longer significant**. It remains significant against `ei_daily` and `pipm_classic`, and it still holds in Silver against `darko_dpm`, `ei_daily` and `lebron`. Against `bpm_bpm2` and `openrapm` it was never significant. The v1 claim that xPM beats DARKO in the native game view is therefore largely a schedule-layer effect in Gold. `xpm-b2b-off` against the raw comparators (no B2B on either side, with `xpm`'s head fit with b̂) gives the same picture: Gold `darko_dpm` -2.04 [-4.81, +0.65], `lebron` -1.87 [-4.73, +0.89], `ei_daily` **-2.75** [-5.38, -0.20].
+**Reading.** Adding the same B2B term to a comparator cuts its Gold margin MSE by 1.5 to 2.1 points² (for example `darko_dpm` 197.71 → 195.69 and `lebron` 197.55 → 195.55). That removes about half of `xpm`'s native Gold lead over `darko_dpm` and `lebron`. The share differs for the other comparators: about 11% for `pipm_classic` and most or all of the lead for `openrapm` and `bpm_bpm2`. **With B2B matched, `xpm`'s Gold advantage over `darko_dpm` and `lebron` is not significant in any of the three registered matched sets.**
+- **`pipm_classic`.** The advantage stays significant in all three sets.
+- **`ei_daily`.** It stays significant in two sets (`b2b-off` and `b2b-refit`), but not in `xpm` vs `ei_daily+b2b`, whose upper bound is +0.004.
+- **Silver.** Under the cleanest matching it still holds against `darko_dpm`, `ei_daily` and `lebron`.
+- **`bpm_bpm2` and `openrapm`.** The advantage was never significant.
+
+About half of the v1 claim that xPM beats DARKO in the native Gold game view is therefore a schedule-layer effect, and what remains is not significant.
 
 ## Shared M11 views (secondary)
 
@@ -82,15 +88,17 @@ v2 is scored on the current M11 harness, which adds a `context_calibrated` posse
 | `ei_daily` | **-3.83** [-5.46, -2.16] | **-3.51** [-5.11, -1.84] | **-5.58** [-7.19, -3.77] | **-3.83** [-6.25, -1.60] |
 | `darko_dpm` | **-12.04** [-14.63, -9.54] | **-11.72** [-14.19, -9.27] | +0.75 [-0.93, +2.44] | **+2.84** [+0.36, +5.22] (worse) |
 
-**Reading.** Once each model's level and context are calibrated, `xpm` no longer beats `darko_dpm` on shared Gold possession MSE, and it is **worse** in Silver. The large matched-view lead over DARKO (v1 and v2) comes mostly from level and context, not from player ratings. `xpm` still beats `hca`, `team_daily` and `ei_daily` in every shared view. In the shared projected-minutes game view, which has no B2B term, `xpm` − `darko_dpm` margin RMSE is -0.071 [-0.164, +0.026] in Gold (v1 -0.074 [-0.164, +0.021]) and -0.218 [-0.359, -0.081] in Silver (v1 -0.228). Gold includes 0 and Silver is better. Playoff rows are in the JSON. As in v1, they decide nothing.
+**Reading.** Once each model's level and context are calibrated, `xpm` no longer beats `darko_dpm` on shared Gold possession MSE, and it is **worse** in Silver. The large matched-view lead over DARKO (v1 and v2) comes mostly from level and context, not from player ratings. `xpm` still beats `hca`, `team_daily` and `ei_daily` in the regular-season matched and calibrated views. The playoff rows are weaker; for example, Gold playoff calibrated `ei_daily` is +1.77, inconclusive. In the shared projected-minutes game view, which has no B2B term, `xpm` − `darko_dpm` margin RMSE is -0.071 [-0.164, +0.026] in Gold (v1 -0.074 [-0.164, +0.021]) and -0.218 [-0.359, -0.081] in Silver (v1 -0.228). Gold includes 0 and Silver is better. Playoff rows are in the JSON. As in v1, they decide nothing.
 
 ## Overall reading
 
-- **Internal mechanisms.** Every v1 mechanism verdict reproduces under the corrected pipeline: luck at 25% and the adjustment itself, in-season refresh, future-margin tuning and the B2B layer. The overlap-load penalty is inert, and demographics and the full game-state controls show no Gold gain.
+- **Internal mechanisms.** Every v1 mechanism verdict on its decision metric reproduces under the corrected pipeline: luck at 25% and the adjustment itself, in-season refresh, future-margin tuning and the B2B layer. The overlap-load penalty is inert, and demographics and the full game-state controls show no Gold gain.
 - **External claims.** Against DARKO, both external claims weaken once the comparison is matched:
   - In the native game view, the Gold advantage loses significance once the B2B schedule term is matched.
   - In the calibrated shared possession view, `xpm` is level with DARKO in Gold and worse in Silver.
-  - `xpm` stays significantly ahead of `hca`, `team_daily`, BIL's EPM replication (`ei_daily`) and PIPM classic on every matched view.
+  - `xpm` stays significantly ahead of `hca` and `team_daily` in the regular-season shared matched and calibrated views.
+  - It stays significantly ahead of PIPM classic in every B2B-matched set.
+  - It stays significantly ahead of BIL's EPM replication (`ei_daily`) in the calibrated shared view and in two of the three B2B-matched sets.
   - Every one of these readings carries the ADR-0061 labels. None is evidence about unseen seasons.
 
 ## Frozen parameters
