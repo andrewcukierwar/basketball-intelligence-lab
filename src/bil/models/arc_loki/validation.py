@@ -1,24 +1,27 @@
-"""Freeze-first M11 benchmark validation and mechanism ablations for ARC & LOKI (#367 / #459 / #460 / #468).
+"""Freeze-first M11 benchmark validation and mechanism ablations for ARC & LOKI (#367 / #459 / #460 / #468 / #470).
 
-Implements ``docs/research/arc-loki-methodology.md`` §7, ADR-0060, and #459/#460/#468 provenance:
-1. ``freeze``: writes ``docs/research/arc-loki-freeze-v2.json`` hashing all code in
-   ``src/bil/models/arc_loki/``, methodology spec, action-EV / ARC / LOKI manifests, and
-   pre-2023 fitted parameters. Enforces that ARC and LOKI build manifests record matching
-   ``code_sha256`` digests before freezing, and resolves historical tag SHAs via ``git rev-parse``.
-   Must be committed BEFORE running ``score``.
-2. ``score``: verifies the freeze record matches disk, exports all 7 ARC/LOKI arms as
-   canonical M11 interchange Parquets bound to ``freeze_sha256``, runs BIL's shared M11
-   harness (``bil.evaluation.m11_run.run``) and verifies ``m11_results/manifest.json``
-   binds every arm to the exact verified ``freeze_sha256`` (never reusing a mismatched cache),
-   computes matched, calibrated (#403 dev intercepts), and demeaned (``var_mse`` analogue)
-   paired possession deltas with game-clustered 95% CIs, computes paired game-margin RMSE
-   and log-loss 95% CIs for every ablation pair, computes next-season independent RAPM
-   prediction diagnostics and xPM v2 comparator rows, and writes
-   ``docs/research/arc-loki-validation-v3.json`` (explicitly labelled ``outcome_informed``).
+Implements ``docs/research/arc-loki-methodology.md`` §7, ADR-0060, and #459/#460/#468/#470 provenance:
+1. ``freeze``: writes a new freeze record (default ``docs/research/arc-loki-freeze-v2.json``,
+   overridable via ``--freeze-path``) hashing all code in ``src/bil/models/arc_loki/``,
+   methodology spec, action-EV / ARC / LOKI manifests, and pre-2023 fitted parameters.
+   Refuses to overwrite an existing freeze file, refuses to freeze on a dirty working tree,
+   enforces matching ``code_sha256`` in ARC and LOKI build manifests, and resolves historical
+   tag SHAs via ``git rev-parse``. Must be committed as a plain new commit (never ``--amend``)
+   BEFORE running ``score``. Note: ``arc-loki-freeze-v2.json`` replays only at commit ``25eed2c``;
+   any new model version must pass a new ``--freeze-path``.
+2. ``score``: verifies the freeze record (default ``FREEZE_PATH``, overridable via
+   ``--freeze-path``) matches disk, exports all 7 ARC/LOKI arms as canonical M11 interchange
+   Parquets bound to ``freeze_sha256``, runs BIL's shared M11 harness (``bil.evaluation.m11_run.run``)
+   and verifies ``m11_results/manifest.json`` binds every arm to the exact verified
+   ``freeze_sha256`` (never reusing a mismatched cache), computes matched, calibrated (#403 dev
+   intercepts), and demeaned (``var_mse`` analogue) paired possession deltas with game-clustered
+   95% CIs, computes paired game-margin RMSE and log-loss 95% CIs for every ablation pair,
+   computes next-season independent RAPM prediction diagnostics and xPM v2 comparator rows, and
+   writes ``docs/research/arc-loki-validation-v3.json`` (explicitly labelled ``outcome_informed``).
 
 Usage:
-    uv run python -m bil.models.arc_loki.validation freeze
-    uv run python -m bil.models.arc_loki.validation score
+    uv run python -m bil.models.arc_loki.validation freeze [--freeze-path PATH]
+    uv run python -m bil.models.arc_loki.validation score [--freeze-path PATH]
 """
 
 from __future__ import annotations
@@ -118,6 +121,16 @@ def _git_head(*, root: Path = ROOT) -> str:
     return _git_rev_parse("HEAD", root=root)
 
 
+def _git_is_dirty(*, root: Path = ROOT) -> bool:
+    """Return True if tracked files in ``root`` have uncommitted changes."""
+    out = subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=no"],
+        cwd=root,
+        text=True,
+    )
+    return bool(out.strip())
+
+
 def verify_build_manifest_code_hashes(
     manifest: Mapping[str, Any],
     expected_code_hashes: Mapping[str, str],
@@ -153,6 +166,11 @@ def write_freeze(
         raise FileExistsError(
             f"Refusing to overwrite existing freeze record: {freeze_path}. "
             "Use a new freeze filename for a new version."
+        )
+    if _git_is_dirty(root=root):
+        raise RuntimeError(
+            "Refusing to freeze on a dirty working tree. Commit code and spec changes first, "
+            "then run `freeze` and commit the freeze file as a plain new commit (never --amend)."
         )
     code_hashes = {rel: _sha256_file(root / rel) for rel in CODE_FILES}
     doc_hashes = {rel: _sha256_file(root / rel) for rel in DOC_FILES}
@@ -703,26 +721,49 @@ def score_frozen(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="ARC/LOKI M11 freeze and validation (#367/#459/#460/#468)."
+        description=(
+            "ARC/LOKI M11 freeze and validation (#367/#459/#460/#468/#470). "
+            "Note: arc-loki-freeze-v2.json replays only at commit 25eed2c; pass a new "
+            "--freeze-path for any new version and commit it as a plain new commit (never --amend)."
+        )
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("freeze", help=f"Write {FREEZE_PATH.name} after verifying build code hashes")
-    sub.add_parser("score", help="Verify freeze and score ARC/LOKI on shared M11 harness")
+    p_freeze = sub.add_parser(
+        "freeze",
+        help="Write a new freeze record after verifying clean tree and build code hashes",
+    )
+    p_freeze.add_argument(
+        "--freeze-path",
+        type=Path,
+        default=FREEZE_PATH,
+        help=f"Destination freeze JSON path (default: {FREEZE_PATH.name}; must not already exist)",
+    )
+    p_score = sub.add_parser(
+        "score",
+        help="Verify freeze and score ARC/LOKI on shared M11 harness (v2 replays only at 25eed2c)",
+    )
+    p_score.add_argument(
+        "--freeze-path",
+        type=Path,
+        default=FREEZE_PATH,
+        help=f"Committed freeze JSON path to verify (default: {FREEZE_PATH.name})",
+    )
     args = parser.parse_args(argv)
+    freeze_path: Path = args.freeze_path
     if args.cmd == "freeze":
-        rec = write_freeze()
+        rec = write_freeze(freeze_path)
         print(
             json.dumps(
                 {
-                    "frozen": str(FREEZE_PATH),
-                    "sha256": _sha256_file(FREEZE_PATH),
+                    "frozen": str(freeze_path),
+                    "sha256": _sha256_file(freeze_path),
                     "git_head": rec["git_head_at_freeze"],
                 },
                 indent=2,
             )
         )
     else:
-        rep = score_frozen()
+        rep = score_frozen(freeze_path)
         print(
             json.dumps(
                 {

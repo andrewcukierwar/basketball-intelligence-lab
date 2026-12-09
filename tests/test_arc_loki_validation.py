@@ -183,6 +183,21 @@ def test_write_freeze_enforces_build_manifest_code_hashes_and_resolves_tags(
         "loki/loki_fit.json",
     )
 
+    # 0. Dirty working tree -> write_freeze must refuse before hashing or writing
+    (arc_dir / "manifest.json").write_text(json.dumps({"code_sha256": code_hashes}))
+    monkeypatch.setattr(val_mod, "_git_is_dirty", lambda *, root=tmp_path: True)
+    with pytest.raises(RuntimeError, match="dirty working tree"):
+        write_freeze(
+            tmp_path / "freeze.json",
+            root=tmp_path,
+            arc_dir=arc_dir,
+            loki_dir=loki_dir,
+            action_ev_dir=aev_dir,
+            manifest_files=man_files,
+        )
+
+    monkeypatch.setattr(val_mod, "_git_is_dirty", lambda *, root=tmp_path: False)
+
     # 1. Missing code_sha256 in arc manifest -> write_freeze must refuse
     (arc_dir / "manifest.json").write_text(json.dumps({"contract": "test"}))
     with pytest.raises(ValueError, match="missing 'code_sha256'"):
@@ -233,3 +248,35 @@ def test_write_freeze_enforces_build_manifest_code_hashes_and_resolves_tags(
         rec["prescoring_tags"]["m11c-prescoring-freeze-initial"]
         == fake_refs["m11c-prescoring-freeze-initial"]
     )
+
+    # 4. Existing freeze file -> write_freeze must refuse to overwrite
+    with pytest.raises(FileExistsError, match="Refusing to overwrite existing freeze record"):
+        write_freeze(
+            tmp_path / "freeze.json",
+            root=tmp_path,
+            arc_dir=arc_dir,
+            loki_dir=loki_dir,
+            action_ev_dir=aev_dir,
+            manifest_files=man_files,
+        )
+
+
+def test_cli_accepts_explicit_freeze_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    custom = tmp_path / "custom-freeze.json"
+    seen: list[tuple[str, Path]] = []
+
+    def _fake_write(fp: Path = val_mod.FREEZE_PATH) -> dict[str, object]:
+        seen.append(("freeze", fp))
+        fp.write_text("{}\n")
+        return {"git_head_at_freeze": "a" * 40}
+
+    def _fake_score(fp: Path = val_mod.FREEZE_PATH) -> dict[str, object]:
+        seen.append(("score", fp))
+        return {"freeze_sha256": "b" * 64, "outcome_status": "outcome_informed"}
+
+    monkeypatch.setattr(val_mod, "write_freeze", _fake_write)
+    monkeypatch.setattr(val_mod, "score_frozen", _fake_score)
+
+    assert val_mod.main(["freeze", "--freeze-path", str(custom)]) == 0
+    assert val_mod.main(["score", "--freeze-path", str(custom)]) == 0
+    assert seen == [("freeze", custom), ("score", custom)]
