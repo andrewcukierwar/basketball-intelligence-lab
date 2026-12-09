@@ -916,6 +916,11 @@ V2 remains the event source of record.
   - **Zero BPM labels.** No published BPM, OBPM, DBPM or VORP value enters fitting, the points-context baseline, the team target, variant choice, calibration or shrinkage. That covers Basketball-Reference tables, S8's player lists and its linked spreadsheet. Published values may be used only for #339's aggregate agreement audit after #338 commits its freeze record.
   - **Sports Reference data use.** Agents read only the S8 methodology page (allowed by robots.txt, one read on 2026-12-06) and fetch no Basketball-Reference data pages. #339 uses a small manually checked or maintainer-supplied table, stored privately; the repository holds only aggregate statistics with attribution. This follows ADR-0051's exclusion of automated Sports Reference collection.
   - **Forecasting estimand.** The as-of rating applies S8's small-sample weight toward the player's prior-season BPM, itself regressed with S8's small-sample rule at his prior-season MP and G, where one exists (Original). Amended 2026-12-06 before the #338 freeze, after #337's build showed unregressed cameo targets above 100 (Original). S8's ReMPG estimate for everyone is a preregistered ablation.
+  - **Amended at #414 (2026-12-08), after the v1 freeze and scoring.**
+    - What changed: `bpm-rating-v4` makes L̄ two-sided, so its league mean is 0, and adds a post-season as-of cutoff. Both are implementation corrections from a cross-model review. Nothing was tuned to published values.
+    - One more read of S8 (robots-checked) confirmed that BPM 2.0 has no 120% team multiplier and that B is unpublished.
+    - `bpm-freeze-v1` and `xpm-freeze-v1` are now historical. They are verified against their freeze commits, and rescoring needs a replay or `bpm-freeze-v2`, which comes after #403.
+    - `bpm-freeze-v2` was committed at `eef948c`, after #403 (ADR-0058), and v4 was rescored under it. No verdict changed ([v2 rescore](research/bpm-validation.md#v2-rescore-on-bpm-rating-v4-414)). The #339 published-BPM audit changed no constant; its implied ΔB is not adopted.
   - **Frozen code is read-only.** BPM may import `bil.models.lebron` and `bil.models.pipm` helpers and read their artifacts but must not edit those packages, because their freeze records hash them.
 - **Unchanged:** ADR-0001, ADR-0051, ADR-0052, ADR-0053, ADR-0054, the project plan's rules 1–8 (now applied to BPM outputs as well), zero temporal leakage (the fixed fit-era constants, S8's coefficients and the `pts-fit` baseline, are labeled as overlapping pre-2016 development seasons; specification §3.5 and §4), and all frozen baselines.
 - **Links:** [#335](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/335), [#336](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/336), [#337](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/337), [#338](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/338), [#339](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/339), [specification](research/bpm-methodology.md), ADR-0051, ADR-0054
@@ -970,3 +975,30 @@ V2 remains the event source of record.
   - **Frozen code is read-only.** PULSE code lives in `src/bil/models/pulse/`. It may import other models' helpers and read their artifacts, but it must not edit packages hashed by existing freeze records: `bil.evaluation`, `lebron`, `pipm`, `bpm`, `darko`, `rapm`, `xpm` and `bil.features.box`.
 - **Unchanged:** ADR-0001 and ADR-0051 to ADR-0056 (the post-freeze diagnostic departs from ADR-0054's archive-only route, as stated above), the project plan's rules 1 to 8 (now applied to PULSE outputs as well), zero temporal leakage, and all frozen baselines.
 - **Links:** [#357](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/357), [#358](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/358), [#359](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/359), [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), [#361](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/361), [specification](research/pulse-methodology.md), ADR-0054, ADR-0056
+
+## ADR-0058 — M11 snapshot-centering bias: additive calibrated view (Option A)
+
+- **Date:** 2026-12-08.
+- **Status:** Accepted. On 2026-12-08 the maintainer asked Claude to tackle #403. #403 asked for a choice between Option A and Option B before #348's freeze.
+- **Evidence class:** Original (protocol). The bias itself is Documented in #403 and in the #338 addendum.
+- **Context.** M11's matched views subtract each role's unweighted snapshot mean. Asymmetric replacement priors and carried inactive players make mean O − mean D strongly negative. That adds the constant −5(mean O − mean D) to every prediction. In Gold regular-season scoring this bias² is 17.9 for PIPM and 28.6 for BPM 2.0, which is enough to invert rankings.
+- **Decision: Option A, additive.**
+  - The frozen `context_matched` and `context_free` views are unchanged.
+  - Every possession score adds `mean_error`, `bias_sq` and `var_mse`.
+  - A new `context_calibrated` view adds a per-arm intercept, fit as the arm's mean residual on the shared context head's 2021–23 regular development possessions, before 2023-07-01 ([protocol amendment](research/m11-benchmark-protocol.md#amendment-level-bias-and-the-calibrated-view-403-2026-12-08)).
+  - `context_matched` stays the registered primary view, including for #348. `context_calibrated` and `var_mse` are secondary diagnostics.
+- **Why not Option B.** Replacing the centering in place would change completed, frozen results: #332 PIPM, #338 BPM, xPM and the #347 parity tables. Option A keeps them reproducible. A minutes-weighted centering was rejected because a snapshot has no common, leakage-free exposure weight across all adapters.
+- **Consequences.**
+  - `bil.evaluation.m11` and `m11_run` change. So `pipm-freeze-v1`, which hashes them, becomes historical, like `bpm-freeze-v1` and `xpm-freeze-v1`: it is reproducible at its freeze commit.
+  - New freezes (`bpm-freeze-v2` and #348) bind the amended code.
+  - The M9.6 and #347 parity checks are untouched: native and projected-game parity do not use the matched views.
+- **Limitation found on real data (Experimental).**
+  - The development intercept does not remove level bias when the snapshot universe drifts between 2021–23 and the outer seasons.
+  - In the four-model harness check it reordered Gold regular-season MSE, with leftover bias² up to 4.7.
+  - Commit `ff83aae` reverted `c04a797`'s calibrated-primary rule after the Gold and Silver results were seen, on a structural review finding, and restored the original #346 primary. That reversion is outcome-informed.
+  - Any further change to #348's primary possession view is also outcome-informed, because Gold and Silver results were seen. That choice is left to the maintainer, with the options listed in the protocol amendment.
+- **Unchanged:**
+  - ADR-0051 to ADR-0057. ADR-0057's read-only rule for `bil.evaluation` applies to PULSE code, and this change is #403's authorized harness change.
+  - The frozen context head.
+  - All completed validation results.
+

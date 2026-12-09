@@ -1,5 +1,18 @@
 # BPM 2.0 ratings: both clocks, nine arms and the team adjustment (#337)
 
+> **Current build: `bpm-rating-v4` (#414, 2026-12-08).** It makes two corrections to v3. Everything else is unchanged.
+> 1. **Two-sided L̄.** L̄ now averages each team's start-of-possession margin over its offensive and defensive possessions, so the possession-weighted league mean is exactly 0. In v3, league means were −0.50 to −0.64; in v4, unweighted per-team means are between −0.09 and +0.03.
+> 2. **Post-season cutoff.** As-of builds add a cutoff on the day after the last regular-season date. For 2023–24, the final as-of cutoff now sees 593,750 player-minutes, against 586,500 in v3. Previously the 15 final-day games were missing from playoff and end-of-season snapshots.
+>
+> **Effect on ratings.** Across 6,013 player-seasons with at least 1,000 minutes on the descriptive clock, mean |Δ BPM| is 0.016 and the maximum is 0.022. LeBron's 2016–17 moves from 8.11 to 8.13.
+>
+> **Build receipt.**
+> - Manifest SHA-256 `caf5dcf7efe23f0fd5137a416d7fb41cdf2a353ab235824c60541497f3bbbd63`, commit `da8242d`.
+> - 61.5 s, peak RSS 1.30 GB, invariant 5.3e-14.
+> - Summary: [bpm-rating-v4.json](bpm-rating-v4.json).
+>
+> **Scoring status.** The #338 validation scored v3 under `bpm-freeze-v1`, which is now historical and reproducible only at its freeze commit. v4 was rescored under `bpm-freeze-v2` after #403, with no verdict changed ([v2 rescore](bpm-validation.md#v2-rescore-on-bpm-rating-v4-414)). The rest of this page describes v3; items 2 and 4 below note the v4 changes.
+
 This implements [spec sections 3 and 4](bpm-methodology.md) and [ADR-0055](../DECISIONS.md#adr-0055--bpm-20-reference-and-use-of-published-bpm-values). The code is `bil.models.bpm.rating` (SQL pipeline, CLI, summary) and `bil.models.bpm.spec` (constants, arms, helpers). The machine-readable summary, with no player-level data, is [bpm-rating-v3.json](bpm-rating-v3.json). Nothing here is scored against any outcome: #338 does that after its freeze.
 
 **Evidence class.**
@@ -102,9 +115,10 @@ Everything below is the closest literal reading where the spec was silent or amb
    - L-bar is the plain mean of that margin over the team's own offensive possessions, for games dated before the cutoff on the as-of clock and over the season on the descriptive clock. The opponent's possessions are excluded. Seasons without a pilot build (2003-04, 2011-12, 2013-14, 2017-18) use L-bar = 0.
    - **Score check.** Per team-game, the summed `points_delta` equals the team log `pts` in 100.0% of team-games that have scoring data, in every season (threshold 99%; the build raises below it). Some regular-season games are absent from the canonical scoring data, so coverage of the 2,460 team-games per season is 97.6% to 99.3% (see `score_match` in the manifest and JSON). A team-game with no scoring data contributes no possession to L-bar.
    - L-bar is a small term: its season-level median across teams is between about -0.8 and +0.5 points (an offense is usually slightly behind at the start of its possession, because the opponent has just scored or the score is level), with team values from about -7.6 to +6.5. The per-season percentiles are in the JSON (`lbar_by_season`).
+   - **v4 (#414):** L̄ now includes the team's defensive possessions, at the negated margin, which removes the offense-only bias described above.
    - v2 (`bpm-rating-v2`, [bpm-rating-v2.json](bpm-rating-v2.json)) is superseded by v3 for this reason. Team constants, VORP and drift moved only in the second decimal.
 3. **`T-pad`.** The whole padded target (box, schedule and lead terms) is pulled toward the team's previous-season descriptive `bpm2` target, T and T_O separately, with the team's possessions as the weight on both. A team without a previous season uses 0. The descriptive clock is not padded.
-4. **Cutoffs.** One per distinct regular-season game date in the team logs (the same convention as PIPM). The first date has no prior games, so its rows are carry-only.
+4. **Cutoffs.** One per distinct regular-season game date in the team logs (the same convention as PIPM). The first date has no prior games, so its rows are carry-only. **v4 (#414)** adds the day after the last date, so the final day's games enter the post-season snapshot. `pipm-rating-v2` still has the v3 convention (relevant for #348).
 5. **Listed position.** SportsDataverse `position` per player, taking the first value ordered by team id when a player has several roster rows; the descriptive clock reads `rosters_<year+1>`, the as-of clock `rosters_<year>`.
 6. **Player-season aggregation (spec 3.7).** Stint values are combined by possession weight, or by minutes when a stint has no possessions. A zero-possession stint has zero rates and share and is finite.
 7. **Normalization weights.** Minutes in the team stint (spec 3.2), solved to |mean - 3| < 1e-9 by bisection over the k range implied by the data.
