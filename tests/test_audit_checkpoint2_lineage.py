@@ -39,8 +39,12 @@ def _appearance(
 
 def test_no_model_or_feature_module_imports_epm_agreement() -> None:
     """ADR-0001 / #171: published EPM must never enter training, features, or selection."""
-    diagnostic_modules = {"epm_agreement.py", "epm_external_diagnostics.py"}
-    epm_names = ("epm_agreement", "epm_external_diagnostics")
+    diagnostic_modules = {
+        "epm_agreement.py",
+        "epm_external_diagnostics.py",
+        "epm_v2_external_diagnostic.py",
+    }
+    epm_names = ("epm_agreement", "epm_external_diagnostics", "epm_v2_external_diagnostic")
     offenders: list[str] = []
     for path in sorted((REPO_ROOT / "src" / "bil").rglob("*.py")):
         if path.name in diagnostic_modules:
