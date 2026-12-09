@@ -49,7 +49,7 @@ from bil.models.darko.rookie_prior import (
     build_crosswalk_from_draft_history,
 )
 from bil.models.lebron.luck import BOX_PINS, _box_paths, _quote, _sha256, season_sources
-from bil.models.xpm.rapm import _git_commit, peak_rss_bytes, write_parquet
+from bil.models.xpm.rapm import MAX_AGE_DAYS, _git_commit, peak_rss_bytes, write_parquet
 
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
@@ -425,7 +425,9 @@ class AttributeTable:
     ) -> FloatArray:
         """The eight ``DEMO_COLUMNS``. Attributes are read as of ``max(day, known_as_of)``, so a
         value never uses a record dated after the day it describes. Missing age or height is
-        imputed from ``impute`` (training mean) and flagged."""
+        imputed from ``impute`` (training mean) and flagged. Age (the three age terms) and height
+        are imputed independently: a known age is never replaced because height is missing
+        (#425). ``attr_missing`` flags either one missing."""
         at = self.position(players)
         present = at >= 0
         safe = np.where(present, at, 0)
@@ -433,7 +435,9 @@ class AttributeTable:
         age = (effective - self.birth[safe]) / 365.2425
         age_z = (age - 21.0) / 3.0
         height_z = (self.height[safe] - 78.0) / 5.0
-        missing = ~present | ~np.isfinite(age_z) | ~np.isfinite(height_z)
+        age_missing = ~present | ~np.isfinite(age_z)
+        height_missing = ~present | ~np.isfinite(height_z)
+        missing = age_missing | height_missing
         pick = self.pick[safe]
         draft = np.where(np.isfinite(pick), np.log1p(pick) / 4.0, 0.0)
         undrafted = np.where(present, self.undrafted[safe], 0.0)
@@ -455,8 +459,8 @@ class AttributeTable:
                 missing.astype(np.float64),
             ]
         )
-        for j in range(4):
-            out[missing, j] = 0.0 if impute is None else impute[j]
+        for j, rows in ((0, age_missing), (1, age_missing), (2, age_missing), (3, height_missing)):
+            out[rows, j] = 0.0 if impute is None else impute[j]
         return out
 
 
@@ -1008,6 +1012,13 @@ def rolling_box(
     recent = so_far[:, COL["minutes"]] > 0
     if prev is not None:
         recent |= prev[:, COL["minutes"]] > 0
+    # A returning veteran who missed season - 1 stays in the universe while he has box minutes
+    # inside R's 1,825-day exposure horizon before the cutoff (#425). Strictly before `cutoff`:
+    # no future appearance this season decides membership.
+    lately = window_sums(
+        box, (box.day >= day - MAX_AGE_DAYS) & (box.day < day), ctx.pidx, len(ctx.pids)
+    )
+    recent |= lately[:, COL["minutes"]] > 0
     at = ctx.attrs.position(ctx.pids)
     known = np.where(at >= 0, ctx.attrs.known_as_of[at.clip(0)], np.iinfo(np.int64).max) <= day
     debut = np.where(at >= 0, ctx.attrs.known_as_of[at.clip(0)], 0) >= opener
