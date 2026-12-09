@@ -19,7 +19,7 @@ from bil.models.epm.v2_stage3 import proxy_origin
 
 
 def test_freeze_binding_holds_at_head_and_hashes_are_distinct() -> None:
-    record = v2_outer.check_freeze()
+    record = v2_outer.check_freeze(Path(__file__).resolve().parents[1])
     hashes = v2_outer.config_hashes(record)
     assert hashes["epm_v2"] == record["configuration_sha256"]
     assert hashes["epm_v1_replay"] != hashes["epm_v2"]
