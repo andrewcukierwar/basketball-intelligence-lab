@@ -247,7 +247,7 @@ Projected subskills $\hat{\boldsymbol{\theta}}_i(d)$ are mapped deterministicall
 | U4 | Exact LOKI subskill list & covariance estimator | 24 PBP+shotdetail subskills + Ledoit-Wolf MVN posterior | `loki_diag` (diagonal covariance) + M9 DARKO comparator |
 | U5 | Aging curve & team-context functional forms | Piecewise-linear delta-method aging + linear teammate context | Ablations: aging off, team-context off |
 | U6 | LUMA's exact cold-start prior for unseen rookies | Pre-2023 rookie/low-exposure mean `(cold_o, cold_d)` | Verified finite on all rookies & M11 cold-start checks |
-| U7 | Daily snapshot activity rule (`#460`, **Original, outcome-informed**) | Emit player iff `last_played_day < d` and `>= d - 365` (`ACTIVITY_WINDOW_DAYS = 365`) | Eliminates inactive-player accumulation & M11 centering bias |
+| U7 | Daily snapshot activity rule (`#460`, **Original, outcome-informed**) | Emit player iff `last_played_day < d` and `>= d - 365` (`ACTIVITY_WINDOW_DAYS = 365`) | Eliminates inactive-player accumulation & M11 centering bias; known trade-off (`#468`): players returning after >365 days fall back to cold-start on their return game (`actual_established_cold_minute_share` `0.00049` Gold / `0.00072` Silver) |
 | U8 | LOKI empirical Bayes regularization & pricing constants (`#460`, **Original**) | `MIN_EXPOSURE_100 = 4.0`, `NOISE_DEBIAS_FRAC = 0.5`, `NOISE_DIAG_FLOOR = 0.15`, `AGING_RIDGE = 50.0`, `CONTEXT_RIDGE = 500.0`, `CONTEXT_WINDOW_DAYS = 180`, aging applied to prior mean only; `foul_ft_share` and `league_opp_fga_100` derived empirically from pre-cutoff counts | Documented & unit-tested |
 
 ---

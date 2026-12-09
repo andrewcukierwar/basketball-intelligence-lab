@@ -1,9 +1,11 @@
-"""Freeze-first M11 benchmark validation and mechanism ablations for ARC & LOKI (#367 / #459).
+"""Freeze-first M11 benchmark validation and mechanism ablations for ARC & LOKI (#367 / #459 / #460 / #468).
 
-Implements ``docs/research/arc-loki-methodology.md`` §7, ADR-0060, and #459 corrections:
-1. ``freeze``: writes ``docs/research/arc-loki-freeze-v1-rescore.json`` hashing all code in
+Implements ``docs/research/arc-loki-methodology.md`` §7, ADR-0060, and #459/#460/#468 provenance:
+1. ``freeze``: writes ``docs/research/arc-loki-freeze-v2.json`` hashing all code in
    ``src/bil/models/arc_loki/``, methodology spec, action-EV / ARC / LOKI manifests, and
-   pre-2023 fitted parameters. Must be committed BEFORE running ``score``.
+   pre-2023 fitted parameters. Enforces that ARC and LOKI build manifests record matching
+   ``code_sha256`` digests before freezing, and resolves historical tag SHAs via ``git rev-parse``.
+   Must be committed BEFORE running ``score``.
 2. ``score``: verifies the freeze record matches disk, exports all 7 ARC/LOKI arms as
    canonical M11 interchange Parquets bound to ``freeze_sha256``, runs BIL's shared M11
    harness (``bil.evaluation.m11_run.run``) and verifies ``m11_results/manifest.json``
@@ -12,7 +14,7 @@ Implements ``docs/research/arc-loki-methodology.md`` §7, ADR-0060, and #459 cor
    paired possession deltas with game-clustered 95% CIs, computes paired game-margin RMSE
    and log-loss 95% CIs for every ablation pair, computes next-season independent RAPM
    prediction diagnostics and xPM v2 comparator rows, and writes
-   ``docs/research/arc-loki-validation-v2.json`` (explicitly labelled ``outcome_exposed``).
+   ``docs/research/arc-loki-validation-v3.json`` (explicitly labelled ``outcome_informed``).
 
 Usage:
     uv run python -m bil.models.arc_loki.validation freeze
@@ -108,27 +110,73 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def _git_head() -> str:
-    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+def _git_rev_parse(ref: str, *, root: Path = ROOT) -> str:
+    return subprocess.check_output(["git", "rev-parse", ref], cwd=root, text=True).strip()
 
 
-def write_freeze(freeze_path: Path = FREEZE_PATH) -> dict[str, Any]:
-    """Build and write the outcome-informed v2 freeze record for ARC and LOKI (#460)."""
-    code_hashes = {rel: _sha256_file(ROOT / rel) for rel in CODE_FILES}
-    doc_hashes = {rel: _sha256_file(ROOT / rel) for rel in DOC_FILES}
-    manifest_hashes = {rel: _sha256_file(ROOT / rel) for rel in MANIFEST_FILES}
+def _git_head(*, root: Path = ROOT) -> str:
+    return _git_rev_parse("HEAD", root=root)
 
-    arc_dev = json.loads((ARC_DIR / "dev_selection.json").read_text())
-    loki_manifest = json.loads((LOKI_DIR / "manifest.json").read_text())
-    action_ev_manifest = json.loads((ARC_LOKI_DIR / "action_ev" / "manifest.json").read_text())
+
+def verify_build_manifest_code_hashes(
+    manifest: Mapping[str, Any],
+    expected_code_hashes: Mapping[str, str],
+    *,
+    label: str,
+) -> None:
+    """Refuse to freeze unless a build manifest records ``code_sha256`` matching disk."""
+    recorded = manifest.get("code_sha256")
+    if not isinstance(recorded, Mapping):
+        raise ValueError(
+            f"Build manifest {label} is missing 'code_sha256'; rebuild artifacts before freezing."
+        )
+    for rel, expected in expected_code_hashes.items():
+        actual = recorded.get(rel)
+        if actual != expected:
+            raise ValueError(
+                f"Build manifest {label} code_sha256 mismatch for {rel}: "
+                f"manifest={str(actual)[:12]!r}, disk={expected[:12]!r}"
+            )
+
+
+def write_freeze(
+    freeze_path: Path = FREEZE_PATH,
+    *,
+    root: Path = ROOT,
+    arc_dir: Path = ARC_DIR,
+    loki_dir: Path = LOKI_DIR,
+    action_ev_dir: Path | None = None,
+    manifest_files: Sequence[str] = MANIFEST_FILES,
+) -> dict[str, Any]:
+    """Build and write the outcome-informed v2 freeze record for ARC and LOKI (#460 / #468)."""
+    if freeze_path.exists():
+        raise FileExistsError(
+            f"Refusing to overwrite existing freeze record: {freeze_path}. "
+            "Use a new freeze filename for a new version."
+        )
+    code_hashes = {rel: _sha256_file(root / rel) for rel in CODE_FILES}
+    doc_hashes = {rel: _sha256_file(root / rel) for rel in DOC_FILES}
+    manifest_hashes = {rel: _sha256_file(root / rel) for rel in manifest_files}
+
+    aev_dir = action_ev_dir or (ARC_LOKI_DIR / "action_ev")
+    arc_manifest = json.loads((arc_dir / "manifest.json").read_text())
+    arc_dev = json.loads((arc_dir / "dev_selection.json").read_text())
+    loki_manifest = json.loads((loki_dir / "manifest.json").read_text())
+    action_ev_manifest = json.loads((aev_dir / "manifest.json").read_text())
+
+    # Refuse to freeze unless both ARC and LOKI build manifests prove they ran on this exact code
+    verify_build_manifest_code_hashes(arc_manifest, code_hashes, label="arc/manifest.json")
+    verify_build_manifest_code_hashes(loki_manifest, code_hashes, label="loki/manifest.json")
 
     record: dict[str, Any] = {
         "contract": CONTRACT,
         "outcome_status": OUTCOME_STATUS,
-        "git_head_at_freeze": _git_head(),
+        "git_head_at_freeze": _git_head(root=root),
         "prescoring_tags": {
-            "m11c-prescoring-freeze": "d3dc1ea72b5be8a686843fc4284e6f715d91828e",
-            "m11c-prescoring-freeze-initial": "0796efb47775f18b7e8aa668c4483a71856c0d39",
+            "m11c-prescoring-freeze": _git_rev_parse("m11c-prescoring-freeze", root=root),
+            "m11c-prescoring-freeze-initial": _git_rev_parse(
+                "m11c-prescoring-freeze-initial", root=root
+            ),
         },
         "arms": list(ALL_ARMS),
         "primary_arms": ["loki", "arc"],
@@ -654,9 +702,11 @@ def score_frozen(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="ARC/LOKI M11 freeze and validation (#367/#459).")
+    parser = argparse.ArgumentParser(
+        description="ARC/LOKI M11 freeze and validation (#367/#459/#460/#468)."
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("freeze", help="Write docs/research/arc-loki-freeze-v1-rescore.json")
+    sub.add_parser("freeze", help=f"Write {FREEZE_PATH.name} after verifying build code hashes")
     sub.add_parser("score", help="Verify freeze and score ARC/LOKI on shared M11 harness")
     args = parser.parse_args(argv)
     if args.cmd == "freeze":

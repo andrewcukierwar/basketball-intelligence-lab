@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import json
 import resource
+import subprocess
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -170,6 +171,23 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def arc_loki_code_hashes(pkg_dir: Path | None = None) -> dict[str, str]:
+    """Return SHA-256 digests of all Python modules under ``src/bil/models/arc_loki``."""
+    base = pkg_dir or Path(__file__).resolve().parent
+    return {f"src/bil/models/arc_loki/{p.name}": _sha256_file(p) for p in sorted(base.glob("*.py"))}
+
+
+def git_head_sha(cwd: Path | None = None) -> str:
+    """Resolve current git HEAD SHA for build-manifest provenance."""
+    target = cwd or Path(__file__).resolve().parent
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=target, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
 
 
 def build_design_matrix(
@@ -1303,6 +1321,8 @@ def build_arc(
 ) -> dict[str, Any]:
     """Run pre-2023 dev selection, build descriptive ARC, and build strict daily as-of ARC arms."""
     t0 = time.perf_counter()
+    start_code_hashes = arc_loki_code_hashes()
+    start_git_head = git_head_sha()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     with TemporaryDirectory(prefix="arc-rows-") as dev_tmp:
@@ -1359,6 +1379,8 @@ def build_arc(
             box_model=box_model,
             artifacts=artifacts,
             t0=t0,
+            start_code_hashes=start_code_hashes,
+            start_git_head=start_git_head,
         )
 
 
@@ -1385,6 +1407,8 @@ def _materialize_arc(
     box_model: Mapping[str, Any],
     artifacts: dict[str, str],
     t0: float,
+    start_code_hashes: Mapping[str, str],
+    start_git_head: str,
 ) -> dict[str, Any]:
     all_pids = np.unique(np.concatenate([all_rows.offense.ravel(), all_rows.defense.ravel()]))
     ebv_asof_table = load_ebv_daily_table(action_ev_dir / "player_game_ebv_asof", ALL_RAPM_SEASONS)
@@ -1692,11 +1716,17 @@ def _materialize_arc(
             artifacts[f"asof/{arm}/{s}/ratings.parquet"] = r_sha
             artifacts[f"asof/{arm}/{s}/heads.parquet"] = h_sha
 
+    if arc_loki_code_hashes() != start_code_hashes or git_head_sha() != start_git_head:
+        raise RuntimeError(
+            "ARC source files or git HEAD changed during build; rerun from a dedicated worktree."
+        )
     elapsed = time.perf_counter() - t0
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
     action_ev_manifest = action_ev_dir / "manifest.json"
     manifest: dict[str, Any] = {
         "contract": CONTRACT,
+        "git_head": start_git_head,
+        "code_sha256": dict(start_code_hashes),
         "arms": list(arms),
         "asof_seasons": list(ASOF_OUTPUT_SEASONS),
         "dev_diagnostic_seasons": [2021, 2022],

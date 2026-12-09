@@ -51,7 +51,9 @@ from bil.models.arc_loki.arc import (
     SEASON_DAYS,
     _write_asof_partition,
     active_player_mask,
+    arc_loki_code_hashes,
     build_design_matrix,
+    git_head_sha,
     load_arc_daily_ratings,
     solve_ebv_rapm_from_gram,
 )
@@ -907,6 +909,8 @@ def build_loki(
 ) -> dict[str, Any]:
     """Fit pre-cutoff LOKI covariant subskill models and materialize daily predictive EBV-RAPM."""
     t0 = time.perf_counter()
+    start_code_hashes = arc_loki_code_hashes()
+    start_git_head = git_head_sha()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     arc_dev = json.loads((arc_dir / "dev_selection.json").read_text())
@@ -984,6 +988,8 @@ def build_loki(
             fit_meta=fit_meta,
             artifacts=artifacts,
             t0=t0,
+            start_code_hashes=start_code_hashes,
+            start_git_head=start_git_head,
         )
 
 
@@ -1005,6 +1011,8 @@ def _materialize_loki(
     fit_meta: Mapping[str, Any],
     artifacts: dict[str, str],
     t0: float,
+    start_code_hashes: Mapping[str, str],
+    start_git_head: str,
 ) -> dict[str, Any]:
     all_pids = np.unique(np.concatenate([all_rows.offense.ravel(), all_rows.defense.ravel()]))
     n_ctx = all_rows.context.shape[1]
@@ -1304,10 +1312,16 @@ def _materialize_loki(
             artifacts[f"asof/{arm}/{s}/ratings.parquet"] = r_sha
             artifacts[f"asof/{arm}/{s}/heads.parquet"] = h_sha
 
+    if arc_loki_code_hashes() != start_code_hashes or git_head_sha() != start_git_head:
+        raise RuntimeError(
+            "LOKI source files or git HEAD changed during build; rerun from a dedicated worktree."
+        )
     elapsed = time.perf_counter() - t0
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)
     manifest: dict[str, Any] = {
         "contract": CONTRACT,
+        "git_head": start_git_head,
+        "code_sha256": dict(start_code_hashes),
         "activity_window_days": ACTIVITY_WINDOW_DAYS,
         "arms": list(LOKI_ARMS),
         "asof_seasons": list(ASOF_OUTPUT_SEASONS),
