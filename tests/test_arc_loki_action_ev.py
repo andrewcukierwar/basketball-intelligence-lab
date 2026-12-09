@@ -206,8 +206,11 @@ def test_telescoping_shot_oreb_and1_steal_and_conservation() -> None:
 
     p105 = ebv_acc[("0022200001", date(2022, 10, 20), "regular", "A", "105")]
     rim_miss_conv = pricing.v_miss["rim"] - pricing.xpts["rim"]
-    # Blocker receives exact mirror of shooter's miss conversion on poss 2 (+ shares other poss)
-    assert p105[7] > -rim_miss_conv - 1.0
+    # Exact blocker d_shot_conversion: -rim_miss_conv on poss 2, plus -1/5 of poss 4 & poss 6 conv
+    poss4_conv = (2.0 - pricing.xpts["rim"]) + (pricing.v_miss_ft - pricing.xpts_and1)
+    poss6_conv = (1.0 + pricing.v_miss_ft) - pricing.xpts_ft_trip["2"]
+    expected_105_dconv = -rim_miss_conv - (poss4_conv + poss6_conv) / 5.0
+    assert p105[7] == pytest.approx(expected_105_dconv, abs=1e-12)
 
     # Shooting fouler 101 on poss 6 (2-FT trip) receives -0.50 * sel - 0.10 * sel = -0.60 * sel
     ft2_sel = pricing.xpts_ft_trip["2"] - pricing.mu
@@ -313,9 +316,24 @@ def test_dead_ball_team_rebound_between_fts_grouped_as_single_trip() -> None:
     p101 = ebv_acc[("0022200001", date(2022, 10, 20), "regular", "A", "101")]
     assert p101[4] == pytest.approx(0.0, abs=1e-12)
 
-    # Dead-ball team rebound inside FT trip must NOT contaminate v_oreb in estimate_action_pricing
-    est = estimate_action_pricing(2022, possessions)
-    assert est.v_oreb == pytest.approx(est.mu, abs=1e-12)
+    # Dead-ball team rebound inside FT trip must NOT contaminate v_oreb in estimate_action_pricing.
+    # Add a second possession with a real live OReb followed by a 2PT make: v_oreb must equal 2.0.
+    live_oreb_poss = _poss(
+        2,
+        "A",
+        "B",
+        team_a,
+        team_b,
+        2.0,
+        "made_shot",
+        (
+            PossessionEvent(5, "shot", "A", 0.0, "101", None, None, "atb3"),
+            PossessionEvent(6, "rebound", "A", 0.0, "102", None, None),
+            PossessionEvent(7, "shot", "A", 2.0, "102", None, None, "rim"),
+        ),
+    )
+    est = estimate_action_pricing(2022, [possessions[0], live_oreb_poss])
+    assert est.v_oreb == pytest.approx(2.0, abs=1e-12)
 
 
 def test_retained_possession_ft_telescopes_exactly() -> None:

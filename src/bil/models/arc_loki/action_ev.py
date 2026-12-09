@@ -279,12 +279,12 @@ def load_season_possessions(data_root: Path, source: SeasonSource) -> list[Posse
             SELECT m.game_id, m.possession_seq, e.seq, e.kind,
                    COALESCE(e.team_id, '') AS team_id,
                    CASE
-                       WHEN sa.attribution_rule = 'unassigned_dead_ball' THEN 0.0
+                       WHEN sa.possession_reason = 'unassigned_dead_ball' THEN 0.0
                        ELSE CAST(e.home_delta + e.away_delta AS DOUBLE)
                    END AS pts,
                    e.source_event_id,
                    a.p1, a.p2, a.p3,
-                   COALESCE(sa.attribution_rule, '') AS attribution_rule
+                   COALESCE(sa.possession_reason, '') AS possession_reason
             FROM read_parquet('{row_dir}/model_row.parquet') m
             JOIN read_parquet('{pilot_dir}/event.parquet') e
               ON e.game_id = m.game_id
@@ -304,8 +304,8 @@ def load_season_possessions(data_root: Path, source: SeasonSource) -> list[Posse
         ).fetchall()
 
     events_by_poss: dict[tuple[str, int], list[PossessionEvent]] = defaultdict(list)
-    for gid, pseq, seq, kind, team_id, pts, src_eid, p1, p2, p3, attr_rule in ev_rows:
-        if kind == "free_throw" and attr_rule == "unassigned_dead_ball":
+    for gid, pseq, seq, kind, team_id, pts, src_eid, p1, p2, p3, poss_reason in ev_rows:
+        if kind == "free_throw" and poss_reason == "unassigned_dead_ball":
             continue
         zone: str | None = None
         if kind == "shot":
@@ -1292,6 +1292,10 @@ def build_action_ev(
         p_path = out_dir / "pricing" / f"{year}.json"
         if p_path.exists():
             loaded = ActionPricing.from_dict(json.loads(p_path.read_text()))
+            if loaded.season != year:
+                raise ValueError(
+                    f"Cached pricing {p_path} has season={loaded.season}, expected {year}"
+                )
             pricings[year] = loaded
             return loaded
         raise ValueError(
