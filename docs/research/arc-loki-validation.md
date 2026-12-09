@@ -1,13 +1,13 @@
-# ARC and LOKI M11 Benchmark Validation & Mechanism Ablations (#367 / #459)
+# ARC and LOKI M11 Benchmark Validation & Mechanism Ablations (#367 / #459 / #460)
 
 - **Tracking issue:** [#362](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/362)
-- **Validation & correction issues:** [#367](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/367), [#459](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/459) (companion model-fix issue: [#460](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/460))
-- **Specification & ADR:** [arc-loki-methodology.md](arc-loki-methodology.md) (`#363`), `ADR-0060` in [DECISIONS.md](../DECISIONS.md)
-- **Outcome status:** **`outcome_exposed`** — rescored under `#459` after Gold and Silver outcomes were previously inspected in PR #449.
-- **Freeze record (v1 rescore):** [arc-loki-freeze-v1-rescore.json](arc-loki-freeze-v1-rescore.json) (commit `e1cd64b`, `sha256: a02557a5d89a6c55c35c8eaec41e6289504a384270463368930a023547669bb4`)
-- **Pre-scoring historical freeze tags:** `m11c-prescoring-freeze` (`d3dc1ea`, `sha256: 2cf1abd3...`, under which PR #449's original `benchmark.json` ran) and `m11c-prescoring-freeze-initial` (`0796efb`, `sha256: f4565a2e...`). Both tags are pushed to `origin`.
-- **Machine-readable results:** [arc-loki-validation-v2.json](arc-loki-validation-v2.json)
-- **Zero-label compliance:** Zero published `lumahoops.org` ARC or LOKI ratings were read, downloaded, or used in any stage of `#363`–`#367` or `#459`.
+- **Validation & correction issues:** [#367](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/367), [#459](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/459) (v1 rescore, `outcome_exposed`), [#460](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/460) (v2 model fixes, **`outcome_informed`** — see **§8 below**)
+- **Specification & ADR:** [arc-loki-methodology.md](arc-loki-methodology.md) (`#363` / `#460`), `ADR-0060` in [DECISIONS.md](../DECISIONS.md)
+- **v2 Freeze record (`#460`, `outcome_informed`):** [arc-loki-freeze-v2.json](arc-loki-freeze-v2.json) (standalone freeze commit `25eed2c`, `git_head_at_freeze: 142d3e4`, `sha256: 33abced2cab176cd5a8c5357e59fb197fa336ff8303399de1c333a5c4bdd2df6`)
+- **v2 Machine-readable results (`#460`, `outcome_informed`):** [arc-loki-validation-v3.json](arc-loki-validation-v3.json)
+- **v1 Rescore freeze (`#459`, `outcome_exposed`):** [arc-loki-freeze-v1-rescore.json](arc-loki-freeze-v1-rescore.json) (commit `e1cd64b`, `git_head_at_freeze: b9b5b6f` parent commit, `sha256: a02557a5d89a6c55c35c8eaec41e6289504a384270463368930a023547669bb4`; results in [arc-loki-validation-v2.json](arc-loki-validation-v2.json))
+- **Pre-scoring historical freeze tags:** `m11c-prescoring-freeze` (`d3dc1ea72b5be8a686843fc4284e6f715d91828e`, `sha256: 2cf1abd3...`, under which PR #449's original `benchmark.json` ran) and `m11c-prescoring-freeze-initial` (`0796efb47775f18b7e8aa668c4483a71856c0d39`, `sha256: f4565a2e...`). Both tags are pushed to `origin`.
+- **Zero-label compliance:** Zero published `lumahoops.org` ARC or LOKI ratings were read, downloaded, or used in any stage of `#363`–`#367`, `#459`, or `#460`.
 
 ---
 
@@ -167,4 +167,75 @@ Single-season descriptive `arc` has mean year-to-year $r = 0.6568$ (2021→2025)
 
 1. **Hold M12 adoption decisions until `#460` completes:** Because v1's growing snapshot universe inflated `bias_sq` and unmatched ablation scales confounded `arc` vs. `arc_box_reg` and `loki` vs. its ablations, v1 does **not** establish an accuracy win for bottom-up EBV over box-regression or for LOKI's aging/context layers.
 2. **Retain bottom-up EBV as an explainability candidate (`< 1e-9` 8-leaf tree):** On level-neutral possession MSE, `arc` is statistically tied with `arc_box_reg` (`+0.65 / +1.53` calibrated, `+0.92 / +0.46` demeaned, CIs span zero) with a modest directional edge on projected game RMSE (`−0.032 / −0.035`), while trailing `arc_box_reg` on next-season independent RAPM (`0.432` vs. `0.498`) and trailing `xpm` v2 on all metrics.
-3. **Re-test after `#460` fixes:** Activity pruning, matched ablation arm scales/hyperparameters, and an out-of-sample LOKI covariant check (`#460`) will isolate the true level-neutral signal of EBV priors and covariant shrinkage (labelled outcome-informed).
+3. **Re-test after `#460` fixes:** Completed below in **§8** (explicitly labelled **`outcome_informed`**).
+
+---
+
+## 8. Outcome-Informed v2 Model Validation (`#460`)
+
+> **Outcome status: `outcome_informed` (non-confirmatory).** All `#460` model changes were designed and frozen (`arc-loki-freeze-v2.json`, commit `25eed2c`) *after* Gold and Silver outcomes from v1 had been inspected. Every parameter refit and hyperparameter selection in v2 still uses strictly pre-`2023-07-01` data with zero published LUMA labels, and results are reported strictly as **outcome-informed**.
+
+### 8.1 Summary of `#460` Methodology Fixes
+
+1. **Causal activity pruning (`ACTIVITY_WINDOW_DAYS = 365`, Original, outcome-informed):** Both `arc.py` and `loki.py` emit a player on `as_of_date` iff `last_played_day < as_of_date` and `last_played_day >= as_of_date - 365`. Daily snapshot size stabilized from v1's growing `863 → 1,256` players to a flat `605–648` active players across 2021–2025, collapsing `bias_sq` across every arm (Gold `loki`: `15.91 → 5.49`; Gold `loki_no_context`: `29.47 → 6.91`; Gold `arc`: `2.27 → 1.05`; Silver `arc`: `0.024`).
+2. **Strictly out-of-sample pre-2023 LOKI covariant vs. diagonal check:** For each pre-cutoff target season $s_t$, `pop_mean`, `within_var`, $\Sigma_{\text{cov}}$, $\Sigma_{\text{diag}}$, and `half_lives` are fit strictly on seasons $< s_t$. Out-of-sample standardized next-season subskill MSE is **`0.8449` (covariant) vs. `0.9220` (diagonal)** (`−8.36%`, `cov_beats_diag_pre2023 = true`), honestly higher than v1's in-sample `0.7057` vs. `0.7580` while confirming the subskill-level advantage.
+3. **Matched ablation arms:**
+   - All 4 LOKI arms (`loki`, `loki_diag`, `loki_no_aging`, `loki_no_context`) fit their own pre-cutoff prior scales $(s_O, s_D)$ identically (`loki`: `0.792 / 1.113`, `loki_diag`: `0.816 / 1.108`, `loki_no_aging`: `0.760 / 1.147`, `loki_no_context`: `0.794 / 1.173`).
+   - `arc_box_reg` regresses on zero-prior RAPM at dev-selected $(\lambda_O^*, \lambda_D^*) = (2000, 8000)$, selects its own pre-2023 `(h_box=6.0, k_box=500.0)` on identical dev checkpoints (`dev_mse = 14075.12` vs. `arc`'s `14076.88`), and jointly fits its own prior scales (`s_O = 1.749, s_D = 3.548` vs. `arc`'s `1.463 / 2.329`).
+4. **LOKI spec alignment & derived constants:** Implemented `team_pace` as the 3rd context feature (`[teammate_fga_100, teammate_3pa_100, team_pace]`), derived `league_opp_fga_100 = 89.68` and `foul_ft_share = 0.644` empirically from pre-cutoff counts (replacing hardcoded `88.0` and `0.25`), and registered all remaining empirical Bayes constants (`MIN_EXPOSURE_100 = 4.0`, `NOISE_DEBIAS_FRAC = 0.5`, `NOISE_DIAG_FLOOR = 0.15`, `AGING_RIDGE = 50.0`, `CONTEXT_RIDGE = 500.0`, `CONTEXT_WINDOW_DAYS = 180`, aging on prior mean only) in `arc-loki-methodology.md` §5–§6.
+5. **Extended pre-2023 ARC grids:** `h_lineup = 1.5` is now interior (`{0.75, 1.0, 1.5, 2.0, 3.0}`), while `h_box = 1.5` and `k_ebv = 4000` remain at the extended grid boundary (recorded limitation).
+6. **Carry-forward metadata & tests:** Fixed `fit_through` on carried-forward rows to `src_d - 1 day` and expanded ARC/LOKI unit tests from 12 to 18 passing tests.
+
+### 8.2 Outcome-Informed v2 Shared M11 Leaderboards
+
+#### `outer_gold_2023_25` (*outcome-informed*, 2023–25)
+
+| Model | Poss MSE (`matched`) | `var_mse` | `bias_sq` | Poss MSE (`calibrated`) | Proj RMSE | Proj LL | Actual RMSE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `darko_dpm` | 14267.50 | **14255.76** | 11.743 | **14256.41** | 14.0610 | 0.6075 | **13.8946** |
+| **`arc` (v2)** | **14258.46** | 14257.41 | **1.048** | 14258.16 | 14.0310 | **0.6060** | 13.9422 |
+| `arc_unit_scale` (v2) | 14258.92 | 14257.66 | 1.258 | 14258.88 | 14.0467 | 0.6063 | 13.9664 |
+| `arc_box_reg` (v2) | 14261.17 | 14257.10 | 4.074 | 14259.11 | 14.0558 | 0.6077 | 13.9502 |
+| `loki_no_aging` (v2) | 14263.26 | 14258.61 | 4.644 | 14259.65 | 14.0723 | 0.6090 | 14.0069 |
+| **`loki` (v2)** | 14264.28 | 14258.79 | 5.491 | 14259.78 | 14.0720 | 0.6090 | 14.0232 |
+| `loki_no_context` (v2) | 14265.72 | 14258.80 | 6.912 | 14260.25 | 14.0448 | 0.6073 | 13.9843 |
+| `loki_diag` (v2) | 14266.49 | 14259.10 | 7.392 | 14260.25 | 14.0686 | 0.6089 | 14.0085 |
+| `openrapm` | 14274.46 | 14260.25 | 14.211 | 14260.40 | **14.0096** | 0.6065 | 13.9753 |
+| `lebron` | 14263.13 | 14258.89 | 4.236 | 14261.68 | 14.0552 | 0.6086 | 14.0646 |
+| `ei_daily` | 14259.29 | 14258.02 | 1.274 | 14262.74 | 14.0862 | 0.6078 | 14.0056 |
+
+#### `silver_2025_26` (*outcome-informed*, 2025–26)
+
+| Model | Poss MSE (`matched`) | `var_mse` | `bias_sq` | Poss MSE (`calibrated`) | Proj RMSE | Proj LL | Actual RMSE |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `openrapm` | 14293.43 | 14283.32 | 10.105 | **14284.26** | **14.4334** | **0.5870** | **14.2618** |
+| `darko_dpm` | 14290.49 | 14283.17 | 7.318 | 14285.51 | 14.7287 | 0.6073 | 14.4502 |
+| `lebron` | 14286.07 | 14283.21 | 2.859 | 14287.36 | 14.6739 | 0.6032 | 14.5358 |
+| **`arc` (v2)** | 14283.27 | 14283.24 | 0.024 | 14287.42 | 14.6844 | 0.6046 | 14.4803 |
+| `arc_unit_scale` (v2) | 14283.83 | 14283.82 | **0.008** | 14288.39 | 14.6881 | 0.6052 | 14.5049 |
+| `arc_box_reg` (v2) | **14282.93** | **14282.30** | 0.627 | 14289.31 | 14.7231 | 0.6078 | 14.4493 |
+| `loki_no_aging` (v2) | 14285.08 | 14284.45 | 0.625 | 14290.13 | 14.7499 | 0.6084 | 14.5597 |
+| **`loki` (v2)** | 14285.38 | 14284.52 | 0.859 | 14290.34 | 14.7418 | 0.6082 | 14.5609 |
+| `loki_diag` (v2) | 14286.63 | 14284.87 | 1.752 | 14290.98 | 14.7312 | 0.6077 | 14.5450 |
+| `loki_no_context` (v2) | 14285.77 | 14284.35 | 1.421 | 14291.31 | 14.6818 | 0.6053 | 14.4835 |
+| `ei_daily` | 14285.35 | 14284.97 | 0.380 | 14292.18 | 14.7528 | 0.6111 | 14.5789 |
+
+### 8.3 Outcome-Informed v2 Mechanism Ablations (Paired 95% Game-Clustered CIs)
+
+| Pair | Gold Calibrated Poss | Silver Calibrated Poss | Gold Demeaned Poss | Silver Demeaned Poss | Gold Proj RMSE | Silver Proj RMSE |
+| --- | --- | --- | --- | --- | --- | --- |
+| `arc − arc_box_reg` | `−0.95 [−2.44, +0.58]` | `−1.89 [−4.08, +0.31]` | `+0.32 [−1.21, +1.80]` | `+0.94 [−1.14, +3.14]` | `−0.0248 [−0.0722, +0.0247]` | `−0.0388 [−0.1074, +0.0332]` |
+| `arc_unit_scale − arc_box_reg` | `−0.23 [−1.56, +1.07]` | `−0.92 [−2.79, +1.02]` | `+0.57 [−0.76, +1.83]` | `+1.52 [−0.34, +3.43]` | `−0.0091 [−0.0468, +0.0303]` | `−0.0350 [−0.0865, +0.0170]` |
+| `arc − arc_unit_scale` | `−0.72 [−1.57, +0.11]` | `−0.97 [−2.34, +0.47]` | `−0.25 [−1.10, +0.56]` | `−0.58 [−1.91, +0.81]` | `−0.0157 [−0.0360, +0.0045]` | `−0.0037 [−0.0350, +0.0297]` |
+| `loki − loki_diag` | **`−0.48 [−0.84, −0.14]`** | **`−0.65 [−1.16, −0.15]`** | `−0.31 [−0.66, +0.02]` | `−0.35 [−0.87, +0.15]` | `+0.0034 [−0.0031, +0.0095]` | `+0.0106 [+0.0010, +0.0196]` |
+| `loki − loki_no_aging` | `+0.13 [−0.08, +0.33]` | `+0.21 [−0.11, +0.54]` | `+0.17 [−0.03, +0.37]` | `+0.07 [−0.24, +0.39]` | `−0.0003 [−0.0048, +0.0039]` | `−0.0081 [−0.0145, −0.0012]` |
+| `loki − loki_no_context` | `−0.47 [−1.04, +0.10]` | `−0.97 [−1.85, −0.04]` | `−0.02 [−0.55, +0.52]` | `+0.17 [−0.69, +1.10]` | `+0.0272 [−0.0010, +0.0563]` | `+0.0600 [+0.0155, +0.1051]` |
+| `loki − arc` | `+1.61 [+0.44, +2.80]` | `+2.92 [+1.13, +4.82]` | `+1.37 [+0.17, +2.57]` | `+1.28 [−0.45, +3.06]` | `+0.0410 [+0.0006, +0.0845]` | `+0.0574 [−0.0029, +0.1197]` |
+
+- **Next-season independent zero-prior RAPM (2021→2022 .. 2024→2025):** `arc_box_reg` (`mean_r = 0.5013`, `RMSE = 2.714`) > `arc_unit_scale` (`0.4902`, `2.172`) > `arc` (`0.4556`, `2.902`) > `loki_no_aging` (`0.4384`) > `loki` (`0.4364`) > `loki_diag` (`0.4352`) > `loki_no_context` (`0.4319`).
+- **Rookie / low-minute slices (point `var_mse`, no paired slice CIs in M11):** On Gold, `arc_box_reg` (`14196.56` rookie, `14288.39` low-minute) and `arc` (`14197.01` / `14289.05`) both outperform `loki` (`14198.79` / `14290.23`) and `loki_diag` (`14199.19` / `14290.61`); same pattern on Silver (`arc` `14263.60` rookie vs. `loki` `14266.13`).
+
+### 8.4 Outcome-Informed v2 Verdicts & M12 Recommendation
+
+1. **`arc` v2 (EBV-RAPM):** Achieves **statistical parity** with matched `arc_box_reg` on possessions and games (all CIs span zero; favorable directional trend on calibrated possessions and projected games), strong Gold projected-game accuracy (`RMSE = 14.0310`, `LL = 0.6060`), and exact `< 1e-9` 8-leaf additive explainability. **Eligible for M12 ensemble consideration** on an **outcome-informed** basis (not confirmatory).
+2. **`loki` v2 (Covariant Subskill Projection):** Covariant shrinkage beats diagonal on strictly out-of-sample pre-2023 subskills (`0.8449` vs. `0.9220`) and calibrated possessions (`−0.48` Gold / `−0.65` Silver), but hurts slightly on game margins, and full `loki` trails `arc` across every M11 metric (`+1.61 / +2.92` calibrated possessions, `+0.0410 / +0.0574` projected game RMSE). **Does not advance to M12.**
