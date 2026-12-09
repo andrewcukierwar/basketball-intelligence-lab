@@ -1021,3 +1021,38 @@ V2 remains the event source of record.
   - the explicit `lebron-box-prior-hard-v1` manifest pin in `validation.py` (v2 already enforces it through `inputs_sha256`)
   - the `followups.py` docstring and `CODE` cleanups
 - **Unchanged:** ADR-0052, ADR-0053 and every frozen record.
+
+## ADR-0060 — EPM v2 frozen: raw SPM prior, W5-H365 decay, 4000/4000 penalties, #218 cold proxy
+
+- **Date:** 2026-12-09.
+- **Status:** Accepted, under the preregistered [EPM v2 protocol](research/epm-v2-protocol.md) and [addendum 1](research/epm-v2-addendum-1.md) (#438). Freeze record: [epm-freeze-v2.json](research/epm-freeze-v2.json).
+- **Context.** The protocol registered a staged selection for v2 of the strictly documented EPM construction, run on pre-2023 development folds only (2021–22 and 2022–23, common #161/#138 row universe):
+  - stage 1: block penalty screen over 70 configurations;
+  - stage 2: daily finalists against the v1 replay;
+  - stage 3: the isolated #218 cold-fallback toggle.
+  No EPM output was used anywhere (ADR-0001).
+- **Evidence (Experimental):**
+  - **Input gates passed.** Raw parity covered all 35 cells (max gap 9.5e-11 vs #215). The #215 anchors are ≤ 1.4e-14 at every R cutoff. The Skills gate gap is 0.0. Every audited date is before 2023-07-01.
+  - **Stage 2.** `raw × W5-H365 × (4000,4000)` against the v1 replay:
+    - regular-season possession MSE −0.870 (game CI [−1.59, −0.18], week CI [−1.68, −0.12]);
+    - negative in both seasons (−1.35 and −0.40);
+    - playoffs −0.87 (week lower bound −3.31);
+    - centered K0 total RMSE +0.003 (player lower bound −0.021).
+  - **Stage 3.** The #218 peer replacement proxy against the stage-2 candidate:
+    - the negative control is exact;
+    - regular season −0.122 (game CI [−0.21, −0.04], week CI [−0.25, −0.02]), negative in both seasons;
+    - playoffs −0.056;
+    - K0 +0.003 (player lower bound −0.027);
+    - no peer-support failures.
+- **Decision.** `epm_v2` = the #35 dated raw SPM prior, five-year window with a 365-day half-life, 4000/4000 penalties, W2 context held fixed, and the #218 cold replacement proxy computed within the arm's own fit support. The same proxy pair is the M11 absent-player fallback.
+  - `ei-v1-daily-r1pp-frozen` and every earlier freeze stay unchanged.
+  - The Skills prior was screened but not selected.
+- **Caveats.**
+  - The stage-2 winner is the best of 10 finalists on the same folds, so its passing gate is optimistic by construction.
+  - Stage 3 dropped #218's minimum-improvement and treated-games floors, a data-informed change registered in §5.3.
+  - Effects are small relative to possession noise: about 0.9 and 0.1 points² per possession, on an MSE of about 14,074.
+- **Next (not yet done):**
+  - outer validation on 2023–25 Gold and 2025–26 Silver via the #347/#403 M11 harness (`epm-validation-v2.md`);
+  - the M11 export for #348;
+  - the post-freeze #225 diagnostic.
+  Outer results are reported without retuning and do not reverse this freeze.
