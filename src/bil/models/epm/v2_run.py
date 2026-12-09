@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -89,6 +89,11 @@ class OriginForecast:
     ratings: dict[str, Ratings]
     solver: list[dict[str, Any]]
     audit: dict[str, Any]
+    # In-memory fit internals for post-fit interventions (stage 3); never serialized.
+    analysis: Any = None
+    prepared: dict[str, Any] = field(default_factory=dict)
+    fits: dict[str, Any] = field(default_factory=dict)
+    extra: dict[str, NDArray[Any]] = field(default_factory=dict)  # written with forecasts
 
 
 def fit_origin(
@@ -107,6 +112,7 @@ def fit_origin(
     prepared = universe.prepared(analysis, cutoff, sorted({a.prior for a in arms}))
     predictions = np.empty((scored.size, len(arms)), dtype=np.float64)
     ratings: dict[str, Ratings] = {}
+    fits: dict[str, Any] = {}
     for column, arm in enumerate(arms):
         prep = prepared[arm.prior]
         fit = fit_history(
@@ -118,6 +124,7 @@ def fit_origin(
             raise ValueError("a scored game overlaps the fit window")
         if scored.size:
             predictions[:, column] = predict_informed(analysis, prep, fit, scored)["ei"]
+        fits[arm.name] = fit
         ratings[arm.name] = as_of_ratings(
             prep,
             fit,
@@ -128,7 +135,7 @@ def fit_origin(
     if not np.isfinite(predictions).all():
         raise ValueError(f"nonfinite forecasts at {cutoff}")
     audit = {prior: prepared[prior].audit for prior in prepared if prior in PRIORS}
-    return OriginForecast(predictions, ratings, log, audit)
+    return OriginForecast(predictions, ratings, log, audit, analysis, prepared, fits)
 
 
 def _keys(universe: SeasonUniverse, scored: NDArray[np.int64]) -> dict[str, NDArray[Any]]:
@@ -231,6 +238,7 @@ def run_stage(
     repo: Path = REPO_ROOT,
     check_protocol: bool = True,
     addendum_sha256: str = ADDENDUM_SHA256,
+    fitter: Callable[..., OriginForecast] | None = None,
 ) -> str:
     """Fit, freeze and reveal every origin of ``stage``; publish the private index atomically."""
     if output.exists():
@@ -249,6 +257,9 @@ def run_stage(
         if check_protocol
         else {"unverified": True}
     )
+    if stage == "stage3" and fitter is None:
+        raise ValueError("stage 3 needs the cold-proxy fitter (v2_stage3.proxy_origin)")
+    fitter = fitter or fit_origin
     windows_for = windows_for or (block_windows if stage == "stage1" else daily_windows)
     max_fits, max_seconds = BUDGETS[stage]
     names = [a.name for a in arms]
@@ -289,7 +300,7 @@ def run_stage(
                     raise RuntimeError("registered wall-clock or memory budget exhausted")
                 t0 = perf_counter()
                 scored = universe.scored(window.cutoff, window.stop, window.role)
-                forecast = fit_origin(universe, window.cutoff, scored, arms)
+                forecast = fitter(universe, window.cutoff, scored, arms)
                 fits += len(arms)
                 files: dict[str, str] = {}
                 if scored.size:
@@ -298,6 +309,7 @@ def run_stage(
                         **_keys(universe, scored),
                         "arms": np.asarray(names),
                         "prediction": forecast.predictions,
+                        **forecast.extra,
                     }
                     np.savez_compressed(
                         path,

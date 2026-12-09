@@ -72,15 +72,20 @@ def paired(
     return out
 
 
-def load_stage2(run: Path, index_sha256: str) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+def load_stage2(
+    run: Path, index_sha256: str, *, stage: str = "stage2"
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
     """Concatenate every hashed daily origin per season: keys, day ordinals, forecasts, y."""
     index = read_json(checked_file(run / "index.json", index_sha256))
-    if index["stage"] != "stage2":
-        raise ValueError("not a stage-2 run")
+    if index["stage"] != stage:
+        raise ValueError(f"not a {stage} run")
     names: list[str] = index["arms"]
     seasons: dict[str, dict[str, Any]] = {}
     for season, entries in index["seasons"].items():
         parts: dict[str, list[Any]] = {k: [] for k in ("game", "day", "role", "prediction", "y")}
+        extras = ("treated_slots", "stage2_prediction") if stage == "stage3" else ()
+        for k in extras:
+            parts[k] = []
         seen: set[tuple[str, int]] = set()
         for entry in entries:
             files = entry["files"]
@@ -105,6 +110,7 @@ def load_stage2(run: Path, index_sha256: str) -> tuple[dict[str, Any], dict[str,
                     + date(1970, 1, 1).toordinal()
                 )
                 role = f["role"].astype(str)
+                extra = {k: f[k] for k in extras}
             if (
                 prediction.shape != (y.size, len(names))
                 or not np.isfinite(prediction).all()
@@ -116,8 +122,14 @@ def load_stage2(run: Path, index_sha256: str) -> tuple[dict[str, Any], dict[str,
             if len(keys) != y.size or keys & seen:
                 raise ValueError(f"{season} {label} repeats a scored key")
             seen |= keys
-            for k, v in zip(parts, (game, day, role, prediction, y), strict=True):
+            for k, v in zip(
+                ("game", "day", "role", "prediction", "y"),
+                (game, day, role, prediction, y),
+                strict=True,
+            ):
                 parts[k].append(v)
+            for k in extras:
+                parts[k].append(extra[k])
         seasons[season] = {k: np.concatenate(v) for k, v in parts.items()}
     return index, seasons
 
