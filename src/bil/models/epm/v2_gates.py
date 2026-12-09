@@ -72,7 +72,7 @@ def skills_gate(data: Path) -> dict[str, Any]:
         index = scored[b.label]
         prediction = predict_informed(analysis, prepared, fit, index)["ei"]
         end = cursor + index.size
-        gaps[f"{b.season}-{b.label}"] = float(np.max(np.abs(prediction - reference[cursor:end])))
+        gaps[b.label] = float(np.max(np.abs(prediction - reference[cursor:end])))
         cursor = end
     worst = max(gaps.values())
     return {

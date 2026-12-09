@@ -13,8 +13,9 @@ import pytest
 from bil.features.box import Appearance
 from bil.models.epm import v2_inputs
 from bil.models.epm.v2_inputs import SeasonUniverse
-from bil.models.epm.v2_run import V1, Arm, OriginForecast, daily_windows, fit_origin
+from bil.models.epm.v2_run import DECAYS, V1, Arm, OriginForecast, daily_windows, fit_origin
 from bil.models.expected_impact import SpmFit
+from bil.models.rapm.final_history import WINDOWS
 from bil.models.rapm.multiseason import Rows, build_matrix
 from bil.models.spm import CODES, LinearPrior
 
@@ -99,8 +100,8 @@ def _universe(
         for player in range(1, 13)
     ]
     universe.raw_receipt = {}
-    blocks = {"R1": OPENING, "R2": OPENING + timedelta(days=4), "R3": date(SEASON, 12, 1)}
-    blocks |= {"R4": date(SEASON + 1, 1, 1), "P": date(SEASON + 1, 4, 15)}
+    blocks = {"R1": OPENING, "R2": OPENING + timedelta(days=4), "R3": OPENING + timedelta(days=6)}
+    blocks |= {"R4": OPENING + timedelta(days=9), "P": date(SEASON + 1, 4, 15)}
     universe.source = SimpleNamespace(  # type: ignore[assignment]
         registry={
             "origins": {f"{SEASON}-{b}": {"cutoff": c.isoformat()} for b, c in blocks.items()}
@@ -151,7 +152,11 @@ def test_daily_calendar_opens_on_the_registered_opening_and_steps_by_played_day(
     windows = daily_windows(universe)
     assert [w.cutoff for w in windows] == [d for d in _days() if d >= OPENING]
     assert all(w.stop == w.cutoff + timedelta(days=1) for w in windows)
-    assert {w.anchor_block for w in windows} == {"R1", "R2", None}
+    assert {w.anchor_block for w in windows} == {"R1", "R2", "R3", "R4", None}
+    registry = universe.source.registry["origins"]
+    registry[f"{SEASON}-R3"]["cutoff"] = (OPENING + timedelta(days=5)).isoformat()
+    with pytest.raises(ValueError, match="without a daily origin"):
+        daily_windows(universe)
     for window in windows:
         rows = universe.scored(window.cutoff, window.stop)
         assert np.all(universe.rows.day[rows] == window.cutoff.toordinal())
@@ -252,3 +257,38 @@ def test_rows_dataclass_is_not_mutated_across_replays() -> None:
     before = replace(universe.rows).offense.copy()
     _replay(universe, OPENING)
     np.testing.assert_array_equal(universe.rows.offense, before)
+
+
+def test_registered_weights_are_finite_nonnegative_and_strictly_before_each_origin() -> None:
+    universe = _universe()
+    analysis = universe.analysis([])
+    for cutoff in universe.daily_calendar():
+        for window in DECAYS:
+            index, weights = analysis.window(cutoff, WINDOWS[window])
+            assert index.size and np.isfinite(weights).all() and (weights > 0).all()
+            assert int(np.max(universe.rows.day[index])) < cutoff.toordinal()
+
+
+def test_sparse_forecasts_match_a_dense_weighted_ridge_oracle() -> None:
+    universe = _universe()
+    _replay(universe, OPENING + timedelta(days=3))
+    cutoff = OPENING + timedelta(days=4)
+    scored = universe.scored(cutoff, cutoff + timedelta(days=1))
+    arm = Arm("raw", "CAREER-H365", 4000.0, 2000.0)
+    forecast = fit_origin(universe, cutoff, scored, [arm])
+    analysis = universe.analysis([])
+    prepared = universe.prepared(analysis, cutoff, ["raw"])["raw"]
+    index, weight = analysis.window(cutoff, WINDOWS[arm.window])
+    matrix = analysis.design.matrix
+    shift = analysis.rows.context @ prepared.gamma + prepared.offset
+    target = analysis.rows.y[index] - shift[index]
+    root = np.sqrt(weight)
+    ridge = np.r_[
+        0.0,
+        np.repeat(np.sqrt([arm.offense_ridge, arm.defense_ridge]), analysis.design.size),
+    ]
+    dense = np.vstack((matrix[index].toarray() * root[:, None], np.diag(ridge)))
+    rhs = np.concatenate((target * root, np.zeros(ridge.size)))
+    oracle = np.linalg.lstsq(dense, rhs, rcond=None)[0]
+    expected = matrix[scored] @ oracle + shift[scored]
+    np.testing.assert_allclose(forecast.predictions[:, 0], expected, atol=1e-6, rtol=0)

@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -40,6 +40,8 @@ INNER_215 = "processed/final_rapm_history/issue-230-candidate-v1"
 INNER_215_SELECTION = "569f2e833946c2c49607b55f8752c83d8f027ef85288f790fd8133df8907d7a0"
 ANCHOR_TOLERANCE = 1e-6
 BUDGETS = {"stage1": (720, 90 * 60.0), "stage2": (None, 12 * 3600.0), "stage3": (None, 2 * 3600.0)}
+MAX_ARMS = {"stage1": 70, "stage2": 11, "stage3": 1}  # protocol §7 configuration limits
+CONVERGED = {0.0, 1.0, 2.0, 4.0, 5.0}  # as multiseason._solver_summary
 MAX_RSS_MIB = 6144
 
 
@@ -110,7 +112,7 @@ def fit_origin(
         fit = fit_history(
             analysis, prep, arm.window, arm.offense_ridge, arm.defense_ridge, label=arm.name
         )
-        if fit.info.get("stop") not in (1.0, 2.0):
+        if fit.info.get("stop") not in CONVERGED:
             raise ValueError(f"{arm.name} did not converge at {cutoff}: {fit.info}")
         if np.intersect1d(universe.rows.game[scored], universe.rows.game[prep.index]).size:
             raise ValueError("a scored game overlaps the fit window")
@@ -207,6 +209,10 @@ def block_windows(universe: SeasonUniverse) -> list[Window]:
 
 def daily_windows(universe: SeasonUniverse) -> list[Window]:
     blocks = {c: b for b, c in universe.block_cutoffs().items() if b != "P"}
+    missing = set(blocks) - set(universe.daily_calendar())
+    if missing:
+        # The daily v1 anchor compares fitted arrays at every R cutoff (protocol §7).
+        raise ValueError(f"R block cutoffs without a daily origin: {sorted(missing)}")
     return [
         Window(day.isoformat(), day, day + timedelta(days=1), None, blocks.get(day))
         for day in universe.daily_calendar()
@@ -231,6 +237,8 @@ def run_stage(
         raise FileExistsError(output)
     if stage not in BUDGETS or len({a.name for a in arms}) != len(arms):
         raise ValueError("unknown stage or duplicate arms")
+    if len(arms) > MAX_ARMS[stage]:
+        raise ValueError(f"{stage} registers at most {MAX_ARMS[stage]} configurations")
     if any(a.prior == "skills" for a in arms) and skills_manifest is None:
         raise ValueError("Skills arms need the pinned #148 manifest")
     protocol = (
@@ -343,6 +351,12 @@ def run_stage(
                         "seconds": perf_counter() - t0,
                     }
                 )
+            if stage != "stage1" and V1 in arms:
+                anchored = [
+                    e for e in entries if V1.name in cast(dict[str, float], e["anchor_gaps"])
+                ]
+                if len(anchored) != 4:
+                    raise ValueError(f"{season}: the v1 replay has {len(anchored)} of 4 anchors")
             records[str(season)] = entries
             del universe
         index = {
@@ -356,6 +370,8 @@ def run_stage(
             "seconds": perf_counter() - started,
             "peak_rss_mib": _peak_memory_mib(),
         }
+        if perf_counter() - started > max_seconds or _peak_memory_mib() > MAX_RSS_MIB:
+            raise RuntimeError("registered wall-clock or memory budget exhausted")
         write_json(stage_dir / "index.json", index)
         stage_dir.rename(output)
     return sha256_file(output / "index.json")
@@ -368,7 +384,6 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--arms", nargs="*", help="arm names; default: the full grid")
     parser.add_argument("--skills-manifest", default=None)
-    parser.add_argument("--addendum-sha256", default=ADDENDUM_SHA256)
     args = parser.parse_args()
     arms = [Arm.parse(n) for n in args.arms] if args.arms else list(grid())
     digest = run_stage(
@@ -377,7 +392,6 @@ def main() -> None:
         args.stage,
         arms,
         skills_manifest=args.skills_manifest,
-        addendum_sha256=args.addendum_sha256,
     )
     print(json.dumps({"index_sha256": digest}))
 

@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from bil.models.epm.v2_inputs import PRIORS
-from bil.models.epm.v2_run import DECAYS, INNER_215, INNER_215_SELECTION, Arm
+from bil.models.epm.v2_run import DECAYS, INNER_215, INNER_215_SELECTION, Arm, grid
 from bil.models.rapm.final_history_selection import FIXED_RIDGE, PENALTIES, TIE_TOLERANCE
 from bil.models.spm_build import checked_file, read_json
 
@@ -57,7 +57,11 @@ def score_stage1(data: Path, run: Path, index_sha256: str) -> dict[str, Any]:
     index = read_json(checked_file(run / "index.json", index_sha256))
     if index["stage"] != "stage1":
         raise ValueError("not a stage-1 run")
+    if not {"protocol", "addendum"} <= set(index["verification"]):
+        raise ValueError("the stage-1 run did not verify the protocol and addendum")
     names: list[str] = index["arms"]
+    if set(names) != {a.name for a in grid()}:
+        raise ValueError("stage 1 must run the full 70-configuration grid")
     se: dict[str, list[float]] = defaultdict(list)
     count = 0
     blocks: dict[str, Any] = {}
@@ -99,7 +103,7 @@ def score_stage1(data: Path, run: Path, index_sha256: str) -> dict[str, Any]:
         if possessions != count:
             raise ValueError("#215 and v2 block possession counts differ")
         gaps[name] = abs(total / possessions - pooled[name])
-    parity_passed = bool(gaps) and max(gaps.values()) <= PARITY_TOLERANCE
+    parity_passed = len(gaps) == 35 and max(gaps.values()) <= PARITY_TOLERANCE
     return {
         "stage": "stage1",
         "index_sha256": index_sha256,
