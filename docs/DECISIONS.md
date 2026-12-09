@@ -1090,3 +1090,12 @@ V2 remains the event source of record.
   - the M11 export for #348;
   - the post-freeze #225 diagnostic.
   Outer results are reported without retuning and do not reverse this freeze.
+- **Outer outcome (2026-12-09, [epm-validation-v2.md](research/epm-validation-v2.md), [addendum 2](research/epm-v2-addendum-2.md)).** Gates were exact: archive parity was 0.0 at all 419 archived origins, and the outer v1 gate was 0.0 against #129's arrays. `epm_v1_replay` matches `ei_daily` within 0.01 MSE. Against `ei_daily`, `epm_v2` gives:
+  - **Regular-season team games:** better in both cohorts and all minutes views. Projected margin RMSE −0.066 on Gold and −0.091 on Silver, with every interval below 0.
+  - **Possessions:** native, `context_calibrated` and `var_mse` all better.
+  - **Gold `context_matched`:** −0.43, inconclusive.
+  - **Gold `context_free` and Gold playoffs:** worse in the shared views, a #403 level shift. Playoff `var_mse` is +0.20.
+  - **Silver:** better in every view.
+  - **Opening K0:** −0.017 [−0.036, −0.0004].
+
+  The freeze stands. The canonical `epm_v2` export for #348 is private (`epm_v2/outer-v1/combined`). The §9 Expected EPM agreement was run afterwards (descriptive only): total r 0.884 for `epm_v2` vs 0.874 for v1.

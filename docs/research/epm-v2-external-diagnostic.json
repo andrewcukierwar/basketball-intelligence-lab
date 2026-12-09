@@ -1,0 +1,112 @@
+{
+  "agreement": {
+    "ei_v1_original": {
+      "defense": {
+        "bias": 0.21866286732365145,
+        "mae": 0.46267716275933607,
+        "pearson": 0.8424093061802626,
+        "rmse": 0.5969836097496958,
+        "spearman": 0.8261326297914243
+      },
+      "offense": {
+        "bias": 0.5229141267634855,
+        "mae": 0.8355257172199171,
+        "pearson": 0.8882677219845074,
+        "rmse": 1.0146588882317467,
+        "spearman": 0.8518814484913706
+      },
+      "players": 482,
+      "top25_overlap": 0.76,
+      "top50_overlap": 0.68,
+      "total": {
+        "bias": 0.741576994087137,
+        "mae": 1.0890440206431538,
+        "pearson": 0.8741748745848643,
+        "rmse": 1.311576422378688,
+        "spearman": 0.8522868513848129
+      }
+    },
+    "epm_v1_replay": {
+      "defense": {
+        "bias": 0.2186628558754345,
+        "mae": 0.4626771619288131,
+        "pearson": 0.8424093084545674,
+        "rmse": 0.596983602180716,
+        "spearman": 0.8261382872604234
+      },
+      "offense": {
+        "bias": 0.522914129956236,
+        "mae": 0.8355257130290212,
+        "pearson": 0.8882677257937206,
+        "rmse": 1.0146588799225353,
+        "spearman": 0.8518814484913706
+      },
+      "players": 482,
+      "top25_overlap": 0.76,
+      "top50_overlap": 0.68,
+      "total": {
+        "bias": 0.7415769858316705,
+        "mae": 1.0890440198661004,
+        "pearson": 0.8741748769709208,
+        "rmse": 1.3115764087126764,
+        "spearman": 0.8522868513848129
+      }
+    },
+    "epm_v2": {
+      "defense": {
+        "bias": 0.21293611421059538,
+        "mae": 0.4536936452695853,
+        "pearson": 0.8619006137629828,
+        "rmse": 0.5852278067869221,
+        "spearman": 0.8460428260175691
+      },
+      "offense": {
+        "bias": 0.5680753590545989,
+        "mae": 0.8246315003570039,
+        "pearson": 0.8973620031326173,
+        "rmse": 1.0024576336022282,
+        "spearman": 0.8613953174361647
+      },
+      "players": 482,
+      "top25_overlap": 0.8,
+      "top50_overlap": 0.74,
+      "total": {
+        "bias": 0.7810114732651943,
+        "mae": 1.0576055759316472,
+        "pearson": 0.8839180130665826,
+        "rmse": 1.29361414961393,
+        "spearman": 0.8635974028360823
+      }
+    }
+  },
+  "capture": {
+    "capture": "20250718200357",
+    "data_dates": [
+      "2025-06-22"
+    ],
+    "dropped_missing": 0,
+    "form": "expected",
+    "multi_stint_players": 0,
+    "other_season_or_type_rows": 0,
+    "players": 587,
+    "sha256": "93189c0b359c29583d1e40dcc256398bad648970a906b47a4add27a1b018739e"
+  },
+  "cohort": {
+    "players": 482,
+    "rule": "matched in every table; EI window >= 1,000"
+  },
+  "ei_inputs": {
+    "issue-35-v1": {
+      "manifest_sha256": "db254b8c450034a0142255c40301e74cd6ddc59d505ab6d7aef983f846fce5d1"
+    },
+    "issue-36-v1": {
+      "manifest_sha256": "f74fc2a5e76b7a22964ca8b96736344bc49f3611dd0acf37fbdaeb9ae130a131"
+    }
+  },
+  "ei_snapshot": {
+    "as_of": "2025-07-01",
+    "run": "issue-36-v1"
+  },
+  "evidence": "Post-freeze descriptive external agreement (ADR-0001). Selects nothing.",
+  "v2_snapshot": "2025-07-01"
+}
