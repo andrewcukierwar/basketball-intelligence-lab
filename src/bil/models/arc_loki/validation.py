@@ -1,14 +1,18 @@
-"""Freeze-first M11 benchmark validation and mechanism ablations for ARC & LOKI (M11c.5 / #367).
+"""Freeze-first M11 benchmark validation and mechanism ablations for ARC & LOKI (#367 / #459).
 
-Implements ``docs/research/arc-loki-methodology.md`` §7 and ADR-0060:
-1. ``freeze``: commits ``docs/research/arc-loki-freeze-v1.json`` hashing all code in
+Implements ``docs/research/arc-loki-methodology.md`` §7, ADR-0060, and #459 corrections:
+1. ``freeze``: writes ``docs/research/arc-loki-freeze-v1-rescore.json`` hashing all code in
    ``src/bil/models/arc_loki/``, methodology spec, action-EV / ARC / LOKI manifests, and
-   pre-2023 fitted parameters BEFORE scoring any 2023+ outcome.
-2. ``score``: verifies the committed freeze record matches disk, exports all 7 ARC/LOKI
-   arms as canonical M11 interchange Parquets, runs BIL's shared M11 evaluation harness
-   (``bil.evaluation.m11_run.run``) on ``outer_gold_2023_25`` and ``silver_2025_26``,
-   computes direct paired CIs for preregistered mechanism ablations and descriptive vs.
-   as-of stability diagnostics, and writes ``docs/research/arc-loki-validation-v1.json``.
+   pre-2023 fitted parameters. Must be committed BEFORE running ``score``.
+2. ``score``: verifies the freeze record matches disk, exports all 7 ARC/LOKI arms as
+   canonical M11 interchange Parquets bound to ``freeze_sha256``, runs BIL's shared M11
+   harness (``bil.evaluation.m11_run.run``) and verifies ``m11_results/manifest.json``
+   binds every arm to the exact verified ``freeze_sha256`` (never reusing a mismatched cache),
+   computes matched, calibrated (#403 dev intercepts), and demeaned (``var_mse`` analogue)
+   paired possession deltas with game-clustered 95% CIs, computes paired game-margin RMSE
+   and log-loss 95% CIs for every ablation pair, computes next-season independent RAPM
+   prediction diagnostics and xPM v2 comparator rows, and writes
+   ``docs/research/arc-loki-validation-v2.json`` (explicitly labelled ``outcome_exposed``).
 
 Usage:
     uv run python -m bil.models.arc_loki.validation freeze
@@ -20,6 +24,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from datetime import date
@@ -29,34 +34,52 @@ from typing import Any
 
 import duckdb
 import numpy as np
+from numpy.typing import NDArray
 
 from bil.evaluation import m11_inputs, m11_run
-from bil.evaluation.m11 import ContextHead, possession_ratings
+from bil.evaluation.m11 import (
+    ContextHead,
+    MinutesView,
+    calibrate,
+    daily_head,
+    game_raw,
+    possession_ratings,
+)
 from bil.evaluation.m11_inputs import (
     COHORTS,
     RESEARCH,
     archived_inputs,
     load_rows,
+    match_games,
     match_possessions,
 )
+from bil.models.darko import validation as darko
+from bil.models.expected_impact_outer import ADDENDUM, parse_config
 from bil.models.lebron.luck import BOX_PINS
 from bil.models.rapm.multiseason import paired_delta
+from bil.models.refresh_cadence import _published_games
+from bil.models.team_outcomes import BoxIndex, paired
 
-CONTRACT = "arc-loki-validation-issue-367-v1"
+FloatArray = NDArray[np.float64]
+IntArray = NDArray[np.int64]
+
+CONTRACT = "arc-loki-validation-issue-367-v2"
+OUTCOME_STATUS = "outcome_exposed"
 ROOT = RESEARCH.parents[1]
-FREEZE_PATH = RESEARCH / "arc-loki-freeze-v1.json"
-RESULTS_PATH = RESEARCH / "arc-loki-validation-v1.json"
+FREEZE_PATH = RESEARCH / "arc-loki-freeze-v1-rescore.json"
+RESULTS_PATH = RESEARCH / "arc-loki-validation-v2.json"
 
 DATA_ROOT = ROOT / "data"
 ARC_LOKI_DIR = DATA_ROOT / "processed" / "arc_loki"
 M11_CACHE = DATA_ROOT / "processed" / "m11" / "issue-347-four-model-v1" / "rating-cache"
 M11_BASELINE = DATA_ROOT / "processed" / "openrapm" / "v3-run" / "baseline.npz"
-M11_OUT_DIR = ARC_LOKI_DIR / "validation-v1"
+M11_OUT_DIR = ARC_LOKI_DIR / "validation-v2"
 
 ARC_ARMS: tuple[str, ...] = ("arc", "arc_unit_scale", "arc_box_reg")
 LOKI_ARMS: tuple[str, ...] = ("loki", "loki_diag", "loki_no_aging", "loki_no_context")
 ALL_ARMS: tuple[str, ...] = (*LOKI_ARMS, *ARC_ARMS)
 EXPORT_SEASONS: tuple[int, ...] = (2021, 2022, 2023, 2024, 2025)
+DEV_YEARS: tuple[int, ...] = (2021, 2022)
 
 CODE_FILES: tuple[str, ...] = (
     "src/bil/models/arc_loki/__init__.py",
@@ -88,7 +111,7 @@ def _git_head() -> str:
 
 
 def write_freeze(freeze_path: Path = FREEZE_PATH) -> dict[str, Any]:
-    """Build and write the pre-scoring freeze record for ARC and LOKI (#367)."""
+    """Build and write the freeze record for ARC and LOKI validation (#367 / #459)."""
     code_hashes = {rel: _sha256_file(ROOT / rel) for rel in CODE_FILES}
     doc_hashes = {rel: _sha256_file(ROOT / rel) for rel in DOC_FILES}
     manifest_hashes = {rel: _sha256_file(ROOT / rel) for rel in MANIFEST_FILES}
@@ -99,7 +122,12 @@ def write_freeze(freeze_path: Path = FREEZE_PATH) -> dict[str, Any]:
 
     record: dict[str, Any] = {
         "contract": CONTRACT,
+        "outcome_status": OUTCOME_STATUS,
         "git_head_at_freeze": _git_head(),
+        "prescoring_tags": {
+            "m11c-prescoring-freeze": "d3dc1ea",
+            "m11c-prescoring-freeze-initial": "0796efb",
+        },
         "arms": list(ALL_ARMS),
         "primary_arms": ["loki", "arc"],
         "ablation_pairs": [
@@ -136,19 +164,45 @@ def write_freeze(freeze_path: Path = FREEZE_PATH) -> dict[str, Any]:
     return record
 
 
-def verify_freeze(freeze_path: Path = FREEZE_PATH) -> tuple[dict[str, Any], str]:
+def verify_freeze(
+    freeze_path: Path = FREEZE_PATH,
+    *,
+    root: Path = ROOT,
+) -> tuple[dict[str, Any], str]:
     """Verify the freeze record matches all code, docs, and manifests on disk."""
     if not freeze_path.exists():
         raise FileNotFoundError(f"Freeze record missing: {freeze_path}. Run `freeze` first.")
     record: dict[str, Any] = json.loads(freeze_path.read_text())
     for group in ("code_sha256", "docs_sha256", "manifests_sha256"):
         for rel, expected in record[group].items():
-            actual = _sha256_file(ROOT / rel)
+            actual = _sha256_file(root / rel)
             if actual != expected:
                 raise ValueError(
                     f"Freeze hash mismatch for {rel}: expected {expected[:12]}, got {actual[:12]}"
                 )
     return record, _sha256_file(freeze_path)
+
+
+def verify_benchmark_binding(
+    m11_out: Path,
+    expected_arms: Sequence[str],
+    expected_freeze_sha: str,
+) -> dict[str, Any]:
+    """Verify that m11_out/manifest.json binds every arm to ``expected_freeze_sha``."""
+    manifest_path = m11_out / "manifest.json"
+    bench_path = m11_out / "benchmark.json"
+    if not manifest_path.exists() or not bench_path.exists():
+        raise FileNotFoundError(f"Missing M11 benchmark outputs in {m11_out}")
+    manifest: dict[str, Any] = json.loads(manifest_path.read_text())
+    bindings = manifest.get("adapter_config_hashes", {})
+    for arm in expected_arms:
+        bound = bindings.get(arm)
+        if bound != expected_freeze_sha:
+            raise ValueError(
+                f"Benchmark binding mismatch for {arm}: bound={bound!r}, "
+                f"expected freeze={expected_freeze_sha!r}"
+            )
+    return manifest
 
 
 def export_canonical_parquets(
@@ -166,7 +220,6 @@ def export_canonical_parquets(
     export_dir.mkdir(parents=True, exist_ok=True)
     canonical: dict[str, tuple[Path, str]] = {}
 
-    # All scheduled regular-season & playoff game dates per season from team_game_logs
     game_dates_by_season: dict[int, set[date]] = {}
     with duckdb.connect() as con:
         for s in seasons:
@@ -176,7 +229,8 @@ def export_canonical_parquets(
                 game_dates_by_season[s] = {
                     d
                     for (d,) in con.execute(
-                        f"SELECT DISTINCT game_date FROM read_parquet('{tlog}') WHERE game_date IS NOT NULL"
+                        f"SELECT DISTINCT game_date FROM read_parquet('{tlog}') "
+                        "WHERE game_date IS NOT NULL"
                     ).fetchall()
                 }
             else:
@@ -244,11 +298,37 @@ def export_canonical_parquets(
     return canonical
 
 
+def compute_paired_possession_views(
+    y: FloatArray,
+    pred_cand: FloatArray,
+    pred_ref: FloatArray,
+    intercept_cand: float,
+    intercept_ref: float,
+    clusters: IntArray,
+) -> dict[str, dict[str, Any]]:
+    """Compute matched, #403-calibrated, and demeaned (var_mse analogue) paired deltas."""
+    cl = {"game": clusters}
+    matched = paired_delta(y, pred_cand, pred_ref, cl)
+    calibrated = paired_delta(y, pred_cand + intercept_cand, pred_ref + intercept_ref, cl)
+    demeaned = paired_delta(
+        y,
+        pred_cand + float(np.mean(y - pred_cand)),
+        pred_ref + float(np.mean(y - pred_ref)),
+        cl,
+    )
+    return {
+        "matched": matched,
+        "calibrated": calibrated,
+        "demeaned": demeaned,
+    }
+
+
 def _compute_ablation_paired_deltas(
     canonical: Mapping[str, tuple[Path, str]],
     ablation_pairs: Sequence[Sequence[str]],
-) -> dict[str, dict[str, Any]]:
-    """Compute game-clustered 95% paired possession-MSE CIs for preregistered ablation pairs."""
+    dev_intercepts: Mapping[str, float],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Compute matched/calibrated/demeaned possession CIs and game RMSE/log-loss CIs."""
     ctx_data = json.loads((RESEARCH / "m11-context-freeze.json").read_text())
     head = ContextHead(
         fit_through=date.fromisoformat(ctx_data["fit_through"]),
@@ -256,7 +336,31 @@ def _compute_ablation_paired_deltas(
         gamma=np.asarray(ctx_data["gamma"], dtype=np.float64),
     )
     _, captures = archived_inputs(DATA_ROOT, M11_BASELINE)
-    out: dict[str, dict[str, Any]] = {}
+    published, _ = _published_games(DATA_ROOT / "processed")
+    pace = float(published["pace"])
+    logs, games = darko._load_all_logs_and_games(
+        DATA_ROOT / "raw", parse_config(ADDENDUM.read_text())
+    )
+    index = BoxIndex.build(logs)
+    dev_games = [
+        g
+        for g in games
+        if g.season in DEV_YEARS and not g.playoff and g.home is not None and g.away is not None
+    ]
+
+    # Fit per-arm game calibration heads on 2021-22 dev games (exact M11 protocol)
+    game_heads: dict[str, dict[str, dict[str, float]]] = {"projected": {}, "actual": {}}
+    for arm in ALL_ARMS:
+        adapter = m11_inputs.load_rating_adapter(
+            arm, DATA_ROOT, M11_CACHE / "replay.duckdb", DEV_YEARS, canonical=canonical[arm]
+        )
+        for slot in ("projected", "actual"):
+            view: MinutesView = "projected" if slot == "projected" else "actual"
+            raw, _ = game_raw(dev_games, index, adapter, pace, view=view, established=False)
+            game_heads[slot][arm] = daily_head(dev_games, raw)
+
+    poss_out: dict[str, dict[str, Any]] = {}
+    game_out: dict[str, dict[str, Any]] = {}
 
     for label, (seasons, _) in COHORTS.items():
         capture = captures[label]
@@ -267,25 +371,161 @@ def _compute_ablation_paired_deltas(
             clusters = rows.game[selected]
             offset = head.offset(rows, selected)
 
-            preds: dict[str, np.ndarray] = {}
+            preds: dict[str, FloatArray] = {}
+            adapters: dict[str, Any] = {}
             for arm in ALL_ARMS:
                 adapter = m11_inputs.load_rating_adapter(
                     arm, DATA_ROOT, M11_CACHE / "replay.duckdb", seasons, canonical=canonical[arm]
                 )
+                adapters[arm] = adapter
                 sig = possession_ratings(rows, selected, adapter).signal
                 preds[arm] = head.level + offset + sig
 
-            pair_results: dict[str, Any] = {}
+            pair_poss: dict[str, Any] = {}
             for cand, ref in ablation_pairs:
-                delta = paired_delta(y, preds[cand], preds[ref], {"game": clusters})
-                pair_results[f"{cand}_vs_{ref}"] = delta
-            out[label] = pair_results
+                pair_poss[f"{cand}_vs_{ref}"] = compute_paired_possession_views(
+                    y,
+                    preds[cand],
+                    preds[ref],
+                    float(dev_intercepts[cand]),
+                    float(dev_intercepts[ref]),
+                    clusters,
+                )
+            poss_out[label] = pair_poss
+
+            # Paired game margin RMSE & log-loss 95% CIs on projected and actual minutes
+            actual_games = match_games(games, capture, seasons)
+            margin = np.asarray([g.margin for g in actual_games], dtype=np.float64)
+            game_clusters = {"game": np.arange(len(actual_games), dtype=np.int64)}
+            pair_games: dict[str, dict[str, Any]] = {"projected": {}, "actual": {}}
+            for slot in ("projected", "actual"):
+                view_s: MinutesView = "projected" if slot == "projected" else "actual"
+                cal_preds: dict[str, tuple[FloatArray, FloatArray]] = {}
+                for arm in ALL_ARMS:
+                    raw_g, _ = game_raw(
+                        actual_games, index, adapters[arm], pace, view=view_s, established=False
+                    )
+                    cal_preds[arm] = calibrate(raw_g, game_heads[slot][arm])
+                for cand, ref in ablation_pairs:
+                    pair_games[slot][f"{cand}_vs_{ref}"] = paired(
+                        margin, cal_preds[cand], cal_preds[ref], game_clusters
+                    )
+            game_out[label] = pair_games
+
+    return poss_out, game_out
+
+
+def _compute_next_season_rapm_prediction() -> dict[str, Any]:
+    """Evaluate season-end as-of ratings predicting next-season independent zero-prior RAPM."""
+    target_dir = DATA_ROOT / "processed" / "openrapm" / "v3" / "descriptive"
+    pairs = ((2022, 2023), (2023, 2024))
+    results: dict[str, dict[str, Any]] = {}
+
+    with duckdb.connect() as con:
+        targets: dict[int, dict[int, tuple[float, float]]] = {}
+        for _, next_s in pairs:
+            tp = target_dir / str(next_s) / "ratings.parquet"
+            if not tp.exists():
+                continue
+            targets[next_s] = {
+                int(pid): (float(rapm_tot), float(poss))
+                for pid, rapm_tot, poss in con.execute(
+                    f"SELECT player_id, rapm_total, possessions FROM read_parquet('{tp}') "
+                    "WHERE possessions >= 500"
+                ).fetchall()
+            }
+
+        for arm in ALL_ARMS:
+            root = ARC_LOKI_DIR / ("arc" if arm in ARC_ARMS else "loki") / "asof" / arm
+            arm_pairs: dict[str, dict[str, float | int]] = {}
+            for s, next_s in pairs:
+                if next_s not in targets:
+                    continue
+                rp = root / str(s) / "ratings.parquet"
+                if not rp.exists():
+                    continue
+                preds = {
+                    int(pid): float(val)
+                    for pid, val in con.execute(
+                        f"""
+                        WITH last_d AS (SELECT MAX(as_of_date) AS d FROM read_parquet('{rp}'))
+                        SELECT r.player_id, r.o_impact + r.d_impact
+                        FROM read_parquet('{rp}') r, last_d
+                        WHERE r.as_of_date = last_d.d
+                        """
+                    ).fetchall()
+                }
+                common = sorted(set(preds) & set(targets[next_s]))
+                if len(common) < 20:
+                    continue
+                x = np.array([preds[p] for p in common], dtype=np.float64)
+                y = np.array([targets[next_s][p][0] for p in common], dtype=np.float64)
+                w = np.array([targets[next_s][p][1] for p in common], dtype=np.float64)
+                wn = w / float(w.sum())
+                mx = float(wn @ x)
+                my = float(wn @ y)
+                cov = float(wn @ ((x - mx) * (y - my)))
+                sx = float(np.sqrt(wn @ ((x - mx) ** 2)))
+                sy = float(np.sqrt(wn @ ((y - my) ** 2)))
+                r_w = cov / max(sx * sy, 1e-12)
+                rmse_w = float(np.sqrt(wn @ ((x - y) ** 2)))
+                arm_pairs[f"{s}_to_{next_s}"] = {
+                    "n_players": len(common),
+                    "weighted_r": round(r_w, 4),
+                    "weighted_rmse": round(rmse_w, 4),
+                }
+            if arm_pairs:
+                results[arm] = {
+                    "pairs": arm_pairs,
+                    "mean_weighted_r": round(
+                        float(np.mean([v["weighted_r"] for v in arm_pairs.values()])), 4
+                    ),
+                    "mean_weighted_rmse": round(
+                        float(np.mean([v["weighted_rmse"] for v in arm_pairs.values()])), 4
+                    ),
+                }
+    return results
+
+
+def _load_xpm_v2_comparator() -> dict[str, Any] | None:
+    """Load frozen xPM v2 shared M11 benchmark rows if present on disk."""
+    xpm_bench = DATA_ROOT / "processed" / "xpm-validation-v2" / "shared" / "benchmark.json"
+    xpm_freeze = RESEARCH / "xpm-freeze-v2.json"
+    if not xpm_bench.exists() or not xpm_freeze.exists():
+        return None
+    xb = json.loads(xpm_bench.read_text())
+    out: dict[str, Any] = {
+        "source": "data/processed/xpm-validation-v2/shared/benchmark.json",
+        "freeze_sha256": _sha256_file(xpm_freeze),
+        "cohorts": {},
+    }
+    for coh in ("outer_gold_2023_25", "silver_2025_26"):
+        cm = xb["cohorts"][coh]["possessions"]["context_matched"]
+        cal = xb["cohorts"][coh]["possessions"]["context_calibrated"]
+        gp = xb["cohorts"][coh]["games"]["projected"]["arms"]["xpm"]
+        ga = xb["cohorts"][coh]["games"]["actual"]["arms"]["xpm"]
+        out["cohorts"][coh] = {
+            "poss_mse_matched": cm["mse"]["xpm"],
+            "poss_var_mse": cm["decomposition"]["xpm"]["var_mse"],
+            "poss_bias_sq": cm["decomposition"]["xpm"]["bias_sq"],
+            "poss_mse_calibrated": cal["mse"]["xpm"],
+            "proj_margin_rmse": gp["margin_rmse"],
+            "proj_log_loss": gp["log_loss"],
+            "proj_brier": gp["brier"],
+            "proj_cal_intercept": gp["calibration"]["intercept"],
+            "proj_cal_slope": gp["calibration"]["slope"],
+            "actual_margin_rmse": ga["margin_rmse"],
+            "actual_log_loss": ga["log_loss"],
+        }
     return out
 
 
 def _compute_stability_diagnostics() -> dict[str, Any]:
-    """Compare year-to-year stability (r) of descriptive ARC vs. daily as-of ARC & LOKI."""
-    # Descriptive season ARC (2021..2025)
+    """Compare year-to-year stability (r) of descriptive ARC vs. daily as-of ARC & LOKI.
+
+    Note: multi-season as-of snapshots overlap heavily under 1.5/3.0-season decay and retain
+    inactive players, so high r reflects mechanical overlap rather than independent stability.
+    """
     desc_by_season: dict[int, dict[int, float]] = {}
     with duckdb.connect() as con:
         for s in EXPORT_SEASONS:
@@ -297,7 +537,6 @@ def _compute_stability_diagnostics() -> dict[str, Any]:
                 ).fetchall()
             }
 
-    # Season-end daily as-of snapshots for arc and loki (2021..2025)
     asof_by_arm: dict[str, dict[int, dict[int, float]]] = {"arc": {}, "loki": {}, "loki_diag": {}}
     with duckdb.connect() as con:
         for arm in asof_by_arm:
@@ -332,7 +571,12 @@ def _compute_stability_diagnostics() -> dict[str, Any]:
         }
 
     return {
-        "descriptive_arc": _yoy_corr(desc_by_season),
+        "caveat": (
+            "Multi-season as-of snapshots share underlying games under 1.5/3.0-season decay "
+            "and retain inactive players, so r ~ 0.92-0.94 measures mechanical overlap rather "
+            "than independent year-to-year stability."
+        ),
+        "descriptive_single_season_arc": _yoy_corr(desc_by_season),
         "asof_arc": _yoy_corr(asof_by_arm["arc"]),
         "asof_loki": _yoy_corr(asof_by_arm["loki"]),
         "asof_loki_diag": _yoy_corr(asof_by_arm["loki_diag"]),
@@ -344,44 +588,57 @@ def score_frozen(
     out_dir: Path = M11_OUT_DIR,
     results_path: Path = RESULTS_PATH,
 ) -> dict[str, Any]:
-    """Verify freeze record, run shared M11 harness on all 7 arms, and emit validation JSON."""
+    """Verify freeze, run shared M11 harness with strict binding check, and emit validation JSON."""
     freeze_record, freeze_sha = verify_freeze(freeze_path)
     out_dir.mkdir(parents=True, exist_ok=True)
     canonical = export_canonical_parquets(out_dir, freeze_sha)
 
     m11_out = out_dir / "m11_results"
-    if not (m11_out / "benchmark.json").exists():
-        m11_run.run(DATA_ROOT, M11_CACHE, M11_BASELINE, m11_out, canonical=canonical)
-
+    if m11_out.exists():
+        shutil.rmtree(m11_out)
+    # Always run M11 harness freshly against the verified freeze (never trust a mismatched cache)
+    m11_run.run(DATA_ROOT, M11_CACHE, M11_BASELINE, m11_out, canonical=canonical)
+    m11_manifest = verify_benchmark_binding(m11_out, ALL_ARMS, freeze_sha)
     m11_summary = json.loads((m11_out / "benchmark.json").read_text())
-    ablation_deltas = _compute_ablation_paired_deltas(canonical, freeze_record["ablation_pairs"])
-    stability = _compute_stability_diagnostics()
 
-    # Load soft comparator xPM summary if present
-    xpm_ref: dict[str, Any] | None = None
-    xpm_path = RESEARCH / "xpm-validation-v1.json"
-    if xpm_path.exists():
-        xpm_data = json.loads(xpm_path.read_text())
-        xpm_ref = {"source": "docs/research/xpm-validation-v1.json", "keys": list(xpm_data.keys())}
+    dev_intercepts = m11_manifest["development_intercepts"]
+    ablation_poss, ablation_games = _compute_ablation_paired_deltas(
+        canonical, freeze_record["ablation_pairs"], dev_intercepts
+    )
+    next_season_rapm = _compute_next_season_rapm_prediction()
+    stability = _compute_stability_diagnostics()
+    xpm_v2 = _load_xpm_v2_comparator()
 
     report: dict[str, Any] = {
         "contract": CONTRACT,
+        "outcome_status": OUTCOME_STATUS,
         "freeze_sha256": freeze_sha,
         "frozen_parameters": freeze_record["frozen_parameters"],
+        "development_intercepts": dev_intercepts,
         "cohorts": m11_summary["cohorts"],
-        "diagnostics": m11_summary.get("diagnostics", {}),
-        "ablation_paired_deltas": ablation_deltas,
+        "ablation_paired_possessions": ablation_poss,
+        "ablation_paired_games": ablation_games,
+        "next_season_independent_rapm": next_season_rapm,
         "stability_diagnostics": stability,
-        "xpm_reference": xpm_ref,
+        "xpm_v2_comparator": xpm_v2,
+        "preregistered_deviations": {
+            "pulse_m11b_comparator": (
+                "M11b PULSE (#361) has not yet published a frozen daily M11 validation export."
+            ),
+            "u1_alpha_ast_ablation": (
+                "Deferred out of #459 because #459 prohibits modifying model code or rebuilding "
+                "model artifacts; tracked for #460 / future pre-2023 development study."
+            ),
+        },
     }
     results_path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     return report
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="ARC/LOKI M11 freeze and validation (#367).")
+    parser = argparse.ArgumentParser(description="ARC/LOKI M11 freeze and validation (#367/#459).")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("freeze", help="Write docs/research/arc-loki-freeze-v1.json")
+    sub.add_parser("freeze", help="Write docs/research/arc-loki-freeze-v1-rescore.json")
     sub.add_parser("score", help="Verify freeze and score ARC/LOKI on shared M11 harness")
     args = parser.parse_args(argv)
     if args.cmd == "freeze":
@@ -400,7 +657,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         rep = score_frozen()
         print(
             json.dumps(
-                {"results": str(RESULTS_PATH), "freeze_sha256": rep["freeze_sha256"]}, indent=2
+                {
+                    "results": str(RESULTS_PATH),
+                    "freeze_sha256": rep["freeze_sha256"],
+                    "outcome_status": rep["outcome_status"],
+                },
+                indent=2,
             )
         )
     return 0
