@@ -72,7 +72,7 @@
   - next-season RMSE for both years;
   - header and timing fixes;
   - a disclosure correcting the addendum's status wording.
-- **Native reproduction.** Added as a post-review check: the export plus heads reproduces stage 3 within 2.8e-14 (5,207 possessions).
+- **Native reproduction.** Added as a post-review check (`scripts/epm_v2_native_check.py`): the export plus heads reproduces stage 3 within 2.8e-14 (5,207 possessions, 89 with treated players). A focused re-review of `2313e6a` found no blockers; its three wording and reproducibility notes are applied.
 - **Deferred, non-blocking.** These would move code after the scoring commits:
   - assert that `epm_v2`'s gamma equals its own prepared gamma (`v2_outer.py:521`);
   - an end-to-end `export_season` heads test;

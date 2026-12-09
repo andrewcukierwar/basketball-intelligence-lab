@@ -17,14 +17,14 @@
 | M11 run (`v2_validate shared`) | `ed03527` | M9.6 parity errors ≤ 1.4e-14. 56 s. |
 | Week supplement and outer K0 | `ed03527` | Reproduces M11's MSE at gap 0.0 |
 | §9 diagnostic | `ed03527` | After the report was written |
-| Native reproduction (post-review check) | `16bc9c9` | The M11 native prediction rebuilt from `epm_v2.parquet` + `heads.parquet` equals the frozen stage-3 forecasts within 2.8e-14 on 5,207 possessions (5 archived 2021–22 origins, one in the playoffs) |
+| Native reproduction (post-review, `scripts/epm_v2_native_check.py`) | `16bc9c9` | The M11 native prediction rebuilt from `epm_v2.parquet` + `heads.parquet` equals the frozen stage-3 forecasts within 2.8e-14 on 5,207 possessions (5 archived 2021–22 origins, one in the playoffs; 89 with a cold-proxy-treated player) |
 
 **Arms.**
 - `epm_v2`: the frozen configuration.
 - `epm_v1_replay`: the v1 method on the same common universe.
 - `ei_daily`: M11's M9.6 replay, the registered reference.
 
-**Reference vs #129 (addendum 2 §5).** M11's `ei_daily` (the M9.6 replay) is the registered reference, but it is not bit-identical to #129's daily arrays. Measured on the 418,479 Gold keys before addendum 2 was committed, it differs on 10.2% of possessions: maximum gap 0.293, mean absolute gap 7.8e-5, and MSE 14,257.766 against 14,257.763 for #129. That 0.003 MSE gap is two orders of magnitude below every `epm_v2 − ei_daily` contrast reported here. The record keeps it as `ei_daily_vs_129`.
+**Reference vs #129 (addendum 2 §5).** M11's `ei_daily` (the M9.6 replay) is the registered reference, but it is not bit-identical to #129's daily arrays. Measured on the 418,479 Gold keys before addendum 2 was committed, it differs on 10.2% of possessions: maximum gap 0.293, mean absolute gap 7.8e-5, and MSE 14,257.766 against 14,257.763 for #129. That 0.003 MSE gap is two orders of magnitude below every `epm_v2 − ei_daily` possession MSE contrast reported here. The record keeps it as `ei_daily_vs_129`.
 
 **The replay matches the incumbent.** `epm_v1_replay` is within 0.01 MSE of `ei_daily` in every possession view, and identical on game metrics. So the different row universe (the #138 anti-join removes nothing after 2022) and the implementation contribute essentially nothing. The `epm_v2` contrasts below measure the frozen method change: the five-year 365-day-decay window, 4000/4000 penalties and the cold proxy.
 
@@ -117,7 +117,7 @@ The comparison is with the pinned #225 2024–25 Expected EPM capture. The cohor
   - native and calibrated possession MSE, and `var_mse`;
   - opening K0.
 - **Weaknesses.**
-  - Win accuracy and year-to-year rating stability are worse.
+  - Win accuracy is worse in five of six regular slots, and year-to-year rating stability is worse.
   - The primary Gold `context_matched` delta is inconclusive, −0.43.
   - Gold `context_free` and Gold playoffs are worse in the shared views, driven by a centering level shift (#403), not by ranking.
 - **Silver.** Every possession view is better, including playoffs, and every game RMSE view.
