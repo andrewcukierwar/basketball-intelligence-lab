@@ -149,6 +149,11 @@ def write_freeze(
     manifest_files: Sequence[str] = MANIFEST_FILES,
 ) -> dict[str, Any]:
     """Build and write the outcome-informed v2 freeze record for ARC and LOKI (#460 / #468)."""
+    if freeze_path.exists():
+        raise FileExistsError(
+            f"Refusing to overwrite existing freeze record: {freeze_path}. "
+            "Use a new freeze filename for a new version."
+        )
     code_hashes = {rel: _sha256_file(root / rel) for rel in CODE_FILES}
     doc_hashes = {rel: _sha256_file(root / rel) for rel in DOC_FILES}
     manifest_hashes = {rel: _sha256_file(root / rel) for rel in manifest_files}
