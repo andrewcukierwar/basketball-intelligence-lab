@@ -22,11 +22,13 @@ The previous session wrote the code and made the builds but did not record a han
 
 ## Key decisions and discoveries
 
-- **Universe term.** The new term matches R's exposure horizon (`rapm.MAX_AGE_DAYS`), so a player belongs to the universe whenever R can still rate him. The three players who remain unrated were all away for more than 1,825 days.
+- **Universe term.** The new term matches R's exposure horizon (`rapm.MAX_AGE_DAYS`), so membership tracks R's horizon. It counts box minutes rather than possession rows, so in 2011, 2013 and 2017, which have no possession rows, a member can have R = 0 while P and B90 still rate him. At the boundary, membership and R's weekly cutoff can differ by up to six days. The three players who remain unrated were all away for more than 1,825 days.
 - **Defense alpha.** The defense box-mapping alpha moved from 100 to 1. This follows from the rerun of the same pre-2023 selection; the grid is flat.
 - **Falsification.** It still triggers: no total interval excludes zero, and rookie offense is significantly worse with demographics. Low-experience defense now significantly favors demographics.
 
 ## Verification performed
+
+An independent Opus review (fresh read-only context) found no blockers. Its wording nits N1 and N4 are fixed.
 
 | Check | Actual result |
 | --- | --- |
@@ -42,6 +44,8 @@ No 2023+ outcome was scored.
 - `xpm-stack-v2` and `xpm-validation-v1` still read the superseded builds. #428 rebuilds the stack on v4/v3.
 
 ## Next actions
+
+- Review N2 (non-blocking, out of scope): veterans whose birth date is unknown still get the rookie-mean age. Imputing age by experience would be a possible follow-up.
 
 - Independent review, PR and merge.
 - #428 consumes `xpm-prior-v4` and `xpm-rolling-v3`.
