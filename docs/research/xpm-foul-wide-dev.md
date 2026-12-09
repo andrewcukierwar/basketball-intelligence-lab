@@ -37,10 +37,10 @@ The two definitions (spec §3.3, `possessions.py`) are:
 
 ## Results
 
-Run at `45d17eb` with the criterion unchanged since `0c1da10`. The aggregate is in [xpm-foul-wide-dev.json](xpm-foul-wide-dev.json).
+Run at `72790ee` with the criterion unchanged since `0c1da10`. A first run at `45d17eb` copied `DevScorer`'s scored-row mask instead of calling it; the rerun matches that run on every reported value. The aggregate is in [xpm-foul-wide-dev.json](xpm-foul-wide-dev.json).
 
-- **Rows.** The latest row loaded is dated 2023-06-12. 418,731 regular-season possessions are scored on 329 dates. The run took 59 s.
-- **Reproduction check.** `xpm`'s pooled MSE, 14,088.8215704, equals the value the #353 selection recorded for h = 730, λ_O = 2,000, λ_D = 1,000 in `xpm-rapm-v3/selection.json`. The scoring here reproduces the selection procedure exactly.
+- **Rows.** The script loads seasons starting 2016 through 2022, then keeps rows dated before 2023-07-01. The 1,825-day decay window behind the first origin (2021-10-01) starts on 2016-10-02, so this is the same weighted data `select_hyperparameters` sees. The latest row loaded is dated 2023-06-12. 418,731 regular-season possessions are scored on 329 dates. The run took 59 s.
+- **Reproduction check.** `xpm`'s pooled MSE, 14,088.8215704, equals, to floating-point summation order (difference about 1e-11), the value the #353 selection recorded for h = 730, λ_O = 2,000, λ_D = 1,000 in `xpm-rapm-v3/selection.json`. The scoring here reproduces the selection procedure.
 
 | Quantity | Value |
 | --- | --- |
@@ -64,7 +64,7 @@ Widening the window adds 3,163 flagged possessions over the two seasons, and the
 ## Reading
 
 - **The development result contradicts the v2 Gold and Silver sensitivity.** There, `foul-wide` was better by about 0.04–0.05.
-  - The two results do not measure the same thing. v2 scores the full native predictor: the stack of R, M60, box and prior with a lagged LEBRON level. This study scores the RAPM block forecast that selected the hyperparameters.
+  - The two results do not measure the same thing, and they use different seasons: 2021–23 development blocks here, 2023–26 there. v2 scores the full native predictor: the stack of R, M60, box and prior with a lagged LEBRON level. This study scores the RAPM block forecast that selected the hyperparameters.
   - The development difference rests on 2021-22. 2022-23 alone is inconclusive and leans toward `foul-wide`.
   - The Gold and Silver result had already been inspected, so it cannot overrule a pre-declared development criterion (ADR-0061).
 - **Decision.** Under the pre-declared rule, `foul_state` stays the primary definition. No spec amendment and no freeze version follow from #456. `foul-wide` stays a registered sensitivity and is reported as before.

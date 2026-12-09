@@ -86,7 +86,7 @@
   "foul_state_wide": 5799,
   "rows": 418731
  },
- "git_commit": "45d17eb4fb46470f46350ddd619f535463aa9d5f",
+ "git_commit": "72790eeff422d8ad70c86d3a29dd51203056b34b",
  "hyperparameters": {
   "defense_ridge": 1000.0,
   "half_life_days": 730.0,
@@ -127,7 +127,7 @@
   "xpm": 14088.821570429636
  },
  "possessions_manifest_sha256": "c0f236843a86a2393f961dcb8a605f0425d848fdc9ab84c01ea9d48c84a15e91",
- "runtime_seconds": 59.3,
+ "runtime_seconds": 59.1,
  "scored_dates": 329,
  "scored_rows": 418731,
  "verdict": "keep foul_state"

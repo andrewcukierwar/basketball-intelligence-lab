@@ -3,7 +3,7 @@
 - **Date:** 2026-12-09
 - **Status:** Awaiting review
 - **Related issues:** #456 (follow-up from #428 / PR #453)
-- **Branch:** `claude/issue-456-foul-wide-study`. The criterion was committed at `0c1da10`, and the run is at `45d17eb`.
+- **Branch:** `claude/issue-456-foul-wide-study`. The criterion was committed at `0c1da10`, and the run is at `72790ee`.
 
 ## Work completed
 
@@ -13,9 +13,9 @@
 
 ## Result and decision
 
-- **Result.** `foul-wide` minus `xpm` = **+0.307 [+0.081, +0.509]** per 100 possessions², so `foul-wide` is worse. By season: 2021-22 +0.75 (worse), 2022-23 −0.14 (inconclusive).
+- **Result.** `foul-wide` minus `xpm` = **+0.307 [+0.081, +0.509]** points² (per-100 scale), so `foul-wide` is worse. By season: 2021-22 +0.75 (worse), 2022-23 −0.14 (inconclusive).
 - **Decision.** The pre-declared rule says keep `foul_state`. No spec amendment and no new freeze.
-- **Reproduction check.** The `xpm` arm reproduces the #353 selection's pooled MSE exactly (14,088.8215704).
+- **Reproduction check.** The `xpm` arm reproduces the #353 selection's pooled MSE (14,088.8215704, equal to floating-point summation order).
 - **Discovery.** The fitted foul coefficient flips sign: `foul_state` is +0.2 to +2.7 and `foul_state_wide` is −3.5 to −2.2. The interpretation is Inferred and untested.
 
 ## Verification
