@@ -256,8 +256,9 @@ def record(data: Path) -> dict[str, Any]:
             "game_replacement": "pipm_classic and bpm_bpm2 use their frozen cold prior for game "
             "predictions (protocol: the frozen model's game replacement value). Outcome "
             "exposure: chosen after the #332/#338 shared game tables (cold 0, a registered "
-            "known deviation of those freezes) were seen; an external pre-freeze review measured the "
-            "effect at <= 0.010 actual-minutes and <= 0.00002 projected-minutes margin RMSE",
+            "known deviation of those freezes) were seen. A Gemini review the maintainer shared on "
+            "2026-12-10 reported the effect as about 0.007-0.010 actual-minutes and <= 0.00002 "
+            "projected-minutes margin RMSE; BIL did not reproduce that measurement",
             "references": "every arm is a paired reference (head-to-head)",
         },
         "arms": list(ARMS),
