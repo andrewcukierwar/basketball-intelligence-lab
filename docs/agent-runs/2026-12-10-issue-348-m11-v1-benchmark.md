@@ -1,7 +1,7 @@
 # Agent run: M11 v1 six-model benchmark (#348)
 
 - **Date:** 2026-12-10
-- **Status:** Awaiting CI and merge (reviews complete)
+- **Status:** Completed. Merged in PR #480 (`9041577`). Write-up corrections from the post-merge Gemini review are tracked in #481.
 - **Related issues:** #348 (parent #47), #346, #347, #403 / ADR-0058, #438 / ADR-0062, next #349
 - **Branch / commit / PR:** `claude/issue-348-m11-v1-benchmark`. Runner `38e7ee5`, `daa4bb0`, `30361c0`. Freeze `c4c5ec0` (pins code commit `30361c0`; pushed before scoring). Results `b385d4f`.
 
@@ -44,6 +44,7 @@ The maintainer asked Claude to run #348 autonomously. They attached a Gemini pre
 - **Results (Experimental).**
   - `epm_v2` leads the primary possession view in Gold and Silver.
   - On level-free `var_mse`, `darko_dpm` and `epm_v2` are tied at the top in Gold. In Silver, `epm_v2`, `darko_dpm`, `lebron` and `openrapm` are tied.
+  - Correction (#481): the offense-only, defense-only and segment `var_mse` values reverse several matched-MSE readings. For example, `darko_dpm` is lowest on offense-only `var_mse`, and EPM's edge over `darko_dpm` and `ei_daily` is defensive. Against `openrapm`, `pipm_classic` and `bpm_bpm2` it is still mostly offensive. See the benchmark doc.
   - PIPM and BPM trail on `var_mse` too.
   - On team games, `bpm_bpm2` (Gold) and `openrapm` (Silver) lead, and only `bpm_bpm2` beats `team_daily` in projected Gold.
   - In playoffs, the matched view is dominated by the #403 level bias.
