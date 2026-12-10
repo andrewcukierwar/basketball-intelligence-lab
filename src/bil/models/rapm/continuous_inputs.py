@@ -58,7 +58,7 @@ from bil.models.rapm.multiseason import REPO_ROOT, SeasonLoad, SeasonPin, load_s
 REGISTRATION = REPO_ROOT / "docs/research/regular-season-continuous-v1.json"
 # Unpinned sentinel: after the first successful `register` run, the lead pins this
 # constant to the SHA-256 printed by the register CLI for the registration file.
-REGISTRATION_SHA256 = "RUN_REGISTER_TO_PIN"
+REGISTRATION_SHA256 = "1f3e24f2970e30c39fd87246265d6187865d15818ee76bc9a9a2d96873bfbedc"
 REFERENCE = "expanded_15"  # the matched frozen #161 reference arm
 SEASONS = (2002, 2003, 2011, 2013)
 # Added seasons: (label, year, pilot build, row set, pilot snapshot).
