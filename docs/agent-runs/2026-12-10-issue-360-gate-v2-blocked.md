@@ -49,3 +49,16 @@
 ## Next actions
 
 - Once a decision is made: apply the amendment, if any, through a spec/ADR PR, then rerun the gate from the checkpoint. If it passes, run `python -m bil.models.pulse.current fit`, then `build` into a new `data/processed/pulse-current-v1`, then the M11 checks, Opus review and merge. Then #361.
+
+## Update: option 2 applied; still blocked (2026-12-10)
+
+- **Pre-build fixes.** Every #479 review fix is in at `1fe77eb`:
+  - as-of states without off-day leakage, and the rolling prior on every calendar day;
+  - MLE lower bounds and the build-guard diagonal fallback;
+  - `o_delta_centered`, and the level carryover without playoffs;
+  - the marginal `uncertainty_std` documented.
+- **New tests:** snapshot-after equivalence, `States.at` append invariance on off-days, the `rate_day` identity, the level carryover and the bounds. The full suite passes (1,535), and ruff and mypy are clean.
+- **ADR-0065** records the post hoc σ_0² amendment. Recomputed I(log σ_0²) ≈ 18, not the review's 13.
+- **Amended gate:** σ_0,O² profile LR 6.62, not covered. Every other check passes. Still blocked. The options are in the report: stop, Bonferroni family-wise (passes, but post hoc again), or a preregistered multi-seed calibration.
+- No real-data θ fit or build has been run.
+

@@ -1,8 +1,33 @@
 # Current PULSE Kalman filter: synthetic recovery gate (#360)
 
-**Status (v2, 2026-12-10): the upgraded gate failed on one binding sub-check.** In the main world, σ_0,O² was 6.97 against a true 4.0, outside the ×1.5 tolerance of criterion 3. Every other binding check passed. Spec §3.7 (amended at #475) says #360 stops before the real-data fit and reports. **No real-data θ fit, rolling-prior build or Current PULSE build has been run.** The tolerance has not been changed after the fact. A maintainer decision is needed (see "Options (v2)").
+**Status (v2-amended, 2026-12-10): the gate still fails, on σ_0,O² alone.** After the approved post hoc amendment (ADR-0065: σ_0² judged by 95% profile coverage), the σ_0,O² profile LR is 6.62 > 3.84. Every other check passes. #360 again stops before the real-data fit, and a second maintainer decision is needed (see "v2-amended"). The original v2 status follows.
+
+**v2 status: the upgraded gate failed on one binding sub-check.** In the main world, σ_0,O² was 6.97 against a true 4.0, outside the ×1.5 tolerance of criterion 3. Every other binding check passed. Spec §3.7 (amended at #475) says #360 stops before the real-data fit and reports. **No real-data θ fit, rolling-prior build or Current PULSE build has been run.** The tolerance has not been changed after the fact. A maintainer decision is needed (see "Options (v2)").
 **Specification:** [pulse-methodology.md](pulse-methodology.md) §3.6–§3.7, as amended at #475 (ADR-0064).
 **Results:** [pulse-kalman-gate-v2.json](pulse-kalman-gate-v2.json), from `scripts/pulse_kalman_gate.py` at commit `11f2d40`, with seeds 2023 (main) and 2024 (stress). It took 24,695 s with 8 worker processes. Diagnostics are in [pulse-kalman-gate-v2-diagnostics/](pulse-kalman-gate-v2-diagnostics/).
+
+## v2-amended gate (ADR-0065: σ_0² by profile coverage)
+
+**Results:** [pulse-kalman-gate-v2-amended.json](pulse-kalman-gate-v2-amended.json). It ran at commit `1fe77eb` and resumed from the v2 checkpoint, taking 6,881 s. Every v2 fit was reused: the two main starts, the eight q / Q_off profiles and the two stress starts. Only the four σ_0² profile fits are new, and they ran with the ADR-0065 lower bounds. The checkpointed θ̂ has Q̂_off,O = 1.04e-6, below the new 1e-5 bound. Clamping it changes ℓ by 1.9e-6.
+
+| Profile (truth fixed) | Start from θ̂ | Start from truth | LR | Covers (≤ 3.84) |
+| --- | --- | --- | --- | --- |
+| σ_0,O² = 4 | −527039.2229 | −527039.2229 | **6.62** | **No** |
+| σ_0,D² = 4 | −527037.2618 | −527037.2618 | 2.69 | Yes |
+| q_O, q_D, Q_off,O, Q_off,D (v2) | | | 0.33, 0.60, 1.09, 0.28 | Yes |
+
+- **The two starts agree to 1e-8.** The profile maximum is not an optimizer artefact.
+- **Everything else passes.** In the main world: criteria 1, 2, 4 and 5, σ_ε², and the two-start agreement. In the stress world: criteria 2 and 5. These are identical to v2.
+- **Reading (Inferred).**
+  - The likelihood excludes σ_0,O² = 4 at the 95% level on this one seed. The 48-seed score diagnostics show no systematic σ_0² bias (pooled mean score +0.18).
+  - With six profiled parameters at 95% each, a correctly specified MLE fails at least one profile on roughly a quarter of seeds. That rate assumes independence, and the parameters are correlated.
+  - A family-wise threshold over 6 profiles (Bonferroni, χ²₁ at 0.05/6) would be 6.96, which LR 6.62 would pass. That would be a second post hoc change. **It has not been adopted.**
+
+### Options (v2-amended, for maintainer decision; none taken)
+
+1. **Stop:** Current PULSE fails the gate, and #361 validates Season PULSE only.
+2. **Family-wise coverage (post hoc again).** Judge the six profiles at a Bonferroni-corrected 95% level (LR ≤ 6.96). The current results pass, and no compute is needed.
+3. **Preregistered multi-seed calibration** (the v2 option 3). For example, K new seeds, each requiring the exact MLE and 12 profile fits, which is about 4 h per seed with 8 workers. It passes if per-parameter coverage is consistent with 95%. This is the most defensible option and the most expensive.
 
 ## v2 gate results (exact block-filter MLE, uncapped drift)
 

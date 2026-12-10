@@ -1227,5 +1227,6 @@ V2 remains the event source of record.
   - **Build runtime guard.** It implements the preregistered diagonal fallback instead of exiting.
   - **`uncertainty_std`.** Documented as sqrt(var_o + var_d), from the marginal variances. It omits 2 Cov(o_i, d_i).
 - **Unchanged.** ADR-0057's zero-label and post-freeze-only rules, the pre-2023-07-01 MLE window, the seeds (2023, 2024; no reruns over seeds) and the #361 decision rules.
+- **Outcome (2026-12-10).** The amended gate (`1fe77eb`) still fails. The σ_0,O² profile LR is 6.62 > 3.84, and both starts agree to 1e-8. σ_0,D² gives 2.69, and every other check passes. #360 stops before the real-data fit again, pending a second maintainer decision ([gate report](research/pulse-kalman-gate.md)).
 - **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0064, ADR-0057
 
