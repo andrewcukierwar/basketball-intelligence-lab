@@ -42,6 +42,70 @@ possession rate, join physical lineup IDs and dates to the matching
 sum of offense or defense possession weights. Publish chart coverage beside
 rates. A zero denominator gives a missing rate.
 
+## Parquet schema
+
+Types use DuckDB’s Parquet reader representation. Nullable columns are covered by
+the observation and missingness rules above.
+
+**`foul`**
+
+```text
+game_id str, stream_revision i32, seq i32, game_date date, observed_date date,
+season_type str, committing_team_id str, drawn_player_id str, foul_type str,
+rim_contest_linked bool
+```
+
+**`lineup_game`**
+
+```text
+game_id str, stream_revision i32, lineup_id str, team_id str, player_ids str[],
+game_date date, observed_date date, season_type str, fga_for i64, fga_against i64,
+xfg_fga_for i64, xfg_fga_against i64, xfg_sum_for f64, xfg_sum_against f64
+```
+
+**`player_game`**
+
+```text
+game_id str, stream_revision i32, team_id str, player_id str, game_date date,
+observed_date date, season_type str, fga i64, mapped_fga i64, xfg_fga i64, xfg_sum f64,
+fouls_drawn_matched i64, shooting_fouls_drawn f64, nonshooting_fouls_drawn f64,
+opponent_fouls i64, opponent_fouls_linked i64, turnovers_linked i64,
+live_ball_turnovers f64, dead_ball_turnovers f64
+```
+
+**`possession_context`**
+
+```text
+game_id str, stream_revision i32, possession_seq i32, period i16, start_seq i32,
+end_seq i32, offense_team_id str, defense_team_id str, end_reason str, status str,
+game_date date, observed_date date, season_type str, prior_end_reason str,
+prior_end_seq i32, prior_offense str, prior_status str, prior_turnover_state str,
+after_timeout bool, first_action_delay_ms i32, possession_origin str, pace_context str
+```
+
+**`shot`**
+
+```text
+game_id str, stream_revision i32, seq i32, game_date date, observed_date date,
+season_type str, player_id str, team_id str, shot_class str, period_ms i32,
+possession_ms i32, transition i32, x i64, y i64, distance f64, zone str, action_type str,
+made i64, three i64, home_lineup_id str, away_lineup_id str, home_shot bool, xfg f64
+```
+
+**`turnover`**
+
+```text
+game_id str, stream_revision i32, seq i32, observed_date date, team_id str, player_id str,
+ball_state str
+```
+
+**`zone_player_game`**
+
+```text
+game_id str, stream_revision i32, player_id str, game_date date, observed_date date,
+zone str, attempts i64
+```
+
 ## Missingness, labels and drift
 
 - A chart match requires matching event ID, shooter and team. Team heaves

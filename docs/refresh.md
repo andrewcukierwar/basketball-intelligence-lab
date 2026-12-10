@@ -316,8 +316,9 @@ The six stderr logs were empty at inspection.
 | Mirror roster | Dec 7 15:35 | Nov 30 and Dec 7 Monday receipts, both with zero failures. |
 | Mirror tracking | Dec 7 15:50 | Nov 30 and Dec 7 Monday receipts, both with zero failures. |
 
-The Dec 4 log gap spans three collectors. The collector evidence does not
-establish its cause. Both weekly jobs have fired twice, clearing the Nov 30
+The Dec 4 gap spans three GUI-domain collectors. The host rebooted at 14:19
+and user-session activity is visible again at 18:51, consistent with the
+missing windows. Both weekly jobs have fired twice, clearing the Nov 30
 single-run observation. The four scheduled mirror receipts rehashed correctly
 with every object and receipt at mode `0444`. The Dec 7 roster and tracking
 manifest SHA-256 prefixes were `d1e08d9b71ae` and `0bfcb21b624a`.
