@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
 from scipy.sparse import diags  # type: ignore[import-untyped]
 
+import bil.models.arc_loki.arc as arc_mod
 from bil.models.arc_loki.arc import (
     ACTIVITY_WINDOW_DAYS,
     BOX_FEATURES,
@@ -289,3 +291,100 @@ def test_fit_box_regression_prior_strictly_pre_cutoff() -> None:
     np.testing.assert_array_equal(m_a["w_d"], m_b["w_d"])
     np.testing.assert_array_equal(m_a["x_mean"], m_b["x_mean"])
     np.testing.assert_array_equal(m_a["x_std"], m_b["x_std"])
+
+
+def test_materialize_arc_rejects_mid_build_code_or_head_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pids = np.arange(1, 11, dtype=np.int64)
+    d_pre = date(2020, 11, 10).toordinal()
+    off = np.array([[1, 2, 3, 4, 5], [6, 7, 8, 9, 10]], dtype=np.int64)
+    dfn = np.array([[6, 7, 8, 9, 10], [1, 2, 3, 4, 5]], dtype=np.int64)
+    rows = Rows(
+        season=np.array([2020, 2020], dtype=np.int64),
+        playoff=np.array([False, False], dtype=np.bool_),
+        day=np.array([d_pre, d_pre], dtype=np.int64),
+        game=np.array([0, 1], dtype=np.int64),
+        game_ids=("G0", "G1"),
+        team_game=np.array([0, 1], dtype=np.int64),
+        possession_seq=np.array([1, 1], dtype=np.int64),
+        period=np.array([1, 1], dtype=np.int64),
+        y=np.array([100.0, 120.0], dtype=np.float64),
+        offense=off,
+        defense=dfn,
+        context=np.zeros((2, 1), dtype=np.float64),
+        no_livedata=np.array([False, False], dtype=np.bool_),
+    )
+    empty_ebv = EBVDailyTable(
+        day=np.array([d_pre], dtype=np.int64),
+        player_id=np.array([1], dtype=np.int64),
+        o_poss=np.array([50.0], dtype=np.float64),
+        d_poss=np.array([50.0], dtype=np.float64),
+        leaves=np.zeros((1, 8), dtype=np.float64),
+    )
+    empty_box = BoxDailyTable(
+        day=np.full(10, d_pre, dtype=np.int64),
+        player_id=pids,
+        poss=np.full(10, 50.0, dtype=np.float64),
+        stats=np.ones((10, len(BOX_FEATURES)), dtype=np.float64),
+    )
+
+    monkeypatch.setattr(arc_mod, "ALL_RAPM_SEASONS", (2020,))
+    monkeypatch.setattr(arc_mod, "ASOF_OUTPUT_SEASONS", ())
+    monkeypatch.setattr(arc_mod, "load_ebv_daily_table", lambda *_a, **_k: empty_ebv)
+    monkeypatch.setattr(arc_mod, "load_box_daily_table", lambda *_a, **_k: empty_box)
+    monkeypatch.setattr(arc_mod, "_write_descriptive_season", lambda *_a, **_k: "0" * 64)
+    monkeypatch.setattr(arc_mod, "_write_asof_partition", lambda *_a, **_k: ("0" * 64, "0" * 64))
+
+    dummy_box_model = {
+        "x_mean": [0.0] * len(BOX_FEATURES),
+        "x_std": [1.0] * len(BOX_FEATURES),
+        "w_o": [0.0] * (len(BOX_FEATURES) + 1),
+        "w_d": [0.0] * (len(BOX_FEATURES) + 1),
+    }
+    dev_cfg = {
+        "pre_centering_net_bias_100": 0.0,
+        "pre_centering_bias_gate_passed": True,
+        "best_dev_mse": 1.0,
+        "box_reg_best_dev_mse": 1.0,
+    }
+
+    def _run(
+        end_hashes: dict[str, str],
+        end_head: str,
+    ) -> None:
+        monkeypatch.setattr(arc_mod, "arc_loki_code_hashes", lambda: end_hashes)
+        monkeypatch.setattr(arc_mod, "git_head_sha", lambda: end_head)
+        arc_mod._materialize_arc(
+            all_rows=rows,
+            data_root=tmp_path,
+            action_ev_dir=tmp_path,
+            out_dir=tmp_path / "out",
+            dev_cfg=dev_cfg,
+            h_lineup=1.5,
+            h_box=1.5,
+            k_ebv=1000.0,
+            lam_o=2000.0,
+            lam_d=8000.0,
+            s_o_star=1.0,
+            s_d_star=1.0,
+            box_h_box=6.0,
+            box_k_box=500.0,
+            box_s_o_star=1.0,
+            box_s_d_star=1.0,
+            cold_o=-1.0,
+            cold_d=-0.5,
+            box_model=dummy_box_model,
+            artifacts={"dev_selection.json": "0" * 64},
+            t0=0.0,
+            start_code_hashes={"src/bil/models/arc_loki/arc.py": "a" * 64},
+            start_git_head="1" * 40,
+        )
+
+    # 1. Code hash changes mid-build -> RuntimeError
+    with pytest.raises(RuntimeError, match="changed during build"):
+        _run({"src/bil/models/arc_loki/arc.py": "b" * 64}, "1" * 40)
+
+    # 2. Git HEAD changes mid-build -> RuntimeError
+    with pytest.raises(RuntimeError, match="changed during build"):
+        _run({"src/bil/models/arc_loki/arc.py": "a" * 64}, "2" * 40)
