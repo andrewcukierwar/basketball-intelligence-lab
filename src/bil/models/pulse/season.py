@@ -49,7 +49,7 @@ from bil.models.xpm import stack_build as xsb
 FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
 
-CONTRACT = "pulse-season-issue-359-v1"
+CONTRACT = "pulse-season-issue-476-v2"
 POSSESSIONS_BUILD = "xpm-possessions-v2"
 PLAIN = (3000.0, 4500.0)  # Inferred from C2 and C1 (spec §3.2)
 HOME_PENALTY = 300.0
@@ -58,6 +58,7 @@ EVAL_PARENT = 2023
 EARLY = (2004, 2005, 2006)
 MIN_TRAIN_MINUTES = 100.0
 WEIGHT_CAP = 10_000.0
+MIN_TARGET_EXPOSURE = 1_000.0  # #475: E_i floor for training rows
 LOW_EXPOSURE = 250.0
 ARMS: dict[str, dict[str, float] | None] = {
     "pulse": pr.STACK,
@@ -94,10 +95,23 @@ def parent_of(season: int) -> int:
 
 
 def target_parts(parent: int, canonical: Sequence[int]) -> list[tuple[int, float]]:
-    """(season, weight) pairs of R(parent) (spec §3.2)."""
+    """(season, weight) pairs of R(parent) (spec §3.2, amended at #475).
+
+    The decay counts canonical seasons: the most recent canonical season before the parent has
+    weight 1, the one before it 0.5 ** 0.5, and so on, so missing seasons remove no weight.
+    """
     if parent in EARLY:
         return [(k, 1.0) for k in canonical if k != parent and k <= DEV_LAST]
-    return [(k, 0.5 ** ((parent - 1 - k) / 2.0)) for k in canonical if k < parent]
+    earlier = sorted(k for k in canonical if k < parent)
+    n = len(earlier)
+    return [(k, 0.5 ** ((n - 1 - j) / 2.0)) for j, k in enumerate(earlier)]
+
+
+def recency(parent: int, season: int) -> float:
+    """Training-row recency rho_k = 0.5 ** ((t - 1 - k) / 2); 1 for early parents (§3.2)."""
+    if parent in EARLY:
+        return 1.0
+    return float(0.5 ** ((parent - 1 - season) / 2.0))
 
 
 def training_seasons(parent: int, box_seasons: Sequence[int]) -> list[int]:
@@ -179,23 +193,41 @@ def training(
     target: Target,
     feats: Mapping[int, feat.SeasonFeatures],
 ) -> pr.Training:
-    xs, players, seasons, weights, targets = [], [], [], [], []
+    """Training rows of a parent (§3.2, amended at #475).
+
+    Rows need >= 100 minutes and target exposure E_i >= 1,000. Each player has one weight
+    budget min(E_i, 10,000), shared among his kept rows in proportion to recency(parent, k).
+    """
+    xs, players, seasons, budget, rho, targets = [], [], [], [], [], []
     for k in training_seasons(parent, sorted(feats)):
         f = feats[k]
         o, d, exposure = target.lookup(f.players)
-        keep = (f.minutes >= MIN_TRAIN_MINUTES) & (exposure > 0)
+        keep = (f.minutes >= MIN_TRAIN_MINUTES) & (exposure >= MIN_TARGET_EXPOSURE)
         xs.append(f.x[keep])
         players.append(f.players[keep])
         seasons.append(np.full(int(keep.sum()), k))
-        weights.append(np.minimum(exposure[keep], WEIGHT_CAP))
+        budget.append(np.minimum(exposure[keep], WEIGHT_CAP))
+        rho.append(np.full(int(keep.sum()), recency(parent, k)))
         targets.append(np.column_stack([o[keep], d[keep]]))
+    pl = np.concatenate(players)
+    r = np.concatenate(rho)
+    _, inv = np.unique(pl, return_inverse=True)
+    share = r / np.bincount(inv, r)[inv]
     return pr.Training(
         np.vstack(xs),
-        np.concatenate(players),
+        pl,
         np.concatenate(seasons),
-        np.concatenate(weights),
+        np.concatenate(budget) * share,
         np.vstack(targets),
     )
+
+
+def retired_share(tr: pr.Training, feats: Mapping[int, feat.SeasonFeatures], parent: int) -> float:
+    """Share of training weight on players with no box minutes in the parent's last season."""
+    last = parent - 1
+    active = set(feats[last].players.tolist()) if last in feats else set()
+    gone = np.array([int(p) not in active for p in tr.players])
+    return float(tr.weight[gone].sum() / tr.weight.sum())
 
 
 # --- Plain fits and rookie means ---------------------------------------------------------------
@@ -206,13 +238,24 @@ def plain_fit(g: rg.Gram) -> tuple[FloatArray, FloatArray]:
     return sol.offense, sol.defense
 
 
+def centered_plain(g: rg.Gram, fit: tuple[FloatArray, FloatArray]) -> tuple[FloatArray, FloatArray]:
+    """A plain fit centered at its exposure-weighted zero (#475: rookie mean and R_season)."""
+    w = g.exposure
+    o, d = fit
+    return o - float(np.sum(w * o) / w.sum()), d - float(np.sum(w * d) / w.sum())
+
+
 def rookie_mean(
     parent: int,
     lineups: Lineups,
     plain: Mapping[int, tuple[FloatArray, FloatArray]],
     first: Mapping[int, int],
 ) -> tuple[float, float]:
-    """Possession-weighted first-season plain RAPM of rookies in the parent's canonical seasons."""
+    """Possession-weighted first-season plain RAPM of rookies in the parent's canonical seasons.
+
+    ``plain`` holds each season's centered plain fit (#475), so the mean is on the same zero
+    baseline as the centered stack prior.
+    """
     num = np.zeros(2)
     den = 0.0
     for k in training_seasons(parent, sorted(lineups.grams)):
@@ -250,16 +293,23 @@ class SeasonPrior:
     rookie: tuple[float, float]
 
 
+def wcenter(x: FloatArray, w: FloatArray) -> FloatArray:
+    out: FloatArray = x - float(np.sum(w * x) / w.sum())
+    return out
+
+
 def season_prior(
     f: feat.SeasonFeatures, models: pr.ParentModels, rookie: tuple[float, float]
 ) -> SeasonPrior:
+    """Priors per arm: the raw stack is centered (box possessions) before the low-exposure blend
+    with the centered rookie mean (#475)."""
     comps = pr.predict_components(models, f.x, f.players)
     arms: dict[str, tuple[FloatArray, FloatArray]] = {}
     for arm, weights in ARMS.items():
         if weights is None:
             continue
-        o = shrink(pr.combine(comps["o"], weights), f.minutes, rookie[0])
-        d = shrink(pr.combine(comps["d"], weights), f.minutes, rookie[1])
+        o = shrink(wcenter(pr.combine(comps["o"], weights), f.poss), f.minutes, rookie[0])
+        d = shrink(wcenter(pr.combine(comps["d"], weights), f.poss), f.minutes, rookie[1])
         arms[arm] = (o, d)
     return SeasonPrior(f.players, f.minutes, f.poss, comps, arms, rookie)
 
@@ -332,6 +382,57 @@ def center(r: Rated, sp: SeasonPrior) -> tuple[FloatArray, FloatArray, float, fl
 
 
 # --- Falsification ---------------------------------------------------------------------------
+
+
+def falsification_season(
+    priors: Mapping[int, SeasonPrior],
+    lineups: Lineups,
+    plain: Mapping[int, tuple[FloatArray, FloatArray]],
+) -> dict[str, Any]:
+    """Weighted RMSE of centered prior variants against the centered one-season plain RAPM
+    R_season(t), rated seasons 2008..2022 (#475). R_season(t) shares no stints with any parent
+    target. Weights are min(season-t exposure, 10,000); rows need >= 100 minutes."""
+    per_season: dict[str, dict[str, dict[str, float]]] = {}
+    pooled: dict[str, dict[str, list[float]]] = {
+        v: {"o": [0.0, 0.0], "d": [0.0, 0.0]} for v in FALSIFY
+    }
+    for t in range(2008, DEV_LAST + 1):
+        if t not in priors or t not in lineups.grams:
+            continue
+        sp, g = priors[t], lineups.grams[t]
+        o_t, d_t = plain[t]
+        pos = np.minimum(np.searchsorted(g.ids, sp.players), g.ids.size - 1)
+        hit = g.ids[pos] == sp.players
+        keep = hit & (sp.minutes >= MIN_TRAIN_MINUTES)
+        w = np.minimum(g.exposure[pos][keep], WEIGHT_CAP)
+        truth = {"o": o_t[pos][keep], "d": d_t[pos][keep]}
+        row: dict[str, dict[str, float]] = {}
+        for name, weights in FALSIFY.items():
+            row[name] = {}
+            for side in ("o", "d"):
+                pred = wcenter(pr.combine(sp.components[side], weights), sp.poss)[keep]
+                sse = float(np.sum(w * (pred - truth[side]) ** 2))
+                row[name][side] = float(np.sqrt(sse / w.sum()))
+                pooled[name][side][0] += sse
+                pooled[name][side][1] += float(w.sum())
+        per_season[str(t)] = row
+    summary = {
+        name: {side: float(np.sqrt(v[0] / v[1])) for side, v in sides.items()}
+        for name, sides in pooled.items()
+    }
+    return {"target": "R_season(t)", "seasons": sorted(per_season), "pooled_rmse": summary,
+            "per_season_rmse": per_season}  # fmt: skip
+
+
+def prior_spread(priors: Mapping[int, SeasonPrior]) -> dict[str, dict[str, float]]:
+    """Per rated season, the sd of the primary blended prior for players with >= 250 minutes."""
+    out: dict[str, dict[str, float]] = {}
+    for s, sp in sorted(priors.items()):
+        keep = sp.minutes >= LOW_EXPOSURE
+        o, d = sp.arms["pulse"]
+        out[str(s)] = {"o": float(np.std(o[keep])), "d": float(np.std(d[keep])),
+                       "players": int(keep.sum())}  # fmt: skip
+    return out
 
 
 def falsification(
@@ -453,11 +554,11 @@ def run(data_root: Path, out: Path, *, allow_dirty: bool = False) -> dict[str, A
     zones = feat.load_zones(data_root, digests)
     cal = feat.calendar(box)
     box_seasons = sorted(cal)
-    feats = {s: feat.season_features(box, s, zones) for s in box_seasons}
+    feats = {s: feat.season_centered(feat.season_features(box, s, zones)) for s in box_seasons}
     first = feat.first_seasons(box)
     del box
 
-    plain = {k: plain_fit(lineups.grams[k]) for k in canonical}
+    plain = {k: centered_plain(lineups.grams[k], plain_fit(lineups.grams[k])) for k in canonical}
     rated_seasons = [s for s in box_seasons if s >= 2004]
     parents = sorted(
         {parent_of(s) for s in rated_seasons} | {t + 1 for t in range(2008, DEV_LAST + 1)}
@@ -482,6 +583,11 @@ def run(data_root: Path, out: Path, *, allow_dirty: bool = False) -> dict[str, A
             "home_per_100": targets[p].home,
             "rookie_mean": {"o": rookies[p][0], "d": rookies[p][1]},
             "ridge_alpha": models[p].alphas,
+            "ridge_alpha_at_grid_edge": {
+                side: sum(a >= pr.RIDGE_ALPHAS[-1] for a in v)
+                for side, v in models[p].alphas.items()
+            },
+            "training_weight_retired_share": retired_share(tr, feats, p),
         }
         print(f"[pulse] parent {p}: {tr.x.shape[0]} rows, {time.time() - start:.0f}s", flush=True)
 
@@ -514,11 +620,14 @@ def run(data_root: Path, out: Path, *, allow_dirty: bool = False) -> dict[str, A
         print(f"[pulse] arm {arm} {time.time() - start:.0f}s", flush=True)
 
     falsify = falsification(priors, targets)
+    falsify_season = falsification_season(priors, lineups, plain)
+    spread = prior_spread(priors)
 
     out.mkdir(parents=True)
     cols: dict[str, list[Any]] = {k: [] for k in (
         "arm", "season", "player_id", "minutes", "poss", "parent", "in_sample_parent",
-        "prior_only_season", "o_prior", "d_prior", "o", "d", "net", "o_update", "d_update",
+        "prior_only_season", "o_prior_centered", "d_prior_centered", "o", "d", "net",
+        "o_update", "d_update",
         "lambda_o", "lambda_d", "center_o", "center_d")}  # fmt: skip
     daily_counts: dict[str, int] = {}
     centering: dict[str, dict[str, list[float]]] = {}
@@ -542,8 +651,8 @@ def run(data_root: Path, out: Path, *, allow_dirty: bool = False) -> dict[str, A
             cols["parent"].append(np.full(n, parent_of(s)))
             cols["in_sample_parent"].append(np.full(n, parent_of(s) in EARLY))
             cols["prior_only_season"].append(np.full(n, r.prior_only))
-            cols["o_prior"].append(r.o_prior)
-            cols["d_prior"].append(r.d_prior)
+            cols["o_prior_centered"].append(r.o_prior - mo)
+            cols["d_prior_centered"].append(r.d_prior - md)
             cols["o"].append(o)
             cols["d"].append(d)
             cols["net"].append(o + d)
@@ -583,6 +692,8 @@ def run(data_root: Path, out: Path, *, allow_dirty: bool = False) -> dict[str, A
         "lambdas": lambdas,
         "centering": centering,
         "falsification": falsify,
+        "falsification_season": falsify_season,
+        "prior_spread": spread,
         "lineup_rows": {str(k): v for k, v in lineups.rows.items()},
         "versions": versions,
     }
