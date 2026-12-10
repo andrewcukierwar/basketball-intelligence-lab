@@ -1199,14 +1199,14 @@ V2 remains the event source of record.
   - The #361 decision rules.
 - **Links:** [#475](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/475), [#476](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/476), [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), [#361](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/361), ADR-0057
 
-## ADR-0065 — M11 v1 benchmark bindings: one arm per family, frozen game replacement, wrapper over the harness (#348)
+## ADR-0065 — M11 v1 benchmark bindings: one reference arm per family, frozen game replacement, wrapper over the harness (#348)
 
 - **Date:** 2026-12-10.
 - **Status:** Accepted. The maintainer asked Claude to run #348 autonomously, after the 2026-12-09 decisions on #348 (possession view: option 1; EPM: `epm_v2` plus `ei_daily`). Recorded in the freeze manifest [`m11-v1-freeze.json`](research/m11-v1-freeze.json) (commit `c4c5ec0`) before any M11 v1 scoring.
 - **Evidence class:** Original (benchmark protocol bindings). The results are Experimental ([m11-v1-benchmark.md](research/m11-v1-benchmark.md)).
 - **Decision.**
-  - **Arms.** One registered arm per family, each the family's documented reference arm: `epm_v2`, `ei_daily` (EPM v1 continuity), `darko_dpm`, `lebron` (v2 `classic_A`, lag 1), `openrapm` (v3), `pipm_classic` and `bpm_bpm2`. The baselines are `team_daily` and `hca`. `pipm_refit`, `epm_v1_replay`, `lebron-2026` and the ablation arms are excluded. Their own validations publish them.
-  - **Game replacement.** `pipm_classic` and `bpm_bpm2` use their frozen replacement split (−1.7, −0.3) as the cold prior. Game predictions therefore use the frozen game replacement value, −2.0, as the protocol's rating-contract section requires. The #332 and #338 shared tables used 0, a registered known deviation of those freezes. This choice was made after those tables were seen. Projected-minutes cold-minute shares are 0 for every arm, so it touches only the actual-minutes views.
+  - **Arms.** One documented reference arm per family, plus the EPM v1 continuity arm: `epm_v2`, `ei_daily` (EPM v1 continuity), `darko_dpm`, `lebron` (v2 `classic_A`, lag 1), `openrapm` (v3), `pipm_classic` and `bpm_bpm2`. The baselines are `team_daily` and `hca`. `pipm_refit`, `epm_v1_replay`, `lebron-2026` and the ablation arms are excluded. Their own validations publish them.
+  - **Game replacement.** `pipm_classic` and `bpm_bpm2` use their frozen replacement split (−1.7, −0.3) as the cold prior. Game predictions therefore use the frozen game replacement value, −2.0, as the protocol's rating-contract section requires. The #332 and #338 shared tables used 0, a registered known deviation of those freezes. This choice was made after those tables were seen. Projected-minutes cold-minute shares are at most 3.1e-6 (Gold) and 0 (Silver), so the choice matters mainly in the actual-minutes views.
   - **No harness edits.** `bil.evaluation.m11_v1` wraps `m11_run.run`:
     - `epm_v2` gets its native head and #218 cold proxy (`v2_validate.native_heads`);
     - PIPM and BPM get the cold prior above;
