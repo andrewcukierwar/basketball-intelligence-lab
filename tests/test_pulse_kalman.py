@@ -78,10 +78,11 @@ def test_eviction_and_capped_reentry() -> None:
         snapshot=lambda d_, s, de_, v, se: states.__setitem__(d_, v.copy()),
     )  # fmt: skip
     assert out.evictions == 10  # players 0-9, once each
-    assert states[100][0, 0] == pytest.approx(4.0)  # stored var + q * 99 days, capped at s0
-    assert states[100][1, 7] == pytest.approx(4.0)
-    # Uniform cap (#475): cohort members' drift is capped at s0 too.
-    assert states[50][0, 12] == pytest.approx(4.0)
+    post = 4.0 - 16.0 / (40.0 + 1.0e4 / 4.0)  # after the day-1 update
+    assert states[100][0, 0] == pytest.approx(post + 0.5 * 99)  # stored var + q * 99 days
+    assert states[100][1, 7] == pytest.approx(post + 0.5 * 99)
+    # No cap (#475): cohort members drift without a cap.
+    assert states[50][0, 12] > 4.0
     assert out.max_cohort == 20
     assert out.reentries == 10
 
@@ -147,8 +148,8 @@ def test_include_mask_and_playoff_rows_update_state(world: S.World) -> None:
     assert masked.loglik == pytest.approx(dense.loglik, abs=1e-6)
 
 
-def test_uniform_cap_in_every_filter() -> None:
-    # One player observed on days 1 and 400: all three filters cap the growth at s0.
+def test_uncapped_drift_identical_in_every_filter() -> None:
+    # One player observed on days 1 and 400: all three filters add the same uncapped growth.
     panel = K.Panel(
         np.array([1, 400]), np.array([2000, 2001]), np.array([0, 1]),
         np.array([[0, 1, 2, 3, 4]] * 2), np.array([[5, 6, 7, 8, 9]] * 2),
@@ -164,8 +165,13 @@ def test_uniform_cap_in_every_filter() -> None:
             snapshot=lambda d, s, de, v, se, snaps=snaps: snaps.__setitem__(d, v.copy()),
         )
         got[name] = snaps[400]
+    post = 2.0 - 4.0 / (20.0 + 1.0e4 / 4.0)
+    grow = 0.5 * 399 + 3.0
     for v in got.values():
-        np.testing.assert_allclose(v[:, :10], 2.0)
+        np.testing.assert_allclose(v[0, :5], post + grow)  # offense states of the offense five
+        np.testing.assert_allclose(v[1, 5:10], post + grow)  # defense states of the defense five
+        np.testing.assert_allclose(v[0, 5:10], 2.0 + grow)  # never observed
+        np.testing.assert_allclose(v, got["dense"], rtol=1e-12)
 
 
 def test_parallel_gradient_matches_serial(world: S.World) -> None:

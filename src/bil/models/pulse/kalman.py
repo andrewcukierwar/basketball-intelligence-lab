@@ -18,9 +18,8 @@ Three filters share one drift and entry model:
   exactly the posterior and log-likelihood of absorbing them one at a time (independent
   observation noise), up to roundoff.
 
-Uniform sigma0^2 cap (#475): every variance growth (drift, offseason jump, re-entry) is
-``P_ii <- min(P_ii + add, max(P_ii, s0))`` in all three filters. Updates only lower variances, so
-the capped growth is the same whether applied per date or lazily over a gap.
+No variance cap (#475): every variance growth (drift, offseason jump, re-entry) is uncapped
+and identical in all three filters, so eviction loses only cross-covariance.
 
 Log-likelihood mask: ``Panel.include`` (``include_in_loglik``) selects the observations whose
 prediction-error terms are summed; masked-out rows (playoffs) still update the state.
@@ -136,16 +135,6 @@ def _counted(panel: Panel, lo: int | None, hi: int | None) -> NDArray[np.bool_]:
     return keep
 
 
-def cap_add(p: float, add: float, s0: float) -> float:
-    """Uniform sigma0^2 cap (#475): grow p by add, to at most max(p, s0)."""
-    return min(p + add, max(p, s0))
-
-
-def _cap_add(p: FloatArray, add: FloatArray, s0: FloatArray) -> FloatArray:
-    out: FloatArray = np.minimum(p + add, np.maximum(p, s0))
-    return out
-
-
 def _window(date: IntArray, lo: int | None, hi: int | None) -> NDArray[np.bool_]:
     keep = np.ones(date.size, dtype=bool)
     if lo is not None:
@@ -203,8 +192,8 @@ def diag_filter(
                 elif last_day[i] != day:
                     days = day - last_day[i]
                     bounds = season - last_season[i]
-                    p_o[i] = cap_add(p_o[i], q[0] * days + qoff[0] * bounds, s0[0])
-                    p_d[i] = cap_add(p_d[i], q[1] * days + qoff[1] * bounds, s0[1])
+                    p_o[i] += q[0] * days + qoff[0] * bounds
+                    p_d[i] += q[1] * days + qoff[1] * bounds
                 last_day[i] = day
                 last_season[i] = season
         if snapshot is not None:
@@ -251,8 +240,8 @@ def _diag_snapshot(
     days = day - np.array(last_day, dtype=np.float64)
     bounds = season - np.array(last_season, dtype=np.float64)
     var = np.array([p_o, p_d], dtype=np.float64)
-    var[0] = _cap_add(var[0], q[0] * days + qoff[0] * bounds, np.full(days.size, s0[0]))
-    var[1] = _cap_add(var[1], q[1] * days + qoff[1] * bounds, np.full(days.size, s0[1]))
+    var[0] += q[0] * days + qoff[0] * bounds
+    var[1] += q[1] * days + qoff[1] * bounds
     var[:, ~seen_a] = np.nan
     snapshot(day, season, np.array([d_o, d_d], dtype=np.float64), var, seen_a)
 
@@ -276,7 +265,6 @@ def dense_filter(
     seen = np.zeros(players, dtype=bool)
     q = np.r_[np.full(players, theta.q_o), np.full(players, theta.q_d)]
     qoff = np.r_[np.full(players, theta.qoff_o), np.full(players, theta.qoff_d)]
-    s0 = np.r_[np.full(players, theta.s0_o), np.full(players, theta.s0_d)]
     count = _counted(panel, loglik_from, loglik_to)
     starts = date_starts(panel)
     logdet = 0.0
@@ -291,7 +279,7 @@ def dense_filter(
             tracked = np.r_[seen, seen]
             add = q * (day - prev_day) + qoff * (season - prev_season)
             ix = np.flatnonzero(tracked)
-            p[ix, ix] = _cap_add(p[ix, ix], add[ix], s0[ix])
+            p[ix, ix] += add[ix]
         new = np.setdiff1d(np.unique(np.r_[panel.offense[lo:hi].ravel(),
                                            panel.defense[lo:hi].ravel()]),
                            np.flatnonzero(seen))  # fmt: skip
@@ -432,15 +420,14 @@ def block_filter(
                 st_var[:, player] = (v_o, v_d)
                 st_day[player], st_season[player] = prev_day, prev_season
                 evictions += 1
-        # 2. Capped drift for every cohort member.
+        # 2. Drift for every cohort member.
         if prev_day is not None and cohort.members:
             slots = np.fromiter(cohort.members.values(), dtype=np.int64)
             add = q * (day - prev_day) + qoff * (season - prev_season)
             for side in (0, 1):
                 ix = 2 * slots + side
-                cohort.p[ix, ix] = _cap_add(cohort.p[ix, ix], np.full(ix.size, add[side]),
-                                            np.full(ix.size, s0[side]))  # fmt: skip
-        # 3. Entries: new players and re-entries (capped growth, zero cross-covariance).
+                cohort.p[ix, ix] += add[side]
+        # 3. Entries: new players and re-entries (uncapped growth, zero cross-covariance).
         today = np.unique(np.r_[panel.offense[lo:hi].ravel(), panel.defense[lo:hi].ravel()])
         for player in today.tolist():
             if cohort.slot[player] >= 0:
@@ -450,8 +437,8 @@ def block_filter(
                 cohort.add(player, (0.0, 0.0), s0)
             else:
                 add = q * (day - st_day[player]) + qoff * (season - st_season[player])
-                v_o = cap_add(float(st_var[0, player]), float(add[0]), s0[0])
-                v_d = cap_add(float(st_var[1, player]), float(add[1]), s0[1])
+                v_o = float(st_var[0, player] + add[0])
+                v_d = float(st_var[1, player] + add[1])
                 cohort.add(player, (float(st_delta[0, player]), float(st_delta[1, player])),
                            (v_o, v_d))  # fmt: skip
                 reentries += 1
@@ -514,7 +501,7 @@ def _block_state(
 ) -> tuple[FloatArray, FloatArray]:  # fmt: skip
     delta = st_delta.copy()
     add = q[:, None] * (day - st_day)[None, :] + qoff[:, None] * (season - st_season)[None, :]
-    var = _cap_add(st_var, add, np.broadcast_to(np.array(s0)[:, None], st_var.shape))
+    var = st_var + add
     for player, k in cohort.members.items():
         delta[:, player] = cohort.delta[2 * k], cohort.delta[2 * k + 1]
         var[:, player] = cohort.p[2 * k, 2 * k], cohort.p[2 * k + 1, 2 * k + 1]
