@@ -65,6 +65,15 @@ ESPN_BOX_PINS: dict[int, dict[str, tuple[str, int, int]]] = {
     },
 }
 ESPN_SEASON_TYPES = {2: "regular", 3: "playoffs"}
+# SportsDataverse NBA-Stats-native player boxes (boxscoretraditionalv3): person_id and
+# game_id are already NBA-native, regular seasons are complete (1107/1107/1189), and
+# season_type_id is '2' regular / '4' playoffs. (sha256, size_bytes, release_asset_id).
+NBA_NATIVE_PINS: dict[int, tuple[str, int, int]] = {
+    1994: ("448a6f41f298ce9a2131a1cc9e50b35d471d70f68a5568fc408bb260062ae607", 371_239, 743104005),
+    1995: ("e5b07cb353a33fdacec23c4e1af12bab28b49b1c3a90826d07e441873b2e03ea", 375_588, 743104182),
+    1996: ("258f956695bf22b9089be82303f4d8b98a8d7c091a5536a5ed1b9fc133ea1a04", 408_555, 743104338),
+}
+NBA_NATIVE_TAG = "nba_stats_player_boxscores"
 STAT_COLUMNS = (
     "field_goals_made", "field_goals_attempted", "three_point_field_goals_made",
     "three_point_field_goals_attempted", "free_throws_made", "free_throws_attempted",
@@ -144,6 +153,146 @@ def capture_historical_box(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
     return manifest
+
+
+def capture_nba_native_box(
+    destination: Path,
+    *,
+    pins: dict[int, tuple[str, int, int]] = NBA_NATIVE_PINS,
+    fetch: Callable[[str], bytes] = _fetch,
+    now: Callable[[], datetime] = lambda: datetime.now(UTC),
+) -> dict[str, Any]:
+    """Download and verify the pinned NBA-native SDV player boxes into ``destination``."""
+    if destination.exists() and any(destination.iterdir()):
+        raise ValueError(f"destination is not empty: {destination}")
+    destination.mkdir(parents=True, exist_ok=True)
+    artifacts: list[dict[str, Any]] = []
+    for ending_year, (sha256, size, asset_id) in sorted(pins.items()):
+        name = f"player_boxscores_{ending_year}.parquet"
+        url = f"{RELEASE_BASE}/{NBA_NATIVE_TAG}/{name}"
+        data = fetch(url)
+        if len(data) != size or _sha256(data) != sha256:
+            raise ValueError(f"pinned bytes mismatch for {name}")
+        (destination / name).write_bytes(data)
+        artifacts.append({
+            "name": name, "url": url, "sha256": sha256, "size_bytes": size,
+            "release_asset_id": asset_id, "retrieved_at": now().isoformat(),
+        })
+    manifest: dict[str, Any] = {
+        "schema_version": 1,
+        "issue": 492,
+        "source": f"github.com/{SDV_REPO} ({NBA_NATIVE_TAG}, boxscoretraditionalv3)",
+        "attribution": "NBA.com via SportsDataverse",
+        "use": "private noncommercial research; zero redistribution (ADR-0051)",
+        "captured_at": now().isoformat(),
+        "artifacts": artifacts,
+    }
+    (destination / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return manifest
+
+
+def canonicalize_nba_native(raw_dir: Path, out_dir: Path, *, overlap_ids: set[int]) -> dict[str, Any]:
+    """Canonicalize NBA-native SDV boxes to the same schema as :func:`canonicalize`.
+
+    ``person_id`` is native (match_status ``native_person_id``); rows are played
+    appearances only (no DNP rows in this source), so ``did_not_play`` is false and
+    ``starter`` is NULL. PLUS_MINUS is placeholder-zero in these files -> NULL.
+    """
+    if out_dir.exists() and any(out_dir.iterdir()):
+        raise ValueError(f"output directory is not empty: {out_dir}")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    frames: list[str] = []
+    seasons_report: dict[str, Any] = {}
+    with duckdb.connect() as con:
+        con.execute("SET TimeZone='UTC'")
+        for path in sorted(raw_dir.glob("player_boxscores_*.parquet")):
+            ending = int(path.stem.rsplit("_", 1)[1])
+            start = ending - 1
+            view = f"native_{ending}"
+            con.execute(
+                f"""
+                CREATE TEMP TABLE {view} AS
+                SELECT {start} AS season_start_year,
+                       CASE CAST(season_type_id AS VARCHAR) WHEN '2' THEN 'regular' WHEN '4' THEN 'playoffs' END AS season_type,
+                       CAST(NULL AS DATE) AS game_date,
+                       CAST(NULL AS BIGINT) AS espn_game_id,
+                       CAST(game_id AS VARCHAR) AS nba_game_id,
+                       CAST(person_id AS BIGINT) AS athlete_id,
+                       trim(first_name || ' ' || family_name) AS athlete_name,
+                       CAST(person_id AS BIGINT) AS person_id,
+                       'native_person_id' AS person_match_status,
+                       CAST(team_id AS INTEGER) AS team_id_espn,
+                       team_tricode AS team_abbr,
+                       CAST(NULL AS INTEGER) AS opp_team_id_espn,
+                       CAST(NULL AS VARCHAR) AS opp_team_abbr,
+                       side AS home_away,
+                       CAST(NULL AS BOOLEAN) AS starter,
+                       false AS did_not_play,
+                       CAST(minutes AS DOUBLE) AS minutes,
+                       CAST(field_goals_made AS INTEGER) AS fgm,
+                       CAST(field_goals_attempted AS INTEGER) AS fga,
+                       CAST(three_pointers_made AS INTEGER) AS fg3m,
+                       CAST(three_pointers_attempted AS INTEGER) AS fg3a,
+                       CAST(free_throws_made AS INTEGER) AS ftm,
+                       CAST(free_throws_attempted AS INTEGER) AS fta,
+                       CAST(rebounds_offensive AS INTEGER) AS oreb,
+                       CAST(rebounds_defensive AS INTEGER) AS dreb,
+                       CAST(rebounds_total AS INTEGER) AS reb,
+                       CAST(assists AS INTEGER) AS ast,
+                       CAST(steals AS INTEGER) AS stl,
+                       CAST(blocks AS INTEGER) AS blk,
+                       CAST(turnovers AS INTEGER) AS tov,
+                       CAST(fouls_personal AS INTEGER) AS pf,
+                       CAST(points AS INTEGER) AS pts,
+                       CAST(plus_minus_points AS VARCHAR) AS plus_minus_raw,
+                       CAST(NULL AS DOUBLE) AS plus_minus
+                FROM read_parquet('{path}')
+                """
+            )
+            frames.append(f"SELECT * FROM {view}")
+            games = con.execute(
+                f"SELECT CAST(season_type_id AS VARCHAR), count(DISTINCT game_id), count(*), "
+                f"count(DISTINCT person_id), count(DISTINCT team_id) FROM read_parquet('{path}') GROUP BY 1"
+            ).fetchall()
+            mapping = {"2": "regular", "4": "playoffs"}
+            seasons_report[str(start)] = {
+                "ending_year": ending,
+                "games_by_type": {mapping.get(t, t): int(g) for t, g, *_ in games},
+                "rows": int(sum(r for _, _, r, _, _ in games)),
+                "athletes": int(
+                    con.execute(f"SELECT count(DISTINCT person_id) FROM read_parquet('{path}')").fetchone()[0]
+                ),
+                "teams": int(max(t for *_, t in games)),
+                "plus_minus_nonzero_rows": int(
+                    con.execute(f"SELECT count(*) FROM read_parquet('{path}') WHERE plus_minus_points != 0").fetchone()[0]
+                ),
+                "athletes_in_overlap_set": int(
+                    con.execute(
+                        f"SELECT count(*) FROM (SELECT DISTINCT person_id FROM read_parquet('{path}')) "
+                        f"WHERE person_id IN ({','.join(str(i) for i in sorted(overlap_ids)) or 'NULL'})"
+                    ).fetchone()[0]
+                ) if overlap_ids else 0,
+            }
+        con.execute(
+            f"COPY ({' UNION ALL '.join(frames)}) TO '{out_dir / 'historical_box_player.parquet'}' (FORMAT PARQUET)"
+        )
+    report = {
+        "schema_version": 1,
+        "issue": 492,
+        "source": "sportsdataverse nba_stats_player_boxscores (NBA-native ids)",
+        "seasons": seasons_report,
+        "notes": [
+            "Regular seasons complete: 1107 (1993-94), 1107 (1994-95), 1189 (1995-96).",
+            "plus_minus_points is zero on every row in these files; canonical plus_minus is NULL.",
+            "game_date/opponent are not carried by this source (NULL); join game dates via game_id crosswalk if needed.",
+        ],
+    }
+    (out_dir / "report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return report
 
 
 def parse_player_index(text: str) -> list[tuple[int, str, str, str]]:
