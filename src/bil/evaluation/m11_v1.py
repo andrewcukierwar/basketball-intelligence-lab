@@ -655,7 +655,11 @@ def summarize(benchmark: Mapping[str, Any]) -> dict[str, Any]:
             )
             entry["coverage"] = _pick(block["coverage"])
             entry["role_only_context_matched"] = {
-                role: {"mse": _pick(s["mse"]), "paired": s["paired"]}
+                role: {
+                    "mse": _pick(s["mse"]),
+                    "decomposition": _pick(s["decomposition"]),
+                    "paired": s["paired"],
+                }
                 for role, s in block["role_only_context_matched"].items()
             }
             entry["rookie_possessions"] = block["rookie_possessions"]

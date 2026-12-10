@@ -112,3 +112,42 @@ def test_loaders_compose_epm_heads_outside_the_cold_wrapper(monkeypatch) -> None
     assert epm.native_level == 110.0 and epm.cold == (-1.0, -0.5)
     assert epm.team().cold == pytest.approx(-1.5)
     assert bpm.native_level is None and bpm.team().cold == pytest.approx(-2.0)
+
+
+def _scores(names: tuple[str, ...], segments: bool = False) -> dict[str, object]:
+    block: dict[str, object] = {
+        "possessions": 10,
+        "games": 2,
+        "mse": {n: 1.0 for n in names},
+        "decomposition": {n: {"mean_error": 0.1, "bias_sq": 0.01, "var_mse": 0.99} for n in names},
+        "paired": {},
+    }
+    if segments:
+        block["segments"] = {"rookie": _scores(names)}
+    return block
+
+
+def test_summarize_keeps_role_only_decomposition() -> None:
+    names = ("epm_v2", "hca")
+    arm = {"margin_rmse": 1.0, "log_loss": 0.5, "calibration": {"slope": 1.0, "intercept": 0.0}}
+    games = {s: {"games": 2, "arms": {n: arm for n in names}, "paired": {}} for s in m11_run.SLOTS}
+    block = {
+        "exposure": "development_exposed",
+        "possessions": {
+            v: _scores(names, segments=True) for v in ("context_matched", "context_free")
+        },
+        "games": games,
+        "native": {"mse": {}, "paired": {}},
+        "native_minus_shared_mse": {},
+        "native_context_only_minus_shared": {},
+        "coverage": {},
+        "role_only_context_matched": {"offense_only": _scores(("epm_v2",))},
+        "rookie_possessions": 3,
+        "m9_parity_absolute_error": {},
+        "reference_native_possession_mse": {},
+    }
+    out = m11_v1.summarize({"cohorts": {"silver_2025_26": block}, "player_diagnostics": {}})
+    role = out["cohorts"]["silver_2025_26"]["role_only_context_matched"]["offense_only"]
+    assert role["decomposition"]["epm_v2"]["var_mse"] == 0.99
+    segment = out["cohorts"]["silver_2025_26"]["possessions"]["context_matched"]["segments"]
+    assert segment["rookie"]["decomposition"]["hca"]["bias_sq"] == 0.01
