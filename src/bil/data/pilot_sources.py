@@ -49,6 +49,129 @@ class Source:
 
 # Shufinskiy archive digests and sizes, as recorded in the issue #51 coverage register.
 _ARCHIVE_PINS: dict[int, dict[str, tuple[str, int]]] = {
+    # 1996-2000 (#491): same pinned Shufinskiy revision; sizes cross-checked against the
+    # GitHub tree listing at that revision, SHA-256 computed from the captured bytes.
+    # pbpstats evidence archives exist at this revision only from 2000 (start year).
+    1996: {
+        "nbastats": ("07ada7d7035c4e7e52aa2d597b0f899689d5c17f28e32b8e3145689f7321b8aa", 7_084_828),
+        "nbastats_po": (
+            "eb66490e104a9a146afbd6dbeea8b620fa1a02b278b4e6792dd1ee3480230ea3",
+            423_076,
+        ),
+        "nbastatsv3": (
+            "393f4c34fab62fd20f5550301ddbdca2ff041fa1c11bc2a7e2a734af7537dc72",
+            7_095_560,
+        ),
+        "nbastatsv3_po": (
+            "5100dea8764d40d800080eee34d30a8c921c849c04d05ea45f4b111470e28b7e",
+            429_356,
+        ),
+        "shotdetail": (
+            "3828d0ba32f768087c46eb20bd30914c1570e0f10aca6dc0d0c92247b7665248",
+            2_143_444,
+        ),
+        "shotdetail_po": (
+            "e874c1319f7f8dc2e3409c5ee09f43ac9d751427adead24349bbd2bd75d9aca6",
+            128_636,
+        ),
+    },
+    1997: {
+        "nbastats": ("bae418295645e4126c8d67d91bb36df04b7f47db64261120256fe6df5051121e", 7_227_600),
+        "nbastats_po": (
+            "b0cd04c8b58dcb87783de43c6cf14ad7011f1c11a9b3c0316d1598af1860035a",
+            416_092,
+        ),
+        "nbastatsv3": (
+            "690815bed5f67f8e26d744aa16809bd5a4d16b3a216dc737608d727557f8416c",
+            7_322_764,
+        ),
+        "nbastatsv3_po": (
+            "2d74b3c503ffa53905f7b8d0abac531ffde626b77aacf910cd31f696bd394990",
+            423_840,
+        ),
+        "shotdetail": (
+            "cd3f2576b8a87f237cbcf28eb03afb7fda4eef646e471f5596715b35795b2648",
+            2_235_308,
+        ),
+        "shotdetail_po": (
+            "0d570987ac3a54cf8b94a8ff0bdb32972cd336f92af62746bd7a719d9eccf384",
+            126_576,
+        ),
+    },
+    1998: {
+        "nbastats": ("a1396390ab38c91dbb5d9533d18a479773af9002ee2b21128ca9713bcbda0035", 4_371_604),
+        "nbastats_po": (
+            "6dd72896394c1c22ce10ba9ce6053e10da5164e405291abd7f959744029d799e",
+            390_676,
+        ),
+        "nbastatsv3": (
+            "75c9beb763aef4da55d2d87fd5c947f54c43ef10d6df02ce33fbc308160a6f4a",
+            4_434_096,
+        ),
+        "nbastatsv3_po": (
+            "3f9fa7b506e6b26d9071634c004c9668587748b4be4d4973735da3d7050c283e",
+            397_916,
+        ),
+        "shotdetail": (
+            "c71e14d1d6e8f29cd91bfaebace4c378174ca4ab30700ee87fb51ef8656b53d2",
+            1_339_108,
+        ),
+        "shotdetail_po": (
+            "14386407411044d02e5583f3641c65c6245d2e0dadb37b7ec691b05830b6b7f6",
+            120_204,
+        ),
+    },
+    1999: {
+        "nbastats": ("a65d6569bf2977e872873f790aedec326a50b0614ae3f897a29cbd7b6f260ab5", 7_337_816),
+        "nbastats_po": (
+            "62b1ba91ff8540cae304a57845bf957f19ac39e70355eefe1e5b3c3693cfedf6",
+            438_968,
+        ),
+        "nbastatsv3": (
+            "84e9fcd6ba45d9ff624bc7336d06362d675808243ecaab3e4221c11d73bc0fd4",
+            7_435_884,
+        ),
+        "nbastatsv3_po": (
+            "3b3dffa97c83b9f25164d50ac6498488ce7998091ae13fd0ec2c3559905725cd",
+            449_512,
+        ),
+        "shotdetail": (
+            "e92c11cf10e20d7b458753dd2a9c650ff6c8a1fb4c08bd41775cda5a0773b595",
+            2_297_116,
+        ),
+        "shotdetail_po": (
+            "5b9d7199b6eda8bc35b85faa81acae82b80bfe5ccd22d2fd00edb4cc1b3731a2",
+            140_288,
+        ),
+    },
+    2000: {
+        "nbastats": ("d97398acd646055eea2d2452a3de90956b8ec10b6b06707e5633ac5eeb89a5cd", 7_247_744),
+        "nbastats_po": (
+            "2b88128cf20eafeba1b18a9c64f2be0d00307fee25c9c8acd421c6c965bce857",
+            426_972,
+        ),
+        "nbastatsv3": (
+            "02917169feb060bf1cfcdf4ded762ae1489af8e2b963070b2f1096206cad5517",
+            7_321_776,
+        ),
+        "nbastatsv3_po": (
+            "f71c1fcf0df2f5a9402b7bd608db72de8dd410c352624b909b171c9132c085f6",
+            438_140,
+        ),
+        "shotdetail": (
+            "09c7eb4194f8134ed0ac1e72e6773114b014f9c9eca71079bcadb69bb5f16c8f",
+            2_269_036,
+        ),
+        "shotdetail_po": (
+            "273560d01547a16c28a3ef4b1edc1e65e10317cc9c914deb4be7529dffa8a9cd",
+            138_196,
+        ),
+        "pbpstats": ("3aff42b0458e6c0f788a853dee75b813cb2d761f5f5274c92b0f43143d5dd713", 5_661_680),
+        "pbpstats_po": (
+            "633169df3a393d0dd0deb818b782b558cdb24cfbaa205fd40a9f693b3bd9c664",
+            337_992,
+        ),
+    },
     2001: {
         "nbastats": ("197e9221e36cd84c91c83704af79e8da6120ee9084e2b7fd61b7665555b03666", 7_177_180),
         "nbastats_po": (
@@ -867,6 +990,27 @@ _ARCHIVE_PINS: dict[int, dict[str, tuple[str, int]]] = {
 
 # Bill Mill team and player box logs as (sha256, bytes), from the issue #51 register.
 _BOX_PINS: dict[int, tuple[tuple[str, int], tuple[str, int]]] = {
+    # 1996-2000 (#491): Bill Mill partitions by ending year (1997..2001).
+    1996: (
+        ("2b89b06133e057facc82a5585e9f24e7295e4cefeb31e477e52c7ae012560bc0", 145_707),
+        ("72f975032294693a75c75319ed664765e591010038b64cfc300f6ad02f91054f", 1_367_691),
+    ),
+    1997: (
+        ("c9e91c355f0a69530698d4f03cad0a97c5e4b95081e241d656acdfccbd43a60d", 144_635),
+        ("bffc2f5c0e5da60028b23455d8c69dc466062d338b95b4c07390763f8a7bb1a6", 1_377_193),
+    ),
+    1998: (
+        ("eced5660967339b19f9470b95160d3dbeadbc7c959381e47f19dce3cea78dbe3", 102_548),
+        ("265856517815fc03e8d8e22f7358ec636b73acab10030afc56217f8b7145be37", 913_198),
+    ),
+    1999: (
+        ("74d9bba49e7c8b4e6c3af708258f67af3bce115200d0b2ae5f94e24398040c2e", 145_410),
+        ("dfb4fd4072244befeb9effa9629e70bbdb955b36513bf0757ebbb98f2e1e82db", 1_365_961),
+    ),
+    2000: (
+        ("63806be3bd0aef768ed4c31058713e5809ec5b93f84a5c8dfd546cc9e4f0b3a2", 143_016),
+        ("50c4a7f4c0caba794363d21703aa09d1cdd6bda1fd39f784a7425d16719f7f4b", 1_351_465),
+    ),
     2001: (
         ("2b3ff428c21fa77bef94e777aaeaa8a9fb3667c72eba5956884a541588b9c43d", 142_965),
         ("62d57e9ce5af53922449ccd152f523bdb703a5be2216e70819414a373b0d7d94", 1_341_776),
@@ -967,6 +1111,29 @@ _BOX_PINS: dict[int, tuple[tuple[str, int], tuple[str, int]]] = {
 
 # Bentes regular-season and playoff lineup stints as (sha256, bytes, release asset ID).
 _BENTES_PINS: dict[int, tuple[tuple[str, int, int], tuple[str, int, int]]] = {
+    # 1996-2000 (#491): GitHub API digest+size+asset id, each also verified against
+    # downloaded bytes. Ending-year files 1997..2001; 1999 regulars are smaller
+    # (lockout-shortened season).
+    1996: (
+        ("5eb268478961bfc0d97bcdcca319b5c830f7348cea2766f12fd5e03501610239", 898_797, 582066168),
+        ("3d0677886fcaf303e7b049f8110cc68226ad52d63e92a2b5be5234cb3c9dc2d2", 68_701, 582065043),
+    ),
+    1997: (
+        ("b6d7d5b488f4702856648d062079223eeb287e9b09065cc3d68ae778ddb26ade", 965_935, 582066204),
+        ("ccde29fc54e46a06d65c4d998e6377b358371a8dacef4c2addea78a32b1d4eed", 70_357, 582065088),
+    ),
+    1998: (
+        ("d2b548b36d4eef6b1c286b19b039879628166a96ee598e24a5eb574a7083c41e", 598_067, 582066236),
+        ("58c707526cb66d912888776b30a9569ebab4e4391ee10e18bc42088303749de8", 67_333, 582065127),
+    ),
+    1999: (
+        ("8d8aecce123b04765537d9020c0dae57e7c8cdbd018175406887c0b9f4e6bf84", 936_107, 582066272),
+        ("8a0d4cef6a0df515269f36960c2ccc175dd71f2c2a22e73fe9fa0c85688cdb0b", 69_729, 582065176),
+    ),
+    2000: (
+        ("04d3c038c78bbbedc93977b18d0e6322ac10f5c560b6508dd4049b235fa8be4e", 914_439, 603727807),
+        ("97fcfc554b1dbf6a20f3ea038ad79256662470a9aeb4c774b3a8a5047c0501cb", 69_356, 582065213),
+    ),
     2001: (
         ("d4cd62ce3eeced79d39bd767c9f42d51b0b4130ced53b85482cb6ab54cd30c21", 898_158, 582066369),
         ("65378dae648a7a4f1a7ef0ce02c395cba04cb9146f41be08420d40cc23f8173d", 68_697, 582065246),
@@ -1148,6 +1315,11 @@ def has_livedata(start_year: int, *, conditional: bool = False) -> bool:
     return LIVEDATA in _pins(start_year, conditional)
 
 
+def has_pbpstats(start_year: int, *, conditional: bool = False) -> bool:
+    """Whether the pinned archive holds pbpstats.com evidence for this season (from 2000-01, #491)."""
+    return "pbpstats" in _pins(start_year, conditional)
+
+
 def has_datanba(start_year: int, *, conditional: bool = False) -> bool:
     """Whether the pinned archive holds data.nba.com events for this season (from 2016–17)."""
     return DATANBA in _pins(start_year, conditional)
@@ -1169,7 +1341,7 @@ def _archives(start_year: int, feeds: tuple[str, ...], conditional: bool = False
     return [
         _archive(f"{stem}_{start_year}.tar.xz", *pins[stem], revision)
         for feed in feeds
-        if (feed in pins if cond else True)
+        if feed in pins
         and (feed != LIVEDATA or has_livedata(start_year, conditional=conditional))
         and (feed != DATANBA or has_datanba(start_year, conditional=conditional))
         for stem in (feed, f"{feed}_po")

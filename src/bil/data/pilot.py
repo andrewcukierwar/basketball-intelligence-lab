@@ -336,6 +336,42 @@ def _build_game(
                 "Box log has no home flag; V2 description columns designated the home team",
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+    # Labels describe the deduplicated stream the parser sees: exact source repeats
+    # (same EVENTNUM) must not manufacture a duplicate-start label.
+    deduped_events = list(
+        {event.fields.get("EVENTNUM", id(event)): event for event in events}.values()
+    )
+    first_by_period: dict[str, RawEvent] = {}
+    starts_by_period: dict[str, int] = {}
+    for source_event in deduped_events:
+        period_key = source_event.fields.get("PERIOD", "")
+        first_by_period.setdefault(period_key, source_event)
+        if source_event.fields.get("EVENTMSGTYPE") == "12":
+            starts_by_period[period_key] = starts_by_period.get(period_key, 0) + 1
+    jumpball_periods = sorted(
+        p for p, e in first_by_period.items() if e.fields.get("EVENTMSGTYPE") == "10"
+    )
+    if jumpball_periods:
+        # 1996-97 V2 omits the period-start marker in such periods; the jump ball at
+        # the full clock establishes the period (parser v8). Disclosed per game.
+        labels.append("jumpball_period_start")
+        warning = GameIssue(
+            "jumpball_period_start",
+            "Periods "
+            + ", ".join(jumpball_periods)
+            + " start with a jump ball (no period-start marker in V2); parser v8",
+        )
+        issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+    duplicate_starts = sorted(p for p, n in starts_by_period.items() if n > 1)
+    if duplicate_starts:
+        labels.append("duplicate_period_start")
+        warning = GameIssue(
+            "duplicate_period_start",
+            "Periods "
+            + ", ".join(duplicate_starts)
+            + " carry duplicate period-start rows; parser v9",
+        )
+        issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
     final_match = periods[max(periods)] == (game.home_points, game.away_points) if periods else None
     try:
         if not events:
@@ -363,7 +399,10 @@ def _build_game(
         substitutions_match = v2_substitutions(raw) == reference.substitutions
         if not substitutions_match:
             raise GameIssue("v3_substitution_mismatch", "V2 and V3 substitution signatures differ")
-        order = reference.order
+        # 1996 V3 orders sometimes carry a synthetic actionNumber=0 period start absent
+        # from V2; intersect preserving V3 order (games whose sets already match are
+        # unchanged, and any V2 event missing from V3 still fails the coverage check).
+        order = [event_num for event_num in reference.order if event_num in raw]
 
         def reconstruct(
             primary: bool,

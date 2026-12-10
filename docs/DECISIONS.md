@@ -1269,3 +1269,41 @@ V2 remains the event source of record.
 - **If it fails.** #360 stops before the real-data fit and reports. No further threshold change.
 - **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0066, ADR-0064
 
+## ADR-0068 — Bronze (`historical_pbp`) tier for 1996–2002 PBP seasons (#491)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted. The maintainer directed agents to tackle #491 autonomously on 2026-12-10. This ADR amends the tier list in ADR-0051; it does not relax any gold or silver gate.
+- **Evidence class:** Original (governance). Per-season outcomes are Experimental and live in [historical-backfill-1996-2002.md](research/historical-backfill-1996-2002.md).
+- **Decision.**
+  - **Tier.** `bronze_historical_pbp` admits pilot seasons with start years 1996–2002 (1996–97 through 2002–03), the digitized-PBP era before the gold warehouse begins. Bronze is a historical-research tier: it is never added to gold `SEASON_PINS`/cohort lists and never mixes into modern (`gold`/`silver`) training by default.
+  - **Hard checks unchanged.** Every admitted game still passes all 26 per-game accounting checks (ADR-0022, ADR-0051). Bronze eligibility requires a season-quality pass with `--run-checks` reporting `invariants_failed == 0`; a season without that pass is `bronze_unverified`, never eligible. No check is waived at any tier.
+  - **Season floors (per season type, not pooled).** At least 85% of expected games accepted separately in the regular season and the playoffs, and at most 0.5% unresolved possessions over the whole season (denominator includes parser-excluded possessions, as in gold). These floors are deliberately below gold (97% / 0.1%) and are disclosed per season alongside the unchanged gold verdict (`fails_hard_limit` where applicable).
+  - **Implementation.** `bil.data.historical_tier.classify_bronze` is an additive layer over ADR-0022 M1 rows; `season_quality.run(..., bronze=True)` (CLI `--bronze`, requires `--run-checks`) writes `bronze_classification.csv` and a `bronze` summary block bound to the pilot manifest SHA-256. With the flag off, gold outputs are byte-identical. `require_bronze` gates any future bronze-only loader.
+  - **Falsification (per season).** A bronze-range season whose reconciled PBP coverage falls below 75% in either season type, or whose unresolved share exceeds the bronze limit, is reported box-only for that season (box-score and shotdetail tables retained under the Era-1 rules of ADR-0069) with its failure modes documented, rather than forced into RAPM. Coverage in the 75–85% band is sensitivity-only: not bronze-eligible and not used as primary PBP input.
+  - **Parser recovery.** The 1996–97 V2 files often omit the period-start marker; the pilot parser (v9) borrows the period-start starter machinery for jump-ball-first periods, normalize accepts a jump ball at the full period clock as establishing the period (labeled `jumpball_period_start`), duplicate period-start rows at the same full clock are inert (labeled `duplicate_period_start`), and the V3 archived order is intersected with V2 keys. Recovered games pass the same hard checks as every other game; every new branch was previously an exception, so no previously accepted game's rows change (verified by rebuild comparison).
+- **Unchanged:** ADR-0022 hard limits and gold eligibility, ADR-0051 `gold`/`silver` tiers and the 26 invariants, ADR-0058 centering rules, all frozen baselines.
+- **Links:** [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0022, ADR-0051, ADR-0069
+
+## ADR-0069 — Three-era tiered impact and uncertainty contract (#492)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted as the governing contract for all-era historical ratings work identified by #492. The contract in [tiered-historical-impact-contract.md](research/tiered-historical-impact-contract.md) is normative; bridge validation results are Experimental and versioned separately.
+- **Evidence class:** Original (contract); bridge-validation numbers are Experimental.
+- **Decision.**
+  - **Eras.** Era 1 (1946–47–1995–96): box-only head. Era 2 (1996–97–2012–13): PBP/stint RAPM + shotdetail + box prior, with 1996–2002 labeled `bronze_historical_pbp` under ADR-0068. Era 3 (2013–14–present): Era 2 plus tracking and modern feeds. Era labels are properties of a rating's inputs, disclosed wherever a rating is shown; no rating may silently borrow inputs from a later era.
+  - **Heads.** Era 1 reuses the box-SPM ridge structure with an availability-mask router selecting fallback heads for structurally absent stats; Era 2/3 use prior-centered RAPM (ADR-0014) with the box prior. The BPM SQL pattern of coalescing missing rates to zero is explicitly banned for Era 1: structurally absent columns are NULL (the `bil.features.box` null-propagation semantics), never observed zeros.
+  - **Centering.** Cross-era level continuity uses possession-weighted per-season centering over the contract's own strictly-prior exposure (box minutes in Era 1, canonical-row exposure in Era 2/3), following the RAPM-targets precedent. ADR-0058's objection to minutes-weighting concerned competing adapters sharing one snapshot; a single-owner all-era model defines its own leakage-free weight, and must say so wherever the convention is used. Unweighted snapshot-mean centering (M11 matched views) must not be reused for cross-era level claims.
+  - **Uncertainty.** Posterior width follows the DARKO diagonal form (box-only variance at zero on-court exposure, monotone in exposure) with per-era calibration re-proven before magnitudes are trusted; empirical error bands by exposure are the reporting vehicle where no posterior exists. Withholding PBP or box inputs must widen bands; withholding tracking widens only where measured error grows (see bridge protocol).
+  - **Identity.** Ratings join across eras only through pinned crosswalk artifacts (player, team-season, game) with global 1-to-1 enforcement and quarantine of conflicts; unresolved players keep NULL canonical ids and are excluded from cross-era joins. Source keys are preserved on every canonical row.
+  - **Data routes.** No Basketball-Reference/Sports Reference scraping or BRef-derived datasets at any era (ADR-0051). The pinned Era-1 segment today is the SportsDataverse 1993–94–1995–96 boxes in both mirrors (NBA-native `player_boxscores` and ESPN `player_box`/`team_box`); 1946–47–1992–93 requires the maintainer-run official NBA Stats capture (`scripts/capture_era1_nba_stats.py`, ADR-0051 route) or an explicitly licensed dataset. The ABA (1967–68–1975–76) is a separate league for identity and recording purposes and is out of the NBA-route scope until a permitted ABA source is separately approved.
+- **Unchanged:** ADR-0001 (zero published-label training), ADR-0014 prior-centering mechanics within an era, ADR-0051 rights posture (private storage, zero redistribution), ADR-0058, ADR-0068, all frozen baselines.
+- **Links:** [#492](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/492), [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0014, ADR-0051, ADR-0058, ADR-0068
+
+## ADR-0070 — EPM v2 freeze v3: rebind after pilot_sources pin additions (#491)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted (mechanical rebind under the #491 autonomous instruction; no model change).
+- **Evidence class:** Original (governance).
+- **Decision.** `epm-freeze-v3.json` supersedes `epm-freeze-v2.json` as the binding freeze record for `bil.models.epm.v2_outer`. The only hashed module that changed is `bil/data/pilot_sources.py` (1996–2000 pinned sources and the `has_pbpstats` evidence gate added for #491); all other 24 hashed modules, the configuration, inputs, and every EPM v2 result are unchanged, so no rescoring is required. `epm-freeze-v2` remains the historical record, verifiable at its commit `5cf5e50`. The M11 v1 freeze's historical reference to the v2 file is left as recorded.
+- **Unchanged:** ADR-0062's EPM v2 decision and configuration; ADR-0058; all frozen results.
+- **Links:** [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0062, ADR-0068

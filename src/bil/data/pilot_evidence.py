@@ -23,6 +23,7 @@ from bil.data.pilot_sources import (
     datanba_has_order,
     has_datanba,
     has_livedata,
+    has_pbpstats,
     lineup_stat_names,
 )
 
@@ -87,8 +88,10 @@ def stage_feeds(
     """
     for name, (game_key, columns) in FEEDS.items():
         path = staging / f"{name}.csv"
-        absent = (name == LIVEDATA and not has_livedata(season_start_year)) or (
-            name == DATANBA and not has_datanba(season_start_year)
+        absent = (
+            (name == LIVEDATA and not has_livedata(season_start_year))
+            or (name == DATANBA and not has_datanba(season_start_year))
+            or (name == "pbpstats" and not has_pbpstats(season_start_year))
         )
         with path.open("w", newline="", encoding="utf-8") as target:
             writer = csv.writer(target)

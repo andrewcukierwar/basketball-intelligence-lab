@@ -198,6 +198,61 @@ def test_reconstruct_and_export_substitution_and_technical_point(tmp_path: Path)
     assert unresolved.value.code == "unresolved_clock_reset"
 
 
+def test_jumpball_first_periods_establish_the_period() -> None:
+    # 1996-97 V2 omits period-start markers: a jump ball at the full clock opens the
+    # period instead (parser v8). Normalize must accept it with the same lineups.
+    game, roster, events, possessions = synthetic_game()
+    raw = {
+        event.event_num: RawEvent(
+            {"PLAYER1_TEAM_ID": "200", "PLAYER1_ID": "21", "PLAYER2_ID": "26"}
+            if event.event_type == 8
+            else {},
+            [event.event_num + 1],
+        )
+        for event in events
+    }
+    events[0].event_type = 10  # period 1 opens with the tip, no marker
+    result = normalize_game(game, roster, raw, events, possessions, "synthetic")
+    assert result["stint"][0]["home_lineup_id"] is not None
+    # A jump ball below the full clock does not establish the period.
+    events[0].seconds_remaining = 700
+    with pytest.raises(GameIssue) as rejected:
+        normalize_game(game, roster, raw, events, possessions, "synthetic")
+    assert rejected.value.code == "missing_period_start"
+    events[0].seconds_remaining = 720
+    # Later periods behave the same: period 2's marker replaced by a tip at 12:00.
+    events[7].event_type = 10
+    normalize_game(game, roster, raw, events, possessions, "synthetic")
+    events[7].seconds_remaining = 719
+    with pytest.raises(GameIssue) as rejected_late:
+        normalize_game(game, roster, raw, events, possessions, "synthetic")
+    assert rejected_late.value.code == "missing_period_start"
+    # Duplicate period-start rows at the same full clock are inert (parser v9);
+    # a duplicate below the full clock still raises unresolved_clock_reset.
+    events[7].seconds_remaining = 720
+    events[7].event_type = 12
+    events[0].event_type = 12  # duplicate-start case follows a real period-start row
+    duplicate = Event(99, 12, 1, 720, dict(events[0].current_players), {})
+    with_dup = [events[0], duplicate, *events[1:]]
+    raw_dup = {
+        event.event_num: (
+            RawEvent({"PERIOD": "1", "PCTIMESTRING": "12:00"}, [100])
+            if event.event_num == 99
+            else raw[event.event_num]
+        )
+        for event in with_dup
+    }
+    possessions_dup = [
+        Possession([events[0], duplicate, *events[1:5]], possessions[0].offense_team_id),
+        *possessions[1:],
+    ]
+    normalize_game(game, roster, raw_dup, with_dup, possessions_dup, "synthetic")
+    duplicate.seconds_remaining = 700
+    with pytest.raises(GameIssue) as rejected_dup:
+        normalize_game(game, roster, raw_dup, with_dup, possessions_dup, "synthetic")
+    assert rejected_dup.value.code == "unresolved_clock_reset"
+
+
 def test_strata_distinguish_comparison_from_game_acceptance() -> None:
     base = {
         "season_type": "regular",
@@ -975,7 +1030,7 @@ def test_season_sources_follow_each_provider_year_convention() -> None:
     assert len(set(digests)) == len(digests)
 
 
-@pytest.mark.parametrize("year", [2025, 2026, 2000])
+@pytest.mark.parametrize("year", [2025, 2026, 1995])
 def test_unpinned_and_holdout_seasons_are_refused(tmp_path: Path, year: int) -> None:
     for make in (pilot_sources.season_sources, pilot_sources.season_evidence_sources):
         with pytest.raises(ValueError, match="holdout" if year >= 2025 else "No pinned"):
@@ -1182,6 +1237,11 @@ def test_checks_and_evidence_read_the_recorded_season_files(tmp_path: Path) -> N
 
 def test_seasons_before_livedata_pin_every_other_feed() -> None:
     assert pilot_sources.SEASONS == (
+        1996,
+        1997,
+        1998,
+        1999,
+        2000,
         2001,
         2002,
         2003,
@@ -1217,13 +1277,15 @@ def test_seasons_before_livedata_pin_every_other_feed() -> None:
         assert pilot_sources.datanba_has_order(year) == (year >= 2017)
         # V2, V3 and shot detail in both season types and both box logs are always required.
         # liveData and data.nba are pinned only where the provider archived them.
+        # pbpstats evidence archives exist at the pinned revision only from 2000 (#491).
+        pbpstats = year >= 2000
         assert len(names) == 8 + 2 * live + 2 * data_nba
-        assert len(evidence) == 4 + 2 * live + 2 * data_nba
+        assert len(evidence) == 2 + 2 * pbpstats + 2 * live + 2 * data_nba
         assert (f"cdnnba_po_{year}.tar.xz" in names) is live
         assert (f"cdnnba_{year}.tar.xz" in evidence) is live
         assert (f"datanba_po_{year}.tar.xz" in names) is data_nba
         assert (f"datanba_{year}.tar.xz" in evidence) is data_nba
-        assert f"pbpstats_{year}.tar.xz" in evidence
+        assert (f"pbpstats_{year}.tar.xz" in evidence) is pbpstats
     team = {s.name: s for s in pilot_sources.season_sources(2019)}["team_game_logs.parquet"]
     assert team.local_name == "team_game_logs_2020.parquet"
 
