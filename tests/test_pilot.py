@@ -198,6 +198,37 @@ def test_reconstruct_and_export_substitution_and_technical_point(tmp_path: Path)
     assert unresolved.value.code == "unresolved_clock_reset"
 
 
+def test_jumpball_first_periods_establish_the_period() -> None:
+    # 1996-97 V2 omits period-start markers: a jump ball at the full clock opens the
+    # period instead (parser v8). Normalize must accept it with the same lineups.
+    game, roster, events, possessions = synthetic_game()
+    raw = {
+        event.event_num: RawEvent(
+            {"PLAYER1_TEAM_ID": "200", "PLAYER1_ID": "21", "PLAYER2_ID": "26"}
+            if event.event_type == 8
+            else {},
+            [event.event_num + 1],
+        )
+        for event in events
+    }
+    events[0].event_type = 10  # period 1 opens with the tip, no marker
+    result = normalize_game(game, roster, raw, events, possessions, "synthetic")
+    assert result["stint"][0]["home_lineup_id"] is not None
+    # A jump ball below the full clock does not establish the period.
+    events[0].seconds_remaining = 700
+    with pytest.raises(GameIssue) as rejected:
+        normalize_game(game, roster, raw, events, possessions, "synthetic")
+    assert rejected.value.code == "missing_period_start"
+    events[0].seconds_remaining = 720
+    # Later periods behave the same: period 2's marker replaced by a tip at 12:00.
+    events[7].event_type = 10
+    normalize_game(game, roster, raw, events, possessions, "synthetic")
+    events[7].seconds_remaining = 719
+    with pytest.raises(GameIssue) as rejected_late:
+        normalize_game(game, roster, raw, events, possessions, "synthetic")
+    assert rejected_late.value.code == "missing_period_start"
+
+
 def test_strata_distinguish_comparison_from_game_acceptance() -> None:
     base = {
         "season_type": "regular",
