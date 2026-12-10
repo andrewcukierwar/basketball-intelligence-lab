@@ -452,7 +452,9 @@ def write_arm(
     date (possession-weighted over players with centering weight), carried forward between game
     dates through the as-of prior and state (§3.8)."""
     prior_arm = PRIOR_OF[arm]
-    cols: dict[str, list[Any]] = {k: [] for k in ("season", "day", "player_id", "o", "d")}
+    cols: dict[str, list[Any]] = {k: [] for k in ("season", "day", "player_id", "o", "d", "u")}
+    s0 = config_hash.get("theta", {})
+    entry = float(s0.get("s0_o", np.nan)) + float(s0.get("s0_d", np.nan))
     for s in seasons:
         dates = ctx.priors[s]
         reg = dates[:-1]
@@ -480,9 +482,11 @@ def write_arm(
             cols["player_id"].append(dp.players)
             cols["o"].append(ro)
             cols["d"].append(rd)
+            vo = np.where(known, var[0][pos], np.nan) if var.size else np.full(o.size, np.nan)
+            vd = np.where(known, var[1][pos], np.nan) if var.size else np.full(o.size, np.nan)
+            # Posterior sd of net = o + d (independent marginals; unseen players at entry).
+            cols["u"].append(np.sqrt(np.where(np.isfinite(vo + vd), vo + vd, entry)))
             if desc is not None and day in days:
-                vo = np.where(known, var[0][pos], np.nan) if var.size else np.full(o.size, np.nan)
-                vd = np.where(known, var[1][pos], np.nan) if var.size else np.full(o.size, np.nan)
                 desc["arm"].append(np.full(ro.size, arm))
                 desc["season"].append(np.full(ro.size, s))
                 desc["as_of_date"].append(np.full(ro.size, day - feat.EPOCH_ORDINAL))
@@ -496,6 +500,7 @@ def write_arm(
                 desc["o"].append(ro)
                 desc["d"].append(rd)
     table = {k: np.concatenate(v) for k, v in cols.items()}
+    unc = ", u AS uncertainty_std" if arm != "kalman-off" else ""
     n = table["day"].size
     table["model_id"] = np.full(n, model_id)
     table["config_hash"] = np.full(n, ss.config_hash(config_hash))
@@ -506,7 +511,7 @@ def write_arm(
             SELECT model_id, config_hash, 'pregame' AS clock_type, CAST(season AS INTEGER) AS season,
                    CAST(DATE '1970-01-01' + CAST(day AS INTEGER) AS DATE) AS as_of_date,
                    CAST(DATE '1970-01-01' + CAST(day - 1 AS INTEGER) AS DATE) AS fit_through,
-                   player_id, o AS o_impact, d AS d_impact, o + d AS total_impact
+                   player_id, o AS o_impact, d AS d_impact, o + d AS total_impact{unc}
             FROM raw ORDER BY as_of_date, player_id
         ) TO {_quote(str(path))} (FORMAT parquet, COMPRESSION zstd)"""
     )
