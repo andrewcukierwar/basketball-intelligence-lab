@@ -12,7 +12,7 @@
 
 **Amended at #475 (2026-12-09).** The amendments follow the #360 synthetic-gate failure and the M11b adversarial review. They were made before any Season PULSE v2 rebuild, real-data θ fit or 2023+ scoring. [ADR-0064](../DECISIONS.md#adr-0064--pulse-amendments-after-the-360-gate-failure-exact-block-filter-mle-and-season-pulse-v2) records them.
 - **θ:** exact block-filter MLE replaces the diagonal-filter MLE (§3.6).
-- **Kalman filter:** a uniform σ0² variance cap and a playoff log-likelihood mask (§3.6, §3.7).
+- **Kalman filter:** no variance cap in any filter (uniformly uncapped drift and re-entry), and a playoff log-likelihood mask (§3.6, §3.7).
 - **Synthetic gate:** an upgraded gate (§3.7).
 - **Rolling prior:** a resolved definition (§3.5).
 - **Season PULSE v2:** target, training-weight, feature-centering and prior-centering fixes (§3.2–§3.4).
@@ -104,7 +104,7 @@ C1: "The models learn to predict a long-run RAPM. The target pools every earlier
 - **Early seasons.** C1: "For 1996-97 to 2004-05, which have too few earlier seasons, the models learn from every season except the one they rate." BIL applies the same rule to rated seasons with fewer than three earlier canonical seasons: 2004-05, 2005-06 and 2006-07.
   - For these parents, R is fit on every canonical season before 2023-07-01 except t, with ω = 1 and ρ = 1.
   - The training rows are player-seasons k ≠ t from before 2023-07-01.
-  - They carry the `in_sample_parent` label. The label is carried into every output that uses these parents: Season PULSE for those seasons, the rolling-prior maps for dates in 2004-05 to 2006-07 (§3.5), and the Kalman residuals of those dates. Those dates fall in the MLE period (§3.6) and are recorded with θ's provenance.
+  - They carry the `in_sample_parent` label. The label is carried into every output that uses these parents: Season PULSE for those seasons, the rolling-prior maps for dates in 2004-05 to 2006-07 (§3.5), and the Kalman residuals of those dates. Since #475 those dates are outside the MLE window (§3.6), so no in-sample-parent prior enters θ. They are excluded from pre-2023 daily diagnostics (§7).
   - **Documented rule, Original window.**
 - **Data period.** Parents t ≤ 2022 follow the walk-forward rule. **Rated seasons 2023-24 to 2025-26 use the 2023 parent**, which is trained on k ≤ 2022 with R⁽²⁰²³⁾ from rows before 2023-07-01. C1 would refit each season; the frozen parent follows BIL's data-period rule (§4). **Original deviation.**
 
@@ -182,7 +182,7 @@ C1: "For each season we fit one ridge regression to the stints. It pulls each pl
   - **2004-05 to 2006-07** share one pooled penalty per side, estimated on those three seasons together (**Documented** rule, BIL window).
   - **Evaluation seasons 2023-24 onward** use the 2023 parent's penalty: REML on 2020-21 to 2022-23.
 - **Centering.** Possession-weighted means of o and of d over the season's players are set to 0. μ absorbs the shift.
-  - **Amended at #475.** The same shift is applied to the prior. `season_ratings.parquet` reports `o_prior_centered` and `d_prior_centered`, so that o = o_prior_centered + o_update and d = d_prior_centered + d_update hold exactly.
+  - **Amended at #475.** The same shift is applied to the prior. `season_ratings.parquet` reports `o_prior_centered` = prior − (the §3.4 rating shift for o), and `d_prior_centered` likewise, so that o = o_prior_centered + o_update and d = d_prior_centered + d_update hold exactly.
 - C1 §2.3's published penalty ranges (12,200 to 74,000) are published fit outputs. They are reported beside BIL's REML estimates for context only, after the #361 freeze (ADR-0057).
 - **Evaluation seasons.** Season PULSE solves for o, d, μ and h on 2023-24 and 2024-25 rows with frozen hyperparameters (parent, penalties). That is rating computation, not fitting, in the same sense as the Kalman state (§4).
 
@@ -196,13 +196,13 @@ C1: "The prior uses his numbers from before the date, over the current season an
   - For date d in season s, the inputs are a player's regular-season box-log appearances in seasons s−2, s−1 and s, dated before d.
   - Playoffs are excluded so the inputs match the regular-season training rows.
   - Each game is weighted by w_g = 0.5^((d − date_g)/365). The half-life is **Original**.
-  - Every rate and share is a ratio of w-weighted sums. Because w_g factors as 2^(−d/365) · 2^(date_g/365), the ratios come from cumulative sums and need no per-date refit.
+  - Every rate and share is a ratio of w-weighted sums. w_g factors as 2^(−d/365) · 2^(date_g/365), and the common factor cancels in every ratio. Each sum is therefore a difference of prefix sums of 2^((date_g − a)/365)·x_g, over games from the opener of s−2 up to d, with a the opener of s−2 so that the exponent stays small. No per-date refit is needed. The lower edge moves at each season boundary, so the prefix sums are taken per window, not over all history.
 - **Box rates and usage.** The §3.3 per-100 rates use weighted counts over weighted possessions.
 - **Shot zones.** Per-game regular-season field-goal attempts by `SHOT_ZONE_BASIC`, taken from the same pinned shot-detail files as `bil.models.lebron.roles`. The share is the weighted zone count over weighted attempts. It is NaN for players with no weighted attempts in shot detail.
   - The Season PULSE features use the roles table, which pools the regular season and playoffs (§3.3). The rolling prior counts regular-season games only, because a full-season table is not as of d. This mismatch is disclosed (§5).
 - **Context.** Box-log co-appearance, as in the #359 amendment (§3.3), never canonical rows.
   - For each of the player's games g, c_g is the minutes-weighted mean, over his teammates (or opponents) in g, of their rolling rates as of date_g. That is each teammate's §3.5 rate from games strictly before date_g, over his own window.
-  - A teammate with no earlier games has no rate and is skipped.
+  - A teammate with no earlier games has no rate and is skipped. If no teammate (or opponent) in g has a rate, c_g is undefined, and g is dropped from both sums of that context block. If every game is dropped, the feature is NaN.
   - The context feature at d is Σ_g w_g·min_g·c_g / Σ_g w_g·min_g over the player's games g before d.
   - Every quantity uses only games before d, so appending games leaves it unchanged.
 - **Volume.**
@@ -244,20 +244,23 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
   - Standard update: S = H P Hᵀ + R, K = P Hᵀ / S, δ ← δ + K(z − Hδ), P ← P − K S Kᵀ.
   - P is re-symmetrized after each date. Everything is float64.
   - The two directed observations of a stint are processed in sequence, home offense first.
-  - **Amended at #475 (Original, exact).** The block filter absorbs all observations of one game date jointly (`batch = date`). With independent observation noise this gives the sequential posterior and log-likelihood exactly, up to roundoff. The order within a date is then immaterial.
-  - **Playoff mask (amended at #475).** Every directed observation carries `include_in_loglik`. Playoff stints update the state in date order, as C1's "reads every stint in date order" requires (§3.1). Only regular-season stints inside the MLE window enter the likelihood. Playoff rows never enter the likelihood.
+  - **Amended at #475 (Original, exact).** The block filter absorbs all observations of one game date jointly (`batch = date`). With independent observation noise this gives the sequential posterior and log-likelihood exactly, up to roundoff. The posterior does not depend on the order within a date. The likelihood mask is constant within a date, because regular-season and playoff games never share a date, and the window edges are season boundaries. So the counted log-likelihood does not depend on that order either. Rows keep panel order (game, then stint, home offense first).
+  - **Playoff mask (amended at #475).** Every directed observation carries `include_in_loglik`. Playoff stints update the state in date order, as C1's "reads every stint in date order" requires (§3.1). Only regular-season stints inside the MLE window enter the likelihood. Playoff rows never enter the likelihood. Play-in rows, if a source carries them, are treated like playoff rows.
 - **Level and home terms.**
   - μ_d is the possession-weighted league level, 100·Σy / Σn, over directed observations in the 30 days before d within season s.
     - Before 30 days of the season have elapsed, the window extends into the last 30 days of the most recent earlier season with canonical rows (**Original**, mirroring M11's `recent:30` level).
   - h is the home coefficient of the long-run target R⁽ˢ⁾ of the season's dated parent: seasons before s, or the 2023 parent for s ≥ 2023. It is fixed per parent (**Original**).
 - **Prediction step (drift).** At each game date d, before any update:
-  - P_ii += min(q_s · Δ + Q_s,off · b, max(σ_0,s² − P_ii, 0)) for every cohort member. Δ is defined below, and b is the number of season boundaries crossed. In words: drift raises a variance to at most σ_0,s² and never lowers one.
-  - **Uniform σ0² cap (amended at #475, Original).** The cap applies in every filter (dense, block and diagonal) and to every variance growth: in-cohort drift, the offseason jump and re-entry (§3.7). Variances only fall at updates, so a tracked P_ii is ≤ σ_0,s² after a player's first update. For P_ii ≤ σ_0,s², in-cohort drift and capped re-entry give the same variance, so eviction does not change it. Adding a nonnegative diagonal keeps P positive semidefinite.
-    - In v1 only re-entry was capped. Two artifacts followed: a variance drop at the 251st canonical game day of absence, and uncapped growth inside the cohort across the missing seasons (2011-12, 2013-14 and 2017-18). In addition, `kalman-diag` (uncapped) differed from `current_pulse` in the cap as well as the covariance.
-    - The cap is an Original regularizer: a player's deviation from his prior is never more uncertain than a new entrant's.
-  - Δ is the global number of calendar days since the previous processed game date. Δ is the global number of calendar days since the previous processed game date, the same for all members, so drift is added exactly once per elapsed day. Evicted players accrue drift only at re-entry (§3.7).
+  - P_ii += q_s · Δ + Q_s,off · b for every cohort member.
+    - Δ is the global number of calendar days since the previous processed game date, the same for all members, so drift is added exactly once per elapsed day.
+    - b is the number of season boundaries crossed since the previous processed date. It is 1 at the first processed date of a new season and 0 otherwise. The offseason jump applies to cohort members and to re-entering players alike (§3.7). This is **Inferred** from "injury, age, role or coaching"; treating the offseason as a distinct jump is Original.
+    - Evicted players accrue drift only at re-entry (§3.7), with the same formula over the whole absence.
   - Drift is an independent random walk per player and side (**Inferred**: "adding some uncertainty before each update").
-  - At the first processed date of a new season, P_ii += Q_s,off · (season boundaries crossed since the previous processed date), for cohort members and re-entering players alike. This is **Inferred** from "injury, age, role or coaching"; treating the offseason as a distinct jump is Original.
+  - **No variance cap, in any filter (amended at #475, Original).** v1 capped re-entry at σ_0,s² but not in-cohort drift. That caused a variance drop at the 251st canonical game day of absence, and it made `kalman-diag` (uncapped) differ from `current_pulse` in the cap as well as the covariance.
+    - The independent #475 review measured a uniform cap on the §3.7 synthetic world with the true θ. The cap would bind for about 90% of player-dates from season 2 on, in both the main world and the NBA-scale world. The cap would then replace the drift model and make the exact MLE misspecified, the same defect that disqualified the diagonal MLE.
+    - Every variance growth is therefore uncapped and identical across the dense, block and diagonal filters, for in-cohort drift and for re-entry alike. With no cap, in-cohort drift and re-entry give the same marginal variance, so eviction loses only cross-covariance.
+    - Drift across the missing canonical seasons (2011-12, 2013-14 and 2017-18) accrues in full at the next processed date. That is the random-walk model's own prediction.
+    - #360 reports the distribution of re-entry variances and the largest P_ii in the production pass.
   - Seasons without canonical rows have no processed dates. Their calendar days and boundaries accrue at the next processed date.
 - **Entry and initialization.**
   - A player's first stint enters him with δ = 0, P_ii = σ_0,s² and zero cross-covariance.
@@ -275,13 +278,14 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
     - Under NBA-like starter collinearity, the adversarial review found that the diagonal MLE shrinks every drift parameter 2.5 to 4.7 times. The block filter run with that θ̂ then fails criterion 5 (0.978 < 0.98).
     - The diagonal likelihood is misspecified, so Wilks' theorem does not support its profile intervals.
     - A date-batched block pass over three real seasons takes about 12 s, so the exact MLE is feasible on the pinned window.
-  - **Concentrated σ_ε² (exact reparameterization).** All other variances are expressed relative to σ_ε². Scaling P and R together leaves the gains and innovations unchanged, so the filter runs once per θ′ = (q, Q_off, σ_0²)/σ_ε². Then σ̂_ε² = (1/N) Σ v_s²/S̃_s in closed form, and the reported θ is the rescaled θ′. The six free log-ratios are optimized.
+  - **Concentrated σ_ε² (exact reparameterization).** All other variances are expressed relative to σ_ε². Scaling P and R together leaves the gains and innovations unchanged, so the filter runs once per θ′ = (q, Q_off, σ_0²)/σ_ε². Then σ̂_ε² = (1/N) Σ v_s²/S̃_s in closed form, where N and the sum run over the `include_in_loglik` rows only, and the reported θ is the rescaled θ′. The six free log-ratios are optimized.
   - **Optimizer (amended at #475).** L-BFGS-B on the six free log parameters, with **central** finite-difference gradients (step 1e-3 in log space), at most 100 iterations, `ftol` 1e-10 on the start-offset objective, and `gtol` 1e-3.
     - The objective is offset by its value at the start. Without the offset, the large constant part of the log-likelihood makes the relative-reduction test stop the fit early (Original, #360).
   - **Multi-start (amended at #475).** Two starts: the starting values below, and those values with every q, Q_off and σ_0² ratio multiplied by 0.25.
     - θ̂ is the start with the higher log-likelihood.
     - The fit is accepted if the two maxima agree within 1.0 log-likelihood unit.
-    - Otherwise the better fit is restarted once from its own optimum. If they still disagree, the issue reports it before the full build. There is no silent choice.
+    - Otherwise the worse start is restarted once from θ̂. If the maxima still differ by more than 1.0, #360 stops before the full build and reports. There is no silent choice.
+    - **Budget.** The 2k + 1 points of each central-difference gradient may be evaluated in parallel processes. The result is identical to a serial run.
   - **Starting values.**
     - σ_ε² starts at Var(points per possession) over regular-season rows from the MLE period.
     - q_s starts at (1 per 100)² / 365 per day, Q_s,off at (1 per 100)², and σ_0,s² at (2 per 100)².
@@ -289,7 +293,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
   - **Data period.** The MLE window plays the role of C1's 2005-06 to 2017-18 period and ends before 2023-07-01, so 2019-23 outputs carry the development-period label. **Original.**
   - θ is fit once and frozen.
     - `drift-season` refits θ with the same block MLE, window and multi-start rule, with q_O = q_D = 0.
-    - `kalman-diag` uses the primary θ unchanged, with the same σ0² cap, so it isolates covariance alone.
+    - `kalman-diag` uses the primary θ unchanged, with the same uncapped drift, so it isolates covariance alone.
     - `current-ridge`, `current-lgbm`, `current-ridge-lgbm` and `kalman-off` also keep the primary θ. Their z uses their own priors, but θ is not refit (Original: one θ per filter form).
   - **Double counting (Inferred, disclosed).** δ is a deviation from a prior that is refreshed from the same box games the stints come from. Information can therefore enter o = p + δ twice when p moves. BIL does not correct for this (§5).
 
@@ -316,13 +320,13 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 - **Pinned design (Original; amended at #475).** θ comes from the exact block-filter MLE on the pinned window (§3.6). Ratings come from one full-history pass of the same active-cohort block filter with that θ.
   - **Cohort and activity clock.** Activity is measured in **canonical game days**, meaning dates that have canonical stints, so seasons without canonical rows do not evict the whole league. The cohort on date d is the set of players with a stint within the last 250 canonical game days before d, about 1.2 seasons. Dense P is kept over the cohort only: δ and P_cohort.
   - **Eviction.** At the first date of each season and at every 28th game date, any player outside the cohort is evicted. His δ_i and P_ii are stored with his last date, and his cross-covariances are dropped.
-  - **Re-entry.** On his next stint he re-enters with the stored δ_i and the variance min(P_ii + q_s·(calendar days since eviction) + Q_s,off·(season boundaries crossed), max(P_ii, σ_0,s²)), with zero cross-covariance. This is the §3.6 uniform cap.
-  - **Size and cost.** The cohort is expected to hold at most about 1.6 × the players per season, so n ≲ 2 × 1,000 = 2,000 and P ≲ 32 MB. #360 measures the actual maximum and records it in the freeze. A scalar update costs about 8 M flops, roughly 0.3 to 0.7 ms. A pass over 1.25 M observations takes about 6 to 15 minutes.
-  - **Capacity (amended at #475, Original).** The real maximum is 696, so real-data runs preallocate 736 cohort slots instead of doubling to 1,024. Doubling would waste about half the matrix-product work. If the cohort outgrows the capacity, the slots grow by 25%. Growth is exact, because a free slot has zero covariance.
+  - **Re-entry.** On his next stint he re-enters with the stored δ_i and the variance P_ii + q_s·(calendar days since eviction) + Q_s,off·(season boundaries crossed), with zero cross-covariance. This is uncapped, as is all drift (§3.6, amended at #475).
+  - **Size and cost.** The cohort is expected to hold at most about 1.6 × the players per season, so n ≲ 2 × 1,000 = 2,000 and P ≲ 32 MB. The measured maximum is 696 players, so n = 1,392 (see Capacity). #360 rechecks the maximum of its own pass and records it in the freeze. A scalar update costs about 8 M flops, roughly 0.3 to 0.7 ms. A pass over 1.25 M observations takes about 6 to 15 minutes.
+  - **Capacity (amended at #475, Original).** The real maximum is 696, so real-data runs preallocate 736 cohort slots (one slot per player, holding his offense and defense states) instead of doubling to 1,024. Doubling would waste about half the matrix-product work. If the cohort outgrows the capacity, the slots grow by 25%. Growth is exact, because a free slot has zero covariance.
   - **Updates.** H has only 10 nonzeros, so P Hᵀ is a 10-column gather and the rank-1 downdate is the only O(n²) step.
 - **Runtime guard (preregistered).** #360 times the first 2 seasons of the block pass before the full run and extrapolates. If the projected full pass exceeds 3 hours, `current_pulse` uses the diagonal filter, the manifest records `filter = "diag"`, and `kalman-diag` becomes identical and is dropped. **Original; it must be disclosed.**
   - **Amended at #475.** The MLE does not fall back to the diagonal filter. If a single MLE-window pass takes more than 120 s, #360 stops and reports before fitting.
-- **Diagonal filter (`kalman-diag` only).** P is diagonal, and after each update only the diagonal of K S Kᵀ is subtracted. It costs O(10) per update, so a pass runs in seconds. It applies the same σ0² cap. Since #475 it is not used to fit θ.
+- **Diagonal filter (`kalman-diag` only).** P is diagonal, and after each update only the diagonal of K S Kᵀ is subtracted. It costs O(10) per update, so a pass runs in seconds. Its drift is uncapped like the other filters. Since #475 it is not used to fit θ.
 - **Memory budget.** Peak RSS must stay below 12 GB. The stint panel is about 1.25 M × (10 int32 ids + 6 float64) ≈ 110 MB.
 - **Synthetic recovery (must pass in #360 before any full-history fit; upgraded at #475).**
   - **Setup.** 300 players over 6 seasons, 30 teams of 10 each, and random five-player units. 120,000 directed stints with n ~ Poisson(4) + 1. True δ paths are drawn from the drift model with the true θ pinned at:
@@ -332,15 +336,15 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
     - σ_0,O² = σ_0,D² = 4.0
   - **Calendar.** 180 game days per season and a 150-day offseason. Each season, 5% of players retire and are replaced by rookies.
     - **Amended at #475.** A third of the retirees return: half after missing one season, half after missing two.
-    - A two-season absence spans more than 250 canonical game days, so capped re-entry with dropped cross-covariance is exercised. In v1 no evicted player ever returned, and criterion 2 was vacuous.
-    - True paths are uncapped random walks, so the cap is tested as an approximation.
-  - All filters use the uniform σ0² cap (§3.6) and the date-batched block filter. The block filter uses the production window (250 canonical game days) and eviction schedule.
+    - A two-season absence spans more than 250 canonical game days, so re-entry with dropped cross-covariance is exercised. In v1 no evicted player ever returned, and criterion 2 was vacuous.
+    - True paths are the uncapped random walks of the filter's own drift model, so the exact MLE is correctly specified apart from the cohort approximation.
+  - All filters use the uncapped drift (§3.6). The block filter is date-batched. The block filter uses the production window (250 canonical game days) and eviction schedule.
   - **Pass criteria:**
     1. The block filter with no evictions equals the dense filter to an absolute tolerance of 1e-8 on δ and P.
     2. With the 250-game-day cohort, the block filter's filtered δ correlates with the truth at least 0.98 × the dense filter's correlation. **Non-vacuity (amended at #475):** at least one evicted player must re-enter, and the gate reports the count. If none does, the criterion fails.
     3. **Exact block-filter MLE recovery (amended at #475).** The MLE uses the §3.6 procedure: concentrated σ_ε², central differences, two starts. Its likelihood covers every observation after the first season, which is burn-in.
        - σ_ε² must be recovered with |log θ̂ − log θ| ≤ log 1.1, and σ_0² with ≤ log 1.5.
-       - For q and Q_off, the 95% profile-likelihood interval must cover the truth: LR = 2(ℓ̂ − ℓ_profile(truth)) ≤ 3.84. Each profile is the best of two fits, one warm-started from θ̂ and one from the truth.
+       - For q and Q_off, the 95% profile-likelihood interval must cover the truth: LR = 2(ℓ̂ − ℓ_profile(truth)) ≤ 3.84. A profile fixes the absolute parameter at its true value and maximizes over the other six absolute log parameters, σ_ε² included, without concentration. Each profile is the best of two fits, one warm-started from θ̂ and one from the truth.
        - Weak identification of the drift terms is expected and is reported.
     4. Appending later stints leaves every earlier as-of rating unchanged, for the block filter and for the diagonal filter.
     5. The block filter with θ̂ gives filtered δ whose correlation with the truth is at least 0.98 × that of the block filter with the true θ.
@@ -415,7 +419,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 10. **Interim settings.** C1 says its filter settings are "interim until a refit on the cross-fitted prior". Which version is live is Unknown.
 11. **Restatement.** Whether historical published ratings were restated by later versions is Unknown. C1 publishes no version history.
 12. **Double counting** between the refreshed prior and δ (§3.6) is not corrected.
-13. **The variance cap (#475).** C1 does not say whether a returning or long-tracked player's uncertainty is bounded. BIL's uniform σ0² cap is Original.
+13. **Variance bound (#475).** C1 does not say whether a returning or long-tracked player's uncertainty is bounded. BIL bounds nothing: drift and re-entry are uncapped in every filter (Original).
 14. **Shot-zone source mismatch (#475).** Season PULSE zone shares pool the regular season and playoffs (roles table), while the rolling prior's are regular season only (§3.5). This is kept and disclosed.
 15. **Training weights and minimum exposure (#475).** How C1 weights player-seasons that share one long-run target is Unknown. The per-player recency budget and E_i ≥ 1,000 (§3.2) are Original.
 
@@ -446,7 +450,11 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
 
 **Data periods**
 - All selection and fitting happens before 2023-07-01 (§4).
-- **Pre-2023 diagnostics exclude dates from 2005-06 to 2010-11** (amended at #475). Season PULSE for those dates uses in-sample parents, or REML windows that contain in-sample-parent priors (#359). No Gold or Silver metric is affected.
+- **Pre-2023 daily diagnostics exclude dates from 2004-05 to 2010-11** (amended at #475). The exclusion has two sources:
+  - On dates from 2005-06 to 2007-08, `season_pulse_ahead` holds the in-sample 2004–06 ratings. On dates from 2008-09 to 2010-11 it holds the ratings of rated seasons 2007–2009, whose REML windows contain in-sample-parent priors (#359).
+  - On dates from 2004-05 to 2006-07, Current PULSE's rolling prior uses in-sample parents.
+
+  The §3.3 prior-RMSE diagnostics are season-level and use only rated seasons 2008–2022 with walk-forward parents, so this exclusion does not apply to them. No Gold or Silver metric is affected.
 - 2023-24 and 2024-25 are `gold`, labelled *previously inspected*. 2025-26 is `silver`, labelled *development-exposed*.
 - 2026-27 is not scored until a cohort pin is authorized.
 
@@ -515,7 +523,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
   - `current-lgbm`: rolling prior maps from LightGBM only.
   - `current-ridge-lgbm`: rolling prior maps from ridge 0.4 and LightGBM 0.2, renormalized. **Registered at #475** to mirror `prior-ridge-lgbm`.
   - `kalman-off`: δ ≡ 0, rolling prior only.
-  - `kalman-diag`: diagonal covariance, with the primary θ and the same σ0² cap.
+  - `kalman-diag`: diagonal covariance, with the primary θ and the same uncapped drift.
   - `drift-season`: q_O = q_D = 0 with the offseason jump kept, and the other θ refit by the exact block MLE on the §3.6 window (amended at #475). Its ratings come from the block filter, or from the diagonal filter if the runtime guard fired.
 - **Structural head-to-heads.** Each is decided on possession MSE (native view) and on projected-minutes margin MSE (shared view):
   - `current_pulse` against `darko_dpm`. The game metric is the external claim. C1's own comparison uses "games 0 to 6 days after each Monday", a different protocol.

@@ -1144,7 +1144,7 @@ V2 remains the event source of record.
     - under NBA-like starter collinearity, the diagonal MLE shrinks every drift parameter 2.5 to 4.7 times, and the block filter with that θ̂ fails criterion 5 (0.978 < 0.98);
     - a date-batched real 3-season block pass takes about 12 s, and the real maximum cohort is 696;
     - criterion 2 was vacuous, because no evicted player re-entered;
-    - the σ0² cap applied only at re-entry;
+    - the σ0² cap applied only at re-entry, which gave a variance drop at the 251st day of absence;
     - §3.5 contradicted the #359 context amendment;
     - `pulse-season-v3` had defects in target decay, training weights, era drift and centering.
 - **Decision (Kalman, `current_pulse`).**
@@ -1157,11 +1157,11 @@ V2 remains the event source of record.
   - **Likelihood and optimizer.**
     - σ_ε² is concentrated out, an exact reparameterization.
     - L-BFGS-B with central differences: step 1e-3, at most 100 iterations, `ftol` 1e-10 and `gtol` 1e-3.
-    - Two starts, which must agree within 1.0 log-likelihood unit.
+    - Two starts, which must agree within 1.0 log-likelihood unit. Otherwise the worse start is restarted from θ̂, and #360 stops if they still disagree.
   - **Filter mechanics.**
     - Observations are absorbed in date batches. This is exact.
     - Playoff stints update the state but are excluded from the likelihood by an `include_in_loglik` mask.
-    - A uniform σ0² cap applies to every variance growth in every filter.
+    - No variance cap: drift, the offseason jump and re-entry are uncapped in every filter. v1's re-entry-only cap is removed. The review measured that a uniform σ0² cap would bind on about 90% of synthetic player-dates, which would make the exact MLE misspecified. Issue #475 suggested a uniform cap; this deviation from that suggestion is deliberate.
     - The cohort capacity is 736 slots, growing by 25% when exceeded.
   - **Synthetic gate (§3.7), all fixed before any run.**
     - The gate uses the exact-MLE versions of criteria 3 and 5.
@@ -1187,7 +1187,7 @@ V2 remains the event source of record.
     - `season_ratings.parquet` reports centered priors, so that o = o_prior_centered + o_update.
   - **Diagnostics.**
     - The prior RMSE is reported against the independent one-season plain RAPM R_season(t), alongside R⁽ᵗ⁺¹⁾.
-    - Pre-2023 diagnostics exclude dates from 2005-06 to 2010-11.
+    - Pre-2023 daily diagnostics exclude dates from 2004-05 to 2010-11.
 - **Guardrails.**
   - Every fitted quantity still uses only data before 2023-07-01.
   - No amendment reads 2023+ outcomes or published PULSE values (ADR-0057).
