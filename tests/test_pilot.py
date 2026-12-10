@@ -975,7 +975,7 @@ def test_season_sources_follow_each_provider_year_convention() -> None:
     assert len(set(digests)) == len(digests)
 
 
-@pytest.mark.parametrize("year", [2025, 2026, 2000])
+@pytest.mark.parametrize("year", [2025, 2026, 1995])
 def test_unpinned_and_holdout_seasons_are_refused(tmp_path: Path, year: int) -> None:
     for make in (pilot_sources.season_sources, pilot_sources.season_evidence_sources):
         with pytest.raises(ValueError, match="holdout" if year >= 2025 else "No pinned"):
@@ -1182,6 +1182,11 @@ def test_checks_and_evidence_read_the_recorded_season_files(tmp_path: Path) -> N
 
 def test_seasons_before_livedata_pin_every_other_feed() -> None:
     assert pilot_sources.SEASONS == (
+        1996,
+        1997,
+        1998,
+        1999,
+        2000,
         2001,
         2002,
         2003,
@@ -1217,13 +1222,15 @@ def test_seasons_before_livedata_pin_every_other_feed() -> None:
         assert pilot_sources.datanba_has_order(year) == (year >= 2017)
         # V2, V3 and shot detail in both season types and both box logs are always required.
         # liveData and data.nba are pinned only where the provider archived them.
+        # pbpstats evidence archives exist at the pinned revision only from 2000 (#491).
+        pbpstats = year >= 2000
         assert len(names) == 8 + 2 * live + 2 * data_nba
-        assert len(evidence) == 4 + 2 * live + 2 * data_nba
+        assert len(evidence) == 2 + 2 * pbpstats + 2 * live + 2 * data_nba
         assert (f"cdnnba_po_{year}.tar.xz" in names) is live
         assert (f"cdnnba_{year}.tar.xz" in evidence) is live
         assert (f"datanba_po_{year}.tar.xz" in names) is data_nba
         assert (f"datanba_{year}.tar.xz" in evidence) is data_nba
-        assert f"pbpstats_{year}.tar.xz" in evidence
+        assert (f"pbpstats_{year}.tar.xz" in evidence) is pbpstats
     team = {s.name: s for s in pilot_sources.season_sources(2019)}["team_game_logs.parquet"]
     assert team.local_name == "team_game_logs_2020.parquet"
 
