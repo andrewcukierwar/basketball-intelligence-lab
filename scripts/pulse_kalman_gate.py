@@ -2,6 +2,8 @@
 
 Usage: VECLIB_MAXIMUM_THREADS=1 uv run python scripts/pulse_kalman_gate.py OUT.json [--workers 6]
 
+Every completed fit is checkpointed to OUT.partial.json; a rerun resumes from it.
+
 Main world (seed 2023, TRUE_THETA): criteria 1-5, with criterion 3 by exact block-filter MLE
 (concentrated sigma2, central differences, two starts) on every observation after the burn-in
 first season. Each profile likelihood at a true drift parameter is the best of two fits, warm-
@@ -55,8 +57,26 @@ def _masked(world: S.World) -> K.Panel:
     return dataclasses.replace(p, include=p.season > p.season.min())
 
 
+CK: dict[str, Any] = {}
+CK_PATH: list[Path] = []
+
+
+def _save() -> None:
+    CK_PATH[0].write_text(json.dumps(CK, indent=1, sort_keys=True))
+
+
+def _log(msg: str) -> None:
+    print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+def _fit_from(d: dict[str, Any]) -> K.ThetaFit:
+    return K.ThetaFit(K.Theta(**d["theta"]), d["loglik"], d["observations"], d["iterations"],
+                      d["evaluations"], d["converged"], d["message"], d["seconds"])  # fmt: skip
+
+
 def _fit_dict(f: K.ThetaFit) -> dict[str, Any]:
     return {
+        "observations": f.observations,
         "loglik": f.loglik,
         "iterations": f.iterations,
         "evaluations": f.evaluations,
@@ -67,9 +87,17 @@ def _fit_dict(f: K.ThetaFit) -> dict[str, Any]:
     }
 
 
-def _mle(panel: K.Panel, workers: int) -> K.MultiStart:
+def _mle(panel: K.Panel, workers: int, key: str) -> K.MultiStart:
+    done = CK.setdefault(key, [])
+
+    def keep(f: K.ThetaFit) -> None:
+        done.append(_fit_dict(f))
+        _save()
+        _log(f"{key} fit done {_fit_dict(f)}")
+
     with ProcessPoolExecutor(workers, initializer=K.init_worker, initargs=(panel,)) as pool:
-        return K.fit_multistart(panel, SPEC_START, pool=pool, filter_kw={"window": 250})
+        return K.fit_multistart(panel, SPEC_START, pool=pool, filter_kw={"window": 250},
+                                done=[_fit_from(d) for d in done], on_fit=keep, log=_log)  # fmt: skip
 
 
 def _recovery(hat: K.Theta, truth: K.Theta) -> dict[str, Any]:
@@ -115,17 +143,23 @@ def main_world(out: dict[str, Any], workers: int) -> None:
     print("c2", c2, flush=True)
 
     mp = _masked(world)
-    ms = _mle(mp, workers)
+    ms = _mle(mp, workers, "main_fits")
     hat = ms.best.theta
     print("mle", _fit_dict(ms.best), "agree", ms.agree, flush=True)
     profiles: dict[str, Any] = {}
     jobs = [(name, s) for name in DRIFT for s in (hat, truth)]
+    done = CK.setdefault("profiles", {})
+    pf = []
     with ProcessPoolExecutor(workers, initializer=K.init_worker, initargs=(mp,)) as pool:
-        pf = [
-            K.fit_theta(mp, s, fixed={name: getattr(truth, name)}, pool=pool,
-                        filter_kw={"window": 250})
-            for name, s in jobs
-        ]  # fmt: skip
+        for k, (name, s) in enumerate(jobs):
+            tag = f"{name}:{k % 2}"
+            if tag not in done:
+                f = K.fit_theta(mp, s, fixed={name: getattr(truth, name)}, pool=pool,
+                                filter_kw={"window": 250}, log=_log)  # fmt: skip
+                done[tag] = _fit_dict(f)
+                _save()
+                _log(f"profile {tag} {done[tag]['loglik']}")
+            pf.append(_fit_from(done[tag]))
     for k, name in enumerate(DRIFT):
         pair = pf[2 * k : 2 * k + 2]
         top = max(p.loglik for p in pair)
@@ -199,7 +233,7 @@ def stress_world(out: dict[str, Any], workers: int) -> None:
     c2["pass"] = c2["ratio"] >= 0.98 and block.reentries >= 1
     m["c2_cohort_correlation"] = c2
     print("stress c2", c2, flush=True)
-    ms = _mle(_masked(world), workers)
+    ms = _mle(_masked(world), workers, "stress_fits")
     hat = ms.best.theta
     m["c3_reported"] = {"fits": [_fit_dict(f) for f in ms.fits], "starts_agree": ms.agree,
                         "theta_hat": dataclasses.asdict(hat), **_recovery(hat, truth),
@@ -217,6 +251,9 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=6)
     args = parser.parse_args()
     t0 = time.time()
+    CK_PATH.append(args.out.with_suffix(".partial.json"))
+    if CK_PATH[0].exists():
+        CK.update(json.loads(CK_PATH[0].read_text()))
     out: dict[str, Any] = {
         "git_commit": subprocess.run(
             ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False

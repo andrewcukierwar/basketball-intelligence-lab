@@ -596,6 +596,7 @@ def fit_theta(
     step: float = 1e-3,
     ftol: float = 1e-10,
     gtol: float = 1e-3,
+    log: Callable[[str], None] | None = None,
 ) -> ThetaFit:
     """Exact-filter MLE of theta (spec §3.6 as amended at #475).
 
@@ -665,6 +666,9 @@ def fit_theta(
             results = list(pool.map(_worker_eval, jobs))
         f = np.array([-(value(r, pt)[0] - ll0) for r, pt in zip(results, points, strict=True)])
         grad = (f[1::2] - f[2::2]) / (2.0 * step)
+        if log is not None:
+            log(f"eval {state['n']} f={f[0]:.4f} |g|={float(np.max(np.abs(grad))):.4f} "
+                f"x={np.round(x, 4).tolist()}")  # fmt: skip
         return float(f[0]), grad
 
     result = optimize.minimize(
@@ -693,15 +697,33 @@ class MultiStart:
     agree: bool  # the two best maxima within ``tolerance`` log-likelihood units
 
 
-def fit_multistart(panel: Panel, start: Theta, *, tolerance: float = 1.0, **kw: Any) -> MultiStart:
-    """Two starts (``start`` and ``dispersed(start)``); restart the better once on disagreement."""
-    fits = [fit_theta(panel, start, **kw), fit_theta(panel, dispersed(start), **kw)]
-    best = max(fits, key=lambda f: f.loglik)
+def fit_multistart(
+    panel: Panel,
+    start: Theta,
+    *,
+    tolerance: float = 1.0,
+    done: list[ThetaFit] | None = None,
+    on_fit: Callable[[ThetaFit], None] | None = None,
+    **kw: Any,
+) -> MultiStart:
+    """Two starts (``start`` and ``dispersed(start)``). If their maxima differ by more than
+    ``tolerance``, the worse start is restarted once from theta-hat and the comparison repeated
+    (spec §3.6). ``done`` resumes from completed fits (checkpoints); ``on_fit`` sees each new fit.
+    """
+    fits = list(done or [])
+    starts = (start, dispersed(start))
+    for k in range(len(fits), 2):
+        fits.append(fit_theta(panel, starts[k], **kw))
+        if on_fit is not None:
+            on_fit(fits[-1])
+    best = max(fits[:2], key=lambda f: f.loglik)
     agree = abs(fits[0].loglik - fits[1].loglik) <= tolerance
     if not agree:
-        again = fit_theta(panel, best.theta, **kw)
-        fits.append(again)
+        again = fits[2] if len(fits) > 2 else fit_theta(panel, best.theta, **kw)
+        if len(fits) == 2:
+            fits.append(again)
+            if on_fit is not None:
+                on_fit(again)
         best = max(fits, key=lambda f: f.loglik)
-        worse = min(fits[:2], key=lambda f: f.loglik)
-        agree = abs(best.loglik - worse.loglik) <= tolerance
+        agree = abs(best.loglik - again.loglik) <= tolerance
     return MultiStart(best, tuple(fits), agree)
