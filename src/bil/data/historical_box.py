@@ -626,7 +626,7 @@ def canonicalize(
     ``report.json`` (staged, then published by rename). Refuses a non-empty ``out_dir``.
     Crosswalk resolutions are quarantined globally: a person claimed by two ESPN
     athlete ids, or an athlete resolving to two persons, becomes NULL with status
-    ``conflict_duplicate_person_id`` (ADR-0067 1-to-1 gate).
+    ``conflict_duplicate_person_id`` (ADR-0069 1-to-1 gate).
     """
     if out_dir.exists() and any(out_dir.iterdir()):
         raise ValueError(f"output directory is not empty: {out_dir}")

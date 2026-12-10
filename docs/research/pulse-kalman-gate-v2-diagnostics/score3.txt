@@ -1,0 +1,8 @@
+w250 s0_o mean   0.97 se  1.12 t= 0.86
+w250 s0_d mean  -2.45 se  0.72 t=-3.39
+noevict s0_o mean   0.97 se  1.12 t= 0.86
+noevict s0_d mean  -2.44 se  0.72 t=-3.38
+w250 pooled O+D mean  -0.74 se~ 0.71
+noevict pooled O+D mean  -0.74 se~ 0.71
+eviction effect on score (w250-noevict) mean -0.003 max abs 0.041
+DONE

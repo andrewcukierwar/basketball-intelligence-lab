@@ -1135,7 +1135,7 @@ V2 remains the event source of record.
 ## ADR-0064 — PULSE amendments after the #360 gate failure: exact block-filter MLE and Season PULSE v2
 
 - **Date:** 2026-12-09.
-- **Status:** Accepted. The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
+- **Status:** Accepted; criterion 3 replaced by the preregistered three-seed joint-LR rule of ADR-0067, after its σ_0² tolerance was amended post hoc by [ADR-0066](#adr-0066--pulse-gate-criterion-3-σ_0²-by-profile-coverage-post-hoc-mle-bounds-and-as-of-fixes-360). The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
 - **Evidence class:** Original (methodology amendment). The supporting evidence is synthetic, or comes from pre-2023 build diagnostics of `pulse-season-v3`.
 - **Context.**
   - The #360 synthetic gate failed criterion 3 ([pulse-kalman-gate.md](research/pulse-kalman-gate.md)). The diagonal-filter MLE's profile intervals excluded the true q_O and Q_off,O.
@@ -1217,7 +1217,59 @@ V2 remains the event source of record.
 - **Consequences.** Phase 3 models (#349) are scored on the same keys, views and references, against the frozen `m11-v1-benchmark.json`. Any change to the primary possession view stays outcome-informed, unless it is preregistered for an untouched cohort (ADR-0058).
 - **Links:** [#348](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/348), [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), ADR-0058, ADR-0062
 
-## ADR-0066 — Bronze (`historical_pbp`) tier for 1996–2002 PBP seasons (#491)
+## ADR-0066 — PULSE gate criterion 3: σ_0² by profile coverage (post hoc); MLE bounds and as-of fixes (#360)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted. The maintainer approved option 2 on #360 (review of draft PR #479, 2026-12-10). It amends ADR-0064 and the [PULSE specification](research/pulse-methodology.md) §3.6–§3.7. **This is a post hoc change.** It was made after the v2 gate failed criterion 3 on σ̂_0,O² = 6.97 (truth 4.0, |log error| 0.556 > log 1.5). No real-data θ fit or Current PULSE build had been run.
+- **Evidence class:** Experimental (gate diagnostics); Original (policy).
+- **Decision (gate).**
+  - Criterion 3 judges σ_0,O² and σ_0,D² by 95% profile-likelihood coverage (LR ≤ 3.84, best of two warm starts), as for q and Q_off.
+  - The log 1.5 point error is reported but not binding.
+  - The σ_ε² tolerance, the two-start agreement and every other criterion are unchanged.
+  - The rerun resumes from the v2 checkpoint, and only the four σ_0² profile fits are new.
+- **Why.**
+  - The log 1.5 tolerance was set when the likelihood included season 0's 300 opening players. With season 0 masked as burn-in (#475), only 57 players enter during the scored seasons.
+  - **Score diagnostics** on 48 independent seeds (`pulse-kalman-gate-v2-diagnostics/`):
+    - The per-seed score SD of log σ_0² at the truth is 4.24 (pooled within-batch), so I(log σ_0²) ≈ 18.
+    - The one-parameter Cramér–Rao SD is therefore ≥ 0.24. It is larger along the σ_0² / Q_off ridge that the seed-2023 fit followed (Q̂_off,O → 0).
+    - So ±0.405 is at best a ±1.7σ test on each of two parameters, with a material false-failure rate for a correct exact MLE.
+    - The review's figure was I ≈ 13 (SD ≥ 0.28), from a score SD of about 3.6. This ADR records the value recomputed from the stored outputs. The conclusion is the same.
+  - **No bug.** The same diagnostics show an exactly mirror-symmetric filter, no effect of eviction on the scores (≤ 0.04), and no shared σ_0² score bias (mean +0.18 over 96 seed-sides).
+- **Disclosed up front (stress world, seed 2024).** The non-binding exact MLE gave q̂ ≈ 1e-9 against a true 0.001. Daily drift at NBA scale is not identified from this panel. The real-data `current_pulse` θ̂ may therefore also put q near its lower bound, converging close to `drift-season`. #361 must report this when it compares the two arms.
+- **Decision (pre-build fixes from the PR #479 review).**
+  - **MLE bounds.** Log-scale lower bounds: q ≥ 1e-7, Q_off ≥ 1e-5, σ_0² ≥ 1e-3. The v2 checkpointed fits were unbounded; their θ̂ has Q̂_off,O = 1.04e-6, below the new bound. Clamping it to 1e-5 changes the log-likelihood negligibly, and the gate report records the difference.
+  - **As-of states.** Daily outputs use the filter state through the last processed date strictly before the as-of date, with drift carried forward to that date. Previously the next processed date's pre-update state was used, which leaked future drift and debuts on off-days.
+  - **Off-day priors.** The rolling prior is evaluated on every calendar day, with recency decay at that day.
+  - **Rating decomposition.** `current_ratings.parquet` records `o_delta_centered`, so that o = o_prior + o_delta_centered holds identically.
+  - **Level carryover.** μ_d's opening-month carryover uses only the previous season's regular-season rows.
+  - **Build runtime guard.** It implements the preregistered diagonal fallback instead of exiting.
+  - **`uncertainty_std`.** Documented as sqrt(var_o + var_d), from the marginal variances. It omits 2 Cov(o_i, d_i).
+- **Unchanged.** ADR-0057's zero-label and post-freeze-only rules, the pre-2023-07-01 MLE window, the seeds (2023, 2024; no reruns over seeds) and the #361 decision rules.
+- **Outcome (2026-12-10).** The amended gate (`1fe77eb`) still fails. The σ_0,O² profile LR is 6.62 > 3.84, and both starts agree to 1e-8. σ_0,D² gives 2.69, and every other check passes. #360 stops before the real-data fit again, pending a second maintainer decision ([gate report](research/pulse-kalman-gate.md)).
+- **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0064, ADR-0057
+
+## ADR-0067 — PULSE gate criterion 3 replaced by a preregistered joint-LR three-seed check (#360)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted, and **preregistered**: recorded and committed before any of the three seeds was simulated or fitted. The maintainer adopted it on #360 (2026-12-10) after the ADR-0066 amended gate failed on seed 2023 (σ_0,O² profile LR 6.62). It replaces criterion 3 of §3.7 for the main world. It does not adopt the Bonferroni option, and seed 2023's threshold is not moved a second time.
+- **Evidence class:** Original (policy).
+- **Decision.**
+  - Run the main-world design (TRUE_THETA, first season burn-in, `include_in_loglik`) on **fresh seeds 2025, 2026 and 2027**.
+  - On each seed, fit only the two-start unrestricted exact block-filter MLE (§3.6 procedure, ADR-0066 lower bounds). There are no profile fits.
+  - **Binding pass rule.**
+    - On every seed: the two starts agree within 1.0 log-likelihood unit, |log σ̂_ε² − log σ_ε²| ≤ log 1.1, and criterion 5 (the block filter with θ̂ correlates with the truth at least 0.98 × the block filter with the true θ).
+    - Pooled: Σ_k 2(ℓ_k(θ̂_k) − ℓ_k(θ_true)) ≤ χ²₂₁,₀.₉₅ = 32.67. Each seed contributes 7 degrees of freedom.
+  - Runner: `scripts/pulse_kalman_gate_joint.py`.
+  - **Kept as verified:** main-world criteria 1, 2 (6 re-entries) and 4, and stress-world criteria 2 and 5, all from the v2 run.
+  - **Disclosed:** seed 2023's v2 and v2-amended results remain in the [gate report](research/pulse-kalman-gate.md).
+- **Why.**
+  - The joint 7-df likelihood ratio tests every parameter at once, with exact asymptotic calibration and no multiplicity problem. Six per-parameter 95% profiles had a family-wise false-failure rate of about 26%.
+  - It needs only the MLE on each seed, about 15–30 minutes, instead of 12 profile fits.
+  - Seed 2023's joint LR was 16.62 on 7 degrees of freedom (p = 0.020). That seed is not reused.
+- **If it fails.** #360 stops before the real-data fit and reports. No further threshold change.
+- **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0066, ADR-0064
+
+## ADR-0068 — Bronze (`historical_pbp`) tier for 1996–2002 PBP seasons (#491)
 
 - **Date:** 2026-12-10.
 - **Status:** Accepted. The maintainer directed agents to tackle #491 autonomously on 2026-12-10. This ADR amends the tier list in ADR-0051; it does not relax any gold or silver gate.
@@ -1227,31 +1279,31 @@ V2 remains the event source of record.
   - **Hard checks unchanged.** Every admitted game still passes all 26 per-game accounting checks (ADR-0022, ADR-0051). Bronze eligibility requires a season-quality pass with `--run-checks` reporting `invariants_failed == 0`; a season without that pass is `bronze_unverified`, never eligible. No check is waived at any tier.
   - **Season floors (per season type, not pooled).** At least 85% of expected games accepted separately in the regular season and the playoffs, and at most 0.5% unresolved possessions over the whole season (denominator includes parser-excluded possessions, as in gold). These floors are deliberately below gold (97% / 0.1%) and are disclosed per season alongside the unchanged gold verdict (`fails_hard_limit` where applicable).
   - **Implementation.** `bil.data.historical_tier.classify_bronze` is an additive layer over ADR-0022 M1 rows; `season_quality.run(..., bronze=True)` (CLI `--bronze`, requires `--run-checks`) writes `bronze_classification.csv` and a `bronze` summary block bound to the pilot manifest SHA-256. With the flag off, gold outputs are byte-identical. `require_bronze` gates any future bronze-only loader.
-  - **Falsification (per season).** A bronze-range season whose reconciled PBP coverage falls below 75% in either season type, or whose unresolved share exceeds the bronze limit, is reported box-only for that season (box-score and shotdetail tables retained under the Era-1 rules of ADR-0067) with its failure modes documented, rather than forced into RAPM. Coverage in the 75–85% band is sensitivity-only: not bronze-eligible and not used as primary PBP input.
+  - **Falsification (per season).** A bronze-range season whose reconciled PBP coverage falls below 75% in either season type, or whose unresolved share exceeds the bronze limit, is reported box-only for that season (box-score and shotdetail tables retained under the Era-1 rules of ADR-0069) with its failure modes documented, rather than forced into RAPM. Coverage in the 75–85% band is sensitivity-only: not bronze-eligible and not used as primary PBP input.
   - **Parser recovery.** The 1996–97 V2 files often omit the period-start marker; the pilot parser (v9) borrows the period-start starter machinery for jump-ball-first periods, normalize accepts a jump ball at the full period clock as establishing the period (labeled `jumpball_period_start`), duplicate period-start rows at the same full clock are inert (labeled `duplicate_period_start`), and the V3 archived order is intersected with V2 keys. Recovered games pass the same hard checks as every other game; every new branch was previously an exception, so no previously accepted game's rows change (verified by rebuild comparison).
 - **Unchanged:** ADR-0022 hard limits and gold eligibility, ADR-0051 `gold`/`silver` tiers and the 26 invariants, ADR-0058 centering rules, all frozen baselines.
-- **Links:** [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0022, ADR-0051, ADR-0067
+- **Links:** [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0022, ADR-0051, ADR-0069
 
-## ADR-0067 — Three-era tiered impact and uncertainty contract (#492)
+## ADR-0069 — Three-era tiered impact and uncertainty contract (#492)
 
 - **Date:** 2026-12-10.
 - **Status:** Accepted as the governing contract for all-era historical ratings work identified by #492. The contract in [tiered-historical-impact-contract.md](research/tiered-historical-impact-contract.md) is normative; bridge validation results are Experimental and versioned separately.
 - **Evidence class:** Original (contract); bridge-validation numbers are Experimental.
 - **Decision.**
-  - **Eras.** Era 1 (1946–47–1995–96): box-only head. Era 2 (1996–97–2012–13): PBP/stint RAPM + shotdetail + box prior, with 1996–2002 labeled `bronze_historical_pbp` under ADR-0066. Era 3 (2013–14–present): Era 2 plus tracking and modern feeds. Era labels are properties of a rating's inputs, disclosed wherever a rating is shown; no rating may silently borrow inputs from a later era.
+  - **Eras.** Era 1 (1946–47–1995–96): box-only head. Era 2 (1996–97–2012–13): PBP/stint RAPM + shotdetail + box prior, with 1996–2002 labeled `bronze_historical_pbp` under ADR-0068. Era 3 (2013–14–present): Era 2 plus tracking and modern feeds. Era labels are properties of a rating's inputs, disclosed wherever a rating is shown; no rating may silently borrow inputs from a later era.
   - **Heads.** Era 1 reuses the box-SPM ridge structure with an availability-mask router selecting fallback heads for structurally absent stats; Era 2/3 use prior-centered RAPM (ADR-0014) with the box prior. The BPM SQL pattern of coalescing missing rates to zero is explicitly banned for Era 1: structurally absent columns are NULL (the `bil.features.box` null-propagation semantics), never observed zeros.
   - **Centering.** Cross-era level continuity uses possession-weighted per-season centering over the contract's own strictly-prior exposure (box minutes in Era 1, canonical-row exposure in Era 2/3), following the RAPM-targets precedent. ADR-0058's objection to minutes-weighting concerned competing adapters sharing one snapshot; a single-owner all-era model defines its own leakage-free weight, and must say so wherever the convention is used. Unweighted snapshot-mean centering (M11 matched views) must not be reused for cross-era level claims.
   - **Uncertainty.** Posterior width follows the DARKO diagonal form (box-only variance at zero on-court exposure, monotone in exposure) with per-era calibration re-proven before magnitudes are trusted; empirical error bands by exposure are the reporting vehicle where no posterior exists. Withholding PBP or box inputs must widen bands; withholding tracking widens only where measured error grows (see bridge protocol).
   - **Identity.** Ratings join across eras only through pinned crosswalk artifacts (player, team-season, game) with global 1-to-1 enforcement and quarantine of conflicts; unresolved players keep NULL canonical ids and are excluded from cross-era joins. Source keys are preserved on every canonical row.
   - **Data routes.** No Basketball-Reference/Sports Reference scraping or BRef-derived datasets at any era (ADR-0051). The pinned Era-1 segment today is the SportsDataverse 1993–94–1995–96 boxes in both mirrors (NBA-native `player_boxscores` and ESPN `player_box`/`team_box`); 1946–47–1992–93 requires the maintainer-run official NBA Stats capture (`scripts/capture_era1_nba_stats.py`, ADR-0051 route) or an explicitly licensed dataset. The ABA (1967–68–1975–76) is a separate league for identity and recording purposes and is out of the NBA-route scope until a permitted ABA source is separately approved.
-- **Unchanged:** ADR-0001 (zero published-label training), ADR-0014 prior-centering mechanics within an era, ADR-0051 rights posture (private storage, zero redistribution), ADR-0058, ADR-0066, all frozen baselines.
-- **Links:** [#492](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/492), [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0014, ADR-0051, ADR-0058, ADR-0066
+- **Unchanged:** ADR-0001 (zero published-label training), ADR-0014 prior-centering mechanics within an era, ADR-0051 rights posture (private storage, zero redistribution), ADR-0058, ADR-0068, all frozen baselines.
+- **Links:** [#492](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/492), [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0014, ADR-0051, ADR-0058, ADR-0068
 
-## ADR-0068 — EPM v2 freeze v3: rebind after pilot_sources pin additions (#491)
+## ADR-0070 — EPM v2 freeze v3: rebind after pilot_sources pin additions (#491)
 
 - **Date:** 2026-12-10.
 - **Status:** Accepted (mechanical rebind under the #491 autonomous instruction; no model change).
 - **Evidence class:** Original (governance).
 - **Decision.** `epm-freeze-v3.json` supersedes `epm-freeze-v2.json` as the binding freeze record for `bil.models.epm.v2_outer`. The only hashed module that changed is `bil/data/pilot_sources.py` (1996–2000 pinned sources and the `has_pbpstats` evidence gate added for #491); all other 24 hashed modules, the configuration, inputs, and every EPM v2 result are unchanged, so no rescoring is required. `epm-freeze-v2` remains the historical record, verifiable at its commit `5cf5e50`. The M11 v1 freeze's historical reference to the v2 file is left as recorded.
 - **Unchanged:** ADR-0062's EPM v2 decision and configuration; ADR-0058; all frozen results.
-- **Links:** [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0062, ADR-0066
+- **Links:** [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0062, ADR-0068

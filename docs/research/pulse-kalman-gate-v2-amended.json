@@ -1,0 +1,256 @@
+{
+ "all_pass": false,
+ "git_commit": "1fe77eb09487f97f6f5ea957cafc88874f18f7bc",
+ "main": {
+  "c1_block_equals_dense": {
+   "loglik_diff": 1.862645149230957e-09,
+   "max_abs_delta": 1.3677947663381929e-13,
+   "max_abs_var": 5.364597654988756e-13,
+   "pass": true
+  },
+  "c2_cohort_correlation": {
+   "block_pass_seconds": 7.3,
+   "corr_block250": 0.7861823393346307,
+   "corr_dense": 0.7861728089647736,
+   "evictions": 48,
+   "max_cohort": 327,
+   "pass": true,
+   "ratio": 1.0000121224872551,
+   "reentries": 6
+  },
+  "c3_block_mle_recovery": {
+   "abs_log_error": {
+    "q_d": 0.335601101366386,
+    "q_o": 0.1398605825179029,
+    "qoff_d": 0.4730144213498295,
+    "qoff_o": 13.779950069268233,
+    "s0_d": 0.3675346850974812,
+    "s0_o": 0.555706143044542,
+    "sigma2": 0.009402245738514779
+   },
+   "fits": [
+    {
+     "converged": true,
+     "evaluations": 470,
+     "iterations": 34,
+     "loglik": -527035.9147498186,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100002,
+     "seconds": 1345.8,
+     "theta": {
+      "q_d": 0.00714786497851532,
+      "q_o": 0.011501071031763527,
+      "qoff_d": 1.6053235153026748,
+      "qoff_o": 3.892147943299181e-05,
+      "s0_d": 5.776619045423211,
+      "s0_o": 6.972767572157124,
+      "sigma2": 0.9906417331100716
+     }
+    },
+    {
+     "converged": true,
+     "evaluations": 678,
+     "iterations": 48,
+     "loglik": -527035.9147416131,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100002,
+     "seconds": 1878.6,
+     "theta": {
+      "q_d": 0.007149082248595342,
+      "q_o": 0.011501134417590198,
+      "qoff_d": 1.60482452654529,
+      "qoff_o": 1.0362003246389106e-06,
+      "s0_d": 5.7766795553369,
+      "s0_o": 6.972685914742816,
+      "sigma2": 0.9906418171690535
+     }
+    }
+   ],
+   "loglik_hat": -527035.9147416131,
+   "loglik_truth": -527044.2253493739,
+   "method": "block-filter MLE, concentrated sigma2, central differences, two starts",
+   "pass": false,
+   "profiles": {
+    "q_d": {
+     "covers": true,
+     "lr": 0.6001356451306492,
+     "start_logliks": [
+      -527036.2148095751,
+      -527036.2148094357
+     ]
+    },
+    "q_o": {
+     "covers": true,
+     "lr": 0.3302751211449504,
+     "start_logliks": [
+      -527036.7868735834,
+      -527036.0798791737
+     ]
+    },
+    "qoff_d": {
+     "covers": true,
+     "lr": 0.28243661136366427,
+     "start_logliks": [
+      -527036.0559599188,
+      -527036.0559708293
+     ]
+    },
+    "qoff_o": {
+     "covers": true,
+     "lr": 1.0855260258540511,
+     "start_logliks": [
+      -527036.457504626,
+      -527036.457504627
+     ]
+    },
+    "s0_d": {
+     "covers": true,
+     "lr": 2.694125082110986,
+     "start_logliks": [
+      -527037.2618041658,
+      -527037.2618041541
+     ]
+    },
+    "s0_o": {
+     "covers": false,
+     "lr": 6.61626785970293,
+     "start_logliks": [
+      -527039.222875545,
+      -527039.2228755429
+     ]
+    }
+   },
+   "s0_point_within_1_5": false,
+   "sigma2_ok": true,
+   "starts_agree": true,
+   "theta_hat": {
+    "q_d": 0.007149082248595342,
+    "q_o": 0.011501134417590198,
+    "qoff_d": 1.60482452654529,
+    "qoff_o": 1.0362003246389106e-06,
+    "s0_d": 5.7766795553369,
+    "s0_o": 6.972685914742816,
+    "sigma2": 0.9906418171690535
+   }
+  },
+  "c4_append_invariance": {
+   "block": true,
+   "dates_compared": 540,
+   "diag": true,
+   "pass": true
+  },
+  "c5_production_configuration": {
+   "corr_block_theta_hat": 0.7862473647077849,
+   "corr_block_true": 0.7861823393346307,
+   "pass": true,
+   "ratio": 1.0000827102949288
+  },
+  "observations": 120000,
+  "players": 357,
+  "seed": 2023,
+  "true_theta": {
+   "q_d": 0.01,
+   "q_o": 0.01,
+   "qoff_d": 1.0,
+   "qoff_o": 1.0,
+   "s0_d": 4.0,
+   "s0_o": 4.0,
+   "sigma2": 1.0
+  }
+ },
+ "python": "3.14.3",
+ "runtime_seconds": 6881.4,
+ "spec": "pulse-methodology.md \u00a73.7 as amended at #475",
+ "stress": {
+  "c2_cohort_correlation": {
+   "corr_block250": 0.5541583087658228,
+   "corr_dense": 0.5541184719705426,
+   "evictions": 48,
+   "max_cohort": 327,
+   "pass": true,
+   "ratio": 1.0000718921986818,
+   "reentries": 6
+  },
+  "c3_reported": {
+   "abs_log_error": {
+    "q_d": 11.853067503850074,
+    "q_o": 13.398238358644821,
+    "qoff_d": 0.779685710204965,
+    "qoff_o": 0.5498113356465396,
+    "s0_d": 0.1935481227514444,
+    "s0_o": 0.19658320725187384,
+    "sigma2": 0.007365090834149074
+   },
+   "binding": false,
+   "fits": [
+    {
+     "converged": true,
+     "evaluations": 483,
+     "iterations": 34,
+     "loglik": -526470.5131960756,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100024,
+     "seconds": 1255.9,
+     "theta": {
+      "q_d": 7.116692308829161e-09,
+      "q_o": 1.5178156050855925e-09,
+      "qoff_d": 0.5451966896891332,
+      "qoff_o": 0.4332315114130917,
+      "s0_d": 1.820321676607126,
+      "s0_o": 1.8258548993653583,
+      "sigma2": 0.9926619649837489
+     }
+    },
+    {
+     "converged": true,
+     "evaluations": 431,
+     "iterations": 32,
+     "loglik": -526470.5132008805,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100024,
+     "seconds": 1124.9,
+     "theta": {
+      "q_d": 4.0903463646901546e-08,
+      "q_o": 1.2063668440883164e-09,
+      "qoff_d": 0.5451502273590427,
+      "qoff_o": 0.43316084943971583,
+      "s0_d": 1.820295888792706,
+      "s0_o": 1.8259961844930217,
+      "sigma2": 0.992662176951333
+     }
+    }
+   ],
+   "s0_point_within_1_5": true,
+   "sigma2_ok": true,
+   "starts_agree": true,
+   "theta_hat": {
+    "q_d": 7.116692308829161e-09,
+    "q_o": 1.5178156050855925e-09,
+    "qoff_d": 0.5451966896891332,
+    "qoff_o": 0.4332315114130917,
+    "s0_d": 1.820321676607126,
+    "s0_o": 1.8258548993653583,
+    "sigma2": 0.9926619649837489
+   }
+  },
+  "c5_production_configuration": {
+   "corr_block_theta_hat": 0.553328512987355,
+   "corr_block_true": 0.5541583087658228,
+   "pass": true,
+   "ratio": 0.998502601575503
+  },
+  "observations": 120000,
+  "players": 357,
+  "seed": 2024,
+  "starter_prob": 0.7,
+  "true_theta": {
+   "q_d": 0.001,
+   "q_o": 0.001,
+   "qoff_d": 0.25,
+   "qoff_o": 0.25,
+   "s0_d": 1.5,
+   "s0_o": 1.5,
+   "sigma2": 1.0
+  }
+ }
+}

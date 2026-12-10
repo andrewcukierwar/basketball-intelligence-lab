@@ -1,6 +1,6 @@
 # Three-era tiered impact and uncertainty contract
 
-Normative contract under [ADR-0067](../DECISIONS.md#adr-0067--three-era-tiered-impact-and-uncertainty-contract) for [#492](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/492). It defines how one model family rates players from 1946–47 to the present without fabricating precision across data-availability cliffs. Bronze PBP admission is governed by [ADR-0066](../DECISIONS.md#adr-0066--bronze-historical_pbp-tier-for-19962002-pbp-seasons-491); source rights and pinning by [pre-1996-box-source-audit.md](pre-1996-box-source-audit.md).
+Normative contract under [ADR-0069](../DECISIONS.md#adr-0069--three-era-tiered-impact-and-uncertainty-contract) for [#492](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/492). It defines how one model family rates players from 1946–47 to the present without fabricating precision across data-availability cliffs. Bronze PBP admission is governed by [ADR-0068](../DECISIONS.md#adr-0068--bronze-historical_pbp-tier-for-19962002-pbp-seasons-491); source rights and pinning by [pre-1996-box-source-audit.md](pre-1996-box-source-audit.md).
 
 Every published rating carries: `era` (1/2/3), `tier` (`gold`/`silver`/`bronze_historical_pbp`/`box_only`), the input heads actually used, and an uncertainty width. A rating may never silently borrow inputs from a later era.
 
@@ -9,10 +9,10 @@ Every published rating carries: `era` (1/2/3), `tier` (`gold`/`silver`/`bronze_h
 | Era | Seasons | Inputs | Head |
 | --- | --- | --- | --- |
 | 1 — Box-only | 1946–47–1995–96 | Player/team game boxes at the column eras of §2; no PBP lineups | Box prior only (prior-centered RAPM with no on-court term, §3) |
-| 2 — PBP + shot + box | 1996–97–2012–13 | Canonical PBP rows, `shotdetail`, box prior; 1996–2002 under `bronze_historical_pbp` (ADR-0066) | Prior-centered RAPM; box-only seasons inside Era 2 (bronze failures) fall back to the Era-1 head and are labeled `box_only`, never upgraded silently |
+| 2 — PBP + shot + box | 1996–97–2012–13 | Canonical PBP rows, `shotdetail`, box prior; 1996–2002 under `bronze_historical_pbp` (ADR-0068) | Prior-centered RAPM; box-only seasons inside Era 2 (bronze failures) fall back to the Era-1 head and are labeled `box_only`, never upgraded silently |
 | 3 — Full modern | 2013–14–present | Era 2 + SportVU/Second Spectrum tracking, `BoxScoreMatchupsV3` (2017+), combine, pregame availability | Prior-centered RAPM + tracking residual heads |
 
-Era boundaries are input-availability boundaries, not quality claims: an Era-2 season that fails bronze (ADR-0066 falsification) is reported with Era-1 inputs and labeled accordingly.
+Era boundaries are input-availability boundaries, not quality claims: an Era-2 season that fails bronze (ADR-0068 falsification) is reported with Era-1 inputs and labeled accordingly.
 
 ## 2. Era-1 column eras and missing-stat fallbacks
 
@@ -45,7 +45,7 @@ Widths follow the DARKO diagonal-posterior form: predictive variance = residual 
 Protocol (frozen before bronze numbers were computed; thresholds from [bridge-validation-v1.json](bridge-validation-v1.json)): descriptive clock, player-season joins on NBA `player_id`, primary cohort ≥1,000 possessions (all-players/no-floor sensitivity, n = 3,638, conclusions unchanged), possession-weighted moments, player-cluster bootstrap (2,000 draws, seed 2023). The 2004–13 window uses the 8 intersection seasons (2011–12 has box ratings but no RAPM side).
 
 - **W1 (Era 1 box vs Era 2 PBP), 2004–13 overlap, executed:** BPM v4 `lead_off` (pure box) vs LEBRON RAPM v3 `classic_A`, 2,643 primary player-seasons. Offense: offset +0.114 [0.036, 0.189]/100, SD ratio 0.990 [0.959, 1.021], r = 0.889 — **pass**. Total: +0.153 [0.047, 0.253], 0.948 [0.912, 0.984], r = 0.843 — **pass**. Defense: offset +0.039 [−0.069, 0.149] and r = 0.703 pass, but **SD ratio 0.550 [0.523, 0.579] fails** [0.85, 1.18] in every season (0.529–0.574). Consequence per §4: Era-1 defense is recalibrated-or-within-era-only until a head passes the defense scale gate; offense/total bridge cleanly. Box RMSE beats the zero baseline on all sides (total 1.577 vs 2.813).
-- **W1 bronze extension (protocol, not yet executed):** extend pure-box ratings to 1996–2002 mechanically (box logs already pinned; the frozen BPM package is read-only under ADR-0055, so extension is a new versioned build, `pos3` arm primary where listed positions are unavailable), build canonical rows from bronze pilots, fit frozen-spec descriptive RAPM per bronze-eligible season, and rerun §6 tables on 1996–2013. Seasons failing ADR-0066 floors enter as box-only sensitivity rows only.
+- **W1 bronze extension (protocol, not yet executed):** extend pure-box ratings to 1996–2002 mechanically (box logs already pinned; the frozen BPM package is read-only under ADR-0055, so extension is a new versioned build, `pos3` arm primary where listed positions are unavailable), build canonical rows from bronze pilots, fit frozen-spec descriptive RAPM per bronze-eligible season, and rerun §6 tables on 1996–2013. Seasons failing ADR-0068 floors enter as box-only sensitivity rows only.
 - **W2 (Era 2 PBP vs Era 3 tracking), 2018–23 folds:** reuse frozen tracking-SPM/box-SPM opening priors; preregistered expectation-free criterion — withholding tracking is acceptable iff paired defense-RMSE delta (box − tracking) ≤ +0.05 with CI excluding > +0.10 (the #249 guardrail). Prior evidence (+0.089 unshrunk, ≈0 shrunk) predicts no widening is justified for tracking withholding, while PBP→box withholding must widen (band ratio ≥ 1.15 below 2,000 possessions, ≥ 1.00 everywhere). 2017–18 has no canonical rows and is excluded with a stated sensitivity note.
 
 Failures are findings, not tuning targets: a failed gate bounds what the UI may claim for that era/side.

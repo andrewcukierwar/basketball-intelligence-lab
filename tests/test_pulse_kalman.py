@@ -48,18 +48,18 @@ def test_diag_lazy_drift_matches_per_date_drift() -> None:
         np.array([[0, 1, 2, 3, 4]] * 2), np.array([[5, 6, 7, 8, 9]] * 2),
         np.zeros(2), np.full(2, 1.0e9), 10,
     )  # fmt: skip
-    theta = K.Theta(1.0, 0.5, 0.25, 3.0, 2.0, 1.0, 1.0)
+    theta = K.Theta(1.0, 0.5, 0.25, 3.0, 2.0, 100.0, 100.0)
     seen: dict[int, np.ndarray] = {}
     K.diag_filter(panel, theta, snapshot=lambda d, s, de, v, se: seen.__setitem__(d, v.copy()))
     dense: dict[int, np.ndarray] = {}
     K.dense_filter(panel, theta, snapshot=lambda d, s, de, v, se: dense.__setitem__(d, v.copy()))
-    post = 1.0 - 1.0 / (10.0 + 1.0e4 / 1.0e9)  # after the day-1 update
+    post = 100.0 - 100.0**2 / (1000.0 + 1.0e4 / 1.0e9)  # after the day-1 update
     assert seen[11][0, 0] == pytest.approx(post + 0.5 * 10 + 3.0, rel=1e-9)
     assert seen[11][1, 5] == pytest.approx(post + 0.25 * 10 + 2.0, rel=1e-9)
     np.testing.assert_allclose(seen[11], dense[11], rtol=1e-6)
 
 
-def test_eviction_and_capped_reentry() -> None:
+def test_eviction_and_uncapped_reentry() -> None:
     # Players 0-9 play on day 1 and return on day 100; players 10-19 play every day between.
     days = [1, *range(2, 100), 100]
     a, b = [0, 1, 2, 3, 4], [5, 6, 7, 8, 9]
@@ -78,10 +78,13 @@ def test_eviction_and_capped_reentry() -> None:
         snapshot=lambda d_, s, de_, v, se: states.__setitem__(d_, v.copy()),
     )  # fmt: skip
     assert out.evictions == 10  # players 0-9, once each
-    assert states[100][0, 0] == pytest.approx(4.0)  # stored var + q * 99 days, capped at s0
-    assert states[100][1, 7] == pytest.approx(4.0)
-    assert states[50][0, 12] > 4.0  # cohort members drift without a cap
+    post = 4.0 - 16.0 / (40.0 + 1.0e4 / 4.0)  # after the day-1 update
+    assert states[100][0, 0] == pytest.approx(post + 0.5 * 99)  # stored var + q * 99 days
+    assert states[100][1, 7] == pytest.approx(post + 0.5 * 99)
+    # No cap (#475): cohort members drift without a cap.
+    assert states[50][0, 12] > 4.0
     assert out.max_cohort == 20
+    assert out.reentries == 10
 
 
 @pytest.mark.parametrize("which", ["diag", "block"])
@@ -110,11 +113,76 @@ def test_appending_later_stints_leaves_earlier_states_unchanged(world: S.World, 
 
 
 def test_fit_theta_respects_fixed_parameters(world: S.World) -> None:
-    fit = K.fit_theta(world.panel, S.TRUE_THETA, fixed={"q_o": 0.01, "sigma2": 1.0}, maxiter=3)
+    fixed = {"q_o": 0.01, "sigma2": 1.0}
+    fit = K.fit_theta(world.panel, S.TRUE_THETA, fixed=fixed, maxiter=3)
     assert fit.theta.q_o == pytest.approx(0.01)
     assert fit.theta.sigma2 == pytest.approx(1.0)
-    base = K.diag_filter(world.panel, S.TRUE_THETA).loglik
+    base = K.block_filter(world.panel, S.TRUE_THETA).loglik
     assert fit.loglik >= base - 1e-6  # the offset objective never moves below the start
+
+
+def test_concentrated_sigma2_is_exact(world: S.World) -> None:
+    # Scaling every variance by c leaves innovations unchanged: S scales by c.
+    th = S.TRUE_THETA
+    ratio = K.Theta(1.0, *(getattr(th, n) for n in K.RATIOS))
+    res = K.block_filter(world.panel, ratio)
+    ll, sigma2 = K.concentrated_loglik(res)
+    scaled = K.Theta(sigma2, *(getattr(th, n) * sigma2 for n in K.RATIOS))
+    assert K.block_filter(world.panel, scaled).loglik == pytest.approx(ll, abs=1e-6)
+    # ...and it is the maximum over sigma2 for fixed ratios.
+    for c in (0.9, 1.1):
+        other = K.Theta(sigma2 * c, *(getattr(th, n) * sigma2 * c for n in K.RATIOS))
+        assert K.block_filter(world.panel, other).loglik < ll
+
+
+def test_include_mask_and_playoff_rows_update_state(world: S.World) -> None:
+    import dataclasses
+
+    p = world.panel
+    mask = np.arange(len(p)) % 3 != 0
+    masked = K.block_filter(dataclasses.replace(p, include=mask), S.TRUE_THETA)
+    full = K.block_filter(p, S.TRUE_THETA)
+    assert masked.observations == int(mask.sum())
+    np.testing.assert_array_equal(masked.delta, full.delta)  # masked rows still update
+    dense = K.dense_filter(dataclasses.replace(p, include=mask), S.TRUE_THETA)
+    assert masked.loglik == pytest.approx(dense.loglik, abs=1e-6)
+
+
+def test_uncapped_drift_identical_in_every_filter() -> None:
+    # One player observed on days 1 and 400: all three filters add the same uncapped growth.
+    panel = K.Panel(
+        np.array([1, 400]), np.array([2000, 2001]), np.array([0, 1]),
+        np.array([[0, 1, 2, 3, 4]] * 2), np.array([[5, 6, 7, 8, 9]] * 2),
+        np.zeros(2), np.full(2, 4.0), 10,
+    )  # fmt: skip
+    theta = K.Theta(1.0, 0.5, 0.5, 3.0, 3.0, 2.0, 2.0)
+    got = {}
+    for name, fn in (("diag", K.diag_filter), ("dense", K.dense_filter), ("block", K.block_filter)):
+        snaps: dict[int, np.ndarray] = {}
+        fn(
+            panel,
+            theta,
+            snapshot=lambda d, s, de, v, se, snaps=snaps: snaps.__setitem__(d, v.copy()),
+        )
+        got[name] = snaps[400]
+    post = 2.0 - 4.0 / (20.0 + 1.0e4 / 4.0)
+    grow = 0.5 * 399 + 3.0
+    for v in got.values():
+        np.testing.assert_allclose(v[0, :5], post + grow)  # offense states of the offense five
+        np.testing.assert_allclose(v[1, 5:10], post + grow)  # defense states of the defense five
+        np.testing.assert_allclose(v[0, 5:10], 2.0 + grow)  # never observed
+        np.testing.assert_allclose(v, got["dense"], rtol=1e-12)
+
+
+def test_parallel_gradient_matches_serial(world: S.World) -> None:
+    from concurrent.futures import ProcessPoolExecutor
+
+    small = world.panel.head(1500)
+    serial = K.fit_theta(small, S.TRUE_THETA, maxiter=2)
+    with ProcessPoolExecutor(2, initializer=K.init_worker, initargs=(small,)) as pool:
+        par = K.fit_theta(small, S.TRUE_THETA, maxiter=2, pool=pool)
+    assert par.loglik == serial.loglik
+    assert par.theta == serial.theta
 
 
 def test_simulation_is_seeded_and_sized() -> None:
@@ -123,3 +191,46 @@ def test_simulation_is_seeded_and_sized() -> None:
     assert len(a.panel) == 1000
     np.testing.assert_array_equal(a.panel.z, b.panel.z)
     assert np.all(np.diff(a.panel.date) >= 0)
+
+
+def test_fit_theta_lower_bounds_hold() -> None:
+    w = S.simulate(seed=5, players=60, teams=6, seasons=2, days=10, offseason=5, directed=1500)
+    start = S.TRUE_THETA.__class__(1.0, 1e-12, 1e-12, 1e-9, 1e-9, 1e-6, 1e-6)
+    fit = K.fit_theta(w.panel, start, maxiter=2)
+    ratios = {n: getattr(fit.theta, n) / fit.theta.sigma2 for n in K.RATIOS}
+    for n, lo in K.LOWER.items():
+        assert ratios[n] >= lo * (1 - 1e-9)
+    assert math.isfinite(fit.loglik)
+
+
+@pytest.mark.parametrize("which", ["block", "diag"])
+def test_snapshot_after_is_the_next_pre_update_state(world: S.World, which: str) -> None:
+    """The post-update state of date k, carried forward by the drift model, equals the filter's
+    own pre-update state on date k+1 for every player seen before k+1."""
+    pre: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    post: list[tuple[int, int, np.ndarray, np.ndarray]] = []
+    fn = K.block_filter if which == "block" else K.diag_filter
+    kw = {"window": 20, "evict_every": 7} if which == "block" else {}
+    fn(
+        world.panel,
+        S.TRUE_THETA,
+        snapshot=lambda d, s, de, v, se: pre.__setitem__(d, (de, v, se.copy())),
+        **kw,
+    )  # type: ignore[operator]
+    fn(
+        world.panel,
+        S.TRUE_THETA,
+        snapshot=lambda d, s, de, v, se: post.append((d, s, de, v)),
+        snapshot_after=True,
+        **kw,
+    )  # type: ignore[operator]
+    t = S.TRUE_THETA
+    q, qoff = np.array([t.q_o, t.q_d]), np.array([t.qoff_o, t.qoff_d])
+    days = sorted(pre)
+    for (d, s, de, v), nxt in zip(post[:-1], days[1:], strict=True):
+        pde, pv, _ = pre[nxt]
+        s_next = int(world.panel.season[np.searchsorted(world.panel.date, nxt)])
+        seen = np.isfinite(v[0])
+        np.testing.assert_allclose(de[:, seen], pde[:, seen], rtol=0, atol=1e-10)
+        carried = v + (q * (nxt - d) + qoff * (s_next - s))[:, None]
+        np.testing.assert_allclose(carried[:, seen], pv[:, seen], rtol=1e-10, atol=1e-10)

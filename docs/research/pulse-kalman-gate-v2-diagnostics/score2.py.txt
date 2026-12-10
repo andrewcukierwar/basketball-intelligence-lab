@@ -1,0 +1,18 @@
+import dataclasses as dc, math, sys, numpy as np
+from concurrent.futures import ProcessPoolExecutor
+import pulse_kalman_gate as G
+from bil.models.pulse import kalman as K, synthetic as S
+T=S.TRUE_THETA; NAMES=("s0_o","s0_d"); H=0.05
+def one(arg):
+    seed,mirror=arg
+    mp=G._masked(S.simulate(seed=seed))
+    if mirror: mp=dc.replace(mp,offense=mp.defense,defense=mp.offense,z=-mp.z)
+    def ll(th): return K.block_filter(mp,th,window=250).loglik
+    return [(ll(dc.replace(T,**{n:getattr(T,n)*math.exp(H)}))-ll(dc.replace(T,**{n:getattr(T,n)*math.exp(-H)})))/(2*H) for n in NAMES]
+if __name__=="__main__":
+    jobs=[(s,True) for s in range(3001,3013)]+[(s,False) for s in range(3013,3025)]
+    with ProcessPoolExecutor(4) as ex: R=list(ex.map(one,jobs))
+    for lab,rows in (("mirrored 3001-3012",R[:12]),("original 3013-3024",R[12:])):
+        A=np.array(rows); m=A.mean(0); se=A.std(0,ddof=1)/math.sqrt(len(A))
+        for n,a,b,col in zip(NAMES,m,se,A.T): print(f"{lab} {n} mean {a:6.2f} se {b:5.2f} t={a/b:5.2f} {np.round(col,1)}")
+    print("DONE")

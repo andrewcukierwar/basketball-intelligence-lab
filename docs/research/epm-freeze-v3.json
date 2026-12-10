@@ -1,5 +1,5 @@
 {
-  "adr": "ADR-0062; ADR-0068",
+  "adr": "ADR-0062; ADR-0070",
   "code_commit": "b4ccbafdc9e5b339be89f1379be0e28489e8624e",
   "code_sha256": {
     "bil/data/pilot_sources.py": "41e455913f233530e4d8a2094e2e307de57068be7254ddd7b81fecb8b20507d4",

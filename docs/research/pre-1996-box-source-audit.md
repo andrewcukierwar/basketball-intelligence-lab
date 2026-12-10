@@ -104,7 +104,7 @@ Team ids follow the franchise through relocation (SEA→OKC 1610612760, VAN→ME
 
 1. **Maintainer pilot (§2.1)** decides whether 1946–93 game grain exists via the official route. Pass → full capture (~200 requests) and canonical ingest with the era null-map. Fail → Era 1 is bounded to season grain (LeagueDash Base) for 1946–93 plus the pinned 1993–96 game-level tail, and the exact dataset required for game grain (licensed NBA/Sports Reference bulk, or a maintainer Kaggle pin) is recorded here as the procurement decision.
 2. The ABA needs a separate permitted-source decision; nothing in §2 supplies it.
-3. Known local-code gates to relax for Era 1 (30-team rosters, age-ledger birth floor, game-id season parsing) are implementation work for the ingest PR that follows a successful pilot, per the contract in ADR-0067.
+3. Known local-code gates to relax for Era 1 (30-team rosters, age-ledger birth floor, game-id season parsing) are implementation work for the ingest PR that follows a successful pilot, per the contract in ADR-0069.
 
 ## 7. Verification
 
