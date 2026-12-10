@@ -355,7 +355,7 @@ C1: "A Kalman filter tracks the deviation: it reads every stint in date order, c
     - Each team has a fixed starting five. Each slot of a unit holds the slot's starter with probability 0.7, and otherwise a different player from the team's bench. The expected starter overlap is 70%.
     - Criteria 2 and 5 must pass in this world, with θ̂ from its own exact block MLE (two starts). Criterion 3 is reported but not binding, because weak drift identification is expected at this scale.
   - **Failure.** If any binding criterion fails, #360 stops before the real-data fit and reports. There is no silent fallback.
-  - **Seeds.** The main world uses seed 2023 and the stress world seed 2024. Both are fixed before the run, with no reruns over seeds.
+  - **Seeds.** The main world uses seed 2023 and the stress world seed 2024. Both are fixed before the run, with no reruns over seeds. **Amended (ADR-0067, preregistered).** Criterion 3 for the main world is judged on fresh seeds 2025, 2026 and 2027 instead; seed 2023's results stay reported.
 
 ### 3.8 Centering and outputs
 

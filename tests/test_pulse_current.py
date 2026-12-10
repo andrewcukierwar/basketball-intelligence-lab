@@ -223,3 +223,20 @@ def test_fit_checkpoint_round_trip() -> None:
 
     f = K.ThetaFit(S.TRUE_THETA, -12.5, 40, 3, 30, True, "ok", 1.5)  # seconds kept to 0.1
     assert cur._fit_load(cur._fit_json(f)) == f
+
+
+def test_off_day_prior_uses_decay_at_the_off_day() -> None:
+    """An off-day's prior is evaluated at that day (same games, decay at the day), not borrowed
+    from the next game day."""
+    box = _box()
+    out = rl.rolling_priors(box, {}, _parents(), [2012], _first(box))
+    by_day = {dp.day: dp for dp in out[2012][:-1]}
+    game_days = set(np.unique(box.day[box.season == 2012]).tolist())
+    off = next(d for d in sorted(by_day) if d not in game_days)
+    nxt = min(d for d in game_days if d > off)
+    assert by_day[off].day == off
+    np.testing.assert_array_equal(by_day[off].players, by_day[nxt].players)
+    # Same window (no games on the off-day), different decay: log_poss and the weighted
+    # minutes differ, so the predictions differ.
+    assert not np.allclose(by_day[off].o["current_pulse"], by_day[nxt].o["current_pulse"])
+    assert by_day[off].weighted_minutes.sum() != by_day[nxt].weighted_minutes.sum()

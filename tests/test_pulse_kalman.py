@@ -48,7 +48,7 @@ def test_diag_lazy_drift_matches_per_date_drift() -> None:
         np.array([[0, 1, 2, 3, 4]] * 2), np.array([[5, 6, 7, 8, 9]] * 2),
         np.zeros(2), np.full(2, 1.0e9), 10,
     )  # fmt: skip
-    theta = K.Theta(1.0, 0.5, 0.25, 3.0, 2.0, 100.0, 100.0)  # s0 large: cap inactive
+    theta = K.Theta(1.0, 0.5, 0.25, 3.0, 2.0, 100.0, 100.0)
     seen: dict[int, np.ndarray] = {}
     K.diag_filter(panel, theta, snapshot=lambda d, s, de, v, se: seen.__setitem__(d, v.copy()))
     dense: dict[int, np.ndarray] = {}
@@ -59,7 +59,7 @@ def test_diag_lazy_drift_matches_per_date_drift() -> None:
     np.testing.assert_allclose(seen[11], dense[11], rtol=1e-6)
 
 
-def test_eviction_and_capped_reentry() -> None:
+def test_eviction_and_uncapped_reentry() -> None:
     # Players 0-9 play on day 1 and return on day 100; players 10-19 play every day between.
     days = [1, *range(2, 100), 100]
     a, b = [0, 1, 2, 3, 4], [5, 6, 7, 8, 9]

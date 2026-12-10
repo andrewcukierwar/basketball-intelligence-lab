@@ -1135,7 +1135,7 @@ V2 remains the event source of record.
 ## ADR-0064 — PULSE amendments after the #360 gate failure: exact block-filter MLE and Season PULSE v2
 
 - **Date:** 2026-12-09.
-- **Status:** Accepted; criterion 3's σ_0² tolerance amended post hoc by [ADR-0066](#adr-0066--pulse-gate-criterion-3-σ_0²-by-profile-coverage-post-hoc-mle-bounds-and-as-of-fixes-360). The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
+- **Status:** Accepted; criterion 3 replaced by the preregistered three-seed joint-LR rule of ADR-0067, after its σ_0² tolerance was amended post hoc by [ADR-0066](#adr-0066--pulse-gate-criterion-3-σ_0²-by-profile-coverage-post-hoc-mle-bounds-and-as-of-fixes-360). The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
 - **Evidence class:** Original (methodology amendment). The supporting evidence is synthetic, or comes from pre-2023 build diagnostics of `pulse-season-v3`.
 - **Context.**
   - The #360 synthetic gate failed criterion 3 ([pulse-kalman-gate.md](research/pulse-kalman-gate.md)). The diagonal-filter MLE's profile intervals excluded the true q_O and Q_off,O.

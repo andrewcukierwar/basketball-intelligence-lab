@@ -70,7 +70,7 @@
 
 ## Leakage controls
 
-- **θ.** The likelihood uses only pre-2023-07-01 regular-season stints. No EPM, published PULSE or 2023+ outcome is read.
+- **θ.** The likelihood uses only pre-2023-07-01 regular-season stints. **No 2023+ data enters θ**, and no EPM or published PULSE value is read. The fit stage's loader still reads every possession season into memory, including the per-season plain RAPM fits and the level over all rows. Level is strictly as of each date and parents use seasons < p, so this cannot affect θ. Restricting the loader is a follow-up.
 - **Rolling prior (§3.5).** Each as-of day d uses box games strictly before d, with decay evaluated at d. Off-days are evaluated in their own right, not borrowed from the next game day (#479 review). Parent stacks are the walk-forward Season PULSE v4 refits.
 - **Filter states.** Each day's state is the post-update state of the last processed date strictly before d, carried forward by the drift model. No later date's drift or debuts enter (#479 review). Unit tests check append invariance on every calendar day, off-days included, for the block, diagonal and drift-season filters, and for the rolling prior.
 - **Level μ_d.** It uses only earlier dates. The opening-month carryover uses only regular-season rows.
