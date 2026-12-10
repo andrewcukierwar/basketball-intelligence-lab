@@ -155,18 +155,19 @@ def _build(processed: Path, name: str) -> dict[str, Any]:
     }
 
 
+def _config_hash(db: Any, model: str, path: Path) -> str:
+    rows = db.execute(f"SELECT DISTINCT config_hash FROM read_parquet('{path}')").fetchall()
+    if len(rows) != 1:
+        raise ValueError(f"{model}: expected one config hash, found {rows}")
+    return str(rows[0][0])
+
+
 def config_hashes(processed: Path) -> dict[str, str]:
     """Each PULSE arm's single config hash, read from its daily parquet."""
     import duckdb
 
-    out: dict[str, str] = {}
     with duckdb.connect() as db:
-        for model, path in arm_paths(processed).items():
-            rows = db.execute(f"SELECT DISTINCT config_hash FROM read_parquet('{path}')").fetchall()
-            if len(rows) != 1:
-                raise ValueError(f"{model}: expected one config hash, found {rows}")
-            out[model] = str(rows[0][0])
-    return out
+        return {m: _config_hash(db, m, p) for m, p in arm_paths(processed).items()}
 
 
 def arm_paths(processed: Path) -> dict[str, Path]:
@@ -186,7 +187,10 @@ def verify_builds(processed: Path) -> None:
 
 
 def comparator_paths(processed: Path) -> dict[str, tuple[Path, str]]:
-    """The frozen canonical comparator exports, hash-checked (path, freeze digest)."""
+    """The frozen canonical comparator exports, hash-checked: (path, the parquet's config hash,
+    which M11's canonical loader requires)."""
+    import duckdb
+
     out: dict[str, tuple[Path, str]] = {}
     for name, (root, freeze_name) in CANONICAL_COMPARATORS.items():
         native = _json(processed / root / "native.json")
@@ -196,7 +200,8 @@ def comparator_paths(processed: Path) -> dict[str, tuple[Path, str]]:
         path = processed / root / f"{name}.parquet"
         if sha256_file(path) != native["exports_sha256"][name]:
             raise ValueError(f"{name}: export differs from its native.json")
-        out[name] = (path, digest)
+        with duckdb.connect() as db:
+            out[name] = (path, _config_hash(db, name, path))
     return out
 
 
@@ -340,6 +345,13 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "and pipm_classic -1.7/-0.3 and xpm 0; shared game value -2 for all three (#348, "
             "#355). PULSE arms use 0 (spec §3.8)",
             "openrapm is reported in the native view without a registered pair (not in §7)",
+        ],
+        "amendments": [
+            "2026-12-10, after native scoring and before any shared (game-view) result: the shared "
+            "run passed each canonical comparator's freeze digest as its config hash, which M11's "
+            "loader rejects. comparator_paths now returns the parquet's own config hash. No arm, "
+            "comparator, rule, metric or cohort changed; the native scoring is rerun under this "
+            "record and must reproduce the first run's values",
         ],
         "labels": {
             "outer_gold_2023_25": "previously inspected",
@@ -559,9 +571,9 @@ def score(data: Path, cache: Path, output: Path) -> None:
             coverage[model] = len(rows)
             print(f"exported {model}: {len(rows)} rows", flush=True)
         natives["hca"] = level_adapter(_read_rows(db, exports[CURRENT_PRIMARY]), levels)
-        for name, (path, fdigest) in comparator_paths(processed).items():
+        for name, (path, chash) in comparator_paths(processed).items():
             natives[name] = native_adapter(
-                name, fdigest, _read_rows(db, path), levels, COMPARATOR_COLD[name]
+                name, chash, _read_rows(db, path), levels, COMPARATOR_COLD[name]
             )
         current_file = arm_paths(processed)[CURRENT_PRIMARY]
         movement = movement_diagnostic(db, current_file, [(s, d) for s, d in dates if s >= 2023])

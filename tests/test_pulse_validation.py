@@ -140,3 +140,23 @@ def test_comparator_cold_matches_bpm_validation() -> None:
     assert v.COMPARATOR_COLD["bpm_bpm2"] == xpm.BPM_COLD
     assert v.COMPARATOR_COLD["pipm_classic"] == xpm.BPM_COLD
     assert v.COMPARATOR_GAME_COLD["xpm"] == xpm.GAME_COLD
+
+
+def test_comparator_paths_return_parquet_config_hash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bil.data.pilot_sources import sha256_file
+
+    research = tmp_path / "research"
+    research.mkdir()
+    (research / "f.json").write_text("{}")
+    root = tmp_path / "proc" / "c" / "native"
+    root.mkdir(parents=True)
+    _daily(root / "xpm.parquet", [(2023, "2023-11-01", 1, 1.0, 0.0)], hash_="cfg")
+    (root / "native.json").write_text(
+        '{"freeze_sha256": "%s", "exports_sha256": {"xpm": "%s"}}'
+        % (sha256_file(research / "f.json"), sha256_file(root / "xpm.parquet"))
+    )
+    monkeypatch.setattr(v, "RESEARCH", research)
+    monkeypatch.setattr(v, "CANONICAL_COMPARATORS", {"xpm": ("c/native", "f.json")})
+    assert v.comparator_paths(tmp_path / "proc") == {"xpm": (root / "xpm.parquet", "cfg")}
