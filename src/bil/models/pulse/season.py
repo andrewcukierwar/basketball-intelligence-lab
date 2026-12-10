@@ -381,6 +381,27 @@ def center(r: Rated, sp: SeasonPrior) -> tuple[FloatArray, FloatArray, float, fl
     return r.o - mo, r.d - md, mo, md
 
 
+@dataclass(frozen=True, slots=True)
+class Decomposition:
+    """Centered rating = centered prior + on-court update, per side (spec §3.4, #475)."""
+
+    o: FloatArray
+    d: FloatArray
+    o_prior_centered: FloatArray
+    d_prior_centered: FloatArray
+    o_update: FloatArray
+    d_update: FloatArray
+    center_o: float
+    center_d: float
+
+
+def decompose(r: Rated, sp: SeasonPrior) -> Decomposition:
+    """The rating shift of ``center`` applied to the prior too, so o = o_prior_centered + o_update."""
+    o, d, mo, md = center(r, sp)
+    return Decomposition(o, d, r.o_prior - mo, r.d_prior - md, r.o - r.o_prior, r.d - r.d_prior,
+                         mo, md)  # fmt: skip
+
+
 # --- Falsification ---------------------------------------------------------------------------
 
 
@@ -584,7 +605,7 @@ def run(data_root: Path, out: Path, *, allow_dirty: bool = False) -> dict[str, A
             "rookie_mean": {"o": rookies[p][0], "d": rookies[p][1]},
             "ridge_alpha": models[p].alphas,
             "ridge_alpha_at_grid_edge": {
-                side: sum(a >= pr.RIDGE_ALPHAS[-1] for a in v)
+                side: sum(a >= pr.RIDGE_ALPHAS[-1] for a in v)  # upper edge only
                 for side, v in models[p].alphas.items()
             },
             "training_weight_retired_share": retired_share(tr, feats, p),
@@ -637,7 +658,8 @@ def run(data_root: Path, out: Path, *, allow_dirty: bool = False) -> dict[str, A
         for s in rated_seasons:
             r = rated[arm][s]
             sp = priors[s]
-            o, d, mo, md = center(r, sp)
+            dec = decompose(r, sp)
+            o, d, mo, md = dec.o, dec.d, dec.center_o, dec.center_d
             centered[s] = (r.players, o, d)
             centering[arm][str(s)] = [mo, md]
             pos = np.minimum(np.searchsorted(sp.players, r.players), sp.players.size - 1)
@@ -651,13 +673,13 @@ def run(data_root: Path, out: Path, *, allow_dirty: bool = False) -> dict[str, A
             cols["parent"].append(np.full(n, parent_of(s)))
             cols["in_sample_parent"].append(np.full(n, parent_of(s) in EARLY))
             cols["prior_only_season"].append(np.full(n, r.prior_only))
-            cols["o_prior_centered"].append(r.o_prior - mo)
-            cols["d_prior_centered"].append(r.d_prior - md)
+            cols["o_prior_centered"].append(dec.o_prior_centered)
+            cols["d_prior_centered"].append(dec.d_prior_centered)
             cols["o"].append(o)
             cols["d"].append(d)
             cols["net"].append(o + d)
-            cols["o_update"].append(r.o - r.o_prior)
-            cols["d_update"].append(r.d - r.d_prior)
+            cols["o_update"].append(dec.o_update)
+            cols["d_update"].append(dec.d_update)
             cols["lambda_o"].append(np.full(n, r.lam[0]))
             cols["lambda_d"].append(np.full(n, r.lam[1]))
             cols["center_o"].append(np.full(n, mo))

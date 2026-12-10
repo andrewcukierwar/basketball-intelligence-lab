@@ -330,3 +330,28 @@ def test_season_centering_of_features() -> None:
 
 def test_ridge_alpha_grid_reaches_100000() -> None:
     assert pr.RIDGE_ALPHAS[-1] == 100_000.0 and 10_000.0 in pr.RIDGE_ALPHAS
+
+
+def test_decomposition_identity_and_centered_rookie_mean() -> None:
+    rng = np.random.default_rng(5)
+    ids = np.arange(1, 21)
+    off, de = _lineups(rng, 20, 400)
+    fixed = np.column_stack([rng.choice([-1.0, 1.0], 400), np.ones(400)])
+    g = rg.gram(off, de, fixed, rng.normal(0, 10, 400), np.ones(400), ids)
+    # Centered plain fit: exposure-weighted mean 0 on each side.
+    o_c, d_c = ss.centered_plain(g, ss.plain_fit(g))
+    assert float(np.sum(g.exposure * o_c)) == pytest.approx(0.0, abs=1e-9)
+    assert float(np.sum(g.exposure * d_c)) == pytest.approx(0.0, abs=1e-9)
+    players = ids[:18]  # two canonical players have no feature row
+    prior = (rng.normal(0.5, 1, 18), rng.normal(0.2, 1, 18))
+    sp = ss.SeasonPrior(players, np.full(18, 500.0), rng.uniform(100, 900, 18), {},
+                        {"pulse": prior}, (-0.4, -0.1))  # fmt: skip
+    lineups = ss.Lineups({2015: g}, {2015: 400})
+    r = ss.rate_season(2015, "pulse", sp, lineups, (5000.0, 6000.0))
+    dec = ss.decompose(r, sp)
+    np.testing.assert_allclose(dec.o, dec.o_prior_centered + dec.o_update, atol=1e-12)
+    np.testing.assert_allclose(dec.d, dec.d_prior_centered + dec.d_update, atol=1e-12)
+    w = np.where(np.isin(r.players, players), 1.0, 0.0)
+    w[np.isin(r.players, players)] = sp.poss
+    assert float(np.sum(w * dec.o)) == pytest.approx(0.0, abs=1e-9)
+    assert dec.o_prior_centered[-1] == pytest.approx(-0.4 - dec.center_o)  # rookie-mean fill
