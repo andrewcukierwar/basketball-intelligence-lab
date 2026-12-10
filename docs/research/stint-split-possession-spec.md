@@ -21,9 +21,13 @@ equally across its segments. Each segment has one stint unit for descriptive cou
 Store each control point at its canonical `credited_stint_seq` where that stint
 intersects the destination possession. Credit from a stint outside that possession
 stays visible in the ledger and is included in the possession target, with no
-fabricated lineup overlap. Follow canonical scoring credit for FT trips and score
-corrections. Count every recorded FT and field-goal attempt at the event sequence
-where it occurred, including misses. Keep technical and other unassigned points in
+fabricated lineup overlap. A made FT follows its canonical same-period, same-clock triggering lineup if the
+shooter was on court, with the physical event lineup as fallback. Keep canonical
+same-clock corrections made to reconcile box plus/minus. Technical and flagrant
+FT credit is ledger-only in the canonical target. Count every recorded FT and field-goal attempt at the event sequence
+where it occurred, including misses. Use pinned V2 shot descriptions and V3
+`shotValue` for 2/3 classification, and the normalized attempt rows after the
+pilot's retry and nullification rules. Track V3 team heaves separately. Keep technical and other unassigned points in
 the ledger at their credited stint without allocating a possession unit to them.
 
 Keep the full stint ledger keyed by game, stream revision and stint sequence with
@@ -37,6 +41,11 @@ sequence, point, shot and weight conservation.
 ## Model and advancement
 
 Use one target per possession with lineup columns weighted by segment shares.
+Use the 2019–20 through 2022–23 pinned canonical seasons and the R1–R4 and
+playoff refits in 2021–22 and 2022–23 from the [W2
+protocol](rapm-lineup-exposure-protocol.md). The 2025–26 Silver season participates
+only in accounting. Use 4,000 / 8,000 offense / defense penalties and the
+existing 2,000-draw paired bootstrap in `bil.models.rapm.multiseason`.
 Fit the baseline on frozen single-lineup rows, with common chronological pre-2023
 training cutoffs and ridge scaling by row-count ratio as in #164. Evaluate the two
 fits on common stable and full-game keys (realized lineup exposure in both arms),
@@ -46,8 +55,16 @@ stable denominators on identical event numerators, and matched 3P/FT luck baseli
 by lineup disposition. Publish a negative result if predictive validation fails,
 even if the accounting denominator is suitable for features.
 
-Entry-only assignment ignores players who enter mid-possession. Clock fractions
-can give zero weight to a substituted lineup that takes a free throw. #164 tried
+Entry-only assignment ignores players who enter mid-possession. #110 entry and
+clock-fractional fits raised pooled regular-season MSE by +1.16 and +0.90. The
+playoff increases were +20.68 and +21.15. Both increased training exposure without
+rescaling penalties, and the scoring pool contained only stable opportunities.
+The v1 accounting weights deliberately retain #110's clock scale, including zero
+weight for a stopped-clock lineup. The new evaluation changes row-coverage and
+penalty matching while preserving canonical FT attribution in a separate ledger.
+[Lineup exposure results](rapm-lineup-exposure.md)
+
+#164 tried
 event shares on matched coverage to address the latter, with all arms evaluated on
 realized event exposure. Mixed MSE improved, but stable (+1.95 [−0.25, +4.25]) and
 playoff (−0.74 [−9.90, +7.83]) results missed the advancement gate. Event shares
