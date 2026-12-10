@@ -1,0 +1,93 @@
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from bil.evaluation import m11_inputs, m11_run, m11_v1
+from bil.evaluation.m11 import mse_decomposition
+from bil.evaluation.m11_ratings import DailyRatings, RatingSnapshot
+
+DAY = date(2023, 10, 25)
+
+
+def ratings(model: str) -> DailyRatings:
+    snapshot = RatingSnapshot(
+        model, "frozen", DAY, 2023, np.array([1, 2]), np.array([1.0, -1.0]), np.zeros(2)
+    )
+    return DailyRatings(model, "frozen", {(2023, DAY): snapshot})
+
+
+def test_paired_var_delta_matches_decomposition_and_ignores_constant_shifts() -> None:
+    rng = np.random.default_rng(0)
+    y = rng.normal(100, 30, 600)
+    model = y + rng.normal(2, 20, 600)
+    reference = y + rng.normal(-1, 25, 600)
+    clusters = {"game": np.repeat(np.arange(60), 10), "week": np.repeat(np.arange(6), 100)}
+    out = m11_v1.paired_var_delta(y, model, reference, clusters, resamples=500)
+    expected = mse_decomposition(y, model)["var_mse"] - mse_decomposition(y, reference)["var_mse"]
+    assert out["delta"] == pytest.approx(expected, abs=1e-9)
+    for name in clusters:
+        low, high = out[f"ci95_{name}"]
+        assert low <= out["delta"] <= high
+    shifted = m11_v1.paired_var_delta(y, model + 7.0, model, clusters, resamples=200)
+    assert shifted["delta"] == pytest.approx(0.0, abs=1e-8)
+    assert shifted["ci95_game"] == pytest.approx([0.0, 0.0], abs=1e-8)
+
+
+def test_pipm_harness_drift_allows_only_the_adr_0058_files() -> None:
+    frozen = {
+        "code_sha256": {"src/bil/evaluation/m11.py": "a", "src/bil/models/pipm/rating.py": "b"},
+        "inputs_sha256": {"m11_protocol": "c"},
+        "arms": ["classic"],
+    }
+    harness = {
+        **frozen,
+        "code_sha256": {"src/bil/evaluation/m11.py": "x", "src/bil/models/pipm/rating.py": "b"},
+        "inputs_sha256": {"m11_protocol": "y"},
+    }
+    assert m11_v1.pipm_harness_drift(frozen, harness) == [
+        "code_sha256:src/bil/evaluation/m11.py",
+        "inputs_sha256:m11_protocol",
+    ]
+    assert m11_v1.pipm_harness_drift(frozen, frozen) == []
+    rating = {
+        **frozen,
+        "code_sha256": {**frozen["code_sha256"], "src/bil/models/pipm/rating.py": "z"},
+    }
+    with pytest.raises(ValueError, match="outside the harness"):
+        m11_v1.pipm_harness_drift(frozen, rating)
+    with pytest.raises(ValueError, match="outside the harness"):
+        m11_v1.pipm_harness_drift(frozen, {**frozen, "arms": ["refit"]})
+    with pytest.raises(ValueError, match="keys changed"):
+        m11_v1.pipm_harness_drift(frozen, {**frozen, "extra": 1})
+
+
+def test_cold_priors_reach_game_totals_and_restore_the_harness(monkeypatch) -> None:
+    monkeypatch.setattr(m11_inputs, "canonical_parquet", lambda m, c, p: ratings(m))
+    references = m11_run.REFERENCES
+    with m11_v1.cold_priors({"pipm_classic": (-1.7, -0.3)}):
+        assert m11_run.REFERENCES == m11_v1.ALL
+        pipm = m11_inputs.load_rating_adapter(
+            "pipm_classic", Path("."), Path("."), (2023,), canonical=(Path("x"), "frozen")
+        )
+        other = m11_inputs.load_rating_adapter(
+            "epm_v2", Path("."), Path("."), (2023,), canonical=(Path("x"), "frozen")
+        )
+    assert m11_run.REFERENCES == references
+    assert m11_inputs.canonical_parquet("pipm_classic", "", Path()).days[2023, DAY].cold == (0, 0)
+    team = pipm.snapshot(2023, DAY).team()
+    assert team.cold == pytest.approx(-2.0)
+    assert team.total == {1: 1.0, 2: -1.0}
+    assert other.snapshot(2023, DAY).team().cold == 0.0
+    # The matched possession view never reads the cold prior.
+    component, missing = pipm.snapshot(2023, DAY).component(np.array([1, 9]), 0, native=False)
+    assert component.tolist() == [1.0, 0.0] and missing == 1
+
+
+def test_pairs_and_report_helpers_keep_registered_order() -> None:
+    assert m11_v1.pairs(("a", "b", "c")) == [("a", "b"), ("a", "c"), ("b", "c")]
+    paired = {"ei_daily_minus_epm_v2": 1, "epm_v2_minus_ei_daily": -1, "hca_minus_team_daily": 0}
+    assert m11_v1._unordered(paired) == {"ei_daily_minus_epm_v2": 1}
+    assert m11_v1.leaderboard({"b": 1.0, "a": 1.0, "c": 0.5}) == ["c", "a", "b"]
+    assert len(m11_v1.pairs(m11_v1.ALL)) == 36
