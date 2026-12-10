@@ -64,6 +64,11 @@ def test_model_ids_and_pairs_follow_spec_section_7() -> None:
     for name in v.GAME_COMPARATORS:
         assert v.GAME_B2B_MATCHED[f"xpm_b2b_off_vs_{name}"] == ("xpm-b2b-off", name)
         assert v.GAME_B2B_MATCHED[f"xpm_vs_{name}+b2b"] == ("xpm", f"{name}+b2b")
+        assert v.GAME_B2B_MATCHED[f"xpm_b2b_matched_vs_{name}+b2b"] == (
+            "xpm-b2b-matched",
+            f"{name}+b2b",
+        )
+        assert f"xpm_b2b_refit_vs_{name}+b2b" in v.GAME_B2B_MATCHED_V2
     assert v.BOOTSTRAP_RESAMPLES == 2000 and v.BOOTSTRAP_SEED == 2023
 
 
@@ -212,6 +217,39 @@ def test_game_heads_are_fit_on_the_b_hat_layer_never_minus_1_70() -> None:
         out["overlap-cos"][0], calibrate(v.layer_raw(t, "cos", forecast.B2B_X2), cos_head)[0]
     )
     assert all(np.all((p > 0) & (p < 1)) for _, p in out.values())
+
+
+def test_b2b_matched_contribution_is_identical_for_every_model_and_rating_scale() -> None:
+    """#464: the B2B term enters every model's margin with coefficient 1 after its own head, so
+    halving a comparator's raw signal leaves its B2B contribution equal to xpm's. The #428
+    single slope on raw + B2B scaled B2B by each model's rating-scale slope."""
+    from bil.evaluation.m11 import calibrate, daily_head
+
+    t = _table()
+    games = _games()
+    b2b = v.b2b_term(t, games)
+    assert np.any(b2b != 0.0)
+    raw = np.random.default_rng(11).normal(0, 4, len(games))
+    contributions = []
+    for scale in (1.0, 0.5):
+        head = v.b2b_head(games, scale * raw, b2b)
+        with_b2b = v.calibrate_b2b(scale * raw, head, b2b)[0]
+        without = v.calibrate_b2b(scale * raw, head, np.zeros_like(b2b))[0]
+        contributions.append(with_b2b - without)
+        np.testing.assert_allclose(with_b2b, calibrate(scale * raw, head)[0] + b2b)
+    np.testing.assert_allclose(contributions[0], b2b)
+    np.testing.assert_allclose(contributions[1], b2b)
+    # xpm-b2b-matched: xpm's B2B-free layer with the same offset head
+    layer = v.layer_raw(t, "load", 0.0)
+    xm = v.xpm_b2b_matched(t, games, games)
+    head_x = v.b2b_head(games, layer, b2b)
+    np.testing.assert_allclose(xm[0], calibrate(layer, head_x)[0] + b2b)
+    assert np.all((xm[1] > 0) & (xm[1] < 1))
+    # the old construction attenuated a half-scale comparator's B2B by its slope
+    old = [daily_head(games, s * raw + b2b)["b"] for s in (1.0, 0.5)]
+    assert not np.isclose(old[0], old[1])
+    with pytest.raises(ValueError, match="differ in length"):
+        v.b2b_head(games, raw, b2b[:-1])
 
 
 def test_forecast_positions_require_every_game_date_and_non_neutral() -> None:
@@ -462,7 +500,7 @@ def test_committed_v2_freeze_record_describes_v2() -> None:
     assert set(frozen["builds"]) == {*v.UPSTREAM, v.STACK}
     assert frozen["omitted_arms"]["arms"] == []
     assert frozen["substitution_arms"]["arms"] == list(v.SUBSTITUTION_ARMS)
-    assert set(frozen["b2b_matched"]["pairs"]) == set(v.GAME_B2B_MATCHED)
+    assert set(frozen["b2b_matched"]["pairs"]) == set(v.GAME_B2B_MATCHED_V2)
     assert set(frozen["arm_parameters"]) == set(v.ARMS)
     assert "adr_0061_text" in frozen["inputs_sha256"]
     for arm in v.SUBSTITUTION_ARMS:

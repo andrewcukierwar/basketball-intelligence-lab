@@ -411,5 +411,10 @@ Recorded before the `xpm-freeze-v2` commit. No v2 2023+ outcome had been scored.
   - the same comparators against `xpm-b2b-refit`, which is the cleanest match, because both sides carry the same b̂ term.
 
   `xpm-b2b-off` keeps the head fit with b̂, so it is only approximately matched.
+
+  **Amended 2026-12-09 (#464, Original, for the next freeze version; `xpm-freeze-v2` stays as scored).** A single head slope on raw + B2B multiplies B2B by each model's rating-scale slope. On the 2021–23 development games that slope runs from 0.53 (`pipm_classic`) to 1.10 (`xpm`), so the v2 sets were not matched. From now on:
+  - `<comparator>+b2b` predicts a + b·raw + B, with a and b fit by OLS of (margin − B) on raw over the 2021–23 development games.
+  - The third set replaces `xpm-b2b-refit` with `xpm-b2b-matched`: `xpm`'s overlap-load layer with b = 0, under the same offset head.
+  - B therefore enters every model in the matched pairs with coefficient 1.
 - **Universe.** The #425 rolling universe keeps players with box minutes in the previous 1,825 days, so snapshots carry about 46% more rows than v1's. The stack centering is possession-weighted, and the native views use only on-court or projected players, so the decision metrics are unaffected. M11's shared views subtract the unweighted snapshot mean (ADR-0058), so shared-view levels move with these rows. There, `context_calibrated` is the comparable view.
 - **Provenance.** `xpm-rapm-v3` and `xpm-prior-v4` were built at branch commits that reached `main` by squash merge (`97fa6e2` and `7e8ca61`). Their manifests' module hashes equal the frozen code.

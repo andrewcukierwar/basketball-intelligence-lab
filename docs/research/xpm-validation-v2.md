@@ -77,6 +77,24 @@ v1's native external claim compared `xpm`, which has a back-to-back term, with c
 
 About half of the v1 claim that xPM beats DARKO in the native Gold game view is therefore a schedule-layer effect, and what remains is not significant.
 
+**Caveat: the `+b2b` comparators were attenuated (#464, disclosed after scoring).** Each `<comparator>+b2b` head was one OLS slope fit on the sum raw + B2B. That multiplied the B2B term by the comparator's rating-scale slope, so the comparators did not get the same B2B adjustment.
+
+Slopes measured on the 2021–23 development games only (2,460 games, the `xpm-stack-v4` forecast table):
+
+| Model | Single slope | B2B relative to `xpm-b2b-refit` |
+| --- | --- | --- |
+| `xpm-b2b-refit` | 1.095 | baseline |
+| `openrapm` | 1.098 | 0% |
+| `ei_daily` | 0.972 | −11% |
+| `lebron` | 0.942 | −14% |
+| `darko_dpm` | 0.881 | −20% |
+| `bpm_bpm2` | 0.732 | −33% |
+| `pipm_classic` | 0.534 | −51% |
+
+The "+b2b" and "b2b-refit" columns above therefore still give `xpm` a stronger effective B2B adjustment than `darko_dpm`, `bpm_bpm2` and `pipm_classic` (Inferred: this favors `xpm` in those pairs). The Gold and Silver deltas are not rescored here, because that would read 2023+ outcomes outside a freeze. The table stands as frozen and scored, with this caveat.
+
+From #464, the code adds the B2B term as a fixed offset after each model's own head (`validation.b2b_head` and `calibrate_b2b`: a + b·raw + B, with a and b fit by OLS of margin − B on raw), so B enters every model with coefficient 1. The matched xPM model is `xpm-b2b-matched`, xPM's B2B-free layer under the same rule, scored against each `<comparator>+b2b` in place of `xpm-b2b-refit`. This applies to the next freeze version and to M11's final comparison (#349).
+
 ## Shared M11 views (secondary)
 
 v2 is scored on the current M11 harness, which adds a `context_calibrated` possession view (ADR-0058) that v1's harness did not have. The #425 universe adds about 46% more snapshot rows, mostly inactive players. M11 subtracts the unweighted snapshot mean, so the shared `context_matched` and `context_free` levels shift with these rows, and `context_calibrated` is the comparable shared possession view (freeze deviation, §7.2). Each delta is `xpm` minus reference possession MSE.

@@ -59,7 +59,14 @@ from bil.models.expected_impact_outer import ADDENDUM, parse_config
 from bil.models.rapm.baseline import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, _peak_memory_mib
 from bil.models.rapm.multiseason import paired_delta, verdict, week_clusters
 from bil.models.refresh_cadence import _published_games
-from bil.models.team_outcomes import BoxIndex, Game, metrics, paired
+from bil.models.team_outcomes import (
+    BoxIndex,
+    Game,
+    fit_calibration,
+    metrics,
+    normal_cdf,
+    paired,
+)
 from bil.models.xpm import forecast
 
 VERSION = "xpm-freeze-v2"  # #428; v1 (#355) is historical, verified at its freeze commit
@@ -144,19 +151,28 @@ POSSESSION_STRUCTURAL = {
     "xpm_vs_pipm_classic": ("xpm", "pipm_classic"),
 }
 GAME_STRUCTURAL = {f"xpm_vs_{name}": ("xpm", name) for name in (*GAME_COMPARATORS, *BASELINES)}
-# B2B-matched diagnostic (#428): the comparators' game signals carry no back-to-back term, so
-# `xpm-b2b-off` against each comparator separates rating accuracy from the schedule layer, and
-# each comparator with xPM's pre-2023 b-hat B2B term added (head refit on dev) is the secondary
-# view. Reported; they decide nothing.
+# B2B-matched diagnostic (#428, #464): the comparators' game signals carry no back-to-back term,
+# so `xpm-b2b-off` against each comparator separates rating accuracy from the schedule layer.
+# The secondary view adds xPM's pre-2023 b-hat B2B term to every model as a fixed offset after
+# the model's own rating head (`b2b_head`), so each gets the identical B2B adjustment:
+# `<comparator>+b2b` and `xpm-b2b-matched` (xpm's B2B-free layer). Reported; they decide nothing.
 B2B_SUFFIX = "+b2b"
+XPM_B2B_MATCHED = variant_id("b2b-matched")
 GAME_B2B_MATCHED = {
     **{f"xpm_b2b_off_vs_{name}": (variant_id("b2b-off"), name) for name in GAME_COMPARATORS},
     **{f"xpm_vs_{name}{B2B_SUFFIX}": ("xpm", f"{name}{B2B_SUFFIX}") for name in GAME_COMPARATORS},
     **{
-        f"xpm_b2b_refit_vs_{name}{B2B_SUFFIX}": (variant_id("b2b-refit"), f"{name}{B2B_SUFFIX}")
+        f"xpm_b2b_matched_vs_{name}{B2B_SUFFIX}": (XPM_B2B_MATCHED, f"{name}{B2B_SUFFIX}")
         for name in GAME_COMPARATORS
     },
 }
+# xpm-freeze-v2 (#428) scored `xpm-b2b-refit` against comparators whose head was one slope fit
+# on raw + B2B, which scaled each comparator's B2B by its rating-scale slope (#464).
+GAME_B2B_MATCHED_V2 = {
+    **{k: v for k, v in GAME_B2B_MATCHED.items() if not k.startswith("xpm_b2b_matched_")},
+    **{f"xpm_b2b_refit_vs_{name}{B2B_SUFFIX}": (variant_id("b2b-refit"), f"{name}{B2B_SUFFIX}")
+       for name in GAME_COMPARATORS},
+}  # fmt: skip
 XPM_MODELS = tuple(model_id(a) for a in ARMS)
 
 
@@ -331,9 +347,11 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
         },
         "b2b_matched": {
             "pairs": {n: list(p) for n, p in GAME_B2B_MATCHED.items()},
-            "comparator_b2b": "comparator game raw signal + (pace/100) * b-hat * (B2B_home - "
-            "B2B_away), with b-hat the xpm forecast row's pre-2023 parent value and the "
-            "comparator's daily head refit on the 2021-23 development games with the same term",
+            "comparator_b2b": "B = (pace/100) * b-hat * (B2B_home - B2B_away), with b-hat the "
+            "xpm forecast row's pre-2023 parent value; each <comparator>+b2b and xpm-b2b-matched "
+            "(xpm's overlap-load layer with b = 0) predicts a + b * raw + B, with a and b fit by "
+            "OLS of (margin - B) on raw over the 2021-23 development games (#464), so B enters "
+            "every model with coefficient 1",
             "role": "diagnostic; separates player-rating accuracy from the schedule layer. "
             "No verdict decides anything",
         },
@@ -734,6 +752,34 @@ def b2b_term(t: dict[str, Any], games: list[Game]) -> Any:
     return forecast.FROZEN_PACE / 100.0 * c["b_hat"] * (c["b2b_home"] - c["b2b_away"])
 
 
+def b2b_head(games: list[Game], raw: Any, b2b: Any) -> dict[str, float]:
+    """B2B-matched margin head (#464): OLS of (margin - B2B term) on the raw signal over the
+    development games, with M11's daily-head cohort checks. With ``calibrate_b2b`` the B2B term
+    enters the margin with coefficient 1 after the model's own head a + b * raw, so every model
+    gets the same B2B adjustment. (#428 fit one slope on raw + B2B, which multiplied the B2B
+    term by each model's rating-scale slope: 0.53 for pipm_classic, 1.10 for xpm.)"""
+    daily_head(games, raw)
+    if np.shape(b2b) != np.shape(raw):
+        raise ValueError("B2B term and raw signal differ in length")
+    margin = np.asarray([g.margin for g in games], dtype=np.float64)
+    return fit_calibration(np.asarray(raw, dtype=np.float64), margin - b2b)
+
+
+def calibrate_b2b(raw: Any, head: dict[str, float], b2b: Any) -> tuple[Any, Any]:
+    """(margin, win probability) with margin = a + b * raw + B2B term (``b2b_head``)."""
+    margin = calibrate(raw, head)[0] + b2b
+    return margin, np.clip(normal_cdf(margin / float(head["sigma"])), 1e-15, 1 - 1e-15)
+
+
+def xpm_b2b_matched(t: dict[str, Any], dev_games: list[Game], games: list[Game]) -> Any:
+    """``xpm-b2b-matched``: xpm's B2B-free overlap-load layer with the B2B term added after the
+    head exactly as for ``<comparator>+b2b`` (#464)."""
+    check_layers(t)
+    dev, cohort = _sub(t, forecast_positions(t, dev_games)), _sub(t, forecast_positions(t, games))
+    head = b2b_head(dev_games, layer_raw(dev, "load", 0.0), b2b_term(t, dev_games))
+    return calibrate_b2b(layer_raw(cohort, "load", 0.0), head, b2b_term(t, games))
+
+
 def _sub(t: dict[str, Any], at: Any) -> dict[str, Any]:
     return {k: v[at] for k, v in t.items() if k != "pos" and hasattr(v, "__getitem__")}
 
@@ -808,7 +854,7 @@ def comparator_game_preds(
     """M11's projected-view game predictions for the comparators, as `m11_run.run` builds them.
 
     With ``b2b`` (dev and scored B2B terms), each comparator is also scored with that term added
-    to its raw signal and its head refit on dev with the term (``<name>+b2b``)."""
+    after its own head (``b2b_head``, ``<name>+b2b``)."""
     replay = cache / "replay.duckdb"
     dev_team = m11_run.team_raw(dev, all_games, team_cfg["half_life"], team_cfg["ridge"])
     raw_team = m11_run.team_raw(games, all_games, team_cfg["half_life"], team_cfg["ridge"])
@@ -825,8 +871,8 @@ def comparator_game_preds(
         raw = game_raw(games, index, adapter, pace, view="projected")[0]
         preds[name] = calibrate(raw, head)
         if b2b is not None:
-            head_b2b = daily_head(dev, dev_raw + b2b[0])
-            preds[f"{name}{B2B_SUFFIX}"] = calibrate(raw + b2b[1], head_b2b)
+            head_b2b = b2b_head(dev, dev_raw, b2b[0])
+            preds[f"{name}{B2B_SUFFIX}"] = calibrate_b2b(raw, head_b2b, b2b[1])
     return preds
 
 
@@ -973,6 +1019,7 @@ def score(data: Path, cache: Path, baseline: Path, output: Path) -> None:
             if arm == "xpm":
                 for variant in VARIANTS:
                     game_preds[variant_id(variant)] = variants[variant]
+                game_preds[XPM_B2B_MATCHED] = xpm_b2b_matched(tables[arm], dev, actual_games)
         game_preds.update(
             comparator_game_preds(
                 data,
@@ -1086,6 +1133,7 @@ def dry(data: Path, cache: Path, output: Path) -> None:
         game_preds[model_id(arm)] = variants["xpm"]
         if arm == "xpm":
             game_preds.update({variant_id(var): variants[var] for var in VARIANTS})
+            game_preds[XPM_B2B_MATCHED] = xpm_b2b_matched(tables[arm], dev, dev)
     game_preds.update(
         comparator_game_preds(
             data,
