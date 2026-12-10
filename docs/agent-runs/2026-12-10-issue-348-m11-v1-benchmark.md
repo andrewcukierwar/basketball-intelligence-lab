@@ -1,7 +1,7 @@
 # Agent run: M11 v1 six-model benchmark (#348)
 
 - **Date:** 2026-12-10
-- **Status:** Awaiting review (PR open)
+- **Status:** Awaiting CI and merge (reviews complete)
 - **Related issues:** #348 (parent #47), #346, #347, #403 / ADR-0058, #438 / ADR-0062, next #349
 - **Branch / commit / PR:** `claude/issue-348-m11-v1-benchmark`. Runner `38e7ee5`, `daa4bb0`, `30361c0`. Freeze `c4c5ec0` (pins code commit `30361c0`; pushed before scoring). Results `b385d4f`.
 
@@ -37,18 +37,18 @@ The maintainer asked Claude to run #348 autonomously. They attached a Gemini pre
 
 ## Key decisions and discoveries
 
-- **Game replacement −2.0 for PIPM and BPM (Gemini's decision 1).** Chosen for protocol fidelity: "use the frozen model's game replacement value". The #332 and #338 tables had used 0, a registered known deviation, and those tables had been seen. This is disclosed in the manifest and ADR-0065. Projected-minutes cold share is 0 for every arm, so the choice only affects the actual-minutes views.
+- **Game replacement −2.0 for PIPM and BPM (Gemini's decision 1).** Chosen for protocol fidelity: "use the frozen model's game replacement value". The #332 and #338 tables had used 0, a registered known deviation, and those tables had been seen. This is disclosed in the manifest and ADR-0065. Projected-minutes cold share is at most 3.1e-6 (Gold) and 0 (Silver), so the choice matters mainly in the actual-minutes views.
 - **Arm scope (Gemini's decision 2).** One documented reference arm per family. `pipm_refit` and `epm_v1_replay` are excluded before scoring.
 - **PIPM freeze.** `pipm-freeze-v1` fails its own `check_freeze` at HEAD because ADR-0058 changed `m11.py`, `m11_run.py` and the protocol. Its rating code and inputs are unchanged. The runner accepts exactly that drift.
 - **2026–27 not admitted.** It has no cohort pin and none of the models has daily exports for it.
 - **Results (Experimental).**
   - `epm_v2` leads the primary possession view in Gold and Silver.
-  - On level-free `var_mse`, the top four are statistically tied: `darko_dpm`, `epm_v2`, `lebron` and `openrapm`.
+  - On level-free `var_mse`, `darko_dpm` and `epm_v2` are tied at the top in Gold. In Silver, `epm_v2`, `darko_dpm`, `lebron` and `openrapm` are tied.
   - PIPM and BPM trail on `var_mse` too.
   - On team games, `bpm_bpm2` (Gold) and `openrapm` (Silver) lead, and only `bpm_bpm2` beats `team_daily` in projected Gold.
   - In playoffs, the matched view is dominated by the #403 level bias.
-- **Acceptance note.** Segment and role-only paired intervals are game-clustered only; week clusters cover the full-cohort possession views and every game view. Adding them would need a post-scoring code change, so it is disclosed instead.
-  - `pipm_classic` has the best next-season RAPM correlation but the worst games.
+  - `pipm_classic` has the best next-season RAPM correlation but is the weakest player model on regular-season games.
+- **Acceptance note.** Segment and role-only paired intervals are game-clustered only; week clusters cover the full-cohort matched and calibrated possession views and every game view. Adding them would need a post-scoring code change, so it is disclosed instead.
 
 ## Verification performed
 

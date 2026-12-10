@@ -189,7 +189,7 @@ EPM's lead is mostly offensive. On defense alone, `openrapm`, `bpm_bpm2` and `pi
 
 ## Segments (`context_matched` MSE)
 
-The rookie, low-minute and traded segments follow the protocol definitions. A possession belongs to one of these segments if any player on the court qualifies. `established` is the complement of `rookie`: no rookie on the court. All 36 paired intervals per segment are in the JSON. They are game-clustered only, as are the role-only intervals. Week-clustered intervals cover the full-cohort possession views and every game view.
+The rookie, low-minute and traded segments follow the protocol definitions. A possession belongs to one of these segments if any player on the court qualifies. `established` is the complement of `rookie`: no rookie on the court. All 36 paired intervals per segment are in the JSON. They are game-clustered only, as are the role-only intervals. Week-clustered intervals cover the full-cohort `context_matched` and `context_calibrated` possession views (`head_to_head` in the JSON) and every game view.
 
 | Arm | Gold established | Gold rookie | Gold low-minute | Gold traded | Silver established | Silver rookie | Silver low-minute | Silver traded |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
