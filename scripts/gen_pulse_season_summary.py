@@ -1,6 +1,6 @@
-"""Aggregate-only summary of a Season PULSE build (#359) for docs/research/pulse-season-v1.json.
+"""Aggregate-only summary of a Season PULSE build (#359, #476) for docs/research/pulse-season-v*.json.
 
-Usage: uv run python scripts/gen_pulse_season_summary.py data/processed/pulse-season-v3 OUT.json
+Usage: uv run python scripts/gen_pulse_season_summary.py data/processed/pulse-season-v4 OUT.json
 
 Writes no player-level values: only build provenance, per-parent and per-season aggregates,
 REML penalties, the falsification table and year-to-year stability per arm.
@@ -33,6 +33,12 @@ def main() -> None:
     db = duckdb.connect()
     priors = str(build / "priors.parquet")
     ratings = str(build / "season_ratings.parquet")
+    cols = {r[0] for r in db.execute(f"DESCRIBE SELECT * FROM '{ratings}'").fetchall()}
+    o_prior, d_prior = (
+        ("o_prior_centered", "d_prior_centered")
+        if "o_prior_centered" in cols
+        else ("o_prior", "d_prior")
+    )
 
     spread = {
         str(r[0]): {"players": r[1], "o_ridge": r[2], "o_lgbm": r[3], "o_xgb": r[4],
@@ -61,7 +67,7 @@ def main() -> None:
     prior_share = {
         r[0]: {"corr_rating_prior": r[1], "sd_update_o": r[2], "sd_update_d": r[3]}
         for r in db.execute(
-            f"""SELECT arm, round(corr(o + d, o_prior + d_prior), 3), round(stddev(o_update), 3),
+            f"""SELECT arm, round(corr(o + d, {o_prior} + {d_prior}), 3), round(stddev(o_update), 3),
                   round(stddev(d_update), 3)
                 FROM '{ratings}' WHERE minutes >= 250 AND NOT prior_only_season
                 GROUP BY 1 ORDER BY 1"""
@@ -69,7 +75,7 @@ def main() -> None:
     }
 
     summary = {
-        "issue": 359,
+        "issue": 476 if "o_prior_centered" in cols else 359,
         "contract": params["contract"],
         "build": {
             "directory": str(build),
@@ -93,7 +99,10 @@ def main() -> None:
                     "home_per_100",
                     "rookie_mean",
                     "ridge_alpha",
+                    "ridge_alpha_at_grid_edge",
+                    "training_weight_retired_share",
                 )
+                if k in v
             }
             for p, v in params["parents"].items()
         },
@@ -112,6 +121,8 @@ def main() -> None:
             for arm, seasons in params["lambdas"].items()
         },
         "falsification": params["falsification"],
+        "falsification_season": params.get("falsification_season"),
+        "prior_spread_blended_ge_250_min": params.get("prior_spread"),
         "prior_spread_ge_250_min": spread,
         "year_to_year_ge_1000_min": stability,
         "prior_vs_update_ge_250_min": prior_share,
