@@ -1,4 +1,7 @@
 {
+ "amendments": [
+  "2026-12-10, after native scoring and before any shared (game-view) result: the shared run passed each canonical comparator's freeze digest as its config hash, which M11's loader rejects. comparator_paths now returns the parquet's own config hash. No arm, comparator, rule, metric or cohort changed; the native scoring is rerun under this record and must reproduce the first run's values"
+ ],
  "arms": {
   "current": {
    "current-lgbm": "current_pulse_current_lgbm",
@@ -107,7 +110,7 @@
   "src/bil/models/pulse/ridge.py": "3b327b51de1b769ba2f408b2826027cb43e6ae484ba69baa241203acf2e0121f",
   "src/bil/models/pulse/rolling.py": "b44f3d2a3596be3b8f4b2528e05689460927aecfe9dd19ea1a989d48c4a464b1",
   "src/bil/models/pulse/season.py": "691c6a1b2f88e3eb78039ea2e12f38c013f421d887e18235c77805a9ab1d1934",
-  "src/bil/models/pulse/validation.py": "42f0d13b757605c87b36ffc8a9352869a24bdac12b0e9794d525150ae7a76147",
+  "src/bil/models/pulse/validation.py": "ed5f2af45dfc4dec63e71c9bdb8b2d1accf5c5d1c412236c5896e82b91dd4f83",
   "src/bil/models/rapm/__init__.py": "af4e5c5e2090e43c3a3d7340e93df40eb222fb6039d092cf55290d76a82b9075",
   "src/bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
   "src/bil/models/rapm/context.py": "52f5e144f44cccb7c71bb20f4ff18996516bbb031dce7b698c5d4aeba47f6d44",
@@ -414,7 +417,7 @@
    "pipm_classic"
   ]
  },
- "harness_base_commit": "e7357e42353cc4e03e9f61874d625c79b0147c72",
+ "harness_base_commit": "976120319f3b9ddbf214838f0fca66939a2fa24f",
  "harness_base_commit_note": "HEAD when this record was written; the freeze commit adds this file. Not part of the freeze check",
  "inputs_sha256": {
   "comparator:bpm_bpm2": "bbf5f00acb19c6b3594347c9c0293b7d1eaac7a87e9bb66bffe7a2c269cc667b",
