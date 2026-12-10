@@ -452,6 +452,12 @@ def test_an_admissible_stabilizing_strength_is_selected_by_inner_fold_mse() -> N
     assert not sel["grid"][str(sel["kappa"])]["unstable"]
     assert sel["scores"][str(sel["kappa"])] == min(v["mse"] for v in ok.values())
     fam = sb.fit_stack_family(grams, 2, openers, flagged=True)  # default bound: nothing admissible
+    # a selected ridge always meets the bound and keeps the 2022 parent responsive
+    bounded = st.select_ridge(grams, 2, openers, plain, min_response=0.05)
+    assert bounded["outcome"] == "selected"
+    chosen = bounded["grid"][str(bounded["kappa"])]
+    assert chosen["responsiveness"] >= 0.05 and not chosen["unstable"]
+    assert not bounded["grid"]["100.0"]["admissible"]  # stable, but copies its anchor
     assert fam["kappa"] == 0.0
 
 

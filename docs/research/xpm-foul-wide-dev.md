@@ -39,7 +39,7 @@ The two definitions (spec §3.3, `possessions.py`) are:
 
 Run at `72790ee` with the criterion unchanged since `0c1da10`. Rerun at `ea099ea` (#463), which adds the lineup-only score and the decomposition below; every earlier value reproduced exactly. A first run at `45d17eb` copied `DevScorer`'s scored-row mask instead of calling it; the rerun matches that run on every reported value. The aggregate is in [xpm-foul-wide-dev.json](xpm-foul-wide-dev.json).
 
-- **Rows.** The script loads seasons starting 2016 through 2022, then keeps rows dated before 2023-07-01. The 1,825-day decay window behind the first origin (2021-10-01) starts on 2016-10-02, so this is the same weighted data `select_hyperparameters` sees. The latest row loaded is dated 2023-06-12. 418,731 regular-season possessions are scored on 329 dates. The run took 59 s.
+- **Rows.** The script loads seasons starting 2016 through 2022, then keeps rows dated before 2023-07-01. The 1,825-day decay window behind the first origin (2021-10-01) starts on 2016-10-02, so this is the same weighted data `select_hyperparameters` sees. The latest row loaded is dated 2023-06-12. 418,731 regular-season possessions are scored on 329 dates. The run took 59 s (the #463 rerun 58 s).
 - **Reproduction check.** `xpm`'s pooled MSE, 14,088.8215704, equals, to floating-point summation order (difference about 1e-11), the value the #353 selection recorded for h = 730, λ_O = 2,000, λ_D = 1,000 in `xpm-rapm-v3/selection.json`. The scoring here reproduces the selection procedure.
 
 | Quantity | Value |
@@ -82,7 +82,7 @@ The pre-declared metric scores intercept + **context** + lineup. The context hea
 | 2022-23 only | −0.052 [−0.091, −0.011] |
 
 - **What changes.** The operational decision stands: the pre-declared rule keeps the registered primary when the result is inconclusive, so `foul_state` stays and no spec change follows. The *explanation* changes.
-  - On what feeds the ratings, `foul-wide` is not significantly worse. The two seasons point in opposite directions, and the difference is 20 times smaller than the headline.
+  - On what feeds the ratings, `foul-wide` is not significantly worse. The two seasons point in opposite directions, and the difference is 20 times smaller than the headline. Caveat: each arm's intercepts were fit jointly with its context head, so the lineup-only score still carries the arm's average context offset through the intercept. It is closer to what feeds the ratings, not a pure lineup comparison.
   - The headline "+0.31, keep `foul_state`" mostly measures how the collinear context head absorbs the late-game window.
   - The pre-declared full-prediction verdict is kept as registered, with this decomposition beside it.
 

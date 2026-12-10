@@ -1118,16 +1118,16 @@ V2 remains the event source of record.
   - A family that is already stable is never regularized.
   - If no strength is admissible, the unregularized parents are kept and the family is reported as unstable.
   - The grid, the folds and the stability rule are unchanged.
-- **Alternatives considered on pre-2023 folds:**
+- **Alternatives considered on pre-2023 folds** (from an exploratory script over the same pre-2023 Grams; not committed, and the numbers are not in `xpm-stack-v5.json`):
   - **Lagged anchor with the new bound.** No stable strength reaches responsiveness 0.5 on any unstable arm (best: `raw` 0.43 at κ = 0.1; none stable for `xpm`, `ctx-base` or `prior-box`).
   - **Fixed equal weights (1/4 per component and side).** This is stable at κ = 0.1 on every unstable arm, with responsiveness 0.62–0.71 measured from that anchor. It was not adopted, for two reasons:
     - It changes the remedy's estimand. The preregistered remedy shrinks toward the stack's own weights, and the recursive anchor is the causal version of that; a fixed external prior on the weights is a different estimand.
     - At κ = 0.1 it raises the inner-fold MSE for `xpm` (+0.004), `w2-0` (+0.049) and `raw` (+0.107).
   - **Open for the maintainer.** This is a judgment call between two defensible designs, and #462 listed both as acceptable.
-- **Disclosure.** The 0.5 bound was set after inspecting the pre-2023 grid (responsiveness and stability by κ). The outcome does not depend on it: for every unstable margin arm, the stable strengths have responsiveness ≤ 0.36, so any bound above 0.36 gives the same result.
+- **Disclosure.** The 0.5 bound was set after inspecting the pre-2023 grid (responsiveness and stability by κ). The outcome is the same for any bound above 0.36, because for every unstable margin arm the stable strengths have responsiveness ≤ 0.355. A bound of 0.355 or less would admit `w2-50` at κ = 0.1, and 0.128 or less would admit `xpm` at κ = 1.
 - **Outcome (`xpm-stack-v5`, the same inputs as v4, pre-2023 only):**
   - For `xpm`, `w2-50`, `raw`, `ctx-base` and `prior-box`, no strength is admissible. These arms keep their unregularized parents, and the stability falsification stands unremedied.
   - `w2-0` and `stack-poss` are stable and are not regularized.
   - Every arm now uses its unregularized parents. For `xpm`, the 2022–23 in-season weights are the plain fit: `P_D` 0.155 and `B90_D` 0.098, against v4's ridge values of 0.247 and 0.021.
-- **Unchanged:** ADR-0056, ADR-0061's evidence labels, project plan rules 1–8, zero temporal leakage, and both earlier freezes and their results.
+- **Unchanged:** ADR-0056, ADR-0061's evidence labels, project plan rules 1–8, zero temporal leakage, and both earlier freezes and their results. `xpm-freeze-v2` was already historical at HEAD. The spec amendment here and the #464 `b2b_matched` change add record differences at HEAD (disclosed in `xpm-validation-v2.md`, Provenance).
 - **Links:** [#462](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/462), [#426](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/426), [#428](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/428), ADR-0061, [xpm-stack.md](research/xpm-stack.md#v5-462-recursive-ridge-and-fallback)
