@@ -283,6 +283,17 @@ def start_theta(obs: Directed) -> K.Theta:
     return K.Theta(var, 1.0 / 365.0, 1.0 / 365.0, 1.0, 1.0, 4.0, 4.0)
 
 
+def _fit_json(f: K.ThetaFit) -> dict[str, Any]:
+    return {"loglik": f.loglik, "observations": f.observations, "iterations": f.iterations,
+            "evaluations": f.evaluations, "converged": f.converged, "message": f.message,
+            "seconds": round(f.seconds, 1), "theta": dataclasses.asdict(f.theta)}  # fmt: skip
+
+
+def _fit_load(d: Mapping[str, Any]) -> K.ThetaFit:
+    return K.ThetaFit(K.Theta(**d["theta"]), d["loglik"], d["observations"], d["iterations"],
+                      d["evaluations"], d["converged"], d["message"], d["seconds"])  # fmt: skip
+
+
 def fit(data_root: Path, out: Path, workers: int) -> dict[str, Any]:
     t0 = time.time()
     tree = xsb.tree_state()
@@ -313,18 +324,37 @@ def fit(data_root: Path, out: Path, workers: int) -> dict[str, Any]:
         out.write_text(json.dumps(result, indent=1, sort_keys=True))
         raise SystemExit(f"window pass took {seconds:.0f}s > {GUARD_SECONDS:.0f}s; stopped")
     fits: dict[str, Any] = {}
+    # Checkpoint: every completed start is saved, and a rerun with the same output resumes
+    # (only for the same commit and window; otherwise the checkpoint is ignored).
+    ck_path = out.with_suffix(".partial.json")
+    key = {"git_commit": tree["git_commit"], "observations": int(include.sum())}
+    ck: dict[str, Any] = {"key": key}
+    if ck_path.exists():
+        old = json.loads(ck_path.read_text())
+        if old.get("key") == key:
+            ck = old
+
+    def log(msg: str) -> None:
+        print(time.strftime("%H:%M:%S"), msg, flush=True)
+
     with ProcessPoolExecutor(workers, initializer=K.init_worker, initargs=(p,)) as pool:
         for name, drift in (("primary", True), ("drift-season", False)):
-            ms = K.fit_multistart(p, start, pool=pool, filter_kw=kw, drift=drift)
+            saved = ck.setdefault(name, [])
+
+            def keep(f: K.ThetaFit, saved: list[dict[str, Any]] = saved, name: str = name) -> None:
+                saved.append(_fit_json(f))
+                ck_path.write_text(json.dumps(ck, indent=1, sort_keys=True))
+                log(f"[current] {name} start done {saved[-1]}")
+
+            ms = K.fit_multistart(p, start, pool=pool, filter_kw=kw, drift=drift,
+                                  done=[_fit_load(d) for d in saved], on_fit=keep,
+                                  log=log)  # fmt: skip
             fits[name] = {
                 "theta": dataclasses.asdict(ms.best.theta),
                 "loglik": ms.best.loglik,
                 "starts_agree": ms.agree,
-                "fits": [{"loglik": f.loglik, "iterations": f.iterations,
-                          "evaluations": f.evaluations, "converged": f.converged,
-                          "message": f.message, "seconds": round(f.seconds, 1),
-                          "theta": dataclasses.asdict(f.theta)} for f in ms.fits],
-            }  # fmt: skip
+                "fits": [_fit_json(f) for f in ms.fits],
+            }
             print(f"[current] {name}: {fits[name]['theta']} agree={ms.agree}", flush=True)
     result["fits"] = fits
     result["runtime_seconds"] = round(time.time() - t0, 1)

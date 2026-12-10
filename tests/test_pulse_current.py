@@ -215,3 +215,11 @@ def test_level_carryover_skips_previous_playoffs() -> None:
     # The opener's 30-day window reaches back to day 100's regular-season rows only. Without the
     # fix, the day-120 playoff rows (closer to the end of the season) would be the carryover.
     assert mu[300] == pytest.approx(400.0)
+
+
+def test_fit_checkpoint_round_trip() -> None:
+    from bil.models.pulse import kalman as K
+    from bil.models.pulse import synthetic as S
+
+    f = K.ThetaFit(S.TRUE_THETA, -12.5, 40, 3, 30, True, "ok", 1.25)
+    assert cur._fit_load(cur._fit_json(f)) == f
