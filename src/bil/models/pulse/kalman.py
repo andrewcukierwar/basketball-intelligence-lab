@@ -483,8 +483,12 @@ def _absorb(
     rows = np.repeat(np.arange(m), 5)
     np.add.at(h, (rows, inverse[: 5 * m]), 1.0)
     np.add.at(h, (rows, inverse[5 * m :]), -1.0)
-    a = cohort.p[:, states]  # P H_J' needs P[:, J]
-    pjj = a[states, :]
+    # Only occupied slots carry covariance, so the update runs over the members' states.
+    act = np.sort(np.fromiter(cohort.members.values(), dtype=np.int64, count=len(cohort.members)))
+    act = np.r_[2 * act, 2 * act + 1]
+    act.sort()
+    a = cohort.p[np.ix_(act, states)]  # P[act, J]
+    pjj = cohort.p[np.ix_(states, states)]
     s = h @ pjj @ h.T + np.diag(sigma2 / panel.n[r0:r1])
     chol, info = linalg.lapack.dpotrf(s, lower=1, clean=1)
     if info != 0:
@@ -492,8 +496,8 @@ def _absorb(
     v = panel.z[r0:r1] - h @ cohort.delta[states]
     w = linalg.solve_triangular(chol, v, lower=True, check_finite=False)  # L^-1 v
     g = linalg.solve_triangular(chol, h, lower=True, check_finite=False)  # L^-1 H_J
-    cohort.delta += a @ (g.T @ w)  # P H' S^-1 v
-    cohort.p -= (a @ (g.T @ g)) @ a.T  # P H' S^-1 H P
+    cohort.delta[act] += a @ (g.T @ w)  # P H' S^-1 v
+    cohort.p[np.ix_(act, act)] -= (a @ (g.T @ g)) @ a.T  # P H' S^-1 H P
     # Sequential terms: S_r = L_rr^2 and v_r^2 / S_r = w_r^2, in row order.
     keep = count[r0:r1]
     log_s = 2.0 * np.log(np.diag(chol))

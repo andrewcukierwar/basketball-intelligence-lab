@@ -262,7 +262,9 @@ def context(inp: Inputs, seasons: Sequence[int]) -> Context:
     obs = inp.obs.subset(np.isin(inp.obs.season, seasons))
     priors = rl.rolling_priors(inp.box, inp.zones, inp.parents, seasons, inp.first)
     ids = np.unique(np.r_[obs.offense.ravel(), obs.defense.ravel()])
-    return Context(obs, priors, inp.homes, level(obs), ids)
+    # The level reads all rows (strictly before each date), so a season's first days can use
+    # the end of the latest earlier season even when that season is outside ``seasons``.
+    return Context(obs, priors, inp.homes, level(inp.obs), ids)
 
 
 # --- Fit ---------------------------------------------------------------------------------------
