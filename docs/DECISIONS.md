@@ -1124,7 +1124,7 @@ V2 remains the event source of record.
     - It changes the remedy's estimand. The preregistered remedy shrinks toward the stack's own weights, and the recursive anchor is the causal version of that; a fixed external prior on the weights is a different estimand.
     - At κ = 0.1 it raises the inner-fold MSE for `xpm` (+0.004), `w2-0` (+0.049) and `raw` (+0.107).
   - **Open for the maintainer.** This is a judgment call between two defensible designs, and #462 listed both as acceptable.
-- **Disclosure.** The 0.5 bound was set after inspecting the pre-2023 grid (responsiveness and stability by κ). The outcome is the same for any bound above 0.36, because for every unstable margin arm the stable strengths have responsiveness ≤ 0.355. A bound of 0.355 or less would admit `w2-50` at κ = 0.1, and 0.128 or less would admit `xpm` at κ = 1.
+- **Disclosure.** The 0.5 bound was set after inspecting the pre-2023 grid (responsiveness and stability by κ). The outcome is the same for any bound above 0.36, because for every unstable margin arm the stable strengths have responsiveness ≤ 0.355. A bound of 0.355 or less would admit `w2-50` at κ = 0.1, and 0.128 or less would admit `xpm` at κ = 1. After #473's fix for seasons without games, these thresholds are 0.356 and 0.122, and the outcome is unchanged.
 - **Outcome (`xpm-stack-v5`, the same inputs as v4, pre-2023 only):**
   - For `xpm`, `w2-50`, `raw`, `ctx-base` and `prior-box`, no strength is admissible. These arms keep their unregularized parents, and the stability falsification stands unremedied.
   - `w2-0` and `stack-poss` are stable and are not regularized.

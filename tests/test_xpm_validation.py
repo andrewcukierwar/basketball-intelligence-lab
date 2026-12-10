@@ -251,6 +251,10 @@ def test_b2b_matched_contribution_is_identical_for_every_model_and_rating_scale(
     assert not np.isclose(old[0], old[1])
     with pytest.raises(ValueError, match="differ in length"):
         v.b2b_head(games, raw, b2b[:-1])
+    bad = b2b.copy()
+    bad[0] = np.nan
+    with pytest.raises(ValueError, match="non-finite"):
+        v.b2b_head(games, raw, bad)
 
 
 def test_forecast_positions_require_every_game_date_and_non_neutral() -> None:
@@ -550,3 +554,14 @@ def test_committed_v2_freeze_record_matches_the_squash_commit() -> None:
     assert sha(raw("ADR-0061")) != inputs["adr_0061_text"]  # the whitespace delta
     assert raw("ADR-0061") == raw("ADR-0061").rstrip() + "\n\n"
     assert sha(v.adr_text("ADR-0061", decisions)) == inputs["adr_0061_text"]
+    # the other git-tracked inputs (#473)
+    tracked = {
+        "xpm_freeze_v1": "docs/research/xpm-freeze-v1.json",
+        "bpm_freeze": "docs/research/bpm-freeze-v1.json",
+        "m11_context_freeze": "docs/research/m11-context-freeze.json",
+        "m11_protocol": "docs/research/m11-benchmark-protocol.md",
+        "lebron_freeze": "docs/research/lebron-freeze-v2.json",
+        "expected_impact_outer_addendum": "docs/research/expected-impact-outer-addendum.md",
+    }
+    for key, path in tracked.items():
+        assert hashlib.sha256(show(path)).hexdigest() == inputs[key], key

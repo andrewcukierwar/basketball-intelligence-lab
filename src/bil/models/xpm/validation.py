@@ -69,6 +69,9 @@ from bil.models.team_outcomes import (
 )
 from bil.models.xpm import forecast
 
+# Transitional (#473): `record()` already emits #464's `b2b_matched` block, while VERSION,
+# FREEZE, UPSTREAM, STACK, DOCS and `known_deviations` (#426's lagged ridge, ADR-0061) still
+# describe v2. Align them, and hash ADR-0063, before running `freeze` for xpm-freeze-v3.
 VERSION = "xpm-freeze-v2"  # #428; v1 (#355) is historical, verified at its freeze commit
 ROOT = RESEARCH.parents[1]
 FREEZE = RESEARCH / "xpm-freeze-v2.json"
@@ -761,6 +764,8 @@ def b2b_head(games: list[Game], raw: Any, b2b: Any) -> dict[str, float]:
     daily_head(games, raw)
     if np.shape(b2b) != np.shape(raw):
         raise ValueError("B2B term and raw signal differ in length")
+    if not np.isfinite(b2b).all():
+        raise ValueError("B2B term has non-finite values")
     margin = np.asarray([g.margin for g in games], dtype=np.float64)
     return fit_calibration(np.asarray(raw, dtype=np.float64), margin - b2b)
 
