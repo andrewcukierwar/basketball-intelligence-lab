@@ -26,13 +26,17 @@ from pbpstats.resources.enhanced_pbp.rebound import (  # type: ignore[import-unt
     EventOrderError,
     Rebound,
 )
+from pbpstats.resources.enhanced_pbp.start_of_period import StartOfPeriod as _BaseStartOfPeriod  # type: ignore[import-untyped]
+from pbpstats.resources.enhanced_pbp.stats_nba.jump_ball import StatsJumpBall  # type: ignore[import-untyped]
 from pbpstats.resources.enhanced_pbp.stats_nba.start_of_period import (  # type: ignore[import-untyped]
     StatsStartOfPeriod,
 )
 
 from bil.data.pilot_inputs import GameBox, GameIssue, RawEvent, event_payload, shot_payload
 
-PARSER_VERSION = "pbpstats-1.3.11-bil-v6"
+# v7 (#491): jump-ball-first periods (the 1996-97 V2 format omits the period-start
+# marker in many games) borrow the period-start starter machinery; see parse_game.
+PARSER_VERSION = "pbpstats-1.3.11-bil-v7"
 
 # Starter choices for ambiguous periods, keyed by (period, team ID).
 Starters = dict[tuple[int, int], tuple[int, ...]]
@@ -219,6 +223,29 @@ def _chosen_starters(
     return period_starters
 
 
+def _jumpball_team_starting_with_ball(self: object) -> int:
+    """Jump-ball-first periods (1996-97 V2 omits the period-start marker): the winner has the ball.
+
+    Mirrors the library's own rule for a period start followed by a jump ball
+    (``StartOfPeriod.get_team_starting_with_ball`` returns the jump winner).
+    """
+    return cast(int, getattr(self, "team_id"))
+
+
+def _jumpball_current_players(self: object) -> dict[int, list[int]]:
+    """Period-start jump balls report their starters; mid-game jump balls keep the prior lineup."""
+    if hasattr(self, "period_starters"):
+        return cast(dict[int, list[int]], getattr(self, "period_starters"))
+    previous = getattr(self, "previous_event")
+    return cast(dict[int, list[int]], previous.current_players)
+
+
+JumpBallPeriodStart = _BaseStartOfPeriod._get_period_starters_from_period_events
+JumpBallStartersWalk = _BaseStartOfPeriod._get_players_who_started_period_with_team_map
+JumpBallSplitStarters = _BaseStartOfPeriod._split_up_starters_by_team
+JumpBallCheckStarters = _BaseStartOfPeriod._check_both_teams_have_5_starters
+
+
 def parse_game(
     game: GameBox,
     raw: dict[int, RawEvent],
@@ -291,6 +318,10 @@ def parse_game(
         reorder(loader)
         settled.clear()
 
+    chosen_starters = _chosen_starters(
+        (game.home_id, game.away_id), starters or {}, between_periods, settled, loaded
+    )
+
     # The pinned file parser may otherwise fall back to two live NBA endpoints.
     with (
         patch.object(
@@ -302,10 +333,35 @@ def parse_game(
         patch.object(
             StatsStartOfPeriod,
             "get_period_starters",
-            _chosen_starters(
-                (game.home_id, game.away_id), starters or {}, between_periods, settled, loaded
-            ),
+            chosen_starters,
         ),
+        # 1996-97 V2 frequently omits the period-start marker, so a period's first
+        # item is the jump ball, which lacks the period-start methods the library
+        # calls on it. Borrow them (winner starts with the ball; starters inferred
+        # from the period's events exactly as for a StartOfPeriod item). Mid-game
+        # jump balls are unaffected: they never carry period_starters.
+        patch.object(
+            StatsJumpBall,
+            "get_team_starting_with_ball",
+            _jumpball_team_starting_with_ball,
+            create=True,
+        ),
+        patch.object(
+            StatsJumpBall,
+            "_get_period_starters_from_period_events",
+            JumpBallPeriodStart,
+            create=True,
+        ),
+        patch.object(
+            StatsJumpBall,
+            "_get_players_who_started_period_with_team_map",
+            JumpBallStartersWalk,
+            create=True,
+        ),
+        patch.object(StatsJumpBall, "_split_up_starters_by_team", JumpBallSplitStarters, create=True),
+        patch.object(StatsJumpBall, "_check_both_teams_have_5_starters", JumpBallCheckStarters, create=True),
+        patch.object(StatsJumpBall, "get_period_starters", chosen_starters, create=True),
+        patch.object(StatsJumpBall, "current_players", property(_jumpball_current_players)),
         patch.object(StatsNbaEnhancedPbpLoader, "_set_period_start_items", remember_items),
         patch(
             "pbpstats.data_loader.stats_nba.possessions.loader."
