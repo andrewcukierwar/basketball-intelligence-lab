@@ -16,7 +16,8 @@ starts at the previous event's elapsed clock bounded by the period start and end
 at the last event in the possession. Intersect that interval with the stint clock
 interval to obtain `exposure_ms BIGINT`. Allocate `possession_weight DOUBLE` in
 proportion to milliseconds within the possession. If their sum is zero, split
-equally across its segments. Each segment has one stint unit for descriptive counts.
+equally across its segments. Each segment has one stint unit for descriptive counts. Its BIGINT columns
+`control_points`, `fta` and `fg3a` count matched credit and physical attempts.
 
 Store each control point at its canonical `credited_stint_seq` where that stint
 intersects the destination possession. Credit from a stint outside that possession
