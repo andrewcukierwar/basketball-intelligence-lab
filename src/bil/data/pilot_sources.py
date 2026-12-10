@@ -1237,6 +1237,11 @@ def has_livedata(start_year: int, *, conditional: bool = False) -> bool:
     return LIVEDATA in _pins(start_year, conditional)
 
 
+def has_pbpstats(start_year: int, *, conditional: bool = False) -> bool:
+    """Whether the pinned archive holds pbpstats.com evidence for this season (from 2000-01, #491)."""
+    return "pbpstats" in _pins(start_year, conditional)
+
+
 def has_datanba(start_year: int, *, conditional: bool = False) -> bool:
     """Whether the pinned archive holds data.nba.com events for this season (from 2016–17)."""
     return DATANBA in _pins(start_year, conditional)
