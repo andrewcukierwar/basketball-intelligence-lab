@@ -1,10 +1,28 @@
 # Current PULSE Kalman filter: synthetic recovery gate (#360)
 
-**Status (v2-amended, 2026-12-10): the gate still fails, on σ_0,O² alone.** After the approved post hoc amendment (ADR-0065: σ_0² judged by 95% profile coverage), the σ_0,O² profile LR is 6.62 > 3.84. Every other check passes. #360 again stops before the real-data fit, and a second maintainer decision is needed (see "v2-amended"). The original v2 status follows.
+**Status (2026-12-10): the gate passes under the preregistered ADR-0066 joint-LR rule** (seeds 2025–2027, pooled LR 14.08 ≤ 32.67; see the first section). Earlier statuses follow.
+
+**v2-amended status: the gate still fails, on σ_0,O² alone.** After the approved post hoc amendment (ADR-0065: σ_0² judged by 95% profile coverage), the σ_0,O² profile LR is 6.62 > 3.84. Every other check passes. #360 again stops before the real-data fit, and a second maintainer decision is needed (see "v2-amended"). The original v2 status follows.
 
 **v2 status: the upgraded gate failed on one binding sub-check.** In the main world, σ_0,O² was 6.97 against a true 4.0, outside the ×1.5 tolerance of criterion 3. Every other binding check passed. Spec §3.7 (amended at #475) says #360 stops before the real-data fit and reports. **No real-data θ fit, rolling-prior build or Current PULSE build has been run.** The tolerance has not been changed after the fact. A maintainer decision is needed (see "Options (v2)").
 **Specification:** [pulse-methodology.md](pulse-methodology.md) §3.6–§3.7, as amended at #475 (ADR-0064).
 **Results:** [pulse-kalman-gate-v2.json](pulse-kalman-gate-v2.json), from `scripts/pulse_kalman_gate.py` at commit `11f2d40`, with seeds 2023 (main) and 2024 (stress). It took 24,695 s with 8 worker processes. Diagnostics are in [pulse-kalman-gate-v2-diagnostics/](pulse-kalman-gate-v2-diagnostics/).
+
+## Joint-LR three-seed gate (ADR-0066, preregistered): **passed**
+
+**Results:** [pulse-kalman-gate-joint.json](pulse-kalman-gate-joint.json), from `scripts/pulse_kalman_gate_joint.py` at commit `cfcbd5d`. The rule was committed in `cfcbd5d` before any seed was simulated. It took 6603 s with 8 workers. Main-world design, true θ = (σ_ε² 1, q 0.01, Q_off 1, σ_0² 4), with the ADR-0065 lower bounds.
+
+| Seed | 2(ℓ̂ − ℓ_true), 7 df | \|Δℓ\| between starts | σ̂_ε² | σ̂_0² O / D | q̂ O / D | Q̂_off O / D | Criterion 5 ratio |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 2025 | 2.18 | 2.2e-08 | 1.004 | 4.97 / 4.89 | 0.0080 / 0.0084 | 1.44 / 1.35 | 0.99998 |
+| 2026 | 11.07 | 6.5e-09 | 1.010 | 4.01 / 5.58 | 0.0133 / 0.0043 | 0.00 / 2.45 | 0.99988 |
+| 2027 | 0.83 | 4.2e-08 | 1.001 | 3.92 / 3.87 | 0.0083 / 0.0098 | 1.38 / 0.86 | 0.99992 |
+
+- **Pooled LR = 14.08 ≤ χ²₂₁,₀.₉₅ = 32.67** (p = 0.87).
+- On every seed the two starts agree within 1.0, the σ_ε² error is within log 1.1, and criterion 5 is ≥ 0.98. **All binding checks pass.**
+- With criteria 1, 2 and 4 and the stress-world criteria 2 and 5 already verified in v2, the §3.7 gate as amended by ADR-0066 passes. #360 proceeds to the real-data fit.
+- Seed 2023's failures (v2 and v2-amended, below) remain part of the record.
+- **Recurring ridge (Inferred).** Seed 2026, like seed 2023, puts one side's Q̂_off at the lower bound, with σ̂_0² or q̂ absorbing the variance. On 2 of the 4 main-world seeds fitted, the σ_0² / Q_off / q split is weakly identified, even though the joint likelihood is well calibrated. Real-data θ̂ components should be read as a split of total variance, not as separately identified quantities. #361 reports them that way.
 
 ## v2-amended gate (ADR-0065: σ_0² by profile coverage)
 
