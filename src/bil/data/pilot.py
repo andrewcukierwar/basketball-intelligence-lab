@@ -898,9 +898,9 @@ def _season_games(
             stream = heave_games(snapshot_dir / v3_name, snapshot_dir / live_name, boxes, fallback)
         elif event_source == "v3r4":
             # #191: the revision-4 candidate, v3heavefb plus bench technicals, blank jump balls
-            # in fallback games and the liveData-clock retry (pilot_v3_r4).
-            if live_name is None:
-                raise ValueError("The V3 event source needs the season's liveData archive")
+            # in fallback games and the liveData-clock retry (pilot_v3_r4). Unlike v3/v3heave,
+            # it tolerates a season with no liveData archive (#490): live_path is then None and
+            # every game takes the v3-native fallback, labeled no_livedata/v3_native_fallback.
             raw_name = v3_name
             parser_version = f"{PARSER_VERSION}+{EVENT_SOURCE_VERSION}+{R4_VERSION}"
             boxes = {
@@ -912,7 +912,11 @@ def _season_games(
                 for game_id in wanted
             }
             stream = r4_games(
-                snapshot_dir / v3_name, snapshot_dir / live_name, boxes, offers, provenance
+                snapshot_dir / v3_name,
+                snapshot_dir / live_name if live_name else None,
+                boxes,
+                offers,
+                provenance,
             )
         elif event_source == "v3v2":
             # #163: V3 actions with secondary players from the game's V2 rows; no liveData needed.
