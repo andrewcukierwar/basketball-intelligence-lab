@@ -336,6 +336,24 @@ def _build_game(
                 "Box log has no home flag; V2 description columns designated the home team",
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+    jumpball_periods = sorted(
+        {
+            int(raw.fields["PERIOD"])
+            for raw in [next(e for e in events if e.fields["PERIOD"] == p) for p in {e.fields["PERIOD"] for e in events}]
+            if raw.fields["EVENTMSGTYPE"] == "10"
+        }
+    ) if events else []
+    if jumpball_periods:
+        # 1996-97 V2 omits the period-start marker in such periods; the jump ball at
+        # the full clock establishes the period (parser v8). Disclosed per game.
+        labels.append("jumpball_period_start")
+        warning = GameIssue(
+            "jumpball_period_start",
+            "Periods "
+            + ", ".join(str(p) for p in jumpball_periods)
+            + " start with a jump ball (no period-start marker in V2); parser v8",
+        )
+        issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
     final_match = periods[max(periods)] == (game.home_points, game.away_points) if periods else None
     try:
         if not events:

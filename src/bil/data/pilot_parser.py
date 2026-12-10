@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Any, Protocol, cast
 from unittest.mock import Mock, patch
 
 from pbpstats.data_loader.stats_nba.enhanced_pbp.loader import (  # type: ignore[import-untyped]
@@ -36,7 +36,9 @@ from bil.data.pilot_inputs import GameBox, GameIssue, RawEvent, event_payload, s
 
 # v7 (#491): jump-ball-first periods (the 1996-97 V2 format omits the period-start
 # marker in many games) borrow the period-start starter machinery; see parse_game.
-PARSER_VERSION = "pbpstats-1.3.11-bil-v7"
+# v8 (#491): normalize accepts a jump ball at the full period clock as establishing
+# the period (previously missing_period_start); see pilot_normalize.timed_events.
+PARSER_VERSION = "pbpstats-1.3.11-bil-v8"
 
 # Starter choices for ambiguous periods, keyed by (period, team ID).
 Starters = dict[tuple[int, int], tuple[int, ...]]
@@ -245,6 +247,11 @@ JumpBallStartersWalk = _BaseStartOfPeriod._get_players_who_started_period_with_t
 JumpBallSplitStarters = _BaseStartOfPeriod._split_up_starters_by_team
 JumpBallCheckStarters = _BaseStartOfPeriod._check_both_teams_have_5_starters
 
+# Permanent (not patch-scoped): normalize_game reads current_players after parse_game's
+# patch block has exited, and the opening jump ball has no previous_event to delegate
+# to. Mid-game jump balls never carry period_starters and delegate exactly as before.
+StatsJumpBall.current_players = property(_jumpball_current_players)  # type: ignore[attr-defined]
+
 
 def parse_game(
     game: GameBox,
@@ -306,21 +313,37 @@ def parse_game(
     # event list to find that event when starters must be carried across the break.
     loaded: list[list[object]] = []
     assign_starters = StatsNbaEnhancedPbpLoader._set_period_start_items
+    chosen_starters = _chosen_starters(
+        (game.home_id, game.away_id), starters or {}, between_periods, settled, loaded
+    )
+
+    def assign_all_starters(loader: object) -> None:
+        assign_starters(loader)
+        # The library only marks StartOfPeriod items (or item 0) as period starts, so a
+        # jump-ball-first later period never receives period_starters and would inherit
+        # the previous period's closing lineup. Assign it here, under the same rules.
+        items = cast(list[object], getattr(loader, "items"))
+        known = set(cast(list[int], getattr(loader, "start_period_indices")))
+        for index, item in enumerate(items):
+            if index in known or index == 0 or not isinstance(item, StatsJumpBall):
+                continue
+            previous = items[index - 1]
+            if getattr(item, "period") != getattr(previous, "period"):
+                cast(Any, item).team_starting_with_ball = getattr(item, "team_id")
+                cast(Any, item).period_starters = chosen_starters(
+                    item, getattr(loader, "file_directory")
+                )
 
     def remember_items(loader: object) -> None:
         # Each pass reassigns every period's starters, so keep only the latest pass's record.
         settled.clear()
         loaded.append(cast(list[object], getattr(loader, "items")))
-        assign_starters(loader)
+        assign_all_starters(loader)
 
     def rebuild(loader: object) -> None:
         # The parser recomputes starters after reordering, so forget the discarded pass.
         reorder(loader)
         settled.clear()
-
-    chosen_starters = _chosen_starters(
-        (game.home_id, game.away_id), starters or {}, between_periods, settled, loaded
-    )
 
     # The pinned file parser may otherwise fall back to two live NBA endpoints.
     with (
@@ -361,7 +384,6 @@ def parse_game(
         patch.object(StatsJumpBall, "_split_up_starters_by_team", JumpBallSplitStarters, create=True),
         patch.object(StatsJumpBall, "_check_both_teams_have_5_starters", JumpBallCheckStarters, create=True),
         patch.object(StatsJumpBall, "get_period_starters", chosen_starters, create=True),
-        patch.object(StatsJumpBall, "current_players", property(_jumpball_current_players)),
         patch.object(StatsNbaEnhancedPbpLoader, "_set_period_start_items", remember_items),
         patch(
             "pbpstats.data_loader.stats_nba.possessions.loader."

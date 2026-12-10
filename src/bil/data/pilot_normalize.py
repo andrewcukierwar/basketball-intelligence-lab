@@ -119,7 +119,11 @@ def timed_events(
         if not 0 <= remaining <= duration:
             raise GameIssue("invalid_clock", "Clock is outside period bounds", event.event_num)
         if event.period != prev_period:
-            if event.event_type != 12 or remaining != duration:
+            # 1996-97 V2 often omits the period-start marker; a jump ball at the full
+            # period clock establishes the period equivalently (its current_players
+            # are the period starters). Previously this always raised, so no accepted
+            # game's rows can change under this rule.
+            if remaining != duration or event.event_type not in (12, 10):
                 raise GameIssue(
                     "missing_period_start", "Period start is not established", event.event_num
                 )
