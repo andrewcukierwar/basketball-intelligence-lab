@@ -3,6 +3,10 @@
 Implements the criterion pre-declared in docs/research/xpm-foul-wide-dev.md. Only rows dated
 before 2023-07-01 are loaded for fitting or scoring. Writes an aggregate JSON (no row data).
 
+#463 adds a lineup-only score (intercept + lineup, without the context head controls @ gamma,
+which never enters xPM's player ratings) and splits the full-prediction delta into rows whose
+foul flags differ and identical rows, with the `final_two_minutes` share of the latter.
+
     python scripts/xpm_foul_wide_dev.py data data/processed/xpm-possessions-v3 out.json
 """
 
@@ -50,6 +54,48 @@ def verdict(lo: float, hi: float) -> str:
     return "inconclusive: keep foul_state (registered primary)"
 
 
+def decompose(diff: np.ndarray, differ: np.ndarray, late: np.ndarray) -> dict[str, Any]:
+    """Split a per-row squared-error difference into rows whose foul flags differ and identical
+    rows, and the identical rows into `final_two_minutes` and the rest (#463). Sums are in
+    points² per 100; shares are of the total sum."""
+    total = float(diff.sum())
+
+    def part(mask: np.ndarray) -> dict[str, Any]:
+        n = int(mask.sum())
+        sub = float(diff[mask].sum())
+        return {
+            "rows": n,
+            "sum": sub,
+            "mean": sub / n if n else float("nan"),
+            "share_of_total": sub / total if total else float("nan"),
+        }
+
+    same = ~differ
+    return {
+        "total_sum": total,
+        "differing_rows": part(differ),
+        "identical_rows": part(same),
+        "identical_final_two_minutes": part(same & late),
+        "identical_other": part(same & ~late),
+    }
+
+
+def paired_summary(diff: np.ndarray, day: np.ndarray, season_of: np.ndarray) -> dict[str, Any]:
+    lo, hi = date_cluster_ci(diff, day)
+    per_season = {}
+    for s in rapm.DEV_SEASONS:
+        m = season_of == s
+        slo, shi = date_cluster_ci(diff[m], day[m])
+        per_season[str(s)] = {"rows": int(m.sum()), "delta": float(diff[m].mean()),
+                              "ci95_date": [slo, shi]}  # fmt: skip
+    return {"delta": float(diff.mean()), "ci95_date": [lo, hi], "verdict": verdict(lo, hi),
+            "per_season": per_season}  # fmt: skip
+
+
+def rms(values: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(values**2)))
+
+
 def run(data_root: Path, possessions: Path) -> dict[str, Any]:
     started = time.perf_counter()
     rows = rapm.load_rows(
@@ -61,6 +107,11 @@ def run(data_root: Path, possessions: Path) -> dict[str, Any]:
     months = rapm.months_of(rows)
     blocks = [b for s in rapm.DEV_SEASONS for b in rapm.dev_blocks(s)]
     errors: dict[str, list[np.ndarray]] = {a: [] for a in ARMS}
+    lineup_errors: dict[str, list[np.ndarray]] = {a: [] for a in ARMS}
+    context: dict[str, list[np.ndarray]] = {a: [] for a in ARMS}
+    lineup: dict[str, list[np.ndarray]] = {a: [] for a in ARMS}
+    differ_rows: list[np.ndarray] = []
+    late_rows: list[np.ndarray] = []
     gammas: dict[str, list[dict[str, Any]]] = {a: [] for a in ARMS}
     scored_day: list[np.ndarray] = []
     scored_season: list[np.ndarray] = []
@@ -69,6 +120,10 @@ def run(data_root: Path, possessions: Path) -> dict[str, Any]:
         index = scorer.scored_index(season, cutoff, end)  # DevScorer's own scored rows
         scored_day.append(rows.day[index])
         scored_season.append(rows.season[index])
+        differ_rows.append(
+            rows.controls["foul_state"][index] != rows.controls["foul_state_wide"][index]
+        )
+        late_rows.append(rows.controls["final_two_minutes"][index] != 0)
         for arm in ARMS:
             spec = rapm.ARMS[arm]
             fit = rapm.fit_cutoff(
@@ -77,10 +132,19 @@ def run(data_root: Path, possessions: Path) -> dict[str, Any]:
             if fit is None:
                 raise ValueError(f"no rows before {cutoff}")
             pred = rapm.predict_rows(rows, design, fit, index, months[index])
+            ctx = np.column_stack([rows.controls[c][index] for c in fit.controls]) @ fit.gamma
+            effects = np.concatenate([fit.offense, fit.defense])
             errors[arm].append(rows.y["y_raw"][index] - pred)
+            lineup_errors[arm].append(rows.y["y_raw"][index] - (pred - ctx))
+            context[arm].append(ctx)
+            lineup[arm].append(design.players[index] @ effects)
             foul = next(c for c in spec.controls if c.startswith("foul_state"))
             gammas[arm].append(
-                {"cutoff": cutoff.isoformat(), foul: float(fit.gamma[spec.controls.index(foul)])}
+                {
+                    "cutoff": cutoff.isoformat(),
+                    foul: float(fit.gamma[spec.controls.index(foul)]),
+                    "final_two_minutes": float(fit.gamma[spec.controls.index("final_two_minutes")]),
+                }
             )
     day = np.concatenate(scored_day)
     season_of = np.concatenate(scored_season)
@@ -96,6 +160,12 @@ def run(data_root: Path, possessions: Path) -> dict[str, Any]:
             "delta": float(diff[m].mean()),
             "ci95_date": [slo, shi],
         }
+    se_lineup = {a: np.concatenate(lineup_errors[a]) ** 2 for a in ARMS}
+    diff_lineup = se_lineup["foul-wide"] - se_lineup["xpm"]
+    differ = np.concatenate(differ_rows)
+    late = np.concatenate(late_rows)
+    d_ctx = np.concatenate(context["foul-wide"]) - np.concatenate(context["xpm"])
+    d_lineup = np.concatenate(lineup["foul-wide"]) - np.concatenate(lineup["xpm"])
     dev_regular = (~rows.playoff) & np.isin(rows.season, rapm.DEV_SEASONS)
     flags = {c: rows.controls[c][dev_regular] for c in ("foul_state", "foul_state_wide")}
     commit = subprocess.run(
@@ -132,6 +202,18 @@ def run(data_root: Path, possessions: Path) -> dict[str, Any]:
             "rows": int(flags["foul_state"].size),
         },
         "foul_gamma_by_origin": gammas,
+        "lineup_only": {
+            "definition": "intercept + lineup (predict_rows without controls @ gamma): the part "
+            "of the fit that feeds xPM's ratings (#463)",
+            "pooled_mse": {a: float(se_lineup[a].mean()) for a in ARMS},
+            **paired_summary(diff_lineup, day, season_of),
+        },
+        "decomposition_full_prediction": decompose(diff, differ, late),
+        "rms_delta": {
+            "context_head": rms(d_ctx),
+            "lineup": rms(d_lineup),
+            "context_head_max_abs": float(np.max(np.abs(d_ctx))),
+        },  # fmt: skip
         "runtime_seconds": round(time.perf_counter() - started, 1),
     }
 
