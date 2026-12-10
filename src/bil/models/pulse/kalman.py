@@ -155,8 +155,12 @@ def diag_filter(
     loglik_to: int | None = None,
     snapshot: Snapshot | None = None,
     drift: bool = True,
+    snapshot_after: bool = False,
 ) -> FilterResult:
-    """Diagonal-covariance filter with sequential scalar updates (spec §3.7)."""
+    """Diagonal-covariance filter with sequential scalar updates (spec §3.7).
+
+    ``snapshot_after`` moves the snapshot to after the date's updates (the state through that
+    date, every variance expressed at that date)."""
     players = panel.players
     sigma2 = theta.sigma2 * 1.0e4
     q = (theta.q_o, theta.q_d) if drift else (0.0, 0.0)
@@ -196,7 +200,7 @@ def diag_filter(
                     p_d[i] += q[1] * days + qoff[1] * bounds
                 last_day[i] = day
                 last_season[i] = season
-        if snapshot is not None:
+        if snapshot is not None and not snapshot_after:
             _diag_snapshot(snapshot, day, season, d_o, d_d, p_o, p_d, seen,
                            last_day, last_season, q, qoff, s0)  # fmt: skip
         for r in range(lo, hi):
@@ -223,6 +227,9 @@ def diag_filter(
                 logdet += math.log(s)
                 quad += v * g
                 used += 1
+        if snapshot is not None and snapshot_after:
+            _diag_snapshot(snapshot, day, season, d_o, d_d, p_o, p_d, seen,
+                           last_day, last_season, q, qoff, s0)  # fmt: skip
     var = np.array([p_o, p_d], dtype=np.float64)
     var[:, ~np.array(seen, dtype=bool)] = np.nan
     ll = -0.5 * (used * LOG_2PI + logdet + quad)
@@ -378,9 +385,12 @@ def block_filter(
     loglik_to: int | None = None,
     snapshot: Snapshot | None = None,
     drift: bool = True,
+    snapshot_after: bool = False,
 ) -> FilterResult:
     """Active-cohort block filter (spec §3.7, amended at #475); ``window=None`` disables
     eviction (then it equals the dense filter). All observations of a date are absorbed jointly.
+    ``snapshot_after`` moves the snapshot to after the date's joint update (the state through
+    that date).
     """
     players = panel.players
     sigma2 = theta.sigma2 * 1.0e4
@@ -449,7 +459,7 @@ def block_filter(
         max_cohort = max(max_cohort, len(cohort.members))
         if cohort.members:
             max_var = max(max_var, float(np.max(np.diag(cohort.p))))
-        if snapshot is not None:
+        if snapshot is not None and not snapshot_after:
             now_delta, now_var = _block_state(cohort, st_delta, st_var, st_day, st_season, day,
                                               season, q, qoff, s0, seen)  # fmt: skip
             snapshot(day, season, now_delta, now_var, seen.copy())
@@ -459,6 +469,10 @@ def block_filter(
         quad += qd
         used += m
         cohort.p = 0.5 * (cohort.p + cohort.p.T)
+        if snapshot is not None and snapshot_after:
+            now_delta, now_var = _block_state(cohort, st_delta, st_var, st_day, st_season, day,
+                                              season, q, qoff, s0, seen)  # fmt: skip
+            snapshot(day, season, now_delta, now_var, seen.copy())
         prev_day, prev_season = day, season
     delta, var = _final_state(cohort, st_delta, st_var, seen)
     ll = -0.5 * (used * LOG_2PI + logdet + quad)
@@ -552,6 +566,10 @@ class ThetaFit:
 
 FilterFn = Callable[..., FilterResult]
 RATIOS = ("q_o", "q_d", "qoff_o", "qoff_d", "s0_o", "s0_d")
+LOWER = {"q_o": 1e-7, "q_d": 1e-7, "qoff_o": 1e-5, "qoff_d": 1e-5, "s0_o": 1e-3, "s0_d": 1e-3}
+"""Lower bounds of the MLE (amended at #360 review): numerically indistinguishable from 0 for
+the likelihood, they stop L-BFGS-B crawling log(q) toward -inf at boundary optima and prevent
+exp underflow. In the concentrated fit they bound the ratio to sigma2. sigma2 is unbounded."""
 
 
 def concentrated_loglik(res: FilterResult) -> tuple[float, float]:
@@ -622,6 +640,12 @@ def fit_theta(
     x0 = np.array([
         math.log(getattr(start, n) / (start.sigma2 if concentrate else 1.0)) for n in free
     ])  # fmt: skip
+    bounds: list[tuple[float | None, None]] = [
+        (math.log(LOWER[n]), None) if n in LOWER else (None, None) for n in free
+    ]
+    x0 = np.array(
+        [v if lo is None else max(float(v), lo) for v, (lo, _) in zip(x0, bounds, strict=True)]
+    )
 
     def theta_of(x: FloatArray) -> Theta:
         vals = {n: getattr(start, n) for n in Theta.NAMES}
@@ -672,7 +696,7 @@ def fit_theta(
         return float(f[0]), grad
 
     result = optimize.minimize(
-        fun_grad, x0, jac=True, method="L-BFGS-B",
+        fun_grad, x0, jac=True, method="L-BFGS-B", bounds=bounds,
         options={"maxiter": maxiter, "ftol": ftol, "gtol": gtol},
     )  # fmt: skip
     ll, sigma2 = run(np.asarray(result.x, dtype=np.float64))

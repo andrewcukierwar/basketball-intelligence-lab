@@ -129,11 +129,14 @@ def directed_stints(rows: xrapm.XpmRows) -> Directed:
 
 def level(obs: Directed) -> dict[int, float]:
     """mu_d (§3.6): 100 * points / possessions over observations in the 30 days before d within
-    the season; early in a season the window extends into the end of the latest earlier season
-    with rows. Keyed by every processed date."""
+    the season; early in a season the window extends into the end of the latest earlier season's
+    regular season (its playoff rows are excluded from the carryover; #360 review). Keyed by
+    every processed date."""
     days = np.unique(obs.day)
     pts = np.bincount(np.searchsorted(days, obs.day), obs.points)
     nn = np.bincount(np.searchsorted(days, obs.day), obs.n)
+    playoff_day = np.zeros(days.size, dtype=bool)
+    playoff_day[np.searchsorted(days, obs.day[obs.playoff])] = True
     season_of = {int(d): int(s) for d, s in zip(obs.day, obs.season, strict=True)}
     by_season: dict[int, list[int]] = {}
     for k, d in enumerate(days.tolist()):
@@ -144,7 +147,7 @@ def level(obs: Directed) -> dict[int, float]:
         idx = np.array(by_season[s])
         sd = days[idx]
         opener = int(sd[0])
-        prev = by_season[seasons[si - 1]] if si > 0 else []
+        prev = [k for k in by_season[seasons[si - 1]] if not playoff_day[k]] if si > 0 else []
         prev_last = int(days[prev[-1]]) if prev else None
         for d in sd.tolist():
             sel = idx[(sd >= d - LEVEL_DAYS) & (sd < d)]
@@ -337,35 +340,45 @@ def fit(data_root: Path, out: Path, workers: int) -> dict[str, Any]:
 
 @dataclass(slots=True)
 class States:
-    days: list[int]
-    delta: list[FloatArray]
-    var: list[FloatArray]
-    final_delta: FloatArray
-    final_var: FloatArray
+    """Post-update filter states, one per processed date (the state through that date)."""
 
-    def at(self, day: int) -> tuple[FloatArray, FloatArray]:
-        """State after every processed date strictly before ``day``."""
-        k = bisect_left(self.days, day)
-        if k < len(self.days):
-            return self.delta[k], self.var[k]
-        return self.final_delta, self.final_var
+    players: int
+    q: FloatArray  # (2,) daily drift used by the arm (0 for drift-season)
+    qoff: FloatArray  # (2,) offseason jump
+    days: list[int] = dataclasses.field(default_factory=list)
+    seasons: list[int] = dataclasses.field(default_factory=list)
+    delta: list[FloatArray] = dataclasses.field(default_factory=list)
+    var: list[FloatArray] = dataclasses.field(default_factory=list)
+
+    def at(self, day: int, season: int) -> tuple[FloatArray, FloatArray]:
+        """The as-of state for ``day`` (pregame): the state through the last processed date
+        strictly before ``day``, with the drift model carried forward to ``day``. It depends on
+        no processed date at or after ``day`` (#360 review: no future drift or debuts)."""
+        k = bisect_left(self.days, day) - 1
+        if k < 0:
+            return np.zeros((2, self.players)), np.full((2, self.players), np.nan)
+        add = self.q * (day - self.days[k]) + self.qoff * (season - self.seasons[k])
+        return self.delta[k].astype(np.float64), self.var[k] + add[:, None]
 
 
-def run_filter(p: K.Panel, arm: str, theta: K.Theta) -> tuple[States, K.FilterResult]:
-    st = States([], [], [], np.zeros(0), np.zeros(0))
+def run_filter(p: K.Panel, arm: str, theta: K.Theta, *, diag: bool = False
+               ) -> tuple[States, K.FilterResult]:  # fmt: skip
+    drift = arm != "drift-season"
+    st = States(p.players, np.array([theta.q_o, theta.q_d]) if drift else np.zeros(2),
+                np.array([theta.qoff_o, theta.qoff_d]))  # fmt: skip
 
     def snap(d: int, s: int, de: FloatArray, v: FloatArray, se: NDArray[np.bool_]) -> None:
         st.days.append(d)
+        st.seasons.append(s)
         st.delta.append(de.astype(np.float32))
         st.var.append(v.astype(np.float32))
 
-    if arm == "kalman-diag":
-        res = K.diag_filter(p, theta, snapshot=snap)
+    if arm == "kalman-diag" or diag:
+        res = K.diag_filter(p, theta, snapshot=snap, drift=drift, snapshot_after=True)
     else:
         res = K.block_filter(p, theta, window=WINDOW, evict_every=EVICT_EVERY,
-                             capacity=K.CAPACITY, snapshot=snap,
-                             drift=arm != "drift-season")  # fmt: skip
-    st.final_delta, st.final_var = res.delta, res.var
+                             capacity=K.CAPACITY, snapshot=snap, drift=drift,
+                             snapshot_after=True)  # fmt: skip
     return st, res
 
 
@@ -394,20 +407,27 @@ def build(data_root: Path, out: Path, theta_path: Path) -> dict[str, Any]:
                    window=WINDOW, evict_every=EVICT_EVERY, capacity=K.CAPACITY)  # fmt: skip
     projected = (time.time() - t) * len(ctx.obs) / max(int(first_two.sum()), 1)
     print(f"[current] projected full pass {projected:.0f}s", flush=True)
-    if projected > 3 * 3600:
-        raise SystemExit("runtime guard (§3.7) fired; the diagonal fallback is not implemented")
-    summary: dict[str, Any] = {"projected_full_pass_seconds": round(projected, 1)}
+    # §3.7 runtime guard (preregistered): beyond 3 h, current_pulse and drift-season use the
+    # diagonal filter, the manifest records filter = "diag", and kalman-diag (then identical) is
+    # dropped. The 120 s MLE-window guard is enforced separately by ``fit``.
+    fallback = projected > 3 * 3600
+    filter_used = "diag" if fallback else "block"
+    print(f"[current] filter {filter_used}", flush=True)
+    summary: dict[str, Any] = {"projected_full_pass_seconds": round(projected, 1),
+                               "filter": filter_used}  # fmt: skip
     daily_rows: dict[str, int] = {}
     desc: dict[str, list[Any]] = {k: [] for k in (
         "arm", "season", "as_of_date", "player_id", "o_prior", "d_prior", "o_delta", "d_delta",
-        "o_std", "d_std", "o", "d")}  # fmt: skip
+        "o_delta_centered", "d_delta_centered", "o_std", "d_std", "o", "d")}  # fmt: skip
     for arm, model_id in MODEL_IDS.items():
+        if fallback and arm == "kalman-diag":
+            continue
         p = panel(ctx, PRIOR_OF[arm], None)
         if arm == "kalman-off":
-            st = States([], [], [], np.zeros((2, ctx.ids.size)), np.full((2, ctx.ids.size), np.nan))
+            st = States(ctx.ids.size, np.zeros(2), np.zeros(2))
             res = None
         else:
-            st, res = run_filter(p, arm, thetas[arm])
+            st, res = run_filter(p, arm, thetas[arm], diag=fallback)
         if res is not None:
             summary[arm] = {"max_cohort": res.max_cohort, "evictions": res.evictions,
                             "reentries": res.reentries, "loglik_all": res.loglik,
@@ -443,6 +463,21 @@ def build(data_root: Path, out: Path, theta_path: Path) -> dict[str, Any]:
     return manifest
 
 
+def rate_day(
+    o_prior: FloatArray, d_prior: FloatArray, o_delta: FloatArray, d_delta: FloatArray,
+    weights: FloatArray,
+) -> tuple[FloatArray, FloatArray, float, float]:  # fmt: skip
+    """(o, d, center_o, center_d): o = o_prior + o_delta - center_o with center_o the
+    ``weights``-weighted mean of o_prior + o_delta (0 when every weight is 0), so
+    o == o_prior + (o_delta - center_o) identically (#360 review)."""
+    ro, rd = o_prior + o_delta, d_prior + d_delta
+    co = cd = 0.0
+    if weights.sum() > 0:
+        co = float(np.sum(weights * ro) / weights.sum())
+        cd = float(np.sum(weights * rd) / weights.sum())
+    return ro - co, rd - cd, co, cd
+
+
 def write_arm(
     path: Path, model_id: str, arm: str, ctx: Context, st: States,
     cal: Mapping[int, tuple[int, int]], seasons: Sequence[int],
@@ -456,37 +491,34 @@ def write_arm(
     s0 = config_hash.get("theta", {})
     entry = float(s0.get("s0_o", np.nan)) + float(s0.get("s0_d", np.nan))
     for s in seasons:
-        dates = ctx.priors[s]
-        reg = dates[:-1]
-        days = [d.day for d in reg]
+        by_day = {dp.day: dp for dp in ctx.priors[s][:-1]}  # every calendar day (rolling.py)
+        game_days = {int(d) for d in np.unique(ctx.obs.day[ctx.obs.season == s])}
         opener, last = cal[s]
         for day in range(opener, last + 1):
-            k = bisect_left(days, day)
-            dp = reg[k] if k < len(reg) else dates[-1]
+            dp = by_day[day]
             if dp.players.size == 0:
                 continue
             o, d = dp.o[prior_arm], dp.d[prior_arm]
-            delta, var = st.at(day)
+            delta, var = st.at(day, s)
             pos = np.searchsorted(ctx.ids, dp.players)
             pos = np.minimum(pos, ctx.ids.size - 1)
             known = ctx.ids[pos] == dp.players
-            do = np.where(known, delta[0][pos], 0.0) if delta.size else np.zeros(o.size)
-            dd = np.where(known, delta[1][pos], 0.0) if delta.size else np.zeros(o.size)
-            ro, rd = o + do, d + dd
-            w = dp.weights
-            if w.sum() > 0:
-                ro = ro - float(np.sum(w * ro) / w.sum())
-                rd = rd - float(np.sum(w * rd) / w.sum())
+            do = np.where(known, delta[0][pos], 0.0)
+            dd = np.where(known, delta[1][pos], 0.0)
+            ro, rd, co, cd = rate_day(o, d, do, dd, dp.weights)
             cols["season"].append(np.full(ro.size, s))
             cols["day"].append(np.full(ro.size, day - feat.EPOCH_ORDINAL))
             cols["player_id"].append(dp.players)
             cols["o"].append(ro)
             cols["d"].append(rd)
-            vo = np.where(known, var[0][pos], np.nan) if var.size else np.full(o.size, np.nan)
-            vd = np.where(known, var[1][pos], np.nan) if var.size else np.full(o.size, np.nan)
-            # Posterior sd of net = o + d (independent marginals; unseen players at entry).
+            vo = np.where(known, var[0][pos], np.nan)
+            vd = np.where(known, var[1][pos], np.nan)
+            # Posterior sd of net = o + d from the marginal variances: sqrt(var_o + var_d). This
+            # omits each player's posterior O-D covariance 2 Cov(o_i, d_i), which the block
+            # filter carries in the cohort but does not export (documented approximation; exact
+            # for kalman-diag). Unseen players get the entry variance s0_O + s0_D.
             cols["u"].append(np.sqrt(np.where(np.isfinite(vo + vd), vo + vd, entry)))
-            if desc is not None and day in days:
+            if desc is not None and day in game_days:
                 desc["arm"].append(np.full(ro.size, arm))
                 desc["season"].append(np.full(ro.size, s))
                 desc["as_of_date"].append(np.full(ro.size, day - feat.EPOCH_ORDINAL))
@@ -495,6 +527,8 @@ def write_arm(
                 desc["d_prior"].append(d)
                 desc["o_delta"].append(do)
                 desc["d_delta"].append(dd)
+                desc["o_delta_centered"].append(do - co)
+                desc["d_delta_centered"].append(dd - cd)
                 desc["o_std"].append(np.sqrt(vo))
                 desc["d_std"].append(np.sqrt(vd))
                 desc["o"].append(ro)

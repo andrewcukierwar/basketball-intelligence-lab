@@ -40,7 +40,7 @@ def _box(seasons: int = 3, days: int = 12, seed: int = 0) -> feat.Box:
     for s in range(seasons):
         roster = {t: [100 * t + i + (s if i == 6 else 0) for i in range(7)] for t in range(4)}
         for d in range(days):
-            day = 730_000 + 365 * s + d
+            day = 730_000 + 365 * s + d + d // 3  # off-days after every third game day
             pair = [(0, 1), (2, 3)] if d % 2 == 0 else [(0, 2), (1, 3)]
             for g, (a, b) in enumerate(pair):
                 game = f"002{s:02d}{d:03d}{g:02d}"
@@ -147,3 +147,71 @@ def test_level_uses_only_earlier_dates() -> None:
     mu = cur.level(obs)
     assert mu[5] == cur.FIRST_LEVEL  # nothing earlier
     assert mu[6] == pytest.approx(100.0 * 8.0 / 6.0)  # day-5 rows only
+
+
+def test_states_at_is_append_invariant_on_every_calendar_day() -> None:
+    """Off-days included: the as-of state never depends on a processed date at or after it."""
+    from bil.models.pulse import synthetic as S
+
+    w = S.simulate(seed=2, players=60, teams=6, seasons=2, days=12, offseason=10, directed=2000)
+    p = w.panel
+    keep = (p.date % 3) != 1  # drop every third date: off-days inside the seasons
+    full = cur.K.Panel(p.date[keep], p.season[keep], p.batch[keep], p.offense[keep],
+                       p.defense[keep], p.z[keep], p.n[keep], p.players)  # fmt: skip
+    first, last = int(full.date.min()), int(full.date.max())
+    cut_day = int(np.unique(full.date)[len(np.unique(full.date)) // 2])
+    rows = int(np.searchsorted(full.date, cut_day))  # every row strictly before cut_day
+    for arm in ("current_pulse", "kalman-diag", "drift-season"):
+        a, _ = cur.run_filter(full, arm, S.TRUE_THETA)
+        b, _ = cur.run_filter(full.head(rows), arm, S.TRUE_THETA)
+        for day in range(first, cut_day + 1):
+            season = int(full.season[min(np.searchsorted(full.date, day), len(full) - 1)])
+            da, va = a.at(day, season)
+            db, vb = b.at(day, season)
+            np.testing.assert_array_equal(da, db)
+            np.testing.assert_array_equal(va, vb)
+    # An off-day carries the previous date's state forward by exactly the drift.
+    st, _ = cur.run_filter(full, "current_pulse", S.TRUE_THETA)
+    game_days = set(np.unique(full.date).tolist())
+    off = next(d for d in range(first, last)
+               if d not in game_days and {d - 1, d + 1} <= game_days)  # fmt: skip
+    s = int(full.season[np.searchsorted(full.date, off)])
+    d0, v0 = st.at(off, s)
+    k = st.days.index(off - 1)
+    np.testing.assert_array_equal(d0, st.delta[k].astype(np.float64))
+    seen = np.isfinite(v0[0])
+    assert seen.any()
+    np.testing.assert_allclose(v0[0, seen] - st.var[k][0, seen], S.TRUE_THETA.q_o, rtol=1e-4)
+    np.testing.assert_allclose(v0[1, seen] - st.var[k][1, seen], S.TRUE_THETA.q_d, rtol=1e-4)
+
+
+def test_rate_day_decomposition_is_exact() -> None:
+    rng = np.random.default_rng(4)
+    o, d, do, dd = (rng.normal(size=9) for _ in range(4))
+    w = rng.uniform(0, 3, 9)
+    ro, rd, co, cd = cur.rate_day(o, d, do, dd, w)
+    np.testing.assert_allclose(ro, o + (do - co), rtol=0, atol=1e-15)
+    np.testing.assert_allclose(rd, d + (dd - cd), rtol=0, atol=1e-15)
+    assert float(np.sum(w * ro)) == pytest.approx(0.0, abs=1e-12)
+    ro0, _, co0, _ = cur.rate_day(o, d, do, dd, np.zeros(9))
+    assert co0 == 0.0
+    np.testing.assert_array_equal(ro0, o + do)
+
+
+def test_level_carryover_skips_previous_playoffs() -> None:
+    a, b = [1, 2, 3, 4, 5], [6, 7, 8, 9, 10]
+    # Season 2019: regular season on day 100 (8 points / 2 poss), playoffs on day 120
+    # (0 points / 2 poss). Season 2020 opens on day 300.
+    off = np.array([a, b, a, b, a, b])
+    de = np.array([b, a, b, a, b, a])
+    day = np.array([100, 100, 120, 120, 300, 300])
+    season = np.array([2019, 2019, 2019, 2019, 2020, 2020])
+    playoff = np.array([False, False, True, True, False, False])
+    home = np.array([1.0, -1.0, 1.0, -1.0, 1.0, -1.0])
+    y = np.array([400.0, 400.0, 0.0, 0.0, 100.0, 100.0])
+    rows = xrapm.XpmRows(season, playoff, day, np.arange(6, dtype=np.int64) // 2,
+                         {"y_raw": y}, {"offense_home": home}, off, de)  # fmt: skip
+    mu = cur.level(cur.directed_stints(rows))
+    # The opener's 30-day window reaches back to day 100's regular-season rows only. Without the
+    # fix, the day-120 playoff rows (closer to the end of the season) would be the carryover.
+    assert mu[300] == pytest.approx(400.0)

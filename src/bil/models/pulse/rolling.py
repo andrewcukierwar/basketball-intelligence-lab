@@ -169,7 +169,10 @@ def rolling_priors(
     *,
     arms: Mapping[str, Mapping[str, float]] = CURRENT_ARMS,
 ) -> dict[int, list[DatePrior]]:
-    """Daily as-of priors for every season in ``seasons`` (each needs box logs of s-2..s)."""
+    """Daily as-of priors for every season in ``seasons`` (each needs box logs of s-2..s).
+
+    One DatePrior per calendar day from the season's first to its last regular-season game day,
+    off-days included, then one ``post`` entry for the day after the last game."""
     ids, pidx = np.unique(box.player, return_inverse=True)
     pidx = pidx.astype(np.int64)
     n_players = ids.size
@@ -210,14 +213,19 @@ def rolling_priors(
         prev_poss = raw_poss.get(s - 1, np.zeros(n_players))
         dates: list[DatePrior] = []
         rows_by_day = np.split(m, np.flatnonzero(np.diff(box.day[m])) + 1)
+        nxt = int(days[0])  # first calendar day not yet evaluated
         for day, rows in zip(days.tolist(), rows_by_day, strict=True):
             window = fixed + acc
             tw = fixed_tw + np.where(first_arr <= s, tw_now, 0.0)
             rates = _rates(window)
             if evaluate:
+                # Every calendar day up to this game day, off-days included: the same games
+                # (all before the day), with the recency decay evaluated at the day itself.
                 weights = poss_now if poss_now.sum() > 0 else prev_poss
-                dates.append(_evaluate(day, s, window, tw, rates, weights, ids, parents,
-                                       a0, arms))  # fmt: skip
+                for e in range(nxt, day + 1):
+                    dates.append(_evaluate(e, s, window, tw, rates, weights, ids, parents,
+                                           a0, arms))  # fmt: skip
+            nxt = day + 1
             # Add this day's games: context first (teammates' rates as of this date), then box.
             _add_day(acc, rows, box, pidx, wrow, zrow, has_zone, rates, tg_key)
             np.add.at(poss_now, pidx[rows], box.poss[rows])

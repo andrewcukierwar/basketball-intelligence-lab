@@ -191,3 +191,46 @@ def test_simulation_is_seeded_and_sized() -> None:
     assert len(a.panel) == 1000
     np.testing.assert_array_equal(a.panel.z, b.panel.z)
     assert np.all(np.diff(a.panel.date) >= 0)
+
+
+def test_fit_theta_lower_bounds_hold() -> None:
+    w = S.simulate(seed=5, players=60, teams=6, seasons=2, days=10, offseason=5, directed=1500)
+    start = S.TRUE_THETA.__class__(1.0, 1e-12, 1e-12, 1e-9, 1e-9, 1e-6, 1e-6)
+    fit = K.fit_theta(w.panel, start, maxiter=2)
+    ratios = {n: getattr(fit.theta, n) / fit.theta.sigma2 for n in K.RATIOS}
+    for n, lo in K.LOWER.items():
+        assert ratios[n] >= lo * (1 - 1e-9)
+    assert math.isfinite(fit.loglik)
+
+
+@pytest.mark.parametrize("which", ["block", "diag"])
+def test_snapshot_after_is_the_next_pre_update_state(world: S.World, which: str) -> None:
+    """The post-update state of date k, carried forward by the drift model, equals the filter's
+    own pre-update state on date k+1 for every player seen before k+1."""
+    pre: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+    post: list[tuple[int, int, np.ndarray, np.ndarray]] = []
+    fn = K.block_filter if which == "block" else K.diag_filter
+    kw = {"window": 20, "evict_every": 7} if which == "block" else {}
+    fn(
+        world.panel,
+        S.TRUE_THETA,
+        snapshot=lambda d, s, de, v, se: pre.__setitem__(d, (de, v, se.copy())),
+        **kw,
+    )  # type: ignore[operator]
+    fn(
+        world.panel,
+        S.TRUE_THETA,
+        snapshot=lambda d, s, de, v, se: post.append((d, s, de, v)),
+        snapshot_after=True,
+        **kw,
+    )  # type: ignore[operator]
+    t = S.TRUE_THETA
+    q, qoff = np.array([t.q_o, t.q_d]), np.array([t.qoff_o, t.qoff_d])
+    days = sorted(pre)
+    for (d, s, de, v), nxt in zip(post[:-1], days[1:], strict=True):
+        pde, pv, _ = pre[nxt]
+        s_next = int(world.panel.season[np.searchsorted(world.panel.date, nxt)])
+        seen = np.isfinite(v[0])
+        np.testing.assert_allclose(de[:, seen], pde[:, seen], rtol=0, atol=1e-10)
+        carried = v + (q * (nxt - d) + qoff * (s_next - s))[:, None]
+        np.testing.assert_allclose(carried[:, seen], pv[:, seen], rtol=1e-10, atol=1e-10)
