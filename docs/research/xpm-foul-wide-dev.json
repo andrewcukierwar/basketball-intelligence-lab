@@ -9,73 +9,116 @@
   0.5092319409093391
  ],
  "criterion": "docs/research/xpm-foul-wide-dev.md (pre-declared at 0c1da10)",
+ "decomposition_full_prediction": {
+  "differing_rows": {
+   "mean": -19.037593299712512,
+   "rows": 3163,
+   "share_of_total": -0.46869706060061517,
+   "sum": -60215.90760699067
+  },
+  "identical_final_two_minutes": {
+   "mean": 10.770558448699923,
+   "rows": 16613,
+   "share_of_total": 1.3927311210180127,
+   "sum": 178931.28750825181
+  },
+  "identical_other": {
+   "mean": 0.024463241811596516,
+   "rows": 398955,
+   "share_of_total": 0.07596593958260273,
+   "sum": 9759.732636945488
+  },
+  "identical_rows": {
+   "mean": 0.45405570242462673,
+   "rows": 415568,
+   "share_of_total": 1.4686970606006153,
+   "sum": 188691.02014519728
+  },
+  "total_sum": 128475.1125382066
+ },
  "delta_foul_wide_minus_xpm": 0.3068201602895572,
  "foul_gamma_by_origin": {
   "foul-wide": [
    {
     "cutoff": "2021-10-01",
+    "final_two_minutes": 2.210863305830937,
     "foul_state_wide": -2.241890507645869
    },
    {
     "cutoff": "2021-12-01",
+    "final_two_minutes": 2.0027827811740417,
     "foul_state_wide": -2.366852413193729
    },
    {
     "cutoff": "2022-02-01",
+    "final_two_minutes": 2.1825530953659773,
     "foul_state_wide": -3.1965784902977408
    },
    {
     "cutoff": "2022-04-01",
+    "final_two_minutes": 1.5037860973774595,
     "foul_state_wide": -2.5164080383018987
    },
    {
     "cutoff": "2022-10-01",
+    "final_two_minutes": 1.4812698030726885,
     "foul_state_wide": -2.195494833175391
    },
    {
     "cutoff": "2022-12-01",
+    "final_two_minutes": 1.3365597039477983,
     "foul_state_wide": -2.5068228536151387
    },
    {
     "cutoff": "2023-02-01",
+    "final_two_minutes": 1.3335176131045243,
     "foul_state_wide": -3.011169683948569
    },
    {
     "cutoff": "2023-04-01",
+    "final_two_minutes": 1.3127226401288687,
     "foul_state_wide": -3.5209716203221215
    }
   ],
   "xpm": [
    {
     "cutoff": "2021-10-01",
+    "final_two_minutes": 1.3246844602285628,
     "foul_state": 1.890919914420077
    },
    {
     "cutoff": "2021-12-01",
+    "final_two_minutes": 1.1118673021311911,
     "foul_state": 1.630176702736338
    },
    {
     "cutoff": "2022-02-01",
+    "final_two_minutes": 1.0266498113990659,
     "foul_state": 1.8444655565551007
    },
    {
     "cutoff": "2022-04-01",
+    "final_two_minutes": 0.48449423830223637,
     "foul_state": 2.420381476707406
    },
    {
     "cutoff": "2022-10-01",
+    "final_two_minutes": 0.534600056208073,
     "foul_state": 2.6464882385657282
    },
    {
     "cutoff": "2022-12-01",
+    "final_two_minutes": 0.40392715694588155,
     "foul_state": 1.707744602986885
    },
    {
     "cutoff": "2023-02-01",
+    "final_two_minutes": 0.3430966284982063,
     "foul_state": 0.9090246895306572
    },
    {
     "cutoff": "2023-04-01",
+    "final_two_minutes": 0.2591676142278084,
     "foul_state": 0.1515232580479872
    }
   ]
@@ -86,7 +129,7 @@
   "foul_state_wide": 5799,
   "rows": 418731
  },
- "git_commit": "72790eeff422d8ad70c86d3a29dd51203056b34b",
+ "git_commit": "ea099eafe728eec4e813d03067ea757cab147e4a",
  "hyperparameters": {
   "defense_ridge": 1000.0,
   "half_life_days": 730.0,
@@ -94,6 +137,37 @@
  },
  "issue": 456,
  "latest_row_day": "2023-06-12",
+ "lineup_only": {
+  "ci95_date": [
+   -0.018426854452955624,
+   0.05475942144703502
+  ],
+  "definition": "intercept + lineup (predict_rows without controls @ gamma): the part of the fit that feeds xPM's ratings (#463)",
+  "delta": 0.015473248209058573,
+  "per_season": {
+   "2021": {
+    "ci95_date": [
+     0.028510715922193532,
+     0.1416975362611697
+    ],
+    "delta": 0.08311446835412264,
+    "rows": 208789
+   },
+   "2022": {
+    "ci95_date": [
+     -0.0913786236001106,
+     -0.010893073785781514
+    ],
+    "delta": -0.051796486826655,
+    "rows": 209942
+   }
+  },
+  "pooled_mse": {
+   "foul-wide": 14114.554967378606,
+   "xpm": 14114.539494130395
+  },
+  "verdict": "inconclusive: keep foul_state (registered primary)"
+ },
  "origins": [
   "2021-10-01",
   "2021-12-01",
@@ -127,7 +201,12 @@
   "xpm": 14088.821570429636
  },
  "possessions_manifest_sha256": "c0f236843a86a2393f961dcb8a605f0425d848fdc9ab84c01ea9d48c84a15e91",
- "runtime_seconds": 59.1,
+ "rms_delta": {
+  "context_head": 0.34748404101404107,
+  "context_head_max_abs": 3.8542062097347087,
+  "lineup": 0.0745378689296271
+ },
+ "runtime_seconds": 57.6,
  "scored_dates": 329,
  "scored_rows": 418731,
  "verdict": "keep foul_state"
