@@ -54,45 +54,123 @@ _ARCHIVE_PINS: dict[int, dict[str, tuple[str, int]]] = {
     # pbpstats evidence archives exist at this revision only from 2000 (start year).
     1996: {
         "nbastats": ("07ada7d7035c4e7e52aa2d597b0f899689d5c17f28e32b8e3145689f7321b8aa", 7_084_828),
-        "nbastats_po": ("eb66490e104a9a146afbd6dbeea8b620fa1a02b278b4e6792dd1ee3480230ea3", 423_076),
-        "nbastatsv3": ("393f4c34fab62fd20f5550301ddbdca2ff041fa1c11bc2a7e2a734af7537dc72", 7_095_560),
-        "nbastatsv3_po": ("5100dea8764d40d800080eee34d30a8c921c849c04d05ea45f4b111470e28b7e", 429_356),
-        "shotdetail": ("3828d0ba32f768087c46eb20bd30914c1570e0f10aca6dc0d0c92247b7665248", 2_143_444),
-        "shotdetail_po": ("e874c1319f7f8dc2e3409c5ee09f43ac9d751427adead24349bbd2bd75d9aca6", 128_636),
+        "nbastats_po": (
+            "eb66490e104a9a146afbd6dbeea8b620fa1a02b278b4e6792dd1ee3480230ea3",
+            423_076,
+        ),
+        "nbastatsv3": (
+            "393f4c34fab62fd20f5550301ddbdca2ff041fa1c11bc2a7e2a734af7537dc72",
+            7_095_560,
+        ),
+        "nbastatsv3_po": (
+            "5100dea8764d40d800080eee34d30a8c921c849c04d05ea45f4b111470e28b7e",
+            429_356,
+        ),
+        "shotdetail": (
+            "3828d0ba32f768087c46eb20bd30914c1570e0f10aca6dc0d0c92247b7665248",
+            2_143_444,
+        ),
+        "shotdetail_po": (
+            "e874c1319f7f8dc2e3409c5ee09f43ac9d751427adead24349bbd2bd75d9aca6",
+            128_636,
+        ),
     },
     1997: {
         "nbastats": ("bae418295645e4126c8d67d91bb36df04b7f47db64261120256fe6df5051121e", 7_227_600),
-        "nbastats_po": ("b0cd04c8b58dcb87783de43c6cf14ad7011f1c11a9b3c0316d1598af1860035a", 416_092),
-        "nbastatsv3": ("690815bed5f67f8e26d744aa16809bd5a4d16b3a216dc737608d727557f8416c", 7_322_764),
-        "nbastatsv3_po": ("2d74b3c503ffa53905f7b8d0abac531ffde626b77aacf910cd31f696bd394990", 423_840),
-        "shotdetail": ("cd3f2576b8a87f237cbcf28eb03afb7fda4eef646e471f5596715b35795b2648", 2_235_308),
-        "shotdetail_po": ("0d570987ac3a54cf8b94a8ff0bdb32972cd336f92af62746bd7a719d9eccf384", 126_576),
+        "nbastats_po": (
+            "b0cd04c8b58dcb87783de43c6cf14ad7011f1c11a9b3c0316d1598af1860035a",
+            416_092,
+        ),
+        "nbastatsv3": (
+            "690815bed5f67f8e26d744aa16809bd5a4d16b3a216dc737608d727557f8416c",
+            7_322_764,
+        ),
+        "nbastatsv3_po": (
+            "2d74b3c503ffa53905f7b8d0abac531ffde626b77aacf910cd31f696bd394990",
+            423_840,
+        ),
+        "shotdetail": (
+            "cd3f2576b8a87f237cbcf28eb03afb7fda4eef646e471f5596715b35795b2648",
+            2_235_308,
+        ),
+        "shotdetail_po": (
+            "0d570987ac3a54cf8b94a8ff0bdb32972cd336f92af62746bd7a719d9eccf384",
+            126_576,
+        ),
     },
     1998: {
         "nbastats": ("a1396390ab38c91dbb5d9533d18a479773af9002ee2b21128ca9713bcbda0035", 4_371_604),
-        "nbastats_po": ("6dd72896394c1c22ce10ba9ce6053e10da5164e405291abd7f959744029d799e", 390_676),
-        "nbastatsv3": ("75c9beb763aef4da55d2d87fd5c947f54c43ef10d6df02ce33fbc308160a6f4a", 4_434_096),
-        "nbastatsv3_po": ("3f9fa7b506e6b26d9071634c004c9668587748b4be4d4973735da3d7050c283e", 397_916),
-        "shotdetail": ("c71e14d1d6e8f29cd91bfaebace4c378174ca4ab30700ee87fb51ef8656b53d2", 1_339_108),
-        "shotdetail_po": ("14386407411044d02e5583f3641c65c6245d2e0dadb37b7ec691b05830b6b7f6", 120_204),
+        "nbastats_po": (
+            "6dd72896394c1c22ce10ba9ce6053e10da5164e405291abd7f959744029d799e",
+            390_676,
+        ),
+        "nbastatsv3": (
+            "75c9beb763aef4da55d2d87fd5c947f54c43ef10d6df02ce33fbc308160a6f4a",
+            4_434_096,
+        ),
+        "nbastatsv3_po": (
+            "3f9fa7b506e6b26d9071634c004c9668587748b4be4d4973735da3d7050c283e",
+            397_916,
+        ),
+        "shotdetail": (
+            "c71e14d1d6e8f29cd91bfaebace4c378174ca4ab30700ee87fb51ef8656b53d2",
+            1_339_108,
+        ),
+        "shotdetail_po": (
+            "14386407411044d02e5583f3641c65c6245d2e0dadb37b7ec691b05830b6b7f6",
+            120_204,
+        ),
     },
     1999: {
         "nbastats": ("a65d6569bf2977e872873f790aedec326a50b0614ae3f897a29cbd7b6f260ab5", 7_337_816),
-        "nbastats_po": ("62b1ba91ff8540cae304a57845bf957f19ac39e70355eefe1e5b3c3693cfedf6", 438_968),
-        "nbastatsv3": ("84e9fcd6ba45d9ff624bc7336d06362d675808243ecaab3e4221c11d73bc0fd4", 7_435_884),
-        "nbastatsv3_po": ("3b3dffa97c83b9f25164d50ac6498488ce7998091ae13fd0ec2c3559905725cd", 449_512),
-        "shotdetail": ("e92c11cf10e20d7b458753dd2a9c650ff6c8a1fb4c08bd41775cda5a0773b595", 2_297_116),
-        "shotdetail_po": ("5b9d7199b6eda8bc35b85faa81acae82b80bfe5ccd22d2fd00edb4cc1b3731a2", 140_288),
+        "nbastats_po": (
+            "62b1ba91ff8540cae304a57845bf957f19ac39e70355eefe1e5b3c3693cfedf6",
+            438_968,
+        ),
+        "nbastatsv3": (
+            "84e9fcd6ba45d9ff624bc7336d06362d675808243ecaab3e4221c11d73bc0fd4",
+            7_435_884,
+        ),
+        "nbastatsv3_po": (
+            "3b3dffa97c83b9f25164d50ac6498488ce7998091ae13fd0ec2c3559905725cd",
+            449_512,
+        ),
+        "shotdetail": (
+            "e92c11cf10e20d7b458753dd2a9c650ff6c8a1fb4c08bd41775cda5a0773b595",
+            2_297_116,
+        ),
+        "shotdetail_po": (
+            "5b9d7199b6eda8bc35b85faa81acae82b80bfe5ccd22d2fd00edb4cc1b3731a2",
+            140_288,
+        ),
     },
     2000: {
         "nbastats": ("d97398acd646055eea2d2452a3de90956b8ec10b6b06707e5633ac5eeb89a5cd", 7_247_744),
-        "nbastats_po": ("2b88128cf20eafeba1b18a9c64f2be0d00307fee25c9c8acd421c6c965bce857", 426_972),
-        "nbastatsv3": ("02917169feb060bf1cfcdf4ded762ae1489af8e2b963070b2f1096206cad5517", 7_321_776),
-        "nbastatsv3_po": ("f71c1fcf0df2f5a9402b7bd608db72de8dd410c352624b909b171c9132c085f6", 438_140),
-        "shotdetail": ("09c7eb4194f8134ed0ac1e72e6773114b014f9c9eca71079bcadb69bb5f16c8f", 2_269_036),
-        "shotdetail_po": ("273560d01547a16c28a3ef4b1edc1e65e10317cc9c914deb4be7529dffa8a9cd", 138_196),
+        "nbastats_po": (
+            "2b88128cf20eafeba1b18a9c64f2be0d00307fee25c9c8acd421c6c965bce857",
+            426_972,
+        ),
+        "nbastatsv3": (
+            "02917169feb060bf1cfcdf4ded762ae1489af8e2b963070b2f1096206cad5517",
+            7_321_776,
+        ),
+        "nbastatsv3_po": (
+            "f71c1fcf0df2f5a9402b7bd608db72de8dd410c352624b909b171c9132c085f6",
+            438_140,
+        ),
+        "shotdetail": (
+            "09c7eb4194f8134ed0ac1e72e6773114b014f9c9eca71079bcadb69bb5f16c8f",
+            2_269_036,
+        ),
+        "shotdetail_po": (
+            "273560d01547a16c28a3ef4b1edc1e65e10317cc9c914deb4be7529dffa8a9cd",
+            138_196,
+        ),
         "pbpstats": ("3aff42b0458e6c0f788a853dee75b813cb2d761f5f5274c92b0f43143d5dd713", 5_661_680),
-        "pbpstats_po": ("633169df3a393d0dd0deb818b782b558cdb24cfbaa205fd40a9f693b3bd9c664", 337_992),
+        "pbpstats_po": (
+            "633169df3a393d0dd0deb818b782b558cdb24cfbaa205fd40a9f693b3bd9c664",
+            337_992,
+        ),
     },
     2001: {
         "nbastats": ("197e9221e36cd84c91c83704af79e8da6120ee9084e2b7fd61b7665555b03666", 7_177_180),

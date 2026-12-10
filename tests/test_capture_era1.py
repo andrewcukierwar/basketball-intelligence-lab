@@ -37,8 +37,18 @@ def test_parse_payload_requires_leaguegamelog_result_set() -> None:
 
 
 def test_era_null_map_by_season() -> None:
-    row = {"REB": 0, "MIN": 0, "OREB": 0, "STL": 0, "TOV": 0, "FG3M": 0, "FG3A": 0,
-           "FG3_PCT": 0.0, "PTS": 30, "AST": 5}
+    row = {
+        "REB": 0,
+        "MIN": 0,
+        "OREB": 0,
+        "STL": 0,
+        "TOV": 0,
+        "FG3M": 0,
+        "FG3A": 0,
+        "FG3_PCT": 0.0,
+        "PTS": 30,
+        "AST": 5,
+    }
     early = cap.canonical_row(dict(row), grain="P", season_start_year=1946)
     assert early["PTS"] == 30 and early["AST"] == 5
     for col in ("REB", "MIN", "OREB", "STL", "TOV", "FG3M", "FG3A", "FG3_PCT"):

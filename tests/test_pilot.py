@@ -241,7 +241,10 @@ def test_jumpball_first_periods_establish_the_period() -> None:
         )
         for event in with_dup
     }
-    possessions_dup = [Possession([events[0], duplicate, *events[1:5]], possessions[0].offense_team_id), *possessions[1:]]
+    possessions_dup = [
+        Possession([events[0], duplicate, *events[1:5]], possessions[0].offense_team_id),
+        *possessions[1:],
+    ]
     normalize_game(game, roster, raw_dup, with_dup, possessions_dup, "synthetic")
     duplicate.seconds_remaining = 700
     with pytest.raises(GameIssue) as rejected_dup:

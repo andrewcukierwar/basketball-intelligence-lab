@@ -252,7 +252,7 @@ JumpBallCheckStarters = _BaseStartOfPeriod._check_both_teams_have_5_starters
 # Permanent (not patch-scoped): normalize_game reads current_players after parse_game's
 # patch block has exited, and the opening jump ball has no previous_event to delegate
 # to. Mid-game jump balls never carry period_starters and delegate exactly as before.
-StatsJumpBall.current_players = property(_jumpball_current_players)  # type: ignore[attr-defined]
+StatsJumpBall.current_players = property(_jumpball_current_players)
 
 
 def parse_game(
@@ -383,8 +383,12 @@ def parse_game(
             JumpBallStartersWalk,
             create=True,
         ),
-        patch.object(StatsJumpBall, "_split_up_starters_by_team", JumpBallSplitStarters, create=True),
-        patch.object(StatsJumpBall, "_check_both_teams_have_5_starters", JumpBallCheckStarters, create=True),
+        patch.object(
+            StatsJumpBall, "_split_up_starters_by_team", JumpBallSplitStarters, create=True
+        ),
+        patch.object(
+            StatsJumpBall, "_check_both_teams_have_5_starters", JumpBallCheckStarters, create=True
+        ),
         patch.object(StatsJumpBall, "get_period_starters", chosen_starters, create=True),
         patch.object(StatsNbaEnhancedPbpLoader, "_set_period_start_items", remember_items),
         patch(

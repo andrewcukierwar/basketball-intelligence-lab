@@ -144,9 +144,13 @@ def guard(argv_env: dict[str, str], confirmed: bool) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, help="New private directory under data/raw/local-captures/")
+    parser.add_argument(
+        "output", type=Path, help="New private directory under data/raw/local-captures/"
+    )
     parser.add_argument("--start-year", type=int, default=1946)
-    parser.add_argument("--end-year", type=int, default=1995, help="Last season_start_year (1995 = 1995-96)")
+    parser.add_argument(
+        "--end-year", type=int, default=1995, help="Last season_start_year (1995 = 1995-96)"
+    )
     parser.add_argument("--pilot-only", action="store_true", help="Only 1946-47, 1973-74, 1993-94")
     parser.add_argument("--interval-seconds", type=float, default=2.0)
     parser.add_argument("--confirm-maintainer-run", action="store_true")
@@ -165,15 +169,23 @@ def main(argv: list[str] | None = None) -> int:
                     time.sleep(args.interval_seconds)
                 payload = json.loads(_fetch(url))
                 rows = nullify_placeholder_plus_minus(
-                    [canonical_row(r, grain=grain, season_start_year=start) for r in parse_payload(payload)]
+                    [
+                        canonical_row(r, grain=grain, season_start_year=start)
+                        for r in parse_payload(payload)
+                    ]
                 )
                 name = f"leaguegamelog_{grain}_{season_label(start)}_{season_type.replace(' ', '_')}.json"
                 raw = json.dumps(payload, sort_keys=True).encode()
                 (args.output / name).write_bytes(raw)
-                manifest.append({
-                    "name": name, "url": url, "sha256": hashlib.sha256(raw).hexdigest(),
-                    "bytes": len(raw), "rows": len(rows),
-                })
+                manifest.append(
+                    {
+                        "name": name,
+                        "url": url,
+                        "sha256": hashlib.sha256(raw).hexdigest(),
+                        "bytes": len(raw),
+                        "rows": len(rows),
+                    }
+                )
                 print(f"{name}: {len(rows)} rows")
     (args.output / "manifest.json").write_text(
         json.dumps({"schema_version": 1, "issue": 492, "requests": manifest}, indent=2) + "\n",

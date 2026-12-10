@@ -29,9 +29,7 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _write_parquet(
-    path: Path, columns: list[tuple[str, str]], rows: list[tuple[Any, ...]]
-) -> None:
+def _write_parquet(path: Path, columns: list[tuple[str, str]], rows: list[tuple[Any, ...]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     schema = ", ".join(f'"{name}" {kind}' for name, kind in columns)
     with duckdb.connect() as con:
@@ -159,8 +157,9 @@ _FIXED_NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 _INDEX_URL = "https://example.test/nba_api_players_data.py"
 
 
-def _capture_fixture() -> tuple[dict[str, bytes], dict[int, dict[str, tuple[str, int, int]]],
-                                 tuple[str, int]]:
+def _capture_fixture() -> tuple[
+    dict[str, bytes], dict[int, dict[str, tuple[str, int, int]]], tuple[str, int]
+]:
     player_bytes = b"player-parquet-bytes"
     team_bytes = b"team-parquet-bytes!"
     index_bytes = b"players = []  # synthetic index bytes"
@@ -375,19 +374,103 @@ def _write_raw_box_fixture(raw_dir: Path) -> None:
     playoffs_date = date(1995, 4, 27)
     player_rows = [
         # Game 1995001 (regular): team 1 home. Mystery is the DNP row.
-        player_row(1995001, 2, regular_date, 101, "George Mikan", 1, "AAA", 2, "BBB",
-                   "home", True, False, 36.0, _GEORGE_STATS),
-        player_row(1995001, 2, regular_date, 102, "John S. Williams", 2, "BBB", 1, "AAA",
-                   "away", True, False, 34.0, _JOHN_STATS),
-        player_row(1995001, 2, regular_date, 103, "Mystery Player", 1, "AAA", 2, "BBB",
-                   "home", False, True, None, _DNP_STATS),
+        player_row(
+            1995001,
+            2,
+            regular_date,
+            101,
+            "George Mikan",
+            1,
+            "AAA",
+            2,
+            "BBB",
+            "home",
+            True,
+            False,
+            36.0,
+            _GEORGE_STATS,
+        ),
+        player_row(
+            1995001,
+            2,
+            regular_date,
+            102,
+            "John S. Williams",
+            2,
+            "BBB",
+            1,
+            "AAA",
+            "away",
+            True,
+            False,
+            34.0,
+            _JOHN_STATS,
+        ),
+        player_row(
+            1995001,
+            2,
+            regular_date,
+            103,
+            "Mystery Player",
+            1,
+            "AAA",
+            2,
+            "BBB",
+            "home",
+            False,
+            True,
+            None,
+            _DNP_STATS,
+        ),
         # Game 1995002 (playoffs): team 2 home, everyone plays.
-        player_row(1995002, 3, playoffs_date, 101, "George Mikan", 1, "AAA", 2, "BBB",
-                   "away", True, False, 36.0, _GEORGE_STATS),
-        player_row(1995002, 3, playoffs_date, 102, "John S. Williams", 2, "BBB", 1, "AAA",
-                   "home", True, False, 34.0, _JOHN_STATS),
-        player_row(1995002, 3, playoffs_date, 103, "Mystery Player", 1, "AAA", 2, "BBB",
-                   "away", False, False, 12.0, _MYSTERY_STATS),
+        player_row(
+            1995002,
+            3,
+            playoffs_date,
+            101,
+            "George Mikan",
+            1,
+            "AAA",
+            2,
+            "BBB",
+            "away",
+            True,
+            False,
+            36.0,
+            _GEORGE_STATS,
+        ),
+        player_row(
+            1995002,
+            3,
+            playoffs_date,
+            102,
+            "John S. Williams",
+            2,
+            "BBB",
+            1,
+            "AAA",
+            "home",
+            True,
+            False,
+            34.0,
+            _JOHN_STATS,
+        ),
+        player_row(
+            1995002,
+            3,
+            playoffs_date,
+            103,
+            "Mystery Player",
+            1,
+            "AAA",
+            2,
+            "BBB",
+            "away",
+            False,
+            False,
+            12.0,
+            _MYSTERY_STATS,
+        ),
     ]
     _write_parquet(raw_dir / "player_box_1995.parquet", player_columns, player_rows)
 
@@ -418,15 +501,23 @@ def _write_raw_box_fixture(raw_dir: Path) -> None:
         team_score: int,
     ) -> tuple[Any, ...]:
         return (
-            game_id, 1995, season_type, game_date, team_id, team_abbr,
-            opp_id, opp_abbr, home_away, *stats, team_score,
+            game_id,
+            1995,
+            season_type,
+            game_date,
+            team_id,
+            team_abbr,
+            opp_id,
+            opp_abbr,
+            home_away,
+            *stats,
+            team_score,
         )
 
     team_rows = [
         team_row(1995001, 2, regular_date, 1, "AAA", 2, "BBB", "home", _GEORGE_STATS, 25),
         team_row(1995001, 2, regular_date, 2, "BBB", 1, "AAA", "away", _JOHN_STATS, 19),
-        team_row(1995002, 3, playoffs_date, 1, "AAA", 2, "BBB", "away",
-                 _TEAM1_GAME2_STATS, 27),
+        team_row(1995002, 3, playoffs_date, 1, "AAA", 2, "BBB", "away", _TEAM1_GAME2_STATS, 27),
         team_row(1995002, 3, playoffs_date, 2, "BBB", 1, "AAA", "home", _JOHN_STATS, 19),
     ]
     _write_parquet(raw_dir / "team_box_1995.parquet", team_columns, team_rows)
@@ -482,19 +573,109 @@ def test_canonicalize_end_to_end(tmp_path: Path) -> None:
 
     assert rows == [
         # Regular-season game: exact, initial-variant, and DNP/unresolved.
-        (1994, "regular", 1995001, 101, "George Mikan", 600012, "exact_single",
-         False, 36.0, 10, 20, 10, 25, None, "0"),
-        (1994, "regular", 1995001, 102, "John S. Williams", 800001,
-         "name_variant_initial_dropped", False, 34.0, 8, 16, 6, 19, None, "0"),
-        (1994, "regular", 1995001, 103, "Mystery Player", None, "unresolved",
-         True, None, None, None, None, None, None, "0"),
+        (
+            1994,
+            "regular",
+            1995001,
+            101,
+            "George Mikan",
+            600012,
+            "exact_single",
+            False,
+            36.0,
+            10,
+            20,
+            10,
+            25,
+            None,
+            "0",
+        ),
+        (
+            1994,
+            "regular",
+            1995001,
+            102,
+            "John S. Williams",
+            800001,
+            "name_variant_initial_dropped",
+            False,
+            34.0,
+            8,
+            16,
+            6,
+            19,
+            None,
+            "0",
+        ),
+        (
+            1994,
+            "regular",
+            1995001,
+            103,
+            "Mystery Player",
+            None,
+            "unresolved",
+            True,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            "0",
+        ),
         # Playoff game: Mystery plays this time, still unresolved.
-        (1994, "playoffs", 1995002, 101, "George Mikan", 600012, "exact_single",
-         False, 36.0, 10, 20, 10, 25, None, "0"),
-        (1994, "playoffs", 1995002, 102, "John S. Williams", 800001,
-         "name_variant_initial_dropped", False, 34.0, 8, 16, 6, 19, None, "0"),
-        (1994, "playoffs", 1995002, 103, "Mystery Player", None, "unresolved",
-         False, 12.0, 1, 2, 1, 2, None, "0"),
+        (
+            1994,
+            "playoffs",
+            1995002,
+            101,
+            "George Mikan",
+            600012,
+            "exact_single",
+            False,
+            36.0,
+            10,
+            20,
+            10,
+            25,
+            None,
+            "0",
+        ),
+        (
+            1994,
+            "playoffs",
+            1995002,
+            102,
+            "John S. Williams",
+            800001,
+            "name_variant_initial_dropped",
+            False,
+            34.0,
+            8,
+            16,
+            6,
+            19,
+            None,
+            "0",
+        ),
+        (
+            1994,
+            "playoffs",
+            1995002,
+            103,
+            "Mystery Player",
+            None,
+            "unresolved",
+            False,
+            12.0,
+            1,
+            2,
+            1,
+            2,
+            None,
+            "0",
+        ),
     ]
     # Explicit placeholder invariant, beyond the exact row comparison above.
     assert all(row[13] is None and row[14] == "0" for row in rows)

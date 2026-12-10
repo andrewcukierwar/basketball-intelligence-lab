@@ -76,7 +76,8 @@ def classify_bronze(
         {
             **dict(row),
             "bronze_floor": coverage_floor,
-            "meets_bronze_floor": bool(row.get("expected")) and row.get("coverage", 0) >= coverage_floor,
+            "meets_bronze_floor": bool(row.get("expected"))
+            and row.get("coverage", 0) >= coverage_floor,
         }
         for row in m1.coverage
     )
@@ -104,11 +105,15 @@ def classify_bronze(
     if m1.year not in years:
         return done("not_bronze_year", ())
     if m1.invariants_failed is None:
-        return done("bronze_unverified", (f"{label}: hard checks not run (invariants_failed unknown)",))
+        return done(
+            "bronze_unverified", (f"{label}: hard checks not run (invariants_failed unknown)",)
+        )
     failures: list[str] = []
     if m1.invariants_failed > 0:
         failures.append(f"{label}: {m1.invariants_failed} hard correctness checks fail")
-    by_type = {str(r.get("season_type")): r for r in coverage if r.get("season_type") in SEASON_TYPES}
+    by_type = {
+        str(r.get("season_type")): r for r in coverage if r.get("season_type") in SEASON_TYPES
+    }
     for season_type in SEASON_TYPES:
         row = by_type.get(season_type)
         if row is None or not row.get("expected"):

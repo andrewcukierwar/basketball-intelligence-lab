@@ -338,12 +338,14 @@ def _build_game(
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
     first_by_period: dict[str, RawEvent] = {}
     starts_by_period: dict[str, int] = {}
-    for raw_event in events:
-        period_key = raw_event.fields.get("PERIOD", "")
-        first_by_period.setdefault(period_key, raw_event)
-        if raw_event.fields.get("EVENTMSGTYPE") == "12":
+    for source_event in events:
+        period_key = source_event.fields.get("PERIOD", "")
+        first_by_period.setdefault(period_key, source_event)
+        if source_event.fields.get("EVENTMSGTYPE") == "12":
             starts_by_period[period_key] = starts_by_period.get(period_key, 0) + 1
-    jumpball_periods = sorted(p for p, e in first_by_period.items() if e.fields.get("EVENTMSGTYPE") == "10")
+    jumpball_periods = sorted(
+        p for p, e in first_by_period.items() if e.fields.get("EVENTMSGTYPE") == "10"
+    )
     if jumpball_periods:
         # 1996-97 V2 omits the period-start marker in such periods; the jump ball at
         # the full clock establishes the period (parser v8). Disclosed per game.
@@ -360,7 +362,9 @@ def _build_game(
         labels.append("duplicate_period_start")
         warning = GameIssue(
             "duplicate_period_start",
-            "Periods " + ", ".join(duplicate_starts) + " carry duplicate period-start rows; parser v9",
+            "Periods "
+            + ", ".join(duplicate_starts)
+            + " carry duplicate period-start rows; parser v9",
         )
         issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
     final_match = periods[max(periods)] == (game.home_points, game.away_points) if periods else None

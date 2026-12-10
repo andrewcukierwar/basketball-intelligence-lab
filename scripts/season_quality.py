@@ -66,10 +66,13 @@ def main() -> None:
         bronze=args.bronze,
     )
     bronze_status = {
-        row["season"]: row["bronze_status"] for row in summary.get("bronze", {}).get("classification", [])
+        row["season"]: row["bronze_status"]
+        for row in summary.get("bronze", {}).get("classification", [])
     }
     for row in summary["classification"]:
-        line = f"{row['season']}: original {row['original_status']}, revised {row['revised_status']}"
+        line = (
+            f"{row['season']}: original {row['original_status']}, revised {row['revised_status']}"
+        )
         if row["season"] in bronze_status:
             line += f", bronze {bronze_status[row['season']]}"
         print(line)
