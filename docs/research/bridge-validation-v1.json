@@ -1,0 +1,1128 @@
+{
+  "task": "W1 bridge Era1 box-only (BPM v4 lead_off, pure box Lbar=0) vs Era2 PBP (LEBRON RAPM v3 descriptive classic_A), frozen artifacts, no refits",
+  "schema_notes": {
+    "bpm_source_pattern": "data/processed/bpm-rating-v4/<YYYY-YY>.season.parquet",
+    "bpm_columns_used": {
+      "keys": [
+        "season (INTEGER start year)",
+        "player (BIGINT)",
+        "clock",
+        "poss",
+        "mp (diagnostic only)"
+      ],
+      "box_offense": "lead_off_obpm",
+      "box_defense": "lead_off_dbpm",
+      "box_total": "lead_off_bpm"
+    },
+    "bpm_clock_filter": "clock='season' (verified: exactly one such row-set per file; cutoff 9999-12-31)",
+    "rapm_source": "data/processed/lebron-rapm-v3/descriptive.parquet",
+    "rapm_columns_used": {
+      "keys": [
+        "season_start_year",
+        "player_id"
+      ],
+      "rapm_offense": "classic_A_off",
+      "rapm_defense": "classic_A_def",
+      "rapm_total": "classic_A_total"
+    },
+    "join": "inner join on BPM.player = RAPM.player_id AND BPM.season = RAPM.season_start_year",
+    "sign_convention": "both heads: offense/defense/total positive=better; verified total=off+def on both sides (max |dev| in primary below)",
+    "weight_column": "BPM poss (column 'poss' present and non-null in joined rows; minutes column 'mp' NOT used as weight)",
+    "primary_cohort": "joined rows with BPM poss>=1000 and all six box/RAPM side values non-null",
+    "all_players_sensitivity": "joined rows with all six values non-null, no poss floor",
+    "window_start_years_requested": [
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2011,
+      2012
+    ],
+    "window_labels": [
+      "2004-05",
+      "2005-06",
+      "2006-07",
+      "2007-08",
+      "2008-09",
+      "2009-10",
+      "2010-11",
+      "2011-12",
+      "2012-13"
+    ],
+    "intersection_seasons_used": [
+      "2004-05",
+      "2005-06",
+      "2006-07",
+      "2007-08",
+      "2008-09",
+      "2009-10",
+      "2010-11",
+      "2012-13"
+    ],
+    "seasons_in_window_missing_a_side": [
+      "2011-12"
+    ],
+    "bpm_seasons_available_all_files_start_years": [
+      2003,
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2011,
+      2012,
+      2013,
+      2014,
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025
+    ],
+    "rapm_descriptive_seasons_available_start_years": [
+      2004,
+      2005,
+      2006,
+      2007,
+      2008,
+      2009,
+      2010,
+      2012,
+      2014,
+      2015,
+      2016,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023,
+      2024,
+      2025
+    ],
+    "max_abs_additivity_deviation_primary_box_off_plus_def_minus_total": 0.0,
+    "max_abs_additivity_deviation_primary_rapm_off_plus_def_minus_total": 0.0,
+    "poss_min_in_all_joined_nonnull": 1.0,
+    "poss_null_in_all_joined": 0,
+    "rapm_rows_in_window_total": 3640,
+    "rapm_nonnull_A_total_in_window": 3640
+  },
+  "metric_definitions": {
+    "pooled": "all primary player-season rows across intersection seasons concatenated; weighted moments over pooled sample (no within-season demeaning)",
+    "per_season": "same formulas within one season",
+    "weighted_mean_diff": "sum(w*(box-rapm))/sum(w), w=BPM poss",
+    "weighted_sd_ratio": "population weighted SD (divide by sum w): sqrt(Ew[x^2]-Ew[x]^2) box divided by same for RAPM",
+    "weighted_pearson_r": "weighted population covariance / (weighted SD_box * weighted SD_rapm)",
+    "spearman_rho": "UNWEIGHTED, tie-aware average ranks (scipy rankdata), Pearson on ranks, on player-season rows",
+    "rmse_primary_reported": "UNWEIGHTED sqrt(mean((box-rapm)^2)) and sqrt(mean(rapm^2)) for the zero baseline; possession-weighted RMSEs also stored as *_weighted fields",
+    "bootstrap": "player-cluster, pooled primary only, 2000 draws, seed 2023, numpy default_rng(2023), clusters=resampled unique players in primary cohort, percentile 95% CI"
+  },
+  "thresholds_stated": {
+    "abs_weighted_mean_diff_max": 0.25,
+    "sd_ratio_range": [
+      0.85,
+      1.18
+    ],
+    "weighted_pearson_min": {
+      "offense": 0.75,
+      "defense": 0.5,
+      "total": 0.8
+    }
+  },
+  "coverage_per_season_window": [
+    {
+      "season_start_year": 2004,
+      "season_label": "2004-05",
+      "bpm_present": true,
+      "rapm_present": true,
+      "n_bpm_rows": 464,
+      "n_rapm_rows": 464,
+      "n_joined_all": 464,
+      "n_bpm_only": 0,
+      "n_rapm_only": 0,
+      "n_bpm_duplicate_players": 0,
+      "n_primary_poss_ge_1000": 331
+    },
+    {
+      "season_start_year": 2005,
+      "season_label": "2005-06",
+      "bpm_present": true,
+      "rapm_present": true,
+      "n_bpm_rows": 458,
+      "n_rapm_rows": 458,
+      "n_joined_all": 458,
+      "n_bpm_only": 0,
+      "n_rapm_only": 0,
+      "n_bpm_duplicate_players": 0,
+      "n_primary_poss_ge_1000": 321
+    },
+    {
+      "season_start_year": 2006,
+      "season_label": "2006-07",
+      "bpm_present": true,
+      "rapm_present": true,
+      "n_bpm_rows": 458,
+      "n_rapm_rows": 458,
+      "n_joined_all": 458,
+      "n_bpm_only": 0,
+      "n_rapm_only": 0,
+      "n_bpm_duplicate_players": 0,
+      "n_primary_poss_ge_1000": 329
+    },
+    {
+      "season_start_year": 2007,
+      "season_label": "2007-08",
+      "bpm_present": true,
+      "rapm_present": true,
+      "n_bpm_rows": 451,
+      "n_rapm_rows": 451,
+      "n_joined_all": 451,
+      "n_bpm_only": 0,
+      "n_rapm_only": 0,
+      "n_bpm_duplicate_players": 0,
+      "n_primary_poss_ge_1000": 324
+    },
+    {
+      "season_start_year": 2008,
+      "season_label": "2008-09",
+      "bpm_present": true,
+      "rapm_present": true,
+      "n_bpm_rows": 445,
+      "n_rapm_rows": 445,
+      "n_joined_all": 445,
+      "n_bpm_only": 0,
+      "n_rapm_only": 0,
+      "n_bpm_duplicate_players": 0,
+      "n_primary_poss_ge_1000": 329
+    },
+    {
+      "season_start_year": 2009,
+      "season_label": "2009-10",
+      "bpm_present": true,
+      "rapm_present": true,
+      "n_bpm_rows": 442,
+      "n_rapm_rows": 441,
+      "n_joined_all": 441,
+      "n_bpm_only": 1,
+      "n_rapm_only": 0,
+      "n_bpm_duplicate_players": 0,
+      "n_primary_poss_ge_1000": 329
+    },
+    {
+      "season_start_year": 2010,
+      "season_label": "2010-11",
+      "bpm_present": true,
+      "rapm_present": true,
+      "n_bpm_rows": 452,
+      "n_rapm_rows": 452,
+      "n_joined_all": 452,
+      "n_bpm_only": 0,
+      "n_rapm_only": 0,
+      "n_bpm_duplicate_players": 0,
+      "n_primary_poss_ge_1000": 339
+    },
+    {
+      "season_start_year": 2011,
+      "season_label": "2011-12",
+      "bpm_present": true,
+      "rapm_present": false,
+      "n_bpm_rows": null,
+      "n_rapm_rows": null,
+      "n_joined_all": 0,
+      "n_bpm_only": null,
+      "n_rapm_only": null,
+      "n_primary_poss_ge_1000": 0
+    },
+    {
+      "season_start_year": 2012,
+      "season_label": "2012-13",
+      "bpm_present": true,
+      "rapm_present": true,
+      "n_bpm_rows": 469,
+      "n_rapm_rows": 471,
+      "n_joined_all": 469,
+      "n_bpm_only": 0,
+      "n_rapm_only": 2,
+      "n_bpm_duplicate_players": 0,
+      "n_primary_poss_ge_1000": 341
+    }
+  ],
+  "cohorts": {
+    "primary_poss_ge_1000": {
+      "n_player_seasons": 2643,
+      "n_unique_players": 709,
+      "by_season": {
+        "2004-05": 331,
+        "2005-06": 321,
+        "2006-07": 329,
+        "2007-08": 324,
+        "2008-09": 329,
+        "2009-10": 329,
+        "2010-11": 339,
+        "2012-13": 341
+      }
+    },
+    "all_players_sensitivity": {
+      "n_player_seasons": 3638,
+      "n_unique_players": 1024,
+      "by_season": {
+        "2004-05": 464,
+        "2005-06": 458,
+        "2006-07": 458,
+        "2007-08": 451,
+        "2008-09": 445,
+        "2009-10": 441,
+        "2010-11": 452,
+        "2012-13": 469
+      }
+    },
+    "excluded_from_primary_due_to_poss_lt_1000": 995
+  },
+  "pooled_primary": {
+    "n_player_seasons": 2643,
+    "n_unique_players": 709,
+    "sides": {
+      "offense": {
+        "n_player_seasons": 2643,
+        "sum_poss_weight": 8894629.0,
+        "weighted_mean_diff_box_minus_rapm": 0.114076,
+        "weighted_mean_box": 0.162166,
+        "weighted_mean_rapm": 0.048091,
+        "weighted_sd_box": 2.421641,
+        "weighted_sd_rapm": 2.446306,
+        "weighted_sd_ratio_box_over_rapm": 0.989917,
+        "weighted_pearson_r": 0.888762,
+        "spearman_rho_unweighted": 0.860003,
+        "rmse_box_vs_rapm_unweighted": 1.166639,
+        "rmse_zero_vs_rapm_unweighted": 2.436946,
+        "rmse_box_vs_rapm_weighted": 1.153943,
+        "rmse_zero_vs_rapm_weighted": 2.446779,
+        "mean_diff_unweighted_suppl": 0.054676,
+        "sd_ratio_unweighted_suppl": 1.012215,
+        "pearson_r_unweighted_suppl": 0.880799,
+        "bootstrap_player_cluster": {
+          "method": "player-cluster bootstrap: resample unique players with replacement (size=n_unique_players), include all their primary player-season rows; percentile 95% CI (2.5/97.5)",
+          "n_draws": 2000,
+          "seed": 2023,
+          "weighted_mean_diff_ci95": [
+            0.036493,
+            0.188998
+          ],
+          "weighted_mean_diff_boot_se": 0.039869,
+          "weighted_sd_ratio_ci95": [
+            0.959226,
+            1.020618
+          ],
+          "weighted_sd_ratio_boot_se": 0.015727
+        }
+      },
+      "defense": {
+        "n_player_seasons": 2643,
+        "sum_poss_weight": 8894629.0,
+        "weighted_mean_diff_box_minus_rapm": 0.038874,
+        "weighted_mean_box": 0.011215,
+        "weighted_mean_rapm": -0.027659,
+        "weighted_sd_box": 1.042235,
+        "weighted_sd_rapm": 1.895016,
+        "weighted_sd_ratio_box_over_rapm": 0.549987,
+        "weighted_pearson_r": 0.703488,
+        "spearman_rho_unweighted": 0.652328,
+        "rmse_box_vs_rapm_unweighted": 1.409171,
+        "rmse_zero_vs_rapm_unweighted": 1.884499,
+        "rmse_box_vs_rapm_weighted": 1.378405,
+        "rmse_zero_vs_rapm_weighted": 1.895217,
+        "mean_diff_unweighted_suppl": 0.054836,
+        "sd_ratio_unweighted_suppl": 0.546681,
+        "pearson_r_unweighted_suppl": 0.676745,
+        "bootstrap_player_cluster": {
+          "method": "player-cluster bootstrap: resample unique players with replacement (size=n_unique_players), include all their primary player-season rows; percentile 95% CI (2.5/97.5)",
+          "n_draws": 2000,
+          "seed": 2023,
+          "weighted_mean_diff_ci95": [
+            -0.069489,
+            0.148522
+          ],
+          "weighted_mean_diff_boot_se": 0.056205,
+          "weighted_sd_ratio_ci95": [
+            0.523105,
+            0.579324
+          ],
+          "weighted_sd_ratio_boot_se": 0.014668
+        }
+      },
+      "total": {
+        "n_player_seasons": 2643,
+        "sum_poss_weight": 8894629.0,
+        "weighted_mean_diff_box_minus_rapm": 0.15295,
+        "weighted_mean_box": 0.173382,
+        "weighted_mean_rapm": 0.020432,
+        "weighted_sd_box": 2.69053,
+        "weighted_sd_rapm": 2.836736,
+        "weighted_sd_ratio_box_over_rapm": 0.94846,
+        "weighted_pearson_r": 0.843314,
+        "spearman_rho_unweighted": 0.796752,
+        "rmse_box_vs_rapm_unweighted": 1.577165,
+        "rmse_zero_vs_rapm_unweighted": 2.813022,
+        "rmse_box_vs_rapm_weighted": 1.560935,
+        "rmse_zero_vs_rapm_weighted": 2.836809,
+        "mean_diff_unweighted_suppl": 0.109512,
+        "sd_ratio_unweighted_suppl": 0.96065,
+        "pearson_r_unweighted_suppl": 0.829571,
+        "bootstrap_player_cluster": {
+          "method": "player-cluster bootstrap: resample unique players with replacement (size=n_unique_players), include all their primary player-season rows; percentile 95% CI (2.5/97.5)",
+          "n_draws": 2000,
+          "seed": 2023,
+          "weighted_mean_diff_ci95": [
+            0.046946,
+            0.253052
+          ],
+          "weighted_mean_diff_boot_se": 0.053362,
+          "weighted_sd_ratio_ci95": [
+            0.912088,
+            0.984361
+          ],
+          "weighted_sd_ratio_boot_se": 0.018376
+        }
+      }
+    }
+  },
+  "pooled_all_players_sensitivity": {
+    "n_player_seasons": 3638,
+    "n_unique_players": 1024,
+    "sides": {
+      "offense": {
+        "n_player_seasons": 3638,
+        "sum_poss_weight": 9298123.0,
+        "weighted_mean_diff_box_minus_rapm": 0.056992,
+        "weighted_mean_box": -0.000188,
+        "weighted_mean_rapm": -0.05718,
+        "weighted_sd_box": 2.540042,
+        "weighted_sd_rapm": 2.469673,
+        "weighted_sd_ratio_box_over_rapm": 1.028493,
+        "weighted_pearson_r": 0.881222,
+        "spearman_rho_unweighted": 0.788421,
+        "rmse_box_vs_rapm_unweighted": 2.551132,
+        "rmse_zero_vs_rapm_unweighted": 2.526892,
+        "rmse_box_vs_rapm_weighted": 1.224092,
+        "rmse_zero_vs_rapm_weighted": 2.470334,
+        "mean_diff_unweighted_suppl": -0.516234,
+        "sd_ratio_unweighted_suppl": 1.476069,
+        "pearson_r_unweighted_suppl": 0.68561
+      },
+      "defense": {
+        "n_player_seasons": 3638,
+        "sum_poss_weight": 9298123.0,
+        "weighted_mean_diff_box_minus_rapm": 0.044854,
+        "weighted_mean_box": 0.000157,
+        "weighted_mean_rapm": -0.044697,
+        "weighted_sd_box": 1.052163,
+        "weighted_sd_rapm": 1.883415,
+        "weighted_sd_ratio_box_over_rapm": 0.558646,
+        "weighted_pearson_r": 0.689647,
+        "spearman_rho_unweighted": 0.570028,
+        "rmse_box_vs_rapm_unweighted": 1.634705,
+        "rmse_zero_vs_rapm_unweighted": 1.81286,
+        "rmse_box_vs_rapm_weighted": 1.386729,
+        "rmse_zero_vs_rapm_weighted": 1.883945,
+        "mean_diff_unweighted_suppl": 0.071208,
+        "sd_ratio_unweighted_suppl": 0.765898,
+        "pearson_r_unweighted_suppl": 0.499328
+      },
+      "total": {
+        "n_player_seasons": 3638,
+        "sum_poss_weight": 9298123.0,
+        "weighted_mean_diff_box_minus_rapm": 0.101846,
+        "weighted_mean_box": -3.1e-05,
+        "weighted_mean_rapm": -0.101877,
+        "weighted_sd_box": 2.817929,
+        "weighted_sd_rapm": 2.857181,
+        "weighted_sd_ratio_box_over_rapm": 0.986262,
+        "weighted_pearson_r": 0.837482,
+        "spearman_rho_unweighted": 0.770673,
+        "rmse_box_vs_rapm_unweighted": 3.141686,
+        "rmse_zero_vs_rapm_unweighted": 2.921979,
+        "rmse_box_vs_rapm_weighted": 1.621383,
+        "rmse_zero_vs_rapm_weighted": 2.858997,
+        "mean_diff_unweighted_suppl": -0.445026,
+        "sd_ratio_unweighted_suppl": 1.520047,
+        "pearson_r_unweighted_suppl": 0.642004
+      }
+    }
+  },
+  "per_season_primary": {
+    "2004-05": {
+      "n_player_seasons": 331,
+      "n_unique_players": 331,
+      "sides": {
+        "offense": {
+          "n_player_seasons": 331,
+          "sum_poss_weight": 1103521.0,
+          "weighted_mean_diff_box_minus_rapm": 0.139329,
+          "weighted_mean_box": 0.169166,
+          "weighted_mean_rapm": 0.029837,
+          "weighted_sd_box": 2.485462,
+          "weighted_sd_rapm": 2.522053,
+          "weighted_sd_ratio_box_over_rapm": 0.985492,
+          "weighted_pearson_r": 0.888437,
+          "spearman_rho_unweighted": 0.879402,
+          "rmse_box_vs_rapm_unweighted": 1.191919,
+          "rmse_zero_vs_rapm_unweighted": 2.519067,
+          "rmse_box_vs_rapm_weighted": 1.191388,
+          "rmse_zero_vs_rapm_weighted": 2.52223,
+          "mean_diff_unweighted_suppl": 0.104684,
+          "sd_ratio_unweighted_suppl": 1.007063,
+          "pearson_r_unweighted_suppl": 0.882107
+        },
+        "defense": {
+          "n_player_seasons": 331,
+          "sum_poss_weight": 1103521.0,
+          "weighted_mean_diff_box_minus_rapm": 0.02757,
+          "weighted_mean_box": 0.005498,
+          "weighted_mean_rapm": -0.022072,
+          "weighted_sd_box": 1.057819,
+          "weighted_sd_rapm": 1.949527,
+          "weighted_sd_ratio_box_over_rapm": 0.542603,
+          "weighted_pearson_r": 0.679904,
+          "spearman_rho_unweighted": 0.62666,
+          "rmse_box_vs_rapm_unweighted": 1.471629,
+          "rmse_zero_vs_rapm_unweighted": 1.905878,
+          "rmse_box_vs_rapm_weighted": 1.454694,
+          "rmse_zero_vs_rapm_weighted": 1.949652,
+          "mean_diff_unweighted_suppl": 0.026057,
+          "sd_ratio_unweighted_suppl": 0.5565,
+          "pearson_r_unweighted_suppl": 0.641169
+        },
+        "total": {
+          "n_player_seasons": 331,
+          "sum_poss_weight": 1103521.0,
+          "weighted_mean_diff_box_minus_rapm": 0.166899,
+          "weighted_mean_box": 0.174665,
+          "weighted_mean_rapm": 0.007766,
+          "weighted_sd_box": 2.772942,
+          "weighted_sd_rapm": 2.873193,
+          "weighted_sd_ratio_box_over_rapm": 0.965108,
+          "weighted_pearson_r": 0.832565,
+          "spearman_rho_unweighted": 0.788205,
+          "rmse_box_vs_rapm_unweighted": 1.666855,
+          "rmse_zero_vs_rapm_unweighted": 2.883829,
+          "rmse_box_vs_rapm_weighted": 1.644955,
+          "rmse_zero_vs_rapm_weighted": 2.873204,
+          "mean_diff_unweighted_suppl": 0.130741,
+          "sd_ratio_unweighted_suppl": 0.967298,
+          "pearson_r_unweighted_suppl": 0.819576
+        }
+      }
+    },
+    "2005-06": {
+      "n_player_seasons": 321,
+      "n_unique_players": 321,
+      "sides": {
+        "offense": {
+          "n_player_seasons": 321,
+          "sum_poss_weight": 1092961.0,
+          "weighted_mean_diff_box_minus_rapm": 0.145685,
+          "weighted_mean_box": 0.200963,
+          "weighted_mean_rapm": 0.055278,
+          "weighted_sd_box": 2.725634,
+          "weighted_sd_rapm": 2.810804,
+          "weighted_sd_ratio_box_over_rapm": 0.969699,
+          "weighted_pearson_r": 0.915866,
+          "spearman_rho_unweighted": 0.89004,
+          "rmse_box_vs_rapm_unweighted": 1.158468,
+          "rmse_zero_vs_rapm_unweighted": 2.75253,
+          "rmse_box_vs_rapm_weighted": 1.147877,
+          "rmse_zero_vs_rapm_weighted": 2.811347,
+          "mean_diff_unweighted_suppl": 0.115879,
+          "sd_ratio_unweighted_suppl": 0.988473,
+          "pearson_r_unweighted_suppl": 0.905275
+        },
+        "defense": {
+          "n_player_seasons": 321,
+          "sum_poss_weight": 1092961.0,
+          "weighted_mean_diff_box_minus_rapm": 0.022954,
+          "weighted_mean_box": 0.013626,
+          "weighted_mean_rapm": -0.009327,
+          "weighted_sd_box": 1.073776,
+          "weighted_sd_rapm": 1.916364,
+          "weighted_sd_ratio_box_over_rapm": 0.56032,
+          "weighted_pearson_r": 0.738141,
+          "spearman_rho_unweighted": 0.675203,
+          "rmse_box_vs_rapm_unweighted": 1.377176,
+          "rmse_zero_vs_rapm_unweighted": 1.899475,
+          "rmse_box_vs_rapm_weighted": 1.337222,
+          "rmse_zero_vs_rapm_weighted": 1.916387,
+          "mean_diff_unweighted_suppl": -0.005806,
+          "sd_ratio_unweighted_suppl": 0.548488,
+          "pearson_r_unweighted_suppl": 0.706648
+        },
+        "total": {
+          "n_player_seasons": 321,
+          "sum_poss_weight": 1092961.0,
+          "weighted_mean_diff_box_minus_rapm": 0.168638,
+          "weighted_mean_box": 0.214589,
+          "weighted_mean_rapm": 0.045951,
+          "weighted_sd_box": 2.966723,
+          "weighted_sd_rapm": 3.097343,
+          "weighted_sd_ratio_box_over_rapm": 0.957828,
+          "weighted_pearson_r": 0.873025,
+          "spearman_rho_unweighted": 0.815368,
+          "rmse_box_vs_rapm_unweighted": 1.572636,
+          "rmse_zero_vs_rapm_unweighted": 3.042067,
+          "rmse_box_vs_rapm_weighted": 1.542414,
+          "rmse_zero_vs_rapm_weighted": 3.097684,
+          "mean_diff_unweighted_suppl": 0.110072,
+          "sd_ratio_unweighted_suppl": 0.962395,
+          "pearson_r_unweighted_suppl": 0.854771
+        }
+      }
+    },
+    "2006-07": {
+      "n_player_seasons": 329,
+      "n_unique_players": 329,
+      "sides": {
+        "offense": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1116140.0,
+          "weighted_mean_diff_box_minus_rapm": 0.117553,
+          "weighted_mean_box": 0.161686,
+          "weighted_mean_rapm": 0.044134,
+          "weighted_sd_box": 2.488712,
+          "weighted_sd_rapm": 2.442986,
+          "weighted_sd_ratio_box_over_rapm": 1.018717,
+          "weighted_pearson_r": 0.893051,
+          "spearman_rho_unweighted": 0.860207,
+          "rmse_box_vs_rapm_unweighted": 1.140765,
+          "rmse_zero_vs_rapm_unweighted": 2.390769,
+          "rmse_box_vs_rapm_weighted": 1.147337,
+          "rmse_zero_vs_rapm_weighted": 2.443385,
+          "mean_diff_unweighted_suppl": 0.053736,
+          "sd_ratio_unweighted_suppl": 1.04732,
+          "pearson_r_unweighted_suppl": 0.887531
+        },
+        "defense": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1116140.0,
+          "weighted_mean_diff_box_minus_rapm": 0.046731,
+          "weighted_mean_box": 0.012002,
+          "weighted_mean_rapm": -0.034729,
+          "weighted_sd_box": 1.04937,
+          "weighted_sd_rapm": 1.930227,
+          "weighted_sd_ratio_box_over_rapm": 0.543651,
+          "weighted_pearson_r": 0.716173,
+          "spearman_rho_unweighted": 0.625491,
+          "rmse_box_vs_rapm_unweighted": 1.449022,
+          "rmse_zero_vs_rapm_unweighted": 1.917834,
+          "rmse_box_vs_rapm_weighted": 1.388484,
+          "rmse_zero_vs_rapm_weighted": 1.930539,
+          "mean_diff_unweighted_suppl": 0.05469,
+          "sd_ratio_unweighted_suppl": 0.534344,
+          "pearson_r_unweighted_suppl": 0.669156
+        },
+        "total": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1116140.0,
+          "weighted_mean_diff_box_minus_rapm": 0.164283,
+          "weighted_mean_box": 0.173688,
+          "weighted_mean_rapm": 0.009405,
+          "weighted_sd_box": 2.714087,
+          "weighted_sd_rapm": 2.840854,
+          "weighted_sd_ratio_box_over_rapm": 0.955377,
+          "weighted_pearson_r": 0.810703,
+          "spearman_rho_unweighted": 0.750527,
+          "rmse_box_vs_rapm_unweighted": 1.731631,
+          "rmse_zero_vs_rapm_unweighted": 2.758859,
+          "rmse_box_vs_rapm_weighted": 1.721088,
+          "rmse_zero_vs_rapm_weighted": 2.84087,
+          "mean_diff_unweighted_suppl": 0.108426,
+          "sd_ratio_unweighted_suppl": 0.966807,
+          "pearson_r_unweighted_suppl": 0.789097
+        }
+      }
+    },
+    "2007-08": {
+      "n_player_seasons": 324,
+      "n_unique_players": 324,
+      "sides": {
+        "offense": {
+          "n_player_seasons": 324,
+          "sum_poss_weight": 1118230.0,
+          "weighted_mean_diff_box_minus_rapm": 0.118781,
+          "weighted_mean_box": 0.155953,
+          "weighted_mean_rapm": 0.037172,
+          "weighted_sd_box": 2.461973,
+          "weighted_sd_rapm": 2.529598,
+          "weighted_sd_ratio_box_over_rapm": 0.973266,
+          "weighted_pearson_r": 0.902194,
+          "spearman_rho_unweighted": 0.878623,
+          "rmse_box_vs_rapm_unweighted": 1.132685,
+          "rmse_zero_vs_rapm_unweighted": 2.538853,
+          "rmse_box_vs_rapm_weighted": 1.112169,
+          "rmse_zero_vs_rapm_weighted": 2.529871,
+          "mean_diff_unweighted_suppl": 0.029946,
+          "sd_ratio_unweighted_suppl": 1.009793,
+          "pearson_r_unweighted_suppl": 0.895348
+        },
+        "defense": {
+          "n_player_seasons": 324,
+          "sum_poss_weight": 1118230.0,
+          "weighted_mean_diff_box_minus_rapm": 0.051012,
+          "weighted_mean_box": 0.017922,
+          "weighted_mean_rapm": -0.03309,
+          "weighted_sd_box": 1.038056,
+          "weighted_sd_rapm": 1.894048,
+          "weighted_sd_ratio_box_over_rapm": 0.548062,
+          "weighted_pearson_r": 0.706314,
+          "spearman_rho_unweighted": 0.658184,
+          "rmse_box_vs_rapm_unweighted": 1.404014,
+          "rmse_zero_vs_rapm_unweighted": 1.896605,
+          "rmse_box_vs_rapm_weighted": 1.374836,
+          "rmse_zero_vs_rapm_weighted": 1.894337,
+          "mean_diff_unweighted_suppl": 0.083277,
+          "sd_ratio_unweighted_suppl": 0.540687,
+          "pearson_r_unweighted_suppl": 0.689164
+        },
+        "total": {
+          "n_player_seasons": 324,
+          "sum_poss_weight": 1118230.0,
+          "weighted_mean_diff_box_minus_rapm": 0.169793,
+          "weighted_mean_box": 0.173875,
+          "weighted_mean_rapm": 0.004083,
+          "weighted_sd_box": 2.770591,
+          "weighted_sd_rapm": 2.880672,
+          "weighted_sd_ratio_box_over_rapm": 0.961787,
+          "weighted_pearson_r": 0.85801,
+          "spearman_rho_unweighted": 0.818194,
+          "rmse_box_vs_rapm_unweighted": 1.563971,
+          "rmse_zero_vs_rapm_unweighted": 2.901685,
+          "rmse_box_vs_rapm_weighted": 1.519026,
+          "rmse_zero_vs_rapm_weighted": 2.880675,
+          "mean_diff_unweighted_suppl": 0.113223,
+          "sd_ratio_unweighted_suppl": 0.982792,
+          "pearson_r_unweighted_suppl": 0.844038
+        }
+      }
+    },
+    "2008-09": {
+      "n_player_seasons": 329,
+      "n_unique_players": 329,
+      "sides": {
+        "offense": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1117551.0,
+          "weighted_mean_diff_box_minus_rapm": 0.099922,
+          "weighted_mean_box": 0.14443,
+          "weighted_mean_rapm": 0.044508,
+          "weighted_sd_box": 2.391372,
+          "weighted_sd_rapm": 2.384127,
+          "weighted_sd_ratio_box_over_rapm": 1.003039,
+          "weighted_pearson_r": 0.888624,
+          "spearman_rho_unweighted": 0.840026,
+          "rmse_box_vs_rapm_unweighted": 1.156791,
+          "rmse_zero_vs_rapm_unweighted": 2.431728,
+          "rmse_box_vs_rapm_weighted": 1.13138,
+          "rmse_zero_vs_rapm_weighted": 2.384542,
+          "mean_diff_unweighted_suppl": 0.052523,
+          "sd_ratio_unweighted_suppl": 1.01429,
+          "pearson_r_unweighted_suppl": 0.881287
+        },
+        "defense": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1117551.0,
+          "weighted_mean_diff_box_minus_rapm": 0.039093,
+          "weighted_mean_box": 0.011334,
+          "weighted_mean_rapm": -0.027759,
+          "weighted_sd_box": 1.048498,
+          "weighted_sd_rapm": 1.826284,
+          "weighted_sd_ratio_box_over_rapm": 0.574116,
+          "weighted_pearson_r": 0.687799,
+          "spearman_rho_unweighted": 0.639273,
+          "rmse_box_vs_rapm_unweighted": 1.39532,
+          "rmse_zero_vs_rapm_unweighted": 1.83492,
+          "rmse_box_vs_rapm_weighted": 1.34243,
+          "rmse_zero_vs_rapm_weighted": 1.826495,
+          "mean_diff_unweighted_suppl": 0.033579,
+          "sd_ratio_unweighted_suppl": 0.558439,
+          "pearson_r_unweighted_suppl": 0.656963
+        },
+        "total": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1117551.0,
+          "weighted_mean_diff_box_minus_rapm": 0.139015,
+          "weighted_mean_box": 0.155764,
+          "weighted_mean_rapm": 0.016749,
+          "weighted_sd_box": 2.728434,
+          "weighted_sd_rapm": 2.818676,
+          "weighted_sd_ratio_box_over_rapm": 0.967984,
+          "weighted_pearson_r": 0.866479,
+          "spearman_rho_unweighted": 0.824478,
+          "rmse_box_vs_rapm_unweighted": 1.430364,
+          "rmse_zero_vs_rapm_unweighted": 2.814844,
+          "rmse_box_vs_rapm_weighted": 1.442629,
+          "rmse_zero_vs_rapm_weighted": 2.818726,
+          "mean_diff_unweighted_suppl": 0.086102,
+          "sd_ratio_unweighted_suppl": 0.974662,
+          "pearson_r_unweighted_suppl": 0.861051
+        }
+      }
+    },
+    "2009-10": {
+      "n_player_seasons": 329,
+      "n_unique_players": 329,
+      "sides": {
+        "offense": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1123066.0,
+          "weighted_mean_diff_box_minus_rapm": 0.085769,
+          "weighted_mean_box": 0.145325,
+          "weighted_mean_rapm": 0.059556,
+          "weighted_sd_box": 2.2262,
+          "weighted_sd_rapm": 2.219698,
+          "weighted_sd_ratio_box_over_rapm": 1.002929,
+          "weighted_pearson_r": 0.88172,
+          "spearman_rho_unweighted": 0.848368,
+          "rmse_box_vs_rapm_unweighted": 1.112259,
+          "rmse_zero_vs_rapm_unweighted": 2.223788,
+          "rmse_box_vs_rapm_weighted": 1.084601,
+          "rmse_zero_vs_rapm_weighted": 2.220497,
+          "mean_diff_unweighted_suppl": 0.00537,
+          "sd_ratio_unweighted_suppl": 1.018183,
+          "pearson_r_unweighted_suppl": 0.872502
+        },
+        "defense": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1123066.0,
+          "weighted_mean_diff_box_minus_rapm": 0.033791,
+          "weighted_mean_box": 0.006865,
+          "weighted_mean_rapm": -0.026926,
+          "weighted_sd_box": 0.992841,
+          "weighted_sd_rapm": 1.877928,
+          "weighted_sd_ratio_box_over_rapm": 0.52869,
+          "weighted_pearson_r": 0.707429,
+          "spearman_rho_unweighted": 0.673577,
+          "rmse_box_vs_rapm_unweighted": 1.373555,
+          "rmse_zero_vs_rapm_unweighted": 1.867152,
+          "rmse_box_vs_rapm_weighted": 1.369492,
+          "rmse_zero_vs_rapm_weighted": 1.878121,
+          "mean_diff_unweighted_suppl": 0.084665,
+          "sd_ratio_unweighted_suppl": 0.526083,
+          "pearson_r_unweighted_suppl": 0.698849
+        },
+        "total": {
+          "n_player_seasons": 329,
+          "sum_poss_weight": 1123066.0,
+          "weighted_mean_diff_box_minus_rapm": 0.11956,
+          "weighted_mean_box": 0.15219,
+          "weighted_mean_rapm": 0.03263,
+          "weighted_sd_box": 2.497201,
+          "weighted_sd_rapm": 2.702713,
+          "weighted_sd_ratio_box_over_rapm": 0.923961,
+          "weighted_pearson_r": 0.836394,
+          "spearman_rho_unweighted": 0.77596,
+          "rmse_box_vs_rapm_unweighted": 1.512666,
+          "rmse_zero_vs_rapm_unweighted": 2.66901,
+          "rmse_box_vs_rapm_weighted": 1.504976,
+          "rmse_zero_vs_rapm_weighted": 2.70291,
+          "mean_diff_unweighted_suppl": 0.090036,
+          "sd_ratio_unweighted_suppl": 0.944429,
+          "pearson_r_unweighted_suppl": 0.824533
+        }
+      }
+    },
+    "2010-11": {
+      "n_player_seasons": 339,
+      "n_unique_players": 339,
+      "sides": {
+        "offense": {
+          "n_player_seasons": 339,
+          "sum_poss_weight": 1115914.0,
+          "weighted_mean_diff_box_minus_rapm": 0.097536,
+          "weighted_mean_box": 0.161121,
+          "weighted_mean_rapm": 0.063584,
+          "weighted_sd_box": 2.247393,
+          "weighted_sd_rapm": 2.348239,
+          "weighted_sd_ratio_box_over_rapm": 0.957055,
+          "weighted_pearson_r": 0.874915,
+          "spearman_rho_unweighted": 0.8602,
+          "rmse_box_vs_rapm_unweighted": 1.157404,
+          "rmse_zero_vs_rapm_unweighted": 2.38389,
+          "rmse_box_vs_rapm_weighted": 1.157557,
+          "rmse_zero_vs_rapm_weighted": 2.3491,
+          "mean_diff_unweighted_suppl": 0.076075,
+          "sd_ratio_unweighted_suppl": 0.976309,
+          "pearson_r_unweighted_suppl": 0.872627
+        },
+        "defense": {
+          "n_player_seasons": 339,
+          "sum_poss_weight": 1115914.0,
+          "weighted_mean_diff_box_minus_rapm": 0.045198,
+          "weighted_mean_box": 0.005842,
+          "weighted_mean_rapm": -0.039356,
+          "weighted_sd_box": 1.022427,
+          "weighted_sd_rapm": 1.851728,
+          "weighted_sd_ratio_box_over_rapm": 0.552148,
+          "weighted_pearson_r": 0.706218,
+          "spearman_rho_unweighted": 0.659614,
+          "rmse_box_vs_rapm_unweighted": 1.404066,
+          "rmse_zero_vs_rapm_unweighted": 1.865677,
+          "rmse_box_vs_rapm_weighted": 1.342457,
+          "rmse_zero_vs_rapm_weighted": 1.852146,
+          "mean_diff_unweighted_suppl": 0.06814,
+          "sd_ratio_unweighted_suppl": 0.550483,
+          "pearson_r_unweighted_suppl": 0.669246
+        },
+        "total": {
+          "n_player_seasons": 339,
+          "sum_poss_weight": 1115914.0,
+          "weighted_mean_diff_box_minus_rapm": 0.142734,
+          "weighted_mean_box": 0.166963,
+          "weighted_mean_rapm": 0.024229,
+          "weighted_sd_box": 2.44881,
+          "weighted_sd_rapm": 2.788856,
+          "weighted_sd_ratio_box_over_rapm": 0.87807,
+          "weighted_pearson_r": 0.841464,
+          "spearman_rho_unweighted": 0.807192,
+          "rmse_box_vs_rapm_unweighted": 1.556776,
+          "rmse_zero_vs_rapm_unweighted": 2.773289,
+          "rmse_box_vs_rapm_weighted": 1.51704,
+          "rmse_zero_vs_rapm_weighted": 2.788961,
+          "mean_diff_unweighted_suppl": 0.144215,
+          "sd_ratio_unweighted_suppl": 0.914814,
+          "pearson_r_unweighted_suppl": 0.822922
+        }
+      }
+    },
+    "2012-13": {
+      "n_player_seasons": 341,
+      "n_unique_players": 341,
+      "sides": {
+        "offense": {
+          "n_player_seasons": 341,
+          "sum_poss_weight": 1107246.0,
+          "weighted_mean_diff_box_minus_rapm": 0.109113,
+          "weighted_mean_box": 0.15969,
+          "weighted_mean_rapm": 0.050577,
+          "weighted_sd_box": 2.315794,
+          "weighted_sd_rapm": 2.272491,
+          "weighted_sd_ratio_box_over_rapm": 1.019055,
+          "weighted_pearson_r": 0.85216,
+          "spearman_rho_unweighted": 0.800016,
+          "rmse_box_vs_rapm_unweighted": 1.271142,
+          "rmse_zero_vs_rapm_unweighted": 2.229928,
+          "rmse_box_vs_rapm_weighted": 1.25293,
+          "rmse_zero_vs_rapm_weighted": 2.273054,
+          "mean_diff_unweighted_suppl": 0.001296,
+          "sd_ratio_unweighted_suppl": 1.04908,
+          "pearson_r_unweighted_suppl": 0.840766
+        },
+        "defense": {
+          "n_player_seasons": 341,
+          "sum_poss_weight": 1107246.0,
+          "weighted_mean_diff_box_minus_rapm": 0.044243,
+          "weighted_mean_box": 0.016675,
+          "weighted_mean_rapm": -0.027568,
+          "weighted_sd_box": 1.054171,
+          "weighted_sd_rapm": 1.912133,
+          "weighted_sd_ratio_box_over_rapm": 0.551307,
+          "weighted_pearson_r": 0.68722,
+          "spearman_rho_unweighted": 0.652784,
+          "rmse_box_vs_rapm_unweighted": 1.395102,
+          "rmse_zero_vs_rapm_unweighted": 1.887971,
+          "rmse_box_vs_rapm_weighted": 1.413862,
+          "rmse_zero_vs_rapm_weighted": 1.912331,
+          "mean_diff_unweighted_suppl": 0.091479,
+          "sd_ratio_unweighted_suppl": 0.55791,
+          "pearson_r_unweighted_suppl": 0.68633
+        },
+        "total": {
+          "n_player_seasons": 341,
+          "sum_poss_weight": 1107246.0,
+          "weighted_mean_diff_box_minus_rapm": 0.153356,
+          "weighted_mean_box": 0.176365,
+          "weighted_mean_rapm": 0.023009,
+          "weighted_sd_box": 2.595656,
+          "weighted_sd_rapm": 2.676194,
+          "weighted_sd_ratio_box_over_rapm": 0.969905,
+          "weighted_pearson_r": 0.822633,
+          "spearman_rho_unweighted": 0.788154,
+          "rmse_box_vs_rapm_unweighted": 1.56413,
+          "rmse_zero_vs_rapm_unweighted": 2.653552,
+          "rmse_box_vs_rapm_weighted": 1.57929,
+          "rmse_zero_vs_rapm_weighted": 2.676293,
+          "mean_diff_unweighted_suppl": 0.092774,
+          "sd_ratio_unweighted_suppl": 0.968105,
+          "pearson_r_unweighted_suppl": 0.814554
+        }
+      }
+    }
+  },
+  "per_season_all_players_counts": {
+    "2004-05": {
+      "season_start_year": 2004,
+      "n_joined_all_nonnull": 464,
+      "n_unique_players_all": 464,
+      "n_primary": 331
+    },
+    "2005-06": {
+      "season_start_year": 2005,
+      "n_joined_all_nonnull": 458,
+      "n_unique_players_all": 458,
+      "n_primary": 321
+    },
+    "2006-07": {
+      "season_start_year": 2006,
+      "n_joined_all_nonnull": 458,
+      "n_unique_players_all": 458,
+      "n_primary": 329
+    },
+    "2007-08": {
+      "season_start_year": 2007,
+      "n_joined_all_nonnull": 451,
+      "n_unique_players_all": 451,
+      "n_primary": 324
+    },
+    "2008-09": {
+      "season_start_year": 2008,
+      "n_joined_all_nonnull": 445,
+      "n_unique_players_all": 445,
+      "n_primary": 329
+    },
+    "2009-10": {
+      "season_start_year": 2009,
+      "n_joined_all_nonnull": 441,
+      "n_unique_players_all": 441,
+      "n_primary": 329
+    },
+    "2010-11": {
+      "season_start_year": 2010,
+      "n_joined_all_nonnull": 452,
+      "n_unique_players_all": 452,
+      "n_primary": 339
+    },
+    "2012-13": {
+      "season_start_year": 2012,
+      "n_joined_all_nonnull": 469,
+      "n_unique_players_all": 469,
+      "n_primary": 341
+    }
+  },
+  "bootstrap_pooled_primary": {
+    "offense": {
+      "method": "player-cluster bootstrap: resample unique players with replacement (size=n_unique_players), include all their primary player-season rows; percentile 95% CI (2.5/97.5)",
+      "n_draws": 2000,
+      "seed": 2023,
+      "weighted_mean_diff_ci95": [
+        0.036493,
+        0.188998
+      ],
+      "weighted_mean_diff_boot_se": 0.039869,
+      "weighted_sd_ratio_ci95": [
+        0.959226,
+        1.020618
+      ],
+      "weighted_sd_ratio_boot_se": 0.015727
+    },
+    "defense": {
+      "method": "player-cluster bootstrap: resample unique players with replacement (size=n_unique_players), include all their primary player-season rows; percentile 95% CI (2.5/97.5)",
+      "n_draws": 2000,
+      "seed": 2023,
+      "weighted_mean_diff_ci95": [
+        -0.069489,
+        0.148522
+      ],
+      "weighted_mean_diff_boot_se": 0.056205,
+      "weighted_sd_ratio_ci95": [
+        0.523105,
+        0.579324
+      ],
+      "weighted_sd_ratio_boot_se": 0.014668
+    },
+    "total": {
+      "method": "player-cluster bootstrap: resample unique players with replacement (size=n_unique_players), include all their primary player-season rows; percentile 95% CI (2.5/97.5)",
+      "n_draws": 2000,
+      "seed": 2023,
+      "weighted_mean_diff_ci95": [
+        0.046946,
+        0.253052
+      ],
+      "weighted_mean_diff_boot_se": 0.053362,
+      "weighted_sd_ratio_ci95": [
+        0.912088,
+        0.984361
+      ],
+      "weighted_sd_ratio_boot_se": 0.018376
+    }
+  },
+  "threshold_assessment_pooled_primary": {
+    "offense": {
+      "offset_abs_le_0.25_per100": {
+        "value": 0.114076,
+        "pass": true
+      },
+      "sd_ratio_in_[0.85,1.18]": {
+        "value": 0.989917,
+        "pass": true
+      },
+      "weighted_pearson_r_ge_0.75": {
+        "value": 0.888762,
+        "pass": true
+      },
+      "all_three_stated_thresholds_pass": true,
+      "rmse_box_lt_rmse_zero_unweighted_descriptive_not_stated_threshold": {
+        "rmse_box": 1.166639,
+        "rmse_zero": 2.436946,
+        "box_better_than_zero": true
+      }
+    },
+    "defense": {
+      "offset_abs_le_0.25_per100": {
+        "value": 0.038874,
+        "pass": true
+      },
+      "sd_ratio_in_[0.85,1.18]": {
+        "value": 0.549987,
+        "pass": false
+      },
+      "weighted_pearson_r_ge_0.5": {
+        "value": 0.703488,
+        "pass": true
+      },
+      "all_three_stated_thresholds_pass": false,
+      "rmse_box_lt_rmse_zero_unweighted_descriptive_not_stated_threshold": {
+        "rmse_box": 1.409171,
+        "rmse_zero": 1.884499,
+        "box_better_than_zero": true
+      }
+    },
+    "total": {
+      "offset_abs_le_0.25_per100": {
+        "value": 0.15295,
+        "pass": true
+      },
+      "sd_ratio_in_[0.85,1.18]": {
+        "value": 0.94846,
+        "pass": true
+      },
+      "weighted_pearson_r_ge_0.8": {
+        "value": 0.843314,
+        "pass": true
+      },
+      "all_three_stated_thresholds_pass": true,
+      "rmse_box_lt_rmse_zero_unweighted_descriptive_not_stated_threshold": {
+        "rmse_box": 1.577165,
+        "rmse_zero": 2.813022,
+        "box_better_than_zero": true
+      }
+    }
+  }
+}
