@@ -294,9 +294,10 @@ RULE_TYPES = {
     # pinned V3 and V2 archives on (GAME_ID, EVENTNUM), primary row as in rebuild_game, in
     # 2002-03, 2003-04, 2011-12, 2013-14, 2016-17 and 2017-18 (regular and playoffs). Every
     # joined event agreed: 100% modal code and 100% period match (smallest evidence is one
-    # joined event for Violation/"", two for Ejection/Second Flagrant Type 1). The pairs are
-    # absent from 2018-19 on, so these entries only un-quarantine historical games and do
-    # not change >=2018-19 coding; EVENT_SOURCE_VERSION is unchanged.
+    # joined event for Violation/"", two for Ejection/Second Flagrant Type 1). The pairs occur
+    # zero times in the pinned 2018-19..2025-26 V3 archives (verified over all rows), so these
+    # entries only un-quarantine historical games and do not change >=2018-19 coding on those
+    # archives; EVENT_SOURCE_VERSION is unchanged (manifest code_commit distinguishes builds).
     ("Timeout", "Short"): (9, 2),
     ("Timeout", "Official"): (9, 4),
     ("Timeout", "Official TV"): (9, 3),

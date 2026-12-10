@@ -1,7 +1,7 @@
-# Agent run: Issue #490 historical continuity (20-agent swarm)
+# Agent run: Issue #490 historical continuity (20-agent implementation swarm + 3 reviewers = 23 agents)
 
 - **Date:** 2026-12-10
-- **Status:** Awaiting independent review (Phase 4, D1–D3). Implementation + runs complete; do not merge until reviewers pass.
+- **Status:** Independent review complete (D1 approve-with-notes, D2 pass, D3 sound-with-fixes applied). Ready to push/PR; merge only on the exact reviewed commit after fixes (docs-only remediation commit is re-checked by D3).
 - **Related issues:** #490 (inputs: #162, #163, #99, #53; policy: ADR-0022, ADR-0045, ADR-0047, ADR-0051; synergy #484 deferred)
 - **Branch / commit / PR:** `codex/issue-490-historical-continuity` in worktree `/Volumes/Mini SSD/code/bil-wt-490` (off `origin/main@f5b7e6a`; commits `fdb10e4`, `d8da442`, `6921052`, `0cfa437`, `9f6701c`, + docs commit). PR: TBD-LEAD after review. Main checkout (#486/#488 untracked work) untouched.
 
@@ -15,7 +15,7 @@ Close #490's five historical discontinuity holes without relaxing `gold`: (AC1) 
 
 **Phase 2 — 6 implementers/reviewers (B1–B6).** B1 `src/bil/data/regular_rows.py` + tests (post-hoc derivation). B2 `src/bil/models/rapm/continuous_inputs.py` + tests (registration asserts regular-only; recomputes fields on derived sets). B3: 15 pre-2020 pairs learned season-wide at 100% modal (incl. 3 fouls) → `RULE_TYPES` only, frozen `ACTION_TYPES` untouched; five n≤7 pairs flagged. B4: `v3r4` no-liveData fallback (`live_path=None` → native fallback; live path byte-identical). B5 (read-only): contract review found 2 blockers (`evidence_tier`, `pilot_input_tables`) + registration traps; amendments sent to B1/B2 mid-flight and folded in. B6: research doc + this handoff drafts.
 
-**Phase 3 — 4 runners (C1, C2, C3a, C3b), code `0cfa437`.** C1: AC1 artifacts built for 4 seasons (731,027 added regular rows), registration pinned `1f3e24f2…`, both cohorts verify, pilots 26/26 ×4. C2: playoff trial — `v2` 0/12, vocab-complete `v3v2` 0/12 (no `v3_unmapped_action` remains; same downstream reasons); controls 7/8 accepted. C3a: 2017–18 `v3v2` 1,054/1,230 (85.69%), unresolved reg 0.262%, 26/26, C1 99.994%/C2 99.990%. C3b: 2017–18 `v3r4` 947/1,230 (76.99%), unresolved reg 0.255%, 27/27, C1 99.994%/C2 99.989%. Both arms FAIL silver on coverage + unresolved → falsification confirmed, 2017–18 stays excluded.
+**Phase 3 — 4 runners (C1, C2, C3a, C3b), code `0cfa437`.** C1: AC1 artifacts built for 4 seasons (731,027 added regular rows), registration pinned `1f3e24f2…`, both cohorts verify, pilots 26/26 ×4. C2: playoff trial — `v2` 0/12, vocab-complete `v3v2` 0/12 (no `v3_unmapped_action` remains; same downstream reasons); controls 7/8 accepted. C3a: 2017–18 `v3v2` 1,054/1,230 (85.69%), unresolved reg 0.262%, 26/26, C1 99.994%/C2 99.990%. C3b: 2017–18 `v3r4` 947/1,230 (76.99%), unresolved reg 0.255%, 27/27, C1 99.994%/C2 99.990%. Both arms FAIL silver on coverage + unresolved → falsification confirmed, 2017–18 stays excluded.
 
 **Lead integration.** 3 code commits + registration pin commit; research doc TBDs filled from runner outputs (`docs/research/issue-490-historical-continuity.md`); full targeted suite, ruff, mypy run by lead (below).
 
@@ -38,8 +38,8 @@ Close #490's five historical discontinuity holes without relaxing `gold`: (AC1) 
 | AC2: 24 single-game trials + 8 controls at `0cfa437` | 0/12 both configs; controls 7/8 accepted 27/27 |
 | AC3: 2 full builds + pilot check + rapm_rows + season_quality + flopping + C1/C2 | v3v2 85.69%/0.262%/26-26; v3r4 76.99%/0.255%/27-27; C1 ≥99.99%, C2 ≥99.989% both arms |
 | AC4: full-value shasum compare, 8 manifests | All match pins; registration JSONs unmodified |
-| Full test suite (`uv run pytest -q`) | Lead-run at integration; see PR CI |
-| Independent review (D1 code, D2 recomputation, D3 claims) | Pending — required before merge |
+| Full test suite (`uv run pytest -q`) | 1573 passed, 3 skipped (132s) at code `9f6701c`; docs commit adds no code |
+| Independent review (D1 code, D2 recomputation, D3 claims) | D1 APPROVE-WITH-NOTES (no blockers); D2 PASS (4 doc typos, fixed); D3 SOUND-WITH-FIXES (textual F1–F10, fixed in remediation commit) |
 
 ## Blockers and remaining risks
 
@@ -51,6 +51,6 @@ Close #490's five historical discontinuity holes without relaxing `gold`: (AC1) 
 
 ## Next actions
 
-1. D1–D3 independent reviews of exact HEAD; fix blockers; focused re-review.
+1. D3 focused re-check of the remediation-edited lines only (F1–F10 + D2 typos); D1/D2 verdicts stand (docs-only remediation).
 2. Push branch, open PR linked to #490, merge only after review + CI green (per AGENTS.md autonomous-merge gates: exact reviewed commit, acceptance criteria met).
-3. Follow-ups (separate issues, not #490 scope): stint-split emission for the continuous cohort; `v3_home_undetermined` box-home fallback; 2017–18 accepted-game unresolved-possessions work package if silver is ever re-attempted.
+3. Follow-ups (separate issues, not #490 scope): stint-split emission for the continuous cohort; `v3_home_undetermined` box-home fallback; 2017–18 accepted-game unresolved-possessions work package if silver is ever re-attempted; D1 notes N1–N4 (derivation-check literal ordering, permissive source-manifest edges, `_assert_regular_only` game-rec/score extension, `_check_record` empty-dict vacuity) + test gaps — none affect shipped artifacts.
