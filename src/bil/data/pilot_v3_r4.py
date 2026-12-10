@@ -120,7 +120,7 @@ def livedata_clocks(
 
 def r4_games(
     v3_path: Path,
-    live_path: Path,
+    live_path: Path | None,
     boxes: Mapping[str, tuple[tuple[int, int], int | None, Mapping[int, int]]],
     offers: MutableMapping[str, ClockOffer] | None = None,
     labels: MutableMapping[str, tuple[str, ...]] | None = None,
@@ -130,10 +130,11 @@ def r4_games(
     ``offers`` receives, by game, the liveData-clock rebuild that the build may retry.
     ``labels`` receives, by game, the provenance strata of the rules that touched it.
     A game without liveData takes the ``v3-native-1`` fallback with rule D3 and carries the
-    build's ``no_livedata`` stratum.
+    build's ``no_livedata`` stratum. ``live_path=None`` (a season with no liveData archive)
+    makes every game take that fallback, with no liveData-clock offers.
     """
     actions = v3_actions(v3_path)
-    live = live_actions(live_path)
+    live = live_actions(live_path) if live_path is not None else {}
     forms: dict[int, set[str]] | None = None
     for game_id in sorted(actions):
         if game_id not in boxes:
