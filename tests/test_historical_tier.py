@@ -121,6 +121,29 @@ def test_bronze_years_are_disjoint_from_gold_pins() -> None:
     assert set(BRONZE_START_YEARS).isdisjoint(SEASON_PINS)
 
 
+def test_explicit_none_and_negative_invariants_fail_closed() -> None:
+    m1 = make_m1(1997)
+    m1.coverage[0]["coverage"] = None  # type: ignore[typeddict-item]
+    assert classify_bronze(m1).status == "bronze_ineligible"
+    m1 = make_m1(1997, invariants_failed=-1)
+    assert classify_bronze(m1).status == "bronze_ineligible"
+    m1 = make_m1(1997)
+    m1.unresolved[0]["unresolved_share"] = None  # type: ignore[typeddict-item]
+    assert classify_bronze(m1).status == "bronze_ineligible"
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        classify_bronze(make_m1(1997), coverage_floor=1.5)
+
+
+def test_duplicate_coverage_rows_keep_worst() -> None:
+    m1 = make_m1(1998, regular=(200, 200))
+    low = dict(m1.coverage[0])
+    low["accepted"] = 100
+    low["coverage"] = 0.5
+    m1.coverage.append(low)
+    result = classify_bronze(m1)
+    assert result.status == "bronze_ineligible"
+
+
 def test_bronze_requires_run_checks(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="requires --run-checks"):
         sq.run([], tmp_path / "out", bronze=True, run_checks=False)

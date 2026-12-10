@@ -71,20 +71,23 @@ def classify_bronze(
     (per-type, not pooled); whole-season unresolved share must not exceed
     the limit. M1 warnings (strata, per-type unresolved) pass through.
     """
+    if not 0.0 <= coverage_floor <= 1.0 or not 0.0 <= unresolved_limit <= 1.0:
+        raise ValueError("bronze coverage_floor and unresolved_limit must lie in [0, 1]")
     label = season_label(m1.year)
     coverage = tuple(
         {
             **dict(row),
             "bronze_floor": coverage_floor,
             "meets_bronze_floor": bool(row.get("expected"))
-            and row.get("coverage", 0) >= coverage_floor,
+            and (row.get("coverage") or 0) >= coverage_floor,
         }
         for row in m1.coverage
     )
     season_row = next((r for r in m1.unresolved if r.get("season_type") == "season"), {})
-    unresolved = int(season_row.get("unresolved", 0))
-    possessions = int(season_row.get("possessions", 0))
-    share = float(season_row.get("unresolved_share", float("nan")))
+    unresolved = int(season_row.get("unresolved") or 0)
+    possessions = int(season_row.get("possessions") or 0)
+    share_raw = season_row.get("unresolved_share")
+    share = float(share_raw) if share_raw is not None else float("nan")
 
     def done(status: BronzeStatus, failures: tuple[str, ...]) -> BronzeResult:
         return BronzeResult(
@@ -109,17 +112,23 @@ def classify_bronze(
             "bronze_unverified", (f"{label}: hard checks not run (invariants_failed unknown)",)
         )
     failures: list[str] = []
-    if m1.invariants_failed > 0:
+    if m1.invariants_failed != 0:
         failures.append(f"{label}: {m1.invariants_failed} hard correctness checks fail")
-    by_type = {
-        str(r.get("season_type")): r for r in coverage if r.get("season_type") in SEASON_TYPES
-    }
+    by_type: dict[str, dict[str, Any]] = {}
+    for r in coverage:
+        if r.get("season_type") not in SEASON_TYPES:
+            continue
+        key = str(r["season_type"])
+        # Duplicate rows (never emitted by the M1 producer) keep the worst coverage.
+        if key not in by_type or (r.get("coverage") or 0) < (by_type[key].get("coverage") or 0):
+            by_type[key] = r
     for season_type in SEASON_TYPES:
         row = by_type.get(season_type)
         if row is None or not row.get("expected"):
             failures.append(f"{label} {season_type}: no expected games in build")
             continue
-        cov = float(row.get("coverage", float("nan")))
+        cov_raw = row.get("coverage")
+        cov = float(cov_raw) if cov_raw is not None else float("nan")
         if math.isnan(cov) or cov < coverage_floor:
             failures.append(
                 f"{label} {season_type}: game coverage {cov:.1%} below bronze floor {coverage_floor:.0%}"
@@ -155,7 +164,12 @@ def bronze_row(result: BronzeResult, *, pilot_manifest_sha256: str) -> dict[str,
         r = by_type.get(season_type, {})
         row[f"{season_type}_expected"] = int(r.get("expected", 0))
         row[f"{season_type}_accepted"] = int(r.get("accepted", 0))
-        row[f"{season_type}_coverage"] = float(r.get("coverage", float("nan")))
+        cov_value = r.get("coverage")
+        row[f"{season_type}_coverage"] = float(cov_value) if cov_value is not None else None
+        if isinstance(row[f"{season_type}_coverage"], float) and math.isnan(
+            row[f"{season_type}_coverage"]
+        ):
+            row[f"{season_type}_coverage"] = None
         row[f"{season_type}_bronze_floor"] = float(r.get("bronze_floor", BRONZE_COVERAGE_FLOOR))
         row[f"{season_type}_meets_bronze_floor"] = bool(r.get("meets_bronze_floor", False))
     return row

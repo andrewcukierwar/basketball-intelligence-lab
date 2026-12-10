@@ -1063,6 +1063,9 @@ def run(
             "flags",
         )
     }
+    if bronze:
+        # Present (possibly empty) whenever bronze is on, matching the summary block.
+        tables["bronze_classification"] = []
     tests: list[dict[str, Any]] = []
     for build, snapshot in builds:
         season = load_season(build, snapshot)
