@@ -1,6 +1,6 @@
 # xPM stack, centering and game-forecast layer (M11a.4, #354)
 
-**Status:** Built and tested on synthetic data. The current build is `xpm-stack-v5` (#462, not frozen; see [v5](#v5-462-recursive-ridge-and-fallback)). `xpm-stack-v4` (#428) is the build frozen as `xpm-freeze-v2` (see [v4](#v4-428-the-v2-freeze-build)). `xpm-stack-v3` applied the #426 fixes to v2's inputs (see [#426 revision](#426-revision-xpm-stack-v3)). Before it came `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v3.json](xpm-stack-v3.json) and [xpm-stack-v2.json](xpm-stack-v2.json) (the superseded v1 parameter file was removed). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
+**Status:** Built and tested on synthetic data. The current build is `xpm-stack-v5` (#462, not frozen; see [v5](#v5-462-recursive-ridge-and-fallback)). `xpm-stack-v4` (#428) is the build frozen as `xpm-freeze-v2` (see [v4](#v4-428-the-v2-freeze-build)). `xpm-stack-v3` applied the #426 fixes to v2's inputs (see [#426 revision](#426-revision-xpm-stack-v3)). Before it came `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v5.json](xpm-stack-v5.json), [xpm-stack-v4.json](xpm-stack-v4.json), [xpm-stack-v3.json](xpm-stack-v3.json) and [xpm-stack-v2.json](xpm-stack-v2.json) (the superseded v1 parameter file was removed). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. Nothing was fit, selected or tuned against xPM, EPM, LEBRON or game-line values. No metric was computed on any outcome dated 2023-07-01 or later: every tuning sample is asserted to end before it (`stack_build.season_grams` and `poss_grams` raise otherwise) and the forecast table carries no outcomes. Ratings and forecasts for 2023-24 to 2025-26 were produced from parents fixed before that date and are not scored here (#355 scores them after its freeze).
 
@@ -200,6 +200,13 @@ No margin arm was stable after the ridge, and `w2-0` went from stable to unstabl
 | `stack-poss` (possession MSE) | 13,938.82 S | 13,938.82 S [0.85] | 13,938.82 S [0.36] | 13,938.91 S [0.05] | 13,939.10 U [0.01] | stable, not regularized |
 
 κ = 0.001 and κ = 100 are in the JSON. They do not change any outcome.
+
+**Correction (#473).** At `755d100`, `fit_recursive` re-solved the ridge at 2011, 2013 and 2017, the target seasons without canonical rows, on the same data as the season before. Each re-solve shrank the parent toward itself once more. The code now carries the previous ridge parent forward, as the unregularized parents already do. This changes the κ > 0 cells above, which are the values at `755d100`:
+- the inner-fold MSE by up to 0.07 in absolute value (in both directions);
+- responsiveness by up to 0.01;
+- a few stability flags at κ ≥ 10.
+
+No outcome changes. Rerun on the same pre-2023 Grams, every unstable margin arm still has no admissible strength, and `w2-0` and `stack-poss` are still not regularized. The largest responsiveness of a stable strength on an unstable arm is now 0.356 (`w2-50`, κ = 0.1). Every v5 arm uses κ = 0, so v5's parents, ratings and forecasts are unaffected.
 
 **Reading (Experimental, pre-2023).**
 - The ridge can make the stack stable only by freezing its newest weights. Every stabilizing strength leaves the 2022–23 parent ≤ 36% responsive to its own season.

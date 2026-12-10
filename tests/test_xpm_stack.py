@@ -412,6 +412,25 @@ def test_recursive_ridge_is_causal_and_anchors_on_the_previous_ridge_parent() ->
     assert not np.allclose(moved[2022].weights, ridge[2022].weights)
 
 
+def test_recursive_ridge_carries_the_parent_over_a_season_without_games() -> None:
+    """#473: a target season with no Gram (2011, 2013, 2017 on real data) adds no games, so the
+    ridge parent is carried forward, as the unregularized parent is; it is not shrunk toward
+    itself again on identical data."""
+    grams, openers = collapsing_world()
+    for missing in (2011, 2013, 2017):
+        del grams[missing]
+    plain = st.fit_parents(grams, 2, openers)
+    ridge = st.fit_recursive(grams, 2, openers, kappa=0.1)
+    for t in (2011, 2013, 2017):
+        np.testing.assert_array_equal(plain[t].weights, plain[t - 1].weights)
+        assert ridge[t] is ridge[t - 1]
+        np.testing.assert_array_equal(ridge[t].weights, ridge[t - 1].weights)
+    # the next season with games is anchored on the carried parent
+    again = st.fit_parent(grams, 2012, 2, openers, 0.1, ridge[2011].weights)
+    assert again is not None
+    np.testing.assert_array_equal(again.weights, ridge[2012].weights)
+
+
 def test_responsiveness_measures_how_far_the_2022_parent_follows_its_own_data() -> None:
     grams, openers = collapsing_world()
     plain = st.fit_parents(grams, 2, openers)

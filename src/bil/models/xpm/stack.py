@@ -217,10 +217,17 @@ def fit_recursive(
 
     This replaces #426's lagged anchor (the unregularized parent dated t - 1). Shrinking every
     parent toward an unregularized series only lags that series by a season at a strong ridge,
-    so the 2022-23 parent copied the 2021-22 one; the recursive anchor is a smoothed series."""
+    so the 2022-23 parent copied the 2021-22 one; the recursive anchor is a smoothed series.
+
+    A target season without its own Gram (2011, 2013 and 2017 have no canonical rows) adds no
+    games, so the previous ridge parent is carried forward rather than shrunk toward itself
+    again on identical data (#473)."""
     out: dict[int, StackFit] = {}
     for t in targets if targets is not None else range(FIRST_TARGET, LAST_TARGET + 1):
         prev = out.get(t - 1)
+        if prev is not None and t not in grams:
+            out[t] = prev
+            continue
         if prev is None or kappa <= 0.0:
             fit = fit_parent(grams, t, n_free, openers)
         else:
