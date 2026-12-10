@@ -44,6 +44,11 @@ def main() -> None:
         help="Also run the hard correctness checks (pilot check) on each build",
     )
     parser.add_argument(
+        "--bronze",
+        action="store_true",
+        help="Also classify seasons under the #491 bronze (historical_pbp) tier; requires --run-checks",
+    )
+    parser.add_argument(
         "--conditional-v3",
         action="store_true",
         help="ADR-0044 conditional research: pass the opt-in to the hard checks (seasons in CONDITIONAL_YEARS)",
@@ -58,11 +63,16 @@ def main() -> None:
         primary_years=args.primary_years,
         run_checks=args.run_checks,
         conditional=args.conditional_v3,
+        bronze=args.bronze,
     )
+    bronze_status = {
+        row["season"]: row["bronze_status"] for row in summary.get("bronze", {}).get("classification", [])
+    }
     for row in summary["classification"]:
-        print(
-            f"{row['season']}: original {row['original_status']}, revised {row['revised_status']}"
-        )
+        line = f"{row['season']}: original {row['original_status']}, revised {row['revised_status']}"
+        if row["season"] in bronze_status:
+            line += f", bronze {bronze_status[row['season']]}"
+        print(line)
 
 
 if __name__ == "__main__":
