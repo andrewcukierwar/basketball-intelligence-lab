@@ -403,6 +403,8 @@ def block_filter(
     max_cohort = 0
     evictions = 0
     reentries = 0
+    reentry_var: list[float] = []
+    max_var = 0.0
     prev_day: int | None = None
     prev_season = 0
     for k in range(starts.size - 1):
@@ -442,8 +444,11 @@ def block_filter(
                 cohort.add(player, (float(st_delta[0, player]), float(st_delta[1, player])),
                            (v_o, v_d))  # fmt: skip
                 reentries += 1
+                reentry_var += [v_o, v_d]
         last_active[today] = k
         max_cohort = max(max_cohort, len(cohort.members))
+        if cohort.members:
+            max_var = max(max_var, float(np.max(np.diag(cohort.p))))
         if snapshot is not None:
             now_delta, now_var = _block_state(cohort, st_delta, st_var, st_day, st_season, day,
                                               season, q, qoff, s0, seen)  # fmt: skip
@@ -457,7 +462,12 @@ def block_filter(
         prev_day, prev_season = day, season
     delta, var = _final_state(cohort, st_delta, st_var, seen)
     ll = -0.5 * (used * LOG_2PI + logdet + quad)
-    return FilterResult(ll, used, delta, var, max_cohort, evictions, reentries, logdet, quad)
+    extra = {"max_tracked_var": max_var}
+    if reentry_var:
+        rv = np.array(reentry_var)
+        extra |= {"reentry_var_median": float(np.median(rv)),
+                  "reentry_var_p90": float(np.quantile(rv, 0.9)), "reentry_var_max": float(rv.max())}  # fmt: skip
+    return FilterResult(ll, used, delta, var, max_cohort, evictions, reentries, logdet, quad, extra)
 
 
 def _absorb(
