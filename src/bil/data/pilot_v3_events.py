@@ -290,6 +290,28 @@ RULE_TYPES = {
     # entry fails its class check (docs/research/v3-event-path-validation.md, ADR-0033). The
     # path is not adopted; the entry stays as registered and must not be tuned on 2023–25.
     ("Foul", "Flopping"): (6, 12),
+    # #490 (2026-12-10): pre-2020 pairs absent from the 2020-23 table, learned by joining the
+    # pinned V3 and V2 archives on (GAME_ID, EVENTNUM), primary row as in rebuild_game, in
+    # 2002-03, 2003-04, 2011-12, 2013-14, 2016-17 and 2017-18 (regular and playoffs). Every
+    # joined event agreed: 100% modal code and 100% period match (smallest evidence is one
+    # joined event for Violation/"", two for Ejection/Second Flagrant Type 1). The pairs are
+    # absent from 2018-19 on, so these entries only un-quarantine historical games and do
+    # not change >=2018-19 coding; EVENT_SOURCE_VERSION is unchanged.
+    ("Timeout", "Short"): (9, 2),
+    ("Timeout", "Official"): (9, 4),
+    ("Timeout", "Official TV"): (9, 3),
+    ("Timeout", ""): (9, 0),
+    ("Ejection", "Second Technical"): (11, 1),
+    ("Ejection", "Second Flagrant Type 1"): (11, 2),
+    ("Ejection", "First Flagrant Type 2"): (11, 3),
+    ("Ejection", ""): (11, 0),
+    ("Foul", "Inbound"): (6, 5),
+    ("Foul", "Personal Block"): (6, 27),
+    ("Foul", "Shooting Block"): (6, 29),
+    ("Foul", "Elbow"): (6, 7),
+    ("Free Throw", "Free Throw Clear Path"): (3, 17),
+    ("Rebound", "Dead Ball Rebound"): (4, 2),
+    ("Violation", ""): (7, 0),
 }
 TECHNICAL_FOUL = (6, 11)
 PERSONAL_FOUL = (6, 1)
