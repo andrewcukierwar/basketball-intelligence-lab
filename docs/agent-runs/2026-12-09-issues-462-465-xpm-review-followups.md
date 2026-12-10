@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-09
 - **Status:** Awaiting review and merge (see the PR)
-- **Related issues:** #462, #463, #464, #465 (parent #350). This run supersedes the blocked attempt in [2026-12-09-issues-462-465-swarm-blocked.md](2026-12-09-issues-462-465-swarm-blocked.md), which was never committed to `main`.
+- **Related issues:** #462, #463, #464, #465 (parent #350). This run supersedes an earlier blocked attempt, whose handoff (`2026-12-09-issues-462-465-swarm-blocked.md`) is untracked in the main checkout and was never committed.
 - **Branch / commits:** `claude/issue-462-465-xpm-followups`, with one or two commits per issue: `755d100` and `164abe7` (#462), `6dde3d4` (#464), `ea099ea` and `40c5cd2` (#463), `c9a08a1` (#465).
 
 ## Objective and authorized scope
@@ -32,7 +32,7 @@ The maintainer asked for autonomous work on the four issues the Gemini review of
 
 ## Key decisions and discoveries
 
-- **#462: no ridge strength helps.** On pre-2023 folds, every stabilizing strength (recursive, lagged or fixed-anchor) leaves the 2022–23 parent ≤ 36% responsive for `xpm`, `w2-50`, `raw`, `ctx-base` and `prior-box`. The MSE gains are at most about 0.01%. All arms therefore use unregularized parents, and the stability falsification stands unremedied.
+- **#462: no ridge strength helps.** On pre-2023 folds, every stabilizing strength with a recursive or lagged anchor leaves the 2022–23 parent ≤ 36% responsive for `xpm`, `w2-50`, `raw`, `ctx-base` and `prior-box`. The MSE gains are at most about 0.01%. All arms therefore use unregularized parents, and the stability falsification stands unremedied.
   - The instability is mostly relative change in small weights (`P_D`, `B90_D`).
   - Fixed equal-weight shrinkage stabilizes at κ = 0.1 with responsiveness 0.62–0.71. It was rejected because it changes the remedy's estimand and worsens `xpm`'s inner-fold MSE. ADR-0063 flags this as a judgment call for the maintainer.
   - The 0.5 bound was set after seeing the pre-2023 grid. That is disclosed, and any bound above 0.36 gives the same outcome.
@@ -53,7 +53,7 @@ The maintainer asked for autonomous work on the four issues the Gemini review of
 | --- | --- |
 | `pytest -q` (worktree, `PYTHONPATH=src`) | 1,510 passed, 4 skipped |
 | `ruff check .`, `ruff format --check .`, `mypy src` | Pass |
-| Freeze drift recomputation, all records | Unchanged from `origin/main` |
+| Freeze drift recomputation, all records | Code-hash drift lists unchanged. The v2 record now also differs on `b2b_matched` and two spec-doc hashes (disclosed) |
 | `stack_run` build `xpm-stack-v5` at `755d100` | Clean tree, 63 s, 3.7 GB peak RSS |
 | `validation dry` (dev only) with the new B2B path | Ran in 19 s |
 | `scripts/xpm_foul_wide_dev.py` at `ea099ea` | Reproduces the #456 values exactly |
