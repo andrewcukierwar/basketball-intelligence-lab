@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import duckdb
 import numpy as np
@@ -98,13 +99,63 @@ def test_possession_block_verdicts_and_context_heads() -> None:
     assert block["structural"]["current_pulse_vs_ei_daily"]["verdict"].startswith("no verdict")
 
 
-def test_spearman_and_game_pair() -> None:
+def test_spearman() -> None:
     assert v.spearman(np.array([1.0, 2, 3]), np.array([10.0, 20, 30])) == pytest.approx(1.0)
     assert v.spearman(np.array([1.0, 2, 3]), np.array([3.0, 2, 1])) == pytest.approx(-1.0)
-    paired = {"a_minus_b": {"rmse_delta": -0.1, "rmse_ci95_game": [-0.2, -0.05]}}
-    out = v._game_pair(paired, "a", "b")
-    assert out is not None and out["verdict"] == "better"
-    assert v._game_pair(paired, "a", "c") is None
+
+
+def _games(n: int, season: int = 2023, playoff: bool = False) -> list[SimpleNamespace]:
+    rng = np.random.default_rng(1)
+    return [
+        SimpleNamespace(margin=float(m), day=date(season, 11, 1) + timedelta(days=i // 5),
+                        season=season, playoff=playoff)
+        for i, m in enumerate(rng.normal(0, 12, n))
+    ]  # fmt: skip
+
+
+def _preds(games: list[SimpleNamespace]) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    margin = np.array([g.margin for g in games])
+    rng = np.random.default_rng(2)
+    names = {*v.PULSE_MODELS, *(r for _, r in v.GAME_STRUCTURAL.values())}
+    out = {n: (margin * 0.3 + rng.normal(0, 3, margin.size), np.full(margin.size, 0.5))
+           for n in names}  # fmt: skip
+    out[v.CURRENT_PRIMARY] = (margin * 0.6, np.full(margin.size, 0.5))
+    return out
+
+
+def test_game_mse_block_decides_on_mse_seed_2023() -> None:
+    games = _games(600)
+    block = v.game_mse_block(games, _preds(games))
+    pair = block["paired"]["current_pulse_vs_hca"]
+    assert pair["verdict"] == "better" and pair["ci95_game"][1] < 0
+    assert block["paired"]["ablation:kalman-off"]["verdict"] == "worse"
+    margin = np.array([g.margin for g in games])
+    expected = np.mean((margin * 0.6 - margin) ** 2)
+    assert block["margin_mse"][v.CURRENT_PRIMARY] == pytest.approx(expected)
+
+
+def test_game_mse_maps_calls_and_checks_benchmark(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(v, "COHORTS", {"gold": ((2023,), "x")})
+    games = _games(300)
+    preds = _preds(games)
+    calls = [(games, preds)] * len(m11_run.SLOTS) + [(_games(50, playoff=True), preds)]
+    margin = np.array([g.margin for g in games])
+    arms = {n: {"margin_rmse": float(np.sqrt(np.mean((m - margin) ** 2)))}
+            for n, (m, _) in preds.items()}  # fmt: skip
+    bench = {"cohorts": {"gold": {"games": {s: {"arms": arms} for s in m11_run.SLOTS}}}}
+    out = v.game_mse(calls, bench)
+    assert set(out["gold"]) == set(m11_run.SLOTS)
+    arms[v.CURRENT_PRIMARY] = {"margin_rmse": 0.0}
+    with pytest.raises(ValueError, match="differ from M11"):
+        v.game_mse(calls, bench)
+
+
+def test_captured_games_restores() -> None:
+    original = getattr(m11_run, "game_scores")  # noqa: B009
+    calls: list[tuple[object, dict[str, tuple[object, object]]]] = []
+    with v.captured_games(calls):
+        assert getattr(m11_run, "game_scores") is not original
+    assert getattr(m11_run, "game_scores") is original
 
 
 def test_widened_references_restore_and_comparator_cold(tmp_path: Path) -> None:

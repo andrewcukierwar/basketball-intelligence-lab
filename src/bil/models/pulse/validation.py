@@ -53,7 +53,7 @@ from bil.models.darko import validation as darko
 from bil.models.expected_impact_outer import ADDENDUM, parse_config
 from bil.models.pulse import current, season
 from bil.models.rapm.baseline import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, _peak_memory_mib
-from bil.models.rapm.multiseason import paired_delta, verdict
+from bil.models.rapm.multiseason import paired_delta, verdict, week_clusters
 from bil.models.team_outcomes import BoxIndex
 
 VERSION = "pulse-freeze-v1"
@@ -310,9 +310,11 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
         "mechanism is its own question, no multiplicity correction",
         "decision_metrics": {
             "ablations": "overall native-view possession MSE (Gold)",
-            "external_claim": "overall projected-minutes margin error, shared view: m11_run's "
-            "paired margin-RMSE difference. Per bootstrap resample the sign of the RMSE "
-            "difference equals that of the MSE difference, so the verdict equals the MSE verdict",
+            "external_claim": "overall projected-minutes margin MSE, shared view: paired_delta "
+            "(2,000 resamples, seed 2023, game- and week-clustered) on m11_run's own per-game "
+            "predictions, captured by wrapping m11_run.game_scores and checked against its "
+            "margin RMSE. m11_run's RMSE and log-loss pairs (team_outcomes.paired, seed 39) are "
+            "reported as secondary",
         },
         "primary_result": f"{PRIMARY_COHORT} (Gold 2023-25, previously inspected); "
         "silver_2025_26 (development-exposed) reported alongside",
@@ -339,7 +341,6 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "darko_dpm and ei_daily native possession heads include a context term, so their "
             "native-view pairs are reported without a verdict (as #355); the DARKO external claim "
             "is decided on the shared projected-minutes game view",
-            "game verdicts use m11_run's margin-RMSE paired intervals (sign-equivalent to MSE)",
             "hca's possession predictor is the LEBRON level alone",
             "canonical comparators keep their own frozen unrated values: native cold bpm_bpm2 "
             "and pipm_classic -1.7/-0.3 and xpm 0; shared game value -2 for all three (#348, "
@@ -687,60 +688,165 @@ def shared(data: Path, cache: Path, baseline: Path, output: Path, exports: Path)
     hashes = config_hashes(processed)
     canonical = {m: (exports / f"{m}.parquet", hashes[m]) for m in PULSE_MODELS}
     canonical.update(comparator_paths(processed))
-    with widened_references():
+    calls: list[tuple[Any, dict[str, tuple[Any, Any]]]] = []
+    with widened_references(), captured_games(calls):
         m11_run.run(data, cache, baseline, output, canonical=canonical)
+    write(output / "game_mse.json", game_mse(calls, _json(output / "benchmark.json")))
+
+
+@contextmanager
+def captured_games(calls: list[tuple[Any, dict[str, tuple[Any, Any]]]]) -> Iterator[None]:
+    """Record every (games, predictions) pair m11_run scores, without changing its output."""
+    original = getattr(m11_run, "game_scores")  # noqa: B009
+
+    def wrapped(games: Any, predictions: Any, references: Any) -> dict[str, Any]:
+        calls.append((list(games), dict(predictions)))
+        result: dict[str, Any] = original(games, predictions, references)
+        return result
+
+    setattr(m11_run, "game_scores", wrapped)  # noqa: B010
+    try:
+        yield
+    finally:
+        setattr(m11_run, "game_scores", original)  # noqa: B010
+
+
+def game_mse_block(games: Any, preds: Mapping[str, tuple[Any, Any]]) -> dict[str, Any]:
+    """§7's decision metric on the shared game view: paired margin MSE, game- and week-clustered
+    bootstrap (2,000 resamples, seed 2023), from m11_run's own per-game predictions."""
+    margin = np.asarray([g.margin for g in games], dtype=np.float64)
+    weeks = week_clusters(np.asarray([g.day.toordinal() for g in games], dtype=np.int64))
+    clusters = {"game": np.arange(len(games), dtype=np.int64), "week": weeks}
+    pairs = {**GAME_STRUCTURAL, **{f"ablation:{k}": v for k, v in GAME_ABLATIONS.items()}}
+    paired: dict[str, Any] = {}
+    for name, (arm, ref) in pairs.items():
+        result = paired_delta(margin, preds[arm][0], preds[ref][0], clusters)
+        result["verdict"] = verdict(result)
+        result["verdict_week"] = verdict({"ci95_game": result["ci95_week"]})
+        paired[name] = result
+    return {
+        "games": len(games),
+        "margin_mse": {n: float(np.mean((m - margin) ** 2)) for n, (m, _) in preds.items()},
+        "paired": paired,
+    }
+
+
+def game_mse(
+    calls: list[tuple[Any, dict[str, tuple[Any, Any]]]], benchmark: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Map the regular-season calls to (cohort, slot) and check them against benchmark.json."""
+    out: dict[str, Any] = {}
+    for label, (seasons, _) in COHORTS.items():
+        mine = [
+            (g, p) for g, p in calls
+            if {x.season for x in g} == set(seasons) and not any(x.playoff for x in g)
+        ]  # fmt: skip
+        if len(mine) != len(m11_run.SLOTS):
+            raise ValueError(f"{label}: expected {len(m11_run.SLOTS)} game calls, got {len(mine)}")
+        out[label] = {}
+        for slot, (games, preds) in zip(m11_run.SLOTS, mine, strict=True):
+            arms = benchmark["cohorts"][label]["games"][slot]["arms"]
+            block = game_mse_block(games, preds)
+            for name, mse in block["margin_mse"].items():
+                if not np.isclose(np.sqrt(mse), arms[name]["margin_rmse"], rtol=0, atol=1e-9):
+                    raise ValueError(f"{label}/{slot}/{name}: captured games differ from M11")
+            out[label][slot] = block
+    return out
 
 
 # --- Report ------------------------------------------------------------------------------------
 
 
-def _game_pair(paired: Mapping[str, Any], arm: str, ref: str) -> dict[str, Any] | None:
-    block = paired.get(f"{arm}_minus_{ref}")
-    if block is None:
-        return None
-    out = dict(block)
-    out["verdict"] = verdict({"ci95_game": block["rmse_ci95_game"]})
-    return out
+def _game_pair(
+    mse: Mapping[str, Any], paired: Mapping[str, Any], key: str, arm: str, ref: str
+) -> dict[str, Any]:
+    """The decision (margin MSE, seed 2023) with m11_run's RMSE and log-loss pair (seed 39)."""
+    block = mse[key]
+    rmse = paired[f"{arm}_minus_{ref}"]
+    return {
+        "mse_delta": block["delta"],
+        "mse_ci95_game": block["ci95_game"],
+        "mse_ci95_week": block["ci95_week"],
+        "verdict": block["verdict"],
+        "verdict_week": block["verdict_week"],
+        "m11_rmse_seed39": {k: rmse[k] for k in ("rmse_delta", "rmse_ci95_game", "rmse_ci95_week",
+                                                 "log_loss_delta", "log_loss_ci95_game")},
+        "m11_rmse_verdict_seed39": verdict({"ci95_game": rmse["rmse_ci95_game"]}),
+    }  # fmt: skip
 
 
-def summarize(native: Mapping[str, Any], benchmark: Mapping[str, Any]) -> dict[str, Any]:
+def _pairs(block: Mapping[str, Any]) -> dict[str, Any]:
+    keep = ("delta", "ci95_game", "verdict")
+    return {k: {f: v[f] for f in keep if f in v} for k, v in block.items()}
+
+
+def summarize(
+    native: Mapping[str, Any], benchmark: Mapping[str, Any], mse: Mapping[str, Any]
+) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for label in COHORTS:
         nat = native["results"][label]["possession"]["all"]
-        cohort = benchmark["cohorts"][label]
-        games = cohort["games"]
-        proj = games["projected"]
+        proj = benchmark["cohorts"][label]["games"]["projected"]
+        pm = mse[label]["projected"]
         out[label] = {
             "possession_mse": nat["mse"],
-            "possession_ablations": {
-                k: {"delta": v["delta"], "ci95_game": v["ci95_game"], "verdict": v["verdict"]}
-                for k, v in nat["ablations"].items()
-            },  # fmt: skip
-            "possession_structural": {
-                k: {"delta": v["delta"], "ci95_game": v["ci95_game"], "verdict": v["verdict"]}
-                for k, v in nat["structural"].items()
-            },  # fmt: skip
+            "possession_ablations": _pairs(nat["ablations"]),
+            "possession_structural": _pairs(nat["structural"]),
+            "game_projected_margin_mse": pm["margin_mse"],
             "game_projected_rmse": {k: v["margin_rmse"] for k, v in proj["arms"].items()},
             "game_projected_log_loss": {k: v["log_loss"] for k, v in proj["arms"].items()},
+            "game_projected_brier": {k: v["brier"] for k, v in proj["arms"].items()},
+            "game_projected_calibration": {
+                k: {"slope": v["calibration"]["slope"], "intercept": v["calibration"]["intercept"]}
+                for k, v in proj["arms"].items()
+            },
             "game_structural": {
-                n: _game_pair(proj["paired"], a, r) for n, (a, r) in GAME_STRUCTURAL.items()
-            },  # fmt: skip
+                n: _game_pair(pm["paired"], proj["paired"], n, a, r)
+                for n, (a, r) in GAME_STRUCTURAL.items()
+            },
             "game_ablations": {
-                n: _game_pair(proj["paired"], a, r) for n, (a, r) in GAME_ABLATIONS.items()
-            },  # fmt: skip
+                n: _game_pair(pm["paired"], proj["paired"], f"ablation:{n}", a, r)
+                for n, (a, r) in GAME_ABLATIONS.items()
+            },
         }
+    return out
+
+
+def shared_views(benchmark: Mapping[str, Any]) -> dict[str, Any]:
+    """The secondary shared views for the committed JSON (possession views without the large
+    decomposition; every game slot; playoffs; role-only; coverage)."""
+    keep = ("exposure", "games", "native", "coverage", "role_only_context_matched",
+            "native_minus_shared_mse", "native_context_only_minus_shared",
+            "m9_parity_absolute_error", "rating_checkpoints")  # fmt: skip
+    out: dict[str, Any] = {}
+    for label, cohort in benchmark["cohorts"].items():
+        block = {k: cohort[k] for k in keep if k in cohort}
+        block["possessions"] = {
+            view: {k: v for k, v in score.items() if k != "decomposition"}
+            for view, score in cohort.get("possessions", {}).items()
+        }
+        out[label] = block
     return out
 
 
 def report(native_path: Path, benchmark_path: Path, output: Path) -> dict[str, Any]:
     native = _json(native_path)
     benchmark = _json(benchmark_path)
+    mse = _json(benchmark_path.parent / "game_mse.json")
+    manifest = _json(benchmark_path.parent / "manifest.json")
+    shared_hashes = manifest["canonical_artifact_hashes"]
+    for name, digest in native["exports_sha256"].items():
+        if shared_hashes.get(name) != digest:
+            raise ValueError(f"{name}: the shared run scored a different export")
     result = {
         "version": VERSION,
         "freeze_sha256": native["freeze_sha256"],
         "git_commit": native["git_commit"],
-        "summary": summarize(native, benchmark),
+        "shared_git_commit": manifest["commit"],
+        "summary": summarize(native, benchmark, mse),
         "native": native,
+        "shared_game_mse": mse,
+        "shared": shared_views(benchmark),
         "shared_player_diagnostics": benchmark.get("player_diagnostics"),
     }
     write(output, result)
