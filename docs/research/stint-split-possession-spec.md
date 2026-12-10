@@ -26,8 +26,8 @@ shooter was on court, with the physical event lineup as fallback. Keep canonical
 same-clock corrections made to reconcile box plus/minus. Technical and flagrant
 FT credit is ledger-only in the canonical target. Count every recorded FT and field-goal attempt at the event sequence
 where it occurred, including misses. Use pinned V2 shot descriptions and V3
-`shotValue` for 2/3 classification, and the normalized attempt rows after the
-pilot's retry and nullification rules. Track V3 team heaves separately. Keep technical and other unassigned points in
+`shotValue` for 2/3 classification, and the canonical retained
+shot and free-throw events. Report observed-versus-box discrepancies explicitly. Track V3 team heaves separately. Keep technical and other unassigned points in
 the ledger at their credited stint without allocating a possession unit to them.
 
 Keep the full stint ledger keyed by game, stream revision and stint sequence with
