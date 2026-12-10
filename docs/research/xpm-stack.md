@@ -1,6 +1,6 @@
 # xPM stack, centering and game-forecast layer (M11a.4, #354)
 
-**Status:** Built and tested on synthetic data. The current build is `xpm-stack-v4` (#428, frozen as `xpm-freeze-v2`; see [v4](#v4-428-the-v2-freeze-build)). `xpm-stack-v3` applied the #426 fixes to v2's inputs (see [#426 revision](#426-revision-xpm-stack-v3)). Before it came `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v3.json](xpm-stack-v3.json) and [xpm-stack-v2.json](xpm-stack-v2.json) (the superseded v1 parameter file was removed). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
+**Status:** Built and tested on synthetic data. The current build is `xpm-stack-v5` (#462, not frozen; see [v5](#v5-462-recursive-ridge-and-fallback)). `xpm-stack-v4` (#428) is the build frozen as `xpm-freeze-v2` (see [v4](#v4-428-the-v2-freeze-build)). `xpm-stack-v3` applied the #426 fixes to v2's inputs (see [#426 revision](#426-revision-xpm-stack-v3)). Before it came `xpm-stack-v2` (v1 is superseded: its pre-2023 snapshots were weekly, so the M11 loader could not read 2021-22 and 2022-23). Implements [specification](xpm-methodology.md) §3.5 to §3.9 and §4 under [ADR-0056](../DECISIONS.md#adr-0056--xpm-architectural-reference-and-use-of-published-xpm-values). Parameters and aggregates: [xpm-stack-v3.json](xpm-stack-v3.json) and [xpm-stack-v2.json](xpm-stack-v2.json) (the superseded v1 parameter file was removed). Code: `src/bil/models/xpm/{stack,forecast,stack_data,stack_build,stack_run}.py`. Tests: `tests/test_xpm_stack.py`, `tests/test_xpm_forecast.py`.
 
 **Labels:** Documented, Inferred, Experimental, Original, as in the specification. Nothing was fit, selected or tuned against xPM, EPM, LEBRON or game-line values. No metric was computed on any outcome dated 2023-07-01 or later: every tuning sample is asserted to end before it (`stack_build.season_grams` and `poss_grams` raise otherwise) and the forecast table carries no outcomes. Ratings and forecasts for 2023-24 to 2025-26 were produced from parents fixed before that date and are not scored here (#355 scores them after its freeze).
 
@@ -172,6 +172,46 @@ It combines the #425 prior and rolling fixes, the #427 targets and the #426 stac
   | 175.857 | 175.837 | 175.805 | 13,940.70 | 13,938.82 |
 - **Substitution arms.** `gt-weight` and `foul-wide` (`--substitutions`) use their own R (`r_gt-weight`: garbage-time rows weighted 0.5 and no `garbage` control; `r_foul-wide`: the ≤120 s, lead 1–12 foul state) and their own M60. They use `xpm`'s P and B90, dated parents, h, b̂, γ and γ′, and nothing is refit (spec §7.2). `parameters.json` records `substitution_of: xpm`.
 
+## v5 (#462): recursive ridge and fallback
+
+`xpm-stack-v5` uses code commit `755d100` and the same command and upstream builds as v4, so only the stability-ridge rule differs. It took 63 s, with a peak RSS of 3.7 GB. Aggregates are in [xpm-stack-v5.json](xpm-stack-v5.json). It is not a freeze build. Every fit and every selection score uses games before 2023-07-01. The rule is spec §3.6 as amended by [ADR-0063](../DECISIONS.md#adr-0063--xpm-stability-ridge-recursive-anchor-responsiveness-bound-and-fallback-462).
+
+**What was wrong with v4's ridge.** v4 shrank each parent toward the *unregularized* parent a season earlier. At κ = 10, where `xpm` ridge = 175.8373 against 175.8574 unregularized (−0.011%), the 2022–23 parent was a copy of the 2021–22 one:
+- ‖ridge₂₀₂₂ − plain₂₀₂₁‖ = 0.0017, against ‖ridge₂₀₂₂ − plain₂₀₂₂‖ = 0.124;
+- `B90_D` was 0.021 instead of 0.098, and `P_D` was 0.247 instead of 0.155.
+
+No margin arm was stable after the ridge, and `w2-0` went from stable to unstable.
+
+**The v5 rule.**
+- The anchor is recursive: the parent dated *t* is shrunk toward the regularized parent dated *t*−1 (`stack.fit_recursive`).
+- A strength is admissible only if its parents pass the stability rule and its 2022–23 parent keeps responsiveness ≥ 0.5 (`stack.responsiveness`, the share of the distance from anchor to the unregularized 2022–23 parent that it covers).
+- Stable families are not regularized. If no strength is admissible, the unregularized parents are kept.
+
+**In-season grid** (pooled inner-fold margin MSE, 2016–17 to 2022–23; U = unstable, S = stable; responsiveness in brackets):
+
+| Arm | κ = 0 | 0.01 | 0.1 | 1 | 10 | Outcome |
+| --- | --- | --- | --- | --- | --- | --- |
+| `xpm` | 175.857 U | 175.856 U [0.82] | 175.842 U [0.35] | 175.836 S [0.13] | 176.157 S [0.02] | no admissible strength |
+| `w2-0` | 175.493 S | 175.492 S [0.91] | 175.496 U [0.51] | 175.503 S [0.12] | 175.804 S [0.02] | stable, not regularized |
+| `w2-50` | 176.677 U | 176.674 U [0.83] | 176.659 S [0.36] | 176.655 S [0.12] | 177.031 S [0.02] | no admissible strength |
+| `raw` | 174.568 U | 174.571 U [0.88] | 174.585 U [0.44] | 174.608 U [0.15] | 174.893 S [0.02] | no admissible strength |
+| `ctx-base` | 175.906 U | 175.904 U [0.81] | 175.889 U [0.34] | 175.885 S [0.13] | 176.216 S [0.02] | no admissible strength |
+| `prior-box` | 176.024 U | 176.022 U [0.83] | 176.041 U [0.48] | 176.078 S [0.07] | 176.353 S [0.01] | no admissible strength |
+| `stack-poss` (possession MSE) | 13,938.82 S | 13,938.82 S [0.85] | 13,938.82 S [0.36] | 13,938.91 S [0.05] | 13,939.10 U [0.01] | stable, not regularized |
+
+κ = 0.001 and κ = 100 are in the JSON. They do not change any outcome.
+
+**Reading (Experimental, pre-2023).**
+- The ridge can make the stack stable only by freezing its newest weights. Every stabilizing strength leaves the 2022–23 parent ≤ 36% responsive to its own season.
+- The MSE differences that drove v4's choices are at most 0.02 on about 175 (≈ 0.01%), well inside noise.
+- **The stability falsification therefore stands unremedied** for `xpm` and four other arms, and every v5 arm uses unregularized parents.
+- The instability itself is mostly a relative-change artifact on small weights. `xpm`'s failing weights are `P_D` (0.15–0.28 across the last five parents, up to 83% of its 2022–23 value) and `B90_D` (0 to 0.10, one flip). The other six weights move by at most 21%.
+
+**Downstream changes from v4.**
+- The 2022–23 `xpm` in-season parent is the plain fit: 0.350, 0.487, 0.176 and 0.193 on offense and 0.155, 0.610, 0.098 and 0.261 on defense, with h 2.47 and b̂ −2.05. Every 2023+ rating of a formerly regularized arm changes accordingly.
+- γ is still 0 in every arm. `xpm`'s γ′ is 33.80 (v4: 33.93).
+- The inner-fold table is v4's without the "with ridge" column: margin-tuned 175.857 and possession-tuned 175.805. On possession MSE, margin-tuned is 13,940.70 and possession-tuned 13,938.82.
+
 ## Back-to-back, replacement and forecast arithmetic
 
 - `T_t = Σ_i XPM_i · m_i/48 − γ·Pen_t + b·B2B_t` (points per 100). B2B_t is 1 when the team played any official game (`002`, `004`, `005` or `006`) on the previous calendar day. The game signal is `(pace/100)·(T_home − T_away)` with #39's frozen pace 99.92825203252032 (asserted against the 2021-22 and 2022-23 team logs at build time), and `home_edge_points = pace/100 · h` for the parent.
@@ -190,7 +230,7 @@ It combines the #425 prior and rolling fixes, the #427 targets and the #426 stac
 4. **Replacement as a tuning offset.** −2 per 100 is applied to unrated projected minutes both in the forecast and, as a known offset, in the margin regression.
 5. **Game to cutoff.** A game is rated at the latest cutoff at or before its date (weekly through 2022-23, daily from 2023-24). Games in the three seasons without in-season components (2011-12, 2013-14, 2017-18) are forecast with the season-ahead layer and are marked `ahead-fallback`; they do not enter γ or γ′.
 6. **Parent origin** is the next season's opener, capped at 2023-07-01 (the 2019-20 bubble ends after 1 July).
-7. **Stability verdict and remedy.** Evaluated on the primary `xpm` in-season stack; the same verdict switches the ridge on for every arm and both objectives; the remedy applies to the in-season stacks only (the rule is stated for in-season weights); strength is chosen per arm and objective on its own inner folds, on the Original grid above. A reference weight of exactly 0 counts any nonzero parent weight as a move (literal reading).
+7. **Stability verdict and remedy.** Evaluated on the primary `xpm` in-season stack; the same verdict switches the ridge on for every arm and both objectives (from v5, #462, a family that is already stable is not regularized and no admissible strength means no ridge); the remedy applies to the in-season stacks only (the rule is stated for in-season weights); strength is chosen per arm and objective on its own inner folds, on the Original grid above. A reference weight of exactly 0 counts any nonzero parent weight as a move (literal reading).
 8. **`stack-poss`** has no context or home terms (the spec's level-only form), unrated players contribute 0, and its game layer fixes the signal coefficient at 1 and fits only h and b̂ by least squares.
 9. **γ.** One value per arm, fitted on 2009-10 to 2022-23 residuals under each game's dated parent (so a 2009-10 forecast uses a γ fitted through 2022-23, development-period label). The unconstrained value is recorded.
 10. **Overlap inputs.** Rates are as of the game's cutoff (weekly, or the game day from 2023-24). A player uses his regular-season window [max(c−90, opener), c) if he has minutes in it, else last regular season. Padding uses S7's constants in possessions toward the league rate of the window (the previous season's when the window holds under 5,000 player-possessions, Original, not tuned). μ_k is the minute-weighted mean of the rates; z is the standardized padded 20-rate vector of §3.4 (minute-weighted mean and sd); S̄ is the mean of S over the season's earlier team-games, or last season's mean when fewer than 60 team-games precede (Original).
