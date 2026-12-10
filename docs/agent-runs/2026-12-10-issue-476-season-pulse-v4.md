@@ -1,7 +1,7 @@
 # Agent run: Season PULSE v2 fixes and the `pulse-season-v4` build (#476)
 
 - **Date:** 2026-12-10
-- **Status:** Awaiting review
+- **Status:** Review blocker fixed; awaiting focused re-review
 - **Related issues:** #476 (parent #357; spec #475 / PR #477; next #360 and #361)
 - **Branch / commit / PR:** `claude/issue-476-pulse-season-v4`. The build is at `be8280d` and the docs at `78270f9`. PR: see the issue.
 
@@ -45,7 +45,8 @@ Implement the #475-pinned Season PULSE fixes, build `pulse-season-v4` from a cle
 | Identity o = o_prior_centered + o_update | Max error 4.4e-16 |
 | M11 `canonical_parquet` and `checked_snapshot`, 6 IDs × 4 dates | Pass |
 | REML convergence | All windows, all arms |
-| Independent review | Pending (Opus) |
+| Full rebuild at `635873d` | Byte-identical outputs and parameters |
+| Independent review (Opus, fresh context) | One blocker: no unit test for the identity. Fixed with `decompose` plus a test. Non-blocking doc inaccuracies were corrected: the α edge, the defense-spread range, the identity tolerance, the R⁽ᵗ⁺¹⁾ same-truth numbers, the 0-minute O/D gap and the retired-share note. The comparison script now takes arguments. |
 
 ## Blockers and remaining risks
 

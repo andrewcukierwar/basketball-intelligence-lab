@@ -21,9 +21,9 @@ Every number below comes from BIL's own data. Nothing was fit, tuned or selected
 | Target decay counted calendar years, so the missing canonical seasons (2011, 2013 and 2017) removed weight. For example, parent 2014's target had 1.81 effective seasons. | Decay counts canonical seasons (`target_parts`). |
 | Every training row carried min(E_i, 10,000): veterans got one unit per season, and heavily shrunk retired targets were included. | Rows need E_i ≥ 1,000. Each player has one budget, min(E_i, 10,000), split over his rows by two-season-half-life recency (`training`). |
 | Raw box and context rates carried era drift. | All rate, share and context columns are centered on the season's possession-weighted league mean (`features.season_centered`). |
-| Ridge defense α hit the grid ceiling of 1,000. | The grid runs to 100,000. In v4, no fold of any parent selects the edge. |
+| Ridge defense α hit the grid ceiling of 1,000. | The grid runs to 100,000. In v4, no fold selects the upper edge. One fold (parent 2019) selects the lower edge, 0.1. The widened range is never used: the largest α chosen is 1,000, once (parent 2018). Otherwise α ≤ 100. |
 | The low-exposure blend mixed an uncentered stack with an uncentered rookie mean, putting a 0-minute player at −1.15 O but −0.17 D. | The stack is centered on box possessions, and the rookie mean comes from centered plain fits, before the blend. |
-| `season_ratings.parquet` exposed an uncentered prior. | `o_prior_centered` and `d_prior_centered` are exposed. Over all rows, o − (o_prior_centered + o_update) is at most 4.4e-16, and the same holds for d. |
+| `season_ratings.parquet` exposed an uncentered prior. | `o_prior_centered` and `d_prior_centered` are exposed. Over all rows, \|o − (o_prior_centered + o_update)\| is at most 8.9e-16, and the d analogue at most 4.4e-16. A unit test covers `decompose`. |
 
 **Falsification (#476): v4 against v3 on the independent target R_season(t).** This is the binding pre-2023 check.
 - R_season(t) is season t's plain one-season RAPM (λ 3,000 / 4,500, zero prior, centered on canonical exposure). It shares no stints with any parent's target.
@@ -48,7 +48,11 @@ Every number below comes from BIL's own data. Nothing was fit, tuned or selected
 
 **The R⁽ᵗ⁺¹⁾ table is not comparable across builds.**
 - The #359 continuity table is in the JSON (`falsification`). Its v4 values are higher (stack 1.140 / 0.972 against 1.107 / 0.927).
-- v4 changed the target itself: canonical-season decay gives older seasons more weight. So that table compares v3 and v4 priors against different truths.
+- v4 changed the target itself for parents 2012 onward: canonical-season decay gives older seasons more weight. So that table compares v3 and v4 priors against different truths.
+- **Same-truth check (independent review, read-only).** Scored against the same targets, v4 is better than v3 either way:
+  - against v3's calendar-decay targets, v3 1.107 / 0.927 and v4 1.087 / 0.924;
+  - against v4's canonical-decay targets, v3 1.158 / 0.974 and v4 1.140 / 0.972.
+- On rated seasons 2008–2010, whose R⁽ᵗ⁺¹⁾ is identical in both builds, v4 is slightly worse: 1.067 / 0.972 against 1.063 / 0.962.
 - R⁽ᵗ⁺¹⁾ also shares 50–70% of its stints with the parent's own target. That is why #475 added R_season(t) as the binding diagnostic.
 
 **Prior spread.** sd of the ridge prior for players with ≥ 250 minutes, v3 → v4:
@@ -59,14 +63,16 @@ Every number below comes from BIL's own data. Nothing was fit, tuned or selected
 | Defense | 0.65 → 0.59 | 0.54 → 0.52 | 0.48 → 0.51 | 0.42 → 0.48 | **0.38 → 0.45** | **0.36 → 0.45** |
 
 - The 2014 offense collapse and the monotone defense collapse are gone.
-- Defense spread is now flat at 0.45 to 0.52 from 2008 on.
+- Defense spread runs from 0.45 to 0.54 from 2008 on, apart from the box-only season 2011 (0.62).
 - The early in-sample parents (2004–06) narrowed slightly.
 - The blended primary prior has sd 0.75 to 1.16 (O) and 0.40 to 0.60 (D) across 2004–2025 (`prior_spread_blended_ge_250_min`).
 
 **Training weights.**
-- The retired-player share of training weight is the share on players with no minutes in the parent's last season. For walk-forward parents it is now 6% to 35%; for parent 2023 it is 24%.
+- The retired-player share of training weight is the share on players with no minutes in the parent's last season. For walk-forward parents it is now 6% to 35%; for parent 2023 it is 24%. The figure means nothing for the in-sample parents 2004–06 (0.67 to 0.77), whose "last season" is 2003 and which train on later seasons.
 - Parent 2023 has 5,702 rows. The E_i floor removed v3's low-exposure rows (8,628 rows in v3).
 - **Rookie means** (centered, parent 2023): −0.62 O and −0.17 D. v3's −0.28 and −0.19 were on an uncentered baseline.
+  - A 0-minute player now sits at about −0.66 O and −0.14 D after final centering. The O/D gap remains, but it is now principled. A plain fit's unweighted player mean is 0, while its exposure-weighted mean is positive, so centering on exposure places rookies below average, more so on offense.
+  - This is not v1's accident of mismatched baselines.
 
 **REML penalties (primary arm).**
 - All 14 windows converged.
@@ -81,9 +87,10 @@ Every number below comes from BIL's own data. Nothing was fit, tuned or selected
 | --- | --- |
 | Build `pulse-season-v4` | 1,122 s and peak RSS 3.39 GB. These ran concurrently with the #360 synthetic gate. Commit `be8280d`, clean tree. |
 | Determinism | Parent 2022 was refit from scratch. Every ridge, LightGBM, XGBoost and CatBoost component prediction for season 2022 is bit-identical to `priors.parquet` (max \|Δ\| = 0). |
+| Full rebuild | `pulse-season-v4-rebuild` was built at commit `635873d`, after the review refactor (`decompose`) and with a clean tree. Every parquet output and `parameters.json` is byte-identical to `pulse-season-v4` (same SHA-256). |
 | M11 adapter | `canonical_parquet` and `checked_snapshot` pass for all six model IDs on 2005-11-02, 2021-10-19, 2024-04-14 and 2026-04-12. |
 | REML | All windows converged for every arm. |
-| Unit tests | `tests/test_pulse_season.py` has 22 tests. The five new ones cover canonical-season decay, one weight budget per player, centering before the blend, feature season-centering and the α grid. |
+| Unit tests | `tests/test_pulse_season.py` has 23 tests. The six new ones cover canonical-season decay, one weight budget per player, centering before the blend, feature season-centering, the α grid, and the decomposition identity together with centered plain fits. |
 
 **Unchanged from v3.**
 - The ridge's missingness indicator covers the zone group only.
