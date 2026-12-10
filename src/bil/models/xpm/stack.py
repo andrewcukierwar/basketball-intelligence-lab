@@ -36,6 +36,9 @@ FIRST_OUTPUT = 2009
 EVAL_START = 2023
 INNER_FOLDS = tuple(range(2016, 2023))  # target seasons 2016-17 to 2022-23, one per fold
 RIDGE_KAPPAS = (0.0, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0)  # Original grid, relative to tr(G_ww)/p
+# #462 (Original): a ridge strength is admissible only if the regularized 2022-23 parent covers
+# at least this share of the way from its anchor to the unregularized 2022-23 parent.
+MIN_RESPONSIVENESS = 0.5
 
 AHEAD_COMPONENTS = ("P", "R")
 INSEASON_COMPONENTS = ("P", "R", "B90", "M60")
@@ -201,10 +204,49 @@ def fit_parent(
     return fit
 
 
-def lagged_anchors(plain: Mapping[int, StackFit]) -> dict[int, FloatArray]:
-    """Causal stability anchors (#426 amendment of spec §3.6, Original): the parent dated t is
-    shrunk toward the unregularized parent dated t - 1, whose sample ends before season t."""
-    return {t: plain[t - 1].weights for t in plain if (t - 1) in plain}
+def fit_recursive(
+    grams: Mapping[int, Gram],
+    n_free: int,
+    openers: Mapping[int, int],
+    kappa: float,
+    targets: Sequence[int] | None = None,
+) -> dict[int, StackFit]:
+    """Recursive causal stability ridge (#462 amendment of spec §3.6, Original): the parent dated
+    t is shrunk toward the *regularized* parent dated t - 1, whose sample ends before season t.
+    The first parent has no earlier parent and is fit unregularized.
+
+    This replaces #426's lagged anchor (the unregularized parent dated t - 1). Shrinking every
+    parent toward an unregularized series only lags that series by a season at a strong ridge,
+    so the 2022-23 parent copied the 2021-22 one; the recursive anchor is a smoothed series."""
+    out: dict[int, StackFit] = {}
+    for t in targets if targets is not None else range(FIRST_TARGET, LAST_TARGET + 1):
+        prev = out.get(t - 1)
+        if prev is None or kappa <= 0.0:
+            fit = fit_parent(grams, t, n_free, openers)
+        else:
+            fit = fit_parent(grams, t, n_free, openers, kappa, prev.weights)
+        if fit is not None:
+            out[t] = fit
+    return out
+
+
+def responsiveness(
+    ridge: Mapping[int, StackFit], plain: Mapping[int, StackFit], target: int = LAST_TARGET
+) -> float:
+    """Share of the distance from the ridge parent's anchor (the ridge parent dated
+    ``target`` - 1) to the unregularized parent dated ``target`` that the ridge parent covers:
+    1 - |ridge_T - plain_T| / |ridge_{T-1} - plain_T|. 1 means season T's data move the
+    regularized parent as far as they move an unregularized fit; 0 means the ridge copies its
+    anchor and ignores season T (#462). 1 when the anchor already equals the plain parent."""
+    if target not in ridge or target not in plain:
+        raise ValueError(f"no parent dated {target}")
+    if (target - 1) not in ridge:
+        return 1.0
+    gap = float(np.linalg.norm(ridge[target - 1].weights - plain[target].weights))
+    if gap == 0.0:
+        return 1.0
+    miss = float(np.linalg.norm(ridge[target].weights - plain[target].weights))
+    return 1.0 - miss / gap
 
 
 def fit_parents(
@@ -271,34 +313,77 @@ def stability(
     }
 
 
+def pooled_fold_mse(
+    grams: Mapping[int, Gram],
+    parents: Mapping[int, StackFit],
+    folds: Sequence[int] = INNER_FOLDS,
+) -> float:
+    """Inner-fold MSE pooled over folds: parent dated t - 1 scored on target season t."""
+    sse = n = 0.0
+    for t in folds:
+        if t in grams and (t - 1) in parents:
+            sse += grams[t].sse(parents[t - 1].beta)
+            n += grams[t].n
+    return sse / n if n else float("nan")
+
+
 def select_ridge(
     grams: Mapping[int, Gram],
     n_free: int,
     openers: Mapping[int, int],
-    anchors: Mapping[int, FloatArray],
+    plain: Mapping[int, StackFit],
     folds: Sequence[int] = INNER_FOLDS,
     kappas: Sequence[float] = RIDGE_KAPPAS,
+    min_response: float = MIN_RESPONSIVENESS,
 ) -> dict[str, Any]:
-    """Forward-chaining inner folds (one target season each): fit on seasons < t, score season t.
+    """The #462 stability remedy (spec §3.6 as amended, Original).
 
-    The parent dated t - 1 is shrunk toward ``anchors[t - 1]``. With ``lagged_anchors`` that is
-    the unregularized parent dated t - 2, so no fold's anchor has seen its test season (#426).
-    Folds without an anchor are skipped, so every strength is scored on the same folds."""
-    scores: dict[float, float] = {}
+    Every positive strength on the grid fits the recursive ridge (``fit_recursive``) and is
+    scored on the forward-chaining inner folds (parent dated t - 1 on season t; each ridge parent
+    and its anchor use seasons <= t - 1 only). A strength is admissible only if its parents pass
+    the preregistered stability rule *and* its 2022-23 parent covers at least ``min_response``
+    of the way from its anchor to the unregularized 2022-23 parent (``responsiveness``), so a
+    ridge can neither leave the stack unstable nor silently discard the newest season. The
+    admissible strength with the lowest inner-fold MSE wins (ties go to the weaker ridge).
+
+    - Unregularized parents that already pass the stability rule are kept (``kappa`` 0,
+      ``outcome`` ``"not_needed"``): a stability remedy never regularizes a stable family.
+    - If no strength is admissible the unregularized parents are kept and the family stays
+      unstable (``outcome`` ``"no_admissible_strength"``)."""
+    plain_unstable = bool(stability({t: f.weights for t, f in plain.items()})["unstable"])
+    grid: dict[str, dict[str, Any]] = {
+        "0.0": {"mse": pooled_fold_mse(grams, plain, folds), "unstable": plain_unstable,
+                "responsiveness": 1.0, "admissible": not plain_unstable},
+    }  # fmt: skip
     for kappa in kappas:
-        sse = n = 0.0
-        for t in folds:
-            if t not in grams or (t - 1) not in anchors:
-                continue
-            fit = fit_parent(grams, t - 1, n_free, openers, kappa, anchors[t - 1])
-            if fit is None:
-                continue
-            sse += grams[t].sse(fit.beta)
-            n += grams[t].n
-        scores[kappa] = sse / n if n else float("nan")
-    finite = {k: v for k, v in scores.items() if np.isfinite(v)}
-    best = min(finite, key=lambda k: (finite[k], k)) if finite else 0.0
-    return {"scores": {str(k): v for k, v in scores.items()}, "kappa": best}
+        if kappa <= 0.0:
+            continue
+        parents = fit_recursive(grams, n_free, openers, kappa)
+        unstable = bool(stability({t: f.weights for t, f in parents.items()})["unstable"])
+        resp = responsiveness(parents, plain)
+        grid[str(kappa)] = {
+            "mse": pooled_fold_mse(grams, parents, folds),
+            "unstable": unstable,
+            "responsiveness": resp,
+            "admissible": (not unstable) and resp >= min_response,
+        }
+    out: dict[str, Any] = {
+        "anchor": "recursive (regularized parent dated t - 1)",
+        "min_responsiveness": min_response,
+        "grid": grid,
+        "scores": {k: v["mse"] for k, v in grid.items()},
+    }
+    if not plain_unstable:
+        return {**out, "kappa": 0.0, "outcome": "not_needed"}
+    ok = {
+        float(k): v["mse"]
+        for k, v in grid.items()
+        if float(k) > 0.0 and v["admissible"] and np.isfinite(v["mse"])
+    }
+    if not ok:
+        return {**out, "kappa": 0.0, "outcome": "no_admissible_strength"}
+    best = min(ok, key=lambda k: (ok[k], k))
+    return {**out, "kappa": best, "outcome": "selected"}
 
 
 def inner_fold_mse(

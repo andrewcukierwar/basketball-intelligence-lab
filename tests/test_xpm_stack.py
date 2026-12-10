@@ -163,23 +163,14 @@ def test_stability_rule() -> None:
     assert out["any_flip_more_than_once"] and out["unstable"]
 
 
-def test_select_ridge_scores_every_kappa_and_prefers_the_anchor_when_data_are_noisy() -> None:
-    rng = np.random.default_rng(5)
-    grams: dict[int, st.Gram] = {}
-    openers: dict[int, int] = {}
-    for s in range(2006, 2023):
-        scale = rng.uniform(0.9, 1.1, 40)
-        comps = rng.normal(0, 1, (40, 3))
-        x = np.column_stack([scale, scale * 0, scale[:, None] * comps])
-        y = x @ np.r_[2.0, 0.0, 1.0, 0.5, 0.2] + rng.normal(0, 20.0, 40)
-        openers[s] = date(s, 10, 25).toordinal()
-        grams[s] = st.Gram.from_design(x, y, date(s + 1, 4, 1).toordinal())
-    openers[2023] = date(2023, 10, 25).toordinal()
-    anchor = np.array([1.0, 0.5, 0.2])
-    sel = st.select_ridge(grams, 2, openers, {t: anchor for t in grams})
-    assert set(sel["scores"]) == {str(k) for k in st.RIDGE_KAPPAS}
-    assert sel["kappa"] in st.RIDGE_KAPPAS
-    assert sel["kappa"] > 0  # a short noisy sample is better shrunk toward the anchor
+def test_select_ridge_scores_every_kappa_on_the_inner_folds() -> None:
+    grams, openers = collapsing_world()
+    plain = st.fit_parents(grams, 2, openers)
+    sel = st.select_ridge(grams, 2, openers, plain)
+    assert set(sel["scores"]) == set(sel["grid"]) == {str(k) for k in st.RIDGE_KAPPAS}
+    assert all(np.isfinite(v) for v in sel["scores"].values())
+    assert sel["scores"]["0.0"] == pytest.approx(st.pooled_fold_mse(grams, plain))
+    assert sel["min_responsiveness"] == st.MIN_RESPONSIVENESS == 0.5
 
 
 # --- synthetic world: realized-minute leakage and as-of dating ---------------------------------
@@ -374,43 +365,104 @@ def test_neutral_site_games_have_no_home_edge() -> None:
     assert x[:, 0].tolist() == [1.0, 0.0, 1.0, 0.0, 1.0]
 
 
-# --- #426: causal stability anchor --------------------------------------------------------------
+# --- #462: recursive causal ridge, responsiveness bound and fallback ---------------------------
 
 
-def test_lagged_anchor_parents_never_see_a_later_season() -> None:
-    """The ridge parent dated t is shrunk toward the plain parent dated t - 1, so replacing the
-    2022 sample leaves every earlier ridge parent unchanged (a 2022 anchor would move them)."""
-    grams, openers = season_grams_synthetic(range(2006, 2023))
-    plain = st.fit_parents(grams, 2, openers)
-    anchors = st.lagged_anchors(plain)
-    assert set(anchors) == {t for t in plain if t - 1 in plain}
-    ridge = st.fit_parents(grams, 2, openers, kappa=10.0, anchors=anchors)
+def collapsing_world(late: float = -0.3, late_from: int = 2019) -> tuple[dict, dict]:
+    """A world whose third weight is 0.4 before ``late_from`` and ``late`` after, so the NNLS
+    parents shrink it toward zero over the last five parents and the stack is unstable, like
+    `xpm`'s `B90_D` and `P_D` in #462. Only very strong ridges (which copy their anchor) are
+    stable there."""
+    grams: dict[int, st.Gram] = {}
+    openers: dict[int, int] = {}
+    for s in range(2006, 2023):
+        rng = np.random.default_rng(s)
+        scale = rng.uniform(0.9, 1.1, 300)
+        db2b = rng.integers(-1, 2, 300).astype(float)
+        comps = rng.normal(0, 1, (300, 4))
+        x = np.column_stack([scale, scale * db2b, scale[:, None] * comps])
+        w = (1.0, 0.5, 0.4 if s < late_from else late, 1.0)
+        y = x @ np.r_[2.5, -1.7, w] + rng.normal(0, 0.1, 300)
+        openers[s] = date(s, 10, 25).toordinal()
+        grams[s] = st.Gram.from_design(x, y, last_day=date(s + 1, 4, 10).toordinal())
+    openers[2023] = date(2023, 10, 25).toordinal()
+    return grams, openers
+
+
+def test_recursive_ridge_is_causal_and_anchors_on_the_previous_ridge_parent() -> None:
+    """The ridge parent dated t is shrunk toward the regularized parent dated t - 1, so
+    replacing the 2022 sample leaves every earlier ridge parent unchanged."""
+    grams, openers = collapsing_world()
+    ridge = st.fit_recursive(grams, 2, openers, kappa=1.0)
+    first = min(ridge)
+    assert ridge[first].ridge == 0.0
+    np.testing.assert_array_equal(
+        ridge[first].weights, st.fit_parents(grams, 2, openers)[first].weights
+    )
+    for t in range(first + 1, 2023):
+        again = st.fit_parent(grams, t, 2, openers, 1.0, ridge[t - 1].weights)
+        assert again is not None and ridge[t].ridge > 0.0
+        np.testing.assert_array_equal(again.weights, ridge[t].weights)
     other = dict(grams)
     x, y = make_design(n=300, true_w=(9.0, 9.0, 9.0, 9.0))
     other[2022] = st.Gram.from_design(x, y, last_day=date(2023, 4, 10).toordinal())
-    other_plain = st.fit_parents(other, 2, openers)
-    other_ridge = st.fit_parents(
-        other, 2, openers, kappa=10.0, anchors=st.lagged_anchors(other_plain)
-    )
-    for t in range(min(ridge), 2022):
-        np.testing.assert_array_equal(other_ridge[t].weights, ridge[t].weights)
-    # the old fixed anchor (the 2022 parent) moves them
-    fixed = st.fit_parents(grams, 2, openers, kappa=10.0, anchor=plain[2022].weights)
-    moved = st.fit_parents(other, 2, openers, kappa=10.0, anchor=other_plain[2022].weights)
-    assert not np.allclose(fixed[2021].weights, moved[2021].weights)
-    # the first parent has no earlier parent to anchor on and is fit unregularized
-    first = min(plain)
-    assert ridge[first].ridge == 0.0
-    np.testing.assert_array_equal(ridge[first].weights, plain[first].weights)
+    moved = st.fit_recursive(other, 2, openers, kappa=1.0)
+    for t in range(first, 2022):
+        np.testing.assert_array_equal(moved[t].weights, ridge[t].weights)
+    assert not np.allclose(moved[2022].weights, ridge[2022].weights)
 
 
-def test_select_ridge_folds_skip_parents_without_an_anchor() -> None:
-    grams, openers = season_grams_synthetic(range(2006, 2023))
+def test_responsiveness_measures_how_far_the_2022_parent_follows_its_own_data() -> None:
+    grams, openers = collapsing_world()
     plain = st.fit_parents(grams, 2, openers)
-    sel = st.select_ridge(grams, 2, openers, st.lagged_anchors(plain))
-    assert sel["kappa"] in st.RIDGE_KAPPAS
-    assert all(np.isfinite(v) for v in sel["scores"].values())
-    assert np.isnan(st.select_ridge(grams, 2, openers, {})["scores"]["0.0"])
+    assert st.responsiveness(plain, plain) == 1.0
+    weak = st.responsiveness(st.fit_recursive(grams, 2, openers, 0.001), plain)
+    strong = st.responsiveness(st.fit_recursive(grams, 2, openers, 100.0), plain)
+    assert weak > 0.95 and strong < 0.05
+
+
+def test_a_ridge_that_copies_its_anchor_is_never_selected() -> None:
+    """#462: v4's lagged ridge set the 2022-23 parent to the 2021-22 one. Here only the strong
+    strengths are stable and their 2022 parents ignore 2022 data, so no strength is admissible,
+    the unregularized parents are kept and the 2022 parent responds fully to 2022 data."""
+    grams, openers = collapsing_world()
+    plain = st.fit_parents(grams, 2, openers)
+    sel = st.select_ridge(grams, 2, openers, plain)
+    assert sel["grid"]["0.0"]["unstable"]
+    assert sel["grid"]["100.0"]["unstable"] is False
+    assert sel["grid"]["100.0"]["responsiveness"] < st.MIN_RESPONSIVENESS
+    assert not any(v["admissible"] for v in sel["grid"].values())
+    assert sel["kappa"] == 0.0 and sel["outcome"] == "no_admissible_strength"
+    fam = sb.fit_stack_family(grams, 2, openers, flagged=True)
+    assert fam["ridge"] is None and fam["used"] is fam["plain"]
+    # the 2022 parent in use responds materially to the 2022 sample
+    other = dict(grams)
+    x, y = make_design(n=300, true_w=(3.0, 0.5, 0.4, 1.0))
+    other[2022] = st.Gram.from_design(x, y, last_day=date(2023, 4, 10).toordinal())
+    fam2 = sb.fit_stack_family(other, 2, openers, flagged=True)
+    assert fam2["used"][2022].weights[0] - fam["used"][2022].weights[0] > 0.05
+
+
+def test_an_admissible_stabilizing_strength_is_selected_by_inner_fold_mse() -> None:
+    grams, openers = collapsing_world()
+    plain = st.fit_parents(grams, 2, openers)
+    sel = st.select_ridge(grams, 2, openers, plain, min_response=0.0)
+    assert sel["outcome"] == "selected" and sel["kappa"] > 0.0
+    ok = {k: v for k, v in sel["grid"].items() if v["admissible"]}
+    assert not sel["grid"][str(sel["kappa"])]["unstable"]
+    assert sel["scores"][str(sel["kappa"])] == min(v["mse"] for v in ok.values())
+    fam = sb.fit_stack_family(grams, 2, openers, flagged=True)  # default bound: nothing admissible
+    assert fam["kappa"] == 0.0
+
+
+def test_a_stable_family_is_never_regularized_or_made_unstable() -> None:
+    """#462: v4's ridge turned the stable `w2-0` family unstable. A family whose unregularized
+    parents pass the stability rule keeps them even when the primary stack is flagged."""
+    grams, openers = season_grams_synthetic(range(2006, 2023))
+    fam = sb.fit_stack_family(grams, 2, openers, flagged=True)
+    assert fam["stability"]["unstable"] is False
+    assert fam["selection"]["outcome"] == "not_needed" and fam["kappa"] == 0.0
+    assert fam["ridge"] is None and fam["used"] is fam["plain"]
 
 
 def test_inner_fold_report_scores_plain_possession_parents_and_ridge_separately() -> None:

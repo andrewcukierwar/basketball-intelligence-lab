@@ -399,12 +399,11 @@ def fit_stack_family(
     if st.LAST_TARGET in plain:
         out["stability"] = st.stability({t: f.weights for t, f in plain.items()})
     if flagged and st.LAST_TARGET in plain:
-        anchors = st.lagged_anchors(plain)
-        sel = st.select_ridge(grams, n_free, openers, anchors)
+        sel = st.select_ridge(grams, n_free, openers, plain)
         out["selection"] = sel
         out["kappa"] = sel["kappa"]
         if sel["kappa"] > 0:
-            out["ridge"] = st.fit_parents(grams, n_free, openers, sel["kappa"], anchors=anchors)
+            out["ridge"] = st.fit_recursive(grams, n_free, openers, sel["kappa"])
             out["stability_ridge"] = st.stability({t: f.weights for t, f in out["ridge"].items()})
     out["used"] = out["ridge"] if out["ridge"] is not None else plain
     return out
