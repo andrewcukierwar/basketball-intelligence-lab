@@ -1246,3 +1246,12 @@ V2 remains the event source of record.
   - **Data routes.** No Basketball-Reference/Sports Reference scraping or BRef-derived datasets at any era (ADR-0051). The pinned Era-1 segment today is the SportsDataverse 1993–94–1995–96 boxes in both mirrors (NBA-native `player_boxscores` and ESPN `player_box`/`team_box`); 1946–47–1992–93 requires the maintainer-run official NBA Stats capture (`scripts/capture_era1_nba_stats.py`, ADR-0051 route) or an explicitly licensed dataset. The ABA (1967–68–1975–76) is a separate league for identity and recording purposes and is out of the NBA-route scope until a permitted ABA source is separately approved.
 - **Unchanged:** ADR-0001 (zero published-label training), ADR-0014 prior-centering mechanics within an era, ADR-0051 rights posture (private storage, zero redistribution), ADR-0058, ADR-0066, all frozen baselines.
 - **Links:** [#492](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/492), [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0014, ADR-0051, ADR-0058, ADR-0066
+
+## ADR-0068 — EPM v2 freeze v3: rebind after pilot_sources pin additions (#491)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted (mechanical rebind under the #491 autonomous instruction; no model change).
+- **Evidence class:** Original (governance).
+- **Decision.** `epm-freeze-v3.json` supersedes `epm-freeze-v2.json` as the binding freeze record for `bil.models.epm.v2_outer`. The only hashed module that changed is `bil/data/pilot_sources.py` (1996–2000 pinned sources and the `has_pbpstats` evidence gate added for #491); all other 24 hashed modules, the configuration, inputs, and every EPM v2 result are unchanged, so no rescoring is required. `epm-freeze-v2` remains the historical record, verifiable at its commit `5cf5e50`. The M11 v1 freeze's historical reference to the v2 file is left as recorded.
+- **Unchanged:** ADR-0062's EPM v2 decision and configuration; ADR-0058; all frozen results.
+- **Links:** [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0062, ADR-0066

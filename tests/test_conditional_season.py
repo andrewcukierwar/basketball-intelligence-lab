@@ -54,7 +54,7 @@ def test_2025_accepted_with_opt_in_and_other_years_still_refused() -> None:
         with pytest.raises(ValueError, match="confirmatory holdout"):
             pilot_sources.pinned_season(year, conditional=True)
     with pytest.raises(ValueError, match="No pinned"):
-        pilot_sources.pinned_season(2000, conditional=True)
+        pilot_sources.pinned_season(1995, conditional=True)
 
 
 def test_conditional_sources_are_v3_only_and_pinned() -> None:
