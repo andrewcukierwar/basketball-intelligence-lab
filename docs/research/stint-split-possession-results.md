@@ -12,7 +12,10 @@ event sequence and sum to one possession unit. The exported stint and score
 ledgers match the canonical inputs row for row. The independent pilot rerun found
 zero violations across 26 checks per Gold season and 28 for Silver, including
 accepted game scores, box plus/minus, and player minutes within the pilot clock
-tolerance.
+tolerance. Of the accepted control points, 5,079,471 match a possession
+segment and 10 have canonical score credit outside the destination
+possession’s segment overlap. The score ledger also retains 28,447 unassigned
+dead-ball points and 1,306 unresolved points.
 
 The attempt ledger contains 1,150,622 FTA and 1,260,829 3PA, versus 1,150,621
 and 1,260,825 in the accepted-game team boxes. One team-game differs by one

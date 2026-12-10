@@ -49,7 +49,8 @@ rates. A zero denominator gives a missing rate.
   `(±223, 2)` leaves distance and xFG absent. Keep unmatched and team
   attempts visible by class. Use a fixed zone vocabulary for fitting.
 - Foul credit requires a known opposing canonical slot-two actor. The
-  source-supported type distinguishes shooting, personal, loose/off-ball,
+  source-supported type uses V2 action codes and all three descriptions or
+  V3 subtype and description. It distinguishes shooting, personal, loose/off-ball,
   reach-in, explicit bonus, take, offensive, flagrant, technical, double,
   flopping and unknown. Neutral double, technical and flopping events do
   not contribute actor credit. A rim link requires a matched restricted-area
@@ -72,7 +73,8 @@ rates. A zero denominator gives a missing rate.
   V3 team heaves have separate handling in 2025–26. Preserve raw shot labels
   for audit, use location and broad chart zones for xFG, and keep the
   affected tags out of the R4 default until demonstrated robust. Low actor
-  coverage is a diagnostic even when box totals exist.
+  coverage is a diagnostic even when box totals exist. A nominally non-null
+  box `pfd` column can be incomplete, as in 2004–05.
 
 ## Development gates
 
@@ -96,9 +98,9 @@ foul and origin labels remain diagnostics where the family gate fails.
 
 ```sh
 uv run --locked --extra openrapm --extra rapm --extra pilot python -m bil.features.pbp \
-  --output data/processed/features-v2-reviewed --cutoff 2026-07-01
+  --output data/processed/features-v2-delivery --cutoff 2026-07-01
 uv run --locked --extra openrapm --extra rapm --extra pilot python scripts/features_v2_validate.py \
-  --features data/processed/features-v2-reviewed --split data/processed/stint-split-v1-reviewed \
+  --features data/processed/features-v2-delivery --split data/processed/stint-split-v1-reviewed \
   --output /tmp/features-v2-lift.json
 ```
 

@@ -166,16 +166,17 @@ def event_features(db: duckdb.DuckDBPyConnection, cutoff: date) -> None:
         CREATE TEMP TABLE foul AS
         SELECT e.game_id, e.stream_revision, e.seq, g.game_date, g.observed_date, g.season_type,
                e.team_id AS committing_team_id,
-               CASE WHEN NOT regexp_matches(label, 'double|technical|t\\.foul|flopp')
+               CASE WHEN e.subtype NOT IN ('10','11','16','18')
+                         AND NOT regexp_matches(label, 'double|technical|t\\.foul|flopp')
                          AND a.team_id IN (g.home_team_id, g.away_team_id)
                          AND a.team_id <> e.team_id THEN a.player_id END AS drawn_player_id,
                CASE WHEN regexp_matches(label, 'flopp') THEN 'flopping'
-                    WHEN regexp_matches(label, 'double') THEN 'double'
-                    WHEN regexp_matches(label, 'technical|t\\.foul') THEN 'technical'
-                    WHEN regexp_matches(label, 'flagrant') THEN 'flagrant'
-                    WHEN regexp_matches(label, 'shooting|s\\.foul') THEN 'shooting'
-                    WHEN regexp_matches(label, 'take foul|transition take|personal take') THEN 'take'
-                    WHEN regexp_matches(label, 'loose ball|l\\.b\\.foul|off.ball') THEN 'off_ball'
+                    WHEN e.subtype IN ('10','16') OR regexp_matches(label, 'double') THEN 'double'
+                    WHEN e.subtype IN ('11','18') OR regexp_matches(label, 'technical|t\\.foul') THEN 'technical'
+                    WHEN e.subtype IN ('14','15') OR regexp_matches(label, 'flagrant') THEN 'flagrant'
+                    WHEN e.subtype = '2' OR regexp_matches(label, 'shooting|s\\.foul') THEN 'shooting'
+                    WHEN e.subtype IN ('28','31') OR regexp_matches(label, 'take foul|transition take|personal take') THEN 'take'
+                    WHEN e.subtype IN ('3','6') OR regexp_matches(label, 'loose ball|l\\.b\\.foul|off.ball|away.from.play') THEN 'off_ball'
                     WHEN regexp_matches(label, 'offensive|off\\.foul|charge') THEN 'offensive'
                     WHEN regexp_matches(label, 'reach.in') THEN 'reach_in'
                     WHEN regexp_matches(label, 'bonus|penalty foul') THEN 'bonus'

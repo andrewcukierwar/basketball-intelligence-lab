@@ -63,7 +63,10 @@ def raw_context(db: duckdb.DuckDBPyConnection, data: Path, source: SeasonSource)
                 kind = row["EVENTMSGTYPE"]
                 if kind not in ("1", "2", "3", "5", "6"):
                     continue
-                text = " ".join(row.get(k) or "" for k in ("HOMEDESCRIPTION", "VISITORDESCRIPTION"))
+                text = " ".join(
+                    row.get(k) or ""
+                    for k in ("HOMEDESCRIPTION", "VISITORDESCRIPTION", "NEUTRALDESCRIPTION")
+                )
                 rows.add(
                     (
                         pin,
@@ -72,8 +75,6 @@ def raw_context(db: duckdb.DuckDBPyConnection, data: Path, source: SeasonSource)
                         classify_v2(row),
                         row["EVENTMSGACTIONTYPE"],
                         text,
-                        row.get("PLAYER2_ID"),
-                        row.get("PLAYER2_TEAM_ID"),
                     )
                 )
             elif (
@@ -89,8 +90,6 @@ def raw_context(db: duckdb.DuckDBPyConnection, data: Path, source: SeasonSource)
                         classify_v3(row),
                         row["subType"],
                         row["description"],
-                        None,
-                        None,
                     )
                 )
     db.register(
@@ -104,16 +103,13 @@ def raw_context(db: duckdb.DuckDBPyConnection, data: Path, source: SeasonSource)
                 "shot_class",
                 "subtype",
                 "description",
-                "second_player",
-                "second_team",
             ],
         ),
     )
     db.execute("""
         CREATE TEMP TABLE event_context AS
         SELECT e.*, r.shot_class::VARCHAR AS shot_class, r.subtype::VARCHAR AS subtype,
-               r.description::VARCHAR AS description, r.second_player::VARCHAR AS second_player,
-               r.second_team::VARCHAR AS second_team
+               r.description::VARCHAR AS description
         FROM event e LEFT JOIN raw_event_context r
           ON e.game_id = r.game_id AND e.source_event_id = r.source_event_id
           AND e.source_refs[1].artifact_id = r.artifact_id
