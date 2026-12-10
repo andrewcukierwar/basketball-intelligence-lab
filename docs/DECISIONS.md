@@ -1230,3 +1230,24 @@ V2 remains the event source of record.
 - **Outcome (2026-12-10).** The amended gate (`1fe77eb`) still fails. The σ_0,O² profile LR is 6.62 > 3.84, and both starts agree to 1e-8. σ_0,D² gives 2.69, and every other check passes. #360 stops before the real-data fit again, pending a second maintainer decision ([gate report](research/pulse-kalman-gate.md)).
 - **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0064, ADR-0057
 
+## ADR-0066 — PULSE gate criterion 3 replaced by a preregistered joint-LR three-seed check (#360)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted, and **preregistered**: recorded and committed before any of the three seeds was simulated or fitted. The maintainer adopted it on #360 (2026-12-10) after the ADR-0065 amended gate failed on seed 2023 (σ_0,O² profile LR 6.62). It replaces criterion 3 of §3.7 for the main world. It does not adopt the Bonferroni option, and seed 2023's threshold is not moved a second time.
+- **Evidence class:** Original (policy).
+- **Decision.**
+  - Run the main-world design (TRUE_THETA, first season burn-in, `include_in_loglik`) on **fresh seeds 2025, 2026 and 2027**.
+  - On each seed, fit only the two-start unrestricted exact block-filter MLE (§3.6 procedure, ADR-0065 lower bounds). There are no profile fits.
+  - **Binding pass rule.**
+    - On every seed: the two starts agree within 1.0 log-likelihood unit, |log σ̂_ε² − log σ_ε²| ≤ log 1.1, and criterion 5 (the block filter with θ̂ correlates with the truth at least 0.98 × the block filter with the true θ).
+    - Pooled: Σ_k 2(ℓ_k(θ̂_k) − ℓ_k(θ_true)) ≤ χ²₂₁,₀.₉₅ = 32.67. Each seed contributes 7 degrees of freedom.
+  - Runner: `scripts/pulse_kalman_gate_joint.py`.
+  - **Kept as verified:** main-world criteria 1, 2 (6 re-entries) and 4, and stress-world criteria 2 and 5, all from the v2 run.
+  - **Disclosed:** seed 2023's v2 and v2-amended results remain in the [gate report](research/pulse-kalman-gate.md).
+- **Why.**
+  - The joint 7-df likelihood ratio tests every parameter at once, with exact asymptotic calibration and no multiplicity problem. Six per-parameter 95% profiles had a family-wise false-failure rate of about 26%.
+  - It needs only the MLE on each seed, about 15–30 minutes, instead of 12 profile fits.
+  - Seed 2023's joint LR was 16.62 on 7 degrees of freedom (p = 0.020). That seed is not reused.
+- **If it fails.** #360 stops before the real-data fit and reports. No further threshold change.
+- **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0065, ADR-0064
+
