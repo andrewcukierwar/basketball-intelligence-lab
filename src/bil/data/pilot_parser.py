@@ -38,7 +38,9 @@ from bil.data.pilot_inputs import GameBox, GameIssue, RawEvent, event_payload, s
 # marker in many games) borrow the period-start starter machinery; see parse_game.
 # v8 (#491): normalize accepts a jump ball at the full period clock as establishing
 # the period (previously missing_period_start); see pilot_normalize.timed_events.
-PARSER_VERSION = "pbpstats-1.3.11-bil-v8"
+# v9 (#491): duplicate period-start rows at the same full clock are inert in
+# timed_events (previously unresolved_clock_reset); see pilot_normalize.timed_events.
+PARSER_VERSION = "pbpstats-1.3.11-bil-v9"
 
 # Starter choices for ambiguous periods, keyed by (period, team ID).
 Starters = dict[tuple[int, int], tuple[int, ...]]
