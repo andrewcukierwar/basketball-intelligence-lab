@@ -29,7 +29,7 @@ IntArray = NDArray[np.int64]
 
 FOLDS = 5
 SEED = 2023
-RIDGE_ALPHAS = (0.1, 1.0, 10.0, 100.0, 1000.0)
+RIDGE_ALPHAS = (0.1, 1.0, 10.0, 100.0, 1000.0, 10_000.0, 100_000.0)  # widened at #475
 STACK = {"ridge": 0.4, "lgbm": 0.2, "xgb": 0.2, "cat": 0.2}  # Documented (C1)
 MODELS = tuple(STACK)
 ZONE_SLICE = slice(14, 19)  # the five shot-zone columns of features.COLUMNS

@@ -247,3 +247,111 @@ def test_write_daily_carries_previous_season_every_day(tmp_path: Path) -> None:
     assert {r[0] for r in got} == {2022}
     assert got[0][2] < got[0][1]
     assert sorted({r[4] for r in got}) == [-1.0, 1.5]
+
+
+# --- Season PULSE v2 fixes (#476, spec amended at #475) ---------------------------------------
+
+
+def test_target_decay_counts_canonical_seasons() -> None:
+    canonical = [2004, 2005, 2006, 2007, 2008, 2009, 2010, 2012]
+    w = dict(ss.target_parts(2014, canonical))
+    # 2012 is the latest canonical season before 2014: weight 1; 2010 one rank back: 0.5 ** 0.5.
+    assert w[2012] == 1.0
+    assert w[2010] == pytest.approx(0.5**0.5)
+    assert w[2009] == pytest.approx(0.5)
+    calendar = sum(0.5 ** ((2013 - k) / 2) for k in canonical)
+    assert sum(w.values()) > calendar  # missing seasons no longer remove weight
+
+
+def test_training_weights_are_one_budget_per_player() -> None:
+    from bil.models.pulse import features as feat
+
+    def sf(season: int, players: list[int], minutes: float) -> feat.SeasonFeatures:
+        n = len(players)
+        return feat.SeasonFeatures(season, np.array(players), np.full(n, minutes),
+                                   np.full(n, 1000.0), np.zeros((n, 50)))  # fmt: skip
+
+    feats = {k: sf(k, [1, 2, 3], 500.0) for k in (2010, 2011, 2012)}
+    feats[2012] = sf(2012, [1, 3], 500.0)
+    target = ss.Target(2013, np.array([1, 2, 3]), np.zeros(3), np.zeros(3),
+                       np.array([20_000.0, 5_000.0, 900.0]), 0.0, ())  # fmt: skip
+    tr = ss.training(2013, target, feats)
+    assert 3 not in tr.players  # E_i < 1,000 is dropped
+    for p, budget in ((1, 10_000.0), (2, 5_000.0)):
+        rows = tr.players == p
+        assert tr.weight[rows].sum() == pytest.approx(budget)
+    w1 = dict(zip(tr.seasons[tr.players == 1].tolist(), tr.weight[tr.players == 1], strict=True))
+    assert w1[2012] / w1[2010] == pytest.approx(2.0)  # half-life of two seasons
+
+
+def test_prior_is_centered_before_the_blend() -> None:
+    # Stack mean +0.5 and a zero-minute player: he gets the centered rookie mean exactly.
+    from bil.models.pulse import features as feat
+
+    class Const:
+        def __init__(self, v: np.ndarray) -> None:
+            self.v = v
+
+        def predict(self, x: np.ndarray) -> np.ndarray:
+            return self.v[: x.shape[0]]
+
+    players = np.array([10, 11, 12, 13, 14, 15])
+    vals = np.array([1.5, 0.5, -0.5, 1.0, 0.0, 0.5])
+    models = pr.ParentModels(
+        {s: [{"ridge": Const(vals), "lgbm": Const(vals), "xgb": Const(vals),
+              "cat": Const(vals)} for _ in range(5)] for s in ("o", "d")},
+        {s: {"ridge": Const(vals), "lgbm": Const(vals), "xgb": Const(vals), "cat": Const(vals)}
+         for s in ("o", "d")},
+        {},
+    )  # fmt: skip
+    # Predict per fold group: build one row per player so each fold sees its own slice.
+    f = feat.SeasonFeatures(2015, players, np.array([1000, 1000, 1000, 1000, 1000, 0.0]),
+                            np.array([500, 500, 500, 500, 500, 0.0]), np.zeros((6, 50)))  # fmt: skip
+    sp = ss.season_prior(f, models, (-0.3, -0.2))
+    o, d = sp.arms["pulse"]
+    assert o[-1] == pytest.approx(-0.3) and d[-1] == pytest.approx(-0.2)
+    full = f.poss > 0
+    assert float(np.sum(f.poss[full] * o[full])) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_season_centering_of_features() -> None:
+    from bil.models.pulse import features as feat
+
+    x = np.zeros((3, 50))
+    x[:, 0] = [1.0, 2.0, 6.0]
+    x[:, feat.COLUMNS.index("log_poss")] = [5.0, 6.0, 7.0]
+    x[2, 14] = np.nan
+    poss = np.array([1.0, 1.0, 2.0])
+    out = feat.center_columns(x, poss)
+    assert float(np.sum(poss * out[:, 0])) == pytest.approx(0.0)
+    np.testing.assert_array_equal(out[:, feat.COLUMNS.index("log_poss")], [5.0, 6.0, 7.0])
+    assert np.isnan(out[2, 14]) and float(out[0, 14]) == pytest.approx(0.0)
+
+
+def test_ridge_alpha_grid_reaches_100000() -> None:
+    assert pr.RIDGE_ALPHAS[-1] == 100_000.0 and 10_000.0 in pr.RIDGE_ALPHAS
+
+
+def test_decomposition_identity_and_centered_rookie_mean() -> None:
+    rng = np.random.default_rng(5)
+    ids = np.arange(1, 21)
+    off, de = _lineups(rng, 20, 400)
+    fixed = np.column_stack([rng.choice([-1.0, 1.0], 400), np.ones(400)])
+    g = rg.gram(off, de, fixed, rng.normal(0, 10, 400), np.ones(400), ids)
+    # Centered plain fit: exposure-weighted mean 0 on each side.
+    o_c, d_c = ss.centered_plain(g, ss.plain_fit(g))
+    assert float(np.sum(g.exposure * o_c)) == pytest.approx(0.0, abs=1e-9)
+    assert float(np.sum(g.exposure * d_c)) == pytest.approx(0.0, abs=1e-9)
+    players = ids[:18]  # two canonical players have no feature row
+    prior = (rng.normal(0.5, 1, 18), rng.normal(0.2, 1, 18))
+    sp = ss.SeasonPrior(players, np.full(18, 500.0), rng.uniform(100, 900, 18), {},
+                        {"pulse": prior}, (-0.4, -0.1))  # fmt: skip
+    lineups = ss.Lineups({2015: g}, {2015: 400})
+    r = ss.rate_season(2015, "pulse", sp, lineups, (5000.0, 6000.0))
+    dec = ss.decompose(r, sp)
+    np.testing.assert_allclose(dec.o, dec.o_prior_centered + dec.o_update, atol=1e-12)
+    np.testing.assert_allclose(dec.d, dec.d_prior_centered + dec.d_update, atol=1e-12)
+    w = np.where(np.isin(r.players, players), 1.0, 0.0)
+    w[np.isin(r.players, players)] = sp.poss
+    assert float(np.sum(w * dec.o)) == pytest.approx(0.0, abs=1e-9)
+    assert dec.o_prior_centered[-1] == pytest.approx(-0.4 - dec.center_o)  # rookie-mean fill

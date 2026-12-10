@@ -230,6 +230,33 @@ def season_features(
     return SeasonFeatures(season, ids.astype(np.int64), p_min, p_poss, x)
 
 
+#: Columns centered on the season's league mean (#475): all but minutes share and log possessions.
+CENTERED = np.array([c not in ("minutes_share", "log_poss") for c in COLUMNS])
+
+
+def league_means(x: FloatArray, weight: FloatArray) -> FloatArray:
+    """Weighted mean of each column over rows with a finite value (NaN where none)."""
+    ok = np.isfinite(x) & (weight[:, None] > 0)
+    w = np.where(ok, weight[:, None], 0.0)
+    den = w.sum(axis=0)
+    num = np.sum(w * np.where(ok, x, 0.0), axis=0)
+    out: FloatArray = np.where(den > 0, num / np.where(den > 0, den, 1.0), np.nan)
+    return out
+
+
+def center_columns(x: FloatArray, weight: FloatArray) -> FloatArray:
+    """Subtract the possession-weighted league mean from every ``CENTERED`` column (§3.3)."""
+    mean = league_means(x, weight)
+    out = x.copy()
+    out[:, CENTERED] -= mean[CENTERED][None, :]
+    return out
+
+
+def season_centered(f: SeasonFeatures) -> SeasonFeatures:
+    """The season's features centered on its own possession-weighted league means (#475)."""
+    return SeasonFeatures(f.season, f.players, f.minutes, f.poss, center_columns(f.x, f.poss))
+
+
 def first_seasons(box: Box) -> dict[int, int]:
     """Each player's first season with regular-season minutes in the pinned box logs."""
     order = np.lexsort((box.season, box.player))
