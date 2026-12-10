@@ -431,7 +431,11 @@ class AttributeTable:
         rookie mean age plus those seasons, and its three age terms follow from that age (#454,
         Original; minute-weighted age rises about 0.95 years per season before 2023). Rookies
         and players without a record keep the column means. ``attr_missing`` flags either one
-        missing."""
+        missing.
+
+        ``impute=None`` is the raw mode used only by ``impute_vector`` to compute the training
+        means: missing columns are left at 0 and no veteran age is imputed. That is safe because
+        ``impute_vector`` keeps only rows with known attributes (#465)."""
         at = self.position(players)
         present = at >= 0
         safe = np.where(present, at, 0)

@@ -144,10 +144,10 @@ Without the draft slot, the total differences are -0.006 for all players, -0.026
 
 **Scope.**
 - Unknown birth dates cover 17,399 of 14.3M box minutes (0.12%), and most of those are rookies (15,014 minutes, 195 players).
-- Veterans account for about 2,400 minutes across 29 players.
+- Veterans account for about 2,400 minutes across 29 players. These are players who *play* a season after their debut with an unknown birth date.
 
 **Effect on the private build `xpm-prior-v5` against `xpm-prior-v4`** (same inputs, built at `2e207d2`):
-- **Season-ahead rows.** 344 of the 625 rows with missing attributes and experience above zero move. Over those 344 rows, mean |Δ(P_O)| + |Δ(P_D)| is 0.172 per 100 (0.095 over all 625), and the largest single side is 0.80. 2,535 other rows (seasons 2022–25) move by at most 0.002 because their parents' ridges are refit. Box-only rows are unchanged.
+- **Season-ahead rows.** 344 of the 625 rows with missing attributes and experience above zero move. These rows cover far more than the 29 veterans above. `prior_rows` projects every player into season + 1 with experience = seasons since debut, so a rookie with an unknown birth date has an experience-1 season-ahead row the next season, whether or not he plays again. 193 of the 344 rows are such experience-1 rows. At a threshold of 0.01 per 100, 202 rows from 170 distinct players move, and 165 of those players are experience-1 rows (#465). Over those 344 rows, mean |Δ(P_O)| + |Δ(P_D)| is 0.172 per 100 (0.095 over all 625), and the largest single side is 0.80. 2,535 other rows (seasons 2022–25) move by at most 0.002 because their parents' ridges are refit. Box-only rows are unchanged.
 - **Alpha.** The selection is unchanged (1 for every mapping), and the RMSEs move by at most 2e-4.
 - **Falsification.** The demographic-minus-box total difference moves from 0.00539 to 0.00526 (interval about −0.036 to 0.053). Demographics are still not better.
 

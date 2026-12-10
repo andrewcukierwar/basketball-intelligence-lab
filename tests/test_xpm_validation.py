@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -431,6 +432,8 @@ def test_freeze_record_is_checked_against_the_commit_and_current_inputs(
 
 # The squash commit that landed the scored xPM v1 freeze (#355, PR #419).
 XPM_FREEZE_COMMIT = "f6aae53cde19dc17ea70692b1f53968494943da5"
+# PR #453 was squash-merged as 4278667; the scoring commit ccba48f is not on main (#465).
+XPM_FREEZE_V2_COMMIT = "4278667"
 
 
 def _has_commit(commit: str) -> bool:
@@ -506,3 +509,44 @@ def test_committed_v2_freeze_record_describes_v2() -> None:
     for arm in v.SUBSTITUTION_ARMS:
         params = frozen["arm_parameters"][arm]
         assert params["gamma_cos"] == frozen["arm_parameters"]["xpm"]["gamma_cos"]
+
+
+@pytest.mark.skipif(
+    not _has_commit(XPM_FREEZE_V2_COMMIT), reason="needs a git checkout with the v2 squash commit"
+)
+def test_committed_v2_freeze_record_matches_the_squash_commit() -> None:
+    """#465: xpm-freeze-v2 is historical at HEAD. On main its reachable commit is the squash
+    merge 4278667 (the scoring commit ccba48f lives only on the #428 branch). At 4278667 every
+    hashed source file and research doc matches the record. The one difference is
+    ADR-0061: ADR-0062 was appended in the same squash, so the raw ADR-0061 section gained one
+    trailing newline. It equals the frozen text after #455's trailing-whitespace
+    normalization."""
+    if not v.FREEZE.exists():
+        pytest.skip("needs the source checkout")
+    frozen = json.loads(v.FREEZE.read_text())
+    assert frozen["version"] == "xpm-freeze-v2"
+
+    def show(path: str) -> bytes:
+        return subprocess.check_output(
+            ["git", "show", f"{XPM_FREEZE_V2_COMMIT}:{path}"], cwd=v.ROOT
+        )
+
+    for path, digest in frozen["code_sha256"].items():
+        assert hashlib.sha256(show(path)).hexdigest() == digest, path
+    inputs = frozen["inputs_sha256"]
+    for key, digest in inputs.items():
+        if key.startswith("doc_"):
+            blob = show(f"docs/research/{key[4:]}")
+            assert hashlib.sha256(blob).hexdigest() == digest, key
+    decisions = show("docs/DECISIONS.md").decode()
+
+    def raw(name: str) -> str:
+        match = re.search(rf"^## {name} .*?(?=^## ADR-|\Z)", decisions, re.S | re.M)
+        assert match is not None
+        return match.group(0)
+
+    sha = v._sha_text
+    assert sha(raw("ADR-0056")) == inputs["adr_0056_text"]
+    assert sha(raw("ADR-0061")) != inputs["adr_0061_text"]  # the whitespace delta
+    assert raw("ADR-0061") == raw("ADR-0061").rstrip() + "\n\n"
+    assert sha(v.adr_text("ADR-0061", decisions)) == inputs["adr_0061_text"]

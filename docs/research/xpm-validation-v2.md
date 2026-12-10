@@ -1,6 +1,6 @@
 # xPM v2 validation on the M11 harness (#428)
 
-This document reruns the [#355 validation](xpm-validation.md) on the corrected v2 pipeline: #425 features, #426 stack and #427 possession recentering. The freeze record is [xpm-freeze-v2.json](xpm-freeze-v2.json). It was committed at `ccba48f` before any v2 outcome dated 2023-07-01 or later was scored. The run used that commit's source tree and freeze hash `74b44dbe…`. The machine-readable results are in [xpm-validation-v2.json](xpm-validation-v2.json), which `bil.models.xpm.report` builds from the private run outputs. The v1 record ([xpm-freeze-v1.json](xpm-freeze-v1.json), [xpm-validation-v1.json](xpm-validation-v1.json), [xpm-validation.md](xpm-validation.md)) is unchanged. The same report code, given `--freeze docs/research/xpm-freeze-v1.json --run <v1 run>`, still reproduces the committed v1 aggregate byte for byte, apart from three new keys.
+This document reruns the [#355 validation](xpm-validation.md) on the corrected v2 pipeline: #425 features, #426 stack and #427 possession recentering. The freeze record is [xpm-freeze-v2.json](xpm-freeze-v2.json). It was committed at `ccba48f` before any v2 outcome dated 2023-07-01 or later was scored. That commit is on branch `claude/issue-428-xpm-v2-validation`, not on `main`; `main` has the squash merge `4278667` (see Provenance). The run used `ccba48f`'s source tree and freeze hash `74b44dbe…`. The machine-readable results are in [xpm-validation-v2.json](xpm-validation-v2.json), which `bil.models.xpm.report` builds from the private run outputs. The v1 record ([xpm-freeze-v1.json](xpm-freeze-v1.json), [xpm-validation-v1.json](xpm-validation-v1.json), [xpm-validation.md](xpm-validation.md)) is unchanged. The same report code, given `--freeze docs/research/xpm-freeze-v1.json --run <v1 run>`, still reproduces the committed v1 aggregate byte for byte, apart from three new keys.
 
 **Evidence class.** Every result is **Experimental**, and the v2 labels are stricter than v1's ([ADR-0061](../DECISIONS.md#adr-0061--xpm-v2-amendments-after-v1-scoring-425-426-427)):
 - **v2 is not a fresh holdout.** The #425–#427 amendments were designed after v1 had been scored on 2023–26. Each one corrects a defect found in pre-2023 code or artifacts. Each replacement rule was a direct correction or was chosen on development seasons only, but the authors had seen v1's 2023+ results.
@@ -16,7 +16,7 @@ This document reruns the [#355 validation](xpm-validation.md) on the corrected v
 | Possession targets | `xpm-possessions-v2`: cumulative p̂ recentering (double-counted league drift) | `xpm-possessions-v3`: trailing 30-day recentering (#427) |
 | RAPM | `xpm-rapm-v2` | `xpm-rapm-v3`, re-selected on v3 targets with the same development procedure. It again selects h = 730, λ_O = 2,000, λ_D = 1,000. |
 | Prior | `xpm-prior-v3`; box α 1 (offense) and 100 (defense) | `xpm-prior-v4` (#425 imputation fix); the same development folds select α = 1 for every mapping. The grid is flat. |
-| Rolling | `xpm-rolling-v3` | `xpm-rolling-v4`. The schedule now runs to the last regular-season date. The universe now keeps any player with box minutes in the previous 1,825 days (851,216 vs 536,927 scored native rows). |
+| Rolling | `xpm-rolling-v2` | `xpm-rolling-v4`. The schedule now runs to the last regular-season date. The universe now keeps any player with box minutes in the previous 1,825 days (851,216 vs 536,927 scored native rows). |
 | Stack | `xpm-stack-v2`; stability ridge anchored non-causally; in-season κ = 100 | `xpm-stack-v4`. The ridge is anchored on the parent dated *t*−1, and the RateBook weights follow the league reference (#426). The in-season κ for `xpm` is 10. |
 | Arms | 8 (`gt-weight`, `foul-wide` omitted) | 10. `gt-weight` and `foul-wide` run as frozen-stack substitutions (§7.2). |
 | Game diagnostic | none | B2B-matched comparator pairs (§7.2) |
@@ -95,6 +95,38 @@ The "+b2b" and "b2b-refit" columns above therefore still give `xpm` a stronger e
 
 From #464, the code adds the B2B term as a fixed offset after each model's own head (`validation.b2b_head` and `calibrate_b2b`: a + b·raw + B, with a and b fit by OLS of margin − B on raw), so B enters every model with coefficient 1. The matched xPM model is `xpm-b2b-matched`, xPM's B2B-free layer under the same rule, scored against each `<comparator>+b2b` in place of `xpm-b2b-refit`. This applies to the next freeze version and to M11's final comparison (#349).
 
+## Year-to-year stability and next-season RAPM (secondary, descriptive)
+
+These were in [xpm-validation-v2.json](xpm-validation-v2.json) but missing from this page (#465). Definitions are as in [v1](xpm-validation.md#year-to-year-stability-and-next-season-rapm):
+- **Year-to-year:** the Pearson correlation of end-of-regular-season total rating between consecutive seasons, on the players the model rates in both.
+- **Next-season RAPM:** the correlation of total rating with the following season's #28 independent RAPM (≥ 250 possessions per role).
+
+v1 values are in parentheses where v1 scored the model. They decide nothing.
+
+| Model | Year-to-year 2023→24 | Year-to-year 2024→25 | Players, 2023→24 / 2024→25 | Next-season RAPM, 2023 | Next-season RAPM, 2024 |
+| --- | --- | --- | --- | --- | --- |
+| `xpm` | 0.845 (0.846) | 0.857 (0.856) | 926 / 971 (583 / 576) | 0.446 (0.451) | 0.480 (0.482) |
+| `xpm-ctx-base` | 0.843 (0.843) | 0.855 (0.853) | 926 / 971 (583 / 576) | 0.445 (0.450) | 0.481 (0.483) |
+| `xpm-foul-wide` | 0.845 | 0.857 | 926 / 971 | 0.446 | 0.480 |
+| `xpm-gt-weight` | 0.846 | 0.859 | 926 / 971 | 0.449 | 0.475 |
+| `xpm-prior-box` | 0.850 (0.851) | 0.860 (0.860) | 926 / 971 (583 / 576) | 0.453 (0.456) | 0.481 (0.483) |
+| `xpm-raw` | 0.855 (0.849) | 0.861 (0.855) | 926 / 971 (583 / 576) | 0.431 (0.429) | 0.456 (0.460) |
+| `xpm-stack-poss` | 0.889 (0.891) | 0.893 (0.895) | 926 / 971 (583 / 576) | 0.449 (0.453) | 0.477 (0.474) |
+| `xpm-static` | 0.817 (0.817) | 0.819 (0.824) | 584 / 579 | 0.339 (0.342) | 0.415 (0.415) |
+| `xpm-w2-0` | 0.854 (0.850) | 0.863 (0.859) | 926 / 971 (583 / 576) | 0.444 (0.447) | 0.475 (0.477) |
+| `xpm-w2-50` | 0.843 (0.845) | 0.855 (0.854) | 926 / 971 (583 / 576) | 0.445 (0.452) | 0.482 (0.482) |
+| `lebron` | 0.889 (0.889) | 0.881 (0.881) | 2,051 / 2,154 | 0.411 (0.411) | 0.446 (0.446) |
+| `darko_dpm` | 0.927 (0.927) | 0.911 (0.911) | 1,071 / 1,174 | 0.445 (0.445) | 0.422 (0.422) |
+| `ei_daily` | 0.818 (0.818) | 0.768 (0.768) | 600 / 636 | 0.423 (0.423) | 0.422 (0.422) |
+| `openrapm` | 0.718 (0.718) | 0.676 (0.676) | 583 / 577 | 0.416 (0.416) | 0.405 (0.405) |
+| `bpm_bpm2` | 0.820 (0.820) | 0.810 (0.810) | 583 / 577 | 0.396 (0.396) | 0.374 (0.374) |
+| `pipm_classic` | 0.835 (0.835) | 0.816 (0.816) | 583 / 577 | 0.461 (0.461) | 0.466 (0.466) |
+
+- **Player pools grew with the #425 universe.** Every in-season xPM arm's year-to-year pool rose by about 60–70%: 583 → 926 for 2023→24 and 576 → 971 for 2024→25. The rolling universe now keeps any player with box minutes in the previous 1,825 days, so inactive players stay rated (Inferred: most of the added pairs are players with few or no minutes). `xpm-static` (season-ahead only) keeps 584 and 579.
+  - The correlations are therefore not on comparable sets, against v1 or across models.
+  - `xpm`'s year-to-year correlation is essentially unchanged (0.845 against 0.846; 0.857 against 0.856), but over a broader and different population. No common-set recomputation was done, because it would be a new post-freeze analysis.
+- **Next-season RAPM is on the same 414 and 415 players as v1.** `xpm` dipped slightly: 0.451 → 0.446 for 2023 and 0.482 → 0.480 for 2024. `xpm-raw` and `xpm-stack-poss` moved by similar small amounts in both directions. `static` again predicts next-season RAPM worst among the xPM arms.
+
 ## Shared M11 views (secondary)
 
 v2 is scored on the current M11 harness, which adds a `context_calibrated` possession view (ADR-0058) that v1's harness did not have. The #425 universe adds about 46% more snapshot rows, mostly inactive players. M11 subtracts the unweighted snapshot mean, so the shared `context_matched` and `context_free` levels shift with these rows, and `context_calibrated` is the comparable shared possession view (freeze deviation, §7.2). Each delta is `xpm` minus reference possession MSE.
@@ -145,7 +177,7 @@ With the causal *t*−1 anchor, the stability ridge selects κ between 0 and 100
 
 ## Provenance and deviations
 
-- **Commits.** The freeze and scoring ran at `ccba48f` (branch `claude/issue-428-xpm-v2-validation`). `xpm-rapm-v3` and `xpm-prior-v4` manifests record branch commits `97fa6e2` and `7e8ca61`. These reached `main` by squash merge, and their module hashes equal the frozen code (§7.2).
+- **Commits.** The freeze and scoring ran at `ccba48f` (branch `claude/issue-428-xpm-v2-validation`; PR #453 was squash-merged as `4278667`, so `ccba48f` is not reachable from `main`). `xpm-rapm-v3` and `xpm-prior-v4` manifests record branch commits `97fa6e2` and `7e8ca61`. These reached `main` by squash merge, and their module hashes equal the frozen code (§7.2).
 - **Known deviations.** All are recorded in the freeze record before scoring: ADR-0061 labels, the overlapping B2B constant, γ = 0, the universe's effect on the shared views, and the shared-view −2 wrapper for `xpm` arms against canonical 0 for BPM and PIPM.
 - **Report code.** `bil.models.xpm.report` gained `--freeze`, `version`, `substitution_arms`, `b2b_matched` and the `context_calibrated` view after scoring. It is outside the frozen closure and adds no scoring of its own.
 - **Not done.** The optional external diagnostic against published XPM ratings was not run (specification §6). There is still no native playoff game view.
@@ -160,4 +192,4 @@ python -m bil.models.xpm.validation shared --data data --exports data/processed/
 python -m bil.models.xpm.report --run data/processed/xpm-validation-v2 --output docs/research/xpm-validation-v2.json
 ```
 
-`score` and `shared` refuse to run unless the freeze record is committed and every hashed input and source file matches it. After the report change and this document were added (`77a1a8f`), `check_freeze` still returned `74b44dbe…`. **The freeze is historical at the merged HEAD.** ADR-0062 (#438) was appended to `docs/DECISIONS.md` after ADR-0061, so the ADR-0061 section that `adr_text` extracts now ends with one extra blank line. `check_freeze` therefore refuses on `inputs_sha256.adr_0061_text`. The ADR's wording is unchanged: the two texts are equal after `rstrip()`. To replay, use `ccba48f`, which is the scoring commit. Since #455, `adr_text` trims a section's trailing whitespace to a single newline, so ADRs appended later no longer change the hash. Under that rule the ADR-0061 text again hashes to the frozen value (`27015a93…`), but ADR-0056's does not. Before #454 and #455, v2's code hashes still matched `main`, and only the ADR-0061 text made the freeze historical. #454 changed `features.py` and #455 changed `validation.py`, and v2 hashes both files. The v2 freeze therefore stays historical, and replay at `ccba48f` remains the rule.
+`score` and `shared` refuse to run unless the freeze record is committed and every hashed input and source file matches it. After the report change and this document were added (`77a1a8f`), `check_freeze` still returned `74b44dbe…`. **The freeze is historical at the merged HEAD.** ADR-0062 (#438) was appended to `docs/DECISIONS.md` after ADR-0061, so the ADR-0061 section that `adr_text` extracts now ends with one extra blank line. `check_freeze` therefore refuses on `inputs_sha256.adr_0061_text`. The ADR's wording is unchanged: the two texts are equal after `rstrip()`. **Replay (#465).** On `main`'s history the freeze commit is the squash merge `4278667`. Every `code_sha256` entry, every hashed research doc and the ADR-0056 text match the record there. `test_committed_v2_freeze_record_matches_the_squash_commit` checks this. The one difference is `adr_0061_text`: ADR-0062 arrived in the same squash, so the raw ADR-0061 section has one extra trailing newline. Under #455's trailing-whitespace normalization it hashes to the frozen value. `check_freeze` at `4278667` therefore refuses only on that whitespace key. A byte-exact replay runs at `ccba48f`, which is kept on the remote branch above. Since #455, `adr_text` trims a section's trailing whitespace to a single newline, so ADRs appended later no longer change the hash. Under that rule the ADR-0061 text again hashes to the frozen value (`27015a93…`), but ADR-0056's does not. Before #454 and #455, v2's code hashes still matched `main`, and only the ADR-0061 text made the freeze historical. #454 changed `features.py` and #455 changed `validation.py`, and v2 hashes both files. The v2 freeze therefore stays historical, and replay at `ccba48f` remains the rule.
