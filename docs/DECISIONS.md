@@ -1100,3 +1100,34 @@ V2 remains the event source of record.
   - **Opening K0:** −0.017 [−0.036, −0.0004].
 
   The freeze stands. The canonical `epm_v2` export for #348 is private (`epm_v2/outer-v1/combined`). The §9 Expected EPM agreement was run afterwards (descriptive only): total r 0.884 for `epm_v2` vs 0.874 for v1.
+
+## ADR-0063 — xPM stability ridge: recursive anchor, responsiveness bound and fallback (#462)
+
+- **Date:** 2026-12-09.
+- **Status:** Accepted (lead, under the maintainer's 2026-12-09 instruction to work through #462–#465). This decision binds the next xPM freeze version. `xpm-freeze-v1` and `xpm-freeze-v2` stay as recorded.
+- **Evidence class:** Original (methodology amendment). The supporting numbers are Experimental and pre-2023 only.
+- **Context.**
+  - #426 (ADR-0061) shrank the parent dated *t* toward the unregularized parent dated *t*−1.
+  - A review of `xpm-stack-v4.json` (#462) found that at the κ the inner folds picked (10 for `xpm`, chosen on a 0.01% MSE difference), the 2022–23 parent, which drives every 2023+ rating, was a copy of the unregularized 2021–22 parent.
+  - No arm passed the stability rule after the ridge, and the ridge turned the stable `w2-0` family unstable.
+  - Both v1 and v2 had been scored on 2023+ outcomes before this review. No 2023+ outcome was read for this decision.
+- **Decision** (spec §3.6 amended):
+  - The ridge anchor is recursive: the parent dated *t* is shrunk toward the regularized parent dated *t*−1.
+  - A strength is admissible only if its parents pass the stability rule and its 2022–23 parent covers at least half the distance from its anchor to the unregularized 2022–23 parent (`stack.responsiveness` ≥ 0.5).
+  - The inner folds pick the admissible strength with the lowest MSE.
+  - A family that is already stable is never regularized.
+  - If no strength is admissible, the unregularized parents are kept and the family is reported as unstable.
+  - The grid, the folds and the stability rule are unchanged.
+- **Alternatives considered on pre-2023 folds** (from an exploratory script over the same pre-2023 Grams; not committed, and the numbers are not in `xpm-stack-v5.json`):
+  - **Lagged anchor with the new bound.** No stable strength reaches responsiveness 0.5 on any unstable arm (best: `raw` 0.43 at κ = 0.1; none stable for `xpm`, `ctx-base` or `prior-box`).
+  - **Fixed equal weights (1/4 per component and side).** This is stable at κ = 0.1 on every unstable arm, with responsiveness 0.62–0.71 measured from that anchor. It was not adopted, for two reasons:
+    - It changes the remedy's estimand. The preregistered remedy shrinks toward the stack's own weights, and the recursive anchor is the causal version of that; a fixed external prior on the weights is a different estimand.
+    - At κ = 0.1 it raises the inner-fold MSE for `xpm` (+0.004), `w2-0` (+0.049) and `raw` (+0.107).
+  - **Open for the maintainer.** This is a judgment call between two defensible designs, and #462 listed both as acceptable.
+- **Disclosure.** The 0.5 bound was set after inspecting the pre-2023 grid (responsiveness and stability by κ). The outcome is the same for any bound above 0.36, because for every unstable margin arm the stable strengths have responsiveness ≤ 0.355. A bound of 0.355 or less would admit `w2-50` at κ = 0.1, and 0.128 or less would admit `xpm` at κ = 1.
+- **Outcome (`xpm-stack-v5`, the same inputs as v4, pre-2023 only):**
+  - For `xpm`, `w2-50`, `raw`, `ctx-base` and `prior-box`, no strength is admissible. These arms keep their unregularized parents, and the stability falsification stands unremedied.
+  - `w2-0` and `stack-poss` are stable and are not regularized.
+  - Every arm now uses its unregularized parents. For `xpm`, the 2022–23 in-season weights are the plain fit: `P_D` 0.155 and `B90_D` 0.098, against v4's ridge values of 0.247 and 0.021.
+- **Unchanged:** ADR-0056, ADR-0061's evidence labels, project plan rules 1–8, zero temporal leakage, and both earlier freezes and their results. `xpm-freeze-v2` was already historical at HEAD. The spec amendment here and the #464 `b2b_matched` change add record differences at HEAD (disclosed in `xpm-validation-v2.md`, Provenance).
+- **Links:** [#462](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/462), [#426](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/426), [#428](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/428), ADR-0061, [xpm-stack.md](research/xpm-stack.md#v5-462-recursive-ridge-and-fallback)

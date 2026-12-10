@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -64,6 +65,11 @@ def test_model_ids_and_pairs_follow_spec_section_7() -> None:
     for name in v.GAME_COMPARATORS:
         assert v.GAME_B2B_MATCHED[f"xpm_b2b_off_vs_{name}"] == ("xpm-b2b-off", name)
         assert v.GAME_B2B_MATCHED[f"xpm_vs_{name}+b2b"] == ("xpm", f"{name}+b2b")
+        assert v.GAME_B2B_MATCHED[f"xpm_b2b_matched_vs_{name}+b2b"] == (
+            "xpm-b2b-matched",
+            f"{name}+b2b",
+        )
+        assert f"xpm_b2b_refit_vs_{name}+b2b" in v.GAME_B2B_MATCHED_V2
     assert v.BOOTSTRAP_RESAMPLES == 2000 and v.BOOTSTRAP_SEED == 2023
 
 
@@ -212,6 +218,39 @@ def test_game_heads_are_fit_on_the_b_hat_layer_never_minus_1_70() -> None:
         out["overlap-cos"][0], calibrate(v.layer_raw(t, "cos", forecast.B2B_X2), cos_head)[0]
     )
     assert all(np.all((p > 0) & (p < 1)) for _, p in out.values())
+
+
+def test_b2b_matched_contribution_is_identical_for_every_model_and_rating_scale() -> None:
+    """#464: the B2B term enters every model's margin with coefficient 1 after its own head, so
+    halving a comparator's raw signal leaves its B2B contribution equal to xpm's. The #428
+    single slope on raw + B2B scaled B2B by each model's rating-scale slope."""
+    from bil.evaluation.m11 import calibrate, daily_head
+
+    t = _table()
+    games = _games()
+    b2b = v.b2b_term(t, games)
+    assert np.any(b2b != 0.0)
+    raw = np.random.default_rng(11).normal(0, 4, len(games))
+    contributions = []
+    for scale in (1.0, 0.5):
+        head = v.b2b_head(games, scale * raw, b2b)
+        with_b2b = v.calibrate_b2b(scale * raw, head, b2b)[0]
+        without = v.calibrate_b2b(scale * raw, head, np.zeros_like(b2b))[0]
+        contributions.append(with_b2b - without)
+        np.testing.assert_allclose(with_b2b, calibrate(scale * raw, head)[0] + b2b)
+    np.testing.assert_allclose(contributions[0], b2b)
+    np.testing.assert_allclose(contributions[1], b2b)
+    # xpm-b2b-matched: xpm's B2B-free layer with the same offset head
+    layer = v.layer_raw(t, "load", 0.0)
+    xm = v.xpm_b2b_matched(t, games, games)
+    head_x = v.b2b_head(games, layer, b2b)
+    np.testing.assert_allclose(xm[0], calibrate(layer, head_x)[0] + b2b)
+    assert np.all((xm[1] > 0) & (xm[1] < 1))
+    # the old construction attenuated a half-scale comparator's B2B by its slope
+    old = [daily_head(games, s * raw + b2b)["b"] for s in (1.0, 0.5)]
+    assert not np.isclose(old[0], old[1])
+    with pytest.raises(ValueError, match="differ in length"):
+        v.b2b_head(games, raw, b2b[:-1])
 
 
 def test_forecast_positions_require_every_game_date_and_non_neutral() -> None:
@@ -393,6 +432,8 @@ def test_freeze_record_is_checked_against_the_commit_and_current_inputs(
 
 # The squash commit that landed the scored xPM v1 freeze (#355, PR #419).
 XPM_FREEZE_COMMIT = "f6aae53cde19dc17ea70692b1f53968494943da5"
+# PR #453 was squash-merged as 4278667; the scoring commit ccba48f is not on main (#465).
+XPM_FREEZE_V2_COMMIT = "4278667"
 
 
 def _has_commit(commit: str) -> bool:
@@ -462,9 +503,50 @@ def test_committed_v2_freeze_record_describes_v2() -> None:
     assert set(frozen["builds"]) == {*v.UPSTREAM, v.STACK}
     assert frozen["omitted_arms"]["arms"] == []
     assert frozen["substitution_arms"]["arms"] == list(v.SUBSTITUTION_ARMS)
-    assert set(frozen["b2b_matched"]["pairs"]) == set(v.GAME_B2B_MATCHED)
+    assert set(frozen["b2b_matched"]["pairs"]) == set(v.GAME_B2B_MATCHED_V2)
     assert set(frozen["arm_parameters"]) == set(v.ARMS)
     assert "adr_0061_text" in frozen["inputs_sha256"]
     for arm in v.SUBSTITUTION_ARMS:
         params = frozen["arm_parameters"][arm]
         assert params["gamma_cos"] == frozen["arm_parameters"]["xpm"]["gamma_cos"]
+
+
+@pytest.mark.skipif(
+    not _has_commit(XPM_FREEZE_V2_COMMIT), reason="needs a git checkout with the v2 squash commit"
+)
+def test_committed_v2_freeze_record_matches_the_squash_commit() -> None:
+    """#465: xpm-freeze-v2 is historical at HEAD. On main its reachable commit is the squash
+    merge 4278667 (the scoring commit ccba48f lives only on the #428 branch). At 4278667 every
+    hashed source file and research doc matches the record. The one difference is
+    ADR-0061: ADR-0062 was appended in the same squash, so the raw ADR-0061 section gained one
+    trailing newline. It equals the frozen text after #455's trailing-whitespace
+    normalization."""
+    if not v.FREEZE.exists():
+        pytest.skip("needs the source checkout")
+    frozen = json.loads(v.FREEZE.read_text())
+    assert frozen["version"] == "xpm-freeze-v2"
+
+    def show(path: str) -> bytes:
+        return subprocess.check_output(
+            ["git", "show", f"{XPM_FREEZE_V2_COMMIT}:{path}"], cwd=v.ROOT
+        )
+
+    for path, digest in frozen["code_sha256"].items():
+        assert hashlib.sha256(show(path)).hexdigest() == digest, path
+    inputs = frozen["inputs_sha256"]
+    for key, digest in inputs.items():
+        if key.startswith("doc_"):
+            blob = show(f"docs/research/{key[4:]}")
+            assert hashlib.sha256(blob).hexdigest() == digest, key
+    decisions = show("docs/DECISIONS.md").decode()
+
+    def raw(name: str) -> str:
+        match = re.search(rf"^## {name} .*?(?=^## ADR-|\Z)", decisions, re.S | re.M)
+        assert match is not None
+        return match.group(0)
+
+    sha = v._sha_text
+    assert sha(raw("ADR-0056")) == inputs["adr_0056_text"]
+    assert sha(raw("ADR-0061")) != inputs["adr_0061_text"]  # the whitespace delta
+    assert raw("ADR-0061") == raw("ADR-0061").rstrip() + "\n\n"
+    assert sha(v.adr_text("ADR-0061", decisions)) == inputs["adr_0061_text"]
