@@ -1,0 +1,242 @@
+{
+ "all_pass": true,
+ "git_commit": "cfcbd5d387dd663ec98986efb3238599a68a8ac3",
+ "per_seed": {
+  "2025": {
+   "abs_log_error": {
+    "q_d": 0.17013222824889151,
+    "q_o": 0.2196113174382699,
+    "qoff_d": 0.2996008745497629,
+    "qoff_o": 0.3657557606020474,
+    "s0_d": 0.20099778305938654,
+    "s0_o": 0.21771452177243766,
+    "sigma2": 0.0036916179113685296
+   },
+   "c5": {
+    "corr_block_theta_hat": 0.781030123109754,
+    "corr_block_true": 0.7810470778945883,
+    "pass": true,
+    "ratio": 0.9999782922370313
+   },
+   "fits": [
+    {
+     "converged": true,
+     "evaluations": 301,
+     "iterations": 21,
+     "loglik": -528289.6901701936,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100098,
+     "seconds": 844.9,
+     "theta": {
+      "q_d": 0.008435532676501573,
+      "q_o": 0.008028307836524785,
+      "qoff_d": 1.3493201520743834,
+      "qoff_o": 1.4416031033790684,
+      "s0_d": 4.890488245359279,
+      "s0_o": 4.972928405028693,
+      "sigma2": 1.0036984403254356
+     }
+    },
+    {
+     "converged": true,
+     "evaluations": 327,
+     "iterations": 20,
+     "loglik": -528289.6901702152,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100098,
+     "seconds": 910.2,
+     "theta": {
+      "q_d": 0.008435876647125296,
+      "q_o": 0.008028074493366937,
+      "qoff_d": 1.3492732527277063,
+      "qoff_o": 1.441626635527852,
+      "s0_d": 4.890430826622825,
+      "s0_o": 4.972768441203999,
+      "sigma2": 1.0036984523680856
+     }
+    }
+   ],
+   "loglik_hat": -528289.6901701937,
+   "loglik_hat_from_fit": -528289.6901701936,
+   "loglik_true": -528290.7804599875,
+   "lr_joint_7df": 2.1805795875843614,
+   "observations": 100098,
+   "pass": true,
+   "sigma2_ok": true,
+   "starts_agree": true,
+   "theta_hat": {
+    "q_d": 0.008435532676501573,
+    "q_o": 0.008028307836524785,
+    "qoff_d": 1.3493201520743834,
+    "qoff_o": 1.4416031033790684,
+    "s0_d": 4.890488245359279,
+    "s0_o": 4.972928405028693,
+    "sigma2": 1.0036984403254356
+   }
+  },
+  "2026": {
+   "abs_log_error": {
+    "q_d": 0.8492273949288629,
+    "q_o": 0.2847135229095006,
+    "qoff_d": 0.8949594282963171,
+    "qoff_o": 11.502785909595113,
+    "s0_d": 0.3320467841844812,
+    "s0_o": 0.0034086510138922055,
+    "sigma2": 0.010139555375115353
+   },
+   "c5": {
+    "corr_block_theta_hat": 0.7908703055639829,
+    "corr_block_true": 0.7909668062318401,
+    "pass": true,
+    "ratio": 0.999877996564335
+   },
+   "fits": [
+    {
+     "converged": true,
+     "evaluations": 535,
+     "iterations": 36,
+     "loglik": -528052.4180724721,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100010,
+     "seconds": 1475.7,
+     "theta": {
+      "q_d": 0.004277009525868455,
+      "q_o": 0.013293784569824474,
+      "qoff_d": 2.4473881232542154,
+      "qoff_o": 1.0101911335110624e-05,
+      "s0_d": 5.575354777936234,
+      "s0_o": 4.013746461209002,
+      "sigma2": 1.0101911335110627
+     }
+    },
+    {
+     "converged": true,
+     "evaluations": 587,
+     "iterations": 42,
+     "loglik": -528052.4180724656,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100010,
+     "seconds": 1625.8,
+     "theta": {
+      "q_d": 0.004277452824914497,
+      "q_o": 0.013293811363255931,
+      "qoff_d": 2.447236498894056,
+      "qoff_o": 1.0101911348502965e-05,
+      "s0_d": 5.575272222512886,
+      "s0_o": 4.01365786828474,
+      "sigma2": 1.0101911348502968
+     }
+    }
+   ],
+   "loglik_hat": -528052.4180724657,
+   "loglik_hat_from_fit": -528052.4180724656,
+   "loglik_true": -528057.954947477,
+   "lr_joint_7df": 11.073750022565946,
+   "observations": 100010,
+   "pass": true,
+   "sigma2_ok": true,
+   "starts_agree": true,
+   "theta_hat": {
+    "q_d": 0.004277452824914497,
+    "q_o": 0.013293811363255931,
+    "qoff_d": 2.447236498894056,
+    "qoff_o": 1.0101911348502965e-05,
+    "s0_d": 5.575272222512886,
+    "s0_o": 4.01365786828474,
+    "sigma2": 1.0101911348502968
+   }
+  },
+  "2027": {
+   "abs_log_error": {
+    "q_d": 0.01993031657871125,
+    "q_o": 0.18701148996471773,
+    "qoff_d": 0.15539386875823813,
+    "qoff_o": 0.3201644205531482,
+    "s0_d": 0.032546871238326336,
+    "s0_o": 0.019368777929564596,
+    "sigma2": 0.001309360923101782
+   },
+   "c5": {
+    "corr_block_theta_hat": 0.7832258163242868,
+    "corr_block_true": 0.783290667680777,
+    "pass": true,
+    "ratio": 0.9999172065247729
+   },
+   "fits": [
+    {
+     "converged": true,
+     "evaluations": 327,
+     "iterations": 23,
+     "loglik": -527785.1428256216,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100064,
+     "seconds": 915.3,
+     "theta": {
+      "q_d": 0.009803149051542361,
+      "q_o": 0.00829502331460793,
+      "qoff_d": 0.8558536884341746,
+      "qoff_o": 1.3771430255283115,
+      "s0_d": 3.8720171922569313,
+      "s0_o": 3.923198765635777,
+      "sigma2": 1.0013102285849835
+     }
+    },
+    {
+     "converged": true,
+     "evaluations": 262,
+     "iterations": 19,
+     "loglik": -527785.14282558,
+     "message": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+     "observations": 100064,
+     "seconds": 737.3,
+     "theta": {
+      "q_d": 0.009802669792837235,
+      "q_o": 0.008294342061608886,
+      "qoff_d": 0.8560779287213572,
+      "qoff_o": 1.3773542110604626,
+      "s0_d": 3.871908313934674,
+      "s0_o": 3.9232703666386795,
+      "sigma2": 1.0013102185103715
+     }
+    }
+   ],
+   "loglik_hat": -527785.1428255806,
+   "loglik_hat_from_fit": -527785.14282558,
+   "loglik_true": -527785.556979203,
+   "lr_joint_7df": 0.828307244926691,
+   "observations": 100064,
+   "pass": true,
+   "sigma2_ok": true,
+   "starts_agree": true,
+   "theta_hat": {
+    "q_d": 0.009802669792837235,
+    "q_o": 0.008294342061608886,
+    "qoff_d": 0.8560779287213572,
+    "qoff_o": 1.3773542110604626,
+    "s0_d": 3.871908313934674,
+    "s0_o": 3.9232703666386795,
+    "sigma2": 1.0013102185103715
+   }
+  }
+ },
+ "pooled_lr_21df": 14.082636855076998,
+ "pooled_p_value": 0.8660235670123062,
+ "python": "3.14.3",
+ "runtime_seconds": 6603.1,
+ "seeds": [
+  2025,
+  2026,
+  2027
+ ],
+ "spec": "pulse-methodology.md \u00a73.7, criterion 3 as replaced by ADR-0066",
+ "threshold": 32.67,
+ "true_theta": {
+  "q_d": 0.01,
+  "q_o": 0.01,
+  "qoff_d": 1.0,
+  "qoff_o": 1.0,
+  "s0_d": 4.0,
+  "s0_o": 4.0,
+  "sigma2": 1.0
+ }
+}

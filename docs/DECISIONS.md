@@ -1135,7 +1135,7 @@ V2 remains the event source of record.
 ## ADR-0064 — PULSE amendments after the #360 gate failure: exact block-filter MLE and Season PULSE v2
 
 - **Date:** 2026-12-09.
-- **Status:** Accepted. The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
+- **Status:** Accepted; criterion 3 replaced by the preregistered three-seed joint-LR rule of ADR-0067, after its σ_0² tolerance was amended post hoc by [ADR-0066](#adr-0066--pulse-gate-criterion-3-σ_0²-by-profile-coverage-post-hoc-mle-bounds-and-as-of-fixes-360). The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
 - **Evidence class:** Original (methodology amendment). The supporting evidence is synthetic, or comes from pre-2023 build diagnostics of `pulse-season-v3`.
 - **Context.**
   - The #360 synthetic gate failed criterion 3 ([pulse-kalman-gate.md](research/pulse-kalman-gate.md)). The diagonal-filter MLE's profile intervals excluded the true q_O and Q_off,O.
@@ -1216,3 +1216,56 @@ V2 remains the event source of record.
   - **Cohorts.** Gold 2023–25 and Silver 2025–26, regular season and held-checkpoint playoffs. 2026–27 is not admitted: it has no cohort pin and no daily exports for any model.
 - **Consequences.** Phase 3 models (#349) are scored on the same keys, views and references, against the frozen `m11-v1-benchmark.json`. Any change to the primary possession view stays outcome-informed, unless it is preregistered for an untouched cohort (ADR-0058).
 - **Links:** [#348](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/348), [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), ADR-0058, ADR-0062
+
+## ADR-0066 — PULSE gate criterion 3: σ_0² by profile coverage (post hoc); MLE bounds and as-of fixes (#360)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted. The maintainer approved option 2 on #360 (review of draft PR #479, 2026-12-10). It amends ADR-0064 and the [PULSE specification](research/pulse-methodology.md) §3.6–§3.7. **This is a post hoc change.** It was made after the v2 gate failed criterion 3 on σ̂_0,O² = 6.97 (truth 4.0, |log error| 0.556 > log 1.5). No real-data θ fit or Current PULSE build had been run.
+- **Evidence class:** Experimental (gate diagnostics); Original (policy).
+- **Decision (gate).**
+  - Criterion 3 judges σ_0,O² and σ_0,D² by 95% profile-likelihood coverage (LR ≤ 3.84, best of two warm starts), as for q and Q_off.
+  - The log 1.5 point error is reported but not binding.
+  - The σ_ε² tolerance, the two-start agreement and every other criterion are unchanged.
+  - The rerun resumes from the v2 checkpoint, and only the four σ_0² profile fits are new.
+- **Why.**
+  - The log 1.5 tolerance was set when the likelihood included season 0's 300 opening players. With season 0 masked as burn-in (#475), only 57 players enter during the scored seasons.
+  - **Score diagnostics** on 48 independent seeds (`pulse-kalman-gate-v2-diagnostics/`):
+    - The per-seed score SD of log σ_0² at the truth is 4.24 (pooled within-batch), so I(log σ_0²) ≈ 18.
+    - The one-parameter Cramér–Rao SD is therefore ≥ 0.24. It is larger along the σ_0² / Q_off ridge that the seed-2023 fit followed (Q̂_off,O → 0).
+    - So ±0.405 is at best a ±1.7σ test on each of two parameters, with a material false-failure rate for a correct exact MLE.
+    - The review's figure was I ≈ 13 (SD ≥ 0.28), from a score SD of about 3.6. This ADR records the value recomputed from the stored outputs. The conclusion is the same.
+  - **No bug.** The same diagnostics show an exactly mirror-symmetric filter, no effect of eviction on the scores (≤ 0.04), and no shared σ_0² score bias (mean +0.18 over 96 seed-sides).
+- **Disclosed up front (stress world, seed 2024).** The non-binding exact MLE gave q̂ ≈ 1e-9 against a true 0.001. Daily drift at NBA scale is not identified from this panel. The real-data `current_pulse` θ̂ may therefore also put q near its lower bound, converging close to `drift-season`. #361 must report this when it compares the two arms.
+- **Decision (pre-build fixes from the PR #479 review).**
+  - **MLE bounds.** Log-scale lower bounds: q ≥ 1e-7, Q_off ≥ 1e-5, σ_0² ≥ 1e-3. The v2 checkpointed fits were unbounded; their θ̂ has Q̂_off,O = 1.04e-6, below the new bound. Clamping it to 1e-5 changes the log-likelihood negligibly, and the gate report records the difference.
+  - **As-of states.** Daily outputs use the filter state through the last processed date strictly before the as-of date, with drift carried forward to that date. Previously the next processed date's pre-update state was used, which leaked future drift and debuts on off-days.
+  - **Off-day priors.** The rolling prior is evaluated on every calendar day, with recency decay at that day.
+  - **Rating decomposition.** `current_ratings.parquet` records `o_delta_centered`, so that o = o_prior + o_delta_centered holds identically.
+  - **Level carryover.** μ_d's opening-month carryover uses only the previous season's regular-season rows.
+  - **Build runtime guard.** It implements the preregistered diagonal fallback instead of exiting.
+  - **`uncertainty_std`.** Documented as sqrt(var_o + var_d), from the marginal variances. It omits 2 Cov(o_i, d_i).
+- **Unchanged.** ADR-0057's zero-label and post-freeze-only rules, the pre-2023-07-01 MLE window, the seeds (2023, 2024; no reruns over seeds) and the #361 decision rules.
+- **Outcome (2026-12-10).** The amended gate (`1fe77eb`) still fails. The σ_0,O² profile LR is 6.62 > 3.84, and both starts agree to 1e-8. σ_0,D² gives 2.69, and every other check passes. #360 stops before the real-data fit again, pending a second maintainer decision ([gate report](research/pulse-kalman-gate.md)).
+- **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0064, ADR-0057
+
+## ADR-0067 — PULSE gate criterion 3 replaced by a preregistered joint-LR three-seed check (#360)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted, and **preregistered**: recorded and committed before any of the three seeds was simulated or fitted. The maintainer adopted it on #360 (2026-12-10) after the ADR-0066 amended gate failed on seed 2023 (σ_0,O² profile LR 6.62). It replaces criterion 3 of §3.7 for the main world. It does not adopt the Bonferroni option, and seed 2023's threshold is not moved a second time.
+- **Evidence class:** Original (policy).
+- **Decision.**
+  - Run the main-world design (TRUE_THETA, first season burn-in, `include_in_loglik`) on **fresh seeds 2025, 2026 and 2027**.
+  - On each seed, fit only the two-start unrestricted exact block-filter MLE (§3.6 procedure, ADR-0066 lower bounds). There are no profile fits.
+  - **Binding pass rule.**
+    - On every seed: the two starts agree within 1.0 log-likelihood unit, |log σ̂_ε² − log σ_ε²| ≤ log 1.1, and criterion 5 (the block filter with θ̂ correlates with the truth at least 0.98 × the block filter with the true θ).
+    - Pooled: Σ_k 2(ℓ_k(θ̂_k) − ℓ_k(θ_true)) ≤ χ²₂₁,₀.₉₅ = 32.67. Each seed contributes 7 degrees of freedom.
+  - Runner: `scripts/pulse_kalman_gate_joint.py`.
+  - **Kept as verified:** main-world criteria 1, 2 (6 re-entries) and 4, and stress-world criteria 2 and 5, all from the v2 run.
+  - **Disclosed:** seed 2023's v2 and v2-amended results remain in the [gate report](research/pulse-kalman-gate.md).
+- **Why.**
+  - The joint 7-df likelihood ratio tests every parameter at once, with exact asymptotic calibration and no multiplicity problem. Six per-parameter 95% profiles had a family-wise false-failure rate of about 26%.
+  - It needs only the MLE on each seed, about 15–30 minutes, instead of 12 profile fits.
+  - Seed 2023's joint LR was 16.62 on 7 degrees of freedom (p = 0.020). That seed is not reused.
+- **If it fails.** #360 stops before the real-data fit and reports. No further threshold change.
+- **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0066, ADR-0064
+
