@@ -110,7 +110,7 @@
   "src/bil/models/pulse/ridge.py": "3b327b51de1b769ba2f408b2826027cb43e6ae484ba69baa241203acf2e0121f",
   "src/bil/models/pulse/rolling.py": "b44f3d2a3596be3b8f4b2528e05689460927aecfe9dd19ea1a989d48c4a464b1",
   "src/bil/models/pulse/season.py": "691c6a1b2f88e3eb78039ea2e12f38c013f421d887e18235c77805a9ab1d1934",
-  "src/bil/models/pulse/validation.py": "ed5f2af45dfc4dec63e71c9bdb8b2d1accf5c5d1c412236c5896e82b91dd4f83",
+  "src/bil/models/pulse/validation.py": "5924a6334e289d7c40c4052f0f1410a62a6c22f2dbe5a61abd28d06105cc9850",
   "src/bil/models/rapm/__init__.py": "af4e5c5e2090e43c3a3d7340e93df40eb222fb6039d092cf55290d76a82b9075",
   "src/bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
   "src/bil/models/rapm/context.py": "52f5e144f44cccb7c71bb20f4ff18996516bbb031dce7b698c5d4aeba47f6d44",
@@ -330,7 +330,7 @@
  },
  "decision_metrics": {
   "ablations": "overall native-view possession MSE (Gold)",
-  "external_claim": "overall projected-minutes margin error, shared view: m11_run's paired margin-RMSE difference. Per bootstrap resample the sign of the RMSE difference equals that of the MSE difference, so the verdict equals the MSE verdict"
+  "external_claim": "overall projected-minutes margin MSE, shared view: paired_delta (2,000 resamples, seed 2023, game- and week-clustered) on m11_run's own per-game predictions, captured by wrapping m11_run.game_scores and checked against its margin RMSE. m11_run's RMSE and log-loss pairs (team_outcomes.paired, seed 39) are reported as secondary"
  },
  "decision_rule": "an arm improves only if the game-clustered 95% bootstrap interval of the paired difference (2,000 resamples, seed 2023) lies entirely below 0; a mechanism is a PULSE gain only if its ablation is worse in Gold (interval entirely above 0); each mechanism is its own question, no multiplicity correction",
  "game_ablations": {
@@ -417,7 +417,7 @@
    "pipm_classic"
   ]
  },
- "harness_base_commit": "976120319f3b9ddbf214838f0fca66939a2fa24f",
+ "harness_base_commit": "b78edec75c72dd9ca4369aafb5999bb8c77257af",
  "harness_base_commit_note": "HEAD when this record was written; the freeze commit adds this file. Not part of the freeze check",
  "inputs_sha256": {
   "comparator:bpm_bpm2": "bbf5f00acb19c6b3594347c9c0293b7d1eaac7a87e9bb66bffe7a2c269cc667b",
@@ -433,7 +433,6 @@
  },
  "interpretation_choices": [
   "darko_dpm and ei_daily native possession heads include a context term, so their native-view pairs are reported without a verdict (as #355); the DARKO external claim is decided on the shared projected-minutes game view",
-  "game verdicts use m11_run's margin-RMSE paired intervals (sign-equivalent to MSE)",
   "hca's possession predictor is the LEBRON level alone",
   "canonical comparators keep their own frozen unrated values: native cold bpm_bpm2 and pipm_classic -1.7/-0.3 and xpm 0; shared game value -2 for all three (#348, #355). PULSE arms use 0 (spec \u00a73.8)",
   "openrapm is reported in the native view without a registered pair (not in \u00a77)"
