@@ -123,3 +123,24 @@ The audit establishes a preferred source and workable comparison paths, with mea
 [disney-terms]: https://disneytermsofuse.com/english/
 [sports-ref]: https://www.sports-reference.com/data_use.html
 [epm-terms]: https://dunksandthrees.com/terms
+
+## Weekly SportsDataverse mirror (#483)
+
+The weekly tracking job captures these additional Parquet assets from the
+`nba_stats_leaguedash` release. Filenames append the season ending year.
+
+- `player_tracking_` plus `drives`, `passing`, `possessions`, `catchshoot`,
+  `pullupshot`, `efficiency`, `elbowtouch`, `painttouch`, or `posttouch`.
+- `player_stats_misc`, `player_stats_scoring`, `player_stats_usage`, and `standings`.
+
+All 13 filenames are present for 2026–27 in the November 29 saved release
+inventory. The collector records a receipt gap for absent assets, missing
+asset IDs, update times or sizes, inconsistent metadata, and unreadable
+Parquet. Accepted objects use SHA-256 addresses and read-only mode `0444`.
+
+GameRotation is excluded. The saved LeagueDash asset inventory has no rotation
+entry, and the December 10 SportsDataverse tag inventory lists no GameRotation
+release. The published 2026–27 raw NBA stats bundle contained no GameRotation
+member. [2026–27 raw bundle](https://github.com/sportsdataverse/hoopR-nba-stats-raw/releases/download/nba-stats-raw-json/nba_stats_json_2027.tar.gz)
+[LeagueDash release](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nba_stats_leaguedash)
+[SportsDataverse tag inventory](https://github.com/sportsdataverse/.github/blob/main/status/ecosystem.md)

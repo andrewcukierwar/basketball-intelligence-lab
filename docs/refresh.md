@@ -299,3 +299,39 @@ Consumers read `bil.refresh.current(ROOT, origin)`:
 - **Report.** `report --out FILE` derives version timelines and observation lags deterministically from the receipts.
 
 The design, the proposed launchd schedule (hourly at minute 35, staggered from the #55 job) and the staging script `scripts/install_latency_monitor.sh` are in [possession revision behavior §5](research/possession-revision-behavior.md#5-metadata-only-latency-monitor-approved-by-adr-0048). The script never installs or loads the job.
+
+## Mac mini launchd audit, 2026-12-10 (#483)
+
+All six collectors were installed and loaded in the GUI launchd domain. They
+were idle between runs and each reported last exit code 0. The times below are
+Eastern and come from the installed schedule, stdout and capture receipts.
+The six stderr logs were empty at inspection.
+
+| Collector | Latest run | Coverage since first regular capture |
+| --- | --- | --- |
+| Availability | Dec 10 15:05 | Dec 4 15:05–18:05 windows missing. Other hourly windows from Nov 28 09:05 through the audit have receipts. |
+| Latency monitor | Dec 10 14:35 | Dec 4 14:35–18:35 windows missing. Other hourly windows from Nov 30 15:35 through the audit are recorded. |
+| Postgame | Dec 10 03:30 | All nine daily GitHub runs from Dec 2–10 issued receipts with six entries and zero failures on Dec 10. |
+| Pregame rosters | Dec 10 11:00 | Dec 4 16:30 window missing. Four scheduled captures on Dec 2–3 reported a CDN scoreboard 403. Dec 10 11:00 had three entries and zero failures. |
+| Mirror roster | Dec 7 15:35 | Nov 30 and Dec 7 Monday receipts, both with zero failures. |
+| Mirror tracking | Dec 7 15:50 | Nov 30 and Dec 7 Monday receipts, both with zero failures. |
+
+The Dec 4 gap spans three GUI-domain collectors. The host rebooted at 14:19
+and user-session activity is visible again at 18:51, consistent with the
+missing windows. Both weekly jobs have fired twice, clearing the Nov 30
+single-run observation. The four scheduled mirror receipts rehashed correctly
+with every object and receipt at mode `0444`. The Dec 7 roster and tracking
+manifest SHA-256 prefixes were `d1e08d9b71ae` and `0bfcb21b624a`.
+
+The November 29 Mac mini rehearsal recorded HTTP 403 on both NBA CDN
+`liveData` play-by-play and box-score paths. The December 1 operator capture
+also recorded HTTP 403 on CDN scoreboard and schedule. The loaded postgame
+job uses `postgame-github` and the Dec 10 receipt confirms
+`silver_preliminary` remains the fallback. Current CDN reachability is
+unverified. The audit used the saved request logs and made zero NBA requests.
+
+The repository's weekly mirror adds the [league-dashboard
+inventory](data-sources.md#weekly-sportsdataverse-mirror-483). The installed
+jobs use a maintainer-operated runtime copy. Use the existing
+`scripts/install_mirror_capture_launchd.sh` installation procedure after
+review to load the revised copy. The audit left the installed runtime intact.
