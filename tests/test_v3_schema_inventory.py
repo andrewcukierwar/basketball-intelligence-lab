@@ -24,7 +24,7 @@ def test_v3_pairs_are_coded_by_the_frozen_vocabulary(tmp_path: Path) -> None:
     )
     pairs = {(p["action_type"], p["sub_type"]): p for p in result["pairs"]}
     assert pairs[("Heave", "Team Field Goal Attempt")]["coding"] == {"unmapped": 1}
-    assert pairs[("Foul", "Personal Block")]["coding"] == {"unmapped": 1}
+    assert pairs[("Foul", "Personal Block")]["coding"] == {"rule": 1}  # #490 pre-2020 pair
     assert pairs[("Substitution", "")]["coding"] == {
         "exact": pairs[("Substitution", "")]["primary_rows"]
     }

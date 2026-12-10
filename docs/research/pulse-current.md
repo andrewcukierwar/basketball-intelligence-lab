@@ -1,8 +1,8 @@
 # Current PULSE v1 (#360): build report
 
 **Status:** built, and passes the specified checks. **No outcome scoring has been done.** #361 scores on the M11 harness after the freeze.
-**Specification:** [pulse-methodology.md](pulse-methodology.md) §3.5–§3.8, as amended by ADR-0064, ADR-0065 and ADR-0066.
-**Gate:** [pulse-kalman-gate.md](pulse-kalman-gate.md). It passed under the preregistered ADR-0066 joint-LR rule. Seed 2023's earlier failures are disclosed there.
+**Specification:** [pulse-methodology.md](pulse-methodology.md) §3.5–§3.8, as amended by ADR-0064, ADR-0066 and ADR-0067.
+**Gate:** [pulse-kalman-gate.md](pulse-kalman-gate.md). It passed under the preregistered ADR-0067 joint-LR rule. Seed 2023's earlier failures are disclosed there.
 **Build:**
 - `data/processed/pulse-current-v1` (private, not committed), contract `pulse-current-issue-360-v1`.
 - Source code at `e9f9a6f`. The manifest records HEAD `bae3663`, which is a docs-only commit on top. The tree was clean.
@@ -16,7 +16,7 @@
 - Playoff and play-in rows update the state but are excluded from the likelihood (`include_in_loglik`).
 
 **Procedure.**
-- Concentrated σ_ε², central differences and ADR-0065 lower bounds.
+- Concentrated σ_ε², central differences and ADR-0066 lower bounds.
 - Two starts: the spec start and the ×0.25 dispersed start.
 - One window pass takes 14.2 s, below the 120 s guard. The maximum cohort in the window is 696, below the capacity of 736.
 - The fit took 6,210 s with 8 workers.
@@ -28,7 +28,7 @@
 
 **Reading (Experimental / Inferred).**
 - **Starts agree** to within 1e-7 in both arms.
-- **Daily drift adds almost nothing.** Freeing q_O and q_D gains 0.55 log-likelihood units, LR 1.09 on 2 df (p ≈ 0.58). This was disclosed in advance in ADR-0065 from the stress world (q̂ ≈ 1e-9 at NBA scale).
+- **Daily drift adds almost nothing.** Freeing q_O and q_D gains 0.55 log-likelihood units, LR 1.09 on 2 df (p ≈ 0.58). This was disclosed in advance in ADR-0066 from the stress world (q̂ ≈ 1e-9 at NBA scale).
 - **The fitted split of variance is not separately identified.** The primary fit moves offensive change from the offseason jump into within-season drift: 8.97e-4 × ~180 days ≈ 0.16 per season, against drift-season's Q̂_off,O of 0.29. Defensive drift sits at its bound.
 - The synthetic gate showed the same weakly identified σ_0² / Q_off / q ridge (seeds 2023 and 2026). So θ̂'s components describe a split of the total variance, not separately identified physical quantities.
 - #361 compares `current_pulse` with `drift-season` on the harness and should expect them to be close.

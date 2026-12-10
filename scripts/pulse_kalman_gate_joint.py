@@ -1,10 +1,10 @@
-"""Preregistered joint-LR three-seed recovery gate for Current PULSE (ADR-0066, #360).
+"""Preregistered joint-LR three-seed recovery gate for Current PULSE (ADR-0067, #360).
 
 Usage: VECLIB_MAXIMUM_THREADS=1 python scripts/pulse_kalman_gate_joint.py OUT.json [--workers 8]
 
-Replaces criterion 3's per-parameter checks on a single seed (ADR-0066). On each of the fresh
+Replaces criterion 3's per-parameter checks on a single seed (ADR-0067). On each of the fresh
 seeds 2025, 2026 and 2027 (main-world design, TRUE_THETA, first season burn-in) it runs only the
-two-start unrestricted exact block-filter MLE (ADR-0065 lower bounds) and records
+two-start unrestricted exact block-filter MLE (ADR-0066 lower bounds) and records
 l(theta_hat), l(theta_true), the sigma2 recovery and criterion 5. Binding pass rule:
 - on every seed: two starts within 1.0 log-likelihood units, |log sigma2_hat - log sigma2| <=
   log 1.1, and criterion 5 (block filter with theta_hat >= 0.98 x with the true theta);
@@ -49,7 +49,7 @@ def main() -> None:
             ["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=False
         ).stdout.strip(),
         "python": platform.python_version(),
-        "spec": "pulse-methodology.md §3.7, criterion 3 as replaced by ADR-0066",
+        "spec": "pulse-methodology.md §3.7, criterion 3 as replaced by ADR-0067",
         "seeds": list(SEEDS),
         "true_theta": dataclasses.asdict(truth),
         "per_seed": {},

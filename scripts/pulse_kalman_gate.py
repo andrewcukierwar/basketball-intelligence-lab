@@ -7,7 +7,7 @@ Every completed fit is checkpointed to OUT.partial.json; a rerun resumes from it
 Main world (seed 2023, TRUE_THETA): criteria 1-5, with criterion 3 by exact block-filter MLE
 (concentrated sigma2, central differences, two starts) on every observation after the burn-in
 first season. Each profile likelihood at a true q, Q_off or sigma0^2 (sigma0^2 added post hoc,
-ADR-0065) is the best of two fits, warm-started from theta-hat and from the truth. Stress world (seed 2024, NBA-like collinearity and
+ADR-0066) is the best of two fits, warm-started from theta-hat and from the truth. Stress world (seed 2024, NBA-like collinearity and
 drift): criteria 2 and 5 are binding; its MLE recovery is reported only.
 """
 
@@ -32,7 +32,7 @@ from bil.models.pulse import synthetic as S
 
 CHI2_95_1DF = 3.841
 DRIFT = ("q_o", "q_d", "qoff_o", "qoff_d")
-# Amended after the v2 run (#360 review, ADR-0065, post hoc): sigma0^2 is judged by the same
+# Amended after the v2 run (#360 review, ADR-0066, post hoc): sigma0^2 is judged by the same
 # 95% profile coverage as q and Q_off; its point tolerance is reported, not binding.
 PROFILED = (*DRIFT, "s0_o", "s0_d")
 SPEC_START = K.Theta(1.5, 1 / 365, 1 / 365, 1.0, 1.0, 4.0, 4.0)

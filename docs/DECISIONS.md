@@ -1135,7 +1135,7 @@ V2 remains the event source of record.
 ## ADR-0064 — PULSE amendments after the #360 gate failure: exact block-filter MLE and Season PULSE v2
 
 - **Date:** 2026-12-09.
-- **Status:** Accepted; criterion 3's σ_0² tolerance amended post hoc by [ADR-0065](#adr-0065--pulse-gate-criterion-3-σ_0²-by-profile-coverage-post-hoc-mle-bounds-and-as-of-fixes-360). The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
+- **Status:** Accepted; criterion 3's σ_0² tolerance amended post hoc by [ADR-0066](#adr-0066--pulse-gate-criterion-3-σ_0²-by-profile-coverage-post-hoc-mle-bounds-and-as-of-fixes-360). The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
 - **Evidence class:** Original (methodology amendment). The supporting evidence is synthetic, or comes from pre-2023 build diagnostics of `pulse-season-v3`.
 - **Context.**
   - The #360 synthetic gate failed criterion 3 ([pulse-kalman-gate.md](research/pulse-kalman-gate.md)). The diagonal-filter MLE's profile intervals excluded the true q_O and Q_off,O.
@@ -1199,7 +1199,25 @@ V2 remains the event source of record.
   - The #361 decision rules.
 - **Links:** [#475](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/475), [#476](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/476), [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), [#361](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/361), ADR-0057
 
-## ADR-0065 — PULSE gate criterion 3: σ_0² by profile coverage (post hoc); MLE bounds and as-of fixes (#360)
+## ADR-0065 — M11 v1 benchmark bindings: one reference arm per family, frozen game replacement, wrapper over the harness (#348)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted. The maintainer asked Claude to run #348 autonomously, after the 2026-12-09 decisions on #348 (possession view: option 1; EPM: `epm_v2` plus `ei_daily`). Recorded in the freeze manifest [`m11-v1-freeze.json`](research/m11-v1-freeze.json) (commit `c4c5ec0`) before any M11 v1 scoring.
+- **Evidence class:** Original (benchmark protocol bindings). The results are Experimental ([m11-v1-benchmark.md](research/m11-v1-benchmark.md)).
+- **Decision.**
+  - **Arms.** One documented reference arm per family, plus the EPM v1 continuity arm: `epm_v2`, `ei_daily` (EPM v1 continuity), `darko_dpm`, `lebron` (v2 `classic_A`, lag 1), `openrapm` (v3), `pipm_classic` and `bpm_bpm2`. The baselines are `team_daily` and `hca`. `pipm_refit`, `epm_v1_replay`, `lebron-2026` and the ablation arms are excluded. Their own validations publish them.
+  - **Game replacement.** `pipm_classic` and `bpm_bpm2` use their frozen replacement split (−1.7, −0.3) as the cold prior. Game predictions therefore use the frozen game replacement value, −2.0, as the protocol's rating-contract section requires. The #332 and #338 shared tables used 0, a registered known deviation of those freezes. This choice was made after those tables were seen. Projected-minutes cold-minute shares are at most 3.1e-6 (Gold) and 0 (Silver), so the choice matters mainly in the actual-minutes views.
+  - **No harness edits.** `bil.evaluation.m11_v1` wraps `m11_run.run`:
+    - `epm_v2` gets its native head and #218 cold proxy (`v2_validate.native_heads`);
+    - PIPM and BPM get the cold prior above;
+    - `REFERENCES` is widened to every arm, giving head-to-head intervals.
+    A supplement adds week-clustered and paired `var_mse` intervals on the same keys, and it must reproduce the run's MSE within 1e-9.
+  - **PIPM freeze.** `pipm-freeze-v1` is used as historical for the harness only (ADR-0058). The runner accepts drift in exactly `m11.py`, `m11_run.py` and the protocol, and refuses any other drift.
+  - **Cohorts.** Gold 2023–25 and Silver 2025–26, regular season and held-checkpoint playoffs. 2026–27 is not admitted: it has no cohort pin and no daily exports for any model.
+- **Consequences.** Phase 3 models (#349) are scored on the same keys, views and references, against the frozen `m11-v1-benchmark.json`. Any change to the primary possession view stays outcome-informed, unless it is preregistered for an untouched cohort (ADR-0058).
+- **Links:** [#348](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/348), [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), ADR-0058, ADR-0062
+
+## ADR-0066 — PULSE gate criterion 3: σ_0² by profile coverage (post hoc); MLE bounds and as-of fixes (#360)
 
 - **Date:** 2026-12-10.
 - **Status:** Accepted. The maintainer approved option 2 on #360 (review of draft PR #479, 2026-12-10). It amends ADR-0064 and the [PULSE specification](research/pulse-methodology.md) §3.6–§3.7. **This is a post hoc change.** It was made after the v2 gate failed criterion 3 on σ̂_0,O² = 6.97 (truth 4.0, |log error| 0.556 > log 1.5). No real-data θ fit or Current PULSE build had been run.
@@ -1230,14 +1248,14 @@ V2 remains the event source of record.
 - **Outcome (2026-12-10).** The amended gate (`1fe77eb`) still fails. The σ_0,O² profile LR is 6.62 > 3.84, and both starts agree to 1e-8. σ_0,D² gives 2.69, and every other check passes. #360 stops before the real-data fit again, pending a second maintainer decision ([gate report](research/pulse-kalman-gate.md)).
 - **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0064, ADR-0057
 
-## ADR-0066 — PULSE gate criterion 3 replaced by a preregistered joint-LR three-seed check (#360)
+## ADR-0067 — PULSE gate criterion 3 replaced by a preregistered joint-LR three-seed check (#360)
 
 - **Date:** 2026-12-10.
-- **Status:** Accepted, and **preregistered**: recorded and committed before any of the three seeds was simulated or fitted. The maintainer adopted it on #360 (2026-12-10) after the ADR-0065 amended gate failed on seed 2023 (σ_0,O² profile LR 6.62). It replaces criterion 3 of §3.7 for the main world. It does not adopt the Bonferroni option, and seed 2023's threshold is not moved a second time.
+- **Status:** Accepted, and **preregistered**: recorded and committed before any of the three seeds was simulated or fitted. The maintainer adopted it on #360 (2026-12-10) after the ADR-0066 amended gate failed on seed 2023 (σ_0,O² profile LR 6.62). It replaces criterion 3 of §3.7 for the main world. It does not adopt the Bonferroni option, and seed 2023's threshold is not moved a second time.
 - **Evidence class:** Original (policy).
 - **Decision.**
   - Run the main-world design (TRUE_THETA, first season burn-in, `include_in_loglik`) on **fresh seeds 2025, 2026 and 2027**.
-  - On each seed, fit only the two-start unrestricted exact block-filter MLE (§3.6 procedure, ADR-0065 lower bounds). There are no profile fits.
+  - On each seed, fit only the two-start unrestricted exact block-filter MLE (§3.6 procedure, ADR-0066 lower bounds). There are no profile fits.
   - **Binding pass rule.**
     - On every seed: the two starts agree within 1.0 log-likelihood unit, |log σ̂_ε² − log σ_ε²| ≤ log 1.1, and criterion 5 (the block filter with θ̂ correlates with the truth at least 0.98 × the block filter with the true θ).
     - Pooled: Σ_k 2(ℓ_k(θ̂_k) − ℓ_k(θ_true)) ≤ χ²₂₁,₀.₉₅ = 32.67. Each seed contributes 7 degrees of freedom.
@@ -1249,5 +1267,5 @@ V2 remains the event source of record.
   - It needs only the MLE on each seed, about 15–30 minutes, instead of 12 profile fits.
   - Seed 2023's joint LR was 16.62 on 7 degrees of freedom (p = 0.020). That seed is not reused.
 - **If it fails.** #360 stops before the real-data fit and reports. No further threshold change.
-- **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0065, ADR-0064
+- **Links:** [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), PR #479, ADR-0066, ADR-0064
 

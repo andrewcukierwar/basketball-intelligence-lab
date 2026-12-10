@@ -1,7 +1,7 @@
 # Agent run: Current PULSE upgraded Kalman gate (v2) and implementation; blocked on gate criterion 3
 
 - **Date:** 2026-12-10
-- **Status:** Completed (the gate passed under ADR-0066; Current PULSE v1 built). Awaiting independent review
+- **Status:** Completed (the gate passed under ADR-0067; Current PULSE v1 built). Awaiting independent review
 - **Related issues:** #360 (this), #475 (spec amendment, merged), #476 (Season PULSE v4, merged), #361 (waits), #357 (M11b tracker)
 - **Branch / commit / PR:** `claude/issue-360-pulse-current`, a draft PR (see #360)
 
@@ -58,14 +58,14 @@
   - `o_delta_centered`, and the level carryover without playoffs;
   - the marginal `uncertainty_std` documented.
 - **New tests:** snapshot-after equivalence, `States.at` append invariance on off-days, the `rate_day` identity, the level carryover and the bounds. The full suite passes (1,535), and ruff and mypy are clean.
-- **ADR-0065** records the post hoc σ_0² amendment. Recomputed I(log σ_0²) ≈ 18, not the review's 13.
+- **ADR-0066** records the post hoc σ_0² amendment. Recomputed I(log σ_0²) ≈ 18, not the review's 13.
 - **Amended gate:** σ_0,O² profile LR 6.62, not covered. Every other check passes. Still blocked. The options are in the report: stop, Bonferroni family-wise (passes, but post hoc again), or a preregistered multi-seed calibration.
 - No real-data θ fit or build has been run.
 
-## Update: ADR-0066 gate passed; real-data fit and build (2026-12-10)
+## Update: ADR-0067 gate passed; real-data fit and build (2026-12-10)
 
 - **Gate.**
-  - The maintainer adopted option 3-lite. ADR-0066 was committed in `cfcbd5d` before seeds 2025–2027 were simulated.
+  - The maintainer adopted option 3-lite. ADR-0067 was committed in `cfcbd5d` before seeds 2025–2027 were simulated.
   - Joint 7-df LRs: 2.18, 11.07 and 0.83. Pooled 14.08 ≤ 32.67 (p = 0.87).
   - On every seed the starts agree, σ_ε² is within tolerance and criterion 5 is ≥ 0.9999. **Passed.**
 - **Fit tooling.** `current.py fit` now checkpoints and resumes every start (`7c223fd`, `e9f9a6f`).
@@ -73,7 +73,7 @@
   - Window pass 14.2 s.
   - Primary and drift-season starts agree within 1e-7.
   - Drift-season is only 0.55 log-likelihood units worse (LR 1.09 on 2 df).
-  - q̂_D and Q̂_off,O sit at their lower bounds. The split is weakly identified, as disclosed in ADR-0065.
+  - q̂_D and Q̂_off,O sit at their lower bounds. The split is weakly identified, as disclosed in ADR-0066.
 - **Build.** `data/processed/pulse-current-v1`: 950 s, peak RSS 3.55 GB, block filter (projected pass 45 s).
 - **Checks.** All 7 arms are complete on every calendar day. The M11 adapter checks pass on 4 dates per arm, and the decomposition identity holds to 1.8e-15. Determinism: an identical rebuild gives byte-identical parquets. `parameters.json` differs only in the wall-clock runtime projection.
 - **Report:** [docs/research/pulse-current.md](../research/pulse-current.md).
