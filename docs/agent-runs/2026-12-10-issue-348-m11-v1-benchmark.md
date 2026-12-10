@@ -44,7 +44,7 @@ The maintainer asked Claude to run #348 autonomously. They attached a Gemini pre
 - **Results (Experimental).**
   - `epm_v2` leads the primary possession view in Gold and Silver.
   - On level-free `var_mse`, `darko_dpm` and `epm_v2` are tied at the top in Gold. In Silver, `epm_v2`, `darko_dpm`, `lebron` and `openrapm` are tied.
-  - Correction (#481): the offense-only, defense-only and segment `var_mse` values reverse several matched-MSE readings. For example, `darko_dpm` is lowest on offense-only `var_mse` and EPM's edge is defensive. See the benchmark doc.
+  - Correction (#481): the offense-only, defense-only and segment `var_mse` values reverse several matched-MSE readings. For example, `darko_dpm` is lowest on offense-only `var_mse`, and EPM's edge over `darko_dpm` and `ei_daily` is defensive. Against the other models it is still mostly offensive. See the benchmark doc.
   - PIPM and BPM trail on `var_mse` too.
   - On team games, `bpm_bpm2` (Gold) and `openrapm` (Silver) lead, and only `bpm_bpm2` beats `team_daily` in projected Gold.
   - In playoffs, the matched view is dominated by the #403 level bias.

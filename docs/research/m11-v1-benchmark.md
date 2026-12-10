@@ -17,7 +17,7 @@ This is the frozen M11 v1 yardstick for Phase 3 (M11a xPM, M11b PULSE, M11c ARC/
 | Shared run (`m11_v1 shared` → `m11_run.run`) | `c4c5ec0`, clean tree | 87 s, 2.0 GiB peak. M9.6 parity errors ≤ 1.4e-14. LEBRON v2 and OpenRAPM v3 native release receipts reproduced. |
 | Supplement (`m11_v1 supplement`) | `c4c5ec0` | Reproduces the run's matched and calibrated MSE: gap 0.0 regular season, ≤ 3.6e-12 playoffs |
 | Report (`m11_v1 report`) | `c4c5ec0` | `m11-v1-benchmark.json` |
-| Report reformat (#481) | this PR | `report` re-run on the same frozen outputs, with no rescoring, to keep the offense-only and defense-only `var_mse` decomposition. The JSON is otherwise identical. |
+| Report reformat (#481) | PR #482 | `report` re-run on the same frozen outputs, with no rescoring, to keep the offense-only and defense-only `var_mse` decomposition. The JSON is otherwise identical. |
 
 The M11 harness (`m11.py`, `m11_run.py`, `m11_inputs.py`, `m11_ratings.py`) was not edited. `m11_v1` wraps it in three ways, all bound in the freeze manifest:
 
@@ -198,10 +198,10 @@ These use matched MSE with the other component zeroed, under the shared context.
 | `pipm_classic` | 14,274.19 (22.8) | 14,284.59 (5.3) | 14,306.81 (12.9) | 14,307.38 (6.9) |
 | `bpm_bpm2` | 14,275.21 (36.7) | 14,281.59 (6.2) | 14,308.74 (21.1) | 14,305.25 (7.1) |
 
-- **Matched MSE misleads here.** On matched MSE, EPM's lead looks mostly offensive. That is an artifact of level bias.
-- **Offense.** On `var_mse`, `darko_dpm` is lowest in both cohorts. Its margin over `epm_v2` is small: 0.68 in Gold and 0.47 in Silver.
-- **Defense.** `epm_v2` is lowest in Gold, and `openrapm` is lowest in Silver. `epm_v2` beats `darko_dpm` by 2.06 in Gold and 2.50 in Silver. `lebron`'s apparent defensive deficit is almost entirely bias² (20.9 in Gold).
-- **Box-score models.** `bpm_bpm2`'s defense is near the top in both cohorts. Its weakness is offensive.
+- **Matched MSE misleads here.** On matched MSE, EPM's lead looks mostly offensive. Against `darko_dpm` and `ei_daily`, that is an artifact of level bias: on `var_mse`, EPM's edge over them is defensive. Against `openrapm`, `pipm_classic` and `bpm_bpm2`, EPM's `var_mse` edge is still mostly offensive. For example, `bpm_bpm2` minus `epm_v2` is +8.00 on offense and +1.31 on defense in Gold.
+- **Offense.** On `var_mse`, `darko_dpm` is lowest in both cohorts. Its margin over `epm_v2` is small: 0.68 in Gold and 0.48 in Silver.
+- **Defense.** `epm_v2` is lowest in Gold, and `openrapm` is lowest in Silver. `epm_v2` beats `darko_dpm` by 2.06 in Gold and 2.50 in Silver. `lebron`'s apparent defensive deficit is mostly bias²: about 16.7 of its 20.7 Gold gap to `epm_v2`. It is still 6th of 7 on defense `var_mse`.
+- **Box-score models.** `bpm_bpm2`'s defense ranks 3rd of 7 in Gold and 4th in Silver. Its weakness is offensive.
 - **No significance.** Without intervals, gaps of a few points are not established differences.
 
 ## Segments
@@ -239,8 +239,8 @@ The rookie, low-minute and traded segments follow the protocol definitions. A po
 
 Removing the level bias reorders the segments:
 - **Gold.** `darko_dpm` is narrowly lowest on established (by 0.35 over `epm_v2`) and rookie (by 0.12), and on home and away offense. `epm_v2` is lowest on low-minute and traded possessions.
-- **Silver.** `lebron` is lowest on rookie, low-minute and traded possessions, and `openrapm` on established-only possessions. `epm_v2` is 2nd to 4th in those segments.
-- **Box-score models.** `bpm_bpm2` is no longer last everywhere. In Gold established-only possessions it beats `team_daily` and `pipm_classic`. In Gold rookie and Silver established it beats `pipm_classic`.
+- **Silver.** `lebron` is lowest on rookie, low-minute and traded possessions, and `openrapm` on established-only and home-offense possessions. `epm_v2` is lowest on away offense, and 2nd to 4th in the other segments.
+- **Box-score models.** `bpm_bpm2` is no longer last everywhere. In Gold established-only possessions it beats `team_daily` and `pipm_classic`, and `pipm_classic` is worse than `team_daily` there. `bpm_bpm2` also beats `pipm_classic` in Gold rookie, Gold away offense and Silver established.
 - **Reading.** Many top gaps are under 1 point. The segment results do not identify a single best model, and they should not be cited as segment-specific skill without intervals.
 
 ## Playoffs (ratings held at the last regular-season checkpoint)
@@ -258,7 +258,7 @@ Removing the level bias reorders the segments:
 | `bpm_bpm2` | 14,250.35 | 106.31 | 14,144.04 | 16.392 | 14,192.52 | 101.69 | 14,090.83 | 16.438 |
 
 - **Possessions.** Starter-heavy playoffs amplify the centering bias (#403): bias² is 27–106 for player models. So `team_daily` wins the matched view in both seasons. In Gold, every player model has lower `var_mse` than `team_daily`, and the models are within 5.6 of each other. The game-clustered interval excludes 0 for `epm_v2` (**−16.69** [−28.95, −4.92]), `ei_daily`, `darko_dpm`, `lebron` and `openrapm`, but not for `pipm_classic` or `bpm_bpm2`. In Silver no player model separates from `team_daily` on `var_mse`, and `team_daily` is lowest.
-- **Games.** `team_daily` has the best projected margin RMSE in both seasons. In Silver playoffs, 6 of 7 player models lose to it with game-clustered intervals above 0, by +1.00 to +1.28 RMSE. The exception is `bpm_bpm2`: +0.62 [−0.06, +1.33]. In Gold playoffs, only `darko_dpm`'s game interval excludes 0 (+0.53).
+- **Games.** `team_daily` has the best projected margin RMSE in both seasons. In Silver playoffs, 6 of 7 player models lose to it with game-clustered intervals above 0, by +1.00 to +1.28 RMSE. The exception is `bpm_bpm2`: +0.62 [−0.06, +1.33]. In Gold playoffs, only `darko_dpm`'s game interval excludes 0 (+0.52).
 - **Small samples.** There are 165 and 84 playoff possession games (166 and 85 team games), and the week clusters number about 8 per season. Treat the playoff week intervals as unreliable.
 
 ## Coverage
@@ -275,10 +275,10 @@ These are missing-slot counts, which mean zero centered impact in the matched vi
 
 - **Rookies.** Nearly all missing slots are rookies. Gold has 2,955 missing rookie offense slots for every arm except `openrapm` (2,957), and Silver has 2,092 for every arm.
 - **Projected minutes.** The projected-minutes cold share is 0 in Silver for every arm. In Gold it is 3.1e-6 for `pipm_classic` and `bpm_bpm2`, 1.2e-7 for `openrapm` and 0 for the others: almost every projected rotation player has a rating.
-- **Game replacement value.** The choice for PIPM and BPM (−2.0 versus the 0 used in #332/#338) therefore matters mainly in the actual-minutes views and is negligible in the projected views. After scoring, comparing this record with the #332 and #338 shared tables (cold 0) measures the effect directly:
+- **Game replacement value.** The choice for PIPM and BPM (−2.0 versus the 0 used in #332/#338) therefore matters mainly in the actual-minutes views and is negligible in the projected views. After scoring, comparing this record with the #332 and #338 shared tables (cold 0) measures the effect directly. The figures below are the −2.0 result minus the 0 result, regular season:
   - actual-minutes margin RMSE: `pipm_classic` −0.0088 Gold and −0.0071 Silver; `bpm_bpm2` −0.0099 Gold and −0.0068 Silver;
   - established-only actual minutes: −0.003 to −0.005;
-  - projected minutes: ≤ 0.00002.
+  - projected minutes: at most 2.1e-5. In the held-checkpoint playoffs it is larger but still small, for example −0.00016 for Gold `pipm_classic`.
   This confirms the pre-freeze estimate recorded in the manifest.
 
 ## Native diagnostic (regular season)
@@ -309,7 +309,7 @@ These are missing-slot counts, which mean zero centered impact in the matched vi
 
 `pipm_classic` has the highest next-season correlation in both years, although it is the weakest player model on regular-season games and among the weakest on possessions. The EPM arms have the lowest RMSE, which reflects their shrunken scale. No intervals are computed for these diagnostics.
 
-**Year-to-year total r.** Each arm uses its own intersection of consecutive end-of-season snapshots, so these are not comparable across arms. Arms whose snapshots carry hundreds of inactive or retired players (`darko_dpm`, `lebron`) have much larger intersections, and their r is inflated by those stable carried ratings.
+**Year-to-year total r.** Each arm uses its own intersection of consecutive end-of-season snapshots, so these are not comparable across arms. Arms whose snapshots carry hundreds of inactive or retired players (`darko_dpm`, `lebron`) have much larger intersections, and their r is likely inflated by those stable carried ratings. This was not measured. `epm_v2`'s intersections (926–970) are also well above the 577–583 of the smallest arms.
 
 | Arm | 2023→24 r | Players | 2024→25 r | Players |
 | --- | --- | --- | --- | --- |
@@ -345,7 +345,7 @@ Pairwise same-date O/D/total agreement between all models is in `player_diagnost
 
 ## Reproduce
 
-From the repository root at commit `c4c5ec0` (or a clean worktree of it), with the pilot and RAPM extras installed and the private data under `data/`:
+Run `shared` and `supplement` from the repository root at commit `c4c5ec0` (or a clean worktree of it), with the pilot and RAPM extras installed and the private data under `data/`. Run `report` at the #481 merge or later: it keeps the offense-only and defense-only decomposition. `report` does not call `check()`.
 
 ```sh
 python -m bil.evaluation.m11_v1 shared --data data --benchmark /tmp/m11-v1/m11
