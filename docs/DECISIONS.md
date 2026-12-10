@@ -948,7 +948,7 @@ V2 remains the event source of record.
 ## ADR-0057 — PULSE architectural reference and use of published PULSE values
 
 - **Date:** 2026-12-08.
-- **Status:** Accepted. On 2026-12-06 the maintainer asked Claude to work through M11b (#357) autonomously after M11a. Decisions follow the [PULSE specification](research/pulse-methodology.md).
+- **Status:** Accepted. On 2026-12-06 the maintainer asked Claude to work through M11b (#357) autonomously after M11a. Decisions follow the [PULSE specification](research/pulse-methodology.md). Amended by [ADR-0064](#adr-0064--pulse-amendments-after-the-360-gate-failure-exact-block-filter-mle-and-season-pulse-v2) (#475): exact block-filter MLE for θ, uncapped drift and re-entry (the capped re-entry below is superseded), and the Season PULSE v2 fixes.
 - **Evidence class:** Original (policy). Methodology claims carry their own labels in the specification.
 - **Decisions:**
   - **Architectural replication, not constant recovery.** `season_pulse` and `current_pulse` implement CourtSignal's published mechanisms on BIL's canonical possessions, box logs and shot detail:
@@ -1131,3 +1131,70 @@ V2 remains the event source of record.
   - Every arm now uses its unregularized parents. For `xpm`, the 2022–23 in-season weights are the plain fit: `P_D` 0.155 and `B90_D` 0.098, against v4's ridge values of 0.247 and 0.021.
 - **Unchanged:** ADR-0056, ADR-0061's evidence labels, project plan rules 1–8, zero temporal leakage, and both earlier freezes and their results. `xpm-freeze-v2` was already historical at HEAD. The spec amendment here and the #464 `b2b_matched` change add record differences at HEAD (disclosed in `xpm-validation-v2.md`, Provenance).
 - **Links:** [#462](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/462), [#426](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/426), [#428](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/428), ADR-0061, [xpm-stack.md](research/xpm-stack.md#v5-462-recursive-ridge-and-fallback)
+
+## ADR-0064 — PULSE amendments after the #360 gate failure: exact block-filter MLE and Season PULSE v2
+
+- **Date:** 2026-12-09.
+- **Status:** Accepted. The lead adopted it under the maintainer's 2026-12-09 instruction to work through the amended M11b issues autonomously. It amends ADR-0057 and the [PULSE specification](research/pulse-methodology.md), §3.2–§3.7 and §7. No real-data θ fit, Season PULSE v2 build or 2023+ scoring had been run when this was recorded.
+- **Evidence class:** Original (methodology amendment). The supporting evidence is synthetic, or comes from pre-2023 build diagnostics of `pulse-season-v3`.
+- **Context.**
+  - The #360 synthetic gate failed criterion 3 ([pulse-kalman-gate.md](research/pulse-kalman-gate.md)). The diagonal-filter MLE's profile intervals excluded the true q_O and Q_off,O.
+  - On five seeds, the diagonal likelihood preferred its own θ̂ over the truth by 6.6 to 15.1 units, while the exact likelihood preferred the truth by 2.6 to 9.1.
+  - The M11b adversarial review (recorded on #360 and in #475 and #476) added further findings:
+    - under NBA-like starter collinearity, the diagonal MLE shrinks every drift parameter 2.5 to 4.7 times, and the block filter with that θ̂ fails criterion 5 (0.978 < 0.98);
+    - a date-batched real 3-season block pass takes about 12 s, and the real maximum cohort is 696;
+    - criterion 2 was vacuous, because no evicted player re-entered;
+    - the σ0² cap applied only at re-entry, which gave a variance drop at the 251st day of absence;
+    - §3.5 contradicted the #359 context amendment;
+    - `pulse-season-v3` had defects in target decay, training weights, era drift and centering.
+- **Decision (Kalman, `current_pulse`).**
+  - **θ estimation.** θ is fit by exact MLE with the active-cohort block filter (Option 1). Option 2, keeping the diagonal MLE and treating its θ as pseudo-parameters, is rejected: it fails criterion 5 under collinearity, and Wilks' theorem does not hold for its misspecified likelihood.
+  - **MLE window.**
+    - The 2018-19 season is burn-in, with a cold start.
+    - The likelihood counts regular-season stints from 2019-20 to 2022-23.
+    - The window has no missing seasons and no in-sample parents, and it ends before 2023-07-01.
+    - `theta_source = "block-mle-2019-2022"`.
+  - **Likelihood and optimizer.**
+    - σ_ε² is concentrated out, an exact reparameterization.
+    - L-BFGS-B with central differences: step 1e-3, at most 100 iterations, `ftol` 1e-10 and `gtol` 1e-3.
+    - Two starts, which must agree within 1.0 log-likelihood unit. Otherwise the worse start is restarted from θ̂, and #360 stops if they still disagree.
+  - **Filter mechanics.**
+    - Observations are absorbed in date batches. This is exact.
+    - Playoff stints update the state but are excluded from the likelihood by an `include_in_loglik` mask.
+    - No variance cap: drift, the offseason jump and re-entry are uncapped in every filter. v1's re-entry-only cap is removed. The review measured that a uniform σ0² cap would bind on about 90% of synthetic player-dates, which would make the exact MLE misspecified. Issue #475 suggested a uniform cap; this deviation from that suggestion is deliberate.
+    - The cohort capacity is 736 slots, growing by 25% when exceeded.
+  - **Synthetic gate (§3.7), all fixed before any run.**
+    - The gate uses the exact-MLE versions of criteria 3 and 5.
+    - A third of retirees return; half of the returners miss two seasons, so criterion 2 is non-vacuous and needs at least one re-entry.
+    - A second, NBA-collinear world (starter probability 0.7, q 0.001, Q_off 0.25, σ_0² 1.5) must pass criteria 2 and 5.
+    - Seeds are 2023 (main world) and 2024 (stress world), with no reruns.
+  - **`drift-season`** refits by the same block MLE. **`current-ridge-lgbm`** is registered.
+- **Decision (rolling prior, §3.5).**
+  - Inputs are regular-season box logs only, with a 365-day half-life, as ratios of weighted cumulative sums.
+  - Shot zones come from per-game shot-detail counts.
+  - Context comes from box-log co-appearance, using each teammate's and opponent's rolling rate as of the game date.
+  - The possessions denominator is the average team's weighted games since max(s − 2, first season), with a floor of 20.
+  - Features are centered on the league as of d.
+  - The prior is centered both before and after the low-exposure blend with the centered rookie mean.
+- **Decision (Season PULSE v2, §3.2–§3.4; build `pulse-season-v4`, #476).**
+  - **Target decay.** Decay counts canonical seasons (j_k), not calendar years.
+  - **Training rows.** Rows need E_i ≥ 1,000. Each player has one weight budget, min(E_i, 10,000), split over his rows by two-season-half-life recency.
+  - **Features.**
+    - Rate, share and context features are centered on the season's possession-weighted league mean.
+    - The ridge α grid now runs to 100,000.
+  - **Centering.**
+    - Stack priors and rookie means are centered before the low-exposure blend.
+    - `season_ratings.parquet` reports centered priors, so that o = o_prior_centered + o_update.
+  - **Diagnostics.**
+    - The prior RMSE is reported against the independent one-season plain RAPM R_season(t), alongside R⁽ᵗ⁺¹⁾.
+    - Pre-2023 daily diagnostics exclude dates from 2004-05 to 2010-11.
+- **Guardrails.**
+  - Every fitted quantity still uses only data before 2023-07-01.
+  - No amendment reads 2023+ outcomes or published PULSE values (ADR-0057).
+  - The v4 build is compared with v3 only on pre-2023 diagnostics, never on Gold or Silver.
+- **Unchanged.**
+  - ADR-0057's zero-label and post-freeze-only rules.
+  - The production pass from the 2004-05 opener.
+  - The runtime guard for the production pass.
+  - The #361 decision rules.
+- **Links:** [#475](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/475), [#476](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/476), [#360](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/360), [#361](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/361), ADR-0057
