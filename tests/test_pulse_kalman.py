@@ -48,12 +48,12 @@ def test_diag_lazy_drift_matches_per_date_drift() -> None:
         np.array([[0, 1, 2, 3, 4]] * 2), np.array([[5, 6, 7, 8, 9]] * 2),
         np.zeros(2), np.full(2, 1.0e9), 10,
     )  # fmt: skip
-    theta = K.Theta(1.0, 0.5, 0.25, 3.0, 2.0, 1.0, 1.0)
+    theta = K.Theta(1.0, 0.5, 0.25, 3.0, 2.0, 100.0, 100.0)  # s0 large: cap inactive
     seen: dict[int, np.ndarray] = {}
     K.diag_filter(panel, theta, snapshot=lambda d, s, de, v, se: seen.__setitem__(d, v.copy()))
     dense: dict[int, np.ndarray] = {}
     K.dense_filter(panel, theta, snapshot=lambda d, s, de, v, se: dense.__setitem__(d, v.copy()))
-    post = 1.0 - 1.0 / (10.0 + 1.0e4 / 1.0e9)  # after the day-1 update
+    post = 100.0 - 100.0**2 / (1000.0 + 1.0e4 / 1.0e9)  # after the day-1 update
     assert seen[11][0, 0] == pytest.approx(post + 0.5 * 10 + 3.0, rel=1e-9)
     assert seen[11][1, 5] == pytest.approx(post + 0.25 * 10 + 2.0, rel=1e-9)
     np.testing.assert_allclose(seen[11], dense[11], rtol=1e-6)
@@ -80,8 +80,10 @@ def test_eviction_and_capped_reentry() -> None:
     assert out.evictions == 10  # players 0-9, once each
     assert states[100][0, 0] == pytest.approx(4.0)  # stored var + q * 99 days, capped at s0
     assert states[100][1, 7] == pytest.approx(4.0)
-    assert states[50][0, 12] > 4.0  # cohort members drift without a cap
+    # Uniform cap (#475): cohort members' drift is capped at s0 too.
+    assert states[50][0, 12] == pytest.approx(4.0)
     assert out.max_cohort == 20
+    assert out.reentries == 10
 
 
 @pytest.mark.parametrize("which", ["diag", "block"])
@@ -110,11 +112,71 @@ def test_appending_later_stints_leaves_earlier_states_unchanged(world: S.World, 
 
 
 def test_fit_theta_respects_fixed_parameters(world: S.World) -> None:
-    fit = K.fit_theta(world.panel, S.TRUE_THETA, fixed={"q_o": 0.01, "sigma2": 1.0}, maxiter=3)
+    fixed = {"q_o": 0.01, "sigma2": 1.0}
+    fit = K.fit_theta(world.panel, S.TRUE_THETA, fixed=fixed, maxiter=3)
     assert fit.theta.q_o == pytest.approx(0.01)
     assert fit.theta.sigma2 == pytest.approx(1.0)
-    base = K.diag_filter(world.panel, S.TRUE_THETA).loglik
+    base = K.block_filter(world.panel, S.TRUE_THETA).loglik
     assert fit.loglik >= base - 1e-6  # the offset objective never moves below the start
+
+
+def test_concentrated_sigma2_is_exact(world: S.World) -> None:
+    # Scaling every variance by c leaves innovations unchanged: S scales by c.
+    th = S.TRUE_THETA
+    ratio = K.Theta(1.0, *(getattr(th, n) for n in K.RATIOS))
+    res = K.block_filter(world.panel, ratio)
+    ll, sigma2 = K.concentrated_loglik(res)
+    scaled = K.Theta(sigma2, *(getattr(th, n) * sigma2 for n in K.RATIOS))
+    assert K.block_filter(world.panel, scaled).loglik == pytest.approx(ll, abs=1e-6)
+    # ...and it is the maximum over sigma2 for fixed ratios.
+    for c in (0.9, 1.1):
+        other = K.Theta(sigma2 * c, *(getattr(th, n) * sigma2 * c for n in K.RATIOS))
+        assert K.block_filter(world.panel, other).loglik < ll
+
+
+def test_include_mask_and_playoff_rows_update_state(world: S.World) -> None:
+    import dataclasses
+
+    p = world.panel
+    mask = np.arange(len(p)) % 3 != 0
+    masked = K.block_filter(dataclasses.replace(p, include=mask), S.TRUE_THETA)
+    full = K.block_filter(p, S.TRUE_THETA)
+    assert masked.observations == int(mask.sum())
+    np.testing.assert_array_equal(masked.delta, full.delta)  # masked rows still update
+    dense = K.dense_filter(dataclasses.replace(p, include=mask), S.TRUE_THETA)
+    assert masked.loglik == pytest.approx(dense.loglik, abs=1e-6)
+
+
+def test_uniform_cap_in_every_filter() -> None:
+    # One player observed on days 1 and 400: all three filters cap the growth at s0.
+    panel = K.Panel(
+        np.array([1, 400]), np.array([2000, 2001]), np.array([0, 1]),
+        np.array([[0, 1, 2, 3, 4]] * 2), np.array([[5, 6, 7, 8, 9]] * 2),
+        np.zeros(2), np.full(2, 4.0), 10,
+    )  # fmt: skip
+    theta = K.Theta(1.0, 0.5, 0.5, 3.0, 3.0, 2.0, 2.0)
+    got = {}
+    for name, fn in (("diag", K.diag_filter), ("dense", K.dense_filter), ("block", K.block_filter)):
+        snaps: dict[int, np.ndarray] = {}
+        fn(
+            panel,
+            theta,
+            snapshot=lambda d, s, de, v, se, snaps=snaps: snaps.__setitem__(d, v.copy()),
+        )
+        got[name] = snaps[400]
+    for v in got.values():
+        np.testing.assert_allclose(v[:, :10], 2.0)
+
+
+def test_parallel_gradient_matches_serial(world: S.World) -> None:
+    from concurrent.futures import ProcessPoolExecutor
+
+    small = world.panel.head(1500)
+    serial = K.fit_theta(small, S.TRUE_THETA, maxiter=2)
+    with ProcessPoolExecutor(2, initializer=K.init_worker, initargs=(small,)) as pool:
+        par = K.fit_theta(small, S.TRUE_THETA, maxiter=2, pool=pool)
+    assert par.loglik == serial.loglik
+    assert par.theta == serial.theta
 
 
 def test_simulation_is_seeded_and_sized() -> None:
