@@ -16,7 +16,7 @@ Bronze classification is from `scripts/season_quality.py --run-checks --bronze` 
 | 2001–02 | `issue-53-two-rules-v1` | `batch4-v1` | 1,152 / 1,189 (96.9%) | 63 / 71 (88.7%) | 447 / 225,687 (0.198%) | Bronze eligible (pre-existing build) |
 | 2002–03 | `issue-53-two-rules-v1` | `issue-105-v1` | 1,172 / 1,189 (98.6%) | 85 / 88 (96.6%) | 91 / 234,446 (0.039%) | Bronze eligible (pre-existing build) |
 
-The unresolved share exceeds the gold 0.1% limit in every new season (0.129–0.180%) — that is precisely the disclosed bronze tolerance (limit 0.5%), and why these seasons stay out of gold training. Systematic missingness flags (`data/processed/quality/issue-491-v1/flags.csv`) include a Charlotte (1610612766) unresolved-offense concentration in every season 1996–2002 (the same pattern already flagged for 2001–02) and quarantine concentration by team/player-minutes in 1996–98; any primary RAPM use of a bronze season needs the per-use missingness assessment ADR-0022 requires.
+The unresolved share exceeds the gold 0.1% limit in every new season (0.129–0.180%) — that is precisely the disclosed bronze tolerance (limit 0.5%), and why these seasons stay out of gold training. Systematic missingness flags (`data/processed/quality/issue-491-v1/flags.csv`) include a Charlotte (1610612766) unresolved-offense concentration in every season 1996–97 through 2001–02 (absent in 2002–03; the same pattern already flagged for 2001–02) and quarantine concentration by team/player-minutes in 1996–98; any primary RAPM use of a bronze season needs the per-use missingness assessment ADR-0022 requires.
 
 ## What the early files required (parser v8/v9)
 
