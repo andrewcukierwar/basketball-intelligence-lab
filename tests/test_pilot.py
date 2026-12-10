@@ -227,6 +227,26 @@ def test_jumpball_first_periods_establish_the_period() -> None:
     with pytest.raises(GameIssue) as rejected_late:
         normalize_game(game, roster, raw, events, possessions, "synthetic")
     assert rejected_late.value.code == "missing_period_start"
+    # Duplicate period-start rows at the same full clock are inert (parser v9);
+    # a duplicate below the full clock still raises unresolved_clock_reset.
+    events[7].seconds_remaining = 720
+    events[7].event_type = 12
+    duplicate = Event(99, 12, 1, 720, dict(events[0].current_players), {})
+    with_dup = [events[0], duplicate, *events[1:]]
+    raw_dup = {
+        event.event_num: (
+            RawEvent({"PERIOD": "1", "PCTIMESTRING": "12:00"}, [100])
+            if event.event_num == 99
+            else raw[event.event_num]
+        )
+        for event in with_dup
+    }
+    possessions_dup = [Possession([events[0], duplicate, *events[1:5]], possessions[0].offense_team_id), *possessions[1:]]
+    normalize_game(game, roster, raw_dup, with_dup, possessions_dup, "synthetic")
+    duplicate.seconds_remaining = 700
+    with pytest.raises(GameIssue) as rejected_dup:
+        normalize_game(game, roster, raw_dup, with_dup, possessions_dup, "synthetic")
+    assert rejected_dup.value.code == "unresolved_clock_reset"
 
 
 def test_strata_distinguish_comparison_from_game_acceptance() -> None:
