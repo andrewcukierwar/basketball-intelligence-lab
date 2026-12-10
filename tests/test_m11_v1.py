@@ -88,6 +88,27 @@ def test_cold_priors_reach_game_totals_and_restore_the_harness(monkeypatch) -> N
 def test_pairs_and_report_helpers_keep_registered_order() -> None:
     assert m11_v1.pairs(("a", "b", "c")) == [("a", "b"), ("a", "c"), ("b", "c")]
     paired = {"ei_daily_minus_epm_v2": 1, "epm_v2_minus_ei_daily": -1, "hca_minus_team_daily": 0}
-    assert m11_v1._unordered(paired) == {"ei_daily_minus_epm_v2": 1}
+    assert m11_v1._unordered(paired) == {"epm_v2_minus_ei_daily": -1}
     assert m11_v1.leaderboard({"b": 1.0, "a": 1.0, "c": 0.5}) == ["c", "a", "b"]
     assert len(m11_v1.pairs(m11_v1.ALL)) == 36
+
+
+def test_loaders_compose_epm_heads_outside_the_cold_wrapper(monkeypatch) -> None:
+    from bil.evaluation import m11_ratings
+    from bil.models.epm import v2_validate
+
+    gamma = np.zeros(8)
+    monkeypatch.setattr(
+        v2_validate, "load_heads", lambda path: {("epm_v2", 2023, DAY): (110.0, gamma, -1.0, -0.5)}
+    )
+    monkeypatch.setattr(m11_ratings, "canonical_parquet", lambda m, c, p: ratings(m))
+    monkeypatch.setattr(m11_inputs, "canonical_parquet", lambda m, c, p: ratings(m))
+    original = m11_inputs.canonical_parquet
+    frozen = {"models": {n: {"cold_prior": [-1.7, -0.3]} for n in ("pipm_classic", "bpm_bpm2")}}
+    with m11_v1.loaders(Path("."), frozen):
+        epm = m11_inputs.canonical_parquet("epm_v2", "frozen", Path("x")).days[2023, DAY]
+        bpm = m11_inputs.canonical_parquet("bpm_bpm2", "frozen", Path("x")).days[2023, DAY]
+    assert m11_inputs.canonical_parquet is original
+    assert epm.native_level == 110.0 and epm.cold == (-1.0, -0.5)
+    assert epm.team().cold == pytest.approx(-1.5)
+    assert bpm.native_level is None and bpm.team().cold == pytest.approx(-2.0)

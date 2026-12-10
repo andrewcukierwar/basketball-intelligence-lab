@@ -55,7 +55,8 @@ ROOT = RESEARCH.parents[1]
 FREEZE = RESEARCH / "m11-v1-freeze.json"
 REPORT = RESEARCH / "m11-v1-benchmark.json"
 # One registered arm per family: each family's documented reference arm (#348 scope).
-ARMS = ("ei_daily", "epm_v2", "darko_dpm", "lebron", "openrapm", "pipm_classic", "bpm_bpm2")
+# Pair signs follow this order, so contrasts read epm_v2 - ei_daily as in #438.
+ARMS = ("epm_v2", "ei_daily", "darko_dpm", "lebron", "openrapm", "pipm_classic", "bpm_bpm2")
 ALL = (*ARMS, *BASELINES)
 CANONICAL = ("epm_v2", "pipm_classic", "bpm_bpm2")
 PATHS = {
@@ -163,6 +164,8 @@ def record(data: Path) -> dict[str, Any]:
     epm_config = v2_validate.canonical(epm_exports)["epm_v2"][1]
     if epm_config != epm["configuration_sha256"]:
         raise ValueError("epm_v2 export config hash differs from the freeze")
+    if epm_index != read_json(RESEARCH / "epm-validation-v2.json")["exports"]["index"]:
+        raise ValueError("epm_v2 exports differ from the #438 validated exports")
     lebron_freeze = read_json(RESEARCH / "lebron-freeze-v2.json")
     lebron.check_freeze(lebron_freeze)
     darko = data / "processed" / lebron.DARKO_ARCHIVE
@@ -251,7 +254,10 @@ def record(data: Path) -> dict[str, Any]:
             "epm": "epm_v2 with native head and #218 cold proxy; ei_daily kept for continuity "
             "(ADR-0062; #348 decision of 2026-12-09)",
             "game_replacement": "pipm_classic and bpm_bpm2 use their frozen cold prior for game "
-            "predictions (protocol: the frozen model's game replacement value)",
+            "predictions (protocol: the frozen model's game replacement value). Outcome "
+            "exposure: chosen after the #332/#338 shared game tables (cold 0, a registered "
+            "known deviation of those freezes) were seen; an external pre-freeze review measured the "
+            "effect at <= 0.010 actual-minutes and <= 0.00002 projected-minutes margin RMSE",
             "references": "every arm is a paired reference (head-to-head)",
         },
         "arms": list(ARMS),
@@ -273,6 +279,15 @@ def record(data: Path) -> dict[str, Any]:
             "replay_duckdb_sha256": receipt["ratings_sha256"],
         },
         "baseline_sha256": openrapm_release["baseline_export"],
+        "parity_and_config_inputs_sha256": {
+            name: sha256_file(RESEARCH / name)
+            for name in (
+                "expected-impact-outer-addendum.md",
+                "lebron-validation-v2.json",
+                "openrapm-validation-v3-results.json",
+                "epm-validation-v2.json",
+            )
+        },
         "m96_archive": {
             "path": str(lebron.DARKO_ARCHIVE),
             "sha256": lebron.DARKO_ARCHIVE_SHA256,
@@ -446,8 +461,10 @@ def head_to_head(
 def _reproduces(
     y: FloatArray, predictions: Mapping[str, FloatArray], published: Mapping[str, float]
 ) -> float:
+    if set(predictions) != set(published):
+        raise ValueError("The supplement arms differ from the M11 run")
     gaps = [abs(float(np.mean((y - p) ** 2)) - published[n]) for n, p in predictions.items()]
-    if max(gaps) > 1e-9 or set(predictions) != set(published):
+    if max(gaps) > 1e-9:
         raise ValueError(f"The supplement does not reproduce the M11 run (max gap {max(gaps)})")
     return max(gaps)
 
@@ -616,12 +633,13 @@ def summarize(benchmark: Mapping[str, Any]) -> dict[str, Any]:
                     for n, d in entry["possessions"]["context_matched"]["decomposition"].items()
                 }
             ),
-            "projected_margin_rmse": leaderboard(
-                {n: m["margin_rmse"] for n, m in entry["games"]["projected"]["arms"].items()}
-            ),
-            "projected_log_loss": leaderboard(
-                {n: m["log_loss"] for n, m in entry["games"]["projected"]["arms"].items()}
-            ),
+            **{
+                f"{slot}_{measure}": leaderboard(
+                    {n: m[measure] for n, m in entry["games"][slot]["arms"].items()}
+                )
+                for slot in m11_run.SLOTS
+                for measure in ("margin_rmse", "log_loss")
+            },
         }
         if playoff:
             entry["rating_checkpoints"] = block["rating_checkpoints"]
@@ -650,6 +668,8 @@ def report(benchmark: Path, supplement_path: Path) -> dict[str, Any]:
     bench = read_json(benchmark / "benchmark.json")
     manifest = read_json(benchmark / "manifest.json")
     supp = read_json(supplement_path)
+    if supp["freeze_sha256"] != sha256_file(FREEZE):
+        raise ValueError("The supplement was computed under a different freeze manifest")
     if supp["benchmark_sha256"] != sha256_file(benchmark / "benchmark.json"):
         raise ValueError("The supplement was computed on a different benchmark")
     binding = read_json(benchmark / "m11-v1-binding.json")
