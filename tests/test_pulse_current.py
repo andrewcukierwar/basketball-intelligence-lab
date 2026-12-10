@@ -221,5 +221,5 @@ def test_fit_checkpoint_round_trip() -> None:
     from bil.models.pulse import kalman as K
     from bil.models.pulse import synthetic as S
 
-    f = K.ThetaFit(S.TRUE_THETA, -12.5, 40, 3, 30, True, "ok", 1.25)
+    f = K.ThetaFit(S.TRUE_THETA, -12.5, 40, 3, 30, True, "ok", 1.5)  # seconds kept to 0.1
     assert cur._fit_load(cur._fit_json(f)) == f
