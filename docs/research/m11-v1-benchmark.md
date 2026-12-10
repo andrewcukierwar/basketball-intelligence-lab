@@ -198,7 +198,7 @@ These use matched MSE with the other component zeroed, under the shared context.
 | `pipm_classic` | 14,274.19 (22.8) | 14,284.59 (5.3) | 14,306.81 (12.9) | 14,307.38 (6.9) |
 | `bpm_bpm2` | 14,275.21 (36.7) | 14,281.59 (6.2) | 14,308.74 (21.1) | 14,305.25 (7.1) |
 
-- **Matched MSE misleads here.** On matched MSE, EPM's lead looks mostly offensive. Against `darko_dpm` and `ei_daily`, that is an artifact of level bias: on `var_mse`, EPM's edge over them is defensive. Against `openrapm`, `pipm_classic` and `bpm_bpm2`, EPM's `var_mse` edge is still mostly offensive. For example, `bpm_bpm2` minus `epm_v2` is +8.00 on offense and +1.31 on defense in Gold.
+- **Matched MSE misleads here.** On matched MSE, EPM's lead looks mostly offensive. Against `darko_dpm`, that is an artifact of level bias. On matched MSE, `darko_dpm` minus `epm_v2` is +19.11 on offense and +8.17 on defense in Gold. On `var_mse` it is −0.68 and +2.06. EPM's edge over `ei_daily` is defensive on both measures. Against `openrapm`, `pipm_classic` and `bpm_bpm2`, EPM's `var_mse` edge is still mostly offensive. For example, `bpm_bpm2` minus `epm_v2` is +8.00 on offense and +1.31 on defense in Gold.
 - **Offense.** On `var_mse`, `darko_dpm` is lowest in both cohorts. Its margin over `epm_v2` is small: 0.68 in Gold and 0.48 in Silver.
 - **Defense.** `epm_v2` is lowest in Gold, and `openrapm` is lowest in Silver. `epm_v2` beats `darko_dpm` by 2.06 in Gold and 2.50 in Silver. `lebron`'s apparent defensive deficit is mostly bias²: about 16.7 of its 20.7 Gold gap to `epm_v2`. It is still 6th of 7 on defense `var_mse`.
 - **Box-score models.** `bpm_bpm2`'s defense ranks 3rd of 7 in Gold and 4th in Silver. Its weakness is offensive.
