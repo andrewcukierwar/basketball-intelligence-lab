@@ -43,6 +43,10 @@ class FakeMirror:
             "nba_stats_leaguedash": ["player_tracking_defense_2027.parquet"],
             "nba_stats_rosters": ["rosters_2027.parquet"],
         }
+        for key in mc.LEAGUEDASH_EXPANSION:
+            name = f"{key}_2027.parquet"
+            self.files[name] = self.files["player_tracking_defense_2027.parquet"]
+            self.tags["nba_stats_leaguedash"].append(name)
         self.urls: list[str] = []
         self.fail: set[str] = set()
 
@@ -91,7 +95,7 @@ def test_capture_stores_content_addressed_objects_and_a_verifiable_receipt(tmp_p
     root, mirror = tmp_path / "store", FakeMirror(tmp_path)
     summary = run(root, mirror, T1)
     assert summary["failures"] == []
-    assert summary["requests"] == 10 == len(mirror.urls)
+    assert summary["requests"] == 23 == len(mirror.urls)
     assert all(mc.host_allowed(u) and "nba.com" not in u for u in mirror.urls)
     capture = mc.load_mirror_capture(root, summary["capture"])
     assert capture.manifest_sha256 == summary["manifest_sha256"]
@@ -104,7 +108,7 @@ def test_capture_stores_content_addressed_objects_and_a_verifiable_receipt(tmp_p
     assert capture.asset("shufinskiy:datasets-tree") is not None
     assert codes(summary) == {"first_capture"}
     log = (root / "request-log.tsv").read_text().splitlines()
-    assert len(log) == 11 and log[0].startswith("utc\thost")
+    assert len(log) == 24 and log[0].startswith("utc\thost")
 
 
 def test_rerun_is_idempotent_and_never_rewrites_earlier_captures(tmp_path: Path) -> None:
@@ -289,3 +293,43 @@ def test_season_rolls_over_in_october() -> None:
     assert mc.current_season_end_year(datetime(2026, 11, 30, tzinfo=UTC)) == 2027
     assert mc.current_season_end_year(datetime(2027, 6, 30, tzinfo=UTC)) == 2027
     assert mc.current_season_end_year(datetime(2027, 10, 1, tzinfo=UTC)) == 2028
+
+
+def test_expanded_tracking_excludes_invalid_assets(tmp_path: Path) -> None:
+    root, mirror = tmp_path / "store", FakeMirror(tmp_path)
+    mirror.tags["nba_stats_leaguedash"].remove("player_tracking_drives_2027.parquet")
+    good = mirror.files["player_tracking_passing_2027.parquet"]
+    footer_start = len(good) - 8 - int.from_bytes(good[-8:-4], "little")
+    mirror.files["player_tracking_passing_2027.parquet"] = (
+        good[:4] + bytes(footer_start - 4) + good[footer_start:]
+    )
+
+    def fetch(url: str) -> mc.Response:
+        response = mirror(url)
+        if url.endswith("/tags/nba_stats_leaguedash"):
+            listing = json.loads(response.body)
+            for item in listing["assets"]:
+                if item["name"] == "player_tracking_possessions_2027.parquet":
+                    del item["id"]
+                if item["name"] == "player_tracking_catchshoot_2027.parquet":
+                    item["updated_at"] = "yesterday"
+            return mc.Response(200, json.dumps(listing).encode())
+        return response
+
+    summary = mc.capture(
+        root, groups=("tracking",), fetch=fetch, clock=lambda: T1, sleep=lambda _: None
+    )
+    assert {f["key"]: f["error"] for f in summary["failures"]} == {
+        "player_tracking_drives": "asset absent from the release inventory",
+        "player_tracking_passing": "unreadable parquet",
+        "player_tracking_possessions": "missing release asset metadata",
+        "player_tracking_catchshoot": "missing release asset metadata",
+    }
+    receipt = mc.load_mirror_capture(root, summary["capture"])
+    for key in mc.LEAGUEDASH_EXPANSION:
+        asset = receipt.asset(key)
+        if key in {f["key"] for f in summary["failures"]}:
+            assert asset is None
+        else:
+            assert asset is not None and asset.release_asset_id is not None
+            assert (root / asset.path).stat().st_mode & 0o777 == 0o444

@@ -1,7 +1,7 @@
 """Immutable, content-addressed captures of the public GitHub mirrors (#256, ADR-0048).
 
 One idempotent command stores, for the current season, the SportsDataverse tracking assets
-(matchups, hustle, rim) and ``nba_stats_rosters`` file, the release inventories that carry
+(matchups, hustle, rim, offensive tracking and league dashboard) and ``nba_stats_rosters`` file, the release inventories that carry
 asset IDs and publisher ``updated_at``, and the Shufinskiy ``datasets`` tree listing. Every
 byte string is stored once under ``objects/<sha256[:2]>/<sha256>.<ext>`` and never rewritten.
 Each run adds a receipt, ``captures/<UTC timestamp>/manifest.json``, which records digest,
@@ -24,9 +24,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import stat
 import sys
+import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -52,6 +54,21 @@ MIN_INTERVAL_SECONDS = 2.0
 ALLOWED_HOSTS = {"github.com", "api.github.com", "raw.githubusercontent.com"}
 ALLOWED_SUFFIX = ".githubusercontent.com"
 GROUPS = ("tracking", "roster", "shufinskiy")
+LEAGUEDASH_EXPANSION = (
+    "player_tracking_drives",
+    "player_tracking_passing",
+    "player_tracking_possessions",
+    "player_tracking_catchshoot",
+    "player_tracking_pullupshot",
+    "player_tracking_efficiency",
+    "player_tracking_elbowtouch",
+    "player_tracking_painttouch",
+    "player_tracking_posttouch",
+    "player_stats_misc",
+    "player_stats_scoring",
+    "player_stats_usage",
+    "standings",
+)
 DEFAULT_SEASON_END_YEAR = 2027  # used only as a typed default for helpers; the CLI derives it
 STALE_TEMP_AGE = 3600.0
 
@@ -75,6 +92,7 @@ class Target:
     tag: str
     name: str
     optional: bool = False
+    validate: bool = False
 
 
 def targets(season_end_year: int) -> tuple[Target, ...]:
@@ -95,6 +113,10 @@ def targets(season_end_year: int) -> tuple[Target, ...]:
             optional=True,
         ),
         Target("rim", "tracking", "nba_stats_leaguedash", f"player_tracking_defense_{y}.parquet"),
+        *(
+            Target(key, "tracking", "nba_stats_leaguedash", f"{key}_{y}.parquet", validate=True)
+            for key in LEAGUEDASH_EXPANSION
+        ),
         Target("roster", "roster", "nba_stats_rosters", f"rosters_{y}.parquet"),
     )
 
@@ -333,8 +355,10 @@ def list_captures(root: Path) -> list[str]:
 # --- Content inspection (metadata only) ------------------------------------------------------
 
 
-def inspect_parquet(path: Path) -> tuple[int | None, tuple[tuple[str, str], ...] | None]:
-    """Row count from file metadata and the column list. No values are read."""
+def inspect_parquet(
+    path: Path, *, scan: bool = False
+) -> tuple[int | None, tuple[tuple[str, str], ...] | None]:
+    """Return row count and schema, optionally validating data pages."""
     try:
         with duckdb.connect() as connection:
             rows = connection.execute(
@@ -343,6 +367,10 @@ def inspect_parquet(path: Path) -> tuple[int | None, tuple[tuple[str, str], ...]
             described = connection.execute(
                 "DESCRIBE SELECT * FROM read_parquet(?)", [str(path)]
             ).fetchall()
+            if scan:
+                connection.execute(
+                    "SELECT bit_xor(hash(COLUMNS(*))) FROM read_parquet(?)", [str(path)]
+                ).fetchall()
     except duckdb.Error:
         return None, None
     return (int(rows[0]) if rows else None), tuple((str(r[0]), str(r[1])) for r in described)
@@ -528,13 +556,14 @@ class _Run:
         url: str,
         extension: str,
         meta: Mapping[str, Any] | None = None,
+        parquet_metadata: tuple[int, tuple[tuple[str, str], ...]] | None = None,
     ) -> MirrorAsset:
         retrieved = self.clock()
         digest, relative, _ = store_object(self.root, response.body, extension)
         rows: int | None
         columns: tuple[tuple[str, str], ...] | None = None
         if extension == "parquet":
-            rows, columns = inspect_parquet(self.root / relative)
+            rows, columns = parquet_metadata or inspect_parquet(self.root / relative)
             if columns is None:
                 self.flags.append(
                     {
@@ -591,6 +620,22 @@ def _inventory(run: _Run, tag: str) -> dict[str, Mapping[str, Any]] | None:
         return None
 
 
+def _valid_release_metadata(item: Mapping[str, Any]) -> bool:
+    asset_id, size = item.get("id"), item.get("size")
+    if type(asset_id) is not int or asset_id <= 0 or type(size) is not int or size <= 0:
+        return False
+    updated = item.get("updated_at")
+    try:
+        if not isinstance(updated, str) or datetime.fromisoformat(updated).tzinfo is None:
+            return False
+    except ValueError:
+        return False
+    digest = item.get("digest")
+    return digest is None or (
+        isinstance(digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is not None
+    )
+
+
 def _capture_release_assets(run: _Run, wanted: Sequence[Target]) -> None:
     inventories: dict[str, dict[str, Mapping[str, Any]] | None] = {}
     for tag in dict.fromkeys(t.tag for t in wanted):
@@ -612,9 +657,44 @@ def _capture_release_assets(run: _Run, wanted: Sequence[Target]) -> None:
                 )
             continue
         url = f"{SDV_DOWNLOAD}/{target.tag}/{target.name}"
+        if target.validate and not _valid_release_metadata(item):
+            run.failures.append(
+                {
+                    "key": target.key,
+                    "url": url,
+                    "status": 0,
+                    "error": "missing release asset metadata",
+                }
+            )
+            continue
         response = run.get(url, "release_asset", target.key)
         if response is None:
             continue
+        parquet_metadata = None
+        if target.validate:
+            published = str(item.get("digest") or "")
+            if item["size"] != len(response.body) or (
+                published.startswith("sha256:") and published[7:] != sha256_bytes(response.body)
+            ):
+                run.failures.append(
+                    {
+                        "key": target.key,
+                        "url": url,
+                        "status": 200,
+                        "error": "release metadata mismatch",
+                    }
+                )
+                continue
+            with tempfile.TemporaryDirectory(dir=run.root) as directory:
+                path = Path(directory) / target.name
+                path.write_bytes(response.body)
+                rows, columns = inspect_parquet(path, scan=True)
+            if rows is None or not columns:
+                run.failures.append(
+                    {"key": target.key, "url": url, "status": 200, "error": "unreadable parquet"}
+                )
+                continue
+            parquet_metadata = rows, columns
         asset = run.keep(
             response,
             key=target.key,
@@ -622,6 +702,7 @@ def _capture_release_assets(run: _Run, wanted: Sequence[Target]) -> None:
             url=url,
             extension=target.name.rsplit(".", 1)[-1],
             meta=item,
+            parquet_metadata=parquet_metadata,
         )
         published = str(item.get("digest") or "")
         if published.startswith("sha256:") and published[7:] != asset.sha256:
