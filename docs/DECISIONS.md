@@ -948,7 +948,7 @@ V2 remains the event source of record.
 ## ADR-0057 — PULSE architectural reference and use of published PULSE values
 
 - **Date:** 2026-12-08.
-- **Status:** Accepted. On 2026-12-06 the maintainer asked Claude to work through M11b (#357) autonomously after M11a. Decisions follow the [PULSE specification](research/pulse-methodology.md). Amended by [ADR-0064](#adr-0064--pulse-amendments-after-the-360-gate-failure-exact-block-filter-mle-and-season-pulse-v2) (#475): exact block-filter MLE for θ and the Season PULSE v2 fixes.
+- **Status:** Accepted. On 2026-12-06 the maintainer asked Claude to work through M11b (#357) autonomously after M11a. Decisions follow the [PULSE specification](research/pulse-methodology.md). Amended by [ADR-0064](#adr-0064--pulse-amendments-after-the-360-gate-failure-exact-block-filter-mle-and-season-pulse-v2) (#475): exact block-filter MLE for θ, uncapped drift and re-entry (the capped re-entry below is superseded), and the Season PULSE v2 fixes.
 - **Evidence class:** Original (policy). Methodology claims carry their own labels in the specification.
 - **Decisions:**
   - **Architectural replication, not constant recovery.** `season_pulse` and `current_pulse` implement CourtSignal's published mechanisms on BIL's canonical possessions, box logs and shot detail:
