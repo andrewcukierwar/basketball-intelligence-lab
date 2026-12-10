@@ -39,3 +39,4 @@ Clean up the residual items from the review of PR #472. The maintainer asked for
 ## Next actions
 
 - Before cutting `xpm-freeze-v3`, align the `validation.py` constants and the `record()` text (see the comment above `VERSION`), and hash ADR-0063.
+- Rebuild the stack at the v3 freeze commit; do not bind `xpm-stack-v5`. Its `parameters.json` selection grid was made at `755d100` and would not be reproduced by the code after #473. Its ratings would be the same, because every arm uses κ = 0, but a rebuild keeps the record and the code consistent.

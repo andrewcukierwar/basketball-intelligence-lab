@@ -71,7 +71,8 @@ from bil.models.xpm import forecast
 
 # Transitional (#473): `record()` already emits #464's `b2b_matched` block, while VERSION,
 # FREEZE, UPSTREAM, STACK, DOCS and `known_deviations` (#426's lagged ridge, ADR-0061) still
-# describe v2. Align them, and hash ADR-0063, before running `freeze` for xpm-freeze-v3.
+# describe v2. Align them, hash ADR-0063, and rebuild the stack at the v3 commit (xpm-stack-v5's
+# selection grid predates #473's fit_recursive fix) before running `freeze` for xpm-freeze-v3.
 VERSION = "xpm-freeze-v2"  # #428; v1 (#355) is historical, verified at its freeze commit
 ROOT = RESEARCH.parents[1]
 FREEZE = RESEARCH / "xpm-freeze-v2.json"

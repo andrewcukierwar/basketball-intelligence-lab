@@ -202,7 +202,7 @@ No margin arm was stable after the ridge, and `w2-0` went from stable to unstabl
 κ = 0.001 and κ = 100 are in the JSON. They do not change any outcome.
 
 **Correction (#473).** At `755d100`, `fit_recursive` re-solved the ridge at 2011, 2013 and 2017, the target seasons without canonical rows, on the same data as the season before. Each re-solve shrank the parent toward itself once more. The code now carries the previous ridge parent forward, as the unregularized parents already do. This changes the κ > 0 cells above, which are the values at `755d100`:
-- the inner-fold MSE by up to +0.07;
+- the inner-fold MSE by up to 0.07 in absolute value (in both directions);
 - responsiveness by up to 0.01;
 - a few stability flags at κ ≥ 10.
 
