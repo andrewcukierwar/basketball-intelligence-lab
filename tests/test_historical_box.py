@@ -123,9 +123,9 @@ def test_build_crosswalk_tiers() -> None:
     assert result == {
         # Unique exact normalized-name match.
         101: (600012, "exact_single"),
-        # Ambiguous duplicate resolved by overlap membership; the current
-        # code reports this tier as "exact_single" too.
-        102: (700002, "exact_single"),
+        # Ambiguous duplicate resolved by overlap membership: labeled as
+        # inferred (overlap-resolved), not as a proven unique match.
+        102: (700002, "exact_overlap_resolved"),
         # Ambiguous duplicate with no overlap member: never guess.
         103: (None, "ambiguous_unresolved"),
         # Middle initial dropped to reach "John Williams".
@@ -684,6 +684,127 @@ def test_canonicalize_end_to_end(tmp_path: Path) -> None:
         (102, "John S. Williams", 800001, "name_variant_initial_dropped"),
         (103, "Mystery Player", None, "unresolved"),
     ]
+
+
+def test_conflict_sets_quarantine_duplicate_person_claims() -> None:
+    from bil.data.historical_box import _conflict_sets
+
+    persons, athletes = _conflict_sets(
+        [
+            {101: (600012, "exact_single"), 102: (700001, "exact_single")},
+            {106: (600012, "exact_single"), 102: (700002, "exact_overlap_resolved")},
+        ]
+    )
+    assert persons == {600012}
+    assert athletes == {102}
+
+
+def test_build_crosswalk_conflicting_names() -> None:
+    result = build_crosswalk(
+        [(201, "George Mikan"), (201, "Georgie Mikan")], _CROSSWALK_INDEX, overlap_ids=set()
+    )
+    assert result == {201: (None, "conflicting_names")}
+
+
+def _write_native_fixture(raw_dir: Path, *, season_type: str = "2", minutes: Any = "34:12") -> None:
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    columns = [
+        ("game_id", "VARCHAR"),
+        ("season", "INTEGER"),
+        ("season_type_id", "VARCHAR"),
+        ("person_id", "BIGINT"),
+        ("first_name", "VARCHAR"),
+        ("family_name", "VARCHAR"),
+        ("team_id", "BIGINT"),
+        ("team_tricode", "VARCHAR"),
+        ("side", "VARCHAR"),
+        ("minutes", "VARCHAR"),
+        ("field_goals_made", "INTEGER"),
+        ("field_goals_attempted", "INTEGER"),
+        ("three_pointers_made", "INTEGER"),
+        ("three_pointers_attempted", "INTEGER"),
+        ("free_throws_made", "INTEGER"),
+        ("free_throws_attempted", "INTEGER"),
+        ("rebounds_offensive", "INTEGER"),
+        ("rebounds_defensive", "INTEGER"),
+        ("rebounds_total", "INTEGER"),
+        ("assists", "INTEGER"),
+        ("steals", "INTEGER"),
+        ("blocks", "INTEGER"),
+        ("turnovers", "INTEGER"),
+        ("fouls_personal", "INTEGER"),
+        ("points", "INTEGER"),
+        ("plus_minus_points", "DOUBLE"),
+    ]
+    row = (
+        "0029400001",
+        1994,
+        season_type,
+        600012,
+        "George",
+        "Mikan",
+        1610612747,
+        "LAL",
+        "home",
+        minutes,
+        10,
+        20,
+        0,
+        0,
+        5,
+        6,
+        3,
+        7,
+        10,
+        2,
+        1,
+        2,
+        3,
+        4,
+        25,
+        7.0,
+    )
+    _write_parquet(raw_dir / "player_boxscores_1994.parquet", columns, [row])
+
+
+def test_canonicalize_native_mmss_minutes_and_real_plus_minus(tmp_path: Path) -> None:
+    from bil.data.historical_box import canonicalize_nba_native
+
+    raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
+    _write_native_fixture(raw_dir)
+    report = canonicalize_nba_native(raw_dir, out_dir, overlap_ids={600012})
+    season = report["seasons"]["1993"]
+    assert season["games_by_type"] == {"regular": 1}
+    assert season["teams"] == 1
+    assert season["plus_minus_placeholder_all_zero"] is False
+    assert season["athletes_in_overlap_set"] == 1
+    with duckdb.connect() as con:
+        row = con.execute(
+            f"SELECT person_id, nba_game_id, minutes, plus_minus, fg3m, pts "
+            f"FROM read_parquet('{out_dir / 'historical_box_player.parquet'}')"
+        ).fetchone()
+    assert row == (600012, "0029400001", 2052.0, 7.0, 0, 25)
+
+
+def test_canonicalize_native_rejects_unknown_season_type(tmp_path: Path) -> None:
+    from bil.data.historical_box import canonicalize_nba_native
+
+    raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
+    _write_native_fixture(raw_dir, season_type="1")
+    with pytest.raises(ValueError, match="unknown season_type_id"):
+        canonicalize_nba_native(raw_dir, out_dir, overlap_ids=set())
+    assert not out_dir.exists()
+
+
+def test_capture_failure_leaves_no_partial_destination(tmp_path: Path) -> None:
+    def bad_fetch(url: str) -> bytes:
+        return b"wrong-bytes"
+
+    destination = tmp_path / "capture"
+    with pytest.raises(ValueError, match="pinned bytes mismatch"):
+        capture_historical_box(destination, fetch=bad_fetch)
+    assert not destination.exists()
+    assert not list(tmp_path.glob(".capture.staging-*"))
 
 
 def test_canonicalize_refuses_non_empty_output_dir(tmp_path: Path) -> None:

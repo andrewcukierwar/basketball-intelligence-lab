@@ -13,10 +13,15 @@ stored verbatim with a SHA-256 manifest; nothing is published.
 Era recording boundaries (official NBA Stats FAQ): the endpoint returns the
 same headers in every era and encodes unrecorded stats as 0. Canonicalization
 converts those to NULL by season (see ``ERA_NULL_FROM``): rebounds from
-1950-51, minutes from 1951-52, OREB/DREB/STL/BLK from 1973-74, player TOV
-from 1977-78 (team TOV from 1973-74 - maintainer pilot must verify), 3PT
-from 1979-80. PLUS_MINUS handling is data-dependent (placeholder-zero seasons
-become NULL) and must be audited on the maintainer pilot before the full run.
+1950-51, minutes from 1951-52, games started from 1970-71, OREB/DREB/STL/BLK
+from 1973-74, player TOV from 1977-78 (team TOV from 1973-74 - maintainer pilot
+must verify), 3PT from 1979-80. PLUS_MINUS handling is data-dependent
+(placeholder-zero seasons become NULL) and must be audited on the maintainer
+pilot before the full run. This script stores the raw payloads (re-serialized
+JSON, SHA-256 in the manifest); the era null-map is applied by the downstream
+ingest, not persisted here - row counts printed are post-map diagnostics.
+A partial output directory without ``manifest.json`` is an incomplete capture:
+delete it and rerun (the script refuses non-empty destinations).
 """
 
 from __future__ import annotations
@@ -36,6 +41,7 @@ ENDPOINT = "https://stats.nba.com/stats/leaguegamelog"
 ERA_NULL_FROM: dict[str, int] = {
     "REB": 1950,
     "MIN": 1951,
+    "GS": 1970,
     "OREB": 1973,
     "DREB": 1973,
     "STL": 1973,
@@ -161,8 +167,9 @@ def main(argv: list[str] | None = None) -> int:
     args.output.mkdir(parents=True, exist_ok=True)
     starts = PILOT_SEASON_STARTS if args.pilot_only else range(args.start_year, args.end_year + 1)
     manifest: list[dict[str, Any]] = []
+    season_types = ("Regular Season",) if args.pilot_only else ("Regular Season", "Playoffs")
     for start in starts:
-        for season_type in ("Regular Season", "Playoffs"):
+        for season_type in season_types:
             for grain in ("P", "T"):
                 url = build_url(start, season_type, grain)
                 if manifest:

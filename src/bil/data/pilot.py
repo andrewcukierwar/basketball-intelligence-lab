@@ -336,9 +336,14 @@ def _build_game(
                 "Box log has no home flag; V2 description columns designated the home team",
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+    # Labels describe the deduplicated stream the parser sees: exact source repeats
+    # (same EVENTNUM) must not manufacture a duplicate-start label.
+    deduped_events = list(
+        {event.fields.get("EVENTNUM", id(event)): event for event in events}.values()
+    )
     first_by_period: dict[str, RawEvent] = {}
     starts_by_period: dict[str, int] = {}
-    for source_event in events:
+    for source_event in deduped_events:
         period_key = source_event.fields.get("PERIOD", "")
         first_by_period.setdefault(period_key, source_event)
         if source_event.fields.get("EVENTMSGTYPE") == "12":

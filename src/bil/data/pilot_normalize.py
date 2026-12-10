@@ -136,7 +136,9 @@ def timed_events(
             # two type-12 rows for period 1): the second is inert - same starters, same
             # clock - and downstream minute/plus-minus reconciliation still gates the game.
             duplicate_start = (
-                event.event_type == 12 and remaining == previous.remaining_ms == duration
+                event.event_type == 12
+                and previous.source.event_type == 12
+                and remaining == previous.remaining_ms == duration
             )
             if not duplicate_start:
                 raise GameIssue(

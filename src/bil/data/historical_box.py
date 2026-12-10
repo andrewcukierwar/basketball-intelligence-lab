@@ -20,7 +20,9 @@ row, so canonical ``plus_minus`` is NULL for those seasons (raw retained).
 Player crosswalk: exact normalized-name match against the pinned NBA player
 index (swar/nba_api static list, MIT client package), ambiguous duplicates
 disambiguated only by membership in the Bill Mill 1996-2001 ``player_id``
-set (same id space, verified), and a middle-initial-dropped name variant.
+set (same id space, verified; labeled ``*_overlap_resolved`` because that step
+is inference, not proof), and a middle-initial-dropped name variant. A global
+1-to-1 pass quarantines any person claimed by two athlete ids (or vice versa).
 Weaker matches stay unresolved - names alone never guess a person.
 """
 
@@ -30,7 +32,9 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import re
+import shutil
 import unicodedata
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
@@ -146,6 +150,40 @@ def _one(con: duckdb.DuckDBPyConnection, sql: str) -> Any:
     return row[0]
 
 
+def _staging_for(destination: Path) -> Path:
+    return destination.with_name(f".{destination.name}.staging-{os.getpid()}")
+
+
+def _publish(staging: Path, destination: Path) -> None:
+    if destination.exists():
+        destination.rmdir()  # only an empty placeholder reaches here (checked by callers)
+    staging.rename(destination)
+
+
+def _verify_manifest(raw_dir: Path, expected: dict[str, tuple[str, int]]) -> None:
+    """Re-verify captured files against manifest.json and the module pins, when a manifest exists.
+
+    Synthetic/test directories without a manifest are accepted as-is; real captures always
+    carry one, and a substituted file or index then fails closed here instead of silently
+    changing canonical outputs.
+    """
+    manifest_path = raw_dir / "manifest.json"
+    if not manifest_path.exists():
+        return
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    for art in manifest.get("artifacts", []):
+        name = art["name"]
+        path = raw_dir / name
+        if not path.is_file():
+            raise ValueError(f"captured artifact missing: {name}")
+        data_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        if data_sha != art["sha256"] or path.stat().st_size != art["size_bytes"]:
+            raise ValueError(f"captured artifact differs from manifest: {name}")
+        pin = expected.get(name)
+        if pin is not None and (art["sha256"], art["size_bytes"]) != pin:
+            raise ValueError(f"manifest artifact differs from module pin: {name}")
+
+
 def _fetch(url: str, *, timeout: int = 120) -> bytes:
     request = Request(url, headers={"User-Agent": "basketball-intelligence-lab-historical-box/492"})
     with urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed GitHub hosts above
@@ -171,11 +209,14 @@ def capture_historical_box(
 ) -> dict[str, Any]:
     """Download and verify the pinned ESPN box files + player index into ``destination``.
 
-    Writes ``manifest.json``; refuses a non-empty destination.
+    Writes ``manifest.json``; refuses a non-empty destination. Files are staged in a
+    sibling temp directory and published by rename, so a failed capture leaves no
+    partial destination behind.
     """
     if destination.exists() and any(destination.iterdir()):
         raise ValueError(f"destination is not empty: {destination}")
-    destination.mkdir(parents=True, exist_ok=True)
+    staging = _staging_for(destination)
+    staging.mkdir(parents=True)
     artifacts: list[dict[str, Any]] = []
 
     def keep(name: str, url: str, sha256: str, size: int, asset_id: int | None) -> None:
@@ -184,7 +225,7 @@ def capture_historical_box(
             raise ValueError(
                 f"pinned bytes mismatch for {name}: {len(data)} bytes, sha256 {_sha256(data)}"
             )
-        (destination / name).write_bytes(data)
+        (staging / name).write_bytes(data)
         artifacts.append(
             {
                 "name": name,
@@ -196,23 +237,28 @@ def capture_historical_box(
             }
         )
 
-    for ending_year, kinds in sorted(pins.items()):
-        for kind, (sha256, size, asset_id) in sorted(kinds.items()):
-            name, url = box_url(kind, ending_year)
-            keep(name, url, sha256, size, asset_id)
-    keep(INDEX_NAME, index_url, index_pin[0], index_pin[1], None)
-    manifest: dict[str, Any] = {
-        "schema_version": 1,
-        "issue": 492,
-        "source": f"github.com/{SDV_REPO} (espn_nba_player_boxscores, espn_nba_team_boxscores) + swar/nba_api player index",
-        "attribution": "ESPN via SportsDataverse; NBA player index via swar/nba_api",
-        "use": "private noncommercial research; zero redistribution (ADR-0051)",
-        "captured_at": now().isoformat(),
-        "artifacts": artifacts,
-    }
-    (destination / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    try:
+        for ending_year, kinds in sorted(pins.items()):
+            for kind, (sha256, size, asset_id) in sorted(kinds.items()):
+                name, url = box_url(kind, ending_year)
+                keep(name, url, sha256, size, asset_id)
+        keep(INDEX_NAME, index_url, index_pin[0], index_pin[1], None)
+        manifest: dict[str, Any] = {
+            "schema_version": 1,
+            "issue": 492,
+            "source": f"github.com/{SDV_REPO} (espn_nba_player_boxscores, espn_nba_team_boxscores) + swar/nba_api player index",
+            "attribution": "ESPN via SportsDataverse; NBA player index via swar/nba_api",
+            "use": "private noncommercial research; zero redistribution (ADR-0051)",
+            "captured_at": now().isoformat(),
+            "artifacts": artifacts,
+        }
+        (staging / "manifest.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    _publish(staging, destination)
     return manifest
 
 
@@ -223,40 +269,46 @@ def capture_nba_native_box(
     fetch: Callable[[str], bytes] = _fetch,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
 ) -> dict[str, Any]:
-    """Download and verify the pinned NBA-native SDV player boxes into ``destination``."""
+    """Download and verify the pinned NBA-native SDV player boxes into ``destination`` (staged)."""
     if destination.exists() and any(destination.iterdir()):
         raise ValueError(f"destination is not empty: {destination}")
-    destination.mkdir(parents=True, exist_ok=True)
+    staging = _staging_for(destination)
+    staging.mkdir(parents=True)
     artifacts: list[dict[str, Any]] = []
-    for ending_year, (sha256, size, asset_id) in sorted(pins.items()):
-        name = f"player_boxscores_{ending_year}.parquet"
-        url = f"{RELEASE_BASE}/{NBA_NATIVE_TAG}/{name}"
-        data = fetch(url)
-        if len(data) != size or _sha256(data) != sha256:
-            raise ValueError(f"pinned bytes mismatch for {name}")
-        (destination / name).write_bytes(data)
-        artifacts.append(
-            {
-                "name": name,
-                "url": url,
-                "sha256": sha256,
-                "size_bytes": size,
-                "release_asset_id": asset_id,
-                "retrieved_at": now().isoformat(),
-            }
+    try:
+        for ending_year, (sha256, size, asset_id) in sorted(pins.items()):
+            name = f"player_boxscores_{ending_year}.parquet"
+            url = f"{RELEASE_BASE}/{NBA_NATIVE_TAG}/{name}"
+            data = fetch(url)
+            if len(data) != size or _sha256(data) != sha256:
+                raise ValueError(f"pinned bytes mismatch for {name}")
+            (staging / name).write_bytes(data)
+            artifacts.append(
+                {
+                    "name": name,
+                    "url": url,
+                    "sha256": sha256,
+                    "size_bytes": size,
+                    "release_asset_id": asset_id,
+                    "retrieved_at": now().isoformat(),
+                }
+            )
+        manifest: dict[str, Any] = {
+            "schema_version": 1,
+            "issue": 492,
+            "source": f"github.com/{SDV_REPO} ({NBA_NATIVE_TAG}, boxscoretraditionalv3)",
+            "attribution": "NBA.com via SportsDataverse",
+            "use": "private noncommercial research; zero redistribution (ADR-0051)",
+            "captured_at": now().isoformat(),
+            "artifacts": artifacts,
+        }
+        (staging / "manifest.json").write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
-    manifest: dict[str, Any] = {
-        "schema_version": 1,
-        "issue": 492,
-        "source": f"github.com/{SDV_REPO} ({NBA_NATIVE_TAG}, boxscoretraditionalv3)",
-        "attribution": "NBA.com via SportsDataverse",
-        "use": "private noncommercial research; zero redistribution (ADR-0051)",
-        "captured_at": now().isoformat(),
-        "artifacts": artifacts,
-    }
-    (destination / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-    )
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    _publish(staging, destination)
     return manifest
 
 
@@ -267,106 +319,149 @@ def canonicalize_nba_native(
 
     ``person_id`` is native (match_status ``native_person_id``); rows are played
     appearances only (no DNP rows in this source), so ``did_not_play`` is false and
-    ``starter`` is NULL. PLUS_MINUS is placeholder-zero in these files -> NULL.
+    ``starter`` is NULL. PLUS_MINUS is NULL only where the file stores placeholder
+    zeros on every row. Minutes accept whole minutes or ``MM:SS`` strings.
     """
     if out_dir.exists() and any(out_dir.iterdir()):
         raise ValueError(f"output directory is not empty: {out_dir}")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    expected = {
+        f"player_boxscores_{ending}.parquet": (sha, size)
+        for ending, (sha, size, _asset) in NBA_NATIVE_PINS.items()
+    }
+    _verify_manifest(raw_dir, expected)
+    files = sorted(raw_dir.glob("player_boxscores_*.parquet"))
+    if not files:
+        raise ValueError(f"no player_boxscores_*.parquet in {raw_dir}")
+    staging = _staging_for(out_dir)
+    staging.mkdir(parents=True)
     frames: list[str] = []
     seasons_report: dict[str, Any] = {}
-    with duckdb.connect() as con:
-        con.execute("SET TimeZone='UTC'")
-        for path in sorted(raw_dir.glob("player_boxscores_*.parquet")):
-            ending = int(path.stem.rsplit("_", 1)[1])
-            start = ending - 1
-            view = f"native_{ending}"
-            con.execute(
-                f"""
-                CREATE TEMP TABLE {view} AS
-                SELECT {start} AS season_start_year,
-                       CASE CAST(season_type_id AS VARCHAR) WHEN '2' THEN 'regular' WHEN '4' THEN 'playoffs' END AS season_type,
-                       CAST(NULL AS DATE) AS game_date,
-                       CAST(NULL AS BIGINT) AS espn_game_id,
-                       CAST(game_id AS VARCHAR) AS nba_game_id,
-                       CAST(person_id AS BIGINT) AS athlete_id,
-                       trim(first_name || ' ' || family_name) AS athlete_name,
-                       CAST(person_id AS BIGINT) AS person_id,
-                       'native_person_id' AS person_match_status,
-                       CAST(team_id AS INTEGER) AS team_id_espn,
-                       team_tricode AS team_abbr,
-                       CAST(NULL AS INTEGER) AS opp_team_id_espn,
-                       CAST(NULL AS VARCHAR) AS opp_team_abbr,
-                       side AS home_away,
-                       CAST(NULL AS BOOLEAN) AS starter,
-                       false AS did_not_play,
-                       CAST(minutes AS DOUBLE) AS minutes,
-                       CAST(field_goals_made AS INTEGER) AS fgm,
-                       CAST(field_goals_attempted AS INTEGER) AS fga,
-                       CAST(three_pointers_made AS INTEGER) AS fg3m,
-                       CAST(three_pointers_attempted AS INTEGER) AS fg3a,
-                       CAST(free_throws_made AS INTEGER) AS ftm,
-                       CAST(free_throws_attempted AS INTEGER) AS fta,
-                       CAST(rebounds_offensive AS INTEGER) AS oreb,
-                       CAST(rebounds_defensive AS INTEGER) AS dreb,
-                       CAST(rebounds_total AS INTEGER) AS reb,
-                       CAST(assists AS INTEGER) AS ast,
-                       CAST(steals AS INTEGER) AS stl,
-                       CAST(blocks AS INTEGER) AS blk,
-                       CAST(turnovers AS INTEGER) AS tov,
-                       CAST(fouls_personal AS INTEGER) AS pf,
-                       CAST(points AS INTEGER) AS pts,
-                       CAST(plus_minus_points AS VARCHAR) AS plus_minus_raw,
-                       CAST(NULL AS DOUBLE) AS plus_minus
-                FROM read_parquet('{path}')
-                """
-            )
-            frames.append(f"SELECT * FROM {view}")
-            games = con.execute(
-                f"SELECT CAST(season_type_id AS VARCHAR), count(DISTINCT game_id), count(*), "
-                f"count(DISTINCT person_id), count(DISTINCT team_id) FROM read_parquet('{path}') GROUP BY 1"
-            ).fetchall()
-            mapping = {"2": "regular", "4": "playoffs"}
-            seasons_report[str(start)] = {
-                "ending_year": ending,
-                "games_by_type": {mapping.get(t, t): int(g) for t, g, *_ in games},
-                "rows": int(sum(r for _, _, r, _, _ in games)),
-                "athletes": int(
-                    _one(con, f"SELECT count(DISTINCT person_id) FROM read_parquet('{path}')")
-                ),
-                "teams": int(max(t for *_, t in games)),
-                "plus_minus_nonzero_rows": int(
+    try:
+        with duckdb.connect() as con:
+            con.execute("SET TimeZone='UTC'")
+            for path in files:
+                ending = int(path.stem.rsplit("_", 1)[1])
+                start = ending - 1
+                type_values = {
+                    str(r[0])
+                    for r in con.execute(
+                        f"SELECT DISTINCT CAST(season_type_id AS VARCHAR) FROM read_parquet('{path}')"
+                    ).fetchall()
+                }
+                if not type_values <= {"2", "4"}:
+                    raise ValueError(
+                        f"unknown season_type_id values {sorted(type_values)} in {path.name}"
+                    )
+                pm_placeholder = (
                     _one(
                         con,
-                        f"SELECT count(*) FROM read_parquet('{path}') WHERE plus_minus_points != 0",
+                        f"SELECT count(*) FROM read_parquet('{path}') "
+                        "WHERE coalesce(TRY_CAST(plus_minus_points AS DOUBLE), 0) <> 0",
                     )
-                ),
-                "athletes_in_overlap_set": int(
-                    _one(
-                        con,
-                        f"SELECT count(*) FROM (SELECT DISTINCT person_id FROM read_parquet('{path}')) "
-                        f"WHERE person_id IN ({','.join(str(i) for i in sorted(overlap_ids)) or 'NULL'})",
-                    )
+                    == 0
                 )
-                if overlap_ids
-                else 0,
-            }
-        con.execute(
-            f"COPY ({' UNION ALL '.join(frames)}) TO '{out_dir / 'historical_box_player.parquet'}' (FORMAT PARQUET)"
-        )
+                view = f"native_{ending}"
+                minutes_expr = (
+                    "CASE WHEN CAST(minutes AS VARCHAR) LIKE '%:%' "
+                    "THEN CAST(split_part(CAST(minutes AS VARCHAR), ':', 1) AS DOUBLE) * 60 "
+                    "+ CAST(split_part(CAST(minutes AS VARCHAR), ':', 2) AS DOUBLE) "
+                    "ELSE CAST(minutes AS DOUBLE) END"
+                )
+                con.execute(
+                    f"""
+                    CREATE TEMP TABLE {view} AS
+                    SELECT {start} AS season_start_year,
+                           CASE CAST(season_type_id AS VARCHAR) WHEN '2' THEN 'regular' WHEN '4' THEN 'playoffs' END AS season_type,
+                           CAST(NULL AS DATE) AS game_date,
+                           CAST(NULL AS BIGINT) AS espn_game_id,
+                           CAST(game_id AS VARCHAR) AS nba_game_id,
+                           CAST(person_id AS BIGINT) AS athlete_id,
+                           trim(first_name || ' ' || family_name) AS athlete_name,
+                           CAST(person_id AS BIGINT) AS person_id,
+                           'native_person_id' AS person_match_status,
+                           CAST(team_id AS INTEGER) AS team_id_espn,
+                           team_tricode AS team_abbr,
+                           CAST(NULL AS INTEGER) AS opp_team_id_espn,
+                           CAST(NULL AS VARCHAR) AS opp_team_abbr,
+                           side AS home_away,
+                           CAST(NULL AS BOOLEAN) AS starter,
+                           false AS did_not_play,
+                           CAST({minutes_expr} AS DOUBLE) AS minutes,
+                           CAST(field_goals_made AS INTEGER) AS fgm,
+                           CAST(field_goals_attempted AS INTEGER) AS fga,
+                           CAST(three_pointers_made AS INTEGER) AS fg3m,
+                           CAST(three_pointers_attempted AS INTEGER) AS fg3a,
+                           CAST(free_throws_made AS INTEGER) AS ftm,
+                           CAST(free_throws_attempted AS INTEGER) AS fta,
+                           CAST(rebounds_offensive AS INTEGER) AS oreb,
+                           CAST(rebounds_defensive AS INTEGER) AS dreb,
+                           CAST(rebounds_total AS INTEGER) AS reb,
+                           CAST(assists AS INTEGER) AS ast,
+                           CAST(steals AS INTEGER) AS stl,
+                           CAST(blocks AS INTEGER) AS blk,
+                           CAST(turnovers AS INTEGER) AS tov,
+                           CAST(fouls_personal AS INTEGER) AS pf,
+                           CAST(points AS INTEGER) AS pts,
+                           CAST(plus_minus_points AS VARCHAR) AS plus_minus_raw,
+                           {"CAST(NULL AS DOUBLE)" if pm_placeholder else "CAST(plus_minus_points AS DOUBLE)"} AS plus_minus
+                    FROM read_parquet('{path}')
+                    """
+                )
+                frames.append(f"SELECT * FROM {view}")
+                games = con.execute(
+                    f"SELECT CAST(season_type_id AS VARCHAR), count(DISTINCT game_id), count(*) "
+                    f"FROM read_parquet('{path}') GROUP BY 1"
+                ).fetchall()
+                mapping = {"2": "regular", "4": "playoffs"}
+                n_teams = _one(con, f"SELECT count(DISTINCT team_id) FROM read_parquet('{path}')")
+                seasons_report[str(start)] = {
+                    "ending_year": ending,
+                    "games_by_type": {mapping.get(t, t): int(g) for t, g, _ in games},
+                    "rows": int(sum(r for _, _, r in games)),
+                    "athletes": int(
+                        _one(
+                            con,
+                            f"SELECT count(DISTINCT person_id) FROM read_parquet('{path}')",
+                        )
+                    ),
+                    "teams": int(n_teams),
+                    "expected_regular_games_82_game_schedule": int(n_teams * 82 // 2),
+                    "plus_minus_placeholder_all_zero": bool(pm_placeholder),
+                    "athletes_in_overlap_set": int(
+                        _one(
+                            con,
+                            f"SELECT count(*) FROM (SELECT DISTINCT person_id FROM read_parquet('{path}')) "
+                            f"WHERE person_id IN ({','.join(str(i) for i in sorted(overlap_ids)) or 'NULL'})",
+                        )
+                    )
+                    if overlap_ids
+                    else 0,
+                }
+            con.execute(
+                f"COPY ({' UNION ALL '.join(frames)}) TO '{staging / 'historical_box_player.parquet'}' (FORMAT PARQUET)"
+            )
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    completeness = ", ".join(
+        f"{s}: {v['games_by_type'].get('regular', 0)}/{v['expected_regular_games_82_game_schedule']}"
+        for s, v in sorted(seasons_report.items())
+    )
     report = {
         "schema_version": 1,
         "issue": 492,
         "source": "sportsdataverse nba_stats_player_boxscores (NBA-native ids)",
         "seasons": seasons_report,
         "notes": [
-            "Regular seasons complete: 1107 (1993-94), 1107 (1994-95), 1189 (1995-96).",
-            "plus_minus_points is zero on every row in these files; canonical plus_minus is NULL.",
-            "game_date/opponent are not carried by this source (NULL); join game dates via game_id crosswalk if needed.",
+            f"Regular-season completeness vs the 82-game schedule (season: games/expected): {completeness}.",
+            "plus_minus is NULL in seasons where the source stores placeholder zeros on every row (raw kept).",
+            "game_date/opponent are not carried by this source (NULL); join via nba_game_id crosswalk if needed.",
         ],
     }
-    (out_dir / "report.json").write_text(
+    (staging / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+    _publish(staging, out_dir)
     return report
 
 
@@ -404,31 +499,64 @@ def build_crosswalk(
         by_name_no_initials[normalize_name(full, drop_initials=True)].add(person_id)
         by_name_no_initials[normalize_name(f"{first} {last}", drop_initials=True)].add(person_id)
 
-    def resolve(ids: set[int]) -> tuple[int | None, bool]:
+    def resolve(ids: set[int]) -> tuple[int | None, str]:
+        """(person_id, tier) with tier single|overlap|none; overlap picks are inferred, not proven."""
         if len(ids) == 1:
-            return next(iter(ids)), True
+            return next(iter(ids)), "single"
         overlapped = ids & overlap_ids
         if len(overlapped) == 1:
-            return next(iter(overlapped)), True
-        return None, False
+            return next(iter(overlapped)), "overlap"
+        return None, "none"
 
     out: dict[int, tuple[int | None, str]] = {}
+    seen_names: dict[int, str] = {}
+    conflicting: set[int] = set()
     for athlete_id, display_name in athletes:
-        pid: int | None
-        pid, ok = resolve(by_name.get(normalize_name(display_name), set()))
-        if ok:
-            out[athlete_id] = (pid, "exact_single")
+        normalized = normalize_name(display_name)
+        if athlete_id in seen_names and seen_names[athlete_id] != normalized:
+            conflicting.add(athlete_id)
+        seen_names[athlete_id] = normalized
+    for athlete_id, display_name in athletes:
+        if athlete_id in conflicting:
+            out[athlete_id] = (None, "conflicting_names")
+            continue
+        pid, tier = resolve(by_name.get(normalize_name(display_name), set()))
+        if tier != "none":
+            out[athlete_id] = (
+                pid,
+                "exact_single" if tier == "single" else "exact_overlap_resolved",
+            )
             continue
         if by_name.get(normalize_name(display_name)):
             out[athlete_id] = (None, "ambiguous_unresolved")
             continue
-        pid_variant, ok = resolve(
+        pid_variant, tier = resolve(
             by_name_no_initials.get(normalize_name(display_name, drop_initials=True), set())
         )
-        out[athlete_id] = (
-            (pid_variant, "name_variant_initial_dropped") if ok else (None, "unresolved")
-        )
+        if tier == "none":
+            out[athlete_id] = (None, "unresolved")
+        elif tier == "single":
+            out[athlete_id] = (pid_variant, "name_variant_initial_dropped")
+        else:
+            out[athlete_id] = (pid_variant, "name_variant_overlap_resolved")
     return out
+
+
+def _conflict_sets(
+    xwalks: Iterable[dict[int, tuple[int | None, str]]],
+) -> tuple[set[int], set[int]]:
+    """(conflicted person_ids, conflicted athlete_ids) across per-file crosswalks (1-to-1 gate)."""
+    person_to_athletes: dict[int, set[int]] = defaultdict(set)
+    athlete_to_persons: dict[int, set[int]] = defaultdict(set)
+    for xwalk in xwalks:
+        for aid, (pid, _status) in xwalk.items():
+            if pid is not None:
+                person_to_athletes[pid].add(aid)
+                athlete_to_persons[aid].add(pid)
+    return (
+        {p for p, aids in person_to_athletes.items() if len(aids) > 1},
+        {a for a, pids in athlete_to_persons.items() if len(pids) > 1},
+    )
 
 
 def billmill_overlap_ids(player_log_paths: Sequence[Path]) -> set[int]:
@@ -495,112 +623,157 @@ def canonicalize(
     """Canonicalize every ``player_box_YYYY.parquet`` in ``raw_dir`` into ``out_dir``.
 
     Writes ``historical_box_player.parquet``, ``player_crosswalk.parquet`` and
-    ``report.json``. Refuses a non-empty ``out_dir``.
+    ``report.json`` (staged, then published by rename). Refuses a non-empty ``out_dir``.
+    Crosswalk resolutions are quarantined globally: a person claimed by two ESPN
+    athlete ids, or an athlete resolving to two persons, becomes NULL with status
+    ``conflict_duplicate_person_id`` (ADR-0067 1-to-1 gate).
     """
     if out_dir.exists() and any(out_dir.iterdir()):
         raise ValueError(f"output directory is not empty: {out_dir}")
-    out_dir.mkdir(parents=True, exist_ok=True)
+    expected: dict[str, tuple[str, int]] = {INDEX_NAME: PLAYER_INDEX_PIN}
+    for ending, kinds in ESPN_BOX_PINS.items():
+        for kind, (sha, size, _asset) in kinds.items():
+            name, _url = box_url(kind, ending)
+            expected[name] = (sha, size)
+    _verify_manifest(raw_dir, expected)
+    files = sorted(raw_dir.glob("player_box_*.parquet"))
+    if not files:
+        raise ValueError(f"no player_box_*.parquet in {raw_dir}")
     index = parse_player_index((raw_dir / INDEX_NAME).read_text(encoding="utf-8"))
+    staging = _staging_for(out_dir)
+    staging.mkdir(parents=True)
     frames: list[str] = []
     seasons_report: dict[str, Any] = {}
     crosswalk_rows: list[tuple[int, str, int | None, str]] = []
-    with duckdb.connect() as con:
-        con.execute("SET TimeZone='UTC'")
-        for player_path in sorted(raw_dir.glob("player_box_*.parquet")):
-            ending = int(player_path.stem.rsplit("_", 1)[1])
-            start = ending - 1
-            athletes = con.execute(
-                f"SELECT DISTINCT athlete_id, athlete_display_name FROM read_parquet('{player_path}')"
-            ).fetchall()
-            xwalk = build_crosswalk(((int(a), str(n)) for a, n in athletes), index, overlap_ids)
-            crosswalk_rows += [
-                (aid, name, pid, status)
-                for (aid, name), (pid, status) in zip(
-                    ((int(a), str(n)) for a, n in athletes),
-                    (xwalk[int(a)] for a, _n in athletes),
+    try:
+        with duckdb.connect() as con:
+            con.execute("SET TimeZone='UTC'")
+            # Pass 1: validate season types and crosswalk every file, then find global conflicts.
+            per_file: list[
+                tuple[Path, int, list[tuple[int, str]], dict[int, tuple[int | None, str]]]
+            ] = []
+            for player_path in files:
+                ending = int(player_path.stem.rsplit("_", 1)[1])
+                type_values = {
+                    str(r[0])
+                    for r in con.execute(
+                        f"SELECT DISTINCT CAST(season_type AS VARCHAR) FROM read_parquet('{player_path}')"
+                    ).fetchall()
+                }
+                if not type_values <= {"2", "3"}:
+                    raise ValueError(
+                        f"unknown season_type values {sorted(type_values)} in {player_path.name}"
+                    )
+                athletes = [
+                    (int(a), str(n))
+                    for a, n in con.execute(
+                        f"SELECT DISTINCT athlete_id, athlete_display_name FROM read_parquet('{player_path}')"
+                    ).fetchall()
+                ]
+                xwalk0 = build_crosswalk(athletes, index, overlap_ids)
+                per_file.append((player_path, ending, athletes, xwalk0))
+            conflict_persons, conflict_athletes = _conflict_sets(x for *_rest, x in per_file)
+            # Pass 2: canonical tables with conflict-quarantined crosswalks.
+            for player_path, ending, athletes, xwalk0 in per_file:
+                start = ending - 1
+                xwalk = {
+                    aid: (
+                        (None, "conflict_duplicate_person_id")
+                        if pid in conflict_persons or aid in conflict_athletes
+                        else (pid, status)
+                    )
+                    for aid, (pid, status) in xwalk0.items()
+                }
+                crosswalk_rows += [
+                    (aid, name, xwalk[aid][0], xwalk[aid][1]) for aid, name in athletes
+                ]
+                pm_placeholder = (
+                    _one(
+                        con,
+                        f"SELECT count(*) FROM read_parquet('{player_path}') "
+                        "WHERE NOT coalesce(did_not_play, false) "
+                        "AND coalesce(TRY_CAST(plus_minus AS DOUBLE), 0) <> 0",
+                    )
+                    == 0
                 )
-            ]
-            pm_placeholder = (
-                _one(
+                con.execute(
+                    "CREATE TEMP TABLE xw (athlete_id BIGINT, person_id BIGINT, match_status VARCHAR)"
+                )
+                con.executemany(
+                    "INSERT INTO xw VALUES (?, ?, ?)",
+                    [(aid, pid, status) for aid, (pid, status) in xwalk.items()],
+                )
+                stat_select = ", ".join(
+                    f"p.{src} AS {CANONICAL_STATS[src]}" for src in STAT_COLUMNS
+                )
+                view = f"canon_{ending}"
+                con.execute(
+                    f"""
+                    CREATE TEMP TABLE {view} AS
+                    SELECT {start} AS season_start_year,
+                           CASE p.season_type WHEN 2 THEN 'regular' WHEN 3 THEN 'playoffs' END AS season_type,
+                           CAST(p.game_date AS DATE) AS game_date,
+                           CAST(p.game_id AS BIGINT) AS espn_game_id,
+                           CAST(p.athlete_id AS BIGINT) AS athlete_id,
+                           p.athlete_display_name AS athlete_name,
+                           xw.person_id AS person_id,
+                           xw.match_status AS person_match_status,
+                           CAST(p.team_id AS INTEGER) AS team_id_espn,
+                           p.team_abbreviation AS team_abbr,
+                           CAST(p.opponent_team_id AS INTEGER) AS opp_team_id_espn,
+                           p.opponent_team_abbreviation AS opp_team_abbr,
+                           p.home_away AS home_away,
+                           CAST(p.starter AS BOOLEAN) AS starter,
+                           CAST(coalesce(p.did_not_play, false) AS BOOLEAN) AS did_not_play,
+                           CAST(p.minutes AS DOUBLE) AS minutes,
+                           {stat_select},
+                           CAST(p.plus_minus AS VARCHAR) AS plus_minus_raw,
+                           {"NULL" if pm_placeholder else "TRY_CAST(p.plus_minus AS DOUBLE)"} AS plus_minus
+                    FROM read_parquet('{player_path}') p
+                    LEFT JOIN xw ON xw.athlete_id = CAST(p.athlete_id AS BIGINT)
+                    """
+                )
+                frames.append(f"SELECT * FROM {view}")
+                games = con.execute(
+                    f"SELECT season_type, count(DISTINCT game_id), count(*) FROM read_parquet('{player_path}') GROUP BY 1"
+                ).fetchall()
+                team_path = raw_dir / f"team_box_{ending}.parquet"
+                # Player file, not team file: team_box_1996 omits Vancouver entirely.
+                n_teams = _one(
+                    con, f"SELECT count(DISTINCT team_id) FROM read_parquet('{player_path}')"
+                )
+                played = _one(
                     con,
                     f"SELECT count(*) FROM read_parquet('{player_path}') "
-                    "WHERE NOT coalesce(did_not_play, false) AND CAST(plus_minus AS VARCHAR) <> '0'",
+                    "WHERE NOT coalesce(did_not_play, false)",
                 )
-                == 0
+                seasons_report[str(start)] = {
+                    "ending_year": ending,
+                    "games_by_type": {
+                        ESPN_SEASON_TYPES.get(int(t), str(t)): int(g) for t, g, _ in games
+                    },
+                    "rows": int(sum(r for _, _, r in games)),
+                    "played_rows": int(played),
+                    "teams": int(n_teams),
+                    "expected_regular_games_82_game_schedule": int(n_teams * 82 // 2),
+                    "plus_minus_placeholder_all_zero": bool(pm_placeholder),
+                    "team_total_mismatches": _reconcile(con, player_path, team_path),
+                }
+                con.execute("DROP TABLE xw")
+            union = " UNION ALL ".join(frames)
+            con.execute(
+                f"COPY ({union}) TO '{staging / 'historical_box_player.parquet'}' (FORMAT PARQUET)"
             )
             con.execute(
-                "CREATE TEMP TABLE xw (athlete_id BIGINT, person_id BIGINT, match_status VARCHAR)"
+                "CREATE TEMP TABLE crosswalk (athlete_id BIGINT, athlete_name VARCHAR, person_id BIGINT, match_status VARCHAR)"
             )
-            con.executemany(
-                "INSERT INTO xw VALUES (?, ?, ?)",
-                [(aid, pid, status) for aid, (pid, status) in xwalk.items()],
-            )
-            stat_select = ", ".join(f"p.{src} AS {CANONICAL_STATS[src]}" for src in STAT_COLUMNS)
-            view = f"canon_{ending}"
+            con.executemany("INSERT INTO crosswalk VALUES (?, ?, ?, ?)", crosswalk_rows)
             con.execute(
-                f"""
-                CREATE TEMP TABLE {view} AS
-                SELECT {start} AS season_start_year,
-                       CASE p.season_type WHEN 2 THEN 'regular' WHEN 3 THEN 'playoffs' END AS season_type,
-                       CAST(p.game_date AS DATE) AS game_date,
-                       CAST(p.game_id AS BIGINT) AS espn_game_id,
-                       CAST(p.athlete_id AS BIGINT) AS athlete_id,
-                       p.athlete_display_name AS athlete_name,
-                       xw.person_id AS person_id,
-                       xw.match_status AS person_match_status,
-                       CAST(p.team_id AS INTEGER) AS team_id_espn,
-                       p.team_abbreviation AS team_abbr,
-                       CAST(p.opponent_team_id AS INTEGER) AS opp_team_id_espn,
-                       p.opponent_team_abbreviation AS opp_team_abbr,
-                       p.home_away AS home_away,
-                       CAST(p.starter AS BOOLEAN) AS starter,
-                       CAST(coalesce(p.did_not_play, false) AS BOOLEAN) AS did_not_play,
-                       CAST(p.minutes AS DOUBLE) AS minutes,
-                       {stat_select},
-                       CAST(p.plus_minus AS VARCHAR) AS plus_minus_raw,
-                       {"NULL" if pm_placeholder else "TRY_CAST(p.plus_minus AS DOUBLE)"} AS plus_minus
-                FROM read_parquet('{player_path}') p
-                LEFT JOIN xw ON xw.athlete_id = CAST(p.athlete_id AS BIGINT)
-                """
+                f"COPY (SELECT * FROM crosswalk) TO '{staging / 'player_crosswalk.parquet'}' (FORMAT PARQUET)"
             )
-            frames.append(f"SELECT * FROM {view}")
-            games = con.execute(
-                f"SELECT season_type, count(DISTINCT game_id), count(*) FROM read_parquet('{player_path}') GROUP BY 1"
-            ).fetchall()
-            team_path = raw_dir / f"team_box_{ending}.parquet"
-            # Player file, not team file: team_box_1996 omits Vancouver entirely.
-            n_teams = _one(
-                con, f"SELECT count(DISTINCT team_id) FROM read_parquet('{player_path}')"
-            )
-            played = _one(
-                con,
-                f"SELECT count(*) FROM read_parquet('{player_path}') "
-                "WHERE NOT coalesce(did_not_play, false)",
-            )
-            seasons_report[str(start)] = {
-                "ending_year": ending,
-                "games_by_type": {
-                    ESPN_SEASON_TYPES.get(int(t), str(t)): int(g) for t, g, _ in games
-                },
-                "rows": int(sum(r for _, _, r in games)),
-                "played_rows": int(played),
-                "teams": int(n_teams),
-                "expected_regular_games_82_game_schedule": int(n_teams * 82 // 2),
-                "plus_minus_placeholder_all_zero": bool(pm_placeholder),
-                "team_total_mismatches": _reconcile(con, player_path, team_path),
-            }
-            con.execute("DROP TABLE xw")
-        union = " UNION ALL ".join(frames)
-        con.execute(
-            f"COPY ({union}) TO '{out_dir / 'historical_box_player.parquet'}' (FORMAT PARQUET)"
-        )
-        con.execute(
-            "CREATE TEMP TABLE crosswalk (athlete_id BIGINT, athlete_name VARCHAR, person_id BIGINT, match_status VARCHAR)"
-        )
-        con.executemany("INSERT INTO crosswalk VALUES (?, ?, ?, ?)", crosswalk_rows)
-        con.execute(
-            f"COPY (SELECT * FROM crosswalk) TO '{out_dir / 'player_crosswalk.parquet'}' (FORMAT PARQUET)"
-        )
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
     by_status: dict[str, int] = defaultdict(int)
     for _aid, _name, _pid, status in crosswalk_rows:
         by_status[status] += 1
@@ -610,15 +783,17 @@ def canonicalize(
         "seasons": seasons_report,
         "crosswalk_athletes_by_status": dict(sorted(by_status.items())),
         "crosswalk_athletes_total": len(crosswalk_rows),
+        "crosswalk_distinct_athletes": len({row[0] for row in crosswalk_rows}),
         "notes": [
             "Era-1 segment covered: 1993-94..1995-96 only; 1946-47..1992-93 requires the maintainer NBA capture route (see audit).",
-            "plus_minus is NULL where the source stores the placeholder '0' on every played row (raw kept in plus_minus_raw).",
-            "Unresolved athletes keep person_id NULL and are excluded from cross-era joins by construction.",
+            "plus_minus is NULL where the source stores placeholder zeros on every played row (raw kept in plus_minus_raw).",
+            "Unresolved/conflicted athletes keep person_id NULL and are excluded from cross-era joins by construction.",
         ],
     }
-    (out_dir / "report.json").write_text(
+    (staging / "report.json").write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
+    _publish(staging, out_dir)
     return report
 
 
@@ -639,6 +814,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         required=True,
         help="Bill Mill player_game_logs.parquet files supplying the person_id overlap set",
     )
+    capn = sub.add_parser(
+        "capture-native", help="download + verify pinned NBA-native SDV player boxes"
+    )
+    capn.add_argument("destination", type=Path)
+    cann = sub.add_parser(
+        "canonicalize-native", help="canonicalize captured NBA-native files (+ overlap logs)"
+    )
+    cann.add_argument("raw_dir", type=Path)
+    cann.add_argument("out_dir", type=Path)
+    cann.add_argument("--overlap-logs", type=Path, nargs="+", required=True)
     args = parser.parse_args(argv)
     if args.action == "capture":
         manifest = capture_historical_box(args.destination)
@@ -647,6 +832,20 @@ def main(argv: Sequence[str] | None = None) -> int:
                 {"captured_at": manifest["captured_at"], "artifacts": len(manifest["artifacts"])}
             )
         )
+    elif args.action == "capture-native":
+        manifest = capture_nba_native_box(args.destination)
+        print(
+            json.dumps(
+                {"captured_at": manifest["captured_at"], "artifacts": len(manifest["artifacts"])}
+            )
+        )
+    elif args.action == "canonicalize-native":
+        report = canonicalize_nba_native(
+            args.raw_dir,
+            args.out_dir,
+            overlap_ids=billmill_overlap_ids(list(args.overlap_logs)),
+        )
+        print(json.dumps(report["seasons"], sort_keys=True))
     else:
         report = canonicalize(
             args.raw_dir, args.out_dir, overlap_ids=billmill_overlap_ids(list(args.overlap_logs))

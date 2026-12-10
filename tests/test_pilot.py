@@ -231,6 +231,7 @@ def test_jumpball_first_periods_establish_the_period() -> None:
     # a duplicate below the full clock still raises unresolved_clock_reset.
     events[7].seconds_remaining = 720
     events[7].event_type = 12
+    events[0].event_type = 12  # duplicate-start case follows a real period-start row
     duplicate = Event(99, 12, 1, 720, dict(events[0].current_players), {})
     with_dup = [events[0], duplicate, *events[1:]]
     raw_dup = {
