@@ -1,0 +1,20 @@
+import dataclasses as dc, math, numpy as np
+from concurrent.futures import ProcessPoolExecutor
+import pulse_kalman_gate as G
+from bil.models.pulse import kalman as K, synthetic as S
+T=S.TRUE_THETA; H=0.05
+def one(seed):
+    mp=G._masked(S.simulate(seed=seed)); out=[]
+    for win in (250, 100_000):
+        for n in ("s0_o","s0_d"):
+            f=lambda th: K.block_filter(mp,th,window=win).loglik
+            out.append((f(dc.replace(T,**{n:getattr(T,n)*math.exp(H)}))-f(dc.replace(T,**{n:getattr(T,n)*math.exp(-H)})))/(2*H))
+    return out
+if __name__=="__main__":
+    with ProcessPoolExecutor(4) as ex: A=np.array(list(ex.map(one,range(4001,4025))))
+    for k,lab in enumerate(("w250 s0_o","w250 s0_d","noevict s0_o","noevict s0_d")):
+        c=A[:,k]; print(f"{lab} mean {c.mean():6.2f} se {c.std(ddof=1)/math.sqrt(len(c)):5.2f} t={c.mean()/(c.std(ddof=1)/math.sqrt(len(c))):5.2f}")
+    for k,lab in ((0,"w250"),(2,"noevict")):
+        c=A[:,k:k+2].ravel(); print(f"{lab} pooled O+D mean {c.mean():6.2f} se~{c.std(ddof=1)/math.sqrt(len(c)):5.2f}")
+    d=A[:,0:2]-A[:,2:4]; print("eviction effect on score (w250-noevict) mean", d.mean().round(3), "max abs", np.abs(d).max().round(3))
+    print("DONE")

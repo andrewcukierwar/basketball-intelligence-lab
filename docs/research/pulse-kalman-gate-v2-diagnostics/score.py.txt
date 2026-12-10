@@ -1,0 +1,18 @@
+import dataclasses as dc, math, sys, numpy as np
+from concurrent.futures import ProcessPoolExecutor
+import pulse_kalman_gate as G
+from bil.models.pulse import kalman as K, synthetic as S
+T=S.TRUE_THETA; NAMES=("s0_o","s0_d","qoff_o","qoff_d","q_o","q_d"); H=0.05
+def one(seed):
+    mp=G._masked(S.simulate(seed=seed))
+    def ll(th): return K.block_filter(mp,th,window=250).loglik
+    out=[]
+    for n in NAMES:
+        v=getattr(T,n)
+        out.append((ll(dc.replace(T,**{n:v*math.exp(H)}))-ll(dc.replace(T,**{n:v*math.exp(-H)})))/(2*H))
+    return out
+if __name__=="__main__":
+    seeds=range(3001,3001+int(sys.argv[1]))
+    with ProcessPoolExecutor(int(sys.argv[2])) as ex: R=np.array(list(ex.map(one,seeds)))
+    m=R.mean(0); se=R.std(0,ddof=1)/math.sqrt(len(R))
+    for n,a,b,col in zip(NAMES,m,se,R.T): print(f"{n:7s} mean score {a:8.2f} se {b:6.2f} t={a/b:6.2f}  per-seed {np.round(col,1)}")

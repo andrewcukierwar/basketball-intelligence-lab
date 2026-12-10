@@ -1,10 +1,72 @@
 # Current PULSE Kalman filter: synthetic recovery gate (#360)
 
-**Status: the gate failed on criterion 3.** Spec §3.7 says #360 stops before any full-history fit and reports; there is no silent fallback. No real-data θ fit, rolling prior or Current PULSE build has been run.
-**Specification:** [pulse-methodology.md](pulse-methodology.md) §3.6–§3.7.
-**Results:** [pulse-kalman-gate-v1.json](pulse-kalman-gate-v1.json), from `scripts/pulse_kalman_gate.py` at commit `92d59fb`, seed 2023, 933 s.
+**Status (v2, 2026-12-10): the upgraded gate failed on one binding sub-check.** In the main world, σ_0,O² was 6.97 against a true 4.0, outside the ×1.5 tolerance of criterion 3. Every other binding check passed. Spec §3.7 (amended at #475) says #360 stops before the real-data fit and reports. **No real-data θ fit, rolling-prior build or Current PULSE build has been run.** The tolerance has not been changed after the fact. A maintainer decision is needed (see "Options (v2)").
+**Specification:** [pulse-methodology.md](pulse-methodology.md) §3.6–§3.7, as amended at #475 (ADR-0064).
+**Results:** [pulse-kalman-gate-v2.json](pulse-kalman-gate-v2.json), from `scripts/pulse_kalman_gate.py` at commit `11f2d40`, with seeds 2023 (main) and 2024 (stress). It took 24,695 s with 8 worker processes. Diagnostics are in [pulse-kalman-gate-v2-diagnostics/](pulse-kalman-gate-v2-diagnostics/).
 
-## What was built
+## v2 gate results (exact block-filter MLE, uncapped drift)
+
+**Main world (seed 2023, 100,002 likelihood rows after the burn-in season)**
+
+| Criterion | Result | Pass |
+| --- | --- | --- |
+| 1. Block with no evictions equals dense | max \|Δδ\| 1.4e-13, max \|ΔP\| 5.4e-13, Δloglik 1.9e-9 | Yes |
+| 2. 250-day cohort ≥ 0.98 × dense, with at least one re-entry | 0.786182 / 0.786173 = 1.00001. 48 evictions, **6 re-entries**, maximum cohort 327 | Yes (no longer vacuous) |
+| 3. Exact block MLE recovery | σ_ε² and σ_0,D² within tolerance, all four drift profiles cover, starts agree. **σ_0,O² outside ×1.5** | **No** |
+| 4. Append invariance (block and diagonal) | 540 earlier dates identical | Yes |
+| 5. Block with θ̂ ≥ 0.98 × block with true θ | 0.78625 / 0.78618 = 1.00008 | Yes |
+
+| Parameter | Truth | θ̂ (two starts agree, Δℓ < 1e-5) | Check |
+| --- | --- | --- | --- |
+| σ_ε² | 1.0 | 0.991 | \|log error\| 0.009 ≤ log 1.1 ✓ |
+| σ_0,O² | 4.0 | **6.97** | **\|log error\| 0.556 > log 1.5 = 0.405 ✗** |
+| σ_0,D² | 4.0 | 5.78 | 0.368 ≤ 0.405 ✓ |
+| q_O | 0.01 | 0.0115 | profile LR 0.33 ✓ |
+| q_D | 0.01 | 0.0071 | profile LR 0.60 ✓ |
+| Q_off,O | 1.0 | 1.0e-6 | profile LR 1.09 ✓ |
+| Q_off,D | 1.0 | 1.60 | profile LR 0.28 ✓ |
+
+The exact likelihood prefers θ̂ over the truth by 8.3 log-likelihood units: 2Δℓ = 16.6 with 7 free parameters, against a χ²₇ 99% point of 18.5.
+
+**Stress world (seed 2024, NBA-like collinearity: starter probability 0.7, q = 0.001, Q_off = 0.25, σ_0² = 1.5)**
+
+| Criterion | Result | Pass |
+| --- | --- | --- |
+| 2. Cohort ≥ 0.98 × dense, with re-entry | 1.00007 (6 re-entries) | Yes |
+| 5. Block with θ̂ ≥ 0.98 × true θ | 0.55333 / 0.55416 = 0.9985 | Yes |
+| 3 (reported, not binding) | σ_ε² 0.993 and σ_0² 1.83 / 1.82 within tolerance. **q̂ ≈ 1e-9 on both sides** (truth 0.001). Q̂_off 0.43 / 0.55 (truth 0.25) | — |
+
+In the NBA-like world, the exact MLE puts all within-season drift into the offseason jump. Daily drift at the scale of q = 0.001 is not identified from three to four seasons of this panel. This bears directly on the real-data fit and on the `drift-season` arm (Experimental).
+
+## Is the σ_0,O² miss a bug? Score diagnostics (Experimental)
+
+For a correctly specified likelihood, the expected score at the true θ is zero. The three scratch scripts in [pulse-kalman-gate-v2-diagnostics/](pulse-kalman-gate-v2-diagnostics/) ran against `src` at `11f2d40` with `PYTHONPATH=src:scripts`. They are stored verbatim as `*.py.txt`, with their outputs (`*.txt`) beside them. Each script computes central-difference scores (step 0.05 in log θ) of the block-filter log-likelihood at the true θ, on independent main-world seeds:
+
+| Run | Seeds | Finding |
+| --- | --- | --- |
+| `score.py` | 3001–3012 | s0_O score +2.81 ± 0.94 (t = 3.0). s0_D 0.00 ± 1.08. All four drift scores \|t\| ≤ 0.32 |
+| `score2.py`, mirrored | 3001–3012, with offense and defense units swapped and z negated | The s0 scores swap exactly: s0_O 0.00, s0_D +2.81. The filter is exactly mirror-symmetric |
+| `score2.py`, original | 3013–3024 | s0_O +1.97 ± 1.17 (t = 1.7). s0_D −0.36 ± 1.19 |
+| `score3.py` | 4001–4024 | s0_O +0.97 ± 1.12. **s0_D −2.45 ± 0.72 (t = −3.4)**. Eviction effect (window 250 against no eviction) on any score ≤ 0.041 |
+
+- **Why this is not an offense-specific bug.** The generator is distributionally invariant under the mirror, because offense and defense values are exchangeable. The filter is exactly mirror-symmetric (row 2). So the expected s0_O and s0_D scores are equal by construction. The batch t-statistics of opposite sign (+3.0 on offense, −3.4 on defense) show that the per-batch standard errors understate the score's dispersion. They do not show a directional effect.
+- **No shared bias.** Across the 48 original-orientation seeds, the 96 s0 scores (offense and defense) average +0.18, close to zero.
+- **No eviction bias.** Re-entry with dropped cross-covariance changes no score by more than 0.04.
+- **Interpretation (Inferred).** The miss is sampling variance of θ̂ on seed 2023. With only 57 players entering after the burn-in season, and the s0 / Q_off ridge (Q̂_off,O → 0 while σ̂_0,O² rises), a ±50% point tolerance on σ_0² is tight for this world. The diagnostics were run after the failure was seen and are evidence for a decision, not grounds to pass the gate.
+
+## Options (v2, for maintainer decision; none taken)
+
+1. **Keep criterion 3 as written.** #360 has failed. Current PULSE, as specified, does not ship, and #361 freezes Season PULSE only.
+2. **Amend criterion 3 (post hoc, labelled as such).** Judge σ_0² by 95% profile-likelihood coverage, as already done for q and Q_off, then rerun the gate. The checkpoint already holds every completed fit, so only the two σ_0² profiles are new, about 1 h. This needs an ADR entry recording that the change followed an observed failure.
+3. **Amend criterion 3 to a multi-seed recovery check**, for example median |log error| over K preregistered seeds. This costs about K × 1 h of MLE compute.
+
+Separately from the gate, the stress-world result (q̂ → 0) suggests that the real-data θ̂ may put drift almost entirely into Q_off. Any option that proceeds should state that in advance.
+
+## v1 gate (diagonal-filter MLE, capped re-entry; superseded at #475)
+
+Results: [pulse-kalman-gate-v1.json](pulse-kalman-gate-v1.json), at commit `92d59fb`, seed 2023, 933 s. v1 failed criterion 3 because of diagonal-approximation bias. #475 replaced the θ MLE with the exact block filter.
+
+### What was built (v1)
 
 `bil.models.pulse.kalman` contains three filters with one drift and entry model:
 
@@ -22,7 +84,7 @@
   - 120,000 directed observations with n ~ Poisson(4) + 1;
   - 5% retirements per season, a third of whom return after one missed season.
 
-## Gate results (seed 2023, 355 players)
+### v1 gate results (seed 2023, 355 players)
 
 | Criterion | Result | Pass |
 | --- | --- | --- |
@@ -64,12 +126,12 @@
   - The direction of the bias is not systematic. Seed 7 drives Q_off toward 0, the other seeds inflate it, and the offense/defense asymmetry flips.
 - On this panel the ratings are nearly unaffected: criterion 5's ratio is 0.999. The failure concerns θ itself, which the spec treats as a reported parameter and which `drift-season` and the runtime guard depend on.
 
-## Other points for the remedy decision
+### Other points for the remedy decision (v1)
 
 - **Optimizer tolerance.** The objective offset in `fit_theta` makes SciPy's ftol test act on f of order 10. The "1e-7 relative" tolerance then becomes about 1e-6 absolute, far stricter than a literal reading of §3.6 (about 0.06 log-likelihood units at 632k). This deviation should be recorded with the chosen remedy.
 - **No cap in the diagonal filter.** The diagonal filter has no eviction or cap, so returners' variance grows without limit, while the block filter caps re-entry at σ0². θ is therefore fitted under a no-cap model, and `kalman-diag` differs from `current_pulse` in the cap as well as the covariance. This is a spec ambiguity (§3.6 says it "isolates covariance alone").
 
-## Options (for maintainer decision, not taken)
+### v1 options (resolved at #475 by option 1, exact block-filter MLE)
 
 1. **Exact-filter MLE on a reduced window.** Fit θ with the block filter on a subset of the pre-2023 period, for example 2–3 seasons. That makes each pass about 10× cheaper than a full-history block pass, which this panel's timing puts at roughly 30–60 min (not measured on real data). The gate's criterion 3 would be rerun with the block-filter MLE.
 2. **Keep the diagonal MLE and amend criterion 3.** Report θ as diagonal-filter pseudo-parameters, with criterion 5 (rating quality under θ̂) as the binding check. This weakens a preregistered criterion and needs an explicit amendment.
