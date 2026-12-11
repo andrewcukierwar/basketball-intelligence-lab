@@ -48,7 +48,7 @@ The frozen `regimes.*.*.versus.*.signal_correlation` field correlates **full pre
   - Gold: 7 of 9 arms (`lebron` ties at 2.88, and `pipm_classic` is 3.46 on defense against 3.21 on offense);
   - Silver: all 9.
 
-  So the frozen study's "defense is where models disagree most" holds for correlation, not for disagreement in points. Defensive ratings vary less, and they also agree less in rank (Inferred).
+  So the frozen study's "defense is where models disagree most" holds for correlation, not for disagreement in points. Defensive ratings vary less, and they also correlate less with DARKO (Inferred).
 
 **outer_gold_2023_25, regime `all`, versus `darko_dpm`** (rating = rating-signal correlation; pred = historical full-prediction field; resid = residual correlation; RMS = RMS rating disagreement, points per 100)
 
@@ -106,7 +106,7 @@ The frozen `regimes.*.*.versus.*.signal_correlation` field correlates **full pre
 | `current_pulse` | 0.955 / 0.977 / 0.99990 / 2.67 | 0.968 / 2.79 | 0.943 / 1.30 |
 | `arc` | 0.907 / 0.940 / 0.99972 / 4.75 | 0.947 / 3.86 | 0.925 / 2.29 |
 
-**Total rating disagreement by regime** (RMS, against DARKO). Disagreement is stable across regimes. It is widest for `pipm_classic` and `bpm_bpm2` in `starter_heavy`, `established` and `clutch` lineups, and narrowest for `epm_v2` and `current_pulse`. Every pair, role and reference is in the JSON.
+**Total rating disagreement by regime** (RMS, against DARKO). Disagreement is stable across regimes. In Gold, it is widest for `pipm_classic` and `bpm_bpm2` in `starter_heavy`, `established` and `clutch` lineups, and narrowest for `epm_v2` and `current_pulse`. Every pair, role and reference is in the JSON.
 
 **outer_gold_2023_25: total RMS rating disagreement with `darko_dpm` by regime** (points per 100)
 
@@ -290,7 +290,7 @@ The frozen study's defense finding came from M11's **role-only** view, which zer
   - DARKO's own defense swapped into EPM v2 is significantly *worse* in both cohorts (+1.08, +1.95).
 
   So the evidence is that DARKO's defensive component is the weak one, not that `xpm` or `arc` defense is better than every alternative (Inferred).
-- **Playoffs.** No `xpm`, `arc`, `current_pulse` or `epm_v2` defensive swap into DARKO is significant in either playoff cohort. The only significant swap is `openrapm` in Silver playoffs (−9.73 [−18.31, −1.76], 85 games).
+- **Playoffs.** No `xpm`, `arc`, `current_pulse` or `epm_v2` defensive swap into DARKO is significant in either playoff cohort. Only `lebron` (−8.90 [−18.75, −0.36]), `openrapm` (−9.73 [−18.31, −1.76]) and `bpm_bpm2` (−9.68 [−19.14, −0.14]) are significant, all in the Silver playoffs (85 games).
 - **Offense swaps.** No arm's offense improves DARKO's on `var_mse` in either cohort, and most are significantly worse. This agrees with the role-only offense reading.
 - **Matched ΔMSE.** Every defensive swap except `lebron`'s *raises* matched ΔMSE, by +2 to +10. That is the per-arm level mismatch between DARKO's offense and another arm's defense (#403), not variance. A real component swap in M12 would need its own level re-centring.
 
@@ -301,7 +301,7 @@ This section supersedes the frozen study's defense reading (Summary item 5 and t
 - **Defense.**
   - The defense-only role view overstated how far the arms beat DARKO's defense.
   - With DARKO as the reference, `xpm` and `arc` defense improve level-free error in both cohorts, and `epm_v2`, `current_pulse` and `openrapm` do so in one cohort each.
-  - With EPM v2 as the reference, only `xpm` in Gold is significant.
+  - With EPM v2 as the reference, only `xpm` in Gold is significantly better.
   - The robust reading is that **DARKO's defensive component is the weak one**; no single alternative defense is better in both references and both cohorts.
   - M12 should test defensive components (`xpm`, `arc` and `epm_v2`-style) as **component swaps with level re-centring** against more than one reference, not infer them from role-only views.
 - **Stability.** On a common panel, the daily box-prior models (`current_pulse`, `arc`, `darko_dpm`) are the most stable. LEBRON is the second-least stable, and EPM v2 sits mid-table. M12 stability claims must use a common panel.

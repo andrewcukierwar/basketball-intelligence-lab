@@ -1362,7 +1362,7 @@ V2 remains the event source of record.
   - **Common-panel stability.** `current_pulse`, `arc` and `darko_dpm` are the most stable. LEBRON drops to second-last, and EPM v2 overtakes it.
   - **Playoff game ensemble gain.** Inconclusive in both cohorts.
   - **Defensive component swaps into DARKO.** `xpm` and `arc` defense improve DARKO's in both cohorts on `var_mse`, and `epm_v2`, `current_pulse` and `openrapm` do so in one cohort each.
-  - **Into EPM v2.** Only `xpm` in Gold is significant, and DARKO's defense is significantly worse.
+  - **Into EPM v2.** Only `xpm` in Gold is significantly better, and DARKO's defense is significantly worse.
   - **Playoffs.** No `xpm` or `arc` defense swap is significant.
   - **Robust reading.** DARKO's defensive component is the weak one; no single alternative wins against both references.
 - **Links:** [#520](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/520), [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), [#48](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), ADR-0072
