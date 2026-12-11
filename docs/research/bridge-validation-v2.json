@@ -864,7 +864,8 @@
       "bands_w1": "RMSE(BPM box - classic_A) by side x classic_A-possession decile (poss_off/poss_def per side; 2004-13 primary cohort filtered on BPM poss >= 1000)",
       "bands_w2_prior": "RMSE(box SPM prior - shrunk tracking prior) by side x minutes decile (2019-22 folds)",
       "bands_w2_raPM": "RMSE(classic_A - shrunk tracking prior) by side x own-possession decile (2019-22 join)",
-      "coverage": "pooled per side fraction |head - reference| <= 1.96 * band(decile of row)",
+      "common_target_ratio": "RMSE bands of Era-1 box vs Era-2 classic_A, both scored against the same #28 K0 labels (extended origin) on the same cohort/deciles (apples-to-apples PBP-withholding test; ratio = box band / PBP band)",
+      "coverage": "pooled per side fraction |head - reference| <= 1.96 * band(decile of row); gated coverage_pm196_pooled_loso fits decile edges/bands on other seasons and evaluates on the held-out season (leave-one-season-out) - in-sample coverage is a near-tautology (~0.95 for any bell-shaped residuals) and is diagnostic only",
       "ratio_pbp_withheld": "bands_w1 / bands_w2_raPM per side with decile RANKS aligned across mismatched cohorts/exposures/levels: W1 deciles are classic_A possessions in the poss>=1000 primary cohort (2004-13) while the denominator deciles are K0-eligible >=250 exposures incl. cold-fallback rows (2019-22), and descriptive-vs-prior scale mismatch (SD ratio ~3.4) inflates the denominator. The chain ratio therefore does not isolate the PBP-withholding effect; it is reported exactly against the gates with this caveat, not tuned into a pass.",
       "ratio_tracking_withheld": "RMSE bands of box prior vs shrunk tracking prior, both scored against the same #28 K0 labels (common-reference ratio)"
     },
@@ -1363,7 +1364,7 @@
     "bands_vs_k0_labels": {
       "box": {
         "defense": {
-          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
           "cells": [
             {
               "decile": 0,
@@ -1437,10 +1438,12 @@
             }
           ],
           "coverage_pm196_pooled": 0.9447785675232367,
+          "coverage_pm196_pooled_in_sample": 0.9447785675232367,
+          "coverage_pm196_pooled_loso": 0.9436850738108256,
           "rmse_pooled": 0.9521247367338889
         },
         "offense": {
-          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
           "cells": [
             {
               "decile": 0,
@@ -1514,10 +1517,12 @@
             }
           ],
           "coverage_pm196_pooled": 0.953526517222526,
+          "coverage_pm196_pooled_in_sample": 0.953526517222526,
+          "coverage_pm196_pooled_loso": 0.9502460360852925,
           "rmse_pooled": 1.5369436246975294
         },
         "total": {
-          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
           "cells": [
             {
               "decile": 0,
@@ -1591,12 +1596,14 @@
             }
           ],
           "coverage_pm196_pooled": 0.9502460360852925,
+          "coverage_pm196_pooled_in_sample": 0.9502460360852925,
+          "coverage_pm196_pooled_loso": 0.949699289229087,
           "rmse_pooled": 1.8374553448369408
         }
       },
       "shrunk": {
         "defense": {
-          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
           "cells": [
             {
               "decile": 0,
@@ -1670,10 +1677,12 @@
             }
           ],
           "coverage_pm196_pooled": 0.9442318206670312,
+          "coverage_pm196_pooled_in_sample": 0.9442318206670312,
+          "coverage_pm196_pooled_loso": 0.9425915800984145,
           "rmse_pooled": 0.9724221946775176
         },
         "offense": {
-          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
           "cells": [
             {
               "decile": 0,
@@ -1747,10 +1756,12 @@
             }
           ],
           "coverage_pm196_pooled": 0.953526517222526,
+          "coverage_pm196_pooled_in_sample": 0.953526517222526,
+          "coverage_pm196_pooled_loso": 0.9502460360852925,
           "rmse_pooled": 1.5369436246975294
         },
         "total": {
-          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
           "cells": [
             {
               "decile": 0,
@@ -1824,13 +1835,15 @@
             }
           ],
           "coverage_pm196_pooled": 0.9486057955166758,
+          "coverage_pm196_pooled_in_sample": 0.9486057955166758,
+          "coverage_pm196_pooled_loso": 0.9464188080918535,
           "rmse_pooled": 1.8470050584460436
         }
       }
     },
     "bands_w1_box_vs_classic_A": {
       "defense": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -1904,10 +1917,12 @@
           }
         ],
         "coverage_pm196_pooled": 0.9557321225879682,
+        "coverage_pm196_pooled_in_sample": 0.9557321225879682,
+        "coverage_pm196_pooled_loso": 0.9538403329549754,
         "rmse_pooled": 1.4091714400830935
       },
       "offense": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -1981,10 +1996,12 @@
           }
         ],
         "coverage_pm196_pooled": 0.9500567536889898,
+        "coverage_pm196_pooled_in_sample": 0.9500567536889898,
+        "coverage_pm196_pooled_loso": 0.9481649640559969,
         "rmse_pooled": 1.1666385298742252
       },
       "total": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -2058,12 +2075,14 @@
           }
         ],
         "coverage_pm196_pooled": 0.9462731744230042,
+        "coverage_pm196_pooled_in_sample": 0.9462731744230042,
+        "coverage_pm196_pooled_loso": 0.945516458569807,
         "rmse_pooled": 1.5771654208255457
       }
     },
     "bands_w2_box_prior_vs_shrunk_tracking": {
       "defense": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -2137,10 +2156,12 @@
           }
         ],
         "coverage_pm196_pooled": 0.948220064724919,
+        "coverage_pm196_pooled_in_sample": 0.948220064724919,
+        "coverage_pm196_pooled_loso": 0.9449838187702265,
         "rmse_pooled": 0.45436211738038845
       },
       "offense": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -2214,10 +2235,12 @@
           }
         ],
         "coverage_pm196_pooled": 1.0,
+        "coverage_pm196_pooled_in_sample": 1.0,
+        "coverage_pm196_pooled_loso": 1.0,
         "rmse_pooled": 0.0
       },
       "total": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -2291,12 +2314,14 @@
           }
         ],
         "coverage_pm196_pooled": 0.948220064724919,
+        "coverage_pm196_pooled_in_sample": 0.948220064724919,
+        "coverage_pm196_pooled_loso": 0.9449838187702265,
         "rmse_pooled": 0.45436211738038845
       }
     },
     "bands_w2_classic_A_vs_shrunk_tracking": {
       "defense": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -2370,10 +2395,12 @@
           }
         ],
         "coverage_pm196_pooled": 0.9480590486604702,
+        "coverage_pm196_pooled_in_sample": 0.9480590486604702,
+        "coverage_pm196_pooled_loso": 0.946965554948059,
         "rmse_pooled": 1.651567568903224
       },
       "offense": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -2447,10 +2474,12 @@
           }
         ],
         "coverage_pm196_pooled": 0.9579004920721705,
+        "coverage_pm196_pooled_in_sample": 0.9579004920721705,
+        "coverage_pm196_pooled_loso": 0.9551667577911427,
         "rmse_pooled": 1.9844899011470292
       },
       "total": {
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
         "cells": [
           {
             "decile": 0,
@@ -2524,10 +2553,819 @@
           }
         ],
         "coverage_pm196_pooled": 0.953526517222526,
+        "coverage_pm196_pooled_in_sample": 0.953526517222526,
+        "coverage_pm196_pooled_loso": 0.9529797703663204,
         "rmse_pooled": 2.582115643467674
       }
     },
+    "common_target_pbp_withheld": {
+      "band_ratio_box_over_pbp": {
+        "defense": {
+          "cells": [
+            {
+              "band_den": 1.54335820928097,
+              "band_num": 1.0668819578442377,
+              "decile": 0,
+              "exposure_max": 1216.0,
+              "ratio": 0.6912730637829593
+            },
+            {
+              "band_den": 1.5102020356047394,
+              "band_num": 1.0433542590651852,
+              "decile": 1,
+              "exposure_max": 1590.0,
+              "ratio": 0.6908706480768241
+            },
+            {
+              "band_den": 1.5455252406482591,
+              "band_num": 1.10289923404089,
+              "decile": 2,
+              "exposure_max": 1975.0,
+              "ratio": 0.7136080376003999
+            },
+            {
+              "band_den": 1.5478106075581264,
+              "band_num": 1.0574535280408721,
+              "decile": 3,
+              "exposure_max": 2340.0,
+              "ratio": 0.6831931005493904
+            },
+            {
+              "band_den": 1.5018330396088757,
+              "band_num": 1.024858783817616,
+              "decile": 4,
+              "exposure_max": 2738.0,
+              "ratio": 0.6824052719498842
+            },
+            {
+              "band_den": 1.5493330691277045,
+              "band_num": 1.0265686294298284,
+              "decile": 5,
+              "exposure_max": 3159.0,
+              "ratio": 0.6625874383535881
+            },
+            {
+              "band_den": 1.5435343376983295,
+              "band_num": 1.0241111162018475,
+              "decile": 6,
+              "exposure_max": 3616.0,
+              "ratio": 0.6634845051318846
+            },
+            {
+              "band_den": 1.4811390725025875,
+              "band_num": 1.0124826930143969,
+              "decile": 7,
+              "exposure_max": 4079.0,
+              "ratio": 0.6835838118183383
+            },
+            {
+              "band_den": 1.4308922801955575,
+              "band_num": 1.0320817083216642,
+              "decile": 8,
+              "exposure_max": 4705.0,
+              "ratio": 0.7212853983534047
+            },
+            {
+              "band_den": 1.5441361131056124,
+              "band_num": 1.1361362659477883,
+              "decile": 9,
+              "exposure_max": 7145.0,
+              "ratio": 0.7357746874158375
+            }
+          ],
+          "pooled_ratio": 0.6928925798285879
+        },
+        "offense": {
+          "cells": [
+            {
+              "band_den": 1.6503556716753938,
+              "band_num": 2.284518902123678,
+              "decile": 0,
+              "exposure_max": 1223.0,
+              "ratio": 1.3842585215612946
+            },
+            {
+              "band_den": 1.50012299182492,
+              "band_num": 1.886402121050794,
+              "decile": 1,
+              "exposure_max": 1598.0,
+              "ratio": 1.2574983060262015
+            },
+            {
+              "band_den": 1.4233685866097023,
+              "band_num": 1.7209662811871331,
+              "decile": 2,
+              "exposure_max": 1983.0,
+              "ratio": 1.209079852806274
+            },
+            {
+              "band_den": 1.4677612998418819,
+              "band_num": 1.8697121980231652,
+              "decile": 3,
+              "exposure_max": 2355.0,
+              "ratio": 1.2738530428786918
+            },
+            {
+              "band_den": 1.4014601424414224,
+              "band_num": 1.7202598398083775,
+              "decile": 4,
+              "exposure_max": 2749.0,
+              "ratio": 1.2274768205762798
+            },
+            {
+              "band_den": 1.4544845812654585,
+              "band_num": 1.8096206468492646,
+              "decile": 5,
+              "exposure_max": 3154.0,
+              "ratio": 1.2441662635397783
+            },
+            {
+              "band_den": 1.4366610966769868,
+              "band_num": 1.8876712694986806,
+              "decile": 6,
+              "exposure_max": 3603.0,
+              "ratio": 1.3139294116510047
+            },
+            {
+              "band_den": 1.6536114305725222,
+              "band_num": 2.116840166005023,
+              "decile": 7,
+              "exposure_max": 4073.0,
+              "ratio": 1.2801315513839422
+            },
+            {
+              "band_den": 1.716123656794461,
+              "band_num": 2.1369284242914395,
+              "decile": 8,
+              "exposure_max": 4680.0,
+              "ratio": 1.2452065536366985
+            },
+            {
+              "band_den": 2.13311207933607,
+              "band_num": 2.4562202710476813,
+              "decile": 9,
+              "exposure_max": 7256.0,
+              "ratio": 1.1514726745217152
+            }
+          ],
+          "pooled_ratio": 1.2534647833392691
+        },
+        "total": {
+          "cells": [
+            {
+              "band_den": 2.033684208820224,
+              "band_num": 2.520221849767829,
+              "decile": 0,
+              "exposure_max": 1208.0,
+              "ratio": 1.239239523440984
+            },
+            {
+              "band_den": 1.9807666546905462,
+              "band_num": 2.116357556316566,
+              "decile": 1,
+              "exposure_max": 1582.0,
+              "ratio": 1.0684537481004812
+            },
+            {
+              "band_den": 1.9506728635225636,
+              "band_num": 2.025689297868193,
+              "decile": 2,
+              "exposure_max": 1970.0,
+              "ratio": 1.0384566965319666
+            },
+            {
+              "band_den": 1.9187872938157995,
+              "band_num": 2.141980667373862,
+              "decile": 3,
+              "exposure_max": 2334.0,
+              "ratio": 1.11632001852285
+            },
+            {
+              "band_den": 1.912424075110868,
+              "band_num": 1.9332237843883295,
+              "decile": 4,
+              "exposure_max": 2728.0,
+              "ratio": 1.0108760967549812
+            },
+            {
+              "band_den": 1.8554739883767226,
+              "band_num": 2.0596002247296368,
+              "decile": 5,
+              "exposure_max": 3144.0,
+              "ratio": 1.1100129873184026
+            },
+            {
+              "band_den": 1.8828329448632863,
+              "band_num": 2.21986886028894,
+              "decile": 6,
+              "exposure_max": 3598.0,
+              "ratio": 1.1790046835249774
+            },
+            {
+              "band_den": 1.9961506335201655,
+              "band_num": 2.340733897666168,
+              "decile": 7,
+              "exposure_max": 4064.0,
+              "ratio": 1.1726238783584872
+            },
+            {
+              "band_den": 2.0559753205504188,
+              "band_num": 2.482807656753555,
+              "decile": 8,
+              "exposure_max": 4667.0,
+              "ratio": 1.2076057683848394
+            },
+            {
+              "band_den": 2.409356155490911,
+              "band_num": 3.0123490565492257,
+              "decile": 9,
+              "exposure_max": 7145.0,
+              "ratio": 1.250271384612066
+            }
+          ],
+          "pooled_ratio": 1.149672977372239
+        }
+      },
+      "bands_box_vs_k0": {
+        "defense": {
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
+          "cells": [
+            {
+              "decile": 0,
+              "exposure_max": 1216.0,
+              "exposure_min": 771.0,
+              "n": 352,
+              "rmse_band": 1.0668819578442377
+            },
+            {
+              "decile": 1,
+              "exposure_max": 1590.0,
+              "exposure_min": 1217.0,
+              "n": 352,
+              "rmse_band": 1.0433542590651852
+            },
+            {
+              "decile": 2,
+              "exposure_max": 1975.0,
+              "exposure_min": 1591.0,
+              "n": 352,
+              "rmse_band": 1.10289923404089
+            },
+            {
+              "decile": 3,
+              "exposure_max": 2340.0,
+              "exposure_min": 1977.0,
+              "n": 347,
+              "rmse_band": 1.0574535280408721
+            },
+            {
+              "decile": 4,
+              "exposure_max": 2738.0,
+              "exposure_min": 2341.0,
+              "n": 356,
+              "rmse_band": 1.024858783817616
+            },
+            {
+              "decile": 5,
+              "exposure_max": 3159.0,
+              "exposure_min": 2739.0,
+              "n": 351,
+              "rmse_band": 1.0265686294298284
+            },
+            {
+              "decile": 6,
+              "exposure_max": 3616.0,
+              "exposure_min": 3160.0,
+              "n": 353,
+              "rmse_band": 1.0241111162018475
+            },
+            {
+              "decile": 7,
+              "exposure_max": 4079.0,
+              "exposure_min": 3617.0,
+              "n": 352,
+              "rmse_band": 1.0124826930143969
+            },
+            {
+              "decile": 8,
+              "exposure_max": 4705.0,
+              "exposure_min": 4081.0,
+              "n": 352,
+              "rmse_band": 1.0320817083216642
+            },
+            {
+              "decile": 9,
+              "exposure_max": 7145.0,
+              "exposure_min": 4708.0,
+              "n": 352,
+              "rmse_band": 1.1361362659477883
+            }
+          ],
+          "coverage_pm196_pooled": 0.9434498437055981,
+          "coverage_pm196_pooled_in_sample": 0.9434498437055981,
+          "coverage_pm196_pooled_loso": 0.9423131571469168,
+          "rmse_pooled": 1.053314350903525
+        },
+        "offense": {
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
+          "cells": [
+            {
+              "decile": 0,
+              "exposure_max": 1223.0,
+              "exposure_min": 797.0,
+              "n": 351,
+              "rmse_band": 2.284518902123678
+            },
+            {
+              "decile": 1,
+              "exposure_max": 1598.0,
+              "exposure_min": 1224.0,
+              "n": 352,
+              "rmse_band": 1.886402121050794
+            },
+            {
+              "decile": 2,
+              "exposure_max": 1983.0,
+              "exposure_min": 1599.0,
+              "n": 352,
+              "rmse_band": 1.7209662811871331
+            },
+            {
+              "decile": 3,
+              "exposure_max": 2355.0,
+              "exposure_min": 1986.0,
+              "n": 353,
+              "rmse_band": 1.8697121980231652
+            },
+            {
+              "decile": 4,
+              "exposure_max": 2749.0,
+              "exposure_min": 2358.0,
+              "n": 349,
+              "rmse_band": 1.7202598398083775
+            },
+            {
+              "decile": 5,
+              "exposure_max": 3154.0,
+              "exposure_min": 2750.0,
+              "n": 354,
+              "rmse_band": 1.8096206468492646
+            },
+            {
+              "decile": 6,
+              "exposure_max": 3603.0,
+              "exposure_min": 3156.0,
+              "n": 352,
+              "rmse_band": 1.8876712694986806
+            },
+            {
+              "decile": 7,
+              "exposure_max": 4073.0,
+              "exposure_min": 3604.0,
+              "n": 352,
+              "rmse_band": 2.116840166005023
+            },
+            {
+              "decile": 8,
+              "exposure_max": 4680.0,
+              "exposure_min": 4074.0,
+              "n": 351,
+              "rmse_band": 2.1369284242914395
+            },
+            {
+              "decile": 9,
+              "exposure_max": 7256.0,
+              "exposure_min": 4691.0,
+              "n": 353,
+              "rmse_band": 2.4562202710476813
+            }
+          ],
+          "coverage_pm196_pooled": 0.951974992895709,
+          "coverage_pm196_pooled_in_sample": 0.951974992895709,
+          "coverage_pm196_pooled_loso": 0.9508383063370276,
+          "rmse_pooled": 2.0029218192608598
+        },
+        "total": {
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
+          "cells": [
+            {
+              "decile": 0,
+              "exposure_max": 1208.0,
+              "exposure_min": 771.0,
+              "n": 351,
+              "rmse_band": 2.520221849767829
+            },
+            {
+              "decile": 1,
+              "exposure_max": 1582.0,
+              "exposure_min": 1213.0,
+              "n": 352,
+              "rmse_band": 2.116357556316566
+            },
+            {
+              "decile": 2,
+              "exposure_max": 1970.0,
+              "exposure_min": 1584.0,
+              "n": 353,
+              "rmse_band": 2.025689297868193
+            },
+            {
+              "decile": 3,
+              "exposure_max": 2334.0,
+              "exposure_min": 1971.0,
+              "n": 351,
+              "rmse_band": 2.141980667373862
+            },
+            {
+              "decile": 4,
+              "exposure_max": 2728.0,
+              "exposure_min": 2336.0,
+              "n": 352,
+              "rmse_band": 1.9332237843883295
+            },
+            {
+              "decile": 5,
+              "exposure_max": 3144.0,
+              "exposure_min": 2729.0,
+              "n": 351,
+              "rmse_band": 2.0596002247296368
+            },
+            {
+              "decile": 6,
+              "exposure_max": 3598.0,
+              "exposure_min": 3145.0,
+              "n": 352,
+              "rmse_band": 2.21986886028894
+            },
+            {
+              "decile": 7,
+              "exposure_max": 4064.0,
+              "exposure_min": 3599.0,
+              "n": 352,
+              "rmse_band": 2.340733897666168
+            },
+            {
+              "decile": 8,
+              "exposure_max": 4667.0,
+              "exposure_min": 4065.0,
+              "n": 353,
+              "rmse_band": 2.482807656753555
+            },
+            {
+              "decile": 9,
+              "exposure_max": 7145.0,
+              "exposure_min": 4670.0,
+              "n": 352,
+              "rmse_band": 3.0123490565492257
+            }
+          ],
+          "coverage_pm196_pooled": 0.9539641943734015,
+          "coverage_pm196_pooled_in_sample": 0.9539641943734015,
+          "coverage_pm196_pooled_loso": 0.9525433361750497,
+          "rmse_pooled": 2.305382091393619
+        }
+      },
+      "bands_pbp_vs_k0": {
+        "defense": {
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
+          "cells": [
+            {
+              "decile": 0,
+              "exposure_max": 1216.0,
+              "exposure_min": 771.0,
+              "n": 352,
+              "rmse_band": 1.54335820928097
+            },
+            {
+              "decile": 1,
+              "exposure_max": 1590.0,
+              "exposure_min": 1217.0,
+              "n": 352,
+              "rmse_band": 1.5102020356047394
+            },
+            {
+              "decile": 2,
+              "exposure_max": 1975.0,
+              "exposure_min": 1591.0,
+              "n": 352,
+              "rmse_band": 1.5455252406482591
+            },
+            {
+              "decile": 3,
+              "exposure_max": 2340.0,
+              "exposure_min": 1977.0,
+              "n": 347,
+              "rmse_band": 1.5478106075581264
+            },
+            {
+              "decile": 4,
+              "exposure_max": 2738.0,
+              "exposure_min": 2341.0,
+              "n": 356,
+              "rmse_band": 1.5018330396088757
+            },
+            {
+              "decile": 5,
+              "exposure_max": 3159.0,
+              "exposure_min": 2739.0,
+              "n": 351,
+              "rmse_band": 1.5493330691277045
+            },
+            {
+              "decile": 6,
+              "exposure_max": 3616.0,
+              "exposure_min": 3160.0,
+              "n": 353,
+              "rmse_band": 1.5435343376983295
+            },
+            {
+              "decile": 7,
+              "exposure_max": 4079.0,
+              "exposure_min": 3617.0,
+              "n": 352,
+              "rmse_band": 1.4811390725025875
+            },
+            {
+              "decile": 8,
+              "exposure_max": 4705.0,
+              "exposure_min": 4081.0,
+              "n": 352,
+              "rmse_band": 1.4308922801955575
+            },
+            {
+              "decile": 9,
+              "exposure_max": 7145.0,
+              "exposure_min": 4708.0,
+              "n": 352,
+              "rmse_band": 1.5441361131056124
+            }
+          ],
+          "coverage_pm196_pooled": 0.9477124183006536,
+          "coverage_pm196_pooled_in_sample": 0.9477124183006536,
+          "coverage_pm196_pooled_loso": 0.9482807615799943,
+          "rmse_pooled": 1.5201697659456832
+        },
+        "offense": {
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
+          "cells": [
+            {
+              "decile": 0,
+              "exposure_max": 1223.0,
+              "exposure_min": 797.0,
+              "n": 351,
+              "rmse_band": 1.6503556716753938
+            },
+            {
+              "decile": 1,
+              "exposure_max": 1598.0,
+              "exposure_min": 1224.0,
+              "n": 352,
+              "rmse_band": 1.50012299182492
+            },
+            {
+              "decile": 2,
+              "exposure_max": 1983.0,
+              "exposure_min": 1599.0,
+              "n": 352,
+              "rmse_band": 1.4233685866097023
+            },
+            {
+              "decile": 3,
+              "exposure_max": 2355.0,
+              "exposure_min": 1986.0,
+              "n": 353,
+              "rmse_band": 1.4677612998418819
+            },
+            {
+              "decile": 4,
+              "exposure_max": 2749.0,
+              "exposure_min": 2358.0,
+              "n": 349,
+              "rmse_band": 1.4014601424414224
+            },
+            {
+              "decile": 5,
+              "exposure_max": 3154.0,
+              "exposure_min": 2750.0,
+              "n": 354,
+              "rmse_band": 1.4544845812654585
+            },
+            {
+              "decile": 6,
+              "exposure_max": 3603.0,
+              "exposure_min": 3156.0,
+              "n": 352,
+              "rmse_band": 1.4366610966769868
+            },
+            {
+              "decile": 7,
+              "exposure_max": 4073.0,
+              "exposure_min": 3604.0,
+              "n": 352,
+              "rmse_band": 1.6536114305725222
+            },
+            {
+              "decile": 8,
+              "exposure_max": 4680.0,
+              "exposure_min": 4074.0,
+              "n": 351,
+              "rmse_band": 1.716123656794461
+            },
+            {
+              "decile": 9,
+              "exposure_max": 7256.0,
+              "exposure_min": 4691.0,
+              "n": 353,
+              "rmse_band": 2.13311207933607
+            }
+          ],
+          "coverage_pm196_pooled": 0.9477124183006536,
+          "coverage_pm196_pooled_in_sample": 0.9477124183006536,
+          "coverage_pm196_pooled_loso": 0.9471440750213129,
+          "rmse_pooled": 1.5979083304797872
+        },
+        "total": {
+          "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
+          "cells": [
+            {
+              "decile": 0,
+              "exposure_max": 1208.0,
+              "exposure_min": 771.0,
+              "n": 351,
+              "rmse_band": 2.033684208820224
+            },
+            {
+              "decile": 1,
+              "exposure_max": 1582.0,
+              "exposure_min": 1213.0,
+              "n": 352,
+              "rmse_band": 1.9807666546905462
+            },
+            {
+              "decile": 2,
+              "exposure_max": 1970.0,
+              "exposure_min": 1584.0,
+              "n": 353,
+              "rmse_band": 1.9506728635225636
+            },
+            {
+              "decile": 3,
+              "exposure_max": 2334.0,
+              "exposure_min": 1971.0,
+              "n": 351,
+              "rmse_band": 1.9187872938157995
+            },
+            {
+              "decile": 4,
+              "exposure_max": 2728.0,
+              "exposure_min": 2336.0,
+              "n": 352,
+              "rmse_band": 1.912424075110868
+            },
+            {
+              "decile": 5,
+              "exposure_max": 3144.0,
+              "exposure_min": 2729.0,
+              "n": 351,
+              "rmse_band": 1.8554739883767226
+            },
+            {
+              "decile": 6,
+              "exposure_max": 3598.0,
+              "exposure_min": 3145.0,
+              "n": 352,
+              "rmse_band": 1.8828329448632863
+            },
+            {
+              "decile": 7,
+              "exposure_max": 4064.0,
+              "exposure_min": 3599.0,
+              "n": 352,
+              "rmse_band": 1.9961506335201655
+            },
+            {
+              "decile": 8,
+              "exposure_max": 4667.0,
+              "exposure_min": 4065.0,
+              "n": 353,
+              "rmse_band": 2.0559753205504188
+            },
+            {
+              "decile": 9,
+              "exposure_max": 7145.0,
+              "exposure_min": 4670.0,
+              "n": 352,
+              "rmse_band": 2.409356155490911
+            }
+          ],
+          "coverage_pm196_pooled": 0.9516908212560387,
+          "coverage_pm196_pooled_in_sample": 0.9516908212560387,
+          "coverage_pm196_pooled_loso": 0.9502699630576869,
+          "rmse_pooled": 2.005250307494343
+        }
+      },
+      "cohort": {
+        "n_player_seasons": 3519,
+        "n_unique_players": 1091,
+        "primary_filter": "BPM poss >= 1000, all head values non-null",
+        "seasons_used": [
+          2005,
+          2006,
+          2007,
+          2015,
+          2016,
+          2018,
+          2019,
+          2020,
+          2021,
+          2022
+        ],
+        "target": "#28 K0 labels, extended@2023-06-13 origin, min exposure >= 250"
+      }
+    },
     "gate_assessment": {
+      "band_ratio_common_target_pbp_withheld_all_pooled_ge_1.00": {
+        "defense": {
+          "pass": false,
+          "ratio": 0.6928925798285879
+        },
+        "offense": {
+          "pass": true,
+          "ratio": 1.2534647833392691
+        },
+        "total": {
+          "pass": true,
+          "ratio": 1.149672977372239
+        }
+      },
+      "band_ratio_common_target_pbp_withheld_below_2000_poss_ge_1.15": {
+        "all_such_cells_ge_1.15": false,
+        "cells_below_2000": [
+          {
+            "band_den": 1.6503556716753938,
+            "band_num": 2.284518902123678,
+            "decile": 0,
+            "exposure_max": 1223.0,
+            "ratio": 1.3842585215612946
+          },
+          {
+            "band_den": 1.50012299182492,
+            "band_num": 1.886402121050794,
+            "decile": 1,
+            "exposure_max": 1598.0,
+            "ratio": 1.2574983060262015
+          },
+          {
+            "band_den": 1.4233685866097023,
+            "band_num": 1.7209662811871331,
+            "decile": 2,
+            "exposure_max": 1983.0,
+            "ratio": 1.209079852806274
+          },
+          {
+            "band_den": 1.54335820928097,
+            "band_num": 1.0668819578442377,
+            "decile": 0,
+            "exposure_max": 1216.0,
+            "ratio": 0.6912730637829593
+          },
+          {
+            "band_den": 1.5102020356047394,
+            "band_num": 1.0433542590651852,
+            "decile": 1,
+            "exposure_max": 1590.0,
+            "ratio": 0.6908706480768241
+          },
+          {
+            "band_den": 1.5455252406482591,
+            "band_num": 1.10289923404089,
+            "decile": 2,
+            "exposure_max": 1975.0,
+            "ratio": 0.7136080376003999
+          },
+          {
+            "band_den": 2.033684208820224,
+            "band_num": 2.520221849767829,
+            "decile": 0,
+            "exposure_max": 1208.0,
+            "ratio": 1.239239523440984
+          },
+          {
+            "band_den": 1.9807666546905462,
+            "band_num": 2.116357556316566,
+            "decile": 1,
+            "exposure_max": 1582.0,
+            "ratio": 1.0684537481004812
+          },
+          {
+            "band_den": 1.9506728635225636,
+            "band_num": 2.025689297868193,
+            "decile": 2,
+            "exposure_max": 1970.0,
+            "ratio": 1.0384566965319666
+          }
+        ]
+      },
       "band_ratio_pbp_withheld_all_pooled_ge_1.00": {
         "defense": {
           "pass": false,
@@ -2603,71 +3441,116 @@
           "ratio": 0.9948296223849342
         }
       },
-      "coverage_pm196_in_[0.90,0.98]": {
+      "coverage_pm196_loso_in_[0.90,0.98]": {
         "defense": {
+          "common_target_box": {
+            "pass": true,
+            "value_in_sample": 0.9434498437055981,
+            "value_loso": 0.9423131571469168
+          },
+          "common_target_pbp": {
+            "pass": true,
+            "value_in_sample": 0.9477124183006536,
+            "value_loso": 0.9482807615799943
+          },
           "vs_k0_box": {
             "pass": true,
-            "value": 0.9447785675232367
+            "value_in_sample": 0.9447785675232367,
+            "value_loso": 0.9436850738108256
           },
           "vs_k0_shrunk": {
             "pass": true,
-            "value": 0.9442318206670312
+            "value_in_sample": 0.9442318206670312,
+            "value_loso": 0.9425915800984145
           },
           "w1": {
             "pass": true,
-            "value": 0.9557321225879682
+            "value_in_sample": 0.9557321225879682,
+            "value_loso": 0.9538403329549754
           },
           "w2_prior": {
             "pass": true,
-            "value": 0.948220064724919
+            "value_in_sample": 0.948220064724919,
+            "value_loso": 0.9449838187702265
           },
           "w2_raPM": {
             "pass": true,
-            "value": 0.9480590486604702
+            "value_in_sample": 0.9480590486604702,
+            "value_loso": 0.946965554948059
           }
         },
         "offense": {
+          "common_target_box": {
+            "pass": true,
+            "value_in_sample": 0.951974992895709,
+            "value_loso": 0.9508383063370276
+          },
+          "common_target_pbp": {
+            "pass": true,
+            "value_in_sample": 0.9477124183006536,
+            "value_loso": 0.9471440750213129
+          },
           "vs_k0_box": {
             "pass": true,
-            "value": 0.953526517222526
+            "value_in_sample": 0.953526517222526,
+            "value_loso": 0.9502460360852925
           },
           "vs_k0_shrunk": {
             "pass": true,
-            "value": 0.953526517222526
+            "value_in_sample": 0.953526517222526,
+            "value_loso": 0.9502460360852925
           },
           "w1": {
             "pass": true,
-            "value": 0.9500567536889898
+            "value_in_sample": 0.9500567536889898,
+            "value_loso": 0.9481649640559969
           },
           "w2_prior": {
             "pass": false,
-            "value": 1.0
+            "value_in_sample": 1.0,
+            "value_loso": 1.0
           },
           "w2_raPM": {
             "pass": true,
-            "value": 0.9579004920721705
+            "value_in_sample": 0.9579004920721705,
+            "value_loso": 0.9551667577911427
           }
         },
         "total": {
+          "common_target_box": {
+            "pass": true,
+            "value_in_sample": 0.9539641943734015,
+            "value_loso": 0.9525433361750497
+          },
+          "common_target_pbp": {
+            "pass": true,
+            "value_in_sample": 0.9516908212560387,
+            "value_loso": 0.9502699630576869
+          },
           "vs_k0_box": {
             "pass": true,
-            "value": 0.9502460360852925
+            "value_in_sample": 0.9502460360852925,
+            "value_loso": 0.949699289229087
           },
           "vs_k0_shrunk": {
             "pass": true,
-            "value": 0.9486057955166758
+            "value_in_sample": 0.9486057955166758,
+            "value_loso": 0.9464188080918535
           },
           "w1": {
             "pass": true,
-            "value": 0.9462731744230042
+            "value_in_sample": 0.9462731744230042,
+            "value_loso": 0.945516458569807
           },
           "w2_prior": {
             "pass": true,
-            "value": 0.948220064724919
+            "value_in_sample": 0.948220064724919,
+            "value_loso": 0.9449838187702265
           },
           "w2_raPM": {
             "pass": true,
-            "value": 0.953526517222526
+            "value_in_sample": 0.953526517222526,
+            "value_loso": 0.9529797703663204
           }
         }
       }

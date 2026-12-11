@@ -19,10 +19,12 @@ Generates ``docs/research/bridge-validation-v2.json`` from pinned local artifact
   seed 221; reproduces the frozen scores exactly), pooled over the 2019-22 folds, plus
   prior-level and RAPM-vs-tracking bridge metrics.
 - **Uncertainty**: empirical bridge bands RMSE(head - reference) by side x possession
-  decile with +-1.96 pooled coverage, and the band ratios for PBP-withheld
-  (W1 box-vs-RAPM band over RAPM-vs-tracking band) and tracking-withheld
-  (box-vs-K0 band over shrunk-tracking-vs-K0 band), assessed against the contract gates
-  (>= 1.15 below 2,000 possessions, >= 1.00 everywhere; coverage in [0.90, 0.98]).
+  decile with leave-one-season-out +-1.96 coverage (in-sample coverage reported as a
+  diagnostic only), the cross-level PBP-withheld chain ratio (kept as a diagnostic), the
+  common-target PBP-withheld ratio (Era-1 box vs Era-2 PBP against the same #28 K0
+  labels), and the tracking-withheld ratio (box-vs-K0 over shrunk-tracking-vs-K0),
+  assessed against the contract gates (>= 1.15 below 2,000 possessions, >= 1.00
+  everywhere; LOSO coverage in [0.90, 0.98]).
 
 Deferred with documented prerequisites (see the JSON ``deferred`` section): 1996-2002
 bronze rows (no BPM bronze build exists; frozen BPM is read-only under ADR-0055) and the
@@ -243,8 +245,24 @@ def decile_assignment(values: np.ndarray, deciles: int = DECILES) -> tuple[np.nd
     return idx, edges
 
 
-def band_table(diff: np.ndarray, exposure: np.ndarray) -> dict[str, Any]:
-    """RMSE band by exposure decile plus pooled +-1.96xband empirical coverage."""
+def _assign_with_edges(values: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    if len(edges) < 3:
+        return np.zeros(len(values), dtype=int)
+    return np.clip(np.searchsorted(edges, values, side="right") - 1, 0, len(edges) - 2)
+
+
+def band_table(
+    diff: np.ndarray, exposure: np.ndarray, seasons: np.ndarray | None = None
+) -> dict[str, Any]:
+    """RMSE band by exposure decile, with in-sample and leave-one-season-out coverage.
+
+    The in-sample +-1.96 coverage is a near-tautology (for any roughly bell-shaped
+    residuals P(|X| <= 1.96*RMS(X)) is ~0.95 by construction), so the calibrated gate
+    uses **leave-one-season-out (LOSO) coverage**: decile edges and RMSE bands fit on
+    the other seasons, coverage evaluated on the held-out season, pooled over seasons.
+    Both are reported; ``coverage_pm196_pooled`` is retained as the in-sample value for
+    backward compatibility and ``coverage_pm196_pooled_loso`` is the gated quantity.
+    """
     diff = np.asarray(diff, dtype=np.float64)
     exposure = np.asarray(exposure, dtype=np.float64)
     cells_idx, _edges = decile_assignment(exposure)
@@ -264,11 +282,41 @@ def band_table(diff: np.ndarray, exposure: np.ndarray) -> dict[str, Any]:
             }
         )
     covered = np.abs(diff) <= BAND_Z * band_of_row
+    in_sample = float(np.mean(covered)) if len(diff) else float("nan")
+    loso: float | None = None
+    if seasons is not None and len(diff):
+        seasons_arr = np.asarray(seasons)
+        unique = sorted({int(s) for s in seasons_arr})
+        if len(unique) >= 2:
+            oos_covered = np.zeros(len(diff), dtype=bool)
+            for held_out in unique:
+                test = seasons_arr == held_out
+                train = ~test
+                _train_idx, train_edges = decile_assignment(exposure[train])
+                train_cells = _assign_with_edges(exposure[train], train_edges)
+                pooled_train_rmse = float(np.sqrt(np.mean(diff[train] ** 2)))
+                band_by_decile: dict[int, float] = {}
+                for cell in sorted({int(c) for c in train_cells}):
+                    cell_mask = train_cells == cell
+                    band_by_decile[cell] = (
+                        float(np.sqrt(np.mean(diff[train][cell_mask] ** 2)))
+                        if cell_mask.any()
+                        else pooled_train_rmse
+                    )
+                test_cells = _assign_with_edges(exposure[test], train_edges)
+                test_bands = np.array(
+                    [band_by_decile.get(int(c), pooled_train_rmse) for c in test_cells]
+                )
+                oos_covered[test] = np.abs(diff[test]) <= BAND_Z * test_bands
+            loso = float(np.mean(oos_covered))
     return {
         "cells": cells,
         "rmse_pooled": float(np.sqrt(np.mean(diff**2))) if len(diff) else float("nan"),
-        "coverage_pm196_pooled": float(np.mean(covered)) if len(diff) else float("nan"),
-        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells",
+        "coverage_pm196_pooled": in_sample,
+        "coverage_pm196_pooled_in_sample": in_sample,
+        "coverage_pm196_pooled_loso": loso,
+        "band_definition": "unweighted RMSE(head - reference) within exposure-decile cells; "
+        "gated coverage is leave-one-season-out (bands fit on other seasons; empty train decile cells fall back to the pooled train RMSE - never triggered on these cohorts)",
     }
 
 
@@ -300,8 +348,9 @@ def side_bands(
     head: dict[str, np.ndarray],
     ref: dict[str, np.ndarray],
     exposures: dict[str, np.ndarray],
+    seasons: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    return {side: band_table(head[side] - ref[side], exposures[side]) for side in SIDES}
+    return {side: band_table(head[side] - ref[side], exposures[side], seasons) for side in SIDES}
 
 
 # --- artifact loaders -----------------------------------------------------------------------
@@ -506,7 +555,9 @@ def joined_arrays(
 # --- W2: frozen tracking-SPM opening priors vs #28 K0 labels --------------------------------
 
 
-def load_k0_labels(data_root: Path, manifest: InputManifest) -> dict[tuple[int, int], Any]:
+def load_k0_labels(
+    data_root: Path, manifest: InputManifest, origin: str = "contiguous@2023-06-13"
+) -> dict[tuple[int, int], Any]:
     from bil.models.spm_build import load_labels
 
     path = data_root / "processed" / "rapm_targets" / "issue-28-v1" / "evaluation_labels.csv"
@@ -514,7 +565,54 @@ def load_k0_labels(data_root: Path, manifest: InputManifest) -> dict[tuple[int, 
     grouped = load_labels(path, evaluation=True)
     # The contiguous origin carries the 2019-2022 evaluation seasons used by the
     # frozen #249 folds (verified against their scores.json in the cross-check).
-    return grouped["contiguous@2023-06-13"]
+    # The extended origin additionally carries 2005-07/2015-16 for the common-target arm.
+    return grouped[origin]
+
+
+def common_target_arrays(
+    bpm: dict[tuple[int, int], dict[str, Any]],
+    ref: dict[tuple[int, int], dict[str, Any]],
+    labels: dict[tuple[int, int], Any],
+) -> dict[str, Any]:
+    """Era-1 box and Era-2 PBP heads scored against the SAME #28 K0 target (#507 review).
+
+    Cohort: K0-eligible (min exposure >= 250) player-seasons with BPM poss >= 1000 and
+    all six head values non-null. Exposures are the K0 label exposures per side.
+    """
+    box: dict[str, list[float]] = {s: [] for s in SIDES}
+    pbp: dict[str, list[float]] = {s: [] for s in SIDES}
+    target: dict[str, list[float]] = {s: [] for s in SIDES}
+    exposures: dict[str, list[float]] = {s: [] for s in SIDES}
+    players: list[int] = []
+    seasons: list[int] = []
+    for (season, player), lab in sorted(labels.items()):
+        if not lab.enough():
+            continue
+        b = bpm.get((season, player))
+        r = ref.get((season, player))
+        if b is None or r is None or b["poss"] is None or b["poss"] < 1000:
+            continue
+        if any(b[s] is None or r[s] is None for s in SIDES):
+            continue
+        off_t, def_t = (float(v) for v in lab.values)
+        for side, tval in (("offense", off_t), ("defense", def_t), ("total", off_t + def_t)):
+            box[side].append(float(b[side]))
+            pbp[side].append(float(r[side]))
+            target[side].append(tval)
+        exposures["offense"].append(float(lab.exposure[0]))
+        exposures["defense"].append(float(lab.exposure[1]))
+        exposures["total"].append(float(min(lab.exposure)))
+        players.append(player)
+        seasons.append(season)
+    arr = lambda d: {s: np.asarray(d[s], dtype=np.float64) for s in SIDES}  # noqa: E731
+    return {
+        "box": arr(box),
+        "pbp": arr(pbp),
+        "target": arr(target),
+        "exposures": arr(exposures),
+        "players": np.asarray(players, dtype=np.int64),
+        "seasons": np.asarray(seasons, dtype=np.int64),
+    }
 
 
 def w2_fold_errors(
@@ -912,23 +1010,51 @@ def main(argv: list[str] | None = None) -> int:
         "total": rapm_arrays["weights"]["total"],
     }
 
-    # Uncertainty: bands + coverage + ratios (definitions in schema_notes).
-    bands_w1 = side_bands(joined_w1["head"], joined_w1["ref"], joined_w1["exposures"])
-    bands_w2_raPM = side_bands(rapm_arrays["head"], rapm_arrays["ref"], rapm_exposures)
+    # Uncertainty: bands + coverage + ratios (definitions in schema_notes). Coverage
+    # gates use leave-one-season-out bands (#507 review): in-sample coverage is reported
+    # alongside as a diagnostic only.
+    bands_w1 = side_bands(
+        joined_w1["head"], joined_w1["ref"], joined_w1["exposures"], joined_w1["seasons"]
+    )
+    bands_w2_raPM = side_bands(
+        rapm_arrays["head"],
+        rapm_arrays["ref"],
+        rapm_exposures,
+        np.asarray(rapm_seasons, dtype=np.int64),
+    )
     bands_w2_prior = {
-        side: band_table(prior_head[side] - prior_ref[side], prior_minutes) for side in SIDES
+        side: band_table(prior_head[side] - prior_ref[side], prior_minutes, prior_seasons)
+        for side in SIDES
     }
     k0_bands: dict[str, Any] = {}
     pooled_exposure = np.concatenate([f["exposure"] for f in folds])
+    pooled_k0_seasons = np.concatenate([np.full(len(f["players"]), f["season"]) for f in folds])
     for arm in ("box", "shrunk"):
         diffs = {
             side: np.concatenate([f["errors"][arm][:, i] for f in folds])
             for i, side in enumerate(SIDES)
         }
-        k0_bands[arm] = {side: band_table(diffs[side], pooled_exposure) for side in SIDES}
+        k0_bands[arm] = {
+            side: band_table(diffs[side], pooled_exposure, pooled_k0_seasons) for side in SIDES
+        }
 
     ratio_pbp = _band_ratio(bands_w1, bands_w2_raPM)
     ratio_tracking_k0 = _band_ratio(k0_bands["box"], k0_bands["shrunk"])
+
+    # Common-target PBP-withheld comparison (#507 review): Era-1 box and Era-2 PBP
+    # (classic_A) scored against the same #28 K0 labels (extended origin seasons),
+    # same cohort/deciles - the apples-to-apples widening test.
+    ct_labels = load_k0_labels(data_root, manifest, origin="extended@2023-06-13")
+    ct = common_target_arrays(bpm, lebron["classic_A"], ct_labels)
+    ct_bands_box = side_bands(ct["box"], ct["target"], ct["exposures"], ct["seasons"])
+    ct_bands_pbp = side_bands(ct["pbp"], ct["target"], ct["exposures"], ct["seasons"])
+    ct_ratio = _band_ratio(ct_bands_box, ct_bands_pbp)
+    ct_low_cells = [
+        c
+        for side in SIDES
+        for c in ct_ratio[side]["cells"]
+        if c["exposure_max"] is not None and c["exposure_max"] < 2000
+    ]
     low_poss_cells = [
         c
         for side in SIDES
@@ -942,12 +1068,30 @@ def main(argv: list[str] | None = None) -> int:
         "bands_vs_k0_labels": k0_bands,
         "band_ratio_pbp_withheld_w1_over_w2raPM": ratio_pbp,
         "band_ratio_tracking_withheld_box_over_shrunk_vs_k0": ratio_tracking_k0,
+        "common_target_pbp_withheld": {
+            "cohort": {
+                "n_player_seasons": int(len(ct["players"])),
+                "n_unique_players": int(len(np.unique(ct["players"]))),
+                "seasons_used": sorted({int(s) for s in ct["seasons"]}),
+                "target": "#28 K0 labels, extended@2023-06-13 origin, min exposure >= 250",
+                "primary_filter": "BPM poss >= 1000, all head values non-null",
+            },
+            "bands_box_vs_k0": ct_bands_box,
+            "bands_pbp_vs_k0": ct_bands_pbp,
+            "band_ratio_box_over_pbp": ct_ratio,
+        },
         "gate_assessment": {
-            "coverage_pm196_in_[0.90,0.98]": {
+            # Gated quantity is leave-one-season-out coverage (#507 review); in-sample
+            # coverage is reported alongside as a diagnostic only.
+            "coverage_pm196_loso_in_[0.90,0.98]": {
                 side: {
                     comp: {
-                        "value": table["coverage_pm196_pooled"],
-                        "pass": bool(0.90 <= table["coverage_pm196_pooled"] <= 0.98),
+                        "value_loso": table["coverage_pm196_pooled_loso"],
+                        "value_in_sample": table["coverage_pm196_pooled_in_sample"],
+                        "pass": bool(
+                            table["coverage_pm196_pooled_loso"] is not None
+                            and 0.90 <= table["coverage_pm196_pooled_loso"] <= 0.98
+                        ),
                     }
                     for comp, table in (
                         ("w1", bands_w1[side]),
@@ -955,9 +1099,24 @@ def main(argv: list[str] | None = None) -> int:
                         ("w2_prior", bands_w2_prior[side]),
                         ("vs_k0_box", k0_bands["box"][side]),
                         ("vs_k0_shrunk", k0_bands["shrunk"][side]),
+                        ("common_target_box", ct_bands_box[side]),
+                        ("common_target_pbp", ct_bands_pbp[side]),
                     )
                 }
                 for side in SIDES
+            },
+            "band_ratio_common_target_pbp_withheld_all_pooled_ge_1.00": {
+                side: {
+                    "ratio": ct_ratio[side]["pooled_ratio"],
+                    "pass": bool(ct_ratio[side]["pooled_ratio"] >= 1.00),
+                }
+                for side in SIDES
+            },
+            "band_ratio_common_target_pbp_withheld_below_2000_poss_ge_1.15": {
+                "cells_below_2000": ct_low_cells,
+                "all_such_cells_ge_1.15": bool(
+                    ct_low_cells and all((c["ratio"] or 0) >= 1.15 for c in ct_low_cells)
+                ),
             },
             "band_ratio_pbp_withheld_all_pooled_ge_1.00": {
                 side: {
@@ -1015,7 +1174,13 @@ def main(argv: list[str] | None = None) -> int:
                 "bands_w2_raPM": "RMSE(classic_A - shrunk tracking prior) by side x own-possession decile (2019-22 join)",
                 "bands_w2_prior": "RMSE(box SPM prior - shrunk tracking prior) by side x minutes decile (2019-22 folds)",
                 "bands_vs_k0": "RMSE(prior - K0 label) by side x K0-exposure decile, per arm",
-                "coverage": "pooled per side fraction |head - reference| <= 1.96 * band(decile of row)",
+                "coverage": "pooled per side fraction |head - reference| <= 1.96 * band(decile of row); "
+                "gated coverage_pm196_pooled_loso fits decile edges/bands on other seasons and "
+                "evaluates on the held-out season (leave-one-season-out) - in-sample coverage is "
+                "a near-tautology (~0.95 for any bell-shaped residuals) and is diagnostic only",
+                "common_target_ratio": "RMSE bands of Era-1 box vs Era-2 classic_A, both scored "
+                "against the same #28 K0 labels (extended origin) on the same cohort/deciles "
+                "(apples-to-apples PBP-withholding test; ratio = box band / PBP band)",
                 "ratio_pbp_withheld": "bands_w1 / bands_w2_raPM per side with decile RANKS aligned across "
                 "mismatched cohorts/exposures/levels: W1 deciles are classic_A possessions in the "
                 "poss>=1000 primary cohort (2004-13) while the denominator deciles are K0-eligible "
