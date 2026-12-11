@@ -89,7 +89,11 @@ def test_lineup_join_coverage_rates():
         rows,
         athlete_to_player={"4065658": 1627885, "4065717": 1627759, "3134908": 1629028},
         event_to_game={"401859100": "0022600001"},
+        scheduled_event_ids=["401859100", "401859101"],
     )
+    assert coverage["scheduled_events"] == 2
+    assert coverage["scheduled_joined_events"] == 1
+    assert coverage["scheduled_join_rate"] == 0.5
     assert coverage["athlete_rows"] == 4
     assert coverage["athlete_join_rate"] == 0.75
     assert coverage["starter_join_rate"] == 1.0
@@ -127,3 +131,68 @@ def test_lineup_capture_skips_post_tip_and_records_market(tmp_path: Path):
     summary_entry = next(e for e in manifest["entries"] if e["key"] == "summary_401859100")
     stored = object_path(tmp_path / "store", summary_entry["sha256"])
     assert stat.S_IMODE(stored.stat().st_mode) == 0o444
+
+
+def test_lineup_capture_unknown_tip_explicit_id_is_never_fetched(tmp_path: Path):
+    fetched: list[str] = []
+
+    def fake_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
+        fetched.append(url)
+        if url == ESPN_SCOREBOARD_URL:
+            return FetchResponse(200, _bytes(SCOREBOARD), {}, url)
+        raise AssertionError(f"unexpected fetch: {url}")
+
+    client = PoliteClient(fetcher=fake_fetch, min_interval=0.0, jitter=0.0, max_retries=1)
+    manifest = run_pregame_lineup_capture(
+        tmp_path / "store", client=client, now_fn=lambda: NOW, event_ids=["999999999"]
+    )
+    assert manifest["skipped_unknown_tip_events"] == ["999999999"]
+    assert manifest["lineup_rows"] == 0
+    assert not any("summary" in url for url in fetched)
+
+
+def test_lineup_capture_naive_clock_refused(tmp_path: Path):
+    client = PoliteClient(
+        fetcher=lambda url, headers, timeout: FetchResponse(200, b"{}", {}, url),
+        min_interval=0.0,
+        jitter=0.0,
+        max_retries=1,
+    )
+    try:
+        run_pregame_lineup_capture(
+            tmp_path / "store", client=client, now_fn=lambda: datetime(2026, 12, 1)
+        )
+        raise AssertionError("naive clock accepted")
+    except Exception as exc:  # noqa: BLE001 - assert the refusal type below
+        assert "timezone-aware" in str(exc)
+
+
+def test_lineup_capture_discards_payload_when_tip_crosses_during_fetch(tmp_path: Path):
+    from datetime import timedelta
+
+    tip = NOW + timedelta(minutes=30)
+    ticks = iter(
+        [
+            NOW,  # run start
+            NOW,  # scoreboard observed
+            NOW,  # pre-fetch check
+            tip + timedelta(minutes=1),  # post-fetch: crossed
+            tip + timedelta(minutes=1),  # (spare)
+            tip + timedelta(minutes=1),
+        ]
+    )
+
+    def fake_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
+        if url == ESPN_SCOREBOARD_URL:
+            return FetchResponse(200, _bytes(SCOREBOARD), {}, url)
+        return FetchResponse(200, _bytes(SUMMARY), {}, url)
+
+    client = PoliteClient(fetcher=fake_fetch, min_interval=0.0, jitter=0.0, max_retries=1)
+    manifest = run_pregame_lineup_capture(
+        tmp_path / "store",
+        client=client,
+        now_fn=lambda: next(ticks),
+        event_ids=["401859100"],
+    )
+    assert manifest["discarded_crossed_tip_events"] == ["401859100"]
+    assert manifest["lineup_rows"] == 0

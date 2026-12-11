@@ -1,7 +1,7 @@
 #!/bin/bash
 # Render, and optionally install, the ADR-0051 user-operated Mac mini local capture launchd jobs.
 #
-# Default is a DRY RUN: the two plists are rendered into --render-dir and linted with plutil,
+# Default is a DRY RUN: the job plists are rendered into --render-dir and linted with plutil,
 # and nothing is copied, loaded or scheduled. Pass --install (maintainer, after review) to copy
 # the stdlib-only runtime, write the plists to ~/Library/LaunchAgents and bootstrap them.
 #

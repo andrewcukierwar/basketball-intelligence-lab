@@ -13,6 +13,7 @@ inactive_injured (explicit ``out`` report status or ESPN inactive) > dnp_cd
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -35,17 +36,21 @@ class AppearanceEvidence:
     report_severity: str = "unknown"  # classify_injury_reason tier for the report row
     espn_inactive: bool | None = None  # ESPN box inactive flag, when available
     started: bool | None = None
+    observed_date: str = ""  # ISO game date (contract `appearance` field)
 
 
 def classify_appearance(evidence: AppearanceEvidence) -> str:
     """One of STATUSES, by the declared precedence (see module docstring)."""
+    if evidence.minutes is not None and (math.isnan(evidence.minutes) or evidence.minutes < 0):
+        raise ValueError(f"invalid box minutes for {evidence.game_id}/{evidence.player_id}")
     if evidence.minutes is not None and evidence.minutes > 0:
         return "played"
     if not evidence.roster_known:
         return "unknown"
     if not evidence.on_roster:
         return "not_on_roster"
-    if evidence.report_status == "out" or evidence.espn_inactive is True:
+    status = (evidence.report_status or "").strip().casefold()
+    if status == "out" or evidence.espn_inactive is True:
         return "inactive_injured"
     return "dnp_cd"
 
@@ -71,6 +76,7 @@ def build_appearances(evidence: Iterable[AppearanceEvidence]) -> list[dict[str, 
                 "game_id": item.game_id,
                 "player_id": item.player_id,
                 "team_id": item.team_id,
+                "observed_date": item.observed_date,
                 "status": status,
                 "contract_status": contract_status(status),
                 "started": item.started,
@@ -93,6 +99,7 @@ def appearance_from_mappings(
     report: Mapping[int, tuple[str, str]] | None = None,
     espn_inactive: Mapping[int, bool] | None = None,
     started: Mapping[int, bool] | None = None,
+    observed_date: str = "",
 ) -> dict[str, Any]:
     """Build one ledger row from the usual per-game evidence mappings.
 
@@ -101,16 +108,18 @@ def appearance_from_mappings(
     known-but-empty evidence. ``report`` maps player_id -> (status, severity).
     """
     status, severity = (report or {}).get(player_id, (None, "unknown"))
+    roster = set(roster_player_ids) if roster_player_ids is not None else None
     evidence = AppearanceEvidence(
         game_id=game_id,
         player_id=player_id,
         team_id=team_id,
-        roster_known=roster_player_ids is not None,
-        on_roster=player_id in roster_player_ids if roster_player_ids is not None else False,
+        roster_known=roster is not None,
+        on_roster=player_id in roster if roster is not None else False,
         minutes=(box_minutes or {}).get(player_id),
         report_status=status,
         report_severity=severity,
         espn_inactive=(espn_inactive or {}).get(player_id),
         started=(started or {}).get(player_id),
+        observed_date=observed_date,
     )
     return build_appearances([evidence])[0]

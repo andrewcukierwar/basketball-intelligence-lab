@@ -46,7 +46,11 @@ SEVERITY_TIERS = (
 _SEVERITY_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
     (
         "g_league_two_way",
-        (re.compile(r"\bg[-\s]?league\b"), re.compile(r"\btwo[-\s]?way\b")),
+        (
+            re.compile(r"\bg[-\s]?league\b"),
+            re.compile(r"\bminor league\b"),
+            re.compile(r"\btwo[-\s]?way\b"),
+        ),
     ),
     (
         "personal_suspension",
@@ -64,11 +68,11 @@ _SEVERITY_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
         ),
     ),
     (
+        # Surgery/post-op context required: bare "ACL"/"Achilles" reasons are
+        # usually sprains/tendinitis and classify minor below, not major.
         "major_surgery_return",
         (
-            re.compile(r"\bsurger\w*\b"),
-            re.compile(r"\bacl\b"),
-            re.compile(r"\bachilles\b"),
+            re.compile(r"\bsurg\w*\b"),
             re.compile(r"\bpost[-\s]?op\w*\b"),
         ),
     ),
@@ -233,39 +237,52 @@ def _reason_only(cells: list[str]) -> bool:
     return bool(cells[6] and not any(cells[:6]) and cells[6].casefold() not in TEAM_MARKERS)
 
 
-def _wrapped_reason_rows(rows: list[tuple[float, list[str]]]) -> set[float]:
-    # The PDF centres a two-line reason 7 points above and below its player row.
+def _wrapped_reason_links(rows: list[tuple[float, list[str]]]) -> dict[float, float]:
+    """Map each paired wrapped-reason fragment ordinate to its player row ordinate.
+
+    The PDF centres a two-line reason 7 points above and below its player row.
+    A fragment is linked only when exactly one player row claims it (19pt above
+    and below neighbours cannot steal a fragment) — the link is recorded here,
+    per page, and the join in ``parse_pages`` keys on it rather than re-deriving
+    by distance (which misattributed fragments across team boundaries).
+    """
     reasons = {ordinate for ordinate, cells in rows if _reason_only(cells)}
-    linked = Counter[float]()
+    claims: dict[float, list[float]] = defaultdict(list)
     for ordinate, cells in rows:
         if cells[4] and cells[5].casefold() in PLAYER_STATUSES and not cells[6]:
             # The text extractor rounds ordinates to one decimal place.
             above = [value for value in reasons if abs(value - ordinate - 7) <= 0.15]
             below = [value for value in reasons if abs(value - ordinate + 7) <= 0.15]
             if len(above) == len(below) == 1:
-                linked.update((*above, *below))
-    return {ordinate for ordinate, candidates in linked.items() if candidates == 1}
+                claims[above[0]].append(ordinate)
+                claims[below[0]].append(ordinate)
+    return {fragment: players[0] for fragment, players in claims.items() if len(players) == 1}
+
+
+def _wrapped_reason_rows(rows: list[tuple[float, list[str]]]) -> set[float]:
+    return set(_wrapped_reason_links(rows))
 
 
 def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission, ...]:
     """Resolve the printed rows with header-derived columns and carry context across pages."""
     columns: list[float] = []
     teams: dict[tuple[date, str, str], _Team] = {}
-    # Wrapped-reason fragments paired to their player row (#489): collected now,
-    # joined onto empty player reasons after the parse (see results loop).
-    wrapped: dict[tuple[date, str, str], list[tuple[int, float, str]]] = defaultdict(list)
+    # Wrapped-reason fragments linked to their player row ordinate (#489):
+    # recorded per page from _wrapped_reason_links and joined onto that exact
+    # player's empty reason after the parse. Keying by (page, player ordinate)
+    # — resolved through the PlayerStatus itself — avoids the team-context race
+    # on the above-fragment (seen before its player's team cell is printed).
+    wrapped: dict[tuple[int, float], list[tuple[float, str]]] = defaultdict(list)
     day: date | None = None
     matchup: str | None = None
     team: _Team | None = None
-    team_key: tuple[date, str, str] | None = None
     for page, lines in enumerate(pages, start=1):
         rows, columns = _page_rows(lines, published, columns)
-        continuations = _wrapped_reason_rows(rows)
+        links = _wrapped_reason_links(rows)
         for ordinate, cells in rows:
             if _reason_only(cells):
-                if ordinate in continuations:
-                    if team_key is not None:
-                        wrapped[team_key].append((page, ordinate, cells[6]))
+                if ordinate in links:
+                    wrapped[(page, links[ordinate])].append((ordinate, cells[6]))
                     continue
                 if team is None:
                     raise ValueError("unattributed reason row has no printed team context")
@@ -277,16 +294,15 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
                     abs(next_day - published.date()) > timedelta(days=3)
                 ):
                     raise ValueError("game dates disagree with the bounded report calendar")
-                day, matchup, team, team_key = next_day, None, None, None
+                day, matchup, team = next_day, None, None
             if cells[2]:
                 if not MATCHUP.fullmatch(cells[2]):
                     raise ValueError("unrecognized printed matchup")
-                matchup, team, team_key = "".join(cells[2].split()), None, None
+                matchup, team = "".join(cells[2].split()), None
             if cells[3]:
                 if day is None or matchup is None:
                     raise ValueError("submitted team has no game-date and matchup context")
                 key = (day, matchup, cells[3])
-                team_key = key
                 team = teams.setdefault(key, _Team())
             if team is not None:
                 team.add(cells, page, ordinate)
@@ -302,21 +318,14 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
             builder.errors.add("missing_submission_content")
         status = "invalid" if builder.errors else builder.marker or "reported"
         players = tuple(builder.players.values())
-        fragments = wrapped.get((day, matchup, name), [])
-        if fragments:
+        if wrapped:
             joined: list[PlayerStatus] = []
             for player in players:
                 if not player.reason:
                     parts = [
                         text
-                        for ordinate, text in sorted(
-                            (
-                                (ordinate, text)
-                                for page_no, ordinate, text in fragments
-                                if page_no == player.page
-                                and abs(abs(ordinate - player.ordinate) - 7) <= 0.15
-                            ),
-                            reverse=True,
+                        for _ordinate, text in sorted(
+                            wrapped.get((player.page, player.ordinate), []), reverse=True
                         )
                     ]
                     if parts:

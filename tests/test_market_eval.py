@@ -105,3 +105,34 @@ def test_round_trip_and_immutability(tmp_path: Path):
     again = record_market_lines(store, _scoreboard(), TIP - timedelta(minutes=30))
     assert again["payload_created_new"] is False
     assert len(load_market_lines(store)) == 1
+
+
+def test_unmatched_details_abbreviation_is_unavailable_not_guessed():
+    rows, _tips = parse_scoreboard_lines(_scoreboard("ZZZ -3.5", -3.5))
+    assert rows[0]["home_spread"] is None
+    assert rows[0]["spread_basis"] == "unavailable"
+    assert rows[0]["spread"] == -3.5  # raw field still recorded verbatim
+
+
+def test_missing_details_never_sign_assumes_the_raw_spread():
+    payload = json.dumps(
+        {
+            "events": [
+                {
+                    "id": "401859100",
+                    "date": "2026-12-01T00:30:00Z",
+                    "competitions": [
+                        {
+                            "competitors": [
+                                {"homeAway": "home", "team": {"id": "2", "abbreviation": "BOS"}},
+                                {"homeAway": "away", "team": {"id": "25", "abbreviation": "NYK"}},
+                            ],
+                            "odds": [{"provider": {"name": "DK"}, "spread": -3.5}],
+                        }
+                    ],
+                }
+            ]
+        }
+    ).encode()
+    rows, _tips = parse_scoreboard_lines(payload)
+    assert rows[0]["home_spread"] is None and rows[0]["spread_basis"] == "unavailable"

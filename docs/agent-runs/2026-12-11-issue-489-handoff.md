@@ -2,7 +2,7 @@
 
 Objective: close the oracle-minutes gap (#170) with (1) confirmed pre-tip lineups, (2) structured injury severity + DNP ledger, (3) eval-only closing odds, (4) prospective ablation. See `docs/research/issue-489-pregame-availability.md` for verdicts, ceilings, and falsification.
 
-Work done (branch `codex/issue-489-pregame-data`, worktree `bil-wt-489`, 3 commits):
+Work done (branch `codex/issue-489-pregame-data`, worktree `bil-wt-489`, 4 commits + review-fix commit):
 
 1. Severity (`5372905`): `PlayerStatus.reason` captured (single-line + wrapped joins), deterministic `classify_injury_reason` tiers, CLI severity counter. #170 behaviour untouched.
 2. Appearance (`19a55b3`): `bil.data.appearance` pure ledger `played/dnp_cd/inactive_injured/not_on_roster/unknown` under declared precedence; contract enum amended.
@@ -13,8 +13,8 @@ Verification:
 
 - New suites: test_availability_report (severity table/reason capture/wrapped join), test_appearance (precedence matrix), test_pregame_lineup_capture (fake fetcher: window filter, post-tip skip, 0444, market receipt), test_market_eval (details-derived spread, pre-tip guard, unknown-tip/naive refusal, round-trip), test_market_eval_lineage, test_availability_489_eval (exact MAE/diagnostic values, determinism, future-append invariance, clock validation).
 - Installer dry-run renders all three plists, installs nothing.
-- Existing availability/local-capture/audit suites pass; ruff/mypy clean on touched files. Full suite: see PR.
-- Independent review: pending at handoff time / see PR.
+- Existing availability/local-capture/audit suites pass; ruff check/format and `mypy src` clean. Full suite `pytest -q`: 1730 passed, 4 skipped.
+- Independent review: cycle 1 found 5 blockers (wrapped-join misattachment, fail-open lineup guard, market sign fallback, guard evasion, Achilles precedence) + major suggestions; all fixed with regression tests — see fix commit.
 
 Key decisions/tradeoffs:
 

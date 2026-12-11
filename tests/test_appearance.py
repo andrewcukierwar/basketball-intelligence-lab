@@ -92,3 +92,16 @@ def test_appearance_from_mappings_absent_roster_evidence_is_unknown():
     )
     assert known["status"] == "inactive_injured"
     assert known["report_severity"] == "minor_soft_tissue"
+
+
+def test_report_status_matching_is_case_insensitive():
+    assert classify_appearance(ev(minutes=0.0, report_status=" Out ")) == "inactive_injured"
+
+
+def test_invalid_minutes_raise():
+    import math
+
+    with pytest.raises(ValueError, match="invalid box minutes"):
+        classify_appearance(ev(minutes=math.nan))
+    with pytest.raises(ValueError, match="invalid box minutes"):
+        classify_appearance(ev(minutes=-1.0))

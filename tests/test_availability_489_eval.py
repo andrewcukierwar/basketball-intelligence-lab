@@ -97,3 +97,30 @@ def test_validate_pregame_clocks_fail_closed():
         validate_pregame_clocks([{"game_id": "g3", "observed_at": "2026-12-01"}], origin)
     with pytest.raises(ValueError, match="timezone-aware"):
         validate_pregame_clocks([], datetime(2026, 12, 1))
+
+
+def test_evaluate_rejects_untrusted_closing_basis():
+    games = _games()
+    games[0]["closing_spread_basis"] = "raw_assumed_home"
+    result = evaluate(games, draws=50, seed=7)
+    assert result["closing"]["games_rejected_basis"] == 1
+    assert result["closing"]["games_with_closing"] == 1
+
+
+def test_evaluate_clock_validation_wired_and_mixed_week_labelling():
+    games = _games()
+    del games[1]["week"]
+    origin = datetime(2026, 12, 1, tzinfo=UTC)
+    with pytest.raises(ValueError, match="knowable"):
+        evaluate(
+            games,
+            draws=50,
+            seed=7,
+            origin=origin,
+            pregame_records=[
+                {"game_id": "g1", "observed_at": (origin + timedelta(hours=1)).isoformat()}
+            ],
+        )
+    with pytest.raises(ValueError, match="together"):
+        evaluate(games, draws=50, seed=7, origin=origin)
+    assert evaluate(games, draws=50, seed=7)["cluster_mode"] == "game"

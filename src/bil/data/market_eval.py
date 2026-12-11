@@ -64,18 +64,25 @@ def _num(value: Any) -> float | None:
         return None
 
 
-def _home_spread(odds: Mapping[str, Any], home_abbr: str | None) -> tuple[float | None, str]:
-    """(home spread, basis): parse `details` (favorite-relative) when possible."""
+def _home_spread(
+    odds: Mapping[str, Any], home_abbr: str | None, away_abbr: str | None
+) -> tuple[float | None, str]:
+    """(home spread, basis) from the favorite-relative `details` string.
+
+    The abbreviation must match the home or away competitor; anything else is
+    ``unavailable`` rather than guessed. The raw ``spread`` field is recorded
+    verbatim but never sign-assumed (its convention is unverified live).
+    """
     details = odds.get("details")
-    if isinstance(details, str) and home_abbr:
+    if isinstance(details, str) and home_abbr and away_abbr:
         match = _DETAILS_RE.match(details.strip())
         if match:
             value = float(match.group(2))
             if match.group(1) == home_abbr:
                 return value, "details"
-            return -value, "details"
-    raw = _num(odds.get("spread"))
-    return (raw, "raw_assumed_home") if raw is not None else (None, "unavailable")
+            if match.group(1) == away_abbr:
+                return -value, "details"
+    return None, "unavailable"
 
 
 def parse_scoreboard_lines(
@@ -103,7 +110,7 @@ def parse_scoreboard_lines(
         competitions = event.get("competitions") or []
         competition = competitions[0] if competitions and isinstance(competitions[0], dict) else {}
         competitors = competition.get("competitors") or []
-        home_abbr = None
+        home_abbr = away_abbr = None
         moneyline: dict[str, Any] = {}
         for competitor in competitors:
             if not isinstance(competitor, dict):
@@ -111,13 +118,15 @@ def parse_scoreboard_lines(
             team = competitor.get("team") or {}
             if competitor.get("homeAway") == "home":
                 home_abbr = team.get("abbreviation")
+            elif competitor.get("homeAway") == "away":
+                away_abbr = team.get("abbreviation")
         odds_list = competition.get("odds") or []
         for odds in odds_list:
             if not isinstance(odds, dict):
                 continue
             provider = (odds.get("provider") or {}).get("name") or "unknown"
             moneyline = odds.get("moneyline") or {}
-            home_spread, basis = _home_spread(odds, home_abbr)
+            home_spread, basis = _home_spread(odds, home_abbr, away_abbr)
             rows.append(
                 {
                     "espn_event_id": event_id,
@@ -218,5 +227,8 @@ def load_market_lines(store: Path) -> list[dict[str, Any]]:
     for manifest_path in sorted(captures.glob("*/manifest.json")):
         manifest = json.loads(manifest_path.read_bytes())
         rows_path = store / str(manifest["rows_object"])
-        rows.extend(json.loads(rows_path.read_bytes()))
+        payload = rows_path.read_bytes()
+        if sha256(payload).hexdigest() != manifest["rows_sha256"]:
+            raise ValueError(f"market rows object differs from its manifest: {rows_path}")
+        rows.extend(json.loads(payload))
     return rows

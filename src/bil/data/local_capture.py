@@ -385,13 +385,23 @@ def _parse_game_date(raw: str) -> datetime | None:
     if not raw:
         return None
     text = raw.strip()
-    for fmt in ("%m/%d/%Y %H:%M:%S", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d"):
+    for fmt in (
+        "%m/%d/%Y %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%SZ",
+        "%Y-%m-%dT%H:%M:%S.%fZ",
+        "%Y-%m-%dT%H:%M:%S.%f%z",
+        "%Y-%m-%d",
+    ):
         try:
             dt = datetime.strptime(text, fmt)
-            return dt.replace(tzinfo=UTC)
+            return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
         except ValueError:
             continue
-    return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed.astimezone(UTC) if parsed.tzinfo is not None else None
 
 
 def _parse_int(value: Any, default: int = 0) -> int:
@@ -860,12 +870,17 @@ def lineup_join_coverage(
     rows: Sequence[Mapping[str, Any]],
     athlete_to_player: Mapping[str, int],
     event_to_game: Mapping[str, str],
+    scheduled_event_ids: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     """Join-rate report for parsed lineup rows against canonical id mappings.
 
     Denominators are distinct (event, athlete) rows observed; rates are reported
     separately for athletes (ESPN athlete -> NBA player_id) and events (ESPN
-    event -> NBA game_id), over all rows and over starters only.
+    event -> NBA game_id), over all rows and over starters only. When
+    ``scheduled_event_ids`` is given (e.g. the capture manifest's wanted
+    events), the scheduled-game denominator is reported too: a scheduled game
+    counts as joined when its event maps to a canonical game_id and at least
+    one starter athlete maps to a canonical player_id.
     """
     athlete_keys = {
         (str(r["espn_event_id"]), str(r["espn_athlete_id"]))
@@ -891,6 +906,15 @@ def lineup_join_coverage(
     athlete_joined = sum(1 for _, athlete in athlete_keys if athlete in athlete_to_player)
     starter_joined = sum(1 for _, athlete in starter_keys if athlete in athlete_to_player)
     event_joined = sum(1 for event in events if event in event_to_game)
+    scheduled = [str(e) for e in scheduled_event_ids] if scheduled_event_ids is not None else None
+    scheduled_joined = None
+    if scheduled is not None:
+        joined_events = {
+            event
+            for event, athlete in starter_keys
+            if event in event_to_game and athlete in athlete_to_player
+        }
+        scheduled_joined = sum(1 for event in scheduled if event in joined_events)
     return {
         "athlete_rows": len(athlete_keys),
         "athlete_join_rate": _rate(athlete_joined, len(athlete_keys)),
@@ -899,6 +923,13 @@ def lineup_join_coverage(
         "events": len(events),
         "event_join_rate": _rate(event_joined, len(events)),
         "events_with_five_starters": sum(1 for n in starters_by_event.values() if n == 5),
+        "scheduled_events": len(scheduled) if scheduled is not None else None,
+        "scheduled_joined_events": scheduled_joined,
+        "scheduled_join_rate": (
+            _rate(scheduled_joined, len(scheduled))
+            if scheduled is not None and scheduled_joined is not None
+            else None
+        ),
         "unmatched_athletes": sorted(
             athlete for _, athlete in athlete_keys if athlete not in athlete_to_player
         )[:50],
@@ -948,6 +979,16 @@ def run_pregame_lineup_capture(
     """
     client = client or PoliteClient()
     now = now_fn()
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise LocalCaptureError("run_pregame_lineup_capture requires a timezone-aware clock")
+    now = now.astimezone(UTC)
+
+    def _now_utc(label: str) -> datetime:
+        value = now_fn()
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise LocalCaptureError(f"{label} clock must be timezone-aware")
+        return value.astimezone(UTC)
+
     http_cache_path = store / "state" / "http_cache_pregame_lineup.json"
     http_cache: dict[str, dict[str, Any]] = _load_json_file(http_cache_path, {})
 
@@ -972,7 +1013,11 @@ def run_pregame_lineup_capture(
     if market_store is not None and sb_bytes:
         from bil.data.market_eval import record_market_lines
 
-        market_receipt = record_market_lines(market_store, sb_bytes, now, tip_at_by_event=tips)
+        # Re-read the clock at record time: the store's own strictly-before-tip
+        # guard then judges the actual capture instant, not the run start.
+        market_receipt = record_market_lines(
+            market_store, sb_bytes, _now_utc("market capture"), tip_at_by_event=tips
+        )
 
     if event_ids is not None:
         wanted = [str(e) for e in event_ids]
@@ -986,10 +1031,17 @@ def run_pregame_lineup_capture(
             and now.astimezone(UTC) < e["tip_at"] <= horizon
         ]
     skipped_post_tip: list[str] = []
+    skipped_unknown_tip: list[str] = []
+    discarded_crossed_tip: list[str] = []
     lineup_rows: list[dict[str, Any]] = []
     for event_id in sorted(set(wanted)):
         tip = tips.get(event_id)
-        if tip is not None and not now.astimezone(UTC) < tip:
+        if tip is None:
+            # Fail closed (mirrors the market store): an event whose tip cannot
+            # be established from the scoreboard is never fetched, explicit or not.
+            skipped_unknown_tip.append(event_id)
+            continue
+        if not _now_utc("pre-fetch") < tip:
             skipped_post_tip.append(event_id)
             continue
         entry, payload = _fetch_and_store(
@@ -1006,10 +1058,25 @@ def run_pregame_lineup_capture(
         if not entry["ok"]:
             failures.append(entry)
             continue
+        fetched_at = _now_utc("post-fetch")
+        if not fetched_at < tip:
+            # Tip crossed during the fetch: payload may already be post-tip.
+            discarded_crossed_tip.append(event_id)
+            continue
         if payload:
-            lineup_rows.extend(parse_pregame_lineups(payload, event_id, now))
+            lineup_rows.extend(parse_pregame_lineups(payload, event_id, fetched_at))
 
     _save_json_file(http_cache_path, http_cache)
+    lineup_rows_ref: dict[str, Any] | None = None
+    if lineup_rows:
+        digest, path, created = write_immutable_object(
+            store, (json.dumps(lineup_rows, indent=2, sort_keys=True) + "\n").encode()
+        )
+        lineup_rows_ref = {
+            "sha256": digest,
+            "object_relpath": str(path.relative_to(store)),
+            "created_new_object": created,
+        }
     manifest = {
         "version": VERSION,
         "job": "pregame-lineups",
@@ -1017,7 +1084,10 @@ def run_pregame_lineup_capture(
         "window_minutes": window_minutes,
         "wanted_events": sorted(set(wanted)),
         "skipped_post_tip_events": skipped_post_tip,
+        "skipped_unknown_tip_events": skipped_unknown_tip,
+        "discarded_crossed_tip_events": discarded_crossed_tip,
         "lineup_rows": len(lineup_rows),
+        "lineup_rows_object": lineup_rows_ref,
         "starter_rows": sum(1 for r in lineup_rows if r["starter"]),
         "entries": entries,
         "failures": failures,

@@ -163,13 +163,21 @@ def evaluate(
     baseline: str = "baseline",
     draws: int = 2000,
     seed: int = 48901,
+    origin: datetime | None = None,
+    pregame_records: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Score predeclared arms over finished games (see module docstring for shape).
 
-    Clusters are week labels when a game carries ``week``, else the game itself
-    (the registered prospective design uses week blocks; game clusters are the
-    dev-cohort fallback and are labelled as such in the output).
+    Clusters are week labels only when every scored game carries ``week``;
+    otherwise game clusters are used (labelled in the output). When ``origin``
+    and ``pregame_records`` are both given, the fail-closed clock validation
+    runs first; giving only one is an error. Per-arm denominators can differ
+    when an arm is absent from some games — compare ``player_rows``.
     """
+    if (origin is None) != (pregame_records is None):
+        raise ValueError("origin and pregame_records must be given together")
+    if origin is not None and pregame_records is not None:
+        validate_pregame_clocks(pregame_records, origin)
     scored: list[Mapping[str, Any]] = []
     skipped = 0
     for game in games:
@@ -189,7 +197,7 @@ def evaluate(
             pa, ps, pn = agg.get(name, (0.0, 0.0, 0))
             agg[name] = (pa + a, ps + s, pn + n)
     per_cluster = list(clusters.values())
-    cluster_mode = "week" if any(game.get("week") for game in scored) else "game"
+    cluster_mode = "week" if scored and all(game.get("week") for game in scored) else "game"
 
     arms_out: dict[str, Any] = {}
     for name in arm_names:
@@ -225,9 +233,15 @@ def evaluate(
     # Closing-line diagnostic (evaluation only): market margin = -home_spread.
     closing_sq = closing_n = 0.0
     bil_vs_market_sq = bil_vs_market_n = 0.0
+    closing_rejected_basis = 0
     for game in scored:
         spread = game.get("closing_home_spread")
         if spread is None or game.get("actual_margin") is None:
+            continue
+        basis = game.get("closing_spread_basis")
+        if basis is not None and basis != "details":
+            # Only details-derived home spreads are sign-trusted (see market_eval).
+            closing_rejected_basis += 1
             continue
         market_margin = -float(spread)
         closing_sq += (float(game["actual_margin"]) - market_margin) ** 2
@@ -238,6 +252,7 @@ def evaluate(
             bil_vs_market_n += 1
     closing = {
         "games_with_closing": int(closing_n),
+        "games_rejected_basis": closing_rejected_basis,
         "closing_spread_rmse": round(math.sqrt(closing_sq / closing_n), 4) if closing_n else None,
         "bil_vs_market_spread_rmse": (
             round(math.sqrt(bil_vs_market_sq / bil_vs_market_n), 4) if bil_vs_market_n else None
@@ -248,6 +263,11 @@ def evaluate(
         "skipped_games": skipped,
         "cluster_mode": cluster_mode,
         "clusters": len(per_cluster),
+        **(
+            {"bootstrap_warning": "fewer than 2 clusters; CIs are degenerate"}
+            if len(per_cluster) < 2
+            else {}
+        ),
         "baseline": baseline,
         "arms": arms_out,
         "closing": closing,
@@ -261,9 +281,27 @@ def main() -> None:
     parser.add_argument("--baseline", default="baseline")
     parser.add_argument("--draws", type=int, default=2000)
     parser.add_argument("--seed", type=int, default=48901)
+    parser.add_argument("--origin", default=None, help="ISO origin; requires --pregame-records")
+    parser.add_argument(
+        "--pregame-records",
+        type=Path,
+        default=None,
+        help="JSON list of pregame input records to clock-validate (fail-closed)",
+    )
     args = parser.parse_args()
     games = json.loads(args.games.read_bytes())
-    result = evaluate(games, baseline=args.baseline, draws=args.draws, seed=args.seed)
+    origin = datetime.fromisoformat(args.origin.replace("Z", "+00:00")) if args.origin else None
+    pregame_records = (
+        json.loads(args.pregame_records.read_bytes()) if args.pregame_records else None
+    )
+    result = evaluate(
+        games,
+        baseline=args.baseline,
+        draws=args.draws,
+        seed=args.seed,
+        origin=origin,
+        pregame_records=pregame_records,
+    )
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
 

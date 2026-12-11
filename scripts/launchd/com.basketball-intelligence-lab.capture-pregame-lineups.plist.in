@@ -29,6 +29,8 @@
 		<string>pregame-lineups</string>
 		<string>--window-minutes</string>
 		<string>90</string>
+		<string>--market-store</string>
+		<string>@STORE@/market-eval</string>
 	</array>
 	<key>RunAtLoad</key>
 	<false/>

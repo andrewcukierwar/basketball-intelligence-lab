@@ -126,6 +126,12 @@ def test_reason_with_a_matchup_but_no_team_is_rejected():
         ("Illness", "illness"),
         ("Non-COVID Illness", "illness"),
         ("Left Knee ACL Surgery", "major_surgery_return"),
+        ("Left Achilles Tendinitis", "minor_soft_tissue"),
+        ("Left ACL Sprain", "minor_soft_tissue"),
+        ("Right Achilles Soreness", "minor_soft_tissue"),
+        ("Surgical Repair", "major_surgery_return"),
+        ("Post-Op ACL Reconstruction", "major_surgery_return"),
+        ("Minor League Assignment", "g_league_two_way"),
         ("Right Achilles Surgery", "major_surgery_return"),
         ("G League Assignment", "g_league_two_way"),
         ("Two-Way Contract", "g_league_two_way"),
@@ -171,3 +177,28 @@ def test_wrapped_reason_fragments_join_onto_the_player_row():
     second = alpha.players[1]
     assert second.reason == "Left Ankle Sprain"
     assert second.severity == "minor_soft_tissue"
+
+
+def test_wrapped_reason_joins_first_player_of_a_team():
+    # The above-fragment prints before the first player's team cell; the join
+    # must still land on that player (link-keyed, not team-context-keyed).
+    pages = report_pages()
+    pages[0].insert(2, (407, [(350, "Left Ankle")]))
+    pages[0].insert(4, (393, [(350, "Sprain")]))
+    alpha, _beta = availability.parse_pages(pages, PUBLISHED)
+    first = alpha.players[0]
+    assert first.reason == "Left Ankle Sprain"
+    assert first.severity == "minor_soft_tissue"
+
+
+def test_wrapped_reason_is_not_stolen_by_a_neighbouring_player():
+    pages = report_pages()
+    pages[0].insert(2, (407, [(350, "Left Ankle")]))
+    pages[0].insert(4, (393, [(350, "Sprain")]))
+    # Neighbour 14pt below the wrapped player: exactly 7pt from the lower
+    # fragment, so the fragment is ambiguously claimed and must join nobody.
+    pages[0].insert(5, (386, [(210, "Example, Neighbour"), (290, "Available")]))
+    alpha, _beta = availability.parse_pages(pages, PUBLISHED)
+    by_name = {p.name: p for p in alpha.players}
+    assert by_name["Example, Neighbour"].reason == ""
+    assert "Sprain" not in by_name["Example, Neighbour"].reason
