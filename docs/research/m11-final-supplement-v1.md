@@ -21,8 +21,9 @@ It records its own code commit and the hash of every input in `binding`.
 | Playoff projected- and actual-minutes margin RMSE, every arm | 40 checks |
 | Historical per-arm year-to-year correlations and pool sizes | 20 checks |
 | **All score checks** | **100 checks, max gap 3.6e-12** |
-| Historical `regimes.*.*.versus.*.signal_correlation` recomputed as `prediction_correlation` (every regime, role, reference and arm) | 20 regime blocks, max gap 8.9e-16 |
-| Runtime | 45 s, 1.7 GiB peak RSS |
+| Historical `regimes.*.*.versus.*.signal_correlation` recomputed as `prediction_correlation` (every regime, role, reference and arm, regular season and playoffs) | 22 regime blocks, max gap 8.9e-16 |
+| Game heads | equal to the published report's `m11.heads` |
+| Runtime (from `/usr/bin/time`, not in the JSON) | 46 s, 1.7 GiB peak RSS |
 
 Every number the #520 review reported reproduces exactly:
 - OpenRAPM vs DARKO (Gold, `all`): 0.909 / 0.826 / 0.99961;
@@ -43,6 +44,11 @@ The frozen `regimes.*.*.versus.*.signal_correlation` field correlates **full pre
 - Residual correlations are at least 0.998 for every pair, role and regime (0.999 or more on `all`), because possession outcome noise dominates. So residual correlation is not a useful measure of model diversity at possession level. Diversity has to be read from rating correlation and disagreement, and from the meta-ensemble tests in the frozen study.
 - On rating signals, the frozen study's "two paradigms" reading holds, at lower levels than the historical field implied. Against DARKO, the box-prior cluster (`epm_v2`, `ei_daily`, `current_pulse`, `arc`) correlates at 0.93–0.96 in Gold and 0.92–0.95 in Silver. `lebron`, `openrapm`, `pipm_classic` and `bpm_bpm2` correlate at 0.80–0.84 in Gold and 0.81–0.84 in Silver.
 - Defensive rating correlations with DARKO are lower than offensive ones for every arm in Gold, and for every arm except `arc` in Silver (0.933 vs 0.929).
+- RMS disagreement with DARKO is *larger* on offense than on defense, in points per 100 possessions:
+  - Gold: 7 of 9 arms (`lebron` ties at 2.88, and `pipm_classic` is 3.46 on defense against 3.21 on offense);
+  - Silver: all 9.
+
+  So the frozen study's "defense is where models disagree most" holds for correlation, not for disagreement in points. Defensive ratings vary less, and they also agree less in rank (Inferred).
 
 **outer_gold_2023_25, regime `all`, versus `darko_dpm`** (rating = rating-signal correlation; pred = historical full-prediction field; resid = residual correlation; RMS = RMS rating disagreement, points per 100)
 
@@ -100,7 +106,7 @@ The frozen `regimes.*.*.versus.*.signal_correlation` field correlates **full pre
 | `current_pulse` | 0.955 / 0.977 / 0.99990 / 2.67 | 0.968 / 2.79 | 0.943 / 1.30 |
 | `arc` | 0.907 / 0.940 / 0.99972 / 4.75 | 0.947 / 3.86 | 0.925 / 2.29 |
 
-**Total rating disagreement by regime** (RMS, against DARKO). Disagreement is stable across regimes. In Gold, it is widest for `pipm_classic` and `bpm_bpm2` in `starter_heavy`, `established` and `clutch` lineups, and narrowest for `epm_v2` and `current_pulse`. Every pair, role and reference is in the JSON.
+**Total rating disagreement by regime** (RMS, against DARKO). Disagreement is stable across regimes. It is widest for `pipm_classic` and `bpm_bpm2` in `starter_heavy`, `established` and `clutch` lineups, and narrowest for `epm_v2` and `current_pulse`. Every pair, role and reference is in the JSON.
 
 **outer_gold_2023_25: total RMS rating disagreement with `darko_dpm` by regime** (points per 100)
 
@@ -134,7 +140,7 @@ The frozen `regimes.*.*.versus.*.signal_correlation` field correlates **full pre
 
 ## 2. Year-to-year stability on a common player panel (P2)
 
-The frozen study took each arm's year-to-year correlation on that arm's own intersection of consecutive end-of-regular-season snapshots. Pool sizes therefore ranged from 507 (`arc`) to 2,154 (`lebron`), and arms that keep inactive or low-minute players were scored on easier, more stable pools. The common panel is the set of players that all ten arms rate at both endpoints. The per-arm values are kept as a coverage diagnostic, and they reproduce the frozen ones exactly.
+The frozen study took each arm's year-to-year correlation on that arm's own intersection of consecutive end-of-regular-season snapshots. Pool sizes therefore ranged from 507 (`arc`) to 2,154 (`lebron`), so the arms were not compared on the same players. The common panel is the set of players that all ten arms rate at both endpoints. It equals ARC's own pool (507 and 517 players), because ARC's 365-day activity rule is the strictest. So the panel is set by ARC's coverage, and ARC's values are unchanged by construction. A larger pool does not always flatter an arm: `epm_v2` and, in 2024→25, `ei_daily` are *more* stable on the common panel. The per-arm values are kept as a coverage diagnostic, and they reproduce the frozen ones exactly.
 
 **2023→2024: common panel of 507 players**
 
@@ -167,8 +173,8 @@ The frozen study took each arm's year-to-year correlation on that arm's own inte
 | 10 | `openrapm` | 0.679 | 0.714 | 0.578 | 0.676 | 577 |
 
 **Revised stability takeaway.**
-- On the same players, the daily box-prior Kalman-type models are the most stable in both transitions: `current_pulse` (0.919, 0.924), `arc` (0.910, 0.917) and `darko_dpm` (0.900, 0.869). `xpm` is next (0.841, 0.856).
-- **LEBRON falls from 0.889 / 0.881 to 0.777 / 0.738**, second-last ahead of only `openrapm`. Its historical figure was inflated by a pool four times larger.
+- On the same players, the daily box-prior models are the most stable in both transitions: `current_pulse` (0.919, 0.924), `arc` (0.910, 0.917) and `darko_dpm` (0.900, 0.869). `xpm` is next (0.841, 0.856).
+- **LEBRON falls from 0.889 / 0.881 to 0.777 / 0.738**, second-last ahead of only `openrapm`. Its historical figure came from a pool about four times larger, mostly of players outside the panel (Inferred).
 - **EPM v2 rises from 0.791 / 0.690 to 0.822 / 0.807**, overtaking LEBRON in both transitions.
 - `openrapm` is the least stable on either panel.
 - Stability is not accuracy. The more stable models are not the ones with the best next-season RAPM correlation: `xpm` and `pipm_classic` lead there, on a common panel in the frozen study.
@@ -177,7 +183,7 @@ The frozen study took each arm's year-to-year correlation on that arm's own inte
 
 Plan §5 lists playoffs for the meta-ensemble tests. The frozen study ran them on playoff possessions only. Here, the fixed pre-2023 projected-game weights (`analysis.development.game_weights`) and the regular-season heads are applied unchanged to held-checkpoint playoff inputs, exactly as `m11_run` builds them. Every arm's playoff margin RMSE reproduces the frozen benchmark.
 
-**outer_gold_2023_25 playoffs: 166 games, 20 ISO weeks** (projected margin MSE; game-clustered; week interval in brackets after)
+**outer_gold_2023_25 playoffs: 166 games, 20 ISO weeks** (projected margin MSE; game-clustered intervals; week-clustered intervals for `all − base` only, all in the JSON)
 
 | X | Increment `base+X − base` | Unique `all − all−X` |
 | --- | ---: | ---: |
@@ -194,7 +200,7 @@ Plan §5 lists playoffs for the meta-ensemble tests. The frozen study ran them o
 
 `all − base`: -0.39 [-6.21, +5.84]; week-clustered -0.39 [-4.27, +4.27].
 
-**silver_2025_26 playoffs: 85 games, 9 ISO weeks** (projected margin MSE; game-clustered; week interval in brackets after)
+**silver_2025_26 playoffs: 85 games, 9 ISO weeks** (projected margin MSE; game-clustered intervals; week-clustered intervals for `all − base` only, all in the JSON)
 
 | X | Increment `base+X − base` | Unique `all − all−X` |
 | --- | ---: | ---: |
@@ -236,11 +242,11 @@ The frozen freeze, `MECHANISMS` constant and report attach the superseded ARC v1
 
 Under plan §6 the decisive metric is the Gold calibrated interval. It spans 0, so the ablation is not a gain (`ablation_gain: false`). Because `arc` is orthogonal, the verdict stays **`test_in_m12`**.
 
-The v2 point estimate favours EBV on the calibrated view, but not on the demeaned view. The frozen study's sentence that EBV "shows no significant gain" over the box-regression prior still holds.
+The v2 point estimate favours EBV on the calibrated view, but not on the demeaned view. The bold matched-view gain (Gold) carries the per-arm level offset (#403) and is not the decisive metric. The frozen study's sentence that EBV "shows no significant gain" over the box-regression prior still holds.
 
 ## 5. Defense: role-only views vs. component swaps
 
-The frozen study's defense finding came from M11's **role-only** view, which zeroes every arm's offense. That shows which defensive ratings fit defensive outcomes best in isolation. It does not show that swapping a defensive component into a working model helps. A **component swap** keeps the reference's offense and replaces only its defense, or the reverse. Deltas below are swapped minus DARKO, so negative favours the swapped component. The level-free `var_mse` column is the reading, because the matched ΔMSE carries each arm's level offset (#403). Swaps into `epm_v2` and swaps by regime are in the JSON.
+The frozen study's defense finding came from M11's **role-only** view, which zeroes every arm's offense. That shows which defensive ratings fit defensive outcomes best in isolation. It does not show that swapping a defensive component into a working model helps. A **component swap** keeps the reference's offense and replaces only its defense, or the reverse. Deltas below are swapped minus DARKO, so negative favours the swapped component. The level-free `var_mse` column is the reading, because the matched ΔMSE carries each arm's level offset (#403). Swaps by regime are in the JSON.
 
 **outer_gold_2023_25: swap one component into `darko_dpm`** (swapped minus DARKO; negative favours the swapped component; game-clustered)
 
@@ -266,6 +272,9 @@ The frozen study's defense finding came from M11's **role-only** view, which zer
 | `openrapm` | **-2.81 [-5.65, -0.06]** | **+4.56 [+1.47, +7.75]** | +2.58 [-0.39, +5.59] | -0.53 [-3.58, +2.61] |
 | `pipm_classic` | +1.41 [-2.05, +4.87] | **+7.08 [+3.41, +10.80]** | **+7.20 [+3.99, +10.51]** | **+3.48 [+0.09, +6.99]** |
 | `bpm_bpm2` | +0.37 [-1.83, +2.61] | **+5.78 [+3.22, +8.40]** | **+8.37 [+4.39, +12.51]** | **+9.45 [+5.46, +13.68]** |
+| `xpm` | **-2.21 [-3.77, -0.71]** | **+4.94 [+2.90, +6.94]** | **+2.68 [+0.82, +4.57]** | -3.43 [-7.61, +1.10] |
+| `current_pulse` | -1.38 [-2.73, +0.05] | **+3.01 [+1.41, +4.71]** | +0.05 [-1.19, +1.38] | **-7.23 [-10.52, -4.01]** |
+| `arc` | **-2.98 [-5.11, -0.77]** | +2.05 [-0.36, +4.51] | **+3.33 [+1.52, +5.15]** | -3.06 [-7.42, +1.12] |
 
 **Reading.**
 - **Defense swaps that help on `var_mse` in both cohorts:** `xpm` (−2.32 Gold, −2.21 Silver) and `arc` (−1.75, −2.98). Their game-clustered intervals lie below 0 in both cohorts.
@@ -274,26 +283,36 @@ The frozen study's defense finding came from M11's **role-only** view, which zer
   - `epm_v2` is inconclusive in Gold (−0.64 [−1.48, +0.17]) and significant in Silver (−1.49);
   - `openrapm` is significant only in Silver (−2.81).
 - **`pipm_classic`'s defense swap is worse in Gold** (+3.29).
+- **The reference matters.** With `epm_v2` as the reference, the defensive swaps replicate much less:
+  - `xpm` is significant in Gold (−1.78 [−2.87, −0.65]) and inconclusive in Silver (−0.80 [−2.34, +0.64]);
+  - `arc` is inconclusive in both (−0.97 [−2.10, +0.09] and −1.17 [−2.97, +0.62]);
+  - `current_pulse` and `openrapm` are inconclusive in both;
+  - DARKO's own defense swapped into EPM v2 is significantly *worse* in both cohorts (+1.08, +1.95).
+
+  So the evidence is that DARKO's defensive component is the weak one, not that `xpm` or `arc` defense is better than every alternative (Inferred).
+- **Playoffs.** No `xpm`, `arc`, `current_pulse` or `epm_v2` defensive swap into DARKO is significant in either playoff cohort. The only significant swap is `openrapm` in Silver playoffs (−9.73 [−18.31, −1.76], 85 games).
 - **Offense swaps.** No arm's offense improves DARKO's on `var_mse` in either cohort, and most are significantly worse. This agrees with the role-only offense reading.
 - **Matched ΔMSE.** Every defensive swap except `lebron`'s *raises* matched ΔMSE, by +2 to +10. That is the per-arm level mismatch between DARKO's offense and another arm's defense (#403), not variance. A real component swap in M12 would need its own level re-centring.
 
 ## 6. Updated M12 interpretation
 
-This section replaces the corresponding readings of the frozen study (Summary items 5 and 6, and "Not mechanisms, but findings for M12"). The registered verdicts are unchanged.
+This section supersedes the frozen study's defense reading (Summary item 5 and the defense bullet in "Not mechanisms, but findings for M12") and its stability reading. The registered verdicts in Summary item 6 are unchanged.
 
 - **Defense.**
   - The defense-only role view overstated how far the arms beat DARKO's defense.
-  - As component swaps, `xpm` and `arc` defense improve DARKO on level-free error in both cohorts. `epm_v2` and `current_pulse` do so in one cohort each.
-  - M12 should test a defensive component modelled on the xPM and ARC defensive signals as a **component swap with level re-centring**, not infer it from role-only views.
-- **Stability.** On a common panel, the daily box-prior Kalman-type models (`current_pulse`, `arc`, `darko_dpm`) are the most stable. LEBRON is not stable, and EPM v2 sits mid-table. M12 stability claims must use a common panel.
+  - With DARKO as the reference, `xpm` and `arc` defense improve level-free error in both cohorts, and `epm_v2`, `current_pulse` and `openrapm` do so in one cohort each.
+  - With EPM v2 as the reference, only `xpm` in Gold is significant.
+  - The robust reading is that **DARKO's defensive component is the weak one**; no single alternative defense is better in both references and both cohorts.
+  - M12 should test defensive components (`xpm`, `arc` and `epm_v2`-style) as **component swaps with level re-centring** against more than one reference, not infer them from role-only views.
+- **Stability.** On a common panel, the daily box-prior models (`current_pulse`, `arc`, `darko_dpm`) are the most stable. LEBRON is the second-least stable, and EPM v2 sits mid-table. M12 stability claims must use a common panel.
 - **Playoffs.** Neither the possession nor the game meta-ensemble shows a playoff gain. M12 should not claim playoff improvement from regular-season ensembles.
-- **Diversity.** Possession-level residual correlation cannot measure model diversity (≥ 0.998). Use rating-signal correlation, disagreement and the pre-2023 ensemble tests.
+- **Diversity.** Possession-level residual correlation cannot measure model diversity (≥ 0.998). Use rating-signal correlation, disagreement and the pre-2023 ensemble tests. Defense has lower rating correlation, but offense has larger disagreement in points.
 - **ARC EBV.** The verdict is unchanged (*test in M12*), now on the correct v2 evidence.
 - **xPM candidates.** The #520 reviewer reported a post hoc check that substituted the frozen xPM ablations into DARKO+EPM v2+xPM and refit on the registered development set. In that check:
   - raw targets worsened possession MSE by +2.72 Gold and +2.36 Silver;
   - possession-tuned weights worsened projected-game margin MSE by +0.64 and +1.28.
 
-  That supports the two xPM *promote* verdicts as M12 candidates: luck-adjusted targets for possessions and future-margin tuning for projected games. **This supplement did not reproduce that check.** It is recorded as reported.
+  If confirmed, that would support the two xPM *promote* verdicts as M12 candidates: luck-adjusted targets for possessions and future-margin tuning for projected games. **This supplement did not reproduce that check.** It is recorded as reported.
 
 ## Limitations
 

@@ -62,7 +62,7 @@
     "analysis_sha256": "d160a81677a8aeb5e4852e41a0aae6e42aa1d0fe93644191331827758bafef0b",
     "arc_results_sha256": "5d48a7011ce443919dd8d215c6c27f9ee1ed1595907f1eee892638e1dd958c88",
     "benchmark_sha256": "4595a0ceeb6a066ec30e1a258b7f17ef6d0303727a24c79ad7b88637a5390f55",
-    "code_commit": "a6945a3942c2003ebca52aa6f2ae003a59ac4fe5",
+    "code_commit": "240aac043ec758b94d10449b308efc16bf729117",
     "m11_final_code_commit": "9a6e9a51a284ab06c2caf55bf025253cde65593b",
     "m11_final_freeze_sha256": "cd692f286d21642d0acbf492088b5fd3002ccee783de6c983aa2264190a230f7",
     "m11_final_report_sha256": "e2c3b3838f3071e1de483d4fc6d50310c05795b11ae52867fc99a594aca4cb14"
@@ -45071,7 +45071,7 @@
   "issue": 520,
   "reproduction": {
     "checks": 100,
-    "historical_prediction_correlation_checks": 20,
+    "historical_prediction_correlation_checks": 22,
     "historical_prediction_correlation_max_gap": 8.881784197001252e-16,
     "max_gap": 3.637978807091713e-12
   },

@@ -15,6 +15,8 @@
 > - the year-to-year stability ranking: a common player panel changes it, and LEBRON drops from near the top to second-last;
 > - the ARC mechanism input (Errata 1);
 > - Errata 4 and 5: the residual correlations and the playoff game ensemble tests are now published.
+>
+> The updated M12 interpretation is in [supplement §6](m11-final-supplement-v1.md#6-updated-m12-interpretation).
 
 ## Summary
 
@@ -26,7 +28,7 @@
 
    On point estimates the ensemble also beats the best dev-scaled single arm (Gold: `all` 14,251.69 vs `single:xpm` 14,254.39). No paired test of `all` against single arms was registered. The gain does not carry into the playoffs, where it is inconclusive in both cohorts.
 4. **Unique signal.** With all ten arms present, only `xpm` (Gold possessions −0.97 [−1.36, −0.61]) and `arc` (−0.45 [−0.76, −0.13]) carry unique possession signal in Gold. `bpm_bpm2` carries unique projected-game signal (−0.20 [−0.33, −0.09]). `openrapm` carries unique signal in Silver on every measure. `ei_daily` is slightly harmful on Gold `var_mse` once EPM v2 is present.
-5. **Offense and defense diverge** (#481 confirmed on ten arms).
+5. **Offense and defense diverge** (#481 confirmed on ten arms). **Superseded (#520):** these are role-only readings. As component swaps, the defensive finding holds only with DARKO as the reference, and offense shows larger disagreement in points; see [supplement §5–6](m11-final-supplement-v1.md#5-defense-role-only-views-vs-component-swaps).
    - DARKO's offense-only signal is at or near the best. No arm has a significantly lower offense-only `var_mse` in either cohort; `current_pulse` is lower only on the Silver point estimate (−0.3).
    - On defense-only `var_mse`, `xpm` (−4.4 Gold, −3.9 Silver), `arc`, `epm_v2` and `current_pulse` all beat DARKO in both cohorts, with intervals below 0.
    - On level-free two-way blend weights (post hoc; see Errata), only `epm_v2` (1.32) and `xpm` (1.20–1.24) exceed 1 on defense in both cohorts. Against those two, the least-squares blend would give DARKO's defensive component negative weight (Inferred).
@@ -657,7 +659,7 @@ An arm is **unique** if it is orthogonal and its Gold `all − all−X` interval
 - **Do not promote: filter-time full block covariance and the four-model GBDT prior stack (PULSE).** Neither was a gain in PULSE's ablations, and `current_pulse` adds no orthogonal signal. This matches the #349 PULSE note: the leaner ridge+LightGBM prior is preferred.
 
 **Not mechanisms, but findings for M12 (Inferred):**
-- **Defense is where models disagree most** and where DARKO's component is weakest. An M12 defensive component should be tested against the `xpm`, `epm_v2` and `arc` defensive signals.
+- **Superseded (#520): see [supplement §6](m11-final-supplement-v1.md#6-updated-m12-interpretation).** **Defense is where models disagree most** and where DARKO's component is weakest. An M12 defensive component should be tested against the `xpm`, `epm_v2` and `arc` defensive signals.
 - **A paradigm-diverse ensemble** of daily box-prior models and RAPM- or box-composite models beats every single model in the regular season. M12's baseline to beat should be that leak-free ensemble, not DARKO or EPM alone.
 - **Under-confidence.** Every player model's projected-game probabilities are under-confident: the recalibration slope is above 1, so probabilities should move away from 0.5. M12 game heads need a calibration step.
 

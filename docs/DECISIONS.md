@@ -1357,9 +1357,12 @@ V2 remains the event source of record.
   - **Versioned supplement.** Corrections ship as a versioned supplement from a new runner, `bil.evaluation.m11_final_supplement`. The runner binds the frozen outputs by hash and reproduces their scores (100 checks, max gap 3.6e-12). It refits nothing.
   - **Possession diversity.** It is reported as rating-signal correlation and disagreement. Residual correlation (actual minus predicted) is published but cannot measure diversity at possession level (≥ 0.998).
   - **Stability.** Stability comparisons use a common player panel. Per-arm pools are kept as a coverage diagnostic.
-  - **Defense.** Defensive claims for M12 rest on component swaps into a reference, not on role-only views.
+  - **Defense.** Defensive claims for M12 rest on component swaps into more than one reference, not on role-only views.
 - **Result.** No registered verdict changes. ARC's v2 ablation, −0.95 [−2.44, +0.58], keeps *test in M12*.
   - **Common-panel stability.** `current_pulse`, `arc` and `darko_dpm` are the most stable. LEBRON drops to second-last, and EPM v2 overtakes it.
   - **Playoff game ensemble gain.** Inconclusive in both cohorts.
-  - **Defensive component swaps.** `xpm` and `arc` defense improve DARKO's in both cohorts on `var_mse`. `epm_v2` and `current_pulse` improve it in one cohort each.
+  - **Defensive component swaps into DARKO.** `xpm` and `arc` defense improve DARKO's in both cohorts on `var_mse`, and `epm_v2`, `current_pulse` and `openrapm` do so in one cohort each.
+  - **Into EPM v2.** Only `xpm` in Gold is significant, and DARKO's defense is significantly worse.
+  - **Playoffs.** No `xpm` or `arc` defense swap is significant.
+  - **Robust reading.** DARKO's defensive component is the weak one; no single alternative wins against both references.
 - **Links:** [#520](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/520), [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), [#48](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), ADR-0072
