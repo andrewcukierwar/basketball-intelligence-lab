@@ -1,3 +1,4 @@
+import json
 from datetime import date
 from pathlib import Path
 
@@ -61,6 +62,27 @@ def test_pipm_harness_drift_allows_only_the_adr_0058_files() -> None:
         m11_v1.pipm_harness_drift(frozen, {**frozen, "arms": ["refit"]})
     with pytest.raises(ValueError, match="keys changed"):
         m11_v1.pipm_harness_drift(frozen, {**frozen, "extra": 1})
+
+
+def test_freeze_pointers_match_the_live_owner_bindings() -> None:
+    """Live-HEAD consistency (#505): FREEZES must name the freeze files the owners bind
+    (epm v2_outer v3, bpm validation v3), while the committed m11-v1 manifest stays the
+    historical record whose recorded freeze-file hashes still match those files."""
+    from bil.models.bpm import validation as bpm_validation
+    from bil.models.epm import v2_outer
+
+    # Paths derive from the test file: in CI the installed wheel's RESEARCH/FREEZE
+    # constants point into site-packages, outside the checkout.
+    research = Path(__file__).resolve().parents[1] / "docs" / "research"
+    assert m11_v1.FREEZES["epm_v2"] == v2_outer.FREEZE.name
+    assert m11_v1.FREEZES["bpm_bpm2"] == bpm_validation.FREEZE.name
+    for arm in ("epm_v2", "bpm_bpm2", "lebron", "openrapm", "pipm_classic"):
+        assert (research / m11_v1.FREEZES[arm]).is_file(), arm
+    manifest = json.loads((research / "m11-v1-freeze.json").read_text())
+    for arm, entry in manifest["models"].items():
+        if entry.get("freeze", "").endswith(".json"):
+            assert "freeze_sha256" in entry, arm
+            assert m11_v1.sha256_file(research / entry["freeze"]) == entry["freeze_sha256"], arm
 
 
 def test_cold_priors_reach_game_totals_and_restore_the_harness(monkeypatch) -> None:

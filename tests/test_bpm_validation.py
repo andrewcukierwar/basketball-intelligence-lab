@@ -264,12 +264,64 @@ V2_FREEZE_COMMIT = "eef948c9dc1c73de5de9c8461ac64f0f469e4b20"  # #414
     not _has_commit(V2_FREEZE_COMMIT), reason="needs a git checkout with the v2 freeze commit"
 )
 def test_v2_freeze_record_matches_the_code_at_its_freeze_commit() -> None:
-    frozen = json.loads(v.FREEZE.read_text())
-    assert frozen["version"] == v.VERSION == "bpm-freeze-v2"
+    """v2 is historical since the #505 mechanical rebind to v3 (ADR-0071): it must still
+    match the code at its own freeze commit, read by explicit path, not via the live
+    ``v.FREEZE`` pointer (which now binds v3)."""
+    frozen = json.loads((v.RESEARCH / "bpm-freeze-v2.json").read_text())
+    assert frozen["version"] == "bpm-freeze-v2"
+    assert v.VERSION == "bpm-freeze-v3"
     assert frozen["rating_contract"] == "bpm-rating-issue-414-v4"
     for path, digest in frozen["code_sha256"].items():
         blob = subprocess.check_output(["git", "show", f"{V2_FREEZE_COMMIT}:{path}"], cwd=v.ROOT)
         assert hashlib.sha256(blob).hexdigest() == digest, path
+    # Live code has moved on (pilot_sources pins, #491), which is why v3 rebinds it.
+    assert frozen["code_sha256"] != v.code_hashes()
+
+
+def test_live_v3_freeze_record_matches_head_code_and_repo_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Live-HEAD regression (#505): the binding freeze must match the checked-out tree,
+    with no git-history or private-build dependency (unlike the historical pins above).
+
+    Paths derive from the test file, not the installed package: in CI the wheel installs
+    ``bil`` into site-packages, where ``v.ROOT``/``v.RESEARCH`` point outside the checkout
+    (the EPM live test uses the same convention).
+    """
+    root = Path(__file__).resolve().parents[1]
+    research = root / "docs" / "research"
+    monkeypatch.setattr(v, "ROOT", root)
+    frozen = json.loads((research / v.FREEZE.name).read_text())
+    assert frozen["version"] == v.VERSION == "bpm-freeze-v3"
+    assert frozen["code_sha256"] == v.code_hashes()
+    assert frozen["code_closure_roots"] == list(v.ROOTS)
+    repo_inputs = {
+        "bpm_methodology": "bpm-methodology.md",
+        "bpm_rating_summary": "bpm-rating-v4.json",
+        "pipm_freeze": "pipm-freeze-v1.json",
+        "m11_context_freeze": "m11-context-freeze.json",
+        "m11_protocol": "m11-benchmark-protocol.md",
+        "lebron_freeze": "lebron-freeze-v2.json",
+        "expected_impact_outer_addendum": "expected-impact-outer-addendum.md",
+    }
+    for key, name in repo_inputs.items():
+        assert frozen["inputs_sha256"][key] == v.sha256_file(research / name), key
+    # The rebind is mechanical: only the two expected code hashes and the provenance
+    # fields differ from v2; model, configuration and results fields are identical.
+    v2 = json.loads((research / "bpm-freeze-v2.json").read_text())
+    assert set(frozen) - set(v2) == {"mechanical_rebind"}
+    changed = {k for k in v2 if frozen[k] != v2[k]}
+    assert changed == {"version", "supersedes", "spec_amendment", "code_sha256"}
+    code_changed = {
+        p for p in v2["code_sha256"] if frozen["code_sha256"][p] != v2["code_sha256"][p]
+    }
+    assert code_changed == {
+        "src/bil/data/pilot_sources.py",
+        "src/bil/models/bpm/validation.py",
+    }
+    assert frozen["predictor"] == v2["predictor"]
+    assert frozen["predictor"]["cold_prior"] == list(v.COLD)
+    assert "pilot_sources" in frozen["mechanical_rebind"]
 
 
 def test_closure_follows_imports_transitively(
@@ -335,7 +387,7 @@ def test_check_freeze_recomputes_the_real_record(
     (cache / "replay.duckdb").write_text("db")
     monkeypatch.setattr(v, "ROOT", root)
     monkeypatch.setattr(v, "RESEARCH", research)
-    monkeypatch.setattr(v, "FREEZE", research / "bpm-freeze-v2.json")
+    monkeypatch.setattr(v, "FREEZE", research / "bpm-freeze-v3.json")
     monkeypatch.setattr(v, "ROOTS", ("bil.fake",))
     args = (builds["bpm"], builds["pipm"], cache)
     v.FREEZE.write_text(json.dumps(v.record(*args)))

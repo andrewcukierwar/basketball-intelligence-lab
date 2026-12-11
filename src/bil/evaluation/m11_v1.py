@@ -71,11 +71,11 @@ PATHS = {
 FREEZES = {
     "ei_daily": "darko/m9_dpm_validation_v2.json (M9.6 archive)",
     "darko_dpm": "darko/m9_dpm_validation_v2.json (M9.6 archive)",
-    "epm_v2": "epm-freeze-v2.json",
+    "epm_v2": "epm-freeze-v3.json",
     "lebron": "lebron-freeze-v2.json",
     "openrapm": "openrapm-freeze-v3.json",
     "pipm_classic": "pipm-freeze-v1.json",
-    "bpm_bpm2": "bpm-freeze-v2.json",
+    "bpm_bpm2": "bpm-freeze-v3.json",
 }
 # ADR-0058: the #403 harness amendment changed these PIPM-hashed files, so pipm-freeze-v1 is
 # historical for the harness. Its rating code and inputs are otherwise checked unchanged.
@@ -89,7 +89,7 @@ PIPM_HARNESS_DRIFT = frozenset(
 EXCLUDED = {
     "pipm_refit": "second #332 primary arm; pipm_classic is PIPM's documented reference arm",
     "epm_v1_replay": "#438 parity arm; ei_daily stays as the EPM v1 continuity arm",
-    "lebron-2026": "not in the M11 rating cache (bpm-freeze-v2 comparators)",
+    "lebron-2026": "not in the M11 rating cache (bpm-freeze-v3 comparators)",
     "pipm and bpm ablation arms": "ablations of their own validations, not reference arms",
     "lebron_native": "same-day LEBRON v2 release parity export, scored inside m11_run only",
 }
@@ -177,9 +177,7 @@ def record(data: Path) -> dict[str, Any]:
     checked_file(baseline, openrapm_release["baseline_export"])
     cold = {
         "pipm_classic": [float(x) for x in pipm_frozen["predictor"]["cold_prior"]],
-        "bpm_bpm2": [
-            float(x) for x in read_json(RESEARCH / "bpm-freeze-v2.json")["predictor"]["cold_prior"]
-        ],
+        "bpm_bpm2": [float(x) for x in read_json(bpm_validation.FREEZE)["predictor"]["cold_prior"]],
     }
     models: dict[str, Any] = {
         "ei_daily": {
