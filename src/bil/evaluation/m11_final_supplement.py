@@ -118,6 +118,16 @@ def verify_analysis(
         raise ValueError("analysis.json reproduction record differs from the published report")
 
 
+def verify_record(frozen: Mapping[str, Any], current: Mapping[str, Any]) -> None:
+    """Require the recomputed historical binding to equal the committed #349 manifest."""
+    current = json.loads(json.dumps(current))
+    changed = [key for key in current if frozen.get(key) != current[key]]
+    models = current.get("models", {})
+    drifted = sorted(name for name in models if frozen.get("models", {}).get(name) != models[name])
+    if changed:
+        raise ValueError(f"Bindings differ from the M11 final freeze: {changed} {drifted}")
+
+
 def bind(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
     """Check that the frozen study, its private outputs and every model binding are unchanged."""
     if _git("status", "--porcelain", "--", "src"):
@@ -131,10 +141,7 @@ def bind(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
     analysis = read_json(analysis_path)
     verify_analysis(analysis, report, benchmark_sha, freeze_sha)
     frozen: dict[str, Any] = json.loads(m11_final.FREEZE.read_text())
-    current = json.loads(json.dumps(m11_final.record(data)))
-    changed = [key for key in current if frozen.get(key) != current[key]]
-    if changed:
-        raise ValueError(f"Bindings differ from the M11 final freeze: {changed}")
+    verify_record(frozen, m11_final.record(data, historical=True))
     return {
         "frozen": frozen,
         "analysis": analysis,
