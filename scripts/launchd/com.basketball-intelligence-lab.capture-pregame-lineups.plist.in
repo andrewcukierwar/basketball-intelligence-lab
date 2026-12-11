@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- ADR-0051 (#489): poll ESPN every 10 minutes for announced starters (and, when
+     --market-store is set, pre-tip closing odds into the eval-only store) for games
+     tipping within 90 minutes. The job itself refuses post-tip fetches; interval
+     polling is required because launchd cannot schedule tip-relative times.
+     Template: scripts/install_local_capture_launchd.sh fills the @TOKENS@.
+     Not loaded by default. -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONDONTWRITEBYTECODE</key>
+		<string>1</string>
+		<key>PYTHONPATH</key>
+		<string>@RUNTIME@/src</string>
+	</dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.capture-pregame-lineups</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@PYTHON@</string>
+		<string>-B</string>
+		<string>-m</string>
+		<string>bil.data.local_capture</string>
+		<string>@STORE@</string>
+		<string>pregame-lineups</string>
+		<string>--window-minutes</string>
+		<string>90</string>
+		<string>--market-store</string>
+		<string>@STORE@/market-eval</string>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StartInterval</key>
+	<integer>600</integer>
+	<key>StandardErrorPath</key>
+	<string>@HOME_RUNTIME@/pregame-lineups.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@HOME_RUNTIME@/pregame-lineups.stdout.log</string>
+	<key>WorkingDirectory</key>
+	<string>@RUNTIME@</string>
+</dict>
+</plist>
