@@ -49,9 +49,9 @@ from bil.models.pipm import validation as pipm_validation
 from bil.models.rapm.baseline import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, _peak_memory_mib
 from bil.models.rapm.multiseason import paired_delta, verdict
 
-VERSION = "bpm-freeze-v2"
+VERSION = "bpm-freeze-v3"
 ROOT = RESEARCH.parents[1]
-FREEZE = RESEARCH / "bpm-freeze-v2.json"
+FREEZE = RESEARCH / "bpm-freeze-v3.json"
 PRIMARY = ("bpm2",)
 ARMS = tuple(arm.name for arm in spec.ARMS)
 EARLY_DAYS = 14
@@ -186,7 +186,9 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
     return {
         "version": VERSION,
         "issue": 414,
-        "supersedes": "bpm-freeze-v1 (#338, merged at ac28c26), historical since bpm-rating-v4",
+        "supersedes": "bpm-freeze-v2 (#414, bpm-rating-v4), historical since the #505 "
+        "mechanical rebind; bpm-freeze-v1 (#338, merged at ac28c26), historical since "
+        "bpm-rating-v4",
         "rescore_disclosure": "v1 scored 2023-26 outcomes for every arm under bpm-rating-v3. "
         "The v4 changes (two-sided L-bar, post-season cutoff, #414) were bug fixes from "
         "structural review of the formula and the cutoffs, not from outcomes. After v1, the "
@@ -194,12 +196,23 @@ def record(build: Path, pipm_build: Path, cache: Path) -> dict[str, Any]:
         "neither changed a rating constant, arm or B. Every outcome scored under v2 has been "
         "seen under v1, so v2 results are confirmatory only for the fixes' direction, not "
         "fresh evidence",
+        "mechanical_rebind": "v3 (2026-12-10, #505/#491): mechanical rebind of bpm-freeze-v2 "
+        "after the pilot_sources 1996-2000 pin additions (the same change rebound as "
+        "epm-freeze-v3 under ADR-0070; ADR-0071). Only src/bil/data/pilot_sources.py and "
+        "this module's pointer/text changed among hashed modules; no BPM rating code, "
+        "configuration, inputs, arms or results changed, so no rescore is required and "
+        "every v2 result stands. bpm-freeze-v2 remains the historical record verified at "
+        "eef948c. BPM's freeze digest is the freeze file's SHA-256, so any future "
+        "score/export run binds the v3 digest and must re-export under v3; the exported "
+        "ratings are unchanged",
         "specification": "docs/research/bpm-methodology.md §7 (carry amended in §3.8 on "
         "2026-12-06)",
         "spec_amendment": "§3.8 carry targets apply S8's small-sample rule to the prior season. "
-        "Amended before this freeze, after #337's v1 build output (rating values and sanity "
-        "summaries) had been seen. No outcome (possession, margin, win) was scored then or "
-        "before this freeze, in any season",
+        "Amended before the v1 freeze, after #337's v1 build output (rating values and sanity "
+        "summaries) had been seen. No outcome (possession, margin, win) had been scored before "
+        "the v1 freeze, in any season; v1 later scored 2023-26 outcomes under bpm-rating-v3 "
+        "(see rescore_disclosure), which the v2/v3 wording in bpm-freeze-v2 repeated "
+        "incorrectly and v3 corrects",
         "rating_contract": rating.CONTRACT,
         "rating_build_git_commit": manifest["git_commit"],
         "rating_build_commit_note": "da8242d exists only on the claude/issue-414-bpm-rating-v4 "

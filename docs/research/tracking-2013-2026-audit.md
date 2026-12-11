@@ -1,5 +1,7 @@
 # Lagged tracking and Draft Combine backfill (#487)
 
+Historical results from the original run. See the [December audit and corrected results](m12-data-remediation.md) for the current evidence and artifact paths.
+
 The verified GitHub backfill covers 13 seasons of 10 SportsDataverse
 tracking families and four supplemental player tables through 2025–26,
 plus 11 seasons of regular and playoff hustle. The snapshot includes

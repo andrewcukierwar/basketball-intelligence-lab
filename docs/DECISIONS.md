@@ -1307,3 +1307,42 @@ V2 remains the event source of record.
 - **Decision.** `epm-freeze-v3.json` supersedes `epm-freeze-v2.json` as the binding freeze record for `bil.models.epm.v2_outer`. The only hashed module that changed is `bil/data/pilot_sources.py` (1996–2000 pinned sources and the `has_pbpstats` evidence gate added for #491); all other 24 hashed modules, the configuration, inputs, and every EPM v2 result are unchanged, so no rescoring is required. `epm-freeze-v2` remains the historical record, verifiable at its commit `5cf5e50`. The M11 v1 freeze's historical reference to the v2 file is left as recorded.
 - **Unchanged:** ADR-0062's EPM v2 decision and configuration; ADR-0058; all frozen results.
 - **Links:** [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0062, ADR-0068
+
+## ADR-0071 — BPM freeze v3: mechanical rebind after pilot_sources pin additions (#505)
+
+- **Date:** 2026-12-10.
+- **Status:** Accepted (mechanical rebind under the #505 autonomous instruction; no model change).
+- **Evidence class:** Original (governance).
+- **Decision.** `bpm-freeze-v3.json` supersedes `bpm-freeze-v2.json` as the binding freeze record for `bil.models.bpm.validation`, following the ADR-0070 pattern for the identical root cause: PR #503 (#491) changed only `src/bil/data/pilot_sources.py` (1996–2000 pinned sources and the `has_pbpstats` evidence gate) among BPM's 53-module hashed closure, so `bpm-freeze-v2` had exactly one code-hash mismatch at HEAD and BPM `check_freeze()` refused to score. In v3 that entry (and `validation.py`'s own hash, unavoidable because the validator is in its own closure) are the only `code_sha256` changes; the rating contract, build manifest digest, arms, predictor (cold prior `[-1.7, -0.3]`), cohorts, inputs and every BPM result field are identical to v2, which a live-HEAD regression test now asserts mechanically. No BPM rating code, configuration or result changed, so no rescore is required and every v2 result stands; `bpm-freeze-v2` remains the historical record, verifiable at its commit `eef948c`. Two provenance fixes ride along, as the binding record must be emitted by `record()`: the new `mechanical_rebind` disclosure, and the `spec_amendment` erratum flagged in `bpm-validation.md` (the v1-era "no outcome scored" wording, reworded at this freeze as that note promised). BPM's freeze digest is the freeze file's SHA-256, so a future score/export run binds the v3 digest and must re-export under v3 (the exported ratings are unchanged); EPM did not have this consequence because its exports key on the unchanged internal `configuration_sha256`.
+- **M11 v1 pointers.** `bil.evaluation.m11_v1.FREEZES` now names `epm-freeze-v3.json` for `epm_v2` and `bpm-freeze-v3.json` for `bpm_bpm2`, matching `v2_outer.FREEZE` and `bpm_validation.FREEZE`, and the BPM cold prior is read from the bound freeze. The committed `m11-v1-freeze.json` manifest is left as the historical record of the run it binds (its recorded freeze-file hashes still match the v2 files on disk); regenerating that manifest and rerunning the M11 benchmark remain separate scoring work on private data.
+- **Active-freeze audit at HEAD (2026-12-10).** Binding freezes with zero code-hash mismatches: `bpm-freeze-v3` (new), `epm-freeze-v3`, `lebron-freeze-v2`, `openrapm-freeze-v3`, `pulse-freeze-v1` (merged in PR #504; its historical comparator record references `bpm-freeze-v2.json`). Documented allowed/historical drift, unchanged by this rebind: `pipm-freeze-v1` (ADR-0058 harness drift only, allow-listed in `m11_v1.PIPM_HARNESS_DRIFT`), `xpm-freeze-v2` (already historical at HEAD per ADR-0063/#465; drift on `pilot_sources.py`, `pilot_v3_events.py` and XPM's own modules — documented here rather than rescored), `arc-loki-freeze-v2` (replay-only at its commit), and the superseded v1/v2 records (`bpm-freeze-v1/v2`, `epm-freeze-v2`, `lebron-freeze`, `openrapm-freeze{,-v2}`, `xpm-freeze-v1`, `arc-loki-freeze-v1{,-rescore}`), each verifiable at its freeze commit.
+- **Unchanged:** ADR-0055's BPM v2 decision and configuration; ADR-0062; ADR-0070; all frozen results, configs and evaluation artifacts.
+- **Links:** [#505](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/505), [#491](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/491), ADR-0055, ADR-0070
+
+## ADR-0072 — M11 final study: ten reference arms, a pre-2023 meta-ensemble and mechanism promotion rules (#349)
+
+- **Date:** 2026-12-11.
+- **Status:** Accepted (autonomous run of #349).
+  - The plan ([m11-final-plan.md](research/m11-final-plan.md), `6eb2781`) and the freeze ([m11-final-freeze.json](research/m11-final-freeze.json), r1 `d11d4f2`, r2 `132aed6`) were committed and pushed before any new statistic was computed.
+  - The r2 re-freeze fixed a crash in the analysis's first step. No r1 analysis output existed. A Silver-only completion smoke run of the fixed code ran before r2, and its output was deleted unread (study Errata 10). The shared outputs were byte-identical across r1 and r2.
+- **Evidence class:** Original (benchmark design and promotion rules). The results are Experimental ([m11-final-comparative-study.md](research/m11-final-comparative-study.md)).
+- **Decision.**
+  - **Arms.** M11 v1's seven arms (ADR-0065) plus one reference arm per R2 frontier family: `xpm` (v2), `current_pulse` and `arc` (v2). `loki`, `season_pulse_ahead` and every ablation arm are excluded.
+  - **Game replacement.** Each arm keeps the replacement value from its own frozen shared run. Every arm reproduces its own record exactly (360 checks, gap 0.0).
+  - **Historical freezes.** `xpm-freeze-v2` and `arc-loki-freeze-v2` are historical at HEAD. They are bound by export hash, with their documented drift sets enforced. BPM binds the v2 exports under its mechanical rebind `bpm-freeze-v3` (ADR-0071).
+  - **Orthogonality test.** A leak-free OLS meta-ensemble is fit only on the 2021–23 shared-head fit set and the development games. It tests each arm's increment over DARKO+EPM v2 and its unique contribution within the full ten-arm ensemble.
+  - **Promotion rule.** A mechanism is promoted to M12 only if both conditions hold:
+    - (a) its carrying arm adds orthogonal signal. On possessions, that means both the MSE and `var_mse` Gold intervals lie below 0 and both Silver point estimates are below 0. On projected games, the Gold margin-MSE interval lies below 0 and the Silver point estimate is below 0.
+    - (b) its own frozen Gold ablation was a gain.
+
+    If exactly one holds, the mechanism must be tested in M12. Otherwise it is not promoted.
+- **Result** (Experimental, inspected cohorts).
+  - **Promote:** xPM luck-adjusted targets and future-margin stack tuning.
+  - **Test in M12:** stint-level Kalman filtering (`current_pulse` adds nothing beyond DARKO+EPM v2), the 2PA luck weight, Box Adj, and possession-scarcity action EV.
+  - **Do not promote:** filter-time full block covariance and the four-model GBDT prior stack.
+  - **Errata.** The plan's ARC ablation input was the v1 number (v2: −0.95 [−2.44, +0.58]). The verdict is unchanged. Other post-scoring errata are listed in the study.
+- **Consequences for M12 (#48).**
+  - M12 candidates must be tested on a fresh, preregistered cohort.
+  - M12's baseline to beat is the leak-free multi-paradigm ensemble, not a single model.
+  - Defense is the component where the models disagree most.
+- **Links:** [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), [#48](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), ADR-0058, ADR-0063, ADR-0065, ADR-0071

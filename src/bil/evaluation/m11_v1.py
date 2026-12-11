@@ -71,11 +71,11 @@ PATHS = {
 FREEZES = {
     "ei_daily": "darko/m9_dpm_validation_v2.json (M9.6 archive)",
     "darko_dpm": "darko/m9_dpm_validation_v2.json (M9.6 archive)",
-    "epm_v2": "epm-freeze-v2.json",
+    "epm_v2": "epm-freeze-v3.json",
     "lebron": "lebron-freeze-v2.json",
     "openrapm": "openrapm-freeze-v3.json",
     "pipm_classic": "pipm-freeze-v1.json",
-    "bpm_bpm2": "bpm-freeze-v2.json",
+    "bpm_bpm2": "bpm-freeze-v3.json",
 }
 # ADR-0058: the #403 harness amendment changed these PIPM-hashed files, so pipm-freeze-v1 is
 # historical for the harness. Its rating code and inputs are otherwise checked unchanged.
@@ -89,7 +89,7 @@ PIPM_HARNESS_DRIFT = frozenset(
 EXCLUDED = {
     "pipm_refit": "second #332 primary arm; pipm_classic is PIPM's documented reference arm",
     "epm_v1_replay": "#438 parity arm; ei_daily stays as the EPM v1 continuity arm",
-    "lebron-2026": "not in the M11 rating cache (bpm-freeze-v2 comparators)",
+    "lebron-2026": "not in the M11 rating cache (bpm-freeze-v3 comparators)",
     "pipm and bpm ablation arms": "ablations of their own validations, not reference arms",
     "lebron_native": "same-day LEBRON v2 release parity export, scored inside m11_run only",
 }
@@ -177,9 +177,7 @@ def record(data: Path) -> dict[str, Any]:
     checked_file(baseline, openrapm_release["baseline_export"])
     cold = {
         "pipm_classic": [float(x) for x in pipm_frozen["predictor"]["cold_prior"]],
-        "bpm_bpm2": [
-            float(x) for x in read_json(RESEARCH / "bpm-freeze-v2.json")["predictor"]["cold_prior"]
-        ],
+        "bpm_bpm2": [float(x) for x in read_json(bpm_validation.FREEZE)["predictor"]["cold_prior"]],
     }
     models: dict[str, Any] = {
         "ei_daily": {
@@ -565,34 +563,36 @@ def _pick(mapping: Mapping[str, Any], names: Sequence[str] = ALL) -> dict[str, A
     return {n: mapping[n] for n in names if n in mapping}
 
 
-def _unordered(paired: Mapping[str, Any]) -> dict[str, Any]:
-    keys = {f"{a}_minus_{b}" for a, b in pairs(ALL)}
+def _unordered(paired: Mapping[str, Any], names: Sequence[str] = ALL) -> dict[str, Any]:
+    keys = {f"{a}_minus_{b}" for a, b in pairs(names)}
     return {k: v for k, v in paired.items() if k in keys}
 
 
-def _possessions(block: Mapping[str, Any], segments: bool) -> dict[str, Any]:
+def _possessions(
+    block: Mapping[str, Any], segments: bool, names: Sequence[str] = ALL
+) -> dict[str, Any]:
     out = {
         "possessions": block["possessions"],
         "games": block["games"],
-        "mse": _pick(block["mse"]),
-        "decomposition": _pick(block["decomposition"]),
-        "paired": _unordered(block["paired"]),
+        "mse": _pick(block["mse"], names),
+        "decomposition": _pick(block["decomposition"], names),
+        "paired": _unordered(block["paired"], names),
     }
     if segments:
         out["segments"] = {
             key: {
                 "possessions": seg["possessions"],
                 "games": seg["games"],
-                "mse": _pick(seg["mse"]),
-                "decomposition": _pick(seg["decomposition"]),
-                "paired": _unordered(seg["paired"]),
+                "mse": _pick(seg["mse"], names),
+                "decomposition": _pick(seg["decomposition"], names),
+                "paired": _unordered(seg["paired"], names),
             }
             for key, seg in block["segments"].items()
         }
     return out
 
 
-def _games(block: Mapping[str, Any]) -> dict[str, Any]:
+def _games(block: Mapping[str, Any], names: Sequence[str] = ALL) -> dict[str, Any]:
     return {
         slot: {
             "games": scores["games"],
@@ -602,9 +602,9 @@ def _games(block: Mapping[str, Any]) -> dict[str, Any]:
                     "calibration_slope": m["calibration"]["slope"],
                     "calibration_intercept": m["calibration"]["intercept"],
                 }
-                for n, m in _pick(scores["arms"]).items()
+                for n, m in _pick(scores["arms"], names).items()
             },
-            "paired": _unordered(scores["paired"]),
+            "paired": _unordered(scores["paired"], names),
         }
         for slot, scores in block.items()
     }
@@ -614,17 +614,19 @@ def leaderboard(scores: Mapping[str, float]) -> list[str]:
     return sorted(scores, key=lambda n: (scores[n], n))
 
 
-def summarize(benchmark: Mapping[str, Any]) -> dict[str, Any]:
+def summarize(benchmark: Mapping[str, Any], names: Sequence[str] = ALL) -> dict[str, Any]:
     cohorts: dict[str, Any] = {}
     for label, block in benchmark["cohorts"].items():
         playoff = label.endswith("_playoffs")
         entry: dict[str, Any] = {
             "exposure": block["exposure"],
             "possessions": {
-                view: _possessions(scores, segments=not playoff and view != "context_free")
+                view: _possessions(
+                    scores, segments=not playoff and view != "context_free", names=names
+                )
                 for view, scores in block["possessions"].items()
             },
-            "games": _games(block["games"]),
+            "games": _games(block["games"], names),
         }
         entry["leaderboards"] = {
             "context_matched_mse": leaderboard(entry["possessions"]["context_matched"]["mse"]),
@@ -646,18 +648,18 @@ def summarize(benchmark: Mapping[str, Any]) -> dict[str, Any]:
             entry["rating_checkpoints"] = block["rating_checkpoints"]
         else:
             entry["native"] = {
-                "mse": _pick(block["native"]["mse"]),
+                "mse": _pick(block["native"]["mse"], names),
                 "paired": block["native"]["paired"],
             }
-            entry["native_minus_shared_mse"] = _pick(block["native_minus_shared_mse"])
+            entry["native_minus_shared_mse"] = _pick(block["native_minus_shared_mse"], names)
             entry["native_context_only_minus_shared"] = _pick(
-                block["native_context_only_minus_shared"]
+                block["native_context_only_minus_shared"], names
             )
-            entry["coverage"] = _pick(block["coverage"])
+            entry["coverage"] = _pick(block["coverage"], names)
             entry["role_only_context_matched"] = {
                 role: {
-                    "mse": _pick(s["mse"]),
-                    "decomposition": _pick(s["decomposition"]),
+                    "mse": _pick(s["mse"], names),
+                    "decomposition": _pick(s["decomposition"], names),
                     "paired": s["paired"],
                 }
                 for role, s in block["role_only_context_matched"].items()

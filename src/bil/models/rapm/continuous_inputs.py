@@ -70,6 +70,10 @@ ADDITIONS = (
 )
 # 2002–03 enters only the longer final-RAPM history, never a target or SPM season.
 HISTORY_ONLY = (2002,)
+# ADR-0022 hard checks per pilot build: 18 base + 6 quarantine-free + manifest digests +
+# consecutive-offenses (pilot_check.check_build). Pinned so an empty/partial
+# hard_check_results dict can never pass vacuously (#499).
+EXPECTED_HARD_CHECKS = 26
 COHORTS = {
     "regular_season_continuous": (2002, 2003, 2011, 2013),
     "regular_18_continuous": (2003, 2011, 2013),
@@ -133,9 +137,19 @@ def _verify_derived_artifacts(rows: Path, manifest: dict[str, Any], label: str) 
 
 
 def _assert_regular_only(rows: Path, label: str) -> None:
-    """Refuse unless the derived model/disposition artifacts hold regular rows only."""
+    """Refuse unless the derived model/disposition/game-ledger artifacts are regular-only.
+
+    game_reconciliation is scanned pre-load (#499): previously a playoff row there was
+    refused only post-load via loaded coverage keys. (score_reconciliation has no
+    season_type column; its regular-only property rests on the digest chain verified
+    in _verify_derived_artifacts plus the derivation join, not a scan here.)
+    """
     with duckdb.connect() as con:
-        for name in ("model_row.parquet", "possession_disposition.parquet"):
+        for name in (
+            "model_row.parquet",
+            "possession_disposition.parquet",
+            "game_reconciliation.parquet",
+        ):
             found = {
                 str(row[0])
                 for row in con.execute(
@@ -164,14 +178,38 @@ def _check_record(record: dict[str, Any]) -> None:
     diagnostics = record.get("regular_diagnostics") or {}
     if float(diagnostics.get("unresolved_share", 1.0)) > 0.001:
         raise ValueError(f"{label} regular-season unresolved share exceeds 0.001")
+    # Derived-vs-pilot unresolved equality (#499): the derived disposition counts must
+    # match the pilot counts exactly (they do on every registered season); a mismatch
+    # means the derived set is not the pilot's regular possessions.
+    try:
+        pilot_unresolved = int(diagnostics["unresolved_possessions"])
+        pilot_possessions = int(diagnostics["possessions"])
+        derived_unresolved = int(diagnostics["derived_unresolved_possessions"])
+        derived_possessions = int(diagnostics["derived_possessions"])
+    except (KeyError, TypeError, ValueError) as error:
+        raise ValueError(
+            f"{label} regular diagnostics lack pilot/derived unresolved counts"
+        ) from error
+    if (derived_unresolved, derived_possessions) != (pilot_unresolved, pilot_possessions):
+        raise ValueError(
+            f"{label} derived unresolved counts ({derived_unresolved}/{derived_possessions}) "
+            f"differ from pilot counts ({pilot_unresolved}/{pilot_possessions})"
+        )
     results = record.get("hard_check_results")
     if (
         not isinstance(results, dict)
+        or len(results) != EXPECTED_HARD_CHECKS
+        or int(record.get("hard_checks", -1)) != EXPECTED_HARD_CHECKS
         or any(int(value) != 0 for value in results.values())
-        or int(record.get("hard_checks", -1)) != len(results)
     ):
-        raise ValueError(f"{label} hard checks are not all zero: {results}")
-    if bool(record.get("history_only")) != (int(record["year"]) in HISTORY_ONLY):
+        raise ValueError(
+            f"{label} hard checks are not {EXPECTED_HARD_CHECKS} recorded zeros: {results}"
+        )
+    year = record.get("year")
+    if not isinstance(year, int) or isinstance(year, bool):
+        raise ValueError(f"{label} registration year is missing or malformed")
+    history_only = record.get("history_only")
+    if type(history_only) is not bool or history_only != (year in HISTORY_ONLY):
         raise ValueError(f"{label} history_only flag differs from HISTORY_ONLY")
 
 

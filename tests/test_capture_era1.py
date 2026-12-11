@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -27,6 +29,8 @@ def test_build_url_shape() -> None:
     url = cap.build_url(1946, "Regular Season", "P")
     assert url.startswith("https://stats.nba.com/stats/leaguegamelog?")
     assert "Season=1946-47" in url and "PlayerOrTeam=P" in url and "LeagueID=00" in url
+    assert "Counter=0" in url  # nba_api default; the pilot compares against 1000 (#506)
+    assert "Counter=1000" in cap.build_url(1946, "Regular Season", "P", counter=1000)
 
 
 def test_parse_payload_requires_leaguegamelog_result_set() -> None:
@@ -67,3 +71,36 @@ def test_plus_minus_placeholder_nullification() -> None:
     assert all(r["PLUS_MINUS"] is None for r in cap.nullify_placeholder_plus_minus(rows))
     mixed = [{"PLUS_MINUS": 0}, {"PLUS_MINUS": 5}]
     assert cap.nullify_placeholder_plus_minus(mixed)[1]["PLUS_MINUS"] == 5
+
+
+def test_main_stores_verbatim_response_bytes_and_manifests_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Distinctive whitespace/key order proves no re-serialization happens (#506).
+    body = (
+        b'{  "resultSets" : [ { "rowSet" : [[1, 2], [3, 4]], "headers" : ["A", "B"],'
+        b' "name" : "LeagueGameLog" } ] }'
+    )
+    seen_urls: list[str] = []
+
+    def fake_fetch(url: str) -> bytes:
+        seen_urls.append(url)
+        return body
+
+    monkeypatch.setattr(cap, "_fetch", fake_fetch)
+    monkeypatch.setattr(cap.time, "sleep", lambda _seconds: None)
+    monkeypatch.setenv("BIL_MAINTAINER_CAPTURE", "1")
+    output = tmp_path / "capture"
+    assert (
+        cap.main([str(output), "--pilot-only", "--confirm-maintainer-run", "--counter", "0"]) == 0
+    )
+    assert len(seen_urls) == 6  # 3 pilot seasons x Regular Season x P/T grains
+    assert all("Counter=0" in url for url in seen_urls)
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["schema_version"] == 1 and len(manifest["requests"]) == 6
+    for entry in manifest["requests"]:
+        stored = (output / entry["name"]).read_bytes()
+        assert stored == body
+        assert entry["sha256"] == hashlib.sha256(body).hexdigest()
+        assert entry["bytes"] == len(body)
+        assert entry["rows"] == 2  # parse_payload count check, no dead transformation

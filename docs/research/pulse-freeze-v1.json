@@ -1,0 +1,2799 @@
+{
+ "amendments": [
+  "2026-12-10, after native scoring and before any shared (game-view) result: the shared run passed each canonical comparator's freeze digest as its config hash, which M11's loader rejects. comparator_paths now returns the parquet's own config hash. No arm, comparator, rule, metric or cohort changed; the native scoring is rerun under this record and must reproduce the first run's values",
+  "2026-12-10, after the shared results, on independent review (PR #504): the earlier record decided game pairs on m11_run's margin-RMSE intervals, which use team_outcomes.paired's seed 39, contradicting \u00a77 (margin MSE, seed 2023). The game decision is now \u00a77's own metric computed from m11_run's unchanged per-game predictions; the seed-39 RMSE verdicts are reported beside it. The report also carries the secondary shared views, restricted to the registered pairs. No arm, comparator, prediction or cohort changed; score and shared are rerun under this record",
+  "2026-12-10, mechanical rebind on merging main (as ADR-0070 for EPM): the only hashed module that changed is bil/data/pilot_sources.py (1996-2000 pins and the has_pbpstats gate, #491), plus this entry. No input, rule or result changed; score and shared are rerun under this record"
+ ],
+ "arms": {
+  "current": {
+   "current-lgbm": "current_pulse_current_lgbm",
+   "current-ridge": "current_pulse_current_ridge",
+   "current-ridge-lgbm": "current_pulse_current_ridge_lgbm",
+   "current_pulse": "current_pulse",
+   "drift-season": "current_pulse_drift_season",
+   "kalman-diag": "current_pulse_kalman_diag",
+   "kalman-off": "current_pulse_kalman_off"
+  },
+  "season": {
+   "prior-lgbm": "season_pulse_ahead_prior_lgbm",
+   "prior-nocf": "season_pulse_ahead_prior_nocf",
+   "prior-ridge": "season_pulse_ahead_prior_ridge",
+   "prior-ridge-lgbm": "season_pulse_ahead_prior_ridge_lgbm",
+   "prior-zero": "season_pulse_ahead_prior_zero",
+   "pulse": "season_pulse_ahead"
+  }
+ },
+ "bootstrap": {
+  "resamples": 2000,
+  "seed": 2023
+ },
+ "builds": {
+  "pulse-current-v1": {
+   "contract": "pulse-current-issue-360-v1",
+   "git_commit": "bae36638f2462c5a196bd2c30dc162391b11f534",
+   "manifest_sha256": "8f822b250491fd3b2da445ade481fc253f80f498e905fca1fdb88dbda9da07a4",
+   "outputs_sha256": {
+    "current_pulse.parquet": "4fce5ed8402629432407d822a227b0a54534f30a7773db1ac47cd09914d41cb6",
+    "current_pulse_current_lgbm.parquet": "a3f4a9d547df3f2212e61744682b70e31facdaf6d048b836e32ebf0b858843a8",
+    "current_pulse_current_ridge.parquet": "3c0ba6eea6e9a7f3efa400a0f74cda83d9b4ec6b471b2d9e77110aa1507568ac",
+    "current_pulse_current_ridge_lgbm.parquet": "e0f0cff528031ee139d673e980d379a94c03a5d92e6acc598cd0dc9034963e49",
+    "current_pulse_drift_season.parquet": "d7b393c588463abf2c7f804d2d9130110a4b0b3778f1d4fafc12f47e8db91c79",
+    "current_pulse_kalman_diag.parquet": "9c0079ad8ed83f85009bdd1442ff4100a5e28fc4e71c0a03b5b88d9ebb540e99",
+    "current_pulse_kalman_off.parquet": "b847b8ac3efb5a9482ee2ff31ab1372b12e8828ad2090ed6f83d40f29c55952c",
+    "current_ratings.parquet": "3b53732e481596fd78267d9c55827a93f1f41ecd0fb0ce10f6a9efde2772b20a"
+   },
+   "parameters_sha256": "bd45e43247ae2d30cf969c631f4401375f5ad75c1c53c06659b509aed6a64fab"
+  },
+  "pulse-season-v4": {
+   "contract": "pulse-season-issue-476-v2",
+   "git_commit": "be8280dad25875c940dcf80900a42f25dab20afb",
+   "manifest_sha256": "dbbcd5fdf0a8597812d1b51442a25f1efd3d2185de591d189712edb69c255e12",
+   "outputs_sha256": {
+    "priors.parquet": "def3f1e21fd2538099b0b7aa8771bf74a51ab3379df21c0c064b1e94928e65a5",
+    "season_pulse_ahead.parquet": "f9785fb63e7be10a5f4db456d3a33919ce0f224ccbc1b3852f29bd7778d4d14e",
+    "season_pulse_ahead_prior_lgbm.parquet": "3b3a2f5969e6e5dc17f85a9e5c81b2023531862435c863e3aaebf2ee3554a47c",
+    "season_pulse_ahead_prior_nocf.parquet": "8dee27f6ec8dda4c3f03918d2dd5ecb2f48fb9fc724762587907381542f5f1b6",
+    "season_pulse_ahead_prior_ridge.parquet": "20b16e8dfe3a3705ba286bb81eb653feb6ac1770fb7646775f5289381fdcab96",
+    "season_pulse_ahead_prior_ridge_lgbm.parquet": "eaa00f79396b163ff2c2ed9ed1fe8719a849596b83102729cd08a24f61068b51",
+    "season_pulse_ahead_prior_zero.parquet": "43aedd943de60a5e3c5ac6588eedeefc96c0b7cbdfe8eb784d693fba3ac197b7",
+    "season_ratings.parquet": "b1cf67aa82c75c87a7022e6674128eeda2644585f2c3d9131fd67724e85cf48f"
+   },
+   "parameters_sha256": "85a12fcedb59a42a98cf9f461a938d9d78c7b1de563edc239f24a262f2b96681"
+  }
+ },
+ "code_closure_roots": [
+  "bil.models.pulse.validation",
+  "bil.evaluation.m11_run"
+ ],
+ "code_sha256": {
+  "src/bil/__init__.py": "1e0a63f71f904e1c98a857c1357bf434cc35538b86125732a7cfae6983e958db",
+  "src/bil/data/__init__.py": "8b08c53c4b67c654f175355a9d18fffe322ecd2aa44bf1773ecb4cff0ea0500c",
+  "src/bil/data/draft_history.py": "98e4486a2955aa79a244809997d21f9b498cc5606ecef1842355a1755c1fbbfd",
+  "src/bil/data/pilot_check.py": "ea3099caf70b89d52369f0b65eaeab9a077b4a438dcefebe826d6c22435933de",
+  "src/bil/data/pilot_inputs.py": "cb64d4a2a9a908006ba179cfc99ef682da97ab557ef3e12e14d6ab07321aca67",
+  "src/bil/data/pilot_sources.py": "41e455913f233530e4d8a2094e2e307de57068be7254ddd7b81fecb8b20507d4",
+  "src/bil/data/pilot_v3_events.py": "a4401b8b428f2d7785948ae6b201d71a8d73c872ec732dcad3b36cb0d1c68110",
+  "src/bil/data/rapm_rows.py": "6bf865bccabe3a11fbeda8a1d63927bc7ab3371a71afe8f96679cad112a068cf",
+  "src/bil/evaluation/__init__.py": "b9b45d4dd65443e13df4f57ae4be187e4ece364bcbe983fb8494b15c103bc6ed",
+  "src/bil/evaluation/eligibility.py": "43239627b116e4b9e0ef694faf2803337add83ea397d4ce19136798ed067331e",
+  "src/bil/evaluation/freeze.py": "84b248f44a9799ac1c674671da5b9904ea9d25cc91a482645949199cbf338b73",
+  "src/bil/evaluation/m11.py": "b745e9d93e3ae8c424b7c89f6185b013c294222e3e5b4f50b9d075f858d42bcc",
+  "src/bil/evaluation/m11_inputs.py": "9d0938037c0298d4fc65c2849cfc546acdf12896f84b36ed480412b2c95b2aca",
+  "src/bil/evaluation/m11_ratings.py": "e194e5d0789f0c96a6a3e1a82a1d40f5155e4b41d85da3fdba2cf5c51ba298b6",
+  "src/bil/evaluation/m11_run.py": "61b7a82bfc6331bbfec1e99f86f32cc3a31669b9585299cafc937f74433e7b0b",
+  "src/bil/features/__init__.py": "621e04c8c2498d8da503cebadc1dbd0f4ea7117a494063f47fff6792ae4d1488",
+  "src/bil/features/box.py": "66170e63fd0c8aafc8544280a02fb342fb0a66f0e57d0beb2be366069bea8278",
+  "src/bil/features/box_build.py": "4617d30b9cf0d7a44e9aa30f7eff8de5a485d4804117795994a2d3bec91b3518",
+  "src/bil/features/skill_history.py": "fa94e05cbc296093c70b4a546a56ba683fe4826f04eb2ec860f4c2105cc9df7a",
+  "src/bil/models/__init__.py": "36d2a92867e258bceabb249ba2044815e3a4246448f59bbed5af1c6f4b8f7a7c",
+  "src/bil/models/calibration_lineage.py": "4a6a0edd16258241eaee60246c0b806aced6fd2be04b9171b64dc50d5b4c5d14",
+  "src/bil/models/darko/__init__.py": "865ee8b10f3e8163605541ae3830178aee945f7a405d48df107f45db53310a99",
+  "src/bil/models/darko/aging.py": "b990df796490a44f00ce7b2a41824e77085169abf632167f383fec6979f8d982",
+  "src/bil/models/darko/career_history.py": "9bc844962252542a20bdad7ac761cd38cb5db64b588260c1bc3bfb7eba1ec79a",
+  "src/bil/models/darko/dpm.py": "f6a899467bc050071a9c08d296e48a0b4cad33a1644fd02769b37770d2fcac9a",
+  "src/bil/models/darko/kalman_skills.py": "c49d53bb07eea2c2c08de49b1a8a35e97356c97a0ebc3250f560461f2b49b85b",
+  "src/bil/models/darko/rookie_prior.py": "f3eff65e825a89078d960af898581bf1a3cc6df14b387e76735a84568ca78116",
+  "src/bil/models/darko/run_skills_benchmark.py": "ebd7dd4f7e7da2cfaa2c8614aaaf57a95714d1f23021f01971508a7dc9c8a4f3",
+  "src/bil/models/darko/validation.py": "1c511541a40425083e650f13682fcfc94030f3ee79b76589405fdf8827f66e30",
+  "src/bil/models/ei_2025_silver_replay.py": "9c4b2b845461efe66ef9b76cb1d0f0740e2a75c99637e70766289e45f67f886b",
+  "src/bil/models/expected_impact.py": "8bca8211b41a3078f9d6741296f2168325cde195f60daa0cbcfed104cbeb7855",
+  "src/bil/models/expected_impact_outer.py": "897dcb567836b0dfdf42891d0b77566d78cdcdeb15fff1463657b1aacbe72397",
+  "src/bil/models/lebron/__init__.py": "46a691c74bb1762f9342cd0bf9d9d3e5a03c5988fcc95185f2d15ebed3370fe5",
+  "src/bil/models/lebron/box_prior.py": "34b62ca07459d2448dc87b6988f473edda8b03bbb9959d17b21b8069f22e122e",
+  "src/bil/models/lebron/luck.py": "23d7f7983059854e71abd443cde56a4c8c7b33d08946db9b81e0e3122dfefb8d",
+  "src/bil/models/lebron/rapm.py": "c62d1d2ead6ff51f03dc106143ef00891bf7134da1c1835a2a1fc29ebda36bfb",
+  "src/bil/models/lebron/roles.py": "d132f3be1a154b0f3e3f6f90ce15ccf89e9ded35c4a45773e0740d15cb7b42f0",
+  "src/bil/models/lebron/validation.py": "868f60e8485b872e5b5c21f3674052b5cab43395198ee02c8add6f1834aca207",
+  "src/bil/models/pulse/__init__.py": "1e7d5df214a2ad79c0ec3f63df8a31cdf09b1fcc332b2363e2a5a4e5a23fb2c9",
+  "src/bil/models/pulse/current.py": "7ea2317ee5ee2f55f710f818c82756f573841c5d1a509d0129e0b41008ed7eb3",
+  "src/bil/models/pulse/features.py": "0d7b2cdbe126b88e375abf663e671106bf5bcb5e0688b5f8ed66af857fadd377",
+  "src/bil/models/pulse/kalman.py": "7d14aa3e67242b81b132435d7089f2e366c11aa038ce4a00618a7ed33b12bcaa",
+  "src/bil/models/pulse/prior.py": "dec9e68babca3ccceb68a4df36201fe8a47c407ca522b236b1cfdc6a5bc4101b",
+  "src/bil/models/pulse/ridge.py": "3b327b51de1b769ba2f408b2826027cb43e6ae484ba69baa241203acf2e0121f",
+  "src/bil/models/pulse/rolling.py": "b44f3d2a3596be3b8f4b2528e05689460927aecfe9dd19ea1a989d48c4a464b1",
+  "src/bil/models/pulse/season.py": "691c6a1b2f88e3eb78039ea2e12f38c013f421d887e18235c77805a9ab1d1934",
+  "src/bil/models/pulse/validation.py": "6e33f265ea664efa0eb4776624a8b799f1583b6c46715aba88326f709a537d1e",
+  "src/bil/models/rapm/__init__.py": "af4e5c5e2090e43c3a3d7340e93df40eb222fb6039d092cf55290d76a82b9075",
+  "src/bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
+  "src/bil/models/rapm/context.py": "52f5e144f44cccb7c71bb20f4ff18996516bbb031dce7b698c5d4aeba47f6d44",
+  "src/bil/models/rapm/context_ablation.py": "c304e6802b69e5c6617df077ffef240dc6b8db46e0a75127d51c1707d7666118",
+  "src/bil/models/rapm/dated.py": "121b3ffb4123c6f0f41036211fc55bd4412d607eb943eb5a4fc99be7364cfe84",
+  "src/bil/models/rapm/expanded_inputs.py": "39ec57ed20602c13aa730cb31c238fd96a455bb5c5f5abbfd664d02cb171068c",
+  "src/bil/models/rapm/final_context_masks.py": "3a433d4c256e1f6b12ac9769e8430ff02d9df04bf0b9026350286aac6905c326",
+  "src/bil/models/rapm/final_history_inputs.py": "430879fe196ef802b6afb9c5b652ac0a7ee64c738463d115dadccc9376e82c62",
+  "src/bil/models/rapm/multiseason.py": "6f55a4d19532a8d54947d4eb7341929448f2ba8684a429d3676fe64579163317",
+  "src/bil/models/rapm/reference.py": "c73f7f1996e82a3df063b7ac9ad43be5cea720a08e54b3f787551d75d59542bc",
+  "src/bil/models/rapm/regular_inputs.py": "2ba4ea271d7be45bc30ef3234b4ea9720391c69dd2d2fec7d4d2325aab041dc4",
+  "src/bil/models/rapm/targets.py": "a450a4fe500dc238ac89af19bad01110307c22bc50029be7fa4b2bdf62e07280",
+  "src/bil/models/refresh_cadence.py": "5ea0d71a8c14b02cad82b64eb910497ce57984593eaaf4434aee9797cb5cdfec",
+  "src/bil/models/spm.py": "42b1cfd95d70ab3e37047738fc105d1570ca5b1957db53e2eb9c6224f1a64930",
+  "src/bil/models/spm_build.py": "8ca32d93ecd50f4573879f1cfbcf4659d7b7a12bca706d5fe541628f4eeb64fa",
+  "src/bil/models/spm_evaluation.py": "67e4fbf1910a1593477904fcd79e6316c57870c5e4ca3e0912e2180dad76a704",
+  "src/bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3",
+  "src/bil/models/xpm/__init__.py": "e6ec22ef4b0a1f18c8abda0df52f791f089867618d83e1d406d9cfd0339f88dc",
+  "src/bil/models/xpm/features.py": "d6622b0eca25efdb272841d778101e20e7e621c49dac6aea90b0c98fae2d855e",
+  "src/bil/models/xpm/forecast.py": "f068dcd125d5682773d29792b9cfe93df0ed64bf8e73f5d47916902473369f54",
+  "src/bil/models/xpm/possessions.py": "e58e5e1a9b84e563b6550a8501dd85092d628a12fc0a304de12bd624c30665f9",
+  "src/bil/models/xpm/rapm.py": "6482df5feb8c12d69d46154f6d71241c798750231cef42057eca92130cac88bc",
+  "src/bil/models/xpm/stack.py": "d5a8a20614a5931442c0c77094f1b3117e7020786b583d2d675a1a00c67c86be",
+  "src/bil/models/xpm/stack_build.py": "ca2fb7403210765cbbd6b14b6b3c1e9f58b25a0db5fa1ddf114655782d36ac8e",
+  "src/bil/models/xpm/stack_data.py": "0014eca411d5b53a0ce6085ceed0e6ace54a998526d84f8400e56a4a8cca2a3e"
+ },
+ "cohorts": {
+  "outer_gold_2023_25": [
+   [
+    2023,
+    2024
+   ],
+   "previously_inspected"
+  ],
+  "silver_2025_26": [
+   [
+    2025
+   ],
+   "development_exposed"
+  ]
+ },
+ "comparators": {
+  "canonical_cold_native_view": {
+   "bpm_bpm2": [
+    -1.7,
+    -0.3
+   ],
+   "pipm_classic": [
+    -1.7,
+    -0.3
+   ],
+   "xpm": [
+    0.0,
+    0.0
+   ]
+  },
+  "canonical_exports": {
+   "bpm_bpm2": [
+    "bpm-validation-v2/native",
+    "bpm-freeze-v2.json"
+   ],
+   "pipm_classic": [
+    "pipm-validation-v1/native",
+    "pipm-freeze-v1.json"
+   ],
+   "xpm": [
+    "xpm-validation-v2/native",
+    "xpm-freeze-v2.json"
+   ]
+  },
+  "canonical_game_cold": {
+   "bpm_bpm2": -2.0,
+   "pipm_classic": -2.0,
+   "xpm": -2.0
+  },
+  "context_heads_no_native_verdict": [
+   "darko_dpm",
+   "ei_daily"
+  ],
+  "native_possession": [
+   "lebron",
+   "darko_dpm",
+   "ei_daily",
+   "openrapm",
+   "xpm",
+   "bpm_bpm2",
+   "pipm_classic",
+   "hca"
+  ],
+  "shared_references": [
+   "ei_daily",
+   "darko_dpm",
+   "lebron",
+   "openrapm",
+   "xpm",
+   "bpm_bpm2",
+   "pipm_classic",
+   "season_pulse_ahead",
+   "current_pulse",
+   "team_daily",
+   "hca"
+  ],
+  "unavailable": "none known at the freeze; a comparator that fails to load stops the run"
+ },
+ "config_hashes": {
+  "current_pulse": "4177908b7581a0f4387bfd4a04ade409ff979b0077be3ea5e829be4215d3eb8b",
+  "current_pulse_current_lgbm": "72b6f251e2f6608cb82ba99c7c7edbd88e44db8d3c08db6fdeb615f7fc6f06e6",
+  "current_pulse_current_ridge": "bbd7997113f7e61293b42b176fb2129f0b89e863a0e5003ea322dc84c0d8fa53",
+  "current_pulse_current_ridge_lgbm": "33a6994c733b644d1d1583b233067492a49dbe6482ad8e78aa9cbeb82350f7b8",
+  "current_pulse_drift_season": "4f80ed06aea6b7593c1a4f1ba05d82b4beb81a0e3db2f1e78e7ec1b114c9e037",
+  "current_pulse_kalman_diag": "87971a6d6f121a8354b00c83388041551c5a95792cb1f09600403827cc58cff9",
+  "current_pulse_kalman_off": "74be14f3a648e248aa9689192c837903f3ddfc74ddb2ec4f272d2b9fac5d600e",
+  "season_pulse_ahead": "ed9ca407584443f73322fecd8e575a89e10516ef253d87ccd50eb5ab02d4def6",
+  "season_pulse_ahead_prior_lgbm": "ad31098f5244a3314c4e8a015c8863be3851d351d8bc509d78750a222ebcf09a",
+  "season_pulse_ahead_prior_nocf": "86ab9abb3fa9ea8ea3d4ee6b008c24d5f7f8dcc6051169ade1e44b76d1131367",
+  "season_pulse_ahead_prior_ridge": "278705b418cc02e7157642c1eb40dafe282103fd758d7f6d4b6eb5629144ab96",
+  "season_pulse_ahead_prior_ridge_lgbm": "b68c9c9bb3c9462b2adb5cdb8889f2384dbeb0bec61fe3e87d6ab4e2b969a5de",
+  "season_pulse_ahead_prior_zero": "01cafc534ed15e9d6686570922b25d17cb931998b49ca60d66b06666a60cb807"
+ },
+ "current_pulse": {
+  "filter": "block",
+  "level_rule": "mu_d = 100 * points / possessions over the 30 days before d within the season, carried into the previous season's regular-season rows early in a season; 105 before any row (current.level)",
+  "measured_cohort_max": {
+   "full_history": 696,
+   "mle_window": 696
+  },
+  "mle_window": {
+   "burn_in": 2018,
+   "directed_total": 304076,
+   "last_date": "2023-04-09",
+   "loglik_seasons": [
+    2019,
+    2022
+   ],
+   "observations": 223495
+  },
+  "multistart_logliks": {
+   "drift-season": [
+    -1276115.5767186414,
+    -1276115.576718718
+   ],
+   "primary": [
+    -1276115.031595805,
+    -1276115.0315957465
+   ]
+  },
+  "projected_full_pass_seconds": 44.6,
+  "runtime_guard_fired": false,
+  "theta_fit_git_commit": "e9f9a6f5ffb12fad84f210bc28c97816b5e7f143",
+  "theta_source": "block-mle-2019-2022",
+  "thetas": {
+   "current-lgbm": {
+    "q_d": 1.4059544391431493e-07,
+    "q_o": 0.0008969466623728246,
+    "qoff_d": 0.2540086271807033,
+    "qoff_o": 1.40595443914315e-05,
+    "s0_d": 1.3444085958976946,
+    "s0_o": 1.2988641325735075,
+    "sigma2": 1.4059544391431502
+   },
+   "current-ridge": {
+    "q_d": 1.4059544391431493e-07,
+    "q_o": 0.0008969466623728246,
+    "qoff_d": 0.2540086271807033,
+    "qoff_o": 1.40595443914315e-05,
+    "s0_d": 1.3444085958976946,
+    "s0_o": 1.2988641325735075,
+    "sigma2": 1.4059544391431502
+   },
+   "current-ridge-lgbm": {
+    "q_d": 1.4059544391431493e-07,
+    "q_o": 0.0008969466623728246,
+    "qoff_d": 0.2540086271807033,
+    "qoff_o": 1.40595443914315e-05,
+    "s0_d": 1.3444085958976946,
+    "s0_o": 1.2988641325735075,
+    "sigma2": 1.4059544391431502
+   },
+   "current_pulse": {
+    "q_d": 1.4059544391431493e-07,
+    "q_o": 0.0008969466623728246,
+    "qoff_d": 0.2540086271807033,
+    "qoff_o": 1.40595443914315e-05,
+    "s0_d": 1.3444085958976946,
+    "s0_o": 1.2988641325735075,
+    "sigma2": 1.4059544391431502
+   },
+   "drift-season": {
+    "q_d": 0.0,
+    "q_o": 0.0,
+    "qoff_d": 0.2504843656715905,
+    "qoff_o": 0.2892988776678074,
+    "s0_d": 1.3444586385963675,
+    "s0_o": 1.4265851853164584,
+    "sigma2": 1.4060031938800575
+   },
+   "kalman-diag": {
+    "q_d": 1.4059544391431493e-07,
+    "q_o": 0.0008969466623728246,
+    "qoff_d": 0.2540086271807033,
+    "qoff_o": 1.40595443914315e-05,
+    "s0_d": 1.3444085958976946,
+    "s0_o": 1.2988641325735075,
+    "sigma2": 1.4059544391431502
+   },
+   "kalman-off": {
+    "q_d": 1.4059544391431493e-07,
+    "q_o": 0.0008969466623728246,
+    "qoff_d": 0.2540086271807033,
+    "qoff_o": 1.40595443914315e-05,
+    "s0_d": 1.3444085958976946,
+    "s0_o": 1.2988641325735075,
+    "sigma2": 1.4059544391431502
+   }
+  },
+  "uncertainty_std": "sqrt(var_o + var_d) from marginal posterior variances; omits 2 Cov(o_i, d_i) (ADR-0066); unseen players get sqrt(s0_O + s0_D)"
+ },
+ "decision_metrics": {
+  "ablations": "overall native-view possession MSE (Gold)",
+  "external_claim": "overall projected-minutes margin MSE, shared view: paired_delta (2,000 resamples, seed 2023, game- and week-clustered) on m11_run's own per-game predictions, captured by wrapping m11_run.game_scores and checked against its margin RMSE. m11_run's RMSE and log-loss pairs (team_outcomes.paired, seed 39) are reported as secondary"
+ },
+ "decision_rule": "an arm improves only if the game-clustered 95% bootstrap interval of the paired difference (2,000 resamples, seed 2023) lies entirely below 0; a mechanism is a PULSE gain only if its ablation is worse in Gold (interval entirely above 0); each mechanism is its own question, no multiplicity correction",
+ "game_ablations": {
+  "current-lgbm": [
+   "current_pulse_current_lgbm",
+   "current_pulse"
+  ],
+  "current-ridge": [
+   "current_pulse_current_ridge",
+   "current_pulse"
+  ],
+  "current-ridge-lgbm": [
+   "current_pulse_current_ridge_lgbm",
+   "current_pulse"
+  ],
+  "drift-season": [
+   "current_pulse_drift_season",
+   "current_pulse"
+  ],
+  "kalman-diag": [
+   "current_pulse_kalman_diag",
+   "current_pulse"
+  ],
+  "kalman-off": [
+   "current_pulse_kalman_off",
+   "current_pulse"
+  ],
+  "prior-lgbm": [
+   "season_pulse_ahead_prior_lgbm",
+   "season_pulse_ahead"
+  ],
+  "prior-nocf": [
+   "season_pulse_ahead_prior_nocf",
+   "season_pulse_ahead"
+  ],
+  "prior-ridge": [
+   "season_pulse_ahead_prior_ridge",
+   "season_pulse_ahead"
+  ],
+  "prior-ridge-lgbm": [
+   "season_pulse_ahead_prior_ridge_lgbm",
+   "season_pulse_ahead"
+  ],
+  "prior-zero": [
+   "season_pulse_ahead_prior_zero",
+   "season_pulse_ahead"
+  ]
+ },
+ "game_structural": {
+  "current_pulse_vs_darko_dpm": [
+   "current_pulse",
+   "darko_dpm"
+  ],
+  "current_pulse_vs_ei_daily": [
+   "current_pulse",
+   "ei_daily"
+  ],
+  "current_pulse_vs_hca": [
+   "current_pulse",
+   "hca"
+  ],
+  "current_pulse_vs_lebron": [
+   "current_pulse",
+   "lebron"
+  ],
+  "current_pulse_vs_season_pulse_ahead": [
+   "current_pulse",
+   "season_pulse_ahead"
+  ],
+  "current_pulse_vs_team_daily": [
+   "current_pulse",
+   "team_daily"
+  ],
+  "current_pulse_vs_xpm": [
+   "current_pulse",
+   "xpm"
+  ],
+  "season_pulse_ahead_vs_bpm_bpm2": [
+   "season_pulse_ahead",
+   "bpm_bpm2"
+  ],
+  "season_pulse_ahead_vs_pipm_classic": [
+   "season_pulse_ahead",
+   "pipm_classic"
+  ]
+ },
+ "harness_base_commit": "5623a479681417a4c36fe28ed2d6f9b09dd6c954",
+ "harness_base_commit_note": "HEAD when this record was written; the freeze commit adds this file. Not part of the freeze check",
+ "inputs_sha256": {
+  "comparator:bpm_bpm2": "bbf5f00acb19c6b3594347c9c0293b7d1eaac7a87e9bb66bffe7a2c269cc667b",
+  "comparator:pipm_classic": "c28e5ae0899843ae93b869ac524b9fb5a9581b4739131b9b91faf5f8565ab566",
+  "comparator:xpm": "48bedb32fb548ed5a6c118eb90d31d69654a605fe47d55cb898e620ce2e77405",
+  "gate:pulse-kalman-gate-joint.json": "d98a846eea5ecd2335ad5c509aefa78ead6c409a3ce0a09e9d391b625da67f82",
+  "gate:pulse-kalman-gate-v2-amended.json": "fd9ca4c458b1a1656ef29129477bf37547fdf31809923ad945f6f3a134dc6c76",
+  "gate:pulse-kalman-gate-v2.json": "51700893c69870048bdf86cbad53831ecfb3ab97d00c3c77ab8b88395783aa69",
+  "m11_context_freeze": "de1fd9afedadb5ee05df04e8a9d194d3f70558f856913d48c675626625e8226a",
+  "m11_protocol": "11ec64cbfc5d3b30103c39b98e7ae0fe01c8cc9bc5c24601d8e76c8b4729c5b0",
+  "m11_rating_cache": "bdff5692e4a7131c72b9aa06d2ef7381e80ed6b26d5d3ded543882a4f5113420",
+  "theta_fit": "66710267102efb70413253d30f2a3299f70b035b28c3c144991865f1ddabb72f"
+ },
+ "interpretation_choices": [
+  "darko_dpm and ei_daily native possession heads include a context term, so their native-view pairs are reported without a verdict (as #355); the DARKO external claim is decided on the shared projected-minutes game view",
+  "hca's possession predictor is the LEBRON level alone",
+  "canonical comparators keep their own frozen unrated values: native cold bpm_bpm2 and pipm_classic -1.7/-0.3 and xpm 0; shared game value -2 for all three (#348, #355). PULSE arms use 0 (spec \u00a73.8)",
+  "openrapm is reported in the native view without a registered pair (not in \u00a77)"
+ ],
+ "issue": 361,
+ "labels": {
+  "outer_gold_2023_25": "previously inspected",
+  "silver_2025_26": "development-exposed"
+ },
+ "library_versions": {
+  "current": {
+   "catboost": "1.2.10",
+   "duckdb": "2.0.1",
+   "lightgbm": "4.7.0",
+   "numpy": "2.5.5",
+   "python": "3.14.3",
+   "scipy": "1.18.1",
+   "xgboost": "3.4.1"
+  },
+  "season": {
+   "catboost": "1.2.10",
+   "duckdb": "2.0.1",
+   "lightgbm": "4.7.0",
+   "numpy": "2.5.5",
+   "python": "3.14.3",
+   "scipy": "1.18.1",
+   "xgboost": "3.4.1"
+  }
+ },
+ "not_run": [
+  "C1 split-half and absence checks for Season PULSE (no M11 split-half view)",
+  "2026-27 (no cohort pin)",
+  "external agreement diagnostic against published PULSE (optional, \u00a76; not run)"
+ ],
+ "omitted_arms": {
+  "arms": [],
+  "reason": "none omitted"
+ },
+ "possession_ablations": {
+  "current-lgbm": [
+   "current_pulse_current_lgbm",
+   "current_pulse"
+  ],
+  "current-ridge": [
+   "current_pulse_current_ridge",
+   "current_pulse"
+  ],
+  "current-ridge-lgbm": [
+   "current_pulse_current_ridge_lgbm",
+   "current_pulse"
+  ],
+  "drift-season": [
+   "current_pulse_drift_season",
+   "current_pulse"
+  ],
+  "kalman-diag": [
+   "current_pulse_kalman_diag",
+   "current_pulse"
+  ],
+  "kalman-off": [
+   "current_pulse_kalman_off",
+   "current_pulse"
+  ],
+  "prior-lgbm": [
+   "season_pulse_ahead_prior_lgbm",
+   "season_pulse_ahead"
+  ],
+  "prior-nocf": [
+   "season_pulse_ahead_prior_nocf",
+   "season_pulse_ahead"
+  ],
+  "prior-ridge": [
+   "season_pulse_ahead_prior_ridge",
+   "season_pulse_ahead"
+  ],
+  "prior-ridge-lgbm": [
+   "season_pulse_ahead_prior_ridge_lgbm",
+   "season_pulse_ahead"
+  ],
+  "prior-zero": [
+   "season_pulse_ahead_prior_zero",
+   "season_pulse_ahead"
+  ]
+ },
+ "possession_structural": {
+  "current_pulse_vs_darko_dpm": [
+   "current_pulse",
+   "darko_dpm"
+  ],
+  "current_pulse_vs_ei_daily": [
+   "current_pulse",
+   "ei_daily"
+  ],
+  "current_pulse_vs_hca": [
+   "current_pulse",
+   "hca"
+  ],
+  "current_pulse_vs_lebron": [
+   "current_pulse",
+   "lebron"
+  ],
+  "current_pulse_vs_season_pulse_ahead": [
+   "current_pulse",
+   "season_pulse_ahead"
+  ],
+  "current_pulse_vs_xpm": [
+   "current_pulse",
+   "xpm"
+  ],
+  "season_pulse_ahead_vs_bpm_bpm2": [
+   "season_pulse_ahead",
+   "bpm_bpm2"
+  ],
+  "season_pulse_ahead_vs_pipm_classic": [
+   "season_pulse_ahead",
+   "pipm_classic"
+  ]
+ },
+ "predictor": {
+  "game": "M11 shared projected-minutes and actual-minutes views via m11_run.run with canonical exports; game value for unrated players 0 (canonical default)",
+  "hca_possession": "the level alone",
+  "level": "M11 cache head 'lebron' (LEBRON v2 classic_A, recent:30, lag 1), reused without reselection as in #332, #338 and #355",
+  "possession": "level + sum offense o - sum defense d per 100, from the as-of ratings of the game's date (pregame clock); no context term; unrated players get 0"
+ },
+ "primary_result": "outer_gold_2023_25 (Gold 2023-25, previously inspected); silver_2025_26 (development-exposed) reported alongside",
+ "season_pulse": {
+  "fold_rule": "player fold = sha256(player id) mod 5 (bil.models.pulse.prior; hashed in code_sha256)",
+  "parents": {
+   "2004": {
+    "home_per_100": 1.299641546009155,
+    "in_sample_parent": true,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.19398050327760988,
+     "o": -0.6244772060077388
+    },
+    "target_seasons": [
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018,
+     2019,
+     2020,
+     2021,
+     2022
+    ],
+    "training_rows": 7896,
+    "training_seasons": [
+     2003,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017,
+     2018,
+     2019,
+     2020,
+     2021,
+     2022
+    ],
+    "training_weight_retired_share": 0.7733481981452863
+   },
+   "2005": {
+    "home_per_100": 1.3010503845634827,
+    "in_sample_parent": true,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      1.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.18910283025617197,
+     "o": -0.6217822765574205
+    },
+    "target_seasons": [
+     2004,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018,
+     2019,
+     2020,
+     2021,
+     2022
+    ],
+    "training_rows": 7925,
+    "training_seasons": [
+     2003,
+     2004,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017,
+     2018,
+     2019,
+     2020,
+     2021,
+     2022
+    ],
+    "training_weight_retired_share": 0.7202577513225282
+   },
+   "2006": {
+    "home_per_100": 1.315787247288829,
+    "in_sample_parent": true,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.1972802299166157,
+     "o": -0.6342100405345911
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018,
+     2019,
+     2020,
+     2021,
+     2022
+    ],
+    "training_rows": 7934,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017,
+     2018,
+     2019,
+     2020,
+     2021,
+     2022
+    ],
+    "training_weight_retired_share": 0.674649268808561
+   },
+   "2007": {
+    "home_per_100": 1.5864393279972642,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      10.0,
+      10.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": 0.11336502705505581,
+     "o": -0.4942877989085348
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006
+    ],
+    "training_rows": 1452,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006
+    ],
+    "training_weight_retired_share": 0.055465118279685505
+   },
+   "2008": {
+    "home_per_100": 1.6275167109352784,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": 0.03757786971118234,
+     "o": -0.5165420089928994
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007
+    ],
+    "training_rows": 1825,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007
+    ],
+    "training_weight_retired_share": 0.07407631632960897
+   },
+   "2009": {
+    "home_per_100": 1.641591095212811,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      1.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.03406895752106827,
+     "o": -0.49844290875379993
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008
+    ],
+    "training_rows": 2172,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008
+    ],
+    "training_weight_retired_share": 0.11895488672920697
+   },
+   "2010": {
+    "home_per_100": 1.5608102505181185,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      1.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.05991618635102241,
+     "o": -0.47397705063686957
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009
+    ],
+    "training_rows": 2484,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009
+    ],
+    "training_weight_retired_share": 0.13035301378370653
+   },
+   "2011": {
+    "home_per_100": 1.4994103880822864,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      1.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.09818284789002964,
+     "o": -0.5163521590042505
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010
+    ],
+    "training_rows": 2802,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010
+    ],
+    "training_weight_retired_share": 0.1435224325873484
+   },
+   "2012": {
+    "home_per_100": 1.4994103880822864,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      1.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.09818284789002964,
+     "o": -0.5163521590042505
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010
+    ],
+    "training_rows": 3159,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011
+    ],
+    "training_weight_retired_share": 0.2232441558960577
+   },
+   "2013": {
+    "home_per_100": 1.527570975819685,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.12233730944606773,
+     "o": -0.5167427653379079
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012
+    ],
+    "training_rows": 3532,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012
+    ],
+    "training_weight_retired_share": 0.22785489692857194
+   },
+   "2014": {
+    "home_per_100": 1.527570975819685,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.12233730944606773,
+     "o": -0.5167427653379079
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012
+    ],
+    "training_rows": 3884,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013
+    ],
+    "training_weight_retired_share": 0.3162312284870707
+   },
+   "2015": {
+    "home_per_100": 1.4164209489991495,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.12838115308059048,
+     "o": -0.5263923024399435
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014
+    ],
+    "training_rows": 4286,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014
+    ],
+    "training_weight_retired_share": 0.27112574319139005
+   },
+   "2016": {
+    "home_per_100": 1.3618778895767203,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      100.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.130074867729733,
+     "o": -0.534319308243646
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015
+    ],
+    "training_rows": 4565,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015
+    ],
+    "training_weight_retired_share": 0.25697761158516935
+   },
+   "2017": {
+    "home_per_100": 1.4688156560578667,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.11589735143017095,
+     "o": -0.5452408716346342
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016
+    ],
+    "training_rows": 4794,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016
+    ],
+    "training_weight_retired_share": 0.25597905754276945
+   },
+   "2018": {
+    "home_per_100": 1.4688156560578667,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      1000.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.11589735143017095,
+     "o": -0.5452408716346342
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016
+    ],
+    "training_rows": 5143,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017
+    ],
+    "training_weight_retired_share": 0.3492043712402234
+   },
+   "2019": {
+    "home_per_100": 1.4115753245090186,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      0.1,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.14921857320770662,
+     "o": -0.5578602283522126
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018
+    ],
+    "training_rows": 5406,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017,
+     2018
+    ],
+    "training_weight_retired_share": 0.3109128429821188
+   },
+   "2020": {
+    "home_per_100": 1.2900603317077168,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.1490544511282878,
+     "o": -0.561073573037434
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018,
+     2019
+    ],
+    "training_rows": 5543,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017,
+     2018,
+     2019
+    ],
+    "training_weight_retired_share": 0.30898850154168017
+   },
+   "2021": {
+    "home_per_100": 1.0208728914668361,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.15740828398044093,
+     "o": -0.5944334685869845
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018,
+     2019,
+     2020
+    ],
+    "training_rows": 5656,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017,
+     2018,
+     2019,
+     2020
+    ],
+    "training_weight_retired_share": 0.2752558310949987
+   },
+   "2022": {
+    "home_per_100": 0.9834435144264607,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.15943577544921292,
+     "o": -0.6044444419316353
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018,
+     2019,
+     2020,
+     2021
+    ],
+    "training_rows": 5711,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017,
+     2018,
+     2019,
+     2020,
+     2021
+    ],
+    "training_weight_retired_share": 0.22770389698926605
+   },
+   "2023": {
+    "home_per_100": 1.0420022651904775,
+    "in_sample_parent": false,
+    "ridge_alpha": {
+     "d": [
+      100.0,
+      100.0,
+      100.0,
+      100.0,
+      100.0
+     ],
+     "o": [
+      10.0,
+      10.0,
+      10.0,
+      10.0,
+      10.0
+     ]
+    },
+    "ridge_alpha_at_grid_edge": {
+     "d": 0,
+     "o": 0
+    },
+    "rookie_mean": {
+     "d": -0.17463652917768177,
+     "o": -0.6187070261498526
+    },
+    "target_seasons": [
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2012,
+     2014,
+     2015,
+     2016,
+     2018,
+     2019,
+     2020,
+     2021,
+     2022
+    ],
+    "training_rows": 5702,
+    "training_seasons": [
+     2003,
+     2004,
+     2005,
+     2006,
+     2007,
+     2008,
+     2009,
+     2010,
+     2011,
+     2012,
+     2013,
+     2014,
+     2015,
+     2016,
+     2017,
+     2018,
+     2019,
+     2020,
+     2021,
+     2022
+    ],
+    "training_weight_retired_share": 0.23578176716899718
+   }
+  },
+  "plain_penalties": {
+   "d": 4500.0,
+   "home": 300.0,
+   "o": 3000.0
+  },
+  "reml_lambdas": {
+   "prior-lgbm": {
+    "2004": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 5983.216510851181,
+     "lambda_o": 6730.403491614317,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2005": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 5983.216510851181,
+     "lambda_o": 6730.403491614317,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2006": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 5983.216510851181,
+     "lambda_o": 6730.403491614317,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2007": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 5983.216510851181,
+     "lambda_o": 6730.403491614317,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2008": {
+     "converged": true,
+     "evaluations": 89,
+     "lambda_d": 6419.656192472209,
+     "lambda_o": 5880.68092174469,
+     "window": [
+      2005,
+      2006,
+      2007
+     ]
+    },
+    "2009": {
+     "converged": true,
+     "evaluations": 91,
+     "lambda_d": 5498.188105772846,
+     "lambda_o": 6788.4688817558335,
+     "window": [
+      2006,
+      2007,
+      2008
+     ]
+    },
+    "2010": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 6468.890689121145,
+     "lambda_o": 6149.196498279919,
+     "window": [
+      2007,
+      2008,
+      2009
+     ]
+    },
+    "2012": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 5741.98445882442,
+     "lambda_o": 6915.303019871387,
+     "window": [
+      2008,
+      2009,
+      2010
+     ]
+    },
+    "2014": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 6974.19346431935,
+     "lambda_o": 7620.504913216429,
+     "window": [
+      2009,
+      2010,
+      2012
+     ]
+    },
+    "2015": {
+     "converged": true,
+     "evaluations": 89,
+     "lambda_d": 6266.418988082526,
+     "lambda_o": 5488.646308868174,
+     "window": [
+      2010,
+      2012,
+      2014
+     ]
+    },
+    "2016": {
+     "converged": true,
+     "evaluations": 91,
+     "lambda_d": 7677.137141455466,
+     "lambda_o": 6053.862832627517,
+     "window": [
+      2012,
+      2014,
+      2015
+     ]
+    },
+    "2018": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 7408.323124636614,
+     "lambda_o": 5456.549044709099,
+     "window": [
+      2014,
+      2015,
+      2016
+     ]
+    },
+    "2019": {
+     "converged": true,
+     "evaluations": 94,
+     "lambda_d": 8791.437299123641,
+     "lambda_o": 7748.143354738589,
+     "window": [
+      2015,
+      2016,
+      2018
+     ]
+    },
+    "2020": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 7816.7413404421195,
+     "lambda_o": 8892.96620552588,
+     "window": [
+      2016,
+      2018,
+      2019
+     ]
+    },
+    "2021": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 8602.323996405074,
+     "lambda_o": 8448.368608979043,
+     "window": [
+      2018,
+      2019,
+      2020
+     ]
+    },
+    "2022": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 7137.787285732889,
+     "lambda_o": 7216.887717007914,
+     "window": [
+      2019,
+      2020,
+      2021
+     ]
+    },
+    "2023": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 8850.83069816139,
+     "lambda_o": 7461.671533078688,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2024": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 8850.83069816139,
+     "lambda_o": 7461.671533078688,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2025": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 8850.83069816139,
+     "lambda_o": 7461.671533078688,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    }
+   },
+   "prior-nocf": {
+    "2004": {
+     "converged": true,
+     "evaluations": 90,
+     "lambda_d": 6315.412822022926,
+     "lambda_o": 9334.634696351122,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2005": {
+     "converged": true,
+     "evaluations": 90,
+     "lambda_d": 6315.412822022926,
+     "lambda_o": 9334.634696351122,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2006": {
+     "converged": true,
+     "evaluations": 90,
+     "lambda_d": 6315.412822022926,
+     "lambda_o": 9334.634696351122,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2007": {
+     "converged": true,
+     "evaluations": 90,
+     "lambda_d": 6315.412822022926,
+     "lambda_o": 9334.634696351122,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2008": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 7042.22509740126,
+     "lambda_o": 8921.5973474622,
+     "window": [
+      2005,
+      2006,
+      2007
+     ]
+    },
+    "2009": {
+     "converged": true,
+     "evaluations": 91,
+     "lambda_d": 6157.696028166737,
+     "lambda_o": 12180.901463653085,
+     "window": [
+      2006,
+      2007,
+      2008
+     ]
+    },
+    "2010": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 7782.828328802104,
+     "lambda_o": 11509.89810455566,
+     "window": [
+      2007,
+      2008,
+      2009
+     ]
+    },
+    "2012": {
+     "converged": true,
+     "evaluations": 100,
+     "lambda_d": 6910.475686695742,
+     "lambda_o": 15361.88254740427,
+     "window": [
+      2008,
+      2009,
+      2010
+     ]
+    },
+    "2014": {
+     "converged": true,
+     "evaluations": 97,
+     "lambda_d": 8302.622842053068,
+     "lambda_o": 15666.384517101345,
+     "window": [
+      2009,
+      2010,
+      2012
+     ]
+    },
+    "2015": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 7196.48115721669,
+     "lambda_o": 8025.789624140892,
+     "window": [
+      2010,
+      2012,
+      2014
+     ]
+    },
+    "2016": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 8313.158624995003,
+     "lambda_o": 8212.979623523508,
+     "window": [
+      2012,
+      2014,
+      2015
+     ]
+    },
+    "2018": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 8366.555084080213,
+     "lambda_o": 7136.199171686262,
+     "window": [
+      2014,
+      2015,
+      2016
+     ]
+    },
+    "2019": {
+     "converged": true,
+     "evaluations": 100,
+     "lambda_d": 10305.746249727492,
+     "lambda_o": 10322.54702923198,
+     "window": [
+      2015,
+      2016,
+      2018
+     ]
+    },
+    "2020": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 9338.882165776799,
+     "lambda_o": 12061.78918264155,
+     "window": [
+      2016,
+      2018,
+      2019
+     ]
+    },
+    "2021": {
+     "converged": true,
+     "evaluations": 93,
+     "lambda_d": 10468.57935021288,
+     "lambda_o": 10836.692828472516,
+     "window": [
+      2018,
+      2019,
+      2020
+     ]
+    },
+    "2022": {
+     "converged": true,
+     "evaluations": 98,
+     "lambda_d": 8427.31129995408,
+     "lambda_o": 9658.929794861884,
+     "window": [
+      2019,
+      2020,
+      2021
+     ]
+    },
+    "2023": {
+     "converged": true,
+     "evaluations": 94,
+     "lambda_d": 10894.290342452196,
+     "lambda_o": 9692.388213356251,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2024": {
+     "converged": true,
+     "evaluations": 94,
+     "lambda_d": 10894.290342452196,
+     "lambda_o": 9692.388213356251,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2025": {
+     "converged": true,
+     "evaluations": 94,
+     "lambda_d": 10894.290342452196,
+     "lambda_o": 9692.388213356251,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    }
+   },
+   "prior-ridge": {
+    "2004": {
+     "converged": true,
+     "evaluations": 93,
+     "lambda_d": 5851.995719256789,
+     "lambda_o": 9652.25520417604,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2005": {
+     "converged": true,
+     "evaluations": 93,
+     "lambda_d": 5851.995719256789,
+     "lambda_o": 9652.25520417604,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2006": {
+     "converged": true,
+     "evaluations": 93,
+     "lambda_d": 5851.995719256789,
+     "lambda_o": 9652.25520417604,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2007": {
+     "converged": true,
+     "evaluations": 93,
+     "lambda_d": 5851.995719256789,
+     "lambda_o": 9652.25520417604,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2008": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 6135.811506354111,
+     "lambda_o": 11395.455909423019,
+     "window": [
+      2005,
+      2006,
+      2007
+     ]
+    },
+    "2009": {
+     "converged": true,
+     "evaluations": 103,
+     "lambda_d": 5670.938523827573,
+     "lambda_o": 16089.521426827785,
+     "window": [
+      2006,
+      2007,
+      2008
+     ]
+    },
+    "2010": {
+     "converged": true,
+     "evaluations": 101,
+     "lambda_d": 7040.689547103477,
+     "lambda_o": 15300.245340909796,
+     "window": [
+      2007,
+      2008,
+      2009
+     ]
+    },
+    "2012": {
+     "converged": true,
+     "evaluations": 100,
+     "lambda_d": 6855.2894411676525,
+     "lambda_o": 18139.17563691447,
+     "window": [
+      2008,
+      2009,
+      2010
+     ]
+    },
+    "2014": {
+     "converged": true,
+     "evaluations": 97,
+     "lambda_d": 8317.597220417545,
+     "lambda_o": 18378.67696413481,
+     "window": [
+      2009,
+      2010,
+      2012
+     ]
+    },
+    "2015": {
+     "converged": true,
+     "evaluations": 103,
+     "lambda_d": 7417.244834063063,
+     "lambda_o": 8468.112228495555,
+     "window": [
+      2010,
+      2012,
+      2014
+     ]
+    },
+    "2016": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 8751.98340423257,
+     "lambda_o": 8215.465802591998,
+     "window": [
+      2012,
+      2014,
+      2015
+     ]
+    },
+    "2018": {
+     "converged": true,
+     "evaluations": 97,
+     "lambda_d": 8678.46360509352,
+     "lambda_o": 6922.89810553414,
+     "window": [
+      2014,
+      2015,
+      2016
+     ]
+    },
+    "2019": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 10469.070586004522,
+     "lambda_o": 9871.253656272742,
+     "window": [
+      2015,
+      2016,
+      2018
+     ]
+    },
+    "2020": {
+     "converged": true,
+     "evaluations": 91,
+     "lambda_d": 9243.834130862859,
+     "lambda_o": 12150.701121577968,
+     "window": [
+      2016,
+      2018,
+      2019
+     ]
+    },
+    "2021": {
+     "converged": true,
+     "evaluations": 97,
+     "lambda_d": 10357.202846573608,
+     "lambda_o": 12093.494337374232,
+     "window": [
+      2018,
+      2019,
+      2020
+     ]
+    },
+    "2022": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 8162.782480626244,
+     "lambda_o": 10911.87851037198,
+     "window": [
+      2019,
+      2020,
+      2021
+     ]
+    },
+    "2023": {
+     "converged": true,
+     "evaluations": 101,
+     "lambda_d": 10183.311311763937,
+     "lambda_o": 10356.198514681477,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2024": {
+     "converged": true,
+     "evaluations": 101,
+     "lambda_d": 10183.311311763937,
+     "lambda_o": 10356.198514681477,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2025": {
+     "converged": true,
+     "evaluations": 101,
+     "lambda_d": 10183.311311763937,
+     "lambda_o": 10356.198514681477,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    }
+   },
+   "prior-ridge-lgbm": {
+    "2004": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 6006.630401771846,
+     "lambda_o": 9115.130724291144,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2005": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 6006.630401771846,
+     "lambda_o": 9115.130724291144,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2006": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 6006.630401771846,
+     "lambda_o": 9115.130724291144,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2007": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 6006.630401771846,
+     "lambda_o": 9115.130724291144,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2008": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 6361.512460891148,
+     "lambda_o": 9292.461422516639,
+     "window": [
+      2005,
+      2006,
+      2007
+     ]
+    },
+    "2009": {
+     "converged": true,
+     "evaluations": 97,
+     "lambda_d": 5713.376737603774,
+     "lambda_o": 12152.12241241055,
+     "window": [
+      2006,
+      2007,
+      2008
+     ]
+    },
+    "2010": {
+     "converged": true,
+     "evaluations": 100,
+     "lambda_d": 7001.997926114897,
+     "lambda_o": 11107.983995562528,
+     "window": [
+      2007,
+      2008,
+      2009
+     ]
+    },
+    "2012": {
+     "converged": true,
+     "evaluations": 103,
+     "lambda_d": 6575.002110791886,
+     "lambda_o": 13274.056684594208,
+     "window": [
+      2008,
+      2009,
+      2010
+     ]
+    },
+    "2014": {
+     "converged": true,
+     "evaluations": 91,
+     "lambda_d": 8001.435229375012,
+     "lambda_o": 13902.768504382666,
+     "window": [
+      2009,
+      2010,
+      2012
+     ]
+    },
+    "2015": {
+     "converged": true,
+     "evaluations": 92,
+     "lambda_d": 7166.326348637089,
+     "lambda_o": 7510.171898306589,
+     "window": [
+      2010,
+      2012,
+      2014
+     ]
+    },
+    "2016": {
+     "converged": true,
+     "evaluations": 91,
+     "lambda_d": 8581.425486750804,
+     "lambda_o": 7632.503230410889,
+     "window": [
+      2012,
+      2014,
+      2015
+     ]
+    },
+    "2018": {
+     "converged": true,
+     "evaluations": 89,
+     "lambda_d": 8408.489983843612,
+     "lambda_o": 6572.560761696891,
+     "window": [
+      2014,
+      2015,
+      2016
+     ]
+    },
+    "2019": {
+     "converged": true,
+     "evaluations": 93,
+     "lambda_d": 10014.5051242626,
+     "lambda_o": 9577.086003576294,
+     "window": [
+      2015,
+      2016,
+      2018
+     ]
+    },
+    "2020": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 8857.620776498674,
+     "lambda_o": 11656.964542021007,
+     "window": [
+      2016,
+      2018,
+      2019
+     ]
+    },
+    "2021": {
+     "converged": true,
+     "evaluations": 99,
+     "lambda_d": 9881.25149330639,
+     "lambda_o": 11200.461914230598,
+     "window": [
+      2018,
+      2019,
+      2020
+     ]
+    },
+    "2022": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 7940.90371304737,
+     "lambda_o": 9737.981416815488,
+     "window": [
+      2019,
+      2020,
+      2021
+     ]
+    },
+    "2023": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 9926.452216877757,
+     "lambda_o": 9569.703789249692,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2024": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 9926.452216877757,
+     "lambda_o": 9569.703789249692,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2025": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 9926.452216877757,
+     "lambda_o": 9569.703789249692,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    }
+   },
+   "prior-zero": {},
+   "pulse": {
+    "2004": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 5935.543347129479,
+     "lambda_o": 7818.712880449392,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2005": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 5935.543347129479,
+     "lambda_o": 7818.712880449392,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2006": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 5935.543347129479,
+     "lambda_o": 7818.712880449392,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2007": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 5935.543347129479,
+     "lambda_o": 7818.712880449392,
+     "window": [
+      2004,
+      2005,
+      2006
+     ]
+    },
+    "2008": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 6300.383695665603,
+     "lambda_o": 7458.430109383391,
+     "window": [
+      2005,
+      2006,
+      2007
+     ]
+    },
+    "2009": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 5626.333853847956,
+     "lambda_o": 9202.858748832263,
+     "window": [
+      2006,
+      2007,
+      2008
+     ]
+    },
+    "2010": {
+     "converged": true,
+     "evaluations": 97,
+     "lambda_d": 6791.308964622613,
+     "lambda_o": 8373.37215470671,
+     "window": [
+      2007,
+      2008,
+      2009
+     ]
+    },
+    "2012": {
+     "converged": true,
+     "evaluations": 94,
+     "lambda_d": 6230.848061935049,
+     "lambda_o": 9783.62466958451,
+     "window": [
+      2008,
+      2009,
+      2010
+     ]
+    },
+    "2014": {
+     "converged": true,
+     "evaluations": 99,
+     "lambda_d": 7474.746135426611,
+     "lambda_o": 10693.872904096143,
+     "window": [
+      2009,
+      2010,
+      2012
+     ]
+    },
+    "2015": {
+     "converged": true,
+     "evaluations": 91,
+     "lambda_d": 6669.080923736655,
+     "lambda_o": 6769.939688613054,
+     "window": [
+      2010,
+      2012,
+      2014
+     ]
+    },
+    "2016": {
+     "converged": true,
+     "evaluations": 88,
+     "lambda_d": 7973.638648236594,
+     "lambda_o": 7105.034273357976,
+     "window": [
+      2012,
+      2014,
+      2015
+     ]
+    },
+    "2018": {
+     "converged": true,
+     "evaluations": 98,
+     "lambda_d": 7846.754316621493,
+     "lambda_o": 6158.603371634645,
+     "window": [
+      2014,
+      2015,
+      2016
+     ]
+    },
+    "2019": {
+     "converged": true,
+     "evaluations": 102,
+     "lambda_d": 9339.027369930127,
+     "lambda_o": 8751.460473155985,
+     "window": [
+      2015,
+      2016,
+      2018
+     ]
+    },
+    "2020": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 8311.99743399918,
+     "lambda_o": 10288.090237180584,
+     "window": [
+      2016,
+      2018,
+      2019
+     ]
+    },
+    "2021": {
+     "converged": true,
+     "evaluations": 95,
+     "lambda_d": 9185.35678754886,
+     "lambda_o": 9846.935245479131,
+     "window": [
+      2018,
+      2019,
+      2020
+     ]
+    },
+    "2022": {
+     "converged": true,
+     "evaluations": 97,
+     "lambda_d": 7543.142317665949,
+     "lambda_o": 8513.195122756035,
+     "window": [
+      2019,
+      2020,
+      2021
+     ]
+    },
+    "2023": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 9480.7011456881,
+     "lambda_o": 8551.38669593005,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2024": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 9480.7011456881,
+     "lambda_o": 8551.38669593005,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    },
+    "2025": {
+     "converged": true,
+     "evaluations": 96,
+     "lambda_d": 9480.7011456881,
+     "lambda_o": 8551.38669593005,
+     "window": [
+      2020,
+      2021,
+      2022
+     ]
+    }
+   }
+  }
+ },
+ "secondary": "margin RMSE and win log loss with game- and week-clustered intervals, Brier and calibration, year-to-year stability and next-season RAPM (#28 labels) from the M11 shared scorer; rookie, established, low-minute and traded possession segments and per-season blocks in the native view",
+ "specification": "docs/research/pulse-methodology.md \u00a77 (as amended at #475, ADR-0066, ADR-0067); ADR-0057",
+ "synthetic_gate": {
+  "binding": "pulse-kalman-gate-joint.json (ADR-0067, preregistered); v2 criteria 1, 2, 4 and stress-world 2, 5 kept as verified",
+  "results": {
+   "pulse-kalman-gate-joint.json": true,
+   "pulse-kalman-gate-v2-amended.json": false,
+   "pulse-kalman-gate-v2.json": false
+  }
+ },
+ "text_sha256": {
+  "ADR-0057": "d2a6fe1583c173811fca48b188041c932065c4500d43f2c77619b89714ea79b5",
+  "ADR-0064": "717f1ea7224a120558809a43f2548ec87b4428ca627f2df36a76f6552d360f4f",
+  "ADR-0066": "eba2434e3419fa906269f99e2952f9de0b2eef7a22835d91bcbcb8fa48d07598",
+  "ADR-0067": "49805188e5133c877f85bcc69d4fb5fc8a46242f6d3a6e7d9351ab87dd8a05e9",
+  "pulse-methodology.md": "839d4cabb4c6f5edb662fd77a851dbcdb6281c586a869f6a5eac861845a98ebf"
+ },
+ "uncertainty_diagnostic": {
+  "movement": "Spearman correlation of current_pulse uncertainty_std with the absolute total-impact change over the next 30 days (same season), on the Gold and Silver scored dates; decile means",
+  "residual": "possession squared error by quintile of the mean on-court uncertainty_std (unrated players: entry sd sqrt(s0_O + s0_D))",
+  "role": "secondary; decides nothing"
+ },
+ "version": "pulse-freeze-v1"
+}
