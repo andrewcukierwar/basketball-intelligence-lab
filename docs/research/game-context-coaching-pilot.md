@@ -15,8 +15,10 @@ The [appointment ledger](game-context-coach-appointments.json) contains
 rules:
 
 - Each record cites a report of the appointment and a report of its end.
-- An ongoing appointment is instead cited to a late-2026 report that the
-  coach still holds the job, with an explicit `coverage_bound`.
+- An ongoing appointment is instead cited to a late-November or
+  early-December 2026 report that the coach still holds the job, with an
+  explicit `coverage_bound`. A change after that report and before the
+  December 8 pin would not be detected.
 - A row is eligible only when the game date falls inside the half-open
   effective interval.
 - The appointment must have been known before the game date.
@@ -31,7 +33,7 @@ every team, coach name and numeric coach ID to a SHA-256-verified annual
 SportsDataverse coaching file. Cited sources are dated news reports, such as
 ESPN, AP, UPI and local newspapers, or archived copies of them. No citation
 uses any `nba.com` domain or Sports Reference site, and Wikipedia served only
-as a lead (**Documented**: a scan of all 775 cited URLs).
+as a lead (**Documented**: a scan of all 781 cited URLs).
 
 The 39 previously reviewed pilot records keep their dates and sources. The
 only change to them is added `excluded_dates`, each with a fetched source:
@@ -78,12 +80,18 @@ promotion, and Keefe's post-game firing in Washington on 2026-11-28, came to
 light during verification. One same-day game, Brooklyn 2022-11-01, was
 not examined and stays null.
 
+One date is bounded by evidence rather than the event. Gentry's Phoenix
+promotion from interim to permanent was reported in May 2009, but no
+fetchable permitted source printed the day. The boundary therefore uses the
+earliest dated report found that names him the permanent coach, October 21,
+2009. That is before Phoenix's first 2009–10 game, so no game is affected.
+
 ### What remains uncovered
 
 | Cause | Team-games (2004–05 to Dec 8, 2026) |
 | --- | ---: |
 | Documented absences (`excluded_dates`) | 227 |
-| Interim coaches with no SportsDataverse identity row (Tomjanovich LAL 2004–05, Cooper DEN 2004–05, Corbin SAC 2014–15, Miller NYK 2019–20, Ollie BKN 2023–24) | 157 |
+| Interim coaches with no same-team SportsDataverse identity row (Tomjanovich LAL 2004–05, Cooper DEN 2004–05, Corbin SAC 2014–15, Miller NYK 2019–20, Ollie BKN 2023–24) | 157 |
 | Same-day announcements under the strict rule | 18 |
 
 The coaching files are end-of-season staff snapshots. Coaches who left
@@ -132,7 +140,7 @@ whole-game bootstrap intervals. The pilot scored 407.
 | Margin RMSE (points) | +0.007 | [−0.023, +0.038] |
 | Home-win log loss | +0.0012 | [−0.0007, +0.0031] |
 
-With twelve times the pilot's sample, both intervals still include zero,
+With nearly twelve times the pilot's sample, both intervals still include zero,
 and both point estimates are slightly worse than the base. The coaching
 terms show no detectable pregame predictive value on these folds
 (**Experimental**).
@@ -169,12 +177,12 @@ and size before accepting each Parquet. Keep raw identity files private.
 ```sh
 python -m bil.data.m12_backfill nba_stats_coaches <saved-release-inventory.json> data/raw/m12-coach-identity
 coaches=docs/research/game-context-coach-appointments.json
-out=data/processed/game-context-v3-coach-full-v2
+out=data/processed/game-context-v3-coach-full-v3
 python -m bil.data.game_context --coordinates data/raw/m12-sdv/arena-coordinates.csv --coaches "$coaches" --output "$out"
 python scripts/game_context_coach_validate.py --ledger "$out" --coaches "$coaches" --coach-identity data/raw/m12-coach-identity --output "$out/validation.json"
 ```
 
 The ledger SHA-256 is
-`00333e749b7affa0eb82da47d7a51c1da7b0127adb3fccca3674e40bf2019212`.
+`bbe4b601e2441d16492019cb04d93b53f9b7e56b22b491cd6bdac831e96c3208`.
 Per-record evidence quotes and verifier reports are kept privately with
 the build and are not committed.

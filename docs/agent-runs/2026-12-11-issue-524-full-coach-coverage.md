@@ -27,9 +27,10 @@ large free OpenCode Ember swarm, 20–30 agents at a time.
   - Reviewed pilot records could only gain `excluded_dates`.
 - **Same-day pass.** 7 Ember agents adjudicated 21 games left uncovered by a
   change announced on the game day.
-  - Five boundaries moved by one day, each with evidence: post-game
+  - Four boundaries moved by one day, each with evidence: post-game
     announcements, or same-coach promotions.
-  - Keefe's 2026-11-28 boundary also moved, on verifier evidence.
+  - Two more moved on verifier evidence found outside that pass: Brooklyn's
+    2022-11-09 promotion and Keefe's 2026-11-28 post-game firing.
 - **Amendments.** One Ember agent added absences to reviewed records:
   Spoelstra ×2. Its Toronto edit was discarded because it changed a reviewed
   source URL.
@@ -41,7 +42,7 @@ large free OpenCode Ember swarm, 20–30 agents at a time.
   - applies the adjudicated same-day fixes;
   - runs `load_coaches`.
 
-  The lead then rebuilt `data/processed/game-context-v3-coach-full-v2` and
+  The lead then rebuilt `data/processed/game-context-v3-coach-full-v3` and
   ran `scripts/game_context_coach_validate.py`.
 - **Docs.** `docs/research/game-context-coach-appointments.json` now holds
   277 records. `docs/research/game-context-coaching-pilot.md` was rewritten
@@ -50,7 +51,7 @@ large free OpenCode Ember swarm, 20–30 agents at a time.
 ## Key decisions and discoveries
 
 - **Identity matching stays same-team strict.** Five mid-season interim
-  coaches have no SportsDataverse row: Tomjanovich, Cooper, Corbin at
+  coaches have no same-team SportsDataverse row: Tomjanovich, Cooper, Corbin at
   Sacramento, Miller and Ollie. They leave 157 games null. Corbin appears
   under two coach IDs, so cross-team matching would be ambiguous.
 - **Two exact-spelling fixes.** The SDV spelling "Lindsay Hunter" is used,
@@ -71,8 +72,26 @@ large free OpenCode Ember swarm, 20–30 agents at a time.
 | Identity audit (`verify_identities` in the validation script) | Pass |
 | Coverage | 56,283 / 56,684 historical (99.3%); 683 / 684 in 2026–27 |
 | Non-coach columns compared with `game-context-v3-release` | Schema identical; 65,064 rows; zero multiset differences in either direction |
-| Forbidden-domain scan of 775 cited URLs (including Wayback targets) | None |
+| Forbidden-domain scan of 781 cited URLs (including Wayback targets) | None |
 | `pytest -k 'game_context or coach'` | 2 passed |
+
+## Independent review (PR #533)
+
+- **Reproduction reviewer (Ember, fresh context): REQUEST CHANGES.** It
+  reproduced every coverage, replay and style-window number, the
+  non-coach-column identity, and the reviewed-record diff, and found zero
+  unexplained gaps. One blocker: the doc said 775 cited URLs; the final count
+  is 781. Fixed, along with three wording minors.
+- **Four random-sample spot-checkers (Ember, 80 records): no wrong coach, flag
+  or game-affecting date.**
+  - Citation blockers fixed: Bzdelik's source returned 503 and was swapped
+    for its Wayback copy; Vandeweghe's end source didn't name him and was
+    replaced with the New York Post report of June 10, 2010.
+  - The Gentry evidence-bounded promotion date and the ongoing-appointment
+    evidence window are now stated in the research doc.
+  - Remaining minors on reviewed pilot records were left unchanged.
+- **Rebuild:** `game-context-v3-coach-full-v3`. Validation is identical to v2
+  apart from the ledger hash.
 
 ## Blockers and remaining risks
 
