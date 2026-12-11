@@ -528,7 +528,9 @@ def test_canonicalize_end_to_end(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
     _write_raw_box_fixture(raw_dir)
 
-    report = canonicalize(raw_dir, out_dir, overlap_ids={600012, 800001})
+    report = canonicalize(
+        raw_dir, out_dir, overlap_ids={600012, 800001}, allow_missing_manifest=True
+    )
 
     assert json.loads((out_dir / "report.json").read_text(encoding="utf-8")) == report
     season = report["seasons"]["1994"]
@@ -545,7 +547,10 @@ def test_canonicalize_end_to_end(tmp_path: Path) -> None:
     assert season["team_total_mismatches"] == {
         canonical: 0 for canonical in CANONICAL_STATS.values()
     }
+    assert season["defect_team_games"] == []
     assert report["crosswalk_athletes_total"] == 3
+    assert report["crosswalk_distinct_athletes"] == 3
+    assert report["crosswalk_athlete_seasons"] == 3
     assert report["crosswalk_athletes_by_status"] == {
         "exact_single": 1,
         "name_variant_initial_dropped": 1,
@@ -684,6 +689,8 @@ def test_canonicalize_end_to_end(tmp_path: Path) -> None:
         (102, "John S. Williams", 800001, "name_variant_initial_dropped"),
         (103, "Mystery Player", None, "unresolved"),
     ]
+    # Strictly one crosswalk row per athlete_id (no athlete-season fan-out, #506).
+    assert len(crosswalk) == len({row[0] for row in crosswalk})
 
 
 def test_conflict_sets_quarantine_duplicate_person_claims() -> None:
@@ -706,7 +713,9 @@ def test_build_crosswalk_conflicting_names() -> None:
     assert result == {201: (None, "conflicting_names")}
 
 
-def _write_native_fixture(raw_dir: Path, *, season_type: str = "2", minutes: Any = "34:12") -> None:
+def _write_native_fixture(
+    raw_dir: Path, *, season_type: str = "2", minutes: Any = "34:12", single_team: bool = False
+) -> None:
     raw_dir.mkdir(parents=True, exist_ok=True)
     columns = [
         ("game_id", "VARCHAR"),
@@ -736,35 +745,71 @@ def _write_native_fixture(raw_dir: Path, *, season_type: str = "2", minutes: Any
         ("points", "INTEGER"),
         ("plus_minus_points", "DOUBLE"),
     ]
-    row = (
-        "0029400001",
-        1994,
-        season_type,
-        600012,
-        "George",
-        "Mikan",
-        1610612747,
-        "LAL",
-        "home",
-        minutes,
-        10,
-        20,
-        0,
-        0,
-        5,
-        6,
-        3,
-        7,
-        10,
-        2,
-        1,
-        2,
-        3,
-        4,
-        25,
-        7.0,
-    )
-    _write_parquet(raw_dir / "player_boxscores_1994.parquet", columns, [row])
+    stats = (10, 20, 0, 0, 5, 6, 3, 7, 10, 2, 1, 2, 3, 4, 25, 7.0)
+    if minutes is None:
+        george_dec = 0.0
+    elif ":" in str(minutes):
+        mm, ss = str(minutes).split(":")
+        george_dec = int(mm) + int(ss) / 60.0
+    else:
+        george_dec = float(minutes)
+    # Complete 2-team game so the fail-closed sanity checks pass: LAL totals 245 minutes
+    # (George + balancer + 8 x 23), CHI totals 240 (10 x 24); target 245 keeps the sum
+    # clear of floating-point noise at the [240, 390] bounds.
+    balancer = 245.0 - george_dec - 8 * 23
+    balancer_text = str(int(balancer)) if balancer == int(balancer) else f"{balancer:.4f}"
+    rows = [
+        (
+            "0029400001",
+            1994,
+            season_type,
+            600012,
+            "George",
+            "Mikan",
+            1610612747,
+            "LAL",
+            "home",
+            minutes,
+            *stats,
+        ),
+        *[
+            (
+                "0029400001",
+                1994,
+                season_type,
+                600101 + i,
+                "Mate",
+                f"Laker{i}",
+                1610612747,
+                "LAL",
+                "home",
+                balancer_text if i == 0 else "23",
+                *stats,
+            )
+            for i in range(9)
+        ],
+        *(
+            []
+            if single_team
+            else [
+                (
+                    "0029400001",
+                    1994,
+                    season_type,
+                    600201 + i,
+                    "Opp",
+                    f"Bull{i}",
+                    1610612741,
+                    "CHI",
+                    "away",
+                    "24",
+                    *stats,
+                )
+                for i in range(10)
+            ]
+        ),
+    ]
+    _write_parquet(raw_dir / "player_boxscores_1994.parquet", columns, rows)
 
 
 def test_canonicalize_native_mmss_minutes_and_real_plus_minus(tmp_path: Path) -> None:
@@ -772,18 +817,25 @@ def test_canonicalize_native_mmss_minutes_and_real_plus_minus(tmp_path: Path) ->
 
     raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
     _write_native_fixture(raw_dir)
-    report = canonicalize_nba_native(raw_dir, out_dir, overlap_ids={600012})
+    report = canonicalize_nba_native(
+        raw_dir, out_dir, overlap_ids={600012}, allow_missing_manifest=True
+    )
     season = report["seasons"]["1993"]
     assert season["games_by_type"] == {"regular": 1}
-    assert season["teams"] == 1
+    assert season["teams"] == 2
+    assert season["rows"] == 20
     assert season["plus_minus_placeholder_all_zero"] is False
     assert season["athletes_in_overlap_set"] == 1
     with duckdb.connect() as con:
         row = con.execute(
-            f"SELECT person_id, nba_game_id, minutes, plus_minus, fg3m, pts "
-            f"FROM read_parquet('{out_dir / 'historical_box_player.parquet'}')"
+            f"SELECT person_id, nba_game_id, minutes, plus_minus, fg3m, pts, "
+            f"athlete_id, source_system, source_team_id "
+            f"FROM read_parquet('{out_dir / 'historical_box_player.parquet'}') "
+            f"WHERE person_id = 600012"
         ).fetchone()
-    assert row == (600012, "0029400001", 2052.0, 7.0, 0, 25)
+    # MM:SS is decimal minutes (34 + 12/60), not seconds; native rows carry no ESPN
+    # athlete id, and the NBA team id sits under source_team_id/source_system (#506).
+    assert row == (600012, "0029400001", 34.2, 7.0, 0, 25, None, "nba_stats", 1610612747)
 
 
 def test_canonicalize_native_rejects_unknown_season_type(tmp_path: Path) -> None:
@@ -792,7 +844,7 @@ def test_canonicalize_native_rejects_unknown_season_type(tmp_path: Path) -> None
     raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
     _write_native_fixture(raw_dir, season_type="1")
     with pytest.raises(ValueError, match="unknown season_type_id"):
-        canonicalize_nba_native(raw_dir, out_dir, overlap_ids=set())
+        canonicalize_nba_native(raw_dir, out_dir, overlap_ids=set(), allow_missing_manifest=True)
     assert not out_dir.exists()
 
 
@@ -817,3 +869,197 @@ def test_canonicalize_refuses_non_empty_output_dir(tmp_path: Path) -> None:
         canonicalize(raw_dir, out_dir, overlap_ids=set())
     assert (out_dir / "keep.txt").read_text(encoding="utf-8") == "keep"
     assert not (out_dir / "report.json").exists()
+
+
+def test_minutes_expression_is_decimal_minutes_in_both_formats() -> None:
+    from bil.data.historical_box import _minutes_expression
+
+    with duckdb.connect() as con:
+        out = []
+        for value in ("34:12", "34", "0:00", None, "45:15"):
+            con.execute("CREATE OR REPLACE TEMP TABLE probe (minutes VARCHAR)")
+            con.execute("DELETE FROM probe")
+            con.execute("INSERT INTO probe VALUES (?)", [value])
+            out.append(con.execute(f"SELECT {_minutes_expression()} FROM probe").fetchone()[0])
+    assert out == [34.2, 34.0, 0.0, None, 45.25]
+
+
+def _manifest_dir(raw_dir: Path, *, artifacts: list[str], expected_names: list[str]) -> dict:
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    expected = {}
+    entries = []
+    for name in expected_names:
+        path = raw_dir / name
+        data = f"bytes:{name}".encode()
+        path.write_bytes(data)
+        expected[name] = (_sha256(data), len(data))
+    if artifacts is not None:
+        for name in artifacts:
+            sha, size = expected.get(name, (_sha256(b"x"), 1))
+            entries.append({"name": name, "sha256": sha, "size_bytes": size})
+        (raw_dir / "manifest.json").write_text(
+            json.dumps({"schema_version": 1, "artifacts": entries}), encoding="utf-8"
+        )
+    return expected
+
+
+def test_verify_manifest_fails_closed() -> None:
+    from bil.data.historical_box import _verify_manifest
+
+    with pytest.raises(ValueError, match="manifest.json missing"):
+        _verify_manifest(Path("nonexistent-raw-for-test"), {"a.parquet": ("x", 1)})
+
+
+def test_verify_manifest_exact_cover_and_refusals(tmp_path: Path) -> None:
+    from bil.data.historical_box import _verify_manifest
+
+    raw_dir = tmp_path / "raw"
+    expected = _manifest_dir(
+        raw_dir, artifacts=["a.parquet", "b.parquet"], expected_names=["a.parquet", "b.parquet"]
+    )
+    _verify_manifest(raw_dir, expected)  # exact cover passes
+
+    (raw_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "name": "a.parquet",
+                        "sha256": expected["a.parquet"][0],
+                        "size_bytes": expected["a.parquet"][1],
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="do not cover"):
+        _verify_manifest(raw_dir, expected)
+
+    _manifest_dir(raw_dir, artifacts=["a.parquet", "a.parquet"], expected_names=[])
+    with pytest.raises(ValueError, match="duplicate"):
+        _verify_manifest(raw_dir, expected)
+
+    _manifest_dir(
+        raw_dir, artifacts=["a.parquet", "b.parquet"], expected_names=["a.parquet", "b.parquet"]
+    )
+    (raw_dir / "c.parquet").write_bytes(b"unpinned")
+    with pytest.raises(ValueError, match="unpinned parquet"):
+        _verify_manifest(raw_dir, expected)
+    (raw_dir / "c.parquet").unlink()
+
+    (raw_dir / "a.parquet").write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="differs from manifest"):
+        _verify_manifest(raw_dir, expected)
+
+
+def test_canonicalize_native_refuses_missing_manifest_by_default(tmp_path: Path) -> None:
+    from bil.data.historical_box import canonicalize_nba_native
+
+    raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
+    _write_native_fixture(raw_dir)
+    with pytest.raises(ValueError, match="manifest.json missing"):
+        canonicalize_nba_native(raw_dir, out_dir, overlap_ids=set())
+    assert not out_dir.exists()
+
+
+def test_canonicalize_native_sanity_rejects_single_team_game(tmp_path: Path) -> None:
+    from bil.data.historical_box import canonicalize_nba_native
+
+    raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
+    _write_native_fixture(raw_dir, single_team=True)
+    with pytest.raises(ValueError, match="exactly 2 teams"):
+        canonicalize_nba_native(raw_dir, out_dir, overlap_ids=set(), allow_missing_manifest=True)
+    assert not out_dir.exists()
+    assert not list(tmp_path.glob(".*staging-*"))
+
+
+def _copy_fixture_season(raw_dir: Path, *, rename_athlete: bool = False) -> None:
+    """Duplicate the 1995-ending ESPN fixture as a second season (1996-ending)."""
+    import shutil
+
+    shutil.copyfile(raw_dir / "player_box_1995.parquet", raw_dir / "player_box_1996.parquet")
+    shutil.copyfile(raw_dir / "team_box_1995.parquet", raw_dir / "team_box_1996.parquet")
+    if rename_athlete:
+        path = raw_dir / "player_box_1996.parquet"
+        with duckdb.connect() as con:
+            con.execute(f"CREATE TABLE t AS SELECT * FROM read_parquet('{path}')")
+            con.execute("UPDATE t SET athlete_display_name = 'ZZZ Unknown' WHERE athlete_id = 101")
+            con.execute(f"COPY t TO '{path}.tmp' (FORMAT PARQUET)")
+        Path(f"{path}.tmp").replace(path)
+
+
+def test_crosswalk_collapses_athlete_seasons_to_one_row_per_athlete(tmp_path: Path) -> None:
+    raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
+    _write_raw_box_fixture(raw_dir)
+    _copy_fixture_season(raw_dir)
+    report = canonicalize(
+        raw_dir, out_dir, overlap_ids={600012, 800001}, allow_missing_manifest=True
+    )
+    # 3 athletes x 2 seasons collapse to 3 crosswalk rows; seasons counted separately.
+    assert report["crosswalk_athlete_seasons"] == 6
+    assert report["crosswalk_athletes_total"] == report["crosswalk_distinct_athletes"] == 3
+    with duckdb.connect() as con:
+        assert con.execute(
+            f"SELECT count(*), count(DISTINCT athlete_id) "
+            f"FROM read_parquet('{out_dir / 'player_crosswalk.parquet'}')"
+        ).fetchone() == (3, 3)
+
+
+def test_crosswalk_inconsistent_resolution_across_seasons_raises(tmp_path: Path) -> None:
+    raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
+    _write_raw_box_fixture(raw_dir)
+    _copy_fixture_season(raw_dir, rename_athlete=True)
+    with pytest.raises(ValueError, match="resolves inconsistently"):
+        canonicalize(raw_dir, out_dir, overlap_ids={600012, 800001}, allow_missing_manifest=True)
+    assert not out_dir.exists()
+
+
+def test_canonicalize_native_sanity_rejects_minutes_out_of_range(tmp_path: Path) -> None:
+    from bil.data.historical_box import canonicalize_nba_native
+
+    raw_dir, out_dir = tmp_path / "raw", tmp_path / "out"
+    _write_native_fixture(raw_dir)
+    path = raw_dir / "player_boxscores_1994.parquet"
+    with duckdb.connect() as con:
+        con.execute(f"CREATE TABLE t AS SELECT * FROM read_parquet('{path}')")
+        con.execute("UPDATE t SET minutes = '60' WHERE team_tricode = 'CHI'")
+        con.execute(f"COPY t TO '{path}.tmp' (FORMAT PARQUET)")
+    Path(f"{path}.tmp").replace(path)
+    with pytest.raises(ValueError, match=r"outside \[240, 390\]"):
+        canonicalize_nba_native(raw_dir, out_dir, overlap_ids=set(), allow_missing_manifest=True)
+    assert not out_dir.exists()
+
+
+def test_canonical_outputs_have_identical_schema_and_union(tmp_path: Path) -> None:
+    from bil.data.historical_box import canonicalize_nba_native
+
+    espn_raw, espn_out = tmp_path / "espn-raw", tmp_path / "espn-out"
+    _write_raw_box_fixture(espn_raw)
+    canonicalize(espn_raw, espn_out, overlap_ids={600012, 800001}, allow_missing_manifest=True)
+
+    native_raw, native_out = tmp_path / "native-raw", tmp_path / "native-out"
+    _write_native_fixture(native_raw)
+    canonicalize_nba_native(native_raw, native_out, overlap_ids=set(), allow_missing_manifest=True)
+
+    espn_path = str(espn_out / "historical_box_player.parquet")
+    native_path = str(native_out / "historical_box_player.parquet")
+    with duckdb.connect() as con:
+
+        def schema(path: str) -> list[tuple[str, str]]:
+            return [
+                (str(r[0]), str(r[1]))
+                for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{path}')").fetchall()
+            ]
+
+        assert schema(espn_path) == schema(native_path)
+        total = con.execute(
+            f"SELECT count(*) FROM read_parquet('{espn_path}') "
+            f"UNION ALL SELECT count(*) FROM read_parquet('{native_path}')"
+        ).fetchall()
+        union_count = con.execute(
+            f"SELECT count(*) FROM (SELECT * FROM read_parquet('{espn_path}') "
+            f"UNION ALL SELECT * FROM read_parquet('{native_path}'))"
+        ).fetchone()
+    assert total == [(6,), (20,)]
+    assert union_count == (26,)

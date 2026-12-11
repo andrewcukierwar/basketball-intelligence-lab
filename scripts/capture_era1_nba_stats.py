@@ -17,9 +17,12 @@ converts those to NULL by season (see ``ERA_NULL_FROM``): rebounds from
 from 1973-74, player TOV from 1977-78 (team TOV from 1973-74 - maintainer pilot
 must verify), 3PT from 1979-80. PLUS_MINUS handling is data-dependent
 (placeholder-zero seasons become NULL) and must be audited on the maintainer
-pilot before the full run. This script stores the raw payloads (re-serialized
-JSON, SHA-256 in the manifest); the era null-map is applied by the downstream
-ingest, not persisted here - row counts printed are post-map diagnostics.
+pilot before the full run. This script stores the exact HTTP response bytes
+verbatim (SHA-256 in the manifest is over those bytes, so an external verifier
+hashing the true response reproduces it); the era null-map below
+(``canonical_row``/``nullify_placeholder_plus_minus``) is retained as the
+downstream ingest's executable spec and is applied there, not persisted here -
+row counts printed are ``parse_payload`` shape/count diagnostics only.
 A partial output directory without ``manifest.json`` is an incomplete capture:
 delete it and rerun (the script refuses non-empty destinations).
 """
@@ -64,11 +67,12 @@ def build_url(
     season_type: str,
     player_or_team: str,
     *,
-    counter: int = 1000,
+    counter: int = 0,
     date_from: str | None = None,
     date_to: str | None = None,
 ) -> str:
-    """LeagueGameLog URL. ``Counter`` semantics are undocumented - pilot must compare counts."""
+    """LeagueGameLog URL. ``Counter`` defaults to 0 (the nba_api default); its semantics
+    are undocumented, so the pilot must compare counts across ``--counter`` values."""
     params = {
         "PlayerOrTeam": player_or_team,
         "Season": season_label(season_start_year),
@@ -159,6 +163,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--pilot-only", action="store_true", help="Only 1946-47, 1973-74, 1993-94")
     parser.add_argument("--interval-seconds", type=float, default=2.0)
+    parser.add_argument(
+        "--counter",
+        type=int,
+        default=0,
+        help="LeagueGameLog Counter param (nba_api defaults to 0; pilot compares 0 vs 1000)",
+    )
     parser.add_argument("--confirm-maintainer-run", action="store_true")
     args = parser.parse_args(argv)
     guard(os.environ, args.confirm_maintainer_run)
@@ -171,29 +181,24 @@ def main(argv: list[str] | None = None) -> int:
     for start in starts:
         for season_type in season_types:
             for grain in ("P", "T"):
-                url = build_url(start, season_type, grain)
+                url = build_url(start, season_type, grain, counter=args.counter)
                 if manifest:
                     time.sleep(args.interval_seconds)
-                payload = json.loads(_fetch(url))
-                rows = nullify_placeholder_plus_minus(
-                    [
-                        canonical_row(r, grain=grain, season_start_year=start)
-                        for r in parse_payload(payload)
-                    ]
-                )
+                raw_body = _fetch(url)
+                payload = json.loads(raw_body)
+                row_count = len(parse_payload(payload))
                 name = f"leaguegamelog_{grain}_{season_label(start)}_{season_type.replace(' ', '_')}.json"
-                raw = json.dumps(payload, sort_keys=True).encode()
-                (args.output / name).write_bytes(raw)
+                (args.output / name).write_bytes(raw_body)
                 manifest.append(
                     {
                         "name": name,
                         "url": url,
-                        "sha256": hashlib.sha256(raw).hexdigest(),
-                        "bytes": len(raw),
-                        "rows": len(rows),
+                        "sha256": hashlib.sha256(raw_body).hexdigest(),
+                        "bytes": len(raw_body),
+                        "rows": row_count,
                     }
                 )
-                print(f"{name}: {len(rows)} rows")
+                print(f"{name}: {row_count} rows")
     (args.output / "manifest.json").write_text(
         json.dumps({"schema_version": 1, "issue": 492, "requests": manifest}, indent=2) + "\n",
         encoding="utf-8",
