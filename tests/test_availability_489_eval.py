@@ -28,6 +28,7 @@ def _games():
             "actual_margin": 6.0,
             "predicted_margin": {"baseline": 4.0, "status": 5.0},
             "closing_home_spread": -5.0,
+            "closing_spread_basis": "details",
         },
         {
             "game_id": "g2",
@@ -40,6 +41,7 @@ def _games():
             "actual_margin": -3.0,
             "predicted_margin": {"baseline": -2.0, "status": -4.0},
             "closing_home_spread": 2.0,
+            "closing_spread_basis": "details",
         },
         {"game_id": "skipped", "actual_minutes": {}, "arms": {"baseline": {}}},
     ]
@@ -124,3 +126,18 @@ def test_evaluate_clock_validation_wired_and_mixed_week_labelling():
     with pytest.raises(ValueError, match="together"):
         evaluate(games, draws=50, seed=7, origin=origin)
     assert evaluate(games, draws=50, seed=7)["cluster_mode"] == "game"
+
+
+def test_week_deltas_use_only_paired_games_and_missing_basis_is_rejected():
+    games = _games()
+    del games[1]["arms"]["status"]
+    del games[1]["closing_spread_basis"]
+    games[0]["predicted_home_win_probability"] = {"baseline": 0.25, "status": 0.75}
+    output = evaluate(games, draws=50)
+    status = output["arms"]["status"]
+    assert status["paired_games"] == 1
+    assert status["vs_baseline"]["delta_mae"] == -5.0
+    assert status["vs_baseline"]["delta_rmse"] == -5.0
+    assert status["win_log_loss"] == pytest.approx(0.287682)
+    assert output["closing"]["games_with_closing"] == 1
+    assert output["closing"]["games_rejected_basis"] == 1
