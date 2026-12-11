@@ -68,7 +68,11 @@ def _continuous_manifest(registration: Path | None = None) -> dict[str, Any]:
     )
 
     if registration is None:
-        registration = _CONTINUOUS_REGISTRATION
+        # Prefer the repo-relative path (the luck.py convention): in CI the wheel
+        # installs bil into site-packages, where the REPO_ROOT-derived absolute
+        # path does not exist, but pytest runs from the checkout root.
+        relative = Path("docs/research/regular-season-continuous-v1.json")
+        registration = relative if relative.exists() else _CONTINUOUS_REGISTRATION
     if _sha256(registration) != _CONTINUOUS_REGISTRATION_SHA256:
         raise ValueError("regular-season continuous registration differs from its pin")
     manifest = cast(dict[str, Any], json.loads(registration.read_bytes()))

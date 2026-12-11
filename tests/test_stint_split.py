@@ -137,9 +137,14 @@ def test_regular_season_sources_are_the_490_cohort_and_leave_expanded_alone():
 
 
 def test_regular_season_sources_refuse_a_tampered_registration(tmp_path):
-    from bil.models.rapm.continuous_inputs import REGISTRATION
+    # Derive from this test file: in CI bil is installed into site-packages, so
+    # package-relative repo paths (REPO_ROOT) do not resolve there.
+    from pathlib import Path
 
-    manifest = json.loads(REGISTRATION.read_bytes())
+    registration = (
+        Path(__file__).resolve().parents[1] / "docs/research/regular-season-continuous-v1.json"
+    )
+    manifest = json.loads(registration.read_bytes())
     manifest["seasons"][0]["row_manifest_sha256"] = "0" * 64
     tampered = tmp_path / "registration.json"
     tampered.write_text(json.dumps(manifest))
