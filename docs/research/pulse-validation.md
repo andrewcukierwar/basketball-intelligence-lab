@@ -237,18 +237,19 @@ Every deviation in [pulse-methodology.md §5](pulse-methodology.md) applies. In 
 
 1. **Comparator config hash.** The first shared run failed before producing any result. `comparator_paths` passed each canonical comparator's freeze digest as its `config_hash`. For `bpm_bpm2` and `pipm_classic` the parquets' `config_hash` equals their freeze digest; for `xpm` it does not (`a0b5c239…` vs `74b44dbe…`), so M11's loader rejected it. The fix (9761203) passes the parquet's own config hash. It changes no arm, comparator, rule, metric or cohort. The freeze was re-recorded with an `amendments` entry (637df8b), and the native scoring was rerun with identical results and exports.
 2. **Game decision metric (after the shared results, on independent review of PR #504).** The first report decided game pairs on M11's margin-RMSE intervals, which use `team_outcomes.paired`'s seed 39. §7 specifies margin MSE with seed 2023. The fix captures M11's unchanged per-game predictions and computes the §7 metric. The committed JSON also gains the secondary shared views, restricted to the registered pairs. The freeze's second `amendments` entry records this. An intermediate record (ae8ec1c) carried the metric change before the amendment text and report filter were added (98cf4dc, a29d7fb). Runs under it (`native-r3`, `shared-r2`) are kept for audit. Score and shared were rerun under the final record, with identical possession results, exports and M11 cohort outputs. The only verdict that changes is Silver `current_pulse` vs `team_daily`, from worse to inconclusive. No Gold verdict changes.
-3. **Uncertainty diagnostic.** The movement SQL has no ORDER BY and `spearman` uses ordinal ranks, so tied values make ρ nondeterministic at about 1e-8. This is left for a later freeze.
+3. **Mechanical rebind on merging main.** Main's #491 added 1996–2000 pins and a `has_pbpstats` gate to `bil/data/pilot_sources.py`, a hashed module. This matches the EPM rebind (ADR-0070). The re-recorded freeze differs only in that hash and a third `amendments` entry (2d0e04f, sha256 9498f663…). Score and shared were rerun under it (`native-rebind`, `shared-rebind`), with identical results, exports, M11 cohorts and game MSE.
+4. **Uncertainty diagnostic.** The movement SQL has no ORDER BY and `spearman` uses ordinal ranks, so tied values make ρ nondeterministic at about 1e-8. This is left for a later freeze.
 
 ## Reproduction
 
 ```sh
 D=/path/to/data C=$D/processed/m11/issue-347-four-model-v1/rating-cache
 python -m bil.models.pulse.validation freeze $D $C           # writes docs/research/pulse-freeze-v1.json; commit it
-python -m bil.models.pulse.validation score  $D $C $D/processed/pulse-validation-v1/native-final
+python -m bil.models.pulse.validation score  $D $C $D/processed/pulse-validation-v1/native-rebind
 python -m bil.models.pulse.validation shared $D $C $D/processed/openrapm/v3-run/baseline.npz \
-    $D/processed/pulse-validation-v1/shared-final --exports $D/processed/pulse-validation-v1/native-final
-python -m bil.models.pulse.validation report $D/processed/pulse-validation-v1/native-final/native.json \
-    $D/processed/pulse-validation-v1/shared-final/benchmark.json docs/research/pulse-validation-v1.json
+    $D/processed/pulse-validation-v1/shared-rebind --exports $D/processed/pulse-validation-v1/native-rebind
+python -m bil.models.pulse.validation report $D/processed/pulse-validation-v1/native-rebind/native.json \
+    $D/processed/pulse-validation-v1/shared-rebind/benchmark.json docs/research/pulse-validation-v1.json
 ```
 
 Native scoring took 32 s (peak 2.1 GB) and the shared run about 245 s (manifest `runtime_seconds`), on the 16-GB host. Inputs: `pulse-season-v4` (be8280d) and `pulse-current-v1` (bae3663, block filter), with θ from `pulse-current-v1-fit`.

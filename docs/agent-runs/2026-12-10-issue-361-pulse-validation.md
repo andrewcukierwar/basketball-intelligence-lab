@@ -6,7 +6,8 @@
 - **Branch / commit / PR:** `claude/issue-361-pulse-validation`, PR #504.
   - Harness: e7357e4. Freeze: 8d09467.
   - Amendment 1: fix 9761203, record 637df8b.
-  - Amendment 2 (review): ae8ec1c and 98cf4dc, final record a29d7fb (sha256 ec920864…).
+  - Amendment 2 (review): ae8ec1c and 98cf4dc, record a29d7fb (sha256 ec920864…).
+  - Amendment 3 (mechanical rebind after merging main; `pilot_sources.py` only): 5623a47, final record 2d0e04f (sha256 9498f663…).
 
 ## Objective and authorized scope
 
@@ -21,7 +22,7 @@ Freeze, then score, Season PULSE v4 and Current PULSE v1 with every §7 ablation
   - `report`.
 - `tests/test_pulse_validation.py`: 12 tests covering the arm tables, ADR extraction, export checks, adapters, verdicts, the loader wrapper, comparator config hashes, game-MSE capture and mapping.
 - `docs/research/pulse-freeze-v1.json` (committed before scoring; two disclosed amendments), `pulse-validation.md` and `pulse-validation-v1.json`.
-- Private outputs are in `data/processed/pulse-validation-v1/`. The final outputs are `native-final` and `shared-final`; the committed JSON is built from these. Earlier runs, kept for audit, are `native`, `native-r2`, `native-r3`, `shared` and `shared-r2`.
+- Private outputs are in `data/processed/pulse-validation-v1/`. The final outputs are `native-rebind` and `shared-rebind` (identical to `native-final` and `shared-final`); the committed JSON is built from these. Earlier runs, kept for audit, are `native`, `native-r2`, `native-r3`, `shared` and `shared-r2`.
 - **Review remediation (Opus, PR #504).**
   - Game pairs are now decided on §7's margin MSE (seed 2023). It is computed from M11's own per-game predictions, captured via a `game_scores` wrapper and checked against M11's RMSE. Previously they were decided on M11's RMSE intervals (seed 39).
   - The secondary shared views (context-matched and context-free, role, home/away, all game slots, Brier, calibration) are in the JSON and the doc, restricted to the registered pairs.
@@ -47,7 +48,7 @@ Freeze, then score, Season PULSE v4 and Current PULSE v1 with every §7 ablation
 
 | Check | Actual result |
 | --- | --- |
-| `pytest -q` (full) | Pass: 1601 passed, 4 skipped (at the final head) |
+| `pytest -q` (full) | Pass: 1636 passed, 4 skipped (merged with main, final head) |
 | `ruff check`, `ruff format --check`, `mypy src` (strict) | Pass |
 | `check_freeze` against the committed record | Pass (score and shared both ran it) |
 | Native rerun reproducibility | Results and exports identical; movement Spearman Δ ≤ 6e-9 |

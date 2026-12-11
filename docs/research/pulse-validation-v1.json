@@ -1,6 +1,6 @@
 {
- "freeze_sha256": "ec920864976a510768af4db6369aeb86119a65352d15f5c8207d8c1fe7226b20",
- "git_commit": "a29d7fba7013fe15a473396419d64d6c9801a710",
+ "freeze_sha256": "9498f663c8c8afe049d878b4e7bc7336ce1051532e3ec6eba83ea35d59632948",
+ "git_commit": "2d0e04f84e2c1968392effd8399947ea8fd6b5a6",
  "native": {
   "coverage_rows": {
    "current_pulse": 623075,
@@ -32,9 +32,9 @@
    "season_pulse_ahead_prior_ridge_lgbm": "98d8ea9faab9c678a259b102bbea28660986a684819de01ac8a74464f1438fa8",
    "season_pulse_ahead_prior_zero": "28288692be71c38d0374958910fd71fda7397df4b369e35334970f7fa80cac23"
   },
-  "freeze_sha256": "ec920864976a510768af4db6369aeb86119a65352d15f5c8207d8c1fe7226b20",
-  "git_commit": "a29d7fba7013fe15a473396419d64d6c9801a710",
-  "peak_memory_mib": 2002.5625,
+  "freeze_sha256": "9498f663c8c8afe049d878b4e7bc7336ce1051532e3ec6eba83ea35d59632948",
+  "git_commit": "2d0e04f84e2c1968392effd8399947ea8fd6b5a6",
+  "peak_memory_mib": 2141.140625,
   "results": {
    "outer_gold_2023_25": {
     "exposure": "previously_inspected",
@@ -2488,7 +2488,7 @@
     ]
    }
   },
-  "runtime_seconds": 31.884113000007346,
+  "runtime_seconds": 31.848308874992654,
   "uncertainty_movement": {
    "outer_gold_2023_25": {
     "deciles": [
@@ -2498,7 +2498,7 @@
      },
      {
       "abs_move_mean": 0.25060919993685743,
-      "u_mean": 1.6252342507154962
+      "u_mean": 1.6252342507154958
      },
      {
       "abs_move_mean": 0.2318217519015926,
@@ -2530,11 +2530,11 @@
      },
      {
       "abs_move_mean": 0.04371585635583976,
-      "u_mean": 2.2384951919688487
+      "u_mean": 2.2384951919688483
      }
     ],
     "pairs": 203565,
-    "spearman": -0.47260921066080014
+    "spearman": -0.4726092084542692
    },
    "silver_2025_26": {
     "deciles": [
@@ -2548,7 +2548,7 @@
      },
      {
       "abs_move_mean": 0.26096453705620504,
-      "u_mean": 1.6514934055879769
+      "u_mean": 1.6514934055879764
      },
      {
       "abs_move_mean": 0.2692206390682992,
@@ -2564,23 +2564,23 @@
      },
      {
       "abs_move_mean": 0.21921738349094896,
-      "u_mean": 1.8640796195156362
+      "u_mean": 1.8640796195156364
      },
      {
       "abs_move_mean": 0.12441211720214003,
       "u_mean": 1.9379742917024865
      },
      {
-      "abs_move_mean": 0.11546557836298085,
+      "abs_move_mean": 0.11546557836298088,
       "u_mean": 2.0364988091822984
      },
      {
       "abs_move_mean": 0.055746907686583254,
-      "u_mean": 2.23862297829506
+      "u_mean": 2.2386229782950595
      }
     ],
     "pairs": 103183,
-    "spearman": -0.4218813233411627
+    "spearman": -0.42188131031508314
    }
   }
  },
@@ -34995,7 +34995,7 @@
    }
   }
  },
- "shared_git_commit": "a29d7fba7013fe15a473396419d64d6c9801a710",
+ "shared_git_commit": "2d0e04f84e2c1968392effd8399947ea8fd6b5a6",
  "shared_player_diagnostics": {
   "2023": {
    "agreement": {
