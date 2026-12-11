@@ -10,6 +10,12 @@
 - **What a promotion means.** It makes a mechanism an M12 (#48) candidate that must be tested on a fresh, preregistered cohort. It is not a confirmatory finding.
 - **No retuning.** No model was fit, tuned or dropped after scoring.
 
+> **Supplement v1 (#520, 2026-12-11).** [m11-final-supplement-v1.md](m11-final-supplement-v1.md) and [its JSON](m11-final-supplement-v1.json) correct and extend this study. They are post hoc, and they change no model, weight or registered verdict. They supersede these readings below:
+> - the defense finding (Summary item 5 and "Not mechanisms"): role-only views vs. component swaps;
+> - the year-to-year stability ranking: a common player panel changes it, and LEBRON drops from near the top to second-last;
+> - the ARC mechanism input (Errata 1);
+> - Errata 4 and 5: the residual correlations and the playoff game ensemble tests are now published.
+
 ## Summary
 
 1. **The ten models form two paradigms.** One cluster correlates at 0.92–0.98 on possession signals: `epm_v2`, `ei_daily`, `darko_dpm`, `current_pulse` and `arc`. All five are box-prior models updated daily. The second group correlates with that cluster at only 0.76–0.84: `lebron`, `openrapm`, `pipm_classic` and `bpm_bpm2`. These are RAPM-centred or box-composite models with luck or team adjustments. `xpm` sits between the two (0.81–0.91). Within the cluster, `current_pulse` correlates with `darko_dpm` at 0.96 on signals and 0.997 on projected-game errors.
@@ -177,7 +183,7 @@ The target is the following season's independent single-season zero-prior RAPM, 
 | `current_pulse` | 0.426 | 0.443 | 0.925 | 0.932 |
 | `arc` | 0.389 | 0.409 | 0.910 | 0.917 |
 
-`xpm` and `pipm_classic` predict next-season RAPM best (`xpm` 0.446 and 0.481; `pipm_classic` 0.461 and 0.467). `bpm_bpm2` and `arc` predict it worst. The daily box-prior paradigm is the most stable year to year: `darko_dpm`, `current_pulse` and `arc` are all at least 0.91. `openrapm` (0.68–0.72) and `epm_v2` (0.69–0.79) are the least stable.
+`xpm` and `pipm_classic` predict next-season RAPM best (`xpm` 0.446 and 0.481; `pipm_classic` 0.461 and 0.467). `bpm_bpm2` and `arc` predict it worst. The daily box-prior paradigm is the most stable year to year: `darko_dpm`, `current_pulse` and `arc` are all at least 0.91. `openrapm` (0.68–0.72) and `epm_v2` (0.69–0.79) are the least stable. **Superseded (#520):** these stability values come from each arm's own player pool, which ranges from 507 to 2,154 players. On a common panel of 507 and 517 players, `current_pulse`, `arc` and `darko_dpm` stay the most stable. LEBRON falls to 0.777 and 0.738, and EPM v2 rises to 0.822 and 0.807; see [supplement §2](m11-final-supplement-v1.md#2-year-to-year-stability-on-a-common-player-panel-p2).
 
 ## Head-to-head
 
@@ -662,7 +668,7 @@ The plan, the freeze and the runner are hash-bound, so these are disclosed here 
 1. **ARC mechanism input (plan §6, `MECHANISMS`, freeze `mechanisms`).**
    - The cited `arc − arc_box_reg` calibrated value, +0.65 [−0.83, +2.06], is the #459 v1 rescore.
    - The bound arm is ARC v2 (`arc-loki-validation-v3.json`). Its Gold value is −0.95 [−2.44, +0.58]; the demeaned value is +0.32 [−1.21, +1.80].
-   - Both intervals span 0, so the ablation is still not a gain, and the verdict (*test in M12*) is unchanged.
+   - Both intervals span 0, so the ablation is still not a gain, and the verdict (*test in M12*) is unchanged. The machine-readable correction is `arc_mechanism_correction` in [supplement v1](m11-final-supplement-v1.json).
 2. **Blend slope.**
    - The registered slope (plan §4) runs through the origin on the matched view, so per-arm level differences (#403) bias it.
    - The level-free weights above are post hoc and use no new outcome data. They are computed exactly from the committed fields. With e = `mean_error`, b the registered slope and d = `rms_disagreement`:
@@ -672,8 +678,8 @@ The plan, the freeze and the runner are hash-bound, so these are disclosed here 
      - slope = (b·h² − m_h·m_r)/(h² − m_h²)
    - Readings that relied on the registered weights were corrected.
 3. **Calibration direction.** A logistic recalibration slope above 1 means *under*-confident probabilities (`team_outcomes.calibration`). The first draft said over-confident; it is corrected above.
-4. **Regime `signal_correlation`** (`analysis.cohorts.*.regimes.*.*.versus`) correlates full predictions, including the shared level and context offset. It is therefore inflated relative to plan §4's signal correlation. It is not quoted here. The cohort-level `signal_correlation` matrices and `rms_disagreement` use signals and are unaffected.
-5. **Playoff game ensembles and correlations were not computed.** Plan §5 lists playoffs for the tests. Possession tests were run for the playoffs; game-level ensembles and game error correlations cover the regular season only, with about 80–170 playoff games per cohort.
+4. **Regime `signal_correlation`** (`analysis.cohorts.*.regimes.*.*.versus`) correlates full predictions, including the shared level and context offset. It is therefore inflated relative to plan §4's signal correlation. It is not quoted here. Residual, rating-signal and prediction correlations are published separately in [supplement v1 §1](m11-final-supplement-v1.md). The cohort-level `signal_correlation` matrices and `rms_disagreement` use signals and are unaffected.
+5. **Playoff game ensembles and correlations were not computed.** Plan §5 lists playoffs for the tests. Possession tests were run for the playoffs; game-level ensembles and game error correlations cover the regular season only, with about 80–170 playoff games per cohort. They are now published in [supplement v1 §3](m11-final-supplement-v1.md): inconclusive in both cohorts.
 6. **Plan §1 wording.** `pipm_classic` and `bpm_bpm2` use M11 v1's −2.0 game replacement (ADR-0065), not the 0 of their own #332 and #338 shared runs. Every arm reproduces its M11 v1 or frontier-validation record exactly.
 7. **Plan §4 wording.** M11's registered `rookie` segment (debut date) and `traded` segment (team changes before the possession) use same-season appearance histories. `low_minute` uses only prior-season minutes. The new Original masks use only prior-season box logs and context columns.
 8. **Base arms and `unique`.** `orthogonality()` marks a base arm `unique` on the Gold `all − all−X` test alone, because base arms are never tested for increments. Neither base arm is unique in Gold, so no verdict is affected.
