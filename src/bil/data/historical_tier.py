@@ -11,6 +11,20 @@ not relaxed at any tier (ADR-0022, ADR-0051): bronze eligibility requires
 Segregation is by construction: bronze years are admitted nowhere in the
 gold/silver pin lists, and this module is the only bronze gate. Consumers
 that want bronze builds must call :func:`require_bronze`.
+
+Boundary rationale (#508 review of ADR-0068): the 2002--03 season start year
+is included although 2003--04 has an identical measured profile (both one
+playoff game short of gold, both pass these floors easily) - the cutoff is
+scope, not quality. #491 built new seasons 1996--97..2001--02 and swept the
+pre-existing 2001--02/2002--03 builds into the bronze-eligible receipt;
+2003--04 was simply never swept in. 2002--03 is therefore dual-regime:
+bronze-eligible here (both season types) while ADR-0045 enrols it
+regular-season-only as ``HISTORY_ONLY`` (never an SPM target season or
+origin). Its canonical rows exist under the ADR-0045 pins
+(``issue-162-rows-v1`` / ``issue-490-rows-v1``), which is why no
+``2002-03/issue-491-rows-v1`` row set was built. Bronze eligibility does not
+override the ADR-0045 history-only restriction: any future bronze loader
+must carry it for 2002--03 unless a later ADR supersedes it.
 """
 
 from __future__ import annotations

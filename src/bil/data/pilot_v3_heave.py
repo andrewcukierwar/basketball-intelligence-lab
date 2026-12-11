@@ -4,7 +4,7 @@ From 2025–26 the NBA records a missed end-of-period heave as a team field goal
 not a player's (NBA.com/AP, 2025-09-12: a shot in the last 3 s of a quarter, from 36 ft or
 more, on a play that starts in the backcourt). V3 writes it as ``('Heave', 'Team Field Goal
 Attempt')`` with no person, team, result or score. Its only team evidence is the
-description, such as ``ROCKETS Heave``. The frozen ``v3-live-events-2`` table has no such
+description, such as ``ROCKETS Heave``. The frozen ``v3-live-events-3`` table has no such
 pair, so revision 3 quarantined every game with one.
 
 This experimental step, ``v3-heave-1``, rewrites each heave as a missed shot by the team,
@@ -85,7 +85,7 @@ def heave_games(
     """Each box game's rebuilt V2 rows with heaves mapped, or the GameIssue that stopped it.
 
     With ``fallback``, a game that has no liveData takes its secondary players from its V3
-    text (``v3-native-1``) instead of quarantining. Such a game also has no liveData
+    text (``v3-native-2``) instead of quarantining. Such a game also has no liveData
     cross-checks, so the build labels it ``no_livedata``.
     """
     actions = v3_actions(v3_path)

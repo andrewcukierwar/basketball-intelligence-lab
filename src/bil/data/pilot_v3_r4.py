@@ -1,7 +1,7 @@
 """Revision-4 V3 event source candidate (#191, development on exposed seasons).
 
 ``v3-r4-1`` is the ``v3heavefb`` source (team heaves as team missed shots, with the
-``v3-native-1`` per-game fallback for games without liveData) plus three general rules
+``v3-native-2`` per-game fallback for games without liveData) plus three general rules
 developed on 2023–26, all ahead of the frozen ``rebuild_game``:
 
 - **Bench technicals.** V3 records a bench non-unsportsmanlike technical as
@@ -129,7 +129,7 @@ def r4_games(
 
     ``offers`` receives, by game, the liveData-clock rebuild that the build may retry.
     ``labels`` receives, by game, the provenance strata of the rules that touched it.
-    A game without liveData takes the ``v3-native-1`` fallback with rule D3 and carries the
+    A game without liveData takes the ``v3-native-2`` fallback with rule D3 and carries the
     build's ``no_livedata`` stratum. ``live_path=None`` (a season with no liveData archive)
     makes every game take that fallback, with no liveData-clock offers.
     """

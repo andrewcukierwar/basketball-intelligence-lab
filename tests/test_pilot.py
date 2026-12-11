@@ -1657,3 +1657,242 @@ def test_same_clock_rule_leaves_an_early_quarantine_unchanged(tmp_path: Path) ->
         True,
     )
     assert rows["game_review"][0]["reason"] == "missing_v2_game"
+
+
+# --- #508: V3 order guard, post-dedup period-start labels, scoped JumpBall patch -----------
+
+
+def _raw(num: int, msgtype: str, clock: str = "12:00", period: str = "1") -> RawEvent:
+    return RawEvent(
+        {
+            "EVENTNUM": str(num),
+            "EVENTMSGTYPE": msgtype,
+            "PERIOD": period,
+            "PCTIMESTRING": clock,
+            "HOMEDESCRIPTION": "",
+            "VISITORDESCRIPTION": "",
+        },
+        [num],
+    )
+
+
+def _mocked_build_game(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    events: list[RawEvent],
+    v3_order: list[int],
+    parse_calls: list[list[int]],
+) -> dict[str, Any]:
+    from types import SimpleNamespace
+
+    from bil.data.pilot_inputs import CrossFeed
+
+    game = GameBox("0021700001", date(2017, 10, 20), 100, 200, 0, 0)
+    roster = {1: PlayerBox(100, 0, 0)}
+
+    def fake_parse(
+        _game: object,
+        stream: dict[int, RawEvent],
+        _shots: object,
+        _scratch: object,
+        archived: list[int],
+        _starters: object = None,
+        **_kwargs: object,
+    ) -> object:
+        parse_calls.append(list(archived))
+        return SimpleNamespace(
+            events=[SimpleNamespace(event_num=n) for n in stream],
+            possessions=[],
+            unresolved_possessions=0,
+            v3_order=False,
+            livedata_starters=frozenset(),
+        )
+
+    monkeypatch.setattr(pilot, "parse_game", fake_parse)
+    monkeypatch.setattr(
+        pilot,
+        "normalize_game",
+        lambda *a, **k: {"possession": [], "score_allocation": [], "event": []},
+    )
+    monkeypatch.setattr(pilot, "compare_periods", lambda *_: (True, 1))
+    artifact = {
+        "artifact_id": "x",
+        "name": "x",
+        "uri": "",
+        "source_id": "s",
+        "upstream_namespace": "nba",
+        "source_revision": None,
+        "sha256": "0",
+        "size_bytes": 0,
+        "retrieved_at": "2026-11-23T00:00:00+00:00",
+        "rights_ref": "x",
+    }
+    return pilot._build_game(
+        game,
+        roster,
+        events,
+        {},
+        V3Game({1: (0, 0)}, Counter(), v3_order),
+        [artifact] * 7,  # type: ignore[list-item]
+        tmp_path,
+        "h",
+        "2026-11-23T00:00:00+00:00",
+        CrossFeed(has_livedata=True),
+        2017,
+    )
+
+
+def test_synthetic_zero_v3_order_entry_is_dropped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[int]] = []
+    rows = _mocked_build_game(
+        tmp_path, monkeypatch, [_raw(1, "12"), _raw(2, "2"), _raw(3, "13")], [0, 1, 2, 3], calls
+    )
+    review = rows["game_review"][0]
+    assert review["accepted"] is True
+    assert calls == [[1, 2, 3]]  # only the synthetic 0 was dropped before parse_game
+
+
+def test_v3_only_nonzero_order_entry_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[int]] = []
+    rows = _mocked_build_game(
+        tmp_path, monkeypatch, [_raw(1, "12"), _raw(2, "2"), _raw(3, "13")], [1, 2, 3, 42], calls
+    )
+    review = rows["game_review"][0]
+    assert review["accepted"] is False
+    assert review["reason"] == "unresolved_event_order"
+    assert calls == []  # never reaches the parser: the discrepancy quarantines first
+
+
+def test_conflicting_duplicate_gets_no_jumpball_labels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[int]] = []
+    rows = _mocked_build_game(
+        tmp_path,
+        monkeypatch,
+        [_raw(1, "10"), _raw(1, "10", clock="11:59"), _raw(2, "12"), _raw(3, "13")],
+        [1, 2, 3],
+        calls,
+    )
+    review = rows["game_review"][0]
+    assert review["accepted"] is False and review["reason"] == "conflicting_event_id"
+    assert "jumpball_period_start" not in review["strata"]
+    assert "duplicate_period_start" not in review["strata"]
+    codes = {r["code"] for r in rows["quality_issue"]}
+    assert "jumpball_period_start" not in codes and "duplicate_period_start" not in codes
+
+
+def test_exact_duplicate_period_start_is_source_repeat_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[int]] = []
+    rows = _mocked_build_game(
+        tmp_path,
+        monkeypatch,
+        [_raw(1, "12"), _raw(1, "12"), _raw(2, "2"), _raw(3, "13")],
+        [1, 2, 3],
+        calls,
+    )
+    review = rows["game_review"][0]
+    assert review["accepted"] is True
+    assert "source_repeat" in review["strata"]
+    assert "duplicate_period_start" not in review["strata"]
+
+
+def test_distinct_duplicate_period_starts_are_labeled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[int]] = []
+    rows = _mocked_build_game(
+        tmp_path, monkeypatch, [_raw(1, "12"), _raw(2, "12"), _raw(3, "2")], [1, 2, 3], calls
+    )
+    review = rows["game_review"][0]
+    assert review["accepted"] is True
+    assert "duplicate_period_start" in review["strata"]
+
+
+def test_jumpball_first_period_is_labeled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[int]] = []
+    rows = _mocked_build_game(
+        tmp_path, monkeypatch, [_raw(1, "10"), _raw(2, "2"), _raw(3, "13")], [1, 2, 3], calls
+    )
+    review = rows["game_review"][0]
+    assert review["accepted"] is True
+    assert "jumpball_period_start" in review["strata"]
+
+
+def test_importing_pilot_parser_does_not_mutate_stats_jump_ball() -> None:
+    import os
+    import subprocess
+    import sys
+
+    src = str(Path(__file__).resolve().parents[1] / "src")
+    code = (
+        "from pbpstats.resources.enhanced_pbp.stats_nba.jump_ball import StatsJumpBall\n"
+        "from pbpstats.resources.enhanced_pbp.enhanced_pbp_item import EnhancedPbpItem\n"
+        "assert 'current_players' not in StatsJumpBall.__dict__\n"
+        "import bil.data.pilot_parser\n"
+        "assert 'current_players' not in StatsJumpBall.__dict__\n"
+        "assert StatsJumpBall.current_players is EnhancedPbpItem.__dict__['current_players']\n"
+    )
+    env = {**os.environ, "PYTHONPATH": src}
+    subprocess.run([sys.executable, "-c", code], check=True, env=env)
+
+
+def test_parse_game_scopes_jumpball_patch_and_materializes_starters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    game, _, _, _ = synthetic_game()
+    tip = object.__new__(pilot_parser.StatsJumpBall)
+    tip.period_starters = {100: [1, 2, 3, 4, 5], 200: [6, 7, 8, 9, 10]}  # type: ignore[attr-defined]
+    tip.previous_event = None  # type: ignore[attr-defined]
+
+    class FakeLoader:
+        def __init__(self, *_args: object) -> None:
+            self.events = [tip]
+            self.items: list[object] = []
+
+    monkeypatch.setattr(pilot_parser, "StatsNbaPossessionLoader", FakeLoader)
+    result = pilot_parser.parse_game(
+        game,
+        {1: RawEvent({"EVENTNUM": "1"}, [2])},
+        {game.home_id: [], game.away_id: []},
+        tmp_path,
+    )
+    # The pbpstats class is untouched after the scoped patch exits...
+    assert "current_players" not in pilot_parser.StatsJumpBall.__dict__
+    # ...while the materialized instance keeps starters semantics for normalize_game.
+    assert isinstance(result.events[0], pilot_parser.StatsJumpBall)
+    assert result.events[0].current_players == tip.period_starters
+
+
+def test_parse_game_restores_jumpball_class_on_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    game, _, _, _ = synthetic_game()
+
+    def boom(*_args: object) -> None:
+        raise RuntimeError("loader boom")
+
+    monkeypatch.setattr(pilot_parser, "StatsNbaPossessionLoader", boom)
+    with pytest.raises(RuntimeError, match="loader boom"):
+        pilot_parser.parse_game(
+            game,
+            {1: RawEvent({"EVENTNUM": "1"}, [2])},
+            {game.home_id: [], game.away_id: []},
+            tmp_path,
+        )
+    assert "current_players" not in pilot_parser.StatsJumpBall.__dict__
+
+
+def test_jumpball_current_players_delegates_for_midgame_tips() -> None:
+    from types import SimpleNamespace
+
+    tip = object.__new__(pilot_parser.StatsJumpBall)
+    tip.previous_event = SimpleNamespace(current_players={100: [1]})  # type: ignore[attr-defined]
+    assert pilot_parser._jumpball_current_players(tip) == {100: [1]}

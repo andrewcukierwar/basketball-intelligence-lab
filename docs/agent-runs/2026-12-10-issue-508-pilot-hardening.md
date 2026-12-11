@@ -1,0 +1,94 @@
+# Agent run: #508 pilot V3 guards, JumpBall patch scoping, bronze boundary docs
+
+- **Date:** 2026-12-10
+- **Status:** Awaiting review (Draft PR; do not merge)
+- **Related issues:** #508 (parents #490/PR #496, #491/PR #503; complements #499)
+- **Branch / commit / PR:** `fix/508-pilot-hardening` / Draft PR linked from #508
+
+## Objective and authorized scope
+
+Harden the pilot V3 paths from the #496/#503 adversarial reviews: restrict the V3-order
+intersection to the synthetic `actionNumber=0`, season-gate the pre-2020 V3 rule pairs,
+move period-start labels after dedup validation, scope the `StatsJumpBall` monkeypatch,
+resolve the 2002–03 bronze boundary documentation, and fix stale ADR/test-count refs.
+Constraints: 1 issue = 1 PR; do not silently break any freeze (checked, see below).
+
+## Work completed
+
+- `pilot.py` order: only `event_num == 0` is dropped when absent from raw; any other
+  V3-only number raises `unresolved_event_order` before parsing. The guard is deliberately
+  stronger than a remain-in-order filter (which the first V2-order parse could bypass):
+  it fails closed deterministically, including ahead of opt-in retries, whose rescued
+  streams never legitimately contain a V3-only event. Independent re-audit confirms zero
+  non-zero V3-only events in pinned 1996–2000 (58/1/7/0/0 zero-event games), so no accepted
+  game in that range changes; modern rebuilds will quarantine genuine discrepancies
+  (e.g. 10 games in 2023–24) instead of silently dropping them - intended.
+- `pilot.py` labels: `jumpball_period_start`/`duplicate_period_start` detection moved
+  inside the try, after `deduplicate_events`, iterating the validated stream. Valid-game
+  labels/warnings are unchanged (exact duplicates are field-identical); conflicting
+  duplicates now quarantine as `conflicting_event_id` with no manufactured strata, and
+  games failing earlier checks no longer carry pre-dedup strata.
+- `pilot_v3_events.py`: the 15 #490 pairs moved from global `RULE_TYPES` to
+  `PRE2020_RULE_TYPES`, applied only when the `game_id` encodes season_start < 2018
+  (19xx pivot handled; malformed ids fail closed). Blank-subtype Violation/Timeout/
+  Ejection now quarantine as `v3_unmapped_action` on modern seasons (tested at 2025–26).
+  `EVENT_SOURCE_VERSION` bumped to `v3-live-events-3` (plus `v3-v2slots-2`/`v3-native-2`,
+  which share the lookup) to record the scope change; behavior on evidenced archives is
+  unchanged and no pin/substring check breaks (`v3-heave-1` marker untouched). The schema
+  inventory script mirrors the gate using its archive year.
+- `pilot_parser.py`: the import-time `StatsJumpBall.current_players` assignment is gone.
+  `parse_game` patches it scoped (entered first/exited last) and materializes
+  period-start jump balls into the BIL `_PeriodStartJumpBall` subclass before exit, so
+  `normalize_game`'s post-parse reads keep starters semantics with zero permanent
+  pbpstats mutation. Tests prove: no mutation at import (subprocess), materialization
+  survives patch exit, class restored on exception, mid-game delegation intact.
+- Bronze boundary: kept `BRONZE_START_YEARS` 1996–2002 and documented why (module
+  docstring + ADR-0068 addendum): the cutoff is #491 scope (new builds 1996–97..2001–02
+  plus swept pre-existing 2001–02/2002–03), not quality - 2003–04's profile is identical;
+  2002–03 is dual-regime (bronze both-types vs ADR-0045 regular-only HISTORY_ONLY, which
+  bronze eligibility does not override); no `issue-491-rows-v1` for 2002–03 because its
+  rows exist under ADR-0045 pins (`issue-162-rows-v1`/`issue-490-rows-v1`).
+- Stale refs in the #491/#492 handoff fixed: ADR-0068/0069/0070 (not 0066/0067), PR #503
+  (`dc338a5`), merged-CI count 1604 passed/21 skipped (branch-time file counts labeled).
+
+## Key decisions and discoveries
+
+- Explicit pre-parse guard over remain-in-order filtering: the issue's "fail closed"
+  intent is only guaranteed deterministically this way; opt-in repair retries operate on
+  raw-derived streams and are unaffected in their legitimate rescues.
+- Season gate derived from `game_id` (no caller signature changes across the five
+  `rebuild_game` wrappers); cutover `< 2018` follows the evidence (pairs occur zero times
+  in 2018–19+ archives). Unknown/malformed ids are treated as modern (fail closed).
+- Subclass-swap materialization is required for correctness: `normalize_game` reads
+  `current_players` after `parse_game`'s patch exits, and the opening tip has no
+  `previous_event`; a naïve patch-only move reintroduces the v8 crash/wrong-lineup bugs.
+- Freeze audit: `pilot.py`/`pilot_parser.py`/`historical_tier.py` are in no freeze
+  manifest; `pilot_v3_events.py` only in historical `xpm-freeze-v1/v2`. Active freezes
+  are untouched by this change (BPM v2's single pre-existing `pilot_sources` mismatch is
+  #505's scope, PR #510).
+
+## Verification performed
+
+| Check | Actual result |
+| --- | --- |
+| `ruff check .` / `ruff format --check .` | Pass |
+| `mypy src` | Pass (242 files) |
+| `pytest -q` (full, local) | Pass — 1638 passed, 4 skipped (reviewer reproduced identical counts) |
+| 1996–2000 acceptance audit (reviewer, pinned archives) | Zero non-zero V3-only events; zero acceptance change in range |
+| Freeze audit | No active freeze hashes edited pilot files (see above) |
+| Independent review (fresh context, exact diff) | APPROVE-WITH-NOTES, no blockers; comment-scoping/boundary-test/stale-string notes applied |
+| CI (Draft PR) | Pending at commit time; see PR checks |
+
+## Blockers and remaining risks
+
+- None blocking. Modern-season rebuilds will newly quarantine games with genuine
+  V3-only events (intended fail-closed; reviewer sampled 2023–24: 10 games/15 events).
+- Quarantined games failing pre-dedup checks no longer carry jumpball/duplicate strata
+  (valid games unchanged); downstream strata counts on rebuilds will differ for those
+  quarantined games only.
+
+## Next actions
+
+- Maintainer review of the Draft PR. Do not merge without separate authorization (per tasking).
+- Coordinate merge order with #505 (PR #510): independent files/freeze surfaces, but both
+  touch `docs/DECISIONS.md` (ADR-0071 there vs ADR-0068 addendum here) - trivial textual merge.
