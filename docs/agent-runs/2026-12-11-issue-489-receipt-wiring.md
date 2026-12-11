@@ -1,7 +1,7 @@
 # Agent run: #489 receipt wiring, appearance ledger production, win log-loss
 
 - **Date:** 2026-12-11
-- **Status:** Awaiting review
+- **Status:** Completed (reviewed; PR pending CI)
 - **Related issues:** #489 (follow-up to merged PR #519)
 - **Branch / commit / PR:** `claude/issue-489-receipt-wiring` (Codex started it as uncommitted work on `codex/issue-489-receipt-wiring`; Claude finished it after Codex hit its usage limit)
 
@@ -46,10 +46,11 @@ This run does not include the live ≥95% join rate or the 50–100-game prospec
 | Check | Actual result |
 | --- | --- |
 | `ruff format --check .`, `ruff check .`, `mypy src` | Pass |
-| Focused tests (ledger, 489 eval, lineup capture, market eval) | 24 passed |
-| Full `pytest -q` | See PR body |
+| Focused tests (ledger, 489 eval, lineup capture, market eval, lineage, appearance) | 46 passed |
+| Full `pytest -q` at `a3e31cd` | 1814 passed, 3 skipped |
 | Ledger build on the pinned capture and crosswalk | 303/303 games; played 6,728 (equal to the canonical rows), dnp_cd 1,172, inactive_injured 61, unknown 45; object `866cfe5e…` |
 | Independent review, cycle 1 (OpenCode Ember, fresh context, `d58cc73`) | REQUEST CHANGES. One blocker: manifests without `lineup_observed_utc_by_event` let an empty fetch leave a stale roster selected. Fixed by refusing such manifests and requiring every row's event to be in the map; regression test added. Non-blocking: market tamper tests were added. A strict games-covered assertion was rejected, because the crosswalk may legitimately exclude non-admitted games, and the summary reports both counts. Malformed nested summary shapes raise rather than return `[]` (fail-closed); left as is. |
+| Independent re-review, cycle 2 (same Ember reviewer, `a3e31cd`) | APPROVE. Reproduced the fail-closed behaviour; confirmed rows whose event is missing from the map are rejected; agreed the strict coverage assertion would false-fail valid builds. |
 
 ## Blockers and remaining risks
 
