@@ -13,7 +13,13 @@ Removing segments: capture writes only into a fresh destination directory.
 
 Canonicalization preserves source keys (ESPN ``athlete_id``/``game_id``)
 alongside any resolved NBA ``person_id``; unresolved athletes keep a NULL
-``person_id`` and are excluded from cross-era joins by construction. ESPN
+``person_id`` and are excluded from cross-era joins by construction. Both
+canonicalizers emit one identical schema (``source_system`` names the id
+namespace: ``source_team_id`` is an ESPN id under ``espn`` and an NBA id under
+``nba_stats``; IDs a source does not carry are NULL, never transplanted from
+another namespace). The published player crosswalk is strictly one row per
+``athlete_id`` (athlete-seasons are counted separately in ``report.json``), so
+joins on ``athlete_id`` cannot fan out. ESPN
 plus/minus in these files is the placeholder string ``'0'`` on every played
 row, so canonical ``plus_minus`` is NULL for those seasons (raw retained).
 
@@ -160,18 +166,39 @@ def _publish(staging: Path, destination: Path) -> None:
     staging.rename(destination)
 
 
-def _verify_manifest(raw_dir: Path, expected: dict[str, tuple[str, int]]) -> None:
-    """Re-verify captured files against manifest.json and the module pins, when a manifest exists.
+def _verify_manifest(
+    raw_dir: Path, expected: dict[str, tuple[str, int]], *, allow_missing_manifest: bool = False
+) -> None:
+    """Re-verify captured files against manifest.json and the module pins, fail closed (#506).
 
-    Synthetic/test directories without a manifest are accepted as-is; real captures always
-    carry one, and a substituted file or index then fails closed here instead of silently
-    changing canonical outputs.
+    A missing manifest refuses (unless ``allow_missing_manifest`` is passed explicitly, which
+    only synthetic test directories do); a present manifest must cover exactly the expected
+    pins (no missing, extra, or duplicate artifacts), every artifact must match its manifest
+    entry and pin, and no unpinned ``*.parquet`` may sit in ``raw_dir`` - canonicalizers glob
+    the directory, so an unpinned file would otherwise be ingested unchecked.
     """
     manifest_path = raw_dir / "manifest.json"
     if not manifest_path.exists():
-        return
+        if allow_missing_manifest:
+            return
+        raise ValueError(
+            f"manifest.json missing in {raw_dir}; refusing to canonicalize unverified "
+            "captured files (allow_missing_manifest=True is for synthetic test dirs only)"
+        )
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    for art in manifest.get("artifacts", []):
+    artifacts = manifest.get("artifacts", [])
+    names = [art["name"] for art in artifacts]
+    if len(names) != len(set(names)):
+        raise ValueError(f"manifest.json in {raw_dir} lists duplicate artifacts")
+    if set(names) != set(expected):
+        raise ValueError(
+            f"manifest artifacts do not cover the expected pins in {raw_dir}: "
+            f"missing={sorted(set(expected) - set(names))} extra={sorted(set(names) - set(expected))}"
+        )
+    extra_parquets = {p.name for p in raw_dir.glob("*.parquet")} - set(expected)
+    if extra_parquets:
+        raise ValueError(f"unpinned parquet files in {raw_dir}: {sorted(extra_parquets)}")
+    for art in artifacts:
         name = art["name"]
         path = raw_dir / name
         if not path.is_file():
@@ -179,9 +206,23 @@ def _verify_manifest(raw_dir: Path, expected: dict[str, tuple[str, int]]) -> Non
         data_sha = hashlib.sha256(path.read_bytes()).hexdigest()
         if data_sha != art["sha256"] or path.stat().st_size != art["size_bytes"]:
             raise ValueError(f"captured artifact differs from manifest: {name}")
-        pin = expected.get(name)
-        if pin is not None and (art["sha256"], art["size_bytes"]) != pin:
+        if (art["sha256"], art["size_bytes"]) != expected[name]:
             raise ValueError(f"manifest artifact differs from module pin: {name}")
+
+
+def _minutes_expression(column: str = "minutes") -> str:
+    """SQL for decimal minutes: ``MM:SS`` -> ``MM + SS/60``, plain numbers pass through, NULL stays NULL.
+
+    The previous ``MM * 60 + SS`` form stored seconds for colon inputs while plain inputs
+    stayed minutes - the same column held two units depending on string format (#506).
+    """
+    text = f"CAST({column} AS VARCHAR)"
+    return (
+        f"CASE WHEN {text} LIKE '%:%' "
+        f"THEN CAST(split_part({text}, ':', 1) AS DOUBLE) "
+        f"+ CAST(split_part({text}, ':', 2) AS DOUBLE) / 60.0 "
+        f"ELSE CAST({column} AS DOUBLE) END"
+    )
 
 
 def _fetch(url: str, *, timeout: int = 120) -> bytes:
@@ -312,15 +353,51 @@ def capture_nba_native_box(
     return manifest
 
 
+def _native_sanity_check(con: duckdb.DuckDBPyConnection, view: str, filename: str) -> None:
+    """Fail closed on structurally impossible native team-games (#506).
+
+    Exactly 2 teams per game, each team's total minutes in [240, 390] (a 48-minute game
+    over 5 players, with overtime headroom), and no negative minutes/stats. The minutes
+    bound also tripwires unit bugs: the old seconds-valued MM:SS conversion would put
+    any colon-formatted file far above 390.
+    """
+    wrong_teams = _one(
+        con,
+        f"SELECT count(*) FROM (SELECT season_type, nba_game_id FROM {view} "
+        "GROUP BY 1, 2 HAVING count(DISTINCT source_team_id) <> 2)",
+    )
+    if wrong_teams:
+        raise ValueError(f"{filename}: {wrong_teams} game(s) do not have exactly 2 teams")
+    bad_minutes = _one(
+        con,
+        f"SELECT count(*) FROM (SELECT season_type, nba_game_id, source_team_id, "
+        f"sum(minutes) AS tot FROM {view} GROUP BY 1, 2, 3 "
+        # 1e-6 epsilon: MM:SS sums landing exactly on a bound must not FP-fail.
+        "HAVING tot IS NULL OR tot < 240 - 1e-6 OR tot > 390 + 1e-6)",
+    )
+    if bad_minutes:
+        raise ValueError(
+            f"{filename}: {bad_minutes} team-game(s) with total minutes outside [240, 390]"
+        )
+    negatives = " OR ".join([f"{c} < 0" for c in CANONICAL_STATS.values()] + ["minutes < 0"])
+    bad_stats = _one(con, f"SELECT count(*) FROM {view} WHERE {negatives}")
+    if bad_stats:
+        raise ValueError(f"{filename}: {bad_stats} row(s) with negative minutes/stats")
+
+
 def canonicalize_nba_native(
-    raw_dir: Path, out_dir: Path, *, overlap_ids: set[int]
+    raw_dir: Path, out_dir: Path, *, overlap_ids: set[int], allow_missing_manifest: bool = False
 ) -> dict[str, Any]:
     """Canonicalize NBA-native SDV boxes to the same schema as :func:`canonicalize`.
 
-    ``person_id`` is native (match_status ``native_person_id``); rows are played
-    appearances only (no DNP rows in this source), so ``did_not_play`` is false and
-    ``starter`` is NULL. PLUS_MINUS is NULL only where the file stores placeholder
-    zeros on every row. Minutes accept whole minutes or ``MM:SS`` strings.
+    ``person_id`` is native (match_status ``native_person_id``); ``athlete_id`` is NULL
+    (that ESPN id namespace is absent here) and ``source_team_id`` carries the NBA team id
+    under ``source_system='nba_stats'`` - never under an ESPN-labeled column (#506). Rows
+    are played appearances only (no DNP rows in this source), so ``did_not_play`` is false
+    and ``starter`` is NULL. PLUS_MINUS is NULL only where the file stores placeholder
+    zeros on every row. Minutes accept whole minutes or ``MM:SS`` strings (decimal
+    minutes). Fail-closed sanity checks per file: exactly 2 teams per game, team total
+    minutes in [240, 390], and non-negative stats/minutes.
     """
     if out_dir.exists() and any(out_dir.iterdir()):
         raise ValueError(f"output directory is not empty: {out_dir}")
@@ -328,7 +405,7 @@ def canonicalize_nba_native(
         f"player_boxscores_{ending}.parquet": (sha, size)
         for ending, (sha, size, _asset) in NBA_NATIVE_PINS.items()
     }
-    _verify_manifest(raw_dir, expected)
+    _verify_manifest(raw_dir, expected, allow_missing_manifest=allow_missing_manifest)
     files = sorted(raw_dir.glob("player_boxscores_*.parquet"))
     if not files:
         raise ValueError(f"no player_boxscores_*.parquet in {raw_dir}")
@@ -361,32 +438,27 @@ def canonicalize_nba_native(
                     == 0
                 )
                 view = f"native_{ending}"
-                minutes_expr = (
-                    "CASE WHEN CAST(minutes AS VARCHAR) LIKE '%:%' "
-                    "THEN CAST(split_part(CAST(minutes AS VARCHAR), ':', 1) AS DOUBLE) * 60 "
-                    "+ CAST(split_part(CAST(minutes AS VARCHAR), ':', 2) AS DOUBLE) "
-                    "ELSE CAST(minutes AS DOUBLE) END"
-                )
                 con.execute(
                     f"""
                     CREATE TEMP TABLE {view} AS
                     SELECT {start} AS season_start_year,
                            CASE CAST(season_type_id AS VARCHAR) WHEN '2' THEN 'regular' WHEN '4' THEN 'playoffs' END AS season_type,
+                           'nba_stats' AS source_system,
                            CAST(NULL AS DATE) AS game_date,
                            CAST(NULL AS BIGINT) AS espn_game_id,
                            CAST(game_id AS VARCHAR) AS nba_game_id,
-                           CAST(person_id AS BIGINT) AS athlete_id,
+                           CAST(NULL AS BIGINT) AS athlete_id,
                            trim(first_name || ' ' || family_name) AS athlete_name,
                            CAST(person_id AS BIGINT) AS person_id,
                            'native_person_id' AS person_match_status,
-                           CAST(team_id AS INTEGER) AS team_id_espn,
+                           CAST(team_id AS INTEGER) AS source_team_id,
                            team_tricode AS team_abbr,
-                           CAST(NULL AS INTEGER) AS opp_team_id_espn,
+                           CAST(NULL AS INTEGER) AS source_opp_team_id,
                            CAST(NULL AS VARCHAR) AS opp_team_abbr,
                            side AS home_away,
                            CAST(NULL AS BOOLEAN) AS starter,
                            false AS did_not_play,
-                           CAST({minutes_expr} AS DOUBLE) AS minutes,
+                           CAST({_minutes_expression()} AS DOUBLE) AS minutes,
                            CAST(field_goals_made AS INTEGER) AS fgm,
                            CAST(field_goals_attempted AS INTEGER) AS fga,
                            CAST(three_pointers_made AS INTEGER) AS fg3m,
@@ -407,6 +479,7 @@ def canonicalize_nba_native(
                     FROM read_parquet('{path}')
                     """
                 )
+                _native_sanity_check(con, view, path.name)
                 frames.append(f"SELECT * FROM {view}")
                 games = con.execute(
                     f"SELECT CAST(season_type_id AS VARCHAR), count(DISTINCT game_id), count(*) "
@@ -456,6 +529,8 @@ def canonicalize_nba_native(
             f"Regular-season completeness vs the 82-game schedule (season: games/expected): {completeness}.",
             "plus_minus is NULL in seasons where the source stores placeholder zeros on every row (raw kept).",
             "game_date/opponent are not carried by this source (NULL); join via nba_game_id crosswalk if needed.",
+            "Fail-closed sanity checks passed per file: exactly 2 teams per game, team total minutes in [240, 390], non-negative minutes/stats.",
+            "athlete_id/espn_game_id are NULL (ESPN namespace absent); person_id is the native NBA id and source_team_id the native team id under source_system='nba_stats'.",
         ],
     }
     (staging / "report.json").write_text(
@@ -575,8 +650,14 @@ def billmill_overlap_ids(player_log_paths: Sequence[Path]) -> set[int]:
 
 def _reconcile(
     con: duckdb.DuckDBPyConnection, player_path: Path, team_path: Path
-) -> dict[str, Any]:
-    """Player-summed vs team-box totals per game; mismatch counts per stat."""
+) -> tuple[dict[str, int], list[dict[str, int]]]:
+    """Player-summed vs team-box totals per game.
+
+    Returns per-stat mismatch team-game counts plus the explicit defect list: every
+    ``(espn_game_id, source_team_id)`` team-game where any stat disagrees (#506 - the
+    1994-95 MIN games whose played rows carry NULL minutes enter canonical output, so
+    they must be flagged per-game, not only counted in aggregate).
+    """
     # team_box.total_rebounds disagrees with its own oreb+dreb in these files, while
     # player sums match team oreb/dreb exactly; compare rebounds against oreb+dreb.
     team_cols = {
@@ -611,7 +692,27 @@ def _reconcile(
             """
         ).fetchone()
         mismatches[CANONICAL_STATS[stat]] = int(row[0]) if row else 0
-    return mismatches
+    any_mismatch = " OR ".join(
+        f"coalesce({team_col}, -1) != (SELECT coalesce(sum(p.{stat}), 0) "
+        f"FROM read_parquet('{player_path}') p WHERE p.game_id = t.game_id "
+        "AND p.team_id = t.team_id AND NOT coalesce(p.did_not_play, false))"
+        for stat, team_col in team_cols.items()
+    )
+    defect_rows = con.execute(
+        f"""
+        SELECT DISTINCT t.game_id, t.team_id FROM read_parquet('{team_path}') t
+        WHERE EXISTS (
+          SELECT 1 FROM read_parquet('{player_path}') p
+          WHERE p.game_id = t.game_id AND p.team_id = t.team_id AND NOT coalesce(p.did_not_play, false)
+        ) AND ({any_mismatch})
+        ORDER BY 1, 2
+        """
+    ).fetchall()
+    defects = [
+        {"espn_game_id": int(game_id), "source_team_id": int(team_id)}
+        for game_id, team_id in defect_rows
+    ]
+    return mismatches, defects
 
 
 def canonicalize(
@@ -619,6 +720,7 @@ def canonicalize(
     out_dir: Path,
     *,
     overlap_ids: set[int],
+    allow_missing_manifest: bool = False,
 ) -> dict[str, Any]:
     """Canonicalize every ``player_box_YYYY.parquet`` in ``raw_dir`` into ``out_dir``.
 
@@ -635,7 +737,7 @@ def canonicalize(
         for kind, (sha, size, _asset) in kinds.items():
             name, _url = box_url(kind, ending)
             expected[name] = (sha, size)
-    _verify_manifest(raw_dir, expected)
+    _verify_manifest(raw_dir, expected, allow_missing_manifest=allow_missing_manifest)
     files = sorted(raw_dir.glob("player_box_*.parquet"))
     if not files:
         raise ValueError(f"no player_box_*.parquet in {raw_dir}")
@@ -712,15 +814,17 @@ def canonicalize(
                     CREATE TEMP TABLE {view} AS
                     SELECT {start} AS season_start_year,
                            CASE p.season_type WHEN 2 THEN 'regular' WHEN 3 THEN 'playoffs' END AS season_type,
+                           'espn' AS source_system,
                            CAST(p.game_date AS DATE) AS game_date,
                            CAST(p.game_id AS BIGINT) AS espn_game_id,
+                           CAST(NULL AS VARCHAR) AS nba_game_id,
                            CAST(p.athlete_id AS BIGINT) AS athlete_id,
                            p.athlete_display_name AS athlete_name,
                            xw.person_id AS person_id,
                            xw.match_status AS person_match_status,
-                           CAST(p.team_id AS INTEGER) AS team_id_espn,
+                           CAST(p.team_id AS INTEGER) AS source_team_id,
                            p.team_abbreviation AS team_abbr,
-                           CAST(p.opponent_team_id AS INTEGER) AS opp_team_id_espn,
+                           CAST(p.opponent_team_id AS INTEGER) AS source_opp_team_id,
                            p.opponent_team_abbreviation AS opp_team_abbr,
                            p.home_away AS home_away,
                            CAST(p.starter AS BOOLEAN) AS starter,
@@ -728,7 +832,7 @@ def canonicalize(
                            CAST(p.minutes AS DOUBLE) AS minutes,
                            {stat_select},
                            CAST(p.plus_minus AS VARCHAR) AS plus_minus_raw,
-                           {"NULL" if pm_placeholder else "TRY_CAST(p.plus_minus AS DOUBLE)"} AS plus_minus
+                           {"CAST(NULL AS DOUBLE)" if pm_placeholder else "TRY_CAST(p.plus_minus AS DOUBLE)"} AS plus_minus
                     FROM read_parquet('{player_path}') p
                     LEFT JOIN xw ON xw.athlete_id = CAST(p.athlete_id AS BIGINT)
                     """
@@ -747,6 +851,7 @@ def canonicalize(
                     f"SELECT count(*) FROM read_parquet('{player_path}') "
                     "WHERE NOT coalesce(did_not_play, false)",
                 )
+                mismatches, defect_team_games = _reconcile(con, player_path, team_path)
                 seasons_report[str(start)] = {
                     "ending_year": ending,
                     "games_by_type": {
@@ -757,13 +862,37 @@ def canonicalize(
                     "teams": int(n_teams),
                     "expected_regular_games_82_game_schedule": int(n_teams * 82 // 2),
                     "plus_minus_placeholder_all_zero": bool(pm_placeholder),
-                    "team_total_mismatches": _reconcile(con, player_path, team_path),
+                    "team_total_mismatches": mismatches,
+                    "defect_team_games": defect_team_games,
                 }
                 con.execute("DROP TABLE xw")
             union = " UNION ALL ".join(frames)
             con.execute(
                 f"COPY ({union}) TO '{staging / 'historical_box_player.parquet'}' (FORMAT PARQUET)"
             )
+            # The published crosswalk is keyed strictly by athlete_id: one row per athlete,
+            # never per athlete-season (a join on athlete_id alone must not fan out, #506).
+            # The same athlete appearing in several season files must resolve identically
+            # (person + status); a disagreement is a data/verification failure, not a silent
+            # pick. Names may vary (conflicting_names, name changes) - the lexicographic
+            # first is kept deterministically; canonical rows keep each row's own name.
+            athlete_seasons = len(crosswalk_rows)
+            grouped: dict[int, tuple[set[tuple[int | None, str]], set[str]]] = {}
+            for aid, name, pid, status in crosswalk_rows:
+                resolutions, names = grouped.setdefault(aid, (set(), set()))
+                resolutions.add((pid, status))
+                names.add(name)
+            crosswalk_rows = []
+            for aid in sorted(grouped):
+                resolutions, names = grouped[aid]
+                if len(resolutions) != 1:
+                    raise ValueError(
+                        f"athlete_id {aid} resolves inconsistently across seasons: "
+                        f"{sorted(resolutions, key=repr)}"
+                    )
+                pid, status = next(iter(resolutions))
+                crosswalk_rows.append((aid, sorted(names)[0], pid, status))
+            assert len(crosswalk_rows) == len({row[0] for row in crosswalk_rows})  # 1 row/athlete
             con.execute(
                 "CREATE TEMP TABLE crosswalk (athlete_id BIGINT, athlete_name VARCHAR, person_id BIGINT, match_status VARCHAR)"
             )
@@ -784,6 +913,7 @@ def canonicalize(
         "crosswalk_athletes_by_status": dict(sorted(by_status.items())),
         "crosswalk_athletes_total": len(crosswalk_rows),
         "crosswalk_distinct_athletes": len({row[0] for row in crosswalk_rows}),
+        "crosswalk_athlete_seasons": athlete_seasons,
         "notes": [
             "Era-1 segment covered: 1993-94..1995-96 only; 1946-47..1992-93 requires the maintainer NBA capture route (see audit).",
             "plus_minus is NULL where the source stores placeholder zeros on every played row (raw kept in plus_minus_raw).",
