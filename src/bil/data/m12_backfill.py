@@ -43,6 +43,7 @@ ASSETS = {
         "leaguehustlestatsplayer_playoffs_totals",
     },
     "nba_stats_draft_combine": {"draftcombinestats"},
+    "nba_stats_coaches": {"coaches"},
     "nba_stats_schedules": {"nba_schedule"},
     "espn_nba_schedules": {"nba_schedule"},
     "nba_crosswalk": {"nba_schedule_crosswalk"},
