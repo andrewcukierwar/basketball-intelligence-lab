@@ -1331,11 +1331,12 @@ V2 remains the event source of record.
   - **Game replacement.** Each arm keeps the replacement value from its own frozen shared run. Every arm reproduces its own record exactly (360 checks, gap 0.0).
   - **Historical freezes.** `xpm-freeze-v2` and `arc-loki-freeze-v2` are historical at HEAD. They are bound by export hash, with their documented drift sets enforced. BPM binds the v2 exports under its mechanical rebind `bpm-freeze-v3` (ADR-0071).
   - **Orthogonality test.** A leak-free OLS meta-ensemble is fit only on the 2021–23 shared-head fit set and the development games. It tests each arm's increment over DARKO+EPM v2 and its unique contribution within the full ten-arm ensemble.
-  - **Promotion rule.** A mechanism is promoted to M12 only if two things hold: its carrying arm adds orthogonal signal (Gold interval below 0 and the same sign in Silver), and its own frozen Gold ablation was a gain. If exactly one holds, the mechanism must be tested in M12. Otherwise it is not promoted.
+  - **Promotion rule.** A mechanism is promoted to M12 only if two things hold: its carrying arm adds orthogonal signal. On possessions, that means both the MSE and `var_mse` Gold intervals lie below 0 and both Silver point estimates are below 0. On projected games, the Gold interval lies below 0 and the Silver point estimate is below 0, and its own frozen Gold ablation was a gain. If exactly one holds, the mechanism must be tested in M12. Otherwise it is not promoted.
 - **Result** (Experimental, inspected cohorts).
   - **Promote:** xPM luck-adjusted targets and future-margin stack tuning.
   - **Test in M12:** stint-level Kalman filtering (`current_pulse` adds nothing beyond DARKO+EPM v2), the 2PA luck weight, Box Adj, and possession-scarcity action EV.
   - **Do not promote:** filter-time full block covariance and the four-model GBDT prior stack.
+  - **Errata.** The plan's ARC ablation input was the v1 number (v2: −0.95 [−2.44, +0.58]). The verdict is unchanged. Other post-scoring errata are listed in the study.
 - **Consequences for M12 (#48).**
   - M12 candidates must be tested on a fresh, preregistered cohort.
   - M12's baseline to beat is the leak-free multi-paradigm ensemble, not a single model.

@@ -13,17 +13,17 @@
 ## Summary
 
 1. **The ten models form two paradigms.** One cluster correlates at 0.92–0.98 on possession signals: `epm_v2`, `ei_daily`, `darko_dpm`, `current_pulse` and `arc`. All five are box-prior models updated daily. The second group correlates with that cluster at only 0.76–0.84: `lebron`, `openrapm`, `pipm_classic` and `bpm_bpm2`. These are RAPM-centred or box-composite models with luck or team adjustments. `xpm` sits between the two (0.81–0.91). Within the cluster, `current_pulse` correlates with `darko_dpm` at 0.96 on signals and 0.997 on projected-game errors.
-2. **Orthogonal signal comes from the second group, not the frontier Kalman model.** The ensemble weights were fit only on 2021–23. Adding `xpm`, `lebron`, `openrapm`, `bpm_bpm2`, `pipm_classic` or `arc` to DARKO+EPM v2 lowers Gold possession MSE and `var_mse`, with intervals below 0, and the Silver point estimates agree. `current_pulse` adds nothing beyond DARKO+EPM v2: Gold −0.22 [−0.53, +0.10] possession MSE, +0.08 [−0.03, +0.20] projected-game margin MSE.
+2. **Orthogonal signal comes mostly from outside the tight box-prior cluster, not from the frontier Kalman model.** The ensemble weights were fit only on 2021–23. Adding `xpm`, `lebron`, `openrapm`, `bpm_bpm2`, `pipm_classic` or `arc` to DARKO+EPM v2 lowers Gold possession MSE and `var_mse`, with intervals below 0, and the Silver point estimates agree. `xpm` gives the largest increment, and `arc` is the one cluster member that adds possession signal. `current_pulse` adds nothing beyond DARKO+EPM v2: Gold −0.22 [−0.53, +0.10] possession MSE, +0.08 [−0.03, +0.20] projected-game margin MSE.
 3. **A leak-free ten-arm ensemble beats DARKO+EPM v2 everywhere in the regular season.**
    - Possessions: −3.31 [−4.45, −2.19] in Gold and −5.01 [−7.12, −3.11] in Silver.
    - Projected-game margin MSE: −2.35 [−3.90, −0.80] in Gold and −7.19 [−9.83, −4.51] in Silver.
 
-   The ensemble also beats the best dev-scaled single arm (Gold: `all` 14,251.69 vs `single:xpm` 14,254.39). The gain does not carry into the playoffs, where it is inconclusive in both cohorts.
+   On point estimates the ensemble also beats the best dev-scaled single arm (Gold: `all` 14,251.69 vs `single:xpm` 14,254.39). No paired test of `all` against single arms was registered. The gain does not carry into the playoffs, where it is inconclusive in both cohorts.
 4. **Unique signal.** With all ten arms present, only `xpm` (Gold possessions −0.97 [−1.36, −0.61]) and `arc` (−0.45 [−0.76, −0.13]) carry unique possession signal in Gold. `bpm_bpm2` carries unique projected-game signal (−0.20 [−0.33, −0.09]). `openrapm` carries unique signal in Silver on every measure. `ei_daily` is slightly harmful on Gold `var_mse` once EPM v2 is present.
 5. **Offense and defense diverge** (#481 confirmed on ten arms).
    - DARKO's offense-only signal is at or near the best. No arm has a significantly lower offense-only `var_mse` in either cohort; `current_pulse` is lower only on the Silver point estimate (−0.3).
    - On defense-only `var_mse`, `xpm` (−4.4 Gold, −3.9 Silver), `arc`, `epm_v2` and `current_pulse` all beat DARKO in both cohorts, with intervals below 0.
-   - The pairwise blend weight on each of those arms' defense exceeds 1. The least-squares blend would move past the arm's defense, away from DARKO's (Inferred).
+   - On level-free two-way blend weights (post hoc; see Errata), only `epm_v2` (1.32) and `xpm` (1.20–1.24) exceed 1 on defense in both cohorts. Against those two, the least-squares blend would give DARKO's defensive component negative weight (Inferred).
 6. **Mechanism verdicts** under the registered rule (plan §6):
    - **Promote** (M12 candidates): xPM's luck-adjusted targets and future-margin stack tuning.
    - **Test in M12:** stint-level Kalman filtering, the 2PA luck weight, Box Adj, and possession-scarcity action EV.
@@ -36,7 +36,7 @@
 | Plan, runner `bil.evaluation.m11_final` and tests | `6eb2781` | Plan §§1–7 registered before any new statistic |
 | Freeze r1 | `d11d4f2` (code `6eb2781`), pushed before scoring | Shared run reproduced every arm's own record. `analysis` then stopped at its first step: `ContextHead.offset` refuses the head's own fit set. No analysis statistic had been computed. |
 | Fix and freeze r2 | `9a6e9a5`, `132aed6`, pushed before rescoring | The development target applies the frozen gamma directly, as `m11.development_intercepts` does. Recorded in the manifest's `amendments`. |
-| Shared run (`m11_final shared` → unedited `m11_run.run`) | `132aed6` | 148 s, 2.1 GiB peak. `benchmark.json` and `metrics.csv` are byte-identical to r1. |
+| Shared run (`m11_final shared` → unedited `m11_run.run`) | `132aed6` | 148 s, 2.02 GiB peak RSS. `benchmark.json` and `metrics.csv` are byte-identical to r1. |
 | Reproduction against each arm's own record | `132aed6` | 360 checks, max gap **0.0**. Possession MSE in all three views, plus margin RMSE and log loss in all three game slots, on every cohort. Seven arms are checked against `m11-v1-benchmark.json`; `xpm`, `current_pulse` and `arc` against their own frozen shared runs. |
 | Analysis (`m11_final analysis`) | `132aed6` | 86 s. Recomputes every signal and head. 176 checks against the shared run (intercepts, projected heads, matched and calibrated MSE, margin RMSE), max gap 3.6e-12. |
 | Report (`m11_final report`) | `132aed6` | `m11-final-benchmark.json` |
@@ -118,7 +118,7 @@ Projected-minutes cold share is 0 for every arm. Actual-minutes cold share is at
 **Reading.**
 - **Gold.** `xpm` leads the primary view. On `var_mse`, four arms are within 1 point² of one another: `xpm` (14,255.05), `current_pulse` (14,255.60), `darko_dpm` (14,255.76) and `epm_v2` (14,255.99). `bpm_bpm2` has the lowest projected-game margin RMSE (13.980), as in M11 v1. `xpm` is second (13.990).
 - **Silver.** `openrapm` has the lowest projected-game RMSE (14.433) and log loss (0.5870).
-- **Calibration.** Every player model is over-confident on games, with a logistic calibration slope above 1. `current_pulse`, `darko_dpm` and `pipm_classic` are the most over-confident (1.28–1.43).
+- **Calibration.** Every player model is **under-confident** on games. The logistic recalibration slope of the outcome on the predicted log-odds is above 1, so the win probabilities should be pushed further from 0.5. `current_pulse`, `darko_dpm` and `pipm_classic` are the most under-confident (1.28–1.43).
 
 ## Playoffs
 
@@ -158,7 +158,7 @@ Ratings are held at the last regular-season checkpoint. The matched view carries
 | `bpm_bpm2` | 14,192.52 | 14,090.83 | 14,099.71 | 16.438 | 0.6763 |
 | `hca` | 14,101.51 | 14,096.99 | 14,101.51 | 17.431 | 0.6876 |
 
-In both playoff cohorts the player-impact arms are within about 6 (Gold) and 11 (Silver) points² of one another on `var_mse`. `team_daily` beats every player arm on Silver playoff possessions and on projected margin RMSE in both cohorts. No player model shows a playoff advantage.
+In both playoff cohorts the player-impact arms are within about 6 (Gold) and 11 (Silver) points² of one another on `var_mse`. `team_daily` has the lowest projected margin RMSE in both playoff cohorts and the lowest Silver playoff possession `var_mse`. On Gold playoff possessions, 7 of 10 player arms beat `team_daily` on paired `var_mse`, with intervals below 0. Examples are `xpm` −17.20 [−27.83, −6.58], `lebron` −18.79 [−35.04, −2.96] and `ei_daily` −16.88 [−27.91, −6.06]. In Silver every player arm is inconclusive against it. There is no consistent playoff advantage on games, and the player-model possession advantage shows only in Gold.
 
 ## Player diagnostics: next-season RAPM and stability
 
@@ -284,7 +284,10 @@ Possession signals are the centered on-court ΣO − ΣD of each arm. Game error
 Regime definitions are in plan §4. Masks use only pinned prior-season box logs and context columns.
 - **Composition.** `starter_heavy` is 7.5% of Gold possessions but only 1.8% of Silver. 2024–25 had the fewest players averaging at least 28 minutes (123, against 129 and 141 in the two prior seasons), and an 8-of-10 threshold is steep.
 - **Cells.** Each cell is the arm's `var_mse` minus `darko_dpm`'s, on the possessions in that regime. An asterisk means the game-clustered 95% interval excludes 0.
-- **Blend weight.** After the slash is the outer-sample least-squares weight on the arm in a two-way blend with DARKO, `(1 + b)/2`. A weight of 0.5 means an even blend is optimal. A weight above 1 means the blend should move past the arm, away from DARKO. This is a diagnostic only.
+- **Blend weight.** After the slash is the registered outer-sample blend weight on the arm, `(1 + b)/2`.
+  - **Caveat (independent review).** The registered slope runs through the origin on the matched view, so per-arm level differences (#403) leak into it.
+  - Use the level-free weights in the table after these regime tables instead. A level-free weight of 0.5 means an even blend is optimal; a weight above 1 means DARKO's component should get negative weight.
+  - The `var_mse` cells are level-free and unaffected. Blend weights are diagnostics only.
 - **Role views.** `offense_only` and `defense_only` zero the other component under the shared head.
 - **Other tables in the JSON.** The same tables against `epm_v2`, paired MSE, signal correlation and RMS disagreement are all in `analysis.cohorts.<cohort>.regimes`.
 
@@ -378,12 +381,31 @@ Regime definitions are in plan §4. Masks use only pinned prior-season box logs 
 | starter_heavy | 3,819 | +1.1 / 4.59 | -1.1 / 4.34 | +6.3 / -2.38 | +8.9 / 2.16 | +14.4 / 1.08 | +0.4 / 2.37 | +8.2* / 3.18 | -2.8 / 4.62 | +4.0 / 0.68 |
 | traded | 51,482 | -0.8 / 1.76 | +3.0* / 1.21 | -6.2* / 0.71 | -5.1 / 1.30 | -4.3 / 1.43 | -0.1 / 1.13 | -4.0* / 1.92 | -1.9 / 2.02 | -2.4 / 1.29 |
 
+**Level-free blend weights** (post hoc, computed exactly from the committed JSON fields; see Errata). Each cell is the registered weight, then the level-free weight.
+
+**Gold, regime `all`: weight on arm in a two-way blend with `darko_dpm` (registered / level-free)**
+
+| Role | `epm_v2` | `ei_daily` | `lebron` | `openrapm` | `pipm_classic` | `bpm_bpm2` | `xpm` | `current_pulse` | `arc` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| total | 1.26 / 0.46 | 0.97 / 0.16 | 0.64 / 0.39 | 0.19 / 0.30 | 0.14 / 0.28 | -0.07 / 0.27 | 0.99 / 0.57 | 1.21 / 0.53 | 0.89 / 0.36 |
+| offense_only | 1.43 / 0.32 | 1.25 / 0.25 | 0.22 / 0.22 | 0.24 / 0.15 | 0.17 / 0.13 | -0.25 / 0.17 | 1.13 / 0.24 | 1.56 / 0.05 | 1.15 / -0.08 |
+| defense_only | 2.07 / 1.32 | 1.92 / 0.84 | -0.26 / 0.35 | 0.92 / 0.55 | 0.61 / 0.40 | 0.92 / 0.57 | 1.69 / 1.20 | 1.90 / 1.19 | 1.39 / 0.87 |
+
+**Silver, regime `all`: weight on arm in a two-way blend with `darko_dpm` (registered / level-free)**
+
+| Role | `epm_v2` | `ei_daily` | `lebron` | `openrapm` | `pipm_classic` | `bpm_bpm2` | `xpm` | `current_pulse` | `arc` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| total | 1.04 / 0.60 | 0.83 / 0.25 | 0.66 / 0.50 | 0.41 / 0.50 | 0.28 / 0.30 | 0.11 / 0.26 | 0.80 / 0.52 | 1.05 / 0.75 | 0.73 / 0.50 |
+| offense_only | 1.24 / 0.38 | 1.10 / 0.28 | 0.28 / 0.33 | 0.57 / 0.25 | 0.41 / 0.10 | 0.07 / 0.13 | 1.00 / 0.26 | 1.37 / 0.58 | 0.98 / 0.08 |
+| defense_only | 2.11 / 1.32 | 1.88 / 0.88 | -0.20 / 0.45 | 1.16 / 0.78 | 0.70 / 0.45 | 1.06 / 0.60 | 1.87 / 1.24 | 1.83 / 0.97 | 1.25 / 0.80 |
+
 **Reading (Inferred unless stated).**
 - **Offense vs. defense.**
-  - The main disagreement between paradigms is on defense. On defense-only signals, `xpm`, `arc`, `epm_v2` and `current_pulse` beat `darko_dpm` in both cohorts, and their blend weights exceed 1, so DARKO's defensive component adds error.
+  - The main disagreement between paradigms is on defense. On defense-only `var_mse`, `xpm`, `arc`, `epm_v2` and `current_pulse` beat `darko_dpm` in both cohorts.
+  - The level-free blend weights exceed 1 in both cohorts only for `epm_v2` (1.32) and `xpm` (1.20–1.24). `current_pulse` is 1.19 Gold and 0.97 Silver; `arc` is 0.87 and 0.80.
   - On offense, DARKO is not significantly beaten by any arm.
   - Most of the second group's total `var_mse` deficit is offensive. For example, Gold `pipm_classic` is +7.7 on offense against +2.2 on defense, and `openrapm` +5.0 against −0.4.
-  - Their pairwise blend weights against DARKO are still well above 0 for `lebron` (0.64–0.66) and `openrapm` (0.19–0.41): individually worse, but not redundant.
+  - Their level-free total-signal blend weights against DARKO are still 0.26–0.50 (for example, `lebron` 0.39–0.50 and `openrapm` 0.30–0.50): individually worse, but not redundant. Every arm earns a level-free weight of 0.16–0.75 against DARKO on the total signal.
 - **Rookies, low-minute players and trades.**
   - On traded-player possessions in Gold, `xpm` (−3.2) and `epm_v2` (−2.3) beat DARKO, with intervals below 0, and most other gaps shrink. Silver does not replicate this: `ei_daily` (+6.1) and `bpm_bpm2` (+11.5) widen there.
   - In Gold, the `pipm_classic`, `bpm_bpm2` and `lebron` deficits are smaller on `bench_heavy`, `rookie` and `low_minute` possessions, where prior information dominates. `openrapm`'s deficit is unchanged.
@@ -565,11 +587,11 @@ As a consistency check, each `single:X` projected-game MSE equals the square of 
 `all − base`: possession +1.42 [-5.65, +8.32], var_mse -2.79 [-8.82, +3.14]
 
 **Reading.**
-- **Every gain is in the regular season.** The ten-arm ensemble lowers regular-season error in both cohorts, on possessions and on projected games. In Silver its projected-game gain over base is −7.19 margin MSE (14.66 → 14.41 RMSE), and it also beats the best single arm there (`openrapm`, 208.32 vs 207.76).
-- **Playoffs.** The ensemble does not help in the playoffs. There, arms with large dev-era level offsets (`arc`, `current_pulse`, `ei_daily`) hurt matched MSE, while their `var_mse` effects are inconclusive. This is the #403 composition problem in another form.
+- **Every gain is in the regular season.** The ten-arm ensemble lowers regular-season error in both cohorts, on possessions and on projected games. In Silver its projected-game gain over base is −7.19 margin MSE (14.66 → 14.41 RMSE), and on point estimates it is also below the best single arm there (`openrapm`, 208.32 vs 207.76; no paired test).
+- **Playoffs.** The ensemble does not help in the playoffs. There, adding `arc`, `current_pulse` or `ei_daily` hurts matched MSE in Gold, while the `var_mse` effects are inconclusive. That is a level shift between the development era and the playoffs. It is not explained by the size of the development intercepts, which are among the smallest for these three arms (−1.89, −2.70, −3.30) (Inferred).
 - **What adds signal.** Increments come from the arms least correlated with DARKO+EPM v2: `xpm`, `lebron`, `openrapm`, `bpm_bpm2` and `pipm_classic`, plus `arc` on possessions only. `ei_daily` passes only the game rule (−0.28 Gold, −0.44 Silver), and its Gold possession `var_mse` increment is adverse (+0.19 [+0.05, +0.34]).
 - **What does not.** `current_pulse` does not add signal. It correlates with `darko_dpm` at 0.96, and its Silver `var_mse` increment is positive (+0.50 [+0.07, +0.91]).
-- **Redundancy.** With all ten arms present, most single arms are redundant. Only `xpm` (Gold possessions; Silver projected games), `arc` (Gold possessions), `bpm_bpm2` (projected games, both cohorts) and `openrapm` (Silver, every measure) carry unique signal.
+- **Redundancy.** With all ten arms present, most single arms are redundant. Among the non-base arms, only `xpm` (Gold possessions; Silver projected games), `arc` (Gold possessions), `bpm_bpm2` (projected games, both cohorts) and `openrapm` (Silver, every measure) carry unique signal. Of the base arms, `darko_dpm` carries unique Silver possession MSE signal (−2.72 [−4.97, −0.53]) but not `var_mse`. One unique result is adverse: `lebron`'s Silver projected-game result (+0.25 [+0.06, +0.47]).
 
 ## Promotion verdicts (plan §6, as registered)
 
@@ -605,19 +627,25 @@ An arm is **unique** if it is orthogonal and its Gold `all − all−X` interval
 
 **What the verdicts mean** (attribution to a single mechanism is Inferred; plan §6):
 
-- **Promote: luck-adjusted targets and future-margin stack tuning (xPM).** `xpm` is the strongest orthogonal arm. It is significant on every Gold increment and on its Gold unique possession test, and both mechanisms were gains in xPM's own frozen ablations. M12 should carry both into its candidate model and test them in a preregistered ablation on a fresh cohort.
+**Arm-level orthogonality is not mechanism evidence.** Three *test in M12* verdicts follow from the carrying arm's orthogonality alone: the 2PA luck weight, Box Adj and EBV pricing. Each mechanism's own ablation showed no gain. Under #349's falsification rule, M12 must treat these three as unproven, not as weak positives.
+
+- **Promote: luck-adjusted targets and future-margin stack tuning (xPM).** `xpm` is the strongest orthogonal arm. It is significant on every Gold increment and on its Gold unique possession test, and both mechanisms were gains in xPM's own frozen ablations. Evidence against them is weaker but real:
+  - `stack-poss`, the possession-tuned stack, is *better* than `xpm` on possession MSE (−1.63 [−2.35, −0.89]), although xPM's orthogonality is strongest on possessions.
+  - The `raw` ablation does not replicate in Silver (+0.62 [−0.94, +2.27]).
+
+  The promotion is therefore to *M12 candidate* only. M12 should carry both into its candidate model and test them in a preregistered ablation on a fresh cohort.
 - **Test in M12: stint-level Kalman filtering (PULSE).**
   - The filter is a large gain *within* PULSE (`kalman-off` +11.3).
   - But `current_pulse` adds no signal beyond DARKO+EPM v2. DARKO is itself a daily Kalman update over a box prior, and the two arms correlate at 0.96 (signals) and 0.997 (game errors).
   - So the mechanism is already present in the base paradigm rather than new orthogonal signal. M12 should keep a Kalman-type in-season update as a baseline component. A *stint-level* filter needs its own ablation against DARKO's game-level update before M12 relies on it.
 - **Test in M12: 2PA luck weight (xPM).** `xpm` is orthogonal, but its own 25%-vs-0% ablation showed no gain. The arm's signal cannot be attributed to the 2PA component.
 - **Test in M12: Box Adj (OpenRAPM).**
-  - `openrapm` adds signal in both cohorts, and it is the largest unique contributor in Silver.
+  - `openrapm` adds signal in both cohorts, and it is the largest non-base unique contributor in Silver.
   - But the Box Adj ablation did not lower both forecast errors in both cohorts.
   - M12 should test Box Adj inside a RAPM-centred component, not assume it.
 - **Test in M12: possession-scarcity action EV (ARC).**
   - `arc` adds possession signal and Gold unique possession signal, but no projected-game signal.
-  - Its EBV prior did not beat the box-regression prior (`arc_box_reg`) on level-neutral views.
+  - Its EBV prior shows no significant gain over the box-regression prior (`arc_box_reg`). ARC v2's Gold calibrated difference is −0.95 [−2.44, +0.58] and its demeaned difference +0.32 [−1.21, +1.80] (see Errata: the plan cited the v1 number).
   - Its orthogonal component is therefore more plausibly its activity-pruned multi-season EBV-RAPM structure than EBV pricing itself.
   - ARC's 8-leaf additive explainability remains the reason it is eligible for M12 (#349 maintainer note), separate from accuracy.
 - **Do not promote: filter-time full block covariance and the four-model GBDT prior stack (PULSE).** Neither was a gain in PULSE's ablations, and `current_pulse` adds no orthogonal signal. This matches the #349 PULSE note: the leaner ridge+LightGBM prior is preferred.
@@ -625,7 +653,31 @@ An arm is **unique** if it is orthogonal and its Gold `all − all−X` interval
 **Not mechanisms, but findings for M12 (Inferred):**
 - **Defense is where models disagree most** and where DARKO's component is weakest. An M12 defensive component should be tested against the `xpm`, `epm_v2` and `arc` defensive signals.
 - **A paradigm-diverse ensemble** of daily box-prior models and RAPM- or box-composite models beats every single model in the regular season. M12's baseline to beat should be that leak-free ensemble, not DARKO or EPM alone.
-- **Over-confidence.** Every player model's projected-game log loss is over-confident (calibration slope > 1). M12 game heads need a calibration step.
+- **Under-confidence.** Every player model's projected-game probabilities are under-confident: the recalibration slope is above 1, so probabilities should move away from 0.5. M12 game heads need a calibration step.
+
+## Errata and deviations (found by independent review after scoring; no rescoring)
+
+The plan, the freeze and the runner are hash-bound, so these are disclosed here rather than edited in place. None changes a registered verdict.
+
+1. **ARC mechanism input (plan §6, `MECHANISMS`, freeze `mechanisms`).**
+   - The cited `arc − arc_box_reg` calibrated value, +0.65 [−0.83, +2.06], is the #459 v1 rescore.
+   - The bound arm is ARC v2 (`arc-loki-validation-v3.json`). Its Gold value is −0.95 [−2.44, +0.58]; the demeaned value is +0.32 [−1.21, +1.80].
+   - Both intervals span 0, so the ablation is still not a gain, and the verdict (*test in M12*) is unchanged.
+2. **Blend slope.**
+   - The registered slope (plan §4) runs through the origin on the matched view, so per-arm level differences (#403) bias it.
+   - The level-free weights above are post hoc and use no new outcome data. They are computed exactly from the committed fields. With e = `mean_error`, b the registered slope and d = `rms_disagreement`:
+     - m_h = (e_ref − e_arm)/2
+     - m_r = (e_arm + e_ref)/2
+     - h² = d²/4
+     - slope = (b·h² − m_h·m_r)/(h² − m_h²)
+   - Readings that relied on the registered weights were corrected.
+3. **Calibration direction.** A logistic recalibration slope above 1 means *under*-confident probabilities (`team_outcomes.calibration`). The first draft said over-confident; it is corrected above.
+4. **Regime `signal_correlation`** (`analysis.cohorts.*.regimes.*.*.versus`) correlates full predictions, including the shared level and context offset. It is therefore inflated relative to plan §4's signal correlation. It is not quoted here. The cohort-level `signal_correlation` matrices and `rms_disagreement` use signals and are unaffected.
+5. **Playoff game ensembles and correlations were not computed.** Plan §5 lists playoffs for the tests. Possession tests were run for the playoffs; game-level ensembles and game error correlations cover the regular season only, with about 80–170 playoff games per cohort.
+6. **Plan §1 wording.** `pipm_classic` and `bpm_bpm2` use M11 v1's −2.0 game replacement (ADR-0065), not the 0 of their own #332 and #338 shared runs. Every arm reproduces its M11 v1 or frontier-validation record exactly.
+7. **Plan §4 wording.** M11's registered `rookie`, `low_minute` and `traded` segments also use same-season appearance histories before each possession. The new Original masks use only prior-season box logs and context columns.
+8. **Base arms and `unique`.** `orthogonality()` marks a base arm `unique` on the Gold `all − all−X` test alone, because base arms are never tested for increments. Neither base arm is unique in Gold, so no verdict is affected.
+9. **Starter counts** (123, 129, 141 players with at least 28 minutes per appearance in 2024–25, 2023–24 and 2022–23) were computed from the pinned box logs with `prior_profiles`. They are not in the committed JSON.
 
 ## Falsification and limitations
 
