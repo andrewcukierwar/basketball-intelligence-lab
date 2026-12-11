@@ -29,6 +29,7 @@ from numpy.typing import NDArray
 from bil.data.pilot_sources import sha256_file, write_json
 from bil.evaluation import m11_inputs, m11_run, m11_v1
 from bil.evaluation.m11 import (
+    DEV_END,
     ContextHead,
     MinutesView,
     calibrate,
@@ -462,6 +463,14 @@ def record(data: Path) -> dict[str, Any]:
             "blowout_margin": BLOWOUT_MARGIN,
         },
         "mechanisms": MECHANISMS,
+        "amendments": [
+            "r2 (before any analysis output): the first freeze (d11d4f2, code 6eb2781) ran the "
+            "shared scorer, which reproduced every arm's own record exactly, but `analysis` "
+            "stopped at its first step because ContextHead.offset refuses the head's own fit "
+            "set. The development target now applies the frozen gamma directly, as "
+            "m11.development_intercepts does. No analysis statistic had been computed; the "
+            "shared run was repeated under this freeze."
+        ],
         "bootstrap": {"resamples": BOOTSTRAP_RESAMPLES, "seed": BOOTSTRAP_SEED},
         "clusters": {"game": "game_id", "week": "ISO calendar week of the game date"},
     }
@@ -826,7 +835,11 @@ def analysis(data: Path, benchmark: Path, output: Path) -> None:
     dev_selected = development_possessions(dev_rows)
     if dev_selected.size != manifest["development_possessions"]:
         raise ValueError("Development possessions differ from the shared run")
-    target = dev_rows.y[dev_selected] - head.level - head.offset(dev_rows, dev_selected)
+    # ContextHead.offset refuses its own fit set by design; apply the frozen gamma directly, as
+    # m11.development_intercepts does.
+    if head.fit_through >= DEV_END:
+        raise ValueError("The context head must be fit before 2023-07-01")
+    target = dev_rows.y[dev_selected] - head.level - dev_rows.context[dev_selected] @ head.gamma
     dev_features: dict[str, tuple[FloatArray, FloatArray]] = {}
     for name, adapter in dev_adapters.items():
         pred = possession_ratings(dev_rows, dev_selected, adapter)
