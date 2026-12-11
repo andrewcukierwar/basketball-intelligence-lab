@@ -1,10 +1,10 @@
 """V3 events with secondary players resolved from V3 text alone (#191, development).
 
-``v3-live-events-2`` takes the secondary players V3 lacks from NBA liveData. The schema
+``v3-live-events-3`` takes the secondary players V3 lacks from NBA liveData. The schema
 inventory (docs/research/v3-schema-inventory.md) shows V3 carries no secondary-player IDs in
 any season. Steals and blocks are their own V3 rows, which ``rebuild_game`` already reads.
 Assisters, double-foul pairs, incoming substitutes and jump-ball players appear only in the
-V3 description. This experimental source, ``v3-native-1``, synthesizes liveData-shaped
+V3 description. This experimental source, ``v3-native-2``, synthesizes liveData-shaped
 actions from those descriptions, resolving each name against the same game's own V3 actors.
 The frozen ``rebuild_game`` then consumes them unchanged.
 
@@ -31,7 +31,7 @@ from bil.data.pilot_v3_events import (
     v3_actions,
 )
 
-V3_NATIVE_VERSION = "v3-native-1"
+V3_NATIVE_VERSION = "v3-native-2"
 MAX_DISPLAY_PREFIX = 6  # characters of first-name prefix before the surname, as in "Jal. "
 ASSIST = re.compile(r"\(([^()]+?) \d+ AST\)")
 JUMP = re.compile(r"Jump Ball(?: \(CC\))? (.+?) vs\. (.+?)(?:: Tip to (.+))?$")

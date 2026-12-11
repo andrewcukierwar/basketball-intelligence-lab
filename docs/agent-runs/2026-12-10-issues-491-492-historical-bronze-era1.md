@@ -24,7 +24,7 @@
 
 ## Verification (real results)
 
-- Targeted suites pass (tier 10, historical_box 22, capture_era1 5, pilot 46, season_quality 11, rapm_rows/conditional/m11/epm-freeze updates). Full CI-equivalent run on the final tree: `ruff check .` clean, `ruff format --check .` clean (875 files), `mypy src` clean (234 files), `pytest -q` **1563 passed, 3 skipped**.
+- Targeted suites pass (tier 10, historical_box 22, capture_era1 5, pilot 46, season_quality 11, rapm_rows/conditional/m11/epm-freeze updates). Full CI-equivalent run on the final tree: `ruff check .` clean, `ruff format --check .` clean (875 files), `mypy src` clean (234 files), `pytest -q` **1604 passed, 21 skipped** (merged CI; corrected post-merge by #508 - the ruff/mypy file counts on this line are branch-time).
 - Pilot `check` 26/26 ×5 seasons; season-quality bronze sweep 7/7 eligible with `invariants_failed=0`.
 - Parser invariance (v8→v9): 0 accepted games lost, common-game rows identical in 5 tables ×5 seasons.
 - Independent reviews: parser shim review (2 blockers found & fixed pre-merge); cumulative parser review (no blockers; v6-vs-v9 zero row diffs on 924 common games, empirically verified); bronze integration review (claims verified incl. byte-identical gold A/B; low hardening applied); historical_box review (medium findings on crosswalk labeling/1-to-1, native-path brittleness, atomicity, pin re-verification — all fixed); docs-vs-artifacts audit (every load-bearing number verified; 5 wording fixes applied). EPM freeze rebound as v3 (ADR-0070) because `pilot_sources.py` is freeze-hashed.
@@ -38,4 +38,4 @@
 
 ## References
 
-PR: (this branch). Issues: #491 (closed by PR), #492 (closed via falsification bound; maintainer-pilot follow-up filed). ADRs: 0066, 0067. Docs: historical-backfill-1996-2002, pre-1996-box-source-audit, tiered-historical-impact-contract, bridge-validation-v1.json.
+PR: #503 (merged `dc338a5`). Issues: #491 (closed by PR), #492 (closed via falsification bound; maintainer-pilot follow-up filed). ADRs: 0068, 0069, 0070. Docs: historical-backfill-1996-2002, pre-1996-box-source-audit, tiered-historical-impact-contract, bridge-validation-v1.json.

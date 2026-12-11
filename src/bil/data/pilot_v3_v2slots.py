@@ -1,9 +1,9 @@
 """V3 events with the secondary players taken from the same game's V2 rows (#163).
 
-``v3-live-events-2`` rebuilds V2-schema rows from V3 actions and takes the secondary players
+``v3-live-events-3`` rebuilds V2-schema rows from V3 actions and takes the secondary players
 V3 lacks (assist, steal, block, foul drawn, jump-ball players, substitution in/out) from NBA
 liveData. liveData is absent from the pinned archive before 2020–21. This experimental
-source, ``v3-v2slots-1``, keeps V3 actions, their order and every revision-2 rule, and
+source, ``v3-v2slots-2``, keeps V3 actions, their order and every revision-2 rule, and
 synthesizes those liveData actions from the game's V2 rows, joined by EVENTNUM. The frozen
 ``rebuild_game`` consumes the synthetic actions unchanged, so the two sources differ only in
 where the secondary players come from.
@@ -30,7 +30,7 @@ from pathlib import Path
 from bil.data.pilot_inputs import GameIssue, RawEvent, archive_rows, nba_game_id
 from bil.data.pilot_v3_events import LIVE_FIELDS, Action, rebuild_game, v3_actions
 
-V2_SLOTS_VERSION = "v3-v2slots-1"
+V2_SLOTS_VERSION = "v3-v2slots-2"
 MIN_TEAM_ID = 1610612737
 MAX_TEAM_ID = 1610612766
 CLOCK = re.compile(r"(\d+):(\d+)")

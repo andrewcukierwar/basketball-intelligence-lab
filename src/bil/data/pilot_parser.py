@@ -249,10 +249,15 @@ JumpBallStartersWalk = _BaseStartOfPeriod._get_players_who_started_period_with_t
 JumpBallSplitStarters = _BaseStartOfPeriod._split_up_starters_by_team
 JumpBallCheckStarters = _BaseStartOfPeriod._check_both_teams_have_5_starters
 
-# Permanent (not patch-scoped): normalize_game reads current_players after parse_game's
-# patch block has exited, and the opening jump ball has no previous_event to delegate
-# to. Mid-game jump balls never carry period_starters and delegate exactly as before.
-StatsJumpBall.current_players = property(_jumpball_current_players)
+
+# Scoped, not permanent (#508): importing this module must not mutate pbpstats.
+# parse_game patches StatsJumpBall.current_players for its construction phase, then
+# materializes affected instances into this BIL subclass before the patch exits -
+# normalize_game reads current_players after parse_game returns, and the opening jump
+# ball has no previous_event to delegate to. Mid-game jump balls never carry
+# period_starters, are not swapped, and delegate exactly as before.
+class _PeriodStartJumpBall(StatsJumpBall):  # type: ignore[misc]  # pbpstats is untyped
+    current_players = property(_jumpball_current_players)
 
 
 def parse_game(
@@ -348,7 +353,11 @@ def parse_game(
         settled.clear()
 
     # The pinned file parser may otherwise fall back to two live NBA endpoints.
+    # The current_players patch is entered first (exited last) so it covers the whole
+    # construction + resolution + materialization below; on exit mock deletes the local
+    # entry and inheritance from EnhancedPbpItem is restored untouched (#508).
     with (
+        patch.object(StatsJumpBall, "current_players", property(_jumpball_current_players)),
         patch.object(
             StatsStartOfPeriod,
             "_get_starters_from_boxscore_request",
@@ -420,6 +429,12 @@ def parse_game(
                         event.event_num,
                     ) from error
                 event.current_players
+            # Materialize period-start jump balls into the BIL subclass while the scoped
+            # property above is still installed, so normalize_game's post-parse reads keep
+            # the starters semantics without any permanent pbpstats mutation (#508).
+            for event in events:
+                if isinstance(event, StatsJumpBall) and hasattr(event, "period_starters"):
+                    event.__class__ = _PeriodStartJumpBall
             for possession in possessions:
                 possession.offense_team_id
                 possession.events[-1].count_as_possession

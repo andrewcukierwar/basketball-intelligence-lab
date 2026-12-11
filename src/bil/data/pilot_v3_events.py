@@ -20,7 +20,7 @@ from pathlib import Path
 
 from bil.data.pilot_inputs import GameIssue, RawEvent, archive_rows, nba_game_id
 
-EVENT_SOURCE_VERSION = "v3-live-events-2"
+EVENT_SOURCE_VERSION = "v3-live-events-3"
 V2_HEADERS = (
     "GAME_ID",
     "EVENTNUM",
@@ -290,14 +290,21 @@ RULE_TYPES = {
     # entry fails its class check (docs/research/v3-event-path-validation.md, ADR-0033). The
     # path is not adopted; the entry stays as registered and must not be tuned on 2023–25.
     ("Foul", "Flopping"): (6, 12),
-    # #490 (2026-12-10): pre-2020 pairs absent from the 2020-23 table, learned by joining the
-    # pinned V3 and V2 archives on (GAME_ID, EVENTNUM), primary row as in rebuild_game, in
-    # 2002-03, 2003-04, 2011-12, 2013-14, 2016-17 and 2017-18 (regular and playoffs). Every
-    # joined event agreed: 100% modal code and 100% period match (smallest evidence is one
-    # joined event for Violation/"", two for Ejection/Second Flagrant Type 1). The pairs occur
-    # zero times in the pinned 2018-19..2025-26 V3 archives (verified over all rows), so these
-    # entries only un-quarantine historical games and do not change >=2018-19 coding on those
-    # archives; EVENT_SOURCE_VERSION is unchanged (manifest code_commit distinguishes builds).
+}
+# #490 (2026-12-10), scoped by #508: pre-2020 pairs absent from the 2020-23 table, learned by
+# joining the pinned V3 and V2 archives on (GAME_ID, EVENTNUM), primary row as in rebuild_game,
+# in 2002-03, 2003-04, 2011-12, 2013-14, 2016-17 and 2017-18 (regular and playoffs). Every
+# joined event agreed: 100% modal code and 100% period match (smallest evidence is one joined
+# event for Violation/"", two for Ejection/Second Flagrant Type 1). The pairs occur zero times
+# in the pinned 2018-19..2025-26 V3 archives (verified over all rows). They now live in their
+# own table, applied in rebuild_game only for season_start_year < PRE2020_CUTOFF (derived from
+# the game_id): the 2018+ inertness is structural instead of empirical, so a modern archive
+# emitting a blank-subtype Violation/Timeout/Ejection fails closed (v3_unmapped_action) rather
+# than silently mapping. Behavior on every evidenced archive is unchanged (<=2017-18 maps as
+# #490; >=2018-19 never carried the pairs); EVENT_SOURCE_VERSION bumped to v3-live-events-3 to
+# record the scope change (v3-v2slots/v3-native bump alongside, as they share this lookup).
+PRE2020_CUTOFF_START_YEAR = 2018
+PRE2020_RULE_TYPES = {
     ("Timeout", "Short"): (9, 2),
     ("Timeout", "Official"): (9, 4),
     ("Timeout", "Official TV"): (9, 3),
@@ -314,6 +321,22 @@ RULE_TYPES = {
     ("Rebound", "Dead Ball Rebound"): (4, 2),
     ("Violation", ""): (7, 0),
 }
+
+
+def _is_pre2020_game(game_id: str) -> bool:
+    """True when the NBA game_id encodes a season_start_year before the cutoff.
+
+    Game ids are ``002``/``004`` + two-digit season-start year + sequence; years >= 46 are
+    read as 19xx (1996-97 pilots) and below as 20xx. Unparseable ids are not pre-2020, so
+    the gated pairs fail closed rather than mapping on an unrecognized id format.
+    """
+    if len(game_id) != 10 or not game_id.isdigit() or game_id[:3] not in {"002", "004"}:
+        return False
+    year2 = int(game_id[3:5])
+    season_start_year = 1900 + year2 if year2 >= 46 else 2000 + year2
+    return season_start_year < PRE2020_CUTOFF_START_YEAR
+
+
 TECHNICAL_FOUL = (6, 11)
 PERSONAL_FOUL = (6, 1)
 TURNOVER = (5, 1)
@@ -580,6 +603,8 @@ def rebuild_game(
             event_type, action_type = ACTION_TYPES[key]
         elif key in RULE_TYPES:
             event_type, action_type = RULE_TYPES[key]
+        elif key in PRE2020_RULE_TYPES and _is_pre2020_game(game_id):
+            event_type, action_type = PRE2020_RULE_TYPES[key]
         elif key[0] in SHOT_TYPES:
             # Shot action codes are read by neither pbpstats nor the build, so a new shot
             # subtype becomes a plain made or missed field goal. Any other unknown pair is not.
