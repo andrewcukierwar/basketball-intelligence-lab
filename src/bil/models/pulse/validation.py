@@ -1,6 +1,6 @@
 """PULSE validation on the M11 harness (#361; pulse-methodology.md §7).
 
-`freeze` writes `docs/research/pulse-freeze-v1.json` before any 2023+ outcome is scored. `score`
+`freeze` writes `docs/research/pulse-freeze-v2.json` before any 2023+ outcome is scored. `score`
 refuses to run unless that record is committed and still matches the code and inputs. It then:
 
 1. exports every Season PULSE (`pulse-season-v4`) and Current PULSE (`pulse-current-v1`) arm as M11
@@ -56,9 +56,9 @@ from bil.models.rapm.baseline import BOOTSTRAP_RESAMPLES, BOOTSTRAP_SEED, _peak_
 from bil.models.rapm.multiseason import paired_delta, verdict, week_clusters
 from bil.models.team_outcomes import BoxIndex
 
-VERSION = "pulse-freeze-v1"
+VERSION = "pulse-freeze-v2"
 ROOT = RESEARCH.parents[1]
-FREEZE = RESEARCH / "pulse-freeze-v1.json"
+FREEZE = RESEARCH / "pulse-freeze-v2.json"
 SEASON_BUILD = "pulse-season-v4"
 CURRENT_BUILD = "pulse-current-v1"
 THETA_FIT = "pulse-current-v1-fit/theta-fit.json"
@@ -365,6 +365,18 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "hashed module that changed is bil/data/pilot_sources.py (1996-2000 pins and the "
             "has_pbpstats gate, #491), plus this entry. No input, rule or result changed; score "
             "and shared are rerun under this record",
+            "2026-12-11, pulse-freeze-v2 mechanical rebind for #508 pilot hardening "
+            "(ADR-0074, following ADR-0070/0071): pulse-freeze-v1.json is left untouched "
+            "as the historical record pinned by m11-final-freeze.json (ADR-0072); this v2 "
+            "record supersedes it as the live binding. The hashed modules that changed "
+            "are bil/data/pilot_v3_events.py (the pre-2020 rule pairs moved to "
+            "PRE2020_RULE_TYPES, applied only for season_start < 2018; "
+            "EVENT_SOURCE_VERSION v3-live-events-3) and this validator (the v2 pointer "
+            "and this entry). The gated pairs occur zero times in >=2018-19 archives, so "
+            "no PULSE input, rule or result changed; score and shared are rerun under "
+            "this record. Coordination: PR #518 (#498) also edits "
+            "bil/data/pilot_v3_events.py and appends its amendment to this v2 record "
+            "(updating that hash) rather than cutting a v3",
         ],
         "labels": {
             "outer_gold_2023_25": "previously inspected",

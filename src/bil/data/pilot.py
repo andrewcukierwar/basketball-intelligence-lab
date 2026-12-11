@@ -336,42 +336,6 @@ def _build_game(
                 "Box log has no home flag; V2 description columns designated the home team",
             )
             issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
-    # Labels describe the deduplicated stream the parser sees: exact source repeats
-    # (same EVENTNUM) must not manufacture a duplicate-start label.
-    deduped_events = list(
-        {event.fields.get("EVENTNUM", id(event)): event for event in events}.values()
-    )
-    first_by_period: dict[str, RawEvent] = {}
-    starts_by_period: dict[str, int] = {}
-    for source_event in deduped_events:
-        period_key = source_event.fields.get("PERIOD", "")
-        first_by_period.setdefault(period_key, source_event)
-        if source_event.fields.get("EVENTMSGTYPE") == "12":
-            starts_by_period[period_key] = starts_by_period.get(period_key, 0) + 1
-    jumpball_periods = sorted(
-        p for p, e in first_by_period.items() if e.fields.get("EVENTMSGTYPE") == "10"
-    )
-    if jumpball_periods:
-        # 1996-97 V2 omits the period-start marker in such periods; the jump ball at
-        # the full clock establishes the period (parser v8). Disclosed per game.
-        labels.append("jumpball_period_start")
-        warning = GameIssue(
-            "jumpball_period_start",
-            "Periods "
-            + ", ".join(jumpball_periods)
-            + " start with a jump ball (no period-start marker in V2); parser v8",
-        )
-        issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
-    duplicate_starts = sorted(p for p, n in starts_by_period.items() if n > 1)
-    if duplicate_starts:
-        labels.append("duplicate_period_start")
-        warning = GameIssue(
-            "duplicate_period_start",
-            "Periods "
-            + ", ".join(duplicate_starts)
-            + " carry duplicate period-start rows; parser v9",
-        )
-        issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
     final_match = periods[max(periods)] == (game.home_points, game.away_points) if periods else None
     try:
         if not events:
@@ -384,6 +348,42 @@ def _build_game(
         if reference is None or final_match is not True:
             raise GameIssue("v3_box_final_mismatch", "V3 terminal score differs from the team box")
         raw = deduplicate_events(events)
+        # Jump-ball/duplicate-start labels describe the deduplicated stream the parser
+        # sees, computed only after deduplicate_events has validated repeats: a
+        # conflicting duplicate quarantines as conflicting_event_id below, and must not
+        # manufacture strata from whichever copy an ad-hoc pre-dedup pass kept last (#508).
+        # Exact source repeats (same EVENTNUM) must not manufacture a duplicate-start label.
+        first_by_period: dict[str, RawEvent] = {}
+        starts_by_period: dict[str, int] = {}
+        for source_event in raw.values():
+            period_key = source_event.fields.get("PERIOD", "")
+            first_by_period.setdefault(period_key, source_event)
+            if source_event.fields.get("EVENTMSGTYPE") == "12":
+                starts_by_period[period_key] = starts_by_period.get(period_key, 0) + 1
+        jumpball_periods = sorted(
+            p for p, e in first_by_period.items() if e.fields.get("EVENTMSGTYPE") == "10"
+        )
+        if jumpball_periods:
+            # 1996-97 V2 omits the period-start marker in such periods; the jump ball at
+            # the full clock establishes the period (parser v8). Disclosed per game.
+            labels.append("jumpball_period_start")
+            warning = GameIssue(
+                "jumpball_period_start",
+                "Periods "
+                + ", ".join(jumpball_periods)
+                + " start with a jump ball (no period-start marker in V2); parser v8",
+            )
+            issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
+        duplicate_starts = sorted(p for p, n in starts_by_period.items() if n > 1)
+        if duplicate_starts:
+            labels.append("duplicate_period_start")
+            warning = GameIssue(
+                "duplicate_period_start",
+                "Periods "
+                + ", ".join(duplicate_starts)
+                + " carry duplicate period-start rows; parser v9",
+            )
+            issues.append(_issue_row(game.game_id, len(issues) + 1, warning, "warning", refs))
         if len(raw) != len(events):
             labels.append("source_repeat")
             duplicates = [
@@ -400,9 +400,19 @@ def _build_game(
         if not substitutions_match:
             raise GameIssue("v3_substitution_mismatch", "V2 and V3 substitution signatures differ")
         # 1996 V3 orders sometimes carry a synthetic actionNumber=0 period start absent
-        # from V2; intersect preserving V3 order (games whose sets already match are
-        # unchanged, and any V2 event missing from V3 still fails the coverage check).
-        order = [event_num for event_num in reference.order if event_num in raw]
+        # from V2; only that synthetic entry is dropped (kept when V3-sourced builds carry
+        # it in raw). Any other V3 event number absent from V2 REMAINS in the order: when
+        # the archived order is actually invoked (primary_order / _archived_order in the
+        # parser) the set-equality coverage check fails closed as unresolved_event_order,
+        # while a clean V2-order parse is preserved exactly as before. An eager pre-parse
+        # raise here was tried in #508 and removed on review: it newly quarantined 9
+        # accepted Gold games (2 in 2022-23, 7 in 2023-24) that parse cleanly in V2 order
+        # and pass 26/26 hard checks without ever invoking V3 order - Gold V2
+        # reproducibility (byte-identical accepted rows) takes precedence. In the pinned
+        # 1996-2000 archives every V3-only event is actionNumber=0, so the filter above
+        # is also acceptance-neutral there. V2 events missing from V3 likewise fail only
+        # when the archived order is invoked (pre-existing parser coverage check).
+        order = [event_num for event_num in reference.order if event_num != 0 or event_num in raw]
 
         def reconstruct(
             primary: bool,

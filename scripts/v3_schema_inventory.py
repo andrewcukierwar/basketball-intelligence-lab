@@ -5,7 +5,7 @@ maintainer direction. For each archive the script reports:
 
 - its columns;
 - every (actionType, subType) pair, with row, primary-row and game counts;
-- for V3, how the frozen revision-2 vocabulary (``v3-live-events-2``) would code each primary
+- for V3, how the frozen vocabulary (``v3-live-events-3``) would code each primary
   pair: exact, rule, shot fallback, description fallback or unmapped;
 - for each actionType, the share of rows whose actor and secondary-player fields are filled.
 
@@ -26,16 +26,25 @@ from typing import Any
 
 from bil.data.pilot_inputs import archive_rows, nba_game_id
 from bil.data.pilot_sources import sha256_file
-from bil.data.pilot_v3_events import ACTION_TYPES, RULE_TYPES, SHOT_TYPES, fallback_code
+from bil.data.pilot_v3_events import (
+    ACTION_TYPES,
+    PRE2020_CUTOFF_START_YEAR,
+    PRE2020_RULE_TYPES,
+    RULE_TYPES,
+    SHOT_TYPES,
+    fallback_code,
+)
 
 KIND = re.compile(r"^(nbastatsv3|cdnnba)(_po)?_(\d{4})\.tar\.xz$")
 EMPTY = {"", "0", "NA", "None", "nan", "[]"}
 
 
-def _vocabulary(pair: tuple[str, str], text: str) -> str:
+def _vocabulary(pair: tuple[str, str], text: str, season_start_year: int) -> str:
     if pair in ACTION_TYPES:
         return "exact"
     if pair in RULE_TYPES:
+        return "rule"
+    if pair in PRE2020_RULE_TYPES and season_start_year < PRE2020_CUTOFF_START_YEAR:
         return "rule"
     if pair[0] in SHOT_TYPES:
         return "shot_fallback"
@@ -88,7 +97,7 @@ def inventory(path: Path) -> dict[str, Any]:
     primary_games: dict[tuple[str, str], set[str]] = defaultdict(set)
     for (game, _number), (_order, pair, text) in primary.items():
         primary_pairs[pair] += 1
-        coding[pair][_vocabulary(pair, text)] += 1
+        coding[pair][_vocabulary(pair, text, year)] += 1
         primary_games[pair].add(game)
     return {
         "archive": path.name,
