@@ -374,3 +374,151 @@ def test_cli_derives_and_returns_zero(tmp_path: Path, capsys: pytest.CaptureFixt
     recorded = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
     assert printed["build_id"] == recorded["build_id"]
     assert printed["row_counts"] == recorded["row_counts"]
+
+
+def _edit_source_manifest(source: Path, mutate: Callable[[dict[str, Any]], None]) -> None:
+    path = source / "manifest.json"
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    mutate(manifest)
+    path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def _rewrite_source_table(source: Path, name: str, mutation: str) -> None:
+    """Apply a SQL mutation to one source parquet and refresh its manifest entry."""
+    path = source / f"{name}.parquet"
+    tmp = path.with_suffix(".parquet.tmp")
+    with duckdb.connect() as connection:
+        connection.execute(f"CREATE TABLE t AS SELECT * FROM read_parquet('{path}')")
+        connection.execute(mutation)
+        connection.execute(f"COPY t TO '{tmp}' (FORMAT PARQUET, COMPRESSION ZSTD)")
+        count = connection.execute("SELECT count(*) FROM t").fetchone()[0]
+    tmp.replace(path)
+
+    def refresh(manifest: dict[str, Any]) -> None:
+        for entry in manifest["output_artifacts"]:
+            if entry["filename"] == path.name:
+                entry["sha256"] = sha256_file(path)
+                entry["size_bytes"] = path.stat().st_size
+                entry["row_count"] = int(count)
+
+    _edit_source_manifest(source, refresh)
+
+
+def test_missing_pilot_pin_fails_closed(tmp_path: Path) -> None:
+    source, pilot, snapshot = _source(tmp_path)
+    _edit_source_manifest(source, lambda m: m.pop("pilot_manifest_sha256"))
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match="pilot pin is missing"):
+        derive_regular_rows(source, pilot, snapshot, output, COMMIT, label="2003-04")
+    assert not output.exists()
+
+
+def test_wrong_evidence_tier_fails_closed(tmp_path: Path) -> None:
+    source, pilot, snapshot = _source(tmp_path)
+    _edit_source_manifest(source, lambda m: m.update(evidence_tier="gold"))
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match="evidence_tier is unexpected"):
+        derive_regular_rows(source, pilot, snapshot, output, COMMIT, label="2003-04")
+    assert not output.exists()
+
+
+def test_incomplete_pilot_input_tables_fail_closed(tmp_path: Path) -> None:
+    source, pilot, snapshot = _source(tmp_path)
+    _edit_source_manifest(source, lambda m: m["pilot_input_tables"].pop("event.parquet"))
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match="pilot_input_tables are incomplete"):
+        derive_regular_rows(source, pilot, snapshot, output, COMMIT, label="2003-04")
+    assert not output.exists()
+    (tmp_path / "second").mkdir()
+    source, pilot, snapshot = _source(tmp_path / "second")
+    _edit_source_manifest(source, lambda m: m.update(pilot_input_tables={}))
+    with pytest.raises(ValueError, match="pilot_input_tables are incomplete"):
+        derive_regular_rows(
+            source, pilot, snapshot, tmp_path / "second-out", COMMIT, label="2003-04"
+        )
+
+
+def test_nonzero_identity_violations_fail_closed(tmp_path: Path) -> None:
+    source, pilot, snapshot = _source(tmp_path)
+    _edit_source_manifest(source, lambda m: m["identity_violations"].update(check_a=2))
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match="identity violations are nonzero"):
+        derive_regular_rows(source, pilot, snapshot, output, COMMIT, label="2003-04")
+    assert not output.exists()
+    (tmp_path / "second").mkdir()
+    source, pilot, snapshot = _source(tmp_path / "second")
+    _edit_source_manifest(source, lambda m: m.update(identity_violations={"check_a": "zero"}))
+    with pytest.raises(ValueError, match="identity violations are nonzero"):
+        derive_regular_rows(
+            source, pilot, snapshot, tmp_path / "second-out", COMMIT, label="2003-04"
+        )
+
+
+def test_unenforced_control_check_is_the_only_exemption(tmp_path: Path) -> None:
+    source, pilot, snapshot = _source(tmp_path)
+
+    def mutate(manifest: dict[str, Any]) -> None:
+        manifest["identity_violations"] = {"eligible_control_events_match_offense": 3}
+        manifest["control_ownership"] = {"enforced": False}
+
+    _edit_source_manifest(source, mutate)
+    output = tmp_path / "out"
+    manifest = derive_regular_rows(source, pilot, snapshot, output, COMMIT, label="2003-04")
+    assert manifest["source_identity_violations"] == {"eligible_control_events_match_offense": 3}
+    # A nonzero non-control check refuses even when the control check is unenforced.
+    (tmp_path / "second").mkdir()
+    source2, pilot2, snapshot2 = _source(tmp_path / "second")
+    _edit_source_manifest(source2, lambda m: m["identity_violations"].update(check_a=1))
+    _edit_source_manifest(source2, lambda m: m.update(control_ownership={"enforced": False}))
+    with pytest.raises(ValueError, match="identity violations are nonzero"):
+        derive_regular_rows(
+            source2, pilot2, snapshot2, tmp_path / "second-out", COMMIT, label="2003-04"
+        )
+    # And the control check itself refuses when it is enforced.
+    (tmp_path / "third").mkdir()
+    source3, pilot3, snapshot3 = _source(tmp_path / "third")
+    _edit_source_manifest(source3, mutate)
+    _edit_source_manifest(source3, lambda m: m.update(control_ownership={"enforced": True}))
+    with pytest.raises(ValueError, match="identity violations are nonzero"):
+        derive_regular_rows(
+            source3, pilot3, snapshot3, tmp_path / "third-out", COMMIT, label="2003-04"
+        )
+
+
+def test_unknown_season_type_refuses(tmp_path: Path) -> None:
+    source, pilot, snapshot = _source(tmp_path)
+    _rewrite_source_table(
+        source,
+        "model_row",
+        "UPDATE t SET season_type = 'preseason' WHERE possession_seq = 1 AND game_id = 'G0001'",
+    )
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match="unknown-season"):
+        derive_regular_rows(source, pilot, snapshot, output, COMMIT, label="2003-04")
+    assert not output.exists()
+
+
+def test_regular_playoff_game_id_overlap_refuses(tmp_path: Path) -> None:
+    source, pilot, snapshot = _source(tmp_path)
+    _rewrite_source_table(
+        source,
+        "game_reconciliation",
+        "INSERT INTO t VALUES ('G0001', 'playoffs', true, null, 0)",
+    )
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match="both regular and playoffs"):
+        derive_regular_rows(source, pilot, snapshot, output, COMMIT, label="2003-04")
+    assert not output.exists()
+
+
+def test_orphan_score_row_refuses(tmp_path: Path) -> None:
+    source, pilot, snapshot = _source(tmp_path)
+    _rewrite_source_table(
+        source,
+        "score_reconciliation",
+        "INSERT INTO t VALUES ('G9999', 1, 1, 'H', 2)",
+    )
+    output = tmp_path / "out"
+    with pytest.raises(ValueError, match="outside the game ledger"):
+        derive_regular_rows(source, pilot, snapshot, output, COMMIT, label="2003-04")
+    assert not output.exists()
