@@ -58,6 +58,14 @@ BASE = m11_final.BASE
 ROLES = ("total", "offense_only", "defense_only")
 GAME_SLOTS: tuple[MinutesView, ...] = ("projected", "actual")
 TOLERANCE = m11_final.TOLERANCE
+# The published #349 report (merge 9637217). Its freeze digest pins the freeze manifest in turn.
+REPORT_SHA256 = "e2c3b3838f3071e1de483d4fc6d50310c05795b11ae52867fc99a594aca4cb14"
+# Historical regime blocks the frozen analysis must cover: every regular-season regime and the
+# postseason ``all`` block of each cohort.
+HISTORICAL_REGIMES: dict[str, tuple[str, ...]] = {
+    **{label: m11_final.REGIMES for label in COHORTS},
+    **{f"{label}_playoffs": ("all",) for label in COHORTS},
+}
 Table = dict[int, tuple[float, float, float]]
 
 
@@ -68,38 +76,63 @@ def _git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
 
 
+def verify_report(path: Path = m11_final.REPORT) -> dict[str, Any]:
+    """Read the published M11 final report after checking it against its pinned digest."""
+    digest = sha256_file(path)
+    if digest != REPORT_SHA256:
+        raise ValueError(f"The M11 final report differs from its published version ({digest})")
+    report: dict[str, Any] = read_json(path)
+    return report
+
+
+def verify_analysis(
+    analysis: Mapping[str, Any], report: Mapping[str, Any], benchmark_sha: str, freeze_sha: str
+) -> None:
+    """Check the private analysis against the verified benchmark and the published report."""
+    if benchmark_sha != report["m11"]["outputs_sha256"]["benchmark.json"]:
+        raise ValueError("benchmark.json differs from the frozen M11 final run")
+    if analysis.get("freeze_sha256") != freeze_sha:
+        raise ValueError("analysis.json was made under a different freeze")
+    if analysis.get("benchmark_sha256") != benchmark_sha:
+        raise ValueError("analysis.json was made from a different benchmark.json")
+    published = report["analysis"]
+    for section in ("development", "cohorts"):
+        if json.loads(json.dumps(analysis.get(section))) != published[section]:
+            raise ValueError(f"analysis.json {section} differs from the published report")
+    checks = report["reproduction"]["analysis"]
+    if (analysis.get("reproduction_checks"), analysis.get("reproduction_max_gap")) != (
+        checks["checks"],
+        checks["max_gap"],
+    ):
+        raise ValueError("analysis.json reproduction record differs from the published report")
+
+
 def bind(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
     """Check that the frozen study, its private outputs and every model binding are unchanged."""
     if _git("status", "--porcelain", "--", "src"):
         raise ValueError("Commit the source tree before running the supplement")
-    report = read_json(m11_final.REPORT)
+    report = verify_report()
     freeze_sha = sha256_file(m11_final.FREEZE)
     if report["freeze_sha256"] != freeze_sha:
         raise ValueError("The M11 final report and freeze manifest differ")
+    benchmark_sha = sha256_file(benchmark / "benchmark.json")
+    analysis = read_json(analysis_path)
+    verify_analysis(analysis, report, benchmark_sha, freeze_sha)
     frozen: dict[str, Any] = json.loads(m11_final.FREEZE.read_text())
     current = json.loads(json.dumps(m11_final.record(data)))
     changed = [key for key in current if frozen.get(key) != current[key]]
     if changed:
         raise ValueError(f"Bindings differ from the M11 final freeze: {changed}")
-    if (
-        sha256_file(benchmark / "benchmark.json")
-        != report["m11"]["outputs_sha256"]["benchmark.json"]
-    ):
-        raise ValueError("benchmark.json differs from the frozen M11 final run")
-    analysis = read_json(analysis_path)
-    if analysis["freeze_sha256"] != freeze_sha:
-        raise ValueError("analysis.json was made under a different freeze")
-    if json.loads(json.dumps(analysis["development"])) != report["analysis"]["development"]:
-        raise ValueError("analysis.json development weights differ from the published report")
     return {
         "frozen": frozen,
         "analysis": analysis,
+        "report": report,
         "record": {
             "code_commit": _git("rev-parse", "HEAD"),
             "m11_final_freeze_sha256": freeze_sha,
             "m11_final_code_commit": frozen["code_commit"],
-            "m11_final_report_sha256": sha256_file(m11_final.REPORT),
-            "benchmark_sha256": sha256_file(benchmark / "benchmark.json"),
+            "m11_final_report_sha256": REPORT_SHA256,
+            "benchmark_sha256": benchmark_sha,
             "analysis_sha256": sha256_file(analysis_path),
             "arc_results_sha256": sha256_file(ARC_RESULTS),
         },
@@ -184,19 +217,58 @@ def component_swaps(
     return out
 
 
-def historical_gap(frozen: Mapping[str, Any], current: Mapping[str, Any]) -> float:
-    """Largest gap between recomputed prediction correlations and the frozen field."""
-    gaps = [0.0]
+def historical_checks(frozen: Mapping[str, Any], current: Mapping[str, Any]) -> dict[str, float]:
+    """Gap between each frozen ``signal_correlation`` and the recomputed prediction correlation.
+
+    Keys are ``role:reference:arm``; a frozen pair missing from ``current`` is an error.
+    """
+    gaps: dict[str, float] = {}
     for role, block in frozen.items():
         if role not in ROLES:
             continue
         for ref, arms in block["versus"].items():
             for name, entry in arms.items():
-                key = f"{name}__{ref}" if f"{name}__{ref}" in current[role] else f"{ref}__{name}"
-                gaps.append(
-                    abs(entry["signal_correlation"] - current[role][key]["prediction_correlation"])
-                )
-    return max(gaps)
+                pairs = current[role]
+                key = f"{name}__{ref}" if f"{name}__{ref}" in pairs else f"{ref}__{name}"
+                if key not in pairs:
+                    raise ValueError(f"{role} {ref} versus {name}: no recomputed correlation")
+                observed = pairs[key]["prediction_correlation"]
+                if observed is None:
+                    raise ValueError(f"{role} {ref} versus {name}: undefined correlation")
+                gaps[f"{role}:{ref}:{name}"] = abs(entry["signal_correlation"] - observed)
+    return gaps
+
+
+def expected_historical() -> set[str]:
+    """Every ``cohort:regime:role:reference:arm`` check the frozen analysis must provide."""
+    return {
+        f"{cohort}:{regime}:{role}:{ref}:{name}"
+        for cohort, regimes in HISTORICAL_REGIMES.items()
+        for regime in regimes
+        for role in ROLES
+        for ref in BASE
+        for name in ARMS
+        if name != ref
+    }
+
+
+def verify_historical(checks: Mapping[str, float]) -> dict[str, Any]:
+    """Require exact historical coverage and every gap within the replay tolerance."""
+    expected = expected_historical()
+    missing, extra = sorted(expected - set(checks)), sorted(set(checks) - expected)
+    if missing or extra:
+        raise ValueError(
+            f"Historical correlation coverage differs: {len(missing)} missing "
+            f"{missing[:3]}, {len(extra)} unexpected {extra[:3]}"
+        )
+    worst = max(checks, key=lambda k: checks[k])
+    if checks[worst] > TOLERANCE:
+        raise ValueError(f"Historical correlation {worst} differs by {checks[worst]}")
+    return {
+        "regimes": len({k.rsplit(":", 3)[0] for k in checks}),
+        "pairs": len(checks),
+        "max_gap": checks[worst],
+    }
 
 
 def common_panel(previous: Mapping[str, Table], current: Mapping[str, Table]) -> dict[str, Any]:
@@ -297,8 +369,7 @@ def run(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
     from bil.models.team_outcomes import BoxIndex
 
     bound = bind(data, benchmark, analysis_path)
-    frozen, frozen_analysis = bound["frozen"], bound["analysis"]
-    report = read_json(m11_final.REPORT)
+    frozen, frozen_analysis, report = bound["frozen"], bound["analysis"], bound["report"]
     bench = read_json(benchmark / "benchmark.json")["cohorts"]
     manifest = read_json(benchmark / "manifest.json")
     heads = manifest["heads"]
@@ -384,7 +455,10 @@ def run(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
                 )
             regimes = _residual_regimes(y, base, offense, defense, masks)
             for regime, block in frozen_analysis["cohorts"][key]["regimes"].items():
-                historical[f"{key}:{regime}"] = historical_gap(block, regimes[regime])
+                if regime not in regimes:
+                    raise ValueError(f"{key} {regime}: no recomputed regime")
+                for pair, gap in historical_checks(block, regimes[regime]).items():
+                    historical[f"{key}:{regime}:{pair}"] = gap
             entry: dict[str, Any] = {
                 "possessions": int(y.size),
                 "regimes": regimes,
@@ -409,6 +483,7 @@ def run(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
             print(f"supplement {key}", flush=True)
         del rows
 
+    replayed = verify_historical(historical)
     stability = {}
     published = report["results"]["player_diagnostics"]
     for season in sorted(annual)[1:]:
@@ -451,8 +526,8 @@ def run(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
         "reproduction": {
             "checks": len(gaps),
             "max_gap": max(gaps.values()),
-            "historical_prediction_correlation_checks": len(historical),
-            "historical_prediction_correlation_max_gap": max(historical.values()),
+            "historical_prediction_correlation_checks": replayed["regimes"],
+            "historical_prediction_correlation_max_gap": replayed["max_gap"],
         },
         "cohorts": cohorts,
         "year_to_year": stability,

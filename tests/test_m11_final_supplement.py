@@ -1,3 +1,7 @@
+import json
+import shutil
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -118,4 +122,98 @@ def test_historical_gap_matches_the_frozen_prediction_correlation_field() -> Non
             for role in supp.ROLES
         },
     }
-    assert supp.historical_gap(frozen, current) == pytest.approx(0.0, abs=1e-12)
+    gaps = supp.historical_checks(frozen, current)
+    assert set(gaps) == {f"{role}:darko_dpm:xpm" for role in supp.ROLES}
+    assert max(gaps.values()) == pytest.approx(0.0, abs=1e-12)
+    with pytest.raises(ValueError, match="no recomputed correlation"):
+        supp.historical_checks(frozen, {role: {} for role in supp.ROLES})
+
+
+def _complete_checks() -> dict[str, float]:
+    return dict.fromkeys(supp.expected_historical(), 1e-15)
+
+
+def test_verify_historical_counts_the_full_coverage() -> None:
+    replayed = supp.verify_historical(_complete_checks())
+    assert replayed["regimes"] == 22
+    assert replayed["pairs"] == 22 * 3 * 2 * 9
+
+
+def test_verify_historical_rejects_incomplete_regime_coverage() -> None:
+    gold_all = {
+        k: v for k, v in _complete_checks().items() if k.startswith("outer_gold_2023_25:all:")
+    }
+    with pytest.raises(ValueError, match="coverage differs"):
+        supp.verify_historical(gold_all)
+    with pytest.raises(ValueError, match="coverage differs"):
+        supp.verify_historical({})
+
+
+def test_verify_historical_rejects_an_out_of_tolerance_correlation() -> None:
+    checks = _complete_checks()
+    checks["outer_gold_2023_25:all:total:darko_dpm:openrapm"] = 0.9094396918
+    with pytest.raises(ValueError, match="openrapm differs"):
+        supp.verify_historical(checks)
+
+
+def _published() -> tuple[dict, dict]:
+    report = supp.verify_report()
+    published = report["analysis"]
+    analysis = {
+        "benchmark_sha256": report["m11"]["outputs_sha256"]["benchmark.json"],
+        "freeze_sha256": report["freeze_sha256"],
+        "development": published["development"],
+        "cohorts": published["cohorts"],
+        "reproduction_checks": report["reproduction"]["analysis"]["checks"],
+        "reproduction_max_gap": report["reproduction"]["analysis"]["max_gap"],
+    }
+    return report, analysis
+
+
+def test_verify_analysis_accepts_the_published_record() -> None:
+    report, analysis = _published()
+    supp.verify_analysis(analysis, report, analysis["benchmark_sha256"], analysis["freeze_sha256"])
+
+
+def test_verify_analysis_rejects_a_stale_benchmark_digest() -> None:
+    report, analysis = _published()
+    benchmark, freeze = analysis["benchmark_sha256"], analysis["freeze_sha256"]
+    with pytest.raises(ValueError, match="different benchmark"):
+        supp.verify_analysis({**analysis, "benchmark_sha256": "0" * 64}, report, benchmark, freeze)
+    with pytest.raises(ValueError, match="differs from the frozen"):
+        supp.verify_analysis(analysis, report, "0" * 64, freeze)
+
+
+def test_verify_analysis_rejects_changed_historical_content() -> None:
+    report, analysis = _published()
+    benchmark, freeze = analysis["benchmark_sha256"], analysis["freeze_sha256"]
+    cohorts = json.loads(json.dumps(analysis["cohorts"]))
+    gold = cohorts["outer_gold_2023_25"]["regimes"]
+    gold["all"]["total"]["versus"]["darko_dpm"]["openrapm"]["signal_correlation"] = 0.0
+    with pytest.raises(ValueError, match="cohorts differs"):
+        supp.verify_analysis({**analysis, "cohorts": cohorts}, report, benchmark, freeze)
+    del gold["clutch"]
+    gold["all"]["total"]["versus"]["darko_dpm"]["openrapm"]["signal_correlation"] = analysis[
+        "cohorts"
+    ]["outer_gold_2023_25"]["regimes"]["all"]["total"]["versus"]["darko_dpm"]["openrapm"][
+        "signal_correlation"
+    ]
+    with pytest.raises(ValueError, match="cohorts differs"):
+        supp.verify_analysis({**analysis, "cohorts": cohorts}, report, benchmark, freeze)
+
+
+def test_verify_report_rejects_a_changed_published_report(tmp_path: Path) -> None:
+    copy = tmp_path / "m11-final-benchmark.json"
+    shutil.copy(m11_final.REPORT, copy)
+    assert supp.verify_report(copy)["orthogonality"]["arc"]["orthogonal"] is True
+    report = json.loads(copy.read_text())
+    report["orthogonality"]["arc"]["orthogonal"] = False
+    copy.write_text(json.dumps(report, indent=2) + "\n")
+    with pytest.raises(ValueError, match="differs from its published version"):
+        supp.verify_report(copy)
+
+
+def test_pinned_report_matches_the_committed_supplement() -> None:
+    supplement = json.loads(supp.SUPPLEMENT.read_text())
+    assert supplement["binding"]["m11_final_report_sha256"] == supp.REPORT_SHA256
+    assert supplement["reproduction"]["historical_prediction_correlation_checks"] == 22
