@@ -361,6 +361,10 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "carries the secondary shared views, restricted to the registered pairs. No arm, "
             "comparator, prediction or cohort changed; score and shared are rerun under this "
             "record",
+            "2026-12-10, mechanical rebind on merging main (as ADR-0070 for EPM): the only "
+            "hashed module that changed is bil/data/pilot_sources.py (1996-2000 pins and the "
+            "has_pbpstats gate, #491), plus this entry. No input, rule or result changed; score "
+            "and shared are rerun under this record",
         ],
         "labels": {
             "outer_gold_2023_25": "previously inspected",
