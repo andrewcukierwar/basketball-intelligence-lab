@@ -97,8 +97,8 @@ Constraints: 1 issue = 1 PR; do not silently break any freeze (checked, see belo
 
 1. **Rebased onto current `origin/main`** (which merged PRs #504 pulse-freeze-v1, #505,
    #506, #499 after this branch was created). The rebase was clean except the expected
-   `DECISIONS.md` adjacency (ADR-0071 from #505 and ADR-0072 from #516 now precede the new ADR-0073).
-2. **`pulse-freeze-v1` collision resolved by emitting `pulse-freeze-v2` (ADR-0073).**
+   `DECISIONS.md` adjacency (ADR-0071 from #505, ADR-0072 from #516 and ADR-0073 from #520 now precede the new ADR-0074).
+2. **`pulse-freeze-v1` collision resolved by emitting `pulse-freeze-v2` (ADR-0074).**
    PR #504's `pulse-freeze-v1.json` hashes `src/bil/data/pilot_v3_events.py`, which #508
    edits. An earlier in-place amendment of v1 (first Gemini round) was superseded on
    re-review: PR #516's `m11-final-freeze.json` pins v1 at SHA-256 `9498f663...`, so v1 is
@@ -109,7 +109,7 @@ Constraints: 1 issue = 1 PR; do not silently break any freeze (checked, see belo
    and the ignored `harness_base_commit`), and `bil.evaluation.m11_final`'s live pointer
    updated to v2 (committed `m11-final-freeze.json` untouched; exports rebind on next
    score, ratings unchanged). Coordination with PR #518 (#498), which also edits
-   `pilot_v3_events.py`: this single v2/ADR-0073 is the rebind both land on - #498 appends
+   `pilot_v3_events.py`: this single v2/ADR-0074 is the rebind both land on - #498 appends
    its amendment to v2 (updating that hash) instead of cutting a v3.
 3. **Eager `v3_only` raise removed.** The pre-parse guard newly quarantined 9 accepted
    Gold games (2 in 2022-23 `issue-19-v6`, 7 in 2023-24 `issue-52-v1`) that parse cleanly

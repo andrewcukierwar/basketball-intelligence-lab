@@ -366,7 +366,7 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "has_pbpstats gate, #491), plus this entry. No input, rule or result changed; score "
             "and shared are rerun under this record",
             "2026-12-11, pulse-freeze-v2 mechanical rebind for #508 pilot hardening "
-            "(ADR-0073, following ADR-0070/0071): pulse-freeze-v1.json is left untouched "
+            "(ADR-0074, following ADR-0070/0071): pulse-freeze-v1.json is left untouched "
             "as the historical record pinned by m11-final-freeze.json (ADR-0072); this v2 "
             "record supersedes it as the live binding. The hashed modules that changed "
             "are bil/data/pilot_v3_events.py (the pre-2020 rule pairs moved to "

@@ -1348,11 +1348,31 @@ V2 remains the event source of record.
   - Defense is the component where the models disagree most.
 - **Links:** [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), [#48](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), ADR-0058, ADR-0063, ADR-0065, ADR-0071
 
-## ADR-0073 — pulse-freeze-v2: mechanical rebind after #508 pilot_v3_events season gating
+## ADR-0073 — M11 final supplement v1: post hoc corrections without rescoring (#520)
+
+- **Date:** 2026-12-11.
+- **Status:** Accepted (autonomous run of #520).
+- **Evidence class:** Original (correction policy). The results are Experimental and post hoc ([m11-final-supplement-v1.md](research/m11-final-supplement-v1.md)).
+- **Decision.**
+  - **Historical record unchanged.** The frozen M11 final study (ADR-0072; freeze `132aed6`) stays the historical record, including its `signal_correlation` field and the superseded ARC v1 number in its freeze.
+  - **Versioned supplement.** Corrections ship as a versioned supplement from a new runner, `bil.evaluation.m11_final_supplement`. The runner binds the frozen outputs by hash and reproduces their scores (100 checks, max gap 3.6e-12). It refits nothing.
+  - **Possession diversity.** It is reported as rating-signal correlation and disagreement. Residual correlation (actual minus predicted) is published but cannot measure diversity at possession level (≥ 0.998).
+  - **Stability.** Stability comparisons use a common player panel. Per-arm pools are kept as a coverage diagnostic.
+  - **Defense.** Defensive claims for M12 rest on component swaps into more than one reference, not on role-only views.
+- **Result.** No registered verdict changes. ARC's v2 ablation, −0.95 [−2.44, +0.58], keeps *test in M12*.
+  - **Common-panel stability.** `current_pulse`, `arc` and `darko_dpm` are the most stable. LEBRON drops to second-last, and EPM v2 overtakes it.
+  - **Playoff game ensemble gain.** Inconclusive in both cohorts.
+  - **Defensive component swaps into DARKO.** `xpm` and `arc` defense improve DARKO's in both cohorts on `var_mse`, and `epm_v2`, `current_pulse` and `openrapm` do so in one cohort each.
+  - **Into EPM v2.** Only `xpm` in Gold is significantly better, and DARKO's defense is significantly worse.
+  - **Playoffs.** No `xpm` or `arc` defense swap is significant.
+  - **Robust reading.** DARKO's defensive component is the weak one; no single alternative wins against both references.
+- **Links:** [#520](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/520), [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), [#48](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), ADR-0072
+
+## ADR-0074 — pulse-freeze-v2: mechanical rebind after #508 pilot_v3_events season gating
 
 - **Date:** 2026-12-11.
 - **Status:** Accepted (mechanical amendment under the #508 autonomous instruction; no model change).
 - **Evidence class:** Original (governance).
-- **Decision.** `pulse-freeze-v2.json` is emitted as the mechanical rebind of `pulse-freeze-v1` (following ADR-0070/0071), covering the #508 `src/bil/data/pilot_v3_events.py` season gating (pre-2020 rule pairs in `PRE2020_RULE_TYPES` for `season_start < 2018`; `EVENT_SOURCE_VERSION` `v3-live-events-3`) and the validator pointer change. `pulse-freeze-v1.json` is left byte-identical on disk as the historical record pinned by `m11-final-freeze.json` (ADR-0072); `bil.models.pulse.validation` now binds v2 and `bil.evaluation.m11_final`'s live pointer follows (the committed `m11-final-freeze.json` is untouched). The gated pairs occur zero times in the pinned >=2018-19 archives, so no PULSE input, build, rule or result changed. Coordination: PR #518 (#498) also edits `pilot_v3_events.py`; this single v2 (ADR-0073) is the rebind both land on — #498 appends its amendment to v2 (updating the `pilot_v3_events.py` hash) instead of cutting a v3. The companion #508 `pilot.py` change (retaining non-zero V3-only events in the archived order, preserving Gold V2 reproducibility) is not in the pulse closure and does not affect this freeze. Consequence (as ADR-0071 for BPM): PULSE exports made under v1 carry the v1 freeze digest and must be re-scored/re-exported under v2 before the next `m11_final` record regeneration; the exported ratings are unchanged and the committed `m11-final-freeze.json` remains the historical record.
+- **Decision.** `pulse-freeze-v2.json` is emitted as the mechanical rebind of `pulse-freeze-v1` (following ADR-0070/0071), covering the #508 `src/bil/data/pilot_v3_events.py` season gating (pre-2020 rule pairs in `PRE2020_RULE_TYPES` for `season_start < 2018`; `EVENT_SOURCE_VERSION` `v3-live-events-3`) and the validator pointer change. `pulse-freeze-v1.json` is left byte-identical on disk as the historical record pinned by `m11-final-freeze.json` (ADR-0072); `bil.models.pulse.validation` now binds v2 and `bil.evaluation.m11_final`'s live pointer follows (the committed `m11-final-freeze.json` is untouched). The gated pairs occur zero times in the pinned >=2018-19 archives, so no PULSE input, build, rule or result changed. Coordination: PR #518 (#498) also edits `pilot_v3_events.py`; this single v2 (ADR-0074) is the rebind both land on — #498 appends its amendment to v2 (updating the `pilot_v3_events.py` hash) instead of cutting a v3. The companion #508 `pilot.py` change (retaining non-zero V3-only events in the archived order, preserving Gold V2 reproducibility) is not in the pulse closure and does not affect this freeze. Consequence (as ADR-0071 for BPM): PULSE exports made under v1 carry the v1 freeze digest and must be re-scored/re-exported under v2 before the next `m11_final` record regeneration; the exported ratings are unchanged and the committed `m11-final-freeze.json` remains the historical record.
 - **Unchanged:** ADR-0057, ADR-0064, ADR-0066, ADR-0067 (their hashed excerpts are untouched); all frozen PULSE results, arms, cohorts and inputs.
 - **Links:** [#508](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/508), [#361](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/361), ADR-0070, ADR-0071

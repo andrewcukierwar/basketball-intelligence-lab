@@ -93,7 +93,7 @@ FREEZES = {
     **m11_v1.FREEZES,
     "bpm_bpm2": "bpm-freeze-v3.json (exports made under bpm-freeze-v2.json; ADR-0071)",
     "xpm": "xpm-freeze-v2.json",
-    "current_pulse": "pulse-freeze-v2.json (exports made under pulse-freeze-v1.json; ADR-0073)",
+    "current_pulse": "pulse-freeze-v2.json (exports made under pulse-freeze-v1.json; ADR-0074)",
     "arc": "arc-loki-freeze-v2.json",
 }
 FREEZE_FILES = {
