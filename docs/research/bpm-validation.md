@@ -376,7 +376,7 @@ Minutes agree closely: mean |ΔMP| 0.4 and maximum 9 across all 210 rows. "Clean
 
 **Disclosure.** Every 2023–26 outcome scored here had already been seen under v1. The v4 changes came from structural review, not from outcomes. Nothing in the v4 build was changed after #339's published-BPM audit or #403's decomposition, so `bpm2` still has no fitted or tuned value. v2 is a robustness check of v1 on the corrected ratings, not fresh evidence (Experimental).
 
-**Erratum in the freeze record.** The `spec_amendment` field of `bpm-freeze-v2.json` repeats v1-era wording: "No outcome … was scored then or before this freeze". That is not true of v2. The record's `rescore_disclosure` field governs. The generator text lives inside the frozen closure, so it will be reworded at the next freeze.
+**Erratum in the freeze record.** The `spec_amendment` field of `bpm-freeze-v2.json` repeats v1-era wording: "No outcome … was scored then or before this freeze". That is not true of v2. The record's `rescore_disclosure` field governs. The generator text lives inside the frozen closure, so it will be reworded at the next freeze. **(Resolved in v3, #505/ADR-0071:** `bpm-freeze-v3.json` mechanically rebinds only the `pilot_sources.py` hash changed by #491, and its `spec_amendment` now states the v1 timing correctly.)
 
 **Result: every v1 conclusion stands.**
 - Across both cohorts and all periods, no ablation or head-to-head verdict changed. The largest change in a paired delta is 0.019.
@@ -403,4 +403,4 @@ uv run python -m bil.models.bpm.validation shared --exports <dir>/native --outpu
 uv run python -m bil.models.bpm.report --run <dir> --output docs/research/bpm-validation-v2.json
 ```
 
-**At HEAD** the defaults read `data/processed/bpm-rating-v4` and `bpm-freeze-v2.json`, and the commands above reproduce the v2 rescore into `data/processed/bpm-validation-v2`. Report it with `--output docs/research/bpm-validation-v2.json`. The v1 results need a clean-tree replay at the v1 freeze commit `ac28c26`, which reads `bpm-rating-v3`. Both validation builds are private. `bil.models.bpm.report` is outside the frozen code closure, and `bil.models.bpm.validation` does not import it.
+**At HEAD** the defaults read `data/processed/bpm-rating-v4` and `bpm-freeze-v3.json` (the #505 mechanical rebind of v2, ADR-0071; v2 remains the record of the rescore above), and the commands above reproduce the v2 rescore into `data/processed/bpm-validation-v2`. Report it with `--output docs/research/bpm-validation-v2.json`. The v1 results need a clean-tree replay at the v1 freeze commit `ac28c26`, which reads `bpm-rating-v3`. Both validation builds are private. `bil.models.bpm.report` is outside the frozen code closure, and `bil.models.bpm.validation` does not import it.

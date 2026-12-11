@@ -17,7 +17,7 @@ value, and the L-bar lead input (PBP) is unchanged.
 The output is a private scratch build in the same file layout as `bpm-rating-v4`, so
 `scripts/bpm_manual_audit.py` can read it. It is an agreement diagnostic only: published values
 never select or tune the possession definition, B or any arm. `bil.models.bpm.rating` is
-imported and never edited, so `bpm-freeze-v2` stays intact.
+imported and never edited, so the binding freeze (`bpm-freeze-v3` since #505) stays intact.
 """
 
 from __future__ import annotations
