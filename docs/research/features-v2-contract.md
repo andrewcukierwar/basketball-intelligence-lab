@@ -1,4 +1,4 @@
-# PBP and shot-chart feature contract v2 (#485)
+# PBP and shot-chart feature contract v2.1 (#485)
 
 This additive feature store covers the 19 pinned Gold/Silver seasons used by
 the LEBRON/ARC cohort. Each Parquet snapshot reports its version, source
@@ -36,7 +36,13 @@ or lineup appears at most once at its stated key.
 Tabular zone share uses zone attempts divided by the player's total mapped
 regular-season attempts. xFG created/allowed is the corresponding sum of
 probabilities divided by xFG-covered attempts. The expected points for a
-specific shot uses 2 or 3 times its make probability. For a per-100
+specific shot uses its chart value (2 or 3) times its make probability.
+The shot, player, and physical-lineup tables carry expected points alongside
+the make probabilities. The fit uses historical observations with a
+one-year recency half-life. Period starts use the `period_start` origin
+and unknown pace. Flagrant and offensive draws have separate counters.
+Technical, double, and flopping fouls have no credited drawn player.
+For a per-100
 possession rate, join physical lineup IDs and dates to the matching
 [split-exposure table](stint-split-possession-spec.md) and use the appropriate
 sum of offense or defense possession weights. Publish chart coverage beside
@@ -60,15 +66,17 @@ rim_contest_linked bool
 ```text
 game_id str, stream_revision i32, lineup_id str, team_id str, player_ids str[],
 game_date date, observed_date date, season_type str, fga_for i64, fga_against i64,
-xfg_fga_for i64, xfg_fga_against i64, xfg_sum_for f64, xfg_sum_against f64
+xfg_fga_for i64, xfg_fga_against i64, xfg_sum_for f64, xfg_sum_against f64,
+xpts_sum_for f64, xpts_sum_against f64
 ```
 
 **`player_game`**
 
 ```text
 game_id str, stream_revision i32, team_id str, player_id str, game_date date,
-observed_date date, season_type str, fga i64, mapped_fga i64, xfg_fga i64, xfg_sum f64,
+observed_date date, season_type str, fga i64, mapped_fga i64, xfg_fga i64, xfg_sum f64, xpts_sum f64,
 fouls_drawn_matched i64, shooting_fouls_drawn f64, nonshooting_fouls_drawn f64,
+offensive_fouls_drawn f64, flagrant_fouls_drawn f64,
 opponent_fouls i64, opponent_fouls_linked i64, turnovers_linked i64,
 live_ball_turnovers f64, dead_ball_turnovers f64
 ```
@@ -89,7 +97,7 @@ after_timeout bool, first_action_delay_ms i32, possession_origin str, pace_conte
 game_id str, stream_revision i32, seq i32, game_date date, observed_date date,
 season_type str, player_id str, team_id str, shot_class str, period_ms i32,
 possession_ms i32, transition i32, x i64, y i64, distance f64, zone str, action_type str,
-made i64, three i64, home_lineup_id str, away_lineup_id str, home_shot bool, xfg f64
+made i64, three i64, home_lineup_id str, away_lineup_id str, home_shot bool, xfg f64, xpts f64
 ```
 
 **`turnover`**

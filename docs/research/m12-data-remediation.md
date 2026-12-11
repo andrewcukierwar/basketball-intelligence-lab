@@ -1,0 +1,174 @@
+# M12 data audit and corrected replays
+
+The December review invalidated several of the original data and modeling
+conclusions for #483–#488. The results below use pinned historical inputs.
+The outcomes of these evaluation cohorts were already inspected, so the model
+results are retrospective screens. The frozen model defaults stay in place.
+
+## #483 Weekly mirror
+
+The weekly LeagueDash selector now includes `player_bio`. The saved 2026–27
+inventory contains the requested asset. Receipt tests exercise both a declared
+size mismatch and a SHA-256 mismatch. The December 4 missing collector windows
+are consistent with the logged reboot and resumption of GUI-session activity.
+The maintainer-operated installation and its next successful receipt are open.
+
+## #484 Split possessions and luck
+
+The replay uses the frozen stable training keys and lineups. All arms use the
+same training-only scoring level by stable/mixed disposition and
+regular-season/playoff stage, and the same exposure on each evaluation
+possession. The pooled and segment arms preserve ordinary free throws on
+credited lineups. A segment gets positive mass from elapsed time, a one-second
+base, and four seconds per ordinary free-throw attempt, normalized within
+the possession. This is an exposure assumption for the replay. The model
+includes 1,195,304 training and evaluation segments and preserves 8,503
+eligible attempts on stopped-clock credited stints.
+
+| Evaluation cohort | Possessions | Segment MSE change | Game-clustered 95% interval |
+| --- | ---: | ---: | --- |
+| All | 512,473 | −0.605 | [−1.145, −0.069] |
+| Stable | 447,082 | −0.297 | [−0.906, +0.287] |
+| Mixed | 65,391 | −2.705 | [−4.162, −1.255] |
+| Playoffs | 32,692 | −0.407 | [−2.518, +1.796] |
+
+The pooled arm's full-cohort change was −0.532 [−1.058, −0.017].
+The new comparison resolves the earlier large intercept-driven swing.
+Stable and postseason intervals still span zero.
+
+The 2022–23 selection audit identified 4 makes and 619 misses on regular-season
+threes outside the accepted, offense-owned pool, plus 15 makes and 3 misses on
+ordinary free throws. The excluded threes account for about +628
+expected-minus-actual points at the full-season box-derived shooter rates.
+Their omission explains the direction of the negative in-pool luck
+adjustment. The full-pool regular-season adjustment is still −0.254 points
+per 100 under this diagnostic. Treat it as conditional on event selection.
+
+## #485 Play-by-play and shot quality
+
+Features v2.1 restores flagrant classification, separates offensive and
+flagrant draws, excludes administrative foul actors, and marks period starts
+with unknown pace. All 19 seasons rebuilt. In 2021–22 the output contains
+204 flagrants, 203 with a credited draw, 73 linked clear-path fouls, and
+1,526 technical fouls with zero credited draws. All 3,899,568 scored chart
+attempts reconcile to chart shot value times make probability. Two chart 2P
+misses carry the canonical `fg3` event label in 2022–23. The expected-points
+field uses the chart value, and retains the canonical class separately.
+
+One-year recency weighting reduced average make-probability
+underprediction from 1.06 to 0.57 percentage points in 2021–22 and from 1.61
+to 1.26 in 2022–23. Some underprediction remains. All available consecutive
+pinned pairs train the chronological models, with 3,266 and 3,633 training
+rows for the respective 2021–22 and 2022–23 folds. Ridge tuning uses earlier
+splits. The following player-clustered intervals use 730 paired rows.
+
+| Arm | Offense MSE change [95% CI] | Defense MSE change [95% CI] |
+| --- | --- | --- |
+| All | −0.04326 [−0.06900, −0.01658] | −0.01528 [−0.02527, −0.00484] |
+| Expected-points shot quality | −0.02560 [−0.04974, −0.00149] | −0.000002 [−0.00702, +0.00701] |
+| Make probability only | +0.00735 [−0.00075, +0.01568] | −0.00358 [−0.00706, −0.00029] |
+| Turnovers | −0.01633 [−0.02940, −0.00325] | −0.00044 [−0.00130, +0.00044] |
+| Possession context | +0.00561 [−0.00308, +0.01432] | −0.01089 [−0.02041, −0.00087] |
+
+Both intervals for fouls, foul subtypes, and zone-only arms span zero. The
+corrected full arm improves on both sides in these exposed folds.
+
+## #486 Matchup defense
+
+Train, K0, and court requests use the same strictly prior trailing 365-day
+defender history. The box-centered correction tunes the exposure gate
+(500, 1,500, or 2,500 partial possessions) and ridge penalty using player-grouped
+splits inside the outer training sample, conditional on the frozen box
+anchor. Defended FG conversion uses a 50-attempt prior-period league
+rate. The luck-adjusted arm replaces defended 3P conversion with
+expected makes per defended three using the shooter's previous box
+attempts and a prior of 20 attempts at 35%. The rate is an opponent
+shooting expectation. Raw starter position covers 63.23% of partial
+possessions. The last unambiguous prior role within 365 days raises
+coverage to 92.46% and leaves the unresolved remainder explicit.
+
+| Arm | Regular court MSE Δ [95% CI] | Playoff court MSE Δ [95% CI] | Under-15 MPG K0 RMSE Δ [95% CI] |
+| --- | --- | --- | --- |
+| Playmaking | −0.000054 [−0.000080, −0.000028] | −0.000173 [−0.000293, −0.000059] | +0.02675 [+0.00366, +0.04912] |
+| Shooting conversion | −0.000384 [−0.000439, −0.000329] | −0.000356 [−0.000577, −0.000142] | +0.03283 [+0.01007, +0.05608] |
+| No raw conversion | −0.000044 [−0.000073, −0.000015] | −0.000116 [−0.000241, +0.000011] | +0.02678 [+0.00416, +0.04904] |
+
+Playmaking clears the two positive-lift intervals and the +0.05 upper
+limit on low-minute degradation. The full arm also misses the low-minute
+limit (upper interval +0.07907). Difficulty, roles/help, and shot volume
+worsen on regular-season court MSE.
+
+## #487 Lagged tracking and Combine
+
+The tracking build now screens all 14 downloaded player families and
+both hustle stages, including the added touch-location, efficiency,
+miscellaneous, scoring, usage and bio families. Rates use positive
+exposure and conversion rates use season-based 50-attempt shrinkage.
+Within-source-season standardization preserves missing values. A separate
+fit uses the later tracking era only. The full arm's pooled offense MSE
+change is −0.02443 [−0.05275, +0.00306] and its defense change is
+−0.00580 [−0.01220, +0.00090], over 1,249 player-seasons.
+
+The Combine archive uses season-ending year. Exact-ID comparison with
+the pinned draft archive shows 1,040 same-class overlaps and 50 earlier
+Combine appearances after decoding that convention. No overlap is dated
+after a player's verified draft class. The previous dating rule put
+1,018 linked records on or after debut among 1,256 records with observed
+debuts. The corrected rule yields zero in that check. There are 1,464
+linked and 409 quarantined records. The actual December 22, 2020
+opener admits 44 linked 2020 class records dated November 18, with 44
+usable barefoot heights. The 2026 height artifact uses the pinned
+October 20 opener schedule.
+
+The draft-year rookie-only fit compares draft pick to draft pick plus
+Combine on 107 player-seasons. Offense MSE change is +0.02804
+[−0.01646, +0.06960] and defense is −0.01156 [−0.02568, +0.00192].
+The intervals span zero.
+
+## #488 Game context
+
+Coordinate coverage and venue aliases give 63,390 of 65,064 team-games
+travel distance, up from 49,260. All 344 Bubble team-games now have a
+distance. The campus coordinate is an approximation shared by the
+Bubble courts. Austin's Moody Center has nine designated Spurs home
+games, and Tampa's Amalie Arena has 35 designated Raptors home games
+with corresponding away records. The schedule marks both as home
+sites. The ledger fixes cross-DST offsets and preserves unknown trip
+length after an unknown prior role.
+
+The shortened 2011–12 and 2020–21 seasons use 66 and 72 games. Bubble
+clubs use their known pre-restart count plus eight, with the eight
+noninvitees excluded from the bound. The Bubble elimination check
+compares worst-case final win percentages at the ninth-place bound.
+Tie-dependent cases remain possible.
+
+The schedule block improves RMSE by −0.0293 [−0.0482, −0.0088] over the
+baseline in 4,957 games. Race terms beyond pregame win percentage improve
+RMSE by −0.1827 [−0.2412, −0.1275]. In 1,130 March–April regular-season
+games the RMSE change is −0.1682 [−0.2950, −0.0408], with a log-loss
+interval crossing zero. Race features can capture nonlinear team strength.
+The prior-anchored zero-home-advantage comparison over 177 neutral games has
+an RMSE change of −0.0872 [−0.5179, +0.3422]. Bubble and pandemic attendance
+splits are descriptive. Remaining open evidence includes 1,674 travel
+gaps (including first games), witnessed coach assignments, documented
+pregame crowd restrictions, and prospective receipts.
+
+## Reproduction
+
+Derived Parquets use the local paths below. The scripts write aggregate
+JSON receipts to a chosen `--output` path. Run commands from the repo root
+with its Python environment and the pinned inputs available.
+
+| Issue | Derived input | Validation command and options |
+| --- | --- | --- |
+| #484 | `data/processed/stint-split-v1-reviewed` | `python scripts/stint_split_validate.py --split <derived> --output <json>` and another run with `--diagnostics` |
+| #485 | `data/processed/features-v2-1-audited` | `python scripts/features_v2_validate.py --features <derived> --split data/processed/stint-split-v1-reviewed --output <json>` and another run with `--coverage` |
+| #486 | `data/processed/matchups-v2-remediation` | `python scripts/matchup_v2_validate.py --matchups <derived> --output <json>` |
+| #487 | `data/processed/lagged-tracking-v2-1-release` | `python scripts/lagged_tracking_validate.py --tracking <derived> --output <json>` |
+| #488 | `data/processed/game-context-v2-release` | `python scripts/game_context_validate.py --ledger <derived> --output <json>` |
+
+Rebuild #485 with `python -m bil.features.pbp --cutoff 2026-07-01 --output <derived>`
+and #486 with `python -m bil.features.defensive_tracking_v2 --cutoff 2026-07-01 --output <derived>`.
+For #487 use `python -m bil.features.lagged_tracking --output <derived> --roster-root "$rosters" --official-ids "$rosters"/sportsdataverse-rosters/rosters_*.parquet`
+with `rosters=data/raw/player-identity-2026-11-29`. For #488 use
+`python -m bil.data.game_context --coordinates data/raw/m12-sdv/arena-coordinates.csv --additional-coordinates docs/research/game-context-venue-coordinates.csv --output <derived>`.

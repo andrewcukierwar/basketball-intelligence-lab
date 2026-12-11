@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 from features_v2_validate import target
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import RidgeCV
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
@@ -21,7 +21,13 @@ from threadpoolctl import threadpool_limits
 from bil.data.draft_history import load_draft_history
 from bil.data.mirror_capture import sha256_path
 from bil.features.box import FEATURE_CODES, Accumulator, Appearance
-from bil.features.lagged_tracking import ANTHRO, VERSION, combine_as_of
+from bil.features.lagged_tracking import (
+    ANTHRO,
+    VERSION,
+    combine_as_of,
+    season_opener,
+    season_standardize,
+)
 from bil.models.lebron.luck import _box_paths, season_sources
 from bil.models.rapm.multiseason import paired_delta
 
@@ -38,6 +44,18 @@ FAMILIES = {
         "pullup_fg_pct",
     ],
     "rim_hustle": ["rim_fga_36", "rim_fg_pct", "contests_36", "deflections_36", "charges_36"],
+    "touch_location": ["elbow_touches_36", "paint_touches_36", "post_touches_36", "tracking_efg"],
+    "misc_scoring_usage": [
+        "fast_break_pts_36",
+        "points_off_tov_36",
+        "unassisted_fg_share",
+        "three_attempt_share",
+        "usage_share",
+        "team_assist_share",
+    ],
+    "bio": ["bio_age", "bio_height", "bio_weight"],
+    "playoff_hustle": ["playoff_deflections_36", "playoff_contests_36", "playoff_boxouts_36"],
+    "hustle_detail": ["screens_36", "loose_balls_36", "boxouts_36"],
     "combine": list(ANTHRO) + ["ape_index"],
 }
 BASE = [*FEATURE_CODES, "draft_pick", "years_from_draft", "rookie"]
@@ -67,17 +85,7 @@ def inputs(data, tracking, year):
     )
     history = duckdb.read_parquet(str(tracking / "combine.parquet")).df()
     history["known_as_of"] = pd.to_datetime(history["known_as_of"]).dt.date
-    current_box, _ = _box_paths(data / "raw", year)
-    cutoff = (
-        duckdb.read_parquet(str(current_box))
-        .query(
-            "b",
-            """
-        SELECT min(game_date::DATE) FROM b WHERE left(lpad(game_id::VARCHAR,10,'0'),3)='002'
-    """,
-        )
-        .fetchall()[0][0]
-    )
+    cutoff = season_opener(data / "raw", year)
     if (
         not isinstance(cutoff, date)
         or pd.to_datetime(prior_games["game_date"]).dt.date.max() >= cutoff
@@ -94,7 +102,7 @@ def inputs(data, tracking, year):
         },
         orient="index",
     )
-    return frame.join([metrics, combine, info], how="outer")
+    return frame.join([season_standardize(metrics), combine, info], how="outer")
 
 
 def run(data, tracking, *, modern_only=False):
@@ -116,7 +124,7 @@ def run(data, tracking, *, modern_only=False):
     arms = {"baseline": [], **FAMILIES, "full": [n for group in FAMILIES.values() for n in group]}
     results = {}
     for response in ("offense", "defense"):
-        pooled = []
+        pooled, rookie_predictions = [], []
         for year in (2020, 2021, 2022):
             fit = pd.concat(
                 [f for y, f in panels.items() if y < year and (not modern_only or y >= 2018)]
@@ -125,13 +133,41 @@ def run(data, tracking, *, modern_only=False):
             for name, additional in arms.items():
                 cols = BASE + additional
                 model = make_pipeline(
-                    SimpleImputer(keep_empty_features=True), StandardScaler(), Ridge(alpha=100)
+                    SimpleImputer(keep_empty_features=True, add_indicator=True),
+                    StandardScaler(),
+                    RidgeCV(alphas=[10, 30, 100, 300, 1000]),
                 )
-                model.fit(fit[cols], fit[response])
-                score["prediction_" + name] = model.predict(score[cols])
+                model.fit(
+                    fit[cols].astype("Float64").to_numpy(dtype=float, na_value=np.nan),
+                    fit[response],
+                )
+                score["prediction_" + name] = model.predict(
+                    score[cols].astype("Float64").to_numpy(dtype=float, na_value=np.nan)
+                )
             pooled.append(score)
+            rookie_fit = fit[fit.rookie == 1]
+            if modern_only and len(rookie_fit) < 20:
+                continue
+            rookies = score.loc[
+                score.rookie == 1, [response, "draft_pick", *FAMILIES["combine"]]
+            ].copy()
+            for name, additional in (("baseline", []), ("combine", FAMILIES["combine"])):
+                cols = ["draft_pick", *additional]
+                model = make_pipeline(
+                    SimpleImputer(keep_empty_features=True, add_indicator=True),
+                    StandardScaler(),
+                    RidgeCV(alphas=[10, 30, 100, 300]),
+                )
+                model.fit(
+                    rookie_fit[cols].astype("Float64").to_numpy(dtype=float, na_value=np.nan),
+                    rookie_fit[response],
+                )
+                rookies[f"prediction_{name}"] = model.predict(
+                    rookies[cols].astype("Float64").to_numpy(dtype=float, na_value=np.nan)
+                )
+            rookie_predictions.append(rookies)
         table = pd.concat(pooled)
-        for label, frame in (("all", table), ("draft_year_rookies", table[table.rookie == 1])):
+        for label, frame in (("all", table), ("draft_year_rookies", pd.concat(rookie_predictions))):
             y = frame[response].to_numpy()
             ref = frame["prediction_baseline"].to_numpy()
             results[f"{response}_{label}"] = {
@@ -145,7 +181,7 @@ def run(data, tracking, *, modern_only=False):
                         {"player": frame.index.astype(int).to_numpy()},
                     )
                     for a in arms
-                    if a != "baseline"
+                    if a != "baseline" and "prediction_" + a in frame
                 },
             }
     return results

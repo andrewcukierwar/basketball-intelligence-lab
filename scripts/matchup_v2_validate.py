@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
+from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
@@ -38,37 +39,99 @@ ARMS = {
         "help_fg_pct",
         "help_blocks_rate",
     ],
-    "shooting_playmaking": [
-        "two_fga_rate",
-        "two_fg_pct",
-        "three_fga_rate",
-        "three_fg_pct",
-        "assist_rate",
-        "potential_assist_rate",
-        "fta_rate",
-        "foul_rate",
-        "tov_rate",
-    ],
+    "shot_volume": ["two_fga_rate", "three_fga_rate"],
+    "shooting_conversion": ["two_fg_pct", "three_fg_pct"],
+    "shot_quality_luck_adjusted": ["two_fga_rate", "three_fga_rate", "expected_three_pct"],
+    "playmaking": ["assist_rate", "potential_assist_rate", "fta_rate", "foul_rate", "tov_rate"],
 }
-ARMS["full"] = [name for names in ARMS.values() for name in names]
+ARMS["no_raw_conversion"] = ARMS["shot_quality_luck_adjusted"] + ARMS["playmaking"]
+ARMS["full"] = list(dict.fromkeys(name for names in ARMS.values() for name in names))
 COUNTS = sorted({"partial_possessions", *(item for a, b, _ in RATES.values() for item in (a, b))})
 
 
 def latest(frame, requests):
     days = frame.groupby(["player_id", "game_date"], as_index=False)[COUNTS].sum(min_count=1)
     days = days.sort_values(["player_id", "game_date"])
-    covered = days[COUNTS].notna().groupby(days["player_id"]).cumsum()
-    totals = days[COUNTS].fillna(0).groupby(days["player_id"]).cumsum().where(covered > 0)
-    history = pd.concat([days[["player_id", "game_date"]], totals], axis=1)
+    history = pd.concat(
+        [
+            days[["player_id", "game_date"]],
+            days[COUNTS].fillna(0).groupby(days["player_id"]).cumsum(),
+            days[COUNTS].notna().groupby(days["player_id"]).cumsum().add_prefix("known_"),
+        ],
+        axis=1,
+    )
     requests = requests.astype({"game_date": "datetime64[us]", "player_id": "int64"})
-    result = pd.merge_asof(
-        requests.assign(row_number=np.arange(len(requests))).sort_values("game_date"),
-        history.sort_values("game_date"),
-        on="game_date",
-        by="player_id",
-        allow_exact_matches=False,
-    ).sort_values("row_number")
-    return matchup_rates(result), result["partial_possessions"].to_numpy(dtype=float)
+
+    def cumulative(query):
+        return (
+            pd.merge_asof(
+                query.assign(row_number=np.arange(len(query))).sort_values("game_date"),
+                history.sort_values("game_date"),
+                on="game_date",
+                by="player_id",
+                allow_exact_matches=False,
+            )
+            .sort_values("row_number")
+            .reset_index(drop=True)
+        )
+
+    recent = cumulative(requests)
+    earlier = cumulative(requests.assign(game_date=requests.game_date - pd.Timedelta(days=365)))
+    support = [f"known_{name}" for name in COUNTS]
+    known = recent[support].sub(earlier[support].fillna(0)).set_axis(COUNTS, axis=1)
+    result = recent[COUNTS].sub(earlier[COUNTS].fillna(0)).where(known > 0)
+    # EB conversion means are learned on the same earlier sample, at each request date.
+    # Pool means from all defenders on that date, including those outside the requested lineup.
+    league = days.groupby("game_date")[
+        ["fgm", "fga", "two_fgm", "two_fga", "three_fgm", "three_fga"]
+    ].sum()
+    date_index = pd.DatetimeIndex(requests.game_date)
+    date_totals = league.cumsum()
+    end = date_totals.reindex(date_index - pd.Timedelta(days=1), method="ffill").reset_index(
+        drop=True
+    )
+    start = date_totals.reindex(date_index - pd.Timedelta(days=366), method="ffill").reset_index(
+        drop=True
+    )
+    league = end - start.fillna(0)
+    rates = matchup_rates(result)
+    for key, prefix in {"mfg_pct": "", "two_fg_pct": "two_", "three_fg_pct": "three_"}.items():
+        made, attempts = prefix + "fgm", prefix + "fga"
+        mean = league[made] / league[attempts].where(league[attempts] > 0)
+        rates[key] = (result[made] + 50 * mean) / (result[attempts] + 50).where(
+            result[attempts] > 0
+        )
+    return rates, result["partial_possessions"].to_numpy(dtype=float)
+
+
+def correction_model(train, y, weight, exposure, groups, names):
+    y, weight, exposure = map(np.asarray, (y, weight, exposure))
+    folds = list(GroupKFold(n_splits=4).split(train, groups=groups))
+
+    def fit_rows(indices, pseudo, alpha):
+        gate = exposure_gate(exposure[indices], pseudo)
+        model = make_pipeline(
+            SimpleImputer(keep_empty_features=True, add_indicator=True),
+            StandardScaler(),
+            Ridge(alpha=alpha),
+        )
+        model.fit(
+            train.iloc[indices][names],
+            y[indices] / gate,
+            ridge__sample_weight=weight[indices] * gate**2,
+        )
+        return model
+
+    def error(pseudo, alpha):
+        total = 0.0
+        for fit, score in folds:
+            model = fit_rows(fit, pseudo, alpha)
+            delta = model.predict(train.iloc[score][names]) * exposure_gate(exposure[score], pseudo)
+            total += float(np.sum(weight[score] * (y[score] - delta) ** 2))
+        return total
+
+    _, pseudo, alpha = min((error(p, a), p, a) for p in (500, 1500, 2500) for a in (30, 100, 300))
+    return fit_rows(np.arange(len(train)), pseudo, alpha), pseudo, alpha
 
 
 def box_prediction(metadata, x):
@@ -131,7 +194,7 @@ def run(data, matchup):
             raise ValueError(f"{path}: feature pin differs")
         tracking[year] = duckdb.read_parquet(str(path)).df()
         tracking[year]["game_date"] = pd.to_datetime(tracking[year]["game_date"])
-    court_rows, player_rows = [], []
+    court_rows, player_rows, tuning = [], [], {}
     for yr in (2019, 2020, 2021, 2022):
         fold = index["folds"][str(yr)]
         folder = archive / f"contiguous-{yr}"
@@ -142,7 +205,7 @@ def run(data, matchup):
         cutoff = date.fromisoformat(fold["cutoff"])
         opening = date.fromisoformat(fold["opening"])
         metadata = json.loads((folder / "fits.json").read_bytes())["candidates"]["box"]["defense"]
-        train_f, train_y, train_w = [], [], []
+        train_f, train_y, train_w, train_n, train_players = [], [], [], [], []
         for y in frozen[origin]["seasons"]:
             logs, _ = checked_logs(data / "raw", y)
             history = completed_history(logs, cutoff)
@@ -157,9 +220,12 @@ def run(data, matchup):
                 continue
             day = max(a.game_date for a in logs) + timedelta(days=1)
             request = pd.DataFrame({"player_id": players, "game_date": pd.Timestamp(day)})
-            f, n = latest(tracking[y], request)
+            window = pd.concat([tracking[j] for j in (y - 1, y) if j in tracking])
+            f, n = latest(window, request)
             supported = np.isfinite(n) & (n > 0)
             train_f.append(f[supported])
+            train_n.extend(n[supported])
+            train_players.extend(np.array(players)[supported])
             train_y.extend(
                 (
                     np.array([labels[y, p].values[1] for p in players])
@@ -169,17 +235,17 @@ def run(data, matchup):
             exp = np.array([labels[y, p].exposure[1] for p in players])
             train_w.extend((exp / (exp + 1000))[supported])
         training = pd.concat(train_f)
-        models = {}
+        models, pseudos = {}, {}
         for name, names in ARMS.items():
-            model = make_pipeline(
-                SimpleImputer(keep_empty_features=True), StandardScaler(), Ridge(alpha=100)
+            model, pseudo, alpha = correction_model(
+                training, train_y, train_w, train_n, train_players, names
             )
-            model.fit(training[names], train_y, ridge__sample_weight=train_w)
-            models[name] = model
+            models[name], pseudos[name] = model, pseudo
+            tuning[f"{yr}/{name}"] = {"pseudo": pseudo, "alpha": alpha}
         both_years = pd.concat([tracking[yr - 1], tracking[yr]])
         with np.load(folder / "opening.npz", allow_pickle=False) as open_ref:
             f, n = latest(
-                tracking[yr - 1],
+                both_years,
                 pd.DataFrame(
                     {"player_id": open_ref["players"], "game_date": pd.Timestamp(opening)}
                 ),
@@ -201,7 +267,7 @@ def run(data, matchup):
                 }
             )
             for name, names in ARMS.items():
-                delta = models[name].predict(f[names]) * exposure_gate(n)
+                delta = models[name].predict(f[names]) * exposure_gate(n, pseudos[name])
                 score[name] = base + np.append(delta, 0)[pos]
             player_rows.append(score)
         with TemporaryDirectory() as temp:
@@ -226,7 +292,7 @@ def run(data, matchup):
                 }
             )
             for name, names in ARMS.items():
-                unique["delta"] = models[name].predict(f[names]) * exposure_gate(n)
+                unique["delta"] = models[name].predict(f[names]) * exposure_gate(n, pseudos[name])
                 delta = requests.merge(unique, on=k, validate="many_to_one")["delta"].to_numpy()
                 score[name] = score["box"] - delta.reshape(-1, 5).sum(axis=1) / 100
             court_rows.append(score)
@@ -268,7 +334,7 @@ def run(data, matchup):
                 for a in ARMS
             },
         }
-    return {**scores, "stability": stability(tracking)}
+    return {**scores, "stability": stability(tracking), "training_only_tuning": tuning}
 
 
 def main():

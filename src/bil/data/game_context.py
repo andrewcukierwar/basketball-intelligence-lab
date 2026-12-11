@@ -46,6 +46,16 @@ ALIASES = {
     "wells fargo center (pa)": "wells fargo center",
     "toyota center (houston)": "toyota center",
     "state farm arena (atlanta)": "state farm arena",
+    "oracle arena": "oakland arena",
+    "bmo harris bradley center": "bradley center",
+    "sleep train arena": "arco arena",
+    "izod center": "meadowlands arena",
+    "keyarena": "climate pledge arena",
+    "uw–milwaukee panther arena": "uw-milwaukee panther arena",
+    "phx arena": "footprint center",
+    "o2 arena (eng)": "the o2 arena",
+    "the o2": "the o2 arena",
+    "bercy arena": "accorhotels arena",
     "pepsi center": "ball arena",
     "quicken loans arena": "rocket arena",
     "rose garden": "moda center",
@@ -79,6 +89,17 @@ CITY_TIMEZONES = {
     "indianapolis": "America/Indiana/Indianapolis",
 }
 ALTITUDE = {"denver": 5280, "salt lake city": 4327}
+# Eight clubs omitted from the June 26, 2020 seeding schedule.
+BUBBLE_NONINVITEES = {
+    1610612737,
+    1610612766,
+    1610612741,
+    1610612739,
+    1610612765,
+    1610612744,
+    1610612750,
+    1610612752,
+}
 
 
 def distance_miles(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -118,7 +139,14 @@ def coach_at(events: list[dict[str, Any]], day: date) -> dict[str, Any] | None:
     return eligible[0] if eligible else None
 
 
-def _seed(counts: dict[int, list[int]], group: list[int], team: int, cutoff: int) -> dict[str, Any]:
+def _seed(
+    counts: dict[int, list[int]],
+    group: list[int],
+    team: int,
+    cutoff: int,
+    schedule_limit: int,
+    alternate_limits: dict[int, int] | None = None,
+) -> dict[str, Any]:
     wins, losses = counts[team]
     played = wins + losses
     records = [(t, *counts[t]) for t in group]
@@ -136,17 +164,22 @@ def _seed(counts: dict[int, list[int]], group: list[int], team: int, cutoff: int
         reverse=True,
     )
     reference = active[cutoff - 1] if len(active) >= cutoff else None
+    ceiling = schedule_limit - losses
+    certain_ahead = sum(
+        w0 > ceiling
+        if alternate_limits is None
+        else w0 * schedule_limit > ceiling * alternate_limits[t]
+        for t, w0, _ in records
+        if t != team
+    )
     return {
         "win_pct": wins / played,
         "conference_seed": 1 + better,
         "games_back_cutoff": None
         if reference is None
         else ((reference[0] - wins) + (losses - reference[1])) / 2,
-        # NFL-style tiebreakers are deliberately never approximated here. An 82-game upper
-        # bound is conservative for lockout, pandemic, and uneven seasons.
-        "eliminated_by_wins_bound": None
-        if reference is None
-        else sum(w0 > 82 - losses for _, w0, _ in records) >= cutoff,
+        # A strict wins inequality leaves tiebreak-dependent cases unresolved.
+        "eliminated_by_wins_bound": None if reference is None else certain_ahead >= cutoff,
     }
 
 
@@ -167,6 +200,7 @@ def ledger(
         }
         history: dict[int, list[dict[str, Any]]] = defaultdict(list)
         standings_through = None
+        bubble_limits: dict[int, int] = {}
         for day, slate in groupby(year, key=lambda row: row["game_date"]):
             played_today = []
             for game in slate:
@@ -174,9 +208,16 @@ def ledger(
                 city = (game["city"] or "").strip().lower()
                 neutral = game["espn_neutral"]
                 bubble = season == 2019 and day >= date(2020, 7, 30)
+                if bubble and not bubble_limits:
+                    bubble_limits = {
+                        team: sum(record) + 8
+                        for team, record in counts.items()
+                        if team not in BUBBLE_NONINVITEES
+                    }
+                canonical_venue = ALIASES.get(venue, venue)
                 if (
                     bubble
-                    or venue
+                    or canonical_venue
                     in {
                         "the o2 arena",
                         "arena cdmx",
@@ -192,7 +233,7 @@ def ledger(
                 if season == 2020 and venue == "amalie arena":
                     # Toronto's temporary home had designated home games.
                     neutral = game["espn_neutral"]
-                xy = coordinates.get(ALIASES.get(venue, venue))
+                xy = coordinates.get(canonical_venue)
                 zone = CITY_TIMEZONES.get(city) or TZ_STATES.get(game["state"] or "")
                 empty = (game["attendance"] == 0) if game["attendance"] is not None else None
                 regular = game["game_id"].startswith("002")
@@ -203,10 +244,29 @@ def ledger(
                     gap = (day - previous["game_date"]).days if previous else None
                     mode = "neutral" if neutral else side if neutral is not None else None
                     trip = 1 if mode in {"home", "away"} else None
-                    if trip and previous and previous["venue_role"] == mode:
-                        trip += previous["trip_game"]
+                    if trip and previous:
+                        prior_role = previous["venue_role"]
+                        if prior_role is None:
+                            trip = None
+                        elif prior_role == mode:
+                            prior_length = previous["trip_game"]
+                            trip = None if prior_length is None else trip + prior_length
                     conf = conference(team, season)
-                    seed = _seed(counts, conferences[conf], team, 10 if season >= 2020 else 8)
+                    schedule_limit = bubble_limits.get(team, {2011: 66, 2020: 72}.get(season, 82))
+                    cutoff = 10 if season >= 2020 else 8
+                    # In the Bubble ninth could only qualify via a conditional play-in.
+                    # A ninth-place wins bound is sufficient for elimination, not necessary.
+                    elimination_cutoff = 9 if bubble else cutoff
+                    seed = _seed(counts, conferences[conf], team, cutoff, schedule_limit)
+                    if elimination_cutoff != cutoff:
+                        seed["eliminated_by_wins_bound"] = _seed(
+                            counts,
+                            [member for member in conferences[conf] if member in bubble_limits],
+                            team,
+                            elimination_cutoff,
+                            schedule_limit,
+                            bubble_limits,
+                        )["eliminated_by_wins_bound"]
                     coach = coach_at(coaches.get(team, []), day)
                     win_pct = seed["win_pct"]
                     lottery_rank = (
@@ -255,7 +315,7 @@ def ledger(
                         if previous and previous["coordinates"] and xy
                         else None,
                         "timezone_change_hours": timezone_hours(zone, day)
-                        - timezone_hours(previous["timezone"], day)
+                        - timezone_hours(previous["timezone"], previous["game_date"])
                         if previous and previous["timezone"] and zone
                         else None,
                         "conference": conf,
@@ -263,7 +323,9 @@ def ledger(
                         "pregame_wins": counts[team][0],
                         "pregame_losses": counts[team][1],
                         "lottery_record_rank": lottery_rank,
-                        "playoff_cutoff_seed": 10 if season >= 2020 else 8,
+                        "playoff_cutoff_seed": cutoff,
+                        "schedule_wins_bound": schedule_limit,
+                        "elimination_cutoff_seed": elimination_cutoff,
                         **seed,
                         "head_coach_id": coach["head_coach_id"] if coach else None,
                         "coach_source": coach["source"] if coach else None,
@@ -341,16 +403,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw", type=Path, default=Path("data/raw/m12-sdv"))
     parser.add_argument("--coordinates", type=Path, required=True)
+    parser.add_argument("--additional-coordinates", type=Path, nargs="*", default=[])
     parser.add_argument("--coaches", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     games, pins = schedules(args.raw)
-    with args.coordinates.open() as handle:
-        coords = {
-            r["arena_name"].lower(): (float(r["latitude"]), float(r["longitude"]))
-            for r in csv.DictReader(handle)
-            if r["latitude"] and r["longitude"]
-        }
+    coords: dict[str, tuple[float, float]] = {}
+    for path in (args.coordinates, *args.additional_coordinates):
+        with path.open() as handle:
+            for row in csv.DictReader(handle):
+                if row["latitude"] and row["longitude"]:
+                    key = row["arena_name"].strip().lower()
+                    point = float(row["latitude"]), float(row["longitude"])
+                    if coords.setdefault(key, point) != point:
+                        raise ValueError(f"Conflicting coordinates for {key}")
     coaches: dict[int, list[dict[str, Any]]] = defaultdict(list)
     if args.coaches:
         for row in json.loads(args.coaches.read_bytes()):
@@ -380,10 +446,13 @@ def main() -> None:
     (args.output / "manifest.json").write_text(
         json.dumps(
             {
-                "version": "game-context-v1",
+                "version": "game-context-v2",
                 "tier": "retrospective",
                 "input_sha256": pins,
-                "coordinates_sha256": sha256_path(args.coordinates),
+                "coordinates_sha256": {
+                    str(path): sha256_path(path)
+                    for path in (args.coordinates, *args.additional_coordinates)
+                },
                 "coach_sha256": sha256_path(args.coaches) if args.coaches else None,
                 "rows": len(frame),
                 "future_or_unplayed_excluded": len(games) - len(completed),

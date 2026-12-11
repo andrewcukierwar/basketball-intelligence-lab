@@ -1,5 +1,7 @@
 # BoxScoreMatchupsV3 defensive features v2 (#486)
 
+Historical results from the original run. See the [December audit and corrected results](m12-data-remediation.md) for the current evidence and artifact paths.
+
 The feature engine is suitable for retrospective diagnostics. No tested block
 cleared both the possession and low-minute K0 gates. Keep the frozen #221
 box-only defense prior for production comparisons.

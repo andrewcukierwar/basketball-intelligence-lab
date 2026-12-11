@@ -53,6 +53,7 @@ RATES = {
     "two_fg_pct": ("two_fgm", "two_fga", 1),
     "three_fga_rate": ("three_fga", "three_fga_pp", 100),
     "three_fg_pct": ("three_fgm", "three_fga", 1),
+    "expected_three_pct": ("expected_three_makes", "expected_three_attempts", 1),
     "assist_rate": ("assists", "assists_pp", 100),
     "potential_assist_rate": ("potential_assists", "potential_assists_pp", 100),
     "foul_rate": ("fouls", "fouls_pp", 100),
@@ -103,12 +104,19 @@ def build(
     *,
     tier: Tier = Tier.RETROSPECTIVE,
     visible_from: date | None = None,
+    previous_matchups: Path | None = None,
 ) -> None:
     if tier != Tier.RETROSPECTIVE or visible_from is not None:
         raise ValueError("Version visibility requires a verified capture or commit receipt")
     db.read_parquet(str(box)).create_view("current_box")
     db.read_parquet(str(previous_box)).create_view("previous_box")
     db.read_parquet(str(source)).create_view("matchups")
+    if previous_matchups is not None:
+        db.read_parquet([str(previous_matchups), str(source)], union_by_name=True).create_view(
+            "role_matches"
+        )
+    else:
+        db.table("matchups").create_view("role_matches")
     db.execute(
         """
         CREATE TEMP TABLE box_days AS
@@ -129,7 +137,8 @@ def build(
                    sum(usg_pct * min) FILTER (WHERE usg_pct IS NOT NULL) AS usage,
                    sum(min) FILTER (WHERE usg_pct IS NOT NULL) AS usage_minutes,
                    sum(pts + 2 * ast) FILTER (WHERE pts IS NOT NULL AND ast IS NOT NULL) AS creation,
-                   sum(min) FILTER (WHERE pts IS NOT NULL AND ast IS NOT NULL) AS creation_minutes
+                   sum(min) FILTER (WHERE pts IS NOT NULL AND ast IS NOT NULL) AS creation_minutes,
+                   sum(fg3a) AS three_attempts, sum(fg3m) AS three_makes
             FROM (SELECT * FROM previous_box UNION ALL BY NAME SELECT * FROM current_box)
             WHERE min > 0 AND left(lpad(game_id::VARCHAR,10,'0'),3) IN ('002','004','005')
             GROUP BY 1,2
@@ -140,13 +149,33 @@ def build(
                CASE WHEN sum(usage_minutes) OVER w >= 100
                     THEN sum(usage) OVER w / sum(usage_minutes) OVER w END AS usage,
                CASE WHEN sum(creation_minutes) OVER w >= 100
-                    THEN 36 * sum(creation) OVER w / sum(creation_minutes) OVER w END AS creation
+                    THEN 36 * sum(creation) OVER w / sum(creation_minutes) OVER w END AS creation,
+               CASE WHEN sum(three_attempts) OVER w > 0
+                    THEN (sum(three_makes) OVER w + 20 * .35) / (sum(three_attempts) OVER w + 20)
+                    ELSE .35 END AS expected_three
         FROM days WINDOW w AS (PARTITION BY player_id ORDER BY game_date
           RANGE BETWEEN INTERVAL '365 days' PRECEDING AND CURRENT ROW);
+
+        CREATE TEMP TABLE role_history AS
+        WITH distinct_roles AS (
+            SELECT DISTINCT m.off_person_id, b.game_date::DATE AS role_date, m.off_position
+            FROM role_matches m
+            JOIN (SELECT game_id, player_id, game_date FROM previous_box UNION ALL
+                  SELECT game_id, player_id, game_date FROM current_box) b
+              ON lpad(m.game_id::VARCHAR,10,'0')=lpad(b.game_id::VARCHAR,10,'0')
+              AND m.off_person_id=b.player_id::BIGINT
+            WHERE m.off_position IN ('G','F','C')
+        )
+        SELECT off_person_id, role_date, min(off_position) AS position
+        FROM distinct_roles GROUP BY 1,2 HAVING count(*)=1;
 
         CREATE TEMP TABLE pairs AS
         SELECT m.*, b.game_date, b.player_id, b.team_id,
                h.rating, h.usage, h.creation, p.minutes AS opponent_minutes,
+               coalesce(h.expected_three,.35) AS expected_three,
+               CASE WHEN m.off_position IN ('G','F','C') THEN m.off_position
+                    WHEN b.game_date - r.role_date <= 365 THEN r.position END AS position,
+               m.off_position IN ('G','F','C') AS raw_position,
                CASE WHEN partial_possessions >= 0 AND isfinite(partial_possessions)
                     THEN partial_possessions END AS pp
         FROM matchups m JOIN box_days b
@@ -155,7 +184,9 @@ def build(
         LEFT JOIN box_days p ON p.game_id = b.game_id AND p.player_id = m.off_person_id
             AND p.team_id = m.off_team_id
         ASOF LEFT JOIN opponent_history h ON m.off_person_id = h.player_id
-            AND b.game_date > h.game_date;
+            AND b.game_date > h.game_date
+        ASOF LEFT JOIN role_history r ON m.off_person_id=r.off_person_id
+            AND b.game_date > r.role_date;
     """)
     if db.sql("""
         SELECT count(*) - count(DISTINCT (game_id,player_id,off_person_id))
@@ -185,10 +216,17 @@ def build(
                sum(percentage_defender_total_time*rating) FILTER (WHERE pp IS NOT NULL) AS rating_time_weighted,
                sum(percentage_defender_total_time) FILTER (WHERE rating IS NOT NULL AND pp IS NOT NULL) AS rating_time,
                sum(pp) FILTER (WHERE usage >= 0.25) AS high_usage_pp,
-               sum(pp) FILTER (WHERE off_position IN ('G','F','C')) AS position_pp,
-               sum(pp) FILTER (WHERE off_position = 'G') AS guard_pp,
-               sum(pp) FILTER (WHERE off_position = 'F') AS forward_pp,
-               sum(pp) FILTER (WHERE off_position = 'C') AS center_pp,
+               sum(pp) FILTER (WHERE raw_position) AS raw_position_pp,
+               sum(pp) FILTER (WHERE position IS NOT NULL) AS position_pp,
+               sum(pp) FILTER (WHERE position = 'G') AS guard_pp,
+               sum(pp) FILTER (WHERE position = 'F') AS forward_pp,
+               sum(pp) FILTER (WHERE position = 'C') AS center_pp,
+               sum(matchup_three_pointers_attempted*expected_three)
+                   FILTER (WHERE pp IS NOT NULL AND matchup_three_pointers_attempted >= 0)
+                   AS expected_three_makes,
+               sum(matchup_three_pointers_attempted)
+                   FILTER (WHERE pp IS NOT NULL AND matchup_three_pointers_attempted >= 0)
+                   AS expected_three_attempts,
                sum(matchup_field_goals_attempted-matchup_three_pointers_attempted)
                    FILTER (WHERE pp IS NOT NULL AND matchup_field_goals_attempted >= matchup_three_pointers_attempted
                        AND matchup_three_pointers_attempted >= 0) AS two_fga,
@@ -224,9 +262,15 @@ def build_season(raw: Path, output: Path, season: int, cutoff: date) -> dict[str
     file = output / f"{season}.parquet"
     if file.exists():
         raise FileExistsError(file)
+    prior_matchups = None
+    prior_digest = None
+    if season > 2017:
+        prior_matchups, prior_digest = source_path(raw, season - 1)
+        if sha256_path(prior_matchups) != prior_digest:
+            raise ValueError("Prior matchup archive does not match its pinned hash")
     with duckdb.connect() as db:
         db.execute("SET threads=2")
-        build(db, source, current, previous, cutoff)
+        build(db, source, current, previous, cutoff, previous_matchups=prior_matchups)
         db.execute(
             f"COPY (SELECT * FROM defender_game ORDER BY game_date,game_id,player_id) TO {_quote(str(file))}"
         )
@@ -238,6 +282,7 @@ def build_season(raw: Path, output: Path, season: int, cutoff: date) -> dict[str
         "cutoff": cutoff.isoformat(),
         "coverage": coverage,
         "source_sha256": digest,
+        "prior_matchups_sha256": prior_digest,
         "output_sha256": sha256_path(file),
     }
 
