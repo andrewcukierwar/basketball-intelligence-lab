@@ -213,7 +213,9 @@ def common_panel(previous: Mapping[str, Table], current: Mapping[str, Table]) ->
             role: _corr(before[:, col], after[:, col])
             for col, role in enumerate(("offense", "defense", "total"))
         }
-    ranking = sorted(names, key=lambda n: (-(arms[n]["total"] or -2.0), n))
+    ranking = sorted(
+        names, key=lambda n: (-(arms[n]["total"] if arms[n]["total"] is not None else -2.0), n)
+    )
     return {"players": len(ids), "arms": arms, "ranking_by_total": ranking}
 
 
@@ -300,6 +302,8 @@ def run(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
     bench = read_json(benchmark / "benchmark.json")["cohorts"]
     manifest = read_json(benchmark / "manifest.json")
     heads = manifest["heads"]
+    if json.loads(json.dumps(heads)) != report["m11"]["heads"]:
+        raise ValueError("Game heads differ from the published M11 final report")
     sets = m11_final.ensembles()
     if {k: list(v) for k, v in sets.items()} != frozen_analysis["development"]["members"]:
         raise ValueError("Ensemble members differ from the frozen analysis")
@@ -379,9 +383,8 @@ def run(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
                     logs,
                 )
             regimes = _residual_regimes(y, base, offense, defense, masks)
-            if cut == "regular":
-                for regime, block in frozen_analysis["cohorts"][key]["regimes"].items():
-                    historical[f"{key}:{regime}"] = historical_gap(block, regimes[regime])
+            for regime, block in frozen_analysis["cohorts"][key]["regimes"].items():
+                historical[f"{key}:{regime}"] = historical_gap(block, regimes[regime])
             entry: dict[str, Any] = {
                 "possessions": int(y.size),
                 "regimes": regimes,
@@ -413,8 +416,10 @@ def run(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
         per_arm = per_arm_panel(previous, current)
         for name, value in per_arm.items():
             frozen_value = published[str(season)]["year_to_year"][name]
+            if value["total"] is None:
+                raise ValueError(f"{season} {name}: constant year-to-year ratings")
             gaps[f"year_to_year:{season}:{name}"] = m11_final._reproduce(
-                float(value["total"] or 0.0),
+                float(value["total"]),
                 float(frozen_value["pairs"]["current__previous"]["total"]["pearson"]),
                 f"{season} {name} year-to-year",
             )
