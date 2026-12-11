@@ -43,7 +43,34 @@ The 2022–23 selection audit pools the regular season and playoffs. It identifi
 expected-minus-actual points at the full-season box-derived shooter rates.
 Their omission explains the direction of the negative in-pool luck
 adjustment. The full-pool adjustment is still −0.254 points per 100 under
-this diagnostic. Treat it as conditional on event selection.
+this final-box diagnostic, which includes later outcomes in the rate.
+
+The follow-up holds the evaluation attempts fixed and changes the historical
+estimation pool. Shooter rates use games observed strictly before the
+scored game day, with earlier league rates for shooters without history.
+Across 512,473 possessions, restricting rate estimation to admitted
+attempts changes the full-pool swing from −0.161 to +0.096 points per 100,
+a paired change of +0.257 [+0.254, +0.259]. The +0.096 estimate has a
+game-clustered interval of [−0.145, +0.333]. It pools +0.443 in 2021–22
+and −0.251 in 2022–23. Padding toward prior league rates changes the
+pooled estimate to +0.598 [+0.359, +0.829]. Calibration varies with
+season and shrinkage. Under the admitted raw rate, the pooled regular
+season estimate is +0.002 and playoffs are +1.473.
+
+The admitted raw rate still gives a stable-minus-full gap of −0.781
+[−0.867, −0.697] points per 100. Expanding the possession denominator
+removes the earlier 15.12% inflation on identical numerators. It changes
+which attempts the model represents, and the stable sample still has
+a different shooting mix.
+
+Against the pooled arm on exactly the same possessions, the segment
+arm changes MSE by −0.073 [−0.258, +0.103] overall, −0.094
+[−0.294, +0.094] on stable lineups, and −0.153 [−0.750, +0.506]
+in 171 playoff games. The intervals span zero in each slice. The
+original advancement gate requires an upper interval bound at most zero.
+The stable and playoff comparisons against the frozen baseline miss
+that gate. The accounting ledger remains usable and the RAPM comparison
+does not establish noninferiority.
 
 ## #485 Play-by-play and shot quality
 
@@ -201,7 +228,7 @@ with its Python environment and the pinned inputs available.
 
 | Issue | Derived input | Validation command and options |
 | --- | --- | --- |
-| #484 | `data/processed/stint-split-v1-reviewed` | `python scripts/stint_split_validate.py --split <derived> --output <json>` and another run with `--diagnostics` |
+| #484 | `data/processed/stint-split-v1-reviewed` | `python scripts/stint_split_validate.py --split <derived> --output <json>` and separate runs with `--diagnostics` and `--causal-luck` |
 | #485 | `data/processed/features-v2-1-audited` | `python scripts/features_v2_validate.py --features <derived> --split data/processed/stint-split-v1-reviewed --output <json>` and another run with `--coverage` |
 | #486 | `data/processed/matchups-v2-remediation` | `python scripts/matchup_v2_validate.py --matchups <derived> --output <json>` |
 | #487 | `data/processed/lagged-tracking-v2-1-release` | `python scripts/lagged_tracking_validate.py --tracking <derived> --output <json>` |

@@ -73,3 +73,18 @@ also trailed clock shares on mixed MSE (+0.233 [0.0013, 0.467]). Scoreless MSE r
 by 680.73 against stable, so mixed gains alone are insufficient evidence that
 event weighting generalizes. These comparisons do not isolate FT credit as the
 cause. [Held-out results](multi-lineup-heldout-results.md)
+
+## December follow-up diagnostic
+
+The historical follow-up adds a pooled versus segment-target contrast
+on the original keys and keeps the registered advancement rule. The
+luck replay uses the same admitted attempts for each evaluation arm.
+Made ordinary free throws and threes follow the canonical control
+credit. Misses must be physically assigned to an accepted possession
+owned by the shooting team. The calibration compares all recorded
+ordinary attempts in accepted games with the restricted admitted
+history. Training history expands from 2019–20, and includes an event
+only after both its observed date and game date. The score window is
+2021–22 and 2022–23. Prior league shooting rates supply unsupported
+shooters. A sensitivity run uses the existing LEBRON priors of
+24.11 free throws and 242.61 threes. See the [audit results](m12-data-remediation.md).
