@@ -25,7 +25,15 @@ from bil.features.defensive_tracking_v2 import (
     matchup_rates,
     three_point_residual,
 )
-from bil.models.rapm.multiseason import paired_delta
+from bil.models.rapm.multiseason import assemble, paired_delta
+from bil.models.rapm.targets import (
+    MIN_ROLE_POSSESSIONS,
+    SEASON_ONLY_KERNEL,
+    fit_season,
+    labels,
+    origin_data,
+    team_codes,
+)
 from bil.models.spm import DEFENSE, completed_history, feature_matrix
 from bil.models.spm_build import checked_logs, load_labels, target_inputs
 from bil.models.tracking_shrinkage_run import _load
@@ -260,6 +268,23 @@ def score_opening(player):
     return scores
 
 
+def completed_k0_targets(raw, year, target_cutoff, penalties):
+    """Build a season-only training target without final-origin penalty information."""
+    rows = assemble([raw])
+    if np.any(rows.season != year) or np.any(rows.day >= target_cutoff.toordinal()):
+        raise ValueError(f"K0 training rows are outside the completed season {year}")
+    teams = team_codes(np.asarray(raw.data["offense_team_id"]), rows.game)
+    source = origin_data(rows, teams, np.ones(len(rows), dtype=bool), [])
+    target = labels(source, fit_season(source, year, SEASON_ONLY_KERNEL, *penalties))
+    eligible = (
+        np.minimum(target["offense_possessions"], target["defense_possessions"])
+        >= MIN_ROLE_POSSESSIONS
+    )
+    return pd.DataFrame(
+        {"player_id": target["player_id"][eligible], "actual": target["defense"][eligible]}
+    )
+
+
 def run(data, matchup):
     archive = data / "processed/tracking_spm/issue-249-shrinkage-v2"
     manifest = archive / "index.json"
@@ -289,9 +314,10 @@ def run(data, matchup):
         ):
             raise ValueError(f"{path}: observed and expected threes have different support")
     court_rows, opening_rows, original_opening_rows = [], [], []
-    opening_history, tuning, opening_tuning = {}, {}, {}
+    opening_history, tuning, opening_tuning, opening_target_origins = {}, {}, {}, {}
     tunable_openings = []
-    for yr in (2019, 2020, 2021, 2022):
+    seasons = (2019, 2020, 2021, 2022)
+    for yr in seasons:
         fold = index["folds"][str(yr)]
         folder = archive / f"contiguous-{yr}"
         for name, digest in fold["inputs_sha256"].items():
@@ -339,6 +365,9 @@ def run(data, matchup):
             models[name], pseudos[name] = model, pseudo
             tuning[f"{yr}/{name}"] = {"pseudo": pseudo, "alpha": alpha}
         both_years = pd.concat([tracking[yr - 1], tracking[yr]])
+        with TemporaryDirectory() as temp:
+            raw = _load(processed, yr, Path(temp), earlier=True)
+
         with np.load(folder / "opening.npz", allow_pickle=False) as open_ref:
             f, n = latest(
                 both_years,
@@ -375,11 +404,21 @@ def run(data, matchup):
                 opening_delta, method = opening_correction(prior_panels, panel, names)
                 score[name] = base + opening_delta
                 opening_tuning[f"{yr}/{name}"] = {"prior_seasons": prior_years, **method}
-            opening_history[yr] = panel
+            if yr != seasons[-1]:
+                target_cutoff = calendar[yr][1] + timedelta(days=1)
+                closing_origin = f"contiguous@{target_cutoff}"
+                target_ref = frozen[closing_origin]
+                if target_ref["closes_season"] != yr:
+                    raise ValueError(f"Unexpected K0 training target origin for {yr}")
+                penalties = (target_ref["offense_ridge"], target_ref["defense_ridge"])
+                target = completed_k0_targets(raw, yr, target_cutoff, penalties)
+                available = f.assign(
+                    player_id=open_ref["players"], box=open_ref["box"][:, 1], exposure=n
+                )
+                opening_history[yr] = available.merge(target, on="player_id", validate="one_to_one")
+                opening_target_origins[yr] = {"origin": closing_origin, "penalties": penalties}
             opening_rows.append(score.assign(season=yr))
             original_opening_rows.append(original.assign(season=yr))
-        with TemporaryDirectory() as temp:
-            raw = _load(processed, yr, Path(temp), earlier=True)
         with np.load(folder / "court.npz", allow_pickle=False) as anchor:
             akeys = (anchor["game_id"].astype(str), anchor["possession_seq"])
             bkeys = (raw.data["game_id"].astype(str), raw.data["possession_seq"])
@@ -431,6 +470,7 @@ def run(data, matchup):
         "stability": stability(tracking),
         "training_only_tuning": tuning,
         "opening_tuning": opening_tuning,
+        "opening_target_origins": opening_target_origins,
     }
 
 

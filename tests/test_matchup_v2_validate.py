@@ -1,5 +1,7 @@
 import importlib.util
+from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pandas as pd
@@ -13,6 +15,14 @@ _spec = importlib.util.spec_from_file_location(
 assert _spec is not None and _spec.loader is not None
 _validator = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_validator)
+
+
+def test_completed_k0_rejects_rows_on_the_target_cutoff(monkeypatch):
+    boundary = date(2021, 7, 21)
+    rows = SimpleNamespace(season=np.array([2020]), day=np.array([boundary.toordinal()]))
+    monkeypatch.setattr(_validator, "assemble", lambda _: rows)
+    with pytest.raises(ValueError, match="outside the completed season"):
+        _validator.completed_k0_targets(None, 2020, boundary, (100, 100))
 
 
 def test_three_point_residual_uses_the_same_attempts_and_shrinks_toward_zero():

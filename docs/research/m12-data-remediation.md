@@ -106,11 +106,15 @@ separate correction to opening-day box residuals. The first two seasons
 use the box forecast because two earlier cohorts are required for
 training and validation. Each candidate in 2021–22 and 2022–23 tunes
 its gate and ridge penalty by expanding-season validation on completed
-prior K0 targets. Box-only is an explicit selection candidate. Playmaking
+prior K0 targets. Each training label is rebuilt from that season's
+possessions and the #28 penalty frozen at its close. This keeps the
+final-origin evaluation penalty out of training and selection. Scoring
+uses the frozen final-origin K0 target for comparability. Box-only is an
+explicit selection candidate. Playmaking
 selects 2,500 partial possessions and ridge 300 in both tuned folds.
 Across the 934 player-seasons eligible for this tuning, its overall K0
-RMSE change is −0.00106 [−0.00414, +0.00182] and its under-15 MPG
-change is +0.00114 [−0.00279, +0.00479] over 155 player-seasons.
+RMSE change is −0.00095 [−0.00420, +0.00207] and its under-15 MPG
+change is +0.00145 [−0.00278, +0.00544] over 155 player-seasons.
 The new replay no longer shows significant overall K0 harm.
 
 The residual 3P feature is observed defended makes minus the shooter's
