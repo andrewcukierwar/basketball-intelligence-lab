@@ -1,4 +1,7 @@
 {
+  "amendments": [
+    "r2 (before any analysis output): the first freeze (d11d4f2, code 6eb2781) ran the shared scorer, which reproduced every arm's own record exactly, but `analysis` stopped at its first step because ContextHead.offset refuses the head's own fit set. The development target now applies the frozen gamma directly, as m11.development_intercepts does. No analysis statistic had been computed; the shared run was repeated under this freeze."
+  ],
   "arms": [
     "epm_v2",
     "ei_daily",
@@ -28,7 +31,7 @@
     "game": "game_id",
     "week": "ISO calendar week of the game date"
   },
-  "code_commit": "6eb27813dc64273c7a0f6b3d4b9c8c0af545bfc7",
+  "code_commit": "9a6e9a51a284ab06c2caf55bf025253cde65593b",
   "cohorts": {
     "outer_gold_2023_25": [
       [
