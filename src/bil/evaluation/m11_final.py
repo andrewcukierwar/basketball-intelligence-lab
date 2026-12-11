@@ -106,6 +106,15 @@ FREEZE_FILES = {
     "current_pulse": "pulse-freeze-v2.json",
     "arc": "arc-loki-freeze-v2.json",
 }
+# The #349 binding of PULSE (ADR-0072): exports made, and the shared run frozen, under
+# pulse-freeze-v1. pulse-freeze-v2 (ADR-0074) is its mechanical rebind and the live freeze.
+# A historical replay (``record(data, historical=True)``) binds the archived exports to v1 and
+# reproduces the committed freeze_status; live use validates v2 with check_freeze.
+PULSE_HISTORICAL = {
+    "freeze": "pulse-freeze-v1.json",
+    "freeze_sha256": "9498f663c8c8afe049d878b4e7bc7336ce1051532e3ec6eba83ea35d59632948",
+    "freeze_status": "passes pulse_validation.check_freeze at HEAD",
+}
 # Documented drift of freezes that are historical at HEAD; anything else refuses the freeze.
 XPM_DRIFT = frozenset({"b2b_matched", "code_sha256", "inputs_sha256"})  # ADR-0063, #465
 ARC_DRIFT = frozenset(  # #470 housekeeping after the #468 replay at 25eed2c
@@ -226,9 +235,29 @@ def file_drift(hashes: Mapping[str, str], root: Path = ROOT) -> list[str]:
     return sorted(drift)
 
 
-def _frontier(data: Path, cache: Path) -> dict[str, Any]:
+def pulse_binding(data: Path, cache: Path, *, historical: bool = False) -> dict[str, Any]:
+    """PULSE export binding: live under pulse-freeze-v2, historical under the #349 v1 freeze."""
+    if historical:
+        digest = sha256_file(RESEARCH / PULSE_HISTORICAL["freeze"])
+        if digest != PULSE_HISTORICAL["freeze_sha256"]:
+            raise ValueError("pulse-freeze-v1 differs from the M11 final (#349) binding")
+        status = PULSE_HISTORICAL["freeze_status"]
+    else:
+        from bil.models.pulse import validation as pulse_validation
+
+        digest = pulse_validation.check_freeze(data / "processed", cache)
+        status = "passes pulse_validation.check_freeze at HEAD"
+    exports = _path(data, "pulse_exports")
+    return {
+        "family": "PULSE current (M11b, #357)",
+        "config_hash": _parquet_config_hash("current_pulse", exports / "current_pulse.parquet"),
+        **m11_v1._native_export(exports, "current_pulse", digest),
+        "freeze_status": status,
+    }
+
+
+def _frontier(data: Path, cache: Path, *, historical: bool = False) -> dict[str, Any]:
     """xPM, PULSE and ARC bindings: exports by hash, freeze status at HEAD by documented drift."""
-    from bil.models.pulse import validation as pulse_validation
     from bil.models.xpm import validation as xpm_validation
 
     processed = data / "processed"
@@ -243,11 +272,6 @@ def _frontier(data: Path, cache: Path) -> dict[str, Any]:
         raise ValueError(f"xpm-freeze-v2 drifted beyond its documented fields: {xpm_drift}")
     xpm_digest = sha256_file(RESEARCH / "xpm-freeze-v2.json")
     xpm_export = m11_v1._native_export(_path(data, "xpm_exports"), "xpm", xpm_digest)
-
-    pulse_digest = pulse_validation.check_freeze(processed, cache)
-    pulse_export = m11_v1._native_export(
-        _path(data, "pulse_exports"), "current_pulse", pulse_digest
-    )
 
     arc_freeze = read_json(RESEARCH / "arc-loki-freeze-v2.json")
     arc_digest = sha256_file(RESEARCH / "arc-loki-freeze-v2.json")
@@ -272,14 +296,7 @@ def _frontier(data: Path, cache: Path) -> dict[str, Any]:
             "4278667 (#465). Bound here by export hash.",
             "freeze_drift_at_head": xpm_drift,
         },
-        "current_pulse": {
-            "family": "PULSE current (M11b, #357)",
-            "config_hash": _parquet_config_hash(
-                "current_pulse", _path(data, "pulse_exports") / "current_pulse.parquet"
-            ),
-            **pulse_export,
-            "freeze_status": "passes pulse_validation.check_freeze at HEAD",
-        },
+        "current_pulse": pulse_binding(data, cache, historical=historical),
         "arc": {
             "family": "ARC v2 (M11c, #362; outcome-informed after v1)",
             "config_hash": arc_digest,
@@ -305,8 +322,12 @@ def _frontier(data: Path, cache: Path) -> dict[str, Any]:
     return out
 
 
-def record(data: Path) -> dict[str, Any]:
-    """Everything the shared run binds, recomputed from the checked-out freezes and artifacts."""
+def record(data: Path, *, historical: bool = False) -> dict[str, Any]:
+    """Everything the shared run binds, recomputed from the checked-out freezes and artifacts.
+
+    ``historical`` replays the #349 binding: PULSE exports are checked against the frozen
+    pulse-freeze-v1 rather than the live pulse-freeze-v2 (ADR-0074).
+    """
     from bil.models.bpm import validation as bpm_validation
     from bil.models.epm import v2_outer, v2_validate
     from bil.models.lebron import validation as lebron
@@ -383,7 +404,7 @@ def record(data: Path) -> dict[str, Any]:
         "rebind of bpm-freeze-v2, under which these exports were made (ADR-0071)",
         "binding_freeze_sha256": bpm_v3,
     }
-    models.update(_frontier(data, cache))
+    models.update(_frontier(data, cache, historical=historical))
     for name in ("pipm_classic", "bpm_bpm2"):
         if (
             _parquet_config_hash(name, Path(models[name]["artifact"]))
@@ -396,6 +417,9 @@ def record(data: Path) -> dict[str, Any]:
             entry["freeze_sha256"] = sha256_file(RESEARCH / FREEZE_FILES[name])
         if "artifact" in entry:
             entry["artifact"] = str(Path(entry["artifact"]).relative_to(data))
+    if historical:
+        models["current_pulse"]["freeze"] = PULSE_HISTORICAL["freeze"]
+        models["current_pulse"]["freeze_sha256"] = PULSE_HISTORICAL["freeze_sha256"]
     return {
         "version": "m11-final-freeze",
         "issue": 349,

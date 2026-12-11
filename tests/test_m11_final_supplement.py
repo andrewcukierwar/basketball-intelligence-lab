@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from bil.data.pilot_sources import sha256_file
 from bil.evaluation import m11_final
 from bil.evaluation import m11_final_supplement as supp
 
@@ -238,3 +239,73 @@ def test_verify_arc_results_rejects_changed_results(tmp_path: Path) -> None:
         supp.verify_arc_results(copy)
     supplement = json.loads(SUPPLEMENT.read_text())
     assert supplement["binding"]["arc_results_sha256"] == supp.ARC_RESULTS_SHA256
+
+
+def _pulse_exports(data: Path, freeze_sha: str) -> Path:
+    exports = m11_final._path(data, "pulse_exports")
+    exports.mkdir(parents=True)
+    artifact = exports / "current_pulse.parquet"
+    artifact.write_bytes(b"archived current_pulse ratings")
+    native = {
+        "freeze_sha256": freeze_sha,
+        "exports_sha256": {"current_pulse": sha256_file(artifact)},
+        "git_commit": "2d0e04f",
+    }
+    (exports / "native.json").write_text(json.dumps(native))
+    return artifact
+
+
+def test_historical_pulse_binding_uses_the_v1_freeze_while_live_uses_v2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from bil.models.pulse import validation as pulse_validation
+
+    v1 = m11_final.PULSE_HISTORICAL["freeze_sha256"]
+    v2 = sha256_file(RESEARCH / "pulse-freeze-v2.json")
+    assert sha256_file(RESEARCH / "pulse-freeze-v1.json") == v1 != v2
+    frozen = json.loads((RESEARCH / "m11-final-freeze.json").read_text())
+    pinned = frozen["models"]["current_pulse"]
+    assert {k: pinned[k] for k in m11_final.PULSE_HISTORICAL} == m11_final.PULSE_HISTORICAL
+
+    calls: list[Path] = []
+
+    def live_check(processed: Path, cache: Path) -> str:
+        calls.append(processed)
+        return v2
+
+    monkeypatch.setattr(m11_final, "RESEARCH", RESEARCH)
+    monkeypatch.setattr(m11_final, "_parquet_config_hash", lambda name, path: "config")
+    monkeypatch.setattr(pulse_validation, "check_freeze", live_check)
+    artifact = _pulse_exports(tmp_path, v1)
+
+    historical = m11_final.pulse_binding(tmp_path, tmp_path, historical=True)
+    assert not calls
+    assert historical["artifact_sha256"] == sha256_file(artifact)
+    assert historical["freeze_status"] == pinned["freeze_status"]
+    # The live path still validates pulse-freeze-v2, which the archived v1 exports fail.
+    with pytest.raises(ValueError, match="different freeze"):
+        m11_final.pulse_binding(tmp_path, tmp_path)
+    assert calls == [tmp_path / "processed"]
+
+
+def test_historical_pulse_binding_rejects_changed_exports(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(m11_final, "RESEARCH", RESEARCH)
+    monkeypatch.setattr(m11_final, "_parquet_config_hash", lambda name, path: "config")
+    artifact = _pulse_exports(tmp_path, m11_final.PULSE_HISTORICAL["freeze_sha256"])
+    artifact.write_bytes(b"changed ratings")
+    with pytest.raises(ValueError, match="unexpected input digest"):
+        m11_final.pulse_binding(tmp_path, tmp_path, historical=True)
+
+    receipt = tmp_path / "v2"
+    _pulse_exports(receipt, sha256_file(RESEARCH / "pulse-freeze-v2.json"))
+    with pytest.raises(ValueError, match="different freeze"):
+        m11_final.pulse_binding(receipt, receipt, historical=True)
+
+    research = tmp_path / "research"
+    research.mkdir()
+    (research / "pulse-freeze-v1.json").write_text("{}")
+    monkeypatch.setattr(m11_final, "RESEARCH", research)
+    with pytest.raises(ValueError, match="differs from the M11 final"):
+        m11_final.pulse_binding(receipt, receipt, historical=True)

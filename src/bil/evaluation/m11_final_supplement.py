@@ -131,7 +131,7 @@ def bind(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
     analysis = read_json(analysis_path)
     verify_analysis(analysis, report, benchmark_sha, freeze_sha)
     frozen: dict[str, Any] = json.loads(m11_final.FREEZE.read_text())
-    current = json.loads(json.dumps(m11_final.record(data)))
+    current = json.loads(json.dumps(m11_final.record(data, historical=True)))
     changed = [key for key in current if frozen.get(key) != current[key]]
     if changed:
         raise ValueError(f"Bindings differ from the M11 final freeze: {changed}")
