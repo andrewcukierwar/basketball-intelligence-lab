@@ -90,7 +90,7 @@ Acceptance checks for complete game streams:
 
 | Table and logical key | Fields and constraints |
 | --- | --- |
-| `appearance`, `(game_id: id, player_id: id)` | Version fields. `team_id: id`, `observed_date: date`, `status: enum{played,dnp,inactive,unknown}`, `started: bool?`. Missing appearance rows carry no inference about DNP. |
+| `appearance`, `(game_id: id, player_id: id)` | Version fields. `team_id: id`, `observed_date: date`, `status: enum{played,dnp_cd,inactive_injured,not_on_roster,unknown}`, `started: bool?`. Prospective ledger (#489, `bil.data.appearance`): precedence played > unknown (no roster evidence) > not_on_roster > inactive_injured (explicit `out` or ESPN inactive) > dnp_cd; `dnp_cd`/`inactive_injured` map to legacy `dnp`/`inactive`, `not_on_roster` to legacy `unknown`. Missing appearance rows carry no inference about DNP. |
 | `team_game_stat`, `(game_id: id, team_id: id, metric_code: id, definition_version: i32)` | Version fields plus the observation payload below. |
 | `player_game_stat`, `(game_id: id, player_id: id, metric_code: id, definition_version: i32)` | Version fields plus the observation payload, and `team_id: id` from the game appearance. The box-score pilot needs count metrics, `minutes_ms` and signed `plus_minus`. |
 | `player_tracking`, `(game_id: id, player_id: id, metric_code: id, definition_version: i32)` | Version fields plus the observation payload and `team_id: id`. Use definitions with game-level evidence. A season aggregate is a different grain and cannot be expanded into daily inputs. |
