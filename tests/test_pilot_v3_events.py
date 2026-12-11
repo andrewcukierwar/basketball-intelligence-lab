@@ -220,6 +220,35 @@ def test_undesignated_box_takes_home_from_scores_and_conflict_quarantines() -> N
     assert conflict.value.code == "v3_home_conflict"
 
 
+def test_box_home_fallback_when_running_scores_are_inconclusive() -> None:
+    # Flat (0,0) running scores cast no votes: derive_home is None, so the
+    # designated box home is trusted (#498). This is the limiting case of the
+    # pre-2020 reset pattern that sank 0020300001 and 0041300173.
+    flat = [Action(a.line, {**a.fields, "scoreHome": "0", "scoreAway": "0"}) for a in GAME]
+    assert derive_home(flat, (HOME, AWAY)) is None
+    events = rebuild_game("0022200001", flat, LIVE, (HOME, AWAY), HOME, ROSTER)
+    by_num = {e.fields["EVENTNUM"]: e.fields for e in events}
+    assert by_num["12"]["VISITORDESCRIPTION"]  # the away make stays visitor-side
+    assert by_num["22"]["HOMEDESCRIPTION"] == "Home Timeout: Regular"
+    # No box designation: still quarantines as undetermined.
+    with pytest.raises(GameIssue) as undetermined:
+        rebuild_game("0022200001", flat, LIVE, (HOME, AWAY), None, ROSTER)
+    assert undetermined.value.code == "v3_home_undetermined"
+    # A designation naming neither team is likewise refused, never trusted.
+    with pytest.raises(GameIssue) as bogus:
+        rebuild_game("0022200001", flat, LIVE, (HOME, AWAY), 999999, ROSTER)
+    assert bogus.value.code == "v3_home_undetermined"
+    # Split vote: one discordant basket drops a side below the 90% share, the
+    # vote is inconclusive, and the box designation carries the game.
+    split = [
+        *GAME,
+        v3(60, 60, "Made Shot", "Jump Shot", A1, AWAY, "Jump Shot", score=("11", "10")),
+    ]
+    assert derive_home(split, (HOME, AWAY)) is None
+    events = rebuild_game("0022200001", split, LIVE, (HOME, AWAY), HOME, ROSTER)
+    assert next(e.fields for e in events if e.fields["EVENTNUM"] == "12")["VISITORDESCRIPTION"]
+
+
 def test_unmapped_action_and_unpaired_substitution_quarantine() -> None:
     odd = [*GAME, v3(15, 23, "Mystery", "New", H1, HOME, "?")]
     with pytest.raises(GameIssue) as unmapped:
