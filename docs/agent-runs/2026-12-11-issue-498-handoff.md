@@ -13,7 +13,7 @@ Verification (Experimental, this run):
 - Pre-fix single-game `v3v2` trials: both games quarantined `v3_home_undetermined`.
 - Post-fix: `0020300001` accepted (final/periods/subs matched); `0041300173` quarantines `unresolved_starters` downstream only.
 - Controls `0020300002`, `0021300001`: accepted pre- and post-fix; parquets byte-identical except `ingested_at` (game/game_stream). Pre-fix control builds used a scratch copy of `src` with HEAD's `pilot_v3_events.py`.
-- Suites green: test_pilot_v3_events, v2slots, r4, pre2020 vocab, schema inventory, test_pilot; freeze-validation suites (bpm/pipm/pulse/xpm/lebron validation) pass — `pilot_v3_events.py` is only in historical freeze records. Full suite `pytest -q`: 1671 passed, 4 skipped. Ruff/mypy clean on touched files.
+- Suites green: test_pilot_v3_events, v2slots, r4, pre2020 vocab, schema inventory, test_pilot; freeze-validation suites (bpm/pipm/pulse/xpm/lebron validation) pass. Correction (PR #518 review): `pilot_v3_events.py` is ACTIVELY hashed by the pulse freeze — `pulse-freeze-v1.json` (left byte-identical as the historical record pinned by `m11-final-freeze.json`, ADR-0072) and the live `pulse-freeze-v2.json` emitted by PR #512 (#508, ADR-0073), on which this PR is stacked so a single v2 covers both `pilot_v3_events.py` changes (this PR appends amendment #5 to v2). Full suite `pytest -q`: 1671 passed, 4 skipped. Ruff/mypy clean on touched files.
 - Independent review: pending at handoff time / see PR.
 
 Decisions/tradeoffs:

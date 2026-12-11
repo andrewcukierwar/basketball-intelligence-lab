@@ -377,6 +377,13 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "this record. Coordination: PR #518 (#498) also edits "
             "bil/data/pilot_v3_events.py and appends its amendment to this v2 record "
             "(updating that hash) rather than cutting a v3",
+            "2026-12-11, amendment for #498 (stacked on #512, same ADR-0073 v2): "
+            "bil/data/pilot_v3_events.py now trusts the pinned box home designation "
+            "when the V3 running-score vote is inconclusive (a confident vote "
+            "contradicting the box flag still quarantines as v3_home_conflict; games "
+            "the vote decides are unchanged, so no previously accepted game's rows "
+            "can change), and this validator (this entry). No PULSE input, rule or "
+            "result changed; score and shared are rerun under this record",
         ],
         "labels": {
             "outer_gold_2023_25": "previously inspected",
