@@ -15,6 +15,14 @@ The runner refuses to run in any of these cases:
 
 It records its own code commit and the hash of every input in `binding`.
 
+**Binding hardened in #522.** The runner at `240aac0`, which produced this JSON, checked the published report only against the freeze digest. It also accepted a private `analysis.json` with a stale benchmark digest or with historical regime blocks removed or altered. From #522 on, the runner refuses to write any output unless all of the following hold:
+- the published report and the ARC v3 results match their pinned digests (`e2c3b383…` and `5d48a701…`);
+- the analysis' `benchmark_sha256` matches the verified `benchmark.json`;
+- the analysis' development, cohort and reproduction records equal the published report's;
+- every historical comparison is present, finite and within 1e-9. That is 22 regime blocks × 3 roles × 2 references × 9 arms, or 1,188 pairs.
+
+The #522 replay against the genuine #349 outputs reproduced this supplement's scientific content; see the #522 handoff.
+
 | Check | Result |
 | --- | --- |
 | Matched possession MSE, every arm, regular season and playoffs | 40 checks against the frozen benchmark |
