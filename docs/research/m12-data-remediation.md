@@ -43,7 +43,34 @@ The 2022–23 selection audit pools the regular season and playoffs. It identifi
 expected-minus-actual points at the full-season box-derived shooter rates.
 Their omission explains the direction of the negative in-pool luck
 adjustment. The full-pool adjustment is still −0.254 points per 100 under
-this diagnostic. Treat it as conditional on event selection.
+this final-box diagnostic, which includes later outcomes in the rate.
+
+The follow-up holds the evaluation attempts fixed and changes the historical
+estimation pool. Shooter rates use games observed strictly before the
+scored game day, with earlier league rates for shooters without history.
+Across 512,473 possessions, restricting rate estimation to admitted
+attempts changes the full-pool swing from −0.161 to +0.096 points per 100,
+a paired change of +0.257 [+0.254, +0.259]. The +0.096 estimate has a
+game-clustered interval of [−0.145, +0.333]. It pools +0.443 in 2021–22
+and −0.251 in 2022–23. Padding toward prior league rates changes the
+pooled estimate to +0.598 [+0.359, +0.829]. Calibration varies with
+season and shrinkage. Under the admitted raw rate, the pooled regular
+season estimate is +0.002 and playoffs are +1.473.
+
+The admitted raw rate still gives a stable-minus-full gap of −0.781
+[−0.867, −0.697] points per 100. Expanding the possession denominator
+removes the earlier 15.12% inflation on identical numerators. It changes
+which attempts the model represents, and the stable sample still has
+a different shooting mix.
+
+Against the pooled arm on exactly the same possessions, the segment
+arm changes MSE by −0.073 [−0.258, +0.103] overall, −0.094
+[−0.294, +0.094] on stable lineups, and −0.153 [−0.750, +0.506]
+in 171 playoff games. The intervals span zero in each slice. The
+original advancement gate requires an upper interval bound at most zero.
+The stable and playoff comparisons against the frozen baseline miss
+that gate. The accounting ledger remains usable and the RAPM comparison
+does not establish noninferiority.
 
 ## #485 Play-by-play and shot quality
 
@@ -94,10 +121,40 @@ coverage to 92.46% and leaves the unresolved remainder explicit.
 | Shooting conversion | −0.000384 [−0.000439, −0.000329] | −0.000356 [−0.000577, −0.000142] | +0.03283 [+0.01007, +0.05608] |
 | No raw conversion | −0.000044 [−0.000073, −0.000015] | −0.000116 [−0.000241, +0.000011] | +0.02678 [+0.00416, +0.04904] |
 
-Playmaking clears the two positive-lift intervals and the +0.05 upper
-limit on low-minute degradation. The full arm also misses the low-minute
-limit (upper interval +0.07907). Difficulty, roles/help, and shot volume
+Playmaking clears the two court intervals and the +0.05 upper limit on
+low-minute degradation in the original court-tuned replay. Its overall
+opening-day RMSE still worsens by +0.01336 [+0.00377, +0.02218] across
+1,829 player-seasons. The full arm also misses the low-minute limit
+(upper interval +0.07907). Difficulty, roles/help, and shot volume
 worsen on regular-season court MSE.
+
+The opening-day follow-up leaves the court model in place and fits a
+separate correction to opening-day box residuals. The first two seasons
+use the box forecast because two earlier cohorts are required for
+training and validation. Each candidate in 2021–22 and 2022–23 tunes
+its gate and ridge penalty by expanding-season validation on completed
+prior K0 targets. Each training label is rebuilt from that season's
+possessions and the #28 penalty frozen at its close. This keeps the
+final-origin evaluation penalty out of training and selection. Scoring
+uses the frozen final-origin K0 target for comparability. Box-only is an
+explicit selection candidate. Playmaking
+selects 2,500 partial possessions and ridge 300 in both tuned folds.
+Across the 934 player-seasons eligible for this tuning, its overall K0
+RMSE change is −0.00095 [−0.00420, +0.00207] and its under-15 MPG
+change is +0.00145 [−0.00278, +0.00544] over 155 player-seasons.
+The new replay no longer shows significant overall K0 harm.
+
+The residual 3P feature is observed defended makes minus the shooter's
+expected makes, divided by the same defended attempts plus 50. It is
+stored as missing for unsupported attempts. All 245,064 defender-game
+rows with an observed 3P denominator reconcile it to the expected
+denominator. Tested alone, residual 3P changes court MSE by
+−0.000015 [−0.000043, +0.000011] in regular season and −0.000074
+[−0.000205, +0.000058] in playoffs. Adding 2P and 3P attempt volume
+also leaves both court intervals crossing zero. Both residual arms'
+overall opening-day intervals cross zero on the two tuned seasons.
+These feature outcomes were exposed and the tuning uses only one or
+two earlier validation folds. Promotion remains open.
 
 ## #487 Lagged tracking and Combine
 
@@ -128,14 +185,23 @@ The intervals span zero.
 
 ## #488 Game context
 
-Coordinate coverage and venue aliases give 63,390 of 65,064 team-games
-travel distance, up from 49,260. All 344 Bubble team-games now have a
-distance. The campus coordinate is an approximation shared by the
-Bubble courts. Austin's Moody Center has nine designated Spurs home
+Game-context v3 covers all 32,532 completed games through December 8,
+2026. The [venue overrides](game-context-venue-overrides.csv) fill 253
+games at documented historical home arenas and 19 exact game IDs. Source
+citations are retained on the affected rows and the manifest hashes the
+override table. The four 2003 Japan and 2011 London games are neutral.
+The post-Katrina Phoenix and Sacramento games use the Baton Rouge and
+Norman sites respectively. Austin's Moody Center has nine designated Spurs home
 games, and Tampa's Amalie Arena has 35 designated Raptors home games
 with corresponding away records. The schedule marks both as home
 sites. The ledger fixes cross-DST offsets and preserves unknown trip
 length after an unknown prior role.
+
+All 65,064 team-game rows have coordinates and time zones. All 64,287
+rows with a prior game in their season have travel distance, up from
+63,390 in v2 and 49,260 in v1. The remaining 777 rows are first games.
+All 344 Bubble team-games have travel distance. The campus coordinate
+is shared by the Bubble courts.
 
 The shortened 2011–12 and 2020–21 seasons use 66 and 72 games. Bubble
 clubs use their known pre-restart count plus eight, with the eight
@@ -143,16 +209,16 @@ noninvitees excluded from the bound. The Bubble elimination check
 compares worst-case final win percentages at the ninth-place bound.
 Tie-dependent cases remain possible.
 
-The schedule block improves RMSE by −0.0293 [−0.0482, −0.0088] over the
+The schedule block improves RMSE by −0.0285 [−0.0476, −0.0076] over the
 baseline in 4,957 games. Race terms beyond pregame win percentage improve
 RMSE by −0.1827 [−0.2412, −0.1275]. In 1,130 March–April regular-season
 games the RMSE change is −0.1682 [−0.2950, −0.0408], with a log-loss
 interval crossing zero. Race features can capture nonlinear team strength.
 The prior-anchored zero-home-advantage comparison over 177 neutral games has
-an RMSE change of −0.0872 [−0.5179, +0.3422]. Bubble and pandemic attendance
-splits are descriptive. Remaining open evidence includes 1,674 travel
-gaps (including first games), witnessed coach assignments, documented
-pregame crowd restrictions, and prospective receipts.
+an RMSE change of −0.0872 [−0.5179, +0.3422]. The pregame COVID-era
+indicator and the separate postgame attendance strata cover all 1,171
+games in that season. Witnessed coach assignments are tracked in #524.
+Prospective capture is tracked in #483.
 
 ## Reproduction
 
@@ -162,11 +228,11 @@ with its Python environment and the pinned inputs available.
 
 | Issue | Derived input | Validation command and options |
 | --- | --- | --- |
-| #484 | `data/processed/stint-split-v1-reviewed` | `python scripts/stint_split_validate.py --split <derived> --output <json>` and another run with `--diagnostics` |
+| #484 | `data/processed/stint-split-v1-reviewed` | `python scripts/stint_split_validate.py --split <derived> --output <json>` and separate runs with `--diagnostics` and `--causal-luck` |
 | #485 | `data/processed/features-v2-1-audited` | `python scripts/features_v2_validate.py --features <derived> --split data/processed/stint-split-v1-reviewed --output <json>` and another run with `--coverage` |
 | #486 | `data/processed/matchups-v2-remediation` | `python scripts/matchup_v2_validate.py --matchups <derived> --output <json>` |
 | #487 | `data/processed/lagged-tracking-v2-1-release` | `python scripts/lagged_tracking_validate.py --tracking <derived> --output <json>` |
-| #488 | `data/processed/game-context-v2-release` | `python scripts/game_context_validate.py --ledger <derived> --output <json>` |
+| #488 | `data/processed/game-context-v3-release` | `python scripts/game_context_validate.py --ledger <derived> --output <json>` |
 
 Rebuild #485 with `python -m bil.features.pbp --cutoff 2026-07-01 --output <derived>`
 and #486 with `python -m bil.features.defensive_tracking_v2 --cutoff 2026-07-01 --output <derived>`.

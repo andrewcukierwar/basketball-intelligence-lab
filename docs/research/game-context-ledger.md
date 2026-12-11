@@ -2,11 +2,11 @@
 
 Historical results from the original run. See the [December audit and corrected results](m12-data-remediation.md) for the current evidence and artifact paths.
 
-The retrospective ledger contains 65,064 team-game rows across 32,532
-completed games from 2001–02 through December 8 of 2026–27. It supplies a
-standalone schedule, venue and standings diagnostic. #488 remains open
-for verified team-game coach appointments, fuller historical arena
-coordinates, and prospectively witnessed context.
+The original retrospective ledger contained 65,064 team-game rows across
+32,532 completed games from 2001–02 through December 8 of 2026–27.
+The v3 audit completes venue and travel coverage for #488. Verified
+team-game coach appointments are tracked in #524 and prospective capture
+in #483.
 
 ## Sources and pregame boundary
 

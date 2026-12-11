@@ -1,0 +1,26 @@
+game_id,season,home_team_id,venue,city,state,neutral_site,source_url
+,2001,1610612745,Compaq Center,Houston,TX,false,https://www.houstontx.gov/council/committees/bfacommittee/3.29.10/lakewoodlewisappraisal.pdf#page=7
+,2002,1610612745,Compaq Center,Houston,TX,false,https://www.houstontx.gov/council/committees/bfacommittee/3.29.10/lakewoodlewisappraisal.pdf#page=7
+,2001,1610612759,Alamodome,San Antonio,TX,false,https://library.sfo2.cdn.digitaloceanspaces.com/publications/basketball/yearbooks/KSASPMG-2002.pdf#page=95
+,2001,1610612763,Pyramid Arena,Memphis,TN,false,https://s3.grizzliesapp.com/MG_2425_MediaGuide_Web_Final.pdf#page=106
+,2002,1610612763,Pyramid Arena,Memphis,TN,false,https://s3.grizzliesapp.com/MG_2425_MediaGuide_Web_Final.pdf#page=106
+,2003,1610612763,Pyramid Arena,Memphis,TN,false,https://s3.grizzliesapp.com/MG_2425_MediaGuide_Web_Final.pdf#page=106
+0020300015,2003,1610612760,Saitama Super Arena,Saitama,,true,https://www.basketball-reference.com/boxscores/200310300SEA.html
+0020300025,2003,1610612746,Saitama Super Arena,Saitama,,true,https://www.basketball-reference.com/boxscores/200310310LAC.html
+0020500329,2005,1610612740,Pete Maravich Assembly Center,Baton Rouge,LA,false,https://www.latimes.com/archives/la-xpm-2005-dec-17-sp-nba17-story.html
+0020500518,2005,1610612740,Lloyd Noble Center,Norman,OK,false,https://www.basketball-reference.com/leagues/NBA_2006_games-january.html
+0020800969,2008,1610612755,Wachovia Spectrum,Philadelphia,PA,false,https://www.heraldnet.com/2009/03/13/76ers-beat-bulls-in-final-nba-game-at-spectrum/
+0021000016,2010,1610612746,STAPLES Center,Los Angeles,CA,false,https://www.basketball-reference.com/boxscores/201010270LAC.html
+0021000914,2010,1610612751,The O2 Arena,London,,true,https://basketball.realgm.com/nba/boxscore/2011-03-04/Toronto-at-New-Jersey/46926
+0021000925,2010,1610612751,The O2 Arena,London,,true,https://basketball.realgm.com/nba/boxscore/2011-03-05/Toronto-at-New-Jersey/46937
+0021900848,2019,1610612757,Moda Center,Portland,OR,false,https://www.basketball-reference.com/boxscores/pbp/202002230POR.html
+0021900886,2019,1610612746,STAPLES Center,Los Angeles,CA,false,https://library.sfo2.cdn.digitaloceanspaces.com/publications/basketball/yearbooks/KDENNMG-2022.pdf#page=410
+0021900888,2019,1610612737,State Farm Arena,Atlanta,GA,false,https://basketball.realgm.com/nba/boxscore/2020-02-29/Portland-at-Atlanta/340239
+0021900894,2019,1610612756,Talking Stick Resort Arena,Phoenix,AZ,false,https://www.basketball-reference.com/boxscores/202002290PHO.html
+0022500369,2025,1610612760,Paycom Center,Oklahoma City,OK,false,https://www.espn.com/nba/game/_/gameId/401810224
+0022500370,2025,1610612759,Frost Bank Center,San Antonio,TX,false,https://www.espn.com/nba/game/_/gameId/401810225
+0022500692,2025,1610612748,Kaseya Center,Miami,FL,false,https://www.espn.com/nba/game/_/gameId/401810547
+0022501003,2025,1610612763,FedExForum,Memphis,TN,false,https://www.espn.com/nba/game/_/gameId/401810858
+0022501111,2025,1610612763,FedExForum,Memphis,TN,false,https://www.espn.com/nba/game/_/gameId/401810966
+0022501202,2025,1610612761,Scotiabank Arena,Toronto,ON,false,https://www.espn.com/nba/game/_/gameId/401809834
+0022501203,2025,1610612760,Paycom Center,Oklahoma City,OK,false,https://www.espn.com/nba/game/_/gameId/401809835

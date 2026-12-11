@@ -19,14 +19,29 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 from bil.data.mirror_capture import sha256_path
-from bil.features.defensive_tracking_v2 import RATES, exposure_gate, matchup_rates
-from bil.models.rapm.multiseason import paired_delta
+from bil.features.defensive_tracking_v2 import (
+    RATES,
+    exposure_gate,
+    matchup_rates,
+    three_point_residual,
+)
+from bil.models.rapm.multiseason import assemble, paired_delta
+from bil.models.rapm.targets import (
+    MIN_ROLE_POSSESSIONS,
+    SEASON_ONLY_KERNEL,
+    fit_season,
+    labels,
+    origin_data,
+    team_codes,
+)
 from bil.models.spm import DEFENSE, completed_history, feature_matrix
 from bil.models.spm_build import checked_logs, load_labels, target_inputs
 from bil.models.tracking_shrinkage_run import _load
 from bil.models.tracking_shrinkage_score import _paired
 
 ANCHOR_SHA = "a67239dae866a1b4f969a6b9cf0e0b7a5553fb9094a26c7e6826c15148438ba8"
+PSEUDOS = (500, 1500, 2500)
+ALPHAS = (30, 100, 300)
 ARMS = {
     "difficulty": [n for n in RATES if n.startswith("difficulty") or n == "star_share"],
     "roles_help": [
@@ -46,6 +61,8 @@ ARMS = {
 }
 ARMS["no_raw_conversion"] = ARMS["shot_quality_luck_adjusted"] + ARMS["playmaking"]
 ARMS["full"] = list(dict.fromkeys(name for names in ARMS.values() for name in names))
+ARMS["three_residual"] = ["three_residual_pct"]
+ARMS["three_residual_plus_volume"] = [*ARMS["shot_volume"], *ARMS["three_residual"]]
 COUNTS = sorted({"partial_possessions", *(item for a, b, _ in RATES.values() for item in (a, b))})
 
 
@@ -101,37 +118,90 @@ def latest(frame, requests):
         rates[key] = (result[made] + 50 * mean) / (result[attempts] + 50).where(
             result[attempts] > 0
         )
+    rates["three_residual_pct"] = three_point_residual(result, pseudo=50)
     return rates, result["partial_possessions"].to_numpy(dtype=float)
+
+
+def fit_correction(features, residual, weight, exposure, pseudo, alpha):
+    gate = exposure_gate(exposure, pseudo)
+    supported = gate > 0
+    model = make_pipeline(
+        SimpleImputer(keep_empty_features=True, add_indicator=True),
+        StandardScaler(),
+        Ridge(alpha=alpha),
+    )
+    model.fit(
+        features.iloc[supported],
+        residual[supported] / gate[supported],
+        ridge__sample_weight=weight[supported] * gate[supported] ** 2,
+    )
+    return model
 
 
 def correction_model(train, y, weight, exposure, groups, names):
     y, weight, exposure = map(np.asarray, (y, weight, exposure))
     folds = list(GroupKFold(n_splits=4).split(train, groups=groups))
+    features = train[names]
 
     def fit_rows(indices, pseudo, alpha):
-        gate = exposure_gate(exposure[indices], pseudo)
-        model = make_pipeline(
-            SimpleImputer(keep_empty_features=True, add_indicator=True),
-            StandardScaler(),
-            Ridge(alpha=alpha),
+        return fit_correction(
+            features.iloc[indices], y[indices], weight[indices], exposure[indices], pseudo, alpha
         )
-        model.fit(
-            train.iloc[indices][names],
-            y[indices] / gate,
-            ridge__sample_weight=weight[indices] * gate**2,
-        )
-        return model
 
     def error(pseudo, alpha):
         total = 0.0
         for fit, score in folds:
             model = fit_rows(fit, pseudo, alpha)
-            delta = model.predict(train.iloc[score][names]) * exposure_gate(exposure[score], pseudo)
+            delta = model.predict(features.iloc[score]) * exposure_gate(exposure[score], pseudo)
             total += float(np.sum(weight[score] * (y[score] - delta) ** 2))
         return total
 
-    _, pseudo, alpha = min((error(p, a), p, a) for p in (500, 1500, 2500) for a in (30, 100, 300))
+    _, pseudo, alpha = min((error(p, a), p, a) for p in PSEUDOS for a in ALPHAS)
     return fit_rows(np.arange(len(train)), pseudo, alpha), pseudo, alpha
+
+
+def opening_correction(history, requests, names):
+    """Fit to opening-day errors, using expanding prior seasons to tune the head."""
+    if len(history) < 2:
+        return np.zeros(len(requests)), {"method": "box_only", "tuning_folds": 0}
+
+    def fit(panel, pseudo, alpha):
+        return fit_correction(
+            panel[names],
+            (panel["actual"] - panel["box"]).to_numpy(),
+            np.ones(len(panel)),
+            panel["exposure"].to_numpy(),
+            pseudo,
+            alpha,
+        )
+
+    def predict(model, panel, pseudo):
+        return model.predict(panel[names]) * exposure_gate(panel["exposure"].to_numpy(), pseudo)
+
+    splits = [(pd.concat(history[:i]), history[i]) for i in range(1, len(history))]
+    baseline = sum(((score["actual"] - score["box"]) ** 2).sum() for _, score in splits)
+
+    def error(pseudo, alpha):
+        return sum(
+            (
+                (score["actual"] - score["box"] - predict(fit(train, pseudo, alpha), score, pseudo))
+                ** 2
+            ).sum()
+            for train, score in splits
+        )
+
+    best, neg_pseudo, neg_alpha = min((error(p, a), -p, -a) for p in PSEUDOS for a in ALPHAS)
+    if best >= baseline:
+        return np.zeros(len(requests)), {"method": "box_only", "tuning_folds": len(splits)}
+
+    pseudo, alpha = -neg_pseudo, -neg_alpha
+    model = fit(pd.concat(history), pseudo, alpha)
+    return predict(model, requests, pseudo), {
+        "method": "chronological",
+        "tuning_folds": len(splits),
+        "pseudo": pseudo,
+        "alpha": alpha,
+    }
 
 
 def box_prediction(metadata, x):
@@ -172,6 +242,49 @@ def stability(data):
     return {"split_half": halves, "year_to_year": between, "position_coverage": position_coverage}
 
 
+def score_opening(player):
+    scores = {}
+    for key, selection in (
+        ("all", player.box.notna()),
+        ("under15", player.mpg < 15),
+        ("15to25", player.mpg.ge(15) & player.mpg.lt(25)),
+        ("25plus", player.mpg >= 25),
+    ):
+        rows = player[selection]
+        base = (rows.box - rows.actual) ** 2
+        scores[key] = {
+            "n": len(rows),
+            "base_rmse": float(np.sqrt(base.mean())),
+            **{
+                arm: _paired(
+                    (rows[arm] - rows.actual).to_numpy() ** 2,
+                    base.to_numpy(),
+                    rows.player_id.to_numpy(),
+                    rmse=True,
+                )
+                for arm in ARMS
+            },
+        }
+    return scores
+
+
+def completed_k0_targets(raw, year, target_cutoff, penalties):
+    """Build a season-only training target without final-origin penalty information."""
+    rows = assemble([raw])
+    if np.any(rows.season != year) or np.any(rows.day >= target_cutoff.toordinal()):
+        raise ValueError(f"K0 training rows are outside the completed season {year}")
+    teams = team_codes(np.asarray(raw.data["offense_team_id"]), rows.game)
+    source = origin_data(rows, teams, np.ones(len(rows), dtype=bool), [])
+    target = labels(source, fit_season(source, year, SEASON_ONLY_KERNEL, *penalties))
+    eligible = (
+        np.minimum(target["offense_possessions"], target["defense_possessions"])
+        >= MIN_ROLE_POSSESSIONS
+    )
+    return pd.DataFrame(
+        {"player_id": target["player_id"][eligible], "actual": target["defense"][eligible]}
+    )
+
+
 def run(data, matchup):
     archive = data / "processed/tracking_spm/issue-249-shrinkage-v2"
     manifest = archive / "index.json"
@@ -179,7 +292,7 @@ def run(data, matchup):
         raise ValueError("The #221 anchor index differs")
     index = json.loads(manifest.read_bytes())
     processed = data / "processed"
-    directory, registered, frozen, _, _ = target_inputs(processed)
+    directory, registered, frozen, calendar, _ = target_inputs(processed)
     train_labels = load_labels(directory / "targets.csv", evaluation=False)
     test_labels = load_labels(directory / "evaluation_labels.csv", evaluation=True)[
         registered["contiguous"]["outer_seasons_use"]
@@ -194,8 +307,17 @@ def run(data, matchup):
             raise ValueError(f"{path}: feature pin differs")
         tracking[year] = duckdb.read_parquet(str(path)).df()
         tracking[year]["game_date"] = pd.to_datetime(tracking[year]["game_date"])
-    court_rows, player_rows, tuning = [], [], {}
-    for yr in (2019, 2020, 2021, 2022):
+        threes = tracking[year]
+        if not (
+            threes["three_fga"].fillna(-1).eq(threes["expected_three_attempts"].fillna(-1)).all()
+            and threes["three_fgm"].isna().eq(threes["three_fga"].isna()).all()
+        ):
+            raise ValueError(f"{path}: observed and expected threes have different support")
+    court_rows, opening_rows, original_opening_rows = [], [], []
+    opening_history, tuning, opening_tuning, opening_target_origins = {}, {}, {}, {}
+    tunable_openings = []
+    seasons = (2019, 2020, 2021, 2022)
+    for yr in seasons:
         fold = index["folds"][str(yr)]
         folder = archive / f"contiguous-{yr}"
         for name, digest in fold["inputs_sha256"].items():
@@ -243,6 +365,9 @@ def run(data, matchup):
             models[name], pseudos[name] = model, pseudo
             tuning[f"{yr}/{name}"] = {"pseudo": pseudo, "alpha": alpha}
         both_years = pd.concat([tracking[yr - 1], tracking[yr]])
+        with TemporaryDirectory() as temp:
+            raw = _load(processed, yr, Path(temp), earlier=True)
+
         with np.load(folder / "opening.npz", allow_pickle=False) as open_ref:
             f, n = latest(
                 both_years,
@@ -266,12 +391,34 @@ def run(data, matchup):
                     "mpg": np.append(open_ref["minutes"], np.nan)[pos],
                 }
             )
+            original = score.copy()
+            panel = pd.concat([score, f.reindex(pos).reset_index(drop=True)], axis=1)
+            panel["exposure"] = np.append(n, np.nan)[pos]
+            prior_years = [year for year in opening_history if calendar[year][1] < cutoff]
+            prior_panels = [opening_history[year] for year in prior_years]
+            if len(prior_years) >= 2:
+                tunable_openings.append(yr)
             for name, names in ARMS.items():
                 delta = models[name].predict(f[names]) * exposure_gate(n, pseudos[name])
-                score[name] = base + np.append(delta, 0)[pos]
-            player_rows.append(score)
-        with TemporaryDirectory() as temp:
-            raw = _load(processed, yr, Path(temp), earlier=True)
+                original[name] = base + np.append(delta, 0)[pos]
+                opening_delta, method = opening_correction(prior_panels, panel, names)
+                score[name] = base + opening_delta
+                opening_tuning[f"{yr}/{name}"] = {"prior_seasons": prior_years, **method}
+            if yr != seasons[-1]:
+                target_cutoff = calendar[yr][1] + timedelta(days=1)
+                closing_origin = f"contiguous@{target_cutoff}"
+                target_ref = frozen[closing_origin]
+                if target_ref["closes_season"] != yr:
+                    raise ValueError(f"Unexpected K0 training target origin for {yr}")
+                penalties = (target_ref["offense_ridge"], target_ref["defense_ridge"])
+                target = completed_k0_targets(raw, yr, target_cutoff, penalties)
+                available = f.assign(
+                    player_id=open_ref["players"], box=open_ref["box"][:, 1], exposure=n
+                )
+                opening_history[yr] = available.merge(target, on="player_id", validate="one_to_one")
+                opening_target_origins[yr] = {"origin": closing_origin, "penalties": penalties}
+            opening_rows.append(score.assign(season=yr))
+            original_opening_rows.append(original.assign(season=yr))
         with np.load(folder / "court.npz", allow_pickle=False) as anchor:
             akeys = (anchor["game_id"].astype(str), anchor["possession_seq"])
             bkeys = (raw.data["game_id"].astype(str), raw.data["possession_seq"])
@@ -296,8 +443,8 @@ def run(data, matchup):
                 delta = requests.merge(unique, on=k, validate="many_to_one")["delta"].to_numpy()
                 score[name] = score["box"] - delta.reshape(-1, 5).sum(axis=1) / 100
             court_rows.append(score)
-    court, player = pd.concat(court_rows), pd.concat(player_rows)
-    scores = {"court": {}, "k0": {}}
+    court, player = pd.concat(court_rows), pd.concat(opening_rows)
+    scores = {"court": {}}
     for key, selection in (("regular", ~court.playoff), ("playoffs", court.playoff)):
         rows = court[selection]
         scores["court"][key] = {
@@ -313,28 +460,18 @@ def run(data, matchup):
                 for a in ARMS
             },
         }
-    for key, selection in (
-        ("all", player.box.notna()),
-        ("under15", player.mpg < 15),
-        ("15to25", player.mpg.ge(15) & player.mpg.lt(25)),
-        ("25plus", player.mpg >= 25),
-    ):
-        rows = player[selection]
-        base = (rows.box - rows.actual) ** 2
-        scores["k0"][key] = {
-            "n": len(rows),
-            "base_rmse": float(np.sqrt(base.mean())),
-            **{
-                a: _paired(
-                    (rows[a] - rows.actual).to_numpy() ** 2,
-                    base.to_numpy(),
-                    rows.player_id.to_numpy(),
-                    rmse=True,
-                )
-                for a in ARMS
-            },
-        }
-    return {**scores, "stability": stability(tracking), "training_only_tuning": tuning}
+    return {
+        **scores,
+        "k0": score_opening(player),
+        "k0_chronologically_tuned_seasons": score_opening(
+            player[player.season.isin(tunable_openings)]
+        ),
+        "k0_court_tuned": score_opening(pd.concat(original_opening_rows)),
+        "stability": stability(tracking),
+        "training_only_tuning": tuning,
+        "opening_tuning": opening_tuning,
+        "opening_target_origins": opening_target_origins,
+    }
 
 
 def main():
