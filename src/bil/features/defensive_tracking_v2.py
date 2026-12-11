@@ -80,7 +80,23 @@ def matchup_rates(counts: pd.DataFrame) -> pd.DataFrame:
         )
     positions = result[["guard_share", "forward_share", "center_share"]]
     result["versatility"] = 1 - positions.pow(2).sum(axis=1, min_count=3)
+    result["three_residual_pct"] = three_point_residual(counts)
     return result
+
+
+def three_point_residual(counts: pd.DataFrame, *, pseudo: float = 0) -> pd.Series:
+    """Observed minus shooter-expected conversion on the same defended attempts."""
+    attempts = counts["expected_three_attempts"]
+    made, expected = counts["three_fgm"], counts["expected_three_makes"]
+    valid = (
+        attempts.gt(0)
+        & attempts.eq(counts["three_fga"])
+        & made.ge(0)
+        & made.le(attempts)
+        & expected.ge(0)
+        & expected.le(attempts)
+    )
+    return (made - expected) / (attempts + pseudo).where(valid)
 
 
 def source_path(raw: Path, season: int) -> tuple[Path, str]:

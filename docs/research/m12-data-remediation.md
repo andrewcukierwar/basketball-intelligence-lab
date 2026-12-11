@@ -94,10 +94,40 @@ coverage to 92.46% and leaves the unresolved remainder explicit.
 | Shooting conversion | −0.000384 [−0.000439, −0.000329] | −0.000356 [−0.000577, −0.000142] | +0.03283 [+0.01007, +0.05608] |
 | No raw conversion | −0.000044 [−0.000073, −0.000015] | −0.000116 [−0.000241, +0.000011] | +0.02678 [+0.00416, +0.04904] |
 
-Playmaking clears the two positive-lift intervals and the +0.05 upper
-limit on low-minute degradation. The full arm also misses the low-minute
-limit (upper interval +0.07907). Difficulty, roles/help, and shot volume
+Playmaking clears the two court intervals and the +0.05 upper limit on
+low-minute degradation in the original court-tuned replay. Its overall
+opening-day RMSE still worsens by +0.01336 [+0.00377, +0.02218] across
+1,829 player-seasons. The full arm also misses the low-minute limit
+(upper interval +0.07907). Difficulty, roles/help, and shot volume
 worsen on regular-season court MSE.
+
+The opening-day follow-up leaves the court model in place and fits a
+separate correction to opening-day box residuals. The first two seasons
+use the box forecast because two earlier cohorts are required for
+training and validation. Each candidate in 2021–22 and 2022–23 tunes
+its gate and ridge penalty by expanding-season validation on completed
+prior K0 targets. Each training label is rebuilt from that season's
+possessions and the #28 penalty frozen at its close. This keeps the
+final-origin evaluation penalty out of training and selection. Scoring
+uses the frozen final-origin K0 target for comparability. Box-only is an
+explicit selection candidate. Playmaking
+selects 2,500 partial possessions and ridge 300 in both tuned folds.
+Across the 934 player-seasons eligible for this tuning, its overall K0
+RMSE change is −0.00095 [−0.00420, +0.00207] and its under-15 MPG
+change is +0.00145 [−0.00278, +0.00544] over 155 player-seasons.
+The new replay no longer shows significant overall K0 harm.
+
+The residual 3P feature is observed defended makes minus the shooter's
+expected makes, divided by the same defended attempts plus 50. It is
+stored as missing for unsupported attempts. All 245,064 defender-game
+rows with an observed 3P denominator reconcile it to the expected
+denominator. Tested alone, residual 3P changes court MSE by
+−0.000015 [−0.000043, +0.000011] in regular season and −0.000074
+[−0.000205, +0.000058] in playoffs. Adding 2P and 3P attempt volume
+also leaves both court intervals crossing zero. Both residual arms'
+overall opening-day intervals cross zero on the two tuned seasons.
+These feature outcomes were exposed and the tuning uses only one or
+two earlier validation folds. Promotion remains open.
 
 ## #487 Lagged tracking and Combine
 
