@@ -1025,12 +1025,27 @@ def run(
     primary_years: Sequence[int] = (2018, 2019, 2020, 2021, 2022),
     run_checks: bool = False,
     conditional: bool = False,
+    bronze: bool = False,
 ) -> dict[str, Any]:
     """Diagnose each build and write aggregate CSV and JSON files to a new directory.
 
     ``conditional`` passes the ADR-0044 opt-in to the hard checks, so a conditional-research
     season (2025–26, V3 events) can be checked. Other seasons are unaffected.
+
+    ``bronze`` additionally classifies each season under the #491 bronze
+    (``historical_pbp``) tier (see ``bil.data.historical_tier``) and writes a
+    ``bronze_classification.csv`` table plus a ``bronze`` summary block. It
+    requires ``run_checks`` (bronze never waives the hard per-game checks).
+    With ``bronze=False`` every gold output is byte-identical to before.
     """
+    if bronze and not run_checks:
+        raise ValueError("--bronze requires --run-checks: bronze never waives the hard checks")
+    bronze_classify = bronze_row = None
+    if bronze:
+        from bil.data.historical_tier import bronze_row as _bronze_row
+        from bil.data.historical_tier import classify_bronze
+
+        bronze_classify, bronze_row = classify_bronze, _bronze_row
     output.mkdir(parents=True, exist_ok=False)
     seasons: list[Season] = []
     tables: dict[str, list[dict[str, Any]]] = {
@@ -1048,6 +1063,9 @@ def run(
             "flags",
         )
     }
+    if bronze:
+        # Present (possibly empty) whenever bronze is on, matching the summary block.
+        tables["bronze_classification"] = []
     tests: list[dict[str, Any]] = []
     for build, snapshot in builds:
         season = load_season(build, snapshot)
@@ -1062,6 +1080,15 @@ def run(
                 1 for v in check_build(build, snapshot, conditional=conditional).values() if v != 0
             )
         m1 = m1_classification(season, failed)
+        if bronze:
+            assert bronze_classify is not None and bronze_row is not None
+            from bil.data.pilot_sources import sha256_file
+
+            tables.setdefault("bronze_classification", []).append(
+                bronze_row(
+                    bronze_classify(m1), pilot_manifest_sha256=sha256_file(build / "manifest.json")
+                )
+            )
         tables["m1_coverage"] += m1.coverage
         tables["m1_strata"] += m1.strata
         tables["m1_unresolved"] += m1.unresolved
@@ -1110,6 +1137,21 @@ def run(
         "flags": tables["flags"],
         "sensitivity": sens,
     }
+    if bronze:
+        from bil.data.historical_tier import (
+            BRONZE_COVERAGE_FLOOR,
+            BRONZE_START_YEARS,
+            BRONZE_UNRESOLVED_LIMIT,
+            TIER_BRONZE,
+        )
+
+        summary_json["bronze"] = {
+            "tier": TIER_BRONZE,
+            "coverage_floor": BRONZE_COVERAGE_FLOOR,
+            "unresolved_limit": BRONZE_UNRESOLVED_LIMIT,
+            "years": list(BRONZE_START_YEARS),
+            "classification": tables.get("bronze_classification", []),
+        }
     (output / "summary.json").write_text(
         json.dumps(summary_json, indent=2, sort_keys=True, default=float) + "\n", encoding="utf-8"
     )

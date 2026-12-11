@@ -119,7 +119,11 @@ def timed_events(
         if not 0 <= remaining <= duration:
             raise GameIssue("invalid_clock", "Clock is outside period bounds", event.event_num)
         if event.period != prev_period:
-            if event.event_type != 12 or remaining != duration:
+            # 1996-97 V2 often omits the period-start marker; a jump ball at the full
+            # period clock establishes the period equivalently (its current_players
+            # are the period starters). Previously this always raised, so no accepted
+            # game's rows can change under this rule.
+            if remaining != duration or event.event_type not in (12, 10):
                 raise GameIssue(
                     "missing_period_start", "Period start is not established", event.event_num
                 )
@@ -128,11 +132,20 @@ def timed_events(
                     "missing_period_end", "Earlier period did not end at zero", event.event_num
                 )
         elif previous is not None and (event.event_type == 12 or remaining > previous.remaining_ms):
-            raise GameIssue(
-                "unresolved_clock_reset",
-                "Clock or period-start order needs adjudication",
-                event.event_num,
+            # Duplicate period-start rows at the same full clock (1996-97 playoffs carry
+            # two type-12 rows for period 1): the second is inert - same starters, same
+            # clock - and downstream minute/plus-minus reconciliation still gates the game.
+            duplicate_start = (
+                event.event_type == 12
+                and previous.source.event_type == 12
+                and remaining == previous.remaining_ms == duration
             )
+            if not duplicate_start:
+                raise GameIssue(
+                    "unresolved_clock_reset",
+                    "Clock or period-start order needs adjudication",
+                    event.event_num,
+                )
         elapsed = period_start_ms(event.period + 1) - remaining
         after = team_lineups(event, teams, roster)
         active = after
