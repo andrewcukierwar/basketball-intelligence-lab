@@ -1324,14 +1324,18 @@ V2 remains the event source of record.
 - **Date:** 2026-12-11.
 - **Status:** Accepted (autonomous run of #349).
   - The plan ([m11-final-plan.md](research/m11-final-plan.md), `6eb2781`) and the freeze ([m11-final-freeze.json](research/m11-final-freeze.json), r1 `d11d4f2`, r2 `132aed6`) were committed and pushed before any new statistic was computed.
-  - The r2 re-freeze fixed a crash in the analysis's first step. No analysis output existed, and the shared outputs were byte-identical across r1 and r2.
+  - The r2 re-freeze fixed a crash in the analysis's first step. No r1 analysis output existed. A Silver-only completion smoke run of the fixed code ran before r2, and its output was deleted unread (study Errata 10). The shared outputs were byte-identical across r1 and r2.
 - **Evidence class:** Original (benchmark design and promotion rules). The results are Experimental ([m11-final-comparative-study.md](research/m11-final-comparative-study.md)).
 - **Decision.**
   - **Arms.** M11 v1's seven arms (ADR-0065) plus one reference arm per R2 frontier family: `xpm` (v2), `current_pulse` and `arc` (v2). `loki`, `season_pulse_ahead` and every ablation arm are excluded.
   - **Game replacement.** Each arm keeps the replacement value from its own frozen shared run. Every arm reproduces its own record exactly (360 checks, gap 0.0).
   - **Historical freezes.** `xpm-freeze-v2` and `arc-loki-freeze-v2` are historical at HEAD. They are bound by export hash, with their documented drift sets enforced. BPM binds the v2 exports under its mechanical rebind `bpm-freeze-v3` (ADR-0071).
   - **Orthogonality test.** A leak-free OLS meta-ensemble is fit only on the 2021–23 shared-head fit set and the development games. It tests each arm's increment over DARKO+EPM v2 and its unique contribution within the full ten-arm ensemble.
-  - **Promotion rule.** A mechanism is promoted to M12 only if two things hold: its carrying arm adds orthogonal signal. On possessions, that means both the MSE and `var_mse` Gold intervals lie below 0 and both Silver point estimates are below 0. On projected games, the Gold interval lies below 0 and the Silver point estimate is below 0, and its own frozen Gold ablation was a gain. If exactly one holds, the mechanism must be tested in M12. Otherwise it is not promoted.
+  - **Promotion rule.** A mechanism is promoted to M12 only if both conditions hold:
+    - (a) its carrying arm adds orthogonal signal. On possessions, that means both the MSE and `var_mse` Gold intervals lie below 0 and both Silver point estimates are below 0. On projected games, the Gold margin-MSE interval lies below 0 and the Silver point estimate is below 0.
+    - (b) its own frozen Gold ablation was a gain.
+
+    If exactly one holds, the mechanism must be tested in M12. Otherwise it is not promoted.
 - **Result** (Experimental, inspected cohorts).
   - **Promote:** xPM luck-adjusted targets and future-margin stack tuning.
   - **Test in M12:** stint-level Kalman filtering (`current_pulse` adds nothing beyond DARKO+EPM v2), the 2PA luck weight, Box Adj, and possession-scarcity action EV.

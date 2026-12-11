@@ -675,9 +675,10 @@ The plan, the freeze and the runner are hash-bound, so these are disclosed here 
 4. **Regime `signal_correlation`** (`analysis.cohorts.*.regimes.*.*.versus`) correlates full predictions, including the shared level and context offset. It is therefore inflated relative to plan §4's signal correlation. It is not quoted here. The cohort-level `signal_correlation` matrices and `rms_disagreement` use signals and are unaffected.
 5. **Playoff game ensembles and correlations were not computed.** Plan §5 lists playoffs for the tests. Possession tests were run for the playoffs; game-level ensembles and game error correlations cover the regular season only, with about 80–170 playoff games per cohort.
 6. **Plan §1 wording.** `pipm_classic` and `bpm_bpm2` use M11 v1's −2.0 game replacement (ADR-0065), not the 0 of their own #332 and #338 shared runs. Every arm reproduces its M11 v1 or frontier-validation record exactly.
-7. **Plan §4 wording.** M11's registered `rookie`, `low_minute` and `traded` segments also use same-season appearance histories before each possession. The new Original masks use only prior-season box logs and context columns.
+7. **Plan §4 wording.** M11's registered `rookie` segment (debut date) and `traded` segment (team changes before the possession) use same-season appearance histories. `low_minute` uses only prior-season minutes. The new Original masks use only prior-season box logs and context columns.
 8. **Base arms and `unique`.** `orthogonality()` marks a base arm `unique` on the Gold `all − all−X` test alone, because base arms are never tested for increments. Neither base arm is unique in Gold, so no verdict is affected.
 9. **Starter counts** (123, 129, 141 players with at least 28 minutes per appearance in 2024–25, 2023–24 and 2022–23) were computed from the pinned box logs with `prior_profiles`. They are not in the committed JSON.
+10. **Smoke run before r2.** Before the r2 re-freeze, the fixed `analysis` code ran once on Silver only (development, Silver regular season and Silver playoffs) to check it completed. Its output was deleted unread, and only completion was observed. The r1 row above, ADR-0072 and the freeze `amendments` text say no analysis output existed. That is true of r1, but not of this smoke run.
 
 ## Falsification and limitations
 
