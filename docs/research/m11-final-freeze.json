@@ -1,0 +1,302 @@
+{
+  "arms": [
+    "epm_v2",
+    "ei_daily",
+    "darko_dpm",
+    "lebron",
+    "openrapm",
+    "pipm_classic",
+    "bpm_bpm2",
+    "xpm",
+    "current_pulse",
+    "arc"
+  ],
+  "base_references": [
+    "darko_dpm",
+    "epm_v2"
+  ],
+  "baseline_sha256": "b4bd289ec675adf91a21441b3499216d08b295804fa9e7e237d097eb8629a23c",
+  "baselines": [
+    "team_daily",
+    "hca"
+  ],
+  "bootstrap": {
+    "resamples": 2000,
+    "seed": 2023
+  },
+  "clusters": {
+    "game": "game_id",
+    "week": "ISO calendar week of the game date"
+  },
+  "code_commit": "6eb27813dc64273c7a0f6b3d4b9c8c0af545bfc7",
+  "cohorts": {
+    "outer_gold_2023_25": [
+      [
+        2023,
+        2024
+      ],
+      "previously_inspected"
+    ],
+    "silver_2025_26": [
+      [
+        2025
+      ],
+      "development_exposed"
+    ]
+  },
+  "context_sha256": "de1fd9afedadb5ee05df04e8a9d194d3f70558f856913d48c675626625e8226a",
+  "decisions": {
+    "analysis": "plan sections 3-6: head-to-head, regimes, meta-ensemble, promotion",
+    "arms": "one reference arm per family (ADR-0065), plus xpm, current_pulse and arc",
+    "co_reported": "var_mse with mean_error and bias_sq; context_calibrated; team-game margin RMSE, log loss and calibration; stability; next-season RAPM",
+    "game_replacement": "each arm's value from its own frozen shared run",
+    "primary_possession_view": "context_matched (ADR-0058, ADR-0065)",
+    "references": "every arm is a paired reference (head-to-head)"
+  },
+  "evidence": "Experimental. Gold 2023-25 previously inspected; Silver 2025-26 development-exposed (ADR-0051). No untouched cohort is admitted.",
+  "excluded": {
+    "epm_v1_replay": "#438 parity arm; ei_daily stays as the EPM v1 continuity arm",
+    "lebron-2026": "not in the M11 rating cache (bpm-freeze-v3 comparators)",
+    "lebron_native": "same-day LEBRON v2 release parity export, scored inside m11_run only",
+    "loki": "does not advance (#349 maintainer note, 2026-12-10); arc is the M11c reference",
+    "pipm and bpm ablation arms": "ablations of their own validations, not reference arms",
+    "pipm_refit": "second #332 primary arm; pipm_classic is PIPM's documented reference arm",
+    "season_pulse_ahead": "second PULSE estimand; current_pulse is the daily reference arm",
+    "xpm, pulse and arc/loki ablation arms": "ablations of their own validations"
+  },
+  "game_replacement_total": {
+    "arc": 0.0,
+    "bpm_bpm2": -2.0,
+    "current_pulse": 0.0,
+    "darko_dpm": "M9.6 replay cold pair per date",
+    "ei_daily": "M9.6 replay cold pair per date",
+    "epm_v2": "#218 cold proxy per origin",
+    "lebron": -2.7,
+    "openrapm": 0.0,
+    "pipm_classic": -2.0,
+    "xpm": -2.0
+  },
+  "issue": 349,
+  "m96_archive": {
+    "path": "darko/m9_dpm_validation_v2.json",
+    "sha256": "b3cf2c9c3ff540d9ba0dbe3ea831dbeaf65aaed37132fdc13d856fa0c0829d65"
+  },
+  "mechanisms": {
+    "2pa_luck_adjustment": {
+      "ablation": "xpm w2-0 (25% vs 0%), possession -0.23 [-0.55, +0.08]",
+      "ablation_gain": false,
+      "arm": "xpm"
+    },
+    "box_adj_teammate_reallocation": {
+      "ablation": "OpenRAPM v3 Box Adj, possession +0.55 [-0.92, +2.04] (full minus ablated)",
+      "ablation_gain": false,
+      "arm": "openrapm"
+    },
+    "four_model_gbdt_prior_stack": {
+      "ablation": "PULSE current-ridge-lgbm, possession -0.21 [-0.39, -0.04] (ablation better)",
+      "ablation_gain": false,
+      "arm": "current_pulse"
+    },
+    "full_block_covariance": {
+      "ablation": "PULSE kalman-diag, possession -0.14 [-0.69, +0.38]",
+      "ablation_gain": false,
+      "arm": "current_pulse"
+    },
+    "future_margin_stack_tuning": {
+      "ablation": "xpm stack-poss, game +1.24 [+0.27, +2.26]",
+      "ablation_gain": true,
+      "arm": "xpm"
+    },
+    "luck_adjusted_targets": {
+      "ablation": "xpm raw, possession +1.99 [+0.92, +3.07]",
+      "ablation_gain": true,
+      "arm": "xpm"
+    },
+    "possession_scarcity_action_ev": {
+      "ablation": "arc minus arc_box_reg, calibrated possession +0.65 [-0.83, +2.06]",
+      "ablation_gain": false,
+      "arm": "arc"
+    },
+    "stint_level_kalman_filter": {
+      "ablation": "PULSE kalman-off, possession +11.33 [+8.87, +13.86]",
+      "ablation_gain": true,
+      "arm": "current_pulse"
+    }
+  },
+  "models": {
+    "arc": {
+      "artifact": "processed/arc_loki/validation-v3/canonical/arc.parquet",
+      "artifact_sha256": "259bfbea75bdd8a229d37c4eac4b2ea308a3d8386a01574ca04cd69fe01bcdec",
+      "config_hash": "33abced2cab176cd5a8c5357e59fb197fa336ff8303399de1c333a5c4bdd2df6",
+      "family": "ARC v2 (M11c, #362; outcome-informed after v1)",
+      "freeze": "arc-loki-freeze-v2.json",
+      "freeze_drift_at_head": [
+        "docs/research/arc-loki-methodology.md",
+        "src/bil/models/arc_loki/arc.py",
+        "src/bil/models/arc_loki/loki.py",
+        "src/bil/models/arc_loki/validation.py"
+      ],
+      "freeze_sha256": "33abced2cab176cd5a8c5357e59fb197fa336ff8303399de1c333a5c4bdd2df6",
+      "freeze_status": "historical at HEAD after #470 housekeeping; replay verified byte for byte at 25eed2c (#468). Bound here by export hash.",
+      "shared_benchmark_sha256": "deed7d5e00cc56ba7e74405f21a877b91603957405d446047fb98a1b84c8f3f0",
+      "validated_run_manifest_sha256": "e7eab4bcb928efb3f37a9a91ab5d7fd7c8b165e6a06dcd1324ed2ab512b70fc5"
+    },
+    "bpm_bpm2": {
+      "artifact": "processed/bpm-validation-v2/native/bpm_bpm2.parquet",
+      "artifact_sha256": "bbf5f00acb19c6b3594347c9c0293b7d1eaac7a87e9bb66bffe7a2c269cc667b",
+      "binding_freeze_sha256": "56437e9981572c3754045cf4a84e9384b77904b39e22de78b6effeb06342376e",
+      "cold_prior": [
+        -1.7,
+        -0.3
+      ],
+      "config_hash": "7a81b93b302bec15c975c7c4dbdd95369672c46c170c6f92d3bb88632f0f601f",
+      "export_git_commit": "eef948c9dc1c73de5de9c8461ac64f0f469e4b20",
+      "family": "BPM 2.0 (#338)",
+      "freeze": "bpm-freeze-v3.json (exports made under bpm-freeze-v2.json; ADR-0071)",
+      "freeze_sha256": "56437e9981572c3754045cf4a84e9384b77904b39e22de78b6effeb06342376e",
+      "freeze_status": "bpm-freeze-v3 passes check_freeze at HEAD; it is the mechanical rebind of bpm-freeze-v2, under which these exports were made (ADR-0071)",
+      "native_json_sha256": "a539a0c64bfcd6676f8c8b5134d74d6181e41998f693a408ec5cb3f949ab5372"
+    },
+    "current_pulse": {
+      "artifact": "processed/pulse-validation-v1/native-rebind/current_pulse.parquet",
+      "artifact_sha256": "21bf0ec77c2c391e9c81b7a433acc8c0211fcf6d77c6678e16775162070ebbb6",
+      "config_hash": "4177908b7581a0f4387bfd4a04ade409ff979b0077be3ea5e829be4215d3eb8b",
+      "export_git_commit": "2d0e04f84e2c1968392effd8399947ea8fd6b5a6",
+      "family": "PULSE current (M11b, #357)",
+      "freeze": "pulse-freeze-v1.json",
+      "freeze_sha256": "9498f663c8c8afe049d878b4e7bc7336ce1051532e3ec6eba83ea35d59632948",
+      "freeze_status": "passes pulse_validation.check_freeze at HEAD",
+      "native_json_sha256": "c1ca745d1ee2e3b32b19046a5aae049911422af30a33af332822ccd1a9192a22",
+      "shared_benchmark_sha256": "d80922df3cb128bee15d9db1f3958b0bf684ed66c40156ac7c6be09271ae2562"
+    },
+    "darko_dpm": {
+      "config_hash": "b3cf2c9c3ff540d9ba0dbe3ea831dbeaf65aaed37132fdc13d856fa0c0829d65",
+      "family": "DARKO (internal M9.6 v2 DPM)",
+      "freeze": "darko/m9_dpm_validation_v2.json (M9.6 archive)",
+      "source": "M11 rating cache, model_id darko_dpm"
+    },
+    "ei_daily": {
+      "config_hash": "b3cf2c9c3ff540d9ba0dbe3ea831dbeaf65aaed37132fdc13d856fa0c0829d65",
+      "family": "EPM v1 (BIL incumbent, M9.6 daily replay; continuity arm)",
+      "freeze": "darko/m9_dpm_validation_v2.json (M9.6 archive)",
+      "source": "M11 rating cache, model_id ei_daily"
+    },
+    "epm_v2": {
+      "artifact": "processed/epm_v2/outer-v1/combined/epm_v2.parquet",
+      "artifact_sha256": "c4b8dabac3086a34898b3696ee2ecaf364b8ca01759a0378a826578272ef7219",
+      "config_hash": "0745cf52e51fe10e1a032d817665566bbd438c74939c241c3ec08e25f457b633",
+      "exports_index_sha256": "e5e75c267f42de6d5dac2c39e2b40cb0be6a6c8433a99b95a87801b4deb3b5a2",
+      "family": "EPM v2 (#438)",
+      "freeze": "epm-freeze-v3.json",
+      "freeze_sha256": "2f26852963cf0a70749cab3ad57769ee9fffddd3a6ccfae2bddac80dc634cd20",
+      "heads_sha256": "0b92e9596e85e4bd7b19edade6865340f8806baabf9cb1bae5df5b446ec6f0f1",
+      "loader": "bil.models.epm.v2_validate.native_heads: native head and #218 cold proxy"
+    },
+    "lebron": {
+      "config_hash": "cae322cbcaefa37a67f3bfaa995d1b1cb85be4af5205d8a4ccc66570397c0cc3",
+      "family": "LEBRON v2 classic_A, lag-1 benchmark rater",
+      "freeze": "lebron-freeze-v2.json",
+      "freeze_sha256": "cae322cbcaefa37a67f3bfaa995d1b1cb85be4af5205d8a4ccc66570397c0cc3",
+      "source": "M11 rating cache, model_id lebron"
+    },
+    "openrapm": {
+      "config_hash": "dd02b9c9340b5e404e67e67574fbea9e40d519fab1dc4c5a57be714f45600ada",
+      "family": "OpenRAPM v3",
+      "freeze": "openrapm-freeze-v3.json",
+      "freeze_sha256": "dd02b9c9340b5e404e67e67574fbea9e40d519fab1dc4c5a57be714f45600ada",
+      "partitions_sha256": {
+        "asof/2021": "cffa50f20bef776b409ea52e4c22f5542e72f0752d62b8a6095f651521f8e936",
+        "asof/2022": "46465fec72ad1a26f8b284ad4aa2bbdc0c8d81e05dd6449c8b326fe0c90f221b",
+        "asof/2023": "7885abadc4efd23d5253db873ff2fe67a7845373b9cf994861debed3631d061e",
+        "asof/2024": "d634eb0bce650ff581b01fc40315d873a86c463d67bed27b53bff87eb14e4924",
+        "asof/2025": "852c2ee687ef93633c3ee995152622718bfe951ae1881af5635722176f8175b5"
+      },
+      "release_sha256": "5c1142610de1b8d0a35b0b2fb491d7db73728019c3f10beb83358448f93b7f8f",
+      "source": "processed/openrapm/v3/asof/<season>/ratings.parquet"
+    },
+    "pipm_classic": {
+      "artifact": "processed/pipm-validation-v1/native/pipm_classic.parquet",
+      "artifact_sha256": "c28e5ae0899843ae93b869ac524b9fb5a9581b4739131b9b91faf5f8565ab566",
+      "cold_prior": [
+        -1.7,
+        -0.3
+      ],
+      "config_hash": "0b15f438f5f205740eb9529201edef06055a4e5bd43622001e7fa2ab65c9825c",
+      "export_git_commit": "94f426eb9c77b0678861a73d9071adb7da33cf50",
+      "family": "PIPM classic (#332)",
+      "freeze": "pipm-freeze-v1.json",
+      "freeze_drift_at_head": [
+        "code_sha256:src/bil/evaluation/m11.py",
+        "code_sha256:src/bil/evaluation/m11_run.py",
+        "inputs_sha256:m11_protocol"
+      ],
+      "freeze_sha256": "0b15f438f5f205740eb9529201edef06055a4e5bd43622001e7fa2ab65c9825c",
+      "freeze_status": "historical for the M11 harness only (ADR-0058)",
+      "native_json_sha256": "eb02b29190c78422c329abd67b38e53422dfac54eaf21fe4b8072b2f2577871b"
+    },
+    "xpm": {
+      "artifact": "processed/xpm-validation-v2/native/xpm.parquet",
+      "artifact_sha256": "48bedb32fb548ed5a6c118eb90d31d69654a605fe47d55cb898e620ce2e77405",
+      "config_hash": "a0b5c23918c28f71b7e66692388751e98417c67181946e4a099fae069467b9c2",
+      "export_git_commit": "ccba48f52e99c1963aa104fea7f803e1bb57d137",
+      "family": "xPM v2 (M11a, #350; outcome-informed after v1)",
+      "freeze": "xpm-freeze-v2.json",
+      "freeze_drift_at_head": [
+        "b2b_matched",
+        "code_sha256",
+        "inputs_sha256"
+      ],
+      "freeze_sha256": "74b44dbe8fe00f94b07d7233d5a9449bf50bdd8128479b890434490290e3e476",
+      "freeze_status": "historical at HEAD (ADR-0063, ADR-0071); provenance verified at 4278667 (#465). Bound here by export hash.",
+      "game_cold": -2.0,
+      "native_json_sha256": "716e1889c75a7eea9908f7136262b170425e1438a2ebc80e91cdf709864fffa5",
+      "shared_benchmark_sha256": "aab30e8b62ee08a9d7c0fd822704747e147d8a7fe6425a0b2aff79d5cb72697f"
+    }
+  },
+  "parity_and_config_inputs_sha256": {
+    "arc-loki-validation-v3.json": "5d48a7011ce443919dd8d215c6c27f9ee1ed1595907f1eee892638e1dd958c88",
+    "epm-validation-v2.json": "aa512c5826726869ed9df2461bae5a3587d7692afa5247d2617260802f61b043",
+    "expected-impact-outer-addendum.md": "1076ab0bcfd022f39b68e99eaf9398ce7bec6d99985933821bf8f8bd68762d7c",
+    "lebron-validation-v2.json": "3905920b7cc8c5124e4a7442446be26b77549480f3ba3ee08b3c0642e4af22cc",
+    "m11-v1-benchmark.json": "b8d698e528218a3e682f1d92598bbb81c531b644568f4f90b1d37fe6eede13d5",
+    "openrapm-validation-v3-results.json": "5c1142610de1b8d0a35b0b2fb491d7db73728019c3f10beb83358448f93b7f8f",
+    "pulse-validation-v1.json": "c2978b7a7b201be38b801056fa6650615708fb0a2dcdbf2cc4833f67c1a6a910",
+    "xpm-validation-v2.json": "3e64705d87543015f9338973fdec65a6757ae7766f1f3e209b2150d70f97aebb"
+  },
+  "paths": {
+    "arc_exports": "processed/arc_loki/validation-v3/canonical",
+    "arc_shared": "processed/arc_loki/validation-v3/m11_results",
+    "baseline": "processed/openrapm/v3-run/baseline.npz",
+    "bpm_build": "processed/bpm-rating-v4",
+    "bpm_exports": "processed/bpm-validation-v2/native",
+    "cache": "processed/m11/issue-347-four-model-v1/rating-cache",
+    "epm_exports": "processed/epm_v2/outer-v1/combined",
+    "pipm_build": "processed/pipm-rating-v2",
+    "pipm_exports": "processed/pipm-validation-v1/native",
+    "pulse_exports": "processed/pulse-validation-v1/native-rebind",
+    "pulse_shared": "processed/pulse-validation-v1/shared-rebind",
+    "xpm_exports": "processed/xpm-validation-v2/native",
+    "xpm_shared": "processed/xpm-validation-v2/shared"
+  },
+  "plan_sha256": "670ecd557e009e117959c138f3e2f49704b6cdfd95d4676a2cc0d58a2ebc4f7e",
+  "playoffs": "each cohort's playoffs, ratings held at the last regular-season game date's pregame checkpoint",
+  "protocol_sha256": "11ec64cbfc5d3b30103c39b98e7ae0fe01c8cc9bc5c24601d8e76c8b4729c5b0",
+  "rating_cache": {
+    "receipt_sha256": "22110c19ddce0ef904a3eb5bcdfc15c5959287feef83e091f7da2a3083d5b296",
+    "replay_duckdb_sha256": "bdff5692e4a7131c72b9aa06d2ef7381e80ed6b26d5d3ded543882a4f5113420"
+  },
+  "regimes": {
+    "bench_heavy_max_players": 3,
+    "blowout_margin": 20.0,
+    "clutch_margin": 5.0,
+    "specialist_minutes": 1000.0,
+    "specialist_quantile": 0.9,
+    "starter_heavy_min_players": 8,
+    "starter_minutes": 28.0
+  },
+  "unadmitted": {
+    "future_untouched": "awaiting an authorized cohort pin (M12, #48)",
+    "silver_preliminary_2026_27": "no cohort pin and no 2026-27 daily exports"
+  },
+  "version": "m11-final-freeze"
+}
