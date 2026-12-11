@@ -309,3 +309,15 @@ def test_historical_pulse_binding_rejects_changed_exports(
     monkeypatch.setattr(m11_final, "RESEARCH", research)
     with pytest.raises(ValueError, match="differs from the M11 final"):
         m11_final.pulse_binding(receipt, receipt, historical=True)
+
+
+def test_verify_record_rejects_a_substituted_pulse_export() -> None:
+    frozen = json.loads((RESEARCH / "m11-final-freeze.json").read_text())
+    supp.verify_record(frozen, frozen)
+    # A new parquet with a rewritten receipt that still binds v1 passes pulse_binding; the
+    # whole-manifest comparison rejects it.
+    current = json.loads(json.dumps(frozen))
+    current["models"]["current_pulse"]["artifact_sha256"] = "0" * 64
+    current["models"]["current_pulse"]["native_json_sha256"] = "1" * 64
+    with pytest.raises(ValueError, match="current_pulse"):
+        supp.verify_record(frozen, current)

@@ -108,8 +108,10 @@ FREEZE_FILES = {
 }
 # The #349 binding of PULSE (ADR-0072): exports made, and the shared run frozen, under
 # pulse-freeze-v1. pulse-freeze-v2 (ADR-0074) is its mechanical rebind and the live freeze.
-# A historical replay (``record(data, historical=True)``) binds the archived exports to v1 and
-# reproduces the committed freeze_status; live use validates v2 with check_freeze.
+# A historical replay (``record(data, historical=True)``) binds the archived exports to v1 by
+# digest and does not run check_freeze: its freeze_status is the text recorded at the #349
+# freeze, copied so the record equals the committed manifest, not re-verified. Live use
+# validates v2 with check_freeze.
 PULSE_HISTORICAL = {
     "freeze": "pulse-freeze-v1.json",
     "freeze_sha256": "9498f663c8c8afe049d878b4e7bc7336ce1051532e3ec6eba83ea35d59632948",
