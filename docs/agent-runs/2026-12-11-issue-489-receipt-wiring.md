@@ -49,7 +49,7 @@ This run does not include the live ≥95% join rate or the 50–100-game prospec
 | Focused tests (ledger, 489 eval, lineup capture, market eval) | 24 passed |
 | Full `pytest -q` | See PR body |
 | Ledger build on the pinned capture and crosswalk | 303/303 games; played 6,728 (equal to the canonical rows), dnp_cd 1,172, inactive_injured 61, unknown 45; object `866cfe5e…` |
-| Independent review | See PR |
+| Independent review, cycle 1 (OpenCode Ember, fresh context, `d58cc73`) | REQUEST CHANGES. One blocker: manifests without `lineup_observed_utc_by_event` let an empty fetch leave a stale roster selected. Fixed by refusing such manifests and requiring every row's event to be in the map; regression test added. Non-blocking: market tamper tests were added. A strict games-covered assertion was rejected, because the crosswalk may legitimately exclude non-admitted games, and the summary reports both counts. Malformed nested summary shapes raise rather than return `[]` (fail-closed); left as is. |
 
 ## Blockers and remaining risks
 

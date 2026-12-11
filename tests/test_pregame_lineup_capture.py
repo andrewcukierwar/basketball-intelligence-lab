@@ -8,6 +8,8 @@ from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from bil.data.local_capture import (
     ESPN_SCOREBOARD_URL,
     FetchResponse,
@@ -150,6 +152,15 @@ def test_receipt_builder_uses_latest_lineup_at_origin_and_independent_closing(tm
     assert records[0]["lineup_status"] == "incomplete_starters"
     assert coverage["games_with_complete_lineups"] == 0
     assert records[0]["closing_home_spread"] == -6
+
+    # Receipts without per-event observation clocks would hide empty fetches; refuse them.
+    manifest = sorted((store / "captures" / "pregame-lineups").glob("*/manifest.json"))[-1]
+    legacy = json.loads(manifest.read_bytes())
+    del legacy["lineup_observed_utc_by_event"]
+    manifest.chmod(0o644)
+    manifest.write_text(json.dumps(legacy))
+    with pytest.raises(ValueError, match="per-event observation clocks"):
+        assemble_capture_records([game], store, market, athlete_map, provider="DraftKings")
 
 
 def test_parse_pregame_lineups_extracts_starters():

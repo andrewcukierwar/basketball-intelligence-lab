@@ -62,7 +62,11 @@ def _lineup_observations(store: Path) -> dict[str, list[dict[str, Any]]]:
         manifest = json.loads(raw)
         if manifest["job"] != "pregame-lineups":
             raise ValueError(f"Unexpected lineup receipt job: {path}")
-        observed = dict(manifest.get("lineup_observed_utc_by_event", {}))
+        # Older receipts lack per-event observation clocks, so an empty successful fetch
+        # would be invisible and a stale roster could survive; refuse them outright.
+        if not isinstance(manifest.get("lineup_observed_utc_by_event"), dict):
+            raise ValueError(f"Lineup receipt lacks per-event observation clocks: {path}")
+        observed = dict(manifest["lineup_observed_utc_by_event"])
         by_event: dict[str, list[dict[str, Any]]] = defaultdict(list)
         ref = manifest["lineup_rows_object"]
         if ref is not None:
@@ -80,7 +84,7 @@ def _lineup_observations(store: Path) -> dict[str, list[dict[str, Any]]]:
                 raise ValueError(f"Lineup row count mismatch: {path}")
             for row in rows:
                 event = row["espn_event_id"]
-                if observed.setdefault(event, row["captured_at"]) != row["captured_at"]:
+                if observed.get(event) != row["captured_at"]:
                     raise ValueError(f"Mixed clocks for one lineup observation: {path}")
                 by_event[event].append(row)
         elif manifest["lineup_rows"]:
