@@ -278,10 +278,20 @@ def test_v2_freeze_record_matches_the_code_at_its_freeze_commit() -> None:
     assert frozen["code_sha256"] != v.code_hashes()
 
 
-def test_live_v3_freeze_record_matches_head_code_and_repo_inputs() -> None:
+def test_live_v3_freeze_record_matches_head_code_and_repo_inputs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Live-HEAD regression (#505): the binding freeze must match the checked-out tree,
-    with no git-history or private-build dependency (unlike the historical pins above)."""
-    frozen = json.loads(v.FREEZE.read_text())
+    with no git-history or private-build dependency (unlike the historical pins above).
+
+    Paths derive from the test file, not the installed package: in CI the wheel installs
+    ``bil`` into site-packages, where ``v.ROOT``/``v.RESEARCH`` point outside the checkout
+    (the EPM live test uses the same convention).
+    """
+    root = Path(__file__).resolve().parents[1]
+    research = root / "docs" / "research"
+    monkeypatch.setattr(v, "ROOT", root)
+    frozen = json.loads((research / v.FREEZE.name).read_text())
     assert frozen["version"] == v.VERSION == "bpm-freeze-v3"
     assert frozen["code_sha256"] == v.code_hashes()
     assert frozen["code_closure_roots"] == list(v.ROOTS)
@@ -295,10 +305,10 @@ def test_live_v3_freeze_record_matches_head_code_and_repo_inputs() -> None:
         "expected_impact_outer_addendum": "expected-impact-outer-addendum.md",
     }
     for key, name in repo_inputs.items():
-        assert frozen["inputs_sha256"][key] == v.sha256_file(v.RESEARCH / name), key
+        assert frozen["inputs_sha256"][key] == v.sha256_file(research / name), key
     # The rebind is mechanical: only the two expected code hashes and the provenance
     # fields differ from v2; model, configuration and results fields are identical.
-    v2 = json.loads((v.RESEARCH / "bpm-freeze-v2.json").read_text())
+    v2 = json.loads((research / "bpm-freeze-v2.json").read_text())
     assert set(frozen) - set(v2) == {"mechanical_rebind"}
     changed = {k for k in v2 if frozen[k] != v2[k]}
     assert changed == {"version", "supersedes", "spec_amendment", "code_sha256"}
