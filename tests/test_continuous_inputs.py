@@ -33,7 +33,9 @@ def _write_parquet(path: Path, query: str) -> None:
         connection.sql(query).write_parquet(str(path))
 
 
-def _derived_fixture(tmp_path: Path, *, playoff: bool = False) -> tuple[Path, dict[str, Any]]:
+def _derived_fixture(
+    tmp_path: Path, *, playoff: bool = False, playoff_game_recon: bool = False
+) -> tuple[Path, dict[str, Any]]:
     """Tiny derived row set under tmp data root; returns (rows_dir, manifest)."""
     rows = tmp_path / "data" / "processed" / "2003-04" / "issue-490-rows-v1"
     rows.mkdir(parents=True)
@@ -50,8 +52,10 @@ def _derived_fixture(tmp_path: Path, *, playoff: bool = False) -> tuple[Path, di
             3,
         ),
         "game_reconciliation.parquet": (
-            "select * from (values ('regular', '0020300001', true)) t(season_type, game_id, accepted)",
-            1,
+            "select * from (values ('regular', '0020300001', true)"
+            + (", ('playoffs', '0040300001', true)" if playoff_game_recon else "")
+            + ") t(season_type, game_id, accepted)",
+            2 if playoff_game_recon else 1,
         ),
         "score_reconciliation.parquet": (
             "select * from (values ('regular', '0020300001')) t(season_type, game_id)",
@@ -109,12 +113,14 @@ def _record(row_manifest_sha: str) -> dict[str, Any]:
             }
         },
         "playoff_exclusion": {"expected_games": 82, "accepted_games": 0},
-        "hard_checks": 1,
-        "hard_check_results": {"some_check": 0},
+        "hard_checks": 26,
+        "hard_check_results": {f"check_{i}": 0 for i in range(26)},
         "regular_diagnostics": {
             "unresolved_possessions": 0,
             "possessions": 1000,
             "unresolved_share": 0.0001,
+            "derived_unresolved_possessions": 0,
+            "derived_possessions": 1000,
         },
     }
 
@@ -171,9 +177,15 @@ def _registration(tmp_path: Path, record: dict[str, Any], monkeypatch: pytest.Mo
 
 
 def _setup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, playoff: bool = False
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    playoff: bool = False,
+    playoff_game_recon: bool = False,
 ) -> tuple[Path, Path]:
-    rows, _manifest = _derived_fixture(tmp_path, playoff=playoff)
+    rows, _manifest = _derived_fixture(
+        tmp_path, playoff=playoff, playoff_game_recon=playoff_game_recon
+    )
     record = _record(continuous_inputs.sha256_file(rows / "manifest.json"))
     return tmp_path / "data", _registration(tmp_path, record, monkeypatch)
 
@@ -290,6 +302,39 @@ def test_check_record_thresholds() -> None:
     bad["hard_check_results"] = {"some_check": 1}
     with pytest.raises(ValueError, match="hard checks"):
         _check_record(bad)
+    # #499: empty/partial hard-check sets must not pass vacuously.
+    bad = _record("x")
+    bad["hard_check_results"] = {}
+    bad["hard_checks"] = 0
+    with pytest.raises(ValueError, match="hard checks"):
+        _check_record(bad)
+    bad = _record("x")
+    bad["hard_check_results"] = {f"check_{i}": 0 for i in range(25)}
+    bad["hard_checks"] = 25
+    with pytest.raises(ValueError, match="hard checks"):
+        _check_record(bad)
+    # #499: derived unresolved counts must equal pilot counts.
+    bad = _record("x")
+    bad["regular_diagnostics"]["derived_unresolved_possessions"] = 1
+    with pytest.raises(ValueError, match="derived unresolved counts"):
+        _check_record(bad)
+    bad = _record("x")
+    del bad["regular_diagnostics"]["derived_possessions"]
+    with pytest.raises(ValueError, match="derived unresolved counts|lack pilot/derived"):
+        _check_record(bad)
+    # #499: history_only must be an explicit bool matching HISTORY_ONLY.
+    bad = _record("x")
+    bad["history_only"] = True
+    with pytest.raises(ValueError, match="history_only"):
+        _check_record(bad)
+    bad = _record("x")
+    bad["year"] = 2002
+    with pytest.raises(ValueError, match="history_only"):
+        _check_record(bad)
+    bad = _record("x")
+    del bad["history_only"]
+    with pytest.raises(ValueError, match="history_only"):
+        _check_record(bad)
 
 
 def test_derived_build_id_recipe() -> None:
@@ -367,7 +412,7 @@ def test_season_record_recomputes_on_derived_set(
     )
     _write_parquet(
         rows / "possession_disposition.parquet",
-        "select * from (values ('regular', 'accepted'), ('regular', 'unresolved'))"
+        "select * from (values ('regular', 'accepted'), ('regular', 'accepted'))"
         " t(season_type, pilot_status)",
     )
     _write_parquet(
@@ -415,7 +460,11 @@ def test_season_record_recomputes_on_derived_set(
     }
     manifest["build_id"] = _derived_build_id(manifest)
     continuous_inputs.write_json(rows / "manifest.json", manifest)
-    monkeypatch.setattr(continuous_inputs, "check_build", lambda *_a: {"check_a": 0, "check_b": 0})
+    monkeypatch.setattr(
+        continuous_inputs,
+        "check_build",
+        lambda *_a: {f"check_{i}": 0 for i in range(26)},
+    )
     monkeypatch.setattr(continuous_inputs, "_excluded_control_keys", lambda *_a: [])
     fake_loaded = SimpleNamespace(
         audit={"audit": 0},
@@ -435,15 +484,16 @@ def test_season_record_recomputes_on_derived_set(
         "regular": {"accepted_games": 1, "expected_games": 1, "rows": 2, "usable_rows": 2}
     }
     assert record["playoff_exclusion"] == manifest["excluded_playoffs"]
-    assert record["hard_checks"] == 2
-    assert record["hard_check_results"] == {"check_a": 0, "check_b": 0}
+    assert record["hard_checks"] == 26
+    assert len(record["hard_check_results"]) == 26
+    assert set(record["hard_check_results"].values()) == {0}
     assert record["timing_audit"] == {"audit": 0}
     assert record["control_conflicts_modeled"] == 0
     assert record["excluded_control_keys_sha256"] == sha256(b"").hexdigest()
     assert record["usable_rows"] == record["regular_usable_rows"] == 2
     assert record["close_cutoff_exclusive"] == "2003-10-29"
     assert record["regular_diagnostics"]["unresolved_share"] == 0.0
-    assert record["regular_diagnostics"]["derived_unresolved_possessions"] == 1
+    assert record["regular_diagnostics"]["derived_unresolved_possessions"] == 0
     assert record["row_build_id"] == manifest["build_id"]
 
 
@@ -505,3 +555,55 @@ def test_registration_is_pinned_and_consistent() -> None:
         assert all(value == 0 for value in record["hard_check_results"].values())
         assert record["hard_checks"] == len(record["hard_check_results"])
         assert "playoff_exclusion" in record
+
+
+def test_loader_refuses_playoff_rows_in_game_reconciliation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #499: a playoff row in game_reconciliation (clean model_row) refuses pre-load.
+    data_root, registration = _setup(tmp_path, monkeypatch, playoff_game_recon=True)
+    called = False
+
+    def fake_load(_data: Path, _temp: Path, _record: dict[str, Any]) -> SeasonLoad:
+        nonlocal called
+        called = True
+        return _synthetic_load(["regular", "regular"])
+
+    monkeypatch.setattr(continuous_inputs, "_load_registered_season", fake_load)
+    with pytest.raises(ValueError, match="regular-season rows only"):
+        load_inputs(
+            data_root,
+            "regular_18_continuous",
+            tmp_path,
+            closes_season=2003,
+            registration=registration,
+        )
+    assert not called
+
+
+def test_loader_refuses_tampered_derived_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #499 AC4: a derived artifact modified after registration (manifest NOT updated)
+    # must refuse at load on the digest check, before the season loader runs.
+    data_root, registration = _setup(tmp_path, monkeypatch)
+    rows = data_root / "processed" / "2003-04" / "issue-490-rows-v1"
+    target = rows / "model_row.parquet"
+    target.write_bytes(target.read_bytes() + b"tamper")
+    called = False
+
+    def fake_load(_data: Path, _temp: Path, _record: dict[str, Any]) -> SeasonLoad:
+        nonlocal called
+        called = True
+        return _synthetic_load(["regular", "regular"])
+
+    monkeypatch.setattr(continuous_inputs, "_load_registered_season", fake_load)
+    with pytest.raises(ValueError, match="differs from its derived manifest digest"):
+        load_inputs(
+            data_root,
+            "regular_18_continuous",
+            tmp_path,
+            closes_season=2003,
+            registration=registration,
+        )
+    assert not called

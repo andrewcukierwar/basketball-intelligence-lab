@@ -36,7 +36,7 @@ from typing import cast
 import duckdb
 
 from bil.data.pilot_sources import sha256_file, utc_now, write_json
-from bil.data.rapm_rows import OUTPUT_TABLES
+from bil.data.rapm_rows import CONTROL_CHECK, OUTPUT_TABLES, PILOT_TABLES
 
 COHORT = "regular_season_continuous"
 EXCLUDED_REASON = (
@@ -178,26 +178,33 @@ def derive_regular_rows(
     source_manifest_sha256 = sha256_file(source_manifest_path)
     source_manifest = _manifest(source_manifest_path)
     source_artifacts = _source_artifacts(source_manifest)
+    # Accumulated verification results feed derivation_checks after the writes (#499):
+    # the recorded booleans are computed from these comparisons, never literals.
+    source_verified = True
     for name in OUTPUT_TABLES:
         filename = f"{name}.parquet"
         recorded = source_artifacts[filename]
         path = source_rows_dir / filename
         if not path.is_file():
             raise FileNotFoundError(path)
-        if sha256_file(path) != recorded["sha256"]:
+        digest_matches = sha256_file(path) == recorded["sha256"]
+        size_matches = path.stat().st_size == _as_int(recorded.get("size_bytes"))
+        source_verified = source_verified and digest_matches and size_matches
+        if not digest_matches:
             raise ValueError(f"Source artifact {filename} differs from its manifest digest")
-        if path.stat().st_size != _as_int(recorded.get("size_bytes")):
+        if not size_matches:
             raise ValueError(f"Source artifact {filename} differs from its manifest size")
 
     pilot_manifest_path = pilot_dir / "manifest.json"
     pilot_manifest_sha256 = sha256_file(pilot_manifest_path)
     pilot_manifest = _manifest(pilot_manifest_path)
     source_pilot_sha = source_manifest.get("pilot_manifest_sha256")
-    if isinstance(source_pilot_sha, str):
-        if source_pilot_sha != pilot_manifest_sha256:
-            raise ValueError("The pilot manifest differs from the source row-set pin")
-    elif source_pilot_sha is not None:
-        raise ValueError("The source row-set pilot pin is malformed")
+    if not isinstance(source_pilot_sha, str) or not source_pilot_sha:
+        # Fail closed (#499): a missing/null pin must not launder an unpinned source into
+        # a pinned-looking derived manifest (which records the actual pilot SHA below).
+        raise ValueError("The source row-set pilot pin is missing or malformed")
+    if source_pilot_sha != pilot_manifest_sha256:
+        raise ValueError("The pilot manifest differs from the source row-set pin")
     if snapshot_dir is not None:
         snapshot_path = snapshot_dir / "snapshot.json"
         if not snapshot_path.is_file():
@@ -213,17 +220,53 @@ def derive_regular_rows(
     evidence_tier_raw = source_manifest.get("evidence_tier")
     if not isinstance(evidence_tier_raw, str) or not evidence_tier_raw:
         raise ValueError("The source manifest does not name its evidence_tier")
+    if evidence_tier_raw != "retrospective_capture_bound":
+        # Fail closed here (#499) instead of copying a wrong tier downstream to surface
+        # as a KeyError/mismatch in multiseason.verify_row_set.
+        raise ValueError(f"The source manifest evidence_tier is unexpected: {evidence_tier_raw!r}")
     evidence_tier = evidence_tier_raw
     pilot_tables_raw = source_manifest.get("pilot_input_tables")
     if not isinstance(pilot_tables_raw, dict):
         raise ValueError("The source manifest does not list its pilot_input_tables")
+    required_pilot_tables = [f"{name}.parquet" for name in PILOT_TABLES]
+    missing_pilot_tables = [name for name in required_pilot_tables if name not in pilot_tables_raw]
+    malformed_pilot_tables = [
+        name
+        for name in required_pilot_tables
+        if name in pilot_tables_raw
+        and not (
+            isinstance(pilot_tables_raw[name], str)
+            and re.fullmatch(r"[0-9a-f]{64}", str(pilot_tables_raw[name]))
+        )
+    ]
+    if missing_pilot_tables or malformed_pilot_tables:
+        raise ValueError(
+            "The source manifest pilot_input_tables are incomplete or malformed: "
+            f"missing={missing_pilot_tables} malformed={malformed_pilot_tables}"
+        )
     pilot_input_tables = copy.deepcopy(cast(dict[str, object], pilot_tables_raw))
     identity_raw = source_manifest.get("identity_violations")
-    source_identity: dict[str, object] = (
-        copy.deepcopy(cast(dict[str, object], identity_raw))
-        if isinstance(identity_raw, dict)
-        else {}
-    )
+    if not isinstance(identity_raw, dict) or not identity_raw:
+        raise ValueError("The source manifest does not list its identity_violations")
+    # Asserted, not merely copied (#499): every recorded violation count must be a real
+    # zero int, with the single documented exemption for the control-ownership check
+    # when the source build recorded it unenforced (rapm_rows CONTROL_CHECK semantics).
+    control_raw = source_manifest.get("control_ownership")
+    control_unenforced = isinstance(control_raw, dict) and control_raw.get("enforced") is False
+    identity_offenders: dict[str, object] = {}
+    for violation_name, violation_value in identity_raw.items():
+        count = _as_int(violation_value)
+        if count is None:
+            identity_offenders[str(violation_name)] = violation_value
+        elif count != 0 and not (
+            control_unenforced and violation_name == CONTROL_CHECK and count > 0
+        ):
+            identity_offenders[str(violation_name)] = count
+    if identity_offenders:
+        raise ValueError(
+            f"Source identity violations are nonzero or malformed: {identity_offenders}"
+        )
+    source_identity = copy.deepcopy(cast(dict[str, object], identity_raw))
     if source_manifest.get("variant") not in (None, "canonical"):
         raise ValueError("Only a canonical source row set can be derived to regular rows")
 
@@ -267,6 +310,7 @@ def derive_regular_rows(
                     raise ValueError(f"Source table {name} lacks columns {missing}")
                 recorded_count = _as_int(source_artifacts[f"{name}.parquet"].get("row_count"))
                 actual_count = _scalar_int(connection, f"SELECT count(*) FROM src_{name}")
+                source_verified = source_verified and actual_count == recorded_count
                 if actual_count != recorded_count:
                     raise ValueError(
                         f"Source table {name} row count {actual_count} "
@@ -425,8 +469,8 @@ def derive_regular_rows(
                     and (_cell_int(playoffs_cell, "games_expected") in (None, playoff_expected))
                     and (_cell_int(playoffs_cell, "games_accepted") in (None, playoff_accepted))
                 ),
-                "source_artifacts_verified": True,
-                "output_row_counts_match_artifacts": True,
+                # source_artifacts_verified / output_row_counts_match_artifacts are
+                # computed for real after the write loop below (#499) - never literals.
             }
             failed = {
                 key: value
@@ -475,6 +519,24 @@ def derive_regular_rows(
                         "row_count": written_count,
                     }
                 )
+            # Computed post-write checks (#499): source inputs verified by digest/size/count
+            # above; written artifacts re-verified against the filesystem now they exist.
+            derivation_checks["source_artifacts_verified"] = bool(source_verified)
+            derivation_checks["output_row_counts_match_artifacts"] = bool(
+                all(
+                    int(str(a["row_count"])) == out_counts[Path(str(a["filename"])).stem]
+                    and sha256_file(output_dir / str(a["filename"])) == a["sha256"]
+                    and (output_dir / str(a["filename"])).stat().st_size == a["size_bytes"]
+                    for a in artifacts
+                )
+            )
+            failed_post = {
+                key: value
+                for key, value in derivation_checks.items()
+                if value is not True and not (key == "playoff_rows" and value == 0)
+            }
+            if failed_post:
+                raise ValueError(f"Regular-season derivation checks failed: {failed_post}")
         shutil.rmtree(staging, ignore_errors=True)
 
         identity: dict[str, object] = {
