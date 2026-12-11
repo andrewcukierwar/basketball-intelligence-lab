@@ -1,10 +1,11 @@
 from datetime import date
+from pathlib import Path
 
 import duckdb
 import numpy as np
 import pytest
 
-from bil.data.game_context import _seed, coach_at, distance_miles, ledger
+from bil.data.game_context import _seed, coach_at, distance_miles, fill_missing_venues, ledger
 from bil.data.m12_backfill import wanted
 from bil.features.defensive_tracking import Tier
 from bil.features.defensive_tracking_v2 import COUNTS, build, exposure_gate, matchup_rates
@@ -213,6 +214,40 @@ def test_venue_alias_uses_canonical_coordinates():
     assert home.latitude.tolist() == [33.45, 48.84]
     assert home.neutral_site.tolist() == [False, True]
     assert home.iloc[1].travel_miles == pytest.approx(distance_miles(*coords.values()))
+
+
+def test_pinned_venue_overrides_resolve_only_the_intended_gaps():
+    overrides = Path("docs/research/game-context-venue-overrides.csv")
+    games = [
+        dict(game_id=game_id, season=season, home_team_id=team, venue=venue, espn_neutral=False)
+        for game_id, season, team, venue in [
+            ("0020300015", 2003, 1610612760, None),
+            ("0020300025", 2003, 1610612746, None),
+            ("0021000914", 2010, 1610612751, None),
+            ("0021000925", 2010, 1610612751, None),
+            ("0020100200", 2001, 1610612759, None),
+            ("0020100201", 2001, 1610612759, "Named alternate venue"),
+            ("0020200202", 2002, 1610612759, None),
+            ("0020100203", 2001, 1610612759, None),
+        ]
+    ]
+    games[-1]["espn_neutral"] = True
+    fill_missing_venues(games, overrides)
+    assert [g["venue"] for g in games] == [
+        "Saitama Super Arena",
+        "Saitama Super Arena",
+        "The O2 Arena",
+        "The O2 Arena",
+        "Alamodome",
+        "Named alternate venue",
+        None,
+        None,
+    ]
+    assert [g["espn_neutral"] for g in games] == [True] * 4 + [False] * 3 + [True]
+    assert all(g["venue_source"].startswith("https://") for g in games[:5])
+    games[0]["home_team_id"] = 1610612746
+    with pytest.raises(ValueError, match="conflicts with the schedule"):
+        fill_missing_venues(games, overrides)
 
 
 def test_roster_height_accepts_dated_combine_entrant_without_prior_roster(tmp_path):
