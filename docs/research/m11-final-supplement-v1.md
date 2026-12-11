@@ -23,6 +23,8 @@ It records its own code commit and the hash of every input in `binding`.
 
 The #522 replay against the genuine #349 outputs reproduced this supplement's scientific content; see the #522 handoff.
 
+**PULSE rebind (#525).** After `pulse-freeze-v2` (ADR-0074), the live `m11_final.record` validates PULSE against v2. The archived #349 PULSE exports remain bound to v1. The replay therefore calls `m11_final.record(data, historical=True)`. That checks the pinned `pulse-freeze-v1.json` (`9498f663…`), the archived `native.json` receipt and the `current_pulse.parquet` artifact against the committed #349 binding. Live callers keep the v2 `check_freeze` path.
+
 | Check | Result |
 | --- | --- |
 | Matched possession MSE, every arm, regular season and playoffs | 40 checks against the frozen benchmark |
