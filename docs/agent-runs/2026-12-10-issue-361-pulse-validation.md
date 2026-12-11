@@ -1,7 +1,7 @@
 # Agent run: PULSE freeze and M11 validation (#361)
 
 - **Date:** 2026-12-10
-- **Status:** Awaiting review
+- **Status:** Completed
 - **Related issues:** #361 (M11b validation), #357 (tracker), #360, #476 (inputs), #501 (deferred #360 follow-ups)
 - **Branch / commit / PR:** `claude/issue-361-pulse-validation`, PR #504.
   - Harness: e7357e4. Freeze: 8d09467.
@@ -33,7 +33,7 @@ Freeze, then score, Season PULSE v4 and Current PULSE v1 with every §7 ablation
   - The Kalman filter is a gain: `kalman-off` +11.3 possession MSE and +14.7 projected margin MSE.
   - The prior is a gain (`prior-zero` worse).
   - **The four-model stack is not a demonstrated gain** for either estimand. `current-ridge-lgbm` is better than `current_pulse`.
-  - **C1's DARKO claim does not reproduce:** margin MSE −0.15 [−1.32, +0.97].
+  - **C1's DARKO claim does not reproduce:** margin MSE −0.15 [−1.31, +0.97].
   - On the context-matched shared possession view, `current_pulse` beats `darko_dpm` (−9.65). DARKO's native edge is its context head.
   - `current_pulse` is not better than `team_daily` on games (inconclusive in both cohorts).
   - `season_pulse_ahead` is worse than BPM and PIPM on games.
@@ -51,7 +51,7 @@ Freeze, then score, Season PULSE v4 and Current PULSE v1 with every §7 ablation
 | `ruff check`, `ruff format --check`, `mypy src` (strict) | Pass |
 | `check_freeze` against the committed record | Pass (score and shared both ran it) |
 | Native rerun reproducibility | Results and exports identical; movement Spearman Δ ≤ 6e-9 |
-| Independent review | Opus (fresh context): 2 blockers (game seed/metric; missing secondary views), both fixed; re-review pending |
+| Independent review | Opus (fresh context): 2 blockers (game seed/metric; missing secondary views), both fixed; re-review: no blockers; 3 doc nits fixed |
 | Final rerun under the final freeze | Native results, exports, M11 cohorts and game MSE all identical to the earlier runs |
 
 ## Blockers and remaining risks

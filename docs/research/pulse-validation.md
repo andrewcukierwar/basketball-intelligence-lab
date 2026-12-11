@@ -13,7 +13,7 @@ The game-view MSE pairs are computed from the M11 shared scorer's own per-game p
 - **The Kalman filter is a large, reproducible gain.** Removing it (`kalman-off`) costs +11.3 possession MSE and +14.7 projected margin MSE (+0.52 margin RMSE) in Gold, and is worse in Silver too.
 - **The Season PULSE prior is a gain over a zero prior.** `prior-zero` is worse in both views and both cohorts.
 - **The four-model stack is not a demonstrated gain for either estimand.** The ridge-only and ridge+LightGBM ablations are not worse. In Gold, ridge+LightGBM is actually *better* than the stack for Current PULSE. Only the LightGBM-only ablation is worse.
-- **C1's DARKO claim does not reproduce.** On projected-minutes margin MSE, `current_pulse` minus `darko_dpm` is −0.15 [−1.32, +0.97] in Gold: inconclusive. This is a statement about BIL's replication, not about PULSE itself.
+- **C1's DARKO claim does not reproduce.** On projected-minutes margin MSE, `current_pulse` minus `darko_dpm` is −0.15 [−1.31, +0.97] in Gold: inconclusive. This is a statement about BIL's replication, not about PULSE itself.
 - `current_pulse` beats `hca` and `season_pulse_ahead` everywhere. It is not better than `team_daily` in either cohort (inconclusive), and it is worse than `xpm` on Silver games.
 - **Season PULSE in season-ahead use is worse than `bpm_bpm2` and `pipm_classic` on Gold games.** On possessions the difference is inconclusive.
 - **The runtime guard did not fire.** Every Kalman arm uses the exact block filter, with a measured cohort maximum of 696.
@@ -27,27 +27,27 @@ Ablations are decided on native-view possession MSE (arm minus primary). The gam
 | `kalman-off` vs `current_pulse` | +11.33 [+8.87, +13.86] | worse | +14.75 [+11.61, +17.94] worse | worse | Filter is a gain |
 | `kalman-diag` vs `current_pulse` | −0.14 [−0.69, +0.38] | inconclusive | −0.52 [−1.30, +0.24] | inconclusive | Full block covariance is not a demonstrated gain |
 | `drift-season` vs `current_pulse` | −0.03 [−0.09, +0.03] | inconclusive | −0.00 [−0.06, +0.06] | worse (+0.10) | Within-season drift is not a demonstrated gain in Gold |
-| `current-ridge` vs `current_pulse` | −0.22 [−0.64, +0.17] | inconclusive | −0.37 [−0.83, +0.15] | inconclusive | Stack is not a demonstrated gain |
+| `current-ridge` vs `current_pulse` | −0.22 [−0.64, +0.17] | inconclusive | −0.36 [−0.83, +0.15] | inconclusive | Stack is not a demonstrated gain |
 | `current-lgbm` vs `current_pulse` | +0.53 [+0.17, +0.91] | worse | +0.55 [+0.05, +1.03] worse | inconclusive | Stack beats LightGBM alone |
-| `current-ridge-lgbm` vs `current_pulse` | −0.21 [−0.39, −0.04] | **better** | −0.29 [−0.50, −0.08] better | inconclusive | The leaner stack beats the four-model stack |
+| `current-ridge-lgbm` vs `current_pulse` | −0.21 [−0.39, −0.04] | **better** | −0.29 [−0.50, −0.07] better | inconclusive | The leaner stack beats the four-model stack |
 | `prior-zero` vs `season_pulse_ahead` | +6.56 [+5.42, +7.63] | worse | +5.31 [+3.70, +6.93] worse | worse | Prior is a gain |
 | `prior-ridge` vs `season_pulse_ahead` | −0.26 [−0.67, +0.13] | inconclusive | −0.19 [−0.88, +0.47] | inconclusive | Stack is not a demonstrated gain |
 | `prior-lgbm` vs `season_pulse_ahead` | +0.68 [+0.34, +1.02] | worse | +0.80 [+0.26, +1.33] worse | inconclusive | Stack beats LightGBM alone |
-| `prior-ridge-lgbm` vs `season_pulse_ahead` | −0.14 [−0.31, +0.04] | inconclusive | −0.14 [−0.44, +0.15] | inconclusive | Stack is not a demonstrated gain |
+| `prior-ridge-lgbm` vs `season_pulse_ahead` | −0.14 [−0.31, +0.04] | inconclusive | −0.14 [−0.44, +0.14] | inconclusive | Stack is not a demonstrated gain |
 | `prior-nocf` vs `season_pulse_ahead` | −0.33 [−0.57, −0.09] | **better** | +0.23 [−0.18, +0.63] | inconclusive | Cross-fitting is not a gain on possessions |
 
 Structural head-to-heads are decided on both views (PULSE minus comparator). The game column is projected-minutes margin MSE.
 
 | Pair | Gold possession Δ | Gold game ΔMSE [95% CI] | Gold game verdict | Silver game ΔMSE, verdict |
 |---|---|---|---|---|
-| `current_pulse` vs `darko_dpm` (external claim) | +32.6, no verdict (context head) | −0.15 [−1.32, +0.97] | inconclusive | −0.90, inconclusive |
+| `current_pulse` vs `darko_dpm` (external claim) | +32.6, no verdict (context head) | −0.15 [−1.31, +0.97] | inconclusive | −0.90, inconclusive |
 | `current_pulse` vs `ei_daily` | +31.1, no verdict (context head) | −0.86 [−2.32, +0.57] | inconclusive | −1.61, inconclusive |
 | `current_pulse` vs `lebron` | −3.98 [−6.57, −1.29] better | +0.01 [−3.41, +3.50] | inconclusive | +0.71, inconclusive |
 | `current_pulse` vs `xpm` | +0.86 [−0.86, +2.55] inconclusive | +1.85 [−0.81, +4.60] | inconclusive | +5.47 [+1.31, +9.53], **worse** |
 | `current_pulse` vs `season_pulse_ahead` | −10.56 [−12.87, −8.22] better | −14.66 [−17.97, −11.37] | better | −21.37, better |
 | `current_pulse` vs `hca` | −32.80 [−36.71, −28.89] better | −50.02 [−57.28, −43.22] | better | −53.91, better |
-| `current_pulse` vs `team_daily` | (no possession view) | −1.00 [−3.94, +2.02] | inconclusive | +4.51 [−0.12, +9.24], inconclusive |
-| `season_pulse_ahead` vs `bpm_bpm2` | +2.77 [−1.13, +6.73] inconclusive | +16.78 [+12.05, +21.31] | **worse** | +27.18, worse |
+| `current_pulse` vs `team_daily` | (no possession view) | −1.00 [−3.94, +2.01] | inconclusive | +4.51 [−0.12, +9.24], inconclusive |
+| `season_pulse_ahead` vs `bpm_bpm2` | +2.77 [−1.13, +6.73] inconclusive | +16.78 [+12.04, +21.31] | **worse** | +27.18, worse |
 | `season_pulse_ahead` vs `pipm_classic` | +0.51 [−3.97, +4.98] inconclusive | +6.02 [+1.29, +10.74] | **worse** | +12.70, worse |
 
 The DARKO and EI native possession heads include a fitted context term, while the PULSE predictor has none. Their native-view gaps (about +31 to +33) therefore measure context, not ratings, and get no verdict. This follows the #355 precedent. The external claim is decided on the shared game view, as §7 specifies.
@@ -152,7 +152,7 @@ Values for unrated players:
 | context-matched | 14257.85 | 14268.69 | 14267.26 | 14267.50 | 14259.29 | 14263.13 | 14255.78 | 14277.64 | 14293.65 |
 | context-free | 14295.92 | 14302.74 | 14302.17 | 14309.92 | 14296.38 | 14303.28 | 14292.07 | 14309.74 | 14322.41 |
 
-In the context-matched view, `current_pulse` minus `darko_dpm` is −9.65 [−11.59, −7.75] in Gold and −8.66 [−11.58, −5.87] in Silver. On equal context, PULSE's ratings predict possessions better than DARKO's. In the native view, DARKO's advantage was its context term. Other Gold context-matched pairs:
+In the context-matched view, `current_pulse` minus `darko_dpm` is −9.65 [−11.59, −7.75] in Gold and −8.66 [−11.58, −5.87] in Silver. This pair is unregistered and decides nothing. On equal context, it suggests PULSE's ratings predict possessions better than DARKO's. In the native view, DARKO's advantage was its context term. Other Gold context-matched pairs:
 - `current_pulse` minus `xpm`: +2.07 [+0.24, +3.86].
 - `current_pulse` minus `lebron`: −5.28 [−8.08, −2.48].
 - `kalman-off` minus `current_pulse`: +10.85 [+8.10, +13.57].
@@ -236,7 +236,7 @@ Every deviation in [pulse-methodology.md §5](pulse-methodology.md) applies. In 
 ## Errata and freeze amendments
 
 1. **Comparator config hash.** The first shared run failed before producing any result. `comparator_paths` passed each canonical comparator's freeze digest as its `config_hash`. For `bpm_bpm2` and `pipm_classic` the parquets' `config_hash` equals their freeze digest; for `xpm` it does not (`a0b5c239…` vs `74b44dbe…`), so M11's loader rejected it. The fix (9761203) passes the parquet's own config hash. It changes no arm, comparator, rule, metric or cohort. The freeze was re-recorded with an `amendments` entry (637df8b), and the native scoring was rerun with identical results and exports.
-2. **Game decision metric (after the shared results, on independent review of PR #504).** The first report decided game pairs on M11's margin-RMSE intervals, which use `team_outcomes.paired`'s seed 39. §7 specifies margin MSE with seed 2023. The fix captures M11's unchanged per-game predictions and computes the §7 metric. The committed JSON also gains the secondary shared views, restricted to the registered pairs. The freeze's second `amendments` entry records this. Score and shared were rerun under the final record, with identical possession results, exports and M11 cohort outputs. The only verdict that changes is Silver `current_pulse` vs `team_daily`, from worse to inconclusive. No Gold verdict changes.
+2. **Game decision metric (after the shared results, on independent review of PR #504).** The first report decided game pairs on M11's margin-RMSE intervals, which use `team_outcomes.paired`'s seed 39. §7 specifies margin MSE with seed 2023. The fix captures M11's unchanged per-game predictions and computes the §7 metric. The committed JSON also gains the secondary shared views, restricted to the registered pairs. The freeze's second `amendments` entry records this. An intermediate record (ae8ec1c) carried the metric change before the amendment text and report filter were added (98cf4dc, a29d7fb). Runs under it (`native-r3`, `shared-r2`) are kept for audit. Score and shared were rerun under the final record, with identical possession results, exports and M11 cohort outputs. The only verdict that changes is Silver `current_pulse` vs `team_daily`, from worse to inconclusive. No Gold verdict changes.
 3. **Uncertainty diagnostic.** The movement SQL has no ORDER BY and `spearman` uses ordinal ranks, so tied values make ρ nondeterministic at about 1e-8. This is left for a later freeze.
 
 ## Reproduction
