@@ -1754,17 +1754,20 @@ def test_synthetic_zero_v3_order_entry_is_dropped(
     assert calls == [[1, 2, 3]]  # only the synthetic 0 was dropped before parse_game
 
 
-def test_v3_only_nonzero_order_entry_fails_closed(
+def test_v3_only_nonzero_order_entry_remains_in_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # #508 review fix: non-zero V3-only events REMAIN in the archived order (only the
+    # synthetic 0 is dropped); the parser's coverage check fails closed when V3 order is
+    # invoked (covered by the _archived_order tests), while a clean V2-order parse - as
+    # in the 9 Gold games an eager raise newly quarantined - is preserved exactly.
     calls: list[list[int]] = []
     rows = _mocked_build_game(
         tmp_path, monkeypatch, [_raw(1, "12"), _raw(2, "2"), _raw(3, "13")], [1, 2, 3, 42], calls
     )
     review = rows["game_review"][0]
-    assert review["accepted"] is False
-    assert review["reason"] == "unresolved_event_order"
-    assert calls == []  # never reaches the parser: the discrepancy quarantines first
+    assert review["accepted"] is True
+    assert calls == [[1, 2, 3, 42]]  # 42 retained for the parser's archived-order check
 
 
 def test_conflicting_duplicate_gets_no_jumpball_labels(

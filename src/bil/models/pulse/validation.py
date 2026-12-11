@@ -365,6 +365,12 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "hashed module that changed is bil/data/pilot_sources.py (1996-2000 pins and the "
             "has_pbpstats gate, #491), plus this entry. No input, rule or result changed; score "
             "and shared are rerun under this record",
+            "2026-12-11, amendment for #508 pilot hardening on rebase onto merged main "
+            "(ADR-0072): the hashed modules that changed are bil/data/pilot_v3_events.py "
+            "(the pre-2020 rule pairs moved to PRE2020_RULE_TYPES, applied only for "
+            "season_start < 2018; EVENT_SOURCE_VERSION v3-live-events-3) and this validator "
+            "(this entry). The gated pairs occur zero times in >=2018-19 archives, so no "
+            "PULSE input, rule or result changed; score and shared are rerun under this record",
         ],
         "labels": {
             "outer_gold_2023_25": "previously inspected",

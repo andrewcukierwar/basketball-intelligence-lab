@@ -401,20 +401,18 @@ def _build_game(
             raise GameIssue("v3_substitution_mismatch", "V2 and V3 substitution signatures differ")
         # 1996 V3 orders sometimes carry a synthetic actionNumber=0 period start absent
         # from V2; only that synthetic entry is dropped (kept when V3-sourced builds carry
-        # it in raw). Any other V3 event number absent from V2 is a V3/V2 discrepancy and
-        # fails closed here instead of being silently intersected away (#508); an audit of
-        # the pinned 1996-2000 archives found zero such events, so no accepted 1996-2000
-        # game changes. (Modern rebuilds will quarantine genuine V3-only discrepancies
-        # that the old intersection silently dropped - intended fail-closed behavior.)
-        # V2 events missing from V3 still fail the parser coverage check when the archived
-        # order is invoked.
+        # it in raw). Any other V3 event number absent from V2 REMAINS in the order: when
+        # the archived order is actually invoked (primary_order / _archived_order in the
+        # parser) the set-equality coverage check fails closed as unresolved_event_order,
+        # while a clean V2-order parse is preserved exactly as before. An eager pre-parse
+        # raise here was tried in #508 and removed on review: it newly quarantined 9
+        # accepted Gold games (2 in 2022-23, 7 in 2023-24) that parse cleanly in V2 order
+        # and pass 26/26 hard checks without ever invoking V3 order - Gold V2
+        # reproducibility (byte-identical accepted rows) takes precedence. In the pinned
+        # 1996-2000 archives every V3-only event is actionNumber=0, so the filter above
+        # is also acceptance-neutral there. V2 events missing from V3 likewise fail only
+        # when the archived order is invoked (pre-existing parser coverage check).
         order = [event_num for event_num in reference.order if event_num != 0 or event_num in raw]
-        v3_only = sorted({n for n in reference.order if n != 0 and n not in raw})
-        if v3_only:
-            raise GameIssue(
-                "unresolved_event_order",
-                f"V3 order carries event number(s) absent from V2: {v3_only}",
-            )
 
         def reconstruct(
             primary: bool,

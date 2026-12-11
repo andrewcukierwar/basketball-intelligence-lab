@@ -2,7 +2,8 @@
  "amendments": [
   "2026-12-10, after native scoring and before any shared (game-view) result: the shared run passed each canonical comparator's freeze digest as its config hash, which M11's loader rejects. comparator_paths now returns the parquet's own config hash. No arm, comparator, rule, metric or cohort changed; the native scoring is rerun under this record and must reproduce the first run's values",
   "2026-12-10, after the shared results, on independent review (PR #504): the earlier record decided game pairs on m11_run's margin-RMSE intervals, which use team_outcomes.paired's seed 39, contradicting \u00a77 (margin MSE, seed 2023). The game decision is now \u00a77's own metric computed from m11_run's unchanged per-game predictions; the seed-39 RMSE verdicts are reported beside it. The report also carries the secondary shared views, restricted to the registered pairs. No arm, comparator, prediction or cohort changed; score and shared are rerun under this record",
-  "2026-12-10, mechanical rebind on merging main (as ADR-0070 for EPM): the only hashed module that changed is bil/data/pilot_sources.py (1996-2000 pins and the has_pbpstats gate, #491), plus this entry. No input, rule or result changed; score and shared are rerun under this record"
+  "2026-12-10, mechanical rebind on merging main (as ADR-0070 for EPM): the only hashed module that changed is bil/data/pilot_sources.py (1996-2000 pins and the has_pbpstats gate, #491), plus this entry. No input, rule or result changed; score and shared are rerun under this record",
+  "2026-12-11, amendment for #508 pilot hardening on rebase onto merged main (ADR-0072): the hashed modules that changed are bil/data/pilot_v3_events.py (the pre-2020 rule pairs moved to PRE2020_RULE_TYPES, applied only for season_start < 2018; EVENT_SOURCE_VERSION v3-live-events-3) and this validator (this entry). The gated pairs occur zero times in >=2018-19 archives, so no PULSE input, rule or result changed; score and shared are rerun under this record"
  ],
  "arms": {
   "current": {
@@ -72,7 +73,7 @@
   "src/bil/data/pilot_check.py": "ea3099caf70b89d52369f0b65eaeab9a077b4a438dcefebe826d6c22435933de",
   "src/bil/data/pilot_inputs.py": "cb64d4a2a9a908006ba179cfc99ef682da97ab557ef3e12e14d6ab07321aca67",
   "src/bil/data/pilot_sources.py": "41e455913f233530e4d8a2094e2e307de57068be7254ddd7b81fecb8b20507d4",
-  "src/bil/data/pilot_v3_events.py": "a4401b8b428f2d7785948ae6b201d71a8d73c872ec732dcad3b36cb0d1c68110",
+  "src/bil/data/pilot_v3_events.py": "9aa1436c3821e3736bc5a0466821a1957c427e8ab6922cb6e71099325575e04a",
   "src/bil/data/rapm_rows.py": "6bf865bccabe3a11fbeda8a1d63927bc7ab3371a71afe8f96679cad112a068cf",
   "src/bil/evaluation/__init__.py": "b9b45d4dd65443e13df4f57ae4be187e4ece364bcbe983fb8494b15c103bc6ed",
   "src/bil/evaluation/eligibility.py": "43239627b116e4b9e0ef694faf2803337add83ea397d4ce19136798ed067331e",
@@ -112,7 +113,7 @@
   "src/bil/models/pulse/ridge.py": "3b327b51de1b769ba2f408b2826027cb43e6ae484ba69baa241203acf2e0121f",
   "src/bil/models/pulse/rolling.py": "b44f3d2a3596be3b8f4b2528e05689460927aecfe9dd19ea1a989d48c4a464b1",
   "src/bil/models/pulse/season.py": "691c6a1b2f88e3eb78039ea2e12f38c013f421d887e18235c77805a9ab1d1934",
-  "src/bil/models/pulse/validation.py": "6e33f265ea664efa0eb4776624a8b799f1583b6c46715aba88326f709a537d1e",
+  "src/bil/models/pulse/validation.py": "c803204513349ffbc392a7acfe8f4118bc3f6f2c3914c4df83507e0165069519",
   "src/bil/models/rapm/__init__.py": "af4e5c5e2090e43c3a3d7340e93df40eb222fb6039d092cf55290d76a82b9075",
   "src/bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
   "src/bil/models/rapm/context.py": "52f5e144f44cccb7c71bb20f4ff18996516bbb031dce7b698c5d4aeba47f6d44",
@@ -419,7 +420,7 @@
    "pipm_classic"
   ]
  },
- "harness_base_commit": "5623a479681417a4c36fe28ed2d6f9b09dd6c954",
+ "harness_base_commit": "cfd9b0a4ef2ad8721624d5cfebf297c3d65bf6a4",
  "harness_base_commit_note": "HEAD when this record was written; the freeze commit adds this file. Not part of the freeze check",
  "inputs_sha256": {
   "comparator:bpm_bpm2": "bbf5f00acb19c6b3594347c9c0293b7d1eaac7a87e9bb66bffe7a2c269cc667b",

@@ -92,3 +92,25 @@ Constraints: 1 issue = 1 PR; do not silently break any freeze (checked, see belo
 - Maintainer review of the Draft PR. Do not merge without separate authorization (per tasking).
 - Coordinate merge order with #505 (PR #510): independent files/freeze surfaces, but both
   touch `docs/DECISIONS.md` (ADR-0071 there vs ADR-0068 addendum here) - trivial textual merge.
+
+## Addendum: adversarial-review (Gemini) fixes — rebase, pulse amendment, guard removal
+
+1. **Rebased onto current `origin/main`** (which merged PRs #504 pulse-freeze-v1, #505,
+   #506, #499 after this branch was created). The rebase was clean except the expected
+   `DECISIONS.md` adjacency (ADR-0071 from #505 now precedes the new ADR-0072).
+2. **`pulse-freeze-v1` collision resolved by amendment #4 (ADR-0072).** PR #504's
+   `pulse-freeze-v1.json` hashes `src/bil/data/pilot_v3_events.py`, which #508 edits.
+   Following the pulse freeze's own amendment precedent (and ADR-0070/0071): appended the
+   amendment entry in `bil.models.pulse.validation.record()` and regenerated the freeze
+   via its CLI. Diff vs the pre-amendment record is exactly: `amendments` +1 entry,
+   `code_sha256` for `pilot_v3_events.py` and `validation.py` (self-hash), and the
+   ignored `harness_base_commit`. Inputs/text hashes unchanged; no PULSE input, rule or
+   result changed (gated pairs occur zero times in >=2018-19 archives).
+3. **Eager `v3_only` raise removed.** The pre-parse guard newly quarantined 9 accepted
+   Gold games (2 in 2022-23 `issue-19-v6`, 7 in 2023-24 `issue-52-v1`) that parse cleanly
+   in V2 order and pass 26/26 hard checks without invoking V3 order (verified against the
+   pinned Gold builds on review). `pilot.py` now keeps only the 0-filter:
+   `order = [n for n in reference.order if n != 0 or n in raw]` — non-zero V3-only events
+   remain in `order` and fail closed inside the parser whenever V3 order is actually
+   invoked (`primary_order` / `_archived_order` coverage checks), preserving 100% Gold
+   V2 reproducibility. Tests updated accordingly (42 retained, accepted in V2 order).

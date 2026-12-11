@@ -1347,3 +1347,12 @@ V2 remains the event source of record.
   - M12's baseline to beat is the leak-free multi-paradigm ensemble, not a single model.
   - Defense is the component where the models disagree most.
 - **Links:** [#349](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/349), [#48](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), ADR-0058, ADR-0063, ADR-0065, ADR-0071
+
+## ADR-0073 — pulse-freeze-v2: mechanical rebind after #508 pilot_v3_events season gating
+
+- **Date:** 2026-12-11.
+- **Status:** Accepted (mechanical amendment under the #508 autonomous instruction; no model change).
+- **Evidence class:** Original (governance).
+- **Decision.** `pulse-freeze-v2.json` is emitted as the mechanical rebind of `pulse-freeze-v1` (following ADR-0070/0071), covering the #508 `src/bil/data/pilot_v3_events.py` season gating (pre-2020 rule pairs in `PRE2020_RULE_TYPES` for `season_start < 2018`; `EVENT_SOURCE_VERSION` `v3-live-events-3`) and the validator pointer change. `pulse-freeze-v1.json` is left byte-identical on disk as the historical record pinned by `m11-final-freeze.json` (ADR-0072); `bil.models.pulse.validation` now binds v2 and `bil.evaluation.m11_final`'s live pointer follows (the committed `m11-final-freeze.json` is untouched). The gated pairs occur zero times in the pinned >=2018-19 archives, so no PULSE input, build, rule or result changed. Coordination: PR #518 (#498) also edits `pilot_v3_events.py`; this single v2 (ADR-0073) is the rebind both land on — #498 appends its amendment to v2 (updating the `pilot_v3_events.py` hash) instead of cutting a v3. The companion #508 `pilot.py` change (retaining non-zero V3-only events in the archived order, preserving Gold V2 reproducibility) is not in the pulse closure and does not affect this freeze.
+- **Unchanged:** ADR-0057, ADR-0064, ADR-0066, ADR-0067 (their hashed excerpts are untouched); all frozen PULSE results, arms, cohorts and inputs.
+- **Links:** [#508](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/508), [#361](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/361), ADR-0070, ADR-0071
