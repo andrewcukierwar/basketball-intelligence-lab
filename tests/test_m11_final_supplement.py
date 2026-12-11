@@ -8,6 +8,12 @@ import pytest
 from bil.evaluation import m11_final
 from bil.evaluation import m11_final_supplement as supp
 
+# Repository files, not module paths: CI installs the package as a wheel.
+RESEARCH = Path(__file__).resolve().parents[1] / "docs" / "research"
+REPORT = RESEARCH / supp.m11_final.REPORT.name
+ARC_RESULTS = RESEARCH / supp.ARC_RESULTS.name
+SUPPLEMENT = RESEARCH / supp.SUPPLEMENT.name
+
 
 def test_pair_statistics_separates_residual_rating_and_prediction_correlations() -> None:
     rng = np.random.default_rng(0)
@@ -161,7 +167,7 @@ def test_verify_historical_rejects_an_out_of_tolerance_correlation() -> None:
 
 
 def _published() -> tuple[dict, dict]:
-    report = supp.verify_report()
+    report = supp.verify_report(REPORT)
     published = report["analysis"]
     analysis = {
         "benchmark_sha256": report["m11"]["outputs_sha256"]["benchmark.json"],
@@ -208,7 +214,7 @@ def test_verify_analysis_rejects_changed_historical_content() -> None:
 
 def test_verify_report_rejects_a_changed_published_report(tmp_path: Path) -> None:
     copy = tmp_path / "m11-final-benchmark.json"
-    shutil.copy(m11_final.REPORT, copy)
+    shutil.copy(REPORT, copy)
     assert supp.verify_report(copy)["orthogonality"]["arc"]["orthogonal"] is True
     report = json.loads(copy.read_text())
     report["orthogonality"]["arc"]["orthogonal"] = False
@@ -218,17 +224,17 @@ def test_verify_report_rejects_a_changed_published_report(tmp_path: Path) -> Non
 
 
 def test_pinned_report_matches_the_committed_supplement() -> None:
-    supplement = json.loads(supp.SUPPLEMENT.read_text())
+    supplement = json.loads(SUPPLEMENT.read_text())
     assert supplement["binding"]["m11_final_report_sha256"] == supp.REPORT_SHA256
     assert supplement["reproduction"]["historical_prediction_correlation_checks"] == 22
 
 
 def test_verify_arc_results_rejects_changed_results(tmp_path: Path) -> None:
     copy = tmp_path / "arc-loki-validation-v3.json"
-    shutil.copy(supp.ARC_RESULTS, copy)
+    shutil.copy(ARC_RESULTS, copy)
     supp.verify_arc_results(copy)
     copy.write_text(copy.read_text() + " ")
     with pytest.raises(ValueError, match="differ from their pinned version"):
         supp.verify_arc_results(copy)
-    supplement = json.loads(supp.SUPPLEMENT.read_text())
+    supplement = json.loads(SUPPLEMENT.read_text())
     assert supplement["binding"]["arc_results_sha256"] == supp.ARC_RESULTS_SHA256
