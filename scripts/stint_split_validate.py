@@ -14,8 +14,8 @@ from scipy.sparse import csr_matrix, hstack
 from threadpoolctl import threadpool_limits
 
 from bil.data.pilot_check import check_build
-from bil.data.stint_split import canonical_views
-from bil.models.lebron.luck import _box_paths, _sha256, season_sources
+from bil.data.stint_split import canonical_views, continuous_box_paths, regular_season_sources
+from bil.models.lebron.luck import _box_paths, _quote, _sha256, season_sources
 from bil.models.rapm.multiseason import (
     TEMPORAL_BY_NAME,
     paired_delta,
@@ -254,9 +254,9 @@ def compare(data: Path, directory: Path) -> dict:
     return results
 
 
-def accounting(data: Path) -> dict:
+def accounting(data: Path, sources=None) -> dict:
     results = {}
-    for source in season_sources():
+    for source in season_sources() if sources is None else sources:
         pilot = data / "processed" / source.label / source.pilot_build
         manifest = json.loads((pilot / "manifest.json").read_bytes())
         snapshots = (data / "raw" / source.label).glob("*/snapshot.json")
@@ -267,21 +267,54 @@ def accounting(data: Path) -> dict:
     return results
 
 
-def diagnostics(data: Path, directory: Path) -> dict:
+def diagnostics(data: Path, directory: Path, sources=None, season_types=None) -> dict:
     results = {}
-    for source in season_sources():
+    for source in season_sources() if sources is None else sources:
+        # A season-type-scoped run (the #497 regular-only cohort) must preserve
+        # the canonical ledgers restricted to its scope, not the full ledgers.
+        scoped_types = tuple(season_types) if season_types is not None else None
+        type_list = ", ".join(_quote(t) for t in scoped_types) if scoped_types else ""
+        # NBA game-id prefixes per scope: regular 002, playoffs 004 (+ play-in 005).
+        prefixes = ("002", "004", "005")
+        if scoped_types == ("regular",):
+            prefixes = ("002",)
+        elif scoped_types == ("playoffs",):
+            prefixes = ("004", "005")
+        prefix_list = ", ".join(_quote(p) for p in prefixes)
         with duckdb.connect() as db:
             canonical_views(db, data, source)
             artifact = directory / source.label
             receipt = json.loads((artifact / "manifest.json").read_bytes())
+            if scoped_types is not None and receipt.get("season_types") != sorted(scoped_types):
+                raise ValueError(
+                    f"{source.label}: receipt season_types {receipt.get('season_types')} "
+                    f"differ from the source scope {sorted(scoped_types)}"
+                )
             for name, digest in receipt["output_sha256"].items():
                 path = artifact / f"{name}.parquet"
                 if _sha256(path) != digest:
                     raise ValueError(f"{path} differs from the split manifest")
                 db.read_parquet(str(path)).create_view(name)
+            if scoped_types is not None:
+                db.execute(f"""
+                    CREATE TEMP TABLE scoped_games AS
+                    SELECT gs.game_id, gs.revision AS stream_revision
+                    FROM game_stream gs
+                    JOIN game g ON (gs.game_id, gs.official_game_revision) =
+                                   (g.game_id, g.revision)
+                    WHERE g.season_type IN ({type_list});
+                    CREATE TEMP TABLE expected_stint AS
+                    SELECT s.* FROM stint s JOIN scoped_games USING (game_id, stream_revision);
+                    CREATE TEMP TABLE expected_score_allocation AS
+                    SELECT a.* FROM score_allocation a
+                    JOIN scoped_games USING (game_id, stream_revision);
+                """)
             for output, original in (
-                ("stint_ledger", "stint"),
-                ("score_ledger", "score_allocation"),
+                ("stint_ledger", "expected_stint" if scoped_types else "stint"),
+                (
+                    "score_ledger",
+                    "expected_score_allocation" if scoped_types else "score_allocation",
+                ),
             ):
                 fields = ", ".join(db.table(original).columns)
                 if db.sql(f"""
@@ -294,14 +327,28 @@ def diagnostics(data: Path, directory: Path) -> dict:
                     raise ValueError(
                         f"{source.label}: {output} does not preserve the canonical ledger"
                     )
-            player_box, team_box = _box_paths(data / "raw", source.year)
+            # Scoped (continuous) seasons verify box logs against the registration
+            # pin (2002 has no BOX_PINS entry); expanded seasons use BOX_PINS.
+            if scoped_types is not None:
+                player_box, team_box = continuous_box_paths(data, source.year)
+            else:
+                player_box, team_box = _box_paths(data / "raw", source.year)
             db.read_parquet(str(player_box)).create_view("player_box")
             db.read_parquet(str(team_box)).create_view("team_box")
-            attempts = db.sql("""
+            box_scope_join = (
+                f"""JOIN game g ON (s.game_id, s.official_game_revision) =
+                                  (g.game_id, g.revision)
+                    AND g.season_type IN ({type_list}) """
+                if scoped_types
+                else ""
+            )
+            attempts = db.sql(f"""
                 WITH b AS (
                     SELECT sum(fta)::BIGINT AS fta, sum(fg3a)::BIGINT AS fg3a
                     FROM team_box b JOIN game_stream s
-                    ON lpad(b.game_id::VARCHAR,10,'0')=s.game_id WHERE quality='accepted'
+                    ON lpad(b.game_id::VARCHAR,10,'0')=s.game_id
+                    {box_scope_join}
+                    WHERE quality='accepted'
                 )
                 SELECT first(b.fta), count_if(a.shot_class LIKE 'ft%'), first(b.fg3a),
                        count_if(a.shot_class='fg3')
@@ -311,18 +358,18 @@ def diagnostics(data: Path, directory: Path) -> dict:
                 SELECT count(DISTINCT (game_id,stream_revision,possession_seq)),
                        (SELECT count(*) FROM model_row), count(*) FROM possession_segment
             """).fetchall()[0]
-            bias = db.sql("""
+            bias = db.sql(f"""
                 WITH opportunity AS (
                     SELECT DISTINCT game_id,stream_revision,possession_seq,offense_team_id
                     FROM possession_segment
                 ), shooters AS (
                     SELECT player_id::VARCHAR AS shooter_id,
                            sum(ftm)/nullif(sum(fta),0) AS ft, sum(fg3m)/nullif(sum(fg3a),0) AS fg3
-                    FROM player_box WHERE left(lpad(game_id::VARCHAR,10,'0'),3) IN ('002','004','005')
+                    FROM player_box WHERE left(lpad(game_id::VARCHAR,10,'0'),3) IN ({prefix_list})
                     GROUP BY 1
                 ), league AS (
                     SELECT sum(ftm)/nullif(sum(fta),0) AS ft, sum(fg3m)/nullif(sum(fg3a),0) AS fg3
-                    FROM team_box WHERE left(lpad(game_id::VARCHAR,10,'0'),3) IN ('002','004','005')
+                    FROM team_box WHERE left(lpad(game_id::VARCHAR,10,'0'),3) IN ({prefix_list})
                 ), rated AS (
                     SELECT a.game_id,a.stream_revision,
                            CASE WHEN a.points_delta > 0 THEN s.possession_seq
@@ -375,6 +422,7 @@ def diagnostics(data: Path, directory: Path) -> dict:
                 GROUP BY 1 ORDER BY 1
             """).fetchall()
             results[source.label] = {
+                "season_types": receipt.get("season_types"),
                 "full": full,
                 "stable": stable,
                 "segments": segments,
@@ -394,11 +442,26 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--accounting", action="store_true")
     parser.add_argument("--diagnostics", action="store_true")
+    parser.add_argument(
+        "--regular-continuous",
+        action="store_true",
+        help=(
+            "run over the #490 regular-only cohort (2002, 2003, 2011, 2013) instead of "
+            "the expanded cohort; supports --accounting/--diagnostics only"
+        ),
+    )
     args = parser.parse_args()
+    sources = regular_season_sources() if args.regular_continuous else None
+    season_types = ("regular",) if args.regular_continuous else None
     if args.accounting:
-        result = accounting(args.data)
+        result = accounting(args.data, sources)
     elif args.diagnostics:
-        result = diagnostics(args.data, args.split)
+        result = diagnostics(args.data, args.split, sources, season_types)
+    elif args.regular_continuous:
+        parser.error(
+            "--regular-continuous supports --accounting/--diagnostics only; "
+            "the compare() benchmark is defined on the expanded cohort"
+        )
     else:
         result = compare(args.data, args.split)
     args.output.write_text(json.dumps(result, indent=2) + "\n")
