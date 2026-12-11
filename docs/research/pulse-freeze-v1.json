@@ -1,6 +1,7 @@
 {
  "amendments": [
-  "2026-12-10, after native scoring and before any shared (game-view) result: the shared run passed each canonical comparator's freeze digest as its config hash, which M11's loader rejects. comparator_paths now returns the parquet's own config hash. No arm, comparator, rule, metric or cohort changed; the native scoring is rerun under this record and must reproduce the first run's values"
+  "2026-12-10, after native scoring and before any shared (game-view) result: the shared run passed each canonical comparator's freeze digest as its config hash, which M11's loader rejects. comparator_paths now returns the parquet's own config hash. No arm, comparator, rule, metric or cohort changed; the native scoring is rerun under this record and must reproduce the first run's values",
+  "2026-12-10, after the shared results, on independent review (PR #504): the earlier record decided game pairs on m11_run's margin-RMSE intervals, which use team_outcomes.paired's seed 39, contradicting \u00a77 (margin MSE, seed 2023). The game decision is now \u00a77's own metric computed from m11_run's unchanged per-game predictions; the seed-39 RMSE verdicts are reported beside it. The report also carries the secondary shared views, restricted to the registered pairs. No arm, comparator, prediction or cohort changed; score and shared are rerun under this record"
  ],
  "arms": {
   "current": {
@@ -110,7 +111,7 @@
   "src/bil/models/pulse/ridge.py": "3b327b51de1b769ba2f408b2826027cb43e6ae484ba69baa241203acf2e0121f",
   "src/bil/models/pulse/rolling.py": "b44f3d2a3596be3b8f4b2528e05689460927aecfe9dd19ea1a989d48c4a464b1",
   "src/bil/models/pulse/season.py": "691c6a1b2f88e3eb78039ea2e12f38c013f421d887e18235c77805a9ab1d1934",
-  "src/bil/models/pulse/validation.py": "5924a6334e289d7c40c4052f0f1410a62a6c22f2dbe5a61abd28d06105cc9850",
+  "src/bil/models/pulse/validation.py": "50b1739b6b7f781e3ca0bae11ac5022d05d4fd87752f801290b44d59952aaff1",
   "src/bil/models/rapm/__init__.py": "af4e5c5e2090e43c3a3d7340e93df40eb222fb6039d092cf55290d76a82b9075",
   "src/bil/models/rapm/baseline.py": "47d3e39186c4620be933b9042b074df20f48a106a73dea198baccabe803f8e67",
   "src/bil/models/rapm/context.py": "52f5e144f44cccb7c71bb20f4ff18996516bbb031dce7b698c5d4aeba47f6d44",
@@ -417,7 +418,7 @@
    "pipm_classic"
   ]
  },
- "harness_base_commit": "b78edec75c72dd9ca4369aafb5999bb8c77257af",
+ "harness_base_commit": "98cf4dc7c8a04004e2576faaf39b95879860392e",
  "harness_base_commit_note": "HEAD when this record was written; the freeze commit adds this file. Not part of the freeze check",
  "inputs_sha256": {
   "comparator:bpm_bpm2": "bbf5f00acb19c6b3594347c9c0293b7d1eaac7a87e9bb66bffe7a2c269cc667b",
