@@ -95,7 +95,7 @@ def test_capture_stores_content_addressed_objects_and_a_verifiable_receipt(tmp_p
     root, mirror = tmp_path / "store", FakeMirror(tmp_path)
     summary = run(root, mirror, T1)
     assert summary["failures"] == []
-    assert summary["requests"] == 23 == len(mirror.urls)
+    assert summary["requests"] == 24 == len(mirror.urls)
     assert all(mc.host_allowed(u) and "nba.com" not in u for u in mirror.urls)
     capture = mc.load_mirror_capture(root, summary["capture"])
     assert capture.manifest_sha256 == summary["manifest_sha256"]
@@ -108,7 +108,7 @@ def test_capture_stores_content_addressed_objects_and_a_verifiable_receipt(tmp_p
     assert capture.asset("shufinskiy:datasets-tree") is not None
     assert codes(summary) == {"first_capture"}
     log = (root / "request-log.tsv").read_text().splitlines()
-    assert len(log) == 24 and log[0].startswith("utc\thost")
+    assert len(log) == 25 and log[0].startswith("utc\thost")
 
 
 def test_rerun_is_idempotent_and_never_rewrites_earlier_captures(tmp_path: Path) -> None:
@@ -313,6 +313,10 @@ def test_expanded_tracking_excludes_invalid_assets(tmp_path: Path) -> None:
                     del item["id"]
                 if item["name"] == "player_tracking_catchshoot_2027.parquet":
                     item["updated_at"] = "yesterday"
+                if item["name"] == "player_bio_2027.parquet":
+                    item["size"] += 1
+                if item["name"] == "player_tracking_pullupshot_2027.parquet":
+                    item["digest"] = "sha256:" + "0" * 64
             return mc.Response(200, json.dumps(listing).encode())
         return response
 
@@ -324,6 +328,8 @@ def test_expanded_tracking_excludes_invalid_assets(tmp_path: Path) -> None:
         "player_tracking_passing": "unreadable parquet",
         "player_tracking_possessions": "missing release asset metadata",
         "player_tracking_catchshoot": "missing release asset metadata",
+        "player_bio": "release metadata mismatch",
+        "player_tracking_pullupshot": "release metadata mismatch",
     }
     receipt = mc.load_mirror_capture(root, summary["capture"])
     for key in mc.LEAGUEDASH_EXPANSION:

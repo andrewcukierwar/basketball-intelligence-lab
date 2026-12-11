@@ -7,7 +7,7 @@ import json
 import re
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from importlib import import_module
@@ -29,6 +29,89 @@ TEAM_MARKERS = {
 Fragment = tuple[float, str]
 Page = list[tuple[float, list[Fragment]]]
 
+# Injury-severity tiers (#489): deterministic keyword classification of the printed
+# report reason. Rules are evaluated in declared precedence order (organisational
+# assignment/suspension first, then illness, then surgical/major, then rest/load,
+# then minor soft tissue); the first match wins. Anything else — including an
+# empty reason — is "unknown" (fail-closed: never upgraded or downgraded by guess).
+SEVERITY_TIERS = (
+    "rest_load_mgmt",
+    "illness",
+    "minor_soft_tissue",
+    "major_surgery_return",
+    "g_league_two_way",
+    "personal_suspension",
+    "unknown",
+)
+_SEVERITY_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
+    (
+        "g_league_two_way",
+        (
+            re.compile(r"\bg[-\s]?league\b"),
+            re.compile(r"\bminor league\b"),
+            re.compile(r"\btwo[-\s]?way\b"),
+        ),
+    ),
+    (
+        "personal_suspension",
+        (re.compile(r"\bsuspension\b"), re.compile(r"\bsuspended\b"), re.compile(r"\bpersonal\b")),
+    ),
+    (
+        "illness",
+        (
+            re.compile(r"\billness\b"),
+            re.compile(r"\bflu\b"),
+            re.compile(r"\bfever\b"),
+            re.compile(r"\bcovid\b"),
+            re.compile(r"\bcontagious\b"),
+            re.compile(r"\bnot feeling well\b"),
+        ),
+    ),
+    (
+        # Surgery/post-op context required: bare "ACL"/"Achilles" reasons are
+        # usually sprains/tendinitis and classify minor below, not major.
+        "major_surgery_return",
+        (
+            re.compile(r"\bsurg\w*\b"),
+            re.compile(r"\bpost[-\s]?op\w*\b"),
+        ),
+    ),
+    (
+        "rest_load_mgmt",
+        (
+            re.compile(r"\brest\b"),
+            re.compile(r"\brested\b"),
+            re.compile(r"\bload management\b"),
+        ),
+    ),
+    (
+        "minor_soft_tissue",
+        (
+            re.compile(r"\bsprain\w*\b"),
+            re.compile(r"\bstrain\w*\b"),
+            re.compile(r"\bsoreness\b"),
+            re.compile(r"\bsore\b"),
+            re.compile(r"\btendinitis\b"),
+            re.compile(r"\btendinopathy\b"),
+            re.compile(r"\bcontusion\b"),
+            re.compile(r"\bbruise\w*\b"),
+            re.compile(r"\bspasm\w*\b"),
+            re.compile(r"\bminor\b"),
+        ),
+    ),
+)
+
+
+def classify_injury_reason(reason: str) -> str:
+    """Map a printed injury-report reason to a #489 severity tier (deterministic)."""
+    text = reason.casefold()
+    if not text.strip():
+        return "unknown"
+    for tier, patterns in _SEVERITY_RULES:
+        if any(pattern.search(text) for pattern in patterns):
+            return tier
+    return "unknown"
+
 
 @dataclass(frozen=True)
 class PlayerStatus:
@@ -36,6 +119,13 @@ class PlayerStatus:
     status: str
     page: int
     ordinate: float
+    # Printed reason text (single-line, or the joined wrapped continuation for
+    # two-line reasons; empty when the report printed none). #489.
+    reason: str = ""
+
+    @property
+    def severity(self) -> str:
+        return classify_injury_reason(self.reason)
 
 
 @dataclass(frozen=True)
@@ -78,7 +168,9 @@ class _Team:
             elif normalized in self.players:
                 self.errors.add("duplicate_player")
             else:
-                self.players[normalized] = PlayerStatus(name, status.casefold(), page, ordinate)
+                self.players[normalized] = PlayerStatus(
+                    name, status.casefold(), page, ordinate, reason
+                )
         elif reason:
             self.errors.add("unattributed_reason_row")
 
@@ -145,33 +237,52 @@ def _reason_only(cells: list[str]) -> bool:
     return bool(cells[6] and not any(cells[:6]) and cells[6].casefold() not in TEAM_MARKERS)
 
 
-def _wrapped_reason_rows(rows: list[tuple[float, list[str]]]) -> set[float]:
-    # The PDF centres a two-line reason 7 points above and below its player row.
+def _wrapped_reason_links(rows: list[tuple[float, list[str]]]) -> dict[float, float]:
+    """Map each paired wrapped-reason fragment ordinate to its player row ordinate.
+
+    The PDF centres a two-line reason 7 points above and below its player row.
+    A fragment is linked only when exactly one player row claims it (19pt above
+    and below neighbours cannot steal a fragment) — the link is recorded here,
+    per page, and the join in ``parse_pages`` keys on it rather than re-deriving
+    by distance (which misattributed fragments across team boundaries).
+    """
     reasons = {ordinate for ordinate, cells in rows if _reason_only(cells)}
-    linked = Counter[float]()
+    claims: dict[float, list[float]] = defaultdict(list)
     for ordinate, cells in rows:
         if cells[4] and cells[5].casefold() in PLAYER_STATUSES and not cells[6]:
             # The text extractor rounds ordinates to one decimal place.
             above = [value for value in reasons if abs(value - ordinate - 7) <= 0.15]
             below = [value for value in reasons if abs(value - ordinate + 7) <= 0.15]
             if len(above) == len(below) == 1:
-                linked.update((*above, *below))
-    return {ordinate for ordinate, candidates in linked.items() if candidates == 1}
+                claims[above[0]].append(ordinate)
+                claims[below[0]].append(ordinate)
+    return {fragment: players[0] for fragment, players in claims.items() if len(players) == 1}
+
+
+def _wrapped_reason_rows(rows: list[tuple[float, list[str]]]) -> set[float]:
+    return set(_wrapped_reason_links(rows))
 
 
 def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission, ...]:
     """Resolve the printed rows with header-derived columns and carry context across pages."""
     columns: list[float] = []
     teams: dict[tuple[date, str, str], _Team] = {}
+    # Wrapped-reason fragments linked to their player row ordinate (#489):
+    # recorded per page from _wrapped_reason_links and joined onto that exact
+    # player's empty reason after the parse. Keying by (page, player ordinate)
+    # — resolved through the PlayerStatus itself — avoids the team-context race
+    # on the above-fragment (seen before its player's team cell is printed).
+    wrapped: dict[tuple[int, float], list[tuple[float, str]]] = defaultdict(list)
     day: date | None = None
     matchup: str | None = None
     team: _Team | None = None
     for page, lines in enumerate(pages, start=1):
         rows, columns = _page_rows(lines, published, columns)
-        continuations = _wrapped_reason_rows(rows)
+        links = _wrapped_reason_links(rows)
         for ordinate, cells in rows:
             if _reason_only(cells):
-                if ordinate in continuations:
+                if ordinate in links:
+                    wrapped[(page, links[ordinate])].append((ordinate, cells[6]))
                     continue
                 if team is None:
                     raise ValueError("unattributed reason row has no printed team context")
@@ -206,13 +317,28 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
         if not builder.players and builder.marker is None:
             builder.errors.add("missing_submission_content")
         status = "invalid" if builder.errors else builder.marker or "reported"
+        players = tuple(builder.players.values())
+        if wrapped:
+            joined: list[PlayerStatus] = []
+            for player in players:
+                if not player.reason:
+                    parts = [
+                        text
+                        for _ordinate, text in sorted(
+                            wrapped.get((player.page, player.ordinate), []), reverse=True
+                        )
+                    ]
+                    if parts:
+                        player = replace(player, reason=" ".join(parts))
+                joined.append(player)
+            players = tuple(joined)
         results.append(
             TeamSubmission(
                 day,
                 matchup,
                 name,
                 status,
-                tuple(builder.players.values()),
+                players,
                 tuple(sorted(builder.errors)),
             )
         )
@@ -258,6 +384,15 @@ def main() -> None:
                 "available_at": report.available_at.isoformat(),
                 "teams": dict(sorted(Counter(item.status for item in report.submissions).items())),
                 "player_status_rows": sum(len(item.players) for item in report.submissions),
+                "severity": dict(
+                    sorted(
+                        Counter(
+                            player.severity
+                            for item in report.submissions
+                            for player in item.players
+                        ).items()
+                    )
+                ),
             },
             sort_keys=True,
         )

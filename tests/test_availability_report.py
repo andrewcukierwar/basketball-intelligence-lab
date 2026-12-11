@@ -112,3 +112,93 @@ def test_reason_with_a_matchup_but_no_team_is_rejected():
     pages[0].insert(2, (420, [(10, "11/28/2026"), (100, "AAA @ BBB"), (350, "Unattributed")]))
     with pytest.raises(ValueError, match="no printed team context"):
         availability.parse_pages(pages, PUBLISHED)
+
+
+@pytest.mark.parametrize(
+    "reason,expected",
+    [
+        ("", "unknown"),
+        ("Rest", "rest_load_mgmt"),
+        ("Load Management", "rest_load_mgmt"),
+        ("Left Ankle Sprain", "minor_soft_tissue"),
+        ("Right Knee Soreness", "minor_soft_tissue"),
+        ("Back Spasms", "minor_soft_tissue"),
+        ("Illness", "illness"),
+        ("Non-COVID Illness", "illness"),
+        ("Left Knee ACL Surgery", "major_surgery_return"),
+        ("Left Achilles Tendinitis", "minor_soft_tissue"),
+        ("Left ACL Sprain", "minor_soft_tissue"),
+        ("Right Achilles Soreness", "minor_soft_tissue"),
+        ("Surgical Repair", "major_surgery_return"),
+        ("Post-Op ACL Reconstruction", "major_surgery_return"),
+        ("Minor League Assignment", "g_league_two_way"),
+        ("Right Achilles Surgery", "major_surgery_return"),
+        ("G League Assignment", "g_league_two_way"),
+        ("Two-Way Contract", "g_league_two_way"),
+        ("League Suspension", "personal_suspension"),
+        ("Personal", "personal_suspension"),
+        ("Fracture", "unknown"),
+        # Precedence: organisational/specific causes beat generic tissue words.
+        ("G League Assignment - Ankle Sprain", "g_league_two_way"),
+        ("Post-Op Knee Surgery - Rest", "major_surgery_return"),
+    ],
+)
+def test_classify_injury_reason_is_deterministic(reason, expected):
+    assert availability.classify_injury_reason(reason) == expected
+    assert availability.classify_injury_reason(reason.upper()) == expected
+
+
+def test_single_line_reason_is_captured_and_classified():
+    pages = report_pages()
+    pages[0][2] = (
+        400,
+        [
+            (10, "11/28/2026"),
+            (100, "AAA @ BBB"),
+            (150, "Alpha"),
+            (210, "Example, First"),
+            (290, "Out"),
+            (350, "Left Ankle Sprain"),
+        ],
+    )
+    alpha, _beta = availability.parse_pages(pages, PUBLISHED)
+    first = alpha.players[0]
+    assert first.reason == "Left Ankle Sprain"
+    assert first.severity == "minor_soft_tissue"
+    # Players printed without a reason stay unknown (fail-closed, never guessed).
+    assert alpha.players[1].reason == "" and alpha.players[1].severity == "unknown"
+
+
+def test_wrapped_reason_fragments_join_onto_the_player_row():
+    pages = report_pages()
+    pages[1].insert(1, (407, [(350, "Left Ankle")]))
+    pages[1].insert(3, (393, [(350, "Sprain")]))
+    alpha, _beta = availability.parse_pages(pages, PUBLISHED)
+    second = alpha.players[1]
+    assert second.reason == "Left Ankle Sprain"
+    assert second.severity == "minor_soft_tissue"
+
+
+def test_wrapped_reason_joins_first_player_of_a_team():
+    # The above-fragment prints before the first player's team cell; the join
+    # must still land on that player (link-keyed, not team-context-keyed).
+    pages = report_pages()
+    pages[0].insert(2, (407, [(350, "Left Ankle")]))
+    pages[0].insert(4, (393, [(350, "Sprain")]))
+    alpha, _beta = availability.parse_pages(pages, PUBLISHED)
+    first = alpha.players[0]
+    assert first.reason == "Left Ankle Sprain"
+    assert first.severity == "minor_soft_tissue"
+
+
+def test_wrapped_reason_is_not_stolen_by_a_neighbouring_player():
+    pages = report_pages()
+    pages[0].insert(2, (407, [(350, "Left Ankle")]))
+    pages[0].insert(4, (393, [(350, "Sprain")]))
+    # Neighbour 14pt below the wrapped player: exactly 7pt from the lower
+    # fragment, so the fragment is ambiguously claimed and must join nobody.
+    pages[0].insert(5, (386, [(210, "Example, Neighbour"), (290, "Available")]))
+    alpha, _beta = availability.parse_pages(pages, PUBLISHED)
+    by_name = {p.name: p for p in alpha.players}
+    assert by_name["Example, Neighbour"].reason == ""
+    assert "Sprain" not in by_name["Example, Neighbour"].reason

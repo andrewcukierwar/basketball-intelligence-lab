@@ -344,29 +344,36 @@ def verify(
 ) -> dict[str, Any]:
     scoped = season_types is not None
     type_list = _season_type_filter(season_types or ()) if scoped else ""
-    # LEFT JOINs in scoped mode: an accepted possession whose stream/game row is
-    # missing cannot be classified into (or out of) the scope, so it must fail
-    # reconciliation rather than drop out of the count (an inner join would mask
-    # it, exactly as materialize's bounds would emit no segment for it).
-    scope_join = (
-        """
+    # LEFT JOINs in both modes: an accepted possession whose stream/game row is
+    # missing cannot be classified into (or out of) eligibility/scope, so it must
+    # fail reconciliation rather than drop out of the count (an inner JOIN would
+    # mask it, exactly as materialize's bounds would emit no segment for it).
+    # Qualifying possessions (accepted, complete/accepted stream, and -- when
+    # scoped -- in scope by season_type) must be exactly covered by segments;
+    # every other possession must have none. (Merged resolution for #497 x main
+    # remediation: HEAD's scoping/fail-closed classification composed with main's
+    # CASE eligibility semantics from the M12 data-quality remediation.)
+    scope_join = """
         LEFT JOIN game_stream gs ON (p.game_id, p.stream_revision) = (gs.game_id, gs.revision)
         LEFT JOIN game g ON (gs.game_id, gs.official_game_revision) = (g.game_id, g.revision)
-        """
-        if scoped
-        else ""
-    )
+    """
     mismatch = (
         "first_seq IS DISTINCT FROM p.start_seq OR last_seq IS DISTINCT FROM p.end_seq "
         "OR covered IS DISTINCT FROM p.end_seq - p.start_seq "
         "OR weight IS NULL OR abs(weight - 1) > 1e-12"
     )
+    qualifying = "p.status = 'accepted' AND gs.complete AND gs.quality = 'accepted'" + (
+        f" AND g.season_type IN ({type_list})" if scoped else ""
+    )
+    unclassifiable = (
+        "p.status = 'accepted' AND (gs.game_id IS NULL OR g.game_id IS NULL"
+        + (" OR g.season_type IS NULL" if scoped else "")
+        + ")"
+    )
     where_clause = (
-        f"p.status = 'accepted' AND (gs.game_id IS NULL OR g.game_id IS NULL "
-        f"OR g.season_type IS NULL "
-        f"OR (g.season_type IN ({type_list}) AND ({mismatch})))"
-        if scoped
-        else f"p.status = 'accepted' AND ({mismatch})"
+        f"CASE WHEN {unclassifiable} THEN TRUE "
+        f"WHEN {qualifying} THEN ({mismatch}) "
+        f"ELSE x.first_seq IS NOT NULL END"
     )
     mismatches = db.sql(f"""
         WITH sums AS (
@@ -376,7 +383,7 @@ def verify(
             FROM possession_segment GROUP BY ALL
         )
         SELECT count(*) FROM possession p
-        LEFT JOIN sums USING (game_id, stream_revision, possession_seq)
+        LEFT JOIN sums x USING (game_id, stream_revision, possession_seq)
         {scope_join}
         WHERE {where_clause}
     """).fetchall()[0]
@@ -398,8 +405,8 @@ def verify(
     counts = {name: db.sql(f"SELECT count(*) FROM {name}").fetchall()[0][0] for name in TABLES}
     counts["season_types"] = found_types
     counts["attempt_coverage"] = db.sql("""
-        SELECT shot_class, count(*), count_if(d.reason = 'eligible'),
-               count_if(d.reason = 'multiple_lineups')
+        SELECT shot_class, count(*), count(*) FILTER (WHERE d.reason = 'eligible'),
+               count(*) FILTER (WHERE d.reason = 'multiple_lineups')
         FROM attempt_ledger a LEFT JOIN possession_disposition d
         USING (game_id, stream_revision, possession_seq) GROUP BY 1 ORDER BY 1
     """).fetchall()

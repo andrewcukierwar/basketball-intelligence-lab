@@ -1,5 +1,7 @@
 # Game-context ledger v1 (#488)
 
+Historical results from the original run. See the [December audit and corrected results](m12-data-remediation.md) for the current evidence and artifact paths.
+
 The retrospective ledger contains 65,064 team-game rows across 32,532
 completed games from 2001–02 through December 8 of 2026–27. It supplies a
 standalone schedule, venue and standings diagnostic. #488 remains open

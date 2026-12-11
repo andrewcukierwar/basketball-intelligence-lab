@@ -1,5 +1,7 @@
 # Substitution-split possession v1 results
 
+Historical results from the original run. See the [December audit and corrected results](m12-data-remediation.md) for the current evidence and artifact paths.
+
 The split table recovers lineup exposure for accounting. Keep the frozen
 single-lineup RAPM baseline. The full-possession comparison improved, while
 the stable and playoff intervals missed the [registered gate](stint-split-possession-spec.md).

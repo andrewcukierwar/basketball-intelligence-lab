@@ -64,6 +64,7 @@ LEAGUEDASH_EXPANSION = (
     "player_tracking_elbowtouch",
     "player_tracking_painttouch",
     "player_tracking_posttouch",
+    "player_bio",
     "player_stats_misc",
     "player_stats_scoring",
     "player_stats_usage",
