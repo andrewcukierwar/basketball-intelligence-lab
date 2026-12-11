@@ -198,13 +198,15 @@ def verify(db: duckdb.DuckDBPyConnection) -> dict[str, Any]:
                    sum(possession_weight) AS weight
             FROM possession_segment GROUP BY ALL
         )
-        SELECT count(*) FROM possession p LEFT JOIN sums USING
-            (game_id, stream_revision, possession_seq)
-        WHERE p.status = 'accepted' AND (
-            first_seq IS DISTINCT FROM p.start_seq OR last_seq IS DISTINCT FROM p.end_seq
-            OR covered IS DISTINCT FROM p.end_seq - p.start_seq
-            OR weight IS NULL OR abs(weight - 1) > 1e-12
-        )
+        SELECT count(*) FROM possession p
+        JOIN game_stream g ON p.game_id=g.game_id AND p.stream_revision=g.revision
+        LEFT JOIN sums x ON (p.game_id,p.stream_revision,p.possession_seq)=
+                            (x.game_id,x.stream_revision,x.possession_seq)
+        WHERE CASE WHEN p.status = 'accepted' AND g.complete AND g.quality='accepted'
+              THEN first_seq IS DISTINCT FROM p.start_seq OR last_seq IS DISTINCT FROM p.end_seq
+                   OR covered IS DISTINCT FROM p.end_seq - p.start_seq
+                   OR weight IS NULL OR abs(weight - 1) > 1e-12
+              ELSE x.first_seq IS NOT NULL END
     """).fetchall()[0]
     if mismatches != (0,):
         raise ValueError(f"Segment ranges or weights fail reconciliation: {mismatches}")
@@ -216,8 +218,8 @@ def verify(db: duckdb.DuckDBPyConnection) -> dict[str, Any]:
 
     counts = {name: db.sql(f"SELECT count(*) FROM {name}").fetchall()[0][0] for name in TABLES}
     counts["attempt_coverage"] = db.sql("""
-        SELECT shot_class, count(*), count_if(d.reason = 'eligible'),
-               count_if(d.reason = 'multiple_lineups')
+        SELECT shot_class, count(*), count(*) FILTER (WHERE d.reason = 'eligible'),
+               count(*) FILTER (WHERE d.reason = 'multiple_lineups')
         FROM attempt_ledger a LEFT JOIN possession_disposition d
         USING (game_id, stream_revision, possession_seq) GROUP BY 1 ORDER BY 1
     """).fetchall()

@@ -20,9 +20,10 @@ from threadpoolctl import threadpool_limits
 from bil.data.game_context import schedules
 from bil.data.mirror_capture import sha256_path
 from bil.features.lagged_tracking import checked_asset, checked_assets
+from bil.models.tracking_shrinkage_score import _paired
 
 BLOCKS = {
-    "regime": ["neutral_site", "bubble", "covid_era"],
+    "neutral": ["neutral_site"],
     "schedule": [
         "rest_days",
         "three_in_four",
@@ -32,8 +33,8 @@ BLOCKS = {
         "trip_game",
         "denver_or_salt_lake",
     ],
-    "standings": [
-        "win_pct",
+    "team_strength": ["win_pct"],
+    "playoff_race": [
         "conference_seed",
         "games_back_cutoff",
         "lottery_record_rank",
@@ -91,12 +92,12 @@ def run(raw, ledger_dir):
     home = ledger[ledger.designated_home].set_index("game_id")
     away = ledger[~ledger.designated_home].set_index("game_id")
     stats = (
-        home[["b2b", *BLOCKS["schedule"], *BLOCKS["standings"]]]
-        - away[["b2b", *BLOCKS["schedule"], *BLOCKS["standings"]]]
+        home[["b2b", *BLOCKS["schedule"], *BLOCKS["team_strength"], *BLOCKS["playoff_race"]]]
+        - away[["b2b", *BLOCKS["schedule"], *BLOCKS["team_strength"], *BLOCKS["playoff_race"]]]
     )
     # Altitude is a venue regime, not a home-away difference.
     stats["denver_or_salt_lake"] = home["denver_or_salt_lake"]
-    stats[BLOCKS["regime"]] = home[BLOCKS["regime"]]
+    stats[["neutral_site", "bubble", "covid_era"]] = home[["neutral_site", "bubble", "covid_era"]]
     stats["margin"] = results["home_pts"] - results["away_pts"]
     stats["season"] = results["season"]
     stats = stats[stats["margin"].notna()]
@@ -118,14 +119,20 @@ def run(raw, ledger_dir):
             "margin": float(m.mean()) if len(m) else None,
             "se": float(m.std() / np.sqrt(len(m))) if len(m) > 1 else None,
         }
-    scores = {}
-    arms = {"baseline": [], **BLOCKS, "all": [n for group in BLOCKS.values() for n in group]}
+    scores, evaluated = {}, {}
+    arms = {
+        "baseline": [],
+        **BLOCKS,
+        "strength_and_race": BLOCKS["team_strength"] + BLOCKS["playoff_race"],
+        "all": [n for group in BLOCKS.values() for n in group],
+        "neutral_zero_hca": [],
+    }
     for name, additional in arms.items():
-        predictions, probabilities, outcomes = [], [], []
+        predictions, probabilities, outcomes, game_ids = [], [], [], []
         features = ["b2b", *additional]
-        for y in (2019, 2020, 2021, 2022):
-            fit = stats[stats.season < y]
-            val = stats[stats.season == y]
+        for year in (2019, 2020, 2021, 2022):
+            fit = stats[stats.season < year]
+            val = stats[stats.season == year]
             margin_model = make_pipeline(
                 SimpleImputer(keep_empty_features=True), StandardScaler(), Ridge(alpha=30)
             )
@@ -134,14 +141,58 @@ def run(raw, ledger_dir):
             )
             margin_model.fit(fit[features], fit.margin)
             win_model.fit(fit[features], fit.margin.gt(0))
-            predictions.extend(margin_model.predict(val[features]))
-            probabilities.extend(win_model.predict_proba(val[features])[:, 1])
+            margin = margin_model.predict(val[features])
+            probability = win_model.predict_proba(val[features])[:, 1]
+            if name == "neutral_zero_hca":
+                neutral = val.neutral_site.eq(1).to_numpy()
+                # Prior-anchored zero home intercept. The B2B slope remains intact.
+                ref = pd.DataFrame({"b2b": [0.0]})
+                margin[neutral] -= margin_model.predict(ref)[0]
+                logits = win_model.decision_function(val[features])[neutral]
+                probability[neutral] = 1 / (
+                    1 + np.exp(-(logits - win_model.decision_function(ref)[0]))
+                )
+            predictions.extend(margin)
+            probabilities.extend(probability)
             outcomes.extend(val.margin)
+            game_ids.extend(val.index)
+        y, pred, prob = map(np.asarray, (outcomes, predictions, probabilities))
+        evaluated[name] = ((pred - y) ** 2, -np.log(np.where(y > 0, prob, 1 - prob).clip(1e-12)))
         scores[name] = {
-            "n": len(outcomes),
-            "rmse": float(root_mean_squared_error(outcomes, predictions)),
-            "log_loss": float(log_loss(np.array(outcomes) > 0, probabilities)),
+            "n": len(y),
+            "rmse": float(root_mean_squared_error(y, pred)),
+            "log_loss": float(log_loss(y > 0, prob)),
         }
+    keys = np.asarray(game_ids, dtype=np.int64)
+    for name, (squared, loss) in evaluated.items():
+        if name == "baseline":
+            continue
+        reference = "team_strength" if name == "strength_and_race" else "baseline"
+        sq_ref, loss_ref = evaluated[reference]
+        scores[name]["reference"] = reference
+        scores[name]["rmse_delta"] = _paired(squared, sq_ref, keys, rmse=True)
+        scores[name]["log_loss_delta"] = _paired(loss, loss_ref, keys)
+    # Restrict the late-season race subgroup to regular-season games.
+    late = np.array([str(game).startswith("002") for game in game_ids]) & np.array(
+        [day.month in (3, 4) for day in results.loc[game_ids, "game_date"]]
+    )
+    race, race_loss = evaluated["strength_and_race"]
+    strength, strength_loss = evaluated["team_strength"]
+    scores["late_strength_and_race"] = {
+        "n": int(late.sum()),
+        "reference": "team_strength",
+        "rmse_delta": _paired(race[late], strength[late], keys[late], rmse=True),
+        "log_loss_delta": _paired(race_loss[late], strength_loss[late], keys[late]),
+    }
+    neutral = stats.loc[game_ids, "neutral_site"].eq(1).to_numpy()
+    zero_hca, zero_hca_loss = evaluated["neutral_zero_hca"]
+    base, base_loss = evaluated["baseline"]
+    scores["neutral_only_zero_hca"] = {
+        "n": int(neutral.sum()),
+        "reference": "baseline",
+        "rmse_delta": _paired(zero_hca[neutral], base[neutral], keys[neutral], rmse=True),
+        "log_loss_delta": _paired(zero_hca_loss[neutral], base_loss[neutral], keys[neutral]),
+    }
     return {
         "home_advantage": summaries,
         "incremental_models": scores,

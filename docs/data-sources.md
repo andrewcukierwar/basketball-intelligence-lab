@@ -133,9 +133,10 @@ The weekly tracking job captures these additional Parquet assets from the
 
 - `player_tracking_` plus `drives`, `passing`, `possessions`, `catchshoot`,
   `pullupshot`, `efficiency`, `elbowtouch`, `painttouch`, or `posttouch`.
-- `player_stats_misc`, `player_stats_scoring`, `player_stats_usage`, and `standings`.
+- `player_stats_misc`, `player_stats_scoring`, `player_stats_usage`, `player_bio`,
+  and `standings`.
 
-All 13 filenames are present for 2026–27 in the November 29 saved release
+All 14 filenames are present for 2026–27 in the November 29 saved release
 inventory. The collector records a receipt gap for absent assets, missing
 asset IDs, update times or sizes, inconsistent metadata, and unreadable
 Parquet. Accepted objects use SHA-256 addresses and read-only mode `0444`.

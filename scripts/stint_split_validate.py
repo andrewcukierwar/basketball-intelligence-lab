@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import duckdb
 import numpy as np
 from rapm_lineup_exposure import RIDGES, fractional_rows
+from scipy.sparse import csr_matrix, hstack
 from threadpoolctl import threadpool_limits
 
 from bil.data.pilot_check import check_build
@@ -26,7 +27,7 @@ from bil.models.rapm.reference import RAPMDesign, _solve_rapm
 DEVELOPMENT = (2019, 2020, 2021, 2022)
 
 
-def load(data: Path, source, directory: Path):
+def load(data: Path, source, directory: Path, *, credited: bool = False):
     with duckdb.connect() as db:
         canonical_views(db, data, source)
         artifact = directory / source.label
@@ -52,6 +53,8 @@ def load(data: Path, source, directory: Path):
                    date_diff('day', DATE '0001-01-01', min(p.game_date))+1 AS day,
                    first(p.season_type) = 'playoffs' AS playoff,
                    m.game_id IS NOT NULL AS stable,
+                   first(m.offense_player_ids) AS frozen_offense,
+                   first(m.defense_player_ids) AS frozen_defense,
                    coalesce(first(s.points), 0)::DOUBLE * 100 AS y
             FROM possession_segment p
             LEFT JOIN scores s USING (game_id, stream_revision, possession_seq)
@@ -84,6 +87,56 @@ def load(data: Path, source, directory: Path):
                OR list_sort(p.defense) IS DISTINCT FROM list_sort(m.defense_player_ids)
             """).fetchall()[0] != (0,):
             raise ValueError(f"{source.label}: frozen lineup differs from split lineup")
+        if credited:
+            db.execute("""
+                CREATE OR REPLACE TEMP TABLE pieces AS
+                WITH roster_points AS (
+                    SELECT o.id, q.credited_stint_seq AS stint_seq, sum(q.points_delta) AS points
+                    FROM score_ledger q JOIN opportunities o
+                    USING (game_id,stream_revision,possession_seq)
+                    WHERE q.possession_reason='control_possession' GROUP BY ALL
+                ), ft AS (
+                    SELECT o.id, CASE WHEN a.points_delta > 0 THEN q.credited_stint_seq
+                                      ELSE a.stint_seq END AS stint_seq, count(*) AS fta
+                    FROM attempt_ledger a
+                    LEFT JOIN score_ledger q ON (a.game_id,a.stream_revision,a.seq,a.team_id)=
+                        (q.game_id,q.stream_revision,q.seq,q.scoring_team_id)
+                        AND q.possession_reason='control_possession'
+                    JOIN possession p ON (a.game_id,a.stream_revision,
+                        CASE WHEN a.points_delta > 0 THEN q.possession_seq ELSE a.possession_seq END)=
+                        (p.game_id,p.stream_revision,p.possession_seq) AND a.team_id=p.offense_team_id
+                    JOIN opportunities o ON (p.game_id,p.stream_revision,p.possession_seq)=
+                        (o.game_id,o.stream_revision,o.possession_seq)
+                    WHERE a.shot_class='ft' GROUP BY ALL
+                ), clock AS (
+                    SELECT o.id,p.stint_seq,p.offense_team_id,p.exposure_ms
+                    FROM possession_segment p JOIN opportunities o
+                    USING (game_id,stream_revision,possession_seq)
+                ), keys AS (
+                    SELECT id,stint_seq FROM clock UNION
+                    SELECT id,stint_seq FROM roster_points UNION
+                    SELECT id,stint_seq FROM ft
+                ), segments AS (
+                    SELECT k.id, k.stint_seq, coalesce(c.exposure_ms,0) AS ms,
+                           coalesce(r.points,0)::DOUBLE AS points, coalesce(f.fta,0) AS fta,
+                           CASE WHEN p.offense_team_id = g.home_team_id
+                                THEN l.home_players ELSE l.away_players END AS offense,
+                           CASE WHEN p.offense_team_id = g.home_team_id
+                                THEN l.away_players ELSE l.home_players END AS defense
+                    FROM keys k JOIN opportunities o USING (id)
+                    JOIN possession p USING (game_id,stream_revision,possession_seq)
+                    JOIN stint_ledger l ON (o.game_id,o.stream_revision,k.stint_seq)=
+                                          (l.game_id,l.stream_revision,l.stint_seq)
+                    JOIN game_stream s ON (o.game_id,o.stream_revision)=(s.game_id,s.revision)
+                    JOIN game g ON (s.game_id,s.official_game_revision)=(g.game_id,g.revision)
+                    LEFT JOIN clock c ON (k.id,k.stint_seq)=(c.id,c.stint_seq)
+                    LEFT JOIN roster_points r ON (k.id,k.stint_seq)=(r.id,r.stint_seq)
+                    LEFT JOIN ft f ON (k.id,k.stint_seq)=(f.id,f.stint_seq)
+                )
+                SELECT *, (ms+1000+4000*fta)::DOUBLE /
+                         sum(ms+1000+4000*fta) OVER (PARTITION BY id) AS share
+                FROM segments;
+            """)
         row = db.sql("SELECT * FROM opportunities ORDER BY id").df()
         parts = db.sql("SELECT * FROM pieces ORDER BY id,offense,defense,share").df()
     return row, parts
@@ -95,7 +148,7 @@ def compare(data: Path, directory: Path) -> dict:
     for source in season_sources():
         if source.year not in DEVELOPMENT:
             continue
-        row, parts = load(data, source, directory)
+        row, parts = load(data, source, directory, credited=True)
         parts["id"] += offset
         rows.append(row)
         pieces.append(parts)
@@ -104,60 +157,99 @@ def compare(data: Path, directory: Path) -> dict:
     offense = np.vstack([np.stack(p["offense"]).astype(np.int64) for p in pieces])
     defense = np.vstack([np.stack(p["defense"]).astype(np.int64) for p in pieces])
     players = tuple(int(x) for x in np.unique(np.concatenate([offense.ravel(), defense.ravel()])))
-    design = fractional_rows(
-        players,
-        np.concatenate([p["id"] for p in pieces]),
-        np.concatenate([p["share"] for p in pieces]),
-        offense,
-        defense,
-        offset,
+    parent = np.concatenate([p["id"] for p in pieces])
+    share = np.concatenate([p["share"] for p in pieces])
+    points = np.concatenate([p["points"] for p in pieces]) * 100
+    pooled = fractional_rows(players, parent, share, offense, defense, offset)
+    width = len(players)
+    columns = np.hstack(
+        [np.searchsorted(players, offense), width + np.searchsorted(players, defense)]
     )
+    values = np.tile([1] * 5 + [-1] * 5, len(parent))
+    segment = csr_matrix(
+        (values, (np.repeat(np.arange(len(parent)), 10), columns.ravel())),
+        shape=(len(parent), 2 * width),
+    )
+    segment = hstack([np.ones((len(parent), 1)), segment], format="csr")
     y = np.concatenate([r["y"] for r in rows])
+    np.testing.assert_allclose(np.bincount(parent, weights=points, minlength=len(y)), y)
     game = np.concatenate([r["game_key"] for r in rows])
     stable = np.concatenate([r["stable"] for r in rows])
+    baseline = fractional_rows(
+        players,
+        np.arange(stable.sum()),
+        np.ones(stable.sum()),
+        np.vstack([np.stack(r.loc[r.stable, "frozen_offense"]).astype(np.int64) for r in rows]),
+        np.vstack([np.stack(r.loc[r.stable, "frozen_defense"]).astype(np.int64) for r in rows]),
+        int(stable.sum()),
+    )
     calendar = SimpleNamespace(
         day=np.concatenate([r["day"] for r in rows]),
         season=np.concatenate(seasons),
         playoff=np.concatenate([r["playoff"] for r in rows]),
     )
-    prediction = np.full((2, len(y)), np.nan)
+    group = 2 * stable.astype(int) + calendar.playoff.astype(int)
+    prediction = np.full((3, len(y)), np.nan)
     with threadpool_limits(limits=1):
         for season in (2021, 2022):
             for block in season_blocks(calendar, season):
                 fit = temporal_weights(calendar.day, block.cutoff, TEMPORAL_BY_NAME["W2"]) > 0
+                league = np.array([y[fit & (group == g)].mean() for g in range(4)])
+                residual = y - league[group]
                 count_stable = int((fit & stable).sum())
-                for arm, training in enumerate((fit & stable, fit)):
+                for arm, training in enumerate((fit & stable, fit, fit)):
                     scale = training.sum() / count_stable
+                    if arm == 2:
+                        use = training[parent]
+                        matrix = segment[use]
+                        label = (points / share - league[group[parent]])[use]
+                        weight = share[use]
+                    else:
+                        matrix = baseline[training[stable]] if arm == 0 else pooled[training]
+                        label = residual[training]
+                        weight = np.ones(training.sum())
                     model = _solve_rapm(
-                        RAPMDesign(players, design[training], y[training], np.ones(training.sum())),
+                        RAPMDesign(players, matrix, label, weight),
                         RIDGES[0] * scale,
                         RIDGES[1] * scale,
                     )
                     coef = np.array(
                         [
-                            model.intercept,
+                            0,
                             *(
-                                arm[player]
-                                for arm in (model.offense, model.defense)
+                                effects[player]
+                                for effects in (model.offense, model.defense)
                                 for player in players
                             ),
                         ]
                     )
-                    prediction[arm, block.scored] = design[block.scored] @ coef
+                    fitted = pooled @ coef
+                    # Compare only player contrasts. Recenter each arm on the same prior,
+                    # common all-possession disposition strata before testing.
+                    centers = np.array([fitted[fit & (group == g)].mean() for g in range(4)])
+                    scored = block.scored
+                    prediction[arm, scored] = (
+                        fitted[scored] - centers[group[scored]] + league[group[scored]]
+                    )
     scored = np.isin(calendar.season, (2021, 2022))
     if not np.array_equal(np.isfinite(prediction).all(axis=0), scored):
         raise ValueError("Development coverage mismatch")
-    results = {}
+    results = {
+        "segment_count": len(parent),
+        "stopped_clock_ft_attempts": int(sum(p.loc[p.ms.eq(0), "fta"].sum() for p in pieces)),
+    }
     for label, mask in (
         ("full", scored),
         ("stable", scored & stable),
+        ("mixed", scored & ~stable),
         ("playoffs", scored & calendar.playoff),
     ):
-        ref, candidate = prediction[:, mask]
+        ref, pooled_arm, segment_arm = prediction[:, mask]
         results[label] = {
             "n": int(mask.sum()),
             "baseline_mse": float(np.mean((ref - y[mask]) ** 2)),
-            **paired_delta(y[mask], candidate, ref, {"game": game[mask]}),
+            "pooled": paired_delta(y[mask], pooled_arm, ref, {"game": game[mask]}),
+            "segment": paired_delta(y[mask], segment_arm, ref, {"game": game[mask]}),
         }
     return results
 
@@ -259,6 +351,29 @@ def diagnostics(data: Path, directory: Path) -> dict:
                 SELECT 100*avg(swing) FILTER (WHERE stable),100*avg(swing)
                 FROM swings
             """).fetchall()[0]
+            excluded_attempts = db.sql("""
+                WITH opportunity AS (
+                    SELECT DISTINCT game_id,stream_revision,possession_seq,offense_team_id
+                    FROM possession_segment
+                ), eligible_attempts AS (
+                    SELECT a.*,
+                        CASE WHEN a.points_delta > 0 THEN s.possession_seq
+                             ELSE a.possession_seq END AS credited_possession
+                    FROM attempt_ledger a LEFT JOIN score_ledger s
+                      ON (a.game_id,a.stream_revision,a.seq,a.team_id)=
+                         (s.game_id,s.stream_revision,s.seq,s.scoring_team_id)
+                     AND s.possession_reason='control_possession'
+                    WHERE a.shot_class IN ('fg3','ft')
+                )
+                SELECT a.shot_class, count(*) FILTER (WHERE p.game_id IS NULL AND a.points_delta>0),
+                    count(*) FILTER (WHERE p.game_id IS NULL AND a.points_delta=0),
+                    count(*) FILTER (WHERE p.game_id IS NOT NULL AND a.points_delta>0),
+                    count(*) FILTER (WHERE p.game_id IS NOT NULL AND a.points_delta=0)
+                FROM eligible_attempts a LEFT JOIN opportunity p
+                  ON (a.game_id,a.stream_revision,a.credited_possession,a.team_id)=
+                     (p.game_id,p.stream_revision,p.possession_seq,p.offense_team_id)
+                GROUP BY 1 ORDER BY 1
+            """).fetchall()
             results[source.label] = {
                 "full": full,
                 "stable": stable,
@@ -266,6 +381,7 @@ def diagnostics(data: Path, directory: Path) -> dict:
                 "stable_denominator_inflation_pct": 100 * (full / stable - 1),
                 "box_and_observed_fta_fg3a": attempts,
                 "luck_shift_stable_and_full": bias,
+                "excluded_and_admitted_makes_misses": excluded_attempts,
                 "attempt_coverage": receipt["counts"]["attempt_coverage"],
             }
     return results
