@@ -49,6 +49,22 @@
     }
   },
   {
+    "team_id": 1610612738,
+    "coach_name": "Joe Mazzulla",
+    "head_coach_id": "1628210",
+    "identity_season_end_year": 2023,
+    "effective_from": "2023-02-16",
+    "effective_until": "2026-12-09",
+    "known_on": "2023-02-16",
+    "source": "https://www.espn.com/nba/story/_/id/35672652/celtics-joe-mazzulla-named-head-coach-gets-extension",
+    "end_source": "https://apnews.com/article/4f18607b609cbd893c430f6b531e78e2",
+    "midseason": false,
+    "offseason_change": false,
+    "interim": false,
+    "tenure_from": "2022-09-22",
+    "coverage_bound": "Through Boston's last completed game in the schedule pin, December 8"
+  },
+  {
     "team_id": 1610612742,
     "coach_name": "Rick Carlisle",
     "head_coach_id": "1320",
@@ -80,8 +96,10 @@
     "interim": false,
     "excluded_dates": {
       "2022-01-07": "https://www.espn.com/nba/story/_/id/33013659/dallas-mavericks-coach-jason-kidd-enters-nba-health-safety-protocols",
-      "2022-01-09": "https://www.espn.com/nba/story/_/id/33013659/dallas-mavericks-coach-jason-kidd-enters-nba-health-safety-protocols",
-      "2022-01-12": "https://www.espn.com/nba/story/_/id/33013659/dallas-mavericks-coach-jason-kidd-enters-nba-health-safety-protocols"
+      "2022-01-09": "https://www.clickorlando.com/sports/2022/01/16/porzingis-starts-fast-in-return-mavs-roll-past-magic-108-92/",
+      "2022-01-12": "https://www.clickorlando.com/sports/2022/01/16/porzingis-starts-fast-in-return-mavs-roll-past-magic-108-92/",
+      "2022-01-14": "https://www.clickorlando.com/sports/2022/01/16/porzingis-starts-fast-in-return-mavs-roll-past-magic-108-92/",
+      "2023-11-03": "https://apnews.com/article/ac2b4b8a7739cf2c890a29faef2f4b02"
     }
   },
   {
@@ -112,6 +130,22 @@
     "midseason": true,
     "offseason_change": false,
     "interim": true
+  },
+  {
+    "team_id": 1610612743,
+    "coach_name": "David Adelman",
+    "head_coach_id": "203600",
+    "identity_season_end_year": 2025,
+    "effective_from": "2025-05-22",
+    "effective_until": "2026-12-07",
+    "known_on": "2025-05-22",
+    "source": "https://www.hoopsrumors.com/2025/05/nuggets-to-retain-david-adelman-as-head-coach.html",
+    "end_source": "https://gazette.com/2026/12/06/nikola-jokic-leads-nuggets-past-kings-115-102-in-get-right-game/",
+    "midseason": false,
+    "offseason_change": false,
+    "interim": false,
+    "tenure_from": "2025-04-08",
+    "coverage_bound": "Through Denver's last completed game in the schedule pin, December 6"
   },
   {
     "team_id": 1610612744,
@@ -237,7 +271,7 @@
     "excluded_dates": {
       "2022-03-26": "https://www.sun-sentinel.com/2022/03/26/erik-spoelstra-misses-heat-game-vs-nets-assistant-chris-quinn-serves-as-coach/",
       "2022-04-03": "https://www.sun-sentinel.com/2022/04/03/heats-erik-spoelstra-sidelined-in-toronto-by-covid-protocols-chris-quinn-again-coaches",
-      "2022-04-05": "https://www.sun-sentinel.com/2022/04/03/heats-erik-spoelstra-sidelined-in-toronto-by-covid-protocols-chris-quinn-again-coaches"
+      "2022-04-05": "https://www.foxnews.com/sports/tyler-herro-heat-beat-hornets-5th-straight-victory"
     }
   },
   {
@@ -414,14 +448,14 @@
     "head_coach_id": "1285",
     "identity_season_end_year": 2027,
     "effective_from": "2026-12-03",
-    "effective_until": "2026-12-09",
+    "effective_until": "2026-12-07",
     "known_on": "2026-12-03",
     "source": "https://www.cbsnews.com/sacramento/news/sacramento-kings-fire-coach-doug-christie/",
-    "end_source": "https://www.nhregister.com/sports/article/kings-rally-to-beat-timberwolves-109-106-for-3rd-22575783.php",
+    "end_source": "https://gazette.com/2026/12/06/nikola-jokic-leads-nuggets-past-kings-115-102-in-get-right-game/",
     "midseason": true,
     "offseason_change": false,
     "interim": true,
-    "coverage_bound": "Pinned game schedule ends December 8"
+    "coverage_bound": "Through Sacramento's last completed game in the schedule pin, December 6"
   },
   {
     "team_id": 1610612759,
@@ -438,6 +472,22 @@
     "interim": true
   },
   {
+    "team_id": 1610612759,
+    "coach_name": "Mitch Johnson",
+    "head_coach_id": "1628188",
+    "identity_season_end_year": 2025,
+    "effective_from": "2025-05-02",
+    "effective_until": "2026-12-09",
+    "known_on": "2025-05-02",
+    "source": "https://www.espn.com/nba/story/_/id/44967466/sources-popovich-done-coaching-spurs-staying-front-office",
+    "end_source": "https://www.talkbasket.net/232926-mitch-johnson-on-spurs-hunger-after-reaching-nba-cup-final",
+    "midseason": false,
+    "offseason_change": false,
+    "interim": false,
+    "tenure_from": "2024-11-02",
+    "coverage_bound": "Through San Antonio's last completed game in the schedule pin, December 8"
+  },
+  {
     "team_id": 1610612761,
     "coach_name": "Jay Triano",
     "head_coach_id": "2472",
@@ -446,10 +496,25 @@
     "effective_until": "2009-05-11",
     "known_on": "2008-12-03",
     "source": "https://www.espn.com/nba/team/transactions/_/name/tor/season/2008",
-    "end_source": "https://www.twincities.com/2009/05/11/golden-state-warriors-oust-gm-chris-mullin/",
+    "end_source": "https://globalnews.ca/news/75816/raptors-will-keep-jay-triano-as-head-coach/",
     "midseason": true,
     "offseason_change": false,
     "interim": true
+  },
+  {
+    "team_id": 1610612761,
+    "coach_name": "Jay Triano",
+    "head_coach_id": "2472",
+    "identity_season_end_year": 2009,
+    "effective_from": "2009-05-11",
+    "effective_until": "2011-06-01",
+    "known_on": "2009-05-11",
+    "source": "https://globalnews.ca/news/75816/raptors-will-keep-jay-triano-as-head-coach/",
+    "end_source": "https://toronto.citynews.ca/2011/06/01/raptors-shift-head-coach-jay-triano-to-consultants-role/",
+    "midseason": false,
+    "offseason_change": false,
+    "interim": false,
+    "tenure_from": "2008-12-03"
   },
   {
     "team_id": 1610612761,
@@ -531,5 +596,21 @@
     "midseason": true,
     "offseason_change": false,
     "interim": true
+  },
+  {
+    "team_id": 1610612763,
+    "coach_name": "Tuomas Iisalo",
+    "head_coach_id": "1642453",
+    "identity_season_end_year": 2025,
+    "effective_from": "2025-05-02",
+    "effective_until": "2026-12-09",
+    "known_on": "2025-05-02",
+    "source": "https://www.hoopsrumors.com/2025/05/grizzlies-to-retain-tuomas-iisalo-as-head-coach.html",
+    "end_source": "https://www.cbssports.com/nba/gametracker/boxscore/NBA_20261208_SA%40MEM/",
+    "midseason": false,
+    "offseason_change": false,
+    "interim": false,
+    "tenure_from": "2025-03-28",
+    "coverage_bound": "Through Memphis's last completed game in the schedule pin, December 8"
   }
 ]
