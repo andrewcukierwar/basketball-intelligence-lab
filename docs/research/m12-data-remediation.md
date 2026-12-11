@@ -36,13 +36,14 @@ The pooled arm's full-cohort change was −0.532 [−1.058, −0.017].
 The new comparison resolves the earlier large intercept-driven swing.
 Stable and postseason intervals still span zero.
 
-The 2022–23 selection audit identified 4 makes and 619 misses on regular-season
-threes outside the accepted, offense-owned pool, plus 15 makes and 3 misses on
-ordinary free throws. The excluded threes account for about +628
+The 2022–23 selection audit pools the regular season and playoffs. It identified
+4 makes and 619 misses on threes outside the accepted, offense-owned pool
+(4 makes and 577 misses in the regular season, and 42 playoff misses), plus
+15 makes and 3 misses on ordinary free throws. The excluded threes account for about +628
 expected-minus-actual points at the full-season box-derived shooter rates.
 Their omission explains the direction of the negative in-pool luck
-adjustment. The full-pool regular-season adjustment is still −0.254 points
-per 100 under this diagnostic. Treat it as conditional on event selection.
+adjustment. The full-pool adjustment is still −0.254 points per 100 under
+this diagnostic. Treat it as conditional on event selection.
 
 ## #485 Play-by-play and shot quality
 

@@ -77,6 +77,7 @@ game_id str, stream_revision i32, team_id str, player_id str, game_date date,
 observed_date date, season_type str, fga i64, mapped_fga i64, xfg_fga i64, xfg_sum f64, xpts_sum f64,
 fouls_drawn_matched i64, shooting_fouls_drawn f64, nonshooting_fouls_drawn f64,
 offensive_fouls_drawn f64, flagrant_fouls_drawn f64,
+take_fouls_drawn f64, off_ball_fouls_drawn f64, rim_contest_fouls_drawn f64,
 opponent_fouls i64, opponent_fouls_linked i64, turnovers_linked i64,
 live_ball_turnovers f64, dead_ball_turnovers f64
 ```
@@ -123,7 +124,7 @@ zone str, attempts i64
 - Foul credit requires a known opposing canonical slot-two actor. The
   source-supported type uses V2 action codes and all three descriptions or
   V3 subtype and description. It distinguishes shooting, personal, loose/off-ball,
-  reach-in, explicit bonus, take, offensive, flagrant, technical, double,
+  reach-in, explicit bonus, take, clear path, offensive, flagrant, technical, double,
   flopping and unknown. Neutral double, technical and flopping events do
   not contribute actor credit. A rim link requires a matched restricted-area
   shot by the drawn player at or before the foul at the same clock in the
@@ -169,10 +170,11 @@ role and acceptable source coverage to enter the default pack. Individual
 foul and origin labels remain diagnostics where the family gate fails.
 
 ```sh
+features=data/processed/features-v2-1-rebuild
 uv run --locked --extra openrapm --extra rapm --extra pilot python -m bil.features.pbp \
-  --output data/processed/features-v2-delivery --cutoff 2026-07-01
+  --output "$features" --cutoff 2026-07-01
 uv run --locked --extra openrapm --extra rapm --extra pilot python scripts/features_v2_validate.py \
-  --features data/processed/features-v2-delivery --split data/processed/stint-split-v1-reviewed \
+  --features "$features" --split data/processed/stint-split-v1-reviewed \
   --output /tmp/features-v2-lift.json
 ```
 
