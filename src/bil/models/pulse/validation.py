@@ -353,6 +353,14 @@ def record(processed: Path, cache: Path) -> dict[str, Any]:
             "loader rejects. comparator_paths now returns the parquet's own config hash. No arm, "
             "comparator, rule, metric or cohort changed; the native scoring is rerun under this "
             "record and must reproduce the first run's values",
+            "2026-12-10, after the shared results, on independent review (PR #504): the earlier "
+            "record decided game pairs on m11_run's margin-RMSE intervals, which use "
+            "team_outcomes.paired's seed 39, contradicting §7 (margin MSE, seed 2023). The game "
+            "decision is now §7's own metric computed from m11_run's unchanged per-game "
+            "predictions; the seed-39 RMSE verdicts are reported beside it. The report also "
+            "carries the secondary shared views, restricted to the registered pairs. No arm, "
+            "comparator, prediction or cohort changed; score and shared are rerun under this "
+            "record",
         ],
         "labels": {
             "outer_gold_2023_25": "previously inspected",
@@ -812,21 +820,33 @@ def summarize(
     return out
 
 
+REGISTERED_KEYS = frozenset(
+    f"{a}_minus_{r}" for a, r in (*GAME_STRUCTURAL.values(), *GAME_ABLATIONS.values())
+)
+
+
+def _registered(obj: Any) -> Any:
+    """Drop m11_run's unregistered all-versus-reference pairs and possession decompositions."""
+    if isinstance(obj, dict):
+        return {
+            k: {n: _registered(x) for n, x in v.items() if n in REGISTERED_KEYS}
+            if k == "paired" and isinstance(v, dict) else _registered(v)
+            for k, v in obj.items() if k != "decomposition"
+        }  # fmt: skip
+    return obj
+
+
 def shared_views(benchmark: Mapping[str, Any]) -> dict[str, Any]:
-    """The secondary shared views for the committed JSON (possession views without the large
-    decomposition; every game slot; playoffs; role-only; coverage)."""
-    keep = ("exposure", "games", "native", "coverage", "role_only_context_matched",
-            "native_minus_shared_mse", "native_context_only_minus_shared",
-            "m9_parity_absolute_error", "rating_checkpoints")  # fmt: skip
-    out: dict[str, Any] = {}
-    for label, cohort in benchmark["cohorts"].items():
-        block = {k: cohort[k] for k in keep if k in cohort}
-        block["possessions"] = {
-            view: {k: v for k, v in score.items() if k != "decomposition"}
-            for view, score in cohort.get("possessions", {}).items()
-        }
-        out[label] = block
-    return out
+    """The secondary shared views for the committed JSON: possession views and slices, every
+    game slot and playoffs, role-only and coverage, restricted to the registered pairs."""
+    keep = ("exposure", "games", "possessions", "native", "coverage",
+            "role_only_context_matched", "native_minus_shared_mse",
+            "native_context_only_minus_shared", "m9_parity_absolute_error",
+            "rating_checkpoints")  # fmt: skip
+    return {
+        label: _registered({k: cohort[k] for k in keep if k in cohort})
+        for label, cohort in benchmark["cohorts"].items()
+    }
 
 
 def report(native_path: Path, benchmark_path: Path, output: Path) -> dict[str, Any]:
