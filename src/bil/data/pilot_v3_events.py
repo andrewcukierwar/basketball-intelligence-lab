@@ -569,8 +569,16 @@ def rebuild_game(
     """
     derived = derive_home(actions, teams)
     if derived is None:
-        raise GameIssue("v3_home_undetermined", "V3 running scores do not fix the home team")
-    if home is not None and derived != home:
+        # Box-home fallback (#498): the running-score vote is inconclusive, but
+        # the official box home/away designation is pinned input evidence. Trust
+        # it; a confident vote contradicting it still quarantines below, and any
+        # residual orientation error is caught downstream by the box final-score
+        # and period-score checks. Games the vote decides are unaffected, so no
+        # previously accepted game's rows can change.
+        if home is None or home not in teams:
+            raise GameIssue("v3_home_undetermined", "V3 running scores do not fix the home team")
+        derived = home
+    elif home is not None and derived != home:
         raise GameIssue("v3_home_conflict", "V3 running scores contradict the box home flag")
     home = derived
     away = teams[1] if home == teams[0] else teams[0]
