@@ -827,6 +827,23 @@ def run_pregame_capture(
     return manifest
 
 
+def _lineup_groups(data: dict[str, Any]) -> list[tuple[dict[str, Any], list[Any]]]:
+    rosters = data.get("rosters")
+    if isinstance(rosters, list) and rosters:
+        return [
+            (roster.get("team") or {}, roster["athletes"])
+            for roster in rosters
+            if isinstance(roster, dict) and isinstance(roster.get("athletes"), list)
+        ]
+    return [
+        (side.get("team") or {}, stats["athletes"])
+        for side in (data.get("boxscore") or {}).get("players", [])
+        if isinstance(side, dict)
+        for stats in side.get("statistics", [])
+        if isinstance(stats, dict) and isinstance(stats.get("athletes"), list)
+    ]
+
+
 def parse_pregame_lineups(
     payload: bytes, event_id: str, captured_at: datetime
 ) -> list[dict[str, Any]]:
@@ -839,27 +856,29 @@ def parse_pregame_lineups(
         raise LocalCaptureError("captured_at must be timezone-aware")
     data = json.loads(payload.decode("utf-8"))
     rows: list[dict[str, Any]] = []
-    rosters = data.get("rosters") if isinstance(data, dict) else None
-    if not isinstance(rosters, list):
+    if not isinstance(data, dict):
         return rows
-    for roster in rosters:
-        if not isinstance(roster, dict):
-            continue
-        team = roster.get("team") or {}
-        athletes = roster.get("athletes") or []
-        if not isinstance(athletes, list):
-            continue
+    header = data.get("header") or {}
+    reported_id = header.get("id", data.get("gameId"))
+    if reported_id is not None and str(reported_id) != str(event_id):
+        return rows
+    for competition in header.get("competitions", []):
+        state = ((competition.get("status") or {}).get("type") or {}).get("state")
+        if state is not None and state != "pre":
+            return rows
+    for team, athletes in _lineup_groups(data):
         for athlete in athletes:
             if not isinstance(athlete, dict):
                 continue
+            identity = athlete.get("athlete") or athlete
             rows.append(
                 {
                     "espn_event_id": str(event_id),
                     "espn_team_id": str(team.get("id", "")),
-                    "espn_athlete_id": str(athlete.get("id", "")),
-                    "starter": bool(athlete.get("starter")),
-                    "did_not_play": bool(athlete.get("didNotPlay")),
-                    "position": athlete.get("position"),
+                    "espn_athlete_id": str(identity.get("id", "")),
+                    "starter": athlete.get("starter") is True,
+                    "did_not_play": athlete.get("didNotPlay") is True,
+                    "position": identity.get("position"),
                     "captured_at": _iso_utc(captured_at),
                 }
             )
@@ -1039,6 +1058,7 @@ def run_pregame_lineup_capture(
     skipped_unknown_tip: list[str] = []
     discarded_crossed_tip: list[str] = []
     lineup_rows: list[dict[str, Any]] = []
+    lineup_observed: dict[str, str] = {}
     for event_id in sorted(set(wanted)):
         tip = tips.get(event_id)
         if tip is None:
@@ -1069,6 +1089,7 @@ def run_pregame_lineup_capture(
             discarded_crossed_tip.append(event_id)
             continue
         if payload:
+            lineup_observed[event_id] = _iso_utc(fetched_at)
             lineup_rows.extend(parse_pregame_lineups(payload, event_id, fetched_at))
 
     _save_json_file(http_cache_path, http_cache)
@@ -1093,6 +1114,7 @@ def run_pregame_lineup_capture(
         "discarded_crossed_tip_events": discarded_crossed_tip,
         "lineup_rows": len(lineup_rows),
         "lineup_rows_object": lineup_rows_ref,
+        "lineup_observed_utc_by_event": lineup_observed,
         "starter_rows": sum(1 for r in lineup_rows if r["starter"]),
         "entries": entries,
         "failures": failures,

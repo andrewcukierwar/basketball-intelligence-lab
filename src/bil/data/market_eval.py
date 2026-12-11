@@ -14,8 +14,8 @@ Guardrails:
 * Timestamps must be timezone-aware; naive clocks are refused.
 * The parser is defensive about the ESPN odds shape: provider-reported fields
   are recorded verbatim, and the derived home spread is labelled by basis
-  (parsed from the ``details`` string when possible, else the raw spread field
-  under the documented assumed-home convention).
+  (parsed from the ``details`` string when possible). The raw spread field is
+  retained for audit.
 
 Stdlib-only, like local_capture, so the Mac mini runtime can carry it.
 """
@@ -110,7 +110,7 @@ def parse_scoreboard_lines(
         competitions = event.get("competitions") or []
         competition = competitions[0] if competitions and isinstance(competitions[0], dict) else {}
         competitors = competition.get("competitors") or []
-        home_abbr = away_abbr = None
+        home_abbr = away_abbr = home_id = away_id = None
         moneyline: dict[str, Any] = {}
         for competitor in competitors:
             if not isinstance(competitor, dict):
@@ -118,8 +118,10 @@ def parse_scoreboard_lines(
             team = competitor.get("team") or {}
             if competitor.get("homeAway") == "home":
                 home_abbr = team.get("abbreviation")
+                home_id = team.get("id")
             elif competitor.get("homeAway") == "away":
                 away_abbr = team.get("abbreviation")
+                away_id = team.get("id")
         odds_list = competition.get("odds") or []
         for odds in odds_list:
             if not isinstance(odds, dict):
@@ -130,6 +132,8 @@ def parse_scoreboard_lines(
             rows.append(
                 {
                     "espn_event_id": event_id,
+                    "espn_home_team_id": str(home_id) if home_id is not None else None,
+                    "espn_away_team_id": str(away_id) if away_id is not None else None,
                     "provider": provider,
                     "details": odds.get("details"),
                     "spread": _num(odds.get("spread")),
@@ -226,9 +230,21 @@ def load_market_lines(store: Path) -> list[dict[str, Any]]:
         return rows
     for manifest_path in sorted(captures.glob("*/manifest.json")):
         manifest = json.loads(manifest_path.read_bytes())
-        rows_path = store / str(manifest["rows_object"])
+        digest = manifest["rows_sha256"]
+        expected = Path("objects") / digest[:2] / f"{digest}.json"
+        rows_path = store / expected
+        if Path(manifest["rows_object"]) != expected or not rows_path.resolve().is_relative_to(
+            (store / "objects").resolve()
+        ):
+            raise ValueError("Market receipt does not reference its content-addressed object")
         payload = rows_path.read_bytes()
-        if sha256(payload).hexdigest() != manifest["rows_sha256"]:
+        if sha256(payload).hexdigest() != digest:
             raise ValueError(f"market rows object differs from its manifest: {rows_path}")
-        rows.extend(json.loads(payload))
+        captured = json.loads(payload)
+        if len(captured) != manifest["accepted"]:
+            raise ValueError(f"market row count differs from its manifest: {rows_path}")
+        for row in captured:
+            if row["captured_at"] != manifest["captured_at"]:
+                raise ValueError("Market row clock differs from its capture receipt")
+            rows.append({**row, "receipt_rows_sha256": digest})
     return rows

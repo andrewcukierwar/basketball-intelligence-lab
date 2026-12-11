@@ -136,3 +136,22 @@ def test_missing_details_never_sign_assumes_the_raw_spread():
     ).encode()
     rows, _tips = parse_scoreboard_lines(payload)
     assert rows[0]["home_spread"] is None and rows[0]["spread_basis"] == "unavailable"
+
+
+def test_load_refuses_tampered_market_receipts(tmp_path: Path):
+    store = tmp_path / "market-eval"
+    receipt = record_market_lines(store, _scoreboard(), TIP - timedelta(minutes=30))
+    manifest_path = next((store / "captures").glob("*/manifest.json"))
+    original = json.loads(manifest_path.read_bytes())
+    manifest_path.chmod(0o644)
+
+    def load_with(**changes: object) -> None:
+        manifest_path.write_text(json.dumps({**original, **changes}))
+        load_market_lines(store)
+
+    with pytest.raises(ValueError, match="content-addressed"):
+        load_with(rows_object=receipt["payload_object"])
+    with pytest.raises(ValueError, match="row count"):
+        load_with(accepted=original["accepted"] + 1)
+    with pytest.raises(ValueError, match="clock"):
+        load_with(captured_at=(TIP - timedelta(minutes=29)).isoformat())

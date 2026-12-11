@@ -19,12 +19,17 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import datetime
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from bil.data.local_capture import object_path
+from bil.data.market_eval import load_market_lines
 
 # EXPERIMENTAL, unregistered severity multipliers (applied to #170 candidate
 # minutes, then renormalized to the input total). See research doc: a prospective
@@ -41,6 +46,190 @@ SEVERITY_MULTIPLIERS: dict[str, float] = {
 # EXPERIMENTAL, unregistered: confirmed starters are floored at this many minutes
 # before renormalization to the input total.
 STARTER_MINUTES_FLOOR = 20.0
+
+
+def _clock(raw: str, label: str) -> datetime:
+    value = datetime.fromisoformat(raw)
+    if value.utcoffset() is None:
+        raise ValueError(f"{label} must be timezone-aware")
+    return value
+
+
+def _lineup_observations(store: Path) -> dict[str, list[dict[str, Any]]]:
+    observations: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for path in sorted((store / "captures" / "pregame-lineups").glob("*/manifest.json")):
+        raw = path.read_bytes()
+        manifest = json.loads(raw)
+        if manifest["job"] != "pregame-lineups":
+            raise ValueError(f"Unexpected lineup receipt job: {path}")
+        # Older receipts lack per-event observation clocks, so an empty successful fetch
+        # would be invisible and a stale roster could survive; refuse them outright.
+        if not isinstance(manifest.get("lineup_observed_utc_by_event"), dict):
+            raise ValueError(f"Lineup receipt lacks per-event observation clocks: {path}")
+        observed = dict(manifest["lineup_observed_utc_by_event"])
+        by_event: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        ref = manifest["lineup_rows_object"]
+        if ref is not None:
+            digest = ref["sha256"]
+            obj = object_path(store, digest)
+            if Path(ref["object_relpath"]) != obj.relative_to(store) or not (
+                obj.resolve().is_relative_to((store / "objects").resolve())
+            ):
+                raise ValueError("Lineup rows are outside the content-addressed store")
+            payload = obj.read_bytes()
+            if sha256(payload).hexdigest() != digest:
+                raise ValueError(f"Lineup rows checksum mismatch: {path}")
+            rows = json.loads(payload)
+            if len(rows) != manifest["lineup_rows"]:
+                raise ValueError(f"Lineup row count mismatch: {path}")
+            for row in rows:
+                event = row["espn_event_id"]
+                if observed.get(event) != row["captured_at"]:
+                    raise ValueError(f"Mixed clocks for one lineup observation: {path}")
+                by_event[event].append(row)
+        elif manifest["lineup_rows"]:
+            raise ValueError(f"Lineup receipt is missing its rows object: {path}")
+
+        entries = {
+            entry["key"].removeprefix("summary_"): entry
+            for entry in manifest["entries"]
+            if entry["ok"] and entry["key"].startswith("summary_")
+        }
+        for event, captured in observed.items():
+            if event not in entries or event in manifest["discarded_crossed_tip_events"]:
+                raise ValueError(f"Lineup rows without a successful pre-tip summary: {path}")
+            if _clock(captured, "lineup observation") < _clock(
+                entries[event]["observed_utc"], "lineup fetch start"
+            ):
+                raise ValueError(f"Lineup clock precedes the start of its fetch: {path}")
+            observations[event].append(
+                {
+                    "captured_at": captured,
+                    "rows": by_event[event],
+                    "manifest_sha256": sha256(raw).hexdigest(),
+                }
+            )
+    return observations
+
+
+def _confirmed_starters(
+    rows: Sequence[Mapping[str, Any]], teams: tuple[str, str], identities: Mapping[str, int]
+) -> tuple[dict[str, list[int]], str]:
+    starters = [row for row in rows if row["starter"]]
+    if any(row["did_not_play"] or row["espn_team_id"] not in teams for row in starters):
+        return {}, "contradictory_starters"
+    side_athletes = {
+        team: [row["espn_athlete_id"] for row in starters if row["espn_team_id"] == team]
+        for team in teams
+    }
+    athletes = [athlete for side in side_athletes.values() for athlete in side]
+    if any(len(side) != 5 for side in side_athletes.values()) or len(set(athletes)) != 10:
+        return {}, "incomplete_starters"
+    if any(athlete not in identities for athlete in athletes):
+        return {}, "unmapped_starters"
+    players = {
+        team: sorted(identities[athlete] for athlete in side)
+        for team, side in side_athletes.items()
+    }
+    if len({player for side in players.values() for player in side}) != 10:
+        return {}, "ambiguous_starter_identity"
+    return players, "complete"
+
+
+def assemble_capture_records(
+    games: Sequence[Mapping[str, Any]],
+    lineup_store: Path,
+    market_store: Path,
+    athlete_map_path: Path,
+    *,
+    provider: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Join receipt evidence to a declared schedule denominator, without creating forecasts."""
+    raw_map = athlete_map_path.read_bytes()
+    athlete_map = json.loads(raw_map)
+    known = _clock(athlete_map["known_at"], "athlete identity disclosure")
+    identities = athlete_map["athlete_to_player"]
+    if any(type(player) is not int or player <= 0 for player in identities.values()):
+        raise ValueError("Invalid canonical athlete identity")
+    if not provider.strip():
+        raise ValueError("Declare one market provider before selecting quotes")
+    if len({row["game_id"] for row in games}) != len(games) or len(
+        {row["espn_event_id"] for row in games}
+    ) != len(games):
+        raise ValueError("Schedule has repeated canonical or ESPN game IDs")
+    lineups = _lineup_observations(lineup_store)
+    market: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in load_market_lines(market_store):
+        if row["provider"] == provider:
+            market[row["espn_event_id"]].append(row)
+    coverage: Counter[str] = Counter()
+    records = []
+    for game in games:
+        origin = _clock(game["origin_at"], "forecast origin")
+        tip = _clock(game["actual_tip_at"], "actual tip") if game.get("actual_tip_at") else None
+        event = game["espn_event_id"]
+        teams = (game["espn_home_team_id"], game["espn_away_team_id"])
+        if not all(teams) or teams[0] == teams[1]:
+            raise ValueError(f"Invalid scheduled team identities for {event}")
+        # Start from the caller's frozen forecasts/outcomes, excluding any inline market fields.
+        record = {key: value for key, value in game.items() if not key.startswith("closing_")}
+        starters: dict[str, list[int]] = {}
+        status = "unknown_actual_tip"
+        if tip is not None:
+            if origin >= tip:
+                raise ValueError(f"Forecast origin is at or after actual tip for {event}")
+            status = "no_lineup_at_origin"
+            candidates = [
+                (_clock(row["captured_at"], "lineup capture"), row)
+                for row in lineups[event]
+                if _clock(row["captured_at"], "lineup capture") <= origin
+            ]
+            if candidates:
+                captured = max(time for time, _ in candidates)
+                newest = [row for time, row in candidates if time == captured]
+                if any(row["rows"] != newest[0]["rows"] for row in newest[1:]):
+                    status = "conflicting_lineup_receipts"
+                elif known > origin:
+                    status = "identity_map_after_origin"
+                else:
+                    starters, status = _confirmed_starters(newest[0]["rows"], teams, identities)
+                    record["lineup_captured_at"] = captured.isoformat()
+                    record["lineup_manifest_sha256"] = newest[0]["manifest_sha256"]
+
+            # Closing is an evaluation comparator at its own time, separate from forecast inputs.
+            quotes = [
+                (_clock(row["captured_at"], "market capture"), row)
+                for row in market[event]
+                if _clock(row["captured_at"], "market capture") < tip
+                and (row.get("espn_home_team_id"), row.get("espn_away_team_id")) == teams
+            ]
+            if quotes:
+                captured = max(time for time, _ in quotes)
+                latest = [row for time, row in quotes if time == captured]
+                if len(latest) == 1 and latest[0]["spread_basis"] == "details":
+                    quote = latest[0]
+                    if quote["home_spread"] is not None and math.isfinite(quote["home_spread"]):
+                        record.update(
+                            closing_home_spread=quote["home_spread"],
+                            closing_spread_basis="details",
+                            closing_captured_at=captured.isoformat(),
+                            closing_provider=provider,
+                            closing_receipt_sha256=quote["receipt_rows_sha256"],
+                        )
+        record.update(lineup_status=status, confirmed_starters=starters)
+        coverage[status] += 1
+        records.append(record)
+    return records, {
+        "scheduled_games": len(games),
+        "games_with_complete_lineups": coverage["complete"],
+        "complete_lineup_rate": coverage["complete"] / len(games) if games else None,
+        "lineup_status_counts": dict(sorted(coverage.items())),
+        "games_with_verified_pre_tip_closing": sum(
+            "closing_home_spread" in game for game in records
+        ),
+        "athlete_map_sha256": sha256(raw_map).hexdigest(),
+        "market_provider": provider,
+    }
 
 
 def _renormalize(minutes: Mapping[Any, float], total: float) -> dict[Any, float]:
@@ -112,6 +301,26 @@ def _game_sums(game: Mapping[str, Any]) -> dict[str, tuple[float, float, int]]:
     return out
 
 
+def _cluster_sums(
+    games: Sequence[Mapping[str, Any]],
+    sums_by_game: Sequence[dict[str, tuple[float, float, int]]],
+    *,
+    cluster_mode: str,
+    only_arms: tuple[str, ...] = (),
+) -> list[dict[str, tuple[float, float, int]]]:
+    clusters: dict[str, dict[str, tuple[float, float, int]]] = {}
+    for game, sums in zip(games, sums_by_game, strict=True):
+        if not all(name in sums for name in only_arms):
+            continue
+        key = str(game["week"] if cluster_mode == "week" else game["game_id"])
+        agg = clusters.setdefault(key, {})
+        for name in only_arms or tuple(sums):
+            a, s, n = sums[name]
+            pa, ps, pn = agg.get(name, (0.0, 0.0, 0))
+            agg[name] = (pa + a, ps + s, pn + n)
+    return list(clusters.values())
+
+
 def _bootstrap_delta(
     per_cluster: list[dict[str, tuple[float, float, int]]],
     baseline: str,
@@ -157,6 +366,29 @@ def _bootstrap_delta(
     }
 
 
+def _outcome_losses(game: Mapping[str, Any], arm: str) -> dict[str, float]:
+    if game.get("actual_margin") is None or arm not in game["arms"]:
+        return {}
+    margin = float(game["actual_margin"])
+    if not math.isfinite(margin):
+        raise ValueError("Final margin must be finite")
+    losses = {}
+    predictions = game.get("predicted_margin") or {}
+    if arm in predictions:
+        predicted = float(predictions[arm])
+        if not math.isfinite(predicted):
+            raise ValueError("Predicted margin must be finite")
+        losses["margin_rmse"] = (predicted - margin) ** 2
+    probabilities = game.get("predicted_home_win_probability") or {}
+    if arm in probabilities:
+        probability = float(probabilities[arm])
+        if not 0 <= probability <= 1 or margin == 0:
+            raise ValueError("Win log-loss requires a [0, 1] probability and a non-tied final")
+        observed_outcome = probability if margin > 0 else 1 - probability
+        losses["win_log_loss"] = -math.log(max(1e-12, observed_outcome))
+    return losses
+
+
 def evaluate(
     games: Sequence[Mapping[str, Any]],
     *,
@@ -189,15 +421,9 @@ def evaluate(
     arm_names = sorted({name for game in scored for name in dict(game["arms"])})
     per_game = [_game_sums(game) for game in scored]
 
-    clusters: dict[str, dict[str, tuple[float, float, int]]] = {}
-    for game, sums in zip(scored, per_game, strict=True):
-        key = str(game.get("week") or game.get("game_id"))
-        agg = clusters.setdefault(key, {})
-        for name, (a, s, n) in sums.items():
-            pa, ps, pn = agg.get(name, (0.0, 0.0, 0))
-            agg[name] = (pa + a, ps + s, pn + n)
-    per_cluster = list(clusters.values())
     cluster_mode = "week" if scored and all(game.get("week") for game in scored) else "game"
+    per_cluster = _cluster_sums(scored, per_game, cluster_mode=cluster_mode)
+    baseline_losses = [_outcome_losses(game, baseline) for game in scored]
 
     arms_out: dict[str, Any] = {}
     for name in arm_names:
@@ -211,23 +437,47 @@ def evaluate(
         }
         if name != baseline:
             entry["vs_baseline"] = _bootstrap_delta(
-                [c for c in per_cluster if name in c and baseline in c],
+                _cluster_sums(
+                    scored, per_game, cluster_mode=cluster_mode, only_arms=(baseline, name)
+                ),
                 baseline,
                 name,
                 draws=draws,
                 seed=seed,
             )
-        # Margin RMSE per arm when predictions exist.
-        sq_err, n_margin = 0.0, 0
-        for game in scored:
-            predicted = dict(game.get("predicted_margin") or {})
-            if name in predicted and game.get("actual_margin") is not None:
-                err = float(predicted[name]) - float(game["actual_margin"])
-                sq_err += err * err
-                n_margin += 1
-        if n_margin:
-            entry["margin_rmse"] = round(math.sqrt(sq_err / n_margin), 4)
-            entry["margin_games"] = n_margin
+            entry["paired_games"] = sum(name in sums for sums in per_game)
+        outcome_losses = (
+            baseline_losses
+            if name == baseline
+            else [_outcome_losses(game, name) for game in scored]
+        )
+        for metric, legacy_games_key in (
+            ("margin_rmse", "margin_games"),
+            ("win_log_loss", "win_log_loss_games"),
+        ):
+            values = [loss[metric] for loss in outcome_losses if metric in loss]
+            if not values:
+                continue
+            transform = math.sqrt if metric == "margin_rmse" else float
+            precision = 4 if metric == "margin_rmse" else 6
+            entry[metric] = round(transform(math.fsum(values) / len(values)), precision)
+            entry[legacy_games_key] = len(values)
+            if name != baseline:
+                pairs = [
+                    (loss[metric], base[metric])
+                    for loss, base in zip(outcome_losses, baseline_losses, strict=True)
+                    if metric in loss and metric in base
+                ]
+                if pairs:
+                    candidate, base_values = zip(*pairs, strict=True)
+                    entry[f"{metric}_vs_baseline"] = {
+                        "delta": round(
+                            transform(math.fsum(candidate) / len(pairs))
+                            - transform(math.fsum(base_values) / len(pairs)),
+                            precision,
+                        ),
+                        "paired_games": len(pairs),
+                    }
         arms_out[name] = entry
 
     # Closing-line diagnostic (evaluation only): market margin = -home_spread.
@@ -239,7 +489,7 @@ def evaluate(
         if spread is None or game.get("actual_margin") is None:
             continue
         basis = game.get("closing_spread_basis")
-        if basis is not None and basis != "details":
+        if basis != "details" or not math.isfinite(float(spread)):
             # Only details-derived home spreads are sign-trusted (see market_eval).
             closing_rejected_basis += 1
             continue
@@ -288,12 +538,41 @@ def main() -> None:
         default=None,
         help="JSON list of pregame input records to clock-validate (fail-closed)",
     )
+    parser.add_argument("--lineup-store", type=Path)
+    parser.add_argument("--market-store", type=Path)
+    parser.add_argument("--athlete-map", type=Path)
+    parser.add_argument("--market-provider")
+    parser.add_argument(
+        "--receipt-records", type=Path, help="Write the assembled evaluation records"
+    )
     args = parser.parse_args()
     games = json.loads(args.games.read_bytes())
     origin = datetime.fromisoformat(args.origin.replace("Z", "+00:00")) if args.origin else None
     pregame_records = (
         json.loads(args.pregame_records.read_bytes()) if args.pregame_records else None
     )
+    coverage = None
+    if any(
+        value is not None
+        for value in (
+            args.lineup_store,
+            args.market_store,
+            args.athlete_map,
+            args.market_provider,
+            args.receipt_records,
+        )
+    ):
+        if not all((args.lineup_store, args.market_store, args.athlete_map, args.market_provider)):
+            parser.error(
+                "receipt assembly requires lineup store, market store, athlete map and provider"
+            )
+        games, coverage = assemble_capture_records(
+            games,
+            args.lineup_store,
+            args.market_store,
+            args.athlete_map,
+            provider=args.market_provider,
+        )
     result = evaluate(
         games,
         baseline=args.baseline,
@@ -302,6 +581,10 @@ def main() -> None:
         origin=origin,
         pregame_records=pregame_records,
     )
+    if coverage is not None:
+        result["receipt_coverage"] = coverage
+        if args.receipt_records:
+            args.receipt_records.write_text(json.dumps(games, indent=2, allow_nan=False) + "\n")
     args.output.write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
 
