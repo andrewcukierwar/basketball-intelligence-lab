@@ -57,6 +57,9 @@ CDN_BOX_TEMPLATE = "https://cdn.nba.com/static/json/liveData/boxscore/boxscore_{
 NBA_PLAYER_MOVEMENT_URL = "https://stats.nba.com/js/data/playermovement/NBA_Player_Movement.json"
 ESPN_INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/injuries"
 ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
+ESPN_SUMMARY_TEMPLATE = (
+    "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event={event_id}"
+)
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -814,6 +817,227 @@ def run_pregame_capture(
     return manifest
 
 
+def parse_pregame_lineups(
+    payload: bytes, event_id: str, captured_at: datetime
+) -> list[dict[str, Any]]:
+    """ESPN summary rosters -> announced-starter rows (ESPN ids; join is separate).
+
+    Summary payloads fetched pre-tip may carry empty athlete lists before
+    lineups are announced; those yield no rows (coverage, not a fetch failure).
+    """
+    if captured_at.tzinfo is None or captured_at.utcoffset() is None:
+        raise LocalCaptureError("captured_at must be timezone-aware")
+    data = json.loads(payload.decode("utf-8"))
+    rows: list[dict[str, Any]] = []
+    rosters = data.get("rosters") if isinstance(data, dict) else None
+    if not isinstance(rosters, list):
+        return rows
+    for roster in rosters:
+        if not isinstance(roster, dict):
+            continue
+        team = roster.get("team") or {}
+        athletes = roster.get("athletes") or []
+        if not isinstance(athletes, list):
+            continue
+        for athlete in athletes:
+            if not isinstance(athlete, dict):
+                continue
+            rows.append(
+                {
+                    "espn_event_id": str(event_id),
+                    "espn_team_id": str(team.get("id", "")),
+                    "espn_athlete_id": str(athlete.get("id", "")),
+                    "starter": bool(athlete.get("starter")),
+                    "did_not_play": bool(athlete.get("didNotPlay")),
+                    "position": athlete.get("position"),
+                    "captured_at": _iso_utc(captured_at),
+                }
+            )
+    return rows
+
+
+def lineup_join_coverage(
+    rows: Sequence[Mapping[str, Any]],
+    athlete_to_player: Mapping[str, int],
+    event_to_game: Mapping[str, str],
+) -> dict[str, Any]:
+    """Join-rate report for parsed lineup rows against canonical id mappings.
+
+    Denominators are distinct (event, athlete) rows observed; rates are reported
+    separately for athletes (ESPN athlete -> NBA player_id) and events (ESPN
+    event -> NBA game_id), over all rows and over starters only.
+    """
+    athlete_keys = {
+        (str(r["espn_event_id"]), str(r["espn_athlete_id"]))
+        for r in rows
+        if r.get("espn_athlete_id")
+    }
+    starter_keys = {
+        (str(r["espn_event_id"]), str(r["espn_athlete_id"]))
+        for r in rows
+        if r.get("starter") and r.get("espn_athlete_id")
+    }
+    events = {str(r["espn_event_id"]) for r in rows}
+    starters_by_event: dict[str, int] = {}
+    for row in rows:
+        if row.get("starter"):
+            starters_by_event[str(row["espn_event_id"])] = (
+                starters_by_event.get(str(row["espn_event_id"]), 0) + 1
+            )
+
+    def _rate(joined: int, total: int) -> float | None:
+        return joined / total if total else None
+
+    athlete_joined = sum(1 for _, athlete in athlete_keys if athlete in athlete_to_player)
+    starter_joined = sum(1 for _, athlete in starter_keys if athlete in athlete_to_player)
+    event_joined = sum(1 for event in events if event in event_to_game)
+    return {
+        "athlete_rows": len(athlete_keys),
+        "athlete_join_rate": _rate(athlete_joined, len(athlete_keys)),
+        "starter_rows": len(starter_keys),
+        "starter_join_rate": _rate(starter_joined, len(starter_keys)),
+        "events": len(events),
+        "event_join_rate": _rate(event_joined, len(events)),
+        "events_with_five_starters": sum(1 for n in starters_by_event.values() if n == 5),
+        "unmatched_athletes": sorted(
+            athlete for _, athlete in athlete_keys if athlete not in athlete_to_player
+        )[:50],
+    }
+
+
+def _espn_scoreboard_events(payload: bytes | None) -> list[dict[str, Any]]:
+    """(event_id, tip_at, dated) for ESPN scoreboard events with a parseable date."""
+    events: list[dict[str, Any]] = []
+    if not payload:
+        return events
+    try:
+        data = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return events
+    raw_events = data.get("events") if isinstance(data, dict) else None
+    if not isinstance(raw_events, list):
+        return events
+    for event in raw_events:
+        if not isinstance(event, dict):
+            continue
+        events.append(
+            {
+                "event_id": str(event.get("id", "")),
+                "tip_at": _parse_game_date(str(event.get("date", ""))),
+            }
+        )
+    return events
+
+
+def run_pregame_lineup_capture(
+    store: Path,
+    *,
+    client: PoliteClient | None = None,
+    now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
+    event_ids: Sequence[str] | None = None,
+    window_minutes: int = 90,
+    market_store: Path | None = None,
+) -> dict[str, Any]:
+    """Capture announced ESPN starters for games tipping soon (strictly pre-tip).
+
+    Polls the ESPN scoreboard, then fetches the summary for each event whose
+    scheduled tip is within ``window_minutes`` and still in the future; events
+    already tipped are skipped (post-tip lineups would be leakage). When
+    ``market_store`` is set, the same scoreboard payload's odds are recorded via
+    the eval-only market store (bil.data.market_eval).
+    """
+    client = client or PoliteClient()
+    now = now_fn()
+    http_cache_path = store / "state" / "http_cache_pregame_lineup.json"
+    http_cache: dict[str, dict[str, Any]] = _load_json_file(http_cache_path, {})
+
+    entries: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    sb_entry, sb_bytes = _fetch_and_store(
+        store,
+        client,
+        http_cache,
+        key="espn_scoreboard",
+        url=ESPN_SCOREBOARD_URL,
+        now_fn=now_fn,
+        validator=_validate_json_object,
+    )
+    entries.append(sb_entry)
+    if not sb_entry["ok"]:
+        failures.append(sb_entry)
+    events = _espn_scoreboard_events(sb_bytes)
+    tips = {e["event_id"]: e["tip_at"] for e in events if e["event_id"] and e["tip_at"] is not None}
+
+    market_receipt: dict[str, Any] | None = None
+    if market_store is not None and sb_bytes:
+        from bil.data.market_eval import record_market_lines
+
+        market_receipt = record_market_lines(market_store, sb_bytes, now, tip_at_by_event=tips)
+
+    if event_ids is not None:
+        wanted = [str(e) for e in event_ids]
+    else:
+        horizon = now.astimezone(UTC) + timedelta(minutes=window_minutes)
+        wanted = [
+            e["event_id"]
+            for e in events
+            if e["event_id"]
+            and e["tip_at"] is not None
+            and now.astimezone(UTC) < e["tip_at"] <= horizon
+        ]
+    skipped_post_tip: list[str] = []
+    lineup_rows: list[dict[str, Any]] = []
+    for event_id in sorted(set(wanted)):
+        tip = tips.get(event_id)
+        if tip is not None and not now.astimezone(UTC) < tip:
+            skipped_post_tip.append(event_id)
+            continue
+        entry, payload = _fetch_and_store(
+            store,
+            client,
+            http_cache,
+            key=f"summary_{event_id}",
+            url=ESPN_SUMMARY_TEMPLATE.format(event_id=event_id),
+            now_fn=now_fn,
+            use_cache=False,
+            validator=_validate_json_object,
+        )
+        entries.append(entry)
+        if not entry["ok"]:
+            failures.append(entry)
+            continue
+        if payload:
+            lineup_rows.extend(parse_pregame_lineups(payload, event_id, now))
+
+    _save_json_file(http_cache_path, http_cache)
+    manifest = {
+        "version": VERSION,
+        "job": "pregame-lineups",
+        "captured_utc": _iso_utc(now),
+        "window_minutes": window_minutes,
+        "wanted_events": sorted(set(wanted)),
+        "skipped_post_tip_events": skipped_post_tip,
+        "lineup_rows": len(lineup_rows),
+        "starter_rows": sum(1 for r in lineup_rows if r["starter"]),
+        "entries": entries,
+        "failures": failures,
+        "market_eval": (
+            None
+            if market_receipt is None
+            else {
+                "accepted": market_receipt["accepted"],
+                "rejected": len(market_receipt["rejected"]),
+                "manifest_path": market_receipt["manifest_path"],
+            }
+        ),
+    }
+    manifest_path = store / "captures" / "pregame-lineups" / _utc_stamp(now) / "manifest.json"
+    _save_json_file(manifest_path, manifest)
+    manifest["manifest_path"] = str(manifest_path)
+    manifest["lineup_rows_detail"] = lineup_rows
+    return manifest
+
+
 def _validate_parquet_magic(payload: bytes) -> tuple[bool, str | None]:
     if len(payload) < 12 or not payload.startswith(b"PAR1") or not payload.endswith(b"PAR1"):
         return False, "payload does not have PAR1 Parquet magic bytes"
@@ -918,6 +1142,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     p_pre.add_argument("--min-interval", type=float, default=DEFAULT_MIN_INTERVAL)
 
+    p_lineup = sub.add_parser(
+        "pregame-lineups",
+        help="Capture announced ESPN starters for games tipping within the window (pre-tip only)",
+    )
+    p_lineup.add_argument("--event-ids", nargs="*", default=None)
+    p_lineup.add_argument("--window-minutes", type=int, default=90)
+    p_lineup.add_argument(
+        "--market-store",
+        type=Path,
+        default=None,
+        help="Also record pre-tip ESPN odds into this eval-only market store",
+    )
+    p_lineup.add_argument("--min-interval", type=float, default=DEFAULT_MIN_INTERVAL)
+
     p_gh = sub.add_parser(
         "postgame-github",
         help="Capture daily 2026-27+ PBP, possessions, stints, rosters, and boxes from GitHub",
@@ -935,6 +1173,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             lookback_days=args.lookback_days,
             explicit_game_ids=args.game_ids,
             force_games=args.force_games,
+        )
+    elif args.job == "pregame-lineups":
+        manifest = run_pregame_lineup_capture(
+            args.store,
+            client=client,
+            event_ids=args.event_ids,
+            window_minutes=args.window_minutes,
+            market_store=args.market_store,
         )
     elif args.job == "postgame-github":
         manifest = run_postgame_github_capture(

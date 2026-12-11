@@ -40,7 +40,7 @@ fi
   exit 66
 }
 
-labels=(capture-postgame-live capture-pregame-rosters)
+labels=(capture-postgame-live capture-pregame-rosters capture-pregame-lineups)
 runtime="$support/runtime"
 [ -n "$render" ] || render="$(mktemp -d)"
 mkdir -p "$render"
@@ -69,6 +69,7 @@ mkdir -p "$runtime/src/bil/data" "$HOME/Library/LaunchAgents" "$store"
 cp "$repo/src/bil/__init__.py" "$runtime/src/bil/__init__.py"
 cp "$repo/src/bil/data/__init__.py" "$runtime/src/bil/data/__init__.py"
 cp "$repo/src/bil/data/local_capture.py" "$runtime/src/bil/data/local_capture.py"
+cp "$repo/src/bil/data/market_eval.py" "$runtime/src/bil/data/market_eval.py"
 for name in "${labels[@]}"; do
   label="com.basketball-intelligence-lab.$name"
   cp "$render/$label.plist" "$HOME/Library/LaunchAgents/$label.plist"
