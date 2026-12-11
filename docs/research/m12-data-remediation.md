@@ -128,14 +128,23 @@ The intervals span zero.
 
 ## #488 Game context
 
-Coordinate coverage and venue aliases give 63,390 of 65,064 team-games
-travel distance, up from 49,260. All 344 Bubble team-games now have a
-distance. The campus coordinate is an approximation shared by the
-Bubble courts. Austin's Moody Center has nine designated Spurs home
+Game-context v3 covers all 32,532 completed games through December 8,
+2026. The [venue overrides](game-context-venue-overrides.csv) fill 253
+games at documented historical home arenas and 19 exact game IDs. Source
+citations are retained on the affected rows and the manifest hashes the
+override table. The four 2003 Japan and 2011 London games are neutral.
+The post-Katrina Phoenix and Sacramento games use the Baton Rouge and
+Norman sites respectively. Austin's Moody Center has nine designated Spurs home
 games, and Tampa's Amalie Arena has 35 designated Raptors home games
 with corresponding away records. The schedule marks both as home
 sites. The ledger fixes cross-DST offsets and preserves unknown trip
 length after an unknown prior role.
+
+All 65,064 team-game rows have coordinates and time zones. All 64,287
+rows with a prior game in their season have travel distance, up from
+63,390 in v2 and 49,260 in v1. The remaining 777 rows are first games.
+All 344 Bubble team-games have travel distance. The campus coordinate
+is shared by the Bubble courts.
 
 The shortened 2011–12 and 2020–21 seasons use 66 and 72 games. Bubble
 clubs use their known pre-restart count plus eight, with the eight
@@ -143,16 +152,16 @@ noninvitees excluded from the bound. The Bubble elimination check
 compares worst-case final win percentages at the ninth-place bound.
 Tie-dependent cases remain possible.
 
-The schedule block improves RMSE by −0.0293 [−0.0482, −0.0088] over the
+The schedule block improves RMSE by −0.0285 [−0.0476, −0.0076] over the
 baseline in 4,957 games. Race terms beyond pregame win percentage improve
 RMSE by −0.1827 [−0.2412, −0.1275]. In 1,130 March–April regular-season
 games the RMSE change is −0.1682 [−0.2950, −0.0408], with a log-loss
 interval crossing zero. Race features can capture nonlinear team strength.
 The prior-anchored zero-home-advantage comparison over 177 neutral games has
-an RMSE change of −0.0872 [−0.5179, +0.3422]. Bubble and pandemic attendance
-splits are descriptive. Remaining open evidence includes 1,674 travel
-gaps (including first games), witnessed coach assignments, documented
-pregame crowd restrictions, and prospective receipts.
+an RMSE change of −0.0872 [−0.5179, +0.3422]. The pregame COVID-era
+indicator and the separate postgame attendance strata cover all 1,171
+games in that season. Witnessed coach assignments are tracked in #524.
+Prospective capture is tracked in #483.
 
 ## Reproduction
 
@@ -166,7 +175,7 @@ with its Python environment and the pinned inputs available.
 | #485 | `data/processed/features-v2-1-audited` | `python scripts/features_v2_validate.py --features <derived> --split data/processed/stint-split-v1-reviewed --output <json>` and another run with `--coverage` |
 | #486 | `data/processed/matchups-v2-remediation` | `python scripts/matchup_v2_validate.py --matchups <derived> --output <json>` |
 | #487 | `data/processed/lagged-tracking-v2-1-release` | `python scripts/lagged_tracking_validate.py --tracking <derived> --output <json>` |
-| #488 | `data/processed/game-context-v2-release` | `python scripts/game_context_validate.py --ledger <derived> --output <json>` |
+| #488 | `data/processed/game-context-v3-release` | `python scripts/game_context_validate.py --ledger <derived> --output <json>` |
 
 Rebuild #485 with `python -m bil.features.pbp --cutoff 2026-07-01 --output <derived>`
 and #486 with `python -m bil.features.defensive_tracking_v2 --cutoff 2026-07-01 --output <derived>`.

@@ -7,6 +7,7 @@ import csv
 import json
 import math
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from itertools import groupby
 from pathlib import Path
@@ -53,6 +54,7 @@ ALIASES = {
     "keyarena": "climate pledge arena",
     "uw–milwaukee panther arena": "uw-milwaukee panther arena",
     "phx arena": "footprint center",
+    "talking stick resort arena": "footprint center",
     "o2 arena (eng)": "the o2 arena",
     "the o2": "the o2 arena",
     "bercy arena": "accorhotels arena",
@@ -86,8 +88,11 @@ CITY_TIMEZONES = {
     "berlin": "Europe/Berlin",
     "abu dhabi": "Asia/Dubai",
     "tokyo": "Asia/Tokyo",
+    "saitama": "Asia/Tokyo",
     "indianapolis": "America/Indiana/Indianapolis",
 }
+VENUE_OVERRIDES = Path("docs/research/game-context-venue-overrides.csv")
+VENUE_COORDINATES = Path("docs/research/game-context-venue-coordinates.csv")
 ALTITUDE = {"denver": 5280, "salt lake city": 4327}
 # Eight clubs omitted from the June 26, 2020 seeding schedule.
 BUBBLE_NONINVITEES = {
@@ -119,6 +124,74 @@ def timezone_hours(zone: str, day: date) -> float:
     )
     assert offset is not None
     return offset.total_seconds() / 3600
+
+
+@dataclass(frozen=True)
+class VenueOverride:
+    season: int
+    home_team_id: int
+    venue: str
+    city: str
+    state: str
+    neutral_site: bool
+    source_url: str
+
+    @property
+    def home_season(self) -> tuple[int, int]:
+        return self.season, self.home_team_id
+
+
+def fill_missing_venues(games: list[dict[str, Any]], path: Path) -> None:
+    """Fill source gaps with exact games or a documented home arena for that season."""
+    by_game: dict[str, VenueOverride] = {}
+    by_home_season: dict[tuple[int, int], VenueOverride] = {}
+    with path.open(newline="") as handle:
+        for row in csv.DictReader(handle):
+            game_id = row["game_id"]
+            neutral = row["neutral_site"]
+            if (
+                neutral not in {"true", "false"}
+                or (neutral == "true" and not game_id)
+                or not row["venue"].strip()
+                or not row["city"].strip()
+                or not row["source_url"].startswith("https://")
+            ):
+                raise ValueError(f"Incomplete venue override in {path}: {row}")
+            override = VenueOverride(
+                int(row["season"]),
+                int(row["home_team_id"]),
+                row["venue"],
+                row["city"],
+                row["state"],
+                neutral == "true",
+                row["source_url"],
+            )
+            if game_id:
+                if game_id in by_game or len(game_id) != 10 or not game_id.isdigit():
+                    raise ValueError(f"Invalid or duplicate venue override game: {game_id}")
+                by_game[game_id] = override
+            else:
+                if override.home_season in by_home_season:
+                    raise ValueError(
+                        f"Duplicate venue override home season: {override.home_season}"
+                    )
+                by_home_season[override.home_season] = override
+    for game in games:
+        home_season = (game["season"], game["home_team_id"])
+        exact = by_game.get(game["game_id"])
+        if exact and exact.home_season != home_season:
+            raise ValueError(f"Venue override conflicts with the schedule for {game['game_id']}")
+        match = exact
+        if match is None and game["espn_neutral"] is not True:
+            match = by_home_season.get(home_season)
+        if not game["venue"] and match:
+            game.update(
+                venue=match.venue,
+                city=match.city,
+                state=match.state,
+                espn_neutral=match.neutral_site,
+                venue_source=match.source_url,
+            )
 
 
 def conference(team: int, season: int) -> str:
@@ -291,6 +364,7 @@ def ledger(
                         "postgame_attendance": game["attendance"],
                         "postgame_empty_reported": empty,
                         "venue": game["venue"],
+                        "venue_source": game.get("venue_source"),
                         "city": game["city"],
                         "venue_id": game["venue_id"],
                         "venue_role": mode,
@@ -403,11 +477,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw", type=Path, default=Path("data/raw/m12-sdv"))
     parser.add_argument("--coordinates", type=Path, required=True)
-    parser.add_argument("--additional-coordinates", type=Path, nargs="*", default=[])
+    parser.add_argument(
+        "--additional-coordinates", type=Path, nargs="*", default=[VENUE_COORDINATES]
+    )
+    parser.add_argument("--venue-overrides", type=Path, default=VENUE_OVERRIDES)
     parser.add_argument("--coaches", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     games, pins = schedules(args.raw)
+    fill_missing_venues(games, args.venue_overrides)
     coords: dict[str, tuple[float, float]] = {}
     for path in (args.coordinates, *args.additional_coordinates):
         with path.open() as handle:
@@ -435,6 +513,7 @@ def main() -> None:
         path = args.output / "game_context.parquet"
         db.execute(f"""
             COPY (SELECT * REPLACE (
+                venue_source::VARCHAR AS venue_source,
                 head_coach_id::VARCHAR AS head_coach_id, coach_source::VARCHAR AS coach_source,
                 coach_tenure_days::BIGINT AS coach_tenure_days,
                 midseason_coaching_change::BOOLEAN AS midseason_coaching_change,
@@ -446,13 +525,14 @@ def main() -> None:
     (args.output / "manifest.json").write_text(
         json.dumps(
             {
-                "version": "game-context-v2",
+                "version": "game-context-v3",
                 "tier": "retrospective",
                 "input_sha256": pins,
                 "coordinates_sha256": {
                     str(path): sha256_path(path)
                     for path in (args.coordinates, *args.additional_coordinates)
                 },
+                "venue_overrides_sha256": sha256_path(args.venue_overrides),
                 "coach_sha256": sha256_path(args.coaches) if args.coaches else None,
                 "rows": len(frame),
                 "future_or_unplayed_excluded": len(games) - len(completed),
