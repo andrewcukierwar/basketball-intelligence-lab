@@ -1,5 +1,7 @@
 # PBP and shot-chart feature v2 results
 
+Historical results from the original run. See the [December audit and corrected results](m12-data-remediation.md) for the current evidence and artifact paths.
+
 Keep all v2 feature families available for diagnostics. None passed the
 pre-2023 gate for the default R4 feature pack. Chronological xFG improved
 shot-level probability scores, while the player and lineup aggregates did

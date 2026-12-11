@@ -20,7 +20,7 @@ from bil.data.pilot_inputs import archive_rows
 from bil.data.stint_split import canonical_views, raw_context
 from bil.models.lebron.luck import SeasonSource, _artifact, _quote, _sha256, season_sources
 
-VERSION = "features-v2"
+VERSION = "features-v2.1"
 SHOT_INPUTS = ("x", "y", "distance", "three", "period_ms", "possession_ms", "transition")
 TABLES = {
     "shot": "game_id, stream_revision, seq",
@@ -146,14 +146,15 @@ def event_features(db: duckdb.DuckDBPyConnection, cutoff: date) -> None:
                     THEN coalesce(first_timeout_seq < first_action_seq, false) END AS after_timeout,
                CASE WHEN prior_status = 'accepted'
                     THEN first_action_ms - prior_ms END AS first_action_delay_ms,
-               CASE WHEN prior_status <> 'accepted' THEN 'unknown'
+               CASE WHEN prior_status IS NULL THEN 'period_start'
+                    WHEN prior_status <> 'accepted' THEN 'unknown'
                     WHEN after_timeout THEN 'after_timeout'
                     WHEN prior_end_reason = 'made_shot' THEN 'after_make'
                     WHEN prior_end_reason = 'defensive_rebound' THEN 'after_miss'
                     WHEN prior_end_reason = 'turnover' THEN
                        concat('after_turnover_', coalesce(prior_turnover_state, 'unknown'))
                     ELSE 'other' END AS possession_origin,
-               CASE WHEN prior_status <> 'accepted' THEN 'unknown'
+               CASE WHEN prior_status IS DISTINCT FROM 'accepted' THEN 'unknown'
                     WHEN after_timeout OR prior_turnover_state = 'dead_ball' THEN 'half_court'
                     WHEN prior_offense IS DISTINCT FROM offense_team_id AND
                          (prior_end_reason IN ('made_shot', 'defensive_rebound') OR
@@ -166,22 +167,22 @@ def event_features(db: duckdb.DuckDBPyConnection, cutoff: date) -> None:
         CREATE TEMP TABLE foul AS
         SELECT e.game_id, e.stream_revision, e.seq, g.game_date, g.observed_date, g.season_type,
                e.team_id AS committing_team_id,
-               CASE WHEN e.subtype NOT IN ('10','11','16','18')
-                         AND NOT regexp_matches(label, 'double|technical|t\\.foul|flopp')
-                         AND a.team_id IN (g.home_team_id, g.away_team_id)
-                         AND a.team_id <> e.team_id THEN a.player_id END AS drawn_player_id,
                CASE WHEN regexp_matches(label, 'flopp') THEN 'flopping'
                     WHEN e.subtype IN ('10','16') OR regexp_matches(label, 'double') THEN 'double'
-                    WHEN e.subtype IN ('11','18') OR regexp_matches(label, 'technical|t\\.foul') THEN 'technical'
                     WHEN e.subtype IN ('14','15') OR regexp_matches(label, 'flagrant') THEN 'flagrant'
-                    WHEN e.subtype = '2' OR regexp_matches(label, 'shooting|s\\.foul') THEN 'shooting'
+                    WHEN e.subtype IN ('11','12','13','18','30') OR regexp_matches(label, 'technical|\\bt\\.foul\\b|\\btech[. ]+foul\\b') THEN 'technical'
+                    WHEN e.subtype = '9' OR regexp_matches(label, 'clear.path|\\bc\\.p\\.foul\\b') THEN 'clear_path'
+                    WHEN e.subtype = '2' OR regexp_matches(label, 'shooting|\\bs\\.foul\\b') THEN 'shooting'
                     WHEN e.subtype IN ('28','31') OR regexp_matches(label, 'take foul|transition take|personal take') THEN 'take'
-                    WHEN e.subtype IN ('3','6') OR regexp_matches(label, 'loose ball|l\\.b\\.foul|off.ball|away.from.play') THEN 'off_ball'
-                    WHEN regexp_matches(label, 'offensive|off\\.foul|charge') THEN 'offensive'
+                    WHEN e.subtype IN ('3','6') OR regexp_matches(label, 'loose ball|\\bl\\.b\\.foul\\b|off.ball|away.from.play') THEN 'off_ball'
+                    WHEN regexp_matches(label, 'offensive|\\boff\\.foul\\b|charge') THEN 'offensive'
                     WHEN regexp_matches(label, 'reach.in') THEN 'reach_in'
                     WHEN regexp_matches(label, 'bonus|penalty foul') THEN 'bonus'
-                    WHEN regexp_matches(label, 'personal|p\\.foul') THEN 'personal'
-                    ELSE 'unknown' END AS foul_type
+                    WHEN regexp_matches(label, 'personal|\\bp\\.foul\\b') THEN 'personal'
+                    ELSE 'unknown' END AS foul_type,
+               CASE WHEN foul_type NOT IN ('double', 'technical', 'flopping')
+                         AND a.team_id IN (g.home_team_id, g.away_team_id)
+                         AND a.team_id <> e.team_id THEN a.player_id END AS drawn_player_id
         FROM event_context e JOIN eligible_game g USING (game_id, stream_revision)
         LEFT JOIN event_actor a
           ON (e.game_id, e.stream_revision, e.seq) = (a.game_id, a.stream_revision, a.seq)
@@ -250,8 +251,12 @@ def score_shots(
         categorical_features=[len(SHOT_INPUTS)],
         random_state=0,
     )
+    weights = None
+    if "observed_date" in train:
+        days = pd.to_datetime(train["observed_date"])
+        weights = np.exp2(-(days.max() - days).dt.days.to_numpy() / 365.25)
     with threadpool_limits(limits=2):
-        model.fit(matrix(train), train["made"].astype(int))
+        model.fit(matrix(train), train["made"].astype(int), sample_weight=weights)
         result[known] = model.predict_proba(matrix(current.loc[known]))[:, 1]
     if not calibrate:
         return result, {}
@@ -287,13 +292,19 @@ def aggregate(db: duckdb.DuckDBPyConnection) -> None:
         ), shots AS (
             SELECT game_id, stream_revision, player_id,
                    count(*) AS fga, count(zone) AS mapped_fga,
-                   count(xfg) AS xfg_fga, sum(xfg) AS xfg_sum
+                   count(xfg) AS xfg_fga, sum(xfg) AS xfg_sum, sum(xpts) AS xpts_sum
             FROM shot WHERE player_id IS NOT NULL GROUP BY ALL
         ), drawn AS (
             SELECT game_id, stream_revision, drawn_player_id AS player_id,
                    count(*) AS fouls_drawn_matched,
                    count_if(foul_type = 'shooting') AS shooting_fouls_drawn,
-                   count_if(foul_type NOT IN ('shooting', 'unknown')) AS nonshooting_fouls_drawn
+                   count_if(foul_type NOT IN ('shooting', 'flagrant', 'offensive', 'unknown'))
+                       AS nonshooting_fouls_drawn,
+                   count_if(foul_type = 'offensive') AS offensive_fouls_drawn,
+                   count_if(foul_type = 'flagrant') AS flagrant_fouls_drawn,
+                   count_if(foul_type = 'take') AS take_fouls_drawn,
+                   count_if(foul_type = 'off_ball') AS off_ball_fouls_drawn,
+                   count_if(rim_contest_linked) AS rim_contest_fouls_drawn
             FROM foul WHERE drawn_player_id IS NOT NULL GROUP BY ALL
         ), fouls_against AS (
             SELECT f.game_id, f.stream_revision,
@@ -310,13 +321,23 @@ def aggregate(db: duckdb.DuckDBPyConnection) -> None:
         )
         SELECT a.*, g.game_date, g.observed_date, g.season_type,
                coalesce(s.fga, 0) AS fga, coalesce(s.mapped_fga, 0) AS mapped_fga,
-               coalesce(s.xfg_fga, 0) AS xfg_fga, s.xfg_sum,
+               coalesce(s.xfg_fga, 0) AS xfg_fga, s.xfg_sum, s.xpts_sum,
                CASE WHEN f.opponent_fouls_linked > 0 THEN coalesce(d.fouls_drawn_matched, 0)
                     END AS fouls_drawn_matched,
                CASE WHEN f.opponent_fouls_linked > 0 THEN coalesce(d.shooting_fouls_drawn, 0)
                     END AS shooting_fouls_drawn,
                CASE WHEN f.opponent_fouls_linked > 0 THEN coalesce(d.nonshooting_fouls_drawn, 0)
                     END AS nonshooting_fouls_drawn,
+               CASE WHEN f.opponent_fouls_linked > 0 THEN coalesce(d.offensive_fouls_drawn, 0)
+                    END AS offensive_fouls_drawn,
+               CASE WHEN f.opponent_fouls_linked > 0 THEN coalesce(d.flagrant_fouls_drawn, 0)
+                    END AS flagrant_fouls_drawn,
+               CASE WHEN f.opponent_fouls_linked > 0 THEN coalesce(d.take_fouls_drawn, 0)
+                    END AS take_fouls_drawn,
+               CASE WHEN f.opponent_fouls_linked > 0 THEN coalesce(d.off_ball_fouls_drawn, 0)
+                    END AS off_ball_fouls_drawn,
+               CASE WHEN f.opponent_fouls_linked > 0 THEN coalesce(d.rim_contest_fouls_drawn, 0)
+                    END AS rim_contest_fouls_drawn,
                coalesce(f.opponent_fouls, 0) AS opponent_fouls,
                coalesce(f.opponent_fouls_linked, 0) AS opponent_fouls_linked,
                coalesce(t.turnovers_linked, 0) AS turnovers_linked,
@@ -332,12 +353,12 @@ def aggregate(db: duckdb.DuckDBPyConnection) -> None:
         WITH attributed AS (
             SELECT game_id, stream_revision,
                    CASE WHEN home_shot THEN home_lineup_id ELSE away_lineup_id END AS lineup_id,
-                   true AS offense, xfg
+                   true AS offense, xfg, xpts
             FROM shot WHERE player_id IS NOT NULL AND home_shot IS NOT NULL
             UNION ALL
             SELECT game_id, stream_revision,
                    CASE WHEN home_shot THEN away_lineup_id ELSE home_lineup_id END AS lineup_id,
-                   false AS offense, xfg
+                   false AS offense, xfg, xpts
             FROM shot WHERE player_id IS NOT NULL AND home_shot IS NOT NULL
         ), totals AS (
             SELECT game_id, stream_revision, lineup_id,
@@ -346,14 +367,17 @@ def aggregate(db: duckdb.DuckDBPyConnection) -> None:
                    count(xfg) FILTER (WHERE offense) AS xfg_fga_for,
                    count(xfg) FILTER (WHERE NOT offense) AS xfg_fga_against,
                    sum(xfg) FILTER (WHERE offense) AS xfg_sum_for,
-                   sum(xfg) FILTER (WHERE NOT offense) AS xfg_sum_against
+                   sum(xfg) FILTER (WHERE NOT offense) AS xfg_sum_against,
+                   sum(xpts) FILTER (WHERE offense) AS xpts_sum_for,
+                   sum(xpts) FILTER (WHERE NOT offense) AS xpts_sum_against
             FROM attributed GROUP BY ALL
         )
         SELECT l.game_id, l.stream_revision, l.lineup_id, l.team_id, l.player_ids, g.game_date,
                g.observed_date, g.season_type, coalesce(t.fga_for, 0) AS fga_for,
                coalesce(t.fga_against, 0) AS fga_against,
                coalesce(t.xfg_fga_for, 0) AS xfg_fga_for,
-               coalesce(t.xfg_fga_against, 0) AS xfg_fga_against, t.xfg_sum_for, t.xfg_sum_against
+               coalesce(t.xfg_fga_against, 0) AS xfg_fga_against, t.xfg_sum_for, t.xfg_sum_against,
+               t.xpts_sum_for, t.xpts_sum_against
         FROM lineup l JOIN eligible_game g USING (game_id, stream_revision)
         LEFT JOIN totals t USING (game_id, stream_revision, lineup_id);
     """)
@@ -394,7 +418,7 @@ def build_season(
                 digests.append(digest)
             history = db.execute(
                 """
-                SELECT x,y,distance,three,period_ms,possession_ms,transition,zone,made
+                SELECT x,y,distance,three,period_ms,possession_ms,transition,zone,made,observed_date
                 FROM read_parquet(?) WHERE observed_date < ? AND season_type = 'regular'
                 ORDER BY observed_date, game_id, stream_revision, seq
                 """,
@@ -404,7 +428,7 @@ def build_season(
         db.register("shot_predictions", current[["game_id", "stream_revision", "seq", "xfg"]])
         db.execute("""
             CREATE TEMP TABLE shot AS
-            SELECT b.*, p.xfg FROM shot_base b JOIN shot_predictions p
+            SELECT b.*, p.xfg, (2 + b.three) * p.xfg AS xpts FROM shot_base b JOIN shot_predictions p
             USING (game_id, stream_revision, seq)
         """)
         db.execute("""
@@ -420,6 +444,26 @@ def build_season(
             ) WHERE f.foul_type = 'shooting' AND f.drawn_player_id IS NOT NULL
         """)
         aggregate(db)
+        if db.sql("""
+            SELECT count(*) FROM foul f JOIN event_context e USING (game_id,stream_revision,seq)
+            WHERE (e.subtype IN ('14','15') OR regexp_matches(lower(concat(e.subtype,' ',e.description)),
+                   'flagrant')) AND f.foul_type <> 'flagrant'
+        """).fetchall()[0] != (0,):
+            raise ValueError(f"{source.label}: flagrant source events disagree with taxonomy")
+        if (
+            db.sql("""
+            WITH expected AS (SELECT coalesce(sum(xpts),0) AS n FROM shot),
+             player AS (SELECT coalesce(sum(xpts_sum),0) AS n FROM player_game),
+             lineup AS (SELECT coalesce(sum(xpts_sum_for),0) AS scored,
+                               coalesce(sum(xpts_sum_against),0) AS conceded FROM lineup_game)
+            SELECT greatest(abs(e.n-p.n),abs(e.n-l.scored),abs(e.n-l.conceded))
+            FROM expected e CROSS JOIN player p CROSS JOIN lineup l
+        """).fetchall()[0][0]
+            > 1e-7
+        ):
+            raise ValueError(
+                f"{source.label}: expected points do not reconcile across feature grains"
+            )
         staging = Path(temporary) / source.label
         staging.mkdir()
         files = {}

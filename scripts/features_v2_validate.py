@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import Ridge
+from sklearn.model_selection import GridSearchCV
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
@@ -25,9 +26,23 @@ from bil.models.rapm.reference import RAPMDesign, _solve_rapm
 
 FAMILIES = {
     "fouls": ["fd36", "shooting_fd36", "nonshooting_fd36"],
-    "shot_quality": ["shot_xfg", "lineup_xfg_for", "lineup_xfg_against", "rim_share"],
+    "foul_subtypes": [
+        "offensive_fd36",
+        "flagrant_fd36",
+        "take_fd36",
+        "off_ball_fd36",
+        "rim_contest_fd36",
+    ],
+    "shot_quality": ["shot_xpts", "lineup_xpts_for", "lineup_xpts_against"],
+    "zones": ["rim_share", "corner_three_share", "above_break_three_share", "midrange_share"],
     "turnovers": ["live_to36", "dead_to36"],
-    "possession_context": ["transition_share", "after_timeout_share"],
+    "possession_context": [
+        "transition_share",
+        "after_timeout_share",
+        "after_make_share",
+        "after_miss_share",
+        "after_live_turnover_share",
+    ],
 }
 
 
@@ -87,19 +102,38 @@ def features(data, features_dir, split, source):
                         (WHERE shooting_fouls_drawn IS NOT NULL),0) AS shooting_fd36,
                     36*sum(nonshooting_fouls_drawn)/nullif(sum(min) FILTER
                         (WHERE nonshooting_fouls_drawn IS NOT NULL),0) AS nonshooting_fd36,
+                    sum(xpts_sum)/nullif(sum(xfg_fga),0) AS shot_xpts,
                     sum(xfg_sum)/nullif(sum(xfg_fga),0) AS shot_xfg,
+                    36*sum(offensive_fouls_drawn)/nullif(sum(min) FILTER
+                        (WHERE offensive_fouls_drawn IS NOT NULL),0) AS offensive_fd36,
+                    36*sum(flagrant_fouls_drawn)/nullif(sum(min) FILTER
+                        (WHERE flagrant_fouls_drawn IS NOT NULL),0) AS flagrant_fd36,
+                    36*sum(take_fouls_drawn)/nullif(sum(min) FILTER
+                        (WHERE take_fouls_drawn IS NOT NULL),0) AS take_fd36,
+                    36*sum(off_ball_fouls_drawn)/nullif(sum(min) FILTER
+                        (WHERE off_ball_fouls_drawn IS NOT NULL),0) AS off_ball_fd36,
+                    36*sum(rim_contest_fouls_drawn)/nullif(sum(min) FILTER
+                        (WHERE rim_contest_fouls_drawn IS NOT NULL),0) AS rim_contest_fd36,
                     36*sum(live_ball_turnovers)/nullif(sum(min),0) AS live_to36,
                     36*sum(dead_ball_turnovers)/nullif(sum(min),0) AS dead_to36
                 FROM player_box_matched GROUP BY 1
             ), player_lineups AS (
                 SELECT unnest(player_ids) AS player_id, sum(xfg_sum_for)/nullif(sum(xfg_fga_for),0)
                     AS lineup_xfg_for,
-                    sum(xfg_sum_against)/nullif(sum(xfg_fga_against),0) AS lineup_xfg_against
+                    sum(xfg_sum_against)/nullif(sum(xfg_fga_against),0) AS lineup_xfg_against,
+                    sum(xpts_sum_for)/nullif(sum(xfg_fga_for),0) AS lineup_xpts_for,
+                    sum(xpts_sum_against)/nullif(sum(xfg_fga_against),0) AS lineup_xpts_against
                 FROM lineup_game WHERE season_type = 'regular' AND observed_date < ? GROUP BY 1
             ), zones AS (
                 SELECT player_id,
                     coalesce(sum(attempts) FILTER (WHERE zone = 'Restricted Area'), 0)::DOUBLE /
-                    nullif(sum(attempts),0) AS rim_share
+                    nullif(sum(attempts),0) AS rim_share,
+                    coalesce(sum(attempts) FILTER (WHERE zone LIKE '%Corner 3'),0)::DOUBLE /
+                        nullif(sum(attempts),0) AS corner_three_share,
+                    coalesce(sum(attempts) FILTER (WHERE zone = 'Above the Break 3'),0)::DOUBLE /
+                        nullif(sum(attempts),0) AS above_break_three_share,
+                    coalesce(sum(attempts) FILTER (WHERE zone = 'Mid-Range'),0)::DOUBLE /
+                        nullif(sum(attempts),0) AS midrange_share
                 FROM zone_player_game WHERE observed_date < ? GROUP BY 1
             ), exposure AS (
                 SELECT unnest(l.player_ids) AS player_id,
@@ -108,7 +142,19 @@ def features(data, features_dir, split, source):
                            AS transition_share,
                        sum(p.possession_weight * c.after_timeout::INTEGER) /
                            nullif(sum(p.possession_weight) FILTER (WHERE c.after_timeout IS NOT NULL),0)
-                           AS after_timeout_share
+                           AS after_timeout_share,
+                       coalesce(sum(p.possession_weight) FILTER
+                           (WHERE c.possession_origin = 'after_make'), 0) /
+                           nullif(sum(p.possession_weight) FILTER
+                           (WHERE c.possession_origin <> 'unknown'),0) AS after_make_share,
+                       coalesce(sum(p.possession_weight) FILTER
+                           (WHERE c.possession_origin = 'after_miss'), 0) /
+                           nullif(sum(p.possession_weight) FILTER
+                           (WHERE c.possession_origin <> 'unknown'),0) AS after_miss_share,
+                       coalesce(sum(p.possession_weight) FILTER
+                           (WHERE c.possession_origin = 'after_turnover_live_ball'), 0) /
+                           nullif(sum(p.possession_weight) FILTER
+                           (WHERE c.possession_origin <> 'unknown'),0) AS after_live_turnover_share
                 FROM segments p JOIN possession_context c USING (game_id,stream_revision,possession_seq)
                 JOIN lineup_game l ON p.game_id=l.game_id AND p.stream_revision=l.stream_revision
                     AND l.lineup_id IN (p.home_lineup_id,p.away_lineup_id)
@@ -172,24 +218,45 @@ def target(data, source):
 def compare(data, features_dir, split):
     sources = {source.year: source for source in season_sources()}
     panels = {}
-    for year in (2019, 2020, 2021, 2022):
+    for year in sorted(y for y in sources if y <= 2022 and y - 1 in sources):
         inputs, _ = features(data, features_dir, split, sources[year - 1])
-        panels[year] = inputs.join(target(data, sources[year]), how="inner")
+        panels[year] = inputs.join(target(data, sources[year]), how="inner").assign(panel_year=year)
     extra = [name for cols in FAMILIES.values() for name in cols]
-    arms = {"box": [], "all": extra, **FAMILIES}
-    results = {}
+    arms = {
+        "box": [],
+        "all": extra,
+        **FAMILIES,
+        "make_probability_only": ["shot_xfg", "lineup_xfg_for", "lineup_xfg_against"],
+    }
+    results = {"training_rows": {}, "training_years": {}, "ridge_alpha": {}}
     for response in ("offense", "defense"):
         outcomes, clusters = [], []
         predictions: dict[str, list] = {arm: [] for arm in arms}
         for year in (2021, 2022):
             train = pd.concat([panel for y, panel in panels.items() if y < year])
             score = panels[year]
+            years = train["panel_year"].to_numpy()
+            folds = [
+                (np.flatnonzero(years < inner), np.flatnonzero(years == inner))
+                for inner in sorted(set(years))[2:]
+            ]
+            results["training_rows"][year] = len(train)
+            results["training_years"][year] = sorted(set(map(int, years)))
             for arm, additional in arms.items():
                 names = [*FEATURE_CODES, *additional]
-                model = make_pipeline(
-                    SimpleImputer(keep_empty_features=True), StandardScaler(), Ridge(alpha=100)
+                pipeline = make_pipeline(
+                    SimpleImputer(keep_empty_features=True), StandardScaler(), Ridge()
+                )
+                model = GridSearchCV(
+                    pipeline,
+                    {"ridge__alpha": [10, 30, 100, 300, 1000]},
+                    cv=folds,
+                    scoring="neg_mean_squared_error",
                 )
                 model.fit(train[names], train[response])
+                results["ridge_alpha"][f"{response}/{year}/{arm}"] = model.best_params_[
+                    "ridge__alpha"
+                ]
                 predictions[arm].append(model.predict(score[names]))
             outcomes.append(score[response])
             clusters.extend(score.index.astype(int))
