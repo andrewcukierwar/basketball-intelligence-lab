@@ -154,6 +154,10 @@ def test_verify_historical_rejects_an_out_of_tolerance_correlation() -> None:
     checks["outer_gold_2023_25:all:total:darko_dpm:openrapm"] = 0.9094396918
     with pytest.raises(ValueError, match="openrapm differs"):
         supp.verify_historical(checks)
+    checks = _complete_checks()
+    checks[min(checks)] = float("nan")
+    with pytest.raises(ValueError, match="differs by nan"):
+        supp.verify_historical(checks)
 
 
 def _published() -> tuple[dict, dict]:
@@ -217,3 +221,14 @@ def test_pinned_report_matches_the_committed_supplement() -> None:
     supplement = json.loads(supp.SUPPLEMENT.read_text())
     assert supplement["binding"]["m11_final_report_sha256"] == supp.REPORT_SHA256
     assert supplement["reproduction"]["historical_prediction_correlation_checks"] == 22
+
+
+def test_verify_arc_results_rejects_changed_results(tmp_path: Path) -> None:
+    copy = tmp_path / "arc-loki-validation-v3.json"
+    shutil.copy(supp.ARC_RESULTS, copy)
+    supp.verify_arc_results(copy)
+    copy.write_text(copy.read_text() + " ")
+    with pytest.raises(ValueError, match="differ from their pinned version"):
+        supp.verify_arc_results(copy)
+    supplement = json.loads(supp.SUPPLEMENT.read_text())
+    assert supplement["binding"]["arc_results_sha256"] == supp.ARC_RESULTS_SHA256

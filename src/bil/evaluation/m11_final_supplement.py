@@ -60,6 +60,8 @@ GAME_SLOTS: tuple[MinutesView, ...] = ("projected", "actual")
 TOLERANCE = m11_final.TOLERANCE
 # The published #349 report (merge 9637217). Its freeze digest pins the freeze manifest in turn.
 REPORT_SHA256 = "e2c3b3838f3071e1de483d4fc6d50310c05795b11ae52867fc99a594aca4cb14"
+# The ARC v3 validation results the mechanism correction reads (#520 supplement binding).
+ARC_RESULTS_SHA256 = "5d48a7011ce443919dd8d215c6c27f9ee1ed1595907f1eee892638e1dd958c88"
 # Historical regime blocks the frozen analysis must cover: every regular-season regime and the
 # postseason ``all`` block of each cohort.
 HISTORICAL_REGIMES: dict[str, tuple[str, ...]] = {
@@ -83,6 +85,15 @@ def verify_report(path: Path = m11_final.REPORT) -> dict[str, Any]:
         raise ValueError(f"The M11 final report differs from its published version ({digest})")
     report: dict[str, Any] = read_json(path)
     return report
+
+
+def verify_arc_results(path: Path = ARC_RESULTS) -> dict[str, Any]:
+    """Read the ARC v3 validation results after checking them against their pinned digest."""
+    digest = sha256_file(path)
+    if digest != ARC_RESULTS_SHA256:
+        raise ValueError(f"The ARC validation results differ from their pinned version ({digest})")
+    results: dict[str, Any] = read_json(path)
+    return results
 
 
 def verify_analysis(
@@ -112,6 +123,7 @@ def bind(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
     if _git("status", "--porcelain", "--", "src"):
         raise ValueError("Commit the source tree before running the supplement")
     report = verify_report()
+    arc_results = verify_arc_results()
     freeze_sha = sha256_file(m11_final.FREEZE)
     if report["freeze_sha256"] != freeze_sha:
         raise ValueError("The M11 final report and freeze manifest differ")
@@ -127,6 +139,7 @@ def bind(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
         "frozen": frozen,
         "analysis": analysis,
         "report": report,
+        "arc_results": arc_results,
         "record": {
             "code_commit": _git("rev-parse", "HEAD"),
             "m11_final_freeze_sha256": freeze_sha,
@@ -134,7 +147,7 @@ def bind(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
             "m11_final_report_sha256": REPORT_SHA256,
             "benchmark_sha256": benchmark_sha,
             "analysis_sha256": sha256_file(analysis_path),
-            "arc_results_sha256": sha256_file(ARC_RESULTS),
+            "arc_results_sha256": ARC_RESULTS_SHA256,
         },
     }
 
@@ -261,9 +274,10 @@ def verify_historical(checks: Mapping[str, float]) -> dict[str, Any]:
             f"Historical correlation coverage differs: {len(missing)} missing "
             f"{missing[:3]}, {len(extra)} unexpected {extra[:3]}"
         )
+    for key, gap in checks.items():
+        if not np.isfinite(gap) or gap > TOLERANCE:
+            raise ValueError(f"Historical correlation {key} differs by {gap}")
     worst = max(checks, key=lambda k: checks[k])
-    if checks[worst] > TOLERANCE:
-        raise ValueError(f"Historical correlation {worst} differs by {checks[worst]}")
     return {
         "regimes": len({k.rsplit(":", 3)[0] for k in checks}),
         "pairs": len(checks),
@@ -531,7 +545,7 @@ def run(data: Path, benchmark: Path, analysis_path: Path) -> dict[str, Any]:
         },
         "cohorts": cohorts,
         "year_to_year": stability,
-        "arc_mechanism_correction": arc_correction(read_json(ARC_RESULTS), report["orthogonality"]),
+        "arc_mechanism_correction": arc_correction(bound["arc_results"], report["orthogonality"]),
     }
 
 
