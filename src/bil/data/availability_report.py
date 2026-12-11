@@ -7,7 +7,7 @@ import json
 import re
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from importlib import import_module
@@ -29,6 +29,85 @@ TEAM_MARKERS = {
 Fragment = tuple[float, str]
 Page = list[tuple[float, list[Fragment]]]
 
+# Injury-severity tiers (#489): deterministic keyword classification of the printed
+# report reason. Rules are evaluated in declared precedence order (organisational
+# assignment/suspension first, then illness, then surgical/major, then rest/load,
+# then minor soft tissue); the first match wins. Anything else — including an
+# empty reason — is "unknown" (fail-closed: never upgraded or downgraded by guess).
+SEVERITY_TIERS = (
+    "rest_load_mgmt",
+    "illness",
+    "minor_soft_tissue",
+    "major_surgery_return",
+    "g_league_two_way",
+    "personal_suspension",
+    "unknown",
+)
+_SEVERITY_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
+    (
+        "g_league_two_way",
+        (re.compile(r"\bg[-\s]?league\b"), re.compile(r"\btwo[-\s]?way\b")),
+    ),
+    (
+        "personal_suspension",
+        (re.compile(r"\bsuspension\b"), re.compile(r"\bsuspended\b"), re.compile(r"\bpersonal\b")),
+    ),
+    (
+        "illness",
+        (
+            re.compile(r"\billness\b"),
+            re.compile(r"\bflu\b"),
+            re.compile(r"\bfever\b"),
+            re.compile(r"\bcovid\b"),
+            re.compile(r"\bcontagious\b"),
+            re.compile(r"\bnot feeling well\b"),
+        ),
+    ),
+    (
+        "major_surgery_return",
+        (
+            re.compile(r"\bsurger\w*\b"),
+            re.compile(r"\bacl\b"),
+            re.compile(r"\bachilles\b"),
+            re.compile(r"\bpost[-\s]?op\w*\b"),
+        ),
+    ),
+    (
+        "rest_load_mgmt",
+        (
+            re.compile(r"\brest\b"),
+            re.compile(r"\brested\b"),
+            re.compile(r"\bload management\b"),
+        ),
+    ),
+    (
+        "minor_soft_tissue",
+        (
+            re.compile(r"\bsprain\w*\b"),
+            re.compile(r"\bstrain\w*\b"),
+            re.compile(r"\bsoreness\b"),
+            re.compile(r"\bsore\b"),
+            re.compile(r"\btendinitis\b"),
+            re.compile(r"\btendinopathy\b"),
+            re.compile(r"\bcontusion\b"),
+            re.compile(r"\bbruise\w*\b"),
+            re.compile(r"\bspasm\w*\b"),
+            re.compile(r"\bminor\b"),
+        ),
+    ),
+)
+
+
+def classify_injury_reason(reason: str) -> str:
+    """Map a printed injury-report reason to a #489 severity tier (deterministic)."""
+    text = reason.casefold()
+    if not text.strip():
+        return "unknown"
+    for tier, patterns in _SEVERITY_RULES:
+        if any(pattern.search(text) for pattern in patterns):
+            return tier
+    return "unknown"
+
 
 @dataclass(frozen=True)
 class PlayerStatus:
@@ -36,6 +115,13 @@ class PlayerStatus:
     status: str
     page: int
     ordinate: float
+    # Printed reason text (single-line, or the joined wrapped continuation for
+    # two-line reasons; empty when the report printed none). #489.
+    reason: str = ""
+
+    @property
+    def severity(self) -> str:
+        return classify_injury_reason(self.reason)
 
 
 @dataclass(frozen=True)
@@ -78,7 +164,9 @@ class _Team:
             elif normalized in self.players:
                 self.errors.add("duplicate_player")
             else:
-                self.players[normalized] = PlayerStatus(name, status.casefold(), page, ordinate)
+                self.players[normalized] = PlayerStatus(
+                    name, status.casefold(), page, ordinate, reason
+                )
         elif reason:
             self.errors.add("unattributed_reason_row")
 
@@ -163,15 +251,21 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
     """Resolve the printed rows with header-derived columns and carry context across pages."""
     columns: list[float] = []
     teams: dict[tuple[date, str, str], _Team] = {}
+    # Wrapped-reason fragments paired to their player row (#489): collected now,
+    # joined onto empty player reasons after the parse (see results loop).
+    wrapped: dict[tuple[date, str, str], list[tuple[int, float, str]]] = defaultdict(list)
     day: date | None = None
     matchup: str | None = None
     team: _Team | None = None
+    team_key: tuple[date, str, str] | None = None
     for page, lines in enumerate(pages, start=1):
         rows, columns = _page_rows(lines, published, columns)
         continuations = _wrapped_reason_rows(rows)
         for ordinate, cells in rows:
             if _reason_only(cells):
                 if ordinate in continuations:
+                    if team_key is not None:
+                        wrapped[team_key].append((page, ordinate, cells[6]))
                     continue
                 if team is None:
                     raise ValueError("unattributed reason row has no printed team context")
@@ -183,15 +277,16 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
                     abs(next_day - published.date()) > timedelta(days=3)
                 ):
                     raise ValueError("game dates disagree with the bounded report calendar")
-                day, matchup, team = next_day, None, None
+                day, matchup, team, team_key = next_day, None, None, None
             if cells[2]:
                 if not MATCHUP.fullmatch(cells[2]):
                     raise ValueError("unrecognized printed matchup")
-                matchup, team = "".join(cells[2].split()), None
+                matchup, team, team_key = "".join(cells[2].split()), None, None
             if cells[3]:
                 if day is None or matchup is None:
                     raise ValueError("submitted team has no game-date and matchup context")
                 key = (day, matchup, cells[3])
+                team_key = key
                 team = teams.setdefault(key, _Team())
             if team is not None:
                 team.add(cells, page, ordinate)
@@ -206,13 +301,35 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
         if not builder.players and builder.marker is None:
             builder.errors.add("missing_submission_content")
         status = "invalid" if builder.errors else builder.marker or "reported"
+        players = tuple(builder.players.values())
+        fragments = wrapped.get((day, matchup, name), [])
+        if fragments:
+            joined: list[PlayerStatus] = []
+            for player in players:
+                if not player.reason:
+                    parts = [
+                        text
+                        for ordinate, text in sorted(
+                            (
+                                (ordinate, text)
+                                for page_no, ordinate, text in fragments
+                                if page_no == player.page
+                                and abs(abs(ordinate - player.ordinate) - 7) <= 0.15
+                            ),
+                            reverse=True,
+                        )
+                    ]
+                    if parts:
+                        player = replace(player, reason=" ".join(parts))
+                joined.append(player)
+            players = tuple(joined)
         results.append(
             TeamSubmission(
                 day,
                 matchup,
                 name,
                 status,
-                tuple(builder.players.values()),
+                players,
                 tuple(sorted(builder.errors)),
             )
         )
@@ -258,6 +375,15 @@ def main() -> None:
                 "available_at": report.available_at.isoformat(),
                 "teams": dict(sorted(Counter(item.status for item in report.submissions).items())),
                 "player_status_rows": sum(len(item.players) for item in report.submissions),
+                "severity": dict(
+                    sorted(
+                        Counter(
+                            player.severity
+                            for item in report.submissions
+                            for player in item.players
+                        ).items()
+                    )
+                ),
             },
             sort_keys=True,
         )
