@@ -105,3 +105,5 @@ def test_invalid_minutes_raise():
         classify_appearance(ev(minutes=math.nan))
     with pytest.raises(ValueError, match="invalid box minutes"):
         classify_appearance(ev(minutes=-1.0))
+    with pytest.raises(ValueError, match="invalid box minutes"):
+        classify_appearance(ev(minutes=math.inf))

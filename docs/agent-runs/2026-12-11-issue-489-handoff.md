@@ -13,8 +13,8 @@ Verification:
 
 - New suites: test_availability_report (severity table/reason capture/wrapped join), test_appearance (precedence matrix), test_pregame_lineup_capture (fake fetcher: window filter, post-tip skip, 0444, market receipt), test_market_eval (details-derived spread, pre-tip guard, unknown-tip/naive refusal, round-trip), test_market_eval_lineage, test_availability_489_eval (exact MAE/diagnostic values, determinism, future-append invariance, clock validation).
 - Installer dry-run renders all three plists, installs nothing.
-- Existing availability/local-capture/audit suites pass; ruff check/format and `mypy src` clean. Full suite `pytest -q`: 1730 passed, 4 skipped.
-- Independent review: cycle 1 found 5 blockers (wrapped-join misattachment, fail-open lineup guard, market sign fallback, guard evasion, Achilles precedence) + major suggestions; all fixed with regression tests — see fix commit.
+- Existing availability/local-capture/audit suites pass; ruff check/format and `mypy src` clean. Full suite `pytest -q`: 1747 passed, 4 skipped.
+- Independent review: cycle 1 found 5 blockers (wrapped-join misattachment, fail-open lineup guard, market sign fallback, guard evasion, Achilles precedence) + major suggestions; all fixed with regression tests. Cycle 2 re-review: APPROVE, no blockers (residual inf-minutes/clock-wrapper hardenings applied in the same fix commit).
 
 Key decisions/tradeoffs:
 

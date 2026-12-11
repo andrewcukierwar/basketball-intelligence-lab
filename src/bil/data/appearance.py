@@ -41,7 +41,9 @@ class AppearanceEvidence:
 
 def classify_appearance(evidence: AppearanceEvidence) -> str:
     """One of STATUSES, by the declared precedence (see module docstring)."""
-    if evidence.minutes is not None and (math.isnan(evidence.minutes) or evidence.minutes < 0):
+    if evidence.minutes is not None and (
+        math.isnan(evidence.minutes) or math.isinf(evidence.minutes) or evidence.minutes < 0
+    ):
         raise ValueError(f"invalid box minutes for {evidence.game_id}/{evidence.player_id}")
     if evidence.minutes is not None and evidence.minutes > 0:
         return "played"

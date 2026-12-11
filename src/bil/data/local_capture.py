@@ -989,6 +989,11 @@ def run_pregame_lineup_capture(
             raise LocalCaptureError(f"{label} clock must be timezone-aware")
         return value.astimezone(UTC)
 
+    def _checked_now() -> datetime:
+        # Validating clock for _fetch_and_store entry timestamps in this job, so
+        # every observed_utc is checked the same way as the tip guards.
+        return _now_utc("fetch")
+
     http_cache_path = store / "state" / "http_cache_pregame_lineup.json"
     http_cache: dict[str, dict[str, Any]] = _load_json_file(http_cache_path, {})
 
@@ -1000,7 +1005,7 @@ def run_pregame_lineup_capture(
         http_cache,
         key="espn_scoreboard",
         url=ESPN_SCOREBOARD_URL,
-        now_fn=now_fn,
+        now_fn=_checked_now,
         validator=_validate_json_object,
     )
     entries.append(sb_entry)
@@ -1050,7 +1055,7 @@ def run_pregame_lineup_capture(
             http_cache,
             key=f"summary_{event_id}",
             url=ESPN_SUMMARY_TEMPLATE.format(event_id=event_id),
-            now_fn=now_fn,
+            now_fn=_checked_now,
             use_cache=False,
             validator=_validate_json_object,
         )
