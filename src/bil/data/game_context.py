@@ -206,10 +206,80 @@ def coach_at(events: list[dict[str, Any]], day: date) -> dict[str, Any] | None:
         if date.fromisoformat(e["effective_from"]) <= day
         and day < date.fromisoformat(e["effective_until"])
         and date.fromisoformat(e["known_on"]) < day
+        and day.isoformat() not in e.get("excluded_dates", {})
     ]
     if len(eligible) > 1:
         raise ValueError("Overlapping verified head-coach appointments")
     return eligible[0] if eligible else None
+
+
+def load_coaches(path: Path) -> dict[int, list[dict[str, Any]]]:
+    """Validate a dated appointment ledger before it is joined to games."""
+    rows = json.loads(path.read_bytes())
+    if not isinstance(rows, list):
+        raise ValueError(f"{path}: coaching ledger must be a JSON array")
+    teams: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        try:
+            team = int(row["team_id"])
+            coach = int(row["head_coach_id"])
+            first = date.fromisoformat(row["effective_from"])
+            until = date.fromisoformat(row["effective_until"])
+            known = date.fromisoformat(row["known_on"])
+            tenure = date.fromisoformat(row.get("tenure_from", first.isoformat()))
+            exceptions = row.get("excluded_dates", {})
+            valid = (
+                str(team) == str(row["team_id"])
+                and str(coach) == str(row["head_coach_id"])
+                and team > 0
+                and coach > 0
+                and first < until
+                and known < until
+                and tenure <= first
+                and isinstance(row["source"], str)
+                and bool(row["source"].strip())
+                and all(
+                    type(row[flag]) is bool for flag in ("midseason", "offseason_change", "interim")
+                )
+                and not (row["midseason"] and row["offseason_change"])
+                and isinstance(exceptions, dict)
+                and all(
+                    first <= date.fromisoformat(day) < until
+                    and day == date.fromisoformat(day).isoformat()
+                    and isinstance(source, str)
+                    and bool(source.strip())
+                    for day, source in exceptions.items()
+                )
+            )
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise ValueError(f"{path}: invalid coaching appointment {row!r}") from exc
+        if not valid:
+            raise ValueError(f"{path}: invalid coaching appointment for team {team}")
+        teams[team].append(
+            {
+                **row,
+                "head_coach_id": str(coach),
+                "effective_from": first.isoformat(),
+                "effective_until": until.isoformat(),
+                "known_on": known.isoformat(),
+                "tenure_from": tenure.isoformat(),
+            }
+        )
+    for team, appointments in teams.items():
+        appointments.sort(key=lambda row: row["effective_from"])
+        previous = None
+        for row in appointments:
+            if previous and row["effective_from"] < previous["effective_until"]:
+                raise ValueError(f"{path}: overlapping coaching appointments for team {team}")
+            if row["tenure_from"] != row["effective_from"] and not (
+                previous
+                and row["effective_from"] == previous["effective_until"]
+                and row["head_coach_id"] == previous["head_coach_id"]
+                and row["tenure_from"] == previous["tenure_from"]
+            ):
+                raise ValueError(f"{path}: unverified continuous coaching tenure for team {team}")
+            previous = row
+    return teams
 
 
 def _seed(
@@ -404,7 +474,8 @@ def ledger(
                         "head_coach_id": coach["head_coach_id"] if coach else None,
                         "coach_source": coach["source"] if coach else None,
                         "coach_tenure_days": (
-                            day - date.fromisoformat(coach["effective_from"])
+                            day
+                            - date.fromisoformat(coach.get("tenure_from", coach["effective_from"]))
                         ).days
                         if coach
                         else None,
@@ -495,10 +566,7 @@ def main() -> None:
                     point = float(row["latitude"]), float(row["longitude"])
                     if coords.setdefault(key, point) != point:
                         raise ValueError(f"Conflicting coordinates for {key}")
-    coaches: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    if args.coaches:
-        for row in json.loads(args.coaches.read_bytes()):
-            coaches[int(row["team_id"])].append(row)
+    coaches = load_coaches(args.coaches) if args.coaches else {}
     completed = [
         row
         for row in games

@@ -6,7 +6,8 @@ The original retrospective ledger contained 65,064 team-game rows across
 32,532 completed games from 2001–02 through December 8 of 2026–27.
 The v3 audit completes venue and travel coverage for #488. Verified
 team-game coach appointments are tracked in #524 and prospective capture
-in #483.
+in #483. The [dated coaching pilot](game-context-coaching-pilot.md)
+documents its separate source and coverage.
 
 ## Sources and pregame boundary
 
