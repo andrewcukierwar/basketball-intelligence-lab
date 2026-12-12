@@ -420,6 +420,31 @@ def test_builder_refuses_tier_mismatch_and_starter_fields() -> None:
         build_snapshot_panel([bad], [], _history_index_2025(), slice_name="x", tier="strict")
 
 
+def test_scenario_builder_refuses_any_strict_usable_team() -> None:
+    # NB2: a strict-tier snapshot where only ONE team is strict-usable (the
+    # game-level all-teams flag is therefore false) must still never enter
+    # the retrospective-scenario slice.
+    snap = _snapshot(tier="strict")
+    snap.teams = (
+        FakeTeam("T1", (FakePlayer(1),), strict_usable=True, scenario_usable=True),
+        FakeTeam(
+            "T2",
+            (FakePlayer(2),),
+            strict_usable=False,
+            scenario_usable=True,
+            fallback_reason="unusable_team_submission",
+        ),
+    )
+    with pytest.raises(ValueError, match="never pooled"):
+        build_snapshot_panel(
+            [snap],
+            [],
+            _history_index_2025(),
+            slice_name="2026_nov27_30_scenario",
+            tier="retrospective_scenario",
+        )
+
+
 def test_later_starter_receipt_excluded_from_t30() -> None:
     origin = datetime(2026, 12, 1, 22, 30, tzinfo=UTC)
     receipts = [

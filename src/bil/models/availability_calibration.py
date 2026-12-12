@@ -41,10 +41,11 @@ Separate predeclared variants (never bundled)
   (days since last play): never ``8``, 0-2d ``0``, 3-7d ``2``, 8-21d ``4``,
   22-45d ``6``, 46+d ``8``; i.e. ``cond = ((apps+2)*cond_hist + k*league) /
   (apps+2+k)``. Points other than conditional minutes are unchanged.
-* moved-interval variant: point estimates identical to history; intervals
-  use train-residual quantiles split moved/stable (falling back to pooled
-  below 30 residuals per slice), following the ``box_forecast`` widening
-  pattern. The history arm itself uses pooled residual quantiles.
+* moved-interval variant: point estimates identical to history; moved rows
+  use moved-specific train-residual quantiles (falling back to pooled below
+  30 moved residuals) while stable rows use pooled train quantiles,
+  following the ``box_forecast`` widening pattern. The history arm itself
+  uses pooled residual quantiles for every row.
 
 Labels and denominators
 -----------------------
@@ -562,10 +563,15 @@ def build_snapshot_panel(
                 )
             funnel["games_excluded_tier"] += 1
             continue
-        if tier != "strict" and snap_tier == "strict" and getattr(snapshot, "strict_usable", False):
+        if (
+            tier != "strict"
+            and snap_tier == "strict"
+            and any(t.strict_usable for t in snapshot.teams)
+        ):
             raise ValueError(
-                "strict-usable snapshot passed to the retrospective-scenario "
-                "builder; strict and scenario are never pooled"
+                "strict_usable team in a strict-tier snapshot passed to the "
+                "retrospective-scenario builder; strict and scenario are "
+                "never pooled"
             )
         funnel["games"] += 1
         origin = snapshot.origin
@@ -770,13 +776,14 @@ def _quantile(sorted_values: Sequence[float], q: float) -> float:
 
 
 def conditional_interval_quantiles(
-    train_rows: Sequence[CalibrationRow], arm: str, train: TrainStats, *, split_moved: bool
+    train_rows: Sequence[CalibrationRow], arm: str, train: TrainStats, *, moved_specific: bool
 ) -> dict[str, dict[str, tuple[float, float]]]:
     """Train-residual quantiles for conditional-minutes intervals (80/90%).
 
     Residuals are ``y_minutes_norm - cond_minutes`` on train rows with
-    ``y_play == 1``. With ``split_moved`` each slice needs >=
-    ``MIN_INTERVAL_RESIDUAL_N`` residuals or it falls back to pooled.
+    ``y_play == 1``. With ``moved_specific``, moved rows use moved-only
+    quantiles when at least ``MIN_INTERVAL_RESIDUAL_N`` moved residuals
+    exist (else pooled); stable rows always use pooled quantiles.
     """
 
     def residuals(rows: Sequence[CalibrationRow]) -> list[float]:
@@ -791,9 +798,10 @@ def conditional_interval_quantiles(
         return sorted(out)
 
     groups: dict[str, Sequence[CalibrationRow]] = {"pooled": train_rows}
-    if split_moved:
+    if moved_specific:
+        # No "stable" group: stable rows deliberately use pooled quantiles
+        # (see _interval), so computing stable-specific quantiles is dead.
         groups["moved"] = [r for r in train_rows if r.features.moved]
-        groups["stable"] = [r for r in train_rows if not r.features.moved]
     result: dict[str, dict[str, tuple[float, float]]] = {}
     pooled_res = residuals(train_rows)
     for level, (qlo, qhi) in (("80", (0.10, 0.90)), ("90", (0.05, 0.95))):
@@ -819,10 +827,10 @@ def _interval(
     quantiles: dict[str, dict[str, tuple[float, float]]],
     level: str,
     *,
-    split_moved: bool,
+    moved_specific: bool,
 ) -> tuple[float, float]:
     entry = quantiles[level]
-    lo_r, hi_r = entry["moved" if moved and split_moved else "pooled"]
+    lo_r, hi_r = entry["moved" if moved and moved_specific else "pooled"]
     return (max(0.0, cond + lo_r), max(max(0.0, cond + lo_r), cond + hi_r))
 
 
@@ -929,7 +937,7 @@ def score_slice(
                 continue
             scored.append((r, estimate(r, arm, train)))
         quantiles = conditional_interval_quantiles(
-            train_rows, arm, train, split_moved=(arm == ARM_HISTORY_MOVED)
+            train_rows, arm, train, moved_specific=(arm == ARM_HISTORY_MOVED)
         )
         play_pairs = [(e.p_play, _require_y_play(r)) for r, e in scored if r.y_play is not None]
         start_pairs = [
@@ -955,7 +963,7 @@ def score_slice(
                     r.features.moved,
                     quantiles,
                     level,
-                    split_moved=(arm == ARM_HISTORY_MOVED),
+                    moved_specific=(arm == ARM_HISTORY_MOVED),
                 )
                 hits += int(lo <= _require_minutes_norm(r) <= hi)
             coverage[level] = {

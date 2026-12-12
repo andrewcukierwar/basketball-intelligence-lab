@@ -25,7 +25,7 @@ the Dec-11 receipt.
 | 2026 Nov 27–30 scenario (retrospective only) | **Retain simple probabilities + wider uncertainty** | History play Brier 0.3795 worse than base 0.1711; 90% coverage 0.782; team-sum MAE vs 240 = 91.0 minutes. |
 | 2026 Dec 1 strict | **Retain simple probabilities + wider uncertainty** | Effective n = 161 scored play rows / 5 both-usable games, below the 200 gate; history Brier 0.3445 vs base 0.1747. |
 | Absence-shrinkage variant (separate) | **Not retained as primary** | Historical conditional MAE worsens 5.50 → 5.75 (team-sum improves 26.0 → 21.3); mixed on 2026 slices. |
-| Moved-interval variant (separate) | **Retain split intervals where slice n ≥ 30** | Coverage improves only marginally (historical 90%: 0.896 → 0.897; Nov scenario 0.782 → 0.796, still fails). |
+| Moved-interval variant (separate) | **Retain moved-specific intervals where moved slice n ≥ 30 (stable rows pooled)** | Coverage improves only marginally (historical 90%: 0.896 → 0.897; Nov scenario 0.782 → 0.796, still fails). |
 | #170 weight diagnostic (labelled only) | **Diagnostic only, never a probability** | On 2026 slices most weights are 0/1: play Brier ≈ base but clipped log loss 0.82–0.87 with 522/527 and 159/161 rows floored at ε=0.01. |
 | Later confirmed starters (T−30) | **Zero-row arm** | No pregame-lineup captures exist locally; #539 snapshots carry no starter fields (asserted in code). |
 
@@ -36,7 +36,7 @@ scored play rows; 90%-interval acceptance [0.85, 0.95]; log-loss clip
 ## What shipped
 
 `src/bil/models/availability_calibration.py` (plus `tests/test_availability_calibration_545.py`,
-16 synthetic tests):
+17 synthetic tests):
 
 - **Panel builders.** Historical recent-team candidates generalizing
   `pregame_roles` (last-10 team games, previous-season fill, regular season
@@ -61,7 +61,9 @@ scored play rows; 90%-interval acceptance [0.85, 0.95]; log-loss clip
   Train base rates, the #170 weight diagnostic (ε=0.01 clip, floored count
   reported), the absence-bucket shrinkage variant (k = never 8, 0–2d 0,
   3–7d 2, 8–21d 4, 22–45d 6, 46+d 8, toward the train league active mean),
-  and the moved/stable split-residual interval variant are implemented as
+  and the moved-specific residual interval variant (moved rows use
+  moved-only train quantiles when ≥30 moved residuals exist, else pooled;
+  stable rows always use pooled train quantiles) are implemented as
   **separate** arms.
 - **Scoring.** Brier, clipped log loss, 10-bin reliability (bins <30
   suppressed), conditional MAE (normalized primary, raw sensitivity),
@@ -245,16 +247,18 @@ Pinned digests from this run (private artifacts; hashes only published):
 
 ## Validation
 
-- `tests/test_availability_calibration_545.py`: 16 synthetic tests — unknown
+- `tests/test_availability_calibration_545.py`: 17 synthetic tests — unknown
   never scored as 0; P(start) product invariant/bounds; later-box mutation
   leaves earlier features identical (leakage); post-origin starter receipt
   excluded from the T−30 arm; strict/scenario pooling refused by builder
-  and scorer; OT normalization; cold/moved/absence slices; empty-bin
-  suppression; team-sum reconciliation without renormalization; empty-train
-  fail-closed.
+  (including any-single-strict-usable-team) and scorer; OT normalization;
+  cold/moved/absence slices; empty-bin suppression; team-sum reconciliation
+  without renormalization; empty-train fail-closed.
 - Clean-archive (`git archive` + new files, no `data/`) import + tests pass;
   installed-layout wheel (uv-built, `PYTHONPATH` to the install target, no
   `src/`) import passes.
-- Full suite in the worktree: **2221 passed, 4 skipped** (baseline main
-  2205/4 + 16 new). `ruff check`, `ruff format --check`, and `mypy` (strict)
-  pass on the new module.
+- Full suite in the worktree: **2222 passed, 4 skipped** (baseline main
+  2205/4 + 17 new; the 17th is the PR #593 mixed-team scenario-guard test).
+  `ruff check`, `ruff format --check`, and `mypy` (strict) pass on the new
+  module. The PR #593 repair rerun reproduced byte-identical evidence
+  digests (`summary.json` `6fd14d5b…`, `panel.csv` `2d275a56…`).
