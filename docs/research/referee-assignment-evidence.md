@@ -14,7 +14,7 @@ against explicit gates.
 | Layer | When it exists | Timing evidence | Permitted use here |
 | --- | --- | --- | --- |
 | **Assignment** | Crew published by the league before the game | Source publication timestamp plus our capture timestamp | The only layer the pregame lookup accepts (`assignment` records), and only when both times are ≤ the forecast origin |
-| **Substitution** | A named replacement for an assigned official, published before the game (contract definition; real notice format unverified) | Same pair of timestamps; carries `replaces_official_id` | Replaces that member in the effective crew once visible; a missing or ambiguous target fails validation |
+| **Substitution** | A named replacement for an assigned official, published before the game (contract definition; real notice format unverified) | Same pair of timestamps; carries `replaces_official_id` | Replaces that member in the effective crew once visible; sequential snapshots apply cumulatively (chains and reinstatement included) and expire at a newer assignment; a missing or ambiguous target fails validation |
 | **Alternate** | Official listed as alternate, not assigned to work the game | Same pair of timestamps | Reported separately, never counted in the crew |
 | **Observed event official** | ID credited on foul/turnover/violation events in the final feed | Event time only (game clock); feed capture is postgame | Retrospective diagnostics and postgame audit (`ObservedOfficialSet`, `reconcile_after_game`) only |
 
@@ -148,10 +148,20 @@ snapshots are unchanged (303 and 336 common games, zero set differences).
   regular game with at least two IDs (one two-ID game each in 2023–24/2024–25).
 - **Pregame assignment (the layer a forecast needs):** zero captured receipts locally, so
   coverage is *missing*, not a measured zero from an attempted capture.
-- **By clock:** the pinned schedule files carry game dates but no tip-off clock, so
-  tip-lead coverage cannot be computed from them. `coverage_report` requires explicit
-  `ScheduledGame.tip_at` values and reports assigned/incomplete/unresolved/missing by
-  season era at each lead (default 24h, 1h, 30m); the pilot in §5 supplies the real clocks.
+- **By clock (measured, zero receipts):** the pinned ESPN schedules
+  (`data/raw/m12-sdv/espn/nba_schedule_2026.parquet` / `_2027.parquet`) carry
+  `game_date_time` TIMESTAMPTZ with `time_valid`, joined to NBA game IDs through
+  `data/raw/m12-sdv/crosswalk/nba_schedule_crosswalk_<season>.parquet`. (The stats-side
+  `nba_schedule_*.parquet` files are the date-only ones; the earlier "no tip clocks"
+  reading was wrong.) Mapped NBA regular-season games with a valid clock: **1,223 of the
+  1,230** scheduled in 2025–26 (7 regular games are `stats_only` in the crosswalk, with no
+  ESPN row mapped) and **342** in 2026–27 (the crosswalk snapshot maps through Dec 8; the
+  remaining 888 ESPN rows are `espn_only` there). All mapped regular rows have
+  `time_valid`. Running `coverage_report` with zero receipts at 24h/1h/30m leads therefore
+  gives, for every era × lead: era 2026 scheduled 1,223, assigned 0, missing 1,223;
+  era 2027 scheduled 342, assigned 0, missing 342. Reproduce with
+  `scripts/referee_assignment_coverage.py` (command and full output log in the handoff);
+  it also prints the archived observed counts above from the same pinned files.
 
 ## 4. Contract implemented (`bil.data.official_assignments`)
 
@@ -165,16 +175,27 @@ snapshots are unchanged (303 and 336 common games, zero set differences).
   resolve to `unresolved`. The immutable receipt binds a version, canonical SHA-256 and availability clock.
   A crosswalk available after origin supplies no names.
 - `lookup_pregame_crew`: visible only if `published_at ≤ origin` **and**
-  `captured_at ≤ origin`; the highest visible revision per kind wins; visible substitutions
-  with a target replace that member; alternates never join the crew. Statuses are
-  `assigned` (full-size crew, every identity verified), `unresolved_identity`,
-  `incomplete_crew`, `missing_crew`. Scheduled tip is mandatory and must follow origin.
-  Each visible revision per kind binds one source, digest and pair of clocks. A fresh assignment
-  supersedes older substitutions and alternates. The manifest checks all revisions separately.
-  Future receipts contribute nothing to a result — not even their IDs (tested). Passing an
-  `ObservedOfficialSet` raises `TypeError`.
+  `captured_at ≤ origin`; the highest visible assignment revision wins; alternates never
+  join the crew. Statuses are `assigned` (full-size crew, every identity verified),
+  `unresolved_identity`, `incomplete_crew`, `missing_crew`. Scheduled tip is mandatory
+  and must follow origin. Each visible revision per kind binds one source, digest and
+  pair of clocks (atomic snapshot), and revision numbers must not reverse publication
+  order. Substitution snapshots bound to the current assignment apply **cumulatively in
+  revision order** — each step joins against the crew effective at that step, so chains
+  and reinstatement by substitution work — and expire at a newer complete assignment;
+  within one snapshot substitutions are simultaneous and must be disjoint. Alternates
+  likewise expire at a newer assignment.
+- **Validation scopes (separate gates):** as-of lookup and `asof_manifest` validate only
+  the visible subset for the game at the origin, before selection — a future mixed
+  snapshot or publication-order reversal can never veto an earlier prediction (tested).
+  `receipt_manifest` over the whole supplied archive is a separate precondition for
+  publishing an input: it applies the same atomicity and revision-order checks to every
+  record and rejects a non-compliant archive without changing earlier as-of results.
+  Future receipts contribute nothing to an as-of result — not even their IDs (tested).
+  Passing an `ObservedOfficialSet` raises `TypeError`.
 - `build_observed_officials`: aggregates final-feed rows (`game_id`/`official_id` or CDN
-  `gameId`/`officialId`) into per-game sets; null/zero means "no official credited", while
+  `gameId`/`officialId`) into per-game sets; null/NaN/zero (including numpy scalar IDs and
+  NaN from Parquet DOUBLE columns) means "no official credited", while
   fractional/negative/non-numeric IDs are quarantined and counted, never attributed.
 - `reconcile_after_game`: postgame-only comparison of a frozen lookup against the observed
   set (`match`/`crew_mismatch`/`missing_assignment`/`missing_observed`); a missing
@@ -182,12 +203,16 @@ snapshots are unchanged (303 and 336 common games, zero set differences).
 - `coverage_report` and `receipt_manifest`: deterministic era×lead coverage counts and a
   content-digested receipt (`official-assignments-issue-563-v2`) over assignment records only.
 
-Tests (`tests/test_official_assignments.py`, 22 cases) demonstrate, on permitted fixtures:
+Tests (`tests/test_official_assignments.py`, 26 cases) demonstrate, on permitted fixtures:
 a visible assignment, a revision superseding only once published **and** captured, a
-substitution replacing a member, an alternate staying out of the crew, unresolved identity,
-incomplete and missing crews (including a published-but-uncaptured crew that must not
-leak), observed-set rejection at the lookup boundary, postgame reconciliation, and
-coverage counts that move with the lead clock across two season eras.
+substitution replacing a member, sequential cumulative substitutions including chains and
+reinstatement, expiry at a newer assignment, an alternate staying out of the crew,
+unresolved identity, incomplete and missing crews (including a published-but-uncaptured
+crew that must not leak), revision-order reversal rejected in lookup and manifest but a
+*future* reversal/mixed snapshot never vetoing an earlier as-of prediction (the archive
+gate is exercised separately via `receipt_manifest`/`asof_manifest`), observed-set
+rejection at the lookup boundary (including numpy scalar IDs and NaN-as-null), postgame
+reconciliation, and coverage counts that move with the lead clock across two season eras.
 
 ## 5. Maintainer-run capture plan (only if the §2 audit passes)
 
@@ -221,5 +246,8 @@ coverage counts that move with the lead clock across two season eras.
 - Bentes/CDN agreement is shared upstream lineage (both derive from the CDN feed), so the
   2025–26 set comparison verifies archiving, not external truth. Two regular games differ
   by one credited event between the two pinned copies.
-- Pregame coverage by tip-lead clock is unmeasured until the pilot supplies tip clocks and
-  publication timestamps; pinned schedules have dates only.
+- Pregame coverage by tip-lead clock is measured (zero receipts) only on the mapped ESPN
+  subset above; assignment *publication* timestamps remain entirely unmeasured until a
+  qualified capture exists, so visibility-by-lead for real crews is still unknown. The
+  2025–26 denominator excludes 7 stats-only regular games and the 2026–27 denominator is
+  the crosswalk snapshot through Dec 8, not the full future schedule.

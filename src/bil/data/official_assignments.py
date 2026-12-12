@@ -17,11 +17,14 @@ Three evidence layers are kept in separate types and must never be blended:
   ever inferred from event text or ID magnitude.
 
 Assignment snapshots are atomic: every record at one revision must share one binding of
-publication time, capture time, source and source digest. Substitutions are bound to the
-assignment snapshot they amend, so a substitution older than a newer complete assignment
-(including one reinstating the substituted-out official) expires and cannot survive it.
-Ambiguous joins — mixed snapshots, conflicting or unverifiable substitutions, a missing
-scheduled tip — fail closed instead of returning a misleading status.
+publication time, capture time, source and source digest, and revision numbers must not
+reverse publication order. Substitutions bound to the current assignment snapshot apply
+cumulatively in revision order (chains and reinstatement included); a substitution older
+than a newer complete assignment expires and cannot survive it. Validation is scoped:
+as-of lookup validates only the visible subset, while ``receipt_manifest`` over the whole
+archive is a separate publishing precondition. Ambiguous joins — mixed snapshots,
+conflicting or unverifiable substitutions, a missing scheduled tip — fail closed instead
+of returning a misleading status.
 
 Nothing here collects anything. A maintainer-run capture must first pass the source audit
 recorded in ``docs/research/referee-assignment-evidence.md`` (rights, retention, timestamps
@@ -38,6 +41,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from numbers import Integral, Real
 from types import MappingProxyType
 from typing import Any, Literal
 
@@ -87,15 +91,26 @@ def _version(value: object) -> str:
     return value.strip()
 
 
-def _whole_id(value: object, name: str) -> int:
+def _is_bool(value: object) -> bool:
+    """Python bool plus numpy bool scalars (whose type name varies by numpy version)."""
     if isinstance(value, bool):
+        return True
+    value_type = type(value)
+    return value_type.__module__ not in ("builtins",) and value_type.__name__ in ("bool", "bool_")
+
+
+def _whole_id(value: object, name: str) -> int:
+    # Integral/Real cover numpy int64/float64 scalars from Parquet/pandas rows without
+    # importing numpy; bool (including numpy bool) is never an ID.
+    if _is_bool(value):
         raise OfficialAssignmentError(f"{name} must be a positive whole number")
-    if isinstance(value, int):
-        result = value
-    elif isinstance(value, float):
-        if not math.isfinite(value) or value != int(value):
-            raise OfficialAssignmentError(f"{name} must be a positive whole number")
+    if isinstance(value, Integral):
         result = int(value)
+    elif isinstance(value, Real):
+        number = float(value)
+        if not math.isfinite(number) or number != int(number):
+            raise OfficialAssignmentError(f"{name} must be a positive whole number")
+        result = int(number)
     elif isinstance(value, str) and _DIGITS.fullmatch(value.strip()):
         result = int(value.strip())
     else:
@@ -428,6 +443,43 @@ def _binding(record: AssignmentRecord) -> tuple[datetime, datetime, str, str]:
     return (record.published_at, record.captured_at, record.source, record.source_sha256)
 
 
+def _validate_snapshot_archive(records: list[AssignmentRecord], *, scope: str) -> None:
+    """Atomicity plus revision/publication order for one record set.
+
+    Every (game, kind, revision) group must share one binding, and revision numbers
+    must not reverse publication order within a (game, kind): a higher revision may
+    not be published before a lower one. ``scope`` labels the set being validated —
+    the visible subset for an as-of lookup, or the whole archive for the manifest
+    publishing gate. The two scopes are deliberately separate (see ``receipt_manifest``
+    and ``asof_manifest``).
+    """
+    bindings: dict[tuple[str, AssignmentKind, int], set[tuple[datetime, datetime, str, str]]] = (
+        defaultdict(set)
+    )
+    for record in records:
+        bindings[record.game_id, record.kind, record.revision].add(_binding(record))
+    published: dict[tuple[str, AssignmentKind], list[tuple[int, datetime]]] = defaultdict(list)
+    for (game_id, kind, revision), group in sorted(bindings.items()):
+        if len(group) != 1:
+            raise OfficialAssignmentError(
+                f"mixed {kind} snapshot at revision {revision} for game {game_id} "
+                f"in {scope}: records must share one published_at, captured_at, "
+                "source and source_sha256"
+            )
+        published[game_id, kind].append((revision, next(iter(group))[0]))
+    for (game_id, kind), revisions in sorted(published.items()):
+        ordered = sorted(revisions)
+        for (previous_revision, previous_at), (revision, published_at) in zip(
+            ordered, ordered[1:], strict=False
+        ):
+            if published_at < previous_at:
+                raise OfficialAssignmentError(
+                    f"revision {revision} published before revision {previous_revision} "
+                    f"for {kind} in game {game_id} in {scope}: "
+                    "revision numbers must not reverse publication order"
+                )
+
+
 def _snapshot(
     visible: list[AssignmentRecord],
     game_id: str,
@@ -487,24 +539,28 @@ def _visible_snapshots(
     return {revision: _snapshot(visible, game_id, kind, revision) for revision in revisions}
 
 
+def _eligible_snapshots(
+    snapshots: Mapping[int, _Snapshot], assignment: _Snapshot
+) -> list[_Snapshot]:
+    """Snapshots bound to ``assignment``, in revision order.
+
+    Publication time orders versions; capture time only gates visibility and atomicity,
+    so a late capture of the assignment cannot expire a logically newer snapshot. A
+    snapshot published before a newer complete assignment — including one reinstating
+    the substituted-out official — has expired and cannot survive it.
+    """
+    return [
+        snapshots[revision]
+        for revision in sorted(snapshots)
+        if snapshots[revision].published_at >= assignment.published_at
+    ]
+
+
 def _bound_to_assignment(
     snapshots: Mapping[int, _Snapshot], assignment: _Snapshot
 ) -> _Snapshot | None:
-    """Highest snapshot published no earlier than the assignment snapshot.
-
-    Publication time orders versions; capture time only gates visibility and atomicity,
-    so a late capture of the assignment cannot expire a logically newer substitution.
-    A snapshot published before a newer complete assignment — including one reinstating
-    the substituted-out official — has expired and cannot survive it.
-    """
-    eligible = [
-        snapshot
-        for snapshot in snapshots.values()
-        if snapshot.published_at >= assignment.published_at
-    ]
-    if not eligible:
-        return None
-    return max(eligible, key=lambda snapshot: snapshot.revision)
+    eligible = _eligible_snapshots(snapshots, assignment)
+    return eligible[-1] if eligible else None
 
 
 def _checked_crosswalk(crosswalk: IdentityCrosswalk) -> IdentityCrosswalk:
@@ -525,16 +581,22 @@ def lookup_pregame_crew(
     """Effective pregame crew visible at ``origin`` from assignment receipts only.
 
     A scheduled tip is required and the origin must precede it. A record is visible only
-    when ``published_at <= origin`` **and** ``captured_at <= origin``. Assignment,
-    substitution and alternate snapshots are atomic (one publication/capture/source/hash
-    binding per revision; mixed snapshots are rejected). Only a substitution snapshot
-    bound to the current assignment snapshot — published no earlier than it — is
-    eligible, so an older substitution cannot survive a newer complete
-    assignment, including a reinstatement. Eligible substitutions must name a crew
-    member they replace, with distinct targets and replacements outside the crew;
-    conflicting, self, chained or unverifiable substitutions are rejected, never
-    guessed. Alternates bound to the current assignment are reported separately and
-    never join the crew.
+    when ``published_at <= origin`` **and** ``captured_at <= origin``. The manifest
+    checks (atomic binding per revision, revision numbers not reversing publication
+    order) run over this visible subset only, before any selection: a conflict in a
+    future receipt can never veto an earlier prediction. (The whole-archive manifest
+    is a separate publishing gate — see ``receipt_manifest``/``asof_manifest``.)
+    Assignment, substitution and alternate snapshots are atomic (one
+    publication/capture/source/hash binding per revision; mixed snapshots are
+    rejected). Substitution snapshots bound to the current assignment snapshot —
+    published no earlier than it — apply cumulatively in revision order: each
+    snapshot replaces targets in the crew effective at its step, so chains and
+    reinstatement by a later substitution work, while a substitution published
+    before a newer complete assignment has expired and cannot survive it. Within
+    one snapshot substitutions are simultaneous (distinct targets and replacements,
+    no intra-snapshot chain); conflicting, self, targetless or unverifiable
+    substitutions are rejected, never guessed. Alternates bound to the current
+    assignment are reported separately and never join the crew.
 
     Identities join only through a crosswalk already available at the origin: a late or
     unknown identity contributes no name and the crew cannot be ``assigned``. The
@@ -562,6 +624,9 @@ def lookup_pregame_crew(
         and record.published_at <= moment
         and record.captured_at <= moment
     ]
+    # Manifest validation over the visible subset, before lookup: future receipts are
+    # not in this set and therefore cannot veto this prediction.
+    _validate_snapshot_archive(visible, scope="visible subset")
 
     def result(
         status: LookupStatus,
@@ -600,48 +665,60 @@ def lookup_pregame_crew(
         # No base crew to bind a substitution to: none is reported or joined.
         return result("missing_crew", (), (), alternates, None, ())
     assignment = assignment_snapshots[max(assignment_snapshots)]
-    substitution_snapshot = _bound_to_assignment(
+    substitution_snapshots = _eligible_snapshots(
         _visible_snapshots(visible, canonical_game, "substitution"), assignment
     )
     alternate_snapshot = _bound_to_assignment(alternate_snapshots, assignment)
-    substitution_records = substitution_snapshot.records if substitution_snapshot else ()
-    substitutions = tuple(
-        _member(record, checked_crosswalk, moment) for record in substitution_records
-    )
     alternates = tuple(
         _member(record, checked_crosswalk, moment)
         for record in (alternate_snapshot.records if alternate_snapshot else ())
     )
-    base: dict[int, AssignmentRecord] = {r.official_id: r for r in assignment.records}
-    targets = [record.replaces_official_id for record in substitution_records]
-    if any(target is None for target in targets):
-        raise OfficialAssignmentError(
-            "ambiguous substitution without replaces_official_id cannot be joined to a crew"
-        )
-    if len(set(targets)) != len(targets):
-        raise OfficialAssignmentError("conflicting substitutions replace the same official")
-    replacements = [record.official_id for record in substitution_records]
-    if len(set(replacements)) != len(replacements):
-        raise OfficialAssignmentError("conflicting substitutions name the same replacement")
-    for record in substitution_records:
-        target = record.replaces_official_id
-        assert target is not None  # narrowed by the check above
-        if target not in base:
+    effective: dict[int, AssignmentRecord] = {r.official_id: r for r in assignment.records}
+    applied_substitutions: list[AssignmentRecord] = []
+    # Sequential cumulative application in revision order: each snapshot sees the crew
+    # effective after the previous one, so chains (E replaces D, who replaced B) and
+    # reinstatement by substitution (B replaces D) join against the effective crew.
+    # Within one snapshot the substitutions are simultaneous and must be disjoint.
+    for snapshot in substitution_snapshots:
+        records = snapshot.records
+        targets = [record.replaces_official_id for record in records]
+        if any(target is None for target in targets):
             raise OfficialAssignmentError(
-                f"substitution target {target} is not in the assigned crew; no unverified join"
+                "ambiguous substitution without replaces_official_id cannot be joined to a crew"
             )
-        if record.official_id in base:
+        if len(set(targets)) != len(targets):
+            raise OfficialAssignmentError("conflicting substitutions replace the same official")
+        replacements = [record.official_id for record in records]
+        if len(set(replacements)) != len(replacements):
+            raise OfficialAssignmentError("conflicting substitutions name the same replacement")
+        if set(replacements) & set(targets):
             raise OfficialAssignmentError(
-                f"substitution replacement {record.official_id} is already in the assigned crew"
+                "conflicting substitutions chain within one snapshot; "
+                "a chain must arrive as sequential snapshots"
             )
-        if record.official_id == target:  # construction also rejects this
-            raise OfficialAssignmentError("a substitution cannot replace itself")
-    effective = dict(base)
-    for record in substitution_records:
-        target = record.replaces_official_id
-        assert target is not None
-        del effective[target]
-        effective[record.official_id] = record
+        for record in records:
+            target = record.replaces_official_id
+            assert target is not None  # narrowed by the check above
+            if target not in effective:
+                raise OfficialAssignmentError(
+                    f"substitution target {target} is not in the effective crew; no unverified join"
+                )
+            if record.official_id in effective:
+                raise OfficialAssignmentError(
+                    f"substitution replacement {record.official_id} "
+                    "is already in the effective crew"
+                )
+            if record.official_id == target:  # construction also rejects this
+                raise OfficialAssignmentError("a substitution cannot replace itself")
+        for record in records:
+            target = record.replaces_official_id
+            assert target is not None
+            del effective[target]
+            effective[record.official_id] = record
+        applied_substitutions.extend(records)
+    substitutions = tuple(
+        _member(record, checked_crosswalk, moment) for record in applied_substitutions
+    )
     crew = tuple(
         _member(effective[official_id], checked_crosswalk, moment)
         for official_id in sorted(effective)
@@ -704,15 +781,21 @@ def _row_value(row: Mapping[str, object], canonical: str, alias: str) -> object:
 
 
 def _observed_id(value: object) -> tuple[int | None, bool]:
-    """Return ``(id, quarantined)``; null/zero means the event credits no official."""
+    """Return ``(id, quarantined)``; null/NaN/zero means the event credits no official.
+
+    NaN (Python float or numpy floating scalar, as produced by Parquet DOUBLE columns)
+    is treated exactly like null. Booleans and other unusable values are quarantined.
+    """
     if value is None:
         return None, False
-    if isinstance(value, bool):
+    if _is_bool(value):
         return None, True
+    if isinstance(value, Real) and math.isnan(float(value)):
+        return None, False
     try:
         number = _whole_id(value, "official_id")
     except OfficialAssignmentError:
-        numeric_zero = (isinstance(value, float) and value == 0.0) or value == 0 or value == "0"
+        numeric_zero = (isinstance(value, Real) and float(value) == 0.0) or value == "0"
         return None, not numeric_zero
     return number, False
 
@@ -865,24 +948,18 @@ def _canonical_record(record: AssignmentRecord) -> dict[str, Any]:
 
 
 def receipt_manifest(records: Iterable[AssignmentRecord]) -> dict[str, Any]:
-    """Deterministic receipt for a set of assignment records (content digest included).
+    """Deterministic receipt for an archive of assignment records (content digest included).
 
-    Every (game, kind, revision) group must be one atomic snapshot sharing a single
-    publication/capture/source/hash binding; a mixed group is rejected.
+    This is the **archive gate**: a separate precondition for publishing an input
+    archive. It validates every supplied record — each (game, kind, revision) group
+    must be one atomic snapshot sharing a single publication/capture/source/hash
+    binding, and revision numbers must not reverse publication order. A whole-archive
+    failure rejects publishing that input; it must never veto an earlier as-of
+    prediction, which validates only its visible subset (``asof_manifest`` and
+    ``lookup_pregame_crew``).
     """
     checked = _checked_records(records)
-    bindings: dict[tuple[str, AssignmentKind, int], set[tuple[datetime, datetime, str, str]]] = (
-        defaultdict(set)
-    )
-    for record in checked:
-        bindings[record.game_id, record.kind, record.revision].add(_binding(record))
-    for (game_id, kind, revision), group in sorted(bindings.items()):
-        if len(group) != 1:
-            raise OfficialAssignmentError(
-                f"mixed {kind} snapshot at revision {revision} for game {game_id} "
-                "in receipt: records must share one published_at, captured_at, "
-                "source and source_sha256"
-            )
+    _validate_snapshot_archive(checked, scope="receipt manifest")
     ordered = sorted(
         checked,
         key=lambda r: (
@@ -915,6 +992,33 @@ def receipt_manifest(records: Iterable[AssignmentRecord]) -> dict[str, Any]:
             "Assignment receipts only; observed event officials are retrospective diagnostics.",
             "Point-in-time use requires published_at and captured_at both at or before origin.",
             "Each revision is one atomic snapshot bound by publication, capture, source and hash.",
+            "Revision numbers must not reverse publication order within a (game, kind).",
+            "Archive gate: whole-archive conflicts reject publishing this input; "
+            "they do not veto an earlier as-of lookup over its visible subset.",
             "Unresolved, conflict or not-yet-available identities fail closed in pregame lookup.",
         ],
     }
+
+
+def asof_manifest(
+    records: Iterable[AssignmentRecord], *, game_id: object, origin: datetime
+) -> dict[str, Any]:
+    """Manifest over the subset visible at ``origin`` for one game — the lookup gate.
+
+    Validates (and receipts) only records for ``game_id`` with ``published_at`` and
+    ``captured_at`` at or before ``origin``. Future receipts are excluded before
+    validation, so a future mixed snapshot or revision-order reversal in the wider
+    archive cannot veto this as-of manifest or an earlier prediction. Contrastingly,
+    ``receipt_manifest`` over the whole archive is the separate publishing gate.
+    """
+    moment = _aware(origin, "origin")
+    canonical_game = normalize_game_id(game_id)
+    visible = [
+        record
+        for record in _checked_records(records)
+        if record.game_id == canonical_game
+        and record.published_at <= moment
+        and record.captured_at <= moment
+    ]
+    _validate_snapshot_archive(visible, scope="visible subset")
+    return receipt_manifest(visible)

@@ -15,6 +15,7 @@ from bil.data.official_assignments import (
     OfficialAssignmentError,
     PregameCrewLookup,
     ScheduledGame,
+    asof_manifest,
     build_identity_crosswalk,
     build_observed_officials,
     coverage_report,
@@ -368,10 +369,10 @@ def test_conflicting_or_unverifiable_substitutions_are_rejected() -> None:
     with pytest.raises(OfficialAssignmentError, match="without replaces_official_id"):
         lookup(targetless, cw, TIP - timedelta(minutes=30))
     absent_target = crew_records() + [record(2882, replaces=999999, **base_kwargs)]
-    with pytest.raises(OfficialAssignmentError, match="not in the assigned crew"):
+    with pytest.raises(OfficialAssignmentError, match="not in the effective crew"):
         lookup(absent_target, cw, TIP - timedelta(minutes=30))
     replacement_already_crew = crew_records() + [record(200833, replaces=2534, **base_kwargs)]
-    with pytest.raises(OfficialAssignmentError, match="already in the assigned crew"):
+    with pytest.raises(OfficialAssignmentError, match="already in the effective crew"):
         lookup(replacement_already_crew, cw, TIP - timedelta(minutes=30))
 
 
@@ -514,3 +515,134 @@ def test_crosswalk_is_immutable_and_binds_its_clock() -> None:
         cw.identities[1146] = cw.identities[1146]
     with pytest.raises(OfficialAssignmentError, match="digest"):
         replace(cw, available_at=cw.available_at - timedelta(days=1))
+
+
+def test_sequential_substitutions_apply_cumulatively_including_chains() -> None:
+    cw = crosswalk(NAMES + [(9998, "E")])
+    base = crew_records(published_at=TIP - timedelta(days=2), captured_at=TIP - timedelta(hours=47))
+    sub1 = record(
+        2882,
+        kind="substitution",
+        replaces=2534,
+        published_at=TIP - timedelta(days=1),
+        captured_at=TIP - timedelta(hours=20),
+    )
+    chain = record(
+        9998,
+        kind="substitution",
+        replaces=2882,
+        revision=2,
+        published_at=TIP - timedelta(hours=12),
+        captured_at=TIP - timedelta(hours=11),
+    )
+    after_first = lookup(base + [sub1], cw, TIP - timedelta(hours=19))
+    assert after_first.assigned_ids == (1146, 2882, 200833)
+    chained = lookup(base + [sub1, chain], cw, TIP - timedelta(minutes=30))
+    assert chained.assigned_ids == (1146, 9998, 200833)
+    assert [m.official_id for m in chained.substitutions] == [2882, 9998]
+    assert chained.status == "assigned"
+    # Reinstatement by a later sequential substitution snapshot.
+    reinstate = record(
+        2534,
+        kind="substitution",
+        replaces=2882,
+        revision=2,
+        published_at=TIP - timedelta(hours=12),
+        captured_at=TIP - timedelta(hours=11),
+    )
+    reinstated = lookup(base + [sub1, reinstate], cw, TIP - timedelta(minutes=30))
+    assert reinstated.assigned_ids == (1146, 2534, 200833)
+    assert [m.official_id for m in reinstated.substitutions] == [2882, 2534]
+    # A chain inside one snapshot is simultaneous and ambiguous: rejected.
+    intra = [
+        record(
+            2882,
+            kind="substitution",
+            replaces=2534,
+            published_at=TIP - timedelta(hours=12),
+            captured_at=TIP - timedelta(hours=11),
+        ),
+        record(
+            9998,
+            kind="substitution",
+            replaces=2882,
+            published_at=TIP - timedelta(hours=12),
+            captured_at=TIP - timedelta(hours=11),
+        ),
+    ]
+    with pytest.raises(OfficialAssignmentError, match="within one snapshot"):
+        lookup(base + intra, cw, TIP - timedelta(minutes=30))
+    # Repeating an already-applied substitution as a later snapshot cannot join.
+    repeat = record(
+        2882,
+        kind="substitution",
+        replaces=2534,
+        revision=2,
+        published_at=TIP - timedelta(hours=12),
+        captured_at=TIP - timedelta(hours=11),
+    )
+    with pytest.raises(OfficialAssignmentError, match="not in the effective crew"):
+        lookup(base + [sub1, repeat], cw, TIP - timedelta(minutes=30))
+
+
+def test_revision_number_must_not_reverse_publication_order() -> None:
+    cw = crosswalk(NAMES)
+    rev1 = crew_records(published_at=TIP - timedelta(days=2), captured_at=TIP - timedelta(hours=47))
+    reversed_rev2 = [
+        record(
+            oid,
+            revision=2,
+            published_at=TIP - timedelta(days=3),
+            captured_at=TIP - timedelta(hours=12),
+        )
+        for oid in (1146, 2534, 200833)
+    ]
+    with pytest.raises(OfficialAssignmentError, match="reverse publication order"):
+        lookup(rev1 + reversed_rev2, cw, TIP - timedelta(minutes=30))
+    with pytest.raises(OfficialAssignmentError, match="reverse publication order"):
+        receipt_manifest(rev1 + reversed_rev2)
+
+
+def test_future_revision_reversal_cannot_veto_earlier_asof_prediction() -> None:
+    cw = crosswalk(NAMES)
+    origin = TIP - timedelta(minutes=30)
+    rev1 = crew_records()
+    future_reversed = [
+        record(
+            oid,
+            revision=2,
+            published_at=TIP - timedelta(days=3),
+            captured_at=TIP - timedelta(minutes=10),
+        )
+        for oid in (1146, 2882, 200833)
+    ]
+    rows = rev1 + future_reversed
+    assert lookup(rows, cw, origin) == lookup(rev1, cw, origin)
+    assert asof_manifest(rows, game_id="0022600001", origin=origin) == receipt_manifest(rev1)
+    with pytest.raises(OfficialAssignmentError, match="reverse publication order"):
+        receipt_manifest(rows)
+    with pytest.raises(OfficialAssignmentError, match="reverse publication order"):
+        asof_manifest(rows, game_id="0022600001", origin=TIP - timedelta(minutes=5))
+
+
+def test_observed_handles_numpy_scalars_and_nan_as_null() -> None:
+    np = pytest.importorskip("numpy")
+    rows = [
+        {"game_id": "0022600001", "official_id": np.int64(2534)},
+        {"game_id": "0022600001", "official_id": np.float64(200833.0)},
+        {"game_id": "0022600001", "official_id": np.float64("nan")},
+        {"game_id": "0022600001", "official_id": float("nan")},
+        {"game_id": "0022600001", "official_id": np.int64(0)},
+        {"game_id": "0022600001", "official_id": np.bool_(True)},
+    ]
+    build = build_observed_officials(rows)
+    assert build.total_events == 6
+    assert build.quarantined_events == 1  # only the numpy bool; NaN counts as null
+    assert build.per_game[0].official_ids == (2534, 200833)
+    assert build.per_game[0].positive_event_count == 2
+    assert normalize_official_id(np.int64(2534)) == 2534
+    assert normalize_official_id(np.float64(200833.0)) == 200833
+    with pytest.raises(OfficialAssignmentError):
+        normalize_official_id(np.float64("nan"))
+    with pytest.raises(OfficialAssignmentError):
+        normalize_official_id(np.bool_(True))
