@@ -127,7 +127,17 @@ PRIMARY_GAME_VIEW: MinutesView = "projected"
 DIAGNOSTIC_GAME_VIEWS: tuple[MinutesView, ...] = ("actual",)
 REFERENCE_VERSION = "m12-reference-v1"
 FREEZE = m11_final.FREEZE
-CONTEXT_FREEZE = m11_run.CONTEXT_FREEZE
+CONTEXT_SHA256 = "de1fd9afedadb5ee05df04e8a9d194d3f70558f856913d48c675626625e8226a"
+
+
+def context_path() -> Path:
+    """Find the pinned document in a source checkout or the installed caller's repo."""
+    path = m11_run.CONTEXT_FREEZE
+    if not path.is_file():
+        path = Path.cwd() / "docs" / "research" / path.name
+    if sha256_file(path) != CONTEXT_SHA256:
+        raise ValueError("M11 context freeze digest mismatch")
+    return path
 
 
 def _require(payload: Mapping[str, Any], *path: str) -> Any:
@@ -246,7 +256,7 @@ def historical_record(data: Path, freeze: Mapping[str, Any]) -> dict[str, Any]:
 
 def context_head() -> tuple[ContextHead, dict[str, Any]]:
     """The frozen shared context head (level, eight gamma coefficients, fit-through date)."""
-    payload = read_json(CONTEXT_FREEZE)
+    payload = read_json(context_path())
     head = ContextHead(
         float(payload["level"]),
         np.asarray(payload["gamma"], dtype=np.float64),
@@ -596,7 +606,7 @@ def _verify_manifest_pins(manifest: Mapping[str, Any]) -> None:
     if expected != weights["sha256"]:
         raise ValueError("Fixture ensemble weights differ from their pinned digest")
     context = manifest.get("context")
-    if not isinstance(context, Mapping) or context.get("sha256") != sha256_file(CONTEXT_FREEZE):
+    if not isinstance(context, Mapping) or context.get("sha256") != CONTEXT_SHA256:
         raise ValueError("Fixture context pin differs from the frozen context head")
     if str(context.get("fit_through")) != "2023-04-09":
         raise ValueError("Fixture context clock differs from the frozen fit-through date")
@@ -1131,7 +1141,7 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
             "gamma": head.gamma.tolist(),
             "fit_through": str(head.fit_through),
             "columns": context_payload["columns"],
-            "sha256": sha256_file(CONTEXT_FREEZE),
+            "sha256": CONTEXT_SHA256,
         },
         "pace": pace,
         "team_config": {"half_life": float(team["half_life"]), "ridge": float(team["ridge"])},
@@ -1204,7 +1214,7 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
             "benchmark": benchmark_sha,
             "analysis": sha256_file(analysis_path),
             "manifest": sha256_file(benchmark / "manifest.json"),
-            "context": sha256_file(CONTEXT_FREEZE),
+            "context": CONTEXT_SHA256,
             "calibration_game_key_sha256": manifest.get("calibration_game_key_sha256"),
         },
         "recorded_checks": recorded,

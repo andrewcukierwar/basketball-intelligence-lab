@@ -193,7 +193,7 @@ def _mini_fixture(tmp_path: Path) -> tuple[ref.ReferenceFixture, Path]:
             "gamma": head.gamma.tolist(),
             "fit_through": str(head.fit_through),
             "columns": context_payload["columns"],
-            "sha256": ref.sha256_file(ref.CONTEXT_FREEZE),
+            "sha256": ref.CONTEXT_SHA256,
         },
         "pace": ref.EXPECTED_PACE,
         "intercepts": intercepts,
@@ -313,3 +313,16 @@ def test_verify_fixture_rejects_drifted_ensemble_score(tmp_path: Path) -> None:
 def test_game_id_digest_is_order_independent() -> None:
     assert ref.game_id_digest([3, 1, 2]) == ref.game_id_digest([1, 2, 3])
     assert ref.game_id_digest([1, 2]) != ref.game_id_digest([1, 2, 3])
+
+
+def test_installed_context_fallback_requires_exact_checkout_bytes(tmp_path, monkeypatch):
+    expected = RESEARCH / "m11-context-freeze.json"
+    monkeypatch.setattr(ref.m11_run, "CONTEXT_FREEZE", tmp_path / "site-packages" / expected.name)
+    monkeypatch.chdir(tmp_path)
+    doc = tmp_path / "docs" / "research" / expected.name
+    doc.parent.mkdir(parents=True)
+    doc.write_bytes(expected.read_bytes())
+    assert ref.context_path() == doc
+    doc.write_bytes(doc.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        ref.context_head()
