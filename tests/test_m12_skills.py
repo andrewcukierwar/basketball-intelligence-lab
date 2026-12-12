@@ -394,9 +394,7 @@ def test_fit_params_uses_only_fit_seasons() -> None:
     rows_b = [r for r in rows if r.season_start_year < 2021]
     fit_b = fit_params(rows_b, config=cfg)
     # Adding evaluation-season rows cannot change parameters fitted on 2020 targets.
-    assert fit_a.params["rim_pct"].half_life_days == fit_b.params["rim_pct"].half_life_days
-    assert fit_a.params["rim_pct"].k == fit_b.params["rim_pct"].k
-    assert set(fit_a.params) == {c for c in fit_a.params}
+    assert fit_a == fit_b
     assert len(fit_a.params) == 17
 
 
@@ -825,3 +823,87 @@ def test_gold_silver_mutation_cannot_change_dev_uncertainty_decision() -> None:
         "fg3_pct"
     ]["candidate_predictive_interval90_coverage"]
     assert pooled_a != pooled_b
+
+
+def test_csv_distinguishes_fallback_from_equal_supported_rate(tmp_path):
+    import csv
+
+    from bil.models.m12_skills import (
+        _write_pregame_csv,
+        _write_state_csv,
+        build_pregame_daily_export,
+    )
+
+    rows = [
+        game(gid(2022, 1), "A", "T", date(2022, 10, 19), ftm=0, fta=0),
+        game(gid(2022, 1), "B", "T", date(2022, 10, 19), ftm=1, fta=2),
+        game(gid(2022, 2), "A", "T", date(2022, 10, 21), ftm=0, fta=0),
+    ]
+    params = forced_params()
+    pg = tmp_path / "pregame.csv"
+    batch = build_pregame_daily_export(
+        rows, date(2023, 10, 1), params=params, selection={"ft_pct": "prior_season"}
+    )
+    _write_pregame_csv(pg, *batch)
+    with pg.open() as stream:
+        a, b = csv.DictReader(stream)
+    assert a["player_id"] == "A" and a["prior_appearances"] == "2"
+    assert a["selected_ft_pct_rate"] == b["selected_ft_pct_rate"] == "0.5"
+    assert a["selected_ft_pct_fallback"] == "True" and b["selected_ft_pct_fallback"] == "False"
+    assert a["selected_ft_pct_covered"] == "0" and b["selected_ft_pct_covered"] == "1"
+    assert float(a["selected_ft_pct_exposure"]) == 0
+    assert float(b["selected_ft_pct_exposure"]) == 2
+    assert a["selected_fta_per_36_covered"] == "2"
+    with pytest.raises(FileExistsError):
+        _write_pregame_csv(pg, *batch)
+    out = tmp_path / "scorer.csv"
+    _write_state_csv(out, walk_evaluations(rows, params, eval_seasons=(2022,)))
+    with out.open() as stream:
+        last = list(csv.DictReader(stream))[-1]
+    assert last["candidate_ft_pct_covered"] == "0"
+    assert last["candidate_ft_pct_fallback"] == "True"
+
+
+def test_zero_attempt_games_do_not_evict_last_ten_supported_games():
+    rows = [
+        game(
+            gid(2021, i),
+            "A",
+            "T",
+            date(2021, 11, 1) + timedelta(days=i),
+            ftm=int(i == 0),
+            fta=int(i < 10),
+        )
+        for i in range(12)
+    ]
+    state = build_daily_states(rows, date(2021, 12, 1), 2021, params=forced_params())[0]
+    ch = state.channel("ft_pct")
+    assert ch.covered_games == 10
+    assert ch.arm("last_10").rate == pytest.approx(0.1)
+
+
+@pytest.mark.parametrize("seasons", [["2021"], ["2022"], ["2023", "2024"]])
+def test_pregame_selection_needs_both_development_seasons(tmp_path, seasons):
+    from bil.models.m12_skills import main
+
+    with pytest.raises(ValueError, match="both 2021 and 2022"):
+        main(
+            [
+                "--data-root",
+                str(tmp_path),
+                "--output",
+                str(tmp_path / "evidence.json"),
+                "--pregame-origin",
+                "2023-07-01",
+                "--pregame-output",
+                str(tmp_path / "state.csv"),
+                "--seasons",
+                *seasons,
+            ]
+        )
+    assert not list(tmp_path.iterdir())
+
+
+def test_unconfigured_half_life_cannot_silently_select_league_fallback():
+    with pytest.raises(ValueError, match="Unsupported half-life"):
+        build_daily_states(history_rows(), date(2021, 10, 1), 2021, params=forced_params(hl=31))
