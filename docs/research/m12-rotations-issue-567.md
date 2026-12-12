@@ -14,7 +14,7 @@ deterministic controls on a bounded historical slice with realized labels.
 | Question | Answer |
 | --- | --- |
 | Exact feasibility (240 reg, +25/OT, 5 distinct, confirmed-outs zero, 5 starters) | **Yes, by construction, verified on every stored-lineup draw** (scenarios + synthetic tests; panel draws are constructed by the same routine with `store_lineups=False`) |
-| Marginal `P(play)` reproduced? | **Yes, within Monte-Carlo error that scales as `1/sqrt(N)`** (panel marginal MAE 0.0216 @200 → 0.0102 @1,000 → 0.0045 @5,000, against mean MC SEs 0.028/0.013/0.006) |
+| Marginal `P(play)` reproduced? | **Yes, within Monte-Carlo error that scales as `1/sqrt(N)`** (panel marginal MAE 0.0223 @200 → 0.0104 @1,000 → 0.0045 @5,000, against mean MC SEs 0.028/0.013/0.006) |
 | Mean minutes beat the deterministic control? | **No.** Simulated mean-minutes MAE (union) 7.62 vs #170-style renormalized control 7.52 vs raw #545 expectations 7.80 on the 40-team-game panel — stable across draw counts, so not MC noise |
 | Absence conditioning direction? | **Yes.** Forcing the top-2 out raises every remaining player's mean minutes; bench mean +5.5 normalized minutes vs base |
 | Disposition per falsification rule | **Preserve the deterministic forecasts as the point forecasts.** The sampler is retained as the joint-scenario / uncertainty layer (intervals, absence scenarios), not as an improved point-minutes forecast |
@@ -107,15 +107,17 @@ eligible players are on court in every slice and all targets are met exactly.
 unless `fixed_ot_periods` overrides for a scenario (tests force 1 and 2).
 Each OT period adds 5 slices / 25 team minutes under the same rule.
 `DEFAULT_OT_PROBABILITY = 0.06` is a labelled assumed historical rate; the
-real CLI substitutes the measured 2024–25 pool rate **0.0488** (120/2,460
-team-games with OT > 0) and records it in the evidence.
+real CLI substitutes the measured train-season (2023–24) rate **0.04797**
+(118/2,460 team-games with OT > 0; strictly-earlier season, no eval-pool
+leakage — hardening repair NB4) and records it in the evidence.
 
 **Rejections.** A draw that is infeasible (independent-mode actives <5,
 active caps summing below the team total, allocation/lineup failure) is
 rejected with a recorded reason; each requested slot retries up to
 `max_attempts_per_draw` (default 25) and is then recorded as an infeasible
 slot. Impossible *inputs* (empty roster, <5 with `P(play)>0`, <5 startable,
-regulation caps summing <240 under a no-OT config, contradictory
+caps summing below the regulation (or fixed-OT) team total in any mode
+(hardening repair NB1), contradictory
 confirmed-outs, out-of-range probabilities) raise typed errors
 (`InfeasibleRosterError` / `RotationInputError`, both `ValueError`s) before
 sampling — the sampler never fabricates players.
@@ -139,14 +141,14 @@ all 5,000 scenario draws).
 
 | Scenario | What changes | Headline result |
 | --- | --- | --- |
-| base | — | Mean normalized minutes 36.4 / 34.4 / 31.9 / 29.3 / 27.3 (starters), bench 21.3 → 2.5 |
-| two_absences | top-2 by `P(play)` confirmed out | Both 0.0 in every draw; remaining starters rise to 41.5 / 40.4 / 38.6; **bench mean +5.54** vs base |
-| questionable_creator | top-usage player `P(play)=0.5` | Creator mean 36.4 → 19.5 norm minutes (simulated play freq ≈0.50); teammates absorb the rest jointly |
-| minutes_limit | player 3 capped at 20 | Player 3 mean 31.9 → 18.6, never above the raw cap in any draw; one cap-sum rejection counted (rate 0.001), zero infeasible slots |
-| short_roster | 8 eligible kept | All retained players' means rise (e.g. bench +2.54 on average); invariants hold with 8 eligible |
+| base | — | Mean normalized minutes 36.6 / 34.5 / 31.8 / 29.2 / 26.9 (starters), bench 21.1 → 2.5 |
+| two_absences | top-2 by `P(play)` confirmed out | Both 0.0 in every draw; remaining starters rise to 41.4 / 40.2 / 38.1; **bench mean +5.64** vs base |
+| questionable_creator | top-usage player `P(play)=0.5` | Creator mean 36.6 → 19.5 norm minutes (simulated play freq ≈0.50); teammates absorb the rest jointly |
+| minutes_limit | player 3 capped at 20 | Player 3 mean 31.8 → 18.6, never above the raw cap in any draw; one cap-sum rejection counted (rate 0.001), zero infeasible slots |
+| short_roster | 8 eligible kept | All retained players' means rise (e.g. bench +2.52 on average); invariants hold with 8 eligible |
 
 Marginal play frequencies in every scenario track their inputs within MC
-error (marginal MAE 0.008–0.012 at 1,000 draws vs mean MC SE ≈0.01).
+error (marginal MAE 0.008–0.014 at 1,000 draws vs mean MC SE ≈0.01).
 
 ## Panel evaluation (2024–25 historical slice, 40 team-games)
 
@@ -159,17 +161,17 @@ team-games (deterministic, bounded). Realized minutes are
 regulation-normalized from `HistoryIndex.game_minutes`, **including** the 7
 outside-pool appearances in the sampled slice in the union denominator
 (predicted-roster DNPs and omitted participants both scored 0), aggregated
-first per team-game, then over team-games. OT probability 0.0488 (measured
-pool rate); sigma 6.491 (train residuals). 248,000 requested panel slots in
+first per team-game, then over team-games. OT probability 0.04797 (measured
+2023–24 train-season rate); sigma 6.491 (train residuals). 248,000 requested panel slots in
 total (40 × (200+1,000+5,000)); **zero infeasible slots and zero rejections**
 at every draw count in `starter_first` mode (starters alone always make the
 cap sum feasible without minutes limits).
 
 | Draws / team-game | Marginal MAE (play) | Mean MC SE | Sim mean-min MAE (union) | Renorm. control MAE | Raw control MAE | Coverage 80% / 90% (pooled union) | Runtime / team-game |
 | ---: | ---: | ---: | ---: | ---: | ---: | --- | ---: |
-| 200 | 0.0216 | 0.028 | 7.625 | 7.516 | 7.803 | 0.906 / 0.948 | 0.029 s |
-| 1,000 | 0.0102 | 0.013 | 7.635 | 7.516 | 7.803 | 0.906 / 0.956 | 0.145 s |
-| 5,000 | 0.0045 | 0.006 | 7.622 | 7.516 | 7.803 | 0.905 / 0.959 | 0.724 s |
+| 200 | 0.0223 | 0.028 | 7.632 | 7.516 | 7.803 | 0.906 / 0.948 | 0.029 s |
+| 1,000 | 0.0104 | 0.013 | 7.616 | 7.516 | 7.803 | 0.903 / 0.956 | 0.144 s |
+| 5,000 | 0.0045 | 0.006 | 7.616 | 7.516 | 7.803 | 0.903 / 0.959 | 0.769 s |
 
 Reading:
 
@@ -179,7 +181,7 @@ Reading:
   construction) reproduces every `P(play)` within 0.04 at 2,000 draws
   (max deviation 0.015).
 - **Point minutes do not improve on the deterministic control at any draw
-  count** (simulated 7.62 vs renormalized 7.52; the +0.11 gap is stable from
+  count** (simulated 7.616–7.632 vs renormalized 7.516; the +0.10 gap is stable from
   200 to 5,000 draws, i.e. it is not MC noise). The sampler's mean is pulled
   by the joint projection/caps/minimums away from the plain proportional
   optimum for MAE. Per the falsification rule the deterministic
@@ -187,25 +189,26 @@ Reading:
   beat the *raw* unnormalized expectations (7.80), as expected since raw
   #545 team sums are not constrained to 240.
 - **Interval coverage (unconditional, union denominator)** over-covers:
-  ≈0.905 at nominal 80% and ≈0.959 at nominal 90% (5,000 draws). This is a
+  ≈0.903 at nominal 80% and ≈0.959 at nominal 90% (5,000 draws). This is a
   different estimand from #545's played-rows-only conditional coverage
   (0.896 at 90%): unconditional intervals must span the play/no-play mixture
   (mass at 0 plus conditional minutes), which widens them. They are honest
   scenario intervals, not calibrated 80/90% *conditional* intervals.
 - **Teammate workload correlation (diagnostic):** pooled Pearson correlation
-  of paired roster-player normalized minutes across games is −0.035
-  (simulated, 5,000 draws) vs −0.029 (realized) — both weakly negative and
+  of paired roster-player normalized minutes across games, symmetrized over
+  ordered pairs i ≠ j (hardening repair NB3), is −0.057 (simulated, 5,000
+  draws) vs −0.055 (realized) — both weakly negative and
   close. Labelled diagnostic only: pooling across games mixes between-game
   heterogeneity with the within-game fixed-total negative dependence, so
   closeness should not be read as a within-game covariance validation.
 - **Runtime** is sampler-only per team-game (lineups not stored in panel
   mode; stored/verified in scenario mode): 0.029 s @200, 0.145 s @1,000,
-  0.724 s @5,000 — linear in draws. Full CLI wall time ≈40 s including panel
+  0.769 s @5,000 — linear in draws. Full CLI wall time ≈41 s including panel
   load and scenarios.
 
 Scenario conditioning (synthetic; no realized labels needed): absences raise
 teammates' minutes jointly — top-2 out lifts every remaining player's mean,
-bench +5.54 normalized minutes on average. This redistribution is the joint
+bench +5.64 normalized minutes on average. This redistribution is the joint
 effect the deterministic control cannot express per-player without re-running
 its renormalization on scenario inputs (it does move, but without starter,
 cap, or lineup feasibility).
@@ -249,7 +252,7 @@ cap, or lineup feasibility).
 ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
 # Real panel slice + scenario fixtures (new /tmp dir; refuses overwrite)
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.m12_rotations \
-  --output-dir /tmp/bil-567-evidence-v1 \
+  --output-dir /tmp/bil-567-evidence-v2 \
   --data-root "$ROOT/data" \
   --panel-games 40 --draw-counts 200,1000,5000 --scenario-draws 1000 --seed 567
 # Synthetic-only smoke (no data access)
@@ -259,14 +262,59 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_rotations.py -q
 ```
 
 Evidence digests (private artifacts; hashes only published): evidence JSON
-`/tmp/bil-567-evidence-v1/evidence.json` SHA-256
-`485e72f0bf5fdf5668936347f3c2f88aa0159dfdecdd21296cc58183b3b972be`
-(179,652 bytes). History parquet digests and panel provenance are recorded
+`/tmp/bil-567-evidence-v2/evidence.json` SHA-256
+`82775ce52d7aabff38876762d8d2f9becbe214a2ed0b19843c7eea05e01477e5`
+(supersedes the v1 evidence after the NB3/NB4 hardening repair; see below). History parquet digests and panel provenance are recorded
 inside the evidence `panel_info`.
+
+## Hardening repair (PR #599 adversarial review, NB1–NB6)
+
+The Gemini adversarial review approved with no blockers and six non-blocking
+items; all six are fixed in the repair commit. The CLI was rerun to a new
+evidence directory (`/tmp/bil-567-evidence-v2`, refuse-overwrite preserved);
+before/after diffs are limited to the NB3/NB4 knock-ons below — deterministic
+controls, MC SEs, coverage90, infeasible/rejection counts and all invariant
+results are identical, and the scenario tables above are the v2 numbers.
+
+- **NB2 (systematic PPS boundary):** `_systematic_pps` now filters the
+  permutation to `pi > 0` players before building cumulative intervals and
+  clamps the bisect position to the last positive-pi interval, so a float64
+  ULP boundary (offset rounding to 5.0) can never select a confirmed-out /
+  zero-pi player. Deterministic mocked-RNG regression test replicates the
+  reviewer scenario (`pi=[1,1,1,1,1−1e−12,0]`, offset `1−1e−16`).
+- **NB5 (scenario chaining):** `apply_scenario` unions pre-existing
+  `confirmed_out` flags into the out-set; a positive `p_play` override on any
+  confirmed-out player (new or inherited) raises `RotationInputError`
+  instead of silently resurrecting them. Chained-scenario tests cover
+  preservation, resurrection refusal, and zero-override allowance.
+- **NB1 (cap pre-check):** `_prepare` now always enforces the regulation cap
+  sum (48 slices / 240, with `slices−1` for `P(start)=0` players who can
+  never start), and additionally the fixed-OT horizon when
+  `fixed_ot_periods` is set — raising `InfeasibleRosterError` pre-draw
+  instead of burning `25·n` attempts into infeasible slots. Tests cover the
+  reviewer's three scenarios (12×limit-10 under random OT; 6×limit-40 at
+  fixed OT=1; `P(start)=0` bench cap making 239 < 240).
+- **NB3 (correlation symmetrization):** `_PairSums` now accumulates over
+  ordered pairs `i ≠ j` (weight `n−1` per coordinate, product
+  `(Σx)²−Σx²`, count `m·n·(n−1)`). Diagnostic values change legitimately:
+  simulated −0.0348 → **−0.0568**, realized −0.0286 → **−0.0547** (@5,000);
+  pair-observation counts double. All other panel numbers unchanged except
+  NB4 knock-ons.
+- **NB4 (OT-rate leakage hygiene):** the sampler's OT probability is now
+  measured on the strictly-earlier **2023–24 train season**
+  (118/2,460 = 0.04797) instead of the 2024–25 evaluation pool
+  (120/2,460 = 0.04878). Knock-ons are immaterial and exactly as reviewed:
+  sim union MAE @200 7.6254 → **7.6317** (@1,000 7.6350 → 7.6163; @5,000
+  7.6215 → 7.6164), marginal MAEs shift ≤0.0007, coverage80 pooled
+  0.9048 → 0.9032 @5,000 (coverage90 and both controls identical).
+- **NB6 (invariant hardening):** `invariant_violations` now also flags
+  negative minutes (any map), starters with `P(start)=0`, elementwise
+  `normalized_minutes` vs raw-minutes disagreement, and regulation minutes
+  vs first-48 stored lineups. Tests fire each new check on tampered draws.
 
 ## Validation
 
-- `tests/test_m12_rotations.py`: 17 synthetic tests — all-fixture invariants
+- `tests/test_m12_rotations.py`: 21 synthetic tests — all-fixture invariants
   (240 exact, 5-distinct lineups, opening lineup = starters), OT +25/+50,
   confirmed-out zero and minutes-limit compliance, short roster (8),
   seed reproducibility/sensitivity, algebraic marginal preservation
@@ -274,12 +322,13 @@ inside the evidence `panel_info`.
   MC tolerances, absence-conditioning direction (backup minutes rise),
   rejection accounting (reasons sum to rejected attempts; slots succeeded +
   infeasible = requested), typed errors on impossible inputs, deterministic
-  control raw vs renormalized, tampered-draw invariant detection, #545
-  panel conversion + residual-sigma integration, CLI refuse-overwrite.
-- Full suite in the worktree: **2314 passed, 4 skipped** (includes the 17 new
+  control raw vs renormalized, tampered-draw invariant detection (incl. the
+  NB6 checks), #545 panel conversion + residual-sigma integration, CLI
+  refuse-overwrite, and the NB1/NB2/NB5 regression tests.
+- Full suite in the worktree: **2318 passed, 4 skipped** (includes the 21 new
   tests). `ruff check`, `ruff format --check`, `mypy` (strict, `src`) pass.
 - Clean-copy import + targeted tests pass with no `data/` directory;
   installed-layout wheel (uv-built wheel installed to a target dir,
   `PYTHONPATH` to the target, no `src/`) import + sampler smoke passes from
   an unrelated cwd. Importing the module performs no filesystem access.
-- Real CLI run (above) reproduced the tables in this note; runtime ≈40 s.
+- Real CLI run (above) reproduced the tables in this note; runtime ≈41 s.

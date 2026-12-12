@@ -84,7 +84,7 @@ Overtime: ``ot_periods`` is drawn as 1 with probability ``ot_probability``
 period adds five one-minute slices / 25 team minutes under the same
 five-distinct rule. :data:`DEFAULT_OT_PROBABILITY` is an assumed historical
 OT rate (~6%, labelled); the real-data CLI replaces it with the measured
-2024-25 pool OT rate and records it in the evidence.
+2023-24 train-season OT rate and records it in the evidence.
 
 Infeasible draws (active set too small in ``independent`` mode, or active
 caps summing below the team total, etc.) are rejected and counted with a
@@ -148,7 +148,7 @@ _COND_CLIP_HIGH_REGULATION = 48.0
 _Z90 = 1.6448536269514722
 
 #: Assumed historical overtime rate (labelled assumption; the real CLI
-#: substitutes the measured 2024-25 pool rate).
+#: substitutes the measured 2023-24 train-season rate).
 DEFAULT_OT_PROBABILITY = 0.06
 #: Frozen fallback conditional-minutes sigma when no #545 train residuals
 #: are supplied (synthetic-only mode). The real CLI derives sigma from the
@@ -518,7 +518,9 @@ def apply_scenario(
         unknown = set(ids) - set(base)
         if unknown:
             raise RotationInputError(f"{name} reference unknown players {sorted(unknown)}")
-    conflict = outs & {pid for pid, p in overrides.items() if p > 0}
+    existing_outs = {p.player_id for p in players if p.confirmed_out}
+    all_outs = outs | existing_outs
+    conflict = all_outs & {pid for pid, p in overrides.items() if p > 0}
     if conflict:
         raise RotationInputError(
             f"players both confirmed out and given P(play)>0: {sorted(conflict)}"
@@ -528,7 +530,7 @@ def apply_scenario(
         if player.player_id in drops:
             continue
         p_play = overrides.get(player.player_id, player.p_play)
-        confirmed = player.player_id in outs
+        confirmed = player.confirmed_out or player.player_id in outs
         if confirmed:
             p_play = 0.0
         limit = limits.get(player.player_id, player.minutes_limit)
@@ -755,19 +757,38 @@ def _prepare(team_game: TeamGameInput, config: SamplerConfig) -> _PreparedRoster
         q_map = {p.player_id: p.p_play for p in players}
     else:
         pi_map, q_map = starter_inclusion_probabilities(players)
-    if config.fixed_ot_periods == 0 or (
-        config.fixed_ot_periods is None and config.ot_probability == 0.0
-    ):
-        cap_sum = 0
+
+    def cap_sum_for(slices: int) -> int:
+        total = 0
         for player in eligible:
-            cap = REGULATION_SLICES
+            cap = slices
             if player.minutes_limit is not None:
                 cap = min(cap, int(math.floor(player.minutes_limit)))
-            cap_sum += cap
-        if cap_sum < int(REGULATION_TEAM_MINUTES):
+            if player.p_start == 0.0:
+                # Never a starter, so slice 0 is always missed.
+                cap = min(cap, slices - 1)
+            total += cap
+        return total
+
+    # Regulation feasibility is required in every mode: if the caps cannot
+    # reach 240 over 48 slices they cannot reach 240+25k over 48+5k slices
+    # for the regulation draws (probability 1-ot_probability) at all, and a
+    # fixed-OT config must additionally clear its own horizon. Fail loudly
+    # here instead of burning attempts into infeasible slots.
+    reg_cap_sum = cap_sum_for(REGULATION_SLICES)
+    if reg_cap_sum < int(REGULATION_TEAM_MINUTES):
+        raise InfeasibleRosterError(
+            f"minutes caps over all eligible players sum to {reg_cap_sum} < 240 "
+            "regulation team minutes; no draw can be feasible"
+        )
+    if config.fixed_ot_periods is not None:
+        fixed_slices = REGULATION_SLICES + OT_SLICES * config.fixed_ot_periods
+        fixed_target = int(REGULATION_TEAM_MINUTES) + int(OT_TEAM_MINUTES) * config.fixed_ot_periods
+        fixed_cap_sum = cap_sum_for(fixed_slices)
+        if fixed_cap_sum < fixed_target:
             raise InfeasibleRosterError(
-                f"minutes caps over all eligible players sum to {cap_sum} < 240 "
-                "regulation team minutes; no draw can be feasible"
+                f"minutes caps over all eligible players sum to {fixed_cap_sum} < {fixed_target} "
+                f"team minutes over {fixed_slices} slices (fixed OT); no draw can be feasible"
             )
     default_sd = config.cond_sigma if config.cond_sigma is not None else DEFAULT_CONDITIONAL_SIGMA
     return _PreparedRoster(
@@ -904,7 +925,10 @@ def _allocate_integer_targets(
 
 def _systematic_pps(pi: Sequence[float], rng: np.random.Generator) -> list[int]:
     n = len(pi)
-    order = [int(i) for i in rng.permutation(n)]
+    # Zero-pi players (confirmed outs among them) can never start; exclude
+    # them from the interval line entirely so a float64 ULP boundary clamp
+    # can never land on one.
+    order = [int(i) for i in rng.permutation(n) if pi[int(i)] > 0.0]
     cum: list[float] = []
     running = 0.0
     for idx in order:
@@ -915,8 +939,7 @@ def _systematic_pps(pi: Sequence[float], rng: np.random.Generator) -> list[int]:
     for k in range(STARTERS_PER_SIDE):
         point = offset + k
         pos = bisect.bisect_right(cum, point)
-        if pos >= n:
-            pos = n - 1
+        pos = min(pos, len(order) - 1)
         selected.append(order[pos])
     return selected
 
@@ -1144,6 +1167,16 @@ def invariant_violations(draw: RotationDraw, team_game: TeamGameInput) -> tuple[
         if player is None:
             violations.append(f"minutes for non-roster player {pid}")
             continue
+        if value < 0.0:
+            violations.append(f"player {pid} has negative minutes {value}")
+        if (
+            draw.regulation_minutes.get(pid, 0.0) < 0.0
+            or draw.normalized_minutes.get(pid, 0.0) < 0.0
+        ):
+            violations.append(f"player {pid} has negative regulation/normalized minutes")
+        expected_norm = value * REGULATION_SLICES / float(total_slices)
+        if abs(draw.normalized_minutes.get(pid, 0.0) - expected_norm) > 1e-9:
+            violations.append(f"normalized_minutes disagree with raw minutes for player {pid}")
         if player.confirmed_out and value != 0.0:
             violations.append(f"confirmed-out player {pid} has minutes")
         if player.p_play == 0.0 and value > 0:
@@ -1158,13 +1191,16 @@ def invariant_violations(draw: RotationDraw, team_game: TeamGameInput) -> tuple[
         player = players.get(pid)
         if player is None or player.p_play == 0.0 or player.confirmed_out:
             violations.append(f"ineligible starter {pid}")
+        elif player.p_start == 0.0:
+            violations.append(f"starter {pid} has P(start)=0")
     if draw.lineups:
         if len(draw.lineups) != total_slices:
             violations.append(f"lineup slice count {len(draw.lineups)} != {total_slices}")
         if draw.lineups and draw.lineups[0] != draw.starters:
             violations.append("opening lineup is not the starter set")
         counts: dict[int, int] = {pid: 0 for pid in players}
-        for lineup in draw.lineups:
+        reg_counts: dict[int, int] = {pid: 0 for pid in players}
+        for slice_idx, lineup in enumerate(draw.lineups):
             if len(lineup) != STARTERS_PER_SIDE:
                 violations.append("a lineup slice does not have five distinct players")
                 break
@@ -1173,11 +1209,20 @@ def invariant_violations(draw: RotationDraw, team_game: TeamGameInput) -> tuple[
                     violations.append(f"lineup contains non-roster player {pid}")
                     break
                 counts[pid] += 1
+                if slice_idx < REGULATION_SLICES:
+                    reg_counts[pid] += 1
         else:
             for pid, total in counts.items():
                 if float(total) != draw.minutes.get(pid, 0.0):
                     violations.append(f"lineup counts disagree with minutes for player {pid}")
                     break
+            else:
+                for pid, total in reg_counts.items():
+                    if float(total) != draw.regulation_minutes.get(pid, 0.0):
+                        violations.append(
+                            f"regulation_minutes disagree with first-48 lineups for player {pid}"
+                        )
+                        break
     return tuple(violations)
 
 
@@ -1206,11 +1251,17 @@ def _sim_matrix(result: SampleResult, roster_ids: Sequence[int]) -> NDArray[np.f
 
 @dataclass
 class _PairSums:
+    """Symmetrized paired-minute sums over ordered pairs i != j.
+
+    Each player appears exactly ``n-1`` times in each coordinate, so both
+    coordinates share the same mean/variance and the correlation is the
+    symmetric paired correlation (not the player_id-ordered i<j version,
+    which asymmetrically weights roster positions).
+    """
+
     count: int = 0
-    sum_lo: float = 0.0
-    sum_hi: float = 0.0
-    sumsq_lo: float = 0.0
-    sumsq_hi: float = 0.0
+    sum_coord: float = 0.0
+    sumsq_coord: float = 0.0
     sum_prod: float = 0.0
 
     def add_matrix(self, mat: NDArray[np.float64]) -> None:
@@ -1219,29 +1270,24 @@ class _PairSums:
         _, n = mat.shape
         if n < 2:
             return
-        low_w = np.arange(n - 1, -1, -1, dtype=np.float64)
-        high_w = np.arange(n, dtype=np.float64)
-        self.sum_lo += float((mat * low_w).sum())
-        self.sum_hi += float((mat * high_w).sum())
         sq = mat * mat
-        self.sumsq_lo += float((sq * low_w).sum())
-        self.sumsq_hi += float((sq * high_w).sum())
+        self.sum_coord += float((n - 1) * mat.sum())
+        self.sumsq_coord += float((n - 1) * sq.sum())
         row_sum = mat.sum(axis=1)
-        self.sum_prod += float((((row_sum * row_sum) - sq.sum(axis=1)) / 2.0).sum())
-        self.count += int(mat.shape[0]) * (n * (n - 1) // 2)
+        # Ordered pairs i != j: sum_i_j x_i*x_j = (sum x)^2 - sum(x^2).
+        self.sum_prod += float(((row_sum * row_sum) - sq.sum(axis=1)).sum())
+        self.count += int(mat.shape[0]) * n * (n - 1)
 
     def pearson(self) -> float | None:
         if self.count < 2:
             return None
         c = float(self.count)
-        mean_lo = self.sum_lo / c
-        mean_hi = self.sum_hi / c
-        cov = self.sum_prod / c - mean_lo * mean_hi
-        var_lo = self.sumsq_lo / c - mean_lo * mean_lo
-        var_hi = self.sumsq_hi / c - mean_hi * mean_hi
-        if var_lo <= 0 or var_hi <= 0:
+        mean = self.sum_coord / c
+        cov = self.sum_prod / c - mean * mean
+        var = self.sumsq_coord / c - mean * mean
+        if var <= 0:
             return None
-        return cov / math.sqrt(var_lo * var_hi)
+        return cov / var
 
 
 def evaluate_team_game(
@@ -1543,8 +1589,8 @@ def evaluate_panel(
         "by_draw_count": by_count,
         "correlation_note": (
             "diagnostic only: pooled Pearson correlation of paired roster-player "
-            "regulation-normalized minutes within team-games (lower- vs higher-"
-            "index roster positions), simulated draws vs realized labels"
+            "regulation-normalized minutes within team-games, symmetrized over "
+            "ordered pairs i != j, simulated draws vs realized labels"
         ),
     }
 
@@ -1600,7 +1646,9 @@ def load_real_panel_team_games(
         )
         sampled = [groups[i] for i in idxs]
     ot_by_key = {(g.game_id, g.team_id): g.ot_periods for g in index.team_games_in_season(2024)}
-    ot_pool = [g.ot_periods for g in index.team_games_in_season(2024)]
+    # OT probability is a pregame input: measure it on the strictly-earlier
+    # train season (2023-24), never on the 2024-25 evaluation pool.
+    ot_pool = [g.ot_periods for g in index.team_games_in_season(2023)]
     ot_rate_pool = math.fsum(1.0 for ot in ot_pool if ot > 0) / len(ot_pool) if ot_pool else 0.0
     team_games: list[TeamGameInput] = []
     for rows in sampled:
@@ -1639,7 +1687,7 @@ def load_real_panel_team_games(
             for g in team_games
         ],
         "sampling": "evenly spaced stride over date-sorted 2024-25 team-games (deterministic)",
-        "ot_rate_pool_2024_25": ot_rate_pool,
+        "ot_rate_pool_train_2023_24": ot_rate_pool,
         "cond_sigma_from_train_residuals": sigma,
         "train_residual_quantiles": quantiles,
         "history_provenance": provenance,
@@ -1703,8 +1751,10 @@ def run_cli(
             raise RotationInputError("--data-root is required unless --synthetic-only is given")
         team_games, panel_info = load_real_panel_team_games(data_root, panel_games=panel_games)
         cond_sigma = float(panel_info["cond_sigma_from_train_residuals"])
-        ot_probability = float(panel_info["ot_rate_pool_2024_25"])
-        ot_probability_source = "measured 2024-25 pool OT rate (fraction of team-games with OT>0)"
+        ot_probability = float(panel_info["ot_rate_pool_train_2023_24"])
+        ot_probability_source = (
+            "measured train-season (2023-24) OT rate (fraction of team-games with OT>0)"
+        )
 
     # Scenario fixtures (always; lineups stored and every draw verified).
     scenarios = synthetic_scenario_games()

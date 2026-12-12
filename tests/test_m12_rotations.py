@@ -300,6 +300,100 @@ def test_invariant_verification_catches_tampered_draw() -> None:
         rot.assert_invariants(bad, game)
 
 
+class _StubRng:
+    """Mocked RNG replicating the reviewer NB2 boundary scenario."""
+
+    def permutation(self, n: int) -> list[int]:
+        return list(range(n))
+
+    def random(self) -> float:
+        return 1.0 - 1e-16
+
+
+def test_systematic_pps_never_selects_zero_pi_player_at_boundary() -> None:
+    pi = [1.0, 1.0, 1.0, 1.0, 1.0 - 1e-12, 0.0]
+    selected = rot._systematic_pps(pi, _StubRng())  # type: ignore[arg-type]
+    assert 5 not in selected
+    assert set(selected) <= {0, 1, 2, 3, 4}
+    assert all(pi[i] > 0.0 for i in selected)
+
+
+def test_apply_scenario_chaining_preserves_confirmed_outs() -> None:
+    base = rot.synthetic_scenario_games()["base"].players
+    once = rot.apply_scenario(base, confirmed_outs=(1, 2))
+    chained = rot.apply_scenario(once, minutes_limits={3: 20.0})
+    by_id = {p.player_id: p for p in chained}
+    assert by_id[1].confirmed_out and by_id[1].p_play == 0.0
+    assert by_id[2].confirmed_out and by_id[2].p_play == 0.0
+    assert by_id[3].minutes_limit == 20.0
+    with pytest.raises(rot.RotationInputError, match="confirmed out"):
+        rot.apply_scenario(once, p_play_overrides={1: 0.5})
+    zeroed = rot.apply_scenario(once, p_play_overrides={1: 0.0})
+    assert {p.player_id: p for p in zeroed}[1].confirmed_out
+
+
+def test_cap_precheck_raises_pre_draw() -> None:
+    # 12 players x limit 10 under default (random) OT: regulation caps 120 < 240.
+    players12 = tuple(rot.PlayerInput(i, 0.9, 0.5, 30.0, minutes_limit=10.0) for i in range(1, 13))
+    game = rot.make_team_game(game_id="c1", team_id="T", players=players12)
+    with pytest.raises(rot.InfeasibleRosterError, match="caps"):
+        rot.sample_rotations(game, _cfg(n_draws=5, ot_probability=0.06))
+    # 6 players x limit 40 with fixed OT=1: regulation caps 240 pass, OT caps 240 < 265.
+    players6 = tuple(rot.PlayerInput(i, 0.9, 0.9, 30.0, minutes_limit=40.0) for i in range(1, 7))
+    game = rot.make_team_game(game_id="c2", team_id="T", players=players6)
+    with pytest.raises(rot.InfeasibleRosterError, match="caps"):
+        rot.sample_rotations(game, _cfg(n_draws=5, fixed_ot_periods=1))
+    # p_start=0 bench player misses slice 0 (cap 47): caps 48*3+47+1+47 = 239 < 240.
+    players_mix = (
+        rot.PlayerInput(1, 1.0, 0.9, 30.0, minutes_limit=48.0),
+        rot.PlayerInput(2, 1.0, 0.9, 30.0, minutes_limit=48.0),
+        rot.PlayerInput(3, 1.0, 0.9, 30.0, minutes_limit=48.0),
+        rot.PlayerInput(4, 1.0, 0.9, 30.0, minutes_limit=47.0),
+        rot.PlayerInput(5, 1.0, 0.9, 30.0, minutes_limit=1.0),
+        rot.PlayerInput(6, 0.9, 0.0, 30.0, minutes_limit=48.0),
+    )
+    game = rot.make_team_game(game_id="c3", team_id="T", players=players_mix)
+    with pytest.raises(rot.InfeasibleRosterError, match="caps"):
+        rot.sample_rotations(game, _cfg(n_draws=5))
+
+
+def test_invariant_new_checks_fire() -> None:
+    from dataclasses import replace
+
+    game = rot.synthetic_scenario_games()["base"]
+    no_lineups = rot.sample_rotations(game, _cfg(n_draws=3, store_lineups=False)).draws[0]
+    assert rot.invariant_violations(no_lineups, game) == ()
+    bad_minutes = dict(no_lineups.minutes)
+    bad_minutes[1] = -1.0
+    violations = rot.invariant_violations(replace(no_lineups, minutes=bad_minutes), game)
+    assert any("negative minutes" in v for v in violations)
+    bad_norm = dict(no_lineups.normalized_minutes)
+    bad_norm[1] = bad_norm.get(1, 0.0) + 1.0
+    violations = rot.invariant_violations(replace(no_lineups, normalized_minutes=bad_norm), game)
+    assert any("normalized_minutes disagree" in v for v in violations)
+    # Starter with P(start)=0.
+    players = tuple(
+        [rot.PlayerInput(i, 0.95, 0.9, 30.0) for i in range(1, 6)]
+        + [rot.PlayerInput(6, 0.8, 0.0, 20.0)]
+        + [rot.PlayerInput(i, 0.7, 0.05, 18.0) for i in range(7, 11)]
+    )
+    game2 = rot.make_team_game(game_id="z", team_id="T", players=players)
+    draw2 = rot.sample_rotations(game2, _cfg(n_draws=3, store_lineups=False)).draws[0]
+    assert 6 not in draw2.starters
+    tampered_starters = frozenset((set(draw2.starters) - {next(iter(draw2.starters))}) | {6})
+    violations = rot.invariant_violations(replace(draw2, starters=tampered_starters), game2)
+    assert any("has P(start)=0" in v for v in violations)
+    # Regulation minutes vs first-48 lineups (sum preserved so only the new check fires).
+    stored = rot.sample_rotations(game, _cfg(n_draws=3, store_lineups=True)).draws[0]
+    reg = dict(stored.regulation_minutes)
+    donor = next(pid for pid, v in reg.items() if v > 0)
+    receiver = next(pid for pid, v in reg.items() if pid != donor and 0 < v < 48)
+    reg[donor] -= 1.0
+    reg[receiver] += 1.0
+    violations = rot.invariant_violations(replace(stored, regulation_minutes=reg), game)
+    assert any("regulation_minutes disagree with first-48" in v for v in violations)
+
+
 def _feats(*, apps: int = 5) -> HistoryFeatures:
     return HistoryFeatures(
         team_games_considered=10,
