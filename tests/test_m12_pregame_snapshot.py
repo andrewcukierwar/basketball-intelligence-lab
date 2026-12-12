@@ -162,6 +162,24 @@ def test_moved_tip_uses_witnessed_revision_and_rejects_old_report() -> None:
     assert all(t.fallback_reason == "no_eligible_report" for t in snap.teams)
 
 
+def test_post_origin_postponement_cannot_reopen_frozen_snapshot() -> None:
+    delayed = revision(
+        tip=TIP + timedelta(hours=2), available=ORIGIN + timedelta(minutes=1), sha="d" * 64
+    )
+    late = parent(report_at=ORIGIN + timedelta(minutes=5), pdf="e" * 64)
+    assert build(revisions=[delayed, revision()], reports=[late, parent()]) == build()
+
+
+def test_accelerated_tip_with_missed_origin_cannot_use_stale_schedule() -> None:
+    earlier = revision(
+        tip=TIP - timedelta(hours=1), available=ORIGIN - timedelta(minutes=10), sha="d" * 64
+    )
+    snap = build(revisions=[revision(), earlier])
+    assert not snap.usable and snap.schedule_sha256 is None
+    assert snap.scheduled_tip == earlier.scheduled_tip
+    assert snap.fallback_reasons == ("schedule_not_available_at_origin",)
+
+
 def test_late_schedule_still_emits_coverage_row() -> None:
     late = revision(available=TIP - timedelta(minutes=10))
     snap = build(revisions=[late], snapshots=[], reports=[])

@@ -239,34 +239,35 @@ def _select_schedule(
     revisions: Sequence[ScheduleRevision],
 ) -> tuple[ScheduleRevision | None, tuple[ScheduleAudit, ...], tuple[str, ...]]:
     reasons: list[str] = []
-    eligible: list[ScheduleRevision] = []
-    for rev in revisions:
-        _clock(rev.scheduled_tip)
-        _clock(rev.available_at)
-        _pin(rev.sha256)
-        if rev.available_at <= rev.scheduled_tip - ORIGIN_LEAD:
-            eligible.append(rev)
+    # Walk the schedule as the operator would see it. Each timely revision
+    # moves the next deadline. A postponement first published after an
+    # origin cannot reopen that origin, even when it proposes a later tip.
     selected: ScheduleRevision | None = None
-    if eligible:
-        newest = max(e.available_at for e in eligible)
-        tied = [e for e in eligible if e.available_at == newest]
-        if len(tied) == 1:
-            selected = tied[0]
-        else:
+    seen: list[ScheduleRevision] = []
+    for rev in sorted(revisions, key=lambda r: (_clock(r.available_at), r.sha256)):
+        if selected is not None and rev.available_at > selected.scheduled_tip - ORIGIN_LEAD:
+            break
+        _clock(rev.scheduled_tip)
+        _pin(rev.sha256)
+        seen.append(rev)
+        if selected is not None and rev.available_at == selected.available_at:
             reasons.append("ambiguous_schedule_revision")
-    if selected is None and "ambiguous_schedule_revision" not in reasons:
-        reasons.append("schedule_not_available_at_origin")
-    audit: list[ScheduleAudit] = []
-    for rev in sorted(revisions, key=lambda r: (r.available_at, r.sha256)):
-        if selected is not None and rev is selected:
-            disposition = "selected"
-        elif selected is not None and rev.available_at <= selected.scheduled_tip - ORIGIN_LEAD:
-            disposition = "superseded_visible"
-        elif rev.available_at <= rev.scheduled_tip - ORIGIN_LEAD:
-            disposition = "visible_not_selected"
-        else:
-            disposition = "not_available_at_its_origin"
-        audit.append(ScheduleAudit(rev.sha256, rev.available_at, rev.scheduled_tip, disposition))
+            selected = None
+            break
+        if rev.available_at > rev.scheduled_tip - ORIGIN_LEAD:
+            reasons.append("schedule_not_available_at_origin")
+            selected = None
+            break
+        selected = rev
+    audit = [
+        ScheduleAudit(
+            rev.sha256,
+            rev.available_at,
+            rev.scheduled_tip,
+            "selected" if rev is selected else (reasons[0] if reasons else "superseded_visible"),
+        )
+        for rev in seen
+    ]
     return selected, tuple(audit), tuple(reasons)
 
 
@@ -314,7 +315,7 @@ def _select_report(
     audit: list[ReportAudit] = []
     eligible: list[ReportParent] = []
     for parent in parents:
-        if parent.game_id != selected.game_id:
+        if parent.game_id != selected.game_id or parent.report.available_at > origin:
             continue
         outcome = _report_outcome(parent, selected, origin)
         audit.append(
@@ -380,13 +381,17 @@ def build_game_snapshot(
     unknown_by_sha = unknown_players_by_snapshot or {}
 
     if selected is None:
-        audit_tip = min(r.scheduled_tip for r in revisions)
+        last = schedule_audit[-1]
+        rejected = next(
+            r for r in revisions if r.sha256 == last.sha256 and r.available_at == last.available_at
+        )
+        audit_tip = last.scheduled_tip
         teams = tuple(
             TeamInputSnapshot(
                 team_id=team_id,
                 report_name=report_name,
                 roster_status="unavailable",
-                fallback_reason="schedule_not_available_at_origin",
+                fallback_reason=schedule_reasons[0],
                 usable=False,
                 members=(),
                 unknown_report_players=(),
@@ -400,14 +405,14 @@ def build_game_snapshot(
                 aliases_applied=(),
             )
             for team_id, report_name in (
-                (revisions[0].home_id, revisions[0].home_report_name),
-                (revisions[0].away_id, revisions[0].away_report_name),
+                (rejected.home_id, rejected.home_report_name),
+                (rejected.away_id, rejected.away_report_name),
             )
         )
         return GameInputSnapshot(
             version=VERSION,
             game_id=game_id,
-            season=revisions[0].season,
+            season=rejected.season,
             origin=audit_tip - ORIGIN_LEAD,
             freeze_deadline=audit_tip - FREEZE_LEAD,
             scheduled_tip=audit_tip,

@@ -110,3 +110,11 @@ so no Dec 1 team is alias-gated.
   has no at-origin receipt in the replay window.
 - `#44` starter/box capture is untouched and remains separate; this snapshot
   is inputs-only for the #170/#542 minutes lineage, not a forecast.
+
+## Schedule changes
+
+Start with the earliest receipt and move the deadline only when a revision
+arrives by the current origin. If it moves tip so early that its own origin
+has already passed, mark that game unavailable. A later postponement cannot
+reopen a frozen origin. Apply the #542 post-origin invalidation rule separately
+during scoring, without rewriting these inputs.
