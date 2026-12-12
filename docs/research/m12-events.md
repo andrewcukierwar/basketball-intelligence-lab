@@ -40,8 +40,8 @@ leak into each other; see mutation tests). Training/scoring rows are the
 | `ftr_ordinary` | ordinary FTA / FGA | rate per FGA |
 | `fta_deadball_rate` | technical+flagrant FTA / FGA | rate per FGA |
 | `and_one_per_fga` | and-one trips / FGA | rate per FGA |
-| `shooting_foul_trips_per_fga` | ordinary non-and-one trips / FGA | rate per FGA |
-| `fouls_drawn_per_possession` | fouls drawn / possessions | rate per possession |
+| `shooting_foul_trips_per_fga` | ordinary trips without a preceding make / FGA | rate per FGA |
+| `fouls_drawn_per_possession` | all opponent foul events / team possessions | rate per possession |
 | `ft_conversion` | FTM / FTA | probability |
 | `orb_share_box` | credited OREB / (OREB + opp DREB) | probability |
 | `orb_share_incl_team_pilot` | pilot credited+team OREB / + opp pilot DREB | probability |
@@ -86,7 +86,8 @@ counts separately with unknowns preserved:
   shape are counted in neither bucket. The team rebound placeholder after
   a *non-final* missed FT (5,166–6,015 per season; 2021–22: 5,751, all
   team-only in independent SQL — 3,873 immediately followed by the next
-  FT, the rest separated by substitution/timeout) is excluded from every
+  FT, 1,877 separated by a substitution or timeout and one credited to
+  the defending team) is excluded from every
   count, denominator and continuation. Ordinary-FT ordinal coverage is
   complete in all loaded seasons (orphan/unknown-ordinal attempts: 0).
   The stream adapter mirrors the rules with `classify_final_ft` and raises
@@ -180,6 +181,10 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" scripts/m12_events_evidence.py \
 
 ## Limitations
 
+- The foul rate includes offensive, technical and loose-ball fouls across
+  possession statuses. Treat this as a whole-game count rate. The trip
+  channel also includes bonus and intentional fouls, so it cannot measure
+  shooting-foul pressure in isolation.
 - Retrospective date proxies only: pinned historical feeds have no witnessed
   release clocks, so no claim here is a live pregame forecast.
 - Away-from-play / retained-possession foul trips are unsupported (None),
