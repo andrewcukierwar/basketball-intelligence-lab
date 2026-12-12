@@ -439,7 +439,11 @@ def _ei_origin(tmp_path: Path, *, window_last: str = "2026-11-14") -> tuple[Path
 
 def test_ei_refresh_adapter_from_synthetic_csv(tmp_path: Path) -> None:
     origin, manifest = _ei_origin(tmp_path)
-    adapter, provenance = q.ei_refresh_adapter([origin])
+    # Synthetic manifests inject their own expected ID; the real-data default is
+    # the pinned EI_REFRESH_CONFIG_ID_PIN (tested separately below).
+    adapter, provenance = q.ei_refresh_adapter(
+        [origin], expected_config_id=q.ei_refresh_config_id([manifest])
+    )
     snap = adapter.snapshot(2026, date(2026, 11, 15))
     assert snap.player_id.tolist() == [1, 2]
     assert snap.cold == (0.25, -0.25)
@@ -459,13 +463,13 @@ def test_ei_refresh_adapter_rejects_ratings_sha_drift(tmp_path: Path) -> None:
     with (origin / "ratings.csv").open("a", encoding="utf-8") as handle:
         handle.write("2026-11-15,3,0.0,0.0,0.25,-0.25\n")
     with pytest.raises(ValueError, match="ratings.csv sha256"):
-        q.ei_refresh_adapter([origin])
+        q.ei_refresh_adapter([origin], expected_config_id=None)
 
 
 def test_ei_refresh_adapter_rejects_window_last_not_before_as_of(tmp_path: Path) -> None:
     origin, _manifest_dict = _ei_origin(tmp_path, window_last="2026-11-15")
     with pytest.raises(ValueError, match="window_last"):
-        q.ei_refresh_adapter([origin])
+        q.ei_refresh_adapter([origin], expected_config_id=None)
 
 
 def test_substituted_report_rejected(tmp_path: Path) -> None:
@@ -552,3 +556,199 @@ def test_live_2026_coverage_requires_real_rows() -> None:
     assert q._has_live_2026_coverage({"origins": [{"origin": "2025-11-15", "rows": 10}]}) is False
     assert q._has_live_2026_coverage({"origins": [{"origin": "2026-11-15", "rows": 10}]}) is True
     assert q._has_live_2026_coverage({"origins": [{}]}) is False
+
+
+def _resealed(manifest: dict, path: Path) -> Path:
+    manifest.pop("manifest_sha256", None)
+    manifest["manifest_sha256"] = q.records_digest(manifest)
+    path.write_text(json.dumps(manifest))
+    return path
+
+
+def test_reseal_altered_heads_rejected(tmp_path: Path) -> None:
+    _manifest_dict, output = _manifest(tmp_path)
+    loaded = q.read_comparator_manifest(output)
+    loaded["heads_projected"]["arc"]["b"] = 5.0
+    with pytest.raises(ValueError, match="heads differ"):
+        q.read_comparator_manifest(_resealed(loaded, tmp_path / "heads.json"))
+
+
+def test_reseal_altered_weights_with_recomputed_sha_rejected(tmp_path: Path) -> None:
+    _manifest_dict, output = _manifest(tmp_path)
+    loaded = q.read_comparator_manifest(output)
+    loaded["weights"]["game_weights"]["all"][0] += 0.1
+    loaded["weights"]["sha256"] = q.records_digest(
+        {
+            "game_weights": loaded["weights"]["game_weights"],
+            "possession_weights": loaded["weights"]["possession_weights"],
+            "members": loaded["weights"]["members"],
+        }
+    )
+    with pytest.raises(ValueError, match="weights/members differ"):
+        q.read_comparator_manifest(_resealed(loaded, tmp_path / "weights.json"))
+
+
+def test_reseal_intercepts_pace_freeze_records_and_comparator_rejected(
+    tmp_path: Path,
+) -> None:
+    _manifest_dict, output = _manifest(tmp_path)
+    pristine = q.read_comparator_manifest(output)
+
+    def attempt(label: str, mutate) -> None:
+        loaded = copy.deepcopy(pristine)
+        mutate(loaded)
+        with pytest.raises(ValueError, match="differ"):
+            q.read_comparator_manifest(_resealed(loaded, tmp_path / f"{label}.json"))
+
+    attempt("intercepts", lambda m: m["intercepts"].__setitem__("arc", 3.0))
+    attempt("pace", lambda m: m.__setitem__("pace", 200.0))
+    attempt(
+        "freeze_records",
+        lambda m: m.__setitem__("freeze_records_sha256", "0" * 64),
+    )
+    attempt(
+        "comparator_claim",
+        lambda m: m["comparator"]["reduced_diagnostic"].__setitem__(
+            "can_support_beat_m11_ensemble_claim", True
+        ),
+    )
+    attempt(
+        "comparator_status",
+        lambda m: m["comparator"].__setitem__(
+            "full_reference_prospective_status", "prospective_ready"
+        ),
+    )
+    attempt("evidence_class", lambda m: m.__setitem__("evidence_class", "fabricated"))
+
+
+def test_inventory_flip_reseal_rejected(tmp_path: Path) -> None:
+    _manifest_dict, output = _manifest(tmp_path)
+    loaded = q.read_comparator_manifest(output)
+    for record in loaded["inventory"]:
+        if record["arm"] == "darko_dpm":
+            record["live_producer_2026_27"] = True
+    loaded["coverage"]["arms"]["darko_dpm"] = {
+        "max_season": 2026,
+        "live_2026_refresh": {"origins": [{"origin": "2026-11-15", "rows": 744}]},
+    }
+    loaded["rehearsals"].append(
+        {
+            "label": "fake",
+            "per_day": [
+                {
+                    "season": 2026,
+                    "day": "2026-11-15",
+                    "games": ["g"],
+                    "arms": {"darko_dpm": {"status": "success"}},
+                }
+            ],
+            "per_arm_summary": {},
+        }
+    )
+    loaded["rehearsal_digest"] = q.rehearsal_digest(loaded["rehearsals"])
+    loaded["readiness"]["darko_dpm"] = {
+        "decision": "prospective_ready",
+        "prospective_ready": True,
+        "conditionally_ready": False,
+        "retrospective_ready": True,
+        "reasons": [],
+        "conditions": [],
+        "rehearsal_attempts": 1,
+        "rehearsal_successes": 1,
+        "rehearsal_successes_2026": 1,
+        "coverage_max_season": 2026,
+        "live_2026_coverage": True,
+    }
+    with pytest.raises(ValueError, match="inventory differs"):
+        q.read_comparator_manifest(_resealed(loaded, tmp_path / "flip.json"))
+
+
+def test_ei_refresh_config_pin_matches_real_manifest_payload() -> None:
+    real_payload = {
+        "config": {"window": "W2", "offense_ridge": 8000.0, "defense_ridge": 8000.0},
+        "parents": {
+            "addendum_sha256": "1076ab0bcfd022f39b68e99eaf9398ce7bec6d99985933821bf8f8bd68762d7c",
+            "spm_fit_id": "b7618cf5e4cdf8057af5543823128d87cbc57da9a7f7bdee9739b33da59f386d",
+            "spm_manifest_sha256": "376d89ceb41ca8b90b1e36b3c6a6ad5d9ea09c32acd4e78114c16ec73f96786d",
+        },
+        "version": "origin-refresh-issue-145-v4",
+    }
+    assert q.ei_refresh_config_id([real_payload]) == q.EI_REFRESH_CONFIG_ID_PIN
+    assert q.EI_REFRESH_CONFIG_ID_PIN == (
+        "d68bcb1c345d43439be9b717af0ff9cdb88b08a6cc5fe2bc285bd2d63aa1b655"
+    )
+
+
+def test_ei_refresh_adapter_default_pin_rejects_synthetic_config(tmp_path: Path) -> None:
+    origin, _manifest_dict = _ei_origin(tmp_path)
+    with pytest.raises(ValueError, match="config identity drift"):
+        q.ei_refresh_adapter([origin])
+
+
+def test_ei_readiness_default_deny_provenance() -> None:
+    inventory = q.build_arm_inventory(_freeze(), _report())
+    ei_item = next(item for item in inventory if item.arm == "ei_daily")
+    ei_day = {
+        "season": 2026,
+        "day": "2026-11-15",
+        "games": ["g"],
+        "arms": {"ei_daily": {"status": "success"}},
+    }
+
+    def decide(origin: dict) -> dict:
+        coverage = {
+            "arms": {
+                "ei_daily": {
+                    "max_season": 2025,
+                    "live_2026_refresh": {"origins": [origin]},
+                }
+            }
+        }
+        return q.readiness_decisions([ei_item], coverage, [{"per_day": [ei_day]}])["ei_daily"]
+
+    missing = decide({"origin": "2026-11-15", "rows": 744})
+    assert "refresh_source_resolution_retrospective" in missing["reasons"]
+    assert "refresh_working_tree_not_clean" in missing["reasons"]
+    assert missing["decision"] == "conditionally_ready"
+    clean = decide(
+        {
+            "origin": "2026-11-15",
+            "rows": 744,
+            "mode": "strict_rolling",
+            "working_tree_clean": True,
+        }
+    )
+    assert clean["reasons"] == [q.EI_REFRESH_EQUIVALENCE_REASON]
+    assert clean["decision"] == "conditionally_ready"
+
+
+def test_write_manifest_refuses_inside_fake_repo_from_unrelated_cwd(
+    monkeypatch, tmp_path: Path
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    fake_root = tmp_path / "repo"
+    marker = fake_root / "docs" / "research" / "m11-final-freeze.json"
+    marker.parent.mkdir(parents=True)
+    marker.write_text("{}")
+    target = fake_root / "out.json"
+    with pytest.raises(ValueError, match="outside the repository"):
+        q.write_comparator_manifest({}, target)
+    assert not target.exists()
+
+
+def test_ei_refresh_adapter_rejects_duplicate_origin_dirs(tmp_path: Path) -> None:
+    origin, _manifest_dict = _ei_origin(tmp_path)
+    with pytest.raises(ValueError, match="Duplicate EI refresh origin"):
+        q.ei_refresh_adapter([origin, origin], expected_config_id=None)
+
+
+def test_ei_refresh_adapter_rejects_duplicate_as_of(tmp_path: Path) -> None:
+    origin, _manifest_dict = _ei_origin(tmp_path)
+    copy_dir = tmp_path / "copy"
+    copy_dir.mkdir()
+    for name in ("ratings.csv", "manifest.json"):
+        (copy_dir / name).write_bytes((origin / name).read_bytes())
+    with pytest.raises(ValueError, match="Duplicate EI refresh as_of"):
+        q.ei_refresh_adapter([origin, copy_dir], expected_config_id=None)

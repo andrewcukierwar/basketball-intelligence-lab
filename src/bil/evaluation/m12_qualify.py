@@ -83,6 +83,15 @@ CACHE_REL = Path("processed/m11/issue-347-four-model-v1/rating-cache/replay.duck
 # until an explicit equivalence mapping from the 2026 refresh config identity to the
 # frozen M11 ei_daily pin exists in code/data.
 EI_REFRESH_EQUIVALENCE_REASON = "refresh_config_equivalence_unconfirmed"
+# Pinned identity of the real #304 refresh manifests (config+parents+version digest,
+# computed by ei_refresh_config_id). The real-data adapter path raises on drift from
+# this pin; synthetic tests inject a different expected ID explicitly.
+EI_REFRESH_CONFIG_ID_PIN = "d68bcb1c345d43439be9b717af0ff9cdb88b08a6cc5fe2bc285bd2d63aa1b655"
+EVIDENCE_CLASS = (
+    "Experimental development evidence. Gold previously inspected, Silver "
+    "2025-26 development-exposed, 2026-27 silver preliminary. Retrospective "
+    "rehearsal on archived exports; only ei_daily has a live 2026-27 producer."
+)
 
 # Arms scored through the M11 rating cache (no canonical parquet artifact in the freeze).
 CACHE_ARMS = ("ei_daily", "darko_dpm", "lebron")
@@ -1089,19 +1098,27 @@ def ei_refresh_config_id(manifests: Sequence[Mapping[str, Any]]) -> str:
 
 def ei_refresh_adapter(
     origin_dirs: Sequence[Path],
+    *,
+    expected_config_id: str | None = EI_REFRESH_CONFIG_ID_PIN,
 ) -> tuple[DailyRatings, list[dict[str, Any]]]:
     """Build a DailyRatings adapter from #304 EI refresh ``ratings.csv`` origins.
 
     The adapter identity is ``ei_refresh_config_id`` (digest of the refresh
-    manifests' config+parents+version), never the frozen M11 pin — comparing the
-    adapter to its own caller-supplied pin would be circular. Each origin is
-    verified fail-closed: ``ratings.csv`` SHA-256 must match the manifest's
-    ``outputs`` pin, and eligibility must show ``cutoff == as_of`` with
-    ``window_last < as_of``. Provenance surfaces mode/working-tree/version/spm
+    manifests' config+parents+version), never the frozen M11 pin. By default the
+    derived ID must equal the pinned real-refresh identity
+    ``EI_REFRESH_CONFIG_ID_PIN`` and drift raises; synthetic tests inject a
+    different expected ID (or ``None`` to skip the pin) explicitly. Each origin
+    is verified fail-closed: ``ratings.csv`` SHA-256 must match the manifest's
+    ``outputs`` pin, eligibility must show ``cutoff == as_of`` with
+    ``window_last < as_of``, and duplicate origin dirs/as_of raise instead of
+    silently overwriting. Provenance surfaces mode/working-tree/version/spm
     origin; readiness folds retrospective/not-clean flags into its reasons.
     """
+    resolved_dirs = [Path(origin_dir).resolve() for origin_dir in origin_dirs]
+    if len(set(resolved_dirs)) != len(resolved_dirs):
+        raise ValueError(f"Duplicate EI refresh origin directories: {origin_dirs}")
     loaded: list[tuple[Path, dict[str, Any]]] = []
-    for origin_dir in origin_dirs:
+    for origin_dir in resolved_dirs:
         manifest_path = origin_dir / "manifest.json"
         if not manifest_path.is_file():
             raise ValueError(f"EI refresh origin lacks manifest.json: {origin_dir}")
@@ -1118,6 +1135,10 @@ def ei_refresh_adapter(
             )
         loaded.append((origin_dir, manifest))
     config_id = ei_refresh_config_id([manifest for _, manifest in loaded])
+    if expected_config_id is not None and config_id != expected_config_id:
+        raise ValueError(
+            f"EI refresh config identity drift: derived {config_id} != pinned {expected_config_id}"
+        )
     snapshots: dict[tuple[int, date], RatingSnapshot] = {}
     provenance: list[dict[str, Any]] = []
     for origin_dir, manifest in loaded:
@@ -1151,6 +1172,10 @@ def ei_refresh_adapter(
                 raise ValueError(f"{ratings_path}: inconsistent cold priors for {as_of_text}")
             ordered = sorted(rows, key=lambda row: int(row["player_id"]))
             season = as_of.year if as_of.month >= 7 else as_of.year - 1
+            if (season, as_of) in snapshots:
+                raise ValueError(
+                    f"Duplicate EI refresh as_of {as_of_text} across origin directories"
+                )
             snapshots[season, as_of] = RatingSnapshot(
                 "ei_daily",
                 config_id,
@@ -1236,8 +1261,10 @@ def readiness_decisions(
     refresh identity is a manifest-derived config ID whose equivalence to the frozen
     M11 pin is unconfirmed, so ``refresh_config_equivalence_unconfirmed`` is a
     blocking reason gating it to ``conditionally_ready`` (when live coverage and a
-    successful 2026 rehearsal exist). A retrospective source-resolution mode and a
-    non-clean producer working tree, when recorded in coverage, add further reasons.
+    successful 2026 rehearsal exist). Provenance reasons are default-deny: the
+    retrospective/not-clean reasons are present unless coverage origins **and**
+    rehearsal provenance affirmatively show a non-retrospective mode and a clean
+    working tree; missing flags block like bad ones.
     """
     arms_coverage: Mapping[str, Any] = coverage.get("arms", {}) or {}
     successes = _success_counts(rehearsals)
@@ -1262,16 +1289,23 @@ def readiness_decisions(
         conditionally_candidate = False
         if item.arm == "ei_daily" and item.live_producer_2026_27:
             reasons.append(EI_REFRESH_EQUIVALENCE_REASON)
-            modes = {
-                str(origin.get("mode"))
-                for origin in live_origins
-                if isinstance(origin, Mapping) and origin.get("mode") is not None
-            }
-            if "retrospective" in modes:
+            # Default-deny provenance (N2): collect mode/working-tree observations
+            # from coverage origins and rehearsal provenance; block unless every
+            # observation affirmatively shows mode != retrospective and clean=True.
+            observations: list[Mapping[str, Any]] = [
+                origin for origin in live_origins if isinstance(origin, Mapping)
+            ]
+            for run in rehearsals:
+                for entry in run.get("ei_refresh_provenance", []) or []:
+                    if isinstance(entry, Mapping):
+                        observations.append(entry)
+            if not observations or any(
+                origin.get("mode") is None or origin.get("mode") == "retrospective"
+                for origin in observations
+            ):
                 reasons.append("refresh_source_resolution_retrospective")
-            if any(
-                isinstance(origin, Mapping) and origin.get("working_tree_clean") is False
-                for origin in live_origins
+            if not observations or any(
+                origin.get("working_tree_clean") is not True for origin in observations
             ):
                 reasons.append("refresh_working_tree_not_clean")
             conditionally_candidate = (
@@ -1363,6 +1397,25 @@ def _require_sha256(label: str, value: str) -> None:
         raise ValueError(f"{label} sha256 is not a SHA-256 digest: {value!r}")
 
 
+def _comparator_block(readiness: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """The comparator block, derived deterministically from readiness (re-derived on read)."""
+    all_prospective = all(row["prospective_ready"] for row in readiness.values())
+    return {
+        "full_reference_name": "m12-reference-v1-ten-arm",
+        "full_reference_prospective_status": (
+            "prospective_ready" if all_prospective else "not_prospective"
+        ),
+        "reduced_diagnostic": {
+            "name": REDUCED_DIAGNOSTIC_NAME,
+            "arms": ["ei_daily"],
+            "status": "diagnostic_only",
+            "can_support_beat_m11_ensemble_claim": False,
+            "disclaimer": REDUCED_DIAGNOSTIC_DISCLAIMER,
+        },
+        "disclaimer": REDUCED_DIAGNOSTIC_DISCLAIMER,
+    }
+
+
 def build_comparator_manifest(
     *,
     inventory: Sequence[ArmInventory],
@@ -1393,15 +1446,10 @@ def build_comparator_manifest(
         "members": {k: list(v) for k, v in members.items()},
     }
     pins = pin_exports(freeze)
-    all_prospective = all(readiness[arm]["prospective_ready"] for arm in readiness)
     manifest: dict[str, Any] = {
         "version": MANIFEST_VERSION,
         "issue": ISSUE,
-        "evidence_class": (
-            "Experimental development evidence. Gold previously inspected, Silver "
-            "2025-26 development-exposed, 2026-27 silver preliminary. Retrospective "
-            "rehearsal on archived exports; only ei_daily has a live 2026-27 producer."
-        ),
+        "evidence_class": EVIDENCE_CLASS,
         "arms": list(ARMS),
         "baselines": list(BASELINES),
         "inventory": [item.record() for item in inventory],
@@ -1421,20 +1469,7 @@ def build_comparator_manifest(
         "rehearsals": [dict(run) for run in rehearsals],
         "readiness": readiness,
         "baseline_readiness": baseline_readiness(),
-        "comparator": {
-            "full_reference_name": "m12-reference-v1-ten-arm",
-            "full_reference_prospective_status": (
-                "prospective_ready" if all_prospective else "not_prospective"
-            ),
-            "reduced_diagnostic": {
-                "name": REDUCED_DIAGNOSTIC_NAME,
-                "arms": ["ei_daily"],
-                "status": "diagnostic_only",
-                "can_support_beat_m11_ensemble_claim": False,
-                "disclaimer": REDUCED_DIAGNOSTIC_DISCLAIMER,
-            },
-            "disclaimer": REDUCED_DIAGNOSTIC_DISCLAIMER,
-        },
+        "comparator": _comparator_block(readiness),
     }
     return manifest
 
@@ -1446,6 +1481,10 @@ def seal_comparator_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     return sealed
 
 
+def _is_repo_root(path: Path) -> bool:
+    return (path / "docs" / "research" / m11_final.FREEZE.name).is_file()
+
+
 def _repo_roots() -> tuple[Path, ...]:
     """Directories that are this repository's root in either layout.
 
@@ -1455,9 +1494,22 @@ def _repo_roots() -> tuple[Path, ...]:
     """
     roots: list[Path] = []
     for candidate in (Path(__file__).resolve().parents[3], Path.cwd().resolve()):
-        if (candidate / "docs" / "research" / m11_final.FREEZE.name).is_file():
-            if candidate not in roots:
-                roots.append(candidate)
+        if _is_repo_root(candidate) and candidate not in roots:
+            roots.append(candidate)
+    return tuple(roots)
+
+
+def _output_repo_roots(resolved: Path) -> tuple[Path, ...]:
+    """Repo roots relevant to one output path, including its own ancestors.
+
+    Walking the output's parents catches installed-layout writes inside a
+    checkout launched from an unrelated cwd: any ancestor carrying the
+    committed freeze marker makes the destination inside that repository.
+    """
+    roots: list[Path] = list(_repo_roots())
+    for parent in (resolved, *resolved.parents):
+        if _is_repo_root(parent) and parent not in roots:
+            roots.append(parent)
     return tuple(roots)
 
 
@@ -1470,7 +1522,7 @@ def write_comparator_manifest(manifest: Mapping[str, Any], output: Path) -> Path
     mode ``"x"`` so a racing writer cannot clobber a sealed manifest.
     """
     resolved = output.resolve()
-    if any(resolved.is_relative_to(root) for root in _repo_roots()):
+    if any(resolved.is_relative_to(root) for root in _output_repo_roots(resolved)):
         raise ValueError(f"Comparator manifest output must be outside the repository: {resolved}")
     if resolved.exists():
         raise ValueError(f"Refusing to overwrite existing comparator manifest: {resolved}")
@@ -1487,48 +1539,24 @@ def write_comparator_manifest(manifest: Mapping[str, Any], output: Path) -> Path
     return resolved
 
 
-def _inventory_from_records(records: Any) -> tuple[ArmInventory, ...]:
-    """Rebuild inventory objects from embedded manifest records (for re-derivation)."""
-    if not isinstance(records, list) or [r.get("arm") for r in records] != list(ARMS):
-        raise ValueError("Comparator inventory records differ from the registered ten arms")
-    out: list[ArmInventory] = []
-    for record in records:
-        cold_raw = record.get("cold_prior")
-        head_raw = record.get("calibration_head_projected")
-        out.append(
-            ArmInventory(
-                arm=str(record["arm"]),
-                family=str(record["family"]),
-                config_hash=str(record["config_hash"]),
-                freeze=str(record["freeze"]),
-                artifact=record.get("artifact"),
-                artifact_sha256=record.get("artifact_sha256"),
-                source_kind=str(record["source_kind"]),
-                cold_prior=(None if cold_raw is None else (float(cold_raw[0]), float(cold_raw[1]))),
-                game_cold=record.get("game_cold"),
-                game_replacement_total=record.get("game_replacement_total"),
-                freeze_status=record.get("freeze_status"),
-                calibration_head_projected=(
-                    None
-                    if head_raw is None
-                    else {str(k): float(v) for k, v in dict(head_raw).items()}
-                ),
-                intercept=(None if record.get("intercept") is None else float(record["intercept"])),
-                producer_module=str(record["producer_module"]),
-                permitted_daily_update=record["permitted_daily_update"],
-                permitted_basis=str(record["permitted_basis"]),
-                live_producer_2026_27=bool(record["live_producer_2026_27"]),
-                live_transform_needed=str(record["live_transform_needed"]),
-                identity_source=str(record["identity_source"]),
-                refresh_clock=str(record["refresh_clock"]),
-                cold_prior_source=str(record["cold_prior_source"]),
-            )
-        )
-    return tuple(out)
-
-
 def read_comparator_manifest(path: Path) -> dict[str, Any]:
-    """Load and verify a written comparator manifest; any tamper fails closed."""
+    """Load a comparator manifest and verify it against the committed frozen inputs.
+
+    Checks, in order: canonical-digest self-consistency; weights self-digest and
+    equality with the committed report (weights, members, heads, intercepts);
+    pace against the frozen pin; export pins against the committed freeze;
+    freeze/report file digests against the verified committed pair;
+    ``freeze_records_sha256`` against the committed freeze; inventory records
+    exactly equal to a rebuild from committed freeze+report (so
+    ``live_producer_2026_27`` and every other inventory field come from code-owned
+    ``PRODUCERS``/freeze data, never from the manifest's own records); readiness
+    and the comparator block re-derived from that rebuilt inventory; and the
+    constant fields (version, issue, arms, baselines, evidence class). Coverage
+    and rehearsal records are evidence inputs: they are digest-pinned (timing-free)
+    and readiness is re-derived from them, but they are not independently
+    re-observed here — this verifies internal consistency plus binding to the
+    committed frozen inputs for every frozen-parameter field.
+    """
     manifest: dict[str, Any] = dict(read_json(path))
     stored = manifest.pop("manifest_sha256", None)
     if stored is None or records_digest(manifest) != stored:
@@ -1559,10 +1587,14 @@ def read_comparator_manifest(path: Path) -> dict[str, Any]:
         "rehearsal_digest"
     ):
         raise ValueError("Comparator rehearsal evidence differs from its pinned digest")
-    # Bind heads/weights to the committed frozen inputs: freeze+report digests must
-    # match the verified committed pair, and the embedded pins must equal the
-    # committed freeze's pins. A substituted report cannot seal or read back.
-    committed_freeze, _report, committed_freeze_sha, committed_report_sha = verified_frozen_inputs()
+    # Bind every frozen-parameter field to the committed inputs: freeze+report
+    # digests must match the verified committed pair, embedded pins must equal
+    # the committed freeze's pins, and heads/intercepts/weights/members/pace must
+    # equal the values derived from the committed report/freeze. A substituted
+    # report fails verified_frozen_inputs; a hand-edited embedded value fails here.
+    committed_freeze, committed_report, committed_freeze_sha, committed_report_sha = (
+        verified_frozen_inputs()
+    )
     if (
         manifest.get("freeze_sha256") != committed_freeze_sha
         or manifest.get("report_sha256") != committed_report_sha
@@ -1570,16 +1602,51 @@ def read_comparator_manifest(path: Path) -> dict[str, Any]:
         raise ValueError("Comparator freeze/report digests differ from the committed frozen inputs")
     if pin_exports(committed_freeze) != pins:
         raise ValueError("Comparator export pins differ from the committed freeze pins")
-    # Re-derive readiness from the embedded inventory/coverage/rehearsals: a
-    # re-sealed readiness edit (reseal attack) fails here even if digests match.
-    inventory = _inventory_from_records(manifest.get("inventory"))
+    committed_heads, committed_intercepts = frozen_heads_intercepts(committed_report)
+    if manifest.get("heads_projected") != committed_heads:
+        raise ValueError("Comparator heads differ from the committed report")
+    if manifest.get("intercepts") != committed_intercepts:
+        raise ValueError("Comparator intercepts differ from the committed report")
+    committed_game_weights, committed_poss_weights, committed_members = frozen_weights(
+        committed_report
+    )
+    if (
+        weights["game_weights"] != committed_game_weights
+        or weights["possession_weights"] != committed_poss_weights
+        or weights["members"] != committed_members
+    ):
+        raise ValueError("Comparator weights/members differ from the committed report")
+    if manifest.get("pace") != EXPECTED_PACE:
+        raise ValueError("Comparator pace differs from the frozen pace pin")
+    if manifest.get("freeze_records_sha256") != records_digest(committed_freeze):
+        raise ValueError("Comparator freeze records digest differs from the committed freeze")
+    # R2: rebuild the inventory from committed freeze+report (live_producer_2026_27
+    # and all classification fields come from code-owned PRODUCERS/freeze data) and
+    # require the embedded records to match exactly; derive readiness from the
+    # REBUILT inventory. Editing an embedded live_producer flag and resealing fails.
+    rebuilt_inventory = build_arm_inventory(committed_freeze, committed_report)
+    if [item.record() for item in rebuilt_inventory] != manifest.get("inventory"):
+        raise ValueError("Comparator inventory differs from the rebuild from committed inputs")
     coverage = manifest.get("coverage")
     if not isinstance(coverage, Mapping):
         raise ValueError("Comparator manifest is missing its coverage probe")
-    if readiness_decisions(inventory, coverage, rehearsals) != manifest.get("readiness"):
+    rederived_readiness = readiness_decisions(rebuilt_inventory, coverage, rehearsals)
+    if rederived_readiness != manifest.get("readiness"):
         raise ValueError("Comparator readiness differs from the re-derived readiness")
     if baseline_readiness() != manifest.get("baseline_readiness"):
         raise ValueError("Comparator baseline readiness differs from the re-derived value")
+    # Constant fields and the comparator block are re-derived, never trusted as-is.
+    constants_match = (
+        manifest.get("version") == MANIFEST_VERSION
+        and manifest.get("issue") == ISSUE
+        and manifest.get("arms") == list(ARMS)
+        and manifest.get("baselines") == list(BASELINES)
+        and manifest.get("evidence_class") == EVIDENCE_CLASS
+    )
+    if not constants_match:
+        raise ValueError("Comparator constant fields differ from the registered constants")
+    if manifest.get("comparator") != _comparator_block(rederived_readiness):
+        raise ValueError("Comparator block differs from the re-derived comparator block")
     return manifest
 
 
@@ -1673,11 +1740,11 @@ def _real_rehearsals(
     if not origin_dirs:
         raise FileNotFoundError(f"No EI 2026 refresh origins under {refresh_root}")
     # The refresh adapter carries its OWN manifest-derived config ID (never the
-    # frozen M11 pin); the expected hash for the EI run is that derived ID, and
-    # readiness gates ei_daily to conditionally_ready until equivalence to the
-    # M11 pin is explicitly established.
+    # frozen M11 pin), pinned against EI_REFRESH_CONFIG_ID_PIN inside the adapter.
+    # The EI run's expected hash is that same module-level pin (not the adapter's
+    # own value, which would be a tautology), and readiness gates ei_daily to
+    # conditionally_ready until equivalence to the M11 pin is explicitly established.
     ei_adapter, ei_provenance = ei_refresh_adapter(origin_dirs)
-    ei_expected = {"ei_daily": ei_adapter.config_hash}
     with duckdb.connect() as connection:
         logs_2026, _ = load_appearances(connection, crosswalk_dir, season_start_year=2026)
     games_2026, _counts = team_games(crosswalk_dir, 2026)
@@ -1699,7 +1766,7 @@ def _real_rehearsals(
         heads=heads,
         game_weights_all=game_weights["all"],
         members_all=members["all"],
-        expected_config_hashes=ei_expected,
+        expected_config_hashes={"ei_daily": EI_REFRESH_CONFIG_ID_PIN},
         game_weights_base=game_weights.get("base"),
         members_base=members.get("base"),
         arms=("ei_daily",),
@@ -1743,7 +1810,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     data = args.data.resolve()
     output = args.output.resolve()
-    if any(output.is_relative_to(root) for root in _repo_roots()):
+    if any(output.is_relative_to(root) for root in _output_repo_roots(output)):
         raise ValueError(f"Output must be outside the repository: {output}")
     if output.exists():
         raise ValueError(f"Refusing to overwrite existing comparator manifest: {output}")
