@@ -952,6 +952,9 @@ class SeasonData:
     admitted: list[AttemptInput] = field(default_factory=list)
 
 
+SPLIT_TABLES = ("possession_segment", "attempt_ledger", "score_ledger", "stint_ledger")
+
+
 def _load_season(
     data_root: Path,
     split_root: Path,
@@ -974,7 +977,10 @@ def _load_season(
         raise ValueError(f"{source.label}: split pilot lineage differs from season_sources()")
     if manifest.get("row_manifest_sha256") != source.row_manifest_sha256:
         raise ValueError(f"{source.label}: split row lineage differs from season_sources()")
-    for name, digest in sorted(manifest["output_sha256"].items()):
+    outputs = manifest.get("output_sha256")
+    if not isinstance(outputs, dict) or not set(SPLIT_TABLES).issubset(outputs):
+        raise ValueError(f"{source.label}: split manifest missing required output hashes")
+    for name, digest in sorted(outputs.items()):
         _verify_file(split_dir / f"{name}.parquet", str(digest), what=f"{source.label} {name}")
 
     result = SeasonData(
@@ -990,7 +996,7 @@ def _load_season(
     con.execute("SET memory_limit = '512MB'")
     try:
         canonical_views(con, data_root, source)  # verifies pilot+row pins/hashes
-        for name in ("possession_segment", "attempt_ledger", "score_ledger", "stint_ledger"):
+        for name in SPLIT_TABLES:
             con.execute(
                 f"CREATE VIEW split_{name} AS SELECT * FROM "
                 f"read_parquet({_quote(str(split_dir / f'{name}.parquet'))})"
@@ -1814,7 +1820,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         bootstrap_draws=int(args.bootstrap_draws),
     )
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    with output.open("x", encoding="utf-8") as handle:
+        json.dump(summary, handle, indent=2, sort_keys=True)
+        handle.write("\n")
     print(
         json.dumps(
             {
