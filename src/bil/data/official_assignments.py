@@ -10,8 +10,18 @@ Three evidence layers are kept in separate types and must never be blended:
   violation events in a final event feed. These are retrospective diagnostics. They are
   audited after the game with ``reconcile_after_game`` and are never a pregame crew.
 * **Identity crosswalk** (``IdentityCrosswalk``): the only source of official display names.
-  An ID without a verified crosswalk entry is ``unresolved`` however often it recurs, and a
-  name conflict is ``conflict``. No name is ever inferred from event text or ID magnitude.
+  It is itself a versioned, digested receipt with a UTC ``available_at``; a crosswalk that
+  was not yet available at the lookup origin contributes no names (identities resolve as
+  ``unresolved`` as of that origin). An ID without a verified crosswalk entry is
+  ``unresolved`` however often it recurs, and a name conflict is ``conflict``. No name is
+  ever inferred from event text or ID magnitude.
+
+Assignment snapshots are atomic: every record at one revision must share one binding of
+publication time, capture time, source and source digest. Substitutions are bound to the
+assignment snapshot they amend, so a substitution older than a newer complete assignment
+(including one reinstating the substituted-out official) expires and cannot survive it.
+Ambiguous joins — mixed snapshots, conflicting or unverifiable substitutions, a missing
+scheduled tip — fail closed instead of returning a misleading status.
 
 Nothing here collects anything. A maintainer-run capture must first pass the source audit
 recorded in ``docs/research/referee-assignment-evidence.md`` (rights, retention, timestamps
@@ -30,7 +40,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any, Literal
 
-VERSION = "official-assignments-issue-563-v1"
+VERSION = "official-assignments-issue-563-v2"
 ASSIGNMENT_KINDS = ("assignment", "substitution", "alternate")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _DIGITS = re.compile(r"[0-9]+")
@@ -54,6 +64,26 @@ def _aware(value: object, name: str) -> datetime:
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
         raise OfficialAssignmentError(f"{name} must be a timezone-aware datetime")
     return value
+
+
+def _utc(value: object, name: str) -> datetime:
+    moment = _aware(value, name)
+    if moment.utcoffset() != timedelta(0):
+        raise OfficialAssignmentError(f"{name} must be UTC")
+    return moment.astimezone(UTC)
+
+
+def _digest(value: object, name: str = "source_sha256") -> str:
+    digest = value.strip().lower() if isinstance(value, str) else ""
+    if _DIGEST.fullmatch(digest) is None:
+        raise OfficialAssignmentError(f"{name} must be a SHA-256 hex digest")
+    return digest
+
+
+def _version(value: object) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise OfficialAssignmentError("version must be non-empty text")
+    return value.strip()
 
 
 def _whole_id(value: object, name: str) -> int:
@@ -126,27 +156,96 @@ class OfficialIdentity:
 
 @dataclass(frozen=True)
 class IdentityCrosswalk:
-    """Explicit official ID -> name receipt. Absence means unresolved, never a guess."""
+    """Versioned, digested official ID -> name receipt, available from ``available_at``.
+
+    ``available_at`` must be UTC-aware, ``version`` non-empty text and ``digest`` a SHA-256
+    hex digest (see ``build_identity_crosswalk``, which computes the digest over the
+    canonical content). Absence of an ID means unresolved, never a guess.
+    """
 
     identities: Mapping[int, OfficialIdentity] = field(default_factory=dict)
     conflicts: tuple[int, ...] = ()
+    available_at: datetime = field(kw_only=True)
+    version: str = field(kw_only=True)
+    digest: str = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "available_at", _utc(self.available_at, "available_at"))
+        object.__setattr__(self, "version", _version(self.version))
+        object.__setattr__(self, "digest", _digest(self.digest, "digest"))
+        cleaned: dict[int, OfficialIdentity] = {}
+        for key, identity in self.identities.items():
+            if not isinstance(identity, OfficialIdentity):
+                raise OfficialAssignmentError("crosswalk identities must be OfficialIdentity rows")
+            normalized_key = normalize_official_id(key)
+            if normalized_key != identity.official_id:
+                raise OfficialAssignmentError(
+                    "crosswalk identity key disagrees with its official_id"
+                )
+            cleaned[normalized_key] = identity
+        object.__setattr__(self, "identities", dict(sorted(cleaned.items())))
+        conflict_ids = tuple(normalize_official_id(value) for value in self.conflicts)
+        if len(set(conflict_ids)) != len(conflict_ids):
+            raise OfficialAssignmentError("crosswalk conflicts must be distinct")
+        conflict_set = set(conflict_ids)
+        for official_id, identity in cleaned.items():
+            if identity.status == "conflict" and official_id not in conflict_set:
+                raise OfficialAssignmentError("conflict identity is missing from conflicts")
+        object.__setattr__(self, "conflicts", tuple(sorted(conflict_set)))
 
     def resolve(self, official_id: int) -> OfficialIdentity:
+        """Stored identity, ignoring availability time. Not a point-in-time operation."""
         normalized = normalize_official_id(official_id)
         found = self.identities.get(normalized)
         if found is not None:
             return found
-        return OfficialIdentity(normalized, "conflict" if normalized in self.conflicts else "unresolved", None)
+        return OfficialIdentity(
+            normalized, "conflict" if normalized in self.conflicts else "unresolved", None
+        )
+
+    def resolve_at(self, official_id: int, origin: datetime) -> OfficialIdentity:
+        """Identity as knowable at ``origin``; a not-yet-available crosswalk joins nothing."""
+        moment = _aware(origin, "origin")
+        normalized = normalize_official_id(official_id)
+        if self.available_at > moment:
+            return OfficialIdentity(normalized, "unresolved", None)
+        return self.resolve(normalized)
+
+
+def _crosswalk_digest(
+    identities: Mapping[int, OfficialIdentity],
+    conflicts: tuple[int, ...],
+    available_at: datetime,
+    version: str,
+) -> str:
+    canonical = {
+        "version": version,
+        "available_at": available_at.astimezone(UTC).isoformat(),
+        "identities": [
+            [identity.official_id, identity.status, identity.display_name]
+            for identity in (identities[key] for key in sorted(identities))
+        ],
+        "conflicts": sorted(conflicts),
+    }
+    return sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def build_identity_crosswalk(
     rows: Iterable[tuple[object, object]],
+    *,
+    available_at: datetime,
+    version: str,
+    digest: str | None = None,
 ) -> IdentityCrosswalk:
     """Build identities from curated ``(official_id, display_name)`` rows.
 
     Blank names never verify an ID. Two distinct non-blank names for one ID are a conflict
     and resolve to no name; the conflicting names themselves are not retained as truth.
+    The receipt digest is computed over the canonical content, version and UTC
+    ``available_at``; a supplied ``digest`` must match it exactly.
     """
+    available = _utc(available_at, "available_at")
+    crosswalk_version = _version(version)
     names: dict[int, set[str]] = defaultdict(set)
     seen: set[int] = set()
     for raw_id, raw_name in rows:
@@ -169,7 +268,16 @@ def build_identity_crosswalk(
             identities[official_id] = OfficialIdentity(official_id, "conflict", None)
         else:
             identities[official_id] = OfficialIdentity(official_id, "unresolved", None)
-    return IdentityCrosswalk(dict(sorted(identities.items())), tuple(conflicts))
+    computed = _crosswalk_digest(identities, tuple(conflicts), available, crosswalk_version)
+    if digest is not None and _digest(digest, "digest") != computed:
+        raise OfficialAssignmentError("crosswalk digest does not match its canonical content")
+    return IdentityCrosswalk(
+        dict(sorted(identities.items())),
+        tuple(conflicts),
+        available_at=available,
+        version=crosswalk_version,
+        digest=computed,
+    )
 
 
 @dataclass(frozen=True)
@@ -201,10 +309,7 @@ class AssignmentRecord:
         if not isinstance(self.source, str) or not self.source.strip():
             raise OfficialAssignmentError("assignment source must be non-empty text")
         object.__setattr__(self, "source", self.source.strip())
-        digest = self.source_sha256.strip().lower() if isinstance(self.source_sha256, str) else ""
-        if _DIGEST.fullmatch(digest) is None:
-            raise OfficialAssignmentError("source_sha256 must be a SHA-256 hex digest")
-        object.__setattr__(self, "source_sha256", digest)
+        object.__setattr__(self, "source_sha256", _digest(self.source_sha256))
         object.__setattr__(self, "revision", _whole_id(self.revision, "revision"))
         if self.role is not None:
             if not isinstance(self.role, str):
@@ -218,6 +323,8 @@ class AssignmentRecord:
             )
             if self.kind != "substitution":
                 raise OfficialAssignmentError("replaces_official_id is only for substitutions")
+            if self.replaces_official_id == self.official_id:
+                raise OfficialAssignmentError("a substitution cannot replace itself")
 
 
 @dataclass(frozen=True)
@@ -256,10 +363,22 @@ class PregameCrewLookup:
     alternates: tuple[CrewMember, ...]
     assignment_revision: int | None
     unresolved_ids: tuple[int, ...]
+    scheduled_tip_at: datetime
+    crosswalk_version: str
+    crosswalk_digest: str
+    crosswalk_available_at: datetime
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "game_id", normalize_game_id(self.game_id))
         object.__setattr__(self, "origin", _aware(self.origin, "origin"))
+        object.__setattr__(
+            self, "scheduled_tip_at", _aware(self.scheduled_tip_at, "scheduled_tip_at")
+        )
+        object.__setattr__(self, "crosswalk_version", _version(self.crosswalk_version))
+        object.__setattr__(self, "crosswalk_digest", _digest(self.crosswalk_digest, "digest"))
+        object.__setattr__(
+            self, "crosswalk_available_at", _utc(self.crosswalk_available_at, "available_at")
+        )
 
     @property
     def assigned_ids(self) -> tuple[int, ...]:
@@ -278,8 +397,8 @@ def _checked_records(records: Iterable[AssignmentRecord]) -> list[AssignmentReco
     return checked
 
 
-def _member(record: AssignmentRecord, crosswalk: IdentityCrosswalk) -> CrewMember:
-    identity = crosswalk.resolve(record.official_id)
+def _member(record: AssignmentRecord, crosswalk: IdentityCrosswalk, origin: datetime) -> CrewMember:
+    identity = crosswalk.resolve_at(record.official_id, origin)
     return CrewMember(
         official_id=record.official_id,
         kind=record.kind,
@@ -291,16 +410,50 @@ def _member(record: AssignmentRecord, crosswalk: IdentityCrosswalk) -> CrewMembe
     )
 
 
-def _latest_by_official(
-    records: list[AssignmentRecord], kind: AssignmentKind
-) -> tuple[int | None, tuple[AssignmentRecord, ...]]:
-    selected = [record for record in records if record.kind == kind]
-    if not selected:
-        return None, ()
-    revision = max(record.revision for record in selected)
-    current = [record for record in selected if record.revision == revision]
+@dataclass(frozen=True)
+class _Snapshot:
+    revision: int
+    records: tuple[AssignmentRecord, ...]
+    published_at: datetime
+    captured_at: datetime
+
+
+def _binding(record: AssignmentRecord) -> tuple[datetime, datetime, str, str]:
+    return (record.published_at, record.captured_at, record.source, record.source_sha256)
+
+
+def _snapshot(
+    universe: list[AssignmentRecord],
+    visible: list[AssignmentRecord],
+    game_id: str,
+    kind: AssignmentKind,
+    revision: int,
+) -> _Snapshot:
+    """One atomic snapshot: all of its records share a single publication/capture/hash binding.
+
+    Atomicity is checked over every record supplied for that revision, visible or not, so
+    a crew can never be assembled from two different captures claiming the same revision.
+    """
+    bindings = {
+        _binding(record)
+        for record in universe
+        if record.game_id == game_id and record.kind == kind and record.revision == revision
+    }
+    if len(bindings) != 1:
+        raise OfficialAssignmentError(
+            f"mixed {kind} snapshot at revision {revision} for game {game_id}: "
+            "records must share one published_at, captured_at, source and source_sha256"
+        )
+    published_at, captured_at, _, _ = next(iter(bindings))
     by_id: dict[int, AssignmentRecord] = {}
-    for record in sorted(current, key=lambda r: (r.official_id, r.role or "", r.replaces_official_id or 0)):
+    current = [
+        record
+        for record in visible
+        if record.game_id == game_id and record.kind == kind and record.revision == revision
+    ]
+    for record in sorted(
+        current, key=lambda r: (r.official_id, r.role or "", r.replaces_official_id or 0)
+    ):
         prior = by_id.get(record.official_id)
         if prior is not None and (prior.role, prior.replaces_official_id) != (
             record.role,
@@ -308,10 +461,55 @@ def _latest_by_official(
         ):
             raise OfficialAssignmentError(
                 f"conflicting {kind} receipts for official {record.official_id} "
-                f"at revision {revision} in game {record.game_id}"
+                f"at revision {revision} in game {game_id}"
             )
         by_id.setdefault(record.official_id, record)
-    return revision, tuple(by_id[official_id] for official_id in sorted(by_id))
+    return _Snapshot(
+        revision,
+        tuple(by_id[official_id] for official_id in sorted(by_id)),
+        published_at,
+        captured_at,
+    )
+
+
+def _visible_snapshots(
+    universe: list[AssignmentRecord],
+    visible: list[AssignmentRecord],
+    game_id: str,
+    kind: AssignmentKind,
+) -> dict[int, _Snapshot]:
+    revisions = sorted(
+        {record.revision for record in visible if record.game_id == game_id and record.kind == kind}
+    )
+    return {
+        revision: _snapshot(universe, visible, game_id, kind, revision) for revision in revisions
+    }
+
+
+def _bound_to_assignment(
+    snapshots: Mapping[int, _Snapshot], assignment: _Snapshot
+) -> _Snapshot | None:
+    """Highest snapshot published no earlier than the assignment snapshot.
+
+    Publication time orders versions; capture time only gates visibility and atomicity,
+    so a late capture of the assignment cannot expire a logically newer substitution.
+    A snapshot published before a newer complete assignment — including one reinstating
+    the substituted-out official — has expired and cannot survive it.
+    """
+    eligible = [
+        snapshot
+        for snapshot in snapshots.values()
+        if snapshot.published_at >= assignment.published_at
+    ]
+    if not eligible:
+        return None
+    return max(eligible, key=lambda snapshot: snapshot.revision)
+
+
+def _checked_crosswalk(crosswalk: IdentityCrosswalk) -> IdentityCrosswalk:
+    if not isinstance(crosswalk, IdentityCrosswalk):
+        raise TypeError("pregame lookup requires an explicit IdentityCrosswalk receipt")
+    return crosswalk
 
 
 def lookup_pregame_crew(
@@ -320,51 +518,133 @@ def lookup_pregame_crew(
     game_id: object,
     origin: datetime,
     *,
-    scheduled_tip_at: datetime | None = None,
+    scheduled_tip_at: datetime,
     expected_crew_size: int = 3,
 ) -> PregameCrewLookup:
     """Effective pregame crew visible at ``origin`` from assignment receipts only.
 
-    A record is visible only when ``published_at <= origin`` **and**
-    ``captured_at <= origin``. The highest visible assignment revision per kind wins;
-    visible substitutions with ``replaces_official_id`` replace that crew member, while
-    alternates are reported separately and never join the crew. A substitution without a
-    replacement target leaves the crew unchanged and is still reported. ``assigned`` is
-    returned only for a full-size crew whose every member has a verified identity.
+    A scheduled tip is required and the origin must precede it. A record is visible only
+    when ``published_at <= origin`` **and** ``captured_at <= origin``. Assignment,
+    substitution and alternate snapshots are atomic (one publication/capture/source/hash
+    binding per revision; mixed snapshots are rejected). Only a substitution snapshot
+    bound to the current assignment snapshot — published no earlier than it — is
+    eligible, so an older substitution cannot survive a newer complete
+    assignment, including a reinstatement. Eligible substitutions must name a crew
+    member they replace, with distinct targets and replacements outside the crew;
+    conflicting, self, chained or unverifiable substitutions are rejected, never
+    guessed. Alternates bound to the current assignment are reported separately and
+    never join the crew.
+
+    Identities join only through a crosswalk already available at the origin: a late or
+    unknown identity contributes no name and the crew cannot be ``assigned``. The
+    result binds the scheduled tip and the crosswalk version, digest and availability.
+    ``assigned`` means a full-size crew whose every member has a verified identity as
+    of the origin.
     """
+    if scheduled_tip_at is None:
+        raise OfficialAssignmentError("scheduled_tip_at is required for a pregame lookup")
+    tip = _aware(scheduled_tip_at, "scheduled_tip_at")
     moment = _aware(origin, "origin")
-    if scheduled_tip_at is not None and moment >= _aware(scheduled_tip_at, "scheduled_tip_at"):
+    if moment >= tip:
         raise OfficialAssignmentError("pregame lookup origin must precede scheduled tip-off")
+    checked_crosswalk = _checked_crosswalk(crosswalk)
     if isinstance(expected_crew_size, bool) or not isinstance(expected_crew_size, int):
         raise OfficialAssignmentError("expected_crew_size must be a positive integer")
     if expected_crew_size <= 0:
         raise OfficialAssignmentError("expected_crew_size must be a positive integer")
     canonical_game = normalize_game_id(game_id)
+    universe = _checked_records(records)
     visible = [
         record
-        for record in _checked_records(records)
+        for record in universe
         if record.game_id == canonical_game
         and record.published_at <= moment
         and record.captured_at <= moment
     ]
-    assignment_revision, assignment_records = _latest_by_official(visible, "assignment")
-    _, substitution_records = _latest_by_official(visible, "substitution")
-    _, alternate_records = _latest_by_official(visible, "alternate")
-    substitutions = tuple(_member(record, crosswalk) for record in substitution_records)
-    alternates = tuple(_member(record, crosswalk) for record in alternate_records)
-    if assignment_revision is None:
+
+    def result(
+        status: LookupStatus,
+        crew: tuple[CrewMember, ...],
+        substitutions: tuple[CrewMember, ...],
+        alternates: tuple[CrewMember, ...],
+        revision: int | None,
+        unresolved: tuple[int, ...],
+    ) -> PregameCrewLookup:
         return PregameCrewLookup(
-            canonical_game, moment, "missing_crew", (), substitutions, alternates, None, ()
+            canonical_game,
+            moment,
+            status,
+            crew,
+            substitutions,
+            alternates,
+            revision,
+            unresolved,
+            tip,
+            checked_crosswalk.version,
+            checked_crosswalk.digest,
+            checked_crosswalk.available_at,
         )
-    effective: dict[int, AssignmentRecord] = {r.official_id: r for r in assignment_records}
-    for record in sorted(
-        substitution_records, key=lambda r: (r.published_at, r.captured_at, r.official_id)
-    ):
-        if record.replaces_official_id is not None and record.replaces_official_id in effective:
-            del effective[record.replaces_official_id]
-            effective[record.official_id] = record
-    crew_records = tuple(effective[official_id] for official_id in sorted(effective))
-    crew = tuple(_member(record, crosswalk) for record in crew_records)
+
+    assignment_snapshots = _visible_snapshots(universe, visible, canonical_game, "assignment")
+    alternate_snapshots = _visible_snapshots(universe, visible, canonical_game, "alternate")
+    if not assignment_snapshots:
+        alternates = (
+            tuple(
+                _member(record, checked_crosswalk, moment)
+                for record in alternate_snapshots[max(alternate_snapshots)].records
+            )
+            if alternate_snapshots
+            else ()
+        )
+        # No base crew to bind a substitution to: none is reported or joined.
+        return result("missing_crew", (), (), alternates, None, ())
+    assignment = assignment_snapshots[max(assignment_snapshots)]
+    substitution_snapshot = _bound_to_assignment(
+        _visible_snapshots(universe, visible, canonical_game, "substitution"), assignment
+    )
+    alternate_snapshot = _bound_to_assignment(alternate_snapshots, assignment)
+    substitution_records = substitution_snapshot.records if substitution_snapshot else ()
+    substitutions = tuple(
+        _member(record, checked_crosswalk, moment) for record in substitution_records
+    )
+    alternates = tuple(
+        _member(record, checked_crosswalk, moment)
+        for record in (alternate_snapshot.records if alternate_snapshot else ())
+    )
+    base: dict[int, AssignmentRecord] = {r.official_id: r for r in assignment.records}
+    targets = [record.replaces_official_id for record in substitution_records]
+    if any(target is None for target in targets):
+        raise OfficialAssignmentError(
+            "ambiguous substitution without replaces_official_id cannot be joined to a crew"
+        )
+    if len(set(targets)) != len(targets):
+        raise OfficialAssignmentError("conflicting substitutions replace the same official")
+    replacements = [record.official_id for record in substitution_records]
+    if len(set(replacements)) != len(replacements):
+        raise OfficialAssignmentError("conflicting substitutions name the same replacement")
+    for record in substitution_records:
+        target = record.replaces_official_id
+        assert target is not None  # narrowed by the check above
+        if target not in base:
+            raise OfficialAssignmentError(
+                f"substitution target {target} is not in the assigned crew; no unverified join"
+            )
+        if record.official_id in base:
+            raise OfficialAssignmentError(
+                f"substitution replacement {record.official_id} is already in the assigned crew"
+            )
+        if record.official_id == target:  # construction also rejects this
+            raise OfficialAssignmentError("a substitution cannot replace itself")
+    effective = dict(base)
+    for record in substitution_records:
+        target = record.replaces_official_id
+        assert target is not None
+        del effective[target]
+        effective[record.official_id] = record
+    crew = tuple(
+        _member(effective[official_id], checked_crosswalk, moment)
+        for official_id in sorted(effective)
+    )
     unresolved = tuple(m.official_id for m in crew if m.identity_status != "verified")
     if len(crew) != expected_crew_size:
         status: LookupStatus = "incomplete_crew"
@@ -372,16 +652,7 @@ def lookup_pregame_crew(
         status = "unresolved_identity"
     else:
         status = "assigned"
-    return PregameCrewLookup(
-        canonical_game,
-        moment,
-        status,
-        crew,
-        substitutions,
-        alternates,
-        assignment_revision,
-        unresolved,
-    )
+    return result(status, crew, substitutions, alternates, assignment.revision, unresolved)
 
 
 @dataclass(frozen=True)
@@ -403,7 +674,13 @@ class ObservedOfficialSet:
         if (self.positive_event_count == 0) != (not ids):
             raise OfficialAssignmentError("positive_event_count and official IDs disagree")
         expected: ObservedCountStatus = (
-            "missing" if not ids else "three_ids" if len(ids) == 3 else "four_ids" if len(ids) == 4 else "other_count"
+            "missing"
+            if not ids
+            else "three_ids"
+            if len(ids) == 3
+            else "four_ids"
+            if len(ids) == 4
+            else "other_count"
         )
         if self.count_status != expected:
             raise OfficialAssignmentError(f"count_status must be {expected} for this observed set")
@@ -494,7 +771,14 @@ def reconcile_after_game(
         raise OfficialAssignmentError("pregame lookup and observed set are for different games")
     assigned = lookup.assigned_ids
     if lookup.status == "missing_crew" or not assigned:
-        return Reconciliation(lookup.game_id, "missing_assignment", assigned, observed.official_ids, (), observed.official_ids)
+        return Reconciliation(
+            lookup.game_id,
+            "missing_assignment",
+            assigned,
+            observed.official_ids,
+            (),
+            observed.official_ids,
+        )
     if not observed.official_ids:
         return Reconciliation(lookup.game_id, "missing_observed", assigned, (), assigned, ())
     only_assigned = tuple(sorted(set(assigned) - set(observed.official_ids)))
@@ -502,7 +786,9 @@ def reconcile_after_game(
     status: ReconciliationStatus = (
         "match" if not only_assigned and not only_observed else "crew_mismatch"
     )
-    return Reconciliation(lookup.game_id, status, assigned, observed.official_ids, only_assigned, only_observed)
+    return Reconciliation(
+        lookup.game_id, status, assigned, observed.official_ids, only_assigned, only_observed
+    )
 
 
 @dataclass(frozen=True)
@@ -578,8 +864,24 @@ def _canonical_record(record: AssignmentRecord) -> dict[str, Any]:
 
 
 def receipt_manifest(records: Iterable[AssignmentRecord]) -> dict[str, Any]:
-    """Deterministic receipt for a set of assignment records (content digest included)."""
+    """Deterministic receipt for a set of assignment records (content digest included).
+
+    Every (game, kind, revision) group must be one atomic snapshot sharing a single
+    publication/capture/source/hash binding; a mixed group is rejected.
+    """
     checked = _checked_records(records)
+    bindings: dict[tuple[str, AssignmentKind, int], set[tuple[datetime, datetime, str, str]]] = (
+        defaultdict(set)
+    )
+    for record in checked:
+        bindings[record.game_id, record.kind, record.revision].add(_binding(record))
+    for (game_id, kind, revision), group in sorted(bindings.items()):
+        if len(group) != 1:
+            raise OfficialAssignmentError(
+                f"mixed {kind} snapshot at revision {revision} for game {game_id} "
+                "in receipt: records must share one published_at, captured_at, "
+                "source and source_sha256"
+            )
     ordered = sorted(
         checked,
         key=lambda r: (
@@ -611,6 +913,7 @@ def receipt_manifest(records: Iterable[AssignmentRecord]) -> dict[str, Any]:
         "restrictions": [
             "Assignment receipts only; observed event officials are retrospective diagnostics.",
             "Point-in-time use requires published_at and captured_at both at or before origin.",
-            "Unresolved or conflict identities fail closed in pregame lookup.",
+            "Each revision is one atomic snapshot bound by publication, capture, source and hash.",
+            "Unresolved, conflict or not-yet-available identities fail closed in pregame lookup.",
         ],
     }
