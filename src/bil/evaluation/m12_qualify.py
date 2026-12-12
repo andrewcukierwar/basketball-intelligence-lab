@@ -3,9 +3,13 @@
 Historical reproducibility (#536, ``m12_reference``) does not establish that the frozen
 methods can produce point-in-time predictions from the modern feed within budget. This
 module inventories every frozen arm, probes the archived exports read-only, rehearses a
-small date-subsetted slice of prior game-days (checked snapshots, shared projected
-minutes, frozen calibration heads and ensemble weights), and publishes a comparator
-manifest with an explicit per-arm readiness decision.
+small date-subsetted slice of prior game-days (checked snapshots, projected minutes
+recomputed deterministically from a shared box index, frozen calibration heads and
+ensemble weights), and publishes a comparator manifest with an explicit per-arm
+readiness decision. ``ei_daily`` is at best ``conditionally_ready``: its 2026 refresh
+carries its own manifest-derived config identity, and equivalence of that refresh
+config to the frozen M11 pin is unconfirmed, which gates the decision (see
+``refresh_config_equivalence_unconfirmed``).
 
 Classification rule (recorded, not silently decided): ``permitted_daily_update`` states
 whether the arm's frozen *method definition* produces daily as-of snapshots that may be
@@ -43,6 +47,7 @@ from numpy.typing import NDArray
 from bil.data.pilot_sources import sha256_file
 from bil.evaluation import m11_final
 from bil.evaluation.m11 import calibrate, game_raw
+from bil.evaluation.m11_final_supplement import REPORT_SHA256, verify_report
 from bil.evaluation.m11_inputs import BASELINES
 from bil.evaluation.m11_ratings import (
     DailyRatings,
@@ -74,6 +79,10 @@ REDUCED_DIAGNOSTIC_DISCLAIMER = (
 EI_2026_REFRESH_REL = Path("processed/2026-27/issue-304-ei-refresh-v1")
 EI_2026_BOX_REL = Path("processed/2026-27/issue-303-espn-box-crosswalk-v1")
 CACHE_REL = Path("processed/m11/issue-347-four-model-v1/rating-cache/replay.duckdb")
+# Blocking reason gating ei_daily to conditionally_ready (never prospective_ready)
+# until an explicit equivalence mapping from the 2026 refresh config identity to the
+# frozen M11 ei_daily pin exists in code/data.
+EI_REFRESH_EQUIVALENCE_REASON = "refresh_config_equivalence_unconfirmed"
 
 # Arms scored through the M11 rating cache (no canonical parquet artifact in the freeze).
 CACHE_ARMS = ("ei_daily", "darko_dpm", "lebron")
@@ -115,13 +124,18 @@ PRODUCERS: dict[str, _ProducerInfo] = {
     "ei_daily": _ProducerInfo(
         "bil.models.ei_2027_silver_refresh",
         "snapshot_refit_under_frozen_config",
-        "Daily EI refresh_origin refits under the frozen W2/8000 config; the #304 "
-        "producer runs it on reconciled 2026-27 silver (origins 2026-11-15/12-01).",
+        "Daily EI refresh_origin refits under the W2/8000/8000 refresh config; the #304 "
+        "producer runs it on reconciled 2026-27 silver (origins 2026-11-15/12-01). The "
+        "refresh adapter identity is a digest of the refresh manifest's "
+        "config+parents+version — never the frozen M11 pin (b3cf2c9c… is the shared "
+        "M9.6 archive hash, also darko_dpm's, not an EI identity).",
         True,
         "Canonical RatingSnapshot adapter for the refresh ratings.csv (built here for "
-        "rehearsal) and a 2026 season pin in the canonical M11 loader. Equivalence of "
-        "the 2026 refresh config to the M11 ei_daily pin must be confirmed explicitly "
-        "before enrollment; the refresh manifest records its own config/artifact IDs.",
+        "rehearsal, carrying the refresh-derived config ID) and a 2026 season pin in "
+        "the canonical M11 loader. Equivalence of the refresh config identity to the "
+        "M11 ei_daily pin is UNCONFIRMED: readiness gates ei_daily to "
+        "conditionally_ready with blocking reason "
+        "refresh_config_equivalence_unconfirmed until an explicit mapping exists.",
         "Frozen cache: int NBA player_id. 2026 refresh ratings.csv: int player_id "
         "already derived through the issue-303 crosswalk inside the #304 producer.",
         "Daily cutoff (midnight America/New_York on game date D; observations strictly "
@@ -421,13 +435,45 @@ def _find_research_file(name: str) -> Path | None:
     return None
 
 
+def verified_frozen_inputs(
+    report_path: Path | None = None, freeze_path: Path | None = None
+) -> tuple[dict[str, Any], dict[str, Any], str, str]:
+    """Load the committed freeze+report after pinning both digests (fail closed).
+
+    Mirrors ``m12_reference.replay``: the report must match the published
+    ``REPORT_SHA256`` pin (via ``m11_final_supplement.verify_report``) and
+    ``report["freeze_sha256"]`` must equal the freeze file's SHA-256. A substituted
+    report or a mismatched freeze raises instead of sealing downstream. Returns
+    ``(freeze, report, freeze_sha256, report_sha256)``.
+    """
+    resolved_report = (
+        report_path if report_path is not None else research_file(m11_final.REPORT.name)
+    )
+    resolved_freeze = (
+        freeze_path if freeze_path is not None else research_file(m11_final.FREEZE.name)
+    )
+    report = verify_report(resolved_report)
+    report_sha256 = sha256_file(resolved_report)
+    if report_sha256 != REPORT_SHA256:  # verify_report already enforces; belt & braces
+        raise ValueError(
+            f"The M11 final report differs from its published version ({report_sha256})"
+        )
+    freeze_sha256 = sha256_file(resolved_freeze)
+    if str(report.get("freeze_sha256")) != freeze_sha256:
+        raise ValueError("The M11 final report and freeze manifest differ")
+    freeze: dict[str, Any] = dict(read_json(resolved_freeze))
+    return freeze, report, freeze_sha256, report_sha256
+
+
 def load_frozen_report(path: Path | None = None) -> dict[str, Any]:
-    """The published M11 report holding frozen heads, intercepts and weights.
+    """The published M11 report, verified against its pinned digest.
 
     With no explicit path the committed report is located (checkout or repo-root
     cwd) and a missing file raises ``FileNotFoundError`` — never a silent empty.
+    A substituted file raises via ``verify_report``'s pinned SHA-256.
     """
-    return dict(read_json(path if path is not None else research_file(m11_final.REPORT.name)))
+    resolved = path if path is not None else research_file(m11_final.REPORT.name)
+    return verify_report(resolved)
 
 
 def frozen_weights(
@@ -482,7 +528,7 @@ def _load_default_inventory() -> tuple[ArmInventory, ...]:
     inventory = build_arm_inventory(freeze)
     report_path = _find_research_file(m11_final.REPORT.name)
     if report_path is not None:
-        inventory = _with_report_fields(inventory, dict(read_json(report_path)))
+        inventory = _with_report_fields(inventory, load_frozen_report(report_path))
     return inventory
 
 
@@ -592,6 +638,13 @@ def _ei_refresh_probe(data: Path) -> dict[str, Any]:
                 "as_of_max": as_ofs[-1] if as_ofs else None,
                 "ratings_sha256": sha256_file(ratings_path),
                 "config": manifest.get("config"),
+                "version": manifest.get("version"),
+                "mode": (
+                    manifest.get("source_resolution", {}).get("mode")
+                    if isinstance(manifest.get("source_resolution"), Mapping)
+                    else None
+                ),
+                "working_tree_clean": manifest.get("working_tree_clean"),
             }
         )
     return {"root": str(root), "exists": True, "origins": origins}
@@ -736,7 +789,12 @@ def _minutes_digest(minutes: Mapping[tuple[str, str], Mapping[int, float]]) -> s
 
 
 def _peak_rss_mib() -> float:
-    """Parent-plus-children peak RSS, following the m12_rehearsal measurement pattern."""
+    """Process-cumulative peak RSS (parent+children rusage maximum), m12_rehearsal pattern.
+
+    ``ru_maxrss`` is a monotonic process-wide peak, not a per-arm allocation: the
+    value recorded at an attempt is the largest RSS the process (plus children) has
+    reached up to that point, dominated by whoever loaded adapters/logs earlier.
+    """
     peak = sum(
         resource.getrusage(kind).ru_maxrss
         for kind in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)
@@ -759,7 +817,7 @@ def _reason_code(message: str) -> str:
     if "head" in lowered:
         return "missing_or_invalid_head"
     if "minutes" in lowered:
-        return "common_minutes_mismatch"
+        return "projected_minutes_recomputation_mismatch"
     if "clock" in lowered:
         return "snapshot_clock_mismatch"
     return "rehearsal_failed"
@@ -782,16 +840,22 @@ def rehearse(
 ) -> dict[str, Any]:
     """Attempt every arm on every sampled day; failures are recorded, never raised.
 
-    Each attempt uses ``checked_snapshot`` (point-in-time clock), shared strictly-earlier
-    projected minutes (recomputed per arm and asserted identical), ``game_raw`` with
+    Each attempt uses ``checked_snapshot`` (point-in-time clock), ``game_raw`` with
     ``view="projected"`` keeping its cold-share return, and the frozen projected head.
-    The ten-arm/base ensembles use the frozen game weights when every member succeeded.
+    Projected minutes are recomputed deterministically from the one shared ``BoxIndex``
+    per arm and compared across arms: ``game_raw`` computes its own minutes internally
+    from that same index (there is no shared-minutes threading through ``game_raw``), so
+    the comparison proves deterministic recomputation on shared inputs, not that arms
+    consumed a shared minutes object. Attempt wall time excludes adapter loading
+    (adapters are built before this call); recorded RSS is the process-cumulative
+    rusage peak at the attempt, not a per-arm allocation. The ten-arm/base ensembles
+    use the frozen game weights when every member succeeded.
     """
     attempted = list(arms) if arms is not None else list(adapters)
     expected = dict(expected_config_hashes or {})
     per_day: list[dict[str, Any]] = []
     per_arm_attempts: dict[str, list[dict[str, Any]]] = {arm: [] for arm in attempted}
-    all_minutes_identical = True
+    all_minutes_recomputation_identical = True
     ensembles_spec: list[tuple[str, Sequence[float], Sequence[str]]] = [
         ("all", game_weights_all, members_all)
     ]
@@ -812,14 +876,14 @@ def rehearse(
                 reference_minutes = common_projected_minutes(index, games)
             except Exception as exc:  # recorded per arm below, not raised
                 minutes_error = f"{type(exc).__name__}: {exc}"
-        day_minutes_identical = True
+        day_minutes_recomputation_identical = True
         if reference_minutes is not None:
-            day_record["minutes_digest"] = _minutes_digest(reference_minutes)
+            day_record["projected_minutes_digest"] = _minutes_digest(reference_minutes)
             day_record["minutes_players"] = sum(
                 len(team_minutes) for team_minutes in reference_minutes.values()
             )
         else:
-            day_record["minutes_digest"] = None
+            day_record["projected_minutes_digest"] = None
             day_record["minutes_players"] = 0
         raws: dict[str, FloatArray] = {}
         arm_records: dict[str, Any] = {}
@@ -830,7 +894,7 @@ def rehearse(
                 if not games:
                     raise ValueError("no games on rehearsal day")
                 if minutes_error is not None:
-                    raise ValueError(f"common minutes failed: {minutes_error}")
+                    raise ValueError(f"projected minutes failed: {minutes_error}")
                 adapter = adapters.get(arm)
                 if adapter is None:
                     raise ValueError(f"{arm}: missing adapter")
@@ -844,8 +908,8 @@ def rehearse(
                     require_config_hash(arm, snapshot.config_hash, expected[arm])
                 minutes = common_projected_minutes(index, games)
                 if reference_minutes is None or minutes != reference_minutes:
-                    day_minutes_identical = False
-                    raise ValueError(f"{arm}: common projected minutes differ across arms")
+                    day_minutes_recomputation_identical = False
+                    raise ValueError(f"{arm}: projected minutes recomputation differs across arms")
                 rated_ids = {int(p) for p in snapshot.player_id.tolist()}
                 total_minutes = 0.0
                 rated_minutes = 0.0
@@ -907,13 +971,15 @@ def rehearse(
                         "home_win_prob": None,
                     }
                 )
-            record["wall_seconds"] = time.perf_counter() - started
-            record["peak_rss_mib_at_attempt"] = _peak_rss_mib()
+            record["attempt_wall_seconds"] = time.perf_counter() - started
+            record["process_peak_rss_mib_at_attempt"] = _peak_rss_mib()
             arm_records[arm] = record
             per_arm_attempts[arm].append(record)
-        if not day_minutes_identical:
-            all_minutes_identical = False
-        day_record["common_minutes_identical"] = day_minutes_identical
+        if not day_minutes_recomputation_identical:
+            all_minutes_recomputation_identical = False
+        day_record["projected_minutes_recomputation_identical"] = (
+            day_minutes_recomputation_identical
+        )
         day_record["arms"] = arm_records
         ensemble_records: dict[str, Any] = {}
         for name, weights, members in ensembles_spec:
@@ -974,9 +1040,12 @@ def rehearse(
                 "max": max(lag_values) if lag_values else None,
                 "mean": float(np.mean(lag_values)) if lag_values else None,
             },
-            "wall_seconds_total": float(sum(float(a["wall_seconds"]) for a in attempts)),
-            "peak_rss_mib_max": max(
-                (float(a["peak_rss_mib_at_attempt"]) for a in attempts), default=None
+            "attempt_wall_seconds_total": float(
+                sum(float(a["attempt_wall_seconds"]) for a in attempts)
+            ),
+            "process_peak_rss_mib_max": max(
+                (float(a["process_peak_rss_mib_at_attempt"]) for a in attempts),
+                default=None,
             ),
         }
     return {
@@ -984,7 +1053,7 @@ def rehearse(
         "version": QUALIFY_VERSION,
         "pace": pace,
         "arms_attempted": attempted,
-        "common_minutes_identical_all_days": all_minutes_identical,
+        "projected_minutes_recomputation_identical_all_days": (all_minutes_recomputation_identical),
         "per_day": per_day,
         "per_arm_summary": per_arm_summary,
     }
@@ -993,38 +1062,98 @@ def rehearse(
 # --- EI 2026 refresh adapter (the one live producer transform) -----------------------------------
 
 
+def ei_refresh_config_id(manifests: Sequence[Mapping[str, Any]]) -> str:
+    """Refresh adapter's own config ID: digest of manifest config+parents+version.
+
+    Every origin must agree on that payload; the ID is derived from the refresh
+    manifests themselves and is never the frozen M11 ``ei_daily`` pin.
+    """
+    payloads: list[dict[str, Any]] = []
+    for manifest in manifests:
+        missing = [key for key in ("config", "parents", "version") if key not in manifest]
+        if missing:
+            raise ValueError(f"EI refresh manifest missing {missing} for a config identity")
+        payloads.append(
+            {
+                "config": manifest["config"],
+                "parents": manifest["parents"],
+                "version": manifest["version"],
+            }
+        )
+    if not payloads:
+        raise ValueError("No EI refresh manifests supplied for a config identity")
+    if any(payload != payloads[0] for payload in payloads[1:]):
+        raise ValueError("EI refresh origins disagree on config+parents+version")
+    return records_digest(payloads[0])
+
+
 def ei_refresh_adapter(
-    origin_dirs: Sequence[Path], *, config_hash: str
+    origin_dirs: Sequence[Path],
 ) -> tuple[DailyRatings, list[dict[str, Any]]]:
     """Build a DailyRatings adapter from #304 EI refresh ``ratings.csv`` origins.
 
-    The refresh manifest config (W2, 8000/8000 penalties) is recorded in the
-    provenance; ``config_hash`` is the caller-supplied adapter identity (the CLI
-    passes the frozen ei_daily pin and surfaces the equivalence caveat in readiness).
+    The adapter identity is ``ei_refresh_config_id`` (digest of the refresh
+    manifests' config+parents+version), never the frozen M11 pin — comparing the
+    adapter to its own caller-supplied pin would be circular. Each origin is
+    verified fail-closed: ``ratings.csv`` SHA-256 must match the manifest's
+    ``outputs`` pin, and eligibility must show ``cutoff == as_of`` with
+    ``window_last < as_of``. Provenance surfaces mode/working-tree/version/spm
+    origin; readiness folds retrospective/not-clean flags into its reasons.
     """
+    loaded: list[tuple[Path, dict[str, Any]]] = []
+    for origin_dir in origin_dirs:
+        manifest_path = origin_dir / "manifest.json"
+        if not manifest_path.is_file():
+            raise ValueError(f"EI refresh origin lacks manifest.json: {origin_dir}")
+        manifest: dict[str, Any] = dict(read_json(manifest_path))
+        outputs = manifest.get("outputs")
+        pinned = outputs.get("ratings.csv") if isinstance(outputs, Mapping) else None
+        if not isinstance(pinned, str) or not pinned:
+            raise ValueError(f"{manifest_path}: missing outputs.ratings.csv pin")
+        ratings_path = origin_dir / "ratings.csv"
+        actual = sha256_file(ratings_path)
+        if actual != pinned:
+            raise ValueError(
+                f"{ratings_path}: ratings.csv sha256 {actual} != manifest pin {pinned}"
+            )
+        loaded.append((origin_dir, manifest))
+    config_id = ei_refresh_config_id([manifest for _, manifest in loaded])
     snapshots: dict[tuple[int, date], RatingSnapshot] = {}
     provenance: list[dict[str, Any]] = []
-    for origin_dir in origin_dirs:
+    for origin_dir, manifest in loaded:
         ratings_path = origin_dir / "ratings.csv"
-        manifest_path = origin_dir / "manifest.json"
-        manifest: dict[str, Any] = {}
-        if manifest_path.is_file():
-            manifest = dict(read_json(manifest_path))
+        eligibility = manifest.get("eligibility")
+        if not isinstance(eligibility, Mapping):
+            raise ValueError(f"{origin_dir}: refresh manifest lacks eligibility")
         by_as_of: dict[str, list[dict[str, str]]] = {}
         with ratings_path.open(newline="", encoding="utf-8") as handle:
             for row in csv.DictReader(handle):
                 by_as_of.setdefault(row["as_of"], []).append(row)
         for as_of_text, rows in sorted(by_as_of.items()):
+            as_of = date.fromisoformat(as_of_text)
+            if str(eligibility.get("cutoff")) != as_of_text:
+                raise ValueError(
+                    f"{origin_dir}: eligibility cutoff {eligibility.get('cutoff')!r} "
+                    f"!= ratings as_of {as_of_text}"
+                )
+            window_last_text = eligibility.get("window_last")
+            if (
+                not isinstance(window_last_text, str)
+                or date.fromisoformat(window_last_text) >= as_of
+            ):
+                raise ValueError(
+                    f"{origin_dir}: eligibility window_last {window_last_text!r} "
+                    f"must precede as_of {as_of_text}"
+                )
             cold_o = {float(row["cold_offense"]) for row in rows}
             cold_d = {float(row["cold_defense"]) for row in rows}
             if len(cold_o) != 1 or len(cold_d) != 1:
                 raise ValueError(f"{ratings_path}: inconsistent cold priors for {as_of_text}")
             ordered = sorted(rows, key=lambda row: int(row["player_id"]))
-            as_of = date.fromisoformat(as_of_text)
             season = as_of.year if as_of.month >= 7 else as_of.year - 1
             snapshots[season, as_of] = RatingSnapshot(
                 "ei_daily",
-                config_hash,
+                config_id,
                 as_of,
                 season,
                 np.array([int(row["player_id"]) for row in ordered], dtype=np.int64),
@@ -1032,12 +1161,19 @@ def ei_refresh_adapter(
                 np.array([float(row["rating_defense"]) for row in ordered], dtype=np.float64),
                 cold=(cold_o.pop(), cold_d.pop()),
             )
+            resolution = manifest.get("source_resolution")
             provenance.append(
                 {
                     "origin_dir": str(origin_dir),
                     "artifact_id": manifest.get("artifact_id"),
                     "origin": manifest.get("origin"),
                     "config": manifest.get("config"),
+                    "parents": manifest.get("parents"),
+                    "version": manifest.get("version"),
+                    "config_id": config_id,
+                    "mode": resolution.get("mode") if isinstance(resolution, Mapping) else None,
+                    "working_tree_clean": manifest.get("working_tree_clean"),
+                    "spm_origin": eligibility.get("spm_origin"),
                     "as_of": as_of_text,
                     "rows": len(rows),
                     "ratings_sha256": sha256_file(ratings_path),
@@ -1045,7 +1181,7 @@ def ei_refresh_adapter(
             )
     if not snapshots:
         raise ValueError("No EI refresh ratings found in the supplied origin directories")
-    return DailyRatings("ei_daily", config_hash, snapshots), provenance
+    return DailyRatings("ei_daily", config_id, snapshots), provenance
 
 
 # --- readiness and comparator manifest ----------------------------------------------------------
@@ -1068,12 +1204,41 @@ def _success_counts(rehearsals: Sequence[Mapping[str, Any]]) -> dict[str, dict[s
     return counts
 
 
+def _has_live_2026_coverage(live: Any) -> bool:
+    """True only with a season-2026 origin carrying actual ratings rows."""
+    if not isinstance(live, Mapping):
+        return False
+    for origin in live.get("origins") or []:
+        if not isinstance(origin, Mapping):
+            continue
+        rows = origin.get("rows")
+        if not isinstance(rows, int) or isinstance(rows, bool) or rows <= 0:
+            continue
+        raw_date = origin.get("origin") or origin.get("as_of_min")
+        try:
+            day = date.fromisoformat(str(raw_date)[:10])
+        except (TypeError, ValueError):
+            continue
+        season = day.year if day.month >= 7 else day.year - 1
+        if season == 2026:
+            return True
+    return False
+
+
 def readiness_decisions(
     inventory: Sequence[ArmInventory],
     coverage: Mapping[str, Any],
     rehearsals: Sequence[Mapping[str, Any]],
 ) -> dict[str, dict[str, Any]]:
-    """Per-arm prospective/retrospective decision with explicit reasons."""
+    """Per-arm prospective/conditionally/retrospective decision with explicit reasons.
+
+    ``ei_daily`` can never be ``prospective_ready`` on current evidence: its 2026
+    refresh identity is a manifest-derived config ID whose equivalence to the frozen
+    M11 pin is unconfirmed, so ``refresh_config_equivalence_unconfirmed`` is a
+    blocking reason gating it to ``conditionally_ready`` (when live coverage and a
+    successful 2026 rehearsal exist). A retrospective source-resolution mode and a
+    non-clean producer working tree, when recorded in coverage, add further reasons.
+    """
     arms_coverage: Mapping[str, Any] = coverage.get("arms", {}) or {}
     successes = _success_counts(rehearsals)
     out: dict[str, dict[str, Any]] = {}
@@ -1082,7 +1247,7 @@ def readiness_decisions(
         max_season = cov.get("max_season")
         live = cov.get("live_2026_refresh") or {}
         live_origins = live.get("origins") or [] if isinstance(live, Mapping) else []
-        has_live_coverage = bool(live_origins)
+        has_live_coverage = _has_live_2026_coverage(live)
         arm_counts = successes.get(item.arm, {"attempts": 0, "successes": 0, "successes_2026": 0})
         reasons: list[str] = []
         conditions: list[str] = []
@@ -1094,20 +1259,45 @@ def readiness_decisions(
             reasons.append("no_successful_2026_rehearsal")
         if arm_counts["successes"] == 0:
             reasons.append("no_successful_historical_rehearsal")
-        if item.arm == "ei_daily":
+        conditionally_candidate = False
+        if item.arm == "ei_daily" and item.live_producer_2026_27:
+            reasons.append(EI_REFRESH_EQUIVALENCE_REASON)
+            modes = {
+                str(origin.get("mode"))
+                for origin in live_origins
+                if isinstance(origin, Mapping) and origin.get("mode") is not None
+            }
+            if "retrospective" in modes:
+                reasons.append("refresh_source_resolution_retrospective")
+            if any(
+                isinstance(origin, Mapping) and origin.get("working_tree_clean") is False
+                for origin in live_origins
+            ):
+                reasons.append("refresh_working_tree_not_clean")
+            conditionally_candidate = (
+                has_live_coverage
+                and arm_counts["successes_2026"] > 0
+                and arm_counts["successes"] > 0
+            )
             conditions.append(
-                "Confirm equivalence of the 2026 EI refresh config (refresh manifest) "
-                "to the frozen M11 ei_daily pin before prospective enrollment."
+                "Confirm equivalence of the 2026 EI refresh config identity (digest of "
+                "refresh manifest config+parents+version) to the frozen M11 ei_daily "
+                "pin before prospective enrollment; until then ei_daily is "
+                "conditionally_ready only."
             )
             conditions.append(
                 "2026-27 silver is preliminary (303 games through 2026-11-30 in the "
-                "box crosswalk); conclusions are preliminary."
+                "box crosswalk); conclusions are preliminary and the successful 2026 "
+                "rehearsal evidence is a single game-day."
             )
         prospective_ready = not reasons
         retrospective_ready = arm_counts["successes"] > 0
+        conditionally_ready = conditionally_candidate and not prospective_ready
         decision = (
             "prospective_ready"
             if prospective_ready
+            else "conditionally_ready"
+            if conditionally_ready
             else "retrospective_only"
             if retrospective_ready
             else "not_ready"
@@ -1115,6 +1305,7 @@ def readiness_decisions(
         out[item.arm] = {
             "decision": decision,
             "prospective_ready": prospective_ready,
+            "conditionally_ready": decision == "conditionally_ready",
             "retrospective_ready": retrospective_ready,
             "reasons": reasons,
             "conditions": conditions,
@@ -1146,6 +1337,32 @@ def baseline_readiness() -> dict[str, dict[str, Any]]:
     }
 
 
+_TIMING_KEY_PARTS = ("wall_seconds", "peak_rss")
+
+
+def timing_free_projection(payload: Any) -> Any:
+    """Recursive copy with wall-time/process-RSS fields removed (timing-free pin)."""
+    if isinstance(payload, Mapping):
+        return {
+            str(key): timing_free_projection(value)
+            for key, value in payload.items()
+            if not any(part in str(key) for part in _TIMING_KEY_PARTS)
+        }
+    if isinstance(payload, (list, tuple)):
+        return [timing_free_projection(item) for item in payload]
+    return payload
+
+
+def rehearsal_digest(rehearsals: Sequence[Mapping[str, Any]]) -> str:
+    """Digest over the timing-free projection, so the pin is reproducible across runs."""
+    return records_digest(timing_free_projection([dict(run) for run in rehearsals]))
+
+
+def _require_sha256(label: str, value: str) -> None:
+    if len(value) != 64 or any(char not in "0123456789abcdef" for char in value):
+        raise ValueError(f"{label} sha256 is not a SHA-256 digest: {value!r}")
+
+
 def build_comparator_manifest(
     *,
     inventory: Sequence[ArmInventory],
@@ -1157,9 +1374,18 @@ def build_comparator_manifest(
     possession_weights: Mapping[str, Sequence[float]],
     members: Mapping[str, Sequence[str]],
     freeze: Mapping[str, Any],
+    freeze_sha256: str,
+    report_sha256: str,
     pace: float = EXPECTED_PACE,
 ) -> dict[str, Any]:
-    """Assemble the exact prospective comparator manifest (unsealed)."""
+    """Assemble the exact prospective comparator manifest (unsealed).
+
+    ``freeze_sha256``/``report_sha256`` are the committed files' SHA-256 digests as
+    verified by ``verified_frozen_inputs``; they are recorded here and rechecked
+    against the committed files by ``read_comparator_manifest``.
+    """
+    _require_sha256("freeze", freeze_sha256)
+    _require_sha256("report", report_sha256)
     readiness = readiness_decisions(inventory, coverage, rehearsals)
     weights_payload = {
         "game_weights": {k: list(v) for k, v in game_weights.items()},
@@ -1182,6 +1408,8 @@ def build_comparator_manifest(
         "pins": pins,
         "pins_sha256": records_digest(pins),
         "freeze_records_sha256": records_digest(dict(freeze)),
+        "freeze_sha256": freeze_sha256,
+        "report_sha256": report_sha256,
         "weights": {**weights_payload, "sha256": records_digest(weights_payload)},
         "intercepts": {str(k): float(v) for k, v in intercepts.items()},
         "heads_projected": {
@@ -1189,7 +1417,7 @@ def build_comparator_manifest(
         },
         "pace": pace,
         "coverage": coverage,
-        "rehearsal_digest": records_digest([dict(run) for run in rehearsals]),
+        "rehearsal_digest": rehearsal_digest(rehearsals),
         "rehearsals": [dict(run) for run in rehearsals],
         "readiness": readiness,
         "baseline_readiness": baseline_readiness(),
@@ -1218,15 +1446,85 @@ def seal_comparator_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     return sealed
 
 
+def _repo_roots() -> tuple[Path, ...]:
+    """Directories that are this repository's root in either layout.
+
+    A directory counts as a repo root only if it carries the committed
+    ``docs/research`` freeze: the module-relative root in a source checkout, and
+    the cwd in a pip-installed run launched from a repository checkout (CI).
+    """
+    roots: list[Path] = []
+    for candidate in (Path(__file__).resolve().parents[3], Path.cwd().resolve()):
+        if (candidate / "docs" / "research" / m11_final.FREEZE.name).is_file():
+            if candidate not in roots:
+                roots.append(candidate)
+    return tuple(roots)
+
+
 def write_comparator_manifest(manifest: Mapping[str, Any], output: Path) -> Path:
-    """Write the sealed manifest JSON; refuses to overwrite any existing path."""
-    if output.exists():
-        raise ValueError(f"Refusing to overwrite existing comparator manifest: {output}")
+    """Write the sealed manifest JSON with exclusive-create outside the repository.
+
+    Enforcement lives here (not only in ``main``): the resolved output must lie
+    outside every detected repository root (source-checkout and installed/CI
+    layouts alike), an existing path is refused, and the file is created with
+    mode ``"x"`` so a racing writer cannot clobber a sealed manifest.
+    """
+    resolved = output.resolve()
+    if any(resolved.is_relative_to(root) for root in _repo_roots()):
+        raise ValueError(f"Comparator manifest output must be outside the repository: {resolved}")
+    if resolved.exists():
+        raise ValueError(f"Refusing to overwrite existing comparator manifest: {resolved}")
     sealed = seal_comparator_manifest(manifest)
-    output.parent.mkdir(parents=True, exist_ok=True)
+    resolved.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(sealed, indent=2, sort_keys=True) + "\n"
-    output.write_text(text, encoding="utf-8")
-    return output
+    try:
+        with resolved.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+    except FileExistsError:
+        raise ValueError(
+            f"Refusing to overwrite existing comparator manifest: {resolved}"
+        ) from None
+    return resolved
+
+
+def _inventory_from_records(records: Any) -> tuple[ArmInventory, ...]:
+    """Rebuild inventory objects from embedded manifest records (for re-derivation)."""
+    if not isinstance(records, list) or [r.get("arm") for r in records] != list(ARMS):
+        raise ValueError("Comparator inventory records differ from the registered ten arms")
+    out: list[ArmInventory] = []
+    for record in records:
+        cold_raw = record.get("cold_prior")
+        head_raw = record.get("calibration_head_projected")
+        out.append(
+            ArmInventory(
+                arm=str(record["arm"]),
+                family=str(record["family"]),
+                config_hash=str(record["config_hash"]),
+                freeze=str(record["freeze"]),
+                artifact=record.get("artifact"),
+                artifact_sha256=record.get("artifact_sha256"),
+                source_kind=str(record["source_kind"]),
+                cold_prior=(None if cold_raw is None else (float(cold_raw[0]), float(cold_raw[1]))),
+                game_cold=record.get("game_cold"),
+                game_replacement_total=record.get("game_replacement_total"),
+                freeze_status=record.get("freeze_status"),
+                calibration_head_projected=(
+                    None
+                    if head_raw is None
+                    else {str(k): float(v) for k, v in dict(head_raw).items()}
+                ),
+                intercept=(None if record.get("intercept") is None else float(record["intercept"])),
+                producer_module=str(record["producer_module"]),
+                permitted_daily_update=record["permitted_daily_update"],
+                permitted_basis=str(record["permitted_basis"]),
+                live_producer_2026_27=bool(record["live_producer_2026_27"]),
+                live_transform_needed=str(record["live_transform_needed"]),
+                identity_source=str(record["identity_source"]),
+                refresh_clock=str(record["refresh_clock"]),
+                cold_prior_source=str(record["cold_prior_source"]),
+            )
+        )
+    return tuple(out)
 
 
 def read_comparator_manifest(path: Path) -> dict[str, Any]:
@@ -1256,8 +1554,32 @@ def read_comparator_manifest(path: Path) -> dict[str, Any]:
     pins = manifest.get("pins")
     if not isinstance(pins, list) or records_digest(pins) != manifest.get("pins_sha256"):
         raise ValueError("Comparator export pins differ from their pinned digest")
-    if records_digest(manifest.get("rehearsals")) != manifest.get("rehearsal_digest"):
+    rehearsals = manifest.get("rehearsals")
+    if not isinstance(rehearsals, list) or rehearsal_digest(rehearsals) != manifest.get(
+        "rehearsal_digest"
+    ):
         raise ValueError("Comparator rehearsal evidence differs from its pinned digest")
+    # Bind heads/weights to the committed frozen inputs: freeze+report digests must
+    # match the verified committed pair, and the embedded pins must equal the
+    # committed freeze's pins. A substituted report cannot seal or read back.
+    committed_freeze, _report, committed_freeze_sha, committed_report_sha = verified_frozen_inputs()
+    if (
+        manifest.get("freeze_sha256") != committed_freeze_sha
+        or manifest.get("report_sha256") != committed_report_sha
+    ):
+        raise ValueError("Comparator freeze/report digests differ from the committed frozen inputs")
+    if pin_exports(committed_freeze) != pins:
+        raise ValueError("Comparator export pins differ from the committed freeze pins")
+    # Re-derive readiness from the embedded inventory/coverage/rehearsals: a
+    # re-sealed readiness edit (reseal attack) fails here even if digests match.
+    inventory = _inventory_from_records(manifest.get("inventory"))
+    coverage = manifest.get("coverage")
+    if not isinstance(coverage, Mapping):
+        raise ValueError("Comparator manifest is missing its coverage probe")
+    if readiness_decisions(inventory, coverage, rehearsals) != manifest.get("readiness"):
+        raise ValueError("Comparator readiness differs from the re-derived readiness")
+    if baseline_readiness() != manifest.get("baseline_readiness"):
+        raise ValueError("Comparator baseline readiness differs from the re-derived value")
     return manifest
 
 
@@ -1350,9 +1672,12 @@ def _real_rehearsals(
     origin_dirs = sorted(path.parent for path in refresh_root.glob("*/*/ratings.csv"))
     if not origin_dirs:
         raise FileNotFoundError(f"No EI 2026 refresh origins under {refresh_root}")
-    ei_adapter, ei_provenance = ei_refresh_adapter(
-        origin_dirs, config_hash=config_by_arm["ei_daily"]
-    )
+    # The refresh adapter carries its OWN manifest-derived config ID (never the
+    # frozen M11 pin); the expected hash for the EI run is that derived ID, and
+    # readiness gates ei_daily to conditionally_ready until equivalence to the
+    # M11 pin is explicitly established.
+    ei_adapter, ei_provenance = ei_refresh_adapter(origin_dirs)
+    ei_expected = {"ei_daily": ei_adapter.config_hash}
     with duckdb.connect() as connection:
         logs_2026, _ = load_appearances(connection, crosswalk_dir, season_start_year=2026)
     games_2026, _counts = team_games(crosswalk_dir, 2026)
@@ -1374,7 +1699,7 @@ def _real_rehearsals(
         heads=heads,
         game_weights_all=game_weights["all"],
         members_all=members["all"],
-        expected_config_hashes=config_by_arm,
+        expected_config_hashes=ei_expected,
         game_weights_base=game_weights.get("base"),
         members_base=members.get("base"),
         arms=("ei_daily",),
@@ -1418,13 +1743,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     data = args.data.resolve()
     output = args.output.resolve()
-    repo_root = Path(__file__).resolve().parents[3]
-    if output.is_relative_to(repo_root):
+    if any(output.is_relative_to(root) for root in _repo_roots()):
         raise ValueError(f"Output must be outside the repository: {output}")
     if output.exists():
         raise ValueError(f"Refusing to overwrite existing comparator manifest: {output}")
-    freeze: dict[str, Any] = dict(read_json(research_file(m11_final.FREEZE.name)))
-    report = load_frozen_report(args.report)
+    freeze, report, freeze_sha256, report_sha256 = verified_frozen_inputs(report_path=args.report)
     inventory = build_arm_inventory(freeze, report)
     heads, intercepts = frozen_heads_intercepts(report)
     game_weights, poss_weights, members = frozen_weights(report)
@@ -1462,10 +1785,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         possession_weights=poss_weights,
         members=members,
         freeze=freeze,
+        freeze_sha256=freeze_sha256,
+        report_sha256=report_sha256,
     )
     write_comparator_manifest(manifest, output)
     verified = read_comparator_manifest(output)
     ready = [arm for arm, row in verified["readiness"].items() if row["prospective_ready"]]
+    conditional = [arm for arm, row in verified["readiness"].items() if row["conditionally_ready"]]
     print(
         json.dumps(
             {
@@ -1473,6 +1799,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "manifest_sha256": verified["manifest_sha256"],
                 "rehearsal_digest": verified["rehearsal_digest"],
                 "prospective_ready": ready,
+                "conditionally_ready": conditional,
                 "reduced_diagnostic": REDUCED_DIAGNOSTIC_NAME,
             },
             indent=2,

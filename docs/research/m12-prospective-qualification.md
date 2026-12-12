@@ -9,11 +9,11 @@
 | Comparator | Status |
 | --- | --- |
 | Full ten-arm reference (`m12-reference-v1`) | **Retrospectively rehearsable for all ten arms; not prospectively ready.** No 2026-27 producer/coverage for nine arms. |
-| `ei_daily` (single arm) | **Prospectively ready, preliminary**, subject to the two conditions below. |
+| `ei_daily` (single arm) | **`conditionally_ready` only (not prospective_ready)**, preliminary and thin: one successful 2026 game-day (2026-11-15). Blocking reasons in the manifest: `refresh_config_equivalence_unconfirmed`, `refresh_source_resolution_retrospective`, `refresh_working_tree_not_clean`. |
 | `team_daily`, `hca` baselines | Prospectively ready (computed at forecast time; no rating export needed). |
 | `m12-reduced-ei-diagnostic` | Named reduced diagnostic (see disclaimer). Cannot support a "beat the M11 ensemble" claim. |
 
-Conditions on the `ei_daily` decision: (1) confirm equivalence of the 2026 EI refresh config recorded in the #304 refresh manifests (W2 window, 8000/8000 penalties, spm_fit) to the frozen M11 `ei_daily` pin before prospective enrollment — the rehearsal adapter carries the M11 pin as its identity and records the refresh provenance alongside; (2) 2026-27 silver is preliminary (303 games through 2026-11-30 in the issue-303 box crosswalk), so 2026 conclusions are preliminary.
+Why `ei_daily` is only conditionally ready: the 2026 refresh adapter carries its **own** config identity — digest `d68bcb1c…` of the refresh manifests' `config+parents+version` (`origin-refresh-issue-145-v4`, W2 / 8000 / 8000, `spm_origin contiguous@2023-06-13`) — never the frozen M11 pin (`b3cf2c9c…` is the shared M9.6 archive hash, also `darko_dpm`'s, not an EI identity). No explicit equivalence mapping from that refresh identity to the M11 pin exists in code/data, so the blocking reason above gates the decision value itself. The refresh origins are also recorded `mode: retrospective` source resolutions from a non-clean working tree, and 2026-27 silver is preliminary (303 games through 2026-11-30), with exactly one successful 2026 rehearsal game-day.
 
 ## Inventory: fixed settings vs permitted daily updates
 
@@ -35,7 +35,7 @@ Fixed settings are pinned from `m11-final-freeze.json` and the published M11 rep
 Notes per arm (producer module, refresh clock, identity, live transform — full text in `ArmInventory.record()`):
 
 - **epm_v2** (`bil.models.epm.v2_validate`): daily runner; native head/cold pair per origin. Missing: 2026 SeasonUniverse inputs from reconciled modern rows plus a canonical-parquet writer.
-- **ei_daily** (`bil.models.ei_2027_silver_refresh`): daily Eastern-midnight cutoff. Live #304 producer exists for 2026-27; missing only the canonical adapter transform (CSV → `RatingSnapshot`, implemented in this module for rehearsal) and a 2026 pin in the canonical M11 loader.
+- **ei_daily** (`bil.models.ei_2027_silver_refresh`): daily Eastern-midnight cutoff. Live #304 producer exists for 2026-27; the CSV → `RatingSnapshot` adapter is implemented in this module with its own manifest-derived config ID (`d68bcb1c…`, ratings SHA-256 and eligibility verified against each refresh manifest). Still missing for prospective (unconditional) readiness: an explicit equivalence mapping from that refresh identity to the frozen M11 pin, strict-rolling (non-retrospective) origins from a clean tree, and a 2026 season pin in the canonical M11 loader.
 - **darko_dpm** (`bil.models.darko.validation`): M9.6 daily as-of fits. Missing: 2026 pinned rows/box-skill inputs and an M9.6-style cache builder for the modern feed.
 - **lebron** (`bil.models.lebron.validation`): daily as-of fits under `lebron-freeze-v2`. Missing: 2026 luck/box-prior pins and a rating-cache builder.
 - **openrapm** (`bil.models.openrapm.reference`): daily cutoff refits inside each season partition under `openrapm-freeze-v3` with its pinned upstream prior. Missing: a 2026 partition (upstream prior parent for 2026 plus daily refits on modern rows).
@@ -70,22 +70,22 @@ EI 2026-27 live coverage (issue-304 refresh, preliminary silver): origin **2026-
 
 ## Retrospective rehearsal (archived exports, 15 sampled game-days)
 
-Sample: 5 regular-season days per season (2023, 2024, 2025) at deterministic mid-season quantiles — 2023-12-06, 2024-01-02, 2024-01-26, 2024-02-25, 2024-03-20; 2024-12-03, 2024-12-31, 2025-01-25, 2025-02-23, 2025-03-19; 2025-12-01, 2025-12-29, 2026-01-22, 2026-02-22, 2026-03-18 (6–13 games/day, 148 games total). Per arm-day: `checked_snapshot` point-in-time validation (config-hash drift fails closed), shared projected minutes from strictly-earlier logs via `BoxIndex`/`project_minutes` (recomputed per arm and asserted identical; `common_minutes_identical_all_days = true`), `game_raw(view="projected")` **keeping the cold-share return** (unlike `m12_reference.replay`, which discards it), frozen projected-head calibration, and the frozen-weight ten-arm and base ensembles (`ensemble_prediction`). Failures are recorded with reason codes, never raised.
+Sample: 5 regular-season days per season (2023, 2024, 2025) at deterministic mid-season quantiles — 2023-12-06, 2024-01-02, 2024-01-26, 2024-02-25, 2024-03-20; 2024-12-03, 2024-12-31, 2025-01-25, 2025-02-23, 2025-03-19; 2025-12-01, 2025-12-29, 2026-01-22, 2026-02-22, 2026-03-18 (6–13 games/day, 148 games total). Per arm-day: `checked_snapshot` point-in-time validation (config-hash drift fails closed), projected minutes recomputed deterministically from the one shared `BoxIndex` (strictly-earlier logs) and compared across arms (`projected_minutes_recomputation_identical_all_days = true`) — honestly, this proves deterministic recomputation on identical inputs: `game_raw` computes its own minutes internally from the same index and no shared minutes object is threaded through it, so arms were **not** proven to consume a shared dict. Then `game_raw(view="projected")` **keeping the cold-share return** (unlike `m12_reference.replay`, which discards it), frozen projected-head calibration, and the frozen-weight ten-arm and base ensembles (`ensemble_prediction`). Failures are recorded with reason codes, never raised. Attempt wall time excludes adapter loading (adapters are built before rehearsal); RSS figures are the process-cumulative rusage peak at the attempt, not per-arm allocations.
 
-| Arm | Success | Failure reasons | Cold share (mean) | Minutes coverage (rated share) | Freshness lag (day − as_of) | Wall (attempts total) | Peak RSS at attempts |
+| Arm | Success | Failure reasons | Cold share (mean) | Minutes coverage (rated share) | Freshness lag (day − as_of) | Attempt wall, total (excl. adapter loading) | Process-cumulative peak RSS at attempts |
 | --- | --- | --- | ---: | ---: | --- | ---: | ---: |
-| epm_v2 | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0090 s | 1130.8 MiB |
-| ei_daily | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0086 s | 1130.8 MiB |
-| darko_dpm | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0090 s | 1130.8 MiB |
-| lebron | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0099 s | 1130.8 MiB |
-| openrapm | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0085 s | 1130.8 MiB |
-| pipm_classic | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0082 s | 1130.8 MiB |
-| bpm_bpm2 | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0082 s | 1130.8 MiB |
-| xpm | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0087 s | 1130.8 MiB |
-| current_pulse | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0084 s | 1130.8 MiB |
-| arc | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0082 s | 1130.8 MiB |
+| epm_v2 | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0090 s | 1170.4 MiB |
+| ei_daily | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0086 s | 1170.4 MiB |
+| darko_dpm | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0089 s | 1170.4 MiB |
+| lebron | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0099 s | 1170.4 MiB |
+| openrapm | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0084 s | 1170.4 MiB |
+| pipm_classic | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0082 s | 1170.4 MiB |
+| bpm_bpm2 | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0082 s | 1170.4 MiB |
+| xpm | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0087 s | 1170.4 MiB |
+| current_pulse | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0084 s | 1170.4 MiB |
+| arc | 15/15 | {} | 0.0 | 1.0 | 0–0 (mean 0.0) | 0.0082 s | 1170.4 MiB |
 
-Reading the zeros: on these mid-season days every projected-minutes player (players from the team's last ten strictly-earlier games) is present in every arm's snapshot, so cold share is exactly 0.0 and rated-minutes coverage is 1.0 for all arms; freshness lag is 0 because snapshots are keyed by game date with fits strictly before it. That is a property of the sampled slice, not a proof that cold players never occur — the cold path (`game_cold`/cold-pair application and cold-share accounting) is covered by synthetic unit tests (`tests/test_m12_qualify.py`: cold player → `game_cold` applied, cold share > 0). The ten-arm and base ensembles succeeded on all 15 days. Resource use for the full CLI run (probe + archive loading + rehearsal + EI run): ~6.7 s wall, 1130.8 MiB peak RSS — well inside the contract's first-rehearsal budget (120 s / 4 GiB); the subset design avoids the whole-cohort 148 s / 2 GiB replay.
+Reading the zeros: on these mid-season days every projected-minutes player (players from the team's last ten strictly-earlier games) is present in every arm's snapshot, so cold share is exactly 0.0 and rated-minutes coverage is 1.0 for all arms; freshness lag is 0 because snapshots are keyed by game date with fits strictly before it. That is a property of the sampled slice, not a proof that cold players never occur — the cold path (`game_cold`/cold-pair application and cold-share accounting) is covered by synthetic unit tests (`tests/test_m12_qualify.py`: cold player → `game_cold` applied, cold share > 0). The ten-arm and base ensembles succeeded on all 15 days. Resource use for the full CLI run (probe + archive loading + rehearsal + EI run): ~6.7 s wall, 1170.4 MiB process-cumulative peak RSS — well inside the contract's first-rehearsal budget (120 s / 4 GiB); the subset design avoids the whole-cohort 148 s / 2 GiB replay.
 
 ## EI-only 2026 rehearsal (preliminary)
 
@@ -96,13 +96,15 @@ Reading the zeros: on these mid-season days every projected-minutes player (play
 
 The 2026-12-01 snapshot exists (743 players) but the preliminary box crosswalk contains no games on/after 2026-12-01 (303 games through 2026-11-30), so no game forecast can be rehearsed for that origin yet. Ensembles are correctly skipped on both 2026 days (nine members absent). This run is the reduced diagnostic, not the ten-arm reference.
 
+Refresh provenance (both origins, verified in-code): config ID `d68bcb1c345d43439be9b717af0ff9cdb88b08a6cc5fe2bc285bd2d63aa1b655` (digest of manifest `config+parents+version`), version `origin-refresh-issue-145-v4`, config `{window: W2, offense_ridge: 8000, defense_ridge: 8000}`, parents spm_fit `b7618cf5…` (`spm_origin contiguous@2023-06-13`), `source_resolution.mode = retrospective`, `working_tree_clean = false`. The adapter verifies each `ratings.csv` SHA-256 against its manifest pin and eligibility (`cutoff == as_of`, `window_last < as_of`); the single successful 2026 game-day is thin evidence and is labelled as such everywhere it is used.
+
 ## Readiness decisions and the comparator manifest
 
-`build_comparator_manifest` pins: the ten export pins and their digest, the inventory (including heads/intercepts above), frozen game/possession weights and members with their weights digest, all projected heads and intercepts, pace, the full coverage probe, both rehearsal runs with their evidence digest (`records_digest`), per-arm readiness, and baseline readiness. Writing refuses to overwrite and the output must lie outside the repository; reading re-verifies the manifest, weights, pins and rehearsal digests (tamper tests in `tests/test_m12_qualify.py`).
+`build_comparator_manifest` pins: the ten export pins and their digest, the inventory (including heads/intercepts above), frozen game/possession weights and members with their weights digest, all projected heads and intercepts, pace, the full coverage probe, both rehearsal runs with their **timing-free** evidence digest (wall-time/process-RSS fields excluded, so the pin is reproducible across runs; current digest `ac47750c…`), per-arm readiness, and baseline readiness. Heads/weights are bound to the committed frozen inputs: the CLI loads them only via `verified_frozen_inputs` (report SHA-256 pinned to `REPORT_SHA256` `e2c3b383…`, freeze SHA-256 `cd692f28…`, and `report["freeze_sha256"]` cross-checked against the freeze file), and both digests are recorded in the manifest (`freeze_sha256`, `report_sha256`) and rechecked on read — a substituted report with altered weights/heads cannot seal or read back. Writing enforces outside-repository output and exclusive-create (`"x"` mode) inside `write_comparator_manifest` itself; reading also re-derives readiness from the embedded inventory/coverage/rehearsals and requires an exact match, so a re-sealed readiness edit fails (tamper/reseal/substitution tests in `tests/test_m12_qualify.py`).
 
 | Arm | Decision | Reasons |
 | --- | --- | --- |
-| ei_daily | prospective_ready (preliminary; conditions above) | — |
+| ei_daily | conditionally_ready (preliminary; single successful 2026 game-day) | `refresh_config_equivalence_unconfirmed`, `refresh_source_resolution_retrospective`, `refresh_working_tree_not_clean` |
 | epm_v2, darko_dpm, lebron, openrapm, pipm_classic, bpm_bpm2, xpm, current_pulse, arc | retrospective_only | `no_live_2026_27_producer`, `export_coverage_ends_season_2025` |
 | team_daily, hca (baselines) | prospective_ready | computed at forecast time from strictly earlier games / zero signal + frozen home term |
 
@@ -128,4 +130,4 @@ Writes stay in the chosen output file (must not exist, outside the repo); the da
 - Development evidence only: Gold previously inspected, Silver 2025-26 development-exposed, 2026-27 preliminary. No untouched cohort is admitted.
 - The rehearsal is a 15-day slice, deliberately far under the whole-cohort replay cost; it verifies clocks, common minutes, calibration wiring and failure recording, not forecast skill. No scores are claimed here.
 - Cold-share/coverage zeros reflect the mid-season sample (see above); early-season and cup-carry days would exercise nonzero cold/freshness paths.
-- The `ei_daily` prospective decision carries the config-equivalence condition stated above; if the lead does not confirm equivalence, EI drops to retrospective_only for the frozen-pin comparator and the 2026 run remains a separately-labelled diagnostic.
+- The `ei_daily` decision is `conditionally_ready`, gated by the blocking `refresh_config_equivalence_unconfirmed` reason (plus retrospective/dirty-tree refresh flags): until an explicit equivalence mapping from the refresh config ID `d68bcb1c…` to the frozen M11 pin exists, EI must not be enrolled as the frozen-pin comparator's 2026 arm, and the 2026 run remains a separately-labelled diagnostic. Its successful 2026 evidence is a single game-day (2026-11-15) on preliminary silver.

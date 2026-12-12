@@ -10,7 +10,6 @@ import numpy as np
 import pytest
 
 from bil.evaluation import m12_qualify as q
-from bil.evaluation.m11_inputs import read as read_json_file
 from bil.evaluation.m11_ratings import DailyRatings, RatingSnapshot
 from bil.models.team_outcomes import BoxIndex, Game
 
@@ -254,16 +253,19 @@ def test_cold_player_uses_game_cold_and_cold_share_positive() -> None:
     assert result["per_arm_summary"]["arm_a"]["cold_share_mean"] > 0.0
 
 
-def test_common_projected_minutes_identical_across_arms() -> None:
+def test_projected_minutes_recomputation_identical_across_arms() -> None:
+    # Honest scope: game_raw computes its own minutes internally from the shared
+    # BoxIndex, so this proves deterministic recomputation on identical inputs —
+    # not that arms consumed a shared minutes object.
     index = _index()
     first = q.common_projected_minutes(index, _game_day().games)
     second = q.common_projected_minutes(index, _game_day().games)
     assert first == second
     result = _rehearse({"arm_a": _adapter(), "arm_b": _adapter("arm_b")}, index=index)
     day = result["per_day"][0]
-    assert day["common_minutes_identical"] is True
-    assert result["common_minutes_identical_all_days"] is True
-    assert day["minutes_digest"] == q.records_digest(
+    assert day["projected_minutes_recomputation_identical"] is True
+    assert result["projected_minutes_recomputation_identical_all_days"] is True
+    assert day["projected_minutes_digest"] == q.records_digest(
         [
             [gid, team, int(player), float(value)]
             for (gid, team), team_minutes in sorted(first.items())
@@ -321,6 +323,7 @@ def _manifest(tmp_path: Path) -> tuple[dict, Path]:
     game_weights, poss_weights, members = q.frozen_weights(report)
     result = _rehearse({"arm_a": _adapter(), "arm_b": _adapter("arm_b")})
     coverage = {"arms": {item.arm: {"max_season": 2025} for item in inventory}}
+    _, _, freeze_sha256, report_sha256 = q.verified_frozen_inputs()
     manifest = q.build_comparator_manifest(
         inventory=inventory,
         coverage=coverage,
@@ -331,6 +334,8 @@ def _manifest(tmp_path: Path) -> tuple[dict, Path]:
         possession_weights=poss_weights,
         members=members,
         freeze=freeze,
+        freeze_sha256=freeze_sha256,
+        report_sha256=report_sha256,
     )
     output = tmp_path / "comparator.json"
     q.write_comparator_manifest(manifest, output)
@@ -370,13 +375,17 @@ def test_manifest_roundtrip_tamper_and_overwrite(tmp_path: Path) -> None:
         q.read_comparator_manifest(resealed_path)
 
 
-def test_readiness_ei_prospective_only_with_live_evidence() -> None:
+def test_readiness_ei_conditionally_ready_with_live_evidence() -> None:
     inventory = q.build_arm_inventory(_freeze(), _report())
     coverage = {
         "arms": {
             item.arm: {
                 "max_season": 2026 if item.arm == "ei_daily" else 2025,
-                "live_2026_refresh": {"origins": [{}]} if item.arm == "ei_daily" else {},
+                "live_2026_refresh": (
+                    {"origins": [{"origin": "2026-11-15", "rows": 744}]}
+                    if item.arm == "ei_daily"
+                    else {}
+                ),
             }
             for item in inventory
         }
@@ -390,27 +399,156 @@ def test_readiness_ei_prospective_only_with_live_evidence() -> None:
         "arms": {"ei_daily": {"status": "success"}},
     }
     decisions = q.readiness_decisions(inventory, coverage, [hist, {"per_day": [ei_day]}])
-    assert decisions["ei_daily"]["decision"] == "prospective_ready"
+    # B1: ei_daily is gated to conditionally_ready by the blocking equivalence reason.
+    assert decisions["ei_daily"]["decision"] == "conditionally_ready"
+    assert decisions["ei_daily"]["conditionally_ready"] is True
+    assert decisions["ei_daily"]["prospective_ready"] is False
+    assert q.EI_REFRESH_EQUIVALENCE_REASON in decisions["ei_daily"]["reasons"]
     assert decisions["arc"]["decision"] == "retrospective_only"
     assert "no_live_2026_27_producer" in decisions["arc"]["reasons"]
     assert decisions["xpm"]["decision"] == "not_ready"
 
 
-def test_ei_refresh_adapter_from_synthetic_csv(tmp_path: Path) -> None:
+def _ei_origin(tmp_path: Path, *, window_last: str = "2026-11-14") -> tuple[Path, dict]:
     origin = tmp_path / "2026-11-15" / "abc"
     origin.mkdir(parents=True)
-    (origin / "ratings.csv").write_text(
+    csv_text = (
         "as_of,player_id,rating_offense,rating_defense,cold_offense,cold_defense\n"
         "2026-11-15,2,1.0,-1.0,0.25,-0.25\n"
         "2026-11-15,1,2.0,-2.0,0.25,-0.25\n"
     )
-    (origin / "manifest.json").write_text(
-        json.dumps({"artifact_id": "abc", "origin": "2026-11-15", "config": {"window": "W2"}})
-    )
-    adapter, provenance = q.ei_refresh_adapter([origin], config_hash="c" * 64)
+    (origin / "ratings.csv").write_text(csv_text)
+    manifest = {
+        "artifact_id": "abc",
+        "origin": "2026-11-15",
+        "version": "origin-refresh-issue-145-v4",
+        "working_tree_clean": False,
+        "config": {"window": "W2", "offense_ridge": 8000.0, "defense_ridge": 8000.0},
+        "parents": {"spm_fit_id": "spm-1", "spm_manifest_sha256": "d" * 64},
+        "source_resolution": {"mode": "retrospective"},
+        "eligibility": {
+            "cutoff": "2026-11-15",
+            "window_last": window_last,
+            "spm_origin": "contiguous@2023-06-13",
+        },
+        "outputs": {"ratings.csv": hashlib.sha256(csv_text.encode()).hexdigest()},
+    }
+    (origin / "manifest.json").write_text(json.dumps(manifest))
+    return origin, manifest
+
+
+def test_ei_refresh_adapter_from_synthetic_csv(tmp_path: Path) -> None:
+    origin, manifest = _ei_origin(tmp_path)
+    adapter, provenance = q.ei_refresh_adapter([origin])
     snap = adapter.snapshot(2026, date(2026, 11, 15))
     assert snap.player_id.tolist() == [1, 2]
     assert snap.cold == (0.25, -0.25)
     assert provenance[0]["artifact_id"] == "abc"
-    # The public freeze loader is exercised for parity with the synthetic path.
-    assert read_json_file(RESEARCH / "m11-final-freeze.json")["issue"] == 349
+    # B1: identity is the refresh manifest's own digest, never a caller pin.
+    assert adapter.config_hash == q.ei_refresh_config_id([manifest])
+    assert adapter.config_hash != "b3cf2c9c"  # not the shared M9.6 archive hash prefix
+    assert snap.config_hash == adapter.config_hash
+    assert provenance[0]["config_id"] == adapter.config_hash
+    assert provenance[0]["mode"] == "retrospective"
+    assert provenance[0]["working_tree_clean"] is False
+    assert provenance[0]["version"] == "origin-refresh-issue-145-v4"
+
+
+def test_ei_refresh_adapter_rejects_ratings_sha_drift(tmp_path: Path) -> None:
+    origin, _manifest_dict = _ei_origin(tmp_path)
+    with (origin / "ratings.csv").open("a", encoding="utf-8") as handle:
+        handle.write("2026-11-15,3,0.0,0.0,0.25,-0.25\n")
+    with pytest.raises(ValueError, match="ratings.csv sha256"):
+        q.ei_refresh_adapter([origin])
+
+
+def test_ei_refresh_adapter_rejects_window_last_not_before_as_of(tmp_path: Path) -> None:
+    origin, _manifest_dict = _ei_origin(tmp_path, window_last="2026-11-15")
+    with pytest.raises(ValueError, match="window_last"):
+        q.ei_refresh_adapter([origin])
+
+
+def test_substituted_report_rejected(tmp_path: Path) -> None:
+    substituted = _report()
+    substituted["m11"]["heads"]["projected"]["arc"]["b"] = 5.0
+    substituted["analysis"]["development"]["game_weights"]["all"] = [0.0] + [0.1] * 10
+    path = tmp_path / "substituted-report.json"
+    path.write_text(json.dumps(substituted))
+    with pytest.raises(ValueError, match="differs from its published version"):
+        q.verified_frozen_inputs(report_path=path)
+    with pytest.raises(ValueError, match="differs from its published version"):
+        q.load_frozen_report(path)
+
+
+def test_freeze_sha256_mismatch_rejected(tmp_path: Path) -> None:
+    altered = _freeze()
+    altered["models"]["arc"]["config_hash"] = "0" * 64
+    path = tmp_path / "altered-freeze.json"
+    path.write_text(json.dumps(altered))
+    with pytest.raises(ValueError, match="report and freeze manifest differ"):
+        q.verified_frozen_inputs(freeze_path=path)
+
+
+def test_readiness_reseal_attack_rejected(tmp_path: Path) -> None:
+    _manifest_dict, output = _manifest(tmp_path)
+    loaded = q.read_comparator_manifest(output)
+    loaded["readiness"]["arc"]["decision"] = "prospective_ready"
+    loaded.pop("manifest_sha256", None)
+    loaded["manifest_sha256"] = q.records_digest(loaded)
+    resealed_path = tmp_path / "resealed-readiness.json"
+    resealed_path.write_text(json.dumps(loaded))
+    with pytest.raises(ValueError, match="re-derived readiness"):
+        q.read_comparator_manifest(resealed_path)
+
+
+def test_timing_free_rehearsal_digest_ignores_wall_and_rss() -> None:
+    result = _rehearse({"arm_a": _adapter(), "arm_b": _adapter("arm_b")})
+    mutated = copy.deepcopy(result)
+    for day in mutated["per_day"]:
+        for record in day["arms"].values():
+            record["attempt_wall_seconds"] = 999.0
+            record["process_peak_rss_mib_at_attempt"] = 1.0
+    for summary in mutated["per_arm_summary"].values():
+        summary["attempt_wall_seconds_total"] = 999.0
+        summary["process_peak_rss_mib_max"] = 1.0
+    assert q.rehearsal_digest([mutated]) == q.rehearsal_digest([result])
+
+
+def test_write_manifest_enforces_outside_repository(tmp_path: Path) -> None:
+    inside = RESEARCH.parent.parent / "comparator-inside-repo.json"
+    assert not inside.exists()
+    with pytest.raises(ValueError, match="outside the repository"):
+        q.write_comparator_manifest({}, inside)
+    assert not inside.exists()
+    # tmp_path is outside the repo and exclusive-create still refuses a second write.
+    target = tmp_path / "ok.json"
+    q.write_comparator_manifest({}, target)
+    with pytest.raises(ValueError, match="Refusing to overwrite"):
+        q.write_comparator_manifest({}, target)
+
+
+def test_research_candidates_include_cwd_fallback(monkeypatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    candidates = q._research_candidates("m11-final-freeze.json")
+    assert candidates[1] == tmp_path / "docs" / "research" / "m11-final-freeze.json"
+    assert candidates[0].name == "m11-final-freeze.json"
+
+
+def test_default_inventory_freeze_found_report_missing(monkeypatch) -> None:
+    freeze_path = q.research_file("m11-final-freeze.json")
+
+    def fake_find(name: str) -> Path | None:
+        return freeze_path if name == "m11-final-freeze.json" else None
+
+    monkeypatch.setattr(q, "_find_research_file", fake_find)
+    inventory = q._load_default_inventory()
+    assert [item.arm for item in inventory] == list(q.ARMS)
+    assert all(item.intercept is None for item in inventory)
+    assert all(item.calibration_head_projected is None for item in inventory)
+
+
+def test_live_2026_coverage_requires_real_rows() -> None:
+    assert q._has_live_2026_coverage({"origins": [{"origin": "2026-11-15", "rows": 0}]}) is False
+    assert q._has_live_2026_coverage({"origins": [{"origin": "2025-11-15", "rows": 10}]}) is False
+    assert q._has_live_2026_coverage({"origins": [{"origin": "2026-11-15", "rows": 10}]}) is True
+    assert q._has_live_2026_coverage({"origins": [{}]}) is False
