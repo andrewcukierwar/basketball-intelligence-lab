@@ -79,6 +79,31 @@ OUTPUT_TABLES = (
     "team_game_logs",
 )
 
+# Archived #303 v1 pins. Counts alone are not reproduction: outputs and
+# required input digests must also match these exact bytes (parquet outputs
+# are deterministic across rebuilds; the manifest pin applies to the
+# archived directory itself, whose built_utc/path strings a rebuild cannot
+# reproduce).
+ARCHIVED_303_MANIFEST_SHA256 = "ad2bc94598664a5c592347f5894ffac3a0617b3e7fbd93f8576ff22e27fe5f2d"
+ARCHIVED_303_OUTPUT_SHA256: dict[str, str] = {
+    "game_crosswalk.parquet": ("3e79a944fa077f452155d22a1e819a4d0efb1e05a22d57df1a32f28fbc63b10c"),
+    "player_crosswalk.parquet": (
+        "9e2cff531afd7a37646b7341ad7c63b9edb8d74fbb1e5fc886c416c275bb399c"
+    ),
+    "player_game_logs.parquet": (
+        "80fc1dc5c884269dd6fb2fde292cb57c9badcaa5a8a091ef71fab56fb23c1974"
+    ),
+    "team_game_logs.parquet": ("aa8111192d2c8dfe974fc86bb5f8358612da8fc6f3cabbe62b7ab09dda9b974d"),
+}
+ARCHIVED_303_INPUT_SHA256: dict[str, str] = {
+    "bentes_pbp_regular": ("ad3116168121fb9fb506985fd4612f2487ba43c2839df04f6d2baffcd7c7d3b7"),
+    "bentes_lineup_stats_regular": (
+        "12b99bfd3dd6dc5b03aee7e659a1a87aa1ec5c3c094d21970a0ff94dc8924770"
+    ),
+    "sdv_nba_rosters": ("41e327babe2f73c8034d6932501d4e58ba11185398faafccd874ca6f57a1da83"),
+    "sdv_espn_player_box": ("f2877a60651bfa3433262782cee1887dbcf03524f87e92f09b625c6fc836ca3a"),
+    "sdv_espn_team_box": ("547b784f617921c797b384585181a43525ca66132c376d4b0ab0336e592d1b4e"),
+}
 # Archived #303 v1 result, recomputed from parquet bytes by
 # reproduce_archived_crosswalk(); also the deterministic-replay target.
 ARCHIVED_303_EXPECTED: dict[str, Any] = {
@@ -212,9 +237,7 @@ def _verify_outputs(crosswalk: Path, pins: Mapping[str, Any]) -> dict[str, int]:
                 raise ValueError(f"crosswalk manifest does not pin output {file.name!r}")
             if sha256_path(file) != str(pin["sha256"]):
                 raise ArchiveMismatchError(f"crosswalk output checksum mismatch: {file.name}")
-            rows = db.execute(
-                "select count(*) from read_parquet(?)", [str(file)]
-            ).fetchone()
+            rows = db.execute("select count(*) from read_parquet(?)", [str(file)]).fetchone()
             count = int(rows[0]) if rows else 0
             if "rows" in pin and int(pin["rows"]) != count:
                 raise ArchiveMismatchError(
@@ -225,9 +248,7 @@ def _verify_outputs(crosswalk: Path, pins: Mapping[str, Any]) -> dict[str, int]:
     return counts
 
 
-def verify_revision_binding(
-    store: Path, capture_manifest: Path, crosswalk: Path
-) -> dict[str, Any]:
+def verify_revision_binding(store: Path, capture_manifest: Path, crosswalk: Path) -> dict[str, Any]:
     """Bind one capture receipt to one crosswalk revision by exact digests."""
     capture = _load_json(capture_manifest)
     pins = _load_json(crosswalk / "crosswalk_manifest.json")
@@ -250,18 +271,49 @@ def verify_revision_binding(
 
 
 def reproduce_archived_crosswalk(
-    crosswalk: Path, *, expected: Mapping[str, Any] | None = None
+    crosswalk: Path,
+    *,
+    expected: Mapping[str, Any] | None = None,
+    require_pinned_digests: bool = False,
+    require_manifest_pin: bool = False,
 ) -> dict[str, Any]:
-    """Recompute the archived result from parquet bytes and compare to pins."""
+    """Recompute the archived result from parquet bytes and compare to pins.
+
+    With ``require_pinned_digests`` the manifest's required input digests and
+    every output parquet SHA-256 must equal the pinned archived bytes (a
+    rebuilt Dec 2 crosswalk passes this; a self-consistent lookalike with
+    the same counts does not). ``require_manifest_pin`` additionally pins
+    the archived ``crosswalk_manifest.json`` bytes themselves and is only
+    satisfiable by the archived directory, not a rebuild.
+    """
     want: Mapping[str, Any] = ARCHIVED_303_EXPECTED if expected is None else expected
-    pins = _load_json(crosswalk / "crosswalk_manifest.json")
+    manifest_path = crosswalk / "crosswalk_manifest.json"
+    pins = _load_json(manifest_path)
     _verify_outputs(crosswalk, pins)
+    if require_manifest_pin and sha256_path(manifest_path) != ARCHIVED_303_MANIFEST_SHA256:
+        raise ArchiveMismatchError(
+            "archived crosswalk manifest digest mismatch: "
+            f"{sha256_path(manifest_path)} != pinned {ARCHIVED_303_MANIFEST_SHA256}"
+        )
+    if require_pinned_digests:
+        pinned_inputs = pins.get("inputs") or {}
+        for key, digest in ARCHIVED_303_INPUT_SHA256.items():
+            actual = (pinned_inputs.get(key) or {}).get("sha256")
+            if actual != digest:
+                raise ArchiveMismatchError(
+                    f"archived input digest mismatch for {key}: {actual} != pinned {digest}"
+                )
+        pinned_outputs = pins.get("outputs") or {}
+        for filename, digest in ARCHIVED_303_OUTPUT_SHA256.items():
+            actual = (pinned_outputs.get(filename) or {}).get("sha256")
+            if actual != digest:
+                raise ArchiveMismatchError(
+                    f"archived output digest mismatch for {filename}: {actual} != pinned {digest}"
+                )
     with duckdb.connect() as db:
         db.read_parquet(str(crosswalk / "game_crosswalk.parquet")).create_view("gx")
         db.read_parquet(str(crosswalk / "player_crosswalk.parquet")).create_view("px")
-        exact_games = db.execute(
-            "select count(*) from gx where match_status = 'exact'"
-        ).fetchone()
+        exact_games = db.execute("select count(*) from gx where match_status = 'exact'").fetchone()
         admitted = db.execute("select count(*) from gx where admitted").fetchone()
         ot_rows = db.execute(
             "select max_period, count(*) from gx where admitted and max_period > 4 "
@@ -336,6 +388,60 @@ def game_fingerprints(crosswalk: Path) -> dict[str, str]:
     return fingerprints
 
 
+def label_fingerprints(labels: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """Per-game fingerprints over full appearance labels.
+
+    Covers status, minutes, started flag and printed reason/severity, so a
+    DNP-only correction registers as revised — unlike ``game_fingerprints``
+    (crosswalk played lines only), retained as the no-prior-receipt basis.
+    """
+    by_game: dict[str, list[list[Any]]] = defaultdict(list)
+    for row in labels:
+        minutes = row.get("minutes")
+        by_game[str(row["game_id"])].append(
+            [
+                int(row["player_id"]),
+                int(row["team_id"]),
+                str(row["status"]),
+                float(minutes) if minutes is not None else None,
+                row.get("started"),
+                row.get("postgame_reason"),
+                row.get("postgame_severity"),
+            ]
+        )
+    fingerprints: dict[str, str] = {}
+    for game_id, rows in by_game.items():
+        payload = json.dumps(
+            sorted(rows, key=lambda r: (r[0], r[1])),
+            sort_keys=True,
+            allow_nan=False,
+            default=str,
+        ).encode()
+        fingerprints[game_id] = sha256(payload).hexdigest()
+    return fingerprints
+
+
+def verify_store_objects(store: Path, digests: Mapping[str, str]) -> dict[str, str]:
+    """Verify pinned digests exist as content-addressed objects in ``store``.
+
+    Ties a prior crosswalk to its own captured bytes in the local store
+    without requiring a specific receipt manifest path.
+    """
+    verified: dict[str, str] = {}
+    for key, digest in sorted(digests.items()):
+        candidates = sorted((store / "objects" / digest[:2]).glob(f"{digest}.*"))
+        found = next(
+            (p for p in candidates if p.is_file() and sha256_path(p) == digest),
+            None,
+        )
+        if found is None:
+            raise ArchiveMismatchError(
+                f"pinned object for {key!r} ({digest}) not verified in store {store}"
+            )
+        verified[key] = str(found.relative_to(store))
+    return verified
+
+
 def pin_game_clocks(
     games: Iterable[Mapping[str, Any]],
     scheduled_by_espn: Mapping[str, Iterable[Any]],
@@ -365,7 +471,11 @@ def pin_game_clocks(
     """
     pins: list[dict[str, Any]] = []
     for game in games:
-        game_id = str(game["nba_game_id"])
+        # ESPN-only rows (``missing_bentes``) have no NBA game id: keep them
+        # as distinct null-id entries keyed by ESPN id, never the string
+        # "None" (which would collide across games downstream).
+        raw_id = game.get("nba_game_id")
+        game_id = str(raw_id) if raw_id else ""
         espn_id = str(game.get("espn_game_id") or "")
         game_date = _as_date(game.get("game_date"))
 
@@ -390,9 +500,7 @@ def pin_game_clocks(
         feed_row: Mapping[str, Any] | None = None
         if len(feed_rows) != 1:
             feed_start_reason = (
-                "period_start_marker_missing"
-                if not feed_rows
-                else "period_start_marker_multiple"
+                "period_start_marker_missing" if not feed_rows else "period_start_marker_multiple"
             )
         elif (moment := _as_datetime(feed_rows[0].get("time_actual"))) is None:
             feed_start_reason = "feed_start_time_missing_or_naive"
@@ -407,9 +515,7 @@ def pin_game_clocks(
         earliest_live = _as_datetime((earliest_live_by_game or {}).get(game_id))
         if len(jump_rows) != 1:
             actual_reason = (
-                "opening_jump_ball_missing"
-                if not jump_rows
-                else "opening_jump_ball_multiple"
+                "opening_jump_ball_missing" if not jump_rows else "opening_jump_ball_multiple"
             )
         else:
             candidate = _as_datetime(jump_rows[0].get("time_actual"))
@@ -517,9 +623,7 @@ def pin_game_clocks(
                     "source_key": "bentes_pbp_regular",
                     "sha256": pbp_sha256,
                     "field": "time_actual",
-                    "basis": (
-                        "game_end_marker_corroborated_by_final_period_end"
-                    ),
+                    "basis": ("game_end_marker_corroborated_by_final_period_end"),
                     "msg_type": 93,
                     "period": _json_number(end_rows[0].get("period")),
                     "event_num": _json_number(end_rows[0].get("event_num")),
@@ -529,15 +633,13 @@ def pin_game_clocks(
                         "time_actual": _iso(final_period_end),
                     },
                     "game_end_minus_period_end_seconds": (
-                        (candidate - final_period_end).total_seconds()
-                        if final_period_end
-                        else None
+                        (candidate - final_period_end).total_seconds() if final_period_end else None
                     ),
                 }
 
         pins.append(
             {
-                "game_id": game_id,
+                "game_id": game_id or None,
                 "espn_game_id": espn_id or None,
                 "game_date": game_date.isoformat() if game_date else None,
                 "scheduled_tip_at": _iso(scheduled),
@@ -564,7 +666,7 @@ def pin_game_clocks(
                 "finalized_provenance": end_provenance,
             }
         )
-    pins.sort(key=lambda row: row["game_id"])
+    pins.sort(key=lambda row: (str(row["game_id"] or ""), str(row["espn_game_id"] or "")))
     return pins
 
 
@@ -617,9 +719,10 @@ def reconcile_games(
             or team_pts.get((game_id, away_id)) != game.get("espn_away_pts")
         ):
             reason = "score_conflict_recomputed"
-        elif int(game.get("box_total_mismatches") or 0) > 0 or int(
-            game.get("unresolved_played_rows") or 0
-        ) > 0:
+        elif (
+            int(game.get("box_total_mismatches") or 0) > 0
+            or int(game.get("unresolved_played_rows") or 0) > 0
+        ):
             reason = "builder_conflict_counts_present"
         elif expected_minutes is None:
             reason = "missing_expected_team_minutes"
@@ -659,9 +762,7 @@ def reconcile_games(
                 ),
                 "revised_vs_prior": (
                     None
-                    if prior_fingerprints is None
-                    or current_fp is None
-                    or prior_fp is None
+                    if prior_fingerprints is None or current_fp is None or prior_fp is None
                     else current_fp != prior_fp
                 ),
             }
@@ -675,28 +776,81 @@ def _rows(cursor: Any) -> list[dict[str, Any]]:
     return [dict(zip(columns, row, strict=True)) for row in cursor.fetchall()]
 
 
+def strict_grading_assessment(
+    game: Mapping[str, Any], clock: Mapping[str, Any] | None
+) -> tuple[bool, list[str]]:
+    """Explicit strict-grading eligibility for one game.
+
+    Eligible only when the game is matched (reconciled) and both verified
+    clocks are pinned. A known scheduled tip never rescues an unknown
+    actual tip. Retrospective labels are emitted regardless — eligibility
+    is a grading gate carried on the ``games`` row, not a label filter.
+    """
+    reasons: list[str] = []
+    if game.get("disposition") != "matched":
+        reasons.append(f"game_quarantined:{game.get('reason')}")
+    if clock is None:
+        reasons.append("clock_row_missing")
+    else:
+        if clock.get("actual_tip_at") is None:
+            reasons.append(f"unknown_actual_tip:{clock.get('actual_tip_reason') or 'unknown'}")
+        if clock.get("finalized_at") is None:
+            reasons.append(f"unknown_finalized:{clock.get('finalized_reason') or 'unknown'}")
+    return (not reasons, reasons)
+
+
+def content_hash(payload: Mapping[str, Any]) -> str:
+    """Clock-independent content hash of a label payload.
+
+    Canonical JSON of the payload with every label's ``available_at``
+    removed. ``available_at`` itself is true availability evidence
+    (max of receipt observation and crosswalk ``built_utc``, per #489) and
+    is retained verbatim in the labels — this hash never overrides it; it
+    only makes replay verifiable from scratch, where a rebuilt crosswalk
+    necessarily carries a new ``built_utc`` (hence new ``available_at``
+    values and a new pinned-run payload hash) over identical content.
+    """
+    stripped = {
+        "labels": [
+            {k: v for k, v in row.items() if k != "available_at"}
+            for row in payload.get("labels", [])
+        ],
+        "clocks": payload.get("clocks", []),
+        "games": payload.get("games", []),
+    }
+    body = (json.dumps(stripped, sort_keys=True, allow_nan=False) + "\n").encode()
+    return sha256(body).hexdigest()
+
+
 def build_postgame_labels(
     store: Path,
     capture_manifest: Path,
     crosswalk: Path,
     *,
     prior_crosswalk: Path | None = None,
+    prior_fingerprints_override: Mapping[str, str] | None = None,
+    projected_roster: Mapping[str, Mapping[str, Iterable[Any]]] | None = None,
     minutes_tol: float = MAX_TEAM_MINUTES_ROUNDING_TOL,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Verify one receipt+revision and emit clock-pinned, reconciled labels.
 
     Returns ``(payload, summary)`` where payload holds ``labels`` (matched
-    games only), ``clocks`` (every crosswalk game) and ``games``
-    (dispositions). Labels of recompute-quarantined games are withheld and
-    counted in ``summary["withheld_label_rows"]``.
+    games only — retrospective labels, kept regardless of clock pinning),
+    ``clocks`` (every crosswalk game) and ``games`` (dispositions with
+    explicit ``strict_grading_eligible`` flags/reasons). Labels of
+    recompute-quarantined games are withheld and counted in
+    ``summary["withheld_label_rows"]``; box rows in builder-rejected games
+    never reach the ledger and are counted separately in
+    ``summary["builder_rejected_box_rows"]``. ``projected_roster`` is an
+    explicitly evidenced game→team→player-ids mapping (e.g. loaded from a
+    pregame roster fixture); where no roster is evidenced for a label's
+    game/team the projected flag is ``None``, never guessed.
     """
     capture = _load_json(capture_manifest)
     pins = _load_json(crosswalk / "crosswalk_manifest.json")
     verified = _verified_inputs(store, capture, pins)
     binding = verify_revision_binding(store, capture_manifest, crosswalk)
-    candidate_labels, ledger_summary = load_appearance_evidence(
-        store, capture_manifest, crosswalk
-    )
+    candidate_labels, ledger_summary = load_appearance_evidence(store, capture_manifest, crosswalk)
 
     pbp_path, pbp_sha, _ = verified["bentes_pbp_regular"]
     pbox_path, pbox_sha, _ = verified["sdv_espn_player_box"]
@@ -781,7 +935,33 @@ def build_postgame_labels(
         roster_rows = db.execute(
             "select player_id, team_id from read_parquet(?)", [str(roster_path)]
         ).fetchall()
+        builder_rejected_box_rows = db.execute(
+            "select count(*) from read_parquet(?) b join gx g "
+            "on b.game_id::varchar = g.espn_game_id "
+            "where b.season_type = 2 "
+            "and (g.admitted is not true or g.match_status is distinct from 'exact')",
+            [str(pbox_path)],
+        ).fetchone()
+        box_athlete_status = {
+            str(status): int(n)
+            for status, n in db.execute(
+                "select coalesce(px.match_status, 'unmapped'), count(distinct b.athlete_id) "
+                "from read_parquet(?) b left join px "
+                "on b.athlete_id::varchar = px.espn_athlete_id "
+                "where b.season_type = 2 group by 1",
+                [str(pbox_path)],
+            ).fetchall()
+        }
     roster_pairs = {(str(pid), str(tid)) for pid, tid in roster_rows}
+    projected_sets: dict[str, dict[str, set[str]]] | None = None
+    if projected_roster is not None:
+        projected_sets = {
+            str(game_id): {
+                str(team_id): {str(pid) for pid in player_ids}
+                for team_id, player_ids in teams.items()
+            }
+            for game_id, teams in projected_roster.items()
+        }
 
     scheduled_by_espn: dict[str, list[Any]] = defaultdict(list)
     for espn_id, moment in scheduled_rows:
@@ -814,10 +994,19 @@ def build_postgame_labels(
             "sdv_espn_team_box": tbox_sha,
         },
     )
-    current_fingerprints = game_fingerprints(crosswalk)
-    prior_fingerprints = (
-        game_fingerprints(prior_crosswalk) if prior_crosswalk is not None else None
-    )
+    if prior_fingerprints_override is not None:
+        # Same-basis comparison: current fingerprints over candidate labels.
+        current_fingerprints = label_fingerprints(candidate_labels)
+        prior_fingerprints: Mapping[str, str] | None = prior_fingerprints_override
+        prior_fingerprint_basis = "supplied_appearance_labels"
+    elif prior_crosswalk is not None:
+        current_fingerprints = game_fingerprints(crosswalk)
+        prior_fingerprints = game_fingerprints(prior_crosswalk)
+        prior_fingerprint_basis = "crosswalk_played_lines_only"
+    else:
+        current_fingerprints = game_fingerprints(crosswalk)
+        prior_fingerprints = None
+        prior_fingerprint_basis = None
     games = reconcile_games(
         game_rows,
         team_rows,
@@ -843,14 +1032,30 @@ def build_postgame_labels(
             str(row["player_id"]),
             str(row["team_id"]),
         ) not in roster_pairs
+        if projected_sets is None:
+            enriched["missing_from_projected_roster"] = None
+        else:
+            projected_team = projected_sets.get(str(row["game_id"]), {}).get(str(row["team_id"]))
+            enriched["missing_from_projected_roster"] = (
+                None if projected_team is None else str(row["player_id"]) not in projected_team
+            )
         labels.append(enriched)
     labels.sort(key=lambda r: (str(r["game_id"]), int(r["player_id"]), int(r["team_id"])))
 
-    clock_by_game = {str(c["game_id"]): c for c in clocks}
-    games_with_clocks = [
-        {**game, "actual_tip_at": clock_by_game.get(str(game["game_id"]), {}).get("actual_tip_at")}
-        for game in games
-    ]
+    clock_by_game = {str(c["game_id"]): c for c in clocks if c["game_id"]}
+    games_with_clocks: list[dict[str, Any]] = []
+    for game in games:
+        clock = clock_by_game.get(str(game["game_id"]))
+        eligible, strict_reasons = strict_grading_assessment(game, clock)
+        games_with_clocks.append(
+            {
+                **game,
+                "actual_tip_at": clock.get("actual_tip_at") if clock else None,
+                "finalized_at": clock.get("finalized_at") if clock else None,
+                "strict_grading_eligible": eligible,
+                "strict_grading_reasons": strict_reasons,
+            }
+        )
 
     def _reason_counts(key: str, rows: Sequence[Mapping[str, Any]]) -> dict[str, int]:
         return dict(sorted(Counter(str(r.get(key)) for r in rows if r.get(key)).items()))
@@ -862,13 +1067,19 @@ def build_postgame_labels(
         "issue": "#538",
         "binding": binding,
         "ledger_summary": ledger_summary,
+        # "Scheduled" here is the builder's scheduled universe: the union of
+        # Bentes and ESPN game keys in the crosswalk. Games absent from both
+        # feeds cannot appear in a postgame receipt and are not counted.
         "scheduled_games": len(game_rows),
+        "scheduled_games_definition": (
+            "crosswalk universe (union of Bentes and ESPN keys); "
+            "games absent from both feeds are unobservable in this receipt"
+        ),
+        "crosswalk_games": len(game_rows),
         "captured_games": len(captured),
         "matched_games": len(matched),
         "quarantined_games": len(quarantined),
-        "quarantine_reasons": dict(
-            sorted(Counter(str(g["reason"]) for g in quarantined).items())
-        ),
+        "quarantine_reasons": dict(sorted(Counter(str(g["reason"]) for g in quarantined).items())),
         "revised_games": sum(1 for g in games if g.get("revised_vs_prior") is True),
         "new_games_vs_prior": (
             None
@@ -880,11 +1091,23 @@ def build_postgame_labels(
             if prior_crosswalk is not None
             else None
         ),
+        "prior_fingerprint_basis": prior_fingerprint_basis,
+        "strict_grading_eligible_games": sum(
+            1 for g in games_with_clocks if g["strict_grading_eligible"]
+        ),
+        "withheld_from_strict_grading_games": sum(
+            1 for g in games_with_clocks if not g["strict_grading_eligible"]
+        ),
+        "strict_grading_reason_counts": dict(
+            sorted(
+                Counter(
+                    reason for g in games_with_clocks for reason in g["strict_grading_reasons"]
+                ).items()
+            )
+        ),
         "unknown_actual_tip_games": sum(1 for c in clocks if c["actual_tip_at"] is None),
         "unknown_finalized_games": sum(1 for c in clocks if c["finalized_at"] is None),
-        "unknown_scheduled_tip_games": sum(
-            1 for c in clocks if c["scheduled_tip_at"] is None
-        ),
+        "unknown_scheduled_tip_games": sum(1 for c in clocks if c["scheduled_tip_at"] is None),
         "unknown_feed_start_games": sum(1 for c in clocks if c["feed_start_at"] is None),
         "unknown_final_period_end_games": sum(
             1 for c in clocks if c["final_period_end_at"] is None
@@ -893,26 +1116,45 @@ def build_postgame_labels(
         "finalized_reason_counts": _reason_counts("finalized_reason", clocks),
         "scheduled_tip_reason_counts": _reason_counts("scheduled_tip_reason", clocks),
         "feed_start_reason_counts": _reason_counts("feed_start_reason", clocks),
-        "final_period_end_reason_counts": _reason_counts(
-            "final_period_end_reason", clocks
-        ),
-        "overtime_matched_games": sum(
-            1 for g in matched if (g.get("max_period") or 0) > 4
-        ),
-        "label_status_counts": dict(
-            sorted(Counter(str(r["status"]) for r in labels).items())
-        ),
+        "final_period_end_reason_counts": _reason_counts("final_period_end_reason", clocks),
+        "overtime_matched_games": sum(1 for g in matched if (g.get("max_period") or 0) > 4),
+        "label_status_counts": dict(sorted(Counter(str(r["status"]) for r in labels).items())),
         "withheld_label_rows": withheld,
+        "builder_rejected_box_rows": int(builder_rejected_box_rows[0])
+        if builder_rejected_box_rows
+        else 0,
+        "box_athletes_by_crosswalk_status": box_athlete_status,
+        "ambiguous_identity_athletes": sum(
+            player_status_counts.get(status, 0)
+            for status in ("ambiguous", "conflicting", "unresolved")
+        ),
         "player_crosswalk_status_counts": player_status_counts,
+        "projected_roster_evidenced_labels": sum(
+            1 for r in labels if r["missing_from_projected_roster"] is not None
+        ),
+        "played_missing_from_projected_roster": (
+            None
+            if projected_sets is None
+            else sum(
+                1
+                for r in labels
+                if r["status"] == "played" and r["missing_from_projected_roster"] is True
+            )
+        ),
+        "nonparticipant_missing_from_projected_roster": (
+            None
+            if projected_sets is None
+            else sum(
+                1
+                for r in labels
+                if r["status"] != "played" and r["missing_from_projected_roster"] is True
+            )
+        ),
         "played_missing_from_captured_roster": sum(
-            1
-            for r in labels
-            if r["status"] == "played" and r["missing_from_captured_roster"]
+            1 for r in labels if r["status"] == "played" and r["missing_from_captured_roster"]
         ),
         "nonparticipant_missing_from_captured_roster": sum(
-            1
-            for r in labels
-            if r["status"] != "played" and r["missing_from_captured_roster"]
+            1 for r in labels if r["status"] != "played" and r["missing_from_captured_roster"]
         ),
         "coverage_loss_quarantined_over_captured": (
             len(quarantined) / len(captured) if captured else None
@@ -920,7 +1162,25 @@ def build_postgame_labels(
         "clock_source_sha256": {"bentes_pbp_regular": pbp_sha, "sdv_nba_rosters": roster_sha},
     }
     payload = {"labels": labels, "clocks": clocks, "games": games_with_clocks}
+    # Clock-independent replay hash (see content_hash): reproducible from
+    # scratch even though a rebuilt crosswalk's built_utc changes every
+    # label's available_at and therefore the pinned-run payload hash.
+    summary["content_sha256"] = content_hash(payload)
     return payload, summary
+
+
+def _load_projected_roster(path: Path) -> dict[str, dict[str, list[Any]]]:
+    data = json.loads(path.read_bytes())
+    if not isinstance(data, dict):
+        raise ValueError("projected roster file must be a JSON object keyed by game_id")
+    roster: dict[str, dict[str, list[Any]]] = {}
+    for game_id, teams in data.items():
+        if not isinstance(teams, dict):
+            raise ValueError(f"projected roster for game {game_id!r} must map team_id to players")
+        roster[str(game_id)] = {
+            str(team_id): list(player_ids) for team_id, player_ids in teams.items()
+        }
+    return roster
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -930,18 +1190,51 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("crosswalk", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--prior-crosswalk", type=Path, default=None)
+    parser.add_argument("--prior-receipt", type=Path, default=None)
+    parser.add_argument("--require-archived-prior", action="store_true")
+    parser.add_argument("--projected-roster", type=Path, default=None)
     parser.add_argument("--reproduce-archived-303", action="store_true")
+    parser.add_argument("--reproduce-pinned-digests", action="store_true")
     args = parser.parse_args(argv)
 
+    if args.reproduce_pinned_digests:
+        # A rebuild of the archived capture: pinned input/output digests and
+        # counts must match, even though built_utc/path strings (hence the
+        # manifest digest) necessarily differ from the archived directory.
+        reproduce_archived_crosswalk(args.crosswalk, require_pinned_digests=True)
     if args.reproduce_archived_303:
-        reproduce_archived_crosswalk(args.crosswalk)
-    if args.prior_crosswalk is not None:
-        reproduce_archived_crosswalk(args.prior_crosswalk)
+        # Archived directory itself: counts + pinned digests + manifest pin.
+        reproduce_archived_crosswalk(
+            args.crosswalk, require_pinned_digests=True, require_manifest_pin=True
+        )
+    prior_fingerprints_override: dict[str, str] | None = None
+    if args.prior_crosswalk is not None and args.require_archived_prior:
+        # Real-refresh gate: the prior revision must reproduce the archived
+        # #303 bytes (counts, input digests, output digests) and its pinned
+        # inputs must verify as store objects, before any newer receipt is
+        # processed.
+        reproduce_archived_crosswalk(args.prior_crosswalk, require_pinned_digests=True)
+        verify_store_objects(args.store, ARCHIVED_303_INPUT_SHA256)
+    if args.prior_receipt is not None:
+        if args.prior_crosswalk is None:
+            parser.error("--prior-receipt requires --prior-crosswalk")
+        # Tie the prior revision to its own receipt by exact bytes, and
+        # fingerprint its full appearance labels (DNP-inclusive basis).
+        verify_revision_binding(args.store, args.prior_receipt, args.prior_crosswalk)
+        prior_labels, _ = load_appearance_evidence(
+            args.store, args.prior_receipt, args.prior_crosswalk
+        )
+        prior_fingerprints_override = label_fingerprints(prior_labels)
+    projected_roster = (
+        _load_projected_roster(args.projected_roster) if args.projected_roster is not None else None
+    )
     payload, summary = build_postgame_labels(
         args.store,
         args.postgame_manifest,
         args.crosswalk,
         prior_crosswalk=args.prior_crosswalk,
+        prior_fingerprints_override=prior_fingerprints_override,
+        projected_roster=projected_roster,
     )
     args.output.mkdir(parents=True, exist_ok=False)
     body = (json.dumps(payload, sort_keys=True, allow_nan=False) + "\n").encode()

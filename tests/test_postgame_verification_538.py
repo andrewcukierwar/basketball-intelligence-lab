@@ -15,10 +15,13 @@ from bil.data.postgame_verification import (
     ArchiveMismatchError,
     StaleCrosswalkError,
     build_postgame_labels,
+    content_hash,
+    label_fingerprints,
     main,
     pin_game_clocks,
     reconcile_games,
     reproduce_archived_crosswalk,
+    strict_grading_assessment,
     verify_revision_binding,
 )
 
@@ -83,8 +86,9 @@ def _fixture(tmp_path: Path, name: str, *, corrected: bool = False) -> tuple[Pat
             f" timestamptz '{(SCHEDULED + timedelta(days=1, minutes=9)).isoformat()}'"
         ),
         "rosters": (
-            "select 102 as player_id, 1610612738 as team_id"
-            " union all select 103, 1610612738 union all select 104, 1610612738"
+            "select 101 as player_id, 1610612738 as team_id"
+            " union all select 102, 1610612738 union all select 103, 1610612738"
+            " union all select 104, 1610612738"
             " union all select 201, 1610612747 union all select 202, 1610612747"
             " union all select 203, 1610612747"
         ),
@@ -158,16 +162,14 @@ def _fixture(tmp_path: Path, name: str, *, corrected: bool = False) -> tuple[Pat
             _write_parquet(db, file, query)
             outputs[file.name] = {
                 "sha256": sha256(file.read_bytes()).hexdigest(),
-                "rows": db.execute(
-                    "select count(*) from read_parquet(?)", [str(file)]
-                ).fetchone()[0],
+                "rows": db.execute("select count(*) from read_parquet(?)", [str(file)]).fetchone()[
+                    0
+                ],
             }
 
     receipt = root / "receipt.json"
     receipt.write_text(
-        json.dumps(
-            {"job": "postgame_github", "season_end_year": 2027, "entries": entries}
-        )
+        json.dumps({"job": "postgame_github", "season_end_year": 2027, "entries": entries})
     )
     (crosswalk / "crosswalk_manifest.json").write_text(
         json.dumps(
@@ -186,13 +188,28 @@ def _fixture(tmp_path: Path, name: str, *, corrected: bool = False) -> tuple[Pat
 
 def test_integration_ot_roster_missing_ambiguous_and_unknown_finalized(tmp_path: Path):
     store, receipt, crosswalk = _fixture(tmp_path, "v1")
-    payload, summary = build_postgame_labels(store, receipt, crosswalk)
+    # Evidenced projected roster keyed by game/team/player: participant 101
+    # is rostered in the captured snapshot but missing from the projection.
+    projected = {
+        "0022600001": {
+            HOME_NBA: [102, 103, 104],
+            AWAY_NBA: [201, 202, 203],
+        }
+    }
+    payload, summary = build_postgame_labels(store, receipt, crosswalk, projected_roster=projected)
 
     labels = {(r["game_id"], r["player_id"]): r for r in payload["labels"]}
     # OT game: played labels reconcile to 265 team minutes per side.
     assert labels[("0022600001", 101)]["status"] == "played"
-    # Participant missing from the captured roster snapshot stays played.
-    assert labels[("0022600001", 101)]["missing_from_captured_roster"] is True
+    # In the captured roster, but missing from the projected roster: the
+    # two joins are distinct and neither relabels a played participant.
+    assert labels[("0022600001", 101)]["missing_from_captured_roster"] is False
+    assert labels[("0022600001", 101)]["missing_from_projected_roster"] is True
+    assert labels[("0022600001", 102)]["missing_from_projected_roster"] is False
+    assert labels[("0022600001", 204)]["missing_from_projected_roster"] is True
+    assert summary["played_missing_from_projected_roster"] == 1
+    assert summary["nonparticipant_missing_from_projected_roster"] == 1
+    assert summary["projected_roster_evidenced_labels"] == 8
     assert labels[("0022600001", 102)]["missing_from_captured_roster"] is False
     # Explicit nonparticipants keep their distinct #489 classes, never invented.
     assert labels[("0022600001", 104)]["status"] == "dnp_cd"
@@ -208,11 +225,17 @@ def test_integration_ot_roster_missing_ambiguous_and_unknown_finalized(tmp_path:
     assert summary["captured_games"] == 2
     assert summary["matched_games"] == 1
     assert summary["quarantined_games"] == 1
-    assert summary["quarantine_reasons"] == {
-        "builder_not_admitted:player_identity_conflict": 1
-    }
+    assert summary["quarantine_reasons"] == {"builder_not_admitted:player_identity_conflict": 1}
     assert summary["coverage_loss_quarantined_over_captured"] == 0.5
     assert summary["overtime_matched_games"] == 1
+    # Builder-rejected box rows never reach the ledger; counted separately.
+    assert summary["builder_rejected_box_rows"] == 1
+    assert summary["box_athletes_by_crosswalk_status"] == {"ambiguous": 1, "exact": 8}
+    assert summary["ambiguous_identity_athletes"] == 1
+    # Strict-grading gate is explicit per game; retrospective labels remain.
+    assert summary["strict_grading_eligible_games"] == 1
+    assert summary["withheld_from_strict_grading_games"] == 1
+    assert summary["content_sha256"] == content_hash(payload)
 
     clocks = {c["game_id"]: c for c in payload["clocks"]}
     g1 = clocks["0022600001"]
@@ -239,6 +262,17 @@ def test_integration_ot_roster_missing_ambiguous_and_unknown_finalized(tmp_path:
     games = {g["game_id"]: g for g in payload["games"]}
     assert games["0022600001"]["expected_team_minutes"] == 265.0
     assert games["0022600001"]["home_final"] == 110
+    assert games["0022600001"]["finalized_at"] == "2026-11-06T02:45:00+00:00"
+    assert games["0022600001"]["strict_grading_eligible"] is True
+    assert games["0022600001"]["strict_grading_reasons"] == []
+    assert games["0022600002"]["strict_grading_eligible"] is False
+    assert games["0022600002"]["strict_grading_reasons"] == [
+        "game_quarantined:builder_not_admitted:player_identity_conflict",
+        "unknown_actual_tip:opening_jump_ball_missing",
+        "unknown_finalized:game_end_event_missing",
+    ]
+    # Retrospective labels for the matched game are kept regardless.
+    assert sum(1 for r in payload["labels"] if r["game_id"] == "0022600001") == 8
 
 
 def test_stale_crosswalk_rejected_and_corrected_box_supersedes(tmp_path: Path):
@@ -252,8 +286,22 @@ def test_stale_crosswalk_rejected_and_corrected_box_supersedes(tmp_path: Path):
     with pytest.raises(StaleCrosswalkError, match="stale crosswalk"):
         verify_revision_binding(store2, receipt2, xwalk1)
 
+    # Same-basis label fingerprints: identical labels -> not revised;
+    # corrected minutes -> revised (DNP-inclusive basis).
+    orig_payload, _ = build_postgame_labels(store1, receipt1, xwalk1)
+    override = label_fingerprints(orig_payload["labels"])
+    _, same_summary = build_postgame_labels(
+        store1, receipt1, xwalk1, prior_fingerprints_override=override
+    )
+    assert same_summary["revised_games"] == 0
+    assert same_summary["prior_fingerprint_basis"] == "supplied_appearance_labels"
+
     corrected_payload, summary = build_postgame_labels(
-        store2, receipt2, xwalk2, prior_crosswalk=xwalk1
+        store2,
+        receipt2,
+        xwalk2,
+        prior_crosswalk=xwalk1,
+        prior_fingerprints_override=override,
     )
     minutes = {
         r["player_id"]: r["minutes"]
@@ -270,12 +318,24 @@ def test_stale_crosswalk_rejected_and_corrected_box_supersedes(tmp_path: Path):
 
 def test_deterministic_replay_and_archive_reproduction(tmp_path: Path):
     store, receipt, crosswalk = _fixture(tmp_path, "v1")
-    first, _ = build_postgame_labels(store, receipt, crosswalk)
+    first, first_summary = build_postgame_labels(store, receipt, crosswalk)
     second, _ = build_postgame_labels(store, receipt, crosswalk)
     encode = lambda p: json.dumps(p, sort_keys=True, allow_nan=False)  # noqa: E731
-    assert sha256(encode(first).encode()).hexdigest() == sha256(
-        encode(second).encode()
-    ).hexdigest()
+    assert sha256(encode(first).encode()).hexdigest() == sha256(encode(second).encode()).hexdigest()
+
+    # From-scratch replay: a rebuilt crosswalk carries a later built_utc,
+    # which changes true available_at (never overridden) and hence the
+    # pinned-run payload hash — but the clock-independent content hash
+    # must reproduce exactly.
+    manifest_file = crosswalk / "crosswalk_manifest.json"
+    metadata = json.loads(manifest_file.read_text())
+    metadata["built_utc"] = "2026-11-07T10:00:00Z"
+    manifest_file.write_text(json.dumps(metadata))
+    rebuilt, rebuilt_summary = build_postgame_labels(store, receipt, crosswalk)
+    assert encode(rebuilt) != encode(first)
+    assert rebuilt["labels"][0]["available_at"] == "2026-11-07T10:00:00+00:00"
+    assert rebuilt_summary["content_sha256"] == first_summary["content_sha256"]
+    assert content_hash(rebuilt) == content_hash(first)
 
     computed = reproduce_archived_crosswalk(
         crosswalk,
@@ -295,16 +355,94 @@ def test_deterministic_replay_and_archive_reproduction(tmp_path: Path):
         reproduce_archived_crosswalk(crosswalk, expected={"admitted_games": 303})
 
 
+def test_strict_grading_and_label_fingerprint_units():
+    matched = {"disposition": "matched", "reason": None}
+    pinned_clock = {
+        "actual_tip_at": "2026-11-06T00:12:00+00:00",
+        "actual_tip_reason": None,
+        "finalized_at": "2026-11-06T02:45:00+00:00",
+        "finalized_reason": None,
+    }
+    assert strict_grading_assessment(matched, pinned_clock) == (True, [])
+    unknown_tip = {
+        **pinned_clock,
+        "actual_tip_at": None,
+        "actual_tip_reason": "opening_jump_ball_missing",
+    }
+    eligible, reasons = strict_grading_assessment(matched, unknown_tip)
+    assert eligible is False
+    assert reasons == ["unknown_actual_tip:opening_jump_ball_missing"]
+    eligible, reasons = strict_grading_assessment(
+        {"disposition": "quarantined", "reason": "score_conflict_recomputed"}, pinned_clock
+    )
+    assert eligible is False and reasons == ["game_quarantined:score_conflict_recomputed"]
+
+    def lab(reason: str) -> dict[str, object]:
+        return {
+            "game_id": "0022600001",
+            "player_id": 104,
+            "team_id": 1610612738,
+            "status": "unknown",
+            "minutes": 0.0,
+            "started": None,
+            "postgame_reason": reason,
+            "postgame_severity": "unknown",
+            "available_at": "2026-11-06T10:00:00+00:00",
+        }
+
+    # DNP-only corrections change the label fingerprint; clock changes don't.
+    assert label_fingerprints([lab("SUSPENDED BY LEAGUE")]) != label_fingerprints([lab("ILLNESS")])
+    shifted = lab("SUSPENDED BY LEAGUE")
+    shifted["available_at"] = "2026-11-08T10:00:00+00:00"
+    assert label_fingerprints([lab("SUSPENDED BY LEAGUE")]) == label_fingerprints([shifted])
+
+
+def test_pin_game_clocks_missing_nba_id_keeps_distinct_null_entries():
+    games = [
+        {"nba_game_id": None, "espn_game_id": "901", "game_date": "2026-11-05", "max_period": 4},
+        {"nba_game_id": None, "espn_game_id": "902", "game_date": "2026-11-05", "max_period": 4},
+    ]
+    pins = pin_game_clocks(
+        games,
+        {"901": [SCHEDULED], "902": [SCHEDULED]},
+        {},
+        {},
+        {},
+        {},
+        pbp_sha256="a" * 64,
+        espn_box_sha256s={},
+    )
+    assert [p["game_id"] for p in pins] == [None, None]
+    assert [p["espn_game_id"] for p in pins] == ["901", "902"]
+    assert all(p["actual_tip_reason"] == "opening_jump_ball_missing" for p in pins)
+
+
 def test_cli_writes_immutable_payload_with_hashes(tmp_path: Path):
     store, receipt, crosswalk = _fixture(tmp_path, "v1")
     out = tmp_path / "out538"
     assert main([str(store), str(receipt), str(crosswalk), str(out)]) == 0
     manifest = json.loads((out / "manifest.json").read_text())
     payload_file = out / manifest["labels_object"]
-    assert sha256(payload_file.read_bytes()).hexdigest() == manifest[
-        "labels_object_sha256"
-    ]
+    assert sha256(payload_file.read_bytes()).hexdigest() == manifest["labels_object_sha256"]
     assert manifest["label_status_counts"]["played"] == 5
+    assert manifest["content_sha256"] == content_hash(json.loads(payload_file.read_text()))
+    # No projected roster evidenced: flags are null, counts are None.
+    assert manifest["played_missing_from_projected_roster"] is None
+
+    # Enforced archived-prior reproduction rejects a synthetic prior whose
+    # digests are not the pinned archived #303 bytes.
+    with pytest.raises(ArchiveMismatchError, match="archived (input|output) digest mismatch"):
+        main(
+            [
+                str(store),
+                str(receipt),
+                str(crosswalk),
+                str(tmp_path / "out538b"),
+                "--prior-crosswalk",
+                str(crosswalk),
+                "--require-archived-prior",
+            ]
+        )
 
 
 def _game(**changes: object) -> dict[str, object]:
@@ -351,7 +489,12 @@ TIP = SCHEDULED + timedelta(minutes=12)
 END = SCHEDULED + timedelta(hours=2, minutes=45)
 
 
-def _happy() -> tuple[list[dict[str, object]], list[dict[str, object]], list[dict[str, object]], list[dict[str, object]]]:
+def _happy() -> tuple[
+    list[dict[str, object]],
+    list[dict[str, object]],
+    list[dict[str, object]],
+    list[dict[str, object]],
+]:
     return (
         [_row(4.0, TIP + timedelta(milliseconds=10))],
         [_row(2.0, TIP)],
