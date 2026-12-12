@@ -1197,6 +1197,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--reproduce-pinned-digests", action="store_true")
     args = parser.parse_args(argv)
 
+    if args.require_archived_prior and args.prior_crosswalk is None:
+        parser.error("--require-archived-prior requires --prior-crosswalk")
     if args.reproduce_pinned_digests:
         # A rebuild of the archived capture: pinned input/output digests and
         # counts must match, even though built_utc/path strings (hence the

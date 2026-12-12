@@ -417,6 +417,15 @@ def test_pin_game_clocks_missing_nba_id_keeps_distinct_null_entries():
     assert all(p["actual_tip_reason"] == "opening_jump_ball_missing" for p in pins)
 
 
+def test_cli_requires_prior_path_when_archive_check_requested(tmp_path: Path, capsys):
+    output = tmp_path / "out"
+    with pytest.raises(SystemExit) as error:
+        main(["store", "receipt", "current", str(output), "--require-archived-prior"])
+    assert error.value.code == 2
+    assert "--require-archived-prior requires --prior-crosswalk" in capsys.readouterr().err
+    assert not output.exists()
+
+
 def test_cli_writes_immutable_payload_with_hashes(tmp_path: Path):
     store, receipt, crosswalk = _fixture(tmp_path, "v1")
     out = tmp_path / "out538"
