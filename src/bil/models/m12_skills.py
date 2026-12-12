@@ -81,6 +81,15 @@ Estimator (frozen rules; nothing is tuned on an evaluation fold):
   on the state is for the underlying rate (talent), not for next-game
   sampling variation; the scorer reports both talent-interval coverage
   and predictive-interval coverage (talent + binomial/Poisson sampling).
+  Paired NLL contrasts are exposure-weighted on identical supported keys
+  (``score_targets`` docstring gives the weighting contract and the
+  raw-control loss-floor limitation).
+
+Daily-state CSV boundary: the CLI state file is keyed to *realized*
+appearances (the scorer's targets) and exists as a review diagnostic.
+Its membership must never be consumed as a pregame roster or universe --
+for pregame use, call ``build_daily_states`` on a predetermined player
+list derived from prior evidence at the origin.
 """
 
 from __future__ import annotations
@@ -113,6 +122,8 @@ EVIDENCE_LABEL = "retrospective_proxy_development"
 TIME_BASIS = "retrospective_date_proxy"
 BOOTSTRAP_DRAWS = 10_000
 BOOTSTRAP_SEED = 535
+COLD_COVERAGE_FLOOR = 0.80  # 90% predictive intervals below this are overconfident
+COLD_MIN_ROWS = 30
 Z90 = 1.6448536269514722
 AGE_DIRNAME = "player-age-v2-2026-11-29"
 FEATURES_DIRNAME = "features-v2-1-audited"
@@ -132,10 +143,13 @@ ARM_ORDER = (
     "prior_season",
     "season_to_date",
     "career",
+    "career_shrunk",
     "last_10",
     "league_lagged",
 )
-CONTROLS = ("prior_season", "season_to_date", "career")
+# Every non-candidate arm is a paired control (selection + intervals).
+CONTROLS = ARM_ORDER[1:]
+SELECTION_CUTOFF = date(2023, 7, 1)  # dev folds (2021-22, 2022-23) end before this
 INJURY_UNAVAILABLE = "unavailable_no_witnessed_injury_data"
 
 Kind = Literal["fraction", "per36"]
@@ -213,6 +227,14 @@ class FitOutcome:
     age_factor_evidence: dict[tuple[str, str], dict[str, float]]
     fit_targets: dict[str, int]
     fit_cold_rows: dict[str, int]
+    # Veteran aging factors fitted on the same earlier cohorts, relative to
+    # each player's own career rate. Descriptive retrospective proxy only:
+    # never applied at any origin (snapshot has no veteran-age input), and
+    # the proxy itself is origin-inadmissible in the historical pins.
+    veteran_age_factors: dict[tuple[str, str], float] = field(default_factory=dict)
+    veteran_age_factor_evidence: dict[tuple[str, str], dict[str, float]] = field(
+        default_factory=dict
+    )
 
 
 def default_params(config: SkillsConfig | None = None) -> dict[str, ChannelParams]:
@@ -489,22 +511,34 @@ class _ChanAcc:
         season_cell[1] += exposure
         self.covered += 1
         ordinal = day.toordinal()
+        # Delayed revisions (observed late, played earlier than the latest
+        # covered game) must not move recency state backwards: their decay
+        # weight is computed in the latest-date frame, and they never enter
+        # the last-10 window or move last_covered_ord backwards.
+        delayed = self.last_covered_ord is not None and ordinal < self.last_covered_ord
         for hl in half_lives:
             cell = self.decayed.setdefault(hl, [0.0, 0.0])
-            if self.last_covered_ord is not None:
+            if delayed:
+                assert self.last_covered_ord is not None
+                weight = 0.5 ** ((self.last_covered_ord - ordinal) / hl)
+                cell[0] += numerator * weight
+                cell[1] += exposure * weight
+            elif self.last_covered_ord is not None:
                 factor = 0.5 ** ((ordinal - self.last_covered_ord) / hl)
-                cell[0] *= factor
-                cell[1] *= factor
-            cell[0] += numerator
-            cell[1] += exposure
-        self.last_covered_ord = ordinal
-        if len(self.recent) == self.recent.maxlen:
-            old_num, old_exp = self.recent[0]
-            self.last10_num -= old_num
-            self.last10_exp -= old_exp
-        self.recent.append(obs)
-        self.last10_num += numerator
-        self.last10_exp += exposure
+                cell[0] = cell[0] * factor + numerator
+                cell[1] = cell[1] * factor + exposure
+            else:
+                cell[0] += numerator
+                cell[1] += exposure
+        if not delayed:
+            self.last_covered_ord = ordinal
+            if len(self.recent) == self.recent.maxlen:
+                old_num, old_exp = self.recent[0]
+                self.last10_num -= old_num
+                self.last10_exp -= old_exp
+            self.recent.append(obs)
+            self.last10_num += numerator
+            self.last10_exp += exposure
 
     def decayed_at(self, hl: float, origin: date) -> tuple[float, float]:
         cell = self.decayed.get(hl)
@@ -586,13 +620,17 @@ class WalkEngine:
         acc = self.players.setdefault(row.player_id, _PlayerAcc())
         acc.appearances += 1
         acc.seasons_seen.add(row.season_start_year)
-        acc.last_date = row.game_date
-        acc.last_team = row.team_id
+        # Latest-by-played-date metadata never moves backwards on a delayed
+        # revision arriving after later games.
+        is_newer = acc.last_date is None or row.game_date >= acc.last_date
+        if is_newer:
+            acc.last_date = row.game_date
+            acc.last_team = row.team_id
+            if len(acc.minutes_recent) == acc.minutes_recent.maxlen:
+                acc.minutes_recent_sum -= acc.minutes_recent[0]
+            acc.minutes_recent.append(row.appearance.minutes_ms)
+            acc.minutes_recent_sum += row.appearance.minutes_ms
         acc.teams[row.team_id] += 1
-        if len(acc.minutes_recent) == acc.minutes_recent.maxlen:
-            acc.minutes_recent_sum -= acc.minutes_recent[0]
-        acc.minutes_recent.append(row.appearance.minutes_ms)
-        acc.minutes_recent_sum += row.appearance.minutes_ms
         season = row.season_start_year
         minutes_cell = acc.minutes_by_season.setdefault(season, [0, 0])
         minutes_cell[0] += row.appearance.minutes_ms
@@ -750,6 +788,16 @@ class WalkEngine:
                 _raw_arm("prior_season", spec, raw.prior_season, prior_rate, cfg, inflate),
                 _raw_arm("season_to_date", spec, raw.season, prior_rate, cfg, inflate),
                 _raw_arm("career", spec, raw.career, prior_rate, cfg, inflate),
+                _shrunk_arm(
+                    "career_shrunk",
+                    spec,
+                    raw.career[0],
+                    raw.career[1],
+                    prior_rate,
+                    param.k,
+                    cfg,
+                    inflate,
+                ),
                 _raw_arm("last_10", spec, raw.last10, prior_rate, cfg, inflate),
                 _league_arm(spec, prior_rate, raw.league_expanding_rate, cfg),
             )
@@ -905,6 +953,86 @@ def build_daily_states(
     return out
 
 
+SELECTION_LABEL_SELECTED = "selected_by_dev_pooled_2021_22_and_2022_23_before_2023_07_01"
+SELECTION_LABEL_PROVISIONAL = "unselected_candidate_provisional_no_post_dev_selection_at_origin"
+
+
+def season_of_date(day: date) -> int:
+    """Season start year containing a date (July starts the next season)."""
+    return day.year if day.month >= 7 else day.year - 1
+
+
+def arm_from_recommendation(recommendation: str) -> str:
+    """Map a selection-table recommendation string to an arm name."""
+    if recommendation == "candidate_decay_shrunk":
+        return "candidate_decay_shrunk"
+    if recommendation == "keep_simpler_prior_season":
+        return "prior_season"
+    if recommendation.startswith("simpler_"):
+        arm = recommendation[len("simpler_") :]
+        if arm in ARM_ORDER:
+            return arm
+    return "candidate_decay_shrunk"
+
+
+def build_pregame_daily_export(
+    rows: Sequence[PlayerGame],
+    origin: date,
+    *,
+    season: int | None = None,
+    params: Mapping[str, ChannelParams] | None = None,
+    ages: Mapping[int, AgeRecord] | None = None,
+    age_factors: Mapping[tuple[str, str], float] | None = None,
+    selection: Mapping[str, str] | None = None,
+    selection_cutoff: date = SELECTION_CUTOFF,
+    config: SkillsConfig | None = None,
+) -> tuple[list[PlayerDailyState], dict[str, str], str]:
+    """True pregame daily states for ALL prior-evidence players at ``origin``.
+
+    The roster is ``WalkEngine.universe`` at the origin -- prior evidence
+    only, with no realized team or game (``team_id_query=None`` on every
+    state). Every state carries all arms; ``selection`` maps each channel
+    to its selected arm for the published selected rate/SD. Selection is
+    dev-derived (2021--22 and 2022--23 outcomes, all before
+    ``selection_cutoff``) and is refused at earlier origins, where the
+    candidate is published provisionally and labelled as unselected.
+    Callers must pass ``params`` fitted strictly before ``origin``.
+    """
+    if selection is not None and origin < selection_cutoff:
+        raise ValueError(
+            f"dev selection is inadmissible at origin {origin} before cutoff "
+            f"{selection_cutoff}; pass selection=None for the provisional candidate"
+        )
+    cfg = config or SkillsConfig()
+    season_year = season if season is not None else season_of_date(origin)
+    engine = WalkEngine(rows, cfg)
+    engine.advance_to(origin)
+    players = engine.universe(origin, season_year)
+    chosen = params or default_params(cfg)
+    states = [
+        engine.snapshot(
+            pid,
+            origin,
+            season_year,
+            chosen,
+            ages=ages,
+            age_factors=age_factors,
+            team_id_query=None,
+        )
+        for pid in players
+    ]
+    if selection is not None:
+        selected: dict[str, str] = {}
+        for spec in CHANNELS:
+            arm = selection.get(spec.name, "candidate_decay_shrunk")
+            if arm not in ARM_ORDER:
+                raise ValueError(f"unknown selected arm {arm!r} for channel {spec.name}")
+            selected[spec.name] = arm
+        return states, selected, SELECTION_LABEL_SELECTED
+    provisional = {spec.name: "candidate_decay_shrunk" for spec in CHANNELS}
+    return states, provisional, SELECTION_LABEL_PROVISIONAL
+
+
 def iter_walk_evaluations(
     rows: Sequence[PlayerGame],
     params: Mapping[str, ChannelParams],
@@ -968,7 +1096,17 @@ def fit_params(
     ages: Mapping[int, AgeRecord] | None = None,
     config: SkillsConfig | None = None,
 ) -> FitOutcome:
-    """Select per-channel (half-life, k) and cold age factors on fit seasons only."""
+    """Select per-channel (half-life, k) and age priors on fit seasons only.
+
+    Rookie (cold) age factors are fitted here and applied only with a
+    strict age at the origin. Veteran aging factors -- each player's
+    observed rate relative to their own career-to-date rate, by
+    retrospective proxy age band -- are fitted alongside as a descriptive
+    proxy on the same strictly-earlier cohorts. They are never applied at
+    any origin: proxy age is origin-inadmissible in the historical pins,
+    and the no-age fallback (factor 1.0) is what any origin without a
+    strict age correctly uses.
+    """
     cfg = config or SkillsConfig()
     engine = WalkEngine(rows, cfg)
     totals: dict[tuple[str, Kind, float | None, float], list[float]] = defaultdict(
@@ -976,6 +1114,8 @@ def fit_params(
     )
     cold_num: dict[tuple[str, str], float] = defaultdict(float)
     cold_expected: dict[tuple[str, str], float] = defaultdict(float)
+    veteran_num: dict[tuple[str, str], float] = defaultdict(float)
+    veteran_expected: dict[tuple[str, str], float] = defaultdict(float)
     fit_targets: Counter[str] = Counter()
     cold_rows: Counter[str] = Counter()
     by_date: dict[date, list[PlayerGame]] = defaultdict(list)
@@ -1005,6 +1145,11 @@ def fit_params(
                     cold_rows[spec.name] += 1
                     cold_num[(spec.name, band)] += obs[0]
                     cold_expected[(spec.name, band)] += league * obs[1]
+                else:
+                    # Veteran aging (descriptive): expected under the
+                    # player's own strictly-prior career rate for the channel.
+                    veteran_num[(spec.name, band)] += obs[0]
+                    veteran_expected[(spec.name, band)] += (raw.career[0] / raw.career[1]) * obs[1]
                 if raw.career[1] <= 0:
                     continue  # uninformative for (half-life, k) selection
                 for hl in half_lives:
@@ -1048,12 +1193,30 @@ def fit_params(
                 )
             else:
                 age_factors[(spec.name, band)] = 1.0
+    veteran_factors: dict[tuple[str, str], float] = {}
+    veteran_evidence: dict[tuple[str, str], dict[str, float]] = {}
+    for spec in CHANNELS:
+        for band in AGE_BANDS:
+            num = veteran_num.get((spec.name, band), 0.0)
+            expected = veteran_expected.get((spec.name, band), 0.0)
+            veteran_evidence[(spec.name, band)] = {"events": num, "expected_events": expected}
+            if expected >= cfg.age_factor_min_expected:
+                factor = (num + cfg.age_factor_prior_events) / (
+                    expected + cfg.age_factor_prior_events
+                )
+                veteran_factors[(spec.name, band)] = min(
+                    max(factor, cfg.age_factor_clip[0]), cfg.age_factor_clip[1]
+                )
+            else:
+                veteran_factors[(spec.name, band)] = 1.0
     return FitOutcome(
         params=params,
         age_factors=age_factors,
         age_factor_evidence=evidence,
         fit_targets=dict(fit_targets),
         fit_cold_rows=dict(cold_rows),
+        veteran_age_factors=veteran_factors,
+        veteran_age_factor_evidence=veteran_evidence,
     )
 
 
@@ -1111,7 +1274,12 @@ def _bootstrap_ci_from_sums(
     draws: int,
     seed: int,
 ) -> list[float] | None:
-    """Percentile 95% interval for a paired mean from per-cluster sums (#535 method)."""
+    """Percentile 95% interval from per-cluster sums (#535 cluster method).
+
+    The resampled statistic is sum(sums)/sum(denominators) per draw, so the
+    same helper serves the equal-row MAE mean (denominator = row counts) and
+    the exposure-weighted NLL ratio estimator (denominator = exposures).
+    """
     n_clusters = len(cluster_sums)
     if n_clusters < 2 or draws <= 0:
         return None
@@ -1148,6 +1316,7 @@ def _breakdown_values(state: PlayerDailyState) -> dict[str, str]:
         ),
         "role_change": state.role_change or "none",
         "universe_and_debut": universe_key,
+        "injury_return_status": state.injury_return_status,
     }
 
 
@@ -1165,16 +1334,36 @@ def score_targets(
     sufficient statistics are retained, so memory stays bounded on the
     full historical replay. ``on_target``, when given, is called with each
     target as it streams past (the CLI uses it to write daily state).
+
+    Weighting contract (identical supported paired keys): a row enters a
+    channel's scoring only when *every* arm has a rate on it; rows where
+    any arm is unavailable are excluded from all arms and counted, never
+    treated as zero loss or diluted into a denominator. Arm NLL per unit
+    is sum(NLL)/sum(exposure) on that common cohort, and the paired NLL
+    contrast is sum(candidate NLL - control NLL)/sum(exposure) over the
+    same rows -- so the paired delta equals the arm difference exactly.
+    The paired MAE contrast remains an equal-row mean. Fallback arms
+    (rate present via the league prior, flagged) are supported forecasts.
+
+    Loss-floor limitation: raw ratio arms can be exactly 0 or 1; the
+    binomial/Poisson loss clips fraction rates to [LOSS_EPSILON,
+    1-LOSS_EPSILON] and floors per-36 rates at LOSS_EPSILON (the #31/#32
+    convention). A raw 0% control therefore incurs a large but finite
+    floored loss rather than an infinite one -- a scoring convention,
+    not smoothing of the arm itself.
     """
     del config
     totals_map: dict[tuple[str, str], dict[str, _ArmTotals]] = {}
     games_map: dict[tuple[str, str], set[str]] = defaultdict(set)
     weeks_map: dict[tuple[str, str], set[str]] = defaultdict(set)
-    # (slice, channel, control) -> week -> [nll_delta_sum, mae_delta_sum, n]
+    excluded_map: Counter[tuple[str, str]] = Counter()
+    # (slice, channel, control) -> week -> [nll_delta_sum, exposure_sum, mae_delta_sum, n]
     clusters: dict[tuple[str, str, str], dict[str, list[float]]] = defaultdict(dict)
     breakdown_targets: Counter[tuple[str, str]] = Counter()
+    # (dim, value, channel) -> [cand_nll, ctrl_nll, exposure, n_paired,
+    # candidate predictive-covered, candidate talent-covered, coverage n]
     breakdown_acc: dict[tuple[str, str, str], list[float]] = defaultdict(
-        lambda: [0.0, 0.0, 0.0, 0.0]
+        lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     )
     for target in targets:
         if on_target is not None:
@@ -1201,18 +1390,22 @@ def score_targets(
                         spec.kind, numerator, exposure, arm.rate
                     )
                     per_arm_err[arm.name] = abs(arm.rate - actual_rate)
+            supported = len(per_arm_nll) == len(ARM_ORDER)
             for slice_name in slice_names:
                 key = (slice_name, spec.name)
                 arm_totals = totals_map.setdefault(key, {name: _ArmTotals() for name in ARM_ORDER})
+                if not supported:
+                    # Identical paired keys: an unavailable arm excludes the
+                    # row from every arm (counted, never zero-loss/diluted).
+                    excluded_map[key] += 1
+                    continue
                 games_map[key].add(game.game_id)
                 weeks_map[key].add(week)
                 for arm in channel_state.arms:
                     tot = arm_totals[arm.name]
                     tot.n += 1
                     tot.exposure += exposure
-                    if arm.rate is None:
-                        tot.fallbacks += 1
-                        continue
+                    assert arm.rate is not None
                     nll = per_arm_nll[arm.name]
                     tot.nll += nll
                     tot.abs_err += per_arm_err[arm.name]
@@ -1238,17 +1431,36 @@ def score_targets(
                         if control not in per_arm_nll:
                             continue
                         cell = clusters[(slice_name, spec.name, control)].setdefault(
-                            week, [0.0, 0.0, 0.0]
+                            week, [0.0, 0.0, 0.0, 0.0]
                         )
-                        cell[0] += (cand_nll - per_arm_nll[control]) / exposure
-                        cell[1] += cand_err - per_arm_err[control]
-                        cell[2] += 1.0
-            # Descriptive breakdowns (pooled): candidate vs prior-season.
+                        cell[0] += cand_nll - per_arm_nll[control]
+                        cell[1] += exposure
+                        cell[2] += cand_err - per_arm_err[control]
+                        cell[3] += 1.0
+            # Descriptive breakdowns (pooled): candidate vs prior-season on
+            # rows where both arms are supported (paired keys only).
             cand_arm = channel_state.arm("candidate_decay_shrunk")
             ctrl_arm = channel_state.arm("prior_season")
             if cand_arm.rate is not None and ctrl_arm.rate is not None:
                 cand_total = binomial_poisson_nll(spec.kind, numerator, exposure, cand_arm.rate)
                 ctrl_total = binomial_poisson_nll(spec.kind, numerator, exposure, ctrl_arm.rate)
+                pred_flag = talent_flag = coverage_n = 0.0
+                if (
+                    cand_arm.lo90 is not None
+                    and cand_arm.hi90 is not None
+                    and cand_arm.sd is not None
+                ):
+                    coverage_n = 1.0
+                    if cand_arm.lo90 - 1e-12 <= actual_rate <= cand_arm.hi90 + 1e-12:
+                        talent_flag = 1.0
+                    if spec.kind == "fraction":
+                        sampling_var = cand_arm.rate * (1.0 - cand_arm.rate) / exposure
+                    else:
+                        sampling_var = cand_arm.rate / exposure
+                    pred_sd = math.sqrt(cand_arm.sd * cand_arm.sd + sampling_var)
+                    pred_lo, pred_hi = _interval(spec.kind, cand_arm.rate, pred_sd)
+                    if pred_lo - 1e-12 <= actual_rate <= pred_hi + 1e-12:
+                        pred_flag = 1.0
                 values = dict(dim_values)
                 values["history_covered_games"] = _history_bucket(channel_state.covered_games)
                 for dim, value in values.items():
@@ -1257,6 +1469,9 @@ def score_targets(
                     acc[1] += ctrl_total
                     acc[2] += exposure
                     acc[3] += 1.0
+                    acc[4] += pred_flag
+                    acc[5] += talent_flag
+                    acc[6] += coverage_n
     slices_out: dict[str, Any] = {}
     for (slice_name, channel), arm_totals in sorted(totals_map.items()):
         spec = CHANNEL_BY_NAME[channel]
@@ -1264,21 +1479,25 @@ def score_targets(
         for control in CONTROLS:
             by_week = clusters.get((slice_name, channel, control), {})
             weeks_sorted = sorted(by_week)
-            n_paired = int(sum(by_week[w][2] for w in weeks_sorted))
+            n_paired = int(sum(by_week[w][3] for w in weeks_sorted))
+            paired_exposure = sum(by_week[w][1] for w in weeks_sorted)
             nll_est: float | None
             mae_est: float | None
             nll_ci: list[float] | None
             mae_ci: list[float] | None
             if n_paired > 0 and len(weeks_sorted) >= 2:
-                counts = [by_week[w][2] for w in weeks_sorted]
+                counts = [by_week[w][3] for w in weeks_sorted]
                 nll_ci = _bootstrap_ci_from_sums(
-                    [by_week[w][0] for w in weeks_sorted], counts, draws=draws, seed=seed
+                    [by_week[w][0] for w in weeks_sorted],
+                    [by_week[w][1] for w in weeks_sorted],
+                    draws=draws,
+                    seed=seed,
                 )
                 mae_ci = _bootstrap_ci_from_sums(
-                    [by_week[w][1] for w in weeks_sorted], counts, draws=draws, seed=seed
+                    [by_week[w][2] for w in weeks_sorted], counts, draws=draws, seed=seed
                 )
-                nll_est = sum(by_week[w][0] for w in weeks_sorted) / n_paired
-                mae_est = sum(by_week[w][1] for w in weeks_sorted) / n_paired
+                nll_est = sum(by_week[w][0] for w in weeks_sorted) / paired_exposure
+                mae_est = sum(by_week[w][2] for w in weeks_sorted) / n_paired
             else:
                 nll_ci = mae_ci = None
                 nll_est = mae_est = None
@@ -1288,12 +1507,16 @@ def score_targets(
                 "delta_mae_rate": mae_est,
                 "mae_week_ci95": mae_ci,
                 "n_paired": n_paired,
+                "paired_exposure_units": paired_exposure,
                 "weeks": len(weeks_sorted),
+                "nll_estimator": "sum(delta_nll)/sum(exposure) on identical paired keys",
+                "mae_estimator": "equal-row mean of per-row absolute-error differences",
             }
         entry = {
             "channel": channel,
             "kind": spec.kind,
             "rows_scored": arm_totals["candidate_decay_shrunk"].n,
+            "rows_excluded_any_arm_unavailable": excluded_map[(slice_name, channel)],
             "games": len(games_map[(slice_name, channel)]),
             "weeks": len(weeks_map[(slice_name, channel)]),
             "arms": {name: arm_totals[name].record() for name in ARM_ORDER},
@@ -1307,6 +1530,7 @@ def score_targets(
         "team_change_since_last_prior",
         "role_change",
         "universe_and_debut",
+        "injury_return_status",
         "history_covered_games",
     ]
     for dim in all_dims:
@@ -1324,8 +1548,12 @@ def score_targets(
                         "candidate_nll_per_unit": None,
                         "prior_season_nll_per_unit": None,
                         "delta_nll_per_unit": None,
+                        "candidate_predictive_interval90_coverage": None,
+                        "candidate_talent_interval90_coverage": None,
+                        "coverage_denominator_rows": 0,
                     }
                     continue
+                injury_unavailable = dim == "injury_return_status"
                 per_channel[spec.name] = {
                     "rows": int(found_acc[3]),
                     "candidate_nll_per_unit": found_acc[0] / found_acc[2]
@@ -1337,6 +1565,23 @@ def score_targets(
                     "delta_nll_per_unit": (found_acc[0] - found_acc[1]) / found_acc[2]
                     if found_acc[2] > 0
                     else None,
+                    # Injury-return coverage is unavailable (no witnessed
+                    # injury data in the pins); other dimensions carry the
+                    # candidate's next-game predictive coverage. The absence
+                    # proxy dimension is separate and must not be read as
+                    # injury-return coverage.
+                    "candidate_predictive_interval90_coverage": (
+                        None
+                        if injury_unavailable or found_acc[6] <= 0
+                        else found_acc[4] / found_acc[6]
+                    ),
+                    "candidate_talent_interval90_coverage": (
+                        None
+                        if injury_unavailable or found_acc[6] <= 0
+                        else found_acc[5] / found_acc[6]
+                    ),
+                    "coverage_denominator_rows": int(found_acc[6]),
+                    **({"coverage_status": INJURY_UNAVAILABLE} if injury_unavailable else {}),
                 }
             dim_out[value] = {
                 "targets": breakdown_targets.get((dim, value), 0),
@@ -1347,6 +1592,13 @@ def score_targets(
         "injury_return_status": INJURY_UNAVAILABLE,
         "absence_proxy": "days_since_last_prior_appearance; not an injury label",
         "age": "retrospective_capture_bound proxy; strict age unavailable at historical origins",
+        "coverage": (
+            "candidate next-game predictive interval90 coverage (talent "
+            "interval + binomial/Poisson sampling) and talent-interval "
+            "coverage, with denominator rows, by skill/channel and by "
+            "age, supported-history/exposure, trade, role and universe "
+            "dimensions; injury-return coverage is unavailable"
+        ),
     }
     return {
         "version": VERSION,
@@ -1371,8 +1623,19 @@ def selection_table(
     Gold (2023--25) and Silver (2025--26) deltas are reported descriptively
     and never feed the selection, so the table cannot be accused of tuning
     on the folds it is then quoted on.
+
+    Mean selection and uncertainty certification are separate decisions:
+    ``selection_recommendation`` governs the published mean rate, while
+    ``uncertainty_selection``/``uncertainty_holdback`` govern whether a
+    channel's SD/intervals may be consumed downstream at cold start.
+    Cold/low-history predictive coverage below ``COLD_COVERAGE_FLOOR``
+    (overconfident intervals), or too few cold rows to certify, holds the
+    channel back from downstream uncertainty without changing its mean.
     """
     primary: dict[str, Any] = scored.get("primary", {})
+    history_bd: dict[str, Any] = scored.get("slice_breakdowns_pooled", {}).get(
+        "history_covered_games", {}
+    )
     table: dict[str, Any] = {}
     for spec in CHANNELS:
         dev = primary.get(f"dev_pooled:{spec.name}")
@@ -1391,12 +1654,41 @@ def selection_table(
             )
             contrast = dev["contrasts"][f"candidate_minus_{best_control}"]
             ci = contrast.get("nll_week_ci95")
-            if ci is not None and ci[1] < 0:
+            delta = contrast.get("delta_nll_per_unit")
+            # Keep the simpler rate on any tie (e.g. fg3_pct, whose selected
+            # candidate is already no-decay and hence identical to
+            # career_shrunk): the candidate must win strictly, on both the
+            # point estimate and the week interval.
+            if ci is not None and ci[1] < 0 and delta is not None and delta < 0:
                 recommendation = "candidate_decay_shrunk"
                 reason = f"dev_pooled CI below zero vs {best_control}"
             else:
                 recommendation = f"simpler_{best_control}"
                 reason = f"no reproducible dev improvement vs {best_control}; simpler rate retained"
+
+        def _bd_cell(band: str) -> tuple[float | None, int]:
+            cell = history_bd.get(band, {}).get("channels", {}).get(spec.name, {})
+            cov = cell.get("candidate_predictive_interval90_coverage")
+            rows_n = int(cell.get("coverage_denominator_rows", 0) or 0)
+            return (float(cov) if cov is not None else None, rows_n)
+
+        cold_cov, cold_rows = _bd_cell("cold_0")
+        low_cov, low_rows = _bd_cell("1_4")
+        holdback_reasons: list[str] = []
+        if cold_rows >= COLD_MIN_ROWS and cold_cov is not None and cold_cov < COLD_COVERAGE_FLOOR:
+            holdback_reasons.append(
+                f"cold_0 predictive coverage {cold_cov:.3f} < {COLD_COVERAGE_FLOOR} "
+                "(overconfident cold intervals)"
+            )
+        if low_rows >= COLD_MIN_ROWS and low_cov is not None and low_cov < COLD_COVERAGE_FLOOR:
+            holdback_reasons.append(
+                f"1_4-game predictive coverage {low_cov:.3f} < {COLD_COVERAGE_FLOOR} "
+                "(overconfident low-history intervals)"
+            )
+        if cold_rows + low_rows < COLD_MIN_ROWS:
+            holdback_reasons.append(
+                "fewer than 30 cold/low-history rows: intervals uncertified at cold start"
+            )
         table[spec.name] = {
             "kind": spec.kind,
             "fit_half_life_days": param.half_life_days if param else None,
@@ -1408,6 +1700,19 @@ def selection_table(
             "silver_2025_26_descriptive": _contrast_summary(silver),
             "selection_recommendation": recommendation,
             "selection_reason": reason,
+            "cold_predictive_interval90_coverage": cold_cov,
+            "cold_coverage_denominator_rows": cold_rows,
+            "low_history_1_4_predictive_interval90_coverage": low_cov,
+            "low_history_1_4_denominator_rows": low_rows,
+            "uncertainty_holdback": bool(holdback_reasons),
+            "uncertainty_holdback_reason": "; ".join(holdback_reasons)
+            if holdback_reasons
+            else None,
+            "uncertainty_selection": (
+                "hold_back_from_downstream_uncertainty"
+                if holdback_reasons
+                else "certified_for_downstream_uncertainty"
+            ),
         }
     return table
 
@@ -1415,16 +1720,15 @@ def selection_table(
 def _contrast_summary(entry: Any) -> dict[str, Any] | None:
     if entry is None:
         return None
-    return {
+    summary: dict[str, Any] = {
         "candidate_nll_per_unit": entry["arms"]["candidate_decay_shrunk"]["nll_per_unit"],
-        "prior_season_nll_per_unit": entry["arms"]["prior_season"]["nll_per_unit"],
-        "season_to_date_nll_per_unit": entry["arms"]["season_to_date"]["nll_per_unit"],
-        "career_nll_per_unit": entry["arms"]["career"]["nll_per_unit"],
-        "candidate_minus_prior_season": entry["contrasts"]["candidate_minus_prior_season"],
-        "candidate_minus_season_to_date": entry["contrasts"]["candidate_minus_season_to_date"],
-        "candidate_minus_career": entry["contrasts"]["candidate_minus_career"],
         "rows_scored": entry["rows_scored"],
+        "rows_excluded_any_arm_unavailable": entry.get("rows_excluded_any_arm_unavailable"),
     }
+    for control in CONTROLS:
+        summary[f"{control}_nll_per_unit"] = entry["arms"][control]["nll_per_unit"]
+        summary[f"candidate_minus_{control}"] = entry["contrasts"][f"candidate_minus_{control}"]
+    return summary
 
 
 # --- real-data loaders (explicit hash verification, fail closed) ----------------
@@ -1504,6 +1808,10 @@ def load_player_games(
             diag = _aggregate_player_zones(shot_path, zones_by_key)
             zone_info = {
                 "manifest_sha256": manifest_sha,
+                "manifest_sha256_status": (
+                    "recorded_only_not_checked_against_external_pin; "
+                    "pilot lineage and shot digest are checked (as in #554)"
+                ),
                 "shot_sha256_verified": expected_shot_sha,
                 "pilot_manifest_sha256_verified": source.pilot_manifest_sha256,
                 "diagnostics": diag,
@@ -1610,7 +1918,9 @@ def load_ages(data_root: Path) -> tuple[dict[int, AgeRecord], dict[str, Any]]:
 
 
 def _state_fieldnames() -> list[str]:
+    # SCORING CSV: realized-appearance diagnostic rows (see _StateCsvWriter).
     fieldnames = [
+        "row_kind",
         "game_id",
         "player_id",
         "team_id",
@@ -1643,7 +1953,13 @@ def _fmt(value: float | None) -> float | str:
 
 
 class _StateCsvWriter:
-    """Streaming daily-state writer; one row per scored origin, candidate arm only."""
+    """SCORING CSV writer (realized-appearance diagnostic); candidate arm only.
+
+    Realized-appearance diagnostic only: rows are keyed to appearances that
+    actually occurred (scorer targets). Never consume CSV membership as a
+    pregame roster/universe; pregame states come from ``build_daily_states``
+    on predetermined player lists.
+    """
 
     def __init__(self, path: Path) -> None:
         if path.exists():
@@ -1657,6 +1973,7 @@ class _StateCsvWriter:
     def write(self, target: ScoredTarget) -> None:
         game, state = target.game, target.state
         row: dict[str, Any] = {
+            "row_kind": "scoring_realized_appearance_diagnostic",
             "game_id": game.game_id,
             "player_id": game.player_id,
             "team_id": game.team_id,
@@ -1711,26 +2028,161 @@ def _write_state_csv(path: Path, targets: Iterable[ScoredTarget]) -> int:
     return rows
 
 
+def _pregame_fieldnames() -> list[str]:
+    fieldnames = [
+        "row_kind",
+        "player_id",
+        "origin_date",
+        "cutoff_utc",
+        "season_start_year",
+        "evidence_label",
+        "time_basis",
+        "in_prior_evidence_universe",
+        "prior_appearances",
+        "days_since_last_appearance",
+        "absence_proxy",
+        "injury_return_status",
+        "age_years_proxy",
+        "age_years_strict",
+        "age_status",
+        "age_band_proxy",
+        "role_change",
+        "team_id",
+        "team_source",
+        "selection_label",
+    ]
+    for spec in CHANNELS:
+        fieldnames += [
+            f"selected_{spec.name}_arm",
+            f"selected_{spec.name}_rate",
+            f"selected_{spec.name}_sd",
+            f"selected_{spec.name}_lo90",
+            f"selected_{spec.name}_hi90",
+        ]
+        for arm in ARM_ORDER:
+            fieldnames += [f"{arm}_{spec.name}_rate", f"{arm}_{spec.name}_sd"]
+    return fieldnames
+
+
+class _PregameCsvWriter:
+    """True pregame daily export: prior-evidence universe, all arms, no realized team/game."""
+
+    def __init__(self, path: Path) -> None:
+        if path.exists():
+            raise FileExistsError(f"refusing to overwrite pregame output {path}")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._handle = path.open("w", newline="", encoding="utf-8")
+        self._writer = csv.DictWriter(self._handle, fieldnames=_pregame_fieldnames())
+        self._writer.writeheader()
+        self.rows = 0
+
+    def write(
+        self,
+        state: PlayerDailyState,
+        selected: Mapping[str, str],
+        selection_label: str,
+    ) -> None:
+        row: dict[str, Any] = {
+            "row_kind": "pregame_daily_prior_evidence_universe",
+            "player_id": state.player_id,
+            "origin_date": state.origin_date.isoformat(),
+            "cutoff_utc": state.cutoff_utc.isoformat(),
+            "season_start_year": state.season_start_year,
+            "evidence_label": state.evidence_label,
+            "time_basis": state.time_basis,
+            "in_prior_evidence_universe": state.in_prior_evidence_universe,
+            "prior_appearances": state.prior_appearances,
+            "days_since_last_appearance": (
+                "" if state.days_since_last_appearance is None else state.days_since_last_appearance
+            ),
+            "absence_proxy": state.absence_proxy,
+            "injury_return_status": state.injury_return_status,
+            "age_years_proxy": _fmt(state.age_years_proxy),
+            "age_years_strict": _fmt(state.age_years_strict),
+            "age_status": state.age_status,
+            "age_band_proxy": state.age_band_proxy,
+            "role_change": state.role_change or "",
+            "team_id": "",
+            "team_source": "none_no_realized_team_or_game",
+            "selection_label": selection_label,
+        }
+        for spec in CHANNELS:
+            channel_state = state.channel(spec.name)
+            selected_arm = channel_state.arm(selected[spec.name])
+            row[f"selected_{spec.name}_arm"] = selected[spec.name]
+            row[f"selected_{spec.name}_rate"] = _fmt(selected_arm.rate)
+            row[f"selected_{spec.name}_sd"] = _fmt(selected_arm.sd)
+            row[f"selected_{spec.name}_lo90"] = _fmt(selected_arm.lo90)
+            row[f"selected_{spec.name}_hi90"] = _fmt(selected_arm.hi90)
+            for arm in channel_state.arms:
+                row[f"{arm.name}_{spec.name}_rate"] = _fmt(arm.rate)
+                row[f"{arm.name}_{spec.name}_sd"] = _fmt(arm.sd)
+        self._writer.writerow(row)
+        self.rows += 1
+
+    def close(self) -> int:
+        self._handle.close()
+        return self.rows
+
+
+def _write_pregame_csv(
+    path: Path,
+    states: Sequence[PlayerDailyState],
+    selected: Mapping[str, str],
+    selection_label: str,
+) -> int:
+    writer = _PregameCsvWriter(path)
+    try:
+        for state in states:
+            writer.write(state, selected, selection_label)
+    finally:
+        rows = writer.close()
+    return rows
+
+
 def run_cli(args: argparse.Namespace) -> dict[str, Any]:
     started = time.perf_counter()
     data_root: Path = args.data_root.resolve()
     output: Path = args.output.resolve()
     state_output: Path | None = args.state_output.resolve() if args.state_output else None
-    if state_output is not None and state_output == output:
-        raise FileExistsError("evidence and state outputs collide")
+    pregame_output: Path | None = args.pregame_output.resolve() if args.pregame_output else None
+    pregame_origin: date | None = (
+        date.fromisoformat(args.pregame_origin) if args.pregame_origin else None
+    )
+    if pregame_output is not None and pregame_origin is None:
+        raise ValueError("--pregame-output requires --pregame-origin")
+    outputs = [output, state_output, pregame_output]
+    present = [str(o) for o in outputs if o is not None]
+    if len(present) != len(set(present)):
+        raise FileExistsError("evidence, scoring and pregame outputs collide")
     if output.exists():
         raise FileExistsError(f"refusing to overwrite evidence output {output}")
     if state_output is not None and state_output.exists():
-        raise FileExistsError(f"refusing to overwrite state output {state_output}")
+        raise FileExistsError(f"refusing to overwrite scoring output {state_output}")
+    if pregame_output is not None and pregame_output.exists():
+        raise FileExistsError(f"refusing to overwrite pregame output {pregame_output}")
     config = SkillsConfig()
     eval_seasons = tuple(args.seasons)
-    load_seasons = tuple(range(config.history_start_season, max(eval_seasons) + 1))
+    last_load_season = max(eval_seasons)
+    if pregame_origin is not None:
+        last_load_season = max(last_load_season, season_of_date(pregame_origin))
+    load_seasons = tuple(range(config.history_start_season, last_load_season + 1))
     rows, load_info = load_player_games(data_root, load_seasons)
     ages, age_info = load_ages(data_root)
     gaps: list[str] = [str(g) for g in load_info.get("gaps", [])]
     if not ages:
         gaps.append(f"age ledger unavailable: {age_info}")
     fit = fit_params(rows, ages=ages, config=config)
+    if pregame_origin is not None:
+        fit_through = max(
+            (r.game_date for r in rows if r.season_start_year in config.fit_seasons),
+            default=None,
+        )
+        if fit_through is not None and pregame_origin <= fit_through:
+            raise ValueError(
+                f"pregame origin {pregame_origin} is not after fit outcomes "
+                f"through {fit_through}; fitted params are inadmissible there"
+            )
     universe_raw: dict[int, Counter[str]] = {season: Counter() for season in eval_seasons}
     writer = _StateCsvWriter(state_output) if state_output is not None else None
 
@@ -1821,9 +2273,19 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
                 f"{channel}|{band}": values
                 for (channel, band), values in sorted(fit.age_factor_evidence.items())
             },
+            "veteran_age_factors_descriptive_proxy": {
+                f"{channel}|{band}": factor
+                for (channel, band), factor in sorted(fit.veteran_age_factors.items())
+            },
+            "veteran_age_factor_evidence": {
+                f"{channel}|{band}": values
+                for (channel, band), values in sorted(fit.veteran_age_factor_evidence.items())
+            },
             "note": (
-                "Half-life/k and age factors fitted on 2019-2020 targets only; "
-                "age factors apply only with a strict age at the origin."
+                "Half-life/k, rookie age factors and descriptive veteran aging "
+                "factors fitted on 2019-2020 targets only. Rookie factors apply "
+                "only with a strict age at the origin; veteran factors are a "
+                "retrospective-proxy description and are never applied."
             ),
         },
         "universe_coverage": universe_counts,
@@ -1831,13 +2293,52 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
         "selection_table": selection_table(scored, fit),
         "runtime_seconds": time.perf_counter() - started,
     }
+    selection_tbl: dict[str, Any] = summary["selection_table"]
+    pregame_info: dict[str, Any] | None = None
+    if pregame_output is not None:
+        assert pregame_origin is not None
+        if pregame_origin >= SELECTION_CUTOFF:
+            selection_map = {
+                name: arm_from_recommendation(str(entry["selection_recommendation"]))
+                for name, entry in selection_tbl.items()
+            }
+            pg_states, pg_selected, pg_label = build_pregame_daily_export(
+                rows,
+                pregame_origin,
+                params=fit.params,
+                ages=ages,
+                age_factors=fit.age_factors,
+                selection=selection_map,
+                config=config,
+            )
+        else:
+            pg_states, pg_selected, pg_label = build_pregame_daily_export(
+                rows,
+                pregame_origin,
+                params=fit.params,
+                ages=ages,
+                age_factors=fit.age_factors,
+                selection=None,
+                config=config,
+            )
+        pg_rows = _write_pregame_csv(pregame_output, pg_states, pg_selected, pg_label)
+        pregame_info = {
+            "origin_date": pregame_origin.isoformat(),
+            "season_start_year": season_of_date(pregame_origin),
+            "players": pg_rows,
+            "selection_label": pg_label,
+            "selection_cutoff": SELECTION_CUTOFF.isoformat(),
+            "selected_arms": pg_selected,
+        }
+    summary["pregame_export"] = pregame_info
     try:
         summary["peak_memory_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (
             1 if sys.platform == "darwin" else 1024
         )
     except (ValueError, OSError):
         summary["peak_memory_bytes"] = None
-    summary["state_output_rows"] = state_rows
+    summary["scoring_csv_rows"] = state_rows
+    summary["state_output_rows"] = state_rows  # legacy alias of scoring_csv_rows
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return summary
@@ -1854,9 +2355,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--state-output",
+        "--scoring-output",
+        dest="state_output",
         type=Path,
         default=None,
-        help="optional daily-state CSV at scored origins (must not exist)",
+        help="SCORING CSV: optional realized-appearance diagnostic at scored origins; never a pregame roster (must not exist)",
+    )
+    parser.add_argument(
+        "--pregame-origin",
+        default=None,
+        help="ISO date for the true pregame daily export (prior-evidence universe, no realized team/game)",
+    )
+    parser.add_argument(
+        "--pregame-output",
+        type=Path,
+        default=None,
+        help="pregame daily-state CSV at --pregame-origin for all prior-evidence players, all arms (must not exist)",
     )
     parser.add_argument("--seasons", type=int, nargs="+", default=list(EVAL_SEASONS))
     parser.add_argument("--bootstrap-draws", type=int, default=BOOTSTRAP_DRAWS)
@@ -1870,7 +2384,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "eval_seasons": summary["eval_seasons"],
                 "universe_coverage": summary["universe_coverage"],
                 "gaps": summary["gaps"],
+                "scoring_csv_rows": summary["scoring_csv_rows"],
                 "state_output_rows": summary["state_output_rows"],
+                "pregame_export": summary.get("pregame_export"),
             },
             sort_keys=True,
         )

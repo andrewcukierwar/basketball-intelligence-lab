@@ -159,6 +159,12 @@ def test_shrinkage_toward_league_hand_computed() -> None:
     # P1 career rim: 50 made / 50 att. Candidate = (50 + 50*0.75) / (50+50) = 0.875
     assert cand.rate == pytest.approx(0.875, abs=1e-9)
     assert channel.arm("career").rate == pytest.approx(1.0, abs=1e-9)
+    # career_shrunk: same sums and same k as the no-decay candidate here.
+    assert channel.arm("career_shrunk").rate == pytest.approx(0.875, abs=1e-9)
+    fg3 = states[0].channel("fg3_pct")
+    assert fg3.arm("candidate_decay_shrunk").rate == pytest.approx(
+        fg3.arm("career_shrunk").rate, abs=1e-12
+    )
     assert [a.name for a in channel.arms] == list(ARM_ORDER)
     assert cand.sd is not None and 0.0 < cand.sd < 0.1
     assert cand.lo90 is not None and cand.hi90 is not None
@@ -461,3 +467,294 @@ def test_target_team_never_influences_forecast() -> None:
             c = same_team.channel(name).arm(arm_name)
             assert (a.rate, a.sd, a.lo90, a.hi90) == (b.rate, b.sd, b.lo90, b.hi90)
             assert (a.rate, a.sd, a.lo90, a.hi90) == (c.rate, c.sd, c.lo90, c.hi90)
+
+
+# --- scoring-weight regression: fabricated unequal-exposure targets -------------
+
+from bil.models.m12_skills import (  # noqa: E402
+    CHANNELS,
+    ArmState,
+    ChannelState,
+    FitOutcome,
+    PlayerDailyState,
+    ScoredTarget,
+    selection_table,
+)
+
+
+def _fab_arm(name: str, rate: float | None, kind: str) -> ArmState:
+    if rate is None:
+        return ArmState(name, None, None, None, None, 0.0, True)
+    sd = 0.05 if kind == "fraction" else 1.0
+    lo = max(0.0, rate - 1.645 * sd)
+    hi = min(1.0, rate + 1.645 * sd) if kind == "fraction" else rate + 1.645 * sd
+    return ArmState(name, rate, sd, lo, hi, 10.0, False)
+
+
+def _fab_target(
+    day: date,
+    seq: int,
+    *,
+    fg3a: int,
+    fg3m: int,
+    cand: float | None,
+    ctrl: float,
+) -> ScoredTarget:
+    appearance = app(
+        gid(2021, seq),
+        "P1",
+        "A",
+        "B",
+        day,
+        fga=fg3a + 20,
+        fgm=fg3m + 10,
+        fg3a=fg3a,
+        fg3m=fg3m,
+    )
+    channels = []
+    for spec in CHANNELS:
+        if spec.name == "fg3_pct":
+            rates = {name: ctrl for name in ARM_ORDER}
+            rates["candidate_decay_shrunk"] = cand
+        else:
+            base = 0.5 if spec.kind == "fraction" else 5.0
+            rates = {name: base for name in ARM_ORDER}
+        channels.append(
+            ChannelState(
+                channel=spec.name,
+                kind=spec.kind,
+                arms=tuple(_fab_arm(name, rates[name], spec.kind) for name in ARM_ORDER),
+                career_exposure_units=10.0,
+                covered_games=0,
+                league_rate=0.5 if spec.kind == "fraction" else 5.0,
+            )
+        )
+    state = PlayerDailyState(
+        player_id="P1",
+        origin_date=day,
+        cutoff_utc=eastern_origin(day),
+        season_start_year=2021,
+        evidence_label="retrospective_proxy_development",
+        time_basis="retrospective_date_proxy",
+        in_prior_evidence_universe=True,
+        prior_appearances=10,
+        channels_with_covered_history=0,
+        last_prior_team_id="A",
+        prior_team_ids=("A",),
+        days_since_last_appearance=3,
+        absence_proxy="0_7_days",
+        injury_return_status=INJURY_UNAVAILABLE,
+        age_years_proxy=None,
+        age_years_strict=None,
+        age_status="missing_attribute",
+        age_band_proxy="missing",
+        role_change=None,
+        team_id_query="A",
+        team_change_since_last_prior=False,
+        channels=tuple(channels),
+    )
+    return ScoredTarget(PlayerGame(appearance), state)
+
+
+def test_paired_nll_is_exposure_weighted_and_equals_arm_diff() -> None:
+    # Regression (lead review at 2568a08): paired NLL must be
+    # sum(delta NLL)/sum(exposure) on identical supported keys, while MAE
+    # stays an equal-row mean. Old equal-row NLL averaging gave +0.22 here;
+    # exposure weighting gives about -1.72, exactly the arm difference.
+    t1 = _fab_target(date(2021, 10, 19), 1, fg3a=100, fg3m=90, cand=0.9, ctrl=0.1)
+    t2 = _fab_target(date(2021, 10, 26), 2, fg3a=1, fg3m=0, cand=0.9, ctrl=0.1)
+    # Unavailable candidate: excluded from every arm, never zero-loss/diluted.
+    t3 = _fab_target(date(2021, 11, 2), 3, fg3a=10, fg3m=5, cand=None, ctrl=0.1)
+    scored = score_targets([t1, t2, t3], draws=50, seed=535)
+    entry = scored["slices"]["dev_pooled"]["fg3_pct"]
+    assert entry["rows_scored"] == 2
+    assert entry["rows_excluded_any_arm_unavailable"] == 1
+    cand_nll = entry["arms"]["candidate_decay_shrunk"]["nll_per_unit"]
+    ctrl_nll = entry["arms"]["prior_season"]["nll_per_unit"]
+    contrast = entry["contrasts"]["candidate_minus_prior_season"]
+    assert contrast["n_paired"] == 2
+    assert contrast["paired_exposure_units"] == pytest.approx(101.0)
+    assert contrast["delta_nll_per_unit"] == pytest.approx(cand_nll - ctrl_nll, rel=1e-9)
+    assert contrast["delta_nll_per_unit"] < -1.0  # exposure-weighted, not equal-row
+    # MAE contrast stays equal-row: (-0.8 + 0.8) / 2 = 0.
+    assert contrast["delta_mae_rate"] == pytest.approx(0.0, abs=1e-12)
+    # Breakdowns carry predictive coverage + counts; injury coverage unavailable.
+    bd = scored["slice_breakdowns_pooled"]
+    cell = bd["team_change_since_last_prior"]["false"]["channels"]["fg3_pct"]
+    assert cell["rows"] == 2
+    assert cell["coverage_denominator_rows"] == 2
+    assert cell["candidate_predictive_interval90_coverage"] is not None
+    injury_cell = bd["injury_return_status"][INJURY_UNAVAILABLE]["channels"]["fg3_pct"]
+    assert injury_cell["rows"] == 2
+    assert injury_cell["candidate_predictive_interval90_coverage"] is None
+    assert injury_cell["coverage_status"] == INJURY_UNAVAILABLE
+    # Mean selection and uncertainty holdback are separate fields.
+    fit = FitOutcome(
+        params=default_params(),
+        age_factors={},
+        age_factor_evidence={},
+        fit_targets={},
+        fit_cold_rows={},
+    )
+    table = selection_table(scored, fit)
+    assert table["fg3_pct"]["uncertainty_holdback"] is True
+    assert table["fg3_pct"]["uncertainty_selection"] == "hold_back_from_downstream_uncertainty"
+    assert "selection_recommendation" in table["fg3_pct"]
+
+
+# --- Opus review regressions -------------------------------------------------
+
+
+def test_delayed_row_does_not_move_last_date_team_or_last10_backwards() -> None:
+    rows = history_rows()  # P1 team A, last played 2020-11-17 in this fixture
+    rows.append(
+        game(
+            gid(2021, 1),
+            "P1",
+            "A",
+            date(2021, 10, 20),
+            zones=PlayerZoneCounts(rim_att=10, rim_made=5),
+            fg3m=1,
+        )
+    )
+    delayed = PlayerGame(
+        app(gid(2020, 900), "P1", "OLDTEAM", "OPP", date(2021, 3, 1), fg3m=0),
+        PlayerZoneCounts(rim_att=100, rim_made=0),
+        observed_date=date(2021, 11, 5),
+    )
+    rows = [*rows, delayed]
+    state = build_daily_states(rows, date(2021, 12, 1), 2021, ["P1"], params=forced_params())[0]
+    assert state.last_prior_team_id == "A"
+    assert state.days_since_last_appearance == 42  # 2021-10-20 -> 2021-12-01
+    assert state.prior_appearances == 7
+    rim = state.channel("rim_pct")
+    # Delayed rim 0/100 counts in career sums once eligible...
+    assert rim.arm("career").rate == pytest.approx(55 / 160)
+    # ...but not in the by-played-date last-10 window.
+    assert rim.arm("last_10").rate == pytest.approx(55 / 60)
+
+
+def test_selection_keeps_simpler_on_exact_tie_with_career_shrunk() -> None:
+    from bil.models.m12_skills import CONTROLS
+
+    arms = {name: {"nll_per_unit": 0.66} for name in ARM_ORDER}
+    arms["candidate_decay_shrunk"] = {"nll_per_unit": 0.65}
+    arms["career_shrunk"] = {"nll_per_unit": 0.65}
+    contrasts = {
+        f"candidate_minus_{c}": {
+            "delta_nll_per_unit": 0.0 if c == "career_shrunk" else -0.01,
+            "nll_week_ci95": [-0.001, 0.001] if c == "career_shrunk" else [-0.02, -0.005],
+            "delta_mae_rate": 0.0,
+            "mae_week_ci95": None,
+            "n_paired": 100,
+            "weeks": 10,
+        }
+        for c in CONTROLS
+    }
+    entry = {
+        "arms": arms,
+        "contrasts": contrasts,
+        "rows_scored": 100,
+        "rows_excluded_any_arm_unavailable": 0,
+    }
+    scored = {"primary": {"dev_pooled:fg3_pct": entry}, "slice_breakdowns_pooled": {}}
+    fit = FitOutcome(
+        params=default_params(),
+        age_factors={},
+        age_factor_evidence={},
+        fit_targets={},
+        fit_cold_rows={},
+    )
+    table = selection_table(scored, fit)
+    assert table["fg3_pct"]["selection_recommendation"] == "simpler_career_shrunk"
+    # All controls are present in the summary (last_10 and league_lagged too).
+    dev = table["fg3_pct"]["dev_pooled"]
+    assert dev is not None
+    assert "candidate_minus_last_10" in dev
+    assert "candidate_minus_league_lagged" in dev
+    assert "candidate_minus_career_shrunk" in dev
+
+
+def test_veteran_aging_fit_descriptive_and_never_applied() -> None:
+    def aged_game(season: int, seq: int, player: str, day: date) -> PlayerGame:
+        return game(gid(season, seq), player, "A", day, fga=20, fgm=6, fg3a=10, fg3m=2)
+
+    rows: list[PlayerGame] = []
+    for i in range(3):
+        rows.append(aged_game(2019, i + 1, "1", date(2019, 10, 20) + timedelta(days=7 * i)))
+        rows.append(aged_game(2019, 100 + i, "2", date(2019, 10, 20) + timedelta(days=7 * i)))
+    for i in range(3):
+        rows.append(aged_game(2020, i + 1, "1", date(2020, 10, 20) + timedelta(days=7 * i)))
+        rows.append(aged_game(2020, 100 + i, "2", date(2020, 10, 20) + timedelta(days=7 * i)))
+    known = datetime(2026, 11, 24, tzinfo=UTC)
+    ages = {
+        1: AgeRecord(1, "verified", date(1988, 1, 1), known, (2019,), ("a" * 64,)),
+        2: AgeRecord(2, "verified", date(2002, 6, 1), known, (2019,), ("b" * 64,)),
+    }
+    fit = fit_params(rows, ages=ages, config=SkillsConfig(fit_seasons=(2020,)))
+    # Veteran (2020 targets with career history) factors fitted by proxy band.
+    assert ("fg3_pct", "30_33") in fit.veteran_age_factors
+    assert fit.veteran_age_factor_evidence[("fg3_pct", "30_33")]["expected_events"] > 0
+    assert ("fg3_pct", "34_plus") in fit.veteran_age_factors
+    assert fit.veteran_age_factors[("fg3_pct", "34_plus")] == 1.0  # sparse -> no-age fallback
+    # Rookie factors still fitted alongside; neither is applied via proxy age
+    # at a historical origin (strict age unavailable -> league prior stands).
+    assert set(fit.age_factors) == set(fit.veteran_age_factors)
+
+
+def test_pregame_export_universe_cutoff_and_selection() -> None:
+    import csv as _csv
+
+    from bil.models.m12_skills import (
+        SELECTION_LABEL_PROVISIONAL,
+        SELECTION_LABEL_SELECTED,
+        _write_pregame_csv,
+        build_pregame_daily_export,
+    )
+
+    rows = history_rows()
+    for i in range(2):
+        rows.append(
+            game(gid(2022, 200 + i), "P1", "A", date(2022, 10, 20) + timedelta(days=7 * i), fg3m=1)
+        )
+        rows.append(
+            game(gid(2022, 300 + i), "P2", "B", date(2022, 10, 20) + timedelta(days=7 * i), fg3m=1)
+        )
+    params = forced_params()
+    # Pre-cutoff: no selection admissible; provisional candidate, universe only.
+    states, selected, label = build_pregame_daily_export(rows, date(2020, 12, 1), params=params)
+    assert {s.player_id for s in states} == {"P1", "P2"}
+    assert all(s.team_id_query is None and s.team_change_since_last_prior is None for s in states)
+    assert label == SELECTION_LABEL_PROVISIONAL
+    assert set(selected.values()) == {"candidate_decay_shrunk"}
+    with pytest.raises(ValueError, match="cutoff"):
+        build_pregame_daily_export(
+            rows, date(2020, 12, 1), params=params, selection={"rim_pct": "prior_season"}
+        )
+    # Post-cutoff with selection: selected arm follows the map; CSV is wide.
+    states2, selected2, label2 = build_pregame_daily_export(
+        rows,
+        date(2023, 10, 1),
+        params=params,
+        selection={"rim_pct": "prior_season"},
+    )
+    assert label2 == SELECTION_LABEL_SELECTED
+    assert {s.player_id for s in states2} == {"P1", "P2"}
+    assert selected2["rim_pct"] == "prior_season"
+    assert selected2["fg3_pct"] == "candidate_decay_shrunk"
+    assert all(len(s.channels) == 17 for s in states2)
+    assert all(len(s.channels[0].arms) == len(ARM_ORDER) for s in states2)
+    import tempfile
+    from pathlib import Path as _Path
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out = _Path(tmp) / "pregame.csv"
+        assert _write_pregame_csv(out, states2, selected2, label2) == 2
+        with out.open(newline="") as handle:
+            read_rows = list(_csv.DictReader(handle))
+        assert read_rows[0]["row_kind"] == "pregame_daily_prior_evidence_universe"
+        assert read_rows[0]["team_id"] == ""
+        assert read_rows[0]["selected_rim_pct_arm"] == "prior_season"
+        assert read_rows[0]["candidate_decay_shrunk_rim_pct_rate"] != ""
+        assert read_rows[0]["career_shrunk_rim_pct_rate"] != ""
+        assert read_rows[0]["selected_rim_pct_rate"] != ""
