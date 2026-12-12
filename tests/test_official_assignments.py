@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -495,3 +496,21 @@ def test_receipt_manifest_is_deterministic_and_assignment_only() -> None:
     assert altered["records_sha256"] != first["records_sha256"]
     with pytest.raises(TypeError):
         receipt_manifest([ObservedOfficialSet("0022600001", (1146,), 1, "other_count")])  # type: ignore[list-item]
+
+
+def test_future_conflict_cannot_veto_a_visible_crew() -> None:
+    cw = crosswalk(NAMES)
+    origin = TIP - timedelta(minutes=30)
+    rows = crew_records()
+    future = record(2882, captured_at=TIP - timedelta(minutes=10))
+    assert lookup(rows + [future], cw, origin) == lookup(rows, cw, origin)
+    with pytest.raises(OfficialAssignmentError, match="mixed assignment snapshot"):
+        receipt_manifest(rows + [future])
+
+
+def test_crosswalk_is_immutable_and_binds_its_clock() -> None:
+    cw = crosswalk(NAMES)
+    with pytest.raises(TypeError):
+        cw.identities[1146] = cw.identities[1146]
+    with pytest.raises(OfficialAssignmentError, match="digest"):
+        replace(cw, available_at=cw.available_at - timedelta(days=1))

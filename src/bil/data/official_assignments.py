@@ -38,6 +38,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from types import MappingProxyType
 from typing import Any, Literal
 
 VERSION = "official-assignments-issue-563-v2"
@@ -183,15 +184,20 @@ class IdentityCrosswalk:
                     "crosswalk identity key disagrees with its official_id"
                 )
             cleaned[normalized_key] = identity
-        object.__setattr__(self, "identities", dict(sorted(cleaned.items())))
+        object.__setattr__(self, "identities", MappingProxyType(dict(sorted(cleaned.items()))))
         conflict_ids = tuple(normalize_official_id(value) for value in self.conflicts)
         if len(set(conflict_ids)) != len(conflict_ids):
             raise OfficialAssignmentError("crosswalk conflicts must be distinct")
         conflict_set = set(conflict_ids)
         for official_id, identity in cleaned.items():
-            if identity.status == "conflict" and official_id not in conflict_set:
-                raise OfficialAssignmentError("conflict identity is missing from conflicts")
+            if (identity.status == "conflict") != (official_id in conflict_set):
+                raise OfficialAssignmentError("identity disagrees with conflicts")
         object.__setattr__(self, "conflicts", tuple(sorted(conflict_set)))
+
+        if self.digest != _crosswalk_digest(
+            self.identities, self.conflicts, self.available_at, self.version
+        ):
+            raise OfficialAssignmentError("crosswalk digest does not match its canonical content")
 
     def resolve(self, official_id: int) -> OfficialIdentity:
         """Stored identity, ignoring availability time. Not a point-in-time operation."""
@@ -423,7 +429,6 @@ def _binding(record: AssignmentRecord) -> tuple[datetime, datetime, str, str]:
 
 
 def _snapshot(
-    universe: list[AssignmentRecord],
     visible: list[AssignmentRecord],
     game_id: str,
     kind: AssignmentKind,
@@ -431,12 +436,11 @@ def _snapshot(
 ) -> _Snapshot:
     """One atomic snapshot: all of its records share a single publication/capture/hash binding.
 
-    Atomicity is checked over every record supplied for that revision, visible or not, so
-    a crew can never be assembled from two different captures claiming the same revision.
+    Validate only visible rows. The manifest separately validates the entire archive.
     """
     bindings = {
         _binding(record)
-        for record in universe
+        for record in visible
         if record.game_id == game_id and record.kind == kind and record.revision == revision
     }
     if len(bindings) != 1:
@@ -473,7 +477,6 @@ def _snapshot(
 
 
 def _visible_snapshots(
-    universe: list[AssignmentRecord],
     visible: list[AssignmentRecord],
     game_id: str,
     kind: AssignmentKind,
@@ -481,9 +484,7 @@ def _visible_snapshots(
     revisions = sorted(
         {record.revision for record in visible if record.game_id == game_id and record.kind == kind}
     )
-    return {
-        revision: _snapshot(universe, visible, game_id, kind, revision) for revision in revisions
-    }
+    return {revision: _snapshot(visible, game_id, kind, revision) for revision in revisions}
 
 
 def _bound_to_assignment(
@@ -585,8 +586,8 @@ def lookup_pregame_crew(
             checked_crosswalk.available_at,
         )
 
-    assignment_snapshots = _visible_snapshots(universe, visible, canonical_game, "assignment")
-    alternate_snapshots = _visible_snapshots(universe, visible, canonical_game, "alternate")
+    assignment_snapshots = _visible_snapshots(visible, canonical_game, "assignment")
+    alternate_snapshots = _visible_snapshots(visible, canonical_game, "alternate")
     if not assignment_snapshots:
         alternates = (
             tuple(
@@ -600,7 +601,7 @@ def lookup_pregame_crew(
         return result("missing_crew", (), (), alternates, None, ())
     assignment = assignment_snapshots[max(assignment_snapshots)]
     substitution_snapshot = _bound_to_assignment(
-        _visible_snapshots(universe, visible, canonical_game, "substitution"), assignment
+        _visible_snapshots(visible, canonical_game, "substitution"), assignment
     )
     alternate_snapshot = _bound_to_assignment(alternate_snapshots, assignment)
     substitution_records = substitution_snapshot.records if substitution_snapshot else ()

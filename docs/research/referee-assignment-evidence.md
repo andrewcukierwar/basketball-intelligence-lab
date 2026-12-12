@@ -1,10 +1,8 @@
 # Referee history and pregame assignment evidence (#563)
 
-**Verdict (falsification outcome):** pregame referee assignments are **not qualified** by the
-evidence available offline. No timestamped pregame assignment receipt exists in the pinned
-local data, and the public assignment source was not fetched or cleared for collection in
-this run (the maintainer is checking it independently). What the pinned archives do qualify
-is a **retrospective diagnostic**: officials credited on final-feed events, recoverable for
+**Decision** — Withhold pregame officials. The assignment page lacks the timing and identity
+evidence required by the contract and the pinned data contains no pregame receipts.
+Use event IDs only as a **retrospective diagnostic**. Officials credited on final-feed events are available for
 2025–26 from both Bentes and its upstream CDN feed (and, upstream, several earlier seasons).
 That diagnostic must never be presented as the pregame crew. The new module
 `bil.data.official_assignments` implements the receipt contract, point-in-time lookup and
@@ -16,7 +14,7 @@ against explicit gates.
 | Layer | When it exists | Timing evidence | Permitted use here |
 | --- | --- | --- | --- |
 | **Assignment** | Crew published by the league before the game | Source publication timestamp plus our capture timestamp | The only layer the pregame lookup accepts (`assignment` records), and only when both times are ≤ the forecast origin |
-| **Substitution** | A named replacement for an assigned official, published before the game (contract definition; real notice format unverified) | Same pair of timestamps; carries `replaces_official_id` | Replaces that member in the effective crew once visible; without a target it is reported but does not alter the crew |
+| **Substitution** | A named replacement for an assigned official, published before the game (contract definition; real notice format unverified) | Same pair of timestamps; carries `replaces_official_id` | Replaces that member in the effective crew once visible; a missing or ambiguous target fails validation |
 | **Alternate** | Official listed as alternate, not assigned to work the game | Same pair of timestamps | Reported separately, never counted in the crew |
 | **Observed event official** | ID credited on foul/turnover/violation events in the final feed | Event time only (game clock); feed capture is postgame | Retrospective diagnostics and postgame audit (`ObservedOfficialSet`, `reconcile_after_game`) only |
 
@@ -28,18 +26,17 @@ prove nothing about the pregame list — see §3.
 
 ## 2. Assignment-source audit: gate before any collection
 
-No live page was fetched for this issue. The table is the audit the maintainer must complete
-before any capture is attempted; every row is currently **unknown**, which blocks collection.
+On December 12, 2026, we inspected the public [NBA.com assignment page](https://official.nba.com/referee-assignments/)
+showing the December 11 slate. This was a source review only. No crew archive or collector was created.
 
-| Question for [NBA referee assignments](https://official.nba.com/referee-assignments/) | Why it gates admission |
+| Gate | Observed evidence and consequence |
 | --- | --- |
-| Rights: terms, robots, retention and redistribution of page bytes (private research under `data/` vs publication of aggregates) | Determines whether raw captures may be stored at all, and where |
-| Retention: are past dates reachable, or does the page show only the current slate? Do substitutions remain visible? | A current-only page with no archive cannot supply historical point-in-time evidence after the fact |
-| Timestamps: is a publication/update time shown, with what granularity and timezone? | A date-only page cannot prove the crew was knowable before a forecast origin; the contract would need a new, explicit basis (compare the dated-movement rule in `player_identity.py`) rather than silently treating capture time as publication time |
-| Stable IDs: are officials identified by numeric IDs, names only, or both? Is there an official roster giving the ID↔name crosswalk? | Names alone make identity resolution fragile (initials, name changes); unresolved/conflict handling in the module assumes IDs plus a curated crosswalk |
-| Game linkage: NBA game ID, or matchup/date only? | Matchup+date linkage needs an unambiguous crosswalk to scheduled games, with ambiguous matches quarantined |
-| Roles and revisions: crew chief/referee/umpire/alternate labels? How and when are changes published? | The receipt contract distinguishes assignment/substitution/alternate; the source must be able to feed those kinds without invention |
-| Cadence: when is the slate published relative to tip-offs? | Decides whether a tip−30m origin can ever see the crew; measured in the pilot (§5), not assumed |
+| Rights | [NBA.com Terms of Use §9](https://www.nba.com/termsofuse) restrict uses of NBA statistics, require attribution and limit comprehensive updated databases, commercial use and betting. The scope for assignment notices, automated access, retention and redistribution remains unconfirmed. Do not collect or redistribute. |
+| Retention and changes | One dated slate gives no verified history of what appeared at each earlier origin. Substitution notices, revision order and historical retention remain unverified. |
+| Timing | The page describes a daily release around 9 a.m. Eastern. That is a cadence, with no precise publication or revision time visible for each crew. Neither a date nor a later capture establishes that timestamp. |
+| Identity | Names, numbers and linked PDFs are visible. A displayed number cannot be assumed to equal a feed ID. Require independently verified, dated ID mappings. |
+| Game | The visible NBA rows give a dated away/home pairing. Require a unique match to the schedule known at origin before binding a canonical game ID. Withhold ambiguous, postponed or unmatched rows. |
+| Scope | Crew chief, referee, umpire and alternate have distinct roles. Exclude Replay Center and G League sections. A replaced official needs explicit source evidence. |
 
 Historical alternatives considered offline, none qualified as pregame evidence:
 
@@ -139,9 +136,7 @@ Two further facts prevent a tidy placeholder story: the replacement IDs (`164151
 games of the same file, and `196700040` also appears with a full-game span (22 events,
 events 90–578) in the three-ID game `0022600188`. Offline, in-game replacement and a
 mid-game feed-ID correction are both consistent with the pattern and cannot be separated.
-Either way they are a constructive proof of the central rule: **the final observed set is
-not the pregame crew**, because at least one of {assigned crew, who started the game, who
-finished it} differs in these four games. Postgame revision risk within this window is
+The four IDs cannot establish the three pregame assignees, even if all four reflect only three people. Postgame revision risk within this window is
 otherwise low: observed sets for games common to the Dec 2, Dec 8 and Dec 11 Bentes
 snapshots are unchanged (303 and 336 common games, zero set differences).
 
@@ -167,12 +162,15 @@ snapshots are unchanged (303 and 336 common games, zero set differences).
   `published_at` ≤ `captured_at`. Bad clocks, digests, kinds or IDs fail closed.
 - `IdentityCrosswalk`: built only from curated `(official_id, display_name)` rows. Blank
   names never verify; conflicting names resolve to `conflict` with no name; absent IDs
-  resolve to `unresolved`. This is the sole source of names in lookup results.
+  resolve to `unresolved`. The immutable receipt binds a version, canonical SHA-256 and availability clock.
+  A crosswalk available after origin supplies no names.
 - `lookup_pregame_crew`: visible only if `published_at ≤ origin` **and**
   `captured_at ≤ origin`; the highest visible revision per kind wins; visible substitutions
   with a target replace that member; alternates never join the crew. Statuses are
   `assigned` (full-size crew, every identity verified), `unresolved_identity`,
-  `incomplete_crew`, `missing_crew`. Origins at/after a supplied scheduled tip are refused.
+  `incomplete_crew`, `missing_crew`. Scheduled tip is mandatory and must follow origin.
+  Each visible revision per kind binds one source, digest and pair of clocks. A fresh assignment
+  supersedes older substitutions and alternates. The manifest checks all revisions separately.
   Future receipts contribute nothing to a result — not even their IDs (tested). Passing an
   `ObservedOfficialSet` raises `TypeError`.
 - `build_observed_officials`: aggregates final-feed rows (`game_id`/`official_id` or CDN
@@ -182,9 +180,9 @@ snapshots are unchanged (303 and 336 common games, zero set differences).
   set (`match`/`crew_mismatch`/`missing_assignment`/`missing_observed`); a missing
   assignment is reported, never backfilled from observed IDs.
 - `coverage_report` and `receipt_manifest`: deterministic era×lead coverage counts and a
-  content-digested receipt (`official-assignments-issue-563-v1`) over assignment records only.
+  content-digested receipt (`official-assignments-issue-563-v2`) over assignment records only.
 
-Tests (`tests/test_official_assignments.py`, 13 cases) demonstrate, on permitted fixtures:
+Tests (`tests/test_official_assignments.py`, 22 cases) demonstrate, on permitted fixtures:
 a visible assignment, a revision superseding only once published **and** captured, a
 substitution replacing a member, an alternate staying out of the crew, unresolved identity,
 incomplete and missing crews (including a published-but-uncaptured crew that must not
@@ -214,8 +212,7 @@ coverage counts that move with the lead clock across two season eras.
 
 ## 6. Limitations
 
-- Assignment-source rights, retention, timestamps and stable IDs are **unverified**; this
-  issue intentionally collected nothing new and the maintainer owns that check.
+- The source fails the admission gate in §2. No pilot is authorized or underway.
 - Observed-ID identity is unresolved for every official: no pinned name crosswalk exists,
   and the >10M anomaly flag (`11629177`, `196295108`, `1967000xx`) explains nothing by itself.
 - Whether the Dec 11 four-ID games reflect in-game replacement or feed-ID correction — and
