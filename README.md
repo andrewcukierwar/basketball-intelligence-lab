@@ -12,6 +12,8 @@ The [minutes rehearsal](docs/research/m12-delivery-rehearsal.md) exercises forec
 
 The [team comparison](docs/research/m12-team-issue-556.md) retains direct margin and rolling total controls. The [player-line study](docs/research/m12-player-lines-issue-557.md) reproduces the neutral baseline and separates historical roster proxies from verified nonappearances. The [schedule study](docs/research/m12-environment.md) tests rest, travel, city elevation and standings against fixed player projections. The [prospective qualification](docs/research/m12-prospective-qualification.md) rehearses the ten-arm reference on prior game-days and finds only `ei_daily` conditionally ready for 2026-27 (plus `team_daily`/`hca` baselines prospectively ready).
 
+The [daily skills study](docs/research/m12-player-skills-546.md) compares 17 player skills and flags uncertainty for players with limited history. Use its pregame export for forecasting. The [shooting-luck study](docs/research/m12-luck-issue-547.md) retains raw points for the next impact experiment.
+
 ## R1 — EPM methodology replication
 
 Our first objective is to reproduce the published methodology behind Taylor Snarr's [Estimated Plus-Minus (EPM)](https://dunksandthrees.com/about/epm) as faithfully as possible:
