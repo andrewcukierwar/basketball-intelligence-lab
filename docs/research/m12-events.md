@@ -83,12 +83,11 @@ counts separately with unknowns preserved:
   timeouts or placeholder rebounds, so distinct trips cannot collapse and
   dead-ball events cannot split one. And-one = made FG before a 1-of-1
   trip; shooting-foul trip = no made FG before; made-FG trips of any other
-  shape are counted in neither bucket. The team rebound placeholder after
-  a *non-final* missed FT (5,166–6,015 per season; 2021–22: 5,751, all
-  team-only in independent SQL — 3,873 immediately followed by the next
-  FT, 1,877 separated by a substitution or timeout and one credited to
-  the defending team) is excluded from every
-  count, denominator and continuation. Ordinary-FT ordinal coverage is
+  shape are counted in neither bucket. The loader excludes team rebound
+  placeholders after non-final missed attempts from all rebound counts,
+  denominators and continuations. It excluded 5,166–6,015 per season.
+  All 5,751 cases in 2021–22 were team-only, including 3,873 immediately
+  followed by the next free throw. Ordinary-FT ordinal coverage is
   complete in all loaded seasons (orphan/unknown-ordinal attempts: 0).
   The stream adapter mirrors the rules with `classify_final_ft` and raises
   on transitions that would invent a possession/rebound/point.
