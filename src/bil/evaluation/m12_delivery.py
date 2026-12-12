@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import re
+import warnings
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
@@ -230,6 +231,7 @@ def _read_one(
     start = origin(game)
     if game != original and (
         game.game_id != original.game_id
+        or (game.home_id, game.away_id) != (original.home_id, original.away_id)
         or game.schedule_sha256 == original.schedule_sha256
         or not original.schedule_available_at
         < game.schedule_available_at
@@ -263,6 +265,9 @@ def read_delivery(
 ) -> dict[str, Disposition]:
     """Always count the trusted expected schedule, including invalid or absent seals."""
     expected = registration.payload()
+    extras = set(deliveries) - {g.game_id for g in registration.games}
+    if extras:
+        warnings.warn(f"{len(extras)} unexpected delivery keys outside registration", stacklevel=2)
     try:
         if denominator is None:
             raise ValueError("absent")

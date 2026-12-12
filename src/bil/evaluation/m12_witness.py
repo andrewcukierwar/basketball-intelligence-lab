@@ -132,5 +132,14 @@ def open_receipt(public: bytes, slot: str, raw: bytes) -> tuple[datetime, dict[s
         raise ValueError("unverifiable receipt") from exc
 
 
+def recover(root: Path, public: bytes, slot: str) -> bytes:
+    """After a caller restart, recover the first signed bytes without regeneration."""
+    if not re.fullmatch(r"denominator|002[0-9]{7}", slot):
+        raise ValueError("invalid rehearsal slot")
+    raw = (root / slot).read_bytes()
+    open_receipt(public, slot, raw)
+    return raw
+
+
 if __name__ == "__main__":
     sys.stdout.buffer.write(_accept(Path(sys.argv[1]), sys.argv[2], sys.stdin.buffer.read()))

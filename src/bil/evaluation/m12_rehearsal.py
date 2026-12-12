@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from bil.data import availability_report, m12_pregame_snapshot
 from bil.data.availability_report import PlayerStatus, Report, TeamSubmission
 from bil.data.m12_pregame_snapshot import (
     GameInputSnapshot,
@@ -19,6 +20,7 @@ from bil.data.m12_pregame_snapshot import (
     ScheduleRevision,
     build_game_snapshot,
 )
+from bil.evaluation import m12_delivery
 from bil.evaluation.m12_delivery import (
     ARMS,
     Evidence,
@@ -29,7 +31,8 @@ from bil.evaluation.m12_delivery import (
     origin,
     read_delivery,
 )
-from bil.evaluation.m12_witness import digest, encode, initialize, submit
+from bil.evaluation.m12_witness import digest, encode, initialize, recover, submit
+from bil.features import box
 from bil.features.box import Appearance
 from bil.models import availability_minutes as controls
 from bil.models.availability_minutes import (
@@ -62,7 +65,17 @@ def slate(start: datetime, size: int = 15) -> Registration:
         )
         for i in range(size)
     )
-    pins = [digest(Path(path).read_bytes()) for path in (controls.__file__, __file__)]
+    pins = [
+        digest(Path(path).read_bytes())
+        for path in (
+            controls.__file__,
+            __file__,
+            m12_delivery.__file__,
+            m12_pregame_snapshot.__file__,
+            availability_report.__file__,
+            box.__file__,
+        )
+    ]
     return Registration(games, {a: digest(encode([a, pins, "strict", 1])) for a in ARMS})
 
 
@@ -181,6 +194,8 @@ def rehearse(root: Path) -> dict[str, Any]:
     before = time.monotonic()
     replay = submit(root, key, payloads[key])
     restart = time.monotonic() - before
+    if recover(root, public, key) != replay:
+        raise RuntimeError("caller recovery changed receipt")
     if replay != deliveries[key][0]:
         raise RuntimeError("restart changed receipt")
     try:

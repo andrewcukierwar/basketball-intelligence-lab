@@ -178,3 +178,36 @@ def test_correction_limits_and_no_refreeze(registered):
     assert check(public, denom, raw, replace(evidence, latest=GAME)) == "invalid_bundle"
     with pytest.raises(ValueError, match="conflicting"):
         seal(root, KEY, bundle(denom, later, generated)[0], generated)
+
+
+def test_recover_by_slot_after_lost_ack(registered):
+    root, public, denom = registered
+    payload, evidence = bundle(denom)
+    seal(root, KEY, payload, START)
+    del payload
+    raw = witness.recover(root, public, KEY)
+    assert check(public, denom, raw, evidence) == "admitted"
+    with pytest.raises(ValueError):
+        witness.recover(root, public, "../key")
+    with pytest.raises(FileNotFoundError):
+        witness.recover(root, public, "0022699999")
+    with pytest.raises(ValueError):
+        witness.recover(root, initialize(root.parent / "other"), KEY)
+
+
+def test_unexpected_keys_and_team_changes(registered):
+    root, public, denom = registered
+    corrected = replace(
+        GAME,
+        home_id=GAME.away_id,
+        away_id=GAME.home_id,
+        schedule_sha256="f" * 64,
+        schedule_available_at=START,
+    )
+    payload, evidence = bundle(denom, corrected)
+    raw = seal(root, KEY, payload, START)
+    assert check(public, denom, raw, evidence) == "invalid_correction"
+    with pytest.warns(UserWarning, match="1 unexpected"):
+        assert counts(read_delivery(public, PLAN, denom, {"0022699999": [raw]}, {})) == {
+            "missing": 1
+        }
