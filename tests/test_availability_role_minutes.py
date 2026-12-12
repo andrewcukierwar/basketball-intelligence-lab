@@ -1,0 +1,373 @@
+"""#543 §3 estimator tests: protocol §4 fixtures FX1-FX3 and fallbacks."""
+
+from datetime import date, datetime, timedelta, timezone
+
+import pytest
+
+from bil.data.availability_report import PlayerStatus, TeamSubmission
+from bil.models.availability_minutes import Member, _adjust
+from bil.models.availability_role_minutes import (
+    DirectHistory,
+    GameRecord,
+    StintRecord,
+    StreamRecord,
+    build_direct_history,
+    direct_transitions,
+    in_history_window,
+    is_regular_game,
+    prospective_stream,
+    proxy_stream,
+    role_minutes,
+    substitution_shares,
+    tier_for_minutes,
+)
+
+NAMES = ["X", "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "Z"]
+PID = {name: index + 1 for index, name in enumerate(NAMES)}
+ROWS = {
+    "X": {"A": 8, "B": 3, "C": 2, "D": 6, "E": 5, "F": 2, "Z": 2},
+    "A": {"B": 4, "C": 3, "D": 5, "E": 6, "F": 3, "G": 2, "H": 1, "Z": 1, "X": 3},
+    "B": {"A": 5, "C": 4, "D": 3, "E": 4, "F": 2, "G": 2, "H": 1, "I": 1, "X": 1},
+    "D": {"A": 3, "B": 2, "C": 2, "E": 8, "F": 5, "G": 2, "H": 1, "Z": 1, "X": 1},
+    "E": {"A": 4, "B": 3, "C": 3, "D": 5, "F": 4, "G": 3, "H": 2, "I": 1},
+    "Z": {"A": 2, "B": 1, "C": 1, "D": 2, "E": 3, "F": 2, "G": 1, "J": 1},
+}
+BBAR = {"X": 31, "A": 29, "B": 27, "D": 21, "E": 19, "Z": 18}
+BASE = {
+    "X": 34,
+    "A": 32,
+    "B": 28,
+    "C": 24,
+    "D": 22,
+    "E": 20,
+    "F": 18,
+    "G": 16,
+    "H": 14,
+    "I": 12,
+    "J": 10,
+    "K": 10,
+}
+
+
+def fx_history(rows=None):
+    rows = ROWS if rows is None else rows
+    transitions = []
+    for leaver, receivers in rows.items():
+        for receiver, count in receivers.items():
+            transitions += [((PID[leaver],), (PID[receiver],))] * count
+    return build_direct_history(transitions, {PID[k]: float(v) for k, v in BBAR.items()})
+
+
+def fx_baseline(extra=None):
+    baseline = {PID[name]: float(value) for name, value in BASE.items()}
+    if extra:
+        baseline.update(extra)
+    return baseline
+
+
+def fx_roster(baseline):
+    return sorted(baseline)
+
+
+def by_name(minutes):
+    return {NAMES[player - 1]: value for player, value in minutes.items()}
+
+
+def rounded(minutes, places=2):
+    return {name: round(value, places) for name, value in sorted(by_name(minutes).items())}
+
+
+def test_fx1_pooling_exact():
+    history = fx_history()
+    assert history.support[PID["X"]] == 28
+    assert history.support[PID["D"]] == 25
+    result = role_minutes(fx_baseline(), {PID["X"]: 0.0}, fx_roster(fx_baseline()), history)
+    assert result.label == "role_redistribution"
+    shares = {NAMES[r - 1]: round(v, 4) for (x, r), v in result.shares.items() if x == PID["X"]}
+    assert shares == {
+        "A": 0.2703,
+        "B": 0.1104,
+        "C": 0.0886,
+        "D": 0.2156,
+        "E": 0.1950,
+        "F": 0.0879,
+        "G": 0.0182,
+        "H": 0.0091,
+        "I": 0.0040,
+        "J": 0.0010,
+        "K": 0.0,
+    }
+    assert rounded(result.emitted) == {
+        "X": 0.0,
+        "A": 41.19,
+        "B": 31.75,
+        "C": 27.01,
+        "D": 29.33,
+        "E": 26.63,
+        "F": 20.99,
+        "G": 16.62,
+        "H": 14.31,
+        "I": 12.14,
+        "J": 10.04,
+        "K": 10.0,
+    }
+    assert rounded(result.proportional) == {
+        "X": 0.0,
+        "A": 37.28,
+        "B": 32.62,
+        "C": 27.96,
+        "D": 25.63,
+        "E": 23.30,
+        "F": 20.97,
+        "G": 18.64,
+        "H": 16.31,
+        "I": 13.98,
+        "J": 11.65,
+        "K": 11.65,
+    }
+    assert abs(sum(result.emitted.values()) - 240.0) < 1e-9
+
+
+def test_fx2_simultaneous_absences_exact():
+    baseline = fx_baseline()
+    result = role_minutes(
+        baseline, {PID["X"]: 0.0, PID["D"]: 0.5}, fx_roster(baseline), fx_history()
+    )
+    assert result.label == "role_redistribution"
+    assert rounded(result.emitted) == {
+        "X": 0.0,
+        "A": 45.06,
+        "B": 33.79,
+        "C": 28.98,
+        "D": 11.00,
+        "E": 31.84,
+        "F": 24.14,
+        "G": 17.90,
+        "H": 14.95,
+        "I": 12.26,
+        "J": 10.10,
+        "K": 10.00,
+    }
+    # Downgraded D keeps exactly a_D in the candidate (not learned sharing).
+    assert result.emitted[PID["D"]] == 11.0
+    assert rounded(result.proportional)["D"] == 13.54
+    for leaver, expected in (
+        (
+            "X",
+            {
+                "A": 0.3368,
+                "B": 0.1395,
+                "C": 0.1149,
+                "E": 0.2485,
+                "F": 0.1136,
+                "G": 0.0264,
+                "H": 0.0132,
+                "I": 0.0058,
+                "J": 0.0015,
+                "K": 0.0,
+            },
+        ),
+        (
+            "D",
+            {
+                "A": 0.1459,
+                "B": 0.0950,
+                "C": 0.0977,
+                "E": 0.3085,
+                "F": 0.2067,
+                "G": 0.0910,
+                "H": 0.0455,
+                "I": 0.0055,
+                "J": 0.0042,
+                "K": 0.0,
+            },
+        ),
+    ):
+        shares = {
+            NAMES[r - 1]: round(v, 4) for (x, r), v in result.shares.items() if x == PID[leaver]
+        }
+        assert shares == expected
+
+
+def test_fx3a_thin_history_falls_back_to_proportional_exactly():
+    rows = {name: dict(receivers) for name, receivers in ROWS.items()}
+    rows["D"] = {"A": 2, "E": 5}  # N_D = 7 < 20
+    baseline = fx_baseline()
+    result = role_minutes(
+        baseline, {PID["X"]: 0.0, PID["D"]: 0.5}, fx_roster(baseline), fx_history(rows)
+    )
+    assert result.label == "thin_history"
+    assert result.emitted == result.proportional
+    assert result.candidate is None
+
+
+def test_fx3b_infeasible_cap_falls_back_and_logs_would_be():
+    # V30 S40 T38 U36 W34 Y32 Z30; shares S.30/T.70 -> S49/T59 > 48.
+    ids = {name: 101 + i for i, name in enumerate(["V", "S", "T", "U", "W", "Y", "Z"])}
+    baseline = {
+        ids[n]: float(v)
+        for n, v in zip(
+            ["V", "S", "T", "U", "W", "Y", "Z"], [30, 40, 38, 36, 34, 32, 30], strict=True
+        )
+    }
+    transitions = [((ids["V"],), (ids["S"],))] * 30 + [((ids["V"],), (ids["T"],))] * 70
+    history = build_direct_history(transitions, {ids["V"]: 30.0})
+    result = role_minutes(baseline, {ids["V"]: 0.0}, sorted(baseline), history)
+    assert result.label == "infeasible_cap"
+    assert result.candidate is not None
+    assert result.candidate[ids["S"]] == pytest.approx(49.0)
+    assert result.candidate[ids["T"]] == pytest.approx(59.0)
+    assert result.emitted == result.proportional
+    assert result.emitted[ids["S"]] == pytest.approx(240 * 40 / 210)
+
+
+def test_fx3c_cold_player_stays_zero_even_with_history():
+    rows = {name: dict(receivers) for name, receivers in ROWS.items()}
+    cold = 99
+    rows["X"] = {**rows["X"], "K": 9}  # history into a b=0 player never pays out
+    baseline = fx_baseline({cold: 0.0})
+    result = role_minutes(
+        baseline, {PID["X"]: 0.0}, [*fx_roster(fx_baseline()), cold], fx_history(rows)
+    )
+    assert result.emitted[cold] == 0.0
+    assert cold not in result.receivers
+
+
+def test_fx3d_no_eligible_receiver():
+    baseline = fx_baseline()
+    multipliers = {
+        PID["X"]: 0.0,
+        **{player: 0.5 for player in fx_roster(baseline) if player != PID["X"]},
+    }
+    result = role_minutes(baseline, multipliers, fx_roster(baseline), fx_history())
+    assert result.label == "no_eligible_receiver"
+    assert result.emitted == result.proportional
+
+
+def test_no_vacancy_and_undefined_share_thin():
+    baseline = fx_baseline()
+    result = role_minutes(baseline, {}, fx_roster(baseline), fx_history())
+    assert result.label == "no_vacancy"
+    assert result.emitted == result.proportional == baseline
+    # All X history went outside R: sum_R u == 0 -> thin_history, not a pass.
+    history = build_direct_history([((PID["X"],), (PID["Z"],))] * 25, {PID["X"]: 31.0})
+    result = role_minutes(baseline, {PID["X"]: 0.0}, fx_roster(baseline), history)
+    assert result.label == "thin_history"
+    assert result.emitted == result.proportional
+    assert (
+        substitution_shares(
+            PID["X"], baseline_minutes=34.0, receivers=fx_roster(baseline), history=history
+        )
+        is None
+    )
+
+
+def test_no_source_and_traded_vacated_player_are_thin():
+    baseline = fx_baseline()
+    no_source = DirectHistory(has_source=False)
+    result = role_minutes(baseline, {PID["X"]: 0.0}, fx_roster(baseline), no_source)
+    assert result.label == "thin_history"
+    # A traded-in vacated player has no same-team leaver history on this team.
+    history = fx_history()
+    traded = PID["X"]
+    without = DirectHistory(
+        weights={k: v for k, v in history.weights.items() if k[0] != traded},
+        support={k: v for k, v in history.support.items() if k != traded},
+        historical_tier=history.historical_tier,
+    )
+    result = role_minutes(baseline, {traded: 0.0}, fx_roster(baseline), without)
+    assert result.label == "thin_history"
+
+
+def test_k_for_k_fractional_counts_and_skips():
+    history = build_direct_history(
+        [((1, 2), (3, 4)), ((5,), (6, 7)), ((8, 8), (9,)), ((), (10,))],
+        {1: 30.0, 2: 20.0, 5: 10.0},
+    )
+    assert history.weights[(1, 3)] == 0.5
+    assert history.weights[(2, 4)] == 0.5
+    assert history.support == {1: 1.0, 2: 1.0}
+    assert history.skipped_transitions == 3
+    assert history.historical_tier[1] == "A"
+    assert tier_for_minutes(25.0) == "A"
+    assert tier_for_minutes(15.0) == "B"
+    assert tier_for_minutes(14.9) == "C"
+    assert tier_for_minutes(0.0) is None
+
+
+def test_direct_transition_extraction_same_period_only():
+    def stint(seq, period, home, away):
+        return StintRecord("0020000001", 1, seq, period, seq * 1000, home, away)
+
+    stints = [
+        stint(1, 1, (1, 2, 3, 4, 5), (6, 7, 8, 9, 10)),
+        stint(2, 1, (1, 2, 3, 4, 11), (6, 7, 8, 9, 10)),
+        stint(3, 2, (1, 2, 3, 12, 11), (6, 7, 8, 9, 13)),
+    ]
+    transitions = direct_transitions(stints)
+    assert len(transitions) == 1
+    assert transitions[0].out_players == (5,)
+    assert transitions[0].in_players == (11,)
+    assert transitions[0].pre_lineup == (1, 2, 3, 4, 5)
+
+
+def test_proportional_parity_with_frozen_170_adjust():
+    baseline = {1: 120.0, 2: 80.0, 3: 40.0}
+    members = {
+        1: Member(1, "h", "One, Test"),
+        2: Member(2, "h", "Two, Test"),
+        3: Member(3, "h", "Three, Test"),
+    }
+    submission = TeamSubmission(
+        game_date=date(2026, 1, 3),
+        matchup="AAA@BBB",
+        team="Home",
+        status="reported",
+        players=(
+            PlayerStatus("Two, Test", "questionable", 1, 1.0),
+            PlayerStatus("Three, Test", "out", 1, 2.0),
+        ),
+        issues=(),
+    )
+    expected, label, _ = _adjust(baseline, members, submission)
+    assert label == "availability"
+    result = role_minutes(baseline, {2: 0.5, 3: 0.0}, [1, 2, 3], DirectHistory(has_source=False))
+    assert result.label == "thin_history"
+    for player, value in expected.items():
+        assert result.emitted[player] == pytest.approx(value)
+    assert result.emitted[3] == 0.0
+
+
+def test_clock_selection_and_regular_filter():
+    origin = datetime(2024, 11, 1, 0, 30, tzinfo=timezone.utc)
+    early = StreamRecord(
+        "0020000001", 1, 1, origin - timedelta(days=2), date(2024, 10, 20), True, "accepted"
+    )
+    late = StreamRecord(
+        "0020000001", 2, 1, origin + timedelta(days=30), date(2024, 10, 30), True, "accepted"
+    )
+    incomplete = StreamRecord(
+        "0020000001", 3, 1, origin - timedelta(hours=1), date(2024, 10, 31), False, "accepted"
+    )
+    assert prospective_stream([early, late, incomplete], origin) is early
+    assert prospective_stream([late], origin) is None
+    assert proxy_stream([early, late, incomplete], date(2024, 10, 25)) is early
+    assert proxy_stream([early], date(2024, 10, 20)) is None  # strict observed < dev_date
+    game = GameRecord("0020000001", date(2024, 10, 30), "regular", "h", "a", 1)
+    assert is_regular_game(game)
+    assert (
+        is_regular_game(GameRecord("0040000001", date(2024, 10, 30), "regular", "h", "a", 1))
+        is False
+    )
+    assert in_history_window(
+        date(2023, 11, 2), date(2024, 11, 1)
+    )  # exactly -365d window edge in range
+    assert not in_history_window(date(2024, 11, 1), date(2024, 11, 1))
+    assert not in_history_window(date(2023, 11, 1), date(2024, 11, 1))
+
+
+def test_baseline_contract_validation():
+    with pytest.raises(ValueError):
+        role_minutes({1: 100.0}, {}, [1, 2], DirectHistory())
+    with pytest.raises(ValueError):
+        role_minutes({1: 240.0}, {}, [2], DirectHistory())
