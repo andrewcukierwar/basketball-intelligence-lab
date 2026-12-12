@@ -4,15 +4,17 @@ An entry maps one dated canonical revision to its game, team and player
 keys and records the source rights, content hash, release/capture clocks,
 freshness rule, units, quality tier, fallback and missing reason. Entries
 without traceable evidence are quarantined, never silently dropped.
-Forecast selection is strict-rolling only: retrospective date proxies are
-labelled as such and can enter a historical forecast solely through the
-visibility rules in :mod:`bil.evaluation.eligibility`.
+Forecast selection is strict-rolling only and admits witnessed sources
+only: retrospective date proxies, unknown time bases and entries carrying
+a missing reason are labelled in the manifest but can never become
+measured forecast inputs, whatever clocks their revision carries.
 """
 
 import json
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Literal
 
@@ -37,33 +39,48 @@ QualityTier = Literal[
 
 POSTGAME_FIELD_NAMES = frozenset(
     {
+        "actual_tip",
+        "actual_tip_at",
         "attendance",
+        "away_final",
+        "away_score",
         "final_away_points",
         "final_home_points",
         "final_margin",
         "final_score",
         "final_total_points",
+        "finalized_at",
+        "home_final",
+        "home_score",
         "home_win_final",
         "margin_final",
         "overtime_periods_final",
+        "played",
         "postgame_attendance",
         "result_final",
         "total_final",
         "win_final",
     }
 )
-POSTGAME_FIELD_PREFIXES = ("actual_", "final_", "outcome_", "postgame_")
+POSTGAME_FIELD_PREFIXES = ("actual_", "final_", "finalized", "outcome_", "postgame_")
 DISALLOWED_PATH_PARTS = frozenset({"grading", "held_out", "outcomes", "postgame", "scorer"})
 
 
 def is_postgame_field(field: str) -> bool:
     name = field.strip().lower()
-    return name in POSTGAME_FIELD_NAMES or name.startswith(POSTGAME_FIELD_PREFIXES)
+    return (
+        name in POSTGAME_FIELD_NAMES
+        or name.startswith(POSTGAME_FIELD_PREFIXES)
+        or name.endswith("_final")
+    )
 
 
 def is_disallowed_path(path: str) -> bool:
-    parts = {part.lower() for part in path.replace("\\", "/").split("/")}
-    return bool(parts & DISALLOWED_PATH_PARTS) or "postgame_" in path.lower()
+    lowered = path.replace("\\", "/").lower()
+    if "postgame_" in lowered:
+        return True
+    tokens = {token for token in re.split(r"[^a-z0-9]+", lowered) if token}
+    return bool(tokens & (DISALLOWED_PATH_PARTS | {"outcome"}))
 
 
 def assert_forecast_fields(fields: Iterable[str]) -> None:
@@ -122,8 +139,13 @@ class EvidenceEntry:
     missing_reason: str | None = None
 
     @property
+    def resolution_key(self) -> str:
+        """Namespaced canonical key so distinct families never compete for one slot."""
+        return "\x1f".join((self.source.family, self.source.source_id, self.revision.key))
+
+    @property
     def identity(self) -> tuple[str, int]:
-        return self.revision.identity
+        return self.resolution_key, self.revision.revision
 
     @property
     def path(self) -> str | None:
@@ -153,10 +175,21 @@ class EvidenceEntry:
         return tuple(reasons)
 
     def forecast_rejection(self) -> str | None:
-        bad_fields = [field for field in self.field_names if is_postgame_field(field)]
+        if self.source.time_basis != "witnessed_availability":
+            return f"time_basis_not_witnessed:{self.source.time_basis}"
+        if self.missing_reason:
+            return "missing_reason_entry_not_measured"
+        if self.revision.availability_basis == "unknown" or self.revision.available_at is None:
+            return "availability_unknown_not_measured"
+        declared = (*self.field_names, *(name for name, _unit in self.source.units))
+        bad_fields = [field for field in declared if is_postgame_field(field)]
         if bad_fields:
             return f"postgame_field:{bad_fields[0]}"
-        if self.path is not None and is_disallowed_path(self.path):
+        paths = [self.artifact_path, self.source.artifact_path]
+        artifact_id = self.revision.source_artifact_id
+        if isinstance(artifact_id, str) and ("/" in artifact_id or "\\" in artifact_id):
+            paths.append(artifact_id)
+        if any(path is not None and is_disallowed_path(path) for path in paths):
             return "disallowed_data_path"
         return None
 
@@ -176,6 +209,7 @@ class EvidenceEntry:
             "units": dict(self.source.units),
             "artifact_path": self.path,
             "canonical_key": revision.key,
+            "resolution_key": self.resolution_key.replace("\x1f", "|"),
             "revision": revision.revision,
             "source_artifact_id": revision.source_artifact_id,
             "content_sha256": revision.content_sha256,
@@ -226,28 +260,56 @@ class Manifest:
         return digest(payload.encode())
 
 
+def _quarantine(entry: EvidenceEntry, reasons: Iterable[str]) -> Quarantine:
+    return Quarantine(
+        entry.source.source_id or "unknown_source",
+        entry.revision.key or "unknown_key",
+        entry.revision.revision if isinstance(entry.revision.revision, int) else None,
+        tuple(sorted(set(reasons))),
+    )
+
+
+def _sort_quarantined(items: list[Quarantine]) -> tuple[Quarantine, ...]:
+    return tuple(
+        sorted(
+            items,
+            key=lambda item: (item.canonical_key, item.revision or 0, item.source_id, item.reasons),
+        )
+    )
+
+
 def build_manifest(entries: Iterable[EvidenceEntry]) -> Manifest:
-    admitted: list[EvidenceEntry] = []
+    """Admit one entry per namespaced identity; conflicts admit none of them.
+
+    Distinct entries claiming the same (family, source, key, revision) are
+    all quarantined with ``conflicting_duplicate_canonical_revision`` — there
+    is no first-wins winner, so the result does not depend on input order.
+    Exact duplicates collapse to one admitted entry.
+    """
+    valid: list[EvidenceEntry] = []
     quarantined: list[Quarantine] = []
-    seen: set[tuple[str, int]] = set()
     for entry in entries:
-        reasons = list(entry.quarantine_reasons())
-        if entry.identity in seen and "duplicate_canonical_revision" not in reasons:
-            reasons.append("duplicate_canonical_revision")
+        reasons = entry.quarantine_reasons()
         if reasons:
-            quarantined.append(
-                Quarantine(
-                    entry.source.source_id or "unknown_source",
-                    entry.revision.key or "unknown_key",
-                    entry.revision.revision if isinstance(entry.revision.revision, int) else None,
-                    tuple(sorted(set(reasons))),
+            quarantined.append(_quarantine(entry, reasons))
+        else:
+            valid.append(entry)
+    groups: dict[tuple[str, int], list[EvidenceEntry]] = {}
+    for entry in valid:
+        groups.setdefault(entry.identity, []).append(entry)
+    admitted: list[EvidenceEntry] = []
+    for identity in sorted(groups):
+        group = groups[identity]
+        if len(set(group)) > 1:
+            for entry in group:
+                quarantined.append(
+                    _quarantine(entry, ("conflicting_duplicate_canonical_revision",))
                 )
-            )
             continue
-        seen.add(entry.identity)
-        admitted.append(entry)
-    admitted.sort(key=lambda item: item.identity)
-    return Manifest(tuple(admitted), tuple(quarantined))
+        admitted.append(group[0])
+        for _entry in group[1:]:
+            quarantined.append(_quarantine(_entry, ("duplicate_canonical_revision",)))
+    return Manifest(tuple(admitted), _sort_quarantined(quarantined))
 
 
 @dataclass(frozen=True)
@@ -264,7 +326,14 @@ def select_for_forecast(
     rating_date: date | None = None,
     families: Iterable[str] | None = None,
 ) -> ForecastSelection:
-    """Select strict-rolling forecast inputs; mutating later rows cannot leak in."""
+    """Select strict-rolling forecast inputs; mutating later rows cannot leak in.
+
+    Only witnessed, measured entries are admitted. Without a rating date the
+    played-before gate cannot be enforced, so non-schedule rows are rejected
+    rather than waved through on clocks alone. Revision resolution is
+    namespaced by (family, source), preserving distinct families that share
+    a canonical game key.
+    """
     allowed = None if families is None else set(families)
     candidates: list[EvidenceEntry] = []
     quarantined = list(manifest.quarantined)
@@ -273,33 +342,54 @@ def select_for_forecast(
         if allowed is not None and entry.source.family not in allowed:
             excluded["family_not_selected"] += 1
             continue
+        reasons = entry.quarantine_reasons()
+        if reasons:
+            ordered = tuple(sorted(set(reasons)))
+            quarantined.append(_quarantine(entry, ordered))
+            excluded[ordered[0]] += 1
+            continue
         rejection = entry.forecast_rejection()
+        if rejection is None and rating_date is None and entry.revision.kind != "schedule":
+            rejection = "rating_date_required_for_forecast"
         if rejection is not None:
-            quarantined.append(
-                Quarantine(
-                    entry.source.source_id,
-                    entry.revision.key,
-                    entry.revision.revision,
-                    (rejection,),
-                )
-            )
+            quarantined.append(_quarantine(entry, (rejection,)))
             excluded[rejection] += 1
             continue
         candidates.append(entry)
+    # Re-apply deterministic duplicate handling so a hand-built Manifest that
+    # bypassed build_manifest cannot smuggle in a first-wins conflict.
+    groups: dict[tuple[str, int], list[EvidenceEntry]] = {}
+    for entry in candidates:
+        groups.setdefault(entry.identity, []).append(entry)
+    unique: list[EvidenceEntry] = []
+    for identity in sorted(groups):
+        group = groups[identity]
+        if len(set(group)) > 1:
+            for entry in group:
+                quarantined.append(
+                    _quarantine(entry, ("conflicting_duplicate_canonical_revision",))
+                )
+                excluded["conflicting_duplicate_canonical_revision"] += 1
+            continue
+        unique.append(group[0])
+        for entry in group[1:]:
+            quarantined.append(_quarantine(entry, ("duplicate_canonical_revision",)))
+            excluded["duplicate_canonical_revision"] += 1
+    namespaced = [replace(entry.revision, key=entry.resolution_key) for entry in unique]
     selection = resolve_revisions(
-        (entry.revision for entry in candidates),
+        namespaced,
         cutoff=cutoff,
         mode="strict_rolling",
         role="features",
         rating_date=rating_date,
     )
-    by_identity = {entry.identity: entry for entry in candidates}
+    by_identity = {entry.identity: entry for entry in unique}
     for reason, count in selection.exclusions:
         excluded[reason] += count
     return ForecastSelection(
-        tuple(by_identity[revision.identity] for revision in selection.rows),
+        tuple(by_identity[(revision.key, revision.revision)] for revision in selection.rows),
         tuple(sorted(excluded.items())),
-        tuple(quarantined),
+        _sort_quarantined(quarantined),
     )
 
 

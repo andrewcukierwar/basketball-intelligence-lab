@@ -9,6 +9,7 @@ from bil.evaluation.eligibility import Revision, ValidationError, digest, easter
 from bil.evaluation.m12_manifest import (
     EvidenceEntry,
     EvidenceSource,
+    Manifest,
     assert_forecast_fields,
     build_manifest,
     canonical_sources,
@@ -161,7 +162,7 @@ def test_retrospective_proxy_is_labelled_and_excluded_strictly():
     assert manifest.entries[0].record()["time_basis"] == "retrospective_date_proxy"
     selected = select_for_forecast(manifest, cutoff=CUTOFF, rating_date=RATING)
     assert not selected.entries
-    assert dict(selected.exclusions)["availability_unknown"] == 1
+    assert dict(selected.exclusions)["time_basis_not_witnessed:retrospective_date_proxy"] == 1
     # Claiming witnessed availability without evidence is quarantined.
     fake_witnessed = entry(
         revision=revision(availability_basis="unknown", available_at=None, evidence_ref=None)
@@ -262,3 +263,166 @@ def test_canonical_sources_cover_core_optional_extensions_and_witnessed_slot():
         item.time_basis != "witnessed_availability" or item.family == "pregame_availability"
         for item in sources
     )
+
+
+def test_retrospective_or_unknown_time_basis_rejected_even_with_plausible_clocks():
+    for basis in ("retrospective_date_proxy", "unknown"):
+        for availability in ("published", "capture_bound"):
+            plausible = entry(
+                source=source(source_id=f"src-{basis}", time_basis=basis),
+                revision=revision(availability_basis=availability),
+            )
+            manifest = build_manifest([plausible])
+            assert len(manifest.entries) == 1  # descriptive placeholder admitted
+            selected = select_for_forecast(manifest, cutoff=CUTOFF, rating_date=RATING)
+            assert not selected.entries
+            reasons = {reason for item in selected.quarantined for reason in item.reasons}
+            assert f"time_basis_not_witnessed:{basis}" in reasons
+
+
+def test_missing_reason_entry_is_never_measured():
+    missing = entry(missing_reason="no_pinned_shot_for_season")
+    manifest = build_manifest([missing])
+    assert len(manifest.entries) == 1
+    selected = select_for_forecast(manifest, cutoff=CUTOFF, rating_date=RATING)
+    assert not selected.entries
+    assert dict(selected.exclusions)["missing_reason_entry_not_measured"] == 1
+    # A hand-built Manifest bypassing build_manifest is re-checked at selection.
+    unknown = entry(
+        revision=revision(availability_basis="unknown", available_at=None, evidence_ref=None)
+    )
+    bypassed = select_for_forecast(
+        Manifest(entries=(unknown,), quarantined=()), cutoff=CUTOFF, rating_date=RATING
+    )
+    assert not bypassed.entries
+
+
+def test_conflicting_duplicates_quarantined_deterministically_with_no_winner():
+    first = entry()
+    conflicting = entry(revision=revision(content_sha256=digest(b"conflicting-content")))
+    manifests = [build_manifest(order) for order in ([first, conflicting], [conflicting, first])]
+    for manifest in manifests:
+        assert not manifest.entries
+        assert {item.reasons for item in manifest.quarantined} == {
+            ("conflicting_duplicate_canonical_revision",)
+        }
+        selected = select_for_forecast(manifest, cutoff=CUTOFF, rating_date=RATING)
+        assert not selected.entries
+    assert manifests[0].quarantined == manifests[1].quarantined
+    assert manifests[0].digest_sha256 == manifests[1].digest_sha256
+    # The same protection applies when selection receives a hand-built Manifest.
+    bypassed = select_for_forecast(
+        Manifest(entries=(first, conflicting), quarantined=()),
+        cutoff=CUTOFF,
+        rating_date=RATING,
+    )
+    assert not bypassed.entries
+    assert dict(bypassed.exclusions)["conflicting_duplicate_canonical_revision"] == 2
+
+
+def test_distinct_families_under_same_game_key_are_both_selected():
+    box = entry()
+    lineup = entry(
+        source=source(
+            source_id="test-lineup",
+            family="lineup",
+            units=(("fga_for", "attempts"),),
+        ),
+        revision=revision(content_sha256=digest(b"lineup-rev1")),
+        field_names=("fga_for",),
+    )
+    manifest = build_manifest([box, lineup])
+    assert len(manifest.entries) == 2  # same key+revision, different families: no conflict
+    selected = select_for_forecast(manifest, cutoff=CUTOFF, rating_date=RATING)
+    assert {item.source.family for item in selected.entries} == {"box", "lineup"}
+    # A later box revision must not evict the lineup family's earlier revision.
+    box_rev3 = entry(
+        revision=revision(revision=3, content_sha256=digest(b"box-rev3")),
+    )
+    later = select_for_forecast(
+        build_manifest([box_rev3, lineup]), cutoff=CUTOFF, rating_date=RATING
+    )
+    assert {item.source.family for item in later.entries} == {"box", "lineup"}
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "home_final",
+        "away_final",
+        "finalized_at",
+        "actual_tip_at",
+        "actual_tip",
+        "played",
+        "home_score",
+        "away_score",
+        "margin_final",
+    ],
+)
+def test_known_postgame_fields_are_rejected(field):
+    with pytest.raises(ValidationError, match="postgame field"):
+        assert_forecast_fields(["minutes", field])
+    selected = select_for_forecast(
+        build_manifest([entry(field_names=(field,))]), cutoff=CUTOFF, rating_date=RATING
+    )
+    assert not selected.entries
+    assert dict(selected.exclusions)[f"postgame_field:{field}"] == 1
+
+
+def test_legitimate_lagged_field_names_are_not_blanket_rejected():
+    assert_forecast_fields(["minutes", "games_played", "prior_points"])
+
+
+def test_disallowed_path_in_source_artifact_id_is_rejected():
+    bad = entry(
+        revision=revision(
+            key="game:0022500020",
+            content_sha256=digest(b"bad-artifact-path"),
+            source_artifact_id="data/outcomes/box.parquet",
+        ),
+        game_id="0022500020",
+    )
+    plain = entry(
+        revision=revision(
+            key="game:0022500021",
+            content_sha256=digest(b"plain-artifact"),
+            source_artifact_id="plain-artifact-id",
+        ),
+        game_id="0022500021",
+    )
+    selected = select_for_forecast(build_manifest([bad, plain]), cutoff=CUTOFF, rating_date=RATING)
+    assert [item.game_id for item in selected.entries] == ["0022500021"]
+    assert dict(selected.exclusions)["disallowed_data_path"] == 1
+
+
+def test_rating_date_omitted_rejects_observations_but_preserves_schedule():
+    observation = entry()
+    schedule = entry(
+        source=source(source_id="test-schedule", family="schedule_pregame_context"),
+        revision=revision(
+            key="game:0022500030",
+            kind="schedule",
+            content_sha256=digest(b"schedule"),
+            observed_date=None,
+            observed_at=None,
+        ),
+        game_id="0022500030",
+        field_names=("rest_days",),
+    )
+    selected = select_for_forecast(build_manifest([observation, schedule]), cutoff=CUTOFF)
+    assert [item.game_id for item in selected.entries] == ["0022500030"]
+    assert dict(selected.exclusions)["rating_date_required_for_forecast"] == 1
+    # Same-day observations stay excluded without a rating date even when the
+    # cutoff is moved later that day.
+    same_day = entry(
+        revision=revision(
+            key="game:0022500031",
+            content_sha256=digest(b"same-day"),
+            observed_date=RATING,
+            observed_at=instant("2025-11-03T20:00:00Z"),
+        ),
+        game_id="0022500031",
+    )
+    later = select_for_forecast(build_manifest([same_day]), cutoff=instant("2025-11-04T05:00:00Z"))
+    assert not later.entries
+    assert dict(later.exclusions)["rating_date_required_for_forecast"] == 1
