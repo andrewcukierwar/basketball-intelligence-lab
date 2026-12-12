@@ -37,6 +37,15 @@ Design (all rules frozen here, none tuned on scored outcomes):
   earlier league per-36 rate applied at the same minutes and pace; the
   simplest baseline retained per statistic unless a recent arm beats it on
   paired Monday-week intervals, per the falsification rule in the note).
+  Pace nuance: the per-minute arms are *not* pace-free — following #309
+  they scale per-36 rates by ``pace48/100``, anchoring levels to 100
+  possessions per 48 minutes. That anchor is identical across arms on a
+  row (so matched comparisons are fair), but it is a level convention, not
+  a possession conversion; only the per-possession arm converts minutes
+  into forecast possessions. The neutral parent's 2023-07-01 training
+  cutoff makes its 2021–22/2022–23 scores diagnostic only: every evidence
+  set and every exported CSV row carries a ``neutral_diagnostic_only``
+  clock flag for downstream consumers.
 * **Samples, never silently mixed.**
   ``conditional_on_playing`` scores only participated rows against
   conditional means; ``historical_proxy_all`` scores the whole proxy pool
@@ -47,6 +56,14 @@ Design (all rules frozen here, none tuned on scored outcomes):
   outcome stays unknown (excluded and counted). No verified historical
   roster is available in the pinned inputs, so the eligible sample has zero
   rows in the evidence run and is reported as unavailable, not imputed.
+* **Count score.** Alongside MAE/RMSE/bias, every scored cell reports a
+  Poisson log score (mean log pmf; higher is better, and
+  ``poisson_nll`` is its negation). The labelled assumption is independent
+  Poisson counts with the arm mean as rate (variance = mean, no
+  overdispersion): a diagnostic proper score for comparing means on
+  identical matched samples, not a calibrated predictive distribution.
+  Zero or tiny means are floored at ``POISSON_FLOOR`` purely as a numerical
+  guard, and floored predictions are counted per arm/statistic.
 
 Evidence sets are the development folds 2021-22 and 2022-23, Gold 2023-24
 and 2024-25 separately and pooled, and Silver 2025-26, regular season only.
@@ -116,9 +133,22 @@ PUBLISHED_309_RMSE_2024: dict[str, float] = {
     "threes": 1.1487,
 }
 NEUTRAL_PARENT_TRAIN_CUTOFF = "2023-07-01"
+# Seasons whose games end before the neutral parent's training cutoff:
+# the frozen parent saw those outcomes, so neutral scores there are
+# diagnostic only (flagged per evidence set and per exported CSV row).
+NEUTRAL_DIAGNOSTIC_ONLY_SEASONS = (2021, 2022)
 
 BASIS_HISTORICAL_PROXY = "historical_proxy_recent_team"
 BASIS_VERIFIED_ROSTER = "verified_roster"
+ACTUAL_BASES = ("appeared", "proxy_nonappearance", "explicit_dnp", "unknown")
+# Declared numerical floor for Poisson rates: a zero mean is scored at this
+# rate instead of producing -inf, and every floored prediction is counted.
+POISSON_FLOOR = 1e-6
+POISSON_ASSUMPTION = (
+    "independent Poisson counts with the arm mean as rate (variance = mean, "
+    "no overdispersion); diagnostic proper score on matched samples only, "
+    "not a calibrated predictive distribution"
+)
 
 
 def eastern_midnight_iso(day: date) -> str:
@@ -264,6 +294,10 @@ def arm_means(
     scales by forecast possessions ``minutes/48 * pace48``. Conditional
     means use minutes given playing, unconditional means use #39 expected
     minutes. No arm sees different minutes or pace from another on a row.
+    The ``pace48/100`` factor is #309's anchor at 100 possessions per 48:
+    per-minute arms are therefore not pace-free in level (only identical
+    across arms at fixed pace), and only the per-possession arm performs
+    a minutes-to-possessions conversion.
     """
     for name, values in (
         ("neutral_per36", neutral_per36),
@@ -273,8 +307,15 @@ def arm_means(
     ):
         if len(values) != 4 or any(not math.isfinite(v) for v in values):
             raise ValueError(f"{name} must be four finite rates")
-    if conditional_minutes < 0 or expected_minutes < 0 or pace48 <= 0:
-        raise ValueError("minutes must be nonnegative and pace positive")
+    if (
+        not math.isfinite(conditional_minutes)
+        or not math.isfinite(expected_minutes)
+        or not math.isfinite(pace48)
+        or conditional_minutes < 0
+        or expected_minutes < 0
+        or pace48 <= 0
+    ):
+        raise ValueError("minutes must be finite and nonnegative and pace positive")
     pace_ratio = pace48 / PACE_REFERENCE
     per_minute_rates = {
         "neutral_309": neutral_per36,
@@ -307,6 +348,23 @@ def arm_means(
     conditional["recent_per_possession"] = scale_per_possession(conditional_minutes)
     unconditional["recent_per_possession"] = scale_per_possession(expected_minutes)
     return conditional, unconditional
+
+
+def poisson_log_score(actual: float, mean: float, *, floor: float = POISSON_FLOOR) -> float:
+    """Log pmf of ``actual`` under Poisson(``mean``), mean floored at ``floor``.
+
+    Higher is better. The floor is a declared numerical guard for zero
+    predictions (see ``POISSON_ASSUMPTION``); callers that report scores
+    count how many predictions were floored.
+    """
+    if not math.isfinite(actual) or actual < 0:
+        raise ValueError("Poisson actual must be finite and nonnegative")
+    if not math.isfinite(mean) or mean < 0:
+        raise ValueError("Poisson mean must be finite and nonnegative")
+    if not math.isfinite(floor) or floor <= 0:
+        raise ValueError("Poisson floor must be positive and finite")
+    rate = max(mean, floor)
+    return actual * math.log(rate) - rate - math.lgamma(actual + 1.0)
 
 
 @dataclass(frozen=True)
@@ -347,21 +405,26 @@ class ForecastRow:
             ("playing_probability", self.playing_probability),
             ("p_play_historical_proxy", self.p_play_historical_proxy),
         ):
-            if prob is not None and not (0.0 <= prob <= 1.0):
-                raise ValueError(f"{name} must lie in [0, 1]")
+            if prob is not None and (not math.isfinite(prob) or not 0.0 <= prob <= 1.0):
+                raise ValueError(f"{name} must be finite and lie in [0, 1]")
         if (
             self.eligibility_basis == BASIS_HISTORICAL_PROXY
             and self.playing_probability is not None
         ):
             raise ValueError("historical proxy rows carry no supported playing probability")
-        if self.eligibility_basis == BASIS_VERIFIED_ROSTER and self.explicit_dnp not in (
-            None,
-            True,
-            False,
-        ):
+        if self.explicit_dnp is not None and type(self.explicit_dnp) is not bool:
             raise ValueError("explicit_dnp must be boolean or unknown")
-        if self.conditional_minutes < 0 or self.expected_minutes_39 < 0 or self.actual_minutes < 0:
-            raise ValueError("minutes must be nonnegative")
+        for name, value in (
+            ("conditional_minutes", self.conditional_minutes),
+            ("expected_minutes_39", self.expected_minutes_39),
+            ("actual_minutes", self.actual_minutes),
+            ("recent_minutes_exposure", self.recent_minutes_exposure),
+            ("recent_possessions_exposure", self.recent_possessions_exposure),
+        ):
+            if not math.isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and nonnegative")
+        if self.recent_games < 0:
+            raise ValueError("recent_games must be nonnegative")
         if self.projected_pace48 <= 0 or not math.isfinite(self.projected_pace48):
             raise ValueError("projected pace must be positive and finite")
         for label, means in (
@@ -371,14 +434,49 @@ class ForecastRow:
             if set(means) != set(ARMS):
                 raise ValueError(f"{label} must carry exactly the arms {ARMS}")
             for arm, values in means.items():
-                if len(values) != 4 or any(not math.isfinite(v) for v in values):
-                    raise ValueError(f"{label}[{arm!r}] must be four finite means")
+                if len(values) != 4 or any(not math.isfinite(v) or v < 0 for v in values):
+                    raise ValueError(f"{label}[{arm!r}] must be four finite nonnegative means")
         if len(self.actuals) != 4:
             raise ValueError("actuals must have one value per statistic")
+        for actual_value in self.actuals:
+            if actual_value is not None and (not math.isfinite(actual_value) or actual_value < 0):
+                raise ValueError("actuals must be finite and nonnegative or unknown (None)")
+        if self.actual_basis not in ACTUAL_BASES:
+            raise ValueError(
+                f"unknown actual basis {self.actual_basis!r}; expected one of {ACTUAL_BASES}"
+            )
         if self.participated and not self.appeared:
             raise ValueError("a participated row must have appeared")
+        if not self.appeared and self.actual_minutes != 0:
+            raise ValueError("minutes without an appearance contradict the evidence")
         if self.participated != (self.appeared and self.actual_minutes > 0):
             raise ValueError("participated must agree with appeared and positive minutes")
+        if self.appeared and self.actual_basis != "appeared":
+            raise ValueError("an appeared row must carry actual_basis 'appeared'")
+        if not self.appeared and self.actual_basis == "appeared":
+            raise ValueError("actual_basis 'appeared' requires an appearance")
+        if self.actual_basis == "explicit_dnp" and (
+            self.explicit_dnp is not True
+            or self.eligibility_basis != BASIS_VERIFIED_ROSTER
+            or self.participated
+        ):
+            raise ValueError(
+                "explicit DNP evidence requires a verified roster, explicit_dnp=True "
+                "and non-participation"
+            )
+        if self.explicit_dnp is True and (
+            self.actual_basis != "explicit_dnp"
+            or self.eligibility_basis != BASIS_VERIFIED_ROSTER
+            or self.appeared
+        ):
+            raise ValueError("explicit_dnp=True requires verified explicit-DNP evidence")
+        if self.actual_basis == "proxy_nonappearance" and (
+            self.eligibility_basis != BASIS_HISTORICAL_PROXY or self.explicit_dnp is True
+        ):
+            raise ValueError(
+                "proxy nonappearances belong to historical proxy rows and are never "
+                "explicit DNPs; verified unverified nonappearances stay 'unknown'"
+            )
 
     @property
     def key(self) -> tuple[str, str, int, str]:
@@ -445,12 +543,14 @@ def _check_duplicate_keys(rows: Sequence[ForecastRow]) -> None:
 def score_forecasts(
     rows: Sequence[ForecastRow], *, sample: SampleName, arms: Sequence[str] = ARMS
 ) -> dict[str, Any]:
-    """Matched MAE/RMSE/bias and counts for one strict sample.
+    """Matched MAE/RMSE/bias, Poisson count score and counts for one strict sample.
 
     Raises on mixed eligibility bases, duplicate keys, or unknown arms, so
     conditional, historical-proxy and eligible-roster samples cannot be
-    silently mixed. Rows excluded by the sample definition and rows with an
-    unknown actual component are counted separately per statistic.
+    silently mixed. Every arm is scored on exactly the same matched rows
+    per statistic (``n`` is arm-independent by construction). Rows excluded
+    by the sample definition and unverified/unknown rows are counted
+    separately per statistic; unknowns are never scored as zeros.
     """
     _check_sample_basis(rows, sample)
     _check_duplicate_keys(rows)
@@ -463,22 +563,14 @@ def score_forecasts(
         for j, stat in enumerate(STATS):
             errors: list[float] = []
             biases: list[float] = []
+            poisson_scores: list[float] = []
+            n_floored = 0
             n_unknown = 0
             n_sample_excluded = 0
             for row in rows:
                 actual = _actual_for(row, sample, j)
                 if actual is None:
-                    # Distinguish sample exclusion from an unknown component
-                    # on an included row where possible.
-                    if sample == "conditional_on_playing" and not row.participated:
-                        n_sample_excluded += 1
-                    elif (
-                        sample == "eligible_roster"
-                        and not row.appeared
-                        and row.explicit_dnp is None
-                    ):
-                        n_unknown += 1
-                    elif _would_be_included(row, sample):
+                    if _exclusion_kind(row, sample) == "unknown":
                         n_unknown += 1
                     else:
                         n_sample_excluded += 1
@@ -486,7 +578,11 @@ def score_forecasts(
                 pred = _prediction_for(row, sample, arm, j)
                 errors.append(abs(pred - actual))
                 biases.append(pred - actual)
+                if pred < POISSON_FLOOR:
+                    n_floored += 1
+                poisson_scores.append(poisson_log_score(actual, pred))
             n = len(errors)
+            mean_log_score = float(np.mean(poisson_scores)) if n else None
             out[arm][stat] = {
                 "n": n,
                 "n_unknown_actual": n_unknown,
@@ -494,16 +590,26 @@ def score_forecasts(
                 "mae": float(np.mean(errors)) if n else None,
                 "rmse": float(np.sqrt(np.mean(np.square(errors)))) if n else None,
                 "bias": float(np.mean(biases)) if n else None,
+                "poisson_log_score": mean_log_score,
+                "poisson_nll": -mean_log_score if mean_log_score is not None else None,
+                "poisson_floor": POISSON_FLOOR,
+                "n_poisson_floored": n_floored,
             }
     return out
 
 
-def _would_be_included(row: ForecastRow, sample: str) -> bool:
-    if sample == "conditional_on_playing":
-        return row.participated
-    if sample == "historical_proxy_all":
-        return row.appeared or row.actual_basis == "proxy_nonappearance"
-    return row.appeared or row.explicit_dnp is True
+def _exclusion_kind(row: ForecastRow, sample: str) -> str:
+    """Classify an unscored row as ``unknown`` (in-universe, unverified) or excluded.
+
+    Verified unknowns remain unknown: an eligible-roster nonappearance
+    without an explicit DNP label, and a historical-proxy nonappearance
+    whose basis is not the labelled proxy assumption, are unknowns — never
+    scored zeros. Only conditional-on-playing non-participants are sample
+    exclusions.
+    """
+    if sample == "conditional_on_playing" and not row.participated:
+        return "excluded"
+    return "unknown"
 
 
 def matched_key_check(left: Sequence[tuple[Any, ...]], right: Sequence[tuple[Any, ...]]) -> None:
@@ -552,31 +658,35 @@ def paired_week_delta(
     draws: int = BOOTSTRAP_DRAWS,
     seed: int = BOOTSTRAP_SEED,
 ) -> dict[str, Any]:
-    """Paired candidate-minus-control MAE/MSE delta with Monday-week intervals.
+    """Paired candidate-minus-control MAE/MSE/Poisson deltas, Monday-week intervals.
 
-    Both arms are read from the same rows, hence share keys, projected
-    minutes, pace and actual availability by construction; the sample-basis
-    and duplicate-key guards raise before any contrast is formed.
+    Both arms are read from the same matched rows, hence share keys,
+    projected minutes, pace and actual availability by construction; the
+    sample-basis and duplicate-key guards raise before any contrast is
+    formed. The Poisson contrast is candidate-minus-control mean log
+    score (positive favours the candidate; see ``POISSON_ASSUMPTION``).
     """
     _check_sample_basis(rows, sample)
     _check_duplicate_keys(rows)
-    matched_key_check([row.key for row in rows], [row.key for row in rows])
     if candidate not in ARMS or control not in ARMS:
         raise ValueError(f"unknown arm(s) {candidate!r}/{control!r}; expected one of {ARMS}")
     j = STATS.index(stat)
     mae_sums: dict[date, float] = defaultdict(float)
     mse_sums: dict[date, float] = defaultdict(float)
+    poisson_sums: dict[date, float] = defaultdict(float)
     counts: dict[date, int] = defaultdict(int)
     cand_abs: list[float] = []
     ctrl_abs: list[float] = []
     cand_sq: list[float] = []
     ctrl_sq: list[float] = []
+    cand_pois: list[float] = []
+    ctrl_pois: list[float] = []
     n_unknown = 0
     n_excluded = 0
     for row in rows:
         actual = _actual_for(row, sample, j)
         if actual is None:
-            if _would_be_included(row, sample):
+            if _exclusion_kind(row, sample) == "unknown":
                 n_unknown += 1
             else:
                 n_excluded += 1
@@ -584,18 +694,25 @@ def paired_week_delta(
         week = monday_week(row.game_date)
         cand_err = _prediction_for(row, sample, candidate, j) - actual
         ctrl_err = _prediction_for(row, sample, control, j) - actual
+        cand_score = poisson_log_score(actual, _prediction_for(row, sample, candidate, j))
+        ctrl_score = poisson_log_score(actual, _prediction_for(row, sample, control, j))
         mae_sums[week] += abs(cand_err) - abs(ctrl_err)
         mse_sums[week] += cand_err * cand_err - ctrl_err * ctrl_err
+        poisson_sums[week] += cand_score - ctrl_score
         counts[week] += 1
         cand_abs.append(abs(cand_err))
         ctrl_abs.append(abs(ctrl_err))
         cand_sq.append(cand_err * cand_err)
         ctrl_sq.append(ctrl_err * ctrl_err)
+        cand_pois.append(cand_score)
+        ctrl_pois.append(ctrl_score)
     n = len(cand_abs)
 
     def _mean(values: list[float]) -> float | None:
         return float(np.mean(values)) if values else None
 
+    cand_pois_mean = _mean(cand_pois)
+    ctrl_pois_mean = _mean(ctrl_pois)
     return {
         "stat": stat,
         "sample": sample,
@@ -613,6 +730,15 @@ def paired_week_delta(
         "rmse_control": float(np.sqrt(np.mean(ctrl_sq))) if n else None,
         "delta_mse": (float(np.mean(cand_sq)) - float(np.mean(ctrl_sq))) if n else None,
         "ci95_week_mse": _week_interval(mse_sums, counts, draws=draws, seed=seed),
+        "poisson_log_score_candidate": cand_pois_mean,
+        "poisson_log_score_control": ctrl_pois_mean,
+        "poisson_nll_candidate": -cand_pois_mean if cand_pois_mean is not None else None,
+        "poisson_nll_control": -ctrl_pois_mean if ctrl_pois_mean is not None else None,
+        "delta_poisson_log_score": (float(np.mean(cand_pois)) - float(np.mean(ctrl_pois)))
+        if n
+        else None,
+        "ci95_week_poisson_log_score": _week_interval(poisson_sums, counts, draws=draws, seed=seed),
+        "poisson_floor": POISSON_FLOOR,
     }
 
 
@@ -955,7 +1081,17 @@ def score_sets(rows: Sequence[ForecastRow], *, draws: int = BOOTSTRAP_DRAWS) -> 
     results: dict[str, Any] = {}
     for set_name, seasons in SETS:
         subset = _rows_for_seasons(rows, seasons)
-        entry: dict[str, Any] = {"seasons": list(seasons), "forecast_rows": len(subset)}
+        entry: dict[str, Any] = {
+            "seasons": list(seasons),
+            "forecast_rows": len(subset),
+            "neutral_309_clock": {
+                "parent_train_cutoff": NEUTRAL_PARENT_TRAIN_CUTOFF,
+                "diagnostic_only": any(s in NEUTRAL_DIAGNOSTIC_ONLY_SEASONS for s in seasons),
+                "diagnostic_only_seasons": [
+                    s for s in seasons if s in NEUTRAL_DIAGNOSTIC_ONLY_SEASONS
+                ],
+            },
+        }
         for sample in ("historical_proxy_all", "conditional_on_playing"):
             typed_sample: SampleName = sample
             entry[sample] = {
@@ -1010,6 +1146,8 @@ def reproduction_309(rows: Sequence[ForecastRow]) -> dict[str, Any]:
         "season": 2024,
         "sample": "historical_proxy_all",
         "arm": "neutral_309",
+        "neutral_parent_train_cutoff": NEUTRAL_PARENT_TRAIN_CUTOFF,
+        "neutral_diagnostic_only": False,
         "per_stat": per_stat,
         "matches_published_rounding": matches,
         "note": (
@@ -1041,6 +1179,8 @@ def _forecast_csv_rows(rows: Sequence[ForecastRow]) -> list[dict[str, Any]]:
             "recent_minutes_exposure": r.recent_minutes_exposure,
             "recent_possessions_exposure": r.recent_possessions_exposure,
             "fallback_flags": ";".join(r.fallback_flags),
+            "neutral_parent_train_cutoff": NEUTRAL_PARENT_TRAIN_CUTOFF,
+            "neutral_diagnostic_only": int(r.season_start_year in NEUTRAL_DIAGNOSTIC_ONLY_SEASONS),
         }
         for arm in ARMS:
             for j, stat in enumerate(STATS):
@@ -1089,6 +1229,26 @@ def run_evidence(
             "bootstrap_draws": bootstrap_draws,
             "bootstrap_seed": BOOTSTRAP_SEED,
             "paired_interval": "Monday-Sunday Eastern week resampling, seed 535",
+            "count_score": {
+                "score": (
+                    "poisson_log_score = mean log pmf (higher better); "
+                    "poisson_nll = -poisson_log_score (lower better)"
+                ),
+                "floor": POISSON_FLOOR,
+                "assumption": POISSON_ASSUMPTION,
+                "floored_predictions_counted": "n_poisson_floored per arm/statistic",
+            },
+            "per_minute_pace": (
+                "per-minute arms scale by pace48/100 (#309 anchor at 100 "
+                "possessions per 48); not pace-free and not a possession "
+                "conversion - only recent_per_possession converts minutes "
+                "to forecast possessions"
+            ),
+            "neutral_clock": {
+                "parent_train_cutoff": NEUTRAL_PARENT_TRAIN_CUTOFF,
+                "diagnostic_only_seasons": list(NEUTRAL_DIAGNOSTIC_ONLY_SEASONS),
+                "flagged_per_set_and_csv_row": "neutral_diagnostic_only",
+            },
         },
         "input_digests": built.digests,
         "coverage_by_season": built.coverage_by_season,
