@@ -12,6 +12,7 @@ from bil.models.availability_role_minutes import (
     StintRecord,
     StreamRecord,
     build_direct_history,
+    build_prospective_history,
     direct_transitions,
     in_history_window,
     is_regular_game,
@@ -51,12 +52,13 @@ BASE = {
 }
 
 
-def fx_history(rows=None):
+def fx_history(rows=None, extra=()):
     rows = ROWS if rows is None else rows
     transitions = []
     for leaver, receivers in rows.items():
         for receiver, count in receivers.items():
             transitions += [((PID[leaver],), (PID[receiver],))] * count
+    transitions += list(extra)
     return build_direct_history(transitions, {PID[k]: float(v) for k, v in BBAR.items()})
 
 
@@ -224,15 +226,22 @@ def test_fx3b_infeasible_cap_falls_back_and_logs_would_be():
 
 
 def test_fx3c_cold_player_stays_zero_even_with_history():
-    rows = {name: dict(receivers) for name, receivers in ROWS.items()}
     cold = 99
-    rows["X"] = {**rows["X"], "K": 9}  # history into a b=0 player never pays out
+    # FX3c: nine X entries point at the cold player (b=0); never at K (b=10).
+    history = fx_history(extra=[((PID["X"],), (cold,))] * 9)
+    assert history.weights[(PID["X"], cold)] == 9.0
     baseline = fx_baseline({cold: 0.0})
-    result = role_minutes(
-        baseline, {PID["X"]: 0.0}, [*fx_roster(fx_baseline()), cold], fx_history(rows)
-    )
+    result = role_minutes(baseline, {PID["X"]: 0.0}, [*fx_roster(fx_baseline()), cold], history)
+    assert result.label == "role_redistribution"
     assert result.emitted[cold] == 0.0
     assert cold not in result.receivers
+    others = {player: value for player, value in result.emitted.items() if player != cold}
+    assert (
+        others
+        == role_minutes(
+            fx_baseline(), {PID["X"]: 0.0}, fx_roster(fx_baseline()), fx_history()
+        ).emitted
+    )
 
 
 def test_fx3d_no_eligible_receiver():
@@ -426,3 +435,171 @@ def test_direct_transitions_never_invent_subs_across_stint_seq_gaps():
         stint(1, 1, (1, 2, 3, 4, 11), (6, 7, 8, 9, 10)),
     ]
     assert direct_transitions(duplicated) == ()
+
+
+ORIGIN = datetime(2024, 11, 15, 23, 30, tzinfo=timezone.utc)  # 2024-11-15 in New York
+TEAM = "TEAM"
+OPP = "OPP"
+AWAY = (21, 22, 23, 24, 25)
+LINEUP_A = (1, 2, 3, 4, 5)
+LINEUP_B = (6, 2, 3, 4, 5)
+LINEUP_C = (7, 2, 3, 4, 5)
+BBAR_BY_PLAYER = {1: 30.0, 6: 10.0}
+
+
+def _stints(game_id, revision, lineups, home=True):
+    rows = []
+    for index, lineup in enumerate(lineups, start=1):
+        home_players, away_players = (lineup, AWAY) if home else (AWAY, lineup)
+        rows.append(
+            StintRecord(game_id, revision, index, 1, index * 60_000, home_players, away_players)
+        )
+    return rows
+
+
+def _alternating(game_id, revision, pairs, home=True):
+    # 2*pairs transitions alternating direction: `pairs` in each direction.
+    lineups = [LINEUP_A if index % 2 == 0 else LINEUP_B for index in range(2 * pairs + 1)]
+    return _stints(game_id, revision, lineups, home=home)
+
+
+def _game(game_id, day, home=TEAM, away=OPP, season_type="regular", revision=1):
+    return GameRecord(game_id, day, season_type, home, away, revision)
+
+
+def _stream(game_id, revision, available_at, *, official=1, complete=True, quality="accepted"):
+    return StreamRecord(
+        game_id, revision, official, available_at, date(2024, 10, 20), complete, quality
+    )
+
+
+def _clean_prospective_records():
+    games = [_game("0022400100", date(2024, 10, 20))]
+    streams = [_stream("0022400100", 1, ORIGIN - timedelta(days=5))]
+    stints = _alternating("0022400100", 1, 20)
+    return games, streams, stints
+
+
+def test_prospective_builder_future_stints_cannot_change_history_or_forecast():
+    games, streams, stints = _clean_prospective_records()
+    clean = build_prospective_history(
+        games, streams, stints, team_id=TEAM, origin=ORIGIN, historical_bbar=BBAR_BY_PLAYER
+    )
+    assert clean.support == {1: 20.0, 6: 20.0}
+    assert clean.weights[(1, 6)] == 20.0
+    assert clean.historical_tier == {1: "A", 6: "C"}
+
+    # Pollute with evidence that must never reach an origin-time history:
+    # a later revision of the same game, future and same-day games, an
+    # incomplete stream, a bulk-captured (late available_at) game, a game
+    # just outside the 365-day window, and the opponent's home game.
+    def bogus_stints(gid, rev):
+        return _stints(gid, rev, [LINEUP_A, LINEUP_C])
+
+    extra_games = [
+        _game("0022400200", date(2024, 12, 1)),
+        _game("0022400300", date(2024, 11, 15)),
+        _game("0022400400", date(2024, 11, 1)),
+        _game("0022400500", date(2024, 11, 5)),
+        _game("0022400600", date(2023, 11, 15)),
+        _game("0022400700", date(2024, 11, 10), home=OPP, away="OTHER"),
+    ]
+    extra_streams = [
+        _stream("0022400100", 2, ORIGIN + timedelta(days=1)),
+        _stream("0022400200", 1, ORIGIN - timedelta(days=1)),
+        _stream("0022400300", 1, ORIGIN - timedelta(hours=1)),
+        _stream("0022400400", 1, ORIGIN - timedelta(days=2), complete=False),
+        _stream("0022400500", 1, ORIGIN + timedelta(days=30)),
+        _stream("0022400600", 1, ORIGIN - timedelta(days=3)),
+        _stream("0022400700", 1, ORIGIN - timedelta(days=2)),
+    ]
+    extra_stint_rows = (
+        bogus_stints("0022400100", 2)
+        + [
+            row
+            for gid in ("0022400200", "0022400300", "0022400400", "0022400500", "0022400600")
+            for row in bogus_stints(gid, 1)
+        ]
+        + _stints("0022400700", 1, [LINEUP_A, LINEUP_C], home=False)
+    )
+    polluted = build_prospective_history(
+        [*games, *extra_games],
+        [*streams, *extra_streams],
+        [*stints, *extra_stint_rows],
+        team_id=TEAM,
+        origin=ORIGIN,
+        historical_bbar=BBAR_BY_PLAYER,
+    )
+    assert polluted == clean
+
+    # End to end: the frozen forecast at origin is identical either way.
+    baseline = {1: 30.0, 2: 45.0, 3: 45.0, 4: 45.0, 5: 45.0, 6: 10.0, 7: 20.0}
+    roster = sorted(baseline)
+    expected = role_minutes(baseline, {1: 0.0}, roster, clean)
+    actual = role_minutes(baseline, {1: 0.0}, roster, polluted)
+    assert actual.label == expected.label == "role_redistribution"
+    assert actual.emitted == expected.emitted
+    assert actual.emitted[6] == pytest.approx(40.0)
+    assert actual.emitted[1] == 0.0
+
+
+def test_prospective_builder_window_edges_and_no_source():
+    inside = build_prospective_history(
+        [_game("0022400100", date(2023, 11, 16))],
+        [_stream("0022400100", 1, ORIGIN - timedelta(days=5))],
+        _stints("0022400100", 1, [LINEUP_A, LINEUP_B]),
+        team_id=TEAM,
+        origin=ORIGIN,
+        historical_bbar={1: 30.0},
+    )
+    assert inside.has_source and inside.weights == {(1, 6): 1.0}
+    outside = build_prospective_history(
+        [_game("0022400100", date(2023, 11, 15))],
+        [_stream("0022400100", 1, ORIGIN - timedelta(days=5))],
+        _stints("0022400100", 1, [LINEUP_A, LINEUP_B]),
+        team_id=TEAM,
+        origin=ORIGIN,
+        historical_bbar={1: 30.0},
+    )
+    assert not outside.has_source and outside.weights == {}
+    # Bulk-capture clock: available_at after origin joins nothing (thin source).
+    late = build_prospective_history(
+        [_game("0022400100", date(2024, 10, 20))],
+        [_stream("0022400100", 1, ORIGIN + timedelta(days=365))],
+        _stints("0022400100", 1, [LINEUP_A, LINEUP_B]),
+        team_id=TEAM,
+        origin=ORIGIN,
+        historical_bbar={1: 30.0},
+    )
+    assert not late.has_source
+
+
+def test_prospective_builder_rejects_ambiguous_evidence():
+    games, streams, stints = _clean_prospective_records()
+    kwargs = dict(team_id=TEAM, origin=ORIGIN, historical_bbar=BBAR_BY_PLAYER)
+    with pytest.raises(ValueError, match="duplicate game record"):
+        build_prospective_history([games[0], games[0]], streams, stints, **kwargs)
+    tied = [
+        _stream("0022400100", 2, ORIGIN - timedelta(days=1)),
+        StreamRecord(
+            "0022400100", 2, 1, ORIGIN - timedelta(days=1), date(2024, 10, 21), True, "accepted"
+        ),
+    ]
+    with pytest.raises(ValueError, match="ambiguous stream revision tie"):
+        build_prospective_history(games, [*streams, *tied], stints, **kwargs)
+    with pytest.raises(ValueError, match="joins missing game revision"):
+        build_prospective_history(
+            games,
+            [_stream("0022400100", 1, ORIGIN - timedelta(days=5), official=9)],
+            stints,
+            **kwargs,
+        )
+    with pytest.raises(ValueError, match="duplicate stint_seq"):
+        build_prospective_history(games, streams, [*stints, stints[-1]], **kwargs)
+    with pytest.raises(ValueError, match="both sides"):
+        build_prospective_history(
+            [_game("0022400100", date(2024, 10, 20), home=TEAM, away=TEAM)],
+            streams,
+            stints,
+            **kwargs,
+        )
