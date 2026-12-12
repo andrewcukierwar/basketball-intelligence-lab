@@ -48,7 +48,9 @@ the fixture. No attendance, coaches, actual minutes or actual tip enter the fit.
   Missing times give no start term and use noon UTC for offsets. The matched
   diagnostic needs both routes, a venue ID and a same-date valid schedule
   time. Each season has 30 opening team-games without a route and Silver
-  also has 14 team-games without an ESPN time and venue ID.
+  also has 14 team-games without an ESPN time and venue ID. Eight more
+  team-games have an ESPN time on the original date of a rescheduled game.
+  We discard those times and use the makeup date for rest and travel.
 - The [source audit](game-context-ledger.md) supports Denver at 5,280 feet
   and Salt Lake City at 4,327 feet at city level only. Other elevations
   remain unknown. Compare the combined city indicator with an additional
@@ -82,7 +84,10 @@ intervals for log loss and game-resampling sensitivity for both metrics.
 | Race vs adjusted | −.0021 [−.0108,.0063] / −.00014 | −.0069 [−.0161,−.0003] / −.00033 |
 
 The frozen RMSEs were 13.9345 and 14.4140. Basic scored 13.8597 and
-14.3913. City alone vs basic gave −.0034 and −.0026, shrinking toward
+14.3913. The adjusted control did worse in both periods. Use it to check
+sensitivity to venue and team, and keep basic as the simpler benchmark.
+Race vs basic in Silver gave −.0082 [−.0173,−.0011] on margin.
+City alone vs basic gave −.0034 and −.0026, shrinking toward
 zero after adjustment. The small Silver race improvement crosses zero
 under game resampling [−.0168,.0028]. Multiple comparisons and weak
 identification preclude causal claims about altitude, fatigue or motivation.

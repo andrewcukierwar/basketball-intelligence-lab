@@ -52,7 +52,7 @@ def prior(zone):
     )
 
 
-def test_dst_and_relocated_team():
+def test_dst_and_previous_arena_clock():
     # Same club on both dates. The prior arena, not franchise or home status, sets travel.
     assert env.hour(row()["tip"], "America/Denver") == 14
     assert env.side(row(), prior("America/Denver"))["east"] == 0
@@ -63,6 +63,14 @@ def test_dst_and_relocated_team():
     assert env.hour(datetime(2022, 11, 6, 20, tzinfo=UTC), "America/Denver") == 13
     with pytest.raises(ValueError):
         env.side(row(tip=datetime(2022, 3, 13)), None)
+
+
+def test_rescheduled_game_ignores_stale_time():
+    stale = row(tip=datetime(2022, 3, 10, 20, tzinfo=UTC))
+    fields = env.side(stale, prior("America/Phoenix"))
+    assert fields["missing_tip"] == 1
+    assert fields["early"] == fields["early_shift"] == 0
+    assert fields["east"] == 1 and fields["b2b"] == 1
 
 
 def test_opening_missing_and_neutral():
