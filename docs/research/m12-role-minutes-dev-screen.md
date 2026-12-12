@@ -24,6 +24,24 @@ Protocol §4 fixtures reproduce exactly (2 dp): FX1 finals
 A41.19 … K10.00 with shares A.2703…K0; FX2 finals A45.06 … D11.00 (D keeps
 `a_D`, vs `P_D` 13.54); FX3 thin/infeasible/cold/no-receiver fallbacks emit
 `P` exactly. Proportional parity with frozen #170 `_adjust` is unit-tested.
+FX3c connects its nine entries to the cold player (id 99, `b=0`), never to
+K (`b=10`).
+
+`build_prospective_history` is the minimal pure builder joining supplied
+#484 game/stream/stint records at an origin (strict regular/team/Eastern
+365-day window, latest complete/accepted revision with
+`available_at ≤ origin`, official-revision join, supplied historical
+`b_bar`); ambiguous evidence (duplicate games, tied revisions, missing
+official game revision, duplicate `stint_seq`, team on both sides) is
+rejected. End-to-end fixture tests prove later revisions, future/same-day
+games and late captures cannot change the history or the forecast at origin.
+
+**Absent live rolling ledger:** there is currently no live rolling #484
+ledger for a prospective season, and the historical bulk captures carry
+`available_at` after historical origins — so the prospective builder joins
+no games on those captures (correctly `has_source=False` → thin fallback).
+Nothing was collected or installed for this; prospective use awaits
+independently ready rolling ledgers gated in #544 (§7).
 
 ## §5 dev screen (`src/bil/models/availability_role_dev_screen.py`)
 

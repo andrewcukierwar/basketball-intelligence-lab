@@ -37,6 +37,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 KAPPA = 10.0
 N_MIN = 20.0
@@ -559,3 +560,104 @@ def proxy_stream(streams: Iterable[StreamRecord], dev_date: date) -> StreamRecor
 def in_history_window(game_date: date, origin_date: date) -> bool:
     """365-day retrospective window ``[origin_date - 365d, origin_date)``."""
     return origin_date.toordinal() - HISTORY_DAYS <= game_date.toordinal() < origin_date.toordinal()
+
+
+EASTERN = ZoneInfo("America/New_York")
+
+
+def build_prospective_history(
+    games: Sequence[GameRecord],
+    streams: Sequence[StreamRecord],
+    stints: Sequence[StintRecord],
+    *,
+    team_id: str,
+    origin: datetime,
+    historical_bbar: Mapping[int, float],
+) -> DirectHistory:
+    """Join supplied #484 game/stream/stint records into §3 history at ``origin``.
+
+    Minimal pure builder (no I/O, no collection): per game it selects, via
+    ``prospective_stream``, the latest complete/accepted revision with
+    ``available_at <= origin``, joins it to the game row at its official
+    revision, keeps regular-season (``002``) games for ``team_id`` with
+    Eastern ``game_date`` in ``[origin_date - 365d, origin_date)``, extracts
+    that team's direct transitions from the selected revision's stints, and
+    accumulates them with ``build_direct_history`` against the supplied
+    historical ``b_bar``.  Later revisions, future/same-day games, incomplete
+    or non-accepted streams, and other teams' games cannot contribute.
+
+    Ambiguous evidence is rejected rather than resolved: duplicate game
+    records, a tied latest stream revision, a selected stream whose official
+    game revision was not supplied, duplicate ``stint_seq`` within the
+    selected revision, or a game listing ``team_id`` as both sides.
+
+    There is currently **no live rolling #484 ledger** for a prospective
+    season (protocol §7): the historical bulk captures carry
+    ``available_at`` after their historical origins, so at a historical
+    origin this builder correctly joins no games (``has_source=False``) and
+    the candidate falls back thin.  Prospective use awaits independently
+    ready rolling ledgers (#544); nothing here collects or installs data.
+    """
+    origin = _clocked(origin)
+    if not team_id:
+        raise ValueError("prospective history requires a team")
+    for value in historical_bbar.values():
+        if not math.isfinite(value) or value < 0:
+            raise ValueError("historical b_bar minutes must be finite and non-negative")
+    origin_date = origin.astimezone(EASTERN).date()
+
+    game_by_key: dict[tuple[str, int], GameRecord] = {}
+    for game in games:
+        key = (game.game_id, game.revision)
+        if key in game_by_key:
+            raise ValueError(f"duplicate game record for {key}")
+        game_by_key[key] = game
+    streams_by_game: dict[str, list[StreamRecord]] = defaultdict(list)
+    for stream in streams:
+        streams_by_game[stream.game_id].append(stream)
+    stints_by_key: dict[tuple[str, int], list[StintRecord]] = defaultdict(list)
+    for stint in stints:
+        stints_by_key[stint.game_id, stint.stream_revision].append(stint)
+
+    transitions: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
+    joined_games = 0
+    for game_id in sorted(streams_by_game):
+        rows = streams_by_game[game_id]
+        selected = prospective_stream(rows, origin)
+        if selected is None:
+            continue
+        seen_at = _clocked(selected.available_at) if selected.available_at is not None else None
+        winners = {
+            row
+            for row in rows
+            if row.complete
+            and row.quality == "accepted"
+            and row.available_at is not None
+            and _clocked(row.available_at) == seen_at
+            and row.revision == selected.revision
+        }
+        if len(winners) > 1:
+            raise ValueError(f"ambiguous stream revision tie for {game_id} at origin")
+        joined_game = game_by_key.get((game_id, selected.official_game_revision))
+        if joined_game is None:
+            raise ValueError(
+                f"stream {game_id} revision {selected.revision} joins missing game "
+                f"revision {selected.official_game_revision}"
+            )
+        if not is_regular_game(joined_game):
+            continue
+        if not in_history_window(joined_game.game_date, origin_date):
+            continue
+        if joined_game.home_team_id == team_id and joined_game.away_team_id == team_id:
+            raise ValueError(f"game {game_id} lists team {team_id} as both sides")
+        if team_id not in (joined_game.home_team_id, joined_game.away_team_id):
+            continue
+        side = "home" if joined_game.home_team_id == team_id else "away"
+        joined_games += 1
+        game_stints = tuple(stints_by_key.get((game_id, selected.revision), ()))
+        if len({row.stint_seq for row in game_stints}) != len(game_stints):
+            raise ValueError(f"duplicate stint_seq in selected revision of {game_id}")
+        for transition in direct_transitions(game_stints):
+            if transition.side == side:
+                transitions.append((transition.out_players, transition.in_players))
+    return build_direct_history(transitions, historical_bbar, has_source=joined_games > 0)
