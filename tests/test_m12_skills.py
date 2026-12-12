@@ -499,9 +499,10 @@ def _fab_target(
     fg3m: int,
     cand: float | None,
     ctrl: float,
+    season: int = 2021,
 ) -> ScoredTarget:
     appearance = app(
-        gid(2021, seq),
+        gid(season, seq),
         "P1",
         "A",
         "B",
@@ -533,7 +534,7 @@ def _fab_target(
         player_id="P1",
         origin_date=day,
         cutoff_utc=eastern_origin(day),
-        season_start_year=2021,
+        season_start_year=season,
         evidence_label="retrospective_proxy_development",
         time_basis="retrospective_date_proxy",
         in_prior_evidence_universe=True,
@@ -598,7 +599,12 @@ def test_paired_nll_is_exposure_weighted_and_equals_arm_diff() -> None:
     )
     table = selection_table(scored, fit)
     assert table["fg3_pct"]["uncertainty_holdback"] is True
-    assert table["fg3_pct"]["uncertainty_selection"] == "hold_back_from_downstream_uncertainty"
+    assert table["fg3_pct"]["uncertainty_evidence_basis"] == "dev_pooled_2021_22_and_2022_23_only"
+    assert table["fg3_pct"]["cold_dev_coverage_denominator_rows"] == 2
+    assert (
+        table["fg3_pct"]["uncertainty_selection"]
+        == "hold_back_uncertified_from_downstream_uncertainty"
+    )
     assert "selection_recommendation" in table["fg3_pct"]
 
 
@@ -722,26 +728,39 @@ def test_pregame_export_universe_cutoff_and_selection() -> None:
         )
     params = forced_params()
     # Pre-cutoff: no selection admissible; provisional candidate, universe only.
-    states, selected, label = build_pregame_daily_export(rows, date(2020, 12, 1), params=params)
+    states, selected, uncertainty, label = build_pregame_daily_export(
+        rows, date(2020, 12, 1), params=params
+    )
     assert {s.player_id for s in states} == {"P1", "P2"}
     assert all(s.team_id_query is None and s.team_change_since_last_prior is None for s in states)
     assert label == SELECTION_LABEL_PROVISIONAL
     assert set(selected.values()) == {"candidate_decay_shrunk"}
+    assert set(uncertainty.values()) == {"no_certification_pre_cutoff"}
     with pytest.raises(ValueError, match="cutoff"):
         build_pregame_daily_export(
             rows, date(2020, 12, 1), params=params, selection={"rim_pct": "prior_season"}
         )
+    with pytest.raises(ValueError, match="cutoff"):
+        build_pregame_daily_export(
+            rows,
+            date(2020, 12, 1),
+            params=params,
+            uncertainty_status={"rim_pct": "dev_supported_no_holdback"},
+        )
     # Post-cutoff with selection: selected arm follows the map; CSV is wide.
-    states2, selected2, label2 = build_pregame_daily_export(
+    states2, selected2, uncertainty2, label2 = build_pregame_daily_export(
         rows,
         date(2023, 10, 1),
         params=params,
         selection={"rim_pct": "prior_season"},
+        uncertainty_status={"rim_pct": "dev_supported_no_holdback"},
     )
     assert label2 == SELECTION_LABEL_SELECTED
     assert {s.player_id for s in states2} == {"P1", "P2"}
     assert selected2["rim_pct"] == "prior_season"
     assert selected2["fg3_pct"] == "candidate_decay_shrunk"
+    assert uncertainty2["rim_pct"] == "dev_supported_no_holdback"
+    assert uncertainty2["fg3_pct"] == "withheld_no_dev_uncertainty_status_supplied"
     assert all(len(s.channels) == 17 for s in states2)
     assert all(len(s.channels[0].arms) == len(ARM_ORDER) for s in states2)
     import tempfile
@@ -749,12 +768,60 @@ def test_pregame_export_universe_cutoff_and_selection() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         out = _Path(tmp) / "pregame.csv"
-        assert _write_pregame_csv(out, states2, selected2, label2) == 2
+        assert _write_pregame_csv(out, states2, selected2, uncertainty2, label2) == 2
         with out.open(newline="") as handle:
-            read_rows = list(_csv.DictReader(handle))
+            reader = _csv.DictReader(handle)
+            assert "age_years_proxy" not in (reader.fieldnames or [])
+            assert "age_band_proxy" not in (reader.fieldnames or [])
+            read_rows = list(reader)
         assert read_rows[0]["row_kind"] == "pregame_daily_prior_evidence_universe"
         assert read_rows[0]["team_id"] == ""
         assert read_rows[0]["selected_rim_pct_arm"] == "prior_season"
+        assert read_rows[0]["selected_rim_pct_uncertainty_status"] == "dev_supported_no_holdback"
         assert read_rows[0]["candidate_decay_shrunk_rim_pct_rate"] != ""
         assert read_rows[0]["career_shrunk_rim_pct_rate"] != ""
         assert read_rows[0]["selected_rim_pct_rate"] != ""
+
+
+def test_gold_silver_mutation_cannot_change_dev_uncertainty_decision() -> None:
+    # Regression (lead follow-up): downstream uncertainty status rests on
+    # dev (2021-22, 2022-23) evidence only. Mutating Gold outcomes must
+    # leave dev evidence and the uncertainty selection byte-identical,
+    # while pooled descriptive breakdowns do move.
+    dev1 = _fab_target(date(2021, 10, 19), 1, fg3a=100, fg3m=90, cand=0.9, ctrl=0.1)
+    dev2 = _fab_target(date(2021, 10, 26), 2, fg3a=1, fg3m=0, cand=0.9, ctrl=0.1)
+    gold_a = _fab_target(date(2024, 10, 22), 7, fg3a=10, fg3m=9, cand=0.9, ctrl=0.1, season=2024)
+    gold_b = _fab_target(date(2024, 10, 22), 7, fg3a=10, fg3m=10, cand=0.1, ctrl=0.9, season=2024)
+    silver = _fab_target(date(2025, 10, 21), 8, fg3a=10, fg3m=5, cand=0.5, ctrl=0.5, season=2025)
+    fit = FitOutcome(
+        params=default_params(),
+        age_factors={},
+        age_factor_evidence={},
+        fit_targets={},
+        fit_cold_rows={},
+    )
+    scored_a = score_targets([dev1, dev2, gold_a, silver], draws=20, seed=535)
+    scored_b = score_targets([dev1, dev2, gold_b, silver], draws=20, seed=535)
+    assert scored_a["uncertainty_evidence_dev"] == scored_b["uncertainty_evidence_dev"]
+    table_a = selection_table(scored_a, fit)["fg3_pct"]
+    table_b = selection_table(scored_b, fit)["fg3_pct"]
+    for field in (
+        "cold_dev_predictive_interval90_coverage",
+        "cold_dev_coverage_denominator_rows",
+        "low_history_1_4_dev_predictive_interval90_coverage",
+        "low_history_1_4_dev_denominator_rows",
+        "uncertainty_holdback",
+        "uncertainty_holdback_reason",
+        "uncertainty_selection",
+        "uncertainty_evidence_basis",
+        "selection_recommendation",
+    ):
+        assert table_a[field] == table_b[field], field
+    # The mutation is real: pooled descriptive coverage does move.
+    pooled_a = scored_a["slice_breakdowns_pooled"]["history_covered_games"]["cold_0"]["channels"][
+        "fg3_pct"
+    ]["candidate_predictive_interval90_coverage"]
+    pooled_b = scored_b["slice_breakdowns_pooled"]["history_covered_games"]["cold_0"]["channels"][
+        "fg3_pct"
+    ]["candidate_predictive_interval90_coverage"]
+    assert pooled_a != pooled_b

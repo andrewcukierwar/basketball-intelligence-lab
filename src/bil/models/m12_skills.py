@@ -122,8 +122,14 @@ EVIDENCE_LABEL = "retrospective_proxy_development"
 TIME_BASIS = "retrospective_date_proxy"
 BOOTSTRAP_DRAWS = 10_000
 BOOTSTRAP_SEED = 535
-COLD_COVERAGE_FLOOR = 0.80  # 90% predictive intervals below this are overconfident
-COLD_MIN_ROWS = 30
+NOMINAL_INTERVAL_COVERAGE = 0.90  # nominal level of the published 90% intervals
+COLD_MIN_ROWS = 30  # minimum dev denominator rows required in EACH cold bucket
+DEV_UNCERTAINTY_SEASONS = (2021, 2022)  # 2021-22 and 2022-23 only
+UNCERTAINTY_BASIS = "dev_pooled_2021_22_and_2022_23_only"
+UNCERTAINTY_NO_CERTIFICATION_PRE_CUTOFF = "no_certification_pre_cutoff"
+UNCERTAINTY_WITHHELD = "withheld_no_dev_uncertainty_status_supplied"
+UNCERTAINTY_HOLDBACK = "hold_back_uncertified_from_downstream_uncertainty"
+UNCERTAINTY_DEV_SUPPORTED = "dev_supported_no_holdback"
 Z90 = 1.6448536269514722
 AGE_DIRNAME = "player-age-v2-2026-11-29"
 FEATURES_DIRNAME = "features-v2-1-audited"
@@ -984,9 +990,10 @@ def build_pregame_daily_export(
     ages: Mapping[int, AgeRecord] | None = None,
     age_factors: Mapping[tuple[str, str], float] | None = None,
     selection: Mapping[str, str] | None = None,
+    uncertainty_status: Mapping[str, str] | None = None,
     selection_cutoff: date = SELECTION_CUTOFF,
     config: SkillsConfig | None = None,
-) -> tuple[list[PlayerDailyState], dict[str, str], str]:
+) -> tuple[list[PlayerDailyState], dict[str, str], dict[str, str], str]:
     """True pregame daily states for ALL prior-evidence players at ``origin``.
 
     The roster is ``WalkEngine.universe`` at the origin -- prior evidence
@@ -997,8 +1004,15 @@ def build_pregame_daily_export(
     ``selection_cutoff``) and is refused at earlier origins, where the
     candidate is published provisionally and labelled as unselected.
     Callers must pass ``params`` fitted strictly before ``origin``.
+
+    ``uncertainty_status`` maps each channel to its downstream uncertainty
+    status (from the dev-only selection table). It is likewise refused
+    before ``selection_cutoff``: at earlier origins every channel is
+    published with ``no_certification_pre_cutoff`` so downstream consumers
+    can withhold the intervals by status alone. A supplied map with
+    missing channels fills those with an explicit withheld status.
     """
-    if selection is not None and origin < selection_cutoff:
+    if (selection is not None or uncertainty_status is not None) and origin < selection_cutoff:
         raise ValueError(
             f"dev selection is inadmissible at origin {origin} before cutoff "
             f"{selection_cutoff}; pass selection=None for the provisional candidate"
@@ -1028,9 +1042,17 @@ def build_pregame_daily_export(
             if arm not in ARM_ORDER:
                 raise ValueError(f"unknown selected arm {arm!r} for channel {spec.name}")
             selected[spec.name] = arm
-        return states, selected, SELECTION_LABEL_SELECTED
+        if uncertainty_status is not None:
+            uncertainty = {
+                spec.name: uncertainty_status.get(spec.name, UNCERTAINTY_WITHHELD)
+                for spec in CHANNELS
+            }
+        else:
+            uncertainty = {spec.name: UNCERTAINTY_WITHHELD for spec in CHANNELS}
+        return states, selected, uncertainty, SELECTION_LABEL_SELECTED
     provisional = {spec.name: "candidate_decay_shrunk" for spec in CHANNELS}
-    return states, provisional, SELECTION_LABEL_PROVISIONAL
+    uncertainty_pre = {spec.name: UNCERTAINTY_NO_CERTIFICATION_PRE_CUTOFF for spec in CHANNELS}
+    return states, provisional, uncertainty_pre, SELECTION_LABEL_PROVISIONAL
 
 
 def iter_walk_evaluations(
@@ -1365,6 +1387,11 @@ def score_targets(
     breakdown_acc: dict[tuple[str, str, str], list[float]] = defaultdict(
         lambda: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     )
+    # Dev-only (2021-22, 2022-23) supported-history coverage for the
+    # downstream uncertainty decision. Gold/Silver rows never enter this
+    # accumulator; pooled breakdowns above remain descriptive only.
+    # (band, channel) -> [predictive_covered, coverage_denominator_rows]
+    dev_history_acc: dict[tuple[str, str], list[float]] = defaultdict(lambda: [0.0, 0.0])
     for target in targets:
         if on_target is not None:
             on_target(target)
@@ -1472,6 +1499,12 @@ def score_targets(
                     acc[4] += pred_flag
                     acc[5] += talent_flag
                     acc[6] += coverage_n
+                if game.season_start_year in DEV_UNCERTAINTY_SEASONS:
+                    dev_cell = dev_history_acc[
+                        (_history_bucket(channel_state.covered_games), spec.name)
+                    ]
+                    dev_cell[0] += pred_flag
+                    dev_cell[1] += coverage_n
     slices_out: dict[str, Any] = {}
     for (slice_name, channel), arm_totals in sorted(totals_map.items()):
         spec = CHANNEL_BY_NAME[channel]
@@ -1588,7 +1621,23 @@ def score_targets(
                 "channels": per_channel,
             }
         breakdowns[dim] = dim_out
+    dev_history: dict[str, Any] = {}
+    for band in ("cold_0", "1_4", "5_19", "20_plus"):
+        per_channel_dev: dict[str, Any] = {}
+        for spec in CHANNELS:
+            covered_n, denom_n = dev_history_acc.get((band, spec.name), [0.0, 0.0])
+            per_channel_dev[spec.name] = {
+                "candidate_predictive_interval90_coverage": (
+                    covered_n / denom_n if denom_n > 0 else None
+                ),
+                "coverage_denominator_rows": int(denom_n),
+            }
+        dev_history[band] = {"channels": per_channel_dev}
     breakdowns["_notes"] = {
+        "use": (
+            "descriptive only; downstream uncertainty decisions use "
+            "uncertainty_evidence_dev (2021-22 and 2022-23 only)"
+        ),
         "injury_return_status": INJURY_UNAVAILABLE,
         "absence_proxy": "days_since_last_prior_appearance; not an injury label",
         "age": "retrospective_capture_bound proxy; strict age unavailable at historical origins",
@@ -1606,6 +1655,13 @@ def score_targets(
         "bootstrap": {"draws": draws, "seed": seed, "cluster": "monday_sunday_eastern_week"},
         "slices": slices_out,
         "slice_breakdowns_pooled": breakdowns,
+        "uncertainty_evidence_dev": {
+            "basis": UNCERTAINTY_BASIS,
+            "seasons": list(DEV_UNCERTAINTY_SEASONS),
+            "nominal_interval_coverage": NOMINAL_INTERVAL_COVERAGE,
+            "min_rows_per_bucket": COLD_MIN_ROWS,
+            "history_covered_games": dev_history,
+        },
         "primary": {
             f"{slice_name}:{channel}": entry
             for slice_name, channels in sorted(slices_out.items())
@@ -1624,16 +1680,20 @@ def selection_table(
     and never feed the selection, so the table cannot be accused of tuning
     on the folds it is then quoted on.
 
-    Mean selection and uncertainty certification are separate decisions:
+    Mean selection and the downstream uncertainty decision are separate:
     ``selection_recommendation`` governs the published mean rate, while
     ``uncertainty_selection``/``uncertainty_holdback`` govern whether a
-    channel's SD/intervals may be consumed downstream at cold start.
-    Cold/low-history predictive coverage below ``COLD_COVERAGE_FLOOR``
-    (overconfident intervals), or too few cold rows to certify, holds the
-    channel back from downstream uncertainty without changing its mean.
+    channel's SD/intervals may be consumed downstream at cold start. The
+    uncertainty decision rests *exclusively* on dev evidence (2021--22 and
+    2022--23, ``uncertainty_evidence_dev``): a channel is held back
+    (uncertified) if either the cold_0 or the 1_4 bucket has fewer than
+    ``COLD_MIN_ROWS`` dev denominator rows, or its observed dev predictive
+    coverage falls below the nominal 0.90 level of the intervals. Passing
+    is reported as dev-supported, never as certification of future
+    coverage; pooled Gold/Silver breakdowns stay descriptive.
     """
     primary: dict[str, Any] = scored.get("primary", {})
-    history_bd: dict[str, Any] = scored.get("slice_breakdowns_pooled", {}).get(
+    history_bd: dict[str, Any] = scored.get("uncertainty_evidence_dev", {}).get(
         "history_covered_games", {}
     )
     table: dict[str, Any] = {}
@@ -1675,19 +1735,23 @@ def selection_table(
         cold_cov, cold_rows = _bd_cell("cold_0")
         low_cov, low_rows = _bd_cell("1_4")
         holdback_reasons: list[str] = []
-        if cold_rows >= COLD_MIN_ROWS and cold_cov is not None and cold_cov < COLD_COVERAGE_FLOOR:
+        if cold_rows < COLD_MIN_ROWS:
             holdback_reasons.append(
-                f"cold_0 predictive coverage {cold_cov:.3f} < {COLD_COVERAGE_FLOOR} "
-                "(overconfident cold intervals)"
+                f"cold_0 dev denominator rows {cold_rows} < {COLD_MIN_ROWS} (per-bucket minimum)"
             )
-        if low_rows >= COLD_MIN_ROWS and low_cov is not None and low_cov < COLD_COVERAGE_FLOOR:
+        elif cold_cov is None or cold_cov < NOMINAL_INTERVAL_COVERAGE:
             holdback_reasons.append(
-                f"1_4-game predictive coverage {low_cov:.3f} < {COLD_COVERAGE_FLOOR} "
-                "(overconfident low-history intervals)"
+                f"cold_0 dev predictive coverage {cold_cov} < nominal "
+                f"{NOMINAL_INTERVAL_COVERAGE} (uncertified)"
             )
-        if cold_rows + low_rows < COLD_MIN_ROWS:
+        if low_rows < COLD_MIN_ROWS:
             holdback_reasons.append(
-                "fewer than 30 cold/low-history rows: intervals uncertified at cold start"
+                f"1_4 dev denominator rows {low_rows} < {COLD_MIN_ROWS} (per-bucket minimum)"
+            )
+        elif low_cov is None or low_cov < NOMINAL_INTERVAL_COVERAGE:
+            holdback_reasons.append(
+                f"1_4 dev predictive coverage {low_cov} < nominal "
+                f"{NOMINAL_INTERVAL_COVERAGE} (uncertified)"
             )
         table[spec.name] = {
             "kind": spec.kind,
@@ -1700,18 +1764,17 @@ def selection_table(
             "silver_2025_26_descriptive": _contrast_summary(silver),
             "selection_recommendation": recommendation,
             "selection_reason": reason,
-            "cold_predictive_interval90_coverage": cold_cov,
-            "cold_coverage_denominator_rows": cold_rows,
-            "low_history_1_4_predictive_interval90_coverage": low_cov,
-            "low_history_1_4_denominator_rows": low_rows,
+            "uncertainty_evidence_basis": UNCERTAINTY_BASIS,
+            "cold_dev_predictive_interval90_coverage": cold_cov,
+            "cold_dev_coverage_denominator_rows": cold_rows,
+            "low_history_1_4_dev_predictive_interval90_coverage": low_cov,
+            "low_history_1_4_dev_denominator_rows": low_rows,
             "uncertainty_holdback": bool(holdback_reasons),
             "uncertainty_holdback_reason": "; ".join(holdback_reasons)
             if holdback_reasons
             else None,
             "uncertainty_selection": (
-                "hold_back_from_downstream_uncertainty"
-                if holdback_reasons
-                else "certified_for_downstream_uncertainty"
+                UNCERTAINTY_HOLDBACK if holdback_reasons else UNCERTAINTY_DEV_SUPPORTED
             ),
         }
     return table
@@ -2042,10 +2105,8 @@ def _pregame_fieldnames() -> list[str]:
         "days_since_last_appearance",
         "absence_proxy",
         "injury_return_status",
-        "age_years_proxy",
         "age_years_strict",
         "age_status",
-        "age_band_proxy",
         "role_change",
         "team_id",
         "team_source",
@@ -2058,6 +2119,7 @@ def _pregame_fieldnames() -> list[str]:
             f"selected_{spec.name}_sd",
             f"selected_{spec.name}_lo90",
             f"selected_{spec.name}_hi90",
+            f"selected_{spec.name}_uncertainty_status",
         ]
         for arm in ARM_ORDER:
             fieldnames += [f"{arm}_{spec.name}_rate", f"{arm}_{spec.name}_sd"]
@@ -2080,6 +2142,7 @@ class _PregameCsvWriter:
         self,
         state: PlayerDailyState,
         selected: Mapping[str, str],
+        uncertainty_status: Mapping[str, str],
         selection_label: str,
     ) -> None:
         row: dict[str, Any] = {
@@ -2097,10 +2160,8 @@ class _PregameCsvWriter:
             ),
             "absence_proxy": state.absence_proxy,
             "injury_return_status": state.injury_return_status,
-            "age_years_proxy": _fmt(state.age_years_proxy),
             "age_years_strict": _fmt(state.age_years_strict),
             "age_status": state.age_status,
-            "age_band_proxy": state.age_band_proxy,
             "role_change": state.role_change or "",
             "team_id": "",
             "team_source": "none_no_realized_team_or_game",
@@ -2114,6 +2175,9 @@ class _PregameCsvWriter:
             row[f"selected_{spec.name}_sd"] = _fmt(selected_arm.sd)
             row[f"selected_{spec.name}_lo90"] = _fmt(selected_arm.lo90)
             row[f"selected_{spec.name}_hi90"] = _fmt(selected_arm.hi90)
+            row[f"selected_{spec.name}_uncertainty_status"] = uncertainty_status.get(
+                spec.name, UNCERTAINTY_WITHHELD
+            )
             for arm in channel_state.arms:
                 row[f"{arm.name}_{spec.name}_rate"] = _fmt(arm.rate)
                 row[f"{arm.name}_{spec.name}_sd"] = _fmt(arm.sd)
@@ -2129,12 +2193,13 @@ def _write_pregame_csv(
     path: Path,
     states: Sequence[PlayerDailyState],
     selected: Mapping[str, str],
+    uncertainty_status: Mapping[str, str],
     selection_label: str,
 ) -> int:
     writer = _PregameCsvWriter(path)
     try:
         for state in states:
-            writer.write(state, selected, selection_label)
+            writer.write(state, selected, uncertainty_status, selection_label)
     finally:
         rows = writer.close()
     return rows
@@ -2302,17 +2367,21 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
                 name: arm_from_recommendation(str(entry["selection_recommendation"]))
                 for name, entry in selection_tbl.items()
             }
-            pg_states, pg_selected, pg_label = build_pregame_daily_export(
+            uncertainty_map = {
+                name: str(entry["uncertainty_selection"]) for name, entry in selection_tbl.items()
+            }
+            pg_states, pg_selected, pg_uncertainty, pg_label = build_pregame_daily_export(
                 rows,
                 pregame_origin,
                 params=fit.params,
                 ages=ages,
                 age_factors=fit.age_factors,
                 selection=selection_map,
+                uncertainty_status=uncertainty_map,
                 config=config,
             )
         else:
-            pg_states, pg_selected, pg_label = build_pregame_daily_export(
+            pg_states, pg_selected, pg_uncertainty, pg_label = build_pregame_daily_export(
                 rows,
                 pregame_origin,
                 params=fit.params,
@@ -2321,7 +2390,9 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
                 selection=None,
                 config=config,
             )
-        pg_rows = _write_pregame_csv(pregame_output, pg_states, pg_selected, pg_label)
+        pg_rows = _write_pregame_csv(
+            pregame_output, pg_states, pg_selected, pg_uncertainty, pg_label
+        )
         pregame_info = {
             "origin_date": pregame_origin.isoformat(),
             "season_start_year": season_of_date(pregame_origin),
@@ -2329,6 +2400,7 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
             "selection_label": pg_label,
             "selection_cutoff": SELECTION_CUTOFF.isoformat(),
             "selected_arms": pg_selected,
+            "uncertainty_status": pg_uncertainty,
         }
     summary["pregame_export"] = pregame_info
     try:

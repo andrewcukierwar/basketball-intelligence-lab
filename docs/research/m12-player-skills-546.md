@@ -124,28 +124,29 @@ evidence, previously inspected, labelled as such.
 
 Candidate minus prior-season NLL per exposure unit (negative = candidate
 better); mean selection uses the dev pooled folds (2021–22 and 2022–23)
-only, Gold and Silver descriptive. Cold predictive coverage is the
-candidate's next-game 90% predictive coverage on cold_0 rows (pooled).
+only, Gold and Silver descriptive. Cold coverage is the candidate's next-game 90% predictive
+coverage on cold_0 rows in the dev folds only (2021–22 and 2022–23),
+with the downstream holdback decision described below.
 
-| Channel | Dev 2021–23 | Gold 2023–25 | Silver 2025–26 | Mean selection | Cold cov (n) |
+| Channel | Dev 2021–23 | Gold 2023–25 | Silver 2025–26 | Mean selection | Cold dev cov (n) |
 | --- | --- | --- | --- | --- | --- |
-| ast_per_36 | -0.1541 | -0.1223 | -0.1315 | candidate_decay_shrunk | 0.943 (522) |
-| blk_per_36 | -0.0607 | -0.0736 | -0.0597 | candidate_decay_shrunk | 0.920 (522) |
-| dreb_per_36 | -0.0664 | -0.1070 | -0.0623 | candidate_decay_shrunk | 0.937 (522) |
-| fg2_pct | -0.0071 | -0.0072 | -0.0074 | candidate_decay_shrunk | 0.941 (321) |
-| fg3_pct | -0.0112 | -0.0103 | -0.0122 | **simpler_career_shrunk (tie)** | 0.970 (269) |
-| fg3_share | -0.0175 | -0.0161 | -0.0169 | candidate_decay_shrunk | 0.923 (403) |
-| fga_per_36 | -0.1238 | -0.1394 | -0.1526 | candidate_decay_shrunk | 0.944 (522) |
-| ft_pct | -0.0108 | -0.0128 | -0.0268 | candidate_decay_shrunk | 0.836 (128) |
-| fta_per_36 | -0.1649 | -0.1866 | -0.1646 | candidate_decay_shrunk | 0.916 (522) |
-| midrange_pct | -0.0178 | -0.0145 | -0.0150 | candidate_decay_shrunk | 0.982 (275) |
-| midrange_share | -0.0115 | -0.0104 | -0.0174 | candidate_decay_shrunk | 0.961 (517) |
-| oreb_per_36 | -0.0950 | -0.0953 | -0.0834 | candidate_decay_shrunk | 0.891 (522) |
-| pf_per_36 | -0.0693 | -0.0652 | -0.0529 | candidate_decay_shrunk | 0.898 (522) |
-| rim_pct | -0.0097 | -0.0113 | -0.0112 | candidate_decay_shrunk | 0.934 (274) |
-| rim_share | -0.0126 | -0.0130 | -0.0136 | candidate_decay_shrunk | 0.915 (517) |
-| stl_per_36 | -0.0527 | -0.0623 | -0.0863 | candidate_decay_shrunk | 0.910 (522) |
-| tov_per_36 | -0.0749 | -0.0543 | -0.0624 | candidate_decay_shrunk | 0.935 (522) |
+| ast_per_36 | -0.1541 | -0.1223 | -0.1315 | candidate_decay_shrunk | 0.930 dev (n=213) |
+| blk_per_36 | -0.0607 | -0.0736 | -0.0597 | candidate_decay_shrunk | 0.934 dev (n=213) |
+| dreb_per_36 | -0.0664 | -0.1070 | -0.0623 | candidate_decay_shrunk | 0.953 dev (n=213) |
+| fg2_pct | -0.0071 | -0.0072 | -0.0074 | candidate_decay_shrunk | 0.929 dev (n=127) |
+| fg3_pct | -0.0112 | -0.0103 | -0.0122 | **simpler_career_shrunk (tie)** | 0.991 dev (n=111) |
+| fg3_share | -0.0175 | -0.0161 | -0.0169 | candidate_decay_shrunk | 0.938 dev (n=160) |
+| fga_per_36 | -0.1238 | -0.1394 | -0.1526 | candidate_decay_shrunk | 0.958 dev (n=213) |
+| ft_pct | -0.0108 | -0.0128 | -0.0268 | candidate_decay_shrunk | 0.750 dev (n=52) **HELD BACK** |
+| fta_per_36 | -0.1649 | -0.1866 | -0.1646 | candidate_decay_shrunk | 0.906 dev (n=213) |
+| midrange_pct | -0.0178 | -0.0145 | -0.0150 | candidate_decay_shrunk | 0.973 dev (n=113) |
+| midrange_share | -0.0115 | -0.0104 | -0.0174 | candidate_decay_shrunk | 0.966 dev (n=207) |
+| oreb_per_36 | -0.0950 | -0.0953 | -0.0834 | candidate_decay_shrunk | 0.915 dev (n=213) |
+| pf_per_36 | -0.0693 | -0.0652 | -0.0529 | candidate_decay_shrunk | 0.915 dev (n=213) |
+| rim_pct | -0.0097 | -0.0113 | -0.0112 | candidate_decay_shrunk | 0.922 dev (n=116) |
+| rim_share | -0.0126 | -0.0130 | -0.0136 | candidate_decay_shrunk | 0.918 dev (n=207) |
+| stl_per_36 | -0.0527 | -0.0623 | -0.0863 | candidate_decay_shrunk | 0.897 dev (n=213) **HELD BACK** |
+| tov_per_36 | -0.0749 | -0.0543 | -0.0624 | candidate_decay_shrunk | 0.930 dev (n=213) |
 
 Selection includes `last_10` and `league_lagged` paired intervals and the
 `career_shrunk` control for every channel (evidence JSON
@@ -178,20 +179,27 @@ null by construction — no witnessed injury data exists in the pins to
 condition on). Highlights: predictive coverage is flat across age bands
 (0.92–0.94 for `ast_per_36`), across trade status (0.925 first-game-after-
 trade vs 0.922 otherwise), and across absence-proxy gaps; exposure
-buckets show cold_0 coverage 0.89–0.98 by channel (above).
+buckets show pooled cold_0 coverage 0.836–0.982 by channel
+(descriptive; `ft_pct` lowest — see the dev-based decision below).
 
 **Weak cold intervals / downstream uncertainty.** Mean selection and
-uncertainty certification are separate decisions. A channel is held back
-from downstream uncertainty (`hold_back_from_downstream_uncertainty`) if
-its cold_0 or 1–4-game predictive coverage falls below 0.80 on ≥30
-denominator rows, or if fewer than 30 cold/low-history rows exist to
-certify intervals. On these pins **no channel is held back**: the weakest
-cold coverage is `ft_pct` at 0.836 (n=128) — certified, but the closest
-to the floor and the first candidate to re-check on any new data.
-`midrange_pct` cold coverage is 0.982 (n=275), i.e. conservative/wide
-rather than overconfident. Consumers must honour
-`uncertainty_selection` per channel; the mean recommendation does not
-certify the SD.
+the downstream uncertainty decision are separate. The decision rests
+**exclusively on dev evidence (2021–22 and 2022–23)** in
+`uncertainty_evidence_dev`; pooled Gold/Silver breakdowns are descriptive
+only and never feed it (Gold/Silver mutation-invariance is regression-
+tested). A channel is held back — reported as uncertified, never as
+certified — if either cold bucket fails separately: fewer than 30 dev
+denominator rows in cold_0 *or* in 1_4, or observed dev predictive
+coverage below the nominal 0.90 level in either bucket. On these pins,
+with every bucket at n≥52, exactly two channels are held back:
+`ft_pct` (cold_0 dev coverage 0.750, n=52) and `stl_per_36` (0.897,
+n=213, just below nominal). All other channels are dev-supported
+(no holdback) — a statement about dev evidence, not certification of
+future coverage. Consumers must honour `uncertainty_selection` per
+channel; the mean recommendation does not endorse the SD. In the
+pregame export the same per-channel status travels with every row
+(`selected_<channel>_uncertainty_status`); before the 2023-07-01
+cutoff it is `no_certification_pre_cutoff` on every channel.
 
 ## Outputs: scoring CSV vs true pregame export
 
@@ -205,13 +213,18 @@ certify the SD.
   prior-evidence universe at the user-supplied origin — no realized team
   or game (`team_id` empty, `team_source=none_no_realized_team_or_game`),
   all arms' rates/SDs per channel plus the selected arm's rate/SD/interval
-  and `selection_label`. Selection is dev-derived and admissible only at
-  origins on/after **2023-07-01**; earlier origins are refused a selection
-  map and publish the candidate provisionally
-  (`unselected_candidate_provisional_no_post_dev_selection_at_origin`),
+  and `selection_label`, plus a per-channel
+  `selected_<channel>_uncertainty_status` column (dev-supported or
+  held-back-uncertified; `no_certification_pre_cutoff` before the cutoff,
+  withheld if no status map is supplied). Age proxy and proxy band are
+  dropped from this pregame CSV (the scoring CSV keeps them). Selection
+  is dev-derived and admissible only at origins on/after **2023-07-01**;
+  earlier origins are refused a selection map and publish the candidate
+  provisionally (`unselected_candidate_provisional_no_post_dev_selection_at_origin`),
   and origins not after the fit outcomes (2020 season) are refused
   outright. Real example run: origin 2023-10-01 → 539 players, selected
-  arms = candidate everywhere except `fg3_pct=career_shrunk`.
+  arms = candidate everywhere except `fg3_pct=career_shrunk`; `ft_pct`
+  and `stl_per_36` carry the held-back uncertainty status.
 
 ## Reproducible commands
 
@@ -234,10 +247,10 @@ is self-referential for the shot file); what is checked is the pilot
 lineage (`pilot_manifest_sha256` against `season_sources()`) and
 `shot.parquet` against the manifest's own shot digest. Any checked
 mismatch fails closed. Replay cost on the pinned folds: ~82 s wall,
-~0.36 GiB peak (macOS `ru_maxrss`), 2 threads, DuckDB capped at 2 GiB —
+~0.40 GiB peak (macOS `ru_maxrss`), 2 threads, DuckDB capped at 2 GiB —
 inside the 3 GiB / 2-thread budget. Outputs stay outside the repo; the
-reviewed run is at `/private/tmp/bil546-final3.QKboXl/evidence.json`
-(SHA-256 `2c91d160db33981a3cbde0a33bcfc6ac8b5c393cf41173475f94ebb43c1075dd`)
+reviewed run is at `/private/tmp/bil546-final4.5jd36i/evidence.json`
+(SHA-256 `9e282f1bb08562e3134a23fd6d2f49c66a665b8bf28b1b096a153183e2d9471c`)
 with `scoring-diagnostic.csv` and `pregame-2023-10-01.csv` beside it.
 
 ## Limitations and follow-ups
