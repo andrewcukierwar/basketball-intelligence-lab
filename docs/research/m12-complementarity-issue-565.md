@@ -5,9 +5,12 @@
 Module: `src/bil/models/m12_complementarity.py` (`bil.models.m12_complementarity`).
 Tests: `tests/test_m12_complementarity.py` (synthetic only).
 Evidence JSON (local `/tmp`, refuse-overwrite): audit + evaluation, SHA-256
-`bd258fb8abe7c12f89193498a8571d505815d513f9522fde04097b30c3a9ec32`;
-module SHA-256 `efee0d799ef0b13a0456f1988e27af8b53f6a49d00e0384a098de30fe7bf6762`
-(matching the committed module). Runtime 151.5 s, peak memory ~1.75 GiB.
+`a6b55b56ed1ecf75454c08f70d18a37f8278938e2c5956e37babb856662fafc2`
+(`evidence-v2.json`, regenerated for the PR #601 repair; numeric deltas/CIs
+identical to the `82dff27` evidence except the 12 single-cluster CI fields
+that NB4 now reports as null — see handoff); module SHA-256
+`84d45ce6bfc488503d93cf12a51ae84bc0dd3946bee8ac552a26114403ff294a`
+(matching the committed module). Runtime 83.4 s, peak memory ~1.74 GiB.
 
 **Claim boundary.** Every number below is an observed-lineup diagnostic on later
 possessions. Nothing here is a pregame projection: pregame use would require
@@ -54,10 +57,11 @@ exact opposing-pair repeats contribute only 45–293 scored possessions per fold
 ## 2. Frozen traits and interactions
 
 Skill inputs are strictly-earlier #546 candidate rates at the possession
-`known_day` (params fitted on 2019–20 targets only, the frozen #546 grid;
-`fg3_pct`'s fitted candidate is the no-decay career sum, coinciding with the
-#546 selected arm). A fallback arm (no supported exposure) is missing, never a
-measured zero.
+`known_day` (params fitted on the #546 fit cohorts — `fit_seasons=(2019, 2020)`,
+i.e. 2019-20 and 2020-21 targets, strictly pre-2021-22, on the frozen #546
+grid; `fg3_pct`'s fitted candidate is the no-decay career sum, coinciding with
+the #546 selected arm). A fallback arm (no supported exposure) is missing,
+never a measured zero.
 
 Per player: spacing `= fg3_share × fg3_pct`; creation `= ast_per_36`; usage
 `= fga_per_36`; rim protection `= dreb_per_36 + 2.0 × blk_per_36` (declared
@@ -65,9 +69,7 @@ weight, never tuned); pressure `= stl_per_36`.
 
 Per five-player lineup (symmetric aggregates; permutation invariant, tested
 over all 120 permutations): `spacing` = mean spacing; `creation_mean` = mean
-creation; `creation_above_median_count` = known players above the origin's
-league-median `ast_per_36` (prior-evidence universe that date; reported as a
-creation-breadth descriptor); `usage_hhi` = Herfindahl `Σ sᵢ²` of usage shares
+creation; `usage_hhi` = Herfindahl `Σ sᵢ²` of usage shares
 over known players; `usage_sum_fga` = Σ usage; `rim_protection` = mean
 protection; `pressure` = mean pressure. A component needs ≥3 known players,
 else it is unavailable, with known counts carried on the trait object. A
@@ -111,8 +113,9 @@ complement (diagnostic only).
 
 Additive reference MSE by fold: 14,063.0 (2023-24), 14,263.2 (2024-25),
 14,168.9 (2025-26); mean errors −1.53, +0.14, −1.91 pp100. Trait–additive
-correction clip rates (all eval rows): creation 2.7%/5.0%, spacing ~0%,
-usage×pressure 0.1%/2.9% (2023/2024 folds). Mean-error deltas on Gold pooled
+correction clip rates (all eval rows): creation 2.7%/5.0% (Gold folds) and
+4.2% in Silver 2025-26, spacing ~0% everywhere, usage×pressure 0.1%/2.9%
+(Gold) and 3.1% in Silver. Mean-error deltas on Gold pooled
 are small (+0.25, +0.09, −0.09 pp100) — gains are variance/shape, not level
 shifts (see level-free column).
 
@@ -131,19 +134,43 @@ despite a supported Gold pooled result — a season-stability failure for that
 term. Exact opposing-pair repeats are too rare for inference (per fold:
 2023 unseen-pair Δ ≈ all-regular Δ for every trait; repeat-pair n=293/153/45).
 
+**Silver usage×pressure harm mechanism (level shift).** The Silver reversal
+(+1.63 ΔMSE) is a level effect, not a shape effect: its level-free ΔMSE is
+still −0.225, while mean error shifts by −0.436 pp100 (candidate −2.349 vs
+additive −1.913 pp100). The term is an uncentred raw product
+(`raw_mean_train=0.2397` in the 2025 fold, coefficient −0.681), so a drift in
+the Silver `HHI × pressure` distribution relative to training converts
+directly into a correction level shift. This strengthens the motivation for
+the centred-product follow-up in Section 6: component centring removes
+exactly this drift-to-level channel.
+
 ## 4. Verdicts and falsification
 
 Frozen verdict rule (Gold pooled decides; Silver descriptive only): supported
 iff Gold ΔMSE <0 with game-CI upper <0, unseen-slice ΔMSE <0, and level-free
 Δ <0. All three traits meet it — labelled `supported_descriptive_gold_only`
 (retrospective development evidence on previously inspected folds, **not**
-prospective support). Per falsification axis:
+prospective support). Since the PR #601 repair each trait's evidence verdict
+also carries machine-readable `season_stability_descriptive` (per-Gold-fold
+CIs, `gold_folds_with_game_ci_crossing_zero`, Silver exposed block +
+`silver_harmful_reversal_descriptive`), `form_and_strength_caveat`
+(uncentred-product flag, corr-with-additive by fold,
+`main_effect_strength_correlated`, pure-interaction attribution), and
+`carry_forward_recommendation` — the frozen boolean/label above are unchanged
+and Silver never decides them. Per-trait machine fields: creation —
+`silver_harmful_reversal_descriptive=false`,
+`main_effect_strength_correlated=true`, `carry_forward_recommendation=
+descriptive_gold_support_retrospective_only`; spacing — false/false/same,
+Gold folds crossing zero `[2024]`; usage×pressure — **true** (Silver ΔMSE
++1.632, game CI [+0.867, +2.388], unseen +1.535), strength-correlated false
+on Gold folds, `carry_forward_recommendation=
+do_not_carry_forward_without_new_frozen_test`. Per falsification axis:
 
 | Axis | creation × usage | spacing vs protection | usage × pressure |
 | --- | --- | --- | --- |
 | Identity memorisation (unseen must gain) | Pass (unseen −2.49, CI<0) | Pass (−0.44, CI<0) on Gold pooled; fails to exclude 0 in 2024-25 alone | Pass on Gold (−1.19, CI<0); **fails in Silver** (+1.54 unseen) |
 | Repeat-only gains | No (repeat −1.34, but CI crosses 0) | No (repeat −0.74, CI crosses 0) | No (repeat −0.22, CI crosses 0; 2024 repeat +1.65 point) |
-| Strength/level-confounded | Level-free −2.05 passes, **but** correction correlates 0.35–0.38 with the additive prediction and the raw product retains a creation main-effect component — pure-interaction attribution is not established | Level-free −0.36 passes; corr. with additive only 0.09–0.12; centred difference is the cleanest form | Level-free −1.19 passes on Gold; corr. 0.02 (2023) → 0.20 (Silver); raw product likewise retains an HHI main component |
+| Strength/level-confounded | Level-free −2.05 passes, **but** correction correlates 0.35–0.38 with the additive prediction on Gold folds (Silver corr. 0.2611) and the raw product retains a creation main-effect component — pure-interaction attribution is not established (`main_effect_strength_correlated=true` in evidence) | Level-free −0.36 passes; corr. with additive only 0.08–0.12 across folds; centred difference is the cleanest form | Level-free −1.19 passes on Gold; corr. 0.02 (2023), 0.13 (2024), 0.19 (Silver); raw product likewise retains an HHI main component, and its Silver harm is the level-shift mechanism above |
 
 Interpretation, stated plainly: the frozen rule supports all three corrections
 as **descriptive Gold diagnostics**, but only creation×usage is season-stable
@@ -160,9 +187,11 @@ any pregame use.
 `trait_correction(state, model)` (`TraitState` = offense/defense
 `LineupTraits`; `ComplementarityModel` = fitted `TraitTerm`s) returns the
 bounded correction in pp100: sum of per-term ridge coefficients × standardised
-interactions, clipped to ±2.0. Absent traits, a missing/empty model, or zero
-coefficients return exactly 0.0 — downstream consumers can always fall back to
-the additive reference. Unsupported trait groups fit coefficient exactly 0.0
+interactions, clipped to ±2.0. Absent traits, non-finite trait/coefficient/
+standardisation inputs, a missing/empty model, or zero coefficients return
+exactly 0.0 (non-finite values are skipped, never propagated); an invalid
+`max_abs` (negative or non-finite) raises `ValueError`. Downstream consumers
+can always fall back to the additive reference. Unsupported trait groups fit coefficient exactly 0.0
 by construction (gates in Section 2; empirically coverage was ≥99.9%, so no
 gate bound in this run).
 
@@ -182,8 +211,6 @@ gate bound in this run).
   uncertified). The pressure trait uses the mean rate only.
 - HHI is computed over known players; its scale depends on the known count
   when <5 are known. Coverage is ~99.99%, so this is negligible here.
-- `creation_above_median_count` uses the origin universe median; it is a
-  reported descriptor, while the tested interaction uses `creation_mean`.
 - Gold/Silver folds were previously inspected (#546/#547); all outputs remain
   `retrospective_proxy_development`. Playoffs are excluded from eval scoring
   (the additive training window includes them, as in #547; trait fits use
@@ -200,7 +227,7 @@ export PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
 python -m pytest tests/test_m12_complementarity.py -q
 python -m bil.models.m12_complementarity --data-root "$ROOT/data" \
   --split-root "$ROOT/data/processed/stint-split-v1-reviewed" \
-  --output /private/tmp/bil565/evidence.json   # refuses to overwrite
+  --output /private/tmp/bil565/evidence-v2.json   # refuses to overwrite
 python -m bil.models.m12_complementarity --data-root "$ROOT/data" \
   --split-root "$ROOT/data/processed/stint-split-v1-reviewed" \
   --output /private/tmp/bil565/audit-only.json --audit-only

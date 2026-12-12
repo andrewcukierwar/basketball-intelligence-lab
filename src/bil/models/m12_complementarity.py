@@ -34,10 +34,6 @@ Per five-player lineup (symmetric aggregates; permutation invariant):
 
 * ``spacing`` = mean spacing player over known players.
 * ``creation_mean`` = mean creation player over known players.
-* ``creation_above_median_count`` = count of known players whose creation
-  exceeds the league median ``ast_per_36`` at that origin (median over the
-  prior-evidence universe with a known creation rate that origin). Reported as
-  a creation-breadth descriptor alongside ``creation_mean``.
 * ``usage_hhi`` = Herfindahl concentration ``sum(s_i^2)`` of usage shares
   ``s_i = fga_i / sum(fga over known players)``.
 * ``usage_sum_fga`` = sum of usage over known players.
@@ -144,6 +140,10 @@ TRAIT_SPACING = "spacing_vs_rim_protection"
 TRAIT_CREATION = "creation_x_usage_concentration"
 TRAIT_USAGE_PRESSURE = "usage_x_pressure"
 TRAIT_NAMES = (TRAIT_SPACING, TRAIT_CREATION, TRAIT_USAGE_PRESSURE)
+# Descriptive strength-confounding flag threshold (never decides the frozen
+# Gold rule): a Gold fold correction correlating at least this strongly with
+# the additive prediction flags main-effect/strength correlation.
+STRENGTH_CORR_THRESHOLD = 0.25
 
 
 def _sha256_file(path: Path) -> str:
@@ -285,22 +285,26 @@ def audit_split_season(split_root: Path, source: Any) -> dict[str, Any]:
 SkillMap = Mapping[str, float | None]
 
 
+def _finite_value(value: float | None) -> float | None:
+    return float(value) if value is not None and math.isfinite(float(value)) else None
+
+
 def spacing_player(skill: SkillMap) -> float | None:
-    """fg3_share * fg3_pct, or None when either channel is missing."""
-    share = skill.get("fg3_share")
-    pct = skill.get("fg3_pct")
+    """fg3_share * fg3_pct, or None when either channel is missing/non-finite."""
+    share = _finite_value(skill.get("fg3_share"))
+    pct = _finite_value(skill.get("fg3_pct"))
     if share is None or pct is None:
         return None
-    return float(share) * float(pct)
+    return share * pct
 
 
 def protection_player(skill: SkillMap) -> float | None:
     """dreb_per_36 + BLOCK_WEIGHT * blk_per_36, or None when either is missing."""
-    dreb = skill.get("dreb_per_36")
-    blk = skill.get("blk_per_36")
+    dreb = _finite_value(skill.get("dreb_per_36"))
+    blk = _finite_value(skill.get("blk_per_36"))
     if dreb is None or blk is None:
         return None
-    return float(dreb) + BLOCK_WEIGHT * float(blk)
+    return dreb + BLOCK_WEIGHT * blk
 
 
 @dataclass(frozen=True)
@@ -309,7 +313,6 @@ class LineupTraits:
 
     spacing: float | None = None
     creation_mean: float | None = None
-    creation_above_median_count: int | None = None
     usage_hhi: float | None = None
     usage_sum_fga: float | None = None
     rim_protection: float | None = None
@@ -329,12 +332,12 @@ def _mean_or_none(values: Sequence[float], *, min_known: int = MIN_KNOWN_PLAYERS
 
 def lineup_traits_from_skills(
     skills: Sequence[SkillMap],
-    league_median_ast: float | None,
 ) -> LineupTraits:
     """Aggregate five players' skill maps into a ``LineupTraits``.
 
-    Every aggregate is a symmetric function (mean/sum/HHI/count) over the five
-    players, so permuting the lineup cannot change the result.
+    Every aggregate is a symmetric function (mean/sum/HHI) over the five
+    players, so permuting the lineup cannot change the result. Non-finite
+    skill values are treated as missing, never propagated.
     """
     if len(skills) != 5:
         raise ValueError(f"lineup traits need five players, got {len(skills)}")
@@ -342,9 +345,9 @@ def lineup_traits_from_skills(
     def known(channel: str) -> list[float]:
         vals: list[float] = []
         for s in skills:
-            raw = s.get(channel)
-            if raw is not None:
-                vals.append(float(raw))
+            value = _finite_value(s.get(channel))
+            if value is not None:
+                vals.append(value)
         return vals
 
     spacing_vals = [v for s in skills if (v := spacing_player(s)) is not None]
@@ -359,13 +362,9 @@ def lineup_traits_from_skills(
         usage_sum = float(sum(usage_vals))
         if usage_sum > 0:
             usage_hhi = float(sum((v / usage_sum) ** 2 for v in usage_vals))
-    above: int | None = None
-    if len(creation_vals) >= MIN_KNOWN_PLAYERS and league_median_ast is not None:
-        above = int(sum(1 for v in creation_vals if v > float(league_median_ast)))
     return LineupTraits(
         spacing=_mean_or_none(spacing_vals),
         creation_mean=_mean_or_none(creation_vals),
-        creation_above_median_count=above,
         usage_hhi=usage_hhi,
         usage_sum_fga=usage_sum,
         rim_protection=_mean_or_none(protection_vals),
@@ -403,12 +402,12 @@ def weighted_components(
         avail = 0.0
         for traits, w in zip(segment_traits, weights, strict=True):
             weight = float(w)
-            if weight <= 0:
+            if not math.isfinite(weight) or weight <= 0:
                 continue
-            value = getattr(traits, name)
+            value = _finite_value(getattr(traits, name))
             if value is None:
                 continue
-            num += weight * float(value)
+            num += weight * value
             avail += weight
         out[name] = num / avail if avail >= MIN_AVAILABLE_WEIGHT and avail > 0 else None
     return out
@@ -458,23 +457,37 @@ def _interaction_raw(
     opp: LineupTraits,
     term: TraitTerm,
 ) -> float | None:
+    """Frozen interaction value, or None when any input is missing/non-finite."""
+    raw: float | None
     if name == TRAIT_SPACING:
-        if own.spacing is None or opp.rim_protection is None:
+        spacing = _finite_value(own.spacing)
+        protection = _finite_value(opp.rim_protection)
+        if spacing is None or protection is None:
             return None
-        if term.spacing_sd <= 0 or term.protection_sd <= 0:
+        s_mean = _finite_value(term.spacing_mean)
+        s_sd = _finite_value(term.spacing_sd)
+        p_mean = _finite_value(term.protection_mean)
+        p_sd = _finite_value(term.protection_sd)
+        if s_mean is None or p_mean is None or s_sd is None or p_sd is None:
             return None
-        return (own.spacing - term.spacing_mean) / term.spacing_sd - (
-            opp.rim_protection - term.protection_mean
-        ) / term.protection_sd
-    if name == TRAIT_CREATION:
-        if own.creation_mean is None or own.usage_hhi is None:
+        if s_sd <= 0 or p_sd <= 0:
             return None
-        return own.creation_mean * own.usage_hhi
-    if name == TRAIT_USAGE_PRESSURE:
-        if own.usage_hhi is None or opp.pressure is None:
+        raw = (spacing - s_mean) / s_sd - (protection - p_mean) / p_sd
+    elif name == TRAIT_CREATION:
+        creation = _finite_value(own.creation_mean)
+        hhi = _finite_value(own.usage_hhi)
+        if creation is None or hhi is None:
             return None
-        return own.usage_hhi * opp.pressure
-    return None
+        raw = creation * hhi
+    elif name == TRAIT_USAGE_PRESSURE:
+        hhi = _finite_value(own.usage_hhi)
+        pressure = _finite_value(opp.pressure)
+        if hhi is None or pressure is None:
+            return None
+        raw = hhi * pressure
+    else:
+        return None
+    return raw if math.isfinite(raw) else None
 
 
 def trait_correction(
@@ -487,23 +500,33 @@ def trait_correction(
 
     Zero-effect fallback: a missing state/model, absent traits, or zero
     coefficients all return exactly 0.0. The summed adjustment is clipped to
-    ``[-max_abs, +max_abs]``.
+    ``[-max_abs, +max_abs]``. Non-finite inputs (traits, coefficients, or
+    standardisation) are skipped, never propagated into the result.
     """
+    if not math.isfinite(float(max_abs)) or float(max_abs) < 0:
+        raise ValueError("max_abs must be finite and nonnegative")
+    bound = float(max_abs)
     if state is None or model is None or not model.terms:
         return 0.0
     total = 0.0
     for term in model.terms:
-        if term.coefficient == 0.0 or term.raw_sd <= 0:
+        coef = _finite_value(term.coefficient)
+        raw_mean = _finite_value(term.raw_mean)
+        raw_sd = _finite_value(term.raw_sd)
+        if coef is None or coef == 0.0 or raw_mean is None or raw_sd is None or raw_sd <= 0:
             continue
         raw = _interaction_raw(term.name, state.offense, state.defense, term)
         if raw is None:
             continue
-        total += term.coefficient * (raw - term.raw_mean) / term.raw_sd
-    if total > max_abs:
-        return float(max_abs)
-    if total < -max_abs:
-        return float(-max_abs)
-    return float(total)
+        contribution = coef * (raw - raw_mean) / raw_sd
+        if not math.isfinite(contribution):
+            continue
+        total += contribution
+    if total > bound:
+        return bound
+    if total < -bound:
+        return float(-bound)
+    return float(total) if math.isfinite(total) else 0.0
 
 
 @dataclass(frozen=True)
@@ -700,7 +723,9 @@ def paired_cluster_contrast(
     def boot(codes: NDArray[np.int64]) -> dict[str, list[float] | None]:
         uniq, inv = np.unique(codes, return_inverse=True)
         k = int(uniq.size)
-        if k == 0 or draws <= 0:
+        if k < 2 or draws <= 0:
+            # Degenerate single-cluster resampling would return a point-mass
+            # [val, val] interval; report no interval instead (#546 pattern).
             return {"mse": None, "mean_error": None}
         inv64 = inv.astype(np.int64)
         d_tot = np.bincount(inv64, weights=d, minlength=k)
@@ -773,18 +798,6 @@ def skill_rates_at(
     return out
 
 
-def league_median_ast(rates_by_player: Mapping[int, Mapping[str, float | None]]) -> float | None:
-    """Median known ``ast_per_36`` over a player set, or None when empty."""
-    vals: list[float] = []
-    for rates in rates_by_player.values():
-        raw = rates.get("ast_per_36")
-        if raw is not None:
-            vals.append(float(raw))
-    if not vals:
-        return None
-    return float(np.median(np.asarray(vals, dtype=np.float64)))
-
-
 # --- real-data panel: possessions + traits ------------------------------------
 
 
@@ -807,9 +820,7 @@ class PossessionPanel:
 class TraitPanel:
     spacing_own: NDArray[np.float64]
     creation_own: NDArray[np.float64]
-    creation_above_own: NDArray[np.float64]
     usage_hhi_own: NDArray[np.float64]
-    usage_sum_own: NDArray[np.float64]
     protection_def: NDArray[np.float64]
     pressure_def: NDArray[np.float64]
     seg_offense_code: NDArray[np.int64]
@@ -891,12 +902,22 @@ def compute_possession_traits(
 
     Possessions are processed in ascending ``known_day`` order (the engine is
     monotonic). On each date the engine is advanced to that date, the
-    prior-evidence universe plus every player appearing in that date's
-    possessions are snapshotted once, and segment lineup traits are cached per
-    distinct sorted lineup for the date.
+    every player appearing in that date's possessions is snapshotted once,
+    and segment lineup traits are cached per distinct sorted lineup for the
+    date.
     """
     n_poss = int(len(panel.y_pp100))
     n_seg = int(len(panel.seg_share))
+    # Fail loudly on malformed panels: segment possession indices must be
+    # non-decreasing (segments grouped by possession, as the loader emits),
+    # and each known_day must belong to exactly one season.
+    if len(panel.seg_possession) > 1 and bool(np.any(np.diff(panel.seg_possession) < 0)):
+        raise ValueError("seg_possession must be non-decreasing (segments grouped by possession)")
+    season_by_day: dict[int, int] = {}
+    for day_ord, season_year in zip(panel.known_ord.tolist(), panel.season.tolist(), strict=True):
+        prior = season_by_day.setdefault(int(day_ord), int(season_year))
+        if prior != int(season_year):
+            raise ValueError("each known_day must belong to exactly one season")
     seg_counts = np.bincount(panel.seg_possession, minlength=n_poss)
     seg_starts = np.concatenate([[0], np.cumsum(seg_counts)]).astype(np.int64)
 
@@ -904,7 +925,7 @@ def compute_possession_traits(
         return np.full(n_poss, np.nan, dtype=np.float64)
 
     spacing_own, creation_own = nan_arr(), nan_arr()
-    creation_above_own, usage_hhi_own, usage_sum_own = nan_arr(), nan_arr(), nan_arr()
+    usage_hhi_own = nan_arr()
     protection_def, pressure_def = nan_arr(), nan_arr()
     seg_off_code = np.full(n_seg, -1, dtype=np.int64)
     seg_pair_code = np.full(n_seg, -1, dtype=np.int64)
@@ -925,21 +946,14 @@ def compute_possession_traits(
         origin = date.fromordinal(day_ord)
         season_year = int(panel.season[group[0]])
         engine.advance_to(origin)
-        universe: list[int] = []
-        for pid in engine.universe(origin, season_year):
-            try:
-                universe.append(int(pid))
-            except ValueError:
-                continue
         appearing: set[int] = set()
         for poss in group:
             s0, s1 = int(seg_starts[poss]), int(seg_starts[poss + 1])
             if s1 > s0:
                 appearing.update(int(p) for p in np.unique(panel.seg_offense[s0:s1]))
                 appearing.update(int(p) for p in np.unique(panel.seg_defense[s0:s1]))
-        snapshot_ids = sorted(set(universe) | appearing)
+        snapshot_ids = sorted(appearing)
         rates = skill_rates_at(engine, origin, season_year, params, snapshot_ids)
-        median_ast = league_median_ast({pid: rates[pid] for pid in universe if pid in rates})
         lineup_cache: dict[LineupKey, LineupTraits] = {}
 
         def traits_for(key: LineupKey) -> LineupTraits:
@@ -947,7 +961,7 @@ def compute_possession_traits(
             if cached is not None:
                 return cached
             skills = [rates.get(pid, {}) for pid in key]
-            made = lineup_traits_from_skills(skills, median_ast)
+            made = lineup_traits_from_skills(skills)
             lineup_cache[key] = made
             return made
 
@@ -986,28 +1000,14 @@ def compute_possession_traits(
                 own["creation_mean"] if own["creation_mean"] is not None else np.nan
             )
             usage_hhi_own[poss] = own["usage_hhi"] if own["usage_hhi"] is not None else np.nan
-            usage_sum_own[poss] = (
-                own["usage_sum_fga"] if own["usage_sum_fga"] is not None else np.nan
-            )
             protection_def[poss] = (
                 dfn["rim_protection"] if dfn["rim_protection"] is not None else np.nan
             )
             pressure_def[poss] = dfn["pressure"] if dfn["pressure"] is not None else np.nan
-            # Weighted creation-breadth over available segments (diagnostic).
-            num = 0.0
-            avail = 0.0
-            for traits, w in zip(off_traits, weights, strict=True):
-                if traits.creation_above_median_count is not None:
-                    num += w * float(traits.creation_above_median_count)
-                    avail += w
-            if avail >= MIN_AVAILABLE_WEIGHT and avail > 0:
-                creation_above_own[poss] = num / avail
     return TraitPanel(
         spacing_own=spacing_own,
         creation_own=creation_own,
-        creation_above_own=creation_above_own,
         usage_hhi_own=usage_hhi_own,
-        usage_sum_own=usage_sum_own,
         protection_def=protection_def,
         pressure_def=pressure_def,
         seg_offense_code=seg_off_code,
@@ -1235,12 +1235,23 @@ def evaluate_panel(
                 y, additive, candidate, games, weeks, ~unseen, draws=bootstrap_draws
             ),
         }
-    verdicts = {name: _trait_verdict(gold.get(name, {})) for name in TRAIT_NAMES}
+    verdicts = {name: _trait_verdict(name, gold.get(name, {}), folds) for name in TRAIT_NAMES}
     return {"folds": folds, "gold_pooled": gold, "verdicts": verdicts}
 
 
-def _trait_verdict(gold_block: Mapping[str, Any]) -> dict[str, Any]:
-    """Frozen verdict rule on Gold pooled (Silver never decides)."""
+def _trait_verdict(
+    name: str,
+    gold_block: Mapping[str, Any],
+    folds: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Frozen verdict rule on Gold pooled (Silver never decides).
+
+    The ``supported`` boolean, label precedence, and falsification flags are
+    exactly the frozen Gold-pooled rule. Per-fold stability (including the
+    exposed Silver fold) and form/strength diagnostics are carried as
+    descriptive structured fields alongside it; they differ per trait and
+    never feed the boolean.
+    """
     all_c = gold_block.get("all_regular") or {}
     unseen_c = gold_block.get("unseen_offense_lineup") or {}
     repeat_c = gold_block.get("repeat_offense_lineup") or {}
@@ -1275,24 +1286,110 @@ def _trait_verdict(gold_block: Mapping[str, Any]) -> dict[str, Any]:
     }
     if supported:
         label = "supported_descriptive_gold_only"
-        note = (
+        lead = (
             "Gold pooled MSE gain with game-CI upper < 0, negative unseen-lineup "
             "slice, and negative level-free delta. Retrospective development "
             "evidence only (Gold folds previously inspected); not prospective."
         )
     elif falsification["repeat_only_gain"]:
         label = "falsified_repeat_only_gain"
-        note = "Gain is confined to repeat lineups; transferable complementarity rejected."
+        lead = "Gain is confined to repeat lineups; transferable complementarity rejected."
     elif falsification["level_confounded"]:
         label = "falsified_level_confounded"
-        note = "Raw MSE gain vanishes at level-free point estimate; strength/level confound."
+        lead = "Raw MSE gain vanishes at level-free point estimate; strength/level confound."
     elif falsification["identity_memorization_risk"]:
         label = "falsified_unseen_lineups_do_not_gain"
-        note = "No gain on lineups unseen in training; identity memorisation cannot be excluded."
+        lead = "No gain on lineups unseen in training; identity memorisation cannot be excluded."
     else:
         label = "not_supported"
-        note = "No supported Gold gain under the frozen rule; retain the additive reference."
+        lead = "No supported Gold gain under the frozen rule; retain the additive reference."
+
+    def fold_slice(year: int, slice_name: str) -> dict[str, Any]:
+        block = folds.get(str(year)) or {}
+        traits_block = block.get("traits") or {}
+        trait_block = traits_block.get(name) or {}
+        slices = trait_block.get("slices") or {}
+        result: dict[str, Any] = slices.get(slice_name) or {}
+        return result
+
+    def fold_corr(year: int) -> float | None:
+        block = folds.get(str(year)) or {}
+        traits_block = block.get("traits") or {}
+        trait_block = traits_block.get(name) or {}
+        corr_block = trait_block.get("eval_correction") or {}
+        value = corr_block.get("corr_with_additive_pred_eval_diagnostic")
+        return float(value) if value is not None else None
+
+    def fold_detail(year: int) -> dict[str, Any]:
+        all_c = fold_slice(year, "all_regular")
+        unseen_block = fold_slice(year, "unseen_offense_lineup")
+        return {
+            "n": all_c.get("n"),
+            "delta_mse": all_c.get("delta_mse"),
+            "game_ci95": all_c.get("game_ci95"),
+            "week_ci95_sensitivity": all_c.get("week_ci95_sensitivity"),
+            "unseen_delta_mse": unseen_block.get("delta_mse"),
+            "corr_with_additive_pred_eval_diagnostic": fold_corr(year),
+        }
+
+    gold_detail = {str(y): fold_detail(y) for y in GOLD_SEASONS if str(y) in folds}
+    gold_crossing = [
+        int(y)
+        for y, detail in gold_detail.items()
+        if detail["game_ci95"] is None or detail["game_ci95"][0] <= 0 <= detail["game_ci95"][1]
+    ]
+    silver_detail: dict[str, Any] | None = None
+    for year in SILVER_SEASONS:
+        if str(year) in folds:
+            silver_detail = fold_detail(year)
+            break
+    silver_harmful = bool(
+        silver_detail is not None
+        and silver_detail["delta_mse"] is not None
+        and silver_detail["delta_mse"] > 0
+        and silver_detail["game_ci95"] is not None
+        and silver_detail["game_ci95"][0] > 0
+    )
+    corr_by_fold = {
+        str(y): fold_corr(y) for y in sorted(int(k) for k in folds) if fold_corr(y) is not None
+    }
+    gold_corr_abs: list[float] = []
+    for y in GOLD_SEASONS:
+        corr_value = corr_by_fold.get(str(y))
+        if corr_value is not None:
+            gold_corr_abs.append(abs(corr_value))
+    max_abs_gold_corr = max(gold_corr_abs) if gold_corr_abs else None
+    uncentred = name in (TRAIT_CREATION, TRAIT_USAGE_PRESSURE)
+    strength_correlated = bool(
+        uncentred and max_abs_gold_corr is not None and max_abs_gold_corr >= STRENGTH_CORR_THRESHOLD
+    )
+    if strength_correlated:
+        attribution = "unestablished_strength_correlated"
+    elif uncentred:
+        attribution = "uncentred_product_low_empirical_correlation"
+    else:
+        attribution = "centred_difference_form"
+    if silver_harmful:
+        carry_forward = "do_not_carry_forward_without_new_frozen_test"
+    elif supported:
+        carry_forward = "descriptive_gold_support_retrospective_only"
+    else:
+        carry_forward = "retain_additive_reference"
+    note = (
+        f"{name}: {lead} Silver/gold-fold diagnostics are descriptive and never "
+        f"decide this frozen rule. Gold folds with game CI crossing zero: "
+        f"{gold_crossing}. Silver exposed delta_mse="
+        f"{silver_detail['delta_mse'] if silver_detail else None} game_ci95="
+        f"{silver_detail['game_ci95'] if silver_detail else None} "
+        f"silver_harmful_reversal_descriptive={silver_harmful}. "
+        f"Interaction form: {'uncentred raw product' if uncentred else 'centred difference'}; "
+        f"corr with additive pred by fold={corr_by_fold}; "
+        f"main_effect_strength_correlated={strength_correlated}; "
+        f"pure-interaction attribution: {attribution}. "
+        f"Carry-forward recommendation: {carry_forward}."
+    )
     return {
+        "trait": name,
         "verdict": label,
         "note": note,
         "supported_descriptive": bool(supported),
@@ -1302,6 +1399,26 @@ def _trait_verdict(gold_block: Mapping[str, Any]) -> dict[str, Any]:
         "gold_unseen_delta_mse": unseen_delta,
         "gold_repeat_delta_mse": repeat_delta,
         "gold_level_free_delta_point": level_free,
+        "season_stability_descriptive": {
+            "gold_folds": gold_detail,
+            "gold_folds_with_game_ci_crossing_zero": gold_crossing,
+            "silver_exposed": silver_detail,
+            "silver_harmful_reversal_descriptive": silver_harmful,
+            "note": (
+                "Descriptive per-fold stability only; the frozen Gold-pooled "
+                "rule above is unchanged and Silver never decides it."
+            ),
+        },
+        "form_and_strength_caveat": {
+            "interaction_form": "uncentred_raw_product" if uncentred else "centred_difference",
+            "uncentred_raw_product": uncentred,
+            "corr_with_additive_pred_eval_diagnostic_by_fold": corr_by_fold,
+            "max_abs_corr_gold_folds": max_abs_gold_corr,
+            "strength_correlation_threshold": STRENGTH_CORR_THRESHOLD,
+            "main_effect_strength_correlated": strength_correlated,
+            "pure_interaction_attribution": attribution,
+        },
+        "carry_forward_recommendation": carry_forward,
     }
 
 

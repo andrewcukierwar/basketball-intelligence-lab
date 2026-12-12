@@ -16,16 +16,19 @@ from bil.models.m12_complementarity import (
     TRAIT_USAGE_PRESSURE,
     ComplementarityModel,
     LineupTraits,
+    PossessionPanel,
     TraitState,
     TraitTerm,
+    _trait_verdict,
     apply_trait_term,
     audit_sparsity,
     canonical_pair_key,
     classify_slices,
+    compute_possession_traits,
     fit_trait_term,
-    league_median_ast,
     lineup_key,
     lineup_traits_from_skills,
+    main,
     paired_cluster_contrast,
     skill_rates_at,
     spacing_player,
@@ -100,7 +103,7 @@ def test_lineup_key_order_invariant_and_validates() -> None:
 def test_spacing_and_protection_player_formulas() -> None:
     assert spacing_player(skill()) == pytest.approx(0.4 * 0.35)
     assert spacing_player(skill(fg3_pct=None)) is None
-    traits = lineup_traits_from_skills([skill(dreb=5.0, blk=2.0)] * 5, 3.0)
+    traits = lineup_traits_from_skills([skill(dreb=5.0, blk=2.0)] * 5)
     assert traits.rim_protection == pytest.approx(5.0 + 2.0 * 2.0)
     assert traits.spacing == pytest.approx(0.14)
 
@@ -113,13 +116,12 @@ def test_lineup_traits_permutation_invariant() -> None:
         skill(ast=8.0, fga=15.0, blk=3.0, stl=2.0),
         skill(ast=None, fga=8.0, fg3_share=None),
     ]
-    base = lineup_traits_from_skills(players, 4.5)
+    base = lineup_traits_from_skills(players)
     for perm in itertools.permutations(range(5)):
         shuffled = [players[i] for i in perm]
-        assert lineup_traits_from_skills(shuffled, 4.5) == base
-    # Hand checks: creation mean over 4 known = (2+6+4+8)/4; above median (>4.5): 6,8 -> 2.
+        assert lineup_traits_from_skills(shuffled) == base
+    # Hand check: creation mean over 4 known = (2+6+4+8)/4.
     assert base.creation_mean == pytest.approx(5.0)
-    assert base.creation_above_median_count == 2
     assert base.known_creation == 4
     assert base.known_spacing == 4  # player 5 missing fg3_share
     # HHI over known fga [20,5,10,15,8], sum 58.
@@ -135,10 +137,9 @@ def test_missing_and_few_known_players_unavailable() -> None:
         skill(ast=None, fga=None),
         skill(ast=None, fga=None),
     ]
-    traits = lineup_traits_from_skills(players, 3.0)
+    traits = lineup_traits_from_skills(players)
     assert traits.creation_mean is None  # only 2 known (<3)
     assert traits.usage_hhi is None
-    assert traits.creation_above_median_count is None
     # Zero-fallback downstream: absent traits correct by exactly 0.
     state = TraitState(offense=traits, defense=LineupTraits())
     model = ComplementarityModel(
@@ -169,10 +170,21 @@ def test_weighted_components_order_invariant_and_availability() -> None:
     assert sparse["spacing"] is None
 
 
-def test_league_median_ast() -> None:
-    rates = {1: skill(ast=2.0), 2: skill(ast=6.0), 3: skill(ast=None), 4: skill(ast=4.0)}
-    assert league_median_ast(rates) == pytest.approx(4.0)
-    assert league_median_ast({1: skill(ast=None)}) is None
+def test_nonfinite_skill_values_are_missing() -> None:
+    nan = float("nan")
+    inf = float("inf")
+    players = [
+        skill(ast=nan, fg3_share=inf),
+        skill(ast=2.0),
+        skill(ast=4.0),
+        skill(ast=6.0),
+        skill(ast=inf),
+    ]
+    traits = lineup_traits_from_skills(players)
+    assert traits.known_creation == 3  # NaN and inf counts excluded, not propagated
+    assert traits.creation_mean == pytest.approx(4.0)
+    assert traits.known_spacing == 4
+    assert traits.spacing is not None and np.isfinite(traits.spacing)
 
 
 def test_trait_correction_spacing_form_and_clip() -> None:
@@ -259,6 +271,235 @@ def test_paired_cluster_contrast_point_matches_metrics() -> None:
         np.array([]), np.array([]), np.array([]), np.array([], dtype=int), np.array([], dtype=int)
     )
     assert empty["n"] == 0
+
+
+def test_trait_correction_nan_bounds_and_invalid_max_abs() -> None:
+    nan = float("nan")
+    inf = float("inf")
+    populated = TraitState(
+        LineupTraits(spacing=0.2, creation_mean=5.0, usage_hhi=0.4),
+        LineupTraits(rim_protection=8.0, pressure=1.5),
+    )
+    # Zero coefficient on a fully populated state -> exactly 0.0.
+    zero_model = ComplementarityModel(
+        terms=(TraitTerm(name=TRAIT_CREATION, coefficient=0.0, raw_mean=1.0, raw_sd=1.0),)
+    )
+    assert trait_correction(populated, zero_model) == 0.0
+    # NaN trait input -> exactly 0.0 (never NaN out of the bound).
+    nan_state = TraitState(
+        LineupTraits(spacing=nan, creation_mean=nan, usage_hhi=inf),
+        LineupTraits(rim_protection=nan, pressure=nan),
+    )
+    model = ComplementarityModel(
+        terms=(
+            TraitTerm(
+                name=TRAIT_SPACING,
+                coefficient=1.0,
+                spacing_mean=0.1,
+                spacing_sd=0.05,
+                protection_mean=10.0,
+                protection_sd=2.0,
+                raw_mean=0.0,
+                raw_sd=1.0,
+            ),
+            TraitTerm(name=TRAIT_CREATION, coefficient=2.0, raw_mean=0.0, raw_sd=1.0),
+            TraitTerm(name=TRAIT_USAGE_PRESSURE, coefficient=2.0, raw_mean=0.0, raw_sd=1.0),
+        )
+    )
+    assert trait_correction(nan_state, model) == 0.0
+    # Non-finite coefficient / standardisation are skipped.
+    bad_terms = ComplementarityModel(
+        terms=(
+            TraitTerm(name=TRAIT_CREATION, coefficient=nan, raw_mean=0.0, raw_sd=1.0),
+            TraitTerm(name=TRAIT_USAGE_PRESSURE, coefficient=1.0, raw_mean=nan, raw_sd=1.0),
+            TraitTerm(name=TRAIT_SPACING, coefficient=1.0, raw_sd=inf),
+        )
+    )
+    assert trait_correction(populated, bad_terms) == 0.0
+    # raw_sd <= 0 -> skipped.
+    degenerate = ComplementarityModel(
+        terms=(TraitTerm(name=TRAIT_CREATION, coefficient=5.0, raw_mean=0.0, raw_sd=0.0),)
+    )
+    assert trait_correction(populated, degenerate) == 0.0
+    # Negative clip bound.
+    neg = ComplementarityModel(
+        terms=(TraitTerm(name=TRAIT_CREATION, coefficient=-100.0, raw_mean=0.0, raw_sd=0.01),)
+    )
+    assert trait_correction(populated, neg) == pytest.approx(-2.0)
+    # Invalid bound rejected even on the zero-fallback path.
+    for bad_bound in (-1.0, nan, inf):
+        with pytest.raises(ValueError, match="max_abs"):
+            trait_correction(None, None, max_abs=bad_bound)
+
+
+def test_paired_single_cluster_ci_is_none() -> None:
+    y = np.array([100.0, 110.0, 90.0, 105.0])
+    cand = y + 1.0
+    ctrl = y + 3.0
+    out = paired_cluster_contrast(
+        y, cand, ctrl, np.array([7, 7, 7, 7]), np.array([3, 3, 3, 3]), draws=50, seed=535
+    )
+    assert out["delta_mse"] is not None and out["game_ci95"] is None
+    assert out["week_ci95_sensitivity"] is None
+    assert out["games"] == 1 and out["weeks"] == 1
+
+
+def _synthetic_panel(
+    *,
+    seg_possession: np.ndarray,
+    seasons: np.ndarray,
+    known_ords: np.ndarray,
+) -> PossessionPanel:
+    n_poss = int(len(known_ords))
+    n_seg = int(len(seg_possession))
+    return PossessionPanel(
+        season=seasons.astype(np.int64),
+        known_ord=known_ords.astype(np.int64),
+        is_playoff=np.zeros(n_poss, dtype=bool),
+        week_ord=known_ords.astype(np.int64),
+        game_code=np.arange(n_poss, dtype=np.int64),
+        y_pp100=np.full(n_poss, 100.0),
+        seg_possession=seg_possession.astype(np.int64),
+        seg_share=np.full(n_seg, 1.0),
+        seg_offense=np.tile(np.arange(1, 6, dtype=np.int32), (n_seg, 1)),
+        seg_defense=np.tile(np.arange(6, 11, dtype=np.int32), (n_seg, 1)),
+        player_ids=tuple(range(1, 11)),
+    )
+
+
+def test_compute_traits_rejects_malformed_panels() -> None:
+    params = default_params(SkillsConfig())
+    day_ord = DAY.toordinal()
+    shuffled = _synthetic_panel(
+        seg_possession=np.array([1, 0]),
+        seasons=np.array([2023, 2023]),
+        known_ords=np.array([day_ord, day_ord]),
+    )
+    with pytest.raises(ValueError, match="non-decreasing"):
+        compute_possession_traits(shuffled, [], params)
+    mixed_season = _synthetic_panel(
+        seg_possession=np.array([0, 1]),
+        seasons=np.array([2023, 2024]),
+        known_ords=np.array([day_ord, day_ord]),
+    )
+    with pytest.raises(ValueError, match="exactly one season"):
+        compute_possession_traits(mixed_season, [], params)
+
+
+def _verdict_gold() -> dict[str, object]:
+    return {
+        "all_regular": {
+            "delta_mse": -1.0,
+            "game_ci95": [-2.0, -0.1],
+            "delta_level_free_mse_point_diagnostic": -0.5,
+        },
+        "unseen_offense_lineup": {"delta_mse": -1.2},
+        "repeat_offense_lineup": {"delta_mse": -0.5},
+    }
+
+
+def _verdict_folds(
+    name: str,
+    *,
+    silver_delta: float,
+    silver_ci: list[float],
+    corrs: dict[int, float],
+) -> dict[str, object]:
+    folds: dict[str, object] = {}
+    gold_cis = {2023: [-3.8, -2.15], 2024: [-1.23, 0.27]}
+    for year in (2023, 2024, 2025):
+        if year == 2025:
+            delta, ci = silver_delta, silver_ci
+        else:
+            delta, ci = -1.0, gold_cis[year]
+        folds[str(year)] = {
+            "traits": {
+                name: {
+                    "slices": {
+                        "all_regular": {
+                            "n": 100,
+                            "delta_mse": delta,
+                            "game_ci95": ci,
+                            "week_ci95_sensitivity": ci,
+                        },
+                        "unseen_offense_lineup": {"delta_mse": delta},
+                    },
+                    "eval_correction": {"corr_with_additive_pred_eval_diagnostic": corrs[year]},
+                }
+            }
+        }
+    return folds
+
+
+def test_trait_verdict_branches_distinguish_traits() -> None:
+    gold = _verdict_gold()
+    # Silver-reversal branch: frozen Gold boolean stays True, carry-forward blocks.
+    usage_folds = _verdict_folds(
+        TRAIT_USAGE_PRESSURE,
+        silver_delta=1.632,
+        silver_ci=[0.867, 2.388],
+        corrs={2023: 0.019, 2024: 0.135, 2025: 0.195},
+    )
+    usage = _trait_verdict(TRAIT_USAGE_PRESSURE, gold, usage_folds)
+    assert usage["supported_descriptive"] is True
+    assert usage["verdict"] == "supported_descriptive_gold_only"
+    assert usage["season_stability_descriptive"]["silver_harmful_reversal_descriptive"] is True
+    assert usage["carry_forward_recommendation"] == "do_not_carry_forward_without_new_frozen_test"
+    assert usage["season_stability_descriptive"]["gold_folds_with_game_ci_crossing_zero"] == [2024]
+    assert usage["form_and_strength_caveat"]["uncentred_raw_product"] is True
+    assert usage["form_and_strength_caveat"]["main_effect_strength_correlated"] is False
+    # High-correlation caveat branch.
+    creation_folds = _verdict_folds(
+        TRAIT_CREATION,
+        silver_delta=-1.574,
+        silver_ci=[-2.521, -0.649],
+        corrs={2023: 0.381, 2024: 0.350, 2025: 0.261},
+    )
+    creation = _trait_verdict(TRAIT_CREATION, gold, creation_folds)
+    assert creation["supported_descriptive"] is True
+    assert creation["season_stability_descriptive"]["silver_harmful_reversal_descriptive"] is False
+    assert creation["carry_forward_recommendation"] == "descriptive_gold_support_retrospective_only"
+    caveat = creation["form_and_strength_caveat"]
+    assert caveat["main_effect_strength_correlated"] is True
+    assert caveat["pure_interaction_attribution"] == "unestablished_strength_correlated"
+    assert caveat["max_abs_corr_gold_folds"] == pytest.approx(0.381)
+    # Clean centred branch.
+    spacing_folds = _verdict_folds(
+        TRAIT_SPACING,
+        silver_delta=-0.477,
+        silver_ci=[-1.014, 0.069],
+        corrs={2023: 0.094, 2024: 0.085, 2025: 0.123},
+    )
+    spacing = _trait_verdict(TRAIT_SPACING, gold, spacing_folds)
+    assert spacing["supported_descriptive"] is True
+    scaveat = spacing["form_and_strength_caveat"]
+    assert scaveat["uncentred_raw_product"] is False
+    assert scaveat["main_effect_strength_correlated"] is False
+    assert scaveat["pure_interaction_attribution"] == "centred_difference_form"
+    # Machine-readable notes/fields must differ where diagnostics differ.
+    notes = {str(usage["note"]), str(creation["note"]), str(spacing["note"])}
+    assert len(notes) == 3
+    for verdict in (usage, creation, spacing):
+        assert verdict["trait"] in str(verdict["note"])
+        assert verdict["carry_forward_recommendation"] in str(verdict["note"])
+
+
+def test_cli_main_refuses_overwrite(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    existing = tmp_path / "evidence.json"
+    payload = b'{"keep": true}\n'
+    existing.write_bytes(payload)
+    with pytest.raises(FileExistsError):
+        main(
+            [
+                "--data-root",
+                str(tmp_path),
+                "--split-root",
+                str(tmp_path),
+                "--output",
+                str(existing),
+            ]
+        )
+    assert existing.read_bytes() == payload
 
 
 def _app(game_id: str, player: str, team: str, day: date, **kw: object) -> Appearance:
