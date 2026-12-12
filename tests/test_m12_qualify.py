@@ -148,6 +148,39 @@ def test_inventory_is_ten_arms_with_explicit_classification() -> None:
     assert by_arm["ei_daily"].source_kind == "rating_cache"
 
 
+def test_freeze_only_inventory_is_ten_arms_with_explicit_none_report_fields() -> None:
+    # Freeze + PRODUCERS alone must yield the full inventory (clean-checkout / CI
+    # installed-package layout); report fields stay explicitly None, never dropped.
+    inventory = q.build_arm_inventory(_freeze())
+    assert [item.arm for item in inventory] == list(q.ARMS)
+    for item in inventory:
+        assert item.calibration_head_projected is None
+        assert item.intercept is None
+        record = item.record()
+        assert record["calibration_head_projected"] is None
+        assert record["intercept"] is None
+        assert record["config_hash"]
+
+
+def test_lazy_arm_inventory_rebuilds_ten_arms(monkeypatch) -> None:
+    monkeypatch.setattr(q, "_ARM_INVENTORY_CACHE", None)
+    inventory = q.ARM_INVENTORY
+    assert [item.arm for item in inventory] == list(q.ARMS)
+    # In a checkout (or repo-root cwd) the committed report enriches the fields.
+    for item in inventory:
+        assert item.calibration_head_projected is not None
+        assert item.intercept is not None
+
+
+def test_arm_inventory_access_fails_loudly_when_freeze_not_locatable(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(q, "_ARM_INVENTORY_CACHE", None)
+    monkeypatch.setattr(q, "_research_candidates", lambda name: (tmp_path / "absent" / name,))
+    with pytest.raises(FileNotFoundError, match="not found"):
+        q.ARM_INVENTORY
+
+
 def test_config_hash_drift_fails_closed() -> None:
     with pytest.raises(ValueError, match="config_hash drift"):
         q.require_config_hash("arm_a", "0" * 64, "a" * 64)

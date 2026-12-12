@@ -32,7 +32,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -245,8 +245,11 @@ class ArmInventory:
     game_cold: float | None
     game_replacement_total: float | str | None
     freeze_status: str | None
-    calibration_head_projected: dict[str, float]
-    intercept: float
+    # Report-dependent fields: filled by build_arm_inventory(freeze, report) and by
+    # the lazy ARM_INVENTORY loader when the published report is locatable; None in a
+    # freeze-only inventory (never silently dropped from the record).
+    calibration_head_projected: dict[str, float] | None
+    intercept: float | None
     producer_module: str
     permitted_daily_update: PermittedDailyUpdate
     permitted_basis: str
@@ -269,7 +272,11 @@ class ArmInventory:
             "game_cold": self.game_cold,
             "game_replacement_total": self.game_replacement_total,
             "freeze_status": self.freeze_status,
-            "calibration_head_projected": dict(self.calibration_head_projected),
+            "calibration_head_projected": (
+                dict(self.calibration_head_projected)
+                if self.calibration_head_projected is not None
+                else None
+            ),
             "intercept": self.intercept,
             "producer_module": self.producer_module,
             "permitted_daily_update": self.permitted_daily_update,
@@ -310,26 +317,32 @@ def _float_map(values: Mapping[str, Any], what: str) -> dict[str, float]:
 
 
 def build_arm_inventory(
-    freeze: Mapping[str, Any], report: Mapping[str, Any]
+    freeze: Mapping[str, Any], report: Mapping[str, Any] | None = None
 ) -> tuple[ArmInventory, ...]:
     """Derive the ten-arm inventory from the #349 freeze pins plus the producer table.
 
-    Fixed settings (config hash, freeze, artifact digests, cold/game-cold priors,
-    calibration head, intercept) come from the freeze and the published M11 report.
-    The permitted-update classification and live-producer fields come from the explicit
+    Fixed settings (config hash, freeze, artifact digests, cold/game-cold priors)
+    come from the freeze; calibration head and intercept additionally come from the
+    published M11 report when one is supplied. With ``report=None`` those two fields
+    are explicitly ``None`` (freeze-only inventory) rather than fabricated. The
+    permitted-update classification and live-producer fields come from the explicit
     ``PRODUCERS`` table above; an arm missing there fails closed rather than defaulting.
+    A supplied report missing any arm's head/intercept also fails closed.
     """
     pins = {str(pin["arm"]): pin for pin in pin_exports(freeze)}
     models = _nested(freeze, "models")
-    heads = _nested(report, "m11", "heads", "projected")
-    intercepts_raw = _nested(report, "m11", "development_intercepts")
+    heads: Mapping[str, Any] = {}
+    intercepts_raw: Mapping[str, Any] = {}
+    if report is not None:
+        heads = _nested(report, "m11", "heads", "projected")
+        intercepts_raw = _nested(report, "m11", "development_intercepts")
     out: list[ArmInventory] = []
     for arm in ARMS:
         if arm not in PRODUCERS:
             raise ValueError(f"{arm}: no producer classification recorded")
         if arm not in pins or arm not in models:
             raise ValueError(f"{arm}: missing from the #349 freeze")
-        if arm not in heads or arm not in intercepts_raw:
+        if report is not None and (arm not in heads or arm not in intercepts_raw):
             raise ValueError(f"{arm}: missing frozen head/intercept in the M11 report")
         entry = models[arm]
         pin = pins[arm]
@@ -361,8 +374,10 @@ def build_arm_inventory(
                 freeze_status=str(entry["freeze_status"])
                 if entry.get("freeze_status") is not None
                 else None,
-                calibration_head_projected=_float_map(heads[arm], f"{arm} head"),
-                intercept=float(intercepts_raw[arm]),
+                calibration_head_projected=(
+                    _float_map(heads[arm], f"{arm} head") if report is not None else None
+                ),
+                intercept=float(intercepts_raw[arm]) if report is not None else None,
                 producer_module=producer.producer_module,
                 permitted_daily_update=producer.permitted_daily_update,
                 permitted_basis=producer.permitted_basis,
@@ -376,9 +391,43 @@ def build_arm_inventory(
     return tuple(out)
 
 
+def _research_candidates(name: str) -> tuple[Path, ...]:
+    """Committed ``docs/research`` locations, checkout-relative then cwd-relative.
+
+    The module-relative candidate works in a source checkout (``PYTHONPATH=src``);
+    the cwd candidate covers a pip-installed package run from a repository root
+    (the hosted-CI layout, where ``docs/research`` is not shipped in the wheel).
+    """
+    return (
+        Path(__file__).resolve().parents[3] / "docs" / "research" / name,
+        Path.cwd() / "docs" / "research" / name,
+    )
+
+
+def research_file(name: str) -> Path:
+    """Locate a committed research file or fail loudly listing the searched paths."""
+    candidates = _research_candidates(name)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    searched = ", ".join(str(candidate) for candidate in candidates)
+    raise FileNotFoundError(f"Committed research file {name} not found; searched: {searched}")
+
+
+def _find_research_file(name: str) -> Path | None:
+    for candidate in _research_candidates(name):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def load_frozen_report(path: Path | None = None) -> dict[str, Any]:
-    """The published M11 report holding frozen heads, intercepts and weights."""
-    return dict(read_json(path if path is not None else m11_final.REPORT))
+    """The published M11 report holding frozen heads, intercepts and weights.
+
+    With no explicit path the committed report is located (checkout or repo-root
+    cwd) and a missing file raises ``FileNotFoundError`` — never a silent empty.
+    """
+    return dict(read_json(path if path is not None else research_file(m11_final.REPORT.name)))
 
 
 def frozen_weights(
@@ -401,15 +450,59 @@ def frozen_weights(
     return game_weights, poss_weights, members
 
 
-def _default_inventory() -> tuple[ArmInventory, ...]:
-    """Inventory from the checkout's freeze/report; empty only outside a source tree."""
-    try:
-        return build_arm_inventory(dict(read_json(m11_final.FREEZE)), load_frozen_report())
-    except Exception:
-        return ()
+def _with_report_fields(
+    inventory: Sequence[ArmInventory], report: Mapping[str, Any]
+) -> tuple[ArmInventory, ...]:
+    """Fill calibration head/intercept from the published report (strict, fail-closed)."""
+    heads = _nested(report, "m11", "heads", "projected")
+    intercepts_raw = _nested(report, "m11", "development_intercepts")
+    out: list[ArmInventory] = []
+    for item in inventory:
+        if item.arm not in heads or item.arm not in intercepts_raw:
+            raise ValueError(f"{item.arm}: missing frozen head/intercept in the M11 report")
+        out.append(
+            replace(
+                item,
+                calibration_head_projected=_float_map(heads[item.arm], f"{item.arm} head"),
+                intercept=float(intercepts_raw[item.arm]),
+            )
+        )
+    return tuple(out)
 
 
-ARM_INVENTORY: tuple[ArmInventory, ...] = _default_inventory()
+def _load_default_inventory() -> tuple[ArmInventory, ...]:
+    """Ten-arm inventory from the committed freeze + PRODUCERS constants.
+
+    The freeze is essential: if it cannot be located this raises
+    ``FileNotFoundError`` (loud at the use site, never a silent empty tuple).
+    The published report is an enrichment only: when locatable it fills the
+    head/intercept fields, otherwise they stay explicitly ``None``.
+    """
+    freeze = dict(read_json(research_file(m11_final.FREEZE.name)))
+    inventory = build_arm_inventory(freeze)
+    report_path = _find_research_file(m11_final.REPORT.name)
+    if report_path is not None:
+        inventory = _with_report_fields(inventory, dict(read_json(report_path)))
+    return inventory
+
+
+_ARM_INVENTORY_CACHE: tuple[ArmInventory, ...] | None = None
+
+
+def __getattr__(name: str) -> Any:
+    """Lazy ``ARM_INVENTORY`` (PEP 562): built on first access, never at import.
+
+    Importing this module must succeed in any layout (source checkout or
+    pip-installed package without ``docs/research`` shipped); accessing
+    ``ARM_INVENTORY`` builds the ten-arm inventory from committed inputs or
+    raises a clear ``FileNotFoundError``.
+    """
+    if name == "ARM_INVENTORY":
+        global _ARM_INVENTORY_CACHE
+        if _ARM_INVENTORY_CACHE is None:
+            _ARM_INVENTORY_CACHE = _load_default_inventory()
+        return _ARM_INVENTORY_CACHE
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def frozen_heads_intercepts(
@@ -1310,7 +1403,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         required=True,
         help="comparator manifest JSON (must not exist; outside the repository)",
     )
-    parser.add_argument("--report", type=Path, default=m11_final.REPORT)
+    parser.add_argument(
+        "--report",
+        type=Path,
+        default=None,
+        help="published M11 report JSON (default: committed docs/research/m11-final-benchmark.json)",
+    )
     parser.add_argument("--per-season-days", type=int, default=5)
     parser.add_argument(
         "--probe-only",
@@ -1325,7 +1423,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise ValueError(f"Output must be outside the repository: {output}")
     if output.exists():
         raise ValueError(f"Refusing to overwrite existing comparator manifest: {output}")
-    freeze: dict[str, Any] = dict(read_json(m11_final.FREEZE))
+    freeze: dict[str, Any] = dict(read_json(research_file(m11_final.FREEZE.name)))
     report = load_frozen_report(args.report)
     inventory = build_arm_inventory(freeze, report)
     heads, intercepts = frozen_heads_intercepts(report)
