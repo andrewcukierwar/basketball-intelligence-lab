@@ -56,13 +56,16 @@ Design (all rules frozen here, none tuned on scored outcomes):
   expected) and the #309 pace proxy, identical across arms. Missing
   exposure yields a ``None`` mean plus a fallback flag, never a zero;
   a zero expected live-TOV exposure yields a zero STL mean (capped).
-* **Foul separation honesty.** Player-level committed foul-type splits
-  (offensive / technical / flagrant) are *not* reliably available: the
-  features-v2 foul table lacks a committing-player id, pilot fouls are
-  team lumps, and the box ``pf`` definition is undocumented beyond the
-  primitive source field. Box PF is treated strictly as the official
-  personal-foul count; no committed-foul-type or team/technical split is
-  claimed anywhere in this module.
+* **Foul separation honesty.** Pilot play-by-play distinguishes committing
+  player x foul type for pilot-covered games (foul-event label plus the
+  PLAYER1_ID actor; ``bil.features.pbp`` also labels foul types with the
+  committing team), but it is neither joined nor checked in this PR: the
+  derived features-v2 foul table drops the committing player (it keeps
+  foul_type, committing team and drawn_player_id), and the box ``pf``
+  definition is undocumented beyond the primitive source field. Box PF
+  remains the scored target, treated strictly as the official
+  personal-foul count; committed-type splits are out of scope for #560,
+  not unavailable in principle, and no such split is claimed here.
 * **Distributions (net-new).** Each arm mean is scored under (a) a Poisson
   baseline (variance = mean; the #557 ``poisson_log_score`` with its
   declared floor) and (b) a negative-binomial-2 candidate
@@ -1855,10 +1858,14 @@ def run_evidence(
             "minutes_bands": ["<10", "10-20", "20-30", "30+"],
             "tail_definitions": TAIL_DEFINITIONS,
             "foul_separation": (
-                "player-level committed foul-type splits (offensive/technical) are NOT "
-                "reliably available (features-v2 foul table lacks committing player id; "
-                "pilot fouls are team lumps; box pf definition undocumented beyond the "
-                "primitive source field); box PF treated as official personal-foul count"
+                "pilot play-by-play (foul label + PLAYER1_ID actor) distinguishes "
+                "committing player x foul type for pilot-covered games but is neither "
+                "joined nor checked here; the features-v2 foul table drops the "
+                "committing player (keeps foul_type, committing team, "
+                "drawn_player_id); box PF remains the scored target (official "
+                "personal-foul count; definition undocumented beyond the primitive "
+                "source field); committed-type splits are out of scope for #560, "
+                "not unavailable in principle"
             ),
             "off_ball_value": "outputs cannot establish off-ball defensive value",
         },

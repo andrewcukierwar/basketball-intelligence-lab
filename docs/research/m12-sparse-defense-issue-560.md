@@ -82,14 +82,16 @@ recorded box events, nothing more.
     possessions faced × (opponent fouls-drawn-per-possession shrunk /
     league rate) — the #555 rate-kind combination — with PF means capped
     at 6.
-- **Foul separation honesty.** Player-level committed foul-type splits
-  (offensive/technical) are **not reliably available**: the features-v2 foul
-  table lacks a committing-player id, pilot fouls are team lumps, and the
-  box `pf` definition is undocumented beyond the primitive source field.
-  Box PF is treated strictly as the official personal-foul count; no
-  committed-type or team/technical split is claimed. (The #555 pilot
-  *drawn*-foul and dead-ball FT classes distinguish team-level events, not
-  which defender committed a foul.)
+- **Foul separation honesty.** Pilot play-by-play distinguishes committing
+  player × foul type for pilot-covered games (foul-event label plus the
+  PLAYER1_ID actor; `bil.features.pbp` also labels foul types with the
+  committing team), but it is neither joined nor checked in this PR. The
+  derived features-v2 foul table drops the committing player (it keeps
+  `foul_type`, committing team and `drawn_player_id`), and the box `pf`
+  definition is undocumented beyond the primitive source field. Box PF
+  remains the scored target, treated strictly as the official
+  personal-foul count; committed-type splits are out of scope for #560,
+  not unavailable in principle, and no such split is claimed here.
 - **Distributions.** Every arm mean is scored under Poisson (variance =
   mean; #557 floor 1e-6, floored predictions counted) and NegBin-2
   (variance = μ + μ²/r). `r` is estimated by method of moments from the
@@ -217,9 +219,13 @@ export found zero STL/BLK cap violations and zero exposure-null means.
 ## Limitations
 
 - Box PF is the official personal-foul count with an undocumented
-  beyond-primitive definition; committed foul-type splits (offensive,
-  technical, flagrant, loose-ball) are not available at player level (see
-  Design). Nothing here separates team/technical fouls at the player level.
+  beyond-primitive definition, and it remains the scored target here.
+  Committed foul-type splits are out of scope for #560, not unavailable in
+  principle: pilot play-by-play (foul label + PLAYER1_ID actor)
+  distinguishes committing player × foul type for pilot-covered games,
+  but it is neither joined nor checked in this PR, and the derived
+  features-v2 foul table drops the committing player. Nothing in these
+  outputs separates committed foul types at the player level.
 - Opponent live TOVs are a box-TOV × 0.55 approximation, not pilot
   steal-actor classification; the pilot loader was not joined, so pilot
   missingness (16–50 rejected team-games/season in #555, never admitted as
