@@ -231,9 +231,11 @@ def _reseal(output: Path, manifest: dict) -> None:
     (output / "reference.json").write_text(json.dumps(manifest))
 
 
-def test_fixture_roundtrip_and_drift_fail_closed(tmp_path: Path) -> None:
+def test_fixture_roundtrip_and_drift_fail_closed(tmp_path: Path, monkeypatch) -> None:
     fixture, output = _mini_fixture(tmp_path)
     ref.write_fixture(fixture, output, parquet=False)
+    original = json.loads((output / "reference.json").read_text())
+    monkeypatch.setattr(ref, "REFERENCE_CONTENT_SHA256", ref._content_digest(original))
     loaded = ref.read_fixture(output)
     assert loaded.possessions["matched_arc"].shape == (40,)
     # Count drift is rejected on read even with a re-sealed canonical manifest digest.
@@ -299,15 +301,44 @@ def test_read_fixture_rejects_clock_pin_drift(tmp_path: Path) -> None:
         ref.read_fixture(output)
 
 
-def test_verify_fixture_rejects_drifted_ensemble_score(tmp_path: Path) -> None:
-    fixture, _ = _mini_fixture(tmp_path)
-    tampered = dict(fixture.possessions)
-    # Corrupt the ensemble predictions: their scored MSE can no longer match the pins,
-    # and the full frozen counts are not met by a 40-row synthetic fixture.
-    tampered["ensemble_all"] = np.asarray(fixture.possessions["y"]) + 500.0
-    bad = ref.ReferenceFixture(possessions=tampered, games=fixture.games, manifest=fixture.manifest)
-    with pytest.raises(ValueError):
-        ref.verify_fixture(bad)
+@pytest.mark.parametrize("change", ["key", "weights", "heads", "scores", "calibrated", "cohort"])
+def test_independent_pin_rejects_regenerated_fixture(tmp_path, monkeypatch, change):
+    fixture, output = _mini_fixture(tmp_path)
+    ref.write_fixture(fixture, output, parquet=False)
+    pristine = json.loads((output / "reference.json").read_text())
+    monkeypatch.setattr(ref, "REFERENCE_CONTENT_SHA256", ref._content_digest(pristine))
+    expected = "external M11 reference pin"
+    if change == "key":
+        fixture.games["game_id"][0] = 999
+    elif change == "weights":
+        weights = fixture.manifest["weights"]
+        weights["game_weights"]["all"] = [9.0, 9.0]
+        weights["sha256"] = ref.records_digest({k: v for k, v in weights.items() if k != "sha256"})
+    elif change == "heads":
+        fixture.manifest["heads"] = {"arc": {"a": 5}}
+    elif change == "scores":
+        fixture.manifest["scores"]["games"][ref.GOLD]["projected"]["arc"]["margin_rmse"] = 99
+    elif change == "calibrated":
+        fixture.manifest["intercepts"]["arc"] = 5.0
+        expected = "Calibration mismatch"
+    else:
+        fixture.games["cohort"][0] = 9
+        expected = "Unregistered cohort"
+    regenerated = tmp_path / "regenerated"
+    ref.write_fixture(fixture, regenerated, parquet=False)
+    with pytest.raises(ValueError, match=expected):
+        ref.read_fixture(regenerated)
+
+
+def test_verify_fixture_rejects_in_memory_ensemble_drift(tmp_path, monkeypatch):
+    fixture, output = _mini_fixture(tmp_path)
+    ref.write_fixture(fixture, output, parquet=False)
+    pristine = json.loads((output / "reference.json").read_text())
+    monkeypatch.setattr(ref, "REFERENCE_CONTENT_SHA256", ref._content_digest(pristine))
+    loaded = ref.read_fixture(output)
+    loaded.possessions["ensemble_all"][0] += 500.0
+    with pytest.raises(ValueError, match="column digest mismatch"):
+        ref.verify_fixture(loaded)
 
 
 def test_game_id_digest_is_order_independent() -> None:

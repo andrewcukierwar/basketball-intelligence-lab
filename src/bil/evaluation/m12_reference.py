@@ -586,6 +586,39 @@ def _key_digests(
     return out
 
 
+# External anchor from the independently reproduced #349/#522 replay. Exclude
+# container choices (NPZ compression, optional Parquet), but bind all logical
+# columns, cohort keys, model parameters, input pins and frozen scores.
+REFERENCE_CONTENT_SHA256 = "a2ac8b00f6cc26069b614cc6715c3037d1af81b7c1dee3a64c53599be884d43d"
+
+
+def _content_digest(manifest: Mapping[str, Any]) -> str:
+    return records_digest(
+        {
+            key: value
+            for key, value in manifest.items()
+            if key not in {"array_sha256", "parquet", "manifest_sha256"}
+        }
+    )
+
+
+def _verify_reference(fixture: ReferenceFixture) -> None:
+    manifest = fixture.manifest
+    _verify_manifest_pins(manifest)
+    _verify_fixture_keys(fixture.possessions, fixture.games, manifest)
+    for arm in ALL_ARMS:
+        expected = fixture.possessions[f"matched_{arm}"] + manifest["intercepts"][arm]
+        if not np.array_equal(expected, fixture.possessions[f"calibrated_{arm}"]):
+            raise ValueError(f"Calibration mismatch for {arm}")
+    if _content_digest(manifest) != REFERENCE_CONTENT_SHA256:
+        raise ValueError("Fixture differs from the external M11 reference pin")
+    for section, arrays in (("possessions", fixture.possessions), ("games", fixture.games)):
+        if {key: _digest_array(array) for key, array in arrays.items()} != manifest[
+            "column_sha256"
+        ][section]:
+            raise ValueError(f"Fixture {section} column digest mismatch")
+
+
 def _verify_manifest_pins(manifest: Mapping[str, Any]) -> None:
     """Require self-consistent weight digests and the frozen pace/context clock pins."""
     weights = manifest.get("weights")
@@ -689,16 +722,6 @@ def read_fixture(output: Path) -> ReferenceFixture:
     for name in ("possessions", "games"):
         if array_digests.get(name) != sha256_file(output / f"{name}.npz"):
             raise ValueError(f"Fixture {name}.npz differs from its pinned digest")
-    column_digests = manifest.get("column_sha256", {})
-    for section, section_arrays in (("possessions", possessions), ("games", games)):
-        pinned = column_digests.get(section, {})
-        if set(pinned) != set(section_arrays):
-            raise ValueError(
-                f"Fixture {section} columns are missing or malformed: {sorted(section_arrays)}"
-            )
-        for key, array in section_arrays.items():
-            if pinned[key] != _digest_array(array):
-                raise ValueError(f"Fixture {section}.{key} differs from its pinned column digest")
     if manifest.get("key_sha256") != _key_digests(possessions, games):
         raise ValueError("Fixture possession/game keys differ from their pinned digests")
     for arm in ALL_ARMS:
@@ -715,8 +738,9 @@ def read_fixture(output: Path) -> ReferenceFixture:
     for key in ("ensemble_all_projected", "ensemble_base_projected"):
         if key not in games:
             raise ValueError(f"Game fixture missing {key}")
-    _verify_fixture_keys(possessions, games, manifest)
-    return ReferenceFixture(possessions=possessions, games=games, manifest=manifest)
+    fixture = ReferenceFixture(possessions=possessions, games=games, manifest=manifest)
+    _verify_reference(fixture)
+    return fixture
 
 
 def _verify_fixture_keys(
@@ -724,6 +748,9 @@ def _verify_fixture_keys(
     games: Mapping[str, NDArray[Any]],
     manifest: Mapping[str, Any],
 ) -> None:
+    for arrays in (possessions, games):
+        if not np.isin(arrays["cohort"], np.arange(len(COHORT_LABELS))).all():
+            raise ValueError("Unregistered cohort in fixture")
     poss_keys = list(
         zip(possessions["game_id"].tolist(), possessions["possession_seq"].tolist(), strict=True)
     )
@@ -750,7 +777,7 @@ def _verify_fixture_keys(
 def verify_fixture(fixture: ReferenceFixture) -> dict[str, Any]:
     """Rescore a fixture and require the pinned ensemble and per-arm scores within tolerance."""
     manifest = fixture.manifest
-    _verify_manifest_pins(manifest)
+    _verify_reference(fixture)
     gaps: dict[str, float] = {}
     summary: dict[str, Any] = {"cohorts": {}}
     for label in COHORT_LABELS:

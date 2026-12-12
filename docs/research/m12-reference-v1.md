@@ -59,3 +59,15 @@ Writes stay in the chosen output directory; the private data tree and every fami
 - Development evidence only: no untouched cohort is admitted, and playoff ensembles remain inconclusive (supplement §3). A shortened or reconstructed reference cannot stand in for this full ensemble under the M12 contract.
 - `actual_established` game scores are pinned and cross-checked against the frozen record but are not exported as fixture columns; the exported diagnostic is the full actual-minutes view.
 - The fixture is a scoring reference, not a deployable forecast: calibrated and level-free views are post-hoc decompositions of the matched view, and actual-minutes predictions use oracle lineups.
+
+### Independent fixture pin
+
+The trusted reader and scorer require `REFERENCE_CONTENT_SHA256` in the
+module. Two independent local replays yielded the same logical digest.
+It binds the exact column contents, keys, cohorts, model heads, weights,
+intercepts and scores, including the diagnostic views. Rewriting the files
+and generating a new receipt cannot change this anchor. Packaging details
+(NPZ compression bytes, optional Parquet export and outer manifest seal)
+are excluded. Use the verified NPZ reader for scoring. Parquet is a
+convenience export. A platform-dependent numerical change to a column
+requires investigation even if its aggregate score stays within tolerance.
