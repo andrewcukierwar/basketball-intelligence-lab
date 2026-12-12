@@ -133,17 +133,17 @@ with the downstream holdback decision described below.
 | ast_per_36 | -0.1541 | -0.1223 | -0.1315 | candidate_decay_shrunk | 0.930 dev (n=213) |
 | blk_per_36 | -0.0607 | -0.0736 | -0.0597 | candidate_decay_shrunk | 0.934 dev (n=213) |
 | dreb_per_36 | -0.0664 | -0.1070 | -0.0623 | candidate_decay_shrunk | 0.953 dev (n=213) |
-| fg2_pct | -0.0071 | -0.0072 | -0.0074 | candidate_decay_shrunk | 0.929 dev (n=127) |
-| fg3_pct | -0.0112 | -0.0103 | -0.0122 | **simpler_career_shrunk (tie)** | 0.991 dev (n=111) |
-| fg3_share | -0.0175 | -0.0161 | -0.0169 | candidate_decay_shrunk | 0.938 dev (n=160) |
+| fg2_pct | -0.0071 | -0.0072 | -0.0074 | candidate_decay_shrunk | 0.945 dev (n=201) |
+| fg3_pct | -0.0112 | -0.0103 | -0.0122 | **simpler_career_shrunk (tie)** | 0.995 dev (n=200) |
+| fg3_share | -0.0175 | -0.0161 | -0.0169 | candidate_decay_shrunk | 0.942 dev (n=207) |
 | fga_per_36 | -0.1238 | -0.1394 | -0.1526 | candidate_decay_shrunk | 0.958 dev (n=213) |
-| ft_pct | -0.0108 | -0.0128 | -0.0268 | candidate_decay_shrunk | 0.750 dev (n=52) **HELD BACK** |
-| fta_per_36 | -0.1649 | -0.1866 | -0.1646 | candidate_decay_shrunk | 0.906 dev (n=213) |
-| midrange_pct | -0.0178 | -0.0145 | -0.0150 | candidate_decay_shrunk | 0.973 dev (n=113) |
+| ft_pct | -0.0108 | -0.0128 | -0.0268 | candidate_decay_shrunk | 0.850 dev (n=187) **HELD BACK** |
+| fta_per_36 | -0.1654 | -0.1866 | -0.1646 | candidate_decay_shrunk | 0.906 dev (n=213) |
+| midrange_pct | -0.0178 | -0.0145 | -0.0150 | candidate_decay_shrunk | 0.984 dev (n=192) |
 | midrange_share | -0.0115 | -0.0104 | -0.0174 | candidate_decay_shrunk | 0.966 dev (n=207) |
 | oreb_per_36 | -0.0950 | -0.0953 | -0.0834 | candidate_decay_shrunk | 0.915 dev (n=213) |
 | pf_per_36 | -0.0693 | -0.0652 | -0.0529 | candidate_decay_shrunk | 0.915 dev (n=213) |
-| rim_pct | -0.0097 | -0.0113 | -0.0112 | candidate_decay_shrunk | 0.922 dev (n=116) |
+| rim_pct | -0.0097 | -0.0113 | -0.0112 | candidate_decay_shrunk | 0.932 dev (n=192) |
 | rim_share | -0.0126 | -0.0130 | -0.0136 | candidate_decay_shrunk | 0.918 dev (n=207) |
 | stl_per_36 | -0.0527 | -0.0623 | -0.0863 | candidate_decay_shrunk | 0.897 dev (n=213) **HELD BACK** |
 | tov_per_36 | -0.0749 | -0.0543 | -0.0624 | candidate_decay_shrunk | 0.930 dev (n=213) |
@@ -179,7 +179,7 @@ null by construction — no witnessed injury data exists in the pins to
 condition on). Highlights: predictive coverage is flat across age bands
 (0.92–0.94 for `ast_per_36`), across trade status (0.925 first-game-after-
 trade vs 0.922 otherwise), and across absence-proxy gaps; exposure
-buckets show pooled cold_0 coverage 0.836–0.982 by channel
+buckets show pooled cold_0 coverage 0.868–0.986 by channel
 (descriptive; `ft_pct` lowest — see the dev-based decision below).
 
 **Weak cold intervals / downstream uncertainty.** Mean selection and
@@ -191,8 +191,8 @@ tested). A channel is held back — reported as uncertified, never as
 certified — if either cold bucket fails separately: fewer than 30 dev
 denominator rows in cold_0 *or* in 1_4, or observed dev predictive
 coverage below the nominal 0.90 level in either bucket. On these pins,
-with every bucket at n≥52, exactly two channels are held back:
-`ft_pct` (cold_0 dev coverage 0.750, n=52) and `stl_per_36` (0.897,
+with every bucket at n≥187, exactly two channels are held back:
+`ft_pct` (cold_0 dev coverage 0.850, n=187) and `stl_per_36` (0.897,
 n=213, just below nominal). All other channels are dev-supported
 (no holdback) — a statement about dev evidence, not certification of
 future coverage. Consumers must honour `uncertainty_selection` per
@@ -200,6 +200,27 @@ channel; the mean recommendation does not endorse the SD. In the
 pregame export the same per-channel status travels with every row
 (`selected_<channel>_uncertainty_status`); before the 2023-07-01
 cutoff it is `no_certification_pre_cutoff` on every channel.
+
+### Counting games with evidence (#589)
+
+Version 2 counts a game for a channel only when the denominator is positive.
+A player who took no free throws still appeared, and positive minutes support
+a measured zero for attempts per 36. The game supplies no evidence about
+free-throw accuracy. The same rule applies to player and league totals,
+the last ten games with evidence and the history buckets.
+
+In the original dev sample, up to 429 of 755 rows in the 1–4 game bucket for
+free-throw accuracy could have counted games without exposure. Corresponding
+upper bounds were 260/927 for midrange accuracy, 221/927 at the rim, 195/755
+for threes and 140/755 for twos. These figures describe possible overlap.
+The replay moved cold free-throw coverage from 39/52 to 159/187 and left
+604 rows in the 1–4 bucket. The 1–4 offensive rebound coverage is close to
+the threshold at 0.90066 on 755 rows.
+
+All 17 selected half-lives, shrinkage constants, mean recommendations and
+uncertainty decisions matched the original run. Individual estimates and
+losses can change. For example, fit loss per unit for turnovers per 36
+went from 1.119742 to 1.119738.
 
 ## Outputs: scoring CSV vs true pregame export
 
@@ -226,6 +247,15 @@ cutoff it is `no_certification_pre_cutoff` on every channel.
   arms = candidate everywhere except `fg3_pct=career_shrunk`; `ft_pct`
   and `stl_per_36` carry the held-back uncertainty status.
 
+For each channel, read `selected_<channel>_exposure` in the selected arm's
+units, `selected_<channel>_covered` as the number of prior games with
+positive exposure, and `selected_<channel>_fallback` to distinguish a
+prior estimate from player support. The 2023-10-01 export flagged 47 of
+9,163 player-channel estimates as fallbacks. The scoring file also carries
+`candidate_<channel>_fallback`. A CLI selection at or after the cutoff
+requires both 2021 and 2022 in `--seasons` and in the loaded data.
+An unsupported fitted half-life raises an error.
+
 ## Reproducible commands
 
 ```bash
@@ -246,12 +276,13 @@ evidence (not checked against an external pin, as in #554 — the manifest
 is self-referential for the shot file); what is checked is the pilot
 lineage (`pilot_manifest_sha256` against `season_sources()`) and
 `shot.parquet` against the manifest's own shot digest. Any checked
-mismatch fails closed. Replay cost on the pinned folds: ~82 s wall,
-~0.40 GiB peak (macOS `ru_maxrss`), 2 threads, DuckDB capped at 2 GiB —
-inside the 3 GiB / 2-thread budget. Outputs stay outside the repo; the
-reviewed run is at `/private/tmp/bil546-final4.5jd36i/evidence.json`
-(SHA-256 `9e282f1bb08562e3134a23fd6d2f49c66a665b8bf28b1b096a153183e2d9471c`)
-with `scoring-diagnostic.csv` and `pregame-2023-10-01.csv` beside it.
+mismatch fails closed. The #589 replay took 85 seconds and 0.35 GiB peak
+memory with two threads. Each output requires a new file. The evidence
+records the module SHA-256
+`7520ec85e4ae1482dcf2ee1a16817a0647e204c6fe1bf1ccaa2b1f6fdd51e197`.
+The run's JSON SHA-256 was
+`d6346ea87ed441499aca92890ca9c0b708c04183091dea4eb1efe0ec41099dc1`.
+Timing and memory fields can change across runs.
 
 ## Limitations and follow-ups
 

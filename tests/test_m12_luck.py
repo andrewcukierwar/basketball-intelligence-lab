@@ -501,3 +501,28 @@ def test_choose_for_548_rule() -> None:
     }
     no2p["dev_pooled"]["contrasts"]["ft3p_2p25_minus_ft3p"]["delta_mse"] = 0.5
     assert choose_for_548(no2p)["choice_for_548"] == "ft3p"
+
+
+@pytest.mark.parametrize(
+    "missing", ["possession_segment", "attempt_ledger", "score_ledger", "stint_ledger"]
+)
+def test_unlisted_split_input_rejected_before_read(tmp_path, missing):
+    import json
+    from types import SimpleNamespace
+
+    from bil.models.m12_luck import SPLIT_TABLES, _load_season
+
+    source = SimpleNamespace(label="2022-23", pilot_manifest_sha256="p", row_manifest_sha256="r")
+    d = tmp_path / source.label
+    d.mkdir()
+    (d / "manifest.json").write_text(
+        json.dumps(
+            dict(
+                pilot_manifest_sha256="p",
+                row_manifest_sha256="r",
+                output_sha256={t: "a" * 64 for t in SPLIT_TABLES if t != missing},
+            )
+        )
+    )
+    with pytest.raises(ValueError, match="required output hashes"):
+        _load_season(tmp_path, tmp_path, source, store_possessions=True, ft_evidence=None)
