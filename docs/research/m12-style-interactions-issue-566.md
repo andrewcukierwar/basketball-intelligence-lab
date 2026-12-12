@@ -15,19 +15,26 @@ frozen rule; all three interactions are suppressed for adoption and the
 main-effects control is retained everywhere.
 
 - `orb_share_box`: Gold-pooled log-loss delta −0.000104 (candidate 0.559095
-  vs control 0.559199), Holm-adjusted p = 0.0 (raw bootstrap p < 0.0001),
+  vs control 0.559199), Holm-adjusted p = 0.0006 (raw bootstrap p = 0.0002
+  with the (k+1)/(B+1) correction),
   MAE window interval wholly below zero, both Gold seasons negative — but
-  the unseen-pairing slice is **empty** (0 rows: every ordered pair has met
-  on earlier dates by 2023 under the full expanding history), so the frozen
-  qualification rule fails. The effect is also minute in absolute terms
-  (−0.28% relative MAE). Recorded as a detectable-but-not-qualified signal,
-  not an adoption.
+  the unseen-pairing slice is **empty** (0 rows: every unordered pair has met
+  on earlier dates by 2023 under the full expanding history; the code keys
+  pairs as unordered frozensets, and ordered keys are likewise exhausted —
+  435/435 unordered and 870/870 ordered pairs appear in 2019–2022 schedules),
+  so the frozen qualification rule fails (`unseen_slice_empty=true`,
+  `unseen_slice_rows=0` in the evidence). The effect is also minute in
+  absolute terms (−0.28% relative MAE). Recorded as a
+  detectable-but-not-qualified signal, not an adoption.
 - `rim_share`: Gold-pooled log-loss delta −0.0000090, Holm-adjusted
-  p = 0.107 (raw 0.054); MAE interval includes zero. Not qualified. The eFG
-  secondary is likewise inconclusive (−0.000004 MAE, interval spans zero).
+  p = 0.129 (raw 0.064, trial-weighted bootstrap); MAE interval includes
+  zero. Not qualified. The eFG secondary is likewise inconclusive
+  (−0.000004 MAE, interval spans zero).
 - `tov_rate`: Gold-pooled log-loss delta +0.0000037 (wrong direction;
-  2024–25 positive, 2023–24 slightly negative), Holm-adjusted p = 0.213.
-  Not qualified.
+  2024–25 positive, 2023–24 slightly negative), Holm-adjusted p = 0.201.
+  Not qualified. (The diagnostic #486 overlay for this channel, below,
+  shows a qualified-*looking* interval against the skills arm; it remains
+  diagnostic-only — no witnessed clock — and cannot qualify the channel.)
 
 Fitted Gold coefficients are small in logit units (rim +0.003/+0.005 in
 2023/2024 — opposite the predeclared negative sign; TOV +0.0004/+0.0045 —
@@ -72,13 +79,18 @@ Consequences, frozen into the design:
   so #486 rows may only be used lagged by played date (strictly earlier
   `game_date`, trailing 365 days), under the same retrospective proxy label
   as every other input here — never as same-game evidence.
-- Player-game `observed` status is not team-style support. Support is
-  therefore redefined at the level actually consumed: a defending team is
-  tracking-supported for an origin only when its trailing-365-day lagged
-  #486 aggregate (attackers' two-point makes/attempts, or turnover rate,
-  against that team) reaches the frozen denominator gate of 300. Coverage
-  on the evaluated schedule is reported per channel in the evidence JSON;
-  the manifest player-game share is reported alongside for provenance.
+- Each #486 row is a defender-game (`team_id` = defending team,
+  `opp_team_id` = attacking team). Player-game `observed` status is not
+  team-style support. Support is therefore redefined at the level actually
+  consumed: aggregates are keyed by defending team (`CAST(team_id)`), and a
+  defending team is tracking-supported for an origin only when its
+  trailing-365-day lagged #486 aggregate (attackers' two-point makes over
+  `two_fga` attempts, or turnovers over `tov_pp` exposure, against that
+  team) reaches the frozen denominator gate of 300. The CLI lookup for a
+  row's opponent defence uses `row.opp_team_id` — the defending team.
+  Coverage on the evaluated schedule is reported per channel in the
+  evidence JSON; the manifest player-game share is reported alongside for
+  provenance.
 - Where the gate fails, the skills-only fallback is used identity-wise
   (tracking arm == skills arm), and primary verdicts are always computed on
   the full fallback schedule. A tracking-subset gain cannot qualify
@@ -122,22 +134,29 @@ excluding-prior-season-top-4 slice is reported as a check.
 
 ## Results
 
-Real-data run: 49.3 s wall, ~635 MB peak RSS, no gaps flagged. Opportunities
+Real-data run (repair rerun): 51.0 s wall, 617,775,104 bytes peak RSS
+(≈618 MB / 589 MiB), no gaps flagged. Opportunities
 from 2019 (history) through 2025; scored Gold rows are the 4,507 admitted
 team-games (2,303 games, 50 Monday weeks) per channel. Intervals are paired
-Monday-week bootstrap (10,000 draws, seed 535); deltas are candidate minus
-control (lower is better).
+Monday-week bootstrap (10,000 draws, seed 535; log-loss intervals are
+trial-weighted so their estimand matches the pooled paired delta);
+deltas are candidate minus control (lower is better). Primary skills-only
+numbers in this run are programmatically identical to the pre-repair
+evidence (all fold/channel MAE and log-loss deltas and all primary/secondary
+β fits unchanged; only bootstrap log-loss intervals/p-values, tracking
+overlay diagnostics, and runtime/RSS fields changed).
 
 ### Primary Gold-pooled results (Holm family of three)
 
 | Channel | Δ log loss/trial [95% week CI] | Holm p | Δ MAE [95% week CI] | Qualified? |
 | --- | --- | --- | --- | --- |
-| `rim_share` | −0.0000090 [−0.0000186, +0.0000002] | 0.107 | −0.000017 [−0.000039, +0.000005] | No |
-| `tov_rate` | +0.0000037 [−0.0000021, +0.0000096] | 0.213 | +0.000009 [−0.000005, +0.000023] | No |
-| `orb_share_box` | −0.000104 [−0.000147, −0.000062] | <0.001 | −0.000167 [−0.000243, −0.000090] | No (unseen gate empty) |
+| `rim_share` | −0.0000090 [−0.0000189, +0.0000005] | 0.129 | −0.000017 [−0.000039, +0.000005] | No |
+| `tov_rate` | +0.0000037 [−0.0000020, +0.0000097] | 0.201 | +0.000009 [−0.000005, +0.000023] | No |
+| `orb_share_box` | −0.000104 [−0.000151, −0.000063] | 0.0006 | −0.000167 [−0.000243, −0.000090] | No (unseen gate empty) |
 
-Raw (unadjusted) week-bootstrap p-values: rim 0.054, TOV 0.213, OREB <0.0001
-(no resampled week-mean ≥ 0 in 10,000 draws).
+Raw (unadjusted) week-bootstrap p-values ((k+1)/(B+1)-corrected, never
+exact 0): rim 0.064, TOV 0.201, OREB 0.0002 (no resampled week-mean ≥ 0 in
+10,000 draws; corrected floor 2/10001 ≈ 0.0002).
 
 ### Time stability (Δ log loss per fold)
 
@@ -170,16 +189,25 @@ sign across folds and is effectively zero (fitted |β| ≤ 0.0045).
   Δ log loss −0.000137 (stronger), rim −0.000002, TOV −0.000001. The OREB
   signal is not driven by top teams; rim/TOV remain negligible. Team
   main effects are already in the baseline by construction.
-- **Tracking-supported (#486 gate):** rim and TOV opportunities are 100%
+- **Tracking-supported (#486 gate; scores the tracking arm vs control on
+  supported rows, diagnostic only):** rim and TOV opportunities are 100%
   supported on the Gold schedule (4,846/4,846 rows per channel including
-  non-admitted schedule rows; scored rows 4,507) — with a full trailing
-  year of every season's matchups the 300-exposure gate is essentially
-  always met after the opening games. OREB has no tracking trait by design
-  (0%), so its overlay is the skills fallback identity.
-- **Tracking overlay (diagnostic only, Δ log loss vs skills candidate):**
-  rim −0.000022 [−0.000071, +0.000021] (interval spans zero), TOV
-  +0.000003 [−0.000004, +0.000013], OREB 0.0 exactly (identity). No overlay
-  gain is established anywhere, and none could qualify a channel anyway.
+  non-admitted schedule rows; scored supported rows 4,507) — with a full
+  trailing year of matchups the 300-attempt/exposure gate is essentially
+  always met. On supported rows the tracking arm vs control gives rim
+  Δ log loss −0.000051 [−0.000109, +0.000004] (spans zero) and TOV
+  −0.000002 [−0.000007, +0.000003] (spans zero). OREB has no tracking trait
+  by design (0%), so its overlay is the skills fallback identity.
+- **Tracking overlay (diagnostic only, Δ log loss vs skills candidate,
+  separate labelled comparison):** rim −0.000042 [−0.000101, +0.000015]
+  (spans zero), TOV −0.000006 [−0.000011, −0.000002] (interval wholly below
+  zero — a qualified-*looking* diagnostic signal), OREB 0.0 exactly
+  (identity). Plainly: the TOV overlay interval does **not** qualify
+  anything. The overlay has no witnessed known-at-origin clock
+  (`visible_from=None`; lagged retrospective proxy only), the magnitude is
+  minute (≈6×10⁻⁶ log loss), and the falsification rule bars
+  tracking-subset/overlay gains from qualifying a channel. Verdicts remain
+  diagnostic-only for every overlay number.
 
 ### Coefficients (prior-seasons fit, frozen per target season)
 
@@ -187,8 +215,8 @@ Dev fits are near zero with unstable signs (rim −0.003/−0.001 for
 2021/2022 targets; TOV −0.001/+0.0001). Gold fits: rim +0.0034 (2023),
 +0.0046 (2024); TOV +0.0004, +0.0045; OREB +0.0105, +0.0131. No Gold fit was
 suppressed (training rows 8,554–10,852, trait coverage 1.000, interaction SD
-≈ 1.03–1.13). Tracking-overlay coefficients (diagnostic): rim +0.017/+0.020,
-TOV −0.007/−0.005.
+≈ 1.03–1.13). Tracking-overlay coefficients (diagnostic, defender-keyed
+after repair): rim +0.024/+0.023, TOV +0.002/+0.006.
 
 ### eFG secondary (rim channel, MAE only)
 
@@ -200,7 +228,8 @@ consistent with the primary rim verdict. Dev pooled is positive
 
 Manifest player-game observed shares: 2021 99.88%, 2022 99.91%, 2023 99.74%,
 2024 99.87%, 2025 99.84%. Opportunity-level lagged support (trailing-365-day
-defending-team aggregate ≥ 300 exposures, strictly earlier dates): rim 100%,
+defending-team aggregate ≥ 300 denominator units — `two_fga` attempts for
+rim, `tov_pp` exposures for TOV — strictly earlier dates): rim 100%,
 TOV 100%, OREB 0% by design on the Gold schedule. The #486 build present
 locally was used lagged only; no same-game or realized-defender information
 enters any arm.
@@ -214,6 +243,19 @@ enters any arm.
 - Allowed-rim-% opponent trait is an expanding chart-defence rate, not a
   defender-level matchup estimate; the #486 overlay is a team-level lagged
   aggregate and is diagnostic only.
+- The frozen rim-protection trait `blk_per_36 + allowed_rim_pct` sums two
+  components with opposite polarities (blocks are good for the defence,
+  allowed rim % is bad), so the sum partly cancels by construction. It is
+  left untouched to preserve the predeclaration; a future frozen test
+  should standardize and sign-align the components first.
+- Upstream note (not modified here): the frozen #555 `orb_share_box`
+  candidate double-swaps DREB — its defence cell for a team accumulates that
+  team's own DREB rather than opponents' DREB against it, so the candidate
+  denominator is own-OREB + own-DREB instead of the true own-OREB +
+  opponent-DREB (max |Δp| = 0.0311 on Gold, reviewer-verified). The
+  reviewer verified the verdict impact is negligible (β and deltas nearly
+  identical under true denominators). `m12_events.py` is intentionally not
+  modified in this issue; the follow-up belongs upstream.
 - Beta is frozen per season; within-season coefficient drift is not modelled.
 - The unseen-pairing gate is structurally empty under a full expanding
   history in a round-robin league (all pairs meet every season); a future
@@ -231,5 +273,5 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_style_interacti
 "$ROOT/.venv/bin/ruff" check src/bil/models/m12_style_interactions.py tests/test_m12_style_interactions.py
 PYTHONPATH=src "$ROOT/.venv/bin/mypy" src
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.m12_style_interactions \
-  --data-root "$ROOT/data" --output /tmp/m12566/evidence.json
+  --data-root "$ROOT/data" --output /tmp/m12566/evidence-repair.json
 ```

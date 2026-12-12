@@ -787,15 +787,29 @@ def cluster_bootstrap(
     *,
     draws: int = BOOTSTRAP_DRAWS,
     seed: int = BOOTSTRAP_SEED,
+    weights: Sequence[float] | None = None,
 ) -> dict[str, Any]:
-    """Paired Monday-week cluster bootstrap: mean, percentile CI, two-sided p."""
+    """Paired Monday-week cluster bootstrap: mean, percentile CI, two-sided p.
+
+    With ``weights`` (trial denominators for log-loss deltas) cluster sums
+    are weighted sums, so the estimate aligns with the trial-weighted paired
+    delta. Two-sided p uses the (k+1)/(B+1) correction, never an exact 0.
+    """
     if not deltas or len(clusters) != len(deltas):
         return {"estimate": None, "ci95": None, "p_two_sided": None, "n": 0, "clusters": 0}
+    if weights is not None and len(weights) != len(deltas):
+        return {"estimate": None, "ci95": None, "p_two_sided": None, "n": 0, "clusters": 0}
+    weight_list = [1.0] * len(deltas) if weights is None else [float(w) for w in weights]
     grouped: dict[str, list[int]] = defaultdict(list)
     for index, cluster in enumerate(clusters):
         grouped[str(cluster)].append(index)
     keys = sorted(grouped)
-    estimate = float(np.mean(np.asarray(deltas, dtype=np.float64)))
+    total_weight = sum(weight_list)
+    estimate = (
+        float(sum(w * d for w, d in zip(weight_list, deltas, strict=True)) / total_weight)
+        if total_weight > 0
+        else None
+    )
     if len(keys) < 2:
         return {
             "estimate": estimate,
@@ -804,8 +818,11 @@ def cluster_bootstrap(
             "n": len(deltas),
             "clusters": len(keys),
         }
-    week_delta = np.array([sum(deltas[i] for i in grouped[key]) for key in keys], dtype=np.float64)
-    week_n = np.array([len(grouped[key]) for key in keys], dtype=np.float64)
+    week_delta = np.array(
+        [sum(weight_list[i] * deltas[i] for i in grouped[key]) for key in keys],
+        dtype=np.float64,
+    )
+    week_n = np.array([sum(weight_list[i] for i in grouped[key]) for key in keys], dtype=np.float64)
     rng = np.random.Generator(np.random.PCG64(seed))
     means: list[float] = []
     chunk = 1_000
@@ -817,10 +834,13 @@ def cluster_bootstrap(
         means.extend((sampled_delta / sampled_n).tolist())
     means_arr = np.asarray(means, dtype=np.float64)
     low, high = np.percentile(means_arr, [2.5, 97.5]).tolist()
-    if estimate < 0:
-        p_value = 2.0 * float(np.mean(means_arr >= 0.0))
-    elif estimate > 0:
-        p_value = 2.0 * float(np.mean(means_arr <= 0.0))
+    n_boot = int(len(means_arr))
+    if estimate is not None and estimate < 0:
+        beyond = int(np.sum(means_arr >= 0.0))
+        p_value = 2.0 * (beyond + 1) / (n_boot + 1) if n_boot else 1.0
+    elif estimate is not None and estimate > 0:
+        beyond = int(np.sum(means_arr <= 0.0))
+        p_value = 2.0 * (beyond + 1) / (n_boot + 1) if n_boot else 1.0
     else:
         p_value = 1.0
     return {
@@ -863,9 +883,17 @@ def _channel_metrics(
     draws: int,
     seed: int,
     bootstrap: bool = True,
+    use_tracking: bool = False,
 ) -> dict[str, Any]:
     scored = [(opp, pred) for opp, pred in rows if opp.usable() and opp.actual_rate is not None]
+    if use_tracking:
+        # Score the tracking-overlay arm against control on these rows.
+        scored = [
+            (opp, replace(pred, candidate_rate=pred.candidate_tracking_rate))
+            for opp, pred in scored
+        ]
     out: dict[str, Any] = {
+        "candidate_arm": "tracking_overlay" if use_tracking else "skills_candidate",
         "rows_scored": len(scored),
         "games_scored": len({opp.game_id for opp, _ in scored}),
         "actual_events": float(sum(float(opp.events or 0.0) for opp, _ in scored)),
@@ -937,7 +965,14 @@ def _channel_metrics(
             for opp, pred in scored
         ]
         out["paired_mae_week"] = cluster_bootstrap(mae_deltas, weeks, draws=draws, seed=seed)
-        out["paired_logloss_week"] = cluster_bootstrap(ll_deltas, weeks, draws=draws, seed=seed)
+        # Trial-weighted: estimate aligns with paired_delta_logloss.
+        out["paired_logloss_week"] = cluster_bootstrap(
+            ll_deltas,
+            weeks,
+            draws=draws,
+            seed=seed,
+            weights=[float(opp.denominator or 0.0) for opp, _ in scored],
+        )
     return out
 
 
@@ -1007,8 +1042,10 @@ def _slice_metrics(
         without_top, draws=draws, seed=seed
     )
     supported = [pair for pair in rows if pair[0].tracking_supported]
+    # Supported-row slice scores the TRACKING arm vs control (diagnostic
+    # only); tracking-vs-skills remains the separate overlay slice below.
     slices["tracking_supported_diagnostic_only"] = _channel_metrics(
-        supported, draws=draws, seed=seed
+        supported, draws=draws, seed=seed, use_tracking=True
     )
     # Tracking overlay vs skills candidate and vs control (diagnostic only).
     overlay_rows = [
@@ -1056,7 +1093,13 @@ def _slice_metrics(
             "logloss_tracking_overlay": float(ll_track),
             "logloss_skills_candidate": float(ll_skills),
             "paired_delta_logloss_tracking_minus_skills": float(ll_track - ll_skills),
-            "paired_logloss_week": cluster_bootstrap(deltas, weeks, draws=draws, seed=seed),
+            "paired_logloss_week": cluster_bootstrap(
+                deltas,
+                weeks,
+                draws=draws,
+                seed=seed,
+                weights=[float(opp.denominator or 0.0) for opp, _ in overlay_rows],
+            ),
             "note": "diagnostic only; a tracking-subset or overlay gain cannot qualify a channel",
         }
     return slices
@@ -1161,6 +1204,8 @@ def score_predictions(
             "gold_pooled": gold,
             "raw_p_logloss_week": raw_p.get(channel),
             "holm_adjusted_p": adjusted.get(channel),
+            "unseen_slice_rows": int(unseen_metrics.get("rows_scored", 0) or 0),
+            "unseen_slice_empty": int(unseen_metrics.get("rows_scored", 0) or 0) == 0,
             "checks": checks,
             "qualified": qualified,
             "verdict": (
@@ -1251,11 +1296,19 @@ def _load_matchups(
 ) -> tuple[dict[tuple[date, str], _TrackingDay], dict[str, Any]]:
     """Aggregate #486 rows by (date, defending team); audit manifest coverage.
 
-    Rows are realized player-games. They are used only lagged: a future
-    origin may aggregate rows with strictly earlier ``game_date`` inside the
-    trailing window (see :class:`_TrailingTracking`). ``visible_from`` is
-    null in the pinned build, so no witnessed known-at-origin clock is
-    claimed; the retrospective date proxy applies exactly as elsewhere.
+    Each #486 row is a defender-game (``defensive_tracking_v2`` joins box
+    days on ``def_person_id``/``def_team_id``): ``team_id`` is the DEFENDING
+    team and ``opp_team_id`` is the attacking team. Aggregates are therefore
+    keyed by ``CAST(team_id AS VARCHAR)``, with ``two_fga`` (attempts, the
+    ``two_fga_pp`` column is partial-possession exposure, not attempts) as
+    the allowed-two denominator. Trailing tracking thus stores
+    defending-team stats keyed by defending team, and the CLI lookup for a
+    row's opponent defence correctly uses ``row.opp_team_id`` (the defender
+    of that row's offence). Rows are used only lagged: a future origin may
+    aggregate rows with strictly earlier ``game_date`` inside the trailing
+    window (see :class:`_TrailingTracking`). ``visible_from`` is null in the
+    pinned build, so no witnessed known-at-origin clock is claimed; the
+    retrospective date proxy applies exactly as elsewhere.
     """
     info: dict[str, Any] = {"present": False, "dir": str(matchups_dir)}
     if not matchups_dir.is_dir():
@@ -1288,17 +1341,18 @@ def _load_matchups(
         connection.execute("SET threads=2")
         for path in files:
             rows = connection.execute(
-                "SELECT game_date, CAST(opp_team_id AS VARCHAR), "
-                "sum(two_fgm), sum(two_fga_pp), sum(tov), sum(tov_pp) "
-                f"FROM read_parquet('{path}') WHERE status = 'observed' "
+                "SELECT game_date, CAST(team_id AS VARCHAR), "
+                "sum(two_fgm), sum(two_fga), sum(tov), sum(tov_pp) "
+                f"FROM read_parquet('{path}') "
+                "WHERE status = 'observed' AND left(game_id, 3) = '002' "
                 "GROUP BY 1, 2"
             ).fetchall()
-            for day, opp_team, two_fgm, two_fga, tov, partial in rows:
-                cell = daily.setdefault((day, str(opp_team)), _TrackingDay())
+            for day, defending_team, two_fgm, two_fga, tov, tov_pp in rows:
+                cell = daily.setdefault((day, str(defending_team)), _TrackingDay())
                 cell.allowed2_num += float(two_fgm or 0.0)
                 cell.allowed2_den += float(two_fga or 0.0)
                 cell.tov_num += float(tov or 0.0)
-                cell.tov_den += float(partial or 0.0)
+                cell.tov_den += float(tov_pp or 0.0)
     info["daily_defending_team_rows"] = len(daily)
     return daily, info
 
@@ -1555,6 +1609,8 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
         for row in day_rows:
             key = (row.game_id, row.team_id)
             allowed_by_key[key] = allowed_rim_pct(row.team_id)
+            # #486 aggregates are keyed by DEFENDING team; row.opp_team_id is
+            # the defender of this row's offence, so it is the lookup key.
             tracking_by_key[key] = (
                 tracking.allowed_two_pct(row.opp_team_id),
                 tracking.tov_rate_against(row.opp_team_id),

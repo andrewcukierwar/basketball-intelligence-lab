@@ -11,12 +11,20 @@ from __future__ import annotations
 
 import math
 from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
 
 from bil.models.m12_style_interactions import (
     CHANNEL_SPECS,
     StyleOpportunity,
+    StylePrediction,
     TeamGameCount,
+    _load_matchups,
+    _TrackingDay,
+    _TrailingTracking,
     aggregate_player_traits,
+    cluster_bootstrap,
     dreb_weakness_trait,
     expanding_logit_baselines,
     fit_interaction_beta,
@@ -415,3 +423,241 @@ def test_logit_sigmoid_roundtrip() -> None:
     for p in (0.05, 0.3, 0.9):
         assert abs(sigmoid(logit(p)) - p) < 1e-9
     assert math.log(0.3 / 0.7) == logit(0.3)
+
+
+# --- #486 defender grouping (repair: team_id is the defending team) ---------------
+
+
+def test_load_matchups_defender_grouping_and_attempts_denominator(tmp_path: Path) -> None:
+    duckdb = pytest.importorskip("duckdb")
+    matchups_dir = tmp_path / "matchups"
+    matchups_dir.mkdir()
+    out = matchups_dir / "2023.parquet"
+    mia, det = 1610612748, 1610612765
+    day = date(2023, 10, 25)
+    connection = duckdb.connect()
+    try:
+        connection.execute(
+            "CREATE TABLE rows (game_id VARCHAR, game_date DATE, team_id BIGINT, "
+            "opp_team_id BIGINT, status VARCHAR, two_fgm DOUBLE, two_fga DOUBLE, "
+            "two_fga_pp DOUBLE, tov DOUBLE, tov_pp DOUBLE)"
+        )
+        # MIA defenders vs DET (reviewer-verified game 0022300068 totals:
+        # two_fgm 35, two_fga 74, tov 16; two_fga_pp is pp exposure, not attempts).
+        connection.execute(
+            "INSERT INTO rows VALUES "
+            "('0022300068', ?, ?, ?, 'observed', 10, 20, 200.0, 5, 200.0), "
+            "('0022300068', ?, ?, ?, 'observed', 25, 54, 278.4, 11, 278.4), "
+            "('0022300068', ?, ?, ?, 'observed', 31, 76, 469.0, 9, 469.0), "
+            "('0042300068', ?, ?, ?, 'observed', 99, 99, 999.0, 99, 999.0), "
+            "('0022300068', ?, ?, ?, 'missing', 50, 50, 500.0, 50, 500.0)",
+            [day, mia, det, day, mia, det, day, det, mia, day, mia, det, day, mia, det],
+        )
+        connection.execute(f"COPY rows TO '{out}' (FORMAT PARQUET)")
+    finally:
+        connection.close()
+    daily, info = _load_matchups(matchups_dir)
+    assert info["present"]
+    mia_cell = daily[(day, str(mia))]
+    assert mia_cell.allowed2_num == 35.0
+    assert mia_cell.allowed2_den == 74.0  # two_fga attempts, NOT two_fga_pp exposure
+    assert mia_cell.tov_num == 16.0
+    assert mia_cell.tov_den == 478.4
+    det_cell = daily[(day, str(det))]
+    assert det_cell.allowed2_num == 31.0
+    assert det_cell.allowed2_den == 76.0
+    # Playoff and missing-status rows excluded by the regular-season/status filters.
+    assert set(daily) == {(day, str(mia)), (day, str(det))}
+
+
+def test_trailing_tracking_strictly_earlier_expiry_and_gate() -> None:
+    start = date(2023, 10, 1)
+    daily: dict[tuple[date, str], _TrackingDay] = {}
+    for offset in range(5):
+        daily[(start + timedelta(days=offset), "D")] = _TrackingDay(
+            allowed2_num=35.0, allowed2_den=74.0, tov_num=10.0, tov_den=100.0
+        )
+    # A later game with a different rate must not enter earlier origins.
+    daily[(start + timedelta(days=5), "D")] = _TrackingDay(
+        allowed2_num=74.0, allowed2_den=74.0, tov_num=10.0, tov_den=100.0
+    )
+    tracking = _TrailingTracking(daily)
+    tracking.advance(start)
+    assert tracking.allowed_two_pct("D") is None  # nothing strictly earlier
+    tracking.advance(start + timedelta(days=4))
+    # Four games = 296 attempts < 300 gate (with pp exposure it would pass in 1).
+    assert tracking.allowed_two_pct("D") is None
+    tracking.advance(start + timedelta(days=5))
+    assert tracking.allowed_two_pct("D") == pytest.approx(35.0 / 74.0)
+    tracking.advance(start + timedelta(days=6))
+    assert tracking.allowed_two_pct("D") == pytest.approx((35.0 * 5 + 74.0) / (74.0 * 6))
+    tracking.advance(start + timedelta(days=400))
+    assert tracking.allowed_two_pct("D") is None  # trailing-365 expiry
+
+
+# --- NB2 weighted log-loss bootstrap --------------------------------------------------
+
+
+def test_cluster_bootstrap_weighted_estimate_and_p_correction() -> None:
+    weighted = cluster_bootstrap(
+        [0.1, -0.1], ["w1", "w2"], draws=100, seed=535, weights=[300.0, 100.0]
+    )
+    assert weighted["estimate"] == pytest.approx(0.05)
+    unweighted = cluster_bootstrap([-0.01, -0.01, -0.01, -0.01], ["a", "b", "c", "d"], draws=100)
+    # (k+1)/(B+1) correction: never an exact 0.0.
+    assert unweighted["p_two_sided"] == pytest.approx(2.0 / 101.0)
+    assert unweighted["p_two_sided"] is not None and unweighted["p_two_sided"] > 0
+
+
+def test_scoring_logloss_week_estimate_matches_trial_weighted_delta() -> None:
+    prepared = prepare_opportunities(_smoke_opportunities())
+    predictions, fits = predict_opportunities(prepared)
+    scored = score_predictions(prepared, predictions, beta_fits=fits, draws=100, seed=535)
+    gold = scored["folds"]["gold_pooled"]["channels"]["tov_rate"]
+    assert gold["paired_logloss_week"]["estimate"] == pytest.approx(gold["paired_delta_logloss"])
+
+
+# --- NB3 supported slice scores the tracking arm --------------------------------------
+
+
+def test_tracking_supported_slice_uses_tracking_arm() -> None:
+    rows: list[StyleOpportunity] = []
+    predictions: list[StylePrediction] = []
+    for i in range(8):
+        day = date(2023, 10, 2) + timedelta(weeks=i // 2)
+        row = opp(
+            "tov_rate",
+            500 + i,
+            day,
+            team="A",
+            opponent="B",
+            season=2023,
+            baseline=0.9,
+            own=float(i % 3),
+            opp_trait=float(i % 2),
+            tracking=0.4,
+            supported=True,
+            events=50.0,
+            denominator=100.0,
+        )
+        rows.append(row)
+        predictions.append(
+            StylePrediction(
+                channel="tov_rate",
+                game_id=row.game_id,
+                team_id="A",
+                opp_team_id="B",
+                season_start_year=2023,
+                game_date=day,
+                control_rate=0.9,
+                candidate_rate=0.9,  # skills arm deliberately far from actual 0.5
+                candidate_tracking_rate=0.5,  # tracking arm exactly right
+                beta=0.0,
+                beta_tracking=0.0,
+                suppressed=True,
+            )
+        )
+    prepared = prepare_opportunities(rows)
+    scored = score_predictions(prepared, predictions, draws=50, seed=535)
+    slices = scored["folds"]["gold_pooled"]["slices_diagnostic"]["tov_rate"]
+    supported = slices["tracking_supported_diagnostic_only"]
+    assert supported["candidate_arm"] == "tracking_overlay"
+    assert supported["mae_rate_candidate"] == pytest.approx(0.0)
+    assert supported["mae_rate_control"] == pytest.approx(0.4)
+
+
+# --- NB5 full-pipeline exchange invariance with asymmetric traits ----------------------
+
+
+def _pipeline(
+    security: dict[str, float],
+    pressure: dict[str, float],
+    rates: dict[str, float],
+    pairs: list[tuple[str, str]] | None = None,
+) -> tuple[
+    dict[tuple[str, str], float],
+    dict[tuple[str, str, str], StyleOpportunity],
+    dict[tuple[str, str, str], StylePrediction],
+]:
+    if pairs is None:
+        pairs = [("A", "B"), ("C", "D"), ("A", "C"), ("B", "D"), ("A", "D"), ("B", "C")]
+    counts: list[TeamGameCount] = []
+    schedule: list[tuple[str, str, str, date, int]] = []
+    for season, n_games, base in ((2022, 300, date(2022, 10, 1)), (2023, 24, date(2023, 10, 1))):
+        for gi in range(n_games):
+            team, opponent = pairs[gi % len(pairs)]
+            game_id = f"002{season}{gi:06d}"
+            day = base + timedelta(days=gi)
+            schedule.append((game_id, team, opponent, day, season))
+            for side, other in ((team, opponent), (opponent, team)):
+                counts.append(
+                    TeamGameCount(
+                        game_id=game_id,
+                        team_id=side,
+                        opp_team_id=other,
+                        game_date=day,
+                        events=rates[side],
+                        denominator=100.0,
+                    )
+                )
+    baselines = expanding_logit_baselines(counts, prior=0.30, pseudo_count=250.0)
+    opportunities: list[StyleOpportunity] = []
+    for game_id, team, opponent, day, season in schedule:
+        for side, other in ((team, opponent), (opponent, team)):
+            opportunities.append(
+                StyleOpportunity(
+                    channel="tov_rate",
+                    game_id=game_id,
+                    team_id=side,
+                    opp_team_id=other,
+                    season_start_year=season,
+                    game_date=day,
+                    events=rates[side],
+                    denominator=100.0,
+                    baseline_rate=baselines[(game_id, side)],
+                    own_trait=security[side],
+                    opp_trait=pressure[other],
+                )
+            )
+    prepared = prepare_opportunities(opportunities)
+    predictions, _fits = predict_opportunities(prepared)
+    return (
+        baselines,
+        {row.key: row for row in prepared},
+        {(p.channel, p.game_id, p.team_id): p for p in predictions},
+    )
+
+
+def test_exchange_invariance_full_pipeline_asymmetric_rename() -> None:
+    security = {"A": 10.0, "B": 0.0, "C": 8.0, "D": 2.0}
+    pressure = {"A": 1.0, "B": 9.0, "C": 3.0, "D": 7.0}
+    rates = {"A": 40.0, "B": 10.0, "C": 30.0, "D": 20.0}
+    base_bl, base_prep, base_pred = _pipeline(security, pressure, rates)
+    rename = {"A": "B", "B": "A", "C": "D", "D": "C"}
+    swapped = lambda d: {rename[k]: v for k, v in d.items()}  # noqa: E731
+    base_pairs = [("A", "B"), ("C", "D"), ("A", "C"), ("B", "D"), ("A", "D"), ("B", "C")]
+    swap_bl, swap_prep, swap_pred = _pipeline(
+        swapped(security),
+        swapped(pressure),
+        swapped(rates),
+        pairs=[(rename[a], rename[b]) for a, b in base_pairs],
+    )
+    assert base_bl
+    for (game_id, team), value in base_bl.items():
+        assert swap_bl[(game_id, rename[team])] == value
+    for key, row in base_prep.items():
+        swapped_row = swap_prep[(key[0], key[1], rename[key[2]])]
+        assert swapped_row.interaction == row.interaction
+        original_pred = base_pred[key]
+        swapped_pred = swap_pred[(key[0], key[1], rename[key[2]])]
+        assert swapped_pred.candidate_rate == original_pred.candidate_rate
+        assert swapped_pred.control_rate == original_pred.control_rate
+    # Asymmetry witness: the fixture is not role-symmetric, so equality above
+    # is a real pipeline invariant, not a commutativity tautology.
+    target_rows = [r for r in base_prep.values() if r.season_start_year == 2023]
+    by_game: dict[str, list[StyleOpportunity]] = {}
+    for row in target_rows:
+        by_game.setdefault(row.game_id, []).append(row)
+    assert any(
+        len(rows) == 2 and rows[0].interaction != rows[1].interaction for rows in by_game.values()
+    )
