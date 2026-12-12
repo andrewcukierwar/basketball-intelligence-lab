@@ -249,6 +249,8 @@ def _select_schedule(
             break
         _clock(rev.scheduled_tip)
         _pin(rev.sha256)
+        if rev == selected:
+            continue
         seen.append(rev)
         if selected is not None and rev.available_at == selected.available_at:
             reasons.append("ambiguous_schedule_revision")
@@ -264,7 +266,9 @@ def _select_schedule(
             rev.sha256,
             rev.available_at,
             rev.scheduled_tip,
-            "selected" if rev is selected else (reasons[0] if reasons else "superseded_visible"),
+            "selected"
+            if rev is selected
+            else (reasons[0] if reasons and rev is seen[-1] else "superseded_visible"),
         )
         for rev in seen
     ]
@@ -605,7 +609,7 @@ def build_game_snapshot(
                     PlayerSnapshot(
                         member.player_id,
                         member.team_id,
-                        member.report_name,
+                        "" if member.player_id in alias_gated else member.report_name,
                         "unknown",
                         None,
                         "",
@@ -645,7 +649,7 @@ def build_game_snapshot(
                 report_name=report_name,
                 roster_status=roster_status,
                 fallback_reason=fallback_reason,
-                usable=fallback_reason is None,
+                usable=fallback_reason is None and evidence_tier == "strict",
                 members=tuple(player_rows),
                 unknown_report_players=tuple(unknown_rows),
                 roster_unknown_player_ids=team_roster_unknown,

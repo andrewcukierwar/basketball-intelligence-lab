@@ -233,6 +233,7 @@ def test_alias_trusted_only_at_or_after_its_approval_time() -> None:
     assert snap.teams[0].fallback_reason == "roster_unknown_players"
     assert snap.teams[0].roster_unknown_player_ids == (1,)
     assert snap.teams[0].members[0].status == "unknown"
+    assert snap.teams[0].members[0].report_name == ""
 
     snap2 = build(aliases=[_alias(ORIGIN - timedelta(minutes=1))])
     assert snap2.teams[0].usable
@@ -354,7 +355,7 @@ def test_publisher_proxy_roster_rejected_strict_and_labelled_retrospective() -> 
     assert scenario.roster_published_at is not None and scenario.roster_captured_at is None
     assert not scenario.usable and not scenario.strict_usable
     assert scenario.scenario_usable
-    assert all(t.usable and t.scenario_usable and not t.strict_usable for t in scenario.teams)
+    assert all(not t.usable and t.scenario_usable and not t.strict_usable for t in scenario.teams)
 
 
 def test_bare_snapshot_is_unwitnessed_in_strict_default() -> None:
@@ -444,3 +445,7 @@ def test_report_spelling_variant_resolves_within_team() -> None:
     # Frozen key only folds spacing around hyphens/accents, never reorder/drop
     # components; double-space is folded by the name normalizer in the key.
     assert snap.teams[0].members[0].status == "out"
+
+
+def test_identical_schedule_receipt_is_idempotent():
+    assert build(revisions=[revision(), revision()]) == build()
