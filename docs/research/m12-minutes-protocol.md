@@ -2,8 +2,7 @@
 
 **Status:** Prospective protocol only; no window started, no code changed by #542.
 Implementation #543; enrollment/scoring #544. Contract #535 (`m12-contract.md` at
-`6ec4af0`) governs clocks/day-blocks; this protocol links #542 by issue number and
-cites its digest. Parent #48. Controls #39/#170/#55. Excluded: #489
+`6ec4af0`) governs clocks and week blocks. Pin both document digests before enrollment. Parent #48. Controls #39/#170/#55. Excluded: #489
 starters/severity/market, #240 skill context, and any inference of injury from a
 historical DNP/nonappearance (vacancy comes only from the #55 report at origin).
 
@@ -18,8 +17,8 @@ At T−30, does reallocating vacated minutes by **learned direct-substitution sh
 
 Reuse pinned #170 paths (`availability_minutes.forecast_minutes`/`roster_minutes`/
 `freeze_forecast`; digest at enrollment). Origin = scheduled tip−30; freeze ≤ tip−25
-(origin+5); scorer verifies origin ≤ generated ≤ frozen ≤ tip−25 **< independently
-witnessed actual tip** (scheduled tip/fetch never proves actual tip), with predictions
+(origin+5); scorer verifies origin ≤ generated ≤ frozen ≤ tip−25 and separately
+**frozen < independently witnessed actual tip** (scheduled tip/fetch never proves actual tip), with predictions
 **and** denominator independently timestamped (#535 contract). Schedule, roster,
 box and report must be known by origin (report <24 h old, exact schedule/game/team
 crosswalk, latest eligible selected, tie → none; name matching and whole-team checks
@@ -51,7 +50,7 @@ entering sets, require `|Out|=|In|=k≥1`; each `(x∈Out, r∈In)` pair adds fr
 count `W_{x→r} += 1/k` (k-for-k). `N_x=Σ_{all r}W_{x→r}` (including receivers now
 outside `R` — traded/cold/downgraded) is x's fractional direct-off support. A
 subbed-off player is a rotation event only — never an injury/DNP label. Tiers:
-*historical* tier of each `x'` from its 365-day window mean minutes/game `b̄`
+*historical* tier of each `x'` from its 365-day total minutes divided by all observed team games in the window `b̄`
 (A `≥25`, B `[15,25)`, C `(0,15)`); the *current* vacated player's tier, which
 selects the role pool in §3.2, from current final `b_x`.
 
@@ -105,7 +104,7 @@ Source prior table (365-day same-team `W_{x'→r}`; blanks = 0). Historical tier
 | E (B) | 4 | 3 | 3 | 5 | | 4 | 3 | 2 | 1 | | | | |
 | Z (B) | 2 | 1 | 1 | 2 | 3 | 2 | 1 | | | 1 | | | |
 
-Role numerators (rows pooled by historical tier, incl. the vacated player herself):
+Role numerators (rows pooled by historical tier, including the vacated player when tiers match):
 A-pool (X+A+B): A13 B7 C9 D14 E15 F7 G4 H2 I1 J0 K0 Z3 X4. B-pool (D+E+Z):
 A9 B6 C6 D7 E11 F11 G6 H3 I1 J1 K0 Z1 X1. Team totals (all rows):
 A22 B13 C15 D21 E26 F18 G10 H5 I2 J1 K0 Z4 X5 (Σ142=ΣN). Denominators in `q`
@@ -144,9 +143,16 @@ capture-bound bulk captures (their `available_at` postdates historical origins �
 e.g. the Nov-23 capture fails as an as-of clock), so §5 history uses
 `game_date < dev_date` and `observed_date < dev_date` as a *retrospective proxy*
 only, labeled as such; it never claims prospective as-of validity (§7 readiness).
+For this screen only, use a prior-box roster proxy. Take the players with positive
+minutes for this team in its last ten completed earlier games (use the previous
+season's last ten only if no current games), omitting those whose most recent
+earlier appearance was for another team. Use minutes per team game over those games,
+including zeros, rescaled to 240 as dev `b`. Do not use the target box, final
+active list, later lineups or a same-day trade to select players. Count a missing
+baseline or a leaving player without positive baseline as inactive in the denominator.
 Unit = the whole direct transition (`Out→In`, `k=|In|`; no invented x→r pair labels):
 eligible set `E` = on-team players off-court in the pre-transition lineup with
-dev-baseline `b>0` known right before the event (future entrants excluded).
+dev-baseline `b>0` known right before the event (no lookahead to who enters).
 **Both** arms are restricted/renormalized to `E`: candidate prediction = mean of
 `s_x` over `x∈Out`; proportional = `b_r/Σ_E b`; target = `1/k` on each entrant in
 `In∩E`, 0 else on `E` (renormalized only if `In∩E` nonempty). If `E` is empty or
