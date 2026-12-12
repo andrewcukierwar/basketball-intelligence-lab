@@ -171,13 +171,31 @@ def _mini_fixture(tmp_path: Path) -> tuple[ref.ReferenceFixture, Path]:
         "ensemble_base_projected": margin + rng.normal(0, 1, n_games),
     }
     proj_rmse: dict = {}
+    actual_rmse: dict = {}
     for arm in ref.ALL_ARMS:
         pred = margin + rng.normal(0, 3, n_games)
+        actual_pred = pred + rng.normal(0, 1, n_games)
         games[f"projected_{arm}"] = pred
-        games[f"actual_{arm}"] = pred + rng.normal(0, 1, n_games)
+        games[f"actual_{arm}"] = actual_pred
         proj_rmse[arm] = {"margin_rmse": float(np.sqrt(np.mean((margin - pred) ** 2)))}
+        actual_rmse[arm] = {"margin_rmse": float(np.sqrt(np.mean((margin - actual_pred) ** 2)))}
+    head, context_payload = ref.context_head()
+    weights = {
+        "possession_weights": {"all": [0.0, 1.0]},
+        "game_weights": {"all": [0.0, 1.0]},
+        "members": {"all": ["arc"]},
+    }
     manifest = {
         "version": ref.REFERENCE_VERSION,
+        "weights": {**weights, "sha256": ref.records_digest(weights)},
+        "context": {
+            "level": head.level,
+            "gamma": head.gamma.tolist(),
+            "fit_through": str(head.fit_through),
+            "columns": context_payload["columns"],
+            "sha256": ref.sha256_file(ref.CONTEXT_FREEZE),
+        },
+        "pace": ref.EXPECTED_PACE,
         "intercepts": intercepts,
         "minutes": {"actual": {"primary": False, "diagnostic": True}},
         "counts": {label: {"possessions": 0, "games": 0} for label in ref.COHORT_LABELS},
@@ -189,7 +207,10 @@ def _mini_fixture(tmp_path: Path) -> tuple[ref.ReferenceFixture, Path]:
                 }
                 for label in ref.COHORT_LABELS
             },
-            "games": {label: {"projected": proj_rmse} for label in ref.COHORT_LABELS},
+            "games": {
+                label: {"projected": proj_rmse, "actual": actual_rmse}
+                for label in ref.COHORT_LABELS
+            },
         },
     }
     manifest["counts"][ref.GOLD] = {"possessions": n_poss, "games": n_games}
@@ -204,16 +225,77 @@ def _mini_fixture(tmp_path: Path) -> tuple[ref.ReferenceFixture, Path]:
     return fixture, tmp_path / "fixture"
 
 
+def _reseal(output: Path, manifest: dict) -> None:
+    manifest.pop("manifest_sha256", None)
+    manifest["manifest_sha256"] = ref.records_digest(manifest)
+    (output / "reference.json").write_text(json.dumps(manifest))
+
+
 def test_fixture_roundtrip_and_drift_fail_closed(tmp_path: Path) -> None:
     fixture, output = _mini_fixture(tmp_path)
     ref.write_fixture(fixture, output, parquet=False)
     loaded = ref.read_fixture(output)
     assert loaded.possessions["matched_arc"].shape == (40,)
-    # Missing-key drift in the manifest counts is rejected on read.
+    # Count drift is rejected on read even with a re-sealed canonical manifest digest.
     manifest = json.loads((output / "reference.json").read_text())
     manifest["counts"][ref.GOLD]["possessions"] = 39
-    (output / "reference.json").write_text(json.dumps(manifest))
+    _reseal(output, manifest)
     with pytest.raises(ValueError, match="count drifted"):
+        ref.read_fixture(output)
+
+
+def test_write_fixture_refuses_to_overwrite(tmp_path: Path) -> None:
+    fixture, output = _mini_fixture(tmp_path)
+    ref.write_fixture(fixture, output, parquet=False)
+    original = (output / "reference.json").read_bytes()
+    with pytest.raises(ValueError, match="Refusing to overwrite"):
+        ref.write_fixture(fixture, output, parquet=False)
+    assert (output / "reference.json").read_bytes() == original
+    existing = tmp_path / "already-there"
+    existing.mkdir()
+    (existing / "keep.txt").write_text("keep")
+    with pytest.raises(ValueError, match="Refusing to overwrite"):
+        ref.write_fixture(fixture, existing, parquet=False)
+    assert (existing / "keep.txt").read_text() == "keep"
+
+
+def test_read_fixture_rejects_mutated_game_key(tmp_path: Path) -> None:
+    fixture, output = _mini_fixture(tmp_path)
+    ref.write_fixture(fixture, output, parquet=False)
+    games = {k: v.copy() for k, v in fixture.games.items()}
+    games["game_id"][0] += 999_999
+    np.savez_compressed(output / "games.npz", **games)
+    with pytest.raises(ValueError, match="pinned digest|pinned digests"):
+        ref.read_fixture(output)
+
+
+def test_read_fixture_rejects_unsealed_manifest_and_weight_drift(tmp_path: Path) -> None:
+    fixture, output = _mini_fixture(tmp_path)
+    ref.write_fixture(fixture, output, parquet=False)
+    manifest = json.loads((output / "reference.json").read_text())
+    manifest["weights"]["game_weights"]["all"] = [99.0, 1.0]
+    (output / "reference.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="canonical digest"):
+        ref.read_fixture(output)
+    # Re-sealing the manifest does not help: the weights digest pin itself must match.
+    _reseal(output, manifest)
+    with pytest.raises(ValueError, match="weights differ from their pinned digest"):
+        ref.read_fixture(output)
+
+
+def test_read_fixture_rejects_clock_pin_drift(tmp_path: Path) -> None:
+    fixture, output = _mini_fixture(tmp_path)
+    ref.write_fixture(fixture, output, parquet=False)
+    manifest = json.loads((output / "reference.json").read_text())
+    manifest["pace"] = 100.0
+    _reseal(output, manifest)
+    with pytest.raises(ValueError, match="pace differs"):
+        ref.read_fixture(output)
+    manifest = json.loads((output / "reference.json").read_text())
+    manifest["pace"] = ref.EXPECTED_PACE
+    manifest["context"]["fit_through"] = "2023-04-10"
+    _reseal(output, manifest)
+    with pytest.raises(ValueError, match="context clock"):
         ref.read_fixture(output)
 
 

@@ -553,11 +553,81 @@ class ReferenceFixture:
     manifest: dict[str, Any]
 
 
+def _digest_array(array: NDArray[Any]) -> str:
+    payload = f"{array.dtype}|{array.shape}|".encode() + np.ascontiguousarray(array).tobytes()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _key_digests(
+    possessions: Mapping[str, NDArray[Any]], games: Mapping[str, NDArray[Any]]
+) -> dict[str, dict[str, str]]:
+    """Per-cohort digests of the sorted possession keys and game IDs."""
+    out: dict[str, dict[str, str]] = {"possessions": {}, "games": {}}
+    for label in COHORT_LABELS:
+        code = COHORT_LABELS.index(label)
+        poss_mask = np.asarray(possessions["cohort"]) == code
+        gid = np.asarray(possessions["game_id"])[poss_mask]
+        seq = np.asarray(possessions["possession_seq"])[poss_mask]
+        order = np.lexsort((seq, gid))
+        pairs = np.stack([gid[order], seq[order]], axis=1).astype(np.int64)
+        out["possessions"][label] = hashlib.sha256(pairs.tobytes()).hexdigest()
+        game_mask = np.asarray(games["cohort"]) == code
+        out["games"][label] = game_id_digest(np.asarray(games["game_id"])[game_mask].tolist())
+    return out
+
+
+def _verify_manifest_pins(manifest: Mapping[str, Any]) -> None:
+    """Require self-consistent weight digests and the frozen pace/context clock pins."""
+    weights = manifest.get("weights")
+    if not isinstance(weights, Mapping) or not {
+        "possession_weights",
+        "game_weights",
+        "members",
+        "sha256",
+    } <= set(weights):
+        raise ValueError("Fixture manifest is missing its pinned ensemble weights")
+    expected = records_digest(
+        {
+            "possession_weights": weights["possession_weights"],
+            "game_weights": weights["game_weights"],
+            "members": weights["members"],
+        }
+    )
+    if expected != weights["sha256"]:
+        raise ValueError("Fixture ensemble weights differ from their pinned digest")
+    context = manifest.get("context")
+    if not isinstance(context, Mapping) or context.get("sha256") != sha256_file(CONTEXT_FREEZE):
+        raise ValueError("Fixture context pin differs from the frozen context head")
+    if str(context.get("fit_through")) != "2023-04-09":
+        raise ValueError("Fixture context clock differs from the frozen fit-through date")
+    gamma = np.asarray(context.get("gamma", []), dtype=np.float64)
+    if (
+        gamma.shape != (8,)
+        or not np.isfinite(gamma).all()
+        or not np.isfinite(float(context.get("level", np.nan)))
+    ):
+        raise ValueError("Fixture context head is malformed")
+    pace = manifest.get("pace")
+    if pace is None or abs(float(pace) - EXPECTED_PACE) > 1e-9:
+        raise ValueError("Fixture pace differs from the frozen pace pin")
+    intercepts = manifest.get("intercepts", {})
+    for arm in ALL_ARMS:
+        if arm not in intercepts or not np.isfinite(float(intercepts[arm])):
+            raise ValueError(f"Fixture manifest is missing the {arm} development intercept")
+
+
 def write_fixture(
     fixture: ReferenceFixture, output: Path, *, parquet: bool = True
 ) -> dict[str, Any]:
-    """Write keyed possession/game fixtures plus the pinning manifest. Returns the paths."""
-    output.mkdir(parents=True, exist_ok=True)
+    """Write keyed fixtures plus a digest-bound manifest. The leaf must be fresh.
+
+    Refuses any existing output path so a replay can never overwrite a frozen fixture.
+    The manifest binds the NPZ bytes, every column, the per-cohort key digests and its own
+    canonical digest; ``read_fixture`` re-verifies all of them.
+    """
+    if output.exists():
+        raise ValueError(f"Refusing to overwrite existing fixture output: {output}")
+    output.mkdir(parents=True)
     np.savez_compressed(output / "possessions.npz", **fixture.possessions)  # type: ignore[arg-type]
     np.savez_compressed(output / "games.npz", **fixture.games)  # type: ignore[arg-type]
     written_parquet = False
@@ -571,17 +641,32 @@ def write_fixture(
             written_parquet = True
         except ImportError:
             written_parquet = False
-    manifest = {**fixture.manifest, "parquet": written_parquet}
+    manifest: dict[str, Any] = {**fixture.manifest, "parquet": written_parquet}
+    manifest["array_sha256"] = {
+        name: sha256_file(output / f"{name}.npz") for name in ("possessions", "games")
+    }
+    manifest["column_sha256"] = {
+        section: {key: _digest_array(array) for key, array in arrays.items()}
+        for section, arrays in (("possessions", fixture.possessions), ("games", fixture.games))
+    }
+    manifest["key_sha256"] = _key_digests(fixture.possessions, fixture.games)
+    manifest.pop("manifest_sha256", None)
+    manifest["manifest_sha256"] = records_digest(manifest)
     write_json(output / "reference.json", manifest)
     return {"output": str(output), "parquet": written_parquet}
 
 
 def read_fixture(output: Path) -> ReferenceFixture:
-    """Load a written fixture, failing closed on missing files, keys or columns."""
+    """Load a written fixture, failing closed on any digest, key, column or pin drift."""
     manifest_path = output / "reference.json"
     if not manifest_path.is_file():
         raise ValueError(f"Fixture manifest missing in {output}")
     manifest: dict[str, Any] = read_json(manifest_path)
+    stored = manifest.pop("manifest_sha256", None)
+    if stored is None or records_digest(manifest) != stored:
+        raise ValueError("Fixture manifest differs from its canonical digest")
+    manifest["manifest_sha256"] = stored
+    _verify_manifest_pins(manifest)
     arrays: dict[str, dict[str, NDArray[Any]]] = {}
     for name in ("possessions", "games"):
         path = output / f"{name}.npz"
@@ -590,6 +675,22 @@ def read_fixture(output: Path) -> ReferenceFixture:
         with np.load(path, allow_pickle=False) as saved:
             arrays[name] = {key: saved[key] for key in saved.files}
     possessions, games = arrays["possessions"], arrays["games"]
+    array_digests = manifest.get("array_sha256", {})
+    for name in ("possessions", "games"):
+        if array_digests.get(name) != sha256_file(output / f"{name}.npz"):
+            raise ValueError(f"Fixture {name}.npz differs from its pinned digest")
+    column_digests = manifest.get("column_sha256", {})
+    for section, section_arrays in (("possessions", possessions), ("games", games)):
+        pinned = column_digests.get(section, {})
+        if set(pinned) != set(section_arrays):
+            raise ValueError(
+                f"Fixture {section} columns are missing or malformed: {sorted(section_arrays)}"
+            )
+        for key, array in section_arrays.items():
+            if pinned[key] != _digest_array(array):
+                raise ValueError(f"Fixture {section}.{key} differs from its pinned column digest")
+    if manifest.get("key_sha256") != _key_digests(possessions, games):
+        raise ValueError("Fixture possession/game keys differ from their pinned digests")
     for arm in ALL_ARMS:
         for prefix in ("matched_", "calibrated_"):
             if f"{prefix}{arm}" not in possessions:
@@ -639,6 +740,7 @@ def _verify_fixture_keys(
 def verify_fixture(fixture: ReferenceFixture) -> dict[str, Any]:
     """Rescore a fixture and require the pinned ensemble and per-arm scores within tolerance."""
     manifest = fixture.manifest
+    _verify_manifest_pins(manifest)
     gaps: dict[str, float] = {}
     summary: dict[str, Any] = {"cohorts": {}}
     for label in COHORT_LABELS:
@@ -697,7 +799,15 @@ def verify_fixture(fixture: ReferenceFixture) -> dict[str, Any]:
             arm: np.asarray(fixture.games[f"actual_{arm}"][game_mask], dtype=np.float64)
             for arm in ALL_ARMS
         }
-        _checked_arrays(margin, actual)
+        actual_scores = game_scores(margin, _checked_arrays(margin, actual))
+        for arm in ALL_ARMS:
+            expected_rmse = manifest["scores"]["games"][label]["actual"][arm]["margin_rmse"]
+            _gap(
+                actual_scores[arm]["margin_rmse"],
+                float(expected_rmse),
+                f"{label}:actual:{arm}",
+                gaps,
+            )
         summary["cohorts"][label] = {
             "possessions": int(y.size),
             "games": int(margin.size),
@@ -732,6 +842,8 @@ def _adapters(data: Path, frozen: Mapping[str, Any], seasons: Sequence[int]) -> 
 
 def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> dict[str, Any]:
     """Bind the frozen #349 outputs, recompute the reference, and write scoring fixtures."""
+    if output.exists():
+        raise ValueError(f"Refusing to overwrite existing fixture output: {output}")
     from bil.models.darko import validation as darko
     from bil.models.expected_impact_outer import ADDENDUM, parse_config
     from bil.models.refresh_cadence import _published_games
@@ -751,6 +863,7 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
     supp.verify_record(frozen, m11_final.record(data, historical=True))
     exports = verify_export_files(data, frozen)
     bench: dict[str, Any] = read_json(benchmark / "benchmark.json")
+    bench_cohorts: dict[str, Any] = bench["cohorts"]
     supplement: dict[str, Any] = read_json(supp.SUPPLEMENT)
     recorded = verify_frozen_scores(bench, report, analysis, manifest)
     panels = verify_supplement_panels(supplement)
@@ -839,13 +952,13 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
             for arm in ALL_ARMS:
                 _gap(
                     matched_scores[arm]["mse"],
-                    float(bench[key]["possessions"]["context_matched"]["mse"][arm]),
+                    float(bench_cohorts[key]["possessions"]["context_matched"]["mse"][arm]),
                     f"{key}:matched:{arm}",
                     gaps,
                 )
                 _gap(
                     cal_scores[arm]["mse"],
-                    float(bench[key]["possessions"]["context_calibrated"]["mse"][arm]),
+                    float(bench_cohorts[key]["possessions"]["context_calibrated"]["mse"][arm]),
                     f"{key}:calibrated:{arm}",
                     gaps,
                 )
@@ -881,7 +994,7 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
                     rmse = float(np.sqrt(np.mean((margin - pred_margin) ** 2)))
                     _gap(
                         rmse,
-                        float(bench[key]["games"][slot]["arms"][name]["margin_rmse"]),
+                        float(bench_cohorts[key]["games"][slot]["arms"][name]["margin_rmse"]),
                         f"{key}:{slot}:{name}",
                         gaps,
                     )
@@ -900,7 +1013,7 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
                     rmse = float(np.sqrt(np.mean((margin - pred_margin) ** 2)))
                     _gap(
                         rmse,
-                        float(bench[key]["games"][slot]["arms"][arm]["margin_rmse"]),
+                        float(bench_cohorts[key]["games"][slot]["arms"][arm]["margin_rmse"]),
                         f"{key}:{slot}:{arm}",
                         gaps,
                     )
@@ -966,8 +1079,11 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
     for season in sorted(annual)[1:]:
         transition = f"{season - 1}_to_{season}"
         previous, current = annual[season - 1], annual[season]
-        ids = common_player_ids(previous)
+        # Supplement definition: players every arm rates at BOTH endpoints.
+        ids = sorted(set.intersection(*(set(previous[n]) & set(current[n]) for n in previous)))
         common = supp.common_panel(previous, current)
+        if len(ids) != common["players"]:
+            raise ValueError(f"{transition}: panel IDs differ from the common-panel definition")
         published_panel = supplement["year_to_year"][transition]["common_panel"]
         if common["players"] != published_panel["players"]:
             raise ValueError(f"{transition}: common panel size differs from the supplement")
@@ -1041,13 +1157,17 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
             "possessions": {
                 label: {
                     "context_matched": {
-                        a: {"mse": float(bench[label]["possessions"]["context_matched"]["mse"][a])}
+                        a: {
+                            "mse": float(
+                                bench_cohorts[label]["possessions"]["context_matched"]["mse"][a]
+                            )
+                        }
                         for a in ALL_ARMS
                     },
                     "context_calibrated": {
                         a: {
                             "mse": float(
-                                bench[label]["possessions"]["context_calibrated"]["mse"][a]
+                                bench_cohorts[label]["possessions"]["context_calibrated"]["mse"][a]
                             )
                         }
                         for a in ALL_ARMS
@@ -1060,11 +1180,19 @@ def replay(data: Path, benchmark: Path, analysis_path: Path, output: Path) -> di
                     "projected": {
                         a: {
                             "margin_rmse": float(
-                                bench[label]["games"]["projected"]["arms"][a]["margin_rmse"]
+                                bench_cohorts[label]["games"]["projected"]["arms"][a]["margin_rmse"]
                             )
                         }
                         for a in ALL_ARMS
-                    }
+                    },
+                    "actual": {
+                        a: {
+                            "margin_rmse": float(
+                                bench_cohorts[label]["games"]["actual"]["arms"][a]["margin_rmse"]
+                            )
+                        }
+                        for a in ALL_ARMS
+                    },
                 }
                 for label in COHORT_LABELS
             },
