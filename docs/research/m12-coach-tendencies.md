@@ -13,20 +13,33 @@ read-only here); the coach ledger is #524's
 
 **Verdict (falsification rule applied).** A coach's earlier tendency,
 measured strictly outside the current team-season, does **not** improve
-any of the three dated forecasts. Drop the coach term.
+any of the three dated forecasts. Drop the coach term: it adds no
+incremental value over the candidate it modifies, and that candidate
+itself trails simple rolling pace (a pre-existing #553 result, not a
+coach effect — see below).
 
 | Target | Primary control | Coach − control ΔMAE (pooled eval, Monday-week 95%) | Verdict |
 | --- | --- | --- | --- |
-| Pace (per 48) | `rolling_team` (#553) | **+0.024 [+0.004, +0.044]** (n=5,519 scored games) | hurts; vs the m12_pace candidate itself the coach term is neutral (−0.000 [−0.005, +0.003] Gold pooled) |
+| Pace (per 48) | #553 candidate (same inputs, no coach) | −0.001 [−0.005, +0.003] (Gold pooled; pooled MAE coach 3.2254 vs candidate 3.2259) | null (neutral) |
 | 3P share (points) | same construction, no coach | +0.002 [−0.004, +0.009] (n=12,300 team-games) | null |
 | Bench proxy share | `project_minutes` bench share | +0.00007 [−0.00004, +0.00018] (n=9,840 team-games) | null |
 
-The pace harm is concentrated in the *stable-tenure* slice
-(+0.028 [+0.009, +0.048], n=5,036), which is exactly where coach and team
-effects cannot be separated (see Confounding). In the slices where a
-leave-out coach prior could bite — midseason changes and interim
-assignments — the samples are tiny and every interval covers zero (pace)
-or is positive (3P share). No margin claim is made (out of scope; the
+Attribution of the pace gap vs rolling, for audit: pooled eval MAE is
+coach 3.2254 / candidate 3.2259 / `rolling_team` 3.2013 (n=5,519), so
+coach−rolling +0.024 [+0.004, +0.044] is inherited almost entirely from
+the frozen #553 candidate's own deficit vs rolling (recorded in
+[m12-pace-forecast.md](m12-pace-forecast.md): candidate−rolling
++0.01…+0.04 in every set), not from the coach term. The acceptance
+criterion's primary test of the term is coach vs candidate — the same
+inputs without coach features — and that contrast is null in every set
+(Gold pooled −0.001 [−0.005, +0.003]). In the stable slice the three-way
+MAEs are coach 3.22973 / candidate 3.23013 / rolling 3.20143 (n=5,036):
+the coach term is slightly *better* than candidate there (−0.0004),
+while essentially the whole gap to rolling (+0.028 [+0.009, +0.048],
+coach−rolling) is the candidate's own. In the slices where a leave-out
+coach prior could bite — midseason changes and interim assignments —
+the samples are tiny and every pace interval covers zero (3P share
+intervals are positive). No margin claim is made (out of scope; the
 prior margin test was inconclusive), and there is no universal coach
 bonus: the term is a shrunk deviation that is exactly zero without
 leave-out history.
@@ -40,8 +53,11 @@ leave-out history.
   coach (fixture-tested at the runner level by poisoning future records).
 - **Pace:** the shared both-admitted #552 target of #553 (regular `002`
   only, mean true possessions per 48). Coach arm = the frozen #553
-  candidate with only its prior centre coach-blended; primary control is
-  `rolling_team`, secondary diagnostic the #553 candidate itself.
+  candidate with only its prior centre coach-blended. The primary test
+  of the coach *term* is coach vs that candidate (same inputs without
+  coach features, per the acceptance criteria); coach vs `rolling_team`
+  is secondary context and inherits the candidate's pre-existing #553
+  deficit vs rolling.
 - **Three-point share:** per team-game `100 * fg3a / fga` from the #552
   box rows, each against its own contemporaneous league component.
 - **Minutes / bench proxy:** per team-game bench share
@@ -91,7 +107,7 @@ leave-out history.
 
 ## Results (10,000-draw Monday-week paired intervals, seed 535)
 
-### Pace — coach vs rolling (primary) and vs candidate (diagnostic)
+### Pace — coach vs candidate (primary test of the term) and vs rolling (inherited #553 context)
 
 | Set | Scored | Coach MAE | Rolling | Candidate | vs rolling Δ [95%] | vs candidate Δ [95%] |
 | --- | ---: | ---: | ---: | ---: | --- | --- |
@@ -155,6 +171,13 @@ teams. Δ is coach − control.
 | Bench proxy | midseason_change | 28 | 0.0583 | 0.0586 | −0.00033 [−0.00093, +0.00019] |
 | Bench proxy | interim | 363 | 0.08033 | 0.08033 | +0.00000 [0.00000, +0.00002] |
 
+For pace rows the Δ column above is coach − `rolling_team` (secondary
+context). The primary coach-vs-candidate slice contrast is auditable
+from the three-way MAEs: stable coach 3.22973 vs candidate 3.23013
+(Δ −0.0004, null) vs rolling 3.20143; pooled coach 3.2254 vs candidate
+3.2259 vs rolling 3.2013. The coach−rolling gaps in the pace rows are
+the #553 candidate's own deficit, not a coach-term effect.
+
 The `unknown` slice is empty in the eval window (the ledger names a
 pregame coach for every eval team-game). Note the interim slice here is
 the *ledger* interim flag (appointed interims included, n=459 pace
@@ -172,14 +195,17 @@ current team-season partly re-measures the team. Two channels:
 1. **Same-team prior seasons are in the leave-out history.** A stable
    coach's leave-out deviation includes his own franchise's previous
    seasons, so blending it into the prior centre re-weights the carried
-   team prior deviation rather than adding new coach information. That
-   is the joint team+coach association the falsification rule says must
-   not be read as a coach effect — and empirically it is the *harmful*
-   slice for pace (+0.028 in stable tenures, CI excluding zero). Any
-   stable-tenure association is therefore reported as joint, not coach.
+   team prior deviation rather than adding new coach information. Any
+   stable-tenure association of that construction would be a joint
+   team+coach association, never an isolated coach effect, so this
+   caveat stands as a design limitation. Empirically there is no stable
+   association to attribute: coach vs candidate (same inputs minus the
+   term) in the stable slice is null (MAE 3.22973 vs 3.23013, Δ −0.0004).
+   The coach−rolling gap in that slice (+0.028) is the frozen #553
+   candidate's own deficit vs rolling, inherited unchanged.
 2. **Midseason/interim slices are too small to separate.** 24 pace games
    / 28 team-games for new midseason coaches in five seasons; intervals
-   are wide (pace ±0.23) and, for 3P share, exclude zero in the *harmful*
+   are wide (pace ±0.23) and, for 3P share, exclude zero in the worse
    direction, but on n=28 with roster/schedule changes uncontrolled.
    These slices cannot support a coach-effect claim either way.
 
@@ -247,9 +273,10 @@ verifies every pinned input digest before use.
   player log and is excluded from the minutes arm.
 - Midseason (n=24–28) and acting-coach (29 occurrences) slices are tiny;
   their intervals are correspondingly wide and conclusions restricted.
-- Leave-out coach deviations include same-team prior seasons, so
-  stable-tenure results are joint team+coach associations (and are
-  harmful for pace), never isolated coach effects.
+- Leave-out coach deviations include same-team prior seasons, so any
+  stable-tenure association of this construction is a joint team+coach
+  association, never an isolated coach effect (empirically the
+  coach-vs-candidate stable delta is null: MAE 3.22973 vs 3.23013).
 - The 3P-share target uses all box rows with valid `fg3a/fga` (it needs
   no PBP possession denominator), unlike the pace target's both-admitted
   gate; coverage is reported separately above.

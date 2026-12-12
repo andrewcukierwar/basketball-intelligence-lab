@@ -941,7 +941,9 @@ def score_pace_predictions(
     *,
     draws: int = BOOTSTRAP_DRAWS,
 ) -> dict[str, Any]:
-    """Coach vs rolling_team (primary) and vs the frozen m12_pace candidate."""
+    """Coach vs the frozen m12_pace candidate (primary test of the coach term:
+    same inputs without coach features) and vs rolling_team (secondary context;
+    inherits the #553 candidate's own deficit vs rolling)."""
     joined: list[tuple[PacePrediction, SharedGameTarget, Mapping[str, float]]] = []
     for p in predictions:
         target = shared_by_game.get(p.game_id)
@@ -1144,8 +1146,10 @@ def run_evidence(
             "bootstrap_draws": bootstrap_draws,
             "bootstrap_method": "monday_sunday_week_resampling (m12_pace paired_week_bootstrap)",
             "pace_target": "shared both-admitted #552 pace48; coach arm = frozen "
-            "m12_pace candidate with coach-blended prior centre; primary control "
-            "rolling_team, secondary diagnostic the m12_pace candidate",
+            "m12_pace candidate with coach-blended prior centre; primary test of "
+            "the coach term is coach-vs-candidate (same inputs without coach "
+            "features); coach-vs-rolling_team is secondary context inheriting "
+            "the #553 candidate deficit",
             "three_p_target": "100*fg3a/fga per team-game from #552 box rows; "
             "control = same shrunk-STD construction without the coach term",
             "minutes_target": "bench proxy = 1 - top5 share of oracle_minutes "
