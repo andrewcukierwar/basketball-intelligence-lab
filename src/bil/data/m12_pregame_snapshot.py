@@ -19,7 +19,13 @@ the frozen ``_report_player_key`` normalization; ambiguous, stale, missing
 or unsubmitted evidence falls back for that team) and the ADR-0051 pragmatic
 roster path in ``bil.data.pragmatic_roster`` (movements applied only when
 known and effective by origin; unmatched movements logged, never silently
-dropped). An ADR-0051 alias spelling is trusted only when its approval time
+dropped). A roster snapshot is usable strictly only with a witnessed local
+receipt basis (``RosterInput`` with published *and* captured clocks, captured
+== the snapshot's available clock); a publisher-clock proxy or a bare
+``RosterSnapshot`` is unwitnessed and is rejected by default. Passing
+``allow_publisher_proxy_roster=True`` runs an explicitly labelled
+``retrospective_scenario`` that never counts as strict usable. An ADR-0051
+alias spelling is trusted only when its approval time
 is at or before the origin; before that the player is recorded unknown and
 the team falls back. ``weight`` is the fixed #170 status mapping, exposed for
 reuse; unlisted players in a verified complete submission are recorded
@@ -33,7 +39,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from bil.data.pragmatic_roster import (
@@ -84,6 +90,57 @@ class ScheduleRevision:
     away_id: str
     home_report_name: str
     away_report_name: str
+
+
+@dataclass(frozen=True)
+class RosterInput:
+    """A roster snapshot with its evidence basis.
+
+    ``local_receipt`` requires both clocks: ``published_at`` (when the
+    publisher posted the bytes) and ``captured_at`` (when this project
+    locally received them, equal to ``snapshot.available_at``).
+    ``publisher_proxy`` has only the publisher clock (``captured_at`` must be
+    ``None`` and equal to the snapshot's available bound) and is unwitnessed.
+    ``unwitnessed`` is assigned by the builder to a bare ``RosterSnapshot``.
+    """
+
+    snapshot: RosterSnapshot
+    evidence_basis: Literal["local_receipt", "publisher_proxy", "unwitnessed"]
+    published_at: datetime | None = None
+    captured_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        effective = _clock(self.snapshot.effective_at)
+        available = _clock(self.snapshot.available_at)
+        for clock in (self.published_at, self.captured_at):
+            if clock is not None:
+                _clock(clock)
+        if self.evidence_basis == "local_receipt":
+            if self.published_at is None or self.captured_at is None:
+                raise ValueError("local receipt roster requires published and captured clocks")
+            if self.published_at > self.captured_at:
+                raise ValueError("roster published_at cannot follow its local capture")
+            if self.captured_at != available:
+                raise ValueError("roster captured_at must equal the snapshot available clock")
+            if effective > self.captured_at:
+                raise ValueError("roster effective clock cannot follow its local capture")
+        elif self.evidence_basis == "publisher_proxy":
+            if self.published_at is None:
+                raise ValueError("publisher proxy roster requires a published clock")
+            if self.captured_at is not None:
+                raise ValueError("publisher proxy roster cannot claim a local capture clock")
+            if available != self.published_at:
+                raise ValueError("publisher proxy available clock must be the published clock")
+            if effective > self.published_at:
+                raise ValueError("roster effective clock cannot follow its publication")
+        elif self.published_at is not None or self.captured_at is not None:
+            raise ValueError("unwitnessed roster cannot claim published or captured clocks")
+
+
+def _as_roster_input(item: RosterInput | RosterSnapshot) -> RosterInput:
+    if isinstance(item, RosterInput):
+        return item
+    return RosterInput(item, "unwitnessed")
 
 
 @dataclass(frozen=True)
@@ -145,6 +202,8 @@ class TeamInputSnapshot:
     report_pdf_sha256: str | None
     report_crosswalk_sha256: str | None
     aliases_applied: tuple[int, ...]
+    strict_usable: bool = False
+    scenario_usable: bool = False
 
 
 @dataclass(frozen=True)
@@ -168,6 +227,12 @@ class GameInputSnapshot:
     teams: tuple[TeamInputSnapshot, ...]
     usable: bool
     fallback_reasons: tuple[str, ...]
+    evidence_tier: str = "strict"
+    strict_usable: bool = False
+    scenario_usable: bool = False
+    roster_evidence_basis: str | None = None
+    roster_published_at: datetime | None = None
+    roster_captured_at: datetime | None = None
 
 
 def _select_schedule(
@@ -206,20 +271,25 @@ def _select_schedule(
 
 
 def _select_roster_snapshot(
-    snapshots: Sequence[RosterSnapshot], origin: datetime
-) -> tuple[RosterSnapshot | None, str | None]:
+    inputs: Sequence[RosterInput], origin: datetime, *, allow_publisher_proxy: bool
+) -> tuple[RosterInput | None, str | None]:
     eligible = [
-        s
-        for s in snapshots
-        if _clock(s.effective_at) <= origin and _clock(s.available_at) <= origin
+        item
+        for item in inputs
+        if _clock(item.snapshot.effective_at) <= origin
+        and _clock(item.snapshot.available_at) <= origin
     ]
     if not eligible:
         return None, "no_roster_snapshot_at_origin"
-    newest = max(s.available_at for s in eligible)
-    tied = [s for s in eligible if s.available_at == newest]
-    if len({s.sha256 for s in tied}) != 1:
+    if not allow_publisher_proxy:
+        eligible = [item for item in eligible if item.evidence_basis == "local_receipt"]
+        if not eligible:
+            return None, "roster_unwitnessed_publisher_proxy"
+    newest = max(item.snapshot.available_at for item in eligible)
+    tied = [item for item in eligible if item.snapshot.available_at == newest]
+    if len({item.snapshot.sha256 for item in tied}) != 1:
         return None, "ambiguous_roster_snapshot_tie"
-    return sorted(tied, key=lambda s: s.sha256)[0], None
+    return sorted(tied, key=lambda item: item.snapshot.sha256)[0], None
 
 
 def _report_outcome(parent: ReportParent, selected: ScheduleRevision, origin: datetime) -> str:
@@ -282,17 +352,22 @@ def _select_report(
 def build_game_snapshot(
     *,
     revisions: Sequence[ScheduleRevision],
-    roster_snapshots: Sequence[RosterSnapshot],
+    roster_inputs: Sequence[RosterInput | RosterSnapshot],
     roster_events: Sequence[RosterEvent],
     reports: Sequence[ReportParent],
     aliases: Sequence[ApprovedAlias] = APPROVED_ALIASES_ADR51,
     unknown_players_by_snapshot: Mapping[str, Sequence[int]] | None = None,
     allow_unmatched_report_players: bool = False,
+    allow_publisher_proxy_roster: bool = False,
 ) -> GameInputSnapshot:
     """Resolve one game's schedule, roster and report inputs at its T-30 origin.
 
     Every expected game yields a snapshot row; ineligible inputs fall back per
     team with a named reason instead of dropping the game from coverage.
+    By default only ``local_receipt`` rosters are accepted (strict); with
+    ``allow_publisher_proxy_roster=True`` a publisher-proxy roster may be
+    used only as a labelled ``retrospective_scenario`` (``usable`` and
+    ``strict_usable`` stay False, ``scenario_usable`` reports the scenario).
     """
     if not revisions:
         raise ValueError("snapshot needs at least one schedule revision")
@@ -361,7 +436,17 @@ def build_game_snapshot(
     day = tip.astimezone(ZoneInfo("America/New_York")).date()
     report_parent, report_audit, report_fallback = _select_report(reports, selected, origin)
 
-    snapshot, roster_reject = _select_roster_snapshot(roster_snapshots, origin)
+    selected_input, roster_reject = _select_roster_snapshot(
+        [_as_roster_input(item) for item in roster_inputs],
+        origin,
+        allow_publisher_proxy=allow_publisher_proxy_roster,
+    )
+    snapshot = selected_input.snapshot if selected_input is not None else None
+    evidence_tier = (
+        "strict"
+        if selected_input is None or selected_input.evidence_basis == "local_receipt"
+        else "retrospective_scenario"
+    )
     roster_members: dict[int, Member] = {}
     complete_teams: frozenset[str] = frozenset()
     roster_sha256s: tuple[str, ...] = ()
@@ -574,6 +659,8 @@ def build_game_snapshot(
                 if report_parent is not None
                 else None,
                 aliases_applied=tuple(sorted(aliases_applied)),
+                strict_usable=fallback_reason is None and evidence_tier == "strict",
+                scenario_usable=fallback_reason is None,
             )
         )
 
@@ -595,8 +682,14 @@ def build_game_snapshot(
         applied_movements=applied,
         unmatched_movements=unmatched_movements,
         teams=tuple(teams_out),
-        usable=all(t.usable for t in teams_out),
+        usable=all(t.strict_usable for t in teams_out),
         fallback_reasons=tuple(dict.fromkeys(game_reasons)),
+        evidence_tier=evidence_tier,
+        strict_usable=all(t.strict_usable for t in teams_out),
+        scenario_usable=all(t.scenario_usable for t in teams_out),
+        roster_evidence_basis=selected_input.evidence_basis if selected_input else None,
+        roster_published_at=selected_input.published_at if selected_input else None,
+        roster_captured_at=selected_input.captured_at if selected_input else None,
     )
 
 
@@ -609,21 +702,37 @@ class CoverageSummary:
     usable_team_games: int
     fallback_reasons: dict[str, int]
     game_reasons: dict[str, int]
+    strict_both_teams_usable_games: int = 0
+    scenario_both_teams_usable_games: int = 0
+    strict_usable_team_games: int = 0
+    scenario_usable_team_games: int = 0
+    retrospective_scenario_games: int = 0
+    strict_games: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "expected_games": self.expected_games,
             "schedule_available_games": self.schedule_available_games,
             "both_teams_usable_games": self.both_teams_usable_games,
+            "strict_both_teams_usable_games": self.strict_both_teams_usable_games,
+            "scenario_both_teams_usable_games": self.scenario_both_teams_usable_games,
             "team_games": self.team_games,
             "usable_team_games": self.usable_team_games,
+            "strict_usable_team_games": self.strict_usable_team_games,
+            "scenario_usable_team_games": self.scenario_usable_team_games,
+            "retrospective_scenario_games": self.retrospective_scenario_games,
+            "strict_games": self.strict_games,
             "fallback_reasons": dict(sorted(self.fallback_reasons.items())),
             "game_reasons": dict(sorted(self.game_reasons.items())),
         }
 
 
 def summarize_coverage(snapshots: Sequence[GameInputSnapshot]) -> CoverageSummary:
-    """Coverage over the complete expected schedule, with a reason per fallback."""
+    """Coverage over the complete expected schedule, with a reason per fallback.
+
+    ``both_teams_usable_games``/``usable_team_games`` are strict counts only;
+    retrospective-scenario games are reported separately and never added.
+    """
     team_reasons: Counter[str] = Counter()
     game_reasons: Counter[str] = Counter()
     for snap in snapshots:
@@ -632,37 +741,62 @@ def summarize_coverage(snapshots: Sequence[GameInputSnapshot]) -> CoverageSummar
         for team in snap.teams:
             if team.fallback_reason is not None:
                 team_reasons[team.fallback_reason] += 1
+    strict_both = sum(1 for s in snapshots if s.strict_usable)
     return CoverageSummary(
         expected_games=len(snapshots),
         schedule_available_games=sum(1 for s in snapshots if s.schedule_sha256 is not None),
-        both_teams_usable_games=sum(1 for s in snapshots if s.usable),
+        both_teams_usable_games=strict_both,
         team_games=sum(len(s.teams) for s in snapshots),
-        usable_team_games=sum(1 for s in snapshots for t in s.teams if t.usable),
+        usable_team_games=sum(1 for s in snapshots for t in s.teams if t.strict_usable),
         fallback_reasons=dict(team_reasons),
         game_reasons=dict(game_reasons),
+        strict_both_teams_usable_games=strict_both,
+        scenario_both_teams_usable_games=sum(
+            1
+            for s in snapshots
+            if s.evidence_tier == "retrospective_scenario" and s.scenario_usable
+        ),
+        strict_usable_team_games=sum(1 for s in snapshots for t in s.teams if t.strict_usable),
+        scenario_usable_team_games=sum(
+            1
+            for s in snapshots
+            if s.evidence_tier == "retrospective_scenario"
+            for t in s.teams
+            if t.scenario_usable
+        ),
+        retrospective_scenario_games=sum(
+            1 for s in snapshots if s.evidence_tier == "retrospective_scenario"
+        ),
+        strict_games=sum(1 for s in snapshots if s.evidence_tier == "strict"),
     )
 
 
 def earliest_complete_roster_snapshot(
-    snapshots: Sequence[RosterSnapshot],
+    inputs: Sequence[RosterInput | RosterSnapshot],
     *,
     after: datetime,
     required_teams: frozenset[str] | None = None,
-) -> RosterSnapshot | None:
+    require_local_receipt: bool = False,
+) -> RosterInput | None:
     """Earliest complete roster capture strictly after ``after``, by timestamp only.
 
     Selection uses receipt timestamps and declared team completeness only;
     outcomes are not an input, so a validation capture cannot be chosen by
-    result. Ties break on the snapshot digest for determinism.
+    result. Ties break on the snapshot digest for determinism. With
+    ``require_local_receipt`` only witnessed local receipts qualify.
     """
     cutoff = _clock(after)
+    wrapped = [_as_roster_input(item) for item in inputs]
     eligible = [
-        s
-        for s in snapshots
-        if _clock(s.available_at) > cutoff
-        and _clock(s.effective_at) <= _clock(s.available_at)
-        and (required_teams is None or required_teams <= s.complete_teams)
+        item
+        for item in wrapped
+        if _clock(item.snapshot.available_at) > cutoff
+        and _clock(item.snapshot.effective_at) <= _clock(item.snapshot.available_at)
+        and (required_teams is None or required_teams <= item.snapshot.complete_teams)
+        and (not require_local_receipt or item.evidence_basis == "local_receipt")
     ]
     if not eligible:
         return None
-    return sorted(eligible, key=lambda s: (_clock(s.available_at), s.sha256))[0]
+    return sorted(
+        eligible, key=lambda item: (_clock(item.snapshot.available_at), item.snapshot.sha256)
+    )[0]

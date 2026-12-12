@@ -5,8 +5,11 @@ from __future__ import annotations
 import dataclasses
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from bil.data.availability_report import PlayerStatus, Report, TeamSubmission
 from bil.data.m12_pregame_snapshot import (
+    RosterInput,
     ScheduleRevision,
     build_game_snapshot,
     earliest_complete_roster_snapshot,
@@ -78,10 +81,24 @@ def parent(home=None, report_at=None, pdf=PDF, sched=SCHED, game_id=GAME):  # ty
     return ReportParent(report, game_id, sched, "c" * 64)
 
 
+def local(snap):  # type: ignore[no-untyped-def]
+    return RosterInput(
+        snap, "local_receipt", published_at=snap.effective_at, captured_at=snap.available_at
+    )
+
+
+def proxy():  # type: ignore[no-untyped-def]
+    snap = census()
+    snap = dataclasses.replace(snap, available_at=snap.effective_at)
+    return RosterInput(snap, "publisher_proxy", published_at=snap.effective_at)
+
+
 def build(revisions=None, snapshots=None, events=(), reports=None, **kw):  # type: ignore[no-untyped-def]
+    items = snapshots if snapshots is not None else [census()]
+    inputs = [item if isinstance(item, RosterInput) else local(item) for item in items]
     return build_game_snapshot(
         revisions=revisions or [revision()],
-        roster_snapshots=snapshots if snapshots is not None else [census()],
+        roster_inputs=inputs,
         roster_events=list(events),
         reports=reports if reports is not None else [parent()],
         **kw,
@@ -284,7 +301,7 @@ def test_earliest_complete_snapshot_selected_by_timestamp_only() -> None:
     picked = earliest_complete_roster_snapshot(
         [later, incomplete, complete], after=base, required_teams=frozenset({"h", "a"})
     )
-    assert picked is not None and picked.sha256 == "b" * 64
+    assert picked is not None and picked.snapshot.sha256 == "b" * 64
     assert (
         earliest_complete_roster_snapshot(
             [incomplete], after=base, required_teams=frozenset({"h", "a"})
@@ -305,6 +322,101 @@ def test_coverage_counts_both_teams_usable_rate() -> None:
     assert summary.both_teams_usable_games == 1
     assert summary.usable_team_games == 3
     assert summary.fallback_reasons == {"team_not_submitted": 1}
+
+
+def test_publisher_proxy_roster_rejected_strict_and_labelled_retrospective() -> None:
+    strict = build(snapshots=[proxy()])
+    assert strict.evidence_tier == "strict"
+    assert not strict.usable and not strict.strict_usable and not strict.scenario_usable
+    assert all(t.fallback_reason == "roster_unwitnessed_publisher_proxy" for t in strict.teams)
+
+    scenario = build(snapshots=[proxy()], allow_publisher_proxy_roster=True)
+    assert scenario.evidence_tier == "retrospective_scenario"
+    assert scenario.roster_evidence_basis == "publisher_proxy"
+    assert scenario.roster_published_at is not None and scenario.roster_captured_at is None
+    assert not scenario.usable and not scenario.strict_usable
+    assert scenario.scenario_usable
+    assert all(t.usable and t.scenario_usable and not t.strict_usable for t in scenario.teams)
+
+
+def test_bare_snapshot_is_unwitnessed_in_strict_default() -> None:
+    snap = build_game_snapshot(
+        revisions=[revision()],
+        roster_inputs=[census()],
+        roster_events=[],
+        reports=[parent()],
+    )
+    assert not snap.usable
+    assert all(t.fallback_reason == "roster_unwitnessed_publisher_proxy" for t in snap.teams)
+
+
+def test_roster_input_requires_matching_published_and_captured_clocks() -> None:
+    snap = census()
+    with pytest.raises(ValueError, match="published and captured"):
+        RosterInput(snap, "local_receipt", published_at=snap.effective_at)
+    with pytest.raises(ValueError, match="captured_at must equal"):
+        RosterInput(
+            snap,
+            "local_receipt",
+            published_at=snap.effective_at,
+            captured_at=snap.available_at - timedelta(minutes=1),
+        )
+    with pytest.raises(ValueError, match="cannot claim a local capture"):
+        RosterInput(
+            snap,
+            "publisher_proxy",
+            published_at=snap.available_at,
+            captured_at=snap.available_at,
+        )
+    with pytest.raises(ValueError, match="must be the published clock"):
+        RosterInput(snap, "publisher_proxy", published_at=snap.effective_at)
+
+
+def test_local_receipt_snapshot_is_strict_usable() -> None:
+    snap = build()
+    assert snap.evidence_tier == "strict"
+    assert snap.strict_usable and snap.usable
+    assert snap.roster_evidence_basis == "local_receipt"
+    assert snap.roster_published_at == ORIGIN - timedelta(days=3)
+    assert snap.roster_captured_at == ORIGIN - timedelta(days=2)
+    assert all(t.strict_usable for t in snap.teams)
+
+
+def test_coverage_separates_strict_and_scenario_denominators() -> None:
+    strict_game = build()
+    scenario_game = build(
+        revisions=[revision(game_id="0022500041")],
+        snapshots=[proxy()],
+        reports=[parent(game_id="0022500041")],
+        allow_publisher_proxy_roster=True,
+    )
+    summary = summarize_coverage([strict_game, scenario_game])
+    assert summary.expected_games == 2
+    assert summary.strict_both_teams_usable_games == 1
+    assert summary.both_teams_usable_games == 1
+    assert summary.scenario_both_teams_usable_games == 1
+    assert summary.retrospective_scenario_games == 1
+    assert summary.strict_games == 1
+    assert summary.usable_team_games == 2
+    assert summary.scenario_usable_team_games == 2
+
+
+def test_earliest_complete_can_require_local_receipt() -> None:
+    base = ORIGIN - timedelta(days=5)
+    proxy_snap = dataclasses.replace(
+        census(effective=base, available=base + timedelta(hours=1), sha="a" * 64),
+        available_at=base + timedelta(hours=1),
+    )
+    proxy_input = RosterInput(proxy_snap, "publisher_proxy", published_at=base + timedelta(hours=1))
+    local_snap = census(effective=base, available=base + timedelta(hours=2), sha="b" * 64)
+    picked = earliest_complete_roster_snapshot(
+        [proxy_input, local(local_snap)],
+        after=base,
+        required_teams=frozenset({"h", "a"}),
+        require_local_receipt=True,
+    )
+    assert picked is not None and picked.snapshot.sha256 == "b" * 64
+    assert picked.evidence_basis == "local_receipt"
 
 
 def test_report_spelling_variant_resolves_within_team() -> None:

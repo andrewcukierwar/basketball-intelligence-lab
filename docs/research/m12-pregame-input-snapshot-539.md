@@ -34,64 +34,79 @@ transactions, ambiguous crosswalks and alias-not-yet-approved players each
 fall back for that team with a distinct reason; synthetic tests exercise
 every path.
 
-## Nov 27–30 replay (original receipt bytes, no outcomes)
+**Evidence basis (enforced in code).** A roster enters only as `RosterInput`.
+`local_receipt` requires both the publisher `published_at` clock and the
+local `captured_at` clock, with `captured_at` equal to the snapshot's
+available clock. A `publisher_proxy` roster (publisher clock only, no local
+capture) and a bare `RosterSnapshot` (recorded `unwitnessed`) are rejected
+by the default strict mode with `roster_unwitnessed_publisher_proxy`.
+`allow_publisher_proxy_roster=True` runs an explicitly labelled
+`retrospective_scenario`: inputs may resolve at team level
+(`scenario_usable`) but `usable`/`strict_usable` stay false, and coverage
+reports strict and scenario counts on separate denominators, never summed.
 
-Rebuilt from the #55 schedule/report archive (digests verified by
-`load_snapshot`/`load_game_report`), the four pinned Bill Mill roster objects
-(SHA-256 verified, 526/527 rows), and `NBA_Player_Movement.json` objects from
-the local-capture store. The archive holds one schedule revision per day, so
-moved-tip handling is exercised synthetically; the five movement events
-reachable by origin in synthetic tests cover trades/call-ups.
+## Reproducing the replay
 
-| Day (ET) | Expected | Schedule ≤ origin | Both teams usable | Team fallbacks |
-| --- | ---: | ---: | ---: | --- |
-| Nov 27 | 11 | 4 | 1 | 7 games `schedule_not_available_at_origin`; 3 teams alias-gated |
-| Nov 28 | 5 | 5 | 3 | 1 alias-gated; 1 `unusable_team_submission` (MIL, `unattributed_reason_row`) |
-| Nov 29 | 10 | 10 | 6 | 4 alias-gated |
-| Nov 30 | 7 | 7 | 5 | 2 alias-gated |
-| **Total** | **33** | **26** | **15** | 41/66 team-games usable |
+```sh
+ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
+PYTHONPATH=src "$ROOT/.venv/bin/python" scripts/replay_m12_snapshot_539.py \
+  --output /tmp/replay539.json
+```
 
-**Change from the #170 funnel, explained.** The 26 schedule-eligible games
-reproduce exactly (the Nov 27 schedule manifest was retrieved
-2026-11-28T01:59:30Z, after seven Nov 27 origins). The #170 runner reported
-25/26 both-teams usable retrospectively, applying the ADR-0051 alias ledger
-unconditionally when building the pragmatic roster. At the registered
-origin, that ledger's approval clock (2026-12-01T21:00Z) is after every
-Nov 27–30 origin, so the five alias players (DAL, LAC, ORL, POR, SAS) are
-recorded unknown and their ten team-games fall back
-`roster_unknown_players`: 15/26 schedule-eligible games (41/52 eligible
-team-games) usable. The one invalid MIL submission reproduces in both
-counts. All 4,782 loaded movement events were first observed
-2026-12-02T03:09Z, after every origin in the window, so zero movements were
-applied or unmatched — the window witnesses no trade/call-up at origin.
-Bill Mill `project_observed_at` is null for all four objects, so their
-available clock here is the publisher `Last-Modified` (~12:45Z): a documented
-development-scenario bound, not a local receipt.
+The script (no writes to any private tree; `--output` must be outside the
+repo) reads the #55 schedule/report archive digests, the pinned Bill Mill
+roster objects (basis taken from each object's manifest
+`project_observed_at`), and local-capture movement objects; it reads no
+outcomes.
 
-## Validation capture (outcome-blind)
+## Nov 27–30 funnel (both denominators)
 
-Candidates were ordered by receipt timestamp only, after the Nov 27–30
-window (2026-11-30 23:59:59 ET), requiring all 30 teams structurally
-complete; no outcome was read in selecting it. The earliest is the Dec 1
-one-off Bill Mill roster, retrieved 2026-12-01T19:41:00Z: digest
-`9085a2e2…bfc115` matches its receipt, 30/30 pragmatic-complete teams, zero
-unresolved players, all five ADR-0051 aliases applied at build. Run through
-the same builder, Dec 1 has 8 expected games, 8 schedule-eligible, 5
-both-teams usable (13/16 teams); the three fallbacks are
-`unattributed_reason_row` invalid submissions (ATL, CHI, MIN) — the same
-parser limitation class as MIL on Nov 28, recorded rather than repaired
-here. Aliases are approved (21:00Z) before Dec 1 origins, so no Dec 1 team
-is alias-gated.
+| Day (ET) | Expected | Schedule ≤ origin | Strict both-usable (default) | Scenario both-usable (retrospective only) |
+| --- | ---: | ---: | ---: | ---: |
+| Nov 27 | 11 | 4 | 0 | 1 |
+| Nov 28 | 5 | 5 | 0 | 3 |
+| Nov 29 | 10 | 10 | 0 | 6 |
+| Nov 30 | 7 | 7 | 0 | 5 |
+| **Total** | **33** | **26** | **0** | **15** |
+
+Strict default: 0/26 schedule-eligible games (0/52 eligible team-games) —
+every Nov roster object has `project_observed_at: null`, so all four are
+`publisher_proxy` and unwitnessed; 26 games fall back
+`roster_unwitnessed_publisher_proxy` and 7 Nov 27 games fall back
+`schedule_not_available_at_origin` (that day's schedule manifest was
+retrieved 2026-11-28T01:59:30Z, after seven origins — the 26 figure
+reproduces the #170 eligible count exactly). Retrospective scenario
+(explicit opt-in, never strict): 15/26 both scenario-usable, 41/52 eligible
+team-games; fallbacks are 10 alias-gated team-games (ADR-0051 approval
+2026-12-01T21:00Z postdates every Nov origin, unlike the #170 runner's
+retrospective unconditional alias application, hence the drop from its
+25/26) plus 1 MIL `unattributed_reason_row` submission, which reproduces in
+both counts. All 4,782 loaded movement events were first observed
+2026-12-02T03:09Z, after every origin: zero applied, zero unmatched in-window.
+
+## Validation capture (outcome-blind, local receipt)
+
+Candidates after the window (2026-11-30 23:59:59 ET) were ordered by
+receipt timestamp with `require_local_receipt=True` and all 30 teams
+required; no outcome was read. The earliest is the Dec 1 Bill Mill roster:
+published 2026-12-01T12:46:16Z, locally captured 19:41:00.512497Z, digest
+`9085a2e2…bfc115` matching its receipt, 30/30 complete, zero unresolved.
+Strict Dec 1: 8 expected, 8 schedule-eligible, **5 both strict-usable**
+(13/16 teams); the 3 fallbacks are `unattributed_reason_row` invalid
+submissions (ATL, CHI, MIN) — the same parser limitation class as MIL
+Nov 28, recorded not repaired. Aliases are approved before Dec 1 origins,
+so no Dec 1 team is alias-gated.
 
 ## Limitations
 
+- Nov 27–30 rosters are publisher-proxy only: strictly usable coverage in
+  that window is zero by construction, and the scenario numbers above are
+  retrospective diagnostics, not strict evidence.
 - Alias evidence existed in Nov 28/29 reports themselves, but the only
   code-level ledger is ADR-0051 with a Dec 1 approval clock; earlier dated
   evidence would need its own pinned alias input with that clock.
-- Bill Mill Nov 27–30 objects have no local receipt clock (above); a
-  prospective cohort needs timestamped local roster receipts, and movement
-  receipts that precede origins.
 - One schedule revision per archived day: multi-revision audit and moved-tip
-  behaviour are verified synthetically only.
+  behaviour are verified synthetically only; movement application likewise
+  has no at-origin receipt in the replay window.
 - `#44` starter/box capture is untouched and remains separate; this snapshot
   is inputs-only for the #170/#542 minutes lineage, not a forecast.
