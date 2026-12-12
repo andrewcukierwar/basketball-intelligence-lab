@@ -11,6 +11,8 @@ from bil.models.m12_luck import (
     ARM_ORDER,
     AttemptInput,
     LuckConfig,
+    SeasonData,
+    _season_targets,
     arm_metrics,
     arm_targets,
     assign_hats,
@@ -25,6 +27,7 @@ from bil.models.m12_luck import (
     padded_rate,
     paired_contrast,
     prior_pools,
+    quarantine_excess_makes,
     resolve_attempt_possession,
     summarize_slice,
     two_stage_rate,
@@ -42,6 +45,8 @@ def att(
     *,
     season_type: str = "regular",
     poss: int = 0,
+    stable: bool = False,
+    seq: int = 0,
 ) -> AttemptInput:
     return AttemptInput(
         shooter_id=shooter,
@@ -50,6 +55,8 @@ def att(
         known_day=day,
         season_type=season_type,
         possession_index=poss,
+        on_stable=stable,
+        seq=seq,
     )
 
 
@@ -107,6 +114,46 @@ def test_future_mutation_cannot_change_earlier_hats() -> None:
     h1 = assign_hats(base, prior_shooter_counts={}, prior_league_rates=league, config=cfg)
     h2 = assign_hats(mutated, prior_shooter_counts={}, prior_league_rates=league, config=cfg)
     assert [h.p_raw for h in h1] == [h.p_raw for h in h2[: len(h1)]]
+
+
+def test_assign_hats_stable_only_estimation_predicts_all() -> None:
+    # Stable-estimation diagnostic: only on-stable attempts enter shooter
+    # updates (and, with stable priors, the two-stage padding), but every
+    # admitted attempt still receives a prediction.
+    cfg = LuckConfig(x_priors={"ft": 10.0, "fg3": 10.0, "fg2": 10.0}, recenter_min_attempts=10**9)
+    rows = [
+        att("A", "ft", True, DAY, stable=True),
+        att("A", "ft", False, DAY + timedelta(days=1)),  # mixed: not estimation
+        att("A", "ft", False, DAY + timedelta(days=2)),  # mixed: prediction target
+    ]
+    mask = [r.on_stable for r in rows]
+    hats = assign_hats(
+        rows,
+        prior_shooter_counts={("A", "ft"): (8, 10)},  # stable-only prior pool
+        prior_league_rates={"ft": 0.4},
+        config=cfg,
+        estimation_mask=mask,
+    )
+    # p_prior = (8+4)/20 = 0.6. Day-3 attempt: stable-only this=(1,1) -> (1+6)/11.
+    assert hats[2].this_tries == 1
+    assert hats[2].p_raw == pytest.approx(7 / 11)
+    # Full-pool estimation would count the mixed miss: this=(1,2) -> (1+6)/12.
+    hats_full = assign_hats(
+        rows,
+        prior_shooter_counts={("A", "ft"): (8, 10)},
+        prior_league_rates={"ft": 0.4},
+        config=cfg,
+    )
+    assert hats_full[2].this_tries == 2
+    assert hats_full[2].p_raw == pytest.approx(7 / 12)
+    with pytest.raises(ValueError):
+        assign_hats(
+            rows,
+            prior_shooter_counts={},
+            prior_league_rates={"ft": 0.4},
+            config=cfg,
+            estimation_mask=[True],
+        )
 
 
 def test_recenter_trailing_window_hand_computed() -> None:
@@ -207,7 +254,96 @@ def test_arm_targets_isolate_2p_weight() -> None:
     assert out["ft3p"] == pytest.approx(1.0 + 0.1 + 0.6)
     assert out["ft3p_2p25"] == pytest.approx(out["ft3p"] + 0.25 * 2 * 0.3)
     assert out["ft3p_2p50"] == pytest.approx(out["ft3p"] + 0.50 * 2 * 0.3)
-    assert list(out) == list(ARM_ORDER)
+    # arm_targets covers the four full-pool arms; the stable-estimation
+    # diagnostic arm is built from its own swings in _season_targets.
+    assert list(out) == ["raw", "ft3p", "ft3p_2p25", "ft3p_2p50"]
+    assert "ft3p_stableest" in ARM_ORDER
+
+
+def test_quarantine_excess_makes_keeps_misses_and_coverage() -> None:
+    control = np.array([0.0, 3.0])
+    poss = np.array([0, 0, 1, 1, 1])
+    seq = np.array([1, 2, 3, 4, 5])
+    made = np.array([True, True, True, True, False])
+    values = np.array([1.0, 3.0, 3.0, 1.0, 2.0])
+    keep = quarantine_excess_makes(control, poss, seq, made, values)
+    # Possession 0 has zero control: both makes are uncounted -> quarantined.
+    # Possession 1: the 3P exactly covers control; the later FT exceeds it.
+    # The miss is always kept.
+    assert keep.tolist() == [False, False, True, False, True]
+
+
+def _season_with(control_points: int, attempts: list[AttemptInput], *, excess: int) -> SeasonData:
+    return SeasonData(
+        label="2021-22",
+        year=2021,
+        manifest_sha256="x",
+        pilot_manifest_sha256="y",
+        row_manifest_sha256="z",
+        audit={
+            "_poss_meta": [{"control_points": control_points}],
+            "points_reconciliation": {"excess_points": excess},
+        },
+        n_possessions=1,
+        admitted=attempts,
+    )
+
+
+def test_season_targets_quarantine_no_negative_swing() -> None:
+    # Made 3P on a zero-control possession: swing quarantined, target stays 0
+    # (never the negative 3*(0.35-1) swing for uncounted points).
+    season = _season_with(0, [att("A", "fg3", True, DAY, seq=5)], excess=3)
+    _, targets = _season_targets(
+        season,
+        prior_shooter_counts={},
+        prior_league_rates={"fg3": 0.35},
+        stable_prior_shooter_counts={},
+        stable_prior_league_rates={"fg3": 0.35},
+        config=LuckConfig(),
+    )
+    assert targets["raw"][0] == pytest.approx(0.0)
+    assert targets["ft3p"][0] == pytest.approx(0.0)
+    assert targets["ft3p_stableest"][0] == pytest.approx(0.0)
+    # Same make counted in control: swing applies, 3 + 3*(0.35-1) = 1.05.
+    counted = _season_with(3, [att("A", "fg3", True, DAY, seq=5)], excess=0)
+    _, targets2 = _season_targets(
+        counted,
+        prior_shooter_counts={},
+        prior_league_rates={"fg3": 0.35},
+        stable_prior_shooter_counts={},
+        stable_prior_league_rates={"fg3": 0.35},
+        config=LuckConfig(),
+    )
+    assert targets2["ft3p"][0] == pytest.approx(1.05)
+
+
+def test_paired_contrast_all_metric_intervals_match_arm_metrics() -> None:
+    rng = np.random.default_rng(7)
+    y = rng.normal(100.0, 20.0, 80)
+    cand = y + rng.normal(2.0, 8.0, 80)  # biased, tighter
+    ctrl = y + rng.normal(0.0, 12.0, 80)
+    codes = np.repeat(np.arange(8), 10)
+    out = paired_contrast(y, cand, ctrl, codes, game_codes=codes, draws=300)
+    mc, mr = arm_metrics(y, cand), arm_metrics(y, ctrl)
+    assert out["delta_mse"] == pytest.approx(mc["mse"] - mr["mse"])
+    assert out["delta_mean_error"] == pytest.approx(
+        mc["mean_error_pred_minus_actual"] - mr["mean_error_pred_minus_actual"]
+    )
+    assert out["delta_level_free_mse"] == pytest.approx(mc["level_free_mse"] - mr["level_free_mse"])
+    assert out["delta_calibrated_mse_in_slice_diagnostic"] == pytest.approx(
+        mc["calibrated_mse_in_slice_diagnostic"]["mse"]
+        - mr["calibrated_mse_in_slice_diagnostic"]["mse"]
+    )
+    for key in (
+        "week_ci95",
+        "delta_mean_error_week_ci95",
+        "delta_level_free_week_ci95",
+        "delta_calibrated_week_ci95_in_slice_diagnostic",
+        "whole_game_ci95",
+        "delta_level_free_whole_game_ci95",
+    ):
+        ci = out[key]
+        assert ci is not None and ci[0] < ci[1]
 
 
 def test_known_day_and_monday_week() -> None:
@@ -286,11 +422,18 @@ def test_paired_contrast_and_slice_smoke() -> None:
     assert out["week_ci95"] is not None and out["week_ci95"][1] < 0
     summary = summarize_slice(
         y,
-        {"raw": raw, "ft3p": better, "ft3p_2p25": better, "ft3p_2p50": raw},
+        {
+            "raw": raw,
+            "ft3p": better,
+            "ft3p_2p25": better,
+            "ft3p_2p50": raw,
+            "ft3p_stableest": better,
+        },
         weeks,
         games,
         draws=200,
     )
+    assert "ft3p_stableest_minus_ft3p" in summary["contrasts"]
     assert summary["arms"]["raw"]["mse"] == pytest.approx(16.0)
     assert summary["contrasts"]["ft3p_minus_raw"]["delta_mse"] == pytest.approx(-15.0)
 
@@ -302,6 +445,7 @@ def _slice(delta: float, level_free_delta: float, *, ci_hi: float = -0.1) -> dic
             "ft3p": {"level_free_mse": 100.0 + level_free_delta},
             "ft3p_2p25": {"level_free_mse": 90.0},
             "ft3p_2p50": {"level_free_mse": 80.0},
+            "ft3p_stableest": {"level_free_mse": 95.0},
         },
         "contrasts": {
             "ft3p_minus_raw": {"delta_mse": delta, "week_ci95": [-0.5, ci_hi]},
@@ -314,37 +458,46 @@ def _slice(delta: float, level_free_delta: float, *, ci_hi: float = -0.1) -> dic
 
 
 def test_choose_for_548_rule() -> None:
+    # Dev-only basis: Gold/Silver failing must not block, Gold/Silver passing
+    # must not rescue. Inspected cohorts are descriptive only.
     good = {
-        "gold_pooled": _slice(-1.0, -1.0),
+        "gold_pooled": _slice(1.0, 1.0),
         "dev_pooled": _slice(-1.0, -1.0),
-        "silver_2025_26": _slice(-1.0, -1.0),
+        "silver_2025_26": _slice(1.0, 1.0),
     }
     assert choose_for_548(good)["choice_for_548"] == "ft3p_2p50"
+    assert choose_for_548(good)["basis"] == "dev_pooled_regular_only"
 
-    # 2P50 step interval crosses zero -> stay at 25%.
+    # Dev passes for ft3p/2p25 but the 2P50 step interval crosses zero on dev.
     mixed = {
         "gold_pooled": _slice(-1.0, -1.0),
         "dev_pooled": _slice(-1.0, -1.0),
         "silver_2025_26": _slice(-1.0, -1.0),
     }
-    mixed["gold_pooled"]["contrasts"]["ft3p_2p50_minus_ft3p_2p25"]["week_ci95"] = [-0.5, 0.2]
+    mixed["dev_pooled"]["contrasts"]["ft3p_2p50_minus_ft3p_2p25"]["week_ci95"] = [-0.5, 0.2]
     assert choose_for_548(mixed)["choice_for_548"] == "ft3p_2p25"
 
-    # Level-free delta positive in Gold: gains are level-only -> retain raw.
+    # Dev interval crosses zero even though Gold/Silver look great -> raw.
+    dev_fails = {
+        "gold_pooled": _slice(-1.0, -1.0),
+        "dev_pooled": _slice(-1.0, -1.0, ci_hi=0.2),
+        "silver_2025_26": _slice(-1.0, -1.0),
+    }
+    assert choose_for_548(dev_fails)["choice_for_548"] == "raw"
+
+    # Dev level-free delta positive: gain is level-only on dev -> raw.
     level_only = {
-        "gold_pooled": _slice(-1.0, 1.0),
-        "dev_pooled": _slice(-1.0, -1.0),
+        "gold_pooled": _slice(-1.0, -1.0),
+        "dev_pooled": _slice(-1.0, 1.0),
         "silver_2025_26": _slice(-1.0, -1.0),
     }
     assert choose_for_548(level_only)["choice_for_548"] == "raw"
 
-    # FT/3P passes, 2P step fails in Silver -> w2=0.
+    # FT/3P passes on dev, 2P step fails on dev -> w2=0 (Silver irrelevant).
     no2p = {
         "gold_pooled": _slice(-1.0, -1.0),
         "dev_pooled": _slice(-1.0, -1.0),
         "silver_2025_26": _slice(-1.0, -1.0),
     }
-    no2p["silver_2025_26"]["contrasts"]["ft3p_2p25_minus_ft3p"]["delta_mse"] = 0.5
-    # level-free for ft3p_2p25 vs ft3p uses arm values in _slice (90 vs ~99) -> still negative;
-    # the Silver point reversal alone blocks the 2P step.
+    no2p["dev_pooled"]["contrasts"]["ft3p_2p25_minus_ft3p"]["delta_mse"] = 0.5
     assert choose_for_548(no2p)["choice_for_548"] == "ft3p"

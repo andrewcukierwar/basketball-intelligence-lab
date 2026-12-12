@@ -8,7 +8,10 @@ adjustment with a 25% two-point weight — after fixing the attempt-selection
 problem in [#484](m12-data-remediation.md): rates here are estimated only
 from admitted attempts on the #484 split ledgers, and every arm shares the
 same possession keys and the same canonical exposures. The verdict under the
-predeclared rule below is to **retain raw targets** for #548.
+dev-only rule below (revised at lead review; the first commit's rule was
+module-declared but never externally registered, correcting the earlier
+"predeclared" wording) is to **retain raw targets** for #548. Gold/Silver
+were already inspected and are reported descriptive-only.
 
 **Evidence class.** Retrospective development replay on pinned historical
 artifacts. `observed_date` equals `game_date` in the pins, so strictly-earlier
@@ -26,6 +29,7 @@ Arms (points per possession; the solver scales by 100):
 | `ft3p` | raw + ΣFT(p̂−made) + 3·Σ3P(p̂−made) |
 | `ft3p_2p25` | ft3p + 0.25·2·Σ2P(p̂−made) |
 | `ft3p_2p50` | ft3p + 0.50·2·Σ2P(p̂−made) |
+| `ft3p_stableest` (diagnostic) | like `ft3p`, but priors, shooter updates and recentering use stable-possession admitted attempts only; p̂ still predicted for **all** admitted attempts and the same training possessions adjusted |
 
 **Rates.** p̂ preserves the historical xPM/LEBRON two-stage padding with the
 frozen S7 pseudo-counts (FT 24.11, 3P 242.61, 2P 127.33): this season's
@@ -87,11 +91,14 @@ it never decides). Paired contrasts use Monday–Sunday Eastern-week bootstrap
 #484-style disposition-recentered view (training stable/mixed ×
 regular/playoff group centers) is also reported as sensitivity.
 
-**Predeclared choice rule for #548.** A step is supported when Gold pooled
-regular-season ΔMSE < 0 with week-interval upper bound < 0, dev pooled and
-Silver point deltas are < 0, and the Gold level-free delta is < 0. If
-`ft3p` vs `raw` fails → `raw`; else if the 25% 2P step fails → `ft3p`
-(w2=0); else `ft3p_2p25`, unless the 50% step also beats 25% → `ft3p_2p50`.
+**Choice rule for #548 (dev-only, revised).** A step is supported when, on
+dev-pooled (2021–22 + 2022–23) regular-season full-pool possessions, its
+ΔMSE < 0 with week-interval upper bound < 0 and its dev level-free delta is
+also < 0. Gold/Silver deltas are carried in the evidence JSON as
+`*_descriptive` fields only and never decide. If `ft3p` vs `raw` fails →
+`raw`; else if the 25% 2P step fails → `ft3p` (w2=0); else `ft3p_2p25`,
+unless the 50% step also beats 25% on dev → `ft3p_2p50`. The in-slice
+calibrated MSE is diagnostic-only in every table/field and never decides.
 
 ## Reconciliation (admission vs recorded)
 
@@ -118,6 +125,48 @@ every arm (a disposition level the player-only solver cannot represent);
 raw-MSE deltas on that slice are therefore mostly bias × tiny prediction
 differences. Every level-aware view below removes that artifact.
 
+**Points reconciliation and quarantine.** Admitted made points exceed segment
+control points by 2 (2018–19), 1 (2019–20), 2 (2023–24) and 3 (2024–25), and by
+0 in the other loaded seasons — e.g. two made FTs on one zero-control
+possession in 2023–24 and one made 3P on a zero-control possession in
+2024–25 (asserted in-loader and recomputed in the target build; excess must
+match). Adjusting those makes would invent a negative swing for points never
+counted in the target, so excess makes (in event order, beyond control
+coverage) are quarantined at swing 0 — 1 FT in 2019–20, 2 FTs in 2023–24, 1 3P
+in 2024–25 — while every possession stays in every denominator, and all arm
+targets are asserted nonnegative. **Heaves:** `team_heave` is explicitly the
+shooter-less V3 class (2025–26: 1,140 attempts, 1,140 shooter-missing, 0
+shooter-present). Shooter-credited end-of-clock heaves have no distance field
+in the split/pilot ledgers, so they are not identified and remain ordinary
+fg3 attempts (consistent with box 3PA); they are never inferred from clock.
+
+## Estimation-pool diagnostic (stable-only rates, fixed denominator)
+
+`ft3p_stableest − ft3p` isolates rate estimation from the scored denominator:
+same solver, same possessions/exposures/scored slices, only the estimation
+pool changes (stable-only priors, shooter updates and recentering; predictions
+for all admitted attempts). Dev is the deciding basis; Gold/Silver below are
+descriptive (inspected).
+
+Dev pooled, paired deltas with week intervals (raw MSE / mean-error /
+level-free / in-slice-calibrated-diagnostic):
+
+| Slice | stableest−ft3p raw ΔMSE [95%] | mean-error Δ [95%] | level-free Δ [95%] | calibrated Δ (in-slice only) |
+| --- | --- | --- | --- | --- |
+| regular full (479,781) | −1.63 [−2.66, −0.56] | +0.72 [+0.70, +0.74] | −0.02 [−0.18, +0.15] | −0.05 [−0.24, +0.16] |
+| regular stable (418,731) | +3.10 [+2.08, +4.16] | +0.72 [+0.70, +0.74] | +0.04 [−0.13, +0.21] | +0.02 [−0.18, +0.22] |
+| regular mixed (61,050) | −34.09 [−36.48, −31.59] | +0.72 [+0.70, +0.74] | −0.48 [−0.94, −0.04] | −0.71 [−1.28, −0.11] |
+
+The estimation-pool effect is almost a pure level shift (+0.72 points/100
+mean prediction, interval width ±0.02): raw-MSE deltas flip sign across
+stable/mixed/full slices through the disposition-level interaction, while
+level-free deltas are ≈0 on full/stable. Against raw on dev full,
+stableest−raw is −1.63 raw MSE but +0.23 level-free [paired interval in the
+v3 JSON], so neither estimation pool produces a level-free player-contrast
+gain on dev. Descriptively, Gold pooled stableest−ft3p is −0.02 raw /
++0.41 level-free and Silver −1.93 raw / +0.12 level-free — same conclusion,
+not deciding.
+
 ## Results (regular season, actual unadjusted points)
 
 Δ is candidate − control in points²/100 possessions²; negative favours the
@@ -138,10 +187,16 @@ Whole-game sensitivity agrees on the pooled slices (Gold ft3p−raw
 signs wherever it matters (Gold pooled ft3p−raw +1.51; every 2P step
 +0.9 to +1.8 in every fold), and the disposition-recentered view agrees
 (dev +0.21, Gold +1.36 [week lower bound +0.13], Silver −0.25 for ft3p−raw;
-2P25−ft3p ≈ +0.9 to +1.1 everywhere). In-slice calibrated MSEs preserve the
-same ordering. Mean errors differ by ≤0.4 points/100 between arms, so the
-Gold result is not a level artifact in either direction: the adjustment
-simply does not improve player contrasts under this solver.
+2P25−ft3p ≈ +0.9 to +1.1 everywhere). All four paired deltas now carry week
+(and pooled whole-game) intervals recomputed from cluster sufficient
+statistics per resample. Dev ft3p−raw: mean-error +0.08 [+0.05, +0.12],
+level-free +0.25 [−0.85, +1.35], in-slice calibrated −0.17 [−1.29, +0.97].
+**Calibration does not preserve ordering:** it is in-slice, slope-scale
+sensitive, and reverses in Gold 2024–25, where ft3p raw ΔMSE is +0.93
+[−0.80, +2.59] but its in-slice calibrated delta is −0.16 [−2.21, +1.87]
+(slopes: raw 1.119 vs ft3p 1.333 — the rescaling, not player contrasts,
+flips the sign; Gold pooled calibrated delta is +0.47 [−0.83, +1.75]).
+No ordering claim is made from calibrated values, and they never decide.
 
 Stable/mixed/playoff slices (level-free ft3p−raw): dev pooled stable +0.47,
 mixed +0.84, playoffs −0.18; Gold pooled stable +1.33, mixed +2.96, playoffs
@@ -152,18 +207,21 @@ every regular-season slice).
 
 ## Decision for #548
 
-Applying the predeclared rule: `ft3p` vs `raw` fails in Gold (point estimate
-positive, week interval wholly above zero, level-free positive), so the
+Applying the dev-only rule: `ft3p` vs `raw` fails on dev (raw ΔMSE −0.00
+with week interval [−1.11, +1.10] crossing zero, level-free +0.25), so the
 choice is **`raw`** — #548 should train on unadjusted control points, with
 no FT/3P expectation adjustment and no 2P luck weight, under this
-season-ahead full-pool protocol. The incremental 2P steps are not merely
-unsupported: each 25% step *worsens* MSE by about +1.0 with intervals wholly
-above zero in dev, Gold and Silver, so w2=0.25 and w2=0.50 are both rejected
-here. This does not refute xPM under its own protocol (stable model rows,
-in-season refresh, stacked heads); it shows the adjustment does not survive
-the #484 pool/exposure correction under a fixed season-ahead solver. If
-#548 changes the solver protocol, the target question must be retested
-there rather than inherited.
+season-ahead full-pool protocol. The 2P steps also fail on dev (each 25%
+step worsens MSE by ≈+1.0/+1.6 with intervals wholly above zero), so
+w2=0.25 and w2=0.50 are both rejected here. Gold (ft3p−raw +1.47 raw,
++1.51 level-free) and Silver (−0.87 raw, +0.54 level-free) are inspected
+and descriptive only — they agree with, but do not decide, the choice.
+The stable-only diagnostic likewise produces no dev level-free gain under
+either estimation pool. This does not refute xPM under its own protocol
+(stable model rows, in-season refresh, stacked heads); it shows the
+adjustment does not survive the #484 pool/exposure correction under a fixed
+season-ahead solver. If #548 changes the solver protocol, the target
+question must be retested there rather than inherited.
 
 ## Limitations
 
@@ -172,7 +230,10 @@ canonical clock weights give stopped-clock segments zero weight, so FT shooters
 in those segments receive no exposure from that possession; retrospective
 date proxy (observed = played); prior pools are complete-season aggregates
 gated by the verified boundary ordering above, not per-date box snapshots;
-playoff slices are small; the in-slice calibrated view is descriptive only.
+playoff slices are small; the in-slice calibrated view is descriptive only,
+slope-scale sensitive and ordering-reversing (see Results); shooter-credited
+player heaves are not separately identified (no distance in the split
+ledgers — only the shooter-less `team_heave` class is distinguished).
 
 ## Reproduction
 
@@ -185,12 +246,19 @@ python -m bil.models.m12_luck \
   --output /path/outside/repo/evidence.json   # must not exist; 10,000 week draws, seed 535
 ```
 
-Reference run: `/private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12547/evidence.json`
-(SHA-256 `49d7d98ac5d065655086937f681496634aacfb1b0428bc37d554b006f4ef249a`,
-~73 s, peak RSS ≈ 2.6 GiB on the final run). Hash verification is explicit:
-each split season's four parquet outputs are checked against its manifest,
-the manifest's pilot/row pins against `season_sources()`, and the canonical
-pilot/row tables against their pinned manifests before any read is trusted.
-Tests: `python -m pytest tests/test_m12_luck.py -q` (18 tests, synthetic
-hand-computed rates, ownership, FT ordinals, boundary enforcement, recenter
-convention, design/fit, metrics and the #548 rule).
+Reference runs (all preserved): v1
+`/private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12547/evidence.json`
+(SHA-256 `49d7d98a…f249a`, four-arm run); v2 `evidence-v2.json` in the same
+directory (adds the stable-estimation diagnostic); v3 `evidence-v3.json`
+(SHA-256 `884024f9ca36aaf896ab5f0c285e3879ecc7b470c7596ad9b2e6204433dcc642`,
+adds quarantine/reconciliation, all-metric paired intervals, heave audit and
+`module_sha256` `40752ca3…d0f6` in the JSON; ~91 s, peak RSS ≈ 2.8 GiB).
+Original-arm deltas reproduce across runs up to quarantine (≤3 points/season;
+e.g. Gold ft3p−raw +1.4696 in v3 vs +1.4694 in v1). Hash verification is
+explicit: each split season's four parquet outputs are checked against its
+manifest, the manifest's pilot/row pins against `season_sources()`, and the
+canonical pilot/row tables against their pinned manifests before any read is
+trusted. Tests: `python -m pytest tests/test_m12_luck.py -q` (22 tests,
+synthetic hand-computed rates, ownership, FT ordinals, boundary enforcement,
+recenter convention, stable-only estimation mask, quarantine, design/fit,
+all-metric paired intervals and the dev-only #548 rule).

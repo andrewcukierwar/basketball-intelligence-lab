@@ -20,14 +20,17 @@ Arms (points per possession, before the solver's x100 scaling):
 * ``ft3p``: raw + FT expectation + 3*3P expectation (2P weight 0).
 * ``ft3p_2p25``: ft3p + 0.25 * 2 * 2P expectation (xPM's historical weight).
 * ``ft3p_2p50``: ft3p + 0.50 * 2 * 2P expectation (sensitivity).
+* ``ft3p_stableest`` (diagnostic): like ``ft3p`` but every rate count comes
+  from stable-possession admitted attempts only (see choice-rule note).
 
 Expectation swing for an attempt is ``p_hat - made`` in make units, times the
 shot value. ``p_hat`` preserves the historical xPM/LEBRON two-stage padding
 with the frozen S7 pseudo-counts (FT 24.11, 3P 242.61, 2P 127.33) and the
 trailing-30-day league recentering (500-attempt gate, clip [0.001, 0.999]),
-but every count entering it is restricted to *admitted* attempts (below) from
-strictly earlier Eastern game dates -- never box logs and never stable-only
-model rows. This season's shooter counts use only admitted attempts with
+but every count entering the primary arms is restricted to *admitted*
+attempts (below) from strictly earlier Eastern game dates -- never box logs
+and never stable-only model rows. The diagnostic arm restricts those same
+counts further, to stable-possession admitted attempts. This season's shooter counts use only admitted attempts with
 ``known_day < D`` (``known_day = max(game_date, observed_date)``; in the
 historical pins observed equals played, so every output is labelled
 ``retrospective_proxy_development``). The prior-season shooter/league counts
@@ -74,7 +77,10 @@ points: regular season is the decision stage; playoffs and stable/mixed
 slices are reported separately. Metrics per arm: MSE, mean error
 (prediction minus actual), level-free MSE (MSE minus squared bias), and an
 in-slice OLS-calibrated MSE labelled diagnostic-only (it is fit on the scored
-slice and must never decide adoption). As a #484-style sensitivity, a
+slice, is slope/scale-sensitive, can reverse the raw ordering -- e.g. Gold
+2024-25 -- and must never decide adoption). Paired contrasts carry bootstrap
+intervals for all four deltas (raw MSE, mean error, level-free and in-slice
+calibrated), recomputed from cluster sufficient statistics per resample. As a #484-style sensitivity, a
 disposition-recentered view also recenters each arm's predictions by the
 training stable/mixed x regular/playoff group (the arm's training-prediction
 group center replaced by the training actual group mean); it never decides
@@ -82,16 +88,29 @@ the choice. Paired contrasts use Monday-Sunday Eastern-week cluster
 bootstrap (10,000 draws, seed 535, per #535) with whole-game intervals as
 sensitivity on pooled slices.
 
-Predeclared choice rule for #548 (regular-season full pool; a comparison is
-"supported" when candidate beats control in Gold pooled on point estimate
-with week-interval upper bound < 0, beats it on point estimate in dev pooled
-and in Silver, and the Gold level-free delta is also negative):
+Choice rule for #548 (dev-only; revised at lead review -- the first commit's
+module-declared rule was never externally registered, and Gold/Silver had
+already been inspected, so they are descriptive only and never decide). A
+comparison is "supported" when, on regular-season full-pool dev-pooled
+(2021-22 + 2022-23) possessions, the candidate beats the control on point
+estimate with week-interval upper bound < 0 and the dev level-free delta is
+also negative:
 
 1. If ``ft3p`` vs ``raw`` is not supported, choose ``raw``.
 2. Else if ``ft3p_2p25`` vs ``ft3p`` is supported and ``ft3p_2p50`` vs
    ``ft3p_2p25`` is also supported, choose ``ft3p_2p50``; if only the 25%
    step is supported, choose ``ft3p_2p25``.
 3. Else choose ``ft3p`` (2P weight 0).
+
+Diagnostic arm ``ft3p_stableest`` isolates the estimation pool: its FT/3P
+rates (priors, shooter updates and recentering) are estimated only from
+admitted attempts on stable possessions -- the historical xPM pool -- but
+p_hat is predicted for *all* admitted attempts and the same training
+possessions are adjusted, with the same solver. Contrasts
+``ft3p_stableest - ft3p`` (estimation-pool effect at a fixed denominator) and
+``ft3p_stableest - raw`` are reported on identical stable/mixed/full slices;
+they never enter the choice rule except as evidence about the pool effect.
+The in-slice calibrated MSE is diagnostic-only and never decides anything.
 
 If the apparent gain depends on a changed pool, level bias or unstable
 calibration, the rule above retains the simpler target. Luck-adjusted
@@ -133,14 +152,24 @@ X_PRIORS = {"ft": 24.11, "fg3": 242.61, "fg2": 127.33}
 # attempts exist at all (flagged in the audit; unused on the pinned folds
 # after the first loaded season).
 DEFAULT_LEAGUE_RATE = {"ft": 0.76, "fg3": 0.355, "fg2": 0.525}
-ARM_ORDER = ("raw", "ft3p", "ft3p_2p25", "ft3p_2p50")
-W2_BY_ARM = {"raw": 0.0, "ft3p": 0.0, "ft3p_2p25": 0.25, "ft3p_2p50": 0.50}
+ARM_ORDER = ("raw", "ft3p", "ft3p_2p25", "ft3p_2p50", "ft3p_stableest")
+W2_BY_ARM = {
+    "raw": 0.0,
+    "ft3p": 0.0,
+    "ft3p_2p25": 0.25,
+    "ft3p_2p50": 0.50,
+    "ft3p_stableest": 0.0,
+}
 CONTRASTS: tuple[tuple[str, str], ...] = (
     ("ft3p", "raw"),
     ("ft3p_2p25", "ft3p"),
     ("ft3p_2p25", "raw"),
     ("ft3p_2p50", "ft3p_2p25"),
     ("ft3p_2p50", "ft3p"),
+    # Estimation-pool diagnostic at a fixed denominator/solver: stable-only
+    # rate estimation vs full admitted-pool estimation, same possessions.
+    ("ft3p_stableest", "ft3p"),
+    ("ft3p_stableest", "raw"),
 )
 # Seasons whose split ledgers provide targets; 2018 supplies prior-season
 # admitted pools for 2019 targets only.
@@ -280,6 +309,8 @@ class AttemptInput:
     known_day: date
     season_type: str
     possession_index: int
+    on_stable: bool = False  # resolved possession is a stable model row
+    seq: int = 0  # pilot event sequence (deterministic quarantine order)
 
 
 @dataclass(frozen=True)
@@ -296,6 +327,7 @@ def assign_hats(
     prior_shooter_counts: Mapping[tuple[str, str], tuple[int, int]],
     prior_league_rates: Mapping[str, float | None],
     config: LuckConfig | None = None,
+    estimation_mask: Sequence[bool] | None = None,
 ) -> list[AttemptHat]:
     """Strictly-earlier admitted-only p_hat per attempt, in input order.
 
@@ -307,8 +339,17 @@ def assign_hats(
     Prior-season pools passed in must come from a season satisfying the
     enforced boundary max(prior known_day) < min(target known_day) (see
     ``check_season_boundary``); this function cannot re-filter aggregates.
+    ``estimation_mask`` (default: every attempt) selects which attempts may
+    enter this-season shooter counts and recentering; every attempt still
+    receives a predicted p_hat. The stable-only diagnostic passes the
+    on-stable mask plus stable-only prior pools, so priors, updates and
+    recentering all use the historical stable pool while predictions cover
+    all admitted attempts.
     """
     cfg = config or LuckConfig()
+    if estimation_mask is not None and len(estimation_mask) != len(attempts):
+        raise ValueError("estimation_mask misaligned with attempts")
+    in_estimation = estimation_mask if estimation_mask is not None else [True] * len(attempts)
     for row in attempts:
         if row.shot_class not in SHOT_CLASSES:
             raise ValueError(f"attempt class {row.shot_class!r} is not an ordinary class")
@@ -316,8 +357,8 @@ def assign_hats(
             raise ValueError("admitted attempt needs a possession index")
     # Shooter/class daily counts -> strictly-earlier cumulative counts.
     daily: dict[tuple[str, str, date], list[int]] = defaultdict(lambda: [0, 0])
-    for row in attempts:
-        if row.shooter_id is None:
+    for row, use in zip(attempts, in_estimation, strict=True):
+        if row.shooter_id is None or not use:
             continue
         cell = daily[(row.shooter_id, row.shot_class, row.known_day)]
         cell[1] += 1
@@ -325,14 +366,20 @@ def assign_hats(
     days_by_group: dict[tuple[str, str], list[date]] = defaultdict(list)
     for shooter, cls, day in daily:
         days_by_group[(shooter, cls)].append(day)
-    earlier: dict[tuple[str, str, date], tuple[int, int]] = {}
+    # Cumulative estimation counts through each estimation day, per group.
+    # Lookup is as-of (last estimation day strictly before the attempt's day),
+    # which matters when estimation_mask excludes some attempts/days.
+    group_series: dict[tuple[str, str], tuple[list[date], list[tuple[int, int]]]] = {}
     for group, days in days_by_group.items():
+        ordered = sorted(days)
+        cum_after: list[tuple[int, int]] = []
         made_cum = att_cum = 0
-        for day in sorted(days):
-            earlier[(group[0], group[1], day)] = (made_cum, att_cum)
+        for day in ordered:
             cell = daily[(group[0], group[1], day)]
             made_cum += cell[0]
             att_cum += cell[1]
+            cum_after.append((made_cum, att_cum))
+        group_series[group] = (ordered, cum_after)
 
     hats_raw: list[float] = []
     this_tries: list[int] = []
@@ -350,18 +397,18 @@ def assign_hats(
             prior_made, prior_att = prior_shooter_counts.get(
                 (row.shooter_id, row.shot_class), (0, 0)
             )
-            this_made, this_att = earlier.get(
-                (row.shooter_id, row.shot_class, row.known_day), (0, 0)
-            )
+            group_days, group_cum = group_series.get((row.shooter_id, row.shot_class), ([], []))
+            pos = bisect_left(group_days, row.known_day) - 1
+            this_made, this_att = group_cum[pos] if pos >= 0 else (0, 0)
             p_raw = two_stage_rate(this_made, this_att, prior_made, prior_att, league, x)
             this_tries.append(this_att)
             prior_tries.append(prior_att)
         hats_raw.append(p_raw)
 
-    # Trailing recentering over regular-season attempts only.
+    # Trailing recentering over regular-season estimation attempts only.
     reg_daily: dict[tuple[str, date], list[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
-    for row, p_raw in zip(attempts, hats_raw, strict=True):
-        if row.season_type != "regular":
+    for row, p_raw, use in zip(attempts, hats_raw, in_estimation, strict=True):
+        if row.season_type != "regular" or not use:
             continue
         rcell = reg_daily[(row.shot_class, row.known_day)]
         rcell[0] += 1.0
@@ -439,6 +486,39 @@ def arm_targets(control_points: float, d_ft: float, d_fg3: float, d_fg2: float) 
         "ft3p_2p25": float(base + 0.25 * 2.0 * d_fg2),
         "ft3p_2p50": float(base + 0.50 * 2.0 * d_fg2),
     }
+
+
+def quarantine_excess_makes(
+    control_points: NDArray[np.float64],
+    possession_index: NDArray[np.int64],
+    seq: NDArray[np.int64],
+    made: NDArray[np.bool_],
+    shot_value: NDArray[np.float64],
+) -> NDArray[np.bool_]:
+    """Keep-mask dropping adjustments for made points beyond control coverage.
+
+    A handful of admitted makes are credited to possessions whose segment
+    control points do not include them (excess confirmed by audit). Adjusting
+    such a make would invent a negative swing for points never counted in the
+    target. Makes are admitted to coverage in event order per possession up
+    to the control total; excess makes are quarantined (swing 0) while the
+    possession itself stays in every denominator. Misses are always kept.
+    """
+    if not (len(possession_index) == len(seq) == len(made) == len(shot_value)):
+        raise ValueError("attempt arrays misaligned")
+    keep = np.ones(len(made), dtype=bool)
+    covered = np.zeros(len(control_points), dtype=np.float64)
+    order = np.lexsort((seq, possession_index))
+    for i in order:
+        if not made[i]:
+            continue
+        p = int(possession_index[i])
+        pts = float(shot_value[i])
+        if covered[p] + pts <= control_points[p] + 1e-9:
+            covered[p] += pts
+        else:
+            keep[i] = False
+    return keep
 
 
 def validate_segment_shares(
@@ -533,30 +613,97 @@ def fit_and_predict(
     return predict_effects(intercept, effects, score_matrix)
 
 
-def _cluster_sums(values: NDArray[np.float64], codes: NDArray[np.int64]) -> tuple[Any, Any]:
-    sums = np.bincount(codes, weights=values)
-    counts = np.bincount(codes).astype(np.float64)
-    return sums, counts
+def _metric_deltas_from_totals(totals: Any) -> dict[str, Any]:
+    """Paired deltas from cluster sufficient totals.
+
+    Totals columns: n, Sy, Syy, Sp_c, Spp_c, Spy_c, Sp_r, Spp_r, Spy_r.
+    Level-free recomputes each arm's bias on the (resampled) totals;
+    calibrated recomputes each arm's in-slice OLS slope/intercept on the
+    totals. Calibrated deltas are therefore in-slice diagnostics: their
+    scale depends on the fitted slope, and their ordering can reverse the
+    raw-MSE ordering (observed in Gold 2024-25).
+    """
+    t = np.asarray(totals, dtype=np.float64)
+    n, sy, syy = t[..., 0], t[..., 1], t[..., 2]
+
+    def parts(sp: Any, spp: Any, spy: Any) -> tuple[Any, Any, Any, Any]:
+        bias = (sp - sy) / n
+        mse = (spp - 2.0 * spy + syy) / n
+        denom = n * spp - sp * sp
+        slope = np.where(denom > 0, (n * spy - sp * sy) / np.where(denom > 0, denom, 1.0), 0.0)
+        intercept = (sy - slope * sp) / n
+        cal = (
+            syy
+            + intercept**2 * n
+            + slope**2 * spp
+            - 2.0 * intercept * sy
+            - 2.0 * slope * spy
+            + 2.0 * intercept * slope * sp
+        ) / n
+        return bias, mse, mse - bias**2, cal
+
+    bc, mc, lc, cc = parts(t[..., 3], t[..., 4], t[..., 5])
+    br, mr, lr, cr = parts(t[..., 6], t[..., 7], t[..., 8])
+    return {
+        "mse": mc - mr,
+        "mean_error": bc - br,
+        "level_free_mse": lc - lr,
+        "calibrated_mse": cc - cr,
+    }
 
 
-def _bootstrap_mean_ci(
-    sums: NDArray[np.float64], counts: NDArray[np.float64], draws: int, seed: int
-) -> list[float] | None:
-    """Percentile 95% interval for a ratio-of-sums mean over whole clusters."""
-    n_clusters = len(sums)
-    if n_clusters == 0 or counts.sum() <= 0:
-        return None
+def _paired_bootstrap(
+    y: NDArray[np.float64],
+    candidate: NDArray[np.float64],
+    control: NDArray[np.float64],
+    codes: NDArray[np.int64],
+    draws: int,
+    seed: int,
+) -> dict[str, tuple[float, list[float]]]:
+    """Point deltas + percentile intervals for all four metrics, one bootstrap.
+
+    Resamples whole clusters (weeks or games) and recomputes mean-error,
+    level-free and in-slice calibrated deltas from cluster sufficient
+    statistics on every draw -- never from per-arm point estimates alone.
+    """
+    if len(y) == 0:
+        return {}
+    uniq, codes_arr = np.unique(codes, return_inverse=True)
+    n_clusters = int(uniq.size)
+    if n_clusters == 0:
+        return {}
+    k = n_clusters
+    codes = codes_arr.astype(np.int64)
+    columns = [
+        np.ones(len(y)),
+        y,
+        y * y,
+        candidate,
+        candidate * candidate,
+        candidate * y,
+        control,
+        control * control,
+        control * y,
+    ]
+    stats = np.column_stack([np.bincount(codes, weights=c, minlength=k) for c in columns])
+    point_raw = _metric_deltas_from_totals(stats.sum(axis=0))
+    point = {name: float(value) for name, value in point_raw.items()}
     rng = np.random.default_rng(seed)
-    probs = np.full(n_clusters, 1.0 / n_clusters)
-    estimates = np.empty(draws, dtype=np.float64)
+    probs = np.full(k, 1.0 / k)
+    boot: dict[str, NDArray[np.float64]] = {name: np.empty(draws) for name in point}
     done = 0
     while done < draws:
         take = min(500, draws - done)
-        picks = rng.multinomial(n_clusters, probs, size=take)
-        estimates[done : done + take] = (picks @ sums) / (picks @ counts)
+        picks = rng.multinomial(k, probs, size=take)
+        vals = _metric_deltas_from_totals(picks @ stats)
+        for name in boot:
+            boot[name][done : done + take] = vals[name]
         done += take
-    lo, hi = np.percentile(estimates, [2.5, 97.5])
-    return [float(lo), float(hi)]
+    out: dict[str, tuple[float, list[float]]] = {}
+    for name, estimate in point.items():
+        lo, hi = np.percentile(boot[name], [2.5, 97.5])
+        out[name] = (estimate, [float(lo), float(hi)])
+    return out
 
 
 def _codes(labels: Sequence[Any] | NDArray[np.int64]) -> NDArray[np.int64]:
@@ -597,21 +744,35 @@ def paired_contrast(
     draws: int = BOOTSTRAP_DRAWS,
     seed: int = BOOTSTRAP_SEED,
 ) -> dict[str, Any]:
-    """Paired MSE delta with week (primary) and optional whole-game intervals."""
-    diff = (candidate - y) ** 2 - (control - y) ** 2
-    if len(diff) == 0:
+    """Paired deltas (MSE, mean error, level-free, in-slice calibrated).
+
+    Week intervals are primary; whole-game intervals are the sensitivity.
+    Calibrated fields are named/diagnostic in-slice only: OLS is refit on
+    each resample's scored rows, the scale is slope-sensitive, and ordering
+    versus raw MSE can reverse -- they never decide adoption.
+    """
+    if len(y) == 0:
         return {"delta_mse": None, "week_ci95": None, "n": 0}
-    sums, counts = _cluster_sums(diff, week_codes)
+    week = _paired_bootstrap(y, candidate, control, week_codes, draws, seed)
     out: dict[str, Any] = {
-        "delta_mse": float(diff.mean()),
-        "week_ci95": _bootstrap_mean_ci(sums, counts, draws, seed),
-        "n": int(len(diff)),
-        "weeks": int(len(sums)),
+        "delta_mse": week["mse"][0],
+        "week_ci95": week["mse"][1],
+        "delta_mean_error": week["mean_error"][0],
+        "delta_mean_error_week_ci95": week["mean_error"][1],
+        "delta_level_free_mse": week["level_free_mse"][0],
+        "delta_level_free_week_ci95": week["level_free_mse"][1],
+        "delta_calibrated_mse_in_slice_diagnostic": week["calibrated_mse"][0],
+        "delta_calibrated_week_ci95_in_slice_diagnostic": week["calibrated_mse"][1],
+        "n": int(len(y)),
+        "weeks": int(np.unique(week_codes).size),
     }
     if game_codes is not None:
-        gsums, gcounts = _cluster_sums(diff, game_codes)
-        out["whole_game_ci95"] = _bootstrap_mean_ci(gsums, gcounts, draws, seed)
-        out["games"] = int(len(gsums))
+        game = _paired_bootstrap(y, candidate, control, game_codes, draws, seed)
+        out["whole_game_ci95"] = game["mse"][1]
+        out["delta_mean_error_whole_game_ci95"] = game["mean_error"][1]
+        out["delta_level_free_whole_game_ci95"] = game["level_free_mse"][1]
+        out["delta_calibrated_whole_game_ci95_in_slice_diagnostic"] = game["calibrated_mse"][1]
+        out["games"] = int(np.unique(game_codes).size)
     return out
 
 
@@ -656,43 +817,49 @@ def summarize_slice(
 def _supported(
     slices: Mapping[str, Any], candidate: str, control: str
 ) -> tuple[bool, dict[str, Any]]:
-    """The predeclared support test on regular-season full-pool slices."""
+    """Dev-only support test on regular-season full-pool slices.
+
+    Gold/Silver values are carried in the detail for description only and
+    never enter the boolean: those cohorts were already inspected, so letting
+    them decide would be post-hoc. The in-slice calibrated MSE is likewise
+    never used here.
+    """
     key = f"{candidate}_minus_{control}"
-    gold = slices["gold_pooled"]["arms"] if "gold_pooled" in slices else {}
-    detail: dict[str, Any] = {"contrast": key}
+    detail: dict[str, Any] = {"contrast": key, "basis": "dev_pooled_regular_only"}
     try:
-        gold_c = slices["gold_pooled"]["contrasts"][key]
-        dev_c = slices["dev_pooled"]["contrasts"][key]
-        silver_c = slices["silver_2025_26"]["contrasts"][key]
-        gold_arm = gold.get(candidate, {})
-        gold_ctrl = gold.get(control, {})
+        dev = slices["dev_pooled"]
+        dev_c = dev["contrasts"][key]
+        dev_arm = dev["arms"].get(candidate, {})
+        dev_ctrl = dev["arms"].get(control, {})
         level_free_delta = (
-            gold_arm.get("level_free_mse") - gold_ctrl.get("level_free_mse")
-            if gold_arm.get("level_free_mse") is not None
-            and gold_ctrl.get("level_free_mse") is not None
+            dev_arm.get("level_free_mse") - dev_ctrl.get("level_free_mse")
+            if dev_arm.get("level_free_mse") is not None
+            and dev_ctrl.get("level_free_mse") is not None
             else None
         )
     except (KeyError, TypeError):
-        return False, {**detail, "reason": "missing required slices"}
+        return False, {**detail, "reason": "missing dev_pooled slice"}
+    # Descriptive only (inspected cohorts): reported, never deciding.
+    for name in ("gold_pooled", "silver_2025_26"):
+        try:
+            detail[f"{name}_delta_mse_descriptive"] = slices[name]["contrasts"][key].get(
+                "delta_mse"
+            )
+        except (KeyError, TypeError):
+            detail[f"{name}_delta_mse_descriptive"] = None
     detail.update(
         {
-            "gold_delta_mse": gold_c.get("delta_mse"),
-            "gold_week_ci95": gold_c.get("week_ci95"),
             "dev_pooled_delta_mse": dev_c.get("delta_mse"),
-            "silver_delta_mse": silver_c.get("delta_mse"),
-            "gold_level_free_delta": level_free_delta,
+            "dev_week_ci95": dev_c.get("week_ci95"),
+            "dev_level_free_delta": level_free_delta,
         }
     )
-    week_hi = (gold_c.get("week_ci95") or [None, None])[1]
+    week_hi = (dev_c.get("week_ci95") or [None, None])[1]
     ok = (
-        gold_c.get("delta_mse") is not None
-        and gold_c["delta_mse"] < 0
+        dev_c.get("delta_mse") is not None
+        and dev_c["delta_mse"] < 0
         and week_hi is not None
         and week_hi < 0
-        and dev_c.get("delta_mse") is not None
-        and dev_c["delta_mse"] < 0
-        and silver_c.get("delta_mse") is not None
-        and silver_c["delta_mse"] < 0
         and level_free_delta is not None
         and level_free_delta < 0
     )
@@ -713,23 +880,35 @@ def choose_for_548(slices: Mapping[str, Any]) -> dict[str, Any]:
         choice, note = "ft3p_2p25", "FT/3P and the 25% 2P step supported; choose w2=0.25."
     else:
         choice, note = "ft3p", "FT/3P supported but the 2P step is not; choose w2=0."
+    stable_diag: dict[str, Any] = {}
+    try:
+        dev_contrasts = slices["dev_pooled"]["contrasts"]
+        for key in ("ft3p_stableest_minus_ft3p", "ft3p_stableest_minus_raw"):
+            if key in dev_contrasts:
+                stable_diag[key] = dev_contrasts[key]
+    except (KeyError, TypeError):
+        stable_diag = {}
     return {
         "choice_for_548": choice,
-        "note": note,
+        "note": note + " Basis: dev pooled regular season only; Gold/Silver descriptive.",
+        "basis": "dev_pooled_regular_only",
         "support": {"ft3p_vs_raw": ft3p, "ft3p_2p25_vs_ft3p": w25, "ft3p_2p50_vs_ft3p_2p25": w50},
         "supported_flags": {
             "ft3p_vs_raw": ft3p_ok,
             "ft3p_2p25_vs_ft3p": w25_ok,
             "ft3p_2p50_vs_ft3p_2p25": w50_ok,
         },
+        "stable_estimation_diagnostic_dev_pooled": stable_diag,
     }
 
 
 DECISION_RULE_TEXT = (
-    "Supported = Gold pooled regular delta<0 with week-CI upper<0, dev pooled "
-    "and Silver point deltas <0, Gold level-free delta<0. Choice: ft3p fails "
-    "-> raw; ft3p passes but 2P25 fails -> ft3p (w2=0); 2P25 passes -> "
-    "ft3p_2p25 unless 2P50-vs-2P25 also passes -> ft3p_2p50."
+    "Dev-only rule (revised at lead review; not pre-registered -- Gold/Silver "
+    "were already inspected and are descriptive only). Supported = dev pooled "
+    "regular delta<0 with week-CI upper<0 and dev level-free delta<0. Choice: "
+    "ft3p fails -> raw; ft3p passes but 2P25 fails -> ft3p (w2=0); 2P25 passes "
+    "-> ft3p_2p25 unless 2P50-vs-2P25 also passes -> ft3p_2p50. In-slice "
+    "calibrated MSE is diagnostic-only and never decides."
 )
 
 
@@ -974,6 +1153,9 @@ def _load_season(
     # Resolve attempts onto the eligible (segment) pool.
     ft_ord_rows: list[tuple[str, int | None, int | None]] = []
     credited_stint_mismatch = 0
+    heave_shooter_missing = 0
+    heave_shooter_present = 0
+    ordinary_shooter_missing = 0
     credited_possession_mismatch = 0
     for r in att_rows:
         (
@@ -1013,7 +1195,19 @@ def _load_season(
                 credited_stint_mismatch += 1
         if cls == "team_heave":
             bucket["excluded_team_heave"] += 1
+            # Explicit distinction (no inference): team heaves are the
+            # shooter-less V3 class; shooter-credited end-of-clock heaves are
+            # ordinary fg3 rows here (no distance field in the split ledgers)
+            # and are never relabelled from clock alone.
+            if shooter is None:
+                heave_shooter_missing += 1
+                bucket["shooter_missing"] += 1
+            else:
+                heave_shooter_present += 1
+                bucket["shooter_present"] += 1
             continue
+        if shooter is None and cls in SHOT_CLASSES:
+            ordinary_shooter_missing += 1
         if cls in ("ft_technical", "ft_flagrant"):
             bucket[f"excluded_{cls}"] += 1
             continue
@@ -1064,10 +1258,45 @@ def _load_season(
                 known_day=meta["known_day"],
                 season_type=meta["season_type"],
                 possession_index=idx,
+                on_stable=bool(meta["stable"]),
+                seq=int(seq),
             )
         )
     audit["made_credited_possession_differs_from_physical"] = credited_possession_mismatch
     audit["made_credited_stint_differs_from_physical"] = credited_stint_mismatch
+    audit["heave_distinction"] = {
+        "team_heave_shooter_missing": heave_shooter_missing,
+        "team_heave_shooter_present": heave_shooter_present,
+        "ordinary_attempts_shooter_missing": ordinary_shooter_missing,
+        "note": (
+            "team_heave is the shooter-less V3 class. Shooter-credited "
+            "end-of-clock heaves carry no distance in the split ledgers and "
+            "remain ordinary fg3 attempts; they are not inferred from clock."
+        ),
+    }
+    # Points reconciliation: admitted made points credited to a possession
+    # must not exceed that possession's segment control points. Excess makes
+    # (a handful per affected season) are uncounted points: their adjustments
+    # are quarantined in _season_targets so no negative swing is invented,
+    # while the possession stays in every denominator.
+    control_arr = np.asarray([m["control_points"] for m in poss_meta], dtype=np.int64)
+    admitted_made_pts = np.zeros(n_poss, dtype=np.int64)
+    excess_by_class: Counter[str] = Counter()
+    for rec_att in result.admitted:
+        if rec_att.made:
+            admitted_made_pts[rec_att.possession_index] += int(SHOT_VALUE[rec_att.shot_class])
+    excess_mask = admitted_made_pts > control_arr
+    excess_points = int(np.maximum(admitted_made_pts - control_arr, 0).sum()) if n_poss else 0
+    for rec_att in result.admitted:
+        if rec_att.made and excess_mask[rec_att.possession_index]:
+            excess_by_class[rec_att.shot_class] += 1
+    audit["points_reconciliation"] = {
+        "admitted_made_points": int(admitted_made_pts.sum()),
+        "segment_control_points": int(control_arr.sum()),
+        "excess_points": excess_points,
+        "possessions_with_excess": int(np.count_nonzero(excess_mask)),
+        "made_attempts_on_excess_possessions_by_class": dict(sorted(excess_by_class.items())),
+    }
     audit["attempts_by_class"] = {
         k: dict(sorted(v.items())) for k, v in sorted(audit_by_class.items())
     }
@@ -1094,9 +1323,17 @@ def _season_targets(
     *,
     prior_shooter_counts: Mapping[tuple[str, str], tuple[int, int]],
     prior_league_rates: Mapping[str, float | None],
+    stable_prior_shooter_counts: Mapping[tuple[str, str], tuple[int, int]],
+    stable_prior_league_rates: Mapping[str, float | None],
     config: LuckConfig,
 ) -> tuple[dict[str, Any], dict[str, NDArray[np.float64]]]:
-    """Per-possession arm targets (points) and the shooter-support audit."""
+    """Per-possession arm targets (points) and the shooter-support audit.
+
+    The diagnostic ``ft3p_stableest`` target uses stable-only estimation
+    (stable prior pools passed in; estimation mask = on-stable attempts for
+    shooter updates and recentering) but predicts p_hat for every admitted
+    attempt, so it adjusts exactly the same training possessions as ``ft3p``.
+    """
     meta: list[dict[str, Any]] = season.audit["_poss_meta"]
     n = season.n_possessions
     hats = assign_hats(
@@ -1105,10 +1342,40 @@ def _season_targets(
         prior_league_rates=prior_league_rates,
         config=config,
     )
+    hats_stable = assign_hats(
+        season.admitted,
+        prior_shooter_counts=stable_prior_shooter_counts,
+        prior_league_rates=stable_prior_league_rates,
+        config=config,
+        estimation_mask=[r.on_stable for r in season.admitted],
+    )
     control = np.asarray([m["control_points"] for m in meta], dtype=np.float64)
     poss_idx = np.asarray([r.possession_index for r in season.admitted], dtype=np.int64)
     cls_arr = np.asarray([r.shot_class for r in season.admitted])
     made_arr = np.asarray([float(r.made) for r in season.admitted], dtype=np.float64)
+    # Points reconciliation (asserted against the loader audit) + quarantine
+    # of adjustments for made points beyond control coverage. Denominators
+    # (possessions/segments) are unchanged; only excess swings are zeroed.
+    seq_arr = np.asarray([r.seq for r in season.admitted], dtype=np.int64)
+    value_arr = np.asarray([SHOT_VALUE[r.shot_class] for r in season.admitted], dtype=np.float64)
+    admitted_made_pts = np.bincount(
+        poss_idx[made_arr > 0], weights=value_arr[made_arr > 0], minlength=n
+    )
+    excess_points = int(np.maximum(admitted_made_pts - control, 0).sum()) if n else 0
+    loader_recon = season.audit.get("points_reconciliation", {})
+    if int(loader_recon.get("excess_points", excess_points)) != excess_points:
+        raise ValueError(
+            f"{season.label}: points reconciliation mismatch between loader "
+            f"audit and target build (excess {excess_points})"
+        )
+    keep_arr = quarantine_excess_makes(control, poss_idx, seq_arr, made_arr > 0, value_arr)
+    keep_float = keep_arr.astype(np.float64)
+    quarantined_by_class = {
+        cls: int(np.count_nonzero(mask & ~keep_arr))
+        for cls in SHOT_CLASSES
+        for mask in [cls_arr == cls]
+    }
+    quarantined_points = float(value_arr[~keep_arr].sum()) if len(keep_arr) else 0.0
     p_hat_arr = np.asarray([h.p_hat for h in hats], dtype=np.float64)
     p_raw_arr = np.asarray([h.p_raw for h in hats], dtype=np.float64)
     this_arr = np.asarray([h.this_tries for h in hats], dtype=np.int64)
@@ -1118,9 +1385,15 @@ def _season_targets(
     support: dict[str, Any] = {}
     for cls in SHOT_CLASSES:
         mask = cls_arr == cls
-        swings[cls] = np.bincount(poss_idx[mask], weights=(p_hat_arr - made_arr)[mask], minlength=n)
+        swings[cls] = np.bincount(
+            poss_idx[mask],
+            weights=((p_hat_arr - made_arr) * keep_float)[mask],
+            minlength=n,
+        )
         swings0[cls] = np.bincount(
-            poss_idx[mask], weights=(p_raw_arr - made_arr)[mask], minlength=n
+            poss_idx[mask],
+            weights=((p_raw_arr - made_arr) * keep_float)[mask],
+            minlength=n,
         )
         support[cls] = {
             "admitted_attempts": int(np.count_nonzero(mask)),
@@ -1130,12 +1403,48 @@ def _season_targets(
             "median_prior_tries": float(np.median(prior_arr[mask])) if mask.any() else None,
         }
     ft3p = control + swings["ft"] + 3.0 * swings["fg3"]
+    stable_mask_arr = np.asarray([r.on_stable for r in season.admitted], dtype=bool)
+    p_stable_arr = np.asarray([h.p_hat for h in hats_stable], dtype=np.float64)
+    swings_stable: dict[str, NDArray[np.float64]] = {}
+    support_stable: dict[str, Any] = {}
+    this_stable_arr = np.asarray([h.this_tries for h in hats_stable], dtype=np.int64)
+    prior_stable_arr = np.asarray([h.prior_tries for h in hats_stable], dtype=np.int64)
+    for cls in SHOT_CLASSES:
+        mask = cls_arr == cls
+        swings_stable[cls] = np.bincount(
+            poss_idx[mask],
+            weights=((p_stable_arr - made_arr) * keep_float)[mask],
+            minlength=n,
+        )
+        support_stable[cls] = {
+            "all_admitted_attempts": int(np.count_nonzero(mask)),
+            "estimation_attempts_on_stable": int(np.count_nonzero(mask & stable_mask_arr)),
+            "this_season_earlier_stable_tries_zero_all": int(
+                np.count_nonzero(this_stable_arr[mask] == 0)
+            ),
+            "prior_season_stable_tries_zero_all": int(
+                np.count_nonzero(prior_stable_arr[mask] == 0)
+            ),
+            "median_this_stable_tries_all": (
+                float(np.median(this_stable_arr[mask])) if mask.any() else None
+            ),
+            "median_prior_stable_tries_all": (
+                float(np.median(prior_stable_arr[mask])) if mask.any() else None
+            ),
+        }
     targets: dict[str, NDArray[np.float64]] = {
         "raw": control.copy(),
         "ft3p": ft3p,
         "ft3p_2p25": ft3p + 0.25 * 2.0 * swings["fg2"],
         "ft3p_2p50": ft3p + 0.50 * 2.0 * swings["fg2"],
+        "ft3p_stableest": control + swings_stable["ft"] + 3.0 * swings_stable["fg3"],
     }
+    for arm_name, vals in targets.items():
+        if len(vals) and float(np.min(vals)) < -1e-9:
+            raise ValueError(
+                f"{season.label}: {arm_name} target negative after quarantine "
+                f"(min {float(np.min(vals))}); uncounted points must not swing"
+            )
     drift: dict[str, Any] = {}
     for name, dd in (("recentered", swings), ("unrecentered", swings0)):
         drift[name] = {
@@ -1148,7 +1457,32 @@ def _season_targets(
         drift[name]["fg2_points_per_100"] = (
             round(100.0 * float(dd["fg2"].sum() / n), 4) if n else None
         )
-    info = {"shooter_support_by_class": support, "mean_swing_per_100_possessions": drift}
+    stable_drift = {
+        cls: round(100.0 * float(swings_stable[cls].sum() / n), 4) if n else None
+        for cls in SHOT_CLASSES
+    }
+    stable_base = swings_stable["ft"] + 3.0 * swings_stable["fg3"]
+    stable_drift["ft3p_points_per_100"] = (
+        round(100.0 * float(stable_base.sum() / n), 4) if n else None
+    )
+    info = {
+        "shooter_support_by_class": support,
+        "mean_swing_per_100_possessions": drift,
+        "stable_estimation_support_by_class": support_stable,
+        "stable_estimation_mean_swing_per_100": stable_drift,
+        "points_reconciliation_quarantine": {
+            "excess_points_loader": int(loader_recon.get("excess_points", excess_points)),
+            "excess_points_recomputed": excess_points,
+            "quarantined_attempts_by_class": quarantined_by_class,
+            "quarantined_made_points": quarantined_points,
+            "kept_attempts": int(np.count_nonzero(keep_arr)),
+            "note": (
+                "Excess made points beyond segment control are quarantined "
+                "(swing 0); possessions/denominators unchanged; all arm "
+                "targets asserted nonnegative."
+            ),
+        },
+    }
     return info, targets
 
 
@@ -1175,6 +1509,8 @@ def run_evidence(
 
     prior_shooter: dict[tuple[str, str], tuple[int, int]] = {}
     prior_league: dict[str, float | None] = {cls: None for cls in SHOT_CLASSES}
+    stable_prior_shooter: dict[tuple[str, str], tuple[int, int]] = {}
+    stable_prior_league: dict[str, float | None] = {cls: None for cls in SHOT_CLASSES}
     prior_max_known_day: date | None = None
     prior_label: str | None = None
     audits: dict[str, Any] = {}
@@ -1227,6 +1563,8 @@ def run_evidence(
                 season,
                 prior_shooter_counts=prior_shooter,
                 prior_league_rates=prior_league,
+                stable_prior_shooter_counts=stable_prior_shooter,
+                stable_prior_league_rates=stable_prior_league,
                 config=cfg,
             )
             audits[source.label]["support_and_drift"] = info
@@ -1254,6 +1592,9 @@ def run_evidence(
         # boundary check at the top of the next iteration verifies on the
         # loaded known_days that none of them reaches the target season.
         prior_shooter, prior_league = prior_pools(season.admitted)
+        stable_prior_shooter, stable_prior_league = prior_pools(
+            [r for r in season.admitted if r.on_stable]
+        )
         prior_max_known_day = max(r.known_day for r in season.admitted) if season.admitted else None
         prior_label = source.label
 
@@ -1392,6 +1733,7 @@ def run_evidence(
 
     summary: dict[str, Any] = {
         "version": VERSION,
+        "module_sha256": _sha256_file(Path(__file__)),
         "evidence_label": EVIDENCE_LABEL,
         "evidence_note": (
             "Retrospective development replay on pinned historical artifacts; "
