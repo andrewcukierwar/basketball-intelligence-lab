@@ -170,7 +170,7 @@ fixed downstream use is in-sample: the fixed pace arm, the downstream
 and `level_bias_fixed`. Only Gold/Silver downstream uses are
 frozen-beforehand. Separately verified: the candidate itself never falls
 back to the fixed constants on any eval game (0 of 6,150 scheduled games in
-2021–2025 carries a fixed-fallback flag; the first two days of each season
+2021–2025 carries a fixed-fallback flag; the two opening-night games each season
 use prior-only handoff, and no-current-history teams use prior carry).
 
 Gold pooled regulation-total MAE: control 15.30 → pace-only 14.58 →
@@ -232,9 +232,9 @@ Monday-week interval (primary) and whole-game sensitivity interval:
 | Set | Overlap | Control MAE* | Pace-fixed MAE | Pace-only MAE | ΔMAE [week 95%] (game) | Mean \|Δ arms\| |
 | --- | ---: | ---: | ---: | ---: | --- | ---: |
 | Gold 2023-24 | 1,122 | 10.902 | 10.906 | 10.909 | +0.003 [−0.002, +0.009] ([−0.002, +0.009]) | 0.057 |
-| Gold 2024-25 | 1,077 | 10.779 | 10.782 | 10.779 | −0.003 [−0.009, +0.003] ([−0.009, +0.002]) | 0.059 |
+| Gold 2024-25 | 1,077 | 10.779 | 10.782 | 10.779 | −0.003 [−0.009, +0.002] ([−0.009, +0.002]) | 0.059 |
 | Gold pooled | 2,199 | 10.842 | 10.845 | 10.845 | +0.000 [−0.004, +0.004] ([−0.004, +0.004]) | 0.058 |
-| Silver 2025-26 | 1,099 | 11.405 | 11.413 | 11.408 | −0.005 [−0.012, +0.002] ([−0.012, +0.003]) | 0.084 |
+| Silver 2025-26 | 1,099 | 11.405 | 11.413 | 11.408 | −0.005 [−0.011, +0.002] ([−0.012, +0.003]) | 0.084 |
 
 \*Control is at the original reported per-team-game pace (reconstruction
 unit only); only the two pace arms share the true per-48 unit, so only
@@ -253,8 +253,8 @@ Predictions are issued for all 1,230 scheduled regular games per season.
 Scored (both-admitted) coverage: 2021-22 1,113 (90.5%; 66 one-sided, 51
 neither), 2022-23 1,099 (89.3%; 78/53), 2023-24 1,122 (91.2%; 54/54),
 2024-25 1,082 (88.0%; 45/103), 2025-26 Silver 1,103 (89.7%; 47/80).
-Fallback predictions (issued, unscored) are exactly the one-sided/missing
-remainder. All sets have 25 nonempty Monday-weeks per season (50 pooled),
+The remaining games have predictions but lack paired targets.
+Target availability is determined only at scoring time. All sets have 25 nonempty Monday-weeks per season (50 pooled),
 meeting the ≥20-week floor, but paired coverage <95% fails the contract's
 adoption gate regardless of the point estimates.
 

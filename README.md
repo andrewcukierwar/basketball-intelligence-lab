@@ -8,6 +8,8 @@ Basketball Intelligence Lab (BIL) is an independent, research-first Python proje
 
 The [M12 tracker](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48) and [BIL v1 research contract](docs/research/m12-contract.md) define the first minutes experiment and separate promotion criteria for future game forecasts. See the [ten-arm benchmark](docs/research/m11-final-comparative-study.md) and its [corrections](docs/research/m11-final-supplement-v1.md) for development evidence.
 
+The [minutes rehearsal](docs/research/m12-delivery-rehearsal.md) exercises forecast delivery on synthetic games. Prospective enrollment still requires independent timestamps and rolling substitution history. The team studies compare [pace](docs/research/m12-pace-forecast.md), [shot mix and finishing](docs/research/m12-shooting-issue-554.md), and [turnovers, free throws and rebounds](docs/research/m12-events.md) on historical games.
+
 ## R1 — EPM methodology replication
 
 Our first objective is to reproduce the published methodology behind Taylor Snarr's [Estimated Plus-Minus (EPM)](https://dunksandthrees.com/about/epm) as faithfully as possible:

@@ -8,36 +8,26 @@ artifacts. Historical `observed_date` values in the #485 pin equal
 pregame availability and no adoption claim is made. No frozen or shared
 module was modified; no outcomes were used to tune any rule.
 
-Amended after review of `da00d5f`: the original near-ceiling / credible-negative
-framing is withdrawn. Every original arm uses an **unweighted expanding window
-back to 2004**, which is badly biased in these folds (eFG bias −3.3 to −3.5pp
-pooled, 3PA-share bias −11 to −13pp; measured table below). A simple
-strictly-prior-season box control (added as an exploratory diagnostic, original
-arms unchanged) is 8–14% better on eFG MAE in every slice and is retained as
-the stronger incumbent control for #556. All conclusions below are restricted
-to the tested history specification (unweighted expanding since 2004 for the
-original arms; single prior season for the new controls); nothing here speaks
-to recency-weighted or other history specifications, which remain untested.
+The original models weight all available history since 2004 equally.
+They underpredict eFG by 3.3–3.5 percentage points in the pooled folds
+and three-point attempt share by about 12 points. Review of `da00d5f`
+prompted two exploratory controls based on the previous season's boxes.
+The combined chart model has **5.6–14.5% higher eFG MAE** across individual
+seasons relative to the previous season's league average. The original
+arms are unchanged. These results concern the tested history windows only.
 
-**Verdict (restricted to the tested specification).** Under unweighted
-expanding history since 2004, the blended offense+opponent-defense `combined`
-arm does not beat lagged team rates on game eFG% absolute error in pooled
-development or pooled Gold (dev pooled −0.11%, week interval spans zero; Gold
-pooled +0.04%, spans zero; Silver −0.37%, interval just below zero but below
-the contract's 1% practical floor). `mix_only` is worse in pooled Gold,
-`conversion_only` is neutral under this specification, and the #485
-expected-points arm (`combined_xfg`) is worse in every slice. All of these
-arms are themselves 9–14% worse than the prior-season box league control.
-The earlier claim that charts carry zone-mix information beyond boxes is
-**retracted**: it rested on all-zone mix log loss, where box arms assign
-probability 0 to the unknown zone and were floored at 1e-12 (836–938 floored
-shots in pooled slices). On supported zones only, the prior-season control
-has the best mix log loss. Conditional conversion Brier (scored separately,
-known outcomes only) remains better for chart arms than box arms
-(~0.233 vs ~0.241), but that does not rescue eFG% under this specification
-because the −12pp 3PA-share bias dominates. Keep the measurement layer, the
-named fallbacks and the prior-season controls for #556; do not adopt any
-candidate channel from this evidence.
+**Decision.** Keep the prior-season league average as a simple shooting
+benchmark for #556 and compare team-specific rates separately. Blending
+offense and defense with the expanding window yields a small eFG improvement
+on Silver versus equally weighted team history, below the 1% practical
+threshold. It shows no reliable benefit on pooled development or Gold.
+
+Chart models have better conditional conversion Brier scores on attempts
+with known outcomes. They still underestimate conversion at the rim and
+in midrange. The independent review's season-level diagnostic identified
+conversion drift as the larger contributor to eFG bias. The three-point
+attempt share gap also matters. These gaps measure different quantities
+and cannot be compared directly as contributions to eFG.
 
 ## Keys, clocks and provenance
 
@@ -189,18 +179,19 @@ shots contribute −log(1e-12) each. The labelled, valid comparison is
 supported-zone mix log loss (renormalized over rim/midrange/three, known
 outcomes only): dev pooled combined 1.1239, lagged team 1.1245, box team
 1.1266, PS-league 1.0930; Gold pooled 1.1185 / 1.1198 / 1.1225 / 1.0885.
-The prior-season control has the best supported mix score (its 3PA share is
-nearly unbiased), and blending still only improves supported mix by
-≈0.001. Conversion Brier is scored separately on known outcomes and remains
-better for chart arms (pooled ≈0.233–0.234) than box/PS arms (≈0.241–0.243);
-that conditional-conversion edge does not offset the mix-share bias in eFG%.
+The prior-season league control has the best supported mix score. It is a
+hybrid for this metric because it splits two-point attempts between rim and
+midrange using the expanding league chart history. Blending improves the
+original team arm by only about 0.001. Conversion Brier is scored separately on known outcomes and remains
+better for chart arms (pooled ≈0.233–0.234) than box/PS arms (≈0.241–0.243).
+That advantage does not extend to team-game eFG error.
 
 Chart-supported-only eFG diagnostic (paired, same week bootstrap; the
 full-schedule rows above remain primary): `combined − lagged_team` on
 chart-covered rows only — dev pooled (n=4,854) −0.00006 [−0.00023, +0.00012];
 Gold pooled (n=4,846) +0.00002 [−0.00012, +0.00017]; Silver (n=2,442)
-−0.00022 [−0.00041, −0.00002]. Counts and intervals match the full-schedule
-result; excluding chart-missing games changes nothing material, which
+−0.00022 [−0.00041, −0.00002]. The direction and inference agree with the full-schedule
+comparison. Excluding chart-missing games changes nothing material, which
 rules out missing-chart composition as the explanation.
 
 Calibration (combined conversion, pred − actual, known-outcome attempts):
@@ -221,13 +212,10 @@ attempts and primary scoring uses complete box denominators.
 
 ## Falsification outcome
 
-Keep only supported channels, restricted to the tested history
-specifications: **none of mix-only, conversion-only, combined, or the xFG
-channel is supported** as an adoption candidate under the contract gates,
-and all are dominated by the simpler prior-season box controls. The
-measurement layer (keyed predictions, invariants, box fallback, scorer)
-and the prior-season controls are retained for #556 reuse; #556 should
-treat prior-season league/team rates as the stronger incumbent control.
+None of the tested chart arms clears the adoption criteria. Keep the keyed
+predictions, accounting checks, fallback and scorer. Use prior-season league
+rates as the simple benchmark. The pooled data show no reliable advantage
+for the team-specific alternative and its Silver MAE is 0.00068 higher.
 A recency-weighted history is the obvious follow-up hypothesis for the
 measured biases, but registering it now would be tuning on these exposed
 outcomes; it needs its own frozen protocol on uninspected data.
