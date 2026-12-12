@@ -29,7 +29,14 @@ Timing contract (the part that is easy to get wrong):
   location never enter the pregame path; expected points are used only as a
   separate, never-tuned arm built from strictly prior games, and the adapter
   zeroes a season's xFG sums when its manifest ``training_before`` does not
-  match that rule.
+  match that rule. The arm uses prior mean ``xfg``; ``xpts`` sums are carried
+  in ``ZoneCounts`` for provenance only and are not used in any rate.
+* Hash limitation: verifying ``shot.parquet`` against its sibling features
+  manifest proves internal consistency only (the manifest is
+  self-referential for the shot file). The external anchor is the manifest's
+  ``pilot_manifest_sha256`` checked against the registered
+  ``season_sources()`` lineage; the CLI also records each manifest's own
+  SHA-256 in the evidence JSON so a reviewer can pin them externally.
 * Team heaves (``shot_class == 'team_heave'`` in the 2025-26 Silver pin) are
   not box field-goal attempts: they carry no zone/make/xFG and are counted
   separately, never in mix or conversion denominators. Every other chart
@@ -77,6 +84,10 @@ ARM_ORDER = (
     "box_only_lagged_league",
     "box_only_lagged_team",
     "box_only_combined",
+    # Exploratory diagnostics added after review (da00d5f): strictly
+    # prior-season box controls. The original arms above are unchanged.
+    "prior_season_box_league",
+    "prior_season_box_team",
 )
 # Chart zone -> supported category. Location-based and frozen; zone/three
 # anomalies (a handful of rows) are absorbed by the empirical within-zone
@@ -332,6 +343,8 @@ class ShootingPrediction:
     box_league: BoxComponent | None
     box_team: BoxComponent | None
     box_combined: BoxComponent | None
+    prior_season_box_league: BoxComponent | None
+    prior_season_box_team: BoxComponent | None
     league_chart_attempts: float
     team_chart_attempts: float
     opponent_chart_attempts: float
@@ -556,6 +569,8 @@ def predict_from_aggregates(
     box_league: BoxCounts,
     box_team: BoxCounts,
     box_opponent: BoxCounts,
+    prior_season_box_league: BoxCounts = BoxCounts(),
+    prior_season_box_team: BoxCounts = BoxCounts(),
     config: ShootingConfig | None = None,
 ) -> ShootingPrediction:
     """Core predictor from already-aggregated strictly-prior counts."""
@@ -646,6 +661,29 @@ def predict_from_aggregates(
     arms.append(_box_arm("box_only_lagged_league", box_lg))
     arms.append(_box_arm("box_only_lagged_team", box_tm))
     arms.append(_box_arm("box_only_combined", box_comb))
+    # Exploratory prior-season box controls (review diagnostic; original
+    # arms above unchanged, no tuning). Raw rates from the strictly prior
+    # season only: eFG of the control is exactly that season's league/team
+    # box eFG. Zone expansion reuses the expanding league-chart rim split
+    # (eFG and 3PA share are unaffected by the split). Fallback chain when
+    # a prior season is absent: expanding box league/team, then the
+    # flagged frozen default -- every key still receives a prediction.
+    ps_league = (
+        _box_component(prior_season_box_league, None, league, cfg, shrink=False)
+        if prior_season_box_league.fga > 0
+        else None
+    )
+    ps_team = (
+        _box_component(prior_season_box_team, None, league, cfg, shrink=False)
+        if prior_season_box_team.fga > 0
+        else None
+    )
+    if ps_league is None:
+        flags.append("prior_season_box_league_unavailable")
+    if ps_team is None:
+        flags.append("prior_season_box_team_unavailable")
+    arms.append(_box_arm("prior_season_box_league", ps_league or box_lg))
+    arms.append(_box_arm("prior_season_box_team", ps_team or ps_league or box_tm))
     if [a.name for a in arms] != list(ARM_ORDER):
         raise AssertionError("arm order invariant violated")
 
@@ -668,6 +706,8 @@ def predict_from_aggregates(
         box_league=box_lg,
         box_team=box_tm,
         box_combined=box_comb,
+        prior_season_box_league=ps_league,
+        prior_season_box_team=ps_team,
         league_chart_attempts=league_counts.total_att,
         team_chart_attempts=team_counts.total_att,
         opponent_chart_attempts=opponent_counts.total_att,
@@ -713,6 +753,9 @@ def predict_shooting(
     league_box = BoxCounts()
     team_box = BoxCounts()
     opp_box = BoxCounts()
+    ps_league_box = BoxCounts()
+    ps_team_box = BoxCounts()
+    prior_season = key.season_start_year - 1 if key.season_start_year is not None else None
     for brow in box_history:
         if not _eligible_box(brow, key.game_date):
             continue
@@ -721,6 +764,10 @@ def predict_shooting(
             team_box = _add(team_box, brow.counts)
         if key.opp_team_id is not None and brow.opp_team_id == key.opp_team_id:
             opp_box = _add(opp_box, brow.counts)
+        if prior_season is not None and brow.season_start_year == prior_season:
+            ps_league_box = _add(ps_league_box, brow.counts)
+            if brow.team_id == key.team_id:
+                ps_team_box = _add(ps_team_box, brow.counts)
     return predict_from_aggregates(
         key,
         league_counts=league_acc.freeze(),
@@ -729,6 +776,8 @@ def predict_shooting(
         box_league=league_box,
         box_team=team_box,
         box_opponent=opp_box,
+        prior_season_box_league=ps_league_box,
+        prior_season_box_team=ps_team_box,
         config=config,
     )
 
@@ -861,6 +910,14 @@ class ArmScore:
     conv_brier: float | None
     conv_logloss: float | None
     joint_logloss: float | None
+    pred_efg: float = 0.0
+    pred_3pa_share: float = 0.0
+    # Mix log loss over supported zones only (rim/midrange/three),
+    # renormalized over those zones and scored on known-outcome attempts
+    # in them. The all-zone ``mix_logloss`` floors zero-probability arms
+    # (box arms put zero mass on unknown) at PROB_FLOOR, which is an
+    # artifact for cross-arm zone comparison; use this field for that.
+    mix_logloss_supported: float | None = None
     floored_shots: int = 0
 
 
@@ -875,6 +932,8 @@ class TeamGameScore:
     actual_efg: float | None
     chart_attempts: float
     box_fga: int | None
+    actual_3pa_share: float | None = None
+    chart_supported: bool = False
 
     def arm(self, name: str) -> ArmScore:
         for item in self.arms:
@@ -901,12 +960,16 @@ def score_prediction(
     for arm in pred.arms:
         efg_err = abs(arm.pred_efg - actual.actual_efg) if actual.actual_efg is not None else None
         mix_ll = conv_brier = conv_ll = joint_ll = None
+        mix_ll_supported: float | None = None
         floored = 0
         if chart is not None and chart_att > 0:
             # Mix is scored on all attempts; conversion/joint on known-outcome
             # attempts only (made_unknown rows are never counted as misses).
             known_total = sum(chart.known_att)
+            supported_mass = sum(arm.mix[:3])
+            supported_known = sum(chart.known_att[:3])
             mix_loss = conv_brier_sum = conv_loss = joint_loss = 0.0
+            mix_loss_supported = 0.0
             for z in range(4):
                 att, made = chart.att[z], chart.made[z]
                 known = chart.known_att[z]
@@ -927,7 +990,12 @@ def score_prediction(
                 p_make = max(arm.mix[z] * arm.conv[z], prob_floor)
                 p_miss = max(arm.mix[z] * (1.0 - arm.conv[z]), prob_floor)
                 joint_loss += made * -math.log(p_make) + misses * -math.log(p_miss)
+                if z < 3 and known > 0 and supported_mass > 0:
+                    p_sup = max(arm.mix[z] / supported_mass, prob_floor)
+                    mix_loss_supported += known * -math.log(p_sup)
             mix_ll = mix_loss / chart_att
+            if supported_mass > 0 and supported_known > 0:
+                mix_ll_supported = mix_loss_supported / supported_known
             if known_total > 0:
                 conv_brier = conv_brier_sum / known_total
                 conv_ll = conv_loss / known_total
@@ -940,6 +1008,9 @@ def score_prediction(
                 conv_brier=conv_brier,
                 conv_logloss=conv_ll,
                 joint_logloss=joint_ll,
+                pred_efg=arm.pred_efg,
+                pred_3pa_share=predicted_three_share(arm),
+                mix_logloss_supported=mix_ll_supported,
                 floored_shots=floored,
             )
         )
@@ -953,6 +1024,12 @@ def score_prediction(
         actual_efg=actual.actual_efg,
         chart_attempts=chart_att,
         box_fga=actual.box.fga if actual.box is not None else None,
+        actual_3pa_share=(
+            actual.box.fg3a / actual.box.fga
+            if actual.box is not None and actual.box.fga > 0
+            else None
+        ),
+        chart_supported=actual.chart is not None,
     )
 
 
@@ -1016,25 +1093,22 @@ def _mean_or_none(values: Sequence[float | None]) -> float | None:
     return float(np.mean(present)) if present else None
 
 
-def _slice_summary(
-    rows: list[TeamGameScore], draws: int, seed: int, *, whole_game_primary: bool
+CONTROLS = ("lagged_league", "lagged_team", "prior_season_box_league")
+
+
+def _contrasts_for(
+    scored: list[TeamGameScore],
+    control_means: dict[str, float | None],
+    draws: int,
+    seed: int,
+    *,
+    whole_game_primary: bool,
 ) -> dict[str, Any]:
-    scored = [r for r in rows if r.actual_efg is not None]
-    arms: dict[str, Any] = {}
-    for name in ARM_ORDER:
-        efg_errs = [r.arm(name).efg_abs_err for r in scored if r.arm(name).efg_abs_err is not None]
-        entry: dict[str, Any] = {"efg_mae": _mean_or_none(efg_errs), "n_efg": len(efg_errs)}
-        for metric in ("mix_logloss", "conv_brier", "conv_logloss", "joint_logloss"):
-            vals = [getattr(r.arm(name), metric) for r in rows]
-            vals = [v for v in vals if v is not None]
-            entry[metric] = _mean_or_none(vals)
-            entry[f"n_{metric}"] = len(vals)
-        arms[name] = entry
     contrasts: dict[str, Any] = {}
     weeks = [r.week_monday.isoformat() for r in scored]
     games = [r.game_id for r in scored]
     for candidate in ARM_ORDER:
-        for control in ("lagged_league", "lagged_team"):
+        for control in CONTROLS:
             if candidate == control:
                 continue
             diffs: list[float] = []
@@ -1043,7 +1117,7 @@ def _slice_summary(
                 ctrl_err = r.arm(control).efg_abs_err
                 assert cand_err is not None and ctrl_err is not None
                 diffs.append(cand_err - ctrl_err)
-            control_mean = arms[control]["efg_mae"]
+            control_mean = control_means.get(control)
             week = cluster_bootstrap_interval(diffs, weeks, draws=draws, seed=seed)
             contrast_entry: dict[str, Any] = {
                 "delta_efg_mae": week["estimate"],
@@ -1061,6 +1135,64 @@ def _slice_summary(
                 contrast_entry["whole_game_ci95"] = game_ci["ci95"]
                 contrast_entry["whole_game_clusters"] = game_ci["clusters"]
             contrasts[f"{candidate}_minus_{control}"] = contrast_entry
+    return contrasts
+
+
+def _slice_summary(
+    rows: list[TeamGameScore], draws: int, seed: int, *, whole_game_primary: bool
+) -> dict[str, Any]:
+    scored = [r for r in rows if r.actual_efg is not None]
+    arms: dict[str, Any] = {}
+    for name in ARM_ORDER:
+        efg_errs = [r.arm(name).efg_abs_err for r in scored if r.arm(name).efg_abs_err is not None]
+        efg_bias = [
+            r.arm(name).pred_efg - float(r.actual_efg) for r in scored if r.actual_efg is not None
+        ]
+        share3_bias = [
+            r.arm(name).pred_3pa_share - float(r.actual_3pa_share)
+            for r in scored
+            if r.actual_3pa_share is not None
+        ]
+        entry: dict[str, Any] = {
+            "efg_mae": _mean_or_none(efg_errs),
+            "n_efg": len(efg_errs),
+            "efg_bias_pred_minus_actual": _mean_or_none(efg_bias),
+            "pred_3pa_share_bias": _mean_or_none(share3_bias),
+            "floored_shots": sum(r.arm(name).floored_shots for r in rows),
+        }
+        for metric in (
+            "mix_logloss",
+            "mix_logloss_supported",
+            "conv_brier",
+            "conv_logloss",
+            "joint_logloss",
+        ):
+            vals = [getattr(r.arm(name), metric) for r in rows]
+            vals = [v for v in vals if v is not None]
+            entry[metric] = _mean_or_none(vals)
+            entry[f"n_{metric}"] = len(vals)
+        arms[name] = entry
+    control_means = {name: arms[name]["efg_mae"] for name in CONTROLS}
+    contrasts = _contrasts_for(
+        scored, control_means, draws, seed, whole_game_primary=whole_game_primary
+    )
+    # Paired diagnostic on chart-supported rows only (full-schedule rows
+    # above remain primary). Same week bootstrap, same contrasts.
+    supported = [r for r in scored if r.chart_supported]
+    supported_means: dict[str, float | None] = {}
+    for name in CONTROLS:
+        errs = [r.arm(name).efg_abs_err for r in supported]
+        supported_means[name] = _mean_or_none(errs)
+    chart_supported_only: dict[str, Any] = {
+        "team_games": len(supported),
+        "games": len({r.game_id for r in supported}),
+        "weeks": len({r.week_monday for r in supported}),
+        "contrasts_efg_mae": _contrasts_for(
+            supported, supported_means, draws, seed, whole_game_primary=False
+        )
+        if supported
+        else {},
+    }
     return {
         "team_games": len(rows),
         "games": len({r.game_id for r in rows}),
@@ -1068,6 +1200,7 @@ def _slice_summary(
         "efg_scored_team_games": len(scored),
         "arms": arms,
         "contrasts_efg_mae": contrasts,
+        "chart_supported_only": chart_supported_only,
     }
 
 
@@ -1348,8 +1481,17 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
     data_root: Path = args.data_root.resolve()
     features_dir = (args.features_dir or (data_root / "processed" / FEATURES_DIRNAME)).resolve()
     output: Path = args.output.resolve()
+    # Precheck BOTH outputs (and their mutual collision) before loading any
+    # data, so a refused run never writes a partial evidence file.
+    predictions_output: Path | None = (
+        args.predictions_output.resolve() if args.predictions_output is not None else None
+    )
+    if predictions_output is not None and predictions_output == output:
+        raise FileExistsError("evidence and predictions outputs collide")
     if output.exists():
         raise FileExistsError(f"refusing to overwrite evidence output {output}")
+    if predictions_output is not None and predictions_output.exists():
+        raise FileExistsError(f"refusing to overwrite predictions output {predictions_output}")
     chart_by_key, chart_info = _load_chart_seasons(features_dir)
     box_rows, box_info = _load_box_rows(data_root)
     gaps: list[str] = [str(g) for g in chart_info.get("gaps", [])] + [
@@ -1378,6 +1520,21 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
             fgm=current.fgm + extra.fgm,
             fg3a=current.fg3a + extra.fg3a,
             fg3m=current.fg3m + extra.fg3m,
+        )
+
+    # Complete prior-season box aggregates for the exploratory controls.
+    # A prior season's games all precede any game of the next season, so
+    # these complete-season totals are strictly prior at every target date.
+    ps_league_by_season: dict[int, BoxCounts] = defaultdict(BoxCounts)
+    ps_team_by_season: dict[tuple[int, str], BoxCounts] = defaultdict(BoxCounts)
+    for brow in box_rows:
+        if brow.season_start_year is None:
+            continue
+        ps_league_by_season[brow.season_start_year] = _add_box(
+            ps_league_by_season[brow.season_start_year], brow.counts
+        )
+        ps_team_by_season[brow.season_start_year, brow.team_id] = _add_box(
+            ps_team_by_season[brow.season_start_year, brow.team_id], brow.counts
         )
 
     chart_idx = box_idx = 0
@@ -1431,6 +1588,16 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
                 box_opponent=(
                     opp_box_acc[target.opp_team_id]
                     if target.opp_team_id is not None
+                    else BoxCounts()
+                ),
+                prior_season_box_league=(
+                    ps_league_by_season[target.season_start_year - 1]
+                    if target.season_start_year is not None
+                    else BoxCounts()
+                ),
+                prior_season_box_team=(
+                    ps_team_by_season[target.season_start_year - 1, target.team_id]
+                    if target.season_start_year is not None
                     else BoxCounts()
                 ),
             )

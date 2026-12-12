@@ -501,6 +501,149 @@ def test_predictions_csv_is_pure_pregame_for_downstream(tmp_path: object) -> Non
     assert float(row["made_two_rate_lagged_league"]) == pytest.approx(0.36, abs=1e-12)
 
 
+def test_prior_season_box_controls_hand_computed() -> None:
+    # Strictly prior season (2020) box counts only; expanding arms differ.
+    prior = [
+        BoxHistoryRow(
+            game_id="0022000001",
+            team_id="A",
+            opp_team_id="B",
+            season_start_year=2020,
+            game_date=date(2020, 10, 10),
+            observed_date=None,
+            counts=BoxCounts(fga=80, fgm=44, fg3a=32, fg3m=14),
+        ),
+        BoxHistoryRow(
+            game_id="0022000002",
+            team_id="B",
+            opp_team_id="A",
+            season_start_year=2020,
+            game_date=date(2020, 10, 10),
+            observed_date=None,
+            counts=BoxCounts(fga=80, fgm=28, fg3a=32, fg3m=8),
+        ),
+    ]
+    pred = predict_shooting(key(), base_history(), prior)
+    assert "prior_season_box_league_unavailable" not in pred.flags
+    assert "prior_season_box_team_unavailable" not in pred.flags
+    # League prior-season raw eFG = (72 + 0.5*22)/160 = .51875; team A raw
+    # = (44 + 7)/80 = .6375. 3PA shares: league 64/160=.4, A 32/80=.4.
+    assert pred.arm("prior_season_box_league").pred_efg == pytest.approx(0.51875, abs=1e-12)
+    assert pred.arm("prior_season_box_team").pred_efg == pytest.approx(0.6375, abs=1e-12)
+    assert pred.prior_season_box_league is not None
+    assert pred.prior_season_box_league.prior_attempts == 160.0
+
+
+def test_prior_season_fallback_without_prior_history() -> None:
+    # Box history exists (same season, expanding) but none from 2020:
+    # controls fall back to expanding box arms, flagged, still issued.
+    pred = predict_shooting(key(), base_history(), [box_row("0022100001", "A", "B")])
+    assert "prior_season_box_league_unavailable" in pred.flags
+    assert "prior_season_box_team_unavailable" in pred.flags
+    assert pred.arm("prior_season_box_league").pred_efg == pytest.approx(
+        pred.arm("box_only_lagged_league").pred_efg, abs=1e-12
+    )
+    # No history at all: frozen default still issued for the new arms.
+    empty = predict_shooting(key(), [])
+    assert empty.arm("prior_season_box_league").pred_efg > 0.0
+    assert empty.arm("prior_season_box_team").pred_efg > 0.0
+
+
+def test_supported_mix_logloss_ignores_unknown_floor_artifact() -> None:
+    from bil.models.m12_shooting import predicted_three_share
+
+    pred = predict_shooting(key(), base_history())
+    # Actuals include 10 unknown-zone attempts; every arm here puts zero
+    # mass on unknown, so all-zone mix log loss is floor-dominated while
+    # the supported-only score stays finite and hand-computable.
+    actual_counts = counts((40.0, 30.0, 30.0, 10.0), (24.0, 12.0, 12.0, 3.0))
+    actual = ActualTeamGame(
+        key=pred_key(pred),
+        box=BoxCounts(fga=110, fgm=51, fg3a=35, fg3m=15),
+        chart=actual_counts,
+    )
+    scored = score_prediction(pred, actual)
+    combined = scored.arm("combined")
+    import math
+
+    expected_supported = -(40 * math.log(0.4) + 60 * math.log(0.3)) / 100
+    assert combined.mix_logloss_supported == pytest.approx(expected_supported, abs=1e-12)
+    assert combined.mix_logloss is not None
+    assert combined.mix_logloss > combined.mix_logloss_supported + 1.0
+    assert combined.floored_shots == 10
+    # Bias inputs are carried for slice summaries.
+    assert combined.pred_efg == pytest.approx(0.54, abs=1e-12)
+    assert combined.pred_3pa_share == pytest.approx(predicted_three_share(pred.arm("combined")))
+    assert scored.actual_3pa_share == pytest.approx(35 / 110, abs=1e-12)
+    assert scored.chart_supported is True
+
+
+def test_chart_supported_only_diagnostic_counts() -> None:
+    scores = []
+    for i, with_chart in enumerate((True, True, False)):
+        day = date(2021, 10, 19 + i)
+        game_id = f"002210{i:04d}"
+        pred = predict_shooting(TeamGameKey(game_id, "A", "B", 2021, day), base_history())
+        actual = ActualTeamGame(
+            key=TeamGameKey(game_id, "A", "B", 2021, day),
+            box=BoxCounts(fga=100, fgm=48, fg3a=30, fg3m=12),
+            chart=counts((40.0, 30.0, 30.0, 0.0), (24.0, 12.0, 12.0, 0.0)) if with_chart else None,
+        )
+        scores.append(score_prediction(pred, actual))
+    summary = summarize_scores(scores, bootstrap_draws=200, seed=535)
+    dev = summary["dev_2021_22"]
+    # Full-schedule primary keeps all 3 rows; diagnostic drops the
+    # chart-missing row but keeps the same paired week bootstrap.
+    assert dev["efg_scored_team_games"] == 3
+    diag = dev["chart_supported_only"]
+    assert diag["team_games"] == 2
+    contrast = diag["contrasts_efg_mae"]["combined_minus_lagged_team"]
+    assert contrast["n"] == 2
+    assert contrast["week_ci95"] is not None
+    # Bias fields are reported per arm on the full schedule.
+    entry = dev["arms"]["combined"]
+    assert entry["efg_bias_pred_minus_actual"] == pytest.approx(0.0, abs=1e-12)
+    assert entry["pred_3pa_share_bias"] == pytest.approx(0.0, abs=1e-12)
+    assert entry["mix_logloss_supported"] is not None
+
+
+def test_output_collision_precheck(tmp_path: object) -> None:
+    from pathlib import Path
+    from types import SimpleNamespace
+
+    from bil.models.m12_shooting import run_cli
+
+    tmp = Path(str(tmp_path))  # type: ignore[arg-type]
+    sentinel = tmp / "preds.csv"
+    sentinel.write_text("keep-me", encoding="utf-8")
+    args = SimpleNamespace(
+        data_root=tmp / "nowhere",
+        features_dir=None,
+        output=tmp / "evidence.json",
+        predictions_output=sentinel,
+        seasons=[2021],
+        bootstrap_draws=10,
+    )
+    with pytest.raises(FileExistsError, match="predictions output"):
+        run_cli(args)  # type: ignore[arg-type]
+    assert sentinel.read_text(encoding="utf-8") == "keep-me"
+    assert not (tmp / "evidence.json").exists()
+    # Evidence path itself colliding with predictions path is also refused
+    # before anything is written.
+    same = tmp / "same.json"
+    args2 = SimpleNamespace(
+        data_root=tmp / "nowhere",
+        features_dir=None,
+        output=same,
+        predictions_output=same,
+        seasons=[2021],
+        bootstrap_draws=10,
+    )
+    with pytest.raises(FileExistsError, match="collide"):
+        run_cli(args2)  # type: ignore[arg-type]
+    assert not same.exists()
+
+
 def test_monday_week() -> None:
     # 2021-10-19 was a Tuesday; its Monday is 2021-10-18.
     assert monday_week(date(2021, 10, 19)) == date(2021, 10, 18)
