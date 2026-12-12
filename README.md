@@ -12,7 +12,7 @@ The [minutes rehearsal](docs/research/m12-delivery-rehearsal.md) exercises forec
 
 The [team comparison](docs/research/m12-team-issue-556.md) retains direct margin and rolling total controls. The [player-line study](docs/research/m12-player-lines-issue-557.md) reproduces the neutral baseline and separates historical roster proxies from verified nonappearances. The [schedule study](docs/research/m12-environment.md) tests rest, travel, city elevation and standings against fixed player projections.
 
-The [daily skills study](docs/research/m12-player-skills-546.md) compares 17 player skills and flags uncertainty for players with limited history. Use its pregame export for forecasting. The [shooting-luck study](docs/research/m12-luck-issue-547.md) retains raw points for the next impact experiment.
+The [daily skills study](docs/research/m12-player-skills-546.md) compares 17 player skills and flags uncertainty for players with limited history. Use its pregame export for forecasting. The [shooting-luck study](docs/research/m12-luck-issue-547.md) retains raw points for the next impact experiment. The [availability calibration study (#545)](docs/research/issue-545-availability-calibration.md) scores play/start probabilities and conditional minutes on historical and 2026 snapshot slices — simple probabilities are retained where calibration or effective sample size fails, with no contamination of the prospective #544 trial.
 
 ## R1 — EPM methodology replication
 
