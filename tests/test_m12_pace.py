@@ -519,6 +519,15 @@ def test_player_signal_pace_scaling_hand_computed() -> None:
         player_signal_margin_at_pace(10.0, 2.0, 0.0, 100.0)
 
 
+def test_player_signal_same_unit_arm_difference_hand_computed() -> None:
+    # Both pace arms share the frozen per-game reconstruction denominator;
+    # their difference uses only true per-48 numerators:
+    # (110 - 98) / 100 * (12 - 2) = 1.2.
+    candidate = player_signal_margin_at_pace(12.0, 2.0, 100.0, 110.0)
+    fixed = player_signal_margin_at_pace(12.0, 2.0, 100.0, 98.0)
+    assert candidate - fixed == pytest.approx(1.2)
+
+
 def test_score_player_signal_matched_overlap_and_level_identity() -> None:
     sched, games = _scoring_inputs()
     preds = predict_schedule(sched, games, FIXED, seasons=(2023, 2025))
@@ -547,6 +556,16 @@ def test_score_player_signal_matched_overlap_and_level_identity() -> None:
     assert gold["margin_regulation"]["control"]["mae"] == pytest.approx(2.0)
     assert gold["level_only_effect_vs_control"]["mean_abs_margin_change"] == 0.0
     assert gold["pace_only_effect_vs_control"]["mean_abs_margin_change"] > 0.0
+    # Primary same-unit contrast (candidate per-48 vs fixed per-48), both intervals.
+    contrast = gold["pace_only_vs_pace_only_fixed"]
+    assert contrast["mean_abs_delta"] > 0.0
+    assert contrast["week"]["delta_mae"] == pytest.approx(
+        gold["margin_regulation"]["pace_only"]["mae"]
+        - gold["margin_regulation"]["pace_only_fixed"]["mae"]
+    )
+    assert contrast["week"]["ci95_mae"] is not None
+    assert contrast["game_sensitivity"]["ci95_mae"] is not None
+    assert "diagnostic_pace_only_minus_control_unit_mixed" in gold
     assert "unavailable" in gold["totals"]
     assert scored["sets"]["silver_2025_26"]["overlap_scored"] == 1
     assert scored["sets"]["gold_pooled"]["overlap_scored"] == 12

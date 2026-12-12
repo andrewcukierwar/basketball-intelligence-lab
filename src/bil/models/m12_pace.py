@@ -984,7 +984,11 @@ def downstream_arms(
     """``arm -> (regulation total, regulation home margin or None if unoriented)``.
 
     Totals use the team-aligned deviations and need no orientation; the
-    margin is ``None`` when home/away designation is unknown.
+    margin is ``None`` when home/away designation is unknown. The fixed
+    pace/level in the control and single-change arms are fit on #39's
+    development games, so on development folds those arms (including every
+    dev downstream use of the fixed level) are **in-sample**; they are
+    frozen-beforehand only on Gold/Silver.
     """
     combos = {
         "control": (fixed.pace48_true_refit, fixed.level_ppp_dev),
@@ -1040,6 +1044,13 @@ def player_signal_margin_at_pace(
     ``ensemble = intercept + sum(w * raw)`` and ``raw`` is proportional to
     pace, so the new margin is ``intercept + (pace48 / frozen_pace) *
     (projected - intercept)``. The intercept (home/head terms) does not scale.
+
+    Units: ``frozen_pace`` is #39's reported possessions **per team-game**
+    (99.928…) and is used *only* to reconstruct the original raw signal from
+    the stored projected margin. ``pace48`` inputs must be true possessions
+    **per 48** so that arms compared against each other share one unit; the
+    difference of two such arms is ``(pace_a - pace_b) / frozen_pace`` times
+    the raw signal, with no per-game/per-48 mixing between the arms.
     """
     if frozen_pace <= 0:
         raise ValueError("frozen pace must be positive")
@@ -1137,13 +1148,18 @@ def score_player_signal(
 ) -> dict[str, Any]:
     """Matched #536 downstream sensitivity on the available overlap (separate from team arms).
 
-    Player ratings/minutes and calibration heads are held fixed: ``control``
-    is the frozen projected ensemble margin, ``pace_only`` rescales its raw
-    signal to the dated candidate pace, and ``level_only`` is identically the
+    Player ratings/minutes and calibration heads are held fixed. Units are
+    kept apart explicitly: ``control`` is the frozen projected margin at
+    #39's reported per-team-game pace (99.928…), which is used **only** to
+    reconstruct the original raw signal. Both pace arms put true
+    possessions **per 48** in the numerator — ``pace_only`` at the dated
+    candidate pace and ``pace_only_fixed`` at the fixed per-48 refit — so
+    their paired contrast is same-unit. ``level_only`` is identically the
     control for margins (the league level cancels in a difference; the
     fixture stores no projected totals, so no player-signal total is scored).
     Primary scoring uses the OT-aware regulation-normalised actual margin;
-    the final-margin view is a diagnostic.
+    the final-margin view and the pace-vs-control contrast are diagnostics
+    (they mix the per-48/per-game unit change with the pace change).
     """
     shared_by_game = {g.game_id: g for g in shared}
     prediction_by_game = {p.game_id: p for p in predictions}
@@ -1228,7 +1244,32 @@ def score_player_signal(
             },
             "totals": "unavailable: #536 fixture stores no projected totals or off/def split",
         }
-        entry["paired_pace_only_minus_control"] = {
+        # Primary same-unit contrast: dated candidate pace vs fixed per-48
+        # pace, both true per-48 numerators over the same reconstructed raw
+        # signal (frozen per-game pace appears only in that reconstruction).
+        same_unit_deltas = [
+            a - b for a, b in zip(arms["pace_only"], arms["pace_only_fixed"], strict=True)
+        ]
+        entry["pace_only_vs_pace_only_fixed"] = {
+            "mean_delta": float(np.mean(same_unit_deltas)),
+            "mean_abs_delta": float(np.mean(np.abs(same_unit_deltas))),
+            "week": paired_week_bootstrap(
+                actual_reg,
+                arms["pace_only"],
+                arms["pace_only_fixed"],
+                [p.game_date for p, _, _ in rows],
+                draws=bootstrap_draws,
+            ),
+            "game_sensitivity": paired_game_bootstrap(
+                actual_reg, arms["pace_only"], arms["pace_only_fixed"], draws=bootstrap_draws
+            ),
+        }
+        entry["diagnostic_pace_only_minus_control_unit_mixed"] = {
+            "note": (
+                "diagnostic only: control is at the frozen reported "
+                "per-team-game pace, pace_only at true per-48 pace; the "
+                "same-unit contrast above is primary"
+            ),
             "week": paired_week_bootstrap(
                 actual_reg,
                 arms["pace_only"],
@@ -1245,6 +1286,11 @@ def score_player_signal(
         "signal": "ensemble_all_projected (#536 frozen projected player minutes/ratings)",
         "ensemble_intercept": ensemble_intercept,
         "frozen_pace_per_team_game": frozen_pace,
+        "units": (
+            "frozen_pace (reported possessions per team-game) reconstructs the "
+            "original raw signal only; pace_only and pace_only_fixed both use "
+            "true possessions per 48 numerators and are the same-unit contrast"
+        ),
         "sets": sets,
     }
 
@@ -1391,7 +1437,13 @@ def score_predictions(
     *,
     bootstrap_draws: int = BOOTSTRAP_DRAWS,
 ) -> dict[str, Any]:
-    """Score every arm on identical joined keys, per contract evidence set and slice."""
+    """Score every arm on identical joined keys, per contract evidence set and slice.
+
+    Every use of the fixed pace/level on the development folds (fixed pace
+    arm, downstream control/level-only arms, ``level_bias_fixed``) is
+    in-sample because the constants are fit on those same dev games; on
+    Gold/Silver the same constants are frozen beforehand.
+    """
     shared_by_game = {g.game_id: g for g in shared}
     out_sets: dict[str, Any] = {}
     for set_name, seasons in EVAL_SETS:
@@ -1540,6 +1592,11 @@ def score_predictions(
     return {
         "version": VERSION,
         "fixed_controls": {
+            "fit_scope_note": (
+                "fit on #39 development games (2021-22/2022-23): in-sample for "
+                "development folds (fixed pace arm, downstream fixed "
+                "pace/level arms, level_bias_fixed); frozen beforehand for Gold/Silver"
+            ),
             "pace48_true_refit": fixed.pace48_true_refit,
             "pace48_reported_refit": fixed.pace48_reported_refit,
             "reported_per_team_game_mean": fixed.reported_per_team_game_mean,

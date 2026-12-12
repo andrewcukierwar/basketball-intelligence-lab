@@ -23,11 +23,12 @@ changing pace and league level together improves regulation-total MAE, but
 margin MAE is unchanged in every set (the level alone cannot move a margin
 at fixed efficiency deviations — see below), so no margin or talent claim
 follows. The matched frozen #536 projected **player** signal (ratings and
-projected minutes held fixed) tells the same story even more sharply:
-rescaling its raw margins to the dated candidate pace moves margins by
-≤0.09 points on average with intervals covering zero in every set, and the
-league level alone moves them by exactly zero (see the separate
-player-signal section; its totals are unavailable in the #536 fixture).
+projected minutes held fixed) tells the same story even more sharply: in
+same true per-48 units (candidate pace vs fixed per-48 pace, both applied
+to the reconstructed raw signal), the Gold-pooled pace-only ΔMAE is +0.0001
+and Silver −0.0047, both intervals covering zero, and the league level
+alone moves margins by exactly zero (see the separate player-signal
+section; its totals are unavailable in the #536 fixture).
 
 ## Units, target and clock
 
@@ -48,7 +49,13 @@ player-signal section; its totals are unavailable in the #536 fixture).
 - **Clock:** strictly earlier played dates only. A game enters history only
   after its full Eastern date passes; same-date games are invisible even
   when played earlier that day (fixture-tested by poisoning same-date and
-  future records).
+  future records). This is equivalent at date granularity to #537's
+  strict-rolling selection (Eastern cutoff day; played dates strictly
+  before the scheduled game; later-row mutation cannot change earlier
+  selections): #537 labels these historical pins `retrospective_date_proxy`
+  because the pins carry final box dates rather than witnessed
+  `available_at` revision clocks, and this module inherits exactly that
+  retrospective-proxy status — no witnessed-availability claim is made.
 
 ## Controls and the exact #39 unit
 
@@ -123,7 +130,8 @@ raw pace dispersion, not the smaller forecast-error dispersion. Scoring-level
 bias (predicted − actual ppp): candidate −0.012, −0.013, −0.002, −0.005,
 −0.003 (Gold pooled) and −0.003 (Silver) — a small persistent under-prediction
 from prior-season shrinkage lag; the fixed dev level's bias ranges −0.023…
-+0.014 across sets.
++0.014 across sets (the two development-fold values are **in-sample**, like
+every dev-fold use of the fixed constants — see Downstream).
 
 Slices (pace MAE, candidate vs rolling vs fixed; Gold pooled unless noted):
 
@@ -136,7 +144,12 @@ Slices (pace MAE, candidate vs rolling vs fixed; Gold pooled unless noted):
   where the candidate's prior carry helps, on very small counts.
 - **Schedule disruption** (proxy: either team on ≤1 day's rest, ≥5 days'
   rest, or a ≥3-day rest gap, from strictly earlier scheduled dates;
-  ~340–383 games/season): candidate 3.11 vs rolling 3.10 vs fixed 3.46.
+  ~340–383 scored games/season): candidate 3.11 vs rolling 3.10 vs fixed 3.46.
+  Composition over the 6,150 scheduled eval games (2,048 disruption games,
+  33%; triggers overlap): back-to-back (rest ≤1d) 89.7% of disruption games,
+  rest ≥5d 11.5% — including 79 offseason-return games (a >60-day rest,
+  3.9% of the slice, i.e. each team's first game back is disruption-flagged
+  by construction) — rest gap ≥3d 5.1%, opening-fortnight overlap 11.2%.
 - **Overtime-actual games** (diagnostic slice): candidate ≈ rolling
   (Gold pooled 3.24 vs 3.24); regulation-only games are near-identical to
   the overall numbers.
@@ -149,6 +162,16 @@ possessions, prior-carried when empty), regulation scores are
 `pace48 * (league_ppp100 + ½(off_dev + opp_def_dev)) / 100`. Actuals are
 OT-aware: totals and margins normalised by `48/(48+5·OT)`. Arms: control
 (fixed pace + fixed level), `pace_only`, `level_only`, `both`.
+
+**In-sample labelling (all dev-fold fixed uses).** The fixed pace and fixed
+level are fit on the 2021-22/2022-23 dev games, so on those folds *every*
+fixed downstream use is in-sample: the fixed pace arm, the downstream
+`control`/`level_only` arms, the fixed-level component inside `pace_only`,
+and `level_bias_fixed`. Only Gold/Silver downstream uses are
+frozen-beforehand. Separately verified: the candidate itself never falls
+back to the fixed constants on any eval game (0 of 6,150 scheduled games in
+2021–2025 carries a fixed-fallback flag; the first two days of each season
+use prior-only handoff, and no-current-history teams use prior carry).
 
 Gold pooled regulation-total MAE: control 15.30 → pace-only 14.58 →
 level-only 15.14 → both **14.45**; Silver: 16.23 → 15.06 / 15.63 → **14.80**.
@@ -178,15 +201,23 @@ sensitivity is reported against the frozen #536 signal
   ensemble intercept 2.0117. The loader also re-derives the ensemble from
   the manifest heads/weights (`ensemble = intercept + Σ w·(proj_i − a_i)/b_i`)
   with max error 7.1e-15 before any use, failing closed otherwise.
-- Method: each arm's raw signal `(proj_i − a_i)/b_i` is proportional to pace
-  at fixed ratings/minutes, so the pace-only margin is
-  `intercept + (candidate_pace48 / frozen_pace) · (projected − intercept)`
-  (regulation units; scored primarily against the OT-aware
-  regulation-normalised actual margin, final margin diagnostically).
-  `level_only` is exactly the control for margins. **Totals from the player
-  signal are unavailable**: the #536 fixture stores no projected totals and
-  no offence/defence split, so no player-signal total is fabricated; the
-  team-efficiency totals above remain the totals evidence, kept separate.
+- Method and units: each arm's raw signal `(proj_i − a_i)/b_i` is
+  proportional to pace at fixed ratings/minutes. The frozen pace
+  (99.928 reported possessions **per team-game**) is used *only* to
+  reconstruct that original raw signal from the stored projected margin.
+  Both pace arms then put **true possessions per 48** in the numerator over
+  the same reconstructed signal — `pace_only` at the dated candidate pace,
+  `pace_only_fixed` at the fixed per-48 refit (98.218) — so their paired
+  contrast is same-unit (their difference is
+  `(candidate − fixed)/frozen · (projected − intercept)`). The older
+  pace-vs-control contrast mixes the per-48/per-game unit change with the
+  pace change and is retained only as a labelled diagnostic. Scoring is
+  primarily against the OT-aware regulation-normalised actual margin
+  (final margin diagnostically). `level_only` is exactly the control for
+  margins. **Totals from the player signal are unavailable**: the #536
+  fixture stores no projected totals and no offence/defence split, so no
+  player-signal total is fabricated; the team-efficiency totals above
+  remain the totals evidence, kept separate.
 - Overlap (fixture regular ∩ prediction ∩ both-admitted target, oriented;
   orientation mismatches vs box finals: 0): Gold 2023-24 **1,122** of 1,230
   fixture games (all scored games), Gold 2024-25 **1,077** of 1,225
@@ -194,21 +225,27 @@ sensitivity is reported against the frozen #536 signal
   Silver **1,099** of 1,225 (4 scored games absent). Development seasons
   2021-22/2022-23 have no #536 fixture cohort.
 
-Regulation-margin MAE (control → pace-only) and pace effect:
+Regulation-margin MAE by arm and the **same-unit** contrast
+(pace-only minus pace-only-fixed; negative is better), with both the
+Monday-week interval (primary) and whole-game sensitivity interval:
 
-| Set | Overlap | Control MAE | Pace-only MAE | ΔMAE [week 95%] | Mean \|margin change\| |
-| --- | ---: | ---: | ---: | --- | ---: |
-| Gold 2023-24 | 1,122 | 10.902 | 10.909 | +0.007 [−0.004, +0.019] | 0.085 |
-| Gold 2024-25 | 1,077 | 10.779 | 10.779 | −0.001 [−0.010, +0.009] | 0.094 |
-| Gold pooled | 2,199 | 10.842 | 10.845 | +0.003 [−0.004, +0.011] | 0.090 |
-| Silver 2025-26 | 1,099 | 11.405 | 11.408 | +0.003 [−0.003, +0.010] | 0.068 |
+| Set | Overlap | Control MAE* | Pace-fixed MAE | Pace-only MAE | ΔMAE [week 95%] (game) | Mean \|Δ arms\| |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| Gold 2023-24 | 1,122 | 10.902 | 10.906 | 10.909 | +0.003 [−0.002, +0.009] ([−0.002, +0.009]) | 0.057 |
+| Gold 2024-25 | 1,077 | 10.779 | 10.782 | 10.779 | −0.003 [−0.009, +0.003] ([−0.009, +0.002]) | 0.059 |
+| Gold pooled | 2,199 | 10.842 | 10.845 | 10.845 | +0.000 [−0.004, +0.004] ([−0.004, +0.004]) | 0.058 |
+| Silver 2025-26 | 1,099 | 11.405 | 11.413 | 11.408 | −0.005 [−0.012, +0.002] ([−0.012, +0.003]) | 0.084 |
+
+\*Control is at the original reported per-team-game pace (reconstruction
+unit only); only the two pace arms share the true per-48 unit, so only
+their contrast is interpretable as a pace-forecast effect.
 
 Level-only: ΔMAE and mean |change| are exactly 0.0 in every set (identity,
 not an estimate). Conclusion: at fixed player ratings/minutes, substituting
-the dated pace forecast for the frozen pace changes projected margins by
-under a tenth of a point on average and neither helps nor hurts measurably;
-the totals improvement in the team section must not be read as a
-player-signal margin gain.
+the dated pace forecast for the fixed per-48 pace changes projected margins
+by ≈0.06–0.08 points on average between arms and neither helps nor hurts
+measurably (Gold pooled ΔMAE +0.0001); the totals improvement in the team
+section must not be read as a player-signal margin gain.
 
 ## Coverage accounting (the gap)
 
@@ -223,7 +260,7 @@ adoption gate regardless of the point estimates.
 
 ## Fixtures
 
-`tests/test_m12_pace.py` (28 tests): OT duration and regulation pace; Eastern
+`tests/test_m12_pace.py` (29 tests): OT duration and regulation pace; Eastern
 -midnight EST/EDT offsets; Monday-week keys; shared-target reconciliation
 (106/104 possessions over 53 minutes), two-admitted-sides requirement,
 one-sided accounting; the #39 refit formula and 99.93-unit replication;
@@ -236,8 +273,9 @@ scores, level-cancels-in-margin and pace-scales-margin identities,
 orientation flip; OT-aware regulation actuals; deterministic seed-535 week
 bootstrap and game sensitivity; scoring on identical keys across Gold/Silver
 sets; coverage accounting; fail-closed input-hash verification; #536
-player-signal pace rescaling (hand-computed), level-only identity, matched
-overlap scoring and no-overlap reporting.
+player-signal pace rescaling (hand-computed), same-unit candidate-vs-fixed
+arm difference, level-only identity, matched overlap scoring and
+no-overlap reporting.
 
 ## Reproduce
 
@@ -247,10 +285,11 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_pace.py -q
 "$ROOT/.venv/bin/ruff" check .
 "$ROOT/.venv/bin/ruff" format --check .
 PYTHONPATH=src "$ROOT/.venv/bin/mypy" src
+TMP_OUT="${TMPDIR:-/tmp}/m12pace553"; mkdir -p "$TMP_OUT"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.m12_pace \
   --data-root "$ROOT/data" \
-  --output /private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12pace553/evidence.json \
-  --predictions-csv /private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12pace553/predictions.csv \
+  --output "$TMP_OUT/evidence.json" \
+  --predictions-csv "$TMP_OUT/predictions.csv" \
   --reference-fixture /private/tmp/bil-m12-ref-536-out2
 ```
 
@@ -261,15 +300,23 @@ via `read_fixture`/`verify_fixture` and the matched section above is scored.)
 The CLI verifies, per loaded season, the pilot manifest digest, the
 possession-table digest listed in that manifest, and the team box-log digest
 (`BOX_PINS`), failing closed on any mismatch, and refuses to overwrite
-existing outputs. Full run: 24.4 s wall (10,000 draws), output outside the
+existing outputs. Full run: ≈25 s wall (10,000 draws), output outside the
 repository; no raw data enters git (the predictions CSV contains only
 forecasts and schedule keys).
 
 ## Limitations
 
-- Development-fold fixed-comparator rows are retrospective in-sample
-  refits (both dev seasons); only the Gold/Silver fixed comparisons are
-  frozen-beforehand. Candidate features are strictly expanding everywhere.
+- Development-fold fixed uses are retrospective in-sample refits (both dev
+  seasons): the fixed pace arm, every downstream control/`level_only` arm
+  and the fixed-level component of `pace_only`, and `level_bias_fixed`.
+  Only Gold/Silver fixed comparisons are frozen-beforehand. Candidate
+  features are strictly expanding everywhere, and the candidate never
+  falls back to the fixed constants on dev games (0 games; verified flags).
+- There is **no independent preregistration** for this module: the frozen
+  constants were fixed in code before scoring within this run, but no
+  external registration timestamp exists. All folds (development, Gold,
+  Silver) are retrospective development evidence under #535, and the
+  #395 handoff constants were not independently preregistered either.
 - Paired coverage (88–91%) is set by #552 both-sides admission on the pinned
   PBP builds, not by this module; below the 95% gate, so no adoption claim.
 - The league recent-30 blend dilutes the prior handoff weight after ~20
@@ -281,8 +328,9 @@ forecasts and schedule keys).
   `season_sources()` PBP build) mean the earliest history starts 2004-05
   with missing seasons; the prior-season fallback uses the most recent
   completed season with admitted games.
-- Schedule disruption is a retrospective played-date rest proxy; actual
-  postponement reasons are not observed.
+- Schedule disruption is a retrospective played-date rest proxy (89.7%
+  back-to-back by trigger share; ≥5-day rest includes 79 offseason-return
+  games); actual postponement reasons are not observed.
 - Team downstream efficiency is a trailing team-level control
   (`downstream_scores` takes deviations as given). The separate #536
   player-signal section holds projected ratings/minutes fixed for margins;
