@@ -1,7 +1,8 @@
 # Basketball Intelligence Lab — Project Plan
 
-**Version:** 0.2 (2026-12-03)  
-**Status (2026-12-03):** Core R1 milestones M0–M7 and R1++ candidate freeze/audit (`#226`–`#228`) are complete, M8 local Mac mini collectors and daily refresh are running (`#44`, `#55`, `#256`, `#304`), `ADR-0051` authorizes scoped historical R2 development, M9 DARKO/DPM is complete through M9.6 (`#305`/`#310`), M10 LEBRON (`#46`) is underway, and the R2 replication roster and sequencing (9 total models including R1 EPM, ordered around an M11 v1 benchmark gate) are locked below. See [README.md](../README.md#status) and [DECISIONS.md](DECISIONS.md).
+**Version:** 0.3 (2026-12-12)
+
+**Status:** The nine replication families have a [shared M11 benchmark](research/m11-final-comparative-study.md) and [corrected interpretation](research/m11-final-supplement-v1.md). [M12](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48) research is underway. M8 prospective evidence and source coverage remain separate gates.
 
 **Initial research program:** R1 — Estimated Plus-Minus (EPM) methodology replication  
 **Repository:** andrewcukierwar/basketball-intelligence-lab
@@ -243,6 +244,8 @@ Run in two stages under `M11` (`#47`):
 2. **`M11 final` (`#349`, after `M11c`):** Extend the identical benchmark across all **9** models (adding xPM, PULSE, and ARC/LOKI) to study where methodologies agree and diverge across offense vs. defense stability, rookies/low-minute players, age/role, uncertainty, lineup interactions, tracking value, model responsiveness, error correlations, and transport to game forecasts.
 
 ### R4 — Original Basketball Intelligence model
+
+Use the [BIL v1 research contract](research/m12-contract.md) for prediction clocks, matched controls, budgets and decisions. The [M12 issue plan](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48) begins with a separately graded role-based minutes experiment. An integrated game claim requires its own future cohort.
 
 Investigate an uncertainty-aware, dynamically updated framework for individual skill, offensive and defensive impact, player context, lineup complementarity, availability, coaching and game-level effects. Try hierarchical/Bayesian, state-space, tree, neural or graph-based methods only when a falsifiable hypothesis and proper baseline exist.
 
