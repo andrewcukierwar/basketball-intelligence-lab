@@ -7,7 +7,8 @@ The original retrospective ledger contained 65,064 team-game rows across
 The v3 audit completes venue and travel coverage for #488. Verified
 team-game coach appointments are tracked in #524 and prospective capture
 in #483. The [dated coaching ledger](game-context-coaching-pilot.md)
-documents its separate sources and its 99.3% historical coverage.
+documents its separate sources and its full historical coverage. It has a
+pregame coach column and a separate postgame game-night coach column.
 
 ## Sources and pregame boundary
 

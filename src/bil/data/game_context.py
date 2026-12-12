@@ -199,18 +199,103 @@ def conference(team: int, season: int) -> str:
     return "east" if team in EAST or (team == 1610612740 and season < 2004) else "west"
 
 
-def coach_at(events: list[dict[str, Any]], day: date) -> dict[str, Any] | None:
-    eligible = [
-        e
-        for e in events
-        if date.fromisoformat(e["effective_from"]) <= day
-        and day < date.fromisoformat(e["effective_until"])
-        and date.fromisoformat(e["known_on"]) < day
-        and day.isoformat() not in e.get("excluded_dates", {})
-    ]
+def _one(eligible: list[dict[str, Any]]) -> dict[str, Any] | None:
     if len(eligible) > 1:
         raise ValueError("Overlapping verified head-coach appointments")
     return eligible[0] if eligible else None
+
+
+def _acting(appointment: dict[str, Any], day: date) -> dict[str, Any] | None:
+    acting: dict[str, Any] | None = appointment.get("acting_coaches", {}).get(day.isoformat())
+    return acting
+
+
+def pregame_coach(events: list[dict[str, Any]], day: date) -> tuple[dict[str, Any], str] | None:
+    """Coach expected as of the day before the game.
+
+    An appointment counts once it was public before the game date. One that ends on the
+    game date still counts, because ends are dated by their announcement. A documented
+    absence switches to the acting coach only if that assignment was public before the
+    game date. Otherwise the appointed coach was still the expected coach.
+    """
+    appointment = _one(
+        [
+            e
+            for e in events
+            if date.fromisoformat(e["effective_from"])
+            <= day
+            < date.fromisoformat(e["effective_until"])
+            and date.fromisoformat(e["known_on"]) < day
+        ]
+    ) or _one(
+        [
+            e
+            for e in events
+            if date.fromisoformat(e["effective_until"]) == day
+            and date.fromisoformat(e["known_on"]) < day
+        ]
+    )
+    if appointment is None:
+        return None
+    acting = _acting(appointment, day)
+    if (
+        acting is not None
+        and day.isoformat() in appointment.get("excluded_dates", {})
+        and date.fromisoformat(acting["known_on"]) < day
+    ):
+        return acting, "acting"
+    return appointment, "appointed"
+
+
+def game_night_coach(
+    events: list[dict[str, Any]], day: date
+) -> tuple[dict[str, Any] | None, str] | None:
+    """Coach who actually coached, from postgame evidence. Not a pregame feature."""
+    appointment = _one(
+        [
+            e
+            for e in events
+            if date.fromisoformat(e["effective_from"])
+            <= day
+            < date.fromisoformat(e["effective_until"])
+        ]
+    )
+    if appointment is None:
+        return None
+    if day.isoformat() in appointment.get("excluded_dates", {}):
+        return _acting(appointment, day), "acting"
+    return appointment, "appointed"
+
+
+def _coach_id(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or str(int(value)) != value or int(value) <= 0:
+        raise ValueError("Coach IDs must be positive numeric strings")
+    return str(value)
+
+
+def _valid_identity(entry: dict[str, Any]) -> bool:
+    """An identity is a coach ID with the season file that verifies it, or neither."""
+    coach = _coach_id(entry["head_coach_id"])
+    year = entry["identity_season_end_year"]
+    return (coach is None) == (year is None) and (year is None or type(year) is int)
+
+
+def _valid_acting(acting: Any, exceptions: dict[str, Any]) -> bool:
+    if not isinstance(acting, dict) or not set(acting) <= set(exceptions):
+        return False
+    for day, entry in acting.items():
+        if (
+            not isinstance(entry.get("coach_name"), str)
+            or not entry["coach_name"].strip()
+            or not isinstance(entry.get("source"), str)
+            or not entry["source"].strip()
+            or not _valid_identity(entry)
+            or date.fromisoformat(entry["known_on"]) > date.fromisoformat(day)
+        ):
+            return False
+    return True
 
 
 def load_coaches(path: Path) -> dict[int, list[dict[str, Any]]]:
@@ -222,17 +307,27 @@ def load_coaches(path: Path) -> dict[int, list[dict[str, Any]]]:
     for row in rows:
         try:
             team = int(row["team_id"])
-            coach = int(row["head_coach_id"])
+            coach = _coach_id(row["head_coach_id"])
             first = date.fromisoformat(row["effective_from"])
             until = date.fromisoformat(row["effective_until"])
             known = date.fromisoformat(row["known_on"])
             tenure = date.fromisoformat(row.get("tenure_from", first.isoformat()))
             exceptions = row.get("excluded_dates", {})
+            gap = row.get("identity_gap")
             valid = (
                 str(team) == str(row["team_id"])
-                and str(coach) == str(row["head_coach_id"])
                 and team > 0
-                and coach > 0
+                # A missing coach ID needs a stated identity gap and the coach's name.
+                and (
+                    coach is not None
+                    or (
+                        isinstance(gap, str)
+                        and bool(gap.strip())
+                        and isinstance(row.get("coach_name"), str)
+                        and bool(row["coach_name"].strip())
+                    )
+                )
+                and _valid_identity(row)
                 and first < until
                 and known < until
                 and tenure <= first
@@ -250,6 +345,7 @@ def load_coaches(path: Path) -> dict[int, list[dict[str, Any]]]:
                     and bool(source.strip())
                     for day, source in exceptions.items()
                 )
+                and _valid_acting(row.get("acting_coaches", {}), exceptions)
             )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise ValueError(f"{path}: invalid coaching appointment {row!r}") from exc
@@ -258,7 +354,7 @@ def load_coaches(path: Path) -> dict[int, list[dict[str, Any]]]:
         teams[team].append(
             {
                 **row,
-                "head_coach_id": str(coach),
+                "head_coach_id": coach,
                 "effective_from": first.isoformat(),
                 "effective_until": until.isoformat(),
                 "known_on": known.isoformat(),
@@ -271,10 +367,16 @@ def load_coaches(path: Path) -> dict[int, list[dict[str, Any]]]:
         for row in appointments:
             if previous and row["effective_from"] < previous["effective_until"]:
                 raise ValueError(f"{path}: overlapping coaching appointments for team {team}")
+            same_coach = previous is not None and (
+                row["head_coach_id"] == previous["head_coach_id"]
+                if row["head_coach_id"] is not None
+                else row.get("coach_name") == previous.get("coach_name")
+                and previous["head_coach_id"] is None
+            )
             if row["tenure_from"] != row["effective_from"] and not (
                 previous
                 and row["effective_from"] == previous["effective_until"]
-                and row["head_coach_id"] == previous["head_coach_id"]
+                and same_coach
                 and row["tenure_from"] == previous["tenure_from"]
             ):
                 raise ValueError(f"{path}: unverified continuous coaching tenure for team {team}")
@@ -410,7 +512,11 @@ def ledger(
                             schedule_limit,
                             bubble_limits,
                         )["eliminated_by_wins_bound"]
-                    coach = coach_at(coaches.get(team, []), day)
+                    expected = pregame_coach(coaches.get(team, []), day)
+                    coach, coach_role = expected if expected else (None, None)
+                    acting = coach_role == "acting"
+                    night = game_night_coach(coaches.get(team, []), day)
+                    night_coach, night_role = night if night else (None, None)
                     win_pct = seed["win_pct"]
                     lottery_rank = (
                         None
@@ -477,11 +583,25 @@ def ledger(
                             day
                             - date.fromisoformat(coach.get("tenure_from", coach["effective_from"]))
                         ).days
-                        if coach
+                        if coach and not acting
                         else None,
-                        "midseason_coaching_change": coach["midseason"] if coach else None,
-                        "interim_coach": coach["interim"] if coach else None,
-                        "offseason_coach_change": coach["offseason_change"] if coach else None,
+                        "midseason_coaching_change": coach["midseason"]
+                        if coach and not acting
+                        else None,
+                        "interim_coach": (True if acting else coach["interim"]) if coach else None,
+                        "offseason_coach_change": coach["offseason_change"]
+                        if coach and not acting
+                        else None,
+                        "coach_role": coach_role,
+                        # Postgame evidence of who coached; never a pregame feature.
+                        "game_night_coach_id": night_coach["head_coach_id"]
+                        if night_coach
+                        else None,
+                        "game_night_coach_name": night_coach.get("coach_name")
+                        if night_coach
+                        else None,
+                        "game_night_coach_source": night_coach["source"] if night_coach else None,
+                        "game_night_coach_role": night_role,
                     }
                     out.append(row)
                     points = game[f"{side}_pts"]
@@ -586,7 +706,12 @@ def main() -> None:
                 coach_tenure_days::BIGINT AS coach_tenure_days,
                 midseason_coaching_change::BOOLEAN AS midseason_coaching_change,
                 interim_coach::BOOLEAN AS interim_coach,
-                offseason_coach_change::BOOLEAN AS offseason_coach_change
+                offseason_coach_change::BOOLEAN AS offseason_coach_change,
+                coach_role::VARCHAR AS coach_role,
+                game_night_coach_id::VARCHAR AS game_night_coach_id,
+                game_night_coach_name::VARCHAR AS game_night_coach_name,
+                game_night_coach_source::VARCHAR AS game_night_coach_source,
+                game_night_coach_role::VARCHAR AS game_night_coach_role
             ) FROM ledger ORDER BY season,game_date,game_id,team_id)
             TO {_quote(str(path))}
         """)
