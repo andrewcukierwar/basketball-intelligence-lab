@@ -14,12 +14,15 @@ import pytest
 from bil.data.pace_four_factors import (
     BoxTeamGame,
     PbpTeamGame,
+    SyntheticPossessionEvent,
     build_targets,
     classify_final_ft,
     coverage_summary,
     pace48,
+    pbp_team_game_from_events,
     possessions_est44,
     possessions_est44t,
+    reconciliation_summary,
 )
 
 
@@ -68,32 +71,43 @@ def pair(a: BoxTeamGame | None = None, b: BoxTeamGame | None = None) -> list[Box
     return [a or box("A", "B"), b or box("B", "A", minutes=(a.minutes if a else 48.0))]
 
 
+def true_pair(game_id: str = "0022400001", possessions: int = 89) -> list[PbpTeamGame]:
+    return [
+        PbpTeamGame(game_id=game_id, team_id="A", accepted_possessions=possessions),
+        PbpTeamGame(game_id=game_id, team_id="B", accepted_possessions=possessions),
+    ]
+
+
 def test_hand_computed_four_factors_and_pace() -> None:
     a, b = pair()
     # Opponent B dreb is 30 by default, so ORB share A = 10 / (10 + 30).
-    targets = {t.team_id: t for t in build_targets([a, b])}
+    targets = {t.team_id: t for t in build_targets([a, b], true_pair())}
     row = targets["A"]
     assert row.efg_pct == pytest.approx((40 + 0.5 * 10) / 80)
     assert row.ft_rate == pytest.approx(20 / 80)  # FTA/FGA, the fourth factor
     assert row.ftm_per_fga == pytest.approx(15 / 80)  # distinct from FTA/FGA
     assert row.orb_share_box == pytest.approx(10 / 40)
-    # est44t = 80 + 0.44*20 - 10 - 2 + 12 = 88.8; pace48 at 48 minutes is itself.
+    # est44t = 80 + 0.44*20 - 10 - 2 + 12 = 88.8 (published, within tolerance
+    # of the true 89); headline pace/TOV use the true count.
     assert row.poss_est44t == pytest.approx(88.8)
-    assert row.pace48_primary == pytest.approx(88.8)
-    assert row.tov_rate == pytest.approx(12 / 88.8)
+    assert row.poss_true == 89
+    assert row.pace48_primary == pytest.approx(89)
+    assert row.tov_rate == pytest.approx(12 / 89)
     assert row.admitted
-    assert row.poss_source == "box_est44t"
+    assert row.poss_source == "true_pbp_accepted"
 
 
 def test_ot_game_pace_is_normalised_to_48_minutes() -> None:
     # One-overtime game: 53 team minutes, 106 true possessions -> 96 per 48.
-    a = box("A", "B", game_id="0022400002", minutes=53.0)
-    b = box("B", "A", game_id="0022400002", minutes=53.0)
+    ot_counts = {"fgm": 48, "fga": 97, "fg3m": 12, "fg3a": 35}
+    a = box("A", "B", game_id="0022400002", minutes=53.0, **ot_counts)
+    b = box("B", "A", game_id="0022400002", minutes=53.0, **ot_counts)
     pbp_a = PbpTeamGame(game_id=a.game_id, team_id="A", accepted_possessions=106, max_period=5)
     pbp_b = PbpTeamGame(game_id=b.game_id, team_id="B", accepted_possessions=104, max_period=5)
     targets = {t.team_id: t for t in build_targets([a, b], [pbp_a, pbp_b])}
     assert targets["A"].pace48_primary == pytest.approx(106 * 48 / 53)
     assert targets["A"].pace48_true == pytest.approx(106 * 48 / 53)
+    assert targets["A"].admitted and targets["B"].admitted
     assert pace48(106, 53.0) == pytest.approx(96.0)
     # Raw possession count is preserved separately from the normalised pace.
     assert targets["A"].poss_primary == 106
@@ -108,8 +122,11 @@ def test_technical_free_throw_is_not_a_possession_trip() -> None:
     a = box("A", "B", fta=21, ftm=16)
     b = box("B", "A")
     pbp_a = PbpTeamGame(
-        game_id=a.game_id, team_id="A", accepted_possessions=89,
-        fta_technical=1, fta_flagrant=0,
+        game_id=a.game_id,
+        team_id="A",
+        accepted_possessions=89,
+        fta_technical=1,
+        fta_flagrant=0,
     )
     targets = {t.team_id: t for t in build_targets([a, b], [pbp_a])}
     row = targets["A"]
@@ -153,12 +170,18 @@ def test_team_rebound_subtracted_in_estimate_but_not_in_box_orb_share() -> None:
     a = box("A", "B", team_oreb=3)
     b = box("B", "A")
     pbp_a = PbpTeamGame(
-        game_id=a.game_id, team_id="A", accepted_possessions=88,
-        offensive_team_rebounds=3, defensive_team_rebounds=1,
+        game_id=a.game_id,
+        team_id="A",
+        accepted_possessions=88,
+        offensive_team_rebounds=3,
+        defensive_team_rebounds=1,
     )
     pbp_b = PbpTeamGame(
-        game_id=b.game_id, team_id="B", accepted_possessions=90,
-        offensive_team_rebounds=2, defensive_team_rebounds=4,
+        game_id=b.game_id,
+        team_id="B",
+        accepted_possessions=90,
+        offensive_team_rebounds=2,
+        defensive_team_rebounds=4,
     )
     targets = {t.team_id: t for t in build_targets([a, b], [pbp_a, pbp_b])}
     row = targets["A"]
@@ -170,7 +193,7 @@ def test_team_rebound_subtracted_in_estimate_but_not_in_box_orb_share() -> None:
 def test_zero_denominator_quarantines_row_but_keeps_other_rates() -> None:
     a = box("A", "B", fgm=0, fga=0, fg3m=0, fg3a=0, ftm=0, fta=0)
     b = box("B", "A")
-    targets = {t.team_id: t for t in build_targets([a, b])}
+    targets = {t.team_id: t for t in build_targets([a, b], true_pair())}
     row = targets["A"]
     assert row.efg_pct is None and row.ft_rate is None and row.ftm_per_fga is None
     assert row.orb_share_box == pytest.approx(10 / 40)  # unaffected denominator
@@ -182,7 +205,9 @@ def test_zero_denominator_quarantines_row_but_keeps_other_rates() -> None:
 def test_zero_orb_denominator() -> None:
     a = box("A", "B", oreb=0)
     b = box("B", "A", dreb=0)
-    targets = {t.team_id: t for t in build_targets([a, b])}
+    pbp_a = PbpTeamGame(game_id=a.game_id, team_id="A", accepted_possessions=99)
+    pbp_b = PbpTeamGame(game_id=b.game_id, team_id="B", accepted_possessions=89)
+    targets = {t.team_id: t for t in build_targets([a, b], [pbp_a, pbp_b])}
     assert targets["A"].orb_share_box is None
     assert "zero_denominator:orb_share_box" in targets["A"].quality_flags
     assert not targets["A"].admitted
@@ -191,41 +216,51 @@ def test_zero_orb_denominator() -> None:
 def test_true_pbp_is_primary_and_discrepancy_over_tolerance_quarantines() -> None:
     # est44t here is 88.8. True = 89 reconciles; true = 100 does not (>3 away).
     a, b = pair()
-    ok = PbpTeamGame(game_id=a.game_id, team_id="A", accepted_possessions=89)
-    targets = {t.team_id: t for t in build_targets([a, b], [ok])}
+    targets = {t.team_id: t for t in build_targets([a, b], true_pair())}
     assert targets["A"].poss_source == "true_pbp_accepted"
-    assert targets["A"].admitted
+    assert targets["A"].admitted and targets["B"].admitted
 
-    bad = PbpTeamGame(game_id=a.game_id, team_id="A", accepted_possessions=100)
-    targets = {t.team_id: t for t in build_targets([a, b], [bad])}
+    bad_a = PbpTeamGame(game_id=a.game_id, team_id="A", accepted_possessions=100)
+    bad_b = PbpTeamGame(game_id=b.game_id, team_id="B", accepted_possessions=89)
+    targets = {t.team_id: t for t in build_targets([a, b], [bad_a, bad_b])}
     row = targets["A"]
     assert row.poss_primary == 100  # true count still published, row quarantined
     assert not row.admitted
     assert "poss_est44t_vs_true_discrepancy_over_tolerance" in row.quality_flags
 
 
-def test_unresolved_pbp_falls_back_to_estimate_and_quarantines() -> None:
+def test_unresolved_pbp_falls_back_to_estimate_and_quarantines_both_sides() -> None:
     a, b = pair()
-    pbp = PbpTeamGame(
+    pbp_a = PbpTeamGame(
         game_id=a.game_id, team_id="A", accepted_possessions=89, unresolved_possessions=2
     )
-    targets = {t.team_id: t for t in build_targets([a, b], [pbp])}
+    pbp_b = PbpTeamGame(game_id=b.game_id, team_id="B", accepted_possessions=89)
+    targets = {t.team_id: t for t in build_targets([a, b], [pbp_a, pbp_b])}
     row = targets["A"]
-    assert row.poss_source == "box_est44t"
+    assert row.poss_source == "box_est44t"  # estimate still published
     assert not row.admitted
     assert "unresolved_pbp_possessions" in row.quality_flags
+    # B's own evidence is clean, but A's unresolved possessions are missing
+    # opponent evidence for B, so B is quarantined symmetrically.
+    assert not targets["B"].admitted
+    assert "opponent_unresolved_pbp_possessions" in targets["B"].quality_flags
 
 
 def test_excluded_period_end_possessions_never_count_as_true() -> None:
-    # 100 accepted (incl. accepted period-end) vs 2 excluded period-end rows:
-    # the true denominator is 100, never 102, and never a stable-row subset.
+    # 89 accepted (incl. accepted period-end) vs 2 excluded period-end rows:
+    # the true denominator is 89, never 91, and never a stable-row subset.
     a, b = pair()
-    pbp = PbpTeamGame(
-        game_id=a.game_id, team_id="A", accepted_possessions=100,
-        excluded_period_end=2, accepted_period_end=3,
+    pbp_a = PbpTeamGame(
+        game_id=a.game_id,
+        team_id="A",
+        accepted_possessions=89,
+        excluded_period_end=2,
+        accepted_period_end=3,
     )
-    targets = {t.team_id: t for t in build_targets([a, b], [pbp])}
-    assert targets["A"].poss_true == 100
+    pbp_b = PbpTeamGame(game_id=b.game_id, team_id="B", accepted_possessions=89)
+    targets = {t.team_id: t for t in build_targets([a, b], [pbp_a, pbp_b])}
+    assert targets["A"].poss_true == 89
+    assert targets["A"].admitted
 
 
 def test_303_schema_without_team_oreb_or_reported_poss_is_approx_only() -> None:
@@ -242,14 +277,15 @@ def test_303_schema_without_team_oreb_or_reported_poss_is_approx_only() -> None:
     assert "box_approx_no_team_oreb" in row.quality_flags
 
 
-def test_reported_possession_fallback_when_no_team_oreb() -> None:
+def test_reported_possession_published_but_not_admitted_without_true() -> None:
     a = box("A", "B", team_oreb=None, poss_rep=95)
     b = box("B", "A", team_oreb=None, poss_rep=94)
     targets = {t.team_id: t for t in build_targets([a, b])}
     row = targets["A"]
     assert row.poss_source == "box_reported_poss"
     assert row.poss_primary == 95
-    assert row.admitted
+    assert not row.admitted
+    assert "missing_true_pbp" in row.quality_flags
 
 
 def test_missing_opponent_is_quarantined() -> None:
@@ -263,12 +299,147 @@ def test_missing_opponent_is_quarantined() -> None:
 def test_coverage_summary_counts_sources_and_overtime() -> None:
     a = box("A", "B", game_id="0022400001", minutes=53.0)
     b = box("B", "A", game_id="0022400001", minutes=53.0)
-    summary = coverage_summary(build_targets([a, b]))
+    summary = coverage_summary(build_targets([a, b], true_pair()))
     assert summary["team_games"] == 2
     assert summary["games"] == 1
     assert summary["overtime_team_games"] == 2
-    assert summary["by_possession_source"] == {"box_est44t": 2}
+    assert summary["admitted"] == 2
+    assert summary["by_possession_source"] == {"true_pbp_accepted": 2}
     assert summary["by_season"]["2024"]["team_games"] == 2
+
+
+def test_box_only_rows_without_true_pbp_quarantined_even_with_estimates() -> None:
+    # Estimates and reported counts are published, but no row is headline
+    # admitted without true play-by-play for its own team.
+    a = box("A", "B", poss_rep=91)
+    b = box("B", "A", poss_rep=90)
+    targets = {t.team_id: t for t in build_targets([a, b])}
+    for row in targets.values():
+        assert not row.admitted
+        assert row.poss_true is None
+        assert "missing_true_pbp" in row.quality_flags
+        assert "missing_opponent_true_pbp" in row.quality_flags
+    assert targets["A"].poss_primary == pytest.approx(88.8)
+    assert targets["A"].pace48_primary == pytest.approx(88.8)
+
+
+def test_rejected_game_without_any_pbp_rows_quarantined_both_sides() -> None:
+    # Regression for pilot-rejected games (e.g. 0022200515 in 2022-23): the
+    # box rows exist, no possession rows survive, so neither side is admitted.
+    a = box("A", "B", game_id="0022200515")
+    b = box("B", "A", game_id="0022200515")
+    targets = build_targets([a, b])
+    assert len(targets) == 2
+    assert all(not t.admitted for t in targets)
+    assert all(t.poss_true is None for t in targets)
+
+
+def test_missing_opponent_true_pbp_blocks_valid_team_symmetrically() -> None:
+    a, b = pair()
+    only_a = [PbpTeamGame(game_id=a.game_id, team_id="A", accepted_possessions=89)]
+    targets = {t.team_id: t for t in build_targets([a, b], only_a)}
+    assert targets["A"].poss_source == "true_pbp_accepted"
+    assert targets["A"].poss_primary == 89
+    assert not targets["A"].admitted
+    assert "missing_opponent_true_pbp" in targets["A"].quality_flags
+    assert not targets["B"].admitted
+    assert "missing_true_pbp" in targets["B"].quality_flags
+
+    only_b = [PbpTeamGame(game_id=b.game_id, team_id="B", accepted_possessions=89)]
+    targets = {t.team_id: t for t in build_targets([a, b], only_b)}
+    assert all(not t.admitted for t in targets.values())
+
+
+def test_integrated_synthetic_events_drive_published_targets() -> None:
+    # Event stream -> pbp_team_game_from_events (classify_final_ft inside)
+    # -> build_targets published values. Hand-computed: A has 3 accepted
+    # possessions (made shot; missed-final-FT offensive rebound then made
+    # shot; missed-final-FT defensive rebound), B has 3 (missed shot
+    # defensive rebound; technical FT then turnover; made shot). The
+    # technical FT counts in B's box FTA/FGA but not in ordinary FTr and
+    # does not end B's possession.
+    game = "0022400099"
+
+    def ev(team: str, kind: str, **kw: object) -> SyntheticPossessionEvent:
+        return SyntheticPossessionEvent(game_id=game, team_id=team, kind=kind, **kw)  # type: ignore[arg-type]
+
+    events = [
+        ev("A", "made_shot"),
+        ev("B", "missed_shot", rebound="defensive"),
+        ev("A", "free_throw", made=False, final_ft=False),
+        ev("A", "free_throw", made=False, final_ft=True, rebound="offensive"),
+        ev("A", "made_shot"),
+        ev("B", "free_throw", made=True, final_ft=True, ft_class="technical"),
+        ev("B", "turnover"),
+        ev("A", "free_throw", made=False, final_ft=False),
+        ev("A", "free_throw", made=False, final_ft=True, rebound="defensive"),
+        ev("B", "made_shot"),
+    ]
+    pbp_a = pbp_team_game_from_events(events, game_id=game, team_id="A")
+    pbp_b = pbp_team_game_from_events(events, game_id=game, team_id="B")
+    assert pbp_a.accepted_possessions == 3 and pbp_a.fta_technical == 0
+    assert pbp_b.accepted_possessions == 3 and pbp_b.fta_technical == 1
+
+    a = box(
+        "A",
+        "B",
+        game_id=game,
+        fgm=2,
+        fga=2,
+        fg3m=0,
+        fg3a=0,
+        ftm=0,
+        fta=4,
+        oreb=1,
+        dreb=1,
+        tov=0,
+        team_oreb=0,
+    )
+    b = box(
+        "B",
+        "A",
+        game_id=game,
+        fgm=1,
+        fga=2,
+        fg3m=0,
+        fg3a=0,
+        ftm=1,
+        fta=1,
+        oreb=0,
+        dreb=1,
+        tov=1,
+        team_oreb=0,
+    )
+    targets = {t.team_id: t for t in build_targets([a, b], [pbp_a, pbp_b])}
+    row_a, row_b = targets["A"], targets["B"]
+    assert row_a.poss_true == 3 and row_a.pace48_primary == pytest.approx(3)
+    assert row_a.tov_rate == pytest.approx(0)
+    assert row_a.ft_rate == pytest.approx(4 / 2)
+    assert row_a.ftr_ordinary == pytest.approx(4 / 2)
+    assert row_a.admitted
+    assert row_b.poss_true == 3 and row_b.pace48_primary == pytest.approx(3)
+    assert row_b.tov_rate == pytest.approx(1 / 3)
+    assert row_b.ft_rate == pytest.approx(1 / 2)  # box FTA includes the technical
+    assert row_b.ftr_ordinary == pytest.approx(0)  # ordinary trips exclude it
+    assert row_b.admitted
+
+
+def test_reconciliation_summary_pooled_and_both_sides() -> None:
+    a1, b1 = pair(box("A", "B", game_id="0022400001"), box("B", "A", game_id="0022400001"))
+    a2, b2 = pair(box("A", "B", game_id="0022400002"), box("B", "A", game_id="0022400002"))
+    targets = build_targets([a1, b1], true_pair()) + build_targets([a2, b2])
+    summary = reconciliation_summary(targets)
+    pooled = summary["pooled"]
+    assert pooled["joined_team_games"] == 2
+    assert pooled["joined_games"] == 1
+    assert pooled["admitted"] == 2
+    assert pooled["mean_true_possessions"] == pytest.approx(89)
+    assert pooled["est44t"]["bias"] == pytest.approx(-0.2)
+    assert pooled["est44t"]["mae"] == pytest.approx(0.2)
+    assert pooled["est44t"]["within_3"] == {"count": 2, "pct": 100.0}
+    assert pooled["both_sides_true_gap"]["games"] == 1
+    assert pooled["both_sides_true_gap"]["mean_gap"] == pytest.approx(0)
+    assert summary["by_season"]["2024"]["joined_team_games"] == 2
 
 
 def test_box_adapter_reads_303_style_schema_without_poss_columns(tmp_path: object) -> None:
