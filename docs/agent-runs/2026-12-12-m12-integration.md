@@ -43,3 +43,23 @@ collection, deployment or production forecast changes.
   stints, witnessed availability, a separate scorer, registration and
   independent review. Keep referee inputs out of forecasts and require
   two admitted sides for the shared pace comparison in #553.
+
+## Resumed integration · #583
+
+- #582 merged at 45c6663 after independent integration review and CI. Merged
+  current main into the #583 branch. The development checkpoint b40987e
+  includes follow-ups 4be2147 (#536), 0387d2e (#537), 34b75c9 (#538),
+  e072997 (#539) and efb7683 (#543).
+- Hosted run 48937043868 exposed a context-file lookup failure with the
+  installed package. Reproduced and fixed it in e960bc2, then pinned the
+  full logical fixture against two independent replays. Both replays
+  verified 216 checks to 3.64e-12. See the #536 handoff for the installed
+  test commands. The anchor intentionally rejects numerical byte drift.
+- Replaced raw bronze counts with accepted games, separated retrospective
+  selection from witnessed inputs, tightened scenario labeling and added
+  a supplied-stream prospective join. No new data or registration.
+- On b40987e, `ruff check .`, `ruff format --check .`, `mypy src` and
+  `python -m pytest -q tests/test_m12*.py tests/test_postgame_verification_538.py tests/test_availability_role*.py`
+  passed (136 tests). Reran `scripts/m12_coverage.py` on the private pins
+  with a fresh output path. The 24,304/10,042 intersection evidence held.
+  See #583 for exact head verification, remaining review and hosted checks.
