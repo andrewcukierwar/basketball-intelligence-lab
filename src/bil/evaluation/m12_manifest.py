@@ -22,6 +22,7 @@ from datetime import UTC, date, datetime
 from typing import Literal
 
 from bil.evaluation.eligibility import (
+    EASTERN,
     Revision,
     ValidationError,
     digest,
@@ -518,6 +519,13 @@ def schedule_entry_from_row(
             if text
         )
     )
+    game_day = _as_date(row.get("game_date"))
+    # These summaries must precede the game even when the row is selected
+    # for the current day. Null is valid at the start of a season.
+    for key in ("standings_through", "previous_game_date"):
+        through = _as_date(row.get(key))
+        if through is not None and (game_day is None or through >= game_day):
+            raise ValidationError(f"{key} must precede the scheduled game")
     revision = Revision(
         key=f"schedule:{game_id}:{team_id}",
         revision=1,
@@ -527,7 +535,7 @@ def schedule_entry_from_row(
         availability_basis="unknown",
         available_at=None,
         evidence_ref=None,
-        observed_date=_as_date(row.get("game_date")),
+        observed_date=game_day,
     )
     return EvidenceEntry(source, revision, game_id, teams, (), tuple(field_names))
 
@@ -554,6 +562,9 @@ def _select(
     mode: SelectionMode,
     label: str | None,
 ) -> ForecastSelection:
+    require(cutoff.utcoffset() is not None, "cutoff must include a time zone")
+    cutoff_day = cutoff.astimezone(EASTERN).date()
+    schedule_limit = min(cutoff_day, rating_date or cutoff_day)
     allowed = None if families is None else set(families)
     candidates: list[EvidenceEntry] = []
     quarantined = list(manifest.quarantined)
@@ -575,6 +586,13 @@ def _select(
             and not (entry.revision.kind == "schedule" and entry.source.family in SCHEDULE_FAMILIES)
         ):
             rejection = "rating_date_required_for_forecast"
+        # A historical schedule row contains derived standings and rest.
+        # Unlike a witnessed upcoming fixture, its date bounds visibility.
+        if rejection is None and mode == "retrospective" and entry.revision.kind == "schedule":
+            game_day = entry.revision.observed_date
+            if game_day is None or game_day > schedule_limit:
+                excluded["schedule_outside_replay_date"] += 1
+                continue
         if rejection is not None:
             quarantined.append(_quarantine(entry, (rejection,)))
             excluded[rejection] += 1

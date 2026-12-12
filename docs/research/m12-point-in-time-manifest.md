@@ -127,3 +127,9 @@ schedule-based row. Matchup `visible_from` is null in the pin, so its lag
 rule rests on the trailing-prior construction. Bronze seasons before
 2001-02 have no game-context schedule denominator, so their rates are
 null, not zero.
+
+In labelled historical replays, schedule rows may include derived rest and
+standings. Use rows dated no later than the Eastern cutoff day and, when
+supplied, the rating day. Any standings-through or previous-game date must
+strictly precede the row's game date. This leaves the separate witnessed
+schedule path available for genuinely known future fixtures.

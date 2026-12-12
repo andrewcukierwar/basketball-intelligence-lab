@@ -674,3 +674,35 @@ def test_earlier_feature_aggregate_unchanged_by_later_mutation():
         rating_date=later_day,
     )
     assert aggregate(later.entries) == (1, 2)
+
+
+@pytest.mark.parametrize("rating", [RATING, None, date(2025, 11, 5)])
+def test_future_standings_cannot_change_historical_schedule_selection(rating):
+    def schedule(game, day, wins, through):
+        return schedule_entry_from_row(
+            {
+                "game_id": game,
+                "team_id": "1610612701",
+                "game_date": day,
+                "pregame_wins": wins,
+                "standings_through": through,
+            },
+            source=source(family="schedule_pregame_context", time_basis="retrospective_date_proxy"),
+            field_names=("game_date", "pregame_wins", "standings_through"),
+            source_artifact_id="a" * 64,
+        )
+
+    current = schedule("0022500001", RATING, 2, date(2025, 11, 2))
+    # November 4 UTC is still November 3 in New York.
+    for later_wins in (3, 11):
+        later = schedule("0022500002", date(2025, 11, 4), later_wins, RATING)
+        result = select_retrospective(
+            build_manifest([later, current]),
+            cutoff=instant("2025-11-04T01:00:00Z"),
+            rating_date=rating,
+            label="historical",
+        )
+        assert result.entries == (current,)
+        assert dict(result.exclusions)["schedule_outside_replay_date"] == 1
+    with pytest.raises(ValidationError, match="standings_through"):
+        schedule("0022500001", RATING, 3, RATING)
