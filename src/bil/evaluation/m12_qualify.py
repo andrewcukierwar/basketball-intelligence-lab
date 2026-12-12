@@ -1,0 +1,1388 @@
+"""Prospective qualification of the ten-arm M11 reference for M12 game forecasts (#541).
+
+Historical reproducibility (#536, ``m12_reference``) does not establish that the frozen
+methods can produce point-in-time predictions from the modern feed within budget. This
+module inventories every frozen arm, probes the archived exports read-only, rehearses a
+small date-subsetted slice of prior game-days (checked snapshots, shared projected
+minutes, frozen calibration heads and ensemble weights), and publishes a comparator
+manifest with an explicit per-arm readiness decision.
+
+Classification rule (recorded, not silently decided): ``permitted_daily_update`` states
+whether the arm's frozen *method definition* produces daily as-of snapshots that may be
+refit under the frozen config (weights, heads and preprocessing stay fixed). It does not
+imply a live 2026-27 producer exists. ``live_producer_2026_27`` is recorded separately,
+and prospective readiness requires it plus 2026 coverage plus a successful 2026
+rehearsal. On current evidence only ``ei_daily`` has a live 2026-27 producer (the #43
+refresh on reconciled 2026-27 silver, #304); the other nine arms end at season 2025 in
+their archived exports. The reduced diagnostic below is therefore named separately and
+cannot support a "beat the M11 ensemble" claim (``m12-contract.md`` gates).
+
+Archived #349 files are only read: parquet is read through DuckDB in-memory connections
+and the rating-cache DuckDB file is opened ``read_only=True``. Nothing here writes to
+the data tree; CLI output is a single refuse-overwrite JSON file outside the repo.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import resource
+import sys
+import time
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from typing import Any, Literal
+
+import numpy as np
+from numpy.typing import NDArray
+
+from bil.data.pilot_sources import sha256_file
+from bil.evaluation import m11_final
+from bil.evaluation.m11 import calibrate, game_raw
+from bil.evaluation.m11_inputs import BASELINES
+from bil.evaluation.m11_ratings import (
+    DailyRatings,
+    RatingAdapter,
+    RatingSnapshot,
+    checked_snapshot,
+)
+from bil.evaluation.m12_reference import (
+    ARMS,
+    BASE,
+    EXPECTED_PACE,
+    ensemble_prediction,
+    pin_exports,
+    records_digest,
+)
+from bil.models.spm_build import read_json
+from bil.models.team_outcomes import BoxIndex, Game, project_minutes
+
+FloatArray = NDArray[np.float64]
+
+QUALIFY_VERSION = "m12-prospective-qualification-v1"
+MANIFEST_VERSION = "m12-prospective-comparator-v1"
+ISSUE = 541
+REDUCED_DIAGNOSTIC_NAME = "m12-reduced-ei-diagnostic"
+REDUCED_DIAGNOSTIC_DISCLAIMER = (
+    "Reduced diagnostic only (ei_daily alone). It cannot support a claim of beating "
+    "the ten-arm M11 ensemble; the full ten-arm reference remains the hurdle."
+)
+EI_2026_REFRESH_REL = Path("processed/2026-27/issue-304-ei-refresh-v1")
+EI_2026_BOX_REL = Path("processed/2026-27/issue-303-espn-box-crosswalk-v1")
+CACHE_REL = Path("processed/m11/issue-347-four-model-v1/rating-cache/replay.duckdb")
+
+# Arms scored through the M11 rating cache (no canonical parquet artifact in the freeze).
+CACHE_ARMS = ("ei_daily", "darko_dpm", "lebron")
+
+PermittedDailyUpdate = Literal["snapshot_refit_under_frozen_config", "none"]
+
+
+@dataclass(frozen=True)
+class _ProducerInfo:
+    producer_module: str
+    permitted_daily_update: PermittedDailyUpdate
+    permitted_basis: str
+    live_producer_2026_27: bool
+    live_transform_needed: str
+    identity_source: str
+    refresh_clock: str
+    cold_prior_source: str
+
+
+_ID_FROZEN_VS_MODERN = (
+    "Frozen export: int NBA player_id (canonical). Modern 2026-27 feed: VARCHAR "
+    "nba_player_id in the ESPN crosswalk (issue-303) with match_status; a validated "
+    "cast/match-status transform into canonical int IDs is missing in this producer."
+)
+
+PRODUCERS: dict[str, _ProducerInfo] = {
+    "epm_v2": _ProducerInfo(
+        "bil.models.epm.v2_validate",
+        "snapshot_refit_under_frozen_config",
+        "Daily runner (stages 2/3) fits every origin on strictly earlier rows under the "
+        "frozen EPM v2 config; native head/cold pair attached per origin by native_heads.",
+        False,
+        "2026 SeasonUniverse inputs from reconciled modern rows plus a canonical-parquet "
+        "writer; no 2026-27 daily producer is wired.",
+        _ID_FROZEN_VS_MODERN,
+        "Daily pregame: snapshot as_of = game date, fit_through strictly before as_of.",
+        "Native head cold pair (epm v2_validate.native_heads); not in the freeze entry.",
+    ),
+    "ei_daily": _ProducerInfo(
+        "bil.models.ei_2027_silver_refresh",
+        "snapshot_refit_under_frozen_config",
+        "Daily EI refresh_origin refits under the frozen W2/8000 config; the #304 "
+        "producer runs it on reconciled 2026-27 silver (origins 2026-11-15/12-01).",
+        True,
+        "Canonical RatingSnapshot adapter for the refresh ratings.csv (built here for "
+        "rehearsal) and a 2026 season pin in the canonical M11 loader. Equivalence of "
+        "the 2026 refresh config to the M11 ei_daily pin must be confirmed explicitly "
+        "before enrollment; the refresh manifest records its own config/artifact IDs.",
+        "Frozen cache: int NBA player_id. 2026 refresh ratings.csv: int player_id "
+        "already derived through the issue-303 crosswalk inside the #304 producer.",
+        "Daily cutoff (midnight America/New_York on game date D; observations strictly "
+        "before cutoff), matching the M12 contract daily clock.",
+        "Snapshot-carried cold pair from the M9.6 cache heads (historical) and from the "
+        "refresh ratings.csv cold_offense/cold_defense columns (2026).",
+    ),
+    "darko_dpm": _ProducerInfo(
+        "bil.models.darko.validation",
+        "snapshot_refit_under_frozen_config",
+        "M9.6 daily DPM fits (fit_dpm_as_of on possessions strictly before cutoff) under "
+        "the frozen archive config.",
+        False,
+        "2026 pinned season rows/box-skill inputs and an M9.6-style cache builder for "
+        "the modern feed; no live producer is wired.",
+        _ID_FROZEN_VS_MODERN,
+        "Daily pregame as-of fits; snapshot as_of = game date.",
+        "Snapshot-carried cold pair from the M9.6 cache heads; not in the freeze entry.",
+    ),
+    "lebron": _ProducerInfo(
+        "bil.models.lebron.validation",
+        "snapshot_refit_under_frozen_config",
+        "Daily as-of LEBRON v2 fits on strictly earlier possessions under "
+        "lebron-freeze-v2 (lag-1 benchmark rater).",
+        False,
+        "2026 luck/box-prior input pins and a rating-cache builder for the modern feed; "
+        "no live 2026-27 producer is wired.",
+        _ID_FROZEN_VS_MODERN,
+        "Daily pregame as-of fits; snapshot as_of = game date, fit_through before it.",
+        "Snapshot-carried cold pair from cache heads; game_cold -2.7 in the M11 loader.",
+    ),
+    "openrapm": _ProducerInfo(
+        "bil.models.openrapm.reference",
+        "snapshot_refit_under_frozen_config",
+        "Daily cutoff ridge refits within each season partition (fit_through and "
+        "carryover strictly before cutoff) under openrapm-freeze-v3 and its pinned "
+        "upstream prior RAPM parent.",
+        False,
+        "A 2026 season partition: upstream prior parent for 2026 plus daily cutoff "
+        "refits on modern rows; partition writer exists only for pinned seasons.",
+        _ID_FROZEN_VS_MODERN,
+        "Per-season partition with daily cutoffs; cutoff = game date.",
+        "Zero cold pair in the M11 loader (heads carry the scoring level only).",
+    ),
+    "pipm_classic": _ProducerInfo(
+        "bil.models.pipm.rating",
+        "snapshot_refit_under_frozen_config",
+        "Asof clock refits PIPM on games strictly before each cutoff under "
+        "pipm-freeze-v1, carrying the previous-season descriptive rating.",
+        False,
+        "2026 canonical stint/box inputs and a pipm rating run under the frozen config; "
+        "freeze status is historical for the M11 harness (ADR-0058).",
+        _ID_FROZEN_VS_MODERN,
+        "Asof: every regular-season game date as cutoff, inputs strictly before it.",
+        "Frozen cold_prior [-1.7, -0.3] in the freeze entry.",
+    ),
+    "bpm_bpm2": _ProducerInfo(
+        "bil.models.bpm.rating",
+        "snapshot_refit_under_frozen_config",
+        "Asof clock refits BPM 2.0 on inputs strictly before each cutoff under "
+        "bpm-freeze-v3 (check_freeze passes at HEAD per the freeze entry).",
+        False,
+        "2026 canonical inputs for the bpm rating pipeline; no live producer is wired.",
+        _ID_FROZEN_VS_MODERN,
+        "Asof: every regular-season game date (and the day after the last) as cutoff.",
+        "Frozen cold_prior [-1.7, -0.3] in the freeze entry.",
+    ),
+    "xpm": _ProducerInfo(
+        "bil.models.xpm.rolling",
+        "snapshot_refit_under_frozen_config",
+        "Rolling daily layers (P/B90 box, M60 on-court) at every evaluation date using "
+        "games strictly before the cutoff and dated parents under xpm-freeze-v2.",
+        False,
+        "2026 dated parents (box priors, RAPM prior, stack features) from modern rows; "
+        "freeze is historical at HEAD and bound in M11 by export hash (ADR-0063/0071).",
+        _ID_FROZEN_VS_MODERN,
+        "Rolling daily: evaluation-date cutoffs, windows strictly before cutoff.",
+        "Frozen game_cold -2.0 in the freeze entry (no cold_prior pair listed).",
+    ),
+    "current_pulse": _ProducerInfo(
+        "bil.models.pulse.rolling",
+        "snapshot_refit_under_frozen_config",
+        "Rolling three-season box prior at every evaluation date (strictly earlier "
+        "games, decay-weighted) through the dated parent's fold models under "
+        "pulse-freeze-v1 for the replayed exports.",
+        False,
+        "2026 box/shot rolling inputs for the modern feed; the live pulse-freeze-v2 "
+        "rebind (ADR-0074) is not the freeze under which the M11 exports were made.",
+        _ID_FROZEN_VS_MODERN,
+        "Rolling daily: every regular-season game date, three-season strictly-earlier window.",
+        "Snapshot-carried cold values from the canonical export; none in freeze entry.",
+    ),
+    "arc": _ProducerInfo(
+        "bil.models.arc_loki.validation",
+        "snapshot_refit_under_frozen_config",
+        "Daily evaluation snapshots under frozen ARC parameters (arc.py: frozen "
+        "s_O/s_D/lambda/k/h for 2023+ daily snapshots); activity requires play "
+        "strictly before as_of within 365 days.",
+        False,
+        "2026 EBV/action-EV prior inputs and a canonical writer; the arc-loki freeze "
+        "replays only at its pinned commit, so any code change needs a new freeze path.",
+        _ID_FROZEN_VS_MODERN,
+        "Daily evaluation snapshots; as_of = game date, inputs strictly before it.",
+        "Snapshot-carried cold values from the canonical export; none in freeze entry.",
+    ),
+}
+
+
+@dataclass(frozen=True)
+class ArmInventory:
+    """One frozen arm: fixed settings, permitted update, and what live running needs."""
+
+    arm: str
+    family: str
+    config_hash: str
+    freeze: str
+    artifact: str | None
+    artifact_sha256: str | None
+    source_kind: str
+    cold_prior: tuple[float, float] | None
+    game_cold: float | None
+    game_replacement_total: float | str | None
+    freeze_status: str | None
+    calibration_head_projected: dict[str, float]
+    intercept: float
+    producer_module: str
+    permitted_daily_update: PermittedDailyUpdate
+    permitted_basis: str
+    live_producer_2026_27: bool
+    live_transform_needed: str
+    identity_source: str
+    refresh_clock: str
+    cold_prior_source: str
+
+    def record(self) -> dict[str, Any]:
+        return {
+            "arm": self.arm,
+            "family": self.family,
+            "config_hash": self.config_hash,
+            "freeze": self.freeze,
+            "artifact": self.artifact,
+            "artifact_sha256": self.artifact_sha256,
+            "source_kind": self.source_kind,
+            "cold_prior": list(self.cold_prior) if self.cold_prior is not None else None,
+            "game_cold": self.game_cold,
+            "game_replacement_total": self.game_replacement_total,
+            "freeze_status": self.freeze_status,
+            "calibration_head_projected": dict(self.calibration_head_projected),
+            "intercept": self.intercept,
+            "producer_module": self.producer_module,
+            "permitted_daily_update": self.permitted_daily_update,
+            "permitted_basis": self.permitted_basis,
+            "live_producer_2026_27": self.live_producer_2026_27,
+            "live_transform_needed": self.live_transform_needed,
+            "identity_source": self.identity_source,
+            "refresh_clock": self.refresh_clock,
+            "cold_prior_source": self.cold_prior_source,
+        }
+
+
+def require_config_hash(arm: str, actual: str, expected: str) -> None:
+    """Fail closed on any config-hash drift from the frozen pin."""
+    if actual != expected:
+        raise ValueError(f"{arm}: config_hash drift actual={actual} expected={expected}")
+
+
+def _nested(payload: Mapping[str, Any], *path: str) -> Mapping[str, Any]:
+    node: Any = payload
+    for key in path:
+        if not isinstance(node, Mapping) or key not in node:
+            raise ValueError(f"Frozen record is missing {'.'.join(path)}")
+        node = node[key]
+    if not isinstance(node, Mapping):
+        raise ValueError(f"Frozen record {'.'.join(path)} is not a mapping")
+    return node
+
+
+def _float_map(values: Mapping[str, Any], what: str) -> dict[str, float]:
+    out: dict[str, float] = {}
+    for key, value in values.items():
+        number = float(value)
+        if not np.isfinite(number):
+            raise ValueError(f"{what}:{key}: non-finite frozen value")
+        out[str(key)] = number
+    return out
+
+
+def build_arm_inventory(
+    freeze: Mapping[str, Any], report: Mapping[str, Any]
+) -> tuple[ArmInventory, ...]:
+    """Derive the ten-arm inventory from the #349 freeze pins plus the producer table.
+
+    Fixed settings (config hash, freeze, artifact digests, cold/game-cold priors,
+    calibration head, intercept) come from the freeze and the published M11 report.
+    The permitted-update classification and live-producer fields come from the explicit
+    ``PRODUCERS`` table above; an arm missing there fails closed rather than defaulting.
+    """
+    pins = {str(pin["arm"]): pin for pin in pin_exports(freeze)}
+    models = _nested(freeze, "models")
+    heads = _nested(report, "m11", "heads", "projected")
+    intercepts_raw = _nested(report, "m11", "development_intercepts")
+    out: list[ArmInventory] = []
+    for arm in ARMS:
+        if arm not in PRODUCERS:
+            raise ValueError(f"{arm}: no producer classification recorded")
+        if arm not in pins or arm not in models:
+            raise ValueError(f"{arm}: missing from the #349 freeze")
+        if arm not in heads or arm not in intercepts_raw:
+            raise ValueError(f"{arm}: missing frozen head/intercept in the M11 report")
+        entry = models[arm]
+        pin = pins[arm]
+        producer = PRODUCERS[arm]
+        cold_raw = entry.get("cold_prior")
+        cold_prior = None if cold_raw is None else (float(cold_raw[0]), float(cold_raw[1]))
+        game_cold_raw = entry.get("game_cold")
+        replacement = pin.get("game_replacement_total")
+        out.append(
+            ArmInventory(
+                arm=arm,
+                family=str(pin["family"]),
+                config_hash=str(pin["config_hash"]),
+                freeze=str(pin["freeze"]),
+                artifact=str(pin["artifact"]) if "artifact" in pin else None,
+                artifact_sha256=str(pin["artifact_sha256"]) if "artifact_sha256" in pin else None,
+                source_kind=(
+                    "canonical_parquet"
+                    if "artifact" in pin
+                    else "openrapm_partitions"
+                    if "partitions_sha256" in pin
+                    else "rating_cache"
+                ),
+                cold_prior=cold_prior,
+                game_cold=None if game_cold_raw is None else float(game_cold_raw),
+                game_replacement_total=replacement
+                if isinstance(replacement, (float, int, str)) or replacement is None
+                else str(replacement),
+                freeze_status=str(entry["freeze_status"])
+                if entry.get("freeze_status") is not None
+                else None,
+                calibration_head_projected=_float_map(heads[arm], f"{arm} head"),
+                intercept=float(intercepts_raw[arm]),
+                producer_module=producer.producer_module,
+                permitted_daily_update=producer.permitted_daily_update,
+                permitted_basis=producer.permitted_basis,
+                live_producer_2026_27=producer.live_producer_2026_27,
+                live_transform_needed=producer.live_transform_needed,
+                identity_source=producer.identity_source,
+                refresh_clock=producer.refresh_clock,
+                cold_prior_source=producer.cold_prior_source,
+            )
+        )
+    return tuple(out)
+
+
+def load_frozen_report(path: Path | None = None) -> dict[str, Any]:
+    """The published M11 report holding frozen heads, intercepts and weights."""
+    return dict(read_json(path if path is not None else m11_final.REPORT))
+
+
+def frozen_weights(
+    report: Mapping[str, Any],
+) -> tuple[dict[str, list[float]], dict[str, list[float]], dict[str, list[str]]]:
+    """Game/possession weights and ensemble members from the published report."""
+    development = _nested(report, "analysis", "development")
+    game_weights_raw = _nested(development, "game_weights")
+    poss_weights_raw = _nested(development, "possession_weights")
+    members_raw = _nested(development, "members")
+    game_weights = {str(k): [float(x) for x in v] for k, v in game_weights_raw.items()}
+    poss_weights = {str(k): [float(x) for x in v] for k, v in poss_weights_raw.items()}
+    members = {str(k): [str(x) for x in v] for k, v in members_raw.items()}
+    if members.get("all") != list(ARMS) or members.get("base") != list(BASE):
+        raise ValueError("Ensemble members in the report differ from the registered sets")
+    for weights in (game_weights, poss_weights):
+        for name in ("all", "base"):
+            if name not in weights:
+                raise ValueError(f"Missing frozen {name} ensemble weights")
+    return game_weights, poss_weights, members
+
+
+def _default_inventory() -> tuple[ArmInventory, ...]:
+    """Inventory from the checkout's freeze/report; empty only outside a source tree."""
+    try:
+        return build_arm_inventory(dict(read_json(m11_final.FREEZE)), load_frozen_report())
+    except Exception:
+        return ()
+
+
+ARM_INVENTORY: tuple[ArmInventory, ...] = _default_inventory()
+
+
+def frozen_heads_intercepts(
+    report: Mapping[str, Any],
+) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
+    """Projected game heads and development intercepts for all twelve names."""
+    heads_raw = _nested(report, "m11", "heads", "projected")
+    intercepts_raw = _nested(report, "m11", "development_intercepts")
+    heads: dict[str, dict[str, float]] = {}
+    for arm in (*ARMS, *BASELINES):
+        if arm not in heads_raw or arm not in intercepts_raw:
+            raise ValueError(f"{arm}: missing frozen head/intercept")
+        head = _float_map(heads_raw[arm], f"{arm} head")
+        if set(head) != {"a", "b", "sigma"}:
+            raise ValueError(f"{arm}: projected head must carry exactly a/b/sigma")
+        heads[arm] = head
+    intercepts = {arm: float(intercepts_raw[arm]) for arm in (*ARMS, *BASELINES)}
+    return heads, intercepts
+
+
+# --- coverage probe (read-only) ---------------------------------------------------------------
+
+
+def _season_expr(column: str) -> str:
+    return f"CASE WHEN month({column}) >= 7 THEN year({column}) ELSE year({column}) - 1 END"
+
+
+def _parquet_probe(path: Path, date_column: str) -> dict[str, Any]:
+    """Min/max dates and season span of one parquet file, opened read-only by DuckDB."""
+    import duckdb
+
+    if not path.is_file():
+        return {"path": str(path), "exists": False, "rows": None}
+    with duckdb.connect() as db:
+        columns = [
+            str(row[0])
+            for row in db.execute("DESCRIBE SELECT * FROM read_parquet(?)", [str(path)]).fetchall()
+        ]
+        if date_column not in columns:
+            raise ValueError(f"{path}: missing date column {date_column}")
+        has_season = "season" in columns
+        season_min = "min(season)" if has_season else f"min({_season_expr(date_column)})"
+        season_max = "max(season)" if has_season else f"max({_season_expr(date_column)})"
+        row = db.execute(
+            f"SELECT count(*), min({date_column}), max({date_column}), "
+            f"count(DISTINCT {date_column}), {season_min}, {season_max} FROM read_parquet(?)",
+            [str(path)],
+        ).fetchone()
+    assert row is not None
+    return {
+        "path": str(path),
+        "exists": True,
+        "rows": int(row[0]),
+        "date_column": date_column,
+        "as_of_min": str(row[1]) if row[1] is not None else None,
+        "as_of_max": str(row[2]) if row[2] is not None else None,
+        "distinct_as_of_dates": int(row[3]),
+        "season_min": int(row[4]) if row[4] is not None else None,
+        "season_max": int(row[5]) if row[5] is not None else None,
+    }
+
+
+def _ei_refresh_probe(data: Path) -> dict[str, Any]:
+    """2026-27 EI refresh origins under the data tree (CSV/JSON reads only)."""
+    root = data / EI_2026_REFRESH_REL
+    origins_root = root / "rehearsal_origins"
+    if not origins_root.is_dir():
+        return {"root": str(root), "exists": False, "origins": []}
+    origins: list[dict[str, Any]] = []
+    for ratings_path in sorted(origins_root.glob("*/*/ratings.csv")):
+        with ratings_path.open(newline="", encoding="utf-8") as handle:
+            rows = list(csv.DictReader(handle))
+        as_ofs = sorted({row["as_of"] for row in rows})
+        players = {row["player_id"] for row in rows}
+        manifest_path = ratings_path.parent / "manifest.json"
+        manifest: dict[str, Any] = {}
+        if manifest_path.is_file():
+            manifest = dict(read_json(manifest_path))
+        origins.append(
+            {
+                "origin_dir": str(ratings_path.parent),
+                "artifact_id": manifest.get("artifact_id"),
+                "origin": manifest.get("origin"),
+                "rows": len(rows),
+                "players": len(players),
+                "as_of_min": as_ofs[0] if as_ofs else None,
+                "as_of_max": as_ofs[-1] if as_ofs else None,
+                "ratings_sha256": sha256_file(ratings_path),
+                "config": manifest.get("config"),
+            }
+        )
+    return {"root": str(root), "exists": True, "origins": origins}
+
+
+def probe_coverage(data: Path, freeze: Mapping[str, Any]) -> dict[str, Any]:
+    """Read-only min/max as-of coverage per arm artifact, partition and cache table.
+
+    Never writes to the archived #349 files: parquet reads run on an in-memory DuckDB
+    connection and the rating-cache file is opened with ``read_only=True``. Missing
+    files are recorded with ``exists=False`` (readiness then fails closed), not raised.
+    """
+    import duckdb
+
+    pins = {str(pin["arm"]): pin for pin in pin_exports(freeze)}
+    arms: dict[str, Any] = {}
+    cache_path = data / CACHE_REL
+    cache_by_model: dict[str, dict[str, Any]] = {}
+    if cache_path.is_file():
+        with duckdb.connect(str(cache_path), read_only=True) as db:
+            for model_id, rows, a_min, a_max, distinct, s_min, s_max in db.execute(
+                "SELECT model_id, count(*), min(as_of_date), max(as_of_date), "
+                f"count(DISTINCT as_of_date), min({_season_expr('as_of_date')}), "
+                f"max({_season_expr('as_of_date')}) FROM ratings GROUP BY model_id ORDER BY 1"
+            ).fetchall():
+                cache_by_model[str(model_id)] = {
+                    "path": str(cache_path),
+                    "exists": True,
+                    "rows": int(rows),
+                    "date_column": "as_of_date",
+                    "as_of_min": str(a_min) if a_min is not None else None,
+                    "as_of_max": str(a_max) if a_max is not None else None,
+                    "distinct_as_of_dates": int(distinct),
+                    "season_min": int(s_min) if s_min is not None else None,
+                    "season_max": int(s_max) if s_max is not None else None,
+                }
+    for arm in ARMS:
+        pin = pins[arm]
+        entry: dict[str, Any]
+        if "artifact" in pin:
+            probed = _parquet_probe(data / str(pin["artifact"]), "as_of_date")
+            entry = {**probed, "max_season": probed.get("season_max")}
+        elif "partitions_sha256" in pin:
+            partitions = [
+                _parquet_probe(
+                    data / "processed" / "openrapm" / "v3" / key / "ratings.parquet", "cutoff"
+                )
+                for key in sorted(pin["partitions_sha256"])
+            ]
+            present = [p for p in partitions if p.get("exists")]
+            entry = {
+                "exists": bool(present),
+                "source_kind": "openrapm_partitions",
+                "partitions": partitions,
+                "rows": sum(int(p["rows"]) for p in present) if present else None,
+                "season_min": min(
+                    (p["season_min"] for p in present if p.get("season_min") is not None),
+                    default=None,
+                ),
+                "season_max": max(
+                    (p["season_max"] for p in present if p.get("season_max") is not None),
+                    default=None,
+                ),
+                "as_of_min": min(
+                    (str(p["as_of_min"]) for p in present if p.get("as_of_min") is not None),
+                    default=None,
+                ),
+                "as_of_max": max(
+                    (str(p["as_of_max"]) for p in present if p.get("as_of_max") is not None),
+                    default=None,
+                ),
+                "max_season": max(
+                    (p["season_max"] for p in present if p.get("season_max") is not None),
+                    default=None,
+                ),
+                "distinct_as_of_dates": (
+                    sum(int(p["distinct_as_of_dates"]) for p in present) if present else None
+                ),
+            }
+        else:
+            probed_cache = cache_by_model.get(arm)
+            if probed_cache is None:
+                entry = {
+                    "path": str(cache_path),
+                    "exists": False,
+                    "rows": None,
+                    "max_season": None,
+                }
+            else:
+                entry = {**probed_cache, "max_season": probed_cache.get("season_max")}
+        arms[arm] = entry
+    ei_live = _ei_refresh_probe(data)
+    if ei_live["origins"]:
+        arms["ei_daily"] = {
+            **arms["ei_daily"],
+            "live_2026_refresh": ei_live,
+            "max_season_including_live_2026": 2026,
+        }
+    else:
+        arms["ei_daily"] = {**arms["ei_daily"], "live_2026_refresh": ei_live}
+    return {"arms": arms, "rating_cache_path": str(cache_path)}
+
+
+# --- rehearsal ----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class GameDay:
+    season: int
+    day: date
+    games: tuple[Game, ...]
+
+    def __post_init__(self) -> None:
+        ids = [game.game_id for game in self.games]
+        if len(ids) != len(set(ids)):
+            raise ValueError(f"{self.day}: duplicated game keys")
+        for game in self.games:
+            if game.season != self.season or game.day != self.day:
+                raise ValueError(f"{game.game_id}: game outside its rehearsal day")
+
+
+def common_projected_minutes(
+    index: BoxIndex, games: Sequence[Game]
+) -> dict[tuple[str, str], dict[int, float]]:
+    """Projected minutes per (game, team) from strictly earlier logs; arm-independent."""
+    out: dict[tuple[str, str], dict[int, float]] = {}
+    for game in games:
+        if game.home is None or game.away is None:
+            raise ValueError(f"Game {game.game_id} lacks a home/away assignment")
+        for team in (game.home, game.away):
+            out[game.game_id, team] = project_minutes(index, game.season, team, game.day).minutes
+    return out
+
+
+def _minutes_digest(minutes: Mapping[tuple[str, str], Mapping[int, float]]) -> str:
+    rows = [
+        [game_id, team, int(player), float(value)]
+        for (game_id, team), team_minutes in sorted(minutes.items())
+        for player, value in sorted(team_minutes.items())
+    ]
+    return records_digest(rows)
+
+
+def _peak_rss_mib() -> float:
+    """Parent-plus-children peak RSS, following the m12_rehearsal measurement pattern."""
+    peak = sum(
+        resource.getrusage(kind).ru_maxrss
+        for kind in (resource.RUSAGE_SELF, resource.RUSAGE_CHILDREN)
+    )
+    return peak / (1024**2 if sys.platform == "darwin" else 1024)
+
+
+def _reason_code(message: str) -> str:
+    lowered = message.lower()
+    if "config" in lowered and "drift" in lowered:
+        return "config_hash_drift"
+    if "missing" in lowered and "snapshot" in lowered:
+        return "missing_snapshot"
+    if "future" in lowered:
+        return "future_snapshot"
+    if "no games" in lowered:
+        return "no_games_on_day"
+    if "home/away" in lowered:
+        return "game_without_home_away"
+    if "head" in lowered:
+        return "missing_or_invalid_head"
+    if "minutes" in lowered:
+        return "common_minutes_mismatch"
+    if "clock" in lowered:
+        return "snapshot_clock_mismatch"
+    return "rehearsal_failed"
+
+
+def rehearse(
+    adapters: Mapping[str, RatingAdapter],
+    game_days: Sequence[GameDay],
+    index: BoxIndex,
+    *,
+    pace: float,
+    heads: Mapping[str, Mapping[str, float]],
+    game_weights_all: Sequence[float],
+    members_all: Sequence[str],
+    expected_config_hashes: Mapping[str, str] | None = None,
+    game_weights_base: Sequence[float] | None = None,
+    members_base: Sequence[str] | None = None,
+    arms: Sequence[str] | None = None,
+    label: str = "rehearsal",
+) -> dict[str, Any]:
+    """Attempt every arm on every sampled day; failures are recorded, never raised.
+
+    Each attempt uses ``checked_snapshot`` (point-in-time clock), shared strictly-earlier
+    projected minutes (recomputed per arm and asserted identical), ``game_raw`` with
+    ``view="projected"`` keeping its cold-share return, and the frozen projected head.
+    The ten-arm/base ensembles use the frozen game weights when every member succeeded.
+    """
+    attempted = list(arms) if arms is not None else list(adapters)
+    expected = dict(expected_config_hashes or {})
+    per_day: list[dict[str, Any]] = []
+    per_arm_attempts: dict[str, list[dict[str, Any]]] = {arm: [] for arm in attempted}
+    all_minutes_identical = True
+    ensembles_spec: list[tuple[str, Sequence[float], Sequence[str]]] = [
+        ("all", game_weights_all, members_all)
+    ]
+    if game_weights_base is not None and members_base is not None:
+        ensembles_spec.append(("base", game_weights_base, members_base))
+
+    for game_day in game_days:
+        games = list(game_day.games)
+        day_record: dict[str, Any] = {
+            "season": game_day.season,
+            "day": game_day.day.isoformat(),
+            "games": [game.game_id for game in games],
+        }
+        reference_minutes: dict[tuple[str, str], dict[int, float]] | None = None
+        minutes_error: str | None = None
+        if games:
+            try:
+                reference_minutes = common_projected_minutes(index, games)
+            except Exception as exc:  # recorded per arm below, not raised
+                minutes_error = f"{type(exc).__name__}: {exc}"
+        day_minutes_identical = True
+        if reference_minutes is not None:
+            day_record["minutes_digest"] = _minutes_digest(reference_minutes)
+            day_record["minutes_players"] = sum(
+                len(team_minutes) for team_minutes in reference_minutes.values()
+            )
+        else:
+            day_record["minutes_digest"] = None
+            day_record["minutes_players"] = 0
+        raws: dict[str, FloatArray] = {}
+        arm_records: dict[str, Any] = {}
+        for arm in attempted:
+            started = time.perf_counter()
+            record: dict[str, Any] = {"arm": arm}
+            try:
+                if not games:
+                    raise ValueError("no games on rehearsal day")
+                if minutes_error is not None:
+                    raise ValueError(f"common minutes failed: {minutes_error}")
+                adapter = adapters.get(arm)
+                if adapter is None:
+                    raise ValueError(f"{arm}: missing adapter")
+                if arm in expected:
+                    require_config_hash(arm, adapter.config_hash, expected[arm])
+                head = heads.get(arm)
+                if head is None:
+                    raise ValueError(f"{arm}: missing frozen projected head")
+                snapshot = checked_snapshot(adapter, game_day.season, game_day.day)
+                if arm in expected:
+                    require_config_hash(arm, snapshot.config_hash, expected[arm])
+                minutes = common_projected_minutes(index, games)
+                if reference_minutes is None or minutes != reference_minutes:
+                    day_minutes_identical = False
+                    raise ValueError(f"{arm}: common projected minutes differ across arms")
+                rated_ids = {int(p) for p in snapshot.player_id.tolist()}
+                total_minutes = 0.0
+                rated_minutes = 0.0
+                rated_players = 0
+                player_slots = 0
+                for team_minutes in minutes.values():
+                    for player, value in team_minutes.items():
+                        player_slots += 1
+                        total_minutes += float(value)
+                        if player in rated_ids:
+                            rated_players += 1
+                            rated_minutes += float(value)
+                raw, cold_share = game_raw(games, index, adapter, pace, view="projected")
+                margin, prob = calibrate(raw, head)
+                raws[arm] = np.asarray(raw, dtype=np.float64)
+                record.update(
+                    {
+                        "status": "success",
+                        "reason_code": None,
+                        "reason": None,
+                        "config_hash": snapshot.config_hash,
+                        "as_of_date": snapshot.as_of_date.isoformat(),
+                        "freshness_lag_days": (game_day.day - snapshot.as_of_date).days,
+                        "cold_share_mean": float(np.mean(cold_share)) if cold_share else 0.0,
+                        "cold_share_max": float(np.max(cold_share)) if cold_share else 0.0,
+                        "cold_share_by_team_game": [float(x) for x in cold_share],
+                        "minutes_coverage_rated_share": (
+                            rated_minutes / total_minutes if total_minutes > 0 else 0.0
+                        ),
+                        "minutes_players": player_slots,
+                        "rated_players": rated_players,
+                        "game_cold_applied": snapshot.game_cold,
+                        "cold_prior_applied": [float(x) for x in snapshot.cold],
+                        "raw_margin": [float(x) for x in raw.tolist()],
+                        "calibrated_margin": [float(x) for x in margin.tolist()],
+                        "home_win_prob": [float(x) for x in prob.tolist()],
+                    }
+                )
+            except Exception as exc:
+                message = f"{type(exc).__name__}: {exc}"
+                record.update(
+                    {
+                        "status": "failure",
+                        "reason_code": _reason_code(message),
+                        "reason": message,
+                        "config_hash": (adapters[arm].config_hash if arm in adapters else None),
+                        "as_of_date": None,
+                        "freshness_lag_days": None,
+                        "cold_share_mean": None,
+                        "cold_share_max": None,
+                        "cold_share_by_team_game": None,
+                        "minutes_coverage_rated_share": None,
+                        "minutes_players": None,
+                        "rated_players": None,
+                        "game_cold_applied": None,
+                        "cold_prior_applied": None,
+                        "raw_margin": None,
+                        "calibrated_margin": None,
+                        "home_win_prob": None,
+                    }
+                )
+            record["wall_seconds"] = time.perf_counter() - started
+            record["peak_rss_mib_at_attempt"] = _peak_rss_mib()
+            arm_records[arm] = record
+            per_arm_attempts[arm].append(record)
+        if not day_minutes_identical:
+            all_minutes_identical = False
+        day_record["common_minutes_identical"] = day_minutes_identical
+        day_record["arms"] = arm_records
+        ensemble_records: dict[str, Any] = {}
+        for name, weights, members in ensembles_spec:
+            missing = [member for member in members if member not in raws]
+            if missing:
+                ensemble_records[name] = {
+                    "status": "skipped",
+                    "reason_code": "missing_member_arms",
+                    "missing_arms": missing,
+                    "prediction": None,
+                    "prediction_sha256": None,
+                }
+                continue
+            try:
+                prediction = ensemble_prediction(
+                    None, {m: (raws[m],) for m in members}, list(weights), list(members)
+                )
+            except Exception as exc:
+                ensemble_records[name] = {
+                    "status": "failure",
+                    "reason_code": "ensemble_failed",
+                    "reason": f"{type(exc).__name__}: {exc}",
+                    "missing_arms": [],
+                    "prediction": None,
+                    "prediction_sha256": None,
+                }
+                continue
+            values = [float(x) for x in prediction.tolist()]
+            ensemble_records[name] = {
+                "status": "success",
+                "reason_code": None,
+                "missing_arms": [],
+                "prediction": values,
+                "prediction_sha256": records_digest(values),
+            }
+        day_record["ensembles"] = ensemble_records
+        per_day.append(day_record)
+
+    per_arm_summary: dict[str, Any] = {}
+    for arm, attempts in per_arm_attempts.items():
+        successes = [a for a in attempts if a["status"] == "success"]
+        cold_values = [float(a["cold_share_mean"]) for a in successes]
+        coverage_values = [float(a["minutes_coverage_rated_share"]) for a in successes]
+        lag_values = [int(a["freshness_lag_days"]) for a in successes]
+        per_arm_summary[arm] = {
+            "attempts": len(attempts),
+            "successes": len(successes),
+            "failures": len(attempts) - len(successes),
+            "failure_reasons": dict(
+                Counter(str(a["reason_code"]) for a in attempts if a["status"] == "failure")
+            ),
+            "cold_share_mean": float(np.mean(cold_values)) if cold_values else None,
+            "minutes_coverage_rated_share_mean": (
+                float(np.mean(coverage_values)) if coverage_values else None
+            ),
+            "freshness_lag_days": {
+                "min": min(lag_values) if lag_values else None,
+                "max": max(lag_values) if lag_values else None,
+                "mean": float(np.mean(lag_values)) if lag_values else None,
+            },
+            "wall_seconds_total": float(sum(float(a["wall_seconds"]) for a in attempts)),
+            "peak_rss_mib_max": max(
+                (float(a["peak_rss_mib_at_attempt"]) for a in attempts), default=None
+            ),
+        }
+    return {
+        "label": label,
+        "version": QUALIFY_VERSION,
+        "pace": pace,
+        "arms_attempted": attempted,
+        "common_minutes_identical_all_days": all_minutes_identical,
+        "per_day": per_day,
+        "per_arm_summary": per_arm_summary,
+    }
+
+
+# --- EI 2026 refresh adapter (the one live producer transform) -----------------------------------
+
+
+def ei_refresh_adapter(
+    origin_dirs: Sequence[Path], *, config_hash: str
+) -> tuple[DailyRatings, list[dict[str, Any]]]:
+    """Build a DailyRatings adapter from #304 EI refresh ``ratings.csv`` origins.
+
+    The refresh manifest config (W2, 8000/8000 penalties) is recorded in the
+    provenance; ``config_hash`` is the caller-supplied adapter identity (the CLI
+    passes the frozen ei_daily pin and surfaces the equivalence caveat in readiness).
+    """
+    snapshots: dict[tuple[int, date], RatingSnapshot] = {}
+    provenance: list[dict[str, Any]] = []
+    for origin_dir in origin_dirs:
+        ratings_path = origin_dir / "ratings.csv"
+        manifest_path = origin_dir / "manifest.json"
+        manifest: dict[str, Any] = {}
+        if manifest_path.is_file():
+            manifest = dict(read_json(manifest_path))
+        by_as_of: dict[str, list[dict[str, str]]] = {}
+        with ratings_path.open(newline="", encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                by_as_of.setdefault(row["as_of"], []).append(row)
+        for as_of_text, rows in sorted(by_as_of.items()):
+            cold_o = {float(row["cold_offense"]) for row in rows}
+            cold_d = {float(row["cold_defense"]) for row in rows}
+            if len(cold_o) != 1 or len(cold_d) != 1:
+                raise ValueError(f"{ratings_path}: inconsistent cold priors for {as_of_text}")
+            ordered = sorted(rows, key=lambda row: int(row["player_id"]))
+            as_of = date.fromisoformat(as_of_text)
+            season = as_of.year if as_of.month >= 7 else as_of.year - 1
+            snapshots[season, as_of] = RatingSnapshot(
+                "ei_daily",
+                config_hash,
+                as_of,
+                season,
+                np.array([int(row["player_id"]) for row in ordered], dtype=np.int64),
+                np.array([float(row["rating_offense"]) for row in ordered], dtype=np.float64),
+                np.array([float(row["rating_defense"]) for row in ordered], dtype=np.float64),
+                cold=(cold_o.pop(), cold_d.pop()),
+            )
+            provenance.append(
+                {
+                    "origin_dir": str(origin_dir),
+                    "artifact_id": manifest.get("artifact_id"),
+                    "origin": manifest.get("origin"),
+                    "config": manifest.get("config"),
+                    "as_of": as_of_text,
+                    "rows": len(rows),
+                    "ratings_sha256": sha256_file(ratings_path),
+                }
+            )
+    if not snapshots:
+        raise ValueError("No EI refresh ratings found in the supplied origin directories")
+    return DailyRatings("ei_daily", config_hash, snapshots), provenance
+
+
+# --- readiness and comparator manifest ----------------------------------------------------------
+
+
+def _success_counts(rehearsals: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, int]]:
+    counts: dict[str, dict[str, int]] = {}
+    for run in rehearsals:
+        for day in run.get("per_day", []) or []:
+            season = day.get("season")
+            for arm, record in (day.get("arms", {}) or {}).items():
+                bucket = counts.setdefault(
+                    str(arm), {"attempts": 0, "successes": 0, "successes_2026": 0}
+                )
+                bucket["attempts"] += 1
+                if record.get("status") == "success":
+                    bucket["successes"] += 1
+                    if season == 2026:
+                        bucket["successes_2026"] += 1
+    return counts
+
+
+def readiness_decisions(
+    inventory: Sequence[ArmInventory],
+    coverage: Mapping[str, Any],
+    rehearsals: Sequence[Mapping[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Per-arm prospective/retrospective decision with explicit reasons."""
+    arms_coverage: Mapping[str, Any] = coverage.get("arms", {}) or {}
+    successes = _success_counts(rehearsals)
+    out: dict[str, dict[str, Any]] = {}
+    for item in inventory:
+        cov = arms_coverage.get(item.arm, {}) or {}
+        max_season = cov.get("max_season")
+        live = cov.get("live_2026_refresh") or {}
+        live_origins = live.get("origins") or [] if isinstance(live, Mapping) else []
+        has_live_coverage = bool(live_origins)
+        arm_counts = successes.get(item.arm, {"attempts": 0, "successes": 0, "successes_2026": 0})
+        reasons: list[str] = []
+        conditions: list[str] = []
+        if not item.live_producer_2026_27:
+            reasons.append("no_live_2026_27_producer")
+        if not has_live_coverage and (max_season is None or int(max_season) < 2026):
+            reasons.append(f"export_coverage_ends_season_{max_season}")
+        if item.live_producer_2026_27 and arm_counts["successes_2026"] == 0:
+            reasons.append("no_successful_2026_rehearsal")
+        if arm_counts["successes"] == 0:
+            reasons.append("no_successful_historical_rehearsal")
+        if item.arm == "ei_daily":
+            conditions.append(
+                "Confirm equivalence of the 2026 EI refresh config (refresh manifest) "
+                "to the frozen M11 ei_daily pin before prospective enrollment."
+            )
+            conditions.append(
+                "2026-27 silver is preliminary (303 games through 2026-11-30 in the "
+                "box crosswalk); conclusions are preliminary."
+            )
+        prospective_ready = not reasons
+        retrospective_ready = arm_counts["successes"] > 0
+        decision = (
+            "prospective_ready"
+            if prospective_ready
+            else "retrospective_only"
+            if retrospective_ready
+            else "not_ready"
+        )
+        out[item.arm] = {
+            "decision": decision,
+            "prospective_ready": prospective_ready,
+            "retrospective_ready": retrospective_ready,
+            "reasons": reasons,
+            "conditions": conditions,
+            "rehearsal_attempts": arm_counts["attempts"],
+            "rehearsal_successes": arm_counts["successes"],
+            "rehearsal_successes_2026": arm_counts["successes_2026"],
+            "coverage_max_season": max_season,
+            "live_2026_coverage": has_live_coverage,
+        }
+    return out
+
+
+def baseline_readiness() -> dict[str, dict[str, Any]]:
+    """team_daily/hca need no rating export: both are computed at forecast time."""
+    return {
+        "team_daily": {
+            "decision": "prospective_ready",
+            "prospective_ready": True,
+            "basis": (
+                "Ridge team ratings from strictly earlier games under the frozen #39 "
+                "config; no player-rating export required."
+            ),
+        },
+        "hca": {
+            "decision": "prospective_ready",
+            "prospective_ready": True,
+            "basis": "Zero raw signal plus the frozen home term; no rating export required.",
+        },
+    }
+
+
+def build_comparator_manifest(
+    *,
+    inventory: Sequence[ArmInventory],
+    coverage: Mapping[str, Any],
+    rehearsals: Sequence[Mapping[str, Any]],
+    heads_projected: Mapping[str, Mapping[str, float]],
+    intercepts: Mapping[str, float],
+    game_weights: Mapping[str, Sequence[float]],
+    possession_weights: Mapping[str, Sequence[float]],
+    members: Mapping[str, Sequence[str]],
+    freeze: Mapping[str, Any],
+    pace: float = EXPECTED_PACE,
+) -> dict[str, Any]:
+    """Assemble the exact prospective comparator manifest (unsealed)."""
+    readiness = readiness_decisions(inventory, coverage, rehearsals)
+    weights_payload = {
+        "game_weights": {k: list(v) for k, v in game_weights.items()},
+        "possession_weights": {k: list(v) for k, v in possession_weights.items()},
+        "members": {k: list(v) for k, v in members.items()},
+    }
+    pins = pin_exports(freeze)
+    all_prospective = all(readiness[arm]["prospective_ready"] for arm in readiness)
+    manifest: dict[str, Any] = {
+        "version": MANIFEST_VERSION,
+        "issue": ISSUE,
+        "evidence_class": (
+            "Experimental development evidence. Gold previously inspected, Silver "
+            "2025-26 development-exposed, 2026-27 silver preliminary. Retrospective "
+            "rehearsal on archived exports; only ei_daily has a live 2026-27 producer."
+        ),
+        "arms": list(ARMS),
+        "baselines": list(BASELINES),
+        "inventory": [item.record() for item in inventory],
+        "pins": pins,
+        "pins_sha256": records_digest(pins),
+        "freeze_records_sha256": records_digest(dict(freeze)),
+        "weights": {**weights_payload, "sha256": records_digest(weights_payload)},
+        "intercepts": {str(k): float(v) for k, v in intercepts.items()},
+        "heads_projected": {
+            str(k): {str(kk): float(vv) for kk, vv in v.items()} for k, v in heads_projected.items()
+        },
+        "pace": pace,
+        "coverage": coverage,
+        "rehearsal_digest": records_digest([dict(run) for run in rehearsals]),
+        "rehearsals": [dict(run) for run in rehearsals],
+        "readiness": readiness,
+        "baseline_readiness": baseline_readiness(),
+        "comparator": {
+            "full_reference_name": "m12-reference-v1-ten-arm",
+            "full_reference_prospective_status": (
+                "prospective_ready" if all_prospective else "not_prospective"
+            ),
+            "reduced_diagnostic": {
+                "name": REDUCED_DIAGNOSTIC_NAME,
+                "arms": ["ei_daily"],
+                "status": "diagnostic_only",
+                "can_support_beat_m11_ensemble_claim": False,
+                "disclaimer": REDUCED_DIAGNOSTIC_DISCLAIMER,
+            },
+            "disclaimer": REDUCED_DIAGNOSTIC_DISCLAIMER,
+        },
+    }
+    return manifest
+
+
+def seal_comparator_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a copy carrying ``manifest_sha256`` over its canonical encoding."""
+    sealed = {str(k): v for k, v in manifest.items() if k != "manifest_sha256"}
+    sealed["manifest_sha256"] = records_digest(sealed)
+    return sealed
+
+
+def write_comparator_manifest(manifest: Mapping[str, Any], output: Path) -> Path:
+    """Write the sealed manifest JSON; refuses to overwrite any existing path."""
+    if output.exists():
+        raise ValueError(f"Refusing to overwrite existing comparator manifest: {output}")
+    sealed = seal_comparator_manifest(manifest)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(sealed, indent=2, sort_keys=True) + "\n"
+    output.write_text(text, encoding="utf-8")
+    return output
+
+
+def read_comparator_manifest(path: Path) -> dict[str, Any]:
+    """Load and verify a written comparator manifest; any tamper fails closed."""
+    manifest: dict[str, Any] = dict(read_json(path))
+    stored = manifest.pop("manifest_sha256", None)
+    if stored is None or records_digest(manifest) != stored:
+        raise ValueError("Comparator manifest differs from its canonical digest")
+    manifest["manifest_sha256"] = stored
+    weights = manifest.get("weights")
+    if not isinstance(weights, Mapping) or not {
+        "game_weights",
+        "possession_weights",
+        "members",
+        "sha256",
+    } <= set(weights):
+        raise ValueError("Comparator manifest is missing its pinned ensemble weights")
+    expected_weights = records_digest(
+        {
+            "game_weights": weights["game_weights"],
+            "possession_weights": weights["possession_weights"],
+            "members": weights["members"],
+        }
+    )
+    if expected_weights != weights["sha256"]:
+        raise ValueError("Comparator weights differ from their pinned digest")
+    pins = manifest.get("pins")
+    if not isinstance(pins, list) or records_digest(pins) != manifest.get("pins_sha256"):
+        raise ValueError("Comparator export pins differ from their pinned digest")
+    if records_digest(manifest.get("rehearsals")) != manifest.get("rehearsal_digest"):
+        raise ValueError("Comparator rehearsal evidence differs from its pinned digest")
+    return manifest
+
+
+# --- real-data builder and CLI --------------------------------------------------------------------
+
+
+def sample_game_days(
+    games: Sequence[Game],
+    seasons: Sequence[int] = (2023, 2024, 2025),
+    per_season: int = 5,
+) -> tuple[GameDay, ...]:
+    """Evenly spaced mid-season regular game-days per season (deterministic)."""
+    out: list[GameDay] = []
+    for season in seasons:
+        by_day: dict[date, list[Game]] = {}
+        for game in games:
+            if (
+                game.season == season
+                and not game.playoff
+                and game.home is not None
+                and game.away is not None
+            ):
+                by_day.setdefault(game.day, []).append(game)
+        days = sorted(by_day)
+        if not days:
+            continue
+        picks: list[date] = []
+        for index in range(per_season):
+            # Mid-season quantiles avoid opener snapshots with almost no history.
+            fraction = 0.25 + 0.6 * (index / max(per_season - 1, 1))
+            picks.append(days[min(int(fraction * len(days)), len(days) - 1)])
+        for day in dict.fromkeys(picks):
+            out.append(GameDay(season, day, tuple(sorted(by_day[day], key=lambda g: g.game_id))))
+    return tuple(out)
+
+
+def _real_rehearsals(
+    data: Path,
+    freeze: Mapping[str, Any],
+    heads: Mapping[str, Mapping[str, float]],
+    game_weights: Mapping[str, Sequence[float]],
+    members: Mapping[str, Sequence[str]],
+    *,
+    per_season_days: int = 5,
+) -> list[dict[str, Any]]:
+    """Run the archived-export rehearsal plus the EI-only 2026 rehearsal on real data."""
+    from bil.evaluation.m12_reference import _adapters
+    from bil.models.darko import validation as darko
+    from bil.models.expected_impact_outer import ADDENDUM, parse_config
+    from bil.models.refresh_cadence import _published_games
+
+    published, _margins = _published_games(data / "processed")
+    pace = float(published["pace"])
+    if abs(pace - EXPECTED_PACE) > 1e-9:
+        raise ValueError(f"Frozen pace differs: {pace} vs {EXPECTED_PACE}")
+    config_by_arm = {str(pin["arm"]): str(pin["config_hash"]) for pin in pin_exports(freeze)}
+    logs, all_games = darko._load_all_logs_and_games(
+        data / "raw", parse_config(ADDENDUM.read_text())
+    )
+    hist_index = BoxIndex.build({season: logs[season] for season in (2022, 2023, 2024, 2025)})
+    game_days = sample_game_days(all_games, per_season=per_season_days)
+    adapters = _adapters(data, dict(freeze), (2023, 2024, 2025))
+    try:
+        historical = rehearse(
+            adapters,
+            game_days,
+            hist_index,
+            pace=pace,
+            heads=heads,
+            game_weights_all=game_weights["all"],
+            members_all=members["all"],
+            expected_config_hashes=config_by_arm,
+            game_weights_base=game_weights.get("base"),
+            members_base=members.get("base"),
+            label="archived_exports_2023_2025",
+        )
+    finally:
+        del adapters
+    runs: list[dict[str, Any]] = [{**historical, "games_loaded": len(all_games)}]
+
+    # EI-only 2026 rehearsal: snapshot origins 2026-11-15 (games exist) and
+    # 2026-12-01 (no games in the preliminary box crosswalk yet; recorded as such).
+    import duckdb
+
+    from bil.features.box_build import load_appearances
+    from bil.models.team_outcomes import team_games
+
+    crosswalk_dir = data / EI_2026_BOX_REL
+    refresh_root = data / EI_2026_REFRESH_REL / "rehearsal_origins"
+    origin_dirs = sorted(path.parent for path in refresh_root.glob("*/*/ratings.csv"))
+    if not origin_dirs:
+        raise FileNotFoundError(f"No EI 2026 refresh origins under {refresh_root}")
+    ei_adapter, ei_provenance = ei_refresh_adapter(
+        origin_dirs, config_hash=config_by_arm["ei_daily"]
+    )
+    with duckdb.connect() as connection:
+        logs_2026, _ = load_appearances(connection, crosswalk_dir, season_start_year=2026)
+    games_2026, _counts = team_games(crosswalk_dir, 2026)
+    index_2026 = BoxIndex.build({2025: logs[2025], 2026: logs_2026})
+    days_2026: list[GameDay] = []
+    for origin in (date(2026, 11, 15), date(2026, 12, 1)):
+        day_games = tuple(
+            sorted(
+                (g for g in games_2026 if g.day == origin),
+                key=lambda g: g.game_id,
+            )
+        )
+        days_2026.append(GameDay(2026, origin, day_games))
+    ei_run = rehearse(
+        {"ei_daily": ei_adapter},
+        tuple(days_2026),
+        index_2026,
+        pace=pace,
+        heads=heads,
+        game_weights_all=game_weights["all"],
+        members_all=members["all"],
+        expected_config_hashes=config_by_arm,
+        game_weights_base=game_weights.get("base"),
+        members_base=members.get("base"),
+        arms=("ei_daily",),
+        label="ei_2026_refresh_rehearsal",
+    )
+    runs.append(
+        {
+            **ei_run,
+            "ei_refresh_provenance": ei_provenance,
+            "games_2026_loaded": len(games_2026),
+            "note": (
+                "EI-only reduced diagnostic run; 2026-12-01 has no games in the "
+                "preliminary box crosswalk (303 games through 2026-11-30)."
+            ),
+        }
+    )
+    return runs
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=Path("data"))
+    parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="comparator manifest JSON (must not exist; outside the repository)",
+    )
+    parser.add_argument("--report", type=Path, default=m11_final.REPORT)
+    parser.add_argument("--per-season-days", type=int, default=5)
+    parser.add_argument(
+        "--probe-only",
+        action="store_true",
+        help="skip the real rehearsal (readiness then records no rehearsal successes)",
+    )
+    args = parser.parse_args(argv)
+    data = args.data.resolve()
+    output = args.output.resolve()
+    repo_root = Path(__file__).resolve().parents[3]
+    if output.is_relative_to(repo_root):
+        raise ValueError(f"Output must be outside the repository: {output}")
+    if output.exists():
+        raise ValueError(f"Refusing to overwrite existing comparator manifest: {output}")
+    freeze: dict[str, Any] = dict(read_json(m11_final.FREEZE))
+    report = load_frozen_report(args.report)
+    inventory = build_arm_inventory(freeze, report)
+    heads, intercepts = frozen_heads_intercepts(report)
+    game_weights, poss_weights, members = frozen_weights(report)
+    coverage = probe_coverage(data, freeze)
+    if args.probe_only:
+        rehearsals: list[dict[str, Any]] = [
+            {"label": "skipped_probe_only", "status": "skipped", "per_day": []}
+        ]
+    else:
+        try:
+            rehearsals = _real_rehearsals(
+                data,
+                freeze,
+                heads,
+                game_weights,
+                members,
+                per_season_days=args.per_season_days,
+            )
+        except Exception as exc:
+            rehearsals = [
+                {
+                    "label": "real_rehearsal_build",
+                    "status": "build_failed",
+                    "reason": f"{type(exc).__name__}: {exc}",
+                    "per_day": [],
+                }
+            ]
+    manifest = build_comparator_manifest(
+        inventory=inventory,
+        coverage=coverage,
+        rehearsals=rehearsals,
+        heads_projected=heads,
+        intercepts=intercepts,
+        game_weights=game_weights,
+        possession_weights=poss_weights,
+        members=members,
+        freeze=freeze,
+    )
+    write_comparator_manifest(manifest, output)
+    verified = read_comparator_manifest(output)
+    ready = [arm for arm, row in verified["readiness"].items() if row["prospective_ready"]]
+    print(
+        json.dumps(
+            {
+                "output": str(output),
+                "manifest_sha256": verified["manifest_sha256"],
+                "rehearsal_digest": verified["rehearsal_digest"],
+                "prospective_ready": ready,
+                "reduced_diagnostic": REDUCED_DIAGNOSTIC_NAME,
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
