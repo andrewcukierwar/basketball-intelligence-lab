@@ -40,6 +40,8 @@ leak into each other; see mutation tests). Training/scoring rows are the
 | `ftr_ordinary` | ordinary FTA / FGA | rate per FGA |
 | `fta_deadball_rate` | technical+flagrant FTA / FGA | rate per FGA |
 | `and_one_per_fga` | and-one trips / FGA | rate per FGA |
+| `shooting_foul_trips_per_fga` | ordinary non-and-one trips / FGA | rate per FGA |
+| `fouls_drawn_per_possession` | fouls drawn / possessions | rate per possession |
 | `ft_conversion` | FTM / FTA | probability |
 | `orb_share_box` | credited OREB / (OREB + opp DREB) | probability |
 | `orb_share_incl_team_pilot` | pilot credited+team OREB / + opp pilot DREB | probability |
@@ -74,12 +76,21 @@ counts separately with unknowns preserved:
   classification is unsupported** by these feeds;
   `retained_possession_foul_trips` returns `None` by design rather than
   relabelling dead-ball attempts.
-- **And-ones and shooting-foul trips**: ordinary FT groups inside accepted
-  possessions are classified by whether a made FG precedes the group
-  (and-one = made FG + exactly one attempt). Made-FG groups with ≠1 attempt
-  are counted in neither bucket. The stream adapter applies the same rules
-  with `classify_final_ft` and raises on transitions that would invent a
-  possession/rebound/point.
+- **And-ones, shooting-foul trips and final attempts** are identified by
+  raw-archive trip ordinals (`Free Throw 2 of 2` in V2 descriptions, V3
+  `subType`/description; attempt == total is final). Attempt 1 starts a
+  trip; later attempts continue it regardless of intervening substitutions,
+  timeouts or placeholder rebounds, so distinct trips cannot collapse and
+  dead-ball events cannot split one. And-one = made FG before a 1-of-1
+  trip; shooting-foul trip = no made FG before; made-FG trips of any other
+  shape are counted in neither bucket. The team rebound placeholder after
+  a *non-final* missed FT (5,166–6,015 per season; 2021–22: 5,751, all
+  team-only in independent SQL — 3,873 immediately followed by the next
+  FT, the rest separated by substitution/timeout) is excluded from every
+  count, denominator and continuation. Ordinary-FT ordinal coverage is
+  complete in all loaded seasons (orphan/unknown-ordinal attempts: 0).
+  The stream adapter mirrors the rules with `classify_final_ft` and raises
+  on transitions that would invent a possession/rebound/point.
 - **Reboundable misses**: a missed FG (team heaves excluded — 1,088 heave
   shots in Silver 2025–26) or missed final ordinary FT in an accepted
   possession immediately followed by a rebound event inside the same
@@ -118,11 +129,13 @@ single-season fold.
 | Silver 2025–26 | −0.00043 [−0.00078, −0.00009] | −0.00081 [−0.00131, −0.00033] | −0.00008 [−0.00026, +0.00011] | −0.00013 [−0.00051, +0.00025] |
 
 Component channels (pooled Gold deltas): `ftr_ordinary` −0.00044
-[−0.00083, −0.00006], `orb_given_reboundable_miss` −0.00027
-[−0.00059, +0.00005], `tov_live_share` −0.00035 [−0.00081, +0.00011],
+[−0.00083, −0.00006], `fouls_drawn_per_possession` −0.00031
+[−0.00053, −0.00008], `shooting_foul_trips_per_fga` −0.00016
+[−0.00033, +0.00001], `orb_given_reboundable_miss` −0.00017
+[−0.00046, +0.00011], `tov_live_share` −0.00035 [−0.00081, +0.00011],
 `fta_deadball_rate` −0.00003 [−0.00006, +0.00000], `and_one_per_fga`
 +0.00002 [−0.00003, +0.00006]. Calibration-in-the-large (candidate − actual,
-pooled Gold): ft_rate +0.010, orb_share_box −0.014, orb_given −0.012,
+pooled Gold): ft_rate +0.010, orb_share_box −0.014, orb_given −0.014,
 tov_live_share −0.020, ft_conversion −0.004, tov_rate +0.0003; Silver gaps
 are larger (orb −0.023, live share −0.032), consistent with expanding-history
 lag, not with a fitting defect (all rules frozen; expanding state). One
@@ -141,7 +154,7 @@ component estimates and need not agree exactly.
 
 ## Fixtures
 
-`tests/test_m12_events.py` (16 tests): repeated misses in one possession;
+`tests/test_m12_events.py` (20 tests): repeated misses in one possession;
 late intentional foul (FT trip, committed foul, no invented possession,
 FTA/FGA = 2.0 scored as a rate); and-one + retained technical FT + dead team
 turnover; missed-final-FT offensive continuation; zero opportunities;
@@ -149,7 +162,9 @@ invalid transitions raise; rate reconstruction from counts; frozen-prior
 first game; future/same-day mutation proofs (mutating later or same-day
 outcomes leaves earlier/same-day forecasts byte-identical); FTA/FGA > 1
 unclipped with Poisson scoring; deterministic seed-535 bootstrap; synthetic
-pilot-table loader fixture.
+pilot-table loader fixtures, including a real-loader regression with a
+placeholder rebound and a substitution between FT attempts, an and-one
+final miss and a retained technical FT.
 
 ## Reproduce
 
@@ -160,7 +175,7 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_events.py -q
 "$ROOT/.venv/bin/ruff" check src tests/test_m12_events.py scripts/m12_events_evidence.py
 PYTHONPATH=src "$ROOT/.venv/bin/mypy" src
 PYTHONPATH=src "$ROOT/.venv/bin/python" scripts/m12_events_evidence.py \
-  --data "$ROOT/data" --output /tmp/m12555/evidence.json
+  --data "$ROOT/data" --output /tmp/m12555/evidence-final.json
 ```
 
 ## Limitations

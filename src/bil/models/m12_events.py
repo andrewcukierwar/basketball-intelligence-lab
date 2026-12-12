@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -205,17 +206,17 @@ class ChannelSpec:
     """Frozen channel definition: prior, shrinkage pseudo-count and count pairing.
 
     ``kind="probability"`` channels are bounded rates in [0, 1] (combined on
-    the logit scale, scored with binomial log loss / Brier). ``kind=
-    "rate_per_fga"`` channels divide free-throw attempts by field-goal
-    attempts and can exceed 1 (a two-attempt trip adds no FGA); they are
-    combined multiplicatively and scored as counts, never as Bernoulli
+    the logit scale, scored with binomial log loss / Brier). The rate kinds
+    are count rates that can exceed 1 (a two-attempt trip adds FTA but no
+    FGA; fouls drawn are counted per possession); they are combined
+    multiplicatively and scored as Poisson counts, never as Bernoulli
     probabilities.
     """
 
     name: str
     prior: float
     pseudo_count: float
-    kind: Literal["probability", "rate_per_fga"] = "probability"
+    kind: Literal["probability", "rate_per_fga", "rate"] = "probability"
 
 
 CHANNELS: tuple[ChannelSpec, ...] = (
@@ -225,6 +226,8 @@ CHANNELS: tuple[ChannelSpec, ...] = (
     ChannelSpec("ftr_ordinary", 0.240, 250.0, "rate_per_fga"),
     ChannelSpec("fta_deadball_rate", 0.020, 250.0, "rate_per_fga"),
     ChannelSpec("and_one_per_fga", 0.020, 250.0, "rate_per_fga"),
+    ChannelSpec("shooting_foul_trips_per_fga", 0.110, 250.0, "rate_per_fga"),
+    ChannelSpec("fouls_drawn_per_possession", 0.200, 250.0, "rate"),
     ChannelSpec("ft_conversion", 0.750, 250.0),
     ChannelSpec("orb_share_box", 0.270, 250.0),
     ChannelSpec("orb_share_incl_team_pilot", 0.280, 250.0),
@@ -251,6 +254,12 @@ def offense_counts(
         return _pair(_add(pilot.fta_technical, pilot.fta_flagrant), row.fga)
     if channel == "and_one_per_fga":
         return _pair(pilot.and_one_trips, row.fga)
+    if channel == "shooting_foul_trips_per_fga":
+        return _pair(pilot.shooting_foul_trips, row.fga)
+    if channel == "fouls_drawn_per_possession":
+        return _pair(
+            pilot.fouls_drawn, None if row.possessions is None else int(round(row.possessions))
+        )
     if channel == "ft_conversion":
         return _pair(row.ftm, row.fta)
     if channel == "orb_share_box":
@@ -538,6 +547,8 @@ def account_event_stream(events: Sequence[StreamEvent]) -> dict[str, StreamCount
             if not event.final_ft:
                 if event.rebound != "none":
                     raise ValueError("a non-final free throw has no rebound")
+                if not event.made:
+                    row.nonfinal_missed_ft += 1
                 continue
             # Close the trip now; classify its type before any possession end.
             if pending_made_fg and ft_group_attempts == 1:
@@ -757,7 +768,7 @@ def _forecast_channel(
     off_rate = _shrunk(off_events, off_den, league, spec.pseudo_count) if has_offense else league
     def_rate = _shrunk(def_events, def_den, league, spec.pseudo_count) if has_defense else league
     if has_offense and has_defense:
-        if spec.kind == "rate_per_fga":
+        if spec.kind != "probability":
             candidate = off_rate * def_rate / league if league > 0 else off_rate
         else:
             candidate = _sigmoid(_logit(off_rate) + _logit(def_rate) - _logit(_clip(league)))
@@ -881,6 +892,8 @@ def expected_event_counts(
         "fta_ordinary": fga * forecast.candidate("ftr_ordinary"),
         "fta_deadball": fga * forecast.candidate("fta_deadball_rate"),
         "and_one_trips": fga * forecast.candidate("and_one_per_fga"),
+        "shooting_foul_trips": fga * forecast.candidate("shooting_foul_trips_per_fga"),
+        "fouls_drawn": possessions * forecast.candidate("fouls_drawn_per_possession"),
         "ftm_via_ordinary": fga
         * forecast.candidate("ftr_ordinary")
         * forecast.candidate("ft_conversion"),
@@ -1067,7 +1080,7 @@ def score_forecasts(
             mae_cand = sum(abs(ev / den - p) for _, ev, den, p, _ in scored) / len(scored)
             mae_ctrl = sum(abs(ev / den - q) for _, ev, den, _, q in scored) / len(scored)
             trials = sum(den for _, _, den, _, _ in scored)
-            if spec.kind == "rate_per_fga":
+            if spec.kind != "probability":
                 ll_cand = (
                     sum(den * _poisson_nll(ev, den, p) for _, ev, den, p, _ in scored) / trials
                 )
@@ -1091,7 +1104,7 @@ def score_forecasts(
                     "mae_rate_control": mae_ctrl,
                     "paired_delta_mae": mae_cand - mae_ctrl,
                     "count_score_kind": (
-                        "poisson_nll_per_fga" if spec.kind == "rate_per_fga" else "binomial"
+                        "poisson_nll_per_trial" if spec.kind != "probability" else "binomial"
                     ),
                     "logloss_per_trial_candidate": ll_cand,
                     "logloss_per_trial_control": ll_ctrl,
@@ -1133,6 +1146,46 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def verify_sha256(path: Path, expected_sha256: str, *, label: str) -> None:
+    """Fail closed unless ``path`` exists and matches its pinned SHA-256."""
+    if not path.exists():
+        raise FileNotFoundError(f"{label} not found: {path}")
+    actual = _sha256_file(path)
+    if actual != expected_sha256:
+        raise ValueError(f"{label} SHA-256 {actual} differs from pin {expected_sha256}: {path}")
+
+
+def verify_pilot_artifacts(
+    pilot_dir: Path,
+    expected_manifest_sha256: str,
+    *,
+    filenames: Sequence[str] = (
+        "game.parquet",
+        "event.parquet",
+        "event_actor.parquet",
+        "possession.parquet",
+    ),
+) -> None:
+    """Verify the pilot manifest pin and its listed artifact hashes before reads.
+
+    The manifest itself must match ``expected_manifest_sha256``; each listed
+    file (by default the four tables this loader reads: game, event,
+    event_actor, possession) must match the SHA-256 recorded in
+    ``output_artifacts``. Any mismatch raises before any table is read.
+    """
+    import json
+
+    manifest_path = pilot_dir / "manifest.json"
+    verify_sha256(manifest_path, expected_manifest_sha256, label="pilot manifest")
+    manifest = json.loads(manifest_path.read_bytes())
+    listed = {str(a["filename"]): str(a["sha256"]) for a in manifest.get("output_artifacts", [])}
+    for filename in filenames:
+        expected = listed.get(filename)
+        if expected is None:
+            raise ValueError(f"pilot manifest does not list {filename}: {manifest_path}")
+        verify_sha256(pilot_dir / filename, expected, label=f"pilot artifact {filename}")
+
+
 def resolve_artifact(data_root: Path, season_label: str, artifact_id: str) -> Path:
     """Find a pinned raw archive by ``name@sha256`` under ``raw/<label>/``."""
     name, _, digest = artifact_id.partition("@")
@@ -1142,13 +1195,26 @@ def resolve_artifact(data_root: Path, season_label: str, artifact_id: str) -> Pa
     raise FileNotFoundError(f"no archive {artifact_id!r} under raw/{season_label}")
 
 
-def load_ft_classes(
+_FT_ORDINAL_RE = re.compile(r"(\d+)\s+of\s+(\d+)")
+
+
+def load_ft_evidence(
     data_root: Path, season_label: str, pilot_dir: Path
-) -> dict[tuple[str, str], str]:
-    """Shot/FT classes per (game, source event) from the pinned raw archives."""
+) -> dict[tuple[str, str], tuple[str, int | None, int | None]]:
+    """Shot/FT class plus trip ordinal per (game, source event) from raw archives.
+
+    Class comes from ``bil.models.lebron.luck.classify_v2/classify_v3``; the
+    ordinal (``"Free Throw 2 of 2"`` in V2 descriptions, V3 ``subType`` /
+    description) identifies the final attempt of a trip
+    (``attempt == total``). Technical free throws carry no ordinal.
+    """
+    import csv
+    import io
+    import tarfile
+
     import duckdb
 
-    from bil.models.lebron.luck import raw_classes
+    from bil.models.lebron.luck import classify_v2, classify_v3
 
     connection = duckdb.connect()
     connection.execute("SET threads = 2")
@@ -1164,17 +1230,62 @@ def load_ft_classes(
         ]
     finally:
         connection.close()
-    classes: dict[tuple[str, str], str] = {}
+    evidence: dict[tuple[str, str], tuple[str, int | None, int | None]] = {}
     for artifact_id in artifacts:
         path = resolve_artifact(data_root, season_label, artifact_id)
-        for game_id, event_id, cls in raw_classes(path):
-            if not game_id.startswith(REGULAR_PREFIX):
-                continue
-            key = (game_id, event_id)
-            if key in classes and classes[key] != cls:
-                raise ValueError(f"conflicting raw classes for {game_id}/{event_id}")
-            classes[key] = cls
-    return classes
+        with tarfile.open(path, "r:xz") as archive:
+            members = [m for m in archive if m.isfile() and m.name.endswith(".csv")]
+            if len(members) != 1:
+                raise ValueError(f"expected one CSV in {path.name}")
+            handle = archive.extractfile(members[0])
+            if handle is None:
+                raise ValueError(f"unreadable CSV in {path.name}")
+            reader = csv.DictReader(io.TextIOWrapper(handle, encoding="utf-8"))
+            fields = set(reader.fieldnames or ())
+            is_v2 = {"GAME_ID", "EVENTNUM", "EVENTMSGTYPE"} <= fields
+            is_v3 = {"gameId", "actionNumber", "isFieldGoal", "shotValue"} <= fields
+            if not (is_v2 or is_v3):
+                raise ValueError(f"unrecognized play-by-play columns in {path.name}")
+            for row in reader:
+                if is_v2:
+                    game_id = row["GAME_ID"].zfill(10)
+                    event_id = row["EVENTNUM"]
+                    cls = classify_v2(row)
+                    text = " ".join(
+                        row.get(column) or ""
+                        for column in ("HOMEDESCRIPTION", "VISITORDESCRIPTION")
+                    )
+                else:
+                    game_id = row["gameId"].zfill(10)
+                    event_id = row["actionNumber"]
+                    cls = classify_v3(row)
+                    text = f"{row.get('subType') or ''} {row.get('description') or ''}"
+                if cls is None or not game_id.startswith(REGULAR_PREFIX):
+                    continue
+                attempt: int | None = None
+                total: int | None = None
+                if cls.startswith("ft"):
+                    match = _FT_ORDINAL_RE.search(text)
+                    if match is not None:
+                        attempt, total = int(match.group(1)), int(match.group(2))
+                key = (game_id, event_id)
+                value = (cls, attempt, total)
+                if key in evidence and evidence[key] != value:
+                    raise ValueError(f"conflicting raw FT evidence for {game_id}/{event_id}")
+                evidence[key] = value
+    return evidence
+
+
+def load_ft_classes(
+    data_root: Path, season_label: str, pilot_dir: Path
+) -> dict[tuple[str, str], str]:
+    """Shot/FT classes per (game, source event) from the pinned raw archives."""
+    return {
+        key: cls
+        for key, (cls, _attempt, _total) in load_ft_evidence(
+            data_root, season_label, pilot_dir
+        ).items()
+    }
 
 
 def _quote(text: str) -> str:
@@ -1184,13 +1295,17 @@ def _quote(text: str) -> str:
 def load_pilot_counts(
     pilot_dir: Path,
     ft_classes: Mapping[tuple[str, str], str] | None = None,
+    ft_evidence: Mapping[tuple[str, str], tuple[str, int | None, int | None]] | None = None,
 ) -> tuple[dict[tuple[str, str], PilotCounts], dict[str, Any]]:
     """Aggregate pilot event/possession tables into per-team-game counts.
 
     Counts cover regular-season (``002``) games on stream revision 1.
     Turnover splits and free-throw classes cover all events in the game;
     reboundable misses, trips and continuations cover accepted possessions
-    only (their denominators are possession-defined). Returns the counts
+    only (their denominators are possession-defined). A missed final free
+    throw is identified by trip ordinal evidence (attempt == total); the
+    team rebound placeholder that follows a *non-final* miss is excluded
+    from every count, denominator and continuation. Returns the counts
     plus a reconciliation diagnostic (unknowns are counted, never hidden).
     """
     import duckdb
@@ -1210,15 +1325,22 @@ def load_pilot_counts(
             f"CREATE VIEW {name} AS SELECT * FROM read_parquet({_quote(str(pilot_dir / f'{name}.parquet'))})"
         )
     _ = base
+    evidence: dict[tuple[str, str], tuple[str, int | None, int | None]] = {}
+    if ft_evidence is not None:
+        evidence.update(ft_evidence)
     if ft_classes is not None:
-        connection.execute("CREATE TEMP TABLE cls (game_id VARCHAR, event_id VARCHAR, cls VARCHAR)")
-        items = [(game, event, cls) for (game, event), cls in ft_classes.items()]
-        for start in range(0, len(items), 50_000):
-            connection.executemany(
-                "INSERT INTO cls VALUES (?, ?, ?)", items[start : start + 50_000]
-            )
-    else:
-        connection.execute("CREATE TEMP TABLE cls (game_id VARCHAR, event_id VARCHAR, cls VARCHAR)")
+        for key, cls in ft_classes.items():
+            evidence.setdefault(key, (cls, None, None))
+    classes_known = ft_evidence is not None or ft_classes is not None
+    connection.execute(
+        "CREATE TEMP TABLE cls (game_id VARCHAR, event_id VARCHAR, cls VARCHAR,"
+        " attempt_num INTEGER, total_num INTEGER)"
+    )
+    items = [(game, event, cls, att, tot) for (game, event), (cls, att, tot) in evidence.items()]
+    for start in range(0, len(items), 50_000):
+        connection.executemany(
+            "INSERT INTO cls VALUES (?, ?, ?, ?, ?)", items[start : start + 50_000]
+        )
 
     def fetch(sql: str) -> list[tuple[Any, ...]]:
         return connection.execute(sql).fetchall()
@@ -1285,7 +1407,7 @@ def load_pilot_counts(
         else:
             item.fta_unknown_class = int(attempts)
     for item in counts.values():
-        if ft_classes is not None:
+        if classes_known:
             # Absence of attempts is a measured zero once classes are known.
             for name in ("fta_ordinary", "fta_technical", "fta_flagrant", "fta_unknown_class"):
                 if getattr(item, name) is None:
@@ -1301,7 +1423,8 @@ def load_pilot_counts(
         CREATE TEMP VIEW acc AS
         SELECT e.game_id, e.seq, e.kind, e.team_id, e.home_delta + e.away_delta AS pts,
                p.offense_team_id, p.defense_team_id, p.possession_seq, p.end_reason,
-               a1.player_id AS slot1_player, c.cls AS raw_cls
+               a1.player_id AS slot1_player, c.cls AS raw_cls,
+               c.attempt_num, c.total_num
         FROM event e
         JOIN possession p ON p.game_id = e.game_id AND p.stream_revision = e.stream_revision
           AND e.seq BETWEEN p.start_seq AND p.end_seq - 1
@@ -1317,6 +1440,7 @@ def load_pilot_counts(
         SELECT *,
           lag(kind) OVER w AS prev_kind, lag(team_id) OVER w AS prev_team,
           lag(pts) OVER w AS prev_pts, lag(raw_cls) OVER w AS prev_cls,
+          lag(attempt_num) OVER w AS prev_attempt, lag(total_num) OVER w AS prev_total,
           lead(kind) OVER w AS next_kind, lead(team_id) OVER w AS next_team,
           lead(seq) OVER w AS next_seq
         FROM acc
@@ -1325,10 +1449,13 @@ def load_pilot_counts(
     )
 
     # Reboundable misses: rebound immediately after a missed shot / final FT.
+    # The team rebound after a non-final missed FT is a dead-ball placeholder:
+    # ordinal evidence (attempt < total) excludes it from every count below.
     rebound_rows = fetch(
         """
         SELECT game_id, offense_team_id, defense_team_id, team_id AS rebound_team,
-          prev_kind, prev_cls, slot1_player IS NULL AS team_only,
+          prev_kind, prev_cls, prev_attempt, prev_total,
+          slot1_player IS NULL AS team_only,
           (next_seq IS NULL) AS is_last,
           CASE WHEN team_id = offense_team_id
                 AND NOT ((next_seq IS NULL) AND end_reason = 'defensive_rebound')
@@ -1339,6 +1466,8 @@ def load_pilot_counts(
     )
     diagnostics["rebound_rows_after_miss"] = len(rebound_rows)
     diagnostics["rebound_after_heave_or_deadball_ft"] = 0
+    diagnostics["nonfinal_placeholder_rebounds_excluded"] = 0
+    diagnostics["rebound_after_ft_unknown_or_bad_ordinal"] = 0
     for (
         game_id,
         offense,
@@ -1346,6 +1475,8 @@ def load_pilot_counts(
         rebound_team,
         prev_kind,
         prev_cls,
+        prev_attempt,
+        prev_total,
         team_only,
         is_last,
         offensive_outcome,
@@ -1367,6 +1498,12 @@ def load_pilot_counts(
             if prev_cls != "ft":
                 diagnostics["rebound_after_heave_or_deadball_ft"] += 1
                 continue
+            if prev_attempt is None or prev_total is None or prev_attempt > prev_total:
+                diagnostics["rebound_after_ft_unknown_or_bad_ordinal"] += 1
+                continue
+            if prev_attempt < prev_total:
+                diagnostics["nonfinal_placeholder_rebounds_excluded"] += 1
+                continue
             source_kind = "ft"
         off_item = bucket(game_id, offense)
         if offensive_outcome:
@@ -1385,18 +1522,17 @@ def load_pilot_counts(
         setattr(target, credited_field_name, (getattr(target, credited_field_name) or 0) + 1)
 
     # Misses with no following rebound inside the possession stay unknown.
+    # Finality is ordinal evidence (attempt == total), never the next event.
     for game_id, offense, kind, n in fetch(
         """
         SELECT game_id, offense_team_id,
-          CASE WHEN kind = 'shot' THEN 'fg'
-               WHEN raw_cls = 'ft' AND (next_kind IS NULL OR next_kind <> 'free_throw')
-                 THEN 'ft_final' ELSE 'other' END AS bucket_kind,
+          CASE WHEN kind = 'shot' THEN 'fg' ELSE 'ft_final' END AS bucket_kind,
           count(*)
         FROM windowed
         WHERE pts = 0
           AND ((kind = 'shot' AND coalesce(raw_cls, '') <> 'team_heave')
                OR (kind = 'free_throw' AND raw_cls = 'ft'
-                   AND (next_kind IS NULL OR next_kind <> 'free_throw')))
+                   AND attempt_num IS NOT NULL AND attempt_num = total_num))
           AND coalesce(next_kind, '') <> 'rebound'
         GROUP BY ALL
         """
@@ -1409,46 +1545,73 @@ def load_pilot_counts(
     for game_id, offense, n in fetch(
         """
         SELECT game_id, offense_team_id, count(*) FROM windowed
-        WHERE kind = 'free_throw' AND raw_cls = 'ft' AND pts = 0 AND next_kind = 'free_throw'
+        WHERE kind = 'free_throw' AND raw_cls = 'ft' AND pts = 0
+          AND attempt_num IS NOT NULL AND total_num IS NOT NULL AND attempt_num < total_num
         GROUP BY ALL
         """
     ):
         bucket(str(game_id), str(offense)).nonfinal_missed_ft = int(n)
+    diagnostics["ordinary_ft_missed_unknown_ordinal_accepted"] = int(
+        fetch(
+            "SELECT count(*) FROM windowed WHERE kind = 'free_throw' AND raw_cls = 'ft' "
+            "AND pts = 0 AND (attempt_num IS NULL OR total_num IS NULL)"
+        )[0][0]
+    )
 
-    # Ordinary FT trips inside accepted possessions: and-ones (made FG then a
-    # one-attempt trip), shooting-foul trips (no made FG before), and the
-    # remaining made-FG groups kept in neither bucket.
+    # Ordinary FT trips inside accepted possessions, grouped by trip ordinal:
+    # attempt 1 starts a trip, later attempts continue it regardless of
+    # intervening dead-ball events (substitutions, timeouts, placeholder
+    # rebounds). And-one = made FG before a 1-of-1 trip; shooting-foul trip =
+    # no made FG before; made-FG trips of any other shape are in neither.
     for game_id, offense, trips, and_ones, made_multi in fetch(
         """
-        WITH marked AS (
-          SELECT *, CASE WHEN kind = 'free_throw' AND raw_cls = 'ft'
-                              AND (prev_kind IS DISTINCT FROM 'free_throw'
-                                   OR prev_team IS DISTINCT FROM team_id)
-                         THEN 1 ELSE 0 END AS starts_group
-          FROM windowed
-        ), grouped AS (
-          SELECT *, sum(starts_group) OVER w AS group_no,
+        WITH grouped AS (
+          SELECT *,
             sum(CASE WHEN kind = 'shot' AND pts > 0 THEN 1 ELSE 0 END)
               OVER (PARTITION BY game_id, possession_seq ORDER BY seq
                     ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS made_fg_before
-          FROM marked
-          WINDOW w AS (PARTITION BY game_id, possession_seq ORDER BY seq
-                       ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+          FROM windowed
+        ), ft AS (
+          SELECT *,
+            sum(CASE WHEN attempt_num = 1 THEN 1 ELSE 0 END)
+              OVER (PARTITION BY game_id, possession_seq, team_id ORDER BY seq
+                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS trip_no
+          FROM grouped
+          WHERE kind = 'free_throw' AND raw_cls = 'ft'
+            AND attempt_num IS NOT NULL AND total_num IS NOT NULL
         ), trips AS (
-          SELECT game_id, offense_team_id, possession_seq, group_no,
-                 count(*) AS attempts, max(made_fg_before) AS made_before
-          FROM grouped WHERE kind = 'free_throw' AND raw_cls = 'ft'
+          SELECT game_id, offense_team_id, possession_seq, team_id, trip_no,
+                 count(*) AS attempts, max(made_fg_before) AS made_before,
+                 max(total_num) AS total_att
+          FROM ft WHERE trip_no > 0
           GROUP BY ALL
         )
         SELECT game_id, offense_team_id, count(*),
-          count(*) FILTER (WHERE coalesce(made_before, 0) = 1 AND attempts = 1),
-          count(*) FILTER (WHERE coalesce(made_before, 0) = 1 AND attempts <> 1)
+          count(*) FILTER (WHERE coalesce(made_before, 0) = 1 AND attempts = 1 AND total_att = 1),
+          count(*) FILTER (WHERE coalesce(made_before, 0) = 1
+                             AND NOT (attempts = 1 AND total_att = 1))
         FROM trips GROUP BY ALL
         """
     ):
         item = bucket(str(game_id), str(offense))
         item.and_one_trips = int(and_ones)
         item.shooting_foul_trips = int(trips) - int(and_ones) - int(made_multi)
+    diagnostics["ordinary_ft_attempts_orphan_or_unknown_ordinal_accepted"] = int(
+        fetch(
+            """
+            WITH ft AS (
+              SELECT game_id, possession_seq, team_id, seq, attempt_num, total_num,
+                sum(CASE WHEN attempt_num = 1 THEN 1 ELSE 0 END)
+                  OVER (PARTITION BY game_id, possession_seq, team_id ORDER BY seq
+                        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS trip_no
+              FROM windowed
+              WHERE kind = 'free_throw' AND raw_cls = 'ft'
+            )
+            SELECT count(*) FROM ft
+            WHERE attempt_num IS NULL OR total_num IS NULL OR trip_no = 0
+            """
+        )[0][0]
+    )
 
     # Fouls: committed by the event team; drawn credited to the opponent.
     teams_by_game = {
@@ -1474,6 +1637,11 @@ def load_pilot_counts(
         if opponent is not None:
             item = bucket(game_id, opponent)
             item.fouls_drawn = (item.fouls_drawn or 0) + n
+    unmapped_games = sorted({game_id for game_id, _ in counts} - set(teams_by_game))
+    diagnostics["foul_games_without_team_mapping"] = unmapped_games
+    for (game_id, _team_id), item in counts.items():
+        if game_id in unmapped_games:
+            item.fouls_drawn = None  # unknown, never a seeded zero
 
     # Continuation buckets per accepted possession.
     totals: Counter[tuple[str, str]] = Counter()
@@ -1489,7 +1657,8 @@ def load_pilot_counts(
         FROM windowed
         WHERE kind = 'rebound' AND prev_pts = 0 AND prev_kind IN ('shot', 'free_throw')
           AND (prev_kind = 'shot' AND coalesce(prev_cls, '') <> 'team_heave'
-               OR prev_kind = 'free_throw' AND prev_cls = 'ft')
+               OR (prev_kind = 'free_throw' AND prev_cls = 'ft'
+                   AND prev_attempt IS NOT NULL AND prev_attempt = prev_total))
           AND team_id = offense_team_id
           AND NOT ((next_seq IS NULL) AND end_reason = 'defensive_rebound')
         GROUP BY ALL
@@ -1659,6 +1828,7 @@ __all__ = [
     "expected_event_counts",
     "forecast_rows",
     "load_ft_classes",
+    "load_ft_evidence",
     "load_pilot_counts",
     "offense_counts",
     "reconstruct_rates",
@@ -1669,5 +1839,7 @@ __all__ = [
     "score_forecasts",
     "season_coverage",
     "tier_for_season",
+    "verify_pilot_artifacts",
+    "verify_sha256",
     "with_box_team_oreb",
 ]

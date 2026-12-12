@@ -23,12 +23,14 @@ from bil.models.m12_events import (
     VERSION,
     build_event_rows,
     forecast_rows,
-    load_ft_classes,
+    load_ft_evidence,
     load_pilot_counts,
     reconciliation_diagnostics,
     score_forecasts,
     season_coverage,
     tier_for_season,
+    verify_pilot_artifacts,
+    verify_sha256,
     with_box_team_oreb,
 )
 
@@ -39,14 +41,19 @@ def load_season(data_root: Path, year: int) -> tuple[list[Any], dict[str, Any]]:
     from bil.models.lebron.luck import BOX_PINS, season_sources
 
     source = next(s for s in season_sources() if s.year == year)
-    snapshot = BOX_PINS[year][0]
+    snapshot, _player_sha, team_sha = BOX_PINS[year]
     box_path = data_root / "raw" / source.label / snapshot / "team_game_logs.parquet"
-    boxes = load_box_team_games(box_path, source="historical_box")
     pilot_dir = data_root / "processed" / source.label / source.pilot_build
+    # Fail-closed pin verification before any table is read: box team SHA,
+    # pilot manifest SHA, and the manifest-listed game/event/actor/possession
+    # artifact hashes (raw archive refs are SHA-verified in resolve_artifact).
+    verify_sha256(box_path, team_sha, label=f"{source.label} box team logs")
+    verify_pilot_artifacts(pilot_dir, source.pilot_manifest_sha256)
+    boxes = load_box_team_games(box_path, source="historical_box")
     pbps = load_pbp_team_games(pilot_dir / "possession.parquet")
     targets = build_targets(boxes, pbps)
-    ft_classes = load_ft_classes(data_root, source.label, pilot_dir)
-    pilot_counts, pilot_diagnostics = load_pilot_counts(pilot_dir, ft_classes)
+    ft_evidence = load_ft_evidence(data_root, source.label, pilot_dir)
+    pilot_counts, pilot_diagnostics = load_pilot_counts(pilot_dir, ft_evidence=ft_evidence)
     rows = build_event_rows(targets, pilot_counts, tiers={year: tier_for_season(year)})
     team_oreb_box: dict[tuple[str, str], int | None] = {}
     import duckdb
