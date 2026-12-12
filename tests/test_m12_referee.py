@@ -26,11 +26,14 @@ from bil.models.m12_events import (
     forecast_rows,
 )
 from bil.models.m12_referee import (
+    GATE_FOLDS,
     PREGAME_TIME_BASIS,
+    PRIMARY_CHANNELS,
     TIME_BASIS,
     aware_rate,
     build_observed_multipliers,
     build_pregame_multipliers,
+    falsification_gate,
     game_flags,
     is_flagged_game,
     permuted_crew_by_game,
@@ -368,3 +371,48 @@ def test_placebo_permutation_preserves_date_crew_sets() -> None:
     permuted = permuted_crew_by_game(rows, crews, seed=564)
     assert permuted == permuted_crew_by_game(rows, crews, seed=564)
     assert sorted(permuted.values()) == sorted(crews.values())
+
+
+def _passing_scoring(time_basis: str, *, delta_mae: float = -0.001) -> dict[str, object]:
+    """Synthetic scoring dict whose statistical gate passes (all deltas < 0)."""
+    channel = {
+        "paired_delta_mae": delta_mae,
+        "paired_delta_mae_week_ci95": [-0.002, -0.0001],
+        "paired_delta_nll_week_ci95": [-0.002, -0.0001],
+    }
+    folds = {
+        fold: {"channels": {name: dict(channel) for name in PRIMARY_CHANNELS}}
+        for fold in (*GATE_FOLDS, "gold_pooled")
+    }
+    return {"time_basis": time_basis, "folds": folds}
+
+
+def test_gate_observed_basis_never_promotes_even_when_passing() -> None:
+    scoring = _passing_scoring(TIME_BASIS)
+    for witnessed in (0, 1, 10_000):
+        gate = falsification_gate(scoring, witnessed_pregame_games=witnessed)
+        assert gate["retrospective_gate_passed"] is True
+        assert gate["operational_decision"] == "retain_crew_blind_untimely"
+        assert gate["timely_pregame_evidence"] is False
+        assert gate["time_basis"] == TIME_BASIS
+        # No legacy field may be misread as promotion on observed evidence.
+        assert "promote_crew_aware" not in gate
+        assert "decision" not in gate
+
+
+def test_gate_pregame_basis_with_witnessed_games_is_only_promotion_path() -> None:
+    passing = _passing_scoring(PREGAME_TIME_BASIS)
+    promoted = falsification_gate(passing, witnessed_pregame_games=1)
+    assert promoted["retrospective_gate_passed"] is True
+    assert promoted["timely_pregame_evidence"] is True
+    assert promoted["operational_decision"] == "crew_aware"
+
+    unwitnessed = falsification_gate(passing, witnessed_pregame_games=0)
+    assert unwitnessed["retrospective_gate_passed"] is True
+    assert unwitnessed["operational_decision"] == "retain_crew_blind_untimely"
+
+    failing = falsification_gate(
+        _passing_scoring(PREGAME_TIME_BASIS, delta_mae=0.001), witnessed_pregame_games=5
+    )
+    assert failing["retrospective_gate_passed"] is False
+    assert failing["operational_decision"] == "retain_crew_blind_untimely"

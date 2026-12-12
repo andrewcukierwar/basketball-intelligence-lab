@@ -8,7 +8,8 @@ is nevertheless tiny (≈0.2–0.3% of blind MAE), it is absent-to-null in the s
 2025–26 fold, and the target crew is **postgame information**. This is an upper-bound
 retrospective association only: it does not establish pregame utility or referee bias,
 and with zero witnessed pregame receipts the operational forecast remains the
-crew-blind baseline (the witnessed-pregame segment scored **0 games**). Placebo
+crew-blind baseline (`operational_decision="retain_crew_blind_untimely"`; the
+witnessed-pregame segment scored **0 games**). Placebo
 (within-date crew permutation) and negative controls (tov_rate, ft_conversion) are null,
 which supports a persistent official-level foul-rate association in prior games rather
 than a mechanical artifact of the multiplier — subject to the leakage-laundering and
@@ -37,9 +38,13 @@ confounding caveats in §5–§6, which cannot be separated offline.
   (seed 535, 10,000 draws), whole-game cluster sensitivity. 2020–21 = burn-in exposure.
 - Labels: `time_basis="retrospective_observed_date_proxy"` everywhere on the postgame
   path. Crew state carries across seasons (season-reset sensitivity in §4).
-- Gate (predeclared): promote only if gold_pooled week CIs for **both** ΔMAE and ΔNLL
-  exclude 0 below **and** per-fold ΔMAE signs are stable (negative) across
-  2021–22, 2022–23, gold 2023–24, gold 2024–25, for every primary channel.
+- Gate (predeclared, two layers): the *statistical* gate (`retrospective_gate_passed`)
+  requires gold_pooled week CIs for **both** ΔMAE and ΔNLL to exclude 0 below **and**
+  per-fold ΔMAE signs stable (negative) across 2021–22, 2022–23, gold 2023–24,
+  gold 2024–25, for every primary channel. The *operational* decision is separate:
+  `operational_decision="crew_aware"` only on pregame-basis evidence with ≥1 witnessed
+  pregame game; observed-basis (postgame) evidence is untimely by construction and
+  always yields `"retain_crew_blind_untimely"`, whatever the statistical gate says.
 
 ## 2. Primary results
 

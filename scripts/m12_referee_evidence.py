@@ -373,7 +373,11 @@ def main() -> int:
     primary_scoring = score_referee_forecasts(
         all_rows, forecasts, primary_multipliers, draws=args.bootstrap_draws, seed=535
     )
-    gate = falsification_gate(primary_scoring)
+    pregame_seg = pregame_segment(all_rows)
+    gate = falsification_gate(
+        primary_scoring,
+        witnessed_pregame_games=int(pregame_seg["witnessed_pregame_games"]),
+    )
 
     sensitivities: dict[str, Any] = {}
     for sensitivity_k in SENSITIVITY_KS:
@@ -499,7 +503,7 @@ def main() -> int:
         "scoring_primary": primary_scoring,
         "falsification_gate": gate,
         "sensitivities": sensitivities,
-        "pregame_segment": pregame_segment(all_rows),
+        "pregame_segment": pregame_seg,
         "runtime_seconds": {
             **phase_marks,
             "total_seconds": time.monotonic() - started,
@@ -521,7 +525,10 @@ def main() -> int:
             f"delta_nll={item['paired_delta_nll_per_trial']:+.6f} "
             f"nll_week_ci={item['paired_delta_nll_week_ci95']}"
         )
-    print(f"gate: {gate['decision']}")
+    print(
+        f"gate: retrospective_gate_passed={gate['retrospective_gate_passed']} "
+        f"operational_decision={gate['operational_decision']}"
+    )
     print(f"wrote {args.output} in {payload['runtime_seconds']['total_seconds']:.1f}s")
     return 0
 

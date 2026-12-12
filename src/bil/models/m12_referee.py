@@ -27,8 +27,12 @@ supported by ``m12_events`` and are out of scope.
 Every row produced here is labelled ``retrospective_observed_date_proxy``:
 the crew is known only from the final feed, so any association is an
 upper-bound retrospective diagnostic, never pregame utility or bias
-evidence. Retain the crew-blind baseline unless the gate in
-:func:`falsification_gate` passes.
+evidence. A passing statistical (retrospective) gate never promotes a
+crew-aware forecast on this evidence: the crew is untimely (postgame),
+so the operational decision remains ``retain_crew_blind_untimely``
+regardless of the statistical gate. Crew-aware operation requires
+pregame-basis evidence with at least one witnessed pregame game (see
+:func:`falsification_gate`).
 """
 
 from __future__ import annotations
@@ -786,16 +790,31 @@ def _ci_excludes_zero_below(ci: object) -> bool:
     )
 
 
-def falsification_gate(scoring: Mapping[str, Any]) -> dict[str, Any]:
-    """Promotion gate: retain crew-blind unless gold_pooled CIs exclude 0.
+def falsification_gate(
+    scoring: Mapping[str, Any], *, witnessed_pregame_games: int = 0
+) -> dict[str, Any]:
+    """Statistical gate plus a separate operational (timeliness) decision.
 
-    A primary channel passes only when both gold_pooled week-cluster 95%
-    intervals (paired delta MAE and paired delta NLL, aware minus blind)
-    lie strictly below zero and the per-fold paired delta MAE point
-    estimate is negative in every GATE_FOLDS fold. Any missing interval
-    fails closed. The crew-blind baseline is retained unless every
-    primary channel passes.
+    The statistical (retrospective) gate passes a primary channel only
+    when both gold_pooled week-cluster 95% intervals (paired delta MAE
+    and paired delta NLL, aware minus blind) lie strictly below zero and
+    the per-fold paired delta MAE point estimate is negative in every
+    GATE_FOLDS fold. Any missing interval fails closed. That result is
+    reported as ``retrospective_gate_passed`` and nothing more.
+
+    Operational promotion is deliberately separate: ``operational_decision``
+    is ``crew_aware`` only when the statistical gate passes **and** the
+    scoring ``time_basis`` is the pregame receipt basis
+    (``PREGAME_TIME_BASIS``) **and** at least one witnessed pregame game
+    exists (``witnessed_pregame_games >= 1``). Postgame-observed evidence
+    is untimely by construction (the target crew is final-feed
+    information), so on the observed basis the operational decision is
+    always ``retain_crew_blind_untimely`` — however strong the
+    retrospective association. A retrospective association is not
+    operational promotion.
     """
+    if witnessed_pregame_games < 0:
+        raise ValueError("witnessed_pregame_games must be nonnegative")
     folds = scoring.get("folds", {})
     gold = folds.get("gold_pooled", {}).get("channels", {})
     per_channel: dict[str, Any] = {}
@@ -819,15 +838,28 @@ def falsification_gate(scoring: Mapping[str, Any]) -> dict[str, Any]:
             "fold_delta_mae_signs_stable_negative": signs_stable,
             "fold_delta_mae": fold_deltas,
         }
-    promote = all(entry["passed"] for entry in per_channel.values())
+    retrospective_gate_passed = all(entry["passed"] for entry in per_channel.values())
+    time_basis = scoring.get("time_basis")
+    timely_pregame_evidence = time_basis == PREGAME_TIME_BASIS and witnessed_pregame_games >= 1
+    operational_decision = (
+        "crew_aware"
+        if retrospective_gate_passed and timely_pregame_evidence
+        else "retain_crew_blind_untimely"
+    )
     return {
-        "promote_crew_aware": promote,
-        "decision": "crew_aware" if promote else "retain_crew_blind",
+        "retrospective_gate_passed": retrospective_gate_passed,
+        "operational_decision": operational_decision,
+        "time_basis": time_basis,
+        "witnessed_pregame_games": witnessed_pregame_games,
+        "timely_pregame_evidence": timely_pregame_evidence,
         "primary_channels": per_channel,
         "rule": (
-            "gold_pooled week-cluster 95% CIs for paired delta MAE and paired delta NLL "
-            "strictly below 0, and negative per-fold delta MAE point estimates in "
-            "fold_2021_22, fold_2022_23, gold_2023_24, gold_2024_25, for every primary channel"
+            "Statistical gate: gold_pooled week-cluster 95% CIs for paired delta MAE and "
+            "paired delta NLL strictly below 0, and negative per-fold delta MAE point "
+            "estimates in fold_2021_22, fold_2022_23, gold_2023_24, gold_2024_25, for every "
+            "primary channel. Operational promotion additionally requires time_basis == "
+            "pregame_assignment_receipt_bound and witnessed_pregame_games >= 1; observed-basis "
+            "(postgame) evidence is untimely and always retains the crew-blind baseline."
         ),
     }
 
