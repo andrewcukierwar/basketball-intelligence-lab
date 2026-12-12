@@ -24,8 +24,8 @@ Design (all rules frozen here, none tuned on scored outcomes):
   strictly earlier observed paces (fallback 100). Every arm on a row uses
   these same minutes and pace, so a change of roster definition, minutes,
   pace or outcome availability cannot masquerade as skill: the scorer
-  refuses mixed sample bases and paired contrasts are computed only on
-  identical keys (see :func:`score_forecasts` and :func:`matched_key_check`).
+  refuses mixed sample bases and :func:`paired_week_delta` computes both
+  predictions from the same rows.
 * **Arms.** ``neutral_309`` (frozen Kalman per-36 rates through ``box_rates``,
   as in #309; its parent parameters were trained through 2023-07-01, so it is
   labelled not development-valid on the 2021-22/2022-23 folds),
