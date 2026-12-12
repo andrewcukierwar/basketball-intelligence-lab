@@ -23,7 +23,9 @@ detailed estimate loses, the useful component forecasts are retained
 separately (the primary team-line export below is a transparent component
 forecast for downstream use, not a claimed replacement), and no claim is
 made that either should replace anything prospectively. The unfitted
-rolling-strength control in fact has the best total MAE in every set.
+rolling-strength control also beats the component forecast on margin
+in every set and has the lowest total MAE of all 15 arms. Keep the direct
+model for margin and rolling strength for totals as development controls.
 
 ## Predeclared design (fixed before scoring)
 
@@ -76,21 +78,21 @@ was incoherent and no component was missing** for any oriented game.
   built for all 6,140 oriented games **including games whose pace targets
   are quarantined in #552** — points are scored against verified box totals
   (`2·2PM + 3·3PM + FTM`), never requiring admitted pace.
-- #554 CSV: SHA-256 verified against the pin supplied from the upstream
-  #554 run (`--shooting-predictions-sha256`, observed
-  `cbe167a7…89ba34`, recorded in the evidence) before any use. Duplicate
+- #554 CSV: the original run recorded the input digest. After review,
+  the driver pins those exact bytes in code before parsing them. Supplying
+  a new checksum cannot authorize changed data. Duplicate
   `(game_id, team_id)` keys fail closed (no last-wins), as do duplicate
   #553/#555/box keys. Every joined #554 row is validated on game date,
   season, Eastern-midnight cutoff (`eastern_origin`), team and opponent;
-  every joined #555 forecast on date, season, team and opponent; any
+  every joined #555 forecast on date, season, cutoff, team and opponent; any
   mismatch aborts before any output is written. No #554 fallback flag
   (`prior_season_box_team_unavailable` etc.) occurs on the eval rows.
 - Coverage proof (in the evidence JSON): every arm predicted all 6,140
   oriented games; all 6,140 are scored (box actuals complete); matched
   primary-vs-direct counts equal the scored counts per set
   (1,230 / 1,230 / 1,230 / 1,225 / 2,455 pooled / 1,225). Outputs are
-  written only after all validation, each via a sibling temp file replaced
-  atomically — never a partial target file.
+  written only after all validation, each via a separate atomic publication with no overwrite.
+  The files are independent, so an interrupted run can leave only one.
 - **Pregame-only export for #558/#559:** `teamline-primary.csv` (12,280
   rows = 2 per oriented game, outside the repo) carries game/team/opponent
   IDs, season, date, Eastern-midnight cutoff, `is_home`, the primary pace,
@@ -119,10 +121,23 @@ teams (2 errors per game).
 | 2022–23 (1,230) | 14.89 / 10.98 | 14.61 / 10.48 | 14.19 / 10.72 | 14.68 / 11.08 |
 | 2023–24 (1,230) | 14.78 / 12.06 | 14.62 / 11.40 | 14.18 / 11.49 | 14.76 / 12.61 |
 | 2024–25 (1,225) | 14.89 / 12.21 | 15.27 / 11.31 | 14.39 / 11.40 | 14.73 / 12.75 |
-| Gold pooled (2,455) | 14.83 / 12.13 | 14.94 / 11.36 | 14.28 / 11.45 | 14.74 / 12.68 |
+| Gold pooled (2,455) | 14.83 / 12.13 | 14.95 / 11.36 | 14.28 / 11.45 | 14.74 / 12.68 |
 | Silver 2025–26 (1,225) | 15.01 / 13.04 | 15.62 / 11.70 | 14.70 / 11.85 | 14.75 / 13.14 |
 
-Paired contrasts (week intervals; negative favours the first arm):
+**Detailed primary minus rolling strength.** Positive values mean larger
+absolute error for the detailed model. Brackets give paired 95% week
+intervals in points. Silver totals remain uncertain.
+
+| Set | Margin MAE difference | Total MAE difference |
+| --- | ---: | ---: |
+| 2021–22 | +0.34 [0.07, 0.62] | +1.01 [0.49, 1.52] |
+| 2022–23 | +0.26 [0.01, 0.51] | +0.69 [0.34, 1.04] |
+| 2023–24 | +0.57 [0.27, 0.85] | +0.60 [0.28, 0.90] |
+| 2024–25 | +0.80 [0.55, 1.06] | +0.50 [0.26, 0.76] |
+| Gold pooled | +0.69 [0.49, 0.89] | +0.55 [0.35, 0.75] |
+| Silver | +1.19 [0.82, 1.58] | +0.31 [−0.02, 0.63] |
+
+Other paired contrasts use the same week intervals. Negative favors the first arm.
 
 - **direct − primary, margin:** −0.39 [−0.68,−0.10], −0.51 [−0.76,−0.24],
   −0.65 [−0.96,−0.36], −0.90 [−1.18,−0.61], Gold −0.78 [−0.99,−0.57],
@@ -132,7 +147,8 @@ Paired contrasts (week intervals; negative favours the first arm):
 - **primary − pace_fixed, total:** −1.00/−0.22/−1.03/−0.79/Gold −0.91/
   Silver −0.87 MAE, intervals below zero — rolling pace is worth roughly a
   point of total MAE over fixed pace. **Margin:** deltas −0.006…+0.004,
-  intervals tightly around zero.
+  intervals narrow. The 2021–22 and 2024–25 intervals exclude zero
+  in opposite directions. Neither effect reaches 0.01 points.
 - **primary − prior-league benchmark, margin:** −0.37 [−0.62,−0.12],
   −0.10 [−0.28,+0.07], −0.55 [−0.74,−0.37], −0.54 [−0.77,−0.31], Gold
   −0.55 [−0.70,−0.40], −0.09 [−0.27,+0.09] Silver. **Totals:** +0.11/+0.21/
@@ -157,42 +173,27 @@ both, not either alone.
 
 ## Ablations and where errors compound
 
-- **Pace candidate vs rolling:** total MAE differences ≤0.2 points (candidate
-  slightly worse in most sets), margin differences ≈0.000–0.001 — the same
-  falsification outcome as #553 at team-score level: retain rolling.
-- **All alternatives together** (`all_alternatives`): margin MAE between
-  primary and combined; total MAE tracks the combined arm's large negative
-  bias — the shooting-level error dominates the combined arm, not any
-  pace/event gain.
-- **Events candidate (point deltas vs primary):** margin −0.26/−0.14/−0.23/
-  −0.08/−0.19 (Silver) MAE and team-points slightly better in every set;
-  total mixed in 2021–22 (+0.10) and better elsewhere by ≤0.14. Single-channel
-  point deltas (Gold pooled margin/total): TOV −0.07/−0.02, ORB −0.02/−0.03,
-  FT conversion −0.01/−0.01, and-one ≈0.000 (candidate/control rates are
-  nearly identical), while FT-rate (+0.01/+0.05) and shooting-foul trips
-  (+0.07/+0.02) are slightly *worse* as candidate swaps — the defence
-  component helps mainly through turnovers/rebounds and is offset elsewhere.
-  These per-channel deltas are point estimates from the arm metrics
-  (no separate paired intervals are published for single channels).
-- **Compounding mechanism.** (1) Pace is shared and multiplicative: a pace
-  error moves both teams' points by ≈1.1 points per possession and the
-  total by ≈2.2, but moves the margin only through the (small) difference
-  in the teams' points-per-possession — hence pace ablations move totals
-  by ~1 point and margins by ~0.00. (2) Every detailed arm has the same
-  margin bias within a set (−1.7…−2.5 points; worst in 2022–23) because
-  none of the components contains a home-advantage term — pace is shared,
-  shooting/events are team-only rates — while the direct model's intercept
-  learns the home term from earlier games (margin bias ≈0…+1.1). This
-  missing term, not pace or event noise, is the largest single reason the
-  detailed margin loses. (3) Shooting *level* lag drives total bias by
-  fold and is common to team/league prior-season arms; team differentiation
-  on top of it is what improves margins in some folds. (4) Trips and
-  continuations enter the FGA denominator, so small FT/ORB rate errors are
-  amplified by pace (≈100) through the solved attempt budget — yet the
-  resulting total MAE (≈14.8–15.0) is no better than rolling last-10
-  points or the #553 downstream control (≈14.5–15.3). Errors compound
-  multiplicatively but the components are all lagged expanding/prior
-  levels, so decomposition adds variance without a level advantage.
+- **Pace.** The candidate changes total MAE by at most 0.21 points and
+  margin MAE by less than 0.003 relative to rolling pace. One extra
+  possession per team adds roughly 2.2 expected points to the total.
+  Margin changes only by the difference in scoring rates.
+- **Shooting.** Replacing prior-season shooting with the combined chart
+  estimate increases total MAE by 1.42–2.74 points across seasons.
+  Switching pace, shooting and event channels together increases total MAE
+  by 1.40–2.61 points. Margin effects of the joint change vary by season.
+- **Events.** The event candidate reduces margin MAE by 0.15 in pooled
+  Gold and 0.19 in Silver. For Gold the isolated turnover and rebound swaps
+  change margin MAE by −0.072 and −0.023 points. The separate trip rate
+  increases it by 0.071. These are descriptive point differences with
+  interacting denominators. One cannot add them to recover the joint effect.
+- **Home advantage.** The detailed model lacks a home adjustment and
+  underpredicts home margin by about 1.7–2.5 points. The direct intercept
+  reduces that bias. Yet rolling strength also lacks a home adjustment
+  and has similar bias (Gold −1.98 versus −1.92 for the primary). Its
+  margin improvement over the primary accounts for about 89% of the
+  direct model's improvement in Gold. The comparison does not isolate a
+  cause. Recent team strength versus older shooting and event histories
+  is a hypothesis for a separate test.
 
 Slices (primary vs direct, Gold pooled): by predicted pace, primary total
 bias is +4.5 (≤96, n=227), +1.7 (96–100, n=1,793), −5.2 (>100, n=435) —
@@ -202,9 +203,9 @@ negative (−4.3…−7.6) from expanding-history level drift, while its margin
 bias stays near zero in every bin. By predicted three-share, primary total
 bias rises from −3.5 (<0.36) to +3.0 (≥0.43); these bins are pregame
 predictions (fixed thresholds), sparse at the extremes (Silver has no
-<0.36 games), and the full per-set tables are in the evidence JSON. No
-slice rescues the detailed margin: direct margin MAE is lower in every
-non-empty bin shown.
+<0.36 games), and the full per-set tables are in the evidence JSON. Direct margin MAE is lower in each pooled Gold
+bin. One exception across folds is Silver at pace ≤96 (62 games), where
+primary MAE is 13.35 versus 14.14 for direct.
 
 ## Limitations
 
@@ -215,7 +216,7 @@ non-empty bin shown.
 - 10 scheduled games lack home orientation and are excluded from the
   oriented universe (6,140 of 6,150 accounted for explicitly).
 - FT conversion applies one rate to all attempts (including retained
-  dead-ball attempts implied by `ft_rate` − trips), and end-of-period /
+  dead-ball attempts), and end-of-period /
   special foul sequences are expectation approximations in the count core.
 - Per-channel event ablations are point deltas without paired intervals;
   pace/three-share slices use fixed predicted-value bins with sparse
@@ -229,22 +230,20 @@ non-empty bin shown.
 ```sh
 ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
 export PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
-OUT="${TMPDIR:-/tmp}/m12team556"; mkdir -p "$OUT"   # this run: $TMPDIR/m12team556
+OUT=$(mktemp -d)
 "$ROOT/.venv/bin/python" -m pytest tests/test_m12_team.py tests/test_m12_team_counts.py -q
 "$ROOT/.venv/bin/python" -m bil.models.m12_shooting --data-root "$ROOT/data" \
   --output "$OUT/shooting-evidence.json" \
   --predictions-output "$OUT/shooting-predictions.csv"
-SHOOTING_SHA256=$(python3 -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$OUT/shooting-predictions.csv")
 "$ROOT/.venv/bin/python" scripts/m12_team_evidence.py --data-root "$ROOT/data" \
   --output "$OUT/team-evidence.json" \
   --shooting-predictions "$OUT/shooting-predictions.csv" \
-  --shooting-predictions-sha256 "$SHOOTING_SHA256" \
   --teamline-output "$OUT/teamline-primary.csv"
 "$ROOT/.venv/bin/ruff" check . && "$ROOT/.venv/bin/ruff" format --check .
 PYTHONPATH=src "$ROOT/.venv/bin/mypy" src
 ```
 
-Verified run (this worktree, 2 threads): #554 CSV SHA-256
+Historical run before the reader and output safeguards (2 threads): #554 CSV SHA-256
 `cbe167a79ae574d4e09eb4fe748a50d873d9ff64e6fe53016c7bac2daf89ba34`;
 driver runtime 275.8 s (JSON `runtime_seconds`); evidence and team-line
 export written only under `$OUT` outside the repository. Focused plus

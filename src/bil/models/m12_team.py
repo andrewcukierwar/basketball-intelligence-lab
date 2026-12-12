@@ -39,7 +39,7 @@ from bil.models.m12_team_counts import Rates, RegulationGame, regulation_game
 
 VERSION = "m12-team-issue-556-v1"
 EVAL_SEASONS = (2021, 2022, 2023, 2024, 2025)
-EXPECTED_ORIENTED_EVAL_GAMES = 6150
+EXPECTED_SCHEDULED_GAMES = 6150
 SETS: tuple[tuple[str, tuple[int, ...]], ...] = (
     ("development_2021_22", (2021,)),
     ("development_2022_23", (2022,)),

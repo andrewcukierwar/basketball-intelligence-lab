@@ -10,14 +10,13 @@ reported separately) and writes one JSON outside the repository.
 
     ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
     export PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
-    OUT="${TMPDIR:-/tmp}/m12team556"; mkdir -p "$OUT"
+    OUT=$(mktemp -d)
     "$ROOT/.venv/bin/python" -m bil.models.m12_shooting --data-root "$ROOT/data" \
         --output "$OUT/shooting-evidence.json" \
         --predictions-output "$OUT/shooting-predictions.csv"
     "$ROOT/.venv/bin/python" scripts/m12_team_evidence.py --data-root "$ROOT/data" \
         --output "$OUT/team-evidence.json" \
         --shooting-predictions "$OUT/shooting-predictions.csv" \
-        --shooting-predictions-sha256 "$SHOOTING_SHA256" \
         --teamline-output "$OUT/teamline-primary.csv"
 """
 
@@ -32,10 +31,12 @@ os.environ.setdefault("MKL_NUM_THREADS", "2")
 import argparse
 import csv
 import hashlib
+import io
 import json
 import time
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from bil.data.pace_four_factors import BoxTeamGame
@@ -50,7 +51,7 @@ from bil.models.m12_pace import (
 )
 from bil.models.m12_team import (
     ARM_SPECS,
-    EXPECTED_ORIENTED_EVAL_GAMES,
+    EXPECTED_SCHEDULED_GAMES,
     VERSION,
     ActualGame,
     ScoredGame,
@@ -70,6 +71,9 @@ try:  # Running as a script puts scripts/ on sys.path.
 except ImportError:  # pragma: no cover - package-style invocation
     from scripts.m12_events_evidence import load_season  # type: ignore[import-not-found]
 
+# Byte-exact #554 export used for the reported study. A different input
+# requires a separately recorded study version, even with a new self-hash.
+SHOOTING_SHA256 = "cbe167a79ae574d4e09eb4fe748a50d873d9ff64e6fe53016c7bac2daf89ba34"
 EVENT_SEASONS = (2019, 2020, 2021, 2022, 2023, 2024, 2025)
 TEAMLINE_FIELDS = (
     "game_id",
@@ -108,12 +112,12 @@ TEAMLINE_FIELDS = (
 )
 
 
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
+def _read_shooting(path: Path, expected: str) -> bytes:
+    data = path.read_bytes()
+    observed = hashlib.sha256(data).hexdigest()
+    if observed != SHOOTING_SHA256 or (expected or "").lower() != SHOOTING_SHA256:
+        raise ValueError(f"#554 predictions SHA-256 mismatch: {observed}")
+    return data
 
 
 def _validate_shooting_row(row: dict[str, str], game: Any, team_id: str, opp_id: str) -> None:
@@ -134,6 +138,7 @@ def _validate_shooting_row(row: dict[str, str], game: Any, team_id: str, opp_id:
 
 def _validate_event_forecast(forecast: Any, game: Any, team_id: str, opp_id: str) -> None:
     checks = {
+        "forecast_origin_utc": eastern_origin(game.game_date).isoformat(),
         "opp_team_id": opp_id,
         "season_start_year": game.season_start_year,
         "game_date": game.game_date,
@@ -146,33 +151,13 @@ def _validate_event_forecast(forecast: Any, game: Any, team_id: str, opp_id: str
             )
 
 
-def _write_csv_atomic(path: Path, rows: list[dict[str, Any]], fields: tuple[str, ...]) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    if tmp.exists():
-        raise FileExistsError(f"refusing to overwrite temp export: {tmp}")
+def _publish(path: Path, text: str) -> None:
+    """Publish complete bytes without overwriting another writer's result."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with tmp.open("w", newline="", encoding="utf-8") as handle:
-            writer = csv.DictWriter(handle, fieldnames=list(fields))
-            writer.writeheader()
-            writer.writerows(rows)
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
-
-
-def _write_text_atomic(path: Path, text: str) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    if tmp.exists():
-        raise FileExistsError(f"refusing to overwrite temp output: {tmp}")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+    with TemporaryDirectory(dir=path.parent) as work:
+        staged = Path(work) / "ready"
+        staged.write_bytes(text.encode("utf-8"))
+        os.link(staged, path)
 
 
 def _box_points(row: BoxTeamGame) -> int | None:
@@ -237,10 +222,10 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     teamline_output: Path | None = (
         args.teamline_output.resolve() if args.teamline_output is not None else None
     )
-    outputs = {output, shooting_path} | ({teamline_output} if teamline_output else set())
-    if len(outputs) != len(
-        {output, shooting_path} | ({teamline_output} if teamline_output else set())
-    ):
+    paths = [output, shooting_path]
+    if teamline_output is not None:
+        paths.append(teamline_output)
+    if len(set(paths)) != len(paths) or any(p in q.parents for p in paths for q in paths):
         raise FileExistsError("evidence, shooting input and team-line outputs collide")
     if output.exists():
         raise FileExistsError(f"refusing to overwrite evidence: {output}")
@@ -248,18 +233,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         raise FileExistsError(f"refusing to overwrite team-line export: {teamline_output}")
     if not shooting_path.exists():
         raise FileNotFoundError(f"#554 predictions CSV not found: {shooting_path}")
-    # Pin the exact #554 replay externally: when an expected SHA-256 is
-    # supplied (recorded from the upstream #554 run), fail closed on any
-    # other bytes; the observed digest is always recorded in the evidence.
-    shooting_sha256 = _sha256_file(shooting_path)
-    if (
-        args.shooting_predictions_sha256
-        and args.shooting_predictions_sha256.lower() != shooting_sha256
-    ):
-        raise ValueError(
-            f"#554 predictions SHA-256 {shooting_sha256} differs from pin "
-            f"{args.shooting_predictions_sha256.lower()} (fail closed)"
-        )
+    shooting_data = _read_shooting(shooting_path, args.shooting_predictions_sha256)
+    shooting_sha256 = SHOOTING_SHA256
 
     loaded = load_verified_season_data(data_root)
     shared, target_accounting = shared_game_targets(loaded.targets, loaded.home_by_game_team)
@@ -272,12 +247,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             raise ValueError(f"duplicate #553 pace prediction {prediction.game_id} (fail closed)")
         pace_by_game[prediction.game_id] = prediction
 
+    scheduled_eval = [g for g in loaded.scheduled if g.season_start_year in EVAL_SEASONS]
+    if len(scheduled_eval) != EXPECTED_SCHEDULED_GAMES:
+        raise ValueError("unexpected scheduled game count")
     oriented_eval = [
-        g
-        for g in loaded.scheduled
-        if g.season_start_year in EVAL_SEASONS
-        and g.home_team_id is not None
-        and g.away_team_id is not None
+        g for g in scheduled_eval if g.home_team_id is not None and g.away_team_id is not None
     ]
     oriented_by_set: dict[str, int] = {}
     set_by_season = {
@@ -302,7 +276,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     # #554 keyed predictions (pregame CSV; actuals are never read from it).
     shooting_by_key: dict[tuple[str, str], dict[str, str]] = {}
     shooting_flag_counts: Counter[str] = Counter()
-    with shooting_path.open(newline="", encoding="utf-8") as handle:
+    with io.StringIO(shooting_data.decode("utf-8"), newline="") as handle:
         for row in csv.DictReader(handle):
             key = (row["game_id"], row["team_id"])
             if key in shooting_by_key:
@@ -556,7 +530,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "input_counts": {
             "schedule_counts_all_seasons": loaded.schedule_counts,
             "oriented_eval_games": len(oriented_eval),
-            "expected_oriented_eval_games": EXPECTED_ORIENTED_EVAL_GAMES,
+            "expected_scheduled_games": EXPECTED_SCHEDULED_GAMES,
             "pace_predictions_eval": len(pace_predictions),
             "shooting_rows": len(shooting_by_key),
             "shooting_flag_counts": dict(sorted(shooting_flag_counts.items())),
@@ -576,9 +550,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "failures": dict(sorted(failures.items())),
         },
         "coverage_proof": {
-            "expected_oriented_eval_games": EXPECTED_ORIENTED_EVAL_GAMES,
+            "expected_scheduled_games": EXPECTED_SCHEDULED_GAMES,
             "oriented_eval_games": len(oriented_eval),
-            "oriented_equals_expected": len(oriented_eval) == EXPECTED_ORIENTED_EVAL_GAMES,
+            "scheduled_games": len(scheduled_eval),
+            "missing_orientation_by_season": dict(
+                Counter(
+                    str(g.season_start_year)
+                    for g in scheduled_eval
+                    if g.home_team_id is None or g.away_team_id is None
+                )
+            ),
             "pace_predictions_eval": len(pace_predictions),
             "actual_scored_games": len(scored),
             "arm_predicted_games": dict(sorted(arm_predicted_counts.items())),
@@ -604,8 +585,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     # Outputs are written only after every validation above has passed, each
     # via a sibling temp file replaced atomically (never a partial target).
     if teamline_output is not None:
-        _write_csv_atomic(teamline_output, export_rows, TEAMLINE_FIELDS)
-    _write_text_atomic(output, json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        csv_text = io.StringIO(newline="")
+        writer = csv.DictWriter(csv_text, fieldnames=TEAMLINE_FIELDS)
+        writer.writeheader()
+        writer.writerows(export_rows)
+        _publish(teamline_output, csv_text.getvalue())
+    _publish(output, json.dumps(payload, indent=2, sort_keys=True) + "\n")
     for set_name, entry in scored_result["sets"].items():
         primary_margin = entry["arms"]["primary"]["margin"]["mae"]
         direct_margin = entry["arms"]["direct_ridge"]["margin"]["mae"]
@@ -628,8 +613,8 @@ def main() -> int:
     )
     parser.add_argument(
         "--shooting-predictions-sha256",
-        default=None,
-        help="expected SHA-256 of the #554 CSV (from the upstream #554 run); fail closed on mismatch",
+        default=SHOOTING_SHA256,
+        help="optional confirmation of the frozen #554 SHA-256; cannot override the study pin",
     )
     parser.add_argument(
         "--teamline-output",

@@ -224,3 +224,85 @@ def test_paired_contrast_uses_matched_keys_only():
     paired = result["sets"]["development_2021_22"]["paired"]["direct_ridge_minus_primary"]
     assert paired["total"]["n_matched"] == 4
     assert paired["total"]["week"]["delta_mae"] == pytest.approx(10.0)
+
+
+@pytest.fixture
+def evidence(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "scripts"))
+    import m12_team_evidence
+
+    return m12_team_evidence
+
+
+def test_export_names_must_be_distinct_before_loading(evidence, tmp_path):
+    source = tmp_path / "pred.csv"
+    source.write_text("original")
+    for a, b in (("shared", "shared"), ("shared", "shared/child"), ("pred.csv", "other")):
+        with pytest.raises(FileExistsError, match="collide"):
+            evidence.run(
+                SimpleNamespace(
+                    data_root=tmp_path,
+                    output=tmp_path / a,
+                    shooting_predictions=source,
+                    teamline_output=tmp_path / b,
+                )
+            )
+    assert source.read_text() == "original" and not (tmp_path / "shared").exists()
+
+
+def test_resealed_shooting_input_does_not_replace_study_pin(evidence, tmp_path):
+    import hashlib
+
+    source = tmp_path / "pred.csv"
+    source.write_bytes(b"changed")
+    with pytest.raises(ValueError, match="SHA-256"):
+        evidence._read_shooting(source, hashlib.sha256(b"changed").hexdigest())
+
+
+def test_publish_cannot_replace_existing_or_other_staged_output(evidence, tmp_path):
+    previous = tmp_path / "evidence.tmp"
+    previous.write_text("independent")
+    path = tmp_path / "evidence"
+    evidence._publish(path, "first")
+    with pytest.raises(FileExistsError):
+        evidence._publish(path, "second")
+    assert path.read_text() == "first" and previous.read_text() == "independent"
+
+
+def test_event_cutoff_mismatch(evidence):
+    g = SimpleNamespace(game_id="x", game_date=date(2022, 10, 21), season_start_year=2022)
+    event = SimpleNamespace(
+        opp_team_id="B",
+        game_date=g.game_date,
+        season_start_year=2022,
+        forecast_origin_utc="2022-10-21T10:00:00+00:00",
+    )
+    with pytest.raises(ValueError, match="forecast_origin"):
+        evidence._validate_event_forecast(event, g, "A", "B")
+
+
+def test_cli_uses_frozen_hash_by_default(evidence, monkeypatch, tmp_path):
+    import sys
+
+    expected = "cbe167a79ae574d4e09eb4fe748a50d873d9ff64e6fe53016c7bac2daf89ba34"
+    source = tmp_path / "changed.csv"
+    source.write_bytes(b"mutated")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "cmd",
+            "--data-root",
+            str(tmp_path),
+            "--output",
+            str(tmp_path / "out"),
+            "--shooting-predictions",
+            str(source),
+        ],
+    )
+    assert evidence.SHOOTING_SHA256 == expected
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        evidence.main()
+    assert not (tmp_path / "out").exists()
