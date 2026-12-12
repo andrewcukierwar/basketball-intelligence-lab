@@ -117,7 +117,7 @@ from bil.features.box import FEATURES, Appearance
 from bil.features.skill_history import LOSS_EPSILON, season_start_year
 from bil.models.m12_shooting import chart_category, monday_week
 
-VERSION = "m12-skills-issue-546-v1"
+VERSION = "m12-skills-issue-546-v2"
 EVIDENCE_LABEL = "retrospective_proxy_development"
 TIME_BASIS = "retrospective_date_proxy"
 BOOTSTRAP_DRAWS = 10_000
@@ -643,7 +643,10 @@ class WalkEngine:
         minutes_cell[1] += 1
         for spec in CHANNELS:
             obs = channel_observation(spec, row)
-            if obs is None:
+            # Apply one opportunity rule to player and league histories.
+            # Keep the appearance above, but do not evict a covered game
+            # from last_10 when this channel had no exposure.
+            if obs is None or obs[1] <= 0:
                 continue
             chan = acc.channels.setdefault(spec.name, _ChanAcc())
             chan.add(obs, row.game_date, season, self.config.half_lives_days)
@@ -779,7 +782,9 @@ class WalkEngine:
                 else:
                     prior_rate = max(prior_rate * factor, 0.0)
             inflate = cfg.role_sd_inflation if role is not None else 1.0
-            cand_num, cand_exp = raw.decayed.get(param.half_life_days, (0.0, 0.0))
+            if param.half_life_days not in raw.decayed:
+                raise ValueError(f"Unsupported half-life for {spec.name}: {param.half_life_days}")
+            cand_num, cand_exp = raw.decayed[param.half_life_days]
             arms = (
                 _shrunk_arm(
                     "candidate_decay_shrunk",
@@ -1674,7 +1679,7 @@ def selection_table(
     scored: Mapping[str, Any],
     fit: FitOutcome,
 ) -> dict[str, Any]:
-    """Per-channel selection from the 2021--22 development folds only.
+    """Per-channel selection from the 2021–22 and 2022–23 development folds only.
 
     Gold (2023--25) and Silver (2025--26) deltas are reported descriptively
     and never feed the selection, so the table cannot be accused of tuning
@@ -2006,7 +2011,7 @@ def _state_fieldnames() -> list[str]:
         "team_change_since_last_prior",
     ]
     for spec in CHANNELS:
-        for suffix in ("rate", "sd", "lo90", "hi90", "exp", "covered"):
+        for suffix in ("rate", "sd", "lo90", "hi90", "exp", "covered", "fallback"):
             fieldnames.append(f"candidate_{spec.name}_{suffix}")
     return fieldnames
 
@@ -2028,7 +2033,7 @@ class _StateCsvWriter:
         if path.exists():
             raise FileExistsError(f"refusing to overwrite state output {path}")
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._handle = path.open("w", newline="", encoding="utf-8")
+        self._handle = path.open("x", newline="", encoding="utf-8")
         self._writer = csv.DictWriter(self._handle, fieldnames=_state_fieldnames())
         self._writer.writeheader()
         self.rows = 0
@@ -2073,6 +2078,7 @@ class _StateCsvWriter:
             row[f"candidate_{spec.name}_hi90"] = _fmt(cand.hi90)
             row[f"candidate_{spec.name}_exp"] = round(cand.exposure_units, 6)
             row[f"candidate_{spec.name}_covered"] = channel_state.covered_games
+            row[f"candidate_{spec.name}_fallback"] = cand.fallback
         self._writer.writerow(row)
         self.rows += 1
 
@@ -2115,6 +2121,9 @@ def _pregame_fieldnames() -> list[str]:
     for spec in CHANNELS:
         fieldnames += [
             f"selected_{spec.name}_arm",
+            f"selected_{spec.name}_exposure",
+            f"selected_{spec.name}_covered",
+            f"selected_{spec.name}_fallback",
             f"selected_{spec.name}_rate",
             f"selected_{spec.name}_sd",
             f"selected_{spec.name}_lo90",
@@ -2133,7 +2142,7 @@ class _PregameCsvWriter:
         if path.exists():
             raise FileExistsError(f"refusing to overwrite pregame output {path}")
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._handle = path.open("w", newline="", encoding="utf-8")
+        self._handle = path.open("x", newline="", encoding="utf-8")
         self._writer = csv.DictWriter(self._handle, fieldnames=_pregame_fieldnames())
         self._writer.writeheader()
         self.rows = 0
@@ -2171,6 +2180,9 @@ class _PregameCsvWriter:
             channel_state = state.channel(spec.name)
             selected_arm = channel_state.arm(selected[spec.name])
             row[f"selected_{spec.name}_arm"] = selected[spec.name]
+            row[f"selected_{spec.name}_exposure"] = selected_arm.exposure_units
+            row[f"selected_{spec.name}_covered"] = channel_state.covered_games
+            row[f"selected_{spec.name}_fallback"] = selected_arm.fallback
             row[f"selected_{spec.name}_rate"] = _fmt(selected_arm.rate)
             row[f"selected_{spec.name}_sd"] = _fmt(selected_arm.sd)
             row[f"selected_{spec.name}_lo90"] = _fmt(selected_arm.lo90)
@@ -2228,11 +2240,20 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
         raise FileExistsError(f"refusing to overwrite pregame output {pregame_output}")
     config = SkillsConfig()
     eval_seasons = tuple(args.seasons)
+    needs_selection = (
+        pregame_output is not None
+        and pregame_origin is not None
+        and pregame_origin >= SELECTION_CUTOFF
+    )
+    if needs_selection and not {2021, 2022}.issubset(eval_seasons):
+        raise ValueError("Pregame selection requires both 2021 and 2022 development seasons")
     last_load_season = max(eval_seasons)
     if pregame_origin is not None:
         last_load_season = max(last_load_season, season_of_date(pregame_origin))
     load_seasons = tuple(range(config.history_start_season, last_load_season + 1))
     rows, load_info = load_player_games(data_root, load_seasons)
+    if needs_selection and not {2021, 2022}.issubset({r.season_start_year for r in rows}):
+        raise ValueError("Missing loaded development season for pregame selection")
     ages, age_info = load_ages(data_root)
     gaps: list[str] = [str(g) for g in load_info.get("gaps", [])]
     if not ages:
@@ -2294,6 +2315,7 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
         }
     summary: dict[str, Any] = {
         "version": VERSION,
+        "module_sha256": _sha256_file(Path(__file__)),
         "evidence_label": EVIDENCE_LABEL,
         "evidence_note": (
             "Retrospective development replay on pinned historical artifacts; "
@@ -2412,7 +2434,9 @@ def run_cli(args: argparse.Namespace) -> dict[str, Any]:
     summary["scoring_csv_rows"] = state_rows
     summary["state_output_rows"] = state_rows  # legacy alias of scoring_csv_rows
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    with output.open("x", encoding="utf-8") as handle:
+        json.dump(summary, handle, indent=2, sort_keys=True)
+        handle.write("\n")
     return summary
 
 

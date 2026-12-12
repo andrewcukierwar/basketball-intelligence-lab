@@ -70,9 +70,10 @@ ordinal (e.g. 2021–22: 28,256 final, 23,183 nonfinal, 0 unknown; all loaded
 seasons likewise have zero unknown). Made attempts whose credited *stint*
 differs from the physical stint (stopped-clock substitutions) number
 9,055–12,232 per season; credited *possession* never differs from physical
-in these pins. Segment control points reconcile exactly to the score ledger
-per possession (0 mismatches in spot checks; stable possessions also match
-the frozen model-row points).
+in these pins. In spot checks, segment control points matched the
+score ledger per possession and stable possessions matched the frozen
+model rows. Comparing control points with admitted made attempts is a
+separate check. The excess points and their treatment are detailed below.
 
 **Exposure/solver.** One row per eligible possession on the full pool
 (stable + mixed), canonical `possession_weight` segment shares — identical
@@ -117,13 +118,12 @@ Shooter support is broad: median earlier this-season tries 68–88 (FT),
 ~9–10% (FT/FG2) and ~9% (FG3), falling back to the prior-season league rate
 through the declared padding.
 
-Separating rate-pool from denominator effects: holding the fits fixed,
-changing only the scored denominator moves `ft3p − raw` from −5.04 (dev
-mixed, raw MSE) to +0.84 level-free, and −19.95 (Silver mixed, raw) to +1.07
-level-free. Mixed possessions carry a −21 to −24 points/100 mean error for
-every arm (a disposition level the player-only solver cannot represent);
-raw-MSE deltas on that slice are therefore mostly bias × tiny prediction
-differences. Every level-aware view below removes that artifact.
+On the same mixed possessions, subtracting squared mean error changes
+the `ft3p − raw` MSE difference from −5.04 to +0.84 in development and
+from −19.95 to +1.07 in Silver. These comparisons hold both the fits and
+the scored denominator fixed. Every arm has a mean error of −21 to −24
+points per 100 on mixed possessions, so small shifts in prediction level
+can materially change raw MSE.
 
 **Points reconciliation and quarantine.** Admitted made points exceed segment
 control points by 2 (2018–19), 1 (2019–20), 2 (2023–24) and 3 (2024–25), and by
@@ -258,7 +258,10 @@ e.g. Gold ft3p−raw +1.4696 in v3 vs +1.4694 in v1). Hash verification is
 explicit: each split season's four parquet outputs are checked against its
 manifest, the manifest's pilot/row pins against `season_sources()`, and the
 canonical pilot/row tables against their pinned manifests before any read is
-trusted. Tests: `python -m pytest tests/test_m12_luck.py -q` (22 tests,
+trusted. The v3 digest above identifies the original research run.
+Since #589 the loader also refuses a manifest that omits any of the four
+required hashes, and the CLI creates its output exclusively.
+Tests: `python -m pytest tests/test_m12_luck.py -q` (26 tests,
 synthetic hand-computed rates, ownership, FT ordinals, boundary enforcement,
 recenter convention, stable-only estimation mask, quarantine, design/fit,
 all-metric paired intervals and the dev-only #548 rule).
