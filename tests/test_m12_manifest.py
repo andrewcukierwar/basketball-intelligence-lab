@@ -11,11 +11,17 @@ from bil.evaluation.m12_manifest import (
     EvidenceSource,
     Manifest,
     assert_forecast_fields,
+    bronze_entry_from_row,
     build_manifest,
     canonical_sources,
     coverage,
+    feature_entry_from_row,
+    forecast_excluded_fields,
+    pregame_field_names,
     retain_core_games,
+    schedule_entry_from_row,
     select_for_forecast,
+    select_retrospective,
 )
 
 RATING = date(2025, 11, 3)
@@ -426,3 +432,245 @@ def test_rating_date_omitted_rejects_observations_but_preserves_schedule():
     later = select_for_forecast(build_manifest([same_day]), cutoff=instant("2025-11-04T05:00:00Z"))
     assert not later.entries
     assert dict(later.exclusions)["rating_date_required_for_forecast"] == 1
+
+
+def test_retrospective_selector_is_explicit_labelled_and_not_promoted():
+    proxy = entry(
+        source=source(source_id="proxy-box", time_basis="retrospective_date_proxy"),
+        revision=revision(availability_basis="unknown", available_at=None, evidence_ref=None),
+    )
+    manifest = build_manifest([proxy])
+    strict = select_for_forecast(manifest, cutoff=CUTOFF, rating_date=RATING)
+    assert not strict.entries and not strict.is_retrospective
+    retro = select_retrospective(
+        manifest, cutoff=CUTOFF, rating_date=RATING, label="pinned-replay-fold-2021"
+    )
+    assert retro.is_retrospective and retro.mode == "retrospective"
+    assert retro.label == "pinned-replay-fold-2021"
+    assert [item.game_id for item in retro.entries] == ["0022500001"]
+    with pytest.raises(Exception, match="label"):
+        select_retrospective(manifest, cutoff=CUTOFF, rating_date=RATING, label="")
+
+
+def test_retrospective_selector_still_rejects_missing_and_postgame_inputs():
+    missing = entry(missing_reason="quarantined_upstream")
+    postgame = entry(
+        revision=revision(key="game:0022500040", content_sha256=digest(b"pg")),
+        game_id="0022500040",
+        field_names=("home_final",),
+    )
+    retro = select_retrospective(
+        build_manifest([missing, postgame]),
+        cutoff=CUTOFF,
+        rating_date=RATING,
+        label="pinned-replay",
+    )
+    assert not retro.entries
+    reasons = {reason for item in retro.quarantined for reason in item.reasons}
+    assert "missing_reason_entry_not_measured" in reasons
+    assert "postgame_field:home_final" in reasons
+    # Without a rating date, retrospective observations are still rejected.
+    no_rating = select_retrospective(
+        build_manifest([entry()]), cutoff=CUTOFF, label="pinned-replay"
+    )
+    assert not no_rating.entries
+    assert dict(no_rating.exclusions)["rating_date_required_for_forecast"] == 1
+
+
+def test_schedule_kind_requires_schedule_family():
+    disguised = entry(
+        revision=revision(key="game:0022500050", kind="schedule", content_sha256=digest(b"sched")),
+        game_id="0022500050",
+    )  # default source family is "box"
+    selected = select_for_forecast(build_manifest([disguised]), cutoff=CUTOFF, rating_date=RATING)
+    assert not selected.entries
+    assert dict(selected.exclusions)["schedule_kind_family_mismatch"] == 1
+
+
+def test_real_shaped_feature_row_maps_to_keyed_retrospective_entry():
+    row = {
+        "game_id": "0022100001",
+        "stream_revision": 2,
+        "team_id": "1610612701",
+        "player_id": "1620001",
+        "game_date": date(2021, 10, 19),
+        "observed_date": date(2021, 10, 20),
+        "season_type": "regular",
+        "fga": 12,
+        "xfg_sum": 5.5,
+    }
+    built = feature_entry_from_row(
+        row,
+        source=source(time_basis="retrospective_date_proxy", source_id="features-test"),
+        field_names=("fga", "xfg_sum"),
+        source_artifact_id="a" * 64,
+    )
+    assert built.game_id == "0022100001"
+    assert built.team_ids == ("1610612701",) and built.player_ids == ("1620001",)
+    assert built.revision.revision == 2
+    assert built.revision.observed_date == date(2021, 10, 20)
+    assert built.revision.observed_at == eastern_origin(date(2021, 10, 20))
+    assert len(built.revision.content_sha256) == 64
+    manifest = build_manifest([built])
+    day = date(2021, 10, 21)
+    retro = select_retrospective(
+        manifest, cutoff=eastern_origin(day), rating_date=day, label="real-shaped-replay"
+    )
+    assert [item.player_ids for item in retro.entries] == [("1620001",)]
+    strict = select_for_forecast(manifest, cutoff=eastern_origin(day), rating_date=day)
+    assert not strict.entries
+
+
+def test_real_shaped_bronze_row_maps_clocks_and_quarantine():
+    row = {
+        "game_id": "0029600001",
+        "revision": 1,
+        "available_at": instant("2026-12-10T22:52:00Z"),
+        "availability_basis": "capture_bound",
+        "ingested_at": "2026-12-10 17:51:57-05:00",
+        "observed_date": date(1996, 11, 1),
+        "game_date": date(1996, 11, 1),
+        "home_team_id": "1610612761",
+        "away_team_id": "1610612762",
+        "season_type": "regular",
+        "quality": "quarantined",
+        "finalized_at": instant("2026-12-11T05:00:00Z"),
+        "actual_tip_at": instant("1996-11-02T00:30:00Z"),
+    }
+    accepted = bronze_entry_from_row(
+        row,
+        source=source(
+            source_id="bronze-test",
+            family="lineup",
+            time_basis="retrospective_date_proxy",
+            quality_tier="bronze_historical_pbp",
+        ),
+        field_names=("game_date", "season_type"),
+        source_artifact_id="b" * 64,
+    )
+    assert accepted.revision.availability_basis == "capture_bound"
+    assert accepted.revision.available_at == instant("2026-12-10T22:52:00Z")
+    assert accepted.revision.finalized_at == instant("2026-12-11T05:00:00Z")
+    assert "actual_tip_at" not in accepted.field_names
+    cutoff = eastern_origin(date(1996, 12, 1))
+    retro = select_retrospective(
+        build_manifest([accepted]),
+        cutoff=cutoff,
+        rating_date=date(1996, 12, 1),
+        label="bronze-replay",
+    )
+    assert [item.game_id for item in retro.entries] == ["0029600001"]
+    quarantined = bronze_entry_from_row(
+        row,
+        source=accepted.source,
+        field_names=("game_date",),
+        source_artifact_id="b" * 64,
+        missing_reason="bronze_quarantined_no_modeling_exposure",
+    )
+    retro_q = select_retrospective(
+        build_manifest([quarantined]),
+        cutoff=cutoff,
+        rating_date=date(1996, 12, 1),
+        label="bronze-replay",
+    )
+    assert not retro_q.entries
+
+
+def test_forecast_excluded_fields_cover_real_schedule_columns():
+    columns = [
+        "game_id",
+        "designated_home",
+        "venue",
+        "rest_days",
+        "postgame_attendance",
+        "postgame_empty_reported",
+        "head_coach_id",
+        "coach_tenure_days",
+        "home_final",
+    ]
+    excluded = forecast_excluded_fields(columns)
+    assert "postgame_attendance" in excluded
+    assert "postgame_empty_reported" in excluded
+    assert "head_coach_id" in excluded
+    usable = pregame_field_names(columns)
+    assert "designated_home" in usable and "postgame_attendance" not in usable
+    assert_forecast_fields(usable)
+    row = {
+        "game_id": "0022500001",
+        "team_id": "1610612701",
+        "opponent_id": "1610612702",
+        "game_date": date(2025, 11, 3),
+        "designated_home": True,
+        "postgame_attendance": 18000,
+    }
+    built = schedule_entry_from_row(
+        row,
+        source=source(
+            source_id="ctx-test",
+            family="schedule_pregame_context",
+            time_basis="retrospective_date_proxy",
+        ),
+        field_names=pregame_field_names(columns),
+        source_artifact_id="c" * 64,
+    )
+    assert built.revision.kind == "schedule"
+    assert built.team_ids == ("1610612701", "1610612702")
+
+
+def test_retain_core_games_measures_required_presence():
+    rows = retain_core_games(
+        ["g1", "g2"],
+        {},
+        {},
+        {},
+        required_presence={"box": {"g1"}, "lineup": {"g1", "g2"}},
+    )
+    by_game = {row.game_id: row for row in rows}
+    assert by_game["g1"].core_retained is True
+    assert by_game["g2"].core_retained is False
+    assert by_game["g2"].missing[0][0] == "box"
+
+
+def test_missing_season_artifact_uses_schedule_denominator_not_null_rate():
+    schedule_games = {"0021700001", "0021700002"}
+    measured = coverage(schedule_games, set())
+    assert measured.numerator == 0 and measured.denominator == 2
+    assert measured.rate == 0.0  # schedule denominator known; artifact absence measured
+    unknown_universe = coverage([], set())
+    assert unknown_universe.rate is None  # no denominator at all stays null
+
+
+def test_earlier_feature_aggregate_unchanged_by_later_mutation():
+    def aggregate(entries):
+        return (
+            len({item.game_id for item in entries}),
+            len({player for item in entries for player in item.player_ids}),
+        )
+
+    first = entry()
+    later_roster = entry(
+        revision=revision(
+            revision=2,
+            content_sha256=digest(b"later-roster"),
+            available_at=instant("2025-11-04T04:59:00Z"),
+            observed_date=date(2025, 11, 3),
+        ),
+        player_ids=("p9",),
+    )
+    early = select_for_forecast(
+        build_manifest([first, later_roster]), cutoff=CUTOFF, rating_date=RATING
+    )
+    mutated = replace(
+        later_roster,
+        revision=replace(later_roster.revision, content_sha256=digest(b"mutated")),
+        player_ids=("pX", "pY"),
+    )
+    again = select_for_forecast(build_manifest([first, mutated]), cutoff=CUTOFF, rating_date=RATING)
+    assert aggregate(again.entries) == aggregate(early.entries) == (1, 5)
+    later_day = date(2025, 11, 4)
+    later = select_for_forecast(
+        build_manifest([first, mutated]),
+        cutoff=eastern_origin(later_day),
+        rating_date=later_day,
+    )
+    assert aggregate(later.entries) == (1, 2)

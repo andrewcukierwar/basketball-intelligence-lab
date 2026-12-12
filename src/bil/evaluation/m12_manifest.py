@@ -4,10 +4,13 @@ An entry maps one dated canonical revision to its game, team and player
 keys and records the source rights, content hash, release/capture clocks,
 freshness rule, units, quality tier, fallback and missing reason. Entries
 without traceable evidence are quarantined, never silently dropped.
-Forecast selection is strict-rolling only and admits witnessed sources
-only: retrospective date proxies, unknown time bases and entries carrying
-a missing reason are labelled in the manifest but can never become
-measured forecast inputs, whatever clocks their revision carries.
+Strict forecast selection admits witnessed sources only. A distinct,
+explicitly labelled retrospective selector follows ADR-0040 for pinned
+historical replays: retrospective date proxies may enter there, but the
+selection is marked ``retrospective`` with a caller-supplied label and is
+never silently promoted to strict. In both modes, entries carrying a
+missing reason, postgame fields or disallowed paths are never measured
+forecast inputs, whatever clocks their revision carries.
 """
 
 import json
@@ -15,13 +18,14 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Literal
 
 from bil.evaluation.eligibility import (
     Revision,
     ValidationError,
     digest,
+    eastern_origin,
     require,
     resolve_revisions,
 )
@@ -81,6 +85,25 @@ def is_disallowed_path(path: str) -> bool:
         return True
     tokens = {token for token in re.split(r"[^a-z0-9]+", lowered) if token}
     return bool(tokens & (DISALLOWED_PATH_PARTS | {"outcome"}))
+
+
+SCHEDULE_FAMILIES = frozenset({"schedule_pregame_context", "pregame_availability"})
+SelectionMode = Literal["strict_rolling", "retrospective"]
+
+
+def forecast_excluded_fields(columns: Iterable[str]) -> tuple[str, ...]:
+    """Columns that must never enter a forecast: postgame outcomes and coaches."""
+    return tuple(
+        sorted(
+            {column for column in columns if is_postgame_field(column) or "coach" in column.lower()}
+        )
+    )
+
+
+def pregame_field_names(columns: Iterable[str]) -> tuple[str, ...]:
+    """Forecast-usable columns: everything except the excluded postgame/coach fields."""
+    excluded = set(forecast_excluded_fields(columns))
+    return tuple(column for column in columns if column not in excluded)
 
 
 def assert_forecast_fields(fields: Iterable[str]) -> None:
@@ -174,12 +197,22 @@ class EvidenceEntry:
             reasons.append("retrospective_proxy_requires_observed_date_proxy")
         return tuple(reasons)
 
-    def forecast_rejection(self) -> str | None:
-        if self.source.time_basis != "witnessed_availability":
+    def forecast_rejection(self, *, allow_retrospective: bool = False) -> str | None:
+        if self.source.time_basis not in {
+            "witnessed_availability",
+            "retrospective_date_proxy",
+            "unknown",
+        }:
+            return "invalid_time_basis"
+        if not allow_retrospective and self.source.time_basis != "witnessed_availability":
             return f"time_basis_not_witnessed:{self.source.time_basis}"
+        if self.revision.kind == "schedule" and self.source.family not in SCHEDULE_FAMILIES:
+            return "schedule_kind_family_mismatch"
         if self.missing_reason:
             return "missing_reason_entry_not_measured"
-        if self.revision.availability_basis == "unknown" or self.revision.available_at is None:
+        if not allow_retrospective and (
+            self.revision.availability_basis == "unknown" or self.revision.available_at is None
+        ):
             return "availability_unknown_not_measured"
         declared = (*self.field_names, *(name for name, _unit in self.source.units))
         bad_fields = [field for field in declared if is_postgame_field(field)]
@@ -312,28 +345,215 @@ def build_manifest(entries: Iterable[EvidenceEntry]) -> Manifest:
     return Manifest(tuple(admitted), _sort_quarantined(quarantined))
 
 
+def row_content_sha256(row: Mapping[str, object]) -> str:
+    """Deterministic content hash for one pinned row (dates/instants via ``str``)."""
+    payload = json.dumps(dict(row), sort_keys=True, separators=(",", ":"), default=str)
+    return digest(payload.encode())
+
+
+def _as_date(value: object) -> date | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str) and value:
+        return date.fromisoformat(value[:10])
+    raise ValidationError(f"expected a date, got {value!r}")
+
+
+def _as_utc_instant(value: object) -> datetime | None:
+    if value is None:
+        return None
+    parsed: datetime
+    if isinstance(value, str):
+        text = value[:-1] + "+00:00" if value.endswith("Z") else value
+        parsed = datetime.fromisoformat(text)
+    elif isinstance(value, datetime):
+        parsed = value
+    else:
+        raise ValidationError(f"expected an instant, got {value!r}")
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _as_int(value: object, default: int) -> int:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        raise ValidationError(f"expected an integer, got {value!r}")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str) and value.strip().lstrip("-").isdigit():
+        return int(value)
+    raise ValidationError(f"expected an integer, got {value!r}")
+
+
+def _required_text(row: Mapping[str, object], key: str) -> str:
+    value = row.get(key)
+    require(value is not None and str(value).strip(), f"pinned row missing {key}")
+    return str(value).strip()
+
+
+def _observed_proxy_instant(observed_date: date | None) -> datetime | None:
+    """Eastern-midnight proxy instant for a retrospective observed date.
+
+    This is a date proxy, not a witnessed observation time; sources built
+    with it must declare ``retrospective_date_proxy`` time basis.
+    """
+    return eastern_origin(observed_date) if observed_date is not None else None
+
+
+def feature_entry_from_row(
+    row: Mapping[str, object],
+    *,
+    source: EvidenceSource,
+    field_names: Iterable[str],
+    source_artifact_id: str,
+) -> EvidenceEntry:
+    """Map one features-v2 ``player_game`` row to a keyed retrospective entry."""
+    game_id = _required_text(row, "game_id")
+    team_id = _required_text(row, "team_id")
+    player_id = _required_text(row, "player_id")
+    observed_date = _as_date(row.get("observed_date"))
+    revision = Revision(
+        key=f"{source.family}:{game_id}:{team_id}:{player_id}",
+        revision=_as_int(row.get("stream_revision"), 1),
+        source_artifact_id=source_artifact_id,
+        content_sha256=row_content_sha256(row),
+        kind="observation",
+        availability_basis="unknown",
+        available_at=None,
+        evidence_ref=None,
+        observed_date=observed_date,
+        observed_at=_observed_proxy_instant(observed_date),
+    )
+    return EvidenceEntry(
+        source,
+        revision,
+        game_id,
+        (team_id,),
+        (player_id,),
+        tuple(field_names),
+    )
+
+
+def bronze_entry_from_row(
+    row: Mapping[str, object],
+    *,
+    source: EvidenceSource,
+    field_names: Iterable[str],
+    source_artifact_id: str,
+    missing_reason: str | None = None,
+) -> EvidenceEntry:
+    """Map one bronze game/game-stream row (joined) to a keyed entry.
+
+    ``actual_tip_at``/``finalized_at`` may be present in the row as clocks;
+    they are not forecast fields unless the caller lists them in
+    ``field_names``, in which case selection rejects them fail-closed.
+    """
+    game_id = _required_text(row, "game_id")
+    observed_date = _as_date(row.get("observed_date")) or _as_date(row.get("game_date"))
+    basis_value = row.get("availability_basis")
+    basis: Literal["published", "capture_bound", "unknown"] = "unknown"
+    if basis_value == "published":
+        basis = "published"
+    elif basis_value == "capture_bound":
+        basis = "capture_bound"
+    available_at = _as_utc_instant(row.get("available_at")) if basis != "unknown" else None
+    teams = tuple(
+        text
+        for text in (
+            _required_text(row, "home_team_id") if row.get("home_team_id") else "",
+            _required_text(row, "away_team_id") if row.get("away_team_id") else "",
+        )
+        if text
+    )
+    ingested = row.get("ingested_at")
+    revision = Revision(
+        key=f"bronze:{game_id}",
+        revision=_as_int(row.get("revision"), 1),
+        source_artifact_id=source_artifact_id,
+        content_sha256=row_content_sha256(row),
+        kind="observation",
+        availability_basis=basis,
+        available_at=available_at,
+        evidence_ref=f"bronze-ingest:{ingested}" if ingested is not None else source.source_id,
+        observed_date=observed_date,
+        observed_at=_observed_proxy_instant(observed_date),
+        finalized_at=_as_utc_instant(row.get("finalized_at")),
+    )
+    return EvidenceEntry(
+        source,
+        revision,
+        game_id,
+        teams,
+        (),
+        tuple(field_names),
+        missing_reason=missing_reason,
+    )
+
+
+def schedule_entry_from_row(
+    row: Mapping[str, object],
+    *,
+    source: EvidenceSource,
+    field_names: Iterable[str],
+    source_artifact_id: str,
+) -> EvidenceEntry:
+    """Map one game-context team-game row to a keyed schedule entry."""
+    game_id = _required_text(row, "game_id")
+    team_id = _required_text(row, "team_id")
+    teams = tuple(
+        dict.fromkeys(
+            text
+            for text in (
+                team_id,
+                str(row["opponent_id"]).strip() if row.get("opponent_id") else "",
+            )
+            if text
+        )
+    )
+    revision = Revision(
+        key=f"schedule:{game_id}:{team_id}",
+        revision=1,
+        source_artifact_id=source_artifact_id,
+        content_sha256=row_content_sha256(row),
+        kind="schedule",
+        availability_basis="unknown",
+        available_at=None,
+        evidence_ref=None,
+        observed_date=_as_date(row.get("game_date")),
+    )
+    return EvidenceEntry(source, revision, game_id, teams, (), tuple(field_names))
+
+
 @dataclass(frozen=True)
 class ForecastSelection:
     entries: tuple[EvidenceEntry, ...]
     exclusions: tuple[tuple[str, int], ...]
     quarantined: tuple[Quarantine, ...]
+    mode: SelectionMode = "strict_rolling"
+    label: str | None = None
+
+    @property
+    def is_retrospective(self) -> bool:
+        return self.mode == "retrospective"
 
 
-def select_for_forecast(
+def _select(
     manifest: Manifest,
     *,
     cutoff: datetime,
-    rating_date: date | None = None,
-    families: Iterable[str] | None = None,
+    rating_date: date | None,
+    families: Iterable[str] | None,
+    mode: SelectionMode,
+    label: str | None,
 ) -> ForecastSelection:
-    """Select strict-rolling forecast inputs; mutating later rows cannot leak in.
-
-    Only witnessed, measured entries are admitted. Without a rating date the
-    played-before gate cannot be enforced, so non-schedule rows are rejected
-    rather than waved through on clocks alone. Revision resolution is
-    namespaced by (family, source), preserving distinct families that share
-    a canonical game key.
-    """
     allowed = None if families is None else set(families)
     candidates: list[EvidenceEntry] = []
     quarantined = list(manifest.quarantined)
@@ -348,8 +568,12 @@ def select_for_forecast(
             quarantined.append(_quarantine(entry, ordered))
             excluded[ordered[0]] += 1
             continue
-        rejection = entry.forecast_rejection()
-        if rejection is None and rating_date is None and entry.revision.kind != "schedule":
+        rejection = entry.forecast_rejection(allow_retrospective=mode == "retrospective")
+        if (
+            rejection is None
+            and rating_date is None
+            and not (entry.revision.kind == "schedule" and entry.source.family in SCHEDULE_FAMILIES)
+        ):
             rejection = "rating_date_required_for_forecast"
         if rejection is not None:
             quarantined.append(_quarantine(entry, (rejection,)))
@@ -379,7 +603,7 @@ def select_for_forecast(
     selection = resolve_revisions(
         namespaced,
         cutoff=cutoff,
-        mode="strict_rolling",
+        mode=mode,
         role="features",
         rating_date=rating_date,
     )
@@ -390,6 +614,62 @@ def select_for_forecast(
         tuple(by_identity[(revision.key, revision.revision)] for revision in selection.rows),
         tuple(sorted(excluded.items())),
         _sort_quarantined(quarantined),
+        mode,
+        label,
+    )
+
+
+def select_for_forecast(
+    manifest: Manifest,
+    *,
+    cutoff: datetime,
+    rating_date: date | None = None,
+    families: Iterable[str] | None = None,
+) -> ForecastSelection:
+    """Select strict-rolling forecast inputs; mutating later rows cannot leak in.
+
+    Only witnessed, measured entries are admitted. Without a rating date the
+    played-before gate cannot be enforced, so non-schedule rows are rejected
+    rather than waved through on clocks alone. Revision resolution is
+    namespaced by (family, source), preserving distinct families that share
+    a canonical game key.
+    """
+    return _select(
+        manifest,
+        cutoff=cutoff,
+        rating_date=rating_date,
+        families=families,
+        mode="strict_rolling",
+        label=None,
+    )
+
+
+def select_retrospective(
+    manifest: Manifest,
+    *,
+    cutoff: datetime,
+    rating_date: date | None = None,
+    families: Iterable[str] | None = None,
+    label: str,
+) -> ForecastSelection:
+    """Select labelled retrospective inputs for pinned replays (ADR-0040).
+
+    Distinct from strict selection: the caller must supply a non-empty
+    ``label`` and the result carries ``mode="retrospective"`` so it can
+    never be silently promoted to a strict forecast. Retrospective and
+    unknown time bases are admitted under eligibility's retrospective
+    resolution, but missing-reason, postgame-field, disallowed-path,
+    schedule-kind and duplicate-conflict rejections still apply, and
+    non-schedule rows still require a rating date.
+    """
+    require(bool(label), "retrospective selection requires an explicit label")
+    return _select(
+        manifest,
+        cutoff=cutoff,
+        rating_date=rating_date,
+        families=families,
+        mode="retrospective",
+        label=label,
     )
 
 
@@ -432,27 +712,49 @@ def retain_core_games(
     optional_presence: Mapping[str, Iterable[str]],
     missing_reasons: Mapping[str, str],
     fallbacks: Mapping[str, str],
+    *,
+    required_presence: Mapping[str, Iterable[str]] | None = None,
 ) -> tuple[GameCoverage, ...]:
-    """Keep every core (box+lineup) game; missing optional inputs get a fallback."""
+    """Keep every core (box+lineup) game; missing optional inputs get a fallback.
+
+    With ``required_presence``, ``core_retained`` is measured rather than
+    assumed: a game is retained only if present in every required family,
+    and required absences are reported in ``missing`` like optional ones.
+    """
     for family in optional_presence:
         require(bool(missing_reasons.get(family)), f"missing reason required for {family}")
         require(bool(fallbacks.get(family)), f"fallback required for {family}")
     presence = {family: set(games) for family, games in optional_presence.items()}
+    required = (
+        {family: set(games) for family, games in required_presence.items()}
+        if required_presence is not None
+        else {}
+    )
     rows = []
     for game_id in sorted(set(core_game_ids)):
         missing = tuple(
             (family, missing_reasons[family], fallbacks[family])
             for family in sorted(presence)
             if game_id not in presence[family]
+        ) + tuple(
+            (
+                family,
+                missing_reasons.get(family, "required_family_absent"),
+                fallbacks.get(family, "excluded_from_core_required_family_missing"),
+            )
+            for family in sorted(required)
+            if game_id not in required[family]
         )
-        rows.append(
-            GameCoverage(
-                game_id,
-                True,
-                tuple(family for family in sorted(presence) if game_id in presence[family]),
-                missing,
+        present = tuple(
+            sorted(
+                {
+                    *(family for family in presence if game_id in presence[family]),
+                    *(family for family in required if game_id in required[family]),
+                }
             )
         )
+        retained = all(game_id in games for games in required.values()) if required else True
+        rows.append(GameCoverage(game_id, retained, present, missing))
     return tuple(rows)
 
 

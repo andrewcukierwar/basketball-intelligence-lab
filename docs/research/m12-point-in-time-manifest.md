@@ -17,11 +17,25 @@ strict-rolling resolution, Eastern-midnight daily origin.
 
 ## Decisions (post-review, fail-closed)
 
-- **Witnessed sources only for forecasts.** Strict selection rejects
+- **Witnessed sources only for strict forecasts; labelled retrospective
+  replays are distinct (ADR-0040).** Strict selection rejects
   `retrospective_date_proxy` and `unknown` source time bases even when the
   revision carries plausible published/capture-bound clocks. Historical
-  pins stay descriptive manifest entries; they do not become measured
-  forecast inputs.
+  evidence enters pinned replays only through `select_retrospective`,
+  which requires a caller-supplied label, marks the result
+  `mode="retrospective"`, and can never be silently promoted to strict.
+  Missing-reason, postgame-field, disallowed-path, schedule-kind/family
+  mismatch and duplicate-conflict rejections apply in both modes.
+- **Real rows are mapped, not just declared.** Builders
+  (`feature_entry_from_row`, `bronze_entry_from_row`,
+  `schedule_entry_from_row`) map pinned `player_game` rows
+  (`stream_revision`, `observed_date`), bronze game/game-stream rows
+  (`revision`, capture-bound `available_at`, `finalized_at`; `actual_tip_at`
+  is a clock, never a forecast field) and game-context rows to keyed
+  entries with per-row content hashes. The coverage script builds them
+  from the pinned files and records manifest digests and admitted/
+  quarantined counts (schedule: 65,064 admitted, 0 quarantined; box
+  2021-22: 27,700 admitted, 0 quarantined).
 - **Missing is not measured.** Entries with a `missing_reason`, unknown
   availability, or invalid evidence are rejected/quarantined at selection,
   including for a hand-built `Manifest` that bypassed `build_manifest`.
@@ -59,15 +73,40 @@ strict-rolling resolution, Eastern-midnight daily origin.
 Both-team-positive means every team present in the matchup file has at
 least one `partial_possessions > 0` row for the game. #490 is reported only
 as a regular-only extension (2002-03, 2003-04, 2011-12, 2013-14) and #491
-bronze only as `bronze_historical_pbp` (1996-97…2001-02); neither is pooled
+bronze only as `bronze_historical_pbp` (1996-97…2002-03); neither is pooled
 into the 24,304 base. Spot denominator: 2021-22 box 1,306/1,323 schedule
 games, matchup intersection 1,305/1,306.
+
+Bronze accepted games are stream-quality `accepted` games present in
+`possession.parquet` — quarantined games contribute no modeling exposure
+and are reported separately (builds: `issue-491-two-rules-v4` for
+1996-97…2000-01, `issue-53-two-rules-v1` for 2001-02/2002-03):
+
+| Season | Accepted | Quarantined | Schedule denominator | Rate |
+| --- | ---: | ---: | ---: | ---: |
+| 1996-97 | 1,137 | 124 | — (ledger starts 2001-02) | null |
+| 1997-98 | 1,178 | 82 | — | null |
+| 1998-99 | 750 | 41 | — | null |
+| 1999-00 | 1,222 | 42 | — | null |
+| 2000-01 | 1,205 | 55 | — | null |
+| 2001-02 | 1,215 | 45 | 1,260 | 0.9643 |
+| 2002-03 | 1,257 | 20 | 1,277 | 0.9843 |
+
+The labelled retrospective selector over each season's built bronze
+manifest selects exactly the accepted games. Schedule quality is measured
+from real columns: designated-home and venue known on all 65,064 team
+rows, rest days known on 64,287 (777 first-in-season rows null);
+forecast-excluded fields derived from the schema are the postgame columns
+(`postgame_attendance`, `postgame_empty_reported`) and game-night coach
+columns (6), and `head_coach_id` is known on 0 rows in this pin. Lagged
+tracking counts measured players only (any non-null/non-NaN player-tracking
+metric): 2015-16 476/478 box players, 2021-22 605/606.
 
 ## Reproduction
 
 ```sh
 ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
-PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_manifest.py tests/test_evaluation.py -q
+PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_manifest.py tests/test_m12_coverage.py tests/test_evaluation.py -q
 "$ROOT/.venv/bin/ruff" format --check .
 "$ROOT/.venv/bin/ruff" check .
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m mypy
@@ -75,14 +114,16 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" scripts/m12_coverage.py \
   --data-root "$ROOT/data" --output <path outside the repository>
 ```
 
-The script verifies manifest SHA-256 values for the feature tables,
-matchup outputs and #490 segments (fail-closed) and prints
-`feature_base=24304 matchup_both=11517 intersect=10042`.
+The script verifies manifest SHA-256 values fail-closed for the feature
+tables, matchup outputs, #490 segments, the game-context parquet,
+lagged-tracking outputs, and bronze `game`/`game_stream`/`possession`
+files, and prints `feature_base=24304 matchup_both=11517 intersect=10042`.
 
 ## Limitations
 
 Historical pins are retrospective proxies, not witnessed availability; the
 witnessed pregame slot has no historical pin and falls back to the retained
 schedule-based row. Matchup `visible_from` is null in the pin, so its lag
-rule rests on the trailing-prior construction. Bronze seasons have no
-game-context schedule denominator, so their rates are null, not zero.
+rule rests on the trailing-prior construction. Bronze seasons before
+2001-02 have no game-context schedule denominator, so their rates are
+null, not zero.
