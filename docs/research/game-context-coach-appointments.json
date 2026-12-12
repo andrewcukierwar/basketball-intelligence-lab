@@ -14,6 +14,15 @@
     "interim": false,
     "excluded_dates": {
       "2007-04-16": "https://www.twincities.com/2007/04/16/bucks-102-hawks-96/"
+    },
+    "acting_coaches": {
+      "2007-04-16": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2006,
+        "source": "https://areyouwatchingthis.com/nba/news/20574-Williams-Patterson-help-Bucks-coast-past-Hawks",
+        "known_on": "2007-04-16"
+      }
     }
   },
   {
@@ -46,6 +55,22 @@
     "excluded_dates": {
       "2015-11-13": "https://www.espn.com/nba/story/_/id/14119750/atlanta-hawks-coach-mike-budenholzer-missing-game-due-family-emergency",
       "2017-03-05": "https://www.ksl.com/article/43384457"
+    },
+    "acting_coaches": {
+      "2015-11-13": {
+        "coach_name": "Kenny Atkinson",
+        "head_coach_id": "201690",
+        "identity_season_end_year": 2015,
+        "source": "https://www.espn.com/nba/story/_/id/14119750/atlanta-hawks-coach-mike-budenholzer-missing-game-due-family-emergency",
+        "known_on": "2015-11-13"
+      },
+      "2017-03-05": {
+        "coach_name": "Darvin Ham",
+        "head_coach_id": "203005",
+        "identity_season_end_year": 2017,
+        "source": "https://www.peachtreehoops.com/2017/3/5/14819612/mike-budenholzer-suspended-one-game-contact-with-official",
+        "known_on": "2017-03-05"
+      }
     }
   },
   {
@@ -65,6 +90,29 @@
       "2021-02-17": "https://www.espn.com/nba/story/_/id/30912207/atlanta-hawks-coach-lloyd-pierce-away-birth-child",
       "2021-02-19": "https://www.espn.com/nba/story/_/id/30912207/atlanta-hawks-coach-lloyd-pierce-away-birth-child",
       "2021-02-21": "https://www.espn.com/nba/recap/_/gameId/401267630"
+    },
+    "acting_coaches": {
+      "2021-02-17": {
+        "coach_name": "Nate McMillan",
+        "head_coach_id": "1778",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401267598",
+        "known_on": "2021-02-16"
+      },
+      "2021-02-19": {
+        "coach_name": "Nate McMillan",
+        "head_coach_id": "1778",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401267611",
+        "known_on": "2021-02-16"
+      },
+      "2021-02-21": {
+        "coach_name": "Nate McMillan",
+        "head_coach_id": "1778",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401267630",
+        "known_on": "2021-02-21"
+      }
     }
   },
   {
@@ -101,6 +149,46 @@
       "2022-01-05": "https://www.espn.com/nba/recap/_/gameId/401360440",
       "2022-01-07": "https://www.espn.com/nba/recap/_/gameId/401360440",
       "2022-01-09": "https://www.espn.com/nba/recap/_/gameId/401360440"
+    },
+    "acting_coaches": {
+      "2021-12-01": {
+        "coach_name": "Chris Jent",
+        "head_coach_id": "2607",
+        "identity_season_end_year": 2022,
+        "source": "https://www.ajc.com/sports/atlanta-hawks/asst-coach-jent-to-coach-game-vs-pacers-with-mcmillan-isolating-out-of-caution/IIXXMJGDQ5HXVKFCDRODCUMXDI/",
+        "known_on": "2021-12-01"
+      },
+      "2022-01-03": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360379",
+        "known_on": "2022-01-01",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32974520/sources-joe-prunty-serve-atlanta-hawks-acting-head-coach-nate-mcmillan-nba-covid-19-protocols"
+      },
+      "2022-01-05": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2022,
+        "source": "https://www.peachtreehoops.com/2022/1/6/22870067/hawks-huerter-make-clutch-plays-in-crucial-win-over-kings",
+        "known_on": "2022-01-01",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32974520/sources-joe-prunty-serve-atlanta-hawks-acting-head-coach-nate-mcmillan-nba-covid-19-protocols"
+      },
+      "2022-01-07": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2022,
+        "source": "https://www.click2houston.com/news/2022/01/08/lebron-leads-lakers-past-hawks-134-118-for-4th-straight-win",
+        "known_on": "2022-01-01",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32974520/sources-joe-prunty-serve-atlanta-hawks-acting-head-coach-nate-mcmillan-nba-covid-19-protocols"
+      },
+      "2022-01-09": {
+        "coach_name": "Chris Jent",
+        "head_coach_id": "2607",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360416",
+        "known_on": "2022-01-09"
+      }
     }
   },
   {
@@ -133,7 +221,16 @@
     "excluded_dates": {
       "2025-03-04": "https://www.espn.com/nba/story/_/id/44142105/hawks-coach-quin-snyder-back-missing-game-illness"
     },
-    "coverage_bound": "Through Atlanta's last completed game in the schedule pin, December 8"
+    "coverage_bound": "Through Atlanta's last completed game in the schedule pin, December 8",
+    "acting_coaches": {
+      "2025-03-04": {
+        "coach_name": "Igor Kokoskov",
+        "head_coach_id": "2166",
+        "identity_season_end_year": 2025,
+        "source": "https://www.espn.com/nba/story/_/id/44115190/hawks-coach-quin-snyder-misses-loss-bucks-illness",
+        "known_on": "2025-03-04"
+      }
+    }
   },
   {
     "team_id": 1610612738,
@@ -151,6 +248,23 @@
     "excluded_dates": {
       "2006-03-19": "https://www.sunjournal.com/2006/03/20/indy-keep-pace-celtics/",
       "2007-11-04": "https://www.theglobeandmail.com/sports/raptors-fire-blanks-but-keep-it-close/article690791/"
+    },
+    "acting_coaches": {
+      "2006-03-19": {
+        "coach_name": "Tony Brown",
+        "head_coach_id": "1655",
+        "identity_season_end_year": 2006,
+        "source": "https://web.archive.org/web/20060914040128/http://www.boston.com/sports/basketball/celtics/articles/2006/03/20/a_little_faith_goes_a_long_way_for_celtics?rss_id=Boston.com+--+Boston+Celtics+news",
+        "known_on": "2006-03-19"
+      },
+      "2007-11-04": {
+        "coach_name": "Tom Thibodeau",
+        "head_coach_id": "1301",
+        "identity_season_end_year": 2008,
+        "source": "https://www.theglobeandmail.com/sports/raptors-fire-blanks-but-keep-it-close/article690791/",
+        "known_on": "2007-11-04",
+        "known_on_source": "https://www.boston.com/sports/boston-celtics/2007/11/04/rivers_father_p"
+      }
     }
   },
   {
@@ -168,6 +282,15 @@
     "interim": false,
     "excluded_dates": {
       "2016-01-07": "https://www.cbsnews.com/detroit/news/celtics-stevens-misses-game-to-visit-ailing-former-player/"
+    },
+    "acting_coaches": {
+      "2016-01-07": {
+        "coach_name": "Jay Larranaga",
+        "head_coach_id": "203168",
+        "identity_season_end_year": 2016,
+        "source": "https://www.cbsnews.com/detroit/news/celtics-stevens-misses-game-to-visit-ailing-former-player/",
+        "known_on": "2016-01-07"
+      }
     }
   },
   {
@@ -200,6 +323,23 @@
     "excluded_dates": {
       "2022-12-27": "https://www.espn.com/nba/story/_/id/35361854/celtics-joe-mazzulla-returns-bench-eye-injury",
       "2022-12-29": "https://www.espn.com/nba/story/_/id/35361854/celtics-joe-mazzulla-returns-bench-eye-injury"
+    },
+    "acting_coaches": {
+      "2022-12-27": {
+        "coach_name": "Damon Stoudamire",
+        "head_coach_id": "757",
+        "identity_season_end_year": 2023,
+        "source": "https://www.espn.com/nba/story/_/id/35331050/celtics-coach-joe-mazzulla-misses-game-eye-irritation",
+        "known_on": "2022-12-27"
+      },
+      "2022-12-29": {
+        "coach_name": "Damon Stoudamire",
+        "head_coach_id": "757",
+        "identity_season_end_year": 2023,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401468680",
+        "known_on": "2022-12-29",
+        "known_on_source": "https://www.bostonglobe.com/2022/12/29/sports/joe-mazzulla-remains-sidelined-so-damon-stoudamire-again-coaches-celtics-this-time-against-clippers/"
+      }
     }
   },
   {
@@ -326,6 +466,84 @@
       "2018-03-30": "https://www.upi.com/Tyronn-Lue-returns-as-Cavaliers-host-Wizards/2301522892794/",
       "2018-04-01": "https://www.upi.com/Tyronn-Lue-returns-as-Cavaliers-host-Wizards/2301522892794/",
       "2018-04-03": "https://www.upi.com/Tyronn-Lue-returns-as-Cavaliers-host-Wizards/2301522892794/"
+    },
+    "acting_coaches": {
+      "2017-12-21": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=400975217",
+        "known_on": "2017-12-21",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/21840933/tyronn-lue-misses-cleveland-cavaliers-game-illness"
+      },
+      "2018-03-19": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/story/_/id/22833775/cleveland-cavaliers-coach-ty-lue-steps-back-focus-health",
+        "known_on": "2018-03-19"
+      },
+      "2018-03-21": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=400975811",
+        "known_on": "2018-03-19",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/22833775/cleveland-cavaliers-coach-ty-lue-steps-back-focus-health"
+      },
+      "2018-03-23": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=400975826",
+        "known_on": "2018-03-19",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/22833775/cleveland-cavaliers-coach-ty-lue-steps-back-focus-health"
+      },
+      "2018-03-25": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=400975840",
+        "known_on": "2018-03-19",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/22833775/cleveland-cavaliers-coach-ty-lue-steps-back-focus-health"
+      },
+      "2018-03-27": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=400975856",
+        "known_on": "2018-03-27"
+      },
+      "2018-03-28": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://web.archive.org/web/20250715144811/https://www.cleveland.com/cavs/2018/03/cavaliers_hornets_lebron_james_1.html",
+        "known_on": "2018-03-28"
+      },
+      "2018-03-30": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=400975877",
+        "known_on": "2018-03-30"
+      },
+      "2018-04-01": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=400975895",
+        "known_on": "2018-03-30",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/22966362/coach-tyronn-lue-rejoin-cleveland-cavaliers-observer"
+      },
+      "2018-04-03": {
+        "coach_name": "Larry Drew",
+        "head_coach_id": "1271",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=400975902",
+        "known_on": "2018-03-30",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/22966362/coach-tyronn-lue-rejoin-cleveland-cavaliers-observer"
+      }
     }
   },
   {
@@ -386,6 +604,16 @@
     "interim": false,
     "excluded_dates": {
       "2021-04-21": "https://apnews.com/article/sports-nba-health-coronavirus-pandemic-chicago-bulls-5922996be33431479f62f092915c8d06"
+    },
+    "acting_coaches": {
+      "2021-04-21": {
+        "coach_name": "Greg Buckner",
+        "head_coach_id": "203811",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401307679",
+        "known_on": "2021-04-21",
+        "known_on_source": "https://www.cbssports.com/nba/news/cavaliers-head-coach-jb-bickerstaff-to-miss-wednesdays-game-for-personal-reasons-greg-buckner-to-fill-role/"
+      }
     }
   },
   {
@@ -488,6 +716,16 @@
     "interim": false,
     "excluded_dates": {
       "2023-11-14": "https://www.hoopsrumors.com/2023/11/southwest-notes-sengun-mavs-lavine-zion-more.html"
+    },
+    "acting_coaches": {
+      "2023-11-14": {
+        "coach_name": "James Borrego",
+        "head_coach_id": "202435",
+        "identity_season_end_year": 2024,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401584110",
+        "known_on": "2023-11-14",
+        "known_on_source": "https://apnews.com/article/new-orleans-pelicans-willie-green-illness-james-borrego-ceca23a2e059e71b36a1cc62438fda31"
+      }
     }
   },
   {
@@ -604,6 +842,16 @@
     "interim": false,
     "excluded_dates": {
       "2018-04-01": "https://bleacherreport.com/articles/2767805-fred-hoiberg-out-for-wizards-vs-bulls-due-to-illness-jim-boylen-to-serve-as-hc"
+    },
+    "acting_coaches": {
+      "2018-04-01": {
+        "coach_name": "Jim Boylen",
+        "head_coach_id": "1256",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975890",
+        "known_on": "2018-04-01",
+        "known_on_source": "https://bleacherreport.com/articles/2767805-fred-hoiberg-out-for-wizards-vs-bulls-due-to-illness-jim-boylen-to-serve-as-hc"
+      }
     }
   },
   {
@@ -640,6 +888,56 @@
       "2021-12-31": "https://www.cbssports.com/nba/news/bulls-billy-donovan-becomes-fourth-head-coach-to-enter-health-and-safety-protocols/",
       "2022-01-01": "https://www.cbssports.com/nba/news/bulls-billy-donovan-becomes-fourth-head-coach-to-enter-health-and-safety-protocols/",
       "2026-02-19": "https://www.chicagotribune.com/2026/02/19/chicago-bulls-jaden-ivey-toronto-raptors"
+    },
+    "acting_coaches": {
+      "2021-12-26": {
+        "coach_name": "Chris Fleming",
+        "head_coach_id": "1627604",
+        "identity_season_end_year": 2022,
+        "source": "https://espn.com/nba/recap?gameId=401360318",
+        "known_on": "2021-12-24",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32934263/chicago-bulls-coach-billy-donovan-enters-nba-health-safety-protocols"
+      },
+      "2021-12-27": {
+        "coach_name": "Chris Fleming",
+        "head_coach_id": "1627604",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360321",
+        "known_on": "2021-12-24",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32934263/chicago-bulls-coach-billy-donovan-enters-nba-health-safety-protocols"
+      },
+      "2021-12-29": {
+        "coach_name": "Chris Fleming",
+        "head_coach_id": "1627604",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360338",
+        "known_on": "2021-12-24",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32934263/chicago-bulls-coach-billy-donovan-enters-nba-health-safety-protocols"
+      },
+      "2021-12-31": {
+        "coach_name": "Chris Fleming",
+        "head_coach_id": "1627604",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360349",
+        "known_on": "2021-12-24",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32934263/chicago-bulls-coach-billy-donovan-enters-nba-health-safety-protocols"
+      },
+      "2022-01-01": {
+        "coach_name": "Chris Fleming",
+        "head_coach_id": "1627604",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360360",
+        "known_on": "2021-12-24",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32934263/chicago-bulls-coach-billy-donovan-enters-nba-health-safety-protocols"
+      },
+      "2026-02-19": {
+        "coach_name": "Wes Unseld",
+        "head_coach_id": "1018",
+        "identity_season_end_year": 2026,
+        "source": "https://espn.com/nba/recap/_/gameId/401810652",
+        "known_on": "2026-02-18",
+        "known_on_source": "https://www.si.com/nba/bulls/onsi/news/wes-unseld-jr-talks-roster-turnover-as-he-steps-in-to-coach-bulls-vs-raptors-18"
+      }
     }
   },
   {
@@ -684,6 +982,111 @@
       "2005-03-10": "https://web.archive.org/web/20050322035010/http://www.chinadaily.com.cn/english/doc/2005-03/20/content_426497.htm",
       "2005-03-11": "https://web.archive.org/web/20050322035010/http://www.chinadaily.com.cn/english/doc/2005-03/20/content_426497.htm",
       "2005-03-13": "https://web.archive.org/web/20050322035010/http://www.chinadaily.com.cn/english/doc/2005-03/20/content_426497.htm"
+    },
+    "acting_coaches": {
+      "2005-01-20": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-21-sp-clippers21-story.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-01-21": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-01-23": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-01-24": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-01-26": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "http://sturminator.blogspot.com/2005/01/inflatable-mavs-man-is-pleased.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-01-29": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-02-01": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-02-02": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-02-04": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www2.kusports.com/news/2005/feb/05/indiana_pacers_snap/",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-02-06": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html",
+        "known_on": "2005-01-19",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-jan-19-sp-nbareport19-story.html"
+      },
+      "2005-03-10": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://archive.triblive.com/news/mavs-coach-nelson-to-miss-three-games-to-be-with-ill-wife/",
+        "known_on": "2005-03-10"
+      },
+      "2005-03-11": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://archive.triblive.com/news/mavs-coach-nelson-to-miss-three-games-to-be-with-ill-wife/",
+        "known_on": "2005-03-10",
+        "known_on_source": "https://archive.triblive.com/news/mavs-coach-nelson-to-miss-three-games-to-be-with-ill-wife/"
+      },
+      "2005-03-13": {
+        "coach_name": "Avery Johnson",
+        "head_coach_id": "2885",
+        "identity_season_end_year": 2005,
+        "source": "https://archive.triblive.com/news/mavs-coach-nelson-to-miss-three-games-to-be-with-ill-wife/",
+        "known_on": "2005-03-10",
+        "known_on_source": "https://archive.triblive.com/news/mavs-coach-nelson-to-miss-three-games-to-be-with-ill-wife/"
+      }
     }
   },
   {
@@ -715,6 +1118,15 @@
     "interim": false,
     "excluded_dates": {
       "2021-04-02": "https://www.espn.com/nba/story/_/id/31184686/dallas-mavericks-rick-carlisle-coach-friday-unexpected-positive-covid-19-test"
+    },
+    "acting_coaches": {
+      "2021-04-02": {
+        "coach_name": "Jamahl Mosley",
+        "head_coach_id": "202427",
+        "identity_season_end_year": 2020,
+        "source": "https://upi.com/Sports_News/NBA/2021/04/02/Mavericks-Rick-Carlisle-out-Friday-after-unexpected-positive-COVID-19-test/1741617410453",
+        "known_on": "2021-04-02"
+      }
     }
   },
   {
@@ -736,6 +1148,46 @@
       "2022-01-12": "https://www.clickorlando.com/sports/2022/01/16/porzingis-starts-fast-in-return-mavs-roll-past-magic-108-92/",
       "2022-01-14": "https://www.clickorlando.com/sports/2022/01/16/porzingis-starts-fast-in-return-mavs-roll-past-magic-108-92/",
       "2023-11-03": "https://apnews.com/article/ac2b4b8a7739cf2c890a29faef2f4b02"
+    },
+    "acting_coaches": {
+      "2022-01-07": {
+        "coach_name": "Sean Sweeney",
+        "head_coach_id": "204085",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360405",
+        "known_on": "2022-01-07",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/33013659/dallas-mavericks-coach-jason-kidd-enters-nba-health-safety-protocols"
+      },
+      "2022-01-09": {
+        "coach_name": "Sean Sweeney",
+        "head_coach_id": "204085",
+        "identity_season_end_year": 2022,
+        "source": "https://www.foxnews.com/sports/luka-doncic-triple-double-mavericks-beat-bulls",
+        "known_on": "2022-01-09"
+      },
+      "2022-01-12": {
+        "coach_name": "Sean Sweeney",
+        "head_coach_id": "204085",
+        "identity_season_end_year": 2022,
+        "source": "https://www.cbssports.com/nba/gametracker/live/NBA_20220112_DAL@NY",
+        "known_on": "2022-01-11",
+        "known_on_source": "https://www.si.com/nba/mavericks/onsi/news/kristaps-porzingis-return-cancelled-dallas-mavs-gameday-new-york-knicks"
+      },
+      "2022-01-14": {
+        "coach_name": "Sean Sweeney",
+        "head_coach_id": "204085",
+        "identity_season_end_year": 2022,
+        "source": "https://apnews.com/article/nba-sports-dallas-mavericks-tim-hardaway-jr-memphis-f11e36741151dff0f0bc6aa520ee4a0f",
+        "known_on": "2022-01-14"
+      },
+      "2023-11-03": {
+        "coach_name": "Sean Sweeney",
+        "head_coach_id": "204085",
+        "identity_season_end_year": 2024,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401584094",
+        "known_on": "2023-11-03",
+        "known_on_source": "https://abcnews.com/Sports/mavericks-jason-kidd-coach-nuggets-due-illness/story?id=104610855"
+      }
     }
   },
   {
@@ -769,6 +1221,22 @@
   },
   {
     "team_id": 1610612743,
+    "coach_name": "Michael Cooper",
+    "head_coach_id": null,
+    "identity_season_end_year": null,
+    "effective_from": "2004-12-28",
+    "effective_until": "2005-01-28",
+    "known_on": "2004-12-28",
+    "source": "https://www.summitdaily.com/sports/nuggets-fire-bzdelik",
+    "end_source": "https://www.summitdaily.com/sports/karl-back-in-the-nba-this-time-in-denver",
+    "midseason": true,
+    "offseason_change": false,
+    "interim": true,
+    "identity_gap": "No same-team row in the SportsDataverse coaching files; name and dates come from the cited sources.",
+    "excluded_dates": {}
+  },
+  {
+    "team_id": 1610612743,
     "coach_name": "George Karl",
     "head_coach_id": "1334",
     "identity_season_end_year": 2005,
@@ -780,7 +1248,7 @@
     "midseason": true,
     "offseason_change": false,
     "interim": false,
-    "coverage_bound": "Through the final game of the 2004\u201305 season"
+    "coverage_bound": "Through the final game of the 2004–05 season"
   },
   {
     "team_id": 1610612743,
@@ -824,6 +1292,220 @@
       "2010-04-25": "https://www.deseret.com/2010/4/24/20110841/utah-jazz-adrian-dantley-making-best-of-tough-situation/",
       "2010-04-28": "https://www.deseret.com/2010/4/24/20110841/utah-jazz-adrian-dantley-making-best-of-tough-situation/",
       "2010-04-30": "https://www.deseret.com/2010/4/24/20110841/utah-jazz-adrian-dantley-making-best-of-tough-situation/"
+    },
+    "acting_coaches": {
+      "2005-11-01": {
+        "coach_name": "Scott Brooks",
+        "head_coach_id": "418",
+        "identity_season_end_year": 2006,
+        "source": "https://www.denverpost.com/2005/11/01/no-banner-start-for-nuggets/",
+        "known_on": "2005-10-19",
+        "known_on_source": "https://www.denverpost.com/2005/10/19/nuggets-get-helping-hand-from-majerus"
+      },
+      "2005-11-02": {
+        "coach_name": "Scott Brooks",
+        "head_coach_id": "418",
+        "identity_season_end_year": 2006,
+        "source": "https://www.denverpost.com/2005/11/02/nuggets-in-0-2-hole/",
+        "known_on": "2005-10-19",
+        "known_on_source": "https://www.denverpost.com/2005/10/19/nuggets-get-helping-hand-from-majerus"
+      },
+      "2010-02-25": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/02/25/nuggets-hold-off-warriors/",
+        "known_on": "2010-02-16",
+        "known_on_source": "https://www.denverpost.com/2010/02/16/nuggets-coach-karl-will-miss-games-to-battle-cancer-2"
+      },
+      "2010-03-10": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/10/nuggets-rally-past-minnesota/",
+        "known_on": "2010-02-16",
+        "known_on_source": "https://www.denverpost.com/2010/02/16/nuggets-coach-karl-will-miss-games-to-battle-cancer-2"
+      },
+      "2010-03-12": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/12/melos-final-12-push-nuggets-past-hornets/",
+        "known_on": "2010-03-12"
+      },
+      "2010-03-13": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/13/smith-scores-30-in-nuggets-win-over-grizzlies/",
+        "known_on": "2010-03-12",
+        "known_on_source": "https://www.foxsports.com/stories/nba/nuggets-coach-karl-to-miss-three-more-road-games"
+      },
+      "2010-03-15": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/15/nuggets-six-game-winning-streak-ends-at-houston/",
+        "known_on": "2010-03-12",
+        "known_on_source": "https://www.foxsports.com/stories/nba/nuggets-coach-karl-to-miss-three-more-road-games"
+      },
+      "2010-03-18": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/18/melos-rebounds-help-nuggets-stay-ahead-of-hornets/",
+        "known_on": "2010-03-18"
+      },
+      "2010-03-20": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/20/nugs-cant-protect-home/",
+        "known_on": "2010-03-20"
+      },
+      "2010-03-23": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.espn.com/nba/news/story?id=5023269",
+        "known_on": "2010-03-23"
+      },
+      "2010-03-24": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/24/celtics-beat-nuggets-113-99-to-clinch-playoffs/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-03-26": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/26/a-shot-of-confidence/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-03-28": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/28/sense-of-urgency-as-nuggets-clinch/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-03-29": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/03/29/nowitzkis-triple-double-leads-mavs-past-nuggets/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-04-01": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/04/01/anthony-nuggets-bounce-back-to-top-blazers-109-92/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-04-03": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/04/03/anthony-nuggets-rally-past-clippers/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-04-07": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/04/07/nuggets-survive-scare-rally-behind-billups-to-beat-okc/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-04-08": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/04/08/nuggets-edge-lakers-take-over-no-2-spot-in-west/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-04-10": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/04/10/nuggets-waste-martins-return/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-04-12": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/04/12/nuggets-beat-grizzlies-123-101-in-home-finale/",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-04-13": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.foxsports.com/stories/nba/suns-123-nuggets-101",
+        "known_on": "2010-03-23",
+        "known_on_source": "https://www.espn.com/nba/news/story?id=5023269"
+      },
+      "2010-04-17": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://honoluluadvertiser.com/article/2010/Apr/17/br/hawaii100417044.html",
+        "known_on": "2010-04-16",
+        "known_on_source": "https://www.columbian.com/news/2010/apr/16/big-question-for-nuggets-how-does-k-mart-feel/"
+      },
+      "2010-04-19": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.deseret.com/2010/4/20/20109809/shorthanded-jazz-are-going-to-keep-after-them-nuggets/",
+        "known_on": "2010-04-16",
+        "known_on_source": "https://www.columbian.com/news/2010/apr/16/big-question-for-nuggets-how-does-k-mart-feel/"
+      },
+      "2010-04-23": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.deseret.com/2010/4/24/20110841/utah-jazz-adrian-dantley-making-best-of-tough-situation/",
+        "known_on": "2010-04-16",
+        "known_on_source": "https://www.columbian.com/news/2010/apr/16/big-question-for-nuggets-how-does-k-mart-feel/"
+      },
+      "2010-04-25": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.deseret.com/2010/4/26/20111217/utah-jazz-lack-of-offensive-teamwork-threatening-nuggets-season/",
+        "known_on": "2010-04-16",
+        "known_on_source": "https://www.columbian.com/news/2010/apr/16/big-question-for-nuggets-how-does-k-mart-feel/"
+      },
+      "2010-04-28": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.foxsports.com/stories/nba/nuggets-stay-alive-with-game-5-win",
+        "known_on": "2010-04-16",
+        "known_on_source": "https://www.columbian.com/news/2010/apr/16/big-question-for-nuggets-how-does-k-mart-feel/"
+      },
+      "2010-04-30": {
+        "coach_name": "Adrian Dantley",
+        "head_coach_id": "2872",
+        "identity_season_end_year": 2010,
+        "source": "https://www.denverpost.com/2010/04/30/jazz-eliminate-nuggets-in-game-6/",
+        "known_on": "2010-04-16",
+        "known_on_source": "https://www.columbian.com/news/2010/apr/16/big-question-for-nuggets-how-does-k-mart-feel/"
+      }
     }
   },
   {
@@ -1027,7 +1709,25 @@
       "2022-05-09": "https://www.mercurynews.com/2022/05/09/steve-kerr-enters-covid-protocols-ahead-of-warriors-grizzlies-game-4/",
       "2022-05-11": "https://www.espn.com/nba/recap?gameId=401434774"
     },
-    "coverage_bound": "Through Golden State's last completed game in the schedule pin, December 8"
+    "coverage_bound": "Through Golden State's last completed game in the schedule pin, December 8",
+    "acting_coaches": {
+      "2022-05-09": {
+        "coach_name": "Mike Brown",
+        "head_coach_id": "1658",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401434773",
+        "known_on": "2022-05-09",
+        "known_on_source": "https://www.mercurynews.com/2022/05/09/steve-kerr-enters-covid-protocols-ahead-of-warriors-grizzlies-game-4/"
+      },
+      "2022-05-11": {
+        "coach_name": "Mike Brown",
+        "head_coach_id": "1658",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401434774",
+        "known_on": "2022-05-10",
+        "known_on_source": "https://santacruzsentinel.com/2022/05/10/steve-kerr-out-with-covid-did-not-travel-with-warriors-to-memphis"
+      }
+    }
   },
   {
     "team_id": 1610612745,
@@ -1113,7 +1813,17 @@
     "offseason_change": true,
     "interim": false,
     "excluded_dates": {
-      "2022-12-11": "https://www.espn.com/nba/recap/_/gameId/401468566"
+      "2022-12-11": "https://www.espn.com/nba/recap/_/gameId/401468556"
+    },
+    "acting_coaches": {
+      "2022-12-11": {
+        "coach_name": "John Lucas",
+        "head_coach_id": "1786",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401468556",
+        "known_on": "2022-12-11",
+        "known_on_source": "https://clutchpoints.com/nba/houston-rockets/rockets-news-paul-silas-son-stephen-takes-leave-from-houston-amid-news-of-passing"
+      }
     }
   },
   {
@@ -1205,7 +1915,69 @@
       "2022-01-01": "https://www.latimes.com/sports/clippers/story/2022-01-01/clippers-get-big-road-win-with-late-rally-beat-nets",
       "2022-01-03": "https://www.latimes.com/sports/clippers/story/2022-01-03/clippers-suffer-routed-loss-to-timberwolves-without-several-key-players"
     },
-    "coverage_bound": "Through LA Clippers' last completed game in the schedule pin, December 8"
+    "coverage_bound": "Through LA Clippers' last completed game in the schedule pin, December 8",
+    "acting_coaches": {
+      "2021-12-31": {
+        "coach_name": "Brian Shaw",
+        "head_coach_id": "2888",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360353",
+        "known_on": "2021-12-31",
+        "known_on_source": "https://www.cbssports.com/nba/news/clippers-coach-ty-lue-enters-covid-19-protocols-team-announces"
+      },
+      "2022-01-01": {
+        "coach_name": "Brian Shaw",
+        "head_coach_id": "2888",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360361",
+        "known_on": "2021-12-31",
+        "known_on_source": "https://www.cbssports.com/nba/news/clippers-coach-ty-lue-enters-covid-19-protocols-team-announces"
+      },
+      "2022-01-03": {
+        "coach_name": "Brian Shaw",
+        "head_coach_id": "2888",
+        "identity_season_end_year": 2022,
+        "source": "https://www.latimes.com/sports/clippers/story/2022-01-03/clippers-suffer-routed-loss-to-timberwolves-without-several-key-players",
+        "known_on": "2021-12-31",
+        "known_on_source": "https://www.cbssports.com/nba/news/clippers-coach-ty-lue-enters-covid-19-protocols-team-announces"
+      }
+    }
+  },
+  {
+    "team_id": 1610612747,
+    "coach_name": "Rudy Tomjanovich",
+    "head_coach_id": null,
+    "identity_season_end_year": null,
+    "effective_from": "2004-07-10",
+    "effective_until": "2005-02-02",
+    "known_on": "2004-07-10",
+    "source": "https://www.latimes.com/archives/la-xpm-2004-jul-10-sp-rudy10-story.html",
+    "end_source": "https://www.latimes.com/archives/la-xpm-2005-feb-03-sp-lakers3-story.html",
+    "midseason": false,
+    "offseason_change": true,
+    "interim": false,
+    "excluded_dates": {
+      "2005-01-30": "https://www.latimes.com/archives/la-xpm-2005-jan-31-sp-lakers31-story.html",
+      "2005-02-01": "https://www.latimes.com/archives/la-xpm-2005-feb-03-sp-lakers3-story.html"
+    },
+    "identity_gap": "No same-team row in the SportsDataverse coaching files; name and dates come from the cited sources.",
+    "acting_coaches": {
+      "2005-01-30": {
+        "coach_name": "Frank Hamblen",
+        "head_coach_id": "1221",
+        "identity_season_end_year": 2005,
+        "source": "https://www.latimes.com/archives/la-xpm-2005-jan-31-sp-lakers31-story.html",
+        "known_on": "2005-01-30"
+      },
+      "2005-02-01": {
+        "coach_name": "Frank Hamblen",
+        "head_coach_id": "1221",
+        "identity_season_end_year": 2005,
+        "source": "https://www.espn.in/nba/news/story?id=1981564",
+        "known_on": "2005-02-01",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2005-feb-01-sp-lakerep1-story.html"
+      }
+    }
   },
   {
     "team_id": 1610612747,
@@ -1237,6 +2009,24 @@
     "excluded_dates": {
       "2006-11-01": "https://www.latimes.com/archives/la-xpm-2006-nov-01-sp-lakers1-story.html",
       "2009-04-10": "https://www.dailynews.com/2009/04/09/ailing-jackson-wont-coach-lakers-on-friday"
+    },
+    "acting_coaches": {
+      "2006-11-01": {
+        "coach_name": "Kurt Rambis",
+        "head_coach_id": "1272",
+        "identity_season_end_year": 2008,
+        "source": "https://www.latimes.com/archives/la-xpm-2006-nov-02-sp-lakers2-story.html",
+        "known_on": "2006-11-01",
+        "known_on_source": "https://www.latimes.com/archives/la-xpm-2006-nov-01-sp-lakers1-story.html"
+      },
+      "2009-04-10": {
+        "coach_name": "Kurt Rambis",
+        "head_coach_id": "1272",
+        "identity_season_end_year": 2009,
+        "source": "https://www.nbclosangeles.com/news/sports/lakers-losing-streak-in-portland-continues/2101157/",
+        "known_on": "2009-04-09",
+        "known_on_source": "https://www.dailynews.com/2009/04/09/ailing-jackson-wont-coach-lakers-on-friday"
+      }
     }
   },
   {
@@ -1255,6 +2045,22 @@
     "excluded_dates": {
       "2012-02-06": "https://www.sgvtribune.com/2012/02/06/brown-suspended-for-lakers-game-tonight-in-philly",
       "2012-04-13": "https://www.latimes.com/sports/lakers/la-xpm-2012-apr-13-la-sp-ln-brown-absent-for-personal-reasons-20120413-story.html"
+    },
+    "acting_coaches": {
+      "2012-02-06": {
+        "coach_name": "John Kuester",
+        "head_coach_id": "1212",
+        "identity_season_end_year": 2012,
+        "source": "https://www.sgvtribune.com/2012/02/06/brown-suspended-for-lakers-game-tonight-in-philly",
+        "known_on": "2012-02-06"
+      },
+      "2012-04-13": {
+        "coach_name": "John Kuester",
+        "head_coach_id": "1212",
+        "identity_season_end_year": 2012,
+        "source": "https://www.latimes.com/sports/lakers/la-xpm-2012-apr-13-la-sp-ln-brown-absent-for-personal-reasons-20120413-story.html",
+        "known_on": "2012-04-13"
+      }
     }
   },
   {
@@ -1301,6 +2107,24 @@
     "excluded_dates": {
       "2015-03-24": "https://www.espn.com/nba/story/_/id/12540513/byron-scott-los-angeles-lakers-miss-two-games-attend-funeral-services-mother-dorothy-scott",
       "2015-03-25": "https://www.espn.com/nba/story/_/id/12540513/byron-scott-los-angeles-lakers-miss-two-games-attend-funeral-services-mother-dorothy-scott"
+    },
+    "acting_coaches": {
+      "2015-03-24": {
+        "coach_name": "Paul Pressey",
+        "head_coach_id": "1332",
+        "identity_season_end_year": 2015,
+        "source": "https://www.latimes.com/sports/lakers/lakersnow/la-sp-ln-lakers-oklahoma-city-thunder-live-updates-20150324-story.html",
+        "known_on": "2015-03-22",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/12540513/byron-scott-los-angeles-lakers-miss-two-games-attend-funeral-services-mother-dorothy-scott"
+      },
+      "2015-03-25": {
+        "coach_name": "Paul Pressey",
+        "head_coach_id": "1332",
+        "identity_season_end_year": 2015,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400579359",
+        "known_on": "2015-03-22",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/12540513/byron-scott-los-angeles-lakers-miss-two-games-attend-funeral-services-mother-dorothy-scott"
+      }
     }
   },
   {
@@ -1337,6 +2161,51 @@
       "2021-12-25": "https://www.cbsnews.com/losangeles/news/frank-vogel-clears-covid-19-protocols/",
       "2021-12-28": "https://www.cbsnews.com/losangeles/news/frank-vogel-clears-covid-19-protocols/",
       "2021-12-29": "https://www.cbsnews.com/losangeles/news/frank-vogel-clears-covid-19-protocols/"
+    },
+    "acting_coaches": {
+      "2021-12-19": {
+        "coach_name": "David Fizdale",
+        "head_coach_id": null,
+        "identity_season_end_year": null,
+        "source": "https://www.espn.com/nba/story/_/id/32969191/los-angeles-lakers-coach-frank-vogel-clears-nba-covid-19-protocol",
+        "known_on": "2021-12-19",
+        "known_on_source": "https://www.latimes.com/sports/lakers/story/2021-12-19/lakers-coach-frank-vogel-enters-nbas-covid-protocols"
+      },
+      "2021-12-21": {
+        "coach_name": "David Fizdale",
+        "head_coach_id": null,
+        "identity_season_end_year": null,
+        "source": "https://www.espn.com/nba/story/_/id/32921862/lebron-james-hard-fully-assess-16-16-los-angeles-lakers-whole",
+        "known_on": "2021-12-21"
+      },
+      "2021-12-23": {
+        "coach_name": "David Fizdale",
+        "head_coach_id": null,
+        "identity_season_end_year": null,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360311",
+        "known_on": "2021-12-23"
+      },
+      "2021-12-25": {
+        "coach_name": "David Fizdale",
+        "head_coach_id": null,
+        "identity_season_end_year": null,
+        "source": "https://www.foxsports.com/stories/nba/christmas-game-shows-nets-lakers-going-opposite-directions",
+        "known_on": "2021-12-25"
+      },
+      "2021-12-28": {
+        "coach_name": "David Fizdale",
+        "head_coach_id": null,
+        "identity_season_end_year": null,
+        "source": "https://bleacherreport.com/articles/10022371-lakers-lebron-james-is-unbelievable-for-playing-center-vs-rockets-says-fizdale",
+        "known_on": "2021-12-28"
+      },
+      "2021-12-29": {
+        "coach_name": "David Fizdale",
+        "head_coach_id": null,
+        "identity_season_end_year": null,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360339",
+        "known_on": "2021-12-29"
+      }
     }
   },
   {
@@ -1395,7 +2264,7 @@
     "midseason": true,
     "offseason_change": false,
     "interim": false,
-    "coverage_bound": "Through the final game of the 2005\u201306 season"
+    "coverage_bound": "Through the final game of the 2005–06 season"
   },
   {
     "team_id": 1610612748,
@@ -1425,13 +2294,53 @@
     "midseason": false,
     "offseason_change": true,
     "interim": false,
-    "coverage_bound": "2023\u201324 media guide and Jan 2024 extension",
+    "coverage_bound": "2023–24 media guide and Jan 2024 extension",
     "excluded_dates": {
       "2018-03-25": "https://www.miamiherald.com/sports/nba/miami-heat/article238090174.html",
       "2019-12-04": "https://www.miamiherald.com/sports/nba/miami-heat/article238090174.html",
       "2022-03-26": "https://www.sun-sentinel.com/2022/03/26/erik-spoelstra-misses-heat-game-vs-nets-assistant-chris-quinn-serves-as-coach/",
       "2022-04-03": "https://www.sun-sentinel.com/2022/04/03/heats-erik-spoelstra-sidelined-in-toronto-by-covid-protocols-chris-quinn-again-coaches",
       "2022-04-05": "https://www.foxnews.com/sports/tyler-herro-heat-beat-hornets-5th-straight-victory"
+    },
+    "acting_coaches": {
+      "2018-03-25": {
+        "coach_name": "Dan Craig",
+        "head_coach_id": "203599",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975842",
+        "known_on": "2018-03-25"
+      },
+      "2019-12-04": {
+        "coach_name": "Dan Craig",
+        "head_coach_id": "203599",
+        "identity_season_end_year": 2020,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401160952",
+        "known_on": "2019-12-04"
+      },
+      "2022-03-26": {
+        "coach_name": "Chris Quinn",
+        "head_coach_id": "204226",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360930",
+        "known_on": "2022-03-26",
+        "known_on_source": "https://www.canoncitydailyrecord.com/2022/03/26/erik-spoelstra-to-miss-heat-game-vs-nets-assistant-chris-quinn-serving-as-coach-2"
+      },
+      "2022-04-03": {
+        "coach_name": "Chris Quinn",
+        "head_coach_id": "204226",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360991",
+        "known_on": "2022-04-03",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/33664370/miami-heat-coach-erik-spoelstra-health-safety-protocols-vs-toronto-raptors"
+      },
+      "2022-04-05": {
+        "coach_name": "Chris Quinn",
+        "head_coach_id": "204226",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401361000",
+        "known_on": "2022-04-04",
+        "known_on_source": "https://heavy.com/sports/nba/miami-heat/erik-spoelstra-out-update-return/"
+      }
     }
   },
   {
@@ -1565,6 +2474,144 @@
       "2016-01-19": "https://www.espn.com/nba/recap/_/gameId/400828568",
       "2016-01-22": "https://www.espn.com/nba/recap/_/gameId/400828568",
       "2016-01-23": "https://www.espn.com/nba/recap/_/gameId/400828568"
+    },
+    "acting_coaches": {
+      "2015-12-23": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828317",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2015-12-26": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.brewhoop.com/2015/12/26/10667772/bucks-raptors-nba-demar-derozan-kyle-lowry-jabari-parker-giannis-antetokounmpo",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2015-12-28": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.sportsnet.ca/basketball/nba/matthews-drives-mavericks-to-a-win-over-the-bucks/",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2015-12-29": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.brewhoop.com/2015/12/29/10686678/bucks-vs-thunder-final-score-khris-middleton-giannis-antetokounmpo-enes-kanter",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2015-12-31": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828371",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-02": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828387",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-04": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828403",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-05": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828409",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-08": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://archive.jsonline.com/sports/bucks/live-coverage-bucks-vs-mavericks-b99647622z1-364707171.html",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-10": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828449",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-12": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828460",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-13": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828465",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-15": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://archive.jsonline.com/sports/bucks/live-coverage-bucks-vs-hawks-b99651704z1-365496451.html",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-16": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828490",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-19": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828512",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-22": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.brewhoop.com/2016/1/23/10818202/bucks-vs-rockets-final-score-khris-middleton-greg-monroe-giannis-antetokounmpo",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      },
+      "2016-01-23": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828544",
+        "known_on": "2015-12-21",
+        "known_on_source": "https://www.dailyherald.com/20151221/pro-sports/bucks-prep-for-life-without-injured-coach-jason-kidd/"
+      }
     }
   },
   {
@@ -1599,6 +2646,37 @@
       "2022-01-07": "https://www.pressherald.com/2022/01/14/nba-roundup-wizards-unseld-the-16th-head-coach-to-enter-covid-protocols/",
       "2022-01-08": "https://www.pressherald.com/2022/01/14/nba-roundup-wizards-unseld-the-16th-head-coach-to-enter-covid-protocols/",
       "2022-01-10": "https://www.pressherald.com/2022/01/14/nba-roundup-wizards-unseld-the-16th-head-coach-to-enter-covid-protocols/"
+    },
+    "acting_coaches": {
+      "2022-01-05": {
+        "coach_name": "Darvin Ham",
+        "head_coach_id": "203005",
+        "identity_season_end_year": 2020,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360392",
+        "known_on": "2022-01-05",
+        "known_on_source": "https://www.channel3000.com/sports/milwaukee-bucks/espn-bucks-head-coach-budenholzer-enters-nba-s-health-and-safety-protocols/article_c07ffe6b-bea5-53ef-b658-5f42bb39c79f.html"
+      },
+      "2022-01-07": {
+        "coach_name": "Darvin Ham",
+        "head_coach_id": "203005",
+        "identity_season_end_year": 2020,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360402",
+        "known_on": "2022-01-07"
+      },
+      "2022-01-08": {
+        "coach_name": "Darvin Ham",
+        "head_coach_id": "203005",
+        "identity_season_end_year": 2020,
+        "source": "https://espn.com/nba/story/_/id/33060120/milwaukee-bucks-mike-budenholzer-returns-four-game-absence-clearing-protocol",
+        "known_on": "2022-01-08"
+      },
+      "2022-01-10": {
+        "coach_name": "Darvin Ham",
+        "head_coach_id": "203005",
+        "identity_season_end_year": 2020,
+        "source": "https://espn.com/nba/story/_/id/33060120/milwaukee-bucks-mike-budenholzer-returns-four-game-absence-clearing-protocol",
+        "known_on": "2022-01-10"
+      }
     }
   },
   {
@@ -1644,6 +2722,15 @@
     "interim": false,
     "excluded_dates": {
       "2024-01-27": "https://www.cbssports.com/nba/news/bucks-hire-doc-rivers-veteran-coach-finalizes-deal-to-take-over-after-adrian-griffins-firing/"
+    },
+    "acting_coaches": {
+      "2024-01-27": {
+        "coach_name": "Joe Prunty",
+        "head_coach_id": "101206",
+        "identity_season_end_year": 2024,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401585276",
+        "known_on": "2024-01-27"
+      }
     }
   },
   {
@@ -1786,6 +2873,95 @@
       "2013-01-25": "https://www.cbsnews.com/minnesota/news/adelman-says-wife-dealing-with-seizures/",
       "2013-01-26": "https://www.cbsnews.com/minnesota/news/adelman-says-wife-dealing-with-seizures/",
       "2014-02-10": "https://www.foxsports.com/stories/other/wolves-wednesday-adelman-returns-in-good-spirits"
+    },
+    "acting_coaches": {
+      "2013-01-08": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400278235",
+        "known_on": "2013-01-08"
+      },
+      "2013-01-09": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.foxnews.com/sports/coach-rick-adelman-misses-2nd-straight-game-for-minnesota-timberwolves-due-to-personal-reasons",
+        "known_on": "2013-01-09"
+      },
+      "2013-01-11": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400278256",
+        "known_on": "2013-01-10",
+        "known_on_source": "https://www.twincities.com/2013/01/10/timberwolves-coach-rick-adelman-will-miss-sundays-game-too"
+      },
+      "2013-01-13": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.twincities.com/2013/01/11/minnesota-timberwolves-interim-job-has-relit-a-fire-under-acting-coach-terry-porter",
+        "known_on": "2013-01-11",
+        "known_on_source": "https://www.twincities.com/2013/01/11/minnesota-timberwolves-interim-job-has-relit-a-fire-under-acting-coach-terry-porter"
+      },
+      "2013-01-14": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.chicagotribune.com/2013/01/14/brands-20-off-bench-lead-mavericks-to-113-98-win-over-timberwolves",
+        "known_on": "2013-01-14"
+      },
+      "2013-01-17": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400278301",
+        "known_on": "2013-01-16",
+        "known_on_source": "https://www.foxsports.com/stories/other/wolves-wednesday-adelman-pays-a-visit"
+      },
+      "2013-01-19": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400278317",
+        "known_on": "2013-01-19"
+      },
+      "2013-01-21": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.foxnews.com/sports/horford-hawks-down-injury-riddled-wolves",
+        "known_on": "2013-01-21"
+      },
+      "2013-01-23": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.foxnews.com/sports/brook-lyn-lopez-leads-nets-past-timberwolves-91-83-to-improve-to-12-2-under-carlesimo",
+        "known_on": "2013-01-23"
+      },
+      "2013-01-25": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.washingtonexaminer.com/sports/1394541/wizards-confident-in-return-to-washington",
+        "known_on": "2013-01-25"
+      },
+      "2013-01-26": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2013,
+        "source": "https://www.twincities.com/2013/01/26/bobcats-slip-past-timberwolves-102-101",
+        "known_on": "2013-01-26"
+      },
+      "2014-02-10": {
+        "coach_name": "Terry Porter",
+        "head_coach_id": "2522",
+        "identity_season_end_year": 2014,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400489641",
+        "known_on": "2014-02-10"
+      }
     }
   },
   {
@@ -1875,6 +3051,15 @@
     "coverage_bound": "Last source confirms ongoing appointment",
     "excluded_dates": {
       "2024-03-08": "https://www.espn.com/nba/recap/_/gameId/401585539"
+    },
+    "acting_coaches": {
+      "2024-03-08": {
+        "coach_name": "Micah Nori",
+        "head_coach_id": "202101",
+        "identity_season_end_year": 2024,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401585539",
+        "known_on": "2024-03-08"
+      }
     }
   },
   {
@@ -2092,6 +3277,22 @@
   },
   {
     "team_id": 1610612751,
+    "coach_name": "Kevin Ollie",
+    "head_coach_id": null,
+    "identity_season_end_year": null,
+    "effective_from": "2024-02-20",
+    "effective_until": "2024-04-22",
+    "known_on": "2024-02-20",
+    "source": "https://web.archive.org/web/20240224021102/https://apnews.com/article/nets-ollie-interim-coach-vaughn-160de93fe9f7af03c749d9bc68d6a9c2",
+    "end_source": "https://www.espn.com/nba/story/_/id/39995598/brooklyn-nets-officially-hire-jordi-fernandez-head-coach",
+    "midseason": true,
+    "offseason_change": false,
+    "interim": true,
+    "identity_gap": "No same-team row in the SportsDataverse coaching files; name and dates come from the cited sources.",
+    "excluded_dates": {}
+  },
+  {
+    "team_id": 1610612751,
     "coach_name": "Jordi Fernandez",
     "head_coach_id": "203759",
     "identity_season_end_year": 2024,
@@ -2262,6 +3463,22 @@
   },
   {
     "team_id": 1610612752,
+    "coach_name": "Mike Miller",
+    "head_coach_id": null,
+    "identity_season_end_year": null,
+    "effective_from": "2019-12-06",
+    "effective_until": "2020-07-30",
+    "known_on": "2019-12-06",
+    "source": "https://www.espn.com/nba/story/_/id/28238796/knicks-fire-david-fizdale-eastern-conference-worst-4-18-mark",
+    "end_source": "https://www.nbcsports.com/nba/news/knicks-hire-tom-thibodeau-as-coach",
+    "midseason": true,
+    "offseason_change": false,
+    "interim": true,
+    "identity_gap": "No same-team row in the SportsDataverse coaching files; name and dates come from the cited sources.",
+    "excluded_dates": {}
+  },
+  {
+    "team_id": 1610612752,
     "coach_name": "Tom Thibodeau",
     "head_coach_id": "1301",
     "identity_season_end_year": 2020,
@@ -2421,6 +3638,55 @@
       "2021-04-30": "https://www.espn.com/nba/recap?gameId=401307756",
       "2021-05-01": "https://www.espn.com/nba/recap?gameId=401307764",
       "2021-05-03": "https://www.espn.com/nba/recap?gameId=401307778"
+    },
+    "acting_coaches": {
+      "2021-04-25": {
+        "coach_name": "Ty Corbin",
+        "head_coach_id": "2821",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401307717",
+        "known_on": "2021-04-25"
+      },
+      "2021-04-26": {
+        "coach_name": "Ty Corbin",
+        "head_coach_id": "2821",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401307720",
+        "known_on": "2021-04-25",
+        "known_on_source": "https://www.foxnews.com/sports/magic-coach-steve-clifford-tests-positive-will-miss-games"
+      },
+      "2021-04-28": {
+        "coach_name": "Ty Corbin",
+        "head_coach_id": "2821",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401307736",
+        "known_on": "2021-04-25",
+        "known_on_source": "https://www.foxnews.com/sports/magic-coach-steve-clifford-tests-positive-will-miss-games"
+      },
+      "2021-04-30": {
+        "coach_name": "Ty Corbin",
+        "head_coach_id": "2821",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401307756",
+        "known_on": "2021-04-25",
+        "known_on_source": "https://www.foxnews.com/sports/magic-coach-steve-clifford-tests-positive-will-miss-games"
+      },
+      "2021-05-01": {
+        "coach_name": "Ty Corbin",
+        "head_coach_id": "2821",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401307764",
+        "known_on": "2021-04-25",
+        "known_on_source": "https://www.foxnews.com/sports/magic-coach-steve-clifford-tests-positive-will-miss-games"
+      },
+      "2021-05-03": {
+        "coach_name": "Ty Corbin",
+        "head_coach_id": "2821",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap?gameId=401307778",
+        "known_on": "2021-05-03",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/31383252/orlando-magic-coach-steve-clifford-cleared-health-safety-protocols"
+      }
     }
   },
   {
@@ -2562,6 +3828,88 @@
       "2026-04-09": "https://www.espn.com/nba/story/_/id/48425400/pacers-carlisle-miss-2-games-attend-daughter-spring-formal",
       "2026-04-10": "https://www.espn.com/nba/story/_/id/48425400/pacers-carlisle-miss-2-games-attend-daughter-spring-formal",
       "2026-10-30": "https://www.si.com/nba/pacers/onsi/what-a-man-rick-carlisle-honors-the-remarkable-life-and-legacy-of-his-father-01m646w9rfnt"
+    },
+    "acting_coaches": {
+      "2021-12-10": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2022,
+        "source": "https://www.sandiegouniontribune.com/2021/12/10/pacers-pull-away-late-to-beat-mavs-106-93-without-carlisle/",
+        "known_on": "2021-12-09",
+        "known_on_source": "https://www.fieldhousefiles.com/p/pacers-practice-cancelled-dec9"
+      },
+      "2021-12-13": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2022,
+        "source": "https://www.fieldhousefiles.com/p/inside-game-night-against-gsw",
+        "known_on": "2021-12-09",
+        "known_on_source": "https://www.fieldhousefiles.com/p/pacers-practice-cancelled-dec9"
+      },
+      "2021-12-15": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2022,
+        "source": "https://www.dailyherald.com/2021/12/15/jrue-holiday-helps-short-handed-bucks-beat-pacers-114-99/",
+        "known_on": "2021-12-09",
+        "known_on_source": "https://www.fieldhousefiles.com/p/pacers-practice-cancelled-dec9"
+      },
+      "2021-12-16": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360252",
+        "known_on": "2021-12-09",
+        "known_on_source": "https://www.fieldhousefiles.com/p/pacers-practice-cancelled-dec9"
+      },
+      "2022-03-24": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360915",
+        "known_on": "2022-03-24",
+        "known_on_source": "https://www.fieldhousefiles.com/p/carlisle-nwt-two-games"
+      },
+      "2022-03-26": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360928",
+        "known_on": "2022-03-24",
+        "known_on_source": "https://www.fieldhousefiles.com/p/carlisle-nwt-two-games"
+      },
+      "2022-10-28": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2023,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401468229",
+        "known_on": "2022-10-28",
+        "known_on_source": "https://www.seattletimes.com/sports/carlisle-to-miss-pacers-wizards-game-for-daughters-event/"
+      },
+      "2026-04-09": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2026,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401811022",
+        "known_on": "2026-04-07",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/48425400/pacers-carlisle-miss-2-games-attend-daughter-spring-formal"
+      },
+      "2026-04-10": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2026,
+        "source": "https://www.espn.com/nba/story/_/id/48425400/pacers-carlisle-miss-2-games-attend-daughter-spring-formal",
+        "known_on": "2026-04-07",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/48425400/pacers-carlisle-miss-2-games-attend-daughter-spring-formal"
+      },
+      "2026-10-30": {
+        "coach_name": "Lloyd Pierce",
+        "head_coach_id": "202603",
+        "identity_season_end_year": 2027,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401909282",
+        "known_on": "2026-10-28",
+        "known_on_source": "https://www.espn.com/nba/recap/_/gameId/401909884"
+      }
     }
   },
   {
@@ -2664,6 +4012,24 @@
     "excluded_dates": {
       "2021-12-30": "https://www.phillyvoice.com/sixers-coach-doc-rivers-covid-health-and-safety-protocols-tyler-johnson-myles-powell/",
       "2022-01-03": "https://www.mcall.com/2022/01/03/doc-rivers-feeling-terrific-while-in-health-and-safety-protocols-acting-coach-dan-burke-says/"
+    },
+    "acting_coaches": {
+      "2021-12-30": {
+        "coach_name": "Dan Burke",
+        "head_coach_id": "2515",
+        "identity_season_end_year": 2022,
+        "source": "https://www.inquirer.com/sixers/sixers-nets-joel-embiid-leads-76ers-to-victory-20211230.html",
+        "known_on": "2021-12-30",
+        "known_on_source": "https://www.phillyvoice.com/sixers-coach-doc-rivers-covid-health-and-safety-protocols-tyler-johnson-myles-powell/"
+      },
+      "2022-01-03": {
+        "coach_name": "Dan Burke",
+        "head_coach_id": "2515",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.ph/nba/recap/_/gameId/401360371",
+        "known_on": "2022-01-01",
+        "known_on_source": "https://www.inquirer.com/sixers/sixers-season-adversity-injuries-covid-simmons-embiid-rivers-20220102.html"
+      }
     }
   },
   {
@@ -2841,6 +4207,40 @@
       "2021-12-29": "https://basketnews.com/es/news-163125-monty-williams-out-of-covid-protocol-rejoins-suns.html",
       "2021-12-31": "https://basketnews.com/es/news-163125-monty-williams-out-of-covid-protocol-rejoins-suns.html",
       "2022-01-02": "https://basketnews.com/es/news-163125-monty-williams-out-of-covid-protocol-rejoins-suns.html"
+    },
+    "acting_coaches": {
+      "2021-12-27": {
+        "coach_name": "Kevin Young",
+        "head_coach_id": "202111",
+        "identity_season_end_year": 2022,
+        "source": "https://espn.com/nba/recap?gameId=401360324",
+        "known_on": "2021-12-27",
+        "known_on_source": "https://espn.com/nba/story/_/id/32946760/sources-phoenix-suns-coach-monty-williams-covid-19-protocol"
+      },
+      "2021-12-29": {
+        "coach_name": "Kevin Young",
+        "head_coach_id": "202111",
+        "identity_season_end_year": 2022,
+        "source": "https://espn.com/nba/recap/_/gameId/401360341",
+        "known_on": "2021-12-27",
+        "known_on_source": "https://arizonasports.com/nba/phoenix-suns/suns-elfrid-payton-clears-covid-19-protocols-eligible-to-play-vs-grizzlies"
+      },
+      "2021-12-31": {
+        "coach_name": "Kevin Young",
+        "head_coach_id": "202111",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360348",
+        "known_on": "2021-12-27",
+        "known_on_source": "https://arizonasports.com/nba/phoenix-suns/suns-elfrid-payton-clears-covid-19-protocols-eligible-to-play-vs-grizzlies"
+      },
+      "2022-01-02": {
+        "coach_name": "Kevin Young",
+        "head_coach_id": "202111",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360368",
+        "known_on": "2021-12-27",
+        "known_on_source": "https://arizonasports.com/nba/phoenix-suns/suns-elfrid-payton-clears-covid-19-protocols-eligible-to-play-vs-grizzlies"
+      }
     }
   },
   {
@@ -2975,6 +4375,48 @@
       "2021-12-31": "https://www.cbssports.com/nba/news/missing-coaches-patchwork-lineups-dot-hawks-blazers-matchup/",
       "2024-12-26": "https://katu.com/sports/trail-blazers/billups-absent-for-blazers-clashes-with-jazz-mavs-due-to-family-loss-chauncy-bjorkgren-nate",
       "2024-12-28": "https://katu.com/sports/trail-blazers/billups-absent-for-blazers-clashes-with-jazz-mavs-due-to-family-loss-chauncy-bjorkgren-nate"
+    },
+    "acting_coaches": {
+      "2021-12-27": {
+        "coach_name": "Scott Brooks",
+        "head_coach_id": "2623",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360325",
+        "known_on": "2021-12-27",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/32946853/sources-portland-trail-blazers-coach-chauncey-billups-enters-covid-19-protocol"
+      },
+      "2021-12-29": {
+        "coach_name": "Scott Brooks",
+        "head_coach_id": "2623",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360342",
+        "known_on": "2021-12-29",
+        "known_on_source": "https://www.blazersedge.com/2021/12/29/22859044/portland-trail-blazers-roster-covid-news-2021-chauncey-billups-new-players-g-league"
+      },
+      "2021-12-31": {
+        "coach_name": "Scott Brooks",
+        "head_coach_id": "2623",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360357",
+        "known_on": "2021-12-31",
+        "known_on_source": "https://www.blazersedge.com/2021/12/31/22861662/la-lakers-los-angeles-frank-vogel-covid-nba-portland-trail-blazers-damian-lillard-lebron-james"
+      },
+      "2024-12-26": {
+        "coach_name": "Nate Bjorkgren",
+        "head_coach_id": "201765",
+        "identity_season_end_year": 2025,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401704983",
+        "known_on": "2024-12-26",
+        "known_on_source": "https://katu.com/sports/trail-blazers/billups-absent-for-blazers-clashes-with-jazz-mavs-due-to-family-loss-chauncy-bjorkgren-nate"
+      },
+      "2024-12-28": {
+        "coach_name": "Nate Bjorkgren",
+        "head_coach_id": "201765",
+        "identity_season_end_year": 2025,
+        "source": "https://www.blazersedge.com/2024/12/29/24331794/portland-trail-blazers-dallas-mavericks-nba-interviews-deandre-ayton-sharpe-bjorkgren",
+        "known_on": "2024-12-26",
+        "known_on_source": "https://katu.com/sports/trail-blazers/billups-absent-for-blazers-clashes-with-jazz-mavs-due-to-family-loss-chauncy-bjorkgren-nate"
+      }
     }
   },
   {
@@ -3103,6 +4545,22 @@
     "midseason": false,
     "offseason_change": true,
     "interim": false
+  },
+  {
+    "team_id": 1610612758,
+    "coach_name": "Tyrone Corbin",
+    "head_coach_id": null,
+    "identity_season_end_year": null,
+    "effective_from": "2014-12-15",
+    "effective_until": "2015-02-12",
+    "known_on": "2014-12-15",
+    "source": "https://www.espn.com/nba/story/_/id/12031052/mike-malone-fired-sacramento-kings",
+    "end_source": "https://www.foxsports.com/stories/nba/george-karl-reaches-agreement-to-become-kings-coach",
+    "midseason": true,
+    "offseason_change": false,
+    "interim": true,
+    "identity_gap": "No same-team row in the SportsDataverse coaching files; name and dates come from the cited sources.",
+    "excluded_dates": {}
   },
   {
     "team_id": 1610612758,
@@ -3249,6 +4707,135 @@
       "2022-12-02": "https://www.espn.com/nba/story/_/id/35166715/spurs-gregg-popovich-2-games-medical-procedure",
       "2022-12-04": "https://www.espn.com/nba/story/_/id/35166715/spurs-gregg-popovich-2-games-medical-procedure",
       "2023-03-02": "https://apnews.com/article/popovich-sochan-vassell-spurs-pacers-ca4b8b7d4bee8cb3b7811024ccb52dcf"
+    },
+    "acting_coaches": {
+      "2012-04-25": {
+        "coach_name": "Mike Budenholzer",
+        "head_coach_id": "1371",
+        "identity_season_end_year": 2012,
+        "source": "http://birdieguy.blogspot.com/2012/04/spurs-update_28.html",
+        "known_on": "2012-04-25"
+      },
+      "2012-04-26": {
+        "coach_name": "Mike Budenholzer",
+        "head_coach_id": "1371",
+        "identity_season_end_year": 2012,
+        "source": "https://www.foxsports.com/stories/other/mills-leads-short-handed-spurs-past-warriors",
+        "known_on": "2012-04-26"
+      },
+      "2013-01-23": {
+        "coach_name": "Mike Budenholzer",
+        "head_coach_id": "1371",
+        "identity_season_end_year": 2012,
+        "source": "https://www.sbnation.com/ad/3909248/gregg-popovich-out-for-the-spurs-tonight",
+        "known_on": "2013-01-23"
+      },
+      "2013-01-25": {
+        "coach_name": "Mike Budenholzer",
+        "head_coach_id": "1371",
+        "identity_season_end_year": 2012,
+        "source": "https://www.espn.com/nba/recap?gameId=400278359",
+        "known_on": "2013-01-24",
+        "known_on_source": "https://www.si.com/nba/2013/01/24/san-antonio-spurs-tim-duncan-gregg-popovich"
+      },
+      "2014-11-26": {
+        "coach_name": "Ettore Messina",
+        "head_coach_id": "204015",
+        "identity_season_end_year": 2015,
+        "source": "https://apnews.com/spurs-popovich-undergoes-medical-procedure-b4578a0e01d84699aa3d9a350870bcda",
+        "known_on": "2014-11-26",
+        "known_on_source": "https://www.nbcsports.com/nba/news/gregg-popovich-to-miss-game-following-minor-medical-procedure"
+      },
+      "2014-11-28": {
+        "coach_name": "Ettore Messina",
+        "head_coach_id": "204015",
+        "identity_season_end_year": 2015,
+        "source": "https://www.foxnews.com/sports/popovich-is-out-again-after-undergoing-minor-medical-procedure-messina-to-coach-team",
+        "known_on": "2014-11-26",
+        "known_on_source": "https://apnews.com/spurs-popovich-undergoes-medical-procedure-b4578a0e01d84699aa3d9a350870bcda"
+      },
+      "2016-03-07": {
+        "coach_name": "Ettore Messina",
+        "head_coach_id": "204015",
+        "identity_season_end_year": 2016,
+        "source": "https://apnews.com/spurs-popovich-to-miss-2-games-because-of-family-issue-4ccf96e5b1bb43e7bbaa8700c9da00c6",
+        "known_on": "2016-03-07"
+      },
+      "2016-03-08": {
+        "coach_name": "Ettore Messina",
+        "head_coach_id": "204015",
+        "identity_season_end_year": 2016,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400828832",
+        "known_on": "2016-03-07",
+        "known_on_source": "https://apnews.com/spurs-popovich-to-miss-2-games-because-of-family-issue-4ccf96e5b1bb43e7bbaa8700c9da00c6"
+      },
+      "2018-04-19": {
+        "coach_name": "Ettore Messina",
+        "head_coach_id": "204015",
+        "identity_season_end_year": 2018,
+        "source": "https://www.nbcsports.com/nba/news/ettore-messina-to-coach-spurs-in-game-3-following-death-of-gregg-popovichs-wife",
+        "known_on": "2018-04-19"
+      },
+      "2018-04-22": {
+        "coach_name": "Ettore Messina",
+        "head_coach_id": "204015",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/story/_/id/23288951/lamarcus-aldridge-leads-san-antonio-spurs-game-4-win-golden-state-warriors",
+        "known_on": "2018-04-21",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/23276625/gregg-popovich-not-coach-san-antonio-spurs-game-4-vs-golden-state-warriors"
+      },
+      "2018-04-24": {
+        "coach_name": "Ettore Messina",
+        "head_coach_id": "204015",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap?gameId=401029456",
+        "known_on": "2018-04-23",
+        "known_on_source": "https://www.espn.co.uk/nba/story/_/id/23295733/assistant-ettore-messina-coach-san-antonio-spurs-gregg-popovich-game-5"
+      },
+      "2020-03-03": {
+        "coach_name": "Tim Duncan",
+        "head_coach_id": null,
+        "identity_season_end_year": null,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401161551",
+        "known_on": "2020-03-03"
+      },
+      "2021-05-15": {
+        "coach_name": "Mitch Johnson",
+        "head_coach_id": "1628188",
+        "identity_season_end_year": 2021,
+        "source": "https://arizonasports.com/nba/phoenix-suns/spurs-popovich-going-to-duncans-hof-induction-not-coaching-vs-suns",
+        "known_on": "2021-05-15"
+      },
+      "2022-11-20": {
+        "coach_name": "Brett Brown",
+        "head_coach_id": "2719",
+        "identity_season_end_year": 2023,
+        "source": "https://www.espn.com/nba/story/_/id/35072470/spurs-gregg-popovich-illness-sits-game-lakers",
+        "known_on": "2022-11-20"
+      },
+      "2022-12-02": {
+        "coach_name": "Brett Brown",
+        "head_coach_id": "2719",
+        "identity_season_end_year": 2023,
+        "source": "https://apnews.com/article/new-orleans-pelicans-san-antonio-spurs-nba-sports-zion-williamson-e988ca94031a24bcedfb785850bf8c11",
+        "known_on": "2022-12-02",
+        "known_on_source": "https://bleacherreport.com/articles/10057486-spurs-gregg-popovich-out-2-games-after-undergoing-minor-medical-procedure"
+      },
+      "2022-12-04": {
+        "coach_name": "Brett Brown",
+        "head_coach_id": "2719",
+        "identity_season_end_year": 2023,
+        "source": "https://apnews.com/article/san-antonio-spurs-phoenix-suns-nba-sports-cf90df6c5d47c82d573906b79be76218",
+        "known_on": "2022-12-02",
+        "known_on_source": "https://bleacherreport.com/articles/10057486-spurs-gregg-popovich-out-2-games-after-undergoing-minor-medical-procedure"
+      },
+      "2023-03-02": {
+        "coach_name": "Mitch Johnson",
+        "head_coach_id": "1628188",
+        "identity_season_end_year": 2023,
+        "source": "https://apnews.com/article/popovich-sochan-vassell-spurs-pacers-ca4b8b7d4bee8cb3b7811024ccb52dcf",
+        "known_on": "2023-03-02"
+      }
     }
   },
   {
@@ -3426,6 +5013,23 @@
     "excluded_dates": {
       "2008-02-11": "https://kvia.com/news/2008/02/11/raptors-coach-sam-mitchell-takes-leave/",
       "2008-02-13": "https://www.theglobeandmail.com/sports/triano-takes-his-place-in-history-in-stride/article1324311/"
+    },
+    "acting_coaches": {
+      "2008-02-11": {
+        "coach_name": "Mike Evans",
+        "head_coach_id": "1785",
+        "identity_season_end_year": 2008,
+        "source": "https://kvia.com/news/2008/02/11/raptors-coach-sam-mitchell-takes-leave/",
+        "known_on": "2008-02-11"
+      },
+      "2008-02-13": {
+        "coach_name": "Jay Triano",
+        "head_coach_id": "2472",
+        "identity_season_end_year": 2008,
+        "source": "https://www.theglobeandmail.com/sports/triano-takes-his-place-in-history-in-stride/article1324311/",
+        "known_on": "2008-02-11",
+        "known_on_source": "https://kvia.com/news/2008/02/11/raptors-coach-sam-mitchell-takes-leave/"
+      }
     }
   },
   {
@@ -3489,6 +5093,40 @@
       "2021-02-26": "https://www.sportsnet.ca/nba/article/raptors-remain-shorthanded-first-half-finale-vs-celtics/",
       "2021-03-03": "https://www.sportsnet.ca/nba/article/raptors-remain-shorthanded-first-half-finale-vs-celtics/",
       "2021-03-04": "https://www.sportsnet.ca/nba/article/raptors-remain-shorthanded-first-half-finale-vs-celtics/"
+    },
+    "acting_coaches": {
+      "2020-08-12": {
+        "coach_name": "Adrian Griffin",
+        "head_coach_id": "201878",
+        "identity_season_end_year": 2020,
+        "source": "https://www.espn.com/nba/story/_/id/29648263/raptors-nick-nurse-lets-assistant-adrian-griffin-take-coaching-reins-vs-sixers",
+        "known_on": "2020-08-12",
+        "known_on_source": "https://abcnews.com/Sports/raptors-nick-nurse-lets-assistant-adrian-griffin-coaching/story?id=72342084"
+      },
+      "2021-02-26": {
+        "coach_name": "Sergio Scariolo",
+        "head_coach_id": "1629144",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/story/_/id/30971994/down-six-coaches-sergio-scariolo-steps-lead-toronto-raptors-win",
+        "known_on": "2021-02-26",
+        "known_on_source": "https://www.si.com/nba/raptors/onsi/news/toronto-raptors-sergio-scariolo-nick-nurse-covid19-health-and-safety"
+      },
+      "2021-03-03": {
+        "coach_name": "Sergio Scariolo",
+        "head_coach_id": "1629144",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401309754",
+        "known_on": "2021-03-02",
+        "known_on_source": "https://www.espn.com/nba/story/_/id/30992532/toronto-raptors-return-minus-5-players-nick-nurse-wed-vs-detroit-pistons"
+      },
+      "2021-03-04": {
+        "coach_name": "Sergio Scariolo",
+        "head_coach_id": "1629144",
+        "identity_season_end_year": 2021,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401267712",
+        "known_on": "2021-03-04",
+        "known_on_source": "https://www.tsn.ca/nba/same-five-remain-players-out-as-toronto-raptors-take-on-boston-celtics-1.1602448"
+      }
     }
   },
   {
@@ -3551,6 +5189,32 @@
       "2022-01-30": "https://www.ksl.com/article/sports/utah-jazz/hes-a-little-less-intense-how-the-jazz-have-handled-a-week-without-quin-snyder/50342477",
       "2022-02-02": "https://www.ksl.com/article/sports/utah-jazz/hes-a-little-less-intense-how-the-jazz-have-handled-a-week-without-quin-snyder/50342477",
       "2022-02-04": "https://www.ksl.com/article/sports/utah-jazz/hes-a-little-less-intense-how-the-jazz-have-handled-a-week-without-quin-snyder/50342477"
+    },
+    "acting_coaches": {
+      "2022-01-30": {
+        "coach_name": "Alex Jensen",
+        "head_coach_id": "204007",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360576",
+        "known_on": "2022-01-30",
+        "known_on_source": "https://abcnews.com/Sports/utah-jazz-coach-quin-snyder-enters-covid-19/story?id=82570902"
+      },
+      "2022-02-02": {
+        "coach_name": "Alex Jensen",
+        "head_coach_id": "204007",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360598",
+        "known_on": "2022-01-30",
+        "known_on_source": "https://abcnews.com/Sports/utah-jazz-coach-quin-snyder-enters-covid-19/story?id=82570902"
+      },
+      "2022-02-04": {
+        "coach_name": "Alex Jensen",
+        "head_coach_id": "204007",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360612",
+        "known_on": "2022-01-30",
+        "known_on_source": "https://abcnews.com/Sports/utah-jazz-coach-quin-snyder-enters-covid-19/story?id=82570902"
+      }
     }
   },
   {
@@ -3743,6 +5407,53 @@
       "2022-01-13": "https://www.hoopsrumors.com/2022/01/covid-19-updates-grant-batum-herro-mcconnell-smart-t-jones-jenkins.html",
       "2022-01-14": "https://www.hoopsrumors.com/2022/01/covid-19-updates-grant-batum-herro-mcconnell-smart-t-jones-jenkins.html",
       "2022-01-17": "https://www.hoopsrumors.com/2022/01/covid-19-updates-grant-batum-herro-mcconnell-smart-t-jones-jenkins.html"
+    },
+    "acting_coaches": {
+      "2022-01-08": {
+        "coach_name": "Brad Jones",
+        "head_coach_id": "203797",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360410",
+        "known_on": "2022-01-08",
+        "known_on_source": "https://dailymemphian.com/article/26358/grizzlies-coach-taylor-jenkins-enters-health-safety-protocols"
+      },
+      "2022-01-09": {
+        "coach_name": "Brad Jones",
+        "head_coach_id": "203797",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360425",
+        "known_on": "2022-01-08",
+        "known_on_source": "https://dailymemphian.com/article/26358/grizzlies-coach-taylor-jenkins-enters-health-safety-protocols"
+      },
+      "2022-01-11": {
+        "coach_name": "Darko Rajakovic",
+        "head_coach_id": "204011",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360433",
+        "known_on": "2022-01-11",
+        "known_on_source": "https://basketnews.com/news-163617-grizzlies-darko-rajakovic-will-be-the-acting-head-coach-against-gsw.html"
+      },
+      "2022-01-13": {
+        "coach_name": "Darko Rajakovic",
+        "head_coach_id": "204011",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360447",
+        "known_on": "2022-01-13"
+      },
+      "2022-01-14": {
+        "coach_name": "Darko Rajakovic",
+        "head_coach_id": "204011",
+        "identity_season_end_year": 2022,
+        "source": "https://www.cbssports.com/nba/gametracker/live/NBA_20220114_DAL@MEM",
+        "known_on": "2022-01-14"
+      },
+      "2022-01-17": {
+        "coach_name": "Darko Rajakovic",
+        "head_coach_id": "204011",
+        "identity_season_end_year": 2022,
+        "source": "https://www.espn.com/nba/recap/_/gameId/401360477",
+        "known_on": "2022-01-17"
+      }
     }
   },
   {
@@ -3938,6 +5649,53 @@
       "2004-11-11": "https://www.spokesman.com/stories/2004/nov/18/pistons-topple-t-wolves/",
       "2004-11-13": "https://www.spokesman.com/stories/2004/nov/18/pistons-topple-t-wolves/",
       "2005-02-22": "https://www.spokesman.com/stories/2005/feb/23/shaq-injured-in-loss/"
+    },
+    "acting_coaches": {
+      "2004-11-05": {
+        "coach_name": "Gar Heard",
+        "head_coach_id": "1260",
+        "identity_season_end_year": 2005,
+        "source": "https://www.sunjournal.com/2004/11/06/raptors-pounce-pistons",
+        "known_on": "2004-11-04",
+        "known_on_source": "https://www.sunjournal.com/2004/11/04/detroit-coach-brown-7-to-10-days-surgery/"
+      },
+      "2004-11-06": {
+        "coach_name": "Gar Heard",
+        "head_coach_id": "1260",
+        "identity_season_end_year": 2005,
+        "source": "https://www.sunjournal.com/2004/11/07/bobcats-get-first-franchise-win/",
+        "known_on": "2004-11-04",
+        "known_on_source": "https://www.sunjournal.com/2004/11/04/detroit-coach-brown-7-to-10-days-surgery/"
+      },
+      "2004-11-08": {
+        "coach_name": "Gar Heard",
+        "head_coach_id": "1260",
+        "identity_season_end_year": 2005,
+        "source": "https://www.espn.com/nba/recap/_/gameId/241108012",
+        "known_on": "2004-11-04",
+        "known_on_source": "https://www.sunjournal.com/2004/11/04/detroit-coach-brown-7-to-10-days-surgery/"
+      },
+      "2004-11-11": {
+        "coach_name": "Gar Heard",
+        "head_coach_id": "1260",
+        "identity_season_end_year": 2005,
+        "source": "https://columbiabasinherald.com/news/2004/nov/13/nuggets-117-pistons-109-2/",
+        "known_on": "2004-11-11"
+      },
+      "2004-11-13": {
+        "coach_name": "Gar Heard",
+        "head_coach_id": "1260",
+        "identity_season_end_year": 2005,
+        "source": "https://deseret.com/2004/11/14/19861410/pistons-are-now-marked-men",
+        "known_on": "2004-11-13"
+      },
+      "2005-02-22": {
+        "coach_name": "Gar Heard",
+        "head_coach_id": "1260",
+        "identity_season_end_year": 2005,
+        "source": "https://nypost.com/2005/02/23/no-lo-contender-pistons-show-knicks-how-to-play-like-champs",
+        "known_on": "2005-02-22"
+      }
     }
   },
   {
@@ -4202,6 +5960,183 @@
       "2018-01-12": "https://www.hoopsrumors.com/2018/01/southeast-notes-clifford-gortat-waiters-hammond.html",
       "2018-01-13": "https://www.hoopsrumors.com/2018/01/southeast-notes-clifford-gortat-waiters-hammond.html",
       "2018-01-15": "https://www.hoopsrumors.com/2018/01/southeast-notes-clifford-gortat-waiters-hammond.html"
+    },
+    "acting_coaches": {
+      "2013-11-08": {
+        "coach_name": "Patrick Ewing",
+        "head_coach_id": "2523",
+        "identity_season_end_year": 2014,
+        "source": "https://www.espn.com/new-york/nba/story/_/id/9947762/charlotte-bobcats-coach-steve-clifford-undergoes-heart-procedure",
+        "known_on": "2013-11-08",
+        "known_on_source": "https://www.latimes.com/sports/lakers/lakersnow/la-sp-ln-charlotte-bobcats-steve-clifford-hospitalized-20131108-story.html"
+      },
+      "2017-12-04": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975090",
+        "known_on": "2017-12-04",
+        "known_on_source": "https://www.thecharlottepost.com/news/2017/12/04/sports/silas-steps-in-for-ill-clifford-hornets-respond-with-a-win/"
+      },
+      "2017-12-06": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975109",
+        "known_on": "2017-12-06"
+      },
+      "2017-12-08": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975118",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-09": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975128",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-11": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975145",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-13": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975163",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-15": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975169",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-16": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975180",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-18": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975192",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-20": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975205",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-22": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975227",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-23": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975232",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-27": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975252",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-29": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975274",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2017-12-31": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975288",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2018-01-02": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975298",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2018-01-05": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975323",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2018-01-10": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975349",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2018-01-12": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975364",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2018-01-13": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.espn.com/nba/recap/_/gameId/400975375",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      },
+      "2018-01-15": {
+        "coach_name": "Stephen Silas",
+        "head_coach_id": "2152",
+        "identity_season_end_year": 2018,
+        "source": "https://www.fox2detroit.com/sports/hornets-control-second-half-in-118-107-win-over-pistons",
+        "known_on": "2017-12-06",
+        "known_on_source": "https://www.cbssports.com/nba/news/hornets-coach-steve-clifford-away-for-immediate-future-to-address-health-issues/"
+      }
     }
   },
   {

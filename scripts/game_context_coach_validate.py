@@ -25,32 +25,52 @@ BASE = ["b2b", "win_pct"]
 COACH = ["log_tenure", "new_midseason_coach", "interim_coach", "offseason_coach_change"]
 
 
+def _identity_claims(appointments):
+    """Yield (team, coach, id, season) for every appointed and acting coach with an ID."""
+    for team, intervals in appointments.items():
+        for row in intervals:
+            if not row.get("end_source"):
+                raise ValueError(f"Missing last-date citation for {row['coach_name']}")
+            # load_coaches has already paired each coach ID with an integer season year.
+            if row["head_coach_id"] is not None:
+                yield (
+                    team,
+                    row["coach_name"],
+                    row["head_coach_id"],
+                    row["identity_season_end_year"],
+                )
+            for acting in row.get("acting_coaches", {}).values():
+                if acting["head_coach_id"] is not None:
+                    yield (
+                        team,
+                        acting["coach_name"],
+                        acting["head_coach_id"],
+                        acting["identity_season_end_year"],
+                    )
+
+
 def verify_identities(appointments, identity_root):
     assets = checked_assets(identity_root, ("nba_stats_coaches",))
     pins = {}
     with duckdb.connect() as db:
-        for team, intervals in appointments.items():
-            for row in intervals:
-                if not row.get("end_source"):
-                    raise ValueError(f"Missing last-date citation for {row['coach_name']}")
-                name = f"coaches_{row['identity_season_end_year']}.parquet"
-                if name not in pins:
-                    pins[name] = checked_asset(identity_root, assets, name)
-                found = db.execute(
-                    """SELECT count(*) FROM read_parquet(?)
-                    WHERE team_id = ? AND coach_id = ? AND coach_name = ?""",
-                    [str(pins[name]), team, int(row["head_coach_id"]), row["coach_name"]],
-                ).fetchone()
-                if not found or not found[0]:
-                    raise ValueError(
-                        f"Unverified coach identity for {row['coach_name']} and {team}"
-                    )
+        for team, coach, coach_id, year in _identity_claims(appointments):
+            name = f"coaches_{year}.parquet"
+            if name not in pins:
+                pins[name] = checked_asset(identity_root, assets, name)
+            found = db.execute(
+                """SELECT count(*) FROM read_parquet(?)
+                WHERE team_id = ? AND coach_id = ? AND coach_name = ?""",
+                [str(pins[name]), team, int(coach_id), coach],
+            ).fetchone()
+            if not found or not found[0]:
+                raise ValueError(f"Unverified coach identity for {coach} and {team}")
     return {name: sha256_path(path) for name, path in pins.items()}
 
 
 def margin_replay(ledger, scores):
     """Compare both heads on the same games with evidence on both coaches."""
-    known = ledger[ledger.head_coach_id.notna()].copy()
+    # Appointed coaches with an ID; acting stand-ins have no tenure and are left out.
+    known = ledger[ledger.head_coach_id.notna() & ledger.coach_tenure_days.notna()].copy()
     known["log_tenure"] = np.log1p(known.coach_tenure_days.astype(float))
     known["new_midseason_coach"] = known.midseason_coaching_change & known.coach_tenure_days.le(30)
     fields = [*BASE, *COACH]
@@ -167,8 +187,17 @@ def run(raw, ledger_path, coach_file, identity_root):
     scores["margin"] = scores.home_pts - scores.away_pts
     ledger = duckdb.read_parquet(str(file)).df()
     scope = ledger[ledger.season.ge(2004) & ledger.game_id.str.startswith(("002", "004"))].copy()
-    scope["documented"] = scope.head_coach_id.notna()
-    counts = scope.groupby("season").documented.agg(["size", "sum"])
+    scope["documented"] = scope.coach_role.notna()
+    scope["with_id"] = scope.head_coach_id.notna()
+    scope["acting"] = scope.coach_role.eq("acting")
+    scope["night"] = scope.game_night_coach_role.notna()
+    scope["night_named"] = scope.game_night_coach_name.notna()
+    scope["night_with_id"] = scope.game_night_coach_id.notna()
+    counts = scope.groupby("season").agg(
+        team_games=("documented", "size"),
+        appointments=("documented", "sum"),
+        game_night=("night", "sum"),
+    )
     historical = scope[scope.season.le(2025)]
     return {
         "appointment_sha256": manifest["coach_sha256"],
@@ -176,9 +205,12 @@ def run(raw, ledger_path, coach_file, identity_root):
         "coverage": {
             "historical_team_games": len(historical),
             "historical_appointments": int(historical.documented.sum()),
-            "seasons": counts.rename(columns={"size": "team_games", "sum": "appointments"})
-            .reset_index()
-            .to_dict("records"),
+            "historical_appointments_with_id": int(historical.with_id.sum()),
+            "historical_pregame_acting": int(historical.acting.sum()),
+            "historical_game_night": int(historical.night.sum()),
+            "historical_game_night_named": int(historical.night_named.sum()),
+            "historical_game_night_with_id": int(historical.night_with_id.sum()),
+            "seasons": counts.reset_index().to_dict("records"),
         },
         "predictive": margin_replay(ledger, scores),
         "style_windows": style_windows(raw, ledger),

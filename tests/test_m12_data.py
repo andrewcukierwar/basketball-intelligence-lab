@@ -3,9 +3,10 @@ from pathlib import Path
 
 import duckdb
 import numpy as np
+import pandas as pd
 import pytest
 
-from bil.data.game_context import _seed, coach_at, distance_miles, fill_missing_venues, ledger
+from bil.data.game_context import _seed, distance_miles, fill_missing_venues, ledger, pregame_coach
 from bil.data.m12_backfill import wanted
 from bil.features.defensive_tracking import Tier
 from bil.features.defensive_tracking_v2 import COUNTS, build, exposure_gate, matchup_rates
@@ -94,12 +95,13 @@ def test_context_uses_only_completed_prior_dates_and_known_coach_intervals():
         effective_until="2020-12-04",
         known_on="2020-12-02",
         head_coach_id="100",
+        identity_season_end_year=2021,
         source="verified bulletin",
         midseason=True,
         interim=True,
         offseason_change=False,
     )
-    assert coach_at([coach], date(2020, 12, 2)) is None
+    assert pregame_coach([coach], date(2020, 12, 2)) is None
     context = ledger(games, {"td garden": (42.37, -71.06)}, {1610612738: [coach]})
     home = context[context.designated_home]
     assert home.pregame_wins.tolist() == [0, 1, 1]
@@ -310,3 +312,63 @@ def test_roster_height_accepts_dated_combine_entrant_without_prior_roster(tmp_pa
     actual = roster_heights(tmp_path, 2020, history, box, date(2020, 12, 22)).set_index("player_id")
     assert list(actual.index) == [1, 2]
     assert actual.loc[2, "height_barefoot_in"] == 79.0
+
+
+def test_context_separates_pregame_and_game_night_coaches():
+    games = [
+        dict(
+            game_id=f"002200000{day}",
+            game_date=date(2020, 12, day),
+            season=2020,
+            home_team_id=1610612738,
+            away_team_id=1610612752,
+            home_pts=None,
+            away_pts=None,
+            espn_neutral=False,
+            venue="TD Garden",
+            city="Boston",
+            state="MA",
+            venue_id="x",
+            attendance=None,
+        )
+        for day in (1, 2, 3, 4)
+    ]
+    acting = dict(
+        coach_name="Acting Coach",
+        head_coach_id="200",
+        identity_season_end_year=2021,
+        source="recap",
+    )
+    coach = dict(
+        effective_from="2020-11-30",
+        effective_until="2020-12-10",
+        known_on="2020-11-29",
+        head_coach_id="100",
+        coach_name="Head Coach",
+        identity_season_end_year=2021,
+        source="bulletin",
+        midseason=False,
+        interim=False,
+        offseason_change=True,
+        excluded_dates={day: "absence" for day in ("2020-12-02", "2020-12-03", "2020-12-04")},
+        acting_coaches={
+            "2020-12-02": acting | {"known_on": "2020-12-02"},
+            "2020-12-03": acting | {"known_on": "2020-12-02"},
+        },
+    )
+    context = ledger(games, {"td garden": (42.37, -71.06)}, {1610612738: [coach]})
+    home = context[context.designated_home].set_index("game_id")
+    pregame = home[["head_coach_id", "coach_role", "interim_coach"]].astype(object)
+    night = home[["game_night_coach_id", "game_night_coach_role"]].astype(object)
+    # Game-day absence: the appointed coach is still the pregame expectation.
+    assert pregame.loc["0022000002"].tolist() == ["100", "appointed", False]
+    # Stand-in public the day before: pregame uses the acting coach, without tenure.
+    assert pregame.loc["0022000003"].tolist() == ["200", "acting", True]
+    assert (
+        home.loc["0022000003", "coach_tenure_days"] != home.loc["0022000003", "coach_tenure_days"]
+    )
+    assert night.loc["0022000001"].tolist() == ["100", "appointed"]
+    assert night.loc["0022000002"].tolist() == ["200", "acting"]
+    # An absence with no recorded stand-in keeps its role but no identity.
+    assert pd.isna(night.loc["0022000004", "game_night_coach_id"])
+    assert night.loc["0022000004", "game_night_coach_role"] == "acting"
