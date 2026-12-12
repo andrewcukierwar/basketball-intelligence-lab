@@ -102,6 +102,30 @@ match brute-force `window_contributions`/`historical_bbar` at first/mid/last
 dev dates for three teams; one game's brute-force snapshot reproduces its
 transition MAEs.
 
+## Lead-review fixes (follow-up commit on `ed58654`)
+
+- **Support roundoff:** `N_x` is mathematically integral, but repeated
+  `1/3`/`1/5` additions/removals could leave `19.999999999999996` for a true
+  20. `snap_support` (tolerance `1e-9`, integer-only) is now applied in
+  `build_direct_history`, `snapshot_history`, the screen driver, and at every
+  `N_MIN` comparison in both `role_minutes` and `evaluate_transition`, with
+  regression tests (builder accumulation at k=3/k=5, window expiry, threshold
+  behaviour in both paths).
+- **All-zero baseline:** rejected as unavailable (`ValueError`) in both
+  `role_minutes` and `proportional_minutes`; no longer labelled `no_vacancy`.
+- **Backward traversal:** `HistoryWindow`/`BoxWindow` snapshots now require
+  non-decreasing days and raise explicitly instead of reusing future rows.
+- **Stint continuity:** `direct_transitions` requires `stint_seq` to advance
+  by exactly 1. Real-pin check first: reviewed ledgers for 2022-23..2025-26
+  have **0** `stint_seq` gaps/duplicates and 0 same-period tiling gaps, so the
+  guard invents nothing and excludes nothing on real data.
+
+Constants, cohorts, bins and gate are unchanged (no tuning). The screen was
+rerun once after the fixes: **output byte-identical** to the pre-fix run —
+denominators (122,701 all / 108,875 active), pooled Δ −0.00525, per-season
+and slice figures, and gate PASS all unchanged. The fixes therefore change
+no real-data count; they close edge cases the previous run did not hit.
+
 ## Limitations
 
 - §5 is a retrospective proxy (observed-date clock, prior-box roster

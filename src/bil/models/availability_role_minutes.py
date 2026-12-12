@@ -43,6 +43,7 @@ N_MIN = 20.0
 CAP = 48.0
 BUDGET = 240.0
 BUDGET_TOL = 1e-6
+SUPPORT_TOL = 1e-9
 HISTORY_DAYS = 365
 
 LABEL_NO_VACANCY = "no_vacancy"
@@ -63,6 +64,20 @@ def tier_for_minutes(minutes: float) -> str | None:
     if minutes > 0:
         return "C"
     return None
+
+
+def snap_support(value: float) -> float:
+    """Snap tiny floating roundoff in an integral support count to the integer.
+
+    ``N_x`` is mathematically integral (each k-for-k transition contributes
+    exactly 1 to its leaver), but repeated ``1/3``/``1/5`` additions and
+    window removals can leave e.g. ``19.999999999999996`` for a true 20.
+    Only values within ``SUPPORT_TOL`` of an integer are snapped; every
+    other value is returned unchanged.  Used consistently by the candidate
+    (``role_minutes``) and the dev screen (``evaluate_transition``).
+    """
+    nearest = round(value)
+    return float(nearest) if abs(value - nearest) <= SUPPORT_TOL else value
 
 
 def _checked_inputs(
@@ -101,8 +116,11 @@ def proportional_minutes(
 
     ``a_i = b_i * m_i`` (weights applied once), then rescaled to 240 over
     positive ``a``; when ``sum(a) == 0`` the baseline itself is returned.
+    An all-zero baseline is unavailable (not a forecast) and is rejected.
     """
     _, b, m = _checked_inputs(baseline, multipliers, roster)
+    if math.fsum(b.values()) == 0:
+        raise ValueError("all-zero baseline is unavailable")
     adjusted = {player: b[player] * m[player] for player in b}
     total = math.fsum(adjusted.values())
     if total == 0:
@@ -159,9 +177,10 @@ def build_direct_history(
         for leaving in out_set:
             for entering in in_set:
                 weights[leaving, entering] += share
-    support: dict[int, float] = defaultdict(float)
+    raw_support: dict[int, float] = defaultdict(float)
     for (leaver, _), count in weights.items():
-        support[leaver] += count
+        raw_support[leaver] += count
+    support = {player: snap_support(value) for player, value in raw_support.items()}
     tiers = {
         player: tier_for_minutes(float(historical_bbar.get(player, 0.0))) for player in leavers
     }
@@ -280,7 +299,9 @@ def role_minutes(
     """
     roster_tuple, b, m = _checked_inputs(baseline, multipliers, roster)
     baseline_total = math.fsum(b.values())
-    if baseline_total > 0 and abs(baseline_total - BUDGET) > BUDGET_TOL:
+    if baseline_total == 0:
+        raise ValueError("all-zero baseline is unavailable")
+    if abs(baseline_total - BUDGET) > BUDGET_TOL:
         raise ValueError("frozen baseline must be rescaled to 240 regulation minutes")
     adjusted = {player: b[player] * m[player] for player in roster_tuple}
     adjusted_total = math.fsum(adjusted.values())
@@ -306,7 +327,7 @@ def role_minutes(
     elif not receivers:
         label = LABEL_NO_ELIGIBLE_RECEIVER
     elif not history.has_source or any(
-        history.support.get(player, 0.0) < N_MIN for player in vacancies
+        snap_support(history.support.get(player, 0.0)) < N_MIN for player in vacancies
     ):
         label = LABEL_THIN_HISTORY
     else:
@@ -359,7 +380,7 @@ def role_minutes(
                 if label == LABEL_ROLE_REDISTRIBUTION and candidate is not None
                 else 0.0
             ),
-            support=history.support.get(player, 0.0),
+            support=snap_support(history.support.get(player, 0.0)),
         )
         for player in roster_tuple
     )
@@ -427,14 +448,20 @@ def direct_transitions(stints: Sequence[StintRecord]) -> tuple[DirectTransition,
     """Extract per-team Out->In changes between consecutive same-period stints.
 
     ``stints`` must be one game/revision; interperiod changes are excluded.
-    Unequal-size changes are still emitted (consumers count/skip them) so a
-    malformed boundary cannot silently vanish from a denominator.
+    Consecutiveness requires ``stint_seq`` to advance by exactly 1: a gap
+    (or duplicate) breaks the pair so a substitution is never invented
+    across missing stints.  The pinned reviewed ledgers are contiguous in
+    ``stint_seq`` per game/revision (verified on 2022-23..2025-26 for this
+    guard).  Unequal-size changes are still emitted (consumers count/skip
+    them) so a malformed boundary cannot silently vanish from a denominator.
     """
     ordered = sorted(stints, key=lambda row: row.stint_seq)
     if len({(row.game_id, row.stream_revision) for row in ordered}) > 1:
         raise ValueError("direct transitions require one game and stream revision")
     emitted: list[DirectTransition] = []
     for previous, current in zip(ordered, ordered[1:], strict=False):
+        if current.stint_seq != previous.stint_seq + 1:
+            continue
         if current.period != previous.period:
             continue
         for side, before, after in (

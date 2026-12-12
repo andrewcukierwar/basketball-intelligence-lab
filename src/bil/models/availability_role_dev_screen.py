@@ -68,6 +68,7 @@ from bil.models.availability_role_minutes import (
     StintRecord,
     direct_transitions,
     share_sums,
+    snap_support,
     substitution_shares,
     tier_for_minutes,
 )
@@ -307,7 +308,7 @@ def evaluate_transition(
         return TransitionScore(category=CATEGORY_ZERO_ELIGIBLE)
     if any(baseline.get(p, 0.0) <= 0 for p in out_players):
         return TransitionScore(category=CATEGORY_NO_POSITIVE_B)
-    if any(history.support.get(p, 0.0) < N_MIN for p in out_players):
+    if any(snap_support(history.support.get(p, 0.0)) < N_MIN for p in out_players):
         return TransitionScore(category=CATEGORY_THIN_SUPPORT)
     if sums is None:
         sums = share_sums(history)
@@ -455,15 +456,16 @@ def snapshot_history(
 ) -> DirectHistory:
     """Build a ``DirectHistory`` from window contributions and ``b_bar``."""
     weights: dict[tuple[int, int], float] = defaultdict(float)
-    support: dict[int, float] = defaultdict(float)
+    raw_support: dict[int, float] = defaultdict(float)
     leavers: set[int] = set()
     for leaver, receiver, weight in contributions:
         weights[leaver, receiver] += weight
-        support[leaver] += weight
+        raw_support[leaver] += weight
         leavers.add(leaver)
+    support = {player: snap_support(value) for player, value in raw_support.items()}
     return DirectHistory(
         weights=dict(weights),
-        support=dict(support),
+        support=support,
         historical_tier={
             player: tier_for_minutes(float(bbar.get(player, 0.0))) for player in leavers
         },
@@ -487,8 +489,14 @@ class HistoryWindow:
         self._pending: list[_DatedContribs] = []
         self._active: list[_DatedContribs] = []
         self.weights: dict[tuple[int, int], float] = defaultdict(float)
+        self._last_day: date | None = None
 
     def snapshot(self, day: date) -> dict[tuple[int, int], float]:
+        if self._last_day is not None and day < self._last_day:
+            raise ValueError(
+                "history window days must be non-decreasing; refusing to reuse future rows"
+            )
+        self._last_day = day
         while self._pointer < len(self._dated) and self._dated[self._pointer].game_date < day:
             self._pending.append(self._dated[self._pointer])
             self._pointer += 1
@@ -525,8 +533,14 @@ class BoxWindow:
         self._pointer = 0
         self._active: list[BoxGame] = []
         self._totals: dict[int, float] = defaultdict(float)
+        self._last_day: date | None = None
 
     def snapshot(self, day: date) -> dict[int, float]:
+        if self._last_day is not None and day < self._last_day:
+            raise ValueError(
+                "history window days must be non-decreasing; refusing to reuse future rows"
+            )
+        self._last_day = day
         while self._pointer < len(self._games) and self._games[self._pointer].game_date < day:
             game = self._games[self._pointer]
             self._active.append(game)
@@ -635,12 +649,13 @@ def run_screen(data_root: Path) -> dict[str, Any]:
                         ):
                             bump(game.season_start, "excluded_burn_in")
                 continue
-            support: dict[int, float] = defaultdict(float)
+            raw_support: dict[int, float] = defaultdict(float)
             for (leaver, _receiver), weight in weights.items():
-                support[leaver] += weight
+                raw_support[leaver] += weight
+            support = {player: snap_support(value) for player, value in raw_support.items()}
             history = DirectHistory(
                 weights=weights,
-                support=dict(support),
+                support=support,
                 historical_tier={
                     player: tier_for_minutes(float(bbar.get(player, 0.0))) for player in support
                 },

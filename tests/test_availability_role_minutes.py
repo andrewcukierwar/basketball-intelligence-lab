@@ -15,9 +15,11 @@ from bil.models.availability_role_minutes import (
     direct_transitions,
     in_history_window,
     is_regular_game,
+    proportional_minutes,
     prospective_stream,
     proxy_stream,
     role_minutes,
+    snap_support,
     substitution_shares,
     tier_for_minutes,
 )
@@ -371,3 +373,56 @@ def test_baseline_contract_validation():
         role_minutes({1: 100.0}, {}, [1, 2], DirectHistory())
     with pytest.raises(ValueError):
         role_minutes({1: 240.0}, {}, [2], DirectHistory())
+
+
+def test_all_zero_baseline_is_unavailable_not_no_vacancy():
+    with pytest.raises(ValueError, match="all-zero baseline is unavailable"):
+        role_minutes({1: 0.0, 2: 0.0}, {}, [1, 2], DirectHistory())
+    with pytest.raises(ValueError, match="all-zero baseline is unavailable"):
+        role_minutes({}, {}, [1, 2], DirectHistory())
+    with pytest.raises(ValueError, match="all-zero baseline is unavailable"):
+        proportional_minutes({1: 0.0, 2: 0.0}, {}, [1, 2])
+
+
+def test_support_roundoff_snaps_to_integer_at_threshold():
+    # Mathematically integral counts corrupted only by float roundoff.
+    assert snap_support(19.999999999999996) == 20.0
+    assert snap_support(20.000000000000004) == 20.0
+    assert snap_support(19.999999) == 19.999999  # real shortfall is not snapped
+    assert snap_support(19.5) == 19.5
+    # Repeated 1/3 and 1/5 accumulation in the builder lands exactly on 20.
+    for size in (3, 5):
+        leavers = tuple(range(1, size + 1))
+        receivers = tuple(range(size + 1, 2 * size + 1))
+        history = build_direct_history([(leavers, receivers)] * 20, {1: 30.0})
+        assert history.support[1] == 20.0
+    # Candidate path: a support of 19.999...996 for a true-20 vacated player
+    # must not fall back to thin_history.
+    baseline = fx_baseline()
+    base_history = fx_history()
+    history = DirectHistory(
+        weights=base_history.weights,
+        support={
+            player: (19.999999999999996 if player == PID["X"] else value)
+            for player, value in base_history.support.items()
+        },
+        historical_tier=base_history.historical_tier,
+    )
+    result = role_minutes(baseline, {PID["X"]: 0.0}, fx_roster(baseline), history)
+    assert result.label == "role_redistribution"
+
+
+def test_direct_transitions_never_invent_subs_across_stint_seq_gaps():
+    def stint(seq, period, home, away):
+        return StintRecord("0020000001", 1, seq, period, seq * 1000, home, away)
+
+    gapped = [
+        stint(1, 1, (1, 2, 3, 4, 5), (6, 7, 8, 9, 10)),
+        stint(3, 1, (1, 2, 3, 4, 11), (6, 7, 8, 9, 10)),
+    ]
+    assert direct_transitions(gapped) == ()
+    duplicated = [
+        stint(1, 1, (1, 2, 3, 4, 5), (6, 7, 8, 9, 10)),
+        stint(1, 1, (1, 2, 3, 4, 11), (6, 7, 8, 9, 10)),
+    ]
+    assert direct_transitions(duplicated) == ()
