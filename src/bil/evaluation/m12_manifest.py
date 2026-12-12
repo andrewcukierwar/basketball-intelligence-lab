@@ -1,0 +1,485 @@
+"""Point-in-time evidence manifest for M12 historical forecasts (#537).
+
+An entry maps one dated canonical revision to its game, team and player
+keys and records the source rights, content hash, release/capture clocks,
+freshness rule, units, quality tier, fallback and missing reason. Entries
+without traceable evidence are quarantined, never silently dropped.
+Forecast selection is strict-rolling only: retrospective date proxies are
+labelled as such and can enter a historical forecast solely through the
+visibility rules in :mod:`bil.evaluation.eligibility`.
+"""
+
+import json
+from collections import Counter
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Literal
+
+from bil.evaluation.eligibility import (
+    Revision,
+    ValidationError,
+    digest,
+    require,
+    resolve_revisions,
+)
+
+TimeBasis = Literal["witnessed_availability", "retrospective_date_proxy", "unknown"]
+QualityTier = Literal[
+    "gold",
+    "silver",
+    "gold_silver_by_season_pin",
+    "bronze_historical_pbp",
+    "regular_only_extension",
+    "box_only",
+    "unknown_by_season_pin",
+]
+
+POSTGAME_FIELD_NAMES = frozenset(
+    {
+        "attendance",
+        "final_away_points",
+        "final_home_points",
+        "final_margin",
+        "final_score",
+        "final_total_points",
+        "home_win_final",
+        "margin_final",
+        "overtime_periods_final",
+        "postgame_attendance",
+        "result_final",
+        "total_final",
+        "win_final",
+    }
+)
+POSTGAME_FIELD_PREFIXES = ("actual_", "final_", "outcome_", "postgame_")
+DISALLOWED_PATH_PARTS = frozenset({"grading", "held_out", "outcomes", "postgame", "scorer"})
+
+
+def is_postgame_field(field: str) -> bool:
+    name = field.strip().lower()
+    return name in POSTGAME_FIELD_NAMES or name.startswith(POSTGAME_FIELD_PREFIXES)
+
+
+def is_disallowed_path(path: str) -> bool:
+    parts = {part.lower() for part in path.replace("\\", "/").split("/")}
+    return bool(parts & DISALLOWED_PATH_PARTS) or "postgame_" in path.lower()
+
+
+def assert_forecast_fields(fields: Iterable[str]) -> None:
+    for field in fields:
+        require(not is_postgame_field(field), f"postgame field is not a forecast input: {field}")
+
+
+@dataclass(frozen=True)
+class EvidenceSource:
+    """Pinned source declaration shared by entries from one artifact family."""
+
+    source_id: str
+    family: str
+    version: str
+    rights: str
+    quality_tier: QualityTier
+    time_basis: TimeBasis
+    units: tuple[tuple[str, str], ...]
+    fallback: str
+    freshness_rule: str
+    release_clock: str
+    required_for_core: bool = False
+    artifact_path: str | None = None
+
+    def validate(self) -> tuple[str, ...]:
+        reasons = []
+        for label, value in (
+            ("source_id", self.source_id),
+            ("family", self.family),
+            ("version", self.version),
+            ("rights", self.rights),
+            ("fallback", self.fallback),
+            ("freshness_rule", self.freshness_rule),
+            ("release_clock", self.release_clock),
+        ):
+            if not (isinstance(value, str) and value):
+                reasons.append(f"missing_{label}")
+        if self.time_basis not in {"witnessed_availability", "retrospective_date_proxy", "unknown"}:
+            reasons.append("invalid_time_basis")
+        if not self.units:
+            reasons.append("missing_units")
+        return tuple(reasons)
+
+
+@dataclass(frozen=True)
+class EvidenceEntry:
+    """One revision mapped to canonical keys, with its evidence clocks."""
+
+    source: EvidenceSource
+    revision: Revision
+    game_id: str
+    team_ids: tuple[str, ...]
+    player_ids: tuple[str, ...]
+    field_names: tuple[str, ...] = ()
+    artifact_path: str | None = None
+    missing_reason: str | None = None
+
+    @property
+    def identity(self) -> tuple[str, int]:
+        return self.revision.identity
+
+    @property
+    def path(self) -> str | None:
+        return self.artifact_path or self.source.artifact_path
+
+    def quarantine_reasons(self) -> tuple[str, ...]:
+        reasons = list(self.source.validate())
+        try:
+            self.revision.validate()
+        except ValidationError as exc:
+            reasons.append(str(exc))
+        if not self.game_id:
+            reasons.append("missing_canonical_game_key")
+        if not self.team_ids and not self.player_ids:
+            reasons.append("missing_canonical_team_or_player_key")
+        if any(not key for key in (*self.team_ids, *self.player_ids)):
+            reasons.append("empty_canonical_key")
+        if self.source.time_basis == "witnessed_availability" and (
+            self.revision.availability_basis == "unknown" or self.revision.available_at is None
+        ):
+            reasons.append("witnessed_availability_requires_availability_evidence")
+        if (
+            self.source.time_basis == "retrospective_date_proxy"
+            and self.revision.observed_date is None
+        ):
+            reasons.append("retrospective_proxy_requires_observed_date_proxy")
+        return tuple(reasons)
+
+    def forecast_rejection(self) -> str | None:
+        bad_fields = [field for field in self.field_names if is_postgame_field(field)]
+        if bad_fields:
+            return f"postgame_field:{bad_fields[0]}"
+        if self.path is not None and is_disallowed_path(self.path):
+            return "disallowed_data_path"
+        return None
+
+    def record(self) -> dict[str, object]:
+        revision = self.revision
+        return {
+            "source_id": self.source.source_id,
+            "family": self.source.family,
+            "version": self.source.version,
+            "rights": self.source.rights,
+            "quality_tier": self.source.quality_tier,
+            "time_basis": self.source.time_basis,
+            "release_clock": self.source.release_clock,
+            "freshness_rule": self.source.freshness_rule,
+            "fallback": self.source.fallback,
+            "required_for_core": self.source.required_for_core,
+            "units": dict(self.source.units),
+            "artifact_path": self.path,
+            "canonical_key": revision.key,
+            "revision": revision.revision,
+            "source_artifact_id": revision.source_artifact_id,
+            "content_sha256": revision.content_sha256,
+            "kind": revision.kind,
+            "availability_basis": revision.availability_basis,
+            "available_at": revision.available_at.isoformat()
+            if revision.available_at is not None
+            else None,
+            "evidence_ref": revision.evidence_ref,
+            "observed_date": revision.observed_date.isoformat()
+            if revision.observed_date is not None
+            else None,
+            "observed_at": revision.observed_at.isoformat()
+            if revision.observed_at is not None
+            else None,
+            "finalized_at": revision.finalized_at.isoformat()
+            if revision.finalized_at is not None
+            else None,
+            "game_id": self.game_id,
+            "team_ids": list(self.team_ids),
+            "player_ids": list(self.player_ids),
+            "field_names": list(self.field_names),
+            "missing_reason": self.missing_reason,
+        }
+
+
+@dataclass(frozen=True)
+class Quarantine:
+    source_id: str
+    canonical_key: str
+    revision: int | None
+    reasons: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Manifest:
+    """Admitted entries plus every quarantined input with its reason."""
+
+    entries: tuple[EvidenceEntry, ...]
+    quarantined: tuple[Quarantine, ...]
+
+    @property
+    def digest_sha256(self) -> str:
+        payload = "\n".join(
+            json.dumps(entry.record(), sort_keys=True, separators=(",", ":"))
+            for entry in self.entries
+        )
+        return digest(payload.encode())
+
+
+def build_manifest(entries: Iterable[EvidenceEntry]) -> Manifest:
+    admitted: list[EvidenceEntry] = []
+    quarantined: list[Quarantine] = []
+    seen: set[tuple[str, int]] = set()
+    for entry in entries:
+        reasons = list(entry.quarantine_reasons())
+        if entry.identity in seen and "duplicate_canonical_revision" not in reasons:
+            reasons.append("duplicate_canonical_revision")
+        if reasons:
+            quarantined.append(
+                Quarantine(
+                    entry.source.source_id or "unknown_source",
+                    entry.revision.key or "unknown_key",
+                    entry.revision.revision if isinstance(entry.revision.revision, int) else None,
+                    tuple(sorted(set(reasons))),
+                )
+            )
+            continue
+        seen.add(entry.identity)
+        admitted.append(entry)
+    admitted.sort(key=lambda item: item.identity)
+    return Manifest(tuple(admitted), tuple(quarantined))
+
+
+@dataclass(frozen=True)
+class ForecastSelection:
+    entries: tuple[EvidenceEntry, ...]
+    exclusions: tuple[tuple[str, int], ...]
+    quarantined: tuple[Quarantine, ...]
+
+
+def select_for_forecast(
+    manifest: Manifest,
+    *,
+    cutoff: datetime,
+    rating_date: date | None = None,
+    families: Iterable[str] | None = None,
+) -> ForecastSelection:
+    """Select strict-rolling forecast inputs; mutating later rows cannot leak in."""
+    allowed = None if families is None else set(families)
+    candidates: list[EvidenceEntry] = []
+    quarantined = list(manifest.quarantined)
+    excluded: Counter[str] = Counter()
+    for entry in manifest.entries:
+        if allowed is not None and entry.source.family not in allowed:
+            excluded["family_not_selected"] += 1
+            continue
+        rejection = entry.forecast_rejection()
+        if rejection is not None:
+            quarantined.append(
+                Quarantine(
+                    entry.source.source_id,
+                    entry.revision.key,
+                    entry.revision.revision,
+                    (rejection,),
+                )
+            )
+            excluded[rejection] += 1
+            continue
+        candidates.append(entry)
+    selection = resolve_revisions(
+        (entry.revision for entry in candidates),
+        cutoff=cutoff,
+        mode="strict_rolling",
+        role="features",
+        rating_date=rating_date,
+    )
+    by_identity = {entry.identity: entry for entry in candidates}
+    for reason, count in selection.exclusions:
+        excluded[reason] += count
+    return ForecastSelection(
+        tuple(by_identity[revision.identity] for revision in selection.rows),
+        tuple(sorted(excluded.items())),
+        tuple(quarantined),
+    )
+
+
+@dataclass(frozen=True)
+class CoverageCount:
+    numerator: int
+    denominator: int
+    present_outside_denominator: int = 0
+
+    @property
+    def rate(self) -> float | None:
+        """A null rate when there is no denominator; never a fabricated zero."""
+        return None if self.denominator == 0 else self.numerator / self.denominator
+
+    def record(self) -> dict[str, object]:
+        return {
+            "numerator": self.numerator,
+            "denominator": self.denominator,
+            "rate": self.rate,
+            "present_outside_denominator": self.present_outside_denominator,
+        }
+
+
+def coverage(denominator: Iterable[str], present: Iterable[str]) -> CoverageCount:
+    base = set(denominator)
+    seen = set(present)
+    return CoverageCount(len(base & seen), len(base), len(seen - base))
+
+
+@dataclass(frozen=True)
+class GameCoverage:
+    game_id: str
+    core_retained: bool
+    present_families: tuple[str, ...]
+    missing: tuple[tuple[str, str, str], ...]
+
+
+def retain_core_games(
+    core_game_ids: Iterable[str],
+    optional_presence: Mapping[str, Iterable[str]],
+    missing_reasons: Mapping[str, str],
+    fallbacks: Mapping[str, str],
+) -> tuple[GameCoverage, ...]:
+    """Keep every core (box+lineup) game; missing optional inputs get a fallback."""
+    for family in optional_presence:
+        require(bool(missing_reasons.get(family)), f"missing reason required for {family}")
+        require(bool(fallbacks.get(family)), f"fallback required for {family}")
+    presence = {family: set(games) for family, games in optional_presence.items()}
+    rows = []
+    for game_id in sorted(set(core_game_ids)):
+        missing = tuple(
+            (family, missing_reasons[family], fallbacks[family])
+            for family in sorted(presence)
+            if game_id not in presence[family]
+        )
+        rows.append(
+            GameCoverage(
+                game_id,
+                True,
+                tuple(family for family in sorted(presence) if game_id in presence[family]),
+                missing,
+            )
+        )
+    return tuple(rows)
+
+
+_PRIVATE_RIGHTS = "private_noncommercial_no_redistribution_upstream_unverified"
+
+
+def canonical_sources() -> tuple[EvidenceSource, ...]:
+    """Declared pins for the historical families (#537); live witnessed slots stay empty."""
+    return (
+        EvidenceSource(
+            "features-v2.1:player_game",
+            "box",
+            "features-v2.1",
+            _PRIVATE_RIGHTS,
+            "gold_silver_by_season_pin",
+            "retrospective_date_proxy",
+            (("minutes", "minutes"), ("points", "points"), ("fga", "attempts")),
+            "core_box_game_missing_means_no_core_row_reason_required",
+            "observed_date_strictly_before_eastern_rating_date",
+            "retrospective_cutoff_2026-07-01_not_witnessed_release",
+            required_for_core=True,
+        ),
+        EvidenceSource(
+            "features-v2.1:lineup_game",
+            "lineup",
+            "features-v2.1",
+            _PRIVATE_RIGHTS,
+            "gold_silver_by_season_pin",
+            "retrospective_date_proxy",
+            (("fga_for", "attempts"), ("fga_against", "attempts")),
+            "core_lineup_game_missing_means_no_core_row_reason_required",
+            "observed_date_strictly_before_eastern_rating_date",
+            "retrospective_cutoff_2026-07-01_not_witnessed_release",
+            required_for_core=True,
+        ),
+        EvidenceSource(
+            "features-v2.1:shot",
+            "shot",
+            "features-v2.1",
+            _PRIVATE_RIGHTS,
+            "gold_silver_by_season_pin",
+            "retrospective_date_proxy",
+            (("xfg", "probability_0_1"), ("xpts", "expected_points")),
+            "box_lineup_core_retained_missing_shot_explicit_never_zero",
+            "observed_date_strictly_before_eastern_rating_date",
+            "retrospective_cutoff_2026-07-01_not_witnessed_release",
+        ),
+        EvidenceSource(
+            "matchups-v2-remediation",
+            "matchup",
+            "matchups-v2",
+            _PRIVATE_RIGHTS,
+            "unknown_by_season_pin",
+            "retrospective_date_proxy",
+            (("partial_possessions", "possessions"), ("fga_pp", "per_partial_possession")),
+            "box_lineup_core_retained_missing_matchup_explicit_never_zero",
+            "strictly_prior_trailing_365_day_history_only_visible_from_null_in_pin",
+            "retrospective_cutoff_2026-07-01_not_witnessed_release",
+        ),
+        EvidenceSource(
+            "lagged-tracking-v2.1",
+            "lagged_tracking",
+            "lagged-tracking-v2.1",
+            _PRIVATE_RIGHTS,
+            "unknown_by_season_pin",
+            "retrospective_date_proxy",
+            (("drives_36", "per_36_minutes"), ("usage_share", "share_0_1")),
+            "box_lineup_core_retained_missing_tracking_explicit_never_zero",
+            "prior_completed_season_file_only_never_same_season_totals",
+            "retrospective_season_pin_not_witnessed_release",
+        ),
+        EvidenceSource(
+            "game-context-v3",
+            "schedule_pregame_context",
+            "game-context-v3",
+            _PRIVATE_RIGHTS,
+            "unknown_by_season_pin",
+            "retrospective_date_proxy",
+            (("rest_days", "days"), ("travel_miles", "miles"), ("win_pct", "share_0_1")),
+            "schedule_based_row_retained_even_when_pregame_batch_missing",
+            "standings_and_schedule_through_prior_games_only_postgame_fields_excluded",
+            "retrospective_cutoff_not_witnessed_schedule_version",
+        ),
+        EvidenceSource(
+            "stint-split-v1-issue490",
+            "lineup",
+            "stint-split-v1",
+            _PRIVATE_RIGHTS,
+            "regular_only_extension",
+            "retrospective_date_proxy",
+            (("possession_weight", "possession_share"),),
+            "regular_only_extension_never_pooled_as_playoffs_or_added_to_24304_base",
+            "regular_season_only_observed_strictly_before_cutoff",
+            "retrospective_cutoff_not_witnessed_release",
+        ),
+        EvidenceSource(
+            "issue-491-bronze",
+            "lineup",
+            "issue-491-two-rules-v4",
+            _PRIVATE_RIGHTS,
+            "bronze_historical_pbp",
+            "retrospective_date_proxy",
+            (("possession_weight", "possession_share"),),
+            "bronze_failure_falls_back_to_box_only_label_never_silent_upgrade",
+            "observed_date_strictly_before_cutoff_capture_bound_is_2026_capture_not_1996_release",
+            "capture_bound_2026_ingest_not_witnessed_1996_release",
+        ),
+        EvidenceSource(
+            "pregame-availability-witnessed",
+            "pregame_availability",
+            "m12-contract-pregame-v1",
+            "record_at_capture_no_historical_pin_in_this_manifest",
+            "unknown_by_season_pin",
+            "witnessed_availability",
+            (("play_probability", "probability_0_1"),),
+            "schedule_based_row_retained_missing_batch_explicit",
+            "visible_by_T_minus_25_freeze_T_minus_30_update_only",
+            "witnessed_schedule_version_required_no_retrospective_proxy",
+        ),
+    )
