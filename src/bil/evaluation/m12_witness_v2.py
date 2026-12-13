@@ -27,15 +27,22 @@ Scheme chosen (the grammar-compatible variant). The single game slot carries
 one v2 bundle payload containing, per arm, a hash-chained step list
 ``[initial, correction, correction, ...]``. The witness commits the whole
 chain dossier (and hence the declared head) at one witnessed instant. The
-verifier replays the chain: each correction step commits to the previous
-*admitted* step's payload hash plus a frozen reason code; only admitted steps
-advance the head, rejected steps are recorded without consuming it, and a
-duplicate step index is rejected (first valid step stands). A receipt is
-``witness_verified`` only when it matches the admitted chain head, the
-declared head equals the admitted head, its ``frozen_at`` equals the witnessed
-``seen`` instant, and (for corrections) its ``correction_of`` equal the final
-receipt of the predecessor step. A v1 #573 bundle verifies through the same
-wrapper as a chain of length 1.
+verifier replays the chain: each correction step's ``prev_payload_sha256``
+names the previous *admitted* step's payload hash, and carries a frozen
+reason code; only admitted steps advance the head, rejected steps are
+recorded without consuming it, and a duplicate step index is rejected (first
+valid step stands). Precisely what is (and is not) authenticated: a step's
+``payload_sha256`` covers that step's payload only — not its reason, kind,
+step index or prev-hash field. Those fields, and the ``bundle_sha256``
+self-digest (a consistency check an attacker can recompute; it adds no
+security), are integrity-protected only by the #540 witness signature over
+the whole bundle payload bytes. A receipt is ``witness_verified`` only when
+it matches the admitted chain head, the declared head equals the admitted
+head, its ``frozen_at`` equals the witnessed ``seen`` instant (required of
+*every* receipt matched to an admitted step, superseded predecessors
+included), and its ``correction_of`` matches its step kind (``None`` exactly
+for initial steps, the predecessor final receipt for corrections). A v1 #573
+bundle verifies through the same wrapper as a chain of length 1.
 
 Timing honesty. One slot witnessed once means one ``seen`` instant for the
 whole dossier: v2 proves the complete chain (including the corrected head
@@ -190,6 +197,15 @@ def build_correction_bundle_v2(
     cohort verifier's judgement, mirrored from #573 ``witness_bundle_payload``.
     The returned dict is the exact bytes payload to submit via
     ``m12_witness.submit(root, game_id, encode(bundle))``.
+
+    A correction whose normalized payload is identical to its predecessor's
+    is refused: it changes only stripped fields (``frozen_at``,
+    ``prev_receipt_id``, ``correction_of``), so there is nothing new to
+    witness. This makes ``clock_correction`` unreachable through this builder
+    — a pure clock fix changes only ``frozen_at``, which the witnessed
+    ``seen`` replaces by construction. The reason stays in the frozen enum
+    for compatibility; hand-built equal-payload correction chains still fail
+    closed in the verifier (see ``verify_correction_bundle``).
     """
     if not receipts_for_game:
         raise ValueError("correction bundle requires at least one receipt")
@@ -206,6 +222,7 @@ def build_correction_bundle_v2(
     for arm in sorted(grouped):
         steps: list[dict[str, Any]] = []
         prev_hash: str | None = None
+        prev_payload: dict[str, Any] | None = None
         for index, receipt in enumerate(grouped[arm]):
             payload = normalized_witness_payload(receipt)
             if payload.get("game_id") != game_id or payload.get("arm") != arm:
@@ -236,6 +253,13 @@ def build_correction_bundle_v2(
                         f"({{value_correction, clock_correction, format_correction}}) "
                         f"keyed by receipt_id; got {reason!r} for receipt {receipt_id!r}"
                     )
+                if payload == prev_payload:
+                    raise ValueError(
+                        "correction payload identical to predecessor step payload: "
+                        "a correction changing only stripped fields (e.g. a pure "
+                        "clock correction of frozen_at) commits nothing new and "
+                        "cannot be witnessed"
+                    )
                 step = {
                     "step": index,
                     "kind": "correction",
@@ -246,6 +270,7 @@ def build_correction_bundle_v2(
                 }
             steps.append(step)
             prev_hash = payload_hash
+            prev_payload = payload
         arms[arm] = {
             "steps": steps,
             "head_step": len(steps) - 1,
@@ -503,7 +528,21 @@ def verify_correction_bundle(
     ``witness_verified`` only for the first receipt matching the admitted
     chain head with ``frozen_at`` equal to the witnessed instant; every other
     labelled mismatch fails closed as ``witness_failed`` and never inherits a
-    verified label. Without both witness bytes and public key the fallback is
+    verified label. Two binding rules apply to *every* receipt matched to an
+    admitted v2 step, not only to heads: ``frozen_at`` must equal ``seen``
+    (superseded predecessors included — otherwise an operator could choose
+    post hoc between admitting a correction and voiding the arm-game by
+    rebuilding a predecessor receipt at a different instant), and
+    ``correction_of`` must be ``None`` exactly for initial steps and set
+    exactly for corrections. Note the consequence for a *valid* initial
+    receipt: witnessed correction supersedes it in this layer while the
+    cohort layer's duplicate-after-first-freeze veto blocks the correction,
+    so neither admits in the combined upgrade — correcting a valid freeze
+    voids the arm-game rather than literally standing as first-valid.
+    Hand-built chains whose correction payload equals its predecessor's
+    (e.g. a pure clock correction, whose only change is the stripped
+    ``frozen_at``) fail closed here as well (link/predecessor/duplicate
+    reasons). Without both witness bytes and public key the fallback is
     honestly ``self_reported`` (or ``self_reported_with_unverified_witness_token``
     when a token is present without a key).
     """
@@ -798,6 +837,40 @@ def verify_correction_bundle(
         is_head = chain_step == info.get("admitted_head_step") and matched.get(
             "payload_sha256"
         ) == info.get("admitted_head_payload_sha256")
+        if is_v2:
+            kind = matched.get("kind")
+            correction_of = receipt.get("correction_of")
+            if (kind == "initial" and correction_of is not None) or (
+                kind == "correction" and correction_of is None
+            ):
+                verdicts.append(
+                    _verdict(
+                        index,
+                        receipt,
+                        clock_source="witness_failed",
+                        witness_verified=False,
+                        witness_status="correction_link_mismatch",
+                        reasons=["correction_link_mismatch"],
+                        is_chain_head=is_head,
+                        **base,
+                    )
+                )
+                continue
+        frozen = _parse_dt(receipt.get("frozen_at"))
+        if frozen is None or frozen != seen:
+            verdicts.append(
+                _verdict(
+                    index,
+                    receipt,
+                    clock_source="witness_failed",
+                    witness_verified=False,
+                    witness_status="clock_mismatch",
+                    reasons=["witness_clock_mismatch"],
+                    is_chain_head=is_head,
+                    **base,
+                )
+            )
+            continue
         if not is_head:
             verdicts.append(
                 _verdict(
@@ -812,6 +885,14 @@ def verify_correction_bundle(
             )
             continue
         if not info.get("chain_valid"):
+            head_reasons: list[str] = []
+            for reason in [
+                "witness_payload_mismatch",
+                "bundle_head_mismatch",
+                *(info.get("structural_reasons") or []),
+            ]:
+                if str(reason) not in head_reasons:
+                    head_reasons.append(str(reason))
             verdicts.append(
                 _verdict(
                     index,
@@ -819,26 +900,7 @@ def verify_correction_bundle(
                     clock_source="witness_failed",
                     witness_verified=False,
                     witness_status="chain_head_mismatch",
-                    reasons=[
-                        "witness_payload_mismatch",
-                        "bundle_head_mismatch",
-                        *(info.get("structural_reasons") or []),
-                    ],
-                    is_chain_head=True,
-                    **base,
-                )
-            )
-            continue
-        frozen = _parse_dt(receipt.get("frozen_at"))
-        if frozen is None or frozen != seen:
-            verdicts.append(
-                _verdict(
-                    index,
-                    receipt,
-                    clock_source="witness_failed",
-                    witness_verified=False,
-                    witness_status="clock_mismatch",
-                    reasons=["witness_clock_mismatch"],
+                    reasons=head_reasons,
                     is_chain_head=True,
                     **base,
                 )
@@ -920,48 +982,74 @@ def upgrade_cohort_verdicts(
 
     Intended use: run ``m12_cohort.verify_sealed_receipts`` without a v1
     witness token (self-reported clocks), then upgrade with the v2 verdict
-    for the *same* receipts in the *same* order. A v2 ``witness_verified``
-    head receipt clears only the witness-layer reasons and recomputes
-    admission from the remaining cohort reasons, so an invalid-but-witnessed
-    initial receipt stays rejected while its valid correction can admit as
-    ``witness_verified``. When a v2 envelope was actually presented, a
-    non-verified v2 verdict fails closed (``witness_failed``, not admitted);
-    a self-reported fallback report leaves cohort verdicts unchanged. The
-    v1 label is never inherited through this helper.
+    for the *same* receipts. Matching is **only** on the triple
+    ``(game_id, arm, receipt_id)`` — never on ``index``: a cohort verdict's
+    index is its store-wide position, while a v2 verdict's index counts from
+    0 within one game, so index matching across games silently adopts
+    another game's verdict (and seen instant). Multi-game stores chain
+    per-game reports sequentially (A then B, or B then A): rows whose game
+    differs from the report's game are left untouched for their own report.
+    A v2 ``witness_verified`` head receipt clears only the witness-layer
+    reasons and recomputes admission from the remaining cohort reasons, so
+    an invalid-but-witnessed initial receipt stays rejected while its valid
+    correction can admit as ``witness_verified``. When a v2 envelope was
+    actually presented (``v2_attempted``), every row for the report's game
+    fails closed unless it matched a verified verdict: matched non-verified
+    rows become ``witness_failed`` with the v2 reasons appended, and rows
+    for the report's game with no verdict in the report (absent receipt, or
+    a duplicate triple beyond the reported verdicts) fail closed as
+    ``witness_payload_mismatch`` — regardless of store position. A
+    self-reported fallback report leaves cohort verdicts unchanged. The v1
+    label is never inherited through this helper.
     """
     v2_verdicts: list[dict[str, Any]] = [dict(v) for v in (v2_report.get("verdicts") or [])]
-    by_index: dict[int, dict[str, Any]] = {}
-    by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    report_game = str(v2_report.get("game_id") or "")
+    # Triple -> queue of verdicts (duplicate identical receipts consume in
+    # order). Verdicts naming a game other than the report's are ignored.
+    by_key: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
     for v2_verdict in v2_verdicts:
-        if isinstance(v2_verdict.get("index"), int):
-            by_index.setdefault(int(v2_verdict["index"]), v2_verdict)
+        verdict_game = str(v2_verdict.get("game_id") or "")
+        if report_game and verdict_game != report_game:
+            continue
         key = (
-            str(v2_verdict.get("game_id") or ""),
+            verdict_game,
             str(v2_verdict.get("arm") or ""),
             str(v2_verdict.get("receipt_id") or ""),
         )
-        by_key.setdefault(key, v2_verdict)
+        by_key.setdefault(key, []).append(v2_verdict)
+    consumed: dict[tuple[str, str, str], int] = {}
     v2_attempted = v2_report.get("witness_seen_at") is not None or any(
         str(v.get("clock_source") or "") == "witness_failed" for v in v2_verdicts
     )
     out: list[dict[str, Any]] = []
-    for pos, verdict in enumerate(cohort_verdicts):
+    for verdict in cohort_verdicts:
         row = {str(k): v for k, v in dict(verdict).items()}
-        index_value = row.get("index")
-        v2: dict[str, Any] | None = (
-            by_index.get(int(index_value)) if isinstance(index_value, int) else None
-        )
-        if v2 is None:
-            v2 = by_key.get(
-                (
-                    str(row.get("game_id") or ""),
-                    str(row.get("arm") or ""),
-                    str(row.get("receipt_id") or ""),
-                )
-            )
-        if v2 is None:
+        row_game = str(row.get("game_id") or "")
+        if report_game and row_game != report_game:
             out.append(row)
             continue
+        key = (
+            row_game,
+            str(row.get("arm") or ""),
+            str(row.get("receipt_id") or ""),
+        )
+        queue = by_key.get(key) or []
+        position = consumed.get(key, 0)
+        v2: dict[str, Any] | None = queue[position] if position < len(queue) else None
+        if v2 is None:
+            if v2_attempted and report_game and row_game == report_game:
+                reasons = [str(r) for r in (row.get("reasons") or [])]
+                if "witness_payload_mismatch" not in reasons:
+                    reasons.append("witness_payload_mismatch")
+                row["reasons"] = reasons
+                row["clock_source"] = "witness_failed"
+                row["admitted"] = False
+                row["witness_v2_status"] = "missing_from_v2_report"
+                row["witness_v2_verified"] = False
+                row["witness_v2_seen_at"] = v2_report.get("witness_seen_at")
+            out.append(row)
+            continue
+        consumed[key] = position + 1
         row["witness_v2_status"] = v2.get("witness_status")
         row["witness_v2_verified"] = bool(v2.get("witness_verified"))
         row["witness_v2_seen_at"] = v2.get("witness_seen_at")
@@ -971,7 +1059,7 @@ def upgrade_cohort_verdicts(
             row["clock_source"] = "witness_verified"
             row["witness_seen_at"] = v2.get("witness_seen_at")
             row["admitted"] = not reasons
-        elif v2_attempted and pos < len(v2_verdicts):
+        elif v2_attempted:
             reasons = [str(r) for r in (row.get("reasons") or [])]
             for extra in v2.get("reasons") or []:
                 if str(extra) not in reasons:

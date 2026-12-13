@@ -141,6 +141,76 @@ def _make(
 ChainSpec = list[tuple[str, list[tuple[float, float, str | None]]]]
 
 
+def _chain_times() -> tuple[datetime, datetime]:
+    now0 = datetime.now(UTC)
+    return now0 + timedelta(minutes=28), now0 - timedelta(minutes=1)
+
+
+def _build_rows(
+    spec: ChainSpec,
+    *,
+    gid: str,
+    frozen: datetime,
+    tip: datetime,
+    generated: datetime,
+    pins: dict[str, str] | None = None,
+    manifest_sha: str = FAKE_MANIFEST_SHA,
+) -> list[dict[str, Any]]:
+    pin_for = pins or {}
+    rows: list[dict[str, Any]] = []
+    prev: str | None = None
+    for arm, steps in spec:
+        previous: dict[str, Any] | None = None
+        for margin, prob, _reason in steps:
+            row = _make(
+                gid=gid,
+                arm=arm,
+                margin=margin,
+                prob=prob,
+                frozen=frozen,
+                tip=tip,
+                generated=generated,
+                model_sha=pin_for.get(arm, FAKE_SHA),
+                manifest_sha=manifest_sha,
+                correction_of=(str(previous["receipt_id"]) if previous else None),
+                prev=prev,
+            )
+            rows.append(row)
+            prev = str(row["receipt_id"])
+            previous = row
+    return rows
+
+
+def _placeholders(
+    spec: ChainSpec,
+    *,
+    gid: str = GID,
+    pins: dict[str, str] | None = None,
+    manifest_sha: str = FAKE_MANIFEST_SHA,
+) -> tuple[list[dict[str, Any]], datetime, datetime]:
+    tip, generated = _chain_times()
+    rows = _build_rows(
+        spec,
+        gid=gid,
+        frozen=generated,
+        tip=tip,
+        generated=generated,
+        pins=pins,
+        manifest_sha=manifest_sha,
+    )
+    return rows, tip, generated
+
+
+def _reasons_for(placeholders: list[dict[str, Any]], spec: ChainSpec) -> dict[str, str]:
+    reasons: dict[str, str] = {}
+    for arm, steps in spec:
+        arm_rows = [r for r in placeholders if r["arm"] == arm]
+        for row, (_m, _p, reason) in zip(arm_rows, steps, strict=True):
+            if reason is not None:
+                reasons[str(row["receipt_id"])] = reason
+    return reasons
+
+
 def _witnessed_chain(
     tmp_path: Path,
     spec: ChainSpec,
@@ -153,53 +223,54 @@ def _witnessed_chain(
     """Placeholder-build -> witness v2 bundle -> rebuild finals at ``seen``."""
     from bil.evaluation.m12_witness import encode, initialize, open_receipt, submit
 
-    now0 = datetime.now(UTC)
-    tip = now0 + timedelta(minutes=28)
-    generated = now0 - timedelta(minutes=1)
-    pin_for = pins or {}
-
-    def build(frozen: datetime, *, finals: bool) -> list[dict[str, Any]]:
-        rows: list[dict[str, Any]] = []
-        prev: str | None = None
-        built: dict[str, dict[str, Any]] = {}
-        for arm, steps in spec:
-            previous_final: dict[str, Any] | None = None
-            for margin, prob, _reason in steps:
-                row = _make(
-                    gid=gid,
-                    arm=arm,
-                    margin=margin,
-                    prob=prob,
-                    frozen=frozen,
-                    tip=tip,
-                    generated=generated,
-                    model_sha=pin_for.get(arm, FAKE_SHA),
-                    manifest_sha=manifest_sha,
-                    correction_of=(str(previous_final["receipt_id"]) if previous_final else None),
-                    prev=prev,
-                )
-                built[f"{arm}:{len([r for r in rows if r['arm'] == arm])}"] = row
-                rows.append(row)
-                prev = str(row["receipt_id"])
-                previous_final = row
-        _ = finals
-        return rows
-
-    placeholders = build(generated, finals=False)
-    reasons: dict[str, str] = {}
-    for arm, steps in spec:
-        arm_rows = [r for r in placeholders if r["arm"] == arm]
-        for row, (_m, _p, reason) in zip(arm_rows, steps, strict=True):
-            if reason is not None:
-                reasons[str(row["receipt_id"])] = reason
-    bundle = v2.build_correction_bundle_v2(placeholders, correction_reasons=reasons)
+    placeholders, tip, generated = _placeholders(
+        spec, gid=gid, pins=pins, manifest_sha=manifest_sha
+    )
+    bundle = v2.build_correction_bundle_v2(
+        placeholders, correction_reasons=_reasons_for(placeholders, spec)
+    )
     root = tmp_path / root_name
     public = initialize(root)
     raw = submit(root, gid, encode(bundle))
     seen, body = open_receipt(public, gid, raw)
     assert body == bundle
-    finals = build(seen, finals=True)
+    finals = _build_rows(
+        spec,
+        gid=gid,
+        frozen=seen,
+        tip=tip,
+        generated=generated,
+        pins=pins,
+        manifest_sha=manifest_sha,
+    )
     return finals, public, raw, bundle, seen
+
+
+def _crafted_chain(
+    tmp_path: Path,
+    spec: ChainSpec,
+    mutate: Any,
+    *,
+    gid: str = GID,
+    root_name: str = "witness-crafted",
+) -> tuple[list[dict[str, Any]], bytes, bytes, dict[str, Any], datetime]:
+    """Like ``_witnessed_chain`` but ``mutate(bundle)`` rewrites the bundle
+    (re-sealed by this helper) before witnessing; finals sit at its ``seen``."""
+    from bil.evaluation.m12_witness import encode, initialize, submit
+
+    placeholders, tip, generated = _placeholders(spec, gid=gid)
+    bundle = v2.build_correction_bundle_v2(
+        placeholders, correction_reasons=_reasons_for(placeholders, spec)
+    )
+    mutated = _resealed(mutate(copy.deepcopy(bundle)))
+    root = tmp_path / root_name
+    public = initialize(root)
+    raw = submit(root, gid, encode(mutated))
+    from bil.evaluation.m12_witness import open_receipt
+
+    seen, _body = open_receipt(public, gid, raw)
+    finals = _build_rows(spec, gid=gid, frozen=seen, tip=tip, generated=generated)
+    return finals, public, raw, mutated, seen
 
 
 def _by_arm_step(verdicts: list[dict[str, Any]], arm: str) -> list[dict[str, Any]]:
@@ -653,3 +724,315 @@ def test_fs_free_import_laziness(tmp_path: Path) -> None:
     assert proc.returncode == 0, proc.stderr
     loaded = json.loads(proc.stdout.strip().splitlines()[-1])
     assert loaded == {name: False for name in loaded}
+
+
+# --- PR #623 repair tests (B1, N1, N2, N4, N6) -------------------------------------------
+
+ARM = "ten_arm_reference"
+SPEC2: ChainSpec = [(ARM, [(4.0, 1.7, None), (-3.0, 0.4, "value_correction")])]
+
+
+def _submit_mutated(
+    tmp_path: Path, bundle: dict[str, Any], *, gid: str, root_name: str
+) -> tuple[bytes, bytes, datetime]:
+    from bil.evaluation.m12_witness import encode, initialize, open_receipt, submit
+
+    root = tmp_path / root_name
+    public = initialize(root)
+    raw = submit(root, gid, encode(_resealed(bundle)))
+    seen, _body = open_receipt(public, gid, raw)
+    return public, raw, seen
+
+
+def test_correction_receipt_cannot_verify_against_initial_step(tmp_path: Path) -> None:
+    """N1: step 0 hand-built from a correction core must not verify that correction."""
+    placeholders, tip, generated = _placeholders(SPEC2)
+    bundle = v2.build_correction_bundle_v2(
+        placeholders, correction_reasons=_reasons_for(placeholders, SPEC2)
+    )
+    corr_step = bundle["arms"][ARM]["steps"][1]
+    bundle["arms"][ARM]["steps"] = [
+        {
+            "step": 0,
+            "kind": "initial",
+            "payload": copy.deepcopy(corr_step["payload"]),
+            "payload_sha256": corr_step["payload_sha256"],
+        }
+    ]
+    bundle["arms"][ARM]["head_step"] = 0
+    bundle["arms"][ARM]["head_payload_sha256"] = corr_step["payload_sha256"]
+    public, raw, seen = _submit_mutated(tmp_path, bundle, gid=GID, root_name="n1")
+    finals = _build_rows(SPEC2, gid=GID, frozen=seen, tip=tip, generated=generated)
+    report = v2.verify_correction_bundle(finals, witness_raw=raw, witness_public=public)
+    verdict = report["verdicts"][1]
+    assert verdict["witness_verified"] is False
+    assert verdict["clock_source"] == "witness_failed"
+    assert "correction_link_mismatch" in verdict["reasons"]
+
+
+def test_clock_only_correction_refused_and_handbuilt_fails_closed(tmp_path: Path) -> None:
+    """N2: pure clock corrections commit nothing new (frozen_at is stripped)."""
+    spec: ChainSpec = [(ARM, [(4.0, 0.5, None), (4.0, 0.5, "clock_correction")])]
+    placeholders, _tip, _generated = _placeholders(spec)
+    with pytest.raises(ValueError, match="identical to predecessor"):
+        v2.build_correction_bundle_v2(
+            placeholders, correction_reasons=_reasons_for(placeholders, spec)
+        )
+    # Hand-built equal-payload correction chain still fails closed.
+    spec1: ChainSpec = [(ARM, [(4.0, 0.5, None)])]
+    ph1, tip, generated = _placeholders(spec1)
+    bundle = v2.build_correction_bundle_v2(ph1)
+    step0 = bundle["arms"][ARM]["steps"][0]
+    bundle["arms"][ARM]["steps"].append(
+        {
+            "step": 1,
+            "kind": "correction",
+            "reason": "clock_correction",
+            "prev_payload_sha256": step0["payload_sha256"],
+            "payload": copy.deepcopy(step0["payload"]),
+            "payload_sha256": step0["payload_sha256"],
+        }
+    )
+    bundle["arms"][ARM]["head_step"] = 1
+    bundle["arms"][ARM]["head_payload_sha256"] = step0["payload_sha256"]
+    public, raw, seen = _submit_mutated(tmp_path, bundle, gid=GID, root_name="n2")
+    finals = _build_rows(spec, gid=GID, frozen=seen, tip=tip, generated=generated)
+    report = v2.verify_correction_bundle(finals, witness_raw=raw, witness_public=public)
+    assert report["verdicts"][1]["witness_verified"] is False
+    assert "correction_predecessor_unverified" in report["verdicts"][1]["reasons"]
+    assert report["verdicts"][0]["witness_verified"] is False
+
+
+def test_superseded_predecessor_clock_checked(tmp_path: Path) -> None:
+    """N4: a predecessor frozen off-seen fails its own clock; head logic unchanged."""
+    finals, public, raw, _bundle, seen = _crafted_chain(
+        tmp_path, SPEC2, lambda b: b, root_name="n4"
+    )
+    tip = _parse(finals[0]["scheduled_tip"])
+    generated = _parse(finals[0]["generated_at"])
+    initial_off = _make(
+        gid=GID,
+        arm=ARM,
+        margin=4.0,
+        prob=1.7,
+        frozen=seen - timedelta(seconds=5),
+        tip=tip,
+        generated=generated,
+    )
+    correction = _make(
+        gid=GID,
+        arm=ARM,
+        margin=-3.0,
+        prob=0.4,
+        frozen=seen,
+        tip=tip,
+        generated=generated,
+        correction_of=str(initial_off["receipt_id"]),
+        prev=str(initial_off["receipt_id"]),
+    )
+    report = v2.verify_correction_bundle(
+        [initial_off, correction], witness_raw=raw, witness_public=public
+    )
+    assert report["verdicts"][0]["clock_source"] == "witness_failed"
+    assert report["verdicts"][0]["witness_status"] == "clock_mismatch"
+    assert "witness_clock_mismatch" in report["verdicts"][0]["reasons"]
+    assert report["verdicts"][1]["witness_verified"] is True
+
+
+def test_wrong_predecessor_rejected(tmp_path: Path) -> None:
+    """N6: correction_of naming a different receipt than the predecessor step's."""
+    finals, public, raw, _bundle, seen = _crafted_chain(
+        tmp_path, SPEC2, lambda b: b, root_name="n6-wrong-pred"
+    )
+    tip = _parse(finals[0]["scheduled_tip"])
+    generated = _parse(finals[0]["generated_at"])
+    wrong = _make(
+        gid=GID,
+        arm=ARM,
+        margin=-3.0,
+        prob=0.4,
+        frozen=seen,
+        tip=tip,
+        generated=generated,
+        correction_of="f" * 64,
+        prev=str(finals[0]["receipt_id"]),
+    )
+    report = v2.verify_correction_bundle([finals[0], wrong], witness_raw=raw, witness_public=public)
+    assert report["verdicts"][1]["witness_verified"] is False
+    assert "correction_link_mismatch" in report["verdicts"][1]["reasons"]
+
+
+def test_withheld_predecessor_rejected(tmp_path: Path) -> None:
+    """N6: correction head without its predecessor receipt supplied fails closed."""
+    finals, public, raw, _bundle, _seen = _crafted_chain(
+        tmp_path, SPEC2, lambda b: b, root_name="n6-withheld"
+    )
+    report = v2.verify_correction_bundle([finals[1]], witness_raw=raw, witness_public=public)
+    assert report["verdicts"][0]["witness_verified"] is False
+    assert "correction_predecessor_unverified" in report["verdicts"][0]["reasons"]
+
+
+def test_forged_reason_rejected(tmp_path: Path) -> None:
+    """N6: a reason outside the frozen enum rejects the step."""
+
+    def mutate(bundle: dict[str, Any]) -> dict[str, Any]:
+        bundle["arms"][ARM]["steps"][1]["reason"] = "made_up_reason"
+        return bundle
+
+    finals, public, raw, _bundle, _seen = _crafted_chain(
+        tmp_path, SPEC2, mutate, root_name="n6-reason"
+    )
+    report = v2.verify_correction_bundle(finals, witness_raw=raw, witness_public=public)
+    steps = report["per_arm"][ARM]["steps"]
+    assert steps[1]["status"] == "rejected"
+    assert "unknown_correction_reason" in steps[1]["reasons"]
+    assert report["verdicts"][1]["witness_verified"] is False
+
+
+def test_forged_arm_rejected(tmp_path: Path) -> None:
+    """N6: a step payload for a forged arm rejects the step."""
+
+    def mutate(bundle: dict[str, Any]) -> dict[str, Any]:
+        step = bundle["arms"][ARM]["steps"][1]
+        step["payload"]["arm"] = "forged_arm"
+        step["payload_sha256"] = v2.step_payload_sha256(step["payload"])
+        return bundle
+
+    finals, public, raw, _bundle, _seen = _crafted_chain(
+        tmp_path, SPEC2, mutate, root_name="n6-arm"
+    )
+    report = v2.verify_correction_bundle(finals, witness_raw=raw, witness_public=public)
+    steps = report["per_arm"][ARM]["steps"]
+    assert steps[1]["status"] == "rejected"
+    assert "step_payload_arm_game_mismatch" in steps[1]["reasons"]
+    assert report["verdicts"][1]["witness_verified"] is False
+
+
+def test_reordered_steps_rejected(tmp_path: Path) -> None:
+    """N6: correction before initial is out of sequence and prev-mismatched."""
+
+    def mutate(bundle: dict[str, Any]) -> dict[str, Any]:
+        bundle["arms"][ARM]["steps"].reverse()
+        return bundle
+
+    finals, public, raw, _bundle, _seen = _crafted_chain(
+        tmp_path, SPEC2, mutate, root_name="n6-reorder"
+    )
+    report = v2.verify_correction_bundle(finals, witness_raw=raw, witness_public=public)
+    first = report["per_arm"][ARM]["steps"][0]
+    assert first["status"] == "rejected"
+    assert "step_index_out_of_sequence" in first["reasons"]
+    assert "correction_prev_hash_mismatch" in first["reasons"]
+    assert report["verdicts"][1]["witness_verified"] is False
+
+
+def test_dropped_step_head_mismatch(tmp_path: Path) -> None:
+    """N6: dropping the initial step leaves the correction unlinked and headless."""
+
+    def mutate(bundle: dict[str, Any]) -> dict[str, Any]:
+        bundle["arms"][ARM]["steps"] = bundle["arms"][ARM]["steps"][1:]
+        return bundle
+
+    finals, public, raw, _bundle, _seen = _crafted_chain(
+        tmp_path, SPEC2, mutate, root_name="n6-drop"
+    )
+    report = v2.verify_correction_bundle(finals, witness_raw=raw, witness_public=public)
+    assert report["per_arm"][ARM]["admitted_head_step"] is None
+    assert report["per_arm"][ARM]["chain_valid"] is False
+    assert report["witness_verified_count"] == 0
+    for verdict in report["verdicts"]:
+        assert len(verdict["reasons"]) == len(set(verdict["reasons"]))  # N5: deduped
+
+
+def test_multigame_upgrade_no_index_collision(tmp_path: Path) -> None:
+    """B1 reviewer repros: triple-only matching across chained per-game upgrades."""
+    gid_a, gid_b, gid_c = "0022600001", "0022600002", "0022600003"
+    # Game A: correction frozen 5s before A's seen -> its own report rejects it.
+    finals_a, pub_a, raw_a, _b_a, seen_a = _crafted_chain(
+        tmp_path, SPEC2, lambda b: b, gid=gid_a, root_name="b1-a"
+    )
+    tip_a = _parse(finals_a[0]["scheduled_tip"])
+    gen_a = _parse(finals_a[0]["generated_at"])
+    corr_a_bad = _make(
+        gid=gid_a,
+        arm=ARM,
+        margin=-3.0,
+        prob=0.4,
+        frozen=seen_a - timedelta(seconds=5),
+        tip=tip_a,
+        generated=gen_a,
+        correction_of=str(finals_a[0]["receipt_id"]),
+        prev=str(finals_a[0]["receipt_id"]),
+    )
+    report_a = v2.verify_correction_bundle(
+        [finals_a[0], corr_a_bad], witness_raw=raw_a, witness_public=pub_a
+    )
+    assert report_a["verdicts"][1]["clock_source"] == "witness_failed"
+    # Game B: honest single initial, verified under B's own seen.
+    finals_b, pub_b, raw_b, _b_b, seen_b = _crafted_chain(
+        tmp_path, [(ARM, [(5.0, 0.6, None)])], lambda b: b, gid=gid_b, root_name="b1-b"
+    )
+    report_b = v2.verify_correction_bundle(finals_b, witness_raw=raw_b, witness_public=pub_b)
+    assert report_b["verdicts"][0]["witness_verified"] is True
+    # Game C: invalid initial (witness-layer head, cohort-invalid value).
+    finals_c, pub_c, raw_c, _b_c, seen_c = _crafted_chain(
+        tmp_path, [(ARM, [(5.0, 1.7, None)])], lambda b: b, gid=gid_c, root_name="b1-c"
+    )
+    report_c = v2.verify_correction_bundle(finals_c, witness_raw=raw_c, witness_public=pub_c)
+
+    def row(
+        index: int, gid: str, receipt: dict[str, Any], reasons: list[str], admitted: bool
+    ) -> dict[str, Any]:
+        return {
+            "index": index,
+            "game_id": gid,
+            "arm": ARM,
+            "receipt_id": receipt["receipt_id"],
+            "reasons": list(reasons),
+            "admitted": admitted,
+            "clock_source": "self_reported",
+        }
+
+    store_rows = [
+        row(0, gid_a, finals_a[0], ["value_out_of_range"], False),
+        row(1, gid_a, corr_a_bad, [], True),
+        row(2, gid_b, finals_b[0], [], True),
+        row(3, gid_c, finals_c[0], ["value_out_of_range"], False),
+    ]
+
+    def chained(rows: list[dict[str, Any]], reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out = [dict(r) for r in rows]
+        for rep in reports:
+            out = v2.upgrade_cohort_verdicts(out, rep)
+        return out
+
+    for order in ([report_a, report_b, report_c], [report_b, report_c, report_a]):
+        out = chained(store_rows, order)
+        # (1) A's clock-mismatched correction stays failed under A's seen in both orders.
+        assert out[1]["admitted"] is False, order
+        assert out[1]["clock_source"] == "witness_failed"
+        assert "witness_clock_mismatch" in out[1]["reasons"]
+        assert out[1]["witness_v2_seen_at"] == seen_a.isoformat()
+        # B's honest initial verifies under B's seen only.
+        assert out[2]["admitted"] is True
+        assert out[2]["clock_source"] == "witness_verified"
+        assert out[2]["witness_v2_seen_at"] == seen_b.isoformat()
+        # (2) C's invalid initial never borrows A's/B's verdict: cohort reason stands.
+        assert out[3]["admitted"] is False
+        assert "value_out_of_range" in out[3]["reasons"]
+        assert out[3]["witness_v2_seen_at"] == seen_c.isoformat()
+
+    # (3) pos-guard repro: target row past the per-game verdict count still fails closed.
+    filler_gid = "0022600099"
+    filler = [row(i, filler_gid, {"receipt_id": f"{i:064d}"}, [], True) for i in range(4)]
+    shifted = [
+        *filler,
+        row(4, gid_a, finals_a[0], ["value_out_of_range"], False),
+        row(5, gid_a, corr_a_bad, [], True),
+    ]
+    out = v2.upgrade_cohort_verdicts(shifted, report_a)
+    assert out[5]["admitted"] is False
+    assert out[5]["clock_source"] == "witness_failed"
+    assert "witness_clock_mismatch" in out[5]["reasons"]
+    assert out[0]["clock_source"] == "self_reported"  # other-game rows untouched
+    assert "witness_v2_status" not in out[0]

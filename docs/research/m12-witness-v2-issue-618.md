@@ -64,16 +64,27 @@ once. That is the scheme implemented in
   `receipt_id`, and that id commits to `frozen_at == seen`, which does not
   exist before witnessing — no pre-witness payload can commit to it. The
   verifier rebinds it at check time (below).
-* `payload_sha256` is the #540 canonical-`encode` digest of the step payload.
-  Each correction commits to the previous *admitted* step's hash
-  (`prev_payload_sha256`) plus a frozen reason code from
-  `{value_correction, clock_correction, format_correction}`. Unknown reason
-  codes are rejected, never normalized.
+* `payload_sha256` is the #540 canonical-`encode` digest of the step payload
+  **only** — it covers neither the step's reason, kind, step index nor its
+  `prev_payload_sha256` field. Each correction step *names* the previous
+  *admitted* step's payload hash in `prev_payload_sha256` and carries a frozen
+  reason code from `{value_correction, clock_correction, format_correction}`.
+  Integrity for the linkage/reason/kind fields comes from the #540 witness
+  signature over the whole bundle payload bytes (envelope sha256 + ECDSA), not
+  from any step hash; the in-payload `bundle_sha256` is a self-computed
+  consistency digest an attacker can recompute and adds no security. Unknown
+  reason codes are rejected, never normalized.
 * The builder (`build_correction_bundle_v2`) validates form only (first step
   per arm is initial with `correction_of=None`; later steps are corrections
   with a frozen reason keyed by draft `receipt_id`), mirroring
   `witness_bundle_payload`. Receipt-level validity stays with the cohort
-  verifier.
+  verifier. One form rule has teeth since the PR #623 repair: a correction
+  whose normalized payload equals its predecessor's is refused — it changes
+  only stripped fields, so nothing new is witnessed. That makes
+  `clock_correction` unreachable through the builder (a pure clock fix changes
+  only the stripped `frozen_at`, which `seen` replaces); the code stays in the
+  frozen enum for compatibility, and hand-built equal-payload chains fail
+  closed in the verifier (predecessor/link/duplicate reasons).
 
 ### Chain replay (verifier, per arm)
 
@@ -96,12 +107,24 @@ A receipt matches a step by exact normalized-payload equality. It is
 head; the chain is valid; `frozen_at` equals the witnessed `seen`; for a
 correction head, `correction_of` equals the `receipt_id` of the final receipt
 carrying the predecessor admitted step (predecessor receipt must be supplied);
-and it is the first claimant of the head. Non-head admitted steps are
-`superseded`; rejected steps, payload mismatches, clock mismatches, duplicate
-head claims and unsupported shapes are `witness_failed` with machine-readable
-reasons — the `witness_verified` label is never inherited. With no witness
-bytes/key the fallback is honestly `self_reported` (or
-`self_reported_with_unverified_witness_token` with a token but no key).
+and it is the first claimant of the head. Two binding rules apply to *every*
+receipt matched to an admitted step, heads and superseded predecessors alike:
+`frozen_at` must equal `seen` (otherwise an operator could choose post hoc
+between admitting a correction and voiding the arm-game by rebuilding a
+predecessor receipt at another instant — its `receipt_id` is recomputable),
+and `correction_of` must be `None` exactly for initial steps and set exactly
+for corrections (a correction receipt must never verify against the initial
+step merely because its stripped core matches). Non-head admitted steps are
+`superseded`; rejected steps, payload mismatches, clock mismatches, link
+mismatches, duplicate head claims and unsupported shapes are
+`witness_failed` with machine-readable reasons — the `witness_verified` label
+is never inherited. With no witness bytes/key the fallback is honestly
+`self_reported` (or `self_reported_with_unverified_witness_token` with a token
+but no key). Consequence worth stating plainly: correcting a *valid* initial
+receipt voids the arm-game in the combined upgrade — the witness layer
+supersedes the initial while the cohort layer's duplicate-after-first-freeze
+veto blocks the correction, so neither admits. That is distinct from literal
+first-valid-stands, under which the valid initial would simply stand.
 
 ### Backwards compatibility
 
@@ -135,7 +158,11 @@ issue does not.
 | Correction receipt pointing at the wrong predecessor | `correction_link_mismatch` → `witness_failed` even though the core matches the head step. |
 | Predecessor receipt withheld from the verifier | `correction_predecessor_unverified` → `witness_failed` (full chain must be supplied). |
 | Replayed v1 bundle presented as v2 (or vice versa) | Distinct scheme detection; v1 corrections still mismatch; unsupported shapes fail closed. |
-| Clock games (frozen_at ≠ seen) | `witness_clock_mismatch`, `witness_failed`; self-reported fallback never upgraded without envelope + key + head match. |
+| Clock games (frozen_at ≠ seen) | `witness_clock_mismatch`, `witness_failed`; self-reported fallback never upgraded without envelope + key + head match. Applies to superseded predecessors too, not only heads. |
+| Correction receipt matched to the initial step (`correction_of` set, core = initial core) | `correction_link_mismatch`, `witness_failed` — kind/link must agree. |
+| Pure clock correction (payload identical to predecessor) | Builder refuses (typed `ValueError`); hand-built chain fails closed in the verifier. |
+| Forged reason / forged arm / reordered steps / dropped step | Step rejected (`unknown_correction_reason` / `step_payload_arm_game_mismatch` / `step_index_out_of_sequence` + prev mismatch / head mismatch); no `witness_verified` in the arm. |
+| Multi-game upgrade adopting another game's verdict by row index | Impossible: matching is only on `(game_id, arm, receipt_id)`; other-game rows are untouched by a report and report-game rows absent from a presented report fail closed. |
 | Second/conflicting payload to the sealed slot | Refused by frozen `_accept` first-wins (tested through `submit`). |
 | Correction-slot name (`…-corr1`) | Refused by the frozen slot grammar (tested through `submit`). |
 
@@ -145,11 +172,19 @@ issue does not.
 `m12_cohort.verify_sealed_receipts` on the final receipts *without* a v1
 witness token (self-reported clocks; the invalid first receipt is rejected
 for cohort reasons and does not consume the slot), then upgrade with the v2
-report for the same receipts in the same order. A v2-verified head clears
-only witness-layer reasons and recomputes admission from the remaining cohort
-reasons — so an invalid-but-witnessed initial receipt stays rejected (e.g.
-`value_out_of_range`) while its valid witnessed correction admits as
-`witness_verified`. A presented-but-failing v2 envelope fails closed. A
+report for the same receipts. **Matching is only on
+`(game_id, arm, receipt_id)`, never on `index`** (PR #623 blocker B1: cohort
+indexes are store-wide positions, v2 indexes are per-game from 0, so index
+matching across games silently adopts another game's verdict and seen
+instant). Multi-game stores chain per-game reports sequentially in either
+order: rows for a different game are left untouched by a report, while rows
+for the report's game that are non-verified — or absent from the report —
+fail closed whenever an envelope was presented, at any store position. A
+v2-verified head clears only witness-layer reasons and recomputes admission
+from the remaining cohort reasons — so an invalid-but-witnessed initial
+receipt stays rejected (e.g. `value_out_of_range`) while its valid witnessed
+correction admits as `witness_verified`. A presented-but-failing v2 envelope
+fails closed. A
 future go-cycle adopting v2 would: build witnesses as v2 dossiers at freeze
 time (single sealing event per game before the deadline), store the envelope
 beside the receipts, and replace the bundle-mode witness check in the cohort
@@ -185,3 +220,20 @@ issue and review. Per-arm envelope mode is unchanged and unsupported by v2.
   CLI wrote the report once and refused overwrite (exit 2), no repo writes.
 - `ruff check`/`ruff format --check` clean; `mypy` strict clean on the new
   module; FS-free import (no cohort/witness/generator module loaded).
+
+### PR #623 repair record (Opus review; honest-path outputs unchanged)
+
+Blocker B1 (index-collision in `upgrade_cohort_verdicts`) and N1–N6 fixed;
+the demo round-trip and v1 compatibility verdicts are identical to the
+pre-repair run (verified by re-running both). Test count 11 → 21: multi-game
+chained upgrades in both orders reproducing the reviewer's three cases
+(clock-mismatched A correction survives B's upgrade as `witness_failed` with
+A's seen; B/C invalid initial never inherits another game's verdict;
+presented-failing envelope beyond the per-game verdict count fails closed),
+correction-vs-initial-step link check, clock-only correction builder refusal +
+hand-built fail-closed, superseded-predecessor clock check, and the
+hand-verified threat rows (wrong/withheld predecessor, forged reason, forged
+arm, reorder, dropped step) as executable tests. Subset after repair:
+witness-v2 + cohort + delivery — 75 passed (no standalone witness test file
+exists; witness coverage lives in the cohort/delivery suites). Clean-copy and
+installed-layout runs: 21 passed each. `ruff`/`mypy` strict clean.
