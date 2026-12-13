@@ -59,12 +59,15 @@ def _event(kind, side, slice_index, trip_id, **kw):
 
 def _shot_made_three():
     # Shooter pick 0.99 -> pid 5 (equal weights); assisted 0.0; assister pick 0.0 -> pid 1.
+    # Away miss is followed by its defensive rebound chance (complete stream):
+    # team uniform 0.99 -> player pick 0.0 -> home pid 1 dreb.
     events = (
         _event("shot", 0, 0, 0, attempt_seq=0, is_three=True, made=True),
         _event("shot", 1, 0, 1, attempt_seq=1, is_three=False, made=False),
+        _event("rebound_chance", 1, 0, 1, rebound_offensive=False),
         _event("turnover", 0, 0, 2, trip_kind="turnover", live=True),
     )
-    uniforms = ScriptedUniforms([0.99, 0.0, 0.0, 0.0, 0.99, 0.0])
+    uniforms = ScriptedUniforms([0.99, 0.0, 0.0, 0.0, 0.99, 0.0, 0.99, 0.0])
     return events, uniforms
 
 
@@ -82,8 +85,10 @@ def test_shot_points_conservation_assist_eligibility_and_inactive_zero():
     assert sum(line.assists for line in draw.lines_for(0)) == 1
     # Turnover attributed (team uniform 0.99 >= team_tov_share, pick 0.0 -> pid 1).
     assert draw.line(0, 1).turnovers == 1
-    # Away miss attributed to pid 11.
+    # Away miss attributed to pid 11; its defensive rebound to home pid 1.
     assert draw.line(1, 11).two_pa == 1 and draw.line(1, 11).two_pm == 0
+    assert draw.line(0, 1).dreb == 1
+    assert draw.miss_tallies[1].missed_fg == 1
     # Inactive pool player: exactly zero everywhere.
     inactive = draw.line(0, 99)
     assert inactive.minutes_total == 0.0
@@ -164,12 +169,16 @@ def test_slice_renormalization_when_player_sits():
     home_kw = {1: {"shot": 100.0}}
     attrib = _attrib([1, 2, 3, 4, 5, 6], [11, 12, 13, 14, 15], home_kw=home_kw)
     home_slices = [(1, 2, 3, 4, 5)] + [(2, 3, 4, 5, 6)] * 47
-    events = (_event("shot", 0, 1, 0, attempt_seq=0, made=False),)
+    events = (
+        _event("shot", 0, 1, 0, attempt_seq=0, made=False),
+        _event("rebound_chance", 0, 1, 0, rebound_offensive=True),
+    )
+    # Shooter pick 0.99 -> pid 6; oreb team uniform 0.99 -> player pick 0.0 -> pid 2.
     draw = ps.attribute_events(
         events,
         _lineups(home_slices=home_slices),
         attrib=attrib,
-        uniforms=ScriptedUniforms([0.99]),
+        uniforms=ScriptedUniforms([0.99, 0.99, 0.0]),
         game_id="t5",
     )
     # Renormalised over the slice without player 1: pick 0.99 -> last eligible (pid 6).
@@ -256,10 +265,16 @@ def test_nb_and_poisson_scoring_helpers():
     assert ps.estimate_nb_r([10.0], [5.0]) is None
 
 
-def _calibration_row(idx):
+def _calibration_row(idx, *, det_points=10.0, sim_points=10.0, week_offset=0):
+    from datetime import date, timedelta
+
     zeros = {stat: 0.0 for stat in ps.CORE_STATS}
     actual = dict(zeros)
     actual["points"] = 10.0
+    det = dict(zeros)
+    det["points"] = det_points
+    sim = dict(zeros)
+    sim["points"] = sim_points
     return ps.CalibrationRow569(
         game_id=f"g{idx}",
         team_id="H",
@@ -268,24 +283,50 @@ def _calibration_row(idx):
         role="starter_proxy",
         expected_minutes=30.0,
         actual=actual,
-        sim_mean=dict(actual),
-        det_mean=dict(actual),
+        sim_mean=sim,
+        det_mean=det,
         sim_variance={stat: 1.0 for stat in ps.CORE_STATS},
         sim_q10={stat: 0.0 for stat in ps.CORE_STATS},
         sim_q90={stat: 100.0 for stat in ps.CORE_STATS},
         sim_q25={stat: 0.0 for stat in ps.CORE_STATS},
         sim_q75={stat: 100.0 for stat in ps.CORE_STATS},
+        game_date=date(2024, 10, 22) + timedelta(weeks=week_offset),
     )
 
 
-def test_calibration_verdicts_adopt_on_exact_match():
-    rows = [_calibration_row(i) for i in range(25)]
+def test_contract_gates_adopt_when_all_computable_gates_pass():
+    # Sim exact, det off by 10 every row, one row per week for 25 weeks:
+    # relative reduction 100%, week-CI upper < 0, weeks >= 20.
+    rows = [_calibration_row(i, det_points=0.0, week_offset=i) for i in range(25)]
     scores = ps.score_calibration(rows)
     assert scores["overall"]["points"]["mae_sim"] == 0.0
-    assert scores["overall"]["points"]["coverage80_sim"] == 1.0
+    assert scores["overall"]["points"]["relative_reduction_mae"] == 1.0
+    assert scores["overall"]["points"]["paired_week_delta_mae"]["n_weeks"] == 25
     verdicts = ps.verdicts_from_scores(scores)
     assert verdicts["points"]["mean_verdict"] == "adopt_joint_sim_means"
+    # Coverage 1.0 is above nominal+0.10: honest diagnostic label, not adoption.
+    assert verdicts["points"]["interval_verdict"] == "overcover_diagnostic"
     assert verdicts["steals"]["mean_verdict"] == "withheld"
+
+
+def test_contract_gates_insufficient_evidence_few_weeks():
+    rows = [_calibration_row(i, det_points=0.0, week_offset=0) for i in range(25)]
+    verdicts = ps.verdicts_from_scores(ps.score_calibration(rows))
+    assert verdicts["points"]["mean_verdict"] == "insufficient_evidence_retain_deterministic"
+    assert verdicts["points"]["n_weeks"] == 1
+    assert (
+        verdicts["points"]["gates"]["independent_reproduction"] == "external_gate_not_self_claimed"
+    )
+
+
+def test_contract_gate_relative_below_1pct_withheld():
+    # Det error 0.005 vs sim error 0.010 over 25 weeks: negative reduction.
+    rows = [
+        _calibration_row(i, det_points=9.995, sim_points=9.99, week_offset=i) for i in range(25)
+    ]
+    verdicts = ps.verdicts_from_scores(ps.score_calibration(rows))
+    assert verdicts["points"]["mean_verdict"] == "withheld_retain_deterministic"
+    assert verdicts["points"]["relative_reduction_mae"] < 0.01
 
 
 def test_simulated_draws_conserve_and_are_seeded():
@@ -343,3 +384,112 @@ def test_absence_scenario_and_covariance():
     assert all(matrix[i, i] > 0 for i in range(5))
     assert cov["independence_baseline_off_diagonal"] == 0.0
     assert cov["n_draws"] == 120
+
+
+def test_missed_final_ft_defensive_rebound_resolves_once():
+    """B1: generation-level scripted stream (single continuation uniform)."""
+    from bil.models.m12_simulation import synthetic_league_rates
+
+    probs = ps._derive_probs(synthetic_league_rates())
+    assert probs.p_separate > 0.0
+    category = probs.p_tov + probs.p_separate / 2.0  # inside the separate band
+    events = []
+    seq_counter = [0]
+    ps._play_trip_events(
+        events,
+        side=0,
+        slice_index=0,
+        trip_id=0,
+        probs=probs,
+        conv_two=0.5,
+        conv_three=0.35,
+        # category -> separate; first FT made; final FT missed; continuation
+        # uniform 0.99 >= continuation -> DEFENSIVE rebound chance, no shot.
+        uniforms=ScriptedUniforms([category, 0.0, 0.99, 0.99]),
+        config=ps.PlayerSimConfig(n_draws=1),
+        seq_counter=seq_counter,
+    )
+    chances = [ev for ev in events if ev.kind == "rebound_chance"]
+    assert len(chances) == 1 and chances[0].rebound_offensive is False
+    assert not any(ev.kind == "shot" for ev in events)
+    attrib = _attrib([1, 2, 3, 4, 5], [11, 12, 13, 14, 15])
+    # Attribution: FT shooter pick 0.0 -> pid 1; dreb team uniform 0.99 ->
+    # player pick 0.0 -> away pid 11.
+    draw = ps.attribute_events(
+        events,
+        _lineups(),
+        attrib=attrib,
+        uniforms=ScriptedUniforms([0.0, 0.99, 0.0]),
+        game_id="b1",
+    )
+    assert draw.line(0, 1).fta == 2 and draw.line(0, 1).ftm == 1
+    assert draw.line(1, 11).dreb == 1
+    assert draw.miss_tallies[0].missed_final_ft == 1
+    assert draw.team_categories[1].dreb_chances == 1
+    # Independent-identity tamper: zeroing the chance count (or the tally)
+    # must be rejected against the other stream.
+    bad_cats = (
+        draw.team_categories[0],
+        replace(draw.team_categories[1], dreb_chances=0),
+    )
+    with pytest.raises(ps.PlayerReconciliationError, match="independent miss tally"):
+        ps.validate_player_draw(replace(draw, team_categories=bad_cats))
+    bad_tally = (ps.MissTally(missed_final_ft=0), draw.miss_tallies[1])
+    with pytest.raises(ps.PlayerReconciliationError, match="independent miss tally"):
+        ps.validate_player_draw(replace(draw, miss_tallies=bad_tally))
+
+
+def test_paired_generation_bit_identical_to_simulate_games():
+    """Regression: #569 paired generation == #568 simulate_games counters."""
+    from bil.models.m12_simulation import SimulationConfig as Sim568Config
+    from bil.models.m12_simulation import simulate_games
+
+    game = synthetic_game_input()
+    attrib = ps.synthetic_attribution(game)
+    n_draws = 300
+    ref = simulate_games(game, Sim568Config(n_draws=n_draws, seed=569))
+    ours = ps.simulate_player_games(game, attrib, ps.PlayerSimConfig(n_draws=n_draws, seed=569))
+    assert ours.n_failed == ref.n_failed
+    assert ours.rotation_requested_home == ref.rotation_requested_home
+    assert ours.rotation_succeeded_home == ref.rotation_succeeded_home
+    assert len(ours.draws) == len(ref.draws)
+    assert any(d.ot_periods > 0 for d in ours.draws), "fixture must exercise OT stream"
+    for our_draw, ref_draw in zip(ours.draws, ref.draws, strict=True):
+        assert our_draw.home == ref_draw.home
+        assert our_draw.away == ref_draw.away
+        assert our_draw.home_points == ref_draw.home_points
+        assert our_draw.away_points == ref_draw.away_points
+        assert our_draw.ot_periods == ref_draw.ot_periods
+        assert our_draw.pace_draw == ref_draw.pace_draw
+
+
+def test_cli_refuses_inside_repo_and_overwrite(tmp_path):
+    from pathlib import Path
+
+    repo_root = Path(ps.__file__).resolve().parents[3]
+    inside = repo_root / "evidence-569-test.json"
+    kwargs = dict(
+        data_root=None,
+        synthetic_only=True,
+        seed=1,
+        draws_per_game=10,
+        synthetic_draws=10,
+        max_games=1,
+        panel_games=1,
+        event_mode="priors",
+    )
+    with pytest.raises(ValueError, match="outside the repository"):
+        ps.run_evidence(output=inside, forecasts_csv=None, **kwargs)
+    assert not inside.exists()
+    existing = tmp_path / "evidence.json"
+    existing.write_text("sentinel", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        ps.run_evidence(output=existing, forecasts_csv=None, **kwargs)
+    assert existing.read_text(encoding="utf-8") == "sentinel"
+    forecasts = tmp_path / "lines.csv.gz"
+    forecasts.write_text("sentinel", encoding="utf-8")
+    fresh = tmp_path / "evidence2.json"
+    with pytest.raises(FileExistsError):
+        ps.run_evidence(output=fresh, forecasts_csv=forecasts, **kwargs)
+    assert not fresh.exists()
+    assert forecasts.read_text(encoding="utf-8") == "sentinel"

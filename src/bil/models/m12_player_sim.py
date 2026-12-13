@@ -17,10 +17,13 @@ STEP 0 — verified #568/#567/#558/#559 schema (the load-bearing finding)
   The adaptation frozen here (documented deviation) is a paired
   event-level generator in this module that reproduces the #568 transition
   probabilities exactly (same ``team_line(1, rates)`` derivation, same
-  ``adjusted_conversions`` personnel shifts, same consumption order, same
-  accounting identities — every generated draw is passed through #568's
-  public ``reconcile_draw``) and records the per-event stream #568 drops.
-  Attribution then happens entirely in this layer.
+  ``adjusted_conversions`` personnel shifts, same trip-uniform consumption
+  order on the #568 main stream — OT-extension draws live on a separate
+  fifth stream so paired generation is bit-identical to #568
+  ``simulate_games`` counters at the same seed, regression-tested; every
+  generated draw is also passed through #568's public ``reconcile_draw``
+  with ``max_attempts_in_trip`` populated) and records the per-event
+  stream #568 drops. Attribution then happens entirely in this layer.
 * ``m12_rotations.RotationDraw`` (with ``store_lineups=True``) exposes
   ``minutes`` (incl. OT), ``regulation_minutes`` (first 48 slices, sums to
   240), ``normalized_minutes``, ``active``, ``starters``, ``ot_periods``
@@ -80,9 +83,12 @@ Conservation is by construction per draw and re-asserted by
 ``validate_player_draw`` (typed ``PlayerReconciliationError``): player
 points sum to the scoreboard per team; makes never exceed attempts;
 assists have an eligible on-court teammate scorer; every rebound chance
-resolves exactly once (player or team category); inactive and
-scenario-absent players have exactly zero production; minutes including
-OT equal the slice counts consumed. Failures are counted by
+resolves exactly once (player or team category), checked against an
+independent miss tally from the shot/FT stream (missed FG + missed
+and-one FT + missed final separate-trip FT per possessing side — never
+from the chance events themselves); inactive and scenario-absent players
+have exactly zero production; minutes including OT equal the slice
+counts consumed. Failures are counted by
 ``simulate_player_games`` and the draw excluded *with the failure
 recorded* — totals are never rescaled and draws are never silently
 deleted.
@@ -105,20 +111,27 @@ import math
 import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal, cast
 
 import numpy as np
 from numpy.typing import NDArray
 
-from bil.models.m12_player_lines import POISSON_FLOOR, poisson_log_score
+from bil.models.m12_player_lines import (
+    BOOTSTRAP_SEED,
+    POISSON_FLOOR,
+    monday_week,
+    poisson_log_score,
+)
 from bil.models.m12_rotations import (
     RotationDraw,
     SamplerConfig,
     apply_scenario,
     sample_rotations,
 )
+from bil.models.m12_shot_allocation import BOOTSTRAP_DRAWS, _week_interval
 from bil.models.m12_simulation import (
     GameDraw,
     GameSimulationInput,
@@ -168,12 +181,11 @@ STAT_AVAILABILITY: dict[str, dict[str, Any]] = {
     **{stat: {"available": True, "reason": "attributed in this layer"} for stat in CORE_STATS},
     **{stat: {"available": False, "reason": reason} for stat, reason in WITHHELD_STATS.items()},
 }
-# Frozen explicit-category shares (labelled assumptions; real CLI keeps the
-# same values). Magnitudes from the #559 realised/proxy team-category means
-# documented in docs/research/m12-rebound-assist-issue-559.md: team OREB
-# 2.68/team-game against ~16.2 total OREB chances secured (~0.17), defensive
-# team residual 6.04 against a 41.6 DREB total (~0.15, also absorbs proxy
-# overcount), non-player TOV 0.93 against a 14.0 TOV total (~0.07).
+# Frozen explicit-category shares: PURE labelled assumptions, not estimated
+# from #559 slates in this module (the real CLI keeps the same values).
+# The magnitudes are of the order of the #559 documented team-category
+# means, but no #559 number is traced or fitted here; the defensive share
+# in particular also absorbs #559's proxy-overcount residual.
 DEFAULT_TEAM_OREB_SHARE = 0.17
 DEFAULT_TEAM_DREB_SHARE = 0.15
 DEFAULT_TEAM_TOV_SHARE = 0.07
@@ -572,6 +584,35 @@ class TeamDrawCategories:
 
 
 @dataclass(frozen=True)
+class MissTally:
+    """Independent miss tally for one possessing side, tallied from the
+    shot/free-throw event stream (never from rebound_chance events).
+
+    Every tally entry creates exactly one rebound chance: missed FG,
+    missed and-one FT, and missed final separate-trip FT each offer a
+    rebound to somebody. The validator's independent identity is
+    ``own oreb_chances + opponent dreb_chances == tally.total`` per
+    possessing side.
+    """
+
+    missed_fg: int = 0
+    missed_and_one_ft: int = 0
+    missed_final_ft: int = 0
+
+    @property
+    def total(self) -> int:
+        return self.missed_fg + self.missed_and_one_ft + self.missed_final_ft
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "missed_fg": self.missed_fg,
+            "missed_and_one_ft": self.missed_and_one_ft,
+            "missed_final_ft": self.missed_final_ft,
+            "total": self.total,
+        }
+
+
+@dataclass(frozen=True)
 class PlayerGameDraw:
     """One reconciled paired draw: team counters + attributed player lines."""
 
@@ -586,6 +627,9 @@ class PlayerGameDraw:
     lines: tuple[PlayerDrawLine, ...]
     team_categories: tuple[TeamDrawCategories, TeamDrawCategories]
     flags: tuple[str, ...] = ()
+    miss_tallies: tuple[MissTally, MissTally] = field(
+        default_factory=lambda: (MissTally(), MissTally())
+    )
 
     def line(self, side: int, player_id: int) -> PlayerDrawLine:
         for entry in self.lines:
@@ -653,6 +697,33 @@ def validate_player_draw(
             violations.append(f"{label}: offensive rebound chances do not resolve exactly once")
         if sums["dreb"] + cats.dreb_team != cats.dreb_chances:
             violations.append(f"{label}: defensive rebound chances do not resolve exactly once")
+        # INDEPENDENT rebound identity (B1 repair): chances for this possessing
+        # side (own offensive + opponent defensive) must equal the miss tally
+        # accumulated from shot/FT events — never from the chance events
+        # themselves, so a missing/extra chance generation cannot self-certify.
+        tally = draw.miss_tallies[side]
+        opp_cats = draw.team_categories[1 - side]
+        if cats.oreb_chances + opp_cats.dreb_chances != tally.total:
+            violations.append(
+                f"{label}: rebound chances {cats.oreb_chances + opp_cats.dreb_chances} != "
+                f"independent miss tally {tally.total} (missed FG {tally.missed_fg} + "
+                f"missed and-one FT {tally.missed_and_one_ft} + missed final FT "
+                f"{tally.missed_final_ft})"
+            )
+        counter_missed_fg = (counters.fga_two - counters.made_two) + (
+            counters.fga_three - counters.made_three
+        )
+        if tally.missed_fg != counter_missed_fg:
+            violations.append(
+                f"{label}: miss tally missed_fg {tally.missed_fg} != counter missed FG "
+                f"{counter_missed_fg}"
+            )
+        if tally.missed_and_one_ft > counters.and_one_trips:
+            violations.append(f"{label}: missed and-one FT tally exceeds and-one trips")
+        if tally.missed_final_ft > counters.separate_trips:
+            violations.append(f"{label}: missed final FT tally exceeds separate trips")
+        if min(tally.missed_fg, tally.missed_and_one_ft, tally.missed_final_ft) < 0:
+            violations.append(f"{label}: negative miss tally")
         if sums["turnovers"] + cats.tov_team != counters.turnovers:
             violations.append(f"{label}: turnovers do not resolve exactly once (player/violations)")
         made_fg = sums["two_pm"] + sums["three_pm"]
@@ -885,6 +956,10 @@ def attribute_events(
     flags: Counter[str] = Counter()
     shooter_by_seq: dict[int, int] = {}
     assist_pairs: list[tuple[int, int, int]] = []  # (side, scorer, assister)
+    # Independent miss tallies from shot/FT events only (B1): rebound_chance
+    # events never increment these, so the validator identity is not
+    # self-referential.
+    miss_tallies = [dict(missed_fg=0, missed_and_one_ft=0, missed_final_ft=0) for _ in range(2)]
 
     def lineup_at(ev: SimEvent) -> frozenset[int]:
         if ev.slice_index >= len(lineups):
@@ -918,6 +993,8 @@ def attribute_events(
             )
             shooter_by_seq[ev.attempt_seq] = shooter
             state.add(side, shooter, "three_pa" if ev.is_three else "two_pa")
+            if not ev.made:
+                miss_tallies[side]["missed_fg"] += 1
             if ev.made:
                 state.add(side, shooter, "three_pm" if ev.is_three else "two_pm")
                 if uniforms.random() < params.assisted_share:
@@ -965,6 +1042,10 @@ def attribute_events(
             state.add(side, shooter, "fta")
             if ev.made:
                 state.add(side, shooter, "ftm")
+            elif ev.ft_context == "and_one":
+                miss_tallies[side]["missed_and_one_ft"] += 1
+            elif ev.ft_context == "separate_final":
+                miss_tallies[side]["missed_final_ft"] += 1
         elif ev.kind == "rebound_chance":
             rebound_side = side if ev.rebound_offensive else 1 - side
             chance_key = "oreb_chances" if ev.rebound_offensive else "dreb_chances"
@@ -1021,6 +1102,10 @@ def attribute_events(
             TeamDrawCategories(**cats[SIDE_AWAY]),
         ),
         flags=tuple(sorted(flags)),
+        miss_tallies=(
+            MissTally(**miss_tallies[SIDE_HOME]),
+            MissTally(**miss_tallies[SIDE_AWAY]),
+        ),
     )
     validate_player_draw(draw, lineups=lineups, absent_by_side=attrib.absent_by_side)
     return draw
@@ -1070,13 +1155,22 @@ class PlayerGameResult:
     flag_counts: tuple[tuple[str, int], ...]
     seed: int
     runtime_seconds: float
+    # Mirror of #568 SimulationResult rotation accounting.
+    rotation_requested_home: int = 0
+    rotation_succeeded_home: int = 0
+    rotation_requested_away: int = 0
+    rotation_succeeded_away: int = 0
 
     @property
     def n_succeeded(self) -> int:
         return len(self.draws)
 
 
-def _child_seed(base_seed: int, index: int, total: int = 4) -> int:
+def _child_seed(base_seed: int, index: int, total: int = 5) -> int:
+    # Children 0-3 are prefix-stable vs spawn(3)/spawn(4) (verified), so the
+    # rotation/pace/trip/attribution streams match earlier versions (and
+    # #568's spawn(3) streams); child 4 is the OT-extension stream, kept off
+    # the main trip stream so paired generation stays bit-identical to #568.
     child = np.random.SeedSequence(int(base_seed)).spawn(total)[index]
     return int(child.generate_state(1)[0])
 
@@ -1119,7 +1213,8 @@ def _shot_process_events(
     conv_three: float,
     uniforms: UniformSource,
     max_attempts: int,
-    counters: list[int],  # [attempts_in_trip, next_attempt_seq]
+    counters: list[int],  # [attempts_in_trip]
+    seq_counter: list[int],  # unique monotonic attempt sequence (never reused)
     is_continuation_start: bool,
     trip_kind: Literal["separate", "shot"] = "shot",
 ) -> None:
@@ -1131,8 +1226,8 @@ def _shot_process_events(
             raise NonterminatingSequenceError(
                 f"continuation chain exceeded {max_attempts} attempts in one trip"
             )
-        seq = counters[1]
-        counters[1] += 1
+        seq = seq_counter[0]
+        seq_counter[0] += 1
         is_three = uniforms.random() < probs.three_share
         made = uniforms.random() < (conv_three if is_three else conv_two)
         events.append(
@@ -1240,7 +1335,7 @@ def _play_trip_events(
             )
         )
         return
-    attempts: list[int] = [0, seq_counter[0]]
+    attempts: list[int] = [0]
     if category < probs.p_tov + probs.p_separate:
         first_seq = seq_counter[0]
         seq_counter[0] += 1
@@ -1270,7 +1365,12 @@ def _play_trip_events(
                 ft_context="separate_final",
             )
         )
-        if not final_made and uniforms.random() < probs.continuation:
+        if not final_made:
+            # B1: exactly the single continuation uniform #568 draws here.
+            # Every missed final FT offers a rebound chance — offensive only
+            # when that uniform says so; otherwise it is a defensive chance
+            # for the opponent (previously dropped, ~3.5/team-game).
+            offensive = uniforms.random() < probs.continuation
             events.append(
                 SimEvent(
                     kind="rebound_chance",
@@ -1278,24 +1378,25 @@ def _play_trip_events(
                     slice_index=slice_index,
                     trip_id=trip_id,
                     trip_kind="separate",
-                    rebound_offensive=True,
+                    rebound_offensive=offensive,
                 )
             )
-            _shot_process_events(
-                events,
-                side=side,
-                slice_index=slice_index,
-                trip_id=trip_id,
-                probs=probs,
-                conv_two=conv_two,
-                conv_three=conv_three,
-                uniforms=uniforms,
-                max_attempts=config.max_attempts_per_trip,
-                counters=attempts,
-                is_continuation_start=True,
-                trip_kind="separate",
-            )
-            seq_counter[0] = attempts[1]
+            if offensive:
+                _shot_process_events(
+                    events,
+                    side=side,
+                    slice_index=slice_index,
+                    trip_id=trip_id,
+                    probs=probs,
+                    conv_two=conv_two,
+                    conv_three=conv_three,
+                    uniforms=uniforms,
+                    max_attempts=config.max_attempts_per_trip,
+                    counters=attempts,
+                    seq_counter=seq_counter,
+                    is_continuation_start=True,
+                    trip_kind="separate",
+                )
         return
     _shot_process_events(
         events,
@@ -1308,9 +1409,9 @@ def _play_trip_events(
         uniforms=uniforms,
         max_attempts=config.max_attempts_per_trip,
         counters=attempts,
+        seq_counter=seq_counter,
         is_continuation_start=False,
     )
-    seq_counter[0] = attempts[1]
 
 
 def _rotation_lineups_pair(
@@ -1348,8 +1449,11 @@ def simulate_player_games(
     """Generate paired (rotation, events, attribution) draws for one game.
 
     Seeded streams (frozen): home/away rotation samplers (children 0/1),
-    pace+trip+OT-extension uniforms (child 2), attribution uniforms
-    (child 3, consumed sequentially in draw/event order). Failed draws are
+    pace+trip uniforms (child 2 — the #568 main stream, untouched by OT
+    extension so paired generation is bit-identical to #568
+    ``simulate_games`` counters at the same seed; regression-tested),
+    attribution uniforms (child 3, consumed sequentially in draw/event
+    order), OT-extension slice uniforms (child 4). Failed draws are
     counted by typed failure and excluded, never repaired; if every draw
     fails, the first typed error propagates.
     """
@@ -1361,9 +1465,11 @@ def simulate_player_games(
     pools = attrib.pools()
     home_rot_draws: tuple[RotationDraw, ...] = ()
     away_rot_draws: tuple[RotationDraw, ...] = ()
+    rot_req_home = rot_req_away = rot_ok_home = rot_ok_away = 0
     if rotation_override is not None:
         home_rot_draws = (rotation_override[0],)
         away_rot_draws = (rotation_override[1],)
+        rot_req_home = rot_req_away = rot_ok_home = rot_ok_away = cfg.n_draws
     else:
         if game.home_rotation is None or game.away_rotation is None:
             raise PlayerInputError(
@@ -1398,6 +1504,8 @@ def simulate_player_games(
         )
         home_rot_draws = home_res.draws
         away_rot_draws = away_res.draws
+        rot_req_home, rot_ok_home = home_res.requested, home_res.n_succeeded
+        rot_req_away, rot_ok_away = away_res.requested, away_res.n_succeeded
         if not home_rot_draws or not away_rot_draws:
             raise PlayerInputError("rotation sampler produced no succeeded draws")
     home_expected = (
@@ -1408,8 +1516,10 @@ def simulate_player_games(
     )
     main_rng = np.random.default_rng(_child_seed(cfg.seed, 2))
     attrib_rng = np.random.default_rng(_child_seed(cfg.seed, 3))
+    ot_rng = np.random.default_rng(_child_seed(cfg.seed, 4))
     main_uniforms = NumpyUniforms(main_rng)
     attrib_uniforms = NumpyUniforms(attrib_rng)
+    ot_uniforms = NumpyUniforms(ot_rng)
     draws: list[PlayerGameDraw] = []
     failures: Counter[str] = Counter()
     flag_counts: Counter[str] = Counter()
@@ -1503,12 +1613,10 @@ def simulate_player_games(
                                 pid: float(rot.regulation_minutes.get(pid, 0.0))
                                 for pid in active_sorted
                             }
-                            extended.append(_sample_ot_slice(active_sorted, weights, main_uniforms))
-                    # The loop above consumed per-side slices at the same index;
-                    # rebuild cleanly: slice index advances once per iteration.
+                            extended.append(_sample_ot_slice(active_sorted, weights, ot_uniforms))
+                    # Both sides' slices at index len(lineups) form one slice;
+                    # the index advances once per while iteration.
                     lineups.append((extended[0], extended[1]))
-                    for side in (SIDE_HOME, SIDE_AWAY):
-                        _ = side
                 play_period(
                     n_ot_each,
                     base_slice=REGULATION_SLICES + OT_SLICES * (ot_periods - 1),
@@ -1520,6 +1628,10 @@ def simulate_player_games(
                 counters_from_events(events, SIDE_HOME),
                 counters_from_events(events, SIDE_AWAY),
             )
+            attempts_per_trip: Counter[int] = Counter()
+            for ev in events:
+                if ev.kind == "shot":
+                    attempts_per_trip[ev.trip_id] += 1
             game_draw = GameDraw(
                 home_points=counters[0].points,
                 away_points=counters[1].points,
@@ -1534,6 +1646,7 @@ def simulate_player_games(
                 home_def_delta=home_def,
                 away_off_delta=away_off,
                 away_def_delta=away_def,
+                max_attempts_in_trip=max(attempts_per_trip.values(), default=0),
             )
             reconcile_draw(
                 game_draw,
@@ -1571,6 +1684,10 @@ def simulate_player_games(
         flag_counts=tuple(sorted(flag_counts.items())),
         seed=cfg.seed,
         runtime_seconds=time.perf_counter() - started,
+        rotation_requested_home=rot_req_home,
+        rotation_succeeded_home=rot_ok_home,
+        rotation_requested_away=rot_req_away,
+        rotation_succeeded_away=rot_ok_away,
     )
 
 
@@ -1837,6 +1954,7 @@ class CalibrationRow569:
     sim_q90: dict[str, float]
     sim_q25: dict[str, float]
     sim_q75: dict[str, float]
+    game_date: date = date(2024, 10, 22)
 
 
 def _score_stat(rows: Sequence[CalibrationRow569], stat: str, r: float | None) -> dict[str, Any]:
@@ -1844,6 +1962,10 @@ def _score_stat(rows: Sequence[CalibrationRow569], stat: str, r: float | None) -
     abs_sim = abs_det = bias_sim = 0.0
     pois_sim = pois_det = nb_sim = nb_det = 0.0
     cov80 = cov50 = 0
+    # Paired Monday-week ΔMAE sums (contract machinery reused from
+    # #558/#559: monday_week + _week_interval, seed 535, 10,000 draws).
+    week_delta_sums: dict[date, float] = {}
+    week_counts: dict[date, int] = {}
     for row in rows:
         actual = row.actual.get(stat)
         if actual is None:
@@ -1853,6 +1975,11 @@ def _score_stat(rows: Sequence[CalibrationRow569], stat: str, r: float | None) -
         det = float(row.det_mean[stat])
         abs_sim += abs(sim - actual)
         abs_det += abs(det - actual)
+        week = monday_week(row.game_date)
+        week_delta_sums[week] = week_delta_sums.get(week, 0.0) + (
+            abs(sim - actual) - abs(det - actual)
+        )
+        week_counts[week] = week_counts.get(week, 0) + 1
         bias_sim += sim - actual
         pois_sim += poisson_log_score(actual, sim)
         pois_det += poisson_log_score(actual, det)
@@ -1864,12 +1991,27 @@ def _score_stat(rows: Sequence[CalibrationRow569], stat: str, r: float | None) -
             cov50 += 1
     if n == 0:
         return {"stat": stat, "n": 0, "mae_sim": None, "mae_det": None}
+    mae_sim = abs_sim / n
+    mae_det = abs_det / n
+    ci = _week_interval(week_delta_sums, week_counts, draws=BOOTSTRAP_DRAWS, seed=BOOTSTRAP_SEED)
     return {
         "stat": stat,
         "n": n,
-        "mae_sim": abs_sim / n,
-        "mae_det": abs_det / n,
-        "delta_mae_sim_minus_det": abs_sim / n - abs_det / n,
+        "mae_sim": mae_sim,
+        "mae_det": mae_det,
+        "delta_mae_sim_minus_det": mae_sim - mae_det,
+        "relative_reduction_mae": ((mae_det - mae_sim) / mae_det) if mae_det > 0 else None,
+        "paired_week_delta_mae": {
+            "delta_mae": mae_sim - mae_det,
+            "ci95_week": [ci[0], ci[1]] if ci is not None else None,
+            "n_weeks": len(week_counts),
+            "bootstrap_draws": BOOTSTRAP_DRAWS,
+            "seed": BOOTSTRAP_SEED,
+            "definition": (
+                "paired candidate-minus-control MAE delta, Monday-week "
+                "resampling (10,000 draws, seed 535) via #558 _week_interval"
+            ),
+        },
         "bias_sim": bias_sim / n,
         "poisson_log_score_sim": pois_sim / n,
         "poisson_log_score_det": pois_det / n,
@@ -1899,14 +2041,36 @@ def score_calibration(rows: Sequence[CalibrationRow569]) -> dict[str, Any]:
         by_role[role] = {
             stat: _score_stat(subset, stat, stats[stat].get("nb_r")) for stat in CORE_STATS
         }
-    return {"overall": stats, "by_role": by_role, "n_rows": len(rows)}
+    return {
+        "overall": stats,
+        "by_role": by_role,
+        "n_rows": len(rows),
+        "matched_minutes_note": (
+            "sim MEANS are rescaled to expected minutes for scoring; sim "
+            "variances, quantiles and interval coverage are the UNSCALED "
+            "unconditional draw quantiles/variances (not minutes-matched)"
+        ),
+    }
+
+
+CONTRACT_MIN_RELATIVE_REDUCTION = 0.01
+CONTRACT_MIN_NONEMPTY_WEEKS = 20
 
 
 def verdicts_from_scores(scores: Mapping[str, Any]) -> dict[str, Any]:
-    """Frozen per-stat verdicts: adopt sim means only when matched-minutes
-    MAE does not lose to deterministic; intervals adopted only when 80%
-    coverage is sane at this n. Failing stats are withheld (retained
-    deterministic), never hidden."""
+    """Frozen per-stat verdicts under the m12-contract adoption gates.
+
+    Contract (docs/research/m12-contract.md, "Other outputs"): adoption of a
+    replacement requires ≥1% relative loss reduction AND upper paired
+    Monday-week bound below zero AND ≥20 nonempty weeks AND independent
+    reproduction; otherwise insufficient evidence. The first three gates are
+    computable here from the paired-week scores; independent reproduction
+    is an external gate recorded as a note, never self-claimed. Interval
+    labels are diagnostics: coverage within ±0.10 of nominal is
+    ``calibrated_diagnostic``, otherwise over/undercover — note inclusive
+    (≤) quantile coverage mechanically over-covers for discrete counts, so
+    slight over-coverage is expected, not adoption evidence.
+    """
     overall = scores.get("overall", {})
     verdicts: dict[str, Any] = {}
     for stat in CORE_STATS:
@@ -1916,32 +2080,69 @@ def verdicts_from_scores(scores: Mapping[str, Any]) -> dict[str, Any]:
         mae_sim = cell.get("mae_sim")
         mae_det = cell.get("mae_det")
         cov80 = cell.get("coverage80_sim")
+        cov50 = cell.get("coverage50_sim")
+        paired = cell.get("paired_week_delta_mae") or {}
+        ci = paired.get("ci95_week")
+        n_weeks = int(paired.get("n_weeks", 0) or 0)
+        rel = cell.get("relative_reduction_mae")
+        gates: dict[str, Any] = {
+            "relative_reduction_at_least_1pct": bool(
+                rel is not None and float(rel) >= CONTRACT_MIN_RELATIVE_REDUCTION
+            ),
+            "week_ci_upper_below_zero": bool(ci is not None and float(ci[1]) < 0.0),
+            "at_least_20_nonempty_weeks": bool(n_weeks >= CONTRACT_MIN_NONEMPTY_WEEKS),
+            "independent_reproduction": "external_gate_not_self_claimed",
+        }
         if n < 20 or mae_sim is None or mae_det is None:
             reasons.append(f"insufficient scored rows (n={n})")
-            mean_verdict = "withheld_retain_deterministic"
-        elif float(mae_sim) <= float(mae_det):
-            mean_verdict = "adopt_joint_sim_means"
-        else:
+            mean_verdict = "insufficient_evidence_retain_deterministic"
+        elif n_weeks < CONTRACT_MIN_NONEMPTY_WEEKS:
             reasons.append(
-                f"sim MAE {float(mae_sim):.4f} > deterministic MAE {float(mae_det):.4f} "
-                "at matched minutes"
+                f"only {n_weeks} nonempty Monday-weeks (< {CONTRACT_MIN_NONEMPTY_WEEKS} "
+                "contract gate); insufficient evidence"
+            )
+            mean_verdict = "insufficient_evidence_retain_deterministic"
+        elif not gates["relative_reduction_at_least_1pct"]:
+            reasons.append(
+                f"relative MAE reduction {float(rel) if rel is not None else float('nan'):.4%} "
+                f"< {CONTRACT_MIN_RELATIVE_REDUCTION:.0%} contract gate "
+                f"(sim MAE {float(mae_sim):.4f} vs det {float(mae_det):.4f})"
             )
             mean_verdict = "withheld_retain_deterministic"
-        if n < 20 or cov80 is None:
-            reasons.append(f"insufficient rows for interval verdict (n={n})")
-            interval_verdict = "withheld_intervals"
-        elif 0.50 <= float(cov80) <= 0.98:
-            interval_verdict = "adopt_sim_intervals_provisional"
+        elif not gates["week_ci_upper_below_zero"]:
+            reasons.append(
+                f"paired week 95% CI upper {float(ci[1]) if ci else float('nan'):.4f} "
+                "not below zero (contract gate)"
+            )
+            mean_verdict = "withheld_retain_deterministic"
         else:
-            reasons.append(f"80% interval coverage {float(cov80):.3f} outside [0.50, 0.98]")
+            mean_verdict = "adopt_joint_sim_means"
+        if n < 20 or cov80 is None:
+            reasons.append(f"insufficient rows for interval diagnostic (n={n})")
             interval_verdict = "withheld_intervals"
+        elif 0.70 <= float(cov80) <= 0.90:
+            interval_verdict = "calibrated_diagnostic"
+        elif float(cov80) > 0.90:
+            interval_verdict = "overcover_diagnostic"
+            reasons.append(
+                "80% coverage above nominal+0.10 (inclusive-quantile coverage "
+                "mechanically over-covers discrete counts; diagnostic only)"
+            )
+        else:
+            interval_verdict = "undercover_diagnostic"
+            reasons.append("80% coverage below nominal-0.10")
         verdicts[stat] = {
             "mean_verdict": mean_verdict,
             "interval_verdict": interval_verdict,
             "reasons": reasons,
             "mae_sim": mae_sim,
             "mae_det": mae_det,
+            "relative_reduction_mae": rel,
+            "ci95_week_delta_mae": ci,
+            "n_weeks": n_weeks,
+            "gates": gates,
             "coverage80_sim": cov80,
+            "coverage50_sim": cov50,
         }
     for stat, reason in WITHHELD_STATS.items():
         verdicts[stat] = {
@@ -2041,6 +2242,7 @@ class _RealSlate:
     expected_minutes: dict[tuple[int, int], float]
     roles: dict[tuple[int, int], str]
     team_ids: tuple[str, str]
+    game_date: date = date(2024, 10, 22)
 
 
 def _f_or_none(value: Any) -> float | None:
@@ -2537,6 +2739,7 @@ def _load_real_slates(
                 expected_minutes=expected_map,
                 roles=roles,
                 team_ids=team_ids,
+                game_date=origin,
             )
         )
     info: dict[str, Any] = {
@@ -2676,6 +2879,10 @@ def _run_synthetic_block(seed: int, n_draws: int) -> tuple[dict[str, Any], list[
         "baseline": {
             "n_succeeded": base.n_succeeded,
             "n_failed": base.n_failed,
+            "rotation_requested_home": base.rotation_requested_home,
+            "rotation_succeeded_home": base.rotation_succeeded_home,
+            "rotation_requested_away": base.rotation_requested_away,
+            "rotation_succeeded_away": base.rotation_succeeded_away,
             "failure_counts": dict(base.failure_counts),
             "flag_counts": dict(base.flag_counts),
             "runtime_seconds": base.runtime_seconds,
@@ -2755,6 +2962,7 @@ def run_evidence(
                 "team_dreb_share": DEFAULT_TEAM_DREB_SHARE,
                 "team_tov_share": DEFAULT_TEAM_TOV_SHARE,
                 "assisted_share_fallback": DEFAULT_ASSISTED_SHARE,
+                "status": "pure_assumption_not_estimated_from_559_slates",
             },
             "attribution_rules": (
                 "slice-local renormalised shares per event type; assists conditional "
@@ -2825,6 +3033,7 @@ def run_evidence(
                         player_id=pid,
                         role=slate.roles.get((side, pid), "bench_proxy"),
                         expected_minutes=expected_minutes,
+                        game_date=slate.game_date,
                         actual={stat: actual.get(stat) for stat in CORE_STATS},
                         sim_mean=sim_mean,
                         det_mean=dict(slate.det_means[(side, pid)]),
