@@ -338,8 +338,13 @@ def test_cli_refuse_overwrite_and_outside_repo(tmp_path: object) -> None:
     ]
     with pytest.raises(FileExistsError, match="refusing to overwrite"):
         main(argv)
+    # Inside-repo derivation from the module's own location (layout-independent:
+    # checkout root locally, install root in the wheel layout - never cwd).
+    import bil.models.m12_possession_grading as grading_module
+
+    module_root = Path(grading_module.__file__).resolve().parents[3]
     with pytest.raises(ValueError, match="outside the repository"):
-        _require_outside_repo(Path.cwd() / "evidence-inside-repo.json")
+        _require_outside_repo(module_root / "evidence-inside-repo.json")
 
 
 def test_load_ratings_csv_sha_fail_closed(tmp_path: object) -> None:
@@ -421,16 +426,49 @@ def test_possession_seqs_reconstruction_unit(tmp_path: object) -> None:
 def test_home_teams_resolves_registration_from_foreign_cwd(
     tmp_path: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Self-contained foreign-root fixture: identical in checkout and wheel layouts.
+
+    Builds ``<root>/docs/research/expanded-rapm-cohort-v1.json`` (minimal valid
+    registration, pin monkeypatched in the luck namespace) with the data root at
+    ``<root>/data``, then runs from an unrelated cwd. Resolution must succeed via
+    the data-root ancestor walk alone - no checkout/package/cwd reachability.
+    """
+    import hashlib
+    import json
     from pathlib import Path
 
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from bil.models.lebron.luck import season_sources
+    import bil.models.lebron.luck as luck
 
     tmp = Path(str(tmp_path))  # type: ignore[arg-type]
-    source = {s.year: s for s in season_sources()}[2023]
-    game_dir = tmp / "processed" / source.label / source.pilot_build
+    root = tmp / "foreign-root"
+    registration = root / "docs" / "research" / "expanded-rapm-cohort-v1.json"
+    registration.parent.mkdir(parents=True)
+    payload = json.dumps(
+        {
+            "nested_cohorts": {"conditional_16": {"seasons": [2023]}},
+            "seasons": [
+                {
+                    "year": 2023,
+                    "label": "unused-manifest-label",
+                    "pilot_build": "unused-manifest-build",
+                    "pilot_manifest_sha256": "0" * 64,
+                    "row_set": "unused-row-set",
+                    "row_manifest_sha256": "1" * 64,
+                }
+            ],
+        },
+        sort_keys=True,
+    ).encode()
+    registration.write_bytes(payload)
+    monkeypatch.setattr(luck, "REGISTRATION_SHA256", hashlib.sha256(payload).hexdigest())
+    # season_sources appends the pinned 2023 source after the manifest entry and
+    # _home_teams keeps the last source per year, so the pin's label/build win.
+    pin = luck.SEASON_PINS[2023]  # type: ignore[attr-defined]
+    data_root = root / "data"
+    game_dir = data_root / "processed" / pin.label / pin.pilot_build
     game_dir.mkdir(parents=True)
     table = pa.table(
         {
@@ -440,6 +478,8 @@ def test_home_teams_resolves_registration_from_foreign_cwd(
         }
     )
     pq.write_table(table, game_dir / "game.parquet")
-    monkeypatch.chdir(tmp)  # foreign cwd: no docs/research registration here
-    homes = _home_teams(tmp, (2023,))
+    elsewhere = tmp / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)  # foreign cwd: no registration reachable from cwd
+    homes = _home_teams(data_root, (2023,))
     assert homes == {22300001: 999, 22300002: 222}  # max revision wins
