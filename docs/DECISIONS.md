@@ -1389,3 +1389,17 @@ V2 remains the event source of record.
   - **Ledger schema.** An appointment may carry `acting_coaches`, keyed by its `excluded_dates`, each with a name, a numeric ID or null, a source and a `known_on` not after the game. An appointment may have a null `head_coach_id` only with a stated `identity_gap` and a name.
 - **Consequence.** Pregame coach values change on absence dates and same-day changes. Earlier v3 coach builds are superseded, and their replay numbers are not comparable.
 - **Links:** [#524](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/524)
+
+## ADR-0076 — Era-1 pre-minutes/total-REB heads and the no-mean-imputation router (amendment to ADR-0069) (#492)
+
+- **Date:** 2026-12-13.
+- **Status:** Accepted (amendment to ADR-0069; specification plus the pinned 1993–96 hardening artifacts; the router/head implementation itself is recorded follow-up work, not wired here).
+- **Evidence class:** Original (contract amendment) with Documented audit measurements. Contract text: [tiered-historical-impact-contract.md](research/tiered-historical-impact-contract.md) §§2, 4–7 as amended; measurements: [pre-1996-box-source-audit.md](research/pre-1996-box-source-audit.md) §2.3 and [issue-492-tractable-scope.md](research/issue-492-tractable-scope.md).
+- **Decision.**
+  - **Pre-minutes head (1946–47..1950–51).** With no recorded minutes, Era-1 features are per-game counts and recorded-denominator percentages only; every per-minute/per-36 rate is NULL with an explicit missing-rate state. Exposure for centering/uncertainty is appearances, switching disclosedly to minutes/possessions at 1951–52.
+  - **Total-REB path (1950–51..1972–73).** Total rebounds enter the head (`reb_per_game`, then `reb_per_minute`); `oreb`/`dreb` stay missing-NULL until 1973–74 and the split is never imputed from the total.
+  - **Router, not mean-imputation.** `bil.models.spm.LinearPrior.predict` mean-imputes non-finite features; that behavior is **banned on the Era-1 path**. Era-1 routing is by player-season availability mask to pre-trained masked heads (most-specific subset head by fixed precedence, intercept-only flagged when nothing for a side is recorded), with mask class + head id carried on every prediction and bands taken per mask class (§5). Specification only in this step; no Era-1 row may be scored through `LinearPrior` meanwhile.
+  - **1993–96 identity resolution.** `team_season_dim` (era1-hardening-v1) maps Charlotte source …2766 → franchise …2766 for the pinned tail, with pre-1993 …2740 rows mapping to the same franchise (one franchise, two historical source ids); the native↔ESPN `game_crosswalk` backfills native `game_date`/opponent only on exact-stat-line matches and flags all else.
+  - **Explicit non-claims.** ABA/NBA `person_id` continuity (Erving/Barry canaries) is out of scope and unmeasured; `LeagueDash*` pre-1996 reach and team TOV recording from 1973–74 remain maintainer-pilot-unverified gates; 1946–93 game-level data remains blocked-external on the #502 maintainer capture.
+- **Consequence.** Era-1 ratings before 1951 carry per-game semantics and the widest bands by construction; any future Era-1 implementation must implement the §2 router as specified rather than reusing the modern SPM prior path.
+- **Links:** [#492](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/492), ADR-0069, ADR-0051
