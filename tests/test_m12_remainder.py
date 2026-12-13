@@ -10,7 +10,13 @@ import pytest
 
 from bil.evaluation import m12_remainder as rem
 from bil.models.m12_direct_margin import GameExample, fit_game_trained, predict_margin
-from bil.models.m12_simulation import CalibrationGame, synthetic_game_input
+from bil.models.m12_simulation import (
+    CalibrationGame,
+    SimulationConfig,
+    simulate_games,
+    summarize_result,
+    synthetic_game_input,
+)
 from bil.models.m12_style_interactions import (
     StyleOpportunity,
     clip_prob,
@@ -35,6 +41,7 @@ def _lock_kwargs(**overrides: object) -> dict[str, object]:
         "n_nonempty_weeks": 25,
         "safety_relative_increase": 0.01,
         "safety_n": 200,
+        "safety_n_nonempty_weeks": 25,
     }
     base.update(overrides)
     return base
@@ -57,21 +64,58 @@ def test_lock_coverage_gate_fails_first() -> None:
 
 def test_lock_relative_failure_retains_control() -> None:
     result = rem.evaluate_output_lock(**_lock_kwargs(candidate_loss=20.5))  # type: ignore[arg-type]
-    assert result["verdict"] == "no_lock_insufficient_evidence"
+    assert result["verdict"] == "no_lock_retains_control"
     assert result["decision_reason"] == "missed_relative_reduction_threshold_retains_control"
 
 
 def test_lock_safety_failure_retains_control() -> None:
     result = rem.evaluate_output_lock(**_lock_kwargs(safety_relative_increase=0.05))  # type: ignore[arg-type]
-    assert result["verdict"] == "no_lock_insufficient_evidence"
+    assert result["verdict"] == "no_lock_retains_control"
     assert result["decision_reason"] == "missed_safety_slice_threshold_retains_control"
+
+
+def test_lock_safety_threshold_before_interval_reviewer_case() -> None:
+    # Reviewer case (PR #622 B1): coverage .98, 25 weeks, rel 5% (20 -> 19),
+    # CI upper +0.1 AND safety +3%. Contract decision order applies the
+    # safety threshold before the superiority interval, so the outcome is
+    # retains-control, not inconclusive.
+    result = rem.evaluate_output_lock(  # type: ignore[arg-type]
+        **_lock_kwargs(week_ci_upper=0.1, safety_relative_increase=0.03)
+    )
+    assert result["verdict"] == "no_lock_retains_control"
+    assert result["decision_reason"] == "missed_safety_slice_threshold_retains_control"
+    assert result["gates"]["week_ci_upper_lt_0"] is False
+    assert result["gates"]["safety_slice_no_gt2pct_increase"] is False
+
+
+def test_lock_ci_only_failure_is_inconclusive() -> None:
+    result = rem.evaluate_output_lock(**_lock_kwargs(week_ci_upper=0.1))  # type: ignore[arg-type]
+    assert result["verdict"] == "no_lock_insufficient_evidence"
+    assert result["decision_reason"] == "inconclusive_week_interval_includes_zero"
+
+
+def test_lock_coverage_still_dominates_safety_failure() -> None:
+    result = rem.evaluate_output_lock(  # type: ignore[arg-type]
+        **_lock_kwargs(coverage_fraction=0.245, safety_relative_increase=0.05)
+    )
+    assert result["verdict"] == "no_lock_insufficient_evidence"
+    assert result["decision_reason"] == "insufficient_coverage"
+
+
+def test_lock_safety_slice_weeks_gate() -> None:
+    result = rem.evaluate_output_lock(  # type: ignore[arg-type]
+        **_lock_kwargs(safety_n_nonempty_weeks=12)
+    )
+    assert result["verdict"] == "no_lock_insufficient_evidence"
+    assert result["decision_reason"] == "insufficient_safety_slice_nonempty_weeks"
+    assert result["gates"]["safety_slice_at_least_20_nonempty_weeks"] is False
 
 
 def test_lock_missing_safety_evidence_fails_closed() -> None:
     result = rem.evaluate_output_lock(  # type: ignore[arg-type]
         **_lock_kwargs(safety_relative_increase=None, safety_n=0)
     )
-    assert result["verdict"] == "no_lock_insufficient_evidence"
+    assert result["verdict"] == "no_lock_retains_control"
     assert result["gates"]["safety_slice_no_gt2pct_increase"] is False
 
 
@@ -173,12 +217,61 @@ def test_cell_wiring_sampled_skill_collapses_without_effects() -> None:
         assert sampled.total_mean == fixed.total_mean
 
 
+def test_direct_simulate_games_empty_effects_all_cells_identical() -> None:
+    # N1 (PR #622): non-circular proof at the #568 API level. With no joined
+    # effects, simulate_games itself (same seed) must give bit-identical
+    # summaries across all four skill x rotation cells; the run_all_cells
+    # collapse copy is then an optimisation, not the source of equality.
+    from dataclasses import replace
+
+    game = replace(synthetic_game_input(), home_effects={}, away_effects={})
+    summaries = {}
+    for skill_mode in ("fixed", "sampled"):
+        for rotation_mode in ("expected", "sampled"):
+            cfg = SimulationConfig(
+                n_draws=40, seed=rem.SIM_SEED, skill_mode=skill_mode, rotation_mode=rotation_mode
+            )
+            result = simulate_games(game, cfg)
+            metrics = summarize_result(result)
+            summaries[(skill_mode, rotation_mode)] = (
+                metrics.margin_mean,
+                metrics.win_prob_home,
+                metrics.total_mean,
+                metrics.margin_sd,
+            )
+            # rotation draws also coincide: margin arrays equal elementwise
+    base = summaries[("fixed", "expected")]
+    for key, value in summaries.items():
+        assert value == base, key
+    # Paired-array identity for the two rotation modes at fixed skill:
+    arr_expected = simulate_games(
+        game,
+        SimulationConfig(
+            n_draws=40, seed=rem.SIM_SEED, skill_mode="fixed", rotation_mode="expected"
+        ),
+    ).arrays()["margin"]
+    arr_sampled = simulate_games(
+        game,
+        SimulationConfig(
+            n_draws=40, seed=rem.SIM_SEED, skill_mode="fixed", rotation_mode="sampled"
+        ),
+    ).arrays()["margin"]
+    assert np.array_equal(arr_expected, arr_sampled)
+
+
 def test_deadline_accounting_fixture() -> None:
     block = rem.deadline_accounting([100.0, 100.0, 100.0, 100.0])
     assert block["cumulative_seconds"] == [100.0, 200.0, 300.0, 400.0]
-    assert block["missed_deadlines"] == 1  # only the 400 s seal exceeds 300 s
+    # Primary count is vs the 240 s batch budget: seals at 300 s and 400 s miss.
+    assert block["missed_deadlines"] == 2
+    assert block["missed_deadlines_vs_batch_budget_240s"] == 2
+    # Diagnostic vs the 300 s origin-to-freeze window: only 400 s misses.
+    assert block["missed_deadlines_vs_origin_to_freeze_window_300s_diagnostic"] == 1
     assert block["within_batch_budget"] is False
     assert block["batch_total_seconds"] == 400.0
+    # Cold-daily budget is a fresh-process daily job: not measured here.
+    assert block["cold_daily_budget"] == "not_measured"
+    assert "within_cold_daily_budget_diagnostic" not in block
 
 
 def test_interval_coverage_math_fixture() -> None:

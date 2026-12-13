@@ -60,10 +60,14 @@ Frozen constants below are predeclared before scoring. Sub-studies:
     fixed/expected on the real slice, see above) vs the full
     sampled/sampled cell and vs the ten-arm, paired Monday-week CIs;
     scheduling OFF and style OFF recorded n/a with the code reasons above.
-(b) Per-output locks under the contract other-outputs rule (line 47):
-    >=95% paired coverage, >=1% relative loss reduction, week-CI upper < 0,
-    no >2% relative increase on the prespecified safety slice, >=20
-    nonempty weeks, positive control loss. Outputs: total points
+(b) Per-output locks under the contract other-outputs rule (line 47),
+    in contract decision order: coverage/sample adequacy first (>=95%
+    paired coverage, >=20 nonempty weeks overall and in the safety slice,
+    positive control loss — inconclusive), then practical/safety
+    thresholds (>=1% relative loss reduction, no >2% relative increase on
+    the prespecified safety slice — a miss retains the control), then the
+    week-CI superiority interval (including zero = inconclusive).
+    Outputs: total points
     (simulated total_mean vs #556 deterministic total; ten-arm implied
     total n/a — margin-only fixture, as in #571) and player points /
     rebounds / assists / turnovers (#569 sim means vs #558/#559
@@ -77,8 +81,11 @@ Frozen constants below are predeclared before scoring. Sub-studies:
     through the real witness/delivery machinery, per-game wall times, plus
     sampler cost timed on a loaded game and per-game simulator runtimes
     from (c); sequential concurrent-tip deadline accounting against the
-    300 s origin-to-freeze window and the 120 s / 240 s contract budgets.
-    Labelled rehearsal (machinery proof; runtime-relative tips).
+    240 s origin-to-sealed batch budget (300 s origin-to-freeze window
+    reported as diagnostic; the 120 s cold-daily budget is NOT measured
+    here — it is a fresh-process daily job, see docs/refresh.md).
+    Labelled rehearsal (machinery proof; runtime-relative tips; synthetic
+    8-player controls; input construction excluded and quantified).
 (e) Interval sharpness/coverage: frozen-sigma Gaussian intervals for the
     ten-arm (single frozen sigma) and direct arm (per-week checkpoint
     sigmas from #570, known at origin — not refit), coverage at 50/80/95,
@@ -467,17 +474,21 @@ def evaluate_output_lock(
     n_nonempty_weeks: int,
     safety_relative_increase: float | None,
     safety_n: int,
+    safety_n_nonempty_weeks: int,
 ) -> dict[str, Any]:
     """One output's lock verdict under the other-outputs rule, in decision order.
 
-    Gates (contract line 47 + decision order): paired coverage >= 95% and
-    >=20 nonempty weeks and a positive control loss (sample adequacy,
-    inconclusive first), then >=1% relative loss reduction, then the paired
-    week-CI upper bound below zero, then no >2% relative increase on the
-    prespecified safety slice. Independent reproduction is external gate 4:
-    recorded pending, never self-claimed, and ``adoption_claim`` stays False
-    even for a synthetic all-pass fixture's ``locked_candidate`` label here
-    (that label means "passes every computable gate in this study").
+    Contract decision order (m12-contract.md:49): insufficient sample or
+    coverage is inconclusive first (paired coverage >= 95%, >=20 nonempty
+    weeks overall *and in the safety slice*, positive control loss); with
+    adequate coverage, the practical and safety thresholds apply next
+    (>=1% relative reduction, no >2% relative increase on the prespecified
+    safety slice) — a miss there *retains the control*; only if those pass
+    is a week-CI that includes zero *inconclusive*. Independent
+    reproduction is external gate 4: recorded pending, never
+    self-claimed, and ``adoption_claim`` stays False even for a synthetic
+    all-pass fixture's ``locked_candidate`` label here (that label means
+    "passes every computable gate in this study").
     """
 
     def ev(value: float | None) -> float | None:
@@ -491,13 +502,16 @@ def evaluate_output_lock(
     rel = ((ctrl_v - cand_v) / ctrl_v) if (ctrl_v and cand_v is not None) else None
     cov_ok = bool(cov_v is not None and cov_v >= MIN_COVERAGE_FRACTION)
     weeks_ok = bool(int(n_nonempty_weeks) >= MIN_NONEMPTY_WEEKS)
+    safety_weeks_ok = bool(int(safety_n_nonempty_weeks) >= MIN_NONEMPTY_WEEKS)
     positive_ok = bool(ctrl_v is not None and ctrl_v > 0.0)
     rel_ok = bool(rel is not None and rel >= MIN_RELATIVE_REDUCTION)
     ci_ok = bool(ci_v is not None and ci_v < 0.0)
     safety_ok = bool(
         safety_v is not None and int(safety_n) > 0 and safety_v <= MAX_SAFETY_REL_INCREASE
     )
-    passes = bool(cov_ok and weeks_ok and positive_ok and rel_ok and ci_ok and safety_ok)
+    passes = bool(
+        cov_ok and weeks_ok and safety_weeks_ok and positive_ok and rel_ok and ci_ok and safety_ok
+    )
     if passes:
         reason = "passes_all_computable_gates"
         verdict = "locked_candidate"
@@ -507,17 +521,23 @@ def evaluate_output_lock(
     elif not weeks_ok:
         reason = "insufficient_nonempty_weeks"
         verdict = "no_lock_insufficient_evidence"
+    elif not safety_weeks_ok:
+        reason = "insufficient_safety_slice_nonempty_weeks"
+        verdict = "no_lock_insufficient_evidence"
     elif not positive_ok:
         reason = "no_positive_control_loss"
         verdict = "no_lock_insufficient_evidence"
     elif not rel_ok:
         reason = "missed_relative_reduction_threshold_retains_control"
-        verdict = "no_lock_insufficient_evidence"
-    elif not ci_ok:
-        reason = "inconclusive_week_interval_includes_zero"
-        verdict = "no_lock_insufficient_evidence"
-    else:
+        verdict = "no_lock_retains_control"
+    elif not safety_ok:
+        # Safety threshold is evaluated before the superiority interval
+        # (contract decision order): a miss retains the control even when
+        # the week interval also includes zero.
         reason = "missed_safety_slice_threshold_retains_control"
+        verdict = "no_lock_retains_control"
+    else:
+        reason = "inconclusive_week_interval_includes_zero"
         verdict = "no_lock_insufficient_evidence"
     return {
         "output": output,
@@ -533,6 +553,7 @@ def evaluate_output_lock(
         "gates": {
             "coverage_ge_95pct": cov_ok,
             "at_least_20_nonempty_weeks": weeks_ok,
+            "safety_slice_at_least_20_nonempty_weeks": safety_weeks_ok,
             "positive_control_loss": positive_ok,
             "relative_reduction_ge_1pct": rel_ok,
             "week_ci_upper_lt_0": ci_ok,
@@ -550,6 +571,7 @@ def evaluate_output_lock(
         "n_nonempty_weeks": int(n_nonempty_weeks),
         "safety_relative_increase": safety_relative_increase,
         "safety_n": int(safety_n),
+        "safety_n_nonempty_weeks": int(safety_n_nonempty_weeks),
         "safety_slice_definition": SAFETY_SLICE_DEFINITION,
         "max_safety_slice_rel_increase": MAX_SAFETY_REL_INCREASE,
     }
@@ -600,6 +622,9 @@ def score_total_lock(
         n_nonempty_weeks=int(boot["n_nonempty_weeks"]),
         safety_relative_increase=safety_rel,
         safety_n=int(np.count_nonzero(mask)),
+        safety_n_nonempty_weeks=int(
+            len({int(w) for w, keep in zip(weeks, mask, strict=True) if bool(keep)})
+        ),
     )
     return {
         "candidate_rmse": lock["candidate_loss"],
@@ -720,9 +745,13 @@ def deadline_accounting(
 
     All games share one origin (worst case per the contract: measure under
     concurrent tips); games are sealed one at a time in list order, each
-    taking its measured chain time. A game misses when its cumulative seal
-    time exceeds the origin-to-freeze window. Batch/cold totals are compared
-    against the contract budgets as labelled diagnostics.
+    taking its measured chain time. The primary missed-deadline count uses
+    the contract's 240 s early-origin-to-sealed-batch budget (which leaves
+    60 s slack inside the 300 s T-30 → T-25 origin-to-freeze window); the
+    300 s count is reported as a diagnostic. The 120 s cold-daily budget
+    is a *fresh-process daily job* (load/resolve/fit/publish,
+    ``docs/refresh.md``) and is **not measured** by this accounting — it is
+    recorded as ``"not_measured"``, never inferred from the seal total.
     """
     times = [float(t) for t in per_game_seconds]
     if any((not math.isfinite(t)) or t < 0 for t in times):
@@ -732,23 +761,33 @@ def deadline_accounting(
     for t in times:
         running += t
         cumulative.append(running)
-    missed = int(sum(1 for c in cumulative if c > float(window_seconds)))
+    missed_batch = int(sum(1 for c in cumulative if c > float(batch_budget_seconds)))
+    missed_window = int(sum(1 for c in cumulative if c > float(window_seconds)))
     total = float(running)
     return {
         "model": (
             "sequential sealing under concurrent tips (shared origin); "
-            "miss when cumulative seal time > origin-to-freeze window"
+            "miss when cumulative seal time > 240 s batch budget "
+            "(60 s slack retained inside the 300 s origin-to-freeze window)"
         ),
         "n_games": int(len(times)),
         "per_game_seconds": times,
         "cumulative_seconds": cumulative,
         "window_seconds": float(window_seconds),
-        "missed_deadlines": missed,
+        "missed_deadlines": missed_batch,
+        "missed_deadlines_vs_batch_budget_240s": missed_batch,
+        "missed_deadlines_vs_origin_to_freeze_window_300s_diagnostic": missed_window,
         "batch_total_seconds": total,
         "batch_budget_seconds": float(batch_budget_seconds),
         "within_batch_budget": bool(total <= float(batch_budget_seconds)),
-        "within_cold_daily_budget_diagnostic": bool(total <= float(cold_budget_seconds)),
+        "cold_daily_budget": "not_measured",
         "cold_daily_budget_seconds": float(cold_budget_seconds),
+        "cold_daily_note": (
+            "the 120 s cold-daily budget covers a fresh-process daily job "
+            "(load/resolve/fit/publish per docs/refresh.md); it is not "
+            "measured by this seal-chain accounting and is never inferred "
+            "from the batch total"
+        ),
         "mean_per_game_seconds": float(np.mean(times)) if times else None,
         "max_per_game_seconds": float(np.max(times)) if times else None,
     }
@@ -1045,10 +1084,13 @@ def _player_lock_block(
             n_paired=int(cell.get("n", 0) or 0),
             coverage_fraction=coverage_upper,
             coverage_label=(
-                "game-level upper bound: games with player sims / eval-season "
-                f"schedule ({expected_games}); exact player-row denominator "
-                "requires the #557 slate census and is <= this bound's "
-                "complement, so the 95% gate fails on the bound alone"
+                "approximate game-level coverage: games with player sims / "
+                f"eval-season schedule ({expected_games}); player rows per "
+                "game vary, so this fraction is an approximate bound on "
+                "player-row coverage, not the exact fraction — the exact "
+                "denominator requires the #557 slate census. Even read as "
+                "an upper-bound-style estimate it sits far below the 95% "
+                "gate, so the coverage conclusion is unaffected"
             ),
             control_loss=cell.get("mae_det"),
             candidate_loss=cell.get("mae_sim"),
@@ -1056,6 +1098,13 @@ def _player_lock_block(
             n_nonempty_weeks=int(paired.get("n_weeks", 0) or 0),
             safety_relative_increase=safety_rel,
             safety_n=safety_n,
+            safety_n_nonempty_weeks=len(
+                {
+                    r.game_date.toordinal() - r.game_date.weekday()
+                    for r in safety_rows
+                    if r.actual.get(stat) is not None
+                }
+            ),
         )
         outputs[stat] = {
             "n_rows_scored": int(cell.get("n", 0) or 0),
@@ -1072,7 +1121,7 @@ def _player_lock_block(
         "n_slates": int(len(slates)),
         "n_calibration_rows": int(len(rows)),
         "safety_rows": int(len(safety_rows)),
-        "coverage_game_level_upper_bound": coverage_upper,
+        "coverage_game_level_approximate_bound": coverage_upper,
         "real_load_info_keys": sorted(real_info) if isinstance(real_info, Mapping) else [],
         "deterministic_source": real_info.get("deterministic_source")
         if isinstance(real_info, Mapping)
@@ -1093,6 +1142,8 @@ def _rehearsal_block(
     sampler_game: Any | None,
     sampler_cond_sigma: float | None,
     sim_draws: int,
+    sim_loader_seconds: float | None = None,
+    sim_loader_games: int | None = None,
 ) -> dict[str, Any]:
     """One concurrent-tip #540 slate through the witness machinery (sub-study (d))."""
     from bil.evaluation import m12_rehearsal as reh
@@ -1166,11 +1217,30 @@ def _rehearsal_block(
         t_sim = float(sim_times[i]) if i < len(sim_times) else 0.0
         chain.append(float(t_mach) + t_sim)
     accounting = deadline_accounting(chain)
+    loader_per_game = (
+        float(sim_loader_seconds) / int(sim_loader_games)
+        if sim_loader_seconds is not None and sim_loader_games
+        else None
+    )
     accounting["chain_definition"] = (
         "per-game #540 controls+bundle+seal time plus the simulator runtime "
         "for the same ordinal common-set game (0.0 labelled when no sim "
-        "runtime is paired)"
+        "runtime is paired). Caveats: the #540 controls are synthetic "
+        "8-player fixtures (m12_rehearsal.controls_for), not real ten-arm "
+        "or #556 controls; input construction (sim loader) is excluded "
+        "from the chain and quantified separately below"
     )
+    accounting["input_construction_excluded"] = {
+        "sim_loader_seconds_measured_this_run": sim_loader_seconds,
+        "sim_loader_games": sim_loader_games,
+        "amortised_seconds_per_game": loader_per_game,
+        "note": (
+            "the only cold cost measured in this run is the #568 "
+            "walk-forward loader above; it exceeds the 120 s cold-daily "
+            "budget on its own. The 120 s cold-daily budget (fresh-process "
+            "daily job: load/resolve/fit/publish) remains not_measured"
+        ),
+    }
     accounting["sim_runtimes_paired"] = int(min(len(per_game), len(sim_times)))
     peak = _peak_rss_bytes()
     return {
@@ -1187,10 +1257,17 @@ def _rehearsal_block(
         "within_peak_memory_budget": bool(peak is not None and peak <= PEAK_MEMORY_BUDGET_BYTES),
         "budgets": {
             "cold_daily_seconds": COLD_DAILY_BUDGET_SECONDS,
+            "cold_daily_status": "not_measured",
             "origin_to_sealed_batch_seconds": BATCH_BUDGET_SECONDS,
             "origin_to_freeze_window_seconds": ORIGIN_TO_FREEZE_SECONDS,
             "source": "docs/research/m12-contract.md Compute paragraph",
         },
+        "cold_daily_note": (
+            "120 s cold-daily budget is a fresh-process daily job "
+            "(load/resolve/fit/publish, docs/refresh.md) and is not "
+            "measured here; the measured #568 sim loader alone exceeds "
+            "120 s (see deadline_accounting.input_construction_excluded)"
+        ),
         "evidence_reconstruction_note": (
             "grader-side Evidence pins are reconstructed with a second "
             "controls_for call per game (as in #540 rehearse), outside the "
@@ -1522,6 +1599,8 @@ def run_evidence(
             sampler_game=sampler_game,
             sampler_cond_sigma=cond_sigma,
             sim_draws=int(sim_draws),
+            sim_loader_seconds=block_runtimes.get("sim_load"),
+            sim_loader_games=int(len(aligned_games)) if aligned_games else None,
         )
         block_runtimes["rehearsal"] = float(time.perf_counter() - t0)
 
@@ -1610,7 +1689,7 @@ def run_evidence(
             "retrospective replay only; ten-arm comparator retrospective_only per #541",
             "sampled-skill cells collapse to fixed-skill on the real slice (no joined effects); distinctness is synthetic evidence only",
             "scheduling and style ablations are recorded n/a with code reasons; no feature is invented to force an arm",
-            "player-line coverage uses a game-level upper bound; the exact player-row denominator (557 census) is not computed",
+            "player-line coverage uses an approximate game-level bound; the exact player-row denominator (557 census) is not computed",
             "rehearsal tips are runtime-relative (machinery proof); no live/deadline claim is made for real tips",
             "frozen-sigma intervals are labelled frozen-sigma, not refit predictive intervals",
         ],
@@ -1688,6 +1767,7 @@ def _synthetic_evidence() -> dict[str, Any]:
         n_nonempty_weeks=25,
         safety_relative_increase=0.01,
         safety_n=200,
+        safety_n_nonempty_weeks=25,
     )
     fixture_examples = [
         GameExample(

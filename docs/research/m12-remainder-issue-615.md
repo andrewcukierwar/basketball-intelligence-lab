@@ -15,17 +15,20 @@ identically zero, so rotation-uncertainty OFF equals the full stack
 are recorded n/a with code reasons (neither is in any frozen arm's
 forecast path). No output locks: total points fails coverage first
 (300/1,225 = 24.5%; relative RMSE improvement 0.002%), and every player
-line fails coverage on a 3.27% game-level upper bound (relative MAE
+line fails coverage on an approximate 3.27% game-level bound (relative MAE
 reductions −0.59% / +0.03% / −2.59% / −0.24% for points / rebounds /
 assists / turnovers). The deadline rehearsal admits 15/15 concurrent-tip
 games with zero misses under the sequential model (batch 6.9 s vs the
 240 s contract budget). Frozen-sigma Gaussian intervals for the ten-arm
 and direct arms are near-nominal and sharper than simulation draw
 intervals (e.g. 80% widths 34.9 / 35.8 vs 42.8 points). Evidence:
-`/private/tmp/bil615-v2/evidence.json`, SHA-256 `e24b4fe4…a3c`
-(35,270 bytes; runner runtime 491.0 s wall: sim load 220.9 s, cells
-173.0 s, locks block 88.9 s, direct 5.1 s, rehearsal 3.1 s; peak RSS
-≈1.14 GiB process-cumulative).
+`/private/tmp/bil615-v3/evidence.json`, SHA-256 `f297e470…b6d1`
+(37,884 bytes; runner runtime 484.9 s wall: sim load 219.9 s, cells
+170.2 s, locks block 86.6 s, direct 5.0 s, rehearsal 3.1 s; peak RSS
+≈1.12 GiB process-cumulative). The v3 rerun (PR #622 repair) differs
+from the original v2 evidence only in the B1/B2 gate-order and
+cold-daily fields plus runtime measurements — every scored number,
+verdict and reason on real outputs is unchanged (programmatic diff).
 
 ## STEP 0 — API map and feasibility per sub-item
 
@@ -75,13 +78,22 @@ Two inertness facts drive (a)/(c) and are proven, not assumed:
   per-game CRN seeds spawned once from seed 568 (shared pace/uniform main
   stream; NB3 separate skill stream). Full stack = sampled/sampled;
   rotation OFF = sampled/expected (collapses to fixed/expected here).
-- Lock rule (contract other-outputs, line 47, decision order): coverage
-  ≥95% of the expected schedule, ≥20 nonempty weeks, positive control
-  loss, ≥1% relative reduction, paired week-CI upper < 0, safety-slice
+- Lock rule (contract other-outputs, line 47, in contract decision
+  order, line 49): sample/coverage adequacy first — coverage ≥95% of the
+  expected schedule, ≥20 nonempty weeks overall *and* in the safety
+  slice, positive control loss (inconclusive if failed); then the
+  practical/safety thresholds — ≥1% relative reduction and safety-slice
   relative increase ≤2% (composite #570 exposure/trades/rookies slice,
-  n=274 on the common set). First failing gate is the recorded reason.
+  n=274 on the common set) — a miss *retains the control*; only then the
+  paired week-CI upper < 0 superiority interval (including zero =
+  inconclusive). First failing gate in that order is the recorded
+  reason, with verdicts split accordingly
+  (`no_lock_insufficient_evidence` vs `no_lock_retains_control`).
   Independent reproduction stays `pending_external_reproduction`;
-  `adoption_claim` is False even on synthetic all-pass fixtures.
+  `adoption_claim` is False even on synthetic all-pass fixtures. The
+  player-line safety slice is a *game-level* flag (eval-season #570
+  example flags by game) applied to the player rows of flagged games;
+  its week count is the distinct Monday weeks among those rows.
 - Intervals: ten-arm single frozen σ = 13.595 (RMS of the 12 frozen #536
   head sigmas in the frozen fixture manifest, via #570); direct arm
   per-game weekly checkpoint σ from #570 (matured-pool residual RMSE
@@ -107,7 +119,7 @@ exact consequence of the #568 real-slice design joining no player
 effects, so rotation draws cannot move any game forecast. The ablation
 therefore measures the *current stack's* rotation leg, which is inert
 for point forecasts (it still costs sampler time: expected cell
-0.143 s/game vs sampled 0.426 s/game). Scheduling/style rows record the
+0.142 s/game vs sampled 0.423 s/game). Scheduling/style rows record the
 code-level reasons above; the zeroed-arm identity is unit-tested
 (`fit_game_trained` identical with/without rest/travel;
 `beta * 0` reproduces the #566 main-effects control exactly).
@@ -126,14 +138,21 @@ deterministic total; ten-arm implied total n/a, margin-only fixture):
 
 Lock gates: coverage 24.49% **fail** (first), relative improvement
 +0.002% fail (<1%), week CI upper +0.084 fail (≥0), safety-slice relative
-increase +0.17% pass (n=274), weeks 25 pass, control loss positive pass.
+increase +0.17% pass (n=274), weeks 25 pass (safety-slice weeks 25 pass),
+control loss positive pass.
 Verdict `no_lock_insufficient_evidence`, reason `insufficient_coverage`.
 
 Player lines (candidate = #569 minutes-matched unconditional sim means,
 control = #558/#559 deterministic cores; 40 slates, 1,270 scored
-player-rows per stat, 25 weeks; coverage shown is the game-level upper
-bound 40/1,225 = 3.27% — the exact player-row denominator needs the #557
-slate census and can only be smaller):
+player-rows per stat, 25 weeks; coverage shown is the approximate
+game-level bound 40/1,225 = 3.27% — player rows per game vary, so this
+is an approximate bound on player-row coverage, not the exact fraction
+(the exact denominator needs the #557 slate census); even read as an
+upper-bound-style estimate it sits far below 95%, so the coverage
+conclusion is unaffected. The safety-slice week gate (≥20 nonempty
+weeks within the slice) is evaluated for every output (total: 25 safety
+weeks; player lines: 22 safety weeks — both pass); it does not change
+any real-output verdict because coverage already fails first.
 
 | Stat | MAE sim | MAE det | Relative red. | Week ΔMAE CI upper | Safety Δ | Verdict |
 |---|---|---|---|---|---|---|
@@ -157,10 +176,10 @@ each distinct cell; analytic MCSE(win prob) mean 0.0155 in every cell):
 
 | Cell | Margin RMSE | Win log loss | vs full ΔRMSE [week 95%] | vs ten-arm ΔRMSE [week 95%] | s/game |
 |---|---|---|---|---|---|
-| fixed / expected | 15.764 | 0.6768 | 0.000 [0, 0] | +1.647 [+1.052, +2.224] | 0.143 |
-| fixed / sampled | 15.764 | 0.6768 | 0.000 [0, 0] | +1.647 [+1.052, +2.224] | 0.426 |
-| sampled / expected | 15.764 | 0.6768 | 0.000 [0, 0] | +1.647 [+1.052, +2.224] | 0.143 (collapsed identity) |
-| sampled / sampled (full) | 15.764 | 0.6768 | — | +1.647 [+1.052, +2.224] | 0.426 (collapsed identity) |
+| fixed / expected | 15.764 | 0.6768 | 0.000 [0, 0] | +1.647 [+1.052, +2.224] | 0.142 |
+| fixed / sampled | 15.764 | 0.6768 | 0.000 [0, 0] | +1.647 [+1.052, +2.224] | 0.423 |
+| sampled / expected | 15.764 | 0.6768 | 0.000 [0, 0] | +1.647 [+1.052, +2.224] | 0.142 (collapsed identity) |
+| sampled / sampled (full) | 15.764 | 0.6768 | — | +1.647 [+1.052, +2.224] | 0.423 (collapsed identity) |
 
 Total RMSE is likewise identical across cells (18.476). Two structural
 reasons, both proven in STEP 0: sampled skill collapses without joined
@@ -170,7 +189,7 @@ the current stack — uncertainty propagation currently changes no scored
 game forecast on the real slice — while the synthetic fixture (joined
 effects, sampled rotations) proves the sampled-skill leg does move
 forecasts once effects exist. The sampled-rotation sampler's cost
-(0.426 − 0.143 ≈ 0.28 s/game) is currently spent for zero point-forecast
+(0.423 − 0.142 ≈ 0.28 s/game) is currently spent for zero point-forecast
 effect on this slice. Reproduces #571's simulated arm exactly
 (RMSE 15.764; vs ten-arm +1.647 [+1.052, +2.224]; log loss 0.6768).
 
@@ -184,19 +203,30 @@ concurrent-tip games (contract worst case) through
 | Quantity | Measured | Budget / window | Verdict |
 |---|---|---|---|
 | Machinery admitted | 15/15 (`{'admitted': 15}`) | — | 0 missed |
-| Per-game machinery chain (controls+bundle+seal) | mean 0.039 s, max 0.083 s | — | — |
-| #567 sampler, 1,000 draws both teams (one real game) | 0.271 s | — | — |
-| Simulator per game (sampled cell, from (c)) | mean 0.426 s | origin→freeze 300 s | — |
-| Sequential chain per game (machinery + sim) | mean 0.459 s, max 0.492 s | 300 s window | 0 missed |
-| Batch total, 15 concurrent games sealed sequentially | 6.88 s | 240 s batch / 120 s cold-daily diagnostics | within both |
-| Peak RSS (process-cumulative, incl. loader + sims) | 1.14 GiB | 4 GiB | within |
+| Per-game machinery chain (controls+bundle+seal) | mean 0.041 s, max 0.081 s | — | — |
+| #567 sampler, 1,000 draws both teams (one real game) | 0.272 s | — | — |
+| Simulator per game (sampled cell, from (c)) | mean 0.423 s (first-15 mean ≈0.417 s) | origin→freeze 300 s | — |
+| Sequential chain per game (machinery + sim) | mean 0.458 s, max 0.489 s | 240 s batch budget (300 s window diagnostic) | 0 missed (both counts) |
+| Batch total, 15 concurrent games sealed sequentially | 6.86 s | 240 s origin-to-sealed batch budget | within batch budget |
+| Cold-daily budget (120 s) | **not measured** (`cold_daily_budget: "not_measured"`) | 120 s fresh-process daily job | not assessed — see below |
+| Peak RSS (process-cumulative, incl. loader + sims) | 1.12 GiB | 4 GiB | within |
 
-Grader-side `Evidence` pins are reconstructed with a second
-`controls_for` call per game (the #540 pattern), outside the measured
-chain; that is labelled in the evidence. Failure handling exercised by
-construction: the machinery counts above are the admission reader's own
-dispositions, and any non-`admitted` reason would increment the missed
-count.
+Caveats (B2 repair): the 120 s cold-daily budget covers a fresh-process
+daily job (load/resolve/fit/publish, `docs/refresh.md`) and is **not
+measured** by this rehearsal — it is never inferred from the seal total.
+The only cold cost measured in this run is the #568 walk-forward sim
+loader (219.9 s for 300 games ≈ 0.73 s/game amortised), which exceeds
+120 s on its own; that loader cost is *excluded* from the per-game chain
+above and quantified separately in the evidence
+(`input_construction_excluded`). The #540 controls in the chain are
+synthetic 8-player fixtures (`m12_rehearsal.controls_for`), not real
+ten-arm/#556 controls, so the batch comparison is a machinery-timing
+proof, not a full-ensemble timing. Grader-side `Evidence` pins are
+reconstructed with a second `controls_for` call per game (the #540
+pattern), outside the measured chain; that is labelled in the evidence.
+Failure handling exercised by construction: the machinery counts above
+are the admission reader's own dispositions, and any non-`admitted`
+reason would increment the missed count.
 
 ## (e) Interval sharpness and coverage
 
@@ -214,8 +244,12 @@ PIT decile counts (expected 30.0 each): ten-arm
 [36, 24, 34, 20, 27, 36, 35, 33, 29, 26]. Both frozen-σ PITs are close
 to uniform (KS ≈ 0.04) with near-nominal coverage; the simulator's draw
 intervals are ≈23% wider at 80% and over-cover at 50/80% (0.58/0.84),
-consistent with #571's mildly-wide diagnosis. #571's sim margin
-coverage on this slice (0.580/0.840/0.953) is reproduced exactly.
+consistent with #571's mildly-wide diagnosis. Part of the low-level
+over-coverage is mechanical: inclusive draw quantiles on integer-valued
+margins inflate coverage (a realised integer margin sitting exactly on
+a quantile boundary counts as covered), worth roughly 2–3 points at the
+50% level. #571's sim margin coverage on this slice
+(0.580/0.840/0.953) is reproduced exactly.
 
 ## Exclusions and deviations
 
@@ -226,8 +260,8 @@ coverage on this slice (0.580/0.840/0.953) is reproduced exactly.
   identity (no joined effects); distinctness evidence is synthetic
   (joined-effects fixture), labelled as such.
 - Player-line exact coverage denominator: not computed (needs the #557
-  slate census); the reported 3.27% is a rigorous game-level upper
-  bound and already fails the 95% gate.
+  slate census); the reported 3.27% is an approximate game-level bound
+  (player rows per game vary) and sits far below the 95% gate either way.
 - No frozen-rule overrides in the headline evidence (draws/games/
   bootstrap at frozen constants; player block at #569 production
   labelling). An initial v1 evidence run had a player safety-slice
@@ -255,7 +289,7 @@ PYTHONPATH=src /path/to/.venv/bin/python -m bil.evaluation.m12_remainder \
   --ratings-csv /private/var/folders/.../m12548/ratings.csv \
   --pace-csv /private/var/folders/.../m12pace553/predictions.csv \
   --reference-fixture /private/tmp/bil570/reference-v1 \
-  --output /private/tmp/bil615-v2/evidence.json
+  --output /private/tmp/bil615-v3/evidence.json
 PYTHONPATH=src /path/to/.venv/bin/python -m pytest tests/test_m12_remainder.py -q
 ```
 
