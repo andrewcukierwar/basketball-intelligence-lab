@@ -36,7 +36,7 @@ scored play rows; 90%-interval acceptance [0.85, 0.95]; log-loss clip
 ## What shipped
 
 `src/bil/models/availability_calibration.py` (plus `tests/test_availability_calibration_545.py`,
-17 synthetic tests):
+24 synthetic tests):
 
 - **Panel builders.** Historical recent-team candidates generalizing
   `pregame_roles` (last-10 team games, previous-season fill, regular season
@@ -192,6 +192,7 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.data.postgame_verification \
 # 2) Calibration evidence (new /tmp directory; refuses overwrite)
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.availability_calibration \
   --data-root "$ROOT/data" --labels-dir /tmp/bil-545-labels-20261211 \
+  --expect-content-sha256 e0fb1b14ab8db0192078dbcdb5a6a9c9ddd4f745252d3201e7071e79d5e5847e \
   --availability-root "$HOME/Library/Application Support/Basketball Intelligence Lab/availability-55" \
   --output-dir /tmp/bil-545-evidence-v2
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_availability_calibration_545.py -q
@@ -208,7 +209,11 @@ Pinned digests from this run (private artifacts; hashes only published):
   (identical to #538's Dec-11 content hash — from-scratch replay verified);
   labels object `47d966d8…fb6557`; labels manifest file `4574c990…2cf372`.
   Status counts: played 7,557 / dnp_cd 1,325 / inactive_injured 67 /
-  unknown 51 over 342 matched games.
+  unknown 51 over 342 matched games. The calibration CLI enforces this pin
+  when `--expect-content-sha256` is passed (#595, opt-in): it recomputes the
+  #538 content hash over the labels payload and fails closed before
+  building any panel on mismatch; without the flag the digests are
+  recorded only.
 - Evidence v2: `summary.json` SHA-256
   `6fd14d5b7654a61d0da01e1158596c6a9ba212813b27b248fde7697994ab3fca`;
   `panel.csv` (39,544 rows) `2d275a56…519861a` (unchanged from v1; only the
@@ -217,6 +222,20 @@ Pinned digests from this run (private artifacts; hashes only published):
   896/2,460 team-games with opening lineups), and snapshot provenance are
   recorded inside the evidence summary.
 - Runtime ≈17 s for the full real run.
+
+## Gate predeclaration note
+
+Process note from the #545 review, recorded in #595: the acceptance gates
+used above — effective-n 200 scored play rows, 90%-interval acceptance
+[0.85, 0.95], reliability-bin suppression below n=30, and log-loss clip
+ε=0.01 — were set in the implementing brief for this study and committed
+together with these results; they were not recorded on main before the
+real-data run. The verdicts are threshold-insensitive, so no number above
+changes: Dec 1 effective n=161 misses the 200 gate by a wide margin, and
+on the Nov scenario slice the history play Brier (0.3795) is 2.2× the
+train base rate (0.1711), far from any plausible flip point. Future
+calibration studies should commit their gates on main before running
+evidence.
 
 ## Limitations and deviations
 
@@ -247,7 +266,11 @@ Pinned digests from this run (private artifacts; hashes only published):
 
 ## Validation
 
-- `tests/test_availability_calibration_545.py`: 17 synthetic tests — unknown
+- `tests/test_availability_calibration_545.py`: 24 synthetic tests (17
+  original plus 7 #595 labels-pin tests: correct pin passes, wrong /
+  tampered-payload / tampered-manifest / malformed pins fail closed before
+  any panel or output, absent pin preserves the default provenance, hash
+  determinism) — unknown
   never scored as 0; P(start) product invariant/bounds; later-box mutation
   leaves earlier features identical (leakage); post-origin starter receipt
   excluded from the T−30 arm; strict/scenario pooling refused by builder
