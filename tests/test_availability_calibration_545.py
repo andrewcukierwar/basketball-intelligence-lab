@@ -542,6 +542,11 @@ def test_labels_content_hash_matches_538_verbatim_and_deterministic() -> None:
     payload = _synthetic_payload()
     digest = compute_labels_content_sha256(payload)
     assert digest == _verbatim_538_content_hash(payload)
+    # Drift guard (#612): the duplicated algorithm must stay identical to
+    # the #538 implementation it mirrors, not just to the re-typed copy above.
+    from bil.data.postgame_verification import content_hash as _538_content_hash
+
+    assert digest == _538_content_hash(payload)
     assert compute_labels_content_sha256(payload) == digest
     # dict key order (top-level and per-row) does not matter: sort_keys.
     reordered = {
@@ -550,6 +555,7 @@ def test_labels_content_hash_matches_538_verbatim_and_deterministic() -> None:
         "labels": [dict(reversed(list(row.items()))) for row in payload["labels"]],
     }
     assert compute_labels_content_sha256(reordered) == digest
+    assert compute_labels_content_sha256(reordered) == _538_content_hash(reordered)
     # available_at is clock evidence only: changing it must not move the hash.
     shifted = _synthetic_payload()
     for row in shifted["labels"]:

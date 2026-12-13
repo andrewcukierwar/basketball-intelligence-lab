@@ -231,11 +231,11 @@ used above — effective-n 200 scored play rows, 90%-interval acceptance
 ε=0.01 — were set in the implementing brief for this study and committed
 together with these results; they were not recorded on main before the
 real-data run. The verdicts are threshold-insensitive, so no number above
-changes: Dec 1 effective n=161 misses the 200 gate by a wide margin, and
-on the Nov scenario slice the history play Brier (0.3795) is 2.2× the
-train base rate (0.1711), far from any plausible flip point. Future
-calibration studies should commit their gates on main before running
-evidence.
+changes: Dec 1 effective n=161 is below the 200 gate, but Dec 1 fails the
+Brier gate regardless of n (history 0.3445 vs base 0.1747); on the Nov
+scenario slice the history play Brier (0.3795) is 2.2× the train base
+rate (0.1711), far from any plausible flip point. Future calibration
+studies should commit their gates on main before running evidence.
 
 ## Limitations and deviations
 
