@@ -230,7 +230,20 @@ def test_exclusions_absent_and_arm_names() -> None:
     import bil.models.m12_ablations as module
 
     source = Path(module.__file__).read_text(encoding="utf-8")
-    for token in ("block_filter", "dense_filter", "fit_theta", "solve_ebv_rapm"):
+    for token in (
+        "block_filter",
+        "dense_filter",
+        "fit_theta",
+        "solve_ebv_rapm",
+        # NB3: boosted-stack / PULSE-prior-stack absence (source-level grep;
+        # the module imports only pulse.kalman from the pulse package).
+        "pulse.prior",
+        "pulse.rolling",
+        "catboost",
+        "lightgbm",
+        "xgboost",
+        "boost",
+    ):
         assert token not in source
     assert ARM_NAMES == ("base", "credit_redistribution", "action_value", "stint_updating")
 
@@ -498,6 +511,65 @@ def test_stint_fixture_direction_and_future_mutation_invariance() -> None:
     ctx_mut = build_fold_context(panel_mut, fold)  # type: ignore[arg-type]
     pred_mut, _info_mut = stint_predictions(ctx_mut, offset, cfg)
     np.testing.assert_array_equal(pred_mut, pred)
+
+
+def test_stint_z_level_centered_discriminating(monkeypatch: pytest.MonkeyPatch) -> None:
+    """NB1 regression: stint z handed to diag_filter must be level-centered.
+
+    Many training observations sit at a constant large residual level
+    (130pp100).  With centering every observation's z is exactly 0; without
+    it the mean z is 130 and the eval prediction double-counts the level
+    (~260).  The earlier (140, 200) range assertion on the rising-level
+    fixture could not discriminate (140.04 with centering vs 140.53
+    without), so this test spies on the z actually passed to diag_filter.
+    """
+    import bil.models.m12_ablations as abl
+
+    players = tuple(range(1, 11))
+    train_dates = [date(2020, 10, 20) + timedelta(days=7 * i) for i in range(10)]
+    seasons_list: list[int] = []
+    known_list: list[int] = []
+    y_list: list[float] = []
+    for day in train_dates:
+        for _ in range(2):
+            seasons_list.append(2020)
+            known_list.append(day.toordinal())
+            y_list.append(130.0)
+    seasons_list.append(2021)
+    known_list.append(date(2021, 10, 20).toordinal())
+    y_list.append(130.0)
+    n_poss = len(y_list)
+    panel = build_panel(
+        player_ids=players,
+        season=np.array(seasons_list, dtype=np.int64),
+        known_ord=np.array(known_list, dtype=np.int64),
+        game_code=np.arange(1, n_poss + 1, dtype=np.int64),
+        regular=np.ones(n_poss, dtype=bool),
+        y_pp100=np.array(y_list, dtype=np.float64),
+        offense_team=np.array(["A"] * n_poss, dtype=object),
+        defense_team=np.array(["B"] * n_poss, dtype=object),
+        seg_possession=np.arange(n_poss, dtype=np.int64),
+        seg_share=np.ones(n_poss, dtype=np.float64),
+        seg_offense=np.array([[1, 2, 3, 4, 5]] * n_poss, dtype=np.int64),
+        seg_defense=np.array([[6, 7, 8, 9, 10]] * n_poss, dtype=np.int64),
+    )
+    ctx = build_fold_context(panel, FoldSpec(2021, (2019,), 2020, "tiny"))
+    captured: dict[str, np.ndarray] = {}
+    real_diag_filter = abl.diag_filter
+
+    def _spy(panel_arg: object, theta: object, **kwargs: object) -> object:
+        captured["z"] = np.array(panel_arg.z, dtype=np.float64)  # type: ignore[attr-defined]
+        return real_diag_filter(panel_arg, theta, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(abl, "diag_filter", _spy)
+    offset = np.zeros(int(ctx.y.size), dtype=np.float64)
+    pred, _info = stint_predictions(ctx, offset, AblationConfig())
+    z_seen = captured["z"]
+    assert z_seen.size >= 10
+    # The discriminating assertion: uncentered z would have mean 130.
+    assert float(np.mean(z_seen)) == pytest.approx(0.0, abs=1e-9)
+    # Level carried exactly once: eval prediction is the 130 level, not ~260.
+    assert pred[ctx.eval_mask][0] == pytest.approx(130.0, abs=1.0)
 
 
 def test_stint_zero_share_segment_group_dropped() -> None:

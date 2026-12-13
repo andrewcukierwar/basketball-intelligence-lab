@@ -3,7 +3,7 @@
 **December 12, 2026 · Original design · retrospective development replay · no prospective claim**
 
 Module: `src/bil/models/m12_ablations.py` (`bil.models.m12_ablations`, version
-`m12-ablations-issue-550-v1`). Tests: `tests/test_m12_ablations.py` (13 synthetic
+`m12-ablations-issue-550-v1`). Tests: `tests/test_m12_ablations.py` (14 synthetic
 tests). Frozen modules are imported and wrapped, never edited
 (`m12_impact.py`, `m12_luck.py`, `m12_skills.py`, `openrapm/reallocation.py`,
 `pulse/kalman.py`). Evidence JSON (outside the repo):
@@ -106,8 +106,12 @@ solver entry points).
 - **Stability:** sign of the per-season ΔMSE in each primary fold.
 - **Latency/budget:** per-arm seconds = prior-offset computation plus
   residual scoring (shared prep and the shared per-fold feature cache are
-  excluded and recorded separately). Predeclared budget: an arm must run
-  within **3.0×** the baseline fold latency (pooled multiplier recorded).
+  excluded and recorded separately). For arms A/B this covers only that
+  equal-cost path: the arm transform (A team-exposure projection, B EBV
+  lookup/scaling) and the prior refit are **not** timed in the evidence
+  fields (see the latency caveat below; no shipped number changes). Single
+  fold timings are noisy at roughly ±25%. Predeclared budget: an arm must
+  run within **3.0×** the baseline fold latency (pooled multiplier recorded).
 - **Verdicts (falsification):** retain a candidate only if the pooled ΔMSE
   is negative, Holm-significant, negative in every primary season, and
   within budget; otherwise drop with the reason recorded. Current runtime
@@ -150,6 +154,21 @@ Stint arm processes 188,874 / 188,875 / 195,287 directed observations per
 fold. Shared prep (skills fit/selection, panel, prior targets/examples) took
 63.3 s once; EBV loading 0.5 s; feature caches are built once per fold and
 excluded from arm latency (recorded per fold in the JSON).
+
+**Latency caveat (PR #606 NB2, doc-only; evidence numbers unchanged).**
+The A/B seconds above time only prior-offset computation plus weekly
+residual scoring — the path identical in cost to base. The A transform
+(per-season team-exposure bincounts + projection), the B transform (EBV
+lookup/scaling), and the arm prior refits are not included in those fields.
+Budget reasoning for the exclusion: each refit is one SPM linear-prior fit
+per side on the order of 10³ player-season rows, versus 25 weekly RAPM fits
+on ~10⁵–10⁶ possessions for the timed path, and the transforms are
+bincount/lookup operations over prior-fit seasons; adding them cannot
+plausibly move the pooled multipliers (A 1.00×, B 1.07×) anywhere near the
+predeclared 3.0× budget, so no verdict changes. Single-fold multipliers are
+additionally noisy at roughly ±25% (e.g. B Silver 1.25× against 0.96×/0.99×
+in the Gold folds, pooled 1.07×); the pooled multiplier is the budget
+metric, not any single fold.
 
 ## Verdicts per falsification rule
 
