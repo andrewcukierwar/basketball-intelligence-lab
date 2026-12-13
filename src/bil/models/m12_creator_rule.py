@@ -78,7 +78,10 @@ Frozen #609 design (fixed here before any scored run, no fitted weights):
   turnovers either also beat it or are not significantly worse (the
   paired interval is not wholly above zero). Otherwise retain
   ``opportunity_alloc`` as shipped by #559 and record the rejection scope
-  as this count-based creator definition, not creator absence in general.
+  as: count-rule creators flagged by #557 recent-team proxy, almost
+  entirely opening-week starters; test says essentially nothing about
+  mid-season creator absence. Absent-slice week intervals rest on 2-4
+  Monday-week clusters and are labelled unreliable in the evidence.
 
 CLI (refuses existing outputs and any output inside the repository tree)::
 
@@ -170,8 +173,18 @@ FALSIFICATION_RULE: dict[str, Any] = {
         "wholly above zero (delta > 0 with lower bound > 0 counts as worse)"
     ),
     "else": (
-        "retain opportunity_alloc (#559); rejection scope is this count-based "
-        "creator definition on the proxy scenario, not creator absence in general"
+        "retain opportunity_alloc (#559); rejection scope: count-rule creators "
+        "flagged by #557 recent-team proxy, almost entirely opening-week starters; "
+        "test says essentially nothing about mid-season creator absence"
+    ),
+    "absent_slice_week_clusters": (
+        "creator-absent paired Monday-week intervals rest on 2-4 week clusters "
+        "(gold pooled 4, silver 3, dev folds 4 and 2); treat those intervals as "
+        "unreliable, not credible 95% intervals"
+    ),
+    "rejection_basis": (
+        "cross-season sign consistency of absent-slice point deltas (positive "
+        "assists and turnovers deltas in every season fold examined, incl. dev)"
     ),
 }
 FRONTCOURT_DISPOSITION: dict[str, Any] = {
@@ -1074,6 +1087,12 @@ def score_sets(
         cond_rows = _rows_for_seasons(conditional_rows, seasons)
         absent_rows = [r for r in proxy_rows if r.count_creator_absent]
         present_rows = [r for r in proxy_rows if not r.count_creator_absent]
+        absent_paired = _paired_block(absent_rows, SLICE_CONTRASTS, draws)
+        absent_primary = absent_paired[f"{NEW_ARM}_minus_{CONTROL_ARM}"]
+        absent_week_clusters = {
+            "assists": absent_primary["assists"].get("weeks"),
+            "turnovers": absent_primary["turnovers"].get("weeks"),
+        }
         entry: dict[str, Any] = {
             "seasons": list(seasons),
             "forecast_rows_proxy": len(proxy_rows),
@@ -1083,7 +1102,14 @@ def score_sets(
                 "paired": _paired_block(proxy_rows, CONTRASTS, draws),
                 "count_creator_absent_slice": {
                     "forecast_rows": len(absent_rows),
-                    "paired": _paired_block(absent_rows, SLICE_CONTRASTS, draws),
+                    "week_clusters_count_minus_opportunity": absent_week_clusters,
+                    "interval_reliability": "unreliable_few_monday_week_clusters",
+                    "interval_note": (
+                        "Monday-week percentile intervals in this slice rest on "
+                        "2-4 week clusters (see week_clusters_count_minus_"
+                        "opportunity); do not read them as credible 95% intervals"
+                    ),
+                    "paired": absent_paired,
                     "arms": score_rows(absent_rows, sample="historical_proxy_all")
                     if absent_rows
                     else {},
@@ -1150,6 +1176,11 @@ def falsification_verdict(results: Mapping[str, Any]) -> dict[str, Any]:
             verdict["ci95_week_mae_assists"] = paired["assists"].get("ci95_week_mae")
             verdict["delta_mae_turnovers"] = paired["turnovers"].get("delta_mae")
             verdict["ci95_week_mae_turnovers"] = paired["turnovers"].get("ci95_week_mae")
+            verdict["week_clusters_count_minus_opportunity"] = {
+                "assists": paired["assists"].get("weeks"),
+                "turnovers": paired["turnovers"].get("weeks"),
+            }
+            verdict["interval_reliability"] = "unreliable_few_monday_week_clusters"
         except (KeyError, TypeError):
             verdict = {"passes_frozen_falsification": False, "available": False}
         per_set[set_name] = verdict
@@ -1160,8 +1191,10 @@ def falsification_verdict(results: Mapping[str, Any]) -> dict[str, Any]:
         "adopt_count_creator_alloc": adopt,
         "retained_arm_if_not_adopted": CONTROL_ARM,
         "rejection_scope": (
-            "count-based creator definition on the #559 proxy scenario only; "
-            "does not reject true primary-creator absence redistribution"
+            "count-rule creators flagged by #557 recent-team proxy, almost "
+            "entirely opening-week starters; test says essentially nothing "
+            "about mid-season creator absence (and does not reject true "
+            "primary-creator absence redistribution)"
         ),
     }
 
@@ -1208,6 +1241,11 @@ def _creator_stat_block(records: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             [float(r["p_play"]) for r in records if r.get("p_play") is not None]
         ),
         "n_p_play_unknown": sum(1 for r in records if r.get("p_play") is None),
+        "p_play_proxy_distinct_values": sorted(
+            {float(r["p_play"]) for r in records if r.get("p_play") is not None}
+        ),
+        "starter_proxy_count": int(sum(1 for r in records if r.get("starter_proxy"))),
+        "trade_first_game_count": int(sum(1 for r in records if r.get("trade_first_game"))),
         "creation_load": _quantiles([float(r["load"]) for r in records]),
         "recent_ast_tov_per_game": _quantiles(
             [float(r["per_game"]) for r in records if r.get("per_game") is not None]
@@ -1343,7 +1381,14 @@ def build_creator_rows(data_root: Path) -> BuildResult:
         _BASIS_CONDITIONAL: built559.conditional_rows,
         _BASIS_UNCONDITIONAL: built559.unconditional_rows,
     }
+    season_first_by_basis: dict[str, dict[int, date]] = {}
     for basis, rows559 in rows559_by_basis.items():
+        season_first: dict[int, date] = {}
+        for row in rows559:
+            current = season_first.get(row.season_start_year)
+            if current is None or row.game_date < current:
+                season_first[row.season_start_year] = row.game_date
+        season_first_by_basis[basis] = season_first
         groups: dict[tuple[str, str], list[ReboundAssistRow]] = defaultdict(list)
         for row in rows559:
             groups[(row.game_id, row.team_id)].append(row)
@@ -1434,6 +1479,10 @@ def build_creator_rows(data_root: Path) -> BuildResult:
                     "load": prof.rate_per_min * r559.minutes_basis,
                     "per_game": prof.per_game,
                     "handler_rate": prof.rate_per_min,
+                    "game_date": r559.game_date.isoformat(),
+                    "season_start_year": r559.season_start_year,
+                    "starter_proxy": r559.starter_proxy,
+                    "trade_first_game": r559.trade_first_game,
                 }
 
             count_rec = record_for(alloc.count_creator_id)
@@ -1519,12 +1568,53 @@ def build_creator_rows(data_root: Path) -> BuildResult:
             coverage[key] = dict(coverage[key])
     creator_population: dict[str, Any] = {}
     for basis, buckets in pop_records.items():
+        absent_records = buckets["count_absent"]
+        season_first = season_first_by_basis.get(basis, {})
+        opening_dates: list[str] = []
+        midseason_dates: list[str] = []
+        absent_by_season: dict[str, dict[str, Any]] = {}
+        for record in absent_records:
+            game_day = date.fromisoformat(str(record["game_date"]))
+            season_year = int(record["season_start_year"])
+            first_day = season_first.get(season_year)
+            offset = (game_day - first_day).days if first_day is not None else None
+            if offset is not None and offset <= 14:
+                opening_dates.append(str(record["game_date"]))
+            else:
+                midseason_dates.append(str(record["game_date"]))
+            season_block = absent_by_season.setdefault(
+                str(season_year), {"n": 0, "min_date": None, "max_date": None}
+            )
+            season_block["n"] = int(season_block["n"]) + 1
+            if season_block["min_date"] is None or str(record["game_date"]) < str(
+                season_block["min_date"]
+            ):
+                season_block["min_date"] = str(record["game_date"])
+            if season_block["max_date"] is None or str(record["game_date"]) > str(
+                season_block["max_date"]
+            ):
+                season_block["max_date"] = str(record["game_date"])
         creator_population[basis] = {
             "count_creator_all_selected": _creator_stat_block(buckets["count_all"]),
             "count_creator_absent_subset": _creator_stat_block(buckets["count_absent"]),
             "count_creator_present_subset": _creator_stat_block(buckets["count_present"]),
             "old_per_minute_creator_all_selected": _creator_stat_block(buckets["old_all"]),
             "old_per_minute_creator_absent_subset": _creator_stat_block(buckets["old_absent"]),
+            "count_creator_absent_timing": {
+                "definition": (
+                    "opening = game_date within 14 days after the first slate "
+                    "date of the same season_start_year in the same basis pool"
+                ),
+                "n_absent_slates": len(absent_records),
+                "n_opening_within_14d": len(opening_dates),
+                "n_midseason_after_14d": len(midseason_dates),
+                "midseason_dates": sorted(midseason_dates),
+                "absent_date_min": min(opening_dates) if opening_dates else None,
+                "absent_by_season": absent_by_season,
+                "season_first_slate_dates": {
+                    str(year): first_day.isoformat() for year, first_day in season_first.items()
+                },
+            },
         }
     return BuildResult(
         conditional_rows=tuple(out_by_basis[_BASIS_CONDITIONAL]),

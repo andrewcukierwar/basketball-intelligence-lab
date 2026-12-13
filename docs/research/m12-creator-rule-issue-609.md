@@ -12,23 +12,37 @@ fixes the fringe-selection defect mechanically — on the unconditional
 surface, scenario-absent flagged slates fall from 2,504 (old per-minute
 rule) to 183, and the flagged creators' median #39 expected minutes rise
 from 2.6 to 32.6 (starter level) — but the creator-only redistribution
-variant is **rejected**: on the primary creator-absent slice it loses to
-`opportunity_alloc` on Gold pooled assists MAE +0.366 [+0.319, +0.419] and
-turnovers +0.147 [+0.126, +0.163] (Poisson −5.09 / −2.45), and on Silver
-assists +0.305 / turnovers +0.125 with intervals spanning zero (n=523).
-It therefore fails the frozen both-sets gate on every arm of the rule.
+variant is **rejected**: on the primary creator-absent slice the point
+deltas lose to `opportunity_alloc` on Gold pooled assists MAE +0.366 and
+turnovers +0.147 (Poisson −5.09 / −2.45), and on Silver assists +0.305 /
+turnovers +0.125 (n=523). It therefore fails the frozen both-sets gate:
+assists do not beat the control on either headline set. The slice's
+Monday-week intervals rest on only **4 week clusters (Gold pooled) and
+3 (Silver)** — dev folds 4 and 2 — so they are **unreliable and are not
+credible 95% intervals**; in particular Silver's zero-spanning interval
+is a 3-cluster artefact, and no "wholly adverse interval" claim is made
+for Gold. The rejection rests instead on cross-season sign consistency:
+point deltas are positive for assists (+0.30 to +0.41) and turnovers
+(+0.12 to +0.15) in every season fold examined, dev folds included.
 `opportunity_alloc` is retained as the base and **no creator redistribution
 is adopted** (this does not disturb #559's own verdict that direct recent
 rates were retained over the opportunity level step for rebounds/assists).
-The rejection scope is this count-based definition on the #559
-recent-team proxy scenario — not true primary-creator absence, which
-remains untestable without a dated availability source. The remaining
-flagged creators are high-projected-minutes players (median expected
-32.6 min) whose recent-team appearance fraction is below 0.5 — the proxy
-mostly flags returns/trades/re-entries that #39 minutes already project
-to play — so zeroing them is heavily Poisson-penalized, replicating the
-#558/#559 vacancy failure in concentrated form (one floored creator per
-absent slate instead of every scenario-absent player).
+Rejection scope, verbatim: **count-rule creators flagged by #557
+recent-team proxy, almost entirely opening-week starters; test says
+essentially nothing about mid-season creator absence** — nor about true
+primary-creator absence, which remains untestable without a dated
+availability source. The flagged creators are established,
+high-projected-minutes starters (median expected 32.6 min; 112 of 183
+starter-proxy, 0 trade-first-game) whose recent-team appearance fraction
+is depressed in the opening weeks: **180 of 183** unconditional absent
+slates fall within 14 days after the season's first slate date (actual
+offsets 2–12 days; e.g. 2023-10-27–11-04, 2025-10-24–11-02), and the
+only mid-season exceptions are 2022-02-12, 2022-03-04 and 2026-04-12.
+Their proxy values take only {0.167, 0.25, 0.333, 0.417} (k/12;
+34/39/49/61 creators). Zeroing such opening-week starters is heavily
+Poisson-penalized, replicating the #558/#559 vacancy failure in
+concentrated form (one floored creator per absent slate instead of
+every scenario-absent player).
 
 ## STEP-0 map (current rules, verified in code)
 
@@ -85,7 +99,10 @@ absent slate instead of every scenario-absent player).
   assists beat `opportunity_alloc` (paired Monday-week MAE delta < 0,
   95% interval wholly below 0, 10,000 draws, seed 535) on **both** gold
   pooled and silver 2025-26, and turnovers beat it or are not
-  significantly worse (interval not wholly above 0).
+  significantly worse (interval not wholly above 0). Reporting repair
+  (PR #621): absent-slice intervals are now reported next to their
+  Monday-week cluster counts and labelled unreliable where they rest on
+  2–4 clusters; the gate itself is unchanged.
 
 ## Creator population: count rule vs #559 fringe rule
 
@@ -102,10 +119,17 @@ rule reproduces #559 exactly (2,549 flagged; median p_play 0.25, median
 expected minutes 2.3, median conditional minutes 14.4) while the count
 rule flags 690 slate-bases with absent-subset median expected minutes
 10.3 and conditional minutes 25.1. Plainly: the count rule no longer
-selects fringe low-minute players; the players it flags absent are
-starter-minute players by projection whose *recent-team* appearance
-fraction is low. That distinction is the mechanism of the rejection
-below, not a defect in the population definition.
+selects fringe low-minute players. The players it flags absent on the
+unconditional surface are opening-week starters with depressed
+recent-team windows: 180 of 183 absent slates fall within 14 days after
+the season's first slate date (only 2022-02-12, 2022-03-04 and
+2026-04-12 are later); their proxy values are only
+{0.167, 0.25, 0.333, 0.417} (k/12 fractions); 0 are trade-first-game and
+112 of 183 are starter-proxy. That opening-week concentration — recorded
+in the evidence `count_creator_absent_timing` block — is the mechanism
+behind the rejection below, not a defect in the population definition:
+the recent-team proxy is mechanically depressed at season open, while
+#39 already projects these starters for starter minutes.
 
 ## Results (historical-proxy MAE, unconditional surface)
 
@@ -120,14 +144,23 @@ All rows:
 | Silver 2025-26 | turnovers | 0.770 | 0.777 | 0.772 |
 | Silver 2025-26 | rebounds | 1.923 | 1.923 | 1.923 |
 
-Creator-absent slice (primary; paired Monday-week 95%, seed 535):
+Creator-absent slice (primary; paired Monday-week intervals, seed 535 —
+**unreliable: 2–4 week clusters**, see Weeks column; the intervals below
+are reproduced for the record, not as credible 95% intervals):
 
-| Set | Contrast | Assists ΔMAE [CI] (n) | Turnovers ΔMAE [CI] |
-| --- | --- | --- | --- |
-| Gold pooled | count − opportunity | +0.366 [+0.319, +0.419] (1,526) | +0.147 [+0.126, +0.163] |
-| Gold pooled | count − old role | −0.315 [−0.457, −0.190] | −0.125 [−0.201, −0.058] |
-| Silver | count − opportunity | +0.305 [−0.292, +0.330] (523) | +0.125 [−0.047, +0.159] |
-| Silver | count − old role | −0.588 [−0.661, +0.169] | −0.311 [−0.340, +0.045] |
+| Set | Contrast | Weeks (ast/tov) | Assists ΔMAE [CI] (n) | Turnovers ΔMAE [CI] |
+| --- | --- | --- | --- | --- |
+| Gold pooled | count − opportunity | 4 / 4 | +0.366 [+0.319, +0.419] (1,526) | +0.147 [+0.126, +0.163] |
+| Gold pooled | count − old role | 4 / 4 | −0.315 [−0.457, −0.190] | −0.125 [−0.201, −0.058] |
+| Silver | count − opportunity | 3 / 3 | +0.305 [−0.292, +0.330] (523) | +0.125 [−0.047, +0.159] |
+| Silver | count − old role | 3 / 3 | −0.588 [−0.661, +0.169] | −0.311 [−0.340, +0.045] |
+
+Week-cluster counts for every absent-slice block are stored in the
+evidence (`week_clusters_count_minus_opportunity`, labelled
+`unreliable_few_monday_week_clusters`): gold pooled 4, silver 3,
+gold 2023-24 2, gold 2024-25 2, dev 2021-22 4, dev 2022-23 2. Silver's
+zero-spanning interval is attributable to its 3 clusters, not merely
+to n=523 rows.
 
 Poisson deltas on the Gold absent slice: count − opportunity assists
 −5.09, turnovers −2.45 (floored creator zeros); count − old role
@@ -135,9 +168,14 @@ assists +3.58 — the new arm is much less bad than the old role arm on
 these slates because it zeroes one player instead of every
 scenario-absent player, but both lose to keeping the opportunity shares.
 Creator-present slice: delta exactly 0.0 on assists/turnovers/rebounds
-(point and interval), by construction and asserted. Dev folds
-(2021-22/2022-23) show the same absent-slice direction (+0.38/+0.30
-assists). All-rows count − opportunity: Gold assists +0.007
+(point and interval), by construction and asserted. The rejection rests
+on cross-season sign consistency of the absent-slice **point** deltas:
+assists +0.379 (dev 2021-22, 4 weeks), +0.300 (dev 2022-23, 2 weeks),
++0.406 (gold 2023-24, 2 weeks), +0.320 (gold 2024-25, 2 weeks), +0.305
+(silver, 3 weeks); turnovers +0.132 / +0.153 / +0.147 / +0.148 / +0.125
+in the same folds — positive in all five seasons, dev folds included,
+even though each fold's week interval is cluster-unreliable.
+All-rows count − opportunity: Gold assists +0.007
 [+0.001, +0.015], turnovers +0.003 [+0.000, +0.006]; Silver intervals
 span zero. Conditional surface (diagnostic): Gold assists
 opportunity 1.407 / old 1.439 / count 1.414, turnovers 0.900 / 0.908 /
@@ -182,20 +220,58 @@ are unit-tested.
 
 - **Proxy absence is not tonight's absence.** The scenario flag is the
   #557 recent-team appearance fraction; flagged count creators are
-  projected for starter minutes yet flagged, and zeroing them fails
-  decisively. True primary-creator absence needs dated availability
-  evidence (injury/rotation news), which the pinned pool lacks — the
-  same inherited caveat as #557/#558/#559, now demonstrated for the
+  opening-week starters projected for starter minutes yet flagged, and
+  zeroing them loses on point deltas in every season fold. True
+  primary-creator absence needs dated availability evidence
+  (injury/rotation news), which the pinned pool lacks — the same
+  inherited caveat as #557/#558/#559, now demonstrated for the
   count-based definition too.
-- **Small absent slice.** 183 unconditional absent slates over five
-  seasons (Gold pooled 1,526 rows, Silver 523); Silver intervals span
-  zero. The gate requiring both headline sets is what rejects, and the
-  Gold interval is wholly adverse.
+- **Opening-week concentration.** 180 of 183 unconditional absent
+  slates fall within 14 days after the season's first slate date
+  (offsets 2–12 days; e.g. 2023-10-27–11-04, 2025-10-24–11-02); the only
+  mid-season exceptions are 2022-02-12, 2022-03-04 and 2026-04-12.
+  Flagged creators' proxy values are only {0.167, 0.25, 0.333, 0.417}
+  (k/12), 0 of 183 are trade-first-game, and 112 are starter-proxy —
+  established starters whose recent-team windows are depressed at
+  season open, not returns/trades as a class. Rejection scope verbatim:
+  **count-rule creators flagged by #557 recent-team proxy, almost
+  entirely opening-week starters; test says essentially nothing about
+  mid-season creator absence.**
+- **Small, few-cluster absent slice.** 183 unconditional absent slates
+  over five seasons (Gold pooled 1,526 rows, Silver 523), but the
+  Monday-week intervals rest on 4 (Gold pooled), 3 (Silver), 4 and 2
+  (dev folds) week clusters and are labelled unreliable in the evidence;
+  Silver's zero-spanning interval reflects its 3 clusters. No
+  interval-based strength claim is made — neither "wholly adverse" for
+  Gold nor significance language for Silver. The rejection rests on the
+  frozen gate applied to point deltas that are positive in all five
+  seasons, plus the heavily negative Poisson point deltas.
 - **Weights.** Real-data redistribution uses opportunity counts as
   weights proportional to #559 raw weights (uniform scaling cancels);
   shown in code and cross-checked by the exact old-rule replication.
 - Poisson scores assume variance = mean, as in #557/#559; the floored-zero
   collapse is the diagnostic of record for the creator row.
+
+## Repair record (PR #621 review)
+
+Opus review of PR #621 found the code correct and the rejection holding,
+with one medium docs blocker: the creator-absent slice is almost
+entirely opening-week games (180/183 within 14 days of the season's
+first slate; exceptions 2022-02-12, 2022-03-04, 2026-04-12), its
+Monday-week intervals rest on 2–4 week clusters (Gold pooled 4, Silver
+3, dev 4/2) and are unreliable, and the original mechanism wording
+("mostly flags returns/trades/re-entries", "Gold interval wholly
+adverse") was contradicted by the flagged-creator data (opening-week
+starters; p_play ∈ {0.167, 0.25, 0.333, 0.417}; 0 trade-first-game; 112
+starter-proxy). Repair (docs/evidence labels only, no logic change):
+week-cluster counts and an `unreliable_few_monday_week_clusters` label
+are now stored beside every absent-slice interval, opening-week timing
+stats are stored in `count_creator_absent_timing`, the mechanism and
+scope are restated from the data, and the rejection is rested on
+cross-season point-delta sign consistency. The CLI was rerun
+(`/tmp/m12-609-run-repair/`, runtime 84.4 s): against the original
+evidence the diff is limited to 3 scope-text leaves and 58 added
+label/count keys — every verdict delta and interval is identical.
 
 ## Reproduce
 
