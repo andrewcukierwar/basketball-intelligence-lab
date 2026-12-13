@@ -10,16 +10,24 @@ import pytest
 from bil.models.m12_impact import build_panel
 from bil.models.m12_possession_grading import (
     BIL_COMBINED,
+    BIL_CONTEXT_MATCHED,
+    CONTEXT_ONLY,
     PRIOR_ONLY,
     RESIDUAL_COMPONENT,
     TEAM_DAILY,
     TEN_ARM,
     TEN_ARM_BASE,
     RatingDay,
+    _home_teams,
+    _possession_seqs,
+    _require_outside_repo,
     aggregate_game_margin,
     bil_fold_predictions,
     common_indices,
+    context_matched_bil,
     fit_linear_recalibration,
+    load_ratings_csv,
+    main,
     possession_from_components,
     reconciliation_stats,
     summarize_shared,
@@ -221,8 +229,12 @@ def test_bil_fold_predictions_missing_player_loses_support() -> None:
 def test_summarize_shared_level_free_and_contrasts() -> None:
     y, pred, known, week = _walk_fixture(n_weeks=8, per_week=20)
     game = (known - known.min()) % 37 + 1000
+    base = np.full_like(y, 100.0)
     preds = {
-        BIL_COMBINED: y.copy(),  # perfect
+        BIL_COMBINED: y.copy(),  # perfect (scalar intercept 100 built into this fixture)
+        # combined (=y) carries intercept 100, so its signal is y-100; on base=100 it is exact.
+        BIL_CONTEXT_MATCHED: context_matched_bil(base, y.copy(), np.full_like(y, 100.0)),
+        CONTEXT_ONLY: base.copy(),
         TEN_ARM: pred + 50.0,  # shifted/scaled version of the same signal
         TEN_ARM_BASE: pred + 50.0,
         PRIOR_ONLY: pred + 50.0,
@@ -233,10 +245,14 @@ def test_summarize_shared_level_free_and_contrasts() -> None:
         y, preds, known, week, game.astype(np.int64), draws=200, seed=535, min_train=20
     )
     assert summary["arms"][BIL_COMBINED]["mse"] == pytest.approx(0.0)
+    assert summary["arms"][BIL_CONTEXT_MATCHED]["mse"] == pytest.approx(0.0)
+    assert summary["arms"][CONTEXT_ONLY]["level_free_mse"] > 0
     assert summary["arms"][TEN_ARM]["level_free_mse"] > 0
-    contrast = summary["contrasts"]["bil548_combined_minus_ten_arm_possession"]
+    # Primary contrast is context-matched; the uncodmatched contrast is secondary.
+    contrast = summary["contrasts"]["bil548_context_matched_minus_ten_arm_possession"]
     assert contrast["delta_level_free_mse"] < 0
     assert contrast["delta_level_free_week_ci95"][1] < 0
+    assert "bil548_combined_minus_ten_arm_possession" in summary["contrasts"]
     # Walk-forward recalibration repairs the affine arm after the first pool exists.
     assert (
         summary["arms"][TEN_ARM]["walk_forward_calibrated"]["mse"] < summary["arms"][TEN_ARM]["mse"]
@@ -245,7 +261,7 @@ def test_summarize_shared_level_free_and_contrasts() -> None:
 
 def _contrast(delta: float, lo: float, hi: float) -> dict[str, object]:
     return {
-        "bil548_combined_minus_ten_arm_possession": {
+        "bil548_context_matched_minus_ten_arm_possession": {
             "delta_level_free_mse": delta,
             "delta_level_free_week_ci95": [lo, hi],
         }
@@ -258,13 +274,15 @@ def test_verdicts_from_summaries_branches() -> None:
         "gold_2024_25": {"contrasts": _contrast(-5.0, -9.0, -0.5)},
     }
     out = verdicts_from_summaries(both_neg)
-    assert out["verdict"].startswith("bil548_level_free_advantage")
+    assert out["verdict"].startswith("bil548_context_matched_level_free_advantage")
     assert out["adoption"].startswith("none_measurement_only")
     both_pos = {
         "gold_2023_24": {"contrasts": _contrast(10.0, 1.0, 20.0)},
         "gold_2024_25": {"contrasts": _contrast(5.0, 0.5, 9.0)},
     }
-    assert verdicts_from_summaries(both_pos)["verdict"].startswith("ten_arm_level_free_advantage")
+    assert verdicts_from_summaries(both_pos)["verdict"].startswith(
+        "ten_arm_level_free_advantage_over_bil548_context_matched"
+    )
     mixed = {
         "gold_2023_24": {"contrasts": _contrast(-10.0, -20.0, 1.0)},
         "gold_2024_25": {"contrasts": _contrast(-5.0, -9.0, -0.5)},
@@ -272,3 +290,156 @@ def test_verdicts_from_summaries_branches() -> None:
     assert verdicts_from_summaries(mixed)["verdict"].startswith(
         "level_free_shared_key_grading_inconclusive"
     )
+
+
+def test_context_matched_bil_algebra_hand_computed() -> None:
+    # base (matched_hca) replaces the #548 scalar intercept; player signal kept.
+    base = np.array([112.0, 113.0])
+    combined = np.array([105.0, 95.0])  # includes scoring intercept 100
+    intercept = np.array([100.0, 100.0])
+    out = context_matched_bil(base, combined, intercept)
+    # signals +5 and -5 on bases 112/113
+    assert out.tolist() == pytest.approx([117.0, 108.0])
+    # Identity: context-matched minus context-only equals combined minus intercept.
+    assert (out - base).tolist() == pytest.approx((combined - intercept).tolist())
+    with pytest.raises(ValueError, match="misaligned"):
+        context_matched_bil(base, combined[:1], intercept)
+    with pytest.raises(ValueError, match="non-finite"):
+        context_matched_bil(np.array([np.nan, 1.0]), combined, intercept)
+
+
+def test_bil_fold_predictions_returns_intercept_signal_split() -> None:
+    panel, ratings = _mini_panel_and_ratings()
+    out = bil_fold_predictions(panel, 2023, ratings)  # type: ignore[arg-type]
+    assert out["intercept"].tolist() == pytest.approx([100.0, 100.0])
+    signal = np.asarray(out["combined"]) - np.asarray(out["intercept"])
+    assert signal.tolist() == pytest.approx([5.0, 5.0])
+
+
+def test_cli_refuse_overwrite_and_outside_repo(tmp_path: object) -> None:
+    from pathlib import Path
+
+    tmp = Path(str(tmp_path))  # type: ignore[arg-type]
+    existing = tmp / "evidence.json"
+    existing.write_text("{}", encoding="utf-8")
+    argv = [
+        "--data-root",
+        str(tmp),
+        "--split-root",
+        str(tmp),
+        "--ratings-csv",
+        str(tmp / "ratings.csv"),
+        "--evidence-548",
+        str(tmp / "evidence548.json"),
+        "--reference-fixture",
+        str(tmp / "fixture"),
+        "--output",
+        str(existing),
+    ]
+    with pytest.raises(FileExistsError, match="refusing to overwrite"):
+        main(argv)
+    with pytest.raises(ValueError, match="outside the repository"):
+        _require_outside_repo(Path.cwd() / "evidence-inside-repo.json")
+
+
+def test_load_ratings_csv_sha_fail_closed(tmp_path: object) -> None:
+    import hashlib
+    from pathlib import Path
+
+    tmp = Path(str(tmp_path))  # type: ignore[arg-type]
+    header = (
+        "player_id,origin_date,season_start_year,off_per100,def_per100,prior_off_per100,"
+        "prior_def_per100,residual_off_per100,residual_def_per100,scoring_intercept_per100\n"
+    )
+    day = date(2023, 10, 24).isoformat()
+    good = (
+        header
+        + f"101,{day},2023,2,1,0.5,0.25,1.5,0.75,100\n102,{day},2023,3,1,0.5,0.25,1.5,0.75,100\n"
+    )
+    path = tmp / "ratings.csv"
+    path.write_text(good, encoding="utf-8")
+    sha = hashlib.sha256(good.encode()).hexdigest()
+    parsed = load_ratings_csv(path, expected_sha256=sha)
+    assert parsed[(2023, date(2023, 10, 24).toordinal())].intercept == pytest.approx(100.0)
+    with pytest.raises(ValueError, match="differs from pin"):
+        load_ratings_csv(path, expected_sha256="0" * 64)
+    bad = (
+        header
+        + f"101,{day},2023,2,1,0.5,0.25,1.5,0.75,100\n102,{day},2023,3,1,0.5,0.25,1.5,0.75,99\n"
+    )
+    path.write_text(bad, encoding="utf-8")
+    bad_sha = hashlib.sha256(bad.encode()).hexdigest()
+    with pytest.raises(ValueError, match="non-constant scoring intercept"):
+        load_ratings_csv(path, expected_sha256=bad_sha)
+
+
+def test_possession_seqs_reconstruction_unit(tmp_path: object) -> None:
+    from pathlib import Path
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    tmp = Path(str(tmp_path))  # type: ignore[arg-type]
+    day = date(2023, 10, 24)
+    panel = build_panel(
+        player_ids=tuple(range(101, 111)),
+        season=np.array([2023, 2023], dtype=np.int64),
+        known_ord=np.array([day.toordinal(), day.toordinal()], dtype=np.int64),
+        game_code=np.array([555, 555], dtype=np.int64),
+        regular=np.array([True, True]),
+        y_pp100=np.array([200.0, 300.0]),
+        offense_team=np.array(["H", "A"], dtype=object),
+        defense_team=np.array(["A", "H"], dtype=object),
+        stable=np.array([True, True]),
+        seg_possession=np.array([0, 1], dtype=np.int64),
+        seg_share=np.array([1.0, 1.0]),
+        seg_offense=np.array(
+            [[101, 102, 103, 104, 105], [106, 107, 108, 109, 110]], dtype=np.int64
+        ),
+        seg_defense=np.array(
+            [[106, 107, 108, 109, 110], [101, 102, 103, 104, 105]], dtype=np.int64
+        ),
+    )
+    split_dir = tmp / "2023-24"
+    split_dir.mkdir(parents=True)
+    # Rows deliberately out of order; seq 9 has two segments (cp 1 + 2).
+    table = pa.table(
+        {
+            "game_id": [555, 555, 555],
+            "stream_revision": [1, 1, 1],
+            "possession_seq": [9, 7, 9],
+            "game_date": [day, day, day],
+            "observed_date": [day, day, day],
+            "control_points": [1, 2, 2],
+        }
+    )
+    pq.write_table(table, split_dir / "possession_segment.parquet")
+    seq = _possession_seqs(tmp, (2023,), panel)  # type: ignore[arg-type]
+    assert seq.tolist() == [7, 9]
+
+
+def test_home_teams_resolves_registration_from_foreign_cwd(
+    tmp_path: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pathlib import Path
+
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from bil.models.lebron.luck import season_sources
+
+    tmp = Path(str(tmp_path))  # type: ignore[arg-type]
+    source = {s.year: s for s in season_sources()}[2023]
+    game_dir = tmp / "processed" / source.label / source.pilot_build
+    game_dir.mkdir(parents=True)
+    table = pa.table(
+        {
+            "game_id": ["0022300001", "0022300001", "0022300002"],
+            "revision": [1, 2, 1],
+            "home_team_id": ["111", "999", "222"],
+        }
+    )
+    pq.write_table(table, game_dir / "game.parquet")
+    monkeypatch.chdir(tmp)  # foreign cwd: no docs/research registration here
+    homes = _home_teams(tmp, (2023,))
+    assert homes == {22300001: 999, 22300002: 222}  # max revision wins

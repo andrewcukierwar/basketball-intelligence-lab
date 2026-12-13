@@ -6,8 +6,11 @@ module closes the NB3 disclosure in #570: #570's possession grading reused
 ten-arm grading at shared possession keys. Here both sides are graded with
 ``bil.models.m12_luck.arm_metrics`` (level-free primary) on the intersection of
 #548 possession keys and #536 fixture possession keys, per fold, with paired
-Monday-week bootstrap intervals (seed 535) for the primary bil-vs-ten-arm
-contrast. This is measurement for attribution only: #571 already retained the
+Monday-week bootstrap intervals (seed 535) for the primary **context-matched**
+bil-vs-ten-arm contrast (see the context-head confound note below: the fixture
+side carries a frozen shared context head the #548 side lacks, so the
+uncodmatched contrast is secondary and labelled confounded-by-context). This
+is measurement for attribution only: #571 already retained the
 ten-arm reference at game level, and nothing here is an adoption claim.
 
 Derived-comparator definition (the ten-arm possession arm, precisely):
@@ -39,10 +42,12 @@ Arms (all points per 100 possessions unless noted):
   realized split-ledger segments. Validated against the #548 evidence fold
   MSEs before grading (fail closed on drift).
 * ``prior_only_bil``: the #548 prior-only component with its own intercept.
-  Algebraically this equals ``scoring_intercept - 5*c_prior_off + 5*c_prior_def
-  + sum_seg share * (sum_off prior_off - sum_def prior_def)`` (the #548 fold
-  checkpoint constants are recovered from the ratings rows themselves), and it
-  reproduces the #548 evidence prior-only MSEs; both validations are recorded.
+  The ratings CSV stores checkpoint-centered prior components, so the
+  share-weighted sum of those centered components plus the combined scoring
+  intercept equals the standalone prior-only prediction exactly (the #548
+  checkpoint OLS identity relates the two intercepts); this relies only on
+  the centered components as stored, and reproduces the #548 evidence
+  prior-only MSEs (validated in-run, fail closed).
 * ``residual_component_bil``: combined intercept plus the #548 residual
   components only. This is a *component*, not #548's standalone ``on_court_only``
   refit (that refit is not stored in the cached ratings and is not reproduced
@@ -53,6 +58,30 @@ Arms (all points per 100 possessions unless noted):
 * ``team_daily_possession``: fixture ``matched_team_daily`` (context-matched
   view, no development intercept), secondary.
 
+Context-head confound and the primary contrast (repair of the #607 review
+blocker): every fixture possession prediction above includes the frozen shared
+context head ``base = level + gamma . context`` (context columns: offense_home,
+margin_clipped, period_2/3/4, overtime, end_of_period, final_two_minutes; fit
+through 2023-04-09 on 418,731 regular possessions before 2023-07-01 — strictly
+before every graded possession, so no leakage). The #548 arms carry only a
+scalar scoring intercept, no context terms. Comparing them directly therefore
+confounds rating quality with the context head (the context-only arm beats
+#548-alone level-free; most of the uncodmatched bil-vs-ten-arm gap is context).
+The **primary** contrast is therefore like-for-like context-matched:
+
+* ``bil548_context_matched``: fixture ``matched_hca`` (which equals ``base`` —
+  the hca arm's signal is zero) plus the #548 player signal
+  ``combined - scoring_intercept``. Same context base as the ten-arm side.
+* ``context_only_hca``: ``matched_hca`` alone (decomposition arm).
+
+Primary contrast: ``bil548_context_matched`` minus ``ten_arm_possession``
+(level-free, per fold and pooled Gold). The uncodmatched
+``bil548_combined``-minus-``ten_arm_possession`` contrast is retained as a
+secondary, labelled confounded-by-context. Like-for-like team-daily contrast:
+``bil548_context_matched`` minus ``team_daily_possession`` (both carry
+``base``). Rest/travel beyond these frozen context columns are not joined and
+neither side uses them; the ten-arm side *does* use the shared context head.
+
 The calibrated view is a possession-level linear recalibration ``a + b*pred``
 fit walk-forward on strictly-earlier possessions of the same fold only
 (expanding pool by Monday week; identity until the pool reaches the frozen
@@ -61,8 +90,7 @@ keys are the intersection of #548 eval keys (regular season), bil support
 (every share-weighted segment player present in that day's rating snapshot),
 finite fixture predictions, and exact y agreement between the panel and the
 fixture (mismatches are excluded and counted; the rate fails closed above a
-small bound). Sporting context (rest/travel) is not joined; neither side uses
-it. Prediction-interval coverage is ``n/a``: the fixture publishes no
+small bound). Prediction-interval coverage is ``n/a``: the fixture publishes no
 possession predictive SD, and #548 rating uncertainties are rating
 uncertainties, not outcome SDs, so no interval is fabricated.
 """
@@ -73,6 +101,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 import resource
 import sys
 import time
@@ -100,6 +129,8 @@ VERSION = "m12-possession-grading-issue-607-v1"
 EVIDENCE_LABEL = "retrospective_proxy_development"
 RATINGS_CSV_SHA256 = "7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6"
 BIL_COMBINED = "bil548_combined"
+BIL_CONTEXT_MATCHED = "bil548_context_matched"
+CONTEXT_ONLY = "context_only_hca"
 TEN_ARM = "ten_arm_possession"
 TEN_ARM_BASE = "ten_arm_base_possession"
 PRIOR_ONLY = "prior_only_bil"
@@ -107,6 +138,8 @@ RESIDUAL_COMPONENT = "residual_component_bil"
 TEAM_DAILY = "team_daily_possession"
 ARM_ORDER: tuple[str, ...] = (
     BIL_COMBINED,
+    BIL_CONTEXT_MATCHED,
+    CONTEXT_ONLY,
     TEN_ARM,
     TEN_ARM_BASE,
     PRIOR_ONLY,
@@ -119,11 +152,32 @@ FOLDS: tuple[tuple[str, int, bool], ...] = (
     ("silver_2025_26", 2025, True),
 )
 GOLD_LABELS: tuple[str, ...] = ("gold_2023_24", "gold_2024_25")
-PRIMARY_CONTRAST = (BIL_COMBINED, TEN_ARM)
+PRIMARY_CONTRAST = (BIL_CONTEXT_MATCHED, TEN_ARM)
 SECONDARY_CONTRASTS: tuple[tuple[str, str], ...] = (
-    (BIL_COMBINED, TEN_ARM_BASE),
-    (BIL_COMBINED, TEAM_DAILY),
+    (BIL_CONTEXT_MATCHED, TEN_ARM_BASE),
+    (BIL_CONTEXT_MATCHED, TEAM_DAILY),
+    (BIL_COMBINED, TEN_ARM),
     (BIL_COMBINED, PRIOR_ONLY),
+)
+CONTRAST_LABELS: dict[str, str] = {
+    f"{BIL_CONTEXT_MATCHED}_minus_{TEN_ARM}": "primary, context-matched like-for-like",
+    f"{BIL_CONTEXT_MATCHED}_minus_{TEN_ARM_BASE}": "secondary, context-matched like-for-like",
+    f"{BIL_CONTEXT_MATCHED}_minus_{TEAM_DAILY}": "secondary, context-matched like-for-like "
+    "(both sides carry the shared context base)",
+    f"{BIL_COMBINED}_minus_{TEN_ARM}": "secondary, confounded-by-context "
+    "(ten-arm side carries the shared context head; #548 side does not)",
+    f"{BIL_COMBINED}_minus_{PRIOR_ONLY}": "secondary, within-#548 (no context on either side)",
+}
+VALIDATION_MSE_TOLERANCE = 1e-3
+CONTEXT_HEAD_DEFINITION = (
+    "matched_hca = frozen shared context head base (level + gamma.context over "
+    "offense_home, margin_clipped, period_2, period_3, period_4, overtime, "
+    "end_of_period, final_two_minutes), fit through 2023-04-09 on 418,731 "
+    "regular possessions before 2023-07-01 (m12_reference context pin) - "
+    "strictly before every graded possession, so no eval-window leakage. "
+    "bil548_context_matched = matched_hca + (bil548_combined - scoring_intercept): "
+    "the #548 scalar intercept is replaced by the same context base the ten-arm "
+    "side carries, keeping only the #548 player signal."
 )
 RECALIBRATION_MIN_TRAIN = 1000
 Y_MISMATCH_MAX_RATE = 0.001
@@ -180,6 +234,34 @@ def possession_from_components(
     contrib = seg_share * (seg_off_values.sum(axis=1) - seg_def_values.sum(axis=1))
     np.add.at(pred, seg_possession, contrib)
     return pred
+
+
+def context_matched_bil(
+    matched_hca: FloatArray, combined: FloatArray, scoring_intercept: FloatArray
+) -> FloatArray:
+    """``matched_hca + (combined - scoring_intercept)``: #548 signal on the context base.
+
+    ``matched_hca`` is the fixture's context-only prediction (the shared context
+    head ``base``; the hca arm's own signal is zero). Subtracting the #548 scalar
+    scoring intercept from the combined prediction leaves exactly the #548
+    player signal, which is then placed on the same context base the ten-arm
+    arms carry. Fail closed on misaligned/non-finite inputs.
+    """
+    matched_hca = np.asarray(matched_hca, dtype=np.float64)
+    combined = np.asarray(combined, dtype=np.float64)
+    scoring_intercept = np.asarray(scoring_intercept, dtype=np.float64)
+    if (
+        not (matched_hca.shape == combined.shape == scoring_intercept.shape)
+        or matched_hca.ndim != 1
+    ):
+        raise ValueError("context-matched inputs misaligned")
+    if not (
+        np.isfinite(matched_hca).all()
+        and np.isfinite(combined).all()
+        and np.isfinite(scoring_intercept).all()
+    ):
+        raise ValueError("context-matched inputs non-finite")
+    return matched_hca + (combined - scoring_intercept)
 
 
 def common_indices(
@@ -319,6 +401,7 @@ def summarize_shared(
     draws: int = BOOTSTRAP_DRAWS,
     seed: int = BOOTSTRAP_SEED,
     min_train: int = RECALIBRATION_MIN_TRAIN,
+    calibration_basis: str = "strictly-earlier same-fold possessions only; identity until min_train",
 ) -> dict[str, Any]:
     """Per-arm level-free grading plus walk-forward calibrated MSE and paired contrasts."""
     y = np.asarray(y, dtype=np.float64)
@@ -338,7 +421,7 @@ def summarize_shared(
             "mse": float(np.mean((cal_pred - y) ** 2)),
             "n_fallback_weeks": int(sum(p["fallback_identity"] for p in params.values())),
             "n_weeks": len(params),
-            "basis": "strictly-earlier same-fold possessions only; identity until min_train",
+            "basis": calibration_basis,
         }
         arms[name] = entry
     contrasts: dict[str, Any] = {}
@@ -367,8 +450,9 @@ def verdicts_from_summaries(folds: Mapping[str, Mapping[str, Any]]) -> dict[str,
         per_fold[label] = {
             "delta_level_free_mse": delta,
             "level_free_week_ci95": ci,
-            "basis": "Gold folds are previously inspected (descriptive, retrospective only); "
-            "Silver is development-exposed and decides nothing.",
+            "basis": "context-matched primary contrast (bil548_context_matched - "
+            "ten_arm_possession); Gold folds are previously inspected (descriptive, "
+            "retrospective only); Silver is development-exposed and decides nothing.",
         }
         if delta is not None and ci is not None and ci[0] is not None and ci[1] is not None:
             if delta < 0 and ci[1] < 0:
@@ -378,17 +462,27 @@ def verdicts_from_summaries(folds: Mapping[str, Mapping[str, Any]]) -> dict[str,
             else:
                 gold_signs.append(0)
     if len(gold_signs) == 2 and gold_signs == [-1, -1]:
-        verdict = "bil548_level_free_advantage_on_shared_keys_both_gold_folds_retrospective"
+        verdict = (
+            "bil548_context_matched_level_free_advantage_on_shared_keys_"
+            "both_gold_folds_retrospective"
+        )
     elif len(gold_signs) == 2 and gold_signs == [1, 1]:
-        verdict = "ten_arm_level_free_advantage_on_shared_keys_both_gold_folds_retrospective"
+        verdict = (
+            "ten_arm_level_free_advantage_over_bil548_context_matched_"
+            "on_shared_keys_both_gold_folds_retrospective"
+        )
     else:
         verdict = "level_free_shared_key_grading_inconclusive_or_mixed_retrospective"
     return {
         "verdict": verdict,
         "per_fold_primary_contrast": per_fold,
         "adoption": "none_measurement_only_ten_arm_retained_at_game_level_per_issue_571",
-        "primary_metric": "level-free MSE delta (bil548_combined - ten_arm_possession), "
-        "Monday-week paired CI, seed 535",
+        "primary_metric": "level-free MSE delta (bil548_context_matched - "
+        "ten_arm_possession) at shared possession keys, Monday-week paired CI, "
+        "seed 535; context-matched so neither side carries a context-head advantage",
+        "secondary_confounded_metric": "level-free MSE delta (bil548_combined - "
+        "ten_arm_possession) is retained as a secondary contrast only, labelled "
+        "confounded-by-context (ten-arm side carries the shared context head)",
     }
 
 
@@ -479,6 +573,7 @@ def bil_fold_predictions(
     combined = np.zeros(len(eval_rows), dtype=np.float64)
     prior = np.zeros(len(eval_rows), dtype=np.float64)
     residual = np.zeros(len(eval_rows), dtype=np.float64)
+    intercept_arr = np.full(len(eval_rows), np.nan, dtype=np.float64)
     support = np.ones(len(eval_rows), dtype=bool)
     order = np.argsort(seg_day, kind="stable")
     seg_sorted = seg_idx[order]
@@ -537,6 +632,7 @@ def bil_fold_predictions(
         combined[unique_local] += day.intercept
         prior[unique_local] += day.intercept
         residual[unique_local] += day.intercept
+        intercept_arr[unique_local] = day.intercept
         missing = ((~present[off_pos[order[lo:hi]]]) | (~present[def_pos[order[lo:hi]]])).any(
             axis=1
         )
@@ -547,6 +643,7 @@ def bil_fold_predictions(
         "combined": combined,
         "prior_component": prior,
         "residual_component": residual,
+        "intercept": intercept_arr,
         "support": support,
     }
 
@@ -622,13 +719,55 @@ def _possession_seqs(split_root: Path, seasons: Sequence[int], panel: Possession
     return np.concatenate(seq_parts) if seq_parts else np.array([], dtype=np.int64)
 
 
+REGISTRATION_RELPATH = Path("docs") / "research" / "expanded-rapm-cohort-v1.json"
+
+
+def _repo_root_with_registration(anchor: Path) -> Path | None:
+    """Nearest ancestor of ``anchor`` (inclusive) holding the cohort registration."""
+    for root in [anchor.resolve(), *anchor.resolve().parents]:
+        if (root / REGISTRATION_RELPATH).is_file():
+            return root
+    return None
+
+
+def _registration_path(data_root: Path) -> Path:
+    """Resolve the pinned cohort registration independent of the caller's cwd.
+
+    ``bil.models.lebron.luck.season_sources`` defaults to a repo-relative
+    registration path, which fails from any other cwd. Walk up from the data
+    root (its repo ancestor), then from this file's checkout ancestors.
+    """
+    for anchor in (data_root, Path(__file__).resolve(), Path.cwd()):
+        root = _repo_root_with_registration(anchor)
+        if root is not None:
+            return root / REGISTRATION_RELPATH
+    raise ValueError(
+        "cannot locate docs/research/expanded-rapm-cohort-v1.json from data root, "
+        "package location, or cwd"
+    )
+
+
+def _ensure_registration_cwd(data_root: Path) -> None:
+    """CLI only: chdir to the repo root holding the registration when cwd lacks it.
+
+    The reused #547 panel loader resolves the same registration relative to cwd;
+    anchoring the CLI process there makes the entry point cwd-independent
+    (library callers should run from a repo root or accept that loader's limit).
+    """
+    if (Path.cwd() / REGISTRATION_RELPATH).is_file():
+        return
+    root = _repo_root_with_registration(data_root)
+    if root is not None:
+        os.chdir(root)
+
+
 def _home_teams(data_root: Path, seasons: Sequence[int]) -> dict[int, int]:
     """Game -> home team id from the pinned pilot game table (max revision)."""
     import pyarrow.parquet as pq
 
     from bil.models.lebron.luck import season_sources
 
-    sources = {s.year: s for s in season_sources()}
+    sources = {s.year: s for s in season_sources(registration=_registration_path(data_root))}
     homes: dict[int, int] = {}
     for year in seasons:
         source = sources[year]
@@ -699,6 +838,7 @@ def run_grading(
         combined = np.asarray(bil["combined"], dtype=np.float64)
         prior_comp = np.asarray(bil["prior_component"], dtype=np.float64)
         resid_comp = np.asarray(bil["residual_component"], dtype=np.float64)
+        intercept_arr = np.asarray(bil["intercept"], dtype=np.float64)
         support = np.asarray(bil["support"], dtype=bool)
         y_eval = panel.y_pp100[rows]
         fold_evidence = evidence548["folds"][label]["metrics"]["arms"]
@@ -713,7 +853,7 @@ def run_grading(
                 "evidence_548_mse": expected,
                 "gap": None if got is None else abs(got - expected),
             }
-            if got is None or abs(got - expected) > 0.5:
+            if got is None or abs(got - expected) > VALIDATION_MSE_TOLERANCE:
                 raise ValueError(
                     f"{label} {arm_name}: recomputed MSE {got} differs from #548 evidence {expected}"
                 )
@@ -742,13 +882,40 @@ def run_grading(
         rows_c = eval_rows_common[keep]
         fx_c = fx_rows[keep]
         y_c = y_panel[keep]
+        combined_c = combined[left_pos][keep]
+        matched_hca_c = np.asarray(poss["matched_hca"][fx_c], dtype=np.float64)
         preds = {
-            BIL_COMBINED: combined[left_pos][keep],
+            BIL_COMBINED: combined_c,
+            BIL_CONTEXT_MATCHED: context_matched_bil(
+                matched_hca_c, combined_c, intercept_arr[left_pos][keep]
+            ),
+            CONTEXT_ONLY: matched_hca_c,
             PRIOR_ONLY: prior_comp[left_pos][keep],
             RESIDUAL_COMPONENT: resid_comp[left_pos][keep],
             TEN_ARM: np.asarray(poss["ensemble_all"][fx_c], dtype=np.float64),
             TEN_ARM_BASE: np.asarray(poss["ensemble_base"][fx_c], dtype=np.float64),
             TEAM_DAILY: np.asarray(poss["matched_team_daily"][fx_c], dtype=np.float64),
+        }
+        # Pool-selection characterization (exact panel-y means; the dropped set is
+        # every bil eval possession not graded here - absent from the m11 fixture
+        # pool, y-mismatched, or unsupported).
+        graded_global = set(rows_c.tolist())
+        graded_local = np.array([int(r) in graded_global for r in rows.tolist()], dtype=bool)
+        dropped_mask = ~graded_local
+        pool_characterization = {
+            "mean_y_pp100_eval_full": float(np.mean(y_eval)),
+            "mean_y_pp100_graded_common": float(np.mean(y_c)) if len(y_c) else None,
+            "mean_y_pp100_dropped_from_grading": (
+                float(np.mean(y_eval[dropped_mask])) if np.any(dropped_mask) else None
+            ),
+            "n_dropped_from_grading": int(np.count_nonzero(dropped_mask)),
+            "note": "exact panel-y means over the three pools. The dropped set is the "
+            "complement of the graded common pool (possessions absent from the m11 "
+            "fixture pool, plus y-mismatches/unsupported); its higher mean score "
+            "(inferred directly from these exact means; cf. the bil level-bias shift "
+            "between pools) is reported as a characterization of WHAT is dropped, "
+            "not why - the m11 pool-selection mechanism is not characterized here "
+            "and generalization beyond the graded common pool is uncharacterised",
         }
         known_c = panel.known_ord[rows_c]
         week_c = panel.week_ord[rows_c]
@@ -768,6 +935,10 @@ def run_grading(
         )
         agg_ten = aggregate_game_margin(preds[TEN_ARM], sign_c, game_c)
         agg_bil = aggregate_game_margin(preds[BIL_COMBINED], sign_c, game_c)
+        # Same-pool actual aggregate: separates pool exclusion (common-pool actual
+        # vs margin) from weighting/rating disagreement (ten-arm agg vs common-pool
+        # actual at identical possessions/signs).
+        agg_actual_common = aggregate_game_margin(y_c, sign_c, game_c)
         gm_mask = (np.asarray(games["season"], dtype=np.int64) == season) & ~np.asarray(
             games["playoff"], dtype=bool
         )
@@ -817,6 +988,7 @@ def run_grading(
             "bil_support_rate_on_eval": float(np.mean(support)),
             "bil_support_rate_on_intersection": float(np.mean(support[left_pos])),
             "ten_arm_coverage_of_bil_eval": float(len(left_pos) / max(len(rows), 1)),
+            "pool_characterization": pool_characterization,
             "summary": summary,
             "reconciliation": {
                 "definition": "aggregate_game_margin (sum sign*pred/100 over graded common "
@@ -827,6 +999,20 @@ def run_grading(
                 ),
                 "bil_agg_vs_ensemble_all_projected": reconciliation_stats(agg_bil, ref_ens_proj),
                 "actual_full_pool_agg_vs_fixture_margin": actual_identity,
+                "actual_common_pool_agg_vs_fixture_margin": reconciliation_stats(
+                    agg_actual_common, ref_margin
+                ),
+                "actual_common_pool_agg_vs_ensemble_all_projected": reconciliation_stats(
+                    agg_actual_common, ref_ens_proj
+                ),
+                "ten_arm_agg_vs_actual_common_pool": reconciliation_stats(
+                    agg_ten, agg_actual_common
+                ),
+                "decomposition_note": "pool-exclusion contribution = actual_common_pool_agg "
+                "vs fixture margin (same possessions, actual points); weighting/rating "
+                "contribution = ten_arm_agg vs actual_common_pool at identical "
+                "possessions and signs. Their sum (in gap terms) is the ten-arm "
+                "aggregation gap vs the projected ensemble",
                 "note": "aggregation uses the fixture/common possession pool (a subset of each "
                 "game's possessions) and realized lineups, while the projected game view uses "
                 "projected minutes and game weights; exact equality is not expected and the "
@@ -854,6 +1040,9 @@ def run_grading(
             np.concatenate([p["game"] for p in gold_parts]),
             draws=bootstrap_draws,
             seed=seed,
+            calibration_basis="pooled descriptive only: strictly-earlier possessions "
+            "across both Gold folds combined (walk-forward training crosses seasons); "
+            "identity until min_train",
         )
     verdicts = verdicts_from_summaries({label: folds_out[label]["summary"] for label in folds_out})
     return {
@@ -862,19 +1051,35 @@ def run_grading(
         "issue": 607,
         "definition": {
             "ten_arm_possession": TEN_ARM_DEFINITION,
+            "context_head": CONTEXT_HEAD_DEFINITION,
             "arms": {
                 BIL_COMBINED: "cached #548 ratings (hash-verified), scoring intercept + "
-                "share-weighted off minus def on realized segments",
+                "share-weighted off minus def on realized segments (NO context head)",
+                BIL_CONTEXT_MATCHED: "fixture matched_hca + (bil548_combined - "
+                "scoring_intercept): #548 player signal on the same frozen context "
+                "base the ten-arm side carries (primary arm)",
+                CONTEXT_ONLY: "fixture matched_hca alone = frozen context head base "
+                "(decomposition arm)",
                 PRIOR_ONLY: "#548 prior-only component (validated vs #548 evidence MSE)",
                 RESIDUAL_COMPONENT: "combined intercept + #548 residual components; NOT the "
                 "standalone on_court_only refit (not stored in cached ratings)",
-                TEN_ARM_BASE: "fixture ensemble_base possession predictions",
-                TEAM_DAILY: "fixture matched_team_daily (context-matched, no dev intercept)",
+                TEN_ARM_BASE: "fixture ensemble_base possession predictions (with context base)",
+                TEAM_DAILY: "fixture matched_team_daily (context-matched, no dev intercept; "
+                "includes the shared context base)",
             },
+            "primary_contrast": f"{BIL_CONTEXT_MATCHED}_minus_{TEN_ARM} "
+            "(context-matched like-for-like, level-free)",
+            "contrast_labels": CONTRAST_LABELS,
+            "context_note": "the fixture (ten-arm/team_daily/context) side carries the frozen "
+            "shared context head (fit through 2023-04-09, pre-eval); the #548-alone arms "
+            "carry only a scalar intercept. Uncodmatched contrasts are labelled "
+            "confounded-by-context",
             "interval_coverage": "n/a - fixture publishes no possession predictive SD and "
             "#548 rating uncertainties are not outcome SDs",
             "calibrated_view": "walk-forward possession-level linear recalibration on "
-            "strictly-earlier same-fold possessions; diagnostic only",
+            "strictly-earlier same-fold possessions (per fold); pooled-Gold "
+            "walk-forward training crosses seasons and is descriptive only; "
+            "diagnostic only",
         },
         "inputs": {
             "ratings_csv_sha256": ratings_sha,
@@ -926,6 +1131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     _require_outside_repo(output)
     if output.exists():
         raise FileExistsError(f"refusing to overwrite output {output}")
+    _ensure_registration_cwd(args.data_root.resolve())
     evidence = run_grading(
         args.data_root.resolve(),
         args.split_root.resolve(),
