@@ -78,7 +78,10 @@ Frozen design (fixed here before any scored run, no fitted coefficients):
   total projected opportunities; counts are nonnegative and finite;
   zero-minute players are exactly zero on every allocation arm.
 
-CLI (writes only to caller-chosen paths outside the repository)::
+CLI (refuses existing outputs and any output inside the repository working
+tree — repo roots detected by marker walk from cwd, module location and
+the output's own ancestors, regardless of cwd; writes only to
+caller-chosen paths outside the repository)::
 
     python -m bil.models.m12_rebound_assist --data-root "$ROOT/data" \
         --output /tmp/m12-559/evidence.json \
@@ -2305,6 +2308,56 @@ def _allocation_csv_rows(built: BuildResult) -> list[dict[str, Any]]:
     return out
 
 
+_REPO_ROOT_MAX_HOPS = 16
+
+
+def _is_repo_root(path: Path) -> bool:
+    return (path / "pyproject.toml").is_file() and (
+        (path / "src" / "bil").is_dir() or (path / ".git").exists()
+    )
+
+
+def _find_repo_root(start: Path) -> Path | None:
+    """Nearest ancestor (bounded hops, start included) carrying the repo marker."""
+    current = start.resolve()
+    for _ in range(_REPO_ROOT_MAX_HOPS + 1):
+        if _is_repo_root(current):
+            return current
+        if current.parent == current:
+            break
+        current = current.parent
+    return None
+
+
+def _output_repo_roots(resolved: Path) -> tuple[Path, ...]:
+    """Repo roots relevant to one output path.
+
+    Candidates come from bounded marker walks up from the cwd, from this
+    module's location (checkout layout: ``src/bil/models`` parents; installed
+    layout: site-packages parents normally carry no marker), and from the
+    output's own ancestors — so an explicit in-repo destination is refused
+    whatever the cwd, and a legitimate outside path (e.g. under /tmp) is
+    accepted from any cwd.
+    """
+    roots: list[Path] = []
+    for start in (Path.cwd(), Path(__file__).resolve().parent, resolved.parent):
+        root = _find_repo_root(start)
+        if root is not None and root not in roots:
+            roots.append(root)
+    return tuple(roots)
+
+
+def _require_output_outside_repo(output: Path) -> Path:
+    """Resolve ``output`` and refuse it if it lies inside any repo root."""
+    resolved = output.resolve()
+    for root in _output_repo_roots(resolved):
+        if resolved.is_relative_to(root):
+            raise ValueError(
+                f"output must be outside the repository working tree ({root}): {output}"
+            )
+    return resolved
+
+
 def run_evidence(
     data_root: Path,
     output: Path,
@@ -2318,13 +2371,9 @@ def run_evidence(
         raise FileExistsError(f"refusing to overwrite forecasts: {forecasts_csv}")
     if forecasts_csv is not None and forecasts_csv.resolve() == output.resolve():
         raise ValueError("evidence and forecast outputs must differ")
-    cwd = Path.cwd().resolve()
-    if output.resolve().is_relative_to(cwd):
-        raise ValueError(f"evidence output must be outside the repository working tree: {output}")
-    if forecasts_csv is not None and forecasts_csv.resolve().is_relative_to(cwd):
-        raise ValueError(
-            f"forecasts output must be outside the repository working tree: {forecasts_csv}"
-        )
+    _require_output_outside_repo(output)
+    if forecasts_csv is not None:
+        _require_output_outside_repo(forecasts_csv)
     started = time.perf_counter()
     built = build_allocations(data_root)
     results = score_sets(built.conditional_rows, built.unconditional_rows, draws=bootstrap_draws)

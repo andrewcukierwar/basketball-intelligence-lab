@@ -396,7 +396,7 @@ Reference run (2 threads, outputs outside the repo at
 `/tmp/m12-559-run2/`): evidence runtime 71.5 s in the JSON; CLI
 refuse-overwrite and refuse-inside-repository verified; `BOX_PINS` digests
 verified by the #557 loader and recorded in the evidence. Focused tests:
-21 passed in `tests/test_m12_rebound_assist.py`.
+24 passed in `tests/test_m12_rebound_assist.py`.
 
 ## Repair record (PR #608 review)
 
@@ -413,14 +413,19 @@ verified by the #557 loader and recorded in the evidence. Focused tests:
 - **B3:** level attribution corrected to raw per-opportunity rates ×
   projected opportunity counts on the headline surface (scaling binds
   rarely there), with conditional-surface bind rates labelled as such.
-- **NB1:** flag counters are now single-source per slate-basis (fallback)
-  and per slate (budget); units are recorded in the evidence coverage
-  (`budget_event_trips…` now 12,300 = one per slate). **NB2:** neutral
+- **NB1:** `budget_flag_counts` is single-source per slate (12,300;
+  `budget_event_trips…` now one per slate), while `fallback_flag_counts`
+  (which also merges budget flags) counts once per slate-surface
+  (24,600 slate-bases) — units labelled in the evidence coverage.
+  **NB2:** neutral
   window construction matches #557 exactly — verified 0 differing rows
   against #557 `recent_per_minute` rebounds on both surfaces (189,566
   rows; oreb+dreb vs rebounds diffs 217 → 0), headline MAE deltas moved
   ≤2e-5. **NB3:** team categories guard-clipped at −1e-6 with a flag,
   fail-closed beyond. **NB4:** total-step Poisson gains and level-step
   Poisson losses added. **NB5:** traded slice n=24 structural and
-  frontcourt-role non-modelling stated explicitly. **NB6:** CLI refuses
-  outputs inside the repository working tree (tested).
+  frontcourt-role non-modelling stated explicitly. **NB6/N2:** CLI refuses
+  outputs inside the repository working tree regardless of cwd (bounded
+  marker walks from cwd, module location and output ancestors; tested for
+  repo-root/subdir cwd × inside/outside outputs). The guard is pre-write
+  only: evidence numbers are unchanged and no CLI rerun was needed for N2.

@@ -513,11 +513,62 @@ def test_team_category_tiny_negative_clipped_material_raises():
         _clip_team_category(-5.0, [], "x")
 
 
-def test_cli_refuses_output_inside_repository(tmp_path: Path):
-    inside = Path.cwd() / "m12-559-inside-repo-test.json"
-    assert not inside.exists()
-    with pytest.raises(ValueError, match="outside the repository"):
-        run_evidence(tmp_path, inside)
+def _patch_light_build(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub the pinned-data build/scoring so accepted CLI paths write fast."""
+    import bil.models.m12_rebound_assist as mra
+
+    def fake_build(_data_root: Path) -> mra.BuildResult:
+        return mra.BuildResult(
+            conditional_rows=(),
+            unconditional_rows=(),
+            coverage={},
+            digests={},
+            budget_diagnostics={},
+        )
+
+    monkeypatch.setattr(mra, "build_allocations", fake_build)
+    monkeypatch.setattr(mra, "score_sets", lambda *_a, **_k: {})
+
+
+def test_cli_refuses_inside_repo_from_repo_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    repo_root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(repo_root)
+    inside = repo_root / "m12-559-inside-repo-test.json"
+    try:
+        with pytest.raises(ValueError, match="outside the repository"):
+            run_evidence(tmp_path, inside)
+        assert not inside.exists()
+    finally:
+        inside.unlink(missing_ok=True)
+
+
+def test_cli_refuses_repo_root_output_from_subdir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    repo_root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(repo_root / "docs")
+    inside = repo_root / "m12-559-inside-repo-test.json"
+    try:
+        with pytest.raises(ValueError, match="outside the repository"):
+            run_evidence(tmp_path, inside)
+        assert not inside.exists()
+    finally:
+        inside.unlink(missing_ok=True)
+
+
+def test_cli_accepts_tmp_output_from_tmp_cwd(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _patch_light_build(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    out = tmp_path / "ev.json"
+    run_evidence(tmp_path, out)
+    assert out.exists()
+
+
+def test_cli_accepts_tmp_output_from_repo_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    _patch_light_build(monkeypatch)
+    repo_root = Path(__file__).resolve().parents[1]
+    monkeypatch.chdir(repo_root)
+    out = tmp_path / "ev.json"
+    run_evidence(tmp_path, out)
+    assert out.exists()
 
 
 def test_slice_minutes_bands_and_trade():
