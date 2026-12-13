@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -284,6 +285,46 @@ def test_retrospective_tag_enforcement_and_namespace_barrier() -> None:
     impact_spec = importlib.util.find_spec("bil.models.m12_impact")
     assert impact_spec is not None and impact_spec.origin is not None
     assert "m12_descriptive" not in Path(impact_spec.origin).read_text(encoding="utf-8")
+
+
+def test_season_to_date_clock_enforced_in_type_and_sensitivity() -> None:
+    """Regression (PR #605 blocker): post-origin possessions must not be
+    labelable as season-to-date, via sensitivity misuse or direct
+    ``DescriptiveValue`` construction."""
+    panel, _off, _def = _fixture_panel()
+    origin = START + timedelta(days=21)  # 2023-11-14; fixture runs to 2023-12-26
+    # 1) prior_sensitivity misuse: a full-period mask relabelled STD raises.
+    with pytest.raises(ValueError, match="extends beyond the as-of window"):
+        prior_sensitivity(panel, panel.regular, mode=MODE_STD, origin_date=origin, config=_cfg())
+    # 2) STD sensitivity without an origin raises.
+    with pytest.raises(ValueError, match="requires origin_date"):
+        prior_sensitivity(panel, panel.regular, mode=MODE_STD, origin_date=None, config=_cfg())
+    # 3) A correct STD mask succeeds and matches the direct STD fit exactly.
+    std_mask = panel.regular & (panel.season == 2023) & (panel.known_ord < origin.toordinal())
+    result = prior_sensitivity(
+        panel, std_mask, mode=MODE_STD, origin_date=origin, config=_cfg(), scales=(1.0,)
+    )
+    direct = descriptive_season_to_date(panel, origin, config=_cfg())
+    assert result.values_by_scale[1.0] == direct.values
+    for v in result.values_by_scale[1.0]:
+        assert v.window_end_date_inclusive is not None
+        assert v.window_end_date_inclusive < origin
+        assert ensure_pregame_eligible(v) is v
+    # 4) Direct construction: window_end >= origin and origin=None both raise;
+    #    window_end strictly before origin is the admissible boundary.
+    valid = direct.values[0]
+    with pytest.raises(ValueError, match="strictly before origin_date"):
+        replace(valid, window_end_date_inclusive=origin)
+    with pytest.raises(ValueError, match="strictly before origin_date"):
+        replace(valid, window_end_date_inclusive=origin + timedelta(days=7))
+    with pytest.raises(ValueError, match="requires an origin_date"):
+        replace(valid, origin_date=None)
+    ok = replace(valid, window_end_date_inclusive=origin - timedelta(days=1))
+    assert ok.window_end_date_inclusive == origin - timedelta(days=1)
+    # 5) Retrospective records are unaffected by the STD clock check.
+    retro = retrospective_completed_period(panel, START, START + timedelta(days=63), config=_cfg())
+    assert retro.values and retro.values[0].origin_date is None
+    assert retro.values[0].window_end_date_inclusive is not None
 
 
 def test_prior_sensitivity_monotonic_shrink_and_spearman() -> None:

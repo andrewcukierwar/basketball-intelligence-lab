@@ -145,10 +145,13 @@ Retrospective barrier: completed-period records are the separate dataclass
 `RetrospectiveValue` with `mode = retrospective_completed_period` and
 `retrospective = True`. Neither record type has a `pregame_features`
 method; `ensure_pregame_eligible` accepts only season-to-date values and
-raises `TypeError` for `RetrospectiveValue`. The module's top-level imports
-contain no pregame/snapshot builders (AST-checked in tests; data loaders
-for the CLI prior construction are function-local), and `m12_impact` does
-not import this module.
+raises `TypeError` for `RetrospectiveValue`. The season-to-date clock is
+enforced by `DescriptiveValue` itself, not merely by these labels (see
+"Repair" below): an origin is required and the fit window must end
+strictly before it. The module's top-level imports contain no
+pregame/snapshot builders (AST-checked in tests; data loaders for the CLI
+prior construction are function-local), and `m12_impact` does not import
+this module.
 
 ## Reconciliation (exact identity with the residual carried)
 
@@ -275,6 +278,45 @@ Rule (disclosed, in evidence): among players with >=1000 season side possessions
 - Full season: off +0.997 / def +2.028 / net +3.025 pp100, cumulative vs league +103.97 pts, team(s) 1610612752;1610612761 (segment-attributed across teams if a player changed teams in the window).
 - Handling in both modes: season-to-date as of pre-absence origins carries the player's earlier-season evidence unchanged by the absence itself (later STD refits move only via other possessions and centering); the completed-month retrospective fit assigns no period estimate and accrues nothing. Predictive use of a carried rating during an absence is a forecasting choice outside this module — no minutes or availability claim is made.
 
+
+## Repair (PR #605 adversarial review): clock-enforced pregame barrier
+
+Review found one medium blocker: `prior_sensitivity(mode=MODE_STD)` accepted
+any row mask and origin (including `None`) and passed it straight to the fit
+builder, so a completed-period mask could be labelled
+`season_to_date_as_of` with post-origin possessions and then pass
+`ensure_pregame_eligible` on type alone (reproduced: origin 2023-11-14,
+full-period mask, window end 2023-12-26, net off by 2.29 pp100 from the
+correct season-to-date value).
+
+Fix (barrier now clock-enforced in the type, not just the mode label):
+
+1. `DescriptiveValue.__post_init__` requires `origin_date is not None` and
+   `window_end_date_inclusive < origin_date` (or `None` for an empty
+   window); otherwise construction raises `ValueError`. Scoped to
+   season-to-date records only — `RetrospectiveValue` (no origin by
+   design) is unaffected.
+2. `prior_sensitivity` in STD mode requires `origin_date` (else
+   `ValueError`), derives the fit mask internally exactly as
+   `descriptive_season_to_date` does (regular + current season +
+   `known_day < origin`), rejects any supplied `row_mask` extending beyond
+   that mask, rejects a `window_end_requested` on/after the origin, and
+   requires regular-season rows in both modes (`_require_regular`).
+3. Regression test `test_season_to_date_clock_enforced_in_type_and_sensitivity`
+   covers the sensitivity misuse (extending mask and missing origin both
+   raise), direct construction with `window_end >= origin` / `origin=None`
+   (both raise; strictly-before passes), the correct-mask STD sensitivity
+   equalling the direct STD fit, and retrospective records remaining
+   unaffected.
+
+The CLI calls `prior_sensitivity` only in retrospective mode, so real
+evidence numbers must not move — and they did not: rerunning the CLI to a
+fresh `/tmp` path reproduced the values CSV byte-for-byte
+(SHA-256 `4e05da04600c7f88927f0464a7fb8d5719aec93fed4ee26af5dd44c4c74155b8`,
+12,970 rows), and the evidence JSON is identical to the pre-repair run
+except for `module_sha256` (new code) and runtime/memory telemetry. The
+module SHA-256 quoted in the real-data section above is the pre-repair
+run's; the values/results it describes are unchanged.
 
 ## Limitations
 

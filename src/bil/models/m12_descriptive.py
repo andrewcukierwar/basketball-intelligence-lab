@@ -585,9 +585,13 @@ class DescriptiveValue:
     """Season-to-date descriptive value as of ``origin_date``.
 
     Built only from possessions with ``known_day < origin_date`` in the
-    current season. It deliberately has **no** ``pregame_features`` method:
-    turning a descriptive rating into a pregame feature requires a separate
-    registered adapter, which this module does not provide.
+    current season. The clock is enforced by the type itself:
+    ``origin_date`` is required and ``window_end_date_inclusive`` must be
+    strictly before it (or ``None`` for an empty window), so no instance
+    carrying post-origin possessions can exist. It deliberately has **no**
+    ``pregame_features`` method: turning a descriptive rating into a
+    pregame feature requires a separate registered adapter, which this
+    module does not provide.
     """
 
     player_id: str
@@ -631,6 +635,25 @@ class DescriptiveValue:
 
     def __post_init__(self) -> None:
         _validate_value_common(self, expected_mode=MODE_STD, expected_retro=False)
+        # Clock enforcement (STD records only; retrospective records have
+        # no origin by design and are unaffected): a season-to-date value
+        # must carry the origin it is as-of, and its fit window must end
+        # strictly before that origin.
+        if self.origin_date is None:
+            raise ValueError(
+                "season-to-date DescriptiveValue requires an origin_date: "
+                "without one it cannot be shown to be as-of its origin"
+            )
+        if (
+            self.window_end_date_inclusive is not None
+            and not self.window_end_date_inclusive < self.origin_date
+        ):
+            raise ValueError(
+                "season-to-date DescriptiveValue window_end_date_inclusive "
+                f"{self.window_end_date_inclusive.isoformat()} must be strictly "
+                f"before origin_date {self.origin_date.isoformat()}: "
+                "post-origin possessions cannot enter an as-of value"
+            )
 
 
 @dataclass(frozen=True)
@@ -691,8 +714,11 @@ def ensure_pregame_eligible(value: object) -> DescriptiveValue:
     """Namespace barrier: only season-to-date as-of values pass this gate.
 
     Retrospective completed-period values (and any non-descriptive object)
-    raise ``TypeError``. This is the only conversion-adjacent helper in the
-    module; it returns the value unchanged and builds no features.
+    raise ``TypeError``. The type check is sufficient because the clock is
+    enforced inside ``DescriptiveValue`` itself (required origin, window
+    end strictly before origin), not merely by the mode label. This is the
+    only conversion-adjacent helper in the module; it returns the value
+    unchanged and builds no features.
     """
     if isinstance(value, RetrospectiveValue):
         raise TypeError(
@@ -1394,6 +1420,13 @@ def prior_sensitivity(
     cumulative-vs-league-average rankings versus the reference scale
     (1.0 if present, else the first scale), over all exposed players and
     over the reference scale's top-N set.
+
+    Season-to-date mode (``MODE_STD``) is clock-enforced: ``origin_date``
+    is required, the fit mask is derived internally exactly as in
+    :func:`descriptive_season_to_date` (regular, current season,
+    ``known_day < origin_date``), and a supplied ``row_mask`` extending
+    beyond that mask is rejected outright — a retrospective window can
+    never be relabelled season-to-date through this entry point.
     """
     if mode not in (MODE_STD, MODE_RETRO):
         raise ValueError(f"unknown descriptive mode {mode!r}")
@@ -1401,6 +1434,44 @@ def prior_sensitivity(
     if not scale_list or any(s <= 0 for s in scale_list):
         raise ValueError("prior strength scales must be positive")
     base_cfg = config or DescriptiveConfig()
+    _require_regular(panel, row_mask, "prior sensitivity fit")
+    if mode == MODE_STD:
+        if origin_date is None:
+            raise ValueError(
+                "prior_sensitivity in season-to-date mode requires origin_date: "
+                "without an origin the as-of clock cannot be enforced"
+            )
+        season_derived = (
+            int(season_start_year)
+            if season_start_year is not None
+            else _season_of_date(origin_date)
+        )
+        std_mask = (
+            panel.regular
+            & (panel.season == season_derived)
+            & (panel.known_ord < origin_date.toordinal())
+        )
+        if np.any(row_mask & ~std_mask):
+            raise ValueError(
+                "season-to-date prior sensitivity row_mask extends beyond the "
+                f"as-of window (regular, season {season_derived}, known_day < "
+                f"{origin_date.isoformat()}): refusing to label post-origin "
+                "possessions as season-to-date"
+            )
+        if window_end_requested is not None and not window_end_requested < origin_date:
+            raise ValueError(
+                "season-to-date prior sensitivity window_end_requested must be "
+                f"strictly before origin_date {origin_date.isoformat()}"
+            )
+        row_mask = std_mask
+        season_start_year = season_derived
+        if window_start is None:
+            season_regular = panel.regular & (panel.season == season_derived)
+            window_start = (
+                date.fromordinal(int(np.min(panel.known_ord[season_regular])))
+                if np.any(season_regular)
+                else origin_date
+            )
     rows = np.flatnonzero(row_mask)
     if window_start is None:
         window_start = (
