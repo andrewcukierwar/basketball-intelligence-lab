@@ -3,7 +3,7 @@
 **December 12, 2026 · Original design · retrospective replay (development evidence) · no prospective claim**
 
 Module: `src/bil/models/m12_direct_margin.py` (`bil.models.m12_direct_margin`, version
-`m12-direct-margin-issue-570-v1`). Tests: `tests/test_m12_direct_margin.py` (11 synthetic
+`m12-direct-margin-issue-570-v1`). Tests: `tests/test_m12_direct_margin.py` (12 synthetic
 tests). Frozen inputs reused, never modified: #548 dated ratings
 (`bil.models.m12_impact`, cached ratings CSV SHA-256 `7cdfb3f4…`), #553 dated pace
 forecast (cached predictions CSV), #536 ten-arm replay fixture
@@ -28,8 +28,13 @@ One example per regular-season game (3,680 built of 3,690 loader games in
   Minutes-weighted #548 net-rating difference on projected minutes (same
   `project_minutes` rule as #536: team's last 10 strictly-earlier games,
   rescaled to 240), slot-sum scale `sum(minutes/48 · net)` home minus away —
-  the same scaling as `m11.game_raw`. Pace is the #553 `pace_candidate` at
-  origin for that game (same for all arms; 0 fallbacks needed). Home is the
+  the same scaling as `m11.game_raw`. Pace enters asymmetrically: only the
+  possession-form arms (`direct_possession`, possession-form control) use
+  the #553 dated `pace_candidate` at origin (0 fallbacks needed); the
+  game-trained arms use no pace (learned slope on slot diffs), and the
+  ten-arm/`team_daily` arms use the frozen #536 constant pace absorbed in
+  their heads. Game-trained vs ten-arm is therefore effectively
+  pace-matched. Home is the
   constant home-minus-away indicator 1. **Rest/travel are not joined**: the
   game-context ledger was not consumed by this runner, so every direct arm
   uses home only (stated, not silent). #536's projected view also carries no
@@ -64,19 +69,31 @@ One example per regular-season game (3,680 built of 3,690 loader games in
   game-trained intercept therefore *is* the learned home term: frozen
   values settle at a ≈ +1.9…+2.3 points with slope b ≈ 1.09…1.13 (slot
   units), vs the possession slope pace/100 ≈ 1.00. The possession arm's
-  bias (−2.25 / −1.74 / −1.69 by fold) is exactly the missing home term.
+  bias (−2.25 / −1.74 / −1.69 by fold) is approximately the missing home
+  level (the learned intercept is +1.9…+2.3; the remainder is slope/scale).
 - **Arms.** `direct_possession`, `direct_game_trained`,
   `ten_arm_reference` (#536 `ensemble_all_projected`), `team_daily`
-  (#536 projected arm), `minutes_matched_control` (identical
-  minutes/pace/home, net diff replaced by the #548 prior-only diff —
-  isolates the on-court residual value). Identical game keys via
-  `m12_reference.align_keys`, fail-closed (tested).
+  (#536 projected arm), and two minutes controls with identical projected
+  minutes/home and the #548 prior-only diff in place of the full diff:
+  `minutes_matched_control` (possession form, uncalibrated) and
+  `minutes_matched_control_trained` (identical weekly ridge/checkpoints on
+  the prior diff, fitted intercept/slope — the like-for-like calibrated
+  control, added in the #603 repair). The residual-value verdict requires
+  **both** like-for-like contrasts to agree in sign (possession vs
+  possession-form control AND game-trained vs game-trained control); the
+  mixed game-trained-vs-uncalibrated-control delta mixes calibration value
+  into the residual estimate and is retired as a primary contrast.
+  Identical game keys via `m12_reference.align_keys`, fail-closed (tested).
 - **Win probabilities.** Frozen-sigma form `Φ(margin/σ)` clipped (m11 form):
   direct/control σ is the checkpoint's matured-pool residual RMSE, frozen
-  at fit time (possession σ in evidence per checkpoint); ten-arm σ = RMS of
-  the frozen per-arm projected head sigmas from the #536 manifest
-  (13.595, pre-2023 development heads, never eval outcomes); `team_daily`
-  uses its fixture frozen-head probabilities directly.
+  at fit time (possession σ in evidence per checkpoint); ten-arm σ = RMS
+  over all 12 frozen projected head sigmas in the #536 manifest (ten arms
+  plus `team_daily` and `hca`) = 13.595 — **kept** for comparability with
+  the pre-repair run. The ten-arm-only RMS is 13.502 (reported in the
+  evidence, not used); switching to it would move pooled-Gold ten-arm log
+  loss from 0.6016 to 0.6015 (Silver 0.5928 → 0.5927), i.e. no headline
+  change. All sigmas are pre-2023 development quantities, never eval
+  outcomes; `team_daily` uses its fixture frozen-head probabilities.
 - **Scoring.** Per fold: margin RMSE/MAE/bias, win log loss, reliability
   bins (10 fixed bins, in evidence), margin calibration slope (in-slice
   diagnostic refit, never decides), and game-level paired bootstrap
@@ -88,12 +105,12 @@ One example per regular-season game (3,680 built of 3,690 loader games in
 ΔRMSE is candidate − control (negative favours the candidate); intervals
 are game-level paired bootstraps, 10,000 draws, seed 535.
 
-| Fold (n games) | direct_game RMSE | direct_poss RMSE | ten-arm RMSE | team_daily RMSE | control RMSE |
-| --- | --- | --- | --- | --- | --- |
-| Gold 2023–24 (1230) | 14.192 | 14.336 | **14.005** | 14.155 | 15.416 |
-| Gold 2024–25 (1225) | 13.992 | 14.097 | **13.863** | 14.027 | 15.515 |
-| Silver 2025–26* (1225) | 14.617 | 14.744 | **14.414** | 14.544 | 16.170 |
-| Gold pooled (2455) | 14.093 | 14.218 | **13.934** | 14.091 | 15.466 |
+| Fold (n games) | direct_game RMSE | direct_poss RMSE | ten-arm RMSE | team_daily RMSE | poss. control RMSE | trained control RMSE |
+| --- | --- | --- | --- | --- | --- | --- |
+| Gold 2023–24 (1230) | 14.192 | 14.336 | **14.005** | 14.155 | 15.416 | 14.954 |
+| Gold 2024–25 (1225) | 13.992 | 14.097 | **13.863** | 14.027 | 15.515 | 14.931 |
+| Silver 2025–26* (1225) | 14.617 | 14.744 | **14.414** | 14.544 | 16.170 | 15.508 |
+| Gold pooled (2455) | 14.093 | 14.218 | **13.934** | 14.091 | 15.466 | 14.942 |
 
 \* Silver is development-exposed and decides nothing (reported alongside).
 
@@ -101,15 +118,21 @@ are game-level paired bootstraps, 10,000 draws, seed 535.
 | --- | --- | --- | --- | --- |
 | game_trained − ten_arm | +0.187 [+0.071, +0.307] | +0.129 [+0.029, +0.232] | +0.203 [+0.092, +0.315] | +0.159 [+0.079, +0.238] |
 | possession − ten_arm | +0.331 [+0.175, +0.491] | +0.234 [+0.079, +0.385] | +0.330 [+0.167, +0.490] | +0.283 [+0.173, +0.392] |
-| game_trained − minutes_control | −1.224 [−1.525, −0.920] | −1.522 [−1.874, −1.176] | −1.553 [−1.894, −1.216] | −1.373 [−1.607, −1.142] |
-| possession − minutes_control | −1.080 [−1.332, −0.827] | −1.417 [−1.721, −1.114] | −1.426 [−1.713, −1.135] | −1.248 [−1.445, −1.047] |
+| possession − poss._control (like-for-like, uncalibrated pair) | −1.080 [−1.332, −0.827] | −1.417 [−1.721, −1.114] | −1.426 [−1.713, −1.135] | −1.248 [−1.445, −1.047] |
+| game_trained − trained_control (like-for-like, calibrated pair) | −0.762 [−0.979, −0.544] | −0.938 [−1.203, −0.672] | −0.891 [−1.149, −0.638] | −0.849 [−1.023, −0.674] |
 
 Win log loss tells the same story (Gold pooled: ten-arm 0.6016,
-game-trained 0.6085, possession 0.6138, team_daily 0.6097, control 0.6752;
-Δlog-loss game-trained − ten-arm = +0.0069). Game-level tuning buys only
-≈0.10–0.15 RMSE over the possession form (mostly the learned home term and
-slope ≈1.1), while the on-court residual beyond the #548 prior is worth
-≈1.2–1.6 RMSE against the minutes-matched control in every fold. Pooled
+game-trained 0.6085, possession 0.6138, team_daily 0.6097, possession-form
+control 0.6752, trained control 0.6522; Δlog-loss game-trained − ten-arm =
++0.0069). Game-level tuning buys only ≈0.10–0.15 RMSE over the possession
+form (mostly the learned home term and slope ≈1.1). The on-court residual
+beyond the #548 prior is worth **≈0.85 RMSE on the like-for-like calibrated
+pair** (per-fold 0.76–0.94; pooled [−1.023, −0.674]) and **≈1.25 RMSE on
+the like-for-like possession-form pair** (per-fold 1.08–1.43). The
+pre-repair headline contrast (game-trained vs the *uncalibrated* control,
+−1.37 pooled) mixed calibration value into the residual estimate and is
+retired; the sign of the residual value survives on both like-for-like
+pairs, the magnitude is form-dependent as stated. Pooled
 Gold, `direct_game_trained` (14.093) is effectively tied with the simple
 `team_daily` baseline (14.091) — the #548 ratings add nothing measurable
 over rolling team form at game level once minutes are matched, even though
@@ -121,19 +144,24 @@ they clearly beat their own prior-only control.
   reference in either Gold fold (ΔRMSE positive, intervals exclude 0
   pooled). **Retain the ten-arm reference**; do not promote the direct
   model on margin evidence. (Silver agrees in sign but is exposed.)
-- *vs minutes control*: both direct arms beat the prior-only control in
-  every fold with intervals wholly below zero — the on-court residual in
-  #548 carries real future-margin value beyond projected minutes/pace/home.
-  This is a statement about the residual as a whole, **not** evidence of
-  superior player attribution, and it does not justify tuning on the
-  future decision window.
+- *vs minutes controls (both like-for-like pairs must agree)*: the
+  possession-form pair (−1.08 / −1.42 per Gold fold) and the calibrated
+  pair (−0.76 / −0.94) are both negative with intervals wholly below zero
+  in each Gold fold, so `residual_value_supported` holds under the
+  both-contrasts rule (encoded in `verdicts_from_summaries`). The on-court
+  residual in #548 carries real future-margin value beyond projected
+  minutes/home (and pace where the form uses it). This is a statement
+  about the residual as a whole, **not** evidence of superior player
+  attribution, and it does not justify tuning on the future decision
+  window.
 - The possession arm's level-free game-key MSE (198.17 pooled Gold, below)
   shows most of its deficit vs game-trained is the missing home level, not
   rating quality; even level-free it remains behind the ten-arm (194.16).
 
 Calibration: margin slopes (in-slice diagnostic) are 0.995–1.064 for
-game-trained, 1.10–1.17 for possession, 1.05–1.10 for ten-arm, and 3.3–5.0
-for the control (prior diffs are compressed by construction). Worst
+game-trained, 1.10–1.17 for possession, 1.05–1.10 for ten-arm, 3.3–5.0 for
+the possession-form control (prior diffs are compressed by construction)
+and 1.14–1.39 for the trained control. Worst
 reliability-bin deviation (bins with n ≥ 50) is ≤0.13 for direct arms and
 ≤0.08 for ten-arm across folds; full bins are in the evidence JSON.
 
@@ -147,11 +175,14 @@ MSE − bias², calibrated = in-slice diagnostic refit), Gold pooled:
 | direct_possession | 202.14 | 198.17 | 197.62 |
 | direct_game_trained | 198.61 | 198.49 | 198.49 |
 | minutes_matched_control | 239.18 | 235.44 | 222.38 |
+| minutes_matched_control_trained | 223.27 | 223.16 | 222.73 |
 | team_daily | 198.57 | 198.54 | 198.27 |
 | ten_arm_reference | 194.17 | 194.16 | 193.98 |
 
 Possession-key grading is the verbatim #548 grading at common later
-possessions (reused evidence, secondary): combined vs on-court-only vs
+possessions (reused evidence, secondary; **gap disclosed**: this compares
+#548's own parts on #548 keys — there is no ten-arm grading at shared
+possession keys in this study, see Limitations): combined vs on-court-only vs
 prior-only MSE is 14053.5 / 14055.7 / 14071.2 (Gold 2023–24, n=240,310),
 14252.2 / 14254.4 / 14273.1 (Gold 2024–25, n=238,656), and
 14155.0 / 14157.8 / 14175.1 (Silver, n=243,414). Read strictly as
@@ -171,11 +202,11 @@ that season's deadline (2024-02-08 / 2025-02-06 / 2026-02-05); *rookies* =
 max-team debut-season projected-minutes share ≥ 0.15 (first NBA appearance
 this season); *playoffs* separate below.
 
-| Slice (Gold pooled n) | game_trained RMSE | ten-arm RMSE | Δ game−ten [95%] | Δ game−control [95%] |
-| --- | --- | --- | --- | --- |
-| exposure_new_players (2199) | 14.101 | 13.942 | +0.159 [+0.073, +0.241] | −1.428 [−1.678, −1.189] |
-| trades_after_deadline (729) | 14.095 | 13.975 | +0.120 [−0.017, +0.251] | −1.787 [−2.234, −1.337] |
-| rookies_debut_heavy (806) | 13.852 | 13.694 | +0.158 [+0.021, +0.295] | −2.468 [−2.907, −2.027] |
+| Slice (Gold pooled n) | game_trained RMSE | ten-arm RMSE | Δ game−ten [95%] | Δ game−trained_ctrl [95%] | Δ poss−poss._ctrl [95%] |
+| --- | --- | --- | --- | --- | --- |
+| exposure_new_players (2199) | 14.101 | 13.942 | +0.159 [+0.073, +0.241] | −0.884 [−1.068, −0.705] | −1.276 [−1.489, −1.070] |
+| trades_after_deadline (729) | 14.095 | 13.975 | +0.120 [−0.017, +0.251] | −1.032 [−1.360, −0.712] | −1.708 [−2.078, −1.337] |
+| rookies_debut_heavy (806) | 13.852 | 13.694 | +0.158 [+0.021, +0.295] | −1.490 [−1.815, −1.167] | −2.214 [−2.582, −1.852] |
 
 Per-fold slice n: exposure 1085 / 1114 / 1149, trades 346 / 383 / 328,
 rookies 400 / 406 / 521 (2023–24 / 2024–25 / Silver). The traded slice is
@@ -185,10 +216,12 @@ decision (Silver trades Δ is +0.365 [+0.184, +0.550], opposite direction
 of any "trades favour the direct model" claim). The exposure slice covers
 89% of Gold games at the 0.20 threshold, so it is close to the full-fold
 reading; its per-fold Δ vs ten-arm (+0.203 / +0.116 / +0.216) matches the
-headline. Rookie-heavy games show the largest residual-value-vs-control
-gap (−2.47 pooled), consistent with on-court updates mattering most where
-debut-season players take rotation minutes — still retrospective and
-still behind the ten-arm there.
+headline. Rookie-heavy games show the largest like-for-like
+residual-value gap (calibrated pair −1.49 pooled; possession pair −2.21),
+consistent with on-court updates mattering most where debut-season players
+take rotation minutes — still retrospective and still behind the ten-arm
+there. (Pre-repair slice Δs vs the uncalibrated control were larger
+because they mixed calibration value in; see the headline restatement.)
 
 **Playoffs** (separate; direct arms unavailable — the cached #548 ratings
 CSV contains regular-season origins only, so no direct playoff examples
@@ -219,6 +252,15 @@ inconclusive playoff ensembles — and no direct-model playoff claim is made.
   alignment; exposure slice is broad (see above).
 - Slice features are box-history proxies (new-to-team, debut-season,
   traded-in-season), not roster-transaction records.
+- **Possession-key grading gap (disclosed):** the possession-level grading
+  reused here is #548's own combined/prior-only/on-court-only grading on
+  #548 possession keys. There is **no grading of the #548 rating against
+  the ten-arm at shared possession keys** in this study (the #536 fixture
+  stores no lineup keys to join), so no possession-level superiority claim
+  vs the ten-arm is supported. The lead files a separate follow-up for a
+  shared-possession-key grading.
+- Pace is used only by the possession-form arms (see Scheme); schedule
+  density (rest/travel/back-to-back) is excluded from every arm.
 
 ## Reproduction
 
@@ -238,11 +280,12 @@ python -m bil.models.m12_direct_margin \
   --pace-csv /private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12pace553/predictions.csv \
   --evidence-548 /private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12548/evidence.json \
   --reference-fixture /private/tmp/bil570/reference-v1 \
-  --output /private/tmp/bil570/evidence-commit.json
+  --output /private/tmp/bil570/evidence-repair.json
 ```
 
-Reference run: evidence JSON SHA-256 `8322469c…ae7` (runtime/memory
-telemetry inside is non-byte-reproducible), runner wall time 8.7 s at
+Reference run (post-repair): evidence JSON SHA-256 `6dc3c354…26926`
+(runtime/memory telemetry inside is non-byte-reproducible), runner wall
+time 7.7 s at
 10,000 bootstrap draws after the fixture replay, peak RSS ≈ 0.74 GiB.
 Both outputs refuse overwrite and must stay outside the repo; the data
 tree and archived #349 files are read only. `--run-reference-replay`

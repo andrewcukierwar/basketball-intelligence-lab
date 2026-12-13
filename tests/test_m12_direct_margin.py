@@ -12,6 +12,9 @@ from bil.models.m12_direct_margin import (
     DIRECT_GAME,
     DIRECT_POSSESSION,
     MINUTES_CONTROL,
+    MINUTES_CONTROL_TRAINED,
+    TEAM_DAILY,
+    TEN_ARM,
     GameExample,
     MarginWeights,
     ReferencePred,
@@ -141,25 +144,86 @@ def _ref(gid: int, margin: float) -> ReferencePred:
     )
 
 
-def test_frozen_weights_invariance_later_outcomes_do_not_change_earlier_preds() -> None:
+def test_trained_control_fits_prior_feature_like_for_like() -> None:
+    # margin = 1 + 2*prior + noise-free; netdiff is a decoy with slope 0.
+    pool = []
+    for i in range(60):
+        prior = float((i % 17) - 8)
+        pool.append(
+            _ex(
+                3000 + i,
+                date(2023, 10, 24) + timedelta(days=2 * i),
+                margin=1.0 + 2.0 * prior,
+                netdiff=float((i % 5) - 2),
+                prior=prior,
+            )
+        )
+    checkpoint = date(2024, 3, 1).toordinal()
+    w_prior = fit_game_trained(pool, checkpoint_ord=checkpoint, eval_season=2023, feature="prior")
+    assert not w_prior.fallback
+    assert w_prior.slope == pytest.approx(2.0, abs=0.05)
+    assert w_prior.intercept == pytest.approx(1.0, abs=0.5)
+    # Same pool/checkpoint on netdiff does not recover the prior slope.
+    w_net = fit_game_trained(pool, checkpoint_ord=checkpoint, eval_season=2023, feature="netdiff")
+    assert abs(w_net.slope - 2.0) > 0.5
+    with pytest.raises(ValueError):
+        fit_game_trained(pool, checkpoint_ord=checkpoint, eval_season=2023, feature="bogus")
+
+
+def _week_index(examples: list[GameExample]) -> dict[int, int]:
+    mondays = sorted({e.day.toordinal() - e.day.weekday() for e in examples})
+    rank = {m: i for i, m in enumerate(mondays)}
+    return {e.game_id: rank[e.day.toordinal() - e.day.weekday()] for e in examples}
+
+
+def test_frozen_weights_invariance_poison_from_week_k_onward() -> None:
+    """Reviewer design: poison margins (500) from week k onward.
+
+    Predictions AND probabilities for weeks <= k must be identical in every
+    arm (weeks < k cannot be in any fit for week k; week k's own outcomes
+    are not matured for its checkpoint), while later weeks must change for
+    the game-trained arms once poisoned games mature into the pool.
+    """
     train = _series(50, season=2023, start=date(2023, 10, 24))
-    kain = train[:35]
-    eval_ex = _series(60, season=2024, start=date(2024, 10, 22))
-    # later eval outcomes are extreme; they must not affect week-1 predictions
-    poisoned = [
-        _ex(e.game_id, e.day, season=2024, margin=999.0, netdiff=e.netdiff_slots, prior=0.0)
-        if i >= 30
-        else e
-        for i, e in enumerate(eval_ex)
-    ]
+    pre = train[:40]
+    eval_ex = _series(70, season=2024, start=date(2024, 10, 22))
+    weeks = _week_index(eval_ex)
+    n_weeks = max(weeks.values()) + 1
+    assert n_weeks >= 6
     ref = {e.game_id: _ref(e.game_id, e.margin) for e in eval_ex}
-    ref_p = {e.game_id: _ref(e.game_id, e.margin) for e in poisoned}
-    base = score_fold(eval_ex, kain + eval_ex, ref, draws=10)
-    alt = score_fold(poisoned, kain + poisoned, ref_p, draws=10)
-    first_week = [i for i, e in enumerate(base.examples) if e.day < date(2024, 10, 29)]
-    assert first_week
-    for arm in (DIRECT_GAME, DIRECT_POSSESSION, MINUTES_CONTROL):
-        np.testing.assert_allclose(base.preds[arm][first_week], alt.preds[arm][first_week])
+    base = score_fold(eval_ex, pre + eval_ex, ref, draws=10)
+    direct_arms = (DIRECT_GAME, DIRECT_POSSESSION, MINUTES_CONTROL, MINUTES_CONTROL_TRAINED)
+    for k in (2, 5):
+        poisoned = [
+            _ex(
+                e.game_id,
+                e.day,
+                season=2024,
+                margin=500.0,
+                netdiff=e.netdiff_slots,
+                prior=e.prior_netdiff_slots,
+            )
+            if weeks[e.game_id] >= k
+            else e
+            for e in eval_ex
+        ]
+        alt = score_fold(poisoned, pre + poisoned, ref, draws=10)
+        pos_of = {e.game_id: i for i, e in enumerate(base.examples)}
+        early = [pos_of[e.game_id] for e in eval_ex if weeks[e.game_id] <= k]
+        late = [pos_of[e.game_id] for e in eval_ex if weeks[e.game_id] > k]
+        assert early and late
+        for arm in (*direct_arms, TEN_ARM, TEAM_DAILY):
+            np.testing.assert_allclose(base.preds[arm][early], alt.preds[arm][early])
+            np.testing.assert_allclose(base.probs[arm][early], alt.probs[arm][early])
+        # Later weeks DO change for the fitted arms once poison matures in.
+        changed = np.max(np.abs(base.preds[DIRECT_GAME][late] - alt.preds[DIRECT_GAME][late]))
+        changed_ctrl = np.max(
+            np.abs(
+                base.preds[MINUTES_CONTROL_TRAINED][late] - alt.preds[MINUTES_CONTROL_TRAINED][late]
+            )
+        )
+        assert changed > 1.0
+        assert changed_ctrl > 1.0
 
 
 def test_align_keys_fail_closed() -> None:

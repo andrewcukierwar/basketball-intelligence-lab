@@ -10,9 +10,13 @@ Scheme (lead-frozen for #570; see ``docs/research/m12-direct-margin-issue-570.md
 * One training/scoring example per regular-season game. Features are the
   minutes-weighted #548 net-rating difference (slot-sum scale, below) at the
   game origin (strictly-earlier #548 ratings), the same projected-minutes
-  aggregates for every direct arm, a home indicator (constant 1 for a
-  home-minus-away margin, so it is absorbed by the intercept), and a fixed
-  pace from the #553 dated forecast at origin (same pace for all arms).
+  aggregates for every direct arm, and a home indicator (constant 1 for a
+  home-minus-away margin, so it is absorbed by the intercept). Pace enters
+  asymmetrically by design: only the two possession-form arms
+  (``direct_possession`` and the possession-form minutes control) use the
+  #553 dated per-game pace forecast; the game-trained arms use no pace
+  (their slope is learned on slot diffs), and the ten-arm/team_daily
+  reference arms use the frozen #536 constant pace absorbed in their heads.
   Rest/travel are *not* joined in this runner: the game-context ledger was
   not consumed, so every direct arm uses home only (stated, not silent).
 * Label = realized home-minus-away margin. A game enters a fit only after
@@ -35,16 +39,26 @@ Scheme (lead-frozen for #570; see ``docs/research/m12-direct-margin-issue-570.md
   ``a + b * netdiff_slots + home_coef * home``.
 * Arms: ``direct_possession``, ``direct_game_trained``,
   ``ten_arm_reference`` (#536 frozen replay ensemble), ``team_daily``
-  (#536 projected arm), and ``minutes_matched_control`` (identical
-  projected minutes/pace/home, net diff replaced by #548 prior-only diff,
-  isolating the on-court residual value). Game keys are aligned fail-closed
-  with ``bil.evaluation.m12_reference.align_keys``.
+  (#536 projected arm), ``minutes_matched_control`` (possession form on
+  #548 prior-only diffs; identical projected minutes/pace/home), and
+  ``minutes_matched_control_trained`` (same weekly ridge/checkpoints on the
+  prior-only diffs, fitted intercept/slope — the like-for-like calibrated
+  control). The residual-value claim requires BOTH like-for-like contrasts
+  (possession vs possession-form control AND game-trained vs game-trained
+  control) to agree in sign; the older game-trained-vs-uncalibrated-control
+  contrast mixes calibration value into the residual estimate and is not
+  used for the verdict. Game keys are aligned fail-closed with
+  ``bil.evaluation.m12_reference.align_keys``.
 * Win probabilities use the frozen-sigma form of ``bil.evaluation.m11.calibrate``
   (``Phi(margin / sigma)``, clipped): direct arms use the checkpoint
   training-residual sigma frozen at fit time; the ten-arm uses the RMS of
-  the frozen per-arm projected head sigmas from the #536 manifest (pre-2023
-  development heads, never eval outcomes); ``team_daily`` uses the fixture's
-  frozen-head probabilities directly.
+  the 12 frozen projected head sigmas in the #536 manifest (ten arms plus
+  ``team_daily`` and ``hca``; ten-arm-only RMS is also reported in the
+  evidence; either is a pre-2023 development quantity, never eval outcomes);
+  ``team_daily`` uses the fixture's frozen-head probabilities directly.
+* Possession-key grading reuses #548's own combined/prior-only/on-court
+  grading on #548 keys; there is no grading of the #548 rating against the
+  ten-arm at shared possession keys in this study (disclosed gap).
 """
 
 from __future__ import annotations
@@ -102,12 +116,22 @@ DIRECT_GAME = "direct_game_trained"
 TEN_ARM = "ten_arm_reference"
 TEAM_DAILY = "team_daily"
 MINUTES_CONTROL = "minutes_matched_control"
-ARMS: tuple[str, ...] = (DIRECT_POSSESSION, DIRECT_GAME, TEN_ARM, TEAM_DAILY, MINUTES_CONTROL)
+MINUTES_CONTROL_TRAINED = "minutes_matched_control_trained"
+ARMS: tuple[str, ...] = (
+    DIRECT_POSSESSION,
+    DIRECT_GAME,
+    TEN_ARM,
+    TEAM_DAILY,
+    MINUTES_CONTROL,
+    MINUTES_CONTROL_TRAINED,
+)
+# Primary residual-value contrasts are the two like-for-like pairs only:
+# possession-form vs possession-form control, game-trained vs game-trained control.
 PRIMARY_CONTRASTS: tuple[tuple[str, str], ...] = (
     (DIRECT_POSSESSION, TEN_ARM),
     (DIRECT_GAME, TEN_ARM),
     (DIRECT_POSSESSION, MINUTES_CONTROL),
-    (DIRECT_GAME, MINUTES_CONTROL),
+    (DIRECT_GAME, MINUTES_CONTROL_TRAINED),
 )
 
 FloatArray = NDArray[np.float64]
@@ -243,13 +267,19 @@ def fit_game_trained(
     eval_season: int,
     ridge_lambda: float = RIDGE_LAMBDA,
     min_train: int = MIN_TRAIN_GAMES,
+    feature: str = "netdiff",
 ) -> MarginWeights:
-    """Ridge of margin on netdiff (unpenalized intercept/home) on matured games.
+    """Ridge of margin on diffs (unpenalized intercept/home) on matured games.
 
-    With fewer than ``min_train`` eligible games the frozen fallback is the
-    possession form at the eligible-pool median pace (intercept 0), labelled
+    ``feature="netdiff"`` fits the direct arm on ``netdiff_slots``;
+    ``feature="prior"`` fits the like-for-like trained control on
+    ``prior_netdiff_slots`` with identical ridge/checkpoints. With fewer
+    than ``min_train`` eligible games the frozen fallback is the possession
+    form at the eligible-pool median pace (intercept 0), labelled
     ``fallback=True`` so early-season weeks are never mistaken for a fit.
     """
+    if feature not in ("netdiff", "prior"):
+        raise ValueError(f"unknown fit feature {feature!r}")
     pool = _eligible(examples, checkpoint_ord=checkpoint_ord, eval_season=eval_season)
     if len(pool) < min_train:
         slope = float(np.median([e.pace for e in pool])) / 100.0 if pool else FALLBACK_PACE / 100.0
@@ -263,7 +293,10 @@ def fit_game_trained(
             ridge_lambda=float(ridge_lambda),
             train_max_known_ord=max((e.known_ord for e in pool), default=None),
         )
-    x = np.array([e.netdiff_slots for e in pool], dtype=np.float64)
+    x = np.array(
+        [e.netdiff_slots if feature == "netdiff" else e.prior_netdiff_slots for e in pool],
+        dtype=np.float64,
+    )
     y = np.array([e.margin for e in pool], dtype=np.float64)
     n = float(len(pool))
     sx = float(np.sum(x))
@@ -530,6 +563,9 @@ def score_fold(
         weights = fit_game_trained(
             pool_examples, checkpoint_ord=checkpoint_ord, eval_season=eval_season
         )
+        weights_ctrl = fit_game_trained(
+            pool_examples, checkpoint_ord=checkpoint_ord, eval_season=eval_season, feature="prior"
+        )
         sigma_poss = checkpoint_sigma(
             pool_examples,
             checkpoint_ord=checkpoint_ord,
@@ -556,6 +592,11 @@ def score_fold(
                 "game_trained_train_max_known_ord": weights.train_max_known_ord,
                 "possession_sigma_frozen": float(sigma_poss),
                 "control_sigma_frozen": float(sigma_ctrl),
+                "control_trained_intercept": float(weights_ctrl.intercept),
+                "control_trained_slope": float(weights_ctrl.slope),
+                "control_trained_sigma": float(weights_ctrl.sigma),
+                "control_trained_n_train": int(weights_ctrl.n_train),
+                "control_trained_fallback_possession_form": bool(weights_ctrl.fallback),
                 "possession_form": "pace/100 * netdiff_slots (intercept cancels; no refit)",
             }
         )
@@ -564,6 +605,9 @@ def score_fold(
             preds[DIRECT_POSSESSION][i] = possession_margin(e)
             preds[MINUTES_CONTROL][i] = control_margin(e)
             preds[DIRECT_GAME][i] = predict_margin(weights, e.netdiff_slots, e.home)
+            preds[MINUTES_CONTROL_TRAINED][i] = predict_margin(
+                weights_ctrl, e.prior_netdiff_slots, e.home
+            )
             probs[DIRECT_POSSESSION][i] = float(
                 win_prob(np.array([preds[DIRECT_POSSESSION][i]]), sigma_poss)[0]
             )
@@ -572,6 +616,9 @@ def score_fold(
             )
             probs[DIRECT_GAME][i] = float(
                 win_prob(np.array([preds[DIRECT_GAME][i]]), weights.sigma)[0]
+            )
+            probs[MINUTES_CONTROL_TRAINED][i] = float(
+                win_prob(np.array([preds[MINUTES_CONTROL_TRAINED][i]]), weights_ctrl.sigma)[0]
             )
             ref = ref_by_game[e.game_id]
             preds[TEN_ARM][i] = ref.ten_arm_margin
@@ -721,7 +768,8 @@ def slice_summary(
         for cand, ctrl in (
             (DIRECT_GAME, TEN_ARM),
             (DIRECT_POSSESSION, TEN_ARM),
-            (DIRECT_GAME, MINUTES_CONTROL),
+            (DIRECT_POSSESSION, MINUTES_CONTROL),
+            (DIRECT_GAME, MINUTES_CONTROL_TRAINED),
         ):
             if cand in preds and ctrl in preds:
                 entry["contrasts"][f"{cand}_minus_{ctrl}"] = paired_bootstrap(
@@ -759,18 +807,36 @@ def verdicts_from_summaries(
                     and float(ci[1]) < 0
                 ),
             }
-        con_ctrl = contrasts.get("direct_game_trained_minus_minutes_matched_control", {})
-        ci_c = con_ctrl.get("delta_rmse_ci95")
-        entry["direct_game_trained_minus_minutes_matched_control"] = {
-            "delta_rmse": con_ctrl.get("delta_rmse"),
-            "delta_rmse_ci95": ci_c,
-            "residual_value_supported": bool(
-                isinstance(con_ctrl.get("delta_rmse"), float)
-                and con_ctrl["delta_rmse"] < 0
-                and isinstance(ci_c, list)
-                and float(ci_c[1]) < 0
-            ),
+
+        def _supported(key: str) -> bool:
+            con = contrasts.get(key, {})
+            ci = con.get("delta_rmse_ci95")
+            return bool(
+                isinstance(con.get("delta_rmse"), float)
+                and con["delta_rmse"] < 0
+                and isinstance(ci, list)
+                and float(ci[1]) < 0
+            )
+
+        poss_ctrl = contrasts.get("direct_possession_minus_minutes_matched_control", {})
+        game_ctrl = contrasts.get("direct_game_trained_minus_minutes_matched_control_trained", {})
+        # Residual value requires BOTH like-for-like contrasts to agree in sign
+        # (delta < 0 with 95% CI upper bound < 0): possession-form vs
+        # possession-form control AND game-trained vs game-trained control.
+        entry["direct_possession_minus_minutes_matched_control"] = {
+            "delta_rmse": poss_ctrl.get("delta_rmse"),
+            "delta_rmse_ci95": poss_ctrl.get("delta_rmse_ci95"),
+            "supported": _supported("direct_possession_minus_minutes_matched_control"),
         }
+        entry["direct_game_trained_minus_minutes_matched_control_trained"] = {
+            "delta_rmse": game_ctrl.get("delta_rmse"),
+            "delta_rmse_ci95": game_ctrl.get("delta_rmse_ci95"),
+            "supported": _supported("direct_game_trained_minus_minutes_matched_control_trained"),
+        }
+        entry["residual_value_supported"] = bool(
+            entry["direct_possession_minus_minutes_matched_control"]["supported"]
+            and entry["direct_game_trained_minus_minutes_matched_control_trained"]["supported"]
+        )
         per_fold[label] = entry
     all_supported = bool(per_fold) and all(
         v["direct_game_trained_minus_ten_arm_reference"]["game_trained_supported"]
@@ -787,6 +853,14 @@ def verdicts_from_summaries(
             "Gold folds only (previously inspected development evidence); Silver "
             "2025-26 is development-exposed and decides nothing. A margin gain "
             "cannot establish superior player attribution."
+        ),
+        "residual_value_rule": (
+            "residual_value_supported iff BOTH like-for-like contrasts agree in "
+            "sign in the fold (delta_RMSE < 0 with 95% CI upper bound < 0): "
+            "direct_possession vs minutes_matched_control (both possession-form, "
+            "uncalibrated) AND direct_game_trained vs "
+            "minutes_matched_control_trained (both game-trained ridge). The "
+            "mixed game-trained vs uncalibrated-control contrast is not used."
         ),
     }
 
@@ -1039,12 +1113,24 @@ def load_reference_preds(fixture_dir: Path) -> dict[str, Any]:
     fixture = ref.read_fixture(fixture_dir)
     games = fixture.games
     manifest = fixture.manifest
+    heads = manifest["heads"]["projected"]
     sigmas = [
         float(head["sigma"])
-        for head in manifest["heads"]["projected"].values()
+        for head in heads.values()
         if isinstance(head, Mapping) and "sigma" in head
     ]
+    # Kept choice: RMS over all 12 manifest projected heads (10 arms +
+    # team_daily + hca) = 13.595. The ten-arm-only RMS (13.502) is reported
+    # alongside in the evidence; switching to it would move only the ten-arm
+    # log loss, quantified in the research note.
     ten_sigma = float(np.sqrt(np.mean(np.square(sigmas)))) if sigmas else FALLBACK_SIGMA
+    ten_arm_names = [str(a) for a in manifest.get("arms", [])]
+    ten_only_sigmas = [
+        float(heads[a]["sigma"]) for a in ten_arm_names if a in heads and "sigma" in heads[a]
+    ]
+    ten_only_sigma = (
+        float(np.sqrt(np.mean(np.square(ten_only_sigmas)))) if ten_only_sigmas else FALLBACK_SIGMA
+    )
     regular: dict[int, dict[int, ReferencePred]] = {2023: {}, 2024: {}, 2025: {}}
     playoffs: dict[str, dict[int, ReferencePred]] = {}
     margin_by_game: dict[int, float] = {}
@@ -1098,6 +1184,10 @@ def load_reference_preds(fixture_dir: Path) -> dict[str, Any]:
         "playoffs_by_cohort": playoffs,
         "margin_by_game": margin_by_game,
         "ten_arm_sigma": ten_sigma,
+        "ten_arm_sigma_12heads_rms_used": ten_sigma,
+        "ten_arm_only_sigma_rms_reported_not_used": ten_only_sigma,
+        "sigma_head_count_used": int(len(sigmas)),
+        "sigma_head_count_ten_only": int(len(ten_only_sigmas)),
         "pinned_checks": checks,
         "labels": labels,
         "games": games,
@@ -1132,6 +1222,7 @@ def playoff_summary(ref_data: Mapping[str, Any]) -> dict[str, Any]:
             DIRECT_POSSESSION: {"n": 0, "reason": "no_548_playoff_rating_origins_in_cached_csv"},
             DIRECT_GAME: {"n": 0, "reason": "same"},
             MINUTES_CONTROL: {"n": 0, "reason": "same"},
+            MINUTES_CONTROL_TRAINED: {"n": 0, "reason": "same"},
         }
         out[label] = entry
     return out
@@ -1231,24 +1322,45 @@ def run_evidence(
             "at the strictly-earlier origin; identical projected minutes for all direct arms. "
             "If no rating origin exists on the played date, the most recent origin strictly "
             "before it is used (never a later one; counted in build_counts)",
-            "pace": "fixed per game from #553 pace_candidate (same all arms); frozen #536 "
-            "pace fallback counted when absent",
+            "pace": "only the possession-form arms (direct_possession and "
+            "minutes_matched_control) use the #553 dated per-game pace_candidate; "
+            "the game-trained arms (direct_game_trained and "
+            "minutes_matched_control_trained) use no pace (learned slope on slot "
+            "diffs); ten_arm_reference/team_daily use the frozen #536 constant "
+            "pace 99.928 absorbed in their heads. Frozen #536 pace fallback "
+            "counted when a #553 value is absent (possession-form arms only). "
+            "Game-trained vs ten-arm is therefore effectively pace-matched; "
+            "no verdict changes from this wording correction.",
             "home_rest_travel": "home indicator only (constant 1, absorbed by intercept); "
             "rest/travel NOT joined in this runner (game-context ledger not consumed)",
             "label_maturity": "known_ord = game_day + 1, strictly before fit checkpoint",
             "possession_weights": "no game-level refit; margin = pace/100 * netdiff_slots; "
             "#548 intercept cancels in home-minus-away; no #548 home coefficient exists",
             "game_trained_weights": f"ridge lambda={RIDGE_LAMBDA} on netdiff_slots, "
-            f"unpenalized intercept, min_train={MIN_TRAIN_GAMES} else possession-form fallback",
+            f"unpenalized intercept, min_train={MIN_TRAIN_GAMES} else possession-form fallback. "
+            "minutes_matched_control_trained uses the identical ridge/checkpoints/"
+            "fallback on prior_netdiff_slots instead.",
             "cadence": "weekly: first game date of each Monday-week in eval season; "
             "expanding pool = matured pre-season games (earlier folds' rating vintages, "
             "same pp100 units, fold_label recorded per game) + in-season matured games",
             "training_vintage_note": "pre-season training rows use the fold owning that "
             "season (#548 cached ratings definition per season); eval rows use the eval "
             "fold definition. Units are identical pp100 slot sums.",
-            "sigma": "direct/control: checkpoint matured-pool residual RMSE frozen at fit; "
-            "ten-arm: RMS of frozen #536 projected head sigmas; team_daily: fixture "
-            "frozen-head probabilities. Win prob = Phi(margin/sigma) clipped (m11 form)",
+            "sigma": "direct/control arms: checkpoint matured-pool residual RMSE frozen "
+            "at fit; ten-arm: RMS over all 12 frozen #536 projected head sigmas in "
+            "the manifest (10 arms + team_daily + hca; the ten-arm-only RMS is "
+            "reported alongside and not used); team_daily: fixture frozen-head "
+            "probabilities. Win prob = Phi(margin/sigma) clipped (m11 form)",
+            "residual_value_contrasts": "primary residual-value contrasts are the two "
+            "like-for-like pairs: direct_possession vs minutes_matched_control "
+            "(both possession-form, uncalibrated) and direct_game_trained vs "
+            "minutes_matched_control_trained (both weekly ridge, calibrated). "
+            "The mixed game-trained vs uncalibrated-control delta is not a "
+            "primary contrast and does not enter the verdict.",
+            "possession_grading_gap": "possession-key grading reuses #548's own "
+            "combined/prior-only/on-court-only grading on #548 keys. There is NO "
+            "grading of the #548 rating against the ten-arm at shared possession "
+            "keys in this study; game-key grading is the only ten-arm comparison.",
             "bootstrap": f"game-level paired, draws={int(bootstrap_draws)}, seed={BOOTSTRAP_SEED}",
             "arms": list(ARMS),
             "single_counting_form": "margin = a + b*netdiff_slots + home_coef*home only",
@@ -1266,7 +1378,11 @@ def run_evidence(
                 "Secondary only. Game-key grading uses #547 arm_metrics patterns "
                 "(level-free MSE = MSE-bias^2; calibrated is an in-slice diagnostic "
                 "refit). Possession-key grading is the verbatim #548 grading at "
-                "common later possessions when its evidence is supplied."
+                "common later possessions when its evidence is supplied. GAP: "
+                "that possession grading compares #548's own parts on #548 keys; "
+                "no ten-arm grading at shared possession keys exists in this "
+                "study, so no possession-level superiority claim vs the ten-arm "
+                "is supported here."
             ),
         },
         "verdict": verdict,
@@ -1279,6 +1395,21 @@ def run_evidence(
                 "path": str(reference_fixture),
                 "manifest_sha256": ref_data["manifest_sha256"],
                 "ten_arm_sigma_frozen": float(ref_data["ten_arm_sigma"]),
+                "ten_arm_sigma_composition": (
+                    "RMS over 12 frozen #536 projected heads (10 arms + "
+                    "team_daily + hca) — KEPT choice for comparability with "
+                    "the e403ec4 run"
+                ),
+                "ten_arm_sigma_12heads_rms_used": float(
+                    ref_data.get("ten_arm_sigma_12heads_rms_used", ref_data["ten_arm_sigma"])
+                ),
+                "ten_arm_only_sigma_rms_reported_not_used": float(
+                    ref_data.get("ten_arm_only_sigma_rms_reported_not_used", 0.0)
+                ),
+                "sigma_head_counts": {
+                    "used_rms_12heads": int(ref_data.get("sigma_head_count_used", 0)),
+                    "ten_arm_only": int(ref_data.get("sigma_head_count_ten_only", 0)),
+                },
                 "pinned_ensemble_mse_abs_gaps": ref_data["pinned_checks"],
             },
             "build_counts": build_counts,
