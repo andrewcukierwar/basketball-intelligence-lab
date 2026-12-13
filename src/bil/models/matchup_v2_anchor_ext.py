@@ -63,7 +63,6 @@ from bil.models.spm import (
 from bil.models.spm_build import (
     Labels,
     checked_file,
-    checked_log_snapshot,
     checked_logs,
     load_labels,
     target_inputs,
@@ -152,11 +151,44 @@ def extension_calendar(
         calendar[season] = (span[0], span[1])
     if frozen_calendar is not None:
         for season, span in frozen_calendar.items():
-            if calendar.get(season) != span:
+            if season in calendar and calendar[season] != span:
                 raise ValueError(
                     f"derived calendar for {season} differs from the frozen #28 calendar"
                 )
     return calendar
+
+
+EXT_DATA_END = date(2025, 7, 1)  # after the 2024 season closes; mirrors targets.DATA_END
+
+
+def _checked_log_snapshot_ext(
+    directory: Path, season: int, digest: str
+) -> tuple[list[Appearance], dict[str, Any]]:
+    """``checked_log_snapshot`` with the extended data end (frozen loader caps at 2023-07-01)."""
+    from bil.data.pilot_sources import ATTRIBUTION
+    from bil.features.box_build import PLAYER_LOG, TEAM_LOG, load_appearances
+    from bil.models.spm_build import read_json
+
+    record = read_json(checked_file(directory / "snapshot.json", digest))
+    if record["season_start_year"] != season or record["attribution"] != ATTRIBUTION:
+        raise ValueError("box log snapshot season or attribution mismatch")
+    assets = {asset["name"]: asset for asset in record["artifacts"]}
+    for name in (PLAYER_LOG, TEAM_LOG):
+        path = checked_file(directory / name, assets[name]["sha256"])
+        if path.stat().st_size != assets[name]["size_bytes"]:
+            raise ValueError("box log snapshot size mismatch")
+    with duckdb.connect() as connection:
+        rows, profile = load_appearances(connection, directory, season_start_year=season)
+    if (not rows) or any(row.game_date >= EXT_DATA_END for row in rows):
+        raise ValueError("box log rows fall outside the extended registered dates")
+    return rows, {
+        "snapshot": directory.name,
+        "snapshot_sha256": digest,
+        **profile,
+        "assets": {name: assets[name]["sha256"] for name in (PLAYER_LOG, TEAM_LOG)},
+        "games": len({row.game_id for row in rows}),
+        "positive_minute_appearances": sum(row.minutes_ms > 0 for row in rows),
+    }
 
 
 def checked_logs_ext(raw: Path, season: int) -> tuple[list[Appearance], dict[str, Any]]:
@@ -167,7 +199,7 @@ def checked_logs_ext(raw: Path, season: int) -> tuple[list[Appearance], dict[str
 
     snapshot, digest = LOG_PINS_EXT[season]
     directory = raw / SEASON_PINS[season].label / snapshot
-    return checked_log_snapshot(directory, season, digest)
+    return _checked_log_snapshot_ext(directory, season, digest)
 
 
 def checked_tracking_ext(
