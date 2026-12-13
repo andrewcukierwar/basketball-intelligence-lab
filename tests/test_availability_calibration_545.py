@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
 
 import pytest
 
+from bil.models import availability_calibration as calibration_module
 from bil.models.availability_calibration import (
     ARM_HISTORY,
     ARM_WEIGHT,
@@ -15,15 +19,18 @@ from bil.models.availability_calibration import (
     HistoryFeatures,
     HistoryIndex,
     HistoryTeamGame,
+    LabelsContentHashMismatchError,
     LaterStarterReceipt,
     PostgameLabel,
     absence_bucket,
     build_historical_panel,
     build_snapshot_panel,
     clip_probability,
+    compute_labels_content_sha256,
     estimate,
     label_outcome,
     later_starter_t30_arm,
+    load_postgame_labels,
     normalize_minutes,
     score_slice,
     train_stats,
@@ -467,3 +474,213 @@ def test_label_outcome_rejects_contradictions() -> None:
         label_outcome("dnp_cd", 12.0, None)
     with pytest.raises(ValueError):
         label_outcome("bogus_status", None, None)
+
+
+# --- #595: opt-in labels content-hash pin -----------------------------------
+
+
+def _synthetic_payload() -> dict:
+    return {
+        "labels": [
+            {
+                "game_id": "0022600001",
+                "team_id": "1610612738",
+                "player_id": 1,
+                "status": "played",
+                "minutes": 30.0,
+                "started": True,
+                "available_at": "2026-12-11T10:00:00+00:00",
+            },
+            {
+                "game_id": "0022600001",
+                "team_id": "1610612738",
+                "player_id": 2,
+                "status": "dnp_cd",
+                "minutes": 0.0,
+                "started": False,
+                "available_at": "2026-12-11T10:00:00+00:00",
+            },
+        ],
+        "clocks": [{"game_id": "0022600001", "actual_tip_at": "2026-12-11T00:00:00+00:00"}],
+        "games": [{"game_id": "0022600001", "max_period": 4}],
+    }
+
+
+def _verbatim_538_content_hash(payload: dict) -> str:
+    # Independent replication of bil.data.postgame_verification.content_hash.
+    stripped = {
+        "labels": [
+            {k: v for k, v in row.items() if k != "available_at"}
+            for row in payload.get("labels", [])
+        ],
+        "clocks": payload.get("clocks", []),
+        "games": payload.get("games", []),
+    }
+    body = (json.dumps(stripped, sort_keys=True, allow_nan=False) + "\n").encode()
+    return sha256(body).hexdigest()
+
+
+def _write_labels_dir(tmp_path: Path) -> tuple[Path, str, dict]:
+    payload = _synthetic_payload()
+    labels_dir = tmp_path / "labels"
+    labels_dir.mkdir(parents=True)
+    body = (json.dumps(payload, sort_keys=True, allow_nan=False) + "\n").encode()
+    (labels_dir / "labels.json").write_bytes(body)
+    content = compute_labels_content_sha256(payload)
+    manifest = {
+        "labels_object": "labels.json",
+        "labels_object_sha256": sha256(body).hexdigest(),
+        "content_sha256": content,
+        "label_status_counts": {"played": 1, "dnp_cd": 1},
+        "binding": {"inputs": {}},
+    }
+    (labels_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    return labels_dir, content, payload
+
+
+def test_labels_content_hash_matches_538_verbatim_and_deterministic() -> None:
+    payload = _synthetic_payload()
+    digest = compute_labels_content_sha256(payload)
+    assert digest == _verbatim_538_content_hash(payload)
+    # Drift guard (#612): the duplicated algorithm must stay identical to
+    # the #538 implementation it mirrors, not just to the re-typed copy above.
+    from bil.data.postgame_verification import content_hash as _538_content_hash
+
+    assert digest == _538_content_hash(payload)
+    assert compute_labels_content_sha256(payload) == digest
+    # dict key order (top-level and per-row) does not matter: sort_keys.
+    reordered = {
+        "games": payload["games"],
+        "clocks": payload["clocks"],
+        "labels": [dict(reversed(list(row.items()))) for row in payload["labels"]],
+    }
+    assert compute_labels_content_sha256(reordered) == digest
+    assert compute_labels_content_sha256(reordered) == _538_content_hash(reordered)
+    # available_at is clock evidence only: changing it must not move the hash.
+    shifted = _synthetic_payload()
+    for row in shifted["labels"]:
+        row["available_at"] = "2027-01-01T00:00:00+00:00"
+    assert compute_labels_content_sha256(shifted) == digest
+    # list order is preserved verbatim, exactly as in #538.
+    reversed_labels = _synthetic_payload()
+    reversed_labels["labels"] = list(reversed(reversed_labels["labels"]))
+    assert compute_labels_content_sha256(reversed_labels) != digest
+
+
+def test_load_postgame_labels_correct_pin_passes(tmp_path: Path) -> None:
+    labels_dir, content, _ = _write_labels_dir(tmp_path)
+    labels, provenance = load_postgame_labels(labels_dir, expected_content_sha256=content)
+    assert [lab.player_id for lab in labels] == [1, 2]
+    assert labels[0].status == "played" and labels[0].minutes_raw == 30.0
+    assert provenance["content_sha256"] == content
+    assert provenance["content_sha256_recomputed"] == content
+    assert provenance["expected_content_sha256"] == content
+
+
+def test_load_postgame_labels_wrong_pin_fails_closed(tmp_path: Path) -> None:
+    labels_dir, content, payload = _write_labels_dir(tmp_path)
+    wrong = "0" * 64
+    assert wrong != content
+    with pytest.raises(LabelsContentHashMismatchError, match=r"!="):
+        load_postgame_labels(labels_dir, expected_content_sha256=wrong)
+    with pytest.raises(ValueError):
+        load_postgame_labels(labels_dir, expected_content_sha256=wrong)
+    # Tampered payload bytes (manifest untouched) fail against the true pin.
+    tampered = _synthetic_payload()
+    tampered["labels"][0]["minutes"] = 31.0
+    (labels_dir / "labels.json").write_bytes(
+        (json.dumps(tampered, sort_keys=True, allow_nan=False) + "\n").encode()
+    )
+    with pytest.raises(LabelsContentHashMismatchError):
+        load_postgame_labels(labels_dir, expected_content_sha256=content)
+    # Tampered manifest declaration fails against the true (recomputed) pin.
+    labels_dir2, content2, _ = _write_labels_dir(tmp_path / "second")
+    manifest = json.loads((labels_dir2 / "manifest.json").read_text())
+    manifest["content_sha256"] = "f" * 64
+    (labels_dir2 / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    with pytest.raises(LabelsContentHashMismatchError):
+        load_postgame_labels(labels_dir2, expected_content_sha256=content2)
+    assert payload["labels"][0]["minutes"] == 30.0
+
+
+def test_load_postgame_labels_absent_pin_preserves_default_behaviour(tmp_path: Path) -> None:
+    labels_dir, content, _ = _write_labels_dir(tmp_path)
+    labels, provenance = load_postgame_labels(labels_dir)
+    pinned_labels, _ = load_postgame_labels(labels_dir, expected_content_sha256=content)
+    assert labels == pinned_labels
+    # Default provenance is exactly the pre-#595 key set/values.
+    assert set(provenance) == {
+        "labels_dir",
+        "manifest_sha256",
+        "labels_object",
+        "labels_object_sha256",
+        "content_sha256",
+        "binding_inputs",
+        "label_status_counts",
+    }
+    assert provenance["content_sha256"] == content
+    assert provenance["labels_object"] == "labels.json"
+
+
+def test_load_postgame_labels_malformed_pin_raises(tmp_path: Path) -> None:
+    labels_dir, _, _ = _write_labels_dir(tmp_path)
+    with pytest.raises(LabelsContentHashMismatchError):
+        load_postgame_labels(labels_dir, expected_content_sha256="not-a-sha256")
+    with pytest.raises(ValueError):
+        load_postgame_labels(labels_dir, expected_content_sha256="abc123")
+
+
+def test_run_real_wrong_pin_raises_before_any_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    labels_dir, _, _ = _write_labels_dir(tmp_path)
+    called: list[str] = []
+
+    def fake_history(data_root, processed):  # noqa: ANN001, ANN202
+        called.append("history")
+        return (), {}
+
+    def fake_snapshots(data_root, availability_root):  # noqa: ANN001, ANN202
+        called.append("snapshots")
+        return {}, {}
+
+    monkeypatch.setattr(calibration_module, "load_history_games", fake_history)
+    monkeypatch.setattr(calibration_module, "load_2026_snapshots", fake_snapshots)
+    output_dir = tmp_path / "evidence"
+    with pytest.raises(LabelsContentHashMismatchError):
+        calibration_module.run_real(
+            data_root=tmp_path,
+            labels_dir=labels_dir,
+            availability_root=tmp_path,
+            output_dir=output_dir,
+            expected_content_sha256="0" * 64,
+        )
+    # Pin verified first (before repo-root/history/snapshot loading, #612):
+    # neither downstream loader ran and no output directory was created.
+    assert called == []
+    assert not output_dir.exists()
+
+
+def test_cli_threads_expect_content_sha256(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    captured: dict = {}
+
+    def fake_run_real(**kwargs):
+        captured.update(kwargs)
+        return {"evidence": {"ok": True}}
+
+    monkeypatch.setattr(calibration_module, "run_real", fake_run_real)
+    base = [
+        "--data-root",
+        str(tmp_path),
+        "--labels-dir",
+        str(tmp_path / "labels"),
+        "--availability-root",
+        str(tmp_path),
+        "--output-dir",
+        str(tmp_path / "out"),
+    ]
+    assert calibration_module.main([*base, "--expect-content-sha256", "a" * 64]) == 0
+    assert captured["expected_content_sha256"] == "a" * 64
+    captured.clear()
+    assert calibration_module.main(base) == 0
+    assert captured["expected_content_sha256"] is None

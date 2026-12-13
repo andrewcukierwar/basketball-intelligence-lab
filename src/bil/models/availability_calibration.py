@@ -64,6 +64,13 @@ Reconciliation is reported (team sum of unconditional expected minutes vs
 240 regulation minutes, and vs a supplied #170 candidate sum where present)
 but probabilities are never renormalized to force 240 in primary scoring.
 
+Labels digest pinning is opt-in (#595): ``load_postgame_labels`` and the CLI
+record the #538 label digests by default; passing
+``expected_content_sha256`` / ``--expect-content-sha256`` recomputes the
+#538 clock-independent content hash over the payload and fails closed on
+mismatch before any panel is built (Dec-11 pin
+``e0fb1b14...5847e``; see ``PINNED_DEC11_CONTENT_SHA256``).
+
 Importing this module performs no filesystem access; all data loading lives
 behind explicit functions / the CLI below and imports its heavy deps lazily.
 """
@@ -1224,10 +1231,83 @@ def load_history_games(
     return tuple(games), provenance
 
 
-def load_postgame_labels(labels_dir: Path) -> tuple[tuple[PostgameLabel, ...], dict[str, Any]]:
-    """Read a #538 ``build_postgame_labels`` output directory (temp artifact)."""
+#: Pinned Dec-11 labels content hash from the #545 run (see
+#: ``docs/research/issue-545-availability-calibration.md``). Informational
+#: only: enforcement is opt-in via ``expected_content_sha256`` / the CLI
+#: ``--expect-content-sha256`` flag, never a default.
+PINNED_DEC11_CONTENT_SHA256 = "e0fb1b14ab8db0192078dbcdb5a6a9c9ddd4f745252d3201e7071e79d5e5847e"
+
+
+class LabelsContentHashMismatchError(ValueError):
+    """Recomputed #538 labels content hash differs from the expected pin."""
+
+
+#: Alias for callers that refer to the pin check generically.
+ContentHashMismatchError = LabelsContentHashMismatchError
+
+
+def compute_labels_content_sha256(payload: Mapping[str, Any]) -> str:
+    """Recompute the #538 clock-independent labels content hash verbatim.
+
+    Mirrors ``bil.data.postgame_verification.content_hash`` exactly — the
+    computation that produced the pinned Dec-11 ``e0fb1b14...5847e`` digest
+    recorded in ``manifest.json`` as ``content_sha256`` during the #545 run:
+    canonical JSON (``sort_keys=True``, ``allow_nan=False``, trailing
+    newline) of ``{labels minus available_at, clocks, games}``, SHA-256
+    hex. List order is preserved as emitted; dict key order is
+    canonicalized, so the result is deterministic. Duplicated here rather
+    than imported so module import stays free of filesystem access and
+    heavy deps (the #538 module imports ``duckdb`` at top level).
+    """
+    stripped = {
+        "labels": [
+            {k: v for k, v in row.items() if k != "available_at"}
+            for row in payload.get("labels", [])
+        ],
+        "clocks": payload.get("clocks", []),
+        "games": payload.get("games", []),
+    }
+    body = (json.dumps(stripped, sort_keys=True, allow_nan=False) + "\n").encode()
+    return sha256(body).hexdigest()
+
+
+def load_postgame_labels(
+    labels_dir: Path, expected_content_sha256: str | None = None
+) -> tuple[tuple[PostgameLabel, ...], dict[str, Any]]:
+    """Read a #538 ``build_postgame_labels`` output directory (temp artifact).
+
+    Pinning is opt-in: with ``expected_content_sha256=None`` (default) the
+    manifest digests are recorded only, exactly as before. When a pin is
+    provided, the content hash is recomputed over the payload (see
+    ``compute_labels_content_sha256``) and this fails closed with
+    ``LabelsContentHashMismatchError`` — before any label is returned, so
+    no panel can be built — if the recomputed hash, or a manifest-declared
+    ``content_sha256``, differs from the pin.
+    """
+    expected: str | None = None
+    if expected_content_sha256 is not None:
+        expected = expected_content_sha256.strip().lower()
+        if not _DIGEST.fullmatch(expected):
+            raise LabelsContentHashMismatchError(
+                f"expected_content_sha256 must be a 64-char lowercase hex "
+                f"SHA-256, got {expected_content_sha256!r}"
+            )
     manifest = json.loads((labels_dir / "manifest.json").read_text())
     payload = json.loads((labels_dir / str(manifest["labels_object"])).read_text())
+    recomputed: str | None = None
+    if expected is not None:
+        recomputed = compute_labels_content_sha256(payload)
+        declared = manifest.get("content_sha256")
+        if declared is not None and str(declared).strip().lower() != expected:
+            raise LabelsContentHashMismatchError(
+                f"labels manifest content_sha256 {declared!r} != expected pin "
+                f"{expected}; refusing to build a panel from labels in {labels_dir}"
+            )
+        if recomputed != expected:
+            raise LabelsContentHashMismatchError(
+                f"labels content_sha256 mismatch for {labels_dir}: recomputed "
+                f"{recomputed} != expected pin {expected}; refusing to build a panel"
+            )
     ot_by_game = {
         str(g["game_id"]): max(0, int(g.get("max_period") or 4) - 4)
         for g in payload.get("games", [])
@@ -1254,6 +1334,11 @@ def load_postgame_labels(labels_dir: Path) -> tuple[tuple[PostgameLabel, ...], d
         "binding_inputs": manifest.get("binding", {}).get("inputs"),
         "label_status_counts": manifest.get("label_status_counts"),
     }
+    if expected is not None:
+        # Opt-in path only: the default (unpinned) provenance above is
+        # byte-identical to the pre-#595 behaviour.
+        provenance["content_sha256_recomputed"] = recomputed
+        provenance["expected_content_sha256"] = expected
     return labels, provenance
 
 
@@ -1366,10 +1451,18 @@ def run_real(
     labels_dir: Path,
     availability_root: Path,
     output_dir: Path,
+    expected_content_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Full retrospective run; evidence writes only below ``output_dir`` (/tmp)."""
     if output_dir.exists():
         raise FileExistsError(f"refusing to overwrite evidence directory {output_dir}")
+    # Fail fast on the labels pin (#612): verify before repo-root resolution
+    # (``scripts/`` is not shipped in the installed wheel, so ``_repo_root``
+    # raises there), history/snapshot loading, panel construction, or any
+    # output creation. ``load_postgame_labels`` needs only ``labels_dir``.
+    labels, labels_provenance = load_postgame_labels(
+        labels_dir, expected_content_sha256=expected_content_sha256
+    )
     repo_root = _repo_root()
     resolved = output_dir.resolve()
     if resolved.is_relative_to(repo_root):
@@ -1385,7 +1478,6 @@ def run_real(
         raise ValueError("evidence output must be under a temp directory (/tmp)")
     games, history_provenance = load_history_games(data_root, data_root / "processed")
     index = HistoryIndex(games)
-    labels, labels_provenance = load_postgame_labels(labels_dir)
     snapshots_by_slice, snapshot_provenance = load_2026_snapshots(data_root, availability_root)
 
     historical = build_historical_panel(index, [2023, 2024])
@@ -1497,12 +1589,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         required=True,
         help="new evidence directory under /tmp (refuses overwrite)",
     )
+    parser.add_argument(
+        "--expect-content-sha256",
+        default=None,
+        help=(
+            "opt-in pin: fail closed unless the recomputed #538 labels "
+            f"content hash equals this SHA-256 (Dec-11 pin: {PINNED_DEC11_CONTENT_SHA256}). "
+            "When absent (default), label digests are recorded only and "
+            "pinning is not enforced"
+        ),
+    )
     args = parser.parse_args(argv)
     summary = run_real(
         data_root=args.data_root,
         labels_dir=args.labels_dir,
         availability_root=args.availability_root,
         output_dir=args.output_dir,
+        expected_content_sha256=args.expect_content_sha256,
     )
     print(json.dumps(summary["evidence"], indent=2))
     return 0

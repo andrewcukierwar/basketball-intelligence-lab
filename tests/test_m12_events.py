@@ -221,6 +221,55 @@ def test_reconstruct_rates_from_counts() -> None:
     assert retained_possession_foul_trips(a) is None  # unsupported classification stays None
 
 
+def test_orb_share_box_denominator_uses_opponent_dreb_once() -> None:
+    """#602 regression: ``TeamGameEventRow.dreb`` already stores the OPPONENT's
+    defensive rebounds (``build_event_rows`` sets ``dreb=target.opp_dreb``,
+    where ``opp_dreb`` is the opponent box dreb). The orb_share_box
+    denominator must be own oreb + that field exactly once; using
+    ``opp.dreb`` double-swaps to own oreb + own dreb.
+
+    Asymmetric fixture (box truth): A oreb=10, A own dreb=40; B oreb=20,
+    B own dreb=30. Hence row A carries dreb=30 (= B dreb) and row B carries
+    dreb=40 (= A dreb). True shares: A 10/(10+30)=0.25, B 20/(20+40)=1/3.
+    Buggy values were A 10/(10+40)=0.20 and B 20/(20+30)=0.40.
+    """
+    from bil.models.m12_events import channel_actual, defense_counts, offense_counts
+
+    day = date(2021, 10, 19)
+    a = make_row("0022100001", "A", day, oreb=10, dreb=30)
+    b = make_row("0022100001", "B", day, oreb=20, dreb=40)
+    assert offense_counts(a, b, "orb_share_box") == (10, 40)
+    assert offense_counts(b, a, "orb_share_box") == (20, 60)
+    # Defence counts are the opponent's offence counts through the same fix.
+    assert defense_counts(a, b, "orb_share_box") == (20, 60)
+    assert defense_counts(b, a, "orb_share_box") == (10, 40)
+    assert channel_actual(a, b, "orb_share_box") == (10, 40)
+    assert reconstruct_rates(a, b)["orb_share_box"] == pytest.approx(10 / 40)
+    assert reconstruct_rates(a, b)["orb_share_box"] != pytest.approx(10 / 50)  # buggy
+    assert reconstruct_rates(b, a)["orb_share_box"] == pytest.approx(20 / 60)
+    assert reconstruct_rates(b, a)["orb_share_box"] != pytest.approx(20 / 50)  # buggy
+    # The team-box-oreb derivative shares the same denominator term.
+    attached = with_box_team_oreb([a], {("0022100001", "A"): 2})[0]
+    assert reconstruct_rates(attached, b)["orb_share_incl_team_box_oreb"] == pytest.approx(12 / 42)
+    assert reconstruct_rates(attached, b)["orb_share_incl_team_box_oreb"] != pytest.approx(
+        12 / 52
+    )  # buggy
+    # Forecast path: day-1 A control/defence priors accumulate the true
+    # counts (league rate after day0 = 30/100 = 0.3 either way).
+    rows = [a, b] + game_rows("0022100002", day + timedelta(days=1))
+    forecasts = {(f.game_id, f.team_id): f for f in forecast_rows(rows)}
+    channel = forecasts[("0022100002", "A")].channel("orb_share_box")
+    assert channel.offense_denominator_prior == 40
+    assert channel.offense_events_prior == 10
+    # Opponent B's defence cell is A's offence counts against B: (10, 40);
+    # the buggy denominator was 50 on both cells.
+    assert channel.defense_denominator_prior == 40
+    assert channel.defense_events_prior == 10
+    assert forecasts[("0022100002", "A")].control("orb_share_box") == pytest.approx(
+        (10 + 250 * 0.3) / (40 + 250)
+    )
+
+
 def test_zero_denominator_rates_are_none_not_zero() -> None:
     day = date(2021, 10, 19)
     a = make_row("0022100001", "A", day, fga=0, fta=0, ftm=0)
