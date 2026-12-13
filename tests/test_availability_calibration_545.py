@@ -634,9 +634,18 @@ def test_run_real_wrong_pin_raises_before_any_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     labels_dir, _, _ = _write_labels_dir(tmp_path)
-    monkeypatch.setattr(
-        calibration_module, "load_history_games", lambda data_root, processed: ((), {})
-    )
+    called: list[str] = []
+
+    def fake_history(data_root, processed):  # noqa: ANN001, ANN202
+        called.append("history")
+        return (), {}
+
+    def fake_snapshots(data_root, availability_root):  # noqa: ANN001, ANN202
+        called.append("snapshots")
+        return {}, {}
+
+    monkeypatch.setattr(calibration_module, "load_history_games", fake_history)
+    monkeypatch.setattr(calibration_module, "load_2026_snapshots", fake_snapshots)
     output_dir = tmp_path / "evidence"
     with pytest.raises(LabelsContentHashMismatchError):
         calibration_module.run_real(
@@ -646,7 +655,9 @@ def test_run_real_wrong_pin_raises_before_any_output(
             output_dir=output_dir,
             expected_content_sha256="0" * 64,
         )
-    # No panel/evidence output was produced: fail closed before building.
+    # Pin verified first (before repo-root/history/snapshot loading, #612):
+    # neither downstream loader ran and no output directory was created.
+    assert called == []
     assert not output_dir.exists()
 
 

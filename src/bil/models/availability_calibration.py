@@ -1456,6 +1456,13 @@ def run_real(
     """Full retrospective run; evidence writes only below ``output_dir`` (/tmp)."""
     if output_dir.exists():
         raise FileExistsError(f"refusing to overwrite evidence directory {output_dir}")
+    # Fail fast on the labels pin (#612): verify before repo-root resolution
+    # (``scripts/`` is not shipped in the installed wheel, so ``_repo_root``
+    # raises there), history/snapshot loading, panel construction, or any
+    # output creation. ``load_postgame_labels`` needs only ``labels_dir``.
+    labels, labels_provenance = load_postgame_labels(
+        labels_dir, expected_content_sha256=expected_content_sha256
+    )
     repo_root = _repo_root()
     resolved = output_dir.resolve()
     if resolved.is_relative_to(repo_root):
@@ -1471,9 +1478,6 @@ def run_real(
         raise ValueError("evidence output must be under a temp directory (/tmp)")
     games, history_provenance = load_history_games(data_root, data_root / "processed")
     index = HistoryIndex(games)
-    labels, labels_provenance = load_postgame_labels(
-        labels_dir, expected_content_sha256=expected_content_sha256
-    )
     snapshots_by_slice, snapshot_provenance = load_2026_snapshots(data_root, availability_root)
 
     historical = build_historical_panel(index, [2023, 2024])
