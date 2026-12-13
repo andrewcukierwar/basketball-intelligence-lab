@@ -13,20 +13,36 @@ When enrollment legitimately opens in a future cycle, the machinery here:
 
 * verifies every sealed forecast receipt against its independent clocks
   (origin T-30, freeze by T-25, both derived from the scheduled tip using the
-  #572 constants), the witnessed actual tip, the manifest's pinned model hashes,
-  and an append-only hash chain (a tampered receipt fails its digest). The
-  first valid freeze stands: later duplicates/corrections are preserved and
-  counted, never substituted. Fallback, missing-arm, correction and late counts
-  are reported per game. Receipts may additionally be bound to #540 witness
-  envelopes, whose independently witnessed ``seen`` instant must equal the
-  receipt's freeze instant.
+  #572 constants), the witnessed actual tip, the per-arm manifest-pinned model
+  hashes, and an append-only hash chain (a tampered receipt fails its digest).
+  The first *valid* freeze stands: an invalid first receipt does not consume
+  the slot (a valid correction may still admit), while later
+  duplicates/corrections after a valid freeze are preserved and counted, never
+  substituted. Fallback, missing-arm, correction and late counts are reported
+  per game. Receipts may additionally be bound to #540 witness envelopes: the
+  witness admits one payload per game slot, so multi-arm games are witnessed
+  as one bundle payload committing to every arm's core at a single witnessed
+  instant (per-arm envelopes remain supported for single-arm checks). When a
+  witness envelope verifies, its ``seen`` instant replaces the self-reported
+  freeze instant in the clock checks and the receipt claim must match it;
+  every verdict reports its ``clock_source`` (``witness_verified`` vs
+  ``self_reported``) honestly.
 * scores the sealed cohort in a separate code path reading only the manifest,
   the sealed receipts and verified outcomes (the #538 postgame adapter shape).
-  This module imports no forecast-generation module: paired estimates, Monday
-  week-block intervals, whole-game sensitivity and leave-one-game-out ranges are
-  recomputed here from the #572 registered constants (imported, never copied).
-  The scorer refuses to run before the enrolled window closes unless explicitly
-  labelled rehearsal mode on a synthetic-fixture manifest is in force.
+  The scorer **calls no forecast-generation function** — an AST call-site test
+  pins that no scorer/receipt path invokes a generation API. Importing this
+  module transitively loads generator modules (measured in a fresh
+  interpreter: ``bil.models.m12_direct_margin``, ``bil.models.m12_simulation``,
+  ``bil.models.m12_rotations``, ``bil.models.availability_calibration``,
+  ``bil.evaluation.m12_reference``, ``bil.evaluation.m12_qualify``) because the
+  #571/#572 modules supplying the registered constants import them; the
+  independence claim is therefore call-site and data-flow based, not
+  import-graph based. Paired estimates, Monday week-block intervals,
+  whole-game sensitivity and leave-one-game-out ranges are recomputed here
+  from the #572 registered constants (imported, never copied). The scorer
+  refuses to run before the enrolled window closes unless explicitly labelled
+  rehearsal mode on a synthetic-fixture manifest is in force, and production
+  scoring requires an explicit expected-games denominator.
 
 Synthetic test seam (never reachable from the CLI): when a future fixture needs
 to exercise the go-path, callers may pass ``synthetic_test_seam=True`` together
@@ -117,7 +133,15 @@ _RECEIPT_CORE_FIELDS: tuple[str, ...] = (
     "pred_quantiles",
     "pred_sd",
 )
-_RECEIPT_ALLOWED_KEYS = frozenset((*_RECEIPT_CORE_FIELDS, "prev_receipt_id", "receipt_id"))
+_RECEIPT_ALLOWED_KEYS = frozenset(
+    (
+        *_RECEIPT_CORE_FIELDS,
+        "prev_receipt_id",
+        "receipt_id",
+        "witness_raw_hex",
+        "witness_bundle_raw_hex",
+    )
+)
 _LATE_REASONS = frozenset(
     {"frozen_after_deadline", "late_not_before_actual_tip", "generated_after_freeze"}
 )
@@ -133,6 +157,10 @@ class EnrollmentBarredError(ValueError):
             f"decision={self.reason.get('decision')} "
             f"missing={self.reason.get('missing_prerequisites')}"
         )
+
+
+class ReceiptStoreError(ValueError):
+    """Append-only store refusal (missing store, corrupt file, chain-head mismatch)."""
 
 
 class WindowNotClosedError(ValueError):
@@ -503,28 +531,83 @@ def make_sealed_receipt(
     return receipt
 
 
-def manifest_pin_set(manifest: Mapping[str, Any]) -> set[str]:
-    """Every SHA-256 pin a receipt's model hash may legitimately claim."""
-    pins: set[str] = set()
-    candidates: list[Any] = [
-        _nested(manifest, "scorer", "code_sha256"),
-        _nested(manifest, "controls", "ten_arm_reference", "comparator_manifest_sha256"),
-        _nested(manifest, "controls", "ten_arm_reference", "pins_sha256"),
-        _nested(manifest, "controls", "ten_arm_reference", "weights_sha256"),
-        _nested(manifest, "controls", "ten_arm_reference", "freeze_sha256"),
-        _nested(manifest, "controls", "ten_arm_reference", "report_sha256"),
-        manifest.get("manifest_sha256"),
-    ]
-    minutes = _nested(manifest, "controls", "matched_minutes_variant", "minutes_control_identity")
-    if isinstance(minutes, Mapping):
-        candidates.append(minutes.get("source_sha256_digest"))
-        sources = minutes.get("source_sha256")
-        if isinstance(sources, Mapping):
-            candidates.extend(sources.values())
-    for value in candidates:
-        if _is_sha256(value):
-            pins.add(str(value))
-    return pins
+def expected_model_pin(manifest: Mapping[str, Any], arm: str) -> str | None:
+    """The single manifest pin slot bound to one arm's receipts.
+
+    Slots are distinct by construction (cross-use is rejected at verify time):
+    the challenger arm binds to its #571 selection-evidence digest, the ten-arm
+    control to the comparator pins digest, and the matched-minutes variant to
+    its minutes-control source digest. The scorer code hash and the manifest
+    hash itself are *not* forecast pins for any arm (the manifest hash is
+    checked separately against the receipt's manifest field). An arm with no
+    manifest slot has no legitimate pin (``None`` ⇒ every receipt mismatches).
+    """
+    identity = _nested(manifest, "candidate", "identity")
+    if identity not in (None, "", SELECTED_NONE) and arm == str(identity):
+        value = _nested(manifest, "candidate", "selection_evidence_571", "evidence_sha256")
+    elif arm == "ten_arm_reference":
+        value = _nested(manifest, "controls", "ten_arm_reference", "pins_sha256")
+    elif arm == "matched_minutes_variant":
+        value = _nested(
+            manifest,
+            "controls",
+            "matched_minutes_variant",
+            "minutes_control_identity",
+            "source_sha256_digest",
+        )
+    else:
+        return None
+    return str(value) if _is_sha256(value) else None
+
+
+def witness_bundle_payload(receipts_for_game: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """One #540 slot payload committing to every arm of a game.
+
+    The witness admits a single payload per game slot, so multi-arm games are
+    sealed as one bundle (single witnessed instant for the game) rather than
+    one envelope per arm. The first receipt per arm supplies that arm's core.
+    """
+    if not receipts_for_game:
+        raise ValueError("witness bundle requires at least one receipt")
+    game_id = str(receipts_for_game[0].get("game_id") or "")
+    arms: dict[str, Any] = {}
+    for receipt in receipts_for_game:
+        if str(receipt.get("game_id") or "") != game_id:
+            raise ValueError("witness bundle receipts must all belong to one game")
+        payload = witness_payload_for_receipt(receipt)
+        # Chain predecessors depend on the freeze instant (unknown pre-seal);
+        # the bundle commits to content+instant per arm, chain linkage is
+        # verified separately from the receipt digests.
+        payload.pop("prev_receipt_id", None)
+        arms.setdefault(str(receipt.get("arm") or ""), payload)
+    return {"game_id": game_id, "arms": {arm: arms[arm] for arm in sorted(arms)}}
+
+
+def attach_witness_tokens(
+    receipts: Sequence[Mapping[str, Any]],
+    *,
+    bundle_raw_by_game: Mapping[str, bytes] | None = None,
+    raw_by_key: Mapping[str, bytes] | None = None,
+) -> list[dict[str, Any]]:
+    """Copy receipts with witness envelope tokens attached (store/scorer wiring).
+
+    ``bundle_raw_by_game`` attaches the same bundle envelope hex to every arm
+    of that game; ``raw_by_key`` attaches per-arm envelopes keyed
+    ``"game_id|arm"``. Tokens live outside the hash-committed core: they bind
+    the receipt to its witnessed instant at verification time, and tampering
+    with the token fails envelope verification rather than the core digest.
+    """
+    out: list[dict[str, Any]] = []
+    for receipt in receipts:
+        row = dict(receipt)
+        game_id = str(row.get("game_id") or "")
+        arm = str(row.get("arm") or "")
+        if bundle_raw_by_game is not None and game_id in bundle_raw_by_game:
+            row["witness_bundle_raw_hex"] = bundle_raw_by_game[game_id].hex()
+        if raw_by_key is not None and f"{game_id}|{arm}" in raw_by_key:
+            row["witness_raw_hex"] = raw_by_key[f"{game_id}|{arm}"].hex()
+        out.append(row)
+    return out
 
 
 def witness_payload_for_receipt(receipt: Mapping[str, Any]) -> dict[str, Any]:
@@ -561,6 +644,88 @@ def verify_witness_envelope(
     return {"slot": slot, "seen_at": _iso(seen), "payload_sha256": records_digest(dict(body))}
 
 
+def _summarize_receipt_verification(
+    pairs: Sequence[tuple[Mapping[str, Any], Mapping[str, Any]]],
+    arms_expected: Sequence[str],
+) -> dict[str, Any]:
+    """Aggregate verdicts (aligned receipt/verdict pairs) into a verify report."""
+    per_game: dict[str, dict[str, Any]] = {}
+    for receipt, verdict in pairs:
+        game_id = str(verdict.get("game_id") or "")
+        arm = str(verdict.get("arm") or "")
+        bucket = per_game.setdefault(
+            game_id,
+            {
+                "game_id": game_id,
+                "arms_admitted": [],
+                "arms_seen": [],
+                "fallback_arms": [],
+                "late": False,
+                "corrections": 0,
+                "duplicates": 0,
+            },
+        )
+        if arm and arm not in bucket["arms_seen"]:
+            bucket["arms_seen"].append(arm)
+        if verdict.get("admitted") and arm not in bucket["arms_admitted"]:
+            bucket["arms_admitted"].append(arm)
+        if verdict.get("is_fallback") and arm not in bucket["fallback_arms"]:
+            bucket["fallback_arms"].append(arm)
+        if any(str(r) in _LATE_REASONS for r in verdict.get("reasons", []) or []):
+            bucket["late"] = True
+        if verdict.get("correction_of") is not None:
+            bucket["corrections"] += 1
+        if verdict.get("duplicate"):
+            bucket["duplicates"] += 1
+        _ = receipt
+    for bucket in per_game.values():
+        bucket["missing_arms"] = sorted(set(arms_expected) - set(bucket["arms_admitted"]))
+        bucket["arms_admitted"] = sorted(bucket["arms_admitted"])
+        bucket["arms_seen"] = sorted(bucket["arms_seen"])
+        bucket["fallback_arms"] = sorted(bucket["fallback_arms"])
+    verdicts = [dict(v) for _r, v in pairs]
+    reason_counts = Counter(
+        str(reason) for verdict in verdicts for reason in (verdict.get("reasons") or [])
+    )
+    clock_counts = Counter(
+        str(verdict.get("clock_source", "self_reported")) for verdict in verdicts
+    )
+    late_games = sorted(gid for gid, bucket in per_game.items() if bucket["late"])
+    missing_arm_games = sorted(
+        gid for gid, bucket in per_game.items() if set(bucket["missing_arms"])
+    )
+    failed = [verdict for verdict in verdicts if not verdict.get("admitted")]
+    return {
+        "n_receipts": len(verdicts),
+        "admitted": sum(1 for verdict in verdicts if verdict.get("admitted")),
+        "rejected": len(failed),
+        "counts_by_reason": dict(sorted(reason_counts.items())),
+        "fallback_count": sum(1 for verdict in verdicts if verdict.get("is_fallback")),
+        "missing_arm_game_count": len(missing_arm_games),
+        "missing_arm_games": missing_arm_games,
+        "correction_count": sum(
+            1 for verdict in verdicts if verdict.get("correction_of") is not None
+        ),
+        "duplicate_count": sum(1 for verdict in verdicts if verdict.get("duplicate")),
+        "late_count": len(late_games),
+        "late_games": late_games,
+        "clock_source_counts": dict(sorted(clock_counts.items())),
+        "expected_arms": [str(a) for a in arms_expected],
+        "per_game": {gid: per_game[gid] for gid in sorted(per_game)},
+        "verdicts": verdicts,
+        "failed_forecasts_preserved": failed,
+        "protocol_deviations": [
+            {
+                "game_id": verdict.get("game_id"),
+                "arm": verdict.get("arm"),
+                "deviation": "receipt_rejected",
+                "reasons": verdict.get("reasons", []),
+            }
+            for verdict in failed
+        ],
+    }
+
+
 def verify_sealed_receipts(
     receipts: Sequence[Mapping[str, Any]],
     *,
@@ -568,31 +733,44 @@ def verify_sealed_receipts(
     expected_arms: Sequence[str] | None = None,
     actual_tips_by_game: Mapping[str, Any] | None = None,
     witness_by_slot: Mapping[str, tuple[bytes, bytes]] | None = None,
+    witness_public: bytes | None = None,
 ) -> dict[str, Any]:
     """Verify hash chain, clocks, version pins and actual tips for every receipt.
 
     ``actual_tips_by_game`` (verified #538 clocks) overrides any tip claimed on
-    the receipt itself. ``witness_by_slot`` maps ``"game_id|arm"`` to
-    ``(public_key, raw_envelope)``; when supplied, each receipt in the mapping
-    must carry a valid envelope whose seen instant equals its freeze instant and
-    whose payload matches the receipt commitment. Rejected receipts are
-    preserved in the report with their machine-readable reasons; the first
-    valid freeze per (game, arm) stands and later duplicates/corrections are
-    rejected for scoring (never silently dropped or substituted).
+    the receipt itself. Witness binding (either mode): ``witness_by_slot``
+    maps ``"game_id|arm"`` (per-arm envelope) or ``"game_id"`` (one bundle
+    envelope per game, the #540 one-payload-per-slot shape) to
+    ``(public_key, raw_envelope)``; and/or receipts carrying
+    ``witness_bundle_raw_hex`` / ``witness_raw_hex`` tokens are verified when
+    ``witness_public`` is supplied. A verified envelope's ``seen`` instant is
+    the freeze instant for clock checks and must equal the receipt's claimed
+    ``frozen_at``. Every verdict reports ``clock_source`` honestly
+    (``witness_verified`` only on a passing envelope). Rejected receipts are
+    preserved with machine-readable reasons; the first *valid* freeze per
+    (game, arm) stands — an invalid receipt does not consume the slot.
     """
     manifest_sha = str(manifest.get("manifest_sha256") or "")
-    pins = manifest_pin_set(manifest)
     arms_expected = (
         [str(a) for a in expected_arms]
         if expected_arms is not None
         else (expected_primary_arms(manifest))
     )
+    receipts_list = [{str(k): v for k, v in r.items()} for r in receipts]
+    bundles_by_game: dict[str, dict[str, Any]] = {}
+    _by_game: dict[str, list[Mapping[str, Any]]] = {}
+    for _row in receipts_list:
+        _by_game.setdefault(str(_row.get("game_id") or ""), []).append(_row)
+    for _gid, _group in _by_game.items():
+        try:
+            bundles_by_game[_gid] = witness_bundle_payload(_group)
+        except ValueError:
+            bundles_by_game[_gid] = {}
     verdicts: list[dict[str, Any]] = []
-    seen_slots: set[tuple[str, str]] = set()
-    per_game: dict[str, dict[str, Any]] = {}
+    consumed_slots: set[tuple[str, str]] = set()
+    bundle_cache: dict[str, tuple[datetime | None, dict[str, Any] | None, str | None]] = {}
     prev_expected: Any = None
-    for index, raw_receipt in enumerate(receipts):
-        receipt = {str(k): v for k, v in raw_receipt.items()}
+    for index, receipt in enumerate(receipts_list):
         game_id = str(receipt.get("game_id") or "")
         arm = str(receipt.get("arm") or "")
         reasons: list[str] = []
@@ -613,32 +791,101 @@ def verify_sealed_receipts(
         if receipt.get("prev_receipt_id") != prev_expected:
             reasons.append("hash_chain_break")
         slot = (game_id, arm)
-        is_duplicate = slot in seen_slots
+        # First VALID freeze stands: the slot is consumed only if this receipt
+        # ends up admitted (checked below), so an invalid first receipt leaves
+        # room for a valid correction.
+        is_duplicate = slot in consumed_slots
         if is_duplicate:
             reasons.append("duplicate_after_first_freeze")
-        else:
-            seen_slots.add(slot)
-        if receipt.get("correction_of") is not None:
+        if receipt.get("correction_of") is not None and is_duplicate:
             reasons.append("correction_after_first_freeze")
         origin = _parse_dt(receipt.get("origin"))
         generated = _parse_dt(receipt.get("generated_at"))
         frozen = _parse_dt(receipt.get("frozen_at"))
         deadline = _parse_dt(receipt.get("deadline"))
         scheduled = _parse_dt(receipt.get("scheduled_tip"))
+        # --- witness resolution (N1 bundle / N2 effective clocks) ---
+        clock_source = "self_reported"
+        witness_seen: datetime | None = None
+        _has_token = bool(receipt.get("witness_bundle_raw_hex") or receipt.get("witness_raw_hex"))
+        if witness_by_slot is not None or witness_public is not None:
+            _public: bytes | None = None
+            _raw: bytes | None = None
+            _expected: Mapping[str, Any] | None = None
+            _bundle = False
+            if witness_by_slot is not None and f"{game_id}|{arm}" in witness_by_slot:
+                _public, _raw = witness_by_slot[f"{game_id}|{arm}"]
+                _expected = witness_payload_for_receipt(receipt)
+            elif witness_by_slot is not None and game_id in witness_by_slot:
+                _public, _raw = witness_by_slot[game_id]
+                _expected = bundles_by_game.get(game_id, {})
+                _bundle = True
+            elif witness_public is not None and receipt.get("witness_bundle_raw_hex"):
+                try:
+                    _raw = bytes.fromhex(str(receipt["witness_bundle_raw_hex"]))
+                except ValueError:
+                    _raw = None
+                    reasons.append("witness_unverifiable")
+                    clock_source = "witness_failed"
+                _public = witness_public
+                _expected = bundles_by_game.get(game_id, {})
+                _bundle = True
+            elif witness_public is not None and receipt.get("witness_raw_hex"):
+                try:
+                    _raw = bytes.fromhex(str(receipt["witness_raw_hex"]))
+                except ValueError:
+                    _raw = None
+                    reasons.append("witness_unverifiable")
+                    clock_source = "witness_failed"
+                _public = witness_public
+                _expected = witness_payload_for_receipt(receipt)
+            elif witness_by_slot is not None:
+                reasons.append("witness_missing")
+                clock_source = "witness_failed"
+            if _raw is not None and _public is not None and _expected is not None:
+                if _bundle and game_id in bundle_cache:
+                    _seen_c, _body_c, _err_c = bundle_cache[game_id]
+                else:
+                    try:
+                        _info = verify_witness_envelope(
+                            _raw, _public, game_id, expected_payload=_expected
+                        )
+                        _seen_c = _parse_dt(_info["seen_at"])
+                        _body_c = dict(_expected)
+                        _err_c = None
+                    except (ValueError, OSError) as _exc:
+                        _seen_c, _body_c, _err_c = None, None, str(_exc)
+                    if _bundle:
+                        bundle_cache[game_id] = (_seen_c, _body_c, _err_c)
+                if _err_c is not None or _body_c is None:
+                    if "witness_unverifiable" not in reasons:
+                        reasons.append("witness_unverifiable")
+                    clock_source = "witness_failed"
+                else:
+                    witness_seen = _seen_c
+                    if witness_seen != frozen:
+                        reasons.append("witness_clock_mismatch")
+                        clock_source = "witness_failed"
+                    else:
+                        clock_source = "witness_verified"
+        elif _has_token:
+            clock_source = "self_reported_with_unverified_witness_token"
+        effective_frozen = witness_seen if witness_seen is not None else frozen
         if None in (origin, generated, frozen, deadline, scheduled):
             reasons.append("unparseable_clock")
         else:
             assert origin is not None and generated is not None and frozen is not None
             assert deadline is not None and scheduled is not None
+            assert effective_frozen is not None
             if origin != scheduled - timedelta(minutes=ORIGIN_MINUTES_BEFORE_TIP):
                 reasons.append("wrong_origin")
             if deadline != scheduled - timedelta(minutes=FREEZE_DEADLINE_MINUTES_BEFORE_TIP):
                 reasons.append("wrong_deadline")
             if generated < origin:
                 reasons.append("generated_before_origin")
-            if generated > frozen:
+            if generated > effective_frozen:
                 reasons.append("generated_after_freeze")
-            if frozen > deadline:
+            if effective_frozen > deadline:
                 reasons.append("frozen_after_deadline")
         if actual_tips_by_game is not None and game_id in actual_tips_by_game:
             actual_tip = _parse_dt(actual_tips_by_game.get(game_id))
@@ -646,9 +893,9 @@ def verify_sealed_receipts(
             actual_tip = _parse_dt(receipt.get("actual_tip"))
         if actual_tip is None:
             reasons.append("unknown_actual_tip")
-        elif frozen is not None and frozen >= actual_tip:
+        elif effective_frozen is not None and effective_frozen >= actual_tip:
             reasons.append("late_not_before_actual_tip")
-        if str(receipt.get("model_sha256") or "") not in pins:
+        if str(receipt.get("model_sha256") or "") != (expected_model_pin(manifest, arm) or ""):
             reasons.append("model_pin_mismatch")
         if not str(receipt.get("model_version") or ""):
             reasons.append("missing_model_version")
@@ -664,23 +911,9 @@ def verify_sealed_receipts(
             reasons.append("value_out_of_range")
         if _parse_day(receipt.get("day")) is None:
             reasons.append("missing_day")
-        if witness_by_slot is not None:
-            slot_key = f"{game_id}|{arm}"
-            if slot_key not in witness_by_slot:
-                reasons.append("witness_missing")
-            else:
-                public, raw = witness_by_slot[slot_key]
-                try:
-                    verify_witness_envelope(
-                        raw,
-                        public,
-                        game_id,
-                        expected_payload=witness_payload_for_receipt(receipt),
-                        expected_seen=frozen,
-                    )
-                except (ValueError, OSError):
-                    reasons.append("witness_unverifiable")
         admitted = not reasons
+        if admitted:
+            consumed_slots.add(slot)
         verdicts.append(
             {
                 "index": index,
@@ -692,86 +925,46 @@ def verify_sealed_receipts(
                 "is_fallback": bool(receipt.get("is_fallback", False)),
                 "correction_of": receipt.get("correction_of"),
                 "duplicate": is_duplicate,
+                "clock_source": clock_source,
+                "witness_seen_at": _iso(witness_seen) if witness_seen is not None else None,
             }
         )
-        bucket = per_game.setdefault(
-            game_id,
-            {
-                "game_id": game_id,
-                "arms_admitted": [],
-                "arms_seen": [],
-                "fallback_arms": [],
-                "late": False,
-                "corrections": 0,
-                "duplicates": 0,
-            },
-        )
-        if arm and arm not in bucket["arms_seen"]:
-            bucket["arms_seen"].append(arm)
-        if admitted and arm not in bucket["arms_admitted"]:
-            bucket["arms_admitted"].append(arm)
-        if receipt.get("is_fallback"):
-            if arm not in bucket["fallback_arms"]:
-                bucket["fallback_arms"].append(arm)
-        if any(reason in _LATE_REASONS for reason in reasons):
-            bucket["late"] = True
-        if receipt.get("correction_of") is not None:
-            bucket["corrections"] += 1
-        if is_duplicate:
-            bucket["duplicates"] += 1
         prev_expected = receipt.get("receipt_id")
-    for bucket in per_game.values():
-        bucket["missing_arms"] = sorted(set(arms_expected) - set(bucket["arms_admitted"]))
-        bucket["arms_admitted"] = sorted(bucket["arms_admitted"])
-        bucket["arms_seen"] = sorted(bucket["arms_seen"])
-        bucket["fallback_arms"] = sorted(bucket["fallback_arms"])
-    reason_counts = Counter(reason for verdict in verdicts for reason in verdict["reasons"])
-    fallback_count = sum(1 for verdict in verdicts if verdict["is_fallback"])
-    correction_count = sum(1 for r in receipts if r.get("correction_of") is not None)
-    duplicate_count = sum(1 for verdict in verdicts if verdict["duplicate"])
-    late_games = sorted(gid for gid, bucket in per_game.items() if bucket["late"])
-    missing_arm_games = sorted(
-        gid for gid, bucket in per_game.items() if set(bucket["missing_arms"])
+    return _summarize_receipt_verification(
+        list(zip(receipts_list, verdicts, strict=True)), arms_expected
     )
-    failed = [verdict for verdict in verdicts if not verdict["admitted"]]
-    return {
-        "n_receipts": len(verdicts),
-        "admitted": sum(1 for verdict in verdicts if verdict["admitted"]),
-        "rejected": len(failed),
-        "counts_by_reason": dict(sorted(reason_counts.items())),
-        "fallback_count": fallback_count,
-        "missing_arm_game_count": len(missing_arm_games),
-        "missing_arm_games": missing_arm_games,
-        "correction_count": correction_count,
-        "duplicate_count": duplicate_count,
-        "late_count": len(late_games),
-        "late_games": late_games,
-        "expected_arms": arms_expected,
-        "per_game": {gid: per_game[gid] for gid in sorted(per_game)},
-        "verdicts": verdicts,
-        "failed_forecasts_preserved": failed,
-        "protocol_deviations": [
-            {
-                "game_id": verdict["game_id"],
-                "arm": verdict["arm"],
-                "deviation": "receipt_rejected",
-                "reasons": verdict["reasons"],
-            }
-            for verdict in failed
-        ],
-    }
 
 
 # --- append-only receipt store ---------------------------------------------------------
 
 
 def append_receipt(store_dir: Path, receipt: Mapping[str, Any]) -> dict[str, Any]:
-    """Append one sealed receipt line; the store file is append-only by construction."""
+    """Append one sealed receipt line; the store file is append-only by construction.
+
+    Requires an existing store (created via ``collect_cohort``) and a receipt
+    whose ``prev_receipt_id`` matches the current chain head (the last stored
+    receipt, or ``None`` for an empty store); mismatches raise
+    ``ReceiptStoreError`` and append nothing.
+    """
     target = Path(store_dir) / RECEIPTS_FILENAME
     if not target.is_file():
-        raise ValueError(f"receipt store does not exist (create it via collect_cohort): {target}")
+        raise ReceiptStoreError(
+            f"receipt store does not exist (create it via collect_cohort): {target}"
+        )
     if not _is_sha256(receipt.get("receipt_id")):
-        raise ValueError("refusing to append a receipt without a valid receipt_id")
+        raise ReceiptStoreError("refusing to append a receipt without a valid receipt_id")
+    existing = [line for line in target.read_text(encoding="utf-8").splitlines() if line.strip()]
+    head: Any = None
+    if existing:
+        try:
+            head = json.loads(existing[-1]).get("receipt_id")
+        except (ValueError, AttributeError) as exc:
+            raise ReceiptStoreError(f"receipt store chain head is corrupt: {target}") from exc
+    if receipt.get("prev_receipt_id") != head:
+        raise ReceiptStoreError(
+            f"receipt prev_receipt_id {receipt.get('prev_receipt_id')!r} does not match "
+            f"store chain head {head!r}; refusing to append"
+        )
     line = json.dumps(dict(receipt), sort_keys=True, separators=(",", ":"))
     with target.open("a", encoding="utf-8") as handle:
         handle.write(line + "\n")
@@ -792,12 +985,22 @@ def verify_receipt_store(
     *,
     manifest: Mapping[str, Any],
     actual_tips_by_game: Mapping[str, Any] | None = None,
+    witness_public: bytes | None = None,
+    witness_by_slot: Mapping[str, tuple[bytes, bytes]] | None = None,
 ) -> dict[str, Any]:
-    """Load an append-only store and verify its hash chain end to end."""
+    """Load an append-only store and verify its hash chain end to end.
+
+    With ``witness_public``, per-receipt witness tokens stored alongside the
+    receipts are verified and their witnessed instants drive the clock checks
+    (verdicts then report ``witness_verified``); without it, token-bearing
+    receipts are labelled ``self_reported_with_unverified_witness_token``.
+    """
     return verify_sealed_receipts(
         load_receipts(store_dir),
         manifest=manifest,
         actual_tips_by_game=actual_tips_by_game,
+        witness_public=witness_public,
+        witness_by_slot=witness_by_slot,
     )
 
 
@@ -1110,6 +1313,37 @@ def assert_scoring_window_open(manifest: Mapping[str, Any], now: datetime) -> di
     }
 
 
+def _resolve_expected_games(
+    manifest: Mapping[str, Any],
+    expected_games: int | None,
+    *,
+    synthetic_test_seam: bool,
+    n_primary_outcomes: int,
+) -> tuple[int, str]:
+    """Resolve the registered denominator; production requires it explicitly.
+
+    Order: explicit ``expected_games`` argument, then a manifest-scope
+    enrollment count, then — only under the synthetic test seam — the number
+    of primary outcome games. Production scoring without any of these raises.
+    """
+    if expected_games is not None:
+        return int(expected_games), "explicit_argument"
+    for keys in (
+        ("scope_and_schedule", "enrollment", "expected_games"),
+        ("scope_and_schedule", "expected_games"),
+    ):
+        value = _nested(manifest, *keys)
+        if value is not None:
+            return int(value), "manifest_scope"
+    if synthetic_test_seam:
+        return int(n_primary_outcomes), "synthetic_test_seam_fallback_outcome_count"
+    raise ValueError(
+        "expected_games must be supplied explicitly (enrolled schedule denominator "
+        "from the manifest scope or the caller); refusing to infer it from outcomes "
+        "in production scoring"
+    )
+
+
 def score_cohort(
     manifest: Mapping[str, Any],
     receipts: Sequence[Mapping[str, Any]],
@@ -1122,6 +1356,8 @@ def score_cohort(
     draws: int = BOOTSTRAP_DRAWS,
     seed: int = BOOTSTRAP_SEED,
     market_quotes: Sequence[Mapping[str, Any]] | None = None,
+    witness_public: bytes | None = None,
+    witness_by_slot: Mapping[str, tuple[bytes, bytes]] | None = None,
 ) -> dict[str, Any]:
     """Independently grade a sealed cohort after its stopping condition.
 
@@ -1156,33 +1392,48 @@ def score_cohort(
             playoff_outcomes[str(game_id)] = outcome
         else:
             primary_outcomes[str(game_id)] = outcome
-    playoff_receipts = [r for r in receipts if str(r.get("game_id") or "") in playoff_outcomes]
-    primary_receipts = [r for r in receipts if str(r.get("game_id") or "") not in playoff_outcomes]
+    # B1: verify the WHOLE hash chain once (playoff receipts included, so the
+    # chain never breaks at a playoff boundary), then split verdicts into the
+    # regular-season primary denominator and the separate playoff block.
     actual_tips: dict[str, Any] = {
         gid: (o.get("actual_tip_at") or o.get("actual_tip"))
         for gid, o in {**primary_outcomes, **playoff_outcomes}.items()
     }
-    receipt_report = verify_sealed_receipts(
-        primary_receipts, manifest=verified, actual_tips_by_game=actual_tips
+    all_receipts = [{str(k): v for k, v in r.items()} for r in receipts]
+    receipt_report_all = verify_sealed_receipts(
+        all_receipts,
+        manifest=verified,
+        actual_tips_by_game=actual_tips,
+        witness_public=witness_public,
+        witness_by_slot=witness_by_slot,
     )
+    primary_pairs = [
+        (row, verdict)
+        for row, verdict in zip(all_receipts, receipt_report_all["verdicts"], strict=True)
+        if str(verdict["game_id"]) not in playoff_outcomes
+    ]
+    playoff_pairs = [
+        (row, verdict)
+        for row, verdict in zip(all_receipts, receipt_report_all["verdicts"], strict=True)
+        if str(verdict["game_id"]) in playoff_outcomes
+    ]
+    receipt_report = _summarize_receipt_verification(primary_pairs, expected_primary_arms(verified))
     admitted_games: dict[tuple[str, str], Mapping[str, Any]] = {}
-    for verdict in receipt_report["verdicts"]:
+    for row, verdict in primary_pairs:
         if verdict["admitted"]:
-            admitted_games[(str(verdict["game_id"]), str(verdict["arm"]))] = primary_receipts[
-                int(verdict["index"])
-            ]
+            admitted_games[(str(verdict["game_id"]), str(verdict["arm"]))] = row
     candidate_arm = _nested(verified, "candidate", "identity")
     candidate = str(candidate_arm) if candidate_arm not in (None, "", SELECTED_NONE) else None
     arms_expected = expected_primary_arms(verified)
     by_arm: dict[str, list[Mapping[str, Any]]] = {}
     missing_outcome_games: list[str] = []
-    for (game_id, arm), row in sorted(admitted_games.items()):
+    for (game_id, arm), srow in sorted(admitted_games.items()):
         outcome_row = primary_outcomes.get(game_id)
         if outcome_row is None or outcome_row.get("margin") is None:
             if game_id not in missing_outcome_games:
                 missing_outcome_games.append(game_id)
             continue
-        by_arm.setdefault(arm, []).append(row)
+        by_arm.setdefault(arm, []).append(srow)
 
     def _arrays(arm: str) -> tuple[Any, Any, Any, Any, list[int], list[str]]:
         rows = sorted(by_arm.get(arm, []), key=lambda r: str(r["game_id"]))
@@ -1330,7 +1581,12 @@ def score_cohort(
     arm_game_sets = [{str(r["game_id"]) for r in by_arm.get(arm, [])} for arm in arms_expected]
     paired_games = set.intersection(*arm_game_sets) if arm_game_sets else set()
     n_paired = len(paired_games)
-    denominator = int(expected_games) if expected_games is not None else len(primary_outcomes)
+    denominator, denominator_source = _resolve_expected_games(
+        verified,
+        expected_games,
+        synthetic_test_seam=synthetic_test_seam,
+        n_primary_outcomes=len(primary_outcomes),
+    )
     coverage = (n_paired / denominator) if denominator else 0.0
     clock_failures: list[dict[str, Any]] = []
     for game_id in sorted(primary_outcomes):
@@ -1372,9 +1628,9 @@ def score_cohort(
 
     # Latency from admitted receipts: freeze slack vs the T-25 deadline.
     slacks: list[float] = []
-    for row in admitted_games.values():
-        frozen = _parse_dt(row.get("frozen_at"))
-        deadline = _parse_dt(row.get("deadline"))
+    for srow in admitted_games.values():
+        frozen = _parse_dt(srow.get("frozen_at"))
+        deadline = _parse_dt(srow.get("deadline"))
         if frozen is not None and deadline is not None:
             slacks.append((deadline - frozen).total_seconds())
     latency_report = {
@@ -1514,10 +1770,30 @@ def score_cohort(
         "latency": latency_report,
         "subgroup_harms": subgroup_report,
         "secondary_outputs": secondary_report,
+        "denominator_source": denominator_source,
         "playoffs_separate": {
             "n_playoff_outcome_games": len(playoff_outcomes),
-            "n_playoff_receipts": len(playoff_receipts),
+            "n_playoff_receipts": len(playoff_pairs),
+            "n_admitted": sum(1 for _r, v in playoff_pairs if v["admitted"]),
+            "n_rejected": sum(1 for _r, v in playoff_pairs if not v["admitted"]),
+            "counts_by_reason": dict(
+                sorted(
+                    Counter(
+                        str(reason)
+                        for _r, v in playoff_pairs
+                        for reason in (v.get("reasons") or [])
+                    ).items()
+                )
+            ),
+            "chain_verified_with_regular_receipts": True,
             "status": "excluded_from_primary_denominator",
+        },
+        "receipt_verification_all_chain": {
+            "n_receipts": receipt_report_all["n_receipts"],
+            "admitted": receipt_report_all["admitted"],
+            "rejected": receipt_report_all["rejected"],
+            "counts_by_reason": receipt_report_all["counts_by_reason"],
+            "clock_source_counts": receipt_report_all["clock_source_counts"],
         },
         "market_diagnostics": market_diagnostics(market_quotes, outcomes),
         "receipt_verification": {
@@ -1531,6 +1807,7 @@ def score_cohort(
             "duplicate_count": receipt_report["duplicate_count"],
             "late_count": receipt_report["late_count"],
             "late_games": receipt_report["late_games"],
+            "clock_source_counts": receipt_report["clock_source_counts"],
             "per_game": receipt_report["per_game"],
         },
         "failed_forecasts_preserved": receipt_report["failed_forecasts_preserved"],
@@ -1647,8 +1924,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         collect_cohort(manifest)
     except EnrollmentBarredError as err:
-        record = build_skipped_trial_record(manifest, recorded_at=datetime.now(UTC))
-        written = write_skipped_trial_record(record, Path(args.output))
+        try:
+            record = build_skipped_trial_record(manifest, recorded_at=datetime.now(UTC))
+            written = write_skipped_trial_record(record, Path(args.output))
+        except (ValueError, OSError) as exc:
+            # Clean typed refusal (e.g. refuse-overwrite): no traceback, no partial file.
+            print(f"skipped-trial record refused: {exc}", file=sys.stderr)
+            return 2
         print(
             json.dumps(
                 {

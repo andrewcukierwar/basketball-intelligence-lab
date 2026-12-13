@@ -2,7 +2,7 @@
 
 Parent #48. Implementation: `src/bil/evaluation/m12_cohort.py`
 (`m12-cohort-issue-573-v1`, scorer `m12-cohort-independent-scorer-v1`), tests
-`tests/test_m12_cohort.py` (22 synthetic tests). Evidence class: enrollment
+`tests/test_m12_cohort.py` (30 synthetic tests). Evidence class: enrollment
 guard + skipped-trial record; all grading machinery is proven on
 synthetic/rehearsal fixtures only.
 
@@ -81,26 +81,51 @@ T−25 derived from the scheduled tip using the imported #572 constants);
 `verify_sealed_receipts` checks, per receipt: canonical hash + chain linkage,
 origin/deadline equality, `origin ≤ generated ≤ frozen ≤ deadline`, freeze
 strictly before the verified actual tip (verified #538 clocks override any
-tip claimed on the receipt; unknown tip ⇒ rejected and preserved), model hash
-in the manifest pin set, manifest pin equality, value ranges, and forbidden
-market/outcome fields. The first valid freeze per (game, arm) stands; later
-duplicates/corrections are rejected for scoring but preserved and counted.
-Per-game fallback, missing-arm, correction, duplicate and late counts are
-reported. Receipts can additionally be bound to #540 witness envelopes
-(`witness_payload_for_receipt` + `verify_witness_envelope` via `open_receipt`):
-the independently witnessed `seen` instant must equal `frozen_at` and the
-envelope payload must match the receipt commitment. The append-only store
-(`append_receipt`/`load_receipts`/`verify_receipt_store`) rejects tampered
-lines by hash (tested, including a real openssl witness round-trip).
+tip claimed on the receipt; unknown tip ⇒ rejected and preserved), the
+**per-arm** model pin (`expected_model_pin`: challenger→#571 evidence digest,
+ten-arm→comparator pins digest, matched-minutes→minutes-control digest;
+cross-use and scorer/manifest hashes are rejected as forecast pins), manifest
+pin equality, value ranges, and forbidden market/outcome fields. The first
+*valid* freeze per (game, arm) stands — an invalid receipt does not consume
+the slot, so a valid correction may still admit; duplicates/corrections after
+a valid freeze are rejected for scoring but preserved and counted. Per-game
+fallback, missing-arm, correction, duplicate and late counts are reported.
+Receipts can additionally be bound to #540 witness envelopes. The witness
+admits **one payload per game slot** (its slot grammar is
+`denominator|002[0-9]{7}` and `_accept` keeps the first payload per slot), so
+multi-arm games are witnessed as one bundle payload committing to every arm's
+core at a single witnessed instant (`witness_bundle_payload`, tested with all
+three arms of a game through one slot); per-arm envelopes remain supported for
+single-arm checks. A verified envelope's `seen` instant *is* the freeze
+instant for the clock checks and must equal the receipt's claimed `frozen_at`
+(mismatch ⇒ rejected); every verdict reports `clock_source`
+(`witness_verified` only on a passing envelope, else honestly
+`self_reported` / `self_reported_with_unverified_witness_token`).
+`verify_receipt_store(..., witness_public=...)` and
+`score_cohort(..., witness_public=...)` wire stored bundle/per-arm tokens
+(`attach_witness_tokens`) into those checks. The append-only store
+(`append_receipt` requires the existing store + chain-head match, else typed
+`ReceiptStoreError`) rejects tampered lines by hash (tested, including real
+openssl witness round-trips).
 
 ## Independent scorer (machinery, synthetic-proven)
 
 `score_cohort` is a separate code path reading only the manifest, sealed
 receipts and verified outcomes (via the #538 adapter
-`outcomes_from_postgame_labels` / lazy `load_verified_outcomes`). An AST test
-pins that this module imports no forecast-generation module (allowed bil
-imports: #572 preregistration, #571 frozen-candidate constants, and lazy
-#540/#538 loaders only). It reproduces the paired estimates and Monday
+`outcomes_from_postgame_labels` / lazy `load_verified_outcomes`). Independence
+claim, stated accurately: the scorer **calls no forecast-generation function**
+— an AST call-site test scans every scorer/receipt function for generation-API
+calls (`simulate_games`, `score_fold`, `forecast_minutes`,
+`deterministic_control`, `generate_*`/`simulate_*`/`forecast_*`, …) and finds
+none; direct imports are limited to the #571/#572 registered-constant sources
+plus lazy #540/#538 loaders. Importing this module *does* transitively load
+generator modules through those constant sources (measured in a fresh
+interpreter: `bil.models.m12_direct_margin`, `bil.models.m12_simulation`,
+`bil.models.m12_rotations`, `bil.models.availability_calibration`,
+`bil.evaluation.m12_reference`, `bil.evaluation.m12_qualify`; the lazy witness
+and postgame modules are *not* loaded at import) — so independence is
+call-site/data-flow based, not import-graph based, and no claim of the latter
+kind is made. It reproduces the paired estimates and Monday
 week-block intervals of the #572 scorer from the imported registered constants
 (`CONTRACT_FLOOR_POINTS`, `MIN_REL_IMPROVEMENT`, `MIN_PAIRED_COVERAGE`,
 `MIN_NONEMPTY_WEEKS`, bounds, 10 bins, coverage levels/quantiles, bootstrap
@@ -111,7 +136,11 @@ range, per-arm calibration bins/Brier/log-loss, margin predictive coverage
 when receipts carry quantiles/SDs (else an explicit not-reportable status),
 deadline-slack latency, prespecified subgroup harms (the #570 safety-slice
 flags plus explicit subgroup fields; empty honestly when absent), and playoffs
-in a separate denominator.
+in a separate denominator. The whole receipt chain (playoffs included) is
+verified once before that split, so a mid-chain playoff game cannot break the
+chain or drop regular-season paired games (repair B1, tested with a 40-game
+chain whose game 10 is a playoff: 120/120 admitted, paired n = 39 regular
+games exactly).
 
 Decision order mirrors #572 — **coverage first**, then failed verified
 clocks, then sample precision (achieved paired n vs the manifest's required
@@ -125,7 +154,10 @@ as protocol deviations, never dropped.
 The scorer refuses production scoring on a barred manifest and before the
 enrolled window's closing Monday-week ends (`WindowNotClosedError`), unless
 explicitly labelled rehearsal mode on a synthetic-fixture manifest is in force
-(`rehearsal=True` requires the synthetic seam). Secondary outputs are scored
+(`rehearsal=True` requires the synthetic seam). Production scoring also
+requires an explicit expected-games denominator (argument, else manifest-scope
+enrollment count); inferring it from outcome counts is available only under
+the synthetic test seam (`_resolve_expected_games`, unit-tested). Secondary outputs are scored
 only when the manifest registers them against a named control: on the current
 manifest none is qualified (`development_only` / separate minutes experiment),
 so the registry is honestly empty. Market diagnostics (#489) follow the
@@ -166,15 +198,94 @@ not by convention.
 - **Pre-existing stack issue found during verification (not introduced here):**
   the certified #572 manifest file `prereg-repair2.json`
   (`7a50c1d3…`, decision `readiness_no_go`) no longer verifies against the
-  stacked base (commit `a8f3ce5`): its pinned minutes-control source hash for
-  `availability_calibration.py` is `e6796337…` while the committed file hashes
-  to `e289aa90…`. The cohort CLI therefore fails closed on that exact file
-  (exit 2, no artifact) rather than weakening verification. The artifact above
-  was produced from a manifest rebuilt with the actual #572 builder on the
-  current code (9.87 s), whose decision and missing-prerequisite list are
-  byte-identical to the certified record. #574/lead should reconcile the
-  minutes pin (rebuild/re-certify the #572 manifest, or amend the pinning
-  rule) before any future enrollment relies on the certified file.
+  stacked base (commit `a8f3ce5`). A recursive field-by-field comparison
+  against the rebuilt manifest below shows **exactly six differing leaf
+  fields** — everything else, including the decision, missing prerequisites,
+  sample-size block and scorer pin, is identical:
+
+  | Field | Certified `7a50c1d3…` | Rebuilt `4f701783…` |
+  |---|---|---|
+  | `manifest_sha256` | `7a50c1d366019bf811c9e7f193308655466cc8cc4fdd13620869af80e6d2c517` | `4f701783fab51ad10a9606103270465682f21266d0e60221c7da6d6f44ae42c1` |
+  | `controls.ten_arm_reference.comparator_manifest_sha256` | `f29e478c…b9c79` | `af9a43cd…e8593542ff58704f9b0a1e` (full `af9a43cda9ca683295208b6e03093c4a2bb912d63ea8593542ff58704f9b0a1e`) |
+  | `controls.matched_minutes_variant.minutes_control_identity.source_sha256.availability_calibration.py` | `e6796337dda919d16b54ff913efd9347e8573839ef4d8bef84cbdd2bc9c9b7ad` | `e289aa90b51b14f84261d7787069b7f3883039ceace08974177b63c7c257405c` |
+  | `controls.matched_minutes_variant.minutes_control_identity.source_sha256_digest` | `fb9b47c7dad2138f41aa06eba7a8ff58a1b9234be891e5292eadd20e06156d1d` | `77f261c383f5f71069ae14f640dffb4284f528c74d88c03bf3645579b165836e` |
+  | `rehearsal.delivery.sealed_payloads_digest` | `b127035a…de07` | `11dafd45…a6d2` |
+  | `rehearsal.delivery.bundle_encoding_probe` | `3a911e04…4d869` | `a52dd667…b46fb` |
+
+  Only the minutes-source pin (`e6796337… → e289aa90…`, the committed file's
+  actual hash) breaks #572 verification; the comparator/rehearsal digests are
+  the known per-run values documented in #572. The cohort CLI therefore fails
+  closed on that exact file (exit 2, no artifact) rather than weakening
+  verification. The artifact above was produced from a manifest rebuilt with
+  the actual #572 builder on the current code (9.87 s). Exact comparison for
+  #574 (recursive diff of the two JSON files):
+
+  ```bash
+  PYTHONPATH=src /path/to/.venv/bin/python - <<'PY'
+  import json
+  a = json.load(open("/private/tmp/bil572/prereg-repair2.json"))
+  b = json.load(open("/tmp/bil573/prereg-rebuilt-573.json"))
+  def walk(x, y, p=""):
+      if isinstance(x, dict):
+          for k in sorted(set(x) | set(y)):
+              walk(x.get(k), y.get(k), f"{p}.{k}")
+      elif isinstance(x, list):
+          for i, (u, v) in enumerate(zip(x, y)):
+              walk(u, v, f"{p}[{i}]")
+      elif x != y:
+          print(p, x, "->", y)
+  walk(a, b)
+  PY
+  ```
+
+  #574/lead should reconcile the minutes pin (rebuild/re-certify the #572
+  manifest, or amend the pinning rule) before any future enrollment relies on
+  the certified file.
+
+## Repair addendum (independent review of `93a96b7`: B1/B2 + N1–N7)
+
+Review verdict on the first version: skipped-trial deliverable sound (artifact
+hash verified, guard holds, drift fail-closed); two medium machinery blockers
+and seven non-blocking items repaired here, all as new commits on the same
+branch. The guard/skipped-record path is untouched by the B1/B2 scorer fixes
+except CLI error polish (N7): rebuilding the skipped record at the original
+artifact's `recorded_at` (`2026-12-13T06:06:07.630577+00:00`) reproduces
+`record_sha256 254543a7…adfc2ce` **byte-identically** after the repairs, and a
+fresh CLI run differs only in `recorded_at` (hence the consequent hash).
+
+- **B1 (playoff chain break):** `score_cohort` now verifies the whole chain
+  once over all receipts, then splits verdicts into primary/playoff blocks
+  (`receipt_verification_all_chain`, `playoffs_separate.n_admitted/counts`).
+  Test: 40-game chain, game 10 playoff mid-chain — 120/120 admitted, no
+  `hash_chain_break`, paired n = 39, no phantom deviation on game 11.
+- **B2 (independence wording):** module/research claims corrected to the
+  call-site/data-flow statement above (transitively loaded generator modules
+  named; `sys.modules` reality pinned by a clean-interpreter test). No
+  generation-API call exists in any scorer/receipt path (AST call-site scan).
+- **N1 (witness multi-arm):** #540's slot grammar admits one payload per game
+  slot, so multi-arm games are witnessed as one bundle payload (single
+  witnessed instant per game); per-arm envelopes still supported. Tested: all
+  three arms of a game through one slot, and through the store.
+- **N2 (independent clocks wired):** verified envelopes' `seen` instants now
+  drive the clock checks in `verify_sealed_receipts`, `verify_receipt_store`
+  and `score_cohort` (`witness_public` + stored tokens); claim mismatch is a
+  rejection reason and every verdict/output reports `clock_source` honestly.
+- **N3 (first valid freeze):** slots are consumed only by admitted receipts;
+  invalid-then-valid correction admits, valid-then-second rejects (tested).
+- **N4 (per-arm pins):** `expected_model_pin` binds each arm to its own
+  manifest slot; cross-use and scorer/manifest hashes rejected (tested).
+- **N5 (denominator):** production scoring requires an explicit/manifest-scope
+  expected-games count; outcome-count fallback only under the synthetic seam
+  (`_resolve_expected_games` + integration test).
+- **N6 (drift disclosure):** full six-field certified-vs-rebuilt table and the
+  exact comparison command in the #574 handoff above.
+- **N7 (CLI/store polish):** overwrite refusals exit 2 with a clean stderr
+  message (no traceback, tested); `append_receipt` requires an existing store
+  and chain-head match (`ReceiptStoreError`, tested, file unchanged on refusal).
+
+Counts after repair: 30 cohort tests; subset (cohort+preregistration+
+delivery+frozen-candidate) 130 passed; full suite 2629 passed, 4 skipped;
+ruff/format/mypy-strict clean; clean-copy import sim barred identically.
 
 ## Reproduce
 

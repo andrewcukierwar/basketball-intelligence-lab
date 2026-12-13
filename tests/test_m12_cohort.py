@@ -113,6 +113,13 @@ def _tip_for(day: date) -> datetime:
     return datetime.combine(day, time(19, 0), tzinfo=timezone.utc)
 
 
+def _arm_pin(manifest: dict[str, Any], arm: str) -> str:
+    """Per-arm manifest pin slot (mirrors mc.expected_model_pin's binding)."""
+    pin = mc.expected_model_pin(manifest, arm)
+    assert pin is not None, arm
+    return pin
+
+
 def _receipts_and_outcomes(
     manifest: dict[str, Any],
     *,
@@ -121,7 +128,6 @@ def _receipts_and_outcomes(
     playoff_games: int = 0,
     quantiles: bool = False,
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    model_sha = str(manifest["scorer"]["code_sha256"])
     manifest_sha = str(manifest["manifest_sha256"])
     receipts: list[dict[str, Any]] = []
     outcomes: dict[str, dict[str, Any]] = {}
@@ -164,7 +170,7 @@ def _receipts_and_outcomes(
                 generated_at=tip - timedelta(minutes=29),
                 frozen_at=tip - timedelta(minutes=27),
                 model_version="synthetic-fixture-v1",
-                model_sha256=model_sha,
+                model_sha256=_arm_pin(manifest, arm),
                 manifest_sha256=manifest_sha,
                 pred_quantiles=pq,
                 playoff=playoff,
@@ -280,7 +286,7 @@ def test_receipt_verification_valid_chain_and_counts() -> None:
 def test_receipt_verification_rejects_clock_late_tamper_and_version() -> None:
     manifest = _synthetic_go_manifest()
     base, outcomes = _single_game_receipts(manifest)
-    model_sha = str(manifest["scorer"]["code_sha256"])
+    model_sha = _arm_pin(manifest, "synthetic_candidate_fixture")
     manifest_sha = str(manifest["manifest_sha256"])
     gid = _game_id(1)
     tip = _tip_for(START_DAY)
@@ -361,7 +367,7 @@ def test_receipt_verification_missing_fallback_and_correction() -> None:
         {"core": mc.receipt_core(fallback), "prev_receipt_id": fallback.get("prev_receipt_id")}
     )
     # Rebuild cleanly instead: use the factory with fallback flag.
-    model_sha = str(manifest["scorer"]["code_sha256"])
+    model_sha = _arm_pin(manifest, "synthetic_candidate_fixture")
     manifest_sha = str(manifest["manifest_sha256"])
     tip = _tip_for(START_DAY)
     fb = mc.make_sealed_receipt(
@@ -411,7 +417,7 @@ def test_witness_bound_receipt_verifies(tmp_path: Path) -> None:
     from bil.evaluation.m12_witness import encode, initialize, open_receipt, submit
 
     manifest = _synthetic_go_manifest()
-    model_sha = str(manifest["scorer"]["code_sha256"])
+    model_sha = _arm_pin(manifest, "synthetic_candidate_fixture")
     manifest_sha = str(manifest["manifest_sha256"])
     gid = _game_id(7)
     now0 = datetime.now(UTC)
@@ -668,7 +674,9 @@ def test_outcomes_adapter_from_postgame_labels() -> None:
     assert outcomes["g2"]["strict_grading_eligible"] is False
 
 
-def test_scorer_module_imports_no_forecast_generators() -> None:
+def test_scorer_direct_imports_limited_to_registered_constant_sources() -> None:
+    # Direct imports only; transitive loading via #571/#572 is real and is
+    # documented/tested separately in test_scorer_calls_no_generation_apis.
     tree = ast.parse(Path(mc.__file__).read_text(encoding="utf-8"))
     imported: set[str] = set()
     for node in ast.walk(tree):
@@ -695,6 +703,382 @@ def test_scorer_module_imports_no_forecast_generators() -> None:
             "m12_rotations",
         ):
             assert forbidden not in module, module
+
+
+# --- repair round: B1 playoff chain, B2 call-site independence, N1-N7 ----------------------
+
+
+def test_b1_playoff_mid_chain_verifies_whole_chain() -> None:
+    """Reviewer repro shape: playoff game mid-chain must not break the chain."""
+    manifest = _synthetic_go_manifest()
+    manifest_sha = str(manifest["manifest_sha256"])
+    receipts: list[dict[str, Any]] = []
+    outcomes: dict[str, dict[str, Any]] = {}
+    prev: str | None = None
+    for i in range(40):
+        day = START_DAY + timedelta(days=(i // 2) * 7 + (i % 2))
+        margin = float(((i * 7) % 31) - 15) or 3.0
+        gid = _game_id(i + 1)
+        playoff = i == 9  # game 10, mid-chain
+        tip = _tip_for(day)
+        actual = tip + timedelta(minutes=2)
+        outcomes[gid] = {
+            "margin": margin,
+            "day": day,
+            "actual_tip_at": actual.isoformat(),
+            "finalized_at": (tip + timedelta(hours=3)).isoformat(),
+            "strict_grading_eligible": True,
+            "playoff": playoff,
+        }
+        for arm, offset in (
+            ("synthetic_candidate_fixture", 0.0),
+            ("ten_arm_reference", 3.0),
+            ("matched_minutes_variant", 2.5),
+        ):
+            pred = margin + offset
+            receipt = mc.make_sealed_receipt(
+                game_id=gid,
+                arm=arm,
+                margin_pred=pred,
+                win_prob=_phi(pred / 13.5),
+                day=day,
+                scheduled_tip=tip,
+                actual_tip=actual,
+                generated_at=tip - timedelta(minutes=29),
+                frozen_at=tip - timedelta(minutes=27),
+                model_version="synthetic-fixture-v1",
+                model_sha256=_arm_pin(manifest, arm),
+                manifest_sha256=manifest_sha,
+                playoff=playoff,
+                prev_receipt_id=prev,
+            )
+            prev = str(receipt["receipt_id"])
+            receipts.append(receipt)
+    whole = mc.verify_sealed_receipts(receipts, manifest=manifest)
+    assert whole["admitted"] == 120
+    assert "hash_chain_break" not in whole["counts_by_reason"]
+    scored = _score(manifest, receipts, outcomes, expected_games=39, draws=100)
+    assert scored["n_paired_games"] == 39
+    assert scored["paired_coverage_fraction"] == pytest.approx(1.0)
+    assert "hash_chain_break" not in scored["receipt_verification_all_chain"]["counts_by_reason"]
+    assert scored["playoffs_separate"]["n_playoff_receipts"] == 3
+    assert scored["playoffs_separate"]["n_admitted"] == 3
+    assert all(d["game_id"] != _game_id(11) for d in scored["protocol_deviations"]), scored[
+        "protocol_deviations"
+    ]
+
+
+def test_b2_scorer_calls_no_generation_apis(tmp_path: Path) -> None:
+    tree = ast.parse(Path(mc.__file__).read_text(encoding="utf-8"))
+    targets = {
+        "score_cohort",
+        "verify_sealed_receipts",
+        "verify_witness_envelope",
+        "_summarize_receipt_verification",
+        "_cluster_bootstrap",
+        "_calibration_bins",
+        "_margin_coverage",
+        "market_diagnostics",
+        "assert_scoring_window_open",
+        "assert_enrollment_allowed",
+        "collect_cohort",
+        "witness_bundle_payload",
+    }
+    called: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name in targets:
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Call):
+                    func = sub.func
+                    if isinstance(func, ast.Name):
+                        called.add(func.id)
+                    elif isinstance(func, ast.Attribute):
+                        called.add(func.attr)
+    forbidden_exact = {
+        "simulate_games",
+        "score_fold",
+        "forecast_minutes",
+        "deterministic_control",
+        "generate",
+        "forecast",
+        "predict",
+        "fit",
+    }
+    offenders = sorted(
+        name
+        for name in called
+        if name in forbidden_exact or name.startswith(("generate_", "simulate_", "forecast_"))
+    )
+    assert offenders == [], offenders
+    doc = mc.__doc__ or ""
+    assert "imports no forecast-generation" not in doc
+    assert "calls no forecast-generation function" in doc
+    assert "transitively loads generator modules" in doc
+    # sys.modules reality: transitive generator modules ARE loaded at import
+    # (via #571/#572); lazy witness/postgame modules are not.
+    src_dir = str(Path(mc.__file__).resolve().parents[2])
+    env = {**os.environ, "PYTHONPATH": src_dir}
+    code = (
+        "import bil.evaluation.m12_cohort, sys, json; "
+        "names=['bil.models.m12_direct_margin','bil.models.m12_simulation',"
+        "'bil.models.m12_rotations','bil.models.availability_calibration',"
+        "'bil.evaluation.m12_reference','bil.evaluation.m12_qualify',"
+        "'bil.evaluation.m12_witness','bil.data.postgame_verification']; "
+        "print(json.dumps({n: n in sys.modules for n in names}))"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    loaded = json.loads(proc.stdout.strip().splitlines()[-1])
+    for name in (
+        "bil.models.m12_direct_margin",
+        "bil.models.m12_simulation",
+        "bil.models.m12_rotations",
+        "bil.models.availability_calibration",
+        "bil.evaluation.m12_reference",
+        "bil.evaluation.m12_qualify",
+    ):
+        assert loaded[name] is True, name
+    assert loaded["bil.evaluation.m12_witness"] is False
+    assert loaded["bil.data.postgame_verification"] is False
+
+
+def _witnessed_game(
+    tmp_path: Path, manifest: dict[str, Any], gid: str
+) -> tuple[list[dict[str, Any]], bytes, bytes]:
+    """Three arms of one game sealed through ONE #540 bundle slot (seen=freeze)."""
+    from bil.evaluation.m12_witness import encode, initialize, submit
+
+    manifest_sha = str(manifest["manifest_sha256"])
+    now0 = datetime.now(UTC)
+    tip = now0 + timedelta(minutes=28)
+    generated = now0 - timedelta(minutes=1)
+    arms = (
+        ("synthetic_candidate_fixture", 4.0),
+        ("ten_arm_reference", 7.0),
+        ("matched_minutes_variant", 6.5),
+    )
+
+    def build(frozen: datetime) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        prev: str | None = None
+        for arm, pred in arms:
+            row = mc.make_sealed_receipt(
+                game_id=gid,
+                arm=arm,
+                margin_pred=pred,
+                win_prob=_phi(pred / 13.5),
+                day=tip.date(),
+                scheduled_tip=tip,
+                actual_tip=tip + timedelta(minutes=2),
+                generated_at=generated,
+                frozen_at=frozen,
+                model_version="synthetic-fixture-v1",
+                model_sha256=_arm_pin(manifest, arm),
+                manifest_sha256=manifest_sha,
+                prev_receipt_id=prev,
+            )
+            prev = str(row["receipt_id"])
+            rows.append(row)
+        return rows
+
+    placeholders = build(generated)
+    bundle = mc.witness_bundle_payload(placeholders)
+    root = tmp_path / f"witness-{gid}"
+    public = initialize(root)
+    raw = submit(root, gid, encode(bundle))
+    from bil.evaluation.m12_witness import open_receipt
+
+    seen, body = open_receipt(public, gid, raw)
+    assert body == bundle
+    receipts = build(seen)
+    return receipts, public, raw
+
+
+def test_n1_witness_bundle_covers_all_arms_of_a_game(tmp_path: Path) -> None:
+    manifest = _synthetic_go_manifest()
+    gid = _game_id(21)
+    receipts, public, raw = _witnessed_game(tmp_path, manifest, gid)
+    report = mc.verify_sealed_receipts(
+        receipts, manifest=manifest, witness_by_slot={gid: (public, raw)}
+    )
+    assert report["admitted"] == 3
+    assert report["clock_source_counts"] == {"witness_verified": 3}
+    assert all(v["witness_seen_at"] is not None for v in report["verdicts"])
+
+
+def test_n2_store_witness_tokens_drive_clock_source(tmp_path: Path) -> None:
+    manifest = _synthetic_go_manifest()
+    gid = _game_id(22)
+    receipts, public, raw = _witnessed_game(tmp_path, manifest, gid)
+    tokened = mc.attach_witness_tokens(receipts, bundle_raw_by_game={gid: raw})
+    store = tmp_path / "store"
+    mc.collect_cohort(
+        manifest,
+        store_dir=store,
+        window_start=date(2027, 1, 4),
+        window_end=date(2027, 5, 17),
+        synthetic_test_seam=True,
+    )
+    for row in tokened:
+        mc.append_receipt(store, row)
+    verified = mc.verify_receipt_store(store, manifest=manifest, witness_public=public)
+    assert verified["admitted"] == 3
+    assert verified["clock_source_counts"] == {"witness_verified": 3}
+    labelled = mc.verify_receipt_store(store, manifest=manifest)
+    assert labelled["admitted"] == 3
+    assert labelled["clock_source_counts"] == {"self_reported_with_unverified_witness_token": 3}
+
+
+def test_n3_first_valid_freeze_stands_invalid_then_valid_admits() -> None:
+    manifest = _synthetic_go_manifest()
+    manifest_sha = str(manifest["manifest_sha256"])
+    tip = _tip_for(START_DAY)
+    base_kwargs: dict[str, Any] = {
+        "game_id": _game_id(3),
+        "arm": "synthetic_candidate_fixture",
+        "margin_pred": 4.0,
+        "win_prob": 0.6,
+        "day": START_DAY,
+        "scheduled_tip": tip,
+        "actual_tip": tip + timedelta(minutes=2),
+        "model_version": "synthetic-fixture-v1",
+        "model_sha256": _arm_pin(manifest, "synthetic_candidate_fixture"),
+        "manifest_sha256": manifest_sha,
+    }
+    late = mc.make_sealed_receipt(
+        generated_at=tip - timedelta(minutes=29),
+        frozen_at=tip - timedelta(minutes=20),  # after T-25 deadline: invalid
+        **base_kwargs,
+    )
+    correction = mc.make_sealed_receipt(
+        generated_at=tip - timedelta(minutes=29),
+        frozen_at=tip - timedelta(minutes=27),
+        correction_of=str(late["receipt_id"]),
+        prev_receipt_id=str(late["receipt_id"]),
+        **base_kwargs,
+    )
+    report = mc.verify_sealed_receipts([late, correction], manifest=manifest)
+    assert report["admitted"] == 1
+    assert report["verdicts"][1]["admitted"] is True
+    assert report["verdicts"][0]["reasons"] == ["frozen_after_deadline"]
+    # A second, different valid receipt after the valid freeze is rejected.
+    second = mc.make_sealed_receipt(
+        generated_at=tip - timedelta(minutes=29),
+        frozen_at=tip - timedelta(minutes=26),
+        correction_of=str(correction["receipt_id"]),
+        prev_receipt_id=str(correction["receipt_id"]),
+        **{**base_kwargs, "margin_pred": 9.0},
+    )
+    report2 = mc.verify_sealed_receipts([late, correction, second], manifest=manifest)
+    assert report2["admitted"] == 1
+    assert "duplicate_after_first_freeze" in report2["verdicts"][2]["reasons"]
+
+
+def test_n4_per_arm_pin_binding_rejects_cross_use() -> None:
+    manifest = _synthetic_go_manifest()
+    pins = {
+        arm: _arm_pin(manifest, arm)
+        for arm in ("synthetic_candidate_fixture", "ten_arm_reference", "matched_minutes_variant")
+    }
+    assert len(set(pins.values())) == 3
+    assert str(manifest["scorer"]["code_sha256"]) not in pins.values()
+    manifest_sha = str(manifest["manifest_sha256"])
+    tip = _tip_for(START_DAY)
+
+    def receipt_for(arm: str, pin: str) -> dict[str, Any]:
+        return mc.make_sealed_receipt(
+            game_id=_game_id(5),
+            arm=arm,
+            margin_pred=4.0,
+            win_prob=0.6,
+            day=START_DAY,
+            scheduled_tip=tip,
+            actual_tip=tip + timedelta(minutes=2),
+            generated_at=tip - timedelta(minutes=29),
+            frozen_at=tip - timedelta(minutes=27),
+            model_version="synthetic-fixture-v1",
+            model_sha256=pin,
+            manifest_sha256=manifest_sha,
+        )
+
+    cross = receipt_for("synthetic_candidate_fixture", pins["ten_arm_reference"])
+    report = mc.verify_sealed_receipts([cross], manifest=manifest)
+    assert "model_pin_mismatch" in report["counts_by_reason"]
+    scorer_pin = receipt_for("ten_arm_reference", str(manifest["scorer"]["code_sha256"]))
+    report2 = mc.verify_sealed_receipts([scorer_pin], manifest=manifest)
+    assert "model_pin_mismatch" in report2["counts_by_reason"]
+    matched_cross = receipt_for("matched_minutes_variant", pins["synthetic_candidate_fixture"])
+    report3 = mc.verify_sealed_receipts([matched_cross], manifest=manifest)
+    assert "model_pin_mismatch" in report3["counts_by_reason"]
+
+
+def test_n5_denominator_required_in_production() -> None:
+    manifest = _synthetic_go_manifest()
+    with pytest.raises(ValueError, match="expected_games must be supplied explicitly"):
+        mc._resolve_expected_games(
+            manifest, None, synthetic_test_seam=False, n_primary_outcomes=200
+        )
+    seam_value, seam_source = mc._resolve_expected_games(
+        manifest, None, synthetic_test_seam=True, n_primary_outcomes=200
+    )
+    assert seam_value == 200
+    assert "synthetic_test_seam" in seam_source
+    scoped = copy.deepcopy(manifest)
+    scoped["scope_and_schedule"]["enrollment"]["expected_games"] = 123
+    scoped_value, scoped_source = mc._resolve_expected_games(
+        scoped, None, synthetic_test_seam=False, n_primary_outcomes=200
+    )
+    assert (scoped_value, scoped_source) == (123, "manifest_scope")
+    # Integration: seam scoring without an explicit denominator uses the
+    # labelled fallback; production resolution is the helper above (no real
+    # enroll_go manifest exists to reach it end-to-end).
+    mutated = copy.deepcopy(manifest)
+    mutated["scope_and_schedule"]["enrollment"]["window_end_date"] = "2020-01-06"
+    mutated["scope_and_schedule"]["enrollment"]["window_start_date"] = "2019-12-30"
+    resealed = mp.seal_manifest(mutated)
+    receipts, outcomes = _receipts_and_outcomes(resealed, n_games=8)
+    scored = mc.score_cohort(
+        resealed,
+        receipts,
+        outcomes,
+        rehearsal=False,
+        synthetic_test_seam=True,
+        now=datetime(2027, 6, 1, tzinfo=timezone.utc),
+        draws=50,
+    )
+    assert scored["n_expected_games"] == 8
+    assert scored["denominator_source"] == "synthetic_test_seam_fallback_outcome_count"
+
+
+def test_n7_append_receipt_chain_head_guard(tmp_path: Path) -> None:
+    manifest = _synthetic_go_manifest()
+    store = tmp_path / "store"
+    mc.collect_cohort(
+        manifest,
+        store_dir=store,
+        window_start=date(2027, 1, 4),
+        window_end=date(2027, 5, 17),
+        synthetic_test_seam=True,
+    )
+    receipts, _outcomes = _receipts_and_outcomes(manifest, n_games=1)
+    mc.append_receipt(store, receipts[0])
+    target = store / "receipts.jsonl"
+    before = target.read_text(encoding="utf-8")
+    wrong_head = dict(receipts[1])
+    wrong_head["prev_receipt_id"] = "0" * 64
+    with pytest.raises(mc.ReceiptStoreError, match="chain head"):
+        mc.append_receipt(store, wrong_head)
+    assert target.read_text(encoding="utf-8") == before
+    with pytest.raises(mc.ReceiptStoreError, match="does not exist"):
+        mc.append_receipt(tmp_path / "missing-store", receipts[1])
 
 
 # --- skipped-trial record ---------------------------------------------------------------------
@@ -773,6 +1157,8 @@ def test_cli_writes_skipped_record_refuse_overwrite(tmp_path: Path) -> None:
     assert mc.records_digest(body) == record["record_sha256"]
     again = _run_cli(["--manifest", str(manifest_path), "--output", str(output)], tmp_path)
     assert again.returncode != 0
+    assert "Traceback" not in again.stderr
+    assert "refused" in again.stderr
 
 
 def test_cli_cannot_reach_synthetic_seam(tmp_path: Path) -> None:
