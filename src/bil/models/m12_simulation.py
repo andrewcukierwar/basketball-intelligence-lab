@@ -56,7 +56,11 @@ trips; trips strictly alternate after a jump-ball coin flip. There is no
 clock micro-model: period boundaries are trip counts only (regulation 48
 minutes for ``round(pace48)`` trips per team; each OT period 5 minutes for
 ``max(1, round(pace48 * 5 / 48))`` trips per team), and the same normalised
-rotation weights are reused in OT. A trip is one of: turnover (live/dead
+rotation weights are reused in OT. Alternation simply continues across
+period boundaries: the first OT trip belongs to whichever team follows the
+last regulation trip (no fresh jump ball per OT period; the opening
+jump-ball alternation parity carries through the whole game).
+A trip is one of: turnover (live/dead
 recorded), an ordinary shooting-foul trip (2 FTA, final-FT miss reboundable),
 or a shot start. Missed shots (and missed final/and-one FTA) are offensive-
 rebounded with probability ``continuation`` and continue *within the same
@@ -70,10 +74,15 @@ and OT at ``MAX_OT_PERIODS`` periods; exceeding either raises
 ``NonterminatingSequenceError`` instead of looping.
 
 Personnel centering (critical): for each draw,
-``off_delta = sum_p (draw_minutes_p - expected_minutes_p)/240 * off_effect_p``
+``off_delta = sum_p (draw_minutes_p - expected_minutes_p)/48 * off_effect_p``
 (and likewise for defence), where expected minutes are the #567 deterministic
 control renormalised to 240 and draw minutes are the draw's regulation
-minutes. The expected-rotation effect is computed under the *same* skill
+minutes. The /48 (not /240) follows the #548 convention: a possession
+prediction sums the effects of the five on-court players
+(``I + sum_off - sum_def``, ``LINEUP_SIZE = 5``), so one player's game
+weight is minutes/48 — a full-game player carries weight 1, not 1/5.
+(Repair of PR #610 blocker B1: the v1 /240 understated every personnel
+delta fivefold.) The expected-rotation effect is computed under the *same* skill
 state (fixed point effects, or the same per-draw sampled effects), so a
 neutral lineup has adjustment exactly 0 in both skill modes. The delta in
 points per 100 possessions is converted to a common additive shift of the
@@ -518,6 +527,7 @@ class GameDraw:
     home_def_delta: float = 0.0
     away_off_delta: float = 0.0
     away_def_delta: float = 0.0
+    max_attempts_in_trip: int = 0
 
     @property
     def total(self) -> int:
@@ -544,6 +554,7 @@ class GameDraw:
             "home_def_delta": self.home_def_delta,
             "away_off_delta": self.away_off_delta,
             "away_def_delta": self.away_def_delta,
+            "max_attempts_in_trip": self.max_attempts_in_trip,
         }
 
 
@@ -563,6 +574,10 @@ def reconcile_draw(
     ot_each = draw.possessions_ot_per_team_per_period
     if draw.ot_periods > max_ot_periods:
         violations.append(f"ot_periods {draw.ot_periods} exceeds cap {max_ot_periods}")
+    if draw.max_attempts_in_trip > max_attempts_per_trip:
+        violations.append(
+            f"max_attempts_in_trip {draw.max_attempts_in_trip} exceeds cap {max_attempts_per_trip}"
+        )
     expected_trips = reg + draw.ot_periods * ot_each
     for label, counters, points in (
         ("home", draw.home, draw.home_points),
@@ -708,10 +723,12 @@ def personnel_deltas(
 ) -> tuple[float, float]:
     """Centred (off, def) deltas in points per 100 possessions for one draw.
 
-    ``delta = sum_p (draw_p - expected_p)/240 * effect_p`` over the union of
-    players; a player without an effect contributes 0 on both sides. Draw
-    minutes must sum to 240 (``RotationDraw.regulation_minutes`` or the
-    renormalised expected minutes). Neutral minutes give exactly 0.0.
+    ``delta = sum_p (draw_p - expected_p)/48 * effect_p`` over the union of
+    players; a player without an effect contributes 0 on both sides. The
+    /48 matches the #548 five-player sum convention (player game weight =
+    minutes/48). Draw minutes must sum to 240 (``RotationDraw``
+    ``.regulation_minutes`` or the renormalised expected minutes). Neutral
+    minutes give exactly 0.0.
     """
     draw_total = math.fsum(float(v) for v in draw_minutes.values())
     if abs(draw_total - TEAM_MINUTES_PER_REGULATION) > 1e-6:
@@ -727,7 +744,7 @@ def personnel_deltas(
             continue
         weight = (
             float(draw_minutes.get(pid, 0.0)) - float(expected_minutes.get(pid, 0.0))
-        ) / TEAM_MINUTES_PER_REGULATION
+        ) / REGULATION_MINUTES
         off_terms.append(weight * effect.off_per100)
         def_terms.append(weight * effect.def_per100)
     return math.fsum(off_terms), math.fsum(def_terms)
@@ -824,7 +841,9 @@ def _play_trip(
     conversions: AdjustedConversions,
     uniforms: UniformSource,
     config: SimulationConfig,
-) -> None:
+) -> int:
+    """Play one trip; return the number of shot attempts it consumed."""
+    attempts: list[int] = [0]
     counters.trips += 1
     category = uniforms.random()
     if category < model.p_tov:
@@ -832,7 +851,7 @@ def _play_trip(
             counters.turnovers_live += 1
         else:
             counters.turnovers_dead += 1
-        return
+        return 0
     if category < model.p_tov + model.p_separate:
         counters.separate_trips += 1
         ft_conversion = model.rates.ft_conversion
@@ -844,7 +863,7 @@ def _play_trip(
         if final_made:
             counters.ftm += 1
             counters.points += 1
-            return
+            return attempts[0]
         # Missed final FT offers a rebound -> optional continuation shot.
         if uniforms.random() < model.rates.continuation:
             _play_shot_process(
@@ -853,10 +872,10 @@ def _play_trip(
                 conversions,
                 uniforms,
                 config.max_attempts_per_trip,
-                [0],
+                attempts,
                 is_continuation_start=True,
             )
-        return
+        return attempts[0]
     counters.shot_starts += 1
     _play_shot_process(
         counters,
@@ -864,9 +883,10 @@ def _play_trip(
         conversions,
         uniforms,
         config.max_attempts_per_trip,
-        [0],
+        attempts,
         is_continuation_start=False,
     )
+    return attempts[0]
 
 
 def _play_game_models(
@@ -889,11 +909,15 @@ def _play_game_models(
     counters = (_MutableCounters(), _MutableCounters())
     team = 0 if uniforms.random() < 0.5 else 1
     first_team = team
+    max_attempts_seen = 0
 
     def play_period(trips_per_team: int) -> None:
-        nonlocal team
+        nonlocal team, max_attempts_seen
         for _ in range(2 * trips_per_team):
-            _play_trip(counters[team], models[team], conversions[team], uniforms, config)
+            attempts_used = _play_trip(
+                counters[team], models[team], conversions[team], uniforms, config
+            )
+            max_attempts_seen = max(max_attempts_seen, attempts_used)
             team = 1 - team
 
     play_period(n_reg)
@@ -920,6 +944,7 @@ def _play_game_models(
         home_def_delta=home_delta_def,
         away_off_delta=away_delta_off,
         away_def_delta=away_delta_def,
+        max_attempts_in_trip=max_attempts_seen,
     )
 
 
@@ -974,6 +999,10 @@ class SimulationResult:
     rotation_succeeded_away: int
     runtime_seconds: float
     seed: int
+    deadball_residual_home: float = 0.0
+    deadball_residual_away: float = 0.0
+    deadball_clipped_home: bool = False
+    deadball_clipped_away: bool = False
 
     @property
     def n_succeeded(self) -> int:
@@ -997,6 +1026,30 @@ def _sampler_seed(base_seed: int, index: int) -> int:
     return int(child.generate_state(1)[0])
 
 
+def _skill_seed(base_seed: int) -> int:
+    """Separate skill-sampling stream (NB3 pairing; main stream untouched).
+
+    Keeping sampled-skill normals off the pace/uniform generator makes the
+    four uncertainty cells common-random-number comparable: fixed vs
+    sampled skill share pace draws and (until outcomes diverge) trip
+    uniforms. Fixed-mode and empty-effect runs consume nothing from this
+    stream, so their draws are unchanged from v1.
+    """
+    child = np.random.SeedSequence(int(base_seed)).spawn(4)[3]
+    return int(child.generate_state(1)[0])
+
+
+def deadball_diagnostics(sim_rates: SimulationRates) -> dict[str, Any]:
+    """Raw #556 FTA residual per FGA and whether the clamp engaged (NB1)."""
+    r = sim_rates.rates
+    residual = r.free_throws_per_fga - 2.0 * r.separate_trips_per_fga - r.and_ones_per_fga
+    return {
+        "residual_per_fga": float(residual),
+        "per_fga_used": float(max(0.0, residual)),
+        "clipped": bool(residual < -1e-12),
+    }
+
+
 def simulate_games(
     game: GameSimulationInput,
     config: SimulationConfig | None = None,
@@ -1011,8 +1064,9 @@ def simulate_games(
     for every draw — the seam for seeded personnel fixtures. Draws that fail
     with a typed ``SimulationError`` are counted in ``failure_counts`` and
     excluded, never repaired; if every draw fails the error propagates.
-    Per-draw consumption order: pace, sampled home effects, sampled away
-    effects, then trip uniforms from the same seeded generator.
+    Per-draw consumption order: pace from the main generator, sampled home
+    effects then sampled away effects from a separate skill generator
+    (NB3 pairing), then trip uniforms from the main generator.
     """
     cfg = config or SimulationConfig()
     started = time.perf_counter()
@@ -1065,6 +1119,7 @@ def simulate_games(
         away_rot_draws = (rotation_override[1],)
         rot_req_home = rot_req_away = rot_ok_home = rot_ok_away = cfg.n_draws
     rng = np.random.default_rng(_sampler_seed(cfg.seed, 2))
+    rng_skills = np.random.default_rng(_skill_seed(cfg.seed))
     uniforms = NumpyUniforms(rng)
     draws: list[GameDraw] = []
     failures: dict[str, int] = {}
@@ -1078,8 +1133,8 @@ def simulate_games(
                     PACE_CLIP_HIGH,
                 )
             )
-            home_effects = _sample_effects(game.home_effects, rng, cfg.skill_mode)
-            away_effects = _sample_effects(game.away_effects, rng, cfg.skill_mode)
+            home_effects = _sample_effects(game.home_effects, rng_skills, cfg.skill_mode)
+            away_effects = _sample_effects(game.away_effects, rng_skills, cfg.skill_mode)
             if rotation_override is not None or cfg.rotation_mode == "sampled":
                 if not home_rot_draws or not away_rot_draws:
                     raise SimulationInputError("rotation sampler produced no succeeded draws")
@@ -1138,6 +1193,10 @@ def simulate_games(
         rotation_succeeded_away=rot_ok_away,
         runtime_seconds=time.perf_counter() - started,
         seed=cfg.seed,
+        deadball_residual_home=float(deadball_diagnostics(game.home_rates)["residual_per_fga"]),
+        deadball_residual_away=float(deadball_diagnostics(game.away_rates)["residual_per_fga"]),
+        deadball_clipped_home=home_model.deadball_residual_clipped,
+        deadball_clipped_away=away_model.deadball_residual_clipped,
     )
 
 
@@ -1159,6 +1218,7 @@ class SummaryMetrics:
     blowout_home_prob: float
     pace_mean_realised: float | None
     quantiles: dict[str, dict[str, float]]
+    tie_prob: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -1170,6 +1230,7 @@ class SummaryMetrics:
             "total_sd": self.total_sd,
             "margin_sd": self.margin_sd,
             "win_prob_home": self.win_prob_home,
+            "tie_prob": self.tie_prob,
             "ot_prob": self.ot_prob,
             "blowout_prob": self.blowout_prob,
             "blowout_home_prob": self.blowout_home_prob,
@@ -1188,6 +1249,7 @@ def summarize_arrays(
     *,
     ot: NDArray[np.float64] | None = None,
     pace: NDArray[np.float64] | None = None,
+    tie_split: bool = False,
 ) -> SummaryMetrics:
     home = np.asarray(home, dtype=np.float64)
     away = np.asarray(away, dtype=np.float64)
@@ -1203,8 +1265,11 @@ def summarize_arrays(
             for level, q in zip(QUANTILE_LEVELS, qs, strict=True)
         }
 
-    # Ties (possible only in the no-OT Poisson control) count for neither side.
-    win_prob_home = float(np.mean(home > away))
+    tie_prob = float(np.mean(home == away))
+    # Simulated draws never tie (OT resolves or the draw fails). The no-OT
+    # Poisson control can tie; splitting ties 50/50 (PR #610 NB6) removes
+    # the ~1.3pt win-probability handicap of counting ties as non-wins.
+    win_prob_home = float(np.mean(home > away)) + (0.5 * tie_prob if tie_split else 0.0)
     return SummaryMetrics(
         n=int(len(home)),
         home_mean=float(np.mean(home)),
@@ -1214,6 +1279,7 @@ def summarize_arrays(
         total_sd=_sd(total),
         margin_sd=_sd(margin),
         win_prob_home=win_prob_home,
+        tie_prob=tie_prob,
         ot_prob=float(np.mean(ot > 0)) if ot is not None else 0.0,
         blowout_prob=float(np.mean(np.abs(margin) >= BLOWOUT_MARGIN)),
         blowout_home_prob=float(np.mean(margin >= BLOWOUT_MARGIN)),
@@ -1244,13 +1310,14 @@ def poisson_control_summary(
 
     Home and away scores are independent Poisson draws with means equal to
     the #556 deterministic points (variance = mean by the Poisson definition;
-    there is no OT, so tied draws count for neither side and ``ot_prob`` is 0).
+    there is no OT, so ``ot_prob`` is 0 and tied draws split 50/50 into the
+    win probability, NB6 of PR #610).
     """
     line = deterministic_game(game)
     rng = np.random.default_rng(seed)
     home = rng.poisson(max(0.0, line.home.points), size=n_draws).astype(np.float64)
     away = rng.poisson(max(0.0, line.away.points), size=n_draws).astype(np.float64)
-    return summarize_arrays(home, away)
+    return summarize_arrays(home, away, tie_split=True)
 
 
 @dataclass(frozen=True)
@@ -1259,17 +1326,33 @@ class UncertaintyComparison:
     skill_variance_effect: float
     rotation_variance_effect: float
     interaction_variance: float
+    cell_margin_var_se: dict[str, float] = field(default_factory=dict)
+    effect_ses: dict[str, float] = field(default_factory=dict)
+    noise_dominated: dict[str, bool] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
+        combos: dict[str, Any] = {}
+        for name, metrics in self.combos.items():
+            entry = metrics.to_dict()
+            entry["margin_var_se"] = self.cell_margin_var_se.get(name)
+            entry["margin_mean_se"] = (
+                metrics.margin_sd / math.sqrt(metrics.n) if metrics.n else None
+            )
+            combos[name] = entry
         return {
-            "combos": {name: metrics.to_dict() for name, metrics in self.combos.items()},
+            "combos": combos,
             "skill_variance_effect": self.skill_variance_effect,
             "rotation_variance_effect": self.rotation_variance_effect,
             "interaction_variance": self.interaction_variance,
+            "effect_ses": self.effect_ses,
+            "noise_dominated": self.noise_dominated,
             "note": (
                 "skill effect = Var(margin) sampled-skill/expected-rotation minus "
                 "fixed-skill/expected-rotation; rotation effect analogously; "
-                "interaction is the remainder in the sampled/sampled cell"
+                "interaction is the remainder in the sampled/sampled cell. Cells "
+                "share pace/uniform streams (common random numbers, NB3); effect "
+                "SEs are paired influence-function SEs; an effect is labelled "
+                "noise-dominated when |effect| < 2*SE"
             ),
         }
 
@@ -1279,13 +1362,16 @@ def compare_uncertainty_sources(
 ) -> UncertaintyComparison:
     """Four-cell fixed/sampled skill x expected/sampled rotation comparison.
 
-    All cells share the config seed, so rotation draws are paired across the
-    skill axis and skill sampling is paired across the rotation axis as far
-    as the frozen consumption order allows.
+    Common-random-numbers design (NB3): all cells share the config seed;
+    rotation samplers have their own seeded streams, pace/uniforms share
+    the main stream, and sampled-skill normals use a separate stream, so
+    cells are paired draw-by-draw. Effect SEs use paired influence
+    functions for the variance differences.
     """
     base = config or SimulationConfig()
     combos: dict[str, SummaryMetrics] = {}
     variances: dict[str, float] = {}
+    margin_arrays: dict[str, NDArray[np.float64]] = {}
     for skill_mode in ("fixed", "sampled"):
         for rotation_mode in ("expected", "sampled"):
             cell = replace(base, skill_mode=skill_mode, rotation_mode=rotation_mode)
@@ -1294,17 +1380,57 @@ def compare_uncertainty_sources(
             name = f"skill_{skill_mode}_rotation_{rotation_mode}"
             combos[name] = metrics
             variances[name] = metrics.margin_sd**2
+            margin_arrays[name] = result.arrays()["margin"]
     base_var = variances["skill_fixed_rotation_expected"]
     skill_effect = variances["skill_sampled_rotation_expected"] - base_var
     rotation_effect = variances["skill_fixed_rotation_sampled"] - base_var
     interaction = (
         variances["skill_sampled_rotation_sampled"] - base_var - skill_effect - rotation_effect
     )
+    cell_var_se = {
+        name: float(var * math.sqrt(2.0 / max(1, combos[name].n - 1)))
+        for name, var in variances.items()
+    }
+    n_common = min(len(a) for a in margin_arrays.values())
+
+    def influence(name: str) -> NDArray[np.float64]:
+        values = margin_arrays[name][:n_common]
+        return (values - float(np.mean(values))) ** 2 - float(np.var(values, ddof=1))
+
+    def paired_se(terms: Sequence[tuple[str, float]]) -> float:
+        combined = sum(sign * influence(name) for name, sign in terms)
+        return float(np.std(combined, ddof=1) / math.sqrt(n_common)) if n_common > 1 else 0.0
+
+    effect_ses = {
+        "skill": paired_se(
+            [("skill_sampled_rotation_expected", 1.0), ("skill_fixed_rotation_expected", -1.0)]
+        ),
+        "rotation": paired_se(
+            [("skill_fixed_rotation_sampled", 1.0), ("skill_fixed_rotation_expected", -1.0)]
+        ),
+        "interaction": paired_se(
+            [
+                ("skill_sampled_rotation_sampled", 1.0),
+                ("skill_sampled_rotation_expected", -1.0),
+                ("skill_fixed_rotation_sampled", -1.0),
+                ("skill_fixed_rotation_expected", 1.0),
+            ]
+        ),
+    }
+    effects = {
+        "skill": float(skill_effect),
+        "rotation": float(rotation_effect),
+        "interaction": float(interaction),
+    }
+    noise_dominated = {key: bool(abs(effects[key]) < 2.0 * effect_ses[key]) for key in effects}
     return UncertaintyComparison(
         combos=combos,
         skill_variance_effect=float(skill_effect),
         rotation_variance_effect=float(rotation_effect),
         interaction_variance=float(interaction),
+        cell_margin_var_se=cell_var_se,
+        effect_ses=effect_ses,
+        noise_dominated=noise_dominated,
     )
 
 
@@ -1379,6 +1505,114 @@ def _logloss(prob: float, outcome: bool) -> float:
     return -(math.log(p) if outcome else math.log(1.0 - p))
 
 
+def _aggregates_from_rows(rows: list[dict[str, Any]], runtime_total: float) -> dict[str, Any]:
+    """Single-source calibration aggregates over per-game rows (B2/NB1)."""
+    n = len(rows)
+
+    def mean_of(key: str) -> float:
+        return float(np.mean([float(r[key]) for r in rows])) if rows else 0.0
+
+    def coverage_of(key: str) -> float:
+        return float(np.mean([1.0 if r["coverage"][key] else 0.0 for r in rows])) if rows else 0.0
+
+    def deciles(pits: list[float]) -> list[int]:
+        counts = [0] * 10
+        for value in pits:
+            counts[min(9, max(0, int(value * 10)))] += 1
+        return counts
+
+    def resid_var(key: str) -> float:
+        return float(np.var([float(r[key]) for r in rows])) if rows else 0.0
+
+    def ratio(realised: float, sim: float) -> float | None:
+        return (realised / sim) if sim > 0 else None
+
+    pits_margin = [float(r["pit_margin"]) for r in rows]
+    pits_total = [float(r["pit_total"]) for r in rows]
+    resid_home_var = resid_var("resid_home")
+    resid_away_var = resid_var("resid_away")
+    mean_var_home = mean_of("var_home_sim")
+    mean_var_away = mean_of("var_away_sim")
+    if n > 2:
+        resid_corr = float(
+            np.corrcoef(
+                [float(r["resid_home"]) for r in rows],
+                [float(r["resid_away"]) for r in rows],
+            )[0, 1]
+        )
+    else:
+        resid_corr = 0.0
+    clipped_home = sum(1 for r in rows if r.get("deadball_clipped_home"))
+    clipped_away = sum(1 for r in rows if r.get("deadball_clipped_away"))
+    return {
+        "n_games": n,
+        "coverage": {
+            key: coverage_of(key)
+            for key in (
+                "margin_50",
+                "margin_80",
+                "margin_95",
+                "total_50",
+                "total_80",
+                "total_95",
+            )
+        },
+        "pit_margin": {
+            "mean": float(np.mean(pits_margin)) if pits_margin else None,
+            "sd": float(np.std(pits_margin)) if pits_margin else None,
+            "ks": _ks_uniform(pits_margin),
+            "deciles": deciles(pits_margin),
+        },
+        "pit_total": {
+            "mean": float(np.mean(pits_total)) if pits_total else None,
+            "sd": float(np.std(pits_total)) if pits_total else None,
+            "ks": _ks_uniform(pits_total),
+            "deciles": deciles(pits_total),
+        },
+        "win_logloss_sim": mean_of("logloss_sim"),
+        "win_logloss_control": mean_of("logloss_control"),
+        "win_brier_sim": mean_of("brier_sim"),
+        "win_brier_control": mean_of("brier_control"),
+        "joint_variance": {
+            "mean_sim_var_home": mean_var_home,
+            "realised_resid_var_home": resid_home_var,
+            "ratio_home": ratio(resid_home_var, mean_var_home),
+            "mean_sim_var_away": mean_var_away,
+            "realised_resid_var_away": resid_away_var,
+            "ratio_away": ratio(resid_away_var, mean_var_away),
+            "mean_sim_var_margin": mean_of("var_margin_sim"),
+            "realised_resid_var_margin": resid_var("resid_margin"),
+            "ratio_margin": ratio(resid_var("resid_margin"), mean_of("var_margin_sim")),
+            "mean_sim_var_total": mean_of("var_total_sim"),
+            "realised_resid_var_total": resid_var("resid_total"),
+            "ratio_total": ratio(resid_var("resid_total"), mean_of("var_total_sim")),
+            "mean_corr_home_away_sim": mean_of("corr_home_away_sim"),
+            "realised_corr_home_away": resid_corr,
+            "definition": (
+                "realised variances/correlation are over per-game residuals "
+                "(actual minus per-game sim mean); simulated values are mean "
+                "per-game sim variances/correlations. Per-team marginals "
+                "right with margin/total ratios off in opposite directions "
+                "diagnoses shared game-level coupling, not marginal variance"
+            ),
+        },
+        "deadball_residual": {
+            "games_clipped_home": int(clipped_home),
+            "games_clipped_away": int(clipped_away),
+            "fraction_clipped_sides": (((clipped_home + clipped_away) / (2 * n)) if n else 0.0),
+            "min_residual_home": (
+                float(min(float(r["deadball_residual_home"]) for r in rows)) if rows else None
+            ),
+            "min_residual_away": (
+                float(min(float(r["deadball_residual_away"]) for r in rows)) if rows else None
+            ),
+        },
+        "runtime_seconds_total": runtime_total,
+        "runtime_seconds_per_game": (runtime_total / n) if n else 0.0,
+        "n_failed_draws_total": int(sum(int(r["n_failed"]) for r in rows)),
+    }
+
+
 def calibrate_games(
     games: Sequence[CalibrationGame], config: SimulationConfig | None = None
 ) -> dict[str, Any]:
@@ -1438,79 +1672,24 @@ def calibrate_games(
                 "brier_control": (control.win_prob_home - (1.0 if entry.home_won else 0.0)) ** 2,
                 "var_margin_sim": metrics.margin_sd**2,
                 "var_total_sim": metrics.total_sd**2,
+                "var_home_sim": float(np.var(arr["home"], ddof=1)) if len(arr["home"]) > 1 else 0.0,
+                "var_away_sim": float(np.var(arr["away"], ddof=1)) if len(arr["away"]) > 1 else 0.0,
                 "corr_home_away_sim": corr,
+                "resid_home": float(entry.actual_home_points) - metrics.home_mean,
+                "resid_away": float(entry.actual_away_points) - metrics.away_mean,
                 "resid_margin": float(entry.actual_margin) - metrics.margin_mean,
                 "resid_total": float(entry.actual_total) - metrics.total_mean,
+                "deadball_residual_home": result.deadball_residual_home,
+                "deadball_residual_away": result.deadball_residual_away,
+                "deadball_clipped_home": result.deadball_clipped_home,
+                "deadball_clipped_away": result.deadball_clipped_away,
                 "n_failed": result.n_failed,
                 "failure_counts": dict(result.failure_counts),
                 "runtime_seconds": result.runtime_seconds,
             }
         )
-    n = len(rows)
     runtime_total = time.perf_counter() - started
-
-    def mean_of(key: str) -> float:
-        return float(np.mean([float(r[key]) for r in rows])) if rows else 0.0
-
-    def coverage_of(key: str) -> float:
-        return float(np.mean([1.0 if r["coverage"][key] else 0.0 for r in rows])) if rows else 0.0
-
-    pits_margin = [float(r["pit_margin"]) for r in rows]
-    pits_total = [float(r["pit_total"]) for r in rows]
-
-    def deciles(pits: list[float]) -> list[int]:
-        counts = [0] * 10
-        for value in pits:
-            counts[min(9, max(0, int(value * 10)))] += 1
-        return counts
-
-    resid_margin_var = float(np.var([r["resid_margin"] for r in rows])) if rows else 0.0
-    resid_total_var = float(np.var([r["resid_total"] for r in rows])) if rows else 0.0
-    mean_var_margin = mean_of("var_margin_sim")
-    mean_var_total = mean_of("var_total_sim")
-    aggregates = {
-        "n_games": n,
-        "coverage": {
-            key: coverage_of(key)
-            for key in (
-                "margin_50",
-                "margin_80",
-                "margin_95",
-                "total_50",
-                "total_80",
-                "total_95",
-            )
-        },
-        "pit_margin": {
-            "mean": float(np.mean(pits_margin)) if pits_margin else None,
-            "sd": float(np.std(pits_margin)) if pits_margin else None,
-            "ks": _ks_uniform(pits_margin),
-            "deciles": deciles(pits_margin),
-        },
-        "pit_total": {
-            "mean": float(np.mean(pits_total)) if pits_total else None,
-            "sd": float(np.std(pits_total)) if pits_total else None,
-            "ks": _ks_uniform(pits_total),
-            "deciles": deciles(pits_total),
-        },
-        "win_logloss_sim": mean_of("logloss_sim"),
-        "win_logloss_control": mean_of("logloss_control"),
-        "win_brier_sim": mean_of("brier_sim"),
-        "win_brier_control": mean_of("brier_control"),
-        "joint_variance": {
-            "mean_sim_var_margin": mean_var_margin,
-            "realised_resid_var_margin": resid_margin_var,
-            "ratio_margin": (resid_margin_var / mean_var_margin) if mean_var_margin > 0 else None,
-            "mean_sim_var_total": mean_var_total,
-            "realised_resid_var_total": resid_total_var,
-            "ratio_total": (resid_total_var / mean_var_total) if mean_var_total > 0 else None,
-            "mean_corr_home_away_sim": mean_of("corr_home_away_sim"),
-        },
-        "runtime_seconds_total": runtime_total,
-        "runtime_seconds_per_game": (runtime_total / n) if n else 0.0,
-        "n_failed_draws_total": int(sum(int(r["n_failed"]) for r in rows)),
-    }
-    return {"aggregates": aggregates, "games": rows}
+    return {"aggregates": _aggregates_from_rows(rows, runtime_total), "games": rows}
 
 
 CAL_COVERAGE80_LOW = 0.60
@@ -1525,7 +1704,14 @@ def verdict_from_calibration(
     mc_summary: dict[str, Any] | None = None,
     production_draws: int | None = None,
 ) -> tuple[str, list[str]]:
-    """Frozen falsification rule: retain #556 unless the sim clears every bar."""
+    """Frozen falsification rule: retain #556 unless the sim clears every bar.
+
+    A pass is labelled PROVISIONAL (PR #610 NB4): the bars were frozen in
+    the same commit as the first results (predeclaration is unverifiable
+    from git), the KS bar 0.20 sits near the n=40 5% critical value
+    (~0.21), and bounded slices carry no joined personnel effects unless
+    the caller supplied them.
+    """
     reasons: list[str] = []
     agg = calibration.get("aggregates", {})
     if not agg or int(agg.get("n_games", 0)) == 0:
@@ -1534,7 +1720,7 @@ def verdict_from_calibration(
     if not (CAL_COVERAGE80_LOW <= cov80 <= CAL_COVERAGE80_HIGH):
         reasons.append(
             f"margin 80% coverage {cov80:.3f} outside [{CAL_COVERAGE80_LOW}, {CAL_COVERAGE80_HIGH}] "
-            "(revise pace/conversion variance transitions)"
+            "(revise shared coupling/pace transitions; check joint_variance aggregates)"
         )
     ks = float(agg["pit_margin"]["ks"])
     if ks > CAL_PIT_KS_MAX:
@@ -1563,7 +1749,13 @@ def verdict_from_calibration(
                 break
     if reasons:
         return "retain_556_deterministic", reasons
-    return "retain_simulation_for_distribution_use", ["all frozen calibration bars cleared"]
+    n_games = int(agg.get("n_games", 0))
+    return "retain_simulation_for_distribution_use_PROVISIONAL", [
+        "all frozen calibration bars cleared",
+        f"PROVISIONAL: n={n_games} calibration games; bars loose at this n "
+        f"(KS bar {CAL_PIT_KS_MAX} vs ~{1.36 / math.sqrt(max(1, n_games)):.2f} "
+        "5% critical value); personnel effects only if supplied by caller",
+    ]
 
 
 # --- deterministic fixtures ----------------------------------------------------------
@@ -1992,6 +2184,8 @@ def load_real_calibration_games(
     eligible: list[CalibrationGame] = []
     configs: dict[str, SimulationConfig] = {}
     failures: dict[str, int] = {}
+    deadball_residuals: list[float] = []
+    deadball_clipped_sides = 0
 
     def bump(reason: str) -> None:
         failures[reason] = failures.get(reason, 0) + 1
@@ -2056,6 +2250,11 @@ def load_real_calibration_games(
         except SimulationError:
             bump("incoherent_rates")
             continue
+        for built_rates in (home_rates, away_rates):
+            diag = deadball_diagnostics(built_rates)
+            deadball_residuals.append(float(diag["residual_per_fga"]))
+            if bool(diag["clipped"]):
+                deadball_clipped_sides += 1
         home_rotation = rotation_by_key.get((scheduled.game_id, scheduled.home_team_id))
         away_rotation = rotation_by_key.get((scheduled.game_id, scheduled.away_team_id))
         sampled = home_rotation is not None and away_rotation is not None
@@ -2103,6 +2302,15 @@ def load_real_calibration_games(
             1 for g in selected if configs[g.game.game_id].rotation_mode == "sampled"
         ),
         "effects_source": "none joined in this CLI version; personnel deltas identically 0 on real slice",
+        "deadball_residual_eligible": {
+            "n_sides": len(deadball_residuals),
+            "n_clipped_sides": int(deadball_clipped_sides),
+            "fraction_clipped_sides": (
+                deadball_clipped_sides / len(deadball_residuals) if deadball_residuals else 0.0
+            ),
+            "min_residual_per_fga": min(deadball_residuals) if deadball_residuals else None,
+            "note": "NB1: residual = ft_rate - 2*separate_trips - and_ones per FGA (#556 rates)",
+        },
         "failures": failures,
         "panel_info": {
             "n_team_games_pool_2024_25": panel_info.get("n_team_games_pool_2024_25"),
@@ -2200,10 +2408,19 @@ def run_cli(
         * 1000.0
         / max(1, synth_result.n_requested),
     }
+    # NB3: run the four-cell comparison at 5,000 draws (labelled) so the
+    # paired effect SEs are informative relative to the effects.
+    uncertainty_cfg = replace(synth_cfg, n_draws=max(draws_per_game, 5000))
     summary["uncertainty_comparison_synthetic"] = compare_uncertainty_sources(
-        synthetic, synth_cfg
+        synthetic, uncertainty_cfg
     ).to_dict()
+    summary["uncertainty_comparison_synthetic"]["draws_per_cell"] = uncertainty_cfg.n_draws
     summary["mc_sensitivity_synthetic"] = mc_sensitivity(synthetic, synth_cfg, mc_draw_counts)
+    summary["deadball_diagnostics_synthetic"] = {
+        "home": deadball_diagnostics(synthetic.home_rates),
+        "away": deadball_diagnostics(synthetic.away_rates),
+        "source": "synthetic fixture game rates (NB1)",
+    }
 
     calibration: dict[str, Any] | None = None
     mc_real: dict[str, Any] = {}
@@ -2257,7 +2474,33 @@ def run_cli(
                 )
                 mc_real[entry.game.game_id] = mc_sensitivity(entry.game, cell, mc_draw_counts)
             summary["mc_sensitivity_real_subset"] = mc_real
-    mc_for_verdict = next(iter(mc_real.values()), None)
+    # NB9: MCSE summary over the whole MC subset (mean/max per draw count),
+    # not a single game.
+    mc_subset_summary: dict[str, Any] = {}
+    for count in mc_draw_counts:
+        entries = [
+            per_game[str(int(count))]
+            for per_game in mc_real.values()
+            if str(int(count)) in per_game
+        ]
+        if entries:
+            mc_subset_summary[str(int(count))] = {
+                "n_games": len(entries),
+                "mean_mc_se_win_prob": float(
+                    np.mean([float(e["mc_se_win_prob"]) for e in entries])
+                ),
+                "max_mc_se_win_prob": float(max(float(e["mc_se_win_prob"]) for e in entries)),
+                "mean_mc_se_margin_mean": float(
+                    np.mean([float(e["mc_se_margin_mean"]) for e in entries])
+                ),
+                "mean_runtime_seconds": float(
+                    np.mean([float(e["runtime_seconds"]) for e in entries])
+                ),
+                "mc_se_win_prob": float(np.mean([float(e["mc_se_win_prob"]) for e in entries])),
+            }
+    if mc_subset_summary:
+        summary["mc_sensitivity_real_subset_summary"] = mc_subset_summary
+    mc_for_verdict = mc_subset_summary or None
     verdict, reasons = verdict_from_calibration(
         calibration or {}, mc_for_verdict, production_draws=draws_per_game
     )
@@ -2274,65 +2517,8 @@ def run_cli(
 
 
 def _reaggregate_calibration(rows: list[dict[str, Any]]) -> dict[str, Any]:
-    n = len(rows)
-
-    def mean_of(key: str) -> float:
-        return float(np.mean([float(r[key]) for r in rows])) if rows else 0.0
-
-    def coverage_of(key: str) -> float:
-        return float(np.mean([1.0 if r["coverage"][key] else 0.0 for r in rows])) if rows else 0.0
-
-    pits_margin = [float(r["pit_margin"]) for r in rows]
-    pits_total = [float(r["pit_total"]) for r in rows]
-
-    def deciles(pits: list[float]) -> list[int]:
-        counts = [0] * 10
-        for value in pits:
-            counts[min(9, max(0, int(value * 10)))] += 1
-        return counts
-
-    resid_margin_var = float(np.var([r["resid_margin"] for r in rows])) if rows else 0.0
-    resid_total_var = float(np.var([r["resid_total"] for r in rows])) if rows else 0.0
-    mean_var_margin = mean_of("var_margin_sim")
-    mean_var_total = mean_of("var_total_sim")
-    aggregates = {
-        "n_games": n,
-        "coverage": {
-            key: coverage_of(key)
-            for key in ("margin_50", "margin_80", "margin_95", "total_50", "total_80", "total_95")
-        },
-        "pit_margin": {
-            "mean": float(np.mean(pits_margin)) if pits_margin else None,
-            "sd": float(np.std(pits_margin)) if pits_margin else None,
-            "ks": _ks_uniform(pits_margin),
-            "deciles": deciles(pits_margin),
-        },
-        "pit_total": {
-            "mean": float(np.mean(pits_total)) if pits_total else None,
-            "sd": float(np.std(pits_total)) if pits_total else None,
-            "ks": _ks_uniform(pits_total),
-            "deciles": deciles(pits_total),
-        },
-        "win_logloss_sim": mean_of("logloss_sim"),
-        "win_logloss_control": mean_of("logloss_control"),
-        "win_brier_sim": mean_of("brier_sim"),
-        "win_brier_control": mean_of("brier_control"),
-        "joint_variance": {
-            "mean_sim_var_margin": mean_var_margin,
-            "realised_resid_var_margin": resid_margin_var,
-            "ratio_margin": (resid_margin_var / mean_var_margin) if mean_var_margin > 0 else None,
-            "mean_sim_var_total": mean_var_total,
-            "realised_resid_var_total": resid_total_var,
-            "ratio_total": (resid_total_var / mean_var_total) if mean_var_total > 0 else None,
-            "mean_corr_home_away_sim": mean_of("corr_home_away_sim"),
-        },
-        "runtime_seconds_total": float(sum(float(r["runtime_seconds"]) for r in rows)),
-        "runtime_seconds_per_game": (
-            float(sum(float(r["runtime_seconds"]) for r in rows)) / n if n else 0.0
-        ),
-        "n_failed_draws_total": int(sum(int(r["n_failed"]) for r in rows)),
-    }
-    return {"aggregates": aggregates, "games": rows}
+    runtime_total = float(sum(float(r["runtime_seconds"]) for r in rows))
+    return {"aggregates": _aggregates_from_rows(rows, runtime_total), "games": rows}
 
 
 def _parse_draw_counts(text: str) -> tuple[int, ...]:

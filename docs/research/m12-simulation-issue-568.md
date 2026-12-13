@@ -40,8 +40,11 @@ One shared pace draw per game, `Normal(pace_mean, pace_sd)` clipped to
 [60, 140]; each team gets `round(pace48)` regulation trips, strictly
 alternating after a jump-ball coin flip. There is no clock micro-model:
 period boundaries are trip counts (regulation = 48 min; each OT = 5 min for
-`max(1, round(pace48·5/48))` trips per team, Python `round`). Rotation
-weights are the draw's regulation-normalised minutes, reused in OT.
+`max(1, round(pace48·5/48))` trips per team, Python `round`). Alternation
+continues across period boundaries — the first OT trip belongs to whichever
+team follows the last regulation trip (no fresh jump ball per OT; NB8
+disclosure). Rotation weights are the draw's regulation-normalised minutes,
+reused in OT.
 
 | Trip outcome | Probability source | Scoring / next state |
 |---|---|---|
@@ -62,7 +65,10 @@ attempts; regulation+OT trips match the frozen rounding rules; OT periods
 
 ## Personnel centering (AC1)
 
-`delta = Σ_p (draw_minutes_p − expected_minutes_p)/240 · effect_p` per side,
+`delta = Σ_p (draw_minutes_p − expected_minutes_p)/48 · effect_p` per side
+(the /48 is the #548 five-player-sum convention: player game weight =
+minutes/48; PR #610 blocker B1 repaired the v1 /240, which understated every
+personnel delta fivefold and personnel variance 25-fold),
 expected minutes = #567 deterministic control renormalised to 240, draw
 minutes = the draw's regulation minutes. Expected-rotation effects are
 computed under the **same** skill state (fixed points, or the same per-draw
@@ -73,12 +79,17 @@ both conversion probabilities,
 defence delta subtracted. There is **no additive margin/bonus term anywhere**
 (grep-asserted in tests); personnel move scores only through these
 conversions. A seeded creator-absence draw (top creator's ~37 expected
-minutes moved to a −1 off-effect bench player) lowers the conversion shift
-(deterministic assertion) and lowers simulated home points and margin
-(end-to-end, 2,500 paired draws). `skill_mode ∈ {fixed, sampled}` ×
+minutes moved to a −1 off-effect bench player) moves the delta by exactly
+`(36.9/48)·(−1−8) = −6.92` pp100 (≈ −6.85 points over a 99-possession game;
+magnitude-asserted in tests), lowers the conversion shift (deterministic
+assertion) and lowers simulated home points and margin (end-to-end, 2,500
+paired draws). `skill_mode ∈ {fixed, sampled}` ×
 `rotation_mode ∈ {expected, sampled}` are separable flags;
-`compare_uncertainty_sources` reports the four cells and the variance
-decomposition (skill / rotation / interaction on Var(margin)).
+`compare_uncertainty_sources` reports the four cells with per-cell SEs and
+paired (common-random-numbers) effect SEs: at the expected rotation the
+skill main effect is identically 0 by centering construction, and skill
+uncertainty enters only through its interaction with sampled rotations
+(noise-dominated at the synthetic effect sizes — labelled in evidence).
 
 ## Outputs and controls
 
@@ -87,13 +98,15 @@ q50/q75/q95), total, margin, win probability, OT probability, blowout
 probability (`BLOWOUT_MARGIN = 20`, either side; home blowout also reported),
 realised pace. Controls: (1) #556 deterministic `regulation_game` at mean
 pace; (2) frozen independent-Poisson control — independent
-Poisson(#556 points) per team (variance = mean; no OT, ties count for
-neither side).
+Poisson(#556 points) per team (variance = mean; no OT, ties split 50/50
+into win probability — NB6 repair; v1 counted ties as non-wins).
 
 ## Calibration headlines
 
-Bounded real run (evidence `/tmp/bil-568-real/evidence.json`, SHA-256
-`e423553980f078290dd927bd55be775d6660d265e1470d8abac70bdcde63c18d`, 172K):
+Bounded real run (evidence `/tmp/bil-568-real-v2/evidence.json`, SHA-256
+`80fd7dfa996247e06cb40a13c03f3f7e8c212a644f2dc905f9266dc366b88816`, 196K;
+simulated draws identical to the v1 run — only the NB6 control tie-split
+and added NB1/B2 diagnostics differ):
 40 Gold 2024-25 games (evenly spaced stride over 1,225 eligible oriented
 games; 5 unoriented scheduled games excluded), 1,000 draws/game, all 40 with
 sampled #567 rotations (full 2,460 team-game panel), #553 rolling pace +
@@ -102,47 +115,61 @@ walk-forward events (2019–2024 loads). Zero failed draws in 40,000.
 
 | Metric (n=40) | Sim | Poisson control / realised |
 |---|---|---|
-| Win log-loss | **0.6554** | 0.6760 |
-| Win Brier | **0.2310** | 0.2409 |
+| Win log-loss | **0.6554** | 0.6724 (tie-split; v1 0.6760, edge −0.0206 → −0.0171) |
+| Win Brier | **0.2310** | 0.2392 (v1 0.2409) |
 | Margin coverage 50/80/95 | 0.600 / 0.925 / 0.975 | intervals slightly wide |
 | Total coverage 50/80/95 | 0.350 / 0.825 / 0.925 | 50% interval narrow; 80/95 near nominal |
 | Margin PIT mean / sd / KS | 0.524 / 0.254 / 0.113 | deciles [2,4,3,3,6,7,2,5,7,1] |
 | Total PIT mean / sd / KS | 0.546 / 0.303 / 0.146 | deciles [2,6,4,4,2,4,1,4,8,5] |
 | Mean sim Var(margin) vs realised resid. var | 281.5 vs 175.8 (ratio 0.62) | margin overdispersed |
 | Mean sim Var(total) vs realised resid. var | 406.5 vs 464.4 (ratio 1.14) | total mildly underdispersed |
-| Mean corr(home, away) in sims | +0.182 | shared-pace coupling (vs 0 by construction in control) |
+| Per-team resid. var (realised vs sim mean) | home 166.3, away 153.8 vs sim ≈176/side | **marginals are right** |
+| Corr(home, away) | sim mean +0.182 vs **realised residual +0.451** | shared coupling too weak (B2 diagnosis) |
 | OT probability | mean 0.023 | realised frequency 0.025 (1/40) |
 | Mean blowout probability (\|margin\| ≥ 20) | 0.256 | — |
 
 All frozen bars clear (margin-80 coverage, PIT KS, win log-loss vs control,
 production-count MCSE), so the verdict is
-**`retain_simulation_for_distribution_use`**. Honest caveats: n=40 is a
-bounded slice, not the full Gold season; margin intervals run wide
-(coverage-80 0.925, variance ratio 0.62) while the total 50% interval runs
-narrow (0.35) — the first transition revisions to consider are margin
-variance (conversion/pace sd) and the central total spread, in that order.
-Personnel deltas are identically zero on this slice (no #548 join in v1 CLI),
-so these headlines test pace + events + rotations only.
+**`retain_simulation_for_distribution_use_PROVISIONAL`** (NB4: the bars were
+frozen in the same commit as the first results, so predeclaration is
+unverifiable from git; the KS bar 0.20 is near the n=40 5% critical value
+≈0.21; margin-80 coverage 0.925 runs ~2σ wide and total-50 0.35 ~1.9σ
+narrow at this n). B2 diagnosis (corrected in PR #610 repair): per-team
+marginal variances are already right (realised 166/154 vs sim ≈176), so the
+margin/total variance-ratio mismatch comes from **too little positive
+shared coupling** — realised residual corr +0.451 vs sim +0.182. The first
+transition revision to consider is therefore a stronger shared game-level
+component (larger shared pace effect and/or a shared scoring-environment
+term), **not** cutting conversion variance, which would shrink the
+already-correct per-team variances and worsen totals. Personnel deltas are
+identically zero on this slice (no #548 join in v1 CLI): these headlines
+test **pace + events** on the real slice (rotations affect only runtime
+there); rotations/personnel are proven synthetically, magnitude-correct
+post-B1.
 
 ## Monte Carlo / runtime budget
 
 Frozen budget: ≤ 1.0 s per game at 2,000 draws on this host, including both
-#567 rotation samplers. Measured: 0.42 s/game at 1,000 draws over the 40
-calibration games (sampled rotations), 0.41 s synthetic base at 1,000;
-≈0.8 s at 2,000 on the synthetic game — inside budget. MC sensitivity
-(3 real games + synthetic, 200/1,000/5,000):
+#567 rotation samplers. Measured (v2 rerun, NB9 subset means over 3 real
+games): 0.42 s/game at 1,000 draws over the 40 calibration games (sampled
+rotations); **0.83 s/game at 2,000 draws measured directly** (synthetic
+0.84 s) — inside budget, no longer interpolated. MC sensitivity
+(3 real games + synthetic):
 
-| Draws | Runtime/game | MCSE win prob | MCSE margin mean |
+| Draws | Runtime/game | MCSE win prob (subset mean) | MCSE margin mean (subset mean) |
 |---|---|---|---|
-| 200 | ~0.08–0.09 s | 0.034–0.035 | ~1.2 pts (synthetic) |
-| 1,000 | ~0.40–0.43 s | 0.015–0.016 | ~0.53 pts (synthetic) |
-| 5,000 | ~2.0–2.2 s | 0.007 | ~0.24 pts (synthetic) |
+| 200 | 0.084 s | 0.0348 | 1.15 pts |
+| 1,000 | 0.416 s | 0.0156 | 0.52 pts |
+| 2,000 | 0.832 s | 0.0110 | 0.37 pts |
+| 5,000 | 2.08 s | 0.0070 | 0.24 pts |
 
 Win probabilities are stable across counts (e.g. game 0022400061: 0.630 /
 0.627 / 0.607 at 200/1,000/5,000). Production labelling: 1,000 draws/game
 (MCSE ≤ 0.016 < 0.02 bar); 2,000 draws where the budget allows. Full real
-CLI wall time 247 s is dominated by the pinned #555 event loads
-(6 seasons ≈ 218 s of the loader budget); evidence on disk 172K.
+CLI wall time ~255 s is dominated by the pinned #555 event loads
+(6 seasons ≈ 218 s of the loader budget); evidence on disk 196K.
+Dead-ball residual clamp (NB1): 0 clipped sides in 2,450 eligible sides
+(min residual +0.0077/FGA) — the clamp never engages on this data.
 
 ## Falsification verdict rule (frozen)
 
@@ -151,14 +178,17 @@ calibration slice: margin 80% coverage ∈ [0.60, 0.95]; margin PIT KS ≤ 0.20;
 sim win log-loss ≤ Poisson control + 0.02; MCSE(win prob) at the labelled
 production draw count ≤ 0.02. Otherwise the verdict is
 `retain_556_deterministic` and the failing bar names the transitions to
-revise (pace/conversion variance, margin transitions, or personnel/
-conversion). Verdict and reasons are emitted by `verdict_from_calibration`
-and recorded in the evidence JSON.
+revise (shared coupling/pace, margin transitions, or personnel/
+conversion — see the B2 diagnosis above). A pass is labelled
+`retain_simulation_for_distribution_use_PROVISIONAL` (NB4). Verdict and
+reasons are emitted by `verdict_from_calibration` and recorded in the
+evidence JSON.
 
 ## Limitations
 
 * No clock/period microstructure: end-of-period states, bonus situations,
-  intentional fouls and garbage time are not modelled; period = trip count.
+  intentional fouls and garbage time are not modelled; period = trip count,
+  and OT trips continue the regulation alternation (no fresh OT jump ball).
 * Ordinary shooting-foul trips shoot exactly 2 FTA (a 3-point foul is not 3
   FTA) and only the final FTA of a trip is reboundable; continuation is the
   same channel probability for FG misses and FT misses (as in #556's lumped

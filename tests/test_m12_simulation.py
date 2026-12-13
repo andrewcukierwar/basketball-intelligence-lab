@@ -65,6 +65,10 @@ def test_creator_absence_moves_efficiency_without_bonus_term():
     draw_minutes[12] = draw_minutes.get(12, 0.0) + creator_minutes
     off_delta, _def_delta = sim.personnel_deltas(game.home_effects, draw_minutes, expected)
     assert off_delta < 0.0  # creator off +8 vs replacement off -1
+    # B1 magnitude: full swap of creator (expected m minutes) to player 12
+    # changes the delta by exactly (m/48) * (eff_12 - eff_1) = (m/48) * -9.
+    assert off_delta == pytest.approx((expected[1] / 48.0) * (-1.0 - 8.0), rel=1e-12)
+    assert off_delta == pytest.approx(-6.92, abs=0.01)
     neutral = sim.adjusted_conversions(game.home_rates, 0.0, 0.0)
     absent = sim.adjusted_conversions(game.home_rates, off_delta, 0.0)
     assert absent.conv_two < neutral.conv_two
@@ -152,6 +156,11 @@ def test_reconciliation_rejects_tampered_draws():
     tampered_trips = replace(draw, home=replace(draw.home, trips=draw.home.trips - 1))
     with pytest.raises(sim.ReconciliationError):
         sim.reconcile_draw(tampered_trips)
+    # NB7: attempts-per-trip cap is re-asserted post-play, not only in-play.
+    tampered_attempts = replace(draw, max_attempts_in_trip=draw.max_attempts_in_trip + 99)
+    with pytest.raises(sim.ReconciliationError):
+        sim.reconcile_draw(tampered_attempts)
+    assert draw.max_attempts_in_trip <= sim.MAX_ATTEMPTS_PER_TRIP
 
 
 def test_seeded_reproducibility_and_pace_coupling():
@@ -243,6 +252,70 @@ def test_player_effect_adapter_from_impact_rating_shape():
     effect = sim.PlayerEffect.from_impact_rating(FakeRating())
     assert effect.player_id == 203507
     assert effect.off_per100 == 3.5
+
+
+def test_full_swap_magnitude_is_minutes_over_48():
+    # B1: swapping m minutes from a to b changes delta by (m/48)*(eff_b-eff_a).
+    game = sim.synthetic_game_input()
+    assert game.home_rotation is not None
+    expected = sim.expected_rotation_minutes(game.home_rotation)
+    draw_minutes = dict(expected)
+    moved = draw_minutes[2]
+    draw_minutes[2] = 0.0
+    draw_minutes[7] = draw_minutes.get(7, 0.0) + moved
+    off_delta, def_delta = sim.personnel_deltas(game.home_effects, draw_minutes, expected)
+    eff2 = game.home_effects[2]
+    eff7 = game.home_effects[7]
+    assert off_delta == pytest.approx((moved / 48.0) * (eff7.off_per100 - eff2.off_per100))
+    assert def_delta == pytest.approx((moved / 48.0) * (eff7.def_per100 - eff2.def_per100))
+
+
+def test_poisson_control_ties_split_half():
+    home = np.array([10.0, 10.0, 5.0, 9.0])
+    away = np.array([10.0, 5.0, 5.0, 9.0])
+    plain = sim.summarize_arrays(home, away)
+    split = sim.summarize_arrays(home, away, tie_split=True)
+    assert plain.tie_prob == pytest.approx(0.75)
+    assert plain.win_prob_home == pytest.approx(0.25)
+    assert split.win_prob_home == pytest.approx(0.625)
+
+
+def test_deadball_residual_diagnostics():
+    game = sim.synthetic_game_input()
+    diag = sim.deadball_diagnostics(game.home_rates)
+    assert diag["clipped"] is False
+    assert diag["residual_per_fga"] == pytest.approx(0.02, abs=1e-9)
+    clipped = sim.SimulationRates.from_team_rates(
+        Rates(
+            three_share=0.4,
+            made_two_per_fga=0.3,
+            made_three_per_fga=0.2,
+            turnovers_per_possession=0.1,
+            free_throws_per_fga=0.05,
+            ft_conversion=0.75,
+            separate_trips_per_fga=0.05,
+            and_ones_per_fga=0.0,
+            continuation=0.0,
+        )
+    )
+    diag2 = sim.deadball_diagnostics(clipped)
+    assert diag2["clipped"] is True
+    assert diag2["per_fga_used"] == 0.0
+
+
+def test_verdict_is_labelled_provisional():
+    calibration = {
+        "aggregates": {
+            "n_games": 40,
+            "coverage": {"margin_80": 0.80},
+            "pit_margin": {"ks": 0.10},
+            "win_logloss_sim": 0.65,
+            "win_logloss_control": 0.67,
+        }
+    }
+    verdict, reasons = sim.verdict_from_calibration(calibration)
+    assert verdict == "retain_simulation_for_distribution_use_PROVISIONAL"
+    assert any("PROVISIONAL" in reason for reason in reasons)
 
 
 def test_output_dir_refuses_overwrite(tmp_path):
