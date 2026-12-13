@@ -1390,6 +1390,7 @@ V2 remains the event source of record.
 - **Consequence.** Pregame coach values change on absence dates and same-day changes. Earlier v3 coach builds are superseded, and their replay numbers are not comparable.
 - **Links:** [#524](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/524)
 
+<<<<<<< HEAD
 ## ADR-0076 — Era-1 pre-minutes/total-REB heads and the no-mean-imputation router (amendment to ADR-0069) (#492)
 
 - **Date:** 2026-12-13.
@@ -1403,3 +1404,18 @@ V2 remains the event source of record.
   - **Explicit non-claims.** ABA/NBA `person_id` continuity (Erving/Barry canaries) is out of scope and unmeasured; `LeagueDash*` pre-1996 reach and team TOV recording from 1973–74 remain maintainer-pilot-unverified gates; 1946–93 game-level data remains blocked-external on the #502 maintainer capture.
 - **Consequence.** Era-1 ratings before 1951 carry per-game semantics and the widest bands by construction; any future Era-1 implementation must implement the §2 router as specified rather than reusing the modern SPM prior path.
 - **Links:** [#492](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/492), ADR-0069, ADR-0051
+=======
+## ADR-0076 — Substitution-split ledgers adopted; split-segment RAPM advancement gate not met (#484)
+
+- **Date:** 2026-12-13.
+- **Status:** Accepted (closure decision for #484 under the 2026-12-13 M12 data audit; docs-only, no data rebuild, no model refit).
+- **Evidence class:** Original (governance decision on Experimental replay evidence). Accounting facts are Documented from the pinned v1-reviewed build and re-verified read-only at closure; RAPM/luck numbers are Experimental and retrospective (2021–23 cohorts already inspected).
+- **Decision.**
+  - **Data adopted, build pinned.** The `stint-split-v1-reviewed` four-ledger build (5,705,050 segments over 4,648,737 accepted possessions; 100% reconciliation per the pilot checks) remains the canonical substitution-split source for features, denominators and accounting. It is not rebuilt in place. Frozen `model_row.parquet` builds and all R1/R2/M11 freeze hashes are untouched.
+  - **Stored-weight limitation recorded.** Stored v1 `possession_weight` is clock-proportional with zero weight on stopped-clock segments (776,193 segments holding 241,548 segment FTA, reproduced read-only). The corrected replay's FT-aware shares (`exposure_ms + 1s + 4s/FTA`, normalised within possession) are a fit-time assumption only. Downstream #547/#548 inherit the stored-weight limitation knowingly, as their docs state. A persisted FT-aware v1.1 exposure output is future optional work in a new directory only.
+  - **AC4 gate negative/inconclusive.** In the disposition-controlled corrected replay against a refit-on-frozen-keys baseline (not frozen R-model predictions), segment-arm ΔMSE is −0.605 [−1.145, −0.069] overall but −0.297 [−0.906, +0.287] on stable and −0.407 [−2.518, +1.796] on playoffs: the registered gate (upper bound ≤ 0 on each slice) fails on stable/playoff slices. Segment-vs-pooled is −0.073 [−0.258, +0.103]. The falsification clause is not triggered (every segment-vs-baseline point estimate is negative; nothing shown worse), and noninferiority is not established. No retrospective "no worse" margin rerun on the inspected 2021–23 cohorts is pursued.
+  - **AC3 closed on denominator grounds (retrospective tolerance).** Pooled causal luck estimate +0.096 [−0.145, +0.333] pts/100 is sufficient for denominator purposes under a retrospectively defined tolerance (pooled CI contains 0 and swing < 0.35 pts/100) — explicitly not a preregistered pass. Heterogeneity (stable-minus-full −0.781; season/playoff swings) is carried as a stated limitation; #547's `raw` choice already embodies it.
+  - **Default unchanged.** The frozen single-lineup RAPM remains the default RAPM design. The split ledger is used for accounting, denominators and features, not as a replacement RAPM training table.
+- **Unchanged:** ADR-0014, ADR-0015, ADR-0051, ADR-0058 and all frozen baselines, freezes and model-row artifacts; the v1 registered spec text (amended only by the v1.1 sections in [stint-split-possession-spec.md](research/stint-split-possession-spec.md)).
+- **Links:** [#484](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/484), [#495](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/495), [#547](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/547), [#548](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/548), [spec v1.1](research/stint-split-possession-spec.md), [results](research/stint-split-possession-results.md), [audit/corrected replays](research/m12-data-remediation.md)
+>>>>>>> origin/main
