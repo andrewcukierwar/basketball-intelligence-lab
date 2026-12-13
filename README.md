@@ -43,6 +43,7 @@ Our first objective is to reproduce the published methodology behind Taylor Snar
 - [Data-source audit](docs/data-sources.md)
 - [Canonical data contracts](docs/data-contracts.md)
 - [2022–23 possession pilot](docs/data-pilot.md)
+- [Stint-split FT-aware v1.1 exposure build (#628)](docs/research/stint-split-ftaware-results.md)
 - [Synthetic offensive/defensive RAPM](docs/research/rapm-synthetic.md)
 - [M2 RAPM baseline report and gate assessment](docs/research/rapm-m2-report.md)
 - [EPM fidelity gap audit, R1++ readiness gate and result index (#213)](docs/research/epm-fidelity-audit-and-readiness.md)
