@@ -74,8 +74,10 @@ passing candidates the lowest-RMSE one is selected (declared tie-break
 order: `direct_game_trained`, then `simulated`). The
 simulated-vs-direct matchup is reported paired but is not a gate. The
 contract's separate matched-minutes-variant comparison for the
-integrated-game decision (#572–574) is reported here through the two
-minutes-matched control arms; gating against that variant belongs to the
+integrated-game decision (#572–574) is reported here only in the weaker
+form of the two minutes-matched control arms (#548 prior-only direct
+controls at identical projected minutes — not the M11 ten-arm rerun at
+matched minutes); gating against that variant belongs to the
 #572 registration.
 
 ## Common set and expansion (frozen)
@@ -151,7 +153,11 @@ degradation +0.0110 / +0.0636 > 0.001). Gate 3 passes (25 weeks).
 `direct_game_trained` passes gates 5–7 (|bias| 0.328 ≤ 1.0; prob bias
 +0.0007 ≤ 0.02; safety-slice relative increase +0.83% ≤ 2%, slice
 n=274); `simulated` fails gates 5–7 (|bias| 1.526; prob bias −0.0451;
-safety increase +12.37%). → `passes_all_computable_gates = false` for
+safety increase +12.37%). (The safety slice covers 274 of 300 rows
+(91%) — it barely isolates a risk group — and its prespecified composite
+was fixed in code constants during this repair, after the first run's
+slice results were visible; it only makes selection stricter and cannot
+flip the null.) → `passes_all_computable_gates = false` for
 both candidates (controls likewise, reported with `selectable = false`).
 Selection: `null_insufficient_evidence`; retained reference
 `ten_arm_reference`; gate 4 (independent reproduction)
@@ -232,7 +238,7 @@ the direct inputs are).
 | Paired loss + reliability for margin/win/total | **Done** on common set | Week/game bootstraps, reliability bins, calibration slopes in evidence |
 | Player lines / team components paired loss, reliability, sharpness/coverage | **Excluded** | No reconciled player-line outputs in this study's scope (#557/#569 separate); interval sharpness/coverage reported for the simulation slice only, direct/ten-arm intervals are frozen-σ points, not predictive intervals |
 | Uncertainty propagation vs fixed rates | **Excluded** | No fixed-rate common-set run here; #568 synthetic cells are the existing evidence |
-| Runtime / memory | **Done** | Runner wall 347 s, draws 127 s, peak RSS ≈1.18 GiB (evidence) |
+| Runtime / memory | **Done** | Repair-runner wall 352.9 s, draws 127.6 s, peak RSS 1,207,779,328 B ≈1.125 GiB (evidence) |
 | Missed deadlines | **Excluded** | Retrospective replay has no live origin deadlines; belongs to a prospective/live rehearsal |
 | Selection table + rejected variants | **Done** | Gate table per arm (candidates + controls/baselines, selectable flags) |
 | One locked configuration per output | **Excluded** | Only the game-margin output is in scope and no configuration was selected (`null_insufficient_evidence`); per-output locks for totals/player lines are follow-up work. Ten-arm implied total is n/a (margin-only fixture) |
