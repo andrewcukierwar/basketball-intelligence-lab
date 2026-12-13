@@ -28,8 +28,9 @@ point deltas are positive for assists (+0.30 to +0.41) and turnovers
 is adopted** (this does not disturb #559's own verdict that direct recent
 rates were retained over the opportunity level step for rebounds/assists).
 Rejection scope, verbatim: **count-rule creators flagged by #557
-recent-team proxy, almost entirely opening-week starters; test says
-essentially nothing about mid-season creator absence** — nor about true
+recent-team proxy on the unconditional surface, almost entirely
+opening-week starters; test says essentially nothing about mid-season
+creator absence** — nor about true
 primary-creator absence, which remains untestable without a dated
 availability source. The flagged creators are established,
 high-projected-minutes starters (median expected 32.6 min; 112 of 183
@@ -234,9 +235,9 @@ are unit-tested.
   (k/12), 0 of 183 are trade-first-game, and 112 are starter-proxy —
   established starters whose recent-team windows are depressed at
   season open, not returns/trades as a class. Rejection scope verbatim:
-  **count-rule creators flagged by #557 recent-team proxy, almost
-  entirely opening-week starters; test says essentially nothing about
-  mid-season creator absence.**
+  **count-rule creators flagged by #557 recent-team proxy on the
+  unconditional surface, almost entirely opening-week starters; test
+  says essentially nothing about mid-season creator absence.**
 - **Small, few-cluster absent slice.** 183 unconditional absent slates
   over five seasons (Gold pooled 1,526 rows, Silver 523), but the
   Monday-week intervals rest on 4 (Gold pooled), 3 (Silver), 4 and 2

@@ -78,8 +78,9 @@ Frozen #609 design (fixed here before any scored run, no fitted weights):
   turnovers either also beat it or are not significantly worse (the
   paired interval is not wholly above zero). Otherwise retain
   ``opportunity_alloc`` as shipped by #559 and record the rejection scope
-  as: count-rule creators flagged by #557 recent-team proxy, almost
-  entirely opening-week starters; test says essentially nothing about
+  as: count-rule creators flagged by #557 recent-team proxy on the
+  unconditional surface, almost entirely opening-week starters; test
+  says essentially nothing about
   mid-season creator absence. Absent-slice week intervals rest on 2-4
   Monday-week clusters and are labelled unreliable in the evidence.
 
@@ -174,8 +175,9 @@ FALSIFICATION_RULE: dict[str, Any] = {
     ),
     "else": (
         "retain opportunity_alloc (#559); rejection scope: count-rule creators "
-        "flagged by #557 recent-team proxy, almost entirely opening-week starters; "
-        "test says essentially nothing about mid-season creator absence"
+        "flagged by #557 recent-team proxy on the unconditional surface, almost "
+        "entirely opening-week starters; test says essentially nothing about "
+        "mid-season creator absence"
     ),
     "absent_slice_week_clusters": (
         "creator-absent paired Monday-week intervals rest on 2-4 week clusters "
@@ -1191,8 +1193,9 @@ def falsification_verdict(results: Mapping[str, Any]) -> dict[str, Any]:
         "adopt_count_creator_alloc": adopt,
         "retained_arm_if_not_adopted": CONTROL_ARM,
         "rejection_scope": (
-            "count-rule creators flagged by #557 recent-team proxy, almost "
-            "entirely opening-week starters; test says essentially nothing "
+            "count-rule creators flagged by #557 recent-team proxy on the "
+            "unconditional surface, almost entirely opening-week starters; test "
+            "says essentially nothing "
             "about mid-season creator absence (and does not reject true "
             "primary-creator absence redistribution)"
         ),
