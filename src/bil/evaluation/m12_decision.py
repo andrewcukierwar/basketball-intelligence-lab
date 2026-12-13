@@ -590,10 +590,10 @@ _REGISTRY_ROWS: tuple[tuple[int, str, str, str, str], ...] = (
     ),
     (
         573,
-        "open",
+        "closed",
         "sub_issue",
-        "docs/research/m12-cohort-issue-573.md; stacked 8640c3c",
-        "skipped trial recorded; merge pending lead",
+        "docs/research/m12-cohort-issue-573.md; PR #617 merged (2656997b)",
+        "skipped trial recorded; cohort guard merged via PR #617, closed 2026-12-13",
     ),
     (
         574,

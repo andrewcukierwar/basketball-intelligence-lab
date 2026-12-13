@@ -26,7 +26,7 @@ verdict string.
 | #572 certified manifest (superseded) | `/private/tmp/bil572/prereg-repair2.json` (32,797 B) | `manifest_sha256 7a50c1d366019bf811c9e7f193308655466cc8cc4fdd13620869af80e6d2c517`; file SHA-256 `f1f8789cc0bd7682670a8ab696876aabfd1cb5ae8806a6a03e00545eabc23e2d` | bound alongside the rebuilt hash with the six-field drift disclosure below; fails #572 verification on current code only at the minutes-source pin |
 | #573 skipped-trial record | `/tmp/m12-cohort-573-skipped-trial.json` | `record_sha256 254543a762cd932d2056936f275b1786eec71e28e1110e0df9fd44e1aadfc2ce`; file SHA-256 `ce3f23fe439a3d7dd27f802685e693f489db9b39528456af03b5d557ca3188a9` | zero forecasts/receipts/dates; recorded_at `2026-12-13T06:06:07.630577+00:00` |
 | #541 qualification verdicts | inside the verified manifest (`controls.ten_arm_reference.statuses`) | comparator pins `148eeb0c…3150f`, weights `fdfc9160…cf42e`, freeze `cd692f28…230f7`, report `e2c3b383…aca4cb14` | nine arms `retrospective_only`; `ei_daily` `conditionally_ready` (below) |
-| #574 decision record (this run) | `/tmp/m12-decision-574.json` | `decision_sha256 63d9280400210b325554ed2551505a86c31521158496aeec534a3033583e69ab` | canonical hash over bound inputs + verdicts; rerun byte-identical |
+| #574 decision record (this run) | `/tmp/m12-decision-574-repair.json` | `decision_sha256 8813d7e5a0a8342e94e96d47df9e18d69378a8c14c1cca020ead458a687e84a0` | canonical hash over bound inputs + verdicts; rerun byte-identical. Supersedes `63d92804…` from the first build, whose #48 registry row for #573 was stale minutes before PR #617 merged (2026-12-13T06:39:53Z, commit `2656997b`); the rebuild diff is exactly that row + counts + hash |
 
 ## Bound-input recomputation (what the builder actually checks)
 
@@ -166,12 +166,16 @@ the schedule denominator pinned before the first origin.
 ## #48 reconciliation (summary)
 
 The decision record encodes a curated registry as data (as-of 2026-12-13,
-from gh reads; the module makes no gh/network calls): the 40 core sub-issues
+from gh reads at the rebuild run, 2026-12-13T06:43Z; the module makes no
+gh/network calls). The hashed `as_of_date` stays date-only deliberately so
+reruns of the builder from the same bound artifacts reproduce the record
+byte-identically; within that day, #573 is recorded closed via PR #617
+(merged 2026-12-13T06:39:53Z): the 40 core sub-issues
 #535–#574 plus the 11 integration/data PRs cited in #48's body (#575, #577,
-#578, #582–#588, #596) — 51 rows: **47 closed, 3 open (#571, #573, #574),
+#578, #582–#588, #596) — 51 rows: **48 closed, 2 open (#571, #574),
 1 blocked (#544)**. The #48 body fetched for this run still leaves boxes
-unchecked for 18 gh-closed sub-issues (#541, #545, #548–#551, #558–#560,
-#562, #564–#570, #572); a draft checklist update for the lead to post after
+unchecked for 19 gh-closed sub-issues (#541, #545, #548–#551, #558–#560,
+#562, #564–#570, #572, #573); a draft checklist update for the lead to post after
 merge is in `docs/agent-runs/2026-12-12-issue-574.md` (this issue does not
 edit #48). Per-item evidence links are in the registry in the decision
 record and in `m12_decision.RECONCILIATION_REGISTRY`.
@@ -193,7 +197,10 @@ product work.
 - Clean-copy import sim (copied `src/tests/pyproject` to a fresh tree):
   FS-free import succeeds and the decision tests pass there.
 - Real CLI run binding the actual artifacts above produces
-  `63d92804…` byte-identically on rerun; overwrite is refused (exit 2).
+  `8813d7e5a0a8342e94e96d47df9e18d69378a8c14c1cca020ead458a687e84a0`
+  byte-identically on rerun; overwrite is refused (exit 2). Programmatic
+  diff vs the superseded `63d92804…` record is limited to registry row
+  #573 (state/source/note), counts (47/3→48/2), and `decision_sha256`.
 
 ## Reproduce
 
@@ -203,7 +210,7 @@ PYTHONPATH=src /path/to/.venv/bin/python -m bil.evaluation.m12_decision \
   --certified-manifest /private/tmp/bil572/prereg-repair2.json \
   --skipped-record /tmp/m12-cohort-573-skipped-trial.json \
   --candidate-evidence /private/tmp/bil571/evidence.json \
-  --output /tmp/m12-decision-574.json
+  --output /tmp/m12-decision-574-repair.json
 PYTHONPATH=src /path/to/.venv/bin/python -m pytest tests/test_m12_decision.py -q
 ```
 

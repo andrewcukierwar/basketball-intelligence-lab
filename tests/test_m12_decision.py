@@ -241,8 +241,8 @@ def test_registry_covers_exact_expected_set() -> None:
     assert {row["issue"] for row in registry} == set(md.EXPECTED_REGISTRY_ISSUES)
     assert len(registry) == 51
     assert record["reconciliation_48"]["counts"] == {
-        "closed": 47,
-        "open": 3,
+        "closed": 48,
+        "open": 2,
         "blocked": 1,
         "total": 51,
     }
