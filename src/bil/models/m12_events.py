@@ -263,7 +263,9 @@ def offense_counts(
     if channel == "ft_conversion":
         return _pair(row.ftm, row.fta)
     if channel == "orb_share_box":
-        return _pair(row.oreb, _add(row.oreb, opp.dreb))
+        # row.dreb already stores the opponent's DREB (build_event_rows:
+        # dreb=target.opp_dreb); swapping again via opp.dreb would add own DREB.
+        return _pair(row.oreb, _add(row.oreb, row.dreb))
     if channel == "orb_share_incl_team_pilot":
         numerator = _add(pilot.pilot_oreb_credited, pilot.pilot_team_oreb)
         denominator = _add(
@@ -306,7 +308,7 @@ def reconstruct_rates(row: TeamGameEventRow, opp: TeamGameEventRow) -> dict[str,
     )
     rates["orb_share_incl_team_box_oreb"] = safe_rate(
         _add(row.oreb, row.team_oreb_box),
-        _add(row.oreb, row.team_oreb_box, opp.dreb),
+        _add(row.oreb, row.team_oreb_box, row.dreb),
     )
     return rates
 

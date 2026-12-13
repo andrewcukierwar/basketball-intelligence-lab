@@ -143,6 +143,20 @@ admitted Gold team-game has zero FTA and drops out of ft_conversion scoring
 (fail-closed, counted in the JSON). Full per-channel log-loss/Brier/Poisson
 deltas, calibration bins and mode counts are in the evidence JSON.
 
+## Errata (#602)
+
+The `orb_share_box` candidate published with #555 double-swapped defensive
+rebounds: `TeamGameEventRow.dreb` already stores the opponent's DREB
+(`build_event_rows` sets `dreb=target.opp_dreb`), but the candidate added
+`opp.dreb` — the row team's own DREB — giving own-OREB + own-DREB instead of
+own-OREB + opponent-DREB (max |p_candidate − p_true| = 0.0311, mean 0.0089
+on Gold). Fixed forward in #602 (branch `codex/m12-602`; the
+`orb_share_incl_team_box_oreb` derivative shared the same term). The tables
+and evidence above are historical as published and are not rewritten. #566
+verdict impact is nil (reviewer-verified with true denominators: beta
++0.0101/+0.0121 vs shipped, Δlogloss −0.0000953 vs shipped −0.0001040; its
+outcome denominators already used own-OREB + opponent-DREB).
+
 ## Reuse for #556
 
 `expected_event_counts(forecast, possessions=, fga=, reboundable_misses=)`
@@ -154,7 +168,7 @@ component estimates and need not agree exactly.
 
 ## Fixtures
 
-`tests/test_m12_events.py` (20 tests): repeated misses in one possession;
+`tests/test_m12_events.py` (21 tests): repeated misses in one possession;
 late intentional foul (FT trip, committed foul, no invented possession,
 FTA/FGA = 2.0 scored as a rate); and-one + retained technical FT + dead team
 turnover; missed-final-FT offensive continuation; zero opportunities;
