@@ -179,6 +179,8 @@ FORBIDDEN_FEATURE_SUBSTRINGS: tuple[str, ...] = (
     "outcome",
     "actual_margin",
     "final_score",
+    "home_score",
+    "away_score",
 )
 
 
@@ -1142,6 +1144,20 @@ def verify_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     ):
         raise ValueError("candidate qualifies flags are inconsistent with the identity/evidence")
     if not synthetic:
+        # Code-owned #571 outcome pin: the real #571 evidence file encodes its
+        # selection as selected_candidate == SELECTED_NONE (null_insufficient_
+        # evidence; CANDIDATE_EVIDENCE_571["selected_candidate"] carries the same
+        # value, though the extracted evidence block differs from the constant
+        # in prose fields such as "source"). No evidence-file path is pinned in
+        # the manifest to re-extract from, so the outcome is pinned by constant:
+        # a future qualifying candidate requires a code/version change here,
+        # exactly like the producer ceilings. This blocks the consistent-
+        # forgery attack (identity/label/qualifies/selected flipped together).
+        _require_eq(
+            "selection evidence selected_candidate",
+            selected,
+            SELECTED_NONE,
+        )
         _require_eq("retained reference", evidence.get("retained_reference"), "ten_arm_reference")
         _require_eq(
             "reproduction status",
@@ -1153,6 +1169,19 @@ def verify_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
             evidence.get("evidence_sha256"),
             str(CANDIDATE_EVIDENCE_571["evidence_sha256"]),
         )
+        evaluated_block = evidence.get("evaluated")
+        if not isinstance(evaluated_block, Mapping):
+            raise ValueError("selection evidence is missing its evaluated-candidate block")
+        for evaluated_arm in ("direct_game_trained", "simulated"):
+            entry = evaluated_block.get(evaluated_arm)
+            if (
+                not isinstance(entry, Mapping)
+                or entry.get("passes_all_computable_gates") is not False
+            ):
+                raise ValueError(
+                    f"selection evidence for {evaluated_arm} does not record a failing "
+                    "gate outcome under the #571 selection"
+                )
     # Arm-status ceilings against the code-owned producer classification.
     ceilings = default_ten_arm_statuses()
     if not synthetic:
@@ -1358,12 +1387,16 @@ def verify_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
         leakage_pass=leakage_pass_recomputed,
         leakage_reasons=[],
     )
-    if rederived["decision"] != readiness.get("decision"):
-        raise ValueError("readiness decision differs from the re-derived decision")
-    if rederived["prerequisites"] != readiness.get("prerequisites"):
-        raise ValueError("readiness prerequisites differ from the re-derived prerequisites")
-    if rederived["missing_prerequisites"] != readiness.get("missing_prerequisites"):
-        raise ValueError("missing-prerequisite list differs from the re-derived list")
+    # Entire-block equality: downstream readers (#573) may consume enroll /
+    # reduced_diagnostic / note fields that a decision-only comparison would
+    # let a reseal forge while keeping decision == readiness_no_go.
+    if dict(readiness) != rederived:
+        differing = sorted(
+            key
+            for key in set(readiness) | set(rederived)
+            if readiness.get(key) != rederived.get(key)
+        )
+        raise ValueError(f"readiness block differs from the re-derived block at {differing}")
     if synthetic and rederived["decision"] == "enroll_go":
         raise ValueError(
             "synthetic-fixture manifests cannot verify as enroll_go "
@@ -1440,8 +1473,10 @@ def score_sealed_forecasts(
     the exact outcome-key denylist are rejected. Outcomes are read only here,
     after every receipt is sealed. Per-contrast ``passes_primary_gates`` mirrors
     the decision gates: contract floor + 1% relative + week interval < 0 +
-    ≥20 nonempty weeks + win-log-loss / mean-error / home-win-bias safeguards
-    (computed on the paired subset); paired coverage is reported globally.
+    ≥20 nonempty weeks + win-log-loss / mean-error / home-win-bias safeguards,
+    all computed on the paired subset (the relative gate uses paired-subset
+    RMSEs for both arms, never full-arm RMSEs over unpaired rows); paired
+    coverage is reported globally.
     """
     import numpy as np
 
@@ -1538,9 +1573,16 @@ def score_sealed_forecasts(
                 draws=int(draws),
                 seed=int(seed),
             )
-            cand_rmse = float(arms_out[arm]["margin_rmse"])
-            ctrl_rmse = float(arms_out[control]["margin_rmse"])
-            rel = (ctrl_rmse - cand_rmse) / ctrl_rmse if ctrl_rmse > 0 else None
+            # Relative gate on the PAIRED subset only (same games both arms):
+            # full-arm RMSEs would credit unpaired rows the control never faced.
+            paired_margin = margin_a[idx_a]
+            paired_candidate_rmse = float(np.sqrt(np.mean((paired_margin - pred_a[idx_a]) ** 2)))
+            paired_control_rmse = float(np.sqrt(np.mean((paired_margin - pred_b[idx_b]) ** 2)))
+            rel = (
+                (paired_control_rmse - paired_candidate_rmse) / paired_control_rmse
+                if paired_control_rmse > 0
+                else None
+            )
             ci = boot.get("delta_rmse_ci95")
             reasons: list[str] = []
             if boot.get("delta_rmse") is None or float(boot["delta_rmse"]) > -CONTRACT_FLOOR_POINTS:
@@ -1557,7 +1599,6 @@ def score_sealed_forecasts(
                 y = np.asarray(hw, dtype=np.float64)
                 return float(np.mean(-(y * np.log(p) + (1.0 - y) * np.log(1.0 - p))))
 
-            paired_margin = margin_a[idx_a]
             paired_hw = hw_a[idx_a]
             ll_degradation = _logloss(prob_a[idx_a], paired_hw) - _logloss(prob_b[idx_b], paired_hw)
             mean_margin_error = float(np.mean(pred_a[idx_a] - paired_margin))
@@ -1571,8 +1612,10 @@ def score_sealed_forecasts(
             contrasts[f"{arm}_minus_{control}"] = {
                 **boot,
                 "relative_improvement": rel,
+                "paired_candidate_rmse": paired_candidate_rmse,
+                "paired_control_rmse": paired_control_rmse,
                 "required_reduction_points": max(
-                    CONTRACT_FLOOR_POINTS, MIN_REL_IMPROVEMENT * ctrl_rmse
+                    CONTRACT_FLOOR_POINTS, MIN_REL_IMPROVEMENT * paired_control_rmse
                 ),
                 "safeguards_on_paired_subset": {
                     "win_log_loss_degradation": ll_degradation,

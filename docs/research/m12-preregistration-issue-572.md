@@ -7,12 +7,12 @@ prospective dates are enrolled by this study** (enrollment is #573, after a go
 decision). The separate #170/#542–#544 minutes experiment keeps its own protocol
 and clock; nothing here enrolls it or makes a minutes claim.
 
-**Headline: readiness NO-GO.** Frozen manifest `3394595a…b188e742` (file
-`prereg-repair.json`, 32,717 bytes, SHA-256 `a7c01bb4…0b827c9`; real CLI runtime
-10.37 s) records `decision: readiness_no_go` with every prerequisite except
-leakage structural checks failing on the evidence in hand. This supersedes the
-pre-repair manifest `e99ad845…` — see the repair addendum at the end for exactly
-which fields moved and why.
+**Headline: readiness NO-GO.** Frozen manifest `7a50c1d3…80e6d2c517` (file
+`prereg-repair2.json`, 32,797 bytes, SHA-256 `f1f8789c…45eabc23e2d`; real CLI
+runtime 10.12 s) records `decision: readiness_no_go` with every prerequisite
+except leakage structural checks failing on the evidence in hand. This
+supersedes `3394595a…` (and before it `e99ad845…`) — see the repair addenda at
+the end for exactly which fields moved at each step and why.
 
 | Prerequisite for `enroll_go` | Status | Evidence |
 |---|---|---|
@@ -150,15 +150,15 @@ all computed from actual files/objects in this run:
 
 | Pin | Value |
 |---|---|
-| Manifest (`manifest_sha256`) | `3394595a5c4397370b8899186d06015e84a4ce161ec84e8ef0d902a9b188e742` |
-| File SHA-256 / size | `a7c01bb401db8662fdd463c824c4e219e5f8dc5a7a2b492b1f58fc7070b827c9` / 32,717 bytes |
-| #541 comparator manifest | `9b82ed3b…80eacc` (per-run; timing-free digest `fe182e9d…` reproduces) |
+| Manifest (`manifest_sha256`) | `7a50c1d366019bf811c9e7f193308655466cc8cc4fdd13620869af80e6d2c517` |
+| File SHA-256 / size | `f1f8789cc0bd7682670a8ab696876aabfd1cb5ae8806a6a03e00545eabc23e2d` / 32,797 bytes |
+| #541 comparator manifest | `f29e478c…c79` (per-run; timing-free digest `fe182e9d…` reproduces) |
 | Comparator pins / weights | `148eeb0c…3150f` / `fdfc9160…cf42e` |
 | Freeze / report SHA-256 | `cd692f28…230f7` / `e2c3b383…aca4cb14` |
 | Pace | 99.92825203252032 (frozen pin) |
 | EI refresh config pin | `d68bcb1c…b655` (`EI_REFRESH_EQUIVALENCE_REASON` blocking) |
 | Minutes control | #545 `availability-calibration-issue-545-v1` + #567 `m12-rotations-issue-567-v1` `deterministic_control`; source digest `fb9b47c7…d1d` |
-| Scorer | `m12-preregistration-scorer-v1`, code SHA-256 `6372c995…06e8e` (repaired scorer; verify recomputes it from the module file) |
+| Scorer | `m12-preregistration-scorer-v1`, code SHA-256 `c43444cd…ccee29b` (repaired scorer; verify recomputes it from the module file) |
 | Candidate evidence (#571 JSON) | SHA-256 `503fb704…f6c`, selection `null_insufficient_evidence` |
 
 Also pinned: candidate identity **none** (#571 outcome, gate-4
@@ -203,7 +203,7 @@ incumbent exports are pinned comparator identity under #541, not a live feed.
 
 ## Blind rehearsal (retrospective; proves machinery only)
 
-Two bounded phases in the real CLI run (10.37 s wall):
+Two bounded phases in the real CLI run (10.12 s wall):
 
 1. **#540 delivery machinery, outcome-blind, simulated clocks** (6 fixture games):
    all 6 bundles admitted on time through witness sealing + independent reader
@@ -250,7 +250,7 @@ builder/`decide_readiness` level — a fabricated all-pass fixture reaches
 - Re-running the real CLI reproduces the timing-free comparator digest but not
   the sealed manifest hash byte-for-byte, because the rehearsal block contains
   that run's timestamped sealed payloads (and the #541 comparator manifest hash
-  carries its own run timings); `prereg-repair.json` above is the certified
+  carries its own run timings); `prereg-repair2.json` above is the certified
   record of this run.
 
 ## #573 handoff (what enrollment would require)
@@ -312,12 +312,49 @@ by the timing-free projection), and the per-run digests
 is unchanged). Every decision, protocol, sample-size and status field is
 byte-identical; the decision remains `readiness_no_go` and verifies.
 
+### Focused re-review repair (round 2: three should-fix gaps)
+
+- **Candidate forgery (A):** verify now pins
+  `selection_evidence_571.selected_candidate` to the code-owned #571 outcome
+  `SELECTED_NONE` for non-synthetic manifests (the real #571 evidence file
+  encodes `selection.selected_candidate = "null_insufficient_evidence"`; the
+  extracted block differs from the module constant only in prose fields such as
+  `source`, so the *outcome value* is pinned by constant — no evidence-file
+  path is pinned in the manifest to re-extract from) and requires both evaluated
+  candidates to record failing gates. A consistent four-field forgery
+  (identity/label/qualifies/selected flipped together + reseal) is rejected
+  (`test_verify_rejects_consistent_candidate_forgery`).
+- **Readiness block equality (B):** verify now requires the **entire** readiness
+  block to deep-equal the re-derived block (including `enroll` and
+  `reduced_diagnostic.can_support_beat_m11_ensemble_claim`, which #573 may
+  read). Resealed flips of either field are rejected.
+- **Paired relative gate (C):** the scorer's relative-improvement gate now uses
+  **paired-subset RMSEs** for both arms (new fields
+  `paired_candidate_rmse`/`paired_control_rmse`; `required_reduction_points`
+  likewise paired; the absolute floor was already paired via the week bootstrap
+  delta). Reviewer fixture (tie on 300→200 shared games + 100 exact
+  candidate-only rows) now fails with paired relative improvement 0% instead of
+  reporting a full-arm illusion. Safeguards were already paired-subset and are
+  unchanged. Also: `home_score`/`away_score` added to the forbidden receipt
+  substrings (receipts carrying outcome-score keys are now rejected, matching
+  the registered claim; the scorer still reads only `margin_pred`/`win_prob`).
+
+**Hash move, exactly:** rebuilt manifest `7a50c1d3…` differs from `3394595a…`
+only in `features/forbidden_substrings` and `scorer/rejects_receipt_fields`
+(15 → 17 entries: `home_score`, `away_score` added), `scorer/code_sha256`
+(`6372c995…` → `c43444cd…`: the paired-relative scorer fix is in the registered
+scorer module, so its pin must move — the `3394595a…` record is superseded and
+now correctly fails verification), and the per-run digests
+`sealed_payloads_digest`/`bundle_encoding_probe`/`comparator_manifest_sha256`.
+Every decision, protocol, sample-size and status field is byte-identical; the
+decision remains `readiness_no_go` and verifies.
+
 ## Reproduce
 
 ```bash
 PYTHONPATH=src /path/to/.venv/bin/python -m bil.evaluation.m12_preregistration \
   --data "$ROOT/data" \
-  --output /private/tmp/bil572/prereg-repair.json \
+  --output /private/tmp/bil572/prereg-repair2.json \
   --per-season-days 2 --rehearsal-games 6 \
   --candidate-evidence /private/tmp/bil571/evidence.json
 PYTHONPATH=src /path/to/.venv/bin/python -m pytest tests/test_m12_preregistration.py -q

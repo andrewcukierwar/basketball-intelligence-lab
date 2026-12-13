@@ -255,6 +255,55 @@ def test_verify_rejects_resealed_tampering(mutator: Any) -> None:
         mp.verify_manifest(tampered)
 
 
+def test_verify_rejects_consistent_candidate_forgery() -> None:
+    """All four candidate fields flipped coherently + reseal must still reject.
+
+    GAP A: string-comparing the stored evidence SHA alone let an attacker set
+    selected_candidate/identity/identity_label/qualifies together and clear the
+    qualifying-candidate prerequisite. Verify now pins selected_candidate to
+    the code-owned #571 outcome (SELECTED_NONE).
+    """
+    forged = copy.deepcopy(_manifest())
+    forged["candidate"]["identity"] = "direct_game_trained"
+    forged["candidate"]["identity_label"] = "direct_game_trained"
+    forged["candidate"]["qualifies"] = True
+    forged["candidate"]["reasons"] = []
+    forged["candidate"]["selection_evidence_571"]["selected_candidate"] = "direct_game_trained"
+    forged["readiness"] = mp.decide_readiness(
+        candidate_id="direct_game_trained",
+        candidate_qualifies=True,
+        candidate_reasons=[],
+        ten_arm_statuses=forged["controls"]["ten_arm_reference"]["statuses"],
+        matched_minutes_qualified=False,
+        matched_minutes_reasons=forged["controls"]["matched_minutes_variant"][
+            "qualification_reasons"
+        ],
+        sample_precision=forged["sample_size"],
+        leakage_pass=True,
+    )
+    assert forged["readiness"]["prerequisites"]["qualifying_candidate"] is True
+    with pytest.raises(ValueError, match="selected_candidate"):
+        mp.verify_manifest(mp.seal_manifest(forged))
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        lambda m: m["readiness"].__setitem__("enroll", True),
+        lambda m: m["readiness"]["reduced_diagnostic"].__setitem__(
+            "can_support_beat_m11_ensemble_claim", True
+        ),
+    ],
+)
+def test_verify_rejects_resealed_readiness_subfield_flips(mutator: Any) -> None:
+    """GAP B: whole readiness block must equal the re-derived block, not just
+    decision/prerequisites/missing (enroll/reduced fields are #573-readable)."""
+    sealed = _manifest()
+    tampered = mp.seal_manifest(_tamper(sealed, mutator))
+    with pytest.raises(ValueError, match="readiness block"):
+        mp.verify_manifest(tampered)
+
+
 def test_verify_rejects_reviewer_multifield_reseal_attack() -> None:
     """Replicates the Opus review repro: forge every readiness-bearing input,
     recompute the sample block + decision coherently, reseal — must still fail.
@@ -518,6 +567,8 @@ def test_scorer_rejects_market_and_outcome_fields_in_receipts() -> None:
         ("bookmaker_odds", 1.9),
         ("actual_margin", 5.0),
         ("moneyline", 1.9),
+        ("home_score", 110),
+        ("away_score", 105),
     ):
         bad = [dict(r) for r in rows]
         bad[0][field] = value
@@ -582,6 +633,54 @@ def test_scorer_gates_include_weeks_and_safeguards() -> None:
     ]
     assert short_contrast["passes_primary_gates"] is False
     assert "fewer_than_20_nonempty_weeks" in short_contrast["gate_reasons"]
+
+
+def test_scorer_relative_gate_uses_paired_subset_only() -> None:
+    """GAP C reviewer fixture: candidate ties the control on every shared game
+    but adds exact-match rows the control never faced. Full-arm RMSEs would
+    credit an ~18% 'improvement'; the paired relative gate must fail at 0%."""
+    rows: list[dict[str, Any]] = []
+    outcomes: dict[Any, dict[str, Any]] = {}
+    start = date(2024, 10, 21)  # Monday
+    for i in range(300):
+        day = start + timedelta(days=(i // 8) * 7 + (i % 3))
+        margin = float(((i * 7) % 31) - 15) or 3.0
+        outcomes[i] = {"margin": margin, "day": day}
+        if i < 200:
+            # Shared games: candidate and both controls identical (offset +3).
+            for arm in ("cand", "ten_arm_reference", "matched_minutes_variant"):
+                pred = margin + 3.0
+                rows.append(
+                    {
+                        "game_id": i,
+                        "arm": arm,
+                        "margin_pred": pred,
+                        "win_prob": _phi(pred / 13.5),
+                        "day": day,
+                    }
+                )
+        else:
+            # Candidate-only exact rows: dilute full-arm RMSE, never paired.
+            rows.append(
+                {
+                    "game_id": i,
+                    "arm": "cand",
+                    "margin_pred": margin,
+                    "win_prob": _phi(margin / 13.5),
+                    "day": day,
+                }
+            )
+    scored = mp.score_sealed_forecasts(rows, outcomes, expected_games=300, draws=200)
+    contrast = scored["contrasts_vs_controls"]["cand_minus_ten_arm_reference"]
+    assert contrast["paired_candidate_rmse"] == pytest.approx(3.0)
+    assert contrast["paired_control_rmse"] == pytest.approx(3.0)
+    assert contrast["relative_improvement"] == pytest.approx(0.0)
+    assert (
+        scored["arms"]["cand"]["margin_rmse"] < scored["arms"]["ten_arm_reference"]["margin_rmse"]
+    )
+    assert contrast["passes_primary_gates"] is False
+    assert "relative_improvement_below_1pct" in contrast["gate_reasons"]
+    assert "point_estimate_above_contract_floor" in contrast["gate_reasons"]
 
 
 # --- rehearsal: failure recording (pure) + real #540 machinery -------------------------
