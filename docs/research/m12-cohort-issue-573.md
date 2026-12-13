@@ -2,7 +2,7 @@
 
 Parent #48. Implementation: `src/bil/evaluation/m12_cohort.py`
 (`m12-cohort-issue-573-v1`, scorer `m12-cohort-independent-scorer-v1`), tests
-`tests/test_m12_cohort.py` (30 synthetic tests). Evidence class: enrollment
+`tests/test_m12_cohort.py` (31 synthetic tests). Evidence class: enrollment
 guard + skipped-trial record; all grading machinery is proven on
 synthetic/rehearsal fixtures only.
 
@@ -96,7 +96,13 @@ admits **one payload per game slot** (its slot grammar is
 multi-arm games are witnessed as one bundle payload committing to every arm's
 core at a single witnessed instant (`witness_bundle_payload`, tested with all
 three arms of a game through one slot); per-arm envelopes remain supported for
-single-arm checks. A verified envelope's `seen` instant *is* the freeze
+single-arm checks. The bundle commits to the **first** receipt per arm, and
+each receipt is additionally bound to its own witnessed arm payload: a later
+correction whose core differs from `bundle["arms"][arm]` is rejected
+(`witness_payload_mismatch`, `clock_source=witness_failed`) even when its
+freeze instant matches the witnessed time — witness verification of the first
+receipt never transfers to unwitnessed correction content. A verified
+envelope's `seen` instant *is* the freeze
 instant for the clock checks and must equal the receipt's claimed `frozen_at`
 (mismatch ⇒ rejected); every verdict reports `clock_source`
 (`witness_verified` only on a passing envelope, else honestly
@@ -119,10 +125,12 @@ calls (`simulate_games`, `score_fold`, `forecast_minutes`,
 `deterministic_control`, `generate_*`/`simulate_*`/`forecast_*`, …) and finds
 none; direct imports are limited to the #571/#572 registered-constant sources
 plus lazy #540/#538 loaders. Importing this module *does* transitively load
-generator modules through those constant sources (measured in a fresh
-interpreter: `bil.models.m12_direct_margin`, `bil.models.m12_simulation`,
-`bil.models.m12_rotations`, `bil.models.availability_calibration`,
-`bil.evaluation.m12_reference`, `bil.evaluation.m12_qualify`; the lazy witness
+generator modules through those constant sources (measured lower bound in a
+fresh interpreter, not exhaustive — including `bil.models.m12_direct_margin`,
+`bil.models.m12_simulation`, `bil.models.m12_rotations`,
+`bil.models.availability_calibration`, `bil.evaluation.m12_reference`,
+`bil.evaluation.m12_qualify`, `bil.models.m12_frozen_candidate`,
+`bil.models.m12_events`, `bil.models.m12_luck`, among others; the lazy witness
 and postgame modules are *not* loaded at import) — so independence is
 call-site/data-flow based, not import-graph based, and no claim of the latter
 kind is made. It reproduces the paired estimates and Monday
@@ -286,6 +294,23 @@ fresh CLI run differs only in `recorded_at` (hence the consequent hash).
 Counts after repair: 30 cohort tests; subset (cohort+preregistration+
 delivery+frozen-candidate) 130 passed; full suite 2629 passed, 4 skipped;
 ruff/format/mypy-strict clean; clean-copy import sim barred identically.
+
+**Focused re-review (one new blocker, N1×N3 interaction):** bundle mode
+checked the envelope against the store-derived bundle (built from the first
+receipt per arm) but never bound *this* receipt to the witnessed arm payload,
+so an invalid first receipt (e.g. `win_prob=1.7`) sitting in the bundle let a
+later correction with different content claim `witness_verified` at the same
+witnessed instant. Fixed exactly as prescribed: bundle-mode receipts must
+satisfy `witness_payload_for_receipt(receipt)` minus `prev_receipt_id` ==
+`body["arms"][arm]`, else `witness_payload_mismatch` + `witness_failed`.
+Regression test covers the invalid-first/witnessed-correction repro, the
+honest first-receipt path (unchanged, cores are the bundle source), and the
+prior tamper behaviour (store core change ⇒ derived-bundle mismatch ⇒ all
+arms `witness_failed`). Counts after this fix: 31 cohort tests, subset 131
+passed; skipped-trial record still reproduces `254543a7…` byte-identically at
+the original `recorded_at` (guard path untouched). The B2 measured-modules
+list is now phrased as a lower bound (“including … among others”); the
+six-module assertion remains as a minimum.
 
 ## Reproduce
 

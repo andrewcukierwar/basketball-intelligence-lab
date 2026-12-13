@@ -814,8 +814,10 @@ def test_b2_scorer_calls_no_generation_apis(tmp_path: Path) -> None:
     assert "imports no forecast-generation" not in doc
     assert "calls no forecast-generation function" in doc
     assert "transitively loads generator modules" in doc
+    assert "not exhaustive" in doc  # measured module list is a lower bound
     # sys.modules reality: transitive generator modules ARE loaded at import
-    # (via #571/#572); lazy witness/postgame modules are not.
+    # (via #571/#572 — asserted here as a six-module lower bound, not exhaustive);
+    # lazy witness/postgame modules are not.
     src_dir = str(Path(mc.__file__).resolve().parents[2])
     env = {**os.environ, "PYTHONPATH": src_dir}
     code = (
@@ -935,6 +937,99 @@ def test_n2_store_witness_tokens_drive_clock_source(tmp_path: Path) -> None:
     labelled = mc.verify_receipt_store(store, manifest=manifest)
     assert labelled["admitted"] == 3
     assert labelled["clock_source_counts"] == {"self_reported_with_unverified_witness_token": 3}
+
+
+def test_bundle_correction_with_unwitnessed_core_not_witness_verified(tmp_path: Path) -> None:
+    """Blocker repro: bundle commits the FIRST (invalid) core per arm; a later
+    correction with a different core was never witnessed and must not be
+    labelled witness_verified, while honest first receipts still verify."""
+    from bil.evaluation.m12_witness import encode, initialize, open_receipt, submit
+
+    manifest = _synthetic_go_manifest()
+    manifest_sha = str(manifest["manifest_sha256"])
+    gid = _game_id(31)
+    now0 = datetime.now(UTC)
+    tip = now0 + timedelta(minutes=28)
+    generated = now0 - timedelta(minutes=1)
+    arms = (
+        ("synthetic_candidate_fixture", 4.0, 1.7),  # invalid: prob out of range
+        ("ten_arm_reference", 7.0, 0.7),
+        ("matched_minutes_variant", 6.5, 0.65),
+    )
+
+    def build(frozen: datetime) -> list[dict[str, Any]]:
+        rows: list[dict[str, Any]] = []
+        prev: str | None = None
+        for arm, pred, prob in arms:
+            row = mc.make_sealed_receipt(
+                game_id=gid,
+                arm=arm,
+                margin_pred=pred,
+                win_prob=prob,
+                day=tip.date(),
+                scheduled_tip=tip,
+                actual_tip=tip + timedelta(minutes=2),
+                generated_at=generated,
+                frozen_at=frozen,
+                model_version="synthetic-fixture-v1",
+                model_sha256=_arm_pin(manifest, arm),
+                manifest_sha256=manifest_sha,
+                prev_receipt_id=prev,
+            )
+            prev = str(row["receipt_id"])
+            rows.append(row)
+        return rows
+
+    placeholders = build(generated)
+    bundle = mc.witness_bundle_payload(placeholders)
+    root = tmp_path / "witness-bundle-correction"
+    public = initialize(root)
+    raw = submit(root, gid, encode(bundle))
+    seen, body = open_receipt(public, gid, raw)
+    assert body == bundle
+    firsts = build(seen)
+    correction = mc.make_sealed_receipt(
+        game_id=gid,
+        arm="synthetic_candidate_fixture",
+        margin_pred=-11.0,
+        win_prob=0.3,
+        day=tip.date(),
+        scheduled_tip=tip,
+        actual_tip=tip + timedelta(minutes=2),
+        generated_at=generated,
+        frozen_at=seen,
+        model_version="synthetic-fixture-v1",
+        model_sha256=_arm_pin(manifest, "synthetic_candidate_fixture"),
+        manifest_sha256=manifest_sha,
+        correction_of=str(firsts[0]["receipt_id"]),
+        prev_receipt_id=str(firsts[2]["receipt_id"]),
+    )
+    receipts = mc.attach_witness_tokens([*firsts, correction], bundle_raw_by_game={gid: raw})
+    report = mc.verify_sealed_receipts(receipts, manifest=manifest, witness_public=public)
+    verdicts = {v["arm"] + (":corr" if v["index"] == 3 else ""): v for v in report["verdicts"]}
+    # Honest first receipts: bundle source cores verify as witnessed.
+    assert verdicts["synthetic_candidate_fixture"]["clock_source"] == "witness_verified"
+    assert "value_out_of_range" in verdicts["synthetic_candidate_fixture"]["reasons"]
+    assert verdicts["ten_arm_reference"]["admitted"] is True
+    assert verdicts["ten_arm_reference"]["clock_source"] == "witness_verified"
+    assert verdicts["matched_minutes_variant"]["admitted"] is True
+    # Correction: content never witnessed -> rejected, NOT witness_verified.
+    corr = verdicts["synthetic_candidate_fixture:corr"]
+    assert corr["admitted"] is False
+    assert "witness_payload_mismatch" in corr["reasons"]
+    assert corr["clock_source"] == "witness_failed"
+    assert corr["clock_source"] != "witness_verified"
+    # Prior burn behaviour preserved: tampering an arm core in the store
+    # changes the derived bundle, so every arm fails witness verification.
+    tampered = [dict(r) for r in firsts]
+    tampered[1]["margin_pred"] = float(tampered[1]["margin_pred"]) + 1.0
+    tampered_report = mc.verify_sealed_receipts(
+        tampered, manifest=manifest, witness_by_slot={gid: (public, raw)}
+    )
+    assert tampered_report["admitted"] == 0
+    assert all(v["clock_source"] == "witness_failed" for v in tampered_report["verdicts"]), (
+        tampered_report["verdicts"]
+    )
 
 
 def test_n3_first_valid_freeze_stands_invalid_then_valid_admits() -> None:

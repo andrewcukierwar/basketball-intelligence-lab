@@ -31,10 +31,13 @@ When enrollment legitimately opens in a future cycle, the machinery here:
   the sealed receipts and verified outcomes (the #538 postgame adapter shape).
   The scorer **calls no forecast-generation function** — an AST call-site test
   pins that no scorer/receipt path invokes a generation API. Importing this
-  module transitively loads generator modules (measured in a fresh
-  interpreter: ``bil.models.m12_direct_margin``, ``bil.models.m12_simulation``,
+  module transitively loads generator modules (measured lower bound in a
+  fresh interpreter, not exhaustive — including
+  ``bil.models.m12_direct_margin``, ``bil.models.m12_simulation``,
   ``bil.models.m12_rotations``, ``bil.models.availability_calibration``,
-  ``bil.evaluation.m12_reference``, ``bil.evaluation.m12_qualify``) because the
+  ``bil.evaluation.m12_reference``, ``bil.evaluation.m12_qualify``,
+  ``bil.models.m12_frozen_candidate``, ``bil.models.m12_events``,
+  ``bil.models.m12_luck``, among others) because the
   #571/#572 modules supplying the registered constants import them; the
   independence claim is therefore call-site and data-flow based, not
   import-graph based. Paired estimates, Monday week-block intervals,
@@ -862,12 +865,28 @@ def verify_sealed_receipts(
                         reasons.append("witness_unverifiable")
                     clock_source = "witness_failed"
                 else:
-                    witness_seen = _seen_c
-                    if witness_seen != frozen:
-                        reasons.append("witness_clock_mismatch")
-                        clock_source = "witness_failed"
-                    else:
-                        clock_source = "witness_verified"
+                    _arm_ok = True
+                    if _bundle:
+                        # The bundle commits to the FIRST receipt per arm; a
+                        # later correction whose own core differs was never
+                        # witnessed, however valid its clocks look. Bind THIS
+                        # receipt to the witnessed arm payload (prev excluded,
+                        # exactly as witness_bundle_payload strips it).
+                        _arms_body = _body_c.get("arms")
+                        _arm_body = _arms_body.get(arm) if isinstance(_arms_body, Mapping) else None
+                        _own = witness_payload_for_receipt(receipt)
+                        _own.pop("prev_receipt_id", None)
+                        if _arm_body != _own:
+                            reasons.append("witness_payload_mismatch")
+                            clock_source = "witness_failed"
+                            _arm_ok = False
+                    if _arm_ok:
+                        witness_seen = _seen_c
+                        if witness_seen != frozen:
+                            reasons.append("witness_clock_mismatch")
+                            clock_source = "witness_failed"
+                        else:
+                            clock_source = "witness_verified"
         elif _has_token:
             clock_source = "self_reported_with_unverified_witness_token"
         effective_frozen = witness_seen if witness_seen is not None else frozen
