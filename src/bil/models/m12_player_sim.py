@@ -2755,6 +2755,13 @@ def _load_real_slates(
 
 
 # --- evidence / CLI -------------------------------------------------------------------
+# Output guard: local copy of the FIXED #559 pattern (m12_rebound_assist
+# _is_repo_root/_find_repo_root/_output_repo_roots, PR #608) rather than an
+# import of its private helpers (avoids cross-module coupling to private
+# names). Marker-based detection is layout-independent: it works in the
+# checkout layout and in the pip-installed layout (where module-__file__
+# walks find no marker but cwd/output-ancestor walks still detect an
+# explicit in-repo destination). See #559/#595 lessons.
 
 _REPO_ROOT_MAX_HOPS = 16
 
@@ -2766,6 +2773,7 @@ def _is_repo_root(path: Path) -> bool:
 
 
 def _find_repo_root(start: Path) -> Path | None:
+    """Nearest ancestor (bounded hops, start included) carrying the repo marker."""
     current = start.resolve()
     for _ in range(_REPO_ROOT_MAX_HOPS + 1):
         if _is_repo_root(current):
@@ -2777,6 +2785,15 @@ def _find_repo_root(start: Path) -> Path | None:
 
 
 def _output_repo_roots(resolved: Path) -> tuple[Path, ...]:
+    """Repo roots relevant to one output path.
+
+    Candidates come from bounded marker walks up from the cwd, from this
+    module's location (checkout layout: ``src/bil/models`` parents; installed
+    layout: site-packages parents normally carry no marker), and from the
+    output's own ancestors — so an explicit in-repo destination is refused
+    whatever the cwd, and a legitimate outside path (e.g. under /tmp) is
+    accepted from any cwd.
+    """
     roots: list[Path] = []
     for start in (Path.cwd(), Path(__file__).resolve().parent, resolved.parent):
         root = _find_repo_root(start)
@@ -2786,6 +2803,7 @@ def _output_repo_roots(resolved: Path) -> tuple[Path, ...]:
 
 
 def _require_output_outside_repo(output: Path) -> Path:
+    """Resolve ``output`` and refuse it if it lies inside any repo root."""
     resolved = output.resolve()
     for root in _output_repo_roots(resolved):
         if resolved.is_relative_to(root):

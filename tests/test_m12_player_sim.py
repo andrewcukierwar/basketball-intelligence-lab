@@ -463,25 +463,55 @@ def test_paired_generation_bit_identical_to_simulate_games():
         assert our_draw.pace_draw == ref_draw.pace_draw
 
 
-def test_cli_refuses_inside_repo_and_overwrite(tmp_path):
+def test_cli_refuses_inside_repo_and_overwrite(tmp_path, monkeypatch):
+    """Guard coverage in both layouts (mirrors #559's fixed tests).
+
+    The repo root is derived from THIS test file (``tests/`` parent), never
+    from the module's ``__file__``: in the pip-installed layout the module
+    lives under site-packages, whose parents are not a repo root, and a
+    module-derived "inside" path would not be in any repository at all
+    (the PR #613 CI failure). The guard itself is marker-based and walks
+    from cwd, module location, and the output's own ancestors.
+    """
     from pathlib import Path
 
-    repo_root = Path(ps.__file__).resolve().parents[3]
-    inside = repo_root / "evidence-569-test.json"
+    repo_root = Path(__file__).resolve().parents[1]
     kwargs = dict(
         data_root=None,
         synthetic_only=True,
         seed=1,
-        draws_per_game=10,
-        synthetic_draws=10,
+        draws_per_game=3,
+        synthetic_draws=3,
         max_games=1,
         panel_games=1,
         event_mode="priors",
     )
-    with pytest.raises(ValueError, match="outside the repository"):
-        ps.run_evidence(output=inside, forecasts_csv=None, **kwargs)
-    assert not inside.exists()
-    existing = tmp_path / "evidence.json"
+    inside = repo_root / "evidence-569-test.json"
+    try:
+        # (a) cwd = repo root + explicit in-repo output -> refused, no file.
+        monkeypatch.chdir(repo_root)
+        with pytest.raises(ValueError, match="outside the repository"):
+            ps.run_evidence(output=inside, forecasts_csv=None, **kwargs)
+        assert not inside.exists()
+        # (a2) forecasts output inside the repo is likewise refused.
+        with pytest.raises(ValueError, match="outside the repository"):
+            ps.run_evidence(output=tmp_path / "ev.json", forecasts_csv=inside, **kwargs)
+        assert not inside.exists()
+        assert not (tmp_path / "ev.json").exists()
+        # (b) cwd = repo subdir + repo-root output -> refused, no file.
+        monkeypatch.chdir(repo_root / "docs")
+        with pytest.raises(ValueError, match="outside the repository"):
+            ps.run_evidence(output=inside, forecasts_csv=None, **kwargs)
+        assert not inside.exists()
+    finally:
+        inside.unlink(missing_ok=True)
+    # (c) cwd = /tmp + /tmp output -> accepted (light synthetic build).
+    monkeypatch.chdir(tmp_path)
+    accepted = tmp_path / "evidence.json"
+    ps.run_evidence(output=accepted, forecasts_csv=None, **kwargs)
+    assert accepted.exists()
+    # (d) overwrite refusals for both outputs; sentinels intact.
+    existing = tmp_path / "evidence-existing.json"
     existing.write_text("sentinel", encoding="utf-8")
     with pytest.raises(FileExistsError):
         ps.run_evidence(output=existing, forecasts_csv=None, **kwargs)
