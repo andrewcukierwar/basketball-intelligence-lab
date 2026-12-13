@@ -7,10 +7,12 @@ prospective dates are enrolled by this study** (enrollment is #573, after a go
 decision). The separate #170/#542–#544 minutes experiment keeps its own protocol
 and clock; nothing here enrolls it or makes a minutes claim.
 
-**Headline: readiness NO-GO.** Frozen manifest `e99ad845…d7df0ef` (file
-`prereg-final.json`, 32,766 bytes, SHA-256 `b43bab46…a85`; real CLI runtime
-9.82 s) records `decision: readiness_no_go` with every prerequisite except
-leakage structural checks failing on the evidence in hand:
+**Headline: readiness NO-GO.** Frozen manifest `3394595a…b188e742` (file
+`prereg-repair.json`, 32,717 bytes, SHA-256 `a7c01bb4…0b827c9`; real CLI runtime
+10.37 s) records `decision: readiness_no_go` with every prerequisite except
+leakage structural checks failing on the evidence in hand. This supersedes the
+pre-repair manifest `e99ad845…` — see the repair addendum at the end for exactly
+which fields moved and why.
 
 | Prerequisite for `enroll_go` | Status | Evidence |
 |---|---|---|
@@ -148,23 +150,33 @@ all computed from actual files/objects in this run:
 
 | Pin | Value |
 |---|---|
-| Manifest (`manifest_sha256`) | `e99ad845c614b550862faef95707d4286f6c558ab389cf6778d36d402d7df0ef` |
-| File SHA-256 / size | `b43bab46642a004e324818a74314f3de895a567a53a3aa1c0ccc87008408ba85` / 32,766 bytes |
-| #541 comparator manifest | `f0d1cc9ad79a06b9dfe3c1ecdde25351554dc971a5e871d37dbf9639e25543cb` |
+| Manifest (`manifest_sha256`) | `3394595a5c4397370b8899186d06015e84a4ce161ec84e8ef0d902a9b188e742` |
+| File SHA-256 / size | `a7c01bb401db8662fdd463c824c4e219e5f8dc5a7a2b492b1f58fc7070b827c9` / 32,717 bytes |
+| #541 comparator manifest | `9b82ed3b…80eacc` (per-run; timing-free digest `fe182e9d…` reproduces) |
 | Comparator pins / weights | `148eeb0c…3150f` / `fdfc9160…cf42e` |
 | Freeze / report SHA-256 | `cd692f28…230f7` / `e2c3b383…aca4cb14` |
 | Pace | 99.92825203252032 (frozen pin) |
 | EI refresh config pin | `d68bcb1c…b655` (`EI_REFRESH_EQUIVALENCE_REASON` blocking) |
 | Minutes control | #545 `availability-calibration-issue-545-v1` + #567 `m12-rotations-issue-567-v1` `deterministic_control`; source digest `fb9b47c7…d1d` |
-| Scorer | `m12-preregistration-scorer-v1`, code SHA-256 `6f06df45…a028c29` |
+| Scorer | `m12-preregistration-scorer-v1`, code SHA-256 `6372c995…06e8e` (repaired scorer; verify recomputes it from the module file) |
 | Candidate evidence (#571 JSON) | SHA-256 `503fb704…f6c`, selection `null_insufficient_evidence` |
 
 Also pinned: candidate identity **none** (#571 outcome, gate-4
 `pending_external_reproduction`), both controls and their statuses, feature
 allowlist, clocks, retraining policy, uncertainty draws (1,000/game, seed 568),
-compute caps, inspected-window exclusions, schedule/missing/stopping rules, and
-the readiness inputs from which `verify_manifest` re-derives the decision
-(including reseal-tamper checks on the decision, disclaimer and sample size).
+compute caps, inspected-window exclusions, and schedule/missing/stopping rules.
+`verify_manifest` does **not** trust readiness-bearing fields from the manifest:
+it requires candidate identity to match the #571 selection evidence, caps every
+arm status at the code-owned producer-table ceiling (`ei_daily` can never exceed
+`conditionally_ready` while its equivalence is unconfirmed, and the blocking
+reason must remain present), pins sample anchors/bound and the
+freeze/report/pins/weights/pace to module constants (freeze/report re-derived
+from committed files when the loader is available), recomputes the scorer and
+minutes-control file hashes, re-runs allowlist validation for leakage (no stored
+flag is trusted), and requires enrollment to stay not-enrolled with null dates
+and clocks/caps/retraining/schedule blocks to equal module constants. Synthetic
+fixtures (`pin_source="synthetic_fixture"`) may carry fabricated pins but verify
+refuses any `enroll_go` for them.
 
 ## Leakage proof (structural)
 
@@ -174,29 +186,38 @@ bookmaker/sportsbook/betting, external-live/live-rating, outcome fields).
 Tests pin this for `closing_spread`, `market_moneyline`, `external_live_*`,
 `actual_margin`, `dk_odds`, etc. A tampered input mapping carrying
 `closing_spread`/`external_live_rating`/`moneyline_odds` projects to the identical
-allowlist and identical manifest hash. The sole external-derived inputs are the
+allowlist (the identical manifest hash then follows near-tautologically — the
+projection equality and the builder rejection are the real checks). The sole
+external-derived inputs are the
 frozen #349 pins inside the #541 comparator manifest — hashed before any window;
 mutating them breaks the comparator digest and this manifest's hash, and no live
 external rating or closing quote can enter a forecast or the selection. The
 scorer (`score_sealed_forecasts`) reads only sealed receipts plus outcomes
-supplied after close and rejects receipts carrying outcome/market fields
-(tested). Scope note, stated plainly: this proves live external/market/outcome
+supplied after close and rejects any receipt key containing a forbidden
+substring (`closing_line`, `odds`, …) or an exact outcome key (tested; the
+scorer itself only ever reads `margin_pred`/`win_prob`, so this makes the
+registered claim true structurally rather than merely in effect). Scope note,
+stated plainly: this proves live external/market/outcome
 data cannot affect forecasts or selection *under this protocol*; the frozen
 incumbent exports are pinned comparator identity under #541, not a live feed.
 
 ## Blind rehearsal (retrospective; proves machinery only)
 
-Two bounded phases in the real CLI run (9.82 s wall):
+Two bounded phases in the real CLI run (10.37 s wall):
 
 1. **#540 delivery machinery, outcome-blind, simulated clocks** (6 fixture games):
    all 6 bundles admitted on time through witness sealing + independent reader
    (`admitted: 6`); fault pass recorded `missing 1, duplicate 1, unverifiable 1,
    invalid_correction 1, admitted 2`; partial-input bundles rejected; post-seal
-   minutes scoring reproduced exactly on re-scoring (MAE vs synthetic actuals:
-   fixture 0.0, proportional 0.267, rolling 3.875); external-field probe left
-   scores unchanged. Sealed-payload digest `57dfc8be…932`. Fixture games/clocks
-   are synthetic stand-ins — this phase proves receipts and scoring mechanics,
-   not readiness of any arm (per #541).
+   minutes scoring is deterministic on re-scoring (`scoring_reproduced` re-runs
+   the same pure function over the same receipts — a reproducibility check, not
+   independent rescoring). MAE vs synthetic actuals (fixture 0.0 **by
+   construction** — the synthetic actuals are the fixture arm's own sealed
+   minutes — proportional 0.267, rolling 3.875) are distances from that planted
+   reference, not forecast skill. The external-field probe fields are never read
+   by the scoring function (projection/determinism mechanics only). Fixture
+   games/clocks are synthetic stand-ins — this phase proves receipts and scoring
+   mechanics, not readiness of any arm (per #541).
 2. **Bounded #541 prior-date comparator rerun** (2 game-days/season, 2023–2025):
    archived exports 6/6 successes for every arm; EI 2026 refresh 1 success
    (2026-11-15) and 1 recorded failure (`no_games_on_day`, 2026-12-01). Timing-free
@@ -205,9 +226,12 @@ Two bounded phases in the real CLI run (9.82 s wall):
    nine missing live producers.
 
 Synthetic tests additionally pin rehearsal failure recording (reason codes kept,
-never raised), scorer gate pass/fail on planted forecasts, and every readiness
-branch — including a fabricated all-pass fixture, labelled synthetic, which is
-the only `enroll_go` path and exists solely to prove the logic.
+never raised), scorer gate pass/fail on planted forecasts (now including the
+≥20-week and safeguard gates, the true intersection paired count, substring
+receipt rejection, and missing-day rejection), and every readiness branch at the
+builder/`decide_readiness` level — a fabricated all-pass fixture reaches
+`enroll_go` there solely to prove the logic, but `verify_manifest` refuses
+`enroll_go` for any synthetic-fixture manifest, so it can never enroll anything.
 
 ## Limitations
 
@@ -216,14 +240,18 @@ the only `enroll_go` path and exists solely to prove the logic.
 - Sample-size anchors are delta-method inversions of published intervals (normal
   approximation, no week-clustering design effect beyond the #571 week anchor);
   the adopted anchor is the most conservative direct-vs-ten-arm value, and the
-  no-go survives even the most optimistic anchor.
+  no-go survives even the most optimistic anchor. Caveat: the #570 anchors are
+  game-cluster intervals while the decision gate is week-cluster; any positive
+  within-week correlation would only *raise* the required n, so this caveat
+  strengthens rather than weakens the precision no-go.
 - The T−30 prospective origin differs from #571's daily-cutoff replay origin;
   carrying any future candidate across that change requires re-pinning (fresh
   registration rule), which the manifest records rather than assumes away.
 - Re-running the real CLI reproduces the timing-free comparator digest but not
   the sealed manifest hash byte-for-byte, because the rehearsal block contains
-  that run's timestamped sealed payloads; `prereg-final.json` above is the
-  certified record of this run.
+  that run's timestamped sealed payloads (and the #541 comparator manifest hash
+  carries its own run timings); `prereg-repair.json` above is the certified
+  record of this run.
 
 ## #573 handoff (what enrollment would require)
 
@@ -247,12 +275,49 @@ pinned in a fresh sealed manifest, independently reviewed before its first origi
    before the first origin, with the window strictly after 2026-12-01 and after
    registration, and the scorer run only after window close.
 
+## Repair addendum (independent review: one HIGH blocker + one should-fix)
+
+The first version's `verify_manifest` re-derived readiness from manifest-internal
+fields only, so a coherent multi-field reseal (flags + upgraded statuses +
+inflated bound + recomputed sample block) verified as `enroll_go`, and single
+resealed fields (origin clock, enrollment flag, freeze/scorer hashes) also
+passed. Repaired in `verify_manifest`: candidate identity must match the #571
+evidence outcome; arm statuses are capped at the code-owned
+`default_ten_arm_statuses()` ceilings (EI ≤ `conditionally_ready` with its
+blocking reason present); anchors/bound, freeze/report (loader-derived when
+available, constants otherwise), comparator pins/weights, pace, enrollment
+(not-enrolled, null dates), clocks, compute caps, retraining, schedule and
+secondary blocks must equal module constants; scorer/minutes file hashes are
+recomputed; leakage is re-run through allowlist validation rather than trusting
+a stored flag; synthetic-fixture manifests are refused `enroll_go` on verify.
+`test_verify_rejects_reviewer_multifield_reseal_attack` replicates the exact
+review repro and now fails verification.
+
+Scorer repairs (its pinned hash is part of the registration): paired count is
+now the **intersection of game keys across all primary arms** (reviewer repro
+reported 20/20 from 1 shared game; now 1/20 with coverage gate failing);
+receipt rejection is by **forbidden substring** on keys (`closing_line`,
+`odds`, …) plus the exact outcome denylist, making the registered claim true;
+receipts without `day`/`week_monday` are rejected instead of silently week 0;
+`passes_primary_gates` now also requires ≥20 nonempty weeks and the
+log-loss/mean-error/home-win-bias safeguards on the paired subset.
+
+**Hash move, exactly:** rebuilt manifest `3394595a…` differs from `e99ad845…`
+only in `scorer/code_sha256` (`6f06df45…` → `6372c995…`: the scorer above is
+the registered scorer, so its pin must move — the old manifest now correctly
+fails verification), `rehearsal/delivery/process_peak_mib_at_attempt` (removed
+by the timing-free projection), and the per-run digests
+`sealed_payloads_digest`/`bundle_encoding_probe`/`comparator_manifest_sha256`
+(timestamped rehearsal payloads; the timing-free comparator digest `fe182e9d…`
+is unchanged). Every decision, protocol, sample-size and status field is
+byte-identical; the decision remains `readiness_no_go` and verifies.
+
 ## Reproduce
 
 ```bash
 PYTHONPATH=src /path/to/.venv/bin/python -m bil.evaluation.m12_preregistration \
   --data "$ROOT/data" \
-  --output /private/tmp/bil572/prereg-final.json \
+  --output /private/tmp/bil572/prereg-repair.json \
   --per-season-days 2 --rehearsal-games 6 \
   --candidate-evidence /private/tmp/bil571/evidence.json
 PYTHONPATH=src /path/to/.venv/bin/python -m pytest tests/test_m12_preregistration.py -q

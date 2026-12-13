@@ -24,10 +24,28 @@ FAKE_MINUTES_IDENTITY: dict[str, Any] = {
 }
 
 
+def _real_scorer_sha() -> str:
+    import hashlib
+
+    return hashlib.sha256(Path(mp.__file__).read_bytes()).hexdigest()
+
+
 def _manifest(**overrides: Any) -> dict[str, Any]:
+    """Honest-pin manifest: real scorer/minutes digests and committed-input pins.
+
+    verify_manifest (non-synthetic) recomputes the scorer file hash and pins
+    freeze/report/pace/anchors to code-owned constants, so test baselines must
+    carry the real values; fabricated pins belong only to pin_source=
+    "synthetic_fixture" manifests, which verify caps at no-go.
+    """
     kwargs: dict[str, Any] = {
-        "scorer_code_sha256": FAKE_SHA,
-        "minutes_identity": FAKE_MINUTES_IDENTITY,
+        "scorer_code_sha256": _real_scorer_sha(),
+        "freeze_sha256": mp.EXPECTED_FREEZE_SHA256,
+        "report_sha256": mp.EXPECTED_REPORT_SHA256,
+        "comparator_pins_sha256": mp.EXPECTED_COMPARATOR_PINS_SHA256,
+        "comparator_weights_sha256": mp.EXPECTED_COMPARATOR_WEIGHTS_SHA256,
+        "comparator_manifest_sha256": FAKE_SHA,
+        "pace": 99.92825203252032,
     }
     kwargs.update(overrides)
     return mp.seal_manifest(mp.build_preregistration_manifest(**kwargs))
@@ -138,6 +156,10 @@ def test_external_field_in_input_dir_cannot_change_manifest() -> None:
     projected_clean = mp.project_allowlisted_features(raw_clean)
     projected_tampered = mp.project_allowlisted_features(raw_tampered)
     assert projected_tampered == projected_clean == mp.ALLOWED_FEATURES
+    # NOTE: equal manifest hashes here are near-tautological given equal projected
+    # feature lists (the builder hashes only the validated allowlist). The real
+    # checks are the projection equality above plus validate_features rejection
+    # of the raw tampered names (test_builder_rejects_*).
     sealed_clean = _manifest(features=list(projected_clean))
     sealed_tampered = _manifest(features=list(projected_tampered))
     assert sealed_tampered["manifest_sha256"] == sealed_clean["manifest_sha256"]
@@ -152,12 +174,12 @@ def test_manifest_hash_determinism_and_write_read_roundtrip(tmp_path: Path) -> N
     assert first["manifest_sha256"] == second["manifest_sha256"]
     out = _tmp_out(tmp_path)
     out.unlink(missing_ok=True)
-    written = mp.write_manifest(mp.build_preregistration_manifest(), out)
-    expected = mp.seal_manifest(mp.build_preregistration_manifest())
+    unsealed = {k: v for k, v in first.items() if k != "manifest_sha256"}
+    written = mp.write_manifest(unsealed, out)
     loaded = mp.read_manifest(written)
-    assert loaded["manifest_sha256"] == expected["manifest_sha256"]
+    assert loaded["manifest_sha256"] == first["manifest_sha256"]
     with pytest.raises(ValueError, match="verwrite"):
-        mp.write_manifest(mp.build_preregistration_manifest(), written)
+        mp.write_manifest(unsealed, written)
     written.unlink(missing_ok=True)
 
 
@@ -215,6 +237,14 @@ def test_verify_rejects_tampering_each_field_class(mutator: Any) -> None:
         lambda m: m["sample_size"].__setitem__("required_games_at_contract_floor", 10),
         lambda m: m["sample_size"].__setitem__("precision_adequate", True),
         lambda m: m["primary"]["practical_thresholds"].__setitem__("contract_floor_points", 0.5),
+        lambda m: m["clocks"].__setitem__("game_forecast_origin", "T-5 minutes"),
+        lambda m: m["scope_and_schedule"]["enrollment"].__setitem__("enrolled", True),
+        lambda m: m["controls"]["ten_arm_reference"].__setitem__("freeze_sha256", "d" * 64),
+        lambda m: m["scorer"].__setitem__("code_sha256", "e" * 64),
+        lambda m: m["controls"]["ten_arm_reference"]["statuses"]["ei_daily"].__setitem__(
+            "decision", "prospective_ready"
+        ),
+        lambda m: m["compute_caps"].__setitem__("peak_aggregate_resident_memory_gib", 99),
     ],
 )
 def test_verify_rejects_resealed_tampering(mutator: Any) -> None:
@@ -223,6 +253,52 @@ def test_verify_rejects_resealed_tampering(mutator: Any) -> None:
     tampered = mp.seal_manifest(_tamper(sealed, mutator))
     with pytest.raises(ValueError):
         mp.verify_manifest(tampered)
+
+
+def test_verify_rejects_reviewer_multifield_reseal_attack() -> None:
+    """Replicates the Opus review repro: forge every readiness-bearing input,
+    recompute the sample block + decision coherently, reseal — must still fail.
+
+    The forgery sets all three readiness flags, upgrades every arm status,
+    inflates the remaining-games bound to 20000, recomputes sample_size via the
+    module's own planner, and rebuilds readiness via decide_readiness. It is
+    defeated by code-owned ceilings/pins, not by the manifest hash: candidate
+    identity contradicts the #571 evidence (null), arm statuses exceed the
+    producer-table ceilings, and anchors/bound differ from module constants.
+    """
+    forged = copy.deepcopy(_manifest())
+    # Forge the candidate coherently too (identity + evidence + flags), as in
+    # the reviewer's full repro — the defence must not rely on this mismatch.
+    forged["candidate"]["identity"] = "direct_game_trained"
+    forged["candidate"]["identity_label"] = "direct_game_trained"
+    forged["candidate"]["qualifies"] = True
+    forged["candidate"]["reasons"] = []
+    forged["candidate"]["selection_evidence_571"]["selected_candidate"] = "direct_game_trained"
+    forged["readiness"]["inputs"]["candidate_id"] = "direct_game_trained"
+    forged["readiness"]["inputs"]["candidate_qualifies"] = True
+    forged["readiness"]["inputs"]["matched_minutes_qualified"] = True
+    forged["controls"]["matched_minutes_variant"]["qualified_for_prospective_enrollment"] = True
+    for row in forged["controls"]["ten_arm_reference"]["statuses"].values():
+        row["decision"] = "prospective_ready"
+        row["prospective_ready"] = True
+        row["conditionally_ready"] = False
+        row["reasons"] = []
+    forged["sample_size"] = mp.sample_size_plan(remaining_games_upper_bound=20000)
+    forged["readiness"] = mp.decide_readiness(
+        candidate_id="direct_game_trained",
+        candidate_qualifies=True,
+        candidate_reasons=[],
+        ten_arm_statuses=forged["controls"]["ten_arm_reference"]["statuses"],
+        matched_minutes_qualified=True,
+        matched_minutes_reasons=[],
+        sample_precision=forged["sample_size"],
+        leakage_pass=True,
+    )
+    # Sanity: the forgery is internally coherent (inputs say go) — verify must
+    # reject it on code-owned grounds, which is exactly the reviewer's point.
+    assert forged["readiness"]["decision"] == "enroll_go"
+    with pytest.raises(ValueError):
+        mp.verify_manifest(mp.seal_manifest(forged))
 
 
 def test_default_manifest_is_honest_no_go() -> None:
@@ -258,7 +334,12 @@ def test_default_manifest_is_honest_no_go() -> None:
 
 def _all_prospective_statuses() -> dict[str, dict[str, Any]]:
     return {
-        arm: {"decision": "prospective_ready", "prospective_ready": True, "reasons": []}
+        arm: {
+            "decision": "prospective_ready",
+            "prospective_ready": True,
+            "conditionally_ready": False,
+            "reasons": [],
+        }
         for arm in (
             "epm_v2",
             "ei_daily",
@@ -275,7 +356,12 @@ def _all_prospective_statuses() -> dict[str, dict[str, Any]]:
 
 
 def _synthetic_go_manifest() -> dict[str, Any]:
-    """Fabricated qualifying inputs, labelled synthetic: the ONLY go branch fixture."""
+    """Fabricated qualifying inputs, labelled synthetic (builder-level fixture).
+
+    The pure builder/decide_readiness path reaches enroll_go on these fabricated
+    inputs, proving the logic branches; verify_manifest must REFUSE it (synthetic
+    pins are capped at no-go), so this manifest can never enroll anything.
+    """
     anchors = [
         {
             "source": "synthetic fixture anchor (fabricated, not evidence)",
@@ -286,27 +372,35 @@ def _synthetic_go_manifest() -> dict[str, Any]:
             "control_rmse": 14.0,
         }
     ]
+    evidence = {
+        **mp.CANDIDATE_EVIDENCE_571,
+        "selected_candidate": "synthetic_candidate_fixture",
+    }
     return _manifest(
         candidate_id="synthetic_candidate_fixture",
         candidate_qualifies=True,
         candidate_reasons=(),
+        candidate_evidence=evidence,
         ten_arm_statuses=_all_prospective_statuses(),
         matched_minutes_qualified=True,
         matched_minutes_reasons=(),
         sample_anchors=anchors,
         remaining_games_upper_bound=5000,
+        minutes_identity=FAKE_MINUTES_IDENTITY,
         pin_source="synthetic_fixture",
     )
 
 
-def test_readiness_go_only_when_every_prerequisite_passes() -> None:
+def test_readiness_go_only_when_every_prerequisite_passes_and_verify_caps_synthetic() -> None:
     sealed = _synthetic_go_manifest()
     readiness = sealed["readiness"]
     assert readiness["decision"] == "enroll_go"
     assert readiness["enroll"] is True
     assert all(readiness["prerequisites"].values())
     assert readiness["missing_prerequisites"] == []
-    mp.verify_manifest(sealed)
+    # Synthetic fixtures may not verify as enroll_go, however coherent.
+    with pytest.raises(ValueError, match="synthetic"):
+        mp.verify_manifest(sealed)
 
 
 @pytest.mark.parametrize(
@@ -417,13 +511,77 @@ def test_scorer_fails_candidate_at_control_level() -> None:
 
 def test_scorer_rejects_market_and_outcome_fields_in_receipts() -> None:
     rows, outcomes = _scorer_fixture()
-    for field, value in (("closing_spread", 2.0), ("actual_margin", 5.0), ("moneyline", 1.9)):
+    for field, value in (
+        ("closing_spread", 2.0),
+        ("closing_line", 2.0),
+        ("odds", 1.9),
+        ("bookmaker_odds", 1.9),
+        ("actual_margin", 5.0),
+        ("moneyline", 1.9),
+    ):
         bad = [dict(r) for r in rows]
         bad[0][field] = value
         with pytest.raises(ValueError):
             mp.score_sealed_forecasts(bad, outcomes, draws=10)
     with pytest.raises(ValueError):
         mp.score_sealed_forecasts(rows, {}, draws=10)
+
+
+def test_scorer_paired_count_is_intersection_across_all_arms() -> None:
+    """Reviewer repro: disjoint-ish arms must not report paired=20 from min-length."""
+    rows: list[dict[str, Any]] = []
+    outcomes: dict[Any, dict[str, Any]] = {}
+    start = date(2024, 10, 21)
+    for i in range(40):
+        day = start + timedelta(days=i)
+        outcomes[i] = {"margin": 5.0, "day": day}
+        if i < 20:
+            rows.append(
+                {"game_id": i, "arm": "cand", "margin_pred": 5.0, "win_prob": 0.6, "day": day}
+            )
+        if i == 0 or i >= 20:
+            for arm in ("ten_arm_reference", "matched_minutes_variant"):
+                rows.append(
+                    {"game_id": i, "arm": arm, "margin_pred": 5.0, "win_prob": 0.6, "day": day}
+                )
+    scored = mp.score_sealed_forecasts(rows, outcomes, expected_games=20, draws=50)
+    assert scored["n_paired_games"] == 1  # only game 0 is in every arm
+    assert scored["paired_coverage_fraction"] == pytest.approx(1 / 20)
+    assert scored["coverage_gate_pass"] is False
+
+
+def test_scorer_rejects_receipt_without_day() -> None:
+    rows, outcomes = _scorer_fixture()
+    stripped_rows = [{k: v for k, v in r.items() if k != "day"} for r in rows]
+    stripped_outcomes = {g: {"margin": o["margin"]} for g, o in outcomes.items()}
+    with pytest.raises(ValueError, match="no day"):
+        mp.score_sealed_forecasts(stripped_rows, stripped_outcomes, draws=10)
+
+
+def test_scorer_gates_include_weeks_and_safeguards() -> None:
+    rows, outcomes = _scorer_fixture(candidate_offset=0.0)
+    # Biased win probabilities (perfect margins): home-win bias safeguard must fail.
+    biased = [
+        {**r, "win_prob": min(0.99, float(r["win_prob"]) + 0.1)}
+        if r["arm"] == "synthetic_candidate"
+        else r
+        for r in rows
+    ]
+    scored = mp.score_sealed_forecasts(biased, outcomes, expected_games=200, draws=200)
+    contrast = scored["contrasts_vs_controls"]["synthetic_candidate_minus_ten_arm_reference"]
+    assert contrast["passes_primary_gates"] is False
+    assert "abs_home_win_probability_bias_above_max" in contrast["gate_reasons"]
+    # Ten nonempty weeks only: the >=20-week gate must fail despite perfect margins.
+    short_rows = [r for r in rows if int(r["game_id"]) < 800080]
+    short_outcomes = {g: o for g, o in outcomes.items() if int(g) < 800080}
+    scored_short = mp.score_sealed_forecasts(
+        short_rows, short_outcomes, expected_games=80, draws=200
+    )
+    short_contrast = scored_short["contrasts_vs_controls"][
+        "synthetic_candidate_minus_ten_arm_reference"
+    ]
+    assert short_contrast["passes_primary_gates"] is False
+    assert "fewer_than_20_nonempty_weeks" in short_contrast["gate_reasons"]
 
 
 # --- rehearsal: failure recording (pure) + real #540 machinery -------------------------

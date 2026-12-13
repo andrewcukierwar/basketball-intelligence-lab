@@ -77,7 +77,7 @@ from bil.evaluation.m12_qualify import (
     REDUCED_DIAGNOSTIC_DISCLAIMER,
     REDUCED_DIAGNOSTIC_NAME,
 )
-from bil.evaluation.m12_reference import records_digest
+from bil.evaluation.m12_reference import EXPECTED_PACE, records_digest
 from bil.models.m12_frozen_candidate import (
     BOOTSTRAP_DRAWS,
     BOOTSTRAP_SEED,
@@ -116,6 +116,38 @@ COMPUTE_CAPS: dict[str, Any] = {
     "basis": "m12-contract.md first-rehearsal budget (refresh budget), measured worst case",
 }
 SAFETY_SLICE_MAX_RELATIVE_INCREASE = 0.02  # contract 'Other outputs' safety slice rule
+
+# --- code-owned pins for verify_manifest (never trusted from the manifest) ----------
+# Freeze/report digests of the committed M11 inputs (also re-derived at verify time
+# via verified_frozen_inputs when the loader/files are available; these constants
+# are the fallback for installed layouts without docs/research). Comparator pins /
+# weights digests are deterministic records_digest values over the committed
+# freeze/report. The comparator *manifest* hash itself is run-dependent (timing
+# fields inside its rehearsals) and is therefore format-checked only.
+EXPECTED_FREEZE_SHA256 = "cd692f286d21642d0acbf492088b5fd3002ccee783de6c983aa2264190a230f7"
+EXPECTED_REPORT_SHA256 = "e2c3b3838f3071e1de483d4fc6d50310c05795b11ae52867fc99a594aca4cb14"
+EXPECTED_COMPARATOR_PINS_SHA256 = "148eeb0c79802433050fa6730ab361fdaa62cfd604c1957c997e47a271f3150f"
+EXPECTED_COMPARATOR_WEIGHTS_SHA256 = (
+    "fdfc91601cc89878330147199817e8c2556d29e86d9f63f5fad582807a0cf42e"
+)
+SYNTHETIC_PIN_SOURCE = "synthetic_fixture"
+# Readiness ordering for status ceilings: a stored arm status may never claim to
+# be more ready than the code-owned default_ten_arm_statuses() classification.
+STATUS_ORDER: dict[str, int] = {
+    "not_ready": 0,
+    "retrospective_only": 1,
+    "conditionally_ready": 2,
+    "prospective_ready": 3,
+}
+EXPECTED_LEAKAGE_CHECKS: dict[str, Any] = {
+    "pass": True,
+    "checks": {
+        "features_on_allowlist": True,
+        "no_forbidden_external_or_market_fields": True,
+        "scorer_reads_sealed_receipts_and_post_close_outcomes_only": True,
+        "external_fields_dropped_by_allowlist_projection": True,
+    },
+}
 
 # --- feature allowlist (leakage structure) ----------------------------------------
 # Forecast-time input families only. The frozen #349 pins are comparator identity
@@ -896,8 +928,37 @@ def seal_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     return sealed
 
 
+def _require_eq(label: str, actual: Any, expected: Any) -> None:
+    if actual != expected:
+        raise ValueError(
+            f"{label} differs from the code-owned constant: {actual!r} != {expected!r}"
+        )
+
+
+def _expected_freeze_report_hashes() -> tuple[str, str]:
+    """Committed freeze/report digests: loader-derived when available, else constants."""
+    try:
+        from bil.evaluation.m12_qualify import verified_frozen_inputs
+
+        _freeze, _report, freeze_sha, report_sha = verified_frozen_inputs()
+        return str(freeze_sha), str(report_sha)
+    except Exception:
+        return EXPECTED_FREEZE_SHA256, EXPECTED_REPORT_SHA256
+
+
 def verify_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
-    """Verify hash, constants, allowlist, sample-size recomputation and readiness."""
+    """Verify a sealed manifest against code-owned constants and re-derivations.
+
+    Nothing readiness-bearing is trusted from the manifest itself: candidate
+    identity must match the #571 selection evidence, arm statuses may not exceed
+    the code-owned ``default_ten_arm_statuses()`` ceilings (EI can never exceed
+    ``conditionally_ready`` while its refresh equivalence is unconfirmed), sample
+    anchors/bound are pinned to module constants, leakage is recomputed from the
+    allowlist, and enrollment/clocks/caps/pins must equal module constants (or
+    be re-derived from committed files when the loader is available). Synthetic
+    fixtures (``pin_source == "synthetic_fixture"``) may carry fabricated pins
+    but verify **refuses** any ``enroll_go`` decision for them.
+    """
     payload = {str(k): v for k, v in manifest.items()}
     stored = payload.pop("manifest_sha256", None)
     if stored is None or records_digest(payload) != stored:
@@ -908,20 +969,112 @@ def verify_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(primary, Mapping) or primary.get("metric") != PRIMARY_METRIC:
         raise ValueError("preregistration primary metric differs from the frozen margin RMSE")
     thresholds = primary["practical_thresholds"]
-    if float(thresholds["contract_floor_points"]) != CONTRACT_FLOOR_POINTS:
-        raise ValueError("contract floor differs from the frozen 0.05-point threshold")
-    if float(thresholds["min_relative_improvement"]) != MIN_REL_IMPROVEMENT:
-        raise ValueError("relative-improvement threshold differs from the #571 constant")
+    _require_eq("contract floor", float(thresholds["contract_floor_points"]), CONTRACT_FLOOR_POINTS)
+    _require_eq(
+        "relative-improvement threshold",
+        float(thresholds["min_relative_improvement"]),
+        MIN_REL_IMPROVEMENT,
+    )
+    _require_eq(
+        "primary controls",
+        list(thresholds.get("controls", [])),
+        ["ten_arm_reference", "matched_minutes_variant"],
+    )
+    interval = primary.get("interval", {})
+    _require_eq("bootstrap draws", int(interval.get("draws", -1)), BOOTSTRAP_DRAWS)
+    _require_eq("bootstrap seed", int(interval.get("seed", -1)), BOOTSTRAP_SEED)
+    coverage_block = primary.get("coverage_and_weeks", {})
+    _require_eq(
+        "min paired coverage",
+        float(coverage_block.get("min_paired_fraction_of_expected_schedule", -1)),
+        MIN_PAIRED_COVERAGE,
+    )
+    _require_eq(
+        "min nonempty weeks", int(coverage_block.get("min_nonempty_weeks", -1)), MIN_NONEMPTY_WEEKS
+    )
+    safeguards = primary.get("safeguards", {})
+    _require_eq(
+        "max win log-loss degradation",
+        float(safeguards.get("max_win_log_loss_degradation_vs_each_control", -1)),
+        MAX_WIN_LOGLOSS_DEGRADATION,
+    )
+    _require_eq(
+        "max abs mean margin error",
+        float(safeguards.get("max_abs_mean_margin_error_points", -1)),
+        MAX_ABS_MEAN_MARGIN_ERROR,
+    )
+    _require_eq(
+        "max abs home-win bias",
+        float(safeguards.get("max_abs_home_win_probability_bias", -1)),
+        MAX_ABS_HOME_WIN_BIAS,
+    )
+    _require_eq(
+        "calibration bins",
+        int(safeguards.get("calibration_bins", {}).get("n_bins", -1)),
+        CALIBRATION_N_BINS,
+    )
+    _require_eq(
+        "margin coverage levels",
+        list(safeguards.get("margin_coverage_nominal_levels", [])),
+        list(MARGIN_COVERAGE_LEVELS),
+    )
+    _require_eq(
+        "predictive quantiles",
+        list(safeguards.get("predictive_quantiles_required", [])),
+        list(PREDICTIVE_QUANTILES),
+    )
+    # Features + leakage: recomputed from the allowlist, never from stored flags.
     features_block = payload.get("features")
     if not isinstance(features_block, Mapping):
         raise ValueError("preregistration manifest is missing its feature allowlist block")
     validate_features([str(f) for f in features_block.get("allowlist", [])])
+    _require_eq(
+        "forbidden substrings",
+        list(features_block.get("forbidden_substrings", [])),
+        list(FORBIDDEN_FEATURE_SUBSTRINGS),
+    )
+    _require_eq("leakage checks block", payload.get("leakage_checks"), EXPECTED_LEAKAGE_CHECKS)
+    leakage_pass_recomputed = True  # validate_features above fails closed otherwise
+    controls = payload.get("controls")
+    if not isinstance(controls, Mapping):
+        raise ValueError("preregistration manifest is missing its controls block")
+    ten_block = controls.get("ten_arm_reference")
+    if not isinstance(ten_block, Mapping):
+        raise ValueError("preregistration manifest is missing the ten-arm control block")
+    synthetic = ten_block.get("pin_source") == SYNTHETIC_PIN_SOURCE
+    # Sample size: anchors/bound pinned to code constants (non-synthetic).
     sample_block = payload.get("sample_size")
     if not isinstance(sample_block, Mapping):
         raise ValueError("preregistration manifest is missing its sample-size block")
+    if not synthetic:
+        _require_eq(
+            "remaining games upper bound",
+            int(sample_block["remaining_games_upper_bound"]),
+            REMAINING_GAMES_UPPER_BOUND,
+        )
+        _require_eq("sample-size power", float(sample_block["power"]), POWER)
+        stored_anchors = [dict(a) for a in sample_block["anchors"]]
+        _require_eq("sample anchor count", len(stored_anchors), len(SAMPLE_ANCHORS))
+        for stored_anchor, expected_anchor in zip(stored_anchors, SAMPLE_ANCHORS, strict=True):
+            for field in ("source", "cluster", "n_games", "n_nonempty_weeks", "control_rmse"):
+                _require_eq(
+                    f"sample anchor {field}",
+                    stored_anchor.get(field),
+                    expected_anchor.get(field),
+                )
+            _require_eq(
+                "sample anchor ci_width_points",
+                float(stored_anchor["ci_width_points"]),
+                float(expected_anchor["ci_width_points"]),
+            )
+        anchor_inputs: Sequence[Mapping[str, Any]] = SAMPLE_ANCHORS
+        bound_inputs = REMAINING_GAMES_UPPER_BOUND
+    else:
+        anchor_inputs = [dict(a) for a in sample_block["anchors"]]
+        bound_inputs = int(sample_block["remaining_games_upper_bound"])
     recomputed = sample_size_plan(
-        [dict(a) for a in sample_block["anchors"]],
-        remaining_games_upper_bound=int(sample_block["remaining_games_upper_bound"]),
+        anchor_inputs,
+        remaining_games_upper_bound=bound_inputs,
         power=float(sample_block["power"]),
     )
     for key in (
@@ -934,35 +1087,275 @@ def verify_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
     ):
         if sample_block.get(key) != recomputed[key]:
             raise ValueError(f"sample-size block differs from recomputation at {key}")
-    controls = payload.get("controls")
-    if not isinstance(controls, Mapping):
-        raise ValueError("preregistration manifest is missing its controls block")
-    reduced = controls.get("reduced_diagnostic")
-    if (
-        not isinstance(reduced, Mapping)
-        or reduced.get("disclaimer") != REDUCED_DIAGNOSTIC_DISCLAIMER
-    ):
-        raise ValueError("reduced-diagnostic disclaimer differs from the #541 verbatim text")
+    # Reduced diagnostic: full block equality incl. the verbatim disclaimer.
+    _require_eq(
+        "reduced diagnostic block",
+        controls.get("reduced_diagnostic"),
+        {
+            "name": REDUCED_DIAGNOSTIC_NAME,
+            "arms": ["ei_daily"],
+            "status": "diagnostic_only",
+            "can_support_beat_m11_ensemble_claim": False,
+            "disclaimer": REDUCED_DIAGNOSTIC_DISCLAIMER,
+        },
+    )
+    _require_eq("baselines", list(controls.get("baselines", [])), ["team_daily", "hca"])
+    _require_eq("ten-arm name", ten_block.get("name"), "m12-reference-v1-ten-arm")
+    _require_eq(
+        "EI refresh config pin", ten_block.get("ei_refresh_config_id_pin"), EI_REFRESH_CONFIG_ID_PIN
+    )
+    _require_eq(
+        "EI blocking reason", ten_block.get("ei_blocking_reason"), EI_REFRESH_EQUIVALENCE_REASON
+    )
     readiness = payload.get("readiness")
     if not isinstance(readiness, Mapping) or not isinstance(readiness.get("inputs"), Mapping):
         raise ValueError("preregistration manifest is missing its readiness block")
     inputs = readiness["inputs"]
-    ten = controls["ten_arm_reference"]["statuses"]
+    ten = ten_block["statuses"]
+    if not isinstance(ten, Mapping) or not ten:
+        raise ValueError("ten-arm statuses block is missing or empty")
+    # Candidate consistency: inputs flag, candidate block and #571 evidence must agree.
+    candidate_block = payload.get("candidate")
+    if not isinstance(candidate_block, Mapping) or not isinstance(
+        candidate_block.get("selection_evidence_571"), Mapping
+    ):
+        raise ValueError("preregistration manifest is missing its candidate block")
+    evidence = candidate_block["selection_evidence_571"]
+    identity = candidate_block.get("identity")
+    selected = evidence.get("selected_candidate")
+    expected_identity = None if selected in (None, SELECTED_NONE) else selected
+    if identity != expected_identity:
+        raise ValueError("candidate identity differs from the selection evidence outcome")
+    if inputs.get("candidate_id") != identity:
+        raise ValueError("readiness candidate_id differs from the candidate identity")
+    _require_eq(
+        "candidate identity label",
+        candidate_block.get("identity_label"),
+        identity if identity is not None else SELECTED_NONE,
+    )
+    qualifies_formula = bool(
+        inputs.get("candidate_qualifies", False) and identity not in (None, "", SELECTED_NONE)
+    )
+    if (
+        candidate_block.get("qualifies") != qualifies_formula
+        or bool(inputs.get("candidate_qualifies", False)) != qualifies_formula
+    ):
+        raise ValueError("candidate qualifies flags are inconsistent with the identity/evidence")
+    if not synthetic:
+        _require_eq("retained reference", evidence.get("retained_reference"), "ten_arm_reference")
+        _require_eq(
+            "reproduction status",
+            evidence.get("reproduction_status"),
+            "pending_external_reproduction",
+        )
+        _require_eq(
+            "candidate evidence sha256",
+            evidence.get("evidence_sha256"),
+            str(CANDIDATE_EVIDENCE_571["evidence_sha256"]),
+        )
+    # Arm-status ceilings against the code-owned producer classification.
+    ceilings = default_ten_arm_statuses()
+    if not synthetic:
+        _require_eq("ten-arm status arms", sorted(str(a) for a in ten), sorted(ceilings))
+    decisions: dict[str, str] = {}
+    for arm, row in ten.items():
+        if not isinstance(row, Mapping):
+            raise ValueError(f"status for {arm} is not a mapping")
+        decision = str(row.get("decision", ""))
+        if decision not in STATUS_ORDER:
+            raise ValueError(f"status for {arm} carries unknown decision {decision!r}")
+        decisions[str(arm)] = decision
+        if row.get("prospective_ready") != (decision == "prospective_ready"):
+            raise ValueError(f"status for {arm}: prospective_ready flag inconsistent with decision")
+        if row.get("conditionally_ready") != (decision == "conditionally_ready"):
+            raise ValueError(
+                f"status for {arm}: conditionally_ready flag inconsistent with decision"
+            )
+        if not synthetic:
+            ceiling_decision = str(ceilings[str(arm)]["decision"])
+            if STATUS_ORDER[decision] > STATUS_ORDER[ceiling_decision]:
+                raise ValueError(
+                    f"status for {arm} ({decision}) exceeds the code-owned ceiling "
+                    f"({ceiling_decision}) from the producer classification"
+                )
+    if not synthetic:
+        ei_reasons = [str(r) for r in ten["ei_daily"].get("reasons", [])]
+        if EI_REFRESH_EQUIVALENCE_REASON not in ei_reasons:
+            raise ValueError(
+                "ei_daily status is missing the refresh-config equivalence blocking reason"
+            )
+    _require_eq("readiness ten-arm decisions", inputs.get("ten_arm_decisions"), decisions)
+    # Matched-minutes qualification: cross-checked; code-owned ceiling is False
+    # (no qualified live producer exists in code) for every non-synthetic manifest.
+    matched_block = controls.get("matched_minutes_variant")
+    if not isinstance(matched_block, Mapping):
+        raise ValueError("preregistration manifest is missing the matched-minutes control block")
+    matched_flag = bool(matched_block.get("qualified_for_prospective_enrollment", False))
+    if bool(inputs.get("matched_minutes_qualified", False)) != matched_flag:
+        raise ValueError("readiness matched-minutes flag differs from the control block")
+    if not synthetic and matched_flag:
+        raise ValueError(
+            "matched-minutes variant claims prospective qualification, but no qualified "
+            "live producer exists in code (ceiling: not qualified)"
+        )
+    # Enrollment, clocks, caps, retraining, uncertainty: module-constant equality.
+    scope = payload.get("scope_and_schedule")
+    if not isinstance(scope, Mapping):
+        raise ValueError("preregistration manifest is missing its scope block")
+    for key, expected_value in SCHEDULE_POLICY.items():
+        _require_eq(f"schedule policy {key}", scope.get(key), expected_value)
+    _require_eq("inspected windows", scope.get("inspected_windows"), INSPECTED_WINDOWS)
+    enrollment = scope.get("enrollment", {})
+    if enrollment.get("enrolled") is not False:
+        raise ValueError("enrollment block must stay not-enrolled in a preregistration manifest")
+    if (
+        enrollment.get("window_start_date") is not None
+        or enrollment.get("window_end_date") is not None
+    ):
+        raise ValueError("enrollment window dates must be null (no dates selected)")
+    _require_eq("enrollment status", enrollment.get("status"), "not_enrolled_no_dates_selected")
+    clocks = payload.get("clocks", {})
+    _require_eq("daily cutoff", clocks.get("daily_rating_cutoff"), DAILY_CUTOFF)
+    _require_eq(
+        "game forecast origin",
+        clocks.get("game_forecast_origin"),
+        f"T-{ORIGIN_MINUTES_BEFORE_TIP} minutes (scheduled tip)",
+    )
+    _require_eq(
+        "freeze deadline",
+        clocks.get("freeze_deadline"),
+        f"T-{FREEZE_DEADLINE_MINUTES_BEFORE_TIP} minutes (origin + 5)",
+    )
+    _require_eq(
+        "clock verification",
+        clocks.get("verification"),
+        "origin <= generated <= freeze <= T-25 and freeze < witnessed actual tip",
+    )
+    _require_eq("compute caps", payload.get("compute_caps"), COMPUTE_CAPS)
+    retraining = payload.get("retraining_policy", {})
+    if retraining.get("frozen_weights_no_refit_during_window") is not True:
+        raise ValueError(
+            "retraining policy must keep frozen weights with no refit during the window"
+        )
+    uncertainty = payload.get("uncertainty_draws", {})
+    _require_eq(
+        "sim draws per game",
+        int(uncertainty.get("simulated_arm_draws_per_game", -1)),
+        SIM_DRAWS_PER_GAME,
+    )
+    _require_eq("sim seed", int(uncertainty.get("simulated_arm_seed", -1)), SIM_SEED)
+    _require_eq(
+        "uncertainty coverage levels",
+        list(uncertainty.get("margin_coverage_levels", [])),
+        list(MARGIN_COVERAGE_LEVELS),
+    )
+    _require_eq(
+        "uncertainty quantiles",
+        list(uncertainty.get("predictive_quantiles", [])),
+        list(PREDICTIVE_QUANTILES),
+    )
+    _require_eq("secondary claims block", payload.get("secondary_claims"), SECONDARY_CLAIMS)
+    # Pins: committed-file constants (loader-derived when available) + scorer/minutes
+    # recomputation. Synthetic fixtures may carry fabricated pins (capped below).
+    scorer_block = payload.get("scorer", {})
+    _require_eq("scorer module", scorer_block.get("module"), "bil.evaluation.m12_preregistration")
+    _require_eq("scorer function", scorer_block.get("function"), "score_sealed_forecasts")
+    _require_eq("scorer version", scorer_block.get("version"), SCORER_VERSION)
+    _require_eq(
+        "scorer rejected fields",
+        list(scorer_block.get("rejects_receipt_fields", [])),
+        sorted(FORBIDDEN_FEATURE_SUBSTRINGS),
+    )
+    if synthetic:
+        for label, value in (
+            ("freeze", ten_block.get("freeze_sha256")),
+            ("report", ten_block.get("report_sha256")),
+            ("comparator pins", ten_block.get("pins_sha256")),
+            ("comparator weights", ten_block.get("weights_sha256")),
+            ("comparator manifest", ten_block.get("comparator_manifest_sha256")),
+            ("scorer code", scorer_block.get("code_sha256")),
+        ):
+            if value is not None:
+                _require_sha256(label, str(value))
+    else:
+        expected_freeze, expected_report = _expected_freeze_report_hashes()
+        _require_eq("freeze sha256", ten_block.get("freeze_sha256"), expected_freeze)
+        _require_eq("report sha256", ten_block.get("report_sha256"), expected_report)
+        _require_eq(
+            "comparator pins sha256", ten_block.get("pins_sha256"), EXPECTED_COMPARATOR_PINS_SHA256
+        )
+        _require_eq(
+            "comparator weights sha256",
+            ten_block.get("weights_sha256"),
+            EXPECTED_COMPARATOR_WEIGHTS_SHA256,
+        )
+        pace_raw = ten_block.get("pace")
+        if pace_raw is None:
+            raise ValueError("comparator pace pin is missing")
+        _require_eq("pace", float(pace_raw), EXPECTED_PACE)
+        if (
+            _require_sha256("comparator manifest", ten_block.get("comparator_manifest_sha256"))
+            is None
+        ):
+            raise ValueError("comparator manifest sha256 must be present (format-checked pin)")
+        try:
+            expected_scorer_sha = _sha256_file(Path(__file__))
+        except OSError:
+            _require_sha256("scorer code", scorer_block.get("code_sha256"))
+        else:
+            _require_eq("scorer code sha256", scorer_block.get("code_sha256"), expected_scorer_sha)
+        minutes_identity_block = matched_block.get("minutes_control_identity", {})
+        try:
+            expected_minutes = minutes_control_identity()
+        except (OSError, ImportError):
+            for key, value in dict(minutes_identity_block.get("source_sha256", {})).items():
+                _require_sha256(f"minutes source {key}", str(value))
+        else:
+            _require_eq(
+                "minutes availability-calibration version",
+                minutes_identity_block.get("availability_calibration_version"),
+                expected_minutes["availability_calibration_version"],
+            )
+            _require_eq(
+                "minutes rotations version",
+                minutes_identity_block.get("rotations_version"),
+                expected_minutes["rotations_version"],
+            )
+            _require_eq(
+                "minutes deterministic control",
+                minutes_identity_block.get("deterministic_control"),
+                expected_minutes["deterministic_control"],
+            )
+            _require_eq(
+                "minutes source sha256",
+                minutes_identity_block.get("source_sha256"),
+                expected_minutes["source_sha256"],
+            )
+    # Readiness: re-derived from cross-checked fields + recomputed precision/leakage.
+    expected_inputs = {
+        "candidate_id": identity,
+        "candidate_qualifies": qualifies_formula,
+        "ten_arm_decisions": decisions,
+        "matched_minutes_qualified": matched_flag,
+        "precision_adequate": bool(recomputed["precision_adequate"]),
+        "leakage_pass": leakage_pass_recomputed,
+    }
+    _require_eq("readiness inputs", dict(inputs), expected_inputs)
     rederived = decide_readiness(
-        candidate_id=inputs.get("candidate_id"),
-        candidate_qualifies=bool(inputs.get("candidate_qualifies", False)),
+        candidate_id=identity,
+        candidate_qualifies=qualifies_formula,
         candidate_reasons=(
-            payload["candidate"]["reasons"] if not inputs.get("candidate_qualifies") else []
+            [str(r) for r in candidate_block.get("reasons", [])] if not qualifies_formula else []
         ),
         ten_arm_statuses={str(k): v for k, v in ten.items()},
-        matched_minutes_qualified=bool(inputs.get("matched_minutes_qualified", False)),
+        matched_minutes_qualified=matched_flag,
         matched_minutes_reasons=(
-            controls["matched_minutes_variant"]["qualification_reasons"]
-            if not inputs.get("matched_minutes_qualified")
+            [str(r) for r in matched_block.get("qualification_reasons", [])]
+            if not matched_flag
             else []
         ),
         sample_precision={"precision_adequate": bool(recomputed["precision_adequate"])},
-        leakage_pass=bool(inputs.get("leakage_pass", False)),
+        leakage_pass=leakage_pass_recomputed,
         leakage_reasons=[],
     )
     if rederived["decision"] != readiness.get("decision"):
@@ -971,6 +1364,11 @@ def verify_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError("readiness prerequisites differ from the re-derived prerequisites")
     if rederived["missing_prerequisites"] != readiness.get("missing_prerequisites"):
         raise ValueError("missing-prerequisite list differs from the re-derived list")
+    if synthetic and rederived["decision"] == "enroll_go":
+        raise ValueError(
+            "synthetic-fixture manifests cannot verify as enroll_go "
+            "(fabricated pins are capped at readiness_no_go)"
+        )
     return payload | {"manifest_sha256": stored}
 
 
@@ -1035,9 +1433,15 @@ def score_sealed_forecasts(
 ) -> dict[str, Any]:
     """Score sealed margin/win-probability forecasts against post-close outcomes.
 
-    Rows must be sealed receipts: ``{game_id, arm, margin_pred, win_prob}`` (plus
-    optional ``week_monday``/``day``). Receipts carrying outcome or market fields
-    are rejected. Outcomes are read only here, after every receipt is sealed.
+    Rows must be sealed receipts: ``{game_id, arm, margin_pred, win_prob, day}``
+    (``day`` may be a date or ISO string, on the receipt or the outcome; a
+    receipt with neither ``day`` nor ``week_monday`` is rejected). Receipt keys
+    containing any forbidden substring (market/closing/quote/odds/…) or matching
+    the exact outcome-key denylist are rejected. Outcomes are read only here,
+    after every receipt is sealed. Per-contrast ``passes_primary_gates`` mirrors
+    the decision gates: contract floor + 1% relative + week interval < 0 +
+    ≥20 nonempty weeks + win-log-loss / mean-error / home-win-bias safeguards
+    (computed on the paired subset); paired coverage is reported globally.
     """
     import numpy as np
 
@@ -1047,9 +1451,14 @@ def score_sealed_forecasts(
     seen: set[tuple[Any, str]] = set()
     by_arm: dict[str, list[Mapping[str, Any]]] = {}
     for row in sealed_rows:
-        forbidden = _FORBIDDEN_RECEIPT_KEYS & set(row)
+        forbidden = sorted(
+            str(key)
+            for key in row
+            if str(key) in _FORBIDDEN_RECEIPT_KEYS
+            or any(needle in str(key).lower() for needle in FORBIDDEN_FEATURE_SUBSTRINGS)
+        )
         if forbidden:
-            raise ValueError(f"sealed receipt carries forbidden fields: {sorted(forbidden)}")
+            raise ValueError(f"sealed receipt carries forbidden fields: {forbidden}")
         key = (row["game_id"], str(row["arm"]))
         if key in seen:
             raise ValueError(f"duplicate sealed receipt for game/arm {key}")
@@ -1075,7 +1484,12 @@ def score_sealed_forecasts(
         for r in rows:
             raw_day = r.get("day") or outcomes[r["game_id"]].get("day")
             if raw_day is None:
-                weeks.append(int(r.get("week_monday", 0)))
+                if "week_monday" not in r:
+                    raise ValueError(
+                        f"sealed receipt for game {r['game_id']!r} arm {arm!r} has no day "
+                        "(or week_monday); week clustering would be undefined"
+                    )
+                weeks.append(int(r["week_monday"]))
             elif isinstance(raw_day, date):
                 weeks.append(raw_day.toordinal() - raw_day.weekday())
             else:
@@ -1135,16 +1549,42 @@ def score_sealed_forecasts(
                 reasons.append("relative_improvement_below_1pct")
             if not (isinstance(ci, list) and float(ci[1]) < 0.0):
                 reasons.append("week_interval_upper_not_below_zero")
+            if int(boot.get("n_nonempty_weeks") or 0) < MIN_NONEMPTY_WEEKS:
+                reasons.append("fewer_than_20_nonempty_weeks")
+
+            def _logloss(prob: Any, hw: Any) -> float:
+                p = np.clip(np.asarray(prob, dtype=np.float64), 1e-15, 1.0 - 1e-15)
+                y = np.asarray(hw, dtype=np.float64)
+                return float(np.mean(-(y * np.log(p) + (1.0 - y) * np.log(1.0 - p))))
+
+            paired_margin = margin_a[idx_a]
+            paired_hw = hw_a[idx_a]
+            ll_degradation = _logloss(prob_a[idx_a], paired_hw) - _logloss(prob_b[idx_b], paired_hw)
+            mean_margin_error = float(np.mean(pred_a[idx_a] - paired_margin))
+            home_win_bias = float(np.mean(prob_a[idx_a]) - np.mean(paired_hw))
+            if ll_degradation > MAX_WIN_LOGLOSS_DEGRADATION:
+                reasons.append("win_log_loss_degradation_above_max")
+            if abs(mean_margin_error) > MAX_ABS_MEAN_MARGIN_ERROR:
+                reasons.append("abs_mean_margin_error_above_max")
+            if abs(home_win_bias) > MAX_ABS_HOME_WIN_BIAS:
+                reasons.append("abs_home_win_probability_bias_above_max")
             contrasts[f"{arm}_minus_{control}"] = {
                 **boot,
                 "relative_improvement": rel,
                 "required_reduction_points": max(
                     CONTRACT_FLOOR_POINTS, MIN_REL_IMPROVEMENT * ctrl_rmse
                 ),
+                "safeguards_on_paired_subset": {
+                    "win_log_loss_degradation": ll_degradation,
+                    "mean_margin_error": mean_margin_error,
+                    "home_win_probability_bias": home_win_bias,
+                },
                 "passes_primary_gates": not reasons,
                 "gate_reasons": reasons,
             }
-    paired = min((len(rows) for rows in by_arm.values()), default=0)
+    paired_game_sets = [{row["game_id"] for row in rows} for rows in by_arm.values() if rows]
+    paired_games = set.intersection(*paired_game_sets) if paired_game_sets else set()
+    paired = len(paired_games)
     denominator = int(expected_games) if expected_games is not None else len(games)
     coverage = (paired / denominator) if denominator else 0.0
     return {
@@ -1204,7 +1644,12 @@ def run_blind_rehearsal(root: Path, *, n_games: int = 6) -> dict[str, Any]:
     against synthetic actuals supplied only after every seal is admitted.
     Faults (missing, duplicate, truncated, invalid correction, partial inputs)
     are recorded with reason codes. Fixture games/dates/clocks are synthetic:
-    this proves machinery, never prospective readiness of any arm.
+    this proves machinery, never prospective readiness of any arm. The
+    ``scoring_reproduced`` flag is a deterministic re-run of the same scoring
+    function over the same receipts; the synthetic actuals are the fixture
+    arm's own minutes (fixture MAE 0.0 by construction); and the external-field
+    probe fields are never read by the scorer — those flags check projection
+    and determinism mechanics only.
     """
     from bil.evaluation.m12_delivery import (
         Evidence,
@@ -1291,8 +1736,12 @@ def run_blind_rehearsal(root: Path, *, n_games: int = 6) -> dict[str, Any]:
         }
 
     scores_first = _score_once()
-    # External-field probe: an extra market/external field in the input mapping is
-    # dropped by allowlist projection, so the scores cannot move.
+    # External-field probe (machinery check only, by construction): the probe
+    # fields are never passed to _score_once — they exist only in this throwaway
+    # mapping, where allowlist projection drops them. "Unchanged" therefore
+    # asserts projection + determinism of the scoring function, not a causal
+    # containment proof against a live input path (the manifest allowlist and
+    # the scorer's receipt-key rejection are the structural checks).
     probe_fields = {"closing_spread": 3.5, "external_live_rating": 99.0}
     projected = project_allowlisted_features({**probe_fields, **{f: 1 for f in ALLOWED_FEATURES}})
     external_probe_unchanged = projected == ALLOWED_FEATURES and _score_once() == scores_first
@@ -1324,7 +1773,12 @@ def run_blind_rehearsal(root: Path, *, n_games: int = 6) -> dict[str, Any]:
         "fault_counts": delivery_counts(fault_rows),
         "attempt_summary": summary,
         "partial_input_rejected": partial_rejected,
+        # Deterministic re-run of the same pure scoring function over the same
+        # sealed receipts (a reproducibility check, not independent rescoring).
         "scoring_reproduced": bool(_score_once() == scores_first),
+        # Synthetic actuals ARE the fixture arm's own sealed minutes, so the
+        # fixture MAE is 0.0 by construction; the other arms' MAEs are distances
+        # from that planted reference, not forecast skill.
         "minutes_mae_vs_synthetic_actuals": scores_first,
         "external_field_probe_unchanged": bool(external_probe_unchanged),
         "sealed_payloads_digest": payload_digest,
@@ -1343,6 +1797,7 @@ def _timing_free(payload: Any) -> Any:
             for k, v in payload.items()
             if "wall_seconds" not in str(k)
             and "peak_rss" not in str(k)
+            and "peak_mib" not in str(k)
             and "runtime_seconds" not in str(k)
             and "seconds_to_last" not in str(k)
         }
