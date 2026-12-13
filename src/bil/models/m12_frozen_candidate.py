@@ -38,24 +38,37 @@ built by expanding the #568 slice (frozen ``SIM_MAX_GAMES`` stride over
 eligible 2024-25 games, full walk-forward event loads; see the research
 note for coverage) and intersecting with #570 keys fail-closed.
 
-Frozen selection rule (PREDECLARED constants below, before any scoring):
+Frozen selection rule (PREDECLARED constants below, before any scoring;
+contract decision order, ``docs/research/m12-contract.md`` Decisions):
 
 * Primary metric: margin RMSE on the common set. A challenger candidate
-  (``direct_game_trained`` or ``simulated``; ``direct_possession`` is
-  reported but never selectable, being the uncalibrated form) replaces the
-  ten-arm reference only if ALL computable contract gates pass vs the
-  ten-arm: (1) relative RMSE improvement >= ``MIN_REL_IMPROVEMENT`` (1%);
+  (``direct_game_trained`` or ``simulated``; ``direct_possession``,
+  ``team_daily`` and the two minutes-matched controls are reported arms
+  but never selectable) replaces the ten-arm reference only if every
+  computable gate below passes vs the ten-arm, evaluated in contract
+  decision order (coverage/sample first — insufficient coverage or sample
+  is inconclusive before any superiority claim; then practical/safety
+  thresholds; then the superiority interval):
+  (0) paired coverage >= 95% of the expected schedule
+  (``MIN_COVERAGE_FRACTION``; denominator supplied by the runner);
+  (1) relative RMSE improvement >= 1% AND absolute reduction >= 0.05 pts;
   (2) paired week-cluster bootstrap 95% CI upper bound for delta-RMSE
-  strictly below 0 (10,000 draws, seed 535; Monday-week resampling per the
-  m12 contract, whole-game bootstrap reported as sensitivity); (3) at
-  least ``MIN_NONEMPTY_WEEKS`` (20) nonempty weeks on the common set.
-* Gate 4 (independent reproduction) cannot be self-satisfied: it is
-  recorded as ``pending_external_reproduction`` and no adoption claim is
-  made from this module.
+  strictly below 0 (10,000 draws, seed 535; Monday-week resampling per
+  the contract, whole-game bootstrap reported as sensitivity);
+  (3) at least 20 nonempty weeks; (4) win log-loss degradation vs the
+  ten-arm <= 0.001; (5) |mean margin bias| <= 1.0 pt; (6) |home-win
+  probability bias| <= 0.02; (7) no >2% relative RMSE increase on the
+  prespecified safety slice (``SAFETY_SLICE_DEFINITION``: composite of
+  the #570 exposure/trades/rookies slices).
+* Independent reproduction cannot be self-satisfied: it is recorded as
+  ``pending_external_reproduction`` and no adoption claim is made from
+  this module.
 * The simulated-vs-direct matchup (``simulated - direct_game_trained``)
   is reported paired, but is not a selection gate.
 * If no candidate passes, the selection is ``null_insufficient_evidence``
-  and the retained reference is the ten-arm.
+  and the retained reference is the ten-arm. The first failing gate in
+  decision order is recorded per candidate (e.g. coverage failure gives
+  reason ``insufficient_coverage``).
 
 Single counting: the simulated arm's margin is exactly the mean margin of
 its own draws; it is never blended with any direct forecast, and no
@@ -86,6 +99,8 @@ from bil.evaluation.m12_reference import align_keys
 from bil.models.m12_direct_margin import (
     DIRECT_GAME,
     DIRECT_POSSESSION,
+    MINUTES_CONTROL,
+    MINUTES_CONTROL_TRAINED,
     TEAM_DAILY,
     TEN_ARM,
     FoldScore,
@@ -114,8 +129,26 @@ EVIDENCE_LABEL = "retrospective_replay_development"
 
 # --- frozen selection rule (predeclared before scoring; do not tune here) -----
 PRIMARY_METRIC = "margin_rmse"
+MIN_COVERAGE_FRACTION = 0.95  # contract: >=95% of expected schedule paired
 MIN_REL_IMPROVEMENT = 0.01  # >=1% relative RMSE reduction vs the ten-arm
+MIN_ABSOLUTE_RMSE_REDUCTION = 0.05  # contract integrated-game floor (points)
 MIN_NONEMPTY_WEEKS = 20
+MAX_LOGLOSS_DEGRADATION = 0.001  # contract: win log loss degradation <=0.001
+MAX_ABS_MEAN_MARGIN_ERROR = 1.0  # contract: |mean margin error| <=1 point
+MAX_ABS_HOME_WIN_PROB_BIAS = 0.02  # contract: |home-win prob bias| <=0.02
+MAX_SAFETY_SLICE_REL_INCREASE = 0.02  # other-outputs rule: no >2% relative increase
+# Prespecified safety slice (composite of the #570 slices available here):
+# personnel-disruption games — exposure_new_players OR trades_after_deadline
+# OR rookies_debut_heavy (contract also lists low-minutes/heavy-injury-burden/
+# neutral-venue reporting for #572; those features are not joined here).
+SAFETY_SLICE_DEFINITION = (
+    "exposure_new_players OR trades_after_deadline OR rookies_debut_heavy (#570 slice flags)"
+)
+SAFETY_SLICE_FLAGS: tuple[str, ...] = (
+    "exposure_new_players",
+    "trades_after_deadline",
+    "rookies_debut_heavy",
+)
 BOOTSTRAP_SEED = 535
 BOOTSTRAP_DRAWS = 10_000
 SIM_SEED = 568
@@ -124,14 +157,24 @@ SIM_MAX_GAMES = 300  # frozen stride size over eligible Gold 2024-25 games
 SIM_SEASON = 2024  # Gold 2024-25 (simulation slice season; see coverage labelling)
 CANDIDATE_ORDER: tuple[str, ...] = (DIRECT_GAME, "simulated")
 SIMULATED = "simulated"
-# Reported arms on the common set, in table order.
+# Reported arms on the common set, in table order. The two minutes-matched
+# controls are #570's matched-upgraded-minutes arms (same projected minutes,
+# prior-only ratings); they are reported controls, never selectable.
 ARMS_FROZEN: tuple[str, ...] = (
     TEN_ARM,
     DIRECT_GAME,
     DIRECT_POSSESSION,
     SIMULATED,
     TEAM_DAILY,
+    MINUTES_CONTROL,
+    MINUTES_CONTROL_TRAINED,
 )
+NON_SELECTABLE_REASONS: dict[str, str] = {
+    DIRECT_POSSESSION: "reported arm only (uncalibrated possession form); never selectable",
+    TEAM_DAILY: "baseline arm only; never selectable",
+    MINUTES_CONTROL: "minutes-matched control (possession form); never selectable",
+    MINUTES_CONTROL_TRAINED: "minutes-matched control (trained); never selectable",
+}
 SELECTED_NONE = "null_insufficient_evidence"
 REPRODUCTION_STATUS = "pending_external_reproduction"
 SEASON_LABELS: dict[int, str] = {
@@ -299,6 +342,13 @@ def assemble_common_rows(
             TEAM_DAILY: ArmForecast(
                 float(score.preds[TEAM_DAILY][i]), float(score.probs[TEAM_DAILY][i])
             ),
+            MINUTES_CONTROL: ArmForecast(
+                float(score.preds[MINUTES_CONTROL][i]), float(score.probs[MINUTES_CONTROL][i])
+            ),
+            MINUTES_CONTROL_TRAINED: ArmForecast(
+                float(score.preds[MINUTES_CONTROL_TRAINED][i]),
+                float(score.probs[MINUTES_CONTROL_TRAINED][i]),
+            ),
             SIMULATED: ArmForecast(
                 float(sim.margin_mean), float(sim.win_prob_home), float(sim.total_mean)
             ),
@@ -417,34 +467,123 @@ def paired_week_bootstrap(
 # --- frozen gates and selection -----------------------------------------------------
 
 
-def evaluate_candidate_gate(
+def _finite(value: float | None) -> bool:
+    return value is not None and math.isfinite(float(value))
+
+
+def evaluate_candidate_gates(
+    *,
+    paired_coverage_fraction: float | None,
     relative_improvement: float | None,
+    absolute_reduction: float | None,
     week_ci_upper: float | None,
     n_nonempty_weeks: int,
+    delta_log_loss: float | None,
+    mean_margin_bias: float | None,
+    home_win_prob_bias: float | None,
+    safety_relative_increase: float | None,
+    safety_n: int,
 ) -> dict[str, Any]:
-    """The three computable contract gates for one candidate vs the ten-arm."""
-    rel_ok = bool(
-        relative_improvement is not None
-        and math.isfinite(float(relative_improvement))
-        and float(relative_improvement) >= MIN_REL_IMPROVEMENT
+    """Every computable contract gate for one candidate vs the ten-arm.
+
+    Decision order (contract): (0) coverage, then sample size, then the
+    practical/safety thresholds (relative+absolute gain, log-loss
+    degradation, margin/probability biases, safety slice), then the
+    superiority interval. ``decision_reason`` names the first failing
+    gate in that order; missing/undefined values fail closed.
+    """
+
+    def ev(value: float | None) -> float | None:
+        if value is None:
+            return None
+        converted = float(value)
+        return converted if math.isfinite(converted) else None
+
+    cov_v, rel_v, abs_v = (
+        ev(paired_coverage_fraction),
+        ev(relative_improvement),
+        ev(absolute_reduction),
     )
-    ci_ok = bool(
-        week_ci_upper is not None
-        and math.isfinite(float(week_ci_upper))
-        and float(week_ci_upper) < 0.0
+    ci_v, ll_v = ev(week_ci_upper), ev(delta_log_loss)
+    bias_v, prob_v, safety_v = (
+        ev(mean_margin_bias),
+        ev(home_win_prob_bias),
+        ev(safety_relative_increase),
     )
+    cov_ok = bool(cov_v is not None and cov_v >= MIN_COVERAGE_FRACTION)
+    rel_ok = bool(rel_v is not None and rel_v >= MIN_REL_IMPROVEMENT)
+    abs_ok = bool(abs_v is not None and abs_v >= MIN_ABSOLUTE_RMSE_REDUCTION)
+    ci_ok = bool(ci_v is not None and ci_v < 0.0)
     weeks_ok = bool(int(n_nonempty_weeks) >= MIN_NONEMPTY_WEEKS)
+    ll_ok = bool(ll_v is not None and ll_v <= MAX_LOGLOSS_DEGRADATION)
+    bias_ok = bool(bias_v is not None and abs(bias_v) <= MAX_ABS_MEAN_MARGIN_ERROR)
+    prob_bias_ok = bool(prob_v is not None and abs(prob_v) <= MAX_ABS_HOME_WIN_PROB_BIAS)
+    safety_ok = bool(
+        safety_v is not None and int(safety_n) > 0 and safety_v <= MAX_SAFETY_SLICE_REL_INCREASE
+    )
+    passes = bool(
+        cov_ok
+        and rel_ok
+        and abs_ok
+        and ci_ok
+        and weeks_ok
+        and ll_ok
+        and bias_ok
+        and prob_bias_ok
+        and safety_ok
+    )
+    if passes:
+        reason = "passes_all_computable_gates"
+    elif not cov_ok:
+        reason = "insufficient_coverage"
+    elif not weeks_ok:
+        reason = "insufficient_nonempty_weeks"
+    elif not rel_ok:
+        reason = "missed_relative_improvement_threshold_retains_incumbent"
+    elif not abs_ok:
+        reason = "missed_absolute_reduction_threshold_retains_incumbent"
+    elif not ll_ok:
+        reason = "missed_logloss_degradation_threshold_retains_incumbent"
+    elif not bias_ok:
+        reason = "missed_mean_margin_bias_threshold_retains_incumbent"
+    elif not prob_bias_ok:
+        reason = "missed_home_win_prob_bias_threshold_retains_incumbent"
+    elif not safety_ok:
+        reason = "missed_safety_slice_threshold_retains_incumbent"
+    else:
+        reason = "inconclusive_week_interval_includes_zero"
     return {
-        "gate_relative_improvement_ge_1pct": rel_ok,
-        "gate_week_ci_upper_lt_0": ci_ok,
-        "gate_at_least_20_nonempty_weeks": weeks_ok,
-        "passes_all_computable_gates": bool(rel_ok and ci_ok and weeks_ok),
+        "gate0_coverage_ge_95pct": cov_ok,
+        "gate1_relative_improvement_ge_1pct": rel_ok,
+        "gate1_absolute_reduction_ge_005pts": abs_ok,
+        "gate2_week_ci_upper_lt_0": ci_ok,
+        "gate3_at_least_20_nonempty_weeks": weeks_ok,
+        "gate4_logloss_degradation_le_0001": ll_ok,
+        "gate5_abs_mean_margin_bias_le_1pt": bias_ok,
+        "gate6_abs_home_win_prob_bias_le_002": prob_bias_ok,
+        "gate7_safety_slice_no_gt2pct_increase": safety_ok,
+        "passes_all_computable_gates": passes,
+        "decision_reason": reason,
+        "paired_coverage_fraction": paired_coverage_fraction,
+        "min_coverage_fraction": MIN_COVERAGE_FRACTION,
         "relative_improvement": relative_improvement,
+        "absolute_rmse_reduction": absolute_reduction,
         "week_ci_upper": week_ci_upper,
         "n_nonempty_weeks": int(n_nonempty_weeks),
+        "delta_log_loss": delta_log_loss,
+        "mean_margin_bias": mean_margin_bias,
+        "home_win_prob_bias": home_win_prob_bias,
+        "safety_relative_increase": safety_relative_increase,
+        "safety_slice_n": int(safety_n),
+        "safety_slice_definition": SAFETY_SLICE_DEFINITION,
         "primary_metric": PRIMARY_METRIC,
         "min_relative_improvement": MIN_REL_IMPROVEMENT,
+        "min_absolute_rmse_reduction": MIN_ABSOLUTE_RMSE_REDUCTION,
         "min_nonempty_weeks": MIN_NONEMPTY_WEEKS,
+        "max_logloss_degradation": MAX_LOGLOSS_DEGRADATION,
+        "max_abs_mean_margin_error": MAX_ABS_MEAN_MARGIN_ERROR,
+        "max_abs_home_win_prob_bias": MAX_ABS_HOME_WIN_PROB_BIAS,
+        "max_safety_slice_rel_increase": MAX_SAFETY_SLICE_REL_INCREASE,
     }
 
 
@@ -456,11 +595,15 @@ def select_from_gates(gate_table: Mapping[str, Mapping[str, Any]]) -> dict[str, 
         if isinstance(entry, Mapping) and bool(entry.get("passes_all_computable_gates")):
             passing.append(cand)
     if not passing:
-        reasons = {
-            cand: "does_not_pass_all_computable_gates"
-            for cand in CANDIDATE_ORDER
-            if cand in gate_table
-        }
+        reasons = {}
+        for cand in CANDIDATE_ORDER:
+            if cand in gate_table:
+                entry_reason = gate_table[cand].get("decision_reason")
+                reasons[cand] = (
+                    str(entry_reason)
+                    if isinstance(entry_reason, str) and entry_reason
+                    else "does_not_pass_all_computable_gates"
+                )
         return {
             "selected_candidate": SELECTED_NONE,
             "retained_reference": TEN_ARM,
@@ -678,8 +821,16 @@ def score_common_rows(
     *,
     draws: int = BOOTSTRAP_DRAWS,
     seed: int = BOOTSTRAP_SEED,
+    expected_paired_games: int | None = None,
+    sim_draws_used: int = SIM_DRAWS_PER_GAME,
+    sim_max_games_used: int = SIM_MAX_GAMES,
 ) -> dict[str, Any]:
-    """Score every frozen arm on the common set and apply the frozen gates."""
+    """Score every frozen arm on the common set and apply the frozen gates.
+
+    ``expected_paired_games`` is the coverage denominator (runner supplies
+    the eval-season direct schedule). When omitted the rows themselves are
+    the schedule (fraction 1.0), which synthetic fixtures use explicitly.
+    """
     row_list = list(rows)
     if not row_list:
         raise ValueError("common set is empty")
@@ -695,6 +846,7 @@ def score_common_rows(
         pred, prob = _arrays(row_list, arm)
         arms[arm] = {
             **arm_scoring(margin, home_win, pred, prob),
+            "home_win_prob_bias": float(np.mean(prob - home_win.astype(np.float64))),
             "win_brier": float(np.mean((prob - home_win.astype(np.float64)) ** 2)),
             "calibration_bins": calibration_bins(home_win, prob),
             "margin_calibration_in_slice_diagnostic": margin_calibration(margin, pred),
@@ -738,38 +890,85 @@ def score_common_rows(
     matchup_game = paired_bootstrap(
         margin, home_win, sim_pred, sim_prob, dir_pred, dir_prob, draws=int(draws), seed=int(seed)
     )
-    ten_rmse = arms[TEN_ARM]["margin_rmse"]
+    ten_rmse = float(arms[TEN_ARM]["margin_rmse"])
+    expected_n = int(expected_paired_games) if expected_paired_games else len(row_list)
+    if expected_n <= 0:
+        raise ValueError("expected_paired_games must be positive")
+    coverage_fraction = len(row_list) / expected_n
+    coverage_source = (
+        "runner-supplied expected schedule"
+        if expected_paired_games
+        else "rows themselves (synthetic)"
+    )
+    # Prespecified safety slice (composite #570 personnel-disruption flags).
+    safety_flags = [_row_slice_flags(r) for r in row_list]
+    safety_mask = np.array(
+        [any(bool(f[name]) for name in SAFETY_SLICE_FLAGS) for f in safety_flags], dtype=bool
+    )
+    safety_n = int(np.count_nonzero(safety_mask))
+    ten_safety_rmse: float | None = None
+    if safety_n:
+        ten_pred_s, _ = _arrays(row_list, TEN_ARM)
+        ten_safety_rmse = float(
+            np.sqrt(np.mean((margin[safety_mask] - ten_pred_s[safety_mask]) ** 2))
+        )
     gate_table: dict[str, Any] = {
         TEN_ARM: {
             "role": "incumbent_reference",
             "candidate_rmse": ten_rmse,
             "passes_all_computable_gates": False,
+            "decision_reason": "incumbent_reference_not_a_candidate",
             "note": "incumbent; retained when no challenger passes",
         }
     }
-    for cand in (*CANDIDATE_ORDER, DIRECT_POSSESSION):
-        con = contrasts_week[f"{cand}_minus_{TEN_ARM}"]
+    for arm in ARMS_FROZEN:
+        if arm == TEN_ARM:
+            continue
+        con = contrasts_week[f"{arm}_minus_{TEN_ARM}"]
         ci = con.get("delta_rmse_ci95")
-        cand_rmse = arms[cand]["margin_rmse"]
-        rel = float((float(ten_rmse) - float(cand_rmse)) / float(ten_rmse)) if ten_rmse else None
-        gate = evaluate_candidate_gate(rel, float(ci[1]) if isinstance(ci, list) else None, n_weeks)
+        cand_rmse = float(arms[arm]["margin_rmse"])
+        abs_reduction = ten_rmse - cand_rmse
+        rel = abs_reduction / ten_rmse if ten_rmse else None
+        safety_rel: float | None = None
+        if safety_n and ten_safety_rmse:
+            pred_s, _ = _arrays(row_list, arm)
+            cand_safety_rmse = float(
+                np.sqrt(np.mean((margin[safety_mask] - pred_s[safety_mask]) ** 2))
+            )
+            safety_rel = (cand_safety_rmse - ten_safety_rmse) / ten_safety_rmse
+        delta_ll = float(arms[arm]["win_log_loss"]) - float(arms[TEN_ARM]["win_log_loss"])
+        gate = evaluate_candidate_gates(
+            paired_coverage_fraction=coverage_fraction,
+            relative_improvement=rel,
+            absolute_reduction=abs_reduction,
+            week_ci_upper=float(ci[1]) if isinstance(ci, list) else None,
+            n_nonempty_weeks=n_weeks,
+            delta_log_loss=delta_ll,
+            mean_margin_bias=float(arms[arm]["bias_pred_minus_actual"]),
+            home_win_prob_bias=float(arms[arm]["home_win_prob_bias"]),
+            safety_relative_increase=safety_rel,
+            safety_n=safety_n,
+        )
+        selectable = arm in CANDIDATE_ORDER
         entry: dict[str, Any] = {
             "candidate_rmse": cand_rmse,
             "ten_arm_rmse": ten_rmse,
+            "absolute_rmse_reduction": abs_reduction,
             "delta_rmse_week": con.get("delta_rmse"),
             "delta_rmse_week_ci95": ci,
             "delta_log_loss_week": con.get("delta_log_loss"),
-            "win_log_loss": arms[cand]["win_log_loss"],
+            "win_log_loss": arms[arm]["win_log_loss"],
             "ten_arm_win_log_loss": arms[TEN_ARM]["win_log_loss"],
+            "mean_margin_bias": arms[arm]["bias_pred_minus_actual"],
+            "home_win_prob_bias": arms[arm]["home_win_prob_bias"],
+            "safety_slice_ten_arm_rmse": ten_safety_rmse,
+            "safety_slice_relative_increase": safety_rel,
+            "selectable": selectable,
             **gate,
         }
-        if cand == DIRECT_POSSESSION:
-            entry["selectable"] = False
-            entry["note"] = "reported arm only (uncalibrated possession form); never selectable"
-            entry["passes_all_computable_gates"] = False
-        else:
-            entry["selectable"] = True
-        gate_table[cand] = entry
+        if not selectable:
+            entry["note"] = NON_SELECTABLE_REASONS.get(arm, "reported arm only; never selectable")
+        gate_table[arm] = entry
     selection = select_from_gates(gate_table)
     verdict = {
         "selected_candidate": selection["selected_candidate"],
@@ -777,10 +976,18 @@ def score_common_rows(
         "reproduction_status": REPRODUCTION_STATUS,
         "adoption_claim": False,
         "gate4_independent_reproduction": REPRODUCTION_STATUS,
+        "paired_coverage_fraction": coverage_fraction,
+        "paired_coverage_denominator": expected_n,
+        "paired_coverage_numerator": int(len(row_list)),
+        "paired_coverage_source": coverage_source,
+        "safety_slice_n": safety_n,
+        "safety_slice_definition": SAFETY_SLICE_DEFINITION,
         "basis": (
-            "computable contract gates only (relative RMSE >=1%, week CI upper<0, "
-            ">=20 nonempty weeks) on the retrospective common set; gate 4 pending "
-            "external reproduction, so no adoption claim is made"
+            "contract gates in decision order (coverage>=95%, >=20 nonempty weeks, "
+            "relative>=1% + absolute>=0.05pts, logloss degradation<=0.001, "
+            "|margin bias|<=1pt, |prob bias|<=0.02, safety-slice<=2% relative "
+            "increase, week CI upper<0) on the retrospective common set; "
+            "independent reproduction pending, so no adoption claim is made"
         ),
         **selection,
     }
@@ -808,13 +1015,38 @@ def score_common_rows(
         "selection": verdict,
         "slices": _slice_block(row_list),
         "bootstrap": {"draws": int(draws), "seed": int(seed), "week_cluster_primary": True},
+        "paired_coverage_fraction": coverage_fraction,
+        "paired_coverage_numerator": int(len(row_list)),
+        "paired_coverage_denominator": expected_n,
+        "paired_coverage_source": coverage_source,
         "frozen_rule": {
             "primary_metric": PRIMARY_METRIC,
+            "min_coverage_fraction": MIN_COVERAGE_FRACTION,
             "min_relative_improvement": MIN_REL_IMPROVEMENT,
+            "min_absolute_rmse_reduction": MIN_ABSOLUTE_RMSE_REDUCTION,
             "min_nonempty_weeks": MIN_NONEMPTY_WEEKS,
+            "max_logloss_degradation": MAX_LOGLOSS_DEGRADATION,
+            "max_abs_mean_margin_error": MAX_ABS_MEAN_MARGIN_ERROR,
+            "max_abs_home_win_prob_bias": MAX_ABS_HOME_WIN_PROB_BIAS,
+            "max_safety_slice_rel_increase": MAX_SAFETY_SLICE_REL_INCREASE,
+            "safety_slice_definition": SAFETY_SLICE_DEFINITION,
             "candidate_order": list(CANDIDATE_ORDER),
             "bootstrap_seed": BOOTSTRAP_SEED,
             "bootstrap_draws": BOOTSTRAP_DRAWS,
+            "sim_draws_per_game": SIM_DRAWS_PER_GAME,
+            "sim_max_games": SIM_MAX_GAMES,
+            "actual_used": {
+                "bootstrap_draws": int(draws),
+                "bootstrap_seed": int(seed),
+                "sim_draws_per_game": int(sim_draws_used),
+                "sim_max_games": int(sim_max_games_used),
+            },
+            "overrides_vs_frozen_constants": {
+                "bootstrap_draws": bool(int(draws) != BOOTSTRAP_DRAWS),
+                "bootstrap_seed": bool(int(seed) != BOOTSTRAP_SEED),
+                "sim_draws_per_game": bool(int(sim_draws_used) != SIM_DRAWS_PER_GAME),
+                "sim_max_games": bool(int(sim_max_games_used) != SIM_MAX_GAMES),
+            },
         },
     }
 
@@ -849,6 +1081,18 @@ INPUT_PROVENANCE: dict[str, dict[str, str]] = {
         "pace": "frozen #536 constant pace absorbed in the head",
         "home": "frozen head probabilities",
         "personnel": "rolling team form (no player ratings)",
+    },
+    MINUTES_CONTROL: {
+        "minutes": "same projected minutes as every direct arm (matched minutes)",
+        "pace": "#553 dated pace_candidate at origin",
+        "home": "none (possession form; intercept cancels)",
+        "personnel": "#548 prior-only leg at the strictly-earlier origin (matched-minutes control)",
+    },
+    MINUTES_CONTROL_TRAINED: {
+        "minutes": "same projected minutes as every direct arm (matched minutes)",
+        "pace": "none (learned slot slope absorbs pace)",
+        "home": "learned intercept is the home term (weekly ridge, frozen)",
+        "personnel": "#548 prior-only leg at origin (like-for-like trained control)",
     },
 }
 
@@ -949,6 +1193,11 @@ def _sim_forecasts_and_rows(
         "provisional_verdict": verdict,
         "provisional_verdict_reasons": reasons,
         "mc_se_win_prob_analytic_mean": mc_se,
+        "mc_se_analytic_note": (
+            "analytic sqrt(p(1-p)/n) mean over games (no Monte Carlo sensitivity "
+            "rerun here); at 1000 draws this quantity is <=0.0158<0.02 by "
+            "construction, so the MCSE bar cannot fail at production draws"
+        ),
         "n_failed_draws_total": int(sum(int(r["n_failed"]) for r in merged_rows)),
         "runtime_seconds_total": float(sum(float(r["runtime_seconds"]) for r in merged_rows)),
     }
@@ -1033,8 +1282,15 @@ def run_evidence(
     rows, align_counts = assemble_common_rows(
         score, sim_by_game, actual_total_by_game, det_total_by_game
     )
-    core = score_common_rows(rows, draws=int(bootstrap_draws), seed=BOOTSTRAP_SEED)
     direct_eval_n = len(eval_ex)
+    core = score_common_rows(
+        rows,
+        draws=int(bootstrap_draws),
+        seed=BOOTSTRAP_SEED,
+        expected_paired_games=direct_eval_n,
+        sim_draws_used=int(sim_draws),
+        sim_max_games_used=int(max_sim_games),
+    )
     gold_n = len(gold_examples)
     coverage = {
         "direct_games_by_season": direct_counts,
@@ -1050,6 +1306,13 @@ def run_evidence(
         "common_pct_of_direct_gold_pooled": 100.0 * len(rows) / gold_n if gold_n else None,
         "common_pct_of_sim_selected": (
             100.0 * len(rows) / len(sim_by_game) if sim_by_game else None
+        ),
+        "paired_coverage_fraction_of_expected_schedule": (
+            len(rows) / direct_eval_n if direct_eval_n else None
+        ),
+        "paired_coverage_gate_threshold": MIN_COVERAGE_FRACTION,
+        "paired_coverage_gate_passes": bool(
+            direct_eval_n and (len(rows) / direct_eval_n) >= MIN_COVERAGE_FRACTION
         ),
         "label": (
             "common set = expanded #568 stride slice (Gold 2024-25 only) intersected "
@@ -1100,6 +1363,30 @@ def run_evidence(
             "event_mode": "walk_forward (#555 .control channels)",
             "pace_source": "#553 rolling_team arm with per-game pace_sd; sim draws pace per game",
             "effects_source": "none joined (#568 v1 CLI behaviour); personnel deltas 0 on real slice",
+            "rotation_cond_sigma_note": (
+                "inherited #567 panel conditional sigma pooled from 2024-25 train "
+                "residuals (load_info panel_info); possible in-season leakage "
+                "relative to early games; out of scope here"
+            ),
+            "rotation_cond_sigma_used": (
+                load_info.get("panel_info", {}).get("cond_sigma_from_train_residuals")
+                if isinstance(load_info.get("panel_info"), Mapping)
+                else None
+            ),
+        },
+        "frozen_rule_deviation": {
+            "bootstrap_draws_used": int(bootstrap_draws),
+            "bootstrap_draws_frozen": BOOTSTRAP_DRAWS,
+            "sim_draws_used": int(sim_draws),
+            "sim_draws_frozen": SIM_DRAWS_PER_GAME,
+            "max_sim_games_used": int(max_sim_games),
+            "max_sim_games_frozen": SIM_MAX_GAMES,
+            "any_override": bool(
+                int(bootstrap_draws) != BOOTSTRAP_DRAWS
+                or int(sim_draws) != SIM_DRAWS_PER_GAME
+                or int(max_sim_games) != SIM_MAX_GAMES
+            ),
+            "note": "flagged true whenever CLI values differ from the frozen constants; core frozen_rule records the same actuals",
         },
         "core": core,
         "headline": {
@@ -1172,6 +1459,12 @@ def _synthetic_evidence() -> dict[str, Any]:
             ),
             TEAM_DAILY: ArmForecast(
                 margin + 1.0, float(win_prob(np.array([margin + 1.0]), 13.5)[0])
+            ),
+            MINUTES_CONTROL: ArmForecast(
+                margin + 6.0, float(win_prob(np.array([margin + 6.0]), 13.5)[0])
+            ),
+            MINUTES_CONTROL_TRAINED: ArmForecast(
+                margin + 5.0, float(win_prob(np.array([margin + 5.0]), 13.5)[0])
             ),
         }
         rows.append(
