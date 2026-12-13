@@ -222,6 +222,8 @@ exposure from that possession; its Limitations section) and #548 trains on the
 same stored fractional split-ledger exposures under #547's `raw` verdict
 ([#548](m12-impact-issue-548.md), Priors/targets). No weights were rewritten in
 place; an FT-aware persisted output is future optional work in a new directory.
+That build was produced for #628 as `stint-split-v1.1-ftaware`; see
+[FT-aware v1.1 results](stint-split-ftaware-results.md).
 
 ## Intercept/disposition diagnosis (v1.1)
 
