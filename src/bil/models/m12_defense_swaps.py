@@ -30,7 +30,7 @@ import resource
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -312,12 +312,26 @@ BIL_REQUIRED_COLUMNS = (
     "off_per100",
     "def_per100",
     "net_per100",
+    "residual_fit_through",
     "fold_label",
 )
+# SHA-256 of the cached #548 ratings CSV (records receipt in the #548 evidence).
+EXPECTED_BIL_RATINGS_SHA256 = "7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6"
 
 
-def read_bil_ratings(path: Path) -> tuple[dict[tuple[int, date], BilDay], dict[str, Any]]:
-    """Load the #548 ratings CSV keyed by (season, origin); verify ``net = off+def``."""
+def read_bil_ratings(
+    path: Path, *, expected_sha256: str | None = EXPECTED_BIL_RATINGS_SHA256
+) -> tuple[dict[tuple[int, date], BilDay], dict[str, Any]]:
+    """Load the #548 ratings CSV keyed by (season, origin).
+
+    Verifies the pinned CSV SHA-256 (unless ``expected_sha256=None`` is passed
+    explicitly, as synthetic fixtures do), ``net = off+def`` per row, and
+    ``residual_fit_through < origin_date`` per row (the #548 weekly-checkpoint
+    clock: no rating may use outcomes from its own origin date).
+    """
+    file_sha256 = hashlib.sha256(path.read_bytes()).hexdigest()
+    if expected_sha256 is not None and file_sha256 != expected_sha256:
+        raise ValueError(f"BIL ratings SHA-256 mismatch: {file_sha256} != pinned {expected_sha256}")
     grouped: dict[tuple[int, date], list[tuple[int, float, float]]] = {}
     folds: dict[str, int] = {}
     rows = 0
@@ -337,6 +351,12 @@ def read_bil_ratings(path: Path) -> tuple[dict[tuple[int, date], BilDay], dict[s
             )
             if abs(net_v - (off_v + def_v)) > 2.5e-6:
                 raise ValueError(f"BIL row violates net=off+def at {season}/{origin}")
+            fit_through = date.fromisoformat(row["residual_fit_through"])
+            if not fit_through < origin:
+                raise ValueError(
+                    f"BIL row violates residual_fit_through < origin_date "
+                    f"at {season}/{origin} (fit_through={fit_through})"
+                )
             label = str(row["fold_label"])
             folds[label] = folds.get(label, 0) + 1
             grouped.setdefault((season, origin), []).append((int(row["player_id"]), off_v, def_v))
@@ -356,6 +376,8 @@ def read_bil_ratings(path: Path) -> tuple[dict[tuple[int, date], BilDay], dict[s
         "origins": len(days),
         "fold_rows": folds,
         "seasons": sorted({season for season, _ in days}),
+        "sha256": file_sha256,
+        "sha256_pinned": expected_sha256 is not None,
     }
     return days, audit
 
@@ -493,7 +515,12 @@ def ridge_solve(design: FloatArray, target: FloatArray, alpha: float) -> FloatAr
 def select_alpha_chronological(
     design: FloatArray, target: FloatArray, day_ord: NDArray[np.int64]
 ) -> float:
-    """Pick alpha from a relative grid on an inner chronological train split."""
+    """Pick alpha from a relative grid on an inner chronological train split.
+
+    The inner fit half defines the unpenalised intercept (its own design and
+    target means); validation rows are centred by those fit-half means, so
+    alpha selection never sees validation outcomes through the centering.
+    """
     x = np.asarray(design, dtype=np.float64)
     r = np.asarray(target, dtype=np.float64)
     days = np.asarray(day_ord, dtype=np.int64)
@@ -505,18 +532,43 @@ def select_alpha_chronological(
     fit_mask, val_mask = days < cut, days >= cut
     if not fit_mask.any() or not val_mask.any():
         return mid
-    gram = x[fit_mask].T @ x[fit_mask]
+    x_mean = x[fit_mask].mean(axis=0)
+    r_mean = float(r[fit_mask].mean())
+    x_fit = x[fit_mask] - x_mean
+    gram = x_fit.T @ x_fit
     scale = float(np.mean(np.diag(gram))) if gram.size else 1.0
     if not np.isfinite(scale) or scale <= 0:
         scale = 1.0
     best_alpha, best_mse = float(ALPHA_GRID_REL[0] * scale), np.inf
     for rel in ALPHA_GRID_REL:
         alpha = float(rel * scale)
-        beta = ridge_solve(x[fit_mask], r[fit_mask], alpha)
-        mse = float(np.mean((r[val_mask] - x[val_mask] @ beta) ** 2))
+        beta = ridge_solve(x_fit, r[fit_mask] - r_mean, alpha)
+        pred_val = r_mean + (x[val_mask] - x_mean) @ beta
+        mse = float(np.mean((r[val_mask] - pred_val) ** 2))
         if mse < best_mse:
             best_alpha, best_mse = alpha, mse
     return best_alpha
+
+
+def fit_correction_ridge(
+    design: FloatArray, resid: FloatArray, day_ord: NDArray[np.int64]
+) -> tuple[FloatArray, float, FloatArray, float]:
+    """Ridge with an unpenalised intercept, centred on the training window.
+
+    Returns ``(beta, alpha, design_mean, resid_mean)``.  The fit is
+    ``resid_mean + (design - design_mean) @ beta`` on centred rows; the
+    intercept absorbs the train residual level so beta carries only
+    player-difference signal (the #604 B1 repair).
+    """
+    x = np.asarray(design, dtype=np.float64)
+    r = np.asarray(resid, dtype=np.float64)
+    if x.ndim != 2 or x.shape[0] != r.shape[0] or x.shape[0] == 0:
+        raise ValueError("correction ridge design/resid misaligned")
+    design_mean = x.mean(axis=0)
+    resid_mean = float(r.mean())
+    alpha = select_alpha_chronological(x, r, day_ord)
+    beta = ridge_solve(x - design_mean, r - resid_mean, alpha)
+    return beta, float(alpha), np.asarray(design_mean, dtype=np.float64), resid_mean
 
 
 @dataclass(frozen=True)
@@ -527,6 +579,8 @@ class CorrectionFit:
     alpha: float
     train_n: int
     features: tuple[str, ...]
+    design_mean: FloatArray = field(default_factory=lambda: np.zeros(0, dtype=np.float64))
+    resid_mean: float = 0.0
 
 
 def correction_design(
@@ -554,9 +608,21 @@ def correction_term(
     mean: FloatArray,
     sd: FloatArray,
     beta: FloatArray,
+    design_mean: FloatArray | None = None,
+    resid_mean: float = 0.0,
 ) -> FloatArray:
-    """``sum_def gate*(z.beta)``; subtracted from the defense signal when applied."""
-    return -(correction_design(sums_filled, missing_gate, gate_sum, mean, sd) @ beta)
+    """Negated fitted correction, subtracted from the defense signal when applied.
+
+    The fitted value is ``resid_mean + (design_row - design_mean) @ beta``
+    (unpenalised intercept from the training window; see
+    ``fit_correction_ridge``).  With zero gates the player-varying part is
+    zero, leaving only that constant level term.
+    """
+    design = correction_design(sums_filled, missing_gate, gate_sum, mean, sd)
+    if design_mean is None:
+        design_mean = np.zeros(design.shape[1], dtype=np.float64)
+    fitted = float(resid_mean) + (design - np.asarray(design_mean, dtype=np.float64)) @ beta
+    return -fitted
 
 
 # --- real-data orchestration (lazy heavier imports; FS-free module import) ------
@@ -665,6 +731,34 @@ def _load_lagged(
             frame[list(TRACKING_FEATURES)].to_numpy(dtype=np.float64)[order],
         )
     return out or None
+
+
+def train_window_mask(
+    season_arr: NDArray[np.int64],
+    playoff_arr: BoolArray,
+    available_seasons: Sequence[int],
+    eval_season: int,
+) -> BoolArray:
+    """Regular possessions in ``available_seasons`` strictly before ``eval_season``."""
+    seasons_ok = [int(s) for s in available_seasons if int(s) < int(eval_season)]
+    return (~np.asarray(playoff_arr, dtype=bool)) & np.isin(np.asarray(season_arr), seasons_ok)
+
+
+def donor_train_center(
+    sum_present: FloatArray, n_present: IntArray, mask: BoolArray
+) -> tuple[float, dict[str, Any]]:
+    """Exposure-weighted donor center over masked (train) appearances only."""
+    mask = np.asarray(mask, dtype=bool)
+    total = float(np.asarray(sum_present, dtype=np.float64)[mask].sum())
+    count = float(np.asarray(n_present, dtype=np.int64)[mask].sum())
+    appearances = int(mask.sum()) * LINEUP_SIZE
+    center = total / count if count > 0 else 0.0
+    return center, {
+        "center": center,
+        "train_appearances_supported": int(count),
+        "train_appearances_total": appearances,
+        "support_frac": count / appearances if appearances else 0.0,
+    }
 
 
 def _metric_block(y: FloatArray, pred: FloatArray) -> dict[str, Any]:
@@ -923,50 +1017,39 @@ def run_evidence(
         _fill_corrections(season, day, group)
 
     bench_path = benchmark_manifest.parent / "benchmark.json"
+    if not bench_path.is_file():
+        raise FileNotFoundError(f"frozen benchmark.json not found: {bench_path}")
     sanity: dict[str, Any] = {}
-    if bench_path.is_file():
-        bench = json.loads(bench_path.read_text(encoding="utf-8"))["cohorts"]
-        for label, cohort_seasons in ((m11_final.GOLD, (2023, 2024)), (m11_final.SILVER, (2025,))):
-            refs = [
-                reg_selected_by_season[s] for s in cohort_seasons if s in reg_selected_by_season
-            ]
-            if not refs:
-                continue
-            idx = np.concatenate(refs)
-            for ref_name in REFERENCE_ARMS:
-                pred = (
-                    ctx_arr[idx]
-                    + ref_off_sig_m11[ref_name][idx]
-                    + ref_def_sig_m11[ref_name][idx]
-                    + dev_intercepts[ref_name]
+    bench = json.loads(bench_path.read_text(encoding="utf-8"))["cohorts"]
+    for label, cohort_seasons in ((m11_final.GOLD, (2023, 2024)), (m11_final.SILVER, (2025,))):
+        refs = [reg_selected_by_season[s] for s in cohort_seasons if s in reg_selected_by_season]
+        if not refs:
+            continue
+        idx = np.concatenate(refs)
+        for ref_name in REFERENCE_ARMS:
+            pred = (
+                ctx_arr[idx]
+                + ref_off_sig_m11[ref_name][idx]
+                + ref_def_sig_m11[ref_name][idx]
+                + dev_intercepts[ref_name]
+            )
+            got = float(np.mean((y_arr[idx] - pred) ** 2))
+            expected = float(bench[label]["possessions"]["context_calibrated"]["mse"][ref_name])
+            sanity[f"{label}:{ref_name}"] = {
+                "observed": got,
+                "expected": expected,
+                "gap": abs(got - expected),
+            }
+            if abs(got - expected) > 1e-4:
+                raise ValueError(
+                    f"base-arm sanity drift for {label}:{ref_name}: {got} vs frozen {expected}"
                 )
-                got = float(np.mean((y_arr[idx] - pred) ** 2))
-                expected = float(bench[label]["possessions"]["context_calibrated"]["mse"][ref_name])
-                sanity[f"{label}:{ref_name}"] = {
-                    "observed": got,
-                    "expected": expected,
-                    "gap": abs(got - expected),
-                }
-                if abs(got - expected) > 1e-4:
-                    raise ValueError(
-                        f"base-arm sanity drift for {label}:{ref_name}: {got} vs frozen {expected}"
-                    )
 
     def _train_mask(eval_season: int) -> BoolArray:
-        seasons_ok = [s for s in bil_seasons if s < eval_season]
-        return (~playoff_arr) & np.isin(season_arr, seasons_ok)
+        return train_window_mask(season_arr, playoff_arr, bil_seasons, eval_season)
 
     def _center_for(donor: str, train_mask: BoolArray) -> tuple[float, dict[str, Any]]:
-        total = float(donor_sum[donor][train_mask].sum())
-        count = float(donor_npresent[donor][train_mask].sum())
-        appearances = int(train_mask.sum()) * LINEUP_SIZE
-        center = total / count if count > 0 else 0.0
-        return center, {
-            "center": center,
-            "train_appearances_supported": int(count),
-            "train_appearances_total": appearances,
-            "support_frac": count / appearances if appearances else 0.0,
-        }
+        return donor_train_center(donor_sum[donor], donor_npresent[donor], train_mask)
 
     def _family_ok(ref: str, indices: IntArray) -> BoolArray:
         ok = (
@@ -999,6 +1082,8 @@ def run_evidence(
                 correction.mean,
                 correction.sd,
                 correction.beta,
+                correction.design_mean,
+                correction.resid_mean,
             )
         return swap_prediction(ctx_arr[idx], ref_off_sig[ref][idx], def_sig)
 
@@ -1085,8 +1170,9 @@ def run_evidence(
         )
         if not np.isfinite(design).all():
             return None, {"available": False, "reason": "count_fit_failure"}
-        alpha = select_alpha_chronological(design, resid, day_arr[train_idx])
-        beta = ridge_solve(design, resid, alpha)
+        beta, alpha, design_mean, resid_mean = fit_correction_ridge(
+            design, resid, day_arr[train_idx]
+        )
         fit = CorrectionFit(
             beta=beta,
             mean=mean,
@@ -1094,7 +1180,10 @@ def run_evidence(
             alpha=float(alpha),
             train_n=int(train_idx.size),
             features=CORRECTION_FEATURES[kind],
+            design_mean=design_mean,
+            resid_mean=float(resid_mean),
         )
+        fitted = resid_mean + (design - design_mean) @ beta
         info = {
             "available": True,
             "alpha": float(alpha),
@@ -1102,10 +1191,13 @@ def run_evidence(
             "features": list(CORRECTION_FEATURES[kind]),
             "mean": [float(v) for v in mean],
             "sd": [float(v) for v in sd],
+            "resid_mean_train": float(resid_mean),
+            "design_mean_train": [float(v) for v in design_mean],
+            "intercept": "unpenalised train-window means (design and resid centred before ridge)",
             "train_n": int(train_idx.size),
             "standardization_slots": int(slot_players.size),
             "train_resid_mse_before": float(np.mean(resid**2)),
-            "train_resid_mse_after": float(np.mean((resid - design @ beta) ** 2)),
+            "train_resid_mse_after": float(np.mean((resid - fitted) ** 2)),
         }
         return fit, info
 
@@ -1334,6 +1426,27 @@ def run_evidence(
                 primary_pvalues[arm] = float(contrasts[arm]["p_improvement_var"])
     holm = holm_adjust(primary_pvalues) if primary_pvalues else {}
 
+    # Multiplicity context (N4): Holm over the four secondary xPM/ARC swaps and
+    # over all ten non-base arms, from the same pooled improvement p-values.
+    all_pvalues: dict[str, float] = {}
+    for fam_key, contrasts_fam in pooled_contrasts.items():
+        for arm_key, entry in contrasts_fam.items():
+            if entry.get("p_improvement_var") is not None:
+                all_pvalues[arm_key] = float(entry["p_improvement_var"])
+    secondary_arms = tuple(a for a in all_pvalues if "_plus_xpm_def" in a or "_plus_arc_def" in a)
+    secondary_multiplicity = {
+        "secondary_4_holm": holm_adjust({a: all_pvalues[a] for a in secondary_arms})
+        if secondary_arms
+        else {},
+        "all_10_holm": holm_adjust(all_pvalues) if all_pvalues else {},
+        "note": (
+            "Holm step-down over pooled level-free improvement p-values. The "
+            "primary family (2 BIL swaps) is corrected separately above; the "
+            "4-arm secondary family and the 10-arm all-swap family are context "
+            "for the secondary xPM/ARC claims."
+        ),
+    }
+
     playoff_out: dict[str, Any] = {}
     for eval_season in eval_seasons:
         idx_all = np.flatnonzero((season_arr == eval_season) & playoff_arr)
@@ -1448,6 +1561,16 @@ def run_evidence(
         "pooled": pooled_out,
         "playoffs": playoff_out,
         "primary_holm": holm,
+        "secondary_multiplicity": secondary_multiplicity,
+        "correction_residual_basis": (
+            "Correction residuals are defined under the BIL offense+defense "
+            "prediction on train possessions, while corrected arms are scored "
+            "with the reference offense; the correction intercept therefore "
+            "absorbs any train level misfit of the BIL model (including its "
+            "offense part), and only the player-varying part of the correction "
+            "is a defense signal — a level-free gain cannot be manufactured by "
+            "the intercept, but calibrated deltas partly reflect this basis change."
+        ),
         "verdicts": verdicts,
         "corrections_available": {
             "playmaking_486": matchup_rows is not None,

@@ -3,10 +3,19 @@
 **December 12, 2026 · Original design · retrospective development replay on pinned historical artifacts · no prospective claim**
 
 Module: `src/bil/models/m12_defense_swaps.py` (`bil.models.m12_defense_swaps`, version
-`m12-defense-swaps-issue-549-v1`). Tests: `tests/test_m12_defense_swaps.py` (12 synthetic
+`m12-defense-swaps-issue-549-v1`). Tests: `tests/test_m12_defense_swaps.py` (15 synthetic
 tests). Evidence JSON (outside the repo):
-`/private/tmp/opencode-549/evidence-final.json`, SHA-256 `74c9cebe…c683`, runtime 13.4 s,
-peak RSS 1.74 GiB (this replay reuses the cached #548 ratings CSV; see Reproduce).
+`/private/tmp/opencode-549/evidence-repair.json`, SHA-256 `31819df7…598a2`, runtime 10.6 s,
+peak RSS 2.44 GiB (this replay reuses the cached #548 ratings CSV; see Reproduce).
+
+**Repair note (PR #604 review, blocker B1).** The first revision's correction ridge had
+no intercept, so β absorbed the train residual level (fold residual means −1.26…−1.68).
+The fit now centres design and residual over the training window (unpenalised intercept;
+inner-fold α selection centred likewise). Non-correction arms are unchanged (pooled
+deltas/CI identical to the pre-repair run, verified programmatically); correction-arm
+pooled Δvar moved darko-playmaking +1.58 → +0.91, epm-playmaking +2.66 → +1.83,
+darko-tracking +0.81 → +0.49, epm-tracking +1.69 → +1.37. All correction arms still
+retain the base defense; headline swap verdicts are unaffected.
 Inputs are reused, not modified: frozen M11 adapters/heads via
 `bil.evaluation.m11_final`/`m11_inputs`/`m12_reference` (#349/#520/#536 pins), the #548
 BIL ratings CSV, the #486 remediation matchup build
@@ -28,7 +37,7 @@ now with the level re-centring #520 said a real swap needs.
 | EPM v2 (`epm_v2`) | canonical combined parquet via `canonical_parquet` under `m11_final.loaders` | `o_impact`, `d_impact` | Daily pregame snapshots Oct–Jul, seasons 2021–25; `fit_through = as_of − 1` |
 | xPM (`xpm`) | canonical native parquet | `d_impact` (donor) | Game-day pregame snapshots, seasons 2021–25 (~160–165 days/season); `fit_through = as_of − 1` |
 | ARC (`arc`) | canonical validation-v3 parquet | `d_impact` (donor) | Game-day pregame snapshots, seasons 2021–25 (~209–215 days/season, 365-day activity universe); `fit_through = as_of − 1` |
-| BIL defense (#548) | ratings CSV read by `read_bil_ratings` (no API export existed; reader added here, `m12_impact.py` untouched) | `def_per100` (donor); `off_per100` only in the correction-fit residual | Per-origin rows for every eval-season game date (universe ∪ appearing players); folds 2022 (exploratory), 2023, 2024, 2025; `net = off+def` verified per row at read time (2.5e-6 tolerance for 6-decimal CSV rounding) |
+| BIL defense (#548) | ratings CSV read by `read_bil_ratings` (no API export existed; reader added here, `m12_impact.py` untouched) | `def_per100` (donor); `off_per100` only in the correction-fit residual | Per-origin rows for every eval-season game date (universe ∪ appearing players); folds 2022 (exploratory), 2023, 2024, 2025; file SHA-256 pinned (`7cdfb3f4…a8f06de6`, enforced at load), `net = off+def` and `residual_fit_through < origin_date` verified per row (2.5e-6 tolerance for 6-decimal CSV rounding) |
 | Possessions | `load_rows` (M11 Rows) + registered Gold/Silver selections re-matched season-restricted from the #349 captures | `y` (points per 100), 5v5 player ids, day, playoff flag, context | Regular selections reproduce the frozen cohorts; base-arm calibrated MSE reproduces the benchmark **exactly** (gap 0.0, asserted ≤1e-4) |
 | #486 playmaking | `matchups-v2-remediation/{season}.parquet` defender-game counts | trailing-365-day rates: assist, potential-assist, FTA, foul, TOV per 100 partial possessions | Rates use only games with `game_date < origin` in `[origin−365, origin)`; NaN counts fill 0 (the #486 builder rule) |
 | #487 lagged tracking | `lagged-tracking-v2-1-release/lagged_{season}.parquet` | season-lagged per-36 rates: contests, deflections, charges, boxouts, loose balls | Row for target season S carries `source_season = S−1` (enforced at load: `source < target`); nothing same-season |
@@ -36,9 +45,12 @@ now with the level re-centring #520 said a real swap needs.
 Sign/scale conventions were verified against #346/#548 before coding: `d_impact` /
 `def_per100` are positive for better defense, player `net = off + def`, and a possession
 prediction is `base + Σ offense − Σ defense` (points per 100 possessions). Donor support
-on train defender appearances is ≥99.7% for xPM/ARC and 100% for BIL (BIL rows cover every
-appearing player by construction); on eval cohorts the family common panel keeps
-≈98.7% of registered possessions (losses are almost entirely ARC's activity universe).
+on train defender appearances is 99.69–99.89% for xPM (minimum exact: 99.69% in the
+2023 fold), 99.79–99.81% for ARC, and 100% for BIL (BIL rows cover every appearing
+player by construction); on eval cohorts the family common panel keeps ≈98.7% of
+registered possessions — ARC's activity universe accounts for ≈59–63% of the dropped
+possessions per fold (2023: 1,646 of 2,625), the remainder being reference/donor
+presence gaps.
 
 ## Design
 
@@ -67,12 +79,19 @@ calibrated-view disagreements are reported, never used to override it.
 
 **Corrections (separate labelled arms).** A ridge correction `gate · z·β` is added to the
 BIL defense per defender. `z` uses train-only standardization; `β` is fit by possession-
-level ridge on train residuals of the BIL-only prediction, with α chosen by an inner
-chronological split of the train window (relative grid 1e-4…1e-1 × mean diag X′X); no eval
-outcome touches the fit. Playmaking uses the #486 gate (pseudo-exposure 2500) over trailing
-365-day evidence; tracking uses the season-lagged build with gate = row present. Missing
-evidence ⇒ gate 0 ⇒ corrected defense is exactly the uncorrected BIL defense (verified on
-real data: fallback-only possessions have Δvar vs the BIL-swap arm of exactly 0.0).
+level ridge on train residuals of the BIL-only prediction with an **unpenalised
+intercept** (design and residual centred over the training window before the ridge;
+α chosen by an inner chronological split centred the same way, relative grid
+1e-4…1e-1 × mean diag X′X); no eval outcome touches the fit. Playmaking uses the #486
+gate (pseudo-exposure 2500) over trailing 365-day evidence; tracking uses the
+season-lagged build with gate = row present. Missing evidence ⇒ gate 0 ⇒ the
+player-varying part of the correction is exactly zero (only the constant intercept
+level remains, invisible to the level-free metric; verified on real data:
+fallback-only possessions have Δvar vs the BIL-swap arm of exactly 0.0). One
+consequence of the residual basis: corrections are fit against BIL-offense residuals
+but scored under reference offense, so the intercept absorbs any train level misfit
+of the whole BIL model (offense included) — only the player-varying part is a defense
+signal, and calibrated deltas partly reflect that basis change.
 
 **Panels, slices, intervals.** Each family is scored on its common panel: registered
 possessions where the reference offense, reference defense, and every donor defense are
@@ -102,8 +121,8 @@ gains, and subgroup harm all retain the base defense.
 | `darko_plus_xpm_def` | -2.24 [-3.24, -1.21] | -3.08 | 0.0001 | -2.77 |
 | `darko_plus_arc_def` | -2.22 [-3.44, -1.02] | -3.21 | 0.0003 | -2.63 |
 | `darko_plus_bil_def` | +1.62 [+0.79, +2.47] | +0.62 | 1.0000 | -0.28 |
-| `darko_plus_bil_def_playmaking_486` | +1.58 [+0.60, +2.58] | +0.47 | 0.9989 | +0.45 |
-| `darko_plus_bil_def_tracking_487` | +0.81 [-0.18, +1.80] | -0.24 | 0.9475 | -0.75 |
+| `darko_plus_bil_def_playmaking_486` | +0.91 [-0.10, +1.95] | +1.08 | 0.9613 | -0.76 |
+| `darko_plus_bil_def_tracking_487` | +0.49 [-0.63, +1.63] | +0.12 | 0.8063 | -0.90 |
 
 **epm family, pooled n=619,186**
 
@@ -112,8 +131,8 @@ gains, and subgroup harm all retain the base defense.
 | `epm_plus_xpm_def` | -1.36 [-2.19, -0.49] | -2.74 | 0.0013 | -1.58 |
 | `epm_plus_arc_def` | -1.08 [-2.13, -0.02] | -1.99 | 0.0238 | -1.51 |
 | `epm_plus_bil_def` | +2.50 [+1.74, +3.28] | +1.61 | 1.0000 | +0.78 |
-| `epm_plus_bil_def_playmaking_486` | +2.66 [+1.80, +3.55] | +3.90 | 1.0000 | +1.64 |
-| `epm_plus_bil_def_tracking_487` | +1.69 [+0.96, +2.42] | +1.02 | 1.0000 | +0.37 |
+| `epm_plus_bil_def_playmaking_486` | +1.83 [+1.03, +2.64] | +8.06 | 1.0000 | +0.35 |
+| `epm_plus_bil_def_tracking_487` | +1.37 [+0.51, +2.25] | +6.01 | 0.9991 | +0.18 |
 
 ### Per-season level-free deltas (primary calibration; sign pattern = stability)
 
@@ -124,8 +143,8 @@ gains, and subgroup harm all retain the base defense.
 | `darko_plus_xpm_def` | -1.98 [-3.96, +0.05] | -2.30 [-4.16, -0.44] | -2.22 [-3.58, -0.92] |
 | `darko_plus_arc_def` | -1.66 [-3.32, +0.05] | -2.00 [-3.92, +0.02] | -3.19 [-5.72, -0.65] |
 | `darko_plus_bil_def` | +1.69 [+0.54, +2.92] | +1.92 [+0.21, +3.70] | +1.49 [+0.12, +2.90] |
-| `darko_plus_bil_def_playmaking_486` | +3.01 [+1.91, +4.17] | +1.74 [-0.35, +3.79] | +0.05 [-1.10, +1.20] |
-| `darko_plus_bil_def_tracking_487` | +1.30 [+0.16, +2.52] | +0.81 [-1.33, +2.80] | +0.08 [-1.46, +1.71] |
+| `darko_plus_bil_def_playmaking_486` | +1.41 [+0.27, +2.62] | +0.56 [-1.51, +2.59] | +0.51 [-1.20, +2.25] |
+| `darko_plus_bil_def_tracking_487` | +0.54 [-0.81, +2.03] | +0.26 [-2.06, +2.40] | +0.19 [-1.68, +2.19] |
 
 **epm**
 
@@ -134,10 +153,10 @@ gains, and subgroup harm all retain the base defense.
 | `epm_plus_xpm_def` | -1.57 [-3.39, +0.20] | -1.63 [-2.82, -0.48] | -0.63 [-1.97, +0.70] |
 | `epm_plus_arc_def` | -1.16 [-2.63, +0.35] | -1.07 [-2.88, +0.68] | -1.30 [-3.42, +0.73] |
 | `epm_plus_bil_def` | +2.12 [+0.82, +3.43] | +2.64 [+1.36, +3.93] | +2.99 [+1.57, +4.39] |
-| `epm_plus_bil_def_playmaking_486` | +3.85 [+2.57, +5.21] | +2.69 [+1.17, +4.11] | +1.64 [+0.39, +2.99] |
-| `epm_plus_bil_def_tracking_487` | +1.77 [+0.71, +2.81] | +1.47 [+0.13, +2.75] | +1.57 [+0.26, +2.92] |
+| `epm_plus_bil_def_playmaking_486` | +1.97 [+0.70, +3.26] | +1.26 [-0.10, +2.59] | +1.96 [+0.53, +3.34] |
+| `epm_plus_bil_def_tracking_487` | +0.95 [-0.37, +2.26] | +0.87 [-0.69, +2.40] | +1.67 [+0.15, +3.19] |
 
-### Sensitivity (train-window intercept refit) calibrated MSE deltas, sign agreement
+### Sensitivity (train-window intercept refit) calibrated MSE deltas
 
 **darko**
 
@@ -146,8 +165,8 @@ gains, and subgroup harm all retain the base defense.
 | `darko_plus_xpm_def` | -1.99 | -2.22 | -2.52 |
 | `darko_plus_arc_def` | -1.66 | -1.86 | -3.07 |
 | `darko_plus_bil_def` | +1.72 | +1.78 | +1.33 |
-| `darko_plus_bil_def_playmaking_486` | +3.14 | +1.46 | -0.17 |
-| `darko_plus_bil_def_tracking_487` | +1.53 | +0.77 | +0.16 |
+| `darko_plus_bil_def_playmaking_486` | +1.51 | +0.42 | +0.57 |
+| `darko_plus_bil_def_tracking_487` | +0.51 | +0.59 | +0.28 |
 
 **epm**
 
@@ -156,8 +175,8 @@ gains, and subgroup harm all retain the base defense.
 | `epm_plus_xpm_def` | -1.58 | -1.59 | -1.13 |
 | `epm_plus_arc_def` | -1.06 | -1.00 | -0.98 |
 | `epm_plus_bil_def` | +2.36 | +2.58 | +2.81 |
-| `epm_plus_bil_def_playmaking_486` | +4.39 | +2.59 | +1.33 |
-| `epm_plus_bil_def_tracking_487` | +2.59 | +1.45 | +1.82 |
+| `epm_plus_bil_def_playmaking_486` | +2.46 | +1.19 | +2.19 |
+| `epm_plus_bil_def_tracking_487` | +0.56 | +1.06 | +1.95 |
 
 ### Playoff level-free deltas (held regular-season checkpoints; descriptive)
 
@@ -210,35 +229,35 @@ gains, and subgroup harm all retain the base defense.
 | `epm_plus_xpm_def` | -1.93 [-8.28, +1.56] |
 
 ### Opening-day vs rest (darko family, level-free point deltas; opening n≈300, descriptive only)
-- 2023 `opening_day` n=337: {'darko_plus_arc_def': 16.2, 'darko_plus_bil_def': -13.3, 'darko_plus_bil_def_playmaking_486': -2.5, 'darko_plus_bil_def_tracking_487': -16.4, 'darko_plus_xpm_def': -35.4}
-- 2023 `in_season_rest` n=207362: {'darko_plus_arc_def': -1.7, 'darko_plus_bil_def': 1.7, 'darko_plus_bil_def_playmaking_486': 3.0, 'darko_plus_bil_def_tracking_487': 1.3, 'darko_plus_xpm_def': -1.9}
-- 2024 `opening_day` n=228: {'darko_plus_arc_def': 6.5, 'darko_plus_bil_def': 14.1, 'darko_plus_bil_def_playmaking_486': -2.6, 'darko_plus_bil_def_tracking_487': 13.4, 'darko_plus_xpm_def': 22.6}
-- 2024 `in_season_rest` n=205058: {'darko_plus_arc_def': -2.1, 'darko_plus_bil_def': 1.9, 'darko_plus_bil_def_playmaking_486': 1.7, 'darko_plus_bil_def_tracking_487': 0.8, 'darko_plus_xpm_def': -2.3}
-- 2025 `opening_day` n=298: {'darko_plus_arc_def': 17.7, 'darko_plus_bil_def': 6.5, 'darko_plus_bil_def_playmaking_486': 1.4, 'darko_plus_bil_def_tracking_487': -6.0, 'darko_plus_xpm_def': 1.6}
-- 2025 `in_season_rest` n=205956: {'darko_plus_arc_def': -3.2, 'darko_plus_bil_def': 1.5, 'darko_plus_bil_def_playmaking_486': 0.1, 'darko_plus_bil_def_tracking_487': 0.1, 'darko_plus_xpm_def': -2.2}
+- 2023 `opening_day` n=337: {'darko_plus_arc_def': 16.2, 'darko_plus_bil_def': -13.3, 'darko_plus_bil_def_playmaking_486': -8.6, 'darko_plus_bil_def_tracking_487': -14.0, 'darko_plus_xpm_def': -35.4}
+- 2023 `in_season_rest` n=207362: {'darko_plus_arc_def': -1.7, 'darko_plus_bil_def': 1.7, 'darko_plus_bil_def_playmaking_486': 1.4, 'darko_plus_bil_def_tracking_487': 0.6, 'darko_plus_xpm_def': -1.9}
+- 2024 `opening_day` n=228: {'darko_plus_arc_def': 6.5, 'darko_plus_bil_def': 14.1, 'darko_plus_bil_def_playmaking_486': 6.0, 'darko_plus_bil_def_tracking_487': 16.5, 'darko_plus_xpm_def': 22.6}
+- 2024 `in_season_rest` n=205058: {'darko_plus_arc_def': -2.1, 'darko_plus_bil_def': 1.9, 'darko_plus_bil_def_playmaking_486': 0.5, 'darko_plus_bil_def_tracking_487': 0.2, 'darko_plus_xpm_def': -2.3}
+- 2025 `opening_day` n=298: {'darko_plus_arc_def': 17.7, 'darko_plus_bil_def': 6.5, 'darko_plus_bil_def_playmaking_486': 8.7, 'darko_plus_bil_def_tracking_487': -4.3, 'darko_plus_xpm_def': 1.6}
+- 2025 `in_season_rest` n=205956: {'darko_plus_arc_def': -3.2, 'darko_plus_bil_def': 1.5, 'darko_plus_bil_def_playmaking_486': 0.5, 'darko_plus_bil_def_tracking_487': 0.2, 'darko_plus_xpm_def': -2.2}
 
 ### Verdicts
 - `darko_plus_arc_def`: **supported_gain_development_evidence** (pooled Δvar -2.22, per-season {'2023': -1.66, '2024': -2.0, '2025': -3.19}, low-minute -2.63)
 - `darko_plus_bil_def`: **retain_base_no_supported_level_free_gain** (pooled Δvar +1.62, per-season {'2023': 1.69, '2024': 1.92, '2025': 1.49}, low-minute -0.28)
-- `darko_plus_bil_def_playmaking_486`: **retain_base_no_supported_level_free_gain** (pooled Δvar +1.58, per-season {'2023': 3.01, '2024': 1.74, '2025': 0.05}, low-minute +0.45)
-- `darko_plus_bil_def_tracking_487`: **retain_base_level_shift_only_no_level_free_gain** (pooled Δvar +0.81, per-season {'2023': 1.3, '2024': 0.81, '2025': 0.08}, low-minute -0.75)
+- `darko_plus_bil_def_playmaking_486`: **retain_base_no_supported_level_free_gain** (pooled Δvar +0.91, per-season {'2023': 1.41, '2024': 0.56, '2025': 0.51}, low-minute -0.76)
+- `darko_plus_bil_def_tracking_487`: **retain_base_no_supported_level_free_gain** (pooled Δvar +0.49, per-season {'2023': 0.54, '2024': 0.26, '2025': 0.19}, low-minute -0.90)
 - `darko_plus_xpm_def`: **supported_gain_development_evidence** (pooled Δvar -2.24, per-season {'2023': -1.98, '2024': -2.3, '2025': -2.22}, low-minute -2.77)
 - `epm_plus_arc_def`: **supported_gain_development_evidence** (pooled Δvar -1.08, per-season {'2023': -1.16, '2024': -1.07, '2025': -1.3}, low-minute -1.51)
 - `epm_plus_bil_def`: **retain_base_no_supported_level_free_gain** (pooled Δvar +2.50, per-season {'2023': 2.12, '2024': 2.64, '2025': 2.99}, low-minute +0.78)
-- `epm_plus_bil_def_playmaking_486`: **retain_base_no_supported_level_free_gain** (pooled Δvar +2.66, per-season {'2023': 3.85, '2024': 2.69, '2025': 1.64}, low-minute +1.64)
-- `epm_plus_bil_def_tracking_487`: **retain_base_no_supported_level_free_gain** (pooled Δvar +1.69, per-season {'2023': 1.77, '2024': 1.47, '2025': 1.57}, low-minute +0.37)
+- `epm_plus_bil_def_playmaking_486`: **retain_base_no_supported_level_free_gain** (pooled Δvar +1.83, per-season {'2023': 1.97, '2024': 1.26, '2025': 1.96}, low-minute +0.35)
+- `epm_plus_bil_def_tracking_487`: **retain_base_no_supported_level_free_gain** (pooled Δvar +1.37, per-season {'2023': 0.95, '2024': 0.87, '2025': 1.67}, low-minute +0.18)
 - `epm_plus_xpm_def`: **supported_gain_development_evidence** (pooled Δvar -1.36, per-season {'2023': -1.57, '2024': -1.63, '2025': -0.63}, low-minute -1.58)
 
 ### Correction fits and coverage
 
-| Fold | Kind | α | Train resid MSE before → after | Mean gate |
-| --- | --- | ---: | ---: | ---: |
-| 2023 | playmaking_486 | 6,788.7 | 14033.3 → 14031.7 | 0.54 |
-| 2023 | tracking_487 | 34,373.5 | 14033.3 → 14032.9 | 0.91 |
-| 2024 | playmaking_486 | 13.5 | 14096.8 → 14095.8 | 0.54 |
-| 2024 | tracking_487 | 67,703.4 | 14096.8 → 14095.8 | 0.89 |
-| 2025 | playmaking_486 | 18,789.5 | 14184.6 → 14183.6 | 0.52 |
-| 2025 | tracking_487 | 103,502.7 | 14184.6 → 14183.7 | 0.89 |
+| Fold | Kind | α | Resid mean (intercept) | Train resid MSE before → after | Mean gate |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 2023 | playmaking_486 | 4,536.3 | −1.68 | 14033.3 → 14030.3 | 0.54 |
+| 2023 | tracking_487 | 33,541.3 | −1.68 | 14033.3 → 14030.0 | 0.91 |
+| 2024 | playmaking_486 | 9,890.8 | −1.26 | 14096.8 → 14094.6 | 0.54 |
+| 2024 | tracking_487 | 62.9 | −1.26 | 14096.8 → 14093.8 | 0.89 |
+| 2025 | playmaking_486 | 14.5 | −1.34 | 14184.6 → 14181.9 | 0.52 |
+| 2025 | tracking_487 | 102,261.8 | −1.34 | 14184.6 → 14181.3 | 0.89 |
 
 - Playmaking: every common-panel defender has some trailing-365-day exposure (fallback
   population is empty in all folds; the gate itself averages only ≈0.52–0.54, so the
@@ -246,17 +265,20 @@ gains, and subgroup harm all retain the base defense.
   remediation build, so `potential_assist_rate` carries no signal (β = 0 in every fold) —
   a data limitation of the build, recorded rather than repaired.
 - Tracking: 89–91% mean defender coverage (row present), 60–66% of possessions fully
-  covered; fallback-only possessions are 0.04–0.05% of the panel and their
-  corrected-vs-BIL delta is exactly 0.0, so no tracking-subset-only gain can qualify:
-  verdicts are taken on the full panel with fallback included. Descriptively, the
-  tracking correction moves the BIL swap toward the base (darko Δvar +1.62 → +0.81;
-  epm +2.50 → +1.69) but does not cross it. Against the BIL swap itself (darko family,
-  point estimates), fully-supported possessions improve in every fold
-  (−0.32/−0.78/−2.12) and partial possessions improve in 2023–24 but barely in
-  2025–26 (−0.12): the gain is not subset-only, it is simply insufficient.
-- Playmaking moves the BIL swap negligibly in the darko family (+1.62 → +1.58) and
-  worsens it in the epm family (+2.50 → +2.66; 2023 fold +2.12 → +3.85). Neither
-  correction is supported in either family.
+  covered; fallback-only possessions are 0.04–0.05% of the panel and their level-free
+  corrected-vs-BIL delta is exactly 0.0 (only the constant intercept remains there),
+  so no tracking-subset-only gain can qualify: verdicts are taken on the full panel
+  with fallback included. Descriptively, the tracking correction moves the BIL swap
+  toward the base (darko Δvar +1.62 → +0.49; epm +2.50 → +1.37) but does not cross it.
+  Against the BIL swap itself (darko family, point estimates), fully-supported
+  possessions improve in every fold (−1.25/−1.32/−2.14) and partial possessions
+  improve in 2023–24 (−1.13/−2.51) but not 2025–26 (+0.15): the gain is not
+  subset-only, it is simply insufficient.
+- Playmaking moves the BIL swap toward the base in both families (darko +1.62 → +0.91;
+  epm +2.50 → +1.83; epm 2023 fold +2.12 → +1.97) but remains worse than the base in
+  every fold. Neither correction is supported in either family. (Pre-repair, without
+  the intercept, these arms read +1.58/+2.66/+0.81/+1.69 — the level soak inflated
+  their error; see the repair note at the top.)
 
 ### Reading against #520
 
@@ -269,16 +291,27 @@ gains, and subgroup harm all retain the base defense.
   per-cohort game-clustered intervals spanned zero — treat the EPM-family ARC result
   as borderline secondary evidence, not a primary claim.
 - **BIL defense does not beat either base.** The #548 defense (box prior with steals
-  held back + on-court residual) is significantly *worse* level-free than both DARKO
-  (+1.62 [+0.79, +2.47]) and EPM v2 (+2.50 [+1.74, +3.28]) in the pooled primary tests
-  (Holm p = 1.0 both). This is consistent with #548's own finding that the defense
-  prior is near-empty (SD ≈ 0.08 pp100 without steals) and that its gain over
+  held back + on-court residual) is *worse* level-free than both DARKO
+  (+1.62 [+0.79, +2.47]) and EPM v2 (+2.50 [+1.74, +3.28]): both pooled week intervals
+  exclude zero on the positive side. (The Holm-corrected improvement-direction
+  p-values are 1.0 — Holm tests improvement and finds none; the "worse" reading rests
+  on the intervals, not on Holm.) This is consistent with #548's own finding that the
+  defense prior is near-empty (SD ≈ 0.08 pp100 without steals) and that its gain over
   on-court-only was offense-driven. Retain both base defenses over the BIL defense.
-- **Sensitivity agrees.** Train-window intercept refits change calibrated MSE deltas
-  only slightly and never flip a sign pattern above (see sensitivity table): no
-  verdict is a level artifact of the frozen intercept.
-- **Playoffs decide nothing** (held checkpoints, 12.9–13.8k possessions/season):
-  intervals all span zero except descriptive point estimates; no playoff claim is made.
+- **Multiplicity (secondary context, recorded in the evidence as
+  `secondary_multiplicity`).** Holm over the four secondary xPM/ARC swaps rejects all
+  four (epm+ARC p_holm = 0.024); Holm over all ten non-base arms retains the other
+  three but epm+ARC fails (p_holm = 0.167), consistent with its borderline-secondary
+  labelling above. The primary family (2 BIL tests) is corrected separately.
+- **Sensitivity mostly agrees.** Train-window intercept refits leave every verdict
+  unchanged, but two near-zero calibrated deltas in the 2025 darko family do change
+  sign under the refit (BILdef primary ΔMSE −0.81 vs sensitivity +1.33; tracking
+  −0.004 vs +0.28) — trivial magnitudes, reported for completeness; no verdict is a
+  level artifact of the frozen intercept.
+- **Playoffs decide nothing** (held checkpoints, 12.9–13.8k possessions/season): most
+  intervals span zero, and the two exceptions exclude zero toward *worse* —
+  epm+BILdef 2023 +4.75 [+0.30, +7.70] and 2024 +3.81 [+1.16, +7.69]. No playoff gain
+  is claimed for any arm.
 
 ## Limitations
 
@@ -315,8 +348,9 @@ python -m bil.models.m12_defense_swaps \
   --output "$EV/evidence.json"   # must not exist; outside the repo
 ```
 
-Reference run (this note): evidence JSON SHA-256 `74c9cebe…c683`, module SHA-256
-`b024a76e…0202` (recorded in the JSON), 13.4 s, peak RSS 1.74 GiB, 10,000 draws seed 535.
+Reference run (this note): evidence JSON SHA-256 `31819df7…598a2`, module SHA-256
+`2a526720…ef873` (recorded in the JSON), 10.6 s, peak RSS 2.44 GiB, 10,000 draws seed 535.
+Pre-repair evidence (correction arms without intercept): `/private/tmp/opencode-549/evidence-final.json`.
 The #548 ratings reuse is legitimate here: BIL defense values are frozen inputs fitted
 without eval-fold outcomes in their own fold (#548 scheme), the swap evaluation reads no
 eval outcome into any center, calibration, or correction fit, and the CSV hash is recorded

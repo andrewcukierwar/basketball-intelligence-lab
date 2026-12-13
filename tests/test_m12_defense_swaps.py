@@ -12,10 +12,14 @@ from bil.evaluation.m11_ratings import RatingSnapshot
 from bil.models.m12_defense_swaps import (
     CorrectionFit,
     MatchupGameRows,
+    _load_lagged,
     bil_values,
+    correction_design,
     correction_term,
     defense_signal_from_sums,
+    donor_train_center,
     exposure_weighted_center,
+    fit_correction_ridge,
     holm_adjust,
     paired_bootstrap,
     read_bil_ratings,
@@ -25,6 +29,7 @@ from bil.models.m12_defense_swaps import (
     snapshot_values,
     swap_prediction,
     trailing_playmaking_features,
+    train_window_mask,
     verdict_for_swap,
 )
 
@@ -66,7 +71,8 @@ def test_recentered_signal_and_missing_nan() -> None:
 
 
 def test_correction_fallback_identity_without_evidence() -> None:
-    # Gate zero everywhere (no known-at-origin evidence) -> term exactly zero.
+    # Gate zero everywhere: the player-varying part is exactly zero; with no
+    # intercept fitted (the legacy call) the whole term is exactly zero.
     sums = np.zeros((2, 2))
     miss = np.zeros((2, 2))
     gate_sum = np.zeros(2)
@@ -75,6 +81,20 @@ def test_correction_fallback_identity_without_evidence() -> None:
     beta = np.array([7.0, -4.0])
     term = correction_term(sums, miss, gate_sum, mean, sd, beta)
     assert np.array_equal(term, np.zeros(2))
+    # With a fitted intercept the term is the single constant level part,
+    # identical for every unsupported possession (no player-varying signal).
+    term_level = correction_term(
+        sums,
+        miss,
+        gate_sum,
+        mean,
+        sd,
+        beta,
+        design_mean=np.array([1.0, -2.0]),
+        resid_mean=3.0,
+    )
+    expected = -(3.0 + (np.zeros(2) - np.array([1.0, -2.0])) @ beta)
+    assert term_level == pytest.approx(np.full(2, expected))
 
 
 def test_trailing_features_strictly_earlier_future_mutation() -> None:
@@ -146,20 +166,34 @@ def test_paired_bootstrap_deterministic_and_level_free() -> None:
 
 def test_bil_reader_identity_and_values(tmp_path: Path) -> None:
     csv_path = tmp_path / "bil.csv"
-    header = "player_id,origin_date,season_start_year,off_per100,def_per100,net_per100,fold_label\n"
+    header = (
+        "player_id,origin_date,season_start_year,off_per100,def_per100,"
+        "net_per100,residual_fit_through,fold_label\n"
+    )
     csv_path.write_text(
-        header + "1,2023-10-24,2023,1.5,2.5,4.0,gold_2023_24\n"
-        "2,2023-10-24,2023,-1.0,0.5,-0.5,gold_2023_24\n",
+        header + "1,2023-10-24,2023,1.5,2.5,4.0,2023-10-23,gold_2023_24\n"
+        "2,2023-10-24,2023,-1.0,0.5,-0.5,2023-10-23,gold_2023_24\n",
         encoding="utf-8",
     )
-    days, audit = read_bil_ratings(csv_path)
+    days, audit = read_bil_ratings(csv_path, expected_sha256=None)
     day = days[(2023, date(2023, 10, 24))]
     assert audit["rows"] == 2
     vals, present = bil_values(day, np.array([2, 99], dtype=np.int64), 1)
     assert present.tolist() == [True, False]
     assert vals[0] == pytest.approx(0.5)
-    csv_path.write_text(header + "1,2023-10-24,2023,1.5,2.5,9.0,gold_2023_24\n", encoding="utf-8")
+    csv_path.write_text(
+        header + "1,2023-10-24,2023,1.5,2.5,9.0,2023-10-23,gold_2023_24\n", encoding="utf-8"
+    )
     with pytest.raises(ValueError, match="violates net"):
+        read_bil_ratings(csv_path, expected_sha256=None)
+    # residual_fit_through must precede the origin (weekly-checkpoint clock).
+    csv_path.write_text(
+        header + "1,2023-10-24,2023,1.5,2.5,4.0,2023-10-24,gold_2023_24\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="residual_fit_through"):
+        read_bil_ratings(csv_path, expected_sha256=None)
+    # The pinned #548 hash is enforced by default.
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
         read_bil_ratings(csv_path)
 
 
@@ -222,6 +256,92 @@ def test_ridge_and_alpha_selection_chronological() -> None:
         features=("a", "b", "c"),
     )
     assert fit.train_n == 120
+
+
+def test_correction_intercept_absorbs_level_recovers_signal() -> None:
+    # B1 fixture: nonzero-mean design and residual level must land in the
+    # intercept; beta recovers the player-difference signal exactly.
+    rng = np.random.default_rng(7)
+    x = rng.normal(size=(2000, 3)) + np.array([[4.0, -2.0, 3.0]])
+    beta_true = np.array([1.5, -0.7, 0.4])
+    resid = 6.0 + (x - x.mean(axis=0)) @ beta_true
+    days = np.repeat(np.arange(20), 100).astype(np.int64)
+    beta, _alpha, design_mean, resid_mean = fit_correction_ridge(x, resid, days)
+    assert resid_mean == pytest.approx(6.0)
+    assert design_mean == pytest.approx(x.mean(axis=0))
+    assert beta == pytest.approx(beta_true, abs=0.05)
+    # Apply path: a possession whose design row equals x[0] gets the fitted
+    # value resid_mean + (x0 - design_mean) @ beta (negated by correction_term).
+    design_row = correction_design(
+        sums_filled=-x[0][None, :],
+        missing_gate=np.zeros((1, 3)),
+        gate_sum=np.zeros(1),
+        mean=np.zeros(3),
+        sd=np.ones(3),
+    )
+    assert design_row[0] == pytest.approx(x[0])
+    term = correction_term(
+        -x[0][None, :],
+        np.zeros((1, 3)),
+        np.zeros(1),
+        np.zeros(3),
+        np.ones(3),
+        beta,
+        design_mean,
+        resid_mean,
+    )
+    fitted = resid_mean + (x[0] - design_mean) @ beta
+    assert -term[0] == pytest.approx(fitted)
+    assert fitted == pytest.approx(float(resid[0]), abs=0.1)
+
+
+def test_train_window_mask_and_center_ignore_eval_mutation() -> None:
+    seasons = np.array([2022, 2022, 2023, 2023, 2024], dtype=np.int64)
+    playoff = np.array([False, False, False, True, False])
+    mask = train_window_mask(seasons, playoff, [2022, 2023], eval_season=2024)
+    assert mask.tolist() == [True, True, True, False, False]
+    sums = np.array([10.0, 20.0, 30.0, 40.0, 50.0])
+    counts = np.full(5, 5, dtype=np.int64)
+    center, info = donor_train_center(sums, counts, mask)
+    assert center == pytest.approx(60.0 / 15.0)
+    assert info["train_appearances_total"] == 15
+    mutated = sums.copy()
+    mutated[4] = 99999.0  # eval-fold possession: must not move the center
+    mutated[3] = -99999.0  # playoff possession: excluded too
+    center2, _ = donor_train_center(mutated, counts, mask)
+    assert center2 == pytest.approx(center)
+    mutated[0] = 1000.0  # train possession: center must move
+    center3, _ = donor_train_center(mutated, counts, mask)
+    assert center3 != pytest.approx(center)
+
+
+def test_lagged_loader_drops_non_prior_sources(tmp_path: Path) -> None:
+    import duckdb
+
+    root = tmp_path / "lagged"
+    root.mkdir()
+    feats = ["contests_36", "deflections_36", "charges_36", "boxouts_36", "loose_balls_36"]
+    rows = [
+        (1, 2023, 2024, 1.0),
+        (2, 2024, 2024, 2.0),  # same-season source: dropped
+        (3, 2025, 2024, 3.0),  # future source: dropped
+    ]
+    with duckdb.connect() as db:
+        cols = ", ".join([f"{f} DOUBLE" for f in feats])
+        db.execute(
+            f"CREATE TABLE t (player_id BIGINT, source_season BIGINT, target_season BIGINT, {cols})"
+        )
+        for pid, src, tgt, val in rows:
+            db.execute(
+                "INSERT INTO t VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [pid, src, tgt, val, val, val, val, val],
+            )
+        db.execute(f"COPY t TO '{root / 'lagged_2024.parquet'}' (FORMAT PARQUET)")
+    loaded = _load_lagged(root, [2024])
+    assert loaded is not None
+    ids, matrix = loaded[2024]
+    assert ids.tolist() == [1]
+    assert matrix[0] == pytest.approx([1.0] * 5)
 
 
 def test_cli_refuses_overwrite_and_inside_repo(tmp_path: Path) -> None:
