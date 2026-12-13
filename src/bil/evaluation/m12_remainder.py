@@ -1816,10 +1816,32 @@ def _synthetic_evidence() -> dict[str, Any]:
     }
 
 
+def _repo_roots(resolved: Path) -> list[Path]:
+    """Repository roots (dirs holding a pyproject.toml marker), layout-independent.
+
+    Walks three starts — this module's location, the cwd, and the output's
+    own ancestors — so containment is detected identically in a source
+    checkout (module under ``src/``) and in an installed layout (module in
+    site-packages, where no marker exists above it but the checkout root
+    is still an ancestor of an in-repo output, and cwd is the checkout).
+    """
+    roots: list[Path] = []
+    for start in (Path(__file__).resolve(), Path.cwd().resolve(), resolved):
+        for parent in (start, *start.parents):
+            if (parent / "pyproject.toml").is_file() and parent not in roots:
+                roots.append(parent)
+    return roots
+
+
 def _validate_output(output: Path) -> Path:
     resolved = output.resolve()
     if resolved.exists():
         raise FileExistsError(f"refusing to overwrite evidence {resolved}")
+    # Repo containment first (the more specific rule): an in-repo output
+    # reports the repository message deterministically in both layouts,
+    # even when it is also outside every temp root.
+    if any(resolved.is_relative_to(root) for root in _repo_roots(resolved)):
+        raise ValueError("evidence output must be outside the repository (use /tmp)")
     temp_roots = {
         Path(tempfile.gettempdir()).resolve(),
         Path("/tmp").resolve(),
@@ -1827,11 +1849,6 @@ def _validate_output(output: Path) -> Path:
     }
     if not any(resolved.is_relative_to(root) for root in temp_roots):
         raise ValueError("evidence output must be under a temp directory (/tmp)")
-    for parent in Path(__file__).resolve().parents:
-        if (parent / "pyproject.toml").is_file():
-            if resolved.is_relative_to(parent):
-                raise ValueError("evidence output must be outside the repository (use /tmp)")
-            break
     return resolved
 
 

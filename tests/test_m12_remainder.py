@@ -312,13 +312,28 @@ def test_total_lock_coverage_fails_at_common_set_size() -> None:
 
 
 def test_validate_output_refuses_overwrite_and_repo(tmp_path: Path) -> None:
+    # Primary contract: exception type + nothing created/overwritten.
+    # Message match is secondary but deterministic in both checkout and
+    # installed (site-packages) layouts after the _validate_output fix.
     existing = tmp_path / "evidence.json"
     existing.write_text("{}", encoding="utf-8")
     with pytest.raises(FileExistsError):
         rem._validate_output(existing)
+    assert existing.read_text(encoding="utf-8") == "{}"
     repo_path = Path(__file__).resolve().parents[1] / "evidence-615.json"
+    assert not repo_path.exists()
     with pytest.raises(ValueError, match="outside the repository"):
         rem._validate_output(repo_path)
+    assert not repo_path.exists()
+    # Non-temp path outside any repository gets the temp-dir message.
+    home = Path.home().resolve()
+    temp_roots = {Path("/tmp").resolve(), Path("/private/tmp").resolve()}
+    if not any(home.is_relative_to(root) for root in temp_roots):
+        outside = home / "bil615-outside-repo-evidence.json"
+        if not outside.exists():
+            with pytest.raises(ValueError, match="under a temp directory"):
+                rem._validate_output(outside)
+            assert not outside.exists()
 
 
 def test_safety_game_ids_normalise_leading_zero_ids() -> None:
