@@ -144,6 +144,62 @@ RMSE change is −0.00095 [−0.00420, +0.00207] and its under-15 MPG
 change is +0.00145 [−0.00278, +0.00544] over 155 player-seasons.
 The new replay no longer shows significant overall K0 harm.
 
+The opening-day (chronological-head) results were previously understated for
+shooting conversion and the full arm. Shooting conversion is the only arm that
+clears both court intervals, the overall chronological-head K0 interval, and
+the +0.05 under-15 guardrail: overall K0 RMSE change is −0.00484
+[−0.00779, −0.00199] across 1,829 player-seasons and the under-15 change is
++0.00120 [−0.00200, +0.00438] (upper bound well under +0.05). On the two
+chronologically tuned seasons alone (934 player-seasons) it is −0.00943
+[−0.01485, −0.00392] overall and +0.00256 [−0.00422, +0.00962] under 15. The
+full arm's chronological-head K0 is also favourable — overall −0.01042
+[−0.01708, −0.00401] and under-15 −0.00102 [−0.00720, +0.00508]; tuned seasons
+−0.02034 [−0.03246, −0.00778] overall — but its playoff court interval crosses
+zero, so it does not clear both court intervals. Do not conflate the two
+heads: under the court-tuned head in the table above, shooting conversion
+worsens overall K0 by +0.01568 [+0.00035, +0.02993] and its under-15 upper
+bound (+0.05608) breaches the guardrail, while the full arm's under-15 upper
+bound is +0.07907.
+
+Disclosure: `matchup_potential_assists` is constant zero in all nine pinned
+source files (`game_matchups_2018.parquet`–`game_matchups_2026.parquet`,
+2,167,502 pair rows; verified 2026-12-13: sum and max are both zero in every
+file, and the processed `potential_assists` sums to zero in every
+2017–2025 season). The playmaking arm therefore includes
+`potential_assist_rate` at zero contribution — where exposure is known the
+rate is identically zero, so the arm is effectively estimated on
+`assist_rate`, `fta_rate`, `foul_rate`, and `tov_rate`. This is disclosed, not
+silently dropped: removing the feature would redefine the arm and require a
+rerun, so the holdout preregistration freezes the arm as-is for comparability.
+
+Leakage/placebo check (2026-12-13, retrospective and already exposed 2019–2022
+folds; `scripts/matchup_v2_placebo.py`, seed 20261213). The control arm
+reproduces the committed shooting-conversion court result exactly. Ablations
+retrain and rescore the same folds: two-point only gives regular-season court
+MSE −0.000359 [−0.000405, −0.000313] and playoffs −0.000246
+[−0.000432, −0.000056], while three-point only gives −0.000017
+[−0.000044, +0.000009] regular (interval crosses zero) and −0.000147
+[−0.000282, −0.000016] playoffs, so the regular-season gain is concentrated in
+2P conversion. Changing the league-shrinkage pseudo-count to 0, 10, or 200
+attempts leaves the gain intact (−0.000336, −0.000347, and −0.000450 regular;
+all intervals below zero), so the 50-attempt denominator is not driving it.
+Placebos permute the tracking count frames within season and rerun training
+and scoring: shuffling whole feature vectors across player-dates reverses the
+regular-season gain to +0.000012 [+0.000006, +0.000018] with the playoff
+interval crossing zero, and shuffling within each date (preserving every
+date's league totals) gives +0.000026 [+0.000020, +0.000031] regular. A second
+seed reproduces the regular-season reversals (+0.000010 and +0.000023).
+Shuffling dates within each player-season leaves per-player season totals
+intact and the gain persists (−0.000479 regular); that placebo moves
+later-season counts into earlier windows, so it only rules out dependence on
+exact day alignment — the player-destroying placebos and the strict as-of
+tests (same-day and future games excluded, league mean ending the day before
+the request, 365-day cap) are the leakage evidence. No code leakage was found:
+the gain is tied to correctly assigned defender history, mainly 2P conversion.
+The mechanism is not established — trailing-365-day pooled, shrunk conversion
+can differ from the noisy split-half raw rates, and defended 2P% may proxy
+persistent team, scheme, or schedule effects.
+
 The residual 3P feature is observed defended makes minus the shooter's
 expected makes, divided by the same defended attempts plus 50. It is
 stored as missing for unsupported attempts. All 245,064 defender-game
@@ -230,7 +286,7 @@ with its Python environment and the pinned inputs available.
 | --- | --- | --- |
 | #484 | `data/processed/stint-split-v1-reviewed` | `python scripts/stint_split_validate.py --split <derived> --output <json>` and separate runs with `--diagnostics` and `--causal-luck` |
 | #485 | `data/processed/features-v2-1-audited` | `python scripts/features_v2_validate.py --features <derived> --split data/processed/stint-split-v1-reviewed --output <json>` and another run with `--coverage` |
-| #486 | `data/processed/matchups-v2-remediation` | `python scripts/matchup_v2_validate.py --matchups <derived> --output <json>` |
+| #486 | `data/processed/matchups-v2-remediation` | `python scripts/matchup_v2_validate.py --matchups <derived> --output <json>`; placebo/ablation study: `python scripts/matchup_v2_placebo.py --matchups <derived> --output <json>` |
 | #487 | `data/processed/lagged-tracking-v2-1-release` | `python scripts/lagged_tracking_validate.py --tracking <derived> --output <json>` |
 | #488 | `data/processed/game-context-v3-release` | `python scripts/game_context_validate.py --ledger <derived> --output <json>` |
 

@@ -61,6 +61,11 @@ RATES = {
     "tov_rate": ("tov", "tov_pp", 100),
     "mfg_pct": ("fgm", "fga", 1),
 }
+AS_OF_COUNT_COLUMNS: tuple[str, ...] = tuple(
+    sorted({"partial_possessions", *(name for pair in RATES.values() for name in pair[:2])})
+)
+AS_OF_RATE_COLUMNS: tuple[str, ...] = (*RATES.keys(), "versatility", "three_residual_pct")
+_AS_OF_DROP_COLUMNS = ("player_id", "game_date", "partial_possessions", "status", "evidence_tier")
 
 
 def exposure_gate(exposure: NDArray[np.float64], pseudo: float = 500) -> NDArray[np.float64]:
@@ -97,6 +102,235 @@ def three_point_residual(counts: pd.DataFrame, *, pseudo: float = 0) -> pd.Serie
         & expected.le(attempts)
     )
     return (made - expected) / (attempts + pseudo).where(valid)
+
+
+def _require_columns(frame: pd.DataFrame, columns: tuple[str, ...], label: str) -> None:
+    missing = [name for name in columns if name not in frame.columns]
+    if missing:
+        raise ValueError(f"{label} is missing required columns: {missing}")
+
+
+def as_of_features(
+    frame: pd.DataFrame,
+    requests: pd.DataFrame,
+    *,
+    league_pseudo: float = 50.0,
+    residual_pseudo: float = 50.0,
+    window_days: int = 365,
+    evidence_tier: str = Tier.RETROSPECTIVE.value,
+) -> pd.DataFrame:
+    """Strictly-prior trailing-window matchup rates for each (player, date) request.
+
+    ``frame`` is a defender-game counts frame (the ``build`` output grain) with
+    ``player_id``, ``game_date`` and every column in ``AS_OF_COUNT_COLUMNS``.
+    ``requests`` carries ``player_id`` and ``game_date`` in the desired output
+    order. Only game dates strictly before a request date and at least
+    ``window_days`` before it contribute, for both the player history and the
+    league-mean conversion denominators. The league window ends the day before
+    the request. Conversion rates shrink toward that prior league mean with
+    ``league_pseudo`` attempts; the 3P residual uses ``residual_pseudo``.
+
+    Returns one row per request, in request order, with ``player_id``,
+    ``game_date``, every rate in ``AS_OF_RATE_COLUMNS``, the window
+    ``partial_possessions`` exposure, a ``status`` (``missing`` when no game
+    falls in the window, ``invalid`` when games fall in the window but expose
+    no usable partial possessions, ``zero_exposure`` for a known exact zero,
+    otherwise ``observed``) and ``evidence_tier`` (the tier of the latest
+    in-window game when the frame carries one, else ``evidence_tier``).
+    """
+    if not np.isfinite(league_pseudo) or league_pseudo < 0:
+        raise ValueError("league_pseudo must be finite and non-negative")
+    if not np.isfinite(residual_pseudo) or residual_pseudo < 0:
+        raise ValueError("residual_pseudo must be finite and non-negative")
+    if window_days <= 0:
+        raise ValueError("window_days must be positive")
+    _require_columns(frame, ("player_id", "game_date", *AS_OF_COUNT_COLUMNS), "frame")
+    _require_columns(requests, ("player_id", "game_date"), "requests")
+    requests = requests.copy()
+    requests["game_date"] = pd.to_datetime(requests["game_date"]).astype("datetime64[us]")
+    requests["player_id"] = requests["player_id"].astype("int64")
+    missing_rates = pd.DataFrame(
+        {name: np.full(len(requests), np.nan) for name in AS_OF_RATE_COLUMNS}
+    )
+    if len(frame) == 0 or len(requests) == 0:
+        output = pd.DataFrame(
+            {"player_id": requests["player_id"].to_numpy(), "game_date": requests["game_date"]}
+        )
+        return pd.concat(
+            [
+                output,
+                missing_rates,
+                pd.DataFrame(
+                    {
+                        "partial_possessions": np.full(len(requests), np.nan),
+                        "status": ["missing"] * len(requests),
+                        "evidence_tier": [evidence_tier] * len(requests),
+                    }
+                ),
+            ],
+            axis=1,
+        ).reset_index(drop=True)
+    counts_frame = frame.copy()
+    counts_frame["game_date"] = pd.to_datetime(counts_frame["game_date"]).astype("datetime64[us]")
+    counts_frame["player_id"] = counts_frame["player_id"].astype("int64")
+    days = counts_frame.groupby(["player_id", "game_date"], as_index=False)[
+        list(AS_OF_COUNT_COLUMNS)
+    ].sum(min_count=1)
+    days["_present"] = 1.0
+    days = days.sort_values(["player_id", "game_date"])
+    history = pd.concat(
+        [
+            days[["player_id", "game_date"]],
+            days[list(AS_OF_COUNT_COLUMNS)].fillna(0).groupby(days["player_id"]).cumsum(),
+            days[list(AS_OF_COUNT_COLUMNS)]
+            .notna()
+            .groupby(days["player_id"])
+            .cumsum()
+            .add_prefix("known_"),
+            days["_present"].groupby(days["player_id"]).cumsum().rename("_present_cum"),
+        ],
+        axis=1,
+    )
+
+    def cumulative(query: pd.DataFrame) -> pd.DataFrame:
+        return (
+            pd.merge_asof(
+                query.assign(row_number=np.arange(len(query))).sort_values("game_date"),
+                history.sort_values("game_date"),
+                on="game_date",
+                by="player_id",
+                allow_exact_matches=False,
+            )
+            .sort_values("row_number")
+            .reset_index(drop=True)
+        )
+
+    recent = cumulative(requests)
+    earlier = cumulative(
+        requests.assign(game_date=requests.game_date - pd.Timedelta(days=window_days))
+    )
+    support = [f"known_{name}" for name in AS_OF_COUNT_COLUMNS]
+    known = recent[support].sub(earlier[support].fillna(0)).set_axis(AS_OF_COUNT_COLUMNS, axis=1)
+    result = (
+        recent[list(AS_OF_COUNT_COLUMNS)]
+        .sub(earlier[list(AS_OF_COUNT_COLUMNS)].fillna(0))
+        .where(known > 0)
+    )
+    presence = recent["_present_cum"] - earlier["_present_cum"].fillna(0)
+    # EB conversion means are learned on the same earlier sample, at each request date.
+    # Pool means from all defenders on that date, including those outside the requested lineup.
+    league = days.groupby("game_date")[
+        ["fgm", "fga", "two_fgm", "two_fga", "three_fgm", "three_fga"]
+    ].sum()
+    date_index = pd.DatetimeIndex(requests.game_date)
+    date_totals = league.cumsum()
+    end = date_totals.reindex(date_index - pd.Timedelta(days=1), method="ffill").reset_index(
+        drop=True
+    )
+    start = date_totals.reindex(
+        date_index - pd.Timedelta(days=window_days + 1), method="ffill"
+    ).reset_index(drop=True)
+    league = end - start.fillna(0)
+    rates = matchup_rates(result)
+    for key, prefix in {"mfg_pct": "", "two_fg_pct": "two_", "three_fg_pct": "three_"}.items():
+        made, attempts = prefix + "fgm", prefix + "fga"
+        mean = league[made] / league[attempts].where(league[attempts] > 0)
+        rates[key] = (result[made] + league_pseudo * mean) / (
+            result[attempts] + league_pseudo
+        ).where(result[attempts] > 0)
+    rates["three_residual_pct"] = three_point_residual(result, pseudo=residual_pseudo)
+    exposure = result["partial_possessions"]
+    status = np.where(
+        presence.fillna(0).to_numpy(dtype=float) <= 0,
+        "missing",
+        np.where(
+            exposure.isna().to_numpy(),
+            "invalid",
+            np.where(exposure.to_numpy(dtype=float) == 0, "zero_exposure", "observed"),
+        ),
+    )
+    tier_values: pd.Series = pd.Series([evidence_tier] * len(requests), dtype=object)
+    if "evidence_tier" in counts_frame.columns:
+        tier_days = counts_frame.groupby(["player_id", "game_date"], as_index=False)[
+            "evidence_tier"
+        ].first()
+        merged_tier = (
+            pd.merge_asof(
+                requests.assign(row_number=np.arange(len(requests))).sort_values("game_date"),
+                tier_days.sort_values("game_date"),
+                on="game_date",
+                by="player_id",
+                allow_exact_matches=False,
+            )
+            .sort_values("row_number")
+            .reset_index(drop=True)["evidence_tier"]
+        )
+        tier_values = merged_tier.where(presence.fillna(0).to_numpy() > 0, evidence_tier)
+        tier_values = tier_values.fillna(evidence_tier)
+    output = pd.DataFrame(
+        {"player_id": requests["player_id"].to_numpy(), "game_date": requests["game_date"]}
+    )
+    return pd.concat(
+        [
+            output,
+            rates.reset_index(drop=True),
+            pd.DataFrame(
+                {
+                    "partial_possessions": exposure.to_numpy(dtype=float),
+                    "status": status,
+                    "evidence_tier": tier_values.to_numpy(dtype=object),
+                }
+            ),
+        ],
+        axis=1,
+    ).reset_index(drop=True)
+
+
+def latest(frame: pd.DataFrame, requests: pd.DataFrame) -> tuple[pd.DataFrame, NDArray[np.float64]]:
+    """Legacy (rates, exposure) view of :func:`as_of_features` with default settings."""
+    features = as_of_features(frame, requests)
+    rates = features.drop(columns=list(_AS_OF_DROP_COLUMNS))
+    return rates, features["partial_possessions"].to_numpy(dtype=float)
+
+
+def permute_dates_within_player(frame: pd.DataFrame, *, seed: int) -> pd.DataFrame:
+    """Shuffle game dates among each player's rows (one season frame)."""
+    _require_columns(frame, ("player_id", "game_date"), "frame")
+    result = frame.reset_index(drop=True).copy()
+    rng = np.random.default_rng(seed)
+    dates = result["game_date"].to_numpy().copy()
+    for positions in result.groupby("player_id", sort=False).indices.values():
+        positions = np.asarray(positions)
+        dates[positions] = dates[rng.permutation(positions)]
+    result["game_date"] = dates
+    result.index = frame.index
+    return result
+
+
+def permute_feature_vectors(frame: pd.DataFrame, *, seed: int) -> pd.DataFrame:
+    """Shuffle count vectors across all rows of one season frame."""
+    _require_columns(frame, AS_OF_COUNT_COLUMNS, "frame")
+    result = frame.reset_index(drop=True).copy()
+    rng = np.random.default_rng(seed)
+    values = result[list(AS_OF_COUNT_COLUMNS)].to_numpy(dtype=float, copy=True)
+    result[list(AS_OF_COUNT_COLUMNS)] = values[rng.permutation(len(result))]
+    result.index = frame.index
+    return result
+
+
+def permute_feature_vectors_within_date(frame: pd.DataFrame, *, seed: int) -> pd.DataFrame:
+    """Shuffle count vectors among rows sharing a game date (one season frame)."""
+    _require_columns(frame, ("game_date", *AS_OF_COUNT_COLUMNS), "frame")
+    result = frame.reset_index(drop=True).copy()
+    rng = np.random.default_rng(seed)
+    values = result[list(AS_OF_COUNT_COLUMNS)].to_numpy(dtype=float, copy=True)
+    shuffled = values.copy()
+    for positions in result.groupby("game_date", sort=False).indices.values():
+        positions = np.asarray(positions)
+        shuffled[positions] = values[rng.permutation(positions)]
+    result[list(AS_OF_COUNT_COLUMNS)] = shuffled
+    result.index = frame.index
+    return result
 
 
 def source_path(raw: Path, season: int) -> tuple[Path, str]:
