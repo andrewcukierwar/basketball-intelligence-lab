@@ -6,6 +6,14 @@ Evidence class: retrospective exploratory development (same label family as
 #517's original/experimental contract). No #558/#559/#567/#568 module was
 modified; this layer imports their public APIs.
 
+Repair record: an independent review found two high-severity issues in the
+first version — (B1) missed final separate-trip free throws generated an
+offensive rebound chance only, dropping their defensive rebounds, with a
+self-referential validator; and (B2) adoption verdicts that did not
+implement the contract gates. Both are fixed below and all headline
+numbers were recomputed on a fresh real run. The pre-repair rebound
+“adopt” verdict is withdrawn (see Calibration).
+
 ## STEP 0 — event schema consumed, and the load-bearing gap
 
 | Source | What actually exists (verified in source) | Consequence for #569 |
@@ -17,20 +25,22 @@ modified; this layer imports their public APIs.
 | `m12_rebound_assist` (#559) | `recent_reb_ast_profile`: shrunk `oreb_rate`/`dreb_rate` (per opp. faced), `tov_rate` (per poss.), `ast_rate` (per teammate make faced); `TeamOpportunityBudgets` + `assisted_share_from_sums`; explicit team categories in `allocate_slate` | Rebound/turnover/assist weights + assisted share + unallocated categories |
 | `m12_sparse_defense` (#560) | Steals/blocks/PF deterministic rate channels exist, but are **not wired** into the #568 event stream (no steal/block actor on simulated events) | Steals/blocks/PF **withheld** with typed flags (below); nothing fabricated |
 
-**Frozen adaptation (deviation from the literal brief, forced by the
-schema):** because #568 emits no events and no paired rotations, this module
-generates paired event-level draws that reproduce the #568 transitions
-exactly — same `team_line(1, rates)` trip-probability derivation, same
-`adjusted_conversions` personnel shifts (`personnel_deltas` at /48),
-same uniform consumption order (jump ball; per trip category, turnover
-live/dead, FT order, shot process order), same caps — and records the
-per-event stream #568 aggregates away (`SimEvent`: kind, side, slice,
-trip, three/made/live flags, FT context/linked attempt, rebound
-offence/defence, continuation flag). Every generated draw is additionally
-passed through #568's public `reconcile_draw` on the reconstructed
-`GameDraw`, so scoreboard/record parity with #568 is asserted, not assumed.
-Attribution (shooter/rebounder/assister/turnover actor) then happens
-entirely in this layer, from a separate seeded uniform stream.
+**Frozen adaptation (documented deviation, forced by the schema):** because
+#568 emits no events and no paired rotations, this module generates paired
+event-level draws that reproduce the #568 transitions exactly — same
+`team_line(1, rates)` trip-probability derivation, same
+`adjusted_conversions` personnel shifts, same trip-uniform consumption
+order on the #568 main stream — and records the per-event stream #568
+aggregates away (`SimEvent`: kind, side, slice, trip, three/made/live
+flags, FT context/linked attempt, rebound offence/defence, continuation
+flag). Every generated draw is additionally passed through #568's public
+`reconcile_draw` with `max_attempts_in_trip` populated. OT-extension slice
+draws live on a separate fifth seed stream, off the main trip stream, so
+paired generation is **bit-identical to #568 `simulate_games` counters at
+the same seed/config** (regression-tested on the synthetic game, 300
+draws including OT draws: team counters, scores, OT periods and pace all
+equal). Attribution (shooter/rebounder/assister/turnover actor) then
+happens entirely in this layer, from a separate seeded uniform stream.
 
 OT minutes: following #568's frozen choice not to consume #567's OT
 Bernoulli (a minutes-model assumption; game OT is decided by tied scores),
@@ -54,22 +64,24 @@ exactly once within the slice, and slice shares always sum to 1.
 | Separate-trip FTA | Shooter by FT weights over the slice (drawn once per trip) | — |
 | And-one / dead-ball FTA | Shooter of the linked FGA (never redrawn) | — |
 | Made FG | Assisted w.p. team `assisted_share` (#559 trailing assisted share; real CLI per team-game). If assisted: assister drawn among the **other** on-court teammates by renormalised #559 `ast_rate` weights — self-assist impossible by construction | `assist_unallocated` when no eligible teammate has positive weight (never forced); `unassisted_makes` otherwise |
-| Rebound chance (missed FG, missed final separate FT, missed and-one FT) | w.p. `team_oreb_share`/`team_dreb_share` → team category; else one on-court player of the rebounding team by renormalised #559 oreb/dreb weights (offence → possessing team, defence → defending team) | `oreb_team` / `dreb_team` |
+| Rebound chance (missed FG, missed final separate-trip FT, missed and-one FT) | w.p. `team_oreb_share`/`team_dreb_share` → team category; else one on-court player of the rebounding team by renormalised #559 oreb/dreb weights (offence → possessing team, defence → defending team) | `oreb_team` / `dreb_team` |
 | Turnover | w.p. `team_tov_share` → team violations; else one on-court player by renormalised #559 `tov_rate` weights | `tov_team` |
 | Steals / blocks / personal fouls | **Withheld** (#560 not wired; live turnovers counted at team level only) | typed flags in `STAT_AVAILABILITY` |
 
-Frozen team-category shares (labelled assumptions, magnitudes from the
-#559 documented team-category means): `team_oreb_share=0.17`,
-`team_dreb_share=0.15`, `team_tov_share=0.07`; assisted-share fallback prior
-0.55 (the real CLI replaces it per team-game with the #559 trailing
-assisted share).
+Frozen team-category shares (0.17/0.15/0.07) are **pure labelled
+assumptions, not estimated from #559 slates**; magnitudes are of the order
+of #559's documented team-category means, but no #559 number is traced or
+fitted here, and the defensive share in particular also absorbs #559's
+proxy-overcount residual. Assisted-share fallback prior 0.55 (the real CLI
+replaces it per team-game with the #559 trailing assisted share).
 
-## Conservation (per-draw asserts, typed failures counted)
+## Conservation (per-draw asserts, typed failures counted) — incl. B1 repair
 
 `validate_player_draw` asserts on **every** draw (raising
 `PlayerReconciliationError`; `simulate_player_games` counts failures by
 type and excludes the draw *with the failure recorded* — totals are never
-rescaled and draws are never silently deleted):
+rescaled and draws are never silently deleted, and rotation
+requested/succeeded counts are reported mirroring #568):
 
 - Σ player points == team counters == scoreboard, per team; points identity
   `2·2PM + 3·3PM + FTM` per player;
@@ -79,18 +91,34 @@ rescaled and draws are never silently deleted):
   ≠ scorer and on court (asserted at attribution; aggregates re-checked);
 - Σ oreb + `oreb_team` == offensive chances and Σ dreb + `dreb_team` ==
   defensive chances (each chance resolves exactly once);
+- **Independent rebound identity (B1):** per possessing side,
+  `own oreb_chances + opponent dreb_chances == missed FG + missed and-one
+  FT + missed final separate-trip FT`, tallied from the shot/FT event
+  stream (`MissTally`), never from the rebound-chance events themselves —
+  so a missing/extra chance generation cannot self-certify. The tally's
+  missed-FG component is also cross-checked against team counters.
+  Generation now emits a rebound chance on *every* missed final separate
+  FT (offensive iff the single continuation uniform #568 draws says so;
+  equivalence with #568 is preserved because that uniform was already
+  drawn on exactly those events);
 - Σ turnovers + `tov_team` == team turnovers;
 - inactive (0 minutes) and scenario-absent players exactly zero on every
   stat;
 - regulation minutes sum to 240 and match #567 slice counts; minutes
   including OT sum to 240 + 25·OT and match the consumed lineup slices.
 
-Real-run evidence: **39,999 / 40,000 draws reconciled** (1,000 draws × 40
-games). The single failure is a typed `NonterminatingSequenceError`
-(OT/continuation cap) in game `0022400951`, counted in the evidence, not
-rescaled or hidden. Synthetic block: 1,000/1,000 baseline and scenario
-draws reconciled. Tests tamper points/minutes/scoreboard in a produced
-draw and assert typed rejection.
+Real-run evidence (post-repair): **40,000 / 40,000 draws reconciled**
+(1,000 draws × 40 games, zero typed failures). Tests tamper points,
+minutes, scoreboard, chance counts and miss tallies in produced draws and
+assert typed rejection; a scripted-uniform generator test drives a missed
+final FT with a defensive rebound outcome and asserts it resolves exactly
+once as a defensive rebound.
+
+**B1 before/after (rebounds):** pre-repair sim rebound bias was −0.096
+rows (defensive rebounds from missed final FTs, ~3.5/team-game, were
+mostly missing); post-repair bias is **−0.003**. Rebound ΔMAE moved
+−0.011 → −0.001 (relative +0.03%): the pre-repair “adopt rebounds” verdict
+is withdrawn — under the contract gates below no stat is adopted.
 
 ## Outputs
 
@@ -103,50 +131,52 @@ flags are published in every summary/evidence payload: the six core stats
 available; steals, blocks, personal fouls withheld with the typed reasons
 above.
 
-MC sensitivity (synthetic creator): points-mean MCSE 0.80 at 200 draws →
-0.35 at 1,000 draws; assists MCSE 0.21 → 0.10 (∝ 1/√N as expected; seeded
+MC sensitivity (synthetic creator): points-mean MCSE 0.76 at 200 draws →
+0.34 at 1,000 draws; assists MCSE 0.22 → 0.10 (∝ 1/√N as expected; seeded
 streams reproduce identical lines draw-for-draw — tested).
 
 ## Absence scenario and covariance (synthetic)
 
-Force-out of the top creator (home player 1, highest ast+tov weight) via
-the #567 `apply_scenario` confirmed-out scenario, same seed/config
-(1,000 draws): the creator is exactly zero on every stat/minutes in all
-scenario draws, while teammates absorb minutes and usage:
+Force-out of the top creator (home player 1, highest ast+tov weight — a
+**rate-based** creator rule on synthetic shares only; the fringe-player
+caveat documented for #559's per-minute creator rule would apply if this
+rule were used on real data, and it is not used there) via the #567
+`apply_scenario` confirmed-out scenario, same seed/config (1,000 draws):
+the creator is exactly zero on every stat/minutes in all scenario draws,
+while teammates absorb minutes and usage:
 
 | Home player | Δ minutes | Δ points | Δ attempts | Δ FG makes | Δ rebounds | Δ assists | Δ turnovers |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| 1 (absent creator) | −36.0 | −29.66 | −23.28 | −10.60 | −8.34 | −6.41 | −3.77 |
-| 2 | +5.1 | +6.71 | +5.55 | +2.37 | +1.42 | +1.70 | +1.02 |
-| 3 | +4.6 | +6.07 | +4.57 | +2.10 | +1.27 | +1.00 | +0.60 |
-| 4 | +5.5 | +4.47 | +3.52 | +1.57 | +1.71 | +0.75 | +0.59 |
+| 1 (absent creator) | −36.0 | −29.15 | −23.20 | −10.40 | −8.63 | −6.61 | −3.81 |
+| 2 | +5.1 | +7.36 | +5.76 | +2.52 | +1.60 | +1.59 | +1.02 |
+| 3 | +4.6 | +5.29 | +4.16 | +1.82 | +1.44 | +0.96 | +0.64 |
+| 4 | +5.5 | +4.39 | +3.48 | +1.54 | +1.74 | +0.82 | +0.45 |
 
-(Team home points barely move, 114.37 → 113.90, because the #568
+(Team home points barely move, 113.68 → 113.85, because the #568
 personnel conversion shift is the only team-level channel; the
 redistribution is within-team, as intended.)
 
 Within-team points covariance among the five home starters (baseline):
-diagonal variances [124.0, 85.4, 58.8, 45.0, 33.2], mean off-diagonal
-**−5.15** — versus the deterministic independence baseline of exactly 0
+diagonal variances [116.3, 79.4, 65.8, 47.1, 33.5], mean off-diagonal
+**−5.63** — versus the deterministic independence baseline of exactly 0
 off-diagonal by construction in #558/#559 point forecasts. The negative
 sign is the fixed team attempt budget competing across teammates,
 partially offset by the shared pace draw. In the creator-absent scenario
-the remaining starters' variances rise (e.g. player 2: 85.4 → 110.2) and
-the mean off-diagonal is −6.06.
+the remaining starters' variances rise (e.g. player 2: 79.4 → 113.4) and
+the mean off-diagonal is −5.44.
 
 **Realised-covariance diagnostic (bounded, labelled diagnostic):** on the
 real 40-game slice, starter-pair points-residual (actual − deterministic)
 covariance across games averages **+9.03** over the 13 pairs with >3
 shared games, while the sim's mean starter off-diagonal covariance is
-**−6.20** (mean diagonal 74.96 vs pooled realised residual variance
+**−6.20** (mean diagonal 74.90 vs pooled realised residual variance
 75.24). The marginal variances match almost exactly, but the covariance
 **sign does not**: realised starter scoring co-moves positively (shared
 game environment), the sim's within-team competition dominates. This
-diagnostic is reported, not hidden: joint-sim *means* can still be scored
-per-stat (below), but sim covariance is **not** validated against realised
-covariance on this slice — claiming otherwise would be unsupported.
+diagnostic is reported, not hidden: sim within-team covariance is not
+validated against realised covariance on this slice.
 
-## Calibration vs deterministic forecasts (real 40-game slice)
+## Calibration vs deterministic forecasts (real 40-game slice) — contract gates
 
 Bounded real run: the #568 40-game Gold 2024-25 slice (evenly spaced
 stride over 1,225 eligible oriented games; #567 2,460 team-game panel),
@@ -155,40 +185,49 @@ from the pure #558/#559 recent-profile estimators (strictly-earlier
 last-10, expanding league). Deterministic comparators are the pure
 #558 `allocate_slate` (`neutral_shares_alloc`: points/attempts/FG makes)
 and #559 `allocate_slate` (`opportunity_alloc`: rebounds/assists/
-turnovers) cores at the #567 renormalised-240 expected minutes — matched
-minutes by construction; sim means are minutes-matched by the labelled
-proportional rescale to expected regulation minutes for scoring only
-(draws themselves are never rescaled). n=1,270 player-game rows (pool
-= #567 candidate pool; outside-pool participants excluded, see
-Limitations). Runtime 88.6 s end-to-end (loader 11.4 s).
+turnovers) cores at the #567 renormalised-240 expected minutes. Sim
+**means** are minutes-matched by the labelled proportional rescale to
+expected regulation minutes for scoring only (draws themselves are never
+rescaled); sim **variances, quantiles and interval coverage are the
+unscaled unconditional draw distributions** (labelled in the evidence
+`matched_minutes_note`). n=1,270 player-game rows (pool = #567 candidate
+pool; outside-pool participants excluded, see Limitations). Runtime
+89.6 s end-to-end (loader 11.6 s).
 
-| Stat | n | MAE sim | MAE det | ΔMAE | bias sim | ΔPoisson | ΔNB (r) | cov80 | cov50 | Mean verdict |
+Adoption gates (contract, “Other outputs”): ≥1% relative MAE reduction,
+paired Monday-week 95% CI upper bound < 0 (10,000 draws, seed 535, via
+#558's `_week_interval` reused by import), ≥20 nonempty weeks, and
+independent reproduction (recorded as an external gate, never
+self-claimed by this module). The 40 games span **25 nonempty weeks**, so
+the weeks gate passes; every stat then fails the relative-reduction and
+CI gates.
+
+| Stat | n | MAE sim | MAE det | ΔMAE | rel. reduction | week-CI upper | bias sim | cov80 | cov50 | Mean verdict |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| points | 1270 | 4.845 | 4.821 | +0.024 | +0.09 | −0.004 | −0.006 (2.45) | 0.895 | 0.687 | **withheld — retain deterministic** |
-| attempts | 1270 | 3.271 | 3.263 | +0.008 | +0.14 | −0.001 | −0.000 (3.30) | 0.902 | 0.701 | **withheld — retain deterministic** |
-| fg_makes | 1270 | 1.823 | 1.822 | +0.001 | +0.03 | +0.004 | −0.001 (3.42) | 0.908 | 0.731 | **withheld — retain deterministic** |
-| rebounds | 1270 | 1.894 | 1.905 | −0.011 | −0.10 | −0.002 | −0.002 (2.90) | 0.913 | 0.729 | **adopt joint-sim means** |
-| assists | 1270 | 1.369 | 1.336 | +0.033 | −0.06 | −0.030 | −0.018 (3.36) | 0.919 | 0.768 | **withheld — retain deterministic** |
-| turnovers | 1270 | 0.754 | 0.752 | +0.001 | −0.04 | −0.000 | −0.000 (3.26) | 0.943 | 0.833 | **withheld — retain deterministic** |
+| points | 1270 | 4.849 | 4.821 | +0.028 | −0.59% | +0.063 | +0.09 | 0.900 | 0.687 | **withheld — retain deterministic** |
+| attempts | 1270 | 3.275 | 3.263 | +0.011 | −0.34% | +0.029 | +0.14 | 0.904 | 0.699 | **withheld — retain deterministic** |
+| fg_makes | 1270 | 1.824 | 1.822 | +0.002 | −0.13% | +0.013 | +0.04 | 0.909 | 0.736 | **withheld — retain deterministic** |
+| rebounds | 1270 | 1.904 | 1.905 | −0.001 | +0.03% | +0.012 | −0.00 | 0.917 | 0.737 | **withheld — retain deterministic** |
+| assists | 1270 | 1.370 | 1.336 | +0.035 | −2.59% | +0.048 | −0.06 | 0.919 | 0.768 | **withheld — retain deterministic** |
+| turnovers | 1270 | 0.754 | 0.752 | +0.002 | −0.24% | +0.007 | −0.04 | 0.942 | 0.833 | **withheld — retain deterministic** |
 
-Frozen verdict rule (in `verdicts_from_scores`): adopt sim means only if
-matched-minutes MAE does not lose to deterministic; adopt intervals only
-if 80% coverage ∈ [0.50, 0.98] at n≥20. All six interval verdicts are
-`adopt_sim_intervals_provisional` (coverage 0.89–0.94 — slightly wide,
-consistent with #568's own margin-interval finding); steals/blocks/PF are
-withheld outright. The MAE differences are small (≤0.033) except assists,
-where the sim loses clearly; rebounds is the only adopted mean, by
-−0.011. Slice by role (points): starters ΔMAE +0.007 (cov80 0.853, cov50
-0.523 — near nominal), bench ΔMAE +0.031 (cov80 0.915, cov50 0.763 —
-unconditional bench intervals run wide because the played/not-played
-mixture is inside them). NB dispersion r≈2.5–3.4 per stat (method of
-moments from sim draws); ΔNB tracks ΔPoisson closely.
+ΔPoisson / ΔNB (r): points −0.003/−0.004 (2.46), attempts +0.000/+0.001
+(3.30), fg_makes +0.005/+0.001 (3.44), rebounds −0.003/−0.003 (2.91),
+assists −0.034/−0.021 (3.36), turnovers −0.001/−0.001 (3.21). Interval
+labels (diagnostic only): points `calibrated_diagnostic` (cov80 0.900,
+within nominal±0.10), all other core stats `overcover_diagnostic`
+(0.904–0.942; note inclusive ≤-quantile coverage mechanically over-covers
+discrete counts, and bench intervals are unconditional played/not-played
+mixtures). Role slices (points): starters ΔMAE +0.015, cov80 0.858,
+cov50 0.525 (near nominal); bench ΔMAE +0.034, cov80 0.920, cov50 0.761.
 
-Interpretation, stated plainly: at matched minutes the joint-sim means do
-**not** beat the deterministic #558/#559 cores in this run (except
-rebounds, marginally). That is the falsification rule working as frozen —
-the sim's value here is the coherent joint distribution (intervals,
-covariance-vs-independence, absence scenario), not better point means.
+Interpretation, stated plainly: under the contract gates **no stat’s sim
+means are adopted on this slice** — all six fail the ≥1% relative and
+significance gates (weeks gate passes at 25). The pre-repair rebounds
+adoption (ΔMAE −0.011 under a no-margin rule, on biased rebound chances)
+is withdrawn. The sim’s value here is the coherent joint distribution
+(intervals as diagnostics, covariance-vs-independence, absence scenario),
+not better point means.
 
 ## Withheld stats
 
@@ -198,9 +237,8 @@ covariance-vs-independence, absence scenario), not better point means.
 | blocks | #560 channel not wired; missed FGA carry no blocker actor here |
 | personal_fouls | #560 channel not wired into the #568 event stream |
 
-Each failing stat above (points/attempts/FG makes/assists/turnovers
-means) is likewise withheld from downstream mean claims and retained
-deterministic, per the frozen verdict rule — not hidden.
+All six core-stat means are likewise withheld from downstream mean claims
+and retained deterministic, per the contract gates — not hidden.
 
 ## Limitations
 
@@ -218,7 +256,7 @@ deterministic, per the frozen verdict rule — not hidden.
   rotation driven. Personnel centering is exercised synthetically.
 - **Event mode.** The bounded real run uses `--events priors` (#555 frozen
   channel priors) rather than #568's walk-forward loads, to keep the run
-  inside the runtime budget (88 s vs #568's ~255 s, dominated by pilot
+  inside the runtime budget (90 s vs #568's ~255 s, dominated by pilot
   loads); rates source is labelled in the evidence. Rerunning with
   `walk_forward` is supported.
 - **OT slices** beyond those supplied on a rotation draw are
@@ -230,30 +268,31 @@ deterministic, per the frozen verdict rule — not hidden.
   participants in sampled games are excluded from calibration rows (pool
   point sums need not equal team scores). Unconditional surface only
   (pool-absence = labelled proxy zero), as in the #558/#559 headlines.
-- Team-category shares (0.17/0.15/0.07) are frozen labelled assumptions
-  from #559's documented means, not refitted here.
+- Team-category shares (0.17/0.15/0.07) are pure labelled assumptions,
+  not estimated from #559 slates (code + evidence say so explicitly).
 
 ## Verification
 
-- Targeted tests: `tests/test_m12_player_sim.py` — **13 passed**
-  (per-draw conservation identities, slice renormalisation on sit events,
-  assist eligibility/no-self/unallocated, rebound-once incl. team
-  categories, inactive/scenario-absent zero, minutes incl. OT, tampered-
-  draw rejection, withheld flags, seeded reproducibility, NB/Poisson
-  helpers, scenario + covariance).
-- Full suite (stacked base incl. #559/#568 modules): **2483 passed,
-  4 skipped** in 136.6 s.
+- Targeted tests: `tests/test_m12_player_sim.py` — **18 passed**
+  (per-draw conservation identities, independent miss-tally identity +
+  tamper, B1 scripted-uniform missed-final-FT defensive rebound, slice
+  renormalisation on sit events, assist eligibility/no-self/unallocated,
+  rebound-once incl. team categories, inactive/scenario-absent zero,
+  minutes incl. OT, tampered-draw rejection, withheld flags, seeded
+  reproducibility, **bit-identity vs #568 `simulate_games`**, contract-gate
+  verdict fixtures incl. the insufficient-evidence path, CLI
+  refuse-inside-repo and refuse-overwrite for both outputs).
+- Subset suite (`test_m12_player_sim` + `test_m12_simulation` +
+  `test_m12_rebound_assist`): **60 passed**.
 - `ruff check` + `ruff format --check` clean; `mypy` strict clean on the
   new module.
-- Clean-copy import sim: copied `src/` + `pyproject.toml` to a fresh
-  directory, imported `bil.models.m12_player_sim` FS-free (no data reads
-  at import; creates no files) and simulated 5 synthetic draws.
-- Real CLI bounded run: `/tmp/m12-569-real-final/evidence.json`
-  (SHA-256 `bc2822c315df41e0c7cdfffbbbe59dda40d55d6805c30e470b178df55c347999`,
-  49K) + `player-lines.csv.gz` (202K, 1,318 rows = 24 synthetic baseline +
-  24 scenario + 1,270 real), 88.6 s. CLI refuse-overwrite and
-  refuse-inside-repository verified by the shared guard (marker-walk
-  pattern from #559); outputs written only under `/tmp`.
+- Clean-copy import sim (pre-repair code; module import surface unchanged
+  except additive): copied `src/` + `pyproject.toml` to a fresh directory,
+  imported `bil.models.m12_player_sim` FS-free and simulated 5 draws.
+- Real CLI bounded run (post-repair): `/tmp/m12-569-real-b1b2/evidence.json`
+  (SHA-256 `65a46b9e1093cc499c56fd6dbbbd4dd3e4d9b3e3e166d82c1416ccd810c75144`,
+  61K) + `player-lines.csv.gz` (201K, 1,318 rows = 24 synthetic baseline +
+  24 scenario + 1,270 real), 89.6 s, 40,000/40,000 draws reconciled.
 
 ## Reproduce
 
