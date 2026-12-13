@@ -27,19 +27,20 @@ intervals (e.g. 80% widths 34.9 / 35.8 vs 42.8 points). Evidence:
 170.2 s, locks block 86.6 s, direct 5.0 s, rehearsal 3.1 s; peak RSS
 ≈1.12 GiB process-cumulative). The v3 rerun (PR #622 repair) differs
 from the original v2 evidence only in the B1/B2 gate-order and
-cold-daily fields plus runtime measurements — every scored number,
+cold-daily fields, the N3 coverage-bound label/key rename, the N5
+safety-slice week-count fields, plus runtime measurements — every scored number,
 verdict and reason on real outputs is unchanged (programmatic diff).
 
 ## STEP 0 — API map and feasibility per sub-item
 
 | Sub-item | Exact API | Feasible bounded design | Runtime driver |
 |---|---|---|---|
-| (a) rotation OFF | #568 `SimulationConfig(rotation_mode="expected")`, `simulate_games`; #571 `paired_week_bootstrap` | Expected-rotation cell scored on the 300-game set vs full sampled/sampled cell and vs ten-arm | Shares loader/cells with (c): 222 s load + ~43 s expected cell |
+| (a) rotation OFF | #568 `SimulationConfig(rotation_mode="expected")`, `simulate_games`; #571 `paired_week_bootstrap` | Expected-rotation cell scored on the 300-game set vs full sampled/sampled cell and vs ten-arm | Shares loader/cells with (c): 219.9 s load (v3) + expected-cell draws (see (c)) |
 | (a) scheduling OFF | #570 `GameExample`, `fit_game_trained`, `predict_margin` | **n/a**: `rest_diff`/`travel_diff` always None from `build_examples` and never read by fit/predict (verified below) | none |
 | (a) style OFF | #566 `predict_opportunities` | **n/a on the common set**: no frozen-stack module imports #566 (source scan); zeroing tested inside #566's own path | none |
 | (b) total lock | #568 cell `total_mean`; #556 `deterministic_game`; #571 safety flags | Paired week bootstrap on total RMSE; coverage vs 1,225-game schedule | from (c) forecasts |
 | (b) player locks | #569 `_load_real_slates`, `simulate_player_games`, `score_calibration` | Bounded rerun of the #569 production labelling (40 priors slates × 1,000 draws, seed 569); safety subset from eval-season #570 flags | ~87 s |
-| (c) 4-cell | #568 flags `skill_mode × rotation_mode`, NB3 separate skill stream | Two distinct cells run on 300 games; sampled-skill cells collapsed by proved identity (no joined effects), distinctness proven synthetically | 171 s for both distinct cells |
+| (c) 4-cell | #568 flags `skill_mode × rotation_mode`, NB3 separate skill stream | Two distinct cells run on 300 games; sampled-skill cells collapsed by proved identity (no joined effects), distinctness proven synthetically | 170.2 s for both distinct cells (v3 cells block) |
 | (d) rehearsal | #540 `m12_rehearsal.slate/controls_for/candidate`, `m12_delivery.make_bundle/read_delivery`, witness `initialize/submit`; #567 `sample_rotations` | One 15-game concurrent-tip slate through real machinery + sequential deadline accounting vs contract budgets | ~3 s machinery + sampler timing |
 | (e) intervals | #571/#570 frozen sigmas (`ten_arm_sigma`, weekly `game_trained_sigma` checkpoints); #568 draw quantiles | Gaussian coverage/width/PIT at 50/80/95 from frozen sigmas (not refit); sim draw intervals as contrast | negligible |
 
@@ -266,7 +267,7 @@ a quantile boundary counts as covered), worth roughly 2–3 points at the
   bootstrap at frozen constants; player block at #569 production
   labelling). An initial v1 evidence run had a player safety-slice
   game-id normalisation bug (leading-zero NBA ids); it was fixed,
-  unit-tested, and the headline run above is the corrected v2.
+  unit-tested, and the headline run above is the corrected v3 repair rerun.
 
 ## Limitations
 
