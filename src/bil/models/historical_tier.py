@@ -13,9 +13,13 @@ features are a subset of the recorded mask, by the fixed precedence encoded in
 ``SIDE_HEADS`` (full recorded-feature head, then sub-era heads trained without
 the masked inputs, then the per-game-count head for 1946-51, then the
 intercept-only head). A missing feature is never filled with a training mean:
-the routing decision itself is the handling. If every selected input for a side
-is missing, that side's prediction is its head intercept, flagged -- never a
-coalesced zero. Every prediction carries its mask class and head ids.
+the routing decision itself is the handling. Routing is per row as well as per
+mask: a row is predicted by the most specific trained head (in the mask's
+eligible ladder) whose features are ALL present for that row -- e.g. a player
+with zero recorded 3PA has no defined ``fg3_pct`` and routes from the full head
+to the no-3PA head, not to an intercept. The flagged intercept is used only
+when no non-intercept head is complete for that row. Every prediction carries
+its mask class and the head ids actually routed to.
 
 Training honesty: no Era-1-native labels exist (pre-1996 labels are blocked on
 the #502 pilot capture), so heads trained through this module on modern data
@@ -637,7 +641,12 @@ def fit_side_head(
 
 
 def predict_side(trained: TrainedSideHead, features: Mapping[str, float | None]) -> SidePrediction:
-    """Predict one side. Any missing required feature -> flagged intercept fallback."""
+    """Predict with one trained head. Any missing required feature -> its flagged intercept.
+
+    ``Era1MaskedModel`` routes around this per row (most specific complete
+    ladder head first); this fallback is reached only on the intercept-only
+    head or when called directly on a single head.
+    """
     if not trained.feature_codes:
         return SidePrediction(trained.intercept, True, ())
     values, missing = _feature_vector(features, trained.feature_codes)
@@ -668,12 +677,20 @@ class Prediction:
 
 @dataclass(frozen=True)
 class Era1MaskedModel:
-    """Both side heads trained under one availability mask (one mask class)."""
+    """Both side heads trained under one availability mask (one mask class).
+
+    ``heads`` are the mask-selected (most specific) trained heads. ``ladder``
+    holds, per side, every trained head eligible under the mask in precedence
+    order (the primary head first, the intercept-only head last) for per-row
+    routing: a row a fuller head cannot score routes to the most specific
+    ladder head whose features are all present for that row.
+    """
 
     heads: dict[HistoricalSide, TrainedSideHead]
     available_mask: frozenset[str]
     mask_class: str
     training_label: str = TRAINING_LABEL_SIMULATION
+    ladder: dict[HistoricalSide, tuple[TrainedSideHead, ...]] = field(default_factory=dict)
 
     @classmethod
     def fit(
@@ -688,30 +705,67 @@ class Era1MaskedModel:
         training_label: str = TRAINING_LABEL_SIMULATION,
     ) -> Era1MaskedModel:
         specs = select_heads(available_mask)
-        heads: dict[HistoricalSide, TrainedSideHead] = {
-            "offense": fit_side_head(
-                specs["offense"],
-                feature_rows,
-                labels_offense,
-                weights_offense,
-                mask_class=mask_class_for_mask(available_mask),
-                training_label=training_label,
-            ),
-            "defense": fit_side_head(
-                specs["defense"],
-                feature_rows,
-                labels_defense,
-                weights_defense,
-                mask_class=mask_class_for_mask(available_mask),
-                training_label=training_label,
-            ),
+        mask_class = mask_class_for_mask(available_mask)
+        side_inputs: dict[HistoricalSide, tuple[NDArray[np.float64], NDArray[np.float64]]] = {
+            "offense": (np.asarray(labels_offense, dtype=np.float64), weights_offense),
+            "defense": (np.asarray(labels_defense, dtype=np.float64), weights_defense),
         }
+        heads: dict[HistoricalSide, TrainedSideHead] = {}
+        ladder: dict[HistoricalSide, tuple[TrainedSideHead, ...]] = {}
+        for side in ("offense", "defense"):
+            labels_side, weights_side = side_inputs[side]
+            trained_list: list[TrainedSideHead] = []
+            for spec in SIDE_HEADS[side]:
+                if not spec.required_mask <= available_mask:
+                    continue
+                try:
+                    trained = fit_side_head(
+                        spec,
+                        feature_rows,
+                        labels_side,
+                        np.asarray(weights_side, dtype=np.float64),
+                        mask_class=mask_class,
+                        training_label=training_label,
+                    )
+                except ValueError as exc:
+                    # The mask-selected head must fit; a deeper routing head
+                    # with no complete training row is simply not routable.
+                    if spec.head_id == specs[side].head_id or (
+                        "no complete training rows" not in str(exc)
+                    ):
+                        raise
+                    continue
+                trained_list.append(trained)
+            if not trained_list or trained_list[0].head_id != specs[side].head_id:
+                raise AssertionError("mask-selected head must head the trained ladder")
+            heads[side] = trained_list[0]
+            ladder[side] = tuple(trained_list)
         return cls(
             heads=heads,
             available_mask=frozenset(available_mask),
-            mask_class=mask_class_for_mask(available_mask),
+            mask_class=mask_class,
             training_label=training_label,
+            ladder=ladder,
         )
+
+    def _predict_side_routed(
+        self, side: HistoricalSide, features: Mapping[str, float | None]
+    ) -> tuple[SidePrediction, TrainedSideHead, tuple[str, ...]]:
+        """Most specific ladder head complete for this row; else intercept-only.
+
+        The returned missing-features tuple is what the mask-selected primary
+        head lacks for this row (why routing descended), empty when the
+        primary head itself scored the row.
+        """
+        primary = self.heads[side]
+        _, primary_missing = _feature_vector(features, primary.feature_codes)
+        candidates = self.ladder.get(side) or (primary,)
+        for trained in candidates:
+            pred = predict_side(trained, features)
+            if not pred.intercept_fallback:
+                return pred, trained, primary_missing
+        intercept_head = candidates[-1]
+        return predict_side(intercept_head, features), intercept_head, primary_missing
 
     def predict_one(
         self,
@@ -721,9 +775,13 @@ class Era1MaskedModel:
     ) -> Prediction:
         """Route ``features`` through the mask and predict both sides.
 
-        When ``available_mask`` is supplied it must select the same heads this
-        model was trained with; a different mask requires its own trained
-        fallback head -- a fuller head's coefficients are never borrowed.
+        When ``available_mask`` is supplied it must select the same primary
+        heads this model was trained with; a different mask requires its own
+        trained fallback head -- a fuller head's coefficients are never
+        borrowed. Within the model's mask, each row routes per side to the
+        most specific trained ladder head whose features are all present for
+        that row (e.g. zero recorded 3PA -> no-3PA head, never filled, never
+        an intercept while a complete head exists).
         """
         mask = self.available_mask if available_mask is None else frozenset(available_mask)
         specs = select_heads(mask)
@@ -734,21 +792,21 @@ class Era1MaskedModel:
                     f"{side}, but this model was trained as {self.heads[side].head_id}; "
                     "train the fallback head for that mask instead of borrowing this one"
                 )
-        off = predict_side(self.heads["offense"], features)
-        dfn = predict_side(self.heads["defense"], features)
+        off, off_head, off_missing = self._predict_side_routed("offense", features)
+        dfn, def_head, def_missing = self._predict_side_routed("defense", features)
         return Prediction(
             offense=off.value,
             defense=dfn.value,
             total=off.value + dfn.value,
-            offense_head_id=self.heads["offense"].head_id,
-            defense_head_id=self.heads["defense"].head_id,
-            offense_basis=self.heads["offense"].basis,
-            defense_basis=self.heads["defense"].basis,
+            offense_head_id=off_head.head_id,
+            defense_head_id=def_head.head_id,
+            offense_basis=off_head.basis,
+            defense_basis=def_head.basis,
             mask_class=self.mask_class,
             offense_intercept_fallback=off.intercept_fallback,
             defense_intercept_fallback=dfn.intercept_fallback,
-            offense_missing_features=off.missing_features,
-            defense_missing_features=dfn.missing_features,
+            offense_missing_features=off_missing,
+            defense_missing_features=def_missing,
             training_label=self.training_label,
         )
 
@@ -940,11 +998,13 @@ def run_box_withholding_bridge(
 
     predictions: dict[str, dict[str, NDArray[np.float64]]] = {}
     fallback_counts: dict[str, dict[str, int]] = {}
+    routed_counts: dict[str, dict[str, dict[str, int]]] = {}
     for mask_class, rows in features_by_mask.items():
         available = SUBERA_MASKS[mask_class]
         off_pred = np.full(n, np.nan)
         def_pred = np.full(n, np.nan)
         fallbacks = {"offense": 0, "defense": 0}
+        routed: dict[str, dict[str, int]] = {"offense": {}, "defense": {}}
         for held_out in unique_seasons:
             test_idx = np.flatnonzero(seasons_arr == held_out)
             train_idx = np.flatnonzero(seasons_arr != held_out)
@@ -961,6 +1021,12 @@ def run_box_withholding_bridge(
                 off_pred[i], def_pred[i] = pred.offense, pred.defense
                 fallbacks["offense"] += int(pred.offense_intercept_fallback)
                 fallbacks["defense"] += int(pred.defense_intercept_fallback)
+                routed["offense"][pred.offense_head_id] = (
+                    routed["offense"].get(pred.offense_head_id, 0) + 1
+                )
+                routed["defense"][pred.defense_head_id] = (
+                    routed["defense"].get(pred.defense_head_id, 0) + 1
+                )
             # Intercept-only fallback for an empty-feature head is expected
             # routing, not missingness; only count it when the selected head
             # actually has features (predict_side flags both identically).
@@ -970,6 +1036,7 @@ def run_box_withholding_bridge(
             "total": off_pred + def_pred,
         }
         fallback_counts[mask_class] = fallbacks
+        routed_counts[mask_class] = routed
 
     labels_by_side = {
         "offense": arrays["label_offense"],
@@ -1019,6 +1086,7 @@ def run_box_withholding_bridge(
             "exposure_for_bands": "appearances" if is_pre_minutes else "possessions",
             "heads": {side: specs[side].head_id for side in ("offense", "defense")},
             "intercept_fallback_predictions": fallback_counts[mask_class],
+            "routed_head_predictions": routed_counts[mask_class],
             "sides": sides_out,
         }
     return {
@@ -1051,7 +1119,9 @@ def run_box_withholding_bridge(
 
 
 def _gate(status: str, failures: list[str], details: dict[str, Any]) -> dict[str, Any]:
-    return {"status": status, "passed": status not in ("fail",), "failures": failures, **details}
+    # Only an explicit pass passes. not_provided/untested/fail never count as
+    # passed, so overall_ok (all gates passed) cannot be true on absent input.
+    return {"status": status, "passed": status == "pass", "failures": failures, **details}
 
 
 def validate_identity_gates(
@@ -1113,6 +1183,11 @@ def validate_identity_gates(
     # B: source_player_xwalk -- source key + league + window -> person, 1-to-1.
     if source_player_xwalk_rows is None:
         gates["B_source_player_xwalk"] = _gate("not_provided", [], {"n_rows": 0})
+        for canary in ("erving", "barry"):
+            canaries[canary] = {
+                "status": "untested",
+                "reason": "no source_player_xwalk rows supplied (no ABA data)",
+            }
     else:
         failures_b: list[str] = []
         by_source: dict[tuple[Any, Any, Any], set[int]] = defaultdict(set)
@@ -1158,6 +1233,7 @@ def validate_identity_gates(
     else:
         failures_c: list[str] = []
         by_key: dict[tuple[Any, Any], set[int]] = defaultdict(set)
+        charlotte_seen = False
         for row in team_season_dim_rows:
             key_c: tuple[Any, Any] = (row.get("season_start_year"), row.get("source_team_id"))
             franchise = row.get("franchise_team_id")
@@ -1165,11 +1241,19 @@ def validate_identity_gates(
                 failures_c.append("team_season_dim row missing season/source/franchise id")
                 continue
             by_key[key_c].add(int(franchise))
-            if int(key_c[1]) == 1610612740 and int(franchise) != CHARLOTTE_FRANCHISE_TEAM_ID:
-                failures_c.append(
-                    "Charlotte historical source 1610612740 must map to franchise "
-                    f"{CHARLOTTE_FRANCHISE_TEAM_ID} per the recorded decision"
-                )
+            if int(key_c[1]) == 1610612740:
+                charlotte_seen = True
+                if int(franchise) != CHARLOTTE_FRANCHISE_TEAM_ID:
+                    failures_c.append(
+                        "Charlotte historical source 1610612740 must map to franchise "
+                        f"{CHARLOTTE_FRANCHISE_TEAM_ID} per the recorded decision"
+                    )
+        if not charlotte_seen:
+            failures_c.append(
+                "Charlotte historical source 1610612740 row missing from "
+                "team_season_dim input; the recorded Charlotte decision "
+                "cannot be verified"
+            )
         conflicts_c = sorted(str(k) for k, values in by_key.items() if len(values) > 1)
         if conflicts_c:
             failures_c.append(f"team_season_dim conflicting franchise mappings: {conflicts_c[:10]}")
@@ -1184,7 +1268,9 @@ def validate_identity_gates(
         failures_d: list[str] = []
         seen_games: dict[Any, int] = defaultdict(int)
         for row in game_xwalk_rows:
-            source_key = row.get("source_game_key") or row.get("source_game_id")
+            source_key = row.get("source_game_key")
+            if source_key is None:
+                source_key = row.get("source_game_id")
             if source_key is None:
                 failures_d.append("game_xwalk row missing source game key")
                 continue

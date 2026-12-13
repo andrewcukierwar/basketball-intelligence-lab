@@ -16,12 +16,15 @@ Inputs (read-only, under ``--data-root``):
 - Labels: LEBRON RAPM v3 descriptive ``classic_A`` offense/defense with
   both-side possessions >= 1000 (the W1 primary-cohort floor).
 
-Extension window: 2023-24 / 2024-25 ``issue-52-v1`` player logs (where they
-exist) are scored with heads trained on the primary window -- a temporal
-holdout, reported separately. The W2 audit inventories canonical-row and
-label coverage for the requested 2013-17 and 2023-26 windows; 2017-18 has
+Extension window: 2023-24 and 2024-25 ``issue-52-v1`` player logs (where they
+exist) are scored with heads trained on the primary window -- a two-season
+temporal holdout, reported separately. The W2 audit inventories canonical-row
+and label coverage for the requested 2013-17 and 2023-26 windows; 2017-18 has
 no classic_A descriptive label (its newer model_row builds are outside the
-frozen bridge-v2 canonical set) and is excluded with that reason recorded.
+frozen bridge-v2 canonical set) and 2025-26 player logs exist in two
+snapshots with no pinned choice between them, so both are excluded with
+those reasons recorded. (2023-24 / 2024-25 are scored because their
+``issue-52-v1`` snapshot choice is pinned by ``EXTENSION_LOGS`` below.)
 
 The output path must not already exist (refuse-overwrite). Usage::
 
@@ -195,7 +198,15 @@ def w2_audit(data_root: Path, primary_seasons: list[int]) -> dict[str, Any]:
                 "frozen bridge-v2 canonical set (contract section 6 W2 note); "
                 "not in this bridge's pinned log/label windows"
                 if season == 2017
-                else "covered by the masked box bridge where player logs + labels exist"
+                else (
+                    "2025-26: player logs exist in two snapshots "
+                    "(issue-133-r3-v1, r1-v1) with no pinned choice between "
+                    "them in EXTENSION_LOGS / SPM LOG_PINS; inventoried here "
+                    "but not scored (2023-24/2024-25 are scored via the "
+                    "pinned issue-52-v1 choice)"
+                    if season == 2025
+                    else "covered by the masked box bridge where player logs + labels exist"
+                )
             ),
         }
     return audit
@@ -248,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     # Temporal-holdout extension: train each mask on the primary window, score
-    # 2023-24/2024-25 where issue-52-v1 logs and descriptive labels exist.
+    # 2023-24 and 2024-25 where issue-52-v1 logs and descriptive labels exist.
     extension: dict[str, Any] = {"seasons": [], "masks": {}}
     extension_paths = {
         season: raw_root / season_label(season) / snapshot / "player_game_logs.parquet"
@@ -283,10 +294,23 @@ def main(argv: list[str] | None = None) -> int:
                     "rmse": float(np.sqrt(np.mean(err**2))),
                     "zero_baseline_rmse": float(np.sqrt(np.mean(truth**2))),
                 }
+            routed: dict[str, dict[str, int]] = {"offense": {}, "defense": {}}
+            for pred in preds:
+                routed["offense"][pred.offense_head_id] = (
+                    routed["offense"].get(pred.offense_head_id, 0) + 1
+                )
+                routed["defense"][pred.defense_head_id] = (
+                    routed["defense"].get(pred.defense_head_id, 0) + 1
+                )
             extension["masks"][mask_class] = {
                 "exposure_basis": (
                     "appearances" if mask_class in PRE_MINUTES_CLASSES else "possessions"
                 ),
+                "intercept_fallback_predictions": {
+                    "offense": sum(int(p.offense_intercept_fallback) for p in preds),
+                    "defense": sum(int(p.defense_intercept_fallback) for p in preds),
+                },
+                "routed_head_predictions": routed,
                 "sides": sides,
             }
 
@@ -294,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
         "task": (
             "Box-withholding bridge v3 (#629): sub-era Era-1 masks applied to modern "
             "pinned data; masked heads trained leave-one-season-out (primary) and "
-            "on the primary window for the 2023-25 temporal extension; scored "
+            "on the primary window for the 2023-24 and 2024-25 temporal extension; scored "
             "against LEBRON RAPM v3 classic_A labels. Masked-modern simulation -- "
             "no Era-1-native labels exist."
         ),

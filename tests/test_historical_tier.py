@@ -260,22 +260,49 @@ def test_masked_feature_absent_excluded_prediction_finite_flagged_by_head() -> N
     assert abs(pred.offense) != float("inf") and abs(pred.defense) != float("inf")
 
 
-def test_missing_required_feature_falls_back_to_flagged_intercept_not_filled() -> None:
+def test_missing_required_feature_routes_down_ladder_not_intercept_or_filled() -> None:
     rows, offense, defense = _synthetic_features()
     model = _fit_model(ht.SUBERA_MASKS["1979_full"], rows, offense, defense)
     broken = dict(rows[0])
     broken["ast_per_36"] = None  # type: ignore[assignment]
     pred = model.predict_one(broken)
-    assert pred.offense_intercept_fallback
-    assert pred.offense == model.heads["offense"].intercept
+    # Every per-36 offense head needs ast_per_36; the per-game-count head
+    # (ast_per_game present) is the most specific complete head -- scored by
+    # that head, never filled and never an intercept while a complete head exists.
+    assert pred.offense_head_id == "per_game_count_offense"
+    assert not pred.offense_intercept_fallback
     assert pred.offense_missing_features == ("ast_per_36",)
     assert not pred.defense_intercept_fallback
-    # All inputs missing on both sides -> both intercepts, flagged.
+    # All inputs missing on both sides -> both intercept-only heads, flagged.
     empty = {code: None for code in ht.FEATURE_UNIVERSE}
     pred_empty = model.predict_one(empty)  # type: ignore[arg-type]
     assert pred_empty.offense_intercept_fallback and pred_empty.defense_intercept_fallback
-    assert pred_empty.offense == model.heads["offense"].intercept
-    assert pred_empty.defense == model.heads["defense"].intercept
+    assert pred_empty.offense_head_id == "intercept_only_offense"
+    assert pred_empty.defense_head_id == "intercept_only_defense"
+    assert pred_empty.offense == model.ladder["offense"][-1].intercept
+    assert pred_empty.defense == model.ladder["defense"][-1].intercept
+
+
+def test_zero_3pa_row_routes_to_no3pa_head_not_intercept() -> None:
+    rows, offense, defense = _synthetic_features()
+    # Ten training rows with undefined fg3_pct (zero recorded 3PA): excluded
+    # from the full head only, counted per head, present for no3pa training.
+    train_rows = [dict(row) for row in rows]  # type: ignore[arg-type]
+    for row in train_rows[:10]:
+        row["fg3_pct"] = None  # type: ignore[assignment]
+    model = _fit_model(ht.SUBERA_MASKS["1979_full"], train_rows, offense, defense)  # type: ignore[arg-type]
+    ladder = {head.head_id: head for head in model.ladder["offense"]}
+    assert ladder["full_per36_offense"].n_excluded_train == 10
+    assert ladder["no3pa_per36_offense"].n_excluded_train == 0
+
+    row = dict(rows[0])
+    row["fg3_pct"] = None  # type: ignore[assignment]
+    pred = model.predict_one(row)  # type: ignore[arg-type]
+    assert pred.offense_head_id == "no3pa_per36_offense"
+    assert not pred.offense_intercept_fallback
+    assert pred.offense_missing_features == ("fg3_pct",)
+    assert pred.offense == ht.predict_side(ladder["no3pa_per36_offense"], row).value
+    assert pred.offense == pred.offense and abs(pred.offense) != float("inf")
 
 
 def test_router_refuses_to_borrow_a_fuller_head_for_a_thinner_mask() -> None:
@@ -469,6 +496,52 @@ def test_mask_band_widening_monotone_in_mask_strictness_synthetic() -> None:
     assert ht.mask_class_for_mask(frozenset()) == "1946_pre_minutes_no_reb"
 
 
+def test_mask_band_widening_via_router_predict_path() -> None:
+    """Real-path widening: LOSO bridge through fit/predict, not band-by-construction.
+
+    Labels are generated from per-36 features, so the full head scored through
+    the router must beat the pre-minutes per-game-count head on the same rows,
+    and its bands must be narrower. (The synthetic band test above only
+    exercises ``mask_band_table`` in isolation.)
+    """
+    import numpy as np
+
+    rows, offense, defense = _synthetic_features(n=400, seed=11)
+    seasons = np.repeat(np.arange(2018, 2022), 100).astype(np.int64)
+    pergame_codes = {
+        code
+        for side in ("offense", "defense")
+        for spec in ht.SIDE_HEADS[side]  # type: ignore[arg-type]
+        if spec.basis == "per_game_count"
+        for code in spec.features
+    }
+    masked_rows = [
+        {code: (row[code] if code in pergame_codes else None) for code in ht.FEATURE_UNIVERSE}
+        for row in rows
+    ]
+    result = ht.run_box_withholding_bridge(
+        features_by_mask={"1979_full": rows, "1946_pre_minutes_no_reb": masked_rows},
+        label_offense=np.asarray(offense, dtype=np.float64),
+        label_defense=np.asarray(defense, dtype=np.float64),
+        weight_offense=np.full(len(rows), 0.5),
+        weight_defense=np.full(len(rows), 0.5),
+        exposure_possessions=np.linspace(1000.0, 4000.0, len(rows)),
+        exposure_appearances=np.full(len(rows), 40.0),
+        seasons=seasons,
+        players=np.arange(len(rows), dtype=np.int64),
+        bootstrap_draws=200,
+    )
+    masked = result["masks"]["1946_pre_minutes_no_reb"]
+    for side in ("offense", "defense"):
+        cell = masked["sides"][side]
+        assert float(cell["rmse"]) > float(cell["rmse_reference"])
+        assert float(cell["band_ratio_vs_reference"]) > 1.5
+        loso = cell["band"]["coverage_pm196_loso"]
+        assert loso is not None and 0.80 <= float(loso) <= 0.99
+    assert masked["routed_head_predictions"]["offense"] == {"per_game_count_offense": len(rows)}
+    assert masked["intercept_fallback_predictions"] == {"offense": 0, "defense": 0}
+
+
 def test_identity_gates_pass_and_aba_canaries_untested_without_aba_rows() -> None:
     report = ht.validate_identity_gates(
         player_dim_rows=[{"person_id": 600012, "status": "active"}, {"person_id": 42}],
@@ -501,6 +574,54 @@ def test_identity_gates_pass_and_aba_canaries_untested_without_aba_rows() -> Non
     assert report["canaries"]["erving"]["status"] == "untested"
     assert "no ABA" in report["canaries"]["erving"]["reason"]
     assert report["canaries"]["barry"]["status"] == "untested"
+    assert all(gate["passed"] for gate in report["gates"].values())
+
+
+def test_identity_gates_no_artifacts_not_passed_and_canaries_present() -> None:
+    report = ht.validate_identity_gates()
+    assert not report["overall_ok"]
+    assert set(report["gates"]) == {
+        "A_player_dim",
+        "B_source_player_xwalk",
+        "C_team_season_dim",
+        "D_game_xwalk",
+    }
+    for gate in report["gates"].values():
+        assert gate["status"] == "not_provided"
+        assert gate["passed"] is False
+    # Canaries are always emitted, even with no xwalk rows supplied at all.
+    for canary in ("erving", "barry", "mikan_600012"):
+        assert report["canaries"][canary]["status"] == "untested"
+
+
+def test_charlotte_gate_fails_when_2740_row_absent() -> None:
+    report = ht.validate_identity_gates(
+        team_season_dim_rows=[
+            {
+                "season_start_year": 1950,
+                "source_team_id": 1610612738,
+                "franchise_team_id": 1610612738,
+            },
+        ]
+    )
+    gate_c = report["gates"]["C_team_season_dim"]
+    assert gate_c["status"] == "fail"
+    assert gate_c["passed"] is False
+    assert any("Charlotte" in f and "missing" in f for f in gate_c["failures"])
+    assert not report["overall_ok"]
+
+
+def test_game_xwalk_source_key_zero_is_a_real_key() -> None:
+    single = ht.validate_identity_gates(game_xwalk_rows=[{"source_game_key": 0}])
+    assert single["gates"]["D_game_xwalk"]["status"] == "pass"
+    assert single["gates"]["D_game_xwalk"]["passed"] is True
+
+    duplicate = ht.validate_identity_gates(
+        game_xwalk_rows=[{"source_game_key": 0}, {"source_game_id": 0}]
+    )
+    gate_d = duplicate["gates"]["D_game_xwalk"]
+    assert gate_d["status"] == "fail"
+    assert any("duplicate" in f for f in gate_d["failures"])
 
 
 def test_identity_gate_failures() -> None:
