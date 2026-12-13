@@ -95,7 +95,7 @@ import json
 import math
 import time
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -300,6 +300,18 @@ def recent_reb_ast_profile(
     )
 
 
+def _positive_window_from_prior(
+    prior: Sequence[RebAstHistory], games: int = RECENT_GAMES
+) -> tuple[RebAstHistory, ...]:
+    """Last ``games`` positive-minute appearances in a strictly-earlier list.
+
+    Matches #557's ``recent_window`` exactly: filter to positive minutes
+    first, then take the last ``games`` (not window-then-filter).
+    """
+    eligible = [r for r in prior if r.minutes > 0]
+    return tuple(eligible[-games:]) if games > 0 else ()
+
+
 def assisted_share_from_sums(
     team_ast: float,
     team_fgm: float,
@@ -458,6 +470,50 @@ def _reconcile_raw(raws: Sequence[float], budget: float) -> tuple[list[float], f
         return [max(0.0, v) for v in raws], team, False
     factor = budget / total if total > 0 else 0.0
     return [v * factor for v in raws], 0.0, True
+
+
+TEAM_CATEGORY_NAMES = ("oreb_team", "dreb_team", "tov_team", "assist_residual")
+
+
+def _clip_team_category(value: float, flag_sink: list[str], label: str) -> float:
+    """Clip a tiny negative team category to zero (flagged); fail closed beyond tol."""
+    if value >= 0:
+        return value
+    _require(
+        value >= -RECON_TOL,
+        f"team category {label} is materially negative: {value}",
+    )
+    flag_sink.append(f"team_category:{label}_tiny_negative_clipped")
+    return 0.0
+
+
+def _accumulate_team_categories(
+    sums_by_basis: dict[str, dict[str, float]], basis: str, team: TeamCategories
+) -> None:
+    """Add one slate-basis's team categories to that basis's own accumulator."""
+    bucket = sums_by_basis.setdefault(basis, dict.fromkeys(TEAM_CATEGORY_NAMES, 0.0))
+    values = (team.oreb_team, team.dreb_team, team.tov_team, team.assist_residual)
+    for name, value in zip(TEAM_CATEGORY_NAMES, values, strict=True):
+        _require(value is not None, f"team category {name} missing for basis {basis}")
+        bucket[name] += cast(float, value)
+
+
+def _team_category_means(
+    sums_by_basis: Mapping[str, Mapping[str, float]],
+    counts_by_basis: Mapping[str, int],
+) -> dict[str, dict[str, float]]:
+    """Per-basis means: each surface divided by its own slate-basis count."""
+    out: dict[str, dict[str, float]] = {}
+    for basis, sums in sums_by_basis.items():
+        n = counts_by_basis.get(basis, 0)
+        out[basis] = {name: (sums.get(name, 0.0) / n if n else 0.0) for name in TEAM_CATEGORY_NAMES}
+    return out
+
+
+def _count_slate_basis_flags(counter: Counter[str], flags: Iterable[str]) -> None:
+    """Count each distinct flag once per slate-basis (never per player row)."""
+    for flag in set(flags):
+        counter[flag] += 1
 
 
 def _proportional(
@@ -647,10 +703,16 @@ def allocate_slate(slate: SlateInput) -> SlateAllocation:
     team_by_arm: dict[str, TeamCategories] = {
         "neutral_baseline": TeamCategories(None, None, None, None),
         "budget_scaled_neutral": TeamCategories(
-            budgets.oreb_total - sum(scaled_sub[0]),
-            budgets.dreb_total - sum(scaled_sub[1]),
-            budgets.tov_total - sum(scaled_sub[3]),
-            scaled_residual,
+            _clip_team_category(
+                budgets.oreb_total - sum(scaled_sub[0]), flags, "budget_scaled_oreb_team"
+            ),
+            _clip_team_category(
+                budgets.dreb_total - sum(scaled_sub[1]), flags, "budget_scaled_dreb_team"
+            ),
+            _clip_team_category(
+                budgets.tov_total - sum(scaled_sub[3]), flags, "budget_scaled_tov_team"
+            ),
+            _clip_team_category(scaled_residual, flags, "budget_scaled_assist_residual"),
         ),
         "opportunity_alloc": TeamCategories(team_oreb, team_dreb, team_tov, assist_residual),
         "role_change_alloc": TeamCategories(team_oreb, team_dreb, team_tov, role_residual),
@@ -1666,14 +1728,20 @@ def build_allocations(data_root: Path) -> BuildResult:
         "rows557": len(rows557),
         "allocated_rows_per_basis": 0,
         "actual_mismatch_vs_557": 0,
+        # Units (single-source, no double counting): fallback flags are
+        # counted once per distinct flag per slate-basis; budget flags once
+        # per slate; team-category means are per basis (own denominators).
         "fallback_flag_counts": Counter(),
+        "fallback_flag_counts_unit": "one per distinct flag per slate-basis",
         "budget_flag_counts": Counter(),
+        "budget_flag_counts_unit": "one per distinct flag per slate",
         "scenario_absent_players": 0,
         "absent_creator_slates": 0,
         "trade_first_game_rows": 0,
         "no_eligible_assister_flags": 0,
-        "team_category_means": Counter(),
     }
+    team_cat_sums: dict[str, dict[str, float]] = {}
+    team_cat_counts: Counter[str] = Counter()
     budget_diag: dict[str, dict[str, float]] = defaultdict(
         lambda: {
             "oreb_total_budget": 0.0,
@@ -1804,9 +1872,9 @@ def build_allocations(data_root: Path) -> BuildResult:
             hist559 = history559.get(pid, [])
             dates559 = player_dates559.get(pid, [])
             pos559 = bisect.bisect_left(dates559, day)
-            window559 = [
-                r for r in hist559[max(0, pos559 - RECENT_GAMES) : pos559] if r.minutes > 0
-            ]
+            # Match #557 exactly: last RECENT_GAMES *positive-minute*
+            # appearances strictly before the origin (filter, then window).
+            window559 = list(_positive_window_from_prior(hist559[:pos559]))
             neutral_rates: dict[int, float] = {}
             neutral_fallback: list[bool] = []
             for j in range(3):
@@ -1991,8 +2059,6 @@ def build_allocations(data_root: Path) -> BuildResult:
             fgm_total=prov_slate.fgm_total,
             assisted_share=prov_slate.assisted_share,
         )
-        for flag in prov_slate.budget_flags:
-            coverage["budget_flag_counts"][flag] += 1
         first557 = next(iter(prov_slate.players.values())).row557 if prov_slate.players else None
         if first557 is None:
             continue
@@ -2061,22 +2127,21 @@ def build_allocations(data_root: Path) -> BuildResult:
                 players=tuple(slate_players),
             )
             allocation = allocate_slate(slate)
-            for flag in allocation.flags:
-                coverage["fallback_flag_counts"][flag] += 1
-                if flag == "assists:no_eligible_assister_zero":
-                    coverage["no_eligible_assister_flags"] += 1
+            # Single-source slate-basis flag counting (NB1): one count per
+            # distinct flag on this slate-basis, from allocation flags,
+            # budget flags and the union of per-player fallback flags.
+            slate_basis_flags: set[str] = set(allocation.flags) | set(prov_slate.budget_flags)
+            for prov in prov_slate.players.values():
+                slate_basis_flags.update(prov.flags)
+            _count_slate_basis_flags(coverage["fallback_flag_counts"], slate_basis_flags)
+            if "assists:no_eligible_assister_zero" in allocation.flags:
+                coverage["no_eligible_assister_flags"] += 1
             if basis == _BASIS_CONDITIONAL and allocation.creator_scenario_absent:
                 coverage["absent_creator_slates"] += 1
-            opp_row = allocation.rows[0] if allocation.rows else None
-            _ = opp_row
+            # B1: accumulate team categories per basis, own denominator.
             team_opp_arm = allocation.team_by_arm["opportunity_alloc"]
-            if team_opp_arm.oreb_team is not None:
-                coverage["team_category_means"]["oreb_team"] += team_opp_arm.oreb_team
-                coverage["team_category_means"]["dreb_team"] += cast(float, team_opp_arm.dreb_team)
-                coverage["team_category_means"]["tov_team"] += cast(float, team_opp_arm.tov_team)
-                coverage["team_category_means"]["assist_residual"] += cast(
-                    float, team_opp_arm.assist_residual
-                )
+            _accumulate_team_categories(team_cat_sums, basis, team_opp_arm)
+            team_cat_counts[basis] += 1
             by_pid = {row.player_id: row for row in allocation.rows}
             for sp in slate_players:
                 prov = prov_slate.players[sp.player_id]
@@ -2087,8 +2152,6 @@ def build_allocations(data_root: Path) -> BuildResult:
                 if basis == _BASIS_CONDITIONAL and prov.trade_first:
                     coverage["trade_first_game_rows"] += 1
                 row_flags = prov.flags + allocation.flags + prov_slate.budget_flags
-                for flag in row_flags:
-                    coverage["fallback_flag_counts"][flag] += 1
                 out_rows.append(
                     ReboundAssistRow(
                         game_id=prov_slate.game_id,
@@ -2132,10 +2195,8 @@ def build_allocations(data_root: Path) -> BuildResult:
     coverage["budget_unavailable_reasons"] = dict(coverage["budget_unavailable_reasons"])
     coverage["fallback_flag_counts"] = dict(coverage["fallback_flag_counts"])
     coverage["budget_flag_counts"] = dict(coverage["budget_flag_counts"])
-    n_alloc = max(1, coverage["slates_allocated"])
-    coverage["team_category_means"] = {
-        k: v / n_alloc for k, v in coverage["team_category_means"].items()
-    }
+    coverage["team_category_means_by_basis"] = _team_category_means(team_cat_sums, team_cat_counts)
+    coverage["team_category_slate_basis_counts"] = dict(team_cat_counts)
     coverage["participant_accounting"] = {
         "slates557": coverage["slates557"],
         "allocated_plus_unavailable": coverage["slates_allocated"]
@@ -2257,6 +2318,13 @@ def run_evidence(
         raise FileExistsError(f"refusing to overwrite forecasts: {forecasts_csv}")
     if forecasts_csv is not None and forecasts_csv.resolve() == output.resolve():
         raise ValueError("evidence and forecast outputs must differ")
+    cwd = Path.cwd().resolve()
+    if output.resolve().is_relative_to(cwd):
+        raise ValueError(f"evidence output must be outside the repository working tree: {output}")
+    if forecasts_csv is not None and forecasts_csv.resolve().is_relative_to(cwd):
+        raise ValueError(
+            f"forecasts output must be outside the repository working tree: {forecasts_csv}"
+        )
     started = time.perf_counter()
     built = build_allocations(data_root)
     results = score_sets(built.conditional_rows, built.unconditional_rows, draws=bootstrap_draws)

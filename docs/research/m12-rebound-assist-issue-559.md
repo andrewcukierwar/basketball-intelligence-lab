@@ -18,8 +18,14 @@ variant anywhere. Opportunity allocation loses on rebounds MAE (Gold pooled
 [+0.038, +0.043], Silver +0.037), both intervals wholly above zero: the
 **opportunity/level step** (budget-scaled neutral minus neutral baseline)
 accounts for essentially all of the rebounds loss (+0.049 Gold) and most of
-the assists loss (+0.034), because the projected FG-makes and rebound
-budgets run ~8–11% above realised totals (Coverage), exactly the level-bias
+the assists loss (+0.034). The mechanism is the projected opportunity
+counts, not binding budget totals: on the headline unconditional surface
+the scaling-to-total binds in only 0.1% of slates for oreb, 0.8% for dreb
+and 6.3% for turnovers (assists 86%), so rebound levels are set by raw
+per-opportunity rates × projected opportunity counts (player rebounds
+average 47.8/slate against oreb+dreb budget totals of 57.0, all-season) —
+the inflated #558 proxy opportunity counts, whose FG-make and rebound
+totals run ~8–11% above realised totals (Coverage), in the level-bias
 pattern documented for #558. The share step at fixed level (per-opportunity
 rates and teammate-make conditioning versus neutral shares) is roughly
 MAE-neutral for rebounds (−0.001, interval spans zero) and small for
@@ -32,11 +38,21 @@ allocation beats the recent per-minute baseline by −0.0018 MAE Gold
 [−0.0028, −0.0009] and −0.0046 Silver [−0.0056, −0.0036] (Poisson +0.048 /
 +0.046), but that is ≤0.6% relative — well below the contract's 1%
 practical floor — so it is recorded as a possible component, not adopted as
-a replacement. The role-change variant is rejected on every statistic it
-touches: its Poisson score collapses (assists −0.70 Gold, turnovers −0.32)
-because scenario-absent creators who in fact play are predicted at exactly
-zero (6,673 floored Gold predictions vs 1,950 for the opportunity arm),
-replicating #558's vacancy failure. No impossible counts occur anywhere:
+a replacement. The role-change variant *as frozen* is rejected on every
+statistic it touches, but that rejection covers only the frozen rule: its
+"primary creator" is the highest recent (ast+tov) **per minute**, which
+selects fringe low-minute players (flagged creators: median proxy play
+probability 0.25, median #39 expected minutes 2.3, median conditional
+minutes 14.4; 2,549 slates), and the arm zeroes assists/turnovers for
+**every** scenario-absent player, not just that creator (unconditional:
+11,851 positive-assist rows zeroed, of which only 2,438 are creators).
+Its Poisson score therefore collapses (assists −0.70 Gold, turnovers
+−0.32) from floored zeros concentrated in the scenario-absent slice
+(extra floored Gold predictions 6,673−1,950=4,723, all in
+`scenario_absent`, n=19,935, counted whether or not they played),
+replicating #558's vacancy failure. A count-based primary-creator rule is
+follow-up work (lead files it separately); nothing here tests true
+primary-creator absence. No impossible counts occur anywhere:
 every allocation arm reconciles to its budget with explicit team/residual
 categories (invariants below), so integration is blocked by evidence, not
 by construction.
@@ -158,25 +174,34 @@ slates (scenario definition): 2,549 of 12,300 on the conditional count.
 Scenario-absent pool players: 51,104 rows. Trade-first-game rows: 24 total
 (14 Gold pooled / 10 Silver in the headline slices) — structurally
 near-empty as in #558, because the #557 pool requires a recent appearance
-for the team. Mean team categories per slate-basis (opportunity arm):
-oreb team 3.85, dreb team 6.60, tov team 0.95, assist residual 0.07 —
-against realised 2024–25 means of team_oreb 2.68 and team (non-player) TOV
-0.80; the dreb category also absorbs proxy overcount (Limitations). Raw
-predictions exceeded their budgets and were scaled down in, per
-conditional-surface player row, 99.8% of rows for assists, 95.7% for
-turnovers, 77.1% for dreb and 50.7% for oreb — i.e. on the conditional
-surface the arms operate largely as budget-renormalised shares, as the
-reconciliation rule intends.
+for the team. Mean team categories per slate, **per surface** (opportunity
+arm; each surface over its own 12,300 slates): unconditional oreb team
+3.19, dreb team 6.04, tov team 0.93, assist residual 0.067 — against
+realised 2024–25 means of team_oreb 2.68 and team (non-player) TOV 0.80;
+the dreb category also absorbs proxy overcount (Limitations). On the
+conditional surface the categories collapse (oreb 0.66, dreb 0.56, tov
+0.024, residual 0.005): conditional minutes inflate raw sums above the
+budgets in most slates, the scaling rule then assigns (almost) the whole
+budget to players, and non-player categories — team violations included —
+are absorbed into player predictions there. Raw-over-budget scaling binds
+per slate, headline unconditional surface: oreb 0.1%, dreb 0.8%, tov 6.3%,
+assists 86.2%; conditional surface: oreb 48.0%, dreb 75.0%, tov 95.0%,
+assists 99.8% — i.e. only the conditional surface operates largely as
+budget-renormalised shares.
 
 Budget levels (scorer-side diagnostic; realised totals never enter
 budgets), Gold pooled means: FG makes budget 46.1 vs 41.9 realised (+10%),
 OREB total 14.5 vs 13.5 credited+team (+8%), DREB total 41.6 vs 38.4
 credited-model actual (+8%; credited player DREB itself is ~33, the rest
 being the team/dead-ball residual), TOV total 14.0 vs 14.0 (+0.2%). Silver:
-FG makes +9%, OREB total +11%, DREB total +11%, TOV +0.5%. The TOV budget
-is level-calibrated because its rate is trailing team-log based; the
-others inherit the #558 adapter's ~10% attempt/make level bias (pace proxy
-plus zero separate trips/and-ones).
+FG makes +9%, OREB total +11%, DREB total +11%, TOV +0.5%. The TOV *total*
+budget matches realised totals because its rate is trailing team-log
+based; the other totals inherit the #558 adapter's ~10% attempt/make level
+bias (pace proxy plus zero separate trips/and-ones). Note the level *step*
+for turnovers is a different quantity from the total's calibration: it is
+the per-possession player-rate slate sum (13.16 unconditional) sitting
+just below the neutral per-minute slate sum (13.24) — see Paired
+decomposition.
 
 ## Results: historical-proxy MAE (unconditional surface, headline)
 
@@ -202,9 +227,16 @@ against the retained #557 baseline are larger than shown. Dev folds
 
 - **Level step — budget-scaled − neutral:** rebounds +0.049 [+0.045, +0.052]
   Gold / +0.066 Silver; assists +0.034 / +0.030; oreb +0.014 / +0.018;
-  dreb +0.042 / +0.057 — all wholly above zero. Turnovers −0.0013 Gold /
-  −0.0035 Silver (the calibrated TOV level helps slightly). **The shipped
-  budget levels, not the shares, drive the rebounds/assists rejection.**
+  dreb +0.042 / +0.057 — all wholly above zero, with negative Poisson
+  deltas (Gold rebounds −0.012, assists −0.007). Turnovers −0.0013 Gold /
+  −0.0035 Silver: the mechanism is the per-possession player rates, whose
+  unconditional slate sum (13.16) sits just below the neutral per-minute
+  slate sum (13.24), not TOV-total calibration (the totals barely bind on
+  this surface anyway: scaling binds in 6.3% of slates). **The shipped
+  opportunity levels, not the shares, drive the rebounds/assists rejection.**
+  Repair note (NB2): the neutral oreb/dreb construction now matches #557
+  exactly (filter positive minutes, then last ten); headline deltas moved
+  by ≤2e-5 MAE (turnovers Gold −0.001840 → −0.001843).
 - **Share step — opportunity − budget-scaled:** rebounds −0.001
   [−0.003, +0.001] Gold (zero), dreb −0.0028 / −0.0040 (tiny gains), oreb
   +0.0010, assists +0.0069 [+0.0046, +0.0091] (worse MAE), turnovers
@@ -214,18 +246,31 @@ against the retained #557 baseline are larger than shown. Dev folds
   spread predictions in a way the log score rewards even where MAE is
   flat/worse. Reported as a diagnostic divergence, not adoption evidence:
   the primary gate in #557/#558 is paired MAE.
-- **Total — opportunity − neutral:** rebounds and assists lose as above;
-  turnovers win by −0.0018 Gold [−0.0028, −0.0009] and −0.0046 Silver
-  [−0.0056, −0.0036] MAE with Poisson +0.048/+0.046, but ≤0.6% relative —
-  below the 1% practical floor. **Per-statistic verdicts: retain direct
-  recent rates for rebounds and assists; turnovers recorded as a possible
-  minor component (opportunity shares at a calibrated level), not adopted.**
+- **Total — opportunity − neutral:** rebounds and assists lose on MAE as
+  above, despite Poisson *gains* over neutral (Gold rebounds +0.021
+  [+0.011, +0.031], assists +0.040 [+0.032, +0.049]) — the level step's
+  negative Poisson deltas (−0.012 rebounds, −0.007 assists) are more than
+  offset by the share step's positive ones, while MAE moves the other way;
+  the primary gate remains paired MAE, as in #557/#558. Turnovers win by
+  −0.0018 Gold [−0.0028, −0.0009] and −0.0046 Silver [−0.0056, −0.0036] MAE
+  with Poisson +0.048/+0.046, but ≤0.6% relative — below the 1% practical
+  floor. **Per-statistic verdicts: retain direct recent rates for rebounds
+  and assists; turnovers recorded as a possible minor component
+  (per-possession opportunity shares), not adopted.**
 - **Role step — role − opportunity:** assists +0.021 [+0.006, +0.040] Gold
   (+0.021 Silver), turnovers +0.006 [+0.0001, +0.013] Gold (Silver interval
   spans zero); Poisson collapses (assists −0.70 Gold / −0.85 Silver,
-  turnovers −0.32 / −0.42) from floored zeros for scenario-absent creators
-  who play. Rebounds identical by construction (delta exactly 0).
-  **Rejected**: the proxy scenario is not availability evidence, as in #558.
+  turnovers −0.32 / −0.42). The extra floored predictions are *not*
+  creators: the frozen per-minute creator rule flags fringe players
+  (median p_play 0.25), and the arm zeroes **every** scenario-absent
+  player — all 4,723 extra Gold floored predictions sit in the
+  `scenario_absent` slice (n=19,935), while only 2,438 unconditional
+  zeroed positive-assist rows are the flagged creators themselves (11,851
+  zeroed in total). Rebounds identical by construction (delta exactly 0).
+  **Rejected as frozen**: the proxy scenario is not availability evidence,
+  as in #558, and this verdict covers only the per-minute creator rule —
+  not primary-creator absence under a count-based definition (follow-up,
+  filed by the lead).
 
 Conditional-on-playing (diagnostic, selection caveat inherited) follows the
 same ordering: Gold pooled rebounds neutral 1.954 / opportunity 1.959,
@@ -243,12 +288,18 @@ assists 1.373 / 1.407, turnovers 0.901 / 0.900; Silver rebounds 1.939 /
   (2.000) and slightly help bench (0.562 vs 0.574) because scenario zeros
   are usually right for low-minute players — the same pattern as #558.
 - **Absent-creator slates:** role assists 1.337 vs opportunity 1.232 vs
-  neutral 1.189 (Gold) — zeroing the scenario creator is harmful even in
-  the slice built for it; turnovers role 0.744 vs 0.714.
-- **Trade first game:** n=14 Gold / 10 Silver rows; MAEs ≈0.18 rebounds /
-  0.05 assists (these pool rows mostly did not play). Reported with counts,
-  no conclusion drawn — first games for a new team are outside the #557
-  pool by construction.
+  neutral 1.189 (Gold) — zeroing scenario-absent players is harmful even
+  in the slice built for it; turnovers role 0.744 vs 0.714. Caveat (B2):
+  the flagged "creators" under the frozen per-minute rule are fringe
+  players (median p_play 0.25, median expected minutes 2.3), and the arm
+  zeroes all 19,935 Gold scenario-absent rows' ast/tov shares, not just
+  creators — this slice tests that rule, not true creator absence.
+- **Trade first game:** n=24 rows across all sets (14 Gold pooled / 10
+  Silver) — a structural property of the #557 pool, which requires a
+  recent appearance for the team, so first games for a new team are
+  outside the pool by construction and appear only as omitted
+  participants. MAEs ≈0.18 rebounds / 0.05 assists on those rows (they
+  mostly did not play). Reported with counts, no conclusion drawn.
 - **Scenario-absent players:** the opportunity arm (which keeps them) is
   close to neutral here; the role arm's zeros are the Poisson problem
   above, concentrated in this slice.
@@ -273,32 +324,48 @@ for any arm. Silver is the same pattern.
 
 - **Budget levels.** FG-make and rebound budgets inherit the #558 adapter's
   ~10% high level; the decomposition shows this level, not the shares,
-  drives the MAE rejection for rebounds/assists. A dev-calibrated budget
-  (calibrated on dev folds, frozen pregame) is the named follow-up from
-  #558 and would be required before re-testing allocation levels; no
+  drives the MAE rejection for rebounds/assists. Mechanically (B3): on
+  the headline unconditional surface the scaling-to-total rarely binds for
+  rebounds/turnovers (0.1%/0.8%/6.3%), so levels come from raw
+  per-opportunity rates × projected opportunity counts. A dev-calibrated
+  budget (calibrated on dev folds, frozen pregame) is the named follow-up
+  from #558 and would be required before re-testing allocation levels; no
   oracle/realised-level scaling is claimed here.
 - **Assisted-share estimation.** The allocable assist level is the trailing
   team assisted share shrunk toward the league share; player-level
   variation enters only through assists-per-teammate-make rates. Raw assist
-  predictions exceed the allocable budget in almost every slate, so the
-  assist arm operates mostly as budget-renormalised shares; the
+  predictions exceed the allocable budget in 86.2% of headline
+  (unconditional) slates and 99.8% of conditional slates, so the assist arm
+  operates mostly as budget-renormalised shares at that level; the
   teammate-make cap binds only in extreme make concentration (tested).
 - **Rebound opportunity proxy.** Missed FT (all attempts) overcounts
   reboundable misses versus the #556 core's final-FT definition; the dreb
-  team category (mean 6.6) absorbs this overcount plus genuine defensive
-  team rebounds, which the pinned team logs do not column-separate
-  (Limitations in the API map). Player makes from #558 need not sum to the
-  core FG-make budget; teammate makes are clipped at zero per player
-  (flagged when a player's makes exceed the team total).
+  team category (unconditional mean 6.04; conditional 0.56) absorbs this
+  overcount plus genuine defensive team rebounds, which the pinned team
+  logs do not column-separate (Limitations in the API map). Player makes
+  from #558 need not sum to the core FG-make budget; teammate makes are
+  clipped at zero per player (flagged when a player's makes exceed the
+  team total).
 - **Proxy eligibility inherited.** Scenario definitions (projected
   participants, absent creator) are the labelled #557/#558 historical-proxy
   scenario, not availability evidence: the role variant's failure tests
-  that frozen proxy rule, not true creator-absence redistribution, which
-  remains untestable without a dated availability source.
-- **Turnover budget provenance.** The TOV total uses trailing team-log
-  rates (box proxy x pace), not #555 pilot forecasts, which are unavailable
-  at #557 slates; team violations are nevertheless modelled explicitly
-  (mean category 0.95 vs realised ≈0.8).
+  that frozen per-minute proxy rule (which selects fringe low-minute
+  players as "creators"), not true primary-creator absence or true
+  creator-absence redistribution, which remain untestable without a dated
+  availability source and a count-based creator definition (follow-up).
+- **Frontcourt role not modelled.** The role arm leaves rebounds unchanged
+  by construction (role-step rebound delta is exactly 0); frontcourt role
+  changes independent of minutes are not modelled or tested here.
+- **Turnover budget provenance — per surface.** The TOV total uses trailing
+  team-log rates (box proxy x pace), not #555 pilot forecasts, which are
+  unavailable at #557 slates. Team violations are modelled explicitly on
+  the headline unconditional surface (mean tov team category 0.93 vs
+  realised ≈0.8), but **not** on the conditional surface: there raw
+  per-possession sums exceed the total budget in 95.0% of slates, scaling
+  binds, and the team-violations category collapses to 0.024 — i.e.
+  "allocate turnovers separately from team violations" holds on the
+  unconditional surface and fails in effect on the conditional diagnostic
+  surface, where violations are absorbed into player predictions.
 - Poisson scores assume variance = mean (no overdispersion); tail results
   show actuals are over-dispersed relative to every arm's mean law.
 
@@ -326,7 +393,34 @@ mypy src
 ```
 
 Reference run (2 threads, outputs outside the repo at
-`/tmp/m12-559-run/`): evidence runtime 71.1 s in the JSON; CLI refuse-overwrite
-verified against the existing evidence path; `BOX_PINS` digests verified by
-the #557 loader and recorded in the evidence. Focused tests: 16 passed in
-`tests/test_m12_rebound_assist.py`.
+`/tmp/m12-559-run2/`): evidence runtime 71.5 s in the JSON; CLI
+refuse-overwrite and refuse-inside-repository verified; `BOX_PINS` digests
+verified by the #557 loader and recorded in the evidence. Focused tests:
+21 passed in `tests/test_m12_rebound_assist.py`.
+
+## Repair record (PR #608 review)
+
+- **B1:** team-category accumulation is now per surface (own denominators).
+  Before: summed over both surfaces divided by slates (oreb 3.85, dreb
+  6.60, tov 0.95, residual 0.07). After: unconditional 3.19 / 6.04 / 0.93 /
+  0.067; conditional 0.66 / 0.56 / 0.024 / 0.005. All doc statements
+  corrected per surface, including the conditional-surface TOV-category
+  collapse above.
+- **B2:** role-variant wording corrected throughout (per-minute rule
+  selects fringe players; all scenario-absent players zeroed, not just
+  creators; floored attribution to the scenario-absent slice; rejection
+  scoped to the frozen rule).
+- **B3:** level attribution corrected to raw per-opportunity rates ×
+  projected opportunity counts on the headline surface (scaling binds
+  rarely there), with conditional-surface bind rates labelled as such.
+- **NB1:** flag counters are now single-source per slate-basis (fallback)
+  and per slate (budget); units are recorded in the evidence coverage
+  (`budget_event_trips…` now 12,300 = one per slate). **NB2:** neutral
+  window construction matches #557 exactly — verified 0 differing rows
+  against #557 `recent_per_minute` rebounds on both surfaces (189,566
+  rows; oreb+dreb vs rebounds diffs 217 → 0), headline MAE deltas moved
+  ≤2e-5. **NB3:** team categories guard-clipped at −1e-6 with a flag,
+  fail-closed beyond. **NB4:** total-step Poisson gains and level-step
+  Poisson losses added. **NB5:** traded slice n=24 structural and
+  frontcourt-role non-modelling stated explicitly. **NB6:** CLI refuses
+  outputs inside the repository working tree (tested).

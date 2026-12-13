@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -15,10 +17,16 @@ from bil.models.m12_rebound_assist import (
     SlatePlayerInput,
     TeamCategories,
     TeamOpportunityBudgets,
+    _accumulate_team_categories,
+    _clip_team_category,
+    _count_slate_basis_flags,
+    _positive_window_from_prior,
+    _team_category_means,
     allocate_slate,
     assisted_share_from_sums,
     paired_delta,
     recent_reb_ast_profile,
+    run_evidence,
     score_rows,
     slice_scores,
     tail_diagnostics,
@@ -452,6 +460,64 @@ def test_paired_steps_and_tail_smoke():
     assert tail["opportunity_alloc"]["rebounds"]["n"] == 5
     assert tail["opportunity_alloc"]["rebounds"]["frac_zero_actual"] >= 0.0
     assert tail["opportunity_alloc"]["assists"]["threshold_ge"] == 8
+
+
+def test_team_category_means_are_per_basis_not_summed():
+    # B1 fixture: conditional and unconditional accumulators stay separate,
+    # each divided by its own slate-basis count (never summed over surfaces).
+    sums: dict[str, dict[str, float]] = {}
+    counts: Counter[str] = Counter()
+    for basis, values, reps in (
+        ("conditional", (0.6, 0.5, 0.02, 0.005), 2),
+        ("unconditional", (3.0, 6.0, 0.9, 0.06), 3),
+    ):
+        for _ in range(reps):
+            _accumulate_team_categories(sums, basis, TeamCategories(*values))  # type: ignore[arg-type]
+            counts[basis] += 1
+    means = _team_category_means(sums, counts)
+    assert means["conditional"]["oreb_team"] == pytest.approx(0.6)
+    assert means["conditional"]["tov_team"] == pytest.approx(0.02)
+    assert means["unconditional"]["oreb_team"] == pytest.approx(3.0)
+    assert means["unconditional"]["dreb_team"] == pytest.approx(6.0)
+    assert means["unconditional"] != means["conditional"]
+
+
+def test_flag_counter_counts_once_per_slate_basis():
+    # NB1 fixture: distinct flags counted once per slate-basis, however many
+    # player rows carry them; a second slate-basis counts its own occurrence.
+    counter: Counter[str] = Counter()
+    _count_slate_basis_flags(counter, {"a", "b", "b"})
+    _count_slate_basis_flags(counter, {"a"})
+    assert counter["a"] == 2
+    assert counter["b"] == 1
+
+
+def test_positive_window_matches_557_filter_then_window():
+    # NB2 fixture: zero-minute appearances inside the span must not shrink
+    # the window (#557: filter positive minutes, then last 10).
+    prior = [hist_row(days_ago=d, minutes=(0.0 if d == 3 else 30.0)) for d in range(12, 0, -1)]
+    window = _positive_window_from_prior(prior, games=10)
+    assert len(window) == 10
+    assert all(r.minutes > 0 for r in window)
+    # oldest positive appearance (11 days ago) is included; the zero-minute
+    # appearance 3 days ago is excluded without displacing anyone else.
+    assert window[0].game_date == DAY0 - timedelta(days=11)
+    assert DAY0 - timedelta(days=3) not in [r.game_date for r in window]
+
+
+def test_team_category_tiny_negative_clipped_material_raises():
+    flags: list[str] = []
+    assert _clip_team_category(-1e-14, flags, "x") == 0.0
+    assert flags == ["team_category:x_tiny_negative_clipped"]
+    with pytest.raises(RuntimeError, match="materially negative"):
+        _clip_team_category(-5.0, [], "x")
+
+
+def test_cli_refuses_output_inside_repository(tmp_path: Path):
+    inside = Path.cwd() / "m12-559-inside-repo-test.json"
+    assert not inside.exists()
+    with pytest.raises(ValueError, match="outside the repository"):
+        run_evidence(tmp_path, inside)
 
 
 def test_slice_minutes_bands_and_trade():
