@@ -48,7 +48,16 @@ HOLDOUT_ARMS: dict[str, list[str]] = {
     name: ARMS[name] for name in ("shooting_conversion", "playmaking", "full")
 }
 HOLDOUT_SEASONS: tuple[int, ...] = (2023, 2024)
+HISTORY_SEASONS: tuple[int, ...] = (2019, 2020, 2021, 2022)
 UNDER15_GUARDRAIL = 0.05
+
+
+def prior_panels(
+    history: Mapping[int, pd.DataFrame], calendar: Mapping[int, tuple[date, date]], cutoff: date
+) -> tuple[list[int], list[pd.DataFrame]]:
+    """Completed prior opening panels (seasons closing before ``cutoff``), in season order."""
+    years = sorted(year for year in history if calendar[year][1] < cutoff)
+    return years, [history[year] for year in years]
 
 
 def gate_decision(
@@ -96,6 +105,7 @@ def run_holdout(
     arms: Mapping[str, Sequence[str]] = HOLDOUT_ARMS,
     seasons: Sequence[int] = HOLDOUT_SEASONS,
     league_pseudo: float = 50.0,
+    history_seasons: Sequence[int] = HISTORY_SEASONS,
 ) -> dict[str, Any]:
     """Single preregistered replay; caller owns the no-overwrite output policy."""
     started = time.perf_counter()
@@ -105,7 +115,10 @@ def run_holdout(
         int(year): (date.fromisoformat(pair[0]), date.fromisoformat(pair[1]))
         for year, pair in index["calendar"].items()
     }
-    records = index["extended_origins"]
+    records = {
+        **index["extended_origins"],
+        **json.loads((anchor / "ext_targets.json").read_bytes())["origins"],
+    }
     train28 = load_labels(processed / "rapm_targets/issue-28-v1/targets.csv", evaluation=False)
     train_ext = load_ext_labels(anchor / "ext_training_labels.csv", evaluation=False)
     test_labels = load_ext_labels(anchor / "ext_evaluation_labels.csv", evaluation=True)
@@ -136,6 +149,42 @@ def run_holdout(
     opening_tuning: dict[str, Any] = {}
     opening_target_origins: dict[int, Any] = {}
     fold_seasons = tuple(seasons)
+    # Seed the expanding-season history with completed prior opening panels
+    # (seasons closing before the first holdout opening day). Without this
+    # the chronological head is box-only by construction and gates 3-4 are
+    # trivial constants; the preregistration's rule is over all completed
+    # prior panels. Panels are training data only, never scored as holdout.
+    for hy in history_seasons:
+        if hy >= fold_seasons[0]:
+            continue
+        hfolder = anchor / f"contiguous-{hy}"
+        for name, digest in index["folds"][str(hy)]["inputs_sha256"].items():
+            if sha256_path(hfolder / name) != digest:
+                raise ValueError(f"v3 anchor {name} pin differs")
+        target_cutoff = calendar[hy][1] + timedelta(days=1)
+        closing_origin = f"contiguous@{target_cutoff.isoformat()}"
+        penalties_h = (
+            float(records[closing_origin]["offense_ridge"]),
+            float(records[closing_origin]["defense_ridge"]),
+        )
+        with TemporaryDirectory() as temp:
+            raw_h = load_ext(processed, hy, Path(temp), earlier=True)
+        target_h = completed_k0_targets(raw_h, hy, target_cutoff, penalties_h)
+        both_h = pd.concat([tracking[hy - 1], tracking[hy]])
+        with np.load(hfolder / "opening.npz", allow_pickle=False) as href:
+            fh, nh = _asof(
+                both_h,
+                pd.DataFrame(
+                    {
+                        "player_id": href["players"],
+                        "game_date": pd.Timestamp(calendar[hy][0]),
+                    }
+                ),
+                league_pseudo,
+            )
+            available_h = fh.assign(player_id=href["players"], box=href["box"][:, 1], exposure=nh)
+        opening_history[hy] = available_h.merge(target_h, on="player_id", validate="one_to_one")
+        opening_target_origins[hy] = {"origin": closing_origin, "penalties": penalties_h}
     for yr in fold_seasons:
         fold = index["folds"][str(yr)]
         folder = anchor / f"contiguous-{yr}"
@@ -229,12 +278,11 @@ def run_holdout(
             original = score.copy()
             panel = pd.concat([score, f.reindex(pos).reset_index(drop=True)], axis=1)
             panel["exposure"] = np.append(n, np.nan)[pos]
-            prior_years = [year for year in opening_history if calendar[year][1] < cutoff]
-            prior_panels = [opening_history[year] for year in prior_years]
+            prior_years, panels = prior_panels(opening_history, calendar, cutoff)
             for name, names in arms.items():
                 delta = models[name].predict(f[list(names)]) * exposure_gate(n, pseudos[name])
                 original[name] = base + np.append(delta, 0)[pos]
-                opening_delta, method = opening_correction(prior_panels, panel, names)
+                opening_delta, method = opening_correction(panels, panel, names)
                 score[name] = base + opening_delta
                 opening_tuning[f"{yr}/{name}"] = {"prior_seasons": prior_years, **method}
             if yr != fold_seasons[-1]:
@@ -308,6 +356,7 @@ def run_holdout(
         },
         "anchor_index_sha256": sha256_path(anchor / "index.json"),
         "seasons": list(fold_seasons),
+        "history_seasons": [int(y) for y in history_seasons if y < fold_seasons[0]],
         "arms": {name: list(names) for name, names in arms.items()},
         "court": pooled_court,
         "court_per_season": per_season_court,

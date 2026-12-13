@@ -20,7 +20,7 @@ from bil.models.matchup_v2_anchor_ext import (
     origin_key,
     verify_reproduction,
 )
-from bil.models.matchup_v2_holdout import _court_scores, gate_decision
+from bil.models.matchup_v2_holdout import _court_scores, gate_decision, prior_panels
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -137,6 +137,18 @@ def test_gate_decision_boundaries():
     )
     assert failing["verdict"] == "not_supported"
     assert failing["court_regular_below_zero"] is False
+
+
+def test_prior_panels_include_completed_seasons_before_cutoff():
+    calendar = {
+        2019: (date(2019, 10, 22), date(2020, 10, 11)),
+        2022: (date(2022, 10, 18), date(2023, 6, 12)),
+        2023: (date(2023, 10, 24), date(2024, 6, 17)),
+    }
+    history = {year: pd.DataFrame({"season": [year]}) for year in calendar}
+    years, panels = prior_panels(history, calendar, date(2023, 6, 13))
+    assert years == [2019, 2022]
+    assert [int(p["season"].iloc[0]) for p in panels] == years
 
 
 def test_court_scoring_is_reproducible_on_synthetic():
