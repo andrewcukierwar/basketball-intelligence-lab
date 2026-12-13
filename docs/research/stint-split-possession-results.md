@@ -6,6 +6,17 @@ The split table recovers lineup exposure for accounting. Keep the frozen
 single-lineup RAPM baseline. The full-possession comparison improved, while
 the stable and playoff intervals missed the [registered gate](stint-split-possession-spec.md).
 
+**Closure note (spec v1.1, 2026-12-13, #484):** the Development RAPM table below
+is the original run and is retained as the historical record. For the current
+verdict see the disposition-controlled corrected replay in the
+[December audit](m12-data-remediation.md) and the Final verdict / AC3 sections
+of the [specification v1.1](stint-split-possession-spec.md): full −0.605
+[−1.145, −0.069], stable −0.297 [−0.906, +0.287] (gate fail), playoffs −0.407
+[−2.518, +1.796] (gate fail); AC4 recorded negative/inconclusive, falsification
+not triggered. Accounting figures below were re-verified read-only at closure
+(5,705,050 segments; 4,648,737 possessions; 776,193 zero-weight segments holding
+241,548 segment FTA in the pinned stored weights).
+
 ## Accounting across 19 seasons
 
 There are 5,705,050 segments across 4,648,737 accepted possessions. The frozen
