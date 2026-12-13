@@ -143,7 +143,7 @@ every run in this work — **byte-identical** (hashes in the handoff).
 Inputs were opened read-only throughout; the only writes are the new
 `era1-hardening-v1/` artifacts in this worktree's `data/`.
 
-## 4. Contract amendments + ADR-0076
+## 4. Contract amendments + ADR-0077
 
 `docs/research/tiered-historical-impact-contract.md`: §2 gains the
 pre-minutes per-game-count head definition (with missing-rate states and
@@ -155,7 +155,7 @@ most-specific pre-trained masked head; intercept-only flagged fallback);
 minutes) and per-mask-class bridge scales; §5 gains mask-class bands
 (pre-1951 widest by construction); §6 gains the frozen box-withholding
 bridge **design**; §7 records the resolved 1993–96 Charlotte/dim/
-crosswalk status with ABA canaries still untested. **ADR-0076** appended
+crosswalk status with ABA canaries still untested. **ADR-0077** appended
 to `docs/DECISIONS.md` (append-only, after ADR-0075) records the decision.
 
 ## 5. Stretch (router/head implementation + bridge simulation): specified, not implemented
