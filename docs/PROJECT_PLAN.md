@@ -1,8 +1,8 @@
 # Basketball Intelligence Lab — Project Plan
 
-**Version:** 0.3 (2026-12-12)
+**Version:** 0.4 (2026-12-13)
 
-**Status:** The nine replication families have a [shared M11 benchmark](research/m11-final-comparative-study.md) and [corrected interpretation](research/m11-final-supplement-v1.md). [M12](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48) research is underway. M8 prospective evidence and source coverage remain separate gates.
+**Status:** The nine replication families have a [shared M11 benchmark](research/m11-final-comparative-study.md) and [corrected interpretation](research/m11-final-supplement-v1.md). [M12](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48) retains the full ten-arm reference after a [no-go on prospective enrollment](research/m12-decision-issue-574.md). M8 prospective evidence and source coverage remain separate gates.
 
 **Initial research program:** R1 — Estimated Plus-Minus (EPM) methodology replication  
 **Repository:** andrewcukierwar/basketball-intelligence-lab
@@ -247,9 +247,9 @@ Run in two stages under `M11` (`#47`):
 
 Use the [BIL v1 research contract](research/m12-contract.md) for prediction clocks, matched controls, budgets and decisions. The [M12 issue plan](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48) begins with a separately graded role-based minutes experiment. An integrated game claim requires its own future cohort.
 
-Investigate an uncertainty-aware, dynamically updated framework for individual skill, offensive and defensive impact, player context, lineup complementarity, availability, coaching and game-level effects. Try hierarchical/Bayesian, state-space, tree, neural or graph-based methods only when a falsifiable hypothesis and proper baseline exist.
+The [next research proposal](research/post-m12-roadmap.md) prioritizes time-correct training, full live comparators, defensive opportunities, action credit, availability and a controlled ML benchmark. The [code audit](research/post-m12-evidence.md) and [sports research review](research/post-m12-transfer.md) explain the order and reasons to stop. These are proposed experiments. Implementation and enrollment have separate authorization gates.
 
-Promotion into the original model requires reproducible evidence of better generalization and/or calibration on untouched or prospective outcomes—not merely agreement with EPM.
+Keep the full ten-arm ensemble as the incumbent. A prospective game claim must beat both it and its matched-minutes version under the [registered criteria](research/m12-preregistration-issue-572.md). Player forecasts and other outputs require separate decisions on fresh evidence. Agreement with proprietary EPM is diagnostic only and never a training, tuning or adoption target.
 
 ### R5 — Product and applications
 
