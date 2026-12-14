@@ -598,3 +598,58 @@ def test_harm_threshold_monotone_and_coverage_sweep() -> None:
     )
     assert loose["joint_passage_rate"] >= strict["joint_passage_rate"]
     assert loose["harm_threshold_relative"] == pytest.approx(0.05)
+
+
+# --- #651 focused re-review: tuning audit gates the ancestor path too ----------------------
+
+
+def test_reviewer_probe_dev_tuned_ancestor_arm_is_diagnostic() -> None:
+    """Reviewer probe verbatim: xpm_child with ancestor date must NOT be eligible."""
+    games = _eval_games(3)
+    arm = CandidateArm(
+        "xpm_child",
+        {g.game_id: 6.0 for g in games},
+        ancestor_fit_through=date(2020, 6, 30),
+        tuning_audit="dev_tuned",
+    )
+    panel = build_panel(_history(), games, eval_labels=_labels(games), candidate_arms=[arm])
+    cell = [c for c in panel.eligibility if c.arm == "xpm_child"][0]
+    assert cell.status == "diagnostic_only"
+    assert cell.reason == "ancestor_dated_dev_tuned_diagnostic"
+    assert "xpm_child" in panel.diagnostic_arms()
+    assert "xpm_child" not in panel.eligible_arms()
+    scored = score_panel(panel, _labels(games), draws=200)
+    assert not any(k.startswith("xpm_child") for k in scored["pooled"]["contrasts"])
+    assert "xpm_child_minus_prior_only_team" in scored["pooled"]["contrasts_diagnostic"]
+    assert scored["holm_scope"]["diagnostic_arms_excluded"] == ["xpm_child"]
+
+
+def test_unverified_ancestor_arm_is_diagnostic_consistent_with_parents() -> None:
+    games = _eval_games(2)
+    arm = CandidateArm(
+        "unverified_child",
+        {g.game_id: 6.0 for g in games},
+        ancestor_fit_through=date(2020, 6, 30),
+        # tuning_audit defaults to "tuning_unverified"
+    )
+    panel = build_panel(_history(), games, eval_labels=_labels(games), candidate_arms=[arm])
+    cell = [c for c in panel.eligibility if c.arm == "unverified_child"][0]
+    assert cell.status == "diagnostic_only"
+    assert cell.reason == "ancestor_dated_tuning_unverified"
+
+
+def test_clean_audit_ancestor_arm_is_eligible_control_case() -> None:
+    games = _eval_games(2)
+    arm = CandidateArm(
+        "clean_child",
+        {g.game_id: 6.0 for g in games},
+        ancestor_fit_through=date(2020, 6, 30),
+        tuning_audit="pre_dev_constants",
+    )
+    panel = build_panel(_history(), games, eval_labels=_labels(games), candidate_arms=[arm])
+    cell = [c for c in panel.eligibility if c.arm == "clean_child"][0]
+    assert cell.status == "eligible"
+    assert cell.reason == "ancestor_strictly_before_every_origin"
+    scored = score_panel(panel, _labels(games), draws=200)
+    assert "clean_child_minus_prior_only_team" in scored["pooled"]["contrasts"]
+    assert "clean_child" in scored["holm_scope"]["eligible_arms"]

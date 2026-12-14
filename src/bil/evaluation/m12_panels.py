@@ -306,6 +306,12 @@ TUNING_AUDITS: tuple[str, ...] = ("pre_dev_constants", "dev_tuned", "tuning_unve
 
 @dataclass(frozen=True)
 class CandidateArm:
+    """Candidate/parent arm. ``tuning_audit`` gates eligibility on every
+    ancestry path: only `pre_dev_constants` (documented pre-dev tuning,
+    pipm/bpm semantics) may be eligible; `dev_tuned` and the default
+    `tuning_unverified` are diagnostic_only even with a dated ancestor.
+    """
+
     name: str
     predictions: Mapping[str, float]
     ancestor_fit_through: date | None = None
@@ -631,11 +637,14 @@ def _arm_support(
 ) -> tuple[dict[str, str | None], str, str]:
     """Per-game reason (None=supported), summary reason, eligibility tier.
 
-    Tier is `eligible` only for (a) a dated ancestor strictly before every
-    origin, or (b) valid snapshot records with tuning_audit pre_dev_constants.
-    Snapshot-dated arms with dev-tuned/unverified tuning are `diagnostic_only`
-    (summary `snapshot_dated_tuning_unverified` / `..._dev_tuned_diagnostic`);
-    a snapshot record alone never claims a clean ancestor date.
+    The tuning-audit downgrade applies REGARDLESS of ancestry source (#651
+    focused re-review): `eligible` requires BOTH dated ancestry strictly
+    before every origin (ancestor date or valid snapshot records) AND a
+    clean tuning audit (`pre_dev_constants`). Arms with dev-tuned or
+    unverified tuning are `diagnostic_only` on either path -- including
+    #639+ candidate children of dev-tuned parents that supply an
+    `ancestor_fit_through` date. A date or snapshot record alone never
+    claims clean tuning.
     """
     eval_ids = {g.game_id for g in eval_games}
     extra = sorted(set(arm.predictions) - eval_ids)
@@ -654,20 +663,36 @@ def _arm_support(
         for g in eval_games:
             reasons[g.game_id] = "no_dated_ancestry_supplied"
         return reasons, "no_dated_ancestry_supplied", "withheld"
-    tier = "eligible"
-    snap_summary = "ancestor_strictly_before_every_origin"
+    # Tuning audit gates eligibility on EVERY ancestry path (ancestor date
+    # and snapshot records alike); only the clean audit may be eligible.
+    if arm.tuning_audit == "dev_tuned":
+        tier = "diagnostic_only"
+        audit_summary = (
+            "snapshot_dated_dev_tuned_diagnostic"
+            if arm.ancestor_fit_through is None
+            else "ancestor_dated_dev_tuned_diagnostic"
+        )
+    elif arm.tuning_audit == "tuning_unverified":
+        tier = "diagnostic_only"
+        audit_summary = (
+            "snapshot_dated_tuning_unverified"
+            if arm.ancestor_fit_through is None
+            else "ancestor_dated_tuning_unverified"
+        )
+    else:  # pre_dev_constants -- the only audited-clean tuning
+        tier = "eligible"
+        audit_summary = (
+            "snapshot_dated_pre_dev_constants"
+            if arm.ancestor_fit_through is None
+            else "ancestor_strictly_before_every_origin"
+        )
+    snap_summary = audit_summary
     if arm.ancestor_fit_through is None and arm.snapshot_records is not None:
         identities = {(r.model_id, r.config_hash) for r in arm.snapshot_records.values()}
         if len(identities) > 1:
             for g in eval_games:
                 reasons[g.game_id] = "snapshot_identity_inconsistent"
             return reasons, "snapshot_identity_inconsistent", "withheld"
-        if arm.tuning_audit == "dev_tuned":
-            tier, snap_summary = "diagnostic_only", "snapshot_dated_dev_tuned_diagnostic"
-        elif arm.tuning_audit == "tuning_unverified":
-            tier, snap_summary = "diagnostic_only", "snapshot_dated_tuning_unverified"
-        else:
-            snap_summary = "snapshot_dated_pre_dev_constants"
     for g in eval_games:
         if g.game_id not in arm.predictions:
             reasons[g.game_id] = "missing_prediction"
@@ -900,7 +925,7 @@ def build_panel(
             )
         for name, (arm, reasons, summary, tier) in support_by_arm.items():
             supported = sum(1 for g in fold_games if reasons[g.game_id] is None)
-            if tier == "diagnostic_only" and supported > 0:
+            if tier == "diagnostic_only" and supported == len(fold_games):
                 status = "diagnostic_only"
             elif tier == "eligible" and supported == len(fold_games):
                 status = "eligible"
