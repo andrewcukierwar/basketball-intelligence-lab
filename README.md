@@ -8,7 +8,7 @@ Basketball Intelligence Lab (BIL) is an independent, research-first Python proje
 
 **The ten-arm ensemble remains the incumbent.** On 2,455 previously inspected Gold games, margin RMSE was 13.934 for the [ensemble](docs/research/m11-final-comparative-study.md) and 14.093 for the [original direct model](docs/research/m12-direct-margin-issue-570.md). The [prospective decision](docs/research/m12-decision-issue-574.md) was inconclusive. No trial games were enrolled and no challenger was adopted.
 
-Start with the [proposed research roadmap](docs/research/post-m12-roadmap.md), [evidence and code audit](docs/research/post-m12-evidence.md) and [cross-sport research](docs/research/post-m12-transfer.md). The [M12 tracker](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), [research contract](docs/research/m12-contract.md) and [benchmark corrections](docs/research/m11-final-supplement-v1.md) preserve the original questions and decision rules.
+Start with the [research tracker #635](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/635), [proposed roadmap](docs/research/post-m12-roadmap.md), [evidence and code audit](docs/research/post-m12-evidence.md) and [cross-sport research](docs/research/post-m12-transfer.md). The [M12 tracker](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), [research contract](docs/research/m12-contract.md) and [benchmark corrections](docs/research/m11-final-supplement-v1.md) preserve the original questions and decision rules.
 
 <details>
 <summary>Studies, negative results and open evidence needs</summary>
