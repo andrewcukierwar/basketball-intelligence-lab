@@ -18,21 +18,30 @@ Past-only scheme (frozen constants):
   fit-season target games whose played date *and* observed (known) date are
   strictly before that refit origin. Fit seasons remain the v1
   ``SkillsConfig.fit_seasons`` (2019, 2020); the repair is purely temporal,
-  so at origins on/after 2021-07-01 the past-only fit is exactly the v1 fit.
+  so at origins on/after 2021-07-01 the past-only fit equals the v1 fit
+  *when no fit-season row has an observed/known date on or after the refit
+  origin* (in the current pins ``observed_date`` is ``None``, so effective
+  observed dates are the played dates, all before 2021-07-01).
 * Until eligible informative targets exist for a channel, that channel uses
   the declared fixed initialization (half-life 90 days, middle grid ``k`` --
   the v1 ``default_params``), never a fit on future targets.
 * Channel arm selection / uncertainty holdbacks are admissible only at
   origins on/after the existing 2023-07-01 cutoff (dev 2021--23 known by
   then); earlier origins use the candidate arm, provisionally labelled.
-  Rookie age factors follow the same rule and are applied only with a
-  strict (capture-bound) age at the origin, as in v1.
+  Rookie age factors are computed from past-only cold rows and passed at
+  *every* origin; the walk engine applies them only when a strict
+  (capture-bound) age exists at the origin -- inert on the historical pins
+  (age captures are 2026, after every historical origin), as in v1.
 * Forecast rows are separated from scoring-only participants: the forecast
-  table contains only prior-evidence rows; appearance-only rows (realized
-  participation on the origin date without strictly-earlier evidence) are
-  exported separately and never feed forecast inputs. Duplicate,
-  conflicting, late or unpinned rating/pace rows are rejected with typed
-  reasons retained per row.
+  table contains only prior-evidence rows (legacy unflagged rows only via
+  explicit ``allow_legacy_unflagged=True`` opt-in); appearance-only rows
+  (realized participation on the origin date without strictly-earlier
+  evidence) are exported separately and never feed forecast inputs.
+  Duplicate, conflicting (key dropped entirely), late
+  (``residual_fit_through >= origin_date``, checked inside the partition),
+  unpinned or flag-missing rating/pace rows are rejected with typed
+  reasons retained per row. Loaders require a SHA-256 pin by default
+  (``require_pin=True``; explicit opt-out only for synthetic fixtures).
 """
 
 from __future__ import annotations
@@ -494,17 +503,25 @@ def _parse_bool(value: Any) -> bool | None:
 
 def partition_rating_rows(
     rows: Iterable[Mapping[str, Any]],
+    *,
+    allow_legacy_unflagged: bool = False,
 ) -> RatingPartition:
     """Split rating rows into forecast table / scoring-only / rejected.
 
     Forecast inputs are built exclusively from prior-evidence rows
-    (``in_prior_evidence_universe`` true, or legacy unflagged rows).
+    (``in_prior_evidence_universe`` true). Missing/absent universe flags are
+    rejected as ``MISSING_FIELD`` unless ``allow_legacy_unflagged=True``
+    explicitly opts legacy unflagged rows into the forecast table.
     Appearance-only rows are retained separately for scoring diagnostics.
-    Duplicate keys and conflicting values are rejected per row with the
-    first occurrence kept; every rejection keeps its typed reason.
+    Identical duplicates keep the first row; a *conflicting* duplicate drops
+    the key from the forecast table entirely (both rows excluded, typed
+    reasons retained for both). Rows whose ``residual_fit_through`` is on or
+    after ``origin_date`` are rejected ``LATE_ORIGIN`` here, inside the
+    partition. Every rejection keeps its typed reason.
     """
     forecast: dict[tuple[str, int], dict[int, RatingRowV2]] = {}
-    seen: dict[tuple[str, int, int], RatingRowV2] = {}
+    seen: dict[tuple[str, int, int], tuple[RatingRowV2, int]] = {}
+    poisoned: set[tuple[str, int, int]] = set()
     scoring_only: list[RatingRowV2] = []
     rejected: list[RejectedRow] = []
     for index, raw in enumerate(rows):
@@ -536,6 +553,42 @@ def partition_rating_rows(
                 )
             )
             continue
+        flag_raw = raw.get("in_prior_evidence_universe")
+        if flag_raw is None or str(flag_raw).strip() == "":
+            if not allow_legacy_unflagged:
+                rejected.append(
+                    RejectedRow(
+                        index,
+                        f"{player_id}@{origin}",
+                        RowRejectReason.MISSING_FIELD,
+                        "in_prior_evidence_universe",
+                    )
+                )
+                continue
+        late_raw = str(raw.get("residual_fit_through", "")).strip()
+        if late_raw:
+            try:
+                fit_through = date.fromisoformat(late_raw[:10])
+            except ValueError as exc:
+                rejected.append(
+                    RejectedRow(
+                        index,
+                        f"{player_id}@{origin}",
+                        RowRejectReason.PARSE_ERROR,
+                        f"residual_fit_through: {exc}",
+                    )
+                )
+                continue
+            if fit_through >= origin:
+                rejected.append(
+                    RejectedRow(
+                        index,
+                        f"{player_id}@{origin}",
+                        RowRejectReason.LATE_ORIGIN,
+                        f"residual_fit_through {fit_through} >= origin_date {origin}",
+                    )
+                )
+                continue
         in_universe = _parse_bool(raw.get("in_prior_evidence_universe"))
         appearing = _parse_bool(raw.get("appearing_on_origin_date"))
         if in_universe is False and appearing is False:
@@ -582,16 +635,43 @@ def partition_rating_rows(
             ),
         )
         key = (row.fold_label, origin.toordinal(), player_id)
+        if key in poisoned:
+            rejected.append(
+                RejectedRow(
+                    index,
+                    f"{key}",
+                    RowRejectReason.CONFLICTING_VALUES,
+                    f"conflicting duplicate key {key}; key excluded entirely",
+                )
+            )
+            continue
         prior_seen = seen.get(key)
         if prior_seen is not None:
-            reason = (
-                RowRejectReason.DUPLICATE_KEY
-                if prior_seen.core_values == row.core_values
-                else RowRejectReason.CONFLICTING_VALUES
+            prior_row, prior_index = prior_seen
+            if prior_row.core_values == row.core_values:
+                rejected.append(
+                    RejectedRow(
+                        index, f"{key}", RowRejectReason.DUPLICATE_KEY, f"duplicate key {key}"
+                    )
+                )
+                continue
+            # Conflicting duplicate: drop the key from every output table
+            # (both rows excluded, typed reasons retained for both rows).
+            poisoned.add(key)
+            del seen[key]
+            table_key = (row.fold_label, origin.toordinal())
+            if table_key in forecast:
+                forecast[table_key].pop(player_id, None)
+            scoring_only = [r for r in scoring_only if r is not prior_row]
+            detail = f"conflicting duplicate key {key}; both rows excluded"
+            rejected.append(
+                RejectedRow(prior_index, f"{key}", RowRejectReason.CONFLICTING_VALUES, detail)
             )
-            rejected.append(RejectedRow(index, f"{key}", reason, f"duplicate key {key}"))
+            rejected.append(
+                RejectedRow(index, f"{key}", RowRejectReason.CONFLICTING_VALUES, detail)
+            )
             continue
-        seen[key] = row
+        seen[key] = (row, index)
         if row.disposition is RowDisposition.SCORING_ONLY_APPEARANCE:
             scoring_only.append(row)
         else:
@@ -638,8 +718,9 @@ def load_ratings_csv_v2(
     path: Path,
     *,
     expected_sha256: str | None = None,
-    require_pin: bool = False,
+    require_pin: bool = True,
     strict: bool = True,
+    allow_legacy_unflagged: bool = False,
 ) -> dict[tuple[str, int], dict[int, RatingRowV2]]:
     """Forecast-only ratings table from a #548-style CSV (additive v2 loader).
 
@@ -649,7 +730,9 @@ def load_ratings_csv_v2(
     """
     _verify_pin(path, expected_sha256, require_pin)
     with path.open(newline="", encoding="utf-8") as handle:
-        partition = partition_rating_rows(list(csv.DictReader(handle)))
+        partition = partition_rating_rows(
+            list(csv.DictReader(handle)), allow_legacy_unflagged=allow_legacy_unflagged
+        )
     if strict and partition.rejected_rows:
         first = partition.rejected_rows[0]
         raise ForecastRowError(first.reason, f"row {first.row_index} ({first.key}): {first.detail}")
@@ -660,12 +743,15 @@ def audit_ratings_csv_v2(
     path: Path,
     *,
     expected_sha256: str | None = None,
-    require_pin: bool = False,
+    require_pin: bool = True,
+    allow_legacy_unflagged: bool = False,
 ) -> RatingPartition:
     """Like ``load_ratings_csv_v2`` but retains every per-row rejection reason."""
     _verify_pin(path, expected_sha256, require_pin)
     with path.open(newline="", encoding="utf-8") as handle:
-        return partition_rating_rows(list(csv.DictReader(handle)))
+        return partition_rating_rows(
+            list(csv.DictReader(handle)), allow_legacy_unflagged=allow_legacy_unflagged
+        )
 
 
 def require_origin_not_late(origin: date, game_date: date) -> None:
@@ -680,8 +766,14 @@ def require_origin_not_late(origin: date, game_date: date) -> None:
 def parse_pace_rows(
     rows: Iterable[Mapping[str, Any]],
 ) -> tuple[dict[int, float], tuple[RejectedRow, ...]]:
-    """Game pace rows with duplicate/conflicting rejection retained per row."""
+    """Game pace rows with duplicate/conflicting rejection retained per row.
+
+    Identical duplicates keep the first row; a conflicting duplicate drops
+    the game entirely (both rows excluded, reasons retained for both).
+    """
     out: dict[int, float] = {}
+    seen_pace: dict[int, tuple[float, int]] = {}
+    poisoned_pace: set[int] = set()
     rejected: list[RejectedRow] = []
     for index, raw in enumerate(rows):
         game_raw = str(raw.get("game_id", "")).strip()
@@ -708,14 +800,40 @@ def parse_pace_rows(
                 )
             )
             continue
-        if game_id in out:
-            reason = (
-                RowRejectReason.DUPLICATE_KEY
-                if out[game_id] == pace
-                else RowRejectReason.CONFLICTING_VALUES
+        if game_id in poisoned_pace:
+            rejected.append(
+                RejectedRow(
+                    index,
+                    str(game_id),
+                    RowRejectReason.CONFLICTING_VALUES,
+                    f"conflicting duplicate game {game_id}; game excluded entirely",
+                )
             )
-            rejected.append(RejectedRow(index, str(game_id), reason, f"duplicate game {game_id}"))
             continue
+        if game_id in seen_pace:
+            prior_pace, prior_index = seen_pace[game_id]
+            if prior_pace == pace:
+                rejected.append(
+                    RejectedRow(
+                        index,
+                        str(game_id),
+                        RowRejectReason.DUPLICATE_KEY,
+                        f"duplicate game {game_id}",
+                    )
+                )
+                continue
+            poisoned_pace.add(game_id)
+            del seen_pace[game_id]
+            out.pop(game_id, None)
+            detail = f"conflicting duplicate game {game_id}; both rows excluded"
+            rejected.append(
+                RejectedRow(prior_index, str(game_id), RowRejectReason.CONFLICTING_VALUES, detail)
+            )
+            rejected.append(
+                RejectedRow(index, str(game_id), RowRejectReason.CONFLICTING_VALUES, detail)
+            )
+            continue
+        seen_pace[game_id] = (pace, index)
         out[game_id] = pace
     return out, tuple(rejected)
 
@@ -724,7 +842,7 @@ def load_pace_csv_v2(
     path: Path,
     *,
     expected_sha256: str | None = None,
-    require_pin: bool = False,
+    require_pin: bool = True,
 ) -> dict[int, float]:
     """Strict pace loader: duplicate/conflicting/unpinned rows fail closed."""
     _verify_pin(path, expected_sha256, require_pin)
