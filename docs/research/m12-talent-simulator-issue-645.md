@@ -133,7 +133,9 @@ Gold/Silver stress only (not run). Scoring is regulation-scaled
 total MAE, win log loss, 50/80/95 coverage and 80% sharpness. Mean-only
 arms use the frozen 13.595 sigma Gaussian (labelled; total coverage /
 energy undefined there). Primary family: RMSE contrast
-`det_plus_expected_personnel − det_base556` (mean question) and three
+`det_plus_expected_personnel − det_base556` — the **full deterministic
+ladder L4−L0** (home+league+recent+personnel; predeclared arm/contrast
+names unchanged in module and sealed evidence) — and three
 energy contrasts (skill at sampled rotation; rotation at fixed skill;
 full − historic), Holm within each scope (2021, 2022, pooled), 10,000
 Mon–Sun ET week resamples seed 535 + whole-game sensitivity.
@@ -223,10 +225,26 @@ the frozen-σ arms — wider, not sharper.
 
 | Contrast | 2021–22 Δ [week 95%] | 2022–23 Δ [week 95%] | Pooled Δ [week 95%] | Reading (B1) |
 |---|---|---|---|---|
-| Margin RMSE: expected-personnel det − det_base | +0.278 [−1.040, +1.369] | +0.170 [−0.743, +1.271] | +0.224 [−0.567, +1.005] | **clean mean contrast** (analytic, no sampler) |
+| Margin RMSE: full deterministic ladder L4−L0 (`det_plus_expected_personnel − det_base556`) | +0.278 [−1.040, +1.369] | +0.170 [−0.743, +1.271] | +0.224 [−0.567, +1.005] | **full ladder** (context + personnel; not personnel-only — see L4−L3 diagnostic below) |
 | Energy: sampled skill − fixed skill (sampled rot) | +0.031 [−0.062, +0.128] | −0.036 [−0.113, +0.041] | −0.002 [−0.065, +0.062] | **only mean-fixed contrast** (structurally small: talent term weighted by D−R) |
 | Energy: sampled rot − expected rot (fixed skill) | +0.005 [−0.217, +0.235] | +0.061 [−0.069, +0.195] | +0.033 [−0.094, +0.164] | **confounded**: sampled draws centre on R, removing most of E (mean+noise) |
 | Energy: full − historic #568 | −0.393 [−1.457, +0.563] | +1.100 [+0.294, +1.969] | +0.354 [−0.340, +1.012] | **confounded**: also adds the context ladder historic lacks |
+
+**Personnel-step diagnostic (unadjusted, micro-repair B2).** The
+predeclared primary contrast above is the full ladder L4−L0, which
+includes the whole context ladder. The personnel step alone is
+L4−L3 (full deterministic minus det+recent), derived directly from the
+sealed evidence arm RMSE fields (evidence SHA-256 `165b539e…`:
+`scores.<scope>.arms.det_plus_expected_personnel.margin_rmse −
+scores.<scope>.arms.det_plus_recent_shooting.margin_rmse`): **−0.023
+(2021–22), −0.272 (2022–23), −0.147 pooled** — point estimate *better*
+(both folds), opposite in sign to the full-ladder +0.224. Ladder
+decomposition (same derivation): L2−L0 (home+league) +0.035/+0.002/+0.019,
+L3−L2 (recent shooting) +0.265/+0.440/**+0.353**, L4−L3 (personnel)
+−0.023/−0.272/−0.147; the +0.224 full-ladder delta is driven by the
+recent-shooting step. This diagnostic is **unadjusted** (not
+predeclared, no interval computed, n=48 pilot, underpowered) and no
+personnel-shift benefit is claimed from it.
 
 Whole-game sensitivities agree in sign/size (evidence). Holm (within
 scope, family of 4): no pooled contrast rejects; in the 2022 fold scope
@@ -238,18 +256,20 @@ RMSE 15.356→15.708 pooled). Verdict: `inconclusive_pilot_no_advancement`
 48/2,460 = 1.95% (< 95% gate by construction; weeks per fold are 23;
 23-cluster percentile intervals are optimistic).
 
-**Answer on this pilot (narrowed per B1):** the two clean contrasts give
-no positive signal — the expected-personnel deterministic mean change is
-+0.224 RMSE pooled (worse point estimates in both folds, wide intervals
-at n=48), and the only mean-fixed distribution contrast (sampled vs fixed
-skill at sampled rotation) is −0.002 energy [−0.065, +0.062], i.e. nil
-and structurally small. The rotation and full-vs-historic contrasts are
-confounded as labelled above and cannot answer the after-mean-fixed
-question; that test needs T-centred draws or a historic+context arm
-(follow-up). Per the stop rule, deterministic means are retained; this
-pilot is inconclusive for advancement (coverage gate) and must not be
-read as a full-schedule negative proof — but it gives no positive signal
-to fund the full-hours run, which the budget gate refuses anyway.
+**Answer on this pilot (narrowed per B1/B2):** neither of the two
+narrower questions establishes a personnel-shift benefit. The personnel-step diagnostic
+(L4−L3, unadjusted) is −0.147 RMSE pooled (point estimate better in
+both folds, intervals not computed, n=48 pilot, underpowered), while
+the predeclared full-ladder contrast L4−L0 is +0.224 pooled — driven by
+the recent-shooting step (+0.353), not the personnel step. The only
+mean-fixed distribution contrast (sampled vs fixed skill at sampled
+rotation) is −0.002 energy [−0.065, +0.062], i.e. nil and structurally
+small. The rotation and full-vs-historic contrasts are confounded as
+labelled above and cannot answer the after-mean-fixed question; that
+test needs T-centred draws or a historic+context arm (follow-up). Per
+the stop rule, deterministic means are retained; this pilot is
+inconclusive for advancement (coverage gate, budget-blocked full run)
+and must not be read as a full-schedule result in either direction.
 
 ## Perturbation table (synthetic, from the gate suite)
 
@@ -289,6 +309,19 @@ to fund the full-hours run, which the budget gate refuses anyway.
 - Small-cluster caveat: 23 week clusters per fold make percentile
   bootstrap intervals optimistic.
 - Peak-RSS units are platform-corrected MiB (darwin bytes, linux KiB).
+- Safety-slice construction (sealed evidence `safety_slice`): the slice
+  is *selected* on the personnel-step magnitude |L4−L3| (top half), but
+  harm is *measured* as L4 vs L0 relative RMSE (0.0184 pooled-slice),
+  which includes the context ladder — selection and harm contrasts
+  differ by design of the sealed builder and are disclosed here (this
+  note is doc-only; the sealed evidence is unchanged).
+- Sealed-evidence naming predates the B2 relabel: the JSON at
+  `165b539e…` (module `88c721ab…`, untouched by this micro-repair) still
+  carries the predeclared contrast/arm names
+  (`expected_personnel_det_minus_base`, `det_plus_expected_personnel`)
+  and its limitations text from the PR #658 repair. This doc relabels
+  that contrast as the full deterministic ladder L4−L0; evidence field
+  names are unchanged and no rerun was needed for a naming correction.
 
 ## Reproduce
 
