@@ -249,7 +249,7 @@ Use the [BIL v1 research contract](research/m12-contract.md) for prediction cloc
 
 The [next research proposal](research/post-m12-roadmap.md) prioritizes time-correct training, full live comparators, defensive opportunities, action credit, availability and a controlled ML benchmark. The [code audit](research/post-m12-evidence.md) and [sports research review](research/post-m12-transfer.md) explain the order and reasons to stop. These are proposed experiments. Implementation and enrollment have separate authorization gates.
 
-Keep the full ten-arm ensemble as the incumbent. A prospective game claim must beat both it and its matched-minutes version under the [registered criteria](research/m12-preregistration-issue-572.md). Player forecasts and other outputs require separate decisions on fresh evidence.
+Keep the full ten-arm ensemble as the incumbent. A prospective game claim must beat both it and its matched-minutes version under the [registered criteria](research/m12-preregistration-issue-572.md). Player forecasts and other outputs require separate decisions on fresh evidence. Agreement with proprietary EPM is diagnostic only and never a training, tuning or adoption target.
 
 ### R5 — Product and applications
 
