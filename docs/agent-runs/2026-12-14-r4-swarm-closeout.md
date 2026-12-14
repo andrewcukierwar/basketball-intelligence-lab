@@ -51,12 +51,15 @@ is in `docs/agent-runs/2026-12-12-m12-swarm-day.md`.
   to what paired head-to-head contrasts support.
 - **Negative results shipped as completions** with machine-readable verdicts;
   no candidate was manufactured at selection (#648) from null/harmful blocks.
-- **Gate hierarchy under quota pressure**: Opus 5.5 High primary; Gemini Neon
-  High used for #660/#652-reviews/#663 initial review during Opus 5-hour
-  windows (resets published in errors); Opus resumed after reset for
-  #661/#663 focused re-reviews. No merge ever lacked an adversarial verdict
-  or green CI on the exact head; after each merge the next PR was
-  branch-updated with owned-files byte-identity verified vs the cleared head.
+- **Gate hierarchy under quota pressure**: Opus 5.5 High primary (gates for
+  #650, #651, #652, #653, #654, #655, #657, #658, #659, plus #661/#663 focused
+  re-reviews after its 03:50 ET reset). Gemini Neon High gated #656 (all
+  rounds), #660 (initial REQUEST CHANGES + focused re-review; PR body
+  template anticipated Opus), #661 initial (REJECT B1–B5), #662 (no blockers),
+  and #663 initial review, during Opus 5-hour quota windows (resets published
+  in errors). No merge ever lacked an adversarial verdict or green CI on the
+  exact head; after each merge the next PR was branch-updated with
+  owned-files byte-identity verified vs the cleared head.
 
 ## Discoveries (adversarial reviews repeatedly caught real defects)
 
@@ -97,8 +100,12 @@ fail-fast, layout-independent tests adopted swarm-wide).
 
 - Every merged PR: lead-run targeted tests + adversarial gate + hosted CI
   (`Python quality and tests`) green on the exact merged head.
-- Full suites on final heads reported per PR (2,8xx–3,029 passed range as
-  main grew; #649 branch reported 3,029 passed, 6 skipped).
+- Full-suite counts recorded on most PR heads (2,796–3,029 passed, 6 skipped,
+  as main grew). Exceptions: the #649 repair head was not full-suite rerun
+  locally (32 targeted + 95 subset tests passed; its 3,029 count is
+  pre-repair), and #647's full-suite count (2,984) is in the implementer
+  return message, not committed in its handoff. Hosted CI
+  (`Python quality and tests`) passed on every merged head regardless.
 - All evidence artifacts are external (`/private/tmp/...`, SHA-pinned in
   committed docs/evidence JSONs); frozen modules/artifacts byte-untouched
   (verified per-PR by diff).
