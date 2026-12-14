@@ -1,0 +1,182 @@
+{
+  "issue": 636,
+  "version": "m12-skills-pastonly-issue-636-v2",
+  "bootstrap_draws_for_contrasts": 1000,
+  "note": "MSE metrics are draw-independent; only paired-contrast intervals use draws and are not reported corrected. v1 reruns in-process reproduce published #548 MSEs to rounding.",
+  "counterexample": {
+    "v1_fg3_rate_after_0of4": 0.5000897259546003,
+    "v1_fg3_rate_after_4of4": 0.6428571428571429,
+    "v2_fg3_rate_both": 0.508176447501054
+  },
+  "feature_row_diffs": {
+    "2019": {
+      "rows": 529,
+      "rows_changed": 400,
+      "max_abs_diff": 4.60464
+    },
+    "2020": {
+      "rows": 540,
+      "rows_changed": 443,
+      "max_abs_diff": 4.20996
+    },
+    "2021": {
+      "rows": 605,
+      "rows_changed": 0,
+      "max_abs_diff": 0.0
+    },
+    "2022": {
+      "rows": 539,
+      "rows_changed": 0,
+      "max_abs_diff": 0.0
+    }
+  },
+  "folds": {
+    "gold_2023_24": {
+      "eval_season": 2023,
+      "prior_seasons": [
+        2019,
+        2020
+      ],
+      "n": 240310,
+      "runtime_script_seconds": 142.8,
+      "mse": {
+        "v1": {
+          "combined": 14053.504956316598,
+          "prior": 14071.244557170468,
+          "onc": 14055.697601263686
+        },
+        "v2": {
+          "combined": 14053.272218781638,
+          "prior": 14069.378211935029,
+          "onc": 14055.697601263686
+        }
+      },
+      "diffs": {
+        "combined": {
+          "delta_mse_v2_minus_v1": -0.23273753495959681,
+          "mean_abs_pred_diff": 0.17124097757678422,
+          "max_abs_pred_diff": 0.9182989793148835
+        },
+        "prior": {
+          "delta_mse_v2_minus_v1": -1.8663452354394394,
+          "mean_abs_pred_diff": 0.2885232321832679,
+          "max_abs_pred_diff": 1.4370237522451959
+        },
+        "onc": {
+          "delta_mse_v2_minus_v1": 0.0,
+          "mean_abs_pred_diff": 0.0,
+          "max_abs_pred_diff": 0.0
+        }
+      },
+      "arrays": {
+        "v1": {
+          "path": "/private/tmp/bil636-gold_2023_24-v1.npz",
+          "sha256": "36102fae6373f8948a5647c2466c6dab91872c4592c5a90c577fb0cfb0ac5e16"
+        },
+        "v2": {
+          "path": "/private/tmp/bil636-gold_2023_24-v2.npz",
+          "sha256": "17f529df37c85273c8d9ed5ffdc2c7fb45219859618004dbdde6635037adb057"
+        }
+      }
+    },
+    "gold_2024_25": {
+      "eval_season": 2024,
+      "prior_seasons": [
+        2019,
+        2020,
+        2021
+      ],
+      "n": 238656,
+      "runtime_script_seconds": 164.1,
+      "mse": {
+        "v1": {
+          "combined": 14252.22370270946,
+          "prior": 14273.141634332704,
+          "onc": 14254.441044982876
+        },
+        "v2": {
+          "combined": 14252.06434046922,
+          "prior": 14272.410862194074,
+          "onc": 14254.441044982876
+        }
+      },
+      "diffs": {
+        "combined": {
+          "delta_mse_v2_minus_v1": -0.1593622402397159,
+          "mean_abs_pred_diff": 0.06687380098495735,
+          "max_abs_pred_diff": 0.3498568307390144
+        },
+        "prior": {
+          "delta_mse_v2_minus_v1": -0.730772138629618,
+          "mean_abs_pred_diff": 0.10952047686276822,
+          "max_abs_pred_diff": 0.5541333340586903
+        },
+        "onc": {
+          "delta_mse_v2_minus_v1": 0.0,
+          "mean_abs_pred_diff": 0.0,
+          "max_abs_pred_diff": 0.0
+        }
+      },
+      "arrays": {
+        "v1": {
+          "path": "/private/tmp/bil636-gold_2024_25-v1.npz",
+          "sha256": "54852b1ea05cae7be2367d9878ccd8aee72cbfe8a2f173186ddceca0850f1c87"
+        },
+        "v2": {
+          "path": "/private/tmp/bil636-gold_2024_25-v2.npz",
+          "sha256": "298cc3db4cc97a5d54a07ff0976683e76bdc5437cdc51db99c1d732bab417018"
+        }
+      }
+    },
+    "silver_2025_26": {
+      "eval_season": 2025,
+      "prior_seasons": [
+        2019,
+        2020,
+        2021,
+        2022
+      ],
+      "n": 243414,
+      "runtime_script_seconds": 171.9,
+      "mse": {
+        "v1": {
+          "combined": 14154.97237052432,
+          "prior": 14175.108083857524,
+          "onc": 14157.793505562677
+        },
+        "v2": {
+          "combined": 14154.795583319774,
+          "prior": 14174.511602691577,
+          "onc": 14157.793505562677
+        }
+      },
+      "diffs": {
+        "combined": {
+          "delta_mse_v2_minus_v1": -0.17678720454568975,
+          "mean_abs_pred_diff": 0.054694470079374745,
+          "max_abs_pred_diff": 0.26946971053833124
+        },
+        "prior": {
+          "delta_mse_v2_minus_v1": -0.5964811659468978,
+          "mean_abs_pred_diff": 0.08361961150163728,
+          "max_abs_pred_diff": 0.3440250603545536
+        },
+        "onc": {
+          "delta_mse_v2_minus_v1": 0.0,
+          "mean_abs_pred_diff": 0.0,
+          "max_abs_pred_diff": 0.0
+        }
+      },
+      "arrays": {
+        "v1": {
+          "path": "/private/tmp/bil636-silver_2025_26-v1.npz",
+          "sha256": "1d91c8ab96ba7edd0ddf1e725d1d1fc98697c37b1c347a038b02f9c142bd9e67"
+        },
+        "v2": {
+          "path": "/private/tmp/bil636-silver_2025_26-v2.npz",
+          "sha256": "b170ade364820aaa4e426744c433b770ef1413223b6bdbb1e11eeff9b6bc597c"
+        }
+      }
+    }
+  }
+}
