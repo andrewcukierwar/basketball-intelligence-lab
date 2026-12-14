@@ -25,7 +25,9 @@ below therefore replicates its exact arithmetic (``checked_snapshot`` +
 minutes-weighted ``team_net`` sum, home-minus-away times pace/100) with an explicit
 supplied vector, and asserts bit-level agreement with ``game_raw`` when the supplied
 vector *is* the projected vector. The perturbation then proves the arms consume the
-supplied vector deterministically with heads/weights untouched.
+supplied vector deterministically, with consumed heads/weights/members/preprocessing
+digests verified across both head-applied controls (unchecked cases labelled, never
+assumed).
 """
 
 from __future__ import annotations
@@ -38,15 +40,15 @@ import resource
 import sys
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, fields, is_dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 
-from bil.evaluation.m11 import game_raw
+from bil.evaluation.m11 import calibrate, game_raw
 from bil.evaluation.m11_ratings import RatingAdapter, RatingSnapshot, checked_snapshot
 from bil.evaluation.m12_qualify import (
     EI_REFRESH_CONFIG_ID_PIN,
@@ -55,7 +57,12 @@ from bil.evaluation.m12_qualify import (
     ei_refresh_adapter,
     ei_refresh_config_id,
 )
-from bil.evaluation.m12_reference import EXPECTED_PACE, pin_exports, records_digest
+from bil.evaluation.m12_reference import (
+    EXPECTED_PACE,
+    ensemble_prediction,
+    pin_exports,
+    records_digest,
+)
 from bil.models.team_outcomes import BoxIndex, Game, team_net
 
 FloatArray = NDArray[np.float64]
@@ -158,13 +165,34 @@ def rights_posture(arm: str, source_kind: str) -> dict[str, Any]:
 
 def parity_gaps(record: Mapping[str, Any], coverage_arm: Mapping[str, Any] | None) -> list[str]:
     """Parity gaps of a live producer vs the frozen reference, from the #541 record fields."""
-    gaps = [f"export_format:{record.get('source_kind')} (frozen artifact vs live writer absent)"]
+    live = bool(record.get("live_producer_2026_27"))
+    if live:
+        gaps = [
+            f"export_format:{record.get('source_kind')} "
+            "(live #304 ratings.csv writer exists; format/identity differ from frozen cache)"
+        ]
+    else:
+        gaps = [
+            f"export_format:{record.get('source_kind')} (frozen artifact vs live writer absent)"
+        ]
     identity = str(record.get("identity_source", ""))
     if "VARCHAR" in identity:
         gaps.append("identity_crosswalk: VARCHAR nba_player_id -> int player_id transform missing")
     max_season = (coverage_arm or {}).get("max_season")
-    gaps.append(f"season_coverage: archived export ends season {max_season} (no season-2026 rows)")
-    if not record.get("live_producer_2026_27"):
+    if str(record.get("arm")) == "ei_daily":
+        gaps.append(
+            "season_coverage: archived cache ends season "
+            f"{max_season} but live 2026 origins exist (silver_preliminary, retrospective)"
+        )
+        gaps.append(
+            "identity_mapping: live refresh digest has no mapping to the frozen pin "
+            "(see EI equivalence)"
+        )
+    else:
+        gaps.append(
+            f"season_coverage: archived export ends season {max_season} (no season-2026 rows)"
+        )
+    if not live:
         gaps.append("live_writer: no season-2026 producer/writer bound to the frozen config hash")
     return gaps
 
@@ -262,12 +290,45 @@ def build_live_inventory(
 # --- EI configuration equivalence (first test) --------------------------------------------------
 
 
+def m96_archive_origin_and_version(
+    path: Path, expected_sha256: str | None = None
+) -> tuple[str, str]:
+    """SPM origin + version read from the M9.6 archive file itself (no hard-coded literals).
+
+    The archive file's SHA-256 is the frozen M11 pin shared by ``ei_daily``/``darko_dpm``;
+    when ``expected_sha256`` is given the file must match it, so the returned
+    ``protocol.final_target_origin`` is bound to that pin. Returns
+    ``(final_target_origin, version)`` from the archive payload.
+    """
+    from bil.data.pilot_sources import sha256_file
+    from bil.models.spm_build import read_json
+
+    if expected_sha256 is not None:
+        actual = sha256_file(path)
+        if actual != expected_sha256:
+            raise ValueError(f"M9.6 archive sha256 {actual} != frozen pin {expected_sha256}")
+    archive: Any = read_json(path)
+    if not isinstance(archive, Mapping):
+        raise ValueError("M9.6 archive is not a mapping")
+    protocol: Any = archive.get("protocol")
+    if not isinstance(protocol, Mapping):
+        raise ValueError("M9.6 archive lacks protocol mapping")
+    origin = protocol.get("final_target_origin")
+    version = archive.get("version")
+    if not isinstance(origin, str) or not origin.startswith("contiguous@"):
+        raise ValueError(f"M9.6 archive final_target_origin invalid: {origin!r}")
+    if not isinstance(version, str) or not version:
+        raise ValueError(f"M9.6 archive version invalid: {version!r}")
+    return origin, version
+
+
 def frozen_ei_payload(
     addendum_config: Mapping[str, Any],
     *,
     addendum_sha256: str,
     spm_manifest_sha256: str,
-    spm_origin: str = "contiguous@2023-06-13",
+    spm_origin: str,
+    version_label: str,
 ) -> dict[str, Any]:
     """Frozen EI method payload from the #36 addendum config (producer defaults).
 
@@ -290,7 +351,7 @@ def frozen_ei_payload(
         "spm_origin": spm_origin,
         "spm_manifest_sha256": spm_manifest_sha256,
         "addendum_sha256": addendum_sha256,
-        "version": "m9.6-archive:darko/m9_dpm_validation_v2.json",
+        "version": version_label,
     }
 
 
@@ -507,6 +568,139 @@ def perturb_minutes(
     return out
 
 
+def apply_frozen_heads(
+    raws: Mapping[str, Sequence[float]],
+    *,
+    heads: Mapping[str, Mapping[str, float]] | None = None,
+    weights: Sequence[float] | None = None,
+    members: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Route raw margins through frozen heads/ensemble exactly as ``q.rehearse`` does.
+
+    Returns calibrated margins per arm, the ensemble prediction when weights+members
+    are supplied, and digests of the parameters *actually read* by this call (heads
+    per arm consumed, weights list and members list passed to
+    ``ensemble_prediction``). A writer that applies different heads/members therefore
+    produces different consumed digests — the comparison in
+    ``minutes_variant_assessment`` is a real check, not a re-hash of one dict.
+    """
+    calibrated: dict[str, list[float]] = {}
+    consumed_heads: dict[str, dict[str, float]] = {}
+    if heads is not None:
+        for arm, raw in raws.items():
+            head = heads[arm]
+            consumed_heads[arm] = {str(k): float(head[k]) for k in sorted(head)}
+            margin, _prob = calibrate(np.asarray(raw, dtype=np.float64), head)
+            calibrated[arm] = [float(x) for x in margin.tolist()]
+    ensemble: list[float] | None = None
+    consumed_weights: list[float] | None = None
+    consumed_members: list[str] | None = None
+    if weights is not None and members is not None:
+        consumed_weights = [float(w) for w in weights]
+        consumed_members = [str(m) for m in members]
+        prediction = ensemble_prediction(
+            None,
+            {m: (np.asarray(raws[m], dtype=np.float64),) for m in consumed_members},
+            consumed_weights,
+            consumed_members,
+        )
+        ensemble = [float(x) for x in prediction.tolist()]
+    return {
+        "calibrated_margin": calibrated,
+        "ensemble_prediction": ensemble,
+        "consumed_digests": {
+            "heads_sha256": records_digest(consumed_heads) if heads is not None else None,
+            "game_weights_sha256": (
+                records_digest(consumed_weights) if consumed_weights is not None else None
+            ),
+            "members_sha256": (
+                records_digest(consumed_members) if consumed_members is not None else None
+            ),
+            "arms_consumed": sorted(raws),
+        },
+    }
+
+
+def compare_consumed_digests(
+    baseline: Mapping[str, Any],
+    variant: Mapping[str, Any],
+    *,
+    heads_applicable: bool,
+    weights_applicable: bool,
+    members_applicable: bool,
+    preprocessing_applicable: bool = True,
+    not_applicable_reason: str | None = None,
+) -> dict[str, Any]:
+    """Field-wise consumed-parameter comparison; unchecked fields are labelled, never True."""
+
+    def _check(field: str, applicable: bool, reason: str | None) -> dict[str, Any]:
+        base = baseline.get(field)
+        var = variant.get(field)
+        if not applicable:
+            return {
+                "status": "not_checked",
+                "identical": None,
+                "baseline_consumed_sha256": base,
+                "variant_consumed_sha256": var,
+                "reason": reason,
+            }
+        identical = base is not None and base == var
+        return {
+            "status": "verified_equal" if identical else "mismatch",
+            "identical": identical,
+            "baseline_consumed_sha256": base,
+            "variant_consumed_sha256": var,
+            "reason": None,
+        }
+
+    heads_check = _check("heads_sha256", heads_applicable, "no heads supplied to the assessment")
+    weights_check = _check("game_weights_sha256", weights_applicable, not_applicable_reason)
+    members_check = _check("members_sha256", members_applicable, not_applicable_reason)
+    preprocessing_check = _check(
+        "preprocessing_sha256", preprocessing_applicable, "snapshot preprocessing not applicable"
+    )
+    checks = [heads_check, weights_check, members_check, preprocessing_check]
+    if any(check["identical"] is False for check in checks):
+        overall: bool | None = False
+    elif heads_applicable and heads_check["identical"] is True:
+        overall = True
+    else:
+        overall = None
+    return {
+        "heads_check": heads_check,
+        "weights_check": weights_check,
+        "members_check": members_check,
+        "preprocessing_check": preprocessing_check,
+        "consumed_parameters_verified_identical": overall,
+        "baseline_arms_consumed": baseline.get("arms_consumed"),
+        "variant_arms_consumed": variant.get("arms_consumed"),
+        "membership_arms_equal": baseline.get("arms_consumed") == variant.get("arms_consumed"),
+    }
+
+
+def _preprocessing_digest(adapters: Mapping[str, RatingAdapter], games: Sequence[Game]) -> str:
+    """Digest of snapshot preprocessing actually loaded per arm-day (config/cold/clock)."""
+    rows: list[Any] = []
+    days = sorted({(g.season, g.day) for g in games})
+    for arm in sorted(adapters):
+        for season, day in days:
+            snap = checked_snapshot(adapters[arm], season, day)
+            rows.append(
+                [
+                    arm,
+                    season,
+                    day.isoformat(),
+                    snap.config_hash,
+                    snap.as_of_date.isoformat(),
+                    snap.clock_type,
+                    [float(x) for x in snap.cold],
+                    snap.game_cold,
+                    snap.model_id,
+                ]
+            )
+    return records_digest(rows)
+
+
 def minutes_variant_assessment(
     adapters: Mapping[str, RatingAdapter],
     games: Sequence[Game],
@@ -514,21 +708,24 @@ def minutes_variant_assessment(
     pace: float = EXPECTED_PACE,
     *,
     heads: Mapping[str, Mapping[str, float]] | None = None,
-    weights: Mapping[str, Any] | None = None,
+    weights: Sequence[float] | None = None,
+    members: Sequence[str] | None = None,
+    weights_not_applicable_reason: str | None = None,
     amount: float = 5.0,
 ) -> dict[str, Any]:
     """Baseline-vs-perturbed supplied-minutes proof across arms on one game-day.
 
-    Baseline supplied minutes are the shared projected minutes; each arm's supplied
-    path must reproduce its frozen ``game_raw`` output. The perturbation shifts
-    ``amount`` minutes between the two highest-minute players of the first game's home
-    team. Heads/weights digests are pinned before and after to prove they are identical
-    for both controls (the supplied vector is the only difference).
+    Both controls are routed through the head-applied prediction path (frozen
+    ``game_raw`` for the baseline control, supplied-minutes raws for the variant, each
+    then ``calibrate``d — and ensembled when weights/members are supplied — exactly as
+    ``q.rehearse`` does). Digests compared are those captured from the parameters each
+    control *actually consumed* during that routing (heads per arm, game weights,
+    members, snapshot preprocessing), so a control applying different heads/members
+    fails the check. Checks that cannot apply (e.g. ten-arm weights for the single-arm
+    EI diagnostic) are labelled ``not_checked`` with a reason — never ``None == None``.
     """
     if not games or not adapters:
         raise ValueError("Minutes assessment needs at least one game and one arm")
-    heads_digest_before = records_digest(dict(heads)) if heads is not None else None
-    weights_digest_before = records_digest(dict(weights)) if weights is not None else None
     baseline = common_projected_minutes(index, games)
     first = games[0]
     assert first.home is not None
@@ -550,6 +747,9 @@ def minutes_variant_assessment(
     all_changed = True
     all_equivalent = True
     deterministic = True
+    frozen_raws: dict[str, list[float]] = {}
+    supplied_raws: dict[str, list[float]] = {}
+    perturbed_raws: dict[str, list[float]] = {}
     for arm, adapter in adapters.items():
         frozen_raw, _ = game_raw(games, index, adapter, pace, view="projected")
         supplied_raw, _ = supplied_game_raw(games, adapter, pace, baseline)
@@ -562,16 +762,51 @@ def minutes_variant_assessment(
         all_equivalent = all_equivalent and max_equiv <= 1e-9
         all_changed = all_changed and changed
         deterministic = deterministic and same_again
+        frozen_raws[arm] = [float(x) for x in frozen_raw.tolist()]
+        supplied_raws[arm] = [float(x) for x in supplied_raw.tolist()]
+        perturbed_raws[arm] = [float(x) for x in perturbed_raw.tolist()]
         per_arm[arm] = {
             "baseline_max_abs_diff_vs_game_raw": max_equiv,
             "perturbed_raw_change": changes,
             "perturbed_changed": changed,
             "perturbed_deterministic_rerun": same_again,
-            "baseline_supplied_raw": [float(x) for x in supplied_raw.tolist()],
-            "perturbed_supplied_raw": [float(x) for x in perturbed_raw.tolist()],
+            "baseline_supplied_raw": supplied_raws[arm],
+            "perturbed_supplied_raw": perturbed_raws[arm],
         }
-    heads_digest_after = records_digest(dict(heads)) if heads is not None else None
-    weights_digest_after = records_digest(dict(weights)) if weights is not None else None
+
+    # Head-applied routing for every control (frozen baseline, supplied baseline,
+    # perturbed variant), capturing the parameters each routing actually consumed.
+    def _applied(raws: Mapping[str, Sequence[float]]) -> dict[str, Any]:
+        applied = apply_frozen_heads(raws, heads=heads, weights=weights, members=members)
+        digests = dict(applied["consumed_digests"])
+        digests["preprocessing_sha256"] = _preprocessing_digest(adapters, games)
+        applied["consumed_digests"] = digests
+        return applied
+
+    frozen_applied = _applied(frozen_raws)
+    supplied_applied = _applied(supplied_raws)
+    variant_applied = _applied(perturbed_raws)
+    for arm in adapters:
+        if heads is not None:
+            per_arm[arm]["baseline_calibrated_margin"] = frozen_applied["calibrated_margin"][arm]
+            per_arm[arm]["variant_calibrated_margin"] = variant_applied["calibrated_margin"][arm]
+    weights_applicable = weights is not None and members is not None
+    consumed = compare_consumed_digests(
+        frozen_applied["consumed_digests"],
+        variant_applied["consumed_digests"],
+        heads_applicable=heads is not None,
+        weights_applicable=weights_applicable,
+        members_applicable=weights_applicable,
+        preprocessing_applicable=True,
+        not_applicable_reason=(
+            weights_not_applicable_reason
+            or "ten-arm ensemble weights/members not supplied to this assessment"
+        ),
+    )
+    consumed["supplied_baseline_consumed_digests"] = supplied_applied["consumed_digests"]
+    consumed["supplied_baseline_matches_frozen_consumed"] = (
+        supplied_applied["consumed_digests"] == frozen_applied["consumed_digests"]
+    )
     return {
         "game_id": first.game_id,
         "team": first.home,
@@ -595,12 +830,14 @@ def minutes_variant_assessment(
         "supplied_reproduces_game_raw_all_arms": all_equivalent,
         "all_arms_changed_under_perturbation": all_changed,
         "deterministic_rerun_all_arms": deterministic,
-        "heads_digest_before": heads_digest_before,
-        "heads_digest_after": heads_digest_after,
-        "heads_identical": heads_digest_before == heads_digest_after,
-        "weights_digest_before": weights_digest_before,
-        "weights_digest_after": weights_digest_after,
-        "weights_identical": weights_digest_before == weights_digest_after,
+        "baseline_ensemble_prediction": frozen_applied["ensemble_prediction"],
+        "variant_ensemble_prediction": variant_applied["ensemble_prediction"],
+        "ensemble_changed_under_perturbation": (
+            frozen_applied["ensemble_prediction"] is not None
+            and variant_applied["ensemble_prediction"] is not None
+            and frozen_applied["ensemble_prediction"] != variant_applied["ensemble_prediction"]
+        ),
+        "consumed_parameters": consumed,
         "per_arm": per_arm,
     }
 
@@ -745,6 +982,44 @@ def independent_grader(
     }
 
 
+def _independent_jsonable(value: Any) -> Any:
+    """Fresh recursive conversion for the grader-side input pin (no writer helpers)."""
+    if is_dataclass(value) and not isinstance(value, type):
+        return {f.name: _independent_jsonable(getattr(value, f.name)) for f in fields(value)}
+    if isinstance(value, datetime):
+        if value.utcoffset() is None:
+            raise ValueError("naive clock in independent input pin")
+        return value.astimezone(UTC).isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    if isinstance(value, Mapping):
+        return {str(k): _independent_jsonable(v) for k, v in value.items()}
+    if isinstance(value, (frozenset, set)):
+        return sorted((_independent_jsonable(v) for v in value), key=repr)
+    if isinstance(value, (tuple, list)):
+        return [_independent_jsonable(v) for v in value]
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise TypeError(f"independent pin: unsupported value type {type(value)!r}")
+
+
+def independent_input_pin(snapshot: Any, forecast: Any) -> str:
+    """Grader-side re-derivation of the #540 delivery input pin from raw inputs.
+
+    Reimplemented from the ``m12_delivery.input_pin`` definition (canonical JSON of
+    the snapshot with UTC-stamped clocks plus the forecast box digests, SHA-256) with
+    no writer-helper import: dataclasses are walked field-by-field, datetimes are
+    stamped in UTC, tuples become lists. This computes the pin value only; it does not
+    re-check the delivery strictness gates (those are the reader's job in #540).
+    """
+    payload = {
+        "snapshot": _independent_jsonable(snapshot),
+        "box": [str(x) for x in forecast.box_sha256],
+    }
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 # --- budgets, failure accounting, readiness --------------------------------------------------------
 
 
@@ -821,14 +1096,19 @@ def failure_case_accounting(
     }
 
 
-def _attempt_flags(attempt: Mapping[str, Any]) -> tuple[bool, bool]:
-    def _ok(key: str) -> bool:
-        value = attempt.get(key)
-        if isinstance(value, Mapping):
-            return value.get("status") == "success"
-        return value is True
+def _clean_ok(attempt: Mapping[str, Any]) -> bool:
+    """Gate on the clean-build attempt only.
 
-    return _ok("clean_build"), _ok("incremental_next_day")
+    The next-day record is adapter-load evidence only: the same read-only adapters are
+    queried on a later day with no state carried and no refit, so it is recorded but
+    deliberately not a readiness gate (no clean-vs-incremental same-day comparison is
+    claimed). Current verdicts are unaffected: the nine arms block on missing
+    producers and EI on identity before any attempt gate is reached.
+    """
+    value = attempt.get("clean_build")
+    if isinstance(value, Mapping):
+        return value.get("status") == "success"
+    return value is True
 
 
 def readiness_verdicts(
@@ -847,7 +1127,7 @@ def readiness_verdicts(
         blocker = row.get("producer_blocker", {}) or {}
         owner = str(blocker.get("owner_module", ""))
         attempt = attempts.get(arm, {}) or {}
-        clean_ok, incremental_ok = _attempt_flags(attempt)
+        clean_ok = _clean_ok(attempt)
         reasons: list[str] = []
         diagnostic = None
         if not row.get("live_producer_2026_27"):
@@ -865,9 +1145,9 @@ def readiness_verdicts(
         elif not timing_ok:
             verdict = "blocked_timing"
             reasons.append("measured_time_or_memory_exceeds_contract_budget")
-        elif not (clean_ok and incremental_ok):
+        elif not clean_ok:
             verdict = "blocked_missing_producer"
-            reasons.append("archived_clean_and_incremental_attempt_not_both_successful")
+            reasons.append("archived_clean_build_attempt_not_successful")
         elif not grader_pass:
             verdict = "blocked_identity"
             reasons.append("independent_grader_did_not_pass")
@@ -971,8 +1251,13 @@ def synthetic_delivery_battery(root: Path) -> dict[str, Any]:
     """15-game simultaneous-tip battery through #540 machinery, incl. failure cases.
 
     Synthetic rehearsal evidence only (labelled, never live readiness): clean batch,
-    restart/recovery idempotence, revision, lost receipt, duplicate, missing delivery
+    restart/recovery idempotence, revision (invalid-correction only; see return note),
+    lost caller receipt recovered by slot from the witness, duplicate, missing delivery
     and an earlier-tip case each exercised through ``read_delivery`` dispositions.
+    Grader-side evidence input pins are re-derived with ``independent_input_pin``,
+    never the writer's ``input_pin`` helper. The battery wall includes a deliberate
+    pre-slate sleep until the slate origin (~2 s idle), which overstates seal latency:
+    the within-budget conclusion is therefore conservative in that component.
     """
     from datetime import UTC, datetime, timedelta
 
@@ -985,7 +1270,9 @@ def synthetic_delivery_battery(root: Path) -> dict[str, Any]:
     start = datetime.now(UTC) + timedelta(seconds=2)
     plan = rehearsal.slate(start)
     denominator = submit(root, "denominator", plan.payload())
+    sleep_started = time.perf_counter()
     time.sleep(max(0.0, (start - datetime.now(UTC)).total_seconds()))
+    sleep_seconds = time.perf_counter() - sleep_started
     deliveries: dict[str, list[bytes]] = {}
     payloads: dict[str, bytes] = {}
     evidence: dict[str, Evidence] = {}
@@ -1000,11 +1287,13 @@ def synthetic_delivery_battery(root: Path) -> dict[str, Any]:
         deliveries[game.game_id] = [submit(root, game.game_id, payload)]
     sealed_at = time.perf_counter()
     for game in plan.games:
-        from bil.evaluation.m12_delivery import input_pin
         from bil.evaluation.m12_rehearsal import controls_for
 
+        # Grader-side evidence: pin re-derived independently, not via the writer helper.
         evidence[game.game_id] = Evidence(
-            game, input_pin(game, *controls_for(game)), game.scheduled_tip + timedelta(minutes=7)
+            game,
+            independent_input_pin(*controls_for(game)),
+            game.scheduled_tip + timedelta(minutes=7),
         )
     clean = read_delivery(public, plan, denominator, deliveries, evidence)
     first = plan.games[0]
@@ -1020,6 +1309,16 @@ def synthetic_delivery_battery(root: Path) -> dict[str, Any]:
     del deliveries_lost[plan.games[1].game_id]
     variants["lost_receipt"] = _counts(
         read_delivery(public, plan, denominator, deliveries_lost, evidence)
+    )
+    # Lost caller receipt/ack: the witness slot file remains; recover() by slot must
+    # return the original sealed bytes, and grading with the recovered bytes admits.
+    lost_gid = plan.games[1].game_id
+    recovered_bytes = recover(root, public, lost_gid)
+    lost_recovered_identical = recovered_bytes == deliveries[lost_gid][0]
+    deliveries_recovered = dict(deliveries_lost)
+    deliveries_recovered[lost_gid] = [recovered_bytes]
+    variants["lost_receipt_recovered"] = _counts(
+        read_delivery(public, plan, denominator, deliveries_recovered, evidence)
     )
     deliveries_missing = dict(deliveries)
     del deliveries_missing[plan.games[3].game_id]
@@ -1061,7 +1360,11 @@ def synthetic_delivery_battery(root: Path) -> dict[str, Any]:
     cases_exercised = {
         "revision": int(variants["revision"].get("invalid_correction", 0)) > 0,
         "restart": bool(restart_identical and recovered),
-        "lost_receipt": int(variants["lost_receipt"].get("missing", 0)) > 0,
+        "lost_receipt": bool(
+            int(variants["lost_receipt"].get("missing", 0)) > 0
+            and lost_recovered_identical
+            and int(variants["lost_receipt_recovered"].get("admitted", 0)) == len(plan.games)
+        ),
         "earlier_tip": int(variants["earlier_tip"].get("not_before_tip", 0)) > 0,
         "duplicate": int(variants["duplicate"].get("duplicate", 0)) > 0,
         "missing": int(variants["missing"].get("missing", 0)) > 0,
@@ -1081,6 +1384,19 @@ def synthetic_delivery_battery(root: Path) -> dict[str, Any]:
         "recovered_after_restart": recovered,
         "wall_seconds_total_battery": wall,
         "seconds_to_last_ack_approx": sealed_at - started,
+        "pre_slate_sleep_seconds": sleep_seconds,
+        "wall_note": (
+            "Total wall includes the deliberate pre-slate sleep until the slate origin "
+            "(idle wait); that component overstates seal latency, so the within-budget "
+            "reading is conservative for it. Multiple grading passes are included."
+        ),
+        "independent_input_pin_used_for_evidence": True,
+        "lost_receipt_recovered_identical": lost_recovered_identical,
+        "revision_case_scope": (
+            "invalid-correction only exercised here (real clocks); valid-correction "
+            "admission is covered by tests/test_m12_delivery.py deterministic tests "
+            "and the valid-correction/recover test in test_m12_live_qualification.py"
+        ),
         "peak_rss_mib": peak_rss_mib(),
         "clean_batch_accounting": accounting,
     }
@@ -1121,7 +1437,7 @@ def _ei_single_day_record(ei_run: Mapping[str, Any], adapter: RatingAdapter) -> 
         },
         "matches_541_record": matches,
         "all_match": all(matches.values()),
-        "incremental_next_origin_snapshot": snapshot_next,
+        "next_origin_snapshot_adapter_load": snapshot_next,
     }
 
 
@@ -1151,10 +1467,14 @@ def _build_real_evidence(
     manifests = [dict(_read_json(d / "manifest.json")) for d in origin_dirs]
     frozen_pin = str(freeze["models"]["ei_daily"]["config_hash"])
     addendum_sha = sha256_file(ADDENDUM)
+    archive_path = data / "processed" / str(freeze["m96_archive"]["path"])
+    spm_origin, archive_version = m96_archive_origin_and_version(archive_path, frozen_pin)
     frozen_payload = frozen_ei_payload(
         parse_config(ADDENDUM.read_text(encoding="utf-8")),
         addendum_sha256=addendum_sha,
         spm_manifest_sha256=SPM_MANIFEST,
+        spm_origin=spm_origin,
+        version_label=f"m9.6-archive:{archive_version}",
     )
     equivalence = ei_equivalence(frozen_payload, manifests, frozen_pin)
 
@@ -1193,7 +1513,7 @@ def _build_real_evidence(
                 expected_config_hashes=config_by_arm,
                 game_weights_base=game_weights.get("base"),
                 members_base=members.get("base"),
-                label="archived_2025_clean_plus_incremental",
+                label="archived_2025_clean_plus_next_day_load",
             )
             per_day = historical["per_day"]
             for arm in adapters:
@@ -1201,7 +1521,13 @@ def _build_real_evidence(
                 attempts[arm] = {
                     "mode": "archived_export_replay",
                     "clean_build": days[0] if days else {"status": "failure"},
-                    "incremental_next_day": days[1] if len(days) > 1 else {"status": "failure"},
+                    "next_day_adapter_load": {
+                        "record": days[1] if len(days) > 1 else {"status": "failure"},
+                        "evidence_kind": (
+                            "adapter_load_only_same_readonly_adapters_no_state_carried_no_refit"
+                        ),
+                        "readiness_gate": False,
+                    },
                     "producer_refit_2026": {
                         "status": "blocked_missing_producer",
                         "note": "archived replay only; no 2026 producer refit exists",
@@ -1226,10 +1552,8 @@ def _build_real_evidence(
                         hist_index,
                         pace,
                         heads=heads,
-                        weights={
-                            "game_weights": game_weights,
-                            "members": members,
-                        },
+                        weights=game_weights["all"],
+                        members=members["all"],
                     ),
                 }
                 baseline_minutes = common_projected_minutes(hist_index, day0.games)
@@ -1288,12 +1612,21 @@ def _build_real_evidence(
         attempts["ei_daily"] = {
             "mode": "ei_2026_refresh_adapter_archived_origins",
             "clean_build": ei_attempt_day,
-            "incremental_next_day": {
-                "status": "success"
-                if ei_day_record["incremental_next_origin_snapshot"]["status"] == "success"
-                else "failure",
-                "snapshot_only": ei_day_record["incremental_next_origin_snapshot"],
+            "next_day_adapter_load": {
+                "adapter_load_status": (
+                    "success"
+                    if ei_day_record["next_origin_snapshot_adapter_load"]["status"] == "success"
+                    else "failure"
+                ),
+                "evidence_kind": "adapter_load_only_snapshot_load_no_state_carried_no_refit",
+                "readiness_gate": False,
+                "snapshot_only": ei_day_record["next_origin_snapshot_adapter_load"],
                 "game_attempt_2026_12_01": ei_run["per_day"][1]["arms"]["ei_daily"],
+                "note": (
+                    "2026-12-01 snapshot load succeeds but its game attempt fails "
+                    "no_games_on_day; this is load evidence only, not an incremental "
+                    "producer proof and not a readiness gate."
+                ),
             },
             "producer_refit_2026": {
                 "status": "producer_exists_origins_archived",
@@ -1315,7 +1648,15 @@ def _build_real_evidence(
             ei_minutes_record = {
                 "status": "success",
                 **minutes_variant_assessment(
-                    {"ei_daily": ei_adapter}, day_1115, index_2026, pace, heads=heads
+                    {"ei_daily": ei_adapter},
+                    day_1115,
+                    index_2026,
+                    pace,
+                    heads=heads,
+                    weights_not_applicable_reason=(
+                        "single-arm EI diagnostic: ten-arm ensemble weights/members "
+                        "not applicable (nine members absent)"
+                    ),
                 ),
             }
         except Exception as exc:

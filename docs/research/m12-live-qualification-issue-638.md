@@ -2,7 +2,7 @@
 
 **Issue #638 · Parent #635 (R4 P0 C) · Runner `bil.evaluation.m12_live_qualification` · Starts from #541 ([m12-prospective-qualification.md](m12-prospective-qualification.md)) · Delivery machinery #540/#618 · Contract [m12-contract.md](m12-contract.md)**
 
-**Evidence class: archived/synthetic rehearsal only — not live readiness (stop rule).** This note extends the #541 inventory (imported, not copied), tests EI configuration equivalence first, attempts bounded clean/incremental archived-day proof per arm through `checked_snapshot`, exercises the minutes variant with an explicit supplied vector and a 5-minute perturbation, re-derives keys/budgets/raw margins in an independent grader, and times a cold archived load plus the #540 15-game simultaneous-tip battery. It runs no capture, no enrollment, no collector or producer-refit changes, and modifies no frozen reference (#536/#540/#541 code read/imported only).
+**Evidence class: archived/synthetic rehearsal only — not live readiness (stop rule).** This note extends the #541 inventory (imported, not copied), tests EI configuration equivalence first, attempts bounded clean-build plus next-day adapter-load proof per arm through `checked_snapshot`, exercises the minutes variant with an explicit supplied vector and a 5-minute perturbation, re-derives keys/budgets/raw margins in an independent grader, and times a cold archived load plus the #540 15-game simultaneous-tip battery. It runs no capture, no enrollment, no collector or producer-refit changes, and modifies no frozen reference (#536/#540/#541 code read/imported only).
 
 ## Headline verdict
 
@@ -14,7 +14,7 @@
 | Other nine arms | **Blocked (missing producer)** — no 2026-27 producer/writer bound to the frozen config. |
 | Rights / timing blocks | None recorded as the binding block: no arm's rights posture forbids private local production outright (nine are *unassessed* until inputs are pinned), and the rehearsal timings are inside budget — but those timings are archived/synthetic and cannot establish live readiness. |
 
-Evidence JSON (this run, sealed, timing-inclusive): SHA-256 `b4cb46e413201052bac07493af49ef8f66a4a89378149aabae19f3b8a863ac47`.
+Evidence JSON (repair rerun, sealed, timing-inclusive): SHA-256 `37dfcca18e1010ac4a8a350e2f9797cfca59e77910010d918ad26ef72d0536ae`. Repair diff vs the PR #650 evidence is limited to the B1/B2/NB fields below (consumed-parameter digests replacing before/after hashes, independent-pin flag, next-day relabel, EI parity/version sourcing, battery notes); verdicts (0/10) and inventory are unchanged, while measured timing floats vary run-to-run (cold 5.45 s, seal battery 3.80 s, RSS 1.02 GiB this run).
 
 ## STEP-0: deltas vs the #541 inventory
 
@@ -31,7 +31,7 @@ Coverage probe reproduced #541 exactly: every archived export ends at season 202
 
 ## EI configuration equivalence (tested first)
 
-Frozen payload is read from the #36 addendum the M9.6 replay itself used (`bil.models.expected_impact_outer` config: `models.ei`, `spm_fit_sha256`), plus `SPM_MANIFEST`. Refresh payload is flattened from both real #304 rehearsal manifests (2026-11-15 `b5283bb2…`, 2026-12-01 `347b5997…`; manifests agree on every flattened field). Refresh config ID recomputed via #541's `ei_refresh_config_id` = `d68bcb1c345d…` (matches the #541 pin).
+Frozen payload is read from the #36 addendum the M9.6 replay itself used (`bil.models.expected_impact_outer` config: `models.ei`, `spm_fit_sha256`), plus `SPM_MANIFEST`; the frozen `spm_origin` and version label are **read from the M9.6 archive file** (`protocol.final_target_origin`, top-level `version`) whose SHA-256 is verified against the frozen pin before use — no hard-coded literals (a changed archive value changes the verdict input; covered by test). Refresh payload is flattened from both real #304 rehearsal manifests (2026-11-15 `b5283bb2…`, 2026-12-01 `347b5997…`; manifests agree on every flattened field). Refresh config ID recomputed via #541's `ei_refresh_config_id` = `d68bcb1c345d…` (matches the #541 pin).
 
 | Field | Frozen | Refresh (2026) | Status |
 | --- | --- | --- | --- |
@@ -42,7 +42,7 @@ Frozen payload is read from the #36 addendum the M9.6 replay itself used (`bil.m
 | `spm_origin` | `contiguous@2023-06-13` | `contiguous@2023-06-13` | match |
 | `spm_manifest_sha256` | `376d89ce…96786d` | `376d89ce…96786d` | match |
 | `addendum_sha256` | `1076ab0b…7c` | `1076ab0b…7c` | match |
-| `version` | `m9.6-archive:darko/m9_dpm_validation_v2.json` | `origin-refresh-issue-145-v4` | mismatch (provenance) |
+| `version` | `m9.6-archive:m9-darko-dpm-validation-v2` (archive `version`, read from file) | `origin-refresh-issue-145-v4` | mismatch (provenance) |
 | `config_identity_digest` | `b3cf2c9c…` (frozen pin) | `d68bcb1c…` (refresh digest) | **incommensurable** |
 
 **Verdict: `method_fields_match_identity_not_equivalent`.** The frozen pin `b3cf2c9c…` is the SHA-256 of the M9.6 archive *file* `darko/m9_dpm_validation_v2.json`, shared verbatim with `darko_dpm` — it is not a digest of the EI payload at all, and it lives in a different hash domain from the refresh digest of manifest config+parents+version. Field matches therefore cannot establish identity: no mapping from `d68bcb1c…` to the frozen `ei_daily` arm exists in code/data, and inventing one would alias EI to DARKO's archive hash. `can_enroll_as_frozen_pin_arm=false` (synthetic equivalent/unequivalent fixtures cover both branches in tests). EI remains the #541 conditional diagnostic; its `mode=retrospective` / `working_tree_clean=false` provenance from #304 is unchanged.
@@ -51,9 +51,9 @@ Frozen payload is read from the #36 addendum the M9.6 replay itself used (`bil.m
 
 ## Per-arm offline proof attempts (bounded)
 
-Clean build = adapters freshly built from the archived exports in-process (season 2025), then `checked_snapshot` + `game_raw(view="projected")` on sampled day 1; incremental = the same adapters (no rebuild) on sampled day 2. This proves the *loader/replay* path end-to-end; it is **not** a producer refit from possessions (see limitations). EI instead uses its real #304 adapter path.
+Clean build = adapters freshly built from the archived exports in-process (season 2025), then `checked_snapshot` + `game_raw(view="projected")` on sampled day 1; next-day record = the same read-only adapters queried on sampled day 2 (**adapter-load evidence only**: no state carried, no refit, no clean-vs-incremental same-day comparison, and not a readiness gate — verdicts rest on producer/identity blocks reached earlier). This proves the *loader/replay* path end-to-end; it is **not** a producer refit from possessions (see limitations). EI instead uses its real #304 adapter path.
 
-| Arm | Clean day (2025-12-01*) | Incremental (2026-03-18*) | Cold / coverage | 2026 producer refit |
+| Arm | Clean day (2025-12-01*) | Next-day adapter load (2026-03-18*) | Cold / coverage | 2026 producer refit |
 | --- | --- | --- | --- | --- |
 | epm_v2 | success | success | 0.0 / 1.0 | blocked — missing producer |
 | ei_daily | success (2026-11-15, 9 games) | snapshot success 2026-12-01; games none that day | 0.0 / 1.0 | exists (#304 archived origins reused; no refit run here) |
@@ -92,29 +92,29 @@ Frozen `game_raw` has no supplied-minutes parameter (it projects internally), so
 - supplied baseline reproduces `game_raw` for all ten arms (max abs diff 0.0);
 - every arm's raw margin changes (first-game change +0.16 to +0.78 raw points by arm; other games unchanged, as expected);
 - rerun is deterministic for all arms;
-- heads digest and weights digest identical before/after (only the minutes vector differs).
+- consumed-parameter digests identical across controls — now a real check, not a re-hash: both controls are routed through the head-applied path (`game_raw`/supplied raws → frozen `calibrate`, plus `ensemble_prediction` with frozen game weights/members for the ten-arm run, exactly as `q.rehearse` does), and digests are captured from the parameters each routing *actually consumed* (per-arm heads, game weights, members, snapshot preprocessing config/cold/clock). Historical run: all four checks `verified_equal`. EI single-arm run: heads/preprocessing `verified_equal`; weights/members labelled `not_checked` with reason "single-arm EI diagnostic: ten-arm ensemble weights/members not applicable (nine members absent)" — never `None == None`. Mutation fixture in tests: routing through tampered heads or swapped members flips the corresponding consumed digest to `mismatch` and fails the comparison.
 
 The same check on EI's 2026-11-15 day (game `0022600236`, donor `1630178` → recipient `1627759`) also reproduces and changes. The variant is thus wired correctly offline; live qualification still requires the ten live producers above for both controls (roadmap §delivery-and-data: both arms sealed from the same upstream evidence).
 
 ## Independent grader
 
-`independent_grader` is coded from raw snapshot arrays + supplied minutes only (fresh dict joins, cold fallback from snapshot fields, its own SHA-256 canonical encoding) — it calls none of `supplied_game_raw`/`team_net`/`records_digest`/delivery helpers. On the archived day it re-derived all ten arms' raw margins from the snapshots+minutes: **pass**, max abs diff ≤ 4.9e-15, no 240-minute budget violations, keys exact. The real supplied-minutes writer emits no input IDs, so none were compared in the real run (`writer_input_ids_supplied=false`, recorded — never manufactured by the grader); input-ID comparison, tampered-ID, tampered-raw and tampered-budget detection are exercised on synthetic fixtures in tests, where all three tamperings fail the grader as required.
+`independent_grader` is coded from raw snapshot arrays + supplied minutes only (fresh dict joins, cold fallback from snapshot fields, its own SHA-256 canonical encoding) — it calls none of `supplied_game_raw`/`team_net`/`records_digest`/delivery helpers. On the archived day it re-derived all ten arms' raw margins from the snapshots+minutes: **pass**, max abs diff ≤ 4.9e-15, no 240-minute budget violations, keys exact. The real supplied-minutes writer emits no input IDs, so none were compared in the real run (`writer_input_ids_supplied=false`, recorded — never manufactured by the grader). For the #540 delivery pins, the grader-side `independent_input_pin` reimplements `m12_delivery.input_pin` from raw snapshot/forecast inputs (fresh recursive JSON conversion, UTC clock stamping, canonical SHA-256; no writer-helper import) and **matches the writer pin for all 15 slate games** in tests; the delivery battery itself now uses the independent pin for its evidence. Tampered raw margins and tampered team-minute budgets fail the grader in tests (two tamperings, plus the pin-match check above).
 
 ## Timing battery (rehearsal-labelled, NOT live readiness)
 
 | Case | Measured | Budget | Within |
 | --- | --- | --- | --- |
-| Cold archive load → sealed attempt batch (probe + adapters + 2-day ten-arm attempt + EI 2026 + minutes/grader, from harness entry; excl. interpreter/import) | 5.68 s | ≤120 s | yes |
-| #540 simultaneous-tip battery, 15 games (total wall incl. evidence rebuild + 6 grading passes) | 3.89 s (last ack ≈2.72 s) | ≤240 s (+60 s slack → 300 s hard) | yes |
-| Process-cumulative peak RSS (self+children rusage) | 982.7 MiB = 0.96 GiB | ≤4 GiB aggregate | yes |
+| Cold archive load → sealed attempt batch (probe + adapters + 2-day ten-arm attempt + EI 2026 + minutes/grader, from harness entry; excl. interpreter/import) | 5.45 s | ≤120 s | yes |
+| #540 simultaneous-tip battery, 15 games (total wall incl. evidence rebuild + grading passes; includes a deliberate ~1.97 s pre-slate sleep until the slate origin — idle wait that **overstates** seal latency, so this component's within-budget reading is conservative) | 3.80 s (last ack ≈2.64 s) | ≤240 s (+60 s slack → 300 s hard) | yes |
+| Process-cumulative peak RSS (self+children rusage) | ≈1043 MiB = 1.02 GiB | ≤4 GiB aggregate | yes |
 
 Failure cases through `read_delivery` on the synthetic slate (clean slate admits 15/15):
 
 | Case | Disposition exercised | Result |
 | --- | --- | --- |
-| revision (invalid correction schedule) | `invalid_correction` ×1 | 14 admitted |
+| revision (invalid correction schedule; invalid-only here — valid-correction admission is exercised by the deterministic test in `test_m12_live_qualification.py` through #540 submit/recover, not re-run with real clocks) | `invalid_correction` ×1 | 14 admitted |
 | restart (identical resubmit + recover by slot) | receipt byte-identical, recovery equal | pass |
-| lost receipt (submitted slot absent) | `missing` ×1 | 14 admitted |
+| lost receipt (caller copy of sealed bytes dropped; witness slot remains) | `missing` ×1, then `recover()` by slot returns byte-identical receipt | 14 admitted, then 15/15 after recovery |
 | earlier tip (actual tip at origin, before freeze) | `not_before_tip` ×1 | 14 admitted |
 | duplicate (two deliveries, one slot) | `duplicate` ×1 | 14 admitted |
 | missing (no delivery) | `missing` ×1 | 14 admitted |
@@ -132,9 +132,11 @@ Every expected game is accounted in each pass; a failure counts against coverage
 ## Limitations and deviations
 
 - "Clean build" here means a fresh in-process adapter build from archived exports + `checked_snapshot` proof, per the bounded design; historical *refit* validation modules were not re-run as live producers (that would measure historical refits, not 2026 production, and several need season pins that do not exist for 2026).
-- EI incremental proof is snapshot-level for 2026-12-01 (no games exist that day in preliminary silver); the game-level incremental proof for EI is the historical arm's second sampled day only via the frozen cache path in #541-style replay — recorded separately above, not conflated.
+- EI next-day proof is snapshot-load only for 2026-12-01 (snapshot loads; game attempt fails `no_games_on_day` — no games exist that day in preliminary silver) and is recorded as load evidence, not an incremental producer proof or a gate. The historical second sampled day is likewise read-only adapter load.
 - Cold timing starts at harness entry (excludes interpreter/import) and measures archive loading, not source capture or refitting; RSS is process-cumulative rusage peak, not sampled aggregate live memory.
 - Rights for the nine unwired arms are recorded as unassessed (`null`), not as permitted or forbidden; EI's `silver_preliminary` tier is private-local only and not gold/silver admission.
+- **Independent time evidence (AC3) is unmet:** all timings here are local `perf_counter` plus the #540 witness's own seen-clocks on this host. No external/independent clock, remote witness service, or independently observed timestamps were used; live timing qualification still requires that evidence.
+- EI parity gaps now record the live #304 `ratings.csv` writer as existing (format/identity differ from the frozen rating cache) with 2026 origins present — the earlier "live writer absent / no season-2026 rows" text for EI was wrong and is corrected in the inventory.
 
 ## Reproduce
 

@@ -164,7 +164,11 @@ def _refresh_manifest(*, offense_ridge: float = 8000.0) -> dict:
 
 def _frozen_payload() -> dict:
     return live.frozen_ei_payload(
-        _addendum_config(), addendum_sha256="a" * 64, spm_manifest_sha256="b" * 64
+        _addendum_config(),
+        addendum_sha256="a" * 64,
+        spm_manifest_sha256="b" * 64,
+        spm_origin="contiguous@2023-06-13",
+        version_label="m9.6-archive:m9-darko-dpm-validation-v2",
     )
 
 
@@ -213,7 +217,7 @@ def test_ei_equivalence_real_shape_fields_match_identity_incommensurable() -> No
     assert rows["version"]["status"] == "mismatch"
 
 
-def test_minutes_variant_perturbation_deterministic_and_heads_identical() -> None:
+def test_minutes_variant_perturbation_deterministic_and_consumed_digests() -> None:
     adapters = {"arm_a": _adapter("arm_a"), "arm_b": _adapter("arm_b")}
     result = live.minutes_variant_assessment(
         adapters,
@@ -221,21 +225,80 @@ def test_minutes_variant_perturbation_deterministic_and_heads_identical() -> Non
         _index(),
         100.0,
         heads=HEADS,
-        weights={"game_weights": {"all": [0.0, 0.5, 0.5]}},
+        weights=[0.0, 0.5, 0.5],
+        members=["arm_a", "arm_b"],
     )
     assert result["supplied_reproduces_game_raw_all_arms"] is True
     assert result["all_arms_changed_under_perturbation"] is True
     assert result["deterministic_rerun_all_arms"] is True
     assert result["amount"] == 5.0
     assert result["donor"] != result["recipient"]
-    assert result["heads_identical"] is True
-    assert result["heads_digest_before"] == result["heads_digest_after"]
-    assert result["weights_identical"] is True
+    consumed = result["consumed_parameters"]
+    assert consumed["heads_check"]["status"] == "verified_equal"
+    assert consumed["heads_check"]["identical"] is True
+    assert consumed["weights_check"]["status"] == "verified_equal"
+    assert consumed["members_check"]["status"] == "verified_equal"
+    assert consumed["preprocessing_check"]["status"] == "verified_equal"
+    assert consumed["consumed_parameters_verified_identical"] is True
+    assert consumed["membership_arms_equal"] is True
+    assert consumed["supplied_baseline_matches_frozen_consumed"] is True
+    assert result["ensemble_changed_under_perturbation"] is True
     for arm in adapters:
         per_arm = result["per_arm"][arm]
         assert per_arm["baseline_max_abs_diff_vs_game_raw"] <= 1e-9
         assert per_arm["perturbed_changed"] is True
         assert abs(per_arm["perturbed_raw_change"][0]) > 0
+        assert per_arm["variant_calibrated_margin"] != per_arm["baseline_calibrated_margin"]
+
+
+def test_consumed_digest_mutation_fails_and_unchecked_labelled() -> None:
+    # A writer routing through DIFFERENT heads/members must fail the consumed check.
+    raws = {"arm_a": [1.0], "arm_b": [2.0]}
+    honest = live.apply_frozen_heads(
+        raws, heads=HEADS, weights=[0.0, 0.5, 0.5], members=["arm_a", "arm_b"]
+    )
+    tampered_heads = {arm: dict(head) for arm, head in HEADS.items()}
+    tampered_heads["arm_a"]["b"] = 9.0
+    mutated = live.apply_frozen_heads(
+        raws, heads=tampered_heads, weights=[0.0, 0.5, 0.5], members=["arm_a", "arm_b"]
+    )
+    assert honest["consumed_digests"]["heads_sha256"] != mutated["consumed_digests"]["heads_sha256"]
+    comparison = live.compare_consumed_digests(
+        honest["consumed_digests"],
+        mutated["consumed_digests"],
+        heads_applicable=True,
+        weights_applicable=True,
+        members_applicable=True,
+    )
+    assert comparison["heads_check"]["status"] == "mismatch"
+    assert comparison["consumed_parameters_verified_identical"] is False
+    swapped_members = live.apply_frozen_heads(
+        raws, heads=HEADS, weights=[0.0, 0.5, 0.5], members=["arm_b", "arm_a"]
+    )
+    member_comparison = live.compare_consumed_digests(
+        honest["consumed_digests"],
+        swapped_members["consumed_digests"],
+        heads_applicable=True,
+        weights_applicable=True,
+        members_applicable=True,
+    )
+    assert member_comparison["members_check"]["status"] == "mismatch"
+    # EI-style single-arm run: weights check is labelled not_checked, never None == None.
+    adapters = {"arm_a": _adapter("arm_a")}
+    result = live.minutes_variant_assessment(
+        adapters,
+        _games(),
+        _index(),
+        100.0,
+        heads={"arm_a": HEADS["arm_a"]},
+        weights_not_applicable_reason="single-arm diagnostic: ensemble weights n/a",
+    )
+    checks = result["consumed_parameters"]
+    assert checks["heads_check"]["status"] == "verified_equal"
+    assert checks["weights_check"]["status"] == "not_checked"
+    assert checks["weights_check"]["identical"] is None
+    assert "single-arm" in checks["weights_check"]["reason"]
+    assert result["baseline_ensemble_prediction"] is None
 
 
 def test_minutes_perturbation_and_supplied_validation() -> None:
@@ -274,20 +337,6 @@ def test_independent_grader_pass_and_mismatch_detection() -> None:
     clean = live.independent_grader(games, 100.0, snapshots, baseline, writer_raws)
     assert clean["status"] == "pass", clean["mismatches"]
     assert clean["budget_violations"] == []
-    # Writer input IDs derived independently here (fresh canonical encoding in the test
-    # via the grader's recorded IDs), then one tampered ID must fail the comparison.
-    writer_ids = {
-        (arm, gid, team): clean["per_arm"][arm]["grader_input_ids"][f"{gid}|{team}"]
-        for arm in snapshots
-        for (gid, team) in baseline
-    }
-    with_ids = live.independent_grader(games, 100.0, snapshots, baseline, writer_raws, writer_ids)
-    assert with_ids["status"] == "pass"
-    tampered_ids = dict(writer_ids)
-    tampered_ids[("arm_a", "0022300001", "AAA")] = "0" * 64
-    bad_id = live.independent_grader(games, 100.0, snapshots, baseline, writer_raws, tampered_ids)
-    assert bad_id["status"] == "fail"
-    assert bad_id["per_arm"]["arm_a"]["input_id_mismatches"]
     # Tampered writer raw margin must fail re-derivation.
     bad_raws = {arm: list(raws) for arm, raws in writer_raws.items()}
     bad_raws["arm_b"][0] += 1.0
@@ -302,8 +351,12 @@ def test_independent_grader_pass_and_mismatch_detection() -> None:
     assert over["status"] == "fail"
     assert over["budget_violations"]
     # Sanity: grader IDs are plain SHA-256 hex (independent recomputation anchor).
-    some_id = next(iter(writer_ids.values()))
-    assert len(some_id) == 64 and all(c in "0123456789abcdef" for c in some_id)
+    games_ids = [
+        gid for row in clean["per_arm"].values() for gid in row["grader_input_ids"].values()
+    ]
+    assert games_ids and all(
+        len(i) == 64 and all(c in "0123456789abcdef" for c in i) for i in games_ids
+    )
 
 
 def test_failure_case_accounting() -> None:
@@ -365,7 +418,9 @@ def test_readiness_verdicts_nine_blocked_ei_identity() -> None:
     attempts = {
         "ei_daily": {
             "clean_build": {"status": "success"},
-            "incremental_next_day": {"status": "success"},
+            # Adapter-load only (snapshot success, game attempt failed): recorded,
+            # not a gate — EI still blocks on identity regardless.
+            "next_day_adapter_load": {"adapter_load_status": "success", "readiness_gate": False},
         }
     }
     ei = {
@@ -401,7 +456,11 @@ def test_readiness_all_qualified_synthetic_logic() -> None:
         for arm in q.ARMS
     ]
     attempts = {
-        arm: {"clean_build": {"status": "success"}, "incremental_next_day": {"status": "success"}}
+        arm: {
+            "clean_build": {"status": "success"},
+            # Failing next-day load must NOT gate: it is adapter-load evidence only.
+            "next_day_adapter_load": {"adapter_load_status": "failure", "readiness_gate": False},
+        }
         for arm in q.ARMS
     }
     ei = {"equivalent_to_frozen_pin": True, "fields_match": True}
@@ -431,6 +490,157 @@ def test_evidence_write_refuse_overwrite_and_inside_repo(tmp_path: Path) -> None
     tampered_path.write_text(json.dumps(tampered))
     with pytest.raises(ValueError, match="canonical digest"):
         live.read_evidence(tampered_path)
+
+
+def test_m96_archive_origin_sourced_from_file(tmp_path: Path) -> None:
+    archive = {
+        "version": "m9-darko-dpm-validation-v2",
+        "protocol": {"final_target_origin": "contiguous@2020-01-01"},
+    }
+    path = tmp_path / "archive.json"
+    path.write_text(json.dumps(archive))
+    origin, version = live.m96_archive_origin_and_version(path)
+    assert origin == "contiguous@2020-01-01"
+    assert version == "m9-darko-dpm-validation-v2"
+    # Changing the archive value changes the frozen payload fed to the equivalence test.
+    payload = live.frozen_ei_payload(
+        _addendum_config(),
+        addendum_sha256="a" * 64,
+        spm_manifest_sha256="b" * 64,
+        spm_origin=origin,
+        version_label=f"m9.6-archive:{version}",
+    )
+    assert payload["spm_origin"] == "contiguous@2020-01-01"
+    result = live.ei_equivalence(payload, [_refresh_manifest()], FROZEN_EI_PIN)
+    rows = {row["field"]: row for row in result["diff_table"]}
+    assert rows["spm_origin"]["status"] == "mismatch"
+    assert rows["spm_origin"]["frozen_value"] == "contiguous@2020-01-01"
+    with pytest.raises(ValueError, match="frozen pin"):
+        live.m96_archive_origin_and_version(path, "0" * 64)
+
+
+def test_ei_parity_gaps_reflect_live_writer() -> None:
+    inventory = q.build_arm_inventory(_freeze(), _report())
+    rows = live.build_live_inventory(inventory, _coverage())
+    ei = next(row for row in rows if row["arm"] == "ei_daily")
+    joined = " ".join(ei["parity_gaps"])
+    assert "live #304 ratings.csv writer exists" in joined
+    assert "live 2026 origins exist" in joined
+    assert "live writer absent" not in joined
+    assert "no season-2026 rows" not in joined
+    arc = next(row for row in rows if row["arm"] == "arc")
+    assert any("no season-2026 rows" in gap for gap in arc["parity_gaps"])
+
+
+def test_independent_input_pin_matches_writer_for_all_15_games() -> None:
+    from datetime import UTC, datetime
+
+    from bil.evaluation.m12_delivery import input_pin as writer_input_pin
+    from bil.evaluation.m12_rehearsal import controls_for, slate
+
+    plan = slate(datetime(2026, 12, 2, 23, 0, tzinfo=UTC))
+    assert len(plan.games) == 15
+    for game in plan.games:
+        snapshot, forecast = controls_for(game)
+        assert live.independent_input_pin(snapshot, forecast) == writer_input_pin(
+            game, snapshot, forecast
+        ), game.game_id
+
+
+def test_recover_by_slot_after_lost_caller_receipt(tmp_path: Path) -> None:
+    from dataclasses import replace as dc_replace
+    from datetime import UTC, datetime, timedelta
+
+    from bil.evaluation.m12_delivery import Evidence, counts, make_bundle, read_delivery
+    from bil.evaluation.m12_rehearsal import candidate, controls_for, slate
+    from bil.evaluation.m12_witness import initialize, recover, submit
+
+    root = tmp_path / "witness"
+    public = initialize(root)
+    start = datetime.now(UTC) + timedelta(seconds=2)
+    plan = slate(start, size=2)
+    denominator = submit(root, "denominator", plan.payload())
+    measurements = max(0.0, (start - datetime.now(UTC)).total_seconds())
+    import time as _time
+
+    _time.sleep(measurements)
+    deliveries: dict[str, list[bytes]] = {}
+    evidence: dict[str, Evidence] = {}
+    for game in plan.games:
+        snapshot, projection = controls_for(game)
+        projection = dc_replace(projection, generated_at=datetime.now(UTC))
+        payload = make_bundle(plan, denominator, game, snapshot, projection, candidate(projection))
+        deliveries[game.game_id] = [submit(root, game.game_id, payload)]
+        evidence[game.game_id] = Evidence(
+            game,
+            live.independent_input_pin(snapshot, projection),
+            game.scheduled_tip + timedelta(minutes=7),
+        )
+    # Caller loses the sealed bytes entirely; recover by slot from the witness.
+    lost_key = plan.games[0].game_id
+    original = deliveries[lost_key][0]
+    del deliveries[lost_key]
+    assert counts(read_delivery(public, plan, denominator, deliveries, evidence)) == {
+        "missing": 1,
+        "admitted": 1,
+    }
+    recovered = recover(root, public, lost_key)
+    assert recovered == original
+    deliveries[lost_key] = [recovered]
+    assert counts(read_delivery(public, plan, denominator, deliveries, evidence)) == {"admitted": 2}
+
+
+def test_valid_correction_admitted_and_recoverable(tmp_path: Path) -> None:
+    # Deterministic #540 clock pattern (as in tests/test_m12_delivery.py): a valid
+    # same-ID correction known before both origins is admitted, and the sealed bytes
+    # are recoverable by slot after the caller drops them.
+    from dataclasses import replace as dc_replace
+    from datetime import UTC, datetime, timedelta
+    from unittest.mock import patch
+
+    from bil.evaluation import m12_witness as witness
+    from bil.evaluation.m12_delivery import Evidence, make_bundle, read_delivery
+    from bil.evaluation.m12_rehearsal import candidate, controls_for, slate
+
+    start = datetime(2026, 12, 2, 23, 0, tzinfo=UTC)
+    plan = slate(start, size=1)
+    game = plan.games[0]
+    root = tmp_path / "witness"
+    public = witness.initialize(root)
+
+    def seal(_root: Path, slot: str, payload: bytes, at: datetime) -> bytes:
+        with patch.object(witness, "datetime") as clock:
+            clock.now.return_value = at
+            return witness._accept(root, slot, payload)
+
+    denominator = seal(root, "denominator", plan.payload(), start - timedelta(hours=1))
+    corrected = dc_replace(
+        game,
+        scheduled_tip=game.scheduled_tip + timedelta(minutes=10),
+        schedule_sha256="d" * 64,
+        schedule_available_at=start - timedelta(minutes=10),
+    )
+    generated = start + timedelta(minutes=10)
+    snapshot, control = controls_for(corrected)
+    payload = make_bundle(
+        plan,
+        denominator,
+        corrected,
+        snapshot,
+        dc_replace(control, generated_at=generated),
+        candidate(control),
+    )
+    raw = seal(root, game.game_id, payload, generated)
+    evidence = Evidence(
+        corrected,
+        live.independent_input_pin(snapshot, control),
+        game.scheduled_tip + timedelta(minutes=17),
+    )
+    result = read_delivery(
+        public, plan, denominator, {game.game_id: [raw]}, {game.game_id: evidence}
+    )
+    assert result[game.game_id].reason == "admitted"
+    assert witness.recover(root, public, game.game_id) == raw
 
 
 def test_import_is_filesystem_free_from_empty_cwd(tmp_path: Path) -> None:
