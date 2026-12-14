@@ -61,10 +61,13 @@ dev primary is therefore context-free but matched (both arms carry only the
 scalar scoring intercept, exactly as in #548). Context-matched grading
 (`matched_hca` base plus player signal, per #607) is reported only on the
 post-selection Gold/Silver stress folds, where the head predates every
-graded possession. The #223 score-state rolling offset likewise cannot be
-built from the possession panel (no margin/period-state columns are carried
-by the #547 loader) and is not fabricated; the home/context component is
-covered by the stress-fold context-matched view.
+graded possession. **The #223 rolling offset is NOT built** — the possession
+panel carries no score-state columns (margin/period state), so the #223
+offset cannot be computed without fabricating inputs or rebuilding the
+#223 panel (out of scope, lead-accepted). The #220 730-day baseline is
+retained as the window730 arm; downstream must not assume a #223 offset is
+present in these ratings. The home/context component is covered only by
+the stress-fold context-matched view.
 
 ## STEP-0 reproduction (before building)
 
@@ -92,11 +95,12 @@ covered by the stress-fold context-matched view.
 
 ## RESULTS
 
-Sealed run: 494.4 s, peak RSS 4.47 GiB (2 threads; telemetry labelled
-non-reproducible in the evidence). Evidence SHA-256
-`523a97b2fec25174ca7cf79b297d1a270df4a20ecf22f5c8cf633d40b46848f8`;
-export SHA-256 `329d347b7683e2eec31f2e2c4c1c08457b1bbdcc2f6a5447b3d729366b610542`
-(221,700 rows). The module SHA-256 recorded in the evidence matches the
+Sealed run (post-repair rerun, see Repair note): 463.5 s, peak RSS
+3.80 GiB (2 threads; telemetry labelled non-reproducible in the evidence).
+Evidence SHA-256
+`d0055fd3bd342d77ce28fb736723171030f5ec17f6337b187eb00d4e2d5505ef`;
+export SHA-256 `7568ae85a633a149564d4121a3b339d3c6fac821906e57c7aa0fe0930e443657`
+(221,450 rows). The module SHA-256 recorded in the evidence matches the
 committed module byte-for-byte.
 
 **STEP-0 validation.** The Gold 2023-24 v1-training stress arm reproduces
@@ -157,9 +161,9 @@ cold −0.12/+0.04, traded −0.14/+0.09, season-opening first-4-weeks
 
 | Arm | ΔMSE [week CI] |
 | --- | --- |
-| 2022 expanded prior (2019+2020 labels) | +3.579 [+1.78, +5.37] — worse |
-| 2022 masked prior (pre-restart possessions only) | +1.161 [−0.08, +2.43] — worse point estimate |
-| 2021 masked-short prior | +0.349 [+0.17, +0.54] — worse |
+| 2022 expanded prior (2019+2020 labels) | +3.579 [+1.78, +5.37] — worse; **two-change diagnostic**: expanding the prior forces the residual start 2020→2021 (disjointness), mixing expanded labels with one fewer residual season |
+| 2022 masked prior (pre-restart possessions only) | +1.161 [−0.08, +2.43] — worse point estimate; **two-change diagnostic**: the restart mask also removes all of 2020-21 (seasons_present=[2019]) and the residual start moves to 2021 |
+| 2021 masked-short prior | +0.349 [+0.17, +0.54] — worse; **the clean one-change masked comparison** (same short prior, same 2020 residual start) |
 | 2021 window-730 residuals | 0.000 [0, 0] — identical (window never binds: residual start 2020-12 is inside 730 d of every checkpoint) |
 | 2022 window-730 residuals | −0.249 [−0.72, +0.15] — neutral |
 | Static cadence (2021 / 2022) | +4.065 [+1.81, +6.14] / +2.823 [+1.11, +4.55] — worse (weekly updating earns its keep) |
@@ -172,11 +176,18 @@ residual start.
 
 ### K0 opening surrogate (disjoint season-only target, v1 weights)
 
-Δ total RMSE (FT − v1): −0.0014 [−0.0034, +0.0006] (2021-22, n=485) and
-−0.0010 [−0.0036, +0.0015] (2022-23, n=460) — nil. No cohort player needed
-the future-player cold fallback (all ≥250-possession players were in the
-opening universe), so the future-player subgroup is empty at this support
-threshold; cold-start possessions in the possession scoring are 1.2–1.6%.
+Δ total RMSE (FT − v1): −0.0014 [−0.0034, +0.0005] (2021-22, n=485) and
+−0.0011 [−0.0037, +0.0014] (2022-23, n=460) — nil. Future-player subgroup is
+real after the B1 repair: 77 (2021-22) and 64 (2022-23) cohort players first
+appeared after opening day, received the declared fallback 0 in both arms,
+and have subgroup ΔRMSE −0.0004 / −0.0003 (control/candidate total RMSE
+1.661/1.660 and 1.856/1.856). Broader first-appearance-after-opening counts
+(distinct players appearing in the eval season, any support): 1,232 and
+1,234; they enter the export only from their first appearance day. An
+earlier draft incorrectly reported this subgroup as empty — those players
+had leaked into the opening roster via fitted-target membership (B1,
+repaired; see Repair note). Cold-start possessions in the possession
+scoring are 1.2–1.6%.
 
 ### Post-selection stress (exposed Gold/Silver; not in verdict)
 
@@ -194,6 +205,48 @@ small with intervals covering zero and Holm p ≈ 0.95. Per the stop rule the
 simplest clean baseline (v1 weights, #636 past-only fit) is preserved for
 #642/#643, which should consume the dated export below. A negative result
 is the outcome; no scoring-definition gain is claimed.
+
+## Repair note (PR #655 review)
+
+**B1 (future-roster leak, fixed).** Opening-day needed players for
+2021/2022 were collected from each eval season's own fitted targets, so 250
+pure-future players (151 on 2021-10-19, 99 on 2022-10-18) received
+cold-prior opening ratings and export rows, and the K0 future subgroup was
+empty by construction. Fix: fitted-target opening extras now apply only on
+non-eval days (2019/2020 prior openings unchanged); eval-day rosters are
+strictly prior-evidence universe ∪ appearing that day; pure-future players
+get **no rating/export row** and the declared fallback 0 in K0; an in-runner
+assert fails closed if any emitted rating is neither universe nor appearing.
+Exact moves (run1 → run2): export 221,700 → **221,450 rows (−250)**;
+K0 ΔRMSE −0.00141 → −0.00144 (2021-22) and −0.00103 → −0.00111 (2022-23)
+with real future subgroups (77/64 players, Δ −0.0004/−0.0003); stress
+Gold 2024-25 Δ +0.00489 → +0.00491 and Silver −0.06060 → −0.06084 (prior
+examples at 2021/2022 openings lose gap-returner membership; Gold 2023-24
+unchanged to 1e-12). **Primary ΔMSEs are unchanged** (−0.0206200210,
+−0.0150893245, pooled −0.0178501828; Holm 0.9527) and STEP-0 Gold23
+14053.272218781638 is bit-identical — scoring only ever used appearing
+players, as the reviewer verified. New SHAs: evidence
+`d0055fd3…5505ef`, export `7568ae85…3657` (run2, 463.5 s).
+
+**N1.** Part-2 confounds now labelled: only masked-short (+0.349) is a clean
+one-change comparison; masked-2022 and expanded are two-change diagnostics
+(residual-start moves), in both this doc and the evidence `config` block.
+
+**N2.** #223 rolling offset strengthened disclosure: NOT built (no
+score-state columns; not fabricated); #220 730-day baseline retained;
+downstream must not assume a #223 offset is present.
+
+**N3.** `grade_stress_ten_arm` now calls `require_context_admissible`
+fail-closed per stress fold; `DualPanel.panel()` strictly accepts only
+`"v1"`/`"ftaware"` (unknown names raise).
+
+**N4.** Reproduction recipe explains `--skip-direct-check` (bypasses only
+the optional box-log direct check; reconciliation rests on builder
+EXCEPT-ALL proofs, hash pins, and in-run conservation asserts).
+
+Regression tests: synthetic walk (mid-season first-appearance player gets
+no opening-day roster entry), K0 fallback-0 subgroup, unknown-weight
+rejection — 19 tests total, plus the in-runner export assert.
 
 ## Fold buildability
 
@@ -225,7 +278,12 @@ for both weightings).
   pins); dev folds are earlier-only but Gold/Silver stress is
   development-exposed. Nothing here is prospective evidence.
 * One-season prior is noisy by design (2019-20 labels alone); the expanded
-  and masked arms are secondary and unadjusted.
+  and masked arms are secondary and unadjusted. Only masked-short is a clean
+  one-change comparison; masked-2022 and expanded are two-change diagnostics
+  (residual-start moves confound them).
+* **#223 rolling offset NOT built** (no score-state columns in the panel;
+  not fabricated). #220 730-day baseline retained. Downstream must not
+  assume a #223 offset is present.
 * K0 is a noisy zero-prior surrogate fit on the eval season itself (disjoint
   from training labels, shared with the possession scoring outcome at player
   level); it can reward shrinkage and never decides alone.
@@ -243,6 +301,13 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.data.stint_split_ftaware \
   --source "$ROOT/data/processed/stint-split-v1-reviewed" \
   --data "$ROOT/data" \
   --output /private/tmp/bil641/stint-split-v1.1-ftaware --skip-direct-check
+# Why --skip-direct-check: it bypasses only the builder's optional direct
+# +/-/minutes-from-split check against pinned box logs (a 19-season walk over
+# raw snapshots; output here records it as skipped). Reconciliation validity
+# does not depend on it: the builder proves the v1 columns identical
+# row-for-row (EXCEPT ALL both ways, per season) and hash-pins every file,
+# and this module re-asserts the changed-weight count, per-possession unit
+# sums and points totals in-run (STEP-0 block) before any scoring.
 # Sealed #641 run (output dir must not exist; outside repo):
 PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
 "$ROOT/.venv/bin/python" -m bil.models.m12_impact_ftaware \
@@ -250,7 +315,7 @@ PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
   --split-root "$ROOT/data/processed/stint-split-v1-reviewed" \
   --ftaware-root /private/tmp/bil641/stint-split-v1.1-ftaware \
   --fixture /private/tmp/bil570/reference-v1 \
-  --output-dir /private/tmp/bil641/run1
+  --output-dir /private/tmp/bil641/run2
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_impact_ftaware.py -q
 ```
 

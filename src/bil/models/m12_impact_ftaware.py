@@ -484,7 +484,9 @@ class DualPanel:
     _panel_cache: dict[str, Any] = field(default_factory=dict, repr=False)
 
     def panel(self, weights: str) -> Any:
-        """Twentypossession panel under one share definition (cached)."""
+        """Possession panel under one share definition (cached, strict names)."""
+        if weights not in TRAIN_WEIGHTS:
+            raise ValueError(f"unknown weights {weights!r}; expected one of {TRAIN_WEIGHTS}")
         if weights not in self._panel_cache:
             from bil.models.m12_impact import build_panel
 
@@ -904,8 +906,12 @@ def walk_all_days(
                 except ValueError:
                     continue
             needed_set |= universe_set
+        # Opening-day extras come from fitted-target lists. On eval-season
+        # days those lists are future-derived (the season's own targets) and
+        # must never add players to the origin roster (B1 repair): extras
+        # apply only on non-eval days (prior-training openings 2019/2020).
         extra = opening_needed.get(dord, None)
-        if extra is not None:
+        if extra is not None and season not in eval_seasons:
             needed_set |= {int(p) for p in extra.tolist()}
         needed = sorted(needed_set)
         feats_list = [provider.features(str(pid), day) for pid in needed]
@@ -1372,6 +1378,13 @@ def score_arm(
             var_ro, var_rd = var_cache[rec.week_ord]
             assert rec.exposure_off is not None and rec.exposure_def is not None
             for i, pid in enumerate(dw.needed_ids.tolist()):
+                # Rating set is restricted to the prior-evidence universe or
+                # players appearing that day (determined at/before the origin).
+                # Pure-future players get no rating row (B1 repair; #636
+                # forecast-population semantics) and the declared fallback 0
+                # wherever a rating is required (e.g. K0 opening snapshots).
+                if not (bool(dw.in_universe[i]) or bool(dw.appearing[i])):
+                    continue
                 pos = player_pos.get(int(pid))
                 ro_raw = float(rec.effects_residual[pos]) if pos is not None else 0.0
                 rd_raw = float(rec.effects_residual[n_players + pos]) if pos is not None else 0.0
@@ -1570,11 +1583,33 @@ def k0_compare(
         done += take
     lo, hi = np.percentile(boot_tot, [2.5, 97.5])
     future_ids = [pid for pid in cohort_ids if pid not in opening_off]
+    # Genuine future-player subgroup: cohort players absent from the opening
+    # snapshot received the declared fallback 0 (pre-centering) in BOTH arms.
+    future_mask = np.asarray([pid in set(future_ids) for pid in cohort_ids], dtype=bool)
+    if int(np.count_nonzero(future_mask)) >= 1:
+        sub_ctrl = rmse((ctrl_o + ctrl_d)[future_mask], (t_off_c + t_def_c)[future_mask])
+        sub_cand = rmse((cand_o + cand_d)[future_mask], (t_off_c + t_def_c)[future_mask])
+        future_subgroup: dict[str, Any] = {
+            "n": int(np.count_nonzero(future_mask)),
+            "control_total_rmse": float(sub_ctrl),
+            "candidate_total_rmse": float(sub_cand),
+            "delta_total_rmse_candidate_minus_control": float(sub_cand - sub_ctrl),
+            "treatment": "declared fallback 0 at opening in both arms (no opening rating row)",
+        }
+    else:
+        future_subgroup = {
+            "n": 0,
+            "control_total_rmse": None,
+            "candidate_total_rmse": None,
+            "delta_total_rmse_candidate_minus_control": None,
+            "treatment": "empty by support: no cohort player was absent from the opening snapshot",
+        }
     return {
         "available": True,
         "season": int(season),
         "n_players": int(n),
         "future_player_fallback_players": int(len(future_ids)),
+        "future_player_subgroup": future_subgroup,
         "control_v1": m_ctrl,
         "candidate_ftaware": m_cand,
         "delta_total_rmse_candidate_minus_control": float(
@@ -1684,9 +1719,13 @@ def run_evidence(
         for s in (2018, 2019, 2020, 2021, 2022):
             targets[w][s] = fit_season_targets_dual(dual, s, w, masked=False, config=icfg)
             targets_masked[w][s] = fit_season_targets_dual(dual, s, w, masked=True, config=icfg)
+    # Opening-day extras (fitted-target membership) are built ONLY for the
+    # prior-training seasons 2019/2020, which are never eval days. Eval-season
+    # openings (2021+) derive their roster strictly from the origin-time
+    # universe/appearing sets — never from that season's fitted targets (B1).
     opening_needed: dict[int, IntArr] = {}
     for s, dord in opening_ord_by_season.items():
-        if s not in (2019, 2020, 2021, 2022):
+        if s not in (2019, 2020):
             continue
         ids: set[int] = set()
         for w in TRAIN_WEIGHTS:
@@ -2278,6 +2317,12 @@ def run_evidence(
             if res is None:
                 continue
             for rating in res.ratings:
+                # Fail closed (B1): no pure-future player may reach the export.
+                if not (rating.in_prior_evidence_universe or rating.appearing_on_origin_date):
+                    raise AssertionError(
+                        "export rating row is neither prior-evidence nor appearing: "
+                        f"player {rating.player_id} at {rating.origin_date}"
+                    )
                 feats = feat_lookup.get((rating.origin_date.toordinal(), int(rating.player_id)))
                 row: dict[str, Any] = {
                     "player_id": rating.player_id,
@@ -2336,6 +2381,32 @@ def run_evidence(
             "cadence": "season_opening_july1 (#636 refit)",
             "target": "raw actual points (#547 verdict), pp100",
             "holm_family": "primary ftaware-minus-v1 ΔMSE: dev_2021_22, dev_2022_23, dev_pooled",
+            "part2_confound_notes": {
+                "dev_2021_22_maskedshort_ft": (
+                    "CLEAN one-change comparison vs dev_2021_22_ftaware: restart "
+                    "mask on the same 2019-short prior and same 2020 residual start."
+                ),
+                "dev_2022_23_masked_ft": (
+                    "TWO-change diagnostic (not a clean one-change test): the "
+                    "restart mask also removes the entire 2020-21 target season "
+                    "(seasons_present=[2019]) AND the residual start moves "
+                    "2020->2021 for disjointness; its delta mixes masking with "
+                    "losing a residual-training season."
+                ),
+                "dev_2022_23_expanded_ft": (
+                    "TWO-change diagnostic: prior expansion to (2019,2020) "
+                    "requires the residual start to move 2020->2021 "
+                    "(disjointness), so its delta mixes expanded prior labels "
+                    "with one fewer residual-training season."
+                ),
+            },
+            "context_223_status": (
+                "#223 rolling offset NOT built (no score-state columns in the "
+                "possession panel; building it would require fabricating inputs "
+                "or rebuilding the #223 panel, out of scope). #220 730-day "
+                "baseline retained as the window730 arm. Downstream must not "
+                "assume a #223 offset is present in these ratings."
+            ),
         },
         "step0_reproduction": step0,
         "inputs": {
@@ -2412,7 +2483,7 @@ def k0_via_walk(
     ctrl_def = {
         int(r.player_id): float(r.def_per100) for r in ctrl.ratings if r.origin_date == opening_date
     }
-    return k0_compare(
+    block = k0_compare(
         dual,
         ctrl_off,
         ctrl_def,
@@ -2422,6 +2493,35 @@ def k0_via_walk(
         draws=int(cfg.bootstrap_draws),
         seed=int(cfg.bootstrap_seed),
     )
+    # Broader future-appearance count (not support-restricted): distinct
+    # players whose first regular appearance in the eval season is after the
+    # opening day. They have no opening rating (declared fallback 0 in K0)
+    # and enter the rating export only from their first appearance day.
+    opening_ord = opening_date.toordinal()
+    eval_mask = dual.regular & (dual.season == eval_season)
+    seg_sel = eval_mask[dual.seg_possession]
+    first_day_by_pos = np.full(len(dual.player_ids), 10**9, dtype=np.int64)
+    if np.any(seg_sel):
+        seg_day = dual.known_ord[dual.seg_possession[seg_sel]]
+        players_arr = np.asarray(dual.player_ids, dtype=np.int64)
+        off_pos = np.searchsorted(players_arr, dual.seg_offense[seg_sel].ravel())
+        def_pos = np.searchsorted(players_arr, dual.seg_defense[seg_sel].ravel())
+        np.minimum.at(first_day_by_pos, off_pos, np.repeat(seg_day, LINEUP_SIZE))
+        np.minimum.at(first_day_by_pos, def_pos, np.repeat(seg_day, LINEUP_SIZE))
+    future_after_opening = int(np.count_nonzero(first_day_by_pos > opening_ord))
+    block["future_first_appearance_in_eval_season"] = {
+        "count": future_after_opening,
+        "definition": (
+            "distinct players with a regular appearance in the eval season "
+            "whose first such appearance is after the opening day"
+        ),
+        "opening_day": opening_date.isoformat(),
+        "treatment": (
+            "no opening-day rating row; declared fallback 0 in the K0 opening "
+            "snapshot; export rows begin at first appearance (appearing flag)"
+        ),
+    }
+    return block
 
 
 def grade_stress_ten_arm(
@@ -2432,8 +2532,11 @@ def grade_stress_ten_arm(
     stress_blocks: dict[str, Any],
 ) -> dict[str, Any]:
     """Context-matched ten-arm grading on shared keys (stress folds only)."""
-    from bil.evaluation.m12_reference import read_fixture
+    from bil.evaluation.m12_reference import context_head, read_fixture
 
+    # Fail closed: the frozen context head must predate every graded origin.
+    head, _payload = context_head()
+    require_context_admissible(head.fit_through, date(2023, 10, 1))
     fixture = read_fixture(fixture_dir)
     poss = fixture.possessions
     info: dict[str, Any] = {
@@ -2450,6 +2553,11 @@ def grade_stress_ten_arm(
         if res is None:
             blk["ten_arm"] = {"available": False}
             continue
+        if res.checkpoints:
+            require_context_admissible(
+                head.fit_through,
+                date.fromordinal(min(c.checkpoint_ord for c in res.checkpoints)),
+            )
         fmask = (poss["season"] == ev) & (~poss["playoff"])
         f_game = poss["game_id"][fmask]
         f_seq = poss["possession_seq"][fmask]
