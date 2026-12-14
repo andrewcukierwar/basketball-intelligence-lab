@@ -332,6 +332,24 @@ unverified. The audit used the saved request logs and made zero NBA requests.
 
 The repository's weekly mirror adds the [league-dashboard
 inventory](data-sources.md#weekly-sportsdataverse-mirror-483). The installed
-jobs use a maintainer-operated runtime copy. Use the existing
-`scripts/install_mirror_capture_launchd.sh` installation procedure after
-review to load the revised copy. The audit left the installed runtime intact.
+jobs use a maintainer-operated runtime copy, which the audit left intact.
+
+### Expanded mirror runtime, 2026-12-11
+
+The maintainer reinstalled both mirror jobs with
+`scripts/install_mirror_capture_launchd.sh` on Dec 11 at 14:31 Eastern. The
+installed runtime `mirror_capture.py` is byte-identical to the repository
+copy. The install triggered an immediate tracking capture,
+`20261211T193143Z-tracking+shufinskiy-p55395`. `load_mirror_capture`
+verifies it: 22 assets, zero failures, all 14 league-dashboard assets
+present, and every object and the manifest at mode `0444` (manifest SHA-256
+prefix `a2dbb5b4b6d4`). The capture also holds `game_matchups_2027.parquet`
+with 68,303 rows. Earlier tracking receipts carry the same 2026–27 file from
+Nov 30 onward.
+
+The jobs keep their Monday schedule: roster at 15:35 and tracking at 15:50
+Eastern.
+
+The latency monitor's installed `--until` date is 2026-12-13. The job stays
+loaded, but runs after that date are no-ops, so it no longer records source
+update times. Restarting it needs a new `--until` date from the maintainer.
