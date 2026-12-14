@@ -3,19 +3,22 @@
 **December 13, 2026 · Original design · retrospective replay (development evidence) · no prospective claim**
 
 Module: `src/bil/evaluation/m12_ensemble_teamform.py` (`bil.evaluation.m12_ensemble_teamform`, version
-`m12-ensemble-teamform-issue-639-v1`). Tests: `tests/test_m12_ensemble_teamform.py` (21 synthetic tests).
-Evidence: `/private/tmp/bil639-final/ensemble-teamform-evidence.json` (SHA-256 `be1d7d45…9f61`,
-10,000 week draws, wall 23.9 s, peak RSS ≈ 1.18 GiB; exclusive-create, outside repo; input/module
+`m12-ensemble-teamform-issue-639-v1`). Tests: `tests/test_m12_ensemble_teamform.py` (26 synthetic tests).
+Evidence: `/private/tmp/bil639-repair2/ensemble-teamform-evidence.json` (SHA-256 `8544fb99…845c4`,
+10,000 week draws, wall 28.9 s, peak RSS ≈ 1.32 GiB; exclusive-create, outside repo; input/module
 SHA-256 pins inside). Frozen modules (#536, #570, #637 panels) imported, never modified. Base
 includes merged #636/#652; `m12_panels.py` is byte-identical to the #637 base (0-line diff).
+Repair round for PR #653 (N1–N5) at the end; headline verdict unchanged.
 
 **Headline verdict (negative, stop rule applies): no primary candidate passes the margin gate.**
 Eligible stacks sit 0.013–0.016 RMSE *below* `b2b_control` pooled with week CIs spanning zero and
-no Holm rejection; the shrunk team residual state *hurts* (+0.31 vs b2b pooled, both placebos hurt
-similarly); raw `team_daily` addition is far worse (+0.87); ridge/spline/boosted corrections of the
-stack's out-of-fold errors are worse than the stack and than both controls. Retain the simpler
-dated comparator **`b2b_control`**. Diagnostic stacks on dev-tuned parents look better (−0.08 to
-−0.14 pooled vs b2b) but are labelled diagnostic-only and cannot advance (see below).
+no Holm rejection; the shrunk team residual state *hurts* at the predeclared α=0.08 (+0.31 vs b2b
+pooled — less harmful than every team-ID/global-shuffle placebo draw, still harmful vs zero
+correction; see placebo distributions); raw `team_daily` addition is far worse (+0.87, strawman
+comparator, below); ridge/spline/boosted corrections of the stack's out-of-fold errors are worse
+than the stack and than both controls. Retain the simpler dated comparator **`b2b_control`**.
+Diagnostic stacks on dev-tuned parents look better (−0.08 to −0.14 pooled vs b2b) but are
+labelled diagnostic-only and cannot advance (see below).
 
 ## STEP-0 reproduction (verified before building)
 
@@ -33,10 +36,12 @@ dated comparator **`b2b_control`**. Diagnostic stacks on dev-tuned parents look 
 
 - **Folds/clocks.** Reuses #637 `build_panel` by import: same dated `prior_only_team` +
   `b2b_control` (incl. the basic back-to-back column) in both folds, #39 projected minutes
-  (projected view only), earlier-only pace 101.092. Every #639 fit (stack, correction,
-  recalibration, team-state update) uses only matured games with `known_ord < checkpoint`
-  for each Monday week and is fail-closed on/after 2023-07-01. Labels join only as matured
-  pool members / at scoring, never for their own game (mutation-tested).
+  (projected view only), earlier-only pace 101.092. Weekly checkpoint fits (stacks,
+  corrections, recalibration) use only matured games with `known_ord < checkpoint` for each
+  Monday week; the team residual state instead updates daily, after each game day, using
+  strictly-earlier days only (the #637 causality convention). Both are fail-closed
+  on/after 2023-07-01. Labels join only as matured pool members / at scoring, never for
+  their own game (mutation-tested).
 - **Eligibility.** Only #637-eligible parents `pipm_classic`/`bpm_bpm2`
   (`pre_dev_constants`) enter primary contrasts/Holm. DARKO+EPM v2 and the other eight arms
   are dev-tuned/unverified (#651 audit) → every stack using them is `diagnostic_only`,
@@ -57,10 +62,15 @@ dated comparator **`b2b_control`**. Diagnostic stacks on dev-tuned parents look 
   once (decay 0.99, LMS step α·(residual − (s_h−s_a))); residuals are vs the named base
   (b2b control, or the ridge stack = projected roster strength). Season boundary applies the
   declared roster-churn shrink ×0.5 once (1 reset, 2022-10-18). Comparators: raw
-  `team_daily` (x_prior, coefficient 1) added to the ridge stack; team-ID placebo (states
-  updated under permuted identities, applied under true identities — a consistent relabelling
-  would be isomorphic and is explicitly not used) and recency placebo (residual order shuffled,
-  seed 535).
+  `team_daily` (x_prior, coefficient 1) added to the ridge stack — a predeclared strawman
+  that double-counts the team prior already inside the calibrated scale, labelled
+  non-decision-relevant and never a candidate (evidence `raw_teamdaily_comparator_note`).
+  Placebos (repair N2): deranged team-ID placebo (states updated under a derangement of team
+  identities — no team self-mapped — applied under true identities; a consistent relabelling
+  would be isomorphic and is not used); within-team order recency placebo (residuals permuted
+  within each team's own sequence: identity and per-team multisets preserved, timing destroyed);
+  and global residual shuffle null (residuals shuffled across all games — a pure-noise null,
+  explicitly *not* recency-only). Each placebo is run as a 6-seed distribution (535, 1001–1005).
 - **Corrections.** Zero / ridge / additive splines (linear + hinge at train-pool tertiles) /
   depth-two boosted trees on *identical* features: b2b diff, home, neutral, rest diff
   (strictly-earlier schedule, cap 14d), support (log1p min prior games, diff), early-season
@@ -116,12 +126,18 @@ stacks are negative vs b2b in 2021 (−0.026/−0.030) but ≈0 in 2022 (−0.00
 "both seasons" gate fails on the point estimate as well as the pooled CI/Holm. Corrections
 help trivially in 2022 vs b2b (−0.015/−0.001/+0.019) and hurt in 2021 (+0.050/+0.075/+0.063).
 Holm rejections in the primary family are only the *harms* (raw team_daily and team-form
-states). Placebos (diagnostic, unadjusted): team-ID placebo +0.359 [+0.216, +0.515] and
-recency placebo +0.351 [+0.186, +0.514] pooled vs b2b — the true state (+0.313) is no better
-than applying the wrong team's state or shuffled residuals. **Recent team error after the
-dated controls does not persist usefully; the state mostly injects variance.** (The dated
-prior already chases recent margins with a 120-day half-life, so its residual is close to
-white by construction — the placebo parity is the direct evidence.)
+states). Placebo distributions (repair N2; 6 seeds each incl. 535, point Δ vs b2b pooled —
+diagnostic, unadjusted): deranged team-ID draws **+0.463…+0.760** (median +0.584, 0 self-mapped
+teams in every draw); global residual-shuffle null draws **+0.336…+0.564** (median +0.438);
+within-team order (recency) draws **+0.195…+0.396** (median +0.279). The true state (+0.313) is
+the *least* harmful of its team-ID/global comparison sets (rank 1 of 7 in each, beating all 12
+draws) yet still harmful vs the zero correction; against within-team recency draws — which
+preserve each team's residual level and destroy only timing — 5 of 6 draws are *less* harmful
+than the true state, so timing/recency adds nothing beyond team level. Seed-535 paired week
+contrasts (secondary): team-ID +0.612 [+0.465,+0.758], within-team recency +0.201 [+0.040,+0.357],
+global shuffle +0.351 [+0.186,+0.514]. **Recent team error after the dated controls does not
+persist usefully at any tested update size** (α grid below); at the predeclared α=0.08 the state
+mostly injects variance, and random corrections are generally worse still.
 
 ## Coefficient / collinearity / cold-start audits
 
@@ -149,23 +165,29 @@ stacks ≈+0.16 (all < 1 pt). Coverage: 100% paired (≥95% gate) for every scor
 labelled (stacks 146, corrections 352 games). Safety slices vs b2b (pooled): worst supported
 slice harm — ridge stack +1.6% (rest-diff ≥3, n=50), boosted +1.7% (early-season, n=157),
 corr-ridge +2.3% and corr-spline +2.7% (both only on the n=50 rest slice, flagged >2%),
-team-form +5.0%/+6.4%, raw +15.2%. Neutral-site slice is unsupported (n=2 pooled; predeclared
-threshold 30) and reported as such. Cost: full run 23.9 s / 1.18 GiB peak on this machine.
+team-form +5.0%/+6.4%, raw +15.2% (strawman comparator, non-decision-relevant). Neutral-site
+slice is unsupported (n=2 pooled; predeclared threshold 30) and reported as such. Cost: full
+run 28.9 s / 1.32 GiB peak on this machine.
 
-**Feasible-window verdict.** The analytic roadmap illustration on the empirical paired
-variance puts the reduction needed for 80% joint passage vs the stronger control at
-**≈0.20 pts over two seasons** (binding scale, §evidence `analytic_feasible_window…`).
-The best eligible point estimate is −0.016. Effects of the observed size are a shortfall at
-any horizon on this variance (same conclusion as #637); a prospective trial at these effect
-sizes is a no-go. This is a planning statement, not a claim about other effects.
+**Feasible-window verdict.** The analytic roadmap illustration, correctly wired in repair
+(N3: control_a = `b2b_control` RMSE 13.5645 with candidate-vs-b2b paired SD 67.65;
+control_b = `prior_only_team` RMSE 13.6224 with candidate-vs-prior SD 63.64; inter-control
+gap 0.0579), puts the reduction needed for 80% joint passage vs the stronger control at
+**0.200 pts over two seasons** (binding scale, §evidence `analytic_feasible_window…`;
+unchanged to 1e-3 by the rewiring). The best eligible point estimate is −0.016. Effects of
+the observed size are a shortfall at any horizon on this variance (same conclusion as #637);
+a prospective trial at these effect sizes is a no-go. This is a planning statement, not a
+claim about other effects.
 
 ## Exposed post-selection stress (separate; no tuning)
 
-Actual frozen #536 ensemble (`ensemble_all_projected`, frozen OLS): Gold 2023–25 regular
-2,455 games MSE 194.169 (RMSE 13.934); Silver 2025–26 regular 1,225 games MSE 207.764
-(RMSE 14.414); playoffs kept separate — Gold playoffs 166 games MSE 266.492, Silver playoffs
-85 games MSE 279.671. These inspected seasons are stress checks only; no candidate was
-selected on them (diagnostic stacks above are dev-fold numbers, not stress numbers).
+Actual frozen #536 ensemble (`ensemble_all_projected`, frozen OLS), regular season:
+2023–24 (Gold season 1) 1,230 games RMSE **14.0051**; 2024–25 (Gold season 2) 1,225 games
+RMSE **13.8632**; pooled Gold 2023–25 2,455 games MSE 194.169 (RMSE 13.934); Silver 2025–26
+1,225 games MSE 207.764 (RMSE 14.4140). Playoffs kept separate — Gold playoffs 166 games
+MSE 266.492, Silver playoffs 85 games MSE 279.671. These inspected seasons are stress checks
+only; no candidate was selected on them (diagnostic stacks above are dev-fold numbers, not
+stress numbers).
 
 ## Limitations
 
@@ -178,12 +200,77 @@ selected on them (diagnostic stacks above are dev-fold numbers, not stress numbe
 - Roster churn is proxied (season shrink ×0.5; <5-game early-season flag); no verified
   roster-turnover series was available. Support features are team game-count proxies, not
   per-player cold shares (parent cold shares audited separately, ≈0).
-- One team-state configuration (α=0.08 etc.) was predeclared; it was not tuned on the dev
-  folds in either direction. A different α could reduce the harm toward zero-rate — that is
-  the null the placebos already exhibit.
+- One team-state configuration (α=0.08 etc.) was predeclared as primary and was not tuned on
+  the dev folds. A post-review diagnostic α grid (repair N1, labelled diagnostic in evidence,
+  primary unchanged) gives pooled Δ vs b2b: α=0.005 → −0.020, 0.01 → −0.025, 0.02 → −0.009,
+  0.04 → +0.070, 0.08 → +0.313. So the α=0.08 harm is a property of update size, and the
+  substantive finding is that *any* persistence is ≤≈0.025 pts at the best α — far below the
+  ≈0.136 gate floor (1% of control RMSE) and the ≈0.20 required reduction above.
 - Transfer: the team term is a game-level forecast correction only. Nothing here writes or
   exports neutral player ratings, and the quantified team-form effect on games is harmful
   under both bases, so there is nothing to transfer.
+
+## Repair round — PR #653 review (N1–N5, verdict unchanged)
+
+Independent review reproduced "retain b2b_control" (reviewer's rerun identical modulo telemetry;
+extra diagnostics: eligible+b2b weekly stack −0.052…−0.055, hindsight blend 0.065, lag-1
+autocorr 0.011 — all far below the ≈0.136 gate floor). No blockers. Dispositions:
+
+- **N1 α framing — fixed.** α-sensitivity grid reproduced in evidence
+  (`alpha_sensitivity_diagnostic`, true state on b2b): 0.005 → −0.020, 0.01 → −0.025,
+  0.02 → −0.009, 0.04 → +0.070, 0.08 → +0.313 pooled Δ vs b2b. The inaccurate
+  α sentence from the first version is removed everywhere; reframed as above
+  (harm at α=0.08 is an update-size property; persistence ≤≈0.025 at best α).
+- **N2 placebos — fixed.** 6-seed distributions per placebo type in evidence
+  (`placebo_distributions`, incl. true-state rank); proper within-team order recency placebo
+  added; the old cross-game shuffle is relabelled `global_residual_shuffle_null`; team-ID
+  permutations are now derangements (0 self-mapped in every draw, reported per draw);
+  the first version's placebo-parity claims are replaced with the distribution-accurate
+  reading in the contrasts section. Seed-535 paired CIs remain as secondary contrasts.
+  Numbers that moved: seed-535 team-ID placebo +0.359 → +0.612 (derangement);
+  seed-535 recency arm +0.351 → +0.201 (now within-team; the +0.351 series is preserved
+  unchanged under the global-shuffle name).
+- **N3 power wiring — fixed.** `candidate_power_analytic` wires control_a=`b2b_control`
+  (RMSE 13.5645, SD of candidate−b2b sqerr diffs 67.65) and control_b=`prior_only_team`
+  (RMSE 13.6224, SD of candidate−prior sqerr diffs 63.64) genuinely; evidence labels now say
+  so. Binding requirement recomputes to **0.20008** (was 0.19999; <0.001 moved). A
+  perturbation test pins the roles (prior perturbation moves only sd_b; candidate
+  perturbation moves both SDs, neither control RMSE).
+- **N4 eligibility — hardened.** `assert_panel_eligibility` runs fail-closed at runner start:
+  every primary parent must carry the `pre_dev_constants` audit and panel `eligible` status
+  in both folds, and every primary candidate's parents must be eligible-or-control
+  (`PRIMARY_PARENTS`). Weekly-expanding fits have no single `CandidateArm` ancestor date, so
+  the equivalence is asserted rather than contorted into `CandidateArm`; records now derive
+  `tuning_audit`/`parents`/`parent_audits` from the audit table instead of hard-coded strings.
+  **Provenance (only what is true):** all constants were declared in the module draft before
+  the first run; a 500-draw smoke run then caught the placebo-isomorphism bug, was discarded,
+  and was repaired (placebo plumbing only — no constant changed in response to fold outcomes)
+  before the sealed run; the N1 α grid is a labelled post-review diagnostic and the primary
+  α=0.08 is unchanged. No tuning on dev-fold outcomes was performed at any point.
+- **N5 wording — fixed.** (a) Week-checkpoint vs daily team-state clocks distinguished above.
+  (b) Raw `team_daily` comparator labelled strawman/predeclared/non-decision-relevant in doc
+  and evidence. (c) Handoff status updated (PR #653 repair round). (d) Per-season Gold stress
+  RMSEs reported (14.0051 / 13.8632; pooled 13.934).
+- **B0 CI layout failure — fixed.** CI failed only
+  `test_main_rejects_output_inside_repo`: in the pip-installed layout the test's
+  `__file__`-derived "repo" mismatched `main()`'s detection, the guard never fired, and
+  `run_evidence` raised `FileNotFoundError` on the tmp data root first (classic
+  layout-masking). `main()` now validates the output location *before* any input loading,
+  rejecting outputs inside three resolved trees: the cwd tree, the `bil` package's parent
+  tree (from `bil.__file__`; `src/` in a checkout, site-packages installed), and the
+  historical checkout root. The test derives its inside path from a monkeypatched cwd
+  (fake repo dir), uses a nonexistent data root (so a missing guard would surface as
+  FileNotFound, not SystemExit), and also checks the package-tree refusal from an unrelated
+  cwd. Verified in both layouts: checkout (1 passed) and installed-layout simulation
+  (`src/bil` copied to a target dir, `bil.__file__` under that target, single test run from
+  an unrelated cwd with `PYTHONPATH=<target>`: 1 passed). Other `__file__` uses in this
+  module are layout-robust: the module SHA pins resolve the sibling `m12_panels.py` in the
+  same package directory in both layouts; the panels-imported benchmark/reproduction helpers
+  fail soft (`available: False`) when repo-relative docs are absent installed.
+
+Primary panel numbers are unchanged in the repair rerun (STEP-0 max diff still 0.0;
+every primary RMSE identical to the pre-repair evidence except the two seed-535 placebo arms
+named in N2). Diffs are limited to the N1–N5 fields above.
 
 ## Reproduce
 
@@ -192,7 +279,7 @@ ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_ensemble_teamform \
   --data-root "$ROOT/data" \
   --fixture /private/tmp/bil570/reference-v1 \
-  --output /private/tmp/bil639-final/ensemble-teamform-evidence.json
+  --output /private/tmp/bil639-repair2/ensemble-teamform-evidence.json
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_ensemble_teamform.py -q
 ```
 

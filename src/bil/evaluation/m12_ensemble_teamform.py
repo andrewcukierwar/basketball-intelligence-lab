@@ -8,8 +8,10 @@ week bootstrap and Holm) and adds, on the same dev folds (2021-22, 2022-23):
 
 * weekly-expanding stack variants (OLS, equal-calibrated, ridge toward an
   equal-calibrated blend, nonnegative simplex with a free common scale)
-  fitted only on matured out-of-fold games strictly before each Monday
-  checkpoint (fatal fail-closed on/after 2023-07-01).  Only the
+  fitted only on matured out-of-fold games with ``known_ord`` strictly
+  before each Monday checkpoint (fatal fail-closed on/after 2023-07-01);
+  the team residual state instead updates daily, after each game day,
+  using strictly-earlier days only (the #637 causality convention).  Only the
   #637-eligible parents (``pipm_classic`` / ``bpm_bpm2``,
   ``pre_dev_constants``) may enter primary contrasts/Holm; stacks built on
   the other publisher arms (dev-tuned / tuning-unverified per the #651
@@ -153,7 +155,23 @@ DIAGNOSTIC_CANDIDATES: tuple[str, ...] = (
     "stack_simplex_all10_diag",
     "teamform_state_on_b2b_teamid_placebo",
     "teamform_state_on_b2b_recency_placebo",
+    "teamform_state_on_b2b_global_shuffle_null",
 )
+# Parents/bases each primary candidate is built from (asserted eligible at run start).
+PRIMARY_PARENTS: Mapping[str, tuple[str, ...]] = {
+    "stack_ols_elig": ELIGIBLE_PARENTS,
+    "stack_ridge_elig": ELIGIBLE_PARENTS,
+    "stack_simplex_elig": ELIGIBLE_PARENTS,
+    "stack_equalcal_elig": ELIGIBLE_PARENTS,
+    "teamform_state_on_b2b": (B2B_CONTROL,),
+    "teamform_state_on_ridge_stack": ELIGIBLE_PARENTS,
+    "raw_teamdaily_on_ridge_stack": ELIGIBLE_PARENTS,
+    "corr_ridge_on_ridge_stack": ELIGIBLE_PARENTS,
+    "corr_spline_on_ridge_stack": ELIGIBLE_PARENTS,
+    "corr_boosted_on_ridge_stack": ELIGIBLE_PARENTS,
+}
+ALPHA_GRID_DIAGNOSTIC: tuple[float, ...] = (0.005, 0.01, 0.02, 0.04, 0.08)
+PLACEBO_SEEDS: tuple[int, ...] = (535, 1001, 1002, 1003, 1004, 1005)
 STACK_KINDS: Mapping[str, str] = {
     "ols": "ols",
     "equal_calibrated": "equal_calibrated",
@@ -554,6 +572,55 @@ class TeamStateConfig:
     clip: float = STATE_CLIP
 
 
+def deranged_team_perm(teams: Sequence[str], seed: int) -> dict[str, str]:
+    """Bijection over ``teams`` with no team mapped to itself (deterministic per seed)."""
+    ordered = sorted(teams)
+    if len(set(ordered)) != len(ordered) or len(ordered) < 2:
+        raise ValueError("deranged_team_perm needs >=2 distinct teams")
+    rng = np.random.default_rng(int(seed))
+    for _attempt in range(1000):
+        perm = [ordered[i] for i in rng.permutation(len(ordered)).tolist()]
+        if all(perm[i] != ordered[i] for i in range(len(ordered))):
+            return dict(zip(ordered, perm, strict=True))
+    raise ValueError("derangement search failed (increase attempts)")
+
+
+def _within_team_signed_residuals(
+    ordered: Sequence[ForecastGame],
+    labels: Mapping[str, float],
+    base_preds: Mapping[str, float],
+) -> dict[str, list[float]]:
+    """Signed residuals from each team's own perspective, chronological per team."""
+    seq: dict[str, list[float]] = {}
+    for g in ordered:
+        if g.game_id not in labels:
+            continue
+        e = float(labels[g.game_id]) - float(base_preds[g.game_id])
+        seq.setdefault(g.home_team, []).append(e)
+        seq.setdefault(g.away_team, []).append(-e)
+    return seq
+
+
+def _within_team_permuted_residuals(
+    ordered: Sequence[ForecastGame],
+    labels: Mapping[str, float],
+    base_preds: Mapping[str, float],
+    seed: int,
+) -> dict[str, list[float]]:
+    """Per-team residual sequences permuted *within* each team (recency placebo).
+
+    Each team's residual multiset is preserved exactly; only its order (timing)
+    is destroyed.  Team identity is retained, unlike the global residual shuffle.
+    """
+    seq = _within_team_signed_residuals(ordered, labels, base_preds)
+    rng = np.random.default_rng(int(seed))
+    out: dict[str, list[float]] = {}
+    for team in sorted(seq):
+        values = seq[team]
+        out[team] = [values[i] for i in rng.permutation(len(values)).tolist()] if values else []
+    return out
+
+
 def team_state_preds(
     games: Sequence[ForecastGame],
     labels: Mapping[str, float],
@@ -563,6 +630,7 @@ def team_state_preds(
     team_perm: Mapping[str, str] | None = None,
     residual_perm_seed: int | None = None,
     perm_is_update_only: bool = False,
+    within_team_residual_perm_seed: int | None = None,
 ) -> tuple[dict[str, float], dict[str, float], list[dict[str, Any]]]:
     """Base + shrunk team residual state, updated once per matured game day.
 
@@ -570,13 +638,19 @@ def team_state_preds(
     matured game updates its two teams exactly once (decay, then an LMS step
     on the innovation ``residual - (s_home - s_away)``).  At a season change
     every state is multiplied once by ``season_churn_shrink`` (declared
-    roster-churn reset).  ``team_perm`` / ``residual_perm_seed`` exist only
-    for the identity/recency placebos.  A consistent relabelling would be
-    isomorphic and therefore not a placebo, so the identity placebo uses
-    ``perm_is_update_only=True``: states are *updated* under permuted team
-    identities but *looked up* under the true identities, applying the wrong
-    team's accumulated state.
+    roster-churn reset).  Placebo-only options: ``team_perm`` with
+    ``perm_is_update_only=True`` (states updated under permuted identities,
+    looked up under true identities — a consistent relabelling would be
+    isomorphic); ``residual_perm_seed`` (global residual shuffle across all
+    games — a pure-noise null, *not* a recency-only placebo); and
+    ``within_team_residual_perm_seed`` (residuals permuted within each team's
+    own sequence — the proper recency placebo: identity retained, timing
+    destroyed, per-team multisets preserved).
     """
+    if residual_perm_seed is not None and within_team_residual_perm_seed is not None:
+        raise ValueError("team_state_preds: pass at most one residual-permutation placebo")
+    if within_team_residual_perm_seed is not None and team_perm is not None:
+        raise ValueError("team_state_preds: within-team placebo does not combine with team_perm")
     ordered = _sorted_games(games)
     for g in ordered:
         if g.game_id not in base_preds:
@@ -594,6 +668,13 @@ def team_state_preds(
         rng = np.random.default_rng(int(residual_perm_seed))
         residual_seq = [residual_seq[i] for i in rng.permutation(len(residual_seq)).tolist()]
     resid_iter = iter(residual_seq)
+    within_perm: dict[str, list[float]] | None = None
+    within_idx: dict[str, int] = {}
+    if within_team_residual_perm_seed is not None:
+        within_perm = _within_team_permuted_residuals(
+            ordered, labels, base_preds, int(within_team_residual_perm_seed)
+        )
+        within_idx = {t: 0 for t in within_perm}
 
     def update_key(team: str) -> str:
         return team_perm[team] if team_perm is not None else team
@@ -639,18 +720,40 @@ def team_state_preds(
         for g in day_games:
             if g.game_id not in labels:
                 continue
-            e = float(next(resid_iter))
             hk, ak = update_key(g.home_team), update_key(g.away_team)
             states_perm_space[hk] *= config.per_game_decay
             states_perm_space[ak] *= config.per_game_decay
             delta = states_perm_space[hk] - states_perm_space[ak]
-            innov = e - delta
-            states_perm_space[hk] = float(
-                np.clip(states_perm_space[hk] + config.alpha * innov, -config.clip, config.clip)
-            )
-            states_perm_space[ak] = float(
-                np.clip(states_perm_space[ak] - config.alpha * innov, -config.clip, config.clip)
-            )
+            if within_perm is not None:
+                e_home = within_perm[g.home_team][within_idx[g.home_team]]
+                within_idx[g.home_team] += 1
+                e_away_signed = within_perm[g.away_team][within_idx[g.away_team]]
+                within_idx[g.away_team] += 1
+                innov_home = e_home - delta
+                innov_away_home_equiv = -e_away_signed - delta
+                states_perm_space[hk] = float(
+                    np.clip(
+                        states_perm_space[hk] + config.alpha * innov_home,
+                        -config.clip,
+                        config.clip,
+                    )
+                )
+                states_perm_space[ak] = float(
+                    np.clip(
+                        states_perm_space[ak] - config.alpha * innov_away_home_equiv,
+                        -config.clip,
+                        config.clip,
+                    )
+                )
+            else:
+                e = float(next(resid_iter))
+                innov = e - delta
+                states_perm_space[hk] = float(
+                    np.clip(states_perm_space[hk] + config.alpha * innov, -config.clip, config.clip)
+                )
+                states_perm_space[ak] = float(
+                    np.clip(states_perm_space[ak] - config.alpha * innov, -config.clip, config.clip)
+                )
             n_updated += 1
         audit.append(
             {
@@ -1567,6 +1670,97 @@ def _rmse_from_preds(labels: Mapping[str, float], preds: Mapping[str, float]) ->
     return _rmse(np.asarray(errs, dtype=np.float64)) if errs else float("nan")
 
 
+def assert_panel_eligibility(
+    panel: Panel, *, required: Sequence[str] = ELIGIBLE_PARENTS
+) -> dict[str, Any]:
+    """Fail-closed eligibility gate for primary parents (N4 hardening).
+
+    Primary #639 candidates are weekly-expanding fits, so a single
+    ``CandidateArm.ancestor_fit_through`` date does not represent them;
+    instead this asserts the equivalent invariant at runtime: every required
+    parent is a documented ``pre_dev_constants`` arm AND the #637 panel's own
+    eligibility matrix marks it ``eligible`` in *both* dev folds.  Raises on
+    any violation.  Returns the checked cells for the evidence record.
+    """
+    status = {(c.fold_season, c.arm): c.status for c in panel.eligibility}
+    checked: list[dict[str, Any]] = []
+    for arm in required:
+        audit_row = ARM_AUDIT.get(arm)
+        if audit_row is not None and audit_row[0] != "pre_dev_constants":
+            raise ValueError(
+                f"primary parent {arm!r} tuning_audit {audit_row[0]!r} is not pre_dev_constants"
+            )
+        folds_for_arm = sorted({c.fold_season for c in panel.eligibility if c.arm == arm})
+        if not folds_for_arm:
+            raise ValueError(f"primary parent {arm!r}: no panel eligibility cells")
+        if arm in ELIGIBLE_PARENTS and folds_for_arm != list(DEV_FOLDS):
+            raise ValueError(
+                f"primary parent {arm!r}: panel folds {folds_for_arm} != dev folds {list(DEV_FOLDS)}"
+            )
+        for fold in folds_for_arm:
+            cell_status = status.get((fold, arm))
+            if cell_status != "eligible":
+                raise ValueError(
+                    f"primary parent {arm!r} fold {fold}: panel eligibility is {cell_status!r}, expected 'eligible'"
+                )
+            checked.append({"fold_season": fold, "arm": arm, "panel_status": cell_status})
+    for cand, parents in PRIMARY_PARENTS.items():
+        bad = [p for p in parents if p not in set(ELIGIBLE_PARENTS) and p not in CONTROL_ARMS]
+        if bad:
+            raise ValueError(f"primary candidate {cand!r} uses non-eligible parents {bad}")
+    return {
+        "assertion": "passed",
+        "required_parents": list(required),
+        "checked_cells": checked,
+        "note": "weekly-expanding fits have no single ancestor date; equivalence to the CandidateArm "
+        "gate is asserted via pre_dev_constants audit + panel eligibility in both folds + parent subset",
+    }
+
+
+def candidate_power_analytic(
+    *,
+    labels: Mapping[str, float],
+    candidate_preds: Mapping[str, float],
+    b2b_preds: Mapping[str, float],
+    prior_preds: Mapping[str, float],
+    n_games: int,
+) -> dict[str, Any]:
+    """Roadmap analytic illustration wired to the right roles (N3).
+
+    ``analytic_illustration(sd_a, rmse_a, sd_b, rmse_b)`` expects per-control
+    inputs: control_a is `b2b_control` (the binding stronger control) with
+    ``sd_a`` = SD of paired squared-error differences (candidate − b2b), and
+    control_b is `prior_only_team` with ``sd_b`` = SD of (candidate − prior).
+    Candidate RMSE never stands in for a control RMSE.
+    """
+    common = [
+        gid for gid in labels if gid in candidate_preds and gid in b2b_preds and gid in prior_preds
+    ]
+    if not common or len(common) != int(n_games):
+        raise ValueError("candidate_power_analytic: common paired keys != n_games")
+    y = np.array([labels[g] for g in common], dtype=np.float64)
+    pc = np.array([candidate_preds[g] for g in common], dtype=np.float64)
+    pb = np.array([b2b_preds[g] for g in common], dtype=np.float64)
+    pp = np.array([prior_preds[g] for g in common], dtype=np.float64)
+    sd_a = float(np.std((y - pc) ** 2 - (y - pb) ** 2, ddof=1))
+    sd_b = float(np.std((y - pc) ** 2 - (y - pp) ** 2, ddof=1))
+    rmse_a = _rmse(y - pb)
+    rmse_b = _rmse(y - pp)
+    analytic = analytic_illustration(sd_a, rmse_a, sd_b, rmse_b, int(n_games))
+    return {
+        "control_a": B2B_CONTROL,
+        "control_b": PRIOR_ONLY,
+        "sd_a_series": "candidate_minus_b2b_paired_squared_error_diff",
+        "sd_b_series": "candidate_minus_prior_only_team_paired_squared_error_diff",
+        "sd_a": sd_a,
+        "sd_b": sd_b,
+        "rmse_a_control": rmse_a,
+        "rmse_b_control": rmse_b,
+        "candidate_rmse_pooled": _rmse(y - pc),
+        "analytic": analytic,
+    }
+
+
 def run_evidence(
     *,
     data_root: Path,
@@ -1594,6 +1788,8 @@ def run_evidence(
         expected_game_ids=expected,
         missing_expected_reasons=missing_reasons,
     )
+    # N4 hardening: fail closed unless every primary parent is panel-eligible in both folds.
+    eligibility_assertion = assert_panel_eligibility(panel)
     # STEP-0: fresh panel controls/parents must match committed #637 evidence.
     fresh_rmse: dict[str, dict[str, float]] = {}
     for scope_name, scope_rows in (
@@ -1691,11 +1887,7 @@ def run_evidence(
     preds_by_arm["teamform_state_on_ridge_stack"] = tf_ridge
     preds_by_arm["raw_teamdaily_on_ridge_stack"] = add_raw_teamdaily(ridge_elig, x_prior)
     teams_present = sorted({t for g in eval_games for t in (g.home_team, g.away_team)})
-    rng_placebo = np.random.default_rng(BOOTSTRAP_SEED)
-    perm_teams = [teams_present[i] for i in rng_placebo.permutation(len(teams_present)).tolist()]
-    if perm_teams == teams_present:  # deterministic guard, effectively impossible
-        perm_teams = list(reversed(teams_present))
-    team_perm = dict(zip(teams_present, perm_teams, strict=True))
+    team_perm = deranged_team_perm(teams_present, BOOTSTRAP_SEED)
     placebo_team, _c, _a = team_state_preds(
         list(eval_games),
         labels,
@@ -1705,9 +1897,88 @@ def run_evidence(
     )
     preds_by_arm["teamform_state_on_b2b_teamid_placebo"] = placebo_team
     placebo_rec, _c2, _a2 = team_state_preds(
-        list(eval_games), labels, b2b_preds, residual_perm_seed=BOOTSTRAP_SEED
+        list(eval_games), labels, b2b_preds, within_team_residual_perm_seed=BOOTSTRAP_SEED
     )
     preds_by_arm["teamform_state_on_b2b_recency_placebo"] = placebo_rec
+    placebo_global, _c3, _a3 = team_state_preds(
+        list(eval_games), labels, b2b_preds, residual_perm_seed=BOOTSTRAP_SEED
+    )
+    preds_by_arm["teamform_state_on_b2b_global_shuffle_null"] = placebo_global
+
+    # N1/N2 diagnostics: alpha sensitivity and placebo distributions (labelled diagnostic;
+    # the predeclared primary alpha=0.08 and seed-535 placebo arms above are unchanged in role).
+    def _delta_vs_b2b(pred_map: Mapping[str, float]) -> float:
+        return _rmse_from_preds(labels, pred_map) - _rmse_from_preds(labels, b2b_preds)
+
+    true_state_delta = _delta_vs_b2b(tf_b2b)
+    alpha_sensitivity: dict[str, Any] = {
+        "label": "diagnostic_alpha_sensitivity_true_state_post_review_not_selection_primary_alpha_unchanged",
+        "primary_alpha": STATE_ALPHA,
+        "grid": {},
+    }
+    for alpha in ALPHA_GRID_DIAGNOSTIC:
+        pred_a, _ca, _aa = team_state_preds(
+            list(eval_games), labels, b2b_preds, config=TeamStateConfig(alpha=float(alpha))
+        )
+        alpha_sensitivity["grid"][str(alpha)] = {
+            "alpha": float(alpha),
+            "pooled_rmse": _rmse_from_preds(labels, pred_a),
+            "delta_vs_b2b_pooled": _delta_vs_b2b(pred_a),
+        }
+
+    def _placebo_distribution(kind: str) -> dict[str, Any]:
+        draws: list[dict[str, Any]] = []
+        for s in PLACEBO_SEEDS:
+            if kind == "team_id_deranged":
+                perm_s = deranged_team_perm(teams_present, int(s))
+                self_mapped = sum(1 for t in teams_present if perm_s[t] == t)
+                pred_s, _cs, _as = team_state_preds(
+                    list(eval_games),
+                    labels,
+                    b2b_preds,
+                    team_perm=perm_s,
+                    perm_is_update_only=True,
+                )
+            elif kind == "global_residual_shuffle":
+                self_mapped = None
+                pred_s, _cs, _as = team_state_preds(
+                    list(eval_games), labels, b2b_preds, residual_perm_seed=int(s)
+                )
+            else:  # within_team_order
+                self_mapped = None
+                pred_s, _cs, _as = team_state_preds(
+                    list(eval_games),
+                    labels,
+                    b2b_preds,
+                    within_team_residual_perm_seed=int(s),
+                )
+            draws.append(
+                {
+                    "seed": int(s),
+                    "delta_vs_b2b_pooled": _delta_vs_b2b(pred_s),
+                    "self_mapped_teams": self_mapped,
+                }
+            )
+        vals = sorted(float(d["delta_vs_b2b_pooled"]) for d in draws)
+        n_less_harmful = sum(1 for v in vals if v < true_state_delta)
+        return {
+            "kind": kind,
+            "seeds": list(PLACEBO_SEEDS),
+            "draws": draws,
+            "delta_min": vals[0],
+            "delta_median": float(np.median(np.asarray(vals, dtype=np.float64))),
+            "delta_max": vals[-1],
+            "true_state_delta_vs_b2b_pooled": true_state_delta,
+            "true_state_rank_from_least_harmful_1_based": n_less_harmful + 1,
+            "n_draws_less_harmful_than_true_state": int(n_less_harmful),
+            "note": "point deltas vs b2b (no bootstrap); seed-535 arms also carry paired week contrasts in scores",
+        }
+
+    placebo_distributions = {
+        "team_id_deranged": _placebo_distribution("team_id_deranged"),
+        "within_team_order_recency": _placebo_distribution("within_team_order"),
+        "global_residual_shuffle_null": _placebo_distribution("global_residual_shuffle"),
+    }
 
     # Corrections of the ridge-stack OOF errors on identical features.
     schedule_games = [h.forecast for h in history] + list(eval_games)
@@ -1833,28 +2104,35 @@ def run_evidence(
         key=lambda c: _rmse_from_preds(labels, preds_by_arm[c]),
     )
     ordered_eval = sorted(eval_games, key=lambda g: (g.day, g.game_id))
-    y_best = np.array([labels[g.game_id] for g in ordered_eval], dtype=np.float64)
-    sd_best_b2b = float(
-        np.std(
-            (y_best - np.array([preds_by_arm[best_primary][g.game_id] for g in ordered_eval])) ** 2
-            - (y_best - np.array([b2b_preds[g.game_id] for g in ordered_eval])) ** 2,
-            ddof=1,
-        )
+    power_block = candidate_power_analytic(
+        labels=labels,
+        candidate_preds=preds_by_arm[best_primary],
+        b2b_preds=b2b_preds,
+        prior_preds=prior_preds,
+        n_games=len(ordered_eval),
     )
-    sd_b2b_prior = float(
-        np.std(
-            (y_best - np.array([b2b_preds[g.game_id] for g in ordered_eval])) ** 2
-            - (y_best - np.array([prior_preds[g.game_id] for g in ordered_eval])) ** 2,
-            ddof=1,
-        )
-    )
-    analytic = analytic_illustration(
-        sd_best_b2b,
-        _rmse_from_preds(labels, preds_by_arm[best_primary]),
-        sd_b2b_prior,
-        _rmse_from_preds(labels, b2b_preds),
-        int(y_best.size),
-    )
+    # N5d: per-season frozen-ensemble stress RMSEs from the fixture (regular season only).
+    stress_per_season: dict[str, Any] = {
+        "label": "pooled_cohorts_in_fixture_536_block",
+        "per_season_regular_rmse": {},
+        "note": "per-season values computed here from fixture regular rows; playoffs remain separate cohorts",
+    }
+    if fixture_dir is not None:
+        from bil.evaluation import m12_reference as _ref
+
+        _fixture = _ref.read_fixture(fixture_dir)
+        _games_arr = _fixture.games
+        _season_col = np.asarray(_games_arr["season"])
+        _playoff_col = np.asarray(_games_arr["playoff"], dtype=bool)
+        _ym = np.asarray(_games_arr["margin"], dtype=np.float64)
+        _pe = np.asarray(_games_arr["ensemble_all_projected"], dtype=np.float64)
+        for _season in sorted(set(_season_col.tolist())):
+            _mask = (_season_col == _season) & ~_playoff_col
+            if int(np.sum(_mask)) > 0:
+                stress_per_season["per_season_regular_rmse"][str(int(_season))] = {
+                    "n_games": int(np.sum(_mask)),
+                    "frozen_ensemble_rmse": float(np.sqrt(np.mean((_ym[_mask] - _pe[_mask]) ** 2))),
+                }
 
     cold_audit = {
         row["arm"]: row.get("mean_cold_fallback_share")
@@ -1865,13 +2143,27 @@ def run_evidence(
     for cell in panel.eligibility:
         eligibility_records.append(cell.record())
     for cand in PRIMARY_CANDIDATES:
+        parents_used = list(PRIMARY_PARENTS[cand])
+        parent_audits = sorted(
+            {
+                ARM_AUDIT[p][0] if p in ARM_AUDIT else "control_expanding_matured_fits"
+                for p in parents_used
+            }
+        )
         eligibility_records.append(
             {
                 "fold_season": "both",
                 "arm": cand,
                 "status": "eligible",
                 "reason": "parents_pre_dev_constants_or_controls_plus_weekly_expanding_matured_fits_strictly_before_origin_and_2023_07_01",
-                "tuning_audit": "pre_dev_constants_fixed_constants_no_dev_selection_in_run",
+                "tuning_audit": (
+                    "pre_dev_constants_fixed_constants_no_dev_selection_in_run"
+                    if parent_audits == ["pre_dev_constants"]
+                    or set(parent_audits) <= {"pre_dev_constants", "control_expanding_matured_fits"}
+                    else "mixed:" + ",".join(parent_audits)
+                ),
+                "parent_audits": parent_audits,
+                "parents": parents_used,
                 "ancestor_label": "weekly_expanding_matured_pool_strictly_before_checkpoint",
             }
         )
@@ -1939,6 +2231,9 @@ def run_evidence(
                 "clip": STATE_CLIP,
                 "init": 0.0,
                 "update": "once per matured game day, after all same-day predictions",
+                "alpha_grid_diagnostic": list(ALPHA_GRID_DIAGNOSTIC),
+                "placebo_seeds": list(PLACEBO_SEEDS),
+                "provenance": "constants declared in this module before the sealed run; an initial 500-draw smoke run caught a placebo-isomorphism bug (since fixed and tested) and was discarded; no constant was tuned on dev-fold outcomes; alpha grid is a post-review diagnostic only",
             },
             "corr_ridge_lambda": CORR_RIDGE_LAMBDA,
             "spline_lambdas": [SPLINE_RIDGE_LAMBDA, SPLINE_HINGE_LAMBDA],
@@ -1959,6 +2254,10 @@ def run_evidence(
         "coefficient_audit": coef_audit,
         "leave_one_arm_out": {"eligible_ridge": loao_elig, "all10_ridge_diagnostic": loao_all10},
         "correction_checkpoints": corr_checkpoints,
+        "eligibility_assertion": eligibility_assertion,
+        "alpha_sensitivity_diagnostic": alpha_sensitivity,
+        "placebo_distributions": placebo_distributions,
+        "raw_teamdaily_comparator_note": "strawman_predeclared_non_decision_relevant: adding raw x_prior (coeff 1) to the calibrated ridge stack double-counts the team prior already inside the calibration scale; reported for completeness of the specified comparison, never a candidate for advancement",
         "team_state_audit_summary": {
             "on_b2b_season_resets": [
                 r for r in audit_b2b if r.get("event") == "season_boundary_roster_churn_shrink"
@@ -1981,12 +2280,14 @@ def run_evidence(
         "exposed_postselection_stress": {
             "label": "frozen_536_reference_post_selection_stress_only_not_in_dev_panels",
             "fixture_536": step0.get("fixture_536"),
+            "per_season": stress_per_season,
             "playoffs_separate": "fixture cohorts include playoff rows kept separate in verify_fixture counts; no playoff dev predictions are made",
         },
         "analytic_feasible_window_vs_best_primary": {
             "best_primary_by_pooled_rmse": best_primary,
-            "analytic": analytic,
-            "note": "planning illustration on the binding stronger control (roadmap/#637 scale); not a prospective claim",
+            **power_block,
+            "note": "planning illustration: control_a=b2b_control (binding stronger), control_b=prior_only_team; "
+            "sd series are candidate-minus-control paired squared-error differences (roadmap/#637 scale); not a prospective claim",
         },
         "margin_gates": scores["margin_gates_primary"],
         "verdict": {
@@ -2017,6 +2318,28 @@ def run_evidence(
     return evidence
 
 
+def _output_refusal_roots() -> tuple[Path, ...]:
+    """Trees an evidence output must stay outside (layout-robust, B0).
+
+    (a) the current working directory tree, (b) the parent tree of the ``bil``
+    package (``src/`` in a checkout, site-packages when pip-installed), and
+    (c) the historical checkout repo root (`__file__` parents[3]).  Detection
+    never assumes a checkout layout, so the guard fires identically installed.
+    """
+    import bil
+
+    roots = [
+        Path.cwd().resolve(),
+        Path(bil.__file__).resolve().parent.parent,
+        Path(__file__).resolve().parents[3],
+    ]
+    seen: list[Path] = []
+    for root in roots:
+        if root not in seen:
+            seen.append(root)
+    return tuple(seen)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="M12 regularized ensemble + team form (#639)")
     parser.add_argument("--data-root", type=Path, required=True)
@@ -2024,12 +2347,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--bootstrap-draws", type=int, default=BOOTSTRAP_DRAWS)
     args = parser.parse_args(argv)
-    repo = Path(__file__).resolve().parents[3]
-    try:
-        args.output.resolve().relative_to(repo.resolve())
-    except ValueError:
-        pass
-    else:
+    # Fail fast on output location before any input loading (B0).
+    resolved_output = args.output.resolve()
+    for root in _output_refusal_roots():
+        try:
+            resolved_output.relative_to(root)
+        except ValueError:
+            continue
         raise SystemExit(f"output must stay outside the repository: {args.output}")
     out = run_evidence(
         data_root=args.data_root,

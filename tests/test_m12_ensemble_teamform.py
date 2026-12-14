@@ -14,11 +14,16 @@ import pytest
 from bil.evaluation.m12_ensemble_teamform import (
     FEATURE_NAMES,
     TeamStateConfig,
+    _within_team_permuted_residuals,
+    _within_team_signed_residuals,
     add_raw_teamdaily,
     apply_boosted_correction,
     apply_ridge_correction,
     apply_spline_correction,
+    assert_panel_eligibility,
     build_correction_features,
+    candidate_power_analytic,
+    deranged_team_perm,
     evaluate_margin_gate,
     fit_boosted_correction,
     fit_logit2,
@@ -32,7 +37,18 @@ from bil.evaluation.m12_ensemble_teamform import (
     score_candidates,
     team_state_preds,
 )
-from bil.evaluation.m12_panels import ARM_AUDIT, B2B_CONTROL, DEV_CUTOFF, PRIOR_ONLY, ForecastGame
+from bil.evaluation.m12_panels import (
+    ARM_AUDIT,
+    B2B_CONTROL,
+    DEV_CUTOFF,
+    PRIOR_ONLY,
+    CandidateArm,
+    ForecastGame,
+    HistoryGame,
+    Panel,
+    SnapshotRecord,
+    build_panel,
+)
 
 TEAMS = ("A", "B", "C", "D")
 
@@ -447,11 +463,140 @@ def test_refuse_overwrite_run_evidence(tmp_path: Path) -> None:
         run_evidence(data_root=tmp_path, fixture_dir=None, output=target)
 
 
-def test_main_rejects_output_inside_repo(tmp_path: Path) -> None:
+def test_main_rejects_output_inside_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """B0: guard fires fail-fast (before any input loading) in any layout.
+
+    The inside path is derived from the cwd tree (monkeypatched to a fake repo
+    dir), not from the test file location, so this passes identically in a
+    checkout and in a pip-installed layout.  The data root does not exist: if
+    the guard did not fire first, this would raise FileNotFoundError instead.
+    """
+    import bil
     from bil.evaluation.m12_ensemble_teamform import main
 
-    repo = Path(__file__).resolve().parents[1]
-    inside = repo / "should-not-exist-639.json"
+    fake_repo = tmp_path / "fake-repo"
+    fake_repo.mkdir()
+    monkeypatch.chdir(fake_repo)
+    inside = fake_repo / "should-not-exist-639.json"
+    missing_data = tmp_path / "no-such-data-root"
     with pytest.raises(SystemExit, match="outside the repository"):
-        main(["--data-root", str(tmp_path), "--output", str(inside)])
+        main(["--data-root", str(missing_data), "--output", str(inside)])
     assert not inside.exists()
+    # Also refuse outputs inside the bil package tree even from an unrelated cwd.
+    monkeypatch.chdir(tmp_path)
+    inside_pkg = Path(bil.__file__).resolve().parent / "should-not-exist-639.json"
+    with pytest.raises(SystemExit, match="outside the repository"):
+        main(["--data-root", str(missing_data), "--output", str(inside_pkg)])
+    assert not inside_pkg.exists()
+
+
+# --- #653 repair: derangement / within-team placebo ------------------------------------------
+
+
+def test_deranged_team_perm_is_derangement_for_all_placebo_seeds() -> None:
+    teams30 = [f"T{i:02d}" for i in range(30)]
+    for seed in (535, 1001, 1002, 1003, 1004, 1005):
+        perm = deranged_team_perm(teams30, seed)
+        assert set(perm) == set(teams30)
+        assert set(perm.values()) == set(teams30)
+        assert all(perm[t] != t for t in teams30)
+    perm4 = deranged_team_perm(["A", "B", "C", "D"], 535)
+    assert all(perm4[t] != t for t in ("A", "B", "C", "D"))
+
+
+def test_within_team_permutation_preserves_team_multisets() -> None:
+    rng = np.random.default_rng(11)
+    games = _weekly_games(15)
+    labels = {g.game_id: float(rng.normal(0, 9)) for g in games}
+    base = {g.game_id: 0.0 for g in games}
+    orig = _within_team_signed_residuals(games, labels, base)
+    permuted = _within_team_permuted_residuals(games, labels, base, seed=535)
+    assert set(permuted) == set(orig)
+    for team in orig:
+        assert sorted(permuted[team]) == sorted(orig[team])
+    assert any(permuted[t] != orig[t] for t in orig)
+
+
+def test_within_team_recency_placebo_breaks_recovery() -> None:
+    games, labels, base = _persistent_bias_fixture()
+    true_pred, _c, _a = team_state_preds(games, labels, base)
+    placebo, _cp, _ap = team_state_preds(games, labels, base, within_team_residual_perm_seed=535)
+    late = games[-40:]
+    true_rmse = _rmse([(labels[g.game_id], true_pred[g.game_id]) for g in late])
+    placebo_rmse = _rmse([(labels[g.game_id], placebo[g.game_id]) for g in late])
+    # Within-team permutation preserves each team's residual level (multiset), so it need
+    # only lose the timing benefit: strictly worse than the true ordering here, and different.
+    assert placebo_rmse > true_rmse
+    assert any(abs(true_pred[k] - placebo[k]) > 1e-9 for k in true_pred)
+
+
+# --- #653 repair: power wiring ------------------------------------------------------------------
+
+
+def test_power_block_wiring_roles_and_perturbations() -> None:
+    rng = np.random.default_rng(12)
+    n = 300
+    y = rng.normal(2, 13, n)
+    labels = {f"G{i}": float(v) for i, v in enumerate(y)}
+    cand = {f"G{i}": float(v + rng.normal(0, 12)) for i, v in enumerate(y)}
+    b2b = {f"G{i}": float(v + rng.normal(0, 13)) for i, v in enumerate(y)}
+    prior = {f"G{i}": float(v + rng.normal(0, 13.5)) for i, v in enumerate(y)}
+    block = candidate_power_analytic(
+        labels=labels, candidate_preds=cand, b2b_preds=b2b, prior_preds=prior, n_games=n
+    )
+    assert block["control_a"] == B2B_CONTROL
+    assert block["control_b"] == PRIOR_ONLY
+    # rmse_a is the b2b *control* RMSE, never the candidate RMSE.
+    assert block["rmse_a_control"] == pytest.approx(
+        float(np.sqrt(np.mean([(labels[k] - b2b[k]) ** 2 for k in labels])))
+    )
+    assert block["candidate_rmse_pooled"] != pytest.approx(block["rmse_a_control"])
+    # SE for side a uses rmse_a (b2b) as its scale.
+    expected_se = block["sd_a"] / (2.0 * block["rmse_a_control"] * np.sqrt(n))
+    assert block["analytic"]["control_a"]["se_delta_rmse"] == pytest.approx(expected_se)
+    # Perturbing prior errors moves sd_b only; perturbing candidate moves both sds
+    # but leaves both control RMSEs unchanged.
+    prior2 = {k: v + float(rng.normal(0, 4)) for k, v in prior.items()}
+    block_p = candidate_power_analytic(
+        labels=labels, candidate_preds=cand, b2b_preds=b2b, prior_preds=prior2, n_games=n
+    )
+    assert block_p["sd_b"] != pytest.approx(block["sd_b"])
+    assert block_p["sd_a"] == pytest.approx(block["sd_a"])
+    assert block_p["rmse_a_control"] == pytest.approx(block["rmse_a_control"])
+    cand2 = {k: v + float(rng.normal(0, 4)) for k, v in cand.items()}
+    block_c = candidate_power_analytic(
+        labels=labels, candidate_preds=cand2, b2b_preds=b2b, prior_preds=prior, n_games=n
+    )
+    assert block_c["sd_a"] != pytest.approx(block["sd_a"])
+    assert block_c["sd_b"] != pytest.approx(block["sd_b"])
+    assert block_c["rmse_a_control"] == pytest.approx(block["rmse_a_control"])
+    assert block_c["rmse_b_control"] == pytest.approx(block["rmse_b_control"])
+
+
+# --- #653 repair: eligibility assertion ----------------------------------------------------------
+
+
+def _synthetic_panel_with_clean_arm() -> Panel:
+    all_games = _weekly_games(12)
+    history = [HistoryGame(g, 5.0) for g in all_games[:32]]
+    eval_games = all_games[32:]
+    records = {g.game_id: SnapshotRecord("m", "a" * 64, g.day, g.season) for g in eval_games}
+    arm = CandidateArm(
+        "clean_parent",
+        {g.game_id: 5.0 for g in eval_games},
+        snapshot_records=records,
+        tuning_audit="pre_dev_constants",
+    )
+    labels = {g.game_id: 5.0 for g in eval_games}
+    return build_panel(history, eval_games, eval_labels=labels, candidate_arms=[arm])
+
+
+def test_assert_panel_eligibility_passes_and_fails_closed() -> None:
+    panel = _synthetic_panel_with_clean_arm()
+    out = assert_panel_eligibility(panel, required=("clean_parent",))
+    assert out["assertion"] == "passed"
+    assert {c["arm"] for c in out["checked_cells"]} == {"clean_parent"}
+    with pytest.raises(ValueError, match="not pre_dev_constants"):
+        assert_panel_eligibility(panel, required=("epm_v2",))
+    with pytest.raises(ValueError, match="panel eligibility"):
+        assert_panel_eligibility(panel, required=("pipm_classic",))
