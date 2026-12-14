@@ -53,19 +53,46 @@ match #641's published v1 values (14012.605 / 13942.883).
 All arms share the #641 retained construction: #636 past-only skills, **v1
 training weights** (the #641 verdict), fixed v1 scoring shares, weekly
 expanding residual ridge (4000/8000), actual-point possession MSE on
-identical keys including fallbacks. Dev folds are earlier-only 2021-22 and
-2022-23 (prior on 2019-20 labels alone, residuals from 2020-21, disjoint
-label windows); every dev fit origin is strictly before 2023-07-01
-(fail-closed). EBV enters only through the imported #550 aggregation at
-each season opening: decay half-life 1.5 seasons, pseudocount 4000/side,
-possession-weighted leaf centering over active players (the frozen
-centering), frozen scales `s_O = 1.4627`, `s_D = 2.3294`, games strictly
-before the opening only, pricing season strictly before the row season.
-Missing-season/actor fallback: the zero leaf vector. The eight leaves are
-derived leaf-by-leaf from the imported aggregator (masked single-leaf
-calls), so all placements consume identical leaf values.
+identical keys including fallbacks. Dev folds are **own-fit** earlier-only
+2021-22 and 2022-23 (prior on 2019-20 labels alone, residuals from
+2020-21, disjoint label windows); every dev **own-fit** origin (skill
+prior, feature coefficients, OOF residualization, residual checkpoints)
+is strictly before 2023-07-01 (fail-closed). EBV enters only through the
+imported #550 aggregation at each season opening: decay half-life 1.5
+seasons, pseudocount 4000/side, possession-weighted leaf centering over
+active players (the frozen centering), frozen scales `s_O = 1.4627`,
+`s_D = 2.3294`, games strictly before the opening only, pricing season
+strictly before the row season. **Exception — ARC parent settings are
+outcome-informed on the dev seasons (B1 disclosure, PR #659 repair):**
+the frozen scales were fit jointly inside the pre-2023 development
+solves and the EBV/ridge settings (`h_box`, `K_ebv`, `λ_O`, `λ_D`,
+`h_lineup`) were *selected on the 2021–22 and 2022–23 dev folds by
+possession MSE*, then frozen in the final pre-2023-07-01 parent
+(`docs/research/arc-loki-methodology.md` §4.2, line 183;
+`data/processed/arc_loki/arc_v2/dev_selection.json` stage-1/stage-2
+grids, `dev_end = 2023-07-01`, single `frozen_s_o`/`frozen_s_d` — no
+per-fold dated scales are stored). Dev ARC placements therefore use
+**exposed-parent settings, not clean pre-origin parents**; only this
+module's own fits and the EBV row cutoffs are strictly pre-origin. A
+dated per-fold rerun with origin-specific scales is unavailable (the
+artifacts store only the single frozen scales; refitting them per
+origin would require re-running the upstream joint ARC solves — not
+done, out of scope). The direction is conservative-*inferred* for the
+drop verdict: the tuning minimised upstream ARC MSE on these very
+seasons (Inferred: likely favourable to EBV placements, not
+demonstrated for these placements — it did not optimise any of these
+placements' MSE), yet every placement is harmful on dev (Results). The
+#641 export is likewise only **verified/pinned, not consumed in
+scoring**: this study is rebased via the imported #641 machinery
+(dual panel, walk, `score_arm`), while the dated export CSV
+(SHA-256 `7568ae85…`, 221,450 rows) is pin-checked when passed and
+otherwise unused. Missing-season/actor fallback: the zero leaf vector.
+The eight leaves are derived leaf-by-leaf from the imported aggregator
+(masked single-leaf calls), so all placements consume identical leaf
+values.
 
-Placements, one at a time (weight 1.0; zero-weight identity audited):
+Placements, one at a time (weight 1.0; synthetic prior-level
+zero-weight/zero-EBV identities tested — see audit section for scope):
 
 | Placement | Where EBV enters |
 | --- | --- |
@@ -77,8 +104,10 @@ Placements, one at a time (weight 1.0; zero-weight identity audited):
 
 Secondary (unadjusted, outside the Holm family): centered offense-only and
 defense-only splits (other side held at the box baseline); shuffled-actor
-placebo (EBV permuted across players within season, seed 535) and
-stale-by-one-season time-shift placebo, both on the centered arm.
+placebo (EBV rows permuted across **all** panel players within season —
+including zero-leaf inactive players, so it dilutes/recentres EBV among
+active players rather than a pure actor shuffle among actives; seed 535)
+and stale-by-one-season time-shift placebo, both on the centered arm.
 
 **Context/eligibility.** The frozen #607 context head (through 2023-04-09)
 is inadmissible at dev origins, so dev scoring is context-free but matched
@@ -100,7 +129,9 @@ fail-closed-verifies before loading: ARC freeze SHA-256
 `33abced2…c4bdd2df6` (`docs/research/arc-loki-freeze-v2.json`), action_ev
 manifest SHA-256 `51bded85…585faff6090`, per-table SHA-256s recorded in the
 evidence, and (when passed) the #641 dated export SHA-256
-`7568ae85…e443657` with 221,450 rows. Output paths are isolated:
+`7568ae85…e443657` with 221,450 rows — verified and pinned as a
+rebase reference, **not consumed in scoring** (scoring runs through
+the imported #641 panel/walk/`score_arm` machinery). Output paths are isolated:
 exclusive-create evidence directory outside the repo, layout-robust guard
 (#639/#644 pattern) firing before any input loading in both checkout and
 installed layouts (tested).
@@ -117,7 +148,12 @@ installed layouts (tested).
 Whole-game intervals agree (pooled upper bounds +16.41 / +2.94 / +5.55 /
 +22.31). **Every placement is significantly worse than `none` on both dev
 folds**; Holm rejects because the harm is systematic, not because any
-placement helps. Offense-only (+2.26 [+1.28, +3.29]) and defense-only
+placement helps. This holds *despite* the B1 disclosure above: the ARC
+parent settings were tuned for upstream ARC on these dev seasons
+(Inferred: likely favourable to EBV placements, not demonstrated for
+these placements), so the dev harm is conservative-inferred evidence
+against them (own fits remain strictly pre-origin; the settings do
+not). Offense-only (+2.26 [+1.28, +3.29]) and defense-only
 (+1.79 [+0.57, +2.98]) centered splits are each independently harmful, so
 holding either side fixed does not rescue the placement. Safety slices
 show no >2% relative harm (largest: target-augmentation cold possessions
@@ -133,7 +169,7 @@ past-only provider: EBV augmentation/centering then injects noise that the
 weak prior cannot absorb. On the rebased stress folds (below)
 target augmentation recovers the #550 sign in two of three folds
 (per-fold values below) — consistent with a small, prior-quality-dependent effect that
-does not survive the earlier-only dev design. It is **not** evidence for
+does not survive the own-fit earlier-only dev design. It is **not** evidence for
 the dev folds, and the dev rules govern retention here.
 
 The OOF arm is the worst (+19.88 pooled): its defense residualization
@@ -144,32 +180,60 @@ definition is applied as written; the instability is itself the finding:
 the double-credit correction, fitted this way, destroys the box signal.
 
 Placebos (pooled dev, unadjusted): shuffled-actor centered +5.36
-[+3.70, +7.01] (worse than true centered +3.94 — actor identity matters
-relatively), but stale-by-one-season centered **+2.45 [+0.86, +4.08]** is
-*better* than correctly-timed centered. Timing specificity therefore
-fails: correctly dated EBV is more harmful than year-old EBV. Among
-harmful variants no placement beats `none`, so no actor/timing claim is
-retained.
+[+3.70, +7.01] (point estimate worse than true centered +3.94; note the
+shuffle permutes across all panel players including zero-leaf inactive
+players, so it also dilutes/recentres EBV among actives — see Design),
+but stale-by-one-season centered has a *lower point estimate*, **+2.45
+[+0.86, +4.08]**, than correctly-timed centered **+3.94 [+2.25, +5.72]**.
+The intervals overlap substantially, no paired stale-vs-correct contrast
+was computed, and one-season-stale EBV is highly correlated with correct
+EBV under the 1.5-season half-life — so no timing-specificity claim is
+made in either direction. What stands is narrower: no placement beats
+`none`, so no actor/timing claim is retained.
 
 ## Conservation / identity audit
 
-* **Leaf ownership:** per-season leaf sums reproduce the direct imported
-  `decayed_ebv_at` side sums exactly (max abs error 0.0, all 7 openings).
-* **Signed-point conservation:** exposure-weighted leaf means are 0 to
-  ≤ 3.4e-15 per opening (leaf centering holds on loaded rows); v1 unit
-  exposure conserved (max per-possession weight-sum error 2.2e-16;
-  1,993,348 possessions, 2,473,101 segments loaded 2018–2025).
-* **Zero-weight identity:** synthetic tests assert exact prediction
-  equality at weight 0 for target (examples unchanged), centered and OOF
-  (leaf coefficients 0, skill block unchanged), and feature (zero EBV
-  columns → zero leaf coefficients → baseline predictions).
+* **Leaf extraction consistency (near-circular, labelled as such):**
+  per-season leaf sums reproduce the direct imported `decayed_ebv_at`
+  side sums (max abs error 0.0, all 7 openings). This compares the
+  masked single-leaf extraction against the *same* upstream aggregation
+  function, so it verifies the extraction arithmetic only — it is not
+  an independent check of the upstream EBV pricing.
+* **Leaf centering / unit exposure (checked here):** exposure-weighted
+  leaf means are 0 to ≤ 3.4e-15 per opening on loaded rows (the
+  imported aggregator's leaf-centering property holds on its output);
+  v1 unit exposure conserved (max per-possession weight-sum error
+  2.2e-16; 1,993,348 possessions, 2,473,101 segments loaded
+  2018–2025).
+* **Signed-point conservation / made–missed ownership (relied upon,
+  not re-verified end-to-end):** the real-data conservation and
+  ownership properties of the EBV leaves are inherited from the
+  upstream action-EV construction (`bil.models.arc_loki.action_ev`
+  as-of tables, loaded via `bil.models.m12_ablations.load_ebv_rows`
+  with its pricing-season < row-season assert). This study does not
+  re-derive or end-to-end verify that upstream accounting; synthetic
+  tests check only row attribution on fixture rows (conversion leaf to
+  the making player, selection leaf to the other player, on-cutoff row
+  excluded, inactive player zero).
+* **Zero-weight identity (synthetic, prior-level only):** tests assert
+  exact prediction equality at weight 0 at the *prior/example level*
+  for target (examples unchanged) and centered/OOF (leaf coefficients
+  0, skill block unchanged). The feature-input check is a zero-EBV
+  *allclose* identity (atol 1e-9: zero EBV columns → zero leaf
+  coefficients → baseline predictions), not a weight-0 exact identity.
+  No end-to-end real-data `score_arm` byte-identity check at zero
+  weight was run; claims are limited accordingly.
 * **No double credit:** placements are mutually exclusive by construction
   (single placement argument; composite names fail closed); side splits
-  hold the other side exactly at baseline (asserted in tests); the OOF arm
+  hold the other side at baseline (exact equality asserted in synthetic
+  prior-level tests); the OOF arm
   additionally removes the box-correlated EBV component by construction.
 * **Fail-closed clocks:** EBV cutoff strictly earlier (on-cutoff row
-  excluded in tests); dev origins ≥ 2023-07-01 rejected; frozen context
-  head inadmissible at dev origins; pin mismatches refuse to score.
+  excluded in tests); dev own-fit origins ≥ 2023-07-01 rejected; frozen
+  context head inadmissible at dev origins; pin mismatches refuse to
+  score. Exception (B1): the frozen ARC parent settings themselves were
+  selected on the dev seasons — own fits are pre-origin, the inherited
+  settings are exposed-parent (Design section).
 
 ## Post-selection stress (exposed; unadjusted; separate)
 
@@ -184,7 +248,17 @@ Context-matched vs the frozen ten-arm on shared fixture keys
 as #641). Centered widens the gap on Gold (+15.26 / +14.00) and narrows it
 slightly on Silver (+11.57); feature narrows it by 0.7–2.4 on this subset
 despite being worse on full keys; target trails by ≈ +28–32 on the subset;
-OOF ≈ +13–14. Frozen `matched_arc` MSEs: 14157.9 / 14360.0 / 14283.3;
+OOF ≈ +13–14. **Level caveat for the target row (unverified):** target
+augmentation is ≈ 0 vs `none` on the full stress keys *without* context
+but trails the ten-arm by ≈ +28–32 context-matched (vs `none` ≈ +13.5).
+A plausible mechanism — labelled plausible, not verified — is that the
+context-matched construction (`matched_hca + pred − intercept_res`)
+removes each arm's residual intercept per eval row, which may absorb a
+prior-level shift differently across arms. A level-free ten-arm
+comparison is not computable from the stored evidence (per-arm mean
+errors / sufficient statistics on the context-matched subset were not
+saved), so no level-free ten-arm figure is claimed. Frozen
+`matched_arc` MSEs: 14157.9 / 14360.0 / 14283.3;
 two-arm `ensemble_base`: 14155.3 / 14355.6 / 14282.7. **No placement adds
 value beyond the full ten-arm on stress, and none improves the BIL-only
 comparison on dev** — by the stop rule this is substitution/redundancy
@@ -204,11 +278,18 @@ no reconstructed leave-out number is fabricated.
 
 **No placement is supported; retain `none` (v1 weights, #636 past-only)
 and drop redundant ARC action credit on this evidence.** Target
-augmentation's #550 stress gain does not transfer to the earlier-only dev
-folds under the corrected update (+13.15 pooled, Holm-significant harm);
+augmentation's #550 stress gain does not transfer to the own-fit
+earlier-only dev folds under the corrected update (+13.15 pooled,
+Holm-significant harm);
 the untested centered placement is harmful on both dev folds and both
 sides; the OOF residualization is unstable on defense; feature input is
-harmful; and the stale-timing placebo beats correct timing. The ten-arm
+harmful; and the stale-timing placebo's point estimate is lower than
+correct timing's (overlapping intervals, no paired test — no timing
+claim either way). The dev harm holds despite the ARC parent settings
+having been tuned for upstream ARC on the dev seasons (Inferred:
+likely favourable to EBV placements, not demonstrated for these
+placements; B1), which makes the drop verdict conservative-inferred.
+The ten-arm
 freeze and all upstream ARC studies are preserved untouched; frozen
 artifacts are byte-identical (no tracked file modified).
 
@@ -218,11 +299,24 @@ artifacts are byte-identical (no tracked file modified).
   placement effects may interact with prior quality (the stress folds
   hint target augmentation needs the multi-season prior). The dev design
   is the governing test per the roadmap, so this bounds, not rescues,
-  the placements.
+  the placements. ("Rebased" throughout means via the imported #641
+  machinery, with the #641 export pin-verified but not consumed in
+  scoring.)
 * EBV is static within a season (season-opening snapshot); within-season
   dated EBV updating is untested here.
-* Centered/frozen scales are the published ARC scales, not refit; a
-  jointly refit scale inside the solve (upstream ARC) is a different arm.
+* **ARC parent settings are exposed on the dev seasons (B1):** the
+  published frozen scales `(s_O, s_D)` and the selected
+  `(h_box, K_ebv, λ_O, λ_D, h_lineup)` were tuned on 2021–22/2022–23 by
+  possession MSE (methodology §4.2 line 183; `dev_selection.json`
+  grids) and are used here as-is, not refit per dev origin — a dated
+  per-origin rerun is unavailable because the artifacts store only the
+  single frozen scales. Dev ARC placements are therefore
+  exposed-parent-setting comparisons, not clean pre-origin-parent
+  comparisons; the tuning minimised upstream ARC MSE on those seasons
+  (Inferred: likely favourable to EBV placements, not demonstrated for
+  these placements), so their dev harm is conservative-inferred. A
+  jointly refit scale inside the solve
+  (upstream ARC) remains a different arm.
 * Context-matched dev comparison is unavailable (frozen head inadmissible
   pre-2023); dev arms are context-free matched, ten-arm stress is
   dev-tuned diagnostic per #637.
@@ -256,9 +350,47 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_arc_prior.py -q
 ```
 
 Evidence JSON pins the ARC freeze/manifest/table SHAs, the #641 export SHA
-(221,450 rows), module SHA, EBV audit, per-fold/pooled contrasts with
-level/calibration decomposition, Holm family, verdicts and the ten-arm
-stress block. One earlier sealed attempt failed fast on a missing
-`ftaware` targets key in the imported examples builder (before any
-scoring; no output written); the fix passes both weight keys and the
-rerun above is the sealed one.
+(221,450 rows — pin-verified, not consumed in scoring), module SHA,
+EBV audit, per-fold/pooled contrasts with level/calibration
+decomposition, Holm family, verdicts and the ten-arm stress block.
+One earlier sealed attempt failed fast on a missing `ftaware` targets
+key in the imported examples builder (before any scoring; no output
+written); the fix passes both weight keys and the rerun above is the
+sealed one.
+
+## Repair note (PR #659 review)
+
+Doc-only repair; **no module code or comments were edited** (path
+taken: preferred doc+handoff-only path, so the evidence module-SHA
+pin `9743264e…` continues to match the committed module byte-for-byte
+and no rerun was needed). **B1:** the Design-section clock statement
+now discloses that the frozen ARC scales and EBV/ridge settings were
+selected on the 2021–22/2022–23 dev folds by possession MSE
+(verified directly: `arc-loki-methodology.md` §4.2 line 183;
+`arc_v2/dev_selection.json` — `dev_end 2023-07-01`, stage-1 grid of
+100 cells with best `(h_lineup 1.5, h_box 1.5, K_ebv 4000)`, single
+`frozen_s_o`/`frozen_s_d`, no per-fold dated scales), that dev ARC
+placements are therefore exposed-parent-setting comparisons, that a
+dated per-origin rerun is unavailable, and that the dev harm holds
+despite tuning for upstream ARC on those seasons (Inferred: likely
+favourable to EBV placements, not demonstrated for these placements;
+conservative-inferred for the drop verdict). **N1:**
+conservation/ownership relabelled —
+leaf-centering and unit-exposure checks performed here, masked-vs-
+direct comparison flagged near-circular, upstream action-EV
+conservation/ownership relied upon rather than re-verified. **N2:**
+zero-weight identities scoped to synthetic prior-level tests
+(feature = zero-EBV allclose); no end-to-end `score_arm` byte-identity
+claim. **N3:** stale-placebo wording weakened to point-estimate /
+overlapping-interval / no-paired-test (1.5-season half-life implies
+high stale-vs-correct correlation). **N4:** shuffled placebo labelled
+as permuting across all panel players including zero-leaf inactive
+players. **N5:** target-arm level caveat added (plausible, unverified
+intercept-removal mechanism; level-free ten-arm figure not computable
+from stored evidence). **N6:** "#641 export verified/pinned, not
+consumed in scoring; rebased via imported #641 machinery" stated at
+the Design, pin-audit and Limitations claims. No scored number
+changes; verdict unchanged. Focused re-review nits (same repair):
+every tuning-"favour" claim is now inferred-labelled (tuning
+minimised upstream ARC MSE, not these placements'), and every
+"earlier-only" claim is scoped to own fits.
