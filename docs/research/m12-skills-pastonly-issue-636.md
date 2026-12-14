@@ -4,7 +4,7 @@
 
 Module: `src/bil/models/m12_skills_v2.py` (version `m12-skills-pastonly-issue-636-v2`),
 an additive versioned path importing the frozen v1 internals. No v1 file is
-modified. Tests: `tests/test_m12_skills_pastonly.py` (14 tests). Machine-readable
+modified. Tests: `tests/test_m12_skills_pastonly.py` (15 tests). Machine-readable
 corrected summary: `m12-skills-pastonly-issue-636-evidence.json` (this directory).
 Committed rerun/audit script: `scripts/m12_skills_pastonly_rerun_636.py` (see
 Reproduction).
@@ -77,7 +77,10 @@ separately, and reject per row with typed `RowRejectReason`s: missing/absent
 legacy unflagged rows only via explicit `allow_legacy_unflagged=True` opt-in),
 invalid flag combinations, missing/non-finite fields, and **late rows checked
 inside the partition** (`residual_fit_through >= origin_date` →
-`LATE_ORIGIN`). Identical duplicates keep the first row; a conflicting
+`LATE_ORIGIN`; `residual_fit_through` itself is a required field — missing or
+empty is `MISSING_FIELD` in every mode, so the late check cannot be skipped by
+omitting the column; pace rows have no analogous fit-through field, their
+cutoff *is* the origin). Identical duplicates keep the first row; a conflicting
 duplicate drops the key from the forecast table entirely (both rows excluded,
 reasons retained for both — in audit/non-strict mode too). `load_*_v2` /
 `audit_ratings_csv_v2` require a SHA-256 pin by default (`require_pin=True`;
@@ -152,12 +155,12 @@ ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
 # Fold rerun with run_evidence map parity (~165 s, Gold 2023–24):
 PYTHONPATH=src "$ROOT/.venv/bin/python" scripts/m12_skills_pastonly_rerun_636.py \
   --data-root "$ROOT/data" --fold gold_2023_24 \
-  --output-dir /private/tmp/bil636-fold3
+  --output-dir /private/tmp/bil636-fold4
 # Loader audit on the pinned #548 ratings CSV (writes appearance_only.csv):
 PYTHONPATH=src "$ROOT/.venv/bin/python" scripts/m12_skills_pastonly_rerun_636.py \
   --ratings-csv /private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12548/ratings.csv \
   --ratings-sha256 7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6 \
-  --output-dir /private/tmp/bil636-audit2
+  --output-dir /private/tmp/bil636-audit3
 ```
 
 Repair rerun results (Gold 2023–24, map parity): v1 combined MSE
@@ -168,8 +171,8 @@ rounding gives `14053.50`), v1 prior `14071.244557170468`, v1 on-court
 on-court `0.0` — identical to the scratch harness to all reported digits
 (prediction arrays content-identical), so **no published corrected number
 moves**; the authoritative values are the exact ones above. External arrays
-for this rerun: `/private/tmp/bil636-fold3/arrays-{v1,v2}.npz` (SHA-256 in its
-`evidence.json`); audit evidence: `/private/tmp/bil636-audit2/evidence.json`
+for this rerun: `/private/tmp/bil636-fold4/arrays-{v1,v2}.npz` (SHA-256 in its
+`evidence.json`); audit evidence: `/private/tmp/bil636-audit3/evidence.json`
 (428,265 forecast + 467 scoring-only, 0 rejected, 0 loader mismatches).
 
 ## Affected-path exposure (#549 / #550 / #570 / #607)
@@ -219,6 +222,6 @@ folds.
   conservative omission (less data at the 2020 refit), not a leak.
 * v1 evidence files and hashes are untouched; corrected arrays are external
   (scratch: `/private/tmp/bil636-*.npz`, SHA-256 in the evidence JSON;
-  repair rerun: `/private/tmp/bil636-fold3/arrays-*.npz`, SHA-256 in its
+  repair rerun: `/private/tmp/bil636-fold4/arrays-*.npz`, SHA-256 in its
   `evidence.json` there). Exploratory 2022–23 fold: affected 1/1, not rerun,
   no corrected numbers reported.

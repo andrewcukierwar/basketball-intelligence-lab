@@ -38,9 +38,11 @@ Past-only scheme (frozen constants):
   (realized participation on the origin date without strictly-earlier
   evidence) are exported separately and never feed forecast inputs.
   Duplicate, conflicting (key dropped entirely), late
-  (``residual_fit_through >= origin_date``, checked inside the partition),
-  unpinned or flag-missing rating/pace rows are rejected with typed
-  reasons retained per row. Loaders require a SHA-256 pin by default
+  (``residual_fit_through >= origin_date``, checked inside the partition;
+  the field itself is required, so omitting it is ``MISSING_FIELD``),
+  unpinned or flag-missing rating rows are rejected with typed
+  reasons retained per row. (Pace rows have no fit-through field — their
+  cutoff *is* the origin — so no late mirror applies there.) Loaders require a SHA-256 pin by default
   (``require_pin=True``; explicit opt-out only for synthetic fixtures).
 """
 
@@ -479,6 +481,9 @@ RATING_REQUIRED_FIELDS = (
     "scoring_intercept_per100",
     "prior_appearances",
     "fold_label",
+    # Required so the late-origin check inside the partition can never be
+    # skipped by omitting the column: missing/empty -> MISSING_FIELD.
+    "residual_fit_through",
 )
 
 
@@ -515,9 +520,13 @@ def partition_rating_rows(
     Appearance-only rows are retained separately for scoring diagnostics.
     Identical duplicates keep the first row; a *conflicting* duplicate drops
     the key from the forecast table entirely (both rows excluded, typed
-    reasons retained for both). Rows whose ``residual_fit_through`` is on or
-    after ``origin_date`` are rejected ``LATE_ORIGIN`` here, inside the
-    partition. Every rejection keeps its typed reason.
+    reasons retained for both). ``residual_fit_through`` is a required field:
+    missing/empty is rejected ``MISSING_FIELD`` (in every mode — the typed
+    reason is retained in audit/non-strict returns and raised in strict
+    loads), so the late check below can never be bypassed by omitting the
+    column. Rows whose ``residual_fit_through`` is on or after
+    ``origin_date`` are rejected ``LATE_ORIGIN`` here, inside the partition.
+    Every rejection keeps its typed reason.
     """
     forecast: dict[tuple[str, int], dict[int, RatingRowV2]] = {}
     seen: dict[tuple[str, int, int], tuple[RatingRowV2, int]] = {}
@@ -770,6 +779,14 @@ def parse_pace_rows(
 
     Identical duplicates keep the first row; a conflicting duplicate drops
     the game entirely (both rows excluded, reasons retained for both).
+
+    No late-origin mirror applies here: unlike rating rows there is no
+    fit-through date in the pace schema to compare against the origin. The
+    pace timing field (``cutoff_eastern_midnight`` in the #553 CSV) *is* the
+    origin — midnight Eastern on the game date by construction (all 6,150
+    pinned rows) — so the ratings rule (fit-through strictly before origin)
+    has no analogue; a missing timing column therefore cannot skip a check
+    that does not exist for this schema.
     """
     out: dict[int, float] = {}
     seen_pace: dict[int, tuple[float, int]] = {}

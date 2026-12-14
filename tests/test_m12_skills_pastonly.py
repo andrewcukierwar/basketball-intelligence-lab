@@ -207,6 +207,7 @@ def _rating_row(player: int, net: float, **overrides: object) -> dict[str, objec
         "fold_label": "gold_2023_24",
         "in_prior_evidence_universe": "True",
         "appearing_on_origin_date": "True",
+        "residual_fit_through": "2023-10-23",
         "fallback_status": "supported",
     }
     row.update(overrides)
@@ -320,6 +321,24 @@ def test_late_residual_row_rejected_inside_partition() -> None:
     table = partition.forecast_table[("gold_2023_24", date(2023, 10, 24).toordinal())]
     assert set(table) == {2}
     assert [r.reason for r in partition.rejected_rows] == [RowRejectReason.LATE_ORIGIN]
+
+
+def test_missing_residual_fit_through_rejected_not_admitted() -> None:
+    # Reviewer probe verbatim: no residual_fit_through column, otherwise valid,
+    # prior-evidence flag True -> must NOT enter the forecast table silently.
+    no_column = {k: v for k, v in _rating_row(1, 1.0).items() if k != "residual_fit_through"}
+    partition = partition_rating_rows([no_column])
+    assert partition.forecast_table == {}
+    assert partition.scoring_only_rows == ()
+    assert [r.reason for r in partition.rejected_rows] == [RowRejectReason.MISSING_FIELD]
+    # Empty-string variant rejected identically; a present stale date admits.
+    empty = _rating_row(1, 1.0, residual_fit_through="")
+    empty_partition = partition_rating_rows([empty])
+    assert empty_partition.forecast_table == {}
+    assert [r.reason for r in empty_partition.rejected_rows] == [RowRejectReason.MISSING_FIELD]
+    present = partition_rating_rows([_rating_row(1, 1.0, residual_fit_through="2023-10-23")])
+    assert present.rejected_rows == ()
+    assert set(present.forecast_table[("gold_2023_24", date(2023, 10, 24).toordinal())]) == {1}
 
 
 def test_unpinned_rejected_by_default(tmp_path: Path) -> None:
