@@ -41,7 +41,8 @@ The maintainer kept #48 open and put #486 on hold.
   not accumulate passively.
 - The `pregame-lineups` job (#489) is not installed. The installed local-capture runtime
   dates from Dec 3, before PR #519.
-- The latency monitor's `--until 2026-12-13` window has ended.
+- The latency monitor's 14-date window (ADR-0049) ended on 2026-12-13 as planned. Its
+  `report` output is the input ADR-0049 was waiting on and is now due.
 - The #44 shadow plist runs through 2027-01-15. The Dec 7–8 days are missing after
   freetsa rejected the requests, and freetsa has returned HTTP 500 since Dec 12, with
   the Sectigo fallback used instead.
@@ -57,11 +58,12 @@ The maintainer kept #48 open and put #486 on hold.
 ## Blockers and remaining risks
 
 The maintainer decisions are listed in the final session report: #48 revisions, #170
-forecast job, #489 install, #283 priority, #44 TSA reconciliation, latency-monitor
-window and #502 pilot.
+forecast job, #489 install, #283 priority, #44 rollback drill, #55 end date, #501 and the
+#502 pilot.
 
 ## Next actions
 
 - Verify the first scheduled expanded tracking receipt (Monday 15:50 Eastern), then close #483.
+- Generate the latency-monitor `report` for the ADR-0049 deferral.
 - Resume #486 after the maintainer decisions. Repoint the builder at the mirror receipts
   or close it as a completed negative result.

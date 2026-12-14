@@ -350,6 +350,8 @@ Nov 30 onward.
 The jobs keep their Monday schedule: roster at 15:35 and tracking at 15:50
 Eastern.
 
-The latency monitor's installed `--until` date is 2026-12-13. The job stays
-loaded, but runs after that date are no-ops, so it no longer records source
-update times. Restarting it needs a new `--until` date from the maintainer.
+The latency monitor completed its 14-UTC-date window, which ADR-0049
+approved, on 2026-12-13 as planned. The job stays loaded, but runs after its
+`--until` date are no-ops. ADR-0049 defers the next-day admission and
+ADR-0040/0041 decisions until this window ends, so its `report` output is
+now due.
