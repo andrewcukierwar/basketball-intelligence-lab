@@ -2,7 +2,7 @@
   "candidate": null,
   "candidate_blocks": [],
   "combination_blocks": null,
-  "content_sha256": "67660a25523e9e5b802f1036f6079301857d7de1bd150cd8d3cae7ef091c7b3f",
+  "content_sha256": "3cadb869e0b44ac994cf329157e9b3f9178f6be409dbc040f29dd91bfa9864c7",
   "dev_input_sha256": {
     "issue637": "de9d00e56cc2e6b476878fa4dc05ee9d0d1c9b9da561f89acdf41e22d020733d",
     "issue639": "8544fb9974a38adc84da8caffc243fd7f3e058d50df7018c8cdd3915c7e845c4",
@@ -24,7 +24,7 @@
       "use": "historical veto only; never reselect or fit on exposed results"
     }
   },
-  "frozen_at_utc": "2026-12-14T08:16:35.189466+00:00",
+  "frozen_at_utc": "2026-12-14T08:19:43.881078+00:00",
   "historical_veto_rule": "For each full ten-arm control, require a strictly negative candidate-minus-control margin RMSE point estimate in each Gold season, pooled Gold and Silver. A tie or loss anywhere vetoes the candidate. A missing mandatory control, <95% paired schedule coverage or <20 nonempty weeks in any of those panels means insufficient evidence. Both outcomes stop advancement. Report intervals, calibration and safety slices. No tuning, replacement or superiority claim follows from these inspected games.",
   "issue": 648,
   "promotion_rule_quoted_not_claimed": "Only an untouched prospective test after N and separate authorization can justify a game replacement. Against the full ten-arm incumbent and its matched-minutes version separately require a reduction >=max(0.05 points, 1% of control margin RMSE), upper 95% paired week bound <0, >=95% paired and verifiably scored schedule coverage, >=20 nonempty weeks, the preregistered sample and no >2% relative loss increase on a required safety slice. Limit win log-loss degradation to 0.001, absolute mean margin error to 1 point and absolute home-win probability bias to 0.02. Require independent reproduction.",

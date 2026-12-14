@@ -432,8 +432,12 @@ def extract_639_summary(ev639: Mapping[str, Any], configs: Sequence[DevConfig]) 
     for name, cfg in primary.items():
         contra = _dig(pooled, "contrasts_primary", f"{name}_minus_{B2B_CONTROL}", "week")
         assessment = earned_assessment(cfg)
+        arm = _dig(pooled, "arms", name)
         rows[name] = {
             "pooled_rmse": cfg.pooled_rmse,
+            "n_scored_pooled": int(arm["n_scored"]),
+            "coverage_pooled": _float(arm["coverage"]),
+            "n_fallback_pooled": int(arm["n_fallback"]),
             "pooled_delta_vs_b2b": _float(contra["delta_rmse"]),
             "pooled_week_ci95_vs_b2b": contra["ci95"],
             "pooled_delta_vs_prior_only": _float(
@@ -485,6 +489,26 @@ def extract_642_block(ev642: Mapping[str, Any]) -> dict[str, Any]:
             ),
             "portable_minus_bil_level_delta_mse": _float(vs_bil["delta_mse"]),
             "portable_minus_bil_level_ci95": vs_bil["ci_mse95"],
+            "post_trade_portable_minus_bil_delta_mse": _float(
+                _dig(
+                    ev642,
+                    "pooled_slices",
+                    "traded_defender",
+                    anchor,
+                    "portable_vs_bil",
+                    "delta_mse",
+                )
+            ),
+            "scheme_changed_portable_minus_bil_delta_mse": _float(
+                _dig(
+                    ev642,
+                    "pooled_slices",
+                    "scheme_changed_team",
+                    anchor,
+                    "portable_vs_bil",
+                    "delta_mse",
+                )
+            ),
         }
 
     k0 = _dig(ev642, "k0", "folds", "2022", "portable", "primary_supported_vs_boxprior")
