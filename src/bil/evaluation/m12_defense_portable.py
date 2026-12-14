@@ -34,10 +34,12 @@ Design (dev folds 2021-22 / 2022-23, earlier-only):
 * Swaps hold DARKO then EPM v2 offense and a common prior-season intercept
   fixed and swap only defense (base / ARC / xPM / corrected BIL /
   portable / portable+steals / team-only / portable+#486 / shuffle
-  placebo).  Primary metric predeclared: future possession MSE under
-  dated earlier-only per-arm calibration (#549 convention), with raw
-  level (common prior-season intercept) and level-free views reported;
-  raw level never decides alone (centering-convention artifact).
+  placebo).  Primary metric declared after pilot, before the sealed run:
+  future possession MSE under dated earlier-only per-arm calibration
+  (a pilot-informed choice of this study; the level-free view is the
+  #549 deciding convention), with raw level (common prior-season
+  intercept) and level-free views reported; raw level never decides
+  alone (centering-convention artifact).
   A general defense claim requires a paired benefit in BOTH offensive
   anchors (see ``evaluate_verdict``), shuffle/team-only falsification,
   trade-transfer evidence, and the K0 gates (player-clustered 95% upper
@@ -632,6 +634,7 @@ def holm_adjust(pvalues: Mapping[str, float], *, alpha: float = 0.05) -> dict[st
 class BilOrigin:
     player_id: IntArray
     def_per100: FloatArray
+    prior_def_per100: FloatArray
     off_per100: FloatArray
     team_id: IntArray
     fallback_status: tuple[str, ...]
@@ -645,6 +648,7 @@ EXPORT_REQUIRED = (
     "team_id_at_origin",
     "off_per100",
     "def_per100",
+    "prior_def_per100",
     "net_per100",
     "residual_fit_through",
     "fallback_status",
@@ -664,7 +668,7 @@ def read_export_641(
     file_sha = digest.hexdigest()
     if expected_sha256 is not None and file_sha != expected_sha256:
         raise ValueError(f"#641 export SHA-256 mismatch: {file_sha} != pinned {expected_sha256}")
-    grouped: dict[tuple[int, date], list[tuple[int, float, float, int, str, float]]] = {}
+    grouped: dict[tuple[int, date], list[tuple[int, float, float, float, int, str, float]]] = {}
     rows = 0
     folds: dict[str, int] = {}
     with path.open(newline="", encoding="utf-8") as handle:
@@ -693,6 +697,7 @@ def read_export_641(
                 (
                     int(row["player_id"]),
                     def_v,
+                    float(row["prior_def_per100"]),
                     off_v,
                     int(float(row["team_id_at_origin"])) if row["team_id_at_origin"] else 0,
                     str(row["fallback_status"]),
@@ -710,10 +715,11 @@ def read_export_641(
         days[key] = BilOrigin(
             player_id=np.array(ids, dtype=np.int64),
             def_per100=np.array([e[1] for e in entries_sorted], dtype=np.float64),
-            off_per100=np.array([e[2] for e in entries_sorted], dtype=np.float64),
-            team_id=np.array([e[3] for e in entries_sorted], dtype=np.int64),
-            fallback_status=tuple(e[4] for e in entries_sorted),
-            exposure_def_before=np.array([e[5] for e in entries_sorted], dtype=np.float64),
+            prior_def_per100=np.array([e[2] for e in entries_sorted], dtype=np.float64),
+            off_per100=np.array([e[3] for e in entries_sorted], dtype=np.float64),
+            team_id=np.array([e[4] for e in entries_sorted], dtype=np.int64),
+            fallback_status=tuple(e[5] for e in entries_sorted),
+            exposure_def_before=np.array([e[6] for e in entries_sorted], dtype=np.float64),
         )
     audit = {
         "rows": rows,
@@ -805,11 +811,15 @@ def evaluate_verdict(
             "team-only adjustment explains the gain (route team signal to team comparison)"
         )
     if k0_overall_ub is None or not float(k0_overall_ub) < 0:
-        reasons.append("K0 overall player-clustered 95% upper bound not <0")
+        reasons.append(
+            "K0 overall (informative 2022, supported-only, vs box prior) player-clustered 95% upper bound not <0"
+        )
     if k0_low_n < 100:
         reasons.append(f"K0 below-15MPG support inadequate (n={k0_low_n}<100, precision first)")
     elif k0_low_ub is None or not float(k0_low_ub) <= 0.05:
-        reasons.append("K0 below-15MPG upper bound exceeds +0.05")
+        reasons.append(
+            "K0 below-15MPG (informative 2022, supported-only, vs box prior) upper bound exceeds +0.05"
+        )
     if not trade_ok:
         reasons.append("post-trade transfer evidence inadequate or non-positive")
     return (len(reasons) == 0), reasons
@@ -1091,8 +1101,14 @@ def _k0_defense_compare(
     *,
     draws: int,
     seed: int,
+    clusters: IntArray | None = None,
 ) -> dict[str, Any]:
-    """Centered defense RMSE delta with player-cluster (player) bootstrap."""
+    """Centered defense RMSE delta with player-cluster bootstrap.
+
+    ``clusters`` optionally groups records by player (a player appearing in
+    both folds contributes its records jointly); without it each record is
+    its own cluster (per-fold K0, one record per player).
+    """
     t = np.asarray(target_def, dtype=np.float64)
     c = np.asarray(cand_def, dtype=np.float64)
     b = np.asarray(ctrl_def, dtype=np.float64)
@@ -1108,14 +1124,36 @@ def _k0_defense_compare(
         return {"n": 0}
     rng = np.random.default_rng(int(seed))
     boot = np.empty(int(draws), dtype=np.float64)
-    done = 0
-    while done < int(draws):
-        take = min(1000, int(draws) - done)
-        picks = rng.multinomial(n, np.full(n, 1.0 / n), size=take)
-        boot[done : done + take] = np.sqrt((picks @ sq_c) / n) - np.sqrt((picks @ sq_b) / n)
-        done += take
+    if clusters is None:
+        done = 0
+        while done < int(draws):
+            take = min(1000, int(draws) - done)
+            picks = rng.multinomial(n, np.full(n, 1.0 / n), size=take)
+            boot[done : done + take] = np.sqrt((picks @ sq_c) / n) - np.sqrt((picks @ sq_b) / n)
+            done += take
+        n_clusters = n
+    else:
+        codes = np.asarray(clusters, dtype=np.int64)
+        if codes.shape != t.shape:
+            raise ValueError("K0 cluster codes misaligned")
+        _uniq, inverse = np.unique(codes, return_inverse=True)
+        inverse = np.asarray(inverse, dtype=np.int64).ravel()
+        n_clusters = int(inverse.max(axis=0)) + 1 if n else 0
+        sum_c = np.bincount(inverse, weights=sq_c, minlength=n_clusters)
+        sum_b = np.bincount(inverse, weights=sq_b, minlength=n_clusters)
+        cnts = np.bincount(inverse, minlength=n_clusters).astype(np.float64)
+        done = 0
+        while done < int(draws):
+            take = min(1000, int(draws) - done)
+            pick = rng.integers(0, n_clusters, size=(take, n_clusters))
+            bn = cnts[pick].sum(axis=1)
+            boot[done : done + take] = np.sqrt(sum_c[pick].sum(axis=1) / bn) - np.sqrt(
+                sum_b[pick].sum(axis=1) / bn
+            )
+            done += take
     return {
         "n": n,
+        "n_clusters": int(n_clusters),
         "rmse_cand": rmse(cc, tc),
         "rmse_ctrl": rmse(bc, tc),
         "delta_rmse": rmse(cc, tc) - rmse(bc, tc),
@@ -1124,6 +1162,39 @@ def _k0_defense_compare(
         "draws": int(draws),
         "seed": int(seed),
     }
+
+
+def slot_supported_and_cold(
+    statuses: Sequence[str], n_rows: int, *, lineup: int = 5
+) -> tuple[BoolArray, BoolArray]:
+    """Per-possession supported/cold flags from flattened slot statuses.
+
+    Supported = every defender slot has fallback_status == "supported".
+    Cold = any defender slot is not supported (incl. missing/other statuses).
+    """
+    arr = np.asarray(list(statuses), dtype=object)
+    if arr.size != n_rows * lineup:
+        raise ValueError("slot statuses misaligned with possessions")
+    supported_slots = (arr == "supported").reshape(n_rows, lineup)
+    supported = np.asarray(supported_slots.all(axis=1), dtype=bool)
+    return supported, np.asarray(~supported, dtype=bool)
+
+
+def classify_opening_rows(
+    cohort: Sequence[int], status_by_player: Mapping[int, str]
+) -> tuple[BoolArray, dict[str, int]]:
+    """Classify K0 cohort players by opening-row status (no silent fills).
+
+    Returns (supported_mask, counts by status incl. "missing_row" for cohort
+    players with no opening export row).
+    """
+    counts: dict[str, int] = {}
+    mask: list[bool] = []
+    for pid in cohort:
+        status = str(status_by_player.get(int(pid), "missing_row"))
+        counts[status] = counts.get(status, 0) + 1
+        mask.append(status == "supported")
+    return np.asarray(mask, dtype=bool), counts
 
 
 def _spearman(a: FloatArray, b: FloatArray) -> float | None:
@@ -1301,6 +1372,13 @@ def run_evidence(
     # Weekly checkpoints per fold (devs stored; betas fit in the weekly loop).
     corr_by_checkpoint: dict[tuple[int, int], dict[str, Any]] = {}
     traded_by_checkpoint: dict[tuple[int, int], set[int]] = {}
+    # Per-player export team history (origin_ord, team) for known-at-origin teams.
+    export_team_hist: dict[int, tuple[list[int], list[int]]] = {}
+    for (s_fold, o_day), o_obj in sorted(bil_days.items()):
+        for _pid, _tm in zip(o_obj.player_id.tolist(), o_obj.team_id.tolist(), strict=True):
+            _h = export_team_hist.setdefault(int(_pid), ([], []))
+            _h[0].append(o_day.toordinal())
+            _h[1].append(int(_tm))
     for fold in DEV_FOLDS:
         fold_days = sorted(
             set(int(d) for d in day_arr[eval_idx][season_arr[eval_idx] == fold].tolist())
@@ -1315,17 +1393,20 @@ def run_evidence(
                 & (season_arr[eval_idx] == fold)
             ]
             universe = sorted(set(int(p) for p in def_ids_all[week_rows].ravel().tolist()))
-            # teams from export snapshot at first day of week present in universe
+            # Team known at origin only: latest export origin strictly before
+            # this Monday containing the player; fallback to the player's last
+            # strictly-earlier channel team.  (No later same-week export days.)
             team_map: dict[int, int] = {}
-            for d_ord in range(wk, wk + 7):
-                day_obj = bil_days.get((fold, date.fromordinal(d_ord)))
-                if day_obj is not None:
-                    for pid, tm in zip(
-                        day_obj.player_id.tolist(), day_obj.team_id.tolist(), strict=True
-                    ):
-                        team_map.setdefault(int(pid), int(tm))
-                if len(team_map) >= len(universe):
-                    break
+            for pid in universe:
+                hist = export_team_hist.get(int(pid), ([], []))
+                hist_days, hist_teams = hist
+                pos = (
+                    int(np.searchsorted(np.asarray(hist_days, dtype=np.int64), wk, side="left")) - 1
+                )
+                if pos >= 0:
+                    team_map[int(pid)] = int(hist_teams[pos])
+                else:
+                    team_map[int(pid)] = int(channels.last_team(int(pid), wk))
             devs = compute_devs(channels, universe, origin, team_by_player=team_map)
             pos_of = {p: i for i, p in enumerate(universe)}
             expo_week = np.array(
@@ -1395,6 +1476,7 @@ def run_evidence(
     pred = {name: np.full(n_rows, np.nan, dtype=np.float64) for name in arm_names}
     pred_cal = {name: np.full(n_rows, np.nan, dtype=np.float64) for name in arm_names}
     supported_mask = np.zeros(n_rows, dtype=bool)
+    slot_status_counts: dict[int, dict[str, int]] = {}
     bil_present_mask = np.zeros(n_rows, dtype=bool)
     lowexp_mask = np.zeros(n_rows, dtype=bool)
     cold_mask = np.zeros(n_rows, dtype=bool)
@@ -1600,7 +1682,11 @@ def run_evidence(
         lowexp_mask[group] = (~bpres.all(axis=1)) | (np.where(bpres, bexpo, 0.0) < 500.0).any(
             axis=1
         )
-        cold_mask[group] = any(s != "supported" for s in bstatus) or not bool(bpres.all())
+        _sup_slots, _cold_poss = slot_supported_and_cold(bstatus, int(def_ids.shape[0]))
+        cold_mask[group] = _cold_poss
+        for _st in bstatus:
+            _fold_counts = slot_status_counts.setdefault(season, {})
+            _fold_counts[str(_st)] = _fold_counts.get(str(_st), 0) + 1
         traded_set = traded_by_checkpoint[(season, wk)]
         traded_mask[group] = np.array(
             [any(int(p) in traded_set for p in row) for row in def_ids.tolist()], dtype=bool
@@ -1629,9 +1715,8 @@ def run_evidence(
         corr_486 = corr_slots("portable_486")
         corr_teamonly = corr_slots("teamonly")
         corr_shuffle = corr_slots("shuffle")
-        supported_mask[group] = bpres.all(axis=1) & np.array(
-            [all(int(p) in pos_of for p in row) for row in def_ids.tolist()], dtype=bool
-        )
+        # Supported-only = every defender slot fallback_status == "supported".
+        supported_mask[group] = _sup_slots
         base_intercept = intercept_by_fold[season]
         for anchor, ref in (("darko", "darko_dpm"), ("epm", "epm_v2")):
             snap = snaps[ref]
@@ -1792,9 +1877,15 @@ def run_evidence(
             },
             "slices": {},
             "coverage": {
-                "n_supported_all5": int(supported_mask[idx].sum()),
+                "n_supported_all5_supported_only": int(supported_mask[idx].sum()),
+                "n_full_panel_incl_fallback": int(idx.size),
+                "n_any_cold_defender": int(cold_mask[idx].sum()),
+                "frac_supported_only": float(supported_mask[idx].mean()) if idx.size else None,
+                "slot_status_counts": dict(slot_status_counts.get(fold, {})),
                 "n_bil_present_all5": int(bil_present_mask[idx].sum()),
                 "frac_bil_present": float(bil_present_mask[idx].mean()) if idx.size else None,
+                "supported_definition": "all five defenders fallback_status == supported",
+                "full_definition": "all paired keys incl. fallback/cold/missing defenders",
             },
         }
         slice_masks = {
@@ -1851,6 +1942,26 @@ def run_evidence(
     pooled_calibrated = calibrated_block(pooled_idx)
     fold_calibrated = {
         str(fold): calibrated_block(eval_idx[season_arr[eval_idx] == fold]) for fold in DEV_FOLDS
+    }
+    pooled_supported_only = {
+        anchor: {
+            "bil_level": point_delta(
+                y_arr[pooled_idx][supported_mask[pooled_idx]],
+                pred[f"{anchor}_bil"][pooled_idx][supported_mask[pooled_idx]],
+                pred[f"base_{anchor}"][pooled_idx][supported_mask[pooled_idx]],
+            ),
+            "portable_level": point_delta(
+                y_arr[pooled_idx][supported_mask[pooled_idx]],
+                pred[f"{anchor}_portable"][pooled_idx][supported_mask[pooled_idx]],
+                pred[f"base_{anchor}"][pooled_idx][supported_mask[pooled_idx]],
+            ),
+            "portable_vs_bil_supported": point_delta(
+                y_arr[pooled_idx][supported_mask[pooled_idx]],
+                pred[f"{anchor}_portable"][pooled_idx][supported_mask[pooled_idx]],
+                pred[f"{anchor}_bil"][pooled_idx][supported_mask[pooled_idx]],
+            ),
+        }
+        for anchor in ("darko", "epm")
     }
     pooled_slices: dict[str, Any] = {}
     for sname, smask_all in (
@@ -1916,12 +2027,24 @@ def run_evidence(
             pid for pid in dual_players if tgt["exp_def"][dual_pos[pid]] >= K0_MIN_DEF_POSSESSIONS
         ]
         opening_day_obj = bil_days.get((fold, opening))
-        box_def_map: dict[int, float] = {}
+        box_def_map: dict[int, float] = {}  # corrected BIL def (supplementary anchor)
+        prior_def_map: dict[int, float] = {}  # box prior (PRIMARY K0 anchor)
+        status_map: dict[int, str] = {}
         if opening_day_obj is not None:
             for pid, dv in zip(
                 opening_day_obj.player_id.tolist(), opening_day_obj.def_per100.tolist(), strict=True
             ):
                 box_def_map[int(pid)] = float(dv)
+            for pid, pv in zip(
+                opening_day_obj.player_id.tolist(),
+                opening_day_obj.prior_def_per100.tolist(),
+                strict=True,
+            ):
+                prior_def_map[int(pid)] = float(pv)
+            for pid, st in zip(
+                opening_day_obj.player_id.tolist(), opening_day_obj.fallback_status, strict=True
+            ):
+                status_map[int(pid)] = str(st)
         team_map_open = {}
         if opening_day_obj is not None:
             for pid, tm in zip(
@@ -1932,7 +2055,9 @@ def run_evidence(
         # Opening correction uses the possession-residual beta available at the
         # fold's first checkpoint (strictly earlier possessions only).  For the
         # 2021 fold no earlier BIL-basis pool exists, so beta=0 (labelled
-        # fallback): the 2021 K0 candidate equals the box anchor by design.
+        # fallback): the 2021 candidate equals corrected BIL (not the box
+        # prior), and the 2021 K0 fold is marked inconclusive for the
+        # portable-correction gate (excluded from pooled K0 gates).
         ob = opening_betas.get(fold, {})
         ob_betas: dict[str, Any] = ob.get("betas", {}) if isinstance(ob, dict) else {}
         ob_sd = (
@@ -1959,7 +2084,17 @@ def run_evidence(
             "portable_486": _open_corr("portable_486", core_idx + two_idx, pdev_std_o),
             "teamonly": _open_corr("teamonly", core_idx, tdev_std_o),
         }
-        box_vec = np.array([box_def_map.get(pid, 0.0) for pid in cohort], dtype=np.float64)
+        # Explicit opening-row handling (no silent fills): supported-only
+        # panel = opening row exists with fallback_status == supported.
+        # Full panel includes every cohort player; players without an opening
+        # row ("missing_row") receive the declared fallback 0 pre-centering
+        # for BOTH anchors and candidate (no correction added), counted below.
+        sup_mask, status_counts = classify_opening_rows(cohort, status_map)
+        has_row = np.array([int(pid) in status_map for pid in cohort], dtype=bool)
+        bil_vec = np.array(
+            [box_def_map.get(pid, 0.0) for pid in cohort], dtype=np.float64
+        )  # declared fallback 0 only where has_row is False (counted)
+        prior_vec = np.array([prior_def_map.get(pid, 0.0) for pid in cohort], dtype=np.float64)
         target_vec = np.array([tgt["def"][dual_pos[pid]] for pid in cohort], dtype=np.float64)
         # realized MPG in eval season from merged box rows
         hi_ord = date(fold + 1, 7, 1).toordinal()
@@ -1973,84 +2108,161 @@ def run_evidence(
             m36 = float(sums.get("min36", 0.0))
             mpg_map[int(pid)] = float(m36 * 36.0 / gcount) if gcount > 0 else 0.0
         mpg_vec = np.array([mpg_map[pid] for pid in cohort], dtype=np.float64)
-        fold_k0: dict[str, Any] = {"n_cohort": len(cohort), "opening": opening.isoformat()}
+        fold_k0: dict[str, Any] = {
+            "n_cohort": len(cohort),
+            "opening": opening.isoformat(),
+            "opening_status_counts": dict(status_counts),
+            "n_supported_only": int(sup_mask.sum()),
+            "n_missing_row_declared_fallback0": int((~has_row).sum()),
+            "n_other_status_present": int((has_row & ~sup_mask).sum()),
+            "inconclusive_for_portable_gate": bool(fold == 2021),
+            "inconclusive_reason": (
+                "no earlier BIL-basis pool at the 2021 opening (beta=0 fallback); "
+                "excluded from pooled K0 gates"
+                if fold == 2021
+                else ""
+            ),
+            "mpg_grouping": "retrospective realized eval-season MPG (min36/games over the merged box rows in the eval season); not a forecast-time quantity",
+        }
+        low_all_mask = mpg_vec < LOW_MPG
+
+        def _cmp(mask: np.ndarray, cand: FloatArray, ctrl: FloatArray) -> dict[str, Any]:
+            if int(mask.sum()) < 2:
+                return {"n": int(mask.sum())}
+            return _k0_defense_compare(
+                target_vec[mask], cand[mask], ctrl[mask], draws=bootstrap_draws, seed=BOOTSTRAP_SEED
+            )
+
         for arm_name, corr_vec in corr_open.items():
-            cand_vec = box_vec + np.asarray(corr_vec, dtype=np.float64)
-            overall = _k0_defense_compare(
-                target_vec, cand_vec, box_vec, draws=bootstrap_draws, seed=BOOTSTRAP_SEED
-            )
-            low = mpg_vec < LOW_MPG
-            low_block = (
-                _k0_defense_compare(
-                    target_vec[low],
-                    cand_vec[low],
-                    box_vec[low],
-                    draws=bootstrap_draws,
-                    seed=BOOTSTRAP_SEED,
-                )
-                if int(low.sum()) >= 2
-                else {"n": int(low.sum())}
-            )
+            corr_arr = np.asarray(corr_vec, dtype=np.float64)
+            # Candidate = corrected BIL opening rating + correction where an
+            # opening row exists; missing-row players get declared fallback 0
+            # for candidate and anchors alike (no correction), counted above.
+            cand_vec = np.where(has_row, bil_vec + corr_arr, 0.0)
             fold_k0[arm_name] = {
-                "overall": overall,
-                "below15mpg": low_block,
-                "n_below15": int(low.sum()),
+                "primary_supported_vs_boxprior": {
+                    "overall": _cmp(sup_mask, cand_vec, prior_vec),
+                    "below15mpg": _cmp(sup_mask & low_all_mask, cand_vec, prior_vec),
+                    "n_below15": int((sup_mask & low_all_mask).sum()),
+                },
+                "supplementary_supported_vs_bil": {
+                    "overall": _cmp(sup_mask, cand_vec, bil_vec),
+                    "below15mpg": _cmp(sup_mask & low_all_mask, cand_vec, bil_vec),
+                    "n_below15": int((sup_mask & low_all_mask).sum()),
+                },
+                "full_vs_boxprior_incl_fallback": {
+                    "overall": _cmp(np.ones(len(cohort), dtype=bool), cand_vec, prior_vec),
+                    "below15mpg": _cmp(low_all_mask, cand_vec, prior_vec),
+                    "n_below15": int(low_all_mask.sum()),
+                },
             }
             if arm_name in k0_pooled:
-                k0_pooled[arm_name].append((target_vec, cand_vec, box_vec, low))
-        # within-team ordering (Spearman within team, weighted mean)
+                k0_pooled[arm_name].append(
+                    (
+                        fold,
+                        np.array([dual_pos[pid] for pid in cohort], dtype=np.int64),
+                        target_vec,
+                        cand_vec,
+                        prior_vec,
+                        bil_vec,
+                        low_all_mask,
+                        sup_mask,
+                    )
+                )
+        # context: corrected BIL vs box prior (supported-only)
+        fold_k0["bil_vs_boxprior_supported_context"] = {
+            "overall": _cmp(sup_mask, bil_vec, prior_vec),
+            "below15mpg": _cmp(sup_mask & low_all_mask, bil_vec, prior_vec),
+        }
+        # within-team ordering on the supported-only panel (Spearman, weighted mean)
         team_of = devs_open.teams
-        sp_box: list[tuple[float, int]] = []
+        sp_prior: list[tuple[float, int]] = []
+        sp_bil: list[tuple[float, int]] = []
         sp_cand: list[tuple[float, int]] = []
-        cand_port = box_vec + corr_open["portable"]
+        cand_port = np.where(
+            has_row, bil_vec + np.asarray(corr_open["portable"], dtype=np.float64), 0.0
+        )
         for team in sorted(set(int(t) for t in team_of.tolist() if t != 0)):
-            sel = team_of == team
+            sel = (team_of == team) & sup_mask
             if int(sel.sum()) >= 8:
-                sb = _spearman(box_vec[sel], target_vec[sel])
-                sc = _spearman(cand_port[sel], target_vec[sel])
-                if sb is not None:
-                    sp_box.append((sb, int(sel.sum())))
-                if sc is not None:
-                    sp_cand.append((sc, int(sel.sum())))
+                s_prior = _spearman(prior_vec[sel], target_vec[sel])
+                s_bil = _spearman(bil_vec[sel], target_vec[sel])
+                s_cand = _spearman(cand_port[sel], target_vec[sel])
+                if s_prior is not None:
+                    sp_prior.append((s_prior, int(sel.sum())))
+                if s_bil is not None:
+                    sp_bil.append((s_bil, int(sel.sum())))
+                if s_cand is not None:
+                    sp_cand.append((s_cand, int(sel.sum())))
 
         def _wmean(pairs: list[tuple[float, int]]) -> float | None:
             if not pairs:
                 return None
             return float(sum(v * n for v, n in pairs) / sum(n for _v, n in pairs))
 
-        fold_k0["within_team_spearman"] = {
-            "box_weighted_mean": _wmean(sp_box),
+        fold_k0["within_team_spearman_supported"] = {
+            "boxprior_weighted_mean": _wmean(sp_prior),
+            "bil_weighted_mean": _wmean(sp_bil),
             "portable_weighted_mean": _wmean(sp_cand),
-            "n_teams": len(sp_box),
+            "n_teams": len(sp_prior),
         }
         k0_out[str(fold)] = fold_k0
-    # pooled K0 (player records concatenated across folds; centered together)
+
+    def _pooled_k0(parts: list[Any], mask_kind: str) -> dict[str, Any]:
+        # parts: (fold, player_pos, target, cand, prior, bil, low, sup)
+        def _sel(idx: int, kind: str) -> FloatArray:
+            vals = [np.asarray(p[idx], dtype=np.float64) for p in parts]
+            if kind == "supported":
+                vals = [v[np.asarray(p[7], dtype=bool)] for v, p in zip(vals, parts, strict=True)]
+            return np.concatenate(vals) if vals else np.zeros(0)
+
+        def _sel_bool(idx: int, kind: str) -> BoolArray:
+            vals = [np.asarray(p[idx], dtype=bool) for p in parts]
+            if kind == "supported":
+                vals = [v[np.asarray(p[7], dtype=bool)] for v, p in zip(vals, parts, strict=True)]
+            return np.concatenate(vals) if vals else np.zeros(0, dtype=bool)
+
+        def _sel_int(idx: int, kind: str) -> IntArray:
+            vals = [np.asarray(p[idx], dtype=np.int64) for p in parts]
+            if kind == "supported":
+                vals = [v[np.asarray(p[7], dtype=bool)] for v, p in zip(vals, parts, strict=True)]
+            return np.concatenate(vals) if vals else np.zeros(0, dtype=np.int64)
+
+        t_v = _sel(2, mask_kind)
+        c_v = _sel(3, mask_kind)
+        p_v = _sel(4, mask_kind)
+        low_v = _sel_bool(6, mask_kind)
+        cl_v = _sel_int(1, mask_kind)
+        if t_v.size < 2:
+            return {"n": int(t_v.size)}
+        overall = _k0_defense_compare(
+            t_v, c_v, p_v, draws=bootstrap_draws, seed=BOOTSTRAP_SEED, clusters=cl_v
+        )
+        low_block = (
+            _k0_defense_compare(
+                t_v[low_v],
+                c_v[low_v],
+                p_v[low_v],
+                draws=bootstrap_draws,
+                seed=BOOTSTRAP_SEED,
+                clusters=cl_v[low_v],
+            )
+            if int(low_v.sum()) >= 2
+            else {"n": int(low_v.sum())}
+        )
+        return {"overall": overall, "below15mpg": low_block, "n_below15": int(low_v.sum())}
+
     k0_pooled_out: dict[str, Any] = {}
     for arm_name, parts in k0_pooled.items():
         if not parts:
             continue
-        t_all = np.concatenate([p[0] for p in parts])
-        c_all = np.concatenate([p[1] for p in parts])
-        b_all = np.concatenate([p[2] for p in parts])
-        low_all = np.concatenate([p[3] for p in parts])
-        overall = _k0_defense_compare(
-            t_all, c_all, b_all, draws=bootstrap_draws, seed=BOOTSTRAP_SEED
-        )
-        low_block = (
-            _k0_defense_compare(
-                t_all[low_all],
-                c_all[low_all],
-                b_all[low_all],
-                draws=bootstrap_draws,
-                seed=BOOTSTRAP_SEED,
-            )
-            if int(low_all.sum()) >= 2
-            else {"n": int(low_all.sum())}
-        )
+        informative = [p for p in parts if int(p[0]) != 2021]
         k0_pooled_out[arm_name] = {
-            "overall": overall,
-            "below15mpg": low_block,
-            "n_below15": int(low_all.sum()),
+            "informative_2022_supported_vs_boxprior": _pooled_k0(informative, "supported"),
+            "informative_2022_full_vs_boxprior": _pooled_k0(informative, "full"),
+            "all_folds_supported_vs_boxprior_clustered_by_player": _pooled_k0(parts, "supported"),
+            "all_folds_full_vs_boxprior_clustered_by_player": _pooled_k0(parts, "full"),
+            "all_folds_note": "all-folds figures include the inconclusive 2021 fold (beta=0 fallback, candidate=corrected BIL) and are labelled diluted-by-inconclusive-fold; gates use informative_2022_supported only",
         }
 
     # ---- stress (exposed Gold/Silver via #549 replay; excluded from verdict) ----
@@ -2117,7 +2329,11 @@ def run_evidence(
         to = pooled_contrasts[anchor][f"{anchor}_teamonly_vs_base"]
         if float(to["delta_var_mse"]) <= float(po_level["delta_var_mse"]):
             teamonly_explains = True
-    k0_port = k0_pooled_out.get("portable", {})
+    # K0 gate fields: informative fold (2022) only, supported-only panel,
+    # box-prior anchor (prior_def_per100), portable candidate.
+    k0_port = (k0_pooled_out.get("portable", {}) or {}).get(
+        "informative_2022_supported_vs_boxprior", {}
+    )
     k0_ub = (k0_port.get("overall") or {}).get("ci95", [None, None])[1]
     k0_low = k0_port.get("below15mpg") or {}
     k0_low_ub = k0_low.get("ci95", [None, None])[1] if isinstance(k0_low, dict) else None
@@ -2146,9 +2362,10 @@ def run_evidence(
         "evidence_label": EVIDENCE_LABEL,
         "question": "Can earlier opportunity rates improve future defensive outcomes beyond the three-channel box prior, separably from team defensive scheme?",
         "config": {
-            "primary_metric_predeclared": "future possession MSE under dated earlier-only per-arm calibration (calibrated view, #549 convention), candidate minus base anchor, paired Monday-Sunday ET week bootstrap 10000 seed 535; raw level MSE (common prior-season intercept) and level-free var MSE reported alongside and level never decides alone (centering-convention artifact, see research doc); game-cluster sensitivity for pooled portable level",
+            "primary_metric_declared_after_pilot_before_sealed_run": "future possession MSE under dated earlier-only per-arm calibration (calibrated view; pilot-informed choice of this study, NOT the #549 convention - #549 decided on level-free var MSE), candidate minus base anchor, paired Monday-Sunday ET week bootstrap 10000 seed 535; raw level MSE (common prior-season intercept) and level-free var MSE reported alongside and level never decides alone (centering-convention artifact, see research doc); game-cluster sensitivity for pooled portable level",
             "primary_family_holm": "portable_vs_base calibrated-MSE p_improve over {darko,epm} x {2021,2022,pooled} (6 tests)",
-            "general_claim_rule": "paired benefit in BOTH anchors (level + level-free pooled CIs <0, Holm pooled reject) AND shuffle/teamonly falsification AND trade transfer AND K0 gates",
+            "holm_scope_note": "Holm family excludes pilot variants (500-draw smokes, standalone prior-panel beta) and all secondary arms (bil/arc/xpm/teamonly/steal/486/shuffle contrasts, slices, K0 variants, stress); nothing rejects (smallest raw p in family reported in holm_primary)",
+            "general_claim_rule": "paired benefit in BOTH anchors (calibrated + level-free pooled CIs <0, Holm pooled reject) AND shuffle/teamonly falsification AND trade transfer AND K0 gates (informative 2022 supported-only vs box prior)",
             "dev_folds": list(DEV_FOLDS),
             "dev_cutoff": DEV_CUTOFF.isoformat(),
             "fits_strictly_pre_origin": True,
@@ -2162,7 +2379,10 @@ def run_evidence(
             "beta_fit": "possession-level ridge on BIL-basis residuals over strictly earlier weeks (expanding pool, weekly refits, unpenalised intercept, frozen relative alpha 0.01, zero fallback until >=8 pool weeks and >=5000 pool possessions); prior-panel player-level standalone fits are diagnostic only and enter no arm",
             "donor_centering": "expanding exposure-weighted centers over strictly earlier defender appearances (snapshot-mean fallback only in the first week)",
             "calibrated_view": "per-arm intercept offset from strictly earlier weeks' mean residuals (expanding), reported alongside level and level-free",
-            "k0_gates": "overall player-clustered 95% UB <0 AND below-15MPG UB <=+0.05 (precision/support reported first)",
+            "k0_gates": "informative fold (2022) only, supported-only panel, box-prior anchor (prior_def_per100): overall player-clustered 95% UB <0 AND below-15MPG UB <=+0.05 (precision/support reported first); 2021 fold inconclusive (beta=0 fallback) and excluded from gates; vs-BIL (def_per100) supplementary; all-folds pooled figures labelled diluted-by-inconclusive-fold and clustered by player across folds",
+            "k0_mpg_grouping": "retrospective realized eval-season MPG grouping (not forecast-time)",
+            "beta_guard_note": "correction arms equal BIL exactly until >=8 pool weeks accrue (all of the first 8/25 weeks of 2021; opening first-4-weeks slice portable-vs-BIL delta is exactly 0 in 2021 by construction)",
+            "stress_note": "Gold/Silver stress runs the #549 BIL replay only (by import); portable/correction arms were never stress-run - no candidate exists to stress after the dev verdict, and no stress claim is made for them",
             "bootstrap": {"draws": int(bootstrap_draws), "seed": BOOTSTRAP_SEED},
         },
         "inputs": {
@@ -2185,6 +2405,19 @@ def run_evidence(
         "weekly_beta_log": beta_log,
         "opening_betas": {str(k): v for k, v in opening_betas.items()},
         "pooled_slices": pooled_slices,
+        "pooled_supported_only": pooled_supported_only,
+        "calibrated_level_free_disclosure": {
+            anchor: {
+                "delta_var_mse_calibrated_pooled_portable": pooled_calibrated[anchor][
+                    f"{anchor}_portable_vs_base_calibrated"
+                ]["delta_var_mse"],
+                "ci_var95_calibrated_pooled_portable": pooled_calibrated[anchor][
+                    f"{anchor}_portable_vs_base_calibrated"
+                ]["ci_var95"],
+            }
+            for anchor in ("darko", "epm")
+        },
+        "calibrated_note": "calibrated-view gains, where present, must be read with calibrated_level_free_disclosure: e.g. a negative calibrated MSE delta with a positive calibrated level-free delta is entirely a mean-error (level) effect with no player-varying signal",
         "holm_primary": primary_holm,
         "k0": {"folds": k0_out, "pooled": k0_pooled_out},
         "stress_exposed_gold_silver": stress_block,
@@ -2198,6 +2431,8 @@ def run_evidence(
             "k0_overall_ub": float(k0_ub) if k0_ub is not None else None,
             "k0_below15_ub": float(k0_low_ub) if k0_low_ub is not None else None,
             "k0_below15_n": k0_low_n,
+            "k0_gate_definition": "informative fold 2022 only, supported-only panel, box-prior anchor (prior_def_per100); 2021 inconclusive (beta=0 fallback) excluded",
+            "k0_anchor": "box_prior_prior_def_per100_primary; corrected_BIL_def_per100_supplementary",
             "routing": (
                 "portable claim supported (still requires independent review/reproduction)"
                 if claim

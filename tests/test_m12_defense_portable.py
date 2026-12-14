@@ -17,7 +17,9 @@ from bil.evaluation.m12_defense_portable import (
     ChannelData,
     LeagueTotals,
     TrailingIndex,
+    _k0_defense_compare,
     apply_beta,
+    classify_opening_rows,
     compute_devs,
     evaluate_verdict,
     fit_beta,
@@ -29,6 +31,7 @@ from bil.evaluation.m12_defense_portable import (
     require_strictly_before,
     run_evidence,
     shuffle_corrections,
+    slot_supported_and_cold,
 )
 
 
@@ -66,8 +69,9 @@ def _write_export(tmp_path: Path, *, fit_through: str = "2021-05-16", net: str =
     path = tmp_path / "export.csv"
     path.write_text(
         "player_id,origin_date,season_start_year,team_id_at_origin,off_per100,def_per100,"
-        "net_per100,residual_fit_through,fallback_status,exposure_def_before_origin,fold_label\n"
-        f"1,2021-10-19,2021,1610612700,1.0,2.0,{net},{fit_through},supported,1000,dev_2021_22\n",
+        "prior_def_per100,net_per100,residual_fit_through,fallback_status,"
+        "exposure_def_before_origin,fold_label\n"
+        f"1,2021-10-19,2021,1610612700,1.0,2.0,0.5,{net},{fit_through},supported,1000,dev_2021_22\n",
         encoding="utf-8",
     )
     return path
@@ -78,6 +82,7 @@ def test_export_reader_fail_closed(tmp_path: Path) -> None:
     days, audit = read_export_641(good, expected_sha256=None)
     assert audit["rows"] == 1
     assert float(days[(2021, date(2021, 10, 19))].def_per100[0]) == 2.0
+    assert float(days[(2021, date(2021, 10, 19))].prior_def_per100[0]) == 0.5
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         read_export_641(good, expected_sha256="0" * 64)
     bad_fit = _write_export(tmp_path, fit_through="2021-10-19")
@@ -86,6 +91,37 @@ def test_export_reader_fail_closed(tmp_path: Path) -> None:
     bad_net = _write_export(tmp_path, net="9.5")
     with pytest.raises(ValueError, match="net=off\\+def"):
         read_export_641(bad_net, expected_sha256=None)
+
+
+def test_split_membership_cold_defender_excluded_supported() -> None:
+    # 2 possessions x 5 defenders; possession 2 has one cold defender.
+    statuses = ["supported"] * 5 + ["supported"] * 4 + ["cold_no_prior_appearance"]
+    supported, cold = slot_supported_and_cold(statuses, 2)
+    assert supported.tolist() == [True, False]
+    assert cold.tolist() == [False, True]
+    # missing slot counts as cold (not supported)
+    supported2, cold2 = slot_supported_and_cold(["supported"] * 4 + ["missing"], 1)
+    assert supported2.tolist() == [False]
+    assert cold2.tolist() == [True]
+    with pytest.raises(ValueError, match="misaligned"):
+        slot_supported_and_cold(["supported"], 1)
+
+
+def test_classify_opening_rows_counts() -> None:
+    mask, counts = classify_opening_rows(
+        [1, 2, 3, 4], {1: "supported", 2: "cold_no_prior_appearance", 3: "supported"}
+    )
+    assert mask.tolist() == [True, False, True, False]
+    assert counts == {"supported": 2, "cold_no_prior_appearance": 1, "missing_row": 1}
+
+
+def test_k0_clustered_identical_is_zero() -> None:
+    t = np.array([0.0, 1.0, 2.0, 3.0])
+    clusters = np.array([10, 10, 20, 20], dtype=np.int64)  # 2 players x 2 folds
+    out = _k0_defense_compare(t, t.copy(), t.copy(), draws=100, seed=535, clusters=clusters)
+    assert out["delta_rmse"] == 0.0
+    assert out["n_clusters"] == 2
+    assert out["ci95"] == [0.0, 0.0]
 
 
 def test_trailing_index_strictly_earlier() -> None:
