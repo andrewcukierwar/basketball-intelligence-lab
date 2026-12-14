@@ -1859,6 +1859,8 @@ def run_evidence(
         "evidence_label": EVIDENCE_LABEL,
         "runtime_seconds": time.perf_counter() - started,
         "peak_rss_mib": _peak_mb(),
+        # __file__ audit (#654 CI repair): hashing this module's own file is
+        # layout-independent (checkout or site-packages); no repo-root assumption.
         "module_sha256": _sha256_file(Path(__file__)),
         "inputs": {
             "box_provenance": provenance,
@@ -2034,6 +2036,28 @@ def _safety_slices(
     }
 
 
+def _output_refusal_roots() -> tuple[Path, ...]:
+    """Trees an evidence output must stay outside (layout-robust, #653/#654).
+
+    (a) the current working directory tree, (b) the parent tree of the ``bil``
+    package (``src/`` in a checkout, site-packages when pip-installed), and
+    (c) the historical checkout repo root (``__file__`` parents[3]). Detection
+    never assumes a checkout layout, so the guard fires identically installed.
+    """
+    import bil
+
+    roots = [
+        Path.cwd().resolve(),
+        Path(bil.__file__).resolve().parent.parent,
+        Path(__file__).resolve().parents[3],
+    ]
+    seen: list[Path] = []
+    for root in roots:
+        if root not in seen:
+            seen.append(root)
+    return tuple(seen)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="M12 availability evidence (#644)")
     parser.add_argument("--data-root", type=Path, required=True)
@@ -2041,15 +2065,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--sampler-draws", type=int, default=DEFAULT_SAMPLER_DRAWS)
     parser.add_argument("--bootstrap-draws", type=int, default=BOOTSTRAP_DRAWS)
     args = parser.parse_args(argv)
+    # Fail fast on output location before any input loading (#653 B0 pattern).
+    resolved_output = args.output.resolve()
+    for root in _output_refusal_roots():
+        try:
+            resolved_output.relative_to(root)
+        except ValueError:
+            continue
+        raise SystemExit(f"output must stay outside the repository: {args.output}")
     if args.output.exists():
         raise FileExistsError(f"Refusing to overwrite existing evidence: {args.output}")
-    repo = Path(__file__).resolve().parents[3]
-    try:
-        args.output.resolve().relative_to(repo.resolve())
-    except ValueError:
-        pass
-    else:
-        raise SystemExit(f"output must stay outside the repository: {args.output}")
     out = run_evidence(
         data_root=args.data_root,
         output=args.output,

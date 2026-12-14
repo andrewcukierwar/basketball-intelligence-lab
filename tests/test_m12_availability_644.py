@@ -428,12 +428,44 @@ def test_cli_refuses_overwrite_before_loading(tmp_path: Path) -> None:
         main(["--data-root", str(tmp_path / "nonexistent"), "--output", str(out)])
 
 
-def test_cli_refuses_repo_output(tmp_path: Path) -> None:
+def test_cli_refuses_repo_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Layout-independent (#654 CI repair): output inside a fake repo cwd must be
+    # refused before any input loading. With a nonexistent data root, a missing
+    # guard would raise FileNotFoundError from the loader instead of SystemExit.
     from bil.evaluation.m12_availability import main
 
-    repo_out = Path(__file__).resolve().parents[1] / "evidence-644.json"
-    with pytest.raises(SystemExit):
-        main(["--data-root", str(tmp_path), "--output", str(repo_out)])
+    fake_repo = tmp_path / "fake-repo"
+    fake_repo.mkdir()
+    monkeypatch.chdir(fake_repo)
+    out = fake_repo / "evidence-644.json"
+    with pytest.raises(SystemExit, match="outside the repository"):
+        main(
+            [
+                "--data-root",
+                str(tmp_path / "nonexistent-data"),
+                "--output",
+                str(out),
+            ]
+        )
+
+
+def test_cli_refuses_package_tree_output(tmp_path: Path) -> None:
+    # Package-tree refusal (bil parent: src/ in checkout, site-packages installed).
+    import bil
+    from bil.evaluation.m12_availability import main
+
+    pkg_tree = Path(bil.__file__).resolve().parent.parent
+    out = pkg_tree / "evidence-644-pkg.json"
+    with pytest.raises(SystemExit, match="outside the repository"):
+        main(
+            [
+                "--data-root",
+                str(tmp_path / "nonexistent-data"),
+                "--output",
+                str(out),
+            ]
+        )
+    assert not out.exists()
 
 
 def test_label_outcome_proxy_is_not_verified() -> None:
