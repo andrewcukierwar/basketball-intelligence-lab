@@ -51,11 +51,22 @@ Protocol frozen in this module (dev evidence only):
   pooled week-CI upper bound below zero, pooled Holm rejection, at least
   95% paired eligible coverage, at least 20 nonempty weeks, and no more
   than 2% relative harm on prespecified supported safety slices
-  (opening weeks, low support, high churn, high exposure).
+  (opening weeks, low support, prior-season roster novelty, high
+  exposure).  A safety slice is supported only with at least 200 rows
+  AND at least 20 ET weeks; otherwise it is reported inconclusive.
+  Direct paired tree-vs-logit head-to-head contrasts (base trees vs
+  base logistic; roles LightGBM vs roles logistic) form a separate
+  declared Holm family per scope.  No equal-compute cap exists: costs
+  are recorded per family/fold/stage in the evidence cost ledger and
+  the comparison is equal-information/equal-configuration-count.
 * Downstream: changing only the turnover channel in the #556 count core
-  (``regulation_game``) at fixed pace/shooting/other-event rates; the
+  (``regulation_game``) at fixed pace/shooting/other-event rates,
+  reporting margin RMSE/MAE, total MAE, per-team points MAE/RMSE and
+  turnover-count MAE/RMSE from the core ``TeamLine`` outputs; the
   maximum standalone margin-RMSE gain is bounded by the RMS movement of
-  matched margin predictions (reverse triangle inequality).
+  matched margin predictions (reverse triangle inequality).  The gate
+  winner supplies the channel when the gate passes (otherwise the best
+  pooled challenger, labelled as a non-gate fallback).
 * Gold 2023-24/2024-25 and Silver 2025-26 are exposed post-selection stress
   only: configurations frozen from the 2022 dev fold, no tuning, excluded
   from Holm families and gates.
@@ -1155,6 +1166,7 @@ def season_block_inner(
         by_season[r.season].append(r)
     scores: dict[str, Any] = {}
     failures: list[dict[str, Any]] = []
+    n_fit_attempts = 0
     preds_by_config: dict[str, dict[tuple[str, str], float]] = {}
     for cfg_name, cfg in CONFIG_GRIDS[family]:
         pooled_rows: list[TurnoverRow] = []
@@ -1169,6 +1181,7 @@ def season_block_inner(
             if not test or len(train) < 200:
                 per_season[str(season)] = {"status": "insufficient", "n": len(test)}
                 continue
+            n_fit_attempts += 1
             try:
                 preds = fit_predict_family(family, cfg, train, test, names, seeds=(seed,))
             except Exception as exc:
@@ -1222,6 +1235,7 @@ def season_block_inner(
             "failures": failures,
             "selected_preds": {},
             "status": "infeasible_no_valid_config",
+            "n_fit_attempts": int(n_fit_attempts),
         }
     selected = min(ok, key=lambda k: (float(ok[k]["mae"]), k))
     return {
@@ -1233,6 +1247,7 @@ def season_block_inner(
         "failures": failures,
         "selected_preds": preds_by_config.get(selected, {}),
         "status": "ok",
+        "n_fit_attempts": int(n_fit_attempts),
     }
 
 
@@ -1253,10 +1268,12 @@ def weekly_walk_forward(
     transform: TrainTransform | None = None,
 ) -> tuple[dict[tuple[str, str], float], list[dict[str, Any]], dict[str, Any]]:
     """Monday-checkpoint walk-forward; train rows strictly before Monday."""
+    _t0 = time.perf_counter()
     eligible = sorted(_eligible(rows), key=lambda r: (r.day, r.game_id, r.team_id))
     failures: list[dict[str, Any]] = []
     preds: dict[tuple[str, str], float] = {}
     fits_ok = 0
+    fit_attempts = 0
     fallbacks = 0
     weeks = sorted({r.week_ord for r in eligible if r.season in eval_seasons})
     for week in weeks:
@@ -1282,6 +1299,7 @@ def weekly_walk_forward(
             train_use, test_use = transform(list(train), list(test), week)
         week_preds: list[float] | None = None
         if len(train_use) >= 100:
+            fit_attempts += 1
             try:
                 week_preds = fit_predict_family(
                     family, config, train_use, test_use, names, seeds=seeds
@@ -1304,7 +1322,13 @@ def weekly_walk_forward(
             ]
         for r, p in zip(test, week_preds, strict=True):
             preds[r.key] = float(p)
-    meta = {"n_weeks": len(weeks), "fits_ok": fits_ok, "fallback_weeks": fallbacks}
+    meta = {
+        "n_weeks": len(weeks),
+        "fits_ok": fits_ok,
+        "fallback_weeks": fallbacks,
+        "n_fit_attempts": int(fit_attempts),
+        "wall_seconds": float(time.perf_counter() - _t0),
+    }
     return preds, failures, meta
 
 
@@ -1450,9 +1474,27 @@ def slice_report(
                 if tr
                 else None
             )
+        labels = {
+            "opening_weeks_lt3": "opening_weeks_lt3_first_3_season_weeks",
+            "later_weeks": "later_weeks",
+            "low_support_season_games_lt8": "low_support_season_games_lt8",
+            "high_exposure_trials_ge_median": (
+                "posthoc_grouping_by_realized_possessions_ge_median_not_a_forecast_time_feature"
+            ),
+            "low_exposure_trials_lt_median": (
+                "posthoc_grouping_by_realized_possessions_lt_median_not_a_forecast_time_feature"
+            ),
+            "high_churn_new_min_share_ge_015": (
+                "high_prior_season_roster_novelty_new_min_share_ge_015_"
+                "proxy_for_offseason_churn_not_observed_trades"
+            ),
+            "all": "all",
+        }
         return {
             "slice": name,
+            "slice_label": labels.get(name, name),
             "n": int(len(subset)),
+            "n_weeks": int(len({r.week_ord for r in subset})),
             "mae_candidate": mc,
             "mae_control": mt,
             "rel_change_candidate_vs_control": (
@@ -1550,6 +1592,96 @@ def score_scope(
     }
 
 
+HEAD_TO_HEAD_PAIRS: tuple[tuple[str, str], ...] = (
+    ("lightgbm", "logistic"),
+    ("xgboost", "logistic"),
+    ("catboost", "logistic"),
+    ("lightgbm_roles", "logistic_roles"),
+)
+
+
+def head_to_head_contrasts(
+    rows: Sequence[TurnoverRow],
+    preds_by_arm: Mapping[str, Mapping[tuple[str, str], float]],
+    *,
+    pairs: Sequence[tuple[str, str]] = HEAD_TO_HEAD_PAIRS,
+    draws: int = BOOTSTRAP_DRAWS,
+    seed: int = BOOTSTRAP_SEED,
+) -> dict[str, Any]:
+    """Direct paired tree-vs-logit contrasts at fixed information (B1).
+
+    Positive delta (tree minus logit) favours the logit.  Base-feature
+    trees are contrasted with base logistic; `lightgbm_roles` with
+    `logistic_roles`.  One Holm family per scope over all supplied pairs
+    (four when every arm is present).  Arms below 95% paired coverage in
+    the scope are recorded as unscored, never silently dropped.
+    """
+    eligible = list(rows)
+    weeks = np.array([r.week_ord for r in eligible], dtype=np.int64)
+    weights1 = np.ones(len(eligible))
+    needed: set[str] = {a for pair in pairs for a in pair}
+    abs_err: dict[str, FloatArray] = {}
+    mae_by_arm: dict[str, float | None] = {}
+    coverage: dict[str, float] = {}
+    for arm in needed:
+        pm = preds_by_arm.get(arm, {})
+        pp = np.array([pm.get(r.key, np.nan) for r in eligible], dtype=np.float64)
+        yy = np.array([r.rate or 0.0 for r in eligible], dtype=np.float64)
+        abs_err[arm] = np.abs(yy - pp)
+        present = int(np.isfinite(pp).sum())
+        coverage[arm] = float(present / len(eligible)) if eligible else 0.0
+        mae_by_arm[arm] = float(np.nanmean(abs_err[arm])) if present else None
+    by_control: dict[str, dict[str, Any]] = {}
+    for cand, ctrl in pairs:
+        if ctrl not in by_control:
+            challengers_for_ctrl = [c for c, t in pairs if t == ctrl]
+            by_control[ctrl] = _bootstrap_deltas(
+                abs_err, weights1, weeks, ctrl, challengers_for_ctrl, draws=draws, seed=seed
+            )
+    contrasts: dict[str, Any] = {}
+    pvals: dict[str, float | None] = {}
+    for cand, ctrl in pairs:
+        name = f"{cand}_minus_{ctrl}"
+        scored = (
+            coverage.get(cand, 0.0) >= MIN_PAIRED_COVERAGE
+            and coverage.get(ctrl, 0.0) >= MIN_PAIRED_COVERAGE
+        )
+        if scored:
+            entry = by_control[ctrl].get(cand, {})
+            contrasts[name] = {
+                "candidate": cand,
+                "control": ctrl,
+                "status": "scored",
+                "mae_candidate": mae_by_arm.get(cand),
+                "mae_control": mae_by_arm.get(ctrl),
+                "mae_delta_week": entry,
+            }
+            pvals[name] = entry.get("p_two_sided")
+        else:
+            contrasts[name] = {
+                "candidate": cand,
+                "control": ctrl,
+                "status": "unscored_coverage_below_095",
+                "mae_candidate": mae_by_arm.get(cand),
+                "mae_control": mae_by_arm.get(ctrl),
+                "mae_delta_week": None,
+            }
+            pvals[name] = None
+    return {
+        "n_eligible": len(eligible),
+        "n_weeks": int(len(set(weeks.tolist()))) if eligible else 0,
+        "pairs": [f"{c}_minus_{t}" for c, t in pairs],
+        "coverage": coverage,
+        "contrasts": contrasts,
+        "holm_week_mae": holm_family(pvals),
+        "holm_family_declared": (
+            "one family per scope over the 4 declared head-to-head pairs "
+            "(base trees vs base logistic; lightgbm_roles vs logistic_roles)"
+        ),
+        "sign_note": "positive delta favours the logit control; negative favours the tree",
+    }
+
+
 def evaluate_gate(
     fold_scores: Mapping[str, Any],
     pooled: Mapping[str, Any],
@@ -1583,10 +1715,19 @@ def evaluate_gate(
     ):
         sl = pooled_slices.get(name, {})
         n = int(sl.get("n") or 0)
+        n_weeks = int(sl.get("n_weeks") or 0)
         rel = sl.get("rel_change_candidate_vs_control")
-        supported = n >= SAFETY_MIN_N and rel is not None
+        supported = n >= SAFETY_MIN_N and n_weeks >= MIN_WEEKS and rel is not None
         ok = bool(supported and float(rel) <= SAFETY_MAX_REL_HARM)
-        slice_checks[name] = {"n": n, "rel_change": rel, "supported": supported, "pass": ok}
+        slice_checks[name] = {
+            "n": n,
+            "n_weeks": n_weeks,
+            "rel_change": rel,
+            "supported": supported,
+            "inconclusive": bool(not supported),
+            "pass": ok,
+            "support_rule": "supported requires n>=200 rows AND >=20 ET weeks (decision rule 2)",
+        }
         if supported:
             safety_supported = True
             safety_ok = safety_ok and ok
@@ -1714,12 +1855,57 @@ def trailing_shooting(
     return out
 
 
+def _rmse_delta_bootstrap(
+    sq_first: FloatArray,
+    sq_second: FloatArray,
+    clusters: IntArray,
+    *,
+    draws: int,
+    seed: int,
+) -> dict[str, Any]:
+    """Week-cluster bootstrap for RMSE(first) - RMSE(second); diagnostic."""
+    n = int(sq_first.size)
+    if n == 0 or sq_first.shape != sq_second.shape:
+        return {"status": "no_games"}
+    point = float(np.sqrt(np.mean(sq_first)) - np.sqrt(np.mean(sq_second)))
+    uniq, inverse = np.unique(clusters, return_inverse=True)
+    k = int(len(uniq))
+    if draws <= 0 or k < 2:
+        return {"delta_rmse_first_minus_second": point, "ci95": None, "p_two_sided": None}
+    sum_a = np.bincount(inverse, weights=sq_first, minlength=k)
+    sum_b = np.bincount(inverse, weights=sq_second, minlength=k)
+    counts = np.bincount(inverse, minlength=k).astype(np.float64)
+    rng = np.random.default_rng(int(seed))
+    boot: list[FloatArray] = []
+    done = 0
+    chunk = max(1, min(2000, int(2_000_000 / max(k, 1))))
+    while done < draws:
+        take = min(chunk, draws - done)
+        idx = rng.integers(0, k, size=(take, k))
+        na = counts[idx].sum(axis=1)
+        boot.append(np.sqrt(sum_a[idx].sum(axis=1) / na) - np.sqrt(sum_b[idx].sum(axis=1) / na))
+        done += take
+    arr = np.concatenate(boot)
+    lo, hi = (float(v) for v in np.percentile(arr, [2.5, 97.5]))
+    p = float(min(1.0, 2.0 * min(float(np.mean(arr <= 0.0)), float(np.mean(arr >= 0.0)))))
+    return {
+        "delta_rmse_first_minus_second": point,
+        "ci95": [lo, hi],
+        "p_two_sided": p,
+        "n_games": n,
+        "n_weeks": k,
+        "label": "diagnostic_week_bootstrap_not_a_gate",
+    }
+
+
 def downstream_transfer(
     rows: Sequence[TurnoverRow],
     tov_preds: Mapping[str, Mapping[tuple[str, str], float]],
     other_events: Mapping[tuple[str, str], Mapping[str, float]],
     *,
     arms: Sequence[str],
+    bootstrap_draws: int = BOOTSTRAP_DRAWS,
+    bootstrap_seed: int = BOOTSTRAP_SEED,
 ) -> dict[str, Any]:
     """Change only ``tov_rate`` in the #556 count core at fixed everything else.
 
@@ -1757,6 +1943,16 @@ def downstream_transfer(
     }
     actual_margin: dict[str, list[float]] = {fold: [] for fold in results}
     actual_total: dict[str, list[float]] = {fold: [] for fold in results}
+    # Per-team transfer series from the #556 core outputs (TeamLine points /
+    # turnovers): two team-games per game, actuals on the same regulation
+    # scale for points and raw box counts for turnovers.
+    team_points_err: dict[str, dict[str, list[float]]] = {
+        fold: {arm: [] for arm in arms} for fold in results
+    }
+    tov_count_err: dict[str, dict[str, list[float]]] = {
+        fold: {arm: [] for arm in arms} for fold in results
+    }
+    game_weeks: dict[str, list[int]] = {fold: [] for fold in results}
     incoherent = 0
     for gid, (home, away) in sorted(games.items()):
         if home.points is None or away.points is None or not home.minutes or not away.minutes:
@@ -1805,9 +2001,22 @@ def downstream_transfer(
         for scope in (fold, "pooled"):
             actual_margin[scope].append(home_reg - away_reg)
             actual_total[scope].append(home_reg + away_reg)
+            game_weeks[scope].append(home.week_ord)
             for arm in arms:
                 margins[scope][arm].append(float(made[arm].margin))
                 totals[scope][arm].append(float(made[arm].total))
+                team_points_err[scope][arm].extend(
+                    [
+                        float(made[arm].home.points) - home_reg,
+                        float(made[arm].away.points) - away_reg,
+                    ]
+                )
+                tov_count_err[scope][arm].extend(
+                    [
+                        float(made[arm].home.turnovers) - float(home.events or 0),
+                        float(made[arm].away.turnovers) - float(away.events or 0),
+                    ]
+                )
     out: dict[str, Any] = {
         "pace48_fixed_pre_dev": pace48,
         "n_games_paired": int(len(actual_margin["pooled"])),
@@ -1816,7 +2025,11 @@ def downstream_transfer(
         "scopes": {},
         "note": (
             "only the turnover channel changes between arms; pace/shooting/"
-            "other events identical; actuals regulation-normalised by minutes"
+            "other events identical; actuals regulation-normalised by minutes; "
+            "team_points_* compare #556 TeamLine points with regulation-"
+            "normalised actual points per team-game; turnover_count_* compare "
+            "#556 TeamLine turnovers (at fixed pace48 possessions) with raw "
+            "box TOV counts per team-game"
         ),
     }
     for scope in ("2021", "2022", "pooled"):
@@ -1829,10 +2042,18 @@ def downstream_transfer(
             if len(am) == 0:
                 scope_out["arms"][arm] = {"status": "no_games"}
                 continue
+            tp_err = np.array(team_points_err[scope][arm], dtype=np.float64)
+            tov_err = np.array(tov_count_err[scope][arm], dtype=np.float64)
             scope_out["arms"][arm] = {
                 "margin_rmse": float(np.sqrt(np.mean((am - pm) ** 2))),
                 "margin_mae": float(np.mean(np.abs(am - pm))),
                 "total_mae": float(np.mean(np.abs(at - pt))),
+                "team_points_mae": float(np.mean(np.abs(tp_err))) if tp_err.size else None,
+                "team_points_rmse": float(np.sqrt(np.mean(tp_err**2))) if tp_err.size else None,
+                "turnover_count_mae": float(np.mean(np.abs(tov_err))) if tov_err.size else None,
+                "turnover_count_rmse": (
+                    float(np.sqrt(np.mean(tov_err**2))) if tov_err.size else None
+                ),
             }
         if len(arms) >= 2 and len(am):
             move = np.array(margins[scope][arms[0]], dtype=np.float64) - np.array(
@@ -1843,6 +2064,15 @@ def downstream_transfer(
             )
             scope_out["max_standalone_rmse_gain_bound"] = scope_out.get(
                 "rms_margin_movement_first_minus_second"
+            )
+            sq_first = (am - np.array(margins[scope][arms[0]], dtype=np.float64)) ** 2
+            sq_second = (am - np.array(margins[scope][arms[1]], dtype=np.float64)) ** 2
+            scope_out["margin_rmse_delta_week_bootstrap_diagnostic"] = _rmse_delta_bootstrap(
+                sq_first,
+                sq_second,
+                np.array(game_weeks[scope], dtype=np.int64),
+                draws=int(bootstrap_draws),
+                seed=int(bootstrap_seed),
             )
         out["scopes"][scope] = scope_out
     return out
@@ -2216,6 +2446,52 @@ def run_benchmark(
     }
     live_families = [f for f in families if family_status[f]["status"] == "available"]
 
+    # --- cost ledger (B2): equal-compute caps are NOT implemented; see the
+    # explicit deviation recorded in the returned "cost" block.  Families
+    # differ in recorded cost; the comparison is equal-information and
+    # equal-configuration-count, not equal-compute.
+    cost_ledger: list[dict[str, Any]] = []
+
+    def _cost(
+        family: str, fold: str, stage: str, seconds: float, fits: int, note: str = ""
+    ) -> None:
+        cost_ledger.append(
+            {
+                "family": family,
+                "fold": fold,
+                "stage": stage,
+                "wall_seconds": round(float(seconds), 3),
+                "n_model_fits": int(fits),
+                "note": note,
+            }
+        )
+
+    seed_notes: dict[str, str] = {
+        "logistic": "deterministic (L-BFGS from fixed start); no seed repeats",
+        "gam_splines": "deterministic given spline knots/quantiles; no seed repeats",
+        "hier_bayes": "deterministic MAP; Laplace reference seed 535 only",
+        "lightgbm": (
+            "single seed 535; at the configured settings (subsample/colsample "
+            "defaults 1.0, no bagging frequency) fitting is deterministic "
+            "given seed and data order"
+        ),
+        "xgboost": (
+            "single seed 535; tree_method='hist' with subsample/colsample "
+            "defaults 1.0, deterministic given seed and data order"
+        ),
+        "catboost": (
+            "single seed 535, no repeats: CatBoost boosting is stochastic "
+            "(random permutations) even at fixed seed settings in this "
+            "configuration; recorded as a limitation"
+        ),
+        "mlp": (
+            "outer dev fits average seeds 535/536/537 in logit space; "
+            "inner selection single seed 535; stress single seed 535"
+        ),
+    }
+    for _fam in live_families:
+        family_status[_fam]["seeded_repeats"] = seed_notes.get(_fam, "")
+
     controls = _controls_from_features(rows, preds_555_candidate, preds_555_control)
     fold_data: dict[str, Any] = {}
     outer_preds: dict[str, dict[str, dict[tuple[str, str], float]]] = {}
@@ -2231,7 +2507,16 @@ def run_benchmark(
         fold_out: dict[str, Any] = {"inner_seasons": inner_targets, "families": {}}
         outer_preds[str(fold)] = {}
         for fam in live_families:
+            _t_inner = time.perf_counter()
             inner = season_block_inner(rows, fam, BASE_FEATURES, inner_targets)
+            _cost(
+                fam,
+                str(fold),
+                "inner_selection",
+                time.perf_counter() - _t_inner,
+                int(inner.get("n_fit_attempts") or 0),
+                f"configs={len(CONFIG_GRIDS[fam])} inner_seasons={inner_targets}",
+            )
             fold_out["families"][fam] = {
                 "inner_status": inner["status"],
                 "selected_config": inner["selected_config"],
@@ -2254,6 +2539,14 @@ def run_benchmark(
             )
             all_failures.extend(fails)
             fold_out["families"][fam]["weekly_meta"] = meta
+            _cost(
+                fam,
+                str(fold),
+                "outer_weekly",
+                float(meta.get("wall_seconds") or 0.0),
+                int(meta.get("n_fit_attempts") or 0) * len(seeds),
+                f"seeds={list(seeds)} fits_ok={meta.get('fits_ok')} fallbacks={meta.get('fallback_weeks')}",
+            )
             outer_preds[str(fold)][fam] = preds
         # Player-role ablation at fixed learner + fixed selected config.
         for fam in ROLE_ABLATION_FAMILIES:
@@ -2265,12 +2558,21 @@ def run_benchmark(
                 rows, fam, cfg, BASE_FEATURES + ROLE_FEATURES, (fold,), seeds=seeds
             )
             all_failures.extend(fails)
+            _cost(
+                f"{fam}_roles",
+                str(fold),
+                "outer_weekly_roles_ablation",
+                float(meta.get("wall_seconds") or 0.0),
+                int(meta.get("n_fit_attempts") or 0) * len(seeds),
+                f"seeds={list(seeds)}",
+            )
             outer_preds[str(fold)][f"{fam}_roles"] = preds
             fold_out["families"][f"{fam}_roles"] = {
                 "ablation": "base_plus_roles_fixed_config",
                 "weekly_meta": meta,
             }
         # Ensembles on inner out-of-fold base predictions.
+        _t_ens = time.perf_counter()
         ens_preds = _ensemble_preds(
             rows=rows,
             fold=fold,
@@ -2278,6 +2580,14 @@ def run_benchmark(
             outer_family_preds=outer_preds[str(fold)],
             live_families=live_families,
             failures=all_failures,
+        )
+        _cost(
+            "ensembles",
+            str(fold),
+            "stacking",
+            time.perf_counter() - _t_ens,
+            2 if ens_preds else 0,
+            f"arms={sorted(ens_preds)}",
         )
         outer_preds[str(fold)].update(ens_preds)
         fold_out["ensembles"] = sorted(ens_preds)
@@ -2309,6 +2619,30 @@ def run_benchmark(
         pooled_rows, pooled_preds, challengers, draws=bootstrap_draws, seed=BOOTSTRAP_SEED
     )
     scores["pooled"] = pooled
+
+    # B1: direct paired tree-vs-logit head-to-head at fixed information.
+    _t_h2h = time.perf_counter()
+    head_to_head: dict[str, Any] = {}
+    for fold in DEV_FOLDS:
+        fold_rows_h = [r for r in _eligible(rows) if r.season == fold]
+        fold_preds_h: dict[str, Any] = {}
+        for arm in set(CONTROL_ARMS) | set(challengers):
+            pm = outer_preds[str(fold)].get(arm)
+            fold_preds_h[arm] = pm if pm is not None else controls.get(arm, {})
+        head_to_head[str(fold)] = head_to_head_contrasts(
+            fold_rows_h, fold_preds_h, draws=bootstrap_draws, seed=BOOTSTRAP_SEED
+        )
+    head_to_head["pooled"] = head_to_head_contrasts(
+        pooled_rows, pooled_preds, draws=bootstrap_draws, seed=BOOTSTRAP_SEED
+    )
+    _cost(
+        "head_to_head",
+        "pooled",
+        "paired_contrasts",
+        time.perf_counter() - _t_h2h,
+        0,
+        "4 declared pairs per scope, headline bootstrap only (no refits)",
+    )
 
     # Calibration + slices (pooled) and per-fold slice tables for the
     # strongest pooled control vs each challenger (pooled slices drive gate).
@@ -2343,6 +2677,7 @@ def run_benchmark(
     # Placebos (diagnostic, excluded from Holm by declaration).
     placebo_out: dict[str, Any] = {}
     if include_placebos and "lightgbm" in live_families:
+        _t_pl = time.perf_counter()
         placebo_out = _run_placebos(
             rows,
             selected_configs,
@@ -2350,22 +2685,47 @@ def run_benchmark(
             all_failures,
             bootstrap_draws=bootstrap_draws,
         )
+        _cost(
+            "lightgbm_placebos",
+            "pooled",
+            "placebos",
+            time.perf_counter() - _t_pl,
+            int(placebo_out.get("_n_fit_attempts") or 0),
+            "3 placebo transforms x 2 folds, weekly refits",
+        )
 
-    # Downstream single-channel transfer (best challenger vs strongest control).
+    # Downstream single-channel transfer: gate winner when the gate passes,
+    # otherwise the best pooled challenger labelled as a non-gate fallback.
+    downstream_arm = winner if winner is not None else best_challenger
+    downstream_source = (
+        "gate_winner" if winner is not None else "best_challenger_fallback_not_gate_passed"
+    )
     downstream: dict[str, Any] = {"status": "skipped"}
-    if include_downstream and best_challenger is not None and other_events is not None:
+    if include_downstream and downstream_arm is not None and other_events is not None:
+        _t_down = time.perf_counter()
         downstream = downstream_transfer(
             rows,
             {
                 "strongest_control": pooled_preds.get(strongest_pooled, {}),
-                "best_challenger": pooled_preds.get(best_challenger, {}),
+                "downstream_arm": pooled_preds.get(downstream_arm, {}),
                 "ctrl_555_candidate": pooled_preds.get("ctrl_555_candidate", {}),
                 "ctrl_555_control": pooled_preds.get("ctrl_555_control", {}),
             },
             other_events,
-            arms=("best_challenger", "strongest_control"),
+            arms=("downstream_arm", "strongest_control"),
+            bootstrap_draws=bootstrap_draws,
+        )
+        _cost(
+            "downstream_556",
+            "pooled",
+            "single_channel_transfer",
+            time.perf_counter() - _t_down,
+            0,
+            f"arm={downstream_arm} source={downstream_source}",
         )
         downstream["best_challenger"] = best_challenger
+        downstream["downstream_arm"] = downstream_arm
+        downstream["downstream_arm_source"] = downstream_source
         downstream["strongest_pooled_control"] = strongest_pooled
         downstream["winner"] = winner
         ref = downstream_transfer(
@@ -2383,6 +2743,15 @@ def run_benchmark(
     stress: dict[str, Any] = {"status": "skipped"}
     if include_stress:
         stress = _run_stress(rows, controls, selected_configs, live_families, challengers)
+        for rec in stress.get("cost") or []:
+            _cost(
+                str(rec["family"]),
+                "stress",
+                str(rec["stage"]),
+                float(rec["wall_seconds"]),
+                int(rec["n_model_fits"]),
+                f"seasons={rec.get('seasons')}",
+            )
 
     # Coverage funnel (dev schedules exact; other seasons paired counts).
     funnel: dict[str, Any] = {}
@@ -2398,6 +2767,14 @@ def run_benchmark(
             entry["scheduled_team_games"] = SCHEDULED_TEAM_GAMES_DEV
             entry["paired_rate_of_schedule"] = len(srows) / SCHEDULED_TEAM_GAMES_DEV
             entry["core_rate_of_schedule"] = entry["core_admitted_rows"] / SCHEDULED_TEAM_GAMES_DEV
+        entry["supported_minus_core_rows"] = int(
+            entry["paired_regular_rows"] - entry["core_admitted_rows"]
+        )
+        entry["tier_definitions"] = (
+            "supported = paired regular-season rows with both box sides; "
+            "core = both-sided #552 headline-admitted rows (true possessions "
+            "both sides); pilot_present = pilot turnover/event counts present"
+        )
         funnel[str(season)] = entry
     # Box-vs-event audit per season.
     box_event: dict[str, Any] = {}
@@ -2453,7 +2830,32 @@ def run_benchmark(
             "strongest_control_rule": "min pooled/scope MAE among prespecified control arms",
             "controls": list(CONTROL_ARMS),
             "placebos_excluded_reason": "null diagnostics are not candidate arms",
+            "head_to_head_family": (
+                "separate declared family per scope: 4 tree-vs-logit pairs "
+                "(see head_to_head_trees_vs_logit)"
+            ),
         },
+    }
+    by_family_cost: dict[str, Any] = {}
+    for rec in cost_ledger:
+        cell = by_family_cost.setdefault(
+            rec["family"], {"wall_seconds": 0.0, "n_model_fits": 0, "records": 0}
+        )
+        cell["wall_seconds"] = round(float(cell["wall_seconds"]) + float(rec["wall_seconds"]), 3)
+        cell["n_model_fits"] = int(cell["n_model_fits"]) + int(rec["n_model_fits"])
+        cell["records"] = int(cell["records"]) + 1
+    cost_block: dict[str, Any] = {
+        "cost_cap_status": (
+            "NOT_IMPLEMENTED_DEVIATION: no equal-compute cap exists in this "
+            "benchmark; families differ in recorded cost. The comparison is "
+            "equal-information and equal-configuration-count (<=6 per "
+            "family), not equal-compute. Per-family/per-fold/stage wall "
+            "time and model-fit counts are recorded in the ledger below."
+        ),
+        "ledger": cost_ledger,
+        "by_family_totals": by_family_cost,
+        "total_timed_seconds": round(float(sum(float(r["wall_seconds"]) for r in cost_ledger)), 3),
+        "seeded_repeats": seed_notes,
     }
     return {
         "version": VERSION,
@@ -2468,6 +2870,8 @@ def run_benchmark(
         "box_vs_event_audit": box_event,
         "fold_inner_and_weekly": fold_data,
         "scores": scores,
+        "head_to_head_trees_vs_logit": head_to_head,
+        "cost": cost_block,
         "slices_pooled_vs_strongest": slices_by_challenger,
         "gates": gates,
         "verdict": verdict,
@@ -2482,6 +2886,10 @@ def run_benchmark(
             "hier_bayes is MAP with a Laplace predictive reference, not full posterior sampling",
             "tree/MLP target is the logit rate with exposure weights (grouped-rate regression)",
             "player-role features are trailing-minute-weighted from earlier box logs, not a minutes model",
+            "no equal-compute cap: recorded per-family costs differ (see cost block); "
+            "comparison is equal-information/equal-config-count, not equal-compute",
+            "CatBoost is single-seed stochastic in this configuration (no repeats); "
+            "LightGBM/XGBoost deterministic at configured settings; MLP outer averaged over 3 seeds",
             "historical clocks are retrospective date proxies (Eastern midnight origin)",
             "downstream other-event pilot-only channels sit at #555 control forecasts from box-derived channels plus frozen priors where the lightweight loader does not read FT classes; identical across arms",
         ],
@@ -2608,6 +3016,7 @@ def _run_placebos(
     label shuffle), or feature availability (30% random missingness).
     """
     out: dict[str, Any] = {}
+    n_fit_attempts_total = 0
     transforms: dict[str, TrainTransform] = {
         "placebo_time_shift_lgbm": make_time_shift_transform(rows, shift=10),
         "placebo_label_shuffle_lgbm": make_label_shuffle_transform(seed=535),
@@ -2628,6 +3037,7 @@ def _run_placebos(
             )
             failures.extend(fails)
             fold_preds[name] = preds
+            n_fit_attempts_total += int(meta.get("n_fit_attempts") or 0)
             out[f"{name}_meta_{fold}"] = meta
         fold_rows = [r for r in _eligible(rows) if r.season == fold]
         scored = score_scope(
@@ -2641,11 +3051,24 @@ def _run_placebos(
                 a: scored["arms"][a].get("mae")
                 for a in list(transforms) + [scored["strongest_control"]]
             },
-            "expectation": (
-                "placebo deltas vs the strongest control should be >= 0 "
-                "(no genuine gain) if the benchmark signal is real"
-            ),
+            "expectations_by_placebo": {
+                "placebo_label_shuffle_lgbm": (
+                    "destroys the feature-label link: delta vs strongest "
+                    "control should be >= 0 (no genuine gain) if signal is real"
+                ),
+                "placebo_time_shift_lgbm": (
+                    "stale 10-game-old features: should degrade toward the "
+                    "control but need not reach zero gain, because trailing "
+                    "team identity persists in stale features; not a null"
+                ),
+                "placebo_missingness_lgbm": (
+                    "30% random feature dropout: should degrade, but partial "
+                    "retention is compatible with genuine signal under "
+                    "feature redundancy across trailing horizons; not a null"
+                ),
+            },
         }
+    out["_n_fit_attempts"] = int(n_fit_attempts_total)
     return out
 
 
@@ -2662,15 +3085,27 @@ def _run_stress(
     preds_by_arm: dict[str, dict[tuple[str, str], float]] = {
         c: dict(controls[c]) for c in CONTROL_ARMS
     }
+    stress_cost: list[dict[str, Any]] = []
     for fam in live_families:
         sel = selected_configs.get(f"2022:{fam}")
         if not sel:
             preds_by_arm[fam] = {}
             continue
         cfg = dict(CONFIG_GRIDS[fam])[sel["config"]]
-        seeds: tuple[int, ...] = (535,)  # single-seed stress under the cost cap
+        # Single-seed stress: recorded cost asymmetry (see cost block in
+        # run_benchmark); no equal-compute cap exists in this benchmark.
+        seeds: tuple[int, ...] = (535,)
         preds, _fails, _meta = weekly_walk_forward(
             rows, fam, cfg, BASE_FEATURES, STRESS_SEASONS, seeds=seeds, dev_fail_closed=False
+        )
+        stress_cost.append(
+            {
+                "family": fam,
+                "stage": "post_selection_stress_weekly",
+                "wall_seconds": round(float(_meta.get("wall_seconds") or 0.0), 3),
+                "n_model_fits": int(_meta.get("n_fit_attempts") or 0) * len(seeds),
+                "seasons": list(STRESS_SEASONS),
+            }
         )
         preds_by_arm[fam] = preds
     scopes: dict[str, Any] = {}
@@ -2689,7 +3124,11 @@ def _run_stress(
     return {
         "status": "exposed_post_selection_stress_only_excluded_from_gates_and_holm",
         "config_source": "2022 dev-fold selected configuration per family, frozen",
-        "mlp_seeds": "single seed 535 under cost cap (dev outer averaged 535/536/537)",
+        "mlp_seeds": (
+            "single seed 535 in stress (dev outer averaged 535/536/537); "
+            "recorded as a cost asymmetry, there is no equal-compute cap"
+        ),
+        "cost": stress_cost,
         "challengers_in_dev": list(challengers),
         "scopes": scopes,
     }
