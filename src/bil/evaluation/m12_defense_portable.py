@@ -2,8 +2,8 @@
 
 Question: can earlier opportunity rates improve future defensive outcomes
 beyond the three-channel box prior, separably from team defensive scheme?
-(Predeclared before the scored run; #549 lost both matched swaps and #630
-improved court predictions without passing K0.)
+(Declared after pilot, before the sealed run; #549 lost both matched
+swaps and #630 improved court predictions without passing K0.)
 
 Design (dev folds 2021-22 / 2022-23, earlier-only):
 

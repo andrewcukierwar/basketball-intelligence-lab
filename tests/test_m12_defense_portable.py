@@ -93,6 +93,19 @@ def test_export_reader_fail_closed(tmp_path: Path) -> None:
         read_export_641(bad_net, expected_sha256=None)
 
 
+def test_export_reader_rejects_missing_prior_def_column(tmp_path: Path) -> None:
+    """Box-anchor column is mandatory: export missing only prior_def_per100 fails."""
+    path = tmp_path / "export-noprior.csv"
+    path.write_text(
+        "player_id,origin_date,season_start_year,team_id_at_origin,off_per100,def_per100,"
+        "net_per100,residual_fit_through,fallback_status,exposure_def_before_origin,fold_label\n"
+        "1,2021-10-19,2021,1610612700,1.0,2.0,3.0,2021-05-16,supported,1000,dev_2021_22\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="prior_def_per100"):
+        read_export_641(path, expected_sha256=None)
+
+
 def test_split_membership_cold_defender_excluded_supported() -> None:
     # 2 possessions x 5 defenders; possession 2 has one cold defender.
     statuses = ["supported"] * 5 + ["supported"] * 4 + ["cold_no_prior_appearance"]

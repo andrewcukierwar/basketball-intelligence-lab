@@ -9,8 +9,10 @@ Module: `src/bil/evaluation/m12_defense_portable.py`
 `/private/tmp/bil642/run-repair-final2/evidence.json`, SHA-256
 `affbaa5d2b113c18bd9293364021ed2258e6dd6c339ee25f011c6eac6985f210`,
 runtime ~48 s, peak RSS 2.05 GiB (2 threads). Module SHA-256 recorded in
-the evidence matches the committed module byte-for-byte
-(`a037e365…c66`). (Superseded runs: pre-repair `/private/tmp/bil642/run-final2/evidence.json`
+the evidence matches the module at generation time
+(`a037e365…c66`); sole delta since = one docstring line correction
+("declared after pilot, before sealed run"), no code/number change
+(verify via `git diff` on the module). (Superseded runs: pre-repair `/private/tmp/bil642/run-final2/evidence.json`
 SHA `d62edc16…34`; first repair rerun `/private/tmp/bil642/run-repair-final/evidence.json`
 SHA `4d4a7601…6c`, numbers identical — superseded only for module-byte formatting.)
 
@@ -152,8 +154,8 @@ results are retained separately throughout; they do not coincide.
 | --- | ---: | ---: |
 | BIL (corrected) | −0.405 [−1.30, +0.50] | +0.608 [−0.11, +1.33] |
 | **Portable (primary)** | **−0.269 [−1.16, +0.62]**, p=0.280, Holm 1.0 | **+0.728 [−0.06, +1.52]**, p=0.965, Holm 1.0 |
-| Portable + steals | −0.294 [−1.23, +0.66] | +0.688 [−0.12, +1.51] |
-| Team-only | −0.381 [−1.48, +0.75] | +0.600 [−0.27, +1.47] |
+| Portable + steals | −0.291 [−1.23, +0.66] | +0.692 [−0.11, +1.51] |
+| Team-only | −0.384 [−1.49, +0.75] | +0.596 [−0.28, +1.47] |
 | Portable + lagged #486 two-point | −0.769 [−1.83, +0.31] | +0.252 [−0.68, +1.20] |
 | ARC defense | +0.938 [−0.38, +2.29] | +2.278 [+1.12, +3.44] |
 | xPM defense | −0.584 [−1.90, +0.78] | +0.404 [−0.89, +1.74] |
@@ -161,7 +163,7 @@ results are retained separately throughout; they do not coincide.
 Calibrated level-free disclosure (required reading with the table):
 the portable arm's **calibrated** level-free delta is **+0.460
 [−0.44,+1.37] into DARKO** and +0.466 [−0.29,+1.23] into EPM — so the
-small negative calibrated DARKO point estimate (−0.272) is entirely a
+small negative calibrated DARKO point estimate (−0.269) is entirely a
 mean-error (level) effect with no player-varying signal. The #549
 deciding view (level-free) is positive in both anchors.
 
@@ -301,14 +303,16 @@ portable-vs-BIL identically 0). Pooled K0 clusters by player across
 folds (476 clusters all-folds supported; numbers labelled diluted).
 Realized-MPG grouping labelled retrospective. Weekly team assignments
 fixed to known-at-origin (latest export origin strictly before the
-Monday); possession point estimates moved ≤0.004 for non-shuffle arms
+Monday); possession point estimates moved ≤0.007 for non-shuffle arms
+(exception: portable-vs-team-only level-free +0.0064 DARKO / +0.0070 EPM)
 and +0.06/+0.07 MSE for the shuffle arm (strata permutation changed).
 Holm scope explicitly excludes pilot variants and secondary arms.
 Stress stated as #549 BIL replay only (portable arms never stress-run).
 
 **Moved numbers (pre-repair sealed → this rerun).** STEP-0/stress:
 identical exact. Possession level/calibrated point estimates:
-unchanged ≤0.004 except shuffle arm (+0.063 DARKO / +0.073 EPM level
+unchanged ≤0.007 (exception: portable-vs-team-only level-free +0.0064
+DARKO / +0.0070 EPM) except shuffle arm (+0.063 DARKO / +0.073 EPM level
 ΔMSE; var +0.077/+0.080). Cold slice n and supported-only n as above.
 K0: recomputed under the box-prior anchor (see K0 section); verdict
 unchanged (no claim) under every view.
