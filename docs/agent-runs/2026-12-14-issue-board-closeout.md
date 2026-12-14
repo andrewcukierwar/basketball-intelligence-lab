@@ -1,7 +1,7 @@
 # Agent run: issue-board review and close-out
 
 - **Date:** 2026-12-14
-- **Status:** Awaiting review (the #483 doc PR). The issue closures are done.
+- **Status:** Completed (closures done; #483 docs in PR #665).
 - **Related issues:** #483, #524, #212, #159, #133, #165, #266; reviewed all 21 open issues
 - **Branch / commit / PR:** `claude/issue-483-collector-closeout`, PR #665
 
@@ -53,6 +53,7 @@ The maintainer kept #48 open and put #486 on hold.
 | Check | Actual result |
 | --- | --- |
 | `load_mirror_capture` on `20261211T193143Z-tracking+shufinskiy-p55395` | Pass: 22 assets, 0 failures, 14/14 expansion keys, all `0444` |
+| `load_mirror_capture` on the first scheduled expanded runs (`20261214T203505Z-roster-p11902`, `20261214T205005Z-tracking+shufinskiy-p13474`) | Pass: 0 failures each; tracking 22 assets, 14/14 expansion keys; all `0444` |
 | `cmp` of the installed runtime `mirror_capture.py` against the repository copy | Identical |
 | Independent advisor review of the recommendations (Gemini 4 Neon, read-only) | Approve with changes; the changes were applied to the closure comments |
 
@@ -64,6 +65,5 @@ forecast job, #489 install, #283 priority, #44 rollback drill, #55 end date, #50
 
 ## Next actions
 
-- Verify the first scheduled expanded tracking receipt (Monday 15:50 Eastern), then close #483.
 - Resume #486 after the maintainer decisions. Repoint the builder at the mirror receipts
   or close it as a completed negative result.

@@ -348,7 +348,16 @@ with 68,303 rows. Earlier tracking receipts carry the same 2026–27 file from
 Nov 30 onward.
 
 The jobs keep their Monday schedule: roster at 15:35 and tracking at 15:50
-Eastern.
+Eastern. The first scheduled runs with the expanded runtime fired on Dec 14.
+`load_mirror_capture` verifies both:
+
+- `20261214T203505Z-roster-p11902`: 2 assets, zero failures, manifest
+  SHA-256 prefix `c03d7dfb4b36`.
+- `20261214T205005Z-tracking+shufinskiy-p13474`: 22 assets, zero failures,
+  all 14 league-dashboard assets, manifest SHA-256 prefix `56c642d58a0b`, and
+  `game_matchups_2027.parquet` with 71,052 rows.
+
+Every object and both manifests are at mode `0444`.
 
 The latency monitor completed its 14-UTC-date window, which ADR-0049
 approved, on 2026-12-13 as planned. The job stays loaded, but runs after its
