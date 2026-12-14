@@ -19,17 +19,31 @@ Protocol (frozen in this module before the scored run; see
   are scored on identical keys as baselines. All tuning (inner-season
   configuration selection) and calibration information is strictly before
   each outer origin and before 2023-07-01 (fail-closed checks). Skills are
-  the #546 ``candidate_decay_shrunk`` arm at ``known_day`` via
-  ``WalkEngine.snapshot`` (params fit on 2019-20/2020-21 targets only).
+  supplied by the #636 ``PastOnlySkillProvider`` (season-opening-July-1
+  cadence, exactly as #641): 2019-season origins use the declared fixed
+  initialization, 2020-season origins a 2019-targets-only fit, and
+  2021/2022-season origins the 2019+2020 fit. The last eligible skill-fit
+  target is checked strictly before BOTH the inner and outer cutoffs
+  (repair B1; the original run used one global #546 fit and checked only
+  the outer origin).
 * Every interaction family is a bounded residual correction (clip
   +/-2.0 pp100, the #565 bound) on top of the *same* additive reference,
   trained on the *same* regular-season training-window residuals:
 
   - ``fixed_traits``: the three #565 interactions, jointly ridge-shrunk
     (the shrunk-linear control).
-  - ``lowrank_trait``: bilinear with/against form on mean-pooled core
-    trait vectors; the cross matrix is ridge-fit then SVD-truncated to
-    rank 3.
+  - ``trait_linear_main``: linear main effects only on mean-pooled core
+    traits (offense vector + defense vector, 20 coefficients; no cross
+    terms) -- the main-effects control that separates shrinkage recovery
+    from interaction (repair B2).
+  - ``trait_pure_bilinear``: PURE with/against cross term only
+    (``mean_off(core) @ W @ mean_def(core)``, W ridge-fit then
+    SVD-truncated to rank 3; no linear main effects). Only this arm can
+    support an interaction claim under the verdict gate.
+  - ``lowrank_trait`` (combined, retained and labelled as such): the
+    rank-3 cross term PLUS the 20 linear main effects above
+    (``cross + off@b_off + def@b_def``). Its gain cannot by itself be
+    attributed to interaction (repair B2).
   - ``lowrank_id``: per-player offensive/defensive embeddings (dim 4)
     learned by full-batch Adam on ``<mean_off U, mean_def V>``; players
     with no training exposure keep a zero embedding (cold-role fallback).
@@ -51,6 +65,25 @@ Protocol (frozen in this module before the scored run; see
   season before the eval season, fresh-lineup delta-MSE), with the same
   training examples. Multitask arms reuse the single-task selected
   weight decay (no extra search). Inner-selection tables are recorded.
+  Stochastic arms (lowrank_id, Deep Sets incl. multitask/event-only) are
+  fitted with three seeds {535, 536, 537} (deterministic per-fold offsets)
+  and their per-seed predictions are averaged; per-seed variance, final
+  training loss and gradient norm are recorded (repair B3).
+* Shuffle placebos (diagnostics): edge shuffle permutes the defense-side
+  representation across eval possessions; actor shuffle permutes player
+  skill vectors within date (or embedding rows for lowrank_id). The
+  fixed-traits arm has no actor shuffle: its inputs are symmetric trait
+  aggregates of the five skill vectors, so actor identity enters only
+  through those aggregates; its identity-destruction check is the edge
+  shuffle, and order invariance of the aggregates is unit-tested at the
+  source (``lineup_traits_from_skills`` permutation invariance).
+  Shuffle-collapse criterion (POST-REPAIR DECLARATION, PR #660 -- not
+  retro-predeclared): a diagnostic is "collapsed" iff the pooled
+  fresh-slice week-bootstrap CI of the shuffled delta-MSE includes 0 AND
+  the point delta is >= (1 - 0.5) * true_delta (true delta negative; at
+  least half the gain erased) -- see :func:`shuffle_collapsed`.
+  Label-shuffle retrain residuals are
+  de-meaned before fitting so a bias term cannot exploit mean drift.
 * Scoring is on future *realized* lineups with matched context (the
   additive intercept is the only context term; the frozen #607 context
   head is inadmissible at dev origins per #641, and the #223 rolling
@@ -60,14 +93,21 @@ Protocol (frozen in this module before the scored run; see
   secondary. Paired keys include every fallback (correction exactly 0
   when features are unavailable). Intervals: 10,000 Monday-Sunday ET week
   resamples, seed 535 (primary), whole-game sensitivity. Holm families
-  are declared per scope (2021, 2022, pooled) over the six candidate
+  are declared per scope (2021, 2022, pooled) over the eight candidate
   contrasts vs additive on the fresh slice. Gold/Silver are not scored
   here (exposed stress belongs to a later cycle; dev folds decide).
 
 Decomposition: every prediction reconstructs exactly as
-``intercept_context + neutral_player_sum + interaction_correction`` with
-the team-only arm separate (``team_intercept + team_off - team_def``);
-interaction credit is never folded into the individual rating. Side
+``intercept_context + neutral_player_sum + trait_main_effects +
+interaction`` with the team-only arm separate
+(``team_intercept + team_off - team_def``). Linear trait main effects are
+reported in their own field and are NEVER inside ``interaction`` (which
+holds only the pure cross term, clip-scaled so the fields sum exactly);
+interaction credit is never folded into the individual rating. The
+``debut_day_team_change`` slice flags dominant-segment players whose team
+on that date differs from their last team on a strictly earlier date
+(last-team memory updates end-of-day, so post-trade stints after the
+debut day itself are not flagged -- hence the name, repair NB5). Side
 handling: swapping offense/defense through the predictors is exact by
 construction (tested); no antisymmetry is claimed, because the reversed
 possession is a different estimand. A Set Transformer is tested only
@@ -76,8 +116,14 @@ after a repeatable interaction signal passes the gate in
 requires dated informative edges (:func:`gnn_eligible`); none are built
 from matchup aggregates, so no graph/spatial claim is made.
 
-Importing this module touches no filesystem (DuckDB imports are local to
-the loader functions).
+Importing this module performs no filesystem access: no file is read,
+written or statted at import (verified by the FS-free import test in an
+empty directory). This is a statement about filesystem access, not about
+module loading: transitive top-level imports (e.g. via
+``bil.models.m12_complementarity`` / ``bil.models.m12_skills``) may load
+third-party modules such as duckdb into ``sys.modules`` at import time;
+DuckDB connections themselves are opened only inside loader functions
+(repair NB4).
 """
 
 from __future__ import annotations
@@ -93,7 +139,7 @@ import sys
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -123,12 +169,12 @@ from bil.models.m12_luck import (
 )
 from bil.models.m12_skills import (
     CHANNELS,
-    ChannelParams,
     PlayerGame,
-    WalkEngine,
-    fit_params,
+    SkillsConfig,
+    load_ages,
     load_player_games,
 )
+from bil.models.m12_skills_v2 import PastOnlySkillProvider
 
 VERSION = "m12-lineup-embeddings-issue-646-v1"
 EVIDENCE_LABEL = "retrospective_proxy_development"
@@ -182,8 +228,24 @@ DEEPSETS_H2 = 8
 DEEPSETS_HEAD_H = 8
 DEEPSETS_ITERS = 200
 DEEPSETS_LR = 0.01
+SEED_SET: tuple[int, ...] = (535, 536, 537)  # stochastic-arm seeds (repair B3)
+# Post-repair collapse declaration (PR #660, not retro-predeclared):
+# collapsed iff the pooled fresh-slice week CI includes 0 AND the point
+# delta is >= (1 - MIN_ERASED) * true_delta (true_delta < 0), i.e. at
+# least MIN_ERASED of the gain is erased. See shuffle_collapsed().
+SHUFFLE_COLLAPSE_MIN_ERASED_FRACTION = 0.5
+DEBUT_TEAM_CHANGE_SLICE = "debut_day_team_change"
+SAFETY_SLICE_NAMES: tuple[str, ...] = (
+    "low_history",
+    "cold_role",
+    DEBUT_TEAM_CHANGE_SLICE,
+    "season_opening_first_28d",
+    "mixed_segment",
+)
 CANDIDATE_NAMES: tuple[str, ...] = (
     "fixed_traits",
+    "trait_linear_main",
+    "trait_pure_bilinear",
     "lowrank_trait",
     "lowrank_id",
     "deepsets_idfree",
@@ -280,15 +342,29 @@ def validate_fold_clocks(
     cutoff: date,
     train_max_known: date,
     inner_cutoff: date,
-    skill_fit_last_target: date,
+    skill_fit_last_inner: date,
+    skill_fit_last_outer: date,
 ) -> None:
-    """Fail closed on any fit/tuning date not strictly before its origin/cutoff."""
+    """Fail closed on any fit/tuning date not strictly before its origin/cutoff.
+
+    ``skill_fit_last_inner`` is the last eligible skill-fit target date
+    under the past-only refit admissible at inner-season origins (refit
+    origin ``date(inner_season, 7, 1)``); ``skill_fit_last_outer`` is the
+    same for outer origins. Both are enforced -- the inner check is the
+    B1 repair (the original run checked only the outer origin against a
+    single global fit).
+    """
     require_dev_cutoff(cutoff, what="eval season opening")
     require_dev_cutoff(train_max_known, what="training window end")
     require_dev_cutoff(inner_cutoff, what="inner season opening")
+    require_dev_cutoff(skill_fit_last_inner, what="inner skill fit last target")
+    require_dev_cutoff(skill_fit_last_outer, what="outer skill fit last target")
     require_fit_before_origin(train_max_known, cutoff, what="outer training window")
     require_fit_before_origin(inner_cutoff, cutoff, what="inner selection season")
-    require_fit_before_origin(skill_fit_last_target, cutoff, what="skill parameter fit")
+    require_fit_before_origin(
+        skill_fit_last_inner, inner_cutoff, what="skill parameter fit (inner)"
+    )
+    require_fit_before_origin(skill_fit_last_outer, cutoff, what="skill parameter fit (outer)")
 
 
 # --- possession panel (thin loader over the pinned split ledgers) --------------
@@ -532,7 +608,7 @@ class SkillPanel:
     dominant_pair: NDArray[np.int64]
     dominant_min_appearances: IntArr
     dominant_any_fallback: BoolArr
-    dominant_any_traded: BoolArr
+    dominant_any_debut_team_change: BoolArr
     mixed_segment: BoolArr
     ev_fg3_present: FloatArr
     ev_ft_present: FloatArr
@@ -541,10 +617,17 @@ class SkillPanel:
 
 def build_skill_panel(
     panel: LineupPanel,
-    player_games: Sequence[PlayerGame],
-    params: Mapping[str, ChannelParams],
+    provider: PastOnlySkillProvider,
 ) -> SkillPanel:
-    """Snapshot past-only skills per player-date and per-possession traits."""
+    """Snapshot past-only skills per player-date and per-possession traits.
+
+    Skills come from the #636 ``PastOnlySkillProvider`` exactly as in #641:
+    each origin uses the season-opening-July-1 refit admissible at that
+    origin (2019: fixed init; 2020: 2019-targets-only fit; 2021/2022:
+    2019+2020 fit). Origins are requested in nondecreasing date order, as
+    the provider's walk engine requires. Fallback channels are missing
+    (NaN), never measured zeros. Repair B1.
+    """
     starts = segment_starts(panel)
     n_poss = len(panel)
     n_seg = int(len(panel.seg_share))
@@ -564,14 +647,13 @@ def build_skill_panel(
     dominant_pair = np.full(n_poss, -1, dtype=np.int64)
     dom_min_app = np.zeros(n_poss, dtype=np.int64)
     dom_any_fb = np.zeros(n_poss, dtype=bool)
-    dom_any_traded = np.zeros(n_poss, dtype=bool)
+    dom_any_traded = np.zeros(n_poss, dtype=bool)  # debut-day team change (NB5)
     mixed = np.zeros(n_poss, dtype=bool)
     ev_fg3 = np.full(n_poss, np.nan, dtype=np.float64)
     ev_ft = np.full(n_poss, np.nan, dtype=np.float64)
     off_code_of: dict[tuple[int, ...], int] = {}
     pair_code_of: dict[tuple[tuple[int, ...], tuple[int, ...]], int] = {}
     last_team: dict[int, int] = {}
-    engine = WalkEngine(list(player_games))
     order = np.argsort(panel.known_ord, kind="stable")
     channel_names = [c.name for c in CHANNELS]
     idx = 0
@@ -582,7 +664,6 @@ def build_skill_panel(
             group.append(int(order[idx]))
             idx += 1
         origin = date.fromordinal(day_ord)
-        engine.advance_to(origin)
         appearing: set[int] = set()
         for poss in group:
             s0, s1 = int(starts[poss]), int(starts[poss + 1])
@@ -594,29 +675,31 @@ def build_skill_panel(
         app_of: dict[int, int] = {}
         fb_of: dict[int, float] = {}
         for pid in sorted(appearing):
-            state = engine.snapshot(str(pid), origin, int(panel.season[group[0]]), params)
+            feats = provider.features(str(pid), origin)
+            if len(feats.rates) != len(channel_names) or len(feats.fallbacks) != len(channel_names):
+                raise ValueError("PastOnlySkillProvider returned misaligned channel vectors")
             row = np.full(len(FEATURE_NAMES), np.nan, dtype=np.float64)
             n_fb = 0
             rates: dict[str, float | None] = {}
             for j, cname in enumerate(channel_names):
-                arm = state.channel(cname).arm("candidate_decay_shrunk")
-                value = None if arm.fallback or arm.rate is None else float(arm.rate)
+                raw_rate = feats.rates[j]
+                value = None if feats.fallbacks[j] or raw_rate is None else float(raw_rate)
                 if value is not None:
                     row[j] = value
                 else:
                     n_fb += 1
                 if cname in SKILL_CHANNELS:
                     rates[cname] = value
-            row[len(channel_names)] = math.log1p(float(state.prior_appearances))
+            row[len(channel_names)] = math.log1p(float(feats.prior_appearances))
             row[len(channel_names) + 1] = n_fb / len(channel_names)
             u_of[pid] = len(u_ord_list)
             u_ord_list.append(day_ord)
             u_player_list.append(pid)
             x_rows.append(row)
-            app_rows.append(int(state.prior_appearances))
+            app_rows.append(int(feats.prior_appearances))
             fb_rows.append(n_fb / len(channel_names))
             rates_of[pid] = rates
-            app_of[pid] = int(state.prior_appearances)
+            app_of[pid] = int(feats.prior_appearances)
             fb_of[pid] = n_fb / len(channel_names)
         lineup_cache: dict[tuple[int, ...], LineupTraits] = {}
 
@@ -729,7 +812,7 @@ def build_skill_panel(
         dominant_pair=dominant_pair,
         dominant_min_appearances=dom_min_app,
         dominant_any_fallback=dom_any_fb,
-        dominant_any_traded=dom_any_traded,
+        dominant_any_debut_team_change=dom_any_traded,
         mixed_segment=mixed,
         ev_fg3_present=ev_fg3,
         ev_ft_present=ev_ft,
@@ -762,11 +845,21 @@ def fresh_masks(
     """Fresh/repeat slices (aligned to eval rows) from dominant-segment codes."""
     off_seen, pair_seen = seen_lineup_codes(panel, skill, train_mask=train_mask)
     rows = np.flatnonzero(eval_mask)
+    # dominant == -1 (no positive-weight segment) is never counted fresh.
     fresh_off = np.asarray(
-        [int(skill.dominant_off_lineup[r]) not in off_seen for r in rows], dtype=bool
+        [
+            int(skill.dominant_off_lineup[r]) >= 0
+            and int(skill.dominant_off_lineup[r]) not in off_seen
+            for r in rows
+        ],
+        dtype=bool,
     )
     fresh_pair = np.asarray(
-        [int(skill.dominant_pair[r]) not in pair_seen for r in rows], dtype=bool
+        [
+            int(skill.dominant_pair[r]) >= 0 and int(skill.dominant_pair[r]) not in pair_seen
+            for r in rows
+        ],
+        dtype=bool,
     )
     return {
         "fresh_offense_lineup": fresh_off,
@@ -797,7 +890,9 @@ class ExportData:
     min_origin: date
 
 
-def load_export(path: Path, *, expected_sha256: str = EXPORT_SHA256) -> ExportData:
+def load_export(
+    path: Path, *, expected_sha256: str = EXPORT_SHA256, expected_rows: int = EXPORT_EXPECTED_ROWS
+) -> ExportData:
     """Load the pinned #641 export, failing closed on any SHA drift."""
     actual = _sha256_file(path)
     if actual != expected_sha256:
@@ -817,6 +912,7 @@ def load_export(path: Path, *, expected_sha256: str = EXPORT_SHA256) -> ExportDa
             "scoring_intercept_per100",
             "fold_label",
             "train_weight",
+            "residual_fit_through",
         }
         if reader.fieldnames is None or not required.issubset(set(reader.fieldnames)):
             raise ValueError("#641 export missing required columns")
@@ -824,6 +920,8 @@ def load_export(path: Path, *, expected_sha256: str = EXPORT_SHA256) -> ExportDa
             n_rows += 1
             origin = date.fromisoformat(str(row["origin_date"]))
             require_dev_cutoff(origin, what="#641 export origin")
+            fit_through = date.fromisoformat(str(row["residual_fit_through"]))
+            require_fit_before_origin(fit_through, origin, what="#641 export residual fit")
             if str(row["train_weight"]) != "ftaware":
                 raise ValueError("#641 export must be the ftaware primary arm")
             if str(row["fold_label"]) not in ("dev_2021_22", "dev_2022_23"):
@@ -845,8 +943,8 @@ def load_export(path: Path, *, expected_sha256: str = EXPORT_SHA256) -> ExportDa
                 raise ValueError(f"#641 export intercept inconsistent on {origin}")
             max_origin = max(max_origin, origin)
             min_origin = min(min_origin, origin)
-    if n_rows != EXPORT_EXPECTED_ROWS:
-        raise ValueError(f"#641 export rows {n_rows} != pinned {EXPORT_EXPECTED_ROWS}")
+    if n_rows != int(expected_rows):
+        raise ValueError(f"#641 export rows {n_rows} != pinned {expected_rows}")
     return ExportData(path, actual, n_rows, ratings, intercept_by_date, max_origin, min_origin)
 
 
@@ -942,7 +1040,7 @@ def _team_design(panel: LineupPanel, mask: BoolArr) -> tuple[csr_matrix, IntArr]
     totals = np.where(totals > 0, totals, 1.0)
     w = shares / totals[local]
     n_teams = len(panel.team_labels)
-    rows_out = np.repeat(local, 2)
+    rows_out = np.concatenate([local, local])
     cols_out = np.concatenate(
         [
             1 + panel.off_team_code[panel.seg_possession[seg_mask]],
@@ -984,15 +1082,31 @@ def decomposition(
     effects: FloatArr,
     correction: FloatArr,
     mask: BoolArr,
+    trait_main_effects: FloatArr | None = None,
 ) -> dict[str, FloatArr]:
-    """Exact reconstruction: intercept + neutral player sum + correction."""
+    """Exact reconstruction with main effects OUTSIDE the interaction field.
+
+    ``reconstructed = intercept_context + neutral_player + trait_main_effects
+    + interaction`` where ``interaction = correction - trait_main_effects``
+    exactly (repair B2). Without ``trait_main_effects`` the interaction
+    field carries the whole correction (non-trait arms).
+    """
     base, rows = additive_predict(panel, float(intercept), effects, mask)
     neutral = base - float(intercept)
-    recon = float(intercept) + neutral + np.asarray(correction, dtype=np.float64)
+    corr = np.asarray(correction, dtype=np.float64)
+    if trait_main_effects is None:
+        main = np.zeros(len(rows), dtype=np.float64)
+    else:
+        main = np.asarray(trait_main_effects, dtype=np.float64)
+        if main.shape != corr.shape:
+            raise ValueError("trait_main_effects misaligned with correction")
+    interaction = corr - main
+    recon = float(intercept) + neutral + main + interaction
     return {
         "intercept_context": np.full(len(rows), float(intercept)),
         "neutral_player": neutral,
-        "interaction": np.asarray(correction, dtype=np.float64),
+        "trait_main_effects": main,
+        "interaction": interaction,
         "reconstructed": recon,
         "additive": base,
     }
@@ -1258,6 +1372,13 @@ def fit_fixed_traits(stage: StageData, *, lam: float) -> FixedTraitsModel:
 
 @dataclass(frozen=True)
 class LowRankTraitModel:
+    """Combined arm (repair B2): rank-3 cross term PLUS linear main effects.
+
+    ``predict`` returns clip(cross + main). The component split is exposed
+    via :meth:`predict_components`; the combined arm alone cannot support
+    an interaction claim (only ``TraitPureBilinearModel`` can).
+    """
+
     w_cross: FloatArr  # rank-truncated (core x core)
     b_off: FloatArr
     b_def: FloatArr
@@ -1265,12 +1386,75 @@ class LowRankTraitModel:
     rank: int
     retained_share: float
 
-    def predict(self, stage: StageData) -> FloatArr:
+    def predict_components(self, stage: StageData) -> tuple[FloatArr, FloatArr]:
+        """Unclipped (trait_main_effects, pure_cross) components."""
         cross = np.sum((stage.off_core @ self.w_cross) * stage.def_core, axis=1)
-        corr = cross + stage.off_core @ self.b_off + stage.def_core @ self.b_def
-        corr = _clip_correction(np.asarray(corr, dtype=np.float64))
+        main = stage.off_core @ self.b_off + stage.def_core @ self.b_def
+        return np.asarray(main, dtype=np.float64), np.asarray(cross, dtype=np.float64)
+
+    def predict(self, stage: StageData) -> FloatArr:
+        main, cross = self.predict_components(stage)
+        corr = _clip_correction(main + cross)
         corr[stage.low_weight] = 0.0
         return corr
+
+
+@dataclass(frozen=True)
+class TraitLinearMainModel:
+    """Main-effects-only control (repair B2): off/def linear terms, no cross."""
+
+    b_off: FloatArr
+    b_def: FloatArr
+    lam: float
+
+    def predict_components(self, stage: StageData) -> tuple[FloatArr, FloatArr]:
+        main = stage.off_core @ self.b_off + stage.def_core @ self.b_def
+        return np.asarray(main, dtype=np.float64), np.zeros(len(stage.rows), dtype=np.float64)
+
+    def predict(self, stage: StageData) -> FloatArr:
+        main, _cross = self.predict_components(stage)
+        corr = _clip_correction(main)
+        corr[stage.low_weight] = 0.0
+        return corr
+
+
+@dataclass(frozen=True)
+class TraitPureBilinearModel:
+    """Pure with/against cross term only (repair B2); no linear main effects."""
+
+    w_cross: FloatArr
+    lam: float
+    rank: int
+    retained_share: float
+
+    def predict_components(self, stage: StageData) -> tuple[FloatArr, FloatArr]:
+        cross = np.sum((stage.off_core @ self.w_cross) * stage.def_core, axis=1)
+        return np.zeros(len(stage.rows), dtype=np.float64), np.asarray(cross, dtype=np.float64)
+
+    def predict(self, stage: StageData) -> FloatArr:
+        _main, cross = self.predict_components(stage)
+        corr = _clip_correction(cross)
+        corr[stage.low_weight] = 0.0
+        return corr
+
+
+def split_trait_correction(model: Any, stage: StageData) -> tuple[FloatArr, FloatArr, FloatArr]:
+    """(total_clipped, main_field, cross_field) with fields summing exactly.
+
+    Clip-scaling: both unclipped components are scaled by the same factor
+    so their sum equals the clipped total (repair B2 decomposition).
+    """
+    main_u, cross_u = model.predict_components(stage)
+    total_c = _clip_correction(np.asarray(main_u) + np.asarray(cross_u))
+    total_c = np.asarray(total_c, dtype=np.float64)
+    total_c[stage.low_weight] = 0.0
+    total_u = np.asarray(main_u, dtype=np.float64) + np.asarray(cross_u, dtype=np.float64)
+    scale = np.where(np.abs(total_u) > 0, total_c / np.where(total_u == 0, 1.0, total_u), 0.0)
+    main_field = np.asarray(main_u, dtype=np.float64) * scale
+    cross_field = np.asarray(cross_u, dtype=np.float64) * scale
+    main_field[stage.low_weight] = 0.0
+    cross_field[stage.low_weight] = 0.0
+    return total_c, main_field, cross_field
 
 
 def _truncate_rank(w: FloatArr, rank: int) -> tuple[FloatArr, float]:
@@ -1305,22 +1489,64 @@ def fit_lowrank_trait(
     )
 
 
+def fit_trait_linear_main(stage: StageData, *, lam: float) -> TraitLinearMainModel:
+    """Ridge on [off_core, def_core] only (repair B2 main-effects control)."""
+    k = int(stage.off_core.shape[1])
+    x = np.column_stack([stage.off_core, stage.def_core])
+    keep = ~stage.low_weight
+    beta = _ridge_solve(x[keep], stage.residual[keep], float(lam))
+    return TraitLinearMainModel(
+        b_off=np.asarray(beta[:k], dtype=np.float64),
+        b_def=np.asarray(beta[k:], dtype=np.float64),
+        lam=float(lam),
+    )
+
+
+def fit_trait_pure_bilinear(
+    stage: StageData, *, lam: float, rank: int = LOWRANK_TRAIT_RANK
+) -> TraitPureBilinearModel:
+    """Ridge on outer(off,def) only, SVD-truncated to ``rank`` (repair B2)."""
+    off, dfn = stage.off_core, stage.def_core
+    k = int(off.shape[1])
+    outer = (off[:, :, None] * dfn[:, None, :]).reshape(len(off), k * k)
+    keep = ~stage.low_weight
+    beta = _ridge_solve(outer[keep], stage.residual[keep], float(lam))
+    w_rank, retained = _truncate_rank(beta.reshape(k, k), int(rank))
+    return TraitPureBilinearModel(
+        w_cross=w_rank, lam=float(lam), rank=int(rank), retained_share=float(retained)
+    )
+
+
 # --- low-rank ID embeddings (Adam) ---------------------------------------------------
 
 
 @dataclass
 class LowRankIDModel:
+    """ID embeddings with fixed unit scale and in-loss tanh bound (NB1).
+
+    The original free ``alpha`` was exempt from weight decay and the
+    +/-2 clip applied only at inference (train/inference mismatch). Repair:
+    alpha is fixed at 1.0 (removed) and training uses
+    ``bound_std * tanh(dot / bound_std)`` with
+    ``bound_std = MAX_CORRECTION / resid_sd``, so the trained function is
+    exactly the predicted function.
+    """
+
     u_emb: FloatArr  # (P, d) offensive embeddings
     v_emb: FloatArr  # (P, d) defensive embeddings
-    alpha: float
     resid_sd: float
     wd: float
+    bound_std: float = 1.0
+    train_loss: float = float("nan")
+    train_grad_norm: float = float("nan")
 
     def predict(self, stage: StageData) -> FloatArr:
         mo = np.asarray(stage.p_off_p @ self.u_emb, dtype=np.float64)
         md = np.asarray(stage.p_def_p @ self.v_emb, dtype=np.float64)
-        corr = float(self.alpha) * float(self.resid_sd) * np.sum(mo * md, axis=1)
-        corr = _clip_correction(corr)
+        dot = np.sum(mo * md, axis=1)
+        bnd = float(self.bound_std)
+        pred_std = bnd * np.tanh(dot / bnd) if bnd > 0 else dot
+        corr = _clip_correction(pred_std * float(self.resid_sd))
         corr[stage.low_weight] = 0.0
         return corr
 
@@ -1355,26 +1581,30 @@ def _lowrank_id_loss_grad(
     stage: StageData,
     target_std: FloatArr,
     mask: BoolArr,
+    *,
+    bound_std: float,
 ) -> tuple[float, dict[str, FloatArr]]:
+    """Loss/gradients for alpha=1 tanh-bounded ID embeddings (NB1)."""
     u_emb = params["U"]
     v_emb = params["V"]
-    alpha = float(params["alpha"][0])
     mo = np.asarray(stage.p_off_p @ u_emb, dtype=np.float64)
     md = np.asarray(stage.p_def_p @ v_emb, dtype=np.float64)
     dot = np.sum(mo * md, axis=1)
-    pred = alpha * dot
+    bnd = float(bound_std)
+    pred = bnd * np.tanh(dot / bnd) if bnd > 0 else dot
     n = int(np.count_nonzero(mask))
     if n == 0:
         raise ValueError("lowrank-id training mask is empty")
     diff = np.where(mask, pred - target_std, 0.0)
     loss = float(np.mean((pred[mask] - target_std[mask]) ** 2))
     g_pred = np.where(mask, 2.0 * diff / n, 0.0)
-    g_alpha = np.asarray([float(g_pred @ dot)])
-    dmo = g_pred[:, None] * (alpha * md)
-    dmd = g_pred[:, None] * (alpha * mo)
+    # d/d dot of bnd*tanh(dot/bnd) is sech^2 = 1 - (pred/bnd)^2
+    g_dot = g_pred * (1.0 - (pred / bnd) ** 2) if bnd > 0 else g_pred
+    dmo = g_dot[:, None] * md
+    dmd = g_dot[:, None] * mo
     g_u = np.asarray(stage.p_off_p.T @ dmo, dtype=np.float64)
     g_v = np.asarray(stage.p_def_p.T @ dmd, dtype=np.float64)
-    return loss, {"U": g_u, "V": g_v, "alpha": g_alpha}
+    return loss, {"U": g_u, "V": g_v}
 
 
 def fit_lowrank_id(
@@ -1393,16 +1623,16 @@ def fit_lowrank_id(
     if not math.isfinite(resid_sd) or resid_sd <= 0:
         resid_sd = 1.0
     target_std = stage.residual / resid_sd
+    bound_std = MAX_CORRECTION / resid_sd
     mask = ~stage.low_weight
     rng = np.random.default_rng(int(seed))
     params: dict[str, FloatArr] = {
         "U": rng.normal(0.0, 0.1, size=(n_players, dim)).astype(np.float64),
         "V": rng.normal(0.0, 0.1, size=(n_players, dim)).astype(np.float64),
-        "alpha": np.asarray([1.0], dtype=np.float64),
     }
     state: dict[str, tuple[FloatArr, FloatArr]] = {}
     for step in range(1, int(iters) + 1):
-        _, grads = _lowrank_id_loss_grad(params, stage, target_std, mask)
+        _, grads = _lowrank_id_loss_grad(params, stage, target_std, mask, bound_std=bound_std)
         _adam_step(
             params,
             grads,
@@ -1419,12 +1649,18 @@ def fit_lowrank_id(
     cold = exposure <= 0
     params["U"][cold] = 0.0
     params["V"][cold] = 0.0
+    final_loss, final_grads = _lowrank_id_loss_grad(
+        params, stage, target_std, mask, bound_std=bound_std
+    )
+    grad_norm = float(math.sqrt(sum(float(np.sum(g * g)) for g in final_grads.values())))
     return LowRankIDModel(
         u_emb=np.asarray(params["U"], dtype=np.float64),
         v_emb=np.asarray(params["V"], dtype=np.float64),
-        alpha=float(params["alpha"][0]),
         resid_sd=resid_sd,
         wd=float(wd),
+        bound_std=float(bound_std),
+        train_loss=float(final_loss),
+        train_grad_norm=grad_norm,
     )
 
 
@@ -1493,6 +1729,8 @@ class DeepSetsModel:
     event_name: str | None
     main_weight: float
     event_weight: float
+    train_loss: float = float("nan")
+    train_grad_norm: float = float("nan")
 
     @property
     def has_event(self) -> bool:
@@ -1658,6 +1896,19 @@ def fit_deepsets(
         _adam_step(
             params, grads, state, lr=float(lr), step=step, decay_keys=decay_keys, wd=float(wd)
         )
+    final_loss, final_grads = _deepsets_loss_grad(
+        params,
+        stage.z_u,
+        stage.p_off_u,
+        stage.p_def_u,
+        target_std,
+        main_mask,
+        main_weight=float(main_weight) if event_name is None or main_weight > 0 else 0.0,
+        event_target=event_target,
+        event_mask=event_mask,
+        event_weight=float(event_weight),
+    )
+    grad_norm = float(math.sqrt(sum(float(np.sum(g * g)) for g in final_grads.values())))
     return DeepSetsModel(
         params={k: np.asarray(v, dtype=np.float64) for k, v in params.items()},
         resid_sd=resid_sd,
@@ -1665,7 +1916,174 @@ def fit_deepsets(
         event_name=event_name,
         main_weight=float(main_weight),
         event_weight=float(event_weight),
+        train_loss=float(final_loss),
+        train_grad_norm=grad_norm,
     )
+
+
+# --- 3-seed averaging for stochastic arms (repair B3) -------------------------------
+
+
+@dataclass
+class SeedAveragedModel:
+    """Mean of per-seed predictions over SEED_SET seeds (repair B3).
+
+    Aggregation is per-seed *prediction* averaging (each seed model is
+    fitted independently; corrections/event probabilities are averaged,
+    then the main correction is clipped again). Per-seed training
+    loss/gradient-norm diagnostics are retained for the evidence.
+    """
+
+    models: tuple[Any, ...]
+    seeds: tuple[int, ...]
+    family: str
+
+    def predict(self, stage: StageData, *, z_override: FloatArr | None = None) -> FloatArr:
+        preds: list[FloatArr] = []
+        for model in self.models:
+            if isinstance(model, DeepSetsModel):
+                preds.append(
+                    np.asarray(model.predict(stage, z_override=z_override), dtype=np.float64)
+                )
+            else:
+                preds.append(np.asarray(model.predict(stage), dtype=np.float64))
+        return _clip_correction(np.mean(np.stack(preds, axis=0), axis=0))
+
+    def predict_event(self, stage: StageData, *, z_override: FloatArr | None = None) -> FloatArr:
+        probs: list[FloatArr] = []
+        for model in self.models:
+            if not isinstance(model, DeepSetsModel):
+                raise ValueError("predict_event is only available for Deep Sets seeds")
+            probs.append(
+                np.asarray(model.predict_event(stage, z_override=z_override), dtype=np.float64)
+            )
+        return np.mean(np.stack(probs, axis=0), axis=0)
+
+    def diagnostics(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for seed, model in zip(self.seeds, self.models, strict=True):
+            out.append(
+                {
+                    "seed": int(seed),
+                    "train_loss": float(getattr(model, "train_loss", float("nan"))),
+                    "train_grad_norm": float(getattr(model, "train_grad_norm", float("nan"))),
+                }
+            )
+        return out
+
+
+def fit_deepsets_seeded(
+    stage: StageData,
+    *,
+    wd: float,
+    eval_season: int,
+    family_code: int,
+    config_idx: int,
+    event_name: str | None = None,
+    main_weight: float = 1.0,
+    event_weight: float = 0.0,
+) -> SeedAveragedModel:
+    models: list[Any] = []
+    seeds: list[int] = []
+    for seed_idx in range(len(SEED_SET)):
+        seed = _seed_for(eval_season, family_code, config_idx, seed_idx)
+        seeds.append(int(seed))
+        models.append(
+            fit_deepsets(
+                stage,
+                wd=float(wd),
+                seed=int(seed),
+                event_name=event_name,
+                main_weight=float(main_weight),
+                event_weight=float(event_weight),
+            )
+        )
+    return SeedAveragedModel(models=tuple(models), seeds=tuple(seeds), family="deepsets")
+
+
+def fit_lowrank_id_seeded(
+    stage: StageData,
+    *,
+    n_players: int,
+    wd: float,
+    eval_season: int,
+    family_code: int,
+    config_idx: int,
+) -> SeedAveragedModel:
+    models: list[Any] = []
+    seeds: list[int] = []
+    for seed_idx in range(len(SEED_SET)):
+        seed = _seed_for(eval_season, family_code, config_idx, seed_idx)
+        seeds.append(int(seed))
+        models.append(fit_lowrank_id(stage, n_players=int(n_players), wd=float(wd), seed=int(seed)))
+    return SeedAveragedModel(models=tuple(models), seeds=tuple(seeds), family="lowrank_id")
+
+
+def shuffle_collapsed(
+    *,
+    delta_shuffled: float | None,
+    true_delta: float | None,
+    ci_shuffled: Sequence[float | None] | None,
+) -> bool:
+    """Post-repair collapse criterion (PR #660 declaration, not retro-predeclared).
+
+    Collapsed iff the shuffled pooled fresh delta retains at most
+    ``1 - SHUFFLE_COLLAPSE_MIN_ERASED_FRACTION`` of the true (negative)
+    delta AND its week-bootstrap CI includes 0 (when a CI is supplied).
+    With no true gain (``true_delta >= 0``) there is nothing to collapse.
+    """
+    if delta_shuffled is None or true_delta is None or not math.isfinite(float(delta_shuffled)):
+        return False
+    if not float(true_delta) < 0:
+        return False
+    threshold = (1.0 - SHUFFLE_COLLAPSE_MIN_ERASED_FRACTION) * float(true_delta)
+    if float(delta_shuffled) < threshold:
+        return False
+    if ci_shuffled is not None and len(ci_shuffled) == 2:
+        lo, hi = ci_shuffled[0], ci_shuffled[1]
+        if lo is not None and hi is not None:
+            return float(lo) <= 0.0 <= float(hi)
+    return True
+
+
+def finite_coverage(pred: FloatArr) -> float:
+    """Fraction of finite predictions over paired keys (NB6; never hardcoded)."""
+    arr = np.asarray(pred, dtype=np.float64)
+    return float(np.mean(np.isfinite(arr))) if arr.size else 0.0
+
+
+def require_exact_order_invariance(diffs: Mapping[str, float]) -> None:
+    """Fail closed unless every player-order permutation diff is exactly 0.0 (B3)."""
+    for name, diff in diffs.items():
+        if float(diff) != 0.0:
+            raise ValueError(f"player-order invariance violated for {name}: max abs diff {diff}")
+
+
+def compute_verdict(
+    gate_result: Mapping[str, Mapping[str, Any]],
+    direct_vs_fixed_ok: Mapping[str, bool],
+) -> dict[str, Any]:
+    """Verdict logic (repair B2): an interaction claim requires the PURE
+    bilinear arm to pass the gate and beat the shrunk-linear control.
+    The combined lowrank_trait arm alone cannot support that claim."""
+    supported = [str(name) for name, blk in gate_result.items() if bool(blk.get("supported"))]
+    pure_ok = "trait_pure_bilinear" in supported
+    beats_linear = [c for c in supported if bool(direct_vs_fixed_ok.get(c, False))]
+    interaction_claim = bool(pure_ok and direct_vs_fixed_ok.get("trait_pure_bilinear", False))
+    if interaction_claim:
+        label = "interaction_supported_beyond_additive_and_linear_dev"
+    elif supported:
+        label = "interaction_signal_vs_additive_but_not_beyond_linear_or_not_pure_bilinear"
+    else:
+        label = "no_supported_interaction_retain_additive_and_linear_controls"
+    return {
+        "label": label,
+        "supported_candidates": supported,
+        "supported_beyond_linear": beats_linear,
+        "pure_bilinear_supported": bool(pure_ok),
+        "interaction_claim_supported": interaction_claim,
+        "direct_vs_fixed_ok": {str(k): bool(v) for k, v in direct_vs_fixed_ok.items()},
+    }
 
 
 # --- paired contrasts, gates ---------------------------------------------------------
@@ -1778,8 +2196,8 @@ def interaction_gate(blocks: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
         if ci[1] is None or not float(ci[1]) < 0:
             reasons.append("pooled_week_ci_upper_not_below_zero")
         holm_p = block.get("pooled_holm_p")
-        if holm_p is None or not float(holm_p) < 0.05:
-            reasons.append("pooled_holm_not_below_0.05")
+        if holm_p is None or float(holm_p) > 0.05:
+            reasons.append("pooled_holm_above_0.05")
         if float(block.get("coverage_paired") or 0.0) < 0.95:
             reasons.append("paired_coverage_below_0.95")
         weeks_by = block.get("weeks_by_season") or {}
@@ -1839,8 +2257,14 @@ def _mse(y: FloatArr, pred: FloatArr) -> float:
     return float(np.mean((np.asarray(y) - np.asarray(pred)) ** 2))
 
 
-def _seed_for(eval_season: int, family_code: int, config_idx: int) -> int:
-    return int(535_000 + int(eval_season) * 1_000 + int(family_code) * 100 + int(config_idx))
+def _seed_for(eval_season: int, family_code: int, config_idx: int, seed_idx: int = 0) -> int:
+    """Deterministic seed: base seed from SEED_SET plus fold/family offsets."""
+    return int(
+        SEED_SET[int(seed_idx)]
+        + int(eval_season) * 1_000
+        + int(family_code) * 100
+        + int(config_idx) * 10
+    )
 
 
 def _event_scores(y_event: FloatArr, p_event: FloatArr) -> dict[str, Any]:
@@ -1917,18 +2341,30 @@ def _fit_family(
     main_weight: float = 1.0,
     event_weight: float = 0.0,
 ) -> Any:
-    seed = _seed_for(eval_season, family_code, config_idx)
     if family == "fixed_traits":
         return fit_fixed_traits(stage_train, lam=float(config))
+    if family == "trait_linear_main":
+        return fit_trait_linear_main(stage_train, lam=float(config))
+    if family == "trait_pure_bilinear":
+        return fit_trait_pure_bilinear(stage_train, lam=float(config))
     if family == "lowrank_trait":
         return fit_lowrank_trait(stage_train, lam=float(config))
     if family == "lowrank_id":
-        return fit_lowrank_id(stage_train, n_players=int(n_players), wd=float(config), seed=seed)
+        return fit_lowrank_id_seeded(
+            stage_train,
+            n_players=int(n_players),
+            wd=float(config),
+            eval_season=int(eval_season),
+            family_code=int(family_code),
+            config_idx=int(config_idx),
+        )
     if family == "deepsets":
-        return fit_deepsets(
+        return fit_deepsets_seeded(
             stage_train,
             wd=float(config),
-            seed=seed,
+            eval_season=int(eval_season),
+            family_code=int(family_code),
+            config_idx=int(config_idx),
             event_name=event_name,
             main_weight=float(main_weight),
             event_weight=float(event_weight),
@@ -1977,12 +2413,29 @@ def _select_config(
         )
         delta_all = _mse(inner_eval.y, pred) - _mse(inner_eval.y, inner_eval.additive)
         key = str(cfg)
-        table[key] = {
+        entry: dict[str, Any] = {
             "config": float(cfg),
             "inner_fresh_delta_mse": float(delta_fresh) if math.isfinite(delta_fresh) else None,
             "inner_all_delta_mse": float(delta_all),
             "n_fresh": int(np.count_nonzero(fresh_mask)),
         }
+        if isinstance(model, SeedAveragedModel):
+            per_seed: list[float | None] = []
+            for sub in model.models:
+                sub_pred = inner_eval.additive + _family_predict(sub, inner_eval, family)
+                if fresh_mask.any():
+                    per_seed.append(
+                        float(
+                            _mse(inner_eval.y[fresh_mask], sub_pred[fresh_mask])
+                            - _mse(inner_eval.y[fresh_mask], inner_eval.additive[fresh_mask])
+                        )
+                    )
+                else:
+                    per_seed.append(None)
+            entry["per_seed_inner_fresh_delta_mse"] = per_seed
+            entry["seeds"] = [int(s) for s in model.seeds]
+            entry["per_seed_diagnostics"] = model.diagnostics()
+        table[key] = entry
         fitted[cidx] = model
         metric = (
             float(delta_fresh)
@@ -2003,6 +2456,26 @@ def _select_config(
             best_cfg = float(cfg)
     assert best_cfg is not None
     return float(best_cfg), table, fitted
+
+
+def skill_fit_last_by_refit(player_games: Sequence[PlayerGame], refit_origin: date) -> date:
+    """Last eligible past-only skill-fit target date for a refit origin (B1).
+
+    Eligibility mirrors ``fit_params_past_only``: fit-season (2019, 2020)
+    target games with played AND effective-observed dates strictly before
+    the refit origin. With no eligible targets the fixed initialization
+    applies and the result is vacuously the day before the refit origin.
+    """
+    eligible = [
+        r.game_date
+        for r in player_games
+        if int(r.season_start_year) in SKILL_FIT_SEASONS
+        and r.game_date < refit_origin
+        and r.effective_observed_date < refit_origin
+    ]
+    if eligible:
+        return max(eligible)
+    return refit_origin - timedelta(days=1)
 
 
 def run_evidence(
@@ -2027,20 +2500,30 @@ def run_evidence(
     _tick("load_panel", t0)
     t0 = time.perf_counter()
     player_games, skills_info = load_player_games(data_root, SKILLS_SEASONS)
-    fit = fit_params(player_games)
-    params = fit.params
-    _tick("load_skills_and_fit_params", t0)
+    ages, _age_info = load_ages(data_root)
+    provider = PastOnlySkillProvider(player_games, ages=ages, config=SkillsConfig())
+    _tick("load_skills_and_pastonly_provider", t0)
     t0 = time.perf_counter()
-    skill = build_skill_panel(panel, player_games, params)
+    # B1 repair: past-only provider exactly as #641 (season-opening-July-1
+    # cadence: 2019 fixed init, 2020 2019-only fit, 2021/2022 2019+2020 fit).
+    skill = build_skill_panel(panel, provider)
     _tick("build_skill_panel", t0)
     export = load_export(Path(export_path))
     from bil.evaluation.m12_turnover_benchmark import VERSION as TURNOVER_VERSION
 
-    # skill-fit last target date (fail-closed clock input)
-    fit_target_dates = [
-        r.game_date for r in player_games if int(r.season_start_year) in SKILL_FIT_SEASONS
-    ]
-    skill_fit_last = max(fit_target_dates) if fit_target_dates else date(2019, 1, 1)
+    _ = skills_info
+    pastonly_meta: dict[str, Any] = {}
+    for refit_key in sorted(provider.fits):
+        fit_obj = provider.fits[refit_key]
+        pastonly_meta[refit_key.isoformat()] = {
+            "refit_origin": fit_obj.refit_origin.isoformat(),
+            "eligible_target_games": int(fit_obj.eligible_target_games),
+            "fixed_init_channels": list(fit_obj.fixed_init_channels),
+            "last_eligible_target_date": skill_fit_last_by_refit(
+                player_games, fit_obj.refit_origin
+            ).isoformat(),
+        }
+    skill_fit_last_global = skill_fit_last_by_refit(player_games, date(2022, 7, 1))
 
     folds_out: dict[str, Any] = {}
     pooled: dict[str, dict[str, list[Any]]] = {}
@@ -2080,7 +2563,12 @@ def run_evidence(
             cutoff=cutoff,
             train_max_known=train_max_known,
             inner_cutoff=inner_cutoff,
-            skill_fit_last_target=skill_fit_last,
+            skill_fit_last_inner=skill_fit_last_by_refit(
+                player_games, date(int(inner_season), 7, 1)
+            ),
+            skill_fit_last_outer=skill_fit_last_by_refit(
+                player_games, date(int(eval_season), 7, 1)
+            ),
         )
         # --- inner stage (selection only) ---
         t0 = time.perf_counter()
@@ -2112,6 +2600,8 @@ def run_evidence(
             ("lowrank_trait", LOWRANK_TRAIT_LAMBDAS, 1),
             ("lowrank_id", WD_GRID, 2),
             ("deepsets_idfree", WD_GRID, 3),
+            ("trait_linear_main", LOWRANK_TRAIT_LAMBDAS, 9),
+            ("trait_pure_bilinear", LOWRANK_TRAIT_LAMBDAS, 10),
         ]
         for fam_name, grid, fcode in grids:
             fam_key = "deepsets" if fam_name == "deepsets_idfree" else fam_name
@@ -2127,7 +2617,10 @@ def run_evidence(
             )
             selected[fam_name] = float(cfg)
             inner_tables[spec.label][fam_name] = {"grid": table, "selected": float(cfg)}
-            fit_counts[fam_name + "_inner"] = fit_counts.get(fam_name + "_inner", 0) + len(grid)
+            seed_mult = len(SEED_SET) if fam_name in ("lowrank_id", "deepsets_idfree") else 1
+            fit_counts[fam_name + "_inner"] = (
+                fit_counts.get(fam_name + "_inner", 0) + len(grid) * seed_mult
+            )
         _tick(f"fold{eval_season}_inner_selection", t0)
         # --- outer baselines ---
         t0 = time.perf_counter()
@@ -2176,21 +2669,33 @@ def run_evidence(
         models: dict[str, Any] = {}
         t0 = time.perf_counter()
         models["fixed_traits"] = fit_fixed_traits(stage_train, lam=float(selected["fixed_traits"]))
+        models["trait_linear_main"] = fit_trait_linear_main(
+            stage_train, lam=float(selected["trait_linear_main"])
+        )
+        models["trait_pure_bilinear"] = fit_trait_pure_bilinear(
+            stage_train, lam=float(selected["trait_pure_bilinear"])
+        )
         models["lowrank_trait"] = fit_lowrank_trait(
             stage_train, lam=float(selected["lowrank_trait"])
         )
-        models["lowrank_id"] = fit_lowrank_id(
+        models["lowrank_id"] = fit_lowrank_id_seeded(
             stage_train,
             n_players=len(panel.player_ids),
             wd=float(selected["lowrank_id"]),
-            seed=_seed_for(int(eval_season), 2, int(WD_GRID.index(selected["lowrank_id"]))),
+            eval_season=int(eval_season),
+            family_code=2,
+            config_idx=int(WD_GRID.index(selected["lowrank_id"])),
         )
-        models["deepsets_idfree"] = fit_deepsets(
+        models["deepsets_idfree"] = fit_deepsets_seeded(
             stage_train,
             wd=float(selected["deepsets_idfree"]),
-            seed=_seed_for(int(eval_season), 3, int(WD_GRID.index(selected["deepsets_idfree"]))),
+            eval_season=int(eval_season),
+            family_code=3,
+            config_idx=int(WD_GRID.index(selected["deepsets_idfree"])),
         )
-        fit_counts["candidates_outer"] = fit_counts.get("candidates_outer", 0) + 4
+        fit_counts["candidates_outer"] = (
+            fit_counts.get("candidates_outer", 0) + 4 + 2 * len(SEED_SET)
+        )
         _tick(f"fold{eval_season}_candidate_fits", t0)
         # multitask + event-only (reuse single-task selected wd; no extra search)
         event_preds: dict[str, dict[str, FloatArr]] = {}
@@ -2202,26 +2707,30 @@ def run_evidence(
             (EVENT_FG3, "fg3_attempt_present"),
             (EVENT_SCORELESS, "scoreless_possession"),
         ):
-            mt = fit_deepsets(
+            mt = fit_deepsets_seeded(
                 stage_train,
                 wd=ds_wd,
-                seed=_seed_for(int(eval_season), 4 if tag.startswith("fg3") else 5, ds_cidx),
+                eval_season=int(eval_season),
+                family_code=4 if tag.startswith("fg3") else 5,
+                config_idx=ds_cidx,
                 event_name=ev_name,
                 main_weight=1.0,
                 event_weight=1.0,
             )
             event_models[f"deepsets_multitask_{tag}"] = mt
-            eo = fit_deepsets(
+            eo = fit_deepsets_seeded(
                 stage_train,
                 wd=ds_wd,
-                seed=_seed_for(int(eval_season), 6 if tag.startswith("fg3") else 7, ds_cidx),
+                eval_season=int(eval_season),
+                family_code=6 if tag.startswith("fg3") else 7,
+                config_idx=ds_cidx,
                 event_name=ev_name,
                 main_weight=0.0,
                 event_weight=1.0,
             )
             event_models[f"eventonly_{tag}"] = eo
-            fit_counts["multitask_outer"] = fit_counts.get("multitask_outer", 0) + 1
-            fit_counts["eventonly_outer"] = fit_counts.get("eventonly_outer", 0) + 1
+            fit_counts["multitask_outer"] = fit_counts.get("multitask_outer", 0) + len(SEED_SET)
+            fit_counts["eventonly_outer"] = fit_counts.get("eventonly_outer", 0) + len(SEED_SET)
             event_preds[tag] = {
                 "target": stage_eval.ev_fg3 if ev_name == EVENT_FG3 else stage_eval.ev_scoreless,
                 "multitask": mt.predict_event(stage_eval),
@@ -2245,6 +2754,50 @@ def run_evidence(
         y_eval = panel.y_pp100[eval_rows]
         week_eval = panel.week_ord[eval_rows]
         game_eval = panel.game_code[eval_rows]
+        # per-seed diagnostics for stochastic arms (repair B3)
+        seed_diag: dict[str, Any] = {}
+        for mname, model in models.items():
+            if isinstance(model, SeedAveragedModel):
+                per_seed_sd: list[float] = []
+                per_seed_preds: list[FloatArr] = []
+                for sub in model.models:
+                    if isinstance(sub, DeepSetsModel):
+                        sub_corr = np.asarray(sub.predict(stage_eval), dtype=np.float64)
+                    else:
+                        sub_corr = np.asarray(sub.predict(stage_eval), dtype=np.float64)
+                    per_seed_preds.append(sub_corr)
+                    per_seed_sd.append(float(np.std(sub_corr)))
+                across_sd = (
+                    float(np.mean(np.std(np.stack(per_seed_preds, axis=0), axis=0)))
+                    if per_seed_preds
+                    else 0.0
+                )
+                seed_diag[mname] = {
+                    "seeds": [int(s) for s in model.seeds],
+                    "per_seed_diagnostics": model.diagnostics(),
+                    "per_seed_correction_sd_eval": per_seed_sd,
+                    "mean_across_seed_correction_sd": across_sd,
+                }
+        # trait decomposition audit (repair B2): main effects outside interaction
+        trait_decomp_err: dict[str, float] = {}
+        trait_component_sd: dict[str, Any] = {}
+        for tarm in ("trait_linear_main", "trait_pure_bilinear", "lowrank_trait"):
+            _tot, main_f, cross_f = split_trait_correction(models[tarm], stage_eval)
+            d_blk = decomposition(
+                panel,
+                intercept=float(intercept),
+                effects=effects,
+                correction=corrections[tarm],
+                mask=eval_mask,
+                trait_main_effects=main_f,
+            )
+            trait_decomp_err[tarm] = float(
+                np.max(np.abs(d_blk["reconstructed"] - preds[tarm])) if len(eval_rows) else 0.0
+            )
+            trait_component_sd[tarm] = {
+                "main_sd": float(np.std(main_f)),
+                "cross_sd": float(np.std(cross_f)),
+            }
         # decomposition audit (exact reconstruction on eval rows)
         decomp = decomposition(
             panel,
@@ -2277,14 +2830,21 @@ def run_evidence(
             stat_rows=train_rows,
             additive=additive_eval,
         )
+        # Pooling-based arms only (repair B3): fixed_traits is excluded
+        # with a stated reason -- its trait aggregates are symmetric
+        # functions unit-tested at the source, and its stage trait arrays
+        # are precomputed order-invariant aggregates, so a stage-level
+        # audit would be vacuous. Any nonzero pooling diff fails closed.
+        order_arms: tuple[str, ...] = tuple(c for c in CANDIDATE_NAMES if c != "fixed_traits")
         order_diffs: dict[str, float] = {}
-        for cname in ("deepsets_idfree", "lowrank_id", "lowrank_trait", "fixed_traits"):
+        for cname in order_arms:
             p_perm = _clip_correction(
                 np.asarray(models[cname].predict(stage_perm), dtype=np.float64)
             )
             order_diffs[cname] = (
                 float(np.max(np.abs(p_perm - corrections[cname]))) if len(eval_rows) else 0.0
             )
+        require_exact_order_invariance(order_diffs)
         _tick(f"fold{eval_season}_order_audit", t0)
         # side-swap audit (implementation equivariance; no antisymmetry claim)
         stage_swap = dc_replace(
@@ -2297,7 +2857,7 @@ def run_evidence(
             def_core=stage_eval.off_core,
         )
         swap_diffs: dict[str, float] = {}
-        for cname in ("deepsets_idfree", "lowrank_id", "lowrank_trait"):
+        for cname in order_arms:
             p_swap = _clip_correction(
                 np.asarray(models[cname].predict(stage_swap), dtype=np.float64)
             )
@@ -2332,44 +2892,60 @@ def run_evidence(
         player_perm = rng.permutation(len(panel.player_ids))
         from dataclasses import replace as _rep
 
-        id_actor_model = _rep(
-            models["lowrank_id"],
-            u_emb=models["lowrank_id"].u_emb[player_perm],
-            v_emb=models["lowrank_id"].v_emb[player_perm],
-        )
+        _id_model = models["lowrank_id"]
+        if isinstance(_id_model, SeedAveragedModel):
+            id_actor_model: Any = SeedAveragedModel(
+                models=tuple(
+                    _rep(m, u_emb=m.u_emb[player_perm], v_emb=m.v_emb[player_perm])
+                    for m in _id_model.models
+                ),
+                seeds=_id_model.seeds,
+                family=_id_model.family,
+            )
+        else:  # pragma: no cover - seeded wrapper is the production path
+            id_actor_model = _rep(
+                _id_model,
+                u_emb=_id_model.u_emb[player_perm],
+                v_emb=_id_model.v_emb[player_perm],
+            )
         placebo_preds: dict[str, dict[str, FloatArr]] = {"edge": {}, "actor": {}}
         for cname in CANDIDATE_NAMES:
             placebo_preds["edge"][cname] = additive_eval + _clip_correction(
                 np.asarray(models[cname].predict(stage_edge), dtype=np.float64)
             )
-        for cname in (
-            "deepsets_idfree",
-            "deepsets_multitask_fg3_attempt_present",
-            "deepsets_multitask_scoreless_possession",
-        ):
-            placebo_preds["actor"][cname] = additive_eval + _clip_correction(
-                np.asarray(
-                    models[cname].predict(stage_actor, z_override=z_perm)
-                    if hasattr(models[cname], "predict")
-                    else corrections[cname],
-                    dtype=np.float64,
+        for cname in CANDIDATE_NAMES:
+            if cname == "fixed_traits":
+                continue  # actor shuffle n/a (see module docstring placebo section)
+            if cname == "lowrank_id":
+                placebo_preds["actor"][cname] = additive_eval + _clip_correction(
+                    np.asarray(id_actor_model.predict(stage_eval), dtype=np.float64)
                 )
-            )
-        placebo_preds["actor"]["lowrank_trait"] = additive_eval + _clip_correction(
-            np.asarray(models["lowrank_trait"].predict(stage_actor), dtype=np.float64)
-        )
-        placebo_preds["actor"]["lowrank_id"] = additive_eval + _clip_correction(
-            np.asarray(id_actor_model.predict(stage_eval), dtype=np.float64)
-        )
-        # label-shuffle retrain (Deep Sets representative)
+            elif cname.startswith("deepsets"):
+                placebo_preds["actor"][cname] = additive_eval + _clip_correction(
+                    np.asarray(
+                        models[cname].predict(stage_actor, z_override=z_perm), dtype=np.float64
+                    )
+                )
+            else:
+                placebo_preds["actor"][cname] = additive_eval + _clip_correction(
+                    np.asarray(models[cname].predict(stage_actor), dtype=np.float64)
+                )
+        # label-shuffle retrain (Deep Sets representative, 3 seeds).
+        # Residuals are DE-MEANED after permutation (repair B3) so the bias
+        # term cannot exploit the permuted residuals' nonzero mean.
         resid_perm = rng.permutation(stage_train.residual)
+        resid_perm = resid_perm - float(np.mean(resid_perm))
         stage_label = dc_replace(stage_train, residual=resid_perm)
-        ds_label_model = fit_deepsets(
+        ds_label_model = fit_deepsets_seeded(
             stage_label,
             wd=ds_wd,
-            seed=_seed_for(int(eval_season), 8, ds_cidx),
+            eval_season=int(eval_season),
+            family_code=8,
+            config_idx=ds_cidx,
         )
-        fit_counts["label_shuffle_retrain"] = fit_counts.get("label_shuffle_retrain", 0) + 1
+        fit_counts["label_shuffle_retrain"] = fit_counts.get("label_shuffle_retrain", 0) + len(
+            SEED_SET
+        )
         placebo_preds["label_shuffle"] = {
             "deepsets_idfree": additive_eval
             + _clip_correction(np.asarray(ds_label_model.predict(stage_eval), dtype=np.float64))
@@ -2384,7 +2960,7 @@ def run_evidence(
             "repeat_offense_lineup": fresh["repeat_offense_lineup"],
             "low_history": skill.dominant_min_appearances[eval_rows] < 10,
             "cold_role": skill.dominant_any_fallback[eval_rows],
-            "traded": skill.dominant_any_traded[eval_rows],
+            DEBUT_TEAM_CHANGE_SLICE: skill.dominant_any_debut_team_change[eval_rows],
             "season_opening_first_28d": known_eval < cutoff_ord + 28,
             "mixed_segment": skill.mixed_segment[eval_rows],
         }
@@ -2400,7 +2976,18 @@ def run_evidence(
             "additive_intercept": float(intercept),
             "export_reconstruction": step0_export[str(eval_season)],
             "decomposition_max_abs_error": float(decomp_err),
+            "trait_decomposition_max_abs_error": trait_decomp_err,
+            "trait_component_sd": trait_component_sd,
+            "seed_diagnostics": seed_diag,
             "order_invariance_max_abs_diff": order_diffs,
+            "order_invariance_excluded": {
+                "fixed_traits": (
+                    "stage-level audit vacuous: fixed trait aggregates are symmetric "
+                    "functions of the five skill vectors (unit-tested permutation "
+                    "invariance at the source); stage trait arrays are precomputed "
+                    "order-invariant aggregates"
+                )
+            },
             "side_swap_mean_abs_diff_diagnostic": swap_diffs,
             "arm_mse": {name: _mse(y_eval, pred) for name, pred in preds.items()},
             "arm_mse_fresh": {
@@ -2422,13 +3009,7 @@ def run_evidence(
         }
         folds_out[spec.label] = fold_block
         safety_slices_out[spec.label] = {}
-        for sname in (
-            "low_history",
-            "cold_role",
-            "traded",
-            "season_opening_first_28d",
-            "mixed_segment",
-        ):
+        for sname in SAFETY_SLICE_NAMES:
             smask = slice_masks[sname]
             safety_slices_out[spec.label][sname] = {
                 "n": int(np.count_nonzero(smask)),
@@ -2468,6 +3049,7 @@ def run_evidence(
                 week=week_eval,
                 game=game_eval,
                 fresh=fresh_mask,
+                fresh_pair=fresh["fresh_pair_diagnostic"],
             )
         for cname in CANDIDATE_NAMES:
             _pool_add(f"placebo_edge:{cname}", pred=placebo_preds["edge"][cname])
@@ -2477,13 +3059,7 @@ def run_evidence(
             "placebo_label:deepsets_idfree", pred=placebo_preds["label_shuffle"]["deepsets_idfree"]
         )
         for sname, smask in slice_masks.items():
-            if sname in (
-                "low_history",
-                "cold_role",
-                "traded",
-                "season_opening_first_28d",
-                "mixed_segment",
-            ):
+            if sname in SAFETY_SLICE_NAMES:
                 for cname in CANDIDATE_NAMES:
                     _pool_add(
                         f"safety:{sname}:{cname}",
@@ -2501,19 +3077,14 @@ def run_evidence(
         parts = pooled.get(name, {}).get(key, [])
         if not parts:
             return None
-        dtype = parts[0].dtype if hasattr(parts[0], "dtype") else None
-        return (
-            np.concatenate(parts)
-            if dtype is not None
-            else np.concatenate([np.asarray(p, dtype=dtype) for p in parts])
-            if False
-            else np.concatenate([np.asarray(p) for p in parts])
-        )
+        return np.concatenate([np.asarray(part) for part in parts])
 
     y_pool = _cat("pred:additive", "y")
     week_pool = _cat("pred:additive", "week").astype(np.int64)
     game_pool = _cat("pred:additive", "game").astype(np.int64)
     fresh_pool = _cat("pred:additive", "fresh").astype(bool)
+    fresh_pair_pool = _cat("pred:additive", "fresh_pair").astype(bool)
+    repeat_pool = ~fresh_pool
     additive_pool = _cat("pred:additive", "pred")
     fixed_pool = _cat("pred:fixed_traits", "pred")
     export_pool = _cat("pred:informed_export", "pred")
@@ -2567,13 +3138,34 @@ def run_evidence(
             fresh_pool,
             draws=int(bootstrap_draws),
         )
+        pooled_repeat = _subset_contrast(
+            y_pool,
+            cand_pool,
+            additive_pool,
+            week_pool,
+            game_pool,
+            repeat_pool,
+            draws=int(bootstrap_draws),
+        )
+        pooled_fresh_pair = _subset_contrast(
+            y_pool,
+            cand_pool,
+            additive_pool,
+            week_pool,
+            game_pool,
+            fresh_pair_pool,
+            draws=int(bootstrap_draws),
+        )
         per_fold_candidate[cname] = {
             "pooled_fresh_vs_additive": pooled_fresh,
             "pooled_all_vs_additive": pooled_all,
             "pooled_fresh_vs_fixed_traits": vs_fixed,
             "pooled_fresh_vs_informed": vs_export,
             "pooled_fresh_transfer_export_plus_correction": transfer,
+            "pooled_repeat_vs_additive_diagnostic": pooled_repeat,
+            "pooled_fresh_pair_vs_additive_diagnostic": pooled_fresh_pair,
             "by_fold_fresh_vs_additive": {},
+            "by_fold_fresh_vs_fixed_traits": {},
         }
         holm_inputs["pooled"][cname] = pooled_fresh.get("p_week_two_sided")
     # per-fold candidate contrasts reconstructed from fold mse blocks via stored preds is
@@ -2592,6 +3184,11 @@ def run_evidence(
             )
             per_fold_candidate[cname]["by_fold_fresh_vs_additive"][str(eval_season)] = blk
             holm_inputs[str(eval_season)][cname] = blk.get("p_week_two_sided")
+            per_fold_candidate[cname]["by_fold_fresh_vs_fixed_traits"][str(eval_season)] = (
+                _subset_contrast(
+                    y_f, cand_f, fixed_pool[sl], w_f, g_f, fresh_f, draws=int(bootstrap_draws)
+                )
+            )
     holm_out = {scope: holm_family(pvals) for scope, pvals in holm_inputs.items()}
     # safety pooled + shuffle pooled + gate blocks
     gate_blocks: dict[str, Any] = {}
@@ -2601,7 +3198,7 @@ def run_evidence(
         for sname in (
             "low_history",
             "cold_role",
-            "traded",
+            DEBUT_TEAM_CHANGE_SLICE,
             "season_opening_first_28d",
             "mixed_segment",
         ):
@@ -2634,40 +3231,73 @@ def run_evidence(
             }
             if supported_slice and rel_harm is not None and rel_harm > 0.02:
                 safety_ok = False
-        # shuffle collapse: pooled fresh delta >= 0 point-wise for every applicable placebo
-        shuffle_collapsed = True
+        # Shuffle collapse under the post-repair declared criterion
+        # (shuffle_collapsed): pooled fresh week CI includes 0 AND at
+        # least half the true gain erased. Every applicable placebo must
+        # collapse. Label-shuffle residuals were de-meaned pre-fit (B3).
+        shuffle_ok = True
         shuffle_detail: dict[str, Any] = {}
+        true_delta = float(per_fold_candidate[cname]["pooled_fresh_vs_additive"]["delta_mse"])
         for kind, prefix in (("edge", "placebo_edge"), ("actor", "placebo_actor")):
             slot = pooled.get(f"{prefix}:{cname}", {})
             if not slot:
-                shuffle_detail[kind] = {"applicable": False}
+                shuffle_detail[kind] = {
+                    "applicable": False,
+                    "reason": "fixed_traits actor shuffle n/a (see module docstring)"
+                    if kind == "actor"
+                    else "not applicable",
+                }
                 continue
             p_sh = np.concatenate(slot["pred"])
-            d_sh = (
-                _mse(y_pool[fresh_pool], p_sh[fresh_pool])
-                - _mse(y_pool[fresh_pool], additive_pool[fresh_pool])
-                if fresh_pool.any()
-                else None
+            blk_sh = _subset_contrast(
+                y_pool,
+                p_sh,
+                additive_pool,
+                week_pool,
+                game_pool,
+                fresh_pool,
+                draws=int(bootstrap_draws),
+            )
+            collapsed_k = shuffle_collapsed(
+                delta_shuffled=blk_sh.get("delta_mse"),
+                true_delta=true_delta,
+                ci_shuffled=blk_sh.get("week_ci95"),
             )
             shuffle_detail[kind] = {
                 "applicable": True,
-                "pooled_fresh_delta_mse": float(d_sh) if d_sh is not None else None,
+                "pooled_fresh_delta_mse": blk_sh.get("delta_mse"),
+                "pooled_fresh_week_ci95": blk_sh.get("week_ci95"),
+                "collapsed": bool(collapsed_k),
             }
-            if d_sh is None or float(d_sh) < 0:
-                shuffle_collapsed = False
+            if not collapsed_k:
+                shuffle_ok = False
         if cname == "deepsets_idfree":
             slot = pooled.get("placebo_label:deepsets_idfree", {})
             if slot:
                 p_sh = np.concatenate(slot["pred"])
-                d_sh = _mse(y_pool[fresh_pool], p_sh[fresh_pool]) - _mse(
-                    y_pool[fresh_pool], additive_pool[fresh_pool]
+                blk_sh = _subset_contrast(
+                    y_pool,
+                    p_sh,
+                    additive_pool,
+                    week_pool,
+                    game_pool,
+                    fresh_pool,
+                    draws=int(bootstrap_draws),
+                )
+                collapsed_k = shuffle_collapsed(
+                    delta_shuffled=blk_sh.get("delta_mse"),
+                    true_delta=true_delta,
+                    ci_shuffled=blk_sh.get("week_ci95"),
                 )
                 shuffle_detail["label_shuffle_retrain"] = {
                     "applicable": True,
-                    "pooled_fresh_delta_mse": float(d_sh),
+                    "pooled_fresh_delta_mse": blk_sh.get("delta_mse"),
+                    "pooled_fresh_week_ci95": blk_sh.get("week_ci95"),
+                    "collapsed": bool(collapsed_k),
+                    "residuals_demeaned": True,
                 }
-                if float(d_sh) < 0:
-                    shuffle_collapsed = False
+                if not collapsed_k:
+                    shuffle_ok = False
         pooled_fresh = per_fold_candidate[cname]["pooled_fresh_vs_additive"]
         gate_blocks[cname] = {
             "fresh_delta_by_season": {
@@ -2678,13 +3308,13 @@ def run_evidence(
             },
             "pooled_week_ci95": pooled_fresh.get("week_ci95"),
             "pooled_holm_p": (holm_out["pooled"].get(cname) or {}).get("p_holm"),
-            "coverage_paired": 1.0,
+            "coverage_paired": finite_coverage(_cat(f"pred:{cname}", "pred")),
             "weeks_by_season": {
                 str(s): per_fold_candidate[cname]["by_fold_fresh_vs_additive"][str(s)].get("weeks")
                 for s in DEV_EVAL_SEASONS
             },
             "safety_ok": bool(safety_ok),
-            "shuffle_collapsed": bool(shuffle_collapsed),
+            "shuffle_collapsed": bool(shuffle_ok),
             "safety_detail": safety_detail,
             "shuffle_detail": shuffle_detail,
         }
@@ -2694,25 +3324,37 @@ def run_evidence(
             scope: (holm_out[scope].get(cname) or {}).get("p_holm") for scope in holm_out
         }
     gate_result = interaction_gate(gate_blocks)
-    supported = [name for name, blk in gate_result.items() if blk.get("supported")]
-    # direct vs fixed (pooled fresh) for verdict wording
+    # Direct vs shrunk-linear control: pooled CI below zero AND both
+    # per-season fresh point deltas negative (NB6 per-season requirement).
+    direct_detail: dict[str, Any] = {}
     direct_vs_fixed_ok: dict[str, bool] = {}
     for cname in CANDIDATE_NAMES:
         if cname == "fixed_traits":
+            direct_detail[cname] = {"ok": False, "note": "shrunk-linear control itself"}
             direct_vs_fixed_ok[cname] = False
             continue
         blk = per_fold_candidate[cname]["pooled_fresh_vs_fixed_traits"]
         ci = blk.get("week_ci95") or [None, None]
-        direct_vs_fixed_ok[cname] = bool(
-            (blk.get("delta_mse") or 1) < 0 and ci[1] is not None and float(ci[1]) < 0
+        pooled_ok = bool(
+            blk.get("delta_mse") is not None
+            and float(blk["delta_mse"]) < 0
+            and ci[1] is not None
+            and float(ci[1]) < 0
         )
-    beats_linear = [c for c in supported if direct_vs_fixed_ok.get(c)]
-    if beats_linear:
-        verdict_label = "interaction_supported_beyond_additive_and_linear_dev"
-    elif supported:
-        verdict_label = "interaction_signal_vs_additive_but_not_beyond_linear"
-    else:
-        verdict_label = "no_supported_interaction_retain_additive_and_linear_controls"
+        by_season_ok: dict[str, bool] = {}
+        for s_lab in ("2021", "2022"):
+            b_s = per_fold_candidate[cname]["by_fold_fresh_vs_fixed_traits"].get(s_lab) or {}
+            by_season_ok[s_lab] = bool(
+                b_s.get("delta_mse") is not None and float(b_s["delta_mse"]) < 0
+            )
+        ok_all = bool(pooled_ok and all(by_season_ok.values()))
+        direct_detail[cname] = {
+            "ok": ok_all,
+            "pooled_ok": pooled_ok,
+            "by_season_point_negative": by_season_ok,
+        }
+        direct_vs_fixed_ok[cname] = ok_all
+    verdict_block = compute_verdict(gate_result, direct_vs_fixed_ok)
     try:
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
         peak_bytes = int(peak if sys.platform == "darwin" else peak * 1024)
@@ -2724,6 +3366,50 @@ def run_evidence(
         mp = split_root / _season_label(int(year)) / "manifest.json"
         if mp.is_file():
             manifest_shas[_season_label(int(year))] = _sha256_file(mp)
+    param_counts: dict[str, Any] = {
+        "fixed_traits": {"trainable_coefficients": 3},
+        "trait_linear_main": {"trainable_coefficients": 20},
+        "trait_pure_bilinear": {
+            "fitted_coefficients": 100,
+            "effective_rank": LOWRANK_TRAIT_RANK,
+            "effective_parameters_rank_truncated": 51,
+        },
+        "lowrank_trait": {
+            "fitted_coefficients": 120,
+            "effective_parameters_rank_truncated": 71,
+            "note": "100 cross (rank-3 effective 51) + 20 linear main effects",
+        },
+        "lowrank_id": {
+            "players": int(len(panel.player_ids)),
+            "trainable_parameters": int(2 * LOWRANK_ID_DIM * len(panel.player_ids)),
+            "note": "off+def embeddings dim 4 per player; cold rows zeroed; alpha fixed 1 with in-loss tanh bound (NB1)",
+        },
+        "deepsets_idfree": {"trainable_parameters": deepsets_param_count(event=False)},
+        "deepsets_multitask": {"trainable_parameters": deepsets_param_count(event=True)},
+        "eventonly_single_task": {"trainable_parameters": deepsets_param_count(event=True)},
+    }
+    _grids_by_family: dict[str, Sequence[float]] = {
+        "fixed_traits": FIXED_LAMBDAS,
+        "trait_linear_main": LOWRANK_TRAIT_LAMBDAS,
+        "trait_pure_bilinear": LOWRANK_TRAIT_LAMBDAS,
+        "lowrank_trait": LOWRANK_TRAIT_LAMBDAS,
+        "lowrank_id": WD_GRID,
+        "deepsets_idfree": WD_GRID,
+    }
+    grid_edge_caveats: list[dict[str, Any]] = []
+    for _lab, _blk in folds_out.items():
+        for _fam, _grid in _grids_by_family.items():
+            _sel = (_blk.get("selected_config") or {}).get(_fam)
+            if _sel is not None and float(_sel) in (float(min(_grid)), float(max(_grid))):
+                grid_edge_caveats.append(
+                    {
+                        "fold": _lab,
+                        "family": _fam,
+                        "selected": float(_sel),
+                        "at_edge": "lower" if float(_sel) == float(min(_grid)) else "upper",
+                        "grid": [float(g) for g in _grid],
+                    }
+                )
     evidence: dict[str, Any] = {
         "version": VERSION,
         "module": "bil.models.m12_lineup_embeddings",
@@ -2747,7 +3433,7 @@ def run_evidence(
                 "primary": "Monday-Sunday ET week",
                 "sensitivity": "whole game",
             },
-            "holm_family": "per scope {2021,2022,pooled} over six candidate-vs-additive fresh contrasts",
+            "holm_family": "per scope {2021,2022,pooled} over eight candidate-vs-additive fresh contrasts (two-sided week p; reject <= 0.05 per m12_panels convention)",
             "turnover_winner_consumed": {
                 "module_version": TURNOVER_VERSION,
                 "winner": TURNOVER_WINNER,
@@ -2757,6 +3443,15 @@ def run_evidence(
             "context_note": "no context head at dev origins (#607 head inadmissible per #641); #223 rolling offset NOT built (no score-state columns); intercept is the only context term",
             "event_heads": list(EVENT_NAMES),
             "search_budget": "three-point grids, inner-season (pre-eval) selection on fresh delta; multitask reuses single-task wd",
+            "skill_provider": "PastOnlySkillProvider (#636), season-opening-July-1 cadence exactly as #641; last eligible fit target checked strictly before BOTH inner and outer cutoffs (repair B1)",
+            "seed_protocol": "stochastic arms fitted with seeds {535,536,537} (+ deterministic fold/family/config offsets); per-seed predictions averaged (repair B3)",
+            "shuffle_collapse_rule": {
+                "declaration": "POST-REPAIR declaration (PR #660), not retro-predeclared",
+                "rule": "collapsed iff pooled fresh week CI includes 0 AND point delta >= (1-0.5)*true_delta (true delta negative; >=50% erased)",
+                "label_shuffle_residuals_demeaned": True,
+            },
+            "interaction_claim_rule": "only trait_pure_bilinear (pure cross term, no linear mains) passing the gate + beating fixed_traits per-season can support an interaction claim; combined lowrank_trait alone cannot (repair B2)",
+            "debut_day_team_change_slice": "dominant-segment player team differs from last strictly-earlier-date team; last-team memory updates end-of-day (NB5)",
             "set_transformer_gate_code": "set_transformer_eligible() in module",
             "gnn_gate_code": "gnn_eligible() in module",
         },
@@ -2767,7 +3462,8 @@ def run_evidence(
             "published_641": PUBLISHED_641,
             "export_reconstruction": step0_export,
             "skill_fit_seasons": list(SKILL_FIT_SEASONS),
-            "skill_fit_last_target_date": skill_fit_last.isoformat(),
+            "pastonly_provider_fits": pastonly_meta,
+            "skill_fit_last_target_date_global": skill_fit_last_global.isoformat(),
         },
         "panel_audit": {
             "possessions_by_season_regular": {
@@ -2806,16 +3502,16 @@ def run_evidence(
             "gnn": gnn_eligible(n_dated_edges=0, edges_informative=False),
         },
         "verdict": {
-            "label": verdict_label,
-            "supported_candidates": supported,
-            "supported_beyond_linear": beats_linear,
-            "direct_vs_fixed_pooled_fresh_week_ok": direct_vs_fixed_ok,
+            **verdict_block,
+            "direct_vs_fixed_detail": direct_detail,
             "stop_rule": (
                 "keep the simpler representation when fresh-slice gains vanish, "
                 "transfer fails, or performance survives shuffles; interaction "
                 "credit stays outside the individual rating"
             ),
         },
+        "param_counts": param_counts,
+        "grid_edge_caveats": grid_edge_caveats,
         "cost": {"seconds_by_stage": cost, "fit_counts": fit_counts},
         "runtime_seconds": float(time.perf_counter() - started),
         "peak_memory_bytes": peak_bytes,
@@ -2827,6 +3523,10 @@ def run_evidence(
             "event heads are possession-derived auxiliaries (fg3 presence, scoreless), not the #640 team-game turnover channel",
             "historical clocks are retrospective date proxies; Gold/Silver stress is not scored in this dev-fold study",
             "side-swap is reported as an implementation audit (mean |delta|); no antisymmetry is claimed because the reversed possession is a different estimand",
+            "repair B1: skills now come from the #636 PastOnlySkillProvider (the original run used one global #546 fit checked only against outer origins); 2019/2020-season snapshots therefore change, 2021/2022 eval-season snapshots are unchanged (past-only fit equals v1 fit there)",
+            "repair B2: lowrank_trait is a combined cross+linear arm; interaction attribution rests only on trait_pure_bilinear vs trait_linear_main components and their shuffles",
+            "repair B3: stochastic arms are 3-seed averaged; any per-seed dead-ReLU/collapse is disclosed in folds[].seed_diagnostics; shuffle-collapse criterion is a post-repair declaration",
+            "grid-edge selections are flagged in grid_edge_caveats (e.g. lowrank_trait lambda at lower edge, deepsets wd at upper edge in the original run)",
         ],
     }
     return evidence

@@ -19,20 +19,33 @@ from bil.models.m12_lineup_embeddings import (
     EVENT_FG3,
     FEATURE_NAMES,
     DeepSetsModel,
+    ExportData,
+    ExportRating,
     FoldSpec646,
     LineupPanel,
+    SeedAveragedModel,
     SkillPanel,
     StageData,
     _deepsets_loss_grad,
     _init_deepsets,
+    _lowrank_id_loss_grad,
+    _seed_for,
+    build_skill_panel,
     build_stage,
+    compute_verdict,
     decomposition,
     deepsets_forward,
+    export_predict,
+    finite_coverage,
     fit_deepsets,
+    fit_deepsets_seeded,
     fit_feature_stats,
     fit_fixed_traits,
     fit_lowrank_id,
     fit_lowrank_trait,
+    fit_team_only,
+    fit_trait_linear_main,
+    fit_trait_pure_bilinear,
     fresh_masks,
     gnn_eligible,
     interaction_gate,
@@ -41,9 +54,13 @@ from bil.models.m12_lineup_embeddings import (
     main,
     paired_week_contrast,
     require_dev_cutoff,
+    require_exact_order_invariance,
     require_fit_before_origin,
     set_transformer_eligible,
+    shuffle_collapsed,
+    split_trait_correction,
     standardize_features,
+    team_predict,
     validate_fold_clocks,
 )
 
@@ -101,7 +118,7 @@ def _synthetic_panel_skill(
         dominant_pair=np.array([9] * n_poss, dtype=np.int64),
         dominant_min_appearances=np.full(n_poss, 50, dtype=np.int64),
         dominant_any_fallback=np.zeros(n_poss, dtype=bool),
-        dominant_any_traded=np.zeros(n_poss, dtype=bool),
+        dominant_any_debut_team_change=np.zeros(n_poss, dtype=bool),
         mixed_segment=np.zeros(n_poss, dtype=bool),
         ev_fg3_present=np.zeros(n_poss),
         ev_ft_present=np.zeros(n_poss),
@@ -192,13 +209,34 @@ def test_fold_spec_and_clocks_fail_closed() -> None:
         require_fit_before_origin(date(2021, 10, 1), date(2021, 10, 1), what="prior")
     with pytest.raises(ValueError, match="dev cutoff"):
         require_dev_cutoff(DEV_CUTOFF, what="origin")
-    with pytest.raises(ValueError, match="skill parameter fit"):
+    # B1 repair: the INNER skill clock is enforced separately -- a fit
+    # admissible at outer origins (last target 2021-05-16) must not be
+    # used at 2020-season inner origins.
+    validate_fold_clocks(
+        eval_season=2021,
+        cutoff=date(2021, 10, 19),
+        train_max_known=date(2021, 5, 16),
+        inner_cutoff=date(2020, 12, 22),
+        skill_fit_last_inner=date(2020, 4, 1),
+        skill_fit_last_outer=date(2021, 5, 16),
+    )
+    with pytest.raises(ValueError, match=r"skill parameter fit \(inner\)"):
         validate_fold_clocks(
             eval_season=2021,
             cutoff=date(2021, 10, 19),
             train_max_known=date(2021, 5, 16),
-            inner_cutoff=date(2020, 10, 20),
-            skill_fit_last_target=date(2021, 10, 19),
+            inner_cutoff=date(2020, 12, 22),
+            skill_fit_last_inner=date(2021, 5, 16),
+            skill_fit_last_outer=date(2021, 5, 16),
+        )
+    with pytest.raises(ValueError, match=r"skill parameter fit \(outer\)"):
+        validate_fold_clocks(
+            eval_season=2021,
+            cutoff=date(2021, 10, 19),
+            train_max_known=date(2021, 5, 16),
+            inner_cutoff=date(2020, 12, 22),
+            skill_fit_last_inner=date(2020, 4, 1),
+            skill_fit_last_outer=date(2021, 10, 19),
         )
 
 
@@ -324,7 +362,7 @@ def test_deepsets_gradient_matches_finite_differences() -> None:
     )
     eps = 1e-6
     checked = 0
-    for key in ("W1", "W2", "Wh1", "wh2", "we", "b1"):
+    for key in ("W1", "b1", "W2", "b2", "Wh1", "bh1", "wh2", "bh2", "we", "be"):
         arr = params[key]
         for flat_idx in (0, arr.size // 2):
             orig = float(arr.ravel()[flat_idx])
@@ -631,3 +669,277 @@ def test_main_rejects_output_inside_repo_in_any_layout(
             ]
         )
     assert not inside_pkg.exists()
+
+
+def test_build_skill_panel_uses_provider_in_date_order() -> None:
+    """B1: build_skill_panel must call provider.features (past-only), never a global fit."""
+    from types import SimpleNamespace
+
+    rng = np.random.default_rng(21)
+    panel, _skill = _synthetic_panel_skill(rng)
+    calls: list[tuple[str, date]] = []
+
+    class _StubProvider:
+        def features(self, player_id: str, origin: date) -> object:
+            calls.append((player_id, origin))
+            rates = tuple(0.1 * (j + 1) for j in range(17))
+            fallbacks = (True,) + (False,) * 16
+            return SimpleNamespace(rates=rates, fallbacks=fallbacks, prior_appearances=7)
+
+    skill = build_skill_panel(panel, _StubProvider())  # type: ignore[arg-type]
+    assert calls, "provider.features was never called"
+    origins = [c[1] for c in calls]
+    assert origins == sorted(origins)  # nondecreasing (monotonic walk)
+    # fallback channel 0 is NaN (missing), channel 1 carries the stub rate
+    assert np.isnan(skill.x[0, 0])
+    assert skill.x[0, 1] == pytest.approx(0.2)
+    assert np.array_equal(skill.appearances, np.full(len(skill.appearances), 7))
+
+
+def test_trait_arms_decomposition_fields() -> None:
+    """B2: main effects live outside interaction; pure arm has zero main field."""
+    rng = np.random.default_rng(22)
+    k = len(CORE_IDX)
+    w_true = rng.normal(size=(k, k)) * 0.7
+    b_true = rng.normal(size=k)
+    n = 300
+    off = rng.normal(size=(n, k))
+    dfn = rng.normal(size=(n, k))
+    sig = np.sum((off @ w_true) * dfn, axis=1) * 3.0 + off @ b_true * 2.0
+    dummy = csr_matrix((n, 10))
+    stage = _manual_stage(
+        n=n, p_off_p=dummy, p_def_p=dummy, residual=sig, off_core=off, def_core=dfn
+    )
+    pure = fit_trait_pure_bilinear(stage, lam=10.0)
+    linear = fit_trait_linear_main(stage, lam=10.0)
+    combined = fit_lowrank_trait(stage, lam=10.0)
+    for model, expect_main_zero, expect_cross_zero in (
+        (pure, True, False),
+        (linear, False, True),
+        (combined, False, False),
+    ):
+        total_c, main_f, cross_f = split_trait_correction(model, stage)
+        assert np.allclose(main_f + cross_f, total_c, atol=1e-12)
+        if expect_main_zero:
+            assert np.array_equal(main_f, np.zeros(n))
+        if expect_cross_zero:
+            assert np.array_equal(cross_f, np.zeros(n))
+        assert np.allclose(total_c, model.predict(stage), atol=1e-12)
+    # decomposition(): trait_main_effects field carries the main component
+    rng2 = np.random.default_rng(23)
+    panel, _s = _synthetic_panel_skill(rng2, n_poss=3)
+    n_players = len(panel.player_ids)
+    effects = rng2.normal(size=2 * n_players)
+    corr = np.array([0.3, -0.4, 0.2])
+    main = np.array([0.1, -0.1, 0.05])
+    decomp = decomposition(
+        panel,
+        intercept=100.0,
+        effects=effects,
+        correction=corr,
+        mask=np.ones(3, dtype=bool),
+        trait_main_effects=main,
+    )
+    assert np.array_equal(decomp["trait_main_effects"], main)
+    assert np.allclose(decomp["interaction"], corr - main, atol=1e-15)
+    assert np.allclose(
+        decomp["reconstructed"],
+        decomp["intercept_context"] + decomp["neutral_player"] + main + decomp["interaction"],
+        atol=1e-12,
+    )
+
+
+def test_shuffle_collapsed_criterion_and_verdict_pure_requirement() -> None:
+    """B2/B3: named collapse rule + pure-bilinear-only interaction claim."""
+    assert shuffle_collapsed(delta_shuffled=-1.0, true_delta=-4.0, ci_shuffled=[-2.0, 0.5]) is True
+    assert (
+        shuffle_collapsed(delta_shuffled=-1.0, true_delta=-4.0, ci_shuffled=[-1.5, -0.5]) is False
+    )
+    assert shuffle_collapsed(delta_shuffled=-3.0, true_delta=-4.0, ci_shuffled=[-4.0, 0.5]) is False
+    assert shuffle_collapsed(delta_shuffled=0.1, true_delta=1.0, ci_shuffled=[-1.0, 1.0]) is False
+    gate_combined_only = {"lowrank_trait": {"supported": True}}
+    v = compute_verdict(gate_combined_only, {"lowrank_trait": True})
+    assert v["interaction_claim_supported"] is False  # combined alone cannot claim
+    v2 = compute_verdict(
+        {"trait_pure_bilinear": {"supported": True}}, {"trait_pure_bilinear": True}
+    )
+    assert v2["interaction_claim_supported"] is True
+    assert v2["label"] == "interaction_supported_beyond_additive_and_linear_dev"
+
+
+def test_order_audit_fail_closed_and_finite_coverage() -> None:
+    """B3/NB6 helpers."""
+    require_exact_order_invariance({"a": 0.0, "b": 0.0})
+    with pytest.raises(ValueError, match="player-order invariance violated"):
+        require_exact_order_invariance({"a": 1e-12})
+    assert finite_coverage(np.array([1.0, np.nan, 2.0])) == pytest.approx(2 / 3)
+    assert finite_coverage(np.array([])) == 0.0
+
+
+def test_gate_holm_at_boundary() -> None:
+    block = _gate_block(pooled_holm_p=0.05)
+    assert interaction_gate({"cand": block})["cand"]["supported"] is True  # <= 0.05 convention
+    block2 = _gate_block(pooled_holm_p=0.050001)
+    assert interaction_gate({"cand": block2})["cand"]["supported"] is False
+
+
+def test_load_export_residual_fit_through_assert(tmp_path: Path) -> None:
+    """NB6: residual_fit_through must be strictly before origin_date per row."""
+    import hashlib as _hl
+
+    def _write(fit_through: str, name: str) -> Path:
+        path = tmp_path / name
+        path.write_text(
+            "player_id,origin_date,off_per100,def_per100,scoring_intercept_per100,"
+            "fold_label,train_weight,residual_fit_through\n"
+            f"2544,2021-10-19,1.0,0.5,112.0,dev_2021_22,ftaware,{fit_through}\n",
+            encoding="utf-8",
+        )
+        return path
+
+    good = _write("2021-05-16", "good.csv")
+    sha = _hl.sha256(good.read_bytes()).hexdigest()
+    data = load_export(good, expected_sha256=sha, expected_rows=1)
+    assert data.rows == 1
+    bad = _write("2021-10-19", "bad.csv")
+    sha_bad = _hl.sha256(bad.read_bytes()).hexdigest()
+    with pytest.raises(ValueError, match="residual fit"):
+        load_export(bad, expected_sha256=sha_bad, expected_rows=1)
+
+
+def test_export_predict_sum_formula_and_fallback() -> None:
+    """NB6: export_predict uses SUM form with centered fallback 0."""
+    rng = np.random.default_rng(24)
+    panel, _skill = _synthetic_panel_skill(rng, n_poss=1)
+    day = int(panel.known_ord[0])
+    ratings = {
+        (pid, day): ExportRating(off=float(pid), def_=0.5, intercept=112.0) for pid in range(1, 11)
+    }
+    export = ExportData(
+        path=Path("synthetic.csv"),
+        sha256="0" * 64,
+        rows=10,
+        ratings=ratings,
+        intercept_by_date={day: 112.0},
+        max_origin=date(2021, 10, 19),
+        min_origin=date(2021, 10, 19),
+    )
+    pred, info = export_predict(panel, export, np.array([0], dtype=np.int64))
+    # off players 1..5 sum=15, def players 6..10 each 0.5 -> -2.5; pred=112+15-2.5
+    assert pred[0] == pytest.approx(124.5)
+    assert info["n_missing_player_slots"] == 0
+    del ratings[(3, day)]
+    pred2, info2 = export_predict(panel, export, np.array([0], dtype=np.int64))
+    assert pred2[0] == pytest.approx(121.5)  # missing player contributes fallback 0
+    assert info2["n_missing_player_slots"] == 1
+
+
+def test_fit_team_only_recovers_team_effect() -> None:
+    """NB6: shrunk team-only model separates offense teams."""
+    rng = np.random.default_rng(25)
+    panel, _skill = _synthetic_panel_skill(rng, n_poss=4000)
+    panel.off_team_code[:] = np.arange(4000) % 2
+    panel.def_team_code[:] = 1 - panel.off_team_code
+    panel.y_pp100[:] = np.where(panel.off_team_code == 0, 120.0, 100.0)
+    coef = fit_team_only(panel, np.ones(len(panel), dtype=bool))
+    pred, _rows = team_predict(panel, coef, np.ones(len(panel), dtype=bool))
+    assert float(np.mean(pred[panel.off_team_code == 0])) > float(
+        np.mean(pred[panel.off_team_code == 1]) + 5.0
+    )
+
+
+def test_lowrank_id_gradient_matches_finite_differences() -> None:
+    """NB1: tanh-bounded low-rank ID gradients (no alpha)."""
+    rng = np.random.default_rng(26)
+    n_players, n = 9, 14
+    off = np.stack([rng.choice(n_players, size=5, replace=False) for _ in range(n)])
+    dfn = np.stack([rng.choice(n_players, size=5, replace=False) for _ in range(n)])
+    stage = _manual_stage(
+        n=n,
+        p_off_p=_mean_pool(n, off, n_players),
+        p_def_p=_mean_pool(n, dfn, n_players),
+        residual=rng.normal(size=n),
+    )
+    params = {
+        "U": rng.normal(0, 0.4, size=(n_players, 4)),
+        "V": rng.normal(0, 0.4, size=(n_players, 4)),
+    }
+    target = rng.normal(size=n)
+    mask = np.ones(n, dtype=bool)
+    _loss, grads = _lowrank_id_loss_grad(params, stage, target, mask, bound_std=0.3)
+    eps = 1e-6
+    for key, idx in (("U", (0, 0)), ("U", (3, 2)), ("V", (1, 1)), ("V", (5, 3))):
+        orig = float(params[key][idx])
+        params[key][idx] = orig + eps
+        lp, _ = _lowrank_id_loss_grad(params, stage, target, mask, bound_std=0.3)
+        params[key][idx] = orig - eps
+        lm, _ = _lowrank_id_loss_grad(params, stage, target, mask, bound_std=0.3)
+        params[key][idx] = orig
+        numeric = (lp - lm) / (2 * eps)
+        assert abs(numeric - float(grads[key][idx])) < 1e-4 + 1e-3 * abs(float(grads[key][idx]))
+
+
+def test_deepsets_seeded_averaging_matches_per_seed_mean() -> None:
+    """B3: 3-seed wrapper prediction equals the mean of per-seed predictions."""
+    rng = np.random.default_rng(27)
+    n_players, n = 30, 240
+    z = rng.normal(
+        size=(
+            n_players,
+            len(
+                __import__(
+                    "bil.models.m12_lineup_embeddings", fromlist=["FEATURE_NAMES"]
+                ).FEATURE_NAMES
+            ),
+        )
+    )
+    off = np.stack([rng.choice(n_players, size=5, replace=False) for _ in range(n)])
+    dfn = np.stack([rng.choice(n_players, size=5, replace=False) for _ in range(n)])
+    po, pd_ = _mean_pool(n, off, n_players), _mean_pool(n, dfn, n_players)
+    stage = _manual_stage(
+        n=n,
+        p_off_u=po,
+        p_def_u=pd_,
+        p_off_p=po,
+        p_def_p=pd_,
+        residual=rng.normal(size=n),
+        z_u=z,
+    )
+    wrapped = fit_deepsets_seeded(stage, wd=0.1, eval_season=2021, family_code=3, config_idx=1)
+    assert isinstance(wrapped, SeedAveragedModel)
+    assert wrapped.seeds == tuple(_seed_for(2021, 3, 1, i) for i in range(3))
+    manual = np.mean(
+        np.stack([np.asarray(m.predict(stage), dtype=np.float64) for m in wrapped.models], axis=0),
+        axis=0,
+    )
+    from bil.models.m12_lineup_embeddings import _clip_correction
+
+    assert np.allclose(wrapped.predict(stage), _clip_correction(manual), atol=1e-12)
+    diags = wrapped.diagnostics()
+    assert len(diags) == 3 and all(np.isfinite(d["train_loss"]) for d in diags)
+
+
+def test_main_refuses_overwrite_existing_output(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """NB6: main() refuses an existing output before loading anything."""
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    existing = tmp_path / "already-there.json"
+    existing.write_text("{}", encoding="utf-8")
+    missing = tmp_path / "no-such-data"
+    with pytest.raises(SystemExit, match="refusing to overwrite"):
+        main(
+            [
+                "--data-root",
+                str(missing),
+                "--split-root",
+                str(missing),
+                "--export",
+                str(missing / "e.csv"),
+                "--output",
+                str(existing),
+            ]
+        )
+    assert existing.read_text(encoding="utf-8") == "{}"
