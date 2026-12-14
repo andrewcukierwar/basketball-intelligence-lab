@@ -21,6 +21,11 @@ def _poss(
     game_id: str = "0022100001",
     possession_seq: int = 1,
     actors: list[str | None] | None = None,
+    bos_remaining_ms: int = 650000,
+    offense_team: str = "OFF",
+    offense_players: tuple[str, ...] = ("p1", "p2"),
+    defense_players: tuple[str, ...] = ("p3", "p4"),
+    first_event_remaining_ms: int | None = None,
 ) -> seq.Possession:
     if credited is None:
         credited = [float(seq.TOKEN_OFFENSE_POINTS[t]) for t in tokens]
@@ -30,7 +35,11 @@ def _poss(
         seq.SeqEvent(
             token=t,
             credited_pts=float(c),
-            remaining_ms=720000 - 1000 * i,
+            remaining_ms=(
+                first_event_remaining_ms
+                if (i == 0 and first_event_remaining_ms is not None)
+                else 720000 - 1000 * i
+            ),
             period=1,
             actor1=a,
             actor2_present=False,
@@ -44,14 +53,14 @@ def _poss(
         possession_seq=possession_seq,
         game_date=game_date,
         period=1,
-        offense_team_id="OFF",
+        offense_team_id=offense_team,
         defense_team_id="DEF",
-        offense_players=("p1", "p2"),
-        defense_players=("p3", "p4"),
+        offense_players=offense_players,
+        defense_players=defense_players,
         model_points=float(sum(credited)) if points is None else float(points),
         end_reason=end_reason,
         events=events,
-        start_remaining_ms=720000,
+        start_remaining_ms=bos_remaining_ms,
         start_period=1,
     )
 
@@ -360,6 +369,326 @@ def test_extended_targets_sign() -> None:
     ext = seq.extended_targets([p1, p2])
     assert ext[0] == 3.0
     assert np.isnan(ext[1])
+
+
+# --- B3 BOS clock causality ------------------------------------------------------
+
+
+def test_bos_features_invariant_to_first_event_timestamp() -> None:
+    ti = seq.TOKEN_INDEX
+    toks = [ti["SHOT_MISS_O"], ti["REB_O_CRED"], ti["SHOT_MAKE2_O"]]
+    base = _poss(toks, points=2.0, bos_remaining_ms=650000)
+    # Mutate ONLY the first event's timestamp: BOS-step features (row 0)
+    # are strictly causal from the preceding-event clock and must not move.
+    mutated = _poss(toks, points=2.0, bos_remaining_ms=650000, first_event_remaining_ms=0)
+    xb = seq.block_features(seq.iter_step_blocks([base])[0], "count_last")
+    xm = seq.block_features(seq.iter_step_blocks([mutated])[0], "count_last")
+    assert np.allclose(xb[0], xm[0])
+    # The mutated first-event clock DOES affect later steps (observed then).
+    assert not np.allclose(xb[1], xm[1])
+    # BOS remaining context derives from start_remaining_ms, not event 0.
+    blk = seq.iter_step_blocks([base])[0]
+    assert blk.remaining_s[0] == pytest.approx(650.0)
+
+
+def test_count_last_invariant_under_preserve_last_shuffle() -> None:
+    ti = seq.TOKEN_INDEX
+    pref = [seq.BOS, ti["SHOT_MISS_O"], ti["REB_O_CRED"], ti["FOUL_D"], ti["SHOT_MAKE2_O"]]
+    period, rem, pts = _ctx([pref])
+    x = seq.build_features([pref], period, rem, pts, arm="count_last")
+    shuffled = seq._shuffled_prefix(pref, np.random.default_rng(535), preserve_last=True)
+    xs = seq.build_features([shuffled], period, rem, pts, arm="count_last")
+    # Counts + last token are preserved => features identical (direct assert).
+    assert np.array_equal(x, xs)
+    x_lgbm = seq.build_features([pref], period, rem, pts, arm="count_last_lgbm")
+    xs_lgbm = seq.build_features([shuffled], period, rem, pts, arm="count_last_lgbm")
+    assert np.array_equal(x_lgbm, xs_lgbm)
+
+
+def test_short_history_dedupes_last_onehot() -> None:
+    ti = seq.TOKEN_INDEX
+    prefixes = [[seq.BOS, ti["SHOT_MISS_O"]]]
+    period, rem, pts = _ctx(prefixes)
+    x_short = seq.build_features(prefixes, period, rem, pts, arm="short_history")
+    x_cl = seq.build_features(prefixes, period, rem, pts, arm="count_last")
+    # short_history = counts(23) + last4(96) + ctx(5); count_last = 23+24+5.
+    assert x_short.shape[1] == 23 + 96 + 5
+    assert x_cl.shape[1] == 23 + 24 + 5
+    assert "count_last_lgbm" in seq.NEXT_ARMS
+
+
+# --- B4 horizon sign through _ext_matrix --------------------------------------------
+
+
+def test_ext_matrix_opponent_next_sign() -> None:
+    ti = seq.TOKEN_INDEX
+    p1 = _poss(
+        [ti["SHOT_MAKE2_O"]], possession_seq=1, credited=[2.0], points=2.0, offense_team="OFF"
+    )
+    p2 = _poss(
+        [ti["SHOT_MAKE3_O"]],
+        possession_seq=2,
+        credited=[3.0],
+        points=3.0,
+        offense_team="DEF",
+        game_date=date(2021, 11, 1) + timedelta(days=1),
+    )
+    poss_list = [p1, p2]
+    ext = seq.extended_targets(poss_list)
+    assert ext[0] == -3.0  # opponent next: signed -opp_pts
+    _x, y = seq._ext_matrix(poss_list, ext, "v_count_last")
+    # BOS step of p1: remaining 2 + adj(-3) = -1 (rem - opp_pts).
+    assert y[0] == pytest.approx(-1.0)
+    # Terminal step of p1: remaining 0 + adj(-3) = -3.
+    assert y[1] == pytest.approx(-3.0)
+
+
+def test_ext_matrix_same_team_next_sign() -> None:
+    ti = seq.TOKEN_INDEX
+    p1 = _poss(
+        [ti["SHOT_MAKE2_O"]], possession_seq=1, credited=[2.0], points=2.0, offense_team="OFF"
+    )
+    p2 = _poss(
+        [ti["SHOT_MAKE3_O"]],
+        possession_seq=2,
+        credited=[3.0],
+        points=3.0,
+        offense_team="OFF",
+        game_date=date(2021, 11, 1) + timedelta(days=1),
+    )
+    poss_list = [p1, p2]
+    ext = seq.extended_targets(poss_list)
+    assert ext[0] == 3.0  # same team next: signed +own_pts
+    _x, y = seq._ext_matrix(poss_list, ext, "v_count_last")
+    assert y[0] == pytest.approx(5.0)  # rem 2 + own_pts 3
+    assert y[1] == pytest.approx(3.0)
+
+
+# --- B5 ARC sum semantics --------------------------------------------------------------
+
+
+def test_arc_bos_predictions_sum_semantics_and_prior_fallback() -> None:
+    ti = seq.TOKEN_INDEX
+
+    class _FakeEbv:
+        pass
+
+    # decayed_ebv_at is monkeypatched via module attribute in production code
+    # path: instead directly verify arithmetic by stubbing decayed_ebv_at.
+    orig = seq.decayed_ebv_at
+
+    def fake(rows, players, cutoff):  # type: ignore[no-untyped-def]
+        # players: [11,12,13] offense-capable, [21,22] defense-capable
+        off = np.zeros(len(players))
+        dfe = np.zeros(len(players))
+        for i, pl in enumerate(players):
+            if pl in (11, 12, 13):
+                off[i] = 1.0
+            if pl in (21, 22):
+                dfe[i] = 2.0
+        return off, dfe
+
+    seq.decayed_ebv_at = fake  # type: ignore[misc]
+    try:
+        poss = _poss(
+            [ti["SHOT_MAKE2_O"]],
+            offense_players=("11", "12", "99"),  # 99 unseen prior -> zero fallback
+            defense_players=("21", "22"),
+            points=2.0,
+        )
+        pred = seq.arc_bos_predictions([poss], [11, 12, 13, 21, 22], _FakeEbv(), 738000, 1.0)
+        expected = 1.0 + (seq.ARC_FROZEN_S_O * 2.0 - seq.ARC_FROZEN_S_D * 4.0) / 100.0
+        assert pred[0] == pytest.approx(expected)  # SUM (2 and 4), not mean
+    finally:
+        seq.decayed_ebv_at = orig  # type: ignore[misc]
+
+
+# --- B3 value universe -------------------------------------------------------------------
+
+
+def test_value_universe_all_includes_period_end() -> None:
+    ti = seq.TOKEN_INDEX
+    train = [
+        _poss([ti["SHOT_MAKE2_O"]], credited=[2.0], points=2.0),
+        _poss(
+            [ti["SHOT_MISS_O"], ti["REB_D_CRED"]],
+            credited=[0.0, 0.0],
+            points=0.0,
+            end_reason="turnover",
+        ),
+    ]
+    model = seq.fit_value_model("v_last", train)
+    test = [
+        _poss(
+            [ti["SHOT_MAKE2_O"]],
+            credited=[2.0],
+            points=2.0,
+            end_reason="period_end",
+            possession_seq=9,
+        )
+    ]
+    rep_all = seq.evaluate_value_arm(model, test, universe="all")
+    rep_filt = seq.evaluate_value_arm(model, test, universe="filtered")
+    assert rep_all["universe"] == "all"
+    assert rep_all["n_possessions"] == 1 and rep_all["n_steps"] > 0
+    assert rep_filt["n_possessions"] == 0 and rep_filt["n_steps"] == 0
+
+
+# --- NB1 cross-block clustering -------------------------------------------------------------
+
+
+def test_cluster_ids_global_across_blocks() -> None:
+    ti = seq.TOKEN_INDEX
+    poss_list = [
+        _poss([ti["SHOT_MAKE2_O"]], game_id="G1", possession_seq=1),
+        _poss([ti["SHOT_MAKE2_O"]], game_id="G1", possession_seq=2),
+        _poss([ti["SHOT_MAKE2_O"]], game_id="G2", possession_seq=1),
+        _poss([ti["SHOT_MAKE2_O"]], game_id="G2", possession_seq=2),
+    ]
+    blocks = seq.iter_step_blocks(poss_list, block_size=3)
+    assert len(blocks) > 1
+    game_ids = seq._cluster_ids(blocks, kind="game")
+    # Exactly 2 distinct game clusters despite block splits.
+    assert len(set(game_ids.tolist())) == 2
+    keys = [k for b in blocks for k in b.game_key]
+    for gk in ("G1", "G2"):
+        ids = {int(game_ids[i]) for i, k in enumerate(keys) if k == gk}
+        assert len(ids) == 1
+    week_ids = seq._cluster_ids(blocks, kind="week")
+    assert len(week_ids) == len(keys)
+
+
+# --- B2 sequence-bearing summaries --------------------------------------------------------
+
+
+def _fake_table_model(arm: str, tov_after: dict[int, float]) -> seq.NextModel:
+    table = np.full((seq.N_TOKENS, seq.N_TARGETS), 0.001)
+    for last_tok, p_tov in tov_after.items():
+        for tok in seq.TOV_TOKENS:
+            table[last_tok, tok - 1] = p_tov / max(len(seq.TOV_TOKENS), 1)
+    table = table / table.sum(axis=1, keepdims=True)
+    return seq.NextModel(arm=arm, kind="table", table=table)
+
+
+def _fake_value_model(arm: str, bos_value: float, miss_value: float) -> seq.ValueModel:
+    vals = np.full(seq.N_TOKENS, 0.5)
+    vals[seq.BOS] = bos_value
+    vals[seq.TOKEN_INDEX["SHOT_MISS_O"]] = miss_value
+    vals[seq.TOKEN_INDEX["SHOT_MAKE2_O"]] = 0.0
+    vals[seq.TOKEN_INDEX["SHOT_MAKE3_O"]] = 0.0
+    vals[seq.TOKEN_INDEX["TOV_O_DEAD"]] = 0.0
+    vals[seq.TOKEN_INDEX["FT_MAKE_FINAL_O"]] = 0.3
+    return seq.ValueModel(arm=arm, kind="table", table=vals)
+
+
+def test_team_game_summaries_sequence_bearing_variance() -> None:
+    ti = seq.TOKEN_INDEX
+    short = _fake_table_model(
+        "short_history", {ti["SHOT_MISS_O"]: 0.80, ti["REB_O_CRED"]: 0.40, seq.BOS: 0.10}
+    )
+    cl = _fake_table_model("count_last", {seq.BOS: 0.12})
+    v_short = _fake_value_model("v_short_hist", 1.2, 0.4)
+    v_rec = _fake_value_model("v_recurrent", 1.0, 0.9)
+    seqs: list[list[int]] = [
+        [ti["SHOT_MISS_O"], ti["REB_O_CRED"], ti["SHOT_MAKE2_O"]],
+        [ti["TOV_O_DEAD"]],
+        [ti["FOUL_D"], ti["FT_MAKE_FINAL_O"]],
+        [ti["SHOT_MAKE3_O"]],
+    ]
+    poss_list = [
+        _poss(
+            toks,
+            game_id=f"G{i + 1}",
+            possession_seq=1,
+            credited=[float(seq.TOKEN_OFFENSE_POINTS[x]) for x in toks],
+            points=float(sum(seq.TOKEN_OFFENSE_POINTS[x] for x in toks)),
+            end_reason="made_shot",
+        )
+        for i, toks in enumerate(seqs)
+    ]
+    rows = seq.team_game_summaries(
+        poss_list,
+        season_year=2021,
+        next_short=short,
+        next_count_last=cl,
+        v_short=v_short,
+        v_recurrent=v_rec,
+    )
+    assert len(rows) == 4
+    for name in seq.SUMMARY_FEATURES + ("mean_p_tov_bos_short", "mean_v0_short_bos"):
+        assert name in rows[0]
+    # Sequence-bearing summaries genuinely vary across team-games (not BOS-constant).
+    assert float(np.std([r["mean_delta_p_tov_within"] for r in rows])) > 0
+    assert float(np.std([r["mean_logret_short_vs_count_last_within"] for r in rows])) > 0
+    assert float(np.std([r["mean_core_reward_short_per_poss"] for r in rows])) > 0
+    assert float(np.std([r["mean_core_reward_recurrent_per_poss"] for r in rows])) > 0
+    assert all(r["summary_season"] == 2021 for r in rows)
+    assert all(r["fit_through_season_start_year"] == 2020 for r in rows)
+
+
+# --- B1 transfer window ----------------------------------------------------------------------
+
+
+def test_transfer_diagnostic_fold_windows_and_exported_seasons() -> None:
+    all_rows: list[dict[str, object]] = []
+    exported: list[dict[str, object]] = []
+    for season in (2020, 2021, 2022):
+        start = date(season, 10, 19)
+        for gi in range(55):
+            d = start + timedelta(days=4 * gi)
+            for team in ("A", "B"):
+                all_rows.append(
+                    {
+                        "game_id": f"{season}-{gi}",
+                        "game_date": d.isoformat(),
+                        "team_id": team,
+                        "possessions": 100,
+                        "tov_count": 14 if team == "A" else 10,
+                        "tov_rate": 0.14 if team == "A" else 0.10,
+                    }
+                )
+                exported.append(
+                    {
+                        "game_id": f"{season}-{gi}",
+                        "game_date": d.isoformat(),
+                        "team_id": team,
+                        "summary_season": season,
+                        "possessions": 100,
+                        "tov_count": 14 if team == "A" else 10,
+                        "tov_rate": 0.14 if team == "A" else 0.10,
+                        "mean_delta_p_tov_within": 0.02 if team == "A" else -0.01,
+                        "mean_logret_short_vs_count_last_within": 0.05 if team == "A" else -0.02,
+                        "mean_core_reward_short_per_poss": 0.3 if team == "A" else 0.1,
+                        "mean_core_reward_recurrent_per_poss": 0.25 if team == "A" else 0.08,
+                        "mean_p_tov_bos_short": 0.1,
+                        "mean_v0_short_bos": 1.1,
+                    }
+                )
+    out = seq.transfer_diagnostic(all_rows, exported, (2021, 2022), draws=100, seed=535)
+    assert out["status"] == "ran_bounded_diagnostic"
+    assert out["exported_rows_by_summary_season"] == {"2020": 110, "2021": 110, "2022": 110}
+    pf = out["per_fold"]
+    assert pf["2021"]["n_team_games"] > 0
+    assert pf["2022"]["n_team_games"] > 0
+    assert "2021-10-01" <= pf["2021"]["date_min"] <= "2022-09-30"
+    assert "2021-10-01" <= pf["2021"]["date_max"] <= "2022-09-30"
+    assert "2022-10-01" <= pf["2022"]["date_min"] <= "2023-09-30"
+    assert "2022-10-01" <= pf["2022"]["date_max"] <= "2023-09-30"
+    assert out["n_team_games"] == pf["2021"]["n_team_games"] + pf["2022"]["n_team_games"]
+    # Every folded season has exported rows (no zero-feature evaluated season).
+    assert pf["2021"]["n_team_games"] <= 110
+    assert pf["2022"]["n_team_games"] <= 110
+
+
+def test_repo_guard_walks_cwd_parents(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = tmp_path / "repo"
+    sub = repo / "a" / "b"
+    sub.mkdir(parents=True)
+    (repo / "pyproject.toml").write_text("[project]\nname='x'\n")
+    monkeypatch.chdir(sub)
+    with pytest.raises(ValueError, match="must be outside the repository"):
+        seq._require_outside_repo(repo / "evidence.json")
+    seq._require_outside_repo(tmp_path / "outside-evidence.json")
 
 
 # --- CLI guard ---------------------------------------------------------------------------

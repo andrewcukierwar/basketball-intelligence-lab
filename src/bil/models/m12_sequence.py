@@ -22,15 +22,21 @@ Frozen protocol (in code before the scored run):
   EOS) mapped from contemporaneous pilot fields only (kind, team relative
   to the possession offense, points on the event, slot-1/slot-2 actor
   presence) plus the structured free-throw class/ordinal evidence imported
-  from #555 (``load_ft_evidence``).  Terminal results, final totals and
-  free-text descriptions are never read: ``game.home_final/away_final``
-  and all description columns are masked (they are not selected by the
-  loader queries).  Running credited points inside the possession are
-  prefix information computed from score allocation of prefix events.
+  from #555 (``load_ft_evidence``), which regex-parses contemporaneous
+  ordinal/class text (e.g. "2 of 2", technical/flagrant class) from the
+  raw archives at the event's own timestamp.  No other description text
+  is used: pilot-table description columns and the terminal
+  ``game.home_final/away_final`` columns are never selected by the loader
+  queries.  Running credited points inside the possession are prefix
+  information computed from score allocation of prefix events.
 * **Clocks.** Event order is pilot ``seq`` (stream revision 1).  Clock
   direction is audited (``remaining_ms`` non-increasing within a period in
   seq order; ties are dead-ball clusters sharing a clock, ordered by seq;
-  ``revises_seq`` corrections are counted).  Dev fits are fail-closed:
+  ``revises_seq`` corrections are counted).  The BOS clock is strictly
+  causal: it comes from the event immediately preceding ``start_seq``
+  when that event is in the same period, otherwise the period-start
+  clock (720000 ms in regulation, 300000 ms in overtime) — never from
+  the possession's first event.  Dev fits are fail-closed:
   every training possession date is strictly before the fold origin (the
   earliest test-fold game date) and strictly before 2023-07-01
   (``DEV_CUTOFF`` from #637, imported).  Whole games are blocked: a game
@@ -39,8 +45,12 @@ Frozen protocol (in code before the scored run):
   table (smoothing pseudo-count 10 x marginal); count-only multinomial
   logistic (prefix token counts + clock context, order-invariant);
   count+last logistic (strongest simple control: counts + last-token
-  one-hot + context); short-history boosting (LightGBM on counts +
-  last-4 one-hots + context); small recurrent model (multinomial logistic
+  one-hot + context); a capacity-matched count+last LightGBM control
+  (same learner class and features as short-history without position
+  information beyond the last token); short-history boosting (LightGBM
+  on counts + last-4 one-hots + context, last-4 position 0 being the
+  last token so no separate last one-hot is duplicated); small recurrent
+  model (multinomial logistic
   on multi-decay recurrent state features + counts + context, a linear
   RNN state in numpy/sklearn: torch is absent in the inspected
   environment, nothing is installed).  ML arms train on every second
@@ -57,27 +67,41 @@ Frozen protocol (in code before the scored run):
   isolates order beyond last-event+counts; count+last is exactly invariant
   to it by construction.
 * **State value.** V(prefix) predicts realized remaining credited points
-  in the possession (terminal continuation 0).  Arms: last-token mean
-  table, count ridge, count+last ridge, recurrent ridge, short-history
-  LightGBM regressor.  Immediate reward ``r_t = pts_t + V(s_t) -
+  in the possession (terminal continuation 0), trained and primarily
+  scored on **all** possessions; the ``value_filter`` subset (excluding
+  period_end/jump_ball/other end reasons and empty-core possessions) is
+  reported only as a labelled sensitivity on identical paired keys,
+  never mixed into the primary universe.  (Next-event scoring never
+  used ``value_filter``; its universe is unchanged.)  Arms: last-token
+  mean table, count ridge, count+last ridge, recurrent ridge,
+  short-history LightGBM regressor.  Immediate reward ``r_t = pts_t + V(s_t) -
   V(s_{t-1})`` plus an EOS closure term telescopes exactly to possession
   points minus V(BOS); ownership (event team / slot-1 actor) conservation
   is audited.  Horizon sensitivity refits count+last and recurrent ridge
-  on the extended target (current remaining minus signed next-possession
-  points).  ARC (#643 retain-none context) enters only as a frozen
+  on the extended target (current remaining **plus** signed
+  next-possession points, signed from the current offense's perspective:
+  minus the opponent's next-possession points, plus own points if the
+  same team is offense again).  ARC (#643 retain-none context) enters only as a frozen
   season-opening EBV lineup predictor of possession points at BOS,
   importing the #550 decayed aggregation and frozen scales; it is a
   diagnostic comparator, never a candidate placement, and no #643/#640
   file is modified.  Observed conditional values are expectations under
   the logged behaviour only: no policy-optimization claim is made.
-* **Transfer.** Per team-game summaries exported from dev folds are
-  dated past-only (each summary uses a model fitted before that season).
+* **Transfer.** Per team-game summaries are exported for the 2020-21,
+  2021-22 and 2022-23 seasons, each from models fitted strictly before
+  that season, and are dated past-only (available only after that game
+  completes).  Summaries are sequence/action-bearing aggregates over
+  within-possession steps and immediate rewards (exact definitions in
+  ``team_game_summaries``); BOS-only clock features are labelled as such
+  and are not the transfer features.  Evaluation windows are the fold
+  seasons themselves (2021-22 for fold 2021, 2022-23 for fold 2022).
   A bounded #640-style diagnostic asks whether trailing summaries improve
   a shrunk trailing turnover-rate control on pilot turnover rate; the
   full #556 margin channel transfer is recorded as skipped (bounded
   compute; #640 already quantified its own channel downstream).
 * **Statistics.** Primary next-event log loss.  Declared pooled Holm
-  family (4 contrasts vs prespecified controls).  Paired week-cluster
+  family (5 contrasts vs prespecified controls, incl. short-history vs
+  the capacity-matched count+last LightGBM).  Paired week-cluster
   (Monday-Sunday ET) bootstrap, 10,000 draws, seed 535, plus whole-game
   sensitivity.  Gold/Silver stress, if requested, is exposed
   post-selection only and excluded from every gate and Holm family.
@@ -86,7 +110,7 @@ CLI (fail-fast layout-robust repo guard before any input loading;
 exclusive-create output outside the repository)::
 
     python -m bil.models.m12_sequence --data-root "$ROOT/data" \
-        --output /private/tmp/bil647/run1/evidence.json
+        --output /private/tmp/bil647-repair/run1-evidence.json
 """
 
 from __future__ import annotations
@@ -116,7 +140,7 @@ from bil.models.m12_ablations import (
     decayed_ebv_at,
     load_ebv_rows,
 )
-from bil.models.m12_events import load_ft_evidence, verify_pilot_artifacts
+from bil.models.m12_events import load_ft_evidence, verify_pilot_artifacts, verify_sha256
 
 VERSION = "m12-sequence-issue-647-v1"
 TIME_BASIS = "retrospective_date_proxy"
@@ -195,11 +219,14 @@ BoolArray = NDArray[np.bool_]
 
 # STEP-0 prototype constants (computed before this module was written,
 # train 2019-20 -> validate 2020-21, full steps; ARC on dev folds).
+# ARC constants are the repaired B5 definition (sum over lineup, strictly
+# prior centering players, all-possessions universe); recomputed through
+# the repaired loader before the sealed rerun.
 STEP0_EXPECTED: dict[str, float] = {
     "inner_l9_marginal_logloss": 2.0891433985218124,
     "inner_l9_last_event_logloss": 0.9043364219837701,
-    "arc_bos_mse_2021": 1.4161746731856102,
-    "arc_bos_mse_2022": 1.4088489875362005,
+    "arc_bos_mse_2021": 1.4155298844943813,
+    "arc_bos_mse_2022": 1.408839121677509,
 }
 STEP0_TOLERANCE = 1e-6
 
@@ -347,7 +374,9 @@ def load_season(data_root: Path, season_year: int) -> LoadedSeason:
     Verifies the pilot manifest pin and listed artifact hashes via the
     imported #555 verifier before any table is read, resolves raw FT
     evidence by SHA via ``load_ft_evidence``, and hashes the model-row
-    table.  Final-score/description columns are never selected.
+    table.  Pilot-table final-score/description columns are never
+    selected; FT class/ordinal evidence is regex-parsed contemporaneously
+    from raw archives by the imported #555 extractor (see module docstring).
     """
     import duckdb
 
@@ -356,7 +385,20 @@ def load_season(data_root: Path, season_year: int) -> LoadedSeason:
     source = next(s for s in season_sources() if s.year == season_year)
     pilot_dir = data_root / "processed" / source.label / source.pilot_build
     row_dir = data_root / "processed" / source.label / source.row_set
-    verify_pilot_artifacts(pilot_dir, source.pilot_manifest_sha256)
+    # Fail-closed pins before any table is read (NB5): pilot manifest +
+    # listed artifacts incl. score_allocation, and the row-set manifest.
+    verify_pilot_artifacts(
+        pilot_dir,
+        source.pilot_manifest_sha256,
+        filenames=(
+            "game.parquet",
+            "event.parquet",
+            "event_actor.parquet",
+            "possession.parquet",
+            "score_allocation.parquet",
+        ),
+    )
+    verify_sha256(row_dir / "manifest.json", source.row_manifest_sha256, label="row-set manifest")
     ft_evidence = load_ft_evidence(data_root, source.label, pilot_dir)
 
     con = duckdb.connect()
@@ -384,18 +426,25 @@ def load_season(data_root: Path, season_year: int) -> LoadedSeason:
             ORDER BY m.game_id, m.possession_seq
             """
         ).fetchall()
+        # BOS clock (B3): strictly the preceding event (seq = start_seq-1),
+        # never the possession's first event.  Same-period check and the
+        # period-start fallback are applied when possessions are built.
         start_rows = con.execute(
             f"""
-            SELECT m.game_id, m.possession_seq, e.remaining_ms, e.period
+            SELECT m.game_id, m.possession_seq, prev.remaining_ms, prev.period
             FROM read_parquet('{row_dir}/model_row.parquet') m
-            JOIN read_parquet('{pilot_dir}/event.parquet') e
-              ON e.game_id = m.game_id AND e.stream_revision = m.stream_revision
-             AND e.seq = m.start_seq
+            LEFT JOIN read_parquet('{pilot_dir}/event.parquet') prev
+              ON prev.game_id = m.game_id AND prev.stream_revision = m.stream_revision
+             AND prev.seq = m.start_seq - 1
             WHERE m.season_type = 'regular' AND substr(m.game_id, 1, 3) = '002'
             """
         ).fetchall()
-        starts: dict[tuple[str, int], tuple[int, int]] = {
-            (str(g), int(ps)): (int(rem), int(per)) for g, ps, rem, per in start_rows
+        starts: dict[tuple[str, int], tuple[int | None, int | None]] = {
+            (str(g), int(ps)): (
+                None if rem is None else int(rem),
+                None if per is None else int(per),
+            )
+            for g, ps, rem, per in start_rows
         }
         event_rows = con.execute(
             f"""
@@ -568,6 +617,8 @@ def load_season(data_root: Path, season_year: int) -> LoadedSeason:
     mismatch = 0
     max_mismatch = 0.0
     empty_core = 0
+    bos_clock_preceding_same_period = 0
+    bos_clock_period_reset = 0
     for gid, pseq, per, off, defe, mp, offp, defp, end_reason in poss_rows:
         gid_s, pseq_i = str(gid), int(pseq)
         if gid_s not in game_dates:
@@ -579,10 +630,17 @@ def load_season(data_root: Path, season_year: int) -> LoadedSeason:
         if abs(credited_total - float(mp)) > 1e-9:
             mismatch += 1
             max_mismatch = max(max_mismatch, abs(credited_total - float(mp)))
-        start_rem, start_per = starts.get(
-            (gid_s, pseq_i),
-            (events[0].remaining_ms if events else 720000, int(per)),
-        )
+        period_i = int(per)
+        prev_rem, prev_per = starts.get((gid_s, pseq_i), (None, None))
+        if prev_rem is not None and prev_per == period_i:
+            start_rem, start_per = int(prev_rem), period_i
+            bos_clock_preceding_same_period += 1
+        else:
+            # Period-start clock: no same-period predecessor (game/period
+            # start).  Never the possession's first event (B3 leakage fix).
+            start_rem = 720000 if period_i <= 4 else 300000
+            start_per = period_i
+            bos_clock_period_reset += 1
         possessions.append(
             Possession(
                 game_id=gid_s,
@@ -626,6 +684,8 @@ def load_season(data_root: Path, season_year: int) -> LoadedSeason:
         "revises_seq_nonnull_in_intervals": int(revises_n),
         "credited_points_vs_model_points_mismatch_possessions": mismatch,
         "credited_points_vs_model_points_max_abs_diff": max_mismatch,
+        "bos_clock_from_preceding_same_period": bos_clock_preceding_same_period,
+        "bos_clock_period_reset": bos_clock_period_reset,
         "end_reason_counts": dict(sorted(Counter(p.end_reason for p in possessions).items())),
         "date_min": min(p.game_date for p in possessions).isoformat(),
         "date_max": max(p.game_date for p in possessions).isoformat(),
@@ -830,7 +890,14 @@ def build_features(
     if arm == "recurrent_linear":
         return np.hstack([decay_feats, count_block, ctx]).astype(np.float32)
     if arm in ("short_history", "v_short_hist"):
-        return np.hstack([count_block, last_oh, last4_oh, ctx]).astype(np.float32)
+        # last4 position 0 is the last token: no separate last one-hot
+        # (deduplicated; NB4).  Positional information beyond counts is
+        # carried by positions 1..3.
+        return np.hstack([count_block, last4_oh, ctx]).astype(np.float32)
+    if arm == "count_last_lgbm":
+        # Capacity-matched control: identical features to count_last,
+        # LightGBM learner (fit dispatch in fit_next_model).
+        return np.hstack([count_block, last_oh, ctx]).astype(np.float32)
     if arm in ("v_count",):
         return np.hstack([count_block, ctx]).astype(np.float32)
     if arm in ("v_count_last", "v_recurrent_count_last"):
@@ -889,6 +956,7 @@ NEXT_ARMS: tuple[str, ...] = (
     "last_event",
     "count_only",
     "count_last",
+    "count_last_lgbm",
     "short_history",
     "recurrent_linear",
 )
@@ -981,13 +1049,13 @@ def fit_next_model(
         return NextModel(arm=arm, kind="table", marginal=m, table=fit_last_event(train, m))
     x, y_raw, _blocks = build_matrix(train, arm, stride=TRAIN_STRIDE)
     y = np.asarray(y_raw, dtype=np.int64)
-    if arm == "short_history":
+    if arm in ("short_history", "count_last_lgbm"):
         clf = _fit_lgbm_classifier(x, y)
     else:
         clf = _fit_logistic(x, y)
     return NextModel(
         arm=arm,
-        kind="lgbm" if arm == "short_history" else "logistic",
+        kind="lgbm" if arm in ("short_history", "count_last_lgbm") else "logistic",
         clf=clf,
         classes=np.asarray(clf.classes_, dtype=np.int64),
     )
@@ -1124,17 +1192,31 @@ def cluster_delta_bootstrap(
     return base
 
 
-def _cluster_ids(blocks: Sequence[StepBlock], *, kind: str, offset: int) -> IntArray:
+def _cluster_ids(blocks: Sequence[StepBlock], *, kind: str, offset: int = 0) -> IntArray:
+    """Cluster id per step, assigned once globally across all blocks (NB1).
+
+    Week ids are the absolute Monday ordinals (already global).  Game ids
+    are mapped once per call in first-seen order across blocks — a game
+    split across block boundaries keeps one id (no per-block offsets).
+    ``offset`` shifts ids so pooled folds stay disjoint.
+    """
     parts: list[IntArray] = []
+    if kind == "week":
+        for block in blocks:
+            parts.append(block.week_ord.astype(np.int64) + offset)
+        return np.concatenate(parts) if parts else np.zeros(0, dtype=np.int64)
+    if kind != "game":
+        raise ValueError(f"unknown cluster kind: {kind!r}")
+    game_ids: dict[str, int] = {}
     for block in blocks:
-        if kind == "week":
-            parts.append(block.week_ord.astype(np.int64))
-        else:
-            keys = np.asarray(block.game_key)
-            uniq, inverse = np.unique(keys, return_inverse=True)
-            # offset must be unique per fold; caller passes a fold-unique base
-            parts.append(inverse.astype(np.int64) + offset)
-            offset += int(uniq.size)
+        ids = np.empty(len(block.game_key), dtype=np.int64)
+        for i, gk in enumerate(block.game_key):
+            gid = game_ids.get(gk)
+            if gid is None:
+                gid = len(game_ids)
+                game_ids[gk] = gid
+            ids[i] = gid + offset
+        parts.append(ids)
     return np.concatenate(parts) if parts else np.zeros(0, dtype=np.int64)
 
 
@@ -1409,7 +1491,9 @@ class ValueModel:
 
 
 def fit_value_model(arm: str, train: Sequence[Possession]) -> ValueModel:
-    filtered = [p for p in train if value_filter(p)]
+    # Primary universe (B3): ALL possessions.  value_filter is only a
+    # labelled sensitivity subset (see evaluate_value_arm universe=).
+    filtered = list(train)
     if arm == "v_last":
         sums = np.zeros(N_TOKENS, dtype=np.float64)
         counts = np.zeros(N_TOKENS, dtype=np.float64)
@@ -1430,9 +1514,7 @@ def fit_value_model(arm: str, train: Sequence[Possession]) -> ValueModel:
         table = (sums + V_LAST_PSEUDO * mu) / (counts + V_LAST_PSEUDO)
         return ValueModel(arm=arm, kind="table", table=table, global_mean=mu)
     feat_arm = VALUE_FEATURE_ARM[arm]
-    x, y_raw, _blocks = build_matrix(
-        filtered, feat_arm, stride=TRAIN_STRIDE, value_filter=value_filter, target="value"
-    )
+    x, y_raw, _blocks = build_matrix(filtered, feat_arm, stride=TRAIN_STRIDE, target="value")
     y = np.asarray(y_raw, dtype=np.float64)
     if arm == "v_short_hist":
         import lightgbm as lgb
@@ -1499,8 +1581,20 @@ def immediate_rewards(
     return rewards, owners, actors
 
 
-def evaluate_value_arm(model: ValueModel, test: Sequence[Possession]) -> dict[str, Any]:
-    blocks = iter_step_blocks(test, value_filter=value_filter)
+def evaluate_value_arm(
+    model: ValueModel, test: Sequence[Possession], *, universe: str = "all"
+) -> dict[str, Any]:
+    """Score V on ``universe``: "all" (primary) or "filtered" (sensitivity).
+
+    The filtered sensitivity applies ``value_filter`` (excludes
+    period_end/jump_ball/other end reasons and empty-core possessions);
+    it is always reported separately on its own paired keys, never mixed
+    with the primary all-possessions universe.
+    """
+    if universe not in ("all", "filtered"):
+        raise ValueError(f"unknown value universe: {universe!r}")
+    vf = value_filter if universe == "filtered" else None
+    blocks = iter_step_blocks(test, value_filter=vf)
     se = 0.0
     ae = 0.0
     n = 0
@@ -1520,6 +1614,8 @@ def evaluate_value_arm(model: ValueModel, test: Sequence[Possession]) -> dict[st
             n_bos += int(np.sum(bos))
     return {
         "arm": model.arm,
+        "universe": universe,
+        "n_possessions": int(sum(1 for q in test if vf is None or vf(q))),
         "n_steps": n,
         "mse": se / max(n, 1),
         "rmse": math.sqrt(se / max(n, 1)),
@@ -1537,8 +1633,6 @@ def telescoping_audit(
     own_err = 0.0
     checked = 0
     for poss in possessions[:limit]:
-        if not value_filter(poss):
-            continue
         values = _predicted_values_for_possession(model, poss)
         rewards, owners, _actors = immediate_rewards(poss, values)
         total_r = float(sum(rewards))
@@ -1557,12 +1651,38 @@ def telescoping_audit(
     }
 
 
+def _ext_matrix(
+    poss_list: Sequence[Possession], ext_map: Mapping[int, float], feat_arm: str
+) -> tuple[Float32Array, FloatArray]:
+    """Feature matrix and extended-horizon targets (B4, sign-fixed).
+
+    Extended target per step = ``remaining + adj`` where ``adj`` is the
+    signed next-possession term from :func:`extended_targets` (opponent
+    next: ``remaining - opp_pts``; same-team next: ``remaining +
+    own_pts``).  Universe: all possessions with a non-NaN adj.
+    """
+    keep = [(i, p) for i, p in enumerate(poss_list) if not math.isnan(ext_map.get(i, float("nan")))]
+    if not keep:
+        raise ValueError("_ext_matrix: no possessions with a next possession")
+    xs: list[Float32Array] = []
+    ys: list[FloatArray] = []
+    blocks = iter_step_blocks([p for _i, p in keep])
+    kept_idx = [i for i, _p in keep]
+    for block in blocks:
+        xs.append(block_features(block, feat_arm))
+        adj = np.asarray([ext_map[kept_idx[int(pi)]] for pi in block.poss_index], dtype=np.float64)
+        ys.append(block.remaining + adj)
+    return np.vstack(xs), np.concatenate(ys)
+
+
 def extended_targets(possessions: Sequence[Possession]) -> dict[int, float]:
     """Per-possession signed next-possession points (offense perspective).
 
-    poss_index -> points term subtracted from the current-possession target
-    for the frozen next-possession horizon.  Last possession of a game maps
-    to NaN (excluded from the sensitivity).
+    poss_index -> signed points term **added** to the current-possession
+    remaining-points target for the frozen next-possession horizon:
+    ``-opponent_next_points`` when the opponent is offense next (the
+    usual VAEP sign), ``+own_next_points`` if the same team is offense
+    again.  Last possession of a game maps to NaN (excluded).
     """
     out: dict[int, float] = {}
     by_game: dict[str, list[int]] = defaultdict(list)
@@ -1585,21 +1705,27 @@ def extended_targets(possessions: Sequence[Possession]) -> dict[int, float]:
 
 def arc_bos_predictions(
     test: Sequence[Possession],
-    all_players: Sequence[int],
+    prior_players: Sequence[int],
     ebv_rows: Any,
     opening_ord: int,
     train_mean: float,
 ) -> FloatArray:
-    players = [int(p) for p in all_players]
+    """Frozen ARC season-opening lineup predictor at BOS (B5, repaired).
+
+    Lineup terms are **sums** over the five lineup players (upstream ARC
+    semantics), not means.  ``prior_players`` must be strictly-prior
+    active players only (appearing before ``opening_ord``): centering
+    inside the imported aggregator therefore uses no test-fold roster.
+    Players outside ``prior_players`` contribute the zero fallback.
+    """
+    players = [int(p) for p in prior_players]
     pidx = {p: i for i, p in enumerate(players)}
     off_ebv, def_ebv = decayed_ebv_at(ebv_rows, players, int(opening_ord))
     out = np.empty(len(test), dtype=np.float64)
     for i, poss in enumerate(test):
-        off_vals = [off_ebv[pidx[int(p)]] for p in poss.offense_players if int(p) in pidx]
-        def_vals = [def_ebv[pidx[int(p)]] for p in poss.defense_players if int(p) in pidx]
-        mo = float(np.mean(off_vals)) if off_vals else 0.0
-        md = float(np.mean(def_vals)) if def_vals else 0.0
-        out[i] = train_mean + (ARC_FROZEN_S_O * mo - ARC_FROZEN_S_D * md) / 100.0
+        so = float(sum(off_ebv[pidx[int(p)]] for p in poss.offense_players if int(p) in pidx))
+        sd = float(sum(def_ebv[pidx[int(p)]] for p in poss.defense_players if int(p) in pidx))
+        out[i] = train_mean + (ARC_FROZEN_S_O * so - ARC_FROZEN_S_D * sd) / 100.0
     return out
 
 
@@ -1692,31 +1818,103 @@ def library_availability() -> dict[str, dict[str, Any]]:
 # --- transfer summaries + bounded turnover-channel diagnostic ---------------------
 
 
+SUMMARY_FEATURES: tuple[str, ...] = (
+    "mean_delta_p_tov_within",
+    "mean_logret_short_vs_count_last_within",
+    "mean_core_reward_short_per_poss",
+    "mean_core_reward_recurrent_per_poss",
+)
+
+
 def team_game_summaries(
     possessions: Sequence[Possession],
-    next_model: NextModel,
-    v_count_last: ValueModel,
+    *,
+    season_year: int,
+    next_short: NextModel,
+    next_count_last: NextModel,
+    v_short: ValueModel,
     v_recurrent: ValueModel,
 ) -> list[dict[str, Any]]:
-    """Past-only per team-game summaries from a pre-season-fitted model."""
+    """Past-only sequence/action-bearing per team-game summaries (B2).
+
+    Exact definitions (all aggregates over the team's offensive
+    possessions in completed games; models fitted strictly before
+    ``season_year``):
+
+    * ``mean_p_tov_within_short`` / ``mean_p_tov_within_count_last``:
+      mean over within-possession steps (t>0) of predicted turnover-token
+      probability.
+    * ``mean_delta_p_tov_within``: mean of (short-history minus
+      count+last) turnover probability over t>0 steps.
+    * ``mean_logret_short_vs_count_last_within``: mean over t>0 steps of
+      log p_short(actual next token) - log p_count_last(actual next
+      token) (surprise vs the control on realized actions).
+    * ``mean_core_reward_short_per_poss`` /
+      ``mean_core_reward_recurrent_per_poss``: per possession, sum of
+      core-event immediate rewards ``pts_t + V(s_t) - V(s_{t-1})`` from
+      the named value model (EOS closure excluded), averaged over
+      possessions.
+    * ``mean_p_tov_bos_short`` / ``mean_v0_short_bos``: BOS-step (t=0,
+      clock-only) features, retained and labelled as BOS features; they
+      are **not** used as transfer features.
+    """
     blocks = iter_step_blocks(possessions)
-    bos_p_tov: dict[int, float] = {}
-    for block in blocks:
-        probs = predict_block(next_model, block)
-        if next_model.arm == "count_last":
-            tov_classes = sorted(t - 1 for t in TOV_TOKENS)
-            p_tov = probs[:, tov_classes].sum(axis=1)
-        else:
-            p_tov = np.zeros(probs.shape[0])
-        for i in np.nonzero(block.is_bos)[0]:
-            bos_p_tov[int(block.poss_index[int(i)])] = float(p_tov[int(i)])
-    v0_cl: dict[int, float] = {}
-    v0_rec: dict[int, float] = {}
-    for model, store in ((v_count_last, v0_cl), (v_recurrent, v0_rec)):
-        for block in iter_step_blocks(possessions, value_filter=value_filter):
-            pred = predict_value_block(model, block)
-            for i in np.nonzero(block.is_bos)[0]:
-                store[int(block.poss_index[int(i)])] = float(pred[int(i)])
+    poss_idx = np.concatenate([b.poss_index for b in blocks])
+    prefix_len = np.concatenate([b.prefix_len for b in blocks])
+    y_next = np.concatenate([b.y_next for b in blocks])
+    points_sofar = np.concatenate([b.points_sofar for b in blocks])
+    within = prefix_len > 0
+    is_bos = prefix_len == 0
+    tov_classes = np.asarray(sorted(tok - 1 for tok in TOV_TOKENS), dtype=np.int64)
+
+    def _probs(model: NextModel) -> FloatArray:
+        return np.vstack([predict_block(model, b) for b in blocks])
+
+    probs_short = _probs(next_short)
+    probs_cl = _probs(next_count_last)
+    p_tov_short = probs_short[:, tov_classes].sum(axis=1)
+    p_tov_cl = probs_cl[:, tov_classes].sum(axis=1)
+    rows_idx = np.arange(y_next.size)
+    logret = np.log(np.clip(probs_short[rows_idx, y_next], 1e-15, 1.0)) - np.log(
+        np.clip(probs_cl[rows_idx, y_next], 1e-15, 1.0)
+    )
+    vals_short = np.concatenate([predict_value_block(v_short, b) for b in blocks])
+    vals_rec = np.concatenate([predict_value_block(v_recurrent, b) for b in blocks])
+    # Core-event reward ending at step t (t>0): credited pts_t + V_t - V_{t-1};
+    # steps are contiguous per possession in concatenated block order.
+    delta_pts = np.zeros_like(points_sofar)
+    delta_pts[within] = points_sofar[within] - points_sofar[np.nonzero(within)[0] - 1]
+    rew_short = np.zeros_like(vals_short)
+    rew_rec = np.zeros_like(vals_rec)
+    prev_idx = np.nonzero(within)[0] - 1
+    rew_short[within] = delta_pts[within] + vals_short[within] - vals_short[prev_idx]
+    rew_rec[within] = delta_pts[within] + vals_rec[within] - vals_rec[prev_idx]
+
+    n_poss = len(possessions)
+
+    def _per_poss_mean(values: NDArray[np.float64], mask: NDArray[np.bool_]) -> FloatArray:
+        sums = np.bincount(poss_idx[mask], weights=values[mask], minlength=n_poss)
+        cnts = np.bincount(poss_idx[mask], minlength=n_poss).astype(np.float64)
+        return np.divide(sums, cnts, out=np.zeros(n_poss), where=cnts > 0)
+
+    def _per_poss_sum(values: NDArray[np.float64], mask: NDArray[np.bool_]) -> FloatArray:
+        return np.bincount(poss_idx[mask], weights=values[mask], minlength=n_poss)
+
+    per_poss: dict[str, FloatArray] = {
+        "mean_p_tov_within_short": _per_poss_mean(p_tov_short, within),
+        "mean_p_tov_within_count_last": _per_poss_mean(p_tov_cl, within),
+        "mean_delta_p_tov_within": _per_poss_mean(p_tov_short - p_tov_cl, within),
+        "mean_logret_short_vs_count_last_within": _per_poss_mean(logret, within),
+        "mean_core_reward_short_per_poss": _per_poss_sum(rew_short, within),
+        "mean_core_reward_recurrent_per_poss": _per_poss_sum(rew_rec, within),
+    }
+    bos_p = np.zeros(n_poss)
+    bos_p[poss_idx[is_bos]] = p_tov_short[is_bos]
+    bos_v0 = np.zeros(n_poss)
+    bos_v0[poss_idx[is_bos]] = vals_short[is_bos]
+    per_poss["mean_p_tov_bos_short"] = bos_p
+    per_poss["mean_v0_short_bos"] = bos_v0
+
     agg: dict[tuple[str, str], dict[str, Any]] = {}
     for idx, poss in enumerate(possessions):
         key = (poss.game_id, poss.offense_team_id)
@@ -1726,46 +1924,36 @@ def team_game_summaries(
                 "game_id": poss.game_id,
                 "game_date": poss.game_date.isoformat(),
                 "team_id": poss.offense_team_id,
+                "summary_season": int(season_year),
+                "fit_through_season_start_year": int(season_year) - 1,
                 "possessions": 0,
                 "tov_count": 0,
-                "points": 0.0,
-                "p_tov_sum": 0.0,
-                "v0_count_last_sum": 0.0,
-                "v0_recurrent_sum": 0.0,
+                "points_per_possession_sum": 0.0,
+                **{name: 0.0 for name in per_poss},
             },
         )
         row["possessions"] += 1
-        row["tov_count"] += int(sum(1 for t in poss.tokens if t in TOV_TOKENS))
-        row["points"] += float(poss.credited_total)
-        if idx in bos_p_tov:
-            row["p_tov_sum"] += bos_p_tov[idx]
-            row["p_tov_n"] = int(row.get("p_tov_n", 0)) + 1
-        if idx in v0_cl:
-            row["v0_count_last_sum"] += v0_cl[idx]
-            row["v0_count_last_n"] = int(row.get("v0_count_last_n", 0)) + 1
-        if idx in v0_rec:
-            row["v0_recurrent_sum"] += v0_rec[idx]
-            row["v0_recurrent_n"] = int(row.get("v0_recurrent_n", 0)) + 1
+        row["tov_count"] += int(sum(1 for tok in poss.tokens if tok in TOV_TOKENS))
+        row["points_per_possession_sum"] += float(poss.credited_total)
+        for name, arr in per_poss.items():
+            row[name] += float(arr[idx])
     out: list[dict[str, Any]] = []
     for row in agg.values():
         n = int(row["possessions"])
-        out.append(
-            {
-                "game_id": row["game_id"],
-                "game_date": row["game_date"],
-                "team_id": row["team_id"],
-                "possessions": n,
-                "tov_count": int(row["tov_count"]),
-                "tov_rate": int(row["tov_count"]) / max(n, 1),
-                "points_per_possession": float(row["points"]) / max(n, 1),
-                "mean_p_tov_bos_count_last": float(row["p_tov_sum"])
-                / max(int(row.get("p_tov_n", n)), 1),
-                "mean_v0_count_last": float(row["v0_count_last_sum"])
-                / max(int(row.get("v0_count_last_n", 0)), 1),
-                "mean_v0_recurrent": float(row["v0_recurrent_sum"])
-                / max(int(row.get("v0_recurrent_n", 0)), 1),
-            }
-        )
+        rec: dict[str, Any] = {
+            "game_id": row["game_id"],
+            "game_date": row["game_date"],
+            "team_id": row["team_id"],
+            "summary_season": int(row["summary_season"]),
+            "fit_through_season_start_year": int(row["fit_through_season_start_year"]),
+            "possessions": n,
+            "tov_count": int(row["tov_count"]),
+            "tov_rate": int(row["tov_count"]) / max(n, 1),
+            "points_per_possession": float(row["points_per_possession_sum"]) / max(n, 1),
+        }
+        for name in per_poss:
+            rec[name] = float(row[name]) / max(n, 1)
+        out.append(rec)
     out.sort(key=lambda r: (str(r["game_date"]), str(r["game_id"]), str(r["team_id"])))
     return out
 
@@ -1780,13 +1968,16 @@ def transfer_diagnostic(
 ) -> dict[str, Any]:
     """Bounded #640-style turnover-rate check (diagnostic, outside Holm).
 
-    Control: shrunk trailing pilot turnover rate (pseudo-count 250, the
-    #555 convention) from strictly earlier team-games.  Challenger: weekly
-    refit ridge on [control, trailing exported mean p_tov (centered),
-    trailing exported mean V0 recurrent (centered)] using only summaries
-    dated before the Monday origin.  All-season summaries provide the
-    actual pilot turnover counts for every season; exported (dev-fold,
-    pre-season-model) summaries provide the sequence features.
+    Evaluation windows are the fold seasons themselves (B1): fold F is
+    evaluated on game dates in [Oct 1 of F, Sep 30 of F+1] (2021-22 for
+    F=2021, 2022-23 for F=2022).  Control: shrunk trailing pilot turnover
+    rate (pseudo-count 250) from strictly earlier team-games.  Challenger:
+    weekly refit ridge on [control + trailing sequence-summary features
+    (:data:`SUMMARY_FEATURES`, last 40 exported team-games per team,
+    centered by strictly-earlier exported means)] using only summaries
+    dated before the Monday origin (and, for training rows, before each
+    row's own date).  Actual turnover counts come from all-season
+    summaries; sequence features only from exported rows.
     """
     rows: list[dict[str, Any]] = [
         {
@@ -1800,72 +1991,84 @@ def transfer_diagnostic(
         for r in all_summaries
     ]
     rows.sort(key=lambda r: (r["date"], r["team"]))
+    # Per-team exported arrays sorted by date for fast trailing means.
+    exp_arrays: dict[str, tuple[NDArray[np.int64], NDArray[np.float64]]] = {}
     exp_by_team: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for r in exported:
         exp_by_team[str(r["team_id"])].append(r)
-    preds: list[tuple[date, float, float, float]] = []  # date, actual, ctrl, cand
+    for team, lst in exp_by_team.items():
+        lst_sorted = sorted(lst, key=lambda e: str(e["game_date"]))
+        ords = np.asarray(
+            [date.fromisoformat(str(e["game_date"])).toordinal() for e in lst_sorted],
+            dtype=np.int64,
+        )
+        mat = np.asarray(
+            [[float(e.get(f, np.nan)) for f in SUMMARY_FEATURES] for e in lst_sorted],
+            dtype=np.float64,
+        )
+        exp_arrays[team] = (ords, mat)
+
+    def trailing(team: str, asof_ord: int) -> NDArray[np.float64]:
+        got = exp_arrays.get(team)
+        if got is None:
+            return np.full(len(SUMMARY_FEATURES), np.nan)
+        ords, mat = got
+        hi = int(np.searchsorted(ords, asof_ord, side="left"))
+        if hi == 0:
+            return np.full(len(SUMMARY_FEATURES), np.nan)
+        return np.nanmean(mat[max(0, hi - 40) : hi], axis=0)
+
+    all_exp_ords = (
+        np.concatenate([v[0] for v in exp_arrays.values()])
+        if exp_arrays
+        else np.zeros(0, dtype=np.int64)
+    )
+    all_exp_mat = (
+        np.vstack([v[1] for v in exp_arrays.values()])
+        if exp_arrays
+        else np.zeros((0, len(SUMMARY_FEATURES)))
+    )
+    exp_order = np.argsort(all_exp_ords) if all_exp_ords.size else np.zeros(0, dtype=np.int64)
+    if all_exp_ords.size:
+        all_exp_ords = all_exp_ords[exp_order]
+        all_exp_mat = all_exp_mat[exp_order]
+
+    preds_by_fold: dict[int, list[tuple[date, float, float, float]]] = {}
     for fold in folds:
-        season_start = date(int(fold) - 1, 10, 1)
-        season_end = date(int(fold), 9, 30)
+        season_start = date(int(fold), 10, 1)
+        season_end = date(int(fold) + 1, 9, 30)
         season_rows = [r for r in rows if season_start <= r["date"] <= season_end]
+        preds: list[tuple[date, float, float, float]] = []
         mondays = sorted({monday_ord(r["date"]) for r in season_rows})
         for monday in mondays:
             origin = date.fromordinal(int(monday))
+            origin_ord = origin.toordinal()
             train = [r for r in rows if r["date"] < origin]
             if len(train) < 200:
                 continue
             league = sum(r["tov"] for r in train) / max(sum(r["poss"] for r in train), 1)
-
-            def trailing(team: str, asof: date) -> tuple[float, float]:
-                vals = [
-                    e
-                    for e in exp_by_team.get(team, [])
-                    if date.fromisoformat(str(e["game_date"])) < asof
-                ]
-                if not vals:
-                    return float("nan"), float("nan")
-                return (
-                    float(np.mean([float(e["mean_p_tov_bos_count_last"]) for e in vals[-40:]])),
-                    float(np.mean([float(e["mean_v0_recurrent"]) for e in vals[-40:]])),
-                )
+            hi = int(np.searchsorted(all_exp_ords, origin_ord, side="left"))
+            league_feats = (
+                np.nanmean(all_exp_mat[:hi], axis=0) if hi > 0 else np.zeros(len(SUMMARY_FEATURES))
+            )
 
             def feats(
-                team: str, history: list[dict[str, Any]], asof: date
-            ) -> tuple[float, float, float]:
+                team: str, history: list[dict[str, Any]], asof_ord: int
+            ) -> NDArray[np.float64]:
                 tov = sum(r["tov"] for r in history)
                 poss_n = sum(r["poss"] for r in history)
                 ctrl = (tov + 250.0 * league) / (poss_n + 250.0)
-                p_tov, v0 = trailing(team, asof)
-                return ctrl, p_tov, v0
+                tr = trailing(team, asof_ord)
+                centered = np.where(np.isnan(tr), 0.0, tr - league_feats)
+                return np.concatenate([[ctrl], centered])
 
-            # Build training matrix (expanding within train rows by date order).
             by_team_hist: dict[str, list[dict[str, Any]]] = defaultdict(list)
-            exported_before = [
-                e for e in exported if date.fromisoformat(str(e["game_date"])) < origin
-            ]
-            league_p = (
-                float(np.mean([float(e["mean_p_tov_bos_count_last"]) for e in exported_before]))
-                if exported_before
-                else 0.1
-            )
-            league_v = (
-                float(np.mean([float(e["mean_v0_recurrent"]) for e in exported_before]))
-                if exported_before
-                else 1.1
-            )
-            xkeys: list[tuple[float, float, float]] = []
+            xkeys: list[NDArray[np.float64]] = []
             ykeys: list[float] = []
             for r in train:
                 hist = by_team_hist[r["team"]]
                 if len(hist) >= 5:
-                    c, p_tov, v0 = feats(r["team"], hist, r["date"])
-                    xkeys.append(
-                        (
-                            c,
-                            (league_p if math.isnan(p_tov) else p_tov) - league_p,
-                            (league_v if math.isnan(v0) else v0) - league_v,
-                        )
-                    )
+                    xkeys.append(feats(r["team"], hist, r["date"].toordinal()))
                     ykeys.append(r["rate"])
                 by_team_hist[r["team"]].append(r)
             test_rows = [
@@ -1876,38 +2079,65 @@ def transfer_diagnostic(
             from sklearn.linear_model import Ridge
 
             reg = Ridge(alpha=10.0)
-            reg.fit(np.asarray(xkeys, dtype=np.float64), np.asarray(ykeys, dtype=np.float64))
+            reg.fit(np.vstack(xkeys), np.asarray(ykeys, dtype=np.float64))
             for r in test_rows:
                 hist = [t for t in train if t["team"] == r["team"]]
-                c, p_tov, v0 = feats(r["team"], hist, origin)
-                cand = float(
-                    reg.predict(
-                        np.asarray(
-                            [
-                                [
-                                    c,
-                                    (league_p if math.isnan(p_tov) else p_tov) - league_p,
-                                    (league_v if math.isnan(v0) else v0) - league_v,
-                                ]
-                            ],
-                            dtype=np.float64,
-                        )
-                    )[0]
-                )
-                preds.append((r["date"], r["rate"], float(c), cand))
-    if not preds:
+                xrow = feats(r["team"], hist, origin_ord)
+                cand = float(reg.predict(xrow[None, :])[0])
+                preds.append((r["date"], r["rate"], float(xrow[0]), cand))
+        preds_by_fold[int(fold)] = preds
+    all_preds = [p for fold in folds for p in preds_by_fold.get(int(fold), [])]
+    if not all_preds:
         return {"status": "skipped_no_predictions", "reason": "insufficient trailing history"}
-    actual = np.asarray([p[1] for p in preds], dtype=np.float64)
-    ctrl = np.asarray([p[2] for p in preds], dtype=np.float64)
-    cand_arr = np.asarray([p[3] for p in preds], dtype=np.float64)
-    weeks = np.asarray([monday_ord(p[0]) for p in preds], dtype=np.int64)
+    per_fold: dict[str, Any] = {}
+    for fold in folds:
+        pf = preds_by_fold.get(int(fold), [])
+        if not pf:
+            per_fold[str(fold)] = {"n_team_games": 0}
+            continue
+        a = np.asarray([p[1] for p in pf], dtype=np.float64)
+        c0 = np.asarray([p[2] for p in pf], dtype=np.float64)
+        c1 = np.asarray([p[3] for p in pf], dtype=np.float64)
+        per_fold[str(fold)] = {
+            "n_team_games": int(a.size),
+            "date_min": min(p[0] for p in pf).isoformat(),
+            "date_max": max(p[0] for p in pf).isoformat(),
+            "season_window": [
+                date(int(fold), 10, 1).isoformat(),
+                date(int(fold) + 1, 9, 30).isoformat(),
+            ],
+            "control_mae": float(np.mean(np.abs(c0 - a))),
+            "challenger_mae": float(np.mean(np.abs(c1 - a))),
+            "delta_mae": float(np.mean(np.abs(c1 - a)) - np.mean(np.abs(c0 - a))),
+        }
+    actual = np.asarray([p[1] for p in all_preds], dtype=np.float64)
+    ctrl = np.asarray([p[2] for p in all_preds], dtype=np.float64)
+    cand_arr = np.asarray([p[3] for p in all_preds], dtype=np.float64)
+    weeks = np.asarray([monday_ord(p[0]) for p in all_preds], dtype=np.int64)
     boot = cluster_delta_bootstrap(
         np.abs(cand_arr - actual), np.abs(ctrl - actual), weeks, draws=draws, seed=seed
     )
+    exported_by_season: dict[str, int] = {}
+    for e in exported:
+        exported_by_season[str(e.get("summary_season", "unknown"))] = (
+            exported_by_season.get(str(e.get("summary_season", "unknown")), 0) + 1
+        )
     return {
         "status": "ran_bounded_diagnostic",
         "label": "diagnostic_only_outside_holm_full_556_margin_channel_skipped_bounded_compute",
         "n_team_games": int(actual.size),
+        "per_fold": per_fold,
+        "evaluated_date_min": min(p[0] for p in all_preds).isoformat(),
+        "evaluated_date_max": max(p[0] for p in all_preds).isoformat(),
+        "exported_rows_by_summary_season": exported_by_season,
+        "summary_feature_definitions": {
+            "mean_delta_p_tov_within": "mean over t>0 steps of p_tov(short_history)-p_tov(count+last)",
+            "mean_logret_short_vs_count_last_within": "mean over t>0 steps of log p_short(actual next)-log p_countlast(actual next)",
+            "mean_core_reward_short_per_poss": "per-possession sum of core rewards pts+V_short(next)-V_short(cur), averaged (EOS closure excluded)",
+            "mean_core_reward_recurrent_per_poss": "same with v_recurrent",
+            "bos_labelled_not_used": "mean_p_tov_bos_short / mean_v0_short_bos are BOS clock features exported for labelling only",
+        },
+        "summary_features_used": list(SUMMARY_FEATURES),
         "control_mae": float(np.mean(np.abs(ctrl - actual))),
         "challenger_mae": float(np.mean(np.abs(cand_arr - actual))),
         "delta_mae": float(np.mean(np.abs(cand_arr - actual)) - np.mean(np.abs(ctrl - actual))),
@@ -1949,19 +2179,9 @@ def _fold_losses(
         normal[arm] = ev
     # weekly/game clusters from the unshuffled step order (same step order)
     blocks_ref = iter_step_blocks(test)
-    week = (
-        np.concatenate([b.week_ord for b in blocks_ref])
-        if blocks_ref
-        else np.zeros(0, dtype=np.int64)
-    )
-    game_parts: list[IntArray] = []
-    offset = 0
-    for block in blocks_ref:
-        uniq, inverse = np.unique(np.asarray(block.game_key), return_inverse=True)
-        game_parts.append(inverse.astype(np.int64) + offset)
-        offset += int(uniq.size)
-    game = np.concatenate(game_parts) if game_parts else np.zeros(0, dtype=np.int64)
-    for arm in ("recurrent_linear", "short_history", "count_last"):
+    week = _cluster_ids(blocks_ref, kind="week")
+    game = _cluster_ids(blocks_ref, kind="game")
+    for arm in ("recurrent_linear", "short_history", "count_last", "count_last_lgbm"):
         if arm in models:
             shuffled[arm] = evaluate_next_arm(models[arm], test, shuffle=True, keep_losses=True)
             shuffled[arm + "_preserve_last"] = evaluate_next_arm(
@@ -1985,10 +2205,13 @@ def run_evidence(
     if stress_season is not None:
         seasons[stress_season] = load_season(data_root, stress_season)
 
-    ebv_rows = load_ebv_rows(
-        data_root / "processed" / "arc_loki" / "action_ev" / "player_game_ebv_asof",
-        list(range(2005, 2023)),
-    )
+    action_ev_dir = data_root / "processed" / "arc_loki" / "action_ev" / "player_game_ebv_asof"
+    ebv_rows = load_ebv_rows(action_ev_dir, list(range(2005, 2023)))
+    action_ev_shas = {
+        f"{y}.parquet": _sha256_file(action_ev_dir / f"{y}.parquet")
+        for y in range(2005, 2023)
+        if (action_ev_dir / f"{y}.parquet").is_file()
+    }
 
     # ---- STEP 0 / inner gate: train 2019-20 -> validate 2020-21 (earlier only)
     train19 = list(seasons[2019].possessions)
@@ -2004,18 +2227,27 @@ def run_evidence(
         inner_eval[arm] = evaluate_next_arm(inner_models[arm], valid20)
     inner_logloss = {arm: float(inner_eval[arm].logloss) for arm in NEXT_ARMS}
     gate = transformer_gate(inner_logloss)
+    # 2020-21 summaries from 2019-20-trained models (B1: strictly-earlier
+    # exported history for the 2021-22 fold transfer training rows).
+    inner_value_short = fit_value_model("v_short_hist", train19)
+    inner_value_rec = fit_value_model("v_recurrent", train19)
+    summaries_2020 = team_game_summaries(
+        valid20,
+        season_year=2020,
+        next_short=inner_models["short_history"],
+        next_count_last=inner_models["count_last"],
+        v_short=inner_value_short,
+        v_recurrent=inner_value_rec,
+    )
 
     # ARC step-0 values on dev folds (recomputed through the final loader).
     arc_step0: dict[str, Any] = {}
     for fold in (2021, 2022):
         train_poss = [p for yy in range(2019, fold) for p in seasons[yy].possessions]
         test_poss = list(seasons[fold].possessions)
+        # B5: centering players strictly prior only (train possessions).
         players = sorted(
-            {
-                int(x)
-                for p in train_poss + test_poss
-                for x in (*p.offense_players, *p.defense_players)
-            }
+            {int(x) for p in train_poss for x in (*p.offense_players, *p.defense_players)}
         )
         opening = min(p.game_date for p in test_poss).toordinal()
         mu = float(np.mean([p.model_points for p in train_poss]))
@@ -2057,6 +2289,19 @@ def run_evidence(
             )
         )
     )
+    if not step0_checks["all_within_tolerance"]:
+        raise ValueError(
+            f"STEP-0 reproduction outside tolerance {STEP0_TOLERANCE}: "
+            + ", ".join(
+                f"{k}={step0_checks[k]}"
+                for k in (
+                    "inner_marginal_abs_delta",
+                    "inner_last_event_abs_delta",
+                    "arc_bos_mse_2021_abs_delta",
+                    "arc_bos_mse_2022_abs_delta",
+                )
+            )
+        )
 
     # ---- Dev folds 2021-22 / 2022-23 (earlier-only; fits strictly pre-origin)
     fold_results: dict[str, Any] = {}
@@ -2065,7 +2310,7 @@ def run_evidence(
     pooled_week: list[IntArray] = []
     pooled_game: list[IntArray] = []
     game_offset = 0
-    exported_summaries: list[dict[str, Any]] = []
+    exported_summaries: list[dict[str, Any]] = list(summaries_2020)
     all_team_summaries: list[dict[str, Any]] = []
     # Actual pilot team-game summaries for every loaded dev-era season
     # (transfer targets); sequence features come only from exported rows.
@@ -2082,8 +2327,6 @@ def run_evidence(
                     "possessions": 0,
                     "tov_count": 0,
                     "tov_rate": 0.0,
-                    "mean_p_tov_bos_count_last": 0.0,
-                    "mean_v0_recurrent": 0.0,
                 },
             )
             row["possessions"] += 1
@@ -2122,7 +2365,13 @@ def run_evidence(
         eces = {arm: float(normal[arm].ece_top_label or 0.0) for arm in NEXT_ARMS}
         rollouts = {
             arm: rollout_legality(models[arm], test)
-            for arm in ("last_event", "count_last", "recurrent_linear", "short_history")
+            for arm in (
+                "last_event",
+                "count_last",
+                "count_last_lgbm",
+                "recurrent_linear",
+                "short_history",
+            )
         }
         legality_obs = observed_legality(test)
 
@@ -2131,6 +2380,10 @@ def run_evidence(
             value_models[varm] = fit_value_model(varm, train)
         fold_value_store[fold] = value_models
         value_eval = {varm: evaluate_value_arm(value_models[varm], test) for varm in VALUE_ARMS}
+        value_eval_filtered = {
+            varm: evaluate_value_arm(value_models[varm], test, universe="filtered")
+            for varm in VALUE_ARMS
+        }
         tele = {
             varm: telescoping_audit(value_models[varm], test)
             for varm in ("v_count_last", "v_recurrent")
@@ -2143,37 +2396,13 @@ def run_evidence(
             ("v_count_last_ext", "v_count_last"),
             ("v_recurrent_ext", "v_recurrent"),
         ):
-            # Refit ridge on extended remaining target via a fresh matrix pass.
+            # Refit ridge on extended remaining target (module-level _ext_matrix).
             from sklearn.linear_model import Ridge
             from sklearn.pipeline import make_pipeline
             from sklearn.preprocessing import StandardScaler
 
-            def _ext_matrix(
-                poss_list: list[Possession], ext_map: dict[int, float]
-            ) -> tuple[Float32Array, FloatArray]:
-                keep = [
-                    (i, p)
-                    for i, p in enumerate(poss_list)
-                    if value_filter(p) and not math.isnan(ext_map.get(i, float("nan")))
-                ]
-                xs: list[Float32Array] = []
-                ys: list[FloatArray] = []
-                # positions in the kept list that map back for ext targets are
-                # handled by iterating possessions in original order below.
-                blocks = iter_step_blocks([p for _i, p in keep], value_filter=value_filter)
-                # ext target per step = remaining - signed_next(possession)
-                kept_idx = [i for i, _p in keep]
-                for block in blocks:
-                    xs.append(block_features(block, feat_arm))
-                    adj = np.asarray(
-                        [ext_map[kept_idx[int(pi)]] for pi in block.poss_index],
-                        dtype=np.float64,
-                    )
-                    ys.append(block.remaining - adj)
-                return np.vstack(xs), np.concatenate(ys)
-
-            xtr, ytr = _ext_matrix(train, ext_targets_train)
-            xte, yte = _ext_matrix(test, ext_targets_test)
+            xtr, ytr = _ext_matrix(train, ext_targets_train, feat_arm)
+            xte, yte = _ext_matrix(test, ext_targets_test, feat_arm)
             reg = make_pipeline(StandardScaler(), Ridge(alpha=10.0))
             reg.fit(xtr[::TRAIN_STRIDE], ytr[::TRAIN_STRIDE])
             pred_ext = np.asarray(reg.predict(xte), dtype=np.float64)
@@ -2185,12 +2414,14 @@ def run_evidence(
             }
 
         # ARC BOS comparator (diagnostic only; #643 retain-none context).
-        players = sorted(
-            {int(x) for p in train + test for x in (*p.offense_players, *p.defense_players)}
-        )
+        # B5: sum semantics, strictly-prior centering players, and paired
+        # scoring against V(BOS) on identical keys (primary all-possessions
+        # universe; filtered subset paired separately as sensitivity).
+        players = sorted({int(x) for p in train for x in (*p.offense_players, *p.defense_players)})
         mu = float(np.mean([p.model_points for p in train]))
         arc_pred = arc_bos_predictions(test, players, ebv_rows, origin.toordinal(), mu)
         y_points = np.asarray([p.model_points for p in test], dtype=np.float64)
+        filt_mask = np.asarray([value_filter(q) for q in test], dtype=bool)
         arc_metrics = {
             **_mse_mae(arc_pred, y_points),
             "train_mean_mse": float(np.mean((mu - y_points) ** 2)),
@@ -2198,10 +2429,34 @@ def run_evidence(
             "scales": {"s_O": ARC_FROZEN_S_O, "s_D": ARC_FROZEN_S_D},
             "opening_ordinal": origin.toordinal(),
             "label": "diagnostic_only_retain_none_per_643_not_a_candidate",
+            "semantics": "sum over 5 lineup players; centering players strictly prior; zero fallback unseen",
+            "paired_all_possessions": {
+                "n": int(y_points.size),
+                "arc_mse": float(np.mean((arc_pred - y_points) ** 2)),
+                "v_bos_mse_by_arm": {a: float(value_eval[a]["bos_mse"]) for a in VALUE_ARMS},
+                "arc_minus_v_bos_mse_by_arm": {
+                    a: float(np.mean((arc_pred - y_points) ** 2) - value_eval[a]["bos_mse"])
+                    for a in VALUE_ARMS
+                },
+            },
+            "paired_filtered_sensitivity": {
+                "n": int(np.sum(filt_mask)),
+                "arc_mse": float(np.mean((arc_pred[filt_mask] - y_points[filt_mask]) ** 2))
+                if np.any(filt_mask)
+                else None,
+                "v_bos_mse_by_arm": {
+                    a: float(value_eval_filtered[a]["bos_mse"]) for a in VALUE_ARMS
+                },
+            },
         }
 
         summaries = team_game_summaries(
-            test, models["count_last"], value_models["v_count_last"], value_models["v_recurrent"]
+            test,
+            season_year=fold,
+            next_short=models["short_history"],
+            next_count_last=models["count_last"],
+            v_short=value_models["v_short_hist"],
+            v_recurrent=value_models["v_recurrent"],
         )
         exported_summaries.extend(summaries)
 
@@ -2235,6 +2490,8 @@ def run_evidence(
             "rollout_legality": rollouts,
             "observed_legality": legality_obs,
             "state_value": value_eval,
+            "state_value_sensitivity_filtered": value_eval_filtered,
+            "state_value_primary_universe": "all possessions (value_filter is sensitivity only)",
             "telescoping_ownership_audit": tele,
             "horizon_sensitivity_next_possession": ext_eval,
             "arc_bos_diagnostic": arc_metrics,
@@ -2251,6 +2508,7 @@ def run_evidence(
     contrasts_def: tuple[tuple[str, str, str], ...] = (
         ("recurrent_linear_vs_count_last", "recurrent_linear", "count_last"),
         ("short_history_vs_count_last", "short_history", "count_last"),
+        ("short_history_vs_count_last_lgbm", "short_history", "count_last_lgbm"),
         ("count_last_vs_count_only", "count_last", "count_only"),
         ("count_only_vs_last_event", "count_only", "last_event"),
     )
@@ -2297,6 +2555,9 @@ def run_evidence(
             "short_history_minus_count_last": float(
                 ne["short_history"]["logloss"] - ne["count_last"]["logloss"]
             ),
+            "short_history_minus_count_last_lgbm": float(
+                ne["short_history"]["logloss"] - ne["count_last_lgbm"]["logloss"]
+            ),
         }
 
     order_helps_pooled = bool(
@@ -2312,10 +2573,21 @@ def run_evidence(
         for f in (2021, 2022)
         for a in ("recurrent_linear", "short_history")
     )
+    # NB3 governing stop criterion (single named rule): the improvement is
+    # material only if the best order arm (short_history) beats BOTH count
+    # controls (logistic count+last and capacity-matched count_last_lgbm)
+    # by at least GATE_MARGIN pooled log loss.  Holm p-values are reported
+    # but do not govern this flag.
+    material_order_improvement = bool(
+        pooled_logloss["short_history"] < pooled_logloss["count_last"] - GATE_MARGIN
+        and pooled_logloss["short_history"] < pooled_logloss["count_last_lgbm"] - GATE_MARGIN
+    )
     stop_flags = {
-        "counts_explain_improvement": bool(
-            pooled_logloss["count_last"] <= pooled_logloss["recurrent_linear"]
-            or not order_helps_pooled
+        "counts_explain_improvement": bool(not material_order_improvement),
+        "governing_criterion": (
+            "materiality: short_history pooled log loss at least GATE_MARGIN "
+            "(0.005) below both count_last and count_last_lgbm governs "
+            "counts_explain_improvement; Holm significance alone does not"
         ),
         "illegal_transitions_persist_best_order_rollout_below_0.90": bool(best_rollout < 0.90),
         "held_out_transfer_fails": None,  # filled after transfer diagnostic
@@ -2338,8 +2610,16 @@ def run_evidence(
         and contrasts["short_history_vs_count_last"]["week"]["ci95"][1] < 0
         and holm["short_history_vs_count_last"]["reject05"]
     )
+    short_helps_vs_lgbm_pooled = bool(
+        contrasts["short_history_vs_count_last_lgbm"]["week"]["ci95"] is not None
+        and contrasts["short_history_vs_count_last_lgbm"]["week"]["ci95"][1] < 0
+        and holm["short_history_vs_count_last_lgbm"]["reject05"]
+    )
     both_folds_short = bool(
         all(per_fold_delta[str(f)]["short_history_minus_count_last"] < 0 for f in (2021, 2022))
+    )
+    both_folds_short_vs_lgbm = bool(
+        all(per_fold_delta[str(f)]["short_history_minus_count_last_lgbm"] < 0 for f in (2021, 2022))
     )
     verdict = {
         "order_helps_recurrent_pooled_holm": order_helps_pooled,
@@ -2347,7 +2627,8 @@ def run_evidence(
         "recurrent_increment_over_count_last_pooled": float(
             pooled_logloss["recurrent_linear"] - pooled_logloss["count_last"]
         ),
-        "counts_explain_recurrent_increment_below_gate_margin": bool(
+        "material_order_improvement_governing_criterion": material_order_improvement,
+        "counts_explain_recurrent_increment_below_gate_margin_diagnostic_only": bool(
             abs(pooled_logloss["recurrent_linear"] - pooled_logloss["count_last"]) < GATE_MARGIN
         ),
         "order_helps_short_history_pooled_holm": short_helps_pooled,
@@ -2355,11 +2636,26 @@ def run_evidence(
         "short_history_increment_over_count_last_pooled": float(
             pooled_logloss["short_history"] - pooled_logloss["count_last"]
         ),
+        "short_history_increment_over_count_last_lgbm_pooled": float(
+            pooled_logloss["short_history"] - pooled_logloss["count_last_lgbm"]
+        ),
+        "order_helps_short_history_vs_count_last_lgbm_pooled_holm": short_helps_vs_lgbm_pooled,
+        "short_history_negative_both_folds_vs_count_last_lgbm": both_folds_short_vs_lgbm,
         "best_order_arm_rollout_legality": float(best_rollout),
         "stop_rule_flags": stop_flags,
-        "advance_transformer": bool(gate["passes"] and libraries["torch"]["present"]),
+        "advance_transformer": bool(
+            gate["passes"]
+            and libraries["torch"]["present"]
+            and material_order_improvement
+            and not stop_flags["held_out_transfer_fails"]
+        ),
         "advance_sequence_model": bool(
-            (order_helps_pooled or short_helps_pooled)
+            material_order_improvement
+            and short_helps_pooled
+            and short_helps_vs_lgbm_pooled
+            and both_folds_short
+            and both_folds_short_vs_lgbm
+            and not stop_flags["counts_explain_improvement"]
             and not stop_flags["held_out_transfer_fails"]
             and best_rollout >= 0.90
         ),
@@ -2397,8 +2693,15 @@ def run_evidence(
             "n_targets": N_TARGETS,
             "vocab_sha256": VOCAB_SHA256,
             "core_kinds": sorted(CORE_KINDS),
-            "masked": ["terminal_results", "final_totals", "description_text"],
-            "ft_evidence_source": "bil.models.m12_events.load_ft_evidence (structured class/ordinal only)",
+            "masked": [
+                "terminal_results",
+                "final_totals",
+                "pilot_table_description_columns",
+            ],
+            "ft_evidence_source": (
+                "bil.models.m12_events.load_ft_evidence regex-parses contemporaneous "
+                "FT ordinal/class text from raw archives; no other description text used"
+            ),
         },
         "protocol": {
             "dev_folds": [2021, 2022],
@@ -2434,7 +2737,13 @@ def run_evidence(
             "diagnostic": transfer,
             "exported_summaries_count": len(exported_summaries),
             "exported_summaries": exported_summaries,
-            "export_rule": "dev-fold team-games only; each row's model fitted strictly before that season; summary available only after that game completes",
+            "export_rule": (
+                "summary seasons 2020-21/2021-22/2022-23 only; each row's models fitted "
+                "strictly before that season (fit_through_season_start_year stamped); "
+                "summary available only after that game completes; sequence-bearing "
+                "definitions in team_game_summaries"
+            ),
+            "action_ev_parquet_sha256": action_ev_shas,
             "margin_channel_status": "skipped_bounded_compute_single_channel_turnover_diagnostic_only",
         },
         "stress": stress,
@@ -2464,8 +2773,11 @@ def _repo_roots() -> list[Path]:
     except (IndexError, OSError):
         pass
     cwd = Path.cwd().resolve()
-    if (cwd / "pyproject.toml").is_file():
-        roots.append(cwd)
+    # Walk ancestors so a subdirectory cwd cannot bypass the guard (NB5).
+    for parent in (cwd, *cwd.parents):
+        if (parent / "pyproject.toml").is_file():
+            roots.append(parent)
+            break
     return roots
 
 
