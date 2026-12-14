@@ -6,13 +6,13 @@ no live captures · previous #574 NO-GO stands**
 Module: `src/bil/evaluation/m12_prospective_readiness.py`
 (`bil.evaluation.m12_prospective_readiness`, version
 `m12-prospective-readiness-issue-649-v1`). Tests:
-`tests/test_m12_prospective_readiness_649.py` (25 synthetic tests).
+`tests/test_m12_prospective_readiness_649.py` (32 synthetic tests).
 Sealed evidence (outside the repo, exclusive-create):
-`/private/tmp/bil649-final/evidence.json`, file SHA-256
-`3a12444a304823353005844ff40852562c9f8cad26e4643cf30f4cbf10acd065`,
+`/tmp/bil649-repair/evidence.json` (repair rerun, PR #663 review), file SHA-256
+`e366df9bea62c1ce32fa02b5ed925543ba5da21cf30e4e95030de1b11bb133ac`,
 readiness (canonical) SHA-256
-`a3a0661d9271aeadca353615175c0895350814a7460f9f52b90300cd58e80423`,
-module SHA-256 `034f05e8f75c25f3b8901c1087d61ef1ce5d8017741e080f749fe51e4ca55816`,
+`39757b01a7d62ad90cbfbca9b9457e504283f39644e63c08d3450964912602bc`,
+module SHA-256 `d96426fdd36c806b89733ebc4b7ae948454eaf40f70935643512441c6cdc576d`,
 runtime 1.14 s; a seeded rerun is byte-identical.
 Predecessor modules (#572, #573,
 #574, #637, #638, #648) are imported, never edited; frozen artifacts are
@@ -194,6 +194,7 @@ would additionally need the missing vintage itself.
 
 | Effect (pt) | 20 wk joint | 26 wk joint | First ≥80% joint | Games at first-80% | Fits remaining (832 / 17.6 wk)? |
 |---:|---:|---:|---:|---:|---|
+| 0.00 (null) | 0.005 | 0.000 | none in grid | — | no |
 | 0.05 | 0.038 | 0.036 | none in grid | — | no |
 | 0.20 | 0.837 | 0.902 | 20 wk | 982 | **no** (982 > 832; 20 > 17.6) |
 | 0.30 | 0.992 | 0.999 | 20 wk | 982 | **no** |
@@ -204,6 +205,7 @@ Dev series (stored #637 cells; b2b stronger base vs prior-only, epm proxy;
 
 | Effect (pt) | 20 wk | 26 wk | 52 wk | First ≥80% joint | Games | Fits remaining? |
 |---:|---:|---:|---:|---:|---:|---|
+| 0.00 (null) | 0.022 | 0.024 | 0.029 | none | — | no |
 | 0.05 | 0.071 | 0.078 | 0.113 | none | — | no |
 | 0.10 | 0.149 | 0.162 | 0.274 | none | — | no |
 | 0.20 | 0.428 | 0.516 | 0.798 | none (52 wk = 0.798 < 0.80) | >2,558 | **no** |
@@ -215,8 +217,9 @@ games/weeks even in the optimistic fixture series.** A multi-season window
 would be a different, separately authorized registration against a future
 dated denominator — it cannot rescue readiness on today's record, and the
 80% joint-pass requirement is explicitly not met for any defensible
-effect+schedule available now. (Null check: 0.0-effect joint ≈0.000–0.029
-in both series.)
+effect+schedule available now. (Null check, both sealed series: fixture 0.0-effect joint = 0.005 at 20 wk
+and 0.000 at 26 wk; dev 0.0-effect joint = 0.022 / 0.024 / 0.029 at
+20 / 26 / 52 wk — near the nominal size, far below any pass.)
 
 ### Receipt-loss sensitivity (required paired = 1,627 at the 1% effect)
 
@@ -284,30 +287,95 @@ any flip. #44 and #544 remain separate and untouched.
   the verdict (even 0.35 fails on games/weeks in both series).
 - Receipt-loss thinning is analytic/gate-level (see limitation above);
   #638/#573 provide no prospective loss rate.
+- Verifier scope (NB2 bound): analytic/receipt blocks and empirical
+  feasibility arithmetic re-derive inside `verify_readiness_record`;
+  empirical cell *values* bind via CLI-time recomputation from pinned
+  inputs (#637 file pin enforced, fixture series recomputed by the CLI),
+  not from files stored in the record.
 - Dev folds are previously inspected (retrospective); Gold/Silver exposed;
   nothing here tunes, selects or claims superiority on inspected games.
 
 ## Verification
 
-- Targeted: `tests/test_m12_prospective_readiness_649.py` — **25 passed**
+- Targeted: `tests/test_m12_prospective_readiness_649.py` — **32 passed**
   (power known-values, joint-pass both-controls logic, receipt-loss gate,
   schedule derivation, manifest/hash fail-closed incl. resealed tampering,
-  synthetic GO-cap, refuse-overwrite, layout-robust CLI guards in both
-  layouts, missing-input CLI exit 2).
-- Subset (649 + decision + preregistration + cohort + live-qualification +
-  challenger-selection + panels): **220 passed**.
-- Full suite: **3029 passed, 6 skipped** (2 unrelated pre-existing
-  warnings in `test_skill_bundle.py`).
+  #637 pin builder+verifier tamper rejection, ≥20-week gate + cell sorting,
+  verifier analytic/receipt/empirical re-derivation tampers, derived
+  failure-case fields, synthetic GO-cap, refuse-overwrite, layout-robust
+  CLI guards in both layouts incl. shallow-target sim, missing-input
+  CLI exit 2).
+- Subset (649 + challenger-selection + panels): **95 passed**. (Pre-repair
+  full suite was 3029 passed, 6 skipped; repair touches only the new
+  module + its tests, so the full suite was not rerun.)
 - `ruff check` + `ruff format --check` clean on touched files; `mypy
   --strict` clean on the new module.
-- Clean-copy sim (copied `src/tests/pyproject` to a fresh tree): 25 passed.
+- Clean-copy sim (copied `src/tests/pyproject` to a fresh tree): 32 passed.
 - Installed-layout check: wheel built with `uv build`, installed to a fresh
-  target; import resolves to the installed package and the 25 tests pass
-  there (cwd outside the repo).
+  target; import resolves to the installed package and the 32 tests pass
+  there (cwd outside the repo); shallow-target guard sim: the installed
+  module's refusal roots exclude the shallow parent and `/tmp` outputs are
+  accepted.
 - Real CLI: sealed run above; seeded rerun byte-identical and second write
   to the same output refused with exit 2. Origin/main was
   fetched and merged before final verification (merge `7c63fc2`); all
   predecessor pins unchanged by the merge.
+
+## Repair addendum (PR #663 adversarial review: B1/B2 + NB1–NB6)
+
+Review verdict: NO-GO conclusion sound/overdetermined, STEP-0 hashes,
+parity, power derivations, schedule estimate and decision encoding all
+verified clean. Two medium blockers and six non-blocking items repaired;
+decision remains **NO-GO on the identical six grounds** (codes, blocks and
+summaries byte-identical to the pre-repair record — verified by field diff).
+
+- **B1 (dead #637 pin):** `evidence_637_file_sha256` is now a required
+  builder input, stored at `bound_inputs.panel_637.evidence_file_sha256`,
+  with `_is_sha256` always and pin equality to `de9d00e5…` whenever not
+  synthetic — in **both** builder and verifier. Reviewer's tamper replayed
+  here: panel evidence with every `power_dev` cell overwritten to 0.99
+  exited 0 pre-fix; post-fix the CLI exits 2
+  (`637 evidence file sha256 differs: 9cca2f05… != de9d00e5…`) and writes
+  no record. Regression tests cover builder (non-synthetic) and
+  resealed-verifier rejection.
+- **B2 (missing null check):** fixture effects are now
+  `[0.0, 0.05, 0.20, 0.30, 0.35]` in both the scan and
+  `bounded_compute.fixture_effects_points`. New sealed fixture 0.0 cells:
+  20 wk joint 0.005, 26 wk joint 0.000 (matching the reviewer's probe).
+  All other fixture/dev cells, STEP-0 values and grounds are unchanged
+  (field-by-field diff against the pre-repair evidence).
+- **NB1:** `empirical_feasibility` sorts cells by `n_weeks` and ignores
+  sub-gate (<20-week) cells for first-80%/feasibility; tested with an
+  unsorted synthetic 15-week 0.99 cell (infeasible, first-80% None).
+- **NB2:** `verify_readiness_record` now fully re-derives `analytic_power`
+  (from code constants + recomputed schedule) and
+  `receipt_loss_sensitivity` (recomputed requirement + derived rehearsal
+  rate), re-derives empirical feasibility arithmetic (sorting, ≥20-week
+  gate, first-80%, feasible flags) from the recorded cells, and re-derives
+  the failure-case fields. Stated bound: empirical *cell values* originate
+  from external series files (fixture arrays, #637 evidence) not stored in
+  the record, so verifier re-derivation covers the arithmetic over those
+  cells; cell provenance binds via CLI-time recomputation from pinned
+  inputs (#637 pin enforced per B1) — recorded as a record limitation.
+- **NB3:** `each_single_failure_variant_loses_one_game` /
+  `single_case_loss_rate` / `expected_games` are derived from the variants
+  payload (clean synthetic `{missing: {admitted: 15}}` ⇒ False / 0.0);
+  receipt observed rate derives from the same helper in builder+verifier.
+- **NB4:** `_check_selection_648` cross-checks
+  `evidence_648["module_sha256"]` against the supplied module SHA when present.
+- **NB5:** `_output_refusal_roots` gates the `parents[3]` root on
+  `parents[2].name == "src"` or a `pyproject.toml` at `parents[3]`, so
+  shallow `--target` installs no longer refuse `/tmp`; tested in both
+  layouts plus a shallow-target guard sim against the installed wheel.
+- **NB6:** unused `_rd` import removed; the #574 payload is loaded once
+  and threaded through verification and binding.
+
+Hash move, exactly: rebuilt evidence differs from the pre-repair record
+only in `bound_inputs.panel_637` (new pin), the fixture 0.0 effect row
+(+ bounded-compute list), one added NB2 limitation line, the NB3
+`expected_games` field + receipt provenance wording (derived rate
+unchanged at 1/15), and the module self-SHA. Every STEP-0 value, parity
+row, analytic row, dev cell and ground is identical.
 
 ## Reproduce
 
@@ -322,7 +390,7 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_prospective_readin
   --decision-574 /tmp/m12-decision-574-repair.json \
   --evidence-637 /private/tmp/bil637-repair/panel-evidence.json \
   --fixture /private/tmp/bil570/reference-v1 \
-  --output /private/tmp/bil649-final/evidence.json
+  --output /tmp/bil649-repair/evidence.json
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_prospective_readiness_649.py -q
 ```
 

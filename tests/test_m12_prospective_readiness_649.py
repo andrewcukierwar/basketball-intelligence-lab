@@ -15,6 +15,15 @@ from bil.evaluation.m12_live_qualification import overall_verdict, parity_gaps, 
 from bil.evaluation.m12_panels import PowerSeries, required_weeks_scan, simulate_joint_passage
 from bil.evaluation.m12_preregistration import sample_size_plan
 from bil.evaluation.m12_prospective_readiness import (
+    EXPECTED_572_REBUILT_MANIFEST_SHA256,
+    EXPECTED_573_RECORD_SHA256,
+    EXPECTED_574_DECISION_SHA256,
+    EXPECTED_637_EVIDENCE_FILE_SHA256,
+    EXPECTED_638_EVIDENCE_SHA256,
+    EXPECTED_648_EVIDENCE_FILE_SHA256,
+    EXPECTED_648_MANIFEST_CONTENT_SHA256,
+    EXPECTED_648_MANIFEST_FILE_SHA256,
+    EXPECTED_648_MODULE_SHA256,
     GROUND_CODES,
     ReadinessInconsistentError,
     analytic_power,
@@ -22,6 +31,7 @@ from bil.evaluation.m12_prospective_readiness import (
     build_readiness_record,
     empirical_feasibility,
     feasible_joint_case,
+    offline_rehearsal_assessment,
     receipt_loss_table,
     remaining_schedule,
     verify_readiness_record,
@@ -53,6 +63,7 @@ def _manifest_648(candidate: str | None = None) -> dict[str, Any]:
 
 def _evidence_648(candidate: str | None = None) -> dict[str, Any]:
     return {
+        "module_sha256": _sha("module648"),
         "dev_selection": {
             "selected_candidate": candidate,
             "earned_blocks": [],
@@ -126,6 +137,7 @@ def _live_638() -> dict[str, Any]:
         "timing_battery": {
             "budgets": {"within_all_budgets": True},
             "delivery_battery": {
+                "games": 15,
                 "cases_exercised": {
                     c: True
                     for c in [
@@ -147,10 +159,11 @@ def _live_638() -> dict[str, Any]:
 
 def _scans() -> list[dict[str, Any]]:
     rmse = float(sample_size_plan()["adopted_control_rmse"])
-    effects = [0.05, 0.01 * rmse, 0.20, 0.30, 0.35]
+    effects = [0.0, 0.05, 0.01 * rmse, 0.20, 0.30, 0.35]
     joints = {
+        0.0: [0.00, 0.00],
         0.05: [0.03, 0.03],
-        effects[1]: [0.44, 0.47],
+        effects[2]: [0.44, 0.47],
         0.20: [0.84, 0.90],
         0.30: [0.99, 1.00],
         0.35: [1.00, 1.00],
@@ -210,6 +223,7 @@ def _build(**overrides: Any) -> dict[str, Any]:
         "evidence_648_file_sha256": _sha("evidence648file"),
         "evidence_648_module_sha256": _sha("module648"),
         "live_638": _live_638(),
+        "evidence_637_file_sha256": _sha("637evidence"),
         "bound_572": b572,
         "bound_573": b573,
         "bound_574": b574,
@@ -487,7 +501,7 @@ def test_verify_rejects_resealed_challenger_and_template() -> None:
 def test_verify_rejects_resealed_required_games() -> None:
     record = _build()
     record["analytic_power"]["required_games_at_contract_floor"] = 1
-    with pytest.raises(ReadinessInconsistentError, match="required games at floor"):
+    with pytest.raises(ReadinessInconsistentError, match="analytic_power recomputed"):
         verify_readiness_record(_resealed(record))
 
 
@@ -578,6 +592,150 @@ def test_main_missing_inputs_returns_2(tmp_path: Path) -> None:
         ]
     )
     assert rc == 2
+    assert not out.exists()
+
+
+def _as_pinned(record: dict[str, Any]) -> dict[str, Any]:
+    """Re-pin a synthetic record's bound hashes to real constants (non-synthetic)."""
+    bound = record["bound_inputs"]
+    sel = bound["selection_648"]
+    sel["manifest_content_sha256"] = EXPECTED_648_MANIFEST_CONTENT_SHA256
+    sel["manifest_file_sha256"] = EXPECTED_648_MANIFEST_FILE_SHA256
+    sel["evidence_file_sha256"] = EXPECTED_648_EVIDENCE_FILE_SHA256
+    sel["module_sha256"] = EXPECTED_648_MODULE_SHA256
+    bound["live_638"]["evidence_sha256"] = EXPECTED_638_EVIDENCE_SHA256
+    bound["panel_637"]["evidence_file_sha256"] = EXPECTED_637_EVIDENCE_FILE_SHA256
+    bound["manifest_572_rebuilt"]["manifest_sha256"] = EXPECTED_572_REBUILT_MANIFEST_SHA256
+    bound["skipped_record_573"]["record_sha256"] = EXPECTED_573_RECORD_SHA256
+    bound["skipped_record_573"]["manifest_sha256"] = EXPECTED_572_REBUILT_MANIFEST_SHA256
+    bound["decision_574"]["decision_sha256"] = EXPECTED_574_DECISION_SHA256
+    record["synthetic_fixture"] = False
+    return _resealed(record)
+
+
+def test_build_rejects_tampered_637_sha_nonsynthetic() -> None:
+    with pytest.raises(ReadinessInconsistentError, match="637 evidence file sha256"):
+        _build(synthetic_fixture=False, evidence_637_file_sha256=_sha("tampered637"))
+
+
+def test_verify_rejects_resealed_637_pin_tamper() -> None:
+    pinned = _as_pinned(_build())
+    assert verify_readiness_record(pinned)["decision"] == "prospective_no_go"
+    pinned["bound_inputs"]["panel_637"]["evidence_file_sha256"] = _sha("tampered637")
+    with pytest.raises(ReadinessInconsistentError, match="bound 637 evidence file sha256"):
+        verify_readiness_record(_resealed(pinned))
+
+
+def test_nb1_subgate_week_never_feasible_and_cells_sorted() -> None:
+    scan = [
+        {
+            "series_label": "synthetic_unsorted",
+            "source": "synthetic",
+            "control_note": "synthetic",
+            "games_per_week": 49.0,
+            "scan": [
+                {
+                    "effect_vs_base_points": 0.30,
+                    "cells": [
+                        {
+                            "n_weeks": 20,
+                            "joint_passage_rate": 0.10,
+                            "pass_vs_base_rate": 0.1,
+                            "pass_vs_other_rate": 0.1,
+                            "draws": 100,
+                        },
+                        {
+                            "n_weeks": 15,
+                            "joint_passage_rate": 0.99,
+                            "pass_vs_base_rate": 0.99,
+                            "pass_vs_other_rate": 0.99,
+                            "draws": 100,
+                        },
+                    ],
+                }
+            ],
+        }
+    ]
+    feas = empirical_feasibility(scan, remaining_games=5000, remaining_weeks_estimate=60.0)
+    row = feas["series"][0]["effects"][0]
+    assert [c["n_weeks"] for c in row["cells"]] == [15, 20]
+    assert row["first_weeks_at_or_above_80pct_joint_recomputed"] is None
+    assert row["feasible_within_remaining"] is False
+
+
+def test_nb2_verify_rederives_analytic_receipt_empirical_rows() -> None:
+    record = _build()
+    # Analytic row tamper (p_one flipped) + reseal must fail full re-derivation.
+    tampered = json.loads(json.dumps(record))
+    tampered["analytic_power"]["rows"][0]["analytic_at_remaining_n"]["p_one_control_at_effect"] = (
+        0.99
+    )
+    with pytest.raises(ReadinessInconsistentError, match="analytic_power recomputed"):
+        verify_readiness_record(_resealed(tampered))
+    # Receipt coverage gate flipped + reseal must fail.
+    tampered2 = json.loads(json.dumps(record))
+    for row in tampered2["receipt_loss_sensitivity"]["rows"]:
+        row["coverage_gate_95pct_met"] = True
+    with pytest.raises(ReadinessInconsistentError, match="receipt_loss_sensitivity recomputed"):
+        verify_readiness_record(_resealed(tampered2))
+    # Empirical first-80 / feasible flag flipped + reseal must fail arithmetic re-derive.
+    tampered3 = json.loads(json.dumps(record))
+    tampered3["empirical_power"]["series"][0]["effects"][3]["feasible_within_remaining"] = True
+    with pytest.raises(ReadinessInconsistentError, match="empirical_power recomputed"):
+        verify_readiness_record(_resealed(tampered3))
+
+
+def test_nb3_failure_derivation_from_variants_payload() -> None:
+    live = _live_638()
+    battery = live["timing_battery"]["delivery_battery"]
+    battery["variants"] = {"missing": {"admitted": 15}}
+    body = {k: v for k, v in live.items() if k != "evidence_sha256"}
+    live["evidence_sha256"] = records_digest(body)
+    assessment = offline_rehearsal_assessment(live)
+    fc = assessment["failure_cases"]
+    assert fc["expected_games"] == 15
+    assert fc["each_single_failure_variant_loses_one_game"] is False
+    assert fc["single_case_loss_rate"] == 0.0
+    # Real-shape payload: every failure variant loses exactly one of 15.
+    live2 = _live_638()
+    fc2 = offline_rehearsal_assessment(live2)["failure_cases"]
+    assert fc2["each_single_failure_variant_loses_one_game"] is True
+    assert fc2["single_case_loss_rate"] == pytest.approx(1.0 / 15.0)
+
+
+def test_nb4_evidence_648_module_sha_crosscheck() -> None:
+    evidence = _evidence_648()
+    evidence["module_sha256"] = _sha("wrongmodule")
+    with pytest.raises(ReadinessInconsistentError, match="evidence module_sha256"):
+        _build(evidence_648=evidence)
+
+
+def test_nb5_output_roots_layout_gating(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import bil.evaluation.m12_prospective_readiness as mod
+
+    # Source layout: parents[2] == "src" -> repo root is a refusal root.
+    src_repo = tmp_path / "repo"
+    fake_src_file = src_repo / "src" / "bil" / "evaluation" / "mod.py"
+    fake_src_file.parent.mkdir(parents=True)
+    fake_src_file.touch()
+    (src_repo / "pyproject.toml").touch()
+    monkeypatch.setattr(mod, "__file__", str(fake_src_file))
+    cwd_dir = tmp_path / "cwd"
+    cwd_dir.mkdir(exist_ok=True)
+    monkeypatch.chdir(cwd_dir)
+    roots = mod._output_refusal_roots()
+    assert src_repo.resolve() in roots
+    # Shallow --target layout: parents[2] != "src", no pyproject at parents[3]
+    # -> shallow parent must NOT become a refusal root (outputs stay usable).
+    shallow = tmp_path / "shallow-target"
+    fake_shallow_file = shallow / "bil" / "evaluation" / "mod.py"
+    fake_shallow_file.parent.mkdir(parents=True)
+    fake_shallow_file.touch()
+    monkeypatch.setattr(mod, "__file__", str(fake_shallow_file))
+    roots2 = mod._output_refusal_roots()
+    assert tmp_path.resolve() not in roots2
+    out = tmp_path / "evidence-shallow.json"
+    mod._guard_output(out)  # must not raise SystemExit
     assert not out.exists()
 
 

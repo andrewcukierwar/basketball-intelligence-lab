@@ -467,19 +467,16 @@ def empirical_feasibility(
             cells = entry.get("cells")
             if not isinstance(cells, Sequence) or isinstance(cells, (str, bytes)):
                 raise ReadinessInconsistentError(f"{label} cells missing for effect {effect}")
-            first80: int | None = None
             parsed_cells: list[dict[str, Any]] = []
             for cell in cells:
                 if not isinstance(cell, Mapping):
                     raise ReadinessInconsistentError(f"{label} cell is not a mapping")
-                weeks = int(cell["n_weeks"])
-                joint = _float(cell["joint_passage_rate"], f"{label} joint rate")
-                if first80 is None and joint >= 0.80:
-                    first80 = weeks
                 parsed_cells.append(
                     {
-                        "n_weeks": weeks,
-                        "joint_passage_rate": joint,
+                        "n_weeks": int(cell["n_weeks"]),
+                        "joint_passage_rate": _float(
+                            cell["joint_passage_rate"], f"{label} joint rate"
+                        ),
                         "pass_vs_base_rate": _float(
                             cell.get("pass_vs_base_rate"), f"{label} base rate"
                         ),
@@ -489,6 +486,18 @@ def empirical_feasibility(
                         "draws": int(cell.get("draws", 0)),
                     }
                 )
+            # Sort by weeks before scanning so first-80% is the SMALLEST grid
+            # week reaching 80%, never input order; a sub-gate week (<20
+            # nonempty weeks) can never establish feasibility.
+            parsed_cells.sort(key=lambda c: int(c["n_weeks"]))
+            first80: int | None = None
+            for cell in parsed_cells:
+                weeks = int(cell["n_weeks"])
+                if weeks < MIN_NONEMPTY_WEEKS:
+                    continue
+                if float(cell["joint_passage_rate"]) >= 0.80:
+                    first80 = weeks
+                    break
             required_games_first80 = (
                 int(round(first80 * games_per_week)) if first80 is not None else None
             )
@@ -500,6 +509,7 @@ def empirical_feasibility(
                     "games_at_first80_approx_recomputed": required_games_first80,
                     "feasible_within_remaining": bool(
                         first80 is not None
+                        and first80 >= MIN_NONEMPTY_WEEKS
                         and first80 <= remaining_weeks_estimate
                         and required_games_first80 is not None
                         and required_games_first80 <= int(remaining_games)
@@ -741,6 +751,49 @@ def build_parity_matrix(
     }
 
 
+def _failure_case_derivation(*, expected_games: int, variants: Mapping[str, Any]) -> dict[str, Any]:
+    """Derive single-failure loss fields from a variants payload (never hardcode).
+
+    Recovered variants (``*_recovered``) are excluded. The single-case loss
+    rate is the worst per-variant loss; ``each_single_failure...`` holds only
+    when at least one failure variant exists and every one loses exactly
+    one game. A clean variant (admitted == expected) yields rate 0.0/False.
+    """
+    expected = int(expected_games)
+    loss_rates: list[float] = []
+    each_single = True
+    seen_failure = False
+    for name, counts in variants.items():
+        if str(name).endswith("_recovered") or not isinstance(counts, Mapping):
+            continue
+        admitted = int(counts.get("admitted", expected))
+        if admitted >= expected:
+            continue
+        seen_failure = True
+        if admitted != expected - 1:
+            each_single = False
+        loss_rates.append((expected - admitted) / expected if expected > 0 else 0.0)
+    return {
+        "expected_games": expected,
+        "each_single_failure_variant_loses_one_game": bool(seen_failure and each_single),
+        "single_case_loss_rate": max(loss_rates) if loss_rates else 0.0,
+    }
+
+
+def _observed_receipt_rates(rehearsal: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Receipt-loss observed entry derived from the rehearsal block (shared)."""
+    fc = rehearsal.get("failure_cases")
+    rate = 0.0
+    if isinstance(fc, Mapping) and fc.get("single_case_loss_rate") is not None:
+        rate = float(fc["single_case_loss_rate"])
+    return [
+        {
+            "loss_rate": rate,
+            "provenance": "#638 delivery battery worst single-failure variant (derived from variants payload)",
+        }
+    ]
+
+
 def offline_rehearsal_assessment(live_638: Mapping[str, Any]) -> dict[str, Any]:
     """Rehearsal-only clock/latency/denominator assessment from #638 evidence.
 
@@ -761,6 +814,15 @@ def offline_rehearsal_assessment(live_638: Mapping[str, Any]) -> dict[str, Any]:
         raise ReadinessInconsistentError("#638 delivery battery lacks variants")
     budgets = timing.get("budgets")
     cases_exercised = battery.get("cases_exercised")
+    expected_games = int(battery.get("games") or 0)
+    if expected_games <= 0:
+        admitted_values = [
+            int(c["admitted"])
+            for c in variants.values()
+            if isinstance(c, Mapping) and c.get("admitted") is not None
+        ]
+        expected_games = max(admitted_values) if admitted_values else 0
+    failure_derivation = _failure_case_derivation(expected_games=expected_games, variants=variants)
     return {
         "evidence_label": str(live_638.get("label", "")),
         "mode": "offline_rehearsal_only",
@@ -782,8 +844,7 @@ def offline_rehearsal_assessment(live_638: Mapping[str, Any]) -> dict[str, Any]:
             "variants_admitted_of_15": {
                 str(k): dict(v) if isinstance(v, Mapping) else v for k, v in variants.items()
             },
-            "each_single_failure_variant_loses_one_game": True,
-            "single_case_loss_rate": 1.0 / 15.0,
+            **failure_derivation,
         },
         "prerequisites_live": {
             "independent_denominator_timestamp": False,
@@ -910,6 +971,12 @@ def _check_selection_648(
         raise ReadinessInconsistentError(
             "648 matched-minutes control must be withheld when candidate is None"
         )
+    if "module_sha256" in evidence_648:
+        _require_eq(
+            "648 evidence module_sha256 vs supplied module sha256",
+            str(evidence_648["module_sha256"]),
+            evidence_648_module_sha256,
+        )
     freeze = evidence_648.get("freeze")
     if isinstance(freeze, Mapping):
         _require_eq(
@@ -1028,6 +1095,7 @@ def build_readiness_record(
     evidence_648_file_sha256: str,
     evidence_648_module_sha256: str,
     live_638: Mapping[str, Any],
+    evidence_637_file_sha256: str,
     bound_572: Mapping[str, Any],
     bound_573: Mapping[str, Any],
     bound_574: Mapping[str, Any],
@@ -1054,6 +1122,15 @@ def build_readiness_record(
         raise ReadinessInconsistentError(f"as_of_date is not an ISO date: {as_of_date!r}") from exc
     if verify_now.tzinfo is None:
         raise ReadinessInconsistentError("verify_now must be timezone-aware")
+    # #637 evidence pin enforced first so a tampered dev scan can never seal.
+    if not _is_sha256(evidence_637_file_sha256):
+        raise ReadinessInconsistentError("637 evidence file sha256 is not a SHA-256")
+    if not synthetic_fixture:
+        _require_eq(
+            "637 evidence file sha256",
+            evidence_637_file_sha256,
+            EXPECTED_637_EVIDENCE_FILE_SHA256,
+        )
     for label, bound in (("572", bound_572), ("574", bound_574)):
         if str(bound.get("decision", "")) == "enroll_go" or bound.get("enroll") is True:
             raise ReadinessInconsistentError(f"bound {label} input claims go; refusing to build")
@@ -1121,12 +1198,7 @@ def build_readiness_record(
         remaining_games=remaining_games,
         remaining_weeks_estimate=remaining_weeks,
     )
-    observed_rates: list[dict[str, Any]] = [
-        {
-            "loss_rate": 1.0 / 15.0,
-            "provenance": "#638 delivery battery single-failure variants (14/15 admitted)",
-        }
-    ]
+    observed_rates = _observed_receipt_rates(rehearsal)
     receipt = receipt_loss_table(
         required_paired_games=int(analytic["required_games_at_1pct_relative"]),
         remaining_scheduled_games=remaining_games,
@@ -1220,6 +1292,7 @@ def build_readiness_record(
         "bound_inputs": {
             "selection_648": selection,
             "live_638": live_bound,
+            "panel_637": {"evidence_file_sha256": evidence_637_file_sha256},
             **bound,
         },
         "module_sha256": dict(module_sha256 or {}),
@@ -1246,6 +1319,7 @@ def build_readiness_record(
             "matched-minutes control has no actual paired-error vintage; equal-scale analytic borrowing is optimistic and labelled",
             "remaining-schedule figures are pro-rata estimates on the #572 density assumption, not a dated denominator",
             "receipt-loss sensitivity is a gate/scaling model; the imported simulator does not thin weekly clusters per game",
+            "verifier re-derives analytic_power, receipt_loss_sensitivity and empirical feasibility arithmetic from recorded cells; empirical cell values bind via CLI-time recomputation from pinned inputs (#637 file pin enforced; fixture series recomputed by the CLI)",
             "previous #574 NO-GO stands; this record decides readiness only and authorizes no registration",
         ],
         "keep_separate": {"issue_44": "unchanged", "issue_544": "unchanged_separate_experiment"},
@@ -1301,21 +1375,101 @@ def verify_readiness_record(record: Mapping[str, Any]) -> dict[str, Any]:
     analytic = payload.get("analytic_power")
     if not isinstance(analytic, Mapping):
         raise ReadinessInconsistentError("record lacks analytic_power")
-    plan = sample_size_plan()
-    _require_eq(
-        "record required games at floor",
-        int(analytic["required_games_at_contract_floor"]),
-        int(plan["required_games_at_contract_floor"]),
+    # NB2: full re-derivation (not spot fields). Analytic power re-derives
+    # entirely from code constants + the recomputed schedule; receipt loss
+    # re-derives from the recomputed analytic requirement + the recorded
+    # rehearsal derivation. Empirical *cell values* originate from external
+    # series files (fixture arrays / #637 evidence) that are not stored in
+    # the record, so the verifier re-derives the feasibility arithmetic
+    # (sorting, >=20-week gate, first-80%, feasible flags) from the recorded
+    # cells and binds cell provenance via the CLI-time recomputation and
+    # the #637 file pin below — stated bound, not a silent gap.
+    remaining_games = int(recomputed_sched["remaining_games_estimate_current_floor"])
+    recorded_rows = analytic.get("rows")
+    if not isinstance(recorded_rows, Sequence):
+        raise ReadinessInconsistentError("record analytic_power lacks rows")
+    recomputed_analytic = analytic_power(
+        remaining_games=remaining_games,
+        effects_points=[
+            float(r["effect_points_vs_control"]) for r in recorded_rows if isinstance(r, Mapping)
+        ],
+    )
+    _require_eq("record analytic_power recomputed", dict(analytic), recomputed_analytic)
+    rehearsal_block = payload.get("offline_rehearsal")
+    if not isinstance(rehearsal_block, Mapping):
+        raise ReadinessInconsistentError("record lacks offline_rehearsal")
+    failure_cases = rehearsal_block.get("failure_cases")
+    if not isinstance(failure_cases, Mapping):
+        raise ReadinessInconsistentError("record offline_rehearsal lacks failure_cases")
+    recomputed_failure = _failure_case_derivation(
+        expected_games=int(failure_cases.get("expected_games", 0)),
+        variants=failure_cases.get("variants_admitted_of_15") or {},
+    )
+    for field in (
+        "expected_games",
+        "each_single_failure_variant_loses_one_game",
+        "single_case_loss_rate",
+    ):
+        _require_eq(
+            f"record failure_cases {field} recomputed",
+            failure_cases.get(field),
+            recomputed_failure[field],
+        )
+    recomputed_receipt = receipt_loss_table(
+        required_paired_games=int(recomputed_analytic["required_games_at_1pct_relative"]),
+        remaining_scheduled_games=remaining_games,
+        observed_rates=_observed_receipt_rates(rehearsal_block),
     )
     _require_eq(
-        "record required games at 1pct",
-        int(analytic["required_games_at_1pct_relative"]),
-        int(plan["required_games_at_1pct_relative"]),
+        "record receipt_loss_sensitivity recomputed",
+        dict(payload.get("receipt_loss_sensitivity") or {}),
+        recomputed_receipt,
+    )
+    empirical_block = payload.get("empirical_power")
+    if not isinstance(empirical_block, Mapping):
+        raise ReadinessInconsistentError("record lacks empirical_power")
+    recorded_series = empirical_block.get("series")
+    if not isinstance(recorded_series, Sequence):
+        raise ReadinessInconsistentError("record empirical_power lacks series")
+    scans_from_record: list[dict[str, Any]] = []
+    for entry in recorded_series:
+        if not isinstance(entry, Mapping):
+            raise ReadinessInconsistentError("record empirical series entry is not a mapping")
+        effects_in = entry.get("effects")
+        if not isinstance(effects_in, Sequence):
+            raise ReadinessInconsistentError("record empirical series lacks effects")
+        scans_from_record.append(
+            {
+                "series_label": str(entry.get("series_label", "")),
+                "source": str(entry.get("source", "")),
+                "control_note": str(entry.get("control_note", "")),
+                "games_per_week": entry.get("games_per_week"),
+                "scan": [
+                    {
+                        "effect_vs_base_points": e.get("effect_points_vs_base"),
+                        "cells": list(e.get("cells") or []),
+                    }
+                    for e in effects_in
+                    if isinstance(e, Mapping)
+                ],
+            }
+        )
+    recomputed_empirical = empirical_feasibility(
+        scans_from_record,
+        remaining_games=remaining_games,
+        remaining_weeks_estimate=float(recomputed_sched["remaining_weeks_estimate_current"]),
+    )
+    _require_eq("record empirical_power recomputed", dict(empirical_block), recomputed_empirical)
+    recomputed_feasible = feasible_joint_case(
+        recomputed_analytic,
+        recomputed_empirical,
+        remaining_games=remaining_games,
+        remaining_weeks_estimate=float(recomputed_sched["remaining_weeks_estimate_current"]),
     )
     _require_eq(
-        "record adopted sd",
-        float(analytic["adopted_sd_paired_sqerr_diff"]),
-        float(plan["adopted_sd_paired_sqerr_diff"]),
+        "record feasible flag recomputed",
+        payload.get("feasible_80pct_joint_case_within_remaining"),
+        recomputed_feasible,
     )
     # Parity primitives recompute to the recorded verdicts/summary.
     parity = payload.get("parity_matrix")
@@ -1363,7 +1517,17 @@ def verify_readiness_record(record: Mapping[str, Any]) -> dict[str, Any]:
     bound = payload.get("bound_inputs")
     if not isinstance(bound, Mapping):
         raise ReadinessInconsistentError("record lacks bound_inputs")
+    panel_637 = bound.get("panel_637")
+    if not isinstance(panel_637, Mapping):
+        raise ReadinessInconsistentError("bound panel_637 missing")
+    if not _is_sha256(panel_637.get("evidence_file_sha256")):
+        raise ReadinessInconsistentError("bound 637 evidence file sha256 is not a SHA-256")
     if not synthetic:
+        _require_eq(
+            "bound 637 evidence file sha256",
+            panel_637.get("evidence_file_sha256"),
+            EXPECTED_637_EVIDENCE_FILE_SHA256,
+        )
         selection = bound.get("selection_648")
         if not isinstance(selection, Mapping):
             raise ReadinessInconsistentError("bound selection_648 missing")
@@ -1414,14 +1578,29 @@ _REQUIRED_SCAN = required_weeks_scan
 
 
 def _output_refusal_roots() -> tuple[Path, ...]:
-    """Trees an evidence output must stay outside (layout-robust #639/#648 pattern)."""
+    """Trees an evidence output must stay outside (layout-robust #639/#648 pattern).
+
+    The module-file repo root (``parents[3]``) is only a refusal root when
+    the layout actually looks like a source tree: ``parents[2].name ==
+    "src"`` **or** a ``pyproject.toml`` at ``parents[3]``. A shallow
+    ``--target`` install (``<target>/bil/evaluation/...`` with no
+    pyproject at the parent of ``<target>``) must not refuse ``/tmp``
+    outputs that merely sit under that shallow parent.
+    """
     import bil
 
     roots = [
         Path.cwd().resolve(),
         Path(bil.__file__).resolve().parent.parent,
-        Path(__file__).resolve().parents[3],
     ]
+    module_path = Path(__file__).resolve()
+    try:
+        candidate_root = module_path.parents[3]
+        src_layout = module_path.parents[2].name == "src"
+    except IndexError:
+        candidate_root, src_layout = None, False
+    if candidate_root is not None and (src_layout or (candidate_root / "pyproject.toml").is_file()):
+        roots.append(candidate_root)
     seen: list[Path] = []
     for root in roots:
         if root not in seen:
@@ -1490,7 +1669,7 @@ def fixture_empirical_scan(fixture_dir: Path, *, draws: int) -> dict[str, Any]:
     )
     slice_mask = np.abs(p_ten - p_team) > float(np.median(np.abs(p_ten - p_team)))
     series = PowerSeries(y, p_ten, p_team, week_ords, slice_mask, pred_proxy=p_proxy)
-    effects = [CONTRACT_FLOOR_POINTS, 0.20, 0.30, 0.35]
+    effects = [0.0, CONTRACT_FLOOR_POINTS, 0.20, 0.30, 0.35]
     scan = _REQUIRED_SCAN(
         series, effects=effects, weeks_grid=(20, 26), draws=int(draws), seed=BOOTSTRAP_SEED
     )
@@ -1555,7 +1734,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         import importlib.util
 
-        from bil.evaluation.m12_cohort import records_digest as _rd  # noqa: F401
         from bil.evaluation.m12_decision import verify_decision
         from bil.evaluation.m12_live_qualification import read_evidence as read_638
         from bil.evaluation.m12_preregistration import verify_manifest
@@ -1578,7 +1756,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             records_digest(body_573),
             str(record_573.get("record_sha256")),
         )
-        verified_574 = verify_decision(_load_json(args.decision_574))
+        decision_574_payload = _load_json(args.decision_574)
+        verified_574 = verify_decision(decision_574_payload)
         evidence_637 = _load_json(args.evidence_637)
         scans = [
             fixture_empirical_scan(Path(args.fixture), draws=int(args.power_draws)),
@@ -1595,6 +1774,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             evidence_648_file_sha256=_sha256_file(Path(args.evidence_648)),
             evidence_648_module_sha256=_module_sha("bil.evaluation.m12_challenger_selection"),
             live_638=live_638,
+            evidence_637_file_sha256=_sha256_file(Path(args.evidence_637)),
             bound_572={
                 "manifest_sha256": str(verified_572.get("manifest_sha256")),
                 "decision": str((readiness or {}).get("decision")),
@@ -1608,7 +1788,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "dates_enrolled": record_573.get("dates_enrolled"),
             },
             bound_574={
-                "decision_sha256": str(_load_json(args.decision_574).get("decision_sha256")),
+                "decision_sha256": str(decision_574_payload.get("decision_sha256")),
                 "primary_verdict": str((summary_574 or {}).get("primary_verdict")),
             },
             empirical_scans=scans,
@@ -1628,7 +1808,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             },
             bounded_compute={
                 "fixture_empirical_draws_per_cell": int(args.power_draws),
-                "fixture_effects_points": [CONTRACT_FLOOR_POINTS, 0.20, 0.30, 0.35],
+                "fixture_effects_points": [0.0, CONTRACT_FLOOR_POINTS, 0.20, 0.30, 0.35],
                 "fixture_weeks_grid": [20, 26],
                 "dev_scan_source_draws": "stored #637 cells (1500 draws, seed 535)",
                 "evidence_637_file_sha256": _sha256_file(Path(args.evidence_637)),
