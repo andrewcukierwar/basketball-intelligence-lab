@@ -101,7 +101,7 @@ over 2,416. These pins are asserted in-run; drift fails closed.
   trailing-last10 per scope): 10,000 Monday–Sunday ET week resamples,
   seed 535, plus whole-game sensitivity. Holm families declared per
   scope (2021, 2022, pooled) over every challenger arm; placebos are
-  excluded from Holm by declaration (null diagnostics, not candidates).
+  excluded from Holm by declaration (diagnostics, not candidates).
   Gate: lower MAE in both folds, pooled week-CI upper < 0, pooled Holm
   rejection, ≥95% paired coverage, ≥20 weeks per fold, and ≤2% relative
   harm on supported safety slices (opening weeks, low support,
@@ -133,12 +133,18 @@ over 2,416. These pins are asserted in-run; drift fails closed.
 - **Placebos.** LightGBM at its selected configuration with (a)
   within-pool label shuffle, (b) features time-shifted by 10 admitted
   team-games, (c) 30% random feature missingness — train and evaluation
-  both transformed. Expectations differ by type: the label shuffle is a
-  true null (gain should collapse to ≥0); time-shifting degrades to
-  stale information but trailing team identity persists, so partial
-  retention is compatible with genuine signal; missingness likewise
-  degrades with possible partial retention under feature redundancy.
-  Only the shuffle is predeclared as a collapse-to-null check.
+  both transformed. **Historical protocol (original):** at commit
+  576ff85 collapse (Δ ≥ 0 vs the strongest control, i.e. the gain
+  erased) was required under **all three** placebos. Against that
+  protocol the results are: label-shuffle collapses in both folds;
+  time-shift erases the gain point-wise in both folds but is
+  CI-clear only in 2022–23; missingness **fails** in both folds (the
+  gain persists under 30% dropout). The split expectation used in the
+  repair round — shuffle as a null check, time-shift/missingness as
+  degradation checks only — is a **post-hoc revision made after seeing
+  the results**, labelled as such here per the §2 labelling rule; it
+  was not predeclared, and the redundancy/stale-identity readings of
+  the two non-collapses are post-hoc interpretations.
 - **Downstream.** The gate winner supplies the changed channel when
   the gate passes (fallback to the best pooled challenger, labelled as
   such, only when no arm passes). Only the turnover channel changes in
@@ -242,18 +248,33 @@ placebos 17.1 s, GAM 12.3 s + roles 4.3 s, XGBoost 10.6 s, logistic
 3.9 s + roles 1.4 s, HB 1.6 s. The comparison is
 equal-information/equal-configuration-count, not equal-compute.
 
-**Placebos (LightGBM, selected configuration; expectations by type).**
-The label shuffle is the predeclared null: it destroys the gain in
-both folds (Δ MAE +0.00036 [−0.00028, +0.00097] in 2021–22, +0.00118
-[+0.00072, +0.00164] in 2022–23 vs the strongest control). The
-10-game time shift is a stale-information degradation check, not a
-null: Δ +0.00015 [−0.00044, +0.00072] in 2021–22 and
-+0.00039 [+0.000007, +0.00079] in 2022–23 — the gain is removed in
-point terms, but trailing team identity persists in stale features so
-exact collapse was never required. The 30%-missingness placebo does
-**not** collapse (−0.00047 / −0.00078): with redundant trailing
-horizons the model retains most of the signal under random feature
-dropout, which we read as feature redundancy, not leakage.
+**Placebos (LightGBM, selected configuration) — scored against the
+original all-three-collapse protocol.** At 576ff85 the protocol
+required collapse (Δ ≥ 0 vs the strongest control) under **all three**
+placebos, and the module's emitted expectation text then demanded it
+of every placebo. Results against that protocol, precisely:
+
+- *Label shuffle* — collapses both folds: Δ +0.00036
+  [−0.00028, +0.00097] in 2021–22 and +0.00118 [+0.00072, +0.00164]
+  in 2022–23 (point-wise both folds; CI-clear in 2022–23 only).
+- *10-game time shift* — Δ +0.00015 [−0.00044, +0.00072] in 2021–22
+  and +0.00039 [+0.000007, +0.00079] in 2022–23: the gain is erased
+  point-wise in both folds, but the 2021–22 interval spans zero, so
+  CI-clear collapse holds in 2022–23 only; a residual 2021–22 gain
+  cannot be excluded.
+- *30% missingness* — Δ −0.00047 [−0.00091, −0.00001] in 2021–22 and
+  −0.00078 [−0.00118, −0.00038] in 2022–23: **fails** the original
+  collapse check in both folds — the gain persists under dropout.
+
+Post-hoc revision (repair round, after seeing these results — not
+predeclared): treating only the shuffle as a null check and
+time-shift/missingness as degradation checks. The accompanying
+readings — feature redundancy across trailing horizons for the
+missingness retention, stale-feature team identity for the soft
+time-shift — are post-hoc interpretations of those two outcomes, not
+protocol expectations. The evidence-emitted `expectations_by_placebo`
+field carries this post-hoc split text (generated at repair time);
+the historical all-three-collapse protocol above governs.
 
 **Downstream transfer (#556 count core, gate-winner channel only).**
 Pooled over 2,212 paired dev games at fixed pre-dev pace (99.262/48)
