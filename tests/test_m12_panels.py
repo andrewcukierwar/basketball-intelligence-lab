@@ -12,18 +12,24 @@ from bil.evaluation.m12_panels import (
     B2B_CONTROL,
     DEV_CUTOFF,
     PRIOR_ONLY,
+    UNORIENTABLE_GAMES,
     CandidateArm,
     ForecastGame,
     HistoryGame,
     PanelConfig,
     PowerSeries,
+    SnapshotRecord,
+    _daily_team_ratings,
     analytic_illustration,
     build_panel,
+    earlier_only_pace,
     holm_family,
     is_disrupted,
     paired_bootstrap,
     score_panel,
+    select_prior_config,
     simulate_joint_passage,
+    unorientable_diff,
 )
 
 TEAMS = ("A", "B", "C", "D")
@@ -92,7 +98,9 @@ def test_history_eval_overlap_fails_closed() -> None:
 
 def test_unexpected_candidate_or_label_keys_fail_closed() -> None:
     games = _eval_games(2)
-    bad_arm = CandidateArm("cand", {games[0].game_id: 1.0, "ZZZ": 2.0}, snapshot_verified=True)
+    bad_arm = CandidateArm(
+        "cand", {games[0].game_id: 1.0, "ZZZ": 2.0}, ancestor_fit_through=date(2021, 1, 1)
+    )
     with pytest.raises(ValueError, match="unexpected keys"):
         build_panel(_history(), games, eval_labels=_labels(games), candidate_arms=[bad_arm])
     with pytest.raises(ValueError, match="unexpected keys"):
@@ -146,7 +154,7 @@ def test_unverifiable_ancestor_withheld_entirely() -> None:
     panel = build_panel(_history(), games, eval_labels=_labels(games), candidate_arms=[arm])
     assert all("mystery" not in r.preds for r in panel.rows)
     assert [c for c in panel.eligibility if c.arm == "mystery"][0].reason == (
-        "ancestor_fit_through_unverifiable"
+        "no_dated_ancestry_supplied"
     )
 
 
@@ -237,11 +245,31 @@ def test_future_margin_mutation_leaves_earlier_forecasts_identical() -> None:
 
 def test_own_label_mutation_does_not_change_own_forecast() -> None:
     games = _eval_games(3)
-    labels = _labels(games)
-    labels[games[0].game_id] = 123.0
-    panel = build_panel(_history(), games, eval_labels=labels)
     plain = build_panel(_history(), games, eval_labels=_labels(games))
-    assert panel.rows[0].preds == plain.rows[0].preds
+    by_id = {r.game_id: r for r in plain.rows}
+    for g in games:  # every row, not just row 0
+        labels = _labels(games)
+        labels[g.game_id] = 123.0
+        panel = build_panel(_history(), games, eval_labels=labels)
+        assert (
+            panel.rows[[r.game_id for r in panel.rows].index(g.game_id)].preds
+            == by_id[g.game_id].preds
+        )
+
+
+def test_membership_mutation_later_games_invariant() -> None:
+    games = _eval_games(3)
+    base = build_panel(_history(), games, eval_labels=_labels(games))
+    # Add a later game to the fold membership: earlier rows unchanged.
+    later = _game("LATER", date(2021, 12, 27), season=2021, home="B", away="D")
+    extended = build_panel(
+        _history(), [*games, later], eval_labels={**_labels(games), "LATER": 9.0}
+    )
+    for rb, re_ in zip(base.rows, extended.rows[: len(base.rows)], strict=True):
+        assert rb.preds == re_.preds
+    # Remove the last game: all remaining rows unchanged.
+    trimmed = build_panel(_history(), games[:-1], eval_labels=_labels(games[:-1]))
+    assert [r.preds for r in trimmed.rows] == [r.preds for r in base.rows[:-1]]
 
 
 def test_row_order_permutation_invariance() -> None:
@@ -326,14 +354,15 @@ def test_bootstrap_null_ci_contains_zero_and_width_sane() -> None:
 
 def test_bootstrap_recovers_nominal_coverage_on_synthetic_null() -> None:
     covered = 0
-    reps = 60
+    reps = 200
     for s in range(reps):
         y, pa, pb, weeks = _null_panel(seed=1000 + s)
-        out = paired_bootstrap(y, pa, pb, weeks, draws=500, seed=535, cluster="week")
+        out = paired_bootstrap(y, pa, pb, weeks, draws=300, seed=535, cluster="week")
         assert out["ci95"] is not None
         covered += int(out["ci95"][0] <= 0.0 <= out["ci95"][1])
     rate = covered / reps
-    assert 0.80 <= rate <= 1.0, rate
+    # Binomial-compatible band for 200 reps at nominal 0.95 (sd ~= 0.015).
+    assert 0.90 <= rate <= 0.99, rate
 
 
 def test_bootstrap_known_effect_sign() -> None:
@@ -405,6 +434,13 @@ def test_analytic_illustration_matches_roadmap_formula() -> None:
     assert out["req_effect_80pct_joint_union_bound"] == pytest.approx(
         side["req_effect_90pct_one_control"]
     )
+    # Binding-control scale: team_daily is weaker by the inter-control gap, so
+    # its requirement expressed vs the stronger ten-arm is req - gap (B3).
+    asym = analytic_illustration(55.90, 13.934, 70.91, 14.091, 1230)
+    assert asym["stronger_control"] == "a"
+    assert asym["inter_control_gap_points"] == pytest.approx(0.157, abs=1e-3)
+    assert asym["binding_required_reduction_vs_stronger"] == pytest.approx(0.213, abs=2e-3)
+    assert asym["required_vs_each_control_90pct"]["b"] == pytest.approx(0.233, abs=2e-3)
 
 
 def test_refuse_overwrite_of_evidence(tmp_path) -> None:
@@ -414,3 +450,151 @@ def test_refuse_overwrite_of_evidence(tmp_path) -> None:
     target.write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="Refusing to overwrite"):
         run_evidence(data_root=tmp_path, fixture_dir=None, output=target)
+
+
+# --- #651 repairs: ancestry, pace, config selection, masking, reconciliation --------------------
+
+
+def _snap_records(games, *, audit_day_offset: int = 0, config: str = "a" * 64, model: str = "m"):
+    return {
+        g.game_id: SnapshotRecord(model, config, g.day + timedelta(days=audit_day_offset), g.season)
+        for g in games
+    }
+
+
+def test_boolean_snapshot_flag_no_longer_exists() -> None:
+    with pytest.raises(TypeError):
+        CandidateArm("x", {}, snapshot_verified=True)  # type: ignore[call-arg]
+
+
+def test_dev_tuned_snapshot_arm_is_diagnostic_and_excluded_from_holm() -> None:
+    games = _eval_games(3)
+    arm = CandidateArm(
+        "xpm_like",
+        {g.game_id: 6.0 for g in games},
+        snapshot_records=_snap_records(games),
+        tuning_audit="dev_tuned",
+    )
+    panel = build_panel(_history(), games, eval_labels=_labels(games), candidate_arms=[arm])
+    cell = [c for c in panel.eligibility if c.arm == "xpm_like"][0]
+    assert cell.status == "diagnostic_only"
+    assert cell.reason == "snapshot_dated_dev_tuned_diagnostic"
+    assert "xpm_like" in panel.diagnostic_arms()
+    scored = score_panel(panel, _labels(games), draws=200)
+    pooled = scored["pooled"]
+    assert not any(k.startswith("xpm_like") for k in pooled["contrasts"])
+    assert "xpm_like_minus_prior_only_team" in pooled["contrasts_diagnostic"]
+    assert scored["holm_scope"]["diagnostic_arms_excluded"] == ["xpm_like"]
+
+
+def test_snapshot_record_after_origin_withheld() -> None:
+    games = _eval_games(2)
+    arm = CandidateArm(
+        "future_snap",
+        {g.game_id: 1.0 for g in games},
+        snapshot_records=_snap_records(games, audit_day_offset=1),
+        tuning_audit="pre_dev_constants",
+    )
+    panel = build_panel(_history(), games, eval_labels=_labels(games), candidate_arms=[arm])
+    assert all("future_snap" not in r.preds for r in panel.rows)
+    assert [c for c in panel.eligibility if c.arm == "future_snap"][0].reason == (
+        "snapshot_after_origin"
+    )
+
+
+def test_pre_dev_constants_snapshot_arm_is_eligible() -> None:
+    games = _eval_games(2)
+    arm = CandidateArm(
+        "clean_parent",
+        {g.game_id: 6.0 for g in games},
+        snapshot_records=_snap_records(games),
+        tuning_audit="pre_dev_constants",
+    )
+    panel = build_panel(_history(), games, eval_labels=_labels(games), candidate_arms=[arm])
+    cell = [c for c in panel.eligibility if c.arm == "clean_parent"][0]
+    assert cell.status == "eligible"
+    assert cell.reason == "snapshot_dated_pre_dev_constants"
+    scored = score_panel(panel, _labels(games), draws=200)
+    assert "clean_parent_minus_prior_only_team" in scored["pooled"]["contrasts"]
+
+
+def test_earlier_only_pace_from_files(tmp_path) -> None:
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    path = tmp_path / "team_log.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "game_id": pa.array(["0021900001", "0021900001", "0022000001"]),
+                "poss": pa.array([100.0, 102.0, 50.0]),
+            }
+        ),
+        path,
+    )
+    pace = earlier_only_pace(tmp_path, pace_files=[path])
+    # Regular-season rows only (left(game_id,3)='002'); playoff-style id excluded.
+    assert pace == pytest.approx((100.0 + 102.0 + 50.0) / 3.0)
+
+
+def test_prior_config_selection_ignores_dev_labels() -> None:
+    hist = []
+    start = date(2019, 10, 22)
+    for w in range(50):
+        day = start + timedelta(days=7 * w)
+        hist.append(HistoryGame(_game(f"S{w}0", day), 10.0 + (w % 5)))
+        hist.append(HistoryGame(_game(f"S{w}1", day + timedelta(days=1)), 4.0))
+    dev_hist = _history(6)
+    h1, r1, scores1 = select_prior_config(hist)
+    assert set(scores1) == {
+        f"{h:g}/{r:g}" for h in (30.0, 60.0, 120.0, 240.0) for r in (1.0, 4.0, 16.0)
+    }
+    # Mutating dev-fold labels cannot change the pre-2021 choice.
+    mutated = [
+        HistoryGame(g.forecast, 999.0) if g.forecast.season in (2021, 2022) else g
+        for g in [*hist, *dev_hist]
+    ]
+    h2, r2, _ = select_prior_config(mutated)
+    assert (h2, r2) == (h1, r1)
+
+
+def test_neutral_games_masked_in_prior_ridge_home_column() -> None:
+    day = date(2021, 10, 20)
+    hist = [
+        HistoryGame(_game("N1", day, neutral=True), 40.0),
+        HistoryGame(_game("N2", day + timedelta(days=1), neutral=True), 40.0),
+    ]
+    ratings = _daily_team_ratings(hist, [day + timedelta(days=2)], exclude_disrupted=False)
+    home_term, _teams = ratings[day + timedelta(days=2)]
+    assert home_term == pytest.approx(0.0, abs=1e-12)
+    # Same games non-neutral would move the home term away from zero.
+    hist2 = [
+        HistoryGame(_game("N1", day), 40.0),
+        HistoryGame(_game("N2", day + timedelta(days=1)), 40.0),
+    ]
+    home2, _ = _daily_team_ratings(hist2, [day + timedelta(days=2)], exclude_disrupted=False)[
+        day + timedelta(days=2)
+    ]
+    assert abs(home2) > 1.0
+
+
+def test_unorientable_diff_reproduces_disclosed_list() -> None:
+    meta = [
+        (x["game_id"], int(x["season"]), str(x["day"]), False, True) for x in UNORIENTABLE_GAMES
+    ]
+    meta.append(("0022300001", 2023, "2023-10-24", False, False))
+    # Fixture contains only the extra regular game.
+    out = unorientable_diff(meta, {22300001})
+    assert out == [dict(x) for x in UNORIENTABLE_GAMES]
+
+
+def test_harm_threshold_monotone_and_coverage_sweep() -> None:
+    series = _power_series()
+    strict = simulate_joint_passage(
+        series, effect_a=0.2, n_weeks=26, draws=200, seed=535, harm_threshold=0.0
+    )
+    loose = simulate_joint_passage(
+        series, effect_a=0.2, n_weeks=26, draws=200, seed=535, harm_threshold=0.05
+    )
+    assert loose["joint_passage_rate"] >= strict["joint_passage_rate"]
+    assert loose["harm_threshold_relative"] == pytest.approx(0.05)

@@ -10,16 +10,18 @@ and counted, never backfilled with the full fitted stack (issue stop rule).
 
 Fixed control definitions (predeclared here, not selected on the folds):
 
-* ``prior_only_team`` -- the #570 team_daily/prior-only form carried to the
-  development folds. Feature ``x_prior`` is the ridge team-rating difference
-  (designated home minus away) under ``team_outcomes.ridge_team_ratings``
-  semantics with the *fixed* configuration half-life 120 days, ridge 4.0,
-  365-day window (a fixed member of the #39 grid, not selected here): an
-  exponentially weighted ridge of strictly-earlier margins on an
-  unpenalized home column plus +/-1 team columns; the home beta is excluded
-  and ``x_prior = rating[home] - rating[away]``. Prediction form is the #570
-  single-counting form ``home_coef*home_ind + disrupted_coef*disrupted_home
-  + slope*x_prior`` with weekly (Monday) refits on the matured pool
+* ``prior_only_team`` -- feature ``x_prior`` is the ridge team-rating
+  difference (designated home minus away) under
+  ``team_outcomes.ridge_team_ratings`` semantics (the #536 `team_daily` raw
+  construction; the frozen #536 config 60d/ridge 4 was selected on the dev
+  folds and is **not** reused): half-life and ridge are selected by the #39
+  grid on pre-2021 seasons only (2018-2020 targets, recorded in evidence).
+  An exponentially weighted ridge of strictly-earlier margins on an
+  unpenalized home column (0 at neutral sites) plus +/-1 team columns; the
+  home beta is excluded and ``x_prior = rating[home] - rating[away]``.
+  Prediction form mirrors the #570 game-trained single-counting form
+  ``home_coef*home_ind + disrupted_coef*disrupted_home + slope*x_prior``
+  with weekly (Monday) refits on the matured pool
   (``known_ord < checkpoint``), ridge 10.0 on the slope, minimum 30 pool
   games, otherwise a labelled fallback (slope 1, home = mean margin of
   non-neutral pool games, else 0).
@@ -40,10 +42,16 @@ rows carry no outcome, realized-lineup, realized-minute or scoring fields.
 
 Parent (publisher) arms enter as raw ``game_raw`` projections through the
 ``checked_snapshot`` machinery only -- no frozen #349 head, intercept or
-ensemble weight is applied on dev panels. Candidate arms (#639+) enter via
-``CandidateArm`` and are withheld unless an ancestor fit-through strictly
-before every origin (and before 2023-07-01) is given, or the arm is
-snapshot-verified at each origin.
+ensemble weight is applied on dev panels -- scaled by an earlier-only pace
+(mean team-game possessions on pre-2021 seasons; the frozen 99.928… pace is
+a 2021–23 mean and is used only as a labelled sensitivity). Archeology
+matters: most publisher arms selected hyperparameters on the scored dev
+folds (#651 audit in the research doc), so they are `diagnostic_only` here
+(excluded from eligibility contrasts and the Holm family, reported
+separately); only arms with documented pre-dev constants are eligible
+parents. Candidate arms (#639+) enter via ``CandidateArm`` and are withheld
+unless an ancestor fit-through strictly before every origin (and before
+2023-07-01) is given, or real per-origin snapshot records are supplied.
 
 CLI (refuses overwrite; output must stay outside the repository)::
 
@@ -86,14 +94,18 @@ DISRUPTED_SEASON = 2020
 PRIOR_ONLY = "prior_only_team"
 B2B_CONTROL = "b2b_control"
 CONTROL_ARMS: tuple[str, ...] = (PRIOR_ONLY, B2B_CONTROL)
-PRIOR_HALF_LIFE_DAYS = 120.0
+PRIOR_HALF_LIFE_DAYS = 120.0  # synthetic-test default only; real runs select pre-2021
 PRIOR_RIDGE = 4.0
 PRIOR_WINDOW_DAYS = 365
+PRIOR_GRID_HALF_LIVES: tuple[float, ...] = (30.0, 60.0, 120.0, 240.0)  # #39 grid
+PRIOR_GRID_RIDGES: tuple[float, ...] = (1.0, 4.0, 16.0)  # #39 grid
+PRIOR_SELECTION_SEASONS: tuple[int, ...] = (2018, 2019, 2020)  # strictly pre-dev folds
+FROZEN_PACE_2021_23 = 99.92825203252032  # in-fold constant: labelled sensitivity only
+LF_607_TOLERANCE = 0.05  # fixture full-pool vs #607 common-pool LF MSE (2 exclusions)
 WEEKLY_SLOPE_RIDGE = 10.0
 B2B_PENALTY = 100.0
 DISRUPTED_PENALTY = 100.0
 MIN_TRAIN_GAMES = 30
-EXPECTED_PACE = 99.92825203252032
 
 MIN_ABS_REDUCTION = 0.05
 MIN_REL_REDUCTION = 0.01
@@ -275,16 +287,37 @@ class HistoryGame:
 
 
 @dataclass(frozen=True)
+class SnapshotRecord:
+    """Per-origin snapshot identity extracted from a real adapter snapshot.
+
+    There is deliberately no boolean "verified" flag: callers must supply the
+    (model_id, config_hash, as_of_date, season) of the actual snapshot object
+    used at each origin, which the builder checks fail-closed.
+    """
+
+    model_id: str
+    config_hash: str
+    as_of_date: date
+    season: int
+
+
+TUNING_AUDITS: tuple[str, ...] = ("pre_dev_constants", "dev_tuned", "tuning_unverified")
+
+
+@dataclass(frozen=True)
 class CandidateArm:
     name: str
     predictions: Mapping[str, float]
     ancestor_fit_through: date | None = None
-    snapshot_verified: bool = False
+    snapshot_records: Mapping[str, SnapshotRecord] | None = None
+    tuning_audit: str = "tuning_unverified"
     ancestor_label: str = ""
 
     def __post_init__(self) -> None:
         if not self.name:
             raise ValueError("CandidateArm needs a name")
+        if self.tuning_audit not in TUNING_AUDITS:
+            raise ValueError(f"{self.name}: unknown tuning_audit {self.tuning_audit!r}")
         for key, value in self.predictions.items():
             if not np.isfinite(value):
                 raise ValueError(f"{self.name}: non-finite prediction for {key}")
@@ -294,6 +327,8 @@ class CandidateArm:
 class PanelConfig:
     exclude_disrupted_from_fit: bool = False
     min_train: int = MIN_TRAIN_GAMES
+    prior_half_life: float = PRIOR_HALF_LIFE_DAYS
+    prior_ridge: float = PRIOR_RIDGE
 
 
 @dataclass(frozen=True)
@@ -354,36 +389,57 @@ class Panel:
                     seen.append(arm)
         return tuple(seen)
 
+    def eligible_arms(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(c.arm for c in self.eligibility if c.status == "eligible"))
+
+    def diagnostic_arms(self) -> tuple[str, ...]:
+        return tuple(
+            dict.fromkeys(c.arm for c in self.eligibility if c.status == "diagnostic_only")
+        )
+
 
 # --- prior-only feature (per-day ridge cache) ------------------------------------------
 
 
 def _daily_team_ratings(
-    labeled_sorted: Sequence[HistoryGame], days: Sequence[date], *, exclude_disrupted: bool
-) -> dict[date, dict[str, float]]:
-    """Ridge team ratings per origin day from strictly-earlier games only."""
+    labeled_sorted: Sequence[HistoryGame],
+    days: Sequence[date],
+    *,
+    exclude_disrupted: bool,
+    half_life: float = PRIOR_HALF_LIFE_DAYS,
+    ridge: float = PRIOR_RIDGE,
+) -> dict[date, tuple[float, dict[str, float]]]:
+    """Ridge (home, team ratings) per origin day, strictly-earlier games only.
+
+    Neutral-site history games contribute 0 to the home column (masking in
+    the prior ridge, not only in weekly calibration).
+    """
+    import bisect
+
     by_day_teams: dict[date, set[str]] = {}
     for g in labeled_sorted:
         by_day_teams.setdefault(g.forecast.day, set()).update(
             (g.forecast.home_team, g.forecast.away_team)
         )
-    out: dict[date, dict[str, float]] = {}
+    out: dict[date, tuple[float, dict[str, float]]] = {}
+    labeled = list(labeled_sorted)
+    labeled_days = [g.forecast.day for g in labeled]
     seen_teams: set[str] = set()
     pos = 0
-    labeled = list(labeled_sorted)
     for day in sorted(set(days)):
         while pos < len(labeled) and labeled[pos].forecast.day < day:
             seen_teams.update((labeled[pos].forecast.home_team, labeled[pos].forecast.away_team))
             pos += 1
         teams = sorted(seen_teams | by_day_teams.get(day, set()))
         if not teams:
-            out[day] = {}
+            out[day] = (0.0, {})
             continue
         column = {t: i + 1 for i, t in enumerate(teams)}
+        lo = bisect.bisect_left(labeled_days, date.fromordinal(day.toordinal() - PRIOR_WINDOW_DAYS))
         rows: list[FloatArray] = []
         response: list[float] = []
         weights: list[float] = []
-        for g in labeled[:pos]:
+        for g in labeled[lo:pos]:
             fg = g.forecast
             age = (day - fg.day).days
             if not 1 <= age <= PRIOR_WINDOW_DAYS:
@@ -391,21 +447,78 @@ def _daily_team_ratings(
             if exclude_disrupted and fg.disrupted:
                 continue
             x = np.zeros(len(teams) + 1)
-            x[0], x[column[fg.home_team]], x[column[fg.away_team]] = 1.0, 1.0, -1.0
+            x[0] = fg.home_ind
+            x[column[fg.home_team]], x[column[fg.away_team]] = 1.0, -1.0
             rows.append(x)
             response.append(g.margin)
-            weights.append(0.5 ** (age / PRIOR_HALF_LIFE_DAYS))
+            weights.append(0.5 ** (age / half_life))
         if not rows:
-            out[day] = dict.fromkeys(teams, 0.0)
+            out[day] = (0.0, dict.fromkeys(teams, 0.0))
             continue
         design = np.asarray(rows, dtype=np.float64)
         y = np.asarray(response, dtype=np.float64)
         w = np.asarray(weights, dtype=np.float64)
-        penalty = PRIOR_RIDGE * np.eye(len(teams) + 1)
+        penalty = ridge * np.eye(len(teams) + 1)
         penalty[0, 0] = 0.0
-        beta = np.linalg.solve(design.T @ (design * w[:, None]) + penalty, design.T @ (w * y))
-        out[day] = {t: float(beta[column[t]]) for t in teams}
+        if not np.any(design[:, 0]):
+            # All-neutral history window: home column is identically zero.
+            sub = design[:, 1:]
+            beta_sub = np.linalg.solve(
+                sub.T @ (sub * w[:, None]) + ridge * np.eye(len(teams)), sub.T @ (w * y)
+            )
+            beta = np.concatenate([[0.0], beta_sub])
+        else:
+            beta = np.linalg.solve(design.T @ (design * w[:, None]) + penalty, design.T @ (w * y))
+        out[day] = (float(beta[0]), {t: float(beta[column[t]]) for t in teams})
     return out
+
+
+def select_prior_config(
+    labeled: Sequence[HistoryGame],
+    *,
+    selection_seasons: Sequence[int] = PRIOR_SELECTION_SEASONS,
+    exclude_disrupted: bool = False,
+) -> tuple[float, float, dict[str, float]]:
+    """#39 grid choice scored on pre-dev seasons only (true OOF for dev folds).
+
+    Targets are regular games in ``selection_seasons``; each prediction is
+    home_term + team diff from strictly-earlier games (select_team_config
+    semantics). Tie-break mirrors #39: best RMSE, then (half_life, ridge).
+    Games in or after the dev folds never enter the choice.
+    """
+    if any(s >= min(DEV_FOLDS) for s in selection_seasons):
+        raise ValueError("prior selection seasons must precede the dev folds")
+    labeled_sorted = sorted(labeled, key=lambda g: (g.forecast.day, g.forecast.game_id))
+    targets = [g for g in labeled_sorted if g.forecast.season in selection_seasons]
+    if not targets:
+        raise ValueError("no pre-dev selection targets")
+    scores: dict[str, float] = {}
+    best: tuple[float, float, float] | None = None  # (rmse, half_life, ridge)
+    for half_life in PRIOR_GRID_HALF_LIVES:
+        for ridge in PRIOR_GRID_RIDGES:
+            ratings = _daily_team_ratings(
+                labeled_sorted,
+                [g.forecast.day for g in targets],
+                exclude_disrupted=exclude_disrupted,
+                half_life=half_life,
+                ridge=ridge,
+            )
+            errs = []
+            for g in targets:
+                home_term, team_ratings = ratings[g.forecast.day]
+                pred = (
+                    home_term * g.forecast.home_ind
+                    + team_ratings.get(g.forecast.home_team, 0.0)
+                    - team_ratings.get(g.forecast.away_team, 0.0)
+                )
+                errs.append(pred - g.margin)
+            rmse = float(np.sqrt(np.mean(np.square(np.asarray(errs)))))
+            scores[f"{half_life:g}/{ridge:g}"] = rmse
+            key = (rmse, half_life, ridge)
+            if best is None or key < best:
+                best = key
+    assert best is not None
+    return float(best[1]), float(best[2]), scores
 
 
 def compute_prior_diffs(
@@ -413,6 +526,8 @@ def compute_prior_diffs(
     games: Sequence[ForecastGame],
     *,
     exclude_disrupted: bool = False,
+    half_life: float = PRIOR_HALF_LIFE_DAYS,
+    ridge: float = PRIOR_RIDGE,
 ) -> dict[str, float]:
     """``x_prior`` per game from strictly-earlier labeled games only."""
     labeled_sorted = sorted(labeled, key=lambda g: (g.forecast.day, g.forecast.game_id))
@@ -420,10 +535,12 @@ def compute_prior_diffs(
         labeled_sorted,
         [g.day for g in games] + [g.forecast.day for g in labeled_sorted],
         exclude_disrupted=exclude_disrupted,
+        half_life=half_life,
+        ridge=ridge,
     )
     out: dict[str, float] = {}
     for fg in list(games) + [g.forecast for g in labeled_sorted]:
-        day_ratings = ratings.get(fg.day, {})
+        _home, day_ratings = ratings.get(fg.day, (0.0, {}))
         out[fg.game_id] = float(
             day_ratings.get(fg.home_team, 0.0) - day_ratings.get(fg.away_team, 0.0)
         )
@@ -493,38 +610,84 @@ def _predict_control(
 # --- candidate-arm eligibility -------------------------------------------------------------
 
 
+def _snapshot_reason(record: SnapshotRecord | None, game: ForecastGame) -> str | None:
+    if record is None:
+        return "missing_snapshot_record"
+    if record.as_of_date > game.day:
+        return "snapshot_after_origin"
+    if record.season != game.season:
+        return "snapshot_season_mismatch"
+    if len(record.config_hash) != 64 or any(
+        c not in "0123456789abcdef" for c in record.config_hash.lower()
+    ):
+        return "snapshot_config_hash_invalid"
+    if not record.model_id:
+        return "snapshot_model_id_missing"
+    return None
+
+
 def _arm_support(
     arm: CandidateArm, eval_games: Sequence[ForecastGame]
-) -> tuple[dict[str, str | None], str]:
-    """Per-game reason (None = supported) plus a cell-level summary reason."""
+) -> tuple[dict[str, str | None], str, str]:
+    """Per-game reason (None=supported), summary reason, eligibility tier.
+
+    Tier is `eligible` only for (a) a dated ancestor strictly before every
+    origin, or (b) valid snapshot records with tuning_audit pre_dev_constants.
+    Snapshot-dated arms with dev-tuned/unverified tuning are `diagnostic_only`
+    (summary `snapshot_dated_tuning_unverified` / `..._dev_tuned_diagnostic`);
+    a snapshot record alone never claims a clean ancestor date.
+    """
     eval_ids = {g.game_id for g in eval_games}
     extra = sorted(set(arm.predictions) - eval_ids)
     if extra:
         raise ValueError(f"{arm.name}: predictions for unexpected keys {extra[:3]}")
+    if arm.snapshot_records is not None:
+        extra_rec = sorted(set(arm.snapshot_records) - eval_ids)
+        if extra_rec:
+            raise ValueError(f"{arm.name}: snapshot records for unexpected keys {extra_rec[:3]}")
     reasons: dict[str, str | None] = {}
     if arm.ancestor_fit_through is not None and arm.ancestor_fit_through >= DEV_CUTOFF:
         for g in eval_games:
             reasons[g.game_id] = "ancestor_fit_through_on_or_after_dev_cutoff_2023_07_01"
-        return reasons, "ancestor_fit_through_on_or_after_dev_cutoff_2023_07_01"
-    if arm.ancestor_fit_through is None and not arm.snapshot_verified:
+        return reasons, "ancestor_fit_through_on_or_after_dev_cutoff_2023_07_01", "withheld"
+    if arm.ancestor_fit_through is None and arm.snapshot_records is None:
         for g in eval_games:
-            reasons[g.game_id] = "ancestor_fit_through_unverifiable"
-        return reasons, "ancestor_fit_through_unverifiable"
+            reasons[g.game_id] = "no_dated_ancestry_supplied"
+        return reasons, "no_dated_ancestry_supplied", "withheld"
+    tier = "eligible"
+    snap_summary = "ancestor_strictly_before_every_origin"
+    if arm.ancestor_fit_through is None and arm.snapshot_records is not None:
+        identities = {(r.model_id, r.config_hash) for r in arm.snapshot_records.values()}
+        if len(identities) > 1:
+            for g in eval_games:
+                reasons[g.game_id] = "snapshot_identity_inconsistent"
+            return reasons, "snapshot_identity_inconsistent", "withheld"
+        if arm.tuning_audit == "dev_tuned":
+            tier, snap_summary = "diagnostic_only", "snapshot_dated_dev_tuned_diagnostic"
+        elif arm.tuning_audit == "tuning_unverified":
+            tier, snap_summary = "diagnostic_only", "snapshot_dated_tuning_unverified"
+        else:
+            snap_summary = "snapshot_dated_pre_dev_constants"
     for g in eval_games:
         if g.game_id not in arm.predictions:
             reasons[g.game_id] = "missing_prediction"
         elif arm.ancestor_fit_through is not None and g.day <= arm.ancestor_fit_through:
             reasons[g.game_id] = "ancestor_fit_not_strictly_before_origin"
+        elif arm.ancestor_fit_through is None and arm.snapshot_records is not None:
+            reasons[g.game_id] = _snapshot_reason(arm.snapshot_records.get(g.game_id), g)
         else:
             reasons[g.game_id] = None
     supported = sum(1 for v in reasons.values() if v is None)
     if supported == len(eval_games):
-        summary = "ancestor_strictly_before_every_origin"
+        summary = snap_summary
     elif supported == 0:
         summary = sorted({v for v in reasons.values() if v})[0] if reasons else "no_games"
+        tier = "withheld"
     else:
         summary = "partial_support_see_ledger"
-    return reasons, summary
+        if tier == "eligible":
+            tier = "withheld"
+    return reasons, summary, tier
 
 
 # --- panel builder --------------------------------------------------------------------------
@@ -579,7 +742,11 @@ def build_panel(
         list(hist_sorted) + labeled_eval, key=lambda g: (g.forecast.day, g.forecast.game_id)
     )
     x_prior = compute_prior_diffs(
-        labeled_all, eval_sorted, exclude_disrupted=cfg.exclude_disrupted_from_fit
+        labeled_all,
+        eval_sorted,
+        exclude_disrupted=cfg.exclude_disrupted_from_fit,
+        half_life=cfg.prior_half_life,
+        ridge=cfg.prior_ridge,
     )
 
     # Weekly checkpoints per fold (first game date of each Monday week).
@@ -631,12 +798,12 @@ def build_panel(
                 }
             )
 
-    support_by_arm: dict[str, tuple[CandidateArm, dict[str, str | None], str]] = {}
+    support_by_arm: dict[str, tuple[CandidateArm, dict[str, str | None], str, str]] = {}
     for arm in candidate_arms:
         if arm.name in CONTROL_ARMS or arm.name in support_by_arm:
             raise ValueError(f"duplicate or control-colliding arm name {arm.name}")
-        reasons, summary = _arm_support(arm, eval_sorted)
-        support_by_arm[arm.name] = (arm, reasons, summary)
+        reasons, summary, tier = _arm_support(arm, eval_sorted)
+        support_by_arm[arm.name] = (arm, reasons, summary, tier)
 
     rows: list[ForecastRow] = []
     ledger: list[dict[str, Any]] = []
@@ -652,7 +819,7 @@ def build_panel(
         if w_b2b.fallback:
             fallback.append(B2B_CONTROL)
         withheld: list[tuple[str, str]] = []
-        for name, (arm, reasons, _summary) in support_by_arm.items():
+        for name, (arm, reasons, _summary, _tier) in support_by_arm.items():
             reason = reasons[g.game_id]
             if reason is None:
                 preds[name] = float(arm.predictions[g.game_id])
@@ -731,17 +898,22 @@ def build_panel(
                     len(fold_games),
                 )
             )
-        for name, (arm, reasons, summary) in support_by_arm.items():
+        for name, (arm, reasons, summary, tier) in support_by_arm.items():
             supported = sum(1 for g in fold_games if reasons[g.game_id] is None)
-            status = "eligible" if supported == len(fold_games) else "withheld"
+            if tier == "diagnostic_only" and supported > 0:
+                status = "diagnostic_only"
+            elif tier == "eligible" and supported == len(fold_games):
+                status = "eligible"
+            else:
+                status = "withheld"
             eligibility.append(
                 EligibilityCell(
                     fold,
                     name,
                     arm.ancestor_label
                     or (
-                        "checked_snapshot_at_origin"
-                        if arm.snapshot_verified
+                        "per_origin_snapshot_records"
+                        if arm.snapshot_records is not None
                         else "candidate_supplied"
                     ),
                     arm.ancestor_fit_through,
@@ -862,8 +1034,17 @@ def score_panel(
     draws: int = BOOTSTRAP_DRAWS,
     seed: int = BOOTSTRAP_SEED,
 ) -> dict[str, Any]:
-    """Score panel arms against separate labels; paired sets include fallbacks."""
+    """Score panel arms against separate labels; paired sets include fallbacks.
+
+    Holm scope (declared): three families -- fold 2021, fold 2022, pooled --
+    each over the *eligible* contrasts only (b2b-vs-prior plus eligible arms
+    vs both controls). Diagnostic-only arms (dev-tuned / tuning-unverified
+    ancestry) are scored and contrasted separately, labelled, and excluded
+    from every Holm family.
+    """
     arms = list(panel.arms())
+    eligible = set(panel.eligible_arms()) | set(CONTROL_ARMS)
+    diagnostic = set(panel.diagnostic_arms()) - eligible
     extra = sorted(set(labels) - {r.game_id for r in panel.rows})
     if extra:
         raise ValueError(f"labels for unexpected keys {extra[:3]}")
@@ -888,29 +1069,31 @@ def score_panel(
                 "mae": float(np.mean(np.abs(err))),
                 "bias_actual_minus_pred": float(np.mean(err)),
             }
-        contrasts: dict[str, Any] = {}
-        pairs: list[tuple[str, str]] = [(B2B_CONTROL, PRIOR_ONLY)]
-        for arm in arms:
-            if arm not in CONTROL_ARMS:
-                pairs += [(arm, PRIOR_ONLY), (arm, B2B_CONTROL)]
-        for cand, ctrl in pairs:
+
+        def _contrast(cand: str, ctrl: str) -> dict[str, Any]:
             common = [r for r in scored_rows if cand in r.preds and ctrl in r.preds]
             if len(common) < 2:
-                contrasts[f"{cand}_minus_{ctrl}"] = {
-                    "n_paired": len(common),
-                    "week": None,
-                    "game": None,
-                }
-                continue
+                return {"n_paired": len(common), "week": None, "game": None}
             cy = np.array([float(labels[r.game_id]) for r in common], dtype=np.float64)
             cc = np.array([float(r.preds[cand]) for r in common], dtype=np.float64)
             ct = np.array([float(r.preds[ctrl]) for r in common], dtype=np.float64)
             cw = np.array([r.week_monday_ord for r in common], dtype=np.int64)
-            contrasts[f"{cand}_minus_{ctrl}"] = {
+            return {
                 "n_paired": len(common),
                 "week": paired_bootstrap(cy, cc, ct, cw, draws=draws, seed=seed, cluster="week"),
                 "game": paired_bootstrap(cy, cc, ct, cw, draws=draws, seed=seed, cluster="game"),
             }
+
+        contrasts: dict[str, Any] = {
+            f"{B2B_CONTROL}_minus_{PRIOR_ONLY}": _contrast(B2B_CONTROL, PRIOR_ONLY)
+        }
+        for arm in sorted(eligible - set(CONTROL_ARMS)):
+            contrasts[f"{arm}_minus_{PRIOR_ONLY}"] = _contrast(arm, PRIOR_ONLY)
+            contrasts[f"{arm}_minus_{B2B_CONTROL}"] = _contrast(arm, B2B_CONTROL)
+        contrasts_diagnostic: dict[str, Any] = {}
+        for arm in sorted(diagnostic):
+            contrasts_diagnostic[f"{arm}_minus_{PRIOR_ONLY}"] = _contrast(arm, PRIOR_ONLY)
+            contrasts_diagnostic[f"{arm}_minus_{B2B_CONTROL}"] = _contrast(arm, B2B_CONTROL)
         pvals = {
             name: (con["week"]["p_two_sided"] if con.get("week") else None)
             for name, con in contrasts.items()
@@ -923,7 +1106,10 @@ def score_panel(
             "n_weeks": weeks_n,
             "arms": arm_scores,
             "contrasts": contrasts,
+            "contrasts_diagnostic": contrasts_diagnostic,
+            "contrasts_diagnostic_label": "diagnostic_only_unadjusted_excluded_from_holm_family",
             "holm_week": holm_family(pvals),
+            "holm_scope_family_size": len(contrasts),
         }
 
     folds: dict[str, Any] = {}
@@ -933,6 +1119,11 @@ def score_panel(
         "folds": folds,
         "pooled": block(list(panel.rows)),
         "label_source": "separate_labels_mapping_joined_only_at_scoring",
+        "holm_scope": {
+            "families": ["fold_2021", "fold_2022", "pooled"],
+            "eligible_arms": sorted(eligible),
+            "diagnostic_arms_excluded": sorted(diagnostic),
+        },
     }
 
 
@@ -1010,15 +1201,35 @@ def analytic_illustration(
         }
 
     a, b = side(sd_a, rmse_a), side(sd_b, rmse_b)
+    # Unified scale: effects are stated vs the STRONGER (lower-RMSE) control.
+    # A reduction E vs the stronger control is E + gap vs the weaker control
+    # (gap = RMSE_weaker - RMSE_stronger), so the weaker-control requirement
+    # expressed on the stronger scale is req_weaker - gap. Binding is the max.
+    if rmse_a <= rmse_b:
+        stronger, weaker, gap = "a", "b", rmse_b - rmse_a
+        req_stronger = float(a["req_effect_90pct_one_control"])
+        req_weaker_on_stronger_scale = float(b["req_effect_90pct_one_control"]) - gap
+    else:
+        stronger, weaker, gap = "b", "a", rmse_a - rmse_b
+        req_stronger = float(b["req_effect_90pct_one_control"])
+        req_weaker_on_stronger_scale = float(a["req_effect_90pct_one_control"]) - gap
     return {
         "n_games": int(n_games),
         "control_a": a,
         "control_b": b,
-        "req_effect_80pct_joint_union_bound": max(
-            float(a["req_effect_90pct_one_control"]), float(b["req_effect_90pct_one_control"])
-        ),
+        "stronger_control": stronger,
+        "weaker_control": weaker,
+        "inter_control_gap_points": float(gap),
+        "required_vs_each_control_90pct": {
+            "a": float(a["req_effect_90pct_one_control"]),
+            "b": float(b["req_effect_90pct_one_control"]),
+        },
+        "binding_required_reduction_vs_stronger": max(req_stronger, req_weaker_on_stronger_scale),
+        "required_vs_weaker_expressed_on_stronger_scale": req_weaker_on_stronger_scale,
+        "req_effect_80pct_joint_union_bound": max(req_stronger, req_weaker_on_stronger_scale),
         "note": "90% per control suffices for >=80% joint by union bound (roadmap); "
-        "gates use max(0.05, 1% RMSE, 1.96*SE) per control.",
+        "gates use max(0.05, 1% RMSE, 1.96*SE) per control; binding requirement is "
+        "reduction vs the stronger control with the inter-control gap accounted.",
     }
 
 
@@ -1031,6 +1242,7 @@ def simulate_joint_passage(
     seed: int = BOOTSTRAP_SEED,
     coverage: float = 1.0,
     base: str = "a",
+    harm_threshold: float = SAFETY_MAX_REL_HARM,
 ) -> dict[str, Any]:
     """Empirical week-resample joint-passage simulation vs BOTH controls.
 
@@ -1074,6 +1286,7 @@ def simulate_joint_passage(
         "joint": 0,
     }
     achieved_other: list[float] = []
+    achieved_base: list[float] = []
     structure_ok = n_weeks >= MIN_WEEKS and coverage >= MIN_COVERAGE
     slice_idx = np.flatnonzero(series.slice_mask)
     for _ in range(int(draws)):
@@ -1090,6 +1303,7 @@ def simulate_joint_passage(
         delta_base = r_chal - r_base
         delta_other = r_chal - r_other
         achieved_other.append(-delta_other)
+        achieved_base.append(-delta_base)
         # SE(delta) approx: cluster-robust var of mean(d) scaled to replicate n.
         se_delta_base = (
             math.sqrt(var_w_base * (y.size / n_eff)) / (2.0 * max(r_base, 1e-9))
@@ -1114,7 +1328,7 @@ def simulate_joint_passage(
             if ns > 0:
                 r_chal_s = math.sqrt(float(np.sum(ws * se_chal[slice_idx]) / ns))
                 r_base_s = math.sqrt(float(np.sum(ws * se_base[slice_idx]) / ns))
-                slice_ok = (r_chal_s - r_base_s) <= SAFETY_MAX_REL_HARM * r_base_s
+                slice_ok = (r_chal_s - r_base_s) <= float(harm_threshold) * r_base_s
         gates["slice_harm_ok"] += int(slice_ok)
         if structure_ok and pass_base and pass_other and slice_ok:
             gates["joint"] += 1
@@ -1122,6 +1336,7 @@ def simulate_joint_passage(
     return {
         "effect_vs_base_points": float(effect_a),
         "base": base,
+        "harm_threshold_relative": float(harm_threshold),
         "n_weeks": int(n_weeks),
         "coverage_assumed": float(coverage),
         "structure_gate_ok": bool(structure_ok),
@@ -1131,6 +1346,7 @@ def simulate_joint_passage(
         "pass_vs_other_rate": gates["point_and_ci_vs_other"] / d,
         "slice_ok_rate": gates["slice_harm_ok"] / d,
         "joint_passage_rate": gates["joint"] / d,
+        "achieved_reduction_vs_base_mean": float(np.mean(achieved_base)) if achieved_base else None,
         "achieved_reduction_vs_other_mean": float(np.mean(achieved_other))
         if achieved_other
         else None,
@@ -1147,6 +1363,8 @@ def required_weeks_scan(
     draws: int = 1000,
     seed: int = BOOTSTRAP_SEED,
     coverage: float = 1.0,
+    base: str = "a",
+    harm_threshold: float = SAFETY_MAX_REL_HARM,
 ) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for effect in effects:
@@ -1160,6 +1378,8 @@ def required_weeks_scan(
                 draws=draws,
                 seed=seed,
                 coverage=coverage,
+                base=base,
+                harm_threshold=harm_threshold,
             )
             cells.append(cell)
             if first80 is None and cell["joint_passage_rate"] >= 0.80:
@@ -1200,6 +1420,104 @@ def reconciliation_record() -> dict[str, Any]:
     }
 
 
+def recompute_unorientable(data_root: Path, fixture_dir: Path) -> list[dict[str, Any]]:
+    """Recompute the 10 unorientable games from loader-vs-fixture keys."""
+    from bil.evaluation import m12_reference as ref
+    from bil.models.darko import validation as darko
+    from bil.models.expected_impact_outer import ADDENDUM, parse_config
+
+    fixture = ref.read_fixture(fixture_dir)
+    games_arr = fixture.games
+    regular = ~np.asarray(games_arr["playoff"], dtype=bool)
+    fixture_ids = {int(x) for x in np.asarray(games_arr["game_id"])[regular].tolist()}
+    _logs, loader_games = darko._load_all_logs_and_games(
+        data_root / "raw", parse_config(ADDENDUM.read_text())
+    )
+    meta = [
+        (
+            str(g.game_id).strip(),
+            int(g.season),
+            g.day.isoformat(),
+            bool(g.playoff),
+            g.home is None or g.away is None,
+        )
+        for g in loader_games
+    ]
+    return unorientable_diff(meta, fixture_ids)
+
+
+def unorientable_diff(
+    loader_meta: Sequence[tuple[str, int, str, bool, bool]], fixture_ids: set[int]
+) -> list[dict[str, Any]]:
+    """Pure loader-vs-fixture set diff (testable without the real loader)."""
+    out: list[dict[str, Any]] = []
+    for gid, season, day, playoff, unoriented in loader_meta:
+        if season not in (2023, 2024, 2025) or playoff:
+            continue
+        gid_int = int(gid)
+        if gid_int not in fixture_ids:
+            out.append(
+                {
+                    "game_id": f"{gid_int:010d}",
+                    "season": season,
+                    "day": day,
+                    "reason": "home_away_none_in_loader"
+                    if unoriented
+                    else "absent_from_fixture_keys",
+                }
+            )
+    out.sort(key=lambda r: (r["day"], r["game_id"]))
+    return out
+
+
+def recompute_possession_mismatches(data_root: Path, fixture_dir: Path) -> list[dict[str, Any]]:
+    """Recompute panel-vs-fixture y disagreements on common possession keys."""
+    import os
+
+    from bil.evaluation import m12_reference as ref
+    from bil.models.m12_impact import load_possession_panel
+    from bil.models.m12_possession_grading import _possession_seqs, common_indices
+
+    # The reused panel loader anchors its cohort registration at the repo root.
+    repo = Path(__file__).resolve().parents[3]
+    if (repo / "docs" / "research" / "expanded-rapm-cohort-v1.json").is_file():
+        os.chdir(repo)
+    split_root = data_root / "processed" / "stint-split-v1-reviewed"
+    panel, _audits = load_possession_panel(data_root, split_root, (2023, 2024, 2025))
+    seq = _possession_seqs(split_root, (2023, 2024, 2025), panel)
+    fixture = ref.read_fixture(fixture_dir)
+    poss = fixture.possessions
+    fx_season = np.asarray(poss["season"])
+    fx_playoff = np.asarray(poss["playoff"], dtype=bool)
+    fx_code = np.asarray(poss["game_id"], dtype=np.int64) * 1_000_000 + np.asarray(
+        poss["possession_seq"], dtype=np.int64
+    )
+    fx_y = np.asarray(poss["y"], dtype=np.float64)
+    panel_keys_all = panel.game_code.astype(np.int64) * 1_000_000 + seq.astype(np.int64)
+    fold_by_season = {2023: "gold_2023_24", 2024: "gold_2024_25", 2025: "silver_2025_26"}
+    out: list[dict[str, Any]] = []
+    for season in (2023, 2024, 2025):
+        pmask = np.flatnonzero(panel.season == season)
+        pkeys = panel_keys_all[pmask]
+        fidx = np.flatnonzero((fx_season == season) & ~fx_playoff)
+        left, right = common_indices(pkeys.tolist(), fx_code[fidx].tolist())
+        y_panel = panel.y_pp100[pmask[left]]
+        y_fixture = fx_y[fidx[right]]
+        for j in np.flatnonzero(y_panel != y_fixture):
+            code = int(pkeys[left[j]])
+            out.append(
+                {
+                    "fold": fold_by_season[season],
+                    "game_id": f"{code // 1_000_000:010d}",
+                    "possession_seq": int(code % 1_000_000),
+                    "panel_y_pp100": float(y_panel[j]),
+                    "fixture_y_pp100": float(y_fixture[j]),
+                    "reason": "panel_vs_fixture_y_disagreement_excluded_by_607",
+                }
+            )
+    return out
+
+
 def reproduction_from_fixture(fixture_dir: Path) -> dict[str, Any]:
     """Reproduce #536 Gold/Silver counts+MSEs; spot-check #570/#607 headlines."""
     from bil.evaluation import m12_reference as ref
@@ -1231,6 +1549,10 @@ def reproduction_from_fixture(fixture_dir: Path) -> dict[str, Any]:
         raise ValueError(f"#570 ten-arm Gold RMSE spot-check drift: {gold_ten}")
     if abs(gold_team - PUBLISHED_570["gold_pooled"]["team_daily_rmse"]) > 1e-3:
         raise ValueError(f"#570 team_daily Gold RMSE spot-check drift: {gold_team}")
+    if abs(lf_mse - PUBLISHED_607["ten_arm_level_free_mse_common"]) > LF_607_TOLERANCE:
+        raise ValueError(
+            f"#607 LF MSE spot-check drift beyond tolerance {LF_607_TOLERANCE}: {lf_mse}"
+        )
     return {
         "verify_fixture": summary,
         "pinned_536": PINNED_536,
@@ -1243,7 +1565,11 @@ def reproduction_from_fixture(fixture_dir: Path) -> dict[str, Any]:
         "spot_checks_vs_607_published": {
             "gold_ten_arm_level_free_mse_fixture_full_pool": lf_mse,
             "published_607_common_pool": PUBLISHED_607["ten_arm_level_free_mse_common"],
-            "note": "difference is the 2 excluded y-mismatch possessions (#607) plus common-pool restriction",
+            "tolerance": LF_607_TOLERANCE,
+            "within_tolerance": bool(
+                abs(lf_mse - PUBLISHED_607["ten_arm_level_free_mse_common"]) <= LF_607_TOLERANCE
+            ),
+            "note": "difference is the 2 excluded y-mismatch possessions (#607) plus common-pool restriction; fails closed above tolerance",
         },
         "fixture_manifest_sha256": str(fixture.manifest.get("manifest_sha256", "")),
         "stress_only_label": "full_536_reference_post_selection_stress_only_not_in_dev_panels",
@@ -1407,12 +1733,96 @@ def _load_dev_inputs(
     return history, eval_games, labels, expected, missing_reasons, meta
 
 
+# Ancestry audit (#651 B1): arm -> (tuning_audit, producer/selection evidence).
+ARM_AUDIT: dict[str, tuple[str, str]] = {
+    "epm_v2": (
+        "dev_tuned",
+        "epm/v2_select.py:303 selection over DEV_SEASONS (epm/v2_inputs.py:40 DEV_SEASONS=(2021,2022))",
+    ),
+    "ei_daily": (
+        "tuning_unverified",
+        "M9.6 rating-cache archive shared with darko_dpm (lebron/validation.py:101-102); "
+        "no separately traced pre-dev selection",
+    ),
+    "darko_dpm": (
+        "dev_tuned",
+        "darko/validation.py:441-461 temporal/penalty grid selected on 2021/2022 blocks",
+    ),
+    "lebron": (
+        "dev_tuned",
+        "lebron/validation.py:94 CALIBRATION_SEASONS=(2021,2022); ll.105-106 in-sample "
+        "development pairs for lambda/half-life selection",
+    ),
+    "openrapm": (
+        "tuning_unverified",
+        "openrapm/development.py:28 DEVELOPMENT_SEASONS includes 2021,2022 (dev window)",
+    ),
+    "pipm_classic": (
+        "pre_dev_constants",
+        "pipm-freeze-v1 selected_parameters: none (S5 published constants)",
+    ),
+    "bpm_bpm2": (
+        "pre_dev_constants",
+        "bpm-freeze-v3 selected_parameters: none; S8 constants fit 1996-2016",
+    ),
+    "xpm": (
+        "dev_tuned",
+        "xpm/rapm.py:444-453 select_hyperparameters over DEV_SEASONS (xpm/rapm.py:69); call site :688",
+    ),
+    "current_pulse": (
+        "tuning_unverified",
+        "pulse/season.py:14-16 REML penalties on three seasons before each rated season; "
+        "drift-arm selection not fully traced here",
+    ),
+    "arc": (
+        "dev_tuned",
+        "arc-loki-freeze-v2 dev_selection manifest; m11-final-comparative-study.md:693 "
+        "outcome-informed arm",
+    ),
+}
+
+
+def earlier_only_pace(
+    data_root: Path,
+    seasons: Sequence[int] = (2018, 2019, 2020),
+    *,
+    pace_files: Sequence[Path] | None = None,
+) -> float:
+    """Mean team-game possessions (same `poss` column as #39) on pre-2021 seasons."""
+    import duckdb
+
+    if pace_files is not None:
+        paths = [str(p) for p in pace_files]
+    else:
+        from bil.features.box_build import TEAM_LOG
+        from bil.models.rapm.multiseason import SEASON_PINS
+        from bil.models.spm_build import LOG_PINS
+
+        paths = [
+            str(data_root / "raw" / SEASON_PINS[s].label / LOG_PINS[s][0] / TEAM_LOG)
+            for s in seasons
+        ]
+    with duckdb.connect(config={"threads": 2}) as connection:
+        value = connection.execute(
+            "SELECT avg(poss) FROM read_parquet(?) WHERE left(game_id, 3) = '002'", [paths]
+        ).fetchone()
+    pace = float(value[0])  # type: ignore[index]
+    if not np.isfinite(pace) or pace <= 0:
+        raise ValueError(f"earlier-only pace invalid: {pace}")
+    return pace
+
+
 def _parent_arm_inputs(
-    data_root: Path, eval_games: Sequence[ForecastGame]
+    data_root: Path, eval_games: Sequence[ForecastGame], *, pace: float
 ) -> tuple[list[CandidateArm], list[dict[str, Any]]]:
-    """Raw projected game_raw per publisher arm via checked_snapshot (lazy)."""
+    """Raw projected game_raw per publisher arm via checked_snapshot (lazy).
+
+    Per-origin SnapshotRecords are extracted from the actual adapter
+    snapshots (checked_snapshot), never asserted by flag.
+    """
     from bil.evaluation import m12_reference as ref
     from bil.evaluation.m11 import game_raw
+    from bil.evaluation.m11_ratings import checked_snapshot
     from bil.models.darko import validation as darko
     from bil.models.expected_impact_outer import ADDENDUM, parse_config
     from bil.models.team_outcomes import BoxIndex
@@ -1429,25 +1839,51 @@ def _parent_arm_inputs(
     failures: list[dict[str, Any]] = []
     adapters = ref._adapters(data_root, frozen, list(DEV_FOLDS))
     for name in ref.ARMS:
+        audit, evidence_line = ARM_AUDIT.get(name, ("tuning_unverified", "no audit row"))
         try:
-            raw, fallback = game_raw(
-                dev_games, index, adapters[name], EXPECTED_PACE, view="projected"
-            )
+            raw, fallback = game_raw(dev_games, index, adapters[name], pace, view="projected")
+            records: dict[str, SnapshotRecord] = {}
+            snap_cache: dict[tuple[int, date], Any] = {}
+            for g in eval_games:
+                key = (g.season, g.day)
+                if key not in snap_cache:
+                    snap_cache[key] = checked_snapshot(adapters[name], g.season, g.day)
+                snap = snap_cache[key]
+                records[g.game_id] = SnapshotRecord(
+                    model_id=str(snap.model_id),
+                    config_hash=str(snap.config_hash),
+                    as_of_date=snap.as_of_date,
+                    season=int(snap.season),
+                )
             preds = {g.game_id: float(raw[i]) for i, g in enumerate(eval_games)}
             arms.append(
                 CandidateArm(
                     name=name,
                     predictions=preds,
-                    snapshot_verified=True,
-                    ancestor_label="checked_snapshot_game_raw_projected_raw_no_frozen_head",
+                    snapshot_records=records,
+                    tuning_audit=audit,
+                    ancestor_label=(
+                        "checked_snapshot_records_game_raw_projected_raw_no_frozen_head; "
+                        f"audit={audit}: {evidence_line}"
+                    ),
                 )
             )
             failures.append(
-                {"arm": name, "status": "ok", "mean_cold_fallback_share": float(np.mean(fallback))}
+                {
+                    "arm": name,
+                    "status": "ok",
+                    "tuning_audit": audit,
+                    "mean_cold_fallback_share": float(np.mean(fallback)),
+                }
             )
         except Exception as exc:  # withheld, counted -- never backfilled
             failures.append(
-                {"arm": name, "status": "withheld", "reason": f"{type(exc).__name__}: {exc}"}
+                {
+                    "arm": name,
+                    "status": "withheld",
+                    "tuning_audit": audit,
+                    "reason": f"{type(exc).__name__}: {exc}",
+                }
             )
     return arms, failures
 
@@ -1464,12 +1900,17 @@ def run_evidence(
         raise ValueError(f"Refusing to overwrite existing panel evidence: {output}")
     started = time.perf_counter()
     history, eval_games, labels, expected, missing_reasons, meta = _load_dev_inputs(data_root)
-    parent_arms, parent_status = _parent_arm_inputs(data_root, eval_games)
+    # Prior-only config: #39 grid selected on pre-2021 seasons only (true OOF).
+    sel_half_life, sel_ridge, sel_scores = select_prior_config(history)
+    base_config = PanelConfig(prior_half_life=sel_half_life, prior_ridge=sel_ridge)
+    pace_early = earlier_only_pace(data_root)
+    parent_arms, parent_status = _parent_arm_inputs(data_root, eval_games, pace=pace_early)
     panel = build_panel(
         history,
         eval_games,
         eval_labels=labels,
         candidate_arms=parent_arms,
+        config=base_config,
         expected_game_ids=expected,
         missing_expected_reasons=missing_reasons,
     )
@@ -1480,11 +1921,57 @@ def run_evidence(
         eval_games,
         eval_labels=labels,
         candidate_arms=parent_arms,
-        config=PanelConfig(exclude_disrupted_from_fit=True),
+        config=PanelConfig(
+            exclude_disrupted_from_fit=True,
+            prior_half_life=sel_half_life,
+            prior_ridge=sel_ridge,
+        ),
         expected_game_ids=expected,
         missing_expected_reasons=missing_reasons,
     )
     scores_sens = score_panel(panel_sens, labels, draws=bootstrap_draws)
+    # Pace sensitivity: parent raws are linear in pace; rescale analytically.
+    pace_scale = FROZEN_PACE_2021_23 / pace_early
+    pace_sensitivity: dict[str, Any] = {
+        "earlier_only_pace_pre2021": pace_early,
+        "frozen_pace_2021_23_infold_constant": FROZEN_PACE_2021_23,
+        "scale_frozen_over_earlier": pace_scale,
+        "parent_rmse_primary_vs_frozen_sensitivity": {},
+    }
+    for arm in parent_arms:
+        common = [gid for gid in arm.predictions if gid in labels]
+        if not common:
+            continue
+        yv = np.array([labels[g] for g in common], dtype=np.float64)
+        pv = np.array([arm.predictions[g] for g in common], dtype=np.float64)
+        pace_sensitivity["parent_rmse_primary_vs_frozen_sensitivity"][arm.name] = {
+            "earlier_only_pace_rmse": float(np.sqrt(np.mean((yv - pv) ** 2))),
+            "frozen_pace_rmse": float(np.sqrt(np.mean((yv - pv * pace_scale) ** 2))),
+        }
+    # Reconciliation: recompute lists from loaders and assert disclosed equality.
+    reconciliation_recompute: dict[str, Any] = {"status": "skipped_no_fixture"}
+    if fixture_dir is not None:
+        recomputed_unorientable = recompute_unorientable(data_root, fixture_dir)
+        if recomputed_unorientable != [dict(x) for x in UNORIENTABLE_GAMES]:
+            raise ValueError(
+                f"unorientable recompute drift: {recomputed_unorientable} vs disclosed"
+            )
+        try:
+            recomputed_mismatches = recompute_possession_mismatches(data_root, fixture_dir)
+            mismatch_status = "recomputed_equal"
+            if recomputed_mismatches != [dict(x) for x in POSSESSION_MISMATCHES]:
+                raise ValueError(
+                    f"possession mismatch recompute drift: {recomputed_mismatches} vs disclosed"
+                )
+        except FileNotFoundError as exc:
+            recomputed_mismatches = []
+            mismatch_status = f"skipped_missing_panel_inputs:{exc}"
+        reconciliation_recompute = {
+            "status": "recomputed_equal",
+            "unorientable_n": len(recomputed_unorientable),
+            "possession_mismatches_n": len(recomputed_mismatches),
+            "possession_mismatch_status": mismatch_status,
+        }
 
     reproduction: dict[str, Any] = {
         "benchmark_counts": benchmark_counts_check(),
@@ -1536,9 +2023,12 @@ def run_evidence(
             ),
         }
 
-    # Dev-fold power series (prior_only base, b2b other control).
+    # Dev-fold power series. Effects are stated vs the STRONGER (binding)
+    # dev control = b2b_control (series b), on the same scale as the fixture
+    # sim (base = ten-arm, the stronger fixture control). Prior-only is the
+    # weaker other control; achieved reduction vs it is reported per cell.
     dev_rows = [r for r in panel.rows if r.game_id in labels]
-    proxy_arm = "epm_v2" if all("epm_v2" in r.preds for r in dev_rows) else PRIOR_ONLY
+    proxy_arm = "epm_v2" if all("epm_v2" in r.preds for r in dev_rows) else B2B_CONTROL
     dev_series = PowerSeries(
         np.array([labels[r.game_id] for r in dev_rows], dtype=np.float64),
         np.array([float(r.preds[PRIOR_ONLY]) for r in dev_rows], dtype=np.float64),
@@ -1548,14 +2038,53 @@ def run_evidence(
         pred_proxy=np.array([float(r.preds[proxy_arm]) for r in dev_rows], dtype=np.float64),
     )
     power_dev = {
-        "source": "dev_panel_prior_only_vs_b2b_empirical_triples",
+        "source": "dev_panel_b2b_stronger_base_prior_only_weaker_other_epm_v2_proxy_empirical",
+        "effect_scale": "reduction_vs_b2b_control_binding_stronger",
         "scan": required_weeks_scan(
             dev_series,
             effects=(0.0, 0.05, 0.1, 0.2, 0.3),
             weeks_grid=(20, 26, 52),
             draws=power_draws,
+            base="b",
         ),
         "note": "dev controls are earlier-only fits, weaker than the frozen stack; planning inputs only",
+    }
+    # N1 sweeps: coverage gate and harm threshold as swept parameters.
+    sweep_draws = min(int(power_draws), 500)
+    power_sweeps: dict[str, Any] = {
+        "coverage_sweep_fixture": [
+            simulate_joint_passage(
+                series, effect_a=0.2, n_weeks=26, draws=sweep_draws, coverage=cov
+            )
+            for cov in (0.90, 0.95, 0.99, 1.0)
+        ]
+        if fixture_dir is not None
+        else [],
+        "harm_threshold_sweep_fixture": [
+            simulate_joint_passage(
+                series, effect_a=0.2, n_weeks=26, draws=sweep_draws, harm_threshold=harm
+            )
+            for harm in (0.0, 0.01, 0.02, 0.05)
+        ]
+        if fixture_dir is not None
+        else [],
+        "coverage_sweep_dev": [
+            simulate_joint_passage(
+                dev_series, effect_a=0.3, n_weeks=26, draws=sweep_draws, coverage=cov, base="b"
+            )
+            for cov in (0.90, 0.95, 0.99, 1.0)
+        ],
+        "harm_threshold_sweep_dev": [
+            simulate_joint_passage(
+                dev_series,
+                effect_a=0.3,
+                n_weeks=26,
+                draws=sweep_draws,
+                harm_threshold=harm,
+                base="b",
+            )
+            for harm in (0.0, 0.01, 0.02, 0.05)
+        ],
     }
 
     ledger_status: dict[str, int] = {}
@@ -1570,7 +2099,22 @@ def run_evidence(
         "inputs_meta": meta,
         "feature_pins": feature_pins(data_root),
         "reproduction": reproduction,
-        "reconciliation": reconciliation_record(),
+        "reconciliation": {
+            **reconciliation_record(),
+            "recomputed_in_run": reconciliation_recompute,
+        },
+        "ancestry_audit": {
+            arm: {"tuning_audit": audit, "evidence": line}
+            for arm, (audit, line) in sorted(ARM_AUDIT.items())
+        },
+        "prior_config_selection_pre2021": {
+            "selection_seasons": list(PRIOR_SELECTION_SEASONS),
+            "chosen_half_life_days": sel_half_life,
+            "chosen_ridge": sel_ridge,
+            "grid_rmse": sel_scores,
+            "note": "grid selected on pre-2021 targets only; frozen #536 60/4 was dev-selected and is not reused",
+        },
+        "pace": pace_sensitivity,
         "parent_arm_status": parent_status,
         "eligibility": [c.record() for c in panel.eligibility],
         "ledger_status_counts": ledger_status,
@@ -1596,6 +2140,7 @@ def run_evidence(
         },
         "power_fixture_gold": power_fixture,
         "power_dev": power_dev,
+        "power_sweeps": power_sweeps,
         "analytic_illustration": analytic,
         "limitations": [
             "dev-fold parents are raw snapshot predictions without frozen heads; weaker than the frozen stack",
