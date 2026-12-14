@@ -339,7 +339,7 @@ jobs use a maintainer-operated runtime copy, which the audit left intact.
 The maintainer reinstalled both mirror jobs with
 `scripts/install_mirror_capture_launchd.sh` on Dec 11 at 14:31 Eastern. The
 installed runtime `mirror_capture.py` is byte-identical to the repository
-copy. The install triggered an immediate tracking capture,
+copy. A tracking capture ran immediately after the reinstall,
 `20261211T193143Z-tracking+shufinskiy-p55395`. `load_mirror_capture`
 verifies it: 22 assets, zero failures, all 14 league-dashboard assets
 present, and every object and the manifest at mode `0444` (manifest SHA-256
@@ -352,6 +352,7 @@ Eastern.
 
 The latency monitor completed its 14-UTC-date window, which ADR-0049
 approved, on 2026-12-13 as planned. The job stays loaded, but runs after its
-`--until` date are no-ops. ADR-0049 defers the next-day admission and
-ADR-0040/0041 decisions until this window ends, so its `report` output is
-now due.
+`--until` date are no-ops. ADR-0049 tied the ADR-0040/0041 finality
+amendments to this window and a qualified byte route. ADR-0051 later
+activated three-tier next-day finality without waiting for it, so the
+monitor's `report` output is descriptive and gates no decision.

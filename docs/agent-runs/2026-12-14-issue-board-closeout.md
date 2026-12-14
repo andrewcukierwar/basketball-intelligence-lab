@@ -3,7 +3,7 @@
 - **Date:** 2026-12-14
 - **Status:** Awaiting review (the #483 doc PR). The issue closures are done.
 - **Related issues:** #483, #524, #212, #159, #133, #165, #266; reviewed all 21 open issues
-- **Branch / commit / PR:** `claude/issue-483-collector-closeout`
+- **Branch / commit / PR:** `claude/issue-483-collector-closeout`, PR #665
 
 ## Objective and authorized scope
 
@@ -21,8 +21,8 @@ The maintainer kept #48 open and put #486 on hold.
 
 - Closed #524 (completed with limitations under ADR-0075) and #212 (completed; the EPM
   game-forecast comparison is recorded as `UNAVAILABLE` per #225, not redirected to #489).
-- Closed #159 as superseded, with a coverage table covering work since ADR-0051 and a
-  handoff of #44, #55 and #170.
+- Closed #159 as not planned (superseded), with a coverage table of work since the #171
+  audit and a handoff of #44, #55 and #170.
 - Closed #133, #165 and #266 as not planned. The comments preserve the ADR-0033 and
   ADR-0044 verdicts, keep modern seasons at silver, and note that `v3-native-2` was never
   built.
@@ -41,11 +41,12 @@ The maintainer kept #48 open and put #486 on hold.
   not accumulate passively.
 - The `pregame-lineups` job (#489) is not installed. The installed local-capture runtime
   dates from Dec 3, before PR #519.
-- The latency monitor's 14-date window (ADR-0049) ended on 2026-12-13 as planned. Its
-  `report` output is the input ADR-0049 was waiting on and is now due.
+- The latency monitor's 14-date window (ADR-0049) ended on 2026-12-13 as planned.
+  ADR-0051 had already activated next-day finality without waiting for it, so its
+  report gates nothing.
 - The #44 shadow plist runs through 2027-01-15. The Dec 7–8 days are missing after
-  freetsa rejected the requests, and freetsa has returned HTTP 500 since Dec 12, with
-  the Sectigo fallback used instead.
+  freetsa rejected the requests. Since Dec 9, freetsa has returned HTTP 500 on every
+  run, and the approved Sectigo fallback published the receipts.
 
 ## Verification performed
 
@@ -57,13 +58,12 @@ The maintainer kept #48 open and put #486 on hold.
 
 ## Blockers and remaining risks
 
-The maintainer decisions are listed in the final session report: #48 revisions, #170
+Open maintainer decisions (posted to the maintainer on 2026-12-14): #48 revisions, #170
 forecast job, #489 install, #283 priority, #44 rollback drill, #55 end date, #501 and the
 #502 pilot.
 
 ## Next actions
 
 - Verify the first scheduled expanded tracking receipt (Monday 15:50 Eastern), then close #483.
-- Generate the latency-monitor `report` for the ADR-0049 deferral.
 - Resume #486 after the maintainer decisions. Repoint the builder at the mirror receipts
   or close it as a completed negative result.
