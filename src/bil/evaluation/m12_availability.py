@@ -23,9 +23,12 @@ from a different (later) origin are rejected by the clock gate.
 
 Arms (all paired on every eligible key, fallbacks included):
 
-* ``workload39`` -- recency/capacity baseline tested first: last-10 mean
-  regulation-normalized minutes (zeros included) rescaled to 240 (#39
-  semantics on the common regular-only pool).
+* ``pure39`` -- frozen #39 ``project_minutes`` paired arm (its own pool,
+  raw last-10 minutes rescaled to 240); the strongest prespecified matched
+  control when it wins on pooled MAE (#654 B1 repair).
+* ``workload39`` -- pool-restricted comparator (not frozen #39): last-10
+  mean regulation-normalized minutes (zeros included) rescaled to 240 on
+  the common regular-only #545 pool.
 * ``proportional170`` -- #170 proportional form via the frozen
   ``proportional_minutes`` (#543 module, byte-identical arithmetic).
 * ``role543`` -- #543 ``role_minutes`` on the same baseline/multipliers.
@@ -41,10 +44,12 @@ Arms (all paired on every eligible key, fallbacks included):
 Primary loss: regulation-minute union MAE averaged within team-game, then
 over the two teams of a game, including omitted entrants and zeros.
 Intervals: 10,000 Monday-Sunday ET week resamples (seed 535, #637) plus
-whole-game sensitivity; Holm correction over the declared candidate
-contrast family. Downstream margin RMSE / win log loss use frozen #39
-EI rating snapshots with calibration fit only on pre-fold games; a claim
-additionally requires nonworsening downstream point estimates.
+whole-game sensitivity; Holm correction within each of three scopes (fold
+2021, fold 2022, pooled) over five candidate-vs-baseline contrasts per
+scope (15 tests total). Downstream margin RMSE / win log loss use frozen
+#39 EI rating snapshots (frozen same-season snapshot rule) with expanding
+Monday-week checkpoint calibration; a claim additionally requires
+nonworsening downstream point estimates vs the strongest control.
 
 CLI (refuses overwrite; output must stay outside the repository)::
 
@@ -126,19 +131,27 @@ MIN_COVERAGE = 0.95
 MIN_WEEKS = 20
 SAFETY_MAX_REL_HARM = 0.02
 
+ARM_PURE39 = "pure39"
 ARM_WORKLOAD = "workload39"
 ARM_PROPORTIONAL = "proportional170"
 ARM_ROLE543 = "role543"
 ARM_SAMPLER567 = "sampler567_mean"
 ARM_CANDIDATE = "role_similarity_headroom"
 ARMS: tuple[str, ...] = (
+    ARM_PURE39,
     ARM_WORKLOAD,
     ARM_PROPORTIONAL,
     ARM_ROLE543,
     ARM_SAMPLER567,
     ARM_CANDIDATE,
 )
-BASELINES: tuple[str, ...] = (ARM_WORKLOAD, ARM_PROPORTIONAL, ARM_ROLE543, ARM_SAMPLER567)
+BASELINES: tuple[str, ...] = (
+    ARM_PURE39,
+    ARM_WORKLOAD,
+    ARM_PROPORTIONAL,
+    ARM_ROLE543,
+    ARM_SAMPLER567,
+)
 VERIFIED_BASES = frozenset({BASIS_STRICT, BASIS_SCENARIO})
 VERIFIED_LABELS = frozenset({"played", "dnp_cd", "inactive_injured"})
 
@@ -321,8 +334,25 @@ def workload_raw(row: CalibrationRow) -> float:
     return math.fsum(row.features.active_minutes_norm) / games
 
 
+def project_pure39(index: Any, season: int, team: str, day: date) -> dict[int, float]:
+    """Frozen #39 projection for one team-game (paired ``pure39`` arm).
+
+    Delegates to ``team_outcomes.project_minutes`` unchanged: last-10
+    earlier games (bisect_left on the game date, so inputs are strictly
+    pre-origin and available to every arm at the common origin), traded-
+    away players dropped by last-team, rescaled to 240. ``index`` is a
+    ``BoxIndex`` built from the checked logs by the caller (lazy import
+    keeps this module's import filesystem/duckdb-free)."""
+    from bil.models.team_outcomes import project_minutes
+
+    return dict(project_minutes(index, season, team, day).minutes)
+
+
 def workload_minutes(rows: Sequence[CalibrationRow]) -> dict[int, float]:
-    """#39-semantics baseline on the common pool, rescaled to 240."""
+    """Pool-restricted workload comparator on the common #545 pool:
+    last-10 regulation-normalized mean rescaled to 240. This is *not* the
+    frozen #39 arm (see ``project_pure39``); it remains in the family as
+    the common-pool comparator."""
     roster = tuple(sorted({r.player_id for r in rows}))
     raw = {r.player_id: workload_raw(r) for r in rows}
     if math.fsum(raw.values()) <= 0:
@@ -553,11 +583,15 @@ def _paired_delta_bootstrap(
         done += take
     boot = np.concatenate(samples) if samples else np.empty(0)
     lo, hi = (float(v) for v in np.percentile(boot, [2.5, 97.5]))
-    p = float(min(1.0, 2.0 * min(float(np.mean(boot <= 0.0)), float(np.mean(boot >= 0.0)))))
+    p_raw = float(min(1.0, 2.0 * min(float(np.mean(boot <= 0.0)), float(np.mean(boot >= 0.0)))))
+    # 10,000-draw floor: a raw p of 0 is reported as p < 2e-4, never p = 0.0.
+    p_floor = 2.0 / float(draws)
     return {
         "delta_mae": float(np.mean(deltas)),
         "ci95": [lo, hi],
-        "p_two_sided": p,
+        "p_two_sided": max(p_raw, p_floor),
+        "p_floored": bool(p_raw < p_floor),
+        "p_note": "p<2e-4 at 10,000 draws (2/draws floor) when floored; never report p=0.0",
         "n_games": int(deltas.size),
         "n_clusters": k,
         "draws": int(draws),
@@ -575,9 +609,11 @@ def score_arms(
 ) -> dict[str, Any]:
     """Per-fold + pooled union MAE with paired week/game bootstrap and Holm.
 
-    Declared Holm family: within each scope (fold 2021, fold 2022, pooled),
-    the four candidate-vs-baseline contrasts. Negative delta favours the
-    candidate.
+    Declared Holm family, exactly as coded: three scopes (fold 2021, fold
+    2022, pooled), each corrected within its own scope over the five
+    candidate-vs-baseline contrasts in ``BASELINES`` (pure39, workload39,
+    proportional170, role543, sampler567_mean) — 15 tests total across
+    scopes, family size 5 per scope. Negative delta favours the candidate.
     """
     game_mae = _game_maes(team_games)
 
@@ -641,13 +677,117 @@ def score_arms(
         "pooled": block(pooled_gids),
         "holm_scope": {
             "families": ["fold_2021", "fold_2022", "pooled"],
+            "family_size_per_scope": len(BASELINES),
+            "n_tests_total_across_scopes": 3 * len(BASELINES),
             "contrasts_per_family": [f"{ARM_CANDIDATE}_minus_{b}" for b in BASELINES],
-            "note": "role543 and proportional170 collapse to the workload fallback "
-            "at this origin (no verified multipliers); contrasts are still declared",
+            "note": "Holm applied within each scope over its five contrasts; "
+            "role543 and proportional170 collapse to the workload fallback "
+            "at this origin (no verified multipliers); contrasts are still declared; "
+            "workload39 is the common-pool comparator, pure39 the frozen #39 control",
         },
         "primary": "regulation-minute union MAE, team-game mean then game mean, "
         "omitted entrants and zeros included",
     }
+
+
+def common_union_gap(team_games: Sequence[ScoredTeamGame]) -> dict[str, Any]:
+    """Decompose the workload39-vs-pure39 gap on a common union denominator.
+
+    Own-union MAEs use each arm's own predicted-positive union with the
+    actuals; common-union MAEs score both arms on the union(workload39,
+    pure39, actual) per team-game. The common-union gap isolates the
+    estimator/pool-prediction effect on an identical denominator; the
+    residual own-minus-common difference is the pool/denominator effect.
+    """
+    by_fold: dict[str, dict[str, list[float]]] = {
+        str(fold): defaultdict(list) for fold in DEV_FOLDS
+    }
+    by_fold["pooled"] = defaultdict(list)
+    pool_sizes: dict[str, dict[str, list[float]]] = {
+        str(fold): {ARM_WORKLOAD: [], ARM_PURE39: []} for fold in DEV_FOLDS
+    }
+    pool_sizes["pooled"] = {ARM_WORKLOAD: [], ARM_PURE39: []}
+    for tg in team_games:
+        if ARM_WORKLOAD not in tg.predictions or ARM_PURE39 not in tg.predictions:
+            continue
+        wl = tg.predictions[ARM_WORKLOAD]
+        p39 = tg.predictions[ARM_PURE39]
+        common = (
+            {p for p, v in wl.items() if v > 0}
+            | {p for p, v in p39.items() if v > 0}
+            | {p for p, v in tg.actual.items() if v > 0}
+        )
+        vals = {
+            "workload39_own_union_mae": union_mae(wl, tg.actual),
+            "pure39_own_union_mae": union_mae(p39, tg.actual),
+            "workload39_common_union_mae": math.fsum(
+                abs(wl.get(p, 0.0) - tg.actual.get(p, 0.0)) for p in common
+            )
+            / len(common),
+            "pure39_common_union_mae": math.fsum(
+                abs(p39.get(p, 0.0) - tg.actual.get(p, 0.0)) for p in common
+            )
+            / len(common),
+        }
+        for scope in (str(tg.season), "pooled"):
+            for key, value in vals.items():
+                by_fold[scope][key].append(value)
+            pool_sizes[scope][ARM_WORKLOAD].append(sum(1 for v in wl.values() if v > 0))
+            pool_sizes[scope][ARM_PURE39].append(sum(1 for v in p39.values() if v > 0))
+
+    def summarize(scope: str) -> dict[str, Any]:
+        means = {
+            key: (math.fsum(vals) / len(vals) if vals else None)
+            for key, vals in by_fold[scope].items()
+        }
+        wl_own, p39_own = means.get("workload39_own_union_mae"), means.get("pure39_own_union_mae")
+        wl_cm, p39_cm = (
+            means.get("workload39_common_union_mae"),
+            means.get("pure39_common_union_mae"),
+        )
+        return {
+            "n_team_games": len(by_fold[scope].get("workload39_own_union_mae", [])),
+            **means,
+            "own_union_gap_workload_minus_pure39": (
+                wl_own - p39_own if wl_own is not None and p39_own is not None else None
+            ),
+            "common_union_gap_workload_minus_pure39_estimator_effect": (
+                wl_cm - p39_cm if wl_cm is not None and p39_cm is not None else None
+            ),
+            "pool_positive_mean": {
+                arm: (math.fsum(vals) / len(vals) if vals else None)
+                for arm, vals in pool_sizes[scope].items()
+            },
+            "note": "team-game-mean MAEs (not game-mean); common-union gap isolates "
+            "estimator/pool-prediction effects on one denominator, own-minus-common "
+            "is the pool/unknown-denominator effect",
+        }
+
+    return {scope: summarize(scope) for scope in ("2021", "2022", "pooled")}
+
+
+def ledger_season_arm(
+    expected_by_fold: Mapping[int, Sequence[str]],
+    received_by_fold: Mapping[int, Sequence[str]],
+    fallback_team_games: Mapping[tuple[int, str], int],
+) -> dict[str, Any]:
+    """Coverage ledger by season x arm: expected / received / scored /
+    fallback (team-game level) / not_in_panel (game level)."""
+    out: dict[str, Any] = {}
+    for fold in sorted(set(expected_by_fold) | set(received_by_fold)):
+        expected = list(expected_by_fold.get(fold, ()))
+        received = set(received_by_fold.get(fold, ()))
+        out[str(fold)] = {
+            arm: {
+                "expected": len(expected),
+                "received": sum(1 for gid in expected if gid in received),
+                "scored": sum(1 for gid in expected if gid in received),
+                "fallback_team_games": int(fallback_team_games.get((fold, arm), 0)),
+                "not_in_panel": sum(1 for gid in expected if gid not in received),
+            }
+            for arm in ARMS
+        }
+    return out
 
 
 def verified_support(rows: Sequence[CalibrationRow]) -> dict[str, Any]:
@@ -745,32 +885,30 @@ def build_verdict(
 ) -> dict[str, Any]:
     """Roadmap decision-rule gate for a live claim (all must pass)."""
     pooled = scores.get("pooled", {})
+
+    def _mae_or_inf(arm_scores: Mapping[str, Any], arm: str) -> float:
+        value = arm_scores.get(arm, {}).get("mae")
+        return math.inf if value is None else float(value)
+
     strongest_base = min(
         BASELINES,
-        key=lambda b: pooled.get("arms", {}).get(b, {}).get("mae") or math.inf,
+        key=lambda b: _mae_or_inf(pooled.get("arms", {}), b),
     )
     contrast_key = f"{ARM_CANDIDATE}_minus_{strongest_base}"
     pooled_week = pooled.get("contrasts", {}).get(contrast_key, {}).get("week")
     both_folds_lower = all(
-        (
-            scores.get("folds", {})
-            .get(str(f), {})
-            .get("arms", {})
-            .get(ARM_CANDIDATE, {})
-            .get("mae")
-            or math.inf
-        )
-        < (
-            scores.get("folds", {})
-            .get(str(f), {})
-            .get("arms", {})
-            .get(strongest_base, {})
-            .get("mae")
-            or math.inf
-        )
+        _mae_or_inf(scores.get("folds", {}).get(str(f), {}).get("arms", {}), ARM_CANDIDATE)
+        < _mae_or_inf(scores.get("folds", {}).get(str(f), {}).get("arms", {}), strongest_base)
         for f in DEV_FOLDS
     )
-    downstream_ok = bool(downstream.get("candidate_nonworsening_vs_workload_pooled"))
+    # Nonworsening is required against the strongest control (pure39 when it
+    # is strongest); fall back to the workload gate only if absent.
+    downstream_ok = bool(
+        downstream.get(
+            "candidate_nonworsening_vs_pure39_pooled",
+            downstream.get("candidate_nonworsening_vs_workload_pooled"),
+        )
+    )
     gates = {
         "verified_support_sufficient": bool(support.get("sufficient")),
         "paired_coverage_ge_095": coverage_fraction >= MIN_COVERAGE,
@@ -794,7 +932,7 @@ def build_verdict(
             "inferred from missing logs"
         )
     if not downstream_ok:
-        reasons.append("downstream margin/win estimates are not nonworsening")
+        reasons.append(f"downstream margin/win estimates are not nonworsening vs {strongest_base}")
     if not (
         gates["lower_mae_both_folds_vs_strongest"] and gates["pooled_week_ci_upper_below_zero"]
     ):
@@ -804,8 +942,12 @@ def build_verdict(
         "strongest_baseline_pooled": strongest_base,
         "gates": gates,
         "reasons": reasons,
-        "retained_fallback": "workload39 (identical to proportional170/role543 at "
-        "this origin without verified status weights)",
+        "retained_fallback": (
+            f"{strongest_base} (strongest prespecified matched control on pooled MAE; "
+            "frozen #39 project_minutes when pure39 is strongest; workload39 remains "
+            "the common-pool comparator, identical to proportional170/role543 at this "
+            "origin without verified status weights)"
+        ),
         "note": "a withheld claim retains the comparable fallback; no live "
         "assertion is made from proxy labels",
     }
@@ -881,12 +1023,16 @@ def load_dev_history(
     return tuple(games), logs, provenance
 
 
-def _pure39_reproduction(data_root: Path, logs: Mapping[int, Any]) -> dict[str, Any]:
+def _pure39_reproduction(
+    data_root: Path, logs: Mapping[int, Any], index: Any | None = None
+) -> dict[str, Any]:
     """Pure #39 projection (team_outcomes BoxIndex/project_minutes) union MAE
-    on the regular dev games, game-mean. Reproduced before building (#644 STEP 0)."""
+    on the regular dev games, game-mean. Reproduced before building (#644 STEP 0).
+    The same BoxIndex/projections are reused for the paired ``pure39`` arm."""
     from bil.models.team_outcomes import BoxIndex, project_minutes, team_games
 
-    index = BoxIndex.build(logs)
+    if index is None:
+        index = BoxIndex.build(logs)
     out: dict[str, Any] = {}
     for fold in DEV_FOLDS:
         from bil.models.rapm.multiseason import SEASON_PINS
@@ -916,7 +1062,8 @@ def _pure39_reproduction(data_root: Path, logs: Mapping[int, Any]) -> dict[str, 
             "empty_team_projections": empty,
             "loader_counts": counts,
             "note": "pure #39 project_minutes on the full checked-log BoxIndex "
-            "(its own pool); paired-family workload39 uses the common regular pool",
+            "(its own pool); identical projections are the paired pure39 arm, "
+            "scored vs the common realized_norm; workload39 uses the common regular pool",
         }
     return out
 
@@ -1233,6 +1380,7 @@ def _downstream(
     data_root: Path,
     logs: Mapping[int, Any],
     scored: Sequence[ScoredTeamGame],
+    _index39: Any | None = None,
 ) -> dict[str, Any]:
     """Margin RMSE / win log loss with frozen #39 EI snapshots.
 
@@ -1268,11 +1416,20 @@ def _downstream(
     )
     usable = [s for s in snapshots if s.as_of.month != 7]
 
-    def snapshot_for(day: date) -> Any | None:
-        eligible = [s for s in usable if s.as_of <= day]
+    def _snapshot_season(snap: Any) -> int:
+        # Frozen #39 grouping (`team_outcomes.run`): Oct-Dec -> that year,
+        # Jan-Jun -> previous year; grouped only under its own season.
+        as_of: date = snap.as_of
+        return as_of.year if as_of.month >= 10 else as_of.year - 1
+
+    def snapshot_for(day: date, season: int) -> Any | None:
+        # Frozen #39 rule (`build_inputs`): snapshots of the game's own
+        # season with as_of <= day, latest wins. Aligned in repair (#654 N6);
+        # the pre-repair rule ignored the season limit.
+        eligible = [s for s in usable if s.as_of <= day and _snapshot_season(s) == season]
         return max(eligible, key=lambda s: s.as_of) if eligible else None
 
-    index = BoxIndex.build(logs)
+    index = BoxIndex.build(logs) if _index39 is None else _index39
     from bil.models.rapm.multiseason import SEASON_PINS
     from bil.models.spm_build import LOG_PINS
 
@@ -1291,7 +1448,7 @@ def _downstream(
             margins_by_game[gid] = float(game.margin)
             teams_by_game[gid] = (str(game.home), str(game.away))
             dev_games_by_fold[season].append(game)
-            snap = snapshot_for(game.day)
+            snap = snapshot_for(game.day, season)
             if snap is None:
                 workload_raw_by_game[gid] = None
                 continue
@@ -1360,7 +1517,7 @@ def _downstream(
         home_team, away_team = teams_by_game[gid]
         row0 = next(iter(next(iter(team_map.values()))))
         calib = calib_by_game.get(gid)
-        snap = snapshot_for(row0.day)
+        snap = snapshot_for(row0.day, row0.season)
         if calib is None or snap is None:
             n_missing_snapshot += 1
             continue
@@ -1406,6 +1563,7 @@ def _downstream(
             entry[str(fold)] = metrics(per_arm[arm][str(fold)])
         arms_out[arm] = entry
     workload = arms_out.get(ARM_WORKLOAD, {}).get("pooled", {})
+    pure39_down = arms_out.get(ARM_PURE39, {}).get("pooled", {})
     cand = arms_out.get(ARM_CANDIDATE, {}).get("pooled", {})
     return {
         "pace_earlier_only_2018_2020": pace,
@@ -1422,6 +1580,17 @@ def _downstream(
             else None,
         },
         "candidate_nonworsening_vs_workload_pooled": downstream_nonworsening(cand, workload),
+        "candidate_minus_pure39_pooled": {
+            "margin_rmse": (cand.get("margin_rmse") - pure39_down.get("margin_rmse"))
+            if cand.get("margin_rmse") is not None and pure39_down.get("margin_rmse") is not None
+            else None,
+            "win_log_loss": (cand.get("win_log_loss") - pure39_down.get("win_log_loss"))
+            if cand.get("win_log_loss") is not None and pure39_down.get("win_log_loss") is not None
+            else None,
+        },
+        "candidate_nonworsening_vs_pure39_pooled": downstream_nonworsening(cand, pure39_down),
+        "snapshot_rule": "frozen #39: as_of<=day within the game's own season "
+        "(season = as_of.year if month>=10 else year-1), month!=7; aligned in #654 repair",
     }
 
 
@@ -1436,6 +1605,9 @@ def run_evidence(
         raise FileExistsError(f"Refusing to overwrite existing evidence: {output}")
     started = time.perf_counter()
     games_hist, logs, provenance = load_dev_history(data_root)
+    from bil.models.team_outcomes import BoxIndex as _BoxIndex39
+
+    index39 = _BoxIndex39.build(logs)
     index = HistoryIndex(games_hist)
     panel_rows_2020_2022 = build_historical_panel(index, [2020, 2021, 2022]).rows
 
@@ -1478,6 +1650,13 @@ def run_evidence(
     fold_train: dict[int, tuple[tuple[CalibrationRow, ...], TrainStats]] = {}
     sampler_stats = {"requested": 0, "infeasible_slots": 0, "fallback_team_games": 0}
     sampler_cov: dict[str, list[float]] = {"80": [], "90": []}
+    # Pinned STEP-0 sampler slice (#654 N3): 40 strided team-games/fold,
+    # sim-mean vs deterministic renorm MAE, computed in-module (not scratch).
+    sampler_slice: dict[str, dict[str, Any]] = {
+        str(fold): {"sim_mae": [], "renorm_mae": [], "infeasible_slots": 0, "requested": 0}
+        for fold in DEV_FOLDS
+    }
+    fallback_tg: Counter[tuple[int, str]] = Counter()
     label_counts: Counter[str] = Counter()
     outside_pool = 0
     for fold in DEV_FOLDS:
@@ -1494,7 +1673,13 @@ def run_evidence(
             else 0.0
         )
         fit_through = max(r.game_date for r in train_rows)
-        for rows in group_rows_by_team_game(test_rows):
+        groups_list = group_rows_by_team_game(test_rows)
+        stride_idx = (
+            {round(i * (len(groups_list) - 1) / 39) for i in range(40)}
+            if len(groups_list) >= 40
+            else set(range(len(groups_list)))
+        )
+        for gi, rows in enumerate(groups_list):
             key = (rows[0].game_id, rows[0].team_id)
             day = rows[0].game_date
             validate_origin(day, fold)
@@ -1513,6 +1698,17 @@ def run_evidence(
             for pf in arms.players:
                 forecasts[(key[0], key[1], pf.player_id)] = pf
             preds: dict[str, Mapping[int, float]] = dict(arms.predictions)
+            # Frozen #39 paired arm (B1 repair): same projections as STEP-0.
+            pure39_pred = project_pure39(index39, fold, key[1], day)
+            preds[ARM_PURE39] = pure39_pred
+            label_counts["pure39_project_minutes"] += 1
+            if not pure39_pred:
+                fallback_tg[(fold, ARM_PURE39)] += 1
+            if arms.labels[ARM_ROLE543] != "role_redistribution":
+                fallback_tg[(fold, ARM_ROLE543)] += 1
+            if arms.labels[ARM_CANDIDATE] == "infeasible_cap":
+                fallback_tg[(fold, ARM_CANDIDATE)] += 1
+            sampler_fallback = False
             # #567 sampler arm (fallback labelled, infeasible counted).
             ot = ot_by_key.get(key, 0)
             realized_norm = {
@@ -1541,21 +1737,33 @@ def run_evidence(
                     preds[ARM_SAMPLER567] = dict(sim_mean)
                     # Interval coverage (unconditional, union) via frozen evaluator.
                     ev = evaluate_team_game(tg_in, result, deterministic_control(tg_in))
+                    if gi in stride_idx:
+                        sl = sampler_slice[str(fold)]
+                        if isinstance(ev.get("sim_minutes_mae_union"), float):
+                            sl["sim_mae"].append(ev["sim_minutes_mae_union"])
+                        if isinstance(ev.get("control_renorm_mae_union"), float):
+                            sl["renorm_mae"].append(ev["control_renorm_mae_union"])
+                        sl["infeasible_slots"] += result.infeasible_slots
+                        sl["requested"] += result.requested
                     for lvl in ("80", "90"):
                         val = ev.get(f"coverage{lvl}")
                         if isinstance(val, float):
                             sampler_cov[lvl].append(val)
                 else:
                     sampler_stats["fallback_team_games"] += 1
+                    sampler_fallback = True
                     ctl = deterministic_control(tg_in)
                     preds[ARM_SAMPLER567] = dict(ctl.renormalized or ctl.raw_expected)
             except RotationError:
                 sampler_stats["fallback_team_games"] += 1
+                sampler_fallback = True
                 tg_in = team_game_from_rows(
                     rows, train, realized_norm=realized_norm, ot_periods_realized=ot
                 )
                 ctl = deterministic_control(tg_in)
                 preds[ARM_SAMPLER567] = dict(ctl.renormalized or ctl.raw_expected)
+            if sampler_fallback:
+                fallback_tg[(fold, ARM_SAMPLER567)] += 1
             scored.append(
                 ScoredTeamGame(
                     game_id=key[0],
@@ -1576,18 +1784,25 @@ def run_evidence(
     from bil.models.team_outcomes import team_games as _team_games
 
     ledger_counts: Counter[str] = Counter()
+    expected_by_fold: dict[int, list[str]] = {}
+    received_by_fold: dict[int, list[str]] = {}
     n_scored_games = len(game_meta)
     n_expected = 0
     for fold in DEV_FOLDS:
         games_list, _counts = _team_games(
             data_root / "raw" / SEASON_PINS[fold].label / LOG_PINS[fold][0], fold
         )
-        expected = [g.game_id for g in games_list if not g.playoff]
+        expected = [str(g.game_id).strip() for g in games_list if not g.playoff]
+        expected_by_fold[fold] = expected
+        received_by_fold[fold] = [
+            gid.strip() for gid, (season_f, _d) in game_meta.items() if season_f == fold
+        ]
         n_expected += len(expected)
         for gid in expected:
             present = gid in game_meta
             for arm in ARMS:
                 ledger_counts[f"{arm}:{'scored' if present else 'not_in_panel'}"] += 1
+    ledger_by_season_arm = ledger_season_arm(expected_by_fold, received_by_fold, fallback_tg)
     coverage_fraction = n_scored_games / n_expected if n_expected else 0.0
     n_weeks = len({monday_ord(d) for _s, d in game_meta.values()})
 
@@ -1603,9 +1818,24 @@ def run_evidence(
             test_rows, forecasts, train_rows, train
         )
 
-    downstream = _downstream(data_root, logs, scored)
+    downstream = _downstream(data_root, logs, scored, index39)
 
-    pure39 = _pure39_reproduction(data_root, logs)
+    pure39 = _pure39_reproduction(data_root, logs, index39)
+    gap_decomp = common_union_gap(scored)
+    sampler_slice_summary = {
+        fold: {
+            "n_team_games": len(v["sim_mae"]),
+            "sim_mean_union_mae": (
+                math.fsum(v["sim_mae"]) / len(v["sim_mae"]) if v["sim_mae"] else None
+            ),
+            "renorm_control_union_mae": (
+                math.fsum(v["renorm_mae"]) / len(v["renorm_mae"]) if v["renorm_mae"] else None
+            ),
+            "infeasible_slots": v["infeasible_slots"],
+            "requested": v["requested"],
+        }
+        for fold, v in sampler_slice.items()
+    }
     cohort, box_games, trans_pins = load_transition_cohort(
         data_root, history_seasons=(2019, 2020), dev_seasons=DEV_FOLDS
     )
@@ -1649,6 +1879,12 @@ def run_evidence(
             "candidate was built; #567 dev-fold sampler appears as the paired "
             "sampler567_mean arm below (its deterministic control is the "
             "proportional170-family renorm), #543 transition shares above",
+            "sampler567_slice_pinned": sampler_slice_summary
+            | {
+                "note": "pinned in-module (#654 N3): 40 evenly strided team-games per "
+                "fold from the scored panel rows, 200 draws, seed 567, fold train "
+                "sigma/OT rate; sim-mean vs deterministic renorm union MAE",
+            },
         },
         "panel": {
             "basis": BASIS_HISTORICAL,
@@ -1660,6 +1896,7 @@ def run_evidence(
             "outside_pool_positive_appearances": outside_pool,
             "arm_label_counts": dict(label_counts),
             "ledger_status_counts": dict(ledger_counts),
+            "ledger_by_season_arm": ledger_by_season_arm,
             "sampler": sampler_stats
             | {
                 "coverage80_unconditional_union_mean": (
@@ -1676,6 +1913,7 @@ def run_evidence(
             },
         },
         "feasibility_by_arm": feas_by_arm,
+        "pure39_gap_decomposition": gap_decomp,
         "scores": scores,
         "verified_support": support,
         "verified_play_start_brier": {
@@ -1703,6 +1941,11 @@ def run_evidence(
             "downstream EI ratings are diagnostic-tier (tuning unverified, #637 audit)",
             "sampler567 mean uses 200 draws/team-game (seed 567); MC noise ~0.03s scale",
             "tier means expand from earlier folds' labels only (strictly pre-origin)",
+            "transaction/alias clock gate and confirmed-starter rejection are "
+            "exercised only in synthetic tests; the real dev run passes clocks=() "
+            "because no verified transactions/status exist on these folds (#654 N4)",
+            "workload39 is the common-pool comparator, not frozen #39; pure39 is "
+            "the frozen #39 paired arm and strongest control (#654 B1)",
         ],
     }
     output.parent.mkdir(parents=True, exist_ok=True)

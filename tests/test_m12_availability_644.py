@@ -12,6 +12,7 @@ import pytest
 
 from bil.evaluation.m12_availability import (
     ARM_CANDIDATE,
+    ARM_PURE39,
     ARM_ROLE543,
     ARM_WORKLOAD,
     ClockViolation,
@@ -21,8 +22,11 @@ from bil.evaluation.m12_availability import (
     capacity_project,
     check_fit_through,
     check_transaction_clocks,
+    common_union_gap,
     downstream_nonworsening,
     feasibility_counts,
+    ledger_season_arm,
+    project_pure39,
     role_similarity_forecast,
     score_arms,
     tier_means_before,
@@ -288,6 +292,7 @@ def _scored(n_games: int = 6, *, cand_better: bool = True) -> tuple[list[ScoredT
         workload = {p: 30.0 for p in range(1, 9)}  # sums 240, misses 9,10
         cand = dict(actual) if cand_better else {p: 30.0 for p in range(1, 9)}
         preds = {
+            ARM_PURE39: dict(actual),
             ARM_WORKLOAD: workload,
             "proportional170": workload,
             ARM_ROLE543: workload,
@@ -310,6 +315,15 @@ def test_score_arms_paired_bootstrap_and_holm() -> None:
     assert contrast["week"]["ci95"][1] < 0
     assert contrast["game"] is not None
     assert pooled["holm_week"][f"{ARM_CANDIDATE}_minus_{ARM_WORKLOAD}"]["p"] is not None
+    # B1: pure39 is a paired arm in the family (5 contrasts/scope, 15 total).
+    assert pooled["arms"][ARM_PURE39]["mae"] == pytest.approx(0.0)
+    assert pooled["holm_family_size"] == 5
+    assert f"{ARM_CANDIDATE}_minus_{ARM_PURE39}" in pooled["contrasts"]
+    assert out["holm_scope"]["family_size_per_scope"] == 5
+    assert out["holm_scope"]["n_tests_total_across_scopes"] == 15
+    # N2: all-negative deltas in 200 draws -> p floored at 2/draws, never 0.0.
+    assert contrast["week"]["p_two_sided"] == pytest.approx(2 / 200)
+    assert contrast["week"]["p_floored"] is True
 
 
 def test_verified_support_zero_on_proxy_basis() -> None:
@@ -323,13 +337,76 @@ def test_verdict_withholds_without_verified_support() -> None:
     scores = score_arms(games, meta, draws=100, seed=535)
     verdict = build_verdict(
         scores=scores,
-        downstream={"candidate_nonworsening_vs_workload_pooled": True},
+        downstream={
+            "candidate_nonworsening_vs_workload_pooled": True,
+            "candidate_nonworsening_vs_pure39_pooled": True,
+        },
         support={"sufficient": False, "n_verified_play_scored": 0},
         coverage_fraction=1.0,
         n_weeks=25,
     )
     assert verdict["claim"] == "withheld"
     assert not verdict["gates"]["verified_support_sufficient"]
+
+
+def test_verdict_names_pure39_strongest_and_fallback() -> None:
+    games, meta = _scored()  # pure39 perfect (mae 0) -> strongest baseline
+    scores = score_arms(games, meta, draws=100, seed=535)
+    verdict = build_verdict(
+        scores=scores,
+        downstream={"candidate_nonworsening_vs_pure39_pooled": True},
+        support={"sufficient": True, "n_verified_play_scored": 999},
+        coverage_fraction=1.0,
+        n_weeks=25,
+    )
+    assert verdict["strongest_baseline_pooled"] == ARM_PURE39
+    assert "pure39" in verdict["retained_fallback"]
+    assert "workload39 remains the common-pool comparator" in verdict["retained_fallback"]
+
+
+def test_pure39_projection_wrapper_uses_frozen_project_minutes() -> None:
+    from bil.models.team_outcomes import BoxIndex
+
+    games = [(DAY - timedelta(days=10 - i), f"G{i}") for i in range(10)]
+    team_games = {(2021, "A"): sorted(games)}
+    minutes = {(gid, "A"): {p: 24.0 for p in range(1, 11)} for _d, gid in games}
+    player_days = {p: [d for d, _gid in games] for p in range(1, 11)}
+    player_teams = {p: ["A"] * 10 for p in range(1, 11)}
+    index = BoxIndex(
+        team_games=team_games,
+        minutes=minutes,
+        player_days=player_days,
+        player_teams=player_teams,
+    )
+    pred = project_pure39(index, 2021, "A", DAY)
+    assert pred == {p: 24.0 for p in range(1, 11)}
+
+
+def test_ledger_season_arm_counts() -> None:
+    ledger = ledger_season_arm(
+        {2021: ["G1", "G2"]},
+        {2021: ["G1"]},
+        {(2021, ARM_PURE39): 1},
+    )
+    entry = ledger["2021"][ARM_PURE39]
+    assert entry == {
+        "expected": 2,
+        "received": 1,
+        "scored": 1,
+        "fallback_team_games": 1,
+        "not_in_panel": 1,
+    }
+    assert ARM_PURE39 in ledger["2021"]
+
+
+def test_common_union_gap_decomposition() -> None:
+    games, _meta = _scored()
+    gap = common_union_gap(games)
+    pooled = gap["pooled"]
+    assert pooled["n_team_games"] == len(games)
+    assert pooled["pure39_own_union_mae"] == pytest.approx(0.0)
+    assert pooled["own_union_gap_workload_minus_pure39"] > 0
+    assert pooled["pool_positive_mean"][ARM_PURE39] == pytest.approx(10.0)
 
 
 def test_downstream_nonworsening_logic() -> None:
