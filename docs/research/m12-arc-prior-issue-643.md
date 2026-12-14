@@ -53,8 +53,8 @@ match #641's published v1 values (14012.605 / 13942.883).
 All arms share the #641 retained construction: #636 past-only skills, **v1
 training weights** (the #641 verdict), fixed v1 scoring shares, weekly
 expanding residual ridge (4000/8000), actual-point possession MSE on
-identical keys including fallbacks. Dev folds are earlier-only 2021-22 and
-2022-23 in their own fits (prior on 2019-20 labels alone, residuals from
+identical keys including fallbacks. Dev folds are **own-fit** earlier-only
+2021-22 and 2022-23 (prior on 2019-20 labels alone, residuals from
 2020-21, disjoint label windows); every dev **own-fit** origin (skill
 prior, feature coefficients, OOF residualization, residual checkpoints)
 is strictly before 2023-07-01 (fail-closed). EBV enters only through the
@@ -77,9 +77,11 @@ module's own fits and the EBV row cutoffs are strictly pre-origin. A
 dated per-fold rerun with origin-specific scales is unavailable (the
 artifacts store only the single frozen scales; refitting them per
 origin would require re-running the upstream joint ARC solves — not
-done, out of scope). The direction is conservative for the drop
-verdict: the tuning favoured the EBV placements in-sample on these
-very seasons, yet every placement is harmful on dev (Results). The
+done, out of scope). The direction is conservative-*inferred* for the
+drop verdict: the tuning minimised upstream ARC MSE on these very
+seasons (Inferred: likely favourable to EBV placements, not
+demonstrated for these placements — it did not optimise any of these
+placements' MSE), yet every placement is harmful on dev (Results). The
 #641 export is likewise only **verified/pinned, not consumed in
 scoring**: this study is rebased via the imported #641 machinery
 (dual panel, walk, `score_arm`), while the dated export CSV
@@ -147,9 +149,11 @@ Whole-game intervals agree (pooled upper bounds +16.41 / +2.94 / +5.55 /
 +22.31). **Every placement is significantly worse than `none` on both dev
 folds**; Holm rejects because the harm is systematic, not because any
 placement helps. This holds *despite* the B1 disclosure above: the ARC
-parent settings were tuned in-sample on these dev seasons favouring the
-EBV placements, so the dev harm is conservative evidence against them
-(own fits remain strictly pre-origin; the settings do not). Offense-only (+2.26 [+1.28, +3.29]) and defense-only
+parent settings were tuned for upstream ARC on these dev seasons
+(Inferred: likely favourable to EBV placements, not demonstrated for
+these placements), so the dev harm is conservative-inferred evidence
+against them (own fits remain strictly pre-origin; the settings do
+not). Offense-only (+2.26 [+1.28, +3.29]) and defense-only
 (+1.79 [+0.57, +2.98]) centered splits are each independently harmful, so
 holding either side fixed does not rescue the placement. Safety slices
 show no >2% relative harm (largest: target-augmentation cold possessions
@@ -165,7 +169,7 @@ past-only provider: EBV augmentation/centering then injects noise that the
 weak prior cannot absorb. On the rebased stress folds (below)
 target augmentation recovers the #550 sign in two of three folds
 (per-fold values below) — consistent with a small, prior-quality-dependent effect that
-does not survive the earlier-only dev design. It is **not** evidence for
+does not survive the own-fit earlier-only dev design. It is **not** evidence for
 the dev folds, and the dev rules govern retention here.
 
 The OOF arm is the worst (+19.88 pooled): its defense residualization
@@ -274,15 +278,18 @@ no reconstructed leave-out number is fabricated.
 
 **No placement is supported; retain `none` (v1 weights, #636 past-only)
 and drop redundant ARC action credit on this evidence.** Target
-augmentation's #550 stress gain does not transfer to the earlier-only dev
-folds under the corrected update (+13.15 pooled, Holm-significant harm);
+augmentation's #550 stress gain does not transfer to the own-fit
+earlier-only dev folds under the corrected update (+13.15 pooled,
+Holm-significant harm);
 the untested centered placement is harmful on both dev folds and both
 sides; the OOF residualization is unstable on defense; feature input is
 harmful; and the stale-timing placebo's point estimate is lower than
 correct timing's (overlapping intervals, no paired test — no timing
 claim either way). The dev harm holds despite the ARC parent settings
-having been tuned in-sample on the dev seasons in the placements'
-favour (B1), which makes the drop verdict conservative. The ten-arm
+having been tuned for upstream ARC on the dev seasons (Inferred:
+likely favourable to EBV placements, not demonstrated for these
+placements; B1), which makes the drop verdict conservative-inferred.
+The ten-arm
 freeze and all upstream ARC studies are preserved untouched; frozen
 artifacts are byte-identical (no tracked file modified).
 
@@ -305,8 +312,10 @@ artifacts are byte-identical (no tracked file modified).
   per-origin rerun is unavailable because the artifacts store only the
   single frozen scales. Dev ARC placements are therefore
   exposed-parent-setting comparisons, not clean pre-origin-parent
-  comparisons; the in-sample tuning favours the placements, so their
-  dev harm is conservative. A jointly refit scale inside the solve
+  comparisons; the tuning minimised upstream ARC MSE on those seasons
+  (Inferred: likely favourable to EBV placements, not demonstrated for
+  these placements), so their dev harm is conservative-inferred. A
+  jointly refit scale inside the solve
   (upstream ARC) remains a different arm.
 * Context-matched dev comparison is unavailable (frozen head inadmissible
   pre-2023); dev arms are context-free matched, ten-arm stress is
@@ -363,8 +372,10 @@ selected on the 2021–22/2022–23 dev folds by possession MSE
 `frozen_s_o`/`frozen_s_d`, no per-fold dated scales), that dev ARC
 placements are therefore exposed-parent-setting comparisons, that a
 dated per-origin rerun is unavailable, and that the dev harm holds
-despite in-sample tuning favouring the placements (conservative for
-the drop verdict). **N1:** conservation/ownership relabelled —
+despite tuning for upstream ARC on those seasons (Inferred: likely
+favourable to EBV placements, not demonstrated for these placements;
+conservative-inferred for the drop verdict). **N1:**
+conservation/ownership relabelled —
 leaf-centering and unit-exposure checks performed here, masked-vs-
 direct comparison flagged near-circular, upstream action-EV
 conservation/ownership relied upon rather than re-verified. **N2:**
@@ -379,4 +390,7 @@ intercept-removal mechanism; level-free ten-arm figure not computable
 from stored evidence). **N6:** "#641 export verified/pinned, not
 consumed in scoring; rebased via imported #641 machinery" stated at
 the Design, pin-audit and Limitations claims. No scored number
-changes; verdict unchanged.
+changes; verdict unchanged. Focused re-review nits (same repair):
+every tuning-"favour" claim is now inferred-labelled (tuning
+minimised upstream ARC MSE, not these placements'), and every
+"earlier-only" claim is scoped to own fits.
