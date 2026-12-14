@@ -137,7 +137,9 @@ The weekly tracking job captures these additional Parquet assets from the
   and `standings`.
 
 All 14 filenames are present for 2026–27 in the November 29 saved release
-inventory. The collector records a receipt gap for absent assets, missing
+inventory. The first expanded receipt, captured on December 11 after the
+maintainer reinstalled the runtime, contains all 14 with zero failures. See
+[collector health](refresh.md#expanded-mirror-runtime-2026-12-11). The collector records a receipt gap for absent assets, missing
 asset IDs, update times or sizes, inconsistent metadata, and unreadable
 Parquet. Accepted objects use SHA-256 addresses and read-only mode `0444`.
 

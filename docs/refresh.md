@@ -332,6 +332,36 @@ unverified. The audit used the saved request logs and made zero NBA requests.
 
 The repository's weekly mirror adds the [league-dashboard
 inventory](data-sources.md#weekly-sportsdataverse-mirror-483). The installed
-jobs use a maintainer-operated runtime copy. Use the existing
-`scripts/install_mirror_capture_launchd.sh` installation procedure after
-review to load the revised copy. The audit left the installed runtime intact.
+jobs use a maintainer-operated runtime copy, which the audit left intact.
+
+### Expanded mirror runtime, 2026-12-11
+
+The maintainer reinstalled both mirror jobs with
+`scripts/install_mirror_capture_launchd.sh` on Dec 11 at 14:31 Eastern. The
+installed runtime `mirror_capture.py` is byte-identical to the repository
+copy. A tracking capture ran immediately after the reinstall,
+`20261211T193143Z-tracking+shufinskiy-p55395`. `load_mirror_capture`
+verifies it: 22 assets, zero failures, all 14 league-dashboard assets
+present, and every object and the manifest at mode `0444` (manifest SHA-256
+prefix `a2dbb5b4b6d4`). The capture also holds `game_matchups_2027.parquet`
+with 68,303 rows. Earlier tracking receipts carry the same 2026–27 file from
+Nov 30 onward.
+
+The jobs keep their Monday schedule: roster at 15:35 and tracking at 15:50
+Eastern. The first scheduled runs with the expanded runtime fired on Dec 14.
+`load_mirror_capture` verifies both:
+
+- `20261214T203505Z-roster-p11902`: 2 assets, zero failures, manifest
+  SHA-256 prefix `c03d7dfb4b36`.
+- `20261214T205005Z-tracking+shufinskiy-p13474`: 22 assets, zero failures,
+  all 14 league-dashboard assets, manifest SHA-256 prefix `56c642d58a0b`, and
+  `game_matchups_2027.parquet` with 71,052 rows.
+
+Every object and both manifests are at mode `0444`.
+
+The latency monitor completed its 14-UTC-date window, which ADR-0049
+approved, on 2026-12-13 as planned. The job stays loaded, but runs after its
+`--until` date are no-ops. ADR-0049 tied the ADR-0040/0041 finality
+amendments to this window and a qualified byte route. ADR-0051 later
+activated three-tier next-day finality without waiting for it, so the
+monitor's `report` output is descriptive and gates no decision.
