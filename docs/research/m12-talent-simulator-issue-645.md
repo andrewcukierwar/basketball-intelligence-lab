@@ -59,6 +59,23 @@ Own offence minus opposing defence enters only through #568
 expected rotation (`D = T`) the draw term is 0 and sampled skill enters
 only through the `(T−R)` interaction — labelled, never a main effect.
 
+**Sampler centring (repair B1, PR #658).** Sampled-rotation draws `D`
+come from the #567 sampler on the panel `TeamGameInput`, centred on the
+reference `R` (its deterministic control), **not** on today's `T`
+(pure39). Hence `mean(W) ≈ R−T` cancels most of `E` in sampled cells
+(sealed diagnostic: correlation(E, mean W) ≈ −0.98, `mean|E|` ≈ 0.48–0.56
+pp100 vs `mean|E+W|` ≈ 0.12 pp100 — see RESULTS). Consequences, stated
+everywhere below: (a) the rotation sampled−expected contrast removes
+most of `E` too — it confounds mean removal with rotation noise and is
+not an after-mean-fixed test; (b) the full−historic contrast additionally
+adds the context ladder (home/league/recent) that the historic arm lacks,
+so the 2022-fold Holm rejection (+1.100 energy) is **not** attributable
+to talent/rotation uncertainty; (c) only the skill contrast (both arms
+sampled rotation) holds the mean fixed, and even it is structurally
+small (the talent term is weighted by `D−R`); (e) a genuine
+after-mean-fixed rotation test needs T-centred draws or a
+historic+context arm — recorded as follow-up, not built here.
+
 **Context ladder (separate, centred, earlier-only).** On top of the #556
 base (prior-season team shooting + rolling pace + trailing/prior events,
 no home term): home-court pp100 (shrunk expanding home−away ppp diff),
@@ -127,32 +144,58 @@ decomposition sum to 1e-9, deterministic identity, #569 bit-identity,
 per-draw reconciliation, CRN rotation pairing, directional scratch,
 illegal-draw rejection) must pass, and the projected sim time at the
 measured synthetic throughput must fit the mode cap (pilot 1200 s /
-full 3600 s), before any scored run. The CLI refuses otherwise and
-writes nothing.
+full 3600 s), before any scored run. Since the #658 repair the budget
+gate is two-part: a time cap **and** a worst-case win-probability MCSE
+gate `sqrt(0.25/draws) ≤ 0.02` (the #568 production bar; ≥625
+draws/game) in both modes — a low-draw run can project under the time
+cap while MC error swamps the estimand, so time alone is not credible.
+Advancement (`build_verdict_645`) additionally requires *every*
+decision-rule-2 condition: pooled week upper < 0, strictly negative
+point ΔRMSE in both folds, Holm rejection, safety-slice harm ≤2%
+(a missing safety slice cannot pass), ≥95% coverage, ≥20 weeks/fold.
+The CLI refuses otherwise (gates/budget) and writes nothing. Week
+bootstrap caveat: percentile intervals at 23 clusters/fold are
+optimistic — read them as lower bounds on uncertainty.
 
 ## RESULTS (bounded pilot)
 
-Sealed pilot: `/private/tmp/bil645/pilot-final/evidence.json`, SHA-256
-`b109db0ae963228ec9eb38da6fd971ce7b63b10328865f8b5cd1f07ba27f9c47`
-(60K), module SHA-256 `ed6b7f739bd443d2cbea8747847744729d3dd9b1c8de2dfa8a1…`.
+Sealed pilot (repair rerun, PR #658):
+`/private/tmp/bil645/pilot-repair1/evidence.json`, SHA-256
+`165b539eb2570190bf9eec0cf20c8e7b4ef78500229542439ad0035e93417962`
+(99K), module SHA-256 `88c721aba9d23ab165d396e91c374a8fbfcecf53e2b013285d62be55c109d65d`.
+Pre-repair pilot was `/private/tmp/bil645/pilot-final/evidence.json`
+SHA-256 `b109db0ae963228ec9eb38da6fd971ce7b63b10328865f8b5cd1f07ba27f9c47`;
+all scored numbers below are identical in the rerun except the new
+evidence fields/labels itemised in the handoff (per-game E/W and
+fallback records, explicit-zero totals, safety slice, dual-throughput
+projection derivation).
 48 games (24 strided per fold from 1,230 eligible/fold via the #568
 loader), 1,000 draws/game/cell, 240,000 attempted sim draws, **0 failed
-draws, 0 fallbacks** (every draw reconciled), 455.3 s total (sim
-422.6 s; peak RSS 0.90 GiB). Talent export SHA-256
+draws, 0 fallbacks** (every draw reconciled), 453.6 s total (sim
+424.8 s; peak RSS 1,038 MiB, platform-corrected). Talent export SHA-256
 `7568ae85a633a149564d4121a3b339d3c6fac821906e57c7aa0fe0930e443657`
-(221,450 rows used). A loader probe with the identical builder found
-0 fallback-0 pool players across the 48 pilot games (all pool players
-supported at their game origins).
+(221,450 rows used). Sealed per-game records (`per_game`, 48 games) carry
+fallback-0 counts (computed) and rating origins (home/away): totals are
+**0 fallback-0 players home and away** (explicit zeros in
+`panel.fallback0_players_*_total` and per-arm failure/fallback totals).
 
 MC error (mean over games): win-prob MCSE 0.0155 (max 0.0158 < the 0.02
 production bar) and margin-mean MCSE ≈0.53 points in every sim cell.
-Throughput: 567.9 draws/s actual vs 543/s projected from the synthetic
-measurement (projected 441.9 s vs actual sim 422.6 s — credible). Full-dev
-projection at pilot throughput: 22,646 s (6.3 h) for 2,460 games × 5
-cells × 1,000 draws, which **exceeds the 3,600 s full-run cap, so the CLI
-refuses a full run** until throughput improves ≥6× (stop rule). The
-bounded expansion plan is therefore: optimise or reduce cells/draws
-first; do not launch the full schedule at current throughput.
+Throughput (both derivations stated, per repair): pre-run synthetic
+measurement 566.7 draws/s → full-dev projection **21,703 s**; actual
+pilot throughput 564.9 draws/s → **21,773 s** (2,460 games × 5 cells ×
+1,000 draws). (The pre-repair pilot measured 543/s synthetic → 22,646 s,
+and its actual 567.9/s → 21,658 s; either derivation exceeds the 3,600 s
+full-run cap by ~6×, so **the CLI refuses a full run** at 1,000 draws —
+and at any draw count, via the new MCSE gate below 625 draws.) Bounded
+expansion plan: optimise or predeclare fewer cells/draws first; do not
+launch the full schedule at current throughput.
+
+B1 diagnostic (sealed, `panel.expected_draw_cancellation_diagnostic`,
+fact_fixed_sampled decompositions, 48 games): home corr(E, mean W)
+**−0.983**, mean|E| 0.476 → mean|E+W| 0.127 pp100; away corr **−0.992**,
+0.559 → 0.126 pp100. Sampled draws centred on `R` cancel most of `E`,
+as labelled in the contrasts table.
 
 ### Per-arm headlines (pooled, n=48 games, 46 weeks; regulation-scaled)
 
@@ -178,29 +221,35 @@ the frozen-σ arms — wider, not sharper.
 
 ### Primary contrasts (candidate − control; negative favours candidate)
 
-| Contrast | 2021–22 Δ [week 95%] | 2022–23 Δ [week 95%] | Pooled Δ [week 95%] |
-|---|---|---|---|
-| Margin RMSE: expected-personnel det − det_base | +0.278 [−1.040, +1.369] | +0.170 [−0.743, +1.271] | +0.224 [−0.567, +1.005] |
-| Energy: sampled skill − fixed skill (sampled rot) | +0.031 [−0.062, +0.128] | −0.036 [−0.113, +0.041] | −0.002 [−0.065, +0.062] |
-| Energy: sampled rot − expected rot (fixed skill) | +0.005 [−0.217, +0.235] | +0.061 [−0.069, +0.195] | +0.033 [−0.094, +0.164] |
-| Energy: full − historic #568 | −0.393 [−1.457, +0.563] | +1.100 [+0.294, +1.969] | +0.354 [−0.340, +1.012] |
+| Contrast | 2021–22 Δ [week 95%] | 2022–23 Δ [week 95%] | Pooled Δ [week 95%] | Reading (B1) |
+|---|---|---|---|---|
+| Margin RMSE: expected-personnel det − det_base | +0.278 [−1.040, +1.369] | +0.170 [−0.743, +1.271] | +0.224 [−0.567, +1.005] | **clean mean contrast** (analytic, no sampler) |
+| Energy: sampled skill − fixed skill (sampled rot) | +0.031 [−0.062, +0.128] | −0.036 [−0.113, +0.041] | −0.002 [−0.065, +0.062] | **only mean-fixed contrast** (structurally small: talent term weighted by D−R) |
+| Energy: sampled rot − expected rot (fixed skill) | +0.005 [−0.217, +0.235] | +0.061 [−0.069, +0.195] | +0.033 [−0.094, +0.164] | **confounded**: sampled draws centre on R, removing most of E (mean+noise) |
+| Energy: full − historic #568 | −0.393 [−1.457, +0.563] | +1.100 [+0.294, +1.969] | +0.354 [−0.340, +1.012] | **confounded**: also adds the context ladder historic lacks |
 
 Whole-game sensitivities agree in sign/size (evidence). Holm (within
 scope, family of 4): no pooled contrast rejects; in the 2022 fold scope
 `full − historic` energy rejects two-sided (p_Holm=0.026) in the
-**worsening** direction. Verdict: `inconclusive_pilot_no_advancement` —
-pooled primary upper bound is not < 0, and pilot schedule coverage is
-48/2,460 = 1.95% (< 95% gate by construction; weeks per fold are 23).
+**worsening** direction — per (b) above this is **not** attributable to
+talent/rotation uncertainty (the recent-shooting ladder step alone moves
+RMSE 15.356→15.708 pooled). Verdict: `inconclusive_pilot_no_advancement`
+— pooled primary upper bound is not < 0, and pilot schedule coverage is
+48/2,460 = 1.95% (< 95% gate by construction; weeks per fold are 23;
+23-cluster percentile intervals are optimistic).
 
-**Answer on this pilot:** the expected lineup shift does not improve
-game means (point estimates worse in both folds, intervals wide at
-n=48), and correlated talent/rotation uncertainty does not improve the
-joint distribution after the mean is fixed (skill energy Δ ≈ −0.002;
-rotation +0.033; full stack worse than historic/Poisson on energy).
-Per the stop rule, deterministic means are retained; this pilot is
-inconclusive for advancement (coverage gate) and must not be read as a
-full-schedule negative proof — but it gives no positive signal to fund
-the 6.3-hour full run, which the budget gate refuses anyway.
+**Answer on this pilot (narrowed per B1):** the two clean contrasts give
+no positive signal — the expected-personnel deterministic mean change is
++0.224 RMSE pooled (worse point estimates in both folds, wide intervals
+at n=48), and the only mean-fixed distribution contrast (sampled vs fixed
+skill at sampled rotation) is −0.002 energy [−0.065, +0.062], i.e. nil
+and structurally small. The rotation and full-vs-historic contrasts are
+confounded as labelled above and cannot answer the after-mean-fixed
+question; that test needs T-centred draws or a historic+context arm
+(follow-up). Per the stop rule, deterministic means are retained; this
+pilot is inconclusive for advancement (coverage gate) and must not be
+read as a full-schedule negative proof — but it gives no positive signal
+to fund the full-hours run, which the budget gate refuses anyway.
 
 ## Perturbation table (synthetic, from the gate suite)
 
@@ -231,6 +280,15 @@ the 6.3-hour full run, which the budget gate refuses anyway.
   FT-aware-vs-v1 arm retained from the #641 export only (Δ nil there).
 - Sampler pool is the #544/#545 panel pool; pure39-only players never
   appear in sampled draws.
+- **B1 sampler centring:** sampled draws centre on `R`, not `T`, so
+  `mean(W) ≈ R−T` cancels most of `E`; the rotation and full−historic
+  contrasts are confounded (mean + context ladder) and cannot answer the
+  after-mean-fixed question. Only the skill contrast holds the mean
+  fixed. A T-centred-draw or historic+context arm is the recorded
+  follow-up (not built in this repair).
+- Small-cluster caveat: 23 week clusters per fold make percentile
+  bootstrap intervals optimistic.
+- Peak-RSS units are platform-corrected MiB (darwin bytes, linux KiB).
 
 ## Reproduce
 
@@ -239,7 +297,7 @@ ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.m12_talent_simulator \
   --data-root "$ROOT/data" \
   --talent-export /private/tmp/bil641/run3/impact-ftaware-export-2026-12-13.csv \
-  --output /tmp/bil645-pilot/evidence.json \
+  --output /private/tmp/bil645/pilot-repair1/evidence.json \
   --mode pilot --games-per-fold 24 --draws-per-game 1000 --bootstrap-draws 10000
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_talent_simulator_645.py -q
 ```

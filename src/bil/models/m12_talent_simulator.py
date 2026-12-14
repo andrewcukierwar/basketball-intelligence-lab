@@ -47,6 +47,18 @@ the draw shift is exactly 0 and sampled skill enters only through the
 ``(D - R) = (T - R)`` interaction -- labelled as such, never as a skill
 main effect at neutral personnel.
 
+Sampler centring (B1 repair, PR #658): sampled-rotation draws ``D`` come
+from the #567 sampler on the panel ``TeamGameInput``, whose centre is
+the reference ``R`` (its deterministic control), NOT today's ``T``
+(pure39).  Hence ``mean(W) ≈ R - T`` cancels most of ``E`` in sampled
+cells: the rotation sampled-minus-expected contrast confounds removal
+of the expected shift with rotation noise, and the full-minus-historic
+contrast additionally adds the context ladder the historic arm lacks.
+Only the skill contrast (both arms sampled rotation) holds the mean
+fixed.  Per-game mean ``E``/``W`` are recorded in the sealed evidence
+(``panel.expected_draw_cancellation_diagnostic``); a genuine
+after-mean-fixed rotation test needs T-centred draws (follow-up).
+
 Context ladder (added separately, centred, earlier-only in the CLI):
 home-court pp100, current league scoring level pp100, and recent team
 shooting pp100 are separate toggleable offensive increments on top of the
@@ -104,6 +116,7 @@ from bil.models.m12_player_sim import (
     PlayerGameDraw,
     PlayerShares,
     PlayerSimConfig,
+    PlayerSimError,
     SimEvent,
     _child_seed,
     _derive_probs,
@@ -187,6 +200,13 @@ LEAGUE_CLIP_PP100 = 20.0
 # measured throughput is expected to refuse; that refusal is the result.
 PILOT_BUDGET_SECONDS = 1200.0
 FULL_BUDGET_SECONDS = 3600.0
+# Worst-case (p=0.5) win-probability MCSE bar, inherited from #568's
+# production labelling rule (MCSE <= 0.02 at 1,000 draws). A time-only
+# gate is incomplete: a full/pilot run at very few draws can project
+# under the time cap while Monte Carlo error swamps the estimand
+# (sqrt(0.25/100)=0.05 at 100 draws). Refuse draws < 625 in both modes.
+MAX_WIN_MCSE = 0.02
+MIN_DRAWS_PER_GAME = 625  # ceil(0.25 / 0.02**2)
 FULL_GAMES_PER_FOLD_CAP = 1230  # one complete dev season per fold
 SkillMode = Literal["fixed", "sampled"]
 RotationMode = Literal["expected", "sampled"]
@@ -544,8 +564,9 @@ class TalentDraw:
 
     def validate(self) -> None:
         validate_player_draw(self.player_draw)
-        # Decomposition accounting is exact by construction; re-assert the
-        # stored totals match the components (guards tampered draws).
+        # Decomposition totals are derived from the stored components by
+        # construction (total_off/total_def properties), so there is no
+        # independent stored total to re-check; assert finiteness only.
         if not math.isfinite(self.home_off_total) or not math.isfinite(self.away_off_total):
             raise TalentSimError("non-finite talent delta totals")
 
@@ -867,14 +888,9 @@ def simulate_talent_games(
             )
             talent_draw.validate()
             draws.append(talent_draw)
-        except (SimulationError, TalentSimError, Exception) as exc:  # noqa: BLE001 - typed below
-            # Only typed simulator failures are counted; anything else is a bug.
-            if not isinstance(exc, (SimulationError, TalentSimError, ValueError)):
-                raise
-            if isinstance(exc, TalentInputError) and draws:
-                # Input errors after some draws are programmer errors in
-                # fixtures; still count them but never hide a total failure.
-                pass
+        except (SimulationError, TalentSimError, PlayerSimError) as exc:
+            # Only typed illegal-draw failures are counted (#568/#569
+            # pattern); any other exception is a bug and propagates.
             if first_error is None:
                 first_error = exc
             failures[type(exc).__name__] += 1
@@ -1273,6 +1289,77 @@ def require_budget_credible(projected: float, *, mode: Literal["pilot", "full"])
             f"projected sim time {projected:.1f}s exceeds {mode} budget cap {cap:.0f}s; "
             "stop rule: no run until the compute budget is credible"
         )
+
+
+def worst_case_win_mcse(draws_per_game: int) -> float:
+    """Worst-case (p=0.5) Monte Carlo SE of a per-game win probability."""
+    if int(draws_per_game) <= 0:
+        raise TalentInputError("draws_per_game must be positive")
+    return math.sqrt(0.25 / int(draws_per_game))
+
+
+def require_mcse_credible(draws_per_game: int) -> None:
+    """Refuse low-draw runs whose MC error swamps the estimand (both modes)."""
+    mcse = worst_case_win_mcse(int(draws_per_game))
+    if mcse > MAX_WIN_MCSE:
+        raise TalentGateError(
+            f"worst-case win-probability MCSE {mcse:.4f} at {int(draws_per_game)} draws/game "
+            f"exceeds the {MAX_WIN_MCSE} bar (need >= {MIN_DRAWS_PER_GAME} draws/game); "
+            "a time-only projection is not credible at this draw count"
+        )
+
+
+def build_verdict_645(
+    *,
+    pooled_week_ci95_upper: float | None,
+    fold_delta_rmse: Mapping[int, float | None],
+    pooled_holm_reject: bool,
+    safety_rel_harm: float | None,
+    coverage_fraction: float,
+    weeks_by_fold: Mapping[int, int],
+) -> dict[str, Any]:
+    """Decision-rule-2 advancement gate: ALL conditions must hold.
+
+    Advance requires: pooled week-CI upper < 0, strictly negative point
+    ΔRMSE in *both* folds, Holm rejection in the declared family, no
+    >2% relative harm on the safety slice (a missing safety slice cannot
+    pass), ≥95% paired schedule coverage, and ≥20 nonempty weeks per
+    fold. Any missing/failed condition yields the inconclusive label.
+    """
+    reasons: list[str] = []
+    if coverage_fraction < MIN_COVERAGE:
+        reasons.append(f"paired schedule coverage {coverage_fraction:.4f} < {MIN_COVERAGE}")
+    for fold in DEV_FOLDS:
+        if weeks_by_fold.get(fold, 0) < MIN_WEEKS:
+            reasons.append(f"fold {fold} weeks {weeks_by_fold.get(fold, 0)} < {MIN_WEEKS}")
+        delta = fold_delta_rmse.get(fold)
+        if delta is None or not float(delta) < 0.0:
+            reasons.append(f"fold {fold} point ΔRMSE is not strictly negative ({delta})")
+    if pooled_week_ci95_upper is None or not float(pooled_week_ci95_upper) < 0.0:
+        reasons.append("pooled primary week-CI upper bound is not < 0")
+    if not pooled_holm_reject:
+        reasons.append("pooled primary contrast is not Holm-rejected in the declared family")
+    if safety_rel_harm is None:
+        reasons.append("safety slice not computed (missing evidence cannot pass the harm gate)")
+    elif float(safety_rel_harm) > SAFETY_MAX_REL_HARM:
+        reasons.append(
+            f"safety-slice relative harm {float(safety_rel_harm):.4f} > {SAFETY_MAX_REL_HARM}"
+        )
+    advanced = not reasons
+    return {
+        "label": (
+            "advance_candidate_to_independent_reproduction"
+            if advanced
+            else "inconclusive_pilot_no_advancement"
+        ),
+        "advanced": bool(advanced),
+        "reasons": reasons,
+        "note": (
+            "all decision-rule-2 conditions are required (both folds negative, "
+            "pooled upper < 0, Holm rejection, safety harm <= 2%, coverage, "
+            "weeks); any missing condition withholds advancement"
+        ),
+    }
 
 
 def measure_seconds_per_draw(n_draws: int = 200, seed: int = TALENT_SEED) -> float:
@@ -1685,10 +1772,14 @@ def _sha256_file(path: Path) -> str:
 
 
 def _peak_mb() -> float | None:
+    """Peak RSS in MiB: macOS reports bytes, Linux reports KiB."""
     try:
-        return float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss) / 2**20
+        raw = float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     except (ValueError, OSError):
         return None
+    if sys.platform == "darwin":
+        return raw / 2**20
+    return raw / 1024.0
 
 
 def load_talent_export(path: Path) -> tuple[dict[date, dict[int, TalentRating]], dict[str, Any]]:
@@ -1861,7 +1952,8 @@ class RealTalentGame:
     context: Mapping[str, Any]
     cond_sigma: float | None
     fallback_counts: Mapping[str, int]
-    rating_origin_used: date | None
+    rating_origin_home: date | None
+    rating_origin_away: date | None
 
 
 def _load_team_context_rows(data_root: Path) -> tuple[list[TeamContextRow], dict[str, Any]]:
@@ -1953,7 +2045,17 @@ def build_real_talent_games(
         sigma, _quant = residual_sigma_from_545(train_rows, fold_train[fold])
         fold_sigma[fold] = float(sigma) if sigma is not None else None
     out: list[RealTalentGame] = []
-    ledger: dict[str, int] = Counter()
+    # Explicit zeros: a computed zero is recorded, never dropped (rule 1:
+    # computed-zero is distinguished from not-computed by presence here).
+    ledger: Counter[str] = Counter(
+        {
+            "excluded_no_panel_day": 0,
+            "excluded_no_panel_rows": 0,
+            "pure39_fallback_reference": 0,
+            "pure39_infeasible_cap_counted": 0,
+            "pure39_over_cap48_counted": 0,
+        }
+    )
     day_by_game = _game_day_index(rows_by_tg)
     for fold in DEV_FOLDS:
         games568, info568, _cfgs = load_real_calibration_games(
@@ -2080,7 +2182,8 @@ def build_real_talent_games(
                         "home_fallback0_players": fallback_by_side[SIDE_HOME],
                         "away_fallback0_players": fallback_by_side[SIDE_AWAY],
                     },
-                    rating_origin_used=rating_origins[SIDE_HOME] or rating_origins[SIDE_AWAY],
+                    rating_origin_home=rating_origins[SIDE_HOME],
+                    rating_origin_away=rating_origins[SIDE_AWAY],
                 )
             )
     info = {
@@ -2253,6 +2356,9 @@ def run_evidence(
     if output.exists():
         raise FileExistsError(f"Refusing to overwrite existing evidence: {output}")
     started = time.perf_counter()
+    # MCSE gate first (instant): a time-credible projection at too few
+    # draws is still not credible (see MIN_DRAWS_PER_GAME rationale).
+    require_mcse_credible(int(draws_per_game))
     # STOP RULE gates, before any large run.
     gates = run_identity_gates(n_draws=int(gate_draws), seed=int(seed))
     if not gates["passed"]:
@@ -2276,7 +2382,10 @@ def run_evidence(
         "measured_seconds_per_draw_synthetic": float(sec_per_draw),
         "projected_sim_seconds": float(projected),
         "cap_seconds": PILOT_BUDGET_SECONDS if mode == "pilot" else FULL_BUDGET_SECONDS,
-        "draws_per_second": float(1.0 / sec_per_draw) if sec_per_draw > 0 else None,
+        "draws_per_second_synthetic": float(1.0 / sec_per_draw) if sec_per_draw > 0 else None,
+        "worst_case_win_mcse_at_draws": float(worst_case_win_mcse(int(draws_per_game))),
+        "max_win_mcse": MAX_WIN_MCSE,
+        "min_draws_per_game": MIN_DRAWS_PER_GAME,
     }
     if synthetic_only:
         return _synthetic_evidence(
@@ -2328,8 +2437,12 @@ def run_evidence(
     spawn = np.random.SeedSequence(int(seed)).spawn(max(1, len(real_games)))
     game_seeds = [int(child.generate_state(1)[0]) for child in spawn]
     scored_rows: list[ScoredTalentGame] = []
+    # Explicit per-arm totals (zeros recorded when computed-zero, rule 1);
+    # typed failure detail keys appear only when they occur.
     failures_by_arm: Counter[str] = Counter()
-    fallbacks_by_arm: Counter[str] = Counter()
+    failure_totals_by_arm: dict[str, int] = {arm: 0 for arm in SIM_ARMS}
+    fallbacks_by_arm: dict[str, int] = {arm: 0 for arm in SIM_ARMS}
+    per_game_records: list[dict[str, Any]] = []
     draws_by_arm_game: dict[str, list[tuple[FloatArr, FloatArr]]] = {
         arm: [] for arm in (*SIM_ARMS, ARM_POISSON)
     }
@@ -2398,6 +2511,7 @@ def run_evidence(
             talent_game,
             game=replace(game, home_effects={}, away_effects={}),
         )
+        decomp_means_fs: dict[str, float] | None = None
         for arm, cfg in configs.items():
             n_draws_attempted += int(draws_per_game)
             t_arm = time.perf_counter()
@@ -2405,14 +2519,31 @@ def run_evidence(
             try:
                 result = simulate_talent_games(use_talent, real.attrib, cfg)
                 runtime_by_arm[arm] += result.runtime_seconds
+                failure_totals_by_arm[arm] += int(result.n_failed)
                 for name, count in result.failure_counts:
                     failures_by_arm[f"{arm}:{name}"] += int(count)
                 if result.rotation_fallback_expected:
                     fallbacks_by_arm[arm] += int(result.rotation_fallback_expected)
+                if arm == ARM_FACT_FS and result.draws:
+                    decomp_means_fs = {
+                        "mean_expected_home_off": float(
+                            np.mean([d.home.expected_off for d in result.draws])
+                        ),
+                        "mean_draw_home_off": float(
+                            np.mean([d.home.draw_off for d in result.draws])
+                        ),
+                        "mean_expected_away_off": float(
+                            np.mean([d.away.expected_off for d in result.draws])
+                        ),
+                        "mean_draw_away_off": float(
+                            np.mean([d.away.draw_off for d in result.draws])
+                        ),
+                    }
                 dh, da = result.arrays_regulation()
             except TalentSimError:
                 # Preserved fallback: labelled Poisson around det-full mean.
                 fallbacks_by_arm[arm] += 1
+                failure_totals_by_arm[arm] += int(draws_per_game)
                 failures_by_arm[f"{arm}:all_failed_fallback_poisson"] += 1
                 runtime_by_arm[arm] += time.perf_counter() - t_arm
                 dh, da = poisson_draws(
@@ -2455,6 +2586,38 @@ def run_evidence(
                 draws=draws_map,
             )
         )
+        per_game_records.append(
+            {
+                "game_id": game.game_id,
+                "season": int(talent_game.season),
+                "day": day.isoformat(),
+                "rating_origin_home": real.rating_origin_home.isoformat()
+                if real.rating_origin_home
+                else None,
+                "rating_origin_away": real.rating_origin_away.isoformat()
+                if real.rating_origin_away
+                else None,
+                "fallback0_home_players": int(real.fallback_counts["home_fallback0_players"]),
+                "fallback0_away_players": int(real.fallback_counts["away_fallback0_players"]),
+                "fallback0_status": "computed",
+                "fact_fixed_sampled_mean_expected_home_off_pp100": (
+                    decomp_means_fs["mean_expected_home_off"] if decomp_means_fs else None
+                ),
+                "fact_fixed_sampled_mean_draw_home_off_pp100": (
+                    decomp_means_fs["mean_draw_home_off"] if decomp_means_fs else None
+                ),
+                "fact_fixed_sampled_mean_expected_away_off_pp100": (
+                    decomp_means_fs["mean_expected_away_off"] if decomp_means_fs else None
+                ),
+                "fact_fixed_sampled_mean_draw_away_off_pp100": (
+                    decomp_means_fs["mean_draw_away_off"] if decomp_means_fs else None
+                ),
+                "note": (
+                    "mean E/W from fact_fixed_sampled draws; sampled draws are centred on "
+                    "reference R by the #567 sampler, so mean(W) ≈ R-T cancels most of E (B1)"
+                ),
+            }
+        )
     runtime_total = time.perf_counter() - started
     budget["actual_sim_seconds"] = float(sum(runtime_by_arm.values()))
     budget["actual_total_seconds"] = float(runtime_total)
@@ -2465,17 +2628,32 @@ def run_evidence(
         else None
     )
     budget["runtime_by_arm_seconds"] = dict(runtime_by_arm)
+    actual_sec_per_draw = (
+        float(sum(runtime_by_arm.values())) / max(1, int(n_draws_attempted))
+        if sum(runtime_by_arm.values()) > 0
+        else None
+    )
     budget["bounded_expansion_plan"] = {
         "pilot_draws_per_game": int(draws_per_game),
         "full_dev_games": 2460,
-        "full_projection_seconds_at_pilot_throughput": float(
+        "full_projection_seconds_at_synthetic_throughput": float(
             projected_seconds(2460, n_sim_cells, int(draws_per_game), sec_per_draw)
         ),
+        "full_projection_seconds_at_actual_throughput": (
+            float(projected_seconds(2460, n_sim_cells, int(draws_per_game), actual_sec_per_draw))
+            if actual_sec_per_draw
+            else None
+        ),
+        "throughput_derivation": (
+            "synthetic throughput = pre-run measure_seconds_per_draw (200 synthetic draws); "
+            "actual throughput = this run's sim seconds / draws attempted; both stated, "
+            "conclusion (full run refused) unchanged under either"
+        ),
         "stop_rule": (
-            "pilot is diagnostic only; a full run requires the identity gates "
-            "plus a credible projection under FULL_BUDGET_SECONDS and the "
-            "decision-rule gates (both folds, pooled upper<0, >=95% paired "
-            "coverage, >=20 weeks) before any advancement claim"
+            "pilot is diagnostic only; a full run requires the identity gates, "
+            "the MCSE gate (>=625 draws/game), a credible projection under "
+            "FULL_BUDGET_SECONDS and all decision-rule-2 gates before any "
+            "advancement claim"
         ),
     }
     gaussian_arms = (*DET_LADDER_ARMS, ARM_ROLLING, ARM_DIRECT)
@@ -2566,33 +2744,117 @@ def run_evidence(
     for fold in DEV_FOLDS:
         scopes[str(fold)] = scope_block([r for r in scored_rows if r.season == fold])
     scopes["pooled"] = scope_block(scored_rows)
-    # Decision-rule verdict (pilot cannot advance: schedule coverage is the
-    # pilot subset fraction, weeks per fold likely <20 -- recorded, withheld).
+
+    # B1 diagnostic: sampled draws are centred on R, so mean(W) cancels E.
+    def _diag(side: str) -> dict[str, float | None]:
+        es = [
+            r[f"fact_fixed_sampled_mean_expected_{side}_off_pp100"]
+            for r in per_game_records
+            if r[f"fact_fixed_sampled_mean_expected_{side}_off_pp100"] is not None
+        ]
+        ws = [
+            r[f"fact_fixed_sampled_mean_draw_{side}_off_pp100"]
+            for r in per_game_records
+            if r[f"fact_fixed_sampled_mean_draw_{side}_off_pp100"] is not None
+        ]
+        if len(es) < 2 or len(es) != len(ws):
+            return {
+                "n_games": None,
+                "corr_expected_mean_draw": None,
+                "mean_abs_expected": None,
+                "mean_abs_expected_plus_draw": None,
+            }
+        e_arr = np.asarray(es, dtype=np.float64)
+        w_arr = np.asarray(ws, dtype=np.float64)
+        corr = float(np.corrcoef(e_arr, w_arr)[0, 1]) if float(np.std(e_arr)) > 0 else None
+        return {
+            "n_games": float(len(es)),
+            "corr_expected_mean_draw": corr,
+            "mean_abs_expected": float(np.mean(np.abs(e_arr))),
+            "mean_abs_expected_plus_draw": float(np.mean(np.abs(e_arr + w_arr))),
+        }
+
+    cancellation_diagnostic = {
+        "home_off": _diag("home"),
+        "away_off": _diag("away"),
+        "definition": (
+            "per-game mean expected shift E and draw shift W (fact_fixed_sampled "
+            "decompositions); sampled #567 draws centre on reference R, so "
+            "mean(W) ≈ R-T cancels most of E (B1)"
+        ),
+    }
+    # Safety slice (diagnostic): top half by |det-full - det-recent| margin
+    # shift (personnel-shift magnitude); relative RMSE harm vs det_base.
+    safety_info: dict[str, Any] = {
+        "definition": "top half by |det_full margin - det_recent margin| (personnel-shift magnitude), pooled"
+    }
+    safety_rel_harm: float | None = None
+    if scored_rows:
+        shifts = np.array(
+            [
+                abs(
+                    (r.mean_preds[ARM_DET_FULL][0] - r.mean_preds[ARM_DET_FULL][1])
+                    - (r.mean_preds[ARM_DET_RECENT][0] - r.mean_preds[ARM_DET_RECENT][1])
+                )
+                for r in scored_rows
+            ],
+            dtype=np.float64,
+        )
+        threshold = float(np.median(shifts))
+        slice_rows = [r for r, s in zip(scored_rows, shifts, strict=True) if s >= threshold]
+        if len(slice_rows) >= 5:
+
+            def _rmse(rows_: Sequence[ScoredTalentGame], arm: str) -> float:
+                errs = np.array(
+                    [
+                        (r.mean_preds[arm][0] - r.mean_preds[arm][1]) - r.actual_margin
+                        for r in rows_
+                    ],
+                    dtype=np.float64,
+                )
+                return float(np.sqrt(np.mean(errs**2)))
+
+            base_rmse_slice = _rmse(slice_rows, ARM_DET_BASE)
+            full_rmse_slice = _rmse(slice_rows, ARM_DET_FULL)
+            if base_rmse_slice > 0:
+                safety_rel_harm = float((full_rmse_slice - base_rmse_slice) / base_rmse_slice)
+            safety_info.update(
+                {
+                    "n_games": len(slice_rows),
+                    "threshold_pp100_margin_points": threshold,
+                    "det_base_rmse": base_rmse_slice,
+                    "det_full_rmse": full_rmse_slice,
+                    "relative_harm": safety_rel_harm,
+                }
+            )
     n_expected_dev = 2460
     coverage_fraction = len(scored_rows) / n_expected_dev if n_expected_dev else 0.0
     pooled_contrast = scopes["pooled"]["contrasts_rmse_primary"][PRIMARY_RMSE_CONTRASTS[0][0]]
-    reasons: list[str] = []
-    if coverage_fraction < MIN_COVERAGE:
-        reasons.append(
-            f"pilot schedule coverage {coverage_fraction:.4f} < {MIN_COVERAGE} (bounded pilot subset, not the full schedule)"
-        )
-    for fold in DEV_FOLDS:
-        if scopes[str(fold)]["n_weeks"] < MIN_WEEKS:
-            reasons.append(f"fold {fold} weeks {scopes[str(fold)]['n_weeks']} < {MIN_WEEKS}")
     pooled_week = pooled_contrast.get("week") if isinstance(pooled_contrast, dict) else None
-    if not pooled_week or pooled_week.get("ci95") is None or pooled_week["ci95"][1] >= 0:
-        reasons.append("pooled primary RMSE contrast week upper bound is not < 0")
-    verdict = {
-        "label": "inconclusive_pilot_no_advancement"
-        if reasons
-        else "advance_candidate_to_independent_reproduction",
-        "reasons": reasons,
-        "note": (
-            "pilot diagnostic only; ten-arm is diagnostic_only on dev folds "
-            "(#637 dev-tuned) and excluded from Holm; no claim on old "
-            "40/300-game slices; independent reproduction still required"
-        ),
-    }
+    pooled_upper = (
+        float(pooled_week["ci95"][1]) if pooled_week and pooled_week.get("ci95") else None
+    )
+    fold_deltas: dict[int, float | None] = {}
+    for fold in DEV_FOLDS:
+        con = scopes[str(fold)]["contrasts_rmse_primary"][PRIMARY_RMSE_CONTRASTS[0][0]]
+        src = con.get("week") or con.get("game") or {}
+        fold_deltas[fold] = float(src["delta_rmse"]) if src.get("delta_rmse") is not None else None
+    pooled_holm = scopes["pooled"]["holm_week_within_scope"].get(
+        f"rmse:{PRIMARY_RMSE_CONTRASTS[0][0]}", {}
+    )
+    verdict = build_verdict_645(
+        pooled_week_ci95_upper=pooled_upper,
+        fold_delta_rmse=fold_deltas,
+        pooled_holm_reject=bool(pooled_holm.get("reject05", False)),
+        safety_rel_harm=safety_rel_harm,
+        coverage_fraction=float(coverage_fraction),
+        weeks_by_fold={fold: int(scopes[str(fold)]["n_weeks"]) for fold in DEV_FOLDS},
+    )
+    verdict["note"] = (
+        "pilot diagnostic only; ten-arm is diagnostic_only on dev folds "
+        "(#637 dev-tuned) and excluded from Holm; no claim on old "
+        "40/300-game slices; independent reproduction still required"
+    )
     evidence: dict[str, Any] = {
         "version": VERSION,
         "issue": "#645",
@@ -2610,9 +2872,20 @@ def run_evidence(
             "n_expected_dev_games": n_expected_dev,
             "paired_coverage_fraction_pilot": float(coverage_fraction),
             "failure_counts_by_arm": dict(failures_by_arm),
+            "failure_totals_by_arm": dict(failure_totals_by_arm),
             "fallback_counts_by_arm": dict(fallbacks_by_arm),
+            "fallback0_players_home_total": int(
+                sum(int(r["fallback0_home_players"]) for r in per_game_records)
+            ),
+            "fallback0_players_away_total": int(
+                sum(int(r["fallback0_away_players"]) for r in per_game_records)
+            ),
+            "fallback0_status": "computed (explicit zeros recorded per game; see per_game)",
+            "expected_draw_cancellation_diagnostic": cancellation_diagnostic,
             "mc_error": mc_summary,
         },
+        "per_game": per_game_records,
+        "safety_slice": safety_info,
         "energy_score_definition": ENERGY_SCORE_DEFINITION,
         "frozen_sigma_margin": FROZEN_SIGMA_MARGIN,
         "ten_arm_control": {
@@ -2636,6 +2909,11 @@ def run_evidence(
         },
         "verdict": verdict,
         "limitations": [
+            "B1 (sampler centring): sampled-rotation draws centre on reference R, not today T, so mean draw shift W ≈ R-T cancels most of expected shift E; the rotation sampled-minus-expected contrast therefore confounds mean removal with rotation noise and is not an after-mean-fixed test (see panel.expected_draw_cancellation_diagnostic)",
+            "B1 (context confound): full-minus-historic also adds the context ladder (home/league/recent) that historic568_empty_effects lacks; the 2022-fold Holm rejection for that contrast is NOT attributable to talent/rotation uncertainty alone",
+            "only the skill contrast (sampled vs fixed skill, both sampled rotation) holds the mean fixed, and even it is structurally small (talent term weighted by D-R); a genuine after-mean-fixed rotation test needs T-centred draws or a historic+context arm (follow-up, not this run)",
+            "small-cluster caveat: percentile week bootstrap uses 23 clusters per fold (46 pooled); intervals at 23 clusters are optimistic and should be read as lower bounds on uncertainty",
+            "peak RSS units are platform-corrected MiB (darwin bytes, linux KiB)",
             "pilot subset (not full schedule): coverage/weeks gates withhold by construction",
             "context increments (home/league/recent) are frozen-formula diagnostics, unadjusted secondary",
             "event rates are #555 frozen priors mode via the #568 loader (labelled); walk-forward events were not loaded",
@@ -2718,6 +2996,25 @@ def _synthetic_evidence(
         "budget": dict(budget),
         "synthetic_arms": arms_out,
         "synthetic_failures": failures,
+        "panel": {
+            "failure_totals_by_arm": {arm: int(failures[arm]["n_failed"]) for arm in SIM_ARMS[:5]},
+            "fallback_counts_by_arm": {
+                arm: int(failures[arm]["rotation_fallback_expected"]) for arm in SIM_ARMS[:5]
+            },
+            "fallback0_status": "not_computed_synthetic_fixture_no_export_join",
+        },
+        "per_game": [
+            {
+                "game_id": talent.game.game_id,
+                "season": None,
+                "day": None,
+                "rating_origin_home": None,
+                "rating_origin_away": None,
+                "fallback0_home_players": None,
+                "fallback0_away_players": None,
+                "fallback0_status": "not_computed_synthetic_fixture_no_export_join",
+            }
+        ],
         "verdict": {
             "label": "synthetic_only_no_advancement",
             "reasons": ["synthetic smoke only; no real-data claim"],

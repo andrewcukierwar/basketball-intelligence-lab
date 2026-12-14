@@ -535,6 +535,111 @@ def test_cli_full_mode_refuses_incredible_budget(tmp_path: Path) -> None:
     assert not out.exists()
 
 
+def test_mcse_gate_refuses_low_draw_counts() -> None:
+    assert ts.worst_case_win_mcse(625) == pytest.approx(0.02)
+    ts.require_mcse_credible(625)
+    with pytest.raises(ts.TalentGateError, match="MCSE"):
+        ts.require_mcse_credible(624)
+    with pytest.raises(ts.TalentGateError, match="MCSE"):
+        ts.require_mcse_credible(100)
+
+
+def test_cli_low_draw_runs_refused_both_modes(tmp_path: Path) -> None:
+    full_out = tmp_path / "full-100.json"
+    with pytest.raises(ts.TalentGateError, match="MCSE"):
+        ts.main(
+            [
+                "--output",
+                str(full_out),
+                "--synthetic-only",
+                "--mode",
+                "full",
+                "--draws-per-game",
+                "100",
+            ]
+        )
+    assert not full_out.exists()
+    pilot_out = tmp_path / "pilot-30.json"
+    with pytest.raises(ts.TalentGateError, match="MCSE"):
+        ts.main(
+            [
+                "--output",
+                str(pilot_out),
+                "--synthetic-only",
+                "--mode",
+                "pilot",
+                "--draws-per-game",
+                "30",
+            ]
+        )
+    assert not pilot_out.exists()
+
+
+def test_advancement_requires_every_decision_gate() -> None:
+    base = ts.build_verdict_645(
+        pooled_week_ci95_upper=-0.1,
+        fold_delta_rmse={2021: -0.2, 2022: -0.1},
+        pooled_holm_reject=True,
+        safety_rel_harm=0.0,
+        coverage_fraction=1.0,
+        weeks_by_fold={2021: 25, 2022: 25},
+    )
+    assert base["label"] == "advance_candidate_to_independent_reproduction"
+    # Pooled pass but one fold worse: cannot advance.
+    one_fold_worse = ts.build_verdict_645(
+        pooled_week_ci95_upper=-0.1,
+        fold_delta_rmse={2021: -0.2, 2022: 0.05},
+        pooled_holm_reject=True,
+        safety_rel_harm=0.0,
+        coverage_fraction=1.0,
+        weeks_by_fold={2021: 25, 2022: 25},
+    )
+    assert one_fold_worse["label"] != "advance_candidate_to_independent_reproduction"
+    assert any("2022" in r for r in one_fold_worse["reasons"])
+    # Holm non-rejection, missing safety, and harm all block.
+    for kwargs in (
+        {"pooled_holm_reject": False},
+        {"safety_rel_harm": None},
+        {"safety_rel_harm": 0.03},
+        {"pooled_week_ci95_upper": 0.0},
+        {"coverage_fraction": 0.9},
+    ):
+        merged = {
+            "pooled_week_ci95_upper": -0.1,
+            "fold_delta_rmse": {2021: -0.2, 2022: -0.1},
+            "pooled_holm_reject": True,
+            "safety_rel_harm": 0.0,
+            "coverage_fraction": 1.0,
+            "weeks_by_fold": {2021: 25, 2022: 25},
+        }
+        merged.update(kwargs)  # type: ignore[arg-type]
+        verdict = ts.build_verdict_645(**merged)  # type: ignore[arg-type]
+        assert verdict["label"] != "advance_candidate_to_independent_reproduction"
+
+
+def test_synthetic_evidence_fallback_fields_explicit(tmp_path: Path) -> None:
+    out = tmp_path / "synth-evidence.json"
+    evidence = ts.run_evidence(
+        data_root=None,
+        talent_export=None,
+        output=out,
+        synthetic_only=True,
+        draws_per_game=700,
+        gate_draws=100,
+    )
+    panel = evidence["panel"]
+    # Explicit per-arm totals present (computed zeros, not dropped).
+    assert set(panel["failure_totals_by_arm"]) == set(ts.SIM_ARMS[:5])
+    assert set(panel["fallback_counts_by_arm"]) == set(ts.SIM_ARMS[:5])
+    assert all(v == 0 for v in panel["fallback_counts_by_arm"].values())
+    # Per-game fallback fields distinguish not-computed (synthetic fixture).
+    record = evidence["per_game"][0]
+    assert record["fallback0_home_players"] is None
+    assert record["rating_origin_home"] is None
+    assert record["fallback0_status"] == "not_computed_synthetic_fixture_no_export_join"
+    assert out.exists()
+
+
 def test_synthetic_game_input_matches_568_fixture() -> None:
     # Guard against accidental drift from the #568 synthetic fixture shape.
     game = synthetic_game_input()
