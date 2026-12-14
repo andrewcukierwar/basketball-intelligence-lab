@@ -5,7 +5,7 @@
 Module: `src/bil/models/m12_impact_ftaware.py`
 (version `m12-impact-ftaware-issue-641-v1`), an additive path importing the
 frozen #547/#548/#636 modules. No v1 file is modified. Tests:
-`tests/test_m12_impact_ftaware.py` (16 synthetic tests). Sealed evidence and
+`tests/test_m12_impact_ftaware.py` (20 synthetic tests). Sealed evidence and
 the dated feature+rating export are written outside the repo by the CLI
 (exclusive-create); their SHA-256 values are recorded below and in the
 evidence JSON.
@@ -95,10 +95,10 @@ the stress-fold context-matched view.
 
 ## RESULTS
 
-Sealed run (post-repair rerun, see Repair note): 463.5 s, peak RSS
-3.80 GiB (2 threads; telemetry labelled non-reproducible in the evidence).
+Sealed run (post-repair rerun, see Repair note): 486.8 s, peak RSS
+4.25 GiB (2 threads; telemetry labelled non-reproducible in the evidence).
 Evidence SHA-256
-`d0055fd3bd342d77ce28fb736723171030f5ec17f6337b187eb00d4e2d5505ef`;
+`85dd10e494e9384206f0888d49f48acaa0276efb4da13a47e05f61a8b9261647`;
 export SHA-256 `7568ae85a633a149564d4121a3b339d3c6fac821906e57c7aa0fe0930e443657`
 (221,450 rows). The module SHA-256 recorded in the evidence matches the
 committed module byte-for-byte.
@@ -182,8 +182,9 @@ real after the B1 repair: 77 (2021-22) and 64 (2022-23) cohort players first
 appeared after opening day, received the declared fallback 0 in both arms,
 and have subgroup ΔRMSE −0.0004 / −0.0003 (control/candidate total RMSE
 1.661/1.660 and 1.856/1.856). Broader first-appearance-after-opening counts
-(distinct players appearing in the eval season, any support): 1,232 and
-1,234; they enter the export only from their first appearance day. An
+(distinct players appearing in the eval season, any support): 558 and
+494 (of 605 and 539 who appeared in season at all); they enter the export
+only from their first appearance day. An
 earlier draft incorrectly reported this subgroup as empty — those players
 had leaked into the opening roster via fitted-target membership (B1,
 repaired; see Repair note). Cold-start possessions in the possession
@@ -226,7 +227,12 @@ unchanged to 1e-12). **Primary ΔMSEs are unchanged** (−0.0206200210,
 −0.0150893245, pooled −0.0178501828; Holm 0.9527) and STEP-0 Gold23
 14053.272218781638 is bit-identical — scoring only ever used appearing
 players, as the reviewer verified. New SHAs: evidence
-`d0055fd3…5505ef`, export `7568ae85…3657` (run2, 463.5 s).
+`85dd10e4…1647` (run3), export `7568ae85…3657` (byte-identical run2→run3).
+Micro-repair B2: the broader first-appearance count initially included
+sentinel (never-appeared) players — 1,232/1,234 reported vs true 558/494
+(independently derived from export appearances: 605/539 appeared in season).
+Predicate fixed to `(first_day < sentinel) & (first_day > opening_ord)` with
+a regression test; run3 confirms 558/494 and every other number unchanged.
 
 **N1.** Part-2 confounds now labelled: only masked-short (+0.349) is a clean
 one-change comparison; masked-2022 and expanded are two-change diagnostics
@@ -246,7 +252,7 @@ EXCEPT-ALL proofs, hash pins, and in-run conservation asserts).
 
 Regression tests: synthetic walk (mid-season first-appearance player gets
 no opening-day roster entry), K0 fallback-0 subgroup, unknown-weight
-rejection — 19 tests total, plus the in-runner export assert.
+rejection, B2 sentinel count — 20 tests total, plus the in-runner export assert.
 
 ## Fold buildability
 
@@ -315,7 +321,7 @@ PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
   --split-root "$ROOT/data/processed/stint-split-v1-reviewed" \
   --ftaware-root /private/tmp/bil641/stint-split-v1.1-ftaware \
   --fixture /private/tmp/bil570/reference-v1 \
-  --output-dir /private/tmp/bil641/run2
+  --output-dir /private/tmp/bil641/run3
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest tests/test_m12_impact_ftaware.py -q
 ```
 

@@ -2450,6 +2450,19 @@ def run_evidence(
     return summary
 
 
+FIRST_APPEARANCE_SENTINEL = 10**9
+
+
+def count_first_appearance_after_opening(first_day_by_pos: IntArr, opening_ord: int) -> int:
+    """Players who appeared in-season with first appearance after opening.
+
+    Sentinel entries (never appeared in the eval season) are excluded: the
+    definition counts only players WITH a regular appearance in the season.
+    """
+    first = np.asarray(first_day_by_pos, dtype=np.int64)
+    return int(np.count_nonzero((first < FIRST_APPEARANCE_SENTINEL) & (first > opening_ord)))
+
+
 def k0_via_walk(
     dual: DualPanel,
     walk: Mapping[int, DayWalk],
@@ -2500,7 +2513,7 @@ def k0_via_walk(
     opening_ord = opening_date.toordinal()
     eval_mask = dual.regular & (dual.season == eval_season)
     seg_sel = eval_mask[dual.seg_possession]
-    first_day_by_pos = np.full(len(dual.player_ids), 10**9, dtype=np.int64)
+    first_day_by_pos = np.full(len(dual.player_ids), FIRST_APPEARANCE_SENTINEL, dtype=np.int64)
     if np.any(seg_sel):
         seg_day = dual.known_ord[dual.seg_possession[seg_sel]]
         players_arr = np.asarray(dual.player_ids, dtype=np.int64)
@@ -2508,7 +2521,7 @@ def k0_via_walk(
         def_pos = np.searchsorted(players_arr, dual.seg_defense[seg_sel].ravel())
         np.minimum.at(first_day_by_pos, off_pos, np.repeat(seg_day, LINEUP_SIZE))
         np.minimum.at(first_day_by_pos, def_pos, np.repeat(seg_day, LINEUP_SIZE))
-    future_after_opening = int(np.count_nonzero(first_day_by_pos > opening_ord))
+    future_after_opening = count_first_appearance_after_opening(first_day_by_pos, opening_ord)
     block["future_first_appearance_in_eval_season"] = {
         "count": future_after_opening,
         "definition": (

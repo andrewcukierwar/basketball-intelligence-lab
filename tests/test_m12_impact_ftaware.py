@@ -19,9 +19,11 @@ from bil.models.m12_impact import (
 )
 from bil.models.m12_impact_ftaware import (
     DEV_CUTOFF,
+    FIRST_APPEARANCE_SENTINEL,
     DualPanel,
     FTFoldSpec,
     audit_segment_shares,
+    count_first_appearance_after_opening,
     fit_priors_ftaware,
     holm_adjust,
     included_channel_indices,
@@ -361,6 +363,30 @@ def test_dual_panel_rejects_unknown_weight_name() -> None:
         dual.panel("ft-aware-typo")
     with pytest.raises(ValueError, match="unknown weights"):
         dual.shares("")
+
+
+def test_first_appearance_count_excludes_sentinel_never_appeared() -> None:
+    """B2 regression: never-appeared (sentinel) players are not counted as
+    first-appearing after opening; the field definition requires an actual
+    regular appearance in the eval season."""
+    opening = date(2021, 10, 19).toordinal()
+    first_by_pos = np.asarray(
+        [
+            FIRST_APPEARANCE_SENTINEL,  # never appeared in season -> excluded
+            opening + 30,  # first appeared after opening -> counted
+            opening,  # appeared on opening day -> not after
+            opening - 5,  # appeared before opening (impossible in-season) -> not counted
+            FIRST_APPEARANCE_SENTINEL,  # sentinel again -> excluded
+        ],
+        dtype=np.int64,
+    )
+    assert count_first_appearance_after_opening(first_by_pos, opening) == 1
+    assert (
+        count_first_appearance_after_opening(
+            np.full(3, FIRST_APPEARANCE_SENTINEL, dtype=np.int64), opening
+        )
+        == 0
+    )
 
 
 def test_import_touches_no_filesystem(tmp_path: Path) -> None:
