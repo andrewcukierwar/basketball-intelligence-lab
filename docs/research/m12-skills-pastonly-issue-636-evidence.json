@@ -1,0 +1,335 @@
+{
+ "audit": {
+  "audit_counts": {
+   "forecast_rows": 428265,
+   "rejected_rows": 0,
+   "scoring_only_rows": 467
+  },
+  "evidence_external": "/private/tmp/bil636-audit3/evidence.json",
+  "input_sha256": {
+   "pace_csv_published_pin": "d4e8631500acba4b66696c7c86b1483d6b91407f0e824549544ccefc1f4fdd02",
+   "ratings_csv": "7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6",
+   "ratings_csv_pin_expected": "7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6",
+   "ratings_csv_published_pin": "7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6"
+  },
+  "module_sha256": {
+   "m12_defense_swaps": "2a5267203d43378c87a58836a153dade0e9516ed34c735e5bd887197539ef873",
+   "m12_direct_margin": "895fc8d62b16b0a325e88cea07e7c8482832071970a3ac42fe45b78a3ac84a26",
+   "m12_impact": "873ae817250a3ac05c4fd97b56dfcd6ac7b32a6443f2e48358aa45f5bd947eb3",
+   "m12_skills": "7520ec85e4ae1482dcf2ee1a16817a0647e204c6fe1bf1ccaa2b1f6fdd51e197",
+   "m12_skills_v2": "3a3eaefa1834449e5c434689d7127bbe995eb6201569170ed84d8583858e7989",
+   "rerun_script": "779c2adae91b98948e40ce8f9b69fee04bdb9f567fac217d6d2386c5fc2bec4e"
+  },
+  "scoring_only_file_sha256": "bd7f387186ea9e5991188f06049526286b1eb3c271e81c5f805ea4369687fe7a",
+  "source": "scripts/m12_skills_pastonly_rerun_636.py audit mode on pinned #548 ratings CSV",
+  "v1_loader_equivalence": {
+   "compared_v2_rows": 428265,
+   "mismatched_rows": 0,
+   "v1_extra_rows_over_v2": 467,
+   "v1_rows_including_appearance_only": 428732,
+   "v2_forecast_rows": 428265
+  }
+ },
+ "bootstrap_draws_for_contrasts": 1000,
+ "counterexample": {
+  "v1_fg3_rate_after_0of4": 0.5000897259546003,
+  "v1_fg3_rate_after_4of4": 0.6428571428571429,
+  "v2_fg3_rate_both": 0.508176447501054
+ },
+ "feature_row_diffs": {
+  "2019": {
+   "max_abs_diff": 4.60464,
+   "rows": 529,
+   "rows_changed": 400
+  },
+  "2020": {
+   "max_abs_diff": 4.20996,
+   "rows": 540,
+   "rows_changed": 443
+  },
+  "2021": {
+   "max_abs_diff": 0.0,
+   "rows": 605,
+   "rows_changed": 0
+  },
+  "2022": {
+   "max_abs_diff": 0.0,
+   "rows": 539,
+   "rows_changed": 0
+  }
+ },
+ "folds": {
+  "gold_2023_24": {
+   "arrays": {
+    "v1": {
+     "path": "/private/tmp/bil636-gold_2023_24-v1.npz",
+     "sha256": "36102fae6373f8948a5647c2466c6dab91872c4592c5a90c577fb0cfb0ac5e16"
+    },
+    "v2": {
+     "path": "/private/tmp/bil636-gold_2023_24-v2.npz",
+     "sha256": "17f529df37c85273c8d9ed5ffdc2c7fb45219859618004dbdde6635037adb057"
+    }
+   },
+   "diffs": {
+    "combined": {
+     "delta_mse_v2_minus_v1": -0.23273753495959681,
+     "max_abs_pred_diff": 0.9182989793148835,
+     "mean_abs_pred_diff": 0.17124097757678422
+    },
+    "onc": {
+     "delta_mse_v2_minus_v1": 0.0,
+     "max_abs_pred_diff": 0.0,
+     "mean_abs_pred_diff": 0.0
+    },
+    "prior": {
+     "delta_mse_v2_minus_v1": -1.8663452354394394,
+     "max_abs_pred_diff": 1.4370237522451959,
+     "mean_abs_pred_diff": 0.2885232321832679
+    }
+   },
+   "eval_season": 2023,
+   "mse": {
+    "v1": {
+     "combined": 14053.504956316598,
+     "onc": 14055.697601263686,
+     "prior": 14071.244557170468
+    },
+    "v2": {
+     "combined": 14053.272218781638,
+     "onc": 14055.697601263686,
+     "prior": 14069.378211935029
+    }
+   },
+   "n": 240310,
+   "prior_seasons": [
+    2019,
+    2020
+   ],
+   "runtime_script_seconds": 142.8
+  },
+  "gold_2024_25": {
+   "arrays": {
+    "v1": {
+     "path": "/private/tmp/bil636-gold_2024_25-v1.npz",
+     "sha256": "54852b1ea05cae7be2367d9878ccd8aee72cbfe8a2f173186ddceca0850f1c87"
+    },
+    "v2": {
+     "path": "/private/tmp/bil636-gold_2024_25-v2.npz",
+     "sha256": "298cc3db4cc97a5d54a07ff0976683e76bdc5437cdc51db99c1d732bab417018"
+    }
+   },
+   "diffs": {
+    "combined": {
+     "delta_mse_v2_minus_v1": -0.1593622402397159,
+     "max_abs_pred_diff": 0.3498568307390144,
+     "mean_abs_pred_diff": 0.06687380098495735
+    },
+    "onc": {
+     "delta_mse_v2_minus_v1": 0.0,
+     "max_abs_pred_diff": 0.0,
+     "mean_abs_pred_diff": 0.0
+    },
+    "prior": {
+     "delta_mse_v2_minus_v1": -0.730772138629618,
+     "max_abs_pred_diff": 0.5541333340586903,
+     "mean_abs_pred_diff": 0.10952047686276822
+    }
+   },
+   "eval_season": 2024,
+   "mse": {
+    "v1": {
+     "combined": 14252.22370270946,
+     "onc": 14254.441044982876,
+     "prior": 14273.141634332704
+    },
+    "v2": {
+     "combined": 14252.06434046922,
+     "onc": 14254.441044982876,
+     "prior": 14272.410862194074
+    }
+   },
+   "n": 238656,
+   "prior_seasons": [
+    2019,
+    2020,
+    2021
+   ],
+   "runtime_script_seconds": 164.1
+  },
+  "silver_2025_26": {
+   "arrays": {
+    "v1": {
+     "path": "/private/tmp/bil636-silver_2025_26-v1.npz",
+     "sha256": "1d91c8ab96ba7edd0ddf1e725d1d1fc98697c37b1c347a038b02f9c142bd9e67"
+    },
+    "v2": {
+     "path": "/private/tmp/bil636-silver_2025_26-v2.npz",
+     "sha256": "b170ade364820aaa4e426744c433b770ef1413223b6bdbb1e11eeff9b6bc597c"
+    }
+   },
+   "diffs": {
+    "combined": {
+     "delta_mse_v2_minus_v1": -0.17678720454568975,
+     "max_abs_pred_diff": 0.26946971053833124,
+     "mean_abs_pred_diff": 0.054694470079374745
+    },
+    "onc": {
+     "delta_mse_v2_minus_v1": 0.0,
+     "max_abs_pred_diff": 0.0,
+     "mean_abs_pred_diff": 0.0
+    },
+    "prior": {
+     "delta_mse_v2_minus_v1": -0.5964811659468978,
+     "max_abs_pred_diff": 0.3440250603545536,
+     "mean_abs_pred_diff": 0.08361961150163728
+    }
+   },
+   "eval_season": 2025,
+   "mse": {
+    "v1": {
+     "combined": 14154.97237052432,
+     "onc": 14157.793505562677,
+     "prior": 14175.108083857524
+    },
+    "v2": {
+     "combined": 14154.795583319774,
+     "onc": 14157.793505562677,
+     "prior": 14174.511602691577
+    }
+   },
+   "n": 243414,
+   "prior_seasons": [
+    2019,
+    2020,
+    2021,
+    2022
+   ],
+   "runtime_script_seconds": 171.9
+  }
+ },
+ "issue": 636,
+ "module_sha256": {
+  "m12_defense_swaps": "2a5267203d43378c87a58836a153dade0e9516ed34c735e5bd887197539ef873",
+  "m12_direct_margin": "895fc8d62b16b0a325e88cea07e7c8482832071970a3ac42fe45b78a3ac84a26",
+  "m12_impact": "873ae817250a3ac05c4fd97b56dfcd6ac7b32a6443f2e48358aa45f5bd947eb3",
+  "m12_skills": "7520ec85e4ae1482dcf2ee1a16817a0647e204c6fe1bf1ccaa2b1f6fdd51e197",
+  "m12_skills_v2": "3a3eaefa1834449e5c434689d7127bbe995eb6201569170ed84d8583858e7989",
+  "rerun_script": "779c2adae91b98948e40ce8f9b69fee04bdb9f567fac217d6d2386c5fc2bec4e"
+ },
+ "note": "MSE metrics are draw-independent; only paired-contrast intervals use draws and are not reported corrected. Gold 2023-24 regenerated in the PR #652 micro-repair with the committed script (map parity): v1 MSEs match the published #548 evidence JSON exact values bit-for-bit (exact match, not merely to rounding; the #548 table displays combined 14053.51 at 2dp whereas standard rounding of exact 14053.504956316598 gives 14053.50). Gold 2024-25 and Silver 2025-26 numbers below are carried from the prior scratch-harness run (arrays external, not regenerated in the repair); Gold 2023-24 arrays were regenerated and are content-identical to the scratch arrays.",
+ "provenance_note": "Gold 2023-24 regenerated via committed script in the micro-repair (numbers reproduce exactly: delta MSE -0.232738/-1.866345/0.0, v1 combined exact 14053.504956316598). Gold 2024-25/Silver arrays below remain the prior scratch-run external arrays (/private/tmp/bil636-*.npz) with SHAs as recorded per fold; they were not regenerated. Module/script SHAs at top level are those of the regeneration run.",
+ "regenerated_gold_2023_24": {
+  "arrays": {
+   "v1": {
+    "path": "/private/tmp/bil636-fold4/arrays-v1.npz",
+    "sha256": "c92e6f67ba1418d8e459e8f12529bdddaee221d9cce185aa294ba843f46f5f74"
+   },
+   "v2": {
+    "path": "/private/tmp/bil636-fold4/arrays-v2.npz",
+    "sha256": "1415be6d44e58860c6ce44baf271588433d0c80386f4f27a5d5d434ab7de2e25"
+   }
+  },
+  "diffs": {
+   "combined": {
+    "delta_mse_v2_minus_v1": -0.23273753495959681,
+    "max_abs_pred_diff": 0.9182989793148835,
+    "mean_abs_pred_diff": 0.17124097757678422,
+    "mse_v1": 14053.504956316598,
+    "mse_v2": 14053.272218781638
+   },
+   "onc": {
+    "delta_mse_v2_minus_v1": 0.0,
+    "max_abs_pred_diff": 0.0,
+    "mean_abs_pred_diff": 0.0,
+    "mse_v1": 14055.697601263686,
+    "mse_v2": 14055.697601263686
+   },
+   "prior": {
+    "delta_mse_v2_minus_v1": -1.8663452354394394,
+    "max_abs_pred_diff": 1.4370237522451959,
+    "mean_abs_pred_diff": 0.2885232321832679,
+    "mse_v1": 14071.244557170468,
+    "mse_v2": 14069.378211935029
+   }
+  },
+  "evidence_external": "/private/tmp/bil636-fold4/evidence.json",
+  "feature_row_diffs": {
+   "2019": {
+    "max_abs_diff": 4.604639390861594,
+    "rows": 529,
+    "rows_changed": 400
+   },
+   "2020": {
+    "max_abs_diff": 4.2099649834733075,
+    "rows": 540,
+    "rows_changed": 443
+   }
+  },
+  "input_sha256": {
+   "note": "Fold rerun consumes pinned data-root artifacts via the #548 loaders (load_player_games/load_possession_panel); the published ratings/pace CSV pins above are the frozen downstream pins, checked in audit mode against the actual files.",
+   "pace_csv_published_pin": "d4e8631500acba4b66696c7c86b1483d6b91407f0e824549544ccefc1f4fdd02",
+   "ratings_csv_published_pin": "7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6"
+  },
+  "module_sha256": {
+   "m12_defense_swaps": "2a5267203d43378c87a58836a153dade0e9516ed34c735e5bd887197539ef873",
+   "m12_direct_margin": "895fc8d62b16b0a325e88cea07e7c8482832071970a3ac42fe45b78a3ac84a26",
+   "m12_impact": "873ae817250a3ac05c4fd97b56dfcd6ac7b32a6443f2e48358aa45f5bd947eb3",
+   "m12_skills": "7520ec85e4ae1482dcf2ee1a16817a0647e204c6fe1bf1ccaa2b1f6fdd51e197",
+   "m12_skills_v2": "3a3eaefa1834449e5c434689d7127bbe995eb6201569170ed84d8583858e7989",
+   "rerun_script": "779c2adae91b98948e40ce8f9b69fee04bdb9f567fac217d6d2386c5fc2bec4e"
+  },
+  "mse": {
+   "v1": {
+    "combined": 14053.504956316598,
+    "on_court_only": 14055.697601263686,
+    "prior_only": 14071.244557170468
+   },
+   "v2": {
+    "combined": 14053.272218781638,
+    "on_court_only": 14055.697601263686,
+    "prior_only": 14069.378211935029
+   }
+  },
+  "runtime_seconds": 164.68024941696785,
+  "selection_map": {
+   "ast_per_36": "candidate_decay_shrunk",
+   "blk_per_36": "candidate_decay_shrunk",
+   "dreb_per_36": "candidate_decay_shrunk",
+   "fg2_pct": "candidate_decay_shrunk",
+   "fg3_pct": "career_shrunk",
+   "fg3_share": "candidate_decay_shrunk",
+   "fga_per_36": "candidate_decay_shrunk",
+   "ft_pct": "candidate_decay_shrunk",
+   "fta_per_36": "candidate_decay_shrunk",
+   "midrange_pct": "candidate_decay_shrunk",
+   "midrange_share": "candidate_decay_shrunk",
+   "oreb_per_36": "candidate_decay_shrunk",
+   "pf_per_36": "candidate_decay_shrunk",
+   "rim_pct": "candidate_decay_shrunk",
+   "rim_share": "candidate_decay_shrunk",
+   "stl_per_36": "candidate_decay_shrunk",
+   "tov_per_36": "candidate_decay_shrunk"
+  },
+  "source": "scripts/m12_skills_pastonly_rerun_636.py fold mode, Gold 2023-24, map parity with run_evidence",
+  "uncertainty_map": {
+   "ast_per_36": "dev_supported_no_holdback",
+   "blk_per_36": "dev_supported_no_holdback",
+   "dreb_per_36": "dev_supported_no_holdback",
+   "fg2_pct": "dev_supported_no_holdback",
+   "fg3_pct": "dev_supported_no_holdback",
+   "fg3_share": "dev_supported_no_holdback",
+   "fga_per_36": "dev_supported_no_holdback",
+   "ft_pct": "hold_back_uncertified_from_downstream_uncertainty",
+   "fta_per_36": "dev_supported_no_holdback",
+   "midrange_pct": "dev_supported_no_holdback",
+   "midrange_share": "dev_supported_no_holdback",
+   "oreb_per_36": "dev_supported_no_holdback",
+   "pf_per_36": "dev_supported_no_holdback",
+   "rim_pct": "dev_supported_no_holdback",
+   "rim_share": "dev_supported_no_holdback",
+   "stl_per_36": "hold_back_uncertified_from_downstream_uncertainty",
+   "tov_per_36": "dev_supported_no_holdback"
+  }
+ },
+ "version": "m12-skills-pastonly-issue-636-v2"
+}
