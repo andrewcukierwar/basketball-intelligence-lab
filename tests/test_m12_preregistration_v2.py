@@ -21,7 +21,7 @@ Z80 = NormalDist().inv_cdf(0.80)
 FAKE_SHA = "a" * 64
 CANDIDATE_696 = "17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c"
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
-FIRST_TIP = datetime(2027, 1, 4, 19, 0, tzinfo=ET)
+FIRST_TIP = datetime(2027, 1, 1, 17, 0, tzinfo=ET)
 
 
 def _phi(x: float) -> float:
@@ -47,14 +47,14 @@ def _verdict(**overrides: Any) -> dict[str, Any]:
 BASE_SIGNED = datetime(2026, 12, 15, 6, 18, 45, tzinfo=UTC)
 
 
-def _denominator(window_count: int = 701) -> dict[str, Any]:
+def _denominator(window_count: int = 725) -> dict[str, Any]:
     return {
         "label": "synthetic",
         "pin_kind": "synthetic",
         "pin_sha256": "a" * 64,
         "schedule_sha256": "b" * 64,
         "window_count": window_count,
-        "nonempty_weeks": 14,
+        "nonempty_weeks": 15,
         "first_tip": FIRST_TIP.isoformat(),
         "signed_at": BASE_SIGNED.isoformat(),
         "tsa_id": "freetsa",
@@ -64,14 +64,14 @@ def _denominator(window_count: int = 701) -> dict[str, Any]:
 def _repin_record(**overrides: Any) -> dict[str, Any]:
     record: dict[str, Any] = {
         "pin_kind": "enrollment_eve",
-        "pinned_at_utc": "2027-01-03T15:00:00+00:00",
-        "signed_at": "2027-01-03T15:05:00+00:00",
+        "pinned_at_utc": "2026-12-31T15:00:00+00:00",
+        "signed_at": "2026-12-31T15:05:00+00:00",
         "tsa_id": "freetsa",
         "receipt_verified": True,
         "pin_sha256": "c" * 64,
         "schedule_sha256": "d" * 64,
-        "window_count": 701,
-        "nonempty_weeks": 14,
+        "window_count": 725,
+        "nonempty_weeks": 15,
         "first_tip": FIRST_TIP.isoformat(),
     }
     record.update(overrides)
@@ -97,11 +97,19 @@ def _freeze(**overrides: Any) -> dict[str, Any]:
 
 
 def test_window_and_gates_registered() -> None:
-    assert mp.WINDOW_START.weekday() == 0  # Monday
+    assert mp.WINDOW_START == date(2027, 1, 1)
+    assert mp.WINDOW_START.weekday() == 4  # Friday (New Year's Day 2027)
     assert mp.WINDOW_END.weekday() == 6  # Sunday
-    assert mp.WINDOW_WEEKS == 14
+    assert mp.WINDOW_WEEKS == 15
     assert mp.MIN_NONEMPTY_WEEKS_V2 == 13
     assert mp.MIN_PAIRED_GAMES == 500
+    assert mp.DENOMINATOR_2026_12_14_WINDOW_COUNT == 725
+    assert mp.OVERLAP_44 == {
+        "trial": "#44",
+        "overlap_start": "2027-01-01",
+        "overlap_end": "2027-01-15",
+    }
+    assert mp.REPIN_EARLIEST == datetime(2026, 12, 29, tzinfo=ET)
     assert mp.LAST_INSPECTED_GAME_DATE == "2026-12-14"
 
 
@@ -154,16 +162,16 @@ def test_required_games_crosscheck_1627() -> None:
     sd, rmse, effect = 55.89614438425411, 13.934452356396376, 0.01 * 13.934452356396376
     expected = math.ceil(((Z975 + Z80) * sd / (2 * rmse * effect)) ** 2)
     assert expected == 1627  # #572 published required games at 1% for the adopted anchor
-    table = mp.build_power_table(701)
+    table = mp.build_power_table(725)
     adopted = next(a for a in table["anchors"] if a["binding"])
-    row701 = next(r for r in adopted["by_n"] if r["n_games"] == 701)
-    assert row701["required_games_ci_only_at_1pct"] == 1627
-    assert row701["se_delta_rmse"] == pytest.approx(sd / (2 * rmse * math.sqrt(701)), rel=1e-9)
+    row725 = next(r for r in adopted["by_n"] if r["n_games"] == 725)
+    assert row725["required_games_ci_only_at_1pct"] == 1627
+    assert row725["se_delta_rmse"] == pytest.approx(sd / (2 * rmse * math.sqrt(725)), rel=1e-9)
     # power at the 1% effect is below 80% on the pinned window (honesty anchor)
-    eff1 = next(e for e in row701["effects"] if e["effect_label"] == "one_percent_relative")
+    eff1 = next(e for e in row725["effects"] if e["effect_label"] == "one_percent_relative")
     assert eff1["effect_points"] == pytest.approx(0.139345, abs=1e-6)
     assert eff1["power_joint_gate_one_control"] == pytest.approx(
-        _phi((eff1["effect_points"] - row701["gate_g_points"]) / row701["se_delta_rmse"]), rel=1e-9
+        _phi((eff1["effect_points"] - row725["gate_g_points"]) / row725["se_delta_rmse"]), rel=1e-9
     )
     assert eff1["power_joint_gate_one_control"] < 0.80
     darko = next(a for a in table["anchors"] if a["anchor"] == "empirical_darko_649")
@@ -175,12 +183,12 @@ def test_minutes_power_hand_values() -> None:
     se_dev = (-0.9957 - (-1.6321)) / (2 * Z975)
     assert mp.minutes_se_dev() == pytest.approx(se_dev, rel=1e-12)
     assert mp.minutes_se_at(500) == pytest.approx(se_dev * math.sqrt(26 / 500), rel=1e-12)
-    table = mp.build_minutes_power(701)
-    row = next(r for r in table["by_n"] if r["n_games"] == 701)
+    table = mp.build_minutes_power(725)
+    row = next(r for r in table["by_n"] if r["n_games"] == 725)
     assert row["mde80_ci_only_min_per_game"] == pytest.approx(
-        (Z975 + Z80) * se_dev * math.sqrt(26 / 701), rel=1e-9
+        (Z975 + Z80) * se_dev * math.sqrt(26 / 725), rel=1e-9
     )
-    assert row["mde80_ci_only_min_per_game"] == pytest.approx(0.0876, abs=5e-4)
+    assert row["mde80_ci_only_min_per_game"] == pytest.approx(0.0861, abs=5e-4)
     eff = next(e for e in row["effects"] if e["effect_min_per_game"] == 0.25)
     assert eff["power_ci_only"] > 0.999
 
@@ -195,28 +203,28 @@ def test_logloss_safeguard_only() -> None:
 
 
 def test_control_retention_floor_and_demotion() -> None:
-    full = {arm: 701 for arm in mp.LEAN_ARMS}
-    ret = mp.control_retention(full, 701)
+    full = {arm: 725 for arm in mp.LEAN_ARMS}
+    ret = mp.control_retention(full, 725)
     assert ret["retained_primary_controls"] == list(mp.LEAN_ARMS)
     assert not ret["zero_primary_controls"]
-    # 665/701 = 94.9% < 95% floor -> demoted; 666/701 >= 95% -> primary
-    ret2 = mp.control_retention({"ei_daily": 665, "darko_dpm": 666, "epm_v2": 701}, 701)
+    # 688/725 = 94.90% < 95% floor -> demoted; 689/725 = 95.03% >= 95% -> primary
+    ret2 = mp.control_retention({"ei_daily": 688, "darko_dpm": 689, "epm_v2": 725}, 725)
     assert ret2["arms"]["ei_daily"]["disposition"] == "diagnostic_demoted_below_floor"
     assert ret2["retained_primary_controls"] == ["darko_dpm", "epm_v2"]
     with pytest.raises(ValueError):
-        mp.control_retention({"xpm": 10}, 701)
+        mp.control_retention({"xpm": 10}, 725)
     with pytest.raises(ValueError):
-        mp.control_retention({"ei_daily": 702}, 701)
+        mp.control_retention({"ei_daily": 726}, 725)
 
 
 def test_zero_controls_is_no_claim() -> None:
-    ret = mp.control_retention({arm: 100 for arm in mp.LEAN_ARMS}, 701)
+    ret = mp.control_retention({arm: 100 for arm in mp.LEAN_ARMS}, 725)
     assert ret["zero_primary_controls"]
     assert ret["readiness"] == "no_claim_zero_primary_controls"
     gates = mp.evaluate_gates(
-        n_nonempty_weeks=14,
-        n_paired_scored=701,
-        denominator=701,
+        n_nonempty_weeks=15,
+        n_paired_scored=725,
+        denominator=725,
         coverage_by_arm={arm: 100 for arm in mp.LEAN_ARMS},
     )
     assert gates["gates"]["has_primary_control"] is False
@@ -224,22 +232,22 @@ def test_zero_controls_is_no_claim() -> None:
 
 
 def test_evaluate_gates_boundaries() -> None:
-    full = {arm: 701 for arm in mp.LEAN_ARMS}
+    full = {arm: 725 for arm in mp.LEAN_ARMS}
     ok = mp.evaluate_gates(
-        n_nonempty_weeks=13, n_paired_scored=666, denominator=701, coverage_by_arm=full
+        n_nonempty_weeks=13, n_paired_scored=689, denominator=725, coverage_by_arm=full
     )
     assert ok["all_gates_pass"] is True
-    assert ok["paired_fraction"] == pytest.approx(666 / 701)
+    assert ok["paired_fraction"] == pytest.approx(689 / 725)
     short_weeks = mp.evaluate_gates(
-        n_nonempty_weeks=12, n_paired_scored=701, denominator=701, coverage_by_arm=full
+        n_nonempty_weeks=12, n_paired_scored=725, denominator=725, coverage_by_arm=full
     )
     assert short_weeks["gates"]["nonempty_weeks_ge_13"] is False
     few_games = mp.evaluate_gates(
-        n_nonempty_weeks=14, n_paired_scored=499, denominator=701, coverage_by_arm=full
+        n_nonempty_weeks=15, n_paired_scored=499, denominator=725, coverage_by_arm=full
     )
     assert few_games["gates"]["paired_games_ge_500"] is False
     low_frac = mp.evaluate_gates(
-        n_nonempty_weeks=14, n_paired_scored=665, denominator=701, coverage_by_arm=full
+        n_nonempty_weeks=15, n_paired_scored=688, denominator=725, coverage_by_arm=full
     )
     assert low_frac["gates"]["paired_fraction_ge_95pct"] is False
 
@@ -258,13 +266,13 @@ def test_intersection_union_all_controls() -> None:
 
 def test_gate_helper_consistency_n3() -> None:
     with pytest.raises(ValueError):  # non-integer sealed count must not truncate
-        mp.control_retention({"ei_daily": 701.9}, 701)  # type: ignore[dict-item]
+        mp.control_retention({"ei_daily": 725.9}, 725)  # type: ignore[dict-item]
     with pytest.raises(ValueError):  # paired count above retained-arm intersection cap
         mp.evaluate_gates(
-            n_nonempty_weeks=14,
-            n_paired_scored=701,
-            denominator=701,
-            coverage_by_arm={"ei_daily": 690, "darko_dpm": 680, "epm_v2": 701},
+            n_nonempty_weeks=15,
+            n_paired_scored=725,
+            denominator=725,
+            coverage_by_arm={"ei_daily": 710, "darko_dpm": 700, "epm_v2": 725},
         )
 
 
@@ -358,13 +366,13 @@ def test_market_fields_rejected_from_forecasts() -> None:
 
 def _rows() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
-    for i in range(14):
+    for i in range(15):
         day = mp.WINDOW_START + timedelta(days=7 * i)
         rows.append(
             {
                 "game_id": f"0022600{i:03d}",
                 "game_date": day,
-                "start_time": datetime(day.year, day.month, day.day, 19, 0, tzinfo=ET),
+                "start_time": datetime(day.year, day.month, day.day, 17, 0, tzinfo=ET),
                 "home_team_id": "1610612738",
                 "away_team_id": "1610612739",
                 "neutral_site": False,
@@ -383,8 +391,8 @@ def _rows() -> list[dict[str, Any]]:
     rows.append(  # before window: excluded
         {
             "game_id": "0022600001",
-            "game_date": date(2027, 1, 3),
-            "start_time": datetime(2027, 1, 3, 19, 0, tzinfo=ET),
+            "game_date": date(2026, 12, 31),
+            "start_time": datetime(2026, 12, 31, 19, 0, tzinfo=ET),
             "home_team_id": "1610612738",
             "away_team_id": "1610612739",
             "neutral_site": False,
@@ -395,8 +403,8 @@ def _rows() -> list[dict[str, Any]]:
 
 def test_window_filter_and_weeks() -> None:
     games = mp.window_games(_rows())
-    assert len(games) == 14
-    assert mp.nonempty_week_count(_rows()) == 14
+    assert len(games) == 15
+    assert mp.nonempty_week_count(_rows()) == 15
     assert mp.first_window_tip(_rows()) == FIRST_TIP
 
 
@@ -431,7 +439,7 @@ def test_freeze_enrollable_with_repin_and_passed_verdict() -> None:
             epm_final_digest="f" * 64,
             challenger_verdict=_verdict(),
             verdict_file_sha256="f" * 64,
-            now=datetime(2027, 1, 3, 16, 0, tzinfo=UTC),
+            now=datetime(2026, 12, 31, 16, 0, tzinfo=UTC),
         )
     )
     assert sealed["status"] == "enrollable"
@@ -443,7 +451,7 @@ def test_freeze_enrollable_with_repin_and_passed_verdict() -> None:
         effective_denominator=_denominator(),
         baseline_denominator=_denominator(),
         epm_final_digest="f" * 64,
-        tsa_signed_at=datetime(2027, 1, 3, 16, 1, tzinfo=UTC),
+        tsa_signed_at=datetime(2026, 12, 31, 16, 1, tzinfo=UTC),
         tsa_id="freetsa",
         expected_verdict_file_sha256="f" * 64,
         disk_repin_record=_repin_record(),
@@ -494,13 +502,24 @@ def test_freeze_refusals() -> None:
     for bad in (
         _repin_record(pin_kind="baseline_pin"),
         _repin_record(pinned_at_utc="2026-12-15T15:00:00+00:00"),
+        _repin_record(pinned_at_utc="2026-12-28T23:59:59-05:00"),  # 1s before REPIN_EARLIEST
         _repin_record(signed_at=BASE_SIGNED.isoformat()),  # not after baseline
-        _repin_record(signed_at="2027-01-04T19:00:00-05:00"),  # at first tip
+        _repin_record(signed_at="2027-01-01T17:00:00-05:00"),  # at first tip
         _repin_record(pin_sha256="a" * 64),  # equals baseline pin sha
         _repin_record(receipt_verified=False),
     ):
         with pytest.raises(mp.FreezeRefused):
             _freeze(repin_record=bad, **final)
+    # exact REPIN_EARLIEST boundary (2026-12-29 00:00 ET) is accepted
+    at_earliest = _freeze(
+        repin_record=_repin_record(
+            pinned_at_utc="2026-12-29T00:00:00-05:00",
+            signed_at="2026-12-29T00:01:00-05:00",
+        ),
+        now=datetime(2026, 12, 29, 0, 2, tzinfo=ET),
+        **final,
+    )
+    assert at_earliest["status"] == "enrollable"
     with pytest.raises(ValueError):  # naive clock
         _freeze(now=datetime(2026, 12, 15, 12, 0), repin_record=None, allow_missing_repin=True)
     with pytest.raises(ValueError):  # malformed verdict fails closed
@@ -512,7 +531,7 @@ def test_freeze_refusals() -> None:
     assert ok["status"] == "enrollable"
 
 
-def test_epm_digest_classification() -> None:
+def test_epm_digest_classification(tmp_path: Path) -> None:
     assert mp.epm_digest_classification(CANDIDATE_696)["kind"] == "candidate_696_pending_review"
     assert mp.epm_digest_classification("PENDING-x")["kind"] == "placeholder"
     assert mp.epm_digest_classification(mp.EPM_V2_DIGEST_679_CANDIDATE)["kind"] == (
@@ -522,7 +541,8 @@ def test_epm_digest_classification() -> None:
     final = mp.epm_digest_classification("f" * 64, final_digest="f" * 64)
     assert final["kind"] == "final_registered_recomputed" and final["final"] is True
     assert mp.epm_digest_classification(CANDIDATE_696, final_digest="f" * 64)["final"] is False
-    assert mp.recompute_epm_final_digest() is None  # producer module not on this branch
+    # Empty repo root lacks freeze/data inputs -> fail-closed None
+    assert mp.recompute_epm_final_digest(repo_root=tmp_path) is None
     with pytest.raises(ValueError):
         mp.epm_digest_classification("nope")
 
@@ -550,13 +570,13 @@ def test_b7_forged_enrollable_needs_disk_repin() -> None:
         _freeze(
             epm_v2_digest="f" * 64,
             epm_final_digest="f" * 64,
-            now=datetime(2027, 1, 3, 16, 0, tzinfo=UTC),
+            now=datetime(2026, 12, 31, 16, 0, tzinfo=UTC),
         )
     )
     assert forged["status"] == "enrollable"
     kwargs = _verify_kwargs(
         epm_final_digest="f" * 64,
-        tsa_signed_at=datetime(2027, 1, 3, 16, 5, tzinfo=UTC),
+        tsa_signed_at=datetime(2026, 12, 31, 16, 5, tzinfo=UTC),
     )
     with pytest.raises(ValueError):  # no disk re-pin record supplied
         mp.verify_freeze_manifest(forged, **kwargs)
@@ -567,7 +587,7 @@ def test_b7_forged_enrollable_needs_disk_repin() -> None:
     with pytest.raises(ValueError):  # disk record signed after created_at (chronology)
         mp.verify_freeze_manifest(
             forged,
-            disk_repin_record=_repin_record(signed_at="2027-01-03T17:00:00+00:00"),
+            disk_repin_record=_repin_record(signed_at="2026-12-31T17:00:00+00:00"),
             **kwargs,
         )
     ok = mp.verify_freeze_manifest(forged, disk_repin_record=_repin_record(), **kwargs)
@@ -577,7 +597,7 @@ def test_b7_forged_enrollable_needs_disk_repin() -> None:
         _freeze(
             epm_v2_digest="f" * 64,
             epm_final_digest="f" * 64,
-            now=datetime(2027, 1, 3, 14, 0, tzinfo=UTC),
+            now=datetime(2026, 12, 31, 14, 0, tzinfo=UTC),
         )
 
 
@@ -720,7 +740,7 @@ def test_cli_power_freeze_verify_exclusive(tmp_path: Path, monkeypatch: pytest.M
         == 0
     )
     payload = json.loads((tmp_path / "power" / "power.json").read_text())
-    assert payload["power_margin_rmse"]["n_pinned_window"] == 14
+    assert payload["power_margin_rmse"]["n_pinned_window"] == 15
     # exclusive-create: second write refused, file unchanged
     before = (tmp_path / "power" / "power.json").read_bytes()
     assert (
@@ -788,8 +808,8 @@ def test_cli_freeze_refuses_at_and_after_first_tip(tmp_path: Path) -> None:
     denom = tmp_path / "denom2"
     _write_schedule_dir(denom, _rows())
     for now in (
-        "2027-01-04T19:00:00-05:00",
-        "2027-01-05T00:00:00-05:00",
+        "2027-01-01T17:00:00-05:00",
+        "2027-01-02T00:00:00-05:00",
         "2026-12-15T12:00:00",  # naive --now must be refused, not coerced (B5)
     ):
         out = tmp_path / f"out-{now[:10]}-{now[11:13]}"
@@ -854,7 +874,7 @@ def test_cli_repin_and_check_denominator(
     )
     pin = json.loads((repin / "pin.json").read_text())
     assert pin["pin_kind"] == "enrollment_eve"
-    assert pin["counts"]["window_count"] == 14
+    assert pin["counts"]["window_count"] == 15
     assert (
         mp.main(
             [

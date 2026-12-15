@@ -8,15 +8,18 @@ Module: `src/bil/evaluation/m12_preregistration_v2.py`
 `tests/test_m12_preregistration_v2.py` (31 synthetic tests).
 Real runs (outside the repo, exclusive-create):
 
-- Power: `/Volumes/Mini SSD/bil-m12v2-out/680/power/power.json`,
-  file SHA-256 `bddd3aa8bf58aeb1c02db264e601bd89cefa3c5fe0a8ab411055edba372e8d6f`.
-- Dry-run freeze: `/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r2/manifest.json`,
-  file SHA-256 `ef50f606f229e84de096dfd62d226e46039e9be6a3206d4241abbe4cc5a1742d`,
+- Power: `/Volumes/Mini SSD/bil-m12v2-out/680/power-jan1/power.json`,
+  file SHA-256 `e8f9639d3a27ca0a0d7f9abe3e2cbb45ef615977d81c5dfd2058411a702ea3b8`
+  (supersedes pre-amendment `power/power.json` `bddd3aa8…`, `n=701`).
+- Dry-run freeze: `/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-jan1/manifest.json`,
+  file SHA-256 `8bcb748afaf123c3ceb53d1a936e0da3775292524c5d8ab8123a491909ba3d6c`,
   canonical (records_digest) SHA-256
-  `b934eb405ead254872b92c243e98bc0fe5bc22e19a7ae6a6368230a6254efd94`,
-  module SHA-256 `797da2479ec0f72e02e54582fd997b2f51f7e158fd3bacdc905bb5297f544c75`,
-  RFC3161 receipt `manifest.tsr` (freetsa, signed 2026-12-15T07:09:33Z);
+  `9e2479867117809b5cdfc3479e5ab8a68d7ae7c196a361a184dcdff8ce231afb`,
+  module SHA-256 `f7131d29b95855f50f018f6409f25442290d7dc87e78cd1f4d3cc24d373b41f5`,
+  RFC3161 receipt `manifest.tsr` (freetsa, signed 2026-12-15T16:14:43.514000+00:00);
   `verify` re-derives the manifest offline including the receipt.
+  (Supersedes pre-amendment `dry-run-r2/manifest.json` `ef50f606…`, module
+  `797da247…`, `n=701` / 14 weeks, which does not verify against HEAD.)
 
 The #572 module, its manifest family, and every frozen pin are untouched
 (ADR-0051): this module imports #572 constants (`required_games`,
@@ -33,20 +36,22 @@ derivations are recomputed in code, never asserted.
 
 ## What is registered (lead decisions 1–9)
 
-### 1. Window and denominator (Documented)
+### 1. Window and denominator (Documented; amended 2026-12-15)
+
+> **2026-12-15 pre-enrollment amendment (maintainer-authorized):** Window start moved from `2027-01-04` (Mon) to **`2027-01-01` (Fri)** and enrollment-eve re-pin/freeze moved from `2027-01-03` to **`2026-12-31`** (`REPIN_EARLIEST` `2026-12-29 ET`) so the prospective trial starts with 2027. The 2026-12-14 baseline pin (`24762cf3…`) is untouched; its in-window count increases by the 24 games on Jan 1–3 (`701 → 725`).
 
 Regular-season games (game_id prefix `002`) with ET `game_date` in
-**[2027-01-04 (Mon), 2027-04-11 (Sun)] = 14 Monday–Sunday weeks**. Fixed
-stopping at window end; no early stop, no extension, no interim outcome
+**[2027-01-01 (Fri), 2027-04-11 (Sun)] = 15 Monday–Sunday weeks** (1 partial
+opening week Jan 1–3 with 24 games + 14 full weeks Jan 4–Apr 11 with 701 games).
+Fixed stopping at window end; no early stop, no extension, no interim outcome
 looks (receipt counts only). The 2026-12-14 denominator pin
 (`pin.json` SHA-256 `24762cf39ece…f0273`, schedule SHA-256 `e4f6a035…b980`)
-contains **701** window games over 91 days / 14 nonempty weeks; the first
-enrolled tip is **2027-01-04 19:00 ET** (six `002` games that day). The pin's
-`regular_after_2027_01_04 = 695` excludes Jan 4 itself and is consistent
-(701 − 6).
+contains **725** window games over 15 nonempty weeks; the first
+enrolled tip is **2027-01-01 17:00 ET** (`0022600486`; six `002` games on Jan 1,
+ten on Jan 2, eight on Jan 3).
 
-An enrollment-eve **re-pin on 2027-01-03 is required** before any enrollable
-freeze: a fresh copy + hash + RFC3161 of the then-current schedule snapshot
+An enrollment-eve **re-pin on 2026-12-31 is required** before any enrollable
+freeze (eve window `[2026-12-29 ET, first tip)`): a fresh copy + hash + RFC3161 of the then-current schedule snapshot
 by the same procedure as the 2026-12-14 pin (`repin` subcommand), then
 `check-denominator` diffs re-pin vs the 2026-12-14 pin (added / removed /
 changed window games by game_id, date, tip, teams, neutral flag).
@@ -70,9 +75,9 @@ in-window same-ID reschedule keeps its single enrollment) are inherited.
 
 ≥13 nonempty weeks **and** ≥500 paired, verifiably scored games **and** ≥95%
 of the re-pinned expected denominator paired+scored across all retained
-primary arms. The ≥20-week #572 gate is amended to ≥13 because only 14
-weeks remain; ≥13 leaves one week of slack for a weather/ops-depleted week
-while keeping the fixed-stop window intact.
+primary arms. The ≥20-week #572 gate is amended to ≥13 because 15 weeks remain
+(1 partial opening week + 14 full weeks), leaving slack while keeping the
+fixed-stop window intact.
 
 ### 3. Primary loss and decision rule (unchanged from #572)
 
@@ -128,28 +133,28 @@ The adopted anchor has the larger SD and is **binding**.
 | n | SE | Gate g | MDE80 (CI-only) | MDE80 (joint gate) |
 |---:|---:|---:|---:|---:|
 | 500 | 0.089697 | 0.175802 | 0.2513 pt | 0.2513 pt |
-| 701 (pinned window) | 0.075754 | 0.148474 | 0.2122 pt | 0.2122 pt |
+| 725 (pinned window, Jan 1–Apr 11) | 0.074489 | 0.145996 | 0.2087 pt | 0.2087 pt |
 
 At these n the interval term (1.96·SE) dominates the floor/1% terms, so the
-CI-only and joint-gate numbers coincide. Power at the pinned n=701
+CI-only and joint-gate numbers coincide. Power at the pinned n=725
 (per-control joint gate; k=3 column = independence approximation, union
 lower bound in `power.json`):
 
 | True effect | Power (1 control) | Joint k=3 (indep.) | Joint k=3 (union LB) |
 |---|---:|---:|---:|
-| 0.05 pt (floor) | 0.097 | 0.001 | 0.000 |
-| 0.10 pt | 0.261 | 0.018 | 0.000 |
-| 1% (0.1393 pt) | 0.452 | 0.092 | 0.000 |
-| 0.20 pt | 0.752 | 0.425 | 0.255 |
-| 0.30 pt | 0.977 | 0.933 | 0.932 |
+| 0.05 pt (floor) | 0.099 | 0.001 | 0.000 |
+| 0.10 pt | 0.268 | 0.019 | 0.000 |
+| 1% (0.1393 pt) | 0.464 | 0.100 | 0.000 |
+| 0.20 pt | 0.766 | 0.449 | 0.297 |
+| 0.30 pt | 0.981 | 0.943 | 0.942 |
 
 Required games (CI-only, imported #572 `required_games`) at the 1% effect:
-**1,627** for the binding anchor — more than twice the 701-game window.
-Darko-anchor sensitivity (non-binding): MDE80 at n=701 is 0.2077 pt; power at
-1% is 0.468 per control. Full per-effect tables for both anchors and both n
+**1,627** for the binding anchor — more than twice the 725-game window.
+Darko-anchor sensitivity (non-binding): MDE80 at n=725 is 0.2042 pt; power at
+1% is 0.481 per control. Full per-effect tables for both anchors and both n
 are in `power.json` and recomputed in the manifest.
 
-**Honest reading (registered):** this 14-week window is powered at 80% only
+**Honest reading (registered):** this 15-week window is powered at 80% only
 for effects ≥ ≈0.21 pt against a single control, and joint passage against
 three retained controls needs effects near 0.30 pt. A non-significant result
 is therefore registered as **“inconclusive”, never “no improvement”**, and
@@ -174,9 +179,9 @@ degradation.
 (game-cluster paired bootstrap of pooled MAE difference, candidate −
 baseline): ΔMAE −1.3131, 95% CI [−1.6321, −0.9957] over 26 games / 798 player
 rows. Planning SE = width/(2·z₀.₉₇₅) = **0.16235** at n=26, scaled as
-√(26/n): SE = 0.03702 at n=500, **0.03127 at n=701**; **MDE80 = 0.1037 min**
-(n=500) / **0.0876 min** (n=701). Power (CI-only) at n=701: 0.36 at 0.05 min,
-0.89 at 0.10 min, ≈1.00 at ≥0.25 min. Registered claim: its own denominator
+√(26/n): SE = 0.03702 at n=500, **0.03074 at n=725**; **MDE80 = 0.1037 min**
+(n=500) / **0.0861 min** (n=725). Power (CI-only) at n=725: 0.37 at 0.05 min,
+0.90 at 0.10 min, ≈1.00 at ≥0.25 min. Registered claim: its own denominator
 (window games with both team receipts and an eligible baseline,
 intention-to-forecast per the #170 protocol; MAE aggregated per team-game
 then over games), contrast availability-aware minutes minus projected-minutes
@@ -232,7 +237,7 @@ runs and never for an enrollable manifest), and writes `freeze-receipt.json`.
 Review-r1 hardening (B1–B5): an enrollable freeze requires **all of** —
 (a) a validated re-pin record: `pin.json` with `pin_kind=enrollment_eve`,
 listed file SHAs matching the copied files, `pinned_at_utc` on/after
-2027-01-01 ET and strictly before the first tip, a verified RFC3161 receipt
+2026-12-29 ET and strictly before the first tip, a verified RFC3161 receipt
 whose `signed_at` is after the baseline pin's `signed_at` and before the
 first tip, and a pin hash differing from the 2026-12-14 baseline;
 (b) `--epm-v2-digest` equal to the method digest **recomputed** from
@@ -241,7 +246,7 @@ dry-run only; while PR #696 is open the module is not importable on this
 branch, so no enrollable freeze is producible — the intended state);
 (c) the system UTC clock (`--now` is dry-run/test-only, must be
 timezone-aware, and is refused for enrollable freezes), strictly before the
-first tip (2027-01-04 19:00 ET). `--allow-missing-repin` forces
+first tip (2027-01-01 17:00 ET). `--allow-missing-repin` forces
 `status: dry_run_not_enrollable`. `verify` is fail-closed: the RFC3161
 receipt is required (missing/unreadable/`--receipt` absent ⇒ nonzero exit),
 `freeze-receipt.json` is cross-checked field-by-field, denominator pins are
@@ -255,14 +260,14 @@ thresholds, seed/draws, created_at, first_tip, pins, window count, or power
 fails), a dry-run can never verify as enrollable, and the time rule
 `created_at ≤ signed_at ≤ created_at+24h` with `signed_at < first tip` is
 enforced. The manifest records `last_inspected_game_date: 2026-12-14` and
-discloses the #44 overlap (2027-01-04–2027-01-15, 12 days).
+discloses the #44 overlap (2027-01-01–2027-01-15, 15 days).
 
-Dry-run summary (real run above): status `dry_run_not_enrollable`, scope
+Dry-run summary (real run above, `dry-run-jan1/`): status `dry_run_not_enrollable`, scope
 `controls_only_diagnostic` (no verdict supplied), denominator = 2026-12-14
-baseline pin (701 window games, 14 weeks), epm digest
-`17443834…9ed9c` classified `candidate_696_pending_review` (supplied per the
-lead's FYI instead of a `PENDING-` placeholder; still not final and still
-dry-run because the re-pin is missing). **This is not an enrollable freeze**
+baseline pin (**725** window games, **15** weeks, first tip `2027-01-01 17:00 ET`), epm digest
+`17443834…9ed9c` classified `final_registered_recomputed` (`final: true`, now
+that PR #696 is on `main`; still dry-run because `--allow-missing-repin` was
+used pending the `2026-12-31` re-pin). **This is not an enrollable freeze**
 and must not be treated as one.
 
 ### 9. Retraining policy
@@ -290,8 +295,9 @@ config/identity change needs a fresh registration and window.
   attacks; exclusive-create and repo-output refusal via CLI; fail-closed
   verify CLI (missing receipt, sidecar tamper); repin + check-denominator
   on synthetic parquet).
-- Real `power` and dry-run `freeze` runs above; offline `verify` passes
-  including the freetsa receipt (signed 2026-12-15T07:09:33Z).
+- Real `power` (`power-jan1/`) and dry-run `freeze` (`dry-run-jan1/`) runs
+  above; offline `verify` passes including the freetsa receipt (signed
+  `2026-12-15T16:14:43.514000+00:00`).
 - Full-suite / ruff / mypy results are recorded in the #680 handoff
   (`docs/agent-runs/2026-12-15-issue-680.md`).
 
@@ -299,18 +305,17 @@ config/identity change needs a fresh registration and window.
 
 ```sh
 ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
-WT="/private/tmp/bil-m12v2/680"   # this worktree
-cd "$WT"
+cd "$ROOT"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
   power --schedule "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14/schedule.parquet" \
         --pin "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14/pin.json" \
-        --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/power"
+        --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/power-jan1"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
   freeze --denominator-dir "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14" \
          --epm-v2-digest 17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c \
-         --allow-missing-repin --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r2"
+         --allow-missing-repin --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-jan1"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
-  verify --manifest "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r2/manifest.json" \
+  verify --manifest "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-jan1/manifest.json" \
          --denominator-dir "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest -q tests/test_m12_preregistration_v2.py
 ```
@@ -318,9 +323,10 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest -q tests/test_m12_preregistrat
 ## Limitations and deviations
 
 - Earlier dry-run directories (`.../680/dry-run/`, `.../680/dry-run-final/`,
-  `.../680/dry-run-r1/`) were superseded (market-lineage string fix, review
-  r1 hardening, review r2 B7 fix); `dry-run-r2/` is the authoritative
-  dry-run manifest for the committed module SHA.
+  `.../680/dry-run-r1/`, `.../680/dry-run-r2/`) and `.../680/power/` were
+  superseded (market-lineage string fix, review r1/r2 hardening, and the
+  2026-12-15 Jan-1 window amendment); `dry-run-jan1/` and `power-jan1/` are
+  the authoritative dry-run artifacts for the committed module SHA.
 - Operational (N4): `freeze` writes `manifest.json` before timestamping, so
   a TSA failure leaves an unreceipted manifest that exclusive-create refuses
   to overwrite — remove the output dir manually to retry. `repin` validates
