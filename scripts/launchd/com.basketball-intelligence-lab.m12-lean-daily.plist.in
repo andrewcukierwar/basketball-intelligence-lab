@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- M12 v2 lean daily pipeline (#679): feed rebuild -> EI -> darko -> EPM -> qualify.
+     Template: scripts/install_m12_lean_daily_launchd.sh fills the tokens.
+     Not loaded by default (dry-run installer; --install is a maintainer action).
+
+     Schedule relative to the other live jobs (all local/ET on this Mac):
+       03:30  postgame capture (capture-postgame-live) writes the daily
+              postgame_github capture the feed rebuild consumes.
+       04:30  THIS job: rebuild feed from that capture, produce today's
+              lean origins, qualify. The #678 sealer runs separately every
+              120 s all day and seals T-30 minutes vectors during the
+              evening; a morning run therefore records the matched-minutes
+              variant as pending/partial (conditionally_ready) until the
+              vectors exist. Finalize yesterday's variant by re-running
+              scripts/m12_lean_daily.sh --date <D> --run-tag final with
+              --sealed-root pointing at the sealer output root. -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONDONTWRITEBYTECODE</key>
+		<string>1</string>
+	</dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.m12-lean-daily</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>@RUNTIME@/scripts/m12_lean_daily.sh</string>
+		<string>--data-root</string>
+		<string>@DATA_ROOT@</string>
+		<string>--store</string>
+		<string>@STORE@</string>
+		<string>--output-root</string>
+		<string>@OUTPUT_ROOT@</string>
+		<string>--sealed-root</string>
+		<string>@SEALED_ROOT@</string>
+		<string>--python</string>
+		<string>@PYTHON@</string>
+		<string>--worktree</string>
+		<string>@RUNTIME@</string>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StandardErrorPath</key>
+	<string>@HOME_RUNTIME@/m12-lean-daily.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@HOME_RUNTIME@/m12-lean-daily.stdout.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Hour</key>
+		<integer>4</integer>
+		<key>Minute</key>
+		<integer>30</integer>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>@RUNTIME@</string>
+</dict>
+</plist>

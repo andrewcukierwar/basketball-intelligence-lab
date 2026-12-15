@@ -1,0 +1,483 @@
+"""Synthetic tests for the lean M12 v2 qualification module (#679).
+
+All fixtures are synthetic files built in tmp dirs: no private data, no
+frozen-report values beyond the committed report the module itself verifies.
+"""
+
+import csv
+import json
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any
+
+import duckdb
+import numpy as np
+import pytest
+
+from bil.evaluation import m12_qualify as q
+from bil.evaluation import m12_qualify_lean as lean
+from bil.evaluation.m11_ratings import DailyRatings, RatingSnapshot
+from bil.models.availability_minutes import VERSION as SEALED_VERSION
+from bil.models.team_outcomes import BoxIndex, Game
+
+DAY = date(2026, 12, 8)
+PRIOR = date(2026, 12, 7)
+HOME_PLAYERS = (1, 2, 3, 4, 5)
+AWAY_PLAYERS = (6, 7, 8, 9, 10)
+GAME = Game("0022600001", 2026, DAY, False, "AAA", "BBB", ("AAA", "BBB"), None)
+HEADS = {
+    "ei_daily": {"a": 0.5, "b": 1.1, "sigma": 12.0},
+    "darko_dpm": {"a": -0.25, "b": 0.9, "sigma": 12.0},
+    "epm_v2": {"a": 0.0, "b": 1.0, "sigma": 13.0},
+}
+PACE = 100.0
+
+
+def _ratings_rows() -> list[tuple[int, float, float]]:
+    # Distinct totals per player so minutes shifts move the raw margin.
+    return [(pid, pid * 0.3, pid * -0.1) for pid in (*HOME_PLAYERS, *AWAY_PLAYERS)]
+
+
+def _snapshot(model: str, digest: str) -> RatingSnapshot:
+    rows = _ratings_rows()
+    return RatingSnapshot(
+        model,
+        digest,
+        DAY,
+        2026,
+        np.array([r[0] for r in rows], dtype=np.int64),
+        np.array([r[1] for r in rows], dtype=np.float64),
+        np.array([r[2] for r in rows], dtype=np.float64),
+        cold=(0.25, -0.25),
+    )
+
+
+def _index() -> BoxIndex:
+    return BoxIndex(
+        team_games={(2026, "AAA"): [(PRIOR, "g0")], (2026, "BBB"): [(PRIOR, "g0")]},
+        minutes={
+            ("g0", "AAA"): {p: 48.0 for p in HOME_PLAYERS},
+            ("g0", "BBB"): {p: 48.0 for p in AWAY_PLAYERS},
+        },
+        player_days={p: [PRIOR] for p in (*HOME_PLAYERS, *AWAY_PLAYERS)},
+        player_teams={p: ["AAA"] for p in HOME_PLAYERS} | {p: ["BBB"] for p in AWAY_PLAYERS},
+    )
+
+
+def _write_ratings_parquet(path: Path, model: str, digest: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    rows = _ratings_rows()
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE t (model_id VARCHAR, config_hash VARCHAR, clock_type VARCHAR, "
+            "season INTEGER, as_of_date DATE, fit_through DATE, player_id BIGINT, "
+            "o_impact DOUBLE, d_impact DOUBLE, total_impact DOUBLE, uncertainty_std DOUBLE)"
+        )
+        for pid, off, deff in rows:
+            connection.execute(
+                "INSERT INTO t VALUES (?, ?, 'pregame', 2026, ?, ?, ?, ?, ?, ?, 0.5)",
+                [model, digest, DAY, PRIOR, pid, off, deff, off + deff],
+            )
+        connection.execute(f"COPY t TO '{path}' (FORMAT PARQUET)")
+
+
+def _write_heads_parquet(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    gammas = ", ".join("0.0" for _ in range(8))
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE h (model_id VARCHAR, season INTEGER, as_of_date DATE, level DOUBLE, "
+            + ", ".join(f"gamma_{i} DOUBLE" for i in range(8))
+            + ", cold_o DOUBLE, cold_d DOUBLE)"
+        )
+        for pid in (*HOME_PLAYERS, *AWAY_PLAYERS):
+            connection.execute(
+                f"INSERT INTO h VALUES ('epm_v2', 2026, ?, 99.0, {gammas}, 0.25, -0.25)",
+                [DAY],
+            )
+        connection.execute(f"COPY h TO '{path}' (FORMAT PARQUET)")
+
+
+def _sha(path: Path) -> str:
+    from bil.data.pilot_sources import sha256_file
+
+    return sha256_file(path)
+
+
+def _darko_root(tmp_path: Path, *, digest: str | None = None) -> Path:
+    root = tmp_path / "darko-live-v1"
+    origin = root / DAY.isoformat()
+    origin.mkdir(parents=True)
+    digest = digest or lean.LEAN_IDENTITIES["darko_dpm"].digest
+    _write_ratings_parquet(origin / "ratings.parquet", "darko_dpm", digest)
+    manifest = {
+        "model_id": "darko_dpm",
+        "config_hash": digest,
+        "as_of_date": DAY.isoformat(),
+        "season": 2026,
+        "clock_type": "pregame",
+        "version": "darko-live-2027-v1",
+        "players": 10,
+        "fit_through": PRIOR.isoformat(),
+        "git": {"clean": True, "head": "synthetic"},
+    }
+    (origin / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+def _epm_root(
+    tmp_path: Path, *, method_digest: str | None = None, tamper_files: bool = False
+) -> Path:
+    root = tmp_path / "epm-v2-live-v2"
+    origin = root / DAY.isoformat()
+    origin.mkdir(parents=True)
+    digest = lean.LEAN_IDENTITIES["epm_v2"].digest
+    _write_ratings_parquet(origin / "epm_v2.parquet", "epm_v2", digest)
+    _write_heads_parquet(origin / "heads.parquet")
+    files = {
+        "epm_v2.parquet": _sha(origin / "epm_v2.parquet"),
+        "heads.parquet": "0" * 64 if tamper_files else _sha(origin / "heads.parquet"),
+    }
+    manifest: dict[str, Any] = {
+        "model_id": "epm_v2",
+        "config_hash": digest,
+        "as_of_date": DAY.isoformat(),
+        "season": 2026,
+        "clock_type": "pregame",
+        "version": "epm-v2-live-2027-v1",
+        "players": 10,
+        "fit_through": PRIOR.isoformat(),
+        "files": files,
+        "input_digest_sha256": "a" * 64,
+    }
+    if method_digest is None:
+        manifest["method_digest"] = digest
+    elif method_digest:
+        manifest["method_digest"] = method_digest
+    (origin / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+def _ei_root(tmp_path: Path) -> tuple[Path, str]:
+    root = tmp_path / "ei-live-v1"
+    artifact = root / DAY.isoformat() / DAY.isoformat() / ("b" * 64)
+    artifact.mkdir(parents=True)
+    ratings = artifact / "ratings.csv"
+    with ratings.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(
+            [
+                "as_of",
+                "player_id",
+                "rating_offense",
+                "rating_defense",
+                "cold_offense",
+                "cold_defense",
+            ]
+        )
+        for pid, off, deff in _ratings_rows():
+            writer.writerow([DAY.isoformat(), pid, off, deff, 0.25, -0.25])
+    manifest = {
+        "config": {"window": "W2", "offense_ridge": 8000.0, "defense_ridge": 8000.0},
+        "parents": {"spm": "synthetic"},
+        "version": "synthetic-ei-v1",
+        "origin": DAY.isoformat(),
+        "artifact_id": "b" * 64,
+        "working_tree_clean": True,
+        "eligibility": {
+            "cutoff": DAY.isoformat(),
+            "window_last": PRIOR.isoformat(),
+            "spm_origin": "synthetic",
+        },
+        "source_resolution": {"mode": "strict_rolling"},
+        "outputs": {"ratings.csv": _sha(ratings)},
+    }
+    (artifact / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    derived = q.ei_refresh_config_id([manifest])
+    return root, derived
+
+
+def _sealed_root(
+    tmp_path: Path, *, frozen_offset: timedelta = timedelta(minutes=2), total: float = 240.0
+) -> Path:
+    root = tmp_path / "sealed"
+    game_dir = root / DAY.isoformat() / GAME.game_id
+    game_dir.mkdir(parents=True)
+    origin = "2026-12-08T18:30:00-05:00"
+    from datetime import datetime
+
+    origin_dt = datetime.fromisoformat(origin)
+    generated = origin_dt + timedelta(minutes=1)
+    frozen = origin_dt + frozen_offset
+    per_player = total / 5
+    payload = {
+        "version": SEALED_VERSION,
+        "game_id": GAME.game_id,
+        "origin": origin,
+        "generated_at": generated.isoformat(),
+        "frozen_at": frozen.isoformat(),
+        "teams": {
+            "AAA": {
+                "candidate": {str(p): per_player for p in HOME_PLAYERS},
+                "baseline": {str(p): 48.0 for p in HOME_PLAYERS},
+                "coverage": "availability",
+            },
+            "BBB": {
+                "candidate": {str(p): per_player for p in AWAY_PLAYERS},
+                "baseline": {str(p): 48.0 for p in AWAY_PLAYERS},
+                "coverage": "availability",
+            },
+        },
+    }
+    (game_dir / "forecast.json").write_text(
+        json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return root
+
+
+def test_lean_identity_table_registered_and_alias_free() -> None:
+    assert lean.LEAN_IDENTITIES["ei_daily"].digest == q.EI_REFRESH_CONFIG_ID_PIN
+    digests = {identity.digest for identity in lean.LEAN_IDENTITIES.values()}
+    assert len(digests) == 3
+    assert lean.FROZEN_ARCHIVE_HASH not in digests
+    for identity in lean.LEAN_IDENTITIES.values():
+        assert len(identity.digest) == 64
+        assert all(c in "0123456789abcdef" for c in identity.digest)
+        assert identity.record()["aliases_frozen_pin"] is False
+    with pytest.raises(ValueError, match="not a lean-set arm"):
+        lean.lean_identity("lebron")
+
+
+def test_darko_adapter_loads_and_unknown_digest_fails_closed(tmp_path: Path) -> None:
+    root = _darko_root(tmp_path)
+    adapter, provenance = lean.darko_lean_adapter(root, DAY)
+    snap = adapter.days[(2026, DAY)]
+    assert snap.config_hash == lean.LEAN_IDENTITIES["darko_dpm"].digest
+    assert provenance[0]["ratings_sha256"] == _sha(root / DAY.isoformat() / "ratings.parquet")
+    bad_root = _darko_root(tmp_path / "bad", digest="f" * 64)
+    with pytest.raises(ValueError, match="unknown lean identity digest"):
+        lean.darko_lean_adapter(bad_root, DAY)
+
+
+def test_epm_adapter_requires_stable_method_digest_and_file_pins(tmp_path: Path) -> None:
+    root = _epm_root(tmp_path)
+    adapter, provenance = lean.epm_lean_adapter(root, DAY)
+    snap = adapter.days[(2026, DAY)]
+    assert snap.cold == (0.25, -0.25)
+    assert snap.native_level == 99.0
+    assert provenance[0]["input_digest_sha256"] == "a" * 64
+    # Pre-fix manifest (no method_digest) is rejected.
+    legacy = _epm_root(tmp_path / "legacy", method_digest="")
+    with pytest.raises(ValueError, match="stable method_digest"):
+        lean.epm_lean_adapter(legacy, DAY)
+    # Tampered file pin is rejected.
+    tampered = _epm_root(tmp_path / "tampered", tamper_files=True)
+    with pytest.raises(ValueError, match="manifest pin"):
+        lean.epm_lean_adapter(tampered, DAY)
+
+
+def test_ei_adapter_registered_pin_and_synthetic_derived_pin(tmp_path: Path) -> None:
+    root, derived = _ei_root(tmp_path)
+    # Real registered pin: synthetic fixture digest is unknown -> fail closed.
+    with pytest.raises(ValueError, match="config identity drift"):
+        lean.ei_lean_adapter(root, DAY)
+    adapter, provenance = lean.ei_lean_adapter(root, DAY, expected_config_id=derived)
+    assert adapter.config_hash == derived
+    assert provenance[0]["rows"] == 10
+    # Independent replay from the raw CSV agrees exactly with the adapter path.
+    index = _index()
+    projected = q.common_projected_minutes(index, (GAME,))
+    record = lean.forecast_arm(adapter, (GAME,), index, PACE, HEADS["ei_daily"])
+    derived_raw = lean.replay_raw_margins(
+        "ei_daily", {"ei_daily": root}, DAY, (GAME,), PACE, projected
+    )
+    assert derived_raw == record["raw_margin"]
+
+
+def test_missing_producer_is_recorded(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="missing producer"):
+        lean.darko_lean_adapter(tmp_path / "empty", DAY)
+
+
+def test_forecast_arm_matches_541_rehearse_raw() -> None:
+    digest = lean.LEAN_IDENTITIES["darko_dpm"].digest
+    snap = _snapshot("darko_dpm", digest)
+    adapter = DailyRatings("darko_dpm", digest, {(2026, DAY): snap})
+    index = _index()
+    lean_record = lean.forecast_arm(adapter, (GAME,), index, PACE, HEADS["darko_dpm"])
+    rehearsal = q.rehearse(
+        {"darko_dpm": adapter},
+        (q.GameDay(2026, DAY, (GAME,)),),
+        index,
+        pace=PACE,
+        heads=HEADS,
+        game_weights_all=[1.0] * len(q.ARMS),
+        members_all=list(q.ARMS),
+        expected_config_hashes={"darko_dpm": digest},
+        arms=("darko_dpm",),
+        label="synthetic-lean-equivalence",
+    )
+    attempt = rehearsal["per_day"][0]["arms"]["darko_dpm"]
+    assert attempt["status"] == "success"
+    assert lean_record["raw_margin"] == attempt["raw_margin"]
+    assert lean_record["calibrated_margin"] == attempt["calibrated_margin"]
+
+
+def test_independent_replay_exact_and_tamper_detected(tmp_path: Path) -> None:
+    root = _darko_root(tmp_path)
+    adapter, _ = lean.darko_lean_adapter(root, DAY)
+    index = _index()
+    projected = q.common_projected_minutes(index, (GAME,))
+    record = lean.forecast_arm(adapter, (GAME,), index, PACE, HEADS["darko_dpm"])
+    derived = lean.replay_raw_margins(
+        "darko_dpm", {"darko_dpm": root}, DAY, (GAME,), PACE, projected
+    )
+    assert derived == record["raw_margin"]
+    # Tamper one rating in a copy of the raw file: replay must diverge.
+    tampered_root = _darko_root(tmp_path / "tampered")
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE t AS SELECT * FROM read_parquet(?)",
+            [str(tampered_root / DAY.isoformat() / "ratings.parquet")],
+        )
+        connection.execute("UPDATE t SET o_impact = o_impact + 5.0 WHERE player_id = 1")
+        connection.execute(
+            f"COPY t TO '{tampered_root / DAY.isoformat() / 'ratings.parquet'}' (FORMAT PARQUET)"
+        )
+    tampered = lean.replay_raw_margins(
+        "darko_dpm", {"darko_dpm": tampered_root}, DAY, (GAME,), PACE, projected
+    )
+    assert tampered != record["raw_margin"]
+
+
+def test_sealed_minutes_loader_window_and_budget(tmp_path: Path) -> None:
+    root = _sealed_root(tmp_path)
+    sealed = lean.load_sealed_minutes([root], DAY, (GAME,))
+    assert sealed.minutes[(GAME.game_id, "AAA")] == {p: 48.0 for p in HOME_PLAYERS}
+    assert sealed.missing == ()
+    late = _sealed_root(tmp_path / "late", frozen_offset=timedelta(minutes=6))
+    with pytest.raises(ValueError, match="registered origin"):
+        lean.load_sealed_minutes([late], DAY, (GAME,))
+    short = _sealed_root(tmp_path / "short", total=239.0)
+    # Both teams are rescaled per-player; total 239 fails the 240 budget.
+    with pytest.raises(ValueError, match="!= 240"):
+        lean.load_sealed_minutes([short], DAY, (GAME,))
+    missing = lean.load_sealed_minutes([tmp_path / "nope"], DAY, (GAME,))
+    assert missing.minutes == {}
+    assert missing.missing[0]["reason"] == "no_sealed_forecast"
+
+
+def test_matched_minutes_consumed_digests_and_tamper(tmp_path: Path) -> None:
+    root = _darko_root(tmp_path)
+    adapter, _ = lean.darko_lean_adapter(root, DAY)
+    index = _index()
+    projected = q.common_projected_minutes(index, (GAME,))
+    sealed_root = _sealed_root(tmp_path)
+    sealed = lean.load_sealed_minutes([sealed_root], DAY, (GAME,))
+    result = lean.matched_minutes_assessment(
+        "darko_dpm", adapter, (GAME,), PACE, HEADS["darko_dpm"], projected, sealed
+    )
+    assert result["status"] == "computed"
+    consumed = result["consumed_parameters"]
+    assert consumed["heads_check"]["status"] == "verified_equal"
+    assert consumed["preprocessing_check"]["status"] == "verified_equal"
+    assert consumed["weights_check"]["status"] == "not_checked"
+    assert consumed["consumed_parameters_verified_identical"] is True
+    # Tampered head actually consumed -> digest changes -> mismatch.
+    tampered_head = {**HEADS["darko_dpm"], "b": 2.0}
+    base = lean.apply_frozen_heads(
+        {"darko_dpm": result["baseline_raw_margin"]}, heads={"darko_dpm": HEADS["darko_dpm"]}
+    )
+    var = lean.apply_frozen_heads(
+        {"darko_dpm": result["variant_raw_margin"]}, heads={"darko_dpm": tampered_head}
+    )
+    comparison = lean.compare_consumed_digests(
+        base["consumed_digests"],
+        var["consumed_digests"],
+        heads_applicable=True,
+        weights_applicable=False,
+        members_applicable=False,
+        not_applicable_reason="synthetic tamper check",
+    )
+    assert comparison["heads_check"]["status"] == "mismatch"
+    assert comparison["consumed_parameters_verified_identical"] is False
+
+
+def test_schedule_games_and_pin(tmp_path: Path) -> None:
+    schedule = tmp_path / "schedule.parquet"
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE s (game_id VARCHAR, game_date DATE, home_team_id VARCHAR, "
+            "away_team_id VARCHAR)"
+        )
+        connection.execute(
+            "INSERT INTO s VALUES ('0022600001', ?, 'AAA', 'BBB'), "
+            "('0042600001', ?, 'AAA', 'BBB'), ('0022600002', ?, 'CCC', 'DDD')",
+            [DAY, DAY, PRIOR],
+        )
+        connection.execute(f"COPY s TO '{schedule}' (FORMAT PARQUET)")
+    games = lean.load_schedule_games(schedule, DAY)
+    assert [g.game_id for g in games] == ["0022600001"]
+    assert games[0].home == "AAA" and games[0].season == 2026
+    pin = tmp_path / "pin.json"
+    pin.write_text(json.dumps({"files": {"schedule.parquet": _sha(schedule)}}), encoding="utf-8")
+    assert lean.load_schedule_games(schedule, DAY, pin_path=pin) == games
+    bad_pin = tmp_path / "pin_bad.json"
+    bad_pin.write_text(json.dumps({"files": {"schedule.parquet": "0" * 64}}), encoding="utf-8")
+    with pytest.raises(ValueError, match="denominator pin"):
+        lean.load_schedule_games(schedule, DAY, pin_path=bad_pin)
+
+
+def test_status_mapping() -> None:
+    assert lean._status_for(None, []) == "qualified"
+    assert lean._status_for(None, ["no_sealed_minutes_vector"]) == "conditionally_ready"
+    assert lean._status_for("blocked_missing_producer", []) == "blocked_missing_producer"
+    assert lean._blocker_reason("x: unknown lean identity digest from y") == (
+        "blocked_identity_unknown_digest"
+    )
+    assert lean._blocker_reason("missing producer manifest") == "blocked_missing_producer"
+
+
+def test_run_qualification_synthetic_end_to_end(tmp_path: Path) -> None:
+    ei_root, _derived = _ei_root(tmp_path)
+    roots = {
+        "ei_daily": ei_root,
+        "darko_dpm": _darko_root(tmp_path),
+        "epm_v2": _epm_root(tmp_path),
+    }
+    sealed_root = _sealed_root(tmp_path)
+    payload = lean.run_qualification(
+        roots=roots,
+        crosswalk_dir=tmp_path / "crosswalk",
+        raw_root=tmp_path / "raw",
+        schedule_path=tmp_path / "schedule.parquet",
+        schedule_pin_path=None,
+        sealed_roots=[sealed_root],
+        dates=[DAY],
+        index=_index(),
+        games_by_date={DAY: (GAME,)},
+    )
+    day = payload["dates"][DAY.isoformat()]
+    assert day["arms"]["darko_dpm"]["status"] == "qualified"
+    assert day["arms"]["epm_v2"]["status"] == "qualified"
+    assert day["arms"]["darko_dpm"]["replay"]["exact"] is True
+    assert day["arms"]["epm_v2"]["replay"]["exact"] is True
+    # Synthetic EI fixture digest cannot equal the registered ADR-0079 pin.
+    assert day["arms"]["ei_daily"]["status"] == "blocked_identity_unknown_digest"
+    proof = day["minutes_variant_proof"]
+    assert proof["supplied_reproduces_game_raw_all_arms"] is True
+    assert payload["arm_summary"]["darko_dpm"]["status"] == "qualified"
+    written = lean.write_evidence(payload, tmp_path / "out" / "evidence.json")
+    read_back = lean.read_evidence(written)
+    assert read_back["evidence_sha256"] == lean.seal_evidence(payload)["evidence_sha256"]
+    with pytest.raises(ValueError, match="Refusing to overwrite"):
+        lean.write_evidence(payload, written)
+
+
+def test_evidence_tamper_detected(tmp_path: Path) -> None:
+    payload = {"version": lean.VERSION, "issue": lean.ISSUE, "x": [1, 2, 3]}
+    written = lean.write_evidence(payload, tmp_path / "evidence.json")
+    text = written.read_text(encoding="utf-8").replace('"x": [\n    1', '"x": [\n    9')
+    written.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="canonical digest"):
+        lean.read_evidence(written)
