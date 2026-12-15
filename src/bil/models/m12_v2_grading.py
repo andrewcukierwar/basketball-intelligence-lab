@@ -11,15 +11,25 @@ same context-matched shared-key possession pool, against:
 * every M11 arm's fixture ``matched_<arm>`` prediction, recomputed on the
   identical common pool.
 
-Pool definition (per fold): fixture regular-season keys intersected with
-exact panel/fixture ``y`` agreement, #548 support, and the support of every
-candidate that carries ratings for that season. A candidate with no ratings
-for a fold season (e.g. the dev-only #641 export on Gold folds) is reported
-as not present for that fold and does not shrink the pool; its level-free
-entries are ``null`` with the reason recorded. The reproduction gate is
-always computed on the #548-only pool (the exact #607 pool), pooled over
-Gold 2023-24 + 2024-25: #548 context-matched level-free MSE 14259.13 and
-ten-arm 14251.63 must reproduce within 0.05 or the run fails closed.
+Pool definition (per fold, review r1 fix): the FIXED #548 gate pool —
+fixture regular-season keys intersected with exact panel/fixture ``y``
+agreement and #548 support (the exact #607 pool) — identical keys for every
+arm, candidate or comparator. A candidate that carries any ratings for a
+fold season must have full support and finite combined/intercept on *every*
+gate-pool row; fallbacks are the candidate CSV's responsibility (walk
+exports emit a row for every player), and anything less fails closed naming
+the label/season/support-rate instead of shrinking the pool around missing
+players or days. A candidate with no ratings at all for a fold season (e.g.
+the dev-only #641 export on Gold folds) is reported absent for that fold
+with null level-free entries and does not touch the pool. Pooled-Gold
+per-arm level-free values are emitted only for arms present in *every*
+Gold fold (computed over all Gold gate-pool rows, identical keys); arms
+absent from any Gold fold are pooled ``null`` with the reason recorded,
+while paired candidate-minus-comparator deltas are always computed on
+identical keys over the folds where the candidate is present and labelled
+with those folds/n. The reproduction gate is the pooled-Gold #548-only
+pool: #548 context-matched level-free MSE 14259.13 and ten-arm 14251.63
+must reproduce within 0.05 or the run fails closed.
 
 Paired contrasts are Monday-week bootstrap (10,000 draws, seed 535) via
 ``bil.models.m12_luck.paired_contrast``; the per-candidate eight-arm block
@@ -533,10 +543,15 @@ def grade_candidates(
     min_train: int = 1000,
     enforce_gate: bool = False,
 ) -> dict[str, Any]:
-    """Grade candidates vs #548/ten-arm/M11 arms on one common pool per fold.
+    """Grade candidates vs #548/ten-arm/M11 arms on the fixed #548 gate pool.
 
-    Returns per-fold summaries, pooled-Gold summaries and the #548-pool
-    reproduction-gate record (enforced here only when ``enforce_gate``).
+    Every arm is scored on identical keys (the per-fold gate pool). A
+    candidate present in a fold season without full support/finite
+    predictions on that pool fails closed. Returns per-fold summaries,
+    pooled-Gold summaries (per-arm level-free only for arms present in
+    every Gold fold; paired deltas on identical keys labelled by folds/n)
+    and the #548-pool reproduction-gate record (enforced here only when
+    ``enforce_gate``).
     """
     fx_season = np.asarray(fixture_possessions["season"], dtype=np.int64)
     fx_playoff = np.asarray(fixture_possessions["playoff"], dtype=bool)
@@ -574,11 +589,42 @@ def grade_candidates(
         if len(y_match) and 1.0 - float(np.mean(y_match)) > 0.001:
             raise ValueError(f"{label}: panel/fixture y mismatch rate too high")
         v1_support_common = np.asarray(v1_pred["support"], dtype=bool)[left_pos]
-        pool_defining = [c for c in candidate_ratings if cand_present[c]]
-        pool_keep = y_match & v1_support_common
-        for cand_label in pool_defining:
-            pool_keep &= np.asarray(cand_pred[cand_label]["support"], dtype=bool)[left_pos]
+        # Fixed #548 gate pool: identical keys for every arm (review r1 B1).
+        # Candidates present this season must cover it fully (support + finite
+        # combined/intercept on every gate row) or the run fails closed;
+        # absent-season candidates simply do not participate in this fold.
         gate_keep = y_match & v1_support_common
+        pool_keep = gate_keep
+        for cand_label in candidate_ratings:
+            if not cand_present[cand_label]:
+                continue
+            cand_support_gate = np.asarray(cand_pred[cand_label]["support"], dtype=bool)[left_pos][
+                gate_keep
+            ]
+            cand_combined_gate = np.asarray(cand_pred[cand_label]["combined"], dtype=np.float64)[
+                left_pos
+            ][gate_keep]
+            cand_intercept_gate = np.asarray(cand_pred[cand_label]["intercept"], dtype=np.float64)[
+                left_pos
+            ][gate_keep]
+            support_rate = float(np.mean(cand_support_gate)) if len(cand_support_gate) else 0.0
+            finite_ok = bool(
+                len(cand_combined_gate)
+                and np.isfinite(cand_combined_gate).all()
+                and np.isfinite(cand_intercept_gate).all()
+            )
+            if not cand_support_gate.all() or not finite_ok:
+                raise ValueError(
+                    f"candidate {cand_label!r} season {season}: support "
+                    f"{support_rate:.6f} ({int(np.count_nonzero(cand_support_gate))}/"
+                    f"{len(cand_support_gate)} gate-pool rows), finite={finite_ok}; a "
+                    "candidate claiming this season must rate every row of the fixed "
+                    "#548 gate pool (fallbacks are the candidate CSV's responsibility) "
+                    "— failing closed instead of shrinking the pool around missing "
+                    "players/days"
+                )
+        if not np.any(pool_keep):
+            raise ValueError(f"{label}: fixed #548 gate pool is empty")
 
         def _subset(keep: BoolArray) -> tuple[IntArray, IntArray, FloatArray]:
             return eval_rows_common[keep], fx_rows[keep], y_panel[keep]
@@ -702,7 +748,12 @@ def grade_candidates(
             support = np.asarray(cand_pred[cand_label]["support"], dtype=bool)
             coverage[cand_label] = {
                 "present_this_season": bool(cand_present[cand_label]),
-                "in_pool_definition": bool(cand_present[cand_label]),
+                # The pool is the fixed #548 gate pool; present candidates are
+                # required to cover it fully (enforced above), absent ones are null.
+                "support_required_on_gate_pool": bool(cand_present[cand_label]),
+                "gate_pool_support_rate": float(np.mean(support[left_pos][gate_keep]))
+                if np.any(gate_keep)
+                else None,
                 "support_rate_on_eval": float(np.mean(support)) if len(support) else None,
                 "support_rate_on_intersection": float(np.mean(support[left_pos]))
                 if len(left_pos)
@@ -753,29 +804,44 @@ def grade_candidates(
     pooled: dict[str, Any] = {}
     gold_pooled = [p for p in pooled_parts if p["label"] in GOLD_LABELS]
     if gold_pooled:
+        # Review r1 B2: pooled per-arm level-free values share ONE fold set —
+        # arms present in every Gold fold, over all Gold gate-pool rows
+        # (identical keys). Arms absent from any Gold fold are null with the
+        # reason recorded; paired deltas below stay on identical keys over
+        # the candidate's present folds, labelled with folds/n.
         y_pool = np.concatenate([p["y"] for p in gold_pooled])
-        arm_names = sorted(
-            {name for p in gold_pooled for name, v in p["preds"].items() if v is not None}
-        )
+        arm_names = sorted({name for p in gold_pooled for name in p["preds"]})
         pooled_arms: dict[str, Any] = {}
+        absent_arms: dict[str, Any] = {}
         for name in arm_names:
-            parts = [p["preds"][name] for p in gold_pooled if p["preds"].get(name) is not None]
-            ys = [p["y"] for p in gold_pooled if p["preds"].get(name) is not None]
-            if parts:
-                pooled_arms[name] = arm_metrics(np.concatenate(ys), np.concatenate(parts))
+            absent_folds = [p["label"] for p in gold_pooled if p["preds"].get(name) is None]
+            if absent_folds:
+                pooled_arms[name] = None
+                absent_arms[name] = {
+                    "reason": "arm absent (no ratings) in Gold fold(s) "
+                    f"{absent_folds}; pooled level-free MSE requires presence in "
+                    "every Gold fold on the identical fixed gate pool",
+                    "absent_folds": absent_folds,
+                }
+            else:
+                pooled_arms[name] = arm_metrics(
+                    y_pool, np.concatenate([p["preds"][name] for p in gold_pooled])
+                )
         pooled_contrasts: dict[str, Any] = {}
         for cand_label in candidate_ratings:
-            cand_parts = [
-                (p["y"], p["preds"][f"{cand_label}_context_matched"], p["week"], p["game"])
+            cand_folds = [
+                p
                 for p in gold_pooled
                 if p["preds"].get(f"{cand_label}_context_matched") is not None
             ]
-            if not cand_parts:
+            if not cand_folds:
                 continue
-            y_cc = np.concatenate([c[0] for c in cand_parts])
-            ctx_cc = np.concatenate([c[1] for c in cand_parts if c[1] is not None])
-            week_cc = np.concatenate([c[2] for c in cand_parts])
-            game_cc = np.concatenate([c[3] for c in cand_parts])
+            y_cc = np.concatenate([p["y"] for p in cand_folds])
+            ctx_cc = np.concatenate(
+                [p["preds"][f"{cand_label}_context_matched"] for p in cand_folds]
+            )
+            week_cc = np.concatenate([p["week"] for p in cand_folds])
+            game_cc = np.concatenate([p["game"] for p in cand_folds])
             cand_pooled: dict[str, Any] = {}
             for comp in [
                 V1_548_LABEL,
@@ -785,13 +851,8 @@ def grade_candidates(
                 CONTEXT_ONLY,
                 *(f"matched_{a}" for a in m11_arms),
             ]:
-                comp_parts = [
-                    p["preds"][comp]
-                    for p in gold_pooled
-                    if p["preds"].get(f"{cand_label}_context_matched") is not None
-                    and p["preds"].get(comp) is not None
-                ]
-                if not comp_parts:
+                comp_parts = [p["preds"][comp] for p in cand_folds]
+                if any(part is None for part in comp_parts):
                     continue
                 cand_pooled[f"{cand_label}_context_matched_minus_{comp}"] = paired_contrast(
                     y_cc,
@@ -802,13 +863,22 @@ def grade_candidates(
                     draws=draws,
                     seed=seed,
                 )
-            pooled_contrasts[cand_label] = cand_pooled
+            pooled_contrasts[cand_label] = {
+                "folds": [p["label"] for p in cand_folds],
+                "n": int(len(y_cc)),
+                "contrasts": cand_pooled,
+            }
         pooled = {
             "n": int(len(y_pool)),
+            "folds": [p["label"] for p in gold_pooled],
             "arms": pooled_arms,
+            "absent_arms": absent_arms,
             "contrasts": pooled_contrasts,
-            "note": "pooled Gold concatenates per-fold common pools; a candidate absent "
-            "from a fold contributes only its present folds (see per-arm n)",
+            "note": "pooled per-arm level-free MSEs are over all Gold folds on the "
+            "fixed gate pool for arms present in every Gold fold (identical keys); "
+            "arms absent from any Gold fold are null (see absent_arms). Pooled paired "
+            "contrasts per candidate are over that candidate's present folds only "
+            "(identical keys candidate-vs-comparator), labelled with folds/n.",
         }
 
     gate_record: dict[str, Any] = {"applicable": False}
@@ -982,10 +1052,15 @@ def run_grading(
         "evidence_label": EVIDENCE_LABEL,
         "issue": 685,
         "definition": {
-            "pool": "per fold: fixture regular keys ∩ exact-y ∩ #548 support ∩ support of "
-            "every candidate present that season; candidates absent that season do not "
-            "shrink the pool and are reported with null level-free entries",
-            "gate_pool": "pooled Gold on the #548-only pool (exact #607 pool)",
+            "pool": "per fold: the FIXED #548 gate pool (fixture regular keys ∩ exact-y "
+            "∩ #548 support; the exact #607 pool), identical keys for every arm; a "
+            "candidate present that season must have full support and finite "
+            "combined/intercept on every gate-pool row or the run fails closed; "
+            "candidates absent that season are reported with null level-free entries",
+            "gate_pool": "pooled Gold on the #548-only pool (exact #607 pool); pooled "
+            "per-arm level-free values only for arms present in every Gold fold, "
+            "absent arms null with reason; pooled paired contrasts on identical keys "
+            "over the candidate's present folds, labelled with folds/n",
             "arms": {
                 "<label>_context_matched": "candidate signal on the fixture context base "
                 "(matched_hca + combined - scoring_intercept), via #607 context_matched_bil",

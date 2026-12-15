@@ -168,15 +168,165 @@ def test_grade_common_pool_hand_computed() -> None:
     )
 
 
-def test_grade_candidate_support_shrinks_common_pool_only() -> None:
-    panel, v1, cand, seq = _panel_and_ratings()
-    _p2, _v2, cand_missing_y, _s2 = _panel_and_ratings(missing=110)
-    out = _grade(panel, v1, {"cand": cand, "cand2": cand_missing_y}, seq, panel.y_pp100)
+def _bad110_ratings() -> dict[tuple[int, int], RatingDay]:
+    """Perfect candidate whose player 110 carries extreme values (bad on A/B)."""
+    _panel, _v1, cand, _seq = _panel_and_ratings()
+    out: dict[tuple[int, int], RatingDay] = {}
+    for key, day in cand.items():
+        values = dict(day.values)
+        values[110] = (101.0, 101.0, 50.0, 50.0, 51.0, 51.0)
+        out[key] = RatingDay(values=values, intercept=day.intercept)
+    return out
+
+
+def test_attack_deleted_player_rows_fail_closed() -> None:
+    # Review r1 B1: deleting player 110's rows must NOT cherry-pick type-C
+    # possessions. With 110 present the candidate is honestly terrible; with
+    # 110 deleted the grader fails closed on gate-pool support instead.
+    panel, v1, _cand, seq = _panel_and_ratings()
+    bad = _bad110_ratings()
+    out = _grade(panel, v1, {"bad": bad}, seq, panel.y_pp100)
     fold = out["folds"]["gold_2023_24"]
-    # Player 110 appears in types A/B only; cand2 support keeps type C (8 poss).
-    assert fold["n_common_graded"] == 8
-    assert fold["n_gate_pool"] == 24  # gate pool is the #548-only pool, unaffected
-    assert fold["candidate_coverage"]["cand2"]["support_rate_on_eval"] == pytest.approx(1 / 3)
+    assert fold["n_common_graded"] == 24
+    assert fold["arms"]["bad_context_matched"]["level_free_mse"] > 1000.0
+    deleted = {
+        key: RatingDay(
+            values={p: v for p, v in day.values.items() if p != 110}, intercept=day.intercept
+        )
+        for key, day in bad.items()
+    }
+    with pytest.raises(ValueError, match="support.*gate pool|gate pool.*support"):
+        _grade(panel, v1, {"bad": deleted}, seq, panel.y_pp100)
+
+
+def test_attack_straw_co_candidate_cannot_flip_headline() -> None:
+    # Review r1 B1: co-grading a straw candidate that drops player 110 must
+    # not shrink the pool under another candidate (or itself): it fails closed.
+    panel, v1, _cand, seq = _panel_and_ratings()
+    bad = _bad110_ratings()
+    alone = _grade(panel, v1, {"bad": bad}, seq, panel.y_pp100)
+    delta_alone = alone["folds"]["gold_2023_24"]["contrasts"]["bad"][
+        "bad_context_matched_minus_ten_arm_possession"
+    ]["delta_level_free_mse"]
+    assert delta_alone > 1000.0
+    straw = {
+        key: RatingDay(
+            values={p: v for p, v in day.values.items() if p != 110}, intercept=day.intercept
+        )
+        for key, day in bad.items()
+    }
+    with pytest.raises(ValueError, match="'straw'"):
+        _grade(panel, v1, {"bad": bad, "straw": straw}, seq, panel.y_pp100)
+
+
+def test_attack_omitted_bad_days_fail_closed() -> None:
+    # Review r1 B1: omitting the week-0 rating days (where the candidate is
+    # bad) must fail closed on gate-pool support, not grade on weeks 1-3 only.
+    panel, v1, _cand, seq = _panel_and_ratings()
+    full: dict[tuple[int, int], RatingDay] = {}
+    for key, day in _cand.items():
+        values = _values(30.0) if key[1] < MONDAY + 7 else _values(3.0)
+        full[key] = RatingDay(values=values, intercept=day.intercept)
+    out = _grade(panel, v1, {"badweek": full}, seq, panel.y_pp100)
+    assert out["folds"]["gold_2023_24"]["arms"]["badweek_context_matched"]["level_free_mse"] > 100.0
+    omitted = {k: v for k, v in full.items() if k[1] >= MONDAY + 7}
+    with pytest.raises(ValueError, match="'badweek'.*support"):
+        _grade(panel, v1, {"badweek": omitted}, seq, panel.y_pp100)
+
+
+def test_attack_token_unmatched_day_fails_closed() -> None:
+    # Review r1 B1: a single rating day matching no possession day makes the
+    # candidate "present" with zero gate-pool support — must fail closed,
+    # not silently grade n=0.
+    panel, v1, _cand, seq = _panel_and_ratings()
+    token = {(2023, MONDAY + 3): RatingDay(values=_values(3.0), intercept=100.0)}
+    with pytest.raises(ValueError, match="'token'.*support"):
+        _grade(panel, v1, {"token": token}, seq, panel.y_pp100)
+
+
+def test_pooled_lf_absent_fold_null_but_paired_delta_identical_keys() -> None:
+    # Review r1 B2: candidate present only in Gold 2023. Its pooled LF must be
+    # null with reason (not a 2023-only number beside 48-row comparators),
+    # while the pooled paired contrast stays on identical 2023 keys (delta -4,
+    # labelled folds/n) and comparator pooled LFs use all 48 rows.
+    n_per = 24
+    seg_off, seg_def, known, seasons, games, y = [], [], [], [], [], []
+    signal = {0: 10.0, 1: 0.0, 2: 10.0}
+    for s_idx, season in enumerate((2023, 2024)):
+        for i in range(n_per):
+            kind = i % 3
+            if kind == 0:
+                seg_off.append(list(GROUP_X))
+                seg_def.append(list(GROUP_Y))
+            elif kind == 1:
+                seg_off.append(list(GROUP_Y))
+                seg_def.append(list(GROUP_X))
+            else:
+                seg_off.append(list(GROUP_X))
+                seg_def.append(list(GROUP_X))
+            known.append(MONDAY + 7 * (i // 6) + (i % 2) + 364 * s_idx)
+            seasons.append(season)
+            games.append(555000 + 111000 * s_idx + i // 4)
+            y.append(100.0 + signal[kind])
+    y_arr = np.asarray(y, dtype=np.float64)
+    panel = build_panel(
+        player_ids=PLAYERS,
+        season=np.asarray(seasons, dtype=np.int64),
+        known_ord=np.asarray(known, dtype=np.int64),
+        game_code=np.asarray(games, dtype=np.int64),
+        regular=np.ones(2 * n_per, dtype=bool),
+        y_pp100=y_arr,
+        offense_team=np.array(["H"] * (2 * n_per), dtype=object),
+        defense_team=np.array(["A"] * (2 * n_per), dtype=object),
+        stable=np.ones(2 * n_per, dtype=bool),
+        seg_possession=np.arange(2 * n_per, dtype=np.int64),
+        seg_share=np.ones(2 * n_per),
+        seg_offense=np.asarray(seg_off, dtype=np.int64),
+        seg_defense=np.asarray(seg_def, dtype=np.int64),
+    )
+    seq = np.array([i % n_per + 1 for i in range(2 * n_per)], dtype=np.int64)
+    days23 = sorted({known[i] for i in range(n_per)})
+    days24 = sorted({known[i] for i in range(n_per, 2 * n_per)})
+    v1 = {(2023, d): RatingDay(values=_values(2.0), intercept=100.0) for d in days23}
+    v1.update({(2024, d): RatingDay(values=_values(2.0), intercept=100.0) for d in days24})
+    cand = {(2023, d): RatingDay(values=_values(3.0), intercept=100.0) for d in days23}
+    parity = np.array([2.0 if i % 2 == 0 else -2.0 for i in range(2 * n_per)])
+    fixture = {
+        "season": np.asarray(seasons, dtype=np.int64),
+        "playoff": np.zeros(2 * n_per, dtype=bool),
+        "game_id": np.asarray(games, dtype=np.int64),
+        "possession_seq": seq.copy(),
+        "y": y_arr.copy(),
+        "matched_hca": np.full(2 * n_per, 100.0),
+        "ensemble_all": y_arr + parity,
+        "ensemble_base": y_arr + 2 * parity,
+        "matched_team_daily": y_arr + 1.0,
+        "matched_xpm": y_arr + parity,
+    }
+    out = grade_candidates(
+        panel,
+        seq,
+        fixture,
+        v1,
+        {"cand": cand},
+        folds=(("gold_2023_24", 2023, False), ("gold_2024_25", 2024, False)),
+        m11_arms=("xpm",),
+        draws=200,
+        seed=535,
+        min_train=5,
+        enforce_gate=False,
+    )
+    pooled = out["pooled_gold"]
+    assert pooled["arms"]["cand_context_matched"] is None
+    assert pooled["absent_arms"]["cand_context_matched"]["absent_folds"] == ["gold_2024_25"]
+    assert pooled["arms"]["ten_arm_possession"]["n"] == 48
+    assert pooled["arms"]["ten_arm_possession"]["level_free_mse"] == pytest.approx(4.0)
+    cand_pooled = pooled["contrasts"]["cand"]
+    assert cand_pooled["folds"] == ["gold_2023_24"]
+    assert cand_pooled["n"] == 24
+    assert cand_pooled["contrasts"]["cand_context_matched_minus_ten_arm_possession"][
+        "delta_level_free_mse"
+    ] == pytest.approx(-4.0)
 
 
 def test_grade_absent_candidate_reported_not_fatal() -> None:

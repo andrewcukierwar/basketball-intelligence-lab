@@ -30,12 +30,22 @@ core spec §6 before these runs.
 
 ## Pool, gate, arms
 
-Per fold the common pool (**Original**, #666 spec §6 as clarified below) is:
-fixture regular-season keys ∩ exact panel/fixture `y` ∩ #548 support ∩
-support of every candidate *present that season*. A candidate carrying no
-ratings for a fold season does not shrink the pool; it is reported
-`present_this_season=false` with null level-free entries. This matters for
-the #641 export, which contains dev 2021/2022 origins only (below).
+Per fold the common pool is the **fixed #548 gate pool** — fixture
+regular-season keys ∩ exact panel/fixture `y` ∩ #548 support (the exact
+#607 pool) — identical keys for every arm (review r1, Blockers 1–2). A
+candidate carrying any ratings for a fold season must have full support and
+finite combined/intercept on *every* gate-pool row, else the run fails
+closed naming label/season/support-rate: fallbacks are the candidate CSV's
+responsibility (walk exports emit a row for every player), so deleting
+players/days or co-grading a straw candidate cannot shrink the pool or flip
+a headline (regression tests below). A candidate with no ratings at all for
+a fold season does not participate in that fold (null entries). Pooled-Gold
+per-arm level-free values are emitted only for arms present in *every*
+Gold fold, over all Gold gate-pool rows on identical keys; arms absent
+from any Gold fold are pooled `null` with the reason recorded. Pooled
+paired contrasts are always on identical keys over the candidate's present
+folds, labelled with folds/n. This matters for the #641 export, which
+contains dev 2021/2022 origins only (below).
 
 The reproduction gate is computed on the #548-only pool (the exact #607
 pool), pooled over Gold, and fails closed unless both values are within
@@ -190,6 +200,8 @@ reward shrinkage and never decides alone (#641 study).
 |---|---|---|---|
 | #548 candidate | `/Volumes/Mini SSD/bil-m12v2-out/685/grade-v1_548.json` | `a48c4388…fc03a702` | 79.1 s / 2.78 GiB |
 | #641 candidate | `/Volumes/Mini SSD/bil-m12v2-out/685/grade-fta641.json` | `2be2354a…cd3e2c8a857c` | 27.0 s / 2.55 GiB |
+| #548 candidate (r1-fix rerun) | `…/685/grade-v1_548-r1fix.json` | `a2c53949…4073` | 78.9 s / gate passed, 0 numeric diffs vs above |
+| #641 candidate (r1-fix rerun) | `…/685/grade-fta641-r1fix.json` | `144e14b0…f50991ad` | 26.4 s / gate passed, 0 numeric diffs vs above |
 
 Inputs: #548 CSV SHA-256 `7cdfb3f4…4de6` (the #607 pin;
 `/private/var/folders/…/opencode/m12548/ratings.csv`), #641 export
@@ -198,10 +210,13 @@ fixture `/private/tmp/bil570/reference-v1` (manifest SHA `bc9e053b…`,
 verified by `read_fixture`). Both runs held a heavy-run slot with 2 threads.
 
 Verification (**Experimental**): focused tests
-`pytest -q tests/test_m12_v2_grading.py` → 12 passed; full suite
+`pytest -q tests/test_m12_v2_grading.py` → 16 passed (incl. the five r1
+attack/pooled regression tests) plus `tests/test_m12_possession_grading.py`
+predecessor suite green; full suite at first implementation
 `pytest -q -p no:cacheprovider` → 3138 passed, 6 skipped; `ruff check .` and
 `ruff format --check .` clean; `mypy src` (strict) clean. The gate above is
-the in-run end-to-end check on real data.
+the in-run end-to-end check on real data. R1-fix reruns: #548 78.9s, #641
+26.4s, both gates passed, zero numeric diffs vs published evidence.
 
 ```sh
 ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
@@ -215,11 +230,23 @@ cd <worktree> && PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
 
 ## Limitations and deviations
 
-- **Pool-presence rule (deviation, documented):** candidates absent a fold
-  season are excluded from that fold's pool definition instead of emptying
-  it. Without this the dev-only #641 export would make the Gold table
-  vacuous; with it, its Gold entries are honestly null. Future v2 candidates
-  covering Gold are unaffected (support 1.0 → pool = gate pool).
+- **Review r1 fixes (Blockers 1–2, implemented and rerun):** the first
+  version let candidate support shrink the pool (a candidate could delete
+  players/days, or a co-graded straw candidate could flip another
+  candidate's headline) and pooled per-arm LF over per-arm fold subsets.
+  Both are fixed: the pool is now the fixed #548 gate pool for every arm
+  with fail-closed full-support enforcement for season-present candidates,
+  and pooled LF is null-with-reason for arms absent from any Gold fold.
+  Regression tests cover the reviewer's four attacks (deleted-player rows,
+  straw co-candidate, omitted bad days, token unmatched day) plus the
+  pooled-absent-fold case. Both real gradings were rerun under the fixed
+  grader (`grade-v1_548-r1fix.json` SHA `a2c53949…4073`,
+  `grade-fta641-r1fix.json` SHA `144e14b0…f50991ad`): a field-by-field
+  comparison against the published evidence shows **zero numeric
+  differences** (gate, per-fold arms/contrasts, pooled LF/deltas/CIs,
+  next-season, K0), as expected since real candidate support is 1.0 — the
+  files differ only in runtime/module-SHA telemetry and the new
+  `absent_arms`/folds-n labels. The r1fix outputs supersede the originals.
 - Next-season intersections are pairwise here vs one common pool in the
   published M11 table (differences ≤0.016 observed); M11 snapshot day is the
   latest available pregame day in-season (published: last regular-season
