@@ -1,0 +1,812 @@
+"""Lean live 2026–27 producer for the frozen EPM v2 arm (#677, parent #668).
+
+This is the live *comparison control* only: EPM v2 outputs are never targets for
+BIL models. The module is additive — it imports the frozen EPM v2 path
+(``v2_outer``/``v2_run``/``v2_stage3`` freeze ``epm-freeze-v3.json``) and never
+modifies it. ``LiveUniverse`` subclasses ``SeasonUniverse`` without calling its
+development-only constructor: history views, design, priors and the prediction
+path are otherwise the frozen ones, with the scored season generalized by an
+explicit ``season`` parameter:
+
+- season 2025 replays the frozen outer universe (silver view scored season) and
+  is used only for the parity check against the frozen M11 export;
+- season 2026 adds the silver 2025 season as history (points via the frozen
+  ``silver_points`` join) and scores the reconciled 2026–27 rows from
+  ``load_reconciled_2027_season_load``, with silver-view-equivalent checks
+  (unit weight, five-a-side, possession-key uniqueness, in-season dates) and
+  the same final #35 SPM prior. Box priors shift one season, as in
+  ``outer_priors``: previous = 2025 silver logs, current = the 2026 ESPN
+  crosswalk logs.
+
+Live standings carry a NEW config digest (never a frozen arm hash) in canonical
+M11 parquet (``model_id='epm_v2'``, ``clock_type='pregame'``,
+``fit_through = as_of_date - 1 day``) plus per-origin ``heads.parquet`` and
+``manifest.json``. Every fit uses rows strictly before its origin; the outcome
+clock reveals a day only after that day's ratings are written.
+
+Run (heavy: hold a resource slot, 2 threads, scratch on the data volume)::
+
+    OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+    python -m bil.models.epm.v2_live_2027 --data <data> --season 2026 \
+      --origin 2026-11-15 --origin 2026-11-30 \
+      --output-root <data>/processed/2026-27/epm-v2-live-v1
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from dataclasses import replace
+from datetime import date, timedelta
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import perf_counter
+from typing import Any
+
+import duckdb
+import numpy as np
+from numpy.typing import NDArray
+
+from bil.data.live_2027_reconciled import load_reconciled_2027_season_load
+from bil.data.pilot_sources import sha256_file, write_json
+from bil.evaluation.m11_inputs import verify_silver_logs
+from bil.features.box_build import load_appearances
+from bil.models.ei_2025_silver_replay import SILVER_2025_PIN
+from bil.models.epm.v2_inputs import SeasonUniverse, _model_path
+from bil.models.epm.v2_outer import (
+    CANDIDATE,
+    FREEZE_SHA256,
+    GAMMA,
+    SILVER,
+    SILVER_END,
+    _table,
+    calendar,
+    check_freeze,
+    config_hashes,
+    outer_priors,
+    silver_points,
+    silver_view,
+    write_heads,
+    write_ratings,
+)
+from bil.models.epm.v2_run import OriginForecast
+from bil.models.epm.v2_stage3 import proxy_origin
+from bil.models.expected_impact import FINAL_SPM_FIT, SPM_MANIFEST, SPM_RUN, spm_fit
+from bil.models.rapm.baseline import _peak_memory_mib
+from bil.models.rapm.final_history_inputs import HistorySource, _earlier_points, _subset
+from bil.models.rapm.multiseason import REPO_ROOT, SeasonLoad, assemble, build_matrix
+from bil.models.spm_build import checked_file, read_json
+
+FloatArray = NDArray[np.float64]
+
+VERSION = "epm-v2-live-2027-v1"
+LIVE_MODEL = "epm_v2"  # canonical model_id shared with the frozen arm; identity is the config hash
+LIVE_SEASON = 2026
+PARITY_SEASON = SILVER
+LIVE_MAX_RSS_MIB = 4096.0
+RECONCILED_REL = Path("processed/2026-27/issue-304-silver-reconciled-v1")
+BOX_REL = Path("processed/2026-27/issue-303-espn-box-crosswalk-v1")
+FROZEN_2025_REL = Path("processed/epm_v2/outer-v1/2025")
+ALLOWED_REPO_OUTPUT_REL = Path("data/processed/2026-27/epm-v2-live-v1")
+RECONCILED_ROWS_NAME = "model_row_2026_27_reconciled.parquet"
+
+
+# --- identity -----------------------------------------------------------------------------------
+
+
+def live_config_hash(
+    *,
+    season: int,
+    spm_fit_sha256: str,
+    rows_sha256: str,
+    frozen_configuration_sha256: str,
+    frozen_v1_replay_sha256: str,
+) -> str:
+    """New lean-live config digest over the frozen method plus live-series identity.
+
+    Refuses to ever equal a frozen arm hash: aliasing a frozen pin would falsely
+    claim ten-arm equivalence for a producer that did not exist at freeze time.
+    """
+    payload = {
+        "version": VERSION,
+        "model": LIVE_MODEL,
+        "arm": CANDIDATE.name,
+        "season": season,
+        "prior": "raw final #35 SPM (same fit as outer_priors for 2025-26)",
+        "spm_fit_sha256": spm_fit_sha256,
+        "rows_sha256": rows_sha256,
+        "window": CANDIDATE.window,
+        "window_days": [1, 1825],
+        "half_life_days": 365,
+        "offense_ridge": CANDIDATE.offense_ridge,
+        "defense_ridge": CANDIDATE.defense_ridge,
+        "cold": "proxy_origin peer replacement (#218), SPM cold pair if unsupported",
+        "freeze_sha256": FREEZE_SHA256,
+    }
+    digest = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    if digest in {frozen_configuration_sha256, frozen_v1_replay_sha256}:
+        raise ValueError("live config digest collides with a frozen arm hash; refusing")
+    return digest
+
+
+# --- 2026 reconciled view (silver-view-equivalent checks) ---------------------------------------
+
+
+def live_season_dates(load: SeasonLoad, season: int) -> NDArray[np.datetime64]:
+    """``v2_outer.season_dates`` generalized by explicit season (never edits the frozen one)."""
+    raw = load.data["game_date"]
+    dates = np.asarray(raw, dtype="datetime64[D]")
+    first = np.datetime64(date(season, 7, 1))
+    stop = np.datetime64(date(season + 1, 7, 1))
+    if (
+        np.any(np.ma.getmaskarray(raw))
+        or np.any(np.isnat(dates))
+        or np.any(dates < first)
+        or np.any(dates >= stop)
+    ):
+        raise ValueError(f"{load.pin.label} contains out-of-scope game dates")
+    return dates
+
+
+def check_reconciled_arrays(
+    *,
+    game_id: NDArray[Any],
+    possession_seq: NDArray[Any],
+    off_n: NDArray[Any],
+    def_n: NDArray[Any],
+    season_start_year: NDArray[Any],
+    season: int = LIVE_SEASON,
+    weight: NDArray[Any] | None = None,
+) -> None:
+    """Mirror ``silver_view`` checks on plain arrays (unit weight, 5v5, key uniqueness)."""
+    if weight is not None:
+        values = np.asarray(weight, dtype=np.float64)
+        if values.shape != np.asarray(game_id).shape or not np.isfinite(values).all():
+            raise ValueError("reconciled weights must be finite for every row")
+        if np.any(values != 1.0):
+            raise ValueError("model rows must have unit weight (ADR-0013)")
+    if np.any(np.asarray(off_n) != 5) or np.any(np.asarray(def_n) != 5):
+        raise ValueError("every model row needs five players on each side")
+    if np.any(np.asarray(season_start_year) != season):
+        raise ValueError(f"reconciled rows must all be season {season}")
+    games = np.asarray(game_id).astype(str)
+    seq = np.asarray(possession_seq, dtype=np.int64)
+    if len(set(zip(games.tolist(), seq.tolist(), strict=True))) != games.size:
+        raise ValueError("reconciled possession keys repeat")
+
+
+def mask_reconciled_load(
+    load: SeasonLoad,
+    *,
+    weight: NDArray[Any],
+    stream_revision: NDArray[Any],
+    game_revision: NDArray[Any],
+    season: int = LIVE_SEASON,
+) -> tuple[SeasonLoad, FloatArray, dict[str, Any]]:
+    """Outcome-mask a reconciled load; return (view, private raw points, receipt).
+
+    The loader selects no ``weight``/revision columns, so the caller supplies
+    them aligned by (game_date, game_id, possession_seq). The masked view is
+    what ``assemble`` sees; true points stay private until ``reveal``.
+    """
+    n = len(load.data["game_id"])
+    for name, values in (
+        ("weight", weight),
+        ("stream_revision", stream_revision),
+        ("game_revision", game_revision),
+    ):
+        if len(np.asarray(values)) != n:
+            raise ValueError(
+                f"{name} does not align with reconciled rows ({len(np.asarray(values))} != {n})"
+            )
+    check_reconciled_arrays(
+        game_id=np.asarray(load.data["game_id"]),
+        possession_seq=np.asarray(load.data["possession_seq"]),
+        off_n=np.asarray(load.data["off_n"]),
+        def_n=np.asarray(load.data["def_n"]),
+        season_start_year=np.asarray(load.data["season_start_year"]),
+        season=season,
+        weight=weight,
+    )
+    private = np.asarray(load.data["model_points"], dtype=np.float64).copy()
+    if not np.isfinite(private).all() or np.any(private < 0):
+        raise ValueError("reconciled points must be finite and nonnegative")
+    days = live_season_dates(load, season)
+    data = dict(load.data)
+    data["model_points"] = np.full(n, np.nan)
+    data["stream_revision"] = np.asarray(stream_revision)
+    data["game_revision"] = np.asarray(game_revision)
+    games = np.asarray(load.data["game_id"]).astype(str)
+    receipt = {
+        "rows": int(n),
+        "games": int(np.unique(games).size),
+        "first_date": str(np.min(days)) if n else None,
+        "last_date": str(np.max(days)) if n else None,
+        "unit_weight_rows": int(n),
+        "five_a_side": True,
+        "duplicate_possession_keys": 0,
+        "manifest_sha256": load.pin.row_manifest_sha256,
+        "model_row_sha256": load.pin.pilot_manifest_sha256,
+    }
+    return replace(load, data=data), private, receipt
+
+
+def reconciled_2026_view(reconciled_dir: Path) -> tuple[SeasonLoad, FloatArray, dict[str, Any]]:
+    """2026–27 view from ``load_reconciled_2027_season_load`` with silver checks applied."""
+    rows_path = reconciled_dir / RECONCILED_ROWS_NAME
+    if not rows_path.is_file():
+        raise FileNotFoundError(rows_path)
+    load = load_reconciled_2027_season_load(reconciled_dir)
+    with duckdb.connect() as conn:
+        described = {
+            row[0]
+            for row in conn.execute(
+                "DESCRIBE SELECT * FROM read_parquet(?)", [str(rows_path)]
+            ).fetchall()
+        }
+        missing = {"weight", "stream_revision", "game_revision"} - described
+        if missing:
+            raise ValueError(f"reconciled rows miss silver-check columns: {sorted(missing)}")
+        extra = conn.execute(
+            "SELECT game_id, possession_seq, game_date, weight, stream_revision, game_revision "
+            f"FROM read_parquet('{str(rows_path).replace(chr(39), chr(39) * 2)}') "
+            "ORDER BY game_date, game_id, possession_seq"
+        ).fetchnumpy()
+    if not (
+        np.array_equal(
+            np.asarray(extra["game_id"]).astype(str), np.asarray(load.data["game_id"]).astype(str)
+        )
+        and np.array_equal(
+            np.asarray(extra["possession_seq"], dtype=np.int64),
+            np.asarray(load.data["possession_seq"], dtype=np.int64),
+        )
+        and np.array_equal(
+            np.asarray(extra["game_date"], dtype="datetime64[D]"),
+            np.asarray(load.data["game_date"], dtype="datetime64[D]"),
+        )
+    ):
+        raise ValueError("reconciled weight/revision columns do not align with the loaded rows")
+    return mask_reconciled_load(
+        load,
+        weight=np.asarray(extra["weight"]),
+        stream_revision=np.asarray(extra["stream_revision"]),
+        game_revision=np.asarray(extra["game_revision"]),
+    )
+
+
+def silver_history_points(data: Path, view: SeasonLoad) -> FloatArray:
+    """Raw (per-possession) 2025 silver points for every row, via the frozen join."""
+    roles = np.asarray(view.data["season_type"]).astype(str)
+    out = np.full(roles.size, np.nan)
+    for role in ("regular", "playoffs"):
+        keep = roles == role
+        if keep.any():
+            out[keep] = (
+                silver_points(data, _subset(view, keep), date(SILVER, 7, 1), SILVER_END, role)
+                / 100.0
+            )
+    if not np.isfinite(out).all() or np.any(out < 0):
+        raise ValueError("Silver history points must be finite and nonnegative")
+    return out
+
+
+def live_2026_priors(
+    data: Path, registry: dict[str, Any], box_dir: Path
+) -> tuple[Any, list[Any], list[Any], dict[str, Any]]:
+    """Same final SPM as ``outer_priors`` 2025; box logs shifted one season (2025 prev, 2026 current)."""
+    directory = data / "processed" / "spm" / SPM_RUN
+    manifest = read_json(checked_file(directory / "manifest.json", SPM_MANIFEST))
+    digest = manifest["outputs"][FINAL_SPM_FIT]
+    if digest != registry["spm"]["2024"]:
+        raise ValueError("the 2026-27 SPM must be the registered final #35 fit")
+    model = spm_fit(read_json(checked_file(directory / FINAL_SPM_FIT, digest)))
+    if model.origin_cutoff >= date(SILVER, 10, 1):
+        raise ValueError("the SPM fit must precede the 2025-26 opening (same pin as outer_priors)")
+    logs = verify_silver_logs(data)
+    with duckdb.connect() as conn:
+        previous, previous_profile = load_appearances(
+            conn,
+            data / "raw" / SILVER_2025_PIN.label / "issue-133-r3-v1",
+            season_start_year=SILVER,
+            before=SILVER_END,
+        )
+        current, current_profile = load_appearances(conn, box_dir, season_start_year=LIVE_SEASON)
+    current_sha = sha256_file(box_dir / "player_game_logs.parquet")
+    return (
+        model,
+        previous,
+        current,
+        {
+            "spm_fit_sha256": digest,
+            "spm_manifest_sha256": SPM_MANIFEST,
+            "box": {
+                str(SILVER): {"logs": logs, **previous_profile},
+                str(LIVE_SEASON): {"player_game_logs.parquet": current_sha, **current_profile},
+            },
+            "box_dir": str(box_dir),
+        },
+    )
+
+
+# --- universe -----------------------------------------------------------------------------------
+
+
+class LiveUniverse(SeasonUniverse):
+    """Frozen EPM v2 universe generalized by explicit season (2025 parity, 2026 live)."""
+
+    _private_points: FloatArray | None
+    silver_receipt: dict[str, Any] | None
+    live_receipt: dict[str, Any] | None
+
+    def __init__(  # noqa: D107
+        self,
+        data: Path,
+        temp: Path,
+        season: int,
+        *,
+        reconciled_dir: Path | None = None,
+        box_dir: Path | None = None,
+        skills_manifest: str | None = None,
+    ):
+        if skills_manifest is not None:
+            raise ValueError("the live EPM v2 producer uses the raw prior only")
+        if season not in (SILVER, LIVE_SEASON):
+            raise ValueError("live universes are the 2025-26 parity season and 2026-27")
+        self.data, self.season = data, season
+        self.source = HistorySource(data, temp)
+        self.opening = date(season, 10, 1)
+        self._private_points = None
+        self.silver_receipt = None
+        self.live_receipt = None
+        registered = min(season, SILVER - 1)
+        views = [
+            self.source._project(year, True) for year in self.source._years(registered, "primary")
+        ]
+        if season == SILVER:
+            silver, self.silver_receipt = silver_view(data, temp)
+            views.append(silver)
+        else:
+            if reconciled_dir is None or box_dir is None:
+                raise ValueError("the 2026-27 live universe needs reconciled and box directories")
+            silver, self.silver_receipt = silver_view(data, temp)
+            views.append(silver)
+            live_view, self._private_points, self.live_receipt = reconciled_2026_view(
+                reconciled_dir
+            )
+            views.append(live_view)
+        if views[-1].season != season or any(v.season > season for v in views):
+            raise ValueError("the universe must end with its scored season")
+        materialized = []
+        for view in views:
+            if view.season < season and view.season != SILVER:
+                points: FloatArray = _earlier_points(_model_path(data, view), view, self.opening)
+            elif season == LIVE_SEASON and view.season == SILVER:
+                points = silver_history_points(data, view)
+            elif view.season == season:
+                points = np.full(len(view.data["game_id"]), np.nan)
+            else:  # pragma: no cover - guarded by the season checks above
+                raise ValueError(f"unexpected view season {view.season} for scored season {season}")
+            materialized.append(replace(view, data={**view.data, "model_points": points}))
+        self.view = views[-1]
+        self.start = sum(len(v.data["game_id"]) for v in views[:-1])
+        self.rows = assemble(materialized)
+        # assemble() copied every column; release history originals before the
+        # sparse design allocation (values unchanged, peak RSS lower).
+        for stale in (*views[:-1], *materialized[:-1]):
+            stale.data = {}
+        self.design = build_matrix(self.rows.offense, self.rows.defense)
+        self.days = live_season_dates(self.view, season)
+        if np.any(self.days < np.datetime64(self.opening)):
+            raise ValueError("season rows precede the registered opening")
+        self.role = np.asarray(self.view.data["season_type"]).astype(str)
+        self.revealed_through = None
+        if season == SILVER:
+            model, previous, current, receipt = outer_priors(data, self.source.registry, season)
+        else:
+            if box_dir is None:  # pragma: no cover - checked above
+                raise ValueError("the 2026-27 live universe needs a box directory")
+            model, previous, current, receipt = live_2026_priors(
+                data, self.source.registry, box_dir
+            )
+        self.raw_fit, self.previous, self.current = model, previous, current
+        self.raw_receipt = receipt
+        self.skills = None
+
+    def reveal(self, first: date, stop: date) -> NDArray[np.int64]:
+        """Advance the outcome clock; 2026 points come only from the private masked copy."""
+        if self.revealed_through is not None and first < self.revealed_through:
+            raise ValueError("the outcome clock cannot move backwards")
+        if first < self.opening:
+            raise ValueError("pre-season outcomes are already in history")
+        out = np.zeros(0, dtype=np.int64)
+        for role in ("regular", "playoffs"):
+            keep = (
+                (self.days >= np.datetime64(first))
+                & (self.days < np.datetime64(stop))
+                & (self.role == role)
+            )
+            if not keep.any():
+                continue
+            target = np.flatnonzero(keep) + self.start
+            if np.isfinite(self.rows.y[target]).any():
+                raise ValueError("an outcome was already revealed")
+            if self.season == SILVER:
+                points = silver_points(self.data, _subset(self.view, keep), first, stop, role)
+            else:
+                if self._private_points is None:
+                    raise ValueError("2026-27 private points were not loaded")
+                raw = self._private_points[keep]
+                if not np.isfinite(raw).all() or np.any(raw < 0):
+                    raise ValueError("reconciled points must be finite and nonnegative")
+                points = raw * 100.0
+            self.rows.y[target] = points
+            out = np.concatenate([out, target])
+        self.revealed_through = stop
+        return out
+
+
+# --- output guard -------------------------------------------------------------------------------
+
+
+def ensure_output_allowed(path: Path, *, repo: Path = REPO_ROOT) -> Path:
+    """Refuse repo-internal outputs except the task-authorized live output tree."""
+    resolved = path.expanduser().resolve()
+    try:
+        rel = resolved.relative_to(repo.resolve())
+    except ValueError:
+        return resolved
+    allowed = ALLOWED_REPO_OUTPUT_REL.parts
+    if rel.parts[: len(allowed)] == allowed:
+        return resolved
+    raise ValueError(
+        f"refusing output inside the repo: {path} "
+        f"(only {ALLOWED_REPO_OUTPUT_REL} is authorized in-repo)"
+    )
+
+
+# --- daily production ---------------------------------------------------------------------------
+
+
+def fit_live_day(universe: LiveUniverse, day: date) -> tuple[OriginForecast, dict[str, Any]]:
+    """Frozen ``proxy_origin`` fit at ``day`` plus its native-head row."""
+    scored = universe.scored(day, day + timedelta(days=1))
+    forecast = proxy_origin(universe, day, scored, [CANDIDATE])
+    rating = forecast.ratings[CANDIDATE.name]
+    assert rating.cold is not None
+    # proxy_origin does not carry `prepared` back; the frozen export reads gamma
+    # from the v1 fit's prepared context. Recomputing the context-only prepare
+    # (no solver refit) yields the identical gamma deterministically.
+    prepared = universe.prepared(universe.analysis([]), day, ["raw"])
+    gamma = np.asarray(prepared["raw"].gamma, dtype=np.float64)
+    if gamma.shape != (len(GAMMA),):
+        raise ValueError("unexpected context width")
+    head = {
+        "model_id": LIVE_MODEL,
+        "season": universe.season,
+        "as_of_date": np.datetime64(day, "us"),
+        "level": float(rating.intercept),
+        **{g: float(x) for g, x in zip(GAMMA, gamma, strict=True)},
+        "cold_o": float(rating.cold[0]),
+        "cold_d": float(rating.cold[1]),
+    }
+    return forecast, head
+
+
+def write_live_origin(
+    output_root: Path,
+    *,
+    season: int,
+    day: date,
+    forecast: OriginForecast,
+    head: dict[str, Any],
+    config_hash: str,
+    manifest_extra: dict[str, Any],
+) -> Path:
+    """Publish one origin directory atomically (exclusive-create) with canonical parquet."""
+    origin_dir = output_root / day.isoformat()
+    if origin_dir.exists():
+        raise FileExistsError(origin_dir)
+    output_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    rating = forecast.ratings[CANDIDATE.name]
+    with TemporaryDirectory(dir=output_root, prefix=".epm-live-") as temp:
+        stage = Path(temp) / "out"
+        stage.mkdir(mode=0o700)
+        write_ratings(
+            stage / "epm_v2.parquet",
+            _table(LIVE_MODEL, config_hash, season, day, rating),
+        )
+        write_heads(stage / "heads.parquet", {k: np.asarray([head[k]]) for k in head})
+        files = {name: sha256_file(stage / name) for name in ("epm_v2.parquet", "heads.parquet")}
+        manifest = {
+            "schema_version": 1,
+            "version": VERSION,
+            "model_id": LIVE_MODEL,
+            "config_hash": config_hash,
+            "season": season,
+            "as_of_date": day.isoformat(),
+            "fit_through": (day - timedelta(days=1)).isoformat(),
+            "clock_type": "pregame",
+            "players": int(rating.player_ids.size),
+            "files": files,
+            **manifest_extra,
+        }
+        write_json(stage / "manifest.json", manifest)
+        stage.rename(origin_dir)
+    return origin_dir
+
+
+def run_live(
+    data: Path,
+    output_root: Path,
+    *,
+    season: int = LIVE_SEASON,
+    origins: list[date],
+    reconciled_dir: Path,
+    box_dir: Path,
+    repo: Path = REPO_ROOT,
+) -> dict[str, Any]:
+    """Fit the requested 2026–27 origins in calendar order, revealing between them."""
+    if season != LIVE_SEASON:
+        raise ValueError("run_live publishes the 2026-27 season only; use parity_2025 for 2025-26")
+    if not origins:
+        raise ValueError("at least one --origin is required")
+    record = check_freeze(repo)
+    frozen_hashes = config_hashes(record)
+    out_root = ensure_output_allowed(output_root, repo=repo)
+    requested = sorted(set(origins))
+    wanted = set(requested)
+    started = perf_counter()
+    out_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    results: list[dict[str, Any]] = []
+    with TemporaryDirectory(dir=out_root.parent, prefix=".epm-live-scratch-") as temp:
+        universe = LiveUniverse(
+            data, Path(temp), season, reconciled_dir=reconciled_dir, box_dir=box_dir
+        )
+        if universe.live_receipt is None:  # pragma: no cover - set for 2026
+            raise ValueError("live receipt missing")
+        digest = live_config_hash(
+            season=season,
+            spm_fit_sha256=str(universe.raw_receipt["spm_fit_sha256"]),
+            rows_sha256=str(universe.live_receipt["model_row_sha256"]),
+            frozen_configuration_sha256=frozen_hashes["epm_v2"],
+            frozen_v1_replay_sha256=frozen_hashes["epm_v1_replay"],
+        )
+        for day in calendar(universe):
+            if day > requested[-1]:
+                break
+            if day in wanted:
+                if _peak_memory_mib() > LIVE_MAX_RSS_MIB:
+                    raise RuntimeError("live memory budget (4 GiB) exhausted")
+                t0 = perf_counter()
+                forecast, head = fit_live_day(universe, day)
+                extra = {
+                    "arm": CANDIDATE.name,
+                    "freeze_sha256": FREEZE_SHA256,
+                    "frozen_configuration_sha256": frozen_hashes["epm_v2"],
+                    "frozen_v1_replay_sha256": frozen_hashes["epm_v1_replay"],
+                    "scored_rows": int(forecast.predictions.shape[0]),
+                    "cold_proxy": forecast.audit["cold_proxy"],
+                    "solver": [
+                        {k: s.get(k) for k in ("label", "rows", "iterations", "stop")}
+                        for s in forecast.solver
+                    ],
+                    "raw_prior": universe.raw_receipt,
+                    "silver_2025": universe.silver_receipt,
+                    "reconciled_2026": universe.live_receipt,
+                    "universe_rows": int(len(universe.rows.y)),
+                    "season_rows": int(len(universe.days)),
+                    "fit_seconds": perf_counter() - t0,
+                    "peak_rss_mib": _peak_memory_mib(),
+                    "clock": "pregame: rows strictly before as_of_date; fit_through=as_of-1d",
+                }
+                path = write_live_origin(
+                    out_root,
+                    season=season,
+                    day=day,
+                    forecast=forecast,
+                    head=head,
+                    config_hash=digest,
+                    manifest_extra=extra,
+                )
+                results.append(
+                    {
+                        "origin": day.isoformat(),
+                        "directory": str(path),
+                        "manifest_sha256": sha256_file(path / "manifest.json"),
+                        "epm_v2_parquet_sha256": sha256_file(path / "epm_v2.parquet"),
+                        "heads_parquet_sha256": sha256_file(path / "heads.parquet"),
+                        "players": int(forecast.ratings[CANDIDATE.name].player_ids.size),
+                    }
+                )
+            universe.reveal(day, day + timedelta(days=1))
+        missing = wanted - {date.fromisoformat(r["origin"]) for r in results}
+        if missing:
+            raise ValueError(f"requested origins are not calendar origins: {sorted(missing)}")
+    return {
+        "version": VERSION,
+        "season": season,
+        "config_hash": digest,
+        "frozen_configuration_sha256": frozen_hashes["epm_v2"],
+        "origins": [r["origin"] for r in results],
+        "results": results,
+        "seconds": perf_counter() - started,
+        "peak_rss_mib": _peak_memory_mib(),
+        "output_root": str(out_root),
+    }
+
+
+# --- parity -------------------------------------------------------------------------------------
+
+
+def compare_rating_fields(
+    fresh_ids: NDArray[Any],
+    fresh_o: NDArray[Any],
+    fresh_d: NDArray[Any],
+    frozen_ids: NDArray[Any],
+    frozen_o: NDArray[Any],
+    frozen_d: NDArray[Any],
+) -> dict[str, Any]:
+    """Per-field max |Δ| on common players plus roster symmetric-difference counts."""
+    fresh = {
+        int(p): (float(o), float(d))
+        for p, o, d in zip(fresh_ids.tolist(), fresh_o.tolist(), fresh_d.tolist(), strict=True)
+    }
+    frozen = {
+        int(p): (float(o), float(d))
+        for p, o, d in zip(frozen_ids.tolist(), frozen_o.tolist(), frozen_d.tolist(), strict=True)
+    }
+    common = sorted(set(fresh) & set(frozen))
+    deltas = {
+        "o_impact": max((abs(fresh[p][0] - frozen[p][0]) for p in common), default=0.0),
+        "d_impact": max((abs(fresh[p][1] - frozen[p][1]) for p in common), default=0.0),
+        "total_impact": max(
+            (abs((fresh[p][0] + fresh[p][1]) - (frozen[p][0] + frozen[p][1])) for p in common),
+            default=0.0,
+        ),
+    }
+    return {
+        "common_players": len(common),
+        "fresh_only_players": len(set(fresh) - set(frozen)),
+        "frozen_only_players": len(set(frozen) - set(fresh)),
+        "max_abs_delta": deltas,
+    }
+
+
+def parity_2025(
+    data: Path,
+    temp: Path,
+    frozen_dir: Path,
+    origin: date,
+    *,
+    repo: Path = REPO_ROOT,
+) -> dict[str, Any]:
+    """Replay one 2025–26 origin through the generalized live path vs the frozen export."""
+    check_freeze(repo)
+    started = perf_counter()
+    universe = LiveUniverse(data, temp, PARITY_SEASON)
+    for day in calendar(universe):
+        if day >= origin:
+            break
+        universe.reveal(day, day + timedelta(days=1))
+    forecast, head = fit_live_day(universe, origin)
+    rating = forecast.ratings[CANDIDATE.name]
+    ratings = rating.rating
+    with duckdb.connect() as conn:
+        frozen = conn.execute(
+            "SELECT player_id, o_impact, d_impact, total_impact FROM read_parquet(?) "
+            "WHERE season = ? AND as_of_date = ? ORDER BY player_id",
+            [str(frozen_dir / "epm_v2.parquet"), PARITY_SEASON, origin],
+        ).fetchall()
+        heads = conn.execute(
+            f"SELECT level, {', '.join(GAMMA)}, cold_o, cold_d FROM read_parquet(?) "
+            "WHERE model_id = 'epm_v2' AND season = ? AND as_of_date = ?",
+            [str(frozen_dir / "heads.parquet"), PARITY_SEASON, origin],
+        ).fetchall()
+    if not frozen or len(heads) != 1:
+        raise ValueError(f"frozen export has no origin {origin}")
+    comparison = compare_rating_fields(
+        rating.player_ids,
+        ratings[:, 0],
+        ratings[:, 1],
+        np.array([r[0] for r in frozen]),
+        np.array([r[1] for r in frozen]),
+        np.array([r[2] for r in frozen]),
+    )
+    level_f, *gamma_f, cold_o_f, cold_d_f = heads[0]
+    gamma_delta = {
+        g: abs(float(head[g]) - float(f)) for g, f in zip(GAMMA, gamma_f[: len(GAMMA)], strict=True)
+    }
+    head_deltas = {
+        "level": abs(float(head["level"]) - float(level_f)),
+        "cold_o": abs(float(head["cold_o"]) - float(cold_o_f)),
+        "cold_d": abs(float(head["cold_d"]) - float(cold_d_f)),
+        "gamma_max_abs_delta": max(gamma_delta.values(), default=0.0),
+        "gamma": gamma_delta,
+    }
+    passed = (
+        comparison["fresh_only_players"] == 0
+        and comparison["frozen_only_players"] == 0
+        and all(v == 0.0 for v in comparison["max_abs_delta"].values())
+        and head_deltas["level"] == 0.0
+        and head_deltas["cold_o"] == 0.0
+        and head_deltas["cold_d"] == 0.0
+        and head_deltas["gamma_max_abs_delta"] == 0.0
+    )
+    return {
+        "season": PARITY_SEASON,
+        "origin": origin.isoformat(),
+        "scored_rows": int(forecast.predictions.shape[0]),
+        "comparison": comparison,
+        "heads": head_deltas,
+        "passed": passed,
+        "seconds": perf_counter() - started,
+        "peak_rss_mib": _peak_memory_mib(),
+        "freeze_sha256": FREEZE_SHA256,
+    }
+
+
+# --- CLI ----------------------------------------------------------------------------------------
+
+
+def _date_arg(text: str) -> date:
+    return date.fromisoformat(text)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", type=Path, default=None, help="data root (default: <repo>/data)")
+    parser.add_argument("--mode", choices=("live", "parity"), default="live")
+    parser.add_argument(
+        "--season", type=int, default=LIVE_SEASON, choices=(PARITY_SEASON, LIVE_SEASON)
+    )
+    parser.add_argument("--reconciled-dir", type=Path, default=None)
+    parser.add_argument("--box-dir", type=Path, default=None)
+    parser.add_argument("--origin", type=_date_arg, action="append", default=[])
+    parser.add_argument("--output-root", type=Path, default=None)
+    parser.add_argument("--frozen-dir", type=Path, default=None)
+    parser.add_argument(
+        "--parity-output", type=Path, default=None, help="JSON file (exclusive-create)"
+    )
+    args = parser.parse_args()
+    data: Path = args.data if args.data is not None else REPO_ROOT / "data"
+    reconciled_dir: Path = (
+        args.reconciled_dir if args.reconciled_dir is not None else data / RECONCILED_REL
+    )
+    box_dir: Path = args.box_dir if args.box_dir is not None else data / BOX_REL
+    if args.mode == "live":
+        if args.output_root is None:
+            raise SystemExit("--output-root is required in live mode")
+        result = run_live(
+            data,
+            args.output_root,
+            season=args.season,
+            origins=list(args.origin),
+            reconciled_dir=reconciled_dir,
+            box_dir=box_dir,
+        )
+        print(json.dumps(result, indent=2, sort_keys=True))
+        return
+    if args.season != PARITY_SEASON or len(args.origin) != 1:
+        raise SystemExit("parity mode needs --season 2025 and exactly one --origin")
+    frozen_dir: Path = args.frozen_dir if args.frozen_dir is not None else data / FROZEN_2025_REL
+    scratch_parent = (
+        ensure_output_allowed(args.parity_output.parent)
+        if args.parity_output is not None
+        else data.parent
+    )
+    scratch_parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=scratch_parent, prefix=".epm-live-parity-") as temp:
+        result = parity_2025(data, Path(temp), frozen_dir, args.origin[0])
+    if args.parity_output is not None:
+        target = ensure_output_allowed(args.parity_output)
+        if target.exists():
+            raise FileExistsError(target)
+        write_json(target, result)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    if not result["passed"]:
+        raise SystemExit("2025 parity replay differs from the frozen export")
+
+
+if __name__ == "__main__":
+    main()
