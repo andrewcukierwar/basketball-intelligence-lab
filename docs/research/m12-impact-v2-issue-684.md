@@ -117,7 +117,7 @@ on the amendment above, not on A1 winning its contrast. An
 A0-history-base chain (stopping selection at the A0-equivalent or
 re-anchoring components on it) was not evaluated and cannot now be
 selected without stress contamination (Gold/Silver have been graded);
-the lead will file it as a follow-up issue.
+it is tracked as follow-up #699.
 
 **r1 B2 fix (Kalman sigma2).** The shipped run took the Kalman grid's
 `sigma2` from the *last* eval-week checkpoint, leaking eval-season
