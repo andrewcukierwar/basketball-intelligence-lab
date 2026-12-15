@@ -286,6 +286,75 @@ def test_future_mutation_invariance() -> None:
     assert not np.allclose(result.pred_combined[~early], result2.pred_combined[~early])
 
 
+def test_kalman_future_mutation_invariance_ratings() -> None:
+    """r1 B2 regression: perturbing later outcomes/features/context must
+    leave earlier Kalman predictions AND ratings (incl. uncertainties)
+    bit-identical in every column."""
+    from dataclasses import fields as dataclass_fields
+
+    _base, panel_v2 = _synthetic_panel()
+    prior_fit = _prior_fit()
+    provider = FakeProvider()
+    arm = ArmConfig(
+        "test_kalman_mut",
+        learner="kalman",
+        use_context=True,
+        kalman_q_mult=1.0,
+        kalman_q_season_mult=0.0,
+        prior_seasons=(2019,),
+    )
+    fold = build_fold_data_v2(panel_v2, 2021, (2019,), residual_start_season=2020)
+    result = evaluate_fold_v2(
+        fold,
+        _dict_source(panel_v2, provider),
+        V1PriorAdapter(prior_fit),
+        arm,
+        emit_ratings=True,  # type: ignore[arg-type]
+    )
+    eval_days = sorted({int(d) for d in fold.known[fold.eval_rows_local].tolist()})
+    cutoff_day = eval_days[len(eval_days) // 2]
+    source2 = _dict_source(panel_v2, provider)
+    mutated_rows: dict[tuple[int, int], FeatureRow] = {}
+    for key, row in source2._rows.items():  # noqa: SLF001 - intentional test mutation
+        if key[0] > cutoff_day:
+            mutated_rows[key] = FeatureRow(
+                player_id=row.player_id,
+                day_ord=row.day_ord,
+                values=row.values * 5.0 + 3.0,
+                rates=row.rates * 4.0 + 1.0,
+                sds=row.sds,
+                fallbacks=row.fallbacks,
+                prior_appearances=row.prior_appearances,
+                last_prior_team=row.last_prior_team,
+                in_universe=row.in_universe,
+                appearing=row.appearing,
+                arm_status=row.arm_status,
+            )
+        else:
+            mutated_rows[key] = row
+    source2._rows = mutated_rows  # noqa: SLF001
+    late = panel_v2.base.known_ord > cutoff_day
+    panel_v2.base.y_pp100[late] += 37.0
+    panel_v2.context[late] += 5.0
+    fold2 = build_fold_data_v2(panel_v2, 2021, (2019,), residual_start_season=2020)
+    result2 = evaluate_fold_v2(fold2, source2, V1PriorAdapter(prior_fit), arm, emit_ratings=True)  # type: ignore[arg-type]
+    early = fold.known[fold.eval_rows_local] <= cutoff_day
+    assert np.array_equal(result.pred_combined[early], result2.pred_combined[early])
+    by_key2 = {(r.origin_date, r.player_id): r for r in result2.ratings}
+    early_ratings = [r for r in result.ratings if r.origin_date.toordinal() <= cutoff_day]
+    assert early_ratings
+    for rating in early_ratings:
+        ref = by_key2[(rating.origin_date, rating.player_id)]
+        for f in dataclass_fields(rating):
+            assert getattr(rating, f.name) == getattr(ref, f.name), (
+                f.name,
+                rating.origin_date,
+                rating.player_id,
+            )
+    # Sanity: the mutation does move later rows.
+    assert not np.array_equal(result.pred_combined[~early], result2.pred_combined[~early])
+
+
 def test_kalman_and_context_decay_smoke() -> None:
     _base, panel_v2 = _synthetic_panel()
     prior_fit = _prior_fit()

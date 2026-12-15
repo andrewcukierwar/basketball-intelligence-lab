@@ -68,7 +68,9 @@ Additive module `src/bil/models/m12_impact_v2.py` (no existing file under
 4. **Kalman level before the first eval checkpoint** is clamped to that
    first checkpoint (fit on rows strictly before it; every eval snapshot
    is on/after it, so snapshots stay strictly-earlier). Kalman `sigma2`
-   for the frozen grid is the last eval-week ridge checkpoint's sigma2.
+   for the frozen grid is the first eval-week ridge checkpoint's sigma2
+   (r1 B2 fix; originally the last checkpoint's — see the amendment
+   note under the retention rule).
 5. **A context-trained residual's `Z.gamma` is a level term**: it is in
    walker predictions but not in the exported scoring intercept. The
    #607/#685 grader replaces the level with its own context base and keeps
@@ -96,6 +98,37 @@ components reported, not included). Kalman replaces the ridge only if
 its base rung is the reached rung and it wins pooled dev on that base.
 The decay pick is the lowest pooled-dev MSE over {∞, H730, H365, H180};
 the Kalman base is the better of A3-best/A4 by pooled dev MSE.
+
+**Lead amendment (2026-12-15), recorded after r1 review B1.** A0 is
+the #641 reproduction gate with a different fold structure (one-season
+2019 prior, residuals from 2020, #641 provider config), not one of
+#666's (a)–(d) rungs; A1 (expanded history 2003..Y−3 incl. 2017, era
+weights, v2 provider) is therefore the v2 base rung and components
+start at A2. This reading was fixed in code and test at commit
+`2b07830` (2026-12-15 01:13:58 −0500), before the dev ladder ran
+(01:33:46 −0500) and before any stress fold (01:40:08 −0500) — the r1
+reviewer verified these timestamps — so it is a pre-registered
+interpretation, since endorsed by the lead as a spec amendment. No
+config change follows from it. **Negative finding, stated plainly:**
+A1 is *worse* than A0 on pooled dev by +1.52 MSE (95% CI [+0.68,
++2.36], Holm p = 0.0008): the expanded-history prior does not beat
+#641's one-season prior on dev, and the shipped config ancestry rests
+on the amendment above, not on A1 winning its contrast. An
+A0-history-base chain (stopping selection at the A0-equivalent or
+re-anchoring components on it) was not evaluated and cannot now be
+selected without stress contamination (Gold/Silver have been graded);
+the lead will file it as a follow-up issue.
+
+**r1 B2 fix (Kalman sigma2).** The shipped run took the Kalman grid's
+`sigma2` from the *last* eval-week checkpoint, leaking eval-season
+residuals into every origin's R/s0/q and hence into exported
+uncertainties (point predictions are scale-invariant in exact
+arithmetic; uncertainties are not). Fixed to the *first* checkpoint's
+sigma2 (fit only on rows before it, strictly before every snapshot);
+dev A4k pick re-verified unchanged by recomputation, and final folds
+re-run under the same frozen config into `final-r1/` (point columns
+unchanged to CSV rounding; only uncertainty/kalman_var columns move).
+See the stress section for the new ratings sha.
 
 ## A0 reproduction gate (Experimental)
 
@@ -292,6 +325,25 @@ on next-season correlation, but remains behind the ten-arm ensemble
 (+5.22) and xpm (+1.83). The dev ladder attributes essentially all of
 the gain to pre-possession context; luck targets hurt, and the prior
 and Kalman components are retained by the point-estimate rule only.
+
+**r1 re-run (B2 fix).** With the first-checkpoint sigma2, the dev
+ladder was recomputed into `dev-r1check/`: every pooled MSE is
+identical to the sealed run (max diff 0.0), the A4k pick stays
+(q0.25, qs0), and the scratch config sha equals the frozen
+`fed5edd0…0ed3`. Final folds were re-run under that same config into
+`final-r1/` (402 s): `ratings.csv` sha256
+`da75732eb1d274d3a561d9d5a7e77749b391dcda20fe75c6765d8828d67e4153`
+(1,367,875 rows; stress CSV sha256
+`904aa6c68cba84af49652b7c426546f6d5dd7d93295dc65a9260f670db931e85`).
+Column-wise diff vs the shipped `final/`: every point/intercept/
+exposure column is string-identical on all rows; only
+`uncertainty_*_per100` (max |Δ| 0.016) and sidecar `kalman_var_*`
+(max |Δ| 0.063) changed. Re-grading `final-r1/` stress CSV into
+`grading-r1.json` (sha256
+`7d6d6c67c52b101546c95f7b29ca68e00f3cc630271cc9cbee08a2479becafc6`)
+reproduces `grading.json` exactly (0 differing quantities outside
+path/runtime metadata; gate passed). The `final-r1/` artifacts supersede
+`final/` as the shipped ratings; the frozen config is unchanged.
 
 ## Risks / deviations
 

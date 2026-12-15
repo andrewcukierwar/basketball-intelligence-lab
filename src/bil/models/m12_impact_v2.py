@@ -42,8 +42,10 @@ Conventions that the spec left open (documented here, frozen for the run):
   checkpoint is clamped to that first checkpoint: every checkpoint is
   fit on rows strictly before it and every eval snapshot is on/after
   the first checkpoint, so snapshots remain strictly-earlier.  The
-  Kalman ``sigma2`` for the frozen grid is the sigma2 of the last
-  eval-week ridge checkpoint.
+  Kalman ``sigma2`` for the frozen grid is the FIRST eval-week ridge
+  checkpoint's sigma2 (fit only on rows before that checkpoint, hence
+  strictly before every snapshot; r1 B2 fix — the last checkpoint's
+  sigma2 leaked eval-season residuals into early uncertainties).
 * A context-trained residual's per-possession ``Z.gamma`` term is a
   level term: it is part of walker predictions but not of the exported
   scoring intercept (the #607/#685 grader replaces the level with its
@@ -1955,7 +1957,13 @@ def _kalman_evaluate(
     for week_ord, checkpoint in week_to_checkpoint.items():
         week_rows = np.flatnonzero(fold.eval_mask & (fold.week == week_ord))
         pred_prior[week_rows] = checkpoint.intercept_prior_only + prior_offset[week_rows]
-    sigma2_k = float(level_checkpoints[-1].sigma2)
+    # Strictly-earlier params (r1 B2): the FIRST checkpoint's sigma2 is fit
+    # on rows known < first checkpoint_ord <= every eval snapshot day, so
+    # R/s0/q at every origin use only earlier information. (The last
+    # checkpoint's sigma2 would leak eval-season residuals into early
+    # origins' uncertainties; point predictions are scale-invariant in
+    # exact arithmetic but exported uncertainties are not.)
+    sigma2_k = float(level_checkpoints[0].sigma2)
     params = KalmanParams.from_ridge(
         sigma2_k,
         OFFENSE_RIDGE,
