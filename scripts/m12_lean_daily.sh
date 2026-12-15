@@ -182,8 +182,10 @@ if ! run_step qualify "$log_dir/qualify.log" -- "$python" -m bil.evaluation.m12_
 fi
 
 # 6. Burn-in day report (#704) for the previous ET date; never fails the run.
-prev_date="$(date -j -v-1d -f '%Y-%m-%d' "$date_arg" '+%Y-%m-%d' 2>/dev/null || date -d "$date_arg -1 day" '+%Y-%m-%d')"
-if [ -f "$burnin_out/day/$prev_date.json" ]; then
+prev_date="$(date -j -v-1d -f '%Y-%m-%d' "$date_arg" '+%Y-%m-%d' 2>/dev/null || date -d "$date_arg -1 day" '+%Y-%m-%d' 2>/dev/null || true)"
+if [ -z "$prev_date" ]; then
+  step_line "warn  burnin-day skipped (could not compute the previous date for $date_arg)"
+elif [ -f "$burnin_out/day/$prev_date.json" ]; then
   step_line "skip  burnin-day (report for $prev_date already exists)"
 else
   burnin_args=(day --out-root "$burnin_out" --data-root "$data_root" --schedule "$schedule"
