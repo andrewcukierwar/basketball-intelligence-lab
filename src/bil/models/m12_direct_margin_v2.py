@@ -862,9 +862,10 @@ def _sha256_file(path: Path) -> str:
 def load_ratings_source(path: Path, expected_sha256: str | None = None) -> RatingsSource:
     """Load any CSV with the v1 ``RATING_FIELDNAMES`` contract (sha-pinned).
 
-    Fail-closed: fieldnames must be a superset of the v1 contract; each row's
-    ``residual_fit_through`` (when present) must be strictly before its
-    ``origin_date``; one fold label per season and vice versa.
+    Fail-closed: fieldnames must be a superset of the v1 contract; every row's
+    ``residual_fit_through`` must be present and strictly before its
+    ``origin_date``; duplicate ``(fold, origin, player)`` rows are rejected
+    (never last-win); one fold label per season and vice versa.
     """
     from bil.models.m12_impact import RATING_FIELDNAMES
 
@@ -888,15 +889,27 @@ def load_ratings_source(path: Path, expected_sha256: str | None = None) -> Ratin
                 raise ValueError(f"season {season} maps to multiple fold labels")
             origin = date.fromisoformat(str(row["origin_date"])[:10])
             fit_through_raw = str(row.get("residual_fit_through") or "").strip()
-            if fit_through_raw:
-                fit_through = date.fromisoformat(fit_through_raw[:10])
-                if fit_through >= origin:
-                    raise ValueError(
-                        f"ratings row leaking: residual_fit_through {fit_through} "
-                        f"on/after origin {origin} (player {row['player_id']})"
-                    )
+            if not fit_through_raw:
+                raise ValueError(
+                    "blank residual_fit_through in ratings row "
+                    f"(fold {fold!r}, origin {origin}, player {row['player_id']}): "
+                    "fail-closed, no silent pass"
+                )
+            fit_through = date.fromisoformat(fit_through_raw[:10])
+            if fit_through >= origin:
+                raise ValueError(
+                    f"ratings row leaking: residual_fit_through {fit_through} "
+                    f"on/after origin {origin} (player {row['player_id']})"
+                )
             key = (fold, origin.toordinal())
-            tables.setdefault(key, {})[int(row["player_id"])] = RatingRow(
+            player_id = int(row["player_id"])
+            table_for_key = tables.setdefault(key, {})
+            if player_id in table_for_key:
+                raise ValueError(
+                    f"duplicate ratings row (fold={fold!r}, origin={origin}, "
+                    f"player={player_id}): fail-closed, never last-win"
+                )
+            table_for_key[player_id] = RatingRow(
                 net=float(row["net_per100"]),
                 prior_net=float(row["prior_off_per100"]) + float(row["prior_def_per100"]),
                 intercept=float(row["scoring_intercept_per100"]),
@@ -930,7 +943,12 @@ class PaceRow:
 
 
 def load_pace_csv_v2(path: Path) -> dict[int, PaceRow]:
-    """#553 predictions CSV: game_id -> rolling_team (per-48) + candidate pace."""
+    """#553 predictions CSV: game_id -> rolling_team (per-48) + candidate pace.
+
+    Fail-closed: an empty ``pace_rolling_team`` is rejected — it is never
+    silently defaulted to 100.0 (indistinguishable from a genuine 100).
+    ``pace_candidate`` stays optional (ablation-only storage; empty -> None).
+    """
     out: dict[int, PaceRow] = {}
     with path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
@@ -940,9 +958,14 @@ def load_pace_csv_v2(path: Path) -> dict[int, PaceRow]:
             raise ValueError("pace CSV must carry game_id and pace_rolling_team")
         for row in reader:
             rolling_raw = str(row.get("pace_rolling_team") or "").strip()
+            if not rolling_raw:
+                raise ValueError(
+                    f"empty pace_rolling_team for game {row['game_id']}: "
+                    "fail-closed, no silent 100.0 default"
+                )
             candidate_raw = str(row.get("pace_candidate") or "").strip()
             out[int(str(row["game_id"]).strip())] = PaceRow(
-                rolling_team=float(rolling_raw) if rolling_raw else PACE_CENTER,
+                rolling_team=float(rolling_raw),
                 candidate=float(candidate_raw) if candidate_raw else None,
             )
     if not out:
@@ -1141,6 +1164,29 @@ class GameContextV2:
     travel_miles_away: float | None
     tz_shift_away: float | None
     altitude_flag: float
+    designated_home_id: str
+    designated_away_id: str
+
+
+def _assert_context_orientation(
+    ctx: GameContextV2, *, home_team: str, away_team: str, game_id: int
+) -> None:
+    """Fail closed if ledger designated sides disagree with the loader sides.
+
+    Stored on the context so a future snapshot vintage cannot silently swap
+    rest/b2b/travel/tz sides. Documented exception: neutral games whose box
+    `home` flag is missing yield loader ``home=None`` and are skipped by the
+    builder (counted as unflagged) before this join is ever reached — they
+    never enter through here. When the loader does flag a home team
+    (including neutral-site games with a designated home), designated ids
+    must match exactly or the run fails.
+    """
+    if ctx.designated_home_id != str(home_team) or ctx.designated_away_id != str(away_team):
+        raise ValueError(
+            f"context/loader orientation mismatch for game {game_id}: "
+            f"ledger designated home={ctx.designated_home_id!r} away={ctx.designated_away_id!r} "
+            f"vs loader home={home_team!r} away={away_team!r} (fail-closed)"
+        )
 
 
 CONTEXT_FIELDS: tuple[str, ...] = (
@@ -1226,6 +1272,8 @@ def build_context_by_game(rows: Sequence[Mapping[str, Any]]) -> dict[int, GameCo
             travel_miles_away=_optional_float(away.get("travel_miles")),
             tz_shift_away=_optional_float(away.get("timezone_change_hours")),
             altitude_flag=altitude,
+            designated_home_id=str(home["team_id"]),
+            designated_away_id=str(away["team_id"]),
         )
     return out
 
@@ -1397,6 +1445,7 @@ def build_examples_v2(
         "loader_games_total": int(len(all_games)),
         "loader_games_in_ratings_seasons_regular": 0,
         "examples_built": 0,
+        "unflagged_home_or_missing_margin_games": 0,
         "missing_ratings_origin": 0,
         "stale_origin_fallback_strictly_earlier": 0,
         "missing_minutes_provider": 0,
@@ -1418,7 +1467,10 @@ def build_examples_v2(
         counts["loader_games_in_ratings_seasons_regular"] += 1
         loader_seasons_seen.add(season)
         if game.margin is None or game.home is None or game.away is None:
-            counts["missing_ratings_origin"] += 1
+            # Unflagged-home games (e.g. neutral international/Cup games whose
+            # box home flags are both None -> team_games home=None): skipped
+            # before any ratings/context join, counted under their own label.
+            counts["unflagged_home_or_missing_margin_games"] += 1
             continue
         gid_str = str(game.game_id).strip()
         gid = int(gid_str)
@@ -1440,6 +1492,8 @@ def build_examples_v2(
         netdiff, cold = minutes_weighted_netdiff(home_min, away_min, net_by)
         prior_diff, _prior_cold = minutes_weighted_netdiff(home_min, away_min, prior_by)
         ctx = context_by_game.get(gid)
+        if ctx is not None:
+            _assert_context_orientation(ctx, home_team=home_team, away_team=away_team, game_id=gid)
         if ctx is None:
             counts["missing_context_ledger"] += 1
             ctx_fields: dict[str, Any] = {
@@ -1604,15 +1658,27 @@ def dev_panel_evaluation(
     checkpoints_by_game: Mapping[int, date] | None = None,
     *,
     draws: int = BOOTSTRAP_DRAWS,
+    panel_config: Any | None = None,
+    panel_config_source: str | None = None,
+    use_pre2021_selected_config: bool = False,
 ) -> dict[str, Any]:
     """2021-22/2022-23 comparison vs ``prior_only_team``/``b2b_control``.
 
     Available only when the ratings source actually built examples for both
     dev seasons (the #548 v1 ratings do not carry a proper 2021 fold, so on
-    the current run this returns ``available=False`` with the reason). When
-    available, candidate arms enter ``m12_panels.build_panel`` with dated
-    per-origin snapshot records and an honest ``tuning_unverified`` audit
-    (diagnostic tier in the panel, still scored against both controls).
+    the current run this returns ``available=False`` with the reason).
+
+    Claim-bearing gate (fail-closed): when dev seasons are present, a panel
+    config must be supplied *explicitly* — either a caller-built
+    ``PanelConfig`` with a recorded ``panel_config_source``, or
+    ``use_pre2021_selected_config=True``, which selects half-life/ridge via
+    ``m12_panels.select_prior_config`` (the #39 grid scored only on the
+    pre-2021 seasons 2018–2020, exactly as #637's own runner does). With
+    neither, the block returns ``available=False`` instead of silently using
+    ``PanelConfig()`` synthetic defaults. Candidate arms enter
+    ``m12_panels.build_panel`` with dated per-origin snapshot records and an
+    honest ``tuning_unverified`` audit (diagnostic tier in the panel, still
+    scored against both controls).
     """
     seasons_present = sorted({e.season for e in examples})
     if not set(DEV_SEASONS) <= set(seasons_present):
@@ -1655,6 +1721,38 @@ def dev_panel_evaluation(
         )
 
     history = [HistoryGame(to_forecast(e), float(e.margin)) for e in examples if e.season < 2021]
+    # --- claim-bearing config gate: explicit pre-2021-selected source required ---
+    selection_scores: dict[str, float] | None = None
+    if panel_config is not None:
+        resolved_config = panel_config
+        resolved_source = panel_config_source or "caller_supplied_panel_config"
+    elif use_pre2021_selected_config:
+        from bil.evaluation.m12_panels import (
+            PRIOR_GRID_HALF_LIVES,
+            PRIOR_GRID_RIDGES,
+            PRIOR_SELECTION_SEASONS,
+            select_prior_config,
+        )
+
+        sel_half_life, sel_ridge, selection_scores = select_prior_config(history)
+        resolved_config = PanelConfig(prior_half_life=sel_half_life, prior_ridge=sel_ridge)
+        resolved_source = (
+            "m12_panels.select_prior_config: #39 grid half-lives "
+            f"{list(PRIOR_GRID_HALF_LIVES)} x ridges {list(PRIOR_GRID_RIDGES)} selected on "
+            f"pre-2021 seasons {list(PRIOR_SELECTION_SEASONS)} only (per #637)"
+        )
+    else:
+        return {
+            "available": False,
+            "reason": "dev_panel_config_not_supplied_pre2021_selection_required",
+            "seasons_present_in_examples": seasons_present,
+            "dev_seasons_required": list(DEV_SEASONS),
+            "controls": ["prior_only_team", "b2b_control"],
+            "note": "claim-bearing dev runs require an explicit pre-2021-selected "
+            "PanelConfig: pass panel_config + panel_config_source, or "
+            "use_pre2021_selected_config=True (--dev-panel-pre2021-config on the CLI); "
+            "PanelConfig() synthetic defaults are never used silently",
+        }
     eval_games = [to_forecast(e) for e in examples if e.season in DEV_SEASONS]
     eval_examples = [e for e in examples if e.season in DEV_SEASONS]
     labels = {e.game_id_str: float(e.margin) for e in eval_examples}
@@ -1689,13 +1787,20 @@ def dev_panel_evaluation(
         eval_games,
         eval_labels=labels,
         candidate_arms=candidate_arms,
-        config=PanelConfig(),
+        config=resolved_config,
     )
     scored = score_panel(panel, labels, draws=int(draws), seed=BOOTSTRAP_SEED)
     return {
         "available": True,
-        "panel_config_note": "PanelConfig() defaults (prior half-life/ridge synthetic defaults); "
-        "supply the pre-2021-selected config for a claim-bearing rerun",
+        "claim_bearing": True,
+        "panel_config": {
+            "prior_half_life": float(resolved_config.prior_half_life),
+            "prior_ridge": float(resolved_config.prior_ridge),
+            "exclude_disrupted_from_fit": bool(resolved_config.exclude_disrupted_from_fit),
+            "min_train": int(resolved_config.min_train),
+        },
+        "panel_config_source": resolved_source,
+        "panel_selection_scores_pre2021": selection_scores,
         "eligibility": [c.record() for c in panel.eligibility],
         "scored": scored,
     }
@@ -1796,10 +1901,20 @@ def run_evidence_v2(
     include_turnover: bool = True,
     bootstrap_draws: int = BOOTSTRAP_DRAWS,
     extended_universe: bool = False,
+    dev_panel_pre2021_config: bool = False,
 ) -> dict[str, Any]:
-    """Full real-data run: build, walk-forward score, compare, assemble evidence."""
+    """Full real-data run: build, walk-forward score, compare, assemble evidence.
+
+    ``ratings_sha256`` is REQUIRED (fail-closed pin; no unpinned ratings
+    input, even though the computed sha is always recorded in evidence).
+    """
     from bil.evaluation.m12_panels import holm_family
 
+    if ratings_sha256 is None:
+        raise ValueError(
+            "ratings sha256 pin required (fail-closed): pass ratings_sha256 / "
+            "--ratings-sha256 with the expected CSV SHA-256"
+        )
     started = time.perf_counter()
     ratings = load_ratings_source(ratings_csv, expected_sha256=ratings_sha256)
     present_seasons = ratings.seasons
@@ -1930,7 +2045,11 @@ def run_evidence_v2(
                         )
         preds_by_arm[a] = mapping
     dev_panel = dev_panel_evaluation(
-        examples, preds_by_arm, checkpoints_by_game, draws=int(bootstrap_draws)
+        examples,
+        preds_by_arm,
+        checkpoints_by_game,
+        draws=int(bootstrap_draws),
+        use_pre2021_selected_config=bool(dev_panel_pre2021_config),
     )
     silver: dict[str, Any] = {}
     if "silver_2025_26" in folds:
@@ -2076,8 +2195,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--ratings-sha256",
         type=str,
-        default=None,
-        help="expected ratings CSV sha256 (fail-closed pin)",
+        required=True,
+        help="expected ratings CSV sha256 (REQUIRED fail-closed pin)",
     )
     pace_group = parser.add_mutually_exclusive_group(required=True)
     pace_group.add_argument(
@@ -2104,6 +2223,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="BOX_PINS extended game/minutes universe (pre-2018 history seasons; pinned sha-verified)",
     )
+    parser.add_argument(
+        "--dev-panel-pre2021-config",
+        action="store_true",
+        help="claim-bearing dev panel: select the m12_panels prior config via the #39 grid "
+        "on pre-2021 seasons only (2018-2020, per #637) instead of withholding the dev block",
+    )
     args = parser.parse_args(argv)
     output: Path = args.output.resolve()
     _require_outside_repo(output)
@@ -2123,6 +2248,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         include_turnover=not bool(args.no_turnover),
         bootstrap_draws=int(args.bootstrap_draws),
         extended_universe=bool(args.extended_universe),
+        dev_panel_pre2021_config=bool(args.dev_panel_pre2021_config),
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x", encoding="utf-8") as handle:

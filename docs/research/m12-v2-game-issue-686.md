@@ -3,8 +3,8 @@
 **December 15, 2026 · Original design (lead-frozen) · retrospective replay (development evidence) · no prospective claim**
 
 Module: `src/bil/models/m12_direct_margin_v2.py` (`bil.models.m12_direct_margin_v2`, version
-`m12-direct-margin-v2-issue-686-v1`, SHA-256 `8ba4c550680daa377f43c98c69da1061c8354b3e326821e11ba841a76b3b95af`).
-Tests: `tests/test_m12_direct_margin_v2.py` (12 synthetic tests, data-free). Parent: #667.
+`m12-direct-margin-v2-issue-686-v1`, SHA-256 `14f4a7f9c70f8dd8c04bac5240a90d96fe5bff0acd57460eca1bb0117693a8d9`).
+Tests: `tests/test_m12_direct_margin_v2.py` (16 synthetic tests, data-free). Parent: #667.
 This module is additive: the frozen #570 module (`m12_direct_margin.py`) is imported and reused
 (slot-sum netdiff, fixture loader, key alignment helpers), never modified. Gold 2023–25 was
 previously inspected and Silver 2025–26 is development-exposed, so nothing here is a prospective
@@ -82,7 +82,7 @@ Labels below: **Documented** = pinned artifact/file fact; **Experimental** = mea
 | #553 pace CSV | SHA-256 `d4e8631500acba4b66696c7c86b1483d6b91407f0e824549544ccefc1f4fdd02` (6,150 games, 2021–2025) |
 | Game-context ledger | manifest `a60ea834…48b`, parquet `a64505b7…6423` (seasons 2022–2025 read; 4,920 games paired, 0 missing) |
 | #536 fixture | `/private/tmp/bil570/reference-v1`, manifest `bc9e053b…520fb3f`; pinned ensemble MSE gaps 0.0 in-run |
-| Examples built | 4,910 (2022: 1,230 pool; 2023: 1,230; 2024: 1,225; 2025: 1,225); 10 loader games without a ratings origin; 1 stale-origin fallback; 6 neutral-site games; 0 pace fallbacks |
+| Examples built | 4,910 (2022: 1,230 pool; 2023: 1,230; 2024: 1,225; 2025: 1,225); 10 unflagged-home neutral loader games skipped before any ratings/context join (0 missing ratings origins among flagged games); 1 stale-origin fallback; 6 neutral-site games; 0 pace fallbacks |
 
 Warm start is real in this run (**Experimental**): the first Gold 2023–24 checkpoint trains on
 1,230 matured 2022 games with no fallback — contrast #570, whose Gold 2023 opening pool was 0
@@ -231,3 +231,17 @@ peak RSS 0.72 GiB):**
   extended-mode smoke run is likewise 0-diff vs the darko smoke. Core-4 rerun command: add
   `--extended-universe` (and `--refit-pace` instead of `--pace-csv` unless an extended pace CSV
   is supplied) to the CLI above.
+
+**Review r1 hardening (N1–N5, no scored-number change):** ledger designated home/away ids are now
+stored on `GameContextV2` and cross-checked fail-closed against loader home/away at example build
+(the skipped unflagged-home neutral games never reach the join — the documented exception);
+loaders fail closed on blank `residual_fit_through`, duplicate `(fold, origin, player)` ratings
+rows, and empty `pace_rolling_team` (no silent 100.0), and `--ratings-sha256` is now **required**;
+the skip counter is split as `unflagged_home_or_missing_margin_games` (=10) vs
+`missing_ratings_origin` (=0 here); and claim-bearing dev runs require an explicit
+pre-2021-selected `PanelConfig` source — `--dev-panel-pre2021-config` selects half-life/ridge via
+`m12_panels.select_prior_config` (#39 grid on 2018–2020 only, per #637), otherwise the dev block
+withholds with `dev_panel_config_not_supplied_pre2021_selection_required` rather than using
+synthetic `PanelConfig()` defaults. Post-hardening default rerun (`evidence-v3.json`, SHA-256
+`cd4e359293122443e3eb52c11c979f388737a0a072bfa8f0f23fc042aef93461`): scored blocks identical to
+`evidence-v2.json` (0 diffs), counters now split 10 unflagged / 0 missing-origin.

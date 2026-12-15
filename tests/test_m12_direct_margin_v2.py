@@ -23,6 +23,7 @@ from bil.models.m12_direct_margin_v2 import (
     MappingAvailabilityMinutes,
     OOFRecord,
     Pure39Minutes,
+    _assert_context_orientation,
     _box_season_label,
     arm_metrics_v2,
     build_context_by_game,
@@ -314,6 +315,8 @@ def test_context_pairing_neutral_altitude_travel() -> None:
     ]
     ctx = build_context_by_game(rows)
     g1 = ctx[22300001]
+    assert g1.designated_home_id == "1610612738"
+    assert g1.designated_away_id == "1610612747"
     assert not g1.neutral and g1.b2b_away and not g1.b2b_home
     assert g1.travel_miles_away == pytest.approx(1000.0)
     assert g1.tz_shift_away == pytest.approx(-3.0)
@@ -325,7 +328,34 @@ def test_context_pairing_neutral_altitude_travel() -> None:
     assert isinstance(g1, GameContextV2)
 
 
-def _ratings_csv(path: Path, *, leak: bool = False) -> None:
+def test_context_orientation_crosscheck_fail_closed() -> None:
+    ctx = GameContextV2(
+        neutral=False,
+        rest_home=2.0,
+        rest_away=1.0,
+        b2b_home=False,
+        b2b_away=True,
+        travel_miles_home=0.0,
+        travel_miles_away=500.0,
+        tz_shift_away=-3.0,
+        altitude_flag=0.0,
+        designated_home_id="1610612738",
+        designated_away_id="1610612747",
+    )
+    _assert_context_orientation(  # exact match passes silently
+        ctx, home_team="1610612738", away_team="1610612747", game_id=22300001
+    )
+    with pytest.raises(ValueError, match="orientation mismatch"):
+        _assert_context_orientation(
+            ctx, home_team="1610612747", away_team="1610612738", game_id=22300001
+        )
+    with pytest.raises(ValueError, match="orientation mismatch"):
+        _assert_context_orientation(
+            ctx, home_team="1610612738", away_team="1610612766", game_id=22300001
+        )
+
+
+def _ratings_csv(path: Path, *, leak: bool = False, blank_fit: bool = False) -> None:
     from bil.models.m12_impact import RATING_FIELDNAMES
 
     rows = []
@@ -364,7 +394,7 @@ def _ratings_csv(path: Path, *, leak: bool = False) -> None:
                 "skills_fallback_any_included": "False",
                 "in_prior_evidence_universe": "True",
                 "appearing_on_origin_date": "False",
-                "residual_fit_through": origin if leak else "2020-04-10",
+                "residual_fit_through": "" if blank_fit else (origin if leak else "2020-04-10"),
                 "arm_status": "synthetic",
                 "fold_label": fold,
                 "exploratory_pre_cutoff": "False",
@@ -394,19 +424,35 @@ def test_ratings_source_sha_fold_map_and_leak_guard(tmp_path: Path) -> None:
     _ratings_csv(bad, leak=True)
     with pytest.raises(ValueError, match="residual_fit_through"):
         load_ratings_source(bad)
+    blank = tmp_path / "blank.csv"
+    _ratings_csv(blank, blank_fit=True)
+    with pytest.raises(ValueError, match="blank residual_fit_through"):
+        load_ratings_source(blank)
+    dup = tmp_path / "dup.csv"
+    lines = good.read_text(encoding="utf-8").splitlines()
+    dup.write_text("\n".join([*lines, lines[1]]) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate ratings row"):
+        load_ratings_source(dup)
 
 
 def test_pace_csv_loader(tmp_path: Path) -> None:
     path = tmp_path / "pace.csv"
     path.write_text(
-        "game_id,pace_rolling_team,pace_candidate\n22300001,101.5,100.25\n22300002,,99.0\n",
+        "game_id,pace_rolling_team,pace_candidate\n22300001,101.5,100.25\n22300002,99.0,\n",
         encoding="utf-8",
     )
     pace = load_pace_csv_v2(path)
     assert pace[22300001].rolling_team == pytest.approx(101.5)
     assert pace[22300001].candidate == pytest.approx(100.25)
-    assert pace[22300002].rolling_team == pytest.approx(100.0)
-    assert pace[22300002].candidate == pytest.approx(99.0)
+    assert pace[22300002].rolling_team == pytest.approx(99.0)
+    assert pace[22300002].candidate is None  # candidate stays optional
+    empty = tmp_path / "pace_empty.csv"
+    empty.write_text(
+        "game_id,pace_rolling_team,pace_candidate\n22300003,,99.0\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="empty pace_rolling_team"):
+        load_pace_csv_v2(empty)  # fail-closed: never a silent 100.0 default
 
 
 def test_dev_panel_unavailable_without_dev_ratings() -> None:
@@ -414,6 +460,35 @@ def test_dev_panel_unavailable_without_dev_ratings() -> None:
     result = dev_panel_evaluation(examples, {ARM_A: {}})
     assert result["available"] is False
     assert result["seasons_present_in_examples"] == [2023]
+
+
+def test_dev_panel_config_gate_and_pre2021_selection() -> None:
+    pool: list[GameExampleV2] = []
+    for season, start, gid0 in (
+        (2018, date(2018, 10, 16), 100),
+        (2019, date(2019, 10, 22), 1100),
+        (2020, date(2020, 10, 20), 2100),
+        (2021, date(2021, 10, 19), 3100),
+        (2022, date(2022, 10, 18), 4100),
+    ):
+        pool.extend(_series(30, season=season, start=start, gid0=gid0))
+    preds = {
+        arm: {e.game_id: 0.0 for e in pool if e.season in (2021, 2022)}
+        for arm in (ARM_A, ARM_B, ARM_C)
+    }
+    # Dev seasons present but no explicit config source -> fail closed, no defaults.
+    gated = dev_panel_evaluation(pool, preds, draws=10)
+    assert gated["available"] is False
+    assert gated["reason"] == "dev_panel_config_not_supplied_pre2021_selection_required"
+    # Explicit pre-2021 selection (#637 #39 grid on 2018-2020) unlocks a claim-bearing panel.
+    selected = dev_panel_evaluation(pool, preds, draws=10, use_pre2021_selected_config=True)
+    assert selected["available"] is True
+    assert selected["claim_bearing"] is True
+    assert "select_prior_config" in selected["panel_config_source"]
+    assert "2018" in selected["panel_config_source"]
+    assert selected["panel_config"]["prior_half_life"] in (30.0, 60.0, 120.0, 240.0)
+    assert selected["panel_config"]["prior_ridge"] in (1.0, 4.0, 16.0)
+    assert selected["panel_selection_scores_pre2021"]
 
 
 def test_head_for_season_y_uses_only_earlier_seasons_matured_games() -> None:
