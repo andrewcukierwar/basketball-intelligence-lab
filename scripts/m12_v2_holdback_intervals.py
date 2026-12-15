@@ -157,7 +157,12 @@ def _load_records(
 
 
 def _reconstruct(r: dict[str, Any], channel: str) -> tuple[float, float]:
-    """Posterior params from candidate rate/sd (exact for the shrunk arm)."""
+    """Posterior params from candidate rate/sd.
+
+    Exact for the shrunk arm up to the x1.5 role-change SD inflation in
+    the published sd; review #682-r1 verified the gate buckets are
+    unaffected (0 inflated cold_0 rows in either channel).
+    """
     mu, sd = float(r["rate"]), float(r["sd"])
     var = sd * sd
     if channel == "ft_pct":

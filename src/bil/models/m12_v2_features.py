@@ -3,7 +3,7 @@
 Additive module: imports the frozen v1/#636 machinery and never modifies it.
 ``V2FeatureProvider`` wraps ``PastOnlySkillProvider`` (the #636 past-only
 skill walk, July-1 refit cadence unchanged) and returns ``FeaturesV2``: a
-fixed, finite float vector (``V2_COLUMNS``, 53 entries, no NaN) alongside the
+fixed, finite float vector (``V2_COLUMNS``, 54 entries, no NaN) alongside the
 wrapped v1 ``SkillFeatures`` so v1-compatible arms can still be computed.
 
 Columns (``V2_COLUMNS`` order, frozen for #666):
@@ -29,7 +29,8 @@ Columns (``V2_COLUMNS`` order, frozen for #666):
   undrafted and not-yet-drafted both encode as all-zero here.
 * Combine (``lagged-tracking-v2-1-release/combine.parquet`` rows, admissible
   iff ``known_as_of < origin``; on the pinned data ``known_as_of`` is July 1
-  of the draft year, i.e. before that season's opener):
+  of the draft year except the 2020 draft class (44 rows at 2020-11-18,
+  still before that season's 2020-12-22 opener)):
   ``height_minus_league_mean`` (league mean over combine heights with
   ``known_as_of < origin``, prefix-cached), ``wingspan_minus_height``,
   ``combine_present``.
@@ -39,9 +40,22 @@ Columns (``V2_COLUMNS`` order, frozen for #666):
   ``deflections_36``, ``boxouts_36``, ``rim_def_fg_pct_diff``
   (``rim_fg_pct`` minus that file's league mean) and ``pullup_share``
   (``pullup_fga_36 / (pullup_fga_36 + catch_fga_36)``) -- plus
-  ``tracking_present``. Rows whose ``source_season``/``target_season``
-  do not match the file season are dropped at construction. Missing ->
-  ``0.0`` with the indicator carrying presence (never imputation beyond
+  ``tracking_present`` (row presence in the kept lagged file) and
+  ``hustle_present``. Provenance fails closed (review #682-r1 B1): a row
+  is kept ONLY if ``source_season`` and ``target_season`` are both
+  present and satisfy source = file season - 1 and target = file season
+  (missing/None/absent/non-integer/mismatched rows are dropped and
+  counted, in the constructor and the loader, via one shared helper).
+  ``hustle_present`` (lead decision, pre-fold): 1 iff the player has a
+  kept tracking row AND the hustle trio (``contests_36``,
+  ``deflections_36``, ``boxouts_36``) is fully populated in that season's
+  file -- each column has at least one finite nonzero value among kept
+  rows -- else 0. A trio channel whose file column is entirely zero or
+  null that season is structurally missing: feature value 0 and
+  ``hustle_present = 0`` for the season (on the pins the trio is fully
+  populated from the 2018 target file; contests/deflections from 2016,
+  ``boxouts_36`` structurally zero through the 2017 target). Missing ->
+  ``0.0`` with the indicators carrying presence (never imputation beyond
   the documented 0-fill the frozen column contract requires). These
   season totals are a single retrospective capture in the pins; values
   are asserted to be the completed source season's totals by the
@@ -57,7 +71,11 @@ own season (source completed before that season opener), and birthdate
 feature, and mutating a birthdate never affects a below-gate player).
 
 Origins must be requested in nondecreasing order (the wrapped
-``WalkEngine`` is monotonic), exactly as for the v1 providers. Features,
+``WalkEngine`` is monotonic), exactly as for the v1 providers. #666 origins
+are historical (pre-Nov-2026 captures): the inner walk's strict-age cold
+factors apply only when a birthdate's ``known_at`` precedes the origin, so
+they are inert here, but a post-capture origin would need ADR-0078 review
+before the channel rates could be trusted. Features,
 fits (per July-1 refit origin) and per-origin aggregates (combine league
 mean, tracking league means, universes) are cached; ``evict_before``
 drops cached features/universes strictly before the given origin.
@@ -106,7 +124,7 @@ if TYPE_CHECKING:
     from bil.data.player_identity import AgeRecord
     from bil.models.m12_impact import PossessionPanel, SeasonTargets
 
-VERSION = "m12-v2-features-issue-682-v1"
+VERSION = "m12-v2-features-issue-682-v2"
 HISTORY_START_SEASON = 2003
 V2_FIT_SEASONS: tuple[int, ...] = tuple(range(2003, 2021))
 AGE_GATE_MIN_PRIOR_APPEARANCES = 20
@@ -133,7 +151,12 @@ TRACKING_FEATURE_COLUMNS: tuple[str, ...] = (
     "rim_def_fg_pct_diff",
     "pullup_share",
 )
-TRACKING_COLUMNS: tuple[str, ...] = (*TRACKING_FEATURE_COLUMNS, "tracking_present")
+HUSTLE_COLUMNS: tuple[str, ...] = ("contests_36", "deflections_36", "boxouts_36")
+TRACKING_COLUMNS: tuple[str, ...] = (
+    *TRACKING_FEATURE_COLUMNS,
+    "tracking_present",
+    "hustle_present",
+)
 V2_COLUMNS: tuple[str, ...] = (
     CHANNEL_RATE_COLUMNS
     + CHANNEL_FALLBACK_COLUMNS
@@ -179,6 +202,23 @@ def _finite(value: Any, default: float = 0.0) -> float:
     except (TypeError, ValueError):
         return default
     return number if math.isfinite(number) else default
+
+
+def _tracking_provenance_ok(row: Mapping[str, Any], target_season: int) -> bool:
+    """Fail-closed lagged-tracking provenance (review #682-r1 B1).
+
+    Kept ONLY if both ``source_season`` and ``target_season`` are present
+    and satisfy source = target - 1 / target = file season. Missing,
+    None, absent-column, non-integer or mismatched values all drop.
+    """
+    source = row.get("source_season")
+    target_value = row.get("target_season")
+    if source is None or target_value is None:
+        return False
+    try:
+        return int(source) == target_season - 1 and int(target_value) == target_season
+    except (TypeError, ValueError):
+        return False
 
 
 @dataclass(frozen=True)
@@ -351,22 +391,28 @@ class V2FeatureProvider:
         for _, height in height_rows:
             self._league_height_prefix.append(self._league_height_prefix[-1] + height)
         self._league_mean_cache: dict[date, float | None] = {}
-        # Tracking rows normalized; source/target mismatches dropped.
+        # Tracking rows normalized; provenance fails closed (B1): only
+        # rows with present, matching source/target seasons are kept.
         self.tracking_by_season: dict[int, dict[str, dict[str, Any]]] = {}
         self.tracking_dropped_rows = 0
         for season, players in (tracking_by_season or {}).items():
             target = int(season)
             season_rows: dict[str, dict[str, Any]] = {}
             for raw_pid, row in players.items():
-                source = row.get("source_season")
-                target_season = row.get("target_season")
-                if (source is not None and int(source) != target - 1) or (
-                    target_season is not None and int(target_season) != target
-                ):
+                if not _tracking_provenance_ok(row, target):
                     self.tracking_dropped_rows += 1
                     continue
                 season_rows[_pid_str(raw_pid)] = dict(row)
             self.tracking_by_season[target] = season_rows
+        # Season-file hustle-trio population (lead decision): populated
+        # iff every trio column has a finite nonzero value among kept rows.
+        self._hustle_populated: dict[int, bool] = {
+            target: all(
+                any(_finite(row.get(column)) != 0.0 for row in season_rows.values())
+                for column in HUSTLE_COLUMNS
+            )
+            for target, season_rows in self.tracking_by_season.items()
+        }
         self._rim_mean_cache: dict[int, float | None] = {}
         self._cache: dict[tuple[date, str], FeaturesV2] = {}
         self._universe_cache: dict[date, list[str]] = {}
@@ -406,6 +452,9 @@ class V2FeatureProvider:
             "combine_players": len(self.combine_records),
             "tracking_seasons": sorted(self.tracking_by_season),
             "tracking_dropped_rows": self.tracking_dropped_rows,
+            "hustle_populated_seasons": sorted(
+                season for season, populated in self._hustle_populated.items() if populated
+            ),
         }
 
     def features(self, player_id: str, origin: date) -> FeaturesV2:
@@ -522,11 +571,17 @@ class V2FeatureProvider:
     def _rim_mean(self, season: int) -> float | None:
         if season in self._rim_mean_cache:
             return self._rim_mean_cache[season]
-        values = [
-            float(row["rim_fg_pct"])
-            for row in self.tracking_by_season.get(season, {}).values()
-            if row.get("rim_fg_pct") is not None and math.isfinite(float(row["rim_fg_pct"]))
-        ]
+        values: list[float] = []
+        for row in self.tracking_by_season.get(season, {}).values():
+            raw = row.get("rim_fg_pct")
+            if raw is None:
+                continue
+            try:
+                number = float(raw)
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(number):
+                values.append(number)
         mean = sum(values) / len(values) if values else None
         self._rim_mean_cache[season] = mean
         return mean
@@ -563,7 +618,8 @@ class V2FeatureProvider:
             "rim_def_fg_pct_diff": rim_diff,
             "pullup_share": pullup_share,
         }
-        return tuple(direct[name] for name in TRACKING_FEATURE_COLUMNS) + (1.0,)
+        hustle_present = 1.0 if self._hustle_populated.get(season, False) else 0.0
+        return tuple(direct[name] for name in TRACKING_FEATURE_COLUMNS) + (1.0, hustle_present)
 
 
 def build_prior_examples_v2(
@@ -701,11 +757,7 @@ def load_tracking_by_season(
             if pid is None:
                 dropped += 1
                 continue
-            source = row.get("source_season")
-            target_season = row.get("target_season")
-            if (source is not None and int(source) != target - 1) or (
-                target_season is not None and int(target_season) != target
-            ):
+            if not _tracking_provenance_ok(row, target):
                 dropped += 1
                 continue
             season_rows[str(pid)] = row
@@ -731,6 +783,7 @@ __all__ = [
     "DRAFT_COLUMNS",
     "FeaturesV2",
     "HISTORY_START_SEASON",
+    "HUSTLE_COLUMNS",
     "PriorExampleV2",
     "ROOKIE_COLUMNS",
     "ROOKIE_INDICES",

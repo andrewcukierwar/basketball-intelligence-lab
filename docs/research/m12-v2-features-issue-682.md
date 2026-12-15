@@ -10,7 +10,7 @@
 Additive module `src/bil/models/m12_v2_features.py` (no existing file under
 `src/` modified; v1 and freeze-pinned modules byte-identical):
 
-- `FeaturesV2` (wrapped v1 `SkillFeatures` + finite 53-vector), `V2_COLUMNS`,
+- `FeaturesV2` (wrapped v1 `SkillFeatures` + finite 54-vector), `V2_COLUMNS`,
   `V2_INDEX`, `PriorExampleV2`.
 - `V2FeatureProvider.features(player_id, origin) / universe(origin) /
   evict_before(origin) / fit_at(origin) / diagnostics()`, wrapping
@@ -22,7 +22,7 @@ Additive module `src/bil/models/m12_v2_features.py` (no existing file under
   `load_tracking_by_season` (explicit calls only; nothing touches the
   filesystem at import).
 
-### Columns (`V2_COLUMNS`, 53, frozen order)
+### Columns (`V2_COLUMNS`, 54, frozen order; 53 at r1, +`hustle_present` in r2 per lead decision)
 
 | Block | Columns | Rule |
 |---|---|---|
@@ -31,12 +31,12 @@ Additive module `src/bil/models/m12_v2_features.py` (no existing file under
 | Age (3) | `age_centered`, `age_centered_sq`, `age_gate` | ADR-0078 gate: ≥20 prior regular-season appearances AND verified pinned birthdate; else 0/0/0 |
 | Draft (4) | `drafted`, `log_pick` = `log1p(pick)`, `second_round`, `years_since_draft` (cap 10) | admissible iff `known_as_of < origin`; undrafted/not-yet → all 0 |
 | Combine (3) | `height_minus_league_mean`, `wingspan_minus_height`, `combine_present` | latest row with `known_as_of < origin`; league mean = prefix mean of combine heights known before origin |
-| Tracking (9) | `usage_share`, `touches_36`, `drives_36`, `contests_36`, `deflections_36`, `boxouts_36`, `rim_def_fg_pct_diff`, `pullup_share`, `tracking_present` | `lagged_<origin season>.parquet` only (source = season−1); `rim_def_fg_pct_diff` = `rim_fg_pct` − that file's league mean; `pullup_share` = `pullup_fga_36/(pullup_fga_36+catch_fga_36)`; missing → 0 |
+| Tracking (10) | `usage_share`, `touches_36`, `drives_36`, `contests_36`, `deflections_36`, `boxouts_36`, `rim_def_fg_pct_diff`, `pullup_share`, `tracking_present`, `hustle_present` | `lagged_<origin season>.parquet` only, provenance fail-closed (both season fields present, source = season−1); `rim_def_fg_pct_diff` = `rim_fg_pct` − that file's league mean; `pullup_share` = `pullup_fga_36/(pullup_fga_36+catch_fga_36)`; `tracking_present` = kept-row presence; `hustle_present` = 1 iff row present AND hustle trio fully populated in that season file (each column ≥1 finite nonzero among kept rows), else 0; missing → 0 |
 
 C4 consumption notes (Documented from core spec section 4): veteran model =
 `prior_appearances > 0`, all columns; rookie model = draft + combine columns
 (`ROOKIE_COLUMNS` / `ROOKIE_INDICES`) + intercept only. The provider always
-returns all 53 columns; model-side column selection is C4's job.
+returns all 54 columns; model-side column selection is C4's job.
 
 ## Fit window decision and cost (Experimental)
 
@@ -78,8 +78,10 @@ Every quantity is computed from information known strictly before the
 origin: box games played AND observed before origin (wrapped walk, July-1
 past-only fits); draft/combine rows with `known_as_of < origin`; tracking
 only from the lagged file of the origin's own season (source season completed
-before that season opener; rows with mismatched source/target are dropped at
-construction — 0 dropped on the pins); birthdate *values* only inside the
+before that season opener; provenance fails closed — rows are kept only with
+both `source_season`/`target_season` present and matching source = season−1,
+missing/None/absent/non-integer rows dropped and counted in constructor and
+loader via one helper; 0 dropped on the pins); birthdate *values* only inside the
 ≥20 gate under ADR-0078. Two interpretation notes, flagged for review:
 
 1. **Birthdates (ADR exception, explicit).** The pinned ledger's `known_at`
@@ -90,16 +92,21 @@ construction — 0 dropped on the pins); birthdate *values* only inside the
    the three age columns, by design. Tests assert exactly this.
 2. **Combine `< origin` vs `< season opener`.** The spec parenthetical says
    `known_as_of < season opener`; the provider uses the stricter-for-this-
-   purpose `< origin`. On the pins every combine `known_as_of` is July 1 of
-   the draft year, before that season's opener, so the two rules coincide
-   on real data; `< origin` is what the mutation tests pin.
+   purpose `< origin`. On the pins `known_as_of` is July 1 of the draft year
+   except the 2020 draft class (44 of 1,464 rows at 2020-11-18; verified by
+   DuckDB in r2), which is still before that season's opener (2020-12-22), so
+   the two rules coincide on real data; `< origin` is what the mutation
+   tests pin.
 
-Tests (`tests/test_m12_v2_features.py`, 12 tests, synthetic, data-free):
+Tests (`tests/test_m12_v2_features.py`, 15 tests, synthetic, data-free):
 column finiteness/positions; box same-day/future/observed-late mutations
 inert; draft on-origin vs before, future draft inert, second-round +
 10-year cap; combine gate, league-mean arithmetic, future combine inert
 (mean included); tracking next-season-file inert, source-mismatch dropped,
-partial-row missing→0 with presence; age gate below/at/without birthdate;
+partial-row missing→0 with presence; tracking provenance missing/None/absent
+fails closed (constructor + loader, rim-mean contamination) and
+`hustle_present` structural-missing encoding (review r2); age gate
+below/at/without birthdate;
 capture-time inert + below-gate value inert + inside-gate age-columns-only;
 rookie draft/combine columns; universe/evict/cache; saturated-refit reuse
 equals direct past-only fit; `build_prior_examples_v2` shape + v1-provider
@@ -159,11 +166,16 @@ universe at every origin, plus the debut cohort (first regular-season
 appearance in that season, retrospective cohort label for coverage
 reporting only) at season openings, and universe-only at 8 in-season dev
 origins (2021-11-15…2023-02-15, all before the 2023-07-01 dev cutoff).
-Total wall 491.7 s, peak RSS 0.88 GiB (macOS `ru_maxrss`), 18,231 feature
-calls, 22 refit entries (18 computed + 4 saturated reuses; eligible games
-446,319 constant from the 2021 refit). Evidence JSON:
-`/Volumes/Mini SSD/bil-m12v2-out/682/features-evidence.json` SHA-256
-`df670e3e304a8e200759060979d9e2b1c3cc5de9211d840a3f389f949ae57fd8`.
+Rerun in r2 after the B1/`hustle_present` fixes (coverage table below
+unchanged on the pins — 0 provenance rows dropped — plus the new column:
+`hustle_present|vet` = 0.0 for openings 2014–2017, 1.0 from 2018;
+populated seasons {2018…2025}). Total wall 499.4 s, peak RSS 0.88 GiB
+(macOS `ru_maxrss`), 18,231 feature calls, 22 refit entries (18 computed +
+4 saturated reuses; eligible games 446,319 constant from the 2021 refit).
+Evidence JSON (r2):
+`/Volumes/Mini SSD/bil-m12v2-out/682/features-evidence-r2.json` SHA-256
+`6954f098dd35a65a5d863549381a479c5f9c6e57a9c70a58a7b4cc03d6213032`
+(r1 JSON `features-evidence.json`, sha `df670e3e…`, superseded).
 
 Season-opening coverage (cohort = universe ∪ debuts; percentages as labelled):
 
@@ -199,12 +211,21 @@ Findings (Experimental):
   2003 history only; pre-2003 veterans are under-counted at early openings,
   which affects the ≥20 denominator at 2004, not the coverage statement.)
 - Tracking: veterans 100% present from 2014 (lagged file covers every
-  prior-season player, S05), 0% before 2014. Caveat: the hustle trio
-  (`contests_36`, `deflections_36`, `boxouts_36`) is structurally all-zero
-  in the 2014 and 2015 target files (hustle starts at source 2015) despite
-  `tracking_present = 1` — C4 standardisation sees zero-variance columns
-  for those two example seasons; 2016 targets are nonzero for ~82–84% of
-  present rows, 2021 for ~97–99%.
+  prior-season player, S05), 0% before 2014. Hustle coverage by target
+  file (verified by DuckDB in r2; nonzero-row counts): `contests_36` /
+  `deflections_36` are entirely zero/null in the 2014 and 2015 targets and
+  populated from 2016 (484/576 and 476/576 nonzero rows; ~82–84% of
+  present rows), while `boxouts_36` is structurally zero through the 2017
+  target file (0/576 in `lagged_2016`, 0/486 in `lagged_2017`) and nonzero
+  only from the 2018 target. Those channels are therefore missing (value
+  0), not true zeros, for those seasons: `hustle_present = 0` until the
+  2018 target (trio fully populated), 1 for present rows from 2018.
+  C4 standardisation sees zero-variance `boxouts_36` for the 2014–2017
+  example seasons and zero-variance contests/deflections for 2014–2015.
+  Second gap (r1 B2b): in `lagged_2016`, `usage_share`/`touches_36`/
+  `drives_36` are NULL for 100/576 rows (17%); the provider 0-fills those
+  under `tracking_present = 1` (row presence) — `hustle_present` does not
+  flag that partial-null cluster, only trio population.
 - Zone fallback mean spikes where the prior season lacks shot charts
   (2012: 0.288 after 2011, 2014: 0.288 after 2013, 2018: 0.354 after 2017;
   2004: 1.000, history is the zone-less 2003 season). The fallback
@@ -217,7 +238,7 @@ Findings (Experimental):
 ## Verification (Experimental)
 
 - `PYTHONPATH=src .venv/bin/python -m pytest -q tests/test_m12_v2_features.py`
-  — 12 passed.
+  — 15 passed (r2: +3 provenance/hustle tests).
 - Holdback diagnostic script run end-to-end (numbers above).
 - Real-run evidence script run end-to-end under a heavy-run slot (above).
 - Birthdate re-verification script run end-to-end (numbers above).

@@ -109,13 +109,14 @@ def _col(feats, name: str) -> float:  # type: ignore[no-untyped-def]
 
 
 def test_columns_fixed_finite_and_rate_positions() -> None:
-    assert len(V2_COLUMNS) == 53
-    assert len(set(V2_COLUMNS)) == 53
+    assert len(V2_COLUMNS) == 54
+    assert len(set(V2_COLUMNS)) == 54
     assert V2_COLUMNS[:17] == CHANNEL_RATE_COLUMNS == CHANNEL_NAMES
     assert V2_COLUMNS[17:34] == CHANNEL_FALLBACK_COLUMNS
+    assert V2_COLUMNS[-2:] == ("tracking_present", "hustle_present")
     provider = _provider(_history("1", 2019, 3))
     feats = provider.features("1", ORIGIN)
-    assert len(feats.values) == 53
+    assert len(feats.values) == 54
     assert all(math.isfinite(v) for v in feats.values)
     # Rate lookup by name agrees with the wrapped skill rates (or league fill).
     idx = CHANNEL_NAMES.index("ft_pct")
@@ -198,6 +199,7 @@ def test_tracking_lagged_season_only_and_derived_columns() -> None:
     tracking = {2020: {"1": good, "2": other}}
     feats = _provider(rows, tracking_by_season=tracking).features("1", ORIGIN)
     assert _col(feats, "tracking_present") == 1.0
+    assert _col(feats, "hustle_present") == 1.0  # trio populated in this file
     assert _col(feats, "usage_share") == pytest.approx(0.28)
     assert _col(feats, "rim_def_fg_pct_diff") == pytest.approx(0.60 - 0.55)
     assert _col(feats, "pullup_share") == pytest.approx(3.0 / 8.0)
@@ -217,6 +219,99 @@ def test_tracking_lagged_season_only_and_derived_columns() -> None:
     partial_feats = partial.features("1", ORIGIN)
     assert _col(partial_feats, "tracking_present") == 1.0
     assert _col(partial_feats, "contests_36") == 0.0
+    # Sole row has no contests value anywhere in the file: trio unpopulated.
+    assert _col(partial_feats, "hustle_present") == 0.0
+
+
+def _tracking_row(**overrides: object) -> dict[str, object]:
+    row: dict[str, object] = {
+        "usage_share": 0.28,
+        "contests_36": 8.0,
+        "deflections_36": 3.0,
+        "boxouts_36": 2.0,
+        "rim_fg_pct": 0.60,
+        "source_season": 2019,
+        "target_season": 2020,
+    }
+    row.update(overrides)
+    return row
+
+
+def test_tracking_provenance_missing_fails_closed() -> None:
+    # Review #682-r1 B1: None/absent provenance must drop, never admit.
+    rows = _history("1", 2019, 12)
+    variants = [
+        _tracking_row(source_season=None),
+        _tracking_row(target_season=None),
+        _tracking_row(source_season=None, target_season=None),
+        {k: v for k, v in _tracking_row().items() if k not in ("source_season", "target_season")},
+        {k: v for k, v in _tracking_row().items() if k != "source_season"},
+        _tracking_row(source_season="not-a-season"),
+    ]
+    for variant in variants:
+        provider = _provider(rows, tracking_by_season={2020: {"1": variant}})
+        feats = provider.features("1", ORIGIN)
+        assert provider.tracking_dropped_rows == 1
+        assert _col(feats, "tracking_present") == 0.0
+        assert _col(feats, "hustle_present") == 0.0
+        assert _col(feats, "usage_share") == 0.0
+    # A dropped bad row must not contaminate the season rim league mean.
+    good = _tracking_row(rim_fg_pct=0.60)
+    bad = _tracking_row(source_season=None, rim_fg_pct=0.0, usage_share=0.99)
+    provider = _provider(rows, tracking_by_season={2020: {"1": good, "2": bad}})
+    feats = provider.features("1", ORIGIN)
+    assert provider.tracking_dropped_rows == 1
+    assert _col(feats, "rim_def_fg_pct_diff") == pytest.approx(0.0)  # mean over kept rows only
+
+
+def test_tracking_loader_provenance_fails_closed(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import duckdb
+
+    from bil.models.m12_v2_features import load_tracking_by_season
+
+    good_path = tmp_path / "lagged_2020.parquet"
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE t (player_id BIGINT, usage_share DOUBLE, "
+            "source_season BIGINT, target_season BIGINT)"
+        )
+        connection.execute(
+            "INSERT INTO t VALUES (1, 0.28, 2019, 2020), (2, 0.99, NULL, 2020), (3, 0.5, 2019, NULL)"
+        )
+        connection.execute(f"COPY t TO '{good_path}' (FORMAT PARQUET)")
+    no_prov_path = tmp_path / "lagged_2021.parquet"
+    with duckdb.connect() as connection:
+        connection.execute("CREATE TABLE u (player_id BIGINT, usage_share DOUBLE)")
+        connection.execute("INSERT INTO u VALUES (1, 0.99)")
+        connection.execute(f"COPY u TO '{no_prov_path}' (FORMAT PARQUET)")
+    out, info = load_tracking_by_season(tmp_path, [2020, 2021])
+    assert set(out[2020]) == {"1"}
+    assert info["seasons"]["2020"]["dropped"] == 2
+    assert out[2021] == {}
+    assert info["seasons"]["2021"]["kept"] == 0
+    assert info["seasons"]["2021"]["dropped"] == 1
+
+
+def test_hustle_present_structural_missing() -> None:
+    rows = _history("1", 2019, 12)
+    # boxouts structurally zero across the whole file: trio not populated.
+    zero_box = {
+        "1": _tracking_row(boxouts_36=0.0),
+        "2": _tracking_row(boxouts_36=None),
+    }
+    feats = _provider(rows, tracking_by_season={2020: zero_box}).features("1", ORIGIN)
+    assert _col(feats, "tracking_present") == 1.0
+    assert _col(feats, "hustle_present") == 0.0
+    assert _col(feats, "contests_36") == pytest.approx(8.0)  # real channel data kept
+    assert _col(feats, "boxouts_36") == 0.0
+    # One populated boxouts value in the file populates the trio.
+    populated = {"1": _tracking_row(boxouts_36=0.0), "2": _tracking_row(boxouts_36=2.0)}
+    feats = _provider(rows, tracking_by_season={2020: populated}).features("1", ORIGIN)
+    assert _col(feats, "hustle_present") == 1.0
+    # No kept row for the player: both indicators 0.
+    feats = _provider(rows, tracking_by_season={2020: populated}).features("999", ORIGIN)
+    assert _col(feats, "tracking_present") == 0.0
+    assert _col(feats, "hustle_present") == 0.0
 
 
 def test_age_gate_below_at_and_without_birthdate() -> None:
@@ -326,7 +421,7 @@ def test_build_prior_examples_v2_mirrors_v1_shape() -> None:
     examples = build_prior_examples_v2(panel, provider, targets, [2019])  # type: ignore[arg-type]
     assert [e.player_id for e in examples] == [1, 2]
     for example in examples:
-        assert example.features.shape == (53,)
+        assert example.features.shape == (54,)
         assert bool(np.all(np.isfinite(example.features)))
     assert examples[0].prior_appearances == 0  # origin is the first game date
     assert examples[0].target_off == pytest.approx(1.5)
