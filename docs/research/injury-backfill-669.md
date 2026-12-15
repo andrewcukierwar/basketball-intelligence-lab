@@ -61,7 +61,7 @@ Two independent swarm agents developed the same rotation fix from Internet Archi
 
 ## Audit of the build
 
-The build is `data/processed/injury-ledger-669/akng8-v3` (private), from store receipts SHA-256 `9d5ee8c1…`, with `players.parquet` SHA-256 `663dafb3…`. The figures are **Documented**:
+The build is `data/processed/injury-ledger-669/akng8-v4` (private), from store receipts SHA-256 `9d5ee8c1…`, with `players.parquet` SHA-256 `089aea1a…`. The figures are **Documented**:
 
 | Season | Reports | Player rows | Joined to `player_id` | Distinct unmatched names | Games with a pre-tip report |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -92,8 +92,8 @@ The build is `data/processed/injury-ledger-669/akng8-v3` (private), from store r
 **Corroboration (Documented).** The ledger was compared with the SportsDataverse parse of the same reports: 5,368 overlapping reports and 529,049 player rows joined on report time, team and printed name.
 
 - Status agreement is 100%.
-- Reason text agrees exactly on 99.74% of rows, and on 99.94% once hyphenation is ignored. The 1,061 hyphen-only differences are SportsDataverse rows that keep a line-end break (`Non- displaced`) where the ledger rejoins it.
-- Most of the 291 remaining differences are cosmetic: squeezed small-font reasons lose some inter-word spaces (`ConcussionProtocol`), or spaces sit before punctuation. In a few three-line reasons, SportsDataverse has the words out of order.
+- Reason text agrees exactly on 99.75% of rows, and on 99.95% once hyphenation is ignored. The 1,061 hyphen-only differences are SportsDataverse rows that keep a line-end break (`Non- displaced`) where the ledger rejoins it.
+- Most of the 280 remaining differences are cosmetic: squeezed small-font reasons lose some inter-word spaces (`ConcussionProtocol`), or spaces sit before punctuation. In a few three-line reasons, SportsDataverse has the words out of order.
 - In the first build, reason agreement was 82.5%.
 
 Phase-2 verification (independent spot-checks of 70 random reports, the SportsDataverse comparison and code review) is recorded in the [handoff](../agent-runs/2026-12-15-issue-669.md).
@@ -128,5 +128,6 @@ From 2026-11-28 on, #55 snapshots already exist. 12,168 URLs are stored; 22,300 
 - Mirror bytes are verified against an independent manifest, not against the NBA directly. The 1,262 overnight mirror files have no second source.
 - `printed_publication_clock` assumes a report was public at its printed time. The publication lag is unmeasured historically; #55 measures it going forward.
 - Reasons extracted from squeezed small-font cells can lose inter-word spaces (`ConcussionProtocol`). Status is unaffected.
+- On the three autumn fall-back days, a printed `01:30 AM` clock is ambiguous. It is read as the first occurrence (EDT, `fold=0`), which affects at most one overnight report per day.
 - Player pools come from retrospective rosters. A wrong join is possible where two players on the same team fold to the same key; the resolver then fails closed.
 - Rights: these are NBA documents used for private, noncommercial research with no redistribution. The NBA terms (2026-07-13) contain no explicit automated-access clause. `ak-static`'s robots.txt sets `Crawl-delay: 1` and has no rule for `/referee/injury/`. `www.nba.com` disallows Claude agents, which is why agents never fetch.
