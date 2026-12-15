@@ -97,6 +97,8 @@ def assert_crosswalk_exact(
     Any violation raises :class:`LiveFeedError` before the reconciled
     silver is built.
     """
+    if not player_statuses:
+        raise LiveFeedError("player_crosswalk.parquet has no rows (empty crosswalk)")
     player_counts: Counter[str] = Counter(player_statuses)
     bad_players = {
         status: count
@@ -180,7 +182,9 @@ def _collect_output_hashes(
                 raise LiveFeedError(f"manifest-listed output is missing: {path}")
             actual = sha256_file(path)
             expected = record.get("sha256") if isinstance(record, Mapping) else None
-            if expected is not None and actual != expected:
+            if not isinstance(expected, str) or not expected:
+                raise LiveFeedError(f"manifest lists no sha256 for {label}/{name}")
+            if actual != expected:
                 raise LiveFeedError(
                     f"output SHA-256 mismatch for {path}: {actual} != manifest {expected}"
                 )
@@ -228,6 +232,19 @@ def build_live_feed(
         raise LiveFeedError(
             "crosswalk manifest player status counts disagree with "
             f"player_crosswalk.parquet: {dict(manifest_player_counts)} != {parquet_player_counts}"
+        )
+    # NB5 (#675 r1): game reconciliation counts get the same cross-check.
+    manifest_game_counts = (crosswalk_manifest.get("game_reconciliation") or {}).get(
+        "status_counts"
+    )
+    parquet_game_counts = dict(sorted(Counter(status for status, _ in game_rows).items()))
+    if (
+        not isinstance(manifest_game_counts, Mapping)
+        or dict(manifest_game_counts) != parquet_game_counts
+    ):
+        raise LiveFeedError(
+            "crosswalk manifest game status counts disagree with "
+            f"game_crosswalk.parquet: {manifest_game_counts} != {parquet_game_counts}"
         )
     crosswalk_assert = assert_crosswalk_exact(player_statuses, game_rows)
 

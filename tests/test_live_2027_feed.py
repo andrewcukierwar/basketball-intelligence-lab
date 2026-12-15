@@ -35,6 +35,11 @@ def test_assert_crosswalk_exact_passes_with_non_admitted_games() -> None:
     assert counts["non_admitted_game_rows"] == 1
 
 
+def test_assert_crosswalk_exact_rejects_empty_players() -> None:
+    with pytest.raises(feed.LiveFeedError, match="empty"):
+        feed.assert_crosswalk_exact([], [("exact", True)])
+
+
 def test_assert_crosswalk_exact_rejects_bad_player_status() -> None:
     with pytest.raises(feed.LiveFeedError, match="non-admitted"):
         feed.assert_crosswalk_exact(["exact", "ambiguous"], [("exact", True)])
@@ -69,7 +74,13 @@ def test_output_guard_refuses_code_tree_but_allows_data(tmp_path: Path) -> None:
     assert allowed == (feed.REPO_ROOT / "data" / "processed" / "out").resolve()
 
 
-def _fake_crosswalk_builder(player_statuses: list[str], calls: list[str]):
+def _fake_crosswalk_builder(
+    player_statuses: list[str],
+    calls: list[str],
+    *,
+    manifest_player_counts: dict[str, int] | None = None,
+    manifest_game_counts: dict[str, int] | None = None,
+):
     def build(store: Path, output_dir: Path, *, manifest_path: Path | None = None) -> dict:
         calls.append("crosswalk")
         player_sha = _write_parquet(
@@ -77,12 +88,15 @@ def _fake_crosswalk_builder(player_statuses: list[str], calls: list[str]):
             [("match_status", "VARCHAR")],
             [(s,) for s in player_statuses],
         )
+        game_rows = (
+            [("exact", True), ("team_identity_conflict", False)]
+            if "exact" in player_statuses
+            else [("exact", True)]
+        )
         game_sha = _write_parquet(
             output_dir / "game_crosswalk.parquet",
             [("match_status", "VARCHAR"), ("admitted", "BOOLEAN")],
-            [("exact", True), ("team_identity_conflict", False)]
-            if "exact" in player_statuses
-            else [("exact", True)],
+            game_rows,
         )
         team_sha = _write_parquet(
             output_dir / "team_game_logs.parquet",
@@ -93,9 +107,16 @@ def _fake_crosswalk_builder(player_statuses: list[str], calls: list[str]):
 
         return {
             "player_reconciliation": {
-                "status_counts": dict(sorted(Counter(player_statuses).items()))
+                "status_counts": manifest_player_counts
+                if manifest_player_counts is not None
+                else dict(sorted(Counter(player_statuses).items()))
             },
-            "game_reconciliation": {"admitted_games": 1},
+            "game_reconciliation": {
+                "admitted_games": 1,
+                "status_counts": manifest_game_counts
+                if manifest_game_counts is not None
+                else dict(sorted(Counter(status for status, _ in game_rows).items())),
+            },
             "clocks": {"max_game_date": "2026-12-10", "min_game_date": "2026-10-20"},
             "outputs": {
                 "player_crosswalk.parquet": {"sha256": player_sha, "rows": len(player_statuses)},
@@ -229,3 +250,43 @@ def test_build_live_feed_refuses_existing_output(
     with pytest.raises(feed.LiveFeedError, match="already exists"):
         feed.build_live_feed(tmp_path / "store", output_dir, manifest_path=manifest_path)
     assert calls == []
+
+
+def test_build_live_feed_rejects_manifest_parquet_player_count_disagreement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # NB4 (#675 r1): manifest says 1 exact player, the parquet holds 2.
+    calls: list[str] = []
+    monkeypatch.setattr(
+        feed,
+        "build_espn_box_crosswalk",
+        _fake_crosswalk_builder(["exact", "exact"], calls, manifest_player_counts={"exact": 1}),
+    )
+    monkeypatch.setattr(feed, "build_reconciled_2027_silver", _fake_reconciled_builder(calls))
+    monkeypatch.setattr(feed, "load_reconciled_2027_season_load", _fake_load)
+    manifest_path = _store_manifest(tmp_path)
+    output_dir = tmp_path / "live-feed-v1" / "2026-12-14"
+
+    with pytest.raises(feed.LiveFeedError, match="player status counts disagree"):
+        feed.build_live_feed(tmp_path / "store", output_dir, manifest_path=manifest_path)
+    assert calls == ["crosswalk"]  # reconciled builder never ran
+    assert not (output_dir / "receipt.json").exists()
+
+
+def test_build_live_feed_rejects_manifest_parquet_game_count_disagreement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(
+        feed,
+        "build_espn_box_crosswalk",
+        _fake_crosswalk_builder(["exact"], calls, manifest_game_counts={"exact": 2}),
+    )
+    monkeypatch.setattr(feed, "build_reconciled_2027_silver", _fake_reconciled_builder(calls))
+    monkeypatch.setattr(feed, "load_reconciled_2027_season_load", _fake_load)
+    manifest_path = _store_manifest(tmp_path)
+    output_dir = tmp_path / "live-feed-v1" / "2026-12-14"
+
+    with pytest.raises(feed.LiveFeedError, match="game status counts disagree"):
+        feed.build_live_feed(tmp_path / "store", output_dir, manifest_path=manifest_path)
+    assert calls == ["crosswalk"]

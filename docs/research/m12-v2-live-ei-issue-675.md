@@ -73,7 +73,20 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.ei_2027_live produce \
 
 ## Failure modes exercised
 
-Synthetic tests cover: non-`exact` player status and admitted non-`exact` game status aborting before the reconciled build (reconciled builder asserted uncalled); manifest/parquet status-count disagreement; exclusive-create refusal (feed and EI outputs); production-mode dirty-tree refusal before any season load; config-digest drift refusal before loading or output creation, with the STOP/re-registration message; adapter load of a synthetic origin through `checked_snapshot`; tampered `ratings.csv` and wrong expected config ID rejections. The dirty-tree refusal and both real origins were also exercised on the live tree as described above.
+Synthetic tests cover: non-`exact` player status and admitted non-`exact` game status aborting before the reconciled build (reconciled builder asserted uncalled); empty player crosswalk; manifest/parquet player- and game-status-count disagreement; exclusive-create refusal (feed and EI outputs, both end-to-end); production-mode dirty-tree refusal before any season load; config-digest drift refusal before loading or output creation, with the STOP/re-registration message; box-log SHA tamper/missing-pin refusal; CLI refusal of `--expected-config-id` and of a missing `--feed-dir`; adapter load of a synthetic origin through `checked_snapshot`; tampered `ratings.csv` and wrong expected config ID rejections. The dirty-tree refusal and both real origins were also exercised on the live tree as described above.
+
+## Review r1 remediation (2026-12-15)
+
+Independent review r1 raised one blocker (B1) and five non-blocking items; all are addressed in the remediation commit:
+
+- **B1 (blocker):** the `produce` CLI no longer accepts `--expected-config-id` (argparse refuses it; covered by test). The CLI always runs under `EI_REFRESH_CONFIG_ID_PIN`; the Python `expected_config_id` parameter remains for synthetic tests/internal callers only. ADR-0079’s re-registration rule is now enforced at the CLI boundary, not just documented.
+- **NB1:** the producer re-verifies `player_game_logs.parquet` and `team_game_logs.parquet` SHA-256s against the crosswalk manifest before loading them (tamper/missing-pin tested).
+- **NB2:** producer manifests now carry `production_receipt_eligible` and a prominent `receipt_warning`; a reconstruction-class or rehearsal origin is never marked production-receipt eligible, even without `--rehearsal`. (The published Dec-08/Dec-14 rehearsal manifests predate this field but already carry `receipt_class` + `rehearsal=true`.)
+- **NB3:** `--feed-dir` (or both explicit feed dirs) is now required; the silent fallback to the stale issue-303/304 feed is removed and CLI-refused.
+- **NB4:** the two previously untested paths (EI exclusive-create refusal, manifest/parquet player-count disagreement) now have tests; the failure-modes paragraph above describes the actual coverage.
+- **NB5 (cheap tightenings):** empty player crosswalk fails closed; `_collect_output_hashes` requires every manifest record to carry a SHA-256; game status counts are cross-checked against the parquet like player counts.
+
+Real-data revalidation of the remediation (scratch outputs under `bil-m12v2-out/675/recheck/`, published dirs untouched): feed rebuild reproduced all six output hashes bit-identically, and the Dec-08 origin reproduced artifact `125399ea…` / ratings `e85882ae…` exactly, now with `production_receipt_eligible=false` and the reconstruction warning recorded. Targeted tests: 25 passed; `ruff check`, `ruff format --check`, `mypy src` clean. Full suite not rerun (remediation touched only the two new modules, their tests, and docs).
 
 ## Reproduction
 

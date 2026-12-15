@@ -18,7 +18,14 @@ Fail-closed properties:
   config+parents+version that #43 will write) is derived BEFORE loading
   seasons or fitting. If it differs from the pinned lean-set identity
   ``EI_REFRESH_CONFIG_ID_PIN`` (``d68bcb1c...``, see ADR-0079) the run
-  stops; the pin is never edited to make a run pass.
+  stops; the pin is never edited to make a run pass. The CLI exposes NO
+  pin-override option: the ``expected_config_id`` Python parameter exists
+  for synthetic tests/internal callers only, so a parent bump cannot be
+  run under an unregistered identity from the command line (B1, #675 r1).
+- Box-log file hashes are re-verified against the crosswalk manifest
+  before the logs are loaded (NB1, #675 r1); the feed must be named
+  explicitly (``--feed-dir`` or both explicit dirs) — there is no silent
+  fallback to a stale feed (NB3, #675 r1).
 - Output goes into a NEW directory (exclusive-create), by default
   ``data/processed/2026-27/ei-live-v1/<D>/``; the published artifact is
   ``<D>/<artifact_id>/`` under it, plus a ``producer_manifest.json``.
@@ -159,6 +166,35 @@ def _refresh_config_digest(config: Mapping[str, Any], parents: Mapping[str, str]
     return ei_refresh_config_id([manifest])
 
 
+def _verify_box_log_hashes(
+    crosswalk_dir: Path, crosswalk_manifest: Mapping[str, Any]
+) -> dict[str, str]:
+    """Re-hash the sound box-log files against the crosswalk manifest (NB1).
+
+    ``load_reconciled_2027_season_load`` re-hashes the reconciled
+    possessions, but the crosswalk box logs are loaded without any check
+    in the #304 path. Fail closed if either file is missing, unlisted, or
+    its digest differs from the manifest pin.
+    """
+    outputs = crosswalk_manifest.get("outputs")
+    verified: dict[str, str] = {}
+    for name in ("player_game_logs.parquet", "team_game_logs.parquet"):
+        record = outputs.get(name) if isinstance(outputs, Mapping) else None
+        expected = record.get("sha256") if isinstance(record, Mapping) else None
+        if not isinstance(expected, str) or not expected:
+            raise LiveEIError(f"crosswalk manifest lists no sha256 for {name}")
+        path = crosswalk_dir / name
+        if not path.is_file():
+            raise LiveEIError(f"missing crosswalk box log: {path}")
+        actual = sha256_file(path)
+        if actual != expected:
+            raise LiveEIError(
+                f"box-log SHA-256 mismatch for {path}: {actual} != manifest {expected}"
+            )
+        verified[name] = actual
+    return verified
+
+
 def verify_published_origin(
     origin_dir: Path,
     origin: date,
@@ -229,13 +265,14 @@ def produce_live_ei_origin(
     if not units_check["two_pt_reaches_200"]:
         raise LiveEIError(f"2-pt basket unit check failed: {units_check}")
 
-    logs_2025 = _load_box_logs(raw / "2025-26" / "issue-133-r3-v1", 2025)
-    logs_2026 = _load_box_logs(crosswalk_dir, 2026)
     crosswalk_manifest = json.loads((crosswalk_dir / "crosswalk_manifest.json").read_text("utf-8"))
     reconciled_manifest = json.loads(
         (reconciled_dir / "reconciled_2026_27_manifest.json").read_text("utf-8")
     )
-    live_box_sha = str(crosswalk_manifest["outputs"]["player_game_logs.parquet"]["sha256"])
+    box_log_sha256 = _verify_box_log_hashes(crosswalk_dir, crosswalk_manifest)
+    live_box_sha = box_log_sha256["player_game_logs.parquet"]
+    logs_2025 = _load_box_logs(raw / "2025-26" / "issue-133-r3-v1", 2025)
+    logs_2026 = _load_box_logs(crosswalk_dir, 2026)
     live_poss_sha = str(
         reconciled_manifest["outputs"]["model_row_2026_27_reconciled.parquet"]["sha256"]
     )
@@ -299,6 +336,26 @@ def produce_live_ei_origin(
     )
     cutoff = eastern_origin(origin)
     capture_before_cutoff = live_obs_dt < cutoff
+    receipt_class = (
+        "strict_rolling_post_observation"
+        if capture_before_cutoff
+        else "strict_rolling_reconstruction_from_later_bulk_capture"
+    )
+    # NB2 (#675 r1): a reconstruction-class origin is never a production
+    # trial receipt, even when produced without --rehearsal. The label is
+    # carried three ways (receipt_class, eligibility flag, warning) because
+    # the refresh artifact itself does not carry it.
+    production_receipt_eligible = bool(
+        not rehearsal and clean and receipt_class == "strict_rolling_post_observation"
+    )
+    receipt_warning = (
+        None
+        if production_receipt_eligible
+        else "NOT a production trial receipt: rehearsal="
+        f"{bool(rehearsal)}, working_tree_clean={bool(clean)}, "
+        f"receipt_class={receipt_class} (capture_observed_utc={live_obs_str}, "
+        f"origin_cutoff_utc={cutoff.isoformat().replace('+00:00', 'Z')})"
+    )
     producer_manifest: dict[str, Any] = {
         "version": VERSION,
         "issue": "#675",
@@ -307,11 +364,9 @@ def produce_live_ei_origin(
         "origin": origin.isoformat(),
         "mode": "strict_rolling",
         "rehearsal": bool(rehearsal),
-        "receipt_class": (
-            "strict_rolling_post_observation"
-            if capture_before_cutoff
-            else "strict_rolling_reconstruction_from_later_bulk_capture"
-        ),
+        "receipt_class": receipt_class,
+        "production_receipt_eligible": production_receipt_eligible,
+        "receipt_warning": receipt_warning,
         "capture_before_cutoff": bool(capture_before_cutoff),
         "capture_observed_utc": live_obs_str,
         "origin_cutoff_utc": cutoff.isoformat().replace("+00:00", "Z"),
@@ -329,6 +384,7 @@ def produce_live_ei_origin(
         "artifact_created": bool(published.created),
         "ratings_sha256": sha256_file(published.path / "ratings.csv"),
         "feed_dir": str(feed_dir) if feed_dir is not None else None,
+        "box_log_sha256": box_log_sha256,
         "crosswalk_dir": str(crosswalk_dir),
         "reconciled_dir": str(reconciled_dir),
         "live_max_game_date": (crosswalk_manifest.get("clocks") or {}).get("max_game_date"),
@@ -354,18 +410,23 @@ def produce_live_ei_origin(
 def _resolve_feed_dirs(
     args: argparse.Namespace,
 ) -> tuple[Path, Path, Path | None]:
-    """Resolve (crosswalk_dir, reconciled_dir, feed_dir) from CLI options."""
-    feed_dir: Path | None = args.feed_dir
-    crosswalk_dir: Path | None = args.crosswalk_dir
-    reconciled_dir: Path | None = args.reconciled_dir
+    """Resolve (crosswalk_dir, reconciled_dir, feed_dir) from CLI options.
+
+    NB3 (#675 r1): the feed must be named explicitly — ``--feed-dir`` or
+    both ``--crosswalk-dir`` and ``--reconciled-dir``. There is deliberately
+    NO fallback to the stale issue-303/304 directories: a December origin
+    must never be silently fit on the pre-December feed.
+    """
+    feed_dir: Path | None = getattr(args, "feed_dir", None)
+    crosswalk_dir: Path | None = getattr(args, "crosswalk_dir", None)
+    reconciled_dir: Path | None = getattr(args, "reconciled_dir", None)
     if feed_dir is not None:
         crosswalk_dir = crosswalk_dir or (feed_dir / "crosswalk")
         reconciled_dir = reconciled_dir or (feed_dir / "reconciled")
     if crosswalk_dir is None or reconciled_dir is None:
-        processed: Path = args.processed
-        crosswalk_dir = crosswalk_dir or (processed / "2026-27" / "issue-303-espn-box-crosswalk-v1")
-        reconciled_dir = reconciled_dir or (
-            processed / "2026-27" / "issue-304-silver-reconciled-v1"
+        raise LiveEIError(
+            "--feed-dir is required (or both --crosswalk-dir and "
+            "--reconciled-dir); refusing to default to a stale feed"
         )
     return crosswalk_dir, reconciled_dir, feed_dir
 
@@ -392,7 +453,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--feed-dir",
         type=Path,
         default=None,
-        help="live-feed-v1/<capture-date> dir from bil.data.live_2027_feed rebuild",
+        help="live-feed-v1/<capture-date> dir from bil.data.live_2027_feed rebuild "
+        "(required unless both --crosswalk-dir and --reconciled-dir are given)",
     )
     produce.add_argument("--crosswalk-dir", type=Path, default=None)
     produce.add_argument("--reconciled-dir", type=Path, default=None)
@@ -407,15 +469,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Permit a dirty working tree (recorded in the producer manifest)",
     )
-    produce.add_argument(
-        "--expected-config-id",
-        default=EI_REFRESH_CONFIG_ID_PIN,
-        help="Pinned lean-set EI refresh config identity (ADR-0079)",
-    )
+    # B1 (#675 r1): deliberately NO --expected-config-id CLI option. The
+    # CLI always runs under EI_REFRESH_CONFIG_ID_PIN (ADR-0079); the
+    # expected_config_id parameter of produce_live_ei_origin exists for
+    # synthetic tests/internal callers only and is not operator-overridable.
     args = parser.parse_args(argv)
     if args.command == "produce":
         origin = date.fromisoformat(args.origin)
-        crosswalk_dir, reconciled_dir, feed_dir = _resolve_feed_dirs(args)
+        try:
+            crosswalk_dir, reconciled_dir, feed_dir = _resolve_feed_dirs(args)
+        except LiveEIError as error:
+            produce.error(str(error))
         output_dir = args.output_dir or (
             args.processed / "2026-27" / "ei-live-v1" / origin.isoformat()
         )
@@ -427,7 +491,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             reconciled_dir=reconciled_dir,
             output_dir=output_dir,
             rehearsal=bool(args.rehearsal),
-            expected_config_id=args.expected_config_id,
             feed_dir=feed_dir,
         )
         print(
@@ -436,6 +499,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "version": manifest["version"],
                     "origin": manifest["origin"],
                     "receipt_class": manifest["receipt_class"],
+                    "production_receipt_eligible": manifest["production_receipt_eligible"],
                     "config_id": manifest["config_id"],
                     "artifact_id": manifest["artifact_id"],
                     "players": manifest["verification"]["checked_snapshot"]["players"],
