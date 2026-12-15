@@ -280,6 +280,7 @@ def parse_historical(pages: list[Page], published: datetime) -> HistoricalReport
     columns: list[float] = []
     teams: dict[tuple[date, str, str], _Team] = {}
     wrapped: dict[tuple[int, float], list[tuple[float, str]]] = defaultdict(list)
+    tails: dict[tuple[int, float], list[str]] = defaultdict(list)
     game_times: dict[tuple[date, str], time | None] = {}
     current_time: time | None = None
     out_of_order = False
@@ -308,11 +309,10 @@ def parse_historical(pages: list[Page], published: datetime) -> HistoricalReport
                 if not page_started and last_player is not None and last_player[0] is team:
                     # A two-line reason split by a page break: the tail prints alone at the
                     # top of the next page. Attach it to the previous page's last player.
+                    # Kept apart and appended after any two-line (±7 pt) head is joined.
                     owner, key = last_player
                     player = owner.players[key]
-                    owner.players[key] = replace(
-                        player, reason=" ".join(part for part in (player.reason, cells[6]) if part)
-                    )
+                    tails[(player.page, player.ordinate)].append(cells[6])
                     continued += 1
                     continue
                 if team is None:
@@ -374,6 +374,9 @@ def parse_historical(pages: list[Page], published: datetime) -> HistoricalReport
                 ]
                 if parts:
                     player = replace(player, reason=" ".join(parts))
+            tail = tails.get((player.page, player.ordinate))
+            if tail:
+                player = replace(player, reason=" ".join([player.reason, *tail]).strip())
             # Lines joined above (wrapped, continued or three-line) may end in a broken hyphen.
             player = replace(player, reason=join_hyphen_breaks(player.reason))
             players.append(player)

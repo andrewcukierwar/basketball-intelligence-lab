@@ -249,3 +249,22 @@ def test_three_line_reason_joins_lines_above_and_below_its_player():
         "Injury/Illness - Left Knee, Heel; Left Knee Bone Bruise, Left Heel Contusion"
     )
     assert history.attach_three_line_reasons(rows[:2]) == (rows[:2], 0)
+
+
+def test_page_continuation_extends_a_two_line_reason():
+    first = [
+        (500, TITLE),
+        (450, HEADER),
+        _row(420, "Utah Jazz", "Clarkson, Jordan", "Out", "Injury/Illness - Back; Spasms", GAME),
+        (407, [(350, "Injury/Illness - Right Index Finger;")]),
+        (400, [(210, "Smart, Marcus"), (290, "Out")]),
+        (393, [(350, "Partial Extensor Hood Tear; Injury")]),
+    ]
+    second = [(500, TITLE), (450, HEADER), (400, [(350, "Management")])]
+    report = history.parse_historical([first, second], PUBLISHED)
+    (utah,) = [item for item in report.submissions if item.team == "Utah Jazz"]
+    smart = [player for player in utah.players if player.name.startswith("Smart")][0]
+    assert smart.reason == (
+        "Injury/Illness - Right Index Finger; Partial Extensor Hood Tear; Injury Management"
+    )
+    assert utah.status == "reported" and report.page_continuations == 1
