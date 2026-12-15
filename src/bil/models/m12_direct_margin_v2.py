@@ -10,8 +10,9 @@ Lead-frozen design (#686):
   seasons. Each ``fold_label`` must map to exactly one ``season_start_year``
   and each season to exactly one fold label; the season of a game selects
   its fold. Game examples are built for *all* seasons present in the source
-  (subject to the pinned loader universe, see Limitations in the research
-  note), so the head for eval season ``Y`` warm-starts on matured games from
+  (default pinned darko loader universe 2018–2025; ``extended_universe``
+  switches to the additive BOX_PINS loader for pre-2018 history seasons),
+  so the head for eval season ``Y`` warm-starts on matured games from
   every earlier season in the source. No season or fold is hardcoded.
 * Features (home minus away, natural units, all known at origin):
   ``netdiff_slots`` (minutes-weighted slot-sum net diff exactly as #570),
@@ -949,6 +950,153 @@ def load_pace_csv_v2(path: Path) -> dict[int, PaceRow]:
     return out
 
 
+def _box_season_label(year: int) -> str:
+    """Raw snapshot directory label for a season-start year (``2012-13``)."""
+    return f"{int(year)}-{(int(year) + 1) % 100:02d}"
+
+
+def load_extended_games_and_logs(
+    data_root: Path, seasons: Sequence[int]
+) -> tuple[list[Any], dict[int, list[Any]], dict[str, Any]]:
+    """Extended game/minutes universe over the pinned BOX_PINS snapshots.
+
+    Additive loader for seasons outside the darko #536 loader universe
+    (2018–2025): for every requested season with a ``BOX_PINS`` pin
+    (2003–2025), games come from ``team_outcomes.team_games`` on the pinned
+    snapshot directory (the same function the darko loader uses, so
+    home/away orientation semantics are identical by construction) and
+    player logs from ``bil.features.box_build.load_appearances`` — both
+    fail-closed against the pinned player/team parquet SHA-256s. Logs are
+    also loaded for the season before the earliest requested one (when
+    pinned) so ``project_minutes`` season-opening fallback has history.
+    Seasons without a BOX_PINS pin are recorded and skipped, never guessed.
+    """
+    import duckdb
+
+    from bil.features.box_build import PLAYER_LOG, TEAM_LOG, load_appearances
+    from bil.models.lebron.luck import BOX_PINS
+    from bil.models.team_outcomes import team_games
+
+    wanted = sorted({int(s) for s in seasons})
+    wanted_set = set(wanted)
+    log_seasons = sorted(wanted_set | ({wanted[0] - 1} if wanted else set()))
+    without_pin = [y for y in log_seasons if y not in BOX_PINS]
+    pinned = [y for y in log_seasons if y in BOX_PINS]
+    games: list[Any] = []
+    logs: dict[int, list[Any]] = {}
+    per_season: dict[str, Any] = {}
+    with duckdb.connect(config={"threads": 2}) as conn:
+        for year in pinned:
+            snapshot, player_sha, team_sha = BOX_PINS[year]
+            directory = data_root / "raw" / _box_season_label(year) / snapshot
+            player_path = directory / PLAYER_LOG
+            team_path = directory / TEAM_LOG
+            if _sha256_file(player_path) != player_sha:
+                raise ValueError(f"{_box_season_label(year)} player pin drift")
+            if _sha256_file(team_path) != team_sha:
+                raise ValueError(f"{_box_season_label(year)} team pin drift")
+            season_games, team_counts = team_games(directory, year)
+            appearances, profile = load_appearances(conn, directory, season_start_year=year)
+            logs[year] = list(appearances)
+            if year in wanted_set:
+                games.extend(season_games)
+            per_season[str(year)] = {
+                "snapshot": snapshot,
+                "games_regular": int(sum(1 for g in season_games if not g.playoff)),
+                "games_playoff": int(sum(1 for g in season_games if g.playoff)),
+                "appearances": int(len(appearances)),
+                "team_log_counts": {k: int(v) for k, v in team_counts.items()},
+                "appearance_profile": {k: int(v) for k, v in profile.items()},
+                "player_sha256_verified": player_sha,
+                "team_sha256_verified": team_sha,
+                "in_wanted_seasons": bool(year in wanted_set),
+            }
+    games.sort(key=lambda g: (int(g.season), g.day, str(g.game_id)))
+    info: dict[str, Any] = {
+        "loader": "box_pins_extended_games_and_logs",
+        "seasons_requested": wanted,
+        "seasons_loaded_games": [y for y in pinned if y in wanted_set],
+        "log_seasons_loaded": pinned,
+        "seasons_without_box_pin": without_pin,
+        "per_season": per_season,
+    }
+    return games, logs, info
+
+
+def build_pace_rolling_extended(
+    data_root: Path, seasons: Sequence[int]
+) -> tuple[dict[int, PaceRow], dict[str, Any]]:
+    """#553 rolling_team refit with scheduled games extended beyond canonical.
+
+    History (shared targets + fixed controls) stays exactly the pinned
+    canonical ``load_verified_season_data`` universe — the same inputs the
+    pinned #553 CSV was generated from — so predictions on canonical
+    seasons are unchanged. Requested non-canonical seasons (2011/2013/2017
+    box pins) contribute *scheduled* games from their pinned box logs;
+    their rolling arms then carry strictly-earlier canonical history
+    (prior-season/league fallbacks per #553 semantics) because no admitted
+    possession targets are registered for them here.
+    """
+    import duckdb
+
+    from bil.data.pace_four_factors import load_box_team_games
+    from bil.models.lebron.luck import BOX_PINS, season_sources
+    from bil.models.m12_pace import (
+        build_fixed_controls,
+        load_verified_season_data,
+        predict_schedule,
+        scheduled_games_from_boxes,
+        shared_game_targets,
+    )
+
+    wanted = sorted({int(s) for s in seasons})
+    loaded = load_verified_season_data(data_root)
+    canonical_years = {int(s.year) for s in season_sources()}
+    extra_years = [y for y in wanted if y not in canonical_years and y in BOX_PINS]
+    scheduled_all = list(loaded.scheduled)
+    extra_counts: dict[str, Any] = {}
+    for year in extra_years:
+        snapshot, _player_sha, team_sha = BOX_PINS[year]
+        directory = data_root / "raw" / _box_season_label(year) / snapshot
+        team_path = directory / "team_game_logs.parquet"
+        if _sha256_file(team_path) != team_sha:
+            raise ValueError(f"{_box_season_label(year)} team pin drift (pace)")
+        boxes = load_box_team_games(team_path, source="historical_box")
+        home_map: dict[tuple[str, str], bool] = {}
+        with duckdb.connect(config={"threads": 2}) as db:
+            for gid, team, home in db.execute(
+                "SELECT game_id, team_id, home FROM read_parquet(?)", [str(team_path)]
+            ).fetchall():
+                truthy = home is True or home == 1 or str(home).lower() == "true"
+                home_map[(str(gid), str(team))] = bool(truthy and home is not None)
+        extra_scheduled, counts = scheduled_games_from_boxes(boxes, home_map)
+        scheduled_all.extend(extra_scheduled)
+        extra_counts[str(year)] = {k: int(v) for k, v in counts.items()}
+    shared, _accounting = shared_game_targets(loaded.targets, loaded.home_by_game_team)
+    fixed = build_fixed_controls(shared, loaded.boxes)
+    predictions = predict_schedule(scheduled_all, shared, fixed, seasons=wanted)
+    out: dict[int, PaceRow] = {}
+    per_season: dict[str, int] = {}
+    for pred in predictions:
+        gid = int(pred.game_id) if pred.game_id.isdigit() else int(float(pred.game_id))
+        out[gid] = PaceRow(
+            rolling_team=float(pred.pace_by_arm["rolling_team"]),
+            candidate=float(pred.pace_by_arm.get("candidate", pred.pace_by_arm["rolling_team"])),
+        )
+        key = str(int(pred.season_start_year))
+        per_season[key] = int(per_season.get(key, 0)) + 1
+    info: dict[str, Any] = {
+        "source": "m12_pace.predict_schedule rolling_team refit (canonical history; extended scheduled)",
+        "seasons_requested": wanted,
+        "canonical_history_seasons": sorted(canonical_years),
+        "extra_scheduled_seasons_from_box_pins": extra_years,
+        "extra_scheduled_counts": extra_counts,
+        "predictions_by_season": per_season,
+        "n_predictions": int(len(out)),
+    }
+    return out, info
+
+
 def build_pace_rolling(data_root: Path, seasons: Sequence[int]) -> dict[int, PaceRow]:
     """Regenerate #553 rolling_team pace via ``m12_pace.predict_schedule``.
 
@@ -1156,15 +1304,20 @@ def load_turnover_predictions(
         load_seasons,
         weekly_walk_forward,
     )
+    from bil.models.lebron.luck import season_sources
 
-    seasons = sorted({int(s) for s in history_seasons} | {int(s) for s in eval_seasons})
+    capable = {int(s.year) for s in season_sources()}
+    requested = sorted({int(s) for s in history_seasons} | {int(s) for s in eval_seasons})
+    seasons = [y for y in requested if y in capable]
+    skipped_seasons = [y for y in requested if y not in capable]
+    eval_capable = [int(s) for s in eval_seasons if int(s) in capable]
     rows, _events, _forecasts, audit = load_seasons(data_root, seasons=tuple(seasons))
     preds, failures, meta = weekly_walk_forward(
         rows,
         "logistic",
         {"lam": float(TOV_LOGISTIC_LAM)},
         tuple(BASE_FEATURES) + tuple(ROLE_FEATURES),
-        tuple(int(s) for s in eval_seasons),
+        tuple(eval_capable),
         seeds=(535,),
         dev_fail_closed=False,
     )
@@ -1176,7 +1329,9 @@ def load_turnover_predictions(
         "lam": float(TOV_LOGISTIC_LAM),
         "features": "BASE_FEATURES + ROLE_FEATURES (48)",
         "seasons_loaded": seasons,
+        "seasons_skipped_no_canonical_turnover_source": skipped_seasons,
         "eval_seasons": [int(s) for s in eval_seasons],
+        "eval_seasons_with_turnover_source": eval_capable,
         "history_seasons": [int(s) for s in history_seasons],
         "weekly_meta": meta,
         "n_failures": int(len(failures)),
@@ -1200,16 +1355,24 @@ def build_examples_v2(
     tov_by_game: Mapping[tuple[int, str], float] | None = None,
     minutes_provider: MinutesProvider | None = None,
     seasons: Sequence[int] | None = None,
+    extended_universe: bool = False,
 ) -> tuple[list[GameExampleV2], dict[str, Any]]:
     """Build regular-season examples for every ratings season (loader games).
 
-    Mirrors #570's builder (same pinned darko loader, same strictly-earlier
-    as-of ratings, same ``project_minutes`` parity rule) generalised: all
-    seasons in the ratings source, neutral sites honoured, context joined
-    from the pinned ledger, pace = #553 rolling_team, turnover rates joined
-    when supplied. Games missing context/turnover/pace keep the example
-    with flagged neutral substitutions and are counted -- never dropped
-    silently. ``minutes_provider=None`` selects the pure39 parity view.
+    Mirrors #570's builder (same strictly-earlier as-of ratings, same
+    ``project_minutes`` parity rule) generalised: all seasons in the ratings
+    source, neutral sites honoured, context joined from the pinned ledger,
+    pace = #553 rolling_team, turnover rates joined when supplied. Games
+    missing context/turnover/pace keep the example with flagged neutral
+    substitutions and are counted -- never dropped silently.
+    ``minutes_provider=None`` selects the pure39 parity view.
+
+    ``extended_universe=False`` (default) uses the pinned darko #536 loader
+    (2018–2025) — the #570 parity path, unchanged. ``True`` switches the
+    game/minutes universe to the additive BOX_PINS loader
+    (``load_extended_games_and_logs``, 2003–2025 pins), which yields
+    examples for pre-2018 seasons (e.g. 2012–2017 history folds) with the
+    same ``team_games`` orientation semantics.
     """
     from bil.models.darko import validation as darko
     from bil.models.expected_impact_outer import ADDENDUM, parse_config
@@ -1217,14 +1380,20 @@ def build_examples_v2(
     from bil.models.team_outcomes import BoxIndex
 
     wanted = {int(s) for s in seasons} if seasons is not None else set(ratings.seasons)
-    logs, all_games = darko._load_all_logs_and_games(
-        data_root / "raw", parse_config(ADDENDUM.read_text())
-    )
+    extended_info: dict[str, Any] | None = None
+    if extended_universe:
+        all_games, logs, extended_info = load_extended_games_and_logs(data_root, sorted(wanted))
+    else:
+        logs, all_games = darko._load_all_logs_and_games(
+            data_root / "raw", parse_config(ADDENDUM.read_text())
+        )
     if minutes_provider is None:
         provider: MinutesProvider = Pure39Minutes(BoxIndex.build(logs))
     else:
         provider = minutes_provider
     counts: dict[str, Any] = {
+        "loader": "extended_box_pins_2003_2025" if extended_universe else "darko_2018_2025",
+        "extended_loader_info": extended_info,
         "loader_games_total": int(len(all_games)),
         "loader_games_in_ratings_seasons_regular": 0,
         "examples_built": 0,
@@ -1626,6 +1795,7 @@ def run_evidence_v2(
     turnover_history_seasons: Sequence[int] = (2019, 2020, 2021),
     include_turnover: bool = True,
     bootstrap_draws: int = BOOTSTRAP_DRAWS,
+    extended_universe: bool = False,
 ) -> dict[str, Any]:
     """Full real-data run: build, walk-forward score, compare, assemble evidence."""
     from bil.evaluation.m12_panels import holm_family
@@ -1636,7 +1806,10 @@ def run_evidence_v2(
     if pace_csv is not None and refit_pace:
         raise ValueError("--pace-csv and --refit-pace are mutually exclusive")
     pace_info: dict[str, Any]
-    if refit_pace:
+    if refit_pace and extended_universe:
+        pace_by_game, pace_ext_info = build_pace_rolling_extended(data_root, present_seasons)
+        pace_info = {"n_games": len(pace_by_game), **pace_ext_info}
+    elif refit_pace:
         pace_by_game = build_pace_rolling(data_root, present_seasons)
         pace_info = {
             "source": "m12_pace.predict_schedule rolling_team refit",
@@ -1671,6 +1844,7 @@ def run_evidence_v2(
         pace_by_game=pace_by_game,
         context_by_game=context_by_game,
         tov_by_game=tov_by_game,
+        extended_universe=bool(extended_universe),
     )
     # Fail-closed margin cross-check against the fixture on aligned keys.
     margin_by_game: dict[int, float] = fixture["margin_by_game"]
@@ -1809,13 +1983,14 @@ def run_evidence_v2(
             "comparators": "fixture ten-arm ensemble + team_daily + 10 M11 arms on identical regular-season keys (margin records)",
             "dev_folds": "2021/2022 vs prior_only_team/b2b_control via m12_panels when ratings cover them; unavailable on v1 #548 ratings (see dev_panel block)",
             "known_limitations": [
-                "loader universe is the pinned darko #536 loader (2018-2025); ratings seasons outside it are parsed and counted but yield no examples until a loader extension lands",
+                "loader universe: default darko #536 loader (2018-2025); --extended-universe switches to the additive BOX_PINS loader (2003-2025 pins) for pre-2018 history seasons, with orientation verified against the darko loader on the 2018-2025 overlap",
                 "context ledger is a retrospective date proxy; altitude flag is Denver/SLC venue only",
                 "arm (d) has no historical records (n=0); live #170/#489 views are synthetic/live only",
                 "exploratory 2022-23 #548 fold is warm-start/OOF pool only, not a dev claim",
             ],
         },
         "inputs": {
+            "extended_universe": bool(extended_universe),
             "ratings_csv": {
                 "path": str(ratings_csv),
                 "sha256": ratings.sha256,
@@ -1924,6 +2099,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="withhold turnover channel (arm c then has flagged priors only; not for claims)",
     )
     parser.add_argument("--bootstrap-draws", type=int, default=BOOTSTRAP_DRAWS)
+    parser.add_argument(
+        "--extended-universe",
+        action="store_true",
+        help="BOX_PINS extended game/minutes universe (pre-2018 history seasons; pinned sha-verified)",
+    )
     args = parser.parse_args(argv)
     output: Path = args.output.resolve()
     _require_outside_repo(output)
@@ -1942,6 +2122,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         turnover_history_seasons=history_seasons,
         include_turnover=not bool(args.no_turnover),
         bootstrap_draws=int(args.bootstrap_draws),
+        extended_universe=bool(args.extended_universe),
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x", encoding="utf-8") as handle:

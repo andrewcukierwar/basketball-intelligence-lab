@@ -3,7 +3,7 @@
 **December 15, 2026 · Original design (lead-frozen) · retrospective replay (development evidence) · no prospective claim**
 
 Module: `src/bil/models/m12_direct_margin_v2.py` (`bil.models.m12_direct_margin_v2`, version
-`m12-direct-margin-v2-issue-686-v1`, SHA-256 `0b6fd9797de21033b30f220aaf467eb0d38d8fad28922c21726900e79be1cb1b`).
+`m12-direct-margin-v2-issue-686-v1`, SHA-256 `8ba4c550680daa377f43c98c69da1061c8354b3e326821e11ba841a76b3b95af`).
 Tests: `tests/test_m12_direct_margin_v2.py` (12 synthetic tests, data-free). Parent: #667.
 This module is additive: the frozen #570 module (`m12_direct_margin.py`) is imported and reused
 (slot-sum netdiff, fixture loader, key alignment helpers), never modified. Gold 2023–25 was
@@ -161,13 +161,9 @@ slope from 1.187 (a) to ≈1.04–1.06 (b/c), but the 2023–24 fold remains und
 
 ## Limitations
 
-- **Loader universe (the one deviation from "accepts 2012–2025 without changes").** The ratings
-  contract, season handling, warm start and dev-panel path are season-general, but game/minutes
-  examples come from the pinned darko #536 loader, whose universe is 2018–2025. Ratings seasons
-  outside it (e.g. a future 2012–2017 history block) are parsed, sha-verified and counted in
-  `ratings_seasons_without_loader_games`, but yield no examples until a loader extension lands.
-  Dev folds 2021/2022 and Gold/Silver are inside the universe, so the planned Core-4 rerun
-  (dev + Gold/Silver scoring) works unchanged; only pre-2018 warm-start depth is affected.
+- **Loader universe.** Default examples come from the pinned darko #536 loader (2018–2025).
+  `--extended-universe` switches to the additive BOX_PINS loader (below) for pre-2018 history
+  seasons; defaults are unchanged and reproduce this note's numbers exactly.
 - The context ledger is a retrospective date proxy; the altitude flag is a Denver/SLC venue
   proxy only (weakly identified, per #561). No causal claim is made for any context column.
 - Pace coverage: the cached #553 CSV covers 2021–2025; earlier ratings seasons need
@@ -201,3 +197,37 @@ Reference run (this note): evidence JSON SHA-256
 inside is non-byte-reproducible), 14.2 s wall at 2 threads under a heavy-run slot, peak RSS
 ≈0.98 GiB. The lead reruns the identical CLI on the Core-4 v2 ratings CSV (2012–2025) when
 #684 lands; `--ratings-sha256` then pins that file instead.
+
+## Follow-up: Core-4 history universe (2012–2017 examples, extended pace)
+
+Additive extension (same module; default path untouched): `--extended-universe` loads games and
+player logs from the pinned `BOX_PINS` snapshots (2003–2025, player/team parquet SHAs verified
+fail-closed) via the same `team_games`/`load_appearances` functions the darko loader uses, and
+`--refit-pace --extended-universe` refits #553 rolling pace with scheduled games extended to
+non-canonical BOX_PINS seasons (2011/2013/2017) over the unchanged canonical history.
+
+**Experimental verification (probe `/Volumes/Mini SSD/bil-m12v2-out/686/probe.json`, heavy slot,
+peak RSS 0.72 GiB):**
+
+- Regular-game counts from the pinned boxes: 2012: 1,229 (one game malformed in the snapshot),
+  2013–2017: 1,230 each; 2018–2025 match the darko universe exactly. 2017 regular games are
+  complete in box data (1,230) even though its possessions are partial.
+- **Orientation:** all 10,191 darko-loader games (2018–2025) are present in the extended loader
+  with identical `(season, day, home, away, margin, playoff)` — **0 mismatches**. A 2,090
+  team-game `project_minutes` sample also matches exactly (max diff 0.0).
+- **Pace parity:** extended refit vs the pinned #553 CSV on 2021–2025: 6,150/6,150 games,
+  `rolling_team` and `candidate` max abs diff **0.0**. Coverage 2012–2017: 1,229 + 1,230×5
+  predictions, 0 fallbacks in the fabricated-ratings example probe (7,379 examples built,
+  0 missing context/minutes/pace; 2013/2017 pace uses strictly-earlier canonical history —
+  prior-season/league carry per #553, since no admitted possession targets are registered for
+  those seasons here). Turnover rates for 2013/2017 remain prior-flagged (no canonical #640
+  source; recorded in evidence `seasons_skipped_no_canonical_turnover_source`).
+- **Synthetic rule test:** `test_head_for_season_y_uses_only_earlier_seasons_matured_games`
+  asserts the first 2022 checkpoint trains on exactly the 140 matured 2020+2021 games and is
+  invariant to 2022 outcomes and not-yet-matured games.
+- **No regression:** the default-mode rerun (`evidence-v2.json`, SHA-256
+  `388a4dc0f43f76a5a0141bdd0fff8122f7b8ada24401cfe80ea7af4f1827c567`) reproduces every number in
+  the first evidence exactly (0 diffs across folds/pooled/Silver/pool/dev blocks), and an
+  extended-mode smoke run is likewise 0-diff vs the darko smoke. Core-4 rerun command: add
+  `--extended-universe` (and `--refit-pace` instead of `--pace-csv` unless an extended pace CSV
+  is supplied) to the CLI above.

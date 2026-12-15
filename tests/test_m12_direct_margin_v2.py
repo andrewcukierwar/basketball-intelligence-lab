@@ -23,13 +23,16 @@ from bil.models.m12_direct_margin_v2 import (
     MappingAvailabilityMinutes,
     OOFRecord,
     Pure39Minutes,
+    _box_season_label,
     arm_metrics_v2,
     build_context_by_game,
     dev_panel_evaluation,
+    eligible_pool,
     feature_penalties,
     feature_row,
     fit_head_v2,
     fit_platt,
+    load_extended_games_and_logs,
     load_pace_csv_v2,
     load_ratings_source,
     score_all_seasons,
@@ -411,6 +414,54 @@ def test_dev_panel_unavailable_without_dev_ratings() -> None:
     result = dev_panel_evaluation(examples, {ARM_A: {}})
     assert result["available"] is False
     assert result["seasons_present_in_examples"] == [2023]
+
+
+def test_head_for_season_y_uses_only_earlier_seasons_matured_games() -> None:
+    """Core-4 warm-start rule: season-<Y matured games only at Y's first checkpoint."""
+    s2020 = _series(70, season=2020, start=date(2020, 10, 20), gid0=100)
+    s2021 = _series(70, season=2021, start=date(2021, 10, 19), gid0=1100)
+    s2022 = _series(70, season=2022, start=date(2022, 10, 18), gid0=2100)
+    pool = s2020 + s2021 + s2022
+    checkpoint = date(2022, 10, 18).toordinal()  # first 2022 game day
+    spec = ARM_SPECS[ARM_A]
+    eligible = eligible_pool(pool, checkpoint_ord=checkpoint, eval_season=2022)
+    assert eligible and all(e.season < 2022 for e in eligible)
+    assert len(eligible) == 140  # every 2020+2021 game is matured by Oct 2022
+    head = fit_head_v2(pool, checkpoint_ord=checkpoint, eval_season=2022, spec=spec)
+    assert head.n_train == 140
+    assert head.train_max_known_ord is not None and head.train_max_known_ord < checkpoint
+    # Mutating every 2022 outcome (and adding not-yet-matured games) cannot move the head.
+    mutated = [
+        _ex(e.game_id, e.day, season=e.season, margin=999.0, netdiff=e.netdiff_slots)
+        if e.season == 2022
+        else e
+        for e in pool
+    ]
+    mutated += [
+        _ex(9901, date(2022, 10, 17), season=2021, margin=999.0, netdiff=999.0),
+        _ex(9902, date(2022, 10, 25), season=2022, margin=999.0, netdiff=999.0),
+    ]
+    head2 = fit_head_v2(mutated, checkpoint_ord=checkpoint, eval_season=2022, spec=spec)
+    assert head2.n_train == head.n_train
+    assert head2.coefficient("netdiff_slots") == pytest.approx(head.coefficient("netdiff_slots"))
+    assert head2.intercept == pytest.approx(head.intercept)
+    # Walk-forward ledger agrees: first 2022 checkpoint of every arm trains on 140 games.
+    scores = score_all_seasons(pool)
+    for arm in (ARM_A, ARM_B, ARM_C):
+        first = scores[arm][2022].checkpoints[0]
+        assert first["n_train"] == 140
+        assert first["checkpoint_before_ok"] is True
+
+
+def test_extended_loader_label_and_missing_pin_skip(tmp_path: Path) -> None:
+    assert _box_season_label(2012) == "2012-13"
+    assert _box_season_label(2017) == "2017-18"
+    assert _box_season_label(2025) == "2025-26"
+    # 1999 has no BOX_PINS pin: recorded and skipped without touching the data tree.
+    games, logs, info = load_extended_games_and_logs(tmp_path, [1999])
+    assert games == [] and logs == {}
+    assert info["seasons_without_box_pin"] == [1998, 1999]
+    assert info["seasons_loaded_games"] == []
 
 
 def test_arm_metrics_probability_fields() -> None:
