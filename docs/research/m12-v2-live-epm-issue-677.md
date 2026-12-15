@@ -12,13 +12,15 @@ standards.
   max |Δ| = 0.0 on `o_impact`, `d_impact`, `total_impact`, native `level`,
   `gamma_0..7`, `cold_o`, `cold_d` (1,052 common players, 0 roster differences,
   696 scored rows).
-- **Timed rehearsal (b) — pass.** Origins 2026-11-15 and 2026-11-30 from the
-  default reconciled dir (15.4 s build+fits; fits <1 s) and December origin
-  2026-12-10 from the `#675` live-feed rebuild (15.0 s), republished under
-  `epm-v2-live-v2` with the stable method digest. Peaks on the successful
-  v2 runs: 3,997 MiB (Nov) / 4,004 MiB (Dec) — inside <240 s / <4 GiB but
-  close; several attempts tripped the fail-closed guard and aborted with
-  no output (see Limitations).
+- **Timed rehearsal (b) — pass.** Scheduled origins are validated against
+  the pinned schedule denominator and fit on rows strictly before the
+  origin, whether or not the feed has reached it. Published under
+  `epm-v2-live-v3` (one stable digest `17443834…`): 2026-11-15 / 2026-11-30
+  from the default reconciled dir, 2026-12-10 and feed-ahead 2026-12-14
+  (feed max 2026-12-10, staleness 4 days, 0 scored rows) from the `#675`
+  live-feed rebuild. Runs took 14–17 s; peaks 4,043 MiB (Nov, under load)
+  and 2,785 MiB (Dec, after freeing history frames earlier) — inside
+  <240 s / <4 GiB on successful runs; guard trips abort fail-closed.
 - **M11 contract load (c) — pass.** Each origin parquet loads through
   `canonical_parquet("epm_v2", <stable method digest>, path)` +
   `checked_snapshot` (the `m12_qualify` clock/config checks) and `with_heads`
@@ -79,8 +81,9 @@ atomic `mkdir` before staging; failure removes the claimed dir):
 `player_id`, `o_impact`, `d_impact`, `total_impact`, ordered by player),
 `heads.parquet` (`level`, `gamma_0..7`, `cold_o`, `cold_d`), and
 `manifest.json` (stable method digest, frozen pins, solver/cold-proxy audit,
-per-origin `input_digest`, `reconciled_dir`/`box_dir`, file SHA-256s, fit
-seconds, peak RSS).
+per-origin `input_digest`, `reconciled_dir`/`box_dir`, validated
+`schedule_path` + `scheduled_games`, `feed_max_date` + `staleness_days`,
+file SHA-256s, fit seconds, peak RSS).
 
 ### Identity split (review r1 blocker fix)
 
@@ -89,7 +92,8 @@ seconds, peak RSS).
   SHA-256, season, arm/window/ridges/decay, SPM pin `1025774a…edd90`, frozen
   configuration SHA-256 `0745cf52…b633`, freeze SHA-256, and the cold-head
   definition (peer rule, 20 peers/role, 250 exposure limit). Current value
-  `7b202f49…d5b5`, identical for 2026-11-15, 2026-11-30 and 2026-12-10. Any
+  `17443834…ed9c` (module SHA `b94c4e75…5666`), identical for 2026-11-15,
+  2026-11-30, 2026-12-10 and feed-ahead 2026-12-14. Any
   method-constant change changes it (unit-tested); it never equals a frozen
   ten-arm hash (refused at runtime). Per-origin feed inputs — including rows
   after the origin — never enter it.
@@ -98,29 +102,32 @@ seconds, peak RSS).
   logs digests, SPM manifest/fit SHAs, `reconciled_dir`, `box_dir`, plus a
   combined `input_digest_sha256`. November `89ba5374…`, December
   `3e59d228…`.
-- The earlier v1 publication (`epm-v2-live-v1`) used a per-rebuild digest
-  over the whole rows file and is **deprecated**; do not register it.
+- The earlier v1/v2 publications are **deprecated** (v1: per-rebuild digest;
+  v2: pre-schedule-validation code). Do not register them; v3 supersedes both
+  with bit-identical ratings where origins overlap (max |Δ| 0.0 vs v2).
 
 ## Results (Experimental)
 
 Parity (2025-11-15, frozen export `data/processed/epm_v2/outer-v1/2025`):
 1,052 players both sides, max |Δ| 0.0 on every field listed above, 15.1 s,
-peak 3,290.4 MiB. Full JSON:
+peak 3,290.4 MiB (rerun after the v3 changes: still exact, 13.5 s). Full JSON:
 `/Volumes/Mini SSD/bil-m12v2-out/677/parity-2025-11-15.json` (scratch area).
 
-Rehearsals (current output root `data/processed/2026-27/epm-v2-live-v2`;
-all origins carry the stable method digest `7b202f49…d5b5` and ratings
-bit-identical to the deprecated v1 publication):
+Rehearsals (current output root `data/processed/2026-27/epm-v2-live-v3`;
+all origins carry the stable method digest `17443834…ed9c` and ratings
+bit-identical to the deprecated v2 publication where origins overlap):
 
 | Origin | Source rows | Players | Scored rows | Fit s | Notes |
 |---|---|---|---|---|---|
 | 2026-11-15 | issue-304 reconciled (60,241 rows / 303 games) | 1,085 | 1,810 | 0.85 | cold proxy supported (82/82 peers); input `89ba5374…` |
 | 2026-11-30 | same | 1,086 | 1,347 | 0.76 | cold proxy supported (79/78 peers); input `89ba5374…` |
-| 2026-12-10 | live-feed-v1/2026-12-14 rebuild (70,487 rows / 355 games) | 1,089 | 2,564 | 1.11 | cold proxy supported (79/79 peers); input `3e59d228…` |
+| 2026-12-10 | live-feed-v1/2026-12-14 rebuild (70,487 rows / 355 games) | 1,089 | 2,564 | 1.11 | cold proxy supported (79/79 peers); input `3e59d228…`; staleness 0 |
+| 2026-12-14 | same feed (max date 2026-12-10) | 1,089 | 0 | — | feed-ahead scheduled origin (11 games); staleness 4 days |
 
-v2 republication peaks: November run 3,997.2 MiB, December run
-4,004.2 MiB (both under the 4 GiB guard; two earlier November attempts
-tripped it and aborted with no output).
+v3 peaks: November run 4,043.2 MiB and December run 2,784.6 MiB (history
+frames freed before the design build); both under the 4 GiB guard. Peak is
+load-variable: an accidental unslotted 2027-02-14 probe and two earlier
+November attempts tripped the guard post-fit and aborted with no output.
 
 Universe for the November run: 3,891,510 rows (2025 season 223,996 rows;
 2026 season 60,241). Solver converged (`stop=2`, 28–29 iterations over
@@ -164,5 +171,5 @@ python -m bil.models.epm.v2_live_2027 --mode parity --season 2025 \
 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
 python -m bil.models.epm.v2_live_2027 --data <data> --season 2026 \
   --origin 2026-11-15 --origin 2026-11-30 \
-  --output-root <data>/processed/2026-27/epm-v2-live-v2
+  --output-root <data>/processed/2026-27/epm-v2-live-v3
 ```

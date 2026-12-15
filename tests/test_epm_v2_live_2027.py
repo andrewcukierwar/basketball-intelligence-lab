@@ -300,7 +300,7 @@ def test_output_guard_allows_only_authorized_repo_tree(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     outside = tmp_path / "out" / "epm-v2-live-v2" / "2026-11-15"
     assert live.ensure_output_allowed(outside, repo=repo) == outside.resolve()
-    for series in ("v1", "v2"):
+    for series in ("v1", "v2", "v3"):
         allowed = repo / f"data/processed/2026-27/epm-v2-live-{series}/2026-11-15"
         assert live.ensure_output_allowed(allowed, repo=repo) == allowed.resolve()
     with pytest.raises(ValueError, match="refusing output inside the repo"):
@@ -341,6 +341,65 @@ def test_write_live_origin_shares_method_digest_across_inputs(tmp_path: Path) ->
         manifests.append(json.loads((path / "manifest.json").read_text()))
     assert {m["config_hash"] for m in manifests} == {digest}
     assert manifests[0]["input_digest_sha256"] != manifests[1]["input_digest_sha256"]
+
+
+def _write_schedule(tmp_path: Path) -> Path:
+    import duckdb
+
+    path = tmp_path / "schedule.parquet"
+    with duckdb.connect() as conn:
+        conn.execute("CREATE TABLE t (game_id VARCHAR, game_date DATE, game_type VARCHAR)")
+        conn.executemany(
+            "INSERT INTO t VALUES (?, ?, ?)",
+            [
+                ("0022600001", date(2026, 12, 14), "regular_season"),
+                ("0022600002", date(2026, 12, 14), "regular_season"),
+                ("0012600001", date(2026, 12, 13), "preseason"),
+                ("0062600001", date(2026, 12, 15), "cup_final"),
+            ],
+        )
+        conn.execute(f"COPY t TO '{path}' (FORMAT PARQUET)")
+    return path
+
+
+def test_validate_scheduled_origins_fails_closed(tmp_path: Path) -> None:
+    path = _write_schedule(tmp_path)
+    counts = live.validate_scheduled_origins([date(2026, 12, 14)], path)
+    assert counts == {"2026-12-14": 2}
+    for bad in (date(2026, 12, 13), date(2026, 12, 15), date(2026, 12, 16)):
+        with pytest.raises(ValueError, match="not scheduled regular-season"):
+            live.validate_scheduled_origins([bad], path)
+    with pytest.raises(FileNotFoundError):
+        live.validate_scheduled_origins([date(2026, 12, 14)], tmp_path / "nope.parquet")
+
+
+def test_validate_scheduled_origins_checks_manifest_sha(tmp_path: Path) -> None:
+    import json
+
+    from bil.data.pilot_sources import sha256_file
+
+    path = _write_schedule(tmp_path)
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"sources": {"schedule": {"sha256": sha256_file(path)}}})
+    )
+    assert live.validate_scheduled_origins([date(2026, 12, 14)], path) == {"2026-12-14": 2}
+    (tmp_path / "manifest.json").write_text(
+        json.dumps({"sources": {"schedule": {"sha256": "0" * 64}}})
+    )
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        live.validate_scheduled_origins([date(2026, 12, 14)], path)
+
+
+def test_pop_due_origins_and_feed_staleness() -> None:
+    pending = [date(2026, 12, 10), date(2026, 12, 14)]
+    assert live.pop_due_origins(pending, date(2026, 12, 9)) == []
+    assert live.pop_due_origins(pending, date(2026, 12, 10)) == [date(2026, 12, 10)]
+    # Feed-ahead origin becomes due at the terminal calendar day, after reveals.
+    assert live.pop_due_origins(pending, date(2027, 7, 1)) == [date(2026, 12, 14)]
+    assert pending == []
+    assert live.feed_staleness(date(2026, 12, 14), date(2026, 12, 10)) == 4
+    assert live.feed_staleness(date(2026, 11, 15), date(2026, 11, 30)) == -15
+    assert live.feed_staleness(date(2026, 11, 15), None) is None
 
 
 def test_write_live_origin_refuses_empty_placeholder_dir(tmp_path: Path) -> None:

@@ -22,21 +22,24 @@ Live standings carry a STABLE method digest as the canonical ``config_hash``
 (never a frozen arm hash, identical across origins/rebuilds of the same
 method) in canonical M11 parquet (``model_id='epm_v2'``, ``clock_type='pregame'``,
 ``fit_through = as_of_date - 1 day``) plus per-origin ``heads.parquet`` and
-``manifest.json`` recording per-origin ``input_digest`` feed SHAs. Every fit
-uses rows strictly before its origin; the outcome clock reveals a day only
-after that day's ratings are written.
+``manifest.json`` recording per-origin ``input_digest`` feed SHAs. Origins
+are explicit scheduled game days (validated against the pinned schedule
+denominator, fail-closed), fit on rows strictly before the origin whether
+or not the feed has reached it; the outcome clock reveals a day only after
+that day's ratings are written.
 
 Run (heavy: hold a resource slot, 2 threads, scratch on the data volume)::
 
     OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
     python -m bil.models.epm.v2_live_2027 --data <data> --season 2026 \
       --origin 2026-11-15 --origin 2026-11-30 \
-      --output-root <data>/processed/2026-27/epm-v2-live-v2
+      --output-root <data>/processed/2026-27/epm-v2-live-v3
 """
 
 from __future__ import annotations
 
 import argparse
+import gc
 import json
 import shutil
 from dataclasses import replace
@@ -92,9 +95,11 @@ LIVE_MAX_RSS_MIB = 4096.0
 RECONCILED_REL = Path("processed/2026-27/issue-304-silver-reconciled-v1")
 BOX_REL = Path("processed/2026-27/issue-303-espn-box-crosswalk-v1")
 FROZEN_2025_REL = Path("processed/epm_v2/outer-v1/2025")
+SCHEDULE_REL = Path("processed/2026-27/schedule-denominator-v1/2026-12-14/schedule.parquet")
 ALLOWED_REPO_OUTPUT_RELS = (
     Path("data/processed/2026-27/epm-v2-live-v1"),
     Path("data/processed/2026-27/epm-v2-live-v2"),
+    Path("data/processed/2026-27/epm-v2-live-v3"),
 )
 RECONCILED_ROWS_NAME = "model_row_2026_27_reconciled.parquet"
 
@@ -208,6 +213,53 @@ def build_input_digest(
     }
     combined = sha256(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()
     return core, combined
+
+
+# --- scheduled origins (feed-independent) -------------------------------------------------------
+
+
+def validate_scheduled_origins(origins: list[date], schedule_path: Path) -> dict[str, int]:
+    """Fail closed unless every origin is a scheduled regular-season game day.
+
+    The pinned denominator's sibling ``manifest.json`` (when present) must
+    match the schedule file SHA-256. Regular season = ``left(game_id, 3) =
+    '002'`` (1,230 games in the 2026-12-14 pin), regardless of whether the
+    feed has reached that date yet.
+    """
+    if not schedule_path.is_file():
+        raise FileNotFoundError(schedule_path)
+    manifest_path = schedule_path.parent / "manifest.json"
+    if manifest_path.is_file():
+        manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
+        expected = manifest.get("sources", {}).get("schedule", {}).get("sha256")
+        if expected is not None and sha256_file(schedule_path) != expected:
+            raise ValueError(f"schedule denominator SHA-256 mismatch: {schedule_path}")
+    with duckdb.connect() as conn:
+        rows = conn.execute(
+            "SELECT CAST(game_date AS DATE), count(*) FROM read_parquet(?) "
+            "WHERE left(game_id, 3) = '002' GROUP BY 1",
+            [str(schedule_path)],
+        ).fetchall()
+    counts = {str(day): int(n) for day, n in rows}
+    missing = [d.isoformat() for d in origins if d.isoformat() not in counts]
+    if missing:
+        raise ValueError(f"origins are not scheduled regular-season game days: {missing}")
+    return {d.isoformat(): counts[d.isoformat()] for d in origins}
+
+
+def feed_staleness(origin: date, feed_max_date: date | None) -> int | None:
+    """Days from the feed's last game date to the origin (negative when inside the feed)."""
+    if feed_max_date is None:
+        return None
+    return (origin - feed_max_date).days
+
+
+def pop_due_origins(pending: list[date], day: date) -> list[date]:
+    """Pop requested origins due at or before calendar ``day`` (feed order preserved)."""
+    due = []
+    while pending and pending[0] <= day:
+        due.append(pending.pop(0))
+    return due
 
 
 # --- 2026 reconciled view (silver-view-equivalent checks) ---------------------------------------
@@ -478,10 +530,14 @@ class LiveUniverse(SeasonUniverse):
         self.start = sum(len(v.data["game_id"]) for v in views[:-1])
         self.rows = assemble(materialized)
         _check_memory_budget("assemble")
-        # assemble() copied every column; release history originals before the
+        # assemble() copied every column; release history originals (and the
+        # materialized scored copy; self.view keeps the original) before the
         # sparse design allocation (values unchanged, peak RSS lower).
         for stale in (*views[:-1], *materialized[:-1]):
             stale.data = {}
+        materialized[-1].data = {}
+        del materialized, views
+        gc.collect()
         self.design = build_matrix(self.rows.offense, self.rows.defense)
         _check_memory_budget("build_matrix")
         self.days = live_season_dates(self.view, season)
@@ -645,18 +701,25 @@ def run_live(
     origins: list[date],
     reconciled_dir: Path,
     box_dir: Path,
+    schedule_path: Path,
     repo: Path = REPO_ROOT,
 ) -> dict[str, Any]:
-    """Fit the requested 2026–27 origins in calendar order, revealing between them."""
+    """Fit the requested scheduled origins on rows strictly before each origin.
+
+    Origins are validated against the pinned schedule denominator and need
+    not appear in the feed: every calendar day up to the origin is revealed
+    in order, then the origin is fit (possibly with zero scored rows when
+    the feed has not reached it yet).
+    """
     if season != LIVE_SEASON:
         raise ValueError("run_live publishes the 2026-27 season only; use parity_2025 for 2025-26")
     if not origins:
         raise ValueError("at least one --origin is required")
     record = check_freeze(repo)
     frozen_hashes = config_hashes(record)
-    out_root = ensure_output_allowed(output_root, repo=repo)
     requested = sorted(set(origins))
-    wanted = set(requested)
+    scheduled = validate_scheduled_origins(requested, schedule_path)
+    out_root = ensure_output_allowed(output_root, repo=repo)
     started = perf_counter()
     out_root.mkdir(mode=0o700, parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
@@ -679,14 +742,15 @@ def run_live(
             reconciled_dir=reconciled_dir,
             box_dir=box_dir,
         )
+        feed_max_raw = universe.live_receipt.get("last_date")
+        feed_max_date = date.fromisoformat(str(feed_max_raw)) if feed_max_raw else None
+        pending = list(requested)
         for day in calendar(universe):
-            if day > requested[-1]:
-                break
-            if day in wanted:
-                _check_memory_budget(f"before fit {day}")
+            for origin_day in pop_due_origins(pending, day):
+                _check_memory_budget(f"before fit {origin_day}")
                 t0 = perf_counter()
-                forecast, head = fit_live_day(universe, day)
-                _check_memory_budget(f"after fit {day}")
+                forecast, head = fit_live_day(universe, origin_day)
+                _check_memory_budget(f"after fit {origin_day}")
                 extra = {
                     "arm": CANDIDATE.name,
                     "method_digest": digest,
@@ -706,6 +770,10 @@ def run_live(
                     "reconciled_2026": universe.live_receipt,
                     "reconciled_dir": str(reconciled_dir),
                     "box_dir": str(box_dir),
+                    "schedule_path": str(schedule_path),
+                    "scheduled_games": scheduled[origin_day.isoformat()],
+                    "feed_max_date": feed_max_date.isoformat() if feed_max_date else None,
+                    "staleness_days": feed_staleness(origin_day, feed_max_date),
                     "universe_rows": int(len(universe.rows.y)),
                     "season_rows": int(len(universe.days)),
                     "fit_seconds": perf_counter() - t0,
@@ -715,7 +783,7 @@ def run_live(
                 path = write_live_origin(
                     out_root,
                     season=season,
-                    day=day,
+                    day=origin_day,
                     forecast=forecast,
                     head=head,
                     config_hash=digest,
@@ -723,7 +791,7 @@ def run_live(
                 )
                 results.append(
                     {
-                        "origin": day.isoformat(),
+                        "origin": origin_day.isoformat(),
                         "directory": str(path),
                         "manifest_sha256": sha256_file(path / "manifest.json"),
                         "epm_v2_parquet_sha256": sha256_file(path / "epm_v2.parquet"),
@@ -732,16 +800,18 @@ def run_live(
                         "players": int(forecast.ratings[CANDIDATE.name].player_ids.size),
                     }
                 )
+            if day > requested[-1]:
+                break
             universe.reveal(day, day + timedelta(days=1))
-        missing = wanted - {date.fromisoformat(r["origin"]) for r in results}
-        if missing:
-            raise ValueError(f"requested origins are not calendar origins: {sorted(missing)}")
+        if pending:
+            raise ValueError(f"requested origins past the season calendar: {pending}")
     return {
         "version": VERSION,
         "season": season,
         "config_hash": digest,
         "method_digest": digest,
         "input_digest_sha256": input_digest_sha256,
+        "schedule_path": str(schedule_path),
         "frozen_configuration_sha256": frozen_hashes["epm_v2"],
         "origins": [r["origin"] for r in results],
         "results": results,
@@ -877,6 +947,7 @@ def main() -> None:
     )
     parser.add_argument("--reconciled-dir", type=Path, default=None)
     parser.add_argument("--box-dir", type=Path, default=None)
+    parser.add_argument("--schedule", type=Path, default=None)
     parser.add_argument("--origin", type=_date_arg, action="append", default=[])
     parser.add_argument("--output-root", type=Path, default=None)
     parser.add_argument("--frozen-dir", type=Path, default=None)
@@ -889,6 +960,7 @@ def main() -> None:
         args.reconciled_dir if args.reconciled_dir is not None else data / RECONCILED_REL
     )
     box_dir: Path = args.box_dir if args.box_dir is not None else data / BOX_REL
+    schedule_path: Path = args.schedule if args.schedule is not None else data / SCHEDULE_REL
     if args.mode == "live":
         if args.output_root is None:
             raise SystemExit("--output-root is required in live mode")
@@ -899,6 +971,7 @@ def main() -> None:
             origins=list(args.origin),
             reconciled_dir=reconciled_dir,
             box_dir=box_dir,
+            schedule_path=schedule_path,
         )
         print(json.dumps(result, indent=2, sort_keys=True))
         return
