@@ -135,7 +135,10 @@ full JSON at `/Volumes/Mini SSD/bil-m12v2-out/issue681/bias-2017.json`):
   `c7197ed7660fbeeb8342d150ad8531243f09afda8f7c4ddf0e5387dabeb634e6`) are
   superseded, left untouched, and rejected by the v2 loader.
 - `compare_context_to_xpm` fails closed on any of the 8 columns mismatching
-  `xpm-possessions-v3` over the key-triple overlap.
+  `xpm-possessions-v3` over the key-triple overlap. Internally it compares
+  column 0 from `offense_home_designated` (xpm's coding) and reports
+  `neutral_recode_overlap` in its audit (round-2 blocker fix: previously the
+  substitution was done by callers externally).
 
 ## Real-run evidence (Experimental)
 

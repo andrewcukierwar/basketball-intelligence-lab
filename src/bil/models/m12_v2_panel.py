@@ -1133,8 +1133,9 @@ def compare_context_to_xpm(
     Returns the coverage/mismatch audit when every overlap matches exactly.
     Note xpm codes ``offense_home`` from the designated home (+/-1) even for
     neutral games, while the panel codes 0 there: exact validation therefore
-    compares a copy whose first column is ``offense_home_designated``, and
-    reports the neutral recodes separately.
+    compares a copy whose first column is ``offense_home_designated`` (other
+    columns from ``panel.context``), and reports the neutral recodes over the
+    overlap separately as ``neutral_recode_overlap``.
     """
     xpm_context = np.asarray(xpm_context, dtype=np.float64)
     m = len(xpm_possession_seq)
@@ -1163,10 +1164,20 @@ def compare_context_to_xpm(
             panel_rows.append(i)
             xpm_rows.append(j)
     mismatch_by_column = {CONTEXT_COLUMNS[c]: 0 for c in range(8)}
+    neutral_recode_overlap = 0
     if panel_rows:
-        diff = panel.context[np.asarray(panel_rows)] != xpm_context[np.asarray(xpm_rows)]
+        panel_idx = np.asarray(panel_rows, dtype=np.int64)
+        compared = np.array(panel.context[panel_idx], dtype=np.float64, copy=True)
+        compared[:, 0] = np.asarray(panel.offense_home_designated, dtype=np.float64)[panel_idx]
+        diff = compared != xpm_context[np.asarray(xpm_rows)]
         for c, name in enumerate(CONTEXT_COLUMNS):
             mismatch_by_column[name] = int(np.count_nonzero(diff[:, c]))
+        neutral_recode_overlap = int(
+            np.count_nonzero(
+                panel.context[panel_idx, 0]
+                != np.asarray(panel.offense_home_designated, dtype=np.float64)[panel_idx]
+            )
+        )
     total = sum(mismatch_by_column.values())
     audit: dict[str, Any] = {
         "panel_possessions": panel.n_possessions,
@@ -1174,6 +1185,8 @@ def compare_context_to_xpm(
         "overlap_possessions": len(panel_rows),
         "mismatch_by_column": mismatch_by_column,
         "mismatched_cells": int(total),
+        "compared_offense_home_coding": "offense_home_designated",
+        "neutral_recode_overlap": neutral_recode_overlap,
     }
     if total:
         raise ValueError(f"context mismatches vs xpm-possessions-v3: {audit}")

@@ -187,7 +187,10 @@ def test_panel_v2_validation() -> None:
 
 def test_compare_context_to_xpm_exact_and_mismatch() -> None:
     panel = _synthetic_panel()
+    # xpm codes offense_home from the designated home even on neutral rows:
+    # panel row 2 is context 0 / designated +1, so the xpm row carries +1.
     xpm_context = panel.context[[0, 2]].copy()
+    xpm_context[1, 0] = panel.offense_home_designated[2]
     audit = compare_context_to_xpm(
         panel,
         xpm_game_id=["0022000001", "0022000002"],
@@ -197,6 +200,20 @@ def test_compare_context_to_xpm_exact_and_mismatch() -> None:
     )
     assert audit["overlap_possessions"] == 2
     assert audit["mismatched_cells"] == 0
+    assert audit["neutral_recode_overlap"] == 1
+
+    # A genuine designated disagreement (xpm -1 vs panel designated +1 on
+    # possession 10) must still fail closed.
+    bad_designated = xpm_context.copy()
+    bad_designated[0, 0] = -1.0
+    with pytest.raises(ValueError, match="mismatches vs xpm-possessions-v3"):
+        compare_context_to_xpm(
+            panel,
+            xpm_game_id=["0022000001", "0022000002"],
+            xpm_stream_revision=np.asarray([1, 1], dtype=np.int64),
+            xpm_possession_seq=np.asarray([10, 12], dtype=np.int64),
+            xpm_context=bad_designated,
+        )
 
     xpm_context[0, 1] = 99.0
     with pytest.raises(ValueError, match="mismatches vs xpm-possessions-v3"):
