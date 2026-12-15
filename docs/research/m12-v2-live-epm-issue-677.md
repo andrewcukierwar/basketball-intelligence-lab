@@ -13,18 +13,19 @@ standards.
   `gamma_0..7`, `cold_o`, `cold_d` (1,052 common players, 0 roster differences,
   696 scored rows).
 - **Timed rehearsal (b) — pass.** Origins 2026-11-15 and 2026-11-30 from the
-  default reconciled dir: 15.2 s wall for universe build + both fits
-  (fits 0.85 s / 0.76 s), peak RSS 3,789.6 MiB (3.70 GiB) — inside
-  <240 s / <4 GiB. December origin 2026-12-10 from the `#675` live-feed
-  rebuild also ran: 15.7 s, peak 3,310.9 MiB (3.23 GiB). Peak RSS varies
-  ±15% run-to-run on this shared machine; one earlier December attempt
-  tripped the 4 GiB guard during build and aborted with no output, after
-  which history originals are released before the design build (see
-  Limitations).
+  default reconciled dir (15.4 s build+fits; fits <1 s) and December origin
+  2026-12-10 from the `#675` live-feed rebuild (15.0 s), republished under
+  `epm-v2-live-v2` with the stable method digest. Peaks on the successful
+  v2 runs: 3,997 MiB (Nov) / 4,004 MiB (Dec) — inside <240 s / <4 GiB but
+  close; several attempts tripped the fail-closed guard and aborted with
+  no output (see Limitations).
 - **M11 contract load (c) — pass.** Each origin parquet loads through
-  `canonical_parquet("epm_v2", <new config>, path)` + `checked_snapshot`
-  (the `m12_qualify` clock/config checks) and `with_heads` attaches the native
-  level/gamma/cold pair.
+  `canonical_parquet("epm_v2", <stable method digest>, path)` +
+  `checked_snapshot` (the `m12_qualify` clock/config checks) and `with_heads`
+  attaches the native level/gamma/cold pair. The November method digest now
+  also loads the December file (review r1 repro inverted); ratings are
+  bit-identical to the v1 publication (max |Δ| 0.0 every origin) — the v2
+  republication is identity-only.
 
 ## Frozen method reused verbatim (Documented)
 
@@ -71,15 +72,34 @@ explicit season parameter; `DEV_SEASONS`/`OUTER_SEASONS` tuples are untouched.
 
 ## Output contract (Documented against `m11_ratings.canonical_parquet`)
 
-Per origin, under `<output-root>/<YYYY-MM-DD>/` (exclusive-create, atomic
-staging rename): `epm_v2.parquet` (canonical columns `model_id='epm_v2'`,
+Per origin, under `<output-root>/<YYYY-MM-DD>/` (exclusive-create claimed by
+atomic `mkdir` before staging; failure removes the claimed dir):
+`epm_v2.parquet` (canonical columns `model_id='epm_v2'`,
 `clock_type='pregame'`, `season`, `as_of_date`, `fit_through=as_of-1d`,
 `player_id`, `o_impact`, `d_impact`, `total_impact`, ordered by player),
 `heads.parquet` (`level`, `gamma_0..7`, `cold_o`, `cold_d`), and
-`manifest.json` (new config digest, frozen pins, solver/cold-proxy audit,
-input receipts, file SHA-256s, fit seconds, peak RSS). The config digest is
-new (`e19cdd89…7dd2c` for the November rebuild) and the producer refuses any
-digest equal to a frozen arm hash.
+`manifest.json` (stable method digest, frozen pins, solver/cold-proxy audit,
+per-origin `input_digest`, `reconciled_dir`/`box_dir`, file SHA-256s, fit
+seconds, peak RSS).
+
+### Identity split (review r1 blocker fix)
+
+- **`method_digest` → canonical `config_hash`** (registrable by #680):
+  SHA-256 over the frozen method only — `VERSION`, this module's own code
+  SHA-256, season, arm/window/ridges/decay, SPM pin `1025774a…edd90`, frozen
+  configuration SHA-256 `0745cf52…b633`, freeze SHA-256, and the cold-head
+  definition (peer rule, 20 peers/role, 250 exposure limit). Current value
+  `7b202f49…d5b5`, identical for 2026-11-15, 2026-11-30 and 2026-12-10. Any
+  method-constant change changes it (unit-tested); it never equals a frozen
+  ten-arm hash (refused at runtime). Per-origin feed inputs — including rows
+  after the origin — never enter it.
+- **`input_digest` per origin** (manifest only): reconciled manifest/rows
+  SHAs, silver row/pilot manifest SHAs, current box-log SHA, previous silver
+  logs digests, SPM manifest/fit SHAs, `reconciled_dir`, `box_dir`, plus a
+  combined `input_digest_sha256`. November `89ba5374…`, December
+  `3e59d228…`.
+- The earlier v1 publication (`epm-v2-live-v1`) used a per-rebuild digest
+  over the whole rows file and is **deprecated**; do not register it.
 
 ## Results (Experimental)
 
@@ -88,14 +108,19 @@ Parity (2025-11-15, frozen export `data/processed/epm_v2/outer-v1/2025`):
 peak 3,290.4 MiB. Full JSON:
 `/Volumes/Mini SSD/bil-m12v2-out/677/parity-2025-11-15.json` (scratch area).
 
-Rehearsals (output root
-`data/processed/2026-27/epm-v2-live-v1`, new directory):
+Rehearsals (current output root `data/processed/2026-27/epm-v2-live-v2`;
+all origins carry the stable method digest `7b202f49…d5b5` and ratings
+bit-identical to the deprecated v1 publication):
 
 | Origin | Source rows | Players | Scored rows | Fit s | Notes |
 |---|---|---|---|---|---|
-| 2026-11-15 | issue-304 reconciled (60,241 rows / 303 games) | 1,085 | 1,810 | 0.85 | cold proxy supported (82/82 peers) |
-| 2026-11-30 | same | 1,086 | 1,347 | 0.76 | cold proxy supported (79/78 peers) |
-| 2026-12-10 | live-feed-v1/2026-12-14 rebuild (70,487 rows / 355 games) | 1,089 | 2,564 | 1.11 | cold proxy supported (79/79 peers); config `7fc4e7b1…c59`; peak 3,310.9 MiB |
+| 2026-11-15 | issue-304 reconciled (60,241 rows / 303 games) | 1,085 | 1,810 | 0.85 | cold proxy supported (82/82 peers); input `89ba5374…` |
+| 2026-11-30 | same | 1,086 | 1,347 | 0.76 | cold proxy supported (79/78 peers); input `89ba5374…` |
+| 2026-12-10 | live-feed-v1/2026-12-14 rebuild (70,487 rows / 355 games) | 1,089 | 2,564 | 1.11 | cold proxy supported (79/79 peers); input `3e59d228…` |
+
+v2 republication peaks: November run 3,997.2 MiB, December run
+4,004.2 MiB (both under the 4 GiB guard; two earlier November attempts
+tripped it and aborted with no output).
 
 Universe for the November run: 3,891,510 rows (2025 season 223,996 rows;
 2026 season 60,241). Solver converged (`stop=2`, 28–29 iterations over
@@ -104,23 +129,24 @@ Universe for the November run: 3,891,510 rows (2025 season 223,996 rows;
 ## Honest limitations
 
 - **Memory is close to the cap and variable.** Peak RSS across runs:
-  3.23–3.98 GiB (build dominates; fits are ~1 s). One December attempt
-  exceeded the hard 4 GiB guard at a fit point and aborted with no partial
-  output. The producer now releases per-history originals after `assemble`
-  copies them (verified math-neutral by the exact parity rerun); a busier
-  rebuild could still trip the guard rather than silently exceed budget.
-  The November origins on disk were produced before that release change;
-  the December origin after it. Both load through the same contract.
+  3.23–4.00 GiB (build dominates; fits are ~1 s). The hard 4 GiB guard now
+  samples after `assemble` and `build_matrix` inside `LiveUniverse`, before
+  each fit, and after each fit before publishing; on trip it aborts with no
+  partial output for that origin. Two v2 November attempts tripped it.
+  Operationally the daily job under shared-machine load will sometimes
+  abort instead of publish — retry on a quieter host or accept the missed
+  origin (fail-closed by design). Per-history originals are also released
+  after `assemble` copies them (verified math-neutral by exact parity).
 - **Retrospective rehearsal, not genuine pre-tip receipts.** Fits use only
   rows with `game_date < as_of` (the unit-tested outcome clock), but the
   captures themselves were observed after these historical origins. The
   producer is a daily *batch* tool: pass each new `--origin` as origins
   accrue; capture-timing receipts belong to the enrollment layer (#668/#489),
   not this producer.
-- **Config digest is rebuild-specific by design** (it hashes the reconciled
-  rows SHA). Each feed rebuild therefore publishes under its own digest;
-  consumers must read it from the origin manifest, never assume the November
-  value.
+- **Partial publication.** A multi-origin run publishes earlier origins as
+  it goes; a later guard trip leaves those dirs in place and raises. This
+  per-origin publishing is intended (each origin is independently usable),
+  but a requested non-calendar origin similarly raises after the loop.
 - Silver `silver_preliminary` tier rows are used as-is; December quarantine
   rates are the feed builder's (`#675`) receipts, not re-audited here.
 - The daily loop publishes exactly the origins requested via `--origin`
@@ -138,5 +164,5 @@ python -m bil.models.epm.v2_live_2027 --mode parity --season 2025 \
 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
 python -m bil.models.epm.v2_live_2027 --data <data> --season 2026 \
   --origin 2026-11-15 --origin 2026-11-30 \
-  --output-root <data>/processed/2026-27/epm-v2-live-v1
+  --output-root <data>/processed/2026-27/epm-v2-live-v2
 ```
