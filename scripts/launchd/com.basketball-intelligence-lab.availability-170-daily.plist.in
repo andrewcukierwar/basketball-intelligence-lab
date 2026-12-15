@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- #678: every 5 minutes, seal any due #170 availability-aware minutes forecasts
+     (T-30 origin, frozen <= T-25 = origin+5min) and RFC 3161 timestamp them.
+     launchd cannot schedule tip-relative times, so interval polling + the sealer's
+     own clock guards do the work; missed windows are funnel-logged, never sealed late.
+     Template: scripts/install_availability_170_launchd.sh fills the @TOKENS@.
+     Not loaded by default; #44/#55 jobs are untouched (read-only inputs). -->
+<plist version="1.0">
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PYTHONDONTWRITEBYTECODE</key>
+		<string>1</string>
+		<key>PYTHONPATH</key>
+		<string>@RUNTIME@/src:@PDF_DEPENDENCY@</string>
+	</dict>
+	<key>Label</key>
+	<string>com.basketball-intelligence-lab.availability-170-daily</string>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@PYTHON@</string>
+		<string>-B</string>
+		<string>-m</string>
+		<string>bil.models.availability_170_daily</string>
+		<string>run</string>
+		<string>--availability-root</string>
+		<string>@AVAILABILITY_ROOT@</string>
+		<string>--store</string>
+		<string>@STORE@</string>
+		<string>--output-root</string>
+		<string>@OUTPUT_ROOT@</string>
+		<string>--bill-mill-dir</string>
+		<string>@BILL_MILL_DIR@</string>
+		<string>--box-prev-dir</string>
+		<string>@BOX_PREV_DIR@</string>
+		<string>--box-dir</string>
+		<string>@BOX_DIR@</string>
+		<string>--ei-ratings</string>
+		<string>@EI_RATINGS@</string>
+	</array>
+	<key>RunAtLoad</key>
+	<false/>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>StandardErrorPath</key>
+	<string>@HOME_RUNTIME@/availability-170-daily.stderr.log</string>
+	<key>StandardOutPath</key>
+	<string>@HOME_RUNTIME@/availability-170-daily.stdout.log</string>
+	<key>WorkingDirectory</key>
+	<string>@RUNTIME@</string>
+</dict>
+</plist>

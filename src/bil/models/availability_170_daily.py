@@ -1,0 +1,601 @@
+"""Live daily sealer for #170 availability-aware pregame minutes forecasts (#678).
+
+Thin live wrapper around the frozen #170 primitives: for each regular-season game on the
+Eastern date of ``now`` whose T-30 origin window ``(origin, origin+5min]`` (the registered
+``origin <= generated <= frozen <= origin+5min`` freeze clock) contains the current
+instant and which has not been sealed yet, build the forecast *exactly as*
+``availability_170_runner.run_benchmark`` does -- :func:`load_availability_day_games`
+(schedule + #55 report parents), Bill Mill / ADR-0051 pragmatic roster at the origin,
+postgame box captures visible at the origin via :func:`box_at` -- then seal it with
+:func:`freeze_forecast`. Games whose window was missed are logged ``missed_origin`` and
+are never sealed late; every decision lands in a per-day funnel JSON.
+
+Designed to run every 5 minutes from launchd (``StartInterval 300``): sealed forecasts
+are exclusive-create (idempotent re-runs report ``already_sealed``), and each sealed
+payload is RFC 3161 timestamped via :mod:`bil.evaluation.rfc3161_receipts` (vendored
+freetsa -> Sectigo -> DigiCert pinned profiles; the receipt sidecar is never trusted
+for verification). A TSA outage does not unseal a forecast; it is recorded in the
+funnel and retried on a later run while the receipt is still missing.
+
+Frozen EI ratings: the minutes forecast itself does not consume EI ratings (the #170
+benchmark uses them only for matched team outcomes, with pace/calibration held fixed).
+The canonical benchmark snapshot is the frozen 2026-11-15 #304 artifact
+``b5283bb279152a15ec90f627947ab194734ac9687aca57e8d6ff592500cbe36b/ratings.csv``.
+Pass ``--ei-ratings`` to pin one explicitly: it is loaded, hashed and recorded in the
+funnel, and a game is sealed only if the snapshot predates its origin (strictly
+earlier-only). Omitting it records ``ei_ratings: null`` and seals minutes forecasts
+without the matched-EI provenance claim. See
+``docs/research/m12-v2-live-sealer-issue-678.md``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+import duckdb
+
+from bil.data.pragmatic_roster import (
+    build_snapshot_from_bill_mill,
+    load_local_capture_movements,
+    pragmatic_roster_at,
+)
+from bil.evaluation import rfc3161_receipts
+from bil.evaluation.rfc3161_receipts import ReceiptError
+from bil.features.box_build import load_appearances
+from bil.models.availability_170_runner import (
+    build_box_captures_from_logs,
+    load_availability_day_games,
+    load_frozen_ei_snapshot,
+)
+from bil.models.availability_minutes import (
+    EASTERN,
+    BoxGameCapture,
+    Pregame,
+    ReportParent,
+    RosterEvent,
+    RosterSnapshot,
+    box_at,
+    forecast_minutes,
+    freeze_forecast,
+)
+
+VERSION = "availability-170-daily-v1"
+RECEIPT_VERSION = "availability-170-daily-receipt-v1"
+ORIGIN_LEAD = timedelta(minutes=30)
+FREEZE_WINDOW = timedelta(minutes=5)
+CANONICAL_EI_SNAPSHOT_ID = "b5283bb279152a15ec90f627947ab194734ac9687aca57e8d6ff592500cbe36b"
+FUNNEL_FILE = "funnel.json"
+
+
+@dataclass(frozen=True)
+class EiProvenance:
+    """Pinned frozen EI snapshot recorded in the funnel (never refreshed mid-window)."""
+
+    path: str
+    sha256: str
+    as_of: date
+    snapshot_id: str
+
+
+def _ei_record(ei: EiProvenance | None) -> dict[str, Any] | None:
+    """JSON-serializable funnel record for a pinned EI snapshot (``as_of`` as ISO)."""
+    if ei is None:
+        return None
+    return {
+        "path": ei.path,
+        "sha256": ei.sha256,
+        "as_of": ei.as_of.isoformat(),
+        "snapshot_id": ei.snapshot_id,
+    }
+
+
+def load_ei_provenance(ratings_csv: Path) -> EiProvenance:
+    """Load a frozen EI ``ratings.csv`` for provenance (as in #170's matched outcomes)."""
+    snapshot = load_frozen_ei_snapshot(ratings_csv)
+    return EiProvenance(
+        path=str(ratings_csv),
+        sha256=sha256(ratings_csv.read_bytes()).hexdigest(),
+        as_of=snapshot.as_of,
+        snapshot_id=snapshot.snapshot_id,
+    )
+
+
+def validate_output_root(output_root: Path) -> Path:
+    """Refuse sealed-output roots inside the repository tree."""
+    resolved = output_root.expanduser().resolve()
+    repo_root = Path(__file__).resolve().parents[3]
+    if resolved == repo_root or repo_root in resolved.parents:
+        raise ValueError(f"refusing output root inside the repository: {resolved}")
+    return resolved
+
+
+def season_start_year(day: date) -> int:
+    """2026-27 season starts in Oct 2026; Jan-Sep belongs to the prior season start."""
+    return day.year if day.month >= 10 else day.year - 1
+
+
+def _load_bill_mill_day_snapshot(
+    bill_mill_dir: Path, day: date, *, season_end_year: int
+) -> RosterSnapshot | None:
+    """Single-day Bill Mill roster snapshot, mirroring ``load_bill_mill_day_snapshots``."""
+    manifest_path = bill_mill_dir / "manifest.json"
+    if not manifest_path.exists():
+        return None
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    meta = manifest.get(day.isoformat())
+    if meta is None:
+        return None
+    gz_path = bill_mill_dir / f"{day.isoformat()}.json.gz"
+    if not gz_path.exists():
+        return None
+    published = parsedate_to_datetime(meta["last_modified"]).astimezone(UTC)
+    observed_raw = meta.get("project_observed_at")
+    observed = datetime.fromisoformat(observed_raw).astimezone(UTC) if observed_raw else published
+    built = build_snapshot_from_bill_mill(
+        gz_path.read_bytes(),
+        expected_sha256=str(meta["sha256"]),
+        season_end_year=season_end_year,
+        published_at=published,
+        observed_at=observed,
+    )
+    return built.snapshot
+
+
+def _attempt_receipt(
+    sealed_dir: Path,
+    *,
+    certs: Path | None,
+    openssl: str | None,
+) -> dict[str, Any]:
+    """Timestamp a sealed forecast (or report why not); never deletes the forecast."""
+    payload = sealed_dir / "forecast.json"
+    record: dict[str, Any] = {
+        "payload_sha256": sha256(payload.read_bytes()).hexdigest(),
+        "tsa_status": "pending",
+    }
+    if (sealed_dir / "forecast.tsr").exists():
+        record["tsa_status"] = "existing"
+        return record
+    try:
+        signed_at, tsa_id, attempts = rfc3161_receipts.timestamp_with_fallback(
+            sealed_dir, payload, certs, openssl
+        )
+    except (ReceiptError, OSError) as error:
+        record.update(tsa_status="failed", tsa_reason=str(error)[:500])
+        return record
+    record.update(
+        tsa_status="verified",
+        tsa_id=tsa_id,
+        tsa_signed_at=signed_at.isoformat(),
+        attempts=attempts,
+    )
+    sidecar: dict[str, Any] = {
+        "version": RECEIPT_VERSION,
+        "payload_file": "forecast.json",
+        "payload_sha256": record["payload_sha256"],
+        "receipt_file": "forecast.tsr",
+        "tsa_id": tsa_id,
+        "signed_at": signed_at.isoformat(),
+        "attempts": attempts,
+    }
+    try:
+        with (sealed_dir / "receipt.json").open("x", encoding="utf-8") as stream:
+            stream.write(json.dumps(sidecar, indent=2, sort_keys=True) + "\n")
+    except FileExistsError:
+        pass
+    return record
+
+
+def _teams_from_payload(payload: Path) -> dict[str, Any]:
+    """Coverage summary read back from a sealed payload (for ``already_sealed``)."""
+    try:
+        body = json.loads(payload.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    teams = body.get("teams") if isinstance(body, dict) else None
+    if not isinstance(teams, dict):
+        return {}
+    summary: dict[str, Any] = {}
+    for team, entry in sorted(teams.items()):
+        if isinstance(entry, dict):
+            summary[team] = {
+                "coverage": entry.get("coverage"),
+                "trade_seeds": entry.get("trade_seeds"),
+                "cold_roster_players": entry.get("cold_roster_players"),
+                "unmatched_players": entry.get("unmatched_players", []),
+            }
+    return summary
+
+
+def process_games(
+    games: Sequence[Pregame],
+    parents: Sequence[ReportParent],
+    roster_snapshot: RosterSnapshot | None,
+    movements: Sequence[RosterEvent],
+    captures: Sequence[BoxGameCapture],
+    *,
+    day: date,
+    output_root: Path,
+    clock: Callable[[], datetime],
+    ei: EiProvenance | None = None,
+    timestamp_receipts: bool = True,
+    certs: Path | None = None,
+    openssl: str | None = None,
+) -> dict[str, Any]:
+    """Decide and (when due) seal one day's games; return per-game funnel records.
+
+    ``clock`` is the run instant: the wall clock live, or the fixed ``--now`` instant
+    for a rehearsal replay. A game is sealed only when the instant at decision time,
+    ``generated_at`` and ``frozen_at`` all lie in ``[origin, origin+5min]``.
+    """
+    root = validate_output_root(output_root)
+    day_dir = root / day.isoformat()
+    decisions: dict[str, dict[str, Any]] = {}
+    for game in games:
+        origin = game.scheduled_tip - ORIGIN_LEAD
+        target = day_dir / game.game_id
+        record: dict[str, Any] = {
+            "game_id": game.game_id,
+            "matchup": game.matchup,
+            "scheduled_tip": game.scheduled_tip.isoformat(),
+            "origin": origin.isoformat(),
+            "status": "pending",
+        }
+        decisions[game.game_id] = record
+        now = clock()
+        if now.utcoffset() is None:
+            raise ValueError("daily sealer clocks must include a timezone")
+        payload = target / "forecast.json"
+        if payload.exists():
+            record["status"] = "already_sealed"
+            record["forecast_sha256"] = sha256(payload.read_bytes()).hexdigest()
+            teams = _teams_from_payload(payload)
+            if teams:
+                record["teams"] = teams
+            if timestamp_receipts:
+                record.update(_attempt_receipt(target, certs=certs, openssl=openssl))
+            continue
+        if now < origin:
+            record["status"] = "pending_future_origin"
+            continue
+        if now > origin + FREEZE_WINDOW:
+            record["status"] = "missed_origin"
+            continue
+        if game.schedule_available_at > origin:
+            record["status"] = "late_schedule"
+            record["detail"] = "schedule_available_at is after the T-30 origin"
+            continue
+        if roster_snapshot is None:
+            record["status"] = "no_roster_snapshot"
+            record["detail"] = "no Bill Mill roster snapshot for this date"
+            continue
+        if ei is not None and ei.as_of >= origin.astimezone(EASTERN).date():
+            record["status"] = "ei_not_predating_origin"
+            record["detail"] = f"EI snapshot as_of {ei.as_of} is not before the origin"
+            continue
+        try:
+            roster_res = pragmatic_roster_at(roster_snapshot, movements, origin)
+            generated_at = clock()
+            if generated_at > origin + FREEZE_WINDOW:
+                record["status"] = "missed_origin"
+                record["detail"] = "input resolution consumed the freeze window"
+                continue
+            forecast = forecast_minutes(
+                game,
+                roster_res.roster,
+                box_at(captures, origin),
+                parents,
+                generated_at,
+                allow_unmatched_players=True,
+            )
+            frozen_at = clock()
+            payload_sha256 = freeze_forecast(forecast, target, frozen_at)
+        except FileExistsError:
+            record["status"] = "already_sealed"
+            if payload.exists():
+                record["forecast_sha256"] = sha256(payload.read_bytes()).hexdigest()
+                teams = _teams_from_payload(payload)
+                if teams:
+                    record["teams"] = teams
+            if timestamp_receipts and payload.exists():
+                record.update(_attempt_receipt(target, certs=certs, openssl=openssl))
+            continue
+        except ValueError as error:
+            record["status"] = "error"
+            record["detail"] = str(error)[:500]
+            continue
+        record["status"] = "sealed"
+        record["forecast_sha256"] = payload_sha256
+        record["generated_at"] = generated_at.isoformat()
+        record["frozen_at"] = frozen_at.isoformat()
+        record["unmatched_movements"] = len(roster_res.unmatched_movements)
+        record["teams"] = {
+            team: {
+                "coverage": team_forecast.coverage,
+                "trade_seeds": team_forecast.trade_seeds,
+                "cold_roster_players": team_forecast.cold_roster_players,
+                "unmatched_players": list(team_forecast.unmatched_players),
+            }
+            for team, team_forecast in sorted(forecast.teams.items())
+        }
+        if timestamp_receipts:
+            record.update(_attempt_receipt(target, certs=certs, openssl=openssl))
+    counts = Counter(record["status"] for record in decisions.values())
+    return {"decisions": decisions, "counts": dict(sorted(counts.items()))}
+
+
+def _merge_funnel(
+    output_root: Path,
+    day: date,
+    *,
+    run_record: Mapping[str, Any],
+    decisions: Mapping[str, Mapping[str, Any]],
+    provenance: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Merge one run into ``<output_root>/<day>/funnel.json`` (atomic replace)."""
+    day_dir = output_root / day.isoformat()
+    day_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = day_dir / FUNNEL_FILE
+    funnel: dict[str, Any]
+    if path.exists():
+        funnel = json.loads(path.read_text(encoding="utf-8"))
+        if funnel.get("date") != day.isoformat():
+            raise ValueError(f"funnel date mismatch in {path}")
+    else:
+        funnel = {
+            "version": VERSION,
+            "date": day.isoformat(),
+            "games": {},
+            "runs": [],
+        }
+    funnel["provenance"] = dict(provenance)
+    games: dict[str, Any] = funnel.setdefault("games", {})
+    for game_id, record in decisions.items():
+        games[game_id] = dict(record)
+    funnel["counts"] = dict(sorted(Counter(record["status"] for record in games.values()).items()))
+    runs: list[Any] = funnel.setdefault("runs", [])
+    runs.append(dict(run_record))
+    funnel["run_count"] = len(runs)
+    temporary = day_dir / f".{FUNNEL_FILE}.{os.getpid()}.tmp"
+    temporary.write_text(json.dumps(funnel, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
+    return funnel
+
+
+def _load_box_captures(box_prev_dir: Path, box_dir: Path, *, season: int) -> list[BoxGameCapture]:
+    """Box captures exactly as ``run_benchmark`` builds them (2025 + 2026 logs)."""
+    for directory in (box_prev_dir, box_dir):
+        if not (directory / "player_game_logs.parquet").exists():
+            raise FileNotFoundError(f"box logs not found under {directory}")
+    with duckdb.connect() as conn:
+        apps_prev, _ = load_appearances(conn, box_prev_dir, season_start_year=season - 1)
+        apps_curr, _ = load_appearances(conn, box_dir, season_start_year=season)
+    sha_prev = sha256((box_prev_dir / "player_game_logs.parquet").read_bytes()).hexdigest()
+    sha_curr = sha256((box_dir / "player_game_logs.parquet").read_bytes()).hexdigest()
+    return build_box_captures_from_logs(
+        apps_prev, season=season - 1, source_sha256=sha_prev
+    ) + build_box_captures_from_logs(apps_curr, season=season, source_sha256=sha_curr)
+
+
+def run_daily(
+    *,
+    availability_root: Path,
+    store: Path,
+    output_root: Path,
+    now: datetime | None,
+    ei_ratings: Path | None,
+    bill_mill_dir: Path,
+    box_prev_dir: Path,
+    box_dir: Path,
+    season: int | None = None,
+    timestamp_receipts: bool = True,
+    certs: Path | None = None,
+    openssl: str | None = None,
+) -> dict[str, Any]:
+    """Run one sealer pass for the Eastern date of ``now`` (wall clock when ``None``)."""
+    root = validate_output_root(output_root)
+    replay = now is not None
+    started_at = now if replay else datetime.now(UTC)
+    if started_at is None or started_at.utcoffset() is None:
+        raise ValueError("--now / run clocks must include a timezone")
+    clock: Callable[[], datetime] = (lambda: started_at) if replay else (lambda: datetime.now(UTC))
+    day = started_at.astimezone(EASTERN).date()
+    season_year = season if season is not None else season_start_year(day)
+    games, parents = load_availability_day_games(availability_root, day, season=season_year)
+    snapshot = _load_bill_mill_day_snapshot(bill_mill_dir, day, season_end_year=season_year + 1)
+    movements = (
+        load_local_capture_movements(store, since_date=date(season_year, 10, 1))[0]
+        if store.exists()
+        else []
+    )
+    captures = _load_box_captures(box_prev_dir, box_dir, season=season_year)
+    ei = load_ei_provenance(ei_ratings) if ei_ratings is not None else None
+    result = process_games(
+        games,
+        parents,
+        snapshot,
+        movements,
+        captures,
+        day=day,
+        output_root=root,
+        clock=clock,
+        ei=ei,
+        timestamp_receipts=timestamp_receipts,
+        certs=certs,
+        openssl=openssl,
+    )
+    run_record = {
+        "started_at": started_at.isoformat(),
+        "replay": replay,
+        "counts": result["counts"],
+        "games_considered": len(games),
+    }
+    funnel = _merge_funnel(
+        root,
+        day,
+        run_record=run_record,
+        decisions=result["decisions"],
+        provenance={
+            "availability_root": str(availability_root),
+            "store": str(store),
+            "bill_mill_dir": str(bill_mill_dir),
+            "box_prev_dir": str(box_prev_dir),
+            "box_dir": str(box_dir),
+            "season": season_year,
+            "ei_ratings": _ei_record(ei),
+            "ei_ratings_as_of": ei.as_of.isoformat() if ei is not None else None,
+            "timestamp_receipts": timestamp_receipts,
+            "shadow_44_unchanged": True,
+            "availability_55_unchanged": True,
+        },
+    )
+    return {
+        "date": day.isoformat(),
+        "funnel_path": str(root / day.isoformat() / FUNNEL_FILE),
+        "counts": funnel["counts"],
+        "run_count": funnel["run_count"],
+        "games": len(games),
+        "replay": replay,
+    }
+
+
+def verify_sealed_day(
+    output_root: Path, day: date, *, certs: Path | None = None, openssl: str | None = None
+) -> dict[str, Any]:
+    """Offline-verify every sealed forecast receipt under one day's output directory."""
+    root = validate_output_root(output_root)
+    day_dir = root / day.isoformat()
+    results: list[dict[str, Any]] = []
+    if day_dir.exists():
+        for sealed_dir in sorted(p for p in day_dir.iterdir() if p.is_dir()):
+            record: dict[str, Any] = {"game_id": sealed_dir.name, "ok": False}
+            payload = sealed_dir / "forecast.json"
+            receipt = sealed_dir / "forecast.tsr"
+            if not payload.exists() or not receipt.exists():
+                record["reason"] = "missing forecast or receipt"
+                results.append(record)
+                continue
+            record["forecast_sha256"] = sha256(payload.read_bytes()).hexdigest()
+            try:
+                signed_at, tsa_id = rfc3161_receipts.verify_sealed_receipt(
+                    sealed_dir, certs, openssl
+                )
+            except (ReceiptError, OSError) as error:
+                record["reason"] = str(error)[:500]
+            else:
+                record.update(ok=True, tsa_id=tsa_id, signed_at=signed_at.isoformat())
+            results.append(record)
+    return {
+        "date": day.isoformat(),
+        "sealed": len(results),
+        "verified": sum(1 for record in results if record["ok"]),
+        "results": results,
+    }
+
+
+def _parse_now(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.utcoffset() is None:
+        raise ValueError("--now must include a timezone offset (e.g. 2026-11-28T21:32:00Z)")
+    return parsed.astimezone(UTC)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Seal #170 availability forecasts at the T-30 origin (launchd every 5 min)"
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    run_parser = subparsers.add_parser("run", help="seal any due games for today (idempotent)")
+    run_parser.add_argument("--availability-root", type=Path, required=True)
+    run_parser.add_argument(
+        "--store",
+        type=Path,
+        required=True,
+        help="local capture store (NBA_Player_Movement movements)",
+    )
+    run_parser.add_argument("--output-root", type=Path, required=True)
+    run_parser.add_argument(
+        "--now",
+        type=str,
+        default=None,
+        help="replay clock override with timezone (default: wall clock)",
+    )
+    run_parser.add_argument(
+        "--ei-ratings",
+        type=Path,
+        default=None,
+        help="frozen EI ratings.csv to pin in the funnel provenance",
+    )
+    run_parser.add_argument(
+        "--bill-mill-dir",
+        type=Path,
+        default=Path("data/raw/bill-mill-roster-observations/alias-study-v1"),
+    )
+    run_parser.add_argument(
+        "--box-prev-dir", type=Path, default=Path("data/raw/2025-26/issue-133-r3-v1")
+    )
+    run_parser.add_argument(
+        "--box-dir",
+        type=Path,
+        default=Path("data/processed/2026-27/issue-303-espn-box-crosswalk-v1"),
+    )
+    run_parser.add_argument("--season", type=int, default=None)
+    run_parser.add_argument(
+        "--no-timestamp", action="store_true", help="seal without attempting an RFC 3161 receipt"
+    )
+    run_parser.add_argument("--certs", type=Path, default=None)
+    run_parser.add_argument("--openssl", type=str, default=None)
+    verify_parser = subparsers.add_parser(
+        "verify", help="offline-verify sealed forecast receipts for one date"
+    )
+    verify_parser.add_argument("--output-root", type=Path, required=True)
+    verify_parser.add_argument(
+        "--date", type=str, default=None, help="YYYY-MM-DD (default: today, America/New_York)"
+    )
+    verify_parser.add_argument("--certs", type=Path, default=None)
+    verify_parser.add_argument("--openssl", type=str, default=None)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "run":
+            summary = run_daily(
+                availability_root=args.availability_root,
+                store=args.store,
+                output_root=args.output_root,
+                now=_parse_now(args.now) if args.now else None,
+                ei_ratings=args.ei_ratings,
+                bill_mill_dir=args.bill_mill_dir,
+                box_prev_dir=args.box_prev_dir,
+                box_dir=args.box_dir,
+                season=args.season,
+                timestamp_receipts=not args.no_timestamp,
+                certs=args.certs,
+                openssl=args.openssl,
+            )
+            print(json.dumps(summary, indent=2, sort_keys=True))
+            return 0
+        day = (
+            date.fromisoformat(args.date)
+            if args.date
+            else datetime.now(UTC).astimezone(EASTERN).date()
+        )
+        summary = verify_sealed_day(args.output_root, day, certs=args.certs, openssl=args.openssl)
+        print(json.dumps(summary, indent=2, sort_keys=True))
+        return 0 if summary["verified"] == summary["sealed"] else 1
+    except (ValueError, FileNotFoundError, OSError) as error:
+        print(f"availability_170_daily: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
