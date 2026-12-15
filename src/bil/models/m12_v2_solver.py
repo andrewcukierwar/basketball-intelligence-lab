@@ -71,7 +71,7 @@ from numbers import Integral
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.linalg import cho_factor, cho_solve  # type: ignore[import-untyped]
+from scipy.linalg import solve_triangular  # type: ignore[import-untyped]
 from scipy.sparse import csr_matrix  # type: ignore[import-untyped]
 
 OFFENSE_RIDGE = 4000.0
@@ -120,6 +120,22 @@ def _validate_design(matrix: csr_matrix, *, check_intercept: bool) -> tuple[int,
     return n_rows, (width - 1) // 2
 
 
+def _chol_solve(factor: NDArray[np.float64], rhs: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Solve ``A x = rhs`` given the lower Cholesky factor of ``A``.
+
+    Factors come from ``np.linalg.cholesky`` and triangular solves from
+    ``scipy.linalg.solve_triangular`` only: review r1 showed scipy's flapack
+    ``dpotrf`` wrapper corrupts the heap (silently, layout-dependently) on
+    this machine's Accelerate-linked scipy at 3600x3600, while the numpy
+    factorisation plus triangular solves are clean. Never route this
+    factorisation through scipy's packed-Cholesky routines.
+    """
+    side = solve_triangular(factor, rhs, lower=True, check_finite=False)
+    return np.asarray(
+        solve_triangular(factor.T, side, lower=False, check_finite=False), dtype=np.float64
+    )
+
+
 def _finite_vector(values: Sequence[float] | NDArray[np.float64], name: str) -> NDArray[np.float64]:
     out = np.asarray(values, dtype=np.float64)
     if out.ndim != 1:
@@ -134,7 +150,14 @@ def _finite_vector(values: Sequence[float] | NDArray[np.float64], name: str) -> 
 
 @dataclass(frozen=True, slots=True)
 class RidgeFit:
-    """Result of :func:`fit_context_ridge` (raw minimiser; see module docstring)."""
+    """Result of :func:`fit_context_ridge` (raw minimiser; see module docstring).
+
+    ``active_off``/``active_def`` (optional, appended after the spec fields)
+    record the solve-active mask per side (nonzero weighted exposure and not
+    masked out); ``v1_centered`` defaults to them so masked fits centre
+    correctly. ``None`` means the mask was not recorded and exposure-derived
+    active sets are used.
+    """
 
     intercept: float
     gamma: NDArray[np.float64]
@@ -146,6 +169,8 @@ class RidgeFit:
     diag_def: NDArray[np.float64]
     sigma2: float
     n_eff: float
+    active_off: NDArray[np.bool_] | None = None
+    active_def: NDArray[np.bool_] | None = None
 
     def __post_init__(self) -> None:
         p = len(self.eff_off)
@@ -160,6 +185,9 @@ class RidgeFit:
             raise ValueError("intercept/sigma2 must be finite with sigma2 >= 0")
         if not (np.isfinite(self.n_eff) and self.n_eff > 0):
             raise ValueError("n_eff must be positive and finite")
+        for name, mask in (("active_off", self.active_off), ("active_def", self.active_def)):
+            if mask is not None and (mask.shape != (p,) or mask.dtype != bool):
+                raise ValueError(f"{name} must be a boolean mask of length {p}")
 
 
 def _active_masks(
@@ -272,7 +300,7 @@ def fit_context_ridge(
             f"[1, Z] block is rank deficient (normalised min eigenvalue {min_eig:.3e})"
         )
     try:
-        factor_c = cho_factor(gram_c, lower=True, check_finite=False)
+        factor_c = np.linalg.cholesky(gram_c)
     except np.linalg.LinAlgError as exc:
         raise ValueError("[1, Z] block is rank deficient (Gram not positive definite)") from exc
 
@@ -292,15 +320,15 @@ def fit_context_ridge(
         gram_xc = np.asarray(xa.T @ cw, dtype=np.float64)
         rhs_x = np.asarray(xa.T @ (w * response), dtype=np.float64).ravel()
         # Schur-complement the unpenalised block out of the player system.
-        coef_y = cho_solve(factor_c, c_mat.T @ (w * response), check_finite=False)
+        coef_y = _chol_solve(factor_c, c_mat.T @ (w * response))
         rhs_b = rhs_x - gram_xc @ coef_y
-        schur = gram_x - gram_xc @ cho_solve(factor_c, gram_xc.T, check_finite=False)
+        schur = gram_x - gram_xc @ _chol_solve(factor_c, gram_xc.T)
         schur = 0.5 * (schur + schur.T)
         try:
-            factor_s = cho_factor(schur, lower=True, check_finite=False)
+            factor_s = np.linalg.cholesky(schur)
         except np.linalg.LinAlgError as exc:
             raise ValueError("player Schur complement is not positive definite") from exc
-        b_active = cho_solve(factor_s, rhs_b, check_finite=False)
+        b_active = _chol_solve(factor_s, rhs_b)
         if not np.all(np.isfinite(b_active)):
             raise ValueError("player solve produced non-finite effects")
         eff_off[off_idx] = b_active[: len(off_idx)]
@@ -308,7 +336,7 @@ def fit_context_ridge(
         player_pred = np.asarray(xa @ b_active, dtype=np.float64).ravel()
         del xa, gram_x, gram_xc, schur
 
-    coef = cho_solve(factor_c, c_mat.T @ (w * (response - player_pred)), check_finite=False)
+    coef = _chol_solve(factor_c, c_mat.T @ (w * (response - player_pred)))
     intercept = float(coef[0])
     gamma = np.asarray(coef[1:], dtype=np.float64).copy()
     context_pred = context @ gamma if context.shape[1] else np.zeros(n_rows, dtype=np.float64)
@@ -326,6 +354,8 @@ def fit_context_ridge(
         diag_def=diag_def,
         sigma2=sigma2,
         n_eff=n_eff,
+        active_off=active_off.copy(),
+        active_def=active_def.copy(),
     )
 
 
@@ -337,14 +367,22 @@ def v1_centered(
 ) -> RidgeFit:
     """Apply the v1 ``_solve_rapm`` centering convention to a raw fit.
 
-    Per side, subtract the unweighted mean over active players (default:
-    nonzero weighted exposure) and set inactive players to 0.  The intercept
-    shifts by ``+c_off - c_def``; this preserves predictions on rows whose
-    offense/defense shares each sum to one.
+    Per side, subtract the unweighted mean over active players and set
+    inactive players to 0.  The intercept shifts by ``+c_off - c_def``; this
+    preserves predictions on rows whose offense/defense shares each sum to
+    one.  Active defaults to the fit's recorded solve-active mask; fits
+    without one recorded fall back to nonzero weighted exposure (which is
+    wrong for masked fits -- pass masks explicitly for those).
     """
     n_players = len(fit.eff_off)
-    act_off = fit.exposure_off > 0 if active_off is None else np.asarray(active_off, dtype=bool)
-    act_def = fit.exposure_def > 0 if active_def is None else np.asarray(active_def, dtype=bool)
+    if active_off is None:
+        act_off = fit.active_off.copy() if fit.active_off is not None else fit.exposure_off > 0
+    else:
+        act_off = np.asarray(active_off, dtype=bool)
+    if active_def is None:
+        act_def = fit.active_def.copy() if fit.active_def is not None else fit.exposure_def > 0
+    else:
+        act_def = np.asarray(active_def, dtype=bool)
     if act_off.shape != (n_players,) or act_def.shape != (n_players,):
         raise ValueError("active masks must align with players")
     c_off = float(np.mean(fit.eff_off[act_off])) if np.any(act_off) else 0.0
@@ -362,6 +400,8 @@ def v1_centered(
         diag_def=fit.diag_def.copy(),
         sigma2=fit.sigma2,
         n_eff=fit.n_eff,
+        active_off=np.asarray(act_off, dtype=bool).copy(),
+        active_def=np.asarray(act_def, dtype=bool).copy(),
     )
 
 
@@ -672,6 +712,10 @@ class KalmanDiag:
                 np.asarray(p_def) + params.q_def * drift_days + params.q_season_def * drift_seasons,
                 params.s0_def,
             )
+            if not (np.all(np.isfinite(delta)) and np.all(np.isfinite(var))):
+                raise ValueError(
+                    "Kalman filter produced non-finite delta/var (check sigma2/s0/q scale)"
+                )
             return delta, var
 
         # Compact C arrays: indexing them from Python is much faster than

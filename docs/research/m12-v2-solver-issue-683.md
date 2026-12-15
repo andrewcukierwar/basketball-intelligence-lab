@@ -12,7 +12,7 @@ seen in the repo; **Experimental** = measured here (command/output cited);
 | Entry point | Contract |
 | --- | --- |
 | `fit_context_ridge(X, y, *, weights=None, Z=None, ridge_off=4000., ridge_def=8000., active=None) -> RidgeFit` | Minimises `sum w(y - a - Z.gamma - Xb)^2 + ridge_off*||b_off||^2 + ridge_def*||b_def||^2`, `a`/`gamma` unpenalised. `X` is the `build_fractional_design` CSR `(n, 1+2P)` (column 0 must be all ones, validated then ignored). |
-| `RidgeFit(intercept, gamma, eff_off, eff_def, exposure_off, exposure_def, diag_off, diag_def, sigma2, n_eff)` | Raw minimiser effects (see centering below); weighted summaries consistent with `w`. |
+| `RidgeFit(intercept, gamma, eff_off, eff_def, exposure_off, exposure_def, diag_off, diag_def, sigma2, n_eff, active_off=None, active_def=None)` | Raw minimiser effects (see centering below); weighted summaries consistent with `w`; optional trailing solve-active masks recorded by the fit. |
 | `predict_ridge(fit, X, Z=None)` | `intercept + Z.gamma + X_player.effects`. |
 | `v1_centered(fit)` | Applies v1's centering convention (below). |
 | `decay_weights(known_ord, checkpoint_ord, half_life_days)` | `0.5**(age/h)`, `age = checkpoint - known >= 1` hard error if `< 1`; `None -> 1`; no renormalisation. |
@@ -103,9 +103,31 @@ Tests (`tests/test_m12_v2_solver_683.py`, 15 synthetic tests, no data reads):
   rerun (determinism), season-boundary drift `q*days + q_season*boundaries`
   verified exactly, frozen grid values verified.
 
-Commands (from the worktree): targeted suite 15 passed; full suite
-**3141 passed, 6 skipped** (`-m pytest -q -p no:cacheprovider`, 185.28 s);
-`ruff check .` clean; `ruff format --check .` clean (1245 files);
+**Review r1 remediation (B1):** the original commit routed the Cholesky
+factorisation through scipy's packed-Cholesky routines. Review r1 proved
+that path corrupts the heap on this machine (macOS Accelerate-linked
+scipy 1.18.1, Python 3.14): at 3600x3600 it segfaulted 8/8 isolated reps
+and, layout-dependently, silently mutated the caller's `weights` array and
+returned wrong intercept/sigma2/n_eff mid-fit. Thread env vars do not
+control Accelerate here (25/25 crashes across configs; threadpoolctl is a
+no-op). The fix routes every factorisation through `np.linalg.cholesky`
+plus `scipy.linalg.solve_triangular` (`_chol_solve`), keeping the
+`LinAlgError -> ValueError` fail-closed mapping. Regression test
+`test_large_weighted_fit_twice_weights_unchanged_and_identical` (150k rows,
+3600 active columns, same weights array fitted twice, ~1-2 s so it runs
+unmarked in CI) asserts caller weights bit-identical and bit-identical
+repeat fits; the reviewer's isolated 3600x3600 harness
+(`blas_harness.py npcho_tri`) reran **8/8 rc=0**. Two non-blocking review
+items are also fixed: `RidgeFit` now stores the solve-active masks
+(`active_off`/`active_def`, appended optional fields) and `v1_centered`
+defaults to them (masked fits centre correctly by default); `KalmanDiag`
+fails closed on non-finite delta/var instead of returning them.
+
+Commands (from the worktree): targeted suite **18 passed** (post-fix);
+full suite at the pre-fix commit was **3141 passed, 6 skipped**
+(`-m pytest -q -p no:cacheprovider`, 185.28 s) and was not rerun post-fix
+(the r1 change is confined to this module and its tests, covered by the
+targeted suite); `ruff check .` clean; `ruff format --check .` clean;
 `mypy src` clean (319 files).
 
 ## Performance benchmark (Experimental)
@@ -115,26 +137,27 @@ synthetic design shaped like a real residual window: 700,000 possessions,
 2,000 player ids with 1,800 active per side, 909,875 segments
 (1.30/possession), 9,792,856 nonzeros. Measured (seed 683):
 
-| Fit | Seconds | Peak RSS (process high-water at fit end) |
+| Fit | Seconds (run 1 of 3) | Peak RSS (process high-water at fit end) |
 | --- | --- | --- |
-| unit weights, no context (= v1 config) | 1.57 | 1.748 GiB (1,876,377,600 B) |
-| decay H365 weights + 8 context cols | 1.73 | 1.748 GiB |
+| unit weights, no context (= v1 config) | 1.71 | 1.751 GiB (1,880,408,064 B) |
+| decay H365 weights + 8 context cols | 1.84 | 1.751 GiB |
 
-Design build 0.52 s; peak before fits 1.09 GiB. Targets (< 20 s, < 3 GiB per
-fit) met with wide margin. Report:
-`/Volumes/Mini SSD/bil-m12v2-out/683/benchmark.json`, sha256
-`4d5062fe83e38b37d58d015551842e4835ac706fbe5779c25173655bceaec6ad`.
+Design build 0.57 s; peak before fits 1.10 GiB. Targets (< 20 s, < 3 GiB per
+fit) met with wide margin. Post-fix, the benchmark was rerun **3 times
+(3/3 exit rc=0)** at default thread env: unit fits 1.67-1.73 s, decay+context
+fits 1.67-1.84 s, peak RSS 1.748-1.751 GiB. Primary report:
+`/Volumes/Mini SSD/bil-m12v2-out/683/benchmark-fix1.json`, sha256
+`3e6df4aa775048628f12518bd7dd9b7f7385b703dd51e13a921519fbc56f1eac`
+(runs 2-3: `benchmark-fix2.json`, `benchmark-fix3.json`, same directory).
 
-Environment deviation/anomaly (honest note): the run above used
-`OMP_NUM_THREADS=OPENBLAS_NUM_THREADS=MKL_NUM_THREADS=1`. Attempts with
-2 threads on this machine (macOS, Python 3.14.3, scipy from the shared venv)
-segfaulted inside `scipy.linalg.cho_factor` and again at interpreter exit
-after the report was written (rc 139); the same Schur matrix loads and
-Cholesky-factorizes cleanly in a fresh process, and the 150k-row two-fit
-benchmark completed at 2 threads (0.15 s/fit). This looks like a local
-BLAS/thread-pool environment fault, not a solver error; on the 1-thread run
-both fits and the JSON completed before the exit abort. CI/Linux behaviour
-was not observed here.
+Superseded note: the original `benchmark.json` (sha256 `4d5062fe…c6ad`) was
+produced through the corrupt scipy path described above and its process
+exited rc139 after writing; its scalar outputs happen to match the fixed
+runs (sigma2/n_eff identical — layout luck per review r1), but it must not
+be relied on. The earlier "2-thread environment fault" attribution was
+wrong: thread settings do not control Accelerate in this venv, and the
+1-thread completion was luck, not threading. CI/Linux behaviour was not
+observed here.
 
 ## Real-data smoke (Experimental, timing only)
 
@@ -143,17 +166,20 @@ seasons were read cheaply from the sibling C681 panel cache
 (`/Volumes/Mini SSD/bil-m12v2-out/panel-cache/{2021-22,2022-23}.npz`, regular
 season only; the cache was **not** sha-verified by this task, so this is a
 timing/equivalence smoke, not a scored claim): 479,781 possessions, 711
-players, 5,326,013 design nonzeros. Unit-weight fit 0.26 s (v1 `fit_effects`
-LSQR also 0.25 s on the same design), decay-H365 + 8-column context fit
-0.24 s, peak RSS 0.84 GiB. Max prediction difference vs v1 **1.4e-9**, max
-centred-effect difference **4.3e-10** at real scale. Context gamma (decay fit):
+players, 5,326,013 design nonzeros. Rerun post-fix with identical results:
+unit-weight fit 0.27 s (v1 `fit_effects` LSQR also 0.29 s on the same
+design), decay-H365 + 8-column context fit 0.28 s, peak RSS 0.85 GiB. Max
+prediction difference vs v1 **1.4e-9**, max centred-effect difference
+**4.3e-10** at real scale. Context gamma (decay fit):
 `[1.296, -0.274, 0.516, 1.346, -0.187, -3.942, -27.49, -1.099]` for
 `[offense_home, margin_clipped, period_2, period_3, period_4, overtime,
 end_of_period, final_two_minutes]` — end_of_period near the frozen #607 head
 value is a sanity signal only (that head was fit on these same seasons in a
-different estimand; no selection claim). Report:
-`/Volumes/Mini SSD/bil-m12v2-out/683/real-smoke.json`, sha256
-`5f83ea9e87fb333e2dc5d2a37868d6e53c246447df24b90982fb2602d8bf8e7a`.
+different estimand; no selection claim). Post-fix rerun report:
+`/Volumes/Mini SSD/bil-m12v2-out/683/real-smoke-fix.json`, sha256
+`6a7acf28f04f1a8a85a874d36759759105b8bfc06a2fe3fbcc3a0be83ebdeb38`
+(the pre-fix `real-smoke.json` gave identical diffs/gamma — its 1422-column
+Schur block was below the corruption trigger size).
 
 ## Files
 
@@ -167,9 +193,13 @@ different estimand; no selection claim). Report:
 
 ## Risks / notes for C4
 
-- Rank fail-closed on `[1, Z]`: weekly slices are large, but weighted support
-  (decay weights never exactly zero) keeps this benign; a context column that
-  is constant on a slice's support will raise rather than degrade silently.
+- Rank fail-closed on `[1, Z]`: review r1 verified every real single-season
+  and two-season residual-window slice has normalised min-eigenvalue
+  0.133-0.135 (nine orders above tolerance), so season-target and residual
+  fits cannot hit it on real data. The exception is Kalman/level warm-up:
+  day-1 slices can be overtime-empty (min-eigenvalue exactly 0). C4 must
+  design the warm-up explicitly (e.g. start observations after the first
+  full-rank weekly checkpoint) rather than assuming weekly slices are large.
 - Decay strengthens effective shrinkage at fixed ridges (no renormalisation,
   frozen). Report `n_eff`/`sigma2` per checkpoint downstream.
 - Kalman level (`a + Z.gamma`) must come from strictly-earlier checkpoints;

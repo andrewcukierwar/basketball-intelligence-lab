@@ -380,6 +380,98 @@ def test_kalman_grid_and_params() -> None:
     assert a.params == b.params
 
 
+def _large_design(
+    rng: np.random.Generator, *, n: int = 150_000, n_players: int = 2000, n_active: int = 1800
+) -> csr_matrix:
+    """150k-row design with a 3600-column active Schur block (review r1 B1 shape)."""
+    counts = 1 + (rng.random(n) < 0.3).astype(np.int64)
+    seg_possession = np.repeat(np.arange(n), counts)
+    shares = np.ones(int(counts.sum()), dtype=np.float64)
+    starts = np.zeros(n, dtype=np.int64)
+    starts[1:] = np.cumsum(counts)[:-1]
+    first = starts[counts == 2]
+    u = rng.uniform(0.2, 0.8, size=len(first))
+    shares[first] = u
+    shares[first + 1] = 1.0 - u
+    vals = rng.integers(0, n_active, size=(len(seg_possession), 10))
+    for _ in range(20):
+        dup = np.any(np.diff(np.sort(vals, axis=1), axis=1) == 0, axis=1)
+        if not np.any(dup):
+            break
+        vals[dup] = rng.integers(0, n_active, size=(int(dup.sum()), 10))
+    return build_fractional_design(
+        seg_possession,
+        shares,
+        vals[:, :5] + 1,
+        vals[:, 5:] + 1,
+        tuple(range(1, n_players + 1)),
+        n,
+    )
+
+
+def test_large_weighted_fit_twice_weights_unchanged_and_identical() -> None:
+    """Regression for review r1 B1 (scipy packed-Cholesky heap corruption).
+
+    Fits twice with the *same* caller weights array at production shape
+    (150k rows, 3600 active player columns, 8 context columns). On the
+    corrupt path the first fit mutated the caller's weights and the second
+    fit raised / returned different scalars. Runtime is ~1-2 s, so this runs
+    unmarked in the normal CI suite.
+    """
+    rng = np.random.default_rng(683150)
+    n = 150_000
+    X = _large_design(rng, n=n)
+    y = 105.0 + rng.normal(0.0, 15.0, n)
+    known = np.sort(rng.integers(735000, 735000 + 1095, size=n))
+    weights = decay_weights(known, 735000 + 1096, 365.0)
+    Z = rng.normal(size=(n, 8))
+    weights_before = weights.copy()
+
+    fit1 = fit_context_ridge(X, y, weights=weights, Z=Z)
+    assert np.array_equal(weights, weights_before)
+    fit2 = fit_context_ridge(X, y, weights=weights, Z=Z)
+    assert np.array_equal(weights, weights_before)
+    assert fit1.intercept == fit2.intercept
+    assert np.array_equal(fit1.gamma, fit2.gamma)
+    assert np.array_equal(fit1.eff_off, fit2.eff_off)
+    assert np.array_equal(fit1.eff_def, fit2.eff_def)
+    assert fit1.sigma2 == fit2.sigma2 and fit1.n_eff == fit2.n_eff
+    assert np.all(np.isfinite(fit1.eff_off)) and np.isfinite(fit1.sigma2)
+
+
+def test_v1_centered_masked_fit_uses_stored_mask() -> None:
+    rng = np.random.default_rng(41)
+    X = _design(rng, n=1200, n_players=20, n_active=18)
+    y, _ = _response(rng, X)
+    mask = np.ones(20, dtype=bool)
+    mask[0] = False
+    fit = fit_context_ridge(X, y, active=mask)
+    assert fit.active_off is not None and not fit.active_off[0]
+    assert fit.exposure_off[0] > 0  # masked out of the solve, not unexposed
+    centered = v1_centered(fit)  # defaults must use the stored solve-active mask
+    assert centered.eff_off[0] == 0.0 and centered.eff_def[0] == 0.0
+    # Explicit masks equal the stored solve-active set (mask AND exposure > 0).
+    explicit = v1_centered(
+        fit,
+        active_off=mask & (fit.exposure_off > 0),
+        active_def=mask & (fit.exposure_def > 0),
+    )
+    assert np.array_equal(centered.eff_off, explicit.eff_off)
+    assert np.array_equal(centered.eff_def, explicit.eff_def)
+    assert centered.intercept == pytest.approx(explicit.intercept)
+
+
+def test_kalman_nonfinite_result_fails_closed() -> None:
+    rng = np.random.default_rng(43)
+    days = np.array([100, 100, 200, 200], dtype=np.int64)
+    X = _design(rng, n=4, n_players=12, n_active=12)
+    y = np.full(4, 100.0)
+    season = np.array([2020, 2020, 2021, 2021], dtype=np.int64)
+    filt = KalmanDiag(KalmanParams(sigma2=100.0, s0_off=1.0, s0_def=1.0, q_off=1e300, q_def=1e300))
+    with pytest.raises(ValueError, match="non-finite"):
+        filt.fit(X, y, days, season, snapshots_at=[200])
+
+
 def test_level_from_checkpoints() -> None:
     known = np.array([105, 110, 115], dtype=np.int64)
     Z = np.array([[1.0, 2.0], [1.0, 1.0], [0.0, 3.0]])
