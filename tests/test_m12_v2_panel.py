@@ -11,9 +11,12 @@ from bil.models.m12_impact import build_panel
 from bil.models.m12_v2_panel import (
     BRONZE_PINS,
     CONTEXT_COLUMNS,
+    GAME_CONTEXT_LEDGER_MANIFEST_SHA256,
     PRIMARY_SEASONS,
     SEASON_STRATUM,
     PanelV2,
+    _luck_seed_empty,
+    _parse_game_context_rows,
     build_context_columns,
     compare_context_to_xpm,
     load_panel_v2,
@@ -63,6 +66,8 @@ def _synthetic_panel() -> PanelV2:
         game_id=np.asarray(["0022000001", "0022000001", "0022000002"], dtype=object),
         stratum_code=np.asarray([2, 2, 2], dtype=np.int64),
         context=context,
+        # Row 2 is the neutral-recode case: context 0, designated +1.
+        offense_home_designated=np.asarray([1.0, -1.0, 1.0]),
         neutral_unknown=np.asarray([True, True, False]),
         y_luck_pp100=np.asarray([190.0, 10.0, 300.0]),
     )
@@ -160,6 +165,25 @@ def test_panel_v2_validation() -> None:
         bad[0, 0] = np.nan
         dataclasses.replace(panel, context=bad)
 
+    # Range validation (fail closed): offense_home, margin, dummies,
+    # designated consistency, and luck sign.
+    bad_home = panel.context.copy()
+    bad_home[0, 0] = 5.0
+    with pytest.raises(ValueError, match="offense_home values"):
+        dataclasses.replace(panel, context=bad_home)
+    bad_margin = panel.context.copy()
+    bad_margin[0, 1] = 99.0
+    with pytest.raises(ValueError, match="margin_clipped"):
+        dataclasses.replace(panel, context=bad_margin)
+    bad_dummy = panel.context.copy()
+    bad_dummy[0, 2] = 7.0
+    with pytest.raises(ValueError, match="dummy columns"):
+        dataclasses.replace(panel, context=bad_dummy)
+    with pytest.raises(ValueError, match="equal offense_home_designated or 0"):
+        dataclasses.replace(panel, offense_home_designated=np.asarray([-1.0, -1.0, 1.0]))
+    with pytest.raises(ValueError, match="nonnegative"):
+        dataclasses.replace(panel, y_luck_pp100=np.asarray([-500.0, 0.0, 0.0]))
+
 
 def test_compare_context_to_xpm_exact_and_mismatch() -> None:
     panel = _synthetic_panel()
@@ -203,6 +227,7 @@ def test_cache_round_trip_hashes_and_exclusive(
     assert loaded.possession_seq.tolist() == [12, 10, 11]
     assert loaded.game_id.tolist() == ["0022000002", "0022000001", "0022000001"]
     np.testing.assert_array_equal(loaded.context, panel.context[[2, 0, 1]])
+    np.testing.assert_array_equal(loaded.offense_home_designated, np.asarray([1.0, 1.0, -1.0]))
     assert loaded.y_luck_pp100 is not None
     np.testing.assert_array_equal(loaded.y_luck_pp100, np.asarray([300.0, 190.0, 10.0]))
     assert audits["2021"]["cache"]["hash_verified"] is True
@@ -211,12 +236,51 @@ def test_cache_round_trip_hashes_and_exclusive(
     with pytest.raises(FileExistsError):
         save_panel_v2_cache(panel, cache_dir)
 
+    # v1-format manifests (pre neutral recode) are rejected fail-closed.
+    import json
+
+    manifest_path = cache_dir / "manifest.json"
+    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    raw["version"] = "m12-v2-panel-cache-v1"
+    manifest_path.write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(ValueError, match="panel-cache-v2"):
+        load_panel_v2_from_cache(cache_dir, [2020])
+    raw["version"] = "m12-v2-panel-cache-v2"
+    manifest_path.write_text(json.dumps(raw), encoding="utf-8")
+
     # Hash verification fails closed on a tampered cache file.
     target = cache_dir / "2020-21.npz"
     with target.open("ab") as handle:
         handle.write(b"tamper")
     with pytest.raises(ValueError, match="SHA-256"):
         load_panel_v2_from_cache(cache_dir, [2020])
+
+
+def test_game_context_parser_seed_and_pin() -> None:
+    assert GAME_CONTEXT_LEDGER_MANIFEST_SHA256 == (
+        "a60ea834a2f65bc7df7936f4f04cad654cce4aac73716d0a4efeca80a511b48b"
+    )
+    neutral, designated = _parse_game_context_rows(
+        [
+            ("0022000001", 1610612738, False, True),
+            ("0022000001", 1610612739, True, True),
+            ("0022000002", 1610612740, True, False),
+            ("0022000002", 1610612741, False, False),
+        ]
+    )
+    assert neutral == {"0022000001": True, "0022000002": False}
+    assert designated == {"0022000001": "1610612739", "0022000002": "1610612740"}
+    with pytest.raises(ValueError, match="inconsistent neutral"):
+        _parse_game_context_rows([("g1", 1, True, True), ("g1", 2, False, False)])
+    with pytest.raises(ValueError, match="designated-home"):
+        _parse_game_context_rows([("g1", 1, False, False), ("g1", 2, False, False)])
+    with pytest.raises(ValueError, match="must be boolean"):
+        _parse_game_context_rows([("g1", 1, True, None), ("g1", 2, False, None)])
+
+    empty_league = {"ft": None, "fg3": None, "fg2": None}
+    assert _luck_seed_empty({}, empty_league, None) is True
+    assert _luck_seed_empty({("p", "ft"): (1, 2)}, empty_league, None) is False
+    assert _luck_seed_empty({}, {"ft": 0.76, "fg3": None, "fg2": None}, None) is False
 
 
 def test_load_panel_v2_rejects_bad_season_lists(tmp_path: Path) -> None:

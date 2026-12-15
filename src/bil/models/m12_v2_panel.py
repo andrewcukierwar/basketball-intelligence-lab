@@ -14,7 +14,13 @@ Additive loader over the frozen v1 pin-verified inputs. It reuses, read-only,
   perspective clipped to [-20, 20]; ``end_of_period`` = at most 24 s remain in
   the period; ``final_two_minutes`` = period >= 4 and at most 120 s remain;
   ``offense_home`` is +1/-1 and 0 only when the site is known neutral), and a
-  ``neutral_unknown`` flag (official ``neutral_site IS NULL``);
+  ``neutral_unknown`` flag (True only where the pinned
+  ``game-context-v3-release`` lacks the game; the pilot ``neutral_site`` is
+  NULL everywhere, so neutral identification comes from that release, verified
+  exactly as the repo verifies it);
+* ``offense_home_designated``: the pre-recode +/-1 designated-home coding of
+  ``offense_home`` (pilot official home), kept for audit so the xpm-exact
+  designated coding remains recoverable cell-for-cell;
 * ``y_luck_pp100``: the #547 ``ft3p`` luck-adjusted training target
   (points per possession x 100) with strictly-earlier shooter hats. Training
   only -- scoring always uses the raw ``base.y_pp100``.
@@ -38,15 +44,19 @@ scout-verified pins so the loader accepts them once ledgers are emitted to
 ``stint-split-v2-issue666-bronze`` (documented follow-up, out of primary scope).
 
 Luck chain: seasons are processed chronologically. The first primary season
-(2002) is the seed with empty prior pools; for any later requested subset the
-immediately preceding season is loaded prior-only so its complete-season
-``prior_pools`` are the correct strictly-earlier pools, with
-``check_season_boundary`` enforced. ``with_luck=False`` skips the chain.
+(2002) is the seed with empty prior pools (audit flag ``luck_seed_empty``);
+for any later requested subset the immediately preceding season is loaded
+prior-only so its complete-season ``prior_pools`` are the correct
+strictly-earlier pools, with ``check_season_boundary`` enforced.
+``with_luck=False`` skips the chain.
 
 Per-season npz caches (see ``write_panel_caches`` /
 ``load_panel_v2_from_cache``) store every array needed to rebuild a subset
 panel via v1 ``build_panel``; the cache manifest records each file's SHA-256
-and its pinned inputs, and the cache loader verifies hashes fail-closed.
+and its pinned inputs, and the cache loader verifies hashes fail-closed
+against it. The manifest itself is not authenticated by the loader:
+downstream consumers MUST pin the cache-manifest SHA-256 (recorded in
+``docs/research/m12-v2-panel-issue-681.md``) in their config.
 """
 
 from __future__ import annotations
@@ -76,8 +86,8 @@ from bil.models.m12_luck import (
     prior_pools,
 )
 
-VERSION = "m12-v2-panel-issue681-v1"
-CACHE_VERSION = "m12-v2-panel-cache-v1"
+VERSION = "m12-v2-panel-issue681-v2"
+CACHE_VERSION = "m12-v2-panel-cache-v2"
 CONTEXT_COLUMNS: tuple[str, ...] = (
     "offense_home",
     "margin_clipped",
@@ -135,6 +145,14 @@ SPLIT_ROOT_REVIEWED = "stint-split-v1-reviewed"
 SPLIT_ROOT_ISSUE490 = "stint-split-v1-issue490"
 SPLIT_ROOT_V2_2017 = "stint-split-v2-issue666"
 SPLIT_ROOT_BRONZE = "stint-split-v2-issue666-bronze"
+# Pinned game-context-v3 release (neutral-site identification). Mirrors
+# bil.evaluation.m12_environment.LEDGER_MANIFEST and its checked() verification:
+# manifest.json SHA-256 must equal the pin, and game_context.parquet must hash
+# to the manifest's output_sha256. Tier is retrospective (schedule/venue based).
+GAME_CONTEXT_RELEASE_NAME = "game-context-v3-release"
+GAME_CONTEXT_LEDGER_MANIFEST_SHA256 = (
+    "a60ea834a2f65bc7df7936f4f04cad654cce4aac73716d0a4efeca80a511b48b"
+)
 
 # Bronze 1996-2001 scout-verified pilot/row pins (S01 section 5). Ledgers are not
 # emitted yet; registration lets the loader accept the seasons once they are.
@@ -283,12 +301,13 @@ def build_context_columns(
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
     """Canonical 8 context columns (in ``CONTEXT_COLUMNS`` order) + remaining seconds.
 
-    ``neutral`` is the known-neutral flag (official ``neutral_site IS TRUE``);
-    unknown sites (NULL) pass ``neutral=False`` and are carried separately via
-    ``neutral_unknown``, coding ``offense_home`` as +/-1 from the designated
-    home team exactly as #223/#607/xPM do. The pre-possession clock is clamped
-    up to the period start (the #223 rule for a prior event in an earlier
-    period / no prior event).
+    ``neutral`` is the known-neutral flag (from the pinned
+    ``game-context-v3-release`` in the panel loader; the pilot flag is NULL
+    everywhere); games the release does not cover pass ``neutral=False`` and
+    are carried separately via ``neutral_unknown``, coding ``offense_home``
+    as +/-1 from the designated home team exactly as #223/#607/xPM do. The
+    pre-possession clock is clamped up to the period start (the #223 rule for
+    a prior event in an earlier period / no prior event).
     """
     period = np.asarray(period, dtype=np.int64)
     n = len(period)
@@ -327,7 +346,14 @@ def build_context_columns(
 
 @dataclass
 class PanelV2:
-    """v1 ``PossessionPanel`` plus 1:1-aligned v2 arrays (see module docstring)."""
+    """v1 ``PossessionPanel`` plus 1:1-aligned v2 arrays (see module docstring).
+
+    Range-validated fail-closed: ``offense_home`` in {-1, 0, 1} and equal to
+    ``offense_home_designated`` or 0; ``margin_clipped`` in [-20, 20]; the six
+    dummy columns in {0, 1}; ``offense_home_designated`` in {-1, 1};
+    ``y_luck_pp100`` finite and >= -1e-6 (nonnegative up to the frozen
+    builder's float tolerance).
+    """
 
     base: PossessionPanel
     possession_seq: NDArray[np.int64]
@@ -335,6 +361,7 @@ class PanelV2:
     game_id: NDArray[Any]
     stratum_code: NDArray[np.int64]
     context: NDArray[np.float64]
+    offense_home_designated: NDArray[np.float64]
     neutral_unknown: NDArray[np.bool_]
     y_luck_pp100: NDArray[np.float64] | None = None
 
@@ -347,17 +374,37 @@ class PanelV2:
             ("stream_revision", self.stream_revision),
             ("game_id", self.game_id),
             ("stratum_code", self.stratum_code),
+            ("offense_home_designated", self.offense_home_designated),
             ("neutral_unknown", self.neutral_unknown),
         ):
             if len(np.asarray(arr)) != n:
                 raise ValueError(f"{name} misaligned with base possessions")
         if not np.all(np.isfinite(self.context)):
             raise ValueError("context must be finite")
+        if n:
+            designated = np.asarray(self.offense_home_designated, dtype=np.float64)
+            if not np.all(np.isfinite(designated)) or not np.all(np.isin(designated, (-1.0, 1.0))):
+                raise ValueError("offense_home_designated values must be in {-1, 1}")
+            offense_home = self.context[:, 0]
+            if not np.all(np.isin(offense_home, (-1.0, 0.0, 1.0))):
+                raise ValueError("context offense_home values must be in {-1, 0, 1}")
+            if not np.all((offense_home == designated) | (offense_home == 0.0)):
+                raise ValueError(
+                    "context offense_home must equal offense_home_designated or 0 (neutral)"
+                )
+            if float(np.max(np.abs(self.context[:, 1]))) > 20.0:
+                raise ValueError("context margin_clipped must be in [-20, 20]")
+            if not np.all(np.isin(self.context[:, 2:], (0.0, 1.0))):
+                raise ValueError(
+                    "context dummy columns (period_2..final_two_minutes) must be in {0, 1}"
+                )
         if self.y_luck_pp100 is not None:
             if len(self.y_luck_pp100) != n:
                 raise ValueError("y_luck_pp100 misaligned with base possessions")
             if not np.all(np.isfinite(self.y_luck_pp100)):
                 raise ValueError("y_luck_pp100 must be finite")
+            if n and float(np.min(np.asarray(self.y_luck_pp100, dtype=np.float64), axis=0)) < -1e-6:
+                raise ValueError("y_luck_pp100 must be nonnegative (tolerance 1e-6)")
 
     @property
     def stratum(self) -> NDArray[np.int64]:
@@ -375,6 +422,114 @@ class PanelV2:
         return {int(y): self.stratum_of(int(y)) for y in np.unique(self.base.season)}
 
 
+# --- pinned game-context-v3 release (neutral-site identification) ------------
+
+
+@dataclass(frozen=True)
+class _GameContext:
+    neutral_by_game: dict[str, bool]
+    designated_home_by_game: dict[str, str]
+    manifest_sha256: str
+    output_sha256: str
+
+
+def _normalize_team_id(team: Any) -> str:
+    text = str(team)
+    return str(int(text)) if text.lstrip("-").isdigit() else text
+
+
+def _parse_game_context_rows(
+    rows: Sequence[tuple[Any, Any, Any, Any]],
+) -> tuple[dict[str, bool], dict[str, str]]:
+    """(game_id, team_id, designated_home, neutral_site) rows -> per-game maps.
+
+    Fails closed on null flags, inconsistent neutral flags within a game, or
+    a game without exactly one designated-home row.
+    """
+    neutral_by_game: dict[str, bool] = {}
+    designated_by_game: dict[str, str] = {}
+    designated_count: dict[str, int] = {}
+    for game_id, team_id, designated_home, neutral_site in rows:
+        gid = str(game_id)
+        if neutral_site is not True and neutral_site is not False:
+            raise ValueError(
+                f"game-context {gid}: neutral_site must be boolean, got {neutral_site!r}"
+            )
+        if designated_home is not True and designated_home is not False:
+            raise ValueError(
+                f"game-context {gid}: designated_home must be boolean, got {designated_home!r}"
+            )
+        if gid in neutral_by_game and neutral_by_game[gid] != neutral_site:
+            raise ValueError(f"game-context {gid}: inconsistent neutral_site across rows")
+        neutral_by_game[gid] = bool(neutral_site)
+        if designated_home:
+            designated_by_game[gid] = _normalize_team_id(team_id)
+            designated_count[gid] = designated_count.get(gid, 0) + 1
+    for gid, count in designated_count.items():
+        if count != 1:
+            raise ValueError(f"game-context {gid}: {count} designated-home rows, expected 1")
+    missing = sorted(set(neutral_by_game) - set(designated_count))
+    if missing:
+        raise ValueError(f"game-context {missing[0]}: no designated-home row")
+    return neutral_by_game, designated_by_game
+
+
+def _load_game_context(data_root: Path) -> _GameContext:
+    """Load neutral/designated-home maps from the pin-verified v3 release.
+
+    Verification mirrors the repo's (``bil.evaluation.m12_environment``): the
+    release manifest file must hash to ``GAME_CONTEXT_LEDGER_MANIFEST_SHA256``
+    and ``game_context.parquet`` must hash to the manifest's ``output_sha256``.
+    """
+    root = data_root / "processed" / GAME_CONTEXT_RELEASE_NAME
+    manifest_path = root / "manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError(f"game-context release manifest missing at {manifest_path}")
+    manifest_sha = _sha256_file(manifest_path)
+    if manifest_sha != GAME_CONTEXT_LEDGER_MANIFEST_SHA256:
+        raise ValueError(f"game-context ledger manifest drift: {manifest_sha}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    output_sha = manifest.get("output_sha256")
+    if not isinstance(output_sha, str) or not output_sha:
+        raise ValueError("game-context manifest missing output_sha256")
+    parquet_path = root / "game_context.parquet"
+    _verify_file(parquet_path, output_sha, what="game-context-v3 game_context.parquet")
+
+    import duckdb
+
+    from bil.models.lebron.luck import _quote
+
+    con = duckdb.connect()
+    con.execute("SET threads = 2")
+    try:
+        rows = con.execute(
+            "SELECT game_id, team_id, designated_home, neutral_site "
+            f"FROM read_parquet({_quote(str(parquet_path))})"
+        ).fetchall()
+    finally:
+        con.close()
+    neutral_by_game, designated_by_game = _parse_game_context_rows(rows)
+    return _GameContext(
+        neutral_by_game=neutral_by_game,
+        designated_home_by_game=designated_by_game,
+        manifest_sha256=manifest_sha,
+        output_sha256=output_sha,
+    )
+
+
+def _luck_seed_empty(
+    prior_shooter: Mapping[tuple[str, str], tuple[int, int]],
+    prior_league: Mapping[str, float | None],
+    prior_max_day: Any,
+) -> bool:
+    """True when the luck chain starts with no prior-season pools at all."""
+    return (
+        prior_max_day is None
+        and not prior_shooter
+        and all(rate is None for rate in prior_league.values())
+    )
+
+
 # --- additive context query over the pinned ledgers --------------------------
 
 
@@ -386,11 +541,14 @@ class _ContextRows:
     period: NDArray[np.int64]
     home_before: NDArray[np.float64]
     away_before: NDArray[np.float64]
-    offense_home: NDArray[np.bool_]
+    designated_home: NDArray[np.bool_]
     neutral: NDArray[np.bool_]
     neutral_unknown: NDArray[np.bool_]
     elapsed_before_ms: NDArray[np.float64]
     has_prior_event: NDArray[np.bool_]
+    n_games: int
+    n_games_covered: int
+    n_neutral_games: int
 
 
 def _verify_split_manifest(split_dir: Path, source: SeasonSource) -> str:
@@ -412,13 +570,20 @@ def _verify_split_manifest(split_dir: Path, source: SeasonSource) -> str:
     return manifest_sha
 
 
-def _load_context_rows(data_root: Path, split_root: Path, source: SeasonSource) -> _ContextRows:
+def _load_context_rows(
+    data_root: Path,
+    split_root: Path,
+    source: SeasonSource,
+    game_context: _GameContext,
+) -> _ContextRows:
     """Pre-possession score/clock per split possession, from the pinned ledgers.
 
     Score/clock are cumulative event state strictly before the possession's
-    first segment ``start_seq``; home/away/neutral come from the official game
-    revision (the same join ``_load_season`` uses). Fails closed on possessions
-    whose segments disagree on period or offense team.
+    first segment ``start_seq``; designated home/away come from the official
+    game revision (the same join ``_load_season`` uses) and neutral coverage
+    from the pinned game-context-v3 release, cross-checked against the pilot
+    designated home. Fails closed on possessions whose segments disagree on
+    period or offense team and on designated-home disagreement.
     """
     from bil.data.stint_split import canonical_views
     from bil.models.lebron.luck import _quote
@@ -457,7 +622,7 @@ def _load_context_rows(data_root: Path, split_root: Path, source: SeasonSource) 
             )
             SELECT p.game_id, p.stream_revision, p.possession_seq, p.period, p.period_hi,
                    p.offense_team_id, p.offense_team_hi,
-                   g.home_team_id, g.away_team_id, g.neutral_site,
+                   g.home_team_id, g.away_team_id,
                    coalesce(c.home_points, 0) AS home_before,
                    coalesce(c.away_points, 0) AS away_before,
                    coalesce(c.elapsed_ms, 0) AS elapsed_before_ms,
@@ -482,11 +647,12 @@ def _load_context_rows(data_root: Path, split_root: Path, source: SeasonSource) 
     period: list[int] = []
     home_before: list[float] = []
     away_before: list[float] = []
-    offense_home: list[bool] = []
+    designated_home: list[bool] = []
     neutral: list[bool] = []
     neutral_unknown: list[bool] = []
     elapsed_before: list[float] = []
     has_prior: list[bool] = []
+    pilot_home_by_game: dict[str, str] = {}
     for row in rows:
         (
             gid,
@@ -498,7 +664,6 @@ def _load_context_rows(data_root: Path, split_root: Path, source: SeasonSource) 
             offense_hi,
             home_team,
             away_team,
-            neutral_site,
             home_pts,
             away_pts,
             elapsed_ms,
@@ -514,17 +679,33 @@ def _load_context_rows(data_root: Path, split_root: Path, source: SeasonSource) 
                 f"{source.label}: offense team {offense_team} is neither home nor away "
                 f"for game {gid}"
             )
-        game_id.append(str(gid))
+        gid_str = str(gid)
+        pilot_home_by_game.setdefault(gid_str, _normalize_team_id(home_team))
+        covered = gid_str in game_context.neutral_by_game
+        game_id.append(gid_str)
         stream_revision.append(int(rev))
         possession_seq.append(int(seq))
         period.append(int(per))
         home_before.append(float(home_pts))
         away_before.append(float(away_pts))
-        offense_home.append(str(offense_team) == str(home_team))
-        neutral.append(neutral_site is True)
-        neutral_unknown.append(neutral_site is None)
+        designated_home.append(str(offense_team) == str(home_team))
+        neutral.append(bool(game_context.neutral_by_game.get(gid_str, False)))
+        neutral_unknown.append(not covered)
         elapsed_before.append(float(elapsed_ms))
         has_prior.append(prior_seq is not None)
+    disagreements = sorted(
+        gid
+        for gid, pilot_home in pilot_home_by_game.items()
+        if gid in game_context.designated_home_by_game
+        and game_context.designated_home_by_game[gid] != pilot_home
+    )
+    if disagreements:
+        raise ValueError(
+            f"{source.label}: game-context designated home disagrees with pilot "
+            f"home for {len(disagreements)} games (first: {disagreements[0]})"
+        )
+    covered_games = {g for g in pilot_home_by_game if g in game_context.neutral_by_game}
+    neutral_games = {g for g in covered_games if game_context.neutral_by_game[g]}
     return _ContextRows(
         game_id=game_id,
         stream_revision=np.asarray(stream_revision, dtype=np.int64),
@@ -532,11 +713,14 @@ def _load_context_rows(data_root: Path, split_root: Path, source: SeasonSource) 
         period=np.asarray(period, dtype=np.int64),
         home_before=np.asarray(home_before, dtype=np.float64),
         away_before=np.asarray(away_before, dtype=np.float64),
-        offense_home=np.asarray(offense_home, dtype=bool),
+        designated_home=np.asarray(designated_home, dtype=bool),
         neutral=np.asarray(neutral, dtype=bool),
         neutral_unknown=np.asarray(neutral_unknown, dtype=bool),
         elapsed_before_ms=np.asarray(elapsed_before, dtype=np.float64),
         has_prior_event=np.asarray(has_prior, dtype=bool),
+        n_games=len(pilot_home_by_game),
+        n_games_covered=len(covered_games),
+        n_neutral_games=len(neutral_games),
     )
 
 
@@ -559,6 +743,7 @@ class _SeasonBlock:
     stream_revision: NDArray[np.int64]
     game_id: NDArray[Any]
     context: NDArray[np.float64]
+    offense_home_designated: NDArray[np.float64]
     neutral_unknown: NDArray[np.bool_]
     y_luck_pp100: NDArray[np.float64] | None
     seg_possession: NDArray[np.int64]
@@ -587,6 +772,7 @@ def _block_from_loaded(
     prior_label: str | None,
     with_luck: bool,
     started: float,
+    game_context: _GameContext,
 ) -> _SeasonBlock:
     meta: list[dict[str, Any]] = season_data.audit["_poss_meta"]
     n = len(meta)
@@ -618,7 +804,7 @@ def _block_from_loaded(
             raise ValueError(f"{reg.label}: luck targets misaligned with possessions")
         y_luck = ft3p * 100.0
 
-    rows = _load_context_rows(data_root, split_root, reg.source)
+    rows = _load_context_rows(data_root, split_root, reg.source, game_context)
     if len(rows.game_id) != n:
         raise ValueError(
             f"{reg.label}: context possessions ({len(rows.game_id)}) != panel possessions ({n})"
@@ -646,10 +832,11 @@ def _block_from_loaded(
         period=rows.period[order],
         home_before=rows.home_before[order],
         away_before=rows.away_before[order],
-        offense_home=rows.offense_home[order],
+        offense_home=rows.designated_home[order],
         neutral=rows.neutral[order],
         elapsed_before_ms=rows.elapsed_before_ms[order],
     )
+    offense_home_designated = np.where(rows.designated_home[order], 1.0, -1.0).astype(np.float64)
     neutral_unknown = rows.neutral_unknown[order]
 
     y_pp100 = np.asarray([float(m["control_points"]) for m in meta], dtype=np.float64) * 100.0
@@ -672,8 +859,19 @@ def _block_from_loaded(
             "possessions_without_prior_event": int(np.count_nonzero(~rows.has_prior_event[order])),
             "neutral_unknown_possessions": int(neutral_unknown.sum()),
             "neutral_flagged_possessions": int(rows.neutral[order].sum()),
+            "games_in_season": int(rows.n_games),
+            "games_covered_by_game_context_v3": int(rows.n_games_covered),
+            "neutral_games_in_season": int(rows.n_neutral_games),
+            "designated_home_disagreements": 0,
+            "neutral_source": (
+                "game-context-v3-release pin-verified; pilot designated home "
+                "retained in offense_home_designated"
+            ),
         },
         "with_luck": bool(with_luck),
+        "luck_seed_empty": bool(
+            with_luck and _luck_seed_empty(prior_shooter, prior_league, prior_max_day)
+        ),
         "wall_seconds": float(time.perf_counter() - started),
     }
     if with_luck and y_luck is not None:
@@ -690,6 +888,8 @@ def _block_from_loaded(
         "split_root_name": reg.split_root_name,
         "split_root": str(split_root),
         "split_manifest_sha256": str(season_data.manifest_sha256),
+        "game_context_manifest_sha256": game_context.manifest_sha256,
+        "game_context_output_sha256": game_context.output_sha256,
     }
     return _SeasonBlock(
         year=reg.year,
@@ -706,6 +906,7 @@ def _block_from_loaded(
         stream_revision=np.asarray([int(m["stream_revision"]) for m in meta], dtype=np.int64),
         game_id=np.asarray([str(m["game_id"]) for m in meta], dtype=object),
         context=context,
+        offense_home_designated=offense_home_designated,
         neutral_unknown=neutral_unknown,
         y_luck_pp100=y_luck,
         seg_possession=np.asarray(season_data.seg_possession, dtype=np.int64),
@@ -747,6 +948,8 @@ def _iter_season_blocks(
     else:
         chain = sorted(requested_set)
 
+    game_context = _load_game_context(data_root)
+
     prior_shooter: dict[tuple[str, str], tuple[int, int]] = {}
     prior_league: dict[str, float | None] = {c: None for c in ("ft", "fg3", "fg2")}
     stable_prior_shooter: dict[tuple[str, str], tuple[int, int]] = {}
@@ -784,6 +987,7 @@ def _iter_season_blocks(
             prior_label=prior_label,
             with_luck=with_luck,
             started=started,
+            game_context=game_context,
         )
         yield block
         if with_luck:
@@ -824,6 +1028,7 @@ def _blocks_to_panel(blocks: Sequence[_SeasonBlock]) -> tuple[PanelV2, dict[str,
     gid_parts: list[NDArray[Any]] = []
     stratum_parts: list[NDArray[np.int64]] = []
     context_parts: list[NDArray[np.float64]] = []
+    designated_parts: list[NDArray[np.float64]] = []
     neutral_parts: list[NDArray[np.bool_]] = []
     luck_parts: list[NDArray[np.float64]] = []
     offset = 0
@@ -846,6 +1051,7 @@ def _blocks_to_panel(blocks: Sequence[_SeasonBlock]) -> tuple[PanelV2, dict[str,
         gid_parts.append(np.asarray(block.game_id, dtype=object))
         stratum_parts.append(np.full(block.n, STRATUM_CODES[block.stratum], dtype=np.int64))
         context_parts.append(block.context)
+        designated_parts.append(block.offense_home_designated)
         neutral_parts.append(block.neutral_unknown)
         if with_luck:
             assert block.y_luck_pp100 is not None
@@ -878,6 +1084,7 @@ def _blocks_to_panel(blocks: Sequence[_SeasonBlock]) -> tuple[PanelV2, dict[str,
         game_id=_cat(gid_parts, []),
         stratum_code=_cat(stratum_parts, np.array([], dtype=np.int64)),
         context=np.vstack(context_parts) if context_parts else np.zeros((0, 8)),
+        offense_home_designated=_cat(designated_parts, np.array([], dtype=np.float64)),
         neutral_unknown=_cat(neutral_parts, np.array([], dtype=bool)),
         y_luck_pp100=np.concatenate(luck_parts) if with_luck and luck_parts else None,
     )
@@ -924,6 +1131,10 @@ def compare_context_to_xpm(
     Fails closed (``ValueError`` carrying the per-column mismatch counts) on
     any mismatch in the 8 canonical columns over overlapping possessions.
     Returns the coverage/mismatch audit when every overlap matches exactly.
+    Note xpm codes ``offense_home`` from the designated home (+/-1) even for
+    neutral games, while the panel codes 0 there: exact validation therefore
+    compares a copy whose first column is ``offense_home_designated``, and
+    reports the neutral recodes separately.
     """
     xpm_context = np.asarray(xpm_context, dtype=np.float64)
     m = len(xpm_possession_seq)
@@ -996,6 +1207,7 @@ def _block_arrays(block: _SeasonBlock) -> dict[str, Any]:
         "game_id": np.asarray(block.game_id, dtype=str),
         "stratum_code": np.asarray(STRATUM_CODES[block.stratum], dtype=np.int64),
         "context": np.asarray(block.context, dtype=np.float64),
+        "offense_home_designated": np.asarray(block.offense_home_designated, dtype=np.float64),
         "neutral_unknown": np.asarray(block.neutral_unknown, dtype=bool),
         "y_luck_pp100": (
             np.asarray(block.y_luck_pp100, dtype=np.float64)
@@ -1111,6 +1323,7 @@ def _panel_to_blocks(
                 stream_revision=np.asarray(panel.stream_revision)[rows],
                 game_id=np.asarray(panel.game_id, dtype=object)[rows],
                 context=np.asarray(panel.context)[rows],
+                offense_home_designated=np.asarray(panel.offense_home_designated)[rows],
                 neutral_unknown=np.asarray(panel.neutral_unknown)[rows],
                 y_luck_pp100=(
                     np.asarray(panel.y_luck_pp100)[rows] if panel.y_luck_pp100 is not None else None
@@ -1157,6 +1370,11 @@ def _block_from_cache(
             raise ValueError(f"{filename}: cache SHA-256 {actual} differs from manifest {expected}")
     with np.load(path, allow_pickle=False) as data:
         arrays = {key: data[key] for key in data.files}
+    if "offense_home_designated" not in arrays:
+        raise ValueError(
+            f"{filename}: missing offense_home_designated (v1 cache format); "
+            f"use {CACHE_VERSION} caches (see panel-cache-v2)"
+        )
     year = int(np.asarray(arrays["year"]))
     if year != int(entry["year"]):
         raise ValueError(f"{filename}: cached year {year} != manifest {entry['year']}")
@@ -1193,6 +1411,7 @@ def _block_from_cache(
         stream_revision=np.asarray(arrays["stream_revision"], dtype=np.int64),
         game_id=np.asarray(arrays["game_id"], dtype=object),
         context=np.asarray(arrays["context"], dtype=np.float64),
+        offense_home_designated=np.asarray(arrays["offense_home_designated"], dtype=np.float64),
         neutral_unknown=np.asarray(arrays["neutral_unknown"], dtype=bool),
         y_luck_pp100=y_luck_arr if has_luck else None,
         seg_possession=np.asarray(arrays["seg_possession"], dtype=np.int64),
@@ -1219,6 +1438,11 @@ def load_panel_v2_from_cache(
     """
     cache_dir = Path(cache_dir)
     manifest: dict[str, Any] = json.loads((cache_dir / "manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("version") != CACHE_VERSION:
+        raise ValueError(
+            f"cache manifest version {manifest.get('version')!r} != {CACHE_VERSION!r}; "
+            "v1 caches predate the neutral-site recode — use panel-cache-v2 caches"
+        )
     entries: Mapping[str, Any] = manifest.get("seasons", {})
     blocks: list[_SeasonBlock] = []
     for year in _validate_cache_seasons(seasons):
