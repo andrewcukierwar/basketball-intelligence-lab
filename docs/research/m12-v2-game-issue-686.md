@@ -4,7 +4,7 @@
 
 Module: `src/bil/models/m12_direct_margin_v2.py` (`bil.models.m12_direct_margin_v2`, version
 `m12-direct-margin-v2-issue-686-v1`, SHA-256 `14f4a7f9c70f8dd8c04bac5240a90d96fe5bff0acd57460eca1bb0117693a8d9`).
-Tests: `tests/test_m12_direct_margin_v2.py` (16 synthetic tests, data-free). Parent: #667.
+Tests: `tests/test_m12_direct_margin_v2.py` (17 synthetic tests, data-free). Parent: #667.
 This module is additive: the frozen #570 module (`m12_direct_margin.py`) is imported and reused
 (slot-sum netdiff, fixture loader, key alignment helpers), never modified. Gold 2023–25 was
 previously inspected and Silver 2025–26 is development-exposed, so nothing here is a prospective
@@ -158,6 +158,53 @@ slope from 1.187 (a) to ≈1.04–1.06 (b/c), but the 2023–24 fold remains und
   gap is significant unadjusted in 2023–24 alone. The v2 head closes roughly two-thirds of
   #570's game-trained gap (+0.159 → +0.090 pooled) but does not beat the frozen ensemble on
   margin or probability evidence. Arm (d) remains `n=0` historically by design.
+
+## Core-4 final (#667): v2 ratings run + single-vs-blend decision
+
+> **HOLD (lead, during this run):** the #684 ratings CSV is being regenerated (review found
+> future-contaminated Kalman uncertainty columns; point ratings unaffected). A main run on the
+> previous CSV (SHA `8a2b6156…6318`) had already executed when the HOLD arrived; its outputs are
+> kept under `/Volumes/Mini SSD/bil-m12v2-out/667-final/superseded-8a2b6156/` and are
+> **superseded — do not quote**. No final tables are reported here until the regenerated CSV
+> (new path/SHA) lands and the main run is re-executed. Note: this game model reads **no**
+> `uncertainty_*`/`kalman_var` columns (grep-verified; ratings reads limited to
+> fold/season/origin/player, `residual_fit_through`, `net_per100`, `prior_off/def_per100`,
+> `scoring_intercept_per100`, `prior_appearances`, `team_id_at_origin`), so no output-path
+> contamination is expected, but the rerun on the new pin is still required. The v1-ratings
+> control run is unaffected and stands.
+
+*Recorded before any blend Gold numbers were computed (lead pre-declared rule, verbatim substance):*
+candidates `S` = best single arm of the v2-ratings run **by the rule already registered in this
+module/doc** (do not reselect on Gold); `B50` = fixed 0.5/0.5 average of `S`'s margin and the
+ten-arm reference margin (no tuning); `Boof` = blend weight `w` fitted by least squares on
+strictly earlier seasons' OOF margins only (per season `Y`, fit `w` on seasons `< Y` with both
+forecasts available; clip to [0,1]; if earlier-season ten-arm margins are not available, `Boof`
+is "not evaluable"). Decision: choose a blend over `S` only if the blend beats `S` on the **dev
+block (2021–2022)** point estimate AND does not raise Silver RMSE; otherwise single. If ten-arm
+margins don't exist for dev seasons, the decision defaults to single model (`S`) and Gold blend
+numbers are reported as descriptive only. Gold/Silver reported for `S`, `B50`, `Boof` with paired
+CIs regardless.
+
+Registered-rule instantiation: the ablation verdicts frozen in this note from the v1-ratings run
+(context block retained at penalty 100, pooled-only; turnover channel **not** promoted, Δ null)
+make the highest supported rung `S = b_context_calibrated`. This selection was fixed from those
+verdicts, not by argmin over the v2-ratings Gold numbers. `Boof` uses
+`blend = ten + w·(S − ten)` with `w = clip(Σ(y−ten)(S−ten)/Σ(S−ten)², 0, 1)` fit on earlier
+seasons' OOF margins (the scored preds are weekly walk-forward OOF by construction).
+
+Inputs for this final section: Core-4 ratings
+`/Volumes/Mini SSD/bil-m12v2-out/684/final/ratings.csv` (SHA-256
+`8a2b615612d5cb093584a745dbddc3596f1ed27bef35258eb59d670b899c6318`; history folds 2012–2022 —
+2021+2022 share the `dev_tuned_ancestry` fold label, handled by the loader's
+season→fold-unique / per-origin-season-unique rule — plus stress 2023–2025), frozen core config
+`m12-v2-config.json` SHA-256 `fed5edd03a3d18b6fedfa142f83885204983904bee59d9ff1ad7439a565e0ed3`.
+Runs: (1) main v2-ratings run (`--extended-universe --refit-pace --dev-panel-pre2021-config`),
+(2) control v1-ratings run on the original path, (3) blend analysis from re-scored OOF preds
+cross-checked against both evidences, (4) `challenger-verdict.json` per the
+`m12_preregistration_v2.validate_challenger_verdict` schema (exactly: `dev_gate_passed`,
+`core_config_sha256`, `game_config_sha256`, `ratings_sha256`, `evidence_paths`).
+
+*(Tables filled after the runs; see below.)*
 
 ## Limitations
 

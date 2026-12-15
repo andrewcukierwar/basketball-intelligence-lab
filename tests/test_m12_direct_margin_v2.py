@@ -435,6 +435,29 @@ def test_ratings_source_sha_fold_map_and_leak_guard(tmp_path: Path) -> None:
         load_ratings_source(dup)
 
 
+def test_ratings_shared_fold_spanning_two_seasons(tmp_path: Path) -> None:
+    base = tmp_path / "ratings.csv"
+    _ratings_csv(base)
+    lines = base.read_text(encoding="utf-8").splitlines()
+    shared = tmp_path / "shared_fold.csv"
+    shared.write_text(
+        "\n".join([lines[0], lines[1], lines[2].replace("gold_2023_24", "history_2020")]) + "\n",
+        encoding="utf-8",
+    )
+    source = load_ratings_source(shared)
+    assert source.seasons == [2020, 2023]
+    assert source.fold_by_season == {2020: "history_2020", 2023: "history_2020"}
+    assert source.season_by_fold == {"history_2020": (2020, 2023)}
+    assert source.table_for(2023, date(2023, 10, 24)) is not None
+    # Same (fold, origin) carrying two seasons fails closed.
+    parts = lines[1].split(",")
+    parts[3] = "2023"  # season_start_year column, same fold + origin as lines[1]
+    conflict = tmp_path / "conflict.csv"
+    conflict.write_text("\n".join([lines[0], lines[1], ",".join(parts)]) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="multiple seasons"):
+        load_ratings_source(conflict)
+
+
 def test_pace_csv_loader(tmp_path: Path) -> None:
     path = tmp_path / "pace.csv"
     path.write_text(

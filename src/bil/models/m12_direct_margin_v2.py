@@ -7,8 +7,8 @@ Lead-frozen design (#686):
 
 * Pluggable ratings source: any sha-pinned CSV carrying the v1
   ``RATING_FIELDNAMES`` columns (``bil.models.m12_impact``) for one or more
-  seasons. Each ``fold_label`` must map to exactly one ``season_start_year``
-  and each season to exactly one fold label; the season of a game selects
+  seasons. Each season maps to exactly one ``fold_label`` (a fold may span
+  several seasons, e.g. a shared dev fold); the season of a game selects
   its fold. Game examples are built for *all* seasons present in the source
   (default pinned darko loader universe 2018–2025; ``extended_universe``
   switches to the additive BOX_PINS loader for pre-2018 history seasons),
@@ -816,13 +816,18 @@ class RatingRow:
 
 @dataclass(frozen=True)
 class RatingsSource:
-    """Sha-pinned ratings CSV indexed by (fold_label, origin_ordinal)."""
+    """Sha-pinned ratings CSV indexed by (fold_label, origin_ordinal).
+
+    One fold label may span several seasons (e.g. the Core-4
+    ``dev_tuned_ancestry`` fold covers 2021 and 2022); each season still
+    maps to exactly one fold, and each (fold, origin) to exactly one season.
+    """
 
     path: Path
     sha256: str
     tables: dict[tuple[str, int], dict[int, RatingRow]]
     fold_by_season: dict[int, str]
-    season_by_fold: dict[str, int]
+    season_by_fold: dict[str, tuple[int, ...]]
     origins_by_fold: dict[str, list[int]]
 
     @property
@@ -865,7 +870,9 @@ def load_ratings_source(path: Path, expected_sha256: str | None = None) -> Ratin
     Fail-closed: fieldnames must be a superset of the v1 contract; every row's
     ``residual_fit_through`` must be present and strictly before its
     ``origin_date``; duplicate ``(fold, origin, player)`` rows are rejected
-    (never last-win); one fold label per season and vice versa.
+    (never last-win); exactly one fold label per season (a fold may span
+    several seasons, e.g. a shared dev fold, but each (fold, origin) must
+    carry a single ``season_start_year``).
     """
     from bil.models.m12_impact import RATING_FIELDNAMES
 
@@ -873,7 +880,8 @@ def load_ratings_source(path: Path, expected_sha256: str | None = None) -> Ratin
     if expected_sha256 is not None and actual_sha.lower() != expected_sha256.lower():
         raise ValueError(f"ratings CSV sha256 mismatch: {actual_sha} != pinned {expected_sha256}")
     tables: dict[tuple[str, int], dict[int, RatingRow]] = {}
-    season_by_fold: dict[str, int] = {}
+    seasons_by_fold_sets: dict[str, set[int]] = {}
+    season_by_origin: dict[tuple[str, int], int] = {}
     fold_by_season: dict[int, str] = {}
     with path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
@@ -883,11 +891,15 @@ def load_ratings_source(path: Path, expected_sha256: str | None = None) -> Ratin
         for row in reader:
             fold = str(row["fold_label"])
             season = int(float(row["season_start_year"]))
-            if season_by_fold.setdefault(fold, season) != season:
-                raise ValueError(f"fold {fold!r} maps to multiple seasons")
+            seasons_by_fold_sets.setdefault(fold, set()).add(season)
             if fold_by_season.setdefault(season, fold) != fold:
                 raise ValueError(f"season {season} maps to multiple fold labels")
             origin = date.fromisoformat(str(row["origin_date"])[:10])
+            origin_key = (fold, origin.toordinal())
+            if season_by_origin.setdefault(origin_key, season) != season:
+                raise ValueError(
+                    f"fold {fold!r} origin {origin} carries multiple seasons (fail-closed)"
+                )
             fit_through_raw = str(row.get("residual_fit_through") or "").strip()
             if not fit_through_raw:
                 raise ValueError(
@@ -928,7 +940,9 @@ def load_ratings_source(path: Path, expected_sha256: str | None = None) -> Ratin
         sha256=actual_sha,
         tables=tables,
         fold_by_season=fold_by_season,
-        season_by_fold=season_by_fold,
+        season_by_fold={
+            fold: tuple(sorted(seasons)) for fold, seasons in seasons_by_fold_sets.items()
+        },
         origins_by_fold=origins,
     )
 
