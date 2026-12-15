@@ -12,6 +12,7 @@ from bil.models.m12_impact import build_panel
 from bil.models.m12_possession_grading import RatingDay
 from bil.models.m12_v2_grading import (
     CandidateSpec,
+    assert_no_duplicate_rating_rows,
     check_reproduction_gate,
     grade_candidates,
     k0_results_for_candidates,
@@ -474,6 +475,49 @@ def test_candidate_spec_validation_and_header() -> None:
         bad.write_text("player_id,origin_date\n1,2023-10-23\n")
         with pytest.raises(ValueError, match="missing required"):
             ratings_header(bad)
+
+
+def test_duplicate_player_day_rows_fail_closed(tmp_path: Any) -> None:
+    # Review r2 hardening: any duplicate (season/fold, origin_date, player_id)
+    # row — conflicting or identical — must fail closed instead of the #607
+    # loader's silent last-wins.
+    import csv as _csv
+    from pathlib import Path
+
+    from bil.models.m12_v2_grading import REQUIRED_RATING_COLUMNS
+
+    def _write(path: Path, rows: list[dict[str, Any]]) -> None:
+        with path.open("w", newline="") as fh:
+            writer = _csv.DictWriter(fh, fieldnames=list(REQUIRED_RATING_COLUMNS))
+            writer.writeheader()
+            for row in rows:
+                writer.writerow(row)
+
+    base = {
+        "season_start_year": 2023,
+        "origin_date": "2023-10-24",
+        "scoring_intercept_per100": 100.0,
+        "player_id": 101,
+        "off_per100": 3.0,
+        "def_per100": 1.0,
+        "prior_off_per100": 0.0,
+        "prior_def_per100": 0.0,
+        "residual_off_per100": 3.0,
+        "residual_def_per100": 1.0,
+    }
+    clean = tmp_path / "clean.csv"
+    _write(clean, [base, {**base, "player_id": 102}, {**base, "origin_date": "2023-10-25"}])
+    assert assert_no_duplicate_rating_rows(clean) == 3
+
+    conflicting = tmp_path / "conflicting.csv"
+    _write(conflicting, [base, {**base, "off_per100": 999.0}])
+    with pytest.raises(ValueError, match="duplicate ratings row.*player_id=101"):
+        assert_no_duplicate_rating_rows(conflicting)
+
+    identical = tmp_path / "identical.csv"
+    _write(identical, [base, dict(base)])
+    with pytest.raises(ValueError, match="duplicate ratings row"):
+        assert_no_duplicate_rating_rows(identical)
 
 
 def test_cli_refuses_existing_output_and_mismatched_triples(tmp_path: Any) -> None:

@@ -247,6 +247,13 @@ cd <worktree> && PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 \
   next-season, K0), as expected since real candidate support is 1.0 — the
   files differ only in runtime/module-SHA telemetry and the new
   `absent_arms`/folds-n labels. The r1fix outputs supersede the originals.
+- **R2 hardening (reviewer follow-up, implemented):** duplicate
+  (season/fold, origin_date, player_id) rows in any ratings CSV fail closed
+  in the fork's load wrapper (`assert_no_duplicate_rating_rows`, applied to
+  candidates and the #548 comparator before the read-only #607 loader,
+  whose silent last-wins is otherwise inherited). The published #548
+  (428,732 rows) and #641 (221,450 rows) CSVs were asserted duplicate-free
+  with the same check, so no rerun was needed.
 - Next-season intersections are pairwise here vs one common pool in the
   published M11 table (differences ≤0.016 observed); M11 snapshot day is the
   latest available pregame day in-season (published: last regular-season
