@@ -43,6 +43,18 @@ capture clocks are read from the eval-only store: market values are
 never copied into any output (whitelist extraction in
 :func:`scan_market_captures`).
 
+Receipt-to-game binding (review r2 B4): #678's own `verify` keys results
+by directory name and does not bind a payload's internal `game_id` to the
+credited game, so a genuine payload+receipt copied across directories
+verifies there. Burn-in therefore enforces the binding itself in both
+the day build and summary's fresh re-verification (internal `game_id`
+equal, `origin` == scheduled tip - 30 min from the pinned schedule,
+within the registered freeze window; failures are recorded
+`receipt_game_mismatch` and never countable). The #679 qualifier
+enforces the same binding on its consumed sealed vectors
+(`m12_qualify_lean._parse_sealed_payload`); `availability_170_daily.py`
+is not edited for this.
+
 "No evidence for date" (lean-daily not yet installed/run, absent funnel,
 absent captures) is a recorded condition in the day file, never an
 exception. Importing this module touches no filesystem; heavy loaders
@@ -72,6 +84,10 @@ VERSION = "m12-live-burnin-issue-704-v1"
 ISSUE = 704
 ET = ZoneInfo("America/New_York")
 GATE_FRACTION = 0.95
+# Registered #678 freeze clock (availability_170_daily ORIGIN_LEAD /
+# FREEZE_WINDOW), copied here so binding checks stay import-light.
+ORIGIN_LEAD = timedelta(minutes=30)
+FREEZE_WINDOW = timedelta(minutes=5)
 EPM_RSS_GUARD_MIB = 4096.0  # 4 GiB guard, #679 BUDGET_RSS_MIB in m12_qualify_lean
 DEFAULT_SEALER_ROOT = Path("/Volumes/Mini SSD/bil-m12v2-out/678/sealed-live")
 DEFAULT_LEAN_ROOT = Path("/Volumes/Mini SSD/bil-m12v2-out/lean-daily")
@@ -247,6 +263,52 @@ def _receipt_block(
         "signed_at": record.get("signed_at"),
         "reason": record.get("reason"),
     }
+
+
+def _payload_binding(
+    sealer_root: Path, day: date, game_id: str, expected_origin: datetime
+) -> dict[str, Any]:
+    """Bind a sealed payload to the credited scheduled game (review r2 B4).
+
+    The #678 verifier keys results by directory name and checks only the
+    payload's internal clocks, so a genuine payload+receipt copied into
+    another game's directory verifies cleanly there. Burn-in therefore
+    additionally requires: internal `game_id` == credited game, internal
+    `origin` == scheduled tip - 30 min (pinned schedule), and
+    origin <= generated <= frozen <= origin+5min. Any failure when a
+    payload is present is recorded `receipt_game_mismatch` (not countable).
+    """
+    payload_path = sealer_root / day.isoformat() / game_id / "forecast.json"
+    base: dict[str, Any] = {
+        "status": "absent",
+        "ok": False,
+        "payload_present": payload_path.is_file(),
+        "payload_game_id": None,
+        "payload_origin": None,
+        "expected_origin": expected_origin.astimezone(UTC).isoformat(),
+        "reason": None,
+    }
+    if not payload_path.is_file():
+        return base
+    payload, error = _read_json(payload_path)
+    if error is not None or not isinstance(payload, Mapping):
+        return {**base, "status": "receipt_game_mismatch", "reason": "unparseable_payload"}
+    internal_id = payload.get("game_id")
+    base["payload_game_id"] = str(internal_id) if internal_id is not None else None
+    if base["payload_game_id"] != game_id:
+        return {**base, "status": "receipt_game_mismatch", "reason": "game_id_mismatch"}
+    try:
+        origin = _aware(str(payload["origin"]), "payload origin")
+        generated = _aware(str(payload["generated_at"]), "payload generated_at")
+        frozen = _aware(str(payload["frozen_at"]), "payload frozen_at")
+    except (KeyError, TypeError, ValueError):
+        return {**base, "status": "receipt_game_mismatch", "reason": "unparseable_clocks"}
+    base["payload_origin"] = origin.astimezone(UTC).isoformat()
+    if origin.astimezone(UTC) != expected_origin.astimezone(UTC):
+        return {**base, "status": "receipt_game_mismatch", "reason": "origin_mismatch"}
+    if not (origin <= generated <= frozen <= origin + FREEZE_WINDOW):
+        return {**base, "status": "receipt_game_mismatch", "reason": "window_violation"}
+    return {**base, "status": "bound", "ok": True}
 
 
 def _scoreboard_events(payload: Any) -> dict[str, dict[str, Any]]:
@@ -500,8 +562,15 @@ def map_events_to_games(
             if not candidates:
                 out[event_id] = {"game_id": None, "method": "unmatched"}
                 continue
-        home_id = _abbr_to_nba_id(str(event_info[event_id].get("home_abbr") or ""))
-        away_id = _abbr_to_nba_id(str(event_info[event_id].get("away_abbr") or ""))
+        home_raw = str(event_info[event_id].get("home_abbr") or "")
+        away_raw = str(event_info[event_id].get("away_abbr") or "")
+        home_id = _abbr_to_nba_id(home_raw)
+        away_id = _abbr_to_nba_id(away_raw)
+        # Present-but-unmappable abbreviations cannot verify team identity:
+        # veto (counts nowhere) rather than joining by unique tip alone.
+        if (home_raw and home_id is None) or (away_raw and away_id is None):
+            out[event_id] = {"game_id": None, "method": "team_mismatch"}
+            continue
         # B3: any KNOWN team side must match. A known mismatch vetoes the
         # candidate(s) outright -- even at a unique tip instant a
         # demonstrably wrong-timers event counts for no game.
@@ -685,8 +754,14 @@ def build_day_report(
         raw_status = str(raw_status) if raw_status is not None else None
         payload_present = (sealer_root / day.isoformat() / game_id / "forecast.json").is_file()
         receipt = _receipt_block(game_id, verify_map, payload_present)
+        # B4: bind the payload to THIS scheduled game (internal game_id +
+        # origin == tip-30m from the pinned schedule) in the day build.
+        binding = _payload_binding(sealer_root, day, game_id, tip - ORIGIN_LEAD)
+        receipt["binding"] = binding
         sealer_status = map_sealer_status(raw_status)
-        sealed_verified = bool(sealer_status == "sealed_on_time" and receipt["ok"] is True)
+        sealed_verified = bool(
+            sealer_status == "sealed_on_time" and receipt["ok"] is True and binding["ok"] is True
+        )
         event_ids = events_by_game.get(game_id, [])
         lineup_hits: list[datetime] = []
         for event_id in event_ids:
@@ -793,15 +868,36 @@ def _stored_receipt_ok(game: Mapping[str, Any]) -> bool:
     return isinstance(receipt, Mapping) and receipt.get("ok") is True
 
 
+def _binding_status(game: Mapping[str, Any]) -> str | None:
+    receipt = game.get("receipt")
+    if not isinstance(receipt, Mapping):
+        return None
+    binding = receipt.get("binding")
+    if not isinstance(binding, Mapping):
+        return None
+    status = binding.get("status")
+    return str(status) if status is not None else None
+
+
 def _derive_sealed_verified(game: Mapping[str, Any], receipt_ok: bool | None = None) -> bool:
     """Countable gate status, re-derived -- never the stored boolean.
 
-    ``sealer_status == "sealed_on_time"`` AND receipt ok (fresh
-    re-verification when ``receipt_ok`` is supplied by summary, else the
-    day file's recorded `receipt.ok`). Missing/malformed fields fail closed.
+    ``sealer_status == "sealed_on_time"`` AND receipt ok AND payload
+    bound to this game (B4). With a fresh ``receipt_ok`` supplied by
+    summary (which itself includes the fresh binding check), an
+    explicitly recorded stored mismatch still vetoes. Without fresh
+    input, require stored receipt.ok AND binding status ``bound``.
+    Missing/malformed fields fail closed.
     """
-    effective_ok = _stored_receipt_ok(game) if receipt_ok is None else bool(receipt_ok)
-    return bool(game.get("sealer_status") == "sealed_on_time" and effective_ok)
+    if game.get("sealer_status") != "sealed_on_time":
+        return False
+    binding_status = _binding_status(game)
+    if receipt_ok is not None:
+        return bool(receipt_ok) and binding_status not in (
+            "receipt_game_mismatch",
+            "unparseable",
+        )
+    return bool(_stored_receipt_ok(game) and binding_status == "bound")
 
 
 def _game_ids(games: Sequence[Any], label: str) -> list[str]:
@@ -900,15 +996,49 @@ def _day_aggregates(
     report: Mapping[str, Any],
     *,
     expected_game_ids: Sequence[str] | None = None,
+    expected_schedule_games: Sequence[Mapping[str, Any]] | None = None,
     fresh_receipt_ok: Mapping[str, bool] | None = None,
 ) -> dict[str, Any]:
     label = f"day {report.get('date')}"
     games = _validate_day_file_integrity(report, label)
+    expected_ids: set[str] | None = None
     if expected_game_ids is not None:
+        expected_ids = {str(g) for g in expected_game_ids}
+    if expected_schedule_games is not None:
+        schedule_ids = {str(g["game_id"]) for g in expected_schedule_games}
+        expected_ids = schedule_ids if expected_ids is None else expected_ids & schedule_ids
+        by_id = {str(g["game_id"]): g for g in expected_schedule_games}
+        for game in games:
+            scheduled_game = by_id.get(str(game["game_id"]))
+            if scheduled_game is None:
+                continue  # reported below as extra vs schedule
+            stored_tip_raw = game.get("scheduled_tip_utc") or game.get("scheduled_tip")
+            expected_tip_raw = scheduled_game.get("scheduled_tip_utc") or scheduled_game.get(
+                "scheduled_tip"
+            )
+            try:
+                stored_tip = _aware(str(stored_tip_raw), "stored tip")
+                expected_tip = _aware(str(expected_tip_raw), "schedule tip")
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"{label}: game {game.get('game_id')}: unparseable tip vs schedule: {exc}"
+                ) from exc
+            if stored_tip.astimezone(UTC) != expected_tip.astimezone(UTC):
+                raise ValueError(
+                    f"{label}: game {game.get('game_id')}: scheduled tip differs "
+                    "from schedule (cross-check binds tip and teams, not just ids)"
+                )
+            if str(game.get("home_team_id", "")) != str(
+                scheduled_game.get("home_team_id", "")
+            ) or str(game.get("away_team_id", "")) != str(scheduled_game.get("away_team_id", "")):
+                raise ValueError(
+                    f"{label}: game {game.get('game_id')}: home/away teams differ "
+                    "from schedule (cross-check binds tip and teams, not just ids)"
+                )
+    if expected_ids is not None:
         actual_ids = _game_ids(games, label)
-        expected_set = {str(g) for g in expected_game_ids}
-        missing = sorted(expected_set - set(actual_ids))
-        extra = sorted(set(actual_ids) - expected_set)
+        missing = sorted(expected_ids - set(actual_ids))
+        extra = sorted(set(actual_ids) - expected_ids)
         if missing or extra:
             raise ValueError(
                 f"{label}: game set differs from schedule (missing={missing}, extra={extra})"
@@ -970,6 +1100,7 @@ def summarize_reports(
     start: date,
     end: date,
     expected_games_by_day: Mapping[str, Sequence[str]] | None = None,
+    expected_schedule_by_day: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     fresh_receipt_ok_by_day: Mapping[str, Mapping[str, bool]] | None = None,
 ) -> dict[str, Any]:
     """Range summary + 95% gate, re-derived from per-game fields.
@@ -978,14 +1109,51 @@ def summarize_reports(
     status is re-derived from `sealer_status` + receipt ok (the CLI
     summary path always supplies FRESH receipt re-verification via the
     #678 verifier plus the schedule game set per day, cross-checked
-    missing/extra/duplicates fail-closed).
+    missing/extra/duplicates fail-closed). API hardening (review r2):
+    reports must cover exactly [start, end] (out-of-range or missing
+    days refuse), and any supplied expected/fresh map must be complete
+    for the whole range -- partial maps refuse rather than silently
+    falling back to stored fields.
     """
+    if end < start:
+        raise ValueError(f"summary end {end} precedes start {start}")
+    expected_dates = [
+        (start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)
+    ]
+    expected_set = set(expected_dates)
+    report_dates = [str(r.get("date")) for r in reports]
+    if len(report_dates) != len(set(report_dates)):
+        raise ValueError("duplicate day reports in summarize_reports input")
+    out_of_range = sorted(set(report_dates) - expected_set)
+    if out_of_range:
+        raise ValueError(
+            f"day report(s) outside [{start.isoformat()}, {end.isoformat()}]: {out_of_range}"
+        )
+    if set(report_dates) != expected_set:
+        raise ValueError(
+            f"day reports do not cover the full range (missing={sorted(expected_set - set(report_dates))})"
+        )
+    for name, mapping in (
+        ("expected_games_by_day", expected_games_by_day),
+        ("expected_schedule_by_day", expected_schedule_by_day),
+        ("fresh_receipt_ok_by_day", fresh_receipt_ok_by_day),
+    ):
+        if mapping is not None and set(str(k) for k in mapping) != expected_set:
+            raise ValueError(
+                f"{name} is partial for [{start.isoformat()}, {end.isoformat()}]: "
+                f"keys={sorted(str(k) for k in mapping)}"
+            )
     days = [
         _day_aggregates(
             r,
             expected_game_ids=(
                 expected_games_by_day.get(str(r["date"]))
                 if expected_games_by_day is not None
+                else None
+            ),
+            expected_schedule_games=(
+                expected_schedule_by_day.get(str(r["date"]))
+                if expected_schedule_by_day is not None
                 else None
             ),
             fresh_receipt_ok=(
@@ -1195,9 +1363,18 @@ def _cmd_day(args: argparse.Namespace) -> int:
 
 
 def _fresh_receipt_ok(
-    sealer_root: Path, day: date, verify_fn: VerifyFn | None = None
+    sealer_root: Path,
+    day: date,
+    schedule_games: Sequence[Mapping[str, Any]] | None = None,
+    verify_fn: VerifyFn | None = None,
 ) -> dict[str, bool]:
-    """Fresh #678 receipt verdicts for summary (never trust day files)."""
+    """Fresh #678 receipt verdicts for summary (never trust day files).
+
+    B4: a fresh ok additionally requires the payload binding for that
+    scheduled game (internal game_id + origin == tip-30m from the
+    pinned schedule), because #678 keys verdicts by directory name.
+    Games absent from the schedule or from verify results fail closed.
+    """
     verify = (verify_fn or _default_verify)(sealer_root, day)
     results = verify.get("results") if isinstance(verify, Mapping) else None
     out: dict[str, bool] = {}
@@ -1205,7 +1382,19 @@ def _fresh_receipt_ok(
         for record in results:
             if isinstance(record, Mapping) and record.get("game_id"):
                 out[str(record["game_id"])] = record.get("ok") is True
-    return out
+    if schedule_games is None:
+        return out
+    bound: dict[str, bool] = {}
+    for game in schedule_games:
+        game_id = str(game["game_id"])
+        tip = _aware(
+            str(game.get("scheduled_tip_utc") or game.get("scheduled_tip")), "schedule tip"
+        )
+        binding = _payload_binding(sealer_root, day, game_id, tip - ORIGIN_LEAD)
+        bound[game_id] = bool(out.get(game_id, False) and binding["ok"] is True)
+    for game_id in out:
+        bound.setdefault(game_id, False)
+    return bound
 
 
 def _cmd_summary(args: argparse.Namespace) -> int:
@@ -1218,11 +1407,14 @@ def _cmd_summary(args: argparse.Namespace) -> int:
     # B1: the schedule is ALWAYS loaded and cross-checked, even when
     # every day file already exists (no fast path trusting artifacts).
     rows = _load_rows(paths["schedule"])
-    expected_games_by_day: dict[str, list[str]] = {
-        (start + timedelta(days=i)).isoformat(): [
-            str(g["game_id"]) for g in scheduled_games_for_day(rows, start + timedelta(days=i))
-        ]
+    scheduled_by_day: dict[str, list[dict[str, Any]]] = {
+        (start + timedelta(days=i)).isoformat(): scheduled_games_for_day(
+            rows, start + timedelta(days=i)
+        )
         for i in range((end - start).days + 1)
+    }
+    expected_games_by_day: dict[str, list[str]] = {
+        day_text: [str(g["game_id"]) for g in games] for day_text, games in scheduled_by_day.items()
     }
 
     def compute_day(day: date) -> Mapping[str, Any]:
@@ -1242,16 +1434,19 @@ def _cmd_summary(args: argparse.Namespace) -> int:
     # day-file booleans/counts are cross-checked for integrity but
     # never counted.
     fresh_receipt_ok_by_day: dict[str, dict[str, bool]] = {
-        (start + timedelta(days=i)).isoformat(): _fresh_receipt_ok(
-            paths["sealer_root"], start + timedelta(days=i)
+        day_text: _fresh_receipt_ok(
+            paths["sealer_root"],
+            start + timedelta(days=i),
+            schedule_games=scheduled_by_day[day_text],
         )
-        for i in range((end - start).days + 1)
+        for i, day_text in enumerate(scheduled_by_day)
     }
     summary = summarize_reports(
         reports,
         start=start,
         end=end,
         expected_games_by_day=expected_games_by_day,
+        expected_schedule_by_day=scheduled_by_day,
         fresh_receipt_ok_by_day=fresh_receipt_ok_by_day,
     )
     summary["recomputed_days"] = recomputed

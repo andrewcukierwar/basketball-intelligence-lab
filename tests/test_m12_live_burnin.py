@@ -230,7 +230,15 @@ def _fixture_stores(tmp_path: Path) -> tuple[Path, Path, Path]:
     # Sealer funnel + payload for g1 only.
     day_dir = sealer_root / DAY.isoformat()
     (day_dir / "0022600366").mkdir(parents=True)
-    (day_dir / "0022600366" / "forecast.json").write_text("{}\n", encoding="utf-8")
+    genuine_payload = {
+        "game_id": "0022600366",
+        "origin": (TIP1 - timedelta(minutes=30)).isoformat(),
+        "generated_at": (TIP1 - timedelta(minutes=29)).isoformat(),
+        "frozen_at": (TIP1 - timedelta(minutes=28)).isoformat(),
+    }
+    (day_dir / "0022600366" / "forecast.json").write_text(
+        json.dumps(genuine_payload) + "\n", encoding="utf-8"
+    )
     funnel = {
         "date": DAY.isoformat(),
         "games": {
@@ -441,8 +449,16 @@ def _minimal_day_report(
         games.append(
             {
                 "game_id": f"0022600{index:03d}",
+                "scheduled_tip_utc": datetime(2026, 12, 16, 20, 0, tzinfo=ET)
+                .astimezone(UTC)
+                .isoformat(),
+                "home_team_id": "1610612739",
+                "away_team_id": "1610612759",
                 "sealer_status": "sealed_on_time" if sealed else "missed_origin",
-                "receipt": {"ok": sealed},
+                "receipt": {
+                    "ok": sealed,
+                    "binding": {"status": "bound" if sealed else "absent", "ok": sealed},
+                },
                 "sealed_on_time_with_verified_receipt": sealed,
                 "lineup": {"present": index < lineup},
                 "market": {"present": False},
@@ -530,7 +546,7 @@ def _stub_fresh_ok(monkeypatch: pytest.MonkeyPatch, ok_ids: set[str]) -> None:
     monkeypatch.setattr(
         burnin,
         "_fresh_receipt_ok",
-        lambda root, day: {gid: gid in ok_ids for gid in ok_ids},
+        lambda root, day, *args, **kwargs: {gid: gid in ok_ids for gid in ok_ids},
     )
 
 
@@ -804,6 +820,167 @@ def test_b3_wrong_teams_event_counts_nowhere_in_day_report(tmp_path: Path) -> No
     assert game3["lineup"]["present"] is False
     assert game3["market"]["present"] is False
     assert report["captures"]["team_mismatch_event_ids"] == ["EWRONG"]
+
+
+def test_r2_unmappable_abbreviation_never_joins_unique_tip() -> None:
+    games = burnin.scheduled_games_for_day(_schedule_rows(), DAY)
+    event_info = {"EX": {"tip": TIP3.astimezone(UTC), "home_abbr": "ZZZ", "away_abbr": "QQQ"}}
+    assert burnin.map_events_to_games(event_info, games)["EX"] == {
+        "game_id": None,
+        "method": "team_mismatch",
+    }
+
+
+def test_b4_eleven_dir_receipt_replay_counts_only_genuine_game(tmp_path: Path) -> None:
+    # Review r2 B4: one genuine payload byte-copied into all 11 dirs.
+    # The stub verify models #678's directory-keyed verifier, which
+    # passes byte-identical copies (chain + self-consistent window);
+    # burn-in's payload binding must still credit only the genuine game.
+    day = date(2026, 12, 14)
+    base_tip = datetime(2026, 12, 14, 19, 0, tzinfo=ET)
+    rows: list[dict[str, Any]] = []
+    game_ids: list[str] = []
+    for index in range(11):
+        gid = f"0022600{400 + index:03d}"
+        game_ids.append(gid)
+        rows.append(
+            {
+                "game_id": gid,
+                "game_date": day,
+                "start_time": base_tip + timedelta(minutes=30 * index),
+                "home_team_id": "1610612739",
+                "away_team_id": "1610612759",
+            }
+        )
+    sealer_root = tmp_path / "sealed-live"
+    genuine = {
+        "game_id": game_ids[0],
+        "origin": (base_tip - timedelta(minutes=30)).isoformat(),
+        "generated_at": (base_tip - timedelta(minutes=29)).isoformat(),
+        "frozen_at": (base_tip - timedelta(minutes=28)).isoformat(),
+    }
+    genuine_bytes = (json.dumps(genuine) + "\n").encode()
+    funnel_games: dict[str, Any] = {}
+    for gid in game_ids:
+        game_dir = sealer_root / day.isoformat() / gid
+        game_dir.mkdir(parents=True)
+        (game_dir / "forecast.json").write_bytes(genuine_bytes)  # replayed copies
+        funnel_games[gid] = {"status": "sealed"}
+    (sealer_root / day.isoformat() / "funnel.json").write_text(
+        json.dumps({"date": day.isoformat(), "games": funnel_games}) + "\n", encoding="utf-8"
+    )
+
+    def stub_verify_all_ok(root: Path, verify_day: date) -> dict[str, Any]:
+        return {
+            "results": [
+                {"game_id": gid, "ok": True, "chain_ok": True, "window_ok": True}
+                for gid in game_ids
+            ]
+        }
+
+    report = burnin.build_day_report(
+        day=day,
+        schedule_rows=rows,
+        sealer_root=sealer_root,
+        capture_store=tmp_path / "captures-empty",
+        eval_store=tmp_path / "eval-empty",
+        lean_root=tmp_path / "lean-empty",
+        verify_fn=stub_verify_all_ok,
+        now=NOW,
+    )
+    assert report["counts"]["scheduled"] == 11
+    assert report["counts"]["sealed_on_time_with_verified_receipt"] == 1
+    by_id = {g["game_id"]: g for g in report["games"]}
+    assert by_id[game_ids[0]]["receipt"]["binding"]["status"] == "bound"
+    assert by_id[game_ids[0]]["sealed_on_time_with_verified_receipt"] is True
+    for gid in game_ids[1:]:
+        assert by_id[gid]["receipt"]["binding"]["status"] == "receipt_game_mismatch"
+        assert by_id[gid]["receipt"]["binding"]["reason"] == "game_id_mismatch"
+        assert by_id[gid]["sealed_on_time_with_verified_receipt"] is False
+    # Summary fresh path applies the same binding.
+    schedule_games = burnin.scheduled_games_for_day(rows, day)
+    fresh = burnin._fresh_receipt_ok(
+        sealer_root, day, schedule_games=schedule_games, verify_fn=stub_verify_all_ok
+    )
+    assert fresh == {game_ids[0]: True, **{gid: False for gid in game_ids[1:]}}
+    summary = burnin.summarize_reports(
+        [report],
+        start=day,
+        end=day,
+        expected_games_by_day={day.isoformat(): game_ids},
+        expected_schedule_by_day={day.isoformat(): schedule_games},
+        fresh_receipt_ok_by_day={day.isoformat(): fresh},
+    )
+    assert summary["sealed_on_time_with_verified_receipt"] == 1
+    assert summary["gate"]["pass"] is False
+
+
+def test_b4_origin_mismatch_is_not_countable(tmp_path: Path) -> None:
+    sealer_root = tmp_path / "sealed-origin"
+    game_dir = sealer_root / DAY.isoformat() / "0022600366"
+    game_dir.mkdir(parents=True)
+    # Right game_id, but origin is not tip-30m (it is some other game's).
+    payload = {
+        "game_id": "0022600366",
+        "origin": (TIP3 - timedelta(minutes=30)).isoformat(),
+        "generated_at": (TIP3 - timedelta(minutes=29)).isoformat(),
+        "frozen_at": (TIP3 - timedelta(minutes=28)).isoformat(),
+    }
+    (game_dir / "forecast.json").write_text(json.dumps(payload) + "\n", encoding="utf-8")
+    binding = burnin._payload_binding(sealer_root, DAY, "0022600366", TIP1 - timedelta(minutes=30))
+    assert binding["status"] == "receipt_game_mismatch"
+    assert binding["reason"] == "origin_mismatch"
+    assert binding["ok"] is False
+
+
+def test_r2_summarize_refuses_partial_maps_and_out_of_range_reports() -> None:
+    day1 = date(2026, 12, 16)
+    day2 = date(2026, 12, 17)
+    reports = [_minimal_day_report(day1, [True]), _minimal_day_report(day2, [True])]
+    with pytest.raises(ValueError, match="partial"):
+        burnin.summarize_reports(
+            reports,
+            start=day1,
+            end=day2,
+            expected_games_by_day={day1.isoformat(): ["0022600000"]},
+        )
+    with pytest.raises(ValueError, match="partial"):
+        burnin.summarize_reports(
+            reports,
+            start=day1,
+            end=day2,
+            fresh_receipt_ok_by_day={day1.isoformat(): {"0022600000": True}},
+        )
+    with pytest.raises(ValueError, match="outside"):
+        burnin.summarize_reports(
+            [_minimal_day_report(date(2026, 12, 15), [True])], start=day1, end=day1
+        )
+    with pytest.raises(ValueError, match="cover"):
+        burnin.summarize_reports(reports[:1], start=day1, end=day2)
+
+
+def test_r2_summary_crosscheck_binds_tip_and_teams() -> None:
+    day1 = date(2026, 12, 16)
+    report = _minimal_day_report(day1, [True])
+    schedule_game = {
+        **report["games"][0],
+        "scheduled_tip_utc": datetime(2026, 12, 16, 21, 0, tzinfo=ET).astimezone(UTC).isoformat(),
+    }
+    with pytest.raises(ValueError, match="tip differs"):
+        burnin.summarize_reports(
+            [report],
+            start=day1,
+            end=day1,
+            expected_schedule_by_day={day1.isoformat(): [schedule_game]},
+        )
+    swapped = {**report["games"][0], "home_team_id": "1610612759", "away_team_id": "1610612739"}
+    with pytest.raises(ValueError, match="teams differ"):
+        burnin.summarize_reports(
+            [report],
+            start=day1,
+            end=day1,
+            expected_schedule_by_day={day1.isoformat(): [swapped]},
+        )
 
 
 def test_team_table_parity_with_crosswalk_source() -> None:

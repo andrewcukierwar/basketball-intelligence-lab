@@ -5,7 +5,7 @@
 Module: `src/bil/evaluation/m12_live_burnin.py`
 (`bil.evaluation.m12_live_burnin`, version `m12-live-burnin-issue-704-v1`).
 Script: `scripts/m12_enroll_freeze.sh`. Tests:
-`tests/test_m12_live_burnin.py` (25 synthetic tests). Real rehearsal
+`tests/test_m12_live_burnin.py` (30 synthetic tests). Real rehearsal
 outputs (outside the repo, exclusive-create) are listed under
 “Rehearsal evidence” below.
 
@@ -29,7 +29,20 @@ date `D` in the pinned schedule denominator it reports:
   `verify_sealed_day` (token chain *and* the
   `origin <= generated <= frozen <= origin+5min` plus
   `frozen <= signed <= frozen+24h` windows). A game counts toward the
-  gate only as `sealed_on_time` **and** receipt `ok`.
+  gate only as `sealed_on_time` **and** receipt `ok` **and** payload
+  bound to that game. **Binding (review r2 B4):** #678's own `verify`
+  keys results by directory name and does not bind a payload's
+  internal `game_id` to the credited game — a genuine payload+receipt
+  copied into another game's directory verifies cleanly there. Burn-in
+  therefore enforces the binding itself, in both the day build and
+  summary's fresh re-verification: internal `game_id` must equal the
+  credited game, internal `origin` must equal that game's scheduled
+  tip − 30 min from the pinned schedule, and the payload clocks must
+  lie in the registered freeze window. Failures are recorded
+  `receipt_game_mismatch` (with reason) and are not countable; the
+  #679 qualifier enforces the same binding on its consumed sealed
+  vectors (`m12_qualify_lean._parse_sealed_payload`).
+  `availability_170_daily.py` is **not** edited for this.
 - **#489 captures:** lineup and eval-only market presence/count strictly
   before each tip (see join rule below). Presence/counts/clocks only —
   market values are never read into the output (whitelist extraction;
@@ -50,7 +63,14 @@ Writes `<out>/day/<D>.json` exclusive-create, outside the repo
 ### Range summary (`summary --start D1 --end D2`)
 
 Aggregates day files (recomputing any missing day; an existing corrupt
-or wrong-version day file is an error, exit 2), applies the overall
+or wrong-version day file is an error, exit 2). The schedule is always
+loaded and each day file's game set is cross-checked against it —
+ids **and** tip instant **and** home/away teams (review r2) — with
+missing/extra/duplicates failing closed; receipts are re-verified
+fresh (with the B4 binding) and countable status is re-derived, never
+taken from stored booleans. The `summarize_reports` API likewise
+refuses out-of-range/missing reports and partial expected/fresh maps.
+It applies the overall
 gate `sealed_on_time_with_verified_receipt / scheduled >= 0.95`
 (per-day fractions reported alongside), reports lineup coverage, EPM
 v2 max recorded peak RSS + headroom, and lean verdict counts. Writes
@@ -70,6 +90,9 @@ several games share a tip instant, the scoreboard home/away
 abbreviations (mapped through the copied NBA team-id table, parity-
 tested against `bil.data.espn_box_crosswalk`) must disambiguate,
 otherwise the event is recorded `ambiguous` and counts for no game.
+Known team sides must match the credited game at any tip (known
+mismatch ⇒ `team_mismatch`, counted nowhere), and present-but-
+unmappable abbreviations likewise never join by unique tip alone.
 Lineup count = pre-tip observations of the mapped event; market
 count = accepted stored rows captured strictly before tip. The
 eval-only store is read directly from its manifests/row objects
