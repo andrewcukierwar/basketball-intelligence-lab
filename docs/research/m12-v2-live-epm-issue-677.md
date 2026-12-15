@@ -15,7 +15,8 @@ standards.
 - **Timed rehearsal (b) — pass.** Scheduled origins are validated against
   the pinned schedule denominator and fit on rows strictly before the
   origin, whether or not the feed has reached it. Published under
-  `epm-v2-live-v3` (one stable digest `17443834…`): 2026-11-15 / 2026-11-30
+  `epm-v2-live-v3` (one stable digest `17443834…`; superseded by v4 under
+  #697/ADR-0081, see the #697 note below): 2026-11-15 / 2026-11-30
   from the default reconciled dir, 2026-12-10 and feed-ahead 2026-12-14
   (feed max 2026-12-10, staleness 4 days, 0 scored rows) from the `#675`
   live-feed rebuild. Runs took 14–17 s; peaks 4,043 MiB (Nov, under load)
@@ -92,7 +93,8 @@ file SHA-256s, fit seconds, peak RSS).
   SHA-256, season, arm/window/ridges/decay, SPM pin `1025774a…edd90`, frozen
   configuration SHA-256 `0745cf52…b633`, freeze SHA-256, and the cold-head
   definition (peer rule, 20 peers/role, 250 exposure limit). Current value
-  `17443834…ed9c` (module SHA `b94c4e75…5666`), identical for 2026-11-15,
+  `17443834…ed9c` (module SHA `b94c4e75…5666`; superseded by the #697 v4
+  digest `20ff3594…` / module `6ee20f96…` under ADR-0081), identical for 2026-11-15,
   2026-11-30, 2026-12-10 and feed-ahead 2026-12-14. Any
   method-constant change changes it (unit-tested); it never equals a frozen
   ten-arm hash (refused at runtime). Per-origin feed inputs — including rows
@@ -171,5 +173,20 @@ python -m bil.models.epm.v2_live_2027 --mode parity --season 2025 \
 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
 python -m bil.models.epm.v2_live_2027 --data <data> --season 2026 \
   --origin 2026-11-15 --origin 2026-11-30 \
-  --output-root <data>/processed/2026-27/epm-v2-live-v3
+  --output-root <data>/processed/2026-27/epm-v2-live-v4
 ```
+
+## #697 follow-up (2026-12-15, ADR-0081) — v4 identity
+
+The scheduled-origin denominator check is now mandatory (sibling
+`manifest.json` + `sources.schedule.sha256`, sibling `pin.json` schedule SHA,
+and offline RFC 3161 verification of `pin.tsr` over `pin.json`; no pin hash
+hard-coded), and manifests record producer tree state
+`{"commit", "clean", "source"}` (`git` / `runtime-archive` via `REVISION` /
+`absent`) plus `module_sha256`. `VERSION` is `epm-v2-live-2027-v2`; the new
+stable digest is `20ff359459530aef0291ab6ec83b01edfd221f4dce4c671ee4d3e15885229d48`
+(module SHA `6ee20f96a1354dd3a4b484e7571dfbd15d4911ddde73ce7cd521a89afc016701`),
+superseding `17443834…` for the 2026-27 trial. Republished
+`epm-v2-live-v4` for 2026-11-15/11-30/12-10/12-14/12-15: ratings and heads
+bit-identical to v3 on overlapping origins, 2025-11-15 parity still exact,
+peak RSS 3,777 MiB. See `docs/agent-runs/2026-12-15-issue-697.md`.

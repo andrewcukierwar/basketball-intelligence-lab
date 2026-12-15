@@ -101,7 +101,7 @@ therefore not imported; they must equal #679's `LEAN_ARMS` /
 |---|---|---|
 | `ei_daily` | `d68bcb1c345d…aa1b655` | ADR-0079 (`EI_REFRESH_CONFIG_ID_PIN`, on main) |
 | `darko_dpm` | `7771916d6104…5469b1` | #676 `bil.models.darko.live_2027` |
-| `epm_v2` | **not final** — required `--epm-v2-digest`, no default | #679 provisional candidate superseded by the #696 calendar-fix candidate `17443834…9ed9c` (pending PR #696 review) |
+| `epm_v2` | **not final** — required `--epm-v2-digest`, no default | #679 provisional candidate superseded by the #696 calendar-fix candidate `17443834…9ed9c`, in turn superseded by the #697 mandatory-pin candidate `20ff3594…29d48` registered by ADR-0081 (final only via recomputation from the producer module) |
 
 Per-control floor: a control stays primary only with on-time sealed forecasts
 for ≥95% of the denominator; below the floor it is **demoted to diagnostic
@@ -267,7 +267,9 @@ Dry-run summary (real run above, `dry-run-jan1/`): status `dry_run_not_enrollabl
 baseline pin (**725** window games, **15** weeks, first tip `2027-01-01 17:00 ET`), epm digest
 `17443834…9ed9c` classified `final_registered_recomputed` (`final: true`, now
 that PR #696 is on `main`; still dry-run because `--allow-missing-repin` was
-used pending the `2026-12-31` re-pin). **This is not an enrollable freeze**
+used pending the `2026-12-31` re-pin). **(#697/ADR-0081 supersession:** the
+recomputed final digest is now `20ff3594…29d48`; a fresh dry run must supply
+that value.) **This is not an enrollable freeze**
 and must not be treated as one.
 
 ### 9. Retraining policy
@@ -312,7 +314,7 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2
         --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/power-jan1"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
   freeze --denominator-dir "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14" \
-         --epm-v2-digest 17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c \
+         --epm-v2-digest 20ff359459530aef0291ab6ec83b01edfd221f4dce4c671ee4d3e15885229d48 \
          --allow-missing-repin --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-jan1"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
   verify --manifest "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-jan1/manifest.json" \
@@ -356,7 +358,9 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest -q tests/test_m12_preregistrat
   OPEN at r1, so enrollable remains refused on this branch), `--now` dry-run
   gating with timezone enforcement, and normalized market-field rejection.
   The #679 worktree now registers the same `17443834…` epm candidate; the
-  earlier `7b202f49…` draft is recorded as superseded.
+  earlier `7b202f49…` draft is recorded as superseded. (#697/ADR-0081: both
+  are now superseded by `20ff3594…`; the enrollable path recomputes the
+  digest from the producer module and picks up the new value.)
 - Review r2 (B7): verify no longer trusts the manifest's recorded re-pin
   record — for enrollable manifests `--repin-dir` is required, the expected
   re-pin record is rebuilt from the disk-loaded (crypto-verified) record and

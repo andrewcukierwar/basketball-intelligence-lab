@@ -106,3 +106,18 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_qualify_lean quali
 bash scripts/m12_lean_daily.sh --date 2026-12-08 --data-root "$ROOT/data" \
   --sealed-root "$OUT/sealed" --output-root "$OUT/lean-daily"
 ```
+
+## #697 update (2026-12-15, ADR-0081) — v4 EPM identity + runtime-archive provenance
+
+The EPM lean identity is now the #697 digest `20ff3594…` (module SHA
+`6ee20f96…`), superseding `17443834…` for the 2026-27 trial; the CLI and
+daily-script default EPM root is `epm-v2-live-v4`. The qualifier accepts
+`runtime-archive` tree state as clean provenance for EPM (producer-recorded
+`{"commit", "clean": true, "source": "runtime-archive"}`) and for darko via
+an explicit qualifier-side basis (darko manifest `clean=false` with no head +
+`REVISION` in the qualifier runtime with no `.git` + darko module SHA-256
+matching the registered `3be363fb…` pin; the darko producer and its
+`7771916d…` digest are unchanged). A dirty real git tree still flags
+`producer_working_tree_not_clean` on both arms, and absent tree state still
+flags `producer_provenance_absent`. Verified against the published v4
+manifests with zero provenance conditions.
