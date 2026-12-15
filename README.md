@@ -117,5 +117,6 @@ R1 through M9 snapshot **2026-12-03** (`ADR-0051`, M9.6 `#305`).
 - **M10–M13 update (2026-12-12)** — All nine families are represented in the M11 comparison. M12 research is underway. M13 public delivery remains separate. See [project milestones](docs/PROJECT_PLAN.md#9-project-management) and [research decisions](docs/DECISIONS.md).
 - **#678 live #170 sealer (2026-12-15)** — Daily T−30 sealed availability forecasts with vendored RFC 3161 receipts and a dry-run-default launchd installer (not yet installed): [m12-v2-live-sealer-issue-678.md](docs/research/m12-v2-live-sealer-issue-678.md).
 - **#679 lean qualification (2026-12-15)** — Lean-set (EI/darko/EPM v2) live qualification with matched-minutes variant, exact independent replay, and a timed daily rehearsal (~16 s, 3.78 GiB peak): [m12-v2-lean-qualification-issue-679.md](docs/research/m12-v2-lean-qualification-issue-679.md).
+- **#691 scipy Cholesky replay (2026-12-15)** — Frozen LEBRON descriptive build replayed locally bit-for-bit under both native scipy `cho_*` and a numpy patch (no mismatch, no rebind); repo-wide guard test added: [scipy-cholesky-exposure-issue-691.md](docs/research/scipy-cholesky-exposure-issue-691.md).
 
 This is an independent research project and is not affiliated with Dunks & Threes, DARKO, BBall Index or the NBA.
