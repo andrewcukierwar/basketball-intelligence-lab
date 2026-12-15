@@ -341,6 +341,8 @@ def test_market_fields_rejected_from_forecasts() -> None:
         ["closing_line"],
         ["ml_home"],
         ["HomeSpread"],
+        ["ML"],
+        ["mL"],
     ):
         with pytest.raises(ValueError):
             mp.validate_no_market_fields(renamed)
@@ -444,6 +446,7 @@ def test_freeze_enrollable_with_repin_and_passed_verdict() -> None:
         tsa_signed_at=datetime(2027, 1, 3, 16, 1, tzinfo=UTC),
         tsa_id="freetsa",
         expected_verdict_file_sha256="f" * 64,
+        disk_repin_record=_repin_record(),
     )
     assert result["status"] == "enrollable"
 
@@ -535,6 +538,47 @@ def _verify_kwargs(**overrides: Any) -> dict[str, Any]:
     }
     kwargs.update(overrides)
     return kwargs
+
+
+def test_b7_forged_enrollable_needs_disk_repin() -> None:
+    # Reviewer r2 attack, unmasked by the epm gate: a builder-produced
+    # enrollable manifest carrying a fabricated (but valid-looking) re-pin
+    # record, with the final digest supplied to verify. Verify must fail
+    # without the disk-loaded record and with a mismatching one (B7); only a
+    # matching disk record passes the pure layer.
+    forged = mp.seal_freeze_manifest(
+        _freeze(
+            epm_v2_digest="f" * 64,
+            epm_final_digest="f" * 64,
+            now=datetime(2027, 1, 3, 16, 0, tzinfo=UTC),
+        )
+    )
+    assert forged["status"] == "enrollable"
+    kwargs = _verify_kwargs(
+        epm_final_digest="f" * 64,
+        tsa_signed_at=datetime(2027, 1, 3, 16, 5, tzinfo=UTC),
+    )
+    with pytest.raises(ValueError):  # no disk re-pin record supplied
+        mp.verify_freeze_manifest(forged, **kwargs)
+    with pytest.raises(ValueError):  # mismatching disk record (pin hash)
+        mp.verify_freeze_manifest(
+            forged, disk_repin_record=_repin_record(pin_sha256="0" * 64), **kwargs
+        )
+    with pytest.raises(ValueError):  # disk record signed after created_at (chronology)
+        mp.verify_freeze_manifest(
+            forged,
+            disk_repin_record=_repin_record(signed_at="2027-01-03T17:00:00+00:00"),
+            **kwargs,
+        )
+    ok = mp.verify_freeze_manifest(forged, disk_repin_record=_repin_record(), **kwargs)
+    assert ok["status"] == "enrollable"
+    # Builder-side chronology: freeze before the re-pin was signed is refused
+    with pytest.raises(mp.FreezeRefused):
+        _freeze(
+            epm_v2_digest="f" * 64,
+            epm_final_digest="f" * 64,
+            now=datetime(2027, 1, 3, 14, 0, tzinfo=UTC),
+        )
 
 
 def test_verify_detects_tampering() -> None:

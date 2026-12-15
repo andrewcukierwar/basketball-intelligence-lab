@@ -5,17 +5,17 @@
 Module: `src/bil/evaluation/m12_preregistration_v2.py`
 (`bil.evaluation.m12_preregistration_v2`, version
 `m12-preregistration-v2-issue-680-v1`). Tests:
-`tests/test_m12_preregistration_v2.py` (30 synthetic tests).
+`tests/test_m12_preregistration_v2.py` (31 synthetic tests).
 Real runs (outside the repo, exclusive-create):
 
 - Power: `/Volumes/Mini SSD/bil-m12v2-out/680/power/power.json`,
   file SHA-256 `bddd3aa8bf58aeb1c02db264e601bd89cefa3c5fe0a8ab411055edba372e8d6f`.
-- Dry-run freeze: `/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r1/manifest.json`,
-  file SHA-256 `160fd4454f3a25e274649444a7075f520a16801f1f53a294c40ebde8f584f1db`,
+- Dry-run freeze: `/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r2/manifest.json`,
+  file SHA-256 `ef50f606f229e84de096dfd62d226e46039e9be6a3206d4241abbe4cc5a1742d`,
   canonical (records_digest) SHA-256
-  `e1d550afdeb4ef529456ca71917dcff80b03e9c952411233aa8acd7970cd1ef8`,
-  module SHA-256 `9ac1a86c6abcae3b22d81e9fd858f1e2c491c4b90db7fa97dcab88b67b53ae49`,
-  RFC3161 receipt `manifest.tsr` (freetsa, signed 2026-12-15T06:59:20Z);
+  `b934eb405ead254872b92c243e98bc0fe5bc22e19a7ae6a6368230a6254efd94`,
+  module SHA-256 `797da2479ec0f72e02e54582fd997b2f51f7e158fd3bacdc905bb5297f544c75`,
+  RFC3161 receipt `manifest.tsr` (freetsa, signed 2026-12-15T07:09:33Z);
   `verify` re-derives the manifest offline including the receipt.
 
 The #572 module, its manifest family, and every frozen pin are untouched
@@ -245,7 +245,10 @@ first tip (2027-01-04 19:00 ET). `--allow-missing-repin` forces
 `status: dry_run_not_enrollable`. `verify` is fail-closed: the RFC3161
 receipt is required (missing/unreadable/`--receipt` absent ⇒ nonzero exit),
 `freeze-receipt.json` is cross-checked field-by-field, denominator pins are
-reloaded from disk (`--denominator-dir`, plus `--repin-dir` for enrollable),
+reloaded from disk (`--denominator-dir` required; `--repin-dir` required for
+enrollable manifests — the expected re-pin record is rebuilt from the
+disk-loaded record, never the manifest's self-recorded copy, and
+baseline.signed_at < repin.signed_at ≤ created_at < first tip is enforced),
 the expected manifest is rebuilt from registered constants plus those pinned
 inputs and compared field-by-field (any resealed drift in safeguards,
 thresholds, seed/draws, created_at, first_tip, pins, window count, or power
@@ -277,7 +280,7 @@ config/identity change needs a fresh registration and window.
 
 ## Verification
 
-- Targeted: 30 synthetic tests passed (power hand-values incl. the 1,627
+- Targeted: 31 synthetic tests passed (power hand-values incl. the 1,627
   required-games cross-check and minutes SE scaling; gate boundaries; 95%
   floor demotion; zero-control no-claim; intersection–union; verdict
   fail-closed cases; market math incl. de-vig 18/28 and normalized field
@@ -288,7 +291,7 @@ config/identity change needs a fresh registration and window.
   verify CLI (missing receipt, sidecar tamper); repin + check-denominator
   on synthetic parquet).
 - Real `power` and dry-run `freeze` runs above; offline `verify` passes
-  including the freetsa receipt (signed 2026-12-15T06:59:20Z).
+  including the freetsa receipt (signed 2026-12-15T07:09:33Z).
 - Full-suite / ruff / mypy results are recorded in the #680 handoff
   (`docs/agent-runs/2026-12-15-issue-680.md`).
 
@@ -305,19 +308,19 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
   freeze --denominator-dir "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14" \
          --epm-v2-digest 17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c \
-         --allow-missing-repin --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r1"
+         --allow-missing-repin --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r2"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
-  verify --manifest "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r1/manifest.json" \
+  verify --manifest "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r2/manifest.json" \
          --denominator-dir "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest -q tests/test_m12_preregistration_v2.py
 ```
 
 ## Limitations and deviations
 
-- Earlier dry-run directories (`.../680/dry-run/`, `.../680/dry-run-final/`)
-  were superseded (market-lineage string fix, then review-r1 hardening);
-  `dry-run-r1/` is the authoritative dry-run manifest for the committed
-  module SHA.
+- Earlier dry-run directories (`.../680/dry-run/`, `.../680/dry-run-final/`,
+  `.../680/dry-run-r1/`) were superseded (market-lineage string fix, review
+  r1 hardening, review r2 B7 fix); `dry-run-r2/` is the authoritative
+  dry-run manifest for the committed module SHA.
 - Operational (N4): `freeze` writes `manifest.json` before timestamping, so
   a TSA failure leaves an unreceipted manifest that exclusive-create refuses
   to overwrite — remove the output dir manually to retry. `repin` validates
@@ -348,3 +351,11 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest -q tests/test_m12_preregistrat
   gating with timezone enforcement, and normalized market-field rejection.
   The #679 worktree now registers the same `17443834…` epm candidate; the
   earlier `7b202f49…` draft is recorded as superseded.
+- Review r2 (B7): verify no longer trusts the manifest's recorded re-pin
+  record — for enrollable manifests `--repin-dir` is required, the expected
+  re-pin record is rebuilt from the disk-loaded (crypto-verified) record and
+  compared field-by-field, and the chronology chain
+  baseline.signed_at < repin.signed_at ≤ created_at < first tip is enforced
+  (builder and verifier). Regression test: reviewer forged-enrollable
+  attack with final digest supplied fails without/with mismatched disk
+  record. Market helper also catches joined `ml` (ML/mL acronyms).

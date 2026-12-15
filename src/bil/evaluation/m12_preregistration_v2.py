@@ -791,6 +791,7 @@ def market_field_rejection(field_names: Sequence[str]) -> list[str]:
         joined = "".join(tokens)
         if (
             lowered in MARKET_SCHEMA_FIELDS
+            or joined in _MARKET_TOKEN_EQ
             or any(token in _MARKET_TOKEN_EQ for token in tokens)
             or any(needle in joined for needle in _MARKET_SUBSTRINGS)
             or any(schema in joined for schema in _SCHEMA_NORMALIZED if schema)
@@ -1223,6 +1224,11 @@ def build_freeze_manifest(
             baseline_signed_at=baseline_signed_at,
             first_tip=first_tip,
         )
+        if _parse_aware_dt(normalized_repin["signed_at"], "re-pin signed_at") > now:
+            raise FreezeRefused(
+                "freeze refused: re-pin signed_at is after the freeze created_at "
+                "(chronology inversion)"
+            )
         if classification["final"] is not True:
             raise FreezeRefused(
                 "freeze refused: epm_v2 digest is not the final digest recomputed from "
@@ -1373,8 +1379,16 @@ def verify_freeze_manifest(
     tsa_signed_at: Any = None,
     tsa_id: str | None = None,
     expected_verdict_file_sha256: str | None = None,
+    disk_repin_record: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Offline re-verification by full rebuild-and-compare (B1/B2/B5, review r1).
+
+    B7 (review r2): for an enrollable manifest the expected re-pin record is
+    rebuilt from the caller-supplied DISK-loaded record
+    (`disk_repin_record`, crypto-verified by the CLI loader), never trusted
+    from the manifest's self-recorded copy; omitting it fails closed. The
+    chronology chain baseline.signed_at < repin.signed_at <= created_at <
+    first tip is enforced.
 
     The expected manifest is rebuilt from the module's registered constants
     plus the disk-loaded denominator summaries supplied by the caller and
@@ -1402,7 +1416,17 @@ def verify_freeze_manifest(
     created_at = _parse_aware_dt(payload.get("created_at_utc"), "manifest created_at_utc")
     recorded_denominator = payload.get("denominator", {})
     recorded_repin = recorded_denominator.get("repin", {})
-    repin_record = recorded_repin.get("record") if isinstance(recorded_repin, Mapping) else None
+    recorded_repin_record = (
+        recorded_repin.get("record") if isinstance(recorded_repin, Mapping) else None
+    )
+    if status == "enrollable" and disk_repin_record is None:
+        raise ValueError(
+            "enrollable manifest requires the disk-loaded re-pin record "
+            "(--repin-dir); refusing to trust the manifest's recorded re-pin (B7)"
+        )
+    repin_record = (
+        dict(disk_repin_record) if disk_repin_record is not None else recorded_repin_record
+    )
     first_tip_raw = effective_denominator.get("first_tip") or payload.get("first_enrolled_tip")
     first_tip = _parse_aware_dt(first_tip_raw, "first enrolled tip")
     epm_supplied = (
@@ -1432,6 +1456,17 @@ def verify_freeze_manifest(
             )
     elif expected_verdict_file_sha256 is not None:
         raise ValueError("verdict file SHA-256 supplied but the manifest carries no verdict")
+    if status == "enrollable":
+        repin_signed = _parse_aware_dt((repin_record or {}).get("signed_at"), "re-pin signed_at")
+        baseline_signed_raw = (baseline_denominator or {}).get("signed_at")
+        if baseline_signed_raw is None:
+            raise ValueError("baseline signed_at not supplied; cannot order re-pin receipt (B7)")
+        baseline_signed = _parse_aware_dt(baseline_signed_raw, "baseline signed_at")
+        if not (baseline_signed < repin_signed <= created_at < first_tip):
+            raise ValueError(
+                "chronology violated: require baseline.signed_at < repin.signed_at "
+                "<= created_at < first tip (B7)"
+            )
     expected = build_freeze_manifest(
         now=created_at,
         epm_v2_digest=epm_supplied,
@@ -1912,6 +1947,11 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     if not receipt_path.is_file():
         raise ValueError(f"missing RFC3161 receipt (expected {receipt_path}); refusing to verify")
     manifest = dict(json.loads(manifest_path.read_text(encoding="utf-8")))
+    if manifest.get("status") == "enrollable" and args.repin_dir is None:
+        raise ValueError(
+            "--repin-dir is REQUIRED to verify an enrollable manifest (B7); "
+            "the recorded re-pin record is never trusted"
+        )
     from bil.evaluation.rfc3161_receipts import verify_receipt
 
     signed_at, tsa_id = verify_receipt(receipt_path, manifest_path)
@@ -1942,8 +1982,9 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         args.denominator_dir, label="schedule-denominator-v1/2026-12-14", pin_kind="baseline_pin"
     )
     effective = baseline
+    disk_repin_record: dict[str, Any] | None = None
     if args.repin_dir is not None:
-        effective, _repin_record = _load_repin_dir(args.repin_dir)
+        effective, disk_repin_record = _load_repin_dir(args.repin_dir)
     module_path = Path(__file__).resolve()
     repo_root = module_path.parents[3] if module_path.parents[2].name == "src" else None
     epm_final = recompute_epm_final_digest(repo_root)
@@ -1957,6 +1998,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         tsa_signed_at=signed_at,
         tsa_id=tsa_id,
         expected_verdict_file_sha256=verdict_sha,
+        disk_repin_record=disk_repin_record,
     )
     print(
         json.dumps(
