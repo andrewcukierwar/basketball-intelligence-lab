@@ -40,6 +40,12 @@ def test_quarter_hour_names_keep_their_minute():
         BASE + "Injury-Report_2023-01-10_05_10PM.pdf",
         BASE + "Injury-Report_2023-01-10_05PM.pdf?x=1",
         BASE + "Report_2023-01-10_05PM.pdf",
+        BASE + "sub/Injury-Report_2023-01-10_05PM.pdf",
+        BASE + "../../x/Injury-Report_2023-01-10_05PM.pdf",
+        "https://ak-static.cms.nba.com:8443/referee/injury/Injury-Report_2023-01-10_05PM.pdf",
+        "https://u:p@ak-static.cms.nba.com/referee/injury/Injury-Report_2023-01-10_05PM.pdf",
+        "https://AK-STATIC.cms.nba.com/referee/injury/Injury-Report_2023-01-10_05PM.pdf",
+        "https://[::1/referee/injury/Injury-Report_2023-01-10_05PM.pdf",
     ],
 )
 def test_rejects_non_official_or_malformed_urls(url):
@@ -333,11 +339,29 @@ def test_read_plan_rejects_duplicates_bad_season_and_bad_sha(tmp_path: Path):
             backfill.read_plan(path)
 
 
-def test_redirect_guard_requires_an_official_report_url():
+def test_redirect_guard_refuses_every_redirect():
     from urllib.error import HTTPError
 
     guard = backfill._HostGuard()
-    with pytest.raises(HTTPError):
-        guard.redirect_request(
-            None, None, 302, "Found", {}, "https://ak-static.cms.nba.com/other/thing.pdf"
-        )
+    for target in (BASE + "Injury-Report_2023-01-10_06PM.pdf", "https://evil.example/x.pdf"):
+        with pytest.raises(HTTPError):
+            guard.redirect_request(None, None, 302, "Found", {}, target)
+
+
+def test_unpublished_answer_for_another_url_is_not_terminal(tmp_path: Path):
+    item = _item("Injury-Report_2023-01-10_05PM.pdf")
+    other = BASE + "Injury-Report_2023-01-10_09PM.pdf"
+
+    def redirected(url, headers, timeout):
+        return FetchResponse(403, S3_DENIED, {}, other)
+
+    counts = backfill.fetch_plan(tmp_path, [item], client=_client(redirected), now_fn=lambda: NOW)
+    assert counts["failed"] == 1 and counts["not_published"] == 0
+    assert backfill._terminal_urls(tmp_path) == set()
+
+
+def test_cli_caps_the_run_limit(tmp_path: Path):
+    plan = tmp_path / "plan.json"
+    backfill.write_plan(plan, [], [])
+    with pytest.raises(SystemExit):
+        backfill.main(["fetch", str(plan), str(tmp_path / "s"), "--limit", "2001"])

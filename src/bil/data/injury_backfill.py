@@ -40,7 +40,6 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
@@ -103,12 +102,12 @@ def season_of(day: date) -> str:
 
 def parse_report_url(url: str) -> datetime:
     """Return the Eastern slot clock encoded in an official report URL."""
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or (parsed.hostname or "").lower() not in ALLOWED_HOSTS:
+    # Only the canonical form: no port, userinfo, case variants, subdirectories, dot segments,
+    # query or fragment.
+    name = url.rsplit("/", 1)[-1]
+    if url != REPORT_BASE + name:
         raise BackfillError(f"not an official injury report URL: {url}")
-    if not parsed.path.startswith("/referee/injury/") or parsed.query or parsed.fragment:
-        raise BackfillError(f"not an official injury report URL: {url}")
-    match = REPORT_NAME.fullmatch(parsed.path.rsplit("/", 1)[-1])
+    match = REPORT_NAME.fullmatch(name)
     if match is None:
         raise BackfillError(f"unrecognized injury report file name: {url}")
     hour = int(match["hour"])
@@ -394,16 +393,13 @@ Fetcher = Callable[[str, Mapping[str, str], int], FetchResponse]
 
 
 class _HostGuard(HTTPRedirectHandler):
+    """Refuse every redirect. Report objects are served directly, so a redirect is never
+    followed: no request leaves the planned URL and every request is counted by the client."""
+
     def redirect_request(
         self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
     ) -> Request | None:
-        try:
-            parse_report_url(str(newurl))
-        except BackfillError:
-            raise HTTPError(
-                str(newurl), 403, "redirect outside the #669 allow-list", headers, fp
-            ) from None
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        raise HTTPError(str(newurl), 403, "redirects are refused (#669)", headers, fp)
 
 
 def urllib_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchResponse:
@@ -559,13 +555,13 @@ def fetch_plan(
                 last_modified=response.headers.get("last-modified"),
                 etag=response.headers.get("etag"),
             )
-            if is_unpublished_slot(response):
+            if response.final_url != item.url:
+                receipt.update(outcome="failed", detail="response is not for the planned URL")
+            elif is_unpublished_slot(response):
                 settled = observed >= item.slot_et + UNPUBLISHED_GRACE
                 receipt["outcome"] = "not_published" if settled else "not_yet_published"
             elif response.status != 200:
                 receipt.update(outcome="failed", detail=f"HTTP {response.status}")
-            elif response.final_url != item.url:
-                receipt.update(outcome="failed", detail="redirected away from the planned URL")
             elif observed < item.slot_et - timedelta(minutes=15):
                 receipt.update(outcome="failed", detail="retrieved before its publication slot")
             else:
@@ -641,8 +637,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ingest-mirror":
         counts = ingest_mirror(args.store, read_plan(args.plan), args.mirror, args.source)
     else:
-        if not math.isfinite(args.min_interval) or args.limit < 1:
-            raise SystemExit("--min-interval must be finite and --limit positive")
+        if not math.isfinite(args.min_interval) or not 1 <= args.limit <= DEFAULT_RUN_LIMIT:
+            raise SystemExit(
+                f"--min-interval must be finite and --limit between 1 and {DEFAULT_RUN_LIMIT}"
+            )
         client = PoliteClient(min_interval=max(args.min_interval, 1.0))
         counts = fetch_plan(args.store, read_plan(args.plan), client=client, limit=args.limit)
     print(json.dumps(counts, sort_keys=True))
