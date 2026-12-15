@@ -190,9 +190,9 @@ verdicts, not by argmin over the v2-ratings Gold numbers. `Boof` uses
 `blend = ten + w·(S − ten)` with `w = clip(Σ(y−ten)(S−ten)/Σ(S−ten)², 0, 1)` fit on earlier
 seasons' OOF margins (the scored preds are weekly walk-forward OOF by construction).
 
-Inputs for this final section: Core-4 ratings
-`/Volumes/Mini SSD/bil-m12v2-out/684/final/ratings.csv` (SHA-256
-`8a2b615612d5cb093584a745dbddc3596f1ed27bef35258eb59d670b899c6318`; history folds 2012–2022 —
+Inputs for this final section: Core-4 ratings (corrected r1 file)
+`/Volumes/Mini SSD/bil-m12v2-out/684/final-r1/ratings.csv` (SHA-256
+`da75732eb1d274d3a561d9d5a7e77749b391dcda20fe75c6765d8828d67e4153`; history folds 2012–2022 —
 2021+2022 share the `dev_tuned_ancestry` fold label, handled by the loader's
 season→fold-unique / per-origin-season-unique rule — plus stress 2023–2025), frozen core config
 `m12-v2-config.json` SHA-256 `fed5edd03a3d18b6fedfa142f83885204983904bee59d9ff1ad7439a565e0ed3`.
@@ -259,21 +259,32 @@ rule the blend-vs-S dev test cannot run and the decision defaults to single rega
 descriptive Gold/Silver blend gains above. No blend weight was tuned on Gold (B50 fixed;
 Boof w's fit strictly earlier seasons).
 
-### Challenger verdict
+### Challenger verdict (review r2 fix: literal #570 basis)
 
-`667-final/r1/challenger-verdict.json` (SHA-256 `43038c07…7888`), validated with
-`m12_preregistration_v2.validate_challenger_verdict` (PR #700 worktree): **valid**, scope
-`challenger_vs_lean_controls`. `dev_gate_passed=true` = core (TRUE per #685:
-m12v2 LF 14256.85 vs v1 14259.13, v1−m12v2 CI [0.66, 3.73]) AND game (S beats pinned v1
-14.093 Gold / 14.617 Silver points — 13.935 / 14.490 — with pooled-Gold paired CI vs the
-v1-ratings control excluding 0: Δ −0.098 [−0.176, −0.025]). Hashes: core config
+Operative file: `667-final/r1-v570/challenger-verdict-r2.json` (SHA-256 `c62470f9…e83f`),
+validated with `m12_preregistration_v2.validate_challenger_verdict` (PR #700 worktree):
+**valid**, scope `challenger_vs_lean_controls`. Gate basis (literal brief reading):
+per-game #570 `direct_game_trained` predictions were **regenerated with the frozen v1 module**
+(`bil.models.m12_direct_margin`) on the #548 v1 ratings (`r1-v570/evidence-570.json` SHA
+`4c58420d…7144`; per-game preds in `r1-v570/preds570.json`) and first required to reproduce the
+pinned aggregates — pooled Gold 14.093 (exact 14.09298) and Silver 14.617 (exact 14.61720) at
+published precision ✓. Paired Monday-week (10,000 draws, seed 535) **S minus #570-v1** on
+identical games: Gold pooled **Δ −0.158 [−0.254, −0.064]** (2023: −0.172 [−0.344, −0.007];
+2024: −0.144 [−0.232, −0.057]); Silver Δ −0.127 [−0.232, −0.032]. Hence
+`dev_gate_passed=true` = core (TRUE per #685: m12v2 LF 14256.85 vs v1 14259.13,
+v1−m12v2 CI [0.66, 3.73]) AND game (S 13.935 < 14.093 Gold and 14.490 < 14.617 Silver points,
+pooled-Gold paired CI vs regenerated #570-v1 excludes 0). Hashes: core config
 `fed5edd0…0ed3`, game config `e6c74edc…8b40` (canonical JSON of the frozen game config in
-`analysis.json`), ratings (r1) `da75732e…4153`.
+`analysis.json`), ratings (r1) `da75732e…4153`. The earlier `r1/challenger-verdict.json`
+(SHA-256 `43038c07…788d`) is superseded on gate-basis grounds (its CI was vs the v1-ratings
+control, not #570; see the separate control line above — Δ −0.098 [−0.176, −0.025] for S,
+kept as the isolated ratings-swap estimate, **not** the gate basis).
 
-Reproduction (r1): main CLI as in "Reproduction" plus `--refit-pace --extended-universe
+Reproduction (r1 + r2): main CLI as in "Reproduction" plus `--refit-pace --extended-universe
 --dev-panel-pre2021-config` on the r1 CSV/SHA; control CLI on the v1 CSV/SHA with `--pace-csv`
-(original path); then `analysis667.py` (slot) regenerating `analysis.json` +
-`challenger-verdict.json`.
+(original path); `analysis667.py` (slot); then the frozen #570 CLI
+(`python -m bil.models.m12_direct_margin … --output 667-final/r1-v570/evidence-570.json`) and
+`r1-v570/paired570.py` (slot) regenerating `paired570.json` + `challenger-verdict-r2.json`.
 
 ## Limitations
 
