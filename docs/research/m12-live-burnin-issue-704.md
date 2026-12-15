@@ -5,7 +5,7 @@
 Module: `src/bil/evaluation/m12_live_burnin.py`
 (`bil.evaluation.m12_live_burnin`, version `m12-live-burnin-issue-704-v1`).
 Script: `scripts/m12_enroll_freeze.sh`. Tests:
-`tests/test_m12_live_burnin.py` (12 synthetic tests). Real rehearsal
+`tests/test_m12_live_burnin.py` (16 synthetic tests). Real rehearsal
 outputs (outside the repo, exclusive-create) are listed under
 “Rehearsal evidence” below.
 
@@ -97,11 +97,31 @@ Deterministic, fail-fast sequence under
 4. **Freeze:** `freeze --denominator-dir <baseline> --repin-dir <repin>
    --challenger-verdict …/challenger-verdict-r2.json
    --epm-v2-digest <recomputed>`. The digest is recomputed in-script
-   by calling `recompute_epm_final_digest()` from the installed
-   module — never hard-coded. If recomputation returns empty, a
-   non-dry run refuses; a dry run falls back to the module's labelled
-   candidate constant (the script reads the constant from the module,
-   it does not embed the value).
+   by calling `recompute_epm_final_digest(Path(repo_root))` — never
+   hard-coded. `repo_root` (`--repo-root`) must be the **data-bearing**
+   checkout: it defaults to the script's own repo when that contains
+   `data/`, else the main checkout, because the recompute reads the
+   SPM-fit/freeze inputs under `repo_root/data` and returns empty from
+   a bare worktree without `data/` (lead follow-up, verified: empty
+   from the #704 worktree, `17443834…` with explicit main-checkout
+   ROOT). An empty recompute is **fatal** in non-dry runs; in a dry
+   run it is recorded loudly in `status.txt`
+   (`epm_digest_recompute=FAILED_EMPTY`) and the module's candidate
+   constant is used only under the explicit `--allow-candidate-digest`
+   flag (the script reads the constant from the module; it does not
+   embed the value). An empty/absent burn-in range is likewise fatal
+   in non-dry runs; only dry runs record-and-continue
+   (`burnin_gate=SKIPPED_EMPTY_RANGE_dry_run_only`).
+
+**Input/output boundaries (confirmed):** the script reads all
+schedule/capture/lean inputs from ROOT (`--repo-root`/`--data-root`)
+and writes **nothing inside `ROOT/data`**. All writes go under the SSD
+run dir; the re-pin copied by the module lands at `<run>/repin>` on
+the SSD — that is the intended 2026-12-31 re-pin location (the
+module's repin rules require an outside-repo exclusive dir) — and the
+freeze/verify `--repin-dir` arguments point there. This is recorded
+in every run's `status.txt` (`io_boundary=…`) and asserted by the
+script-contract tests.
 5. **Verify:** `verify --denominator-dir <baseline> --repin-dir <repin>
    --challenger-verdict …` (the verdict path is also required by the
    module verifier whenever the manifest carries a verdict).
@@ -140,28 +160,38 @@ in both modes; only enrollability differs.
     `5e90bd15591ed3fe6d22d7f224434fc3a482fc5651d3ec1be212605fe46c3efd`
     — gate **FAIL** (0/13), exit 3, as expected for a pre-burn-in
     range. Markdown table printed for #668.
-- Enrollment dry-run: `scripts/m12_enroll_freeze.sh --dry-run` ran
+- Enrollment dry-run (lead follow-up re-run):
+  `scripts/m12_enroll_freeze.sh --dry-run` (no candidate flag) ran
   end-to-end in
-  `/Volumes/Mini SSD/bil-m12v2-out/680/enroll/20261215T163905Z/`:
+  `/Volumes/Mini SSD/bil-m12v2-out/680/enroll/20261215T164507Z/`:
   burn-in range `2026-12-16..2026-12-14` is empty today, recorded
-  `burnin_gate=FAIL_dry_run_continued` (dry-run continued by design);
+  `burnin_gate=SKIPPED_EMPTY_RANGE_dry_run_only` with reason
+  (dry-run continued by design; non-dry is fatal on an empty range);
+  EPM digest **recomputed** (`epm_v2_digest_source=recomputed_from_module`,
+  `epm_digest_repo_root=/Volumes/Mini SSD/code/basketball-intelligence-lab`,
+  auto-resolved because the #704 worktree has no `data/`);
   re-pin `pin.json` SHA-256
-  `c6dba614f3771d5029dac179cb0011ac0c500c66b83bb20d04cd3895c9b2cbe6`
-  (RFC 3161, freetsa); `check-denominator` window **identical**
-  (725 = 725, no added/removed/changed — the re-pin source was the
-  2026-12-14 snapshot itself); freeze `manifest.json` SHA-256
-  `7c340c9c0b430eb8eee88a917f85a0dc74eb02c946d16ea0cf8a60c8dbfabc9d`,
+  `af7243a94e03fa1d0afcf50a702abc8844c3d4740e34da6d2ff3db9124cc08b9`
+  (RFC 3161, freetsa, under the SSD run dir — the intended Dec 31
+  location); `check-denominator` window **identical** (725 = 725);
+  freeze `manifest.json` SHA-256
+  `97d4f76fa26747ac3aac6ef5b35dfe1f86bb0b8fcd518263dea57a5cfe64f9ba`,
   canonical manifest SHA-256
-  `494dee6d64b4f67ec4f48d56228a26bd1a29f86ea9d6143e8391fd98b4c529a9`,
+  `dfdc89bc0baf22d3962a3c6992b25a4bf25a2ee1f7c412f714b9a49ccc2002e8`,
   status `dry_run_not_enrollable`, scope
   `challenger_vs_lean_controls`; module `verify` passed offline
-  including the receipt (n_window 725). EPM digest: recomputation
-  returned empty on this branch (the #677 live producer/final digest
-  is not importable here, as the #680 module docstring states), so
-  the dry run used the module's labelled candidate constant —
-  recorded in `status.txt` as `module_candidate_constant_dry_run_only`.
+  including the receipt (n_window 725); overall
+  `DRY_RUN_OK_not_enrollable`. (Supersedes the first rehearsal in
+  `20261215T163905Z` immediately before the lead follow-up, whose
+  recompute ran without an explicit `repo_root`, returned empty
+  from the dataless worktree, and used the candidate constant.)
   A non-dry run the same day was refused with exit 2 before creating
-  any run directory (window gate works).
+  any run directory (window gate works). Gating was also exercised
+  directly: `--repo-root <datalless worktree>` with explicit
+  `--data-root` refused the empty recompute in dry-run (exit 1,
+  `epm_digest_recompute=FAILED_EMPTY` in `status.txt`, no candidate
+  fallback without `--allow-candidate-digest`) in
+  `/Volumes/Mini SSD/bil-m12v2-out/704/gating-test/20261215T164517Z/`.
 
 ## Runbook — December 16–31, 2026
 
@@ -189,13 +219,15 @@ enrolled tip **2027-01-01 17:00 ET**):
 scripts/m12_enroll_freeze.sh            # non-dry; refuses outside the window
 ```
 
-Do not improvise around a refusal: a burn-in gate failure, a re-pin/
-freeze/verify failure, or an empty recomputed EPM digest each mean
-“do not enroll; escalate to #668 with the run's `status.txt` and
-logs”. In particular the enrollable freeze requires the EPM final
-digest recomputed from `bil.models.epm.v2_live_2027` (PR #696
-landed) — on 2026-12-15 that recomputation still returns empty here,
-which is why only a dry-run freeze is producible today. After a
+Do not improvise around a refusal: a burn-in gate failure (empty/
+absent ranges are fatal in non-dry runs), a re-pin/freeze/verify
+failure, or an empty recomputed EPM digest each mean “do not enroll;
+escalate to #668 with the run's `status.txt` and logs”. The enrollable
+freeze requires the EPM final digest recomputed from
+`bil.models.epm.v2_live_2027` with `repo_root` pointing at the
+data-bearing checkout (the script resolves `--repo-root` to the main
+checkout when run from a dataless worktree, and passes it explicitly;
+verified working 2026-12-15 — empty only from a dataless cwd). After a
 successful non-dry run, record the manifest/canonical SHA-256 pair
 and `status.txt` SHA-256 from the run dir on #668/#680 before the
 first tip; verify once more offline (`verify` in the new run's log

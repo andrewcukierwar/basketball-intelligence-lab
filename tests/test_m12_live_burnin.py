@@ -584,6 +584,55 @@ def test_module_source_respects_market_store_lineage_guard() -> None:
     assert "market" + "-eval" not in source
 
 
+def _enroll_script_text() -> str:
+    path = Path(__file__).resolve().parents[1] / "scripts" / "m12_enroll_freeze.sh"
+    return path.read_text(encoding="utf-8")
+
+
+def test_enroll_script_epm_recompute_uses_explicit_repo_root() -> None:
+    text = _enroll_script_text()
+    assert "--repo-root" in text
+    # Recompute must receive an explicit repo_root (data-bearing ROOT),
+    # never the cwd/worktree default which has no data/ and returns empty.
+    assert "recompute_epm_final_digest(Path(sys.argv[1]))" in text
+    assert '"$repo_root"' in text
+    # Candidate fallback is gated behind the explicit flag, dry-run only.
+    assert "--allow-candidate-digest" in text
+    assert "allow_candidate_digest" in text
+    assert "FAILED_EMPTY" in text  # loud status.txt recording on empty recompute
+
+
+def test_enroll_script_empty_burnin_range_fatal_non_dry_only() -> None:
+    text = _enroll_script_text()
+    assert "FATAL_EMPTY_OR_ABSENT_RANGE" in text
+    assert "SKIPPED_EMPTY_RANGE_dry_run_only" in text
+    assert "burnin_summary_file" in text  # absent-summary assertion after rc=0
+
+
+def test_enroll_script_io_boundary_and_repin_location() -> None:
+    text = _enroll_script_text()
+    # Re-pin lives under the SSD run dir and freeze/verify point there.
+    assert 'repin_dir="$run_dir/repin"' in text
+    assert text.count("--repin-dir") >= 2
+    assert "intended 2026-12-31" in text or "intended_2026-12-31" in text
+    assert "nothing" in text.lower() and "ROOT/data" in text
+    # The script creates only the SSD run dir; it never mkdirs under data_root.
+    assert 'mkdir -p "$run_dir"' in text
+    assert "mkdir" not in "".join(line for line in text.splitlines() if "data_root" in line)
+
+
+def test_enroll_script_bash_syntax() -> None:
+    import shutil
+    import subprocess
+
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash not available")
+    path = Path(__file__).resolve().parents[1] / "scripts" / "m12_enroll_freeze.sh"
+    result = subprocess.run([bash, "-n", str(path)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+
+
 def test_load_day_report_rejects_wrong_version(tmp_path: Path) -> None:
     bad = tmp_path / DAY.isoformat() / "x.json"
     bad.parent.mkdir(parents=True)
