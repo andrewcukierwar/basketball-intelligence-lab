@@ -97,11 +97,17 @@ EVIDENCE_CLASS = (
 )
 
 DARKO_LEAN_DIGEST = "7771916d610484f6072a10682428d8303f18714343729fc3e34e5958aa5469b1"
-EPM_LEAN_DIGEST = "17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c"
-# SHA-256 of src/bil/models/epm/v2_live_2027.py at the #677 calendar-fix merge,
-# embedded in the producer's method payload (hence committed by the method
-# digest above; recomputation verified against the published v3 manifests).
-EPM_MODULE_SHA256 = "b94c4e755e90f903d5f093b8caa8ad5a743682f50d6ce2a18ca28994bdfa5666"
+# SHA-256 of src/bil/models/darko/live_2027.py (unchanged by #697; the darko
+# producer is NOT edited, so its registered digest above does not change). Used
+# only for the runtime-archive provenance fallback in ``darko_lean_adapter``.
+DARKO_MODULE_SHA256 = "3be363fbc42ba67ee63c7ebddf2228e9948e444c42098e5144e6da8b3103f5bb"
+EPM_LEAN_DIGEST = "20ff359459530aef0291ab6ec83b01edfd221f4dce4c671ee4d3e15885229d48"
+# SHA-256 of src/bil/models/epm/v2_live_2027.py after the #697 changes
+# (mandatory schedule pin + producer tree state; ADR-0081), embedded in the
+# producer's method payload (hence committed by the method digest above;
+# recomputation verified against the published v4 manifests). Supersedes the
+# #677 calendar-fix digest 17443834... / module b94c4e75... for the 2026-27 trial.
+EPM_MODULE_SHA256 = "6ee20f96a1354dd3a4b484e7571dfbd15d4911ddde73ce7cd521a89afc016701"
 FROZEN_ARCHIVE_HASH = "b3cf2c9c3ff540d9ba0dbe3ea831dbeaf65aaed37132fdc13d856fa0c0829d65"
 
 
@@ -138,15 +144,16 @@ LEAN_IDENTITIES: dict[str, LeanIdentity] = {
         "darko-live-2027 config digest over the frozen M9.6 box fit, Kalman "
         "params, temporal config and ridges (#676); stable across feed rebuilds.",
         "bil.models.darko.live_2027",
+        module_sha256=DARKO_MODULE_SHA256,
     ),
     "epm_v2": LeanIdentity(
         "epm_v2",
         EPM_LEAN_DIGEST,
-        "Stable method digest (canonical config_hash) of the #677 calendar-fix "
-        "producer; identical across origins/rebuilds and committing to the "
-        "producer module SHA-256, per-origin inputs carried separately as "
-        "input_digest. Read from the published epm-v2-live-v3 manifests "
-        "(2026-11-15/11-30/12-10/12-14 all agree).",
+        "Stable method digest (canonical config_hash) of the #697 "
+        "mandatory-pin producer (ADR-0081); identical across origins/rebuilds "
+        "and committing to the producer module SHA-256, per-origin inputs "
+        "carried separately as input_digest. Read from the published "
+        "epm-v2-live-v4 manifests (2026-11-15/11-30/12-10/12-14/12-15 all agree).",
         "bil.models.epm.v2_live_2027",
         module_sha256=EPM_MODULE_SHA256,
     ),
@@ -203,6 +210,91 @@ def _check_manifest_fields(
             raise ValueError(
                 f"{arm}: producer manifest {key}={actual!r} != {expected!r} ({source})"
             )
+
+
+def _qualifier_runtime_root() -> Path:
+    """Repo/runtime root this qualifier module runs from (``parents[3]`` of this file)."""
+    return Path(__file__).resolve().parents[3]
+
+
+def _runtime_revision(runtime_root: Path | None = None) -> str | None:
+    """REVISION text of the qualifier runtime (``None`` outside an archive runtime)."""
+    base = _qualifier_runtime_root() if runtime_root is None else runtime_root
+    path = base / "REVISION"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8").strip()
+    return text.splitlines()[0].strip() if text else None
+
+
+def _darko_module_path() -> Path:
+    return Path(__file__).resolve().parents[1] / "models" / "darko" / "live_2027.py"
+
+
+def _runtime_archive_basis(
+    manifest_git: Any,
+    manifest_module_sha256: Any,
+    runtime_root: Path | None = None,
+) -> dict[str, Any] | None:
+    """Qualify a darko ``clean=false`` manifest as runtime-archive provenance (#697).
+
+    Darko's producer (unchanged; digest ``7771916d...``) records
+    ``{"head": None, "clean": False}`` when run from the pinned git-archive
+    runtime, which has no ``.git``. Accept that shape as provenance-ok ONLY
+    when all of the following hold, and record the basis explicitly:
+
+    - the manifest git block is ``clean=false`` with no recorded head/commit
+      (i.e. false only because no ``.git`` existed at the producer runtime —
+      a dirty real git tree records a head and still flags);
+    - a ``REVISION`` file is present in the runtime the qualifier runs from
+      and that runtime has no ``.git`` (a git-archive snapshot, clean by
+      construction);
+    - darko's recorded module SHA-256 (manifest ``module_sha256`` when
+      present, else the module file in this runtime) matches the registered
+      ``DARKO_MODULE_SHA256``.
+    """
+    if not isinstance(manifest_git, Mapping):
+        return None
+    if manifest_git.get("clean") is not False:
+        return None
+    head = manifest_git.get("head", manifest_git.get("commit"))
+    if head is not None:
+        return None
+    base = _qualifier_runtime_root() if runtime_root is None else runtime_root
+    if (base / ".git").exists():
+        return None
+    revision_path = base / "REVISION"
+    if not revision_path.is_file():
+        return None
+    revision = revision_path.read_text(encoding="utf-8").strip()
+    revision = revision.splitlines()[0].strip() if revision else ""
+    if not revision:
+        return None
+    module_path = _darko_module_path()
+    if runtime_root is not None:
+        override = runtime_root / "src" / "bil" / "models" / "darko" / "live_2027.py"
+        if override.is_file():
+            module_path = override
+    if not module_path.is_file():
+        return None
+    computed = sha256_file(module_path)
+    if computed != DARKO_MODULE_SHA256:
+        return None
+    if manifest_module_sha256 is not None and manifest_module_sha256 != DARKO_MODULE_SHA256:
+        return None
+    return {
+        "source": "runtime-archive",
+        "revision": revision,
+        "basis": (
+            "darko manifest git clean=false with head=None (no .git at producer "
+            "runtime); qualifier runtime has REVISION and no .git (git-archive "
+            "snapshot, clean by construction); darko module SHA-256 matches the "
+            "registered pin"
+        ),
+        "darko_module_sha256": computed,
+        "registered_darko_module_sha256": DARKO_MODULE_SHA256,
+        "manifest_module_sha256": manifest_module_sha256,
+    }
 
 
 # --- producer adapters (fail closed on unknown digests) -------------------------------------------
@@ -270,8 +362,15 @@ def ei_lean_adapter(
     return adapter, provenance
 
 
-def darko_lean_adapter(root: Path, day: date) -> tuple[DailyRatings, list[dict[str, Any]]]:
-    """darko_dpm snapshot for one origin from the canonical parquet (#676 contract)."""
+def darko_lean_adapter(
+    root: Path, day: date, *, runtime_root: Path | None = None
+) -> tuple[DailyRatings, list[dict[str, Any]]]:
+    """darko_dpm snapshot for one origin from the canonical parquet (#676 contract).
+
+    ``runtime_root`` overrides the qualifier-runtime root used only for the
+    #697 runtime-archive provenance fallback (tests); production derives it
+    from this module's own location.
+    """
     identity = lean_identity("darko_dpm")
     origin_dir = root / _iso_day(day)
     manifest = _manifest(origin_dir / "manifest.json")
@@ -279,6 +378,13 @@ def darko_lean_adapter(root: Path, day: date) -> tuple[DailyRatings, list[dict[s
     if not isinstance(manifest.get("config_hash"), str):
         raise ValueError(f"darko_dpm: producer manifest lacks config_hash ({origin_dir})")
     require_lean_digest("darko_dpm", str(manifest["config_hash"]), f"{origin_dir}/manifest.json")
+    recorded_module_sha = manifest.get("module_sha256")
+    if recorded_module_sha is not None and recorded_module_sha != identity.module_sha256:
+        raise ValueError(
+            f"darko_dpm: unknown lean identity (producer module sha256) from "
+            f"{origin_dir}/manifest.json: actual={recorded_module_sha} "
+            f"registered={identity.module_sha256}"
+        )
     parquet = origin_dir / "ratings.parquet"
     if not parquet.is_file():
         raise FileNotFoundError(f"darko_dpm: missing producer parquet: {parquet}")
@@ -300,6 +406,14 @@ def darko_lean_adapter(root: Path, day: date) -> tuple[DailyRatings, list[dict[s
             "config_hash": identity.digest,
             "version": manifest.get("version"),
             "git": manifest.get("git"),
+            "module_sha256": recorded_module_sha,
+            "registered_module_sha256": identity.module_sha256,
+            # #697: runtime-archive provenance basis, recorded explicitly when
+            # the darko manifest's clean=false is only the no-.git archive
+            # shape; otherwise None and a dirty tree still flags.
+            "runtime_archive_provenance": _runtime_archive_basis(
+                manifest.get("git"), recorded_module_sha, runtime_root
+            ),
             "fit_through": manifest.get("fit_through"),
             "players": len(snapshot.player_id),
         }
@@ -374,10 +488,12 @@ def epm_lean_adapter(root: Path, day: date) -> tuple[DailyRatings, list[dict[str
             "fit_through": manifest.get("fit_through"),
             "players": len(snapshot.player_id),
             # Tree-state / fit provenance, copied when the producer records
-            # it (the #677 producer currently records none of git/module sha
-            # in the manifest; absence is surfaced by _provenance_conditions,
-            # never silently treated as clean).
+            # it (#697 producer records git {commit,clean,source} + module
+            # sha; a runtime-archive source with clean=true is accepted as
+            # clean provenance by _provenance_conditions, an absent record
+            # is surfaced there, never silently treated as clean).
             "git": manifest.get("git"),
+            "producer_tree_state": manifest.get("producer_tree_state", manifest.get("git")),
             "module_sha256": recorded_module_sha,
             "registered_module_sha256": identity.module_sha256,
             "scored_rows": manifest.get("scored_rows"),
@@ -390,14 +506,14 @@ def epm_lean_adapter(root: Path, day: date) -> tuple[DailyRatings, list[dict[str
 
 
 def lean_adapter_for_date(
-    arm: str, roots: Mapping[str, Path], day: date
+    arm: str, roots: Mapping[str, Path], day: date, *, runtime_root: Path | None = None
 ) -> tuple[DailyRatings, list[dict[str, Any]]]:
     """Dispatch to the arm's producer adapter for one origin date."""
     root = roots[arm]
     if arm == "ei_daily":
         return ei_lean_adapter(root, day)
     if arm == "darko_dpm":
-        return darko_lean_adapter(root, day)
+        return darko_lean_adapter(root, day, runtime_root=runtime_root)
     if arm == "epm_v2":
         return epm_lean_adapter(root, day)
     raise ValueError(f"{arm}: not a lean-set arm")
@@ -935,10 +1051,40 @@ def _provenance_conditions(arm: str, provenance: Sequence[Mapping[str, Any]]) ->
         if isinstance(receipt_class, str) and "reconstruction" in receipt_class:
             conditions.append("producer_reconstruction_from_later_bulk_capture")
         git = entry.get("git")
+        if not isinstance(git, Mapping):
+            # #697: producer may record tree state under producer_tree_state.
+            alt = entry.get("producer_tree_state")
+            git = alt if isinstance(alt, Mapping) else None
+        basis = entry.get("runtime_archive_provenance")
+        archive_ok = (
+            isinstance(basis, Mapping)
+            and basis.get("source") == "runtime-archive"
+            and basis.get("registered_darko_module_sha256") == DARKO_MODULE_SHA256
+            and basis.get("darko_module_sha256") == DARKO_MODULE_SHA256
+        )
         if isinstance(git, Mapping):
-            tree_state_recorded = True
-            if git.get("clean") is False:
-                conditions.append("producer_working_tree_not_clean")
+            clean = git.get("clean")
+            # Require a genuine bool clean flag (review NB2): a forged or
+            # empty git mapping is absent evidence, not recorded cleanliness.
+            if clean is True or clean is False:
+                tree_state_recorded = True
+                if git.get("source") == "runtime-archive":
+                    # EPM #697 archive shape: clean=true is clean by
+                    # construction (git archive of a commit); clean=false
+                    # still flags below.
+                    if clean is True and git.get("commit"):
+                        pass
+                    elif clean is False:
+                        conditions.append("producer_working_tree_not_clean")
+                    else:
+                        tree_state_recorded = False
+                elif clean is False and not archive_ok:
+                    conditions.append("producer_working_tree_not_clean")
+                # clean=false with a qualifying runtime-archive basis (darko,
+                # recorded explicitly in provenance) is provenance-ok; a
+                # dirty real git tree has no basis and still flags.
+            elif archive_ok:
+                tree_state_recorded = True
         if entry.get("scored_rows") == 0:
             conditions.append("producer_zero_scored_rows")
         staleness = entry.get("staleness_days")
@@ -946,7 +1092,7 @@ def _provenance_conditions(arm: str, provenance: Sequence[Mapping[str, Any]]) ->
             conditions.append("producer_feed_stale")
     if provenance and not tree_state_recorded:
         # Absent tree-state evidence is a condition, never silently clean
-        # (review B4; the #677 producer records no git state today).
+        # (review B4; pre-#697 producers recorded no git state).
         conditions.append("producer_provenance_absent")
     return sorted(set(conditions))
 
@@ -1175,6 +1321,7 @@ def run_qualification(
     dates: Sequence[date],
     index: BoxIndex | None = None,
     games_by_date: Mapping[date, Sequence[Game]] | None = None,
+    runtime_root: Path | None = None,
 ) -> dict[str, Any]:
     """Qualify the lean set for each date; returns the (unsealed) evidence payload."""
     started = time.perf_counter()
@@ -1220,7 +1367,7 @@ def run_qualification(
         adapter_inputs: dict[str, tuple[DailyRatings, list[dict[str, Any]]] | Exception] = {}
         for arm in LEAN_ARMS:
             try:
-                loaded = lean_adapter_for_date(arm, roots, day)
+                loaded = lean_adapter_for_date(arm, roots, day, runtime_root=runtime_root)
             except Exception as exc:  # recorded per arm below
                 adapter_inputs[arm] = exc
             else:
@@ -1348,6 +1495,10 @@ def run_qualification(
             "schedule_path": str(schedule_path),
             "schedule_pin_path": str(schedule_pin_path) if schedule_pin_path else None,
             "schedule_sha256": sha256_file(schedule_path) if schedule_path.is_file() else None,
+            "qualifier_runtime_root": str(
+                runtime_root if runtime_root is not None else _qualifier_runtime_root()
+            ),
+            "qualifier_runtime_revision": _runtime_revision(runtime_root),
             "sealed_roots": [str(path) for path in sealed_roots],
             "dates": [_iso_day(day) for day in dates],
         },
@@ -1474,7 +1625,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     roots = {
         "ei_daily": args.ei_root or processed / "ei-live-v1",
         "darko_dpm": args.darko_root or processed / "darko-live-v1",
-        "epm_v2": args.epm_root or processed / "epm-v2-live-v3",
+        "epm_v2": args.epm_root or processed / "epm-v2-live-v4",
     }
     schedule_pin = args.schedule_pin
     if schedule_pin is None and (args.schedule.parent / "pin.json").is_file():

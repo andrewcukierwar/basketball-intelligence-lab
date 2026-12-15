@@ -104,7 +104,9 @@ def _sha(path: Path) -> str:
     return sha256_file(path)
 
 
-def _darko_root(tmp_path: Path, *, digest: str | None = None) -> Path:
+def _darko_root(
+    tmp_path: Path, *, digest: str | None = None, git: dict[str, Any] | None = None
+) -> Path:
     root = tmp_path / "darko-live-v1"
     origin = root / DAY.isoformat()
     origin.mkdir(parents=True)
@@ -119,7 +121,7 @@ def _darko_root(tmp_path: Path, *, digest: str | None = None) -> Path:
         "version": "darko-live-2027-v1",
         "players": 10,
         "fit_through": PRIOR.isoformat(),
-        "git": {"clean": True, "head": "synthetic"},
+        "git": git if git is not None else {"clean": True, "head": "synthetic"},
     }
     (origin / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
     return root
@@ -151,7 +153,7 @@ def _epm_root(
         "as_of_date": DAY.isoformat(),
         "season": 2026,
         "clock_type": "pregame",
-        "version": "epm-v2-live-2027-v1",
+        "version": "epm-v2-live-2027-v2",
         "players": 10,
         "fit_through": PRIOR.isoformat(),
         "files": files,
@@ -258,6 +260,16 @@ def test_lean_identity_table_registered_and_alias_free() -> None:
         assert identity.record()["aliases_frozen_pin"] is False
     with pytest.raises(ValueError, match="not a lean-set arm"):
         lean.lean_identity("lebron")
+    # #697 (ADR-0081): EPM identity supersedes the #677 17443834... digest;
+    # the darko digest is unchanged and its module pin matches the file.
+    assert (
+        lean.EPM_LEAN_DIGEST == "20ff359459530aef0291ab6ec83b01edfd221f4dce4c671ee4d3e15885229d48"
+    )
+    assert (
+        lean.DARKO_LEAN_DIGEST == "7771916d610484f6072a10682428d8303f18714343729fc3e34e5958aa5469b1"
+    )
+    assert lean._darko_module_path().is_file()
+    assert _sha(lean._darko_module_path()) == lean.DARKO_MODULE_SHA256
 
 
 def test_darko_adapter_loads_and_unknown_digest_fails_closed(tmp_path: Path) -> None:
@@ -658,6 +670,52 @@ def test_epm_provenance_conditions(tmp_path: Path) -> None:
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="players count"):
         lean.darko_lean_adapter(darko_root, DAY)
+
+
+def test_runtime_archive_provenance_accepted_for_epm_and_darko(tmp_path: Path) -> None:
+    # #697: EPM runtime-archive tree state (clean-by-construction) is clean
+    # provenance; darko's no-.git clean=false shape is accepted only with a
+    # REVISION runtime + matching module SHA, recorded as an explicit basis.
+    archive_git = {"commit": "c" * 40, "clean": True, "source": "runtime-archive"}
+    epm_root = _epm_root(tmp_path / "epm-archive", git=archive_git)
+    _adapter, prov = lean.epm_lean_adapter(epm_root, DAY)
+    assert lean._provenance_conditions("epm_v2", prov) == []
+    # A dirty real git tree still flags for EPM.
+    dirty_epm = _epm_root(
+        tmp_path / "epm-dirty", git={"commit": "d" * 40, "clean": False, "source": "git"}
+    )
+    _a2, prov2 = lean.epm_lean_adapter(dirty_epm, DAY)
+    assert "producer_working_tree_not_clean" in lean._provenance_conditions("epm_v2", prov2)
+
+    runtime_root = tmp_path / "runtime"
+    runtime_root.mkdir()
+    (runtime_root / "REVISION").write_text("e" * 40 + "\n", encoding="utf-8")
+    darko_archive = _darko_root(tmp_path / "darko-archive", git={"clean": False, "head": None})
+    _a3, prov3 = lean.darko_lean_adapter(darko_archive, DAY, runtime_root=runtime_root)
+    basis = prov3[0]["runtime_archive_provenance"]
+    assert basis is not None and basis["source"] == "runtime-archive"
+    assert basis["revision"] == "e" * 40
+    assert basis["darko_module_sha256"] == lean.DARKO_MODULE_SHA256
+    assert lean._provenance_conditions("darko_dpm", prov3) == []
+    # Same archive shape without REVISION in the qualifier runtime flags.
+    empty_runtime = tmp_path / "empty-runtime"
+    empty_runtime.mkdir()
+    _a4, prov4 = lean.darko_lean_adapter(darko_archive, DAY, runtime_root=empty_runtime)
+    assert prov4[0]["runtime_archive_provenance"] is None
+    assert "producer_working_tree_not_clean" in lean._provenance_conditions("darko_dpm", prov4)
+    # A dirty real git tree (recorded head) flags even with REVISION present.
+    darko_dirty = _darko_root(tmp_path / "darko-dirty", git={"clean": False, "head": "f" * 40})
+    _a5, prov5 = lean.darko_lean_adapter(darko_dirty, DAY, runtime_root=runtime_root)
+    assert prov5[0]["runtime_archive_provenance"] is None
+    assert "producer_working_tree_not_clean" in lean._provenance_conditions("darko_dpm", prov5)
+    # A recorded darko module SHA that mismatches the registered pin fails closed.
+    bad_sha_root = _darko_root(tmp_path / "darko-badsha", git={"clean": False, "head": None})
+    manifest_path = bad_sha_root / DAY.isoformat() / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["module_sha256"] = "0" * 64
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="producer module sha256"):
+        lean.darko_lean_adapter(bad_sha_root, DAY, runtime_root=runtime_root)
 
 
 def test_run_qualification_synthetic_end_to_end(tmp_path: Path) -> None:
