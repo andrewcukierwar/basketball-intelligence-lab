@@ -14,9 +14,9 @@ origin consumes strictly earlier-only information.
 | `src/bil/models/availability_170_daily.py` | Daily sealer CLI `run` / `verify` |
 | `src/bil/evaluation/rfc3161_receipts.py` | RFC 3161 timestamping, vendored #44 profiles |
 | `src/bil/evaluation/tsa_certs/*.pem` | Vendored pinned trust material (package data) |
-| `scripts/launchd/com.basketball-intelligence-lab.availability-170-daily.plist.in` | launchd template, `StartInterval 300` |
+| `scripts/launchd/com.basketball-intelligence-lab.availability-170-daily.plist.in` | launchd template, `StartInterval 120` |
 | `scripts/install_availability_170_launchd.sh` | Renderer/installer, dry-run by default |
-| `tests/test_availability_170_daily.py`, `tests/test_rfc3161_receipts.py` | Synthetic tests (19) |
+| `tests/test_availability_170_daily.py`, `tests/test_rfc3161_receipts.py` | Synthetic tests (25) |
 
 All additive: no existing `src/` file was modified; `#44` runtime/plist/protocol
 and the `#55` availability job/data are read-only inputs.
@@ -28,7 +28,8 @@ python -m bil.models.availability_170_daily run \
   --availability-root <availability-55> --store <local-captures> \
   --output-root <outside-repo> [--now <ISO8601 with tz>] \
   [--ei-ratings <ratings.csv>] [--bill-mill-dir ...] [--box-prev-dir ...] \
-  [--box-dir ...] [--season YYYY] [--no-timestamp] [--certs ...] [--openssl ...]
+  [--box-dir ...] [--season YYYY] [--roster-source auto|bill-mill|sdv] \
+  [--live-feed-dir <live-feed-v1 root>] [--no-timestamp] [--certs ...] [--openssl ...]
 python -m bil.models.availability_170_daily verify --output-root ... [--date ...]
 ```
 
@@ -42,7 +43,28 @@ python -m bil.models.availability_170_daily verify --output-root ... [--date ...
   since Oct 1 of the season), resolved by `pragmatic_roster_at` at the origin.
   The daily CLI loads only the needed day's snapshot (same manifest/clock logic
   as `load_bill_mill_day_snapshots`, which `run_benchmark` uses for its fixed
-  4-day cohort) — loading every historical day every 5 minutes would not scale.
+  4-day cohort) — loading every historical day every 2 minutes would not scale.
+  **Live source resolution (2026-12-15 follow-up, Documented):** the Bill Mill
+  alias-study on disk is a development study frozen at 2026-11-30 (no daily
+  job writes it); the installed `capture-pregame-rosters` job captures only
+  movements/scoreboard/injuries (no rosters); the availability-55 runtime
+  captures injury PDFs + schedule only. The live daily roster source that
+  already exists is the `postgame_github` job's `sdv_nba_rosters` object
+  (daily ~08:30 UTC in the same `--store`). `--roster-source auto|bill-mill|sdv`
+  (default `auto`) therefore uses Bill Mill when a day snapshot exists, else
+  the latest hash-verified SDV capture with `observed_utc` **strictly before
+  the day's earliest T-30 origin** (`select_sdv_roster` /
+  `build_snapshot_from_sdv_parquet`, effective = capture clock), with the
+  movement overlay applied exactly as in the benchmark. The weekly mirror
+  SDV roster exists but is strictly worse (Mondays only) and is not wired.
+* **Box, live feed:** `--live-feed-dir <root>` accepts the #675 rebuild root
+  (`<root>/<YYYY-MM-DD>/crosswalk`). The latest feed dated on/before the run
+  day is validated fail-closed (receipt SHA-256 pin on
+  `player_game_logs.parquet`, all-`exact` player crosswalk assert, manifest
+  `clocks.available_at_utc`); feed captures carry that genuine capture clock
+  into `box_at`, so December games enter baselines only once their feed
+  existed. No eligible dated feed → frozen `--box-dir` logs with the fallback
+  recorded in the funnel; a missing root or corrupt eligible feed raises.
 * **Box:** `box_at(captures, origin)` over captures built exactly as
   `run_benchmark` (`load_appearances` for the 2025 + 2026 dirs,
   `build_box_captures_from_logs`, next-morning 08:00 UTC availability clocks).
@@ -65,8 +87,11 @@ python -m bil.models.availability_170_daily verify --output-root ... [--date ...
 
 Origin = scheduled tip − 30 min; freeze deadline = origin + 5 min (tip − 25),
 the registered clocks enforced inside `forecast_minutes`/`freeze_forecast`
-(`availability_minutes.py`). The sealer preloads games/parents/roster/box/EI
-first (measured ~3.5 s total on the rehearsal below), then decides per game:
+(`availability_minutes.py`). The sealer preloads games/parents/roster/EI first
+(measured full passes of 3.5–7.3 s on the rehearsals below), loads box captures
+only when a game is due (idle 2-minute runs skip the heavy duckdb loads; a game
+that becomes due mid-run funnels `error` — never a degraded seal — and the next
+run seals it), then decides earliest-origin-first per game:
 
 | Status | Meaning |
 |---|---|
@@ -75,12 +100,23 @@ first (measured ~3.5 s total on the rehearsal below), then decides per game:
 | `pending_future_origin` | `now < origin` |
 | `missed_origin` | `now > origin+5min` (or inputs consumed the window) — **never sealed late** |
 | `late_schedule` | `schedule_available_at > origin` (benchmark parity) |
-| `no_roster_snapshot` | No Bill Mill snapshot for the date |
+| `no_roster_snapshot` | No eligible roster snapshot (Bill Mill absent and no pre-origin SDV capture) |
 | `ei_not_predating_origin` | Pinned EI `as_of` not strictly before the origin |
 | `error` | Forecast construction raised `ValueError` (reason recorded) |
 
+**Cadence / miss probability (Inferred).** The window stays `(origin,
+origin+5min]`; robustness comes from cadence, not from widening it. With
+`StartInterval 120` and measured seal-completion ≤ ~10 s after a start, at
+least two starts fall inside every window under perfect periodicity — miss
+probability ≈ 0 absent sleep/coalescing. For a random origin phase against an
+effective period `G` (with ~290 s of usable window), `P(miss) ≈ max(0,
+1 − 290/G)`: the old 300 s cadence already implied ≈3% per origin even with
+zero drift, while 120 s needs a >2.4× stretch (sleep, launchd coalescing,
+machine load) before any miss is possible. Misses remain funnel-visible
+(`missed_origin` with the run history), never silently late-sealed.
+
 Per-day funnel: `<output-root>/<YYYY-MM-DD>/funnel.json` (Eastern date of the
-run instant), merged across the day's 5-minute runs (latest per-game record,
+run instant), merged across the day's 2-minute runs (latest per-game record,
 run history, counts, provenance incl. EI pin and input roots). Sealed forecast
 directories are exclusive-create via `freeze_forecast`; only the funnel log is
 updated in place (atomic replace) — it is a log, not a sealed artifact. Output
@@ -118,7 +154,9 @@ exists (the signed time then honestly postdates the freeze).
 
 ## 5. launchd job (Original; not installed by this task)
 
-Template `StartInterval 300`, `RunAtLoad false`, logs under the support dir.
+Template `StartInterval 120`, `RunAtLoad false`, logs under the support dir.
+Optional `--live-feed-dir` (installer arg; omitted → the two plist lines are
+dropped and frozen box logs are used).
 The installer renders with `sed` tokens (absolute paths only; rejects
 `| & < > ' \` in paths), lints with `plutil`, and **by default stops there**.
 `--install` (lead/maintainer, after review) snapshots `src/bil` via
@@ -135,7 +173,8 @@ installer fails closed unless the chosen python imports `duckdb`, `numpy`,
 scripts/install_availability_170_launchd.sh \
   --availability-root "$HOME/Library/Application Support/Basketball Intelligence Lab/availability-55" \
   --store "/Volumes/Mini SSD/code/basketball-intelligence-lab/data/raw/local-captures" \
-  --output-root "/Volumes/Mini SSD/bil-m12v2-out/678/sealed-live" --install
+  --output-root "/Volumes/Mini SSD/bil-m12v2-out/678/sealed-live" \
+  --live-feed-dir "/Volumes/Mini SSD/code/basketball-intelligence-lab/data/processed/2026-27/live-feed-v1" --install
 ```
 
 (Defaults for `--bill-mill-dir`/`--box-*`/`--ei-ratings` are repo-relative to
@@ -155,42 +194,52 @@ limits; heavy slots held where available, 2 threads):
 | Idempotent rerun, same `--now` | `already_sealed: 1`; forecast bytes unchanged (same SHA-256) |
 | Replay `2026-11-28T21:36:00Z` (origin+6m), fresh root | `missed_origin: 1, pending_future_origin: 4`; no forecast sealed |
 | First replay attempt | **Failed after sealing**: funnel write raised `TypeError` (`date` in EI provenance not JSON-serializable). Fixed via `_ei_record()` ISO conversion + regression test; rerun in a fresh root (the partial root `replay-2026-11-28/` is retained as evidence; its receipt also verified) |
+| Installer dry-run v2 (with/without `--live-feed-dir`) | Both render + `plutil -lint` OK; `StartInterval 120`; feed lines dropped cleanly when omitted (`render2/`, `render3/`) |
+| **December replay `2026-12-14T23:32:00Z`** (origin+2m, 3 games tipping 19:00 ET) | `sealed: 3, pending_future_origin: 8` in 7.3 s. Roster: `auto` → **SDV** capture `2026-12-14T08:30:08Z` (Bill Mill absent for December), hash-verified. Box: **live-feed** `2026-12-14` selected (pin `fc32871f…`, avail `08:30:11Z`). All six team coverages `availability`. Forecast SHA-256s `7f9a9653…`, `5e1de099…`, `514889be…`; freetsa receipts verified 3/3 offline |
+| **December replay `2026-12-12T21:32:00Z`** (origin+2m, fresh root) | `sealed: 1, pending_future_origin: 7` in 5.0 s. Roster: SDV capture `2026-12-12T08:30:09Z` (strictly pre-origin; Dec-13/14 captures on disk correctly excluded by the cutoff). Box: live-feed has no subdir ≤ Dec-12 → recorded frozen-box-dir fallback. Forecast `eaad0314…`, freetsa receipt verified 1/1 |
 
-A full pass (loaders + decision + freeze, excluding the TSA round-trip)
-measured ~3.5 s wall on this host, so a 5-minute launchd cadence leaves
-minutes of margin inside each 5-minute freeze window (Inferred for live dates:
-preload cost grows only with parent/box file sizes, not with games that day).
+A full pass measured 3.5–7.3 s wall on this host, so at a 120 s cadence each
+5-minute window offers at least two starts with minutes of margin (see §3).
 
-## 7. Live-readiness gaps the lead must close (Documented/Inferred)
+## 7. Remaining live-readiness gaps (Documented/Inferred)
 
-1. **Daily roster snapshots (blocking for Dec+ live dates).** The Bill Mill
-   alias-study on disk ends 2026-11-30 (manifest days Nov 27–30). For later
-   dates the sealer correctly funnels `no_roster_snapshot` and seals nothing.
-   Options: a daily Bill Mill capture into the same alias-study layout, or
-   wiring `build_snapshot_from_sdv_parquet` (SDV rosters from the postgame
-   capture store) behind an explicit flag — deliberately not done here to keep
-   exact `run_benchmark` parity; both are maintainer decisions.
-2. **Box feed freshness.** The 2026 box dir is the Nov-30 ESPN crosswalk (303
-   games). December origins would still seal, but last-10 baselines would miss
-   December played games (strictly-earlier still holds). The #668 feed-rebuild
-   step (reconciled silver refresh) closes this; the sealer needs no change.
-3. **Cadence alignment.** `StartInterval 300` + ~seconds of preload keeps the
-   in-window probability high, but launchd drift means an origin landing just
-   after a run waits ~5 min and can cross into `missed_origin`; the funnel
-   makes this visible rather than silent. A tip-relative scheduler would be a
-   separate design.
-4. **TSA fragility.** Rehearsal freetsa succeeded (2026-12-15), after the
-   Dec-9 HTTP 500 period noted in S11 — Experimental, single observation. The
-   pinned Sectigo/DigiCert fallbacks remain the resilience story; forced-
-   primary-failure is unit-tested with a mocked network + in-test local TSA.
+1. **Roster source: resolved for live use.** December replays seal on the
+   daily SDV capture (2026-12-12/14 evidence above). What is still missing is
+   only a *daily Bill Mill* capture — not needed unless the lead prefers
+   benchmark-identical roster objects for December days; SDV + movement
+   overlay is the smallest admissible live path wired here. Note the SDV
+   snapshot is rebuilt from the season roster file each run (527 players,
+   ~seconds) and same-day movements after the 08:30 UTC capture apply through
+   the existing overlay.
+2. **Box feed freshness: resolved mechanically, cadence owned by #675.** The
+   sealer consumes `<live-feed>/<date>/crosswalk` whenever its lead installs
+   the daily rebuild; until then the frozen Nov-30 crosswalk fallback applies
+   (recorded in the funnel, baselines stale but strictly-earlier).
+3. **Cadence alignment: mitigated, not eliminated.** 120 s interval + EDF +
+   lazy box loads make a miss require sleep/coalescing-scale disruption
+   (§3 formula); a tip-relative scheduler would be a separate design.
+4. **TSA fragility.** Rehearsal freetsa succeeded repeatedly (2026-12-15,
+   5 receipts), after the Dec-9 HTTP 500 period noted in S11 — Experimental.
+   The pinned Sectigo/DigiCert fallbacks remain the resilience story;
+   forced-primary-failure is unit-tested with a mocked network + in-test
+   local TSA, but no live fallback round-trip has been forced (primary kept
+   succeeding).
+5. **#55 parent gaps by date.** E.g. 2026-12-13 has schedule but zero report
+   parents on disk (Experimental probe): those games would seal baseline-only
+   (`no_eligible_report`), funnel-visible — a #55 capture completeness issue,
+   not a sealer defect.
 
 ## 8. Verification (Experimental; commands in the #678 handoff)
 
-Synthetic suite: 19 tests (`test_availability_170_daily.py`,
+Synthetic suite: 25 tests (`test_availability_170_daily.py`,
 `test_rfc3161_receipts.py`) cover in-window sealing, idempotency,
 missed/pending/late/no-roster/EI gates, funnel merging, output-root refusal,
-verbatim profiles, vendored pins, pin-mismatch rejection, mocked-network
-fallback ordering, all-authorities-down fail-closed, wrong-digest and
-unsigned-sidecar rejection. Full-suite, `ruff check`, `ruff format --check`
+SDV roster selection (strictly-pre-origin, corruption fail-closed) and
+snapshot build, live-feed selection/validation (pin mismatch, non-exact
+crosswalk, future-dated exclusion), earliest-deadline ordering, empty-capture
+guard, lazy box loading, verbatim profiles, vendored pins, pin-mismatch
+rejection, mocked-network fallback ordering, all-authorities-down
+fail-closed, wrong-digest and unsigned-sidecar rejection. Full-suite,
+`ruff check`, `ruff format --check`
 and `mypy src` (strict) results are recorded in
 `docs/agent-runs/2026-12-15-issue-678.md`.

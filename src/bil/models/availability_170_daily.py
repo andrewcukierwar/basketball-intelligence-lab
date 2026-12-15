@@ -10,12 +10,24 @@ postgame box captures visible at the origin via :func:`box_at` -- then seal it w
 :func:`freeze_forecast`. Games whose window was missed are logged ``missed_origin`` and
 are never sealed late; every decision lands in a per-day funnel JSON.
 
-Designed to run every 5 minutes from launchd (``StartInterval 300``): sealed forecasts
-are exclusive-create (idempotent re-runs report ``already_sealed``), and each sealed
-payload is RFC 3161 timestamped via :mod:`bil.evaluation.rfc3161_receipts` (vendored
-freetsa -> Sectigo -> DigiCert pinned profiles; the receipt sidecar is never trusted
-for verification). A TSA outage does not unseal a forecast; it is recorded in the
-funnel and retried on a later run while the receipt is still missing.
+Designed to run every 2 minutes from launchd (``StartInterval 120``): sealed forecasts
+are exclusive-create (idempotent re-runs report ``already_sealed``), games are decided
+earliest-origin-first, heavy box loads are skipped on runs with nothing due, and each
+sealed payload is RFC 3161 timestamped via :mod:`bil.evaluation.rfc3161_receipts`
+(vendored freetsa -> Sectigo -> DigiCert pinned profiles; the receipt sidecar is never
+trusted for verification). A TSA outage does not unseal a forecast; it is recorded in
+the funnel and retried on a later run while the receipt is still missing.
+
+Roster sources (``--roster-source auto|bill-mill|sdv``, default ``auto``): the Bill
+Mill daily snapshot for the game date when present (benchmark parity), otherwise the
+latest SDV ``rosters_<season>.parquet`` object captured by the daily
+``postgame_github`` job in ``--store`` whose capture clock is strictly before the
+earliest origin that day (see :func:`select_sdv_roster`). ``--live-feed-dir`` accepts
+the #675 daily feed rebuild root (``<root>/<YYYY-MM-DD>/crosswalk``): the latest feed
+dated on/before the run day is validated fail-closed (receipt output pins, all-exact
+player crosswalk, manifest capture clock) and its captures carry that genuine capture
+clock; with no eligible feed the frozen ``--box-dir`` logs are used and the funnel
+records the fallback.
 
 Frozen EI ratings: the minutes forecast itself does not consume EI ratings (the #170
 benchmark uses them only for matched team outcomes, with pace/calibration held fixed).
@@ -36,7 +48,7 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
@@ -47,6 +59,7 @@ import duckdb
 
 from bil.data.pragmatic_roster import (
     build_snapshot_from_bill_mill,
+    build_snapshot_from_sdv_parquet,
     load_local_capture_movements,
     pragmatic_roster_at,
 )
@@ -76,6 +89,7 @@ ORIGIN_LEAD = timedelta(minutes=30)
 FREEZE_WINDOW = timedelta(minutes=5)
 CANONICAL_EI_SNAPSHOT_ID = "b5283bb279152a15ec90f627947ab194734ac9687aca57e8d6ff592500cbe36b"
 FUNNEL_FILE = "funnel.json"
+ROSTER_SOURCES = ("auto", "bill-mill", "sdv")
 
 
 @dataclass(frozen=True)
@@ -150,6 +164,152 @@ def _load_bill_mill_day_snapshot(
         observed_at=observed,
     )
     return built.snapshot
+
+
+@dataclass(frozen=True)
+class SdvRosterSelection:
+    """One captured SDV roster object selected by the strictly-earlier clock rule."""
+
+    object_path: Path
+    object_relpath: str
+    observed_at: datetime
+    sha256: str
+
+
+def _manifest_entries(manifest_path: Path) -> list[Mapping[str, Any]]:
+    try:
+        body = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise ValueError(f"unreadable capture manifest {manifest_path}: {error}") from error
+    entries = body.get("entries") if isinstance(body, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f"capture manifest {manifest_path} has no entries list")
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def select_sdv_roster(
+    store: Path, *, before: datetime, season_end_year: int
+) -> SdvRosterSelection | None:
+    """Latest daily ``sdv_nba_rosters`` capture in ``store`` strictly before ``before``.
+
+    Scans ``captures/postgame_github/*/manifest.json`` (the installed daily job
+    captures ``rosters_<season_end_year>.parquet`` at ~08:30 UTC). Only entries with
+    ``ok`` and a matching season URL qualify; ``observed_utc`` must be strictly
+    earlier than ``before`` (callers pass the earliest T-30 origin of the day, so a
+    replay can never select a roster captured after its origin). The selected object
+    is hash-verified (fail closed on corruption, as for movement objects).
+    """
+    if before.utcoffset() is None:
+        raise ValueError("SDV roster cutoff must include a timezone")
+    captures_dir = store / "captures" / "postgame_github"
+    if not captures_dir.exists():
+        return None
+    suffix = f"/rosters_{season_end_year}.parquet"
+    best: tuple[datetime, str, str] | None = None
+    for manifest_path in sorted(captures_dir.glob("*/manifest.json")):
+        for entry in _manifest_entries(manifest_path):
+            if entry.get("key") != "sdv_nba_rosters" or entry.get("ok") is not True:
+                continue
+            if not str(entry.get("url", "")).endswith(suffix):
+                continue
+            observed_raw = entry.get("observed_utc")
+            if not isinstance(observed_raw, str):
+                continue
+            observed = datetime.fromisoformat(observed_raw.replace("Z", "+00:00"))
+            if observed.utcoffset() is None or not observed < before:
+                continue
+            relpath = str(entry.get("object_relpath", ""))
+            digest = str(entry.get("sha256", ""))
+            if not relpath or not digest:
+                continue
+            candidate = (observed, digest, relpath)
+            if best is None or candidate > best:
+                best = candidate
+    if best is None:
+        return None
+    observed, digest, relpath = best
+    object_file = store / relpath
+    if not object_file.exists():
+        raise FileNotFoundError(f"selected SDV roster object is missing: {object_file}")
+    if sha256(object_file.read_bytes()).hexdigest() != digest:
+        raise ValueError(f"corrupt SDV roster object (SHA-256 mismatch): {object_file}")
+    return SdvRosterSelection(object_file, relpath, observed, digest)
+
+
+def load_sdv_roster_snapshot(
+    store: Path, *, before: datetime, season_end_year: int
+) -> tuple[RosterSnapshot, SdvRosterSelection] | None:
+    """Build the ADR-0051 roster snapshot from the selected SDV capture (or ``None``)."""
+    selection = select_sdv_roster(store, before=before, season_end_year=season_end_year)
+    if selection is None:
+        return None
+    built = build_snapshot_from_sdv_parquet(
+        selection.object_path,
+        observed_at=selection.observed_at,
+        effective_at=selection.observed_at,
+    )
+    return built.snapshot, selection
+
+
+@dataclass(frozen=True)
+class LiveFeedSelection:
+    """One validated #675 live-feed rebuild selected for the run day."""
+
+    feed_date: date
+    dated_dir: Path
+    crosswalk_dir: Path
+    available_at: datetime
+    player_logs_sha256: str
+
+
+def select_live_feed(root: Path, *, day: date) -> LiveFeedSelection | None:
+    """Latest ``<root>/<date>/crosswalk`` dated on/before ``day``, validated fail-closed.
+
+    Validation: the dated dir's ``receipt.json`` must pin ``player_game_logs.parquet``
+    to the file's SHA-256 and assert an all-``exact`` player crosswalk; the capture
+    clock is the crosswalk manifest's ``clocks.available_at_utc`` (the genuine
+    ``postgame_github`` capture instant, used as every feed capture's
+    ``available_at`` so ``box_at`` can never see a game before its feed existed).
+    A missing root raises; no eligible dated dir returns ``None`` (caller falls back
+    to the frozen box dir and records it).
+    """
+    if not root.exists():
+        raise FileNotFoundError(f"live-feed root not found: {root}")
+    eligible: list[tuple[date, Path]] = []
+    for child in sorted(p for p in root.iterdir() if p.is_dir()):
+        try:
+            feed_date = date.fromisoformat(child.name)
+        except ValueError:
+            continue
+        if feed_date <= day and (child / "crosswalk" / "player_game_logs.parquet").exists():
+            eligible.append((feed_date, child))
+    if not eligible:
+        return None
+    feed_date, dated_dir = max(eligible)
+    crosswalk_dir = dated_dir / "crosswalk"
+    receipt_path = dated_dir / "receipt.json"
+    if not receipt_path.exists():
+        raise ValueError(f"live-feed {dated_dir.name} has no receipt.json (fail closed)")
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    pin = receipt.get("outputs", {}).get("crosswalk/player_game_logs.parquet", {})
+    pin_sha = pin.get("sha256") if isinstance(pin, dict) else None
+    actual_sha = sha256((crosswalk_dir / "player_game_logs.parquet").read_bytes()).hexdigest()
+    if pin_sha != actual_sha:
+        raise ValueError(f"live-feed {dated_dir.name} player-logs SHA-256 pin mismatch")
+    statuses = receipt.get("crosswalk_assert", {}).get("player_status_counts", {})
+    if not statuses or set(statuses) != {"exact"}:
+        raise ValueError(f"live-feed {dated_dir.name} player crosswalk is not all-exact")
+    manifest_path = crosswalk_dir / "crosswalk_manifest.json"
+    if not manifest_path.exists():
+        raise ValueError(f"live-feed {dated_dir.name} has no crosswalk manifest")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    available_raw = manifest.get("clocks", {}).get("available_at_utc")
+    if not isinstance(available_raw, str):
+        raise ValueError(f"live-feed {dated_dir.name} manifest lacks clocks.available_at_utc")
+    available_at = datetime.fromisoformat(available_raw.replace("Z", "+00:00"))
+    if available_at.utcoffset() is None:
+        raise ValueError(f"live-feed {dated_dir.name} capture clock has no timezone")
+    return LiveFeedSelection(feed_date, dated_dir, crosswalk_dir, available_at, actual_sha)
 
 
 def _attempt_receipt(
@@ -242,7 +402,9 @@ def process_games(
     root = validate_output_root(output_root)
     day_dir = root / day.isoformat()
     decisions: dict[str, dict[str, Any]] = {}
-    for game in games:
+    # Earliest-deadline-first: when several origins share one freeze window, the
+    # game whose origin+5min deadline expires first is sealed first.
+    for game in sorted(games, key=lambda g: (g.scheduled_tip, g.game_id)):
         origin = game.scheduled_tip - ORIGIN_LEAD
         target = day_dir / game.game_id
         record: dict[str, Any] = {
@@ -283,6 +445,12 @@ def process_games(
         if ei is not None and ei.as_of >= origin.astimezone(EASTERN).date():
             record["status"] = "ei_not_predating_origin"
             record["detail"] = f"EI snapshot as_of {ei.as_of} is not before the origin"
+            continue
+        if not captures:
+            # Never seal a degraded forecast from an empty box index (e.g. the game
+            # became due after this run's lazy-load check); the next run retries.
+            record["status"] = "error"
+            record["detail"] = "no box captures loaded for this run"
             continue
         try:
             roster_res = pragmatic_roster_at(roster_snapshot, movements, origin)
@@ -373,19 +541,70 @@ def _merge_funnel(
     return funnel
 
 
+def _captures_for_season_dir(
+    directory: Path, *, season_start_year: int, available_at: datetime | None = None
+) -> list[BoxGameCapture]:
+    """Captures for one box-log dir, as ``run_benchmark`` builds them.
+
+    With ``available_at`` given (live-feed path), every capture carries that genuine
+    feed-capture clock instead of the synthesized next-morning clock.
+    """
+    if not (directory / "player_game_logs.parquet").exists():
+        raise FileNotFoundError(f"box logs not found under {directory}")
+    with duckdb.connect() as conn:
+        apps, _ = load_appearances(conn, directory, season_start_year=season_start_year)
+    source_sha = sha256((directory / "player_game_logs.parquet").read_bytes()).hexdigest()
+    captures = build_box_captures_from_logs(
+        apps, season=season_start_year, source_sha256=source_sha
+    )
+    if available_at is not None:
+        captures = [replace(capture, available_at=available_at) for capture in captures]
+    return captures
+
+
 def _load_box_captures(box_prev_dir: Path, box_dir: Path, *, season: int) -> list[BoxGameCapture]:
     """Box captures exactly as ``run_benchmark`` builds them (2025 + 2026 logs)."""
-    for directory in (box_prev_dir, box_dir):
-        if not (directory / "player_game_logs.parquet").exists():
-            raise FileNotFoundError(f"box logs not found under {directory}")
-    with duckdb.connect() as conn:
-        apps_prev, _ = load_appearances(conn, box_prev_dir, season_start_year=season - 1)
-        apps_curr, _ = load_appearances(conn, box_dir, season_start_year=season)
-    sha_prev = sha256((box_prev_dir / "player_game_logs.parquet").read_bytes()).hexdigest()
-    sha_curr = sha256((box_dir / "player_game_logs.parquet").read_bytes()).hexdigest()
-    return build_box_captures_from_logs(
-        apps_prev, season=season - 1, source_sha256=sha_prev
-    ) + build_box_captures_from_logs(apps_curr, season=season, source_sha256=sha_curr)
+    return _captures_for_season_dir(
+        box_prev_dir, season_start_year=season - 1
+    ) + _captures_for_season_dir(box_dir, season_start_year=season)
+
+
+def _resolve_box_captures(
+    *,
+    live_feed_dir: Path | None,
+    day: date,
+    box_prev_dir: Path,
+    box_dir: Path,
+    season: int,
+) -> tuple[list[BoxGameCapture], dict[str, Any]]:
+    """Current-season captures from the #675 live feed when eligible, else frozen logs.
+
+    The feed is selected/validated even when the caller ends up not loading captures
+    (see ``select_live_feed``); this helper performs the load and reports provenance.
+    """
+    provenance: dict[str, Any] = {"source": "frozen-box-dir", "box_dir": str(box_dir)}
+    if live_feed_dir is None:
+        return _load_box_captures(box_prev_dir, box_dir, season=season), provenance
+    provenance["live_feed_root"] = str(live_feed_dir)
+    selection = select_live_feed(live_feed_dir, day=day)
+    if selection is None:
+        provenance["live_feed_eligible"] = None
+        provenance["fallback"] = "no live-feed dated on/before the run day; frozen box-dir used"
+        return _load_box_captures(box_prev_dir, box_dir, season=season), provenance
+    current = _captures_for_season_dir(
+        selection.crosswalk_dir,
+        season_start_year=season,
+        available_at=selection.available_at,
+    )
+    previous = _captures_for_season_dir(box_prev_dir, season_start_year=season - 1)
+    provenance.update(
+        source="live-feed",
+        live_feed_date=selection.feed_date.isoformat(),
+        live_feed_crosswalk=str(selection.crosswalk_dir),
+        live_feed_available_at=selection.available_at.isoformat(),
+        live_feed_player_logs_sha256=selection.player_logs_sha256,
+    )
+    return previous + current, provenance
 
 
 def run_daily(
@@ -399,11 +618,17 @@ def run_daily(
     box_prev_dir: Path,
     box_dir: Path,
     season: int | None = None,
+    roster_source: str = "auto",
+    live_feed_dir: Path | None = None,
     timestamp_receipts: bool = True,
     certs: Path | None = None,
     openssl: str | None = None,
 ) -> dict[str, Any]:
     """Run one sealer pass for the Eastern date of ``now`` (wall clock when ``None``)."""
+    if roster_source not in ROSTER_SOURCES:
+        raise ValueError(
+            f"unknown roster source {roster_source!r}; expected one of {ROSTER_SOURCES}"
+        )
     root = validate_output_root(output_root)
     replay = now is not None
     started_at = now if replay else datetime.now(UTC)
@@ -413,13 +638,49 @@ def run_daily(
     day = started_at.astimezone(EASTERN).date()
     season_year = season if season is not None else season_start_year(day)
     games, parents = load_availability_day_games(availability_root, day, season=season_year)
-    snapshot = _load_bill_mill_day_snapshot(bill_mill_dir, day, season_end_year=season_year + 1)
+    # Roster: Bill Mill day snapshot when present (benchmark parity); otherwise the
+    # latest SDV roster captured strictly before today's earliest origin.
+    origins = [game.scheduled_tip - ORIGIN_LEAD for game in games]
+    cutoff = min(origins) if origins else started_at
+    snapshot: RosterSnapshot | None = None
+    roster_used: str | None = None
+    sdv_selection: SdvRosterSelection | None = None
+    if roster_source in ("auto", "bill-mill"):
+        snapshot = _load_bill_mill_day_snapshot(bill_mill_dir, day, season_end_year=season_year + 1)
+        roster_used = "bill-mill" if snapshot is not None else None
+    if snapshot is None and roster_source in ("auto", "sdv"):
+        loaded = load_sdv_roster_snapshot(store, before=cutoff, season_end_year=season_year + 1)
+        if loaded is not None:
+            snapshot, sdv_selection = loaded
+            roster_used = "sdv-postgame-github"
     movements = (
         load_local_capture_movements(store, since_date=date(season_year, 10, 1))[0]
         if store.exists()
         else []
     )
-    captures = _load_box_captures(box_prev_dir, box_dir, season=season_year)
+    # Live-feed selection/validation always runs when requested (fail closed on a
+    # corrupt feed even on idle runs); the comparatively heavy capture load runs
+    # only when a game is due right now -- pending/missed/already-sealed decisions
+    # need no box history, and the next 120 s run re-checks the window.
+    feed_selection: LiveFeedSelection | None = None
+    if live_feed_dir is not None:
+        feed_selection = select_live_feed(live_feed_dir, day=day)
+    due_now = any(origin <= clock() <= origin + FREEZE_WINDOW for origin in origins)
+    if due_now:
+        captures, box_provenance = _resolve_box_captures(
+            live_feed_dir=live_feed_dir,
+            day=day,
+            box_prev_dir=box_prev_dir,
+            box_dir=box_dir,
+            season=season_year,
+        )
+    else:
+        captures = []
+        box_provenance = {
+            "source": "not-loaded",
+            "detail": "no game due at load time; box captures skipped this run",
+            "live_feed_date": feed_selection.feed_date.isoformat() if feed_selection else None,
+        }
     ei = load_ei_provenance(ei_ratings) if ei_ratings is not None else None
     result = process_games(
         games,
@@ -450,8 +711,22 @@ def run_daily(
             "availability_root": str(availability_root),
             "store": str(store),
             "bill_mill_dir": str(bill_mill_dir),
+            "roster_source_requested": roster_source,
+            "roster_source_used": roster_used,
+            "roster_snapshot_sha256": snapshot.sha256 if snapshot is not None else None,
+            "roster_available_at": snapshot.available_at.isoformat() if snapshot else None,
+            "sdv_roster": (
+                {
+                    "object_relpath": sdv_selection.object_relpath,
+                    "observed_at": sdv_selection.observed_at.isoformat(),
+                    "sha256": sdv_selection.sha256,
+                }
+                if sdv_selection is not None
+                else None
+            ),
             "box_prev_dir": str(box_prev_dir),
             "box_dir": str(box_dir),
+            "box": box_provenance,
             "season": season_year,
             "ei_ratings": _ei_record(ei),
             "ei_ratings_as_of": ei.as_of.isoformat() if ei is not None else None,
@@ -513,7 +788,7 @@ def _parse_now(value: str) -> datetime:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Seal #170 availability forecasts at the T-30 origin (launchd every 5 min)"
+        description="Seal #170 availability forecasts at the T-30 origin (launchd every 2 min)"
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     run_parser = subparsers.add_parser("run", help="seal any due games for today (idempotent)")
@@ -550,6 +825,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         type=Path,
         default=Path("data/processed/2026-27/issue-303-espn-box-crosswalk-v1"),
     )
+    run_parser.add_argument(
+        "--roster-source",
+        choices=ROSTER_SOURCES,
+        default="auto",
+        help="bill-mill day snapshot, SDV postgame roster capture, or auto (default)",
+    )
+    run_parser.add_argument(
+        "--live-feed-dir",
+        type=Path,
+        default=None,
+        help="#675 live-feed root (<date>/crosswalk); validated fail-closed when given",
+    )
     run_parser.add_argument("--season", type=int, default=None)
     run_parser.add_argument(
         "--no-timestamp", action="store_true", help="seal without attempting an RFC 3161 receipt"
@@ -578,6 +865,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 box_prev_dir=args.box_prev_dir,
                 box_dir=args.box_dir,
                 season=args.season,
+                roster_source=args.roster_source,
+                live_feed_dir=args.live_feed_dir,
                 timestamp_receipts=not args.no_timestamp,
                 certs=args.certs,
                 openssl=args.openssl,

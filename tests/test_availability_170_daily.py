@@ -295,3 +295,206 @@ def test_season_rollover_and_verify_reporting(tmp_path: Path) -> None:
     assert summary["results"][0]["ok"] is False
     # box_at at the origin sees only the earlier synthetic capture.
     assert box_at(_captures(), ORIGIN).source_sha256 == ("c" * 64,)
+
+
+def _sdv_store(tmp_path: Path, runs: list[tuple[str, str, bool, bytes]]) -> Path:
+    """Synthetic capture store: (run_stamp, observed_utc, ok, object_bytes) per run."""
+    import json as _json
+
+    store = tmp_path / "store"
+    for stamp, observed, ok, payload in runs:
+        digest = sha256(payload).hexdigest()
+        relpath = f"objects/{digest[:2]}/{digest}.parquet"
+        obj = store / relpath
+        obj.parent.mkdir(parents=True, exist_ok=True)
+        obj.write_bytes(payload)
+        run_dir = store / "captures" / "postgame_github" / stamp
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "manifest.json").write_text(
+            _json.dumps(
+                {
+                    "entries": [
+                        {
+                            "key": "sdv_nba_rosters",
+                            "ok": ok,
+                            "url": "https://example.invalid/rosters_2027.parquet",
+                            "observed_utc": observed,
+                            "object_relpath": relpath,
+                            "sha256": digest,
+                        }
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+    return store
+
+
+def test_sdv_roster_selection_is_strictly_pre_origin(tmp_path: Path) -> None:
+    import json as _json
+
+    store = _sdv_store(
+        tmp_path,
+        [
+            ("20261213T083005Z", "2026-12-13T08:30:00Z", True, b"roster-dec13"),
+            ("20261214T083005Z", "2026-12-14T08:30:00Z", True, b"roster-dec14"),
+            # Captured after the cutoff (a replay must never see it) and a failed run.
+            ("20261215T083005Z", "2026-12-15T08:30:00Z", True, b"roster-dec15"),
+            ("20261214T210000Z", "2026-12-14T21:00:00Z", False, b"roster-failed"),
+        ],
+    )
+    cutoff = datetime(2026, 12, 14, 23, 30, tzinfo=UTC)
+    selection = daily.select_sdv_roster(store, before=cutoff, season_end_year=2027)
+    assert selection is not None
+    assert selection.observed_at == datetime(2026, 12, 14, 8, 30, tzinfo=UTC)
+    assert selection.object_path.read_bytes() == b"roster-dec14"
+    # observed == cutoff is not strictly earlier.
+    assert (
+        daily.select_sdv_roster(
+            store, before=datetime(2026, 12, 14, 8, 30, tzinfo=UTC), season_end_year=2027
+        )
+        is not None
+    )  # falls back to the Dec-13 capture
+    picked = daily.select_sdv_roster(
+        store, before=datetime(2026, 12, 14, 8, 30, tzinfo=UTC), season_end_year=2027
+    )
+    assert picked is not None and picked.object_path.read_bytes() == b"roster-dec13"
+    # Wrong season never qualifies; absent store is a clean None.
+    assert daily.select_sdv_roster(store, before=cutoff, season_end_year=2026) is None
+    assert daily.select_sdv_roster(tmp_path / "absent", before=cutoff, season_end_year=2027) is None
+    # Corrupting the selected object fails closed.
+    manifest = store / "captures/postgame_github/20261214T083005Z/manifest.json"
+    entry = _json.loads(manifest.read_text(encoding="utf-8"))["entries"][0]
+    (store / entry["object_relpath"]).write_bytes(b"tampered")
+    with pytest.raises(ValueError, match="corrupt SDV roster object"):
+        daily.select_sdv_roster(store, before=cutoff, season_end_year=2027)
+
+
+def test_sdv_roster_snapshot_builds_from_parquet(tmp_path: Path) -> None:
+    duckdb = pytest.importorskip("duckdb")
+    parquet = tmp_path / "rosters.parquet"
+    rows = [(i, 111, f"Player{i} Home") for i in range(1, 14)] + [
+        (100 + i, 222, f"Player{i} Away") for i in range(1, 14)
+    ]
+    conn = duckdb.connect()
+    conn.execute("CREATE TABLE r (player_id BIGINT, team_id BIGINT, player VARCHAR)")
+    conn.executemany("INSERT INTO r VALUES (?, ?, ?)", rows)
+    conn.execute(f"COPY r TO '{parquet}' (FORMAT PARQUET)")
+    conn.close()
+    from bil.data.pragmatic_roster import build_snapshot_from_sdv_parquet
+
+    observed = datetime(2026, 12, 14, 8, 30, tzinfo=UTC)
+    built = build_snapshot_from_sdv_parquet(parquet, observed_at=observed, effective_at=observed)
+    assert len(built.snapshot.members) == 26
+    assert built.snapshot.complete_teams == frozenset({"111", "222"})
+    assert built.snapshot.available_at == observed
+
+
+def _live_feed_tree(
+    root: Path, feed_date: str, *, status: str = "exact", pin_ok: bool = True
+) -> Path:
+    import json as _json
+
+    dated = root / feed_date
+    crosswalk = dated / "crosswalk"
+    crosswalk.mkdir(parents=True, exist_ok=True)
+    payload = f"player-logs-{feed_date}".encode()
+    (crosswalk / "player_game_logs.parquet").write_bytes(payload)
+    digest = sha256(payload).hexdigest() if pin_ok else "0" * 64
+    (dated / "receipt.json").write_text(
+        _json.dumps(
+            {
+                "outputs": {"crosswalk/player_game_logs.parquet": {"sha256": digest}},
+                "crosswalk_assert": {"player_status_counts": {status: 3}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (crosswalk / "crosswalk_manifest.json").write_text(
+        _json.dumps({"clocks": {"available_at_utc": f"{feed_date}T08:30:11Z"}}),
+        encoding="utf-8",
+    )
+    return dated
+
+
+def test_live_feed_selection_and_fail_closed_validation(tmp_path: Path) -> None:
+    root = tmp_path / "live-feed-v1"
+    _live_feed_tree(root, "2026-12-13")
+    _live_feed_tree(root, "2026-12-14")
+    _live_feed_tree(root, "2026-12-20")  # future-dated: never eligible for Dec 14
+    selection = daily.select_live_feed(root, day=date(2026, 12, 14))
+    assert selection is not None
+    assert selection.feed_date == date(2026, 12, 14)
+    assert selection.available_at == datetime(2026, 12, 14, 8, 30, 11, tzinfo=UTC)
+    assert daily.select_live_feed(root, day=date(2026, 12, 1)) is None
+    with pytest.raises(FileNotFoundError, match="live-feed root not found"):
+        daily.select_live_feed(tmp_path / "absent", day=date(2026, 12, 14))
+    bad_pin = tmp_path / "feed-bad-pin"
+    _live_feed_tree(bad_pin, "2026-12-14", pin_ok=False)
+    with pytest.raises(ValueError, match="SHA-256 pin mismatch"):
+        daily.select_live_feed(bad_pin, day=date(2026, 12, 14))
+    bad_status = tmp_path / "feed-bad-status"
+    _live_feed_tree(bad_status, "2026-12-14", status="fuzzy")
+    with pytest.raises(ValueError, match="not all-exact"):
+        daily.select_live_feed(bad_status, day=date(2026, 12, 14))
+
+
+def test_games_are_decided_earliest_origin_first(tmp_path: Path) -> None:
+    later = _game(game_id="0022600300", scheduled_tip=TIP + timedelta(minutes=2))
+    result = daily.process_games(
+        [later, _game()],
+        [],
+        _snapshot(),
+        [],
+        _captures(),
+        day=DAY,
+        output_root=tmp_path,
+        clock=lambda: ORIGIN + timedelta(minutes=3),
+        timestamp_receipts=False,
+    )
+    assert list(result["decisions"]) == ["0022600299", "0022600300"]
+    assert result["counts"] == {"sealed": 2}
+
+
+def test_empty_captures_never_seal_a_degraded_forecast(tmp_path: Path) -> None:
+    result = daily.process_games(
+        [_game()],
+        [],
+        _snapshot(),
+        [],
+        [],
+        day=DAY,
+        output_root=tmp_path,
+        clock=lambda: IN_WINDOW,
+        timestamp_receipts=False,
+    )
+    record = result["decisions"]["0022600299"]
+    assert record["status"] == "error" and "no box captures" in record["detail"]
+    assert not (tmp_path / DAY.isoformat() / "0022600299").exists()
+
+
+def test_run_daily_skips_box_load_when_nothing_due(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    future = _game(scheduled_tip=TIP + timedelta(days=1))
+    monkeypatch.setattr(daily, "load_availability_day_games", lambda *_a, **_k: ([future], []))
+    monkeypatch.setattr(daily, "_load_bill_mill_day_snapshot", lambda *_a, **_k: None)
+    monkeypatch.setattr(daily, "load_sdv_roster_snapshot", lambda *_a, **_k: None)
+    monkeypatch.setattr(daily, "load_local_capture_movements", lambda *_a, **_k: ([], []))
+
+    def boom(*_a: Any, **_k: Any) -> Any:
+        raise AssertionError("box captures must not load when nothing is due")
+
+    monkeypatch.setattr(daily, "_resolve_box_captures", boom)
+    summary = daily.run_daily(
+        availability_root=tmp_path / "avail",
+        store=tmp_path / "store",
+        output_root=tmp_path / "out",
+        now=IN_WINDOW - timedelta(minutes=10),
+        ei_ratings=None,
+        bill_mill_dir=tmp_path / "bill-mill",
+        box_prev_dir=tmp_path / "prev",
+        box_dir=tmp_path / "curr",
+        timestamp_receipts=False,
+    )
+    assert summary["counts"] == {"pending_future_origin": 1}
