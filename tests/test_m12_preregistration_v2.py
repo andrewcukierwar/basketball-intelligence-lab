@@ -889,7 +889,12 @@ def test_cli_refuses_repo_output(tmp_path: Path) -> None:
     pytest.importorskip("duckdb")
     denom = tmp_path / "denom5"
     _write_schedule_dir(denom, _rows())
-    repo_out = Path(mp.__file__).resolve().parents[3] / "tmp-out-680-should-not-exist"
+    # Layout-independent: CI installs the package outside the checkout, so build a
+    # fake repo root (pyproject.toml + src/bil) and target an output inside it.
+    fake_repo = tmp_path / "fake-repo"
+    (fake_repo / "src" / "bil").mkdir(parents=True)
+    (fake_repo / "pyproject.toml").write_text("[project]\nname = 'x'\n")
+    repo_out = fake_repo / "tmp-out-680-should-not-exist"
     assert (
         mp.main(
             [
