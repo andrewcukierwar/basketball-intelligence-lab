@@ -979,8 +979,8 @@ def recompute_epm_final_digest(repo_root: Path | None = None) -> str | None:
 
     Returns ``None`` (enrollable refused) when
     ``bil.models.epm.v2_live_2027`` is not importable on this branch or the
-    recomputation inputs are unavailable. After #697 (ADR-0081) this path
-    recomputes the registered digest ``4c493413...`` from the producer module
+    recomputation inputs are unavailable (e.g. a repo root without data/). After #697 (ADR-0081) this path
+    recomputes the registered digest ``20ff3594...`` from the producer module
     (validated against the published live-v4 manifest ``method_digest``).
     """
     try:
