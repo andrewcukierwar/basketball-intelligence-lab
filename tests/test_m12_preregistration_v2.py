@@ -19,7 +19,8 @@ ET = ZoneInfo("America/New_York")
 Z975 = NormalDist().inv_cdf(0.975)
 Z80 = NormalDist().inv_cdf(0.80)
 FAKE_SHA = "a" * 64
-CANDIDATE_696 = "17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c"
+HISTORICAL_696 = "17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c"
+CANDIDATE_697 = "20ff359459530aef0291ab6ec83b01edfd221f4dce4c671ee4d3e15885229d48"
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
 FIRST_TIP = datetime(2027, 1, 1, 17, 0, tzinfo=ET)
 
@@ -81,7 +82,7 @@ def _repin_record(**overrides: Any) -> dict[str, Any]:
 def _freeze(**overrides: Any) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "now": NOW,
-        "epm_v2_digest": CANDIDATE_696,
+        "epm_v2_digest": CANDIDATE_697,
         "epm_final_digest": None,
         "denominator": _denominator(),
         "baseline_denominator": _denominator(),
@@ -532,7 +533,21 @@ def test_freeze_refusals() -> None:
 
 
 def test_epm_digest_classification(tmp_path: Path) -> None:
-    assert mp.epm_digest_classification(CANDIDATE_696)["kind"] == "candidate_696_pending_review"
+    # #697: the ADR-0081 digest is the current candidate; the #696 value is
+    # historical/superseded and neither is final without recomputation.
+    assert mp.epm_digest_classification(CANDIDATE_697)["kind"] == "candidate_697_registered_adr0081"
+    assert mp.epm_digest_classification(CANDIDATE_697)["final"] is False
+    assert mp.epm_digest_classification(mp.EPM_V2_DIGEST_697_CANDIDATE)["kind"] == (
+        "candidate_697_registered_adr0081"
+    )
+    assert mp.epm_digest_classification(HISTORICAL_696)["kind"] == (
+        "candidate_696_superseded_historical"
+    )
+    assert (
+        mp.epm_digest_classification(HISTORICAL_696, final_digest=CANDIDATE_697)["final"] is False
+    )
+    recomputed = mp.epm_digest_classification(CANDIDATE_697, final_digest=CANDIDATE_697)
+    assert recomputed["kind"] == "final_registered_recomputed" and recomputed["final"] is True
     assert mp.epm_digest_classification("PENDING-x")["kind"] == "placeholder"
     assert mp.epm_digest_classification(mp.EPM_V2_DIGEST_679_CANDIDATE)["kind"] == (
         "candidate_679_superseded_provisional"
@@ -540,7 +555,7 @@ def test_epm_digest_classification(tmp_path: Path) -> None:
     # B4: only equality with the recomputed final digest is final
     final = mp.epm_digest_classification("f" * 64, final_digest="f" * 64)
     assert final["kind"] == "final_registered_recomputed" and final["final"] is True
-    assert mp.epm_digest_classification(CANDIDATE_696, final_digest="f" * 64)["final"] is False
+    assert mp.epm_digest_classification(CANDIDATE_697, final_digest="f" * 64)["final"] is False
     # Empty repo root lacks freeze/data inputs -> fail-closed None
     assert mp.recompute_epm_final_digest(repo_root=tmp_path) is None
     with pytest.raises(ValueError):
@@ -762,7 +777,7 @@ def test_cli_power_freeze_verify_exclusive(tmp_path: Path, monkeypatch: pytest.M
         "--denominator-dir",
         str(denom),
         "--epm-v2-digest",
-        CANDIDATE_696,
+        CANDIDATE_697,
         "--allow-missing-repin",
         "--no-tsa",
         "--now",
@@ -820,7 +835,7 @@ def test_cli_freeze_refuses_at_and_after_first_tip(tmp_path: Path) -> None:
                     "--denominator-dir",
                     str(denom),
                     "--epm-v2-digest",
-                    CANDIDATE_696,
+                    CANDIDATE_697,
                     "--allow-missing-repin",
                     "--no-tsa",
                     "--now",
@@ -922,7 +937,7 @@ def test_cli_refuses_repo_output(tmp_path: Path) -> None:
                 "--denominator-dir",
                 str(denom),
                 "--epm-v2-digest",
-                CANDIDATE_696,
+                CANDIDATE_697,
                 "--allow-missing-repin",
                 "--no-tsa",
                 "--now",
@@ -948,7 +963,7 @@ def test_cli_freeze_now_requires_dry_flag(tmp_path: Path) -> None:
                 "--denominator-dir",
                 str(denom),
                 "--epm-v2-digest",
-                CANDIDATE_696,
+                CANDIDATE_697,
                 "--now",
                 "2026-12-15T12:00:00+00:00",
                 "--out-dir",
@@ -974,7 +989,7 @@ def test_cli_freeze_rejects_baseline_as_repin(tmp_path: Path) -> None:
                 "--repin-dir",
                 str(denom),
                 "--epm-v2-digest",
-                CANDIDATE_696,
+                CANDIDATE_697,
                 "--out-dir",
                 str(out),
             ]

@@ -33,7 +33,7 @@ Run (heavy: hold a resource slot, 2 threads, scratch on the data volume)::
     OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
     python -m bil.models.epm.v2_live_2027 --data <data> --season 2026 \
       --origin 2026-11-15 --origin 2026-11-30 \
-      --output-root <data>/processed/2026-27/epm-v2-live-v3
+      --output-root <data>/processed/2026-27/epm-v2-live-v4
 """
 
 from __future__ import annotations
@@ -42,6 +42,7 @@ import argparse
 import gc
 import json
 import shutil
+import subprocess
 from dataclasses import replace
 from datetime import date, timedelta
 from hashlib import sha256
@@ -57,6 +58,7 @@ from numpy.typing import NDArray
 from bil.data.live_2027_reconciled import load_reconciled_2027_season_load
 from bil.data.pilot_sources import sha256_file, write_json
 from bil.evaluation.m11_inputs import verify_silver_logs
+from bil.evaluation.rfc3161_receipts import ReceiptError, verify_receipt
 from bil.features.box_build import load_appearances
 from bil.models.ei_2025_silver_replay import SILVER_2025_PIN
 from bil.models.epm.v2_inputs import SeasonUniverse, _model_path
@@ -87,7 +89,7 @@ from bil.models.spm_build import checked_file, read_json
 
 FloatArray = NDArray[np.float64]
 
-VERSION = "epm-v2-live-2027-v1"
+VERSION = "epm-v2-live-2027-v2"
 LIVE_MODEL = "epm_v2"  # canonical model_id shared with the frozen arm; identity is the config hash
 LIVE_SEASON = 2026
 PARITY_SEASON = SILVER
@@ -100,6 +102,7 @@ ALLOWED_REPO_OUTPUT_RELS = (
     Path("data/processed/2026-27/epm-v2-live-v1"),
     Path("data/processed/2026-27/epm-v2-live-v2"),
     Path("data/processed/2026-27/epm-v2-live-v3"),
+    Path("data/processed/2026-27/epm-v2-live-v4"),
 )
 RECONCILED_ROWS_NAME = "model_row_2026_27_reconciled.parquet"
 
@@ -110,6 +113,51 @@ RECONCILED_ROWS_NAME = "model_row_2026_27_reconciled.parquet"
 def _module_sha256() -> str:
     """SHA-256 of this module's own source (a silent code edit changes identity)."""
     return sha256_file(Path(__file__))
+
+
+def producer_tree_state(root: Path | None = None) -> dict[str, Any]:
+    """Producer tree state recorded in every manifest (#697, ADR-0081).
+
+    ``{"commit", "clean", "source"}``:
+
+    - ``source="git"`` when ``.git`` exists at the runtime root: commit is
+      ``git rev-parse HEAD`` and clean is an empty ``git status --porcelain``.
+    - ``source="runtime-archive"`` when there is no ``.git`` but a
+      ``REVISION`` file sits at the runtime root (the #679 launchd installer
+      writes the archived commit there): commit is the REVISION text and
+      clean is true, because a git archive of a commit is by construction
+      clean.
+    - otherwise ``source="absent"``, ``commit=None``, ``clean=False``.
+    """
+    base = REPO_ROOT if root is None else root
+    if (base / ".git").exists():
+
+        def _run(args: list[str]) -> str | None:
+            try:
+                out = subprocess.run(
+                    ["git", "-C", str(base), *args],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+            except OSError:
+                return None
+            return out.stdout.strip() if out.returncode == 0 else None
+
+        status = _run(["status", "--porcelain"])
+        return {
+            "commit": _run(["rev-parse", "HEAD"]),
+            "clean": status == "" if status is not None else False,
+            "source": "git",
+        }
+    revision_path = base / "REVISION"
+    if revision_path.is_file():
+        text = revision_path.read_text(encoding="utf-8").strip()
+        commit = text.splitlines()[0].strip() if text else ""
+        if commit:
+            return {"commit": commit, "clean": True, "source": "runtime-archive"}
+    return {"commit": None, "clean": False, "source": "absent"}
 
 
 def method_payload(
@@ -221,19 +269,63 @@ def build_input_digest(
 def validate_scheduled_origins(origins: list[date], schedule_path: Path) -> dict[str, int]:
     """Fail closed unless every origin is a scheduled regular-season game day.
 
-    The pinned denominator's sibling ``manifest.json`` (when present) must
-    match the schedule file SHA-256. Regular season = ``left(game_id, 3) =
-    '002'`` (1,230 games in the 2026-12-14 pin), regardless of whether the
-    feed has reached that date yet.
+    The denominator check is mandatory (#697, review 677-r3): the sibling
+    ``manifest.json`` and its ``sources.schedule.sha256`` field are required
+    and must match the schedule file SHA-256; a sibling ``pin.json`` is
+    required whose recorded ``files["schedule.parquet"]`` equals the same
+    SHA-256; and the pin's RFC 3161 receipt (``pin.tsr`` over ``pin.json``)
+    must verify offline through ``bil.evaluation.rfc3161_receipts``. No pin
+    hash is hard-coded, so a future re-pin directory validates the same way.
+    Regular season = ``left(game_id, 3) = '002'`` (1,230 games in the
+    2026-12-14 pin), regardless of whether the feed has reached that date.
     """
     if not schedule_path.is_file():
         raise FileNotFoundError(schedule_path)
-    manifest_path = schedule_path.parent / "manifest.json"
-    if manifest_path.is_file():
-        manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
-        expected = manifest.get("sources", {}).get("schedule", {}).get("sha256")
-        if expected is not None and sha256_file(schedule_path) != expected:
-            raise ValueError(f"schedule denominator SHA-256 mismatch: {schedule_path}")
+    parent = schedule_path.parent
+    manifest_path = parent / "manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError(f"schedule denominator manifest.json is required: {manifest_path}")
+    manifest: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
+    sources = manifest.get("sources")
+    schedule_entry = sources.get("schedule") if isinstance(sources, dict) else None
+    expected = schedule_entry.get("sha256") if isinstance(schedule_entry, dict) else None
+    if not isinstance(expected, str) or not expected:
+        raise ValueError(
+            f"{manifest_path}: schedule denominator manifest lacks sources.schedule.sha256"
+        )
+    actual = sha256_file(schedule_path)
+    if actual != expected:
+        raise ValueError(f"schedule denominator SHA-256 mismatch: {schedule_path}")
+    pin_path = parent / "pin.json"
+    if not pin_path.is_file():
+        raise ValueError(f"schedule denominator pin.json is required: {pin_path}")
+    pin: dict[str, Any] = json.loads(pin_path.read_text(encoding="utf-8"))
+    files = pin.get("files")
+    pinned = files.get(schedule_path.name) if isinstance(files, dict) else None
+    if not isinstance(pinned, str) or not pinned:
+        raise ValueError(
+            f"{pin_path}: schedule denominator pin lacks files[{schedule_path.name!r}]"
+        )
+    if pinned != actual:
+        raise ValueError(
+            f"schedule denominator pin.json {schedule_path.name} sha256 {pinned} "
+            f"!= parquet sha256 {actual}: {pin_path}"
+        )
+    manifest_pinned = files.get("manifest.json") if isinstance(files, dict) else None
+    if isinstance(manifest_pinned, str) and manifest_pinned != sha256_file(manifest_path):
+        raise ValueError(
+            f"schedule denominator pin.json manifest.json sha256 {manifest_pinned} "
+            f"!= manifest sha256 {sha256_file(manifest_path)}: {pin_path}"
+        )
+    tsr_path = parent / "pin.tsr"
+    if not tsr_path.is_file():
+        raise ValueError(f"schedule denominator pin RFC3161 receipt is required: {tsr_path}")
+    try:
+        verify_receipt(tsr_path, pin_path)
+    except (ReceiptError, OSError) as error:
+        raise ValueError(
+            f"schedule denominator pin RFC3161 receipt verification failed: {error}"
+        ) from error
     with duckdb.connect() as conn:
         rows = conn.execute(
             "SELECT CAST(game_date AS DATE), count(*) FROM read_parquet(?) "
@@ -742,6 +834,7 @@ def run_live(
             reconciled_dir=reconciled_dir,
             box_dir=box_dir,
         )
+        tree_state = producer_tree_state()
         feed_max_raw = universe.live_receipt.get("last_date")
         feed_max_date = date.fromisoformat(str(feed_max_raw)) if feed_max_raw else None
         pending = list(requested)
@@ -753,6 +846,9 @@ def run_live(
                 _check_memory_budget(f"after fit {origin_day}")
                 extra = {
                     "arm": CANDIDATE.name,
+                    "git": tree_state,
+                    "producer_tree_state": tree_state,
+                    "module_sha256": _module_sha256(),
                     "method_digest": digest,
                     "input_digest": input_digest,
                     "input_digest_sha256": input_digest_sha256,
@@ -810,6 +906,9 @@ def run_live(
         "season": season,
         "config_hash": digest,
         "method_digest": digest,
+        "git": tree_state,
+        "producer_tree_state": tree_state,
+        "module_sha256": _module_sha256(),
         "input_digest_sha256": input_digest_sha256,
         "schedule_path": str(schedule_path),
         "frozen_configuration_sha256": frozen_hashes["epm_v2"],

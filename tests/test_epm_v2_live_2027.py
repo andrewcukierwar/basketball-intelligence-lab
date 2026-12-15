@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -36,6 +36,9 @@ def test_method_digest_is_stable_new_and_method_sensitive() -> None:
     digest = live.method_digest(**kwargs)
     assert digest == live.method_digest(**kwargs)
     assert digest not in {FROZEN_EPM_V2, FROZEN_V1_REPLAY}
+    # #697 (ADR-0081): VERSION bumped, so the digest supersedes 17443834....
+    assert live.VERSION == "epm-v2-live-2027-v2"
+    assert digest != "17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c"
     # Every method constant feeds the digest; per-origin inputs never do.
     assert digest != live.method_digest(**{**kwargs, "spm_fit_sha256": "b" * 64})
     assert digest != live.method_digest(**kwargs, offense_ridge=4001.0)
@@ -300,7 +303,7 @@ def test_output_guard_allows_only_authorized_repo_tree(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     outside = tmp_path / "out" / "epm-v2-live-v2" / "2026-11-15"
     assert live.ensure_output_allowed(outside, repo=repo) == outside.resolve()
-    for series in ("v1", "v2", "v3"):
+    for series in ("v1", "v2", "v3", "v4"):
         allowed = repo / f"data/processed/2026-27/epm-v2-live-{series}/2026-11-15"
         assert live.ensure_output_allowed(allowed, repo=repo) == allowed.resolve()
     with pytest.raises(ValueError, match="refusing output inside the repo"):
@@ -362,8 +365,44 @@ def _write_schedule(tmp_path: Path) -> Path:
     return path
 
 
-def test_validate_scheduled_origins_fails_closed(tmp_path: Path) -> None:
+def _write_pinned_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, receipt_ok: bool = True
+) -> Path:
+    """Bare schedule plus mandatory manifest/pin siblings (#697).
+
+    The RFC 3161 chain is stubbed at ``live.verify_receipt`` (the real
+    verifier is exercised against the published pin in the #697 republish);
+    ``receipt_ok=False`` makes the stub reject, like a bad real receipt.
+    """
+    import json
+
+    from bil.data.pilot_sources import sha256_file
+
     path = _write_schedule(tmp_path)
+    manifest = {"sources": {"schedule": {"sha256": sha256_file(path)}}}
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    pin = {
+        "files": {
+            "schedule.parquet": sha256_file(path),
+            "manifest.json": sha256_file(tmp_path / "manifest.json"),
+        }
+    }
+    (tmp_path / "pin.json").write_text(json.dumps(pin), encoding="utf-8")
+    (tmp_path / "pin.tsr").write_bytes(b"synthetic-tsr")
+
+    def fake_verify(receipt: Path, target: Path) -> tuple[datetime, str]:
+        if not receipt_ok:
+            raise live.ReceiptError("synthetic bad receipt")
+        return datetime(2026, 12, 15, tzinfo=UTC), "freetsa"
+
+    monkeypatch.setattr(live, "verify_receipt", fake_verify)
+    return path
+
+
+def test_validate_scheduled_origins_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _write_pinned_schedule(tmp_path, monkeypatch)
     counts = live.validate_scheduled_origins([date(2026, 12, 14)], path)
     assert counts == {"2026-12-14": 2}
     for bad in (date(2026, 12, 13), date(2026, 12, 15), date(2026, 12, 16)):
@@ -373,21 +412,98 @@ def test_validate_scheduled_origins_fails_closed(tmp_path: Path) -> None:
         live.validate_scheduled_origins([date(2026, 12, 14)], tmp_path / "nope.parquet")
 
 
-def test_validate_scheduled_origins_checks_manifest_sha(tmp_path: Path) -> None:
+def test_validate_scheduled_origins_checks_manifest_sha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Mandatory denominator (#697): missing manifest, missing sha field,
+    # missing/mismatched pin.json and a bad pin receipt each fail closed.
     import json
 
-    from bil.data.pilot_sources import sha256_file
-
-    path = _write_schedule(tmp_path)
+    path = _write_pinned_schedule(tmp_path, monkeypatch)
+    day = [date(2026, 12, 14)]
+    assert live.validate_scheduled_origins(day, path) == {"2026-12-14": 2}
+    # Manifest deleted.
+    (tmp_path / "manifest.json").unlink()
+    with pytest.raises(ValueError, match="manifest.json is required"):
+        live.validate_scheduled_origins(day, path)
+    # Manifest present but sha field missing.
     (tmp_path / "manifest.json").write_text(
-        json.dumps({"sources": {"schedule": {"sha256": sha256_file(path)}}})
+        json.dumps({"sources": {"schedule": {}}}), encoding="utf-8"
     )
-    assert live.validate_scheduled_origins([date(2026, 12, 14)], path) == {"2026-12-14": 2}
+    with pytest.raises(ValueError, match="lacks sources.schedule.sha256"):
+        live.validate_scheduled_origins(day, path)
+    # Manifest sha mismatched.
     (tmp_path / "manifest.json").write_text(
-        json.dumps({"sources": {"schedule": {"sha256": "0" * 64}}})
+        json.dumps({"sources": {"schedule": {"sha256": "0" * 64}}}), encoding="utf-8"
     )
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        live.validate_scheduled_origins([date(2026, 12, 14)], path)
+        live.validate_scheduled_origins(day, path)
+    # Restore a valid manifest, then delete pin.json.
+    _write_pinned_schedule(tmp_path, monkeypatch)
+    (tmp_path / "pin.json").unlink()
+    with pytest.raises(ValueError, match="pin.json is required"):
+        live.validate_scheduled_origins(day, path)
+    # Pin recorded schedule sha mismatched.
+    _write_pinned_schedule(tmp_path, monkeypatch)
+    pin = json.loads((tmp_path / "pin.json").read_text(encoding="utf-8"))
+    pin["files"]["schedule.parquet"] = "0" * 64
+    (tmp_path / "pin.json").write_text(json.dumps(pin), encoding="utf-8")
+    with pytest.raises(ValueError, match="pin.json schedule.parquet sha256"):
+        live.validate_scheduled_origins(day, path)
+    # Bad RFC3161 pin receipt (stubbed verifier rejects).
+    _write_pinned_schedule(tmp_path, monkeypatch, receipt_ok=False)
+    with pytest.raises(ValueError, match="RFC3161 receipt verification failed"):
+        live.validate_scheduled_origins(day, path)
+
+
+def test_producer_tree_state_runtime_archive_and_absent(tmp_path: Path) -> None:
+    # Runtime-archive: REVISION present, no .git -> clean by construction.
+    (tmp_path / "REVISION").write_text("a" * 40 + "\n", encoding="utf-8")
+    state = live.producer_tree_state(tmp_path)
+    assert state == {"commit": "a" * 40, "clean": True, "source": "runtime-archive"}
+    # Neither .git nor REVISION -> absent.
+    absent = tmp_path / "absent"
+    absent.mkdir()
+    assert live.producer_tree_state(absent) == {
+        "commit": None,
+        "clean": False,
+        "source": "absent",
+    }
+
+
+def test_producer_tree_state_git_clean_and_dirty(tmp_path: Path) -> None:
+    import shutil
+    import subprocess
+
+    if shutil.which("git") is None:
+        pytest.skip("git executable unavailable")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    try:
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True, capture_output=True)
+        (repo / "f.txt").write_text("one\n", encoding="utf-8")
+        subprocess.run(
+            ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "add", "f.txt"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-qm", "one"],
+            cwd=repo,
+            check=True,
+            capture_output=True,
+        )
+    except subprocess.CalledProcessError:
+        pytest.skip("git init/commit unavailable in this environment")
+    clean_state = live.producer_tree_state(repo)
+    assert clean_state["source"] == "git"
+    assert clean_state["clean"] is True
+    assert isinstance(clean_state["commit"], str) and len(clean_state["commit"]) >= 7
+    (repo / "f.txt").write_text("two\n", encoding="utf-8")
+    dirty_state = live.producer_tree_state(repo)
+    assert dirty_state["source"] == "git"
+    assert dirty_state["clean"] is False
 
 
 def test_pop_due_origins_and_feed_staleness() -> None:
