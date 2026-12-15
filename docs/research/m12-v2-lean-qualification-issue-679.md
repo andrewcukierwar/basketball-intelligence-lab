@@ -93,10 +93,10 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.epm.v2_live_2027 \
   --data "$ROOT/data" --season 2026 --origin 2026-12-08 \
   --reconciled-dir "$ROOT/data/processed/2026-27/live-feed-v1/2026-12-14/reconciled" \
   --box-dir "$ROOT/data/processed/2026-27/live-feed-v1/2026-12-14/crosswalk" \
-  --output-root "$OUT/epm-v2-live-v2"
+  --output-root "$OUT/epm-v2-live-v3"
 # Qualify (sealed vectors from #678 replays under $OUT/sealed):
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_qualify_lean qualify \
-  --data-root "$ROOT/data" --epm-root "$OUT/epm-v2-live-v2" \
+  --data-root "$ROOT/data" --epm-root "$OUT/epm-v2-live-v3" \
   --crosswalk-dir "$ROOT/data/processed/2026-27/live-feed-v1/2026-12-14/crosswalk" \
   --schedule "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14/schedule.parquet" \
   --schedule-pin "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14/pin.json" \

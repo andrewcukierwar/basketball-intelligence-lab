@@ -6,11 +6,10 @@
 #      (skipped when the feed root already holds that capture date),
 #   2. produces the strict-rolling EI origin (#675, exclusive-create),
 #   3. produces the darko_dpm origin (#676, exclusive-create),
-#   4. produces the epm_v2 origin (#677 fixed producer, exclusive-create;
-#      origins must be calendar dates present in the feed data, so a
-#      same-morning origin for today normally blocks as
-#      blocked_missing_producer in the evidence until today's games enter
-#      a later capture -- recorded, never hidden),
+#   4. produces the epm_v2 origin (#677 producer, exclusive-create, into
+#      epm-v2-live-v3; origins are validated against the pinned schedule
+#      denominator, so a same-morning origin fits on games strictly before
+#      it and records feed staleness / zero scored rows as conditions),
 #   5. qualifies the lean set for the date and seals evidence JSON
 #      (exclusive-create, outside the repo).
 # Each step is wall-timed on stdout/stderr; producer steps that already
@@ -75,7 +74,7 @@ store="${store:-$data_root/raw/local-captures}"
 feed_root="${feed_root:-$data_root/processed/2026-27/live-feed-v1}"
 ei_root="${ei_root:-$data_root/processed/2026-27/ei-live-v1}"
 darko_root="${darko_root:-$data_root/processed/2026-27/darko-live-v1}"
-epm_root="${epm_root:-$data_root/processed/2026-27/epm-v2-live-v2}"
+epm_root="${epm_root:-$data_root/processed/2026-27/epm-v2-live-v3}"
 if [ -z "$python" ]; then
   if [ -x "$worktree/.venv/bin/python" ]; then python="$worktree/.venv/bin/python";
   elif [ -x "$data_root/../.venv/bin/python" ]; then python="$data_root/../.venv/bin/python";
