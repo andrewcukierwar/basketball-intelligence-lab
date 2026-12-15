@@ -27,7 +27,12 @@
 #       [--store DIR] [--feed-root DIR] [--ei-root DIR] [--darko-root DIR] \
 #       [--epm-root DIR] [--schedule FILE] [--schedule-pin FILE] \
 #       [--sealed-root DIR] [--output-root DIR] [--run-tag TAG] \
-#       [--python PY] [--worktree DIR] [--rehearsal]
+#       [--python PY] [--worktree DIR] [--rehearsal] [--burnin-out DIR]
+#
+# Step 6 (#704): after qualification, write the burn-in day report for the
+# PREVIOUS ET date (its games are final and its sealed forecasts complete) to
+# --burnin-out (default /Volumes/Mini SSD/bil-m12v2-out/burnin). Non-fatal and
+# idempotent: an existing day file is skipped (the module is exclusive-create).
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,6 +48,7 @@ schedule=""
 schedule_pin=""
 sealed_root=""
 output_root="/Volumes/Mini SSD/bil-m12v2-out/lean-daily"
+burnin_out="/Volumes/Mini SSD/bil-m12v2-out/burnin"
 run_tag=""
 python=""
 rehearsal=0
@@ -59,6 +65,7 @@ while [ $# -gt 0 ]; do
     --schedule) [ $# -ge 2 ] || { echo "--schedule requires a value" >&2; exit 64; }; schedule="$2"; shift 2 ;;
     --schedule-pin) [ $# -ge 2 ] || { echo "--schedule-pin requires a value" >&2; exit 64; }; schedule_pin="$2"; shift 2 ;;
     --sealed-root) [ $# -ge 2 ] || { echo "--sealed-root requires a value" >&2; exit 64; }; sealed_root="$2"; shift 2 ;;
+    --burnin-out) [ $# -ge 2 ] || { echo "--burnin-out requires a value" >&2; exit 64; }; burnin_out="$2"; shift 2 ;;
     --output-root) [ $# -ge 2 ] || { echo "--output-root requires a value" >&2; exit 64; }; output_root="$2"; shift 2 ;;
     --run-tag) [ $# -ge 2 ] || { echo "--run-tag requires a value" >&2; exit 64; }; run_tag="$2"; shift 2 ;;
     --python) [ $# -ge 2 ] || { echo "--python requires a value" >&2; exit 64; }; python="$2"; shift 2 ;;
@@ -172,6 +179,18 @@ qualify_args=(qualify --data-root "$data_root" --ei-root "$ei_root" --darko-root
 [ -n "$sealed_root" ] && [ -d "$sealed_root" ] && qualify_args+=(--sealed-root "$sealed_root")
 if ! run_step qualify "$log_dir/qualify.log" -- "$python" -m bil.evaluation.m12_qualify_lean "${qualify_args[@]}"; then
   step_line "fatal qualify failed (see $log_dir/qualify.log)"; exit 1
+fi
+
+# 6. Burn-in day report (#704) for the previous ET date; never fails the run.
+prev_date="$(date -j -v-1d -f '%Y-%m-%d' "$date_arg" '+%Y-%m-%d' 2>/dev/null || date -d "$date_arg -1 day" '+%Y-%m-%d')"
+if [ -f "$burnin_out/day/$prev_date.json" ]; then
+  step_line "skip  burnin-day (report for $prev_date already exists)"
+else
+  burnin_args=(day --out-root "$burnin_out" --data-root "$data_root" --schedule "$schedule"
+    --capture-store "$store" --lean-root "$output_root" --date "$prev_date")
+  [ -n "$sealed_root" ] && burnin_args+=(--sealer-root "$sealed_root")
+  run_step burnin-day "$log_dir/burnin-day.log" -- "$python" -m bil.evaluation.m12_live_burnin "${burnin_args[@]}" \
+    || step_line "warn  burnin-day failed for $prev_date (see $log_dir/burnin-day.log)"
 fi
 
 step_line "done  m12-lean-daily date=$date_arg producer_failures=$failures total_wall=$(( $(date +%s) - total_start ))s evidence=$evidence"
