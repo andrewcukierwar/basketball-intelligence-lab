@@ -17,22 +17,70 @@ from bil.models.expected_impact import Ratings
 from bil.models.rapm.multiseason import Rows, SeasonLoad, SeasonPin, build_matrix
 
 FROZEN_EPM_V2 = "0745cf52e51fe10e1a032d817665566bbd438c74939c241c3ec08e25f457b633"
-FROZEN_V1_REPLAY = "6de576867fd6927a2de4aef41d4265d5d2e4a566daf7e18ba53c4561113134a2"
+# config_hashes() value for the v1 replay arm (as recorded in published manifests).
+FROZEN_V1_REPLAY = "483adc2b5be1d9c1c1c5379680589b2638f3f60ab3782bacc4ec0d7ec4d96248"
 OPENING = date(2026, 10, 1)
 
 
-def test_live_config_hash_is_new_and_deterministic() -> None:
-    kwargs = {
+def _method_kwargs() -> dict[str, object]:
+    return {
         "season": 2026,
-        "spm_fit_sha256": "a" * 64,
-        "rows_sha256": "b" * 64,
+        "spm_fit_sha256": "1025774a8d327cbb25f6c284b49b9cbd80406e88a0406108a0877bf77b1edd90",
         "frozen_configuration_sha256": FROZEN_EPM_V2,
         "frozen_v1_replay_sha256": FROZEN_V1_REPLAY,
     }
-    digest = live.live_config_hash(**kwargs)
-    assert digest == live.live_config_hash(**kwargs)
+
+
+def test_method_digest_is_stable_new_and_method_sensitive() -> None:
+    kwargs = _method_kwargs()
+    digest = live.method_digest(**kwargs)
+    assert digest == live.method_digest(**kwargs)
     assert digest not in {FROZEN_EPM_V2, FROZEN_V1_REPLAY}
-    assert digest != live.live_config_hash(**{**kwargs, "rows_sha256": "c" * 64})
+    # Every method constant feeds the digest; per-origin inputs never do.
+    assert digest != live.method_digest(**{**kwargs, "spm_fit_sha256": "b" * 64})
+    assert digest != live.method_digest(**kwargs, offense_ridge=4001.0)
+    assert digest != live.method_digest(**kwargs, defense_ridge=3999.0)
+    assert digest != live.method_digest(**kwargs, half_life_days=730.0)
+    assert digest != live.method_digest(**kwargs, window_days=(1, 730))
+    assert digest != live.method_digest(**kwargs, version="epm-v2-live-2027-v9")
+    assert digest != live.method_digest(**kwargs, module_sha256="0" * 64)
+    assert digest != live.method_digest(**{**kwargs, "season": 2025})
+    # Per-rebuild inputs never enter the method digest (stable across rebuilds).
+    payload = live.method_payload(
+        **{k: v for k, v in kwargs.items() if k != "frozen_v1_replay_sha256"}  # type: ignore[arg-type]
+    )
+    assert "rows_sha256" not in payload and "reconciled" not in str(payload)
+    from bil.data.pilot_sources import sha256_file
+
+    assert payload["module_sha256"] == sha256_file(Path(live.__file__))
+    assert digest == live.method_digest(**kwargs)
+    with pytest.raises(TypeError):
+        live.method_digest(**kwargs, rows_sha256="c" * 64)  # type: ignore[call-arg]
+
+
+def test_input_digest_tracks_feed_without_touching_method() -> None:
+    base = {
+        "live_receipt": {"manifest_sha256": "m" * 64, "model_row_sha256": "r" * 64},
+        "silver_receipt": {"row_manifest_sha256": "s" * 64, "pilot_manifest_sha256": "p" * 64},
+        "raw_receipt": {
+            "spm_fit_sha256": "a" * 64,
+            "spm_manifest_sha256": "b" * 64,
+            "box": {
+                "2025": {"logs": {"player_game_logs.parquet": "c" * 64}},
+                "2026": {"player_game_logs.parquet": "d" * 64},
+            },
+        },
+        "reconciled_dir": Path("/feed/reconciled"),
+        "box_dir": Path("/feed/box"),
+    }
+    core, combined = live.build_input_digest(**base)  # type: ignore[arg-type]
+    again_core, again = live.build_input_digest(**base)  # type: ignore[arg-type]
+    assert combined == again and core == again_core
+    assert core["reconciled_model_row_sha256"] == "r" * 64
+    assert core["box_current_player_game_logs_sha256"] == "d" * 64
+    changed = {**base, "live_receipt": {**base["live_receipt"], "model_row_sha256": "e" * 64}}
+    _, changed_digest = live.build_input_digest(**changed)  # type: ignore[arg-type]
+    assert changed_digest != combined
 
 
 def _arrays(**overrides: object) -> dict[str, object]:
@@ -200,13 +248,7 @@ def _rating() -> Ratings:
 
 
 def test_canonical_write_loads_through_m12_contract_and_heads_attach(tmp_path: Path) -> None:
-    digest = live.live_config_hash(
-        season=2026,
-        spm_fit_sha256="a" * 64,
-        rows_sha256="b" * 64,
-        frozen_configuration_sha256=FROZEN_EPM_V2,
-        frozen_v1_replay_sha256=FROZEN_V1_REPLAY,
-    )
+    digest = live.method_digest(**_method_kwargs())
     day = date(2026, 11, 15)
     write_ratings(tmp_path / "epm_v2.parquet", _table("epm_v2", digest, 2026, day, _rating()))
     head = {
@@ -256,9 +298,73 @@ def test_fit_live_day_reads_gamma_from_prepare_not_proxy(
 
 def test_output_guard_allows_only_authorized_repo_tree(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
-    outside = tmp_path / "out" / "epm-v2-live-v1" / "2026-11-15"
+    outside = tmp_path / "out" / "epm-v2-live-v2" / "2026-11-15"
     assert live.ensure_output_allowed(outside, repo=repo) == outside.resolve()
-    allowed = repo / "data/processed/2026-27/epm-v2-live-v1/2026-11-15"
-    assert live.ensure_output_allowed(allowed, repo=repo) == allowed.resolve()
+    for series in ("v1", "v2"):
+        allowed = repo / f"data/processed/2026-27/epm-v2-live-{series}/2026-11-15"
+        assert live.ensure_output_allowed(allowed, repo=repo) == allowed.resolve()
     with pytest.raises(ValueError, match="refusing output inside the repo"):
         live.ensure_output_allowed(repo / "src" / "x", repo=repo)
+
+
+def test_write_live_origin_shares_method_digest_across_inputs(tmp_path: Path) -> None:
+    """Same canonical config_hash with different per-origin input digests."""
+    import json
+
+    digest = live.method_digest(**_method_kwargs())
+    forecast = SimpleNamespace(ratings={live.CANDIDATE.name: _rating()})
+    head = {
+        "model_id": "epm_v2",
+        "season": 2026,
+        "as_of_date": np.datetime64(date(2026, 11, 15), "us"),
+        "level": -0.25,
+        **{g: float(i) for i, g in enumerate(GAMMA)},
+        "cold_o": -0.9,
+        "cold_d": -0.1,
+    }
+    manifests = []
+    for suffix, rows in (("2026-11-15", "r" * 64), ("2026-11-30", "e" * 64)):
+        extra = {
+            "method_digest": digest,
+            "input_digest": {"reconciled_model_row_sha256": rows},
+            "input_digest_sha256": rows,
+        }
+        path = live.write_live_origin(
+            tmp_path,
+            season=2026,
+            day=date(2026, 11, 15) if suffix.endswith("15") else date(2026, 11, 30),
+            forecast=forecast,  # type: ignore[arg-type]
+            head=head,
+            config_hash=digest,
+            manifest_extra=extra,
+        )
+        manifests.append(json.loads((path / "manifest.json").read_text()))
+    assert {m["config_hash"] for m in manifests} == {digest}
+    assert manifests[0]["input_digest_sha256"] != manifests[1]["input_digest_sha256"]
+
+
+def test_write_live_origin_refuses_empty_placeholder_dir(tmp_path: Path) -> None:
+    """Claim-by-mkdir: a pre-created empty origin dir is refused, never replaced."""
+    placeholder = tmp_path / "2026-11-15"
+    placeholder.mkdir()
+    forecast = SimpleNamespace(ratings={live.CANDIDATE.name: _rating()})
+    head = {
+        "model_id": "epm_v2",
+        "season": 2026,
+        "as_of_date": np.datetime64(date(2026, 11, 15), "us"),
+        "level": -0.25,
+        **{g: float(i) for i, g in enumerate(GAMMA)},
+        "cold_o": -0.9,
+        "cold_d": -0.1,
+    }
+    with pytest.raises(FileExistsError):
+        live.write_live_origin(
+            tmp_path,
+            season=2026,
+            day=date(2026, 11, 15),
+            forecast=forecast,  # type: ignore[arg-type]
+            head=head,
+            config_hash=live.method_digest(**_method_kwargs()),
+            manifest_extra={},
+        )
+    assert placeholder.is_dir() and list(placeholder.iterdir()) == []

@@ -18,24 +18,27 @@ explicit ``season`` parameter:
   ``outer_priors``: previous = 2025 silver logs, current = the 2026 ESPN
   crosswalk logs.
 
-Live standings carry a NEW config digest (never a frozen arm hash) in canonical
-M11 parquet (``model_id='epm_v2'``, ``clock_type='pregame'``,
+Live standings carry a STABLE method digest as the canonical ``config_hash``
+(never a frozen arm hash, identical across origins/rebuilds of the same
+method) in canonical M11 parquet (``model_id='epm_v2'``, ``clock_type='pregame'``,
 ``fit_through = as_of_date - 1 day``) plus per-origin ``heads.parquet`` and
-``manifest.json``. Every fit uses rows strictly before its origin; the outcome
-clock reveals a day only after that day's ratings are written.
+``manifest.json`` recording per-origin ``input_digest`` feed SHAs. Every fit
+uses rows strictly before its origin; the outcome clock reveals a day only
+after that day's ratings are written.
 
 Run (heavy: hold a resource slot, 2 threads, scratch on the data volume)::
 
     OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 \
     python -m bil.models.epm.v2_live_2027 --data <data> --season 2026 \
       --origin 2026-11-15 --origin 2026-11-30 \
-      --output-root <data>/processed/2026-27/epm-v2-live-v1
+      --output-root <data>/processed/2026-27/epm-v2-live-v2
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from dataclasses import replace
 from datetime import date, timedelta
 from hashlib import sha256
@@ -73,6 +76,7 @@ from bil.models.epm.v2_outer import (
 from bil.models.epm.v2_run import OriginForecast
 from bil.models.epm.v2_stage3 import proxy_origin
 from bil.models.expected_impact import FINAL_SPM_FIT, SPM_MANIFEST, SPM_RUN, spm_fit
+from bil.models.impact_shrinkage import MIN_PEERS_PER_ROLE, PEER_EXPOSURE_LIMIT
 from bil.models.rapm.baseline import _peak_memory_mib
 from bil.models.rapm.final_history_inputs import HistorySource, _earlier_points, _subset
 from bil.models.rapm.multiseason import REPO_ROOT, SeasonLoad, assemble, build_matrix
@@ -88,46 +92,122 @@ LIVE_MAX_RSS_MIB = 4096.0
 RECONCILED_REL = Path("processed/2026-27/issue-304-silver-reconciled-v1")
 BOX_REL = Path("processed/2026-27/issue-303-espn-box-crosswalk-v1")
 FROZEN_2025_REL = Path("processed/epm_v2/outer-v1/2025")
-ALLOWED_REPO_OUTPUT_REL = Path("data/processed/2026-27/epm-v2-live-v1")
+ALLOWED_REPO_OUTPUT_RELS = (
+    Path("data/processed/2026-27/epm-v2-live-v1"),
+    Path("data/processed/2026-27/epm-v2-live-v2"),
+)
 RECONCILED_ROWS_NAME = "model_row_2026_27_reconciled.parquet"
 
 
 # --- identity -----------------------------------------------------------------------------------
 
 
-def live_config_hash(
+def _module_sha256() -> str:
+    """SHA-256 of this module's own source (a silent code edit changes identity)."""
+    return sha256_file(Path(__file__))
+
+
+def method_payload(
     *,
     season: int,
     spm_fit_sha256: str,
-    rows_sha256: str,
     frozen_configuration_sha256: str,
-    frozen_v1_replay_sha256: str,
-) -> str:
-    """New lean-live config digest over the frozen method plus live-series identity.
+    module_sha256: str | None = None,
+    version: str = VERSION,
+    offense_ridge: float = CANDIDATE.offense_ridge,
+    defense_ridge: float = CANDIDATE.defense_ridge,
+    half_life_days: float = 365.0,
+    window_days: tuple[int, int] = (1, 1825),
+) -> dict[str, Any]:
+    """The frozen-method definition hashed into the stable lean-live identity.
 
-    Refuses to ever equal a frozen arm hash: aliasing a frozen pin would falsely
-    claim ten-arm equivalence for a producer that did not exist at freeze time.
+    Method only (EI-precedent split): version, module code SHA, season,
+    arm/window/ridges/decay, SPM pin, frozen configuration SHA, freeze pin and
+    the cold-head definition. Per-origin feed inputs (reconciled/box rows,
+    including any rows after the origin) are deliberately excluded — they are
+    recorded per origin as ``input_digest``, never hashed into ``config_hash``.
     """
-    payload = {
-        "version": VERSION,
+    return {
+        "version": version,
+        "module_sha256": module_sha256 if module_sha256 is not None else _module_sha256(),
+        "season": season,
         "model": LIVE_MODEL,
         "arm": CANDIDATE.name,
-        "season": season,
-        "prior": "raw final #35 SPM (same fit as outer_priors for 2025-26)",
+        "prior": "raw",
         "spm_fit_sha256": spm_fit_sha256,
-        "rows_sha256": rows_sha256,
         "window": CANDIDATE.window,
-        "window_days": [1, 1825],
-        "half_life_days": 365,
-        "offense_ridge": CANDIDATE.offense_ridge,
-        "defense_ridge": CANDIDATE.defense_ridge,
-        "cold": "proxy_origin peer replacement (#218), SPM cold pair if unsupported",
+        "window_days": list(window_days),
+        "half_life_days": half_life_days,
+        "offense_ridge": offense_ridge,
+        "defense_ridge": defense_ridge,
+        "context": "W2 window context-only fit, held fixed (#215)",
+        "intercept": "unpenalized residual intercept",
+        "cold": {
+            "rule": "proxy_origin peer replacement (#218) within the arm fit support",
+            "min_peers_per_role": MIN_PEERS_PER_ROLE,
+            "peer_exposure_limit": PEER_EXPOSURE_LIMIT,
+            "unsupported": "SPM cold pair",
+        },
+        "heads": "native level/gamma/cold pair per origin in heads.parquet",
         "freeze_sha256": FREEZE_SHA256,
+        "frozen_configuration_sha256": frozen_configuration_sha256,
     }
+
+
+def method_digest(
+    *,
+    season: int,
+    spm_fit_sha256: str,
+    frozen_configuration_sha256: str,
+    frozen_v1_replay_sha256: str,
+    **method: Any,
+) -> str:
+    """Stable lean-live method identity, written as the canonical ``config_hash``.
+
+    Identical for every origin/rebuild of the same method, so the #680 ADR can
+    register one `epm_v2` lean-control identity. Refuses to ever equal a frozen
+    ten-arm hash: aliasing a frozen pin would falsely claim ten-arm equivalence
+    for a producer that did not exist at freeze time.
+    """
+    payload = method_payload(
+        season=season,
+        spm_fit_sha256=spm_fit_sha256,
+        frozen_configuration_sha256=frozen_configuration_sha256,
+        **method,
+    )
     digest = sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     if digest in {frozen_configuration_sha256, frozen_v1_replay_sha256}:
-        raise ValueError("live config digest collides with a frozen arm hash; refusing")
+        raise ValueError("live method digest collides with a frozen arm hash; refusing")
     return digest
+
+
+def build_input_digest(
+    *,
+    live_receipt: dict[str, Any],
+    silver_receipt: dict[str, Any] | None,
+    raw_receipt: dict[str, Any],
+    reconciled_dir: Path,
+    box_dir: Path,
+) -> tuple[dict[str, Any], str]:
+    """Per-origin input identity (feed/box/SPM SHAs); never part of ``config_hash``."""
+    box = raw_receipt.get("box", {})
+    silver = silver_receipt or {}
+    core: dict[str, Any] = {
+        "reconciled_manifest_sha256": live_receipt.get("manifest_sha256"),
+        "reconciled_model_row_sha256": live_receipt.get("model_row_sha256"),
+        "silver_row_manifest_sha256": silver.get("row_manifest_sha256"),
+        "silver_pilot_manifest_sha256": silver.get("pilot_manifest_sha256"),
+        "box_current_player_game_logs_sha256": box.get(str(LIVE_SEASON), {}).get(
+            "player_game_logs.parquet"
+        ),
+        "box_previous_logs": box.get(str(SILVER), {}).get("logs"),
+        "spm_fit_sha256": raw_receipt.get("spm_fit_sha256"),
+        "spm_manifest_sha256": raw_receipt.get("spm_manifest_sha256"),
+        "reconciled_dir": str(reconciled_dir),
+        "box_dir": str(box_dir),
+    }
+    combined = sha256(json.dumps(core, sort_keys=True, default=str).encode()).hexdigest()
+    return core, combined
 
 
 # --- 2026 reconciled view (silver-view-equivalent checks) ---------------------------------------
@@ -332,6 +412,12 @@ def live_2026_priors(
 # --- universe -----------------------------------------------------------------------------------
 
 
+def _check_memory_budget(stage: str) -> None:
+    """Fail closed once the process peak exceeds the registered 4 GiB budget."""
+    if _peak_memory_mib() > LIVE_MAX_RSS_MIB:
+        raise RuntimeError(f"live memory budget (4 GiB) exhausted at {stage}")
+
+
 class LiveUniverse(SeasonUniverse):
     """Frozen EPM v2 universe generalized by explicit season (2025 parity, 2026 live)."""
 
@@ -391,11 +477,13 @@ class LiveUniverse(SeasonUniverse):
         self.view = views[-1]
         self.start = sum(len(v.data["game_id"]) for v in views[:-1])
         self.rows = assemble(materialized)
+        _check_memory_budget("assemble")
         # assemble() copied every column; release history originals before the
         # sparse design allocation (values unchanged, peak RSS lower).
         for stale in (*views[:-1], *materialized[:-1]):
             stale.data = {}
         self.design = build_matrix(self.rows.offense, self.rows.defense)
+        _check_memory_budget("build_matrix")
         self.days = live_season_dates(self.view, season)
         if np.any(self.days < np.datetime64(self.opening)):
             raise ValueError("season rows precede the registered opening")
@@ -456,12 +544,13 @@ def ensure_output_allowed(path: Path, *, repo: Path = REPO_ROOT) -> Path:
         rel = resolved.relative_to(repo.resolve())
     except ValueError:
         return resolved
-    allowed = ALLOWED_REPO_OUTPUT_REL.parts
-    if rel.parts[: len(allowed)] == allowed:
-        return resolved
+    for allowed_rel in ALLOWED_REPO_OUTPUT_RELS:
+        allowed = allowed_rel.parts
+        if rel.parts[: len(allowed)] == allowed:
+            return resolved
     raise ValueError(
         f"refusing output inside the repo: {path} "
-        f"(only {ALLOWED_REPO_OUTPUT_REL} is authorized in-repo)"
+        f"(only {list(ALLOWED_REPO_OUTPUT_RELS)} are authorized in-repo)"
     )
 
 
@@ -503,36 +592,48 @@ def write_live_origin(
     config_hash: str,
     manifest_extra: dict[str, Any],
 ) -> Path:
-    """Publish one origin directory atomically (exclusive-create) with canonical parquet."""
-    origin_dir = output_root / day.isoformat()
-    if origin_dir.exists():
-        raise FileExistsError(origin_dir)
-    output_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    """Publish one origin directory (exclusive-create) with canonical parquet.
+
+    The origin directory is claimed with an atomic ``mkdir`` before staging,
+    so a concurrent empty placeholder is refused rather than replaced; on any
+    failure the claimed directory (containing only our staged files) is
+    removed. The manifest is published last as the commit marker.
+    """
     rating = forecast.ratings[CANDIDATE.name]
-    with TemporaryDirectory(dir=output_root, prefix=".epm-live-") as temp:
-        stage = Path(temp) / "out"
-        stage.mkdir(mode=0o700)
-        write_ratings(
-            stage / "epm_v2.parquet",
-            _table(LIVE_MODEL, config_hash, season, day, rating),
-        )
-        write_heads(stage / "heads.parquet", {k: np.asarray([head[k]]) for k in head})
-        files = {name: sha256_file(stage / name) for name in ("epm_v2.parquet", "heads.parquet")}
-        manifest = {
-            "schema_version": 1,
-            "version": VERSION,
-            "model_id": LIVE_MODEL,
-            "config_hash": config_hash,
-            "season": season,
-            "as_of_date": day.isoformat(),
-            "fit_through": (day - timedelta(days=1)).isoformat(),
-            "clock_type": "pregame",
-            "players": int(rating.player_ids.size),
-            "files": files,
-            **manifest_extra,
-        }
-        write_json(stage / "manifest.json", manifest)
-        stage.rename(origin_dir)
+    output_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    origin_dir = output_root / day.isoformat()
+    origin_dir.mkdir(mode=0o700)
+    try:
+        with TemporaryDirectory(dir=output_root, prefix=".epm-live-") as temp:
+            stage = Path(temp) / "out"
+            stage.mkdir(mode=0o700)
+            write_ratings(
+                stage / "epm_v2.parquet",
+                _table(LIVE_MODEL, config_hash, season, day, rating),
+            )
+            write_heads(stage / "heads.parquet", {k: np.asarray([head[k]]) for k in head})
+            files = {
+                name: sha256_file(stage / name) for name in ("epm_v2.parquet", "heads.parquet")
+            }
+            manifest = {
+                "schema_version": 1,
+                "version": VERSION,
+                "model_id": LIVE_MODEL,
+                "config_hash": config_hash,
+                "season": season,
+                "as_of_date": day.isoformat(),
+                "fit_through": (day - timedelta(days=1)).isoformat(),
+                "clock_type": "pregame",
+                "players": int(rating.player_ids.size),
+                "files": files,
+                **manifest_extra,
+            }
+            write_json(stage / "manifest.json", manifest)
+            for name in ("epm_v2.parquet", "heads.parquet", "manifest.json"):
+                (stage / name).rename(origin_dir / name)
+    except BaseException:
+        shutil.rmtree(origin_dir, ignore_errors=True)
+        raise
     return origin_dir
 
 
@@ -565,23 +666,32 @@ def run_live(
         )
         if universe.live_receipt is None:  # pragma: no cover - set for 2026
             raise ValueError("live receipt missing")
-        digest = live_config_hash(
+        digest = method_digest(
             season=season,
             spm_fit_sha256=str(universe.raw_receipt["spm_fit_sha256"]),
-            rows_sha256=str(universe.live_receipt["model_row_sha256"]),
             frozen_configuration_sha256=frozen_hashes["epm_v2"],
             frozen_v1_replay_sha256=frozen_hashes["epm_v1_replay"],
+        )
+        input_digest, input_digest_sha256 = build_input_digest(
+            live_receipt=universe.live_receipt,
+            silver_receipt=universe.silver_receipt,
+            raw_receipt=universe.raw_receipt,
+            reconciled_dir=reconciled_dir,
+            box_dir=box_dir,
         )
         for day in calendar(universe):
             if day > requested[-1]:
                 break
             if day in wanted:
-                if _peak_memory_mib() > LIVE_MAX_RSS_MIB:
-                    raise RuntimeError("live memory budget (4 GiB) exhausted")
+                _check_memory_budget(f"before fit {day}")
                 t0 = perf_counter()
                 forecast, head = fit_live_day(universe, day)
+                _check_memory_budget(f"after fit {day}")
                 extra = {
                     "arm": CANDIDATE.name,
+                    "method_digest": digest,
+                    "input_digest": input_digest,
+                    "input_digest_sha256": input_digest_sha256,
                     "freeze_sha256": FREEZE_SHA256,
                     "frozen_configuration_sha256": frozen_hashes["epm_v2"],
                     "frozen_v1_replay_sha256": frozen_hashes["epm_v1_replay"],
@@ -594,6 +704,8 @@ def run_live(
                     "raw_prior": universe.raw_receipt,
                     "silver_2025": universe.silver_receipt,
                     "reconciled_2026": universe.live_receipt,
+                    "reconciled_dir": str(reconciled_dir),
+                    "box_dir": str(box_dir),
                     "universe_rows": int(len(universe.rows.y)),
                     "season_rows": int(len(universe.days)),
                     "fit_seconds": perf_counter() - t0,
@@ -616,6 +728,7 @@ def run_live(
                         "manifest_sha256": sha256_file(path / "manifest.json"),
                         "epm_v2_parquet_sha256": sha256_file(path / "epm_v2.parquet"),
                         "heads_parquet_sha256": sha256_file(path / "heads.parquet"),
+                        "input_digest_sha256": input_digest_sha256,
                         "players": int(forecast.ratings[CANDIDATE.name].player_ids.size),
                     }
                 )
@@ -627,6 +740,8 @@ def run_live(
         "version": VERSION,
         "season": season,
         "config_hash": digest,
+        "method_digest": digest,
+        "input_digest_sha256": input_digest_sha256,
         "frozen_configuration_sha256": frozen_hashes["epm_v2"],
         "origins": [r["origin"] for r in results],
         "results": results,
