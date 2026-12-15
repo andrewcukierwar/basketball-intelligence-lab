@@ -143,6 +143,25 @@ def _write_crosswalk(directory: Path, statuses: list[str]) -> None:
         conn.execute("CREATE TABLE logs (player_id VARCHAR, game_date DATE)")
         conn.execute("INSERT INTO logs VALUES ('101', DATE '2026-11-01')")
         conn.execute(f"COPY logs TO '{directory / 'player_game_logs.parquet'}' (FORMAT parquet)")
+        conn.execute("CREATE TABLE tlogs (team_id VARCHAR, game_date DATE)")
+        conn.execute("INSERT INTO tlogs VALUES ('1610612738', DATE '2026-11-01')")
+        conn.execute(f"COPY tlogs TO '{directory / 'team_game_logs.parquet'}' (FORMAT parquet)")
+
+
+def _write_crosswalk_manifest(directory: Path) -> None:
+    import hashlib
+    import json
+
+    outputs = {}
+    for name in (
+        "player_crosswalk.parquet",
+        "player_game_logs.parquet",
+        "team_game_logs.parquet",
+    ):
+        outputs[name] = {"sha256": hashlib.sha256((directory / name).read_bytes()).hexdigest()}
+    (directory / "crosswalk_manifest.json").write_text(
+        json.dumps({"outputs": outputs}), encoding="utf-8"
+    )
 
 
 def test_assert_crosswalk_exact(tmp_path: Path) -> None:
@@ -153,3 +172,96 @@ def test_assert_crosswalk_exact(tmp_path: Path) -> None:
     _write_crosswalk(directory, ["fuzzy"])
     with pytest.raises(ValueError, match="not all-exact"):
         assert_crosswalk_exact(directory)
+
+
+def test_assert_crosswalk_verifies_manifest_pins(tmp_path: Path) -> None:
+    directory = tmp_path / "cw"
+    _write_crosswalk(directory, ["exact"])
+    _write_crosswalk_manifest(directory)
+    info = assert_crosswalk_exact(directory)
+    assert info["player_game_logs_sha256"]
+    assert info["team_game_logs_sha256"]
+    # Tamper player logs after pinning -> fail closed (NB-2).
+    with duckdb.connect() as conn:
+        conn.execute("CREATE TABLE p2 (player_id VARCHAR, game_date DATE)")
+        conn.execute("INSERT INTO p2 VALUES ('102', DATE '2026-11-03')")
+        conn.execute(f"COPY p2 TO '{directory / 'player_game_logs.parquet'}' (FORMAT parquet)")
+    with pytest.raises(ValueError, match="pin mismatch for player_game_logs"):
+        assert_crosswalk_exact(directory)
+    # Restore original logs (identical rewrite is byte-identical), repin, tamper team.
+    _write_crosswalk(directory, ["exact"])
+    # Repin, tamper team logs -> fail closed.
+    _write_crosswalk_manifest(directory)
+    with duckdb.connect() as conn:
+        conn.execute("CREATE TABLE t2 (team_id VARCHAR, game_date DATE)")
+        conn.execute("INSERT INTO t2 VALUES ('1610612739', DATE '2026-11-02')")
+        conn.execute(f"COPY t2 TO '{directory / 'team_game_logs.parquet'}' (FORMAT parquet)")
+    with pytest.raises(ValueError, match="pin mismatch for team_game_logs"):
+        assert_crosswalk_exact(directory)
+
+
+def _fake_analysis() -> object:
+    from types import SimpleNamespace
+
+    rows = SimpleNamespace(
+        season=np.array([2026, 2026, 2025, 2026], dtype=np.int64),
+        day=np.array(
+            [
+                date(2026, 12, 1).toordinal(),
+                date(2026, 12, 5).toordinal(),
+                date(2025, 12, 1).toordinal(),
+                date(2026, 12, 20).toordinal(),  # post-origin: excluded
+            ],
+            dtype=np.int64,
+        ),
+        game=np.array([0, 1, 2, 3], dtype=np.int64),
+        game_ids=("g1", "g2", "g0", "g3"),
+    )
+    return SimpleNamespace(rows=rows)
+
+
+def _app(game_id: str, day: date) -> object:
+    from types import SimpleNamespace
+
+    return SimpleNamespace(game_id=game_id, game_date=day)
+
+
+def test_assert_box_covers_reconciled_fail_closed() -> None:
+    from bil.models.darko.live_2027 import assert_box_covers_reconciled
+
+    cutoff = date(2026, 12, 8)
+    # g2 games only on/after origin -> pre-origin reconciled g2 uncovered.
+    logs = [_app("g1", date(2026, 12, 1)), _app("g2", date(2026, 12, 20))]
+    with pytest.raises(ValueError, match="do not cover"):
+        assert_box_covers_reconciled(_fake_analysis(), logs, cutoff)  # type: ignore[arg-type]
+    # Covered (plus an extra box-only game) -> passes.
+    logs_ok = [
+        _app("g1", date(2026, 12, 1)),
+        _app("g2", date(2026, 12, 5)),
+        _app("gx", date(2026, 12, 2)),
+    ]
+    assert_box_covers_reconciled(_fake_analysis(), logs_ok, cutoff)  # type: ignore[arg-type]
+
+
+def test_resolve_feed_dirs(tmp_path: Path) -> None:
+    from bil.models.darko.live_2027 import resolve_feed_dirs
+
+    feed = tmp_path / "feed"
+    (feed / "reconciled").mkdir(parents=True)
+    (feed / "crosswalk").mkdir(parents=True)
+    rec, cw = resolve_feed_dirs(feed_dir=feed, reconciled_dir=None, crosswalk_dir=None)
+    assert rec == feed / "reconciled"
+    assert cw == feed / "crosswalk"
+    # Explicit dirs win over the feed root.
+    other = tmp_path / "other"
+    other.mkdir()
+    rec2, _cw2 = resolve_feed_dirs(feed_dir=feed, reconciled_dir=other, crosswalk_dir=None)
+    assert rec2 == other
+    # Missing feed subdir -> fail closed.
+    bad = tmp_path / "badfeed"
+    (bad / "reconciled").mkdir(parents=True)
+    with pytest.raises(ValueError, match="does not exist"):
+        resolve_feed_dirs(feed_dir=bad, reconciled_dir=None, crosswalk_dir=None)
+    # Nothing anywhere -> fail closed.
+    with pytest.raises(ValueError, match="required"):
+        resolve_feed_dirs(feed_dir=None, reconciled_dir=None, crosswalk_dir=None)

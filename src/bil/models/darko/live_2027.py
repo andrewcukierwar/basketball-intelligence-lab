@@ -264,9 +264,16 @@ def fit_frozen_box_fit(
 
 
 def assert_crosswalk_exact(crosswalk_dir: Path) -> dict[str, Any]:
-    """Assert every player-crosswalk row is ``exact``; return counts and hashes."""
+    """Assert every player-crosswalk row is ``exact``; return counts and hashes.
+
+    When ``crosswalk_manifest.json`` is present (both real bundles carry
+    one), the player/team game-log SHA-256s — and the player-crosswalk
+    SHA-256 when pinned — must match its ``outputs`` pins before any log
+    is loaded (NB-2, review r1). Fails closed on any mismatch.
+    """
     crosswalk_path = crosswalk_dir / "player_crosswalk.parquet"
     logs_path = crosswalk_dir / "player_game_logs.parquet"
+    team_logs_path = crosswalk_dir / "team_game_logs.parquet"
     with duckdb.connect() as conn:
         rows = conn.execute(
             "SELECT CAST(match_status AS VARCHAR), count(*) FROM read_parquet(?) "
@@ -276,11 +283,79 @@ def assert_crosswalk_exact(crosswalk_dir: Path) -> dict[str, Any]:
     counts = {str(k): int(v) for k, v in rows}
     if set(counts) != {"exact"}:
         raise ValueError(f"player crosswalk is not all-exact: {counts}")
-    return {
+    hashes = {
         "player_crosswalk_sha256": sha256_file(crosswalk_path),
         "player_game_logs_sha256": sha256_file(logs_path),
-        "match_status_counts": counts,
+        "team_game_logs_sha256": sha256_file(team_logs_path),
     }
+    manifest_path = crosswalk_dir / "crosswalk_manifest.json"
+    if manifest_path.exists():
+        outputs = json.loads(manifest_path.read_text(encoding="utf-8")).get("outputs", {})
+        required = {
+            "player_game_logs.parquet": hashes["player_game_logs_sha256"],
+            "team_game_logs.parquet": hashes["team_game_logs_sha256"],
+        }
+        for name, actual in required.items():
+            entry = outputs.get(name)
+            if not isinstance(entry, dict) or entry.get("sha256") != actual:
+                raise ValueError(
+                    f"crosswalk manifest pin mismatch for {name}: "
+                    f"manifest={None if entry is None else entry.get('sha256')} actual={actual}"
+                )
+        pinned = outputs.get("player_crosswalk.parquet")
+        if pinned is not None and (
+            not isinstance(pinned, dict)
+            or pinned.get("sha256") != hashes["player_crosswalk_sha256"]
+        ):
+            raise ValueError("crosswalk manifest pin mismatch for player_crosswalk.parquet")
+        hashes["crosswalk_manifest_sha256"] = sha256_file(manifest_path)
+    return {**hashes, "match_status_counts": counts}
+
+
+def resolve_feed_dirs(
+    *,
+    feed_dir: Path | None,
+    reconciled_dir: Path | None,
+    crosswalk_dir: Path | None,
+) -> tuple[Path, Path]:
+    """Resolve a #675 live-feed root (``reconciled/`` + ``crosswalk/``) or explicit dirs."""
+    if feed_dir is not None:
+        reconciled_dir = reconciled_dir or feed_dir / "reconciled"
+        crosswalk_dir = crosswalk_dir or feed_dir / "crosswalk"
+        for sub in (reconciled_dir, crosswalk_dir):
+            if not sub.is_dir():
+                raise ValueError(f"--feed-dir subdir does not exist: {sub}")
+    if reconciled_dir is None or crosswalk_dir is None:
+        raise ValueError("reconciled_dir and crosswalk_dir are required (or pass --feed-dir)")
+    return reconciled_dir, crosswalk_dir
+
+
+def reconciled_games_before(analysis: Analysis, cutoff: date, *, season: int = 2026) -> set[str]:
+    """Reconciled-feed game IDs with possessions strictly before ``cutoff``."""
+    rows = analysis.rows
+    mask = (rows.season == season) & (rows.day < cutoff.toordinal())
+    return {rows.game_ids[int(g)] for g in np.unique(rows.game[mask])}
+
+
+def box_games_before(appearances: Sequence[Appearance], cutoff: date) -> set[str]:
+    return {a.game_id for a in appearances if a.game_date < cutoff}
+
+
+def assert_box_covers_reconciled(
+    analysis: Analysis, logs_2026: Sequence[Appearance], cutoff: date
+) -> None:
+    """Fail closed if any pre-origin reconciled game lacks box appearances (NB-1).
+
+    Guards against mismatched reconciled/crosswalk pairing (e.g. upgrading
+    ``--reconciled-dir`` while forgetting ``--crosswalk-dir``).
+    """
+    missing = reconciled_games_before(analysis, cutoff) - box_games_before(logs_2026, cutoff)
+    if missing:
+        shown = sorted(missing)[:5]
+        raise ValueError(
+            f"box logs do not cover {len(missing)} pre-origin reconciled game(s) "
+            f"before {cutoff.isoformat()} (crosswalk/reconciled pairing mismatch?): {shown}"
+        )
 
 
 def load_box_logs(directory: Path, season_start_year: int) -> list[Appearance]:
@@ -501,12 +576,16 @@ def produce_2026(
     *,
     raw: Path,
     processed: Path,
-    crosswalk_dir: Path,
-    reconciled_dir: Path,
+    crosswalk_dir: Path | None = None,
+    reconciled_dir: Path | None = None,
+    feed_dir: Path | None = None,
     output_root: Path,
     origins: Sequence[date],
     temp_dir: Path | None = None,
 ) -> dict[str, Any]:
+    reconciled_dir, crosswalk_dir = resolve_feed_dirs(
+        feed_dir=feed_dir, reconciled_dir=reconciled_dir, crosswalk_dir=crosswalk_dir
+    )
     started = time.perf_counter()
     selection, input_paths, input_sha = load_frozen_selection(processed)
     kalman_params = validation._load_kalman_params(input_paths[validation.SKILLS_BENCH.name])
@@ -554,6 +633,10 @@ def produce_2026(
         analysis = _loads(Path(tmp))
     all_apps = [a for s in sorted(all_logs) for a in all_logs[s]]
     tracker = KalmanSkillTracker(all_apps, kalman_params, birthdates)
+
+    # NB-1 fail-closed pairing check for every origin, before any output.
+    for cutoff in sorted(origins):
+        assert_box_covers_reconciled(analysis, logs_2026, cutoff)
 
     git = _git_info(_repo_root())
     summaries: list[dict[str, Any]] = []
@@ -607,6 +690,7 @@ def produce_2026(
                 **{k: v for k, v in crosswalk_info.items() if k.endswith("sha256")},
             },
             "reconciled_dir": str(reconciled_dir),
+            "feed_dir": None if feed_dir is None else str(feed_dir),
             "crosswalk_match_status_counts": crosswalk_info["match_status_counts"],
             "git": git,
             "fit_seconds": round(fit_seconds, 3),
@@ -741,6 +825,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--processed", type=Path, default=Path("data/processed"))
     parser.add_argument("--reconciled-dir", type=Path, default=None)
     parser.add_argument("--crosswalk-dir", type=Path, default=None)
+    parser.add_argument(
+        "--feed-dir",
+        type=Path,
+        default=None,
+        help="one #675 live-feed root holding reconciled/ + crosswalk/ (documented daily path)",
+    )
     parser.add_argument("--output-root", type=Path, default=None)
     parser.add_argument("--origins", default="2026-11-15,2026-11-30")
     parser.add_argument("--temp-dir", type=Path, default=None)
@@ -772,18 +862,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(report, indent=2, sort_keys=True))
         return 0
 
-    reconciled_dir = args.reconciled_dir or (
-        processed / "2026-27" / "issue-304-silver-reconciled-v1"
-    )
-    crosswalk_dir = args.crosswalk_dir or (
-        processed / "2026-27" / "issue-303-espn-box-crosswalk-v1"
-    )
+    reconciled_dir = args.reconciled_dir
+    crosswalk_dir = args.crosswalk_dir
+    if args.feed_dir is None:
+        reconciled_dir = reconciled_dir or (
+            processed / "2026-27" / "issue-304-silver-reconciled-v1"
+        )
+        crosswalk_dir = crosswalk_dir or (processed / "2026-27" / "issue-303-espn-box-crosswalk-v1")
     output_root = args.output_root or (processed / "2026-27" / "darko-live-v1")
     summaries = produce_2026(
         raw=args.raw,
         processed=processed,
         crosswalk_dir=crosswalk_dir,
         reconciled_dir=reconciled_dir,
+        feed_dir=args.feed_dir,
         output_root=output_root,
         origins=_parse_dates(args.origins),
         temp_dir=args.temp_dir,
