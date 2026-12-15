@@ -28,6 +28,9 @@ openrapm = [
     "scikit-learn==1.9.1",
 ]
 
+availability = [
+    "pypdf==6.21.4",
+]
 rapm = [
     "numpy>=1.26,<3",
     "scipy>=1.15,<2",
