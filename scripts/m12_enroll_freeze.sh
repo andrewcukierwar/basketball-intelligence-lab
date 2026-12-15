@@ -9,7 +9,14 @@
 #
 # Run this on 2026-12-31 ET (window [2026-12-29 ET, first tip
 # 2027-01-01 17:00 ET)); non-dry runs outside that window are refused
-# before any step executes. --dry-run rehearses the identical sequence
+# before any step executes. IMPORTANT: run NON-DRY from the
+# data-bearing main checkout (this script under ROOT/scripts). The
+# module's own freeze/verify EPM recompute derives its root from the
+# module location, so a non-dry run from a dataless worktree would
+# refuse at freeze (fail-closed, after a wasted re-pin) even though
+# this script's explicit --repo-root digest succeeds. Dry runs from a
+# worktree are fine (--allow-missing-repin bypasses that check).
+# --dry-run rehearses the identical sequence
 # without enrolling: the burn-in gate result is recorded but does not
 # abort, and freeze passes --allow-missing-repin (status
 # dry_run_not_enrollable) even though a re-pin was taken and verified.
@@ -142,8 +149,12 @@ export MKL_NUM_THREADS="${MKL_NUM_THREADS:-2}"
 
 run_stamp="$(date -u '+%Y%m%dT%H%M%SZ')"
 run_dir="$out_root/$run_stamp"
-if [ -e "$run_dir" ]; then fail "refusing to reuse existing run dir: $run_dir"; fi
-mkdir -p "$run_dir"
+# Exclusive run-dir creation: atomic mkdir of the final component (no
+# -p), so a same-second double invocation cannot share a run dir.
+mkdir -p "$out_root"
+if ! mkdir "$run_dir" 2>/dev/null; then
+  fail "refusing to reuse existing run dir: $run_dir"
+fi
 burnin_out="${burnin_out:-$run_dir/burnin}"
 repin_dir="$run_dir/repin"
 freeze_dir="$run_dir/freeze"

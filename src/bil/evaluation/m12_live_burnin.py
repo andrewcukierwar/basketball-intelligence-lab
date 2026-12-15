@@ -20,7 +20,13 @@ and the lean-daily qualification job (#679 via ``scripts/m12_lean_daily.sh``):
   ``sealed_on_time_with_verified_receipt / scheduled >= 0.95`` overall
   (per-day fractions reported), and exits 0 (pass), 3 (gate fail) or
   2 (error). It writes ``<out>/summary/<D1>_<D2>.json`` exclusive-create
-  and prints a short markdown table for posting to #668.
+  and prints a short markdown table for posting to #668. Review r1:
+  summary NEVER trusts stored booleans/counts -- it always loads the
+  schedule, cross-checks every day file's game set against it
+  (missing/extra/duplicates fail closed), re-derives each game's
+  countable status from `sealer_status` + receipt ok, and re-verifies
+  receipts fresh via #678 at summary time (the robust option chosen
+  over merely re-deriving). Every error path exits 2.
 
 Join rule for #489 captures (Documented from the store layouts): captures
 carry ESPN event ids, the schedule carries NBA game ids, and no id map is
@@ -413,6 +419,8 @@ def scan_market_captures(
             payload, payload_error = _read_json(eval_store / payload_rel)
             if payload_error is None:
                 _merge_event_info(event_info, _scoreboard_events(payload), errors)
+            else:
+                errors.append(f"market payload object unreadable ({eval_store / payload_rel})")
         rows_rel = body.get("rows_object")
         accepted = body.get("accepted")
         if not isinstance(rows_rel, str) or not rows_rel or not isinstance(accepted, int):
@@ -471,7 +479,8 @@ def map_events_to_games(
     """Join ESPN events to scheduled games by tip instant (+ teams on ties).
 
     Returns ``{event_id: {game_id, method}}`` with method one of
-    ``tip+teams`` / ``tip_unique`` / ``ambiguous`` / ``unmatched``.
+    ``tip+teams`` / ``tip_unique`` / ``ambiguous`` / ``unmatched`` /
+    ``team_mismatch`` (known teams veto every tip candidate).
     """
     by_tip: dict[datetime, list[Mapping[str, Any]]] = {}
     for game in games:
@@ -491,21 +500,26 @@ def map_events_to_games(
             if not candidates:
                 out[event_id] = {"game_id": None, "method": "unmatched"}
                 continue
-        if len(candidates) == 1:
-            out[event_id] = {"game_id": str(candidates[0]["game_id"]), "method": "tip_unique"}
-            continue
         home_id = _abbr_to_nba_id(str(event_info[event_id].get("home_abbr") or ""))
         away_id = _abbr_to_nba_id(str(event_info[event_id].get("away_abbr") or ""))
+        # B3: any KNOWN team side must match. A known mismatch vetoes the
+        # candidate(s) outright -- even at a unique tip instant a
+        # demonstrably wrong-timers event counts for no game.
         matched = [
             g
             for g in candidates
-            if home_id is not None
-            and away_id is not None
-            and str(g["home_team_id"]) == home_id
-            and str(g["away_team_id"]) == away_id
+            if (home_id is None or str(g["home_team_id"]) == home_id)
+            and (away_id is None or str(g["away_team_id"]) == away_id)
         ]
-        if len(matched) == 1:
-            out[event_id] = {"game_id": str(matched[0]["game_id"]), "method": "tip+teams"}
+        if not matched:
+            out[event_id] = {"game_id": None, "method": "team_mismatch"}
+        elif len(matched) == 1:
+            method = (
+                "tip+teams"
+                if len(candidates) > 1 and home_id is not None and away_id is not None
+                else "tip_unique"
+            )
+            out[event_id] = {"game_id": str(matched[0]["game_id"]), "method": method}
         else:
             out[event_id] = {"game_id": None, "method": "ambiguous"}
     return out
@@ -734,6 +748,7 @@ def build_day_report(
     }
     ambiguous = sorted(e for e, m in event_map.items() if m["method"] == "ambiguous")
     unmatched = sorted(e for e, m in event_map.items() if m["method"] == "unmatched")
+    team_mismatch = sorted(e for e, m in event_map.items() if m["method"] == "team_mismatch")
     generated = (now or datetime.now(UTC)).astimezone(UTC)
     return {
         "version": VERSION,
@@ -750,6 +765,7 @@ def build_day_report(
             "event_ids_mapped": sorted(e for e, m in event_map.items() if m["game_id"]),
             "ambiguous_event_ids": ambiguous,
             "unmatched_event_ids": unmatched,
+            "team_mismatch_event_ids": team_mismatch,
             "errors": funnel_errors
             + list(lineup_scan["errors"])
             + list(market_scan["errors"])
@@ -772,6 +788,102 @@ def write_day_report(out_root: Path, report: Mapping[str, Any]) -> Path:
     return write_json_exclusive(out_root / "day" / f"{day_text}.json", report)
 
 
+def _stored_receipt_ok(game: Mapping[str, Any]) -> bool:
+    receipt = game.get("receipt")
+    return isinstance(receipt, Mapping) and receipt.get("ok") is True
+
+
+def _derive_sealed_verified(game: Mapping[str, Any], receipt_ok: bool | None = None) -> bool:
+    """Countable gate status, re-derived -- never the stored boolean.
+
+    ``sealer_status == "sealed_on_time"`` AND receipt ok (fresh
+    re-verification when ``receipt_ok`` is supplied by summary, else the
+    day file's recorded `receipt.ok`). Missing/malformed fields fail closed.
+    """
+    effective_ok = _stored_receipt_ok(game) if receipt_ok is None else bool(receipt_ok)
+    return bool(game.get("sealer_status") == "sealed_on_time" and effective_ok)
+
+
+def _game_ids(games: Sequence[Any], label: str) -> list[str]:
+    ids: list[str] = []
+    for game in games:
+        if (
+            not isinstance(game, Mapping)
+            or not isinstance(game.get("game_id"), str)
+            or not game.get("game_id")
+        ):
+            raise ValueError(f"{label}: game record lacks a game_id")
+        ids.append(str(game["game_id"]))
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for gid in ids:
+        if gid in seen and gid not in duplicates:
+            duplicates.append(gid)
+        seen.add(gid)
+    if duplicates:
+        raise ValueError(f"{label}: duplicate game_id(s) in day file: {sorted(duplicates)}")
+    return ids
+
+
+def _recomputed_counts(games: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """Counts re-derived from per-game fields (stored receipt.ok basis)."""
+    return {
+        "scheduled": len(games),
+        "sealed_on_time": sum(1 for g in games if g.get("sealer_status") == "sealed_on_time"),
+        "sealed_on_time_with_verified_receipt": sum(1 for g in games if _derive_sealed_verified(g)),
+        "missed_origin": sum(1 for g in games if g.get("sealer_status") == "missed_origin"),
+        "pending": sum(1 for g in games if g.get("sealer_status") == "pending"),
+        "absent": sum(1 for g in games if g.get("sealer_status") == "absent"),
+        "failed": sum(1 for g in games if g.get("sealer_status") == "failed"),
+        "lineup_present": sum(
+            1
+            for g in games
+            if isinstance(g.get("lineup"), Mapping) and g["lineup"].get("present") is True
+        ),
+        "market_present": sum(
+            1
+            for g in games
+            if isinstance(g.get("market"), Mapping) and g["market"].get("present") is True
+        ),
+    }
+
+
+def _validate_day_file_integrity(body: Mapping[str, Any], label: str) -> list[Mapping[str, Any]]:
+    """Structural integrity: unique ids, boolean/count consistency (fail closed)."""
+    games_raw = body.get("games")
+    if not isinstance(games_raw, list):
+        raise ValueError(f"{label}: day file lacks games list")
+    _game_ids(games_raw, label)
+    games: list[Mapping[str, Any]] = [g for g in games_raw if isinstance(g, Mapping)]
+    counts = body.get("counts")
+    if not isinstance(counts, Mapping):
+        raise ValueError(f"{label}: day file lacks counts block")
+    recomputed = _recomputed_counts(games)
+    for key, expected in sorted(recomputed.items()):
+        if counts.get(key) != expected:
+            raise ValueError(
+                f"{label}: counts.{key}={counts.get(key)!r} inconsistent with games "
+                f"(recomputed {expected})"
+            )
+    for game in games:
+        stored_bool = game.get("sealed_on_time_with_verified_receipt")
+        if stored_bool is not None and bool(stored_bool) != _derive_sealed_verified(game):
+            raise ValueError(
+                f"{label}: game {game.get('game_id')}: stored "
+                "sealed_on_time_with_verified_receipt inconsistent with "
+                "sealer_status + receipt.ok"
+            )
+        for field in ("lineup", "market"):
+            block = game.get(field)
+            if isinstance(block, Mapping) and "count" in block:
+                if bool(block.get("present")) != (int(block.get("count") or 0) > 0):
+                    raise ValueError(
+                        f"{label}: game {game.get('game_id')}: {field}.present "
+                        "inconsistent with count"
+                    )
+    return games
+
+
 def load_day_report(path: Path, *, expected_date: date) -> dict[str, Any]:
     body, error = _read_json(path)
     if error is not None or not isinstance(body, dict):
@@ -780,16 +892,39 @@ def load_day_report(path: Path, *, expected_date: date) -> dict[str, Any]:
         raise ValueError(f"day file version/issue mismatch ({path})")
     if body.get("date") != expected_date.isoformat():
         raise ValueError(f"day file date {body.get('date')!r} != {expected_date} ({path})")
-    if not isinstance(body.get("games"), list):
-        raise ValueError(f"day file lacks games list ({path})")
+    _validate_day_file_integrity(body, str(path))
     return body
 
 
-def _day_aggregates(report: Mapping[str, Any]) -> dict[str, Any]:
-    games = report.get("games") or []
+def _day_aggregates(
+    report: Mapping[str, Any],
+    *,
+    expected_game_ids: Sequence[str] | None = None,
+    fresh_receipt_ok: Mapping[str, bool] | None = None,
+) -> dict[str, Any]:
+    label = f"day {report.get('date')}"
+    games = _validate_day_file_integrity(report, label)
+    if expected_game_ids is not None:
+        actual_ids = _game_ids(games, label)
+        expected_set = {str(g) for g in expected_game_ids}
+        missing = sorted(expected_set - set(actual_ids))
+        extra = sorted(set(actual_ids) - expected_set)
+        if missing or extra:
+            raise ValueError(
+                f"{label}: game set differs from schedule (missing={missing}, extra={extra})"
+            )
     scheduled = len(games)
     sealed_verified = sum(
-        1 for g in games if isinstance(g, Mapping) and g.get("sealed_on_time_with_verified_receipt")
+        1
+        for g in games
+        if _derive_sealed_verified(
+            g,
+            receipt_ok=(
+                fresh_receipt_ok.get(str(g["game_id"]), False)
+                if fresh_receipt_ok is not None
+                else None
+            ),
+        )
     )
     lineup_present = sum(
         1
@@ -830,10 +965,37 @@ def _day_aggregates(report: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def summarize_reports(
-    reports: Sequence[Mapping[str, Any]], *, start: date, end: date
+    reports: Sequence[Mapping[str, Any]],
+    *,
+    start: date,
+    end: date,
+    expected_games_by_day: Mapping[str, Sequence[str]] | None = None,
+    fresh_receipt_ok_by_day: Mapping[str, Mapping[str, bool]] | None = None,
 ) -> dict[str, Any]:
-    """Range summary + 95% gate from day reports (recomputed from games)."""
-    days = [_day_aggregates(r) for r in reports]
+    """Range summary + 95% gate, re-derived from per-game fields.
+
+    Stored booleans/counts are never trusted: each game's countable
+    status is re-derived from `sealer_status` + receipt ok (the CLI
+    summary path always supplies FRESH receipt re-verification via the
+    #678 verifier plus the schedule game set per day, cross-checked
+    missing/extra/duplicates fail-closed).
+    """
+    days = [
+        _day_aggregates(
+            r,
+            expected_game_ids=(
+                expected_games_by_day.get(str(r["date"]))
+                if expected_games_by_day is not None
+                else None
+            ),
+            fresh_receipt_ok=(
+                fresh_receipt_ok_by_day.get(str(r["date"]))
+                if fresh_receipt_ok_by_day is not None
+                else None
+            ),
+        )
+        for r in reports
+    ]
     scheduled = sum(int(d["scheduled"]) for d in days)
     sealed_verified = sum(int(d["sealed_on_time_with_verified_receipt"]) for d in days)
     lineup_present = sum(int(d["lineup_present"]) for d in days)
@@ -1032,6 +1194,20 @@ def _cmd_day(args: argparse.Namespace) -> int:
     return 0
 
 
+def _fresh_receipt_ok(
+    sealer_root: Path, day: date, verify_fn: VerifyFn | None = None
+) -> dict[str, bool]:
+    """Fresh #678 receipt verdicts for summary (never trust day files)."""
+    verify = (verify_fn or _default_verify)(sealer_root, day)
+    results = verify.get("results") if isinstance(verify, Mapping) else None
+    out: dict[str, bool] = {}
+    if isinstance(results, list):
+        for record in results:
+            if isinstance(record, Mapping) and record.get("game_id"):
+                out[str(record["game_id"])] = record.get("ok") is True
+    return out
+
+
 def _cmd_summary(args: argparse.Namespace) -> int:
     paths = _resolve_paths(args)
     start = date.fromisoformat(args.start)
@@ -1039,15 +1215,20 @@ def _cmd_summary(args: argparse.Namespace) -> int:
     if end < start:
         raise ValueError(f"summary end {end} precedes start {start}")
     require_outside_repo(paths["out_root"] / "summary" / "placeholder.json")
-    rows_cache: list[dict[str, Any]] | None = None
+    # B1: the schedule is ALWAYS loaded and cross-checked, even when
+    # every day file already exists (no fast path trusting artifacts).
+    rows = _load_rows(paths["schedule"])
+    expected_games_by_day: dict[str, list[str]] = {
+        (start + timedelta(days=i)).isoformat(): [
+            str(g["game_id"]) for g in scheduled_games_for_day(rows, start + timedelta(days=i))
+        ]
+        for i in range((end - start).days + 1)
+    }
 
     def compute_day(day: date) -> Mapping[str, Any]:
-        nonlocal rows_cache
-        if rows_cache is None:
-            rows_cache = _load_rows(paths["schedule"])
         return build_day_report(
             day=day,
-            schedule_rows=rows_cache,
+            schedule_rows=rows,
             schedule_label=str(paths["schedule"]),
             sealer_root=paths["sealer_root"],
             capture_store=paths["capture_store"],
@@ -1055,18 +1236,24 @@ def _cmd_summary(args: argparse.Namespace) -> int:
             lean_root=paths["lean_root"],
         )
 
-    # Fast path: every day file already present -> no schedule read needed.
-    missing = [
-        start + timedelta(days=i)
-        for i in range((end - start).days + 1)
-        if not (
-            paths["out_root"] / "day" / f"{(start + timedelta(days=i)).isoformat()}.json"
-        ).is_file()
-    ]
-    if missing and not paths["schedule"].is_file():
-        raise FileNotFoundError(f"schedule parquet not found: {paths['schedule']}")
     reports, recomputed = ensure_range_days(paths["out_root"], start, end, compute_day)
-    summary = summarize_reports(reports, start=start, end=end)
+    # B1 (robust option chosen): re-verify receipts NOW via #678 and
+    # derive the gate from sealer_status + fresh receipt ok; stored
+    # day-file booleans/counts are cross-checked for integrity but
+    # never counted.
+    fresh_receipt_ok_by_day: dict[str, dict[str, bool]] = {
+        (start + timedelta(days=i)).isoformat(): _fresh_receipt_ok(
+            paths["sealer_root"], start + timedelta(days=i)
+        )
+        for i in range((end - start).days + 1)
+    }
+    summary = summarize_reports(
+        reports,
+        start=start,
+        end=end,
+        expected_games_by_day=expected_games_by_day,
+        fresh_receipt_ok_by_day=fresh_receipt_ok_by_day,
+    )
     summary["recomputed_days"] = recomputed
     summary["day_files"] = [
         str(paths["out_root"] / "day" / f"{d.isoformat()}.json")
@@ -1109,8 +1296,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return int(args.func(args))
-    except (ValueError, FileNotFoundError, OSError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+    except Exception as exc:  # B2: every error path exits 2 (duckdb etc.)
+        print(f"error: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
 
 

@@ -441,6 +441,8 @@ def _minimal_day_report(
         games.append(
             {
                 "game_id": f"0022600{index:03d}",
+                "sealer_status": "sealed_on_time" if sealed else "missed_origin",
+                "receipt": {"ok": sealed},
                 "sealed_on_time_with_verified_receipt": sealed,
                 "lineup": {"present": index < lineup},
                 "market": {"present": False},
@@ -460,6 +462,7 @@ def _minimal_day_report(
         "issue": burnin.ISSUE,
         "date": day.isoformat(),
         "games": games,
+        "counts": burnin._recomputed_counts(games),
         "lean": {
             "status": "recorded" if epm_peak is not None else "no_evidence_for_date",
             "arms": arms,
@@ -506,53 +509,70 @@ def test_summary_gate_boundary_and_aggregation(tmp_path: Path) -> None:
     assert empty["sealed_fraction"] is None
 
 
-def test_summary_cli_exit_codes_and_recompute(tmp_path: Path) -> None:
+def _write_schedule_parquet(path: Path, day: date, game_ids: list[str]) -> Path:
+    duckdb = pytest.importorskip("duckdb")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with duckdb.connect() as connection:
+        connection.execute(
+            "CREATE TABLE sched (game_id VARCHAR, game_date DATE, start_time TIMESTAMPTZ, "
+            "home_team_id VARCHAR, away_team_id VARCHAR, neutral_site BOOLEAN)"
+        )
+        for gid in game_ids:
+            connection.execute(
+                "INSERT INTO sched VALUES (?, ?, ?, '1610612739', '1610612759', false)",
+                [gid, day, datetime(2026, 12, 16, 20, 0, tzinfo=ET)],
+            )
+        connection.execute("COPY sched TO ? (FORMAT PARQUET)", [str(path)])
+    return path
+
+
+def _stub_fresh_ok(monkeypatch: pytest.MonkeyPatch, ok_ids: set[str]) -> None:
+    monkeypatch.setattr(
+        burnin,
+        "_fresh_receipt_ok",
+        lambda root, day: {gid: gid in ok_ids for gid in ok_ids},
+    )
+
+
+def test_summary_cli_exit_codes_and_recompute(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     out_root = tmp_path / "burnin-out"
     day1 = date(2026, 12, 16)
-    assert burnin.write_day_report(
-        out_root,
-        _minimal_day_report(day1, [True] * 19 + [False], epm_peak=1000.0),  # type: ignore[arg-type]
-    )
-    rc = burnin.main(
-        [
-            "summary",
-            "--start",
-            day1.isoformat(),
-            "--end",
-            day1.isoformat(),
-            "--out-root",
-            str(out_root),
-            "--schedule",
-            str(tmp_path / "no-schedule-needed.parquet"),
-        ]
-    )
+    report = _minimal_day_report(day1, [True] * 19 + [False], epm_peak=1000.0)
+    game_ids = [g["game_id"] for g in report["games"]]
+    schedule = _write_schedule_parquet(tmp_path / "schedule.parquet", day1, game_ids)
+    _stub_fresh_ok(monkeypatch, set(game_ids[:19]))
+    assert burnin.write_day_report(out_root, report)  # type: ignore[arg-type]
+    args = [
+        "summary",
+        "--start",
+        day1.isoformat(),
+        "--end",
+        day1.isoformat(),
+        "--out-root",
+        str(out_root),
+        "--schedule",
+        str(schedule),
+        "--sealer-root",
+        str(tmp_path / "sealed"),
+    ]
+    rc = burnin.main(args)
     assert rc == 0
     summary_path = out_root / "summary" / f"{day1.isoformat()}_{day1.isoformat()}.json"
     assert summary_path.is_file()
     # Exclusive-create: a second identical summary run refuses (exit 2).
-    rc_again = burnin.main(
-        [
-            "summary",
-            "--start",
-            day1.isoformat(),
-            "--end",
-            day1.isoformat(),
-            "--out-root",
-            str(out_root),
-            "--schedule",
-            str(tmp_path / "no-schedule-needed.parquet"),
-        ]
-    )
-    assert rc_again == 2
+    assert burnin.main(args) == 2
 
 
-def test_summary_cli_gate_failure_exit_3(tmp_path: Path) -> None:
+def test_summary_cli_gate_failure_exit_3(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     out_root = tmp_path / "burnin-out-fail"
     day1 = date(2026, 12, 16)
-    burnin.write_day_report(
-        out_root,
-        _minimal_day_report(day1, [True] * 5 + [False] * 5),  # type: ignore[arg-type]
-    )
+    report = _minimal_day_report(day1, [True] * 5 + [False] * 5)
+    game_ids = [g["game_id"] for g in report["games"]]
+    schedule = _write_schedule_parquet(tmp_path / "schedule.parquet", day1, game_ids)
+    _stub_fresh_ok(monkeypatch, set(game_ids[:5]))
+    burnin.write_day_report(out_root, report)  # type: ignore[arg-type]
     rc = burnin.main(
         [
             "summary",
@@ -563,10 +583,227 @@ def test_summary_cli_gate_failure_exit_3(tmp_path: Path) -> None:
             "--out-root",
             str(out_root),
             "--schedule",
-            str(tmp_path / "missing.parquet"),
+            str(schedule),
+            "--sealer-root",
+            str(tmp_path / "sealed"),
         ]
     )
     assert rc == 3
+
+
+# --- Review r1 regressions ------------------------------------------------------
+
+
+def test_b1_flipped_stored_boolean_never_passes_gate() -> None:
+    day1 = date(2026, 12, 16)
+    forged = _minimal_day_report(day1, [False])
+    forged["games"][0]["sealed_on_time_with_verified_receipt"] = True  # reviewer attack 1
+    with pytest.raises(ValueError, match="inconsistent"):
+        burnin.summarize_reports([forged], start=day1, end=day1)
+    # Even with counts also forged to match, re-derivation from
+    # sealer_status + receipt.ok (both false here) fails the gate.
+    forged2 = _minimal_day_report(day1, [False])
+    forged2["games"][0]["sealed_on_time_with_verified_receipt"] = True
+    forged2["counts"]["sealed_on_time_with_verified_receipt"] = 1
+    with pytest.raises(ValueError, match="inconsistent"):
+        burnin.summarize_reports([forged2], start=day1, end=day1)
+
+
+def test_b1_duplicate_game_ids_rejected() -> None:
+    day1 = date(2026, 12, 16)
+    forged = _minimal_day_report(day1, [True] * 19)
+    forged["games"] = [forged["games"][0]] * 19  # reviewer attack 3
+    with pytest.raises(ValueError, match="duplicate"):
+        burnin.summarize_reports([forged], start=day1, end=day1)
+
+
+def test_b1_inconsistent_counts_rejected(tmp_path: Path) -> None:
+    day1 = date(2026, 12, 16)
+    forged = _minimal_day_report(day1, [True])
+    forged["counts"]["scheduled"] = 999
+    path = tmp_path / "day.json"
+    path.write_text(json.dumps(forged), encoding="utf-8")
+    with pytest.raises(ValueError, match="inconsistent"):
+        burnin.load_day_report(path, expected_date=day1)
+
+
+def test_b1_fresh_receipt_reverification_overrides_stored_ok() -> None:
+    day1 = date(2026, 12, 16)
+    report = _minimal_day_report(day1, [True])
+    # Stored receipt.ok=True, but fresh re-verification says no.
+    summary = burnin.summarize_reports(
+        [report],
+        start=day1,
+        end=day1,
+        expected_games_by_day={day1.isoformat(): [report["games"][0]["game_id"]]},
+        fresh_receipt_ok_by_day={day1.isoformat(): {report["games"][0]["game_id"]: False}},
+    )
+    assert summary["sealed_on_time_with_verified_receipt"] == 0
+    assert summary["gate"]["pass"] is False
+
+
+def test_b1_summary_cli_rejects_missing_and_extra_games(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    day1 = date(2026, 12, 16)
+    all_ids = ["0022600001", "0022600002", "0022600003"]
+    schedule = _write_schedule_parquet(tmp_path / "schedule.parquet", day1, all_ids)
+    _stub_fresh_ok(monkeypatch, set(all_ids))
+
+    def run_with(report_games: list[dict[str, Any]], label: str) -> int:
+        out_root = tmp_path / label
+        report = _minimal_day_report(day1, [True] * len(report_games))
+        report["games"] = report_games
+        report["counts"] = burnin._recomputed_counts(report_games)
+        burnin.write_day_report(out_root, report)  # type: ignore[arg-type]
+        return burnin.main(
+            [
+                "summary",
+                "--start",
+                day1.isoformat(),
+                "--end",
+                day1.isoformat(),
+                "--out-root",
+                str(out_root),
+                "--schedule",
+                str(schedule),
+                "--sealer-root",
+                str(tmp_path / "sealed"),
+            ]
+        )
+
+    full = _minimal_day_report(day1, [True] * 3)["games"]
+    # Missing: day file lists 1 of 3 scheduled games (reviewer attack 2).
+    assert run_with(full[:1], "out-missing") == 2
+    # Extra: day file lists a game absent from the schedule.
+    extra = full + [{**full[0], "game_id": "0022699999"}]
+    assert run_with(extra, "out-extra") == 2
+
+
+def test_b2_corrupt_schedule_exits_2_for_day_and_summary(tmp_path: Path) -> None:
+    bad = tmp_path / "not-a-parquet.parquet"
+    bad.write_text("this is not parquet\n", encoding="utf-8")
+    day_args = [
+        "day",
+        "--date",
+        DAY.isoformat(),
+        "--out-root",
+        str(tmp_path / "out-day"),
+        "--schedule",
+        str(bad),
+    ]
+    assert burnin.main(day_args) == 2
+    summary_args = [
+        "summary",
+        "--start",
+        DAY.isoformat(),
+        "--end",
+        DAY.isoformat(),
+        "--out-root",
+        str(tmp_path / "out-summary"),
+        "--schedule",
+        str(bad),
+    ]
+    assert burnin.main(summary_args) == 2
+
+
+def test_b2_unexpected_exception_exits_2(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(path: Path) -> Any:
+        raise RuntimeError("duckdb exploded")
+
+    monkeypatch.setattr(burnin, "_load_rows", boom)
+    rc = burnin.main(
+        [
+            "day",
+            "--date",
+            DAY.isoformat(),
+            "--out-root",
+            str(tmp_path / "out"),
+            "--schedule",
+            str(tmp_path / "schedule.parquet"),
+        ]
+    )
+    assert rc == 2
+
+
+def test_b3_unique_tip_team_mismatch_never_joins() -> None:
+    games = burnin.scheduled_games_for_day(_schedule_rows(), DAY)
+    # g3 is POR(home)/DEN(away) at TIP3; event claims CLE/SA at same tip.
+    event_info = {"EX": {"tip": TIP3.astimezone(UTC), "home_abbr": "CLE", "away_abbr": "SA"}}
+    mapping = burnin.map_events_to_games(event_info, games)
+    assert mapping["EX"] == {"game_id": None, "method": "team_mismatch"}
+    # One known mismatched side also vetoes.
+    one_side = {"EX": {"tip": TIP3.astimezone(UTC), "home_abbr": "CLE", "away_abbr": None}}
+    assert burnin.map_events_to_games(one_side, games)["EX"]["method"] == "team_mismatch"
+    # Matching teams at a unique tip still join.
+    ok = {"EX": {"tip": TIP3.astimezone(UTC), "home_abbr": "POR", "away_abbr": "DEN"}}
+    assert burnin.map_events_to_games(ok, games)["EX"] == {
+        "game_id": "0022600368",
+        "method": "tip_unique",
+    }
+
+
+def test_b3_wrong_teams_event_counts_nowhere_in_day_report(tmp_path: Path) -> None:
+    capture_store = tmp_path / "captures-wrong"
+    eval_store = tmp_path / "eval-wrong"
+    payload = {
+        "events": [
+            {
+                "id": "EWRONG",
+                "date": TIP3.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+                "competitions": [
+                    {
+                        "competitors": [
+                            {"homeAway": "home", "team": {"id": "5", "abbreviation": "CLE"}},
+                            {"homeAway": "away", "team": {"id": "24", "abbreviation": "SA"}},
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+    payload_bytes = (json.dumps(payload) + "\n").encode()
+    stamp = "20261215T220000Z"
+    manifest = {
+        "version": "local-capture-adr-0051-v1",
+        "job": "pregame-lineups",
+        "captured_utc": (TIP3 - timedelta(hours=1)).isoformat().replace("+00:00", "Z"),
+        "lineup_observed_utc_by_event": {
+            "EWRONG": (TIP3 - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+        },
+        "lineup_rows": 0,
+        "lineup_rows_object": None,
+        "entries": [
+            {
+                "key": "espn_scoreboard",
+                "ok": True,
+                "object_relpath": _store_object(capture_store, payload_bytes),
+            }
+        ],
+    }
+    mpath = capture_store / "captures" / "pregame-lineups" / stamp / "manifest.json"
+    mpath.parent.mkdir(parents=True)
+    mpath.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+    _write_market_capture(
+        eval_store,
+        stamp,
+        TIP3 - timedelta(hours=1),
+        [_market_row("EWRONG", TIP3, TIP3 - timedelta(hours=1), "5", "24")],
+    )
+    report = burnin.build_day_report(
+        day=DAY,
+        schedule_rows=_schedule_rows(),
+        sealer_root=tmp_path / "sealed-empty",
+        capture_store=capture_store,
+        eval_store=eval_store,
+        lean_root=tmp_path / "lean-empty",
+        verify_fn=lambda root, day: {"results": []},
+        now=NOW,
+    )
+    game3 = {g["game_id"]: g for g in report["games"]}["0022600368"]
+    assert game3["lineup"]["present"] is False
+    assert game3["market"]["present"] is False
+    assert report["captures"]["team_mismatch_event_ids"] == ["EWRONG"]
 
 
 def test_team_table_parity_with_crosswalk_source() -> None:
@@ -616,8 +853,10 @@ def test_enroll_script_io_boundary_and_repin_location() -> None:
     assert text.count("--repin-dir") >= 2
     assert "intended 2026-12-31" in text or "intended_2026-12-31" in text
     assert "nothing" in text.lower() and "ROOT/data" in text
-    # The script creates only the SSD run dir; it never mkdirs under data_root.
-    assert 'mkdir -p "$run_dir"' in text
+    # The script creates only the SSD run dir (exclusive final mkdir);
+    # it never mkdirs under data_root.
+    assert 'mkdir "$run_dir"' in text
+    assert 'mkdir -p "$run_dir"' not in text
     assert "mkdir" not in "".join(line for line in text.splitlines() if "data_root" in line)
 
 

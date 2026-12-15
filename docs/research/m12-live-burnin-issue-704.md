@@ -5,7 +5,7 @@
 Module: `src/bil/evaluation/m12_live_burnin.py`
 (`bil.evaluation.m12_live_burnin`, version `m12-live-burnin-issue-704-v1`).
 Script: `scripts/m12_enroll_freeze.sh`. Tests:
-`tests/test_m12_live_burnin.py` (16 synthetic tests). Real rehearsal
+`tests/test_m12_live_burnin.py` (25 synthetic tests). Real rehearsal
 outputs (outside the repo, exclusive-create) are listed under
 “Rehearsal evidence” below.
 
@@ -198,13 +198,22 @@ in both modes; only enrollability differs.
 Daily (Dec 16–30), after the morning sealer/capture/lean jobs:
 
 ```bash
-cd "/Volumes/Mini SSD/code/basketball-intelligence-lab"  # or the 704 worktree
-PYTHONPATH=src .venv/bin/python -m bil.evaluation.m12_live_burnin day \
+ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
+# NOTE: use ROOT's venv explicitly ($ROOT/.venv/bin/python). A bare
+# worktree (e.g. /private/tmp/bil-m12v2/704) has no .venv of its own.
+cd "$ROOT"   # or the 704 worktree for PYTHONPATH=src code; data defaults resolve to ROOT
+PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_live_burnin day \
   --date <YESTERDAY-ET> --out-root "/Volumes/Mini SSD/bil-m12v2-out/704"
-PYTHONPATH=src .venv/bin/python -m bil.evaluation.m12_live_burnin summary \
+PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_live_burnin summary \
   --start 2026-12-16 --end <YESTERDAY-ET> \
-  --out-root "/Volumes/Mini SSD/bil-m12v2-out/704"   # fresh out-root per posting if reused
+  --out-root "/Volumes/Mini SSD/bil-m12v2-out/704"
 ```
+
+Rerun semantics: outputs are exclusive-create, so re-running `day`
+for a date — or `summary` for a range — already present in an
+out-root refuses (exit 2). Refreshing a day or re-posting a summary
+needs a **fresh out-root** (or removing/moving the old file first,
+recorded on #668); there is no overwrite path.
 
 Post the printed markdown table to #668. Investigate any day with
 missed/absent sealer games, unverified receipts, or a lean
@@ -216,8 +225,17 @@ Enrollment eve (**2026-12-31 ET**, hard deadline before the first
 enrolled tip **2027-01-01 17:00 ET**):
 
 ```bash
+cd "/Volumes/Mini SSD/code/basketball-intelligence-lab"   # ROOT main checkout
 scripts/m12_enroll_freeze.sh            # non-dry; refuses outside the window
 ```
+
+**Run non-dry from the data-bearing main checkout** (review r1 N2):
+the script's own EPM recompute takes an explicit `repo_root` and
+works from a worktree, but the preregistration module's internal
+freeze/verify recompute derives its root from the module location —
+from a dataless worktree that returns empty and the enrollable
+freeze refuses (fail-closed, after a wasted re-pin). Dry runs from a
+worktree are unaffected (they bypass that classification check).
 
 Do not improvise around a refusal: a burn-in gate failure (empty/
 absent ranges are fatal in non-dry runs), a re-pin/freeze/verify
@@ -227,7 +245,8 @@ freeze requires the EPM final digest recomputed from
 `bil.models.epm.v2_live_2027` with `repo_root` pointing at the
 data-bearing checkout (the script resolves `--repo-root` to the main
 checkout when run from a dataless worktree, and passes it explicitly;
-verified working 2026-12-15 — empty only from a dataless cwd). After a
+verified working 2026-12-15 — empty only from a dataless cwd, and
+non-dry enrollment must still run from ROOT per above). After a
 successful non-dry run, record the manifest/canonical SHA-256 pair
 and `status.txt` SHA-256 from the run dir on #668/#680 before the
 first tip; verify once more offline (`verify` in the new run's log
