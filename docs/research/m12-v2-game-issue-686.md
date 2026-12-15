@@ -1,0 +1,203 @@
+# M12 v2 game model: multi-season warm start, context/pace/turnover head, OOF Platt probabilities (#686)
+
+**December 15, 2026 · Original design (lead-frozen) · retrospective replay (development evidence) · no prospective claim**
+
+Module: `src/bil/models/m12_direct_margin_v2.py` (`bil.models.m12_direct_margin_v2`, version
+`m12-direct-margin-v2-issue-686-v1`, SHA-256 `0b6fd9797de21033b30f220aaf467eb0d38d8fad28922c21726900e79be1cb1b`).
+Tests: `tests/test_m12_direct_margin_v2.py` (12 synthetic tests, data-free). Parent: #667.
+This module is additive: the frozen #570 module (`m12_direct_margin.py`) is imported and reused
+(slot-sum netdiff, fixture loader, key alignment helpers), never modified. Gold 2023–25 was
+previously inspected and Silver 2025–26 is development-exposed, so nothing here is a prospective
+claim and no margin result here can establish superior player attribution.
+
+Labels below: **Documented** = pinned artifact/file fact; **Experimental** = measured in this run;
+**Original** = the lead-frozen design choice in this module.
+
+## Scheme
+
+- **Ratings source (Original).** Any sha-pinned CSV carrying the v1 `RATING_FIELDNAMES` contract
+  (`bil.models.m12_impact`) for one or more seasons. `load_ratings_source` fails closed on a sha
+  mismatch, on a fold label mapping to more than one `season_start_year` (or vice versa), and on
+  any row whose `residual_fit_through` is on/after its `origin_date`. The season of a game selects
+  its fold; examples are built for **all** seasons present in the source, so the head for eval
+  season `Y` warm-starts on matured games from every earlier source season. No season/fold is
+  hardcoded — the same code path accepts the future Core-4 history+stress ratings (2012–2025)
+  without changes, subject to the loader-universe limitation below.
+- **Features (home minus away, natural units, known at origin; Original).**
+  `netdiff_slots` (minutes-weighted slot sum, identical to #570), `home_ind` (0 at neutral sites),
+  `rest_diff_cap3` (per-team `clip(rest_days−1,0,3)` diff, the #561 `extra_rest` transform),
+  `b2b_home`, `b2b_away`, `travel_away_log1p_km` (log1p of the away team's last-leg travel,
+  miles→km), `tz_shift_away` (away row's ledger `timezone_change_hours`), `altitude_flag`
+  (Denver/Salt Lake City venue and not neutral), `pace_dev = pace_rolling − 100`,
+  `netdiff_x_pace = netdiff_slots·(pace_rolling−100)/100`, and
+  `tov_diff_pace = pace_rolling·(tov_away − tov_home)`. Context is joined from the pinned
+  `game-context-v3-release` ledger (forecast fields only; postgame/coach fields excluded;
+  **Documented** manifest `a60ea834…48b`, parquet `a64505b7…6423`). Pace is the #553
+  `rolling_team` forecast (**Documented** units: per-48 possessions, ≈100 — the same scale as the
+  #536 frozen 99.928 team-game pace; it enters only through the centred terms above, never as a
+  per-100 rate). Missing context/pace/turnover values take flagged neutral substitutions
+  (0 / pace 100 / league prior 0.140) and are counted in the evidence, never dropped silently.
+- **Head (Original).** Ridge with unpenalized intercept and predeclared penalties only: **10** on
+  `netdiff_slots`, `home_ind`, `netdiff_x_pace` (the #570 block) and **100** on every
+  context/pace/turnover column (the #561 block). Weekly Monday checkpoints; a game trains only
+  when matured (`known_ord = day+1 < checkpoint`) and only from seasons `≤ eval_season`; below
+  30 matured games the labelled possession-form fallback (median-pace slope on netdiff) is used.
+  No tuning on any eval fold.
+- **Turnover channel (Documented reuse).** #640 `logistic_roles` (binomial logistic, base+role
+  features) refit weekly on strictly-earlier games (`weekly_walk_forward`, Monday refits) at the
+  published frozen `lam=1000` — not retuned here. In this run: 100/100 weekly fits OK, 0 failure
+  weeks, 9,036 team-game rates (**Experimental**). Both-sided-admitted coverage leaves ≈8% of
+  built games with a flagged prior-rate substitution on one side (392 home / 410 away of 4,910).
+- **Probability (Original).** Arm (a) uses frozen-sigma `Φ(pred/σ)`. Arms (b)/(c) use OOF Platt
+  calibration refit at each checkpoint on **earlier-season OOF margins only**:
+  `logit P = α + β·margin_hat/σ_cal`, where each earlier-season game's `margin_hat` is the
+  walk-forward prediction from the head frozen before its own week. The pool requires ≥200 games
+  and both outcomes, else the labelled identity fallback. Log loss, Brier and the in-slice
+  reliability slope (diagnostic recalibration slope; never used to recalibrate) are reported.
+- **Minutes (Documented reuse).** `pure39` (`team_outcomes.project_minutes`, the #536 parity view)
+  is primary for every historical arm. The pluggable `MinutesProvider` interface plus
+  `MappingAvailabilityMinutes` implement the availability view (#170/#489-style live records) for
+  arm (d); there is no historical availability backfill, so (d) is withheld with `n=0` here and is
+  exercised synthetically. Absent availability records withhold the game — they are never
+  silently replaced by the parity view.
+- **Arms (Original), identical games:** (a) `a_ratings_only` — ratings-only warm-started head;
+  (b) `b_context_calibrated` — (a) + rest/B2B/travel/tz/altitude/pace/interaction + Platt;
+  (c) `c_tov_calibrated` — (b) + turnover differential; (d) `d_availability` — (c) on availability
+  minutes (live/synthetic only, `n=0` historically).
+- **Evaluation (Original).** Gold 2023–24/2024–25 and Silver 2025–26 (exposed; decides nothing)
+  on identical regular-season keys vs the frozen ten-arm fixture ensemble, `team_daily`, and each
+  of the 10 M11 arms; paired Monday-week bootstrap (10,000 draws, seed 535, the #637
+  `m12_panels.paired_bootstrap` machinery); one declared Holm family on pooled Gold
+  (c vs ten-arm + c vs each of the 11 comparators). Dev folds 2021–22/2022–23 vs
+  `prior_only_team`/`b2b_control` run through `m12_panels.build_panel/score_panel` in
+  `dev_panel_evaluation` **when the ratings source covers both dev seasons**; with the #548 v1
+  ratings it does not (the exploratory 2022–23 fold is warm-start/OOF pool only), so the dev block
+  reports `available=False` with that reason and the Gold/Silver table below is the run.
+
+## Inputs (Documented pins, verified fail-closed in-run)
+
+| Input | Value |
+| --- | --- |
+| #548 ratings CSV | SHA-256 `7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6` (428,732 rows; folds 2022-exploratory/2023/2024/2025) |
+| #553 pace CSV | SHA-256 `d4e8631500acba4b66696c7c86b1483d6b91407f0e824549544ccefc1f4fdd02` (6,150 games, 2021–2025) |
+| Game-context ledger | manifest `a60ea834…48b`, parquet `a64505b7…6423` (seasons 2022–2025 read; 4,920 games paired, 0 missing) |
+| #536 fixture | `/private/tmp/bil570/reference-v1`, manifest `bc9e053b…520fb3f`; pinned ensemble MSE gaps 0.0 in-run |
+| Examples built | 4,910 (2022: 1,230 pool; 2023: 1,230; 2024: 1,225; 2025: 1,225); 10 loader games without a ratings origin; 1 stale-origin fallback; 6 neutral-site games; 0 pace fallbacks |
+
+Warm start is real in this run (**Experimental**): the first Gold 2023–24 checkpoint trains on
+1,230 matured 2022 games with no fallback — contrast #570, whose Gold 2023 opening pool was 0
+games (possession-form fallback for the opening weeks).
+
+## Results (Experimental; ΔRMSE = candidate − control, negative favours candidate)
+
+### Margin RMSE on identical keys
+
+| Scope (n) | (a) ratings-only | (b) +context/cal | (c) +TOV | ten-arm | team_daily |
+| --- | --- | --- | --- | --- | --- |
+| Gold 2023–24 (1,230) | 14.175 | 14.142 | 14.143 | 14.005 | 14.155 |
+| Gold 2024–25 (1,225) | 13.998 | 13.922 | 13.904 | 13.863 | 14.027 |
+| **Gold pooled (2,455)** | **14.087** | **14.033** | **14.024** | **13.934** | 14.091 |
+| Silver 2025–26* (1,225) | 14.630 | 14.596 | 14.567 | 14.414 | 14.544 |
+
+\* Silver is development-exposed and decides nothing. Pinned #570 comparators (published, not
+recomputed): `direct_game_trained` 14.093 Gold / 14.617 Silver; ten-arm 13.934 / 14.414
+(reproduced exactly in-run). Arm (a) at 14.087 sits essentially on #570's game-trained number —
+the differences (2022 warm pool, neutral-site home column) are not a like-for-like improvement
+claim.
+
+Pooled-Gold single arms (identical keys): ten-arm 13.934, bpm_bpm2 13.980, xpm 13.990,
+openrapm 14.010, epm_v2 14.021, arc 14.031, lebron 14.055, current_pulse 14.056, darko_dpm 14.061,
+ei_daily 14.086, team_daily 14.091, pipm_classic 14.360. Arm (c) is point-tied with most single
+arms (all week CIs span 0 except pipm_classic, Δ −0.336 [−0.523, −0.167], the one Holm rejection
+in the 12-test pooled family).
+
+### Ablation contrasts (paired Monday-week, 10,000 draws, seed 535)
+
+| Contrast | Gold 2023–24 | Gold 2024–25 | Gold pooled | Silver* |
+| --- | --- | --- | --- | --- |
+| (b) − (a) | −0.033 [−0.099, +0.032] | −0.077 [−0.129, −0.021] | **−0.054 [−0.097, −0.012]** | −0.034 [−0.106, +0.037] |
+| (c) − (b) | +0.001 [−0.024, +0.026] | −0.017 [−0.043, +0.009] | −0.008 [−0.026, +0.010] | −0.029 [−0.072, +0.018] |
+| (c) − ten-arm | +0.138 [+0.015, +0.259] | +0.041 [−0.038, +0.119] | +0.090 [+0.014, +0.166] | +0.153 [+0.025, +0.274] |
+
+Pooled-Gold Holm (12 tests): only `c − pipm_classic` rejects (adjusted p ≈ 0.000); `c − ten-arm`
+adjusted p = 0.213 (unadjusted week p = 0.019) — not Holm-significant.
+
+### Probabilities
+
+| Scope | (a) logloss / Brier / slope | (b) | (c) | ten-arm logloss (published #570) |
+| --- | --- | --- | --- | --- |
+| Gold pooled | 0.6086 / 0.2109 / 1.187 | 0.6056 / 0.2096 / 1.040 | 0.6055 / 0.2096 / 1.056 | 0.6016 |
+| Gold 2023–24 | 0.6122 / 0.2125 / 1.303 | 0.6097 / 0.2111 / 1.241 | 0.6107 / 0.2115 / 1.296 | — |
+| Gold 2024–25 | 0.6050 / 0.2093 / 1.103 | 0.6014 / 0.2080 / 0.925 | 0.6004 / 0.2078 / 0.928 | — |
+| Silver* | 0.6039 / 0.2080 / 1.161 | 0.6028 / 0.2078 / 0.946 | 0.6013 / 0.2072 / 0.959 | 0.5928 |
+
+Slopes are the in-slice diagnostic (never used to recalibrate). OOF Platt moves the pooled-Gold
+slope from 1.187 (a) to ≈1.04–1.06 (b/c), but the 2023–24 fold remains under-confident
+(1.24–1.30): calibration fit on the 2022 pool does not fully transfer to 2023–24. Fitted
+`β ≈ 1.6` (2023) / `≈2.0` (2024–25) is expected scale compensation for the sigmoid-vs-Φ form
+(`Φ(x) ≈ sigmoid(1.7x)`), not evidence about the margins themselves.
+
+### Pool season (not a dev claim)
+
+2022–23 exploratory-fold OOF diagnostics (warm-start pool only): (a) RMSE 12.905, (b) 12.921,
+(c) 12.933 — context/TOV blocks do not help in that season, a further reason the pooled-Gold
+(b)−(a) gain should not be read as a stable context effect.
+
+## Verdicts
+
+- **Context block (b vs a): supported on pooled Gold, weakly.** ΔRMSE −0.054 with the week CI
+  wholly below zero pooled, driven by 2024–25 (−0.077); 2023–24 and Silver intervals span 0 and
+  the 2022 pool season is slightly negative. Retain the block at penalty 100 as a small,
+  pooled-only gain; do not claim a per-season effect.
+- **Turnover channel (c vs b): not supported here.** ΔRMSE −0.008 [−0.026, +0.010] pooled. The
+  #640 fixed-pace downstream diagnostic (−0.196 margin RMSE via the #556 count core) does **not**
+  transfer to this learned-pace ridge head at penalty 100 in this run; keep the channel behind
+  the ablation flag, do not promote it on this evidence.
+- **Vs the ten-arm: retain the ten-arm reference.** Arm (c) trails it by +0.090 RMSE pooled
+  (week CI [+0.014, +0.166]; Holm-adjusted p = 0.213 in the declared 12-test family), and the
+  gap is significant unadjusted in 2023–24 alone. The v2 head closes roughly two-thirds of
+  #570's game-trained gap (+0.159 → +0.090 pooled) but does not beat the frozen ensemble on
+  margin or probability evidence. Arm (d) remains `n=0` historically by design.
+
+## Limitations
+
+- **Loader universe (the one deviation from "accepts 2012–2025 without changes").** The ratings
+  contract, season handling, warm start and dev-panel path are season-general, but game/minutes
+  examples come from the pinned darko #536 loader, whose universe is 2018–2025. Ratings seasons
+  outside it (e.g. a future 2012–2017 history block) are parsed, sha-verified and counted in
+  `ratings_seasons_without_loader_games`, but yield no examples until a loader extension lands.
+  Dev folds 2021/2022 and Gold/Silver are inside the universe, so the planned Core-4 rerun
+  (dev + Gold/Silver scoring) works unchanged; only pre-2018 warm-start depth is affected.
+- The context ledger is a retrospective date proxy; the altitude flag is a Denver/SLC venue
+  proxy only (weakly identified, per #561). No causal claim is made for any context column.
+- Pace coverage: the cached #553 CSV covers 2021–2025; earlier ratings seasons need
+  `--refit-pace` (via `m12_pace.predict_schedule`) or an extended pace CSV.
+- Calibration transfers imperfectly across seasons (2023–24 slope 1.24–1.30 after Platt) and the
+  ≥200-game earlier-season pool rule means the first scored season in a source is uncalibrated
+  by construction (here the 2022 pool season, whose diagnostics are reported separately).
+- Turnover rates exist only on both-sided-admitted keys (≈92% coverage); substituted priors are
+  flagged per example and counted, but they dilute the (c)−(b) contrast toward zero.
+- Retrospective proxies throughout (`observed_date` = played date in the pins); Gold was
+  previously inspected and Silver is development-exposed.
+
+## Reproduction
+
+```sh
+ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
+export PYTHONPATH=src OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
+python -m pytest tests/test_m12_direct_margin_v2.py -q
+python -m bil.models.m12_direct_margin_v2 \
+  --data-root "$ROOT/data" \
+  --ratings-csv /private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12548/ratings.csv \
+  --ratings-sha256 7cdfb3f46bdbc38cce1037fa72196ba3d3029b5a03c24b8f68b00311dfa06de6 \
+  --pace-csv /private/var/folders/3v/1hxvmw1s3_sdqzk17lv2bmgc0000gn/T/opencode/m12pace553/predictions.csv \
+  --reference-fixture /private/tmp/bil570/reference-v1 \
+  --output "/Volumes/Mini SSD/bil-m12v2-out/686/evidence.json"
+# default --bootstrap-draws 10000, seed 535; output refuses overwrite and must stay outside the repo
+```
+
+Reference run (this note): evidence JSON SHA-256
+`5c858d7ae15dbf19a544dc5d5817ca3326bf118dfc49599aa4d37620241fecb9` (runtime/memory telemetry
+inside is non-byte-reproducible), 14.2 s wall at 2 threads under a heavy-run slot, peak RSS
+≈0.98 GiB. The lead reruns the identical CLI on the Core-4 v2 ratings CSV (2012–2025) when
+#684 lands; `--ratings-sha256` then pins that file instead.
