@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -482,7 +483,6 @@ def test_duplicate_player_day_rows_fail_closed(tmp_path: Any) -> None:
     # row — conflicting or identical — must fail closed instead of the #607
     # loader's silent last-wins.
     import csv as _csv
-    from pathlib import Path
 
     from bil.models.m12_v2_grading import REQUIRED_RATING_COLUMNS
 
@@ -556,7 +556,9 @@ def test_cli_refuses_existing_output_and_mismatched_triples(tmp_path: Any) -> No
 
 
 def test_m11_tables_unavailable_arms_recorded(tmp_path: Any) -> None:
-    tables, status = m11_end_of_season_tables(tmp_path / "data", (2023,))
+    tables, status = m11_end_of_season_tables(
+        tmp_path / "data", (2023,), repo_root=Path(__file__).resolve().parents[1]
+    )
     assert tables == {}
     assert status and all(not v["available"] for v in status.values())
     assert all("reason" in v for v in status.values())
