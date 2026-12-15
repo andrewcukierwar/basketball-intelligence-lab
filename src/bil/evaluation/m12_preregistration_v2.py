@@ -13,16 +13,17 @@ Registered decisions (lead decisions for #680; see ADR-0080 and
 ``docs/research/m12-preregistration-v2-issue-680.md``):
 
 1. Window: regular-season games (game_id prefix ``002``) with ET game_date in
-   [2027-01-04 (Mon), 2027-04-11 (Sun)] = 14 Monday-Sunday weeks. Fixed
+   [2027-01-01 (Fri), 2027-04-11 (Sun)] = 15 Monday-Sunday weeks (1 partial
+   opening week Jan 1-3 + 14 full weeks Jan 4-Apr 11). Fixed
    stopping at window end; no early stop, no extension, no interim outcome
-   looks. Enrollment-eve re-pin on 2027-01-03 is a required pre-enrollment
+   looks. Enrollment-eve re-pin on 2026-12-31 is a required pre-enrollment
    step (``repin`` subcommand); ``check-denominator`` diffs the re-pin against
    the 2026-12-14 pin. Schedule correction rules are the v2 rules in
    ``SCHEDULE_CORRECTIONS_V2`` below (they amend one #572 correction, stated
    explicitly there).
 2. Gates: >=13 nonempty weeks AND >=500 paired verifiably scored games AND
    >=95% of the re-pinned expected denominator paired+scored across all
-   retained primary arms (amends #572's >=20 weeks; 14 weeks remain).
+   retained primary arms (amends #572's >=20 weeks; 15 weeks remain).
 3. Primary loss / decision rule unchanged from #572 (imported constants):
    final margin RMSE; estimate at least max(0.05 pt, 1% relative) reduction;
    Monday-week cluster 95% interval wholly below zero (10,000 draws, seed
@@ -121,16 +122,19 @@ ISSUE = 680
 EVIDENCE_LABEL = "amended_2026_27_prospective_preregistration_v2_pre_enrollment"
 ET = ZoneInfo("America/New_York")
 
-# --- registered window and gates (lead decisions 1-2) -------------------------------
-WINDOW_START = date(2027, 1, 4)  # Monday
+# --- registered window and gates (lead decisions 1-2; amended 2026-12-15) -----------
+WINDOW_START = date(2027, 1, 1)  # Friday (New Year's Day 2027)
 WINDOW_END = date(2027, 4, 11)  # Sunday
-WINDOW_WEEKS = (WINDOW_END - WINDOW_START).days // 7 + 1  # 14 Monday-Sunday weeks
+WINDOW_WEEKS = (
+    (WINDOW_END - timedelta(days=WINDOW_END.weekday()))
+    - (WINDOW_START - timedelta(days=WINDOW_START.weekday()))
+).days // 7 + 1  # 15 Monday-Sunday weeks (1 partial opening week + 14 full weeks)
 FIRST_ENROLLED_DATE = WINDOW_START
-MIN_NONEMPTY_WEEKS_V2 = 13  # amends #572 MIN_NONEMPTY_WEEKS=20 (14 weeks remain)
+MIN_NONEMPTY_WEEKS_V2 = 13  # amends #572 MIN_NONEMPTY_WEEKS=20 (15 weeks remain)
 MIN_PAIRED_GAMES = 500
 CONTROL_FLOOR_FRACTION = 0.95
 LAST_INSPECTED_GAME_DATE = "2026-12-14"
-OVERLAP_44 = {"trial": "#44", "overlap_start": "2027-01-04", "overlap_end": "2027-01-15"}
+OVERLAP_44 = {"trial": "#44", "overlap_start": "2027-01-01", "overlap_end": "2027-01-15"}
 
 # --- lean control identities (copied registrations; see module docstring) -----------
 # NOTE (#679 parity): LEAN_ARMS here must equal LEAN_ARMS in
@@ -183,7 +187,7 @@ LEAN_IDENTITIES: dict[str, dict[str, Any]] = {
 DENOMINATOR_PIN_2026_12_14_SHA256 = (
     "24762cf39ece349c263debd803181bd36d9bc874cffbb51bdc0266fa498f0273"
 )
-DENOMINATOR_2026_12_14_WINDOW_COUNT = 701  # recomputed from the pinned parquet at authoring
+DENOMINATOR_2026_12_14_WINDOW_COUNT = 725  # recomputed from the pinned parquet (Jan 1 - Apr 11)
 
 # --- schedule correction rules (decision 1) -------------------------------------------
 # Base rules are #572 SCHEDULE_POLICY["corrections"] imported verbatim. The v2
@@ -998,7 +1002,7 @@ def recompute_epm_final_digest(repo_root: Path | None = None) -> str | None:
 # --- enrollment-eve re-pin validation (B3, review r1) ------------------------------------
 
 REPIN_PIN_KIND = "enrollment_eve"
-REPIN_EARLIEST = datetime(2027, 1, 1, tzinfo=ET)
+REPIN_EARLIEST = datetime(2026, 12, 29, tzinfo=ET)
 
 
 def _parse_aware_dt(value: Any, label: str) -> datetime:
@@ -1033,7 +1037,8 @@ def validate_repin_record(
         raise FreezeRefused("baseline pin signed_at unknown; cannot order re-pin receipt")
     if not (REPIN_EARLIEST <= pinned_at < first_tip):
         raise FreezeRefused(
-            f"re-pin pinned_at {pinned_at.isoformat()} outside [2027-01-01 ET, first tip)"
+            f"re-pin pinned_at {pinned_at.isoformat()} outside "
+            f"[{REPIN_EARLIEST.date().isoformat()} ET, first tip)"
         )
     if not (baseline_signed_at < signed_at < first_tip):
         raise FreezeRefused(
@@ -1253,7 +1258,7 @@ def build_freeze_manifest(
     n_window = int(denominator["window_count"])
     weeks_in_pin = int(denominator.get("nonempty_weeks", WINDOW_WEEKS))
     overlap_days = (
-        min(WINDOW_END, date(2027, 1, 15)) - max(WINDOW_START, date(2027, 1, 4))
+        min(WINDOW_END, date(2027, 1, 15)) - max(WINDOW_START, date(2027, 1, 1))
     ).days + 1
     controls: dict[str, Any] = {}
     for arm in LEAN_ARMS:
@@ -1285,7 +1290,7 @@ def build_freeze_manifest(
             "min_paired_games": MIN_PAIRED_GAMES,
             "min_paired_fraction_of_repinned_denominator": MIN_PAIRED_COVERAGE,
             "control_floor_fraction": CONTROL_FLOOR_FRACTION,
-            "amends": "#572 >=20 weeks amended to >=13 because 14 weeks remain",
+            "amends": "#572 >=20 weeks amended to >=13 because 15 weeks remain",
         },
         "primary": PRIMARY_DECISION,
         "controls": {
