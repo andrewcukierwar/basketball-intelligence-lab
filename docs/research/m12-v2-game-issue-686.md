@@ -3,7 +3,7 @@
 **December 15, 2026 · Original design (lead-frozen) · retrospective replay (development evidence) · no prospective claim**
 
 Module: `src/bil/models/m12_direct_margin_v2.py` (`bil.models.m12_direct_margin_v2`, version
-`m12-direct-margin-v2-issue-686-v1`, SHA-256 `14f4a7f9c70f8dd8c04bac5240a90d96fe5bff0acd57460eca1bb0117693a8d9`).
+`m12-direct-margin-v2-issue-686-v1`, SHA-256 `7f2e047e8f842b1b5b45a2d62be853e27fa90065fdff16038b1863183fc9e63c` (as of the Core-4 final run).
 Tests: `tests/test_m12_direct_margin_v2.py` (17 synthetic tests, data-free). Parent: #667.
 This module is additive: the frozen #570 module (`m12_direct_margin.py`) is imported and reused
 (slot-sum netdiff, fixture loader, key alignment helpers), never modified. Gold 2023–25 was
@@ -161,17 +161,15 @@ slope from 1.187 (a) to ≈1.04–1.06 (b/c), but the 2023–24 fold remains und
 
 ## Core-4 final (#667): v2 ratings run + single-vs-blend decision
 
-> **HOLD (lead, during this run):** the #684 ratings CSV is being regenerated (review found
-> future-contaminated Kalman uncertainty columns; point ratings unaffected). A main run on the
-> previous CSV (SHA `8a2b6156…6318`) had already executed when the HOLD arrived; its outputs are
-> kept under `/Volumes/Mini SSD/bil-m12v2-out/667-final/superseded-8a2b6156/` and are
-> **superseded — do not quote**. No final tables are reported here until the regenerated CSV
-> (new path/SHA) lands and the main run is re-executed. Note: this game model reads **no**
-> `uncertainty_*`/`kalman_var` columns (grep-verified; ratings reads limited to
-> fold/season/origin/player, `residual_fit_through`, `net_per100`, `prior_off/def_per100`,
-> `scoring_intercept_per100`, `prior_appearances`, `team_id_at_origin`), so no output-path
-> contamination is expected, but the rerun on the new pin is still required. The v1-ratings
-> control run is unaffected and stands.
+> **RELEASED (lead):** corrected #684 ratings at
+> `/Volumes/Mini SSD/bil-m12v2-out/684/final-r1/ratings.csv` (SHA-256
+> `da75732eb1d274d3a561d9d5a7e77749b391dcda20fe75c6765d8828d67e4153`, same frozen config
+> `fed5edd0…0ed3`). Independently verified here: all 1,367,875 rows are string-identical to the
+> superseded file outside `uncertainty_*` (every row's uncertainty cols differ; no `kalman_var`
+> cols exist in this CSV), and this model reads **no** `uncertainty_*` columns (grep-verified) —
+> the r1 numbers below therefore match the quarantined pre-hold run, but they are now produced
+> and reported on the corrected pin. Superseded outputs remain quarantined under
+> `/Volumes/Mini SSD/bil-m12v2-out/667-final/superseded-8a2b6156/` (do not quote).
 
 *Recorded before any blend Gold numbers were computed (lead pre-declared rule, verbatim substance):*
 candidates `S` = best single arm of the v2-ratings run **by the rule already registered in this
@@ -204,7 +202,78 @@ cross-checked against both evidences, (4) `challenger-verdict.json` per the
 `m12_preregistration_v2.validate_challenger_verdict` schema (exactly: `dev_gate_passed`,
 `core_config_sha256`, `game_config_sha256`, `ratings_sha256`, `evidence_paths`).
 
-*(Tables filled after the runs; see below.)*
+### Results (Experimental; main run on corrected v2 ratings "r1")
+
+Evidence: `667-final/r1/evidence-v2ratings.json` (SHA-256 `5366ba3e…54cb`, 102.8 s, RSS 1.65 GiB,
+heavy slot); control: `667-final/r1/control-v1ratings.json` (SHA `1f6412e5…04aa`); analysis:
+`667-final/r1/analysis.json` (SHA `a31f5756…1874`, script `667-final/analysis667.py`, re-scored
+preds cross-checked vs both evidences at abs diff 0.0). Build: 16,888 examples (2012: 1,229;
+2013–2017: 1,230 each; 2025: 1,225), 0 missing context/pace/minutes, 10 unflagged-home skips,
+TOV prior-flagged on 3,507 home / 3,528 away team-games (2013+2017 have no canonical #640
+source; ≈8% elsewhere). Dev panel ran claim-bearing with the pre-2021-selected config
+(half-life 120.0, ridge 4.0 via `select_prior_config` on 2018–2020 targets).
+
+| Scope (n) | (a) | (b) = S | (c) | ten-arm | (b) logloss/Brier/slope |
+| --- | --- | --- | --- | --- | --- |
+| Gold 2023–24 (1,230) | 14.096 | 14.020 | 14.021 | 14.005 | 0.6025 / 0.2081 / 1.067 |
+| Gold 2024–25 (1,225) | 13.929 | 13.849 | 13.842 | 13.863 | 0.5972 / 0.2060 / 0.965 |
+| **Gold pooled (2,455)** | **14.013** | **13.935** | **13.932** | **13.934** | **0.5999 / 0.2071 / 1.011** |
+| Silver 2025–26* (1,225) | 14.526 | 14.490 | 14.481 | 14.414 | 0.5931 / 0.2031 / 1.026 |
+
+\* Silver development-exposed. Pooled contrasts (week, 10k, seed 535): (b)−(a) −0.078
+[−0.119, −0.037]; (c)−(b) −0.003 [−0.009, +0.002] (TOV still null — consistent with keeping
+S=(b)); (b)−ten +0.001 [−0.073, +0.074]; (c)−ten −0.003 [−0.077, +0.070]. Holm (12-test pooled
+family): (c) rejects vs darko_dpm, ei_daily, pipm_classic, team_daily only.
+
+**Ratings swap isolated (paired v2-ratings minus v1-ratings, identical games, week CIs):**
+
+| Arm | Gold pooled Δ [95%] | Silver Δ [95%] |
+| --- | --- | --- |
+| (a) | −0.074 [−0.146, −0.006] | −0.104 [−0.182, −0.027] |
+| (b) = S | **−0.098 [−0.176, −0.025]** | −0.106 [−0.182, −0.032] |
+| (c) | −0.093 [−0.171, −0.020] | −0.087 [−0.163, −0.008] |
+
+Per-fold Gold deltas are all negative point-wise (2023: −0.079/−0.122/−0.122; 2024:
+−0.069/−0.073/−0.062) with per-fold CIs touching 0. Interval coverage for S=(b) at nominal
+0.50/0.80/0.90/0.95 (checkpoint-σ intervals): Gold pooled 0.484/0.774/0.875/0.925; Silver
+0.475/0.759/0.863/0.913 — slightly under-covered at every level (arms a/c near-identical;
+full table in `analysis.json`).
+
+**Dev block (2021–2022, pre-2021-selected config; candidates diagnostic tier):** pooled RMSE
+S=(b) 13.382 vs `b2b_control` 13.568 and `prior_only_team` 13.627 (2021: 13.980 vs 14.188/14.252;
+2022: 12.755 vs 12.918/12.971). Diagnostic contrasts pooled: (b)−b2b −0.186, (b)−prior −0.245.
+
+### Single vs blend (descriptive — decision defaults to single, see below)
+
+| Scope | S=(b) | B50 | Boof (w) | B50−S week Δ [95%] |
+| --- | --- | --- | --- | --- |
+| Gold 2023–24 | 14.020 | 13.977 | not evaluable | −0.043 [−0.104, +0.016] |
+| Gold 2024–25 | 13.849 | 13.816 | 13.817 (w=0.447) | −0.033 [−0.075, +0.011] |
+| **Gold pooled** | **13.935** | **13.897** | — (2023 n/a) | **−0.038 [−0.075, −0.001]** |
+| Silver* | 14.490 | 14.412 | 14.412 (w=0.498) | −0.078 [−0.143, −0.005] |
+
+Boof evaluable-only pool (2024+2025, per-season w): 14.118 vs S 14.173, Δ −0.055
+[−0.097, −0.012]. **Decision: single model S=`b_context_calibrated`.** Ten-arm margins do not
+exist for dev seasons 2021–2022 (fixture seasons are 2023–2025 only), so per the pre-declared
+rule the blend-vs-S dev test cannot run and the decision defaults to single regardless of the
+descriptive Gold/Silver blend gains above. No blend weight was tuned on Gold (B50 fixed;
+Boof w's fit strictly earlier seasons).
+
+### Challenger verdict
+
+`667-final/r1/challenger-verdict.json` (SHA-256 `43038c07…7888`), validated with
+`m12_preregistration_v2.validate_challenger_verdict` (PR #700 worktree): **valid**, scope
+`challenger_vs_lean_controls`. `dev_gate_passed=true` = core (TRUE per #685:
+m12v2 LF 14256.85 vs v1 14259.13, v1−m12v2 CI [0.66, 3.73]) AND game (S beats pinned v1
+14.093 Gold / 14.617 Silver points — 13.935 / 14.490 — with pooled-Gold paired CI vs the
+v1-ratings control excluding 0: Δ −0.098 [−0.176, −0.025]). Hashes: core config
+`fed5edd0…0ed3`, game config `e6c74edc…8b40` (canonical JSON of the frozen game config in
+`analysis.json`), ratings (r1) `da75732e…4153`.
+
+Reproduction (r1): main CLI as in "Reproduction" plus `--refit-pace --extended-universe
+--dev-panel-pre2021-config` on the r1 CSV/SHA; control CLI on the v1 CSV/SHA with `--pace-csv`
+(original path); then `analysis667.py` (slot) regenerating `analysis.json` +
+`challenger-verdict.json`.
 
 ## Limitations
 
