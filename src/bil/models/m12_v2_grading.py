@@ -189,6 +189,36 @@ def ratings_header(path: Path) -> list[str]:
     return header
 
 
+def assert_no_duplicate_rating_rows(path: Path) -> int:
+    """Fail closed on any duplicate (season/fold, origin_date, player_id) row.
+
+    The frozen #607 ``load_ratings_csv`` (imported read-only) silently keeps
+    the last row when a player-day appears twice; this fork-side wrapper
+    rejects duplicates outright (conflicting or identical) before loading,
+    so a producer accident can never silently redefine a rating. Returns
+    the data-row count.
+    """
+    seen: set[tuple[int, str, int]] = set()
+    count = 0
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        missing = [c for c in REQUIRED_RATING_COLUMNS if c not in (reader.fieldnames or [])]
+        if missing:
+            raise ValueError(f"{path}: ratings CSV is missing required v1 columns {missing}")
+        for lineno, row in enumerate(reader, start=2):
+            key = (int(row["season_start_year"]), row["origin_date"], int(row["player_id"]))
+            if key in seen:
+                raise ValueError(
+                    f"{path}: duplicate ratings row at line {lineno} for "
+                    f"(season_start_year={key[0]}, origin_date={key[1]}, "
+                    f"player_id={key[2]}); duplicate player-day rows fail closed "
+                    "(the #607 loader would otherwise silently keep the last row)"
+                )
+            seen.add(key)
+            count += 1
+    return count
+
+
 def opening_ratings(
     ratings: Mapping[tuple[int, int], RatingDay], season: int
 ) -> dict[int, tuple[float, float]] | None:
@@ -967,6 +997,7 @@ def run_grading(
     started = time.perf_counter()
     validate_candidate_specs(candidates)
     v1_header = ratings_header(v1_ratings_csv)
+    v1_rows = assert_no_duplicate_rating_rows(v1_ratings_csv)
     v1_ratings = load_ratings_csv(v1_ratings_csv, expected_sha256=v1_sha256)
     cand_ratings: dict[str, Mapping[tuple[int, int], RatingDay]] = {}
     cand_headers: dict[str, Any] = {}
@@ -975,6 +1006,7 @@ def run_grading(
             "path": str(spec.path.resolve()),
             "sha256_pin": spec.sha256,
             "header": ratings_header(spec.path),
+            "rows": assert_no_duplicate_rating_rows(spec.path),
         }
         cand_ratings[spec.label] = load_ratings_csv(spec.path, expected_sha256=spec.sha256)
 
@@ -1086,6 +1118,8 @@ def run_grading(
                 "sha256": _sha256_file(v1_ratings_csv),
                 "sha256_pin": v1_sha256,
                 "header": v1_header,
+                "rows": v1_rows,
+                "duplicate_player_day_rows": "rejected fail-closed before load (r2 hardening)",
             },
             "fixture": {
                 "path": str(reference_fixture.resolve()),
