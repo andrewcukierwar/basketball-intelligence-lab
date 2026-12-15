@@ -48,10 +48,17 @@ Registered decisions (lead decisions for #680; see ADR-0080 and
    ``challenger_vs_lean_controls``; absent or failed ->
    ``controls_only_diagnostic``. Validation is fail-closed.
 8. ``freeze`` writes a canonical-JSON manifest exclusive-create outside the
-   repo, hashes it, RFC3161-timestamps it (``--no-tsa`` only for tests), and
-   refuses at/after the first enrolled tip or when the enrollment-eve
-   re-pin is missing (``--allow-missing-repin`` yields only a labelled
-   ``dry_run_not_enrollable`` manifest). ``verify`` re-derives offline.
+   repo, hashes it, RFC3161-timestamps it (``--no-tsa`` only for tests and
+   never for an enrollable manifest), and refuses at/after the first enrolled
+   tip, when the validated enrollment-eve re-pin is missing/invalid
+   (``--allow-missing-repin`` yields only a labelled
+   ``dry_run_not_enrollable`` manifest), or when the epm digest is not the
+   final digest recomputed from the producer module. Enrollable freezes use
+   the system UTC clock; ``--now`` is dry-run/test-only and must be
+   timezone-aware. ``verify`` is fail-closed: it requires the RFC3161
+   receipt, cross-checks ``freeze-receipt.json``, reloads the denominator
+   pins from disk, rebuilds the expected manifest field-by-field, and checks
+   created_at <= signed_at <= created_at+24h < first tip.
 9. Ratings/game layer are frozen at freeze except each producer's registered
    daily rolling update on strictly earlier-only data (clock rules cited in
    ``RETRAINING_POLICY``). No refits informed by window outcomes.
@@ -133,9 +140,12 @@ OVERLAP_44 = {"trial": "#44", "overlap_start": "2027-01-04", "overlap_end": "202
 LEAN_ARMS: tuple[str, ...] = ("ei_daily", "darko_dpm", "epm_v2")
 EI_DAILY_DIGEST = "d68bcb1c345d43439be9b717af0ff9cdb88b08a6cc5fe2bc285bd2d63aa1b655"  # ADR-0079
 DARKO_DPM_DIGEST = "7771916d610484f6072a10682428d8303f18714343729fc3e34e5958aa5469b1"  # #676
-# epm_v2 digest is NOT FINAL. The #679 worktree registered a provisional stable
-# method digest; the #677-branch calendar fix (pending PR #696 review) yields a
-# different candidate. Neither is a default: freeze requires --epm-v2-digest.
+# epm_v2 digest is NOT FINAL until recomputed from bil.models.epm.v2_live_2027
+# (B4, review r1). The #679 worktree now registers the calendar-fix candidate
+# below as EPM_LEAN_DIGEST; _679_CANDIDATE is the earlier provisional draft
+# digest it superseded. Neither candidate is a default or final: freeze
+# requires --epm-v2-digest, and enrollable requires it to equal the digest
+# recomputed from the producer module (see recompute_epm_final_digest).
 EPM_V2_DIGEST_679_CANDIDATE = "7b202f4933e0a782d878e13e9cdedbd2439ba4e8bcfffa31d794a76861d7d5b5"
 EPM_V2_DIGEST_696_CANDIDATE = "17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c"
 EPM_V2_DIGEST: str | None = None  # deliberately unset; supplied per freeze
@@ -160,9 +170,10 @@ LEAN_IDENTITIES: dict[str, dict[str, Any]] = {
         "digest": None,
         "digest_kind": "not_final_pending_PR696_calendar_fix",
         "source": (
-            "supplied at freeze via --epm-v2-digest (no default); #679 provisional "
-            f"candidate {EPM_V2_DIGEST_679_CANDIDATE[:12]}... superseded by #696 candidate "
-            f"{EPM_V2_DIGEST_696_CANDIDATE[:12]}... pending review"
+            "supplied at freeze via --epm-v2-digest (no default); enrollable only "
+            "when equal to the digest recomputed from bil.models.epm.v2_live_2027 "
+            f"(candidate {EPM_V2_DIGEST_696_CANDIDATE[:12]}... pending PR #696 review; "
+            f"earlier #679 draft candidate {EPM_V2_DIGEST_679_CANDIDATE[:12]}... superseded)"
         ),
         "producer_module": "bil.models.epm.v2_live_2027",
     },
@@ -249,12 +260,16 @@ MINUTES_DEV_ANCHOR: dict[str, Any] = {
     "method": (
         "game-cluster paired bootstrap of pooled MAE difference "
         "(bil.models.availability_170_runner.paired_minutes_bootstrap); planning SE "
-        "recovered from the published CI width and scaled as sqrt(n_dev/n)"
+        "recovered from the published CI width and scaled as sqrt(n_dev/n). The "
+        "width-to-SE step assumes approximate normality, defensible here because "
+        "the published percentile CI is near-symmetric around -1.3131 "
+        "(distances 0.3190 / 0.3174)"
     ),
     "limitations": (
-        "dev cohort is 26 games over 4 days (one week), so no week-cluster variance "
-        "is estimable from it; the derived planning SE is game-cluster and therefore "
-        "an optimistic lower bound on the prospective week-cluster MDE"
+        "dev cohort is 26 games over 2026-11-27..30 (Fri-Mon, spanning two "
+        "Monday-weeks), so no week-cluster variance is estimable from it; the "
+        "derived planning SE is game-cluster and therefore an optimistic lower "
+        "bound on the prospective week-cluster MDE"
     ),
 }
 MINUTES_EFFECTS_POINTS: tuple[float, ...] = (0.05, 0.10, 0.25, 0.50, 1.00)
@@ -284,9 +299,9 @@ CHALLENGER_VERDICT_SCHEMA: dict[str, Any] = {
     "format": "JSON object with exactly these fields (fail-closed validation)",
     "fields": {
         "dev_gate_passed": "bool (required; must be a JSON boolean)",
-        "core_config_sha256": "64-hex sha256 or null (required key)",
-        "game_config_sha256": "64-hex sha256 or null (required key)",
-        "ratings_sha256": "64-hex sha256 or null (required key)",
+        "core_config_sha256": "lowercase 64-hex sha256 or null (required key; uppercase rejected)",
+        "game_config_sha256": "lowercase 64-hex sha256 or null (required key; uppercase rejected)",
+        "ratings_sha256": "lowercase 64-hex sha256 or null (required key; uppercase rejected)",
         "evidence_paths": "list of strings (required key; nonempty when passed)",
     },
     "rule": (
@@ -609,7 +624,10 @@ def control_retention(coverage_by_arm: Mapping[str, int], denominator: int) -> d
     retained: list[str] = []
     demoted: list[str] = []
     for arm in LEAN_ARMS:
-        n = int(coverage_by_arm.get(arm, 0))
+        raw_n = coverage_by_arm.get(arm, 0)
+        if isinstance(raw_n, bool) or int(raw_n) != raw_n:
+            raise ValueError(f"{arm}: sealed count must be an integer, got {raw_n!r}")
+        n = int(raw_n)
         if n < 0 or n > int(denominator):
             raise ValueError(f"{arm}: sealed count {n} outside [0, {denominator}]")
         fraction = n / int(denominator)
@@ -644,8 +662,23 @@ def evaluate_gates(
     denominator: int,
     coverage_by_arm: Mapping[str, int],
 ) -> dict[str, Any]:
-    """All registered enrollment gates for the amended window (decisions 2 and 4)."""
+    """All registered enrollment gates for the amended window (decisions 2 and 4).
+
+    ``n_paired_scored`` must be consistent with the retained-primary coverage:
+    the paired-and-scored intersection across retained arms cannot exceed the
+    smallest retained arm's sealed count (decision 2 wording).
+    """
     retention = control_retention(coverage_by_arm, denominator)
+    if not (0 <= int(n_paired_scored) <= int(denominator)):
+        raise ValueError("n_paired_scored outside [0, denominator]")
+    retained = retention["retained_primary_controls"]
+    if retained:
+        cap = min(int(coverage_by_arm.get(arm, 0)) for arm in retained)
+        if int(n_paired_scored) > cap:
+            raise ValueError(
+                f"n_paired_scored={n_paired_scored} exceeds smallest retained-arm "
+                f"coverage {cap}; paired count must be the across-retained-arms intersection"
+            )
     fraction = int(n_paired_scored) / int(denominator) if int(denominator) else 0.0
     gates = {
         "nonempty_weeks_ge_13": int(n_nonempty_weeks) >= MIN_NONEMPTY_WEEKS_V2,
@@ -668,9 +701,18 @@ def evaluate_gates(
     }
 
 
-def challenger_passes_all_controls(per_control: Mapping[str, bool]) -> bool:
-    """Intersection-union: pass only if EVERY retained primary control passes."""
-    if not per_control:
+def challenger_passes_all_controls(
+    per_control: Mapping[str, bool], retained: Sequence[str] | None = None
+) -> bool:
+    """Intersection-union: pass only if EVERY retained primary control passes.
+
+    When ``retained`` is supplied it must match the per-control keys exactly;
+    a subset (caller omitted a retained control) fails closed.
+    """
+    if retained is not None:
+        if not retained or set(per_control) != set(retained):
+            return False
+    elif not per_control:
         return False
     return all(bool(v) for v in per_control.values())
 
@@ -678,15 +720,83 @@ def challenger_passes_all_controls(per_control: Mapping[str, bool]) -> bool:
 # --- closing-market diagnostic (decision 6) ------------------------------------------------
 
 
+def _field_tokens(name: str) -> list[str]:
+    """Normalize a field name: split camelCase, lowercase, keep alnum tokens."""
+    spaced = "".join(
+        f" {char}" if char.isupper() and index > 0 else char for index, char in enumerate(str(name))
+    )
+    tokens: list[str] = []
+    current = ""
+    for char in spaced.lower():
+        if char.isalnum():
+            current += char
+        elif current:
+            tokens.append(current)
+            current = ""
+    if current:
+        tokens.append(current)
+    return tokens
+
+
+_MARKET_TOKEN_EQ = frozenset(
+    {
+        "spread",
+        "moneyline",
+        "ml",
+        "odds",
+        "line",
+        "total",
+        "vig",
+        "price",
+        "closing",
+        "opening",
+        "juice",
+        "book",
+        "espn",
+        "overunder",
+        "provider",
+    }
+)
+_MARKET_SUBSTRINGS = (
+    "spread",
+    "moneyline",
+    "odds",
+    "closing",
+    "opening",
+    "juice",
+    "vig",
+    "espn",
+    "overunder",
+)
+_SCHEMA_NORMALIZED = tuple("".join(_field_tokens(f)) for f in MARKET_SCHEMA_FIELDS)
+
+
 def market_field_rejection(field_names: Sequence[str]) -> list[str]:
-    """Names that would be rejected: any market-schema field or forbidden substring."""
+    """Names rejected after normalization (B6 hardening, review r1).
+
+    Names are tokenized (camelCase split, lowercase, non-alphanumerics
+    stripped) and rejected when any token is a market token, when the joined
+    tokens contain a market substring or a normalized market-schema field
+    name, or when the lowered name contains an imported #572 forbidden
+    substring. This catches renamed variants such as ``homeSpread`` or
+    ``home_spread_pts``. The #572 closed allowlist (``validate_features``)
+    remains the primary barrier for forecast features; this helper is the
+    defense-in-depth bar for arbitrary builder field names.
+    """
     rejected: list[str] = []
     for name in field_names:
-        lowered = str(name).lower()
-        if lowered in MARKET_SCHEMA_FIELDS or any(
-            needle in lowered for needle in FORBIDDEN_FEATURE_SUBSTRINGS
+        text = str(name)
+        lowered = text.lower()
+        tokens = _field_tokens(text)
+        joined = "".join(tokens)
+        if (
+            lowered in MARKET_SCHEMA_FIELDS
+            or any(token in _MARKET_TOKEN_EQ for token in tokens)
+            or any(needle in joined for needle in _MARKET_SUBSTRINGS)
+            or any(schema in joined for schema in _SCHEMA_NORMALIZED if schema)
+            or any(needle in lowered for needle in FORBIDDEN_FEATURE_SUBSTRINGS)
         ):
-            rejected.append(str(name))
+            rejected.append(text)
     return rejected
 
 
@@ -801,13 +911,21 @@ def scope_from_verdict(verdict: Mapping[str, Any] | None) -> str:
     return "controls_only_diagnostic"
 
 
-def epm_digest_classification(digest: str) -> dict[str, Any]:
+def epm_digest_classification(digest: str, *, final_digest: str | None = None) -> dict[str, Any]:
+    """Classify a supplied epm_v2 digest; ``final`` only when it equals the
+    digest recomputed from ``bil.models.epm.v2_live_2027`` (B4, review r1)."""
     if digest.startswith("PENDING-"):
         return {"kind": "placeholder", "final": False, "note": "placeholder digest; not enrollable"}
     if not _is_sha256(digest):
         raise ValueError(
             f"epm_v2 digest is neither a PENDING placeholder nor a SHA-256: {digest!r}"
         )
+    if final_digest is not None and digest == final_digest:
+        return {
+            "kind": "final_registered_recomputed",
+            "final": True,
+            "note": "equals the method digest recomputed from bil.models.epm.v2_live_2027",
+        }
     if digest == EPM_V2_DIGEST_696_CANDIDATE:
         return {
             "kind": "candidate_696_pending_review",
@@ -823,7 +941,125 @@ def epm_digest_classification(digest: str) -> dict[str, Any]:
     return {
         "kind": "other_sha256_unregistered_candidate",
         "final": False,
-        "note": "64-hex digest supplied at freeze; not a registered final epm_v2 identity in this module",
+        "note": "64-hex digest supplied at freeze; not the recomputed final epm_v2 method digest",
+    }
+
+
+def _locate_spm_fit_sha256(roots: Sequence[Path]) -> str | None:
+    for root in roots:
+        for candidate in sorted((root / "data" / "processed").rglob("final_contiguous_fit.json")):
+            if "issue-30-v2" in candidate.parts:
+                return sha256_file(candidate)
+    return None
+
+
+def recompute_epm_final_digest(repo_root: Path | None = None) -> str | None:
+    """Recompute the final epm_v2 method digest from the producer module (B4).
+
+    Returns ``None`` (enrollable refused) when
+    ``bil.models.epm.v2_live_2027`` is not importable on this branch or the
+    recomputation inputs are unavailable. PR #696 was still OPEN at review
+    r1, so on this branch the result is ``None`` by construction; when #696
+    lands and origin/main is merged, this path must be validated against the
+    published live-v3 manifest ``method_digest`` before any enrollable freeze.
+    """
+    try:
+        import importlib
+
+        live = importlib.import_module("bil.models.epm.v2_live_2027")
+    except Exception:
+        return None
+    for attr in ("recompute_method_digest", "expected_method_digest", "final_method_digest"):
+        fn = getattr(live, attr, None)
+        if callable(fn):
+            try:
+                value = fn()
+            except Exception:
+                return None
+            return str(value) if _is_sha256(value) else None
+    try:
+        root = repo_root if repo_root is not None else Path.cwd()
+        frozen = live.config_hashes(live.check_freeze(root))
+        spm_sha = _locate_spm_fit_sha256([root, Path(__file__).resolve().parents[3]])
+        if spm_sha is None:
+            return None
+        value = live.method_digest(
+            season=live.LIVE_SEASON,
+            spm_fit_sha256=spm_sha,
+            frozen_configuration_sha256=frozen["epm_v2"],
+            frozen_v1_replay_sha256=frozen["epm_v1_replay"],
+        )
+    except Exception:
+        return None
+    return str(value) if _is_sha256(value) else None
+
+
+# --- enrollment-eve re-pin validation (B3, review r1) ------------------------------------
+
+REPIN_PIN_KIND = "enrollment_eve"
+REPIN_EARLIEST = datetime(2027, 1, 1, tzinfo=ET)
+
+
+def _parse_aware_dt(value: Any, label: str) -> datetime:
+    parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise FreezeRefused(f"{label} must be timezone-aware: {value!r}")
+    return parsed
+
+
+def validate_repin_record(
+    record: Mapping[str, Any],
+    *,
+    baseline_pin_sha256: str | None,
+    baseline_signed_at: datetime | None,
+    first_tip: datetime,
+) -> dict[str, Any]:
+    """Pure re-pin rules (B3): kind, eve window, receipt ordering, baseline differ.
+
+    The RFC3161 crypto verification itself happens in the CLI loader, which
+    sets ``receipt_verified``; this function judges the recorded fields so
+    both freeze and verify re-derive the same rules.
+    """
+    if record.get("pin_kind") != REPIN_PIN_KIND:
+        raise FreezeRefused(
+            f"re-pin pin_kind must be {REPIN_PIN_KIND!r}, got {record.get('pin_kind')!r}"
+        )
+    pinned_at = _parse_aware_dt(record.get("pinned_at_utc"), "re-pin pinned_at_utc")
+    signed_at = _parse_aware_dt(record.get("signed_at"), "re-pin signed_at")
+    if record.get("receipt_verified") is not True:
+        raise FreezeRefused("re-pin RFC3161 receipt is not verified")
+    if baseline_signed_at is None:
+        raise FreezeRefused("baseline pin signed_at unknown; cannot order re-pin receipt")
+    if not (REPIN_EARLIEST <= pinned_at < first_tip):
+        raise FreezeRefused(
+            f"re-pin pinned_at {pinned_at.isoformat()} outside [2027-01-01 ET, first tip)"
+        )
+    if not (baseline_signed_at < signed_at < first_tip):
+        raise FreezeRefused(
+            "re-pin signed_at must be after the baseline pin signed_at and before the first tip"
+        )
+    if signed_at < pinned_at - timedelta(hours=1):
+        raise FreezeRefused("re-pin signed_at precedes pinned_at by more than 1h skew")
+    pin_sha = record.get("pin_sha256")
+    if not _is_sha256(pin_sha):
+        raise FreezeRefused(f"re-pin pin_sha256 is not a SHA-256: {pin_sha!r}")
+    if pin_sha == baseline_pin_sha256 or pin_sha == DENOMINATOR_PIN_2026_12_14_SHA256:
+        raise FreezeRefused("re-pin pin hash must differ from the 2026-12-14 baseline pin")
+    if not _is_sha256(record.get("schedule_sha256")):
+        raise FreezeRefused("re-pin schedule_sha256 is not a SHA-256")
+    if int(record.get("window_count", 0) or 0) < 1:
+        raise FreezeRefused("re-pin window_count must be positive")
+    return {
+        "pin_kind": REPIN_PIN_KIND,
+        "pinned_at_utc": pinned_at.astimezone(UTC).isoformat(),
+        "signed_at": signed_at.astimezone(UTC).isoformat(),
+        "tsa_id": record.get("tsa_id"),
+        "receipt_verified": True,
+        "pin_sha256": str(pin_sha),
+        "schedule_sha256": str(record["schedule_sha256"]),
+        "window_count": int(record["window_count"]),
+        "nonempty_weeks": int(record.get("nonempty_weeks", WINDOW_WEEKS)),
+        "first_tip": first_tip.astimezone(ET).isoformat(),
     }
 
 
@@ -932,16 +1168,24 @@ def build_freeze_manifest(
     *,
     now: datetime,
     epm_v2_digest: str,
+    epm_final_digest: str | None = None,
     denominator: Mapping[str, Any],
     baseline_denominator: Mapping[str, Any] | None = None,
-    repin_present: bool,
+    repin_record: Mapping[str, Any] | None = None,
     first_tip: datetime,
     challenger_verdict: Mapping[str, Any] | None = None,
     verdict_file_sha256: str | None = None,
     module_sha256: str,
     allow_missing_repin: bool = False,
 ) -> dict[str, Any]:
-    """Assemble the unsealed v2 freeze manifest (pure; fail-closed refusals raise)."""
+    """Assemble the unsealed v2 freeze manifest (pure; fail-closed refusals raise).
+
+    Enrollable status requires ALL of: a validated enrollment-eve re-pin
+    record (`validate_repin_record`), an epm digest equal to the final digest
+    recomputed from `bil.models.epm.v2_live_2027` (`epm_final_digest`; None
+    when that module is unavailable on the branch -> refused), no
+    `--allow-missing-repin`, and (CLI-side) a real RFC3161 receipt.
+    """
     if now.tzinfo is None or now.utcoffset() is None:
         raise FreezeRefused("freeze clock must be timezone-aware")
     if first_tip.tzinfo is None or first_tip.utcoffset() is None:
@@ -952,17 +1196,41 @@ def build_freeze_manifest(
         )
     if not _is_sha256(module_sha256):
         raise ValueError("module_sha256 must be a SHA-256 digest")
-    classification = epm_digest_classification(epm_v2_digest)
-    placeholder = classification["kind"] == "placeholder"
-    if repin_present:
-        pass
-    elif not allow_missing_repin:
-        raise FreezeRefused(
-            "freeze refused: enrollment-eve re-pin missing (supply --repin-dir, or "
-            "--allow-missing-repin for a dry-run-only manifest)"
+    validate_features(ALLOWED_FEATURES)  # imported #572 allowlist must itself validate
+    classification = epm_digest_classification(epm_v2_digest, final_digest=epm_final_digest)
+    baseline_signed_at: datetime | None = None
+    if baseline_denominator is not None and baseline_denominator.get("signed_at"):
+        baseline_signed_at = _parse_aware_dt(
+            baseline_denominator["signed_at"], "baseline signed_at"
         )
-    if placeholder and not allow_missing_repin:
-        raise FreezeRefused("freeze refused: epm_v2 digest is a PENDING placeholder; cannot enroll")
+    if allow_missing_repin:
+        repin_block: dict[str, Any] = {
+            "present": repin_record is not None,
+            "validated": False,
+            "record": dict(repin_record) if repin_record is not None else None,
+        }
+    else:
+        if repin_record is None:
+            raise FreezeRefused(
+                "freeze refused: enrollment-eve re-pin missing (supply --repin-dir, or "
+                "--allow-missing-repin for a dry-run-only manifest)"
+            )
+        normalized_repin = validate_repin_record(
+            repin_record,
+            baseline_pin_sha256=(
+                str(baseline_denominator["pin_sha256"]) if baseline_denominator else None
+            ),
+            baseline_signed_at=baseline_signed_at,
+            first_tip=first_tip,
+        )
+        if classification["final"] is not True:
+            raise FreezeRefused(
+                "freeze refused: epm_v2 digest is not the final digest recomputed from "
+                "bil.models.epm.v2_live_2027 (classification "
+                f"{classification['kind']}); enrollment requires the final digest "
+                "(candidate/placeholder/unregistered digests are dry-run only)"
+            )
+        repin_block = {"present": True, "validated": True, "record": normalized_repin}
     verdict = (
         validate_challenger_verdict(challenger_verdict) if challenger_verdict is not None else None
     )
@@ -973,8 +1241,9 @@ def build_freeze_manifest(
     ):
         raise ValueError("verdict_file_sha256 must be a SHA-256 digest or null")
     scope = scope_from_verdict(verdict)
-    enrollable = repin_present and not allow_missing_repin and not placeholder
-    status = "enrollable" if enrollable else "dry_run_not_enrollable"
+    if verdict is None and verdict_file_sha256 is not None:
+        raise ValueError("verdict_file_sha256 supplied without a challenger verdict")
+    status = "dry_run_not_enrollable" if allow_missing_repin else "enrollable"
     n_window = int(denominator["window_count"])
     weeks_in_pin = int(denominator.get("nonempty_weeks", WINDOW_WEEKS))
     overlap_days = (
@@ -1040,7 +1309,8 @@ def build_freeze_manifest(
         "denominator": {
             "effective": dict(denominator),
             "baseline_2026_12_14_pin": dict(baseline_denominator) if baseline_denominator else None,
-            "repin_present": bool(repin_present),
+            "repin_present": repin_record is not None,
+            "repin": repin_block,
             "corrections_v2": list(SCHEDULE_CORRECTIONS_V2),
             "corrections_base_572": list(SCHEDULE_CORRECTIONS_BASE_572),
             "corrections_amendment_note": (
@@ -1097,107 +1367,112 @@ def verify_freeze_manifest(
     manifest: Mapping[str, Any],
     *,
     current_module_sha256: str | None = None,
-    denominator_pin_sha256: str | None = None,
-    denominator_schedule_sha256: str | None = None,
+    effective_denominator: Mapping[str, Any] | None = None,
+    baseline_denominator: Mapping[str, Any] | None = None,
+    epm_final_digest: str | None = None,
+    tsa_signed_at: Any = None,
+    tsa_id: str | None = None,
+    expected_verdict_file_sha256: str | None = None,
 ) -> dict[str, Any]:
-    """Offline re-verification: seal, code constants, power block, pins supplied."""
+    """Offline re-verification by full rebuild-and-compare (B1/B2/B5, review r1).
+
+    The expected manifest is rebuilt from the module's registered constants
+    plus the disk-loaded denominator summaries supplied by the caller and
+    compared field-by-field with the recorded payload; any drift (resealed
+    or not) fails. Denominator summaries are REQUIRED (fail closed when not
+    supplied) so pin/schedule SHAs and the window count anchor to disk, not
+    to the manifest's own claims. When a TSA signed time is supplied it must
+    satisfy created_at <= signed_at <= created_at+24h and signed_at < first
+    enrolled tip; an enrollable manifest without a verified TSA time fails.
+    """
     payload = {str(k): v for k, v in manifest.items()}
     stored = payload.pop("manifest_sha256", None)
     if stored is None or records_digest(payload) != stored:
         raise ValueError("freeze manifest differs from its canonical digest")
     if payload.get("version") != VERSION or payload.get("issue") != ISSUE:
         raise ValueError("freeze manifest version/issue differ from registered constants")
-    window = payload.get("window", {})
-    if (
-        window.get("start") != WINDOW_START.isoformat()
-        or window.get("end") != WINDOW_END.isoformat()
-        or int(window.get("weeks", -1)) != WINDOW_WEEKS
-    ):
-        raise ValueError("freeze manifest window differs from the registered window")
-    gates = payload.get("gates", {})
-    for key, expected in (
-        ("min_nonempty_weeks", MIN_NONEMPTY_WEEKS_V2),
-        ("min_paired_games", MIN_PAIRED_GAMES),
-        ("control_floor_fraction", CONTROL_FLOOR_FRACTION),
-    ):
-        if gates.get(key) != expected:
-            raise ValueError(
-                f"freeze manifest gate {key} differs: {gates.get(key)!r} != {expected!r}"
-            )
-    if float(gates.get("min_paired_fraction_of_repinned_denominator", -1)) != MIN_PAIRED_COVERAGE:
-        raise ValueError("freeze manifest paired-fraction gate differs from #572 constant")
-    if not _approx_equal(
-        payload.get("primary", {})
-        .get("safeguards", {})
-        .get("max_win_log_loss_degradation_vs_each_control"),
-        MAX_WIN_LOGLOSS_DEGRADATION,
-    ):
-        raise ValueError("freeze manifest safeguard differs from #572 constant")
-    controls = payload.get("controls", {})
-    if list(controls.get("lean_arms", [])) != list(LEAN_ARMS):
-        raise ValueError("freeze manifest lean arms differ from registered constants")
-    identities = controls.get("identities", {})
-    if identities.get("ei_daily", {}).get("digest") != EI_DAILY_DIGEST:
-        raise ValueError("freeze manifest ei_daily identity differs from ADR-0079")
-    if identities.get("darko_dpm", {}).get("digest") != DARKO_DPM_DIGEST:
-        raise ValueError("freeze manifest darko_dpm identity differs from the #676 registration")
-    epm = identities.get("epm_v2", {})
-    supplied = epm.get("digest_supplied_at_freeze")
-    if not isinstance(supplied, str) or not supplied:
-        raise ValueError("freeze manifest lacks the supplied epm_v2 digest")
-    classification = epm_digest_classification(supplied)
-    if epm.get("digest_classification", {}).get("kind") != classification["kind"]:
-        raise ValueError("freeze manifest epm_v2 digest classification is inconsistent")
-    denominator = payload.get("denominator", {})
-    effective = denominator.get("effective", {})
-    n_window = int(effective.get("window_count", -1))
-    if n_window < 1:
-        raise ValueError("freeze manifest denominator window count missing")
-    if not _approx_equal(payload.get("power"), build_power_table(n_window)):
-        raise ValueError("freeze manifest power block differs from recomputation")
-    if not _approx_equal(payload.get("minutes_secondary"), build_minutes_power(n_window)):
-        raise ValueError("freeze manifest minutes block differs from recomputation")
-    challenger = payload.get("challenger", {})
-    verdict = challenger.get("verdict")
-    normalized = validate_challenger_verdict(verdict) if verdict is not None else None
-    if normalized != verdict:
-        raise ValueError("freeze manifest challenger verdict is not in normalized form")
-    if payload.get("scope") != scope_from_verdict(normalized):
-        raise ValueError("freeze manifest scope is inconsistent with the challenger verdict")
-    status = payload.get("status")
-    if status == "enrollable":
-        if not denominator.get("repin_present"):
-            raise ValueError("enrollable manifest lacks the enrollment-eve re-pin")
-        if classification["kind"] == "placeholder":
-            raise ValueError("enrollable manifest carries a placeholder epm_v2 digest")
-    elif status != "dry_run_not_enrollable":
-        raise ValueError(f"freeze manifest carries unknown status {status!r}")
-    disclosure = payload.get("disclosure", {})
-    if disclosure.get("last_inspected_game_date") != LAST_INSPECTED_GAME_DATE:
-        raise ValueError("freeze manifest inspected-date disclosure differs")
-    if (
-        current_module_sha256 is not None
-        and payload.get("module", {}).get("sha256") != current_module_sha256
-    ):
-        raise ValueError("freeze manifest module sha256 differs from the current module file")
-    if denominator_pin_sha256 is not None and effective.get("pin_sha256") != denominator_pin_sha256:
+    if effective_denominator is None:
         raise ValueError(
-            "freeze manifest denominator pin sha256 differs from the supplied pin file"
+            "verify requires the disk-loaded effective denominator summary "
+            "(pin/schedule SHAs and window count anchor to disk, not the manifest)"
         )
-    if (
-        denominator_schedule_sha256 is not None
-        and effective.get("schedule_sha256") != denominator_schedule_sha256
-    ):
-        raise ValueError("freeze manifest schedule sha256 differs from the supplied schedule file")
-    features = payload.get("features", {})
-    validate_features([str(f) for f in features.get("allowlist", [])])
-    if list(features.get("market_schema_fields_barred", [])) != list(MARKET_SCHEMA_FIELDS):
-        raise ValueError("freeze manifest barred market schema differs from registered constants")
+    status = payload.get("status")
+    if status not in ("enrollable", "dry_run_not_enrollable"):
+        raise ValueError(f"freeze manifest carries unknown status {status!r}")
+    created_at = _parse_aware_dt(payload.get("created_at_utc"), "manifest created_at_utc")
+    recorded_denominator = payload.get("denominator", {})
+    recorded_repin = recorded_denominator.get("repin", {})
+    repin_record = recorded_repin.get("record") if isinstance(recorded_repin, Mapping) else None
+    first_tip_raw = effective_denominator.get("first_tip") or payload.get("first_enrolled_tip")
+    first_tip = _parse_aware_dt(first_tip_raw, "first enrolled tip")
+    epm_supplied = (
+        payload.get("controls", {})
+        .get("identities", {})
+        .get("epm_v2", {})
+        .get("digest_supplied_at_freeze")
+    )
+    if not isinstance(epm_supplied, str) or not epm_supplied:
+        raise ValueError("freeze manifest lacks the supplied epm_v2 digest")
+    challenger = payload.get("challenger", {})
+    recorded_verdict = challenger.get("verdict")
+    recorded_verdict_sha = challenger.get("verdict_file_sha256")
+    recorded_module_sha = payload.get("module", {}).get("sha256")
+    if not _is_sha256(recorded_module_sha):
+        raise ValueError("freeze manifest module sha256 is not a SHA-256 digest")
+    if current_module_sha256 is not None and recorded_module_sha != current_module_sha256:
+        raise ValueError("freeze manifest module sha256 differs from the current module file")
+    if recorded_verdict is not None:
+        if expected_verdict_file_sha256 is None:
+            raise ValueError(
+                "challenger verdict present but its file SHA-256 was not supplied to verify"
+            )
+        if expected_verdict_file_sha256 != recorded_verdict_sha:
+            raise ValueError(
+                "freeze manifest verdict_file_sha256 differs from the supplied verdict file"
+            )
+    elif expected_verdict_file_sha256 is not None:
+        raise ValueError("verdict file SHA-256 supplied but the manifest carries no verdict")
+    expected = build_freeze_manifest(
+        now=created_at,
+        epm_v2_digest=epm_supplied,
+        epm_final_digest=epm_final_digest,
+        denominator=effective_denominator,
+        baseline_denominator=baseline_denominator,
+        repin_record=dict(repin_record) if isinstance(repin_record, Mapping) else None,
+        first_tip=first_tip,
+        challenger_verdict=dict(recorded_verdict)
+        if isinstance(recorded_verdict, Mapping)
+        else None,
+        verdict_file_sha256=recorded_verdict_sha,
+        module_sha256=str(recorded_module_sha),
+        allow_missing_repin=status == "dry_run_not_enrollable",
+    )
+    if not _approx_equal(payload, expected):
+        differing = sorted(
+            key
+            for key in set(payload) | set(expected)
+            if not _approx_equal(payload.get(key), expected.get(key))
+        )
+        raise ValueError(f"freeze manifest differs from rebuilt expected manifest at {differing}")
+    if status == "enrollable" and tsa_signed_at is None:
+        raise ValueError("enrollable manifest without a verified RFC3161 signed_at; refusing")
+    if tsa_signed_at is not None:
+        signed_at = _parse_aware_dt(tsa_signed_at, "TSA signed_at")
+        if not (created_at <= signed_at <= created_at + timedelta(hours=24)):
+            raise ValueError("TSA signed_at outside [created_at, created_at+24h]")
+        if not signed_at < first_tip:
+            raise ValueError("TSA signed_at is not before the first enrolled tip")
     return {
         "status": status,
         "scope": payload.get("scope"),
         "manifest_sha256": stored,
-        "n_window": n_window,
+        "n_window": int(effective_denominator["window_count"]),
+        "tsa_id": tsa_id,
+        "tsa_signed_at": (
+            _parse_aware_dt(tsa_signed_at, "TSA signed_at").astimezone(UTC).isoformat()
+            if tsa_signed_at is not None
+            else None
+        ),
     }
 
 
@@ -1268,6 +1543,38 @@ def load_schedule_rows(schedule_path: Path) -> list[dict[str, Any]]:
     ]
 
 
+def _verified_pin_signed_at(directory: Path) -> tuple[datetime | None, str | None]:
+    """Verify pin.tsr over pin.json offline; cross-check pin.receipt.json.
+
+    Returns (signed_at, tsa_id), or (None, None) when no receipt exists. A
+    present-but-invalid receipt raises (fail closed).
+    """
+    pin = directory / "pin.json"
+    tsr = directory / "pin.tsr"
+    if not pin.is_file() or not tsr.is_file():
+        return None, None
+    from bil.evaluation.rfc3161_receipts import verify_receipt
+
+    signed_at, tsa_id = verify_receipt(tsr, pin)
+    receipt_path = directory / "pin.receipt.json"
+    if receipt_path.is_file():
+        data = json.loads(receipt_path.read_text(encoding="utf-8"))
+        # Repin receipts use target_sha256; the 2026-12-14 baseline uses pin_sha256.
+        recorded_pin_sha = data.get("target_sha256") or data.get("pin_sha256")
+        if recorded_pin_sha != sha256_file(pin):
+            raise ValueError("pin receipt pin hash does not match pin.json")
+        if data.get("tsa_id") != tsa_id:
+            raise ValueError("pin receipt tsa_id does not match the verified receipt")
+        recorded_signed = data.get("signed_at")
+        if (
+            recorded_signed is None
+            or abs((_parse_aware_dt(recorded_signed, "pin signed_at") - signed_at).total_seconds())
+            > 2
+        ):
+            raise ValueError("pin receipt signed_at does not match the verified receipt")
+    return signed_at, tsa_id
+
+
 def summarize_denominator(
     schedule_path: Path, pin_path: Path | None, *, label: str, pin_kind: str
 ) -> dict[str, Any]:
@@ -1275,6 +1582,8 @@ def summarize_denominator(
     rows = load_schedule_rows(schedule_path)
     games = window_games(rows)
     pin_sha: str | None = None
+    signed_at: datetime | None = None
+    tsa_id: str | None = None
     if pin_path is not None:
         pin = json.loads(pin_path.read_text(encoding="utf-8"))
         pin_sha = sha256_file(pin_path)
@@ -1282,6 +1591,7 @@ def summarize_denominator(
         pinned = files.get("schedule.parquet") if isinstance(files, Mapping) else None
         if pinned and pinned != sha256_file(schedule_path):
             raise ValueError(f"schedule sha256 {sha256_file(schedule_path)} != pin {pinned}")
+        signed_at, tsa_id = _verified_pin_signed_at(pin_path.parent)
     return {
         "label": label,
         "pin_kind": pin_kind,
@@ -1290,6 +1600,8 @@ def summarize_denominator(
         "window_count": len(games),
         "nonempty_weeks": len({monday_of(_row_date(g["game_date"])) for g in games}),
         "first_tip": first_window_tip(rows).astimezone(ET).isoformat(),
+        "signed_at": signed_at.astimezone(UTC).isoformat() if signed_at else None,
+        "tsa_id": tsa_id,
     }
 
 
@@ -1302,6 +1614,53 @@ def _load_pin_dir(directory: Path, *, label: str, pin_kind: str) -> tuple[dict[s
         schedule, pin if pin.is_file() else None, label=label, pin_kind=pin_kind
     )
     return summary, datetime.fromisoformat(summary["first_tip"])
+
+
+def _load_repin_dir(directory: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Load and crypto-validate an enrollment-eve re-pin directory (B3).
+
+    Requires pin.json with pin_kind='enrollment_eve', listed file SHAs
+    matching the copied files, a verifiable RFC3161 receipt over pin.json,
+    and a matching pin.receipt.json sidecar. Date/ordering rules are judged
+    purely by ``validate_repin_record`` inside the builder/verifier.
+    """
+    pin_path = directory / "pin.json"
+    if not pin_path.is_file():
+        raise FreezeRefused(f"re-pin dir lacks pin.json: {directory}")
+    pin = json.loads(pin_path.read_text(encoding="utf-8"))
+    if not isinstance(pin, Mapping) or pin.get("pin_kind") != REPIN_PIN_KIND:
+        raise FreezeRefused(
+            f"re-pin pin_kind must be {REPIN_PIN_KIND!r}, got "
+            f"{pin.get('pin_kind') if isinstance(pin, Mapping) else type(pin).__name__!r}"
+        )
+    files = pin.get("files", {})
+    if not isinstance(files, Mapping) or "schedule.parquet" not in files:
+        raise FreezeRefused("re-pin pin.json lacks files.schedule.parquet")
+    for name, pinned_sha in files.items():
+        copied = directory / str(name)
+        if not copied.is_file():
+            raise FreezeRefused(f"re-pin dir lacks listed file {name}: {directory}")
+        if sha256_file(copied) != pinned_sha:
+            raise FreezeRefused(f"re-pin file {name} sha256 differs from its pin")
+    if not (directory / "pin.receipt.json").is_file():
+        raise FreezeRefused("re-pin dir lacks pin.receipt.json sidecar")
+    signed_at, tsa_id = _verified_pin_signed_at(directory)
+    if signed_at is None:
+        raise FreezeRefused("re-pin RFC3161 receipt missing or unverifiable")
+    summary, _tip = _load_pin_dir(directory, label="enrollment_eve_repin", pin_kind=REPIN_PIN_KIND)
+    record = {
+        "pin_kind": REPIN_PIN_KIND,
+        "pinned_at_utc": pin.get("pinned_at_utc"),
+        "signed_at": signed_at.astimezone(UTC).isoformat(),
+        "tsa_id": tsa_id,
+        "receipt_verified": True,
+        "pin_sha256": sha256_file(pin_path),
+        "schedule_sha256": summary["schedule_sha256"],
+        "window_count": summary["window_count"],
+        "nonempty_weeks": summary["nonempty_weeks"],
+        "first_tip": summary["first_tip"],
+    }
+    return summary, record
 
 
 # --- subcommand implementations -------------------------------------------------------------
@@ -1381,6 +1740,18 @@ def _cmd_repin(args: argparse.Namespace) -> int:
     schedule_src = source_dir / "schedule.parquet"
     if not schedule_src.is_file():
         raise FileNotFoundError(f"source dir lacks schedule.parquet: {source_dir}")
+    # N4: validate source files against the source pin when one is present.
+    source_pin_path = source_dir / "pin.json"
+    if source_pin_path.is_file():
+        source_pin = json.loads(source_pin_path.read_text(encoding="utf-8"))
+        source_files = source_pin.get("files", {}) if isinstance(source_pin, Mapping) else {}
+        if isinstance(source_files, Mapping):
+            for name, pinned_sha in source_files.items():
+                src_file = source_dir / str(name)
+                if not src_file.is_file() or sha256_file(src_file) != pinned_sha:
+                    raise ValueError(
+                        f"source file {name} differs from its source pin; refusing re-pin"
+                    )
     out_dir = require_outside_repo(args.out_dir)
     if out_dir.exists():
         raise ValueError(f"refusing to overwrite existing re-pin dir: {out_dir}")
@@ -1397,7 +1768,7 @@ def _cmd_repin(args: argparse.Namespace) -> int:
     last_regular: date | None = max(_row_date(r["game_date"]) for r in regular) if regular else None
     pin: dict[str, Any] = {
         "version": "schedule-denominator-v1",
-        "pin_kind": "enrollment_eve_repin",
+        "pin_kind": REPIN_PIN_KIND,
         "purpose": "#680 enrollment-eve re-pin (same procedure as the 2026-12-14 pin)",
         "pinned_at_utc": datetime.now(UTC).isoformat(),
         "source_dir": source_dir.name,
@@ -1449,22 +1820,23 @@ def _cmd_check_denominator(args: argparse.Namespace) -> int:
 
 
 def _cmd_freeze(args: argparse.Namespace) -> int:
-    now = datetime.fromisoformat(args.now) if args.now else datetime.now(UTC)
-    if now.tzinfo is None:
-        now = now.replace(tzinfo=UTC)
+    if args.now and not args.allow_missing_repin:
+        raise FreezeRefused(
+            "--now is allowed only for dry-run/test freezes (--allow-missing-repin); "
+            "an enrollable freeze uses the system UTC clock"
+        )
+    now = _parse_aware_dt(args.now, "--now") if args.now else datetime.now(UTC)
     baseline, _base_tip = _load_pin_dir(
         args.denominator_dir, label="schedule-denominator-v1/2026-12-14", pin_kind="baseline_pin"
     )
     effective = baseline
-    first_tip: datetime | None = None
-    repin_present = False
+    repin_record: dict[str, Any] | None = None
     if args.repin_dir is not None:
-        effective, first_tip = _load_pin_dir(
-            args.repin_dir, label="enrollment_eve_repin", pin_kind="enrollment_eve_repin"
-        )
-        repin_present = True
-    else:
-        first_tip = datetime.fromisoformat(baseline["first_tip"])
+        effective, repin_record = _load_repin_dir(args.repin_dir)
+    first_tip = _parse_aware_dt(effective["first_tip"], "first enrolled tip")
+    module_path = Path(__file__).resolve()
+    repo_root = module_path.parents[3] if module_path.parents[2].name == "src" else None
+    epm_final = recompute_epm_final_digest(repo_root)
     verdict: dict[str, Any] | None = None
     verdict_sha: str | None = None
     if args.challenger_verdict is not None:
@@ -1473,9 +1845,10 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
     manifest = build_freeze_manifest(
         now=now,
         epm_v2_digest=args.epm_v2_digest,
+        epm_final_digest=epm_final,
         denominator=effective,
         baseline_denominator=baseline,
-        repin_present=repin_present,
+        repin_record=repin_record,
         first_tip=first_tip,
         challenger_verdict=verdict,
         verdict_file_sha256=verdict_sha,
@@ -1483,6 +1856,10 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
         allow_missing_repin=args.allow_missing_repin,
     )
     sealed = seal_freeze_manifest(manifest)
+    if sealed["status"] == "enrollable" and args.no_tsa:
+        raise FreezeRefused(
+            "--no-tsa cannot produce an enrollable manifest; enrollable requires an RFC3161 receipt"
+        )
     out_dir = require_outside_repo(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = out_dir / "manifest.json"
@@ -1490,6 +1867,8 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
         raise FreezeRefused(f"refusing to overwrite existing manifest: {manifest_path}")
     with manifest_path.open("x", encoding="utf-8") as handle:
         handle.write(json.dumps(sealed, indent=2, sort_keys=True) + "\n")
+    # Note (N4): if timestamping fails here, an unreceipted manifest.json remains
+    # in out_dir and exclusive-create refuses reuse; remove the dir manually to retry.
     record = _tsa_sidecar(
         out_dir,
         manifest_path,
@@ -1521,28 +1900,79 @@ def _cmd_freeze(args: argparse.Namespace) -> int:
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
-    manifest = dict(json.loads(args.manifest.read_text(encoding="utf-8")))
+    """Fail-closed verify (B1): receipt required, sidecar cross-checked, pins from disk."""
+    manifest_path: Path = args.manifest
+    if not manifest_path.is_file():
+        raise FileNotFoundError(f"manifest not found: {manifest_path}")
+    receipt_path: Path = (
+        args.receipt if args.receipt is not None else manifest_path.with_name("manifest.tsr")
+    )
+    if args.receipt is not None and not receipt_path.is_file():
+        raise FileNotFoundError(f"--receipt path does not exist: {receipt_path}")
+    if not receipt_path.is_file():
+        raise ValueError(f"missing RFC3161 receipt (expected {receipt_path}); refusing to verify")
+    manifest = dict(json.loads(manifest_path.read_text(encoding="utf-8")))
+    from bil.evaluation.rfc3161_receipts import verify_receipt
+
+    signed_at, tsa_id = verify_receipt(receipt_path, manifest_path)
+    receipt_json_path = manifest_path.with_name("freeze-receipt.json")
+    if not receipt_json_path.is_file():
+        raise ValueError(f"missing freeze-receipt.json beside the manifest ({receipt_json_path})")
+    sidecar = json.loads(receipt_json_path.read_text(encoding="utf-8"))
+    if not isinstance(sidecar, Mapping):
+        raise ValueError("freeze-receipt.json is not a JSON object")
+    checks: dict[str, Any] = {
+        "target_file": sidecar.get("target_file") == "manifest.json",
+        "target_sha256": sidecar.get("target_sha256") == sha256_file(manifest_path),
+        "manifest_sha256": sidecar.get("manifest_sha256") == manifest.get("manifest_sha256"),
+        "status": sidecar.get("status") == manifest.get("status"),
+        "scope": sidecar.get("scope") == manifest.get("scope"),
+        "module_sha256": sidecar.get("module_sha256") == manifest.get("module", {}).get("sha256"),
+        "tsa_id": sidecar.get("tsa_id") == tsa_id,
+        "signed_at": sidecar.get("signed_at") is not None
+        and abs(
+            (_parse_aware_dt(sidecar["signed_at"], "receipt signed_at") - signed_at).total_seconds()
+        )
+        <= 2,
+    }
+    failed = sorted(k for k, ok in checks.items() if ok is not True)
+    if failed:
+        raise ValueError(f"freeze-receipt.json cross-check failed at {failed}")
+    baseline, _base_tip = _load_pin_dir(
+        args.denominator_dir, label="schedule-denominator-v1/2026-12-14", pin_kind="baseline_pin"
+    )
+    effective = baseline
+    if args.repin_dir is not None:
+        effective, _repin_record = _load_repin_dir(args.repin_dir)
+    module_path = Path(__file__).resolve()
+    repo_root = module_path.parents[3] if module_path.parents[2].name == "src" else None
+    epm_final = recompute_epm_final_digest(repo_root)
+    verdict_sha = sha256_file(args.challenger_verdict) if args.challenger_verdict else None
     result = verify_freeze_manifest(
         manifest,
         current_module_sha256=sha256_file(Path(__file__)),
-        denominator_pin_sha256=None,
-        denominator_schedule_sha256=None,
+        effective_denominator=effective,
+        baseline_denominator=baseline,
+        epm_final_digest=epm_final,
+        tsa_signed_at=signed_at,
+        tsa_id=tsa_id,
+        expected_verdict_file_sha256=verdict_sha,
     )
-    receipt_note: dict[str, Any] = {"checked": False}
-    receipt_path = args.receipt
-    if receipt_path is None:
-        candidate = args.manifest.with_name("manifest.tsr")
-        receipt_path = candidate if candidate.is_file() else None
-    if receipt_path is not None and receipt_path.is_file():
-        from bil.evaluation.rfc3161_receipts import verify_receipt
-
-        signed_at, tsa_id = verify_receipt(receipt_path, args.manifest)
-        receipt_note = {
-            "checked": True,
-            "tsa_id": tsa_id,
-            "signed_at": signed_at.astimezone(UTC).isoformat(),
-        }
-    print(json.dumps({**result, "receipt": receipt_note}, indent=2, sort_keys=True))
+    print(
+        json.dumps(
+            {
+                **result,
+                "receipt": {
+                    "checked": True,
+                    "tsa_id": tsa_id,
+                    "signed_at": signed_at.astimezone(UTC).isoformat(),
+                    "sidecar_checks": checks,
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
     return 0
 
 
@@ -1578,11 +2008,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_freeze.add_argument("--out-dir", type=Path, required=True)
     p_freeze.add_argument("--allow-missing-repin", action="store_true")
     p_freeze.add_argument("--no-tsa", action="store_true", help="skip RFC3161 (tests only)")
-    p_freeze.add_argument("--now", type=str, default=None, help="ISO clock override (tests)")
+    p_freeze.add_argument(
+        "--now",
+        type=str,
+        default=None,
+        help="aware ISO clock override (dry-run/tests only; enrollable freeze uses system UTC)",
+    )
     p_freeze.set_defaults(func=_cmd_freeze)
 
-    p_verify = sub.add_parser("verify", help="re-derive a freeze manifest offline")
+    p_verify = sub.add_parser("verify", help="re-derive a freeze manifest offline (fail-closed)")
     p_verify.add_argument("--manifest", type=Path, required=True)
+    p_verify.add_argument("--denominator-dir", type=Path, required=True)
+    p_verify.add_argument("--repin-dir", type=Path, default=None)
+    p_verify.add_argument("--challenger-verdict", type=Path, default=None)
     p_verify.add_argument("--receipt", type=Path, default=None)
     p_verify.set_defaults(func=_cmd_verify)
 

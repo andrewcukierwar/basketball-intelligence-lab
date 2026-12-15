@@ -5,17 +5,17 @@
 Module: `src/bil/evaluation/m12_preregistration_v2.py`
 (`bil.evaluation.m12_preregistration_v2`, version
 `m12-preregistration-v2-issue-680-v1`). Tests:
-`tests/test_m12_preregistration_v2.py` (26 synthetic tests).
+`tests/test_m12_preregistration_v2.py` (30 synthetic tests).
 Real runs (outside the repo, exclusive-create):
 
 - Power: `/Volumes/Mini SSD/bil-m12v2-out/680/power/power.json`,
   file SHA-256 `bddd3aa8bf58aeb1c02db264e601bd89cefa3c5fe0a8ab411055edba372e8d6f`.
-- Dry-run freeze: `/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-final/manifest.json`,
-  file SHA-256 `b0ae62c8577e419f1a3eb86153bcfbb0cfa018063ba6416f45872845569bac0f`,
+- Dry-run freeze: `/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r1/manifest.json`,
+  file SHA-256 `160fd4454f3a25e274649444a7075f520a16801f1f53a294c40ebde8f584f1db`,
   canonical (records_digest) SHA-256
-  `89428e48e24686d11cc15d102add2dda57588e9b8e57ea7fc83520e32df58344`,
-  module SHA-256 `25e31571b9f55c1e29960e2ecf3fbae74ddac1af2d7f78672b46bfa270bcf784`,
-  RFC3161 receipt `manifest.tsr` (freetsa, signed 2026-12-15T06:45:39Z);
+  `e1d550afdeb4ef529456ca71917dcff80b03e9c952411233aa8acd7970cd1ef8`,
+  module SHA-256 `9ac1a86c6abcae3b22d81e9fd858f1e2c491c4b90db7fa97dcab88b67b53ae49`,
+  RFC3161 receipt `manifest.tsr` (freetsa, signed 2026-12-15T06:59:20Z);
   `verify` re-derives the manifest offline including the receipt.
 
 The #572 module, its manifest family, and every frozen pin are untouched
@@ -182,9 +182,12 @@ intention-to-forecast per the #170 protocol; MAE aggregated per team-game
 then over games), contrast availability-aware minutes minus projected-minutes
 control, threshold = 95% Monday-week paired interval wholly below zero
 (10,000 draws, seed 170 per #170); secondary only, never gates the primary.
-Caveat (registered): the dev cohort spans 4 days / one week, so the derived
-game-cluster SE is an optimistic lower bound on the prospective week-cluster
-MDE; achieved week-cluster width governs the reported result.
+Caveat (registered): the dev cohort spans 2026-11-27..30 (Fri–Mon, two
+Monday-weeks), so the derived game-cluster SE is an optimistic lower bound
+on the prospective week-cluster MDE; achieved week-cluster width governs
+the reported result. (The width→SE step assumes approximate normality,
+defensible here: the published CI is near-symmetric around −1.3131,
+distances 0.3190 / 0.3174.)
 
 ### 6. Closing-market diagnostic (eval-only)
 
@@ -198,16 +201,22 @@ window close only**, zero decision weight: closing spread → margin RMSE
 (predicted home margin = −`home_spread`, `details` basis only, otherwise
 unavailable) and de-vigged moneyline → log loss (normalized American-odds
 implied probabilities). The store module is deliberately not imported here;
-forecast/builder field names carrying any market-schema field or any #572
-forbidden substring are rejected (`validate_no_market_fields` +
-`validate_features`, tested), so market fields are structurally barred from
-features and selection.
+forecast/builder field names are normalized (camelCase split, lowercase,
+non-alphanumerics stripped, tokenized) and rejected when any token/substring
+matches a market token (spread, moneyline, ml, odds, line, total, vig,
+price, closing, opening, juice, book, espn, provider…), a normalized
+market-schema field, or any #572 forbidden substring
+(`validate_no_market_fields`, bypass-tested in r1: `homeSpread`,
+`home_spread_pts`, `overUnder`, … are rejected). The closed #572 allowlist
+(`validate_features`) remains the primary barrier; the helper is
+defense-in-depth for arbitrary builder field names.
 
 ### 7. Challenger gate
 
 `--challenger-verdict <json>` (produced later by #666/#667) with exactly:
 `dev_gate_passed` (bool), `core_config_sha256`, `game_config_sha256`,
-`ratings_sha256` (64-hex or null), `evidence_paths` (list of strings).
+`ratings_sha256` (lowercase 64-hex or null; uppercase rejected),
+`evidence_paths` (list of strings).
 Fail-closed: a passed verdict requires all three hashes and nonempty
 evidence paths; any malformed field refuses the freeze. Passed →
 scope `challenger_vs_lean_controls` with the hashes pinned; absent or failed
@@ -218,17 +227,32 @@ qualification).
 
 `freeze` writes canonical JSON (sorted keys) exclusive-create outside the
 repo, seals it (`records_digest`), RFC3161-timestamps `manifest.json`
-(vendored freetsa→Sectigo→DigiCert profiles; `--no-tsa` only for tests), and
-writes `freeze-receipt.json`. It refuses when now ≥ first enrolled tip
-(2027-01-04 19:00 ET), when the re-pin is missing (unless
-`--allow-missing-repin`, which forces `status: dry_run_not_enrollable`), or
-when the epm digest is a `PENDING-` placeholder without the dry-run flag.
-`verify` re-derives offline: canonical seal, registered window/gates/
-constants, power and minutes blocks recomputed from the recorded window
-count, challenger-verdict normalization, status/scope consistency, module
-SHA-256, denominator pins, and the RFC3161 receipt. The manifest records
-`last_inspected_game_date: 2026-12-14` and discloses the #44 overlap
-(2027-01-04–2027-01-15, 12 days).
+(vendored freetsa→Sectigo→DigiCert profiles; `--no-tsa` only for tests/dry
+runs and never for an enrollable manifest), and writes `freeze-receipt.json`.
+Review-r1 hardening (B1–B5): an enrollable freeze requires **all of** —
+(a) a validated re-pin record: `pin.json` with `pin_kind=enrollment_eve`,
+listed file SHAs matching the copied files, `pinned_at_utc` on/after
+2027-01-01 ET and strictly before the first tip, a verified RFC3161 receipt
+whose `signed_at` is after the baseline pin's `signed_at` and before the
+first tip, and a pin hash differing from the 2026-12-14 baseline;
+(b) `--epm-v2-digest` equal to the method digest **recomputed** from
+`bil.models.epm.v2_live_2027` (candidate/placeholder/other digests are
+dry-run only; while PR #696 is open the module is not importable on this
+branch, so no enrollable freeze is producible — the intended state);
+(c) the system UTC clock (`--now` is dry-run/test-only, must be
+timezone-aware, and is refused for enrollable freezes), strictly before the
+first tip (2027-01-04 19:00 ET). `--allow-missing-repin` forces
+`status: dry_run_not_enrollable`. `verify` is fail-closed: the RFC3161
+receipt is required (missing/unreadable/`--receipt` absent ⇒ nonzero exit),
+`freeze-receipt.json` is cross-checked field-by-field, denominator pins are
+reloaded from disk (`--denominator-dir`, plus `--repin-dir` for enrollable),
+the expected manifest is rebuilt from registered constants plus those pinned
+inputs and compared field-by-field (any resealed drift in safeguards,
+thresholds, seed/draws, created_at, first_tip, pins, window count, or power
+fails), a dry-run can never verify as enrollable, and the time rule
+`created_at ≤ signed_at ≤ created_at+24h` with `signed_at < first tip` is
+enforced. The manifest records `last_inspected_game_date: 2026-12-14` and
+discloses the #44 overlap (2027-01-04–2027-01-15, 12 days).
 
 Dry-run summary (real run above): status `dry_run_not_enrollable`, scope
 `controls_only_diagnostic` (no verdict supplied), denominator = 2026-12-14
@@ -253,15 +277,18 @@ config/identity change needs a fresh registration and window.
 
 ## Verification
 
-- Targeted: 26 synthetic tests passed (power hand-values incl. the 1,627
+- Targeted: 30 synthetic tests passed (power hand-values incl. the 1,627
   required-games cross-check and minutes SE scaling; gate boundaries; 95%
   floor demotion; zero-control no-claim; intersection–union; verdict
-  fail-closed cases; market math incl. de-vig 18/28 known value and field
-  rejection; window/diff pure functions; freeze refusals incl. at-first-tip;
-  exclusive-create and repo-output refusal via CLI; repin + check-denominator
+  fail-closed cases; market math incl. de-vig 18/28 and normalized field
+  rejection incl. r1 bypass names; window/diff pure functions; freeze
+  refusals incl. at-first-tip, non-final epm, and invalid re-pin records;
+  resealed-tamper + forged-enrollable verify attacks; TSA time-window
+  attacks; exclusive-create and repo-output refusal via CLI; fail-closed
+  verify CLI (missing receipt, sidecar tamper); repin + check-denominator
   on synthetic parquet).
 - Real `power` and dry-run `freeze` runs above; offline `verify` passes
-  including the freetsa receipt (signed 2026-12-15T06:45:39Z).
+  including the freetsa receipt (signed 2026-12-15T06:59:20Z).
 - Full-suite / ruff / mypy results are recorded in the #680 handoff
   (`docs/agent-runs/2026-12-15-issue-680.md`).
 
@@ -278,17 +305,23 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
   freeze --denominator-dir "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14" \
          --epm-v2-digest 17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c \
-         --allow-missing-repin --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-final"
+         --allow-missing-repin --out-dir "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r1"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.evaluation.m12_preregistration_v2 \
-  verify --manifest "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-final/manifest.json"
+  verify --manifest "/Volumes/Mini SSD/bil-m12v2-out/680/dry-run-r1/manifest.json" \
+         --denominator-dir "$ROOT/data/processed/2026-27/schedule-denominator-v1/2026-12-14"
 PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest -q tests/test_m12_preregistration_v2.py
 ```
 
 ## Limitations and deviations
 
-- An earlier dry-run directory (`.../680/dry-run/`) was superseded after the
-  full-suite market-lineage failure (see handoff); `dry-run-final/` is the
-  authoritative dry-run manifest for the committed module SHA.
+- Earlier dry-run directories (`.../680/dry-run/`, `.../680/dry-run-final/`)
+  were superseded (market-lineage string fix, then review-r1 hardening);
+  `dry-run-r1/` is the authoritative dry-run manifest for the committed
+  module SHA.
+- Operational (N4): `freeze` writes `manifest.json` before timestamping, so
+  a TSA failure leaves an unreceipted manifest that exclusive-create refuses
+  to overwrite — remove the output dir manually to retry. `repin` validates
+  source files against a source pin when one is present.
 - The epm_v2 digest used in the dry run is the #696 candidate supplied by the
   lead (calendar fix landed locally on the #677 branch, commit `6b24f71`, not
   yet merged) in place of the prompt's `PENDING-<placeholder>`; it is
@@ -305,6 +338,13 @@ PYTHONPATH=src "$ROOT/.venv/bin/python" -m pytest -q tests/test_m12_preregistrat
   not manufacture feasibility at the 1% effect. Week-cluster prospective
   intervals will generally be wider than the game-cluster planning SEs used
   here (both anchors are game-cluster-derived, as in #572/#649).
-- The minutes planning SE derives from a 26-game, one-week dev cohort; it is
+- The minutes planning SE derives from a 26-game Fri–Mon dev cohort; it is
   registered as an optimistic lower bound, with the prospective week-cluster
   interval governing the actual secondary claim.
+- Review r1 (B1–B6) hardening: fail-closed verify (required receipt +
+  sidecar cross-check + disk denominators + field-by-field rebuild),
+  validated enrollment-eve re-pin, recomputed-final epm gate (PR #696 still
+  OPEN at r1, so enrollable remains refused on this branch), `--now` dry-run
+  gating with timezone enforcement, and normalized market-field rejection.
+  The #679 worktree now registers the same `17443834…` epm candidate; the
+  earlier `7b202f49…` draft is recorded as superseded.

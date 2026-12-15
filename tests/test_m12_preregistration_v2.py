@@ -44,6 +44,9 @@ def _verdict(**overrides: Any) -> dict[str, Any]:
     return verdict
 
 
+BASE_SIGNED = datetime(2026, 12, 15, 6, 18, 45, tzinfo=UTC)
+
+
 def _denominator(window_count: int = 701) -> dict[str, Any]:
     return {
         "label": "synthetic",
@@ -53,16 +56,36 @@ def _denominator(window_count: int = 701) -> dict[str, Any]:
         "window_count": window_count,
         "nonempty_weeks": 14,
         "first_tip": FIRST_TIP.isoformat(),
+        "signed_at": BASE_SIGNED.isoformat(),
+        "tsa_id": "freetsa",
     }
+
+
+def _repin_record(**overrides: Any) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "pin_kind": "enrollment_eve",
+        "pinned_at_utc": "2027-01-03T15:00:00+00:00",
+        "signed_at": "2027-01-03T15:05:00+00:00",
+        "tsa_id": "freetsa",
+        "receipt_verified": True,
+        "pin_sha256": "c" * 64,
+        "schedule_sha256": "d" * 64,
+        "window_count": 701,
+        "nonempty_weeks": 14,
+        "first_tip": FIRST_TIP.isoformat(),
+    }
+    record.update(overrides)
+    return record
 
 
 def _freeze(**overrides: Any) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "now": NOW,
         "epm_v2_digest": CANDIDATE_696,
+        "epm_final_digest": None,
         "denominator": _denominator(),
         "baseline_denominator": _denominator(),
-        "repin_present": True,
+        "repin_record": _repin_record(),
         "first_tip": FIRST_TIP,
         "module_sha256": "e" * 64,
     }
@@ -225,6 +248,24 @@ def test_intersection_union_all_controls() -> None:
     assert mp.challenger_passes_all_controls({"ei_daily": True, "darko_dpm": True})
     assert not mp.challenger_passes_all_controls({"ei_daily": True, "darko_dpm": False})
     assert not mp.challenger_passes_all_controls({})
+    # N3: an omitted retained control fails closed when the retained list is given
+    retained = ["ei_daily", "darko_dpm", "epm_v2"]
+    assert mp.challenger_passes_all_controls(
+        {"ei_daily": True, "darko_dpm": True, "epm_v2": True}, retained
+    )
+    assert not mp.challenger_passes_all_controls({"ei_daily": True, "darko_dpm": True}, retained)
+
+
+def test_gate_helper_consistency_n3() -> None:
+    with pytest.raises(ValueError):  # non-integer sealed count must not truncate
+        mp.control_retention({"ei_daily": 701.9}, 701)  # type: ignore[dict-item]
+    with pytest.raises(ValueError):  # paired count above retained-arm intersection cap
+        mp.evaluate_gates(
+            n_nonempty_weeks=14,
+            n_paired_scored=701,
+            denominator=701,
+            coverage_by_arm={"ei_daily": 690, "darko_dpm": 680, "epm_v2": 701},
+        )
 
 
 # --- challenger verdict validation ----------------------------------------------
@@ -278,9 +319,31 @@ def test_market_diagnostic_math() -> None:
 
 def test_market_fields_rejected_from_forecasts() -> None:
     assert mp.validate_no_market_fields(["margin_pred", "win_prob"]) == ("margin_pred", "win_prob")
+    assert mp.validate_no_market_fields(
+        ["baseline_margin", "home_team_id", "projected_minutes"]
+    ) == (
+        "baseline_margin",
+        "home_team_id",
+        "projected_minutes",
+    )
     for bad in (["closing_spread"], ["home_spread"], ["moneyline_home"], ["market_odds"]):
         with pytest.raises(ValueError):
             mp.validate_no_market_fields(bad)
+    # B6 normalization bypasses from review r1 must now be rejected
+    for renamed in (
+        ["homeSpread"],
+        ["home_spread_pts"],
+        ["my_spread_home"],
+        ["overUnder"],
+        ["xespn_event_id"],
+        ["captured_at_x"],
+        ["provider_name"],
+        ["closing_line"],
+        ["ml_home"],
+        ["HomeSpread"],
+    ):
+        with pytest.raises(ValueError):
+            mp.validate_no_market_fields(renamed)
     with pytest.raises(ValueError):
         mp.validate_features(["closing_spread_feature"])  # imported #572 rejection list
     source = Path(mp.__file__).read_text(encoding="utf-8")
@@ -361,49 +424,88 @@ def test_diff_schedules_detects_changes() -> None:
 
 def test_freeze_enrollable_with_repin_and_passed_verdict() -> None:
     sealed = mp.seal_freeze_manifest(
-        _freeze(challenger_verdict=_verdict(), verdict_file_sha256="f" * 64)
+        _freeze(
+            epm_v2_digest="f" * 64,
+            epm_final_digest="f" * 64,
+            challenger_verdict=_verdict(),
+            verdict_file_sha256="f" * 64,
+            now=datetime(2027, 1, 3, 16, 0, tzinfo=UTC),
+        )
     )
     assert sealed["status"] == "enrollable"
     assert sealed["scope"] == "challenger_vs_lean_controls"
     assert sealed["challenger"]["verdict"]["ratings_sha256"] == "d" * 64
-    result = mp.verify_freeze_manifest(sealed, current_module_sha256="e" * 64)
+    result = mp.verify_freeze_manifest(
+        sealed,
+        current_module_sha256="e" * 64,
+        effective_denominator=_denominator(),
+        baseline_denominator=_denominator(),
+        epm_final_digest="f" * 64,
+        tsa_signed_at=datetime(2027, 1, 3, 16, 1, tzinfo=UTC),
+        tsa_id="freetsa",
+        expected_verdict_file_sha256="f" * 64,
+    )
     assert result["status"] == "enrollable"
 
 
 def test_freeze_controls_only_scope_and_dry_run_label() -> None:
-    sealed = mp.seal_freeze_manifest(_freeze(repin_present=False, allow_missing_repin=True))
+    sealed = mp.seal_freeze_manifest(_freeze(repin_record=None, allow_missing_repin=True))
     assert sealed["status"] == "dry_run_not_enrollable"
     assert sealed["scope"] == "controls_only_diagnostic"
     failed = mp.seal_freeze_manifest(
         _freeze(
+            repin_record=None,
+            allow_missing_repin=True,
             challenger_verdict=_verdict(
                 dev_gate_passed=False,
                 core_config_sha256=None,
                 game_config_sha256=None,
                 ratings_sha256=None,
-            )
+            ),
         )
     )
     assert failed["scope"] == "controls_only_diagnostic"
 
 
 def test_freeze_refusals() -> None:
+    # Enrollable-intent defaults: valid re-pin but NO final epm digest (module
+    # unavailable on this branch) must refuse (B4 regression).
     with pytest.raises(mp.FreezeRefused):
-        _freeze(repin_present=False, allow_missing_repin=False)
+        _freeze()
+    with pytest.raises(mp.FreezeRefused):  # made-up digest is not final either
+        _freeze(epm_v2_digest="f" * 64)
+    with pytest.raises(mp.FreezeRefused):  # missing re-pin
+        _freeze(repin_record=None, allow_missing_repin=False)
     with pytest.raises(mp.FreezeRefused):  # at first tip exactly
-        _freeze(now=FIRST_TIP.astimezone(UTC))
+        _freeze(now=FIRST_TIP.astimezone(UTC), epm_v2_digest="f" * 64, epm_final_digest="f" * 64)
     with pytest.raises(mp.FreezeRefused):  # after first tip
-        _freeze(now=FIRST_TIP.astimezone(UTC) + timedelta(minutes=1))
+        _freeze(
+            now=FIRST_TIP.astimezone(UTC) + timedelta(minutes=1),
+            epm_v2_digest="f" * 64,
+            epm_final_digest="f" * 64,
+        )
     with pytest.raises(mp.FreezeRefused):  # placeholder cannot enroll
         _freeze(epm_v2_digest="PENDING-calendar-fix")
+    # B3 re-pin record attacks (each must refuse even with a final digest)
+    final = {"epm_v2_digest": "f" * 64, "epm_final_digest": "f" * 64}
+    for bad in (
+        _repin_record(pin_kind="baseline_pin"),
+        _repin_record(pinned_at_utc="2026-12-15T15:00:00+00:00"),
+        _repin_record(signed_at=BASE_SIGNED.isoformat()),  # not after baseline
+        _repin_record(signed_at="2027-01-04T19:00:00-05:00"),  # at first tip
+        _repin_record(pin_sha256="a" * 64),  # equals baseline pin sha
+        _repin_record(receipt_verified=False),
+    ):
+        with pytest.raises(mp.FreezeRefused):
+            _freeze(repin_record=bad, **final)
     with pytest.raises(ValueError):  # naive clock
-        _freeze(now=datetime(2026, 12, 15, 12, 0))
+        _freeze(now=datetime(2026, 12, 15, 12, 0), repin_record=None, allow_missing_repin=True)
     with pytest.raises(ValueError):  # malformed verdict fails closed
         _freeze(challenger_verdict=_verdict(core_config_sha256=None))
     with pytest.raises(ValueError):  # malformed digest
         _freeze(epm_v2_digest="not-a-digest")
-    # one minute before the tip with a re-pin is still freezeable
-    ok = _freeze(now=FIRST_TIP.astimezone(UTC) - timedelta(minutes=1))
+    # one minute before the tip with valid re-pin + final digest still freezes
+    ok = _freeze(now=FIRST_TIP.astimezone(UTC) - timedelta(minutes=1), **final)
     assert ok["status"] == "enrollable"
 
 
@@ -413,24 +515,113 @@ def test_epm_digest_classification() -> None:
     assert mp.epm_digest_classification(mp.EPM_V2_DIGEST_679_CANDIDATE)["kind"] == (
         "candidate_679_superseded_provisional"
     )
+    # B4: only equality with the recomputed final digest is final
+    final = mp.epm_digest_classification("f" * 64, final_digest="f" * 64)
+    assert final["kind"] == "final_registered_recomputed" and final["final"] is True
+    assert mp.epm_digest_classification(CANDIDATE_696, final_digest="f" * 64)["final"] is False
+    assert mp.recompute_epm_final_digest() is None  # producer module not on this branch
     with pytest.raises(ValueError):
         mp.epm_digest_classification("nope")
 
 
+def _verify_kwargs(**overrides: Any) -> dict[str, Any]:
+    kwargs: dict[str, Any] = {
+        "current_module_sha256": "e" * 64,
+        "effective_denominator": _denominator(),
+        "baseline_denominator": _denominator(),
+        "epm_final_digest": None,
+        "tsa_signed_at": NOW + timedelta(minutes=1),
+        "tsa_id": "freetsa",
+    }
+    kwargs.update(overrides)
+    return kwargs
+
+
 def test_verify_detects_tampering() -> None:
-    sealed = mp.seal_freeze_manifest(_freeze(repin_present=False, allow_missing_repin=True))
+    import copy
+
+    sealed = mp.seal_freeze_manifest(_freeze(repin_record=None, allow_missing_repin=True))
+    assert mp.verify_freeze_manifest(sealed, **_verify_kwargs())["status"] == (
+        "dry_run_not_enrollable"
+    )
+    # without disk-loaded denominator summaries verify fails closed (B1)
+    with pytest.raises(ValueError):
+        mp.verify_freeze_manifest(sealed)
+    with pytest.raises(ValueError):
+        mp.verify_freeze_manifest(sealed, current_module_sha256="e" * 64)
+
+    def resealed(**mutate: Any) -> dict[str, Any]:
+        payload = copy.deepcopy(sealed)
+        for key, value in mutate.items():
+            payload[key] = value
+        return mp.seal_freeze_manifest(payload)
+
+    # unresealed tamper: canonical digest mismatch
     tampered = dict(sealed)
     tampered["gates"] = {**sealed["gates"], "min_paired_games": 1}
     with pytest.raises(ValueError):
-        mp.verify_freeze_manifest(tampered)  # digest mismatch (not resealed)
-    resealed = mp.seal_freeze_manifest(tampered)
+        mp.verify_freeze_manifest(tampered, **_verify_kwargs())
+    # resealed tamper attacks (B2): every one must fail the rebuild-compare
+    with pytest.raises(ValueError):  # gate drift
+        mp.verify_freeze_manifest(
+            resealed(gates={**sealed["gates"], "min_paired_games": 1}), **_verify_kwargs()
+        )
+    bad_safeguards = copy.deepcopy(sealed["primary"])
+    bad_safeguards["safeguards"]["max_abs_mean_margin_error_points"] = 50.0
     with pytest.raises(ValueError):
-        mp.verify_freeze_manifest(resealed)  # constant mismatch despite reseal
-    forged = mp.seal_freeze_manifest(
-        {**sealed, "status": "enrollable", "manifest_sha256": sealed["manifest_sha256"]}
-    )
+        mp.verify_freeze_manifest(resealed(primary=bad_safeguards), **_verify_kwargs())
+    bad_rel = copy.deepcopy(sealed["primary"])
+    bad_rel["min_relative_improvement"] = 0.50
     with pytest.raises(ValueError):
-        mp.verify_freeze_manifest(forged)  # enrollable without re-pin
+        mp.verify_freeze_manifest(resealed(primary=bad_rel), **_verify_kwargs())
+    bad_seed = copy.deepcopy(sealed["primary"])
+    bad_seed["interval"]["seed"] = 999
+    bad_seed["interval"]["draws"] = 10
+    with pytest.raises(ValueError):
+        mp.verify_freeze_manifest(resealed(primary=bad_seed), **_verify_kwargs())
+    with pytest.raises(ValueError):  # created_at after first tip
+        mp.verify_freeze_manifest(
+            resealed(created_at_utc="2027-01-05T00:00:00+00:00"), **_verify_kwargs()
+        )
+    with pytest.raises(ValueError):  # first_tip moved
+        mp.verify_freeze_manifest(
+            resealed(first_enrolled_tip="2027-02-03T19:00:00-05:00"), **_verify_kwargs()
+        )
+    bad_effective = copy.deepcopy(sealed["denominator"]["effective"])
+    bad_effective["pin_sha256"] = "0" * 64
+    bad_denominator = {**sealed["denominator"], "effective": bad_effective}
+    with pytest.raises(ValueError):  # pin drift vs disk summaries
+        mp.verify_freeze_manifest(resealed(denominator=bad_denominator), **_verify_kwargs())
+    bad_count = copy.deepcopy(sealed["denominator"]["effective"])
+    bad_count["window_count"] = 600
+    bad_denominator2 = {**sealed["denominator"], "effective": bad_count}
+    with pytest.raises(ValueError):  # window count drift vs disk
+        mp.verify_freeze_manifest(resealed(denominator=bad_denominator2), **_verify_kwargs())
+    # forged enrollable (review attack): status flip + fabricated valid-looking
+    # re-pin block, resealed. Must fail: epm digest is not final (B4) and the
+    # rebuild with no allowance rejects it.
+    forged_payload = copy.deepcopy(sealed)
+    forged_payload["status"] = "enrollable"
+    forged_payload["denominator"]["repin"] = {
+        "present": True,
+        "validated": True,
+        "record": _repin_record(),
+    }
+    forged_payload["denominator"]["repin_present"] = True
+    forged = mp.seal_freeze_manifest(forged_payload)
+    with pytest.raises(ValueError):
+        mp.verify_freeze_manifest(forged, **_verify_kwargs())
+    with pytest.raises(ValueError):  # even claiming the candidate as final fails: supplied != final
+        mp.verify_freeze_manifest(forged, **_verify_kwargs(epm_final_digest="f" * 64))
+    # TSA time-window attacks (B5)
+    with pytest.raises(ValueError):  # signed > created + 24h
+        mp.verify_freeze_manifest(sealed, **_verify_kwargs(tsa_signed_at=NOW + timedelta(hours=25)))
+    with pytest.raises(ValueError):  # signed before created
+        mp.verify_freeze_manifest(
+            sealed, **_verify_kwargs(tsa_signed_at=NOW - timedelta(minutes=5))
+        )
+    with pytest.raises(ValueError):  # signed at/after first tip
+        mp.verify_freeze_manifest(sealed, **_verify_kwargs(tsa_signed_at=FIRST_TIP.astimezone(UTC)))
 
 
 # --- CLI with synthetic parquet: exclusive-create, repin, freeze-time refusal ------
@@ -466,7 +657,7 @@ def _write_schedule_dir(directory: Path, rows: list[dict[str, Any]]) -> Path:
     return path
 
 
-def test_cli_power_freeze_verify_exclusive(tmp_path: Path) -> None:
+def test_cli_power_freeze_verify_exclusive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pytest.importorskip("duckdb")
     denom = tmp_path / "denom"
     _write_schedule_dir(denom, _rows())
@@ -519,15 +710,44 @@ def test_cli_power_freeze_verify_exclusive(tmp_path: Path) -> None:
     manifest = json.loads((tmp_path / "dry" / "manifest.json").read_text())
     assert manifest["status"] == "dry_run_not_enrollable"
     assert manifest["scope"] == "controls_only_diagnostic"
-    assert mp.main(["verify", "--manifest", str(tmp_path / "dry" / "manifest.json")]) == 0
     assert mp.main(freeze_args) == 2  # refuse overwrite
+    verify_args = [
+        "verify",
+        "--manifest",
+        str(tmp_path / "dry" / "manifest.json"),
+        "--denominator-dir",
+        str(denom),
+    ]
+    # B1: missing RFC3161 receipt must fail closed (nonzero), never skip
+    assert mp.main(verify_args) == 2
+    assert mp.main([*verify_args, "--receipt", str(tmp_path / "nope.tsr")]) == 2
+    # With a (stubbed) verifiable receipt + matching sidecar, verify passes;
+    # tampering the sidecar then fails the cross-check.
+    import bil.evaluation.rfc3161_receipts as tsa_mod
+
+    signed = NOW + timedelta(minutes=1)
+    monkeypatch.setattr(tsa_mod, "verify_receipt", lambda receipt, target: (signed, "freetsa"))
+    (tmp_path / "dry" / "manifest.tsr").write_bytes(b"dummy-tsr")
+    sidecar_path = tmp_path / "dry" / "freeze-receipt.json"
+    sidecar = json.loads(sidecar_path.read_text())
+    sidecar["tsa_id"] = "freetsa"
+    sidecar["signed_at"] = signed.isoformat()
+    sidecar_path.write_text(json.dumps(sidecar, indent=2, sort_keys=True) + "\n")
+    assert mp.main(verify_args) == 0
+    sidecar["status"] = "enrollable"
+    sidecar_path.write_text(json.dumps(sidecar, indent=2, sort_keys=True) + "\n")
+    assert mp.main(verify_args) == 2
 
 
 def test_cli_freeze_refuses_at_and_after_first_tip(tmp_path: Path) -> None:
     pytest.importorskip("duckdb")
     denom = tmp_path / "denom2"
     _write_schedule_dir(denom, _rows())
-    for now in ("2027-01-04T19:00:00-05:00", "2027-01-05T00:00:00-05:00"):
+    for now in (
+        "2027-01-04T19:00:00-05:00",
+        "2027-01-05T00:00:00-05:00",
+        "2026-12-15T12:00:00",  # naive --now must be refused, not coerced (B5)
+    ):
         out = tmp_path / f"out-{now[:10]}-{now[11:13]}"
         assert (
             mp.main(
@@ -589,7 +809,7 @@ def test_cli_repin_and_check_denominator(
         == 0
     )
     pin = json.loads((repin / "pin.json").read_text())
-    assert pin["pin_kind"] == "enrollment_eve_repin"
+    assert pin["pin_kind"] == "enrollment_eve"
     assert pin["counts"]["window_count"] == 14
     assert (
         mp.main(
@@ -645,3 +865,59 @@ def test_cli_refuses_repo_output(tmp_path: Path) -> None:
         == 2
     )
     assert not repo_out.exists()
+
+
+def test_cli_freeze_now_requires_dry_flag(tmp_path: Path) -> None:
+    pytest.importorskip("duckdb")
+    denom = tmp_path / "denom-now"
+    _write_schedule_dir(denom, _rows())
+    out = tmp_path / "now-out"
+    assert (
+        mp.main(
+            [
+                "freeze",
+                "--denominator-dir",
+                str(denom),
+                "--epm-v2-digest",
+                CANDIDATE_696,
+                "--now",
+                "2026-12-15T12:00:00+00:00",
+                "--out-dir",
+                str(out),
+            ]
+        )
+        == 2
+    )
+    assert not (out / "manifest.json").exists()
+
+
+def test_cli_freeze_rejects_baseline_as_repin(tmp_path: Path) -> None:
+    pytest.importorskip("duckdb")
+    denom = tmp_path / "denom-repin"
+    _write_schedule_dir(denom, _rows())
+    out = tmp_path / "repin-out"
+    assert (
+        mp.main(
+            [
+                "freeze",
+                "--denominator-dir",
+                str(denom),
+                "--repin-dir",
+                str(denom),
+                "--epm-v2-digest",
+                CANDIDATE_696,
+                "--out-dir",
+                str(out),
+            ]
+        )
+        == 2
+    )
+    assert not (out / "manifest.json").exists()
+
+
+def test_cli_verify_requires_denominator_arg(tmp_path: Path) -> None:
+    pytest.importorskip("duckdb")
+    denom = tmp_path / "denom-verify"
+    _write_schedule_dir(denom, _rows())
+    with pytest.raises(SystemExit):
+        mp.main(["verify", "--manifest", str(denom / "schedule.parquet")])
