@@ -1,0 +1,57 @@
+# Lean live `darko_dpm` producer for 2026-27 (#676)
+
+**Issue #676 · Parent #668 · Producer `bil.models.darko.live_2027` · Frozen method: M9.6 archive (`darko/m9_dpm_validation_v2.json`) + M11 replay (`bil.evaluation.m11_replay`) · Qualification context [#638](m12-live-qualification-issue-638.md)**
+
+Labels: **Documented** = read in code/files this run; **Experimental** = measured this run; **Inferred** = reasoned, not directly measured.
+
+## What was built
+
+New additive module `src/bil/models/darko/live_2027.py` (no existing darko file modified). For each origin it writes an exclusive-create directory `<output-root>/<YYYY-MM-DD>/` containing `ratings.parquet` + `manifest.json`. Default output root is `data/processed/2026-27/darko-live-v1/` under the data root passed via `--processed`.
+
+**Frozen method reused exactly (Documented).** Hyperparameters are read from the M9.6 archive verified against the frozen pin `b3cf2c9c…` (`checked_file`), never hard-coded re-derivation: box kind `gbdt` (`gbdt_i150`: max_iter 150, depth 3, min_samples_leaf 30, L2 10), temporal `H730`, ridges offense 6000 / defense 12000. The box fit is the validation final refit replayed: season-end Kalman snapshots 2018–2022 under the final `params_no_age` (train cutoff `DEV_END = 2023-07-01`, `_load_kalman_params`), contiguous RAPM targets at the 2022 season-end origin, `fit_box_dpm(..., train_cutoff=DEV_END)` — 2,276 train rows, matching the archive's `final_train_rows`. Births/dates, targets and skills inputs are SHA-verified against the archive protocol (`player_age.parquet 0bdae03b…`, `targets.csv 40cc6c2c…`, `m9_skills_benchmark_v1.json b463cbec…`).
+
+**2026 inputs (Documented).** Possessions: `load_reconciled_2027_season_load` on the reconciled feed (`--reconciled-dir`, default `issue-304-silver-reconciled-v1`, data through 2026-11-30; a December rebuild from #675 `live-feed-v1` can be passed the same way — that directory did not exist at run time). Box appearances 2026: `load_appearances` on the #303 crosswalk dir, with an explicit assert that every `player_crosswalk` row is `match_status = exact` (503/503). Historical box logs 2018–2025 load through the validation helper. Analysis loads are 2021–2024 gold + 2025-26 silver + 2026 reconciled — the frozen silver-benchmark load set extended by one season. **Deviation from the scout's EI-style `[2024, 2025, 2026]` suggestion (Inferred):** `H730` has `max_age_days = 1825`, so EI's truncated load set would change the decayed tail versus the frozen method; exactness was preferred.
+
+**Live identity (Documented).** New config digest `7771916d…` = SHA-256 over canonical JSON of {model_id, version `darko-live-2027-v1`, box-fit params hash `5ec7df56…` (full payload: kind, train cutoff, feature names, mean/scale, ridge/GBDT parameters incl. every tree, hyperparams, train rows), box/Kalman train cutoff 2023-07-01, full Kalman params, temporal config, ridges}. It is not, and does not alias, the frozen archive-file hash `b3cf2c9c…`.
+
+**Output contract (Documented).** Columns `model_id, config_hash, clock_type='pregame', season, as_of_date, fit_through, player_id (BIGINT), o_impact, d_impact, total_impact, uncertainty_std`. `fit_through` is the last date actually used (max of window possession day and box-appearance day, both strictly before the origin). `uncertainty_std` is the DPM `total_std` carried by the frozen rating cache. The canonical loader supplies cold `(0, 0)` (the frozen cache heads' box-predicted cold pair is not part of the canonical parquet contract) — recorded as a known loader-level difference, not hidden.
+
+**Manifest (Documented).** Per origin: config/box hashes, frozen selection, input SHA-256s (archive-verified parents, reconciled rows + manifest, crosswalk + game logs), crosswalk counts, git HEAD + clean flag of the producing worktree, fit seconds. The first real outputs were produced from a dirty worktree (producer uncommitted at run time), so their manifests record `clean: false` honestly; ratings are unaffected (see reproducibility below).
+
+## Acceptance evidence (Experimental, this host, 2 threads, heavy-slot locked)
+
+| Check | Result |
+| --- | --- |
+| (a) Parity: replay season-2025 origin **2025-12-01** through the producer path vs frozen M11 cache (`m11/issue-347-four-model-v1/rating-cache/replay.duckdb`, `darko_dpm`) | **Exact.** 1,242/1,242 players, identical ID sets, max \|Δ\| = **0.0** for o_impact, d_impact, total_impact and uncertainty_std. Wall 12.2 s. |
+| (b) Timed rehearsal 2026-11-15 + 2026-11-30 (cold process, all loads + box refit) | **13.1 s** total wall (setup+fits 12.5 s; per-origin fit 2.46 s / 0.73 s), **≤ 240 s**. Peak RSS **2.15 GiB** (`/usr/bin/time -l`, rerun) < 4 GiB. December origin: not run — #675 `live-feed-v1` did not exist. |
+| (c) Loads through m12 snapshot checks | `canonical_parquet` + `checked_snapshot` + `require_config_hash` pass for both origins (season 2026, clock `pregame`, 1,335 / 1,337 players). |
+| Determinism | Independent rerun to a scratch root reproduces byte-identical ratings SHA-256: 2026-11-15 `e14035ad…`, 2026-11-30 `d08ab78a…`. |
+| Crosswalk | 503 rows, all `exact` (asserted in-producer). #675 feed notes: none — feed absent. |
+
+Outputs: `ROOT/data/processed/2026-27/darko-live-v1/2026-11-15/` and `…/2026-11-30/` (ratings SHAs above); parity report and rerun under `/Volumes/Mini SSD/bil-m12v2-out/676/`.
+
+Top totals (sanity only): 2026-11-15 → player 203999 (7.82), 1628983 (7.76), 1641705 (7.41); 2026-11-30 → 1641705 (7.34), 1628983 (7.25), 203507 (7.10).
+
+## Limitations and open risks
+
+- **Feed staleness:** real 2026 inputs end 2026-11-30 (silver_preliminary tier). A daily live run needs the #675 December rebuild (or a maintainer-run rebuild) fed via `--reconciled-dir`; no launchd/daily loop is installed by this issue.
+- **Identity registration is still an ADR step:** digest `7771916d…` is computed and recorded, but registering it as the lean-set darko identity (analogous to the EI `d68bcb1c…` decision) belongs to the amended preregistration (#668 objective 3), not this producer.
+- **Cold-pair difference:** canonical-parquet consumers get cold `(0,0)`; consumers needing the frozen native cold pair must use the rating-cache path. Frozen ten-arm equivalence is therefore *not* claimed — this is a new lean identity over the frozen method.
+- **Provenance receipts:** origins here are retrospective rehearsals on a captured feed (captures were observed after the November origins), not genuine pre-tip strict-rolling receipts; strict-rolling clock enforcement is the feed/receipt layer's job (#304/#675), unchanged here.
+- **Manifest cosmetic defect in first outputs:** the two ROOT manifests nest `match_status_counts` inside `inputs_sha256` (fixed in code before the verification reruns; ratings unaffected).
+
+## Reproduce
+
+```sh
+ROOT="/Volumes/Mini SSD/code/basketball-intelligence-lab"
+cd <worktree>
+PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.darko.live_2027 \
+  --raw "$ROOT/data/raw" --processed "$ROOT/data/processed" \
+  --origins 2026-11-15,2026-11-30   # add --reconciled-dir for a #675 feed
+PYTHONPATH=src "$ROOT/.venv/bin/python" -m bil.models.darko.live_2027 \
+  --parity-2025 --raw "$ROOT/data/raw" --processed "$ROOT/data/processed" \
+  --parity-cache "$ROOT/data/processed/m11/issue-347-four-model-v1/rating-cache/replay.duckdb" \
+  --parity-output /path/outside/repo/parity.json --parity-origins 2025-12-01
+```
+
+Both modes refuse overwrite (exclusive-create) and run in seconds on this host; keep heavy runs slot-locked with 2 threads per lead resource limits.
