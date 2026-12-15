@@ -1,6 +1,6 @@
 """Live daily sealer for #170 availability-aware pregame minutes forecasts (#678).
 
-Thin live wrapper around the frozen #170 primitives: for each regular-season game on the
+Thin live wrapper around the frozen #170 primitives: for each scheduled game on the
 Eastern date of ``now`` whose T-30 origin window ``(origin, origin+5min]`` (the registered
 ``origin <= generated <= frozen <= origin+5min`` freeze clock) contains the current
 instant and which has not been sealed yet, build the forecast *exactly as*
@@ -43,6 +43,7 @@ without the matched-EI provenance claim. See
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import sys
@@ -262,30 +263,9 @@ class LiveFeedSelection:
     player_logs_sha256: str
 
 
-def select_live_feed(root: Path, *, day: date) -> LiveFeedSelection | None:
-    """Latest ``<root>/<date>/crosswalk`` dated on/before ``day``, validated fail-closed.
-
-    Validation: the dated dir's ``receipt.json`` must pin ``player_game_logs.parquet``
-    to the file's SHA-256 and assert an all-``exact`` player crosswalk; the capture
-    clock is the crosswalk manifest's ``clocks.available_at_utc`` (the genuine
-    ``postgame_github`` capture instant, used as every feed capture's
-    ``available_at`` so ``box_at`` can never see a game before its feed existed).
-    A missing root raises; no eligible dated dir returns ``None`` (caller falls back
-    to the frozen box dir and records it).
-    """
-    if not root.exists():
-        raise FileNotFoundError(f"live-feed root not found: {root}")
-    eligible: list[tuple[date, Path]] = []
-    for child in sorted(p for p in root.iterdir() if p.is_dir()):
-        try:
-            feed_date = date.fromisoformat(child.name)
-        except ValueError:
-            continue
-        if feed_date <= day and (child / "crosswalk" / "player_game_logs.parquet").exists():
-            eligible.append((feed_date, child))
-    if not eligible:
-        return None
-    feed_date, dated_dir = max(eligible)
+def _validate_live_feed_dir(dated_dir: Path) -> LiveFeedSelection:
+    """Validate one dated feed dir fail-closed; return its selection record."""
+    feed_date = date.fromisoformat(dated_dir.name)
     crosswalk_dir = dated_dir / "crosswalk"
     receipt_path = dated_dir / "receipt.json"
     if not receipt_path.exists():
@@ -310,6 +290,42 @@ def select_live_feed(root: Path, *, day: date) -> LiveFeedSelection | None:
     if available_at.utcoffset() is None:
         raise ValueError(f"live-feed {dated_dir.name} capture clock has no timezone")
     return LiveFeedSelection(feed_date, dated_dir, crosswalk_dir, available_at, actual_sha)
+
+
+def select_live_feed(
+    root: Path, *, day: date, earliest_origin: datetime | None = None
+) -> LiveFeedSelection | None:
+    """Latest eligible ``<root>/<date>/crosswalk``, validated fail-closed (B2).
+
+    Validation per candidate: the dated dir's ``receipt.json`` must pin
+    ``player_game_logs.parquet`` to the file's SHA-256 and assert an
+    all-``exact`` player crosswalk (corruption raises); the capture clock is
+    the crosswalk manifest's ``clocks.available_at_utc`` (the genuine
+    ``postgame_github`` capture instant, used as every feed capture's
+    ``available_at``). Candidates are tried newest-first; a feed whose capture
+    clock is after ``earliest_origin`` is skipped (walk back to an older
+    feed) because ``box_at`` would silently discard every feed game for that
+    origin and seal a degraded previous-season baseline. A missing root
+    raises; no eligible dated dir returns ``None`` (caller falls back to the
+    frozen box dir and records it).
+    """
+    if earliest_origin is not None and earliest_origin.utcoffset() is None:
+        raise ValueError("live-feed earliest-origin cutoff must include a timezone")
+    if not root.exists():
+        raise FileNotFoundError(f"live-feed root not found: {root}")
+    eligible: list[tuple[date, Path]] = []
+    for child in sorted(p for p in root.iterdir() if p.is_dir()):
+        try:
+            feed_date = date.fromisoformat(child.name)
+        except ValueError:
+            continue
+        if feed_date <= day and (child / "crosswalk" / "player_game_logs.parquet").exists():
+            eligible.append((feed_date, child))
+    for feed_date, dated_dir in sorted(eligible, reverse=True):
+        selection = _validate_live_feed_dir(dated_dir)
+        if earliest_origin is None or selection.available_at <= earliest_origin:
+            return selection
+    return None
 
 
 def _attempt_receipt(
@@ -390,6 +406,7 @@ def process_games(
     clock: Callable[[], datetime],
     ei: EiProvenance | None = None,
     timestamp_receipts: bool = True,
+    timestamp_budget_seconds: float = 120.0,
     certs: Path | None = None,
     openssl: str | None = None,
 ) -> dict[str, Any]:
@@ -398,10 +415,18 @@ def process_games(
     ``clock`` is the run instant: the wall clock live, or the fixed ``--now`` instant
     for a rehearsal replay. A game is sealed only when the instant at decision time,
     ``generated_at`` and ``frozen_at`` all lie in ``[origin, origin+5min]``.
+
+    Two phases (review B1): every game is decided/sealed first -- TSA attempts can
+    burn up to ~60 s each and must never consume a later game's freeze window --
+    then a receipt pass timestamps newly sealed payloads and retries missing
+    receipts for previously sealed games, bounded by ``timestamp_budget_seconds``
+    of clock time for the whole pass (remaining games record
+    ``tsa_status: budget_exhausted`` and retry next run).
     """
     root = validate_output_root(output_root)
     day_dir = root / day.isoformat()
     decisions: dict[str, dict[str, Any]] = {}
+    receipt_pending: list[tuple[dict[str, Any], Path]] = []
     # Earliest-deadline-first: when several origins share one freeze window, the
     # game whose origin+5min deadline expires first is sealed first.
     for game in sorted(games, key=lambda g: (g.scheduled_tip, g.game_id)):
@@ -426,7 +451,7 @@ def process_games(
             if teams:
                 record["teams"] = teams
             if timestamp_receipts:
-                record.update(_attempt_receipt(target, certs=certs, openssl=openssl))
+                receipt_pending.append((record, target))
             continue
         if now < origin:
             record["status"] = "pending_future_origin"
@@ -440,7 +465,7 @@ def process_games(
             continue
         if roster_snapshot is None:
             record["status"] = "no_roster_snapshot"
-            record["detail"] = "no Bill Mill roster snapshot for this date"
+            record["detail"] = "no eligible roster snapshot for this date (Bill Mill/SDV)"
             continue
         if ei is not None and ei.as_of >= origin.astimezone(EASTERN).date():
             record["status"] = "ei_not_predating_origin"
@@ -459,6 +484,20 @@ def process_games(
                 record["status"] = "missed_origin"
                 record["detail"] = "input resolution consumed the freeze window"
                 continue
+            # B2 guard: never seal a previous-season-only baseline when current-season
+            # captures exist but none is visible at this origin (e.g. a live feed
+            # stamped after the origin). No current-season captures at all keeps the
+            # registered prev-season fallback for the season's first games.
+            origin_day = origin.astimezone(EASTERN).date()
+            current = [c for c in captures if c.season == game.season]
+            visible_current = any(
+                c.available_at <= origin and c.rows and c.rows[0].game_date < origin_day
+                for c in current
+            )
+            if current and not visible_current:
+                raise ValueError(
+                    "current-season box captures exist but none is visible at the origin"
+                )
             forecast = forecast_minutes(
                 game,
                 roster_res.roster,
@@ -469,19 +508,34 @@ def process_games(
             )
             frozen_at = clock()
             payload_sha256 = freeze_forecast(forecast, target, frozen_at)
-        except FileExistsError:
+        except OSError as error:
+            # Concurrent-run race on the exclusive-create publish (EEXIST from
+            # freeze_forecast's existence check, ENOTEMPTY from its atomic rename):
+            # the winner's payload is authoritative once its bytes are present.
+            if not isinstance(error, FileExistsError) and error.errno not in (
+                errno.EEXIST,
+                errno.ENOTEMPTY,
+            ):
+                raise
+            if not payload.exists():
+                record["status"] = "error"
+                record["detail"] = f"target exists without forecast.json ({error})"[:500]
+                continue
             record["status"] = "already_sealed"
-            if payload.exists():
-                record["forecast_sha256"] = sha256(payload.read_bytes()).hexdigest()
-                teams = _teams_from_payload(payload)
-                if teams:
-                    record["teams"] = teams
-            if timestamp_receipts and payload.exists():
-                record.update(_attempt_receipt(target, certs=certs, openssl=openssl))
+            record["forecast_sha256"] = sha256(payload.read_bytes()).hexdigest()
+            teams = _teams_from_payload(payload)
+            if teams:
+                record["teams"] = teams
+            if timestamp_receipts:
+                receipt_pending.append((record, target))
             continue
         except ValueError as error:
-            record["status"] = "error"
-            record["detail"] = str(error)[:500]
+            message = str(error)
+            if "deadline" in message or "outside the registered pregame clock" in message:
+                record["status"] = "missed_origin"
+            else:
+                record["status"] = "error"
+            record["detail"] = message[:500]
             continue
         record["status"] = "sealed"
         record["forecast_sha256"] = payload_sha256
@@ -498,6 +552,22 @@ def process_games(
             for team, team_forecast in sorted(forecast.teams.items())
         }
         if timestamp_receipts:
+            receipt_pending.append((record, target))
+    # Phase 2 (B1): receipts only after every game is decided/sealed, under a
+    # bounded per-run TSA budget so a slow/down TSA can never delay sealing.
+    if timestamp_receipts and receipt_pending:
+        phase_started = clock()
+        for record, target in receipt_pending:
+            elapsed = (clock() - phase_started).total_seconds()
+            if elapsed > timestamp_budget_seconds:
+                record.update(
+                    tsa_status="budget_exhausted",
+                    tsa_reason=(
+                        f"per-run TSA budget {timestamp_budget_seconds:g}s exhausted "
+                        f"({elapsed:.0f}s); retries next run"
+                    ),
+                )
+                continue
             record.update(_attempt_receipt(target, certs=certs, openssl=openssl))
     counts = Counter(record["status"] for record in decisions.values())
     return {"decisions": decisions, "counts": dict(sorted(counts.items()))}
@@ -527,7 +597,23 @@ def _merge_funnel(
             "games": {},
             "runs": [],
         }
-    funnel["provenance"] = dict(provenance)
+    # Merge, never blindly overwrite: an idle run (box not loaded, roster None)
+    # must not erase which feed/roster sealed the day's games.
+    merged: dict[str, Any] = dict(funnel.get("provenance", {}))
+    for key, value in provenance.items():
+        old = merged.get(key)
+        if value is None and old is not None:
+            continue
+        if (
+            key == "box"
+            and isinstance(value, Mapping)
+            and value.get("source") == "not-loaded"
+            and isinstance(old, Mapping)
+            and old.get("source") not in (None, "not-loaded")
+        ):
+            continue
+        merged[key] = value
+    funnel["provenance"] = merged
     games: dict[str, Any] = funnel.setdefault("games", {})
     for game_id, record in decisions.items():
         games[game_id] = dict(record)
@@ -573,6 +659,7 @@ def _resolve_box_captures(
     *,
     live_feed_dir: Path | None,
     day: date,
+    earliest_origin: datetime | None = None,
     box_prev_dir: Path,
     box_dir: Path,
     season: int,
@@ -586,7 +673,7 @@ def _resolve_box_captures(
     if live_feed_dir is None:
         return _load_box_captures(box_prev_dir, box_dir, season=season), provenance
     provenance["live_feed_root"] = str(live_feed_dir)
-    selection = select_live_feed(live_feed_dir, day=day)
+    selection = select_live_feed(live_feed_dir, day=day, earliest_origin=earliest_origin)
     if selection is None:
         provenance["live_feed_eligible"] = None
         provenance["fallback"] = "no live-feed dated on/before the run day; frozen box-dir used"
@@ -620,6 +707,7 @@ def run_daily(
     season: int | None = None,
     roster_source: str = "auto",
     live_feed_dir: Path | None = None,
+    timestamp_budget_seconds: float = 120.0,
     timestamp_receipts: bool = True,
     certs: Path | None = None,
     openssl: str | None = None,
@@ -644,10 +732,22 @@ def run_daily(
     cutoff = min(origins) if origins else started_at
     snapshot: RosterSnapshot | None = None
     roster_used: str | None = None
+    bill_mill_rejected: str | None = None
     sdv_selection: SdvRosterSelection | None = None
     if roster_source in ("auto", "bill-mill"):
         snapshot = _load_bill_mill_day_snapshot(bill_mill_dir, day, season_end_year=season_year + 1)
         roster_used = "bill-mill" if snapshot is not None else None
+        if snapshot is not None and not (
+            snapshot.available_at <= cutoff and snapshot.effective_at <= cutoff
+        ):
+            # Present but not yet eligible at the earliest origin: in auto mode
+            # fall through to the SDV capture instead of funneling every game.
+            bill_mill_rejected = (
+                f"available_at {snapshot.available_at.isoformat()} / effective_at "
+                f"{snapshot.effective_at.isoformat()} after earliest origin {cutoff.isoformat()}"
+            )
+            snapshot = None
+            roster_used = None
     if snapshot is None and roster_source in ("auto", "sdv"):
         loaded = load_sdv_roster_snapshot(store, before=cutoff, season_end_year=season_year + 1)
         if loaded is not None:
@@ -664,12 +764,13 @@ def run_daily(
     # need no box history, and the next 120 s run re-checks the window.
     feed_selection: LiveFeedSelection | None = None
     if live_feed_dir is not None:
-        feed_selection = select_live_feed(live_feed_dir, day=day)
+        feed_selection = select_live_feed(live_feed_dir, day=day, earliest_origin=cutoff)
     due_now = any(origin <= clock() <= origin + FREEZE_WINDOW for origin in origins)
     if due_now:
         captures, box_provenance = _resolve_box_captures(
             live_feed_dir=live_feed_dir,
             day=day,
+            earliest_origin=cutoff,
             box_prev_dir=box_prev_dir,
             box_dir=box_dir,
             season=season_year,
@@ -693,6 +794,7 @@ def run_daily(
         clock=clock,
         ei=ei,
         timestamp_receipts=timestamp_receipts,
+        timestamp_budget_seconds=timestamp_budget_seconds,
         certs=certs,
         openssl=openssl,
     )
@@ -701,6 +803,8 @@ def run_daily(
         "replay": replay,
         "counts": result["counts"],
         "games_considered": len(games),
+        "box_source": box_provenance.get("source"),
+        "roster_source_used": roster_used,
     }
     funnel = _merge_funnel(
         root,
@@ -713,6 +817,7 @@ def run_daily(
             "bill_mill_dir": str(bill_mill_dir),
             "roster_source_requested": roster_source,
             "roster_source_used": roster_used,
+            "bill_mill_rejected": bill_mill_rejected,
             "roster_snapshot_sha256": snapshot.sha256 if snapshot is not None else None,
             "roster_available_at": snapshot.available_at.isoformat() if snapshot else None,
             "sdv_roster": (
@@ -731,8 +836,7 @@ def run_daily(
             "ei_ratings": _ei_record(ei),
             "ei_ratings_as_of": ei.as_of.isoformat() if ei is not None else None,
             "timestamp_receipts": timestamp_receipts,
-            "shadow_44_unchanged": True,
-            "availability_55_unchanged": True,
+            "timestamp_budget_seconds": timestamp_budget_seconds,
         },
     )
     return {
@@ -745,10 +849,37 @@ def run_daily(
     }
 
 
+DEFAULT_TIMESTAMP_SLA = timedelta(hours=24)
+
+
+def _payload_window(payload: Path) -> tuple[datetime, datetime, datetime]:
+    """(origin, generated_at, frozen_at) parsed from a sealed payload."""
+    body = json.loads(payload.read_text(encoding="utf-8"))
+    return (
+        datetime.fromisoformat(body["origin"]),
+        datetime.fromisoformat(body["generated_at"]),
+        datetime.fromisoformat(body["frozen_at"]),
+    )
+
+
 def verify_sealed_day(
-    output_root: Path, day: date, *, certs: Path | None = None, openssl: str | None = None
+    output_root: Path,
+    day: date,
+    *,
+    certs: Path | None = None,
+    openssl: str | None = None,
+    timestamp_sla: timedelta = DEFAULT_TIMESTAMP_SLA,
 ) -> dict[str, Any]:
-    """Offline-verify every sealed forecast receipt under one day's output directory."""
+    """Offline-verify sealed forecasts: token chain *and* freeze/timestamp windows.
+
+    ``ok`` requires all of: the RFC 3161 chain verifies against a pinned profile;
+    the payload clocks satisfy ``origin <= generated <= frozen <= origin+5min``;
+    and the token's signed time lies in ``[frozen_at, frozen_at + sla]`` (live
+    receipts arrive seconds after sealing; the 24 h default absorbs TSA outages
+    with bounded retries, and --timestamp-sla-hours can tighten it). Chain and
+    window verdicts are reported separately (``chain_ok``/``window_ok``) so a
+    late-but-genuine receipt is distinguishable from a forged payload.
+    """
     root = validate_output_root(output_root)
     day_dir = root / day.isoformat()
     results: list[dict[str, Any]] = []
@@ -768,13 +899,36 @@ def verify_sealed_day(
                 )
             except (ReceiptError, OSError) as error:
                 record["reason"] = str(error)[:500]
+                results.append(record)
+                continue
+            record.update(chain_ok=True, tsa_id=tsa_id, signed_at=signed_at.isoformat())
+            try:
+                origin, generated_at, frozen_at = _payload_window(payload)
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                record["reason"] = f"unreadable payload clocks: {error}"[:500]
+                results.append(record)
+                continue
+            window_ok = (
+                origin <= generated_at <= frozen_at <= origin + FREEZE_WINDOW
+                and frozen_at <= signed_at <= frozen_at + timestamp_sla
+            )
+            record["window_ok"] = window_ok
+            record["signed_lag_seconds"] = (signed_at - frozen_at).total_seconds()
+            if window_ok:
+                record["ok"] = True
             else:
-                record.update(ok=True, tsa_id=tsa_id, signed_at=signed_at.isoformat())
+                record["reason"] = (
+                    "freeze/timestamp window violation: "
+                    f"origin={origin.isoformat()} generated={generated_at.isoformat()} "
+                    f"frozen={frozen_at.isoformat()} signed={signed_at.isoformat()} "
+                    f"sla={timestamp_sla.total_seconds():g}s"
+                )
             results.append(record)
     return {
         "date": day.isoformat(),
         "sealed": len(results),
         "verified": sum(1 for record in results if record["ok"]),
+        "chain_verified": sum(1 for record in results if record.get("chain_ok")),
         "results": results,
     }
 
@@ -841,6 +995,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     run_parser.add_argument(
         "--no-timestamp", action="store_true", help="seal without attempting an RFC 3161 receipt"
     )
+    run_parser.add_argument(
+        "--timestamp-budget-seconds",
+        type=float,
+        default=120.0,
+        help="per-run TSA budget for the post-sealing receipt pass (seconds)",
+    )
     run_parser.add_argument("--certs", type=Path, default=None)
     run_parser.add_argument("--openssl", type=str, default=None)
     verify_parser = subparsers.add_parser(
@@ -852,6 +1012,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     verify_parser.add_argument("--certs", type=Path, default=None)
     verify_parser.add_argument("--openssl", type=str, default=None)
+    verify_parser.add_argument(
+        "--timestamp-sla-hours",
+        type=float,
+        default=24.0,
+        help="max signed_at lag after frozen_at for window_ok (default 24h)",
+    )
     args = parser.parse_args(argv)
     try:
         if args.command == "run":
@@ -867,6 +1033,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 season=args.season,
                 roster_source=args.roster_source,
                 live_feed_dir=args.live_feed_dir,
+                timestamp_budget_seconds=args.timestamp_budget_seconds,
                 timestamp_receipts=not args.no_timestamp,
                 certs=args.certs,
                 openssl=args.openssl,
@@ -878,7 +1045,13 @@ def main(argv: Sequence[str] | None = None) -> int:
             if args.date
             else datetime.now(UTC).astimezone(EASTERN).date()
         )
-        summary = verify_sealed_day(args.output_root, day, certs=args.certs, openssl=args.openssl)
+        summary = verify_sealed_day(
+            args.output_root,
+            day,
+            certs=args.certs,
+            openssl=args.openssl,
+            timestamp_sla=timedelta(hours=args.timestamp_sla_hours),
+        )
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0 if summary["verified"] == summary["sealed"] else 1
     except (ValueError, FileNotFoundError, OSError) as error:

@@ -6,7 +6,7 @@
      own clock guards do the work; at a 120 s cadence at least two starts fall in
      every 5-minute window barring sleep/coalescing, and missed windows are
      funnel-logged, never sealed late. Template:
-     scripts/install_availability_170_launchd.sh fills the @TOKENS@.
+     scripts/install_availability_170_launchd.sh fills the tokens below.
      Not loaded by default; #44/#55 jobs are untouched (read-only inputs). -->
 <plist version="1.0">
 <dict>

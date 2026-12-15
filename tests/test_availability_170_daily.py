@@ -473,6 +473,182 @@ def test_empty_captures_never_seal_a_degraded_forecast(tmp_path: Path) -> None:
     assert not (tmp_path / DAY.isoformat() / "0022600299").exists()
 
 
+def test_slow_tsa_cannot_consume_the_freeze_window_B1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """B1 regression: receipt retries run only after sealing, under a time budget."""
+    now = [ORIGIN + timedelta(minutes=2)]
+    attempts: list[str] = []
+
+    def slow_fail(_directory: Any, *_a: Any, **_k: Any) -> Any:
+        attempts.append("attempt")
+        now[0] = now[0] + timedelta(seconds=70)  # modeled 3x20s timeouts + openssl
+        raise ReceiptError("synthetic TSA outage")
+
+    monkeypatch.setattr(rfc3161_receipts, "timestamp_with_fallback", slow_fail)
+    games = [_game()]
+    for k in range(1, 6):  # five receipt-less already-sealed games, earlier origins
+        gid = f"002260028{k}"
+        sealed_dir = tmp_path / DAY.isoformat() / gid
+        sealed_dir.mkdir(parents=True)
+        (sealed_dir / "forecast.json").write_text("{}\n", encoding="utf-8")
+        games.append(_game(game_id=gid, scheduled_tip=TIP - timedelta(minutes=30 * k)))
+    result = daily.process_games(
+        games,
+        [],
+        _snapshot(),
+        [],
+        _captures(),
+        day=DAY,
+        output_root=tmp_path,
+        clock=lambda: now[0],
+        timestamp_receipts=True,
+        timestamp_budget_seconds=120.0,
+    )
+    due = result["decisions"]["0022600299"]
+    assert due["status"] == "sealed"  # sealed before any TSA attempt consumed time
+    assert (tmp_path / DAY.isoformat() / "0022600299" / "forecast.json").exists()
+    assert due["tsa_status"] == "budget_exhausted"
+    assert len(attempts) == 2  # budget stopped the pass: starts at 0s/70s, third at 140s
+    assert result["counts"]["sealed"] == 1
+
+
+def test_feed_captures_after_origin_never_seal_degraded_B2(tmp_path: Path) -> None:
+    """B2 regression: current-season captures stamped after origin -> error, no seal."""
+    previous = BoxGameCapture(
+        2025,
+        "0022500030",
+        ORIGIN - timedelta(hours=12),
+        "c" * 64,
+        (_line("0022500030", 1, "h", 30), _line("0022500030", 3, "a", 25)),
+    )
+    future_current = BoxGameCapture(
+        2026,
+        "0022600290",
+        ORIGIN + timedelta(hours=2),
+        "d" * 64,
+        (_line("0022600290", 1, "h", 30), _line("0022600290", 3, "a", 25)),
+    )
+    result = daily.process_games(
+        [_game()],
+        [],
+        _snapshot(),
+        [],
+        [previous, future_current],
+        day=DAY,
+        output_root=tmp_path,
+        clock=lambda: IN_WINDOW,
+        timestamp_receipts=False,
+    )
+    record = result["decisions"]["0022600299"]
+    assert record["status"] == "error"
+    assert "none is visible at the origin" in record["detail"]
+    assert not (tmp_path / DAY.isoformat() / "0022600299").exists()
+
+
+def test_live_feed_walks_back_past_newer_clock(tmp_path: Path) -> None:
+    root = tmp_path / "live-feed-v1"
+    _live_feed_tree(root, "2026-12-13")
+    _live_feed_tree(root, "2026-12-14")
+    picked = daily.select_live_feed(
+        root,
+        day=date(2026, 12, 14),
+        earliest_origin=datetime(2026, 12, 13, 12, 0, tzinfo=UTC),
+    )
+    assert picked is not None and picked.feed_date == date(2026, 12, 13)
+    assert (
+        daily.select_live_feed(
+            root,
+            day=date(2026, 12, 14),
+            earliest_origin=datetime(2026, 12, 12, 12, 0, tzinfo=UTC),
+        )
+        is None
+    )
+
+
+def test_empty_target_dir_is_error_not_already_sealed(tmp_path: Path) -> None:
+    (tmp_path / DAY.isoformat() / "0022600299").mkdir(parents=True)
+    result = _process(tmp_path, now=IN_WINDOW)
+    record = result["decisions"]["0022600299"]
+    assert record["status"] == "error"
+    assert "without forecast.json" in record["detail"]
+
+
+def test_deadline_expiring_during_build_is_missed_origin(tmp_path: Path) -> None:
+    ticks = iter([ORIGIN + timedelta(minutes=1)] * 2 + [ORIGIN + timedelta(minutes=6)])
+    result = daily.process_games(
+        [_game()],
+        [],
+        _snapshot(),
+        [],
+        _captures(),
+        day=DAY,
+        output_root=tmp_path,
+        clock=lambda: next(ticks, ORIGIN + timedelta(minutes=6)),
+        timestamp_receipts=False,
+    )
+    record = result["decisions"]["0022600299"]
+    assert record["status"] == "missed_origin"
+    assert not (tmp_path / DAY.isoformat() / "0022600299").exists()
+
+
+def test_funnel_provenance_survives_idle_runs(tmp_path: Path) -> None:
+    record = {"game_id": "g1", "status": "sealed"}
+    daily._merge_funnel(
+        tmp_path,
+        DAY,
+        run_record={"started_at": "t0"},
+        decisions={"g1": record},
+        provenance={"box": {"source": "live-feed"}, "roster_source_used": "sdv-postgame-github"},
+    )
+    funnel = daily._merge_funnel(
+        tmp_path,
+        DAY,
+        run_record={"started_at": "t1"},
+        decisions={"g1": record},
+        provenance={"box": {"source": "not-loaded"}, "roster_source_used": None},
+    )
+    assert funnel["provenance"]["box"]["source"] == "live-feed"
+    assert funnel["provenance"]["roster_source_used"] == "sdv-postgame-github"
+    assert funnel["run_count"] == 2
+
+
+def test_verify_enforces_signed_time_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json as _json
+
+    sealed_dir = tmp_path / DAY.isoformat() / "0022600299"
+    sealed_dir.mkdir(parents=True)
+    frozen = ORIGIN + timedelta(minutes=2)
+    (sealed_dir / "forecast.json").write_text(
+        _json.dumps(
+            {
+                "origin": ORIGIN.isoformat(),
+                "generated_at": frozen.isoformat(),
+                "frozen_at": frozen.isoformat(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    (sealed_dir / "forecast.tsr").write_bytes(b"synthetic")
+
+    def fake_ok(*_a: Any, **_k: Any) -> Any:
+        return frozen + timedelta(minutes=1), "freetsa"
+
+    monkeypatch.setattr(daily.rfc3161_receipts, "verify_sealed_receipt", fake_ok)
+    ok = daily.verify_sealed_day(tmp_path, DAY)
+    assert ok["verified"] == 1 and ok["results"][0]["window_ok"] is True
+
+    def fake_late(*_a: Any, **_k: Any) -> Any:
+        return frozen + timedelta(hours=48), "freetsa"
+
+    monkeypatch.setattr(daily.rfc3161_receipts, "verify_sealed_receipt", fake_late)
+    late = daily.verify_sealed_day(tmp_path, DAY)
+    result = late["results"][0]
+    assert late["verified"] == 0 and result["chain_ok"] is True and result["window_ok"] is False
+
+
 def test_run_daily_skips_box_load_when_nothing_due(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -16,7 +16,7 @@ origin consumes strictly earlier-only information.
 | `src/bil/evaluation/tsa_certs/*.pem` | Vendored pinned trust material (package data) |
 | `scripts/launchd/com.basketball-intelligence-lab.availability-170-daily.plist.in` | launchd template, `StartInterval 120` |
 | `scripts/install_availability_170_launchd.sh` | Renderer/installer, dry-run by default |
-| `tests/test_availability_170_daily.py`, `tests/test_rfc3161_receipts.py` | Synthetic tests (25) |
+| `tests/test_availability_170_daily.py`, `tests/test_rfc3161_receipts.py` | Synthetic tests (32) |
 
 All additive: no existing `src/` file was modified; `#44` runtime/plist/protocol
 and the `#55` availability job/data are read-only inputs.
@@ -63,8 +63,14 @@ python -m bil.models.availability_170_daily verify --output-root ... [--date ...
   `player_game_logs.parquet`, all-`exact` player crosswalk assert, manifest
   `clocks.available_at_utc`); feed captures carry that genuine capture clock
   into `box_at`, so December games enter baselines only once their feed
-  existed. No eligible dated feed → frozen `--box-dir` logs with the fallback
-  recorded in the funnel; a missing root or corrupt eligible feed raises.
+  existed. **Review B2 fix:** selection walks newest-first and requires
+  `available_at <= earliest origin of the day` — a newer feed is skipped for
+  an older eligible one (its captures would be discarded by `box_at`,
+  silently sealing a previous-season-only baseline), and a per-game guard
+  (`error` if current-season captures exist but none is visible at the
+  origin) backstops it. No eligible dated feed → frozen `--box-dir` logs
+  with the fallback recorded in the funnel; a missing root or corrupt
+  eligible feed raises.
 * **Box:** `box_at(captures, origin)` over captures built exactly as
   `run_benchmark` (`load_appearances` for the 2025 + 2026 dirs,
   `build_box_captures_from_logs`, next-morning 08:00 UTC availability clocks).
@@ -104,14 +110,19 @@ run seals it), then decides earliest-origin-first per game:
 | `ei_not_predating_origin` | Pinned EI `as_of` not strictly before the origin |
 | `error` | Forecast construction raised `ValueError` (reason recorded) |
 
-**Cadence / miss probability (Inferred).** The window stays `(origin,
-origin+5min]`; robustness comes from cadence, not from widening it. With
-`StartInterval 120` and measured seal-completion ≤ ~10 s after a start, at
-least two starts fall inside every window under perfect periodicity — miss
-probability ≈ 0 absent sleep/coalescing. For a random origin phase against an
-effective period `G` (with ~290 s of usable window), `P(miss) ≈ max(0,
-1 − 290/G)`: the old 300 s cadence already implied ≈3% per origin even with
-zero drift, while 120 s needs a >2.4× stretch (sleep, launchd coalescing,
+**Cadence / miss probability (Inferred; corrected after review B1).** The
+window stays `(origin, origin+5min]`; robustness comes from cadence, not from
+widening it. Sealing is **two-phase**: every game is decided/sealed first,
+then a receipt pass runs under a bounded per-run TSA budget
+(`--timestamp-budget-seconds`, default 120 s of clock time; overflow records
+`tsa_status: budget_exhausted` and retries next run) — a slow/down TSA can
+never consume a later game's window (regression-tested with a mocked 70 s/
+attempt TSA). With `StartInterval 120` and measured sealing ≤ ~10 s after a
+start, at least two starts fall inside every window under perfect periodicity
+— miss probability ≈ 0 absent sleep/coalescing. For a random origin phase
+against an effective period `G` (with ~290 s of usable window), `P(miss) ≈
+max(0, 1 − 290/G)`: the old 300 s cadence already implied ≈3% per origin even
+with zero drift, while 120 s needs a >2.4× stretch (sleep, launchd coalescing,
 machine load) before any miss is possible. Misses remain funnel-visible
 (`missed_origin` with the run history), never silently late-sealed.
 
@@ -197,6 +208,7 @@ limits; heavy slots held where available, 2 threads):
 | Installer dry-run v2 (with/without `--live-feed-dir`) | Both render + `plutil -lint` OK; `StartInterval 120`; feed lines dropped cleanly when omitted (`render2/`, `render3/`) |
 | **December replay `2026-12-14T23:32:00Z`** (origin+2m, 3 games tipping 19:00 ET) | `sealed: 3, pending_future_origin: 8` in 7.3 s. Roster: `auto` → **SDV** capture `2026-12-14T08:30:08Z` (Bill Mill absent for December), hash-verified. Box: **live-feed** `2026-12-14` selected (pin `fc32871f…`, avail `08:30:11Z`). All six team coverages `availability`. Forecast SHA-256s `7f9a9653…`, `5e1de099…`, `514889be…`; freetsa receipts verified 3/3 offline |
 | **December replay `2026-12-12T21:32:00Z`** (origin+2m, fresh root) | `sealed: 1, pending_future_origin: 7` in 5.0 s. Roster: SDV capture `2026-12-12T08:30:09Z` (strictly pre-origin; Dec-13/14 captures on disk correctly excluded by the cutoff). Box: live-feed has no subdir ≤ Dec-12 → recorded frozen-box-dir fallback. Forecast `eaad0314…`, freetsa receipt verified 1/1 |
+| **Review-r1 fixes + Dec-14 replay** (`replay-dec14-r1/`, slot held) | Two-phase sealing, feed walk-back/guard, verify window checks (chain + `origin≤generated≤frozen≤origin+5` + signed within `[frozen, frozen+24h]`), funnel provenance merge, installer preflight. Replay: `sealed: 3, pending: 8` in 8.0 s; payload SHA-256s **identical** to the pre-fix run (deterministic); `verify` 3/3 chain+window (signed lag ≈6.5 h is the replay-clock artifact — live receipts land in seconds). Installer renders v3 lint OK; missing-EI preflight rejects exit 66 |
 
 A full pass measured 3.5–7.3 s wall on this host, so at a 120 s cadence each
 5-minute window offers at least two starts with minutes of margin (see §3).
@@ -231,13 +243,16 @@ A full pass measured 3.5–7.3 s wall on this host, so at a 120 s cadence each
 
 ## 8. Verification (Experimental; commands in the #678 handoff)
 
-Synthetic suite: 25 tests (`test_availability_170_daily.py`,
+Synthetic suite: 32 tests (`test_availability_170_daily.py`,
 `test_rfc3161_receipts.py`) cover in-window sealing, idempotency,
 missed/pending/late/no-roster/EI gates, funnel merging, output-root refusal,
 SDV roster selection (strictly-pre-origin, corruption fail-closed) and
 snapshot build, live-feed selection/validation (pin mismatch, non-exact
-crosswalk, future-dated exclusion), earliest-deadline ordering, empty-capture
-guard, lazy box loading, verbatim profiles, vendored pins, pin-mismatch
+crosswalk, future-dated exclusion, capture-clock walk-back), B1 slow-TSA
+two-phase regression, B2 degraded-baseline guard, earliest-deadline ordering,
+empty-capture guard, empty-target-dir mislabel, deadline relabel, funnel
+provenance merge, verify signed-time window, lazy box loading, verbatim
+profiles, vendored pins, pin-mismatch
 rejection, mocked-network fallback ordering, all-authorities-down
 fail-closed, wrong-digest and unsigned-sidecar rejection. Full-suite,
 `ruff check`, `ruff format --check`

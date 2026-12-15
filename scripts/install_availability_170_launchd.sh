@@ -67,7 +67,25 @@ done
   echo "python >= 3.11 is required: $python" >&2; exit 66; }
 PYTHONPATH="$repo/src:$pdf_dependency" "$python" -c "import duckdb, numpy, pypdf" 2>/dev/null || {
   echo "python lacks duckdb/numpy/pypdf (pypdf via --pdf-dependency): $python" >&2; exit 66; }
-command -v openssl >/dev/null || { echo "openssl not found on PATH (needed for RFC 3161 receipts)" >&2; exit 66; }
+# OpenSSL >= 3 is required for `openssl ts` (a LibreSSL fallback silently breaks
+# receipt verification assumptions); prefer the Homebrew binary the sealer resolves.
+openssl_bin="/opt/homebrew/bin/openssl"
+[ -x "$openssl_bin" ] || openssl_bin="$(command -v openssl || true)"
+[ -n "$openssl_bin" ] || { echo "openssl not found (needed for RFC 3161 receipts)" >&2; exit 66; }
+openssl_ver="$("$openssl_bin" version 2>/dev/null || true)"
+case "$openssl_ver" in
+  "OpenSSL "*) ;;
+  *) echo "openssl >= 3 required for RFC 3161 receipts (found: ${openssl_ver:-none} at $openssl_bin)" >&2; exit 66 ;;
+esac
+openssl_major="$(printf '%s' "$openssl_ver" | sed -E 's/^OpenSSL ([0-9]+).*/\1/')"
+[ "$openssl_major" -ge 3 ] 2>/dev/null || {
+  echo "openssl >= 3 required for RFC 3161 receipts (found: $openssl_ver)" >&2; exit 66; }
+# Fail fast on missing inputs the sealer cannot run without (defaults point into
+# the maintainer checkout; a bare worktree lacks data/ and must pass absolutes).
+[ -f "$ei_ratings" ] || { echo "EI ratings not found: $ei_ratings" >&2; exit 66; }
+[ -f "$box_prev_dir/player_game_logs.parquet" ] || { echo "previous-season box logs not found under: $box_prev_dir" >&2; exit 66; }
+[ -f "$box_dir/player_game_logs.parquet" ] || { echo "box logs not found under: $box_dir" >&2; exit 66; }
+[ -d "$bill_mill_dir" ] || echo "warning: bill-mill dir absent ($bill_mill_dir); SDV roster fallback will be used" >&2
 
 # Without --live-feed-dir the plists omit the flag (frozen box-dir logs are used).
 if [ -n "$live_feed_dir" ]; then
@@ -76,6 +94,7 @@ if [ -n "$live_feed_dir" ]; then
     *) echo "--live-feed-dir must be an absolute path" >&2; exit 64 ;;
   esac
   case "$live_feed_dir" in *'|'*|*'&'*|*'<'*|*'>'*|*"'"*|*'\') echo "unsupported character in path: $live_feed_dir" >&2; exit 65 ;; esac
+  [ -d "$live_feed_dir" ] || { echo "live-feed dir not found: $live_feed_dir" >&2; exit 66; }
   feed_filter=(-e "s|@LIVE_FEED_DIR@|$live_feed_dir|g")
 else
   feed_filter=(-e '/<string>--live-feed-dir<\/string>/d' -e '/@LIVE_FEED_DIR@/d')
@@ -101,6 +120,9 @@ for name in "${labels[@]}"; do
       -e "s|@PDF_DEPENDENCY@|$pdf_dependency|g" \
       "${feed_filter[@]}" \
       "$here/launchd/com.basketball-intelligence-lab.$name.plist.in" > "$out"
+  if grep -Eq '@[A-Z_]+@' "$out"; then
+    echo "unsubstituted token remains in rendered plist: $out" >&2; exit 65
+  fi
   plutil -lint "$out" >/dev/null
   echo "rendered: $out"
 done
