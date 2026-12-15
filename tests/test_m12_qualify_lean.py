@@ -126,9 +126,16 @@ def _darko_root(tmp_path: Path, *, digest: str | None = None) -> Path:
 
 
 def _epm_root(
-    tmp_path: Path, *, method_digest: str | None = None, tamper_files: bool = False
+    tmp_path: Path,
+    *,
+    method_digest: str | None = None,
+    tamper_files: bool = False,
+    git: dict[str, Any] | None = None,
+    scored_rows: int = 10,
+    staleness_days: int = 0,
+    omit_git: bool = False,
 ) -> Path:
-    root = tmp_path / "epm-v2-live-v2"
+    root = tmp_path / "epm-v2-live-v3"
     origin = root / DAY.isoformat()
     origin.mkdir(parents=True)
     digest = lean.LEAN_IDENTITIES["epm_v2"].digest
@@ -149,7 +156,12 @@ def _epm_root(
         "fit_through": PRIOR.isoformat(),
         "files": files,
         "input_digest_sha256": "a" * 64,
+        "scored_rows": scored_rows,
+        "staleness_days": staleness_days,
+        "feed_max_date": DAY.isoformat(),
     }
+    if not omit_git:
+        manifest["git"] = git if git is not None else {"clean": True, "head": "synthetic"}
     if method_digest is None:
         manifest["method_digest"] = digest
     elif method_digest:
@@ -281,7 +293,12 @@ def test_ei_adapter_registered_pin_and_synthetic_derived_pin(tmp_path: Path) -> 
     # Real registered pin: synthetic fixture digest is unknown -> fail closed.
     with pytest.raises(ValueError, match="config identity drift"):
         lean.ei_lean_adapter(root, DAY)
-    adapter, provenance = lean.ei_lean_adapter(root, DAY, expected_config_id=derived)
+    # NB2: injecting an unregistered pin without the synthetic flag fails closed.
+    with pytest.raises(ValueError, match="unknown lean identity digest injected"):
+        lean.ei_lean_adapter(root, DAY, expected_config_id=derived)
+    adapter, provenance = lean.ei_lean_adapter(
+        root, DAY, expected_config_id=derived, synthetic_pin_ok=True
+    )
     assert adapter.config_hash == derived
     assert provenance[0]["rows"] == 10
     # Independent replay from the raw CSV agrees exactly with the adapter path.
@@ -355,16 +372,115 @@ def test_sealed_minutes_loader_window_and_budget(tmp_path: Path) -> None:
     sealed = lean.load_sealed_minutes([root], DAY, (GAME,))
     assert sealed.minutes[(GAME.game_id, "AAA")] == {p: 48.0 for p in HOME_PLAYERS}
     assert sealed.missing == ()
+    # B1: an unsigned replay vector is labelled, never silently verified.
+    assert sealed.provenance[0]["verification_status"] == "unverified_replay_no_receipt"
+    assert sealed.provenance[0]["funnel_pin_status"] == "funnel_absent"
+    # B3: malformations are per-game sealed_malformed records, not raises.
     late = _sealed_root(tmp_path / "late", frozen_offset=timedelta(minutes=6))
-    with pytest.raises(ValueError, match="registered origin"):
-        lean.load_sealed_minutes([late], DAY, (GAME,))
+    late_loaded = lean.load_sealed_minutes([late], DAY, (GAME,))
+    assert late_loaded.minutes == {}
+    assert late_loaded.missing[0]["reason"] == "sealed_malformed"
+    assert "origin..origin+5min" in late_loaded.missing[0]["error"]
     short = _sealed_root(tmp_path / "short", total=239.0)
-    # Both teams are rescaled per-player; total 239 fails the 240 budget.
-    with pytest.raises(ValueError, match="!= 240"):
-        lean.load_sealed_minutes([short], DAY, (GAME,))
+    short_loaded = lean.load_sealed_minutes([short], DAY, (GAME,))
+    assert short_loaded.missing[0]["reason"] == "sealed_malformed"
+    assert "!= 240" in short_loaded.missing[0]["error"]
     missing = lean.load_sealed_minutes([tmp_path / "nope"], DAY, (GAME,))
     assert missing.minutes == {}
     assert missing.missing[0]["reason"] == "no_sealed_forecast"
+
+
+def _write_funnel(root: Path, *, tamper_after: bool = False) -> None:
+    forecast = root / DAY.isoformat() / GAME.game_id / "forecast.json"
+    funnel = {
+        "date": DAY.isoformat(),
+        "games": {GAME.game_id: {"forecast_sha256": _sha(forecast), "status": "sealed"}},
+    }
+    (root / DAY.isoformat() / "funnel.json").write_text(json.dumps(funnel), encoding="utf-8")
+    if tamper_after:
+        payload = json.loads(forecast.read_text(encoding="utf-8"))
+        payload["teams"]["AAA"]["candidate"]["1"] = 38.0
+        payload["teams"]["AAA"]["candidate"]["2"] = 58.0
+        forecast.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def test_sealed_tamper_after_seal_rejected_by_funnel_pin(tmp_path: Path) -> None:
+    # B1/A8 regression: edit-after-seal diverges from the funnel pin.
+    root = _sealed_root(tmp_path)
+    _write_funnel(root, tamper_after=True)
+    loaded = lean.load_sealed_minutes([root], DAY, (GAME,))
+    assert loaded.minutes == {}
+    assert loaded.missing[0]["reason"] == "sealed_malformed"
+    assert "funnel forecast_sha256" in loaded.missing[0]["error"]
+    # Untouched vector with a correct funnel pin loads (still unverified receipt).
+    root2 = _sealed_root(tmp_path / "clean")
+    _write_funnel(root2)
+    loaded2 = lean.load_sealed_minutes([root2], DAY, (GAME,))
+    assert loaded2.provenance[0]["funnel_pin_status"] == "funnel_pin_verified"
+    assert loaded2.provenance[0]["verification_status"] == "unverified_replay_no_receipt"
+
+
+def test_sealed_origin_binding_and_candidate_subset(tmp_path: Path) -> None:
+    # B1/A7b: wholesale clock move to another date binds out.
+    root = _sealed_root(tmp_path)
+    forecast = root / DAY.isoformat() / GAME.game_id / "forecast.json"
+    payload = json.loads(forecast.read_text(encoding="utf-8"))
+    for key in ("origin", "generated_at", "frozen_at"):
+        payload[key] = payload[key].replace("2026-12-08", "2026-12-01")
+    forecast.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+    loaded = lean.load_sealed_minutes([root], DAY, (GAME,))
+    assert loaded.missing[0]["reason"] == "sealed_malformed"
+    assert "ET date" in loaded.missing[0]["error"]
+    # B1/A7c: candidate player outside the sealed baseline binds out.
+    root2 = _sealed_root(tmp_path / "alien")
+    forecast2 = root2 / DAY.isoformat() / GAME.game_id / "forecast.json"
+    payload2 = json.loads(forecast2.read_text(encoding="utf-8"))
+    payload2["teams"]["AAA"]["candidate"] = {"999999": 240.0}
+    forecast2.write_text(json.dumps(payload2, sort_keys=True) + "\n", encoding="utf-8")
+    loaded2 = lean.load_sealed_minutes([root2], DAY, (GAME,))
+    assert loaded2.missing[0]["reason"] == "sealed_malformed"
+    assert "outside baseline" in loaded2.missing[0]["error"]
+    # Tip binding: origin must equal tip-30min when tips are supplied.
+    root3 = _sealed_root(tmp_path / "tips")
+    from datetime import datetime, timezone
+
+    tips = {GAME.game_id: datetime(2026, 12, 8, 19, 0, tzinfo=timezone.utc)}
+    loaded3 = lean.load_sealed_minutes([root3], DAY, (GAME,), tips=tips)
+    assert loaded3.missing[0]["reason"] == "sealed_malformed"
+    assert "tip-30min" in loaded3.missing[0]["error"]
+
+
+def test_sealed_receipt_verification_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _sealed_root(tmp_path)
+    sealed_dir = root / DAY.isoformat() / GAME.game_id
+    payload_sha = _sha(sealed_dir / "forecast.json")
+    (sealed_dir / "receipt.json").write_text(
+        json.dumps({"payload_sha256": payload_sha}), encoding="utf-8"
+    )
+    (sealed_dir / "forecast.tsr").write_bytes(b"dummy-token")
+    from datetime import datetime, timezone
+
+    signed = datetime(2026, 12, 8, 23, 33, tzinfo=timezone.utc)
+    monkeypatch.setattr(lean, "verify_sealed_receipt", lambda _dir: (signed, "freetsa"))
+    loaded = lean.load_sealed_minutes([root], DAY, (GAME,))
+    assert loaded.provenance[0]["verification_status"] == "verified_receipt"
+    assert loaded.provenance[0]["receipt_tsa_id"] == "freetsa"
+    # Signed outside [frozen, frozen+24h] -> malformed per game.
+    late_signed = datetime(2026, 12, 15, 23, 33, tzinfo=timezone.utc)
+    monkeypatch.setattr(lean, "verify_sealed_receipt", lambda _dir: (late_signed, "freetsa"))
+    loaded2 = lean.load_sealed_minutes([root], DAY, (GAME,))
+    assert loaded2.missing[0]["reason"] == "sealed_malformed"
+    assert "signed_at" in loaded2.missing[0]["error"]
+    # Sidecar pin mismatch -> malformed.
+    (sealed_dir / "receipt.json").write_text(
+        json.dumps({"payload_sha256": "0" * 64}), encoding="utf-8"
+    )
+    monkeypatch.setattr(lean, "verify_sealed_receipt", lambda _dir: (signed, "freetsa"))
+    loaded3 = lean.load_sealed_minutes([root], DAY, (GAME,))
+    assert loaded3.missing[0]["reason"] == "sealed_malformed"
+    assert "receipt payload_sha256" in loaded3.missing[0]["error"]
 
 
 def test_matched_minutes_consumed_digests_and_tamper(tmp_path: Path) -> None:
@@ -436,6 +552,112 @@ def test_status_mapping() -> None:
         "blocked_identity_unknown_digest"
     )
     assert lean._blocker_reason("missing producer manifest") == "blocked_missing_producer"
+    # NB3: pin/count mismatches are identity failures, not forecast failures.
+    assert lean._blocker_reason("epm_v2: /x sha256 abc != manifest pin def") == (
+        "blocked_identity_unknown_digest"
+    )
+    assert lean._blocker_reason("darko_dpm: manifest players=9 != parquet rows 10") == (
+        "blocked_identity_unknown_digest"
+    )
+
+
+def _synthetic_payload(tmp_path: Path, sealed_root: Path) -> dict[str, Any]:
+    ei_root, _derived = _ei_root(tmp_path / "roots")
+    roots = {
+        "ei_daily": ei_root,
+        "darko_dpm": _darko_root(tmp_path),
+        "epm_v2": _epm_root(tmp_path),
+    }
+    return lean.run_qualification(
+        roots=roots,
+        crosswalk_dir=tmp_path / "crosswalk",
+        raw_root=tmp_path / "raw",
+        schedule_path=tmp_path / "schedule.parquet",
+        schedule_pin_path=None,
+        sealed_roots=[sealed_root],
+        dates=[DAY],
+        index=_index(),
+        games_by_date={DAY: (GAME,)},
+    )
+
+
+def test_proof_failure_cannot_leave_arm_qualified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # B2 regression (A10): a raising minutes-variant assessment downgrades arms.
+    def _boom(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("synthetic proof failure")
+
+    monkeypatch.setattr(lean, "minutes_variant_assessment", _boom)
+    payload = _synthetic_payload(tmp_path, _sealed_root(tmp_path / "inputs"))
+    day = payload["dates"][DAY.isoformat()]
+    assert day["minutes_variant_proof"]["status"] == "error"
+    for arm in ("darko_dpm", "epm_v2"):
+        assert day["arms"][arm]["status"] == "conditionally_ready"
+        assert "minutes_variant_proof_unavailable" in day["arms"][arm]["reason_codes"]
+    # Proof gate unit checks: supplied divergence blocks; unchanged downgrades.
+    bad_proof = {
+        "per_arm": {
+            "darko_dpm": {
+                "baseline_max_abs_diff_vs_game_raw": 1.0,
+                "perturbed_changed": True,
+                "perturbed_deterministic_rerun": True,
+            }
+        },
+        "consumed_parameters_verified_identical": True,
+    }
+    blocker, _conds, _entry = lean._proof_gate(bad_proof, "darko_dpm")
+    assert blocker == "blocked_forecast"
+    flat_proof = {
+        "per_arm": {
+            "darko_dpm": {
+                "baseline_max_abs_diff_vs_game_raw": 0.0,
+                "perturbed_changed": False,
+                "perturbed_deterministic_rerun": True,
+            }
+        },
+        "consumed_parameters_verified_identical": True,
+    }
+    blocker2, conds2, _entry2 = lean._proof_gate(flat_proof, "darko_dpm")
+    assert blocker2 is None
+    assert conds2 == ["minutes_variant_proof_not_changed"]
+
+
+def test_malformed_sealed_file_recorded_not_fatal(tmp_path: Path) -> None:
+    # B3 regression (A7d): late-window sealed file -> evidence still sealed.
+    sealed_root = _sealed_root(tmp_path / "inputs", frozen_offset=timedelta(minutes=6))
+    payload = _synthetic_payload(tmp_path, sealed_root)
+    day = payload["dates"][DAY.isoformat()]
+    assert day["sealed_minutes"]["missing"][0]["reason"] == "sealed_malformed"
+    for arm in ("darko_dpm", "epm_v2"):
+        assert day["arms"][arm]["status"] == "conditionally_ready"
+        assert "sealed_vector_malformed" in day["arms"][arm]["reason_codes"]
+        assert "no_sealed_minutes_vector" in day["arms"][arm]["reason_codes"]
+    written = lean.write_evidence(payload, tmp_path / "out" / "evidence.json")
+    assert lean.read_evidence(written)["issue"] == lean.ISSUE
+
+
+def test_epm_provenance_conditions(tmp_path: Path) -> None:
+    # B4 regression (A13): dirty/absent tree-state and zero-scored rows surface.
+    dirty = _epm_root(tmp_path / "dirty", git={"clean": False, "head": "x"})
+    _adapter, prov = lean.epm_lean_adapter(dirty, DAY)
+    assert "producer_working_tree_not_clean" in lean._provenance_conditions("epm_v2", prov)
+    absent = _epm_root(tmp_path / "absent", omit_git=True)
+    _adapter2, prov2 = lean.epm_lean_adapter(absent, DAY)
+    assert "producer_provenance_absent" in lean._provenance_conditions("epm_v2", prov2)
+    zero = _epm_root(tmp_path / "zero", scored_rows=0, staleness_days=4)
+    _adapter3, prov3 = lean.epm_lean_adapter(zero, DAY)
+    conds = lean._provenance_conditions("epm_v2", prov3)
+    assert "producer_zero_scored_rows" in conds
+    assert "producer_feed_stale" in conds
+    # Darko players count is now required (NB5).
+    darko_root = _darko_root(tmp_path / "darko")
+    manifest_path = darko_root / DAY.isoformat() / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    del manifest["players"]
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="players count"):
+        lean.darko_lean_adapter(darko_root, DAY)
 
 
 def test_run_qualification_synthetic_end_to_end(tmp_path: Path) -> None:
@@ -458,15 +680,17 @@ def test_run_qualification_synthetic_end_to_end(tmp_path: Path) -> None:
         games_by_date={DAY: (GAME,)},
     )
     day = payload["dates"][DAY.isoformat()]
-    assert day["arms"]["darko_dpm"]["status"] == "qualified"
-    assert day["arms"]["epm_v2"]["status"] == "qualified"
+    # B1: unsigned synthetic sealed vectors downgrade to conditionally_ready.
+    assert day["arms"]["darko_dpm"]["status"] == "conditionally_ready"
+    assert "sealed_minutes_unverified_receipt" in day["arms"]["darko_dpm"]["reason_codes"]
+    assert day["arms"]["epm_v2"]["status"] == "conditionally_ready"
     assert day["arms"]["darko_dpm"]["replay"]["exact"] is True
     assert day["arms"]["epm_v2"]["replay"]["exact"] is True
     # Synthetic EI fixture digest cannot equal the registered ADR-0079 pin.
     assert day["arms"]["ei_daily"]["status"] == "blocked_identity_unknown_digest"
     proof = day["minutes_variant_proof"]
     assert proof["supplied_reproduces_game_raw_all_arms"] is True
-    assert payload["arm_summary"]["darko_dpm"]["status"] == "qualified"
+    assert payload["arm_summary"]["darko_dpm"]["status"] == "conditionally_ready"
     written = lean.write_evidence(payload, tmp_path / "out" / "evidence.json")
     read_back = lean.read_evidence(written)
     assert read_back["evidence_sha256"] == lean.seal_evidence(payload)["evidence_sha256"]

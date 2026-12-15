@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 from numpy.typing import NDArray
@@ -73,6 +74,7 @@ from bil.evaluation.m12_qualify import (
     verified_frozen_inputs,
 )
 from bil.evaluation.m12_reference import EXPECTED_PACE, records_digest
+from bil.evaluation.rfc3161_receipts import ReceiptError, verify_sealed_receipt
 from bil.features.box_build import load_appearances
 from bil.models.availability_minutes import VERSION as SEALED_MINUTES_VERSION
 from bil.models.epm.v2_validate import load_heads, with_heads
@@ -95,7 +97,11 @@ EVIDENCE_CLASS = (
 )
 
 DARKO_LEAN_DIGEST = "7771916d610484f6072a10682428d8303f18714343729fc3e34e5958aa5469b1"
-EPM_LEAN_DIGEST = "7b202f4933e0a782d878e13e9cdedbd2439ba4e8bcfffa31d794a76861d7d5b5"
+EPM_LEAN_DIGEST = "17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c"
+# SHA-256 of src/bil/models/epm/v2_live_2027.py at the #677 calendar-fix merge,
+# embedded in the producer's method payload (hence committed by the method
+# digest above; recomputation verified against the published v3 manifests).
+EPM_MODULE_SHA256 = "b94c4e755e90f903d5f093b8caa8ad5a743682f50d6ce2a18ca28994bdfa5666"
 FROZEN_ARCHIVE_HASH = "b3cf2c9c3ff540d9ba0dbe3ea831dbeaf65aaed37132fdc13d856fa0c0829d65"
 
 
@@ -105,6 +111,7 @@ class LeanIdentity:
     digest: str
     identity_source: str
     producer_module: str
+    module_sha256: str | None = None
 
     def record(self) -> dict[str, Any]:
         return {
@@ -112,6 +119,7 @@ class LeanIdentity:
             "lean_digest": self.digest,
             "identity_source": self.identity_source,
             "producer_module": self.producer_module,
+            "producer_module_sha256": self.module_sha256,
             "aliases_frozen_pin": self.digest == FROZEN_ARCHIVE_HASH,
         }
 
@@ -134,11 +142,13 @@ LEAN_IDENTITIES: dict[str, LeanIdentity] = {
     "epm_v2": LeanIdentity(
         "epm_v2",
         EPM_LEAN_DIGEST,
-        "Stable method digest (canonical config_hash) of the fixed #677 "
-        "producer; identical across origins/rebuilds, per-origin inputs "
-        "carried separately as input_digest. Read from the published "
-        "epm-v2-live-v2 manifests (2026-11-15/11-30/12-10 all agree).",
+        "Stable method digest (canonical config_hash) of the #677 calendar-fix "
+        "producer; identical across origins/rebuilds and committing to the "
+        "producer module SHA-256, per-origin inputs carried separately as "
+        "input_digest. Read from the published epm-v2-live-v3 manifests "
+        "(2026-11-15/11-30/12-10/12-14 all agree).",
         "bil.models.epm.v2_live_2027",
+        module_sha256=EPM_MODULE_SHA256,
     ),
 }
 
@@ -219,22 +229,35 @@ def ei_producer_manifest(root: Path, day: date) -> dict[str, Any]:
 
 
 def ei_lean_adapter(
-    root: Path, day: date, *, expected_config_id: str | None = None
+    root: Path,
+    day: date,
+    *,
+    expected_config_id: str | None = None,
+    synthetic_pin_ok: bool = False,
 ) -> tuple[DailyRatings, list[dict[str, Any]]]:
     """EI snapshot for one origin through the #541 fail-closed refresh adapter.
 
     The expected identity defaults to the registered lean pin (ADR-0079,
-    ``EI_REFRESH_CONFIG_ID_PIN``); synthetic tests inject the derived ID of
-    their fixture manifests explicitly, exactly as the #541 adapter allows.
+    ``EI_REFRESH_CONFIG_ID_PIN``). Injecting a different pin is refused
+    unless ``synthetic_pin_ok`` is set explicitly (synthetic tests only);
+    the production dispatch and CLI never inject (review NB2).
     """
     identity = lean_identity("ei_daily")
+    if (
+        expected_config_id is not None
+        and expected_config_id != identity.digest
+        and not synthetic_pin_ok
+    ):
+        raise ValueError(
+            "ei_daily: unknown lean identity digest injected via expected_config_id: "
+            f"{expected_config_id} (registered {identity.digest}); "
+            "pass synthetic_pin_ok=True only for synthetic fixtures"
+        )
     expected = identity.digest if expected_config_id is None else expected_config_id
     dirs = resolve_ei_origin_dirs(root, day)
     adapter, provenance = ei_refresh_adapter(dirs, expected_config_id=expected)
     require_config_hash("ei_daily", adapter.config_hash, expected)
-    if expected_config_id is None:
-        # Production path (the CLI never injects): the derived identity must
-        # be the registered ADR-0079 lean pin, fail closed otherwise.
+    if not synthetic_pin_ok:
         require_lean_digest("ei_daily", adapter.config_hash, "ei_refresh_adapter deriving")
     extra = ei_producer_manifest(root, day)
     if extra:
@@ -262,7 +285,9 @@ def darko_lean_adapter(root: Path, day: date) -> tuple[DailyRatings, list[dict[s
     adapter = canonical_parquet("darko_dpm", identity.digest, parquet)
     snapshot = checked_snapshot(adapter, SEASON, day)
     players = manifest.get("players")
-    if players is not None and int(players) != len(snapshot.player_id):
+    if not isinstance(players, int) or isinstance(players, bool):
+        raise ValueError(f"darko_dpm: producer manifest lacks integer players count ({origin_dir})")
+    if players != len(snapshot.player_id):
         raise ValueError(
             f"darko_dpm: manifest players={players} != parquet rows {len(snapshot.player_id)}"
         )
@@ -301,6 +326,13 @@ def epm_lean_adapter(root: Path, day: date) -> tuple[DailyRatings, list[dict[str
             "pre-fix rebuild-specific outputs are not lean identities"
         )
     require_lean_digest("epm_v2", method_digest, f"{origin_dir}/manifest.json method_digest")
+    recorded_module_sha = manifest.get("module_sha256")
+    if recorded_module_sha is not None and recorded_module_sha != identity.module_sha256:
+        raise ValueError(
+            f"epm_v2: unknown lean identity (producer module sha256) from "
+            f"{origin_dir}/manifest.json: actual={recorded_module_sha} "
+            f"registered={identity.module_sha256}"
+        )
     if manifest.get("config_hash") != method_digest:
         raise ValueError(
             f"epm_v2: manifest config_hash {manifest.get('config_hash')!r} != "
@@ -341,6 +373,17 @@ def epm_lean_adapter(root: Path, day: date) -> tuple[DailyRatings, list[dict[str
             "version": manifest.get("version"),
             "fit_through": manifest.get("fit_through"),
             "players": len(snapshot.player_id),
+            # Tree-state / fit provenance, copied when the producer records
+            # it (the #677 producer currently records none of git/module sha
+            # in the manifest; absence is surfaced by _provenance_conditions,
+            # never silently treated as clean).
+            "git": manifest.get("git"),
+            "module_sha256": recorded_module_sha,
+            "registered_module_sha256": identity.module_sha256,
+            "scored_rows": manifest.get("scored_rows"),
+            "staleness_days": manifest.get("staleness_days"),
+            "feed_max_date": manifest.get("feed_max_date"),
+            "scheduled_games": manifest.get("scheduled_games"),
         }
     ]
     return adapter, provenance
@@ -398,6 +441,24 @@ def load_schedule_games(
         seen.add(game_id)
         games.append(Game(game_id, season, day, False, home, away, (home, away), None))
     return tuple(games)
+
+
+def load_schedule_tips(schedule_path: Path, day: date) -> dict[str, datetime]:
+    """Scheduled tip datetimes (tz-aware) per game_id for ``day``, for origin binding."""
+    import duckdb
+
+    with duckdb.connect() as connection:
+        rows = connection.execute(
+            "SELECT game_id, start_time FROM read_parquet(?) "
+            "WHERE game_date = ? AND left(game_id, 3) = '002'",
+            [str(schedule_path), day],
+        ).fetchall()
+    tips: dict[str, datetime] = {}
+    for game_id, start_time in rows:
+        if not isinstance(start_time, datetime) or start_time.utcoffset() is None:
+            raise ValueError(f"{game_id}: schedule start_time is not timezone-aware")
+        tips[str(game_id)] = start_time
+    return tips
 
 
 def build_box_index(raw_root: Path, crosswalk_dir: Path) -> tuple[BoxIndex, dict[str, int]]:
@@ -522,7 +583,9 @@ class SealedMinutes:
     missing: tuple[dict[str, Any], ...]
 
 
-def _parse_sealed_payload(payload: Mapping[str, Any], path: Path) -> dict[str, Any]:
+def _parse_sealed_payload(
+    payload: Mapping[str, Any], path: Path
+) -> tuple[dict[str, Any], dict[str, datetime]]:
     if payload.get("version") != SEALED_MINUTES_VERSION:
         raise ValueError(f"{path}: sealed minutes version {payload.get('version')!r}")
     stamps: dict[str, datetime] = {}
@@ -549,67 +612,176 @@ def _parse_sealed_payload(payload: Mapping[str, Any], path: Path) -> dict[str, A
         "generated_at": stamps["generated_at"].isoformat(),
         "frozen_at": stamps["frozen_at"].isoformat(),
         "payload_sha256": sha256_file(path),
-    }
+    }, stamps
+
+
+def _funnel_pin_status(root: Path, day: date, game_id: str, payload_sha256: str) -> str:
+    """Compare the payload digest to the #678 funnel pin for this game, when present."""
+    funnel_path = root / _iso_day(day) / "funnel.json"
+    if not funnel_path.is_file():
+        return "funnel_absent"
+    funnel: dict[str, Any] = dict(read_json(funnel_path))
+    games = funnel.get("games")
+    entry = games.get(game_id) if isinstance(games, Mapping) else None
+    if not isinstance(entry, Mapping):
+        return "funnel_unpinned"
+    pinned = entry.get("forecast_sha256")
+    if pinned is None:
+        return "funnel_unpinned"
+    if pinned != payload_sha256:
+        raise ValueError(
+            f"{funnel_path}: funnel forecast_sha256 {pinned} != payload sha256 {payload_sha256}"
+        )
+    return "funnel_pin_verified"
+
+
+def _seal_verification_status(
+    sealed_dir: Path, payload_sha256: str, frozen_at: datetime
+) -> tuple[str, str | None, str | None]:
+    """Verify #678 seal artifacts for one forecast dir.
+
+    Returns ``verified_receipt`` only when the sidecar pin matches the
+    recomputed payload SHA-256, the RFC 3161 chain verifies offline
+    (``verify_sealed_receipt``), and the signed time lies in
+    ``[frozen_at, frozen_at + 24h]`` (the #678 ``verify`` window). Unsigned
+    dirs (``--no-timestamp`` replays) yield ``unverified_replay_no_receipt``;
+    partial or mismatched artifacts raise (per-game malformed, review B1).
+    """
+    sidecar = sealed_dir / "receipt.json"
+    token = sealed_dir / "forecast.tsr"
+    if not sidecar.exists() and not token.exists():
+        return "unverified_replay_no_receipt", None, None
+    if sidecar.exists() != token.exists():
+        raise ValueError(f"{sealed_dir}: partial receipt artifacts (receipt/token mismatch)")
+    receipt: dict[str, Any] = dict(read_json(sidecar))
+    if receipt.get("payload_sha256") != payload_sha256:
+        raise ValueError(
+            f"{sidecar}: receipt payload_sha256 {receipt.get('payload_sha256')!r} "
+            f"!= recomputed {payload_sha256}"
+        )
+    try:
+        signed_at, tsa_id = verify_sealed_receipt(sealed_dir)
+    except (ReceiptError, OSError) as error:
+        raise ValueError(f"{sealed_dir}: RFC3161 receipt verification failed: {error}") from error
+    if not (frozen_at <= signed_at <= frozen_at + timedelta(hours=24)):
+        raise ValueError(
+            f"{sealed_dir}: receipt signed_at {signed_at.isoformat()} outside "
+            f"[frozen_at, frozen_at+24h] (frozen_at={frozen_at.isoformat()})"
+        )
+    return "verified_receipt", tsa_id, signed_at.isoformat()
+
+
+def _minutes_slot(raw: Any, path: Path, team: str, label: str) -> dict[int, float]:
+    if not isinstance(raw, Mapping) or not raw:
+        raise ValueError(f"{path}: sealed {label} minutes missing/empty for {team}")
+    slot: dict[int, float] = {}
+    for player_text, value in raw.items():
+        player = int(player_text)
+        amount = float(value)
+        if player <= 0 or not np.isfinite(amount) or amount < 0:
+            raise ValueError(f"{path}: invalid sealed {label} minutes for {player_text}")
+        slot[player] = amount
+    total = float(sum(slot.values()))
+    if abs(total - 240.0) > 1e-6:
+        raise ValueError(f"{path}: sealed {label} minutes for {team} sum {total} != 240")
+    return slot
 
 
 def load_sealed_minutes(
-    sealed_roots: Sequence[Path], day: date, games: Sequence[Game]
+    sealed_roots: Sequence[Path],
+    day: date,
+    games: Sequence[Game],
+    tips: Mapping[str, datetime] | None = None,
 ) -> SealedMinutes:
     """Candidate minutes vectors from #678 sealed forecasts for ``day``'s games.
 
     Layout per sealed root is the sealer's ``<root>/<date>/<game_id>/forecast.json``.
     The candidate (availability-adjusted) vector is consumed, as in the #170
-    matched scoring. Games without a sealed forecast (or with an empty
-    candidate) are reported missing, never invented; a malformed sealed
-    payload (version/window/budget) fails closed.
+    matched scoring. Per game (review B1/B3): the payload SHA-256 is
+    recomputed and checked against the funnel pin when present; the RFC 3161
+    receipt (sidecar pin + chain + signed window) is verified when present —
+    unsigned ``--no-timestamp`` replays are accepted only as labelled
+    ``unverified_replay_no_receipt`` (callers must condition on it, never
+    mint unconditioned ``qualified``). The payload origin is bound to the
+    game day (ET) and, when ``tips`` are supplied, to ``tip - 30min`` exactly.
+    Candidate players must be a subset of the sealed baseline players (the
+    #170 `_adjust` construction). Any malformation is recorded per game as
+    ``sealed_malformed`` in ``missing`` — never raised out of the run.
     """
     minutes: dict[tuple[str, str], dict[int, float]] = {}
     provenance: list[dict[str, Any]] = []
     missing: list[dict[str, Any]] = []
     for game in games:
         found: Path | None = None
+        found_root: Path | None = None
         for root in sealed_roots:
             candidate = root / _iso_day(day) / game.game_id / "forecast.json"
             if candidate.is_file():
                 found = candidate
+                found_root = root
                 break
-        if found is None:
+        if found is None or found_root is None:
             missing.append({"game_id": game.game_id, "reason": "no_sealed_forecast"})
             continue
-        payload: dict[str, Any] = dict(read_json(found))
-        record = _parse_sealed_payload(payload, found)
-        if record["game_id"] != game.game_id:
-            raise ValueError(f"{found}: sealed game_id {record['game_id']!r} != {game.game_id}")
-        teams = payload.get("teams")
-        if not isinstance(teams, Mapping):
-            raise ValueError(f"{found}: sealed forecast lacks teams")
-        assert game.home is not None and game.away is not None
-        empty = False
-        for team in (game.home, game.away):
-            entry = teams.get(team)
-            if not isinstance(entry, Mapping):
-                raise ValueError(f"{found}: sealed forecast lacks team {team}")
-            cand = entry.get("candidate")
-            if not isinstance(cand, Mapping) or not cand:
-                empty = True
-                continue
-            slot: dict[int, float] = {}
-            for player_text, value in cand.items():
-                player = int(player_text)
-                amount = float(value)
-                if player <= 0 or not np.isfinite(amount) or amount < 0:
-                    raise ValueError(f"{found}: invalid sealed minutes for {player_text}")
-                slot[player] = amount
-            total = float(sum(slot.values()))
-            if abs(total - 240.0) > 1e-6:
-                raise ValueError(f"{found}: sealed candidate minutes for {team} sum {total} != 240")
-            minutes[game.game_id, team] = slot
-            record[f"coverage_{team}"] = entry.get("coverage")
-            record[f"minutes_total_{team}"] = total
-        if empty:
+        try:
+            payload: dict[str, Any] = dict(read_json(found))
+            record, stamps = _parse_sealed_payload(payload, found)
+            if record["game_id"] != game.game_id:
+                raise ValueError(f"{found}: sealed game_id {record['game_id']!r} != {game.game_id}")
+            origin_et_day = stamps["origin"].astimezone(ZoneInfo("America/New_York")).date()
+            if origin_et_day != game.day:
+                raise ValueError(
+                    f"{found}: sealed origin ET date {origin_et_day} != game day {game.day}"
+                )
+            if tips is not None and game.game_id in tips:
+                expected_origin = tips[game.game_id] - timedelta(minutes=30)
+                if stamps["origin"] != expected_origin:
+                    raise ValueError(
+                        f"{found}: sealed origin {stamps['origin'].isoformat()} != "
+                        f"scheduled tip-30min {expected_origin.isoformat()}"
+                    )
+            record["funnel_pin_status"] = _funnel_pin_status(
+                found_root, day, game.game_id, str(record["payload_sha256"])
+            )
+            status, tsa_id, signed_at = _seal_verification_status(
+                found.parent, str(record["payload_sha256"]), stamps["frozen_at"]
+            )
+            record["verification_status"] = status
+            record["receipt_tsa_id"] = tsa_id
+            record["receipt_signed_at"] = signed_at
+            teams = payload.get("teams")
+            if not isinstance(teams, Mapping):
+                raise ValueError(f"{found}: sealed forecast lacks teams")
+            assert game.home is not None and game.away is not None
+            game_slots: dict[tuple[str, str], dict[int, float]] = {}
             for team in (game.home, game.away):
-                minutes.pop((game.game_id, team), None)
-            missing.append({"game_id": game.game_id, "reason": "empty_sealed_candidate"})
+                entry = teams.get(team)
+                if not isinstance(entry, Mapping):
+                    raise ValueError(f"{found}: sealed forecast lacks team {team}")
+                cand_raw = entry.get("candidate")
+                if not isinstance(cand_raw, Mapping) or not cand_raw:
+                    continue
+                cand_slot = _minutes_slot(cand_raw, found, team, "candidate")
+                baseline_slot = _minutes_slot(entry.get("baseline"), found, team, "baseline")
+                if not set(cand_slot) <= set(baseline_slot):
+                    raise ValueError(
+                        f"{found}: sealed candidate players outside baseline for {team}"
+                    )
+                game_slots[game.game_id, team] = cand_slot
+                record[f"coverage_{team}"] = entry.get("coverage")
+                record[f"minutes_total_{team}"] = float(sum(cand_slot.values()))
+            if len(game_slots) != 2:
+                missing.append({"game_id": game.game_id, "reason": "empty_sealed_candidate"})
+                continue
+            minutes.update(game_slots)
+        except Exception as exc:  # per-game fail-closed, run continues (B3)
+            missing.append(
+                {
+                    "game_id": game.game_id,
+                    "reason": "sealed_malformed",
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
             continue
         record["path"] = str(found)
         provenance.append(record)
@@ -715,6 +887,11 @@ def matched_minutes_assessment(
             for record in sealed.provenance
             if record["game_id"] in {g.game_id for g in subset}
         ],
+        "sealed_verification": {
+            str(record["game_id"]): record.get("verification_status")
+            for record in sealed.provenance
+            if record["game_id"] in {g.game_id for g in subset}
+        },
     }
 
 
@@ -726,6 +903,10 @@ def _blocker_reason(message: str) -> str:
     if "unknown lean identity" in lowered or "config identity drift" in lowered:
         return "blocked_identity_unknown_digest"
     if "config_hash" in lowered and "drift" in lowered:
+        return "blocked_identity_unknown_digest"
+    # File-pin / count mismatches are identity-integrity failures, not
+    # forecast failures (review NB3).
+    if "sha256" in lowered or "manifest pin" in lowered or "players=" in lowered:
         return "blocked_identity_unknown_digest"
     if "missing" in lowered or "no such file" in lowered or "not found" in lowered:
         return "blocked_missing_producer"
@@ -742,7 +923,10 @@ def _status_for(blocker: str | None, conditions: Sequence[str]) -> str:
 
 def _provenance_conditions(arm: str, provenance: Sequence[Mapping[str, Any]]) -> list[str]:
     conditions: list[str] = []
+    tree_state_recorded = False
     for entry in provenance:
+        if entry.get("working_tree_clean") is not None:
+            tree_state_recorded = True
         if entry.get("working_tree_clean") is False:
             conditions.append("producer_working_tree_not_clean")
         if entry.get("mode") == "retrospective":
@@ -751,8 +935,19 @@ def _provenance_conditions(arm: str, provenance: Sequence[Mapping[str, Any]]) ->
         if isinstance(receipt_class, str) and "reconstruction" in receipt_class:
             conditions.append("producer_reconstruction_from_later_bulk_capture")
         git = entry.get("git")
-        if isinstance(git, Mapping) and git.get("clean") is False:
-            conditions.append("producer_working_tree_not_clean")
+        if isinstance(git, Mapping):
+            tree_state_recorded = True
+            if git.get("clean") is False:
+                conditions.append("producer_working_tree_not_clean")
+        if entry.get("scored_rows") == 0:
+            conditions.append("producer_zero_scored_rows")
+        staleness = entry.get("staleness_days")
+        if isinstance(staleness, int) and staleness > 1:
+            conditions.append("producer_feed_stale")
+    if provenance and not tree_state_recorded:
+        # Absent tree-state evidence is a condition, never silently clean
+        # (review B4; the #677 producer records no git state today).
+        conditions.append("producer_provenance_absent")
     return sorted(set(conditions))
 
 
@@ -794,6 +989,34 @@ def forecast_arm(
     }
 
 
+def _proof_gate(
+    proof: Mapping[str, Any] | None, arm: str
+) -> tuple[str | None, list[str], dict[str, Any] | None]:
+    """Gate readiness on the per-date minutes-variant perturbation proof (B2).
+
+    A missing/raised proof or a per-arm supplied-vs-``game_raw`` mismatch
+    cannot leave an arm qualified: mismatch blocks (``blocked_forecast``),
+    other proof failures downgrade with recorded conditions.
+    """
+    if proof is None or proof.get("status") == "error":
+        return None, ["minutes_variant_proof_unavailable"], None
+    per_arm = proof.get("per_arm")
+    entry = per_arm.get(arm) if isinstance(per_arm, Mapping) else None
+    if not isinstance(entry, Mapping):
+        return None, ["minutes_variant_proof_unavailable"], None
+    conditions: list[str] = []
+    diff = entry.get("baseline_max_abs_diff_vs_game_raw")
+    if diff is not None and float(diff) > 1e-9:
+        return "blocked_forecast", conditions, dict(entry)
+    if not entry.get("perturbed_changed"):
+        conditions.append("minutes_variant_proof_not_changed")
+    if not entry.get("perturbed_deterministic_rerun"):
+        conditions.append("minutes_variant_proof_nondeterministic")
+    if proof.get("consumed_parameters_verified_identical") is False:
+        conditions.append("minutes_variant_consumed_mismatch")
+    return None, conditions, dict(entry)
+
+
 def qualify_arm_date(
     *,
     arm: str,
@@ -806,6 +1029,7 @@ def qualify_arm_date(
     projected_minutes: Mapping[tuple[str, str], Mapping[int, float]],
     sealed: SealedMinutes,
     adapter_and_provenance: tuple[DailyRatings, list[dict[str, Any]]] | Exception,
+    minutes_proof: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One arm-date readiness record: adapter, forecast, replay, matched variant."""
     started = time.perf_counter()
@@ -821,6 +1045,7 @@ def qualify_arm_date(
         "projected": None,
         "matched_minutes": None,
         "replay": None,
+        "minutes_variant_proof": None,
         "error": None,
     }
     blocker: str | None = None
@@ -893,6 +1118,16 @@ def qualify_arm_date(
                 blocker = "blocked_replay_mismatch"
                 record["error"] = message
                 record["replay"] = {"status": "error", "exact": False, "error": message}
+        if blocker is None and adapter is not None and games:
+            proof_blocker, proof_conditions, proof_entry = _proof_gate(minutes_proof, arm)
+            record["minutes_variant_proof"] = proof_entry
+            conditions.extend(proof_conditions)
+            if proof_blocker is not None:
+                blocker = proof_blocker
+                record["error"] = (
+                    f"{arm}: minutes-variant proof supplied baseline diverged from "
+                    "game_raw (blocked_forecast)"
+                )
         if blocker is None and adapter is not None and head is not None and games:
             try:
                 matched = matched_minutes_assessment(
@@ -911,6 +1146,12 @@ def qualify_arm_date(
                 conditions.append("no_sealed_minutes_vector")
             elif covered < len(games):
                 conditions.append("sealed_minutes_partial_coverage")
+            if any(entry.get("reason") == "sealed_malformed" for entry in sealed.missing):
+                conditions.append("sealed_vector_malformed")
+            verification = matched.get("sealed_verification") or {}
+            if any(status != "verified_receipt" for status in verification.values()):
+                # Unsigned/replay vectors never mint unconditioned qualified (B1).
+                conditions.append("sealed_minutes_unverified_receipt")
     record["reason_codes"] = ([blocker] if blocker else []) + sorted(set(conditions))
     record["conditions"] = sorted(set(conditions))
     record["blocker"] = blocker
@@ -951,10 +1192,15 @@ def run_qualification(
     arm_records: dict[str, list[dict[str, Any]]] = {arm: [] for arm in LEAN_ARMS}
     for day in dates:
         day_started = time.perf_counter()
+        tips: dict[str, datetime] | None = None
         if games_by_date is not None:
             games = tuple(games_by_date.get(day, ()))
         else:
             games = load_schedule_games(schedule_path, day, pin_path=schedule_pin_path)
+            try:
+                tips = load_schedule_tips(schedule_path, day)
+            except Exception:
+                tips = None  # origin ET-date binding still applies
         projected_minutes: dict[tuple[str, str], Mapping[int, float]] = {}
         minutes_error: str | None = None
         if games:
@@ -966,7 +1212,9 @@ def run_qualification(
             except Exception as exc:  # per-arm forecast attempts record the failure
                 minutes_error = f"{type(exc).__name__}: {exc}"
         sealed = (
-            load_sealed_minutes(sealed_roots, day, games) if games else SealedMinutes({}, (), ())
+            load_sealed_minutes(sealed_roots, day, games, tips=tips)
+            if games
+            else SealedMinutes({}, (), ())
         )
         adapters: dict[str, DailyRatings] = {}
         adapter_inputs: dict[str, tuple[DailyRatings, list[dict[str, Any]]] | Exception] = {}
@@ -1037,6 +1285,7 @@ def run_qualification(
                 projected_minutes=projected_minutes,
                 sealed=sealed,
                 adapter_and_provenance=effective,
+                minutes_proof=proof,
             )
             if minutes_error is not None and arm_record["blocker"] is None:
                 arm_record["status"] = "blocked_forecast"
@@ -1225,14 +1474,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     roots = {
         "ei_daily": args.ei_root or processed / "ei-live-v1",
         "darko_dpm": args.darko_root or processed / "darko-live-v1",
-        "epm_v2": args.epm_root or processed / "epm-v2-live-v2",
+        "epm_v2": args.epm_root or processed / "epm-v2-live-v3",
     }
+    schedule_pin = args.schedule_pin
+    if schedule_pin is None and (args.schedule.parent / "pin.json").is_file():
+        # NB4: prefer the denominator pin beside the schedule when present.
+        schedule_pin = args.schedule.parent / "pin.json"
     payload = run_qualification(
         roots=roots,
         crosswalk_dir=args.crosswalk_dir,
         raw_root=args.data_root / "raw",
         schedule_path=args.schedule,
-        schedule_pin_path=args.schedule_pin,
+        schedule_pin_path=schedule_pin,
         sealed_roots=list(args.sealed_root),
         dates=_parse_dates(args.dates),
     )
