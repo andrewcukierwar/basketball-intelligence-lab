@@ -116,12 +116,20 @@ Preventing new exposure is handled by the additive guard test
 `tests/test_no_scipy_cholesky_in_new_modules.py`: an alias-aware AST scan of
 every `src/**/*.py` for `scipy.linalg.{cho_factor, cho_solve, cholesky,
 cho_solve_banded, cholesky_banded}` (imports, from-imports/aliases, star
-imports, attribute and bare-name uses, `getattr` forms), failing on any
-occurrence outside an exact per-(file, name) allowlist whose only entry is
+imports, attribute and bare-name uses, `getattr` forms, literal
+`importlib.import_module("scipy.linalg")`/`__import__` forms including
+bound aliases, and simple module-/function-level assignment aliases),
+failing on any occurrence outside an exact per-(file, name) allowlist whose
+only entry is
 `src/bil/models/lebron/rapm.py` (`cho_factor`, `cho_solve`;
 "freeze-pinned; see #691"). The test also fails if an allowlisted file stops
 using a listed name, so the list cannot rot. `numpy.linalg.cholesky` remains
-allowed. The scan found exactly one current offender file (`rapm.py`); all
+allowed. Residual limitation (also stated in the test docstring): fully
+dynamic or computed names are not caught — e.g. attribute/module strings
+built at runtime (`"cho_" + "factor"`, f-strings, variables holding computed
+strings), `exec`/`eval`, `__dict__` lookups, tuple-unpacking aliases, and
+names bound via parameters, `with` blocks, or loops; only literal forms are
+detected. The scan found exactly one current offender file (`rapm.py`); all
 other `cholesky` hits in `src/` are `numpy.linalg.cholesky` or unrelated
 names/comments.
 
