@@ -55,6 +55,17 @@ def season_end_year(season: str) -> int:
 
 # --- Report parsing ------------------------------------------------------------------------
 
+CATEGORY_PREFIX = re.compile(r"^\s*injury\s*/\s*illness\s*-\s*", re.I)
+
+
+def reason_severity(reason: str) -> str:
+    """#489 tier of a printed reason, classified on its detail, not its category.
+
+    Every medical reason starts with the category "Injury/Illness - ", whose word "Illness"
+    would otherwise put every sprain in the ``illness`` tier.
+    """
+    return classify_injury_reason(CATEGORY_PREFIX.sub("", reason))
+
 
 def stored_reports(store: Path) -> list[dict[str, Any]]:
     """Latest ``stored`` receipt per URL, verified against its object's SHA-256."""
@@ -83,6 +94,9 @@ def _parse_one(args: tuple[str, str, str]) -> dict[str, Any]:
         pages=report.pages,
         rotated_pages=report.rotated_pages,
         dates_out_of_order=report.dates_out_of_order,
+        page_continuations=report.page_continuations,
+        offset_reasons=report.offset_reasons,
+        three_line_reasons=report.three_line_reasons,
         games=[
             {
                 "game_date": game.game_date.isoformat(),
@@ -108,7 +122,7 @@ def _parse_one(args: tuple[str, str, str]) -> dict[str, Any]:
                         "name": player.name,
                         "status": player.status,
                         "reason": player.reason,
-                        "severity": classify_injury_reason(player.reason),
+                        "severity": reason_severity(player.reason),
                         "page": player.page,
                     }
                     for player in item.players
@@ -345,6 +359,9 @@ REPORT_COLUMNS = (
     "pages",
     "rotated_pages",
     "dates_out_of_order",
+    "page_continuations",
+    "offset_reasons",
+    "three_line_reasons",
 )
 GAME_COLUMNS = (
     "url",
@@ -412,6 +429,8 @@ def build_ledger(
 ) -> dict[str, Any]:
     if output.exists() and any(output.iterdir()):
         raise ValueError("ledger output directory must be new and empty")
+    if not stored_reports(store):
+        raise ValueError(f"no stored reports in {store}; nothing to build")
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as scratch:
         tmp = Path(scratch)
@@ -452,6 +471,9 @@ def build_ledger(
                     "pages": parsed.get("pages"),
                     "rotated_pages": parsed.get("rotated_pages"),
                     "dates_out_of_order": _flag(parsed.get("dates_out_of_order")),
+                    "page_continuations": parsed.get("page_continuations"),
+                    "offset_reasons": parsed.get("offset_reasons"),
+                    "three_line_reasons": parsed.get("three_line_reasons"),
                 }
             )
             if parsed["parse_status"] != "parsed":

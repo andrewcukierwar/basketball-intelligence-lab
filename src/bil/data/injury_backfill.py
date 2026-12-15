@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import argparse
 import csv
+import http.client
 import json
+import math
 import os
 import random
 import re
@@ -66,6 +68,11 @@ DEFAULT_MAX_CONSECUTIVE_FAILURES = 10
 PLAN_VERSION = "injury-backfill-plan-v1"
 RECEIPT_VERSION = "injury-backfill-receipt-v1"
 TERMINAL = frozenset({"stored", "not_published"})
+# A slot that still answers AccessDenied this long after its clock is recorded as never
+# published. Before then it may simply not be posted yet, so the attempt is not terminal.
+UNPUBLISHED_GRACE = timedelta(hours=2)
+SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+SEASON_LABEL = re.compile(r"\d{4}-\d{2}")
 
 
 class BackfillError(RuntimeError):
@@ -108,10 +115,16 @@ def parse_report_url(url: str) -> datetime:
     minute = HOUR_ONLY_MINUTE if match["minute"] is None else int(match["minute"])
     if not 1 <= hour <= 12 or minute not in {0, 15, 30, 45}:
         raise BackfillError(f"invalid report clock in file name: {url}")
-    stamp = datetime.strptime(
-        f"{match['day']} {hour:02d}:{minute:02d} {match['half']}", "%Y-%m-%d %I:%M %p"
-    )
-    return stamp.replace(tzinfo=EASTERN)
+    try:
+        stamp = datetime.strptime(
+            f"{match['day']} {hour:02d}:{minute:02d} {match['half']}", "%Y-%m-%d %I:%M %p"
+        ).replace(tzinfo=EASTERN)
+    except ValueError as error:
+        raise BackfillError(f"invalid report date in file name: {url}") from error
+    # Each era has one naming scheme; a name from the other era is not an official report.
+    if (match["minute"] is None) != (stamp < QUARTER_HOUR_FROM):
+        raise BackfillError(f"file name format does not match its publication era: {url}")
+    return stamp
 
 
 def report_url(slot: datetime) -> str:
@@ -157,7 +170,7 @@ def manifest_rows(path: Path) -> list[tuple[str, str | None]]:
         for row in csv.DictReader(handle):
             if row.get("url"):
                 digest = (row.get("sha256") or "").strip().lower() or None
-                if digest is not None and not re.fullmatch(r"[0-9a-f]{64}", digest):
+                if digest is not None and not SHA256_HEX.fullmatch(digest):
                     raise BackfillError(f"invalid sha256 in manifest {path}: {digest}")
                 rows.append((normalize_url(row["url"]), digest))
         return rows
@@ -208,11 +221,22 @@ def read_plan(path: Path) -> list[PlannedReport]:
     if payload.get("version") != PLAN_VERSION:
         raise BackfillError("unsupported plan version")
     plan = []
+    seen: set[str] = set()
     for row in payload["reports"]:
-        slot = parse_report_url(row["url"])
+        url = row["url"]
+        slot = parse_report_url(url)
         if slot.isoformat() != row["slot_et"]:
-            raise BackfillError(f"plan clock disagrees with its URL: {row['url']}")
-        plan.append(PlannedReport(slot, row["url"], row["season"], row.get("expected_sha256")))
+            raise BackfillError(f"plan clock disagrees with its URL: {url}")
+        if url in seen:
+            raise BackfillError(f"plan lists a URL twice: {url}")
+        seen.add(url)
+        season = row["season"]
+        if not SEASON_LABEL.fullmatch(str(season)) or season != season_of(slot.date()):
+            raise BackfillError(f"plan season disagrees with its URL: {url}")
+        digest = row.get("expected_sha256")
+        if digest is not None and not SHA256_HEX.fullmatch(str(digest)):
+            raise BackfillError(f"plan has an invalid sha256 for {url}")
+        plan.append(PlannedReport(slot, url, season, digest))
     return sorted(plan)
 
 
@@ -232,17 +256,48 @@ def write_immutable_pdf(store: Path, payload: bytes) -> tuple[str, Path, bool]:
         return digest, target, False
     target.parent.mkdir(parents=True, exist_ok=True)
     staging = target.with_suffix(f".{os.getpid()}.tmp")
-    staging.write_bytes(payload)
+    with staging.open("wb") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
     os.chmod(staging, stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
     os.replace(staging, target)
+    directory = os.open(target.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
     return digest, target, True
 
 
 def read_receipts(store: Path) -> list[dict[str, Any]]:
+    """Every complete receipt. A final line torn by a crash mid-write is ignored."""
     path = store / "receipts.jsonl"
     if not path.exists():
         return []
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")
+    complete, tail = lines[:-1], lines[-1]
+    receipts = [json.loads(line) for line in complete if line]
+    if tail:
+        try:
+            receipts.append(json.loads(tail))
+        except json.JSONDecodeError:
+            pass
+    return receipts
+
+
+def _repair_torn_tail(store: Path) -> None:
+    """Drop an unterminated final receipt line so the next append starts on its own line."""
+    path = store / "receipts.jsonl"
+    if not path.exists():
+        return
+    data = path.read_bytes()
+    if data and not data.endswith(b"\n"):
+        with path.open("r+b") as handle:
+            handle.truncate(data.rfind(b"\n") + 1)
+            handle.flush()
+            os.fsync(handle.fileno())
 
 
 def _append_receipt(store: Path, receipt: Mapping[str, Any]) -> None:
@@ -291,6 +346,7 @@ def ingest_mirror(
     Files not in the plan are counted and skipped, so the plan stays the single denominator.
     """
     store.mkdir(parents=True, exist_ok=True)
+    _repair_torn_tail(store)
     by_name = {item.url.rsplit("/", 1)[1]: item for item in plan}
     done = _terminal_urls(store)
     counts = {"stored": 0, "failed": 0, "skipped_done": 0, "not_in_plan": 0, "sha_mismatch": 0}
@@ -311,7 +367,10 @@ def ingest_mirror(
             "mirror_path": str(path.relative_to(mirror_root)),
             "observed_utc": _iso(now_fn()),
         }
-        receipt = _store_pdf(store, item, path.read_bytes(), receipt)
+        try:
+            receipt = _store_pdf(store, item, path.read_bytes(), receipt)
+        except (BackfillError, OSError) as error:
+            receipt.update(outcome="failed", detail=str(error))
         if receipt.get("manifest_match") is False:
             counts["sha_mismatch"] += 1
         _append_receipt(store, receipt)
@@ -338,8 +397,12 @@ class _HostGuard(HTTPRedirectHandler):
     def redirect_request(
         self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
     ) -> Request | None:
-        if (urlparse(str(newurl)).hostname or "").lower() not in ALLOWED_HOSTS:
-            raise HTTPError(str(newurl), 403, "redirect outside the #669 allow-list", headers, fp)
+        try:
+            parse_report_url(str(newurl))
+        except BackfillError:
+            raise HTTPError(
+                str(newurl), 403, "redirect outside the #669 allow-list", headers, fp
+            ) from None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -361,7 +424,7 @@ def urllib_fetch(url: str, headers: Mapping[str, str], timeout: int) -> FetchRes
                 detail = error.read(4096)
             finally:
                 error.close()
-            return FetchResponse(error.code, detail, seen, url)
+            return FetchResponse(error.code, detail, seen, str(error.geturl() or url))
         raise
 
 
@@ -384,14 +447,29 @@ class PoliteClient:
     max_retries: int = DEFAULT_MAX_RETRIES
     sleep_fn: Callable[[float], None] = time.sleep
     monotonic_fn: Callable[[], float] = time.monotonic
+    budget: int | None = None
+    requests: int = field(default=0, init=False)
     _last: float | None = field(default=None, init=False)
 
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.min_interval) or self.min_interval < 0:
+            raise BackfillError("min_interval must be a finite, non-negative number of seconds")
+        if not math.isfinite(self.jitter) or self.jitter < 0:
+            raise BackfillError("jitter must be a finite, non-negative number of seconds")
+
+    @property
+    def exhausted(self) -> bool:
+        return self.budget is not None and self.requests >= self.budget
+
     def _pace(self) -> None:
+        if self.exhausted:
+            raise BackfillError("per-run request budget exhausted")
         if self._last is not None:
             wait = self.min_interval - (self.monotonic_fn() - self._last)
             if wait > 0:
-                self.sleep_fn(wait + random.uniform(0.0, max(self.jitter, 0.0)))
+                self.sleep_fn(wait + random.uniform(0.0, self.jitter))
         self._last = self.monotonic_fn()
+        self.requests += 1
 
     def get(self, url: str) -> FetchResponse:
         headers = {"User-Agent": USER_AGENT, "Accept": "application/pdf"}
@@ -402,11 +480,12 @@ class PoliteClient:
             try:
                 return self.fetcher(url, headers, self.timeout)
             except HTTPError as error:
-                if error.code not in {429, 500, 502, 503, 504} or attempt >= self.max_retries:
+                retryable = error.code in {429, 500, 502, 503, 504}
+                if not retryable or attempt >= self.max_retries or self.exhausted:
                     raise
                 self.sleep_fn(60.0 * attempt)
-            except (URLError, TimeoutError):
-                if attempt >= self.max_retries:
+            except (URLError, TimeoutError, http.client.HTTPException):
+                if attempt >= self.max_retries or self.exhausted:
                     raise
                 self.sleep_fn(15.0 * attempt)
 
@@ -432,20 +511,32 @@ def fetch_plan(
     """Fetch every planned URL without a terminal receipt. Resumable and append-only.
 
     URLs are visited in :func:`fetch_priority` order. Terminal outcomes are ``stored`` and
-    ``not_published``. Anything else is retried on the next
-    run. A run stops after ``limit`` requests, or after ``max_consecutive_failures``
-    non-terminal failures in a row so that a block or outage is never hammered.
+    ``not_published`` (an ``AccessDenied`` observed at least :data:`UNPUBLISHED_GRACE` after
+    the slot). Anything else is retried on the next run. A run sends at most ``limit`` HTTP
+    requests, retries included, and stops after ``max_consecutive_failures`` non-terminal
+    failures in a row so that a block or outage is never hammered.
     """
+    if limit is not None and limit < 1:
+        raise BackfillError("limit must be a positive number of requests")
     store.mkdir(parents=True, exist_ok=True)
+    _repair_torn_tail(store)
     client = client or PoliteClient()
+    client.budget = None if limit is None else client.requests + limit
     done = _terminal_urls(store)
-    counts = {"stored": 0, "not_published": 0, "failed": 0, "skipped_done": 0, "sha_mismatch": 0}
+    counts = {
+        "stored": 0,
+        "not_published": 0,
+        "not_yet_published": 0,
+        "failed": 0,
+        "skipped_done": 0,
+        "sha_mismatch": 0,
+    }
     consecutive = attempted = 0
     for item in sorted(plan, key=fetch_priority):
         if item.url in done:
             counts["skipped_done"] += 1
             continue
-        if limit is not None and attempted >= limit:
+        if client.exhausted:
             counts["remaining"] = counts.get("remaining", 0) + 1
             continue
         attempted += 1
@@ -469,7 +560,8 @@ def fetch_plan(
                 etag=response.headers.get("etag"),
             )
             if is_unpublished_slot(response):
-                receipt["outcome"] = "not_published"
+                settled = observed >= item.slot_et + UNPUBLISHED_GRACE
+                receipt["outcome"] = "not_published" if settled else "not_yet_published"
             elif response.status != 200:
                 receipt.update(outcome="failed", detail=f"HTTP {response.status}")
             elif response.final_url != item.url:
@@ -478,10 +570,19 @@ def fetch_plan(
                 receipt.update(outcome="failed", detail="retrieved before its publication slot")
             else:
                 receipt = _store_pdf(store, item, response.body, receipt)
-        except (HTTPError, URLError, TimeoutError, OSError) as error:
+        except (
+            BackfillError,
+            HTTPError,
+            URLError,
+            TimeoutError,
+            OSError,
+            http.client.HTTPException,
+        ) as error:
             receipt.update(outcome="failed", observed_utc=_iso(now_fn()), detail=str(error))
         _append_receipt(store, receipt)
         counts[receipt["outcome"]] += 1
+        if receipt["outcome"] in TERMINAL:
+            done.add(item.url)
         counts["sha_mismatch"] += receipt.get("manifest_match") is False
         consecutive = consecutive + 1 if receipt["outcome"] == "failed" else 0
         if attempted % 100 == 0:
@@ -512,7 +613,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     fetch_cmd = commands.add_parser("fetch", help="MAINTAINER-RUN polite fetch of a plan")
     fetch_cmd.add_argument("plan", type=Path)
     fetch_cmd.add_argument("store", type=Path)
-    fetch_cmd.add_argument("--limit", type=int, default=DEFAULT_RUN_LIMIT)
+    fetch_cmd.add_argument(
+        "--limit", type=int, default=DEFAULT_RUN_LIMIT, help="HTTP requests per run"
+    )
     fetch_cmd.add_argument("--min-interval", type=float, default=DEFAULT_MIN_INTERVAL)
     args = parser.parse_args(argv)
     if args.command == "plan":
@@ -538,6 +641,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "ingest-mirror":
         counts = ingest_mirror(args.store, read_plan(args.plan), args.mirror, args.source)
     else:
+        if not math.isfinite(args.min_interval) or args.limit < 1:
+            raise SystemExit("--min-interval must be finite and --limit positive")
         client = PoliteClient(min_interval=max(args.min_interval, 1.0))
         counts = fetch_plan(args.store, read_plan(args.plan), client=client, limit=args.limit)
     print(json.dumps(counts, sort_keys=True))

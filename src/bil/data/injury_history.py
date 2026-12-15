@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter, defaultdict
+from collections.abc import Set
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from importlib import import_module
@@ -26,6 +27,7 @@ from typing import Any
 from bil.data.availability_report import (
     HEADER,
     MATCHUP,
+    PLAYER_STATUSES,
     PUBLICATION,
     Fragment,
     Page,
@@ -40,6 +42,9 @@ from bil.data.availability_report import (
 # Rotated (iTextSharp, through 2022-23) tables print data cells about 1pt left of their header
 # labels, and draw the "of N" page total at the page origin.
 ROTATED_COLUMN_TOLERANCE = 1.5
+# Unrotated reports split hyphenated words into fragments ("Two-" + "Way"); the live parser
+# joins column fragments with a space. Rejoin a hyphen directly followed by a fragment break.
+HYPHEN_BREAK = re.compile(r"(?<=\w)- (?=\w)")
 GAME_TIME = re.compile(r"^(\d{1,2}):(\d{2})\s*\(ET\)$", re.I)
 
 
@@ -63,6 +68,9 @@ class HistoricalReport:
     submissions: tuple[TeamSubmission, ...]
     games: tuple[GameBlock, ...]
     dates_out_of_order: bool = False
+    page_continuations: int = 0
+    offset_reasons: int = 0
+    three_line_reasons: int = 0
 
 
 def _reader(payload: bytes) -> Any:
@@ -151,6 +159,105 @@ def printed_clock(pages: list[Page]) -> datetime:
     raise ValueError("missing printed report publication clock")
 
 
+OFFSET_REASON_RISE = 4.0
+
+
+def attach_offset_reasons(
+    rows: list[tuple[float, list[str]]], skip: Set[float] = frozenset()
+) -> tuple[list[tuple[float, list[str]]], int]:
+    """Move a reason printed 4 pt above its player row onto that row.
+
+    Rotated reports print an over-long single-line reason in a smaller font, which pdf text
+    extraction places 4 pt above the player's row, either alone or on the team row above it.
+    A reason moves only when it and the player row (status, no reason, no player on the
+    reason's row) claim each other uniquely; anything else is left for the fail-closed path.
+    """
+
+    def lone_reason(cells: list[str]) -> bool:
+        return bool(cells[6]) and not cells[4] and not cells[5]
+
+    def bare_player(cells: list[str]) -> bool:
+        return bool(cells[4]) and cells[5].casefold() in PLAYER_STATUSES and not cells[6]
+
+    eligible = [index for index, (ordinate, _) in enumerate(rows) if ordinate not in skip]
+    reasons = [index for index in eligible if lone_reason(rows[index][1])]
+    players = [index for index in eligible if bare_player(rows[index][1])]
+
+    def near(reason: int, player: int) -> bool:
+        return abs(rows[reason][0] - rows[player][0] - OFFSET_REASON_RISE) <= 0.15
+
+    pairs = []
+    for reason in reasons:
+        claimed = [player for player in players if near(reason, player)]
+        if len(claimed) == 1 and [r for r in reasons if near(r, claimed[0])] == [reason]:
+            pairs.append((reason, claimed[0]))
+    if not pairs:
+        return rows, 0
+    updated = [(ordinate, list(cells)) for ordinate, cells in rows]
+    for reason, player in pairs:
+        updated[player][1][6] = updated[reason][1][6]
+        updated[reason][1][6] = ""
+    return [(ordinate, cells) for ordinate, cells in updated if any(cells)], len(pairs)
+
+
+THREE_LINE_SPAN = 14.0
+
+
+def attach_three_line_reasons(
+    rows: list[tuple[float, list[str]]], skip: Set[float] = frozenset()
+) -> tuple[list[tuple[float, list[str]]], int]:
+    """Join a three-line reason: first line 14 pt above the player row, last 14 pt below.
+
+    The middle line prints on the player's row. Both outer lines must be reason-only rows that
+    no other player row could claim, as with the live parser's two-line (±7 pt) rule.
+    """
+
+    def lone_reason(cells: list[str]) -> bool:
+        return bool(cells[6]) and not any(cells[:6])
+
+    eligible = [index for index, (ordinate, _) in enumerate(rows) if ordinate not in skip]
+    reasons = [index for index in eligible if lone_reason(rows[index][1])]
+    players = [
+        index
+        for index in eligible
+        if rows[index][1][4]
+        and rows[index][1][5].casefold() in PLAYER_STATUSES
+        and rows[index][1][6]
+    ]
+
+    def at(player: int, rise: float) -> list[int]:
+        target = rows[player][0] + rise
+        return [index for index in reasons if abs(rows[index][0] - target) <= 0.15]
+
+    claims: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
+    for player in players:
+        firsts, lasts = at(player, THREE_LINE_SPAN), at(player, -THREE_LINE_SPAN)
+        if len(firsts) == len(lasts) == 1:
+            triple = (firsts[0], player, lasts[0])
+            claims[firsts[0]].append(triple)
+            claims[lasts[0]].append(triple)
+    triples = {
+        found[0]
+        for found in claims.values()
+        if len(found) == 1 and len(claims[found[0][0]]) == len(claims[found[0][2]]) == 1
+    }
+    if not triples:
+        return rows, 0
+    updated = [(ordinate, list(cells)) for ordinate, cells in rows]
+    dropped: set[int] = set()
+    for above, player, below in triples:
+        parts = (updated[above][1][6], updated[player][1][6], updated[below][1][6])
+        updated[player][1][6] = " ".join(parts)
+        dropped |= {above, below}
+    kept = [row for index, row in enumerate(updated) if index not in dropped]
+    return kept, len(triples)
+
+
+def join_hyphen_breaks(cell: str) -> str:
+    """``"G League - Two- Way"`` → ``"G League - Two-Way"``; spaced dashes are left alone."""
+    return HYPHEN_BREAK.sub("-", cell)
+
+
 def _game_time(cell: str) -> time | None:
     match = GAME_TIME.fullmatch(cell.strip())
     if match is None:
@@ -179,18 +286,40 @@ def parse_historical(pages: list[Page], published: datetime) -> HistoricalReport
     day: date | None = None
     matchup: str | None = None
     team: _Team | None = None
+    last_player: tuple[_Team, str] | None = None
+    continued = offset = three_line = 0
     for page, lines in enumerate(pages, start=1):
         rows, columns = _page_rows(lines, published, columns)
+        rows = [
+            (ordinate, [join_hyphen_breaks(cell) for cell in cells]) for ordinate, cells in rows
+        ]
         links = _wrapped_reason_links(rows)
+        # Rows already paired as a two-line (±7 pt) reason are never re-paired.
+        rows, moved = attach_offset_reasons(rows, set(links) | set(links.values()))
+        offset += moved
+        rows, joined = attach_three_line_reasons(rows, set(links) | set(links.values()))
+        three_line += joined
+        page_started = False
         for ordinate, cells in rows:
             if _reason_only(cells):
                 if ordinate in links:
                     wrapped[(page, links[ordinate])].append((ordinate, cells[6]))
                     continue
+                if not page_started and last_player is not None and last_player[0] is team:
+                    # A two-line reason split by a page break: the tail prints alone at the
+                    # top of the next page. Attach it to the previous page's last player.
+                    owner, key = last_player
+                    player = owner.players[key]
+                    owner.players[key] = replace(
+                        player, reason=" ".join(part for part in (player.reason, cells[6]) if part)
+                    )
+                    continued += 1
+                    continue
                 if team is None:
                     raise ValueError("unattributed reason row has no printed team context")
                 team.errors.add("unattributed_reason_row")
                 continue
+            page_started = True
             if cells[0]:
                 next_day = datetime.strptime(cells[0], "%m/%d/%Y").date()
                 if abs(next_day - published.date()) > timedelta(days=3):
@@ -217,6 +346,8 @@ def parse_historical(pages: list[Page], published: datetime) -> HistoricalReport
                 team = teams.setdefault((day, matchup, cells[3]), _Team())
             if team is not None:
                 team.add(cells, page, ordinate)
+                key = cells[4].casefold()
+                last_player = (team, key) if key and key in team.players else last_player
             elif any(cells[4:]):
                 raise ValueError("status row has no printed team context")
 
@@ -243,6 +374,8 @@ def parse_historical(pages: list[Page], published: datetime) -> HistoricalReport
                 ]
                 if parts:
                     player = replace(player, reason=" ".join(parts))
+            # Lines joined above (wrapped, continued or three-line) may end in a broken hyphen.
+            player = replace(player, reason=join_hyphen_breaks(player.reason))
             players.append(player)
         results.append(
             TeamSubmission(
@@ -254,7 +387,15 @@ def parse_historical(pages: list[Page], published: datetime) -> HistoricalReport
         for (game_day, game), names in sorted(per_game.items())
     )
     return HistoricalReport(
-        published.replace(tzinfo=None), len(pages), 0, tuple(results), games, out_of_order
+        published.replace(tzinfo=None),
+        len(pages),
+        0,
+        tuple(results),
+        games,
+        out_of_order,
+        continued,
+        offset,
+        three_line,
     )
 
 

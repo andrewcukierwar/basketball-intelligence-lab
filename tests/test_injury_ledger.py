@@ -62,3 +62,22 @@ def test_flag_and_season_helpers():
     assert ledger._flag(True) == "true" and ledger._flag(False) == "false"
     assert ledger._flag(None) is None
     assert ledger.season_end_year("2022-23") == 2023
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("Injury/Illness - Left Ankle; Sprain", "minor_soft_tissue"),
+        ("Injury/Illness - Illness", "illness"),
+        ("Injury/Illness - Right Knee; Surgery", "major_surgery_return"),
+        ("G League - Two-Way", "g_league_two_way"),
+    ],
+)
+def test_severity_ignores_the_injury_illness_category_prefix(reason, expected):
+    assert ledger.reason_severity(reason) == expected
+
+
+def test_build_refuses_an_empty_store(tmp_path):
+    with pytest.raises(ValueError, match="no stored reports"):
+        ledger.build_ledger(tmp_path / "store", tmp_path / "out", {}, pools())
+    assert not (tmp_path / "out").exists()

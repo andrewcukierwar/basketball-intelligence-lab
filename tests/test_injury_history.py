@@ -181,3 +181,71 @@ def test_rotated_header_is_widened_so_offset_cells_stay_in_column():
 def test_parse_report_pdf_requires_aware_slot():
     with pytest.raises(ValueError, match="timezone-aware"):
         history.parse_report_pdf(b"%PDF", datetime(2023, 10, 24, 21, 30))
+
+
+def _row(y, team, player, status, reason, lead=()):
+    cells = [*lead, (150, team), (210, player), (290, status), (350, reason)]
+    return (y, cells)
+
+
+GAME = [(10, "10/24/2023"), (50, "09:00 (ET)"), (100, "SAC@UTA")]
+
+
+def test_reason_split_across_a_page_break_rejoins_its_player():
+    first = [
+        (500, TITLE),
+        (450, HEADER),
+        _row(400, "Utah Jazz", "Sexton, Collin", "Out", "Injury/Illness - Left", GAME),
+    ]
+    second = [(500, TITLE), (450, HEADER), (400, [(350, "Hamstring; Strain")])]
+    report = history.parse_historical([first, second], PUBLISHED)
+    assert report.page_continuations == 1
+    (utah,) = [item for item in report.submissions if item.team == "Utah Jazz"]
+    assert utah.status == "reported"
+    (player,) = utah.players
+    assert player.reason == "Injury/Illness - Left Hamstring; Strain"
+
+
+def test_hyphenated_words_split_by_a_line_break_are_rejoined():
+    assert history.join_hyphen_breaks("G League - Two- Way") == "G League - Two-Way"
+    assert history.join_hyphen_breaks("Hood- Schifino, Jalen") == "Hood-Schifino, Jalen"
+    assert history.join_hyphen_breaks("Injury/Illness - Rest") == "Injury/Illness - Rest"
+
+
+def test_reason_printed_four_points_above_its_player_moves_onto_the_row():
+    blank = ["", "", "", "", "", "", ""]
+    team_row = (100.0, ["01/05/2023", "07:00 (ET)", "MEM@ORL", "Memphis Grizzlies", "", "", "Toe"])
+    player = (96.0, ["", "", "", "", "Bane, Desmond", "Out", ""])
+    lone = (74.0, [*blank[:6], "Left Ankle; Sprain"])
+    other = (70.0, ["", "", "", "", "Clarke, Brandon", "Out", ""])
+    rows, moved = history.attach_offset_reasons([team_row, player, lone, other])
+    assert moved == 2
+    assert [cells[6] for _, cells in rows] == ["", "Toe", "Left Ankle; Sprain"]
+    assert rows[0][1][3] == "Memphis Grizzlies"  # the team row stays, minus its reason
+
+
+def test_offset_reason_needs_a_bare_player_four_points_below():
+    below = (92.0, ["", "", "", "", "", "", "Below"])
+    player = (96.0, ["", "", "", "", "A, B", "Out", ""])
+    has_reason = (120.0, ["", "", "", "", "C, D", "Out", "Own reason"])
+    above_reasoned = (124.0, ["", "", "", "", "", "", "Stray"])
+    rows = [above_reasoned, has_reason, player, below]
+    assert history.attach_offset_reasons(rows) == (rows, 0)
+    # Rows already paired as a two-line reason are skipped.
+    lone = (100.0, ["", "", "", "", "", "", "Reason"])
+    assert history.attach_offset_reasons([lone, player], {100.0})[1] == 0
+
+
+def test_three_line_reason_joins_lines_above_and_below_its_player():
+    rows = [
+        (262.0, ["", "", "", "", "", "", "Injury/Illness - Left Knee, Heel; Left"]),
+        (248.0, ["", "", "", "", "Smith, Jalen", "Out", "Knee Bone Bruise, Left Heel"]),
+        (233.9, ["", "", "", "", "", "", "Contusion"]),
+        (212.0, ["", "", "", "", "Turner, Myles", "Out", "Injury/Illness - Back; Spasms"]),
+    ]
+    joined, count = history.attach_three_line_reasons(rows)
+    assert count == 1 and len(joined) == 2
+    assert joined[0][1][6] == (
+        "Injury/Illness - Left Knee, Heel; Left Knee Bone Bruise, Left Heel Contusion"
+    )
+    assert history.attach_three_line_reasons(rows[:2]) == (rows[:2], 0)

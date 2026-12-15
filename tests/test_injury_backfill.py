@@ -232,3 +232,112 @@ def test_cli_refuses_relative_store(tmp_path: Path):
     backfill.write_plan(plan, [], [])
     with pytest.raises(SystemExit):
         backfill.main(["fetch", str(plan), "relative/store"])
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Injury-Report_2023-01-10_05_30PM.pdf",  # minute name before the quarter-hour era
+        "Injury-Report_2026-01-05_05PM.pdf",  # hour-only name after it
+        "Injury-Report_2023-02-30_05PM.pdf",  # impossible date
+    ],
+)
+def test_rejects_names_from_the_wrong_era_or_impossible_dates(name):
+    with pytest.raises(BackfillError):
+        backfill.parse_report_url(BASE + name)
+
+
+def test_recent_access_denied_is_not_terminal(tmp_path: Path):
+    item = _item("Injury-Report_2026-12-15_02_45PM.pdf")  # 19:45 UTC, 15 min before NOW
+    fetcher = FakeFetcher({item.url: (403, S3_DENIED)})
+    counts = backfill.fetch_plan(tmp_path, [item], client=_client(fetcher), now_fn=lambda: NOW)
+    assert counts["not_yet_published"] == 1 and counts["not_published"] == 0
+    assert backfill._terminal_urls(tmp_path) == set()
+
+
+class RetryingFetcher:
+    def __init__(self, status: int):
+        self.status = status
+        self.calls = 0
+
+    def __call__(self, url, headers, timeout):
+        from urllib.error import HTTPError
+
+        self.calls += 1
+        raise HTTPError(url, self.status, "busy", {}, None)  # type: ignore[arg-type]
+
+
+def test_limit_counts_requests_including_retries(tmp_path: Path):
+    items = [_item(f"Injury-Report_2023-01-{day:02d}_05PM.pdf") for day in range(1, 6)]
+    fetcher = RetryingFetcher(503)
+    counts = backfill.fetch_plan(
+        tmp_path, items, client=_client(fetcher), limit=4, now_fn=lambda: NOW
+    )
+    assert fetcher.calls == 4
+    assert counts["failed"] == 2 and counts["remaining"] == 3
+
+
+def test_unexpected_errors_become_failed_receipts(tmp_path: Path):
+    import http.client
+
+    def broken(url, headers, timeout):
+        raise http.client.IncompleteRead(b"partial")
+
+    item = _item("Injury-Report_2023-01-10_05PM.pdf")
+    client = PoliteClient(
+        fetcher=broken, min_interval=0, jitter=0, max_retries=1, sleep_fn=lambda _s: None
+    )
+    counts = backfill.fetch_plan(tmp_path, [item], client=client, now_fn=lambda: NOW)
+    assert counts["failed"] == 1
+    assert backfill.read_receipts(tmp_path)[0]["outcome"] == "failed"
+
+
+def test_client_and_cli_reject_bad_pacing(tmp_path: Path):
+    with pytest.raises(BackfillError):
+        PoliteClient(min_interval=float("nan"))
+    plan = tmp_path / "plan.json"
+    backfill.write_plan(plan, [], [])
+    with pytest.raises(SystemExit):
+        backfill.main(["fetch", str(plan), str(tmp_path / "s"), "--min-interval", "nan"])
+    with pytest.raises(SystemExit):
+        backfill.main(["fetch", str(plan), str(tmp_path / "s"), "--limit", "0"])
+
+
+def test_torn_final_receipt_is_ignored_and_repaired(tmp_path: Path):
+    good = {"url": BASE + "Injury-Report_2023-01-10_05PM.pdf", "outcome": "stored"}
+    (tmp_path / "receipts.jsonl").write_text(json.dumps(good) + '\n{"url": "tor')
+    assert backfill.read_receipts(tmp_path) == [good]
+    item = _item("Injury-Report_2023-01-11_05PM.pdf")
+    fetcher = FakeFetcher({item.url: (200, PDF)})
+    backfill.fetch_plan(tmp_path, [item], client=_client(fetcher), now_fn=lambda: NOW)
+    lines = (tmp_path / "receipts.jsonl").read_text().splitlines()
+    assert len(lines) == 2 and all(json.loads(line) for line in lines)
+
+
+def _write_raw_plan(path: Path, rows: list[dict[str, object]]) -> None:
+    payload = {"version": backfill.PLAN_VERSION, "sources": [], "reports": rows}
+    path.write_text(json.dumps(payload))
+
+
+def test_read_plan_rejects_duplicates_bad_season_and_bad_sha(tmp_path: Path):
+    row = _item("Injury-Report_2023-01-10_05PM.pdf").as_json()
+    cases = [
+        [row, row],
+        [{**row, "season": "2023-24"}],
+        [{**row, "expected_sha256": "xyz"}],
+    ]
+    for index, rows in enumerate(cases):
+        path = tmp_path / f"plan{index}.json"
+        _write_raw_plan(path, rows)
+        with pytest.raises(BackfillError):
+            backfill.read_plan(path)
+
+
+def test_redirect_guard_requires_an_official_report_url():
+    from urllib.error import HTTPError
+
+    guard = backfill._HostGuard()
+    with pytest.raises(HTTPError):
+        guard.redirect_request(
+            None, None, 302, "Found", {}, "https://ak-static.cms.nba.com/other/thing.pdf"
+        )
