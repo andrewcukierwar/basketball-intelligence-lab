@@ -1,0 +1,59 @@
+{
+  "decay_half_life_days": 730.0,
+  "decay_pick_days": 730.0,
+  "era_half_life_seasons": 6.0,
+  "final_rung_reached": "A3_best",
+  "kalman": {
+    "q_mult": 0.25,
+    "q_season_mult": 0.0
+  },
+  "pooled_dev_mse": {
+    "A1": 13979.205653364475,
+    "A2": 13979.004654000179,
+    "A3_best": 13949.44062098245,
+    "A4": 13956.043654491474,
+    "A4k_best": 13947.946692028658
+  },
+  "prior_age_columns": true,
+  "prior_column_mode": "full",
+  "prior_min_possessions": 250,
+  "prior_seasons_rule": "2003..Y-3",
+  "prior_use_rookie": true,
+  "prior_weight_scale": 1000.0,
+  "residual_learner": "kalman",
+  "residual_start_rule": "Y-2",
+  "residual_target": "raw",
+  "retention_decisions": [
+    {
+      "component": "v2_priors_rookie",
+      "delta_pooled_mse": -0.2009993642968766,
+      "retained": true,
+      "rung": "A2"
+    },
+    {
+      "component": "context_decay",
+      "delta_pooled_mse": -29.564033017728434,
+      "retained": true,
+      "rung": "A3_best"
+    },
+    {
+      "component": "luck_targets",
+      "delta_pooled_mse": 6.603033509023589,
+      "reason": "no pooled improvement",
+      "retained": false,
+      "rung": "A4"
+    },
+    {
+      "base": "A3_best",
+      "component": "kalman_residual",
+      "delta_pooled_mse": -1.4939289537924196,
+      "retained": true,
+      "rung": "A4k_best"
+    }
+  ],
+  "ridge_def": 8000.0,
+  "ridge_off": 4000.0,
+  "target_variant": "raw_context",
+  "use_context_residual": true,
+  "version": "m12-impact-v2-issue-684-v1"
+}
