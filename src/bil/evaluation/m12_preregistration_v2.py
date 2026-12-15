@@ -145,13 +145,16 @@ LEAN_ARMS: tuple[str, ...] = ("ei_daily", "darko_dpm", "epm_v2")
 EI_DAILY_DIGEST = "d68bcb1c345d43439be9b717af0ff9cdb88b08a6cc5fe2bc285bd2d63aa1b655"  # ADR-0079
 DARKO_DPM_DIGEST = "7771916d610484f6072a10682428d8303f18714343729fc3e34e5958aa5469b1"  # #676
 # epm_v2 digest is NOT FINAL until recomputed from bil.models.epm.v2_live_2027
-# (B4, review r1). The #679 worktree now registers the calendar-fix candidate
-# below as EPM_LEAN_DIGEST; _679_CANDIDATE is the earlier provisional draft
-# digest it superseded. Neither candidate is a default or final: freeze
-# requires --epm-v2-digest, and enrollable requires it to equal the digest
-# recomputed from the producer module (see recompute_epm_final_digest).
+# (B4, review r1). _697_CANDIDATE is the #697 mandatory-pin digest registered
+# by ADR-0081 (EPM_LEAN_DIGEST in bil.evaluation.m12_qualify_lean);
+# _696_CANDIDATE is the historical #696 calendar-fix candidate it supersedes;
+# _679_CANDIDATE is the earlier provisional draft digest. No candidate is a
+# default or final by itself: freeze requires --epm-v2-digest, and enrollable
+# requires it to equal the digest recomputed from the producer module (see
+# recompute_epm_final_digest).
 EPM_V2_DIGEST_679_CANDIDATE = "7b202f4933e0a782d878e13e9cdedbd2439ba4e8bcfffa31d794a76861d7d5b5"
 EPM_V2_DIGEST_696_CANDIDATE = "17443834f95ecbd7788bc1707867ab7984809e606a5fea485a964a9c8e79ed9c"
+EPM_V2_DIGEST_697_CANDIDATE = "20ff359459530aef0291ab6ec83b01edfd221f4dce4c671ee4d3e15885229d48"
 EPM_V2_DIGEST: str | None = None  # deliberately unset; supplied per freeze
 
 LEAN_IDENTITIES: dict[str, dict[str, Any]] = {
@@ -172,11 +175,12 @@ LEAN_IDENTITIES: dict[str, dict[str, Any]] = {
     "epm_v2": {
         "arm": "epm_v2",
         "digest": None,
-        "digest_kind": "not_final_pending_PR696_calendar_fix",
+        "digest_kind": "not_final_pending_697_mandatory_pin",
         "source": (
             "supplied at freeze via --epm-v2-digest (no default); enrollable only "
             "when equal to the digest recomputed from bil.models.epm.v2_live_2027 "
-            f"(candidate {EPM_V2_DIGEST_696_CANDIDATE[:12]}... pending PR #696 review; "
+            f"(candidate {EPM_V2_DIGEST_697_CANDIDATE[:12]}... registered by ADR-0081; "
+            f"historical #696 candidate {EPM_V2_DIGEST_696_CANDIDATE[:12]}... superseded; "
             f"earlier #679 draft candidate {EPM_V2_DIGEST_679_CANDIDATE[:12]}... superseded)"
         ),
         "producer_module": "bil.models.epm.v2_live_2027",
@@ -931,11 +935,23 @@ def epm_digest_classification(digest: str, *, final_digest: str | None = None) -
             "final": True,
             "note": "equals the method digest recomputed from bil.models.epm.v2_live_2027",
         }
+    if digest == EPM_V2_DIGEST_697_CANDIDATE:
+        return {
+            "kind": "candidate_697_registered_adr0081",
+            "final": False,
+            "note": (
+                "method digest from the #697 mandatory-pin producer, registered "
+                "by ADR-0081; final only when it also equals the recomputed digest"
+            ),
+        }
     if digest == EPM_V2_DIGEST_696_CANDIDATE:
         return {
-            "kind": "candidate_696_pending_review",
+            "kind": "candidate_696_superseded_historical",
             "final": False,
-            "note": "candidate final method digest from the #677 calendar fix, pending PR #696 review",
+            "note": (
+                "historical #696 calendar-fix candidate 17443834..., superseded "
+                "by the #697 digest registered in ADR-0081"
+            ),
         }
     if digest == EPM_V2_DIGEST_679_CANDIDATE:
         return {
@@ -963,10 +979,9 @@ def recompute_epm_final_digest(repo_root: Path | None = None) -> str | None:
 
     Returns ``None`` (enrollable refused) when
     ``bil.models.epm.v2_live_2027`` is not importable on this branch or the
-    recomputation inputs are unavailable. PR #696 was still OPEN at review
-    r1, so on this branch the result is ``None`` by construction; when #696
-    lands and origin/main is merged, this path must be validated against the
-    published live-v3 manifest ``method_digest`` before any enrollable freeze.
+    recomputation inputs are unavailable. After #697 (ADR-0081) this path
+    recomputes the registered digest ``4c493413...`` from the producer module
+    (validated against the published live-v4 manifest ``method_digest``).
     """
     try:
         import importlib
