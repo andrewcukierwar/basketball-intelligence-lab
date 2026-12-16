@@ -54,7 +54,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-VERSION = "market-eval-history-671-v1"
+VERSION = "market-eval-history-671-v2"
 DEFAULT_STORE = Path("data/raw/external/market-eval/historical-671")
 DEFAULT_OUT_ROOT = Path("data/processed/market-eval-671")
 DEFAULT_SCHEDULE_ROOT = Path("data/raw/m12-sdv")

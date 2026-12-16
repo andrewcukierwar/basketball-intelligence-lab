@@ -122,6 +122,7 @@ Two games from 2014–26 have no closing spread of record, both in 2019–20 wit
 - **Opening lines:** none for 2023–24, and none for 2022–23 after 2023-01-16. No free source covers them. Paid routes are above.
 - **Opening moneylines:** only 2024–26.
 - **"Open" and "close" mean different things per source.** SBR names no book and gives no clock (**Unknown**). minmaxxxer's "close" is the latest consensus it collected. Yahoo shows BetMGM's last pregame line. Only The Odds API rows have a snapshot clock. Residual analyses should stratify by `source_id`.
+- **Near pick'em.** On about 9 such games the Odds API consensus and SBR disagree on the favourite by about a point, for example 0022100190: Odds API +1.0, SBR −2.0, Yahoo −2.5. The outlier tolerance keeps the Odds API line. Sign-sensitive analyses of close games should allow for this.
 - **2019–20.** The bubble games are neutral-site. SBR lists them N/N, and all of them joined without a swap.
 - **Rights.** Every source except minmaxxxer lacks a license that covers the odds. Use stays private and noncommercial with no redistribution (ADR-0084). Nothing from the store may be published row by row.
 
