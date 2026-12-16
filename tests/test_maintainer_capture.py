@@ -36,6 +36,9 @@ class Clock:
         return self.now
 
 
+ENV = {"BIL_MAINTAINER_CAPTURE": "1"}
+
+
 def _client(net: FakeNet) -> PoliteClient:
     return PoliteClient(fetcher=net, min_interval=0.0, jitter=0.0, max_retries=1)
 
@@ -61,6 +64,8 @@ def _run(store: Path, net: FakeNet, reqs: list[mc.CaptureRequest], clock: Clock,
         version="t",
         attribution="NBA.com",
         max_requests=kw.get("max_requests", 100),
+        confirmed=True,
+        env=ENV,
         max_consecutive_failures=kw.get("max_consecutive_failures", 5),
         now_fn=clock,
     )
@@ -150,3 +155,36 @@ def test_parse_utc_requires_offset() -> None:
     assert mc.parse_utc("2026-12-16T01:02:03Z") == datetime(2026, 12, 16, 1, 2, 3, tzinfo=UTC)
     with pytest.raises(mc.MaintainerCaptureError):
         mc.parse_utc("2026-12-16T01:02:03")
+
+
+def test_run_capture_applies_the_guard_itself(tmp_path: Path) -> None:
+    net = FakeNet({})
+    for env, confirmed in (({}, True), (ENV, False)):
+        with pytest.raises(SystemExit, match="maintainer-run"):
+            mc.run_capture(
+                tmp_path,
+                _requests(1),
+                client=_client(net),
+                version="t",
+                attribution="NBA.com",
+                max_requests=1,
+                confirmed=confirmed,
+                env=env,
+            )
+    assert net.urls == [] and not (tmp_path / "captures").exists()
+
+
+def test_metadata_may_not_overwrite_receipt_fields(tmp_path: Path) -> None:
+    bad = [mc.CaptureRequest(key="k", url="https://stats.nba.com/x", validator=_ok, meta={"ok": 1})]
+    with pytest.raises(mc.MaintainerCaptureError, match="metadata"):
+        _run(tmp_path, FakeNet({}), bad, Clock(datetime(2026, 12, 16, tzinfo=UTC)))
+
+
+def test_github_fetch_refuses_other_hosts() -> None:
+    assert mc.github_host("https://github.com/sportsdataverse/x/releases/download/t/a.parquet")
+    assert mc.github_host("https://release-assets.githubusercontent.com/a")
+    assert not mc.github_host("https://stats.nba.com/stats/x")
+    assert not mc.github_host("http://github.com/x")
+    assert not mc.github_host("https://github.com.evil.example/x")
+    with pytest.raises(mc.MaintainerCaptureError):
+        mc.github_fetch("https://stats.nba.com/stats/x", user_agent="t")

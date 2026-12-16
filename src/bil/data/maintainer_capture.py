@@ -24,11 +24,15 @@ and ``received_utc`` (stamped once the bytes are in hand); strict as-of clocks u
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, TextIO
+from urllib.error import HTTPError
+from urllib.parse import urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from bil.data.local_capture import (
     PayloadValidator,
@@ -39,6 +43,23 @@ from bil.data.local_capture import (
 )
 
 REQUIRED_ENV = "BIL_MAINTAINER_CAPTURE"
+# Observation fields the capture itself writes; request metadata may not overwrite them.
+RESERVED_FIELDS = frozenset(
+    {
+        "key",
+        "url",
+        "observed_utc",
+        "received_utc",
+        "ok",
+        "status",
+        "error",
+        "sha256",
+        "bytes",
+        "object_relpath",
+        "created_new_object",
+        "not_modified",
+    }
+)
 DEFAULT_MAX_CONSECUTIVE_FAILURES = 5
 MIN_POLITE_INTERVAL = 1.0
 
@@ -101,18 +122,27 @@ def run_capture(
     version: str,
     attribution: str,
     max_requests: int,
+    confirmed: bool,
+    env: Mapping[str, str] | None = None,
     max_consecutive_failures: int = DEFAULT_MAX_CONSECUTIVE_FAILURES,
     now_fn: Callable[[], datetime] = lambda: datetime.now(UTC),
     log: TextIO | None = None,
 ) -> dict[str, Any]:
     """Fetch every pending request politely and record each attempt.
 
-    Stops after ``max_requests`` attempts or ``max_consecutive_failures`` failures in a row
-    (a block or outage should end the run, not be hammered).
+    Applies :func:`guard` itself (``env`` defaults to the process environment), so a
+    programmatic caller cannot skip it. Stops after ``max_requests`` attempts or
+    ``max_consecutive_failures`` failures in a row (a block or outage should end the run, not
+    be hammered).
     """
+    guard(os.environ if env is None else env, confirmed, what=version)
     keys = [r.key for r in requests]
     if len(set(keys)) != len(keys):
         raise MaintainerCaptureError("duplicate request keys")
+    for request in requests:
+        clash = RESERVED_FIELDS & set(request.meta)
+        if clash:
+            raise MaintainerCaptureError(f"{request.key}: metadata reuses {sorted(clash)}")
     done = first_valid_observations(store)
     tried = {str(o["key"]) for o in iter_observations(store)}
     pending = [r for r in requests if r.key not in done]
@@ -180,6 +210,37 @@ def run_capture(
             json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
     return manifest
+
+
+GITHUB_HOSTS = frozenset({"github.com", "objects.githubusercontent.com"})
+GITHUB_HOST_SUFFIXES = (".githubusercontent.com",)
+
+
+def github_host(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    return parsed.scheme == "https" and (
+        host in GITHUB_HOSTS or any(host.endswith(s) for s in GITHUB_HOST_SUFFIXES)
+    )
+
+
+class _GitHubOnly(HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Any, fp: Any, code: Any, msg: Any, headers: Any, newurl: Any
+    ) -> Request | None:
+        if not github_host(str(newurl)):
+            raise HTTPError(str(newurl), 403, "redirect off GitHub refused", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def github_fetch(url: str, *, user_agent: str, timeout: int = 300) -> bytes:
+    """GET a public GitHub release asset, refusing any non-GitHub URL or redirect."""
+    if not github_host(url):
+        raise MaintainerCaptureError(f"not a GitHub URL: {url}")
+    opener = build_opener(_GitHubOnly())
+    with opener.open(Request(url, headers={"User-Agent": user_agent}), timeout=timeout) as resp:
+        data: bytes = resp.read()
+    return data
 
 
 def parse_utc(text: str) -> datetime:

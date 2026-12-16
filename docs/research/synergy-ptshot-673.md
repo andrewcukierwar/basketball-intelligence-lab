@@ -54,10 +54,10 @@ Whether the gaps come from the upstream endpoint or the mirror's archive is **no
 
 `capture-ptshot` reuses the ADR-0051 client and store through the new shared helper `bil.data.maintainer_capture`. That helper is the #672 capture loop, generalized to a list of keyed requests. `local_capture.py` is unchanged.
 
-- **Guard.** It refuses unless `BIL_MAINTAINER_CAPTURE=1` is set and `--confirm-maintainer-run` is passed.
+- **Guard.** It refuses unless `BIL_MAINTAINER_CAPTURE=1` is set and `--confirm-maintainer-run` is passed. `run_capture` applies the guard itself, so a programmatic caller cannot skip it. Request metadata may not overwrite receipt fields.
 - **Requests.** Per season and season type, there is one overall request plus one per range: closest defender (4), shot clock (7, including `ShotClock Off`), dribbles (5) and touch time (3), for 20 in all. Every request sends all 35 parameters, empty unless set, at `PerMode=Totals`. The default is the regular season for 2015–16 to 2025–26, which is 220 requests, about 10 minutes at the default 2.5 s spacing. `--season-types regular-season,playoffs` doubles that. In-progress seasons are refused, because they are not lag-1 priors.
 - **Validation equals the parser.** A payload counts as captured only if it has a non-empty `LeagueDashPTShots` set with the required headers, unique positive player IDs and finite non-negative counts. If the response echoes `parameters`, the range, season and season type must equal the request. An echo mismatch catches a range string the server rewrote.
-- **Partition check at build.** Each dimension partitions the tracked shots. League FGA summed over a dimension's ranges must not exceed 1.02 × the overall request. The build raises if it does, which catches a filter the server silently ignored. A ratio below 1 (untracked shots) is reported in `coverage.json`.
+- **Partition check at build.** Each dimension partitions the tracked shots. The build raises in three cases. A range's league FGA reaches the overall FGA, which means the server ignored the filter, even when the dimension is incomplete. A range table has no overall table to check it against. Or a complete dimension sums to more than 1.02 × the overall FGA. A ratio below 1 (untracked shots) is reported in `coverage.json`.
 - **Store, resume and stop rules.** These are the same as #672. Bytes are immutable by SHA-256 and invalid bytes are kept. Each attempt is logged with `observed_utc` and `received_utc`. A rerun skips captured keys and tries never-attempted keys first. A run stops at `--max-requests` (default 500) or after 5 consecutive failures, which exits with status 2.
 
 The build writes `ptshot_player_season.parquet`: one row per (season, season type, dimension, range, player) with GP, G and FG/2P/3P makes and attempts, plus the receipt fields.
@@ -66,9 +66,10 @@ The build writes `ptshot_player_season.parquet`: one row per (season, season typ
 
 `prior_season_rows(rows, origin_date, origin_utc=None)`:
 
-- **Lag-1 (always).** It keeps `season_end < origin_season_end(origin_date)`, where seasons turn over on 1 August. A season's totals never feed an origin inside that season, including its playoffs.
+- **Lag-1 (always).** It keeps `season_end < origin_season_end(origin_date)`. Seasons turn over on 1 August, except that origins from 2020-08-01 to 2020-10-11 belong to 2019–20, the bubble restart whose Finals ended 2020-10-11 (`LATE_SEASON_LAST_GAME`). A season's totals never feed an origin inside that season, including its playoffs. The 1 August turnover is later than the 1 July boundary some M12 code uses. It is conservative, because a July origin does not yet see the season just finished, and the 2020–21 Finals ran to 2021-07-20.
 - **Strict tier (`origin_utc`).** It also needs a `received_utc` earlier than the origin. Mirror rows have no receipt, and every PtShot back-capture is received in December 2026 or later, so no historical origin has strict rows.
 - **Retrospective tier (no `origin_utc`).** Values as served at capture, after any NBA revision. Synergy reclassifies possessions after the fact, and whether it does so after season end is **not established**. A study may use this tier only if its protocol names it, as with the existing lagged tracking dashboards.
+- **Build integrity.** The build refuses Synergy IDs that have no canonical appearance, so a repin that brings a new non-NBA ID fails until the alias table is extended. Rows are ordered by every column, so a rebuild is byte-identical (checked). Manifests, coverage records and tables are read-only (0444). The Synergy download refuses non-GitHub URLs and redirects.
 
 ## 5. Maintainer run
 

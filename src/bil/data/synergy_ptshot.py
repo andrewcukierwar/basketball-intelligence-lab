@@ -40,14 +40,15 @@ from math import isfinite
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
 
 from bil.data.local_capture import PoliteClient, object_path
 from bil.data.maintainer_capture import (
     CaptureRequest,
     check_interval,
     first_valid_observations,
+    github_fetch,
     guard,
+    parse_utc,
     run_capture,
 )
 from bil.data.synergy_pins_673 import PIN_TABLE
@@ -137,8 +138,20 @@ def season_string(season_end: int) -> str:
     return f"{season_end - 1}-{season_end % 100:02d}"
 
 
+# Seasons whose games ran past 31 July: the 2019-20 restart (seeding from 2020-07-30, Finals to
+# 2020-10-11). Origins up to the last game date still belong to that season.
+LATE_SEASON_LAST_GAME = {2020: date(2020, 10, 11)}
+
+
 def origin_season_end(origin: date) -> int:
-    """NBA season (ending year) an origin date belongs to; seasons turn over on 1 August."""
+    """NBA season (ending year) an origin date belongs to.
+
+    Seasons turn over on 1 August, except where a season's last game was later
+    (:data:`LATE_SEASON_LAST_GAME`): origins up to that date stay in the late season.
+    """
+    for season_end, last_game in LATE_SEASON_LAST_GAME.items():
+        if date(season_end, 8, 1) <= origin <= last_game:
+            return season_end
     return origin.year + 1 if origin.month >= 8 else origin.year
 
 
@@ -188,10 +201,7 @@ def pins_from_inventory(
 def _github_fetch(url: str, *, timeout: int = 120) -> bytes:
     if not url.startswith(f"{RELEASE_BASE}/"):
         raise SynergyPtShotError(f"not a SportsDataverse release URL: {url}")
-    request = Request(url, headers={"User-Agent": "basketball-intelligence-lab-synergy/673"})
-    with urlopen(request, timeout=timeout) as response:  # noqa: S310 - fixed GitHub URLs
-        data: bytes = response.read()
-    return data
+    return github_fetch(url, user_agent="basketball-intelligence-lab-synergy/673", timeout=timeout)
 
 
 def capture_synergy(
@@ -246,6 +256,7 @@ def capture_synergy(
         (staging / "manifest.json").write_text(
             json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
+        (staging / "manifest.json").chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -698,27 +709,40 @@ PARTITION_TOLERANCE = 0.02
 def ptshot_partition_check(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """League FGA summed over a dimension's ranges, as a ratio of the overall request.
 
-    Each dimension partitions every tracked shot, so the ratio should be about 1. A ratio well
-    above 1 means a range filter was silently ignored (every range returned the overall table);
-    that is a hard error. A ratio below 1 is reported, not raised (untracked shots).
+    Each dimension partitions every tracked shot, so the ratio should be about 1. Hard errors:
+    a range table without the overall table to check it against; any single range whose
+    league FGA reaches the overall FGA (the filter was silently ignored); and a complete
+    dimension summing to more than ``1 + PARTITION_TOLERANCE`` times the overall FGA. A ratio
+    below 1 is reported, not raised (untracked shots).
     """
     totals: dict[tuple[int, str, str], int] = {}
     ranges: dict[tuple[int, str, str], set[str]] = {}
+    range_fga: dict[tuple[int, str, str, str], int] = {}
     for row in rows:
         group = (int(row["season_end"]), str(row["season_type"]), str(row["dimension"]))
-        totals[group] = totals.get(group, 0) + int(row["fga"] or 0)
+        fga_value = int(row["fga"] or 0)
+        totals[group] = totals.get(group, 0) + fga_value
         ranges.setdefault(group, set()).add(str(row["range_value"]))
+        range_key = (*group, str(row["range_value"]))
+        range_fga[range_key] = range_fga.get(range_key, 0) + fga_value
     report: dict[str, Any] = {}
     for (season_end, season_type, dimension), fga in sorted(totals.items()):
         if dimension == "overall":
             continue
         overall = totals.get((season_end, season_type, "overall"))
+        label = f"{season_end}:{season_type}:{dimension}"
+        if not overall:
+            raise SynergyPtShotError(f"{label}: no overall table to check the ranges against")
+        for range_value in ranges[(season_end, season_type, dimension)]:
+            if range_fga[(season_end, season_type, dimension, range_value)] >= overall:
+                raise SynergyPtShotError(
+                    f"{label}: range {range_value!r} has the overall FGA (filter ignored)"
+                )
         complete = ranges[(season_end, season_type, dimension)] == set(
             PTSHOT_DIMENSIONS[dimension][1]
         )
-        ratio = fga / overall if overall else None
-        label = f"{season_end}:{season_type}:{dimension}"
-        if complete and ratio is not None and ratio > 1 + PARTITION_TOLERANCE:
+        ratio = fga / overall
+        if complete and ratio > 1 + PARTITION_TOLERANCE:
             raise SynergyPtShotError(f"{label}: ranges sum to {ratio:.3f} x overall FGA")
         report[label] = {"complete": complete, "fga_ratio_to_overall": ratio}
     return report
@@ -741,6 +765,8 @@ def prior_season_rows(
     """
     if origin_utc is not None and origin_utc.utcoffset() is None:
         raise SynergyPtShotError("origin_utc must be timezone-aware")
+    if origin_utc is not None and origin_utc.astimezone(UTC).date() < origin_date:
+        raise SynergyPtShotError("origin_utc falls before origin_date")
     limit = origin_season_end(origin_date)
     out: list[Mapping[str, Any]] = []
     for row in rows:
@@ -748,10 +774,7 @@ def prior_season_rows(
             continue
         if origin_utc is not None:
             received = row.get("received_utc")
-            if received is None:
-                continue
-            stamp = datetime.fromisoformat(str(received).replace("Z", "+00:00"))
-            if stamp.astimezone(UTC) >= origin_utc:
+            if received is None or parse_utc(str(received)) >= origin_utc:
                 continue
         out.append(row)
     return out
@@ -769,7 +792,7 @@ def _write_parquet(
 
     columns_sql = "{" + ", ".join(f"'{c}': '{t}'" for c, t in schema.items()) + "}"
     target = str(path).replace("'", "''")
-    order = ", ".join(c for c in ("season_end", "player_id") if c in schema)
+    order = ", ".join(schema)  # every column, so rebuilds are byte-identical
     with tempfile.TemporaryDirectory(prefix="bil673-build-") as scratch:
         staging = Path(scratch) / "rows.jsonl"
         with staging.open("w", encoding="utf-8") as handle:
@@ -872,6 +895,12 @@ def build(
                 "rows_by_season": _count_by(rows, "season_end"),
                 "join": join_coverage(rows, players) if players is not None else None,
             }
+            join = record["synergy"]["join"]
+            if join is not None and join["matched"] != join["players"]:
+                raise SynergyPtShotError(
+                    "Synergy IDs without a canonical appearance; verify and extend "
+                    "SYNERGY_ID_ALIASES before building"
+                )
         if ptshot_store is not None:
             pt_rows = read_ptshot_rows(ptshot_store)
             if not pt_rows:
@@ -894,6 +923,7 @@ def build(
         (staging / "coverage.json").write_text(
             json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
+        (staging / "coverage.json").chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -959,6 +989,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             version=VERSION,
             attribution="NBA.com",
             max_requests=args.max_requests,
+            confirmed=args.confirm_maintainer_run,
             log=sys.stderr,
         )
         print(json.dumps(manifest, indent=2, sort_keys=True))

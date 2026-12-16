@@ -15,7 +15,7 @@ import pytest
 
 from bil.data import synergy_ptshot as sp
 from bil.data.local_capture import FetchResponse, PoliteClient
-from bil.data.maintainer_capture import run_capture
+from bil.data.maintainer_capture import MaintainerCaptureError, run_capture
 
 # --- Synergy -------------------------------------------------------------------------------
 
@@ -153,6 +153,17 @@ def test_origin_season_end_and_lag_one() -> None:
     assert sp.prior_season_rows(rows, date(2025, 10, 22)) == rows
 
 
+def test_bubble_restart_stays_in_2019_20() -> None:
+    # Seeding games and playoffs ran 2020-07-30 to 2020-10-11.
+    for origin in (date(2020, 8, 10), date(2020, 9, 15), date(2020, 10, 11)):
+        assert sp.origin_season_end(origin) == 2020
+        assert sp.prior_season_rows([{"season_end": 2020}], origin) == []
+    assert sp.origin_season_end(date(2020, 10, 12)) == 2021
+    assert sp.prior_season_rows([{"season_end": 2020}], date(2020, 12, 22)) == [
+        {"season_end": 2020}
+    ]
+
+
 def test_strict_tier_needs_received_before_origin() -> None:
     rows = [
         {"season_end": 2024},  # mirror row: no receipt
@@ -163,6 +174,11 @@ def test_strict_tier_needs_received_before_origin() -> None:
     assert sp.prior_season_rows(rows, date(2024, 11, 1), origin) == [rows[2]]
     with pytest.raises(sp.SynergyPtShotError):
         sp.prior_season_rows(rows, date(2024, 11, 1), datetime(2024, 11, 1))
+    with pytest.raises(sp.SynergyPtShotError, match="before origin_date"):
+        sp.prior_season_rows(rows, date(2024, 11, 2), origin)
+    naive = [{"season_end": 2024, "received_utc": "2024-10-01T00:00:00"}]
+    with pytest.raises(MaintainerCaptureError, match="without a timezone"):
+        sp.prior_season_rows(naive, date(2024, 11, 1), origin)
 
 
 # --- PtShot --------------------------------------------------------------------------------
@@ -277,8 +293,15 @@ def _capture_ptshot(store: Path, fga: Mapping[str, Mapping[int, int]]) -> None:
         version=sp.VERSION,
         attribution="NBA.com",
         max_requests=100,
+        confirmed=True,
+        env={"BIL_MAINTAINER_CAPTURE": "1"},
         now_fn=Clock(),
     )
+
+
+def _store(store: Path, fga: Mapping[str, Mapping[int, int]]) -> Path:
+    _capture_ptshot(store, fga)
+    return store
 
 
 def test_ptshot_store_rows_and_partition(tmp_path: Path) -> None:
@@ -297,8 +320,24 @@ def test_ptshot_store_rows_and_partition(tmp_path: Path) -> None:
 def test_partition_check_catches_ignored_range_filter(tmp_path: Path) -> None:
     # Every range returned the overall table: ranges sum to 4x overall.
     _capture_ptshot(tmp_path, {"overall": {7: 100}, "close_def": {7: 100}})
-    with pytest.raises(sp.SynergyPtShotError, match="x overall"):
+    with pytest.raises(sp.SynergyPtShotError, match="filter ignored"):
         sp.ptshot_partition_check(sp.read_ptshot_rows(tmp_path))
+
+
+def test_partition_check_catches_incomplete_or_unanchored_dimensions(tmp_path: Path) -> None:
+    # Three of four ranges, each returning the overall table: caught per range.
+    rows = sp.read_ptshot_rows(_store(tmp_path / "a", {"overall": {7: 100}, "close_def": {7: 100}}))
+    partial = [r for r in rows if r["range_value"] != "6+ Feet - Wide Open"]
+    with pytest.raises(sp.SynergyPtShotError, match="filter ignored"):
+        sp.ptshot_partition_check(partial)
+    # Ranges without the overall table cannot be checked.
+    rows = sp.read_ptshot_rows(_store(tmp_path / "b", {"overall": {7: 100}, "close_def": {7: 25}}))
+    with pytest.raises(sp.SynergyPtShotError, match="no overall"):
+        sp.ptshot_partition_check([r for r in rows if r["dimension"] != "overall"])
+    # A complete dimension summing past the tolerance, with no single range at the overall.
+    rows = sp.read_ptshot_rows(_store(tmp_path / "c", {"overall": {7: 100}, "close_def": {7: 30}}))
+    with pytest.raises(sp.SynergyPtShotError, match="x overall"):
+        sp.ptshot_partition_check(rows)
 
 
 def test_cli_ptshot_refuses_without_guard(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
