@@ -29,7 +29,7 @@ The grain is (game, team, player) in regular-season, play-in and playoff games (
 
 | Listing | Rule | `status` | Legacy `contract_status` |
 | --- | --- | --- | --- |
-| `box_played` | Box row without a comment, and either a canonical row or positive minutes | `played` | `played` |
+| `box_played` | Box row without a comment, and a canonical row (positive box minutes without a canonical row fail the build) | `played` | `played` |
 | `box_zero_minutes` | Box row without a comment, `0:00`, and no canonical row | `unknown` | `unknown` |
 | `box_dnp` / `box_dnd` / `box_nwt` / `box_inactive` | Box comment. The reason decides (below). | `dnp_cd`, `inactive_injured` or `unknown` | From the status; for `unknown`, `dnp` for DNP and `inactive` for DND, NWT and Inactive |
 | `inactive_list` | On the official inactive list | `unknown` | `inactive` |
@@ -96,7 +96,7 @@ Build `data/processed/appearance-670/v2` (private): `appearances.parquet` SHA-25
   - listing: 111,549 `inactive_list`, 3,016 `absent_unverified` and 3 `box_zero_minutes`;
   - legacy `contract_status`: `played` 356,801, `dnp` 63,994, `inactive` 124,027 and `unknown` 171,035.
 - **Out-of-scope rows.** Rows dropped by scope are whole games only (each row's season type must agree with its game ID):
-  - the in-season tournament finals (27–30 box rows in each of 2023–24 to 2025–26);
+  - the in-season tournament finals (27–30 box rows and 5–9 inactive-list rows in each of 2023–24 to 2025–26);
   - the canonical logs' preseason and All-Star games.
 - **Coverage.** The box and the canonical logs hold the same 002/004/005 games in every season, with none missing either way. The canonical logs also hold preseason and All-Star games, which are out of scope.
 - **Played reconciliation.** Box rows with positive minutes and no canonical row: 0 in every season. Canonical rows with a DNP comment: 0. Canonical rows on another team or missing from the box: 0.

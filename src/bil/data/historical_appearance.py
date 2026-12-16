@@ -469,10 +469,26 @@ def verify_capture(
 ) -> dict[str, Any]:
     """Re-hash every captured file against its manifest entry and the module pin."""
     manifest: dict[str, Any] = json.loads((capture_dir / "manifest.json").read_text("utf-8"))
+    try:
+        return _verify_manifest(capture_dir, manifest, pins)
+    except (KeyError, TypeError) as error:
+        raise AppearanceBuildError(f"capture manifest is malformed: {error!r}") from error
+
+
+def _verify_manifest(
+    capture_dir: Path,
+    manifest: dict[str, Any],
+    pins: Mapping[int, Mapping[str, tuple[str, int, int]]],
+) -> dict[str, Any]:
     expected = {asset(kind, year)[0]: pins[year][kind] for year in pins for kind in pins[year]}
     entries = {entry["name"]: entry for entry in manifest["artifacts"]}
-    if (manifest.get("issue"), manifest.get("version")) != (670, VERSION):
+    if (manifest.get("issue"), manifest.get("version"), manifest.get("schema_version")) != (
+        670,
+        VERSION,
+        1,
+    ):
         raise AppearanceBuildError("capture manifest is not a #670 capture of this version")
+    _utc(manifest["captured_at"])
     if len(entries) != len(manifest["artifacts"]) or set(entries) != set(expected):
         raise AppearanceBuildError("capture manifest does not cover exactly the pinned assets")
     for name, (sha256, size, asset_id) in expected.items():
@@ -655,6 +671,10 @@ def classify_row(
         info = comment_info[comment]
         if info["code"] is None:
             if canonical_played:
+                if canonical_minutes is None:
+                    raise AppearanceBuildError(
+                        f"{game_id}/{player_id}: canonical row without minutes"
+                    )
                 if minutes is not None and abs(minutes - canonical_minutes) > MINUTES_TOLERANCE:
                     raise AppearanceBuildError(
                         f"{game_id}/{player_id}: box and canonical minutes disagree"

@@ -68,6 +68,12 @@ def test_reason_precedence_is_first_matching_rule() -> None:
     assert ha.reason_category("Recovery") == "medical"
 
 
+def test_classify_row_rejects_canonical_row_without_minutes() -> None:
+    row = (GAME_1, "2014-10-28", A, 101, 2, "box", "10:00", "", False, True, None, True)
+    with pytest.raises(ha.AppearanceBuildError, match="canonical row without minutes"):
+        ha.classify_row(row, {"": ha.classify_comment("")})
+
+
 def test_empty_comment_and_unrecognised_comment() -> None:
     assert ha.classify_comment("")["code"] is None
     with pytest.raises(ha.AppearanceBuildError, match="unrecognised"):
@@ -408,6 +414,10 @@ def _rewrite_manifest(capture_dir: Path, edit: Any) -> None:
         ),
         (lambda m: m["artifacts"][0].update(kind="lineups"), "differs from module pin"),
         (lambda m: m.update(version="bogus"), "this version"),
+        (lambda m: m.update(schema_version=99), "this version"),
+        (lambda m: m.update(captured_at="2026-12-16T00:00:00"), "without a timezone"),
+        (lambda m: m["artifacts"][0].pop("retrieved_at"), "malformed"),
+        (lambda m: m.pop("artifacts"), "malformed"),
     ],
 )
 def test_build_rejects_tampered_manifest(tmp_path: Path, edit: Any, message: str) -> None:
