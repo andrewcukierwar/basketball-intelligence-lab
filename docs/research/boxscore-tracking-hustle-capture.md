@@ -1,0 +1,78 @@
+# Per-game player tracking and hustle box scores: mirror audit and capture contract
+
+**Date** 2026-12-16 · **Issue** [#672][issue] (optional M12 data upgrade; related #48, #216, #483, #486, #548, #666) · **Evidence class** Original engineering, **Documented** source metadata · **Authority** ADR-0051 (maintainer-run local capture of official NBA Stats tracking and hustle tables). NBA game data are attributed to NBA.com.
+
+All tracking and hustle data in the project today are season totals (`LeagueDash*`, `LeagueHustleStatsPlayer`). They can only feed lag-1 prior-season features. This record does three things. It audits whether any permitted mirror archives these tables at player-game grain. It specifies a capture that the maintainer runs. It defines the clock under which the captured rows may be used. No capture has been run, no NBA host was contacted, and no tracking or hustle value was analysed.
+
+## Verdict
+
+| Question | Answer |
+| --- | --- |
+| Does a permitted mirror archive per-game player `BoxScorePlayerTrackV3` or `BoxScoreHustleV2`? | **No.** Details below. |
+| Route | Maintainer-run polite capture, `python -m bil.data.boxscore_tracking capture` (ADR-0051 guard). |
+| Scope | 2020–21 to 2025–26 regular season and playoffs: 7,737 games and 15,474 requests (offline count from the pinned SportsDataverse schedules). Optional 2026–27 games to date. The pinned 2027 schedule lists 382 regular-season games dated through 2026-12-15, but 40 of them have no score yet, so a live run needs a refreshed schedule. |
+| Usable tiers | The back-capture is a **retrospective, capture-bound** tier. Only a game captured soon after it is played can be used **strict as-of**. |
+| #666 ablation | **Not run.** #666 is closed, and the maintainer decided on 2026-12-15 not to re-tune before the 2027-01-01 trial. The ablation needs the captured data and a new issue. |
+
+## 1. Mirror audit (2026-12-16)
+
+All requests went to GitHub (`api.github.com`, `github.com`, `raw.githubusercontent.com`), at least two seconds apart. They were about 25 API calls (release listings, trees and searches) and 10 file downloads: SportsDataverse's `package_function.json`, six nba_api reference files (one request returned 404), and one schema-check CSV per endpoint from the third-party repository below.
+
+| Source | What it holds | Per-game player tracking or hustle? |
+| --- | --- | --- |
+| SportsDataverse `sportsdataverse-data` (495 release tags listed) | `nba_stats_hustle`: `leaguehustlestats{player,team}` season totals and per-game averages, 2016–2026. `nba_stats_leaguedash`: `player_tracking_*` season dashboards. `nba_tracking_value`: modelled player-season values. `nba_stats_player_boxscores`: per-game **traditional** V3 box columns only (39 columns checked on the local 2023 copy, no tracking fields; package function `load_nba_stats_player_boxscores()`). | **No** |
+| Shufinskiy `nba_data` (`main` tree) | `nbastats`, `nbastatsv3`, `cdnnba`, `datanba`, `pbpstats`, `shotdetail`, `matchups` (plus WNBA) | **No** |
+| GitHub repository search (`boxscorehustle`, `boxscoreplayertrack` and two broader queries) | No data repositories | — |
+| GitHub code search (`deflections contestedShots2pt`, `reboundChancesTotal`) | `harman-dhami/Basketball-Prediction`: 6,757 hustle and 6,772 track CSVs, 2019–20 to 2025-03-27. One sample of each was opened: they are **team** rows (two per game), the repository has **no license**, and it was last pushed 2025-04-09. Other hits are single-game examples. | **No** (team grain, unlicensed, incomplete) |
+
+**Endpoint reference (Documented).** The nba_api endpoint definitions and sample responses (MIT-licensed, `swar/nba_api` `master`) confirm three things. Each endpoint takes only `GameID`. The responses nest as `boxScorePlayerTrack` and `boxScoreHustle` → `homeTeam`/`awayTeam` → `players[]` → `statistics`. DNP players appear with `minutes` `"0:00"` and a comment. The test fixtures are synthetic and reproduce only this shape.
+
+## 2. Capture contract
+
+`bil.data.boxscore_tracking` reuses the ADR-0051 local-capture client and store (`bil.data.local_capture`). It does not modify that module, so no frozen or launchd runtime file changes.
+
+- **Guard.** It refuses unless `BIL_MAINTAINER_CAPTURE=1` is set and `--confirm-maintainer-run` is passed. Agents must not run it.
+- **Requests.** `https://stats.nba.com/stats/{boxscoreplayertrackv3,boxscorehustlev2}?GameID=<id>`, single-threaded. The default spacing is 2.5 s plus jitter, and spacing below 1 s is refused. 429 and 5xx responses are retried with backoff. Redirects off the ADR-0051 host allow-list are refused.
+- **Stop rules.** A run stops after `--max-requests` attempts (default 2,500, about 1.9 hours) or after 5 consecutive failures, which signal a block or outage. The run exits with status 2 in that case. Pairs never attempted run before earlier failures, so a stretch of games with no tracking data cannot stall later runs.
+- **Games.** The game list comes from local schedule files (`game_id`, `game_date`) with prefixes `002` and `004` by default. `--before <date>` keeps only games played strictly before that date. It does not ask any NBA host for the game list.
+- **Store.** Response bytes are stored immutably by SHA-256, including bytes that fail validation, which are kept as evidence. Each run writes `captures/<UTC>/observations.jsonl` line by line. Each line has the URL, `observed_utc` (stamped before the request), `received_utc` (stamped after the bytes arrive), status, digest and game date. `manifest.json` follows with the counts and stop reason. It is also written when the run raises, with `stop_reason` `error: …`.
+- **Validity.** A payload counts as captured only if the build parser accepts it: it parses, its `gameId` matches, both teams list players, and every player has every stat field, with numeric values. So every captured pair builds. An empty player list (tracking not posted) or a drifted schema is recorded as a failure and retried by a later run.
+- **Resumable.** A rerun skips every `(endpoint, game)` pair with a valid observation in any earlier run. Failed attempts stay in their own run's log. A retry is a new, later observation, never a back-dated one.
+
+## 3. Build and clock
+
+`python -m bil.data.boxscore_tracking build STORE OUT` (offline) writes `player_game.parquet` and `coverage.json` into a new directory.
+
+- One row per `(game_id, person_id)`, built from the **first** valid observation of each endpoint. Columns are prefixed `trk_` (track) and `hus_` (hustle), with the stat names in snake case (e.g. `trk_defended_at_rim_field_goals_attempted`, `hus_contested_shots_2pt`). Each row also has `team_id`, `opponent_team_id`, `is_home`, the per-endpoint `*_seconds` played and `*_comment`, plus each endpoint's `*_observed_utc`, `*_received_utc` and `*_sha256`. The parquet schema is declared in `output_schema()`, not inferred, so a column that is null in every row keeps its type.
+- Percentages are not stored, because they can be derived from makes and attempts. DNP rows are kept with their `*_comment` and the seconds the API reports (`"0:00"` becomes 0, a blank becomes null). Filter on `*_seconds > 0` for players who appeared, because a DNP row's zeros are not observed activity. A player missing from one endpoint keeps nulls for it: **missing is never zero**.
+- Coverage reports games per endpoint, games with both endpoints and player rows missing an endpoint.
+
+`rows_as_of(rows, origin_date, origin_utc=None)` is the project clock:
+
+- **Strictly-earlier date rule (always applied).** `game_date < origin_date`.
+- **Strict as-of tier (`origin_utc` given, timezone-aware).** Both endpoint observations exist and were **received** before `origin_utc`. Every 2020–26 row is observed in December 2026 or later, so it fails this rule at every historical origin.
+- **Retrospective tier (no `origin_utc`).** Values as served at capture time, after any NBA revision. The #216 audit found post-hoc revisions in matchup data (up to 8.8% of shared keys in the 2024–25 playoffs). Whether tracking and hustle box scores are revised is **not established**. A study may use this tier only if its protocol names it.
+
+## 4. Maintainer run
+
+```sh
+export BIL_MAINTAINER_CAPTURE=1
+STORE="$PWD/data/raw/boxscore-tracking-672"
+SCHED=$(ls data/raw/m12-sdv/nba_schedule_202[1-6].parquet)
+# 1. Pilot: 3 games, 6 requests. Check manifest counts, then run build into a scratch dir.
+uv run python -m bil.data.boxscore_tracking capture "$STORE" --schedule $SCHED --pilot --confirm-maintainer-run
+uv run python -m bil.data.boxscore_tracking build "$STORE" data/interim/boxscore-tracking-672-pilot
+# 2. Back-capture in capped sessions (about 7 at the default cap). Each rerun resumes.
+uv run python -m bil.data.boxscore_tracking capture "$STORE" --schedule $SCHED --confirm-maintainer-run
+# 3. Optional 2026-27, using a refreshed schedule and only games already played.
+uv run python -m bil.data.boxscore_tracking capture "$STORE" --schedule data/raw/m12-sdv/nba_schedule_2027.parquet --before "$(date +%F)" --confirm-maintainer-run
+```
+
+Stop and report if the pilot returns 403s, timeouts or empty player lists. The client sends the same headers as the ADR-0051 movement capture, and whether these endpoints need more is **not established**. Do not install a daily `launchd` job for this capture before the 2026-12-31 trial freeze. The burn-in (Dec 16–30) should not gain a new collector.
+
+## 5. Use and next steps
+
+- **Ablation (acceptance criterion 3).** This needs the captured data and a new protocol, because #666 is closed. The natural design is the issue's: earlier-only decayed or Kalman-filtered daily tracking and hustle rates, tested against box-only and prior-season-aggregate baselines. Run it on the retrospective tier for development folds, and name strict-tier evidence as prospective-only. It is not part of the 2027-01-01 trial.
+- **Prospective value.** A strict as-of tier exists only from the first nightly capture onward. Starting it after the trial freeze would accumulate contemporaneous rows for an M12 v3 evaluation.
+
+[issue]: https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/672
