@@ -27,9 +27,10 @@ def test_parse_minutes(text: str | None, expected: float | None) -> None:
     assert ha.parse_minutes(text) == expected
 
 
-def test_parse_minutes_rejects_negative() -> None:
+@pytest.mark.parametrize("text", ["-1:00", "inf", "1e999", "12:-30", "12:99", "1:2:3", "nan"])
+def test_parse_minutes_rejects_malformed(text: str) -> None:
     with pytest.raises(ha.AppearanceBuildError):
-        ha.parse_minutes("-1:00")
+        ha.parse_minutes(text)
 
 
 @pytest.mark.parametrize(
@@ -60,6 +61,13 @@ def test_classify_comment(comment: str, code: str, category: str, status: str) -
     assert (info["severity"] is not None) == (category == "medical")
 
 
+def test_reason_precedence_is_first_matching_rule() -> None:
+    # Documented precedence: the first non-medical rule wins; medical is the residual.
+    assert ha.reason_category("Personal reasons - Sprained ankle") == "personal"
+    assert ha.reason_category("Rest - Coach's Decision") == "coach_decision"
+    assert ha.reason_category("Recovery") == "medical"
+
+
 def test_empty_comment_and_unrecognised_comment() -> None:
     assert ha.classify_comment("")["code"] is None
     with pytest.raises(ha.AppearanceBuildError, match="unrecognised"):
@@ -80,6 +88,7 @@ def _box_row(
         "minutes": minutes,
         "comment": comment,
         "position": position,
+        "side": "home" if team == A else "away",
         "season": 2015,
     }
 
@@ -99,6 +108,10 @@ def _season_tables(*, positions: bool) -> dict[str, list[dict[str, Any]]]:
         _box_row(GAME_1, B, 206, "", "NWT - Personal"),
         _box_row(GAME_1, B, 207, "0:00"),  # zero minutes, no comment, not canonical
         _box_row(GAME_2, A, 110, "12:60"),  # signed after game 1
+        _box_row(GAME_1, A, 111, "", "DNP - Coach's Decision"),
+        _box_row(GAME_2, B, 111, "4:00"),  # traded from A to B between the games
+        _box_row(GAME_2, B, 208, "", "DND - Coach's Decision"),
+        _box_row(GAME_2, B, 209, "", "DNP - Injury/Illness"),
     ]
     if not positions:
         for row in box:
@@ -190,8 +203,10 @@ def _build(
     return rows, manifest
 
 
-def _by_key(rows: list[dict[str, Any]]) -> dict[tuple[str, int], dict[str, Any]]:
-    return {(row["game_id"], row["player_id"]): row for row in rows}
+def _by_key(rows: list[dict[str, Any]]) -> dict[tuple[str, int, int], dict[str, Any]]:
+    keyed = {(row["game_id"], row["team_id"], row["player_id"]): row for row in rows}
+    assert len(keyed) == len(rows)
+    return keyed
 
 
 @pytest.mark.parametrize("year", [2015, 2018])
@@ -200,18 +215,26 @@ def test_build_classifies_every_listing(tmp_path: Path, year: int) -> None:
     rows, manifest = _build(tmp_path, year, tables)
     got = _by_key(rows)
     expect = {
-        (GAME_1, 100): ("played", "played", "box_played"),
-        (GAME_1, 106): ("played", "played", "box_played"),
-        (GAME_1, 107): ("dnp_cd", "dnp", "box_dnp"),
-        (GAME_1, 108): ("inactive_injured", "inactive", "box_dnd"),
-        (GAME_1, 109): ("unknown", "inactive", "inactive_list"),
-        (GAME_1, 110): ("not_on_roster", "unknown", "absent"),
-        (GAME_1, 206): ("unknown", "inactive", "box_nwt"),
-        (GAME_1, 207): ("unknown", "unknown", "box_zero_minutes"),
-        (GAME_2, 110): ("played", "played", "box_played"),
+        (GAME_1, A, 100): ("played", "played", "box_played"),
+        (GAME_1, A, 106): ("played", "played", "box_played"),
+        (GAME_1, A, 107): ("dnp_cd", "dnp", "box_dnp"),
+        (GAME_1, A, 108): ("inactive_injured", "inactive", "box_dnd"),
+        (GAME_1, A, 109): ("unknown", "inactive", "inactive_list"),
+        (GAME_1, A, 110): ("not_on_roster", "unknown", "absent"),
+        (GAME_1, B, 206): ("unknown", "inactive", "box_nwt"),
+        (GAME_1, B, 207): ("unknown", "unknown", "box_zero_minutes"),
+        (GAME_2, A, 110): ("played", "played", "box_played"),
         # Team B has no inactive list in game 2, so absence is unverified.
-        (GAME_2, 206): ("unknown", "unknown", "absent_unverified"),
-        (GAME_2, 107): ("not_on_roster", "unknown", "absent"),
+        (GAME_2, B, 206): ("unknown", "unknown", "absent_unverified"),
+        (GAME_2, A, 107): ("not_on_roster", "unknown", "absent"),
+        (GAME_2, B, 111): ("played", "played", "box_played"),
+        # Traded from A to B: played for B, and not on A's lists in the same game.
+        (GAME_2, A, 111): ("not_on_roster", "unknown", "absent"),
+        (GAME_1, B, 111): ("unknown", "unknown", "absent_unverified"),
+        # contract_status follows status first: a coach's-decision DND is a legacy dnp and
+        # an injured DNP a legacy inactive.
+        (GAME_2, B, 208): ("dnp_cd", "dnp", "box_dnd"),
+        (GAME_2, B, 209): ("inactive_injured", "inactive", "box_dnp"),
     }
     for key, (status, legacy, listing) in expect.items():
         assert (got[key]["status"], got[key]["contract_status"], got[key]["listing"]) == (
@@ -219,21 +242,25 @@ def test_build_classifies_every_listing(tmp_path: Path, year: int) -> None:
             legacy,
             listing,
         ), key
-    assert got[(GAME_1, 206)]["reason_category"] == "personal"
-    assert got[(GAME_1, 108)]["reason"] == "Sprained Left Ankle"
-    assert got[(GAME_1, 106)]["minutes"] == pytest.approx(0.004)
-    assert got[(GAME_2, 110)]["minutes"] == pytest.approx(13.0)
-    assert str(got[(GAME_2, 110)]["game_date"]) == "2014-10-29"
+    assert got[(GAME_1, B, 206)]["reason_category"] == "personal"
+    assert got[(GAME_1, A, 108)]["reason"] == "Sprained Left Ankle"
+    assert got[(GAME_1, A, 106)]["minutes"] == pytest.approx(0.004)
+    assert got[(GAME_2, A, 110)]["minutes"] == pytest.approx(13.0)
+    assert str(got[(GAME_2, A, 110)]["game_date"]) == "2014-10-29"
     started = {key for key, row in got.items() if row["started"]}
     assert started == {
-        (game, p) for game in (GAME_1, GAME_2) for p in [*range(100, 105), *range(200, 205)]
+        (game, team, first + i)
+        for game in (GAME_1, GAME_2)
+        for team, first in ((A, 100), (B, 200))
+        for i in range(5)
     }
     source = "box_position" if year in ha.POSITION_STARTER_SEASONS else "pbp_first_stint"
     assert {row["starter_source"] for row in rows} == {source}
     season = manifest["seasons"][str(year)]
     assert season["silent_drops"] == 0
     assert season["played_rows"] == season["canonical_rows"] == len(tables["canon"])
-    assert len(got) == len(rows)
+    listed = [(g, p) for (g, _, p), row in got.items() if not row["listing"].startswith("absent")]
+    assert len(listed) == len(set(listed))  # a player is listed by at most one team per game
     assert {row["available_at"] for row in rows} == {NOW.isoformat()}
 
 
@@ -291,21 +318,104 @@ def _mutate(tables: dict[str, list[dict[str, Any]]], change: str) -> None:
         )
 
 
+def _canon(tables: dict[str, list[dict[str, Any]]], game: str, player: int) -> dict[str, Any]:
+    return next(
+        row for row in tables["canon"] if row["game_id"] == game and row["player_id"] == str(player)
+    )
+
+
+def _mutate_more(tables: dict[str, list[dict[str, Any]]], change: str) -> None:
+    if change == "canonical_duplicate":
+        tables["canon"].append(dict(tables["canon"][0]))
+    elif change == "canonical_null_min":
+        _canon(tables, GAME_1, 101)["min"] = None
+    elif change == "played_without_canonical":
+        tables["canon"].remove(_canon(tables, GAME_2, 110))
+    elif change == "minutes_disagree":
+        _canon(tables, GAME_1, 100)["min"] = 2.0
+    elif change == "wrong_type_row":
+        next(row for row in tables["box"] if row["person_id"] == 107)["season_type_id"] = "1"
+    elif change == "no_in_scope_games":
+        for kind in ("box", "inactive", "canon", "lineups"):
+            for row in tables[kind]:
+                row["game_id"] = "001" + row["game_id"][3:]
+                if "season_type_id" in row:
+                    row["season_type_id"] = "1"
+    elif change == "lineup_side_swap":
+        first = tables["lineups"][0]
+        first["home_player_5"], first["away_player_5"] = (
+            first["away_player_5"],
+            first["home_player_5"],
+        )
+    elif change == "lineup_unknown_starter":
+        tables["lineups"][0]["home_player_5"] = 999
+    else:
+        _mutate(tables, change)
+
+
+BOTH = (2015, 2018)
+FAIL_CLOSED = [
+    ("dnp_with_canonical_minutes", "DNP comment", BOTH),
+    ("canonical_row_missing_from_box", "canonical row missing", BOTH),
+    ("box_inactive_overlap", "overlap", BOTH),
+    ("canonical_game_missing_from_box", "canonical game missing", BOTH),
+    ("canonical_duplicate", "canonical duplicate", BOTH),
+    ("canonical_null_min", "invalid canonical row", BOTH),
+    ("played_without_canonical", "played without a canonical row", BOTH),
+    ("minutes_disagree", "minutes disagree", BOTH),
+    ("wrong_type_row", "season type disagrees", BOTH),
+    ("no_in_scope_games", "no in-scope games", BOTH),
+    ("six_starters", "exactly five starters", (2018,)),
+    ("lineup_side_swap", "starter not in the box on his side", (2015,)),
+    ("lineup_unknown_starter", "starter not in the box", (2015,)),
+]
+
+
 @pytest.mark.parametrize(
-    ("change", "message"),
+    ("change", "message", "year"),
+    [(change, message, year) for change, message, years in FAIL_CLOSED for year in years],
+)
+def test_build_fails_closed(tmp_path: Path, change: str, message: str, year: int) -> None:
+    tables = _season_tables(positions=year in ha.POSITION_STARTER_SEASONS)
+    _mutate_more(tables, change)
+    with pytest.raises(ha.AppearanceBuildError, match=message):
+        _build(tmp_path, year, tables)
+    assert not (tmp_path / "out").exists()
+    assert not list(tmp_path.glob(".out.staging-*"))
+
+
+def _rewrite_manifest(capture_dir: Path, edit: Any) -> None:
+    path = capture_dir / "manifest.json"
+    manifest = json.loads(path.read_text("utf-8"))
+    edit(manifest)
+    path.write_text(json.dumps(manifest), "utf-8")
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
     [
-        ("dnp_with_canonical_minutes", "DNP comment"),
-        ("canonical_row_missing_from_box", "canonical row missing"),
-        ("box_inactive_overlap", "overlap"),
-        ("six_starters", "exactly five starters"),
-        ("canonical_game_missing_from_box", "canonical game missing"),
+        (
+            lambda m: [a.update(retrieved_at="2014-01-01T00:00:00+00:00") for a in m["artifacts"]],
+            "not postgame",
+        ),
+        (
+            lambda m: m["artifacts"][0].update(retrieved_at="2026-12-16T00:00:00"),
+            "without a timezone",
+        ),
+        (
+            lambda m: m["artifacts"][0].update(url="https://example.org/x.parquet"),
+            "differs from module pin",
+        ),
+        (lambda m: m["artifacts"][0].update(kind="lineups"), "differs from module pin"),
+        (lambda m: m.update(version="bogus"), "this version"),
     ],
 )
-def test_build_fails_closed(tmp_path: Path, change: str, message: str) -> None:
+def test_build_rejects_tampered_manifest(tmp_path: Path, edit: Any, message: str) -> None:
     tables = _season_tables(positions=True)
-    _mutate(tables, change)
+    capture_dir, pins, canon = _captured(tmp_path, 2018, tables, lineups=False)
+    _rewrite_manifest(capture_dir, edit)
     with pytest.raises(ha.AppearanceBuildError, match=message):
-        _build(tmp_path, 2018, tables)
+        ha.build(capture_dir, {2018: canon}, tmp_path / "out", pins=pins)
     assert not (tmp_path / "out").exists()
 
 

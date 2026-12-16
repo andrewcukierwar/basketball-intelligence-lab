@@ -13,27 +13,41 @@ data, keyed by NBA ``game_id`` and ``person_id``. No NBA host is contacted.
 * ``nba_stats_game_lineups`` (2013-14..2016-17 only): play-by-play lineup stints. The
   first stint of period 1 gives the starters where the box has no starter flag.
 
-Each (game, team, player) is classified once, by listing:
+The grain is (game, team, player) in regular, play-in and playoff games. A team's rows
+are every player it listed for that game plus every other player in its season pool. A
+player is listed by at most one team per game. Rows are classified by listing:
 
-* **box, no comment**: ``played`` when the canonical log has the row or minutes are
-  positive. A ``0:00`` row the canonical log does not have stays ``unknown``
-  (``box_zero_minutes``).
-* **box with a DNP/DND/NWT comment**: the reason decides. ``Coach's Decision`` gives
-  ``dnp_cd``. A medical reason gives ``inactive_injured``. Rest, personal, suspension,
-  not-with-team, trade and G League reasons give ``unknown``, with the category kept.
+* **box, no comment**: ``played`` when the canonical log has the row (the box lists him
+  without a DNP code, so he entered, even for ``0:00``). Positive box minutes without a
+  canonical row fail the build, as do box and canonical minutes more than
+  ``MINUTES_TOLERANCE`` apart. A ``0:00`` row the canonical log does not have stays
+  ``unknown`` (``box_zero_minutes``).
+* **box with a DNP/DND/NWT comment**: the reason decides, by the first matching rule in
+  ``_NON_MEDICAL`` order. ``Coach's Decision`` gives ``dnp_cd``. Any other non-empty reason
+  not matched by a non-medical rule is ``medical`` and gives ``inactive_injured``. Rest,
+  personal, suspension, not-with-team, transaction and G League reasons give ``unknown``,
+  with the category kept.
 * **inactive list**: ``unknown`` with listing ``inactive_list``. The source gives no
   reason, so injured and healthy inactives cannot be told apart here.
-* **absent from both lists**: a player in the team's season pool (listed for that team
-  in any game of the season) gets ``not_on_roster`` for a game where the team has an
-  inactive list: he was on neither official list for that game. Without an inactive list,
-  absence is ``unknown`` (``absent_unverified``).
+* **absent from the team's lists**: a player in the team's season pool (listed for that
+  team in any game of the season) who is on neither of that team's official lists gets
+  ``not_on_roster`` for a game where the team has an inactive list. Absence is relative
+  to the team: a player traded to the opponent can be ``played`` for his new team and
+  ``not_on_roster`` for his old one in the same game. Without an inactive list, absence
+  is ``unknown`` (``absent_unverified``).
 
-``contract_status`` maps onto the legacy ``played``/``dnp``/``inactive``/``unknown`` enum by
-listing, so an inactive-list or DND/NWT row is ``inactive`` even when its reason is unknown.
+``contract_status`` maps ``status`` onto the legacy ``played``/``dnp``/``inactive``/``unknown``
+enum (``bil.data.appearance.contract_status``). Only rows whose status is ``unknown`` fall
+back to their listing: a DNP row is ``dnp``; DND, NWT, Inactive and inactive-list rows are
+``inactive``.
 
-The build fails closed on a pinned-byte mismatch, a duplicate or two-team listing, a box
-and inactive overlap, a game without exactly two teams, a game missing from either
-source, or any canonical positive-minute row that is not ``played``.
+The build fails closed on a pinned-byte or manifest mismatch, a duplicate or two-team
+listing, a box/inactive overlap, a game without exactly two teams, a row whose season type
+disagrees with its game ID, a box game missing from the canonical logs (or the reverse), an
+invalid or duplicate canonical row, a canonical row that is not ``played``, a played row
+without a canonical row, a starter on the wrong side, or a team-game without exactly five
+starters. A game without inactive-list rows is allowed: its absences are
+``absent_unverified``.
 
 The sidecar is postgame evidence. ``available_at`` is the capture time, and nothing here
 may be used as a pregame feature for the game it describes.
@@ -51,7 +65,7 @@ import stat
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from urllib.request import Request, urlopen
@@ -253,6 +267,12 @@ PINS: dict[int, dict[str, tuple[str, int, int]]] = {
 # Seasons whose box carries the official starter position for every team-game. Earlier
 # seasons take starters from the first period-1 lineup stint (pinned ``lineups`` assets).
 POSITION_STARTER_SEASONS = frozenset(range(2018, 2027))
+# Box minutes are printed to the second, and canonical minutes agree within 0.04 in every
+# season except seven 2024-25 games (up to 0.4: two revisions of the official box). Gaps
+# above MINUTES_AUDIT are counted in the audit; gaps above MINUTES_TOLERANCE fail the build.
+MINUTES_AUDIT = 0.05
+MINUTES_TOLERANCE = 1.0
+MINUTES = re.compile(r"^(\d+):(\d{1,2})$|^(\d+(?:\.\d+)?)$")
 LISTING_CONTRACT = {
     "box_played": "played",
     "box_dnp": "dnp",
@@ -262,6 +282,17 @@ LISTING_CONTRACT = {
     "inactive_list": "inactive",
 }
 
+_LISTED = frozenset(
+    {
+        "box_played",
+        "box_zero_minutes",
+        "box_dnp",
+        "box_dnd",
+        "box_nwt",
+        "box_inactive",
+        "inactive_list",
+    }
+)
 COMMENT = re.compile(
     r"^\s*(DNP|DND|NWT|INACTIVE)\s*(?:-|_)\s*(?:(?:DNP|DND|NWT)\s*-\s*)?(.*?)\s*$", re.IGNORECASE
 )
@@ -301,18 +332,16 @@ def _sha256(data: bytes) -> str:
 
 
 def parse_minutes(text: str | None) -> float | None:
-    """Box minutes as decimal minutes: ``MM:SS`` or a plain number; blank is ``None``."""
+    """Box minutes as decimal minutes: ``M:SS`` (``:60`` occurs) or a plain number; blank is ``None``."""
     value = (text or "").strip()
     if not value:
         return None
-    if ":" in value:
-        whole, seconds = value.split(":", 1)
-        minutes = float(whole) + float(seconds) / 60.0
-    else:
-        minutes = float(value)
-    if minutes < 0 or minutes != minutes:
+    match = MINUTES.match(value)
+    if match is None or (match.group(2) is not None and int(match.group(2)) > 60):
         raise AppearanceBuildError(f"invalid box minutes {text!r}")
-    return minutes
+    if match.group(3) is not None:
+        return float(match.group(3))
+    return int(match.group(1)) + int(match.group(2)) / 60.0
 
 
 def parse_comment(comment: str | None) -> tuple[str | None, str]:
@@ -424,6 +453,17 @@ def capture(
     return manifest
 
 
+def _utc(value: str) -> datetime:
+    """Parse an ISO timestamp that must carry a UTC offset."""
+    try:
+        clock = datetime.fromisoformat(value)
+    except (TypeError, ValueError) as error:
+        raise AppearanceBuildError(f"invalid capture clock {value!r}") from error
+    if clock.utcoffset() is None:
+        raise AppearanceBuildError(f"capture clock without a timezone: {value!r}")
+    return clock.astimezone(UTC)
+
+
 def verify_capture(
     capture_dir: Path, pins: Mapping[int, Mapping[str, tuple[str, int, int]]] = PINS
 ) -> dict[str, Any]:
@@ -431,17 +471,24 @@ def verify_capture(
     manifest: dict[str, Any] = json.loads((capture_dir / "manifest.json").read_text("utf-8"))
     expected = {asset(kind, year)[0]: pins[year][kind] for year in pins for kind in pins[year]}
     entries = {entry["name"]: entry for entry in manifest["artifacts"]}
+    if (manifest.get("issue"), manifest.get("version")) != (670, VERSION):
+        raise AppearanceBuildError("capture manifest is not a #670 capture of this version")
     if len(entries) != len(manifest["artifacts"]) or set(entries) != set(expected):
         raise AppearanceBuildError("capture manifest does not cover exactly the pinned assets")
     for name, (sha256, size, asset_id) in expected.items():
         entry = entries[name]
         path = capture_dir / name
-        if (entry["sha256"], entry["size_bytes"], entry["release_asset_id"]) != (
-            sha256,
-            size,
-            asset_id,
-        ):
+        year, kind = next((y, k) for y in pins for k in pins[y] if asset(k, y)[0] == name)
+        if (
+            entry["sha256"],
+            entry["size_bytes"],
+            entry["release_asset_id"],
+            entry["url"],
+            entry["season_end"],
+            entry["kind"],
+        ) != (sha256, size, asset_id, asset(kind, year)[1], year, kind):
             raise AppearanceBuildError(f"manifest entry differs from module pin: {name}")
+        _utc(entry["retrieved_at"])
         if (
             not path.is_file()
             or path.stat().st_size != size
@@ -453,31 +500,41 @@ def verify_capture(
 
 # --- build -----------------------------------------------------------------------------
 
+# Raw tables keep every row so the checks can prove that scoping drops whole out-of-scope
+# games only (a row's season type must agree with its game ID).
 _LOAD_SQL = (
     """
-create or replace temp table box as
+create or replace temp table box_all as
 select game_id, team_id::bigint as team_id, person_id::bigint as player_id,
        season_type_id, minutes, coalesce(comment, '') as comment,
-       coalesce(position, '') as position
-from read_parquet(?) where season_type_id in ('2', '4', '5')
+       coalesce(position, '') as position, side
+from read_parquet(?)
 """,
     """
-create or replace temp table inactive as
+create or replace temp table inactive_all as
 select game_id, team_id::bigint as team_id, player_id::bigint as player_id, season_type_id
-from read_parquet(?) where season_type_id in ('2', '4', '5')
+from read_parquet(?)
 """,
     """
-create or replace temp table canon as
+create or replace temp table canon_all as
 select game_id, player_id::bigint as player_id, team_id::bigint as team_id, min, game_date
-from read_parquet(?) where substr(game_id, 1, 3) in ('002', '004', '005')
+from read_parquet(?)
 """,
+)
+_SCOPE_SQL = (
+    "create or replace temp table box as select * from box_all "
+    "where substr(game_id, 1, 3) in ('002', '004', '005')",
+    "create or replace temp table inactive as select * from inactive_all "
+    "where substr(game_id, 1, 3) in ('002', '004', '005')",
+    "create or replace temp table canon as select * from canon_all "
+    "where substr(game_id, 1, 3) in ('002', '004', '005')",
 )
 _POSITION_STARTERS = """
 create or replace temp table starters as
-select game_id, player_id from box where position <> ''
+select game_id, player_id, side from box where position <> ''
 """
 # The first stint of period 1 (lowest order_index, then action_number) holds both teams'
-# starters; each is attributed to the team whose box lists him.
+# starters. The slot's side must match the side the box lists him on.
 _LINEUP_STARTERS = """
 create or replace temp table starters as
 with first_stint as (
@@ -485,7 +542,7 @@ with first_stint as (
     where period = 1 and substr(game_id, 1, 3) in ('002', '004', '005')
     qualify row_number() over (partition by game_id order by order_index, action_number) = 1
 )
-select distinct game_id, player_id from first_stint
+select game_id, player_id, split_part(slot, '_', 1) as side from first_stint
 unpivot (player_id for slot in (
     home_player_1, home_player_2, home_player_3, home_player_4, home_player_5,
     away_player_1, away_player_2, away_player_3, away_player_4, away_player_5
@@ -498,6 +555,9 @@ def _rows(con: duckdb.DuckDBPyConnection, sql: str) -> list[tuple[Any, ...]]:
 
 
 _CHECKS = {
+    "null game id": "select 'box' from box_all where game_id is null union all select 'inactive' from inactive_all where game_id is null union all select 'canon' from canon_all where game_id is null",
+    "season type disagrees with game id": "select game_id from box_all where season_type_id is distinct from substr(game_id, 3, 1) union select game_id from inactive_all where season_type_id is distinct from substr(game_id, 3, 1)",
+    "no in-scope games": "select 1 where not exists (select 1 from box)",
     "box duplicate (game, player)": "select game_id, player_id from box group by all having count(*) > 1",
     "inactive duplicate (game, player)": "select game_id, player_id from inactive group by all having count(*) > 1",
     "box and inactive overlap": "select game_id, player_id from box intersect select game_id, player_id from inactive",
@@ -505,19 +565,22 @@ _CHECKS = {
     "null inactive ids": "select game_id from inactive where player_id is null or team_id is null",
     "game without exactly two box teams": "select game_id from box group by game_id having count(distinct team_id) <> 2",
     "inactive team not in the game": "select game_id, team_id from inactive except select game_id, team_id from box",
-    "season type disagrees with game id": "select game_id from box where season_type_id <> substr(game_id, 3, 1) union select game_id from inactive where season_type_id <> substr(game_id, 3, 1)",
+    "box side is not home or away": "select game_id, team_id from box group by all having count(distinct side) <> 1 or min(side) not in ('home', 'away')",
+    "canonical duplicate (game, player)": "select game_id, player_id from canon group by all having count(*) > 1",
+    "invalid canonical row": "select game_id, player_id from canon where player_id is null or team_id is null or game_date is null or min is null or not isfinite(min) or min < 0",
     "box game missing from canonical logs": "select game_id from box except select game_id from canon",
     "canonical game missing from box": "select game_id from canon except select game_id from box",
     "canonical row missing from box or on another team": "select c.game_id, c.player_id from canon c left join box b on b.game_id = c.game_id and b.player_id = c.player_id and b.team_id = c.team_id where b.player_id is null",
     "canonical row has a DNP comment": "select c.game_id, c.player_id from canon c join box b using (game_id, player_id) where b.comment <> ''",
     "canonical game has two dates": "select game_id from canon group by game_id having count(distinct game_date) <> 1",
-    "starter not in the box": "select game_id, player_id from starters except select game_id, player_id from box",
+    "duplicate starter": "select game_id, player_id from starters group by all having count(*) > 1",
+    "starter not in the box on his side": "select game_id, player_id, side from starters except select game_id, player_id, side from box",
     "team-game without exactly five starters": "select b.game_id, b.team_id from box b left join starters s using (game_id, player_id) group by all having count(s.player_id) <> 5",
 }
 
 
 def _check_season(con: duckdb.DuckDBPyConnection, year: int) -> None:
-    """Fail-closed structural checks for one season."""
+    """Fail-closed structural checks for one season (scoped tables must already exist)."""
     for label, sql in _CHECKS.items():
         bad = _rows(con, f"select * from ({sql}) limit 5")
         if bad:
@@ -548,7 +611,8 @@ with games as (
            ig.game_id is not null as roster_complete
     from team_games tg join pool p using (team_id)
     left join inactive_games ig on ig.game_id = tg.game_id and ig.team_id = tg.team_id
-    anti join listed l on l.game_id = tg.game_id and l.player_id = p.player_id
+    anti join listed l
+        on l.game_id = tg.game_id and l.team_id = tg.team_id and l.player_id = p.player_id
 )
 select l.game_id, g.game_date, l.team_id, l.player_id, l.season_type_id, l.source,
        l.minutes, l.comment, l.starter, l.canonical_played, l.canonical_minutes,
@@ -590,8 +654,14 @@ def classify_row(
         minutes = parse_minutes(minutes_text)
         info = comment_info[comment]
         if info["code"] is None:
-            if canonical_played or (minutes or 0.0) > 0:
+            if canonical_played:
+                if minutes is not None and abs(minutes - canonical_minutes) > MINUTES_TOLERANCE:
+                    raise AppearanceBuildError(
+                        f"{game_id}/{player_id}: box and canonical minutes disagree"
+                    )
                 status, listing = "played", "box_played"
+            elif (minutes or 0.0) > 0:
+                raise AppearanceBuildError(f"{game_id}/{player_id}: played without a canonical row")
             else:
                 status, listing = "unknown", "box_zero_minutes"
         else:
@@ -621,6 +691,9 @@ def classify_row(
         "reason_category": info["category"],
         "severity": info["severity"],
         "minutes": canonical_minutes if canonical_played else minutes,
+        "minutes_gap": abs(minutes - canonical_minutes)
+        if canonical_played and minutes is not None
+        else 0.0,
         "canonical_played": bool(canonical_played),
         "started": bool(starter),
     }
@@ -659,6 +732,8 @@ def build_season(
         _LOAD_SQL, (paths["box"], paths["inactive"], canonical_path), strict=True
     ):
         con.execute(statement, [str(path)])
+    for statement in _SCOPE_SQL:
+        con.execute(statement)
     if year in POSITION_STARTER_SEASONS:
         con.execute(_POSITION_STARTERS)
         starter_source = "box_position"
@@ -671,15 +746,25 @@ def build_season(
         for (comment,) in _rows(con, "select distinct comment from box")
     }
     rows = []
+    gaps = []
     for raw in _rows(con, _ROWS_SQL):
         row = classify_row(raw, comment_info)
+        gap = row.pop("minutes_gap")
+        if gap > MINUTES_AUDIT:
+            gaps.append(gap)
         row.update(season_end=year, starter_source=starter_source, available_at=available_at)
         rows.append(row)
     canonical_rows = _rows(con, "select count(*) from canon")[0][0]
     canonical_played = sum(row["canonical_played"] for row in rows)
-    if canonical_played != canonical_rows:
-        raise AppearanceBuildError(f"{year}: canonical rows did not all reconcile")
     played = sum(row["status"] == "played" for row in rows)
+    if not canonical_played == played == canonical_rows:
+        raise AppearanceBuildError(f"{year}: played rows do not reconcile with the canonical logs")
+    keys = {(row["game_id"], row["team_id"], row["player_id"]) for row in rows}
+    if len(keys) != len(rows):
+        raise AppearanceBuildError(f"{year}: duplicate (game, team, player) rows in the output")
+    listed = [(row["game_id"], row["player_id"]) for row in rows if row["listing"] in _LISTED]
+    if len(set(listed)) != len(listed):
+        raise AppearanceBuildError(f"{year}: a player is listed twice in one game")
     team_games = _rows(con, "select count(*) from (select distinct game_id, team_id from box)")[0][
         0
     ]
@@ -692,6 +777,18 @@ def build_season(
             )
         },
         "team_games": team_games,
+        "excluded_out_of_scope_rows": dict(
+            zip(
+                ("box", "inactive", "canonical"),
+                _rows(
+                    con,
+                    "select (select count(*) from box_all) - (select count(*) from box), "
+                    "(select count(*) from inactive_all) - (select count(*) from inactive), "
+                    "(select count(*) from canon_all) - (select count(*) from canon)",
+                )[0],
+                strict=True,
+            )
+        ),
         "team_games_with_inactive_list": _rows(
             con, "select count(*) from (select distinct game_id, team_id from inactive)"
         )[0][0],
@@ -702,6 +799,10 @@ def build_season(
         ],
         "played_rows": played,
         "played_rows_reconciled": canonical_played,
+        "box_canonical_minutes_gaps": {
+            "rows_over_audit_threshold": len(gaps),
+            "max_minutes": round(max(gaps, default=0.0), 4),
+        },
         "silent_drops": canonical_rows - canonical_played,
         "status_counts": dict(sorted(Counter(row["status"] for row in rows).items())),
         "contract_status_counts": dict(
@@ -748,7 +849,8 @@ def build(
     years = sorted(pins)
     if sorted(canonical_logs) != years:
         raise AppearanceBuildError(f"canonical logs must cover exactly {years}")
-    available_at = max(entry["retrieved_at"] for entry in capture_manifest["artifacts"])
+    available = max(_utc(entry["retrieved_at"]) for entry in capture_manifest["artifacts"])
+    available_at = available.isoformat()
     staging = output.with_name(f".{output.name}.staging-{os.getpid()}")
     staging.mkdir(parents=True)
     try:
@@ -762,6 +864,9 @@ def build(
                 )
                 rows.extend(season_rows)
                 seasons[str(year)] = audit
+        last_game = max(row["game_date"] for row in rows)
+        if available.date() <= date.fromisoformat(str(last_game)):
+            raise AppearanceBuildError("capture clock is not after the last game: not postgame")
         path = staging / "appearances.parquet"
         _write_parquet(rows, path)
         path.chmod(stat.S_IRUSR | stat.S_IRGRP | stat.S_IROTH)
