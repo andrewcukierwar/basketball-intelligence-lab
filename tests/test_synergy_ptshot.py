@@ -174,8 +174,12 @@ def test_strict_tier_needs_received_before_origin() -> None:
     assert sp.prior_season_rows(rows, date(2024, 11, 1), origin) == [rows[2]]
     with pytest.raises(sp.SynergyPtShotError):
         sp.prior_season_rows(rows, date(2024, 11, 1), datetime(2024, 11, 1))
-    with pytest.raises(sp.SynergyPtShotError, match="before origin_date"):
+    with pytest.raises(sp.SynergyPtShotError, match="next UTC day"):
         sp.prior_season_rows(rows, date(2024, 11, 2), origin)
+    with pytest.raises(sp.SynergyPtShotError, match="next UTC day"):
+        sp.prior_season_rows(rows, date(2024, 10, 25), origin)
+    evening = datetime(2024, 11, 2, 0, 30, tzinfo=UTC)  # 7:30 PM ET on 1 November
+    assert sp.prior_season_rows(rows, date(2024, 11, 1), evening) == [rows[2]]
     naive = [{"season_end": 2024, "received_utc": "2024-10-01T00:00:00"}]
     with pytest.raises(MaintainerCaptureError, match="without a timezone"):
         sp.prior_season_rows(naive, date(2024, 11, 1), origin)

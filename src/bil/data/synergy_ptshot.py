@@ -35,7 +35,7 @@ import stat
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from math import isfinite
 from pathlib import Path
 from typing import Any
@@ -765,8 +765,11 @@ def prior_season_rows(
     """
     if origin_utc is not None and origin_utc.utcoffset() is None:
         raise SynergyPtShotError("origin_utc must be timezone-aware")
-    if origin_utc is not None and origin_utc.astimezone(UTC).date() < origin_date:
-        raise SynergyPtShotError("origin_utc falls before origin_date")
+    if origin_utc is not None and not (
+        origin_date <= origin_utc.astimezone(UTC).date() <= origin_date + timedelta(days=1)
+    ):
+        # A UTC instant for a US evening tip can fall on the next calendar day, never later.
+        raise SynergyPtShotError("origin_utc must fall on origin_date or the next UTC day")
     limit = origin_season_end(origin_date)
     out: list[Mapping[str, Any]] = []
     for row in rows:
