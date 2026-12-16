@@ -1511,3 +1511,34 @@ V2 remains the event source of record.
   - **Clock.** The sidecar is postgame evidence. Its `available_at` is the capture time, and it is never a pregame feature for the game it describes.
 - **Unchanged:** ADR-0001, ADR-0051, `bil.data.appearance` (#489 live precedence) and the frozen `availability_report.py` (imported, not edited). Nothing enters #644, #544, #489 or #667 without its own protocol.
 - **Links:** [#670](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/670), [#489](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/489), [#669](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/669), [record](research/historical-appearance-670.md), ADR-0051
+
+## ADR-0084 — Historical market odds: free open copies, eval-only store and fixed line-of-record precedence (#671)
+
+- **Date:** 2026-12-16.
+- **Status:** Accepted. On 2026-12-16 the maintainer chose the free-mirror route for #671 and allowed ESPN-derived copies as gap fill only. No purchase was made.
+- **Evidence class:** Original (policy and store contract). Source facts are Documented in the [#671 record](research/market-odds-history-671.md).
+- **Decisions:**
+  - **Sources.** `bil.data.market_eval_history` pins 17 open files by SHA-256:
+    - SBR season workbooks from Wayback, 2014–15 to 2022–23;
+    - the hoopR-nba-data Odds API consensus closing file;
+    - the minmaxxxer Hugging Face files, 2024–26;
+    - the csdurfee Yahoo/BetMGM CSVs, 2021–25;
+    - the llimllib ESPN DraftKings/ESPN BET export, 2025–26.
+
+    None except minmaxxxer has a license covering the odds, and SBR's terms bar reuse without consent. Use is private and noncommercial, with no redistribution, as in ADR-0082. Agents never request ESPN, `*.nba.com` or Sports Reference hosts. Downloads are limited to GitHub raw, Hugging Face and Wayback.
+  - **Eval-only store.** Raw bytes live under `data/raw/external/market-eval/historical-671/`, builds under `data/processed/market-eval-671/`. `tests/test_market_eval_lineage.py` allow-lists the module and scans `src/bil` for imports and paths. No training, feature, calibration or selection code may read the store. Market lines are never pregame inputs.
+  - **Line of record.** One line per game, market and phase, chosen by a precedence fixed before any BIL comparison:
+    - timestamped multi-book consensus (The Odds API) first;
+    - then other consensus (minmaxxxer), then a single named book (BetMGM via Yahoo), then SBR;
+    - ESPN-derived books last.
+
+    ESPN-derived books vote and compete only when no other source has a usable quote. A candidate is skipped when it is more than 3 points (spread), 6 points (total) or 0.15 (win probability) from the median of the whole voting pool, which needs at least three quotes. It is also skipped when its spread contradicts its own moneyline, and a Yahoo line is dropped when it differs from its own pregame summary. Nothing is repaired. Rejections and flags are counted per build.
+  - **Acceptance.** A build passes when closing spread, total and moneyline coverage is at least 98% of canonical games (regular season, play-in, playoffs and the NBA Cup final) in each season from 2021–22 to 2025–26, and every source's home spread correlates negatively with the home margin. The 2026-12-16 build passes; its lowest season is 2022–23 moneyline at 98.79%.
+- **Known gaps:**
+  - no opening lines for 2023–24 or for 2022–23 after 2023-01-16;
+  - opening moneylines only for 2024–26;
+  - quote clocks only on The Odds API rows.
+
+  Filling the gaps needs a paid source, such as Olivier World ($299) or DunkAPI ($349), and a new maintainer decision.
+- **Unchanged:** ADR-0001, ADR-0051, the #489 live `market_eval` store and evaluator, zero temporal leakage and the M12 trial pins.
+- **Links:** [#671](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/671), [#489](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/489), [record](research/market-odds-history-671.md), ADR-0051, ADR-0082
