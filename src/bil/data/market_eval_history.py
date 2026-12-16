@@ -66,6 +66,7 @@ AC_END_YEARS = (2022, 2023, 2024, 2025, 2026)  # 2021-22 .. 2025-26
 AC_FLOOR = 0.98
 NBA_TEAM_MIN, NBA_TEAM_MAX = 1610612737, 1610612766
 DOWNLOAD_HOSTS = ("raw.githubusercontent.com", "huggingface.co", "web.archive.org")
+REDIRECT_HOST_SUFFIXES = (".hf.co", ".huggingface.co")
 
 MARKETS = ("spread", "total", "moneyline")
 PHASES = ("open", "close")
@@ -341,12 +342,32 @@ def _index_local(dirs: Sequence[Path], wanted: set[str]) -> dict[str, Path]:
     return found
 
 
+def _allowed_url(url: str, *, redirect: bool = False) -> bool:
+    parts = urllib.parse.urlsplit(url)
+    host = parts.hostname or ""
+    if parts.scheme != "https":
+        return False
+    if host in DOWNLOAD_HOSTS:
+        return True
+    # Hugging Face `resolve/` URLs redirect to its own CDN; nothing else may.
+    return redirect and any(host.endswith(suffix) for suffix in REDIRECT_HOST_SUFFIXES)
+
+
+class _AllowListRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(  # type: ignore[no-untyped-def]
+        self, req, fp, code, msg, headers, newurl
+    ):
+        if not _allowed_url(newurl, redirect=True):
+            raise ValueError(f"refusing redirect to non-allow-listed URL: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 def _download(url: str) -> bytes:
-    host = urllib.parse.urlsplit(url).hostname or ""
-    if urllib.parse.urlsplit(url).scheme != "https" or host not in DOWNLOAD_HOSTS:
+    if not _allowed_url(url):
         raise ValueError(f"refusing download from non-allow-listed URL: {url}")
+    opener = urllib.request.build_opener(_AllowListRedirect)
     request = urllib.request.Request(url, headers={"User-Agent": "bil-research-pin/1"})
-    with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310 (https only)
+    with opener.open(request, timeout=60) as response:
         data: bytes = response.read()
     return data
 
@@ -732,6 +753,11 @@ def parse_sbr(
             stats.add("sbr_unjoined_pairs")
             continue
         game_id, method, swapped = hit
+        game = schedule.games[game_id]
+        finals = (_float(first.get("Final")), _float(nxt.get("Final")))
+        canon = (game.home_pts, game.away_pts) if swapped else (game.away_pts, game.home_pts)
+        if None not in finals and None not in canon and finals != canon:
+            stats.add("sbr_final_score_mismatch")  # counted only; SBR has score typos
         ref = f"{source.key}:{first.get('Rot', '')}/{nxt.get('Rot', '')}:{day.isoformat()}"
         ml_v, ml_h = _float(first.get("ML")), _float(nxt.get("ML"))
         for phase, column in (("open", "Open"), ("close", "Close")):
@@ -866,14 +892,32 @@ def parse_yahoo(
             stats.add("yahoo_unjoined")
             continue
         quote = Quote(game_id, source.source_id, source.key, "close", join_method=join)
-        quote.home_spread = _float(row.get("spread_home_points"))
-        quote.total = _float(row.get("total_over_points"))
+        spread = _float(row.get("spread_home_points"))
+        total = _float(row.get("total_over_points"))
+        # The spread/total columns are sometimes a live line; keep them only when they
+        # match the row's own pregame summary ("-5.5, O/U 221.5" or "O/U 221.5").
+        pregame = _YAHOO_PREGAME_RE.match((row.get("pregame_odds") or "").strip())
+        if pregame is None:
+            stats.add("yahoo_no_pregame_summary")
+            spread = total = None
+        else:
+            fav = abs(float(pregame.group(1))) if pregame.group(1) else 0.0
+            if spread is not None and abs(spread) != fav:
+                stats.add("yahoo_spread_not_pregame")
+                spread = None
+            if total is not None and total != float(pregame.group(2)):
+                stats.add("yahoo_total_not_pregame")
+                total = None
+        quote.home_spread, quote.total = spread, total
         ml_h, ml_a = _float(row.get("money_home_odds")), _float(row.get("money_away_odds"))
         if ml_h is not None and ml_a is not None:
             quote.ml_home, quote.ml_away = ml_h, ml_a
         quote.source_ref = f"{source.key}:{yahoo_id}"
         quotes.append(quote)
     return quotes
+
+
+_YAHOO_PREGAME_RE = re.compile(r"^(?:([+-]?\d+(?:\.\d+)?),\s*)?O/U\s+(\d+(?:\.\d+)?)$")
 
 
 # llimllib ESPN books ------------------------------------------------------------------
@@ -980,8 +1024,16 @@ def _usable(quote: Quote, market: str) -> bool:
     return _value(quote, market) is not None and not bad.intersection(quote.flags)
 
 
-def select_lines(quotes: Sequence[Quote]) -> list[dict[str, Any]]:
-    """Line of record per game, market and phase under the fixed PRECEDENCE."""
+def select_lines(quotes: Sequence[Quote], stats: ParseStats | None = None) -> list[dict[str, Any]]:
+    """Line of record per game, market and phase under the fixed PRECEDENCE.
+
+    ESPN-derived sources are gap fill only: they are considered, and vote, only when
+    no other source has a usable quote. Among the voting pool, a candidate is an
+    outlier when it is further than ``OUTLIER_TOL`` from the median of the whole pool
+    (itself included), which needs at least three quotes; with fewer the precedence
+    decides alone. If every pool member is an outlier there is no consensus and no
+    line is emitted.
+    """
     by_game: dict[tuple[str, str], list[Quote]] = defaultdict(list)
     for quote in quotes:
         by_game[(quote.game_id, quote.phase)].append(quote)
@@ -991,19 +1043,23 @@ def select_lines(quotes: Sequence[Quote]) -> list[dict[str, Any]]:
             order = PRECEDENCE[(market, phase)]
             cands = [q for q in group if q.source_id in order and _usable(q, market)]
             cands.sort(key=lambda q: order.index(q.source_id))
+            primary = [q for q in cands if q.source_id not in ESPN_SOURCE_IDS]
+            pool = primary or cands
+            pool_vals = [v for v in (_value(q, market) for q in pool) if v is not None]
+            ref = statistics.median(pool_vals) if len(pool_vals) >= 3 else None
             chosen: Quote | None = None
             skipped: list[str] = []
-            for cand in cands:
-                others = [_value(q, market) for q in cands if q is not cand]
-                vals = [v for v in others if v is not None]
+            for cand in pool:
                 value = _value(cand, market)
                 assert value is not None
-                if len(vals) >= 2 and abs(value - statistics.median(vals)) > OUTLIER_TOL[market]:
+                if ref is not None and abs(value - ref) > OUTLIER_TOL[market]:
                     skipped.append(cand.source_id)
                     continue
                 chosen = cand
                 break
             if chosen is None:
+                if cands and stats is not None:
+                    stats.add(f"no_consensus_{market}_{phase}")
                 continue
             value = _value(chosen, market)
             assert value is not None
@@ -1171,6 +1227,12 @@ def sign_check(
     }
 
 
+def signs_ok(signs: Mapping[str, Any], min_n: int = 30) -> bool:
+    """Every sign check with at least ``min_n`` games must correlate negatively."""
+    entries = [signs, *signs.get("by_source", {}).values()]
+    return all(e["corr"] is not None and e["corr"] < 0 for e in entries if e["n"] >= min_n)
+
+
 # ------------------------------------------------------------------------ build
 
 _QUOTE_COLUMNS = (
@@ -1272,7 +1334,7 @@ def build(
         _flag(quote)
         for flag in quote.flags:
             stats.add(f"flag_{flag}_{quote.source_id}")
-    lines = select_lines(quotes)
+    lines = select_lines(quotes, stats)
 
     def season_of(game_id: str) -> tuple[str, str]:
         game = schedule.games[game_id]
@@ -1304,12 +1366,7 @@ def build(
         "sign_check_close_spread_vs_home_margin": sign_check(schedule, lines, quotes),
         "parse_stats": dict(sorted(stats.counts.items())),
     }
-    signs = report["sign_check_close_spread_vs_home_margin"]
-    sign_ok = all(
-        entry["corr"] is not None and entry["corr"] < 0
-        for entry in [signs, *signs["by_source"].values()]
-        if entry["n"] >= 30
-    )
+    sign_ok = signs_ok(report["sign_check_close_spread_vs_home_margin"])
     report["sign_ok"] = sign_ok
     (out / "coverage.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     manifest: dict[str, Any] = {

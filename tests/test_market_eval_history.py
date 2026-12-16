@@ -242,6 +242,7 @@ def env(tmp_path: Path) -> dict[str, object]:
         "total_over_points": "",
         "money_home_odds": "",
         "money_away_odds": "",
+        "pregame_odds": "",
     }
     payloads["yahoo"] = _csv(
         [
@@ -253,6 +254,7 @@ def env(tmp_path: Path) -> dict[str, object]:
                 "home_team": "LA Lakers",
                 "spread_home_points": 3.5,
                 "total_over_points": 229.0,
+                "pregame_odds": "-3.5, O/U 229",
                 "money_home_odds": 140,
                 "money_away_odds": -160,
             },
@@ -265,6 +267,7 @@ def env(tmp_path: Path) -> dict[str, object]:
                 "home_team": "LA Lakers",
                 "spread_home_points": 3.5,
                 "total_over_points": 229.0,
+                "pregame_odds": "-3.5, O/U 229",
                 "money_home_odds": 140,
                 "money_away_odds": -160,
             },
@@ -277,6 +280,7 @@ def env(tmp_path: Path) -> dict[str, object]:
                 "home_team": "Phoenix",
                 "spread_home_points": -2.0,
                 "total_over_points": 221.5,
+                "pregame_odds": "-2, O/U 221.5",
                 "money_home_odds": -135,
                 "money_away_odds": 115,
             },
@@ -291,6 +295,20 @@ def env(tmp_path: Path) -> dict[str, object]:
                 "total_over_points": 220.0,
                 "money_home_odds": 170,
                 "money_away_odds": -210,
+                "pregame_odds": "-14.5, O/U 220",
+            },
+            # live line stored instead of the pregame one: spread and total dropped
+            {
+                **yahoo_base,
+                "game_id": "nba.g.5",
+                "game_date": "2022-06-02-10:00",
+                "away_team": "Boston",
+                "home_team": "Golden State",
+                "spread_home_points": -1.5,
+                "total_over_points": 200.5,
+                "money_home_odds": -150,
+                "money_away_odds": 130,
+                "pregame_odds": "-3.5, O/U 212",
             },
         ]
     )
@@ -395,7 +413,8 @@ def test_build_lines_precedence_and_guards(env: dict[str, object]) -> None:
     assert lines[("0042100401", "spread", "close")][:2] == (-3.5, "sbr_xlsx")
     # ESPN-derived rows only fill gaps: the DraftKings open ML is the only open ML.
     assert lines[("0022100004", "moneyline", "open")][1:] == ("espn_draftkings", "", True)
-    assert manifest["sign_ok"] in (True, False)
+    # Yahoo's live line for the Finals game was dropped; its moneyline was kept.
+    assert lines[("0042100401", "moneyline", "close")][1] == "yahoo_betmgm"
 
 
 def test_build_stats_and_coverage(env: dict[str, object]) -> None:
@@ -408,6 +427,8 @@ def test_build_stats_and_coverage(env: dict[str, object]) -> None:
     assert stats["sbr_orphan_rows"] == 1
     assert stats["dedupe_identical_yahoo_betmgm"] == 1
     assert stats["flag_spread_moneyline_conflict_yahoo_betmgm"] == 1
+    assert stats["yahoo_spread_not_pregame"] == 1
+    assert stats["yahoo_total_not_pregame"] == 1
     table = report["coverage"]["table"]
     close_spread = next(
         r
@@ -489,3 +510,70 @@ def test_store_paths_are_covered_by_the_lineage_scan() -> None:
     assert "market-eval" in str(meh.DEFAULT_STORE)
     assert "market-eval" in str(meh.DEFAULT_OUT_ROOT)
     assert "market_eval" in meh.__name__
+
+
+def _q(source: str, spread: float, phase: str = "close") -> meh.Quote:
+    return meh.Quote("G", source, "k", phase, home_spread=spread)
+
+
+def test_outlier_rule_is_robust_with_three_sources() -> None:
+    # One bad quote must not knock out the two that agree (review B1).
+    lines = meh.select_lines(
+        [_q("oddsapi_consensus", 6.5), _q("flashscore_consensus", 6.5), _q("yahoo_betmgm", 13.5)]
+    )
+    spread = [r for r in lines if r["market"] == "spread"]
+    assert [(r["value"], r["source_id"]) for r in spread] == [(6.5, "oddsapi_consensus")]
+    lines = meh.select_lines(
+        [_q("oddsapi_consensus", 13.5), _q("flashscore_consensus", 6.5), _q("yahoo_betmgm", 6.0)]
+    )
+    spread = [r for r in lines if r["market"] == "spread"]
+    assert spread[0]["source_id"] == "flashscore_consensus"
+    assert spread[0]["skipped_outliers"] == "oddsapi_consensus"
+
+
+def test_espn_sources_never_vote_out_a_primary_quote() -> None:
+    # Review B2: two ESPN books must not displace the only non-ESPN quote.
+    lines = meh.select_lines(
+        [
+            _q("flashscore_consensus", -1.5, "open"),
+            _q("espn_draftkings", 2.5, "open"),
+            _q("espn_espnbet", 1.5, "open"),
+        ]
+    )
+    spread = [r for r in lines if r["market"] == "spread"]
+    assert [(r["value"], r["source_id"], r["espn_derived"]) for r in spread] == [
+        (-1.5, "flashscore_consensus", False)
+    ]
+    only_espn = meh.select_lines(
+        [_q("espn_espnbet", 1.5, "open"), _q("espn_draftkings", 2.5, "open")]
+    )
+    assert only_espn[0]["source_id"] == "espn_draftkings" and only_espn[0]["espn_derived"]
+
+
+def test_no_consensus_emits_no_line() -> None:
+    stats = meh.ParseStats()
+    quotes = [
+        _q("oddsapi_consensus", 0.0),
+        _q("flashscore_consensus", 10.0),
+        _q("yahoo_betmgm", 0.0),
+        _q("sbr_xlsx", 10.0),
+    ]
+    assert [r for r in meh.select_lines(quotes, stats) if r["market"] == "spread"] == []
+    assert stats.counts["no_consensus_spread_close"] == 1
+
+
+def test_signs_ok_gate() -> None:
+    good = {"n": 100, "corr": -0.45, "by_source": {"a:close": {"n": 50, "corr": -0.4}}}
+    assert meh.signs_ok(good)
+    flipped = {**good, "by_source": {"a:close": {"n": 50, "corr": 0.4}}}
+    assert not meh.signs_ok(flipped)
+    small = {**good, "by_source": {"a:close": {"n": 5, "corr": 0.4}}}
+    assert meh.signs_ok(small)  # too few games to judge
+
+
+def test_redirects_are_allow_listed() -> None:
+    assert meh._allowed_url("https://huggingface.co/datasets/x")
+    assert not meh._allowed_url("https://cas-bridge.xethub.hf.co/x")
+    assert meh._allowed_url("https://cas-bridge.xethub.hf.co/x", redirect=True)
+    assert not meh._allowed_url("https://evil.example/x", redirect=True)
+    assert not meh._allowed_url("http://web.archive.org/x")
