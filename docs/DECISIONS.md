@@ -1490,3 +1490,23 @@ V2 remains the event source of record.
   - **Live parser untouched.** Historical layouts (rotated pages, single-team matchups, carried game times) are handled in `bil.data.injury_history`. The live `availability_report` path is not changed here; its single-team defect is #709.
 - **Unchanged:** ADR-0001, ADR-0051, zero temporal leakage, #55 and #170 live capture, #44, and the M12 trial pins. Nothing from this ledger enters #644, #544 or #667 without its own protocol.
 - **Links:** [#669](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/669), [#709](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/709), [#55](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/55), [#170](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/170), [record](research/injury-backfill-669.md), ADR-0051
+
+## ADR-0083 — Historical appearance sidecar from the official box and inactive list (#670)
+
+- **Date:** 2026-12-16.
+- **Status:** Accepted. On 2026-12-16 the maintainer asked Claude to tackle #670 with a free swarm of Paseo Ember agents.
+- **Evidence class:** Original (classification and contract). Source facts are Documented in the [#670 record](research/historical-appearance-670.md).
+- **Decisions:**
+  - **Sources.** The sidecar for 2013–14 to 2025–26 is built from three SportsDataverse GitHub mirrors of stats.nba.com, pinned by release asset ID, size and SHA-256 (`bil.data.historical_appearance.PINS`):
+    - `nba_stats_player_boxscores` (the official box `comment` and starter `position`);
+    - `nba_stats_game_rosters` (the official inactive list);
+    - `nba_stats_game_lineups`, for starters before 2017–18, when the box `position` is a roster position.
+
+    No NBA host is contacted. ESPN boxes are corroboration only: they do not carry the inactive list.
+  - **One row per (game, team, player)** in regular, play-in and playoff games. `played` requires a canonical log row or positive box minutes, and every canonical row must be `played` (0 silent drops), or the build fails.
+  - **Reasons.** A box comment's reason is matched against explicit non-medical categories. Coach's decision gives `dnp_cd`. Any other non-empty reason is `medical` and gives `inactive_injured`. Rest, personal, suspension, transaction, G League, health-and-safety-protocol and other categories give `unknown`, with the category kept.
+  - **Inactive list without a reason** gives `unknown`, mapped to legacy `inactive`. #669 report statuses are not merged into the status; a consumer may join them under its own protocol.
+  - **`not_on_roster`** means the player was on neither official list for that game, while the team did publish an inactive list for it. The candidate players come from the team-season pool. When a team-game has no inactive list, absence is `unknown` (`absent_unverified`).
+  - **Clock.** The sidecar is postgame evidence. Its `available_at` is the capture time, and it is never a pregame feature for the game it describes.
+- **Unchanged:** ADR-0001, ADR-0051, `bil.data.appearance` (#489 live precedence) and the frozen `availability_report.py` (imported, not edited). Nothing enters #644, #544, #489 or #667 without its own protocol.
+- **Links:** [#670](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/670), [#489](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/489), [#669](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/669), [record](research/historical-appearance-670.md), ADR-0051
