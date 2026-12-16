@@ -1532,7 +1532,7 @@ V2 remains the event source of record.
     - then other consensus (minmaxxxer), then a single named book (BetMGM via Yahoo), then SBR;
     - ESPN-derived books last.
 
-    A candidate is skipped when it is more than 3 points (spread), 6 points (total) or 0.15 (win probability) from the median of at least two other sources. It is also skipped when its spread contradicts its own moneyline. Nothing is repaired. Rejections and flags are counted per build.
+    ESPN-derived books vote and compete only when no other source has a usable quote. A candidate is skipped when it is more than 3 points (spread), 6 points (total) or 0.15 (win probability) from the median of the whole voting pool, which needs at least three quotes. It is also skipped when its spread contradicts its own moneyline, and a Yahoo line is dropped when it differs from its own pregame summary. Nothing is repaired. Rejections and flags are counted per build.
   - **Acceptance.** A build passes when closing spread, total and moneyline coverage is at least 98% of canonical games (regular season, play-in, playoffs and the NBA Cup final) in each season from 2021–22 to 2025–26, and every source's home spread correlates negatively with the home margin. The 2026-12-16 build passes; its lowest season is 2022–23 moneyline at 98.79%.
 - **Known gaps:**
   - no opening lines for 2023–24 or for 2022–23 after 2023-01-16;

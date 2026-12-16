@@ -32,7 +32,7 @@ The maintainer chose this route on 2026-12-16 (ADR-0084). The free open copies a
 | `yahoo_betmgm` | `csdurfee/scrape_yahoo_odds@f1928af` `yahoo_scrapes/{2021..2024}/odds.csv` | Close spread, total and moneyline (BetMGM as shown on Yahoo). | 2021–22 to 2024–25 | No license on GitHub; the Kaggle mirror says CC BY-SA 4.0. Neither clears Yahoo/BetMGM rights. |
 | `espn_draftkings`, `espn_espnbet` | `llimllib/nba_data@5e0a866` `betting_lines`, exported from its published DuckDB (export SHA-256 pinned). Only providers 100 and 58 are read. | Open and close spread, total and moneyline. | 2025–26 | No license; built from ESPN's odds API. Disney terms limit automated extraction. **Gap fill only.** |
 
-The SHA-256 and byte size of every file are in `SOURCES` in the module. `pin` refuses any byte that does not match. `pin --download` fetches only from `raw.githubusercontent.com`, `huggingface.co` and `web.archive.org` over HTTPS. Re-downloading the SBR 2021–22, hoopR, minmaxxxer 2025–26 and Yahoo 2024–25 files reproduced the pinned bytes. The llimllib export has no stable URL; it is pinned from the swarm's copy, with the export query recorded.
+The SHA-256 and byte size of every file are in `SOURCES` in the module. `pin` refuses any byte that does not match. `pin --download` fetches only from `raw.githubusercontent.com`, `huggingface.co` and `web.archive.org` over HTTPS. A redirect may lead only to those hosts or to Hugging Face's own CDN (`*.hf.co`, `*.huggingface.co`). Re-downloading the SBR 2021–22, hoopR, minmaxxxer 2025–26 and Yahoo 2024–25 files reproduced the pinned bytes. The llimllib export has no stable URL; it is pinned from the swarm's copy, with the export query recorded.
 
 ### Not used
 
@@ -53,6 +53,7 @@ The SHA-256 and byte size of every file are in `SOURCES` in the module. `pin` re
 - **Keys.** Every quote is joined to a canonical NBA `game_id` from `data/raw/m12-sdv/nba_schedule_{2015..2026}.parquet`. The denominator is regular season, play-in, playoffs and the NBA Cup final, NBA teams only. Join paths:
   - The Odds API: ESPN event ID through the confidence-1 crosswalk. 10 rows fall back to the ESPN schedule's date and teams.
   - Yahoo: Yahoo game ID through the crosswalk.
+  - SBR's `Final` scores are checked against the canonical scores. 3 games differ by one point, all SBR typos with the right teams; they are counted and kept.
   - llimllib: NBA `game_id` directly.
   - SBR and minmaxxxer: ET date plus teams. Only 2 SBR games need ±1 day of slack. A neutral-site pair listed home-first is swapped onto the canonical orientation.
 
@@ -65,9 +66,10 @@ The SHA-256 and byte size of every file are in `SOURCES` in the module. `pin` re
     - unknown ESPN IDs;
     - per-source duplicates that conflict (identical duplicates collapse);
     - spreads beyond ±25 and totals outside 150–300;
-    - a spread of 3 or more points whose favourite disagrees with the same quote's moneyline.
+    - a spread of 3 or more points whose favourite disagrees with the same quote's moneyline;
+    - a Yahoo spread or total that doesn't match the row's own pregame summary (`pregame_odds`, for example `-5.5, O/U 221.5`). Some rows store a live line instead. This drops 26 spreads and 109 totals; 2 rows without a summary lose both. Their moneylines are kept.
   - **Flagged on the 2026-12-16 build** (all excluded from the line of record):
-    - 4 minmaxxxer opening quotes, 2 SBR and 2 Yahoo closing quotes, for the spread/moneyline favourite conflict;
+    - 4 minmaxxxer opening quotes and 2 SBR closing quotes, for the spread/moneyline favourite conflict;
     - 2 SBR opening totals: 1955.5, a known SBR typo, and 130.5.
 - **Line of record.** One line per game, market and phase, chosen by a precedence fixed before any comparison with BIL:
   - close spread and total: Odds API consensus, then minmaxxxer, Yahoo/BetMGM, SBR, DraftKings, ESPN BET;
@@ -75,7 +77,7 @@ The SHA-256 and byte size of every file are in `SOURCES` in the module. `pin` re
   - open spread and total: SBR, then minmaxxxer, DraftKings, ESPN BET;
   - open moneyline: minmaxxxer, then DraftKings, ESPN BET.
 
-  A candidate is skipped when it sits more than 3 points (spread), 6 points (total) or 0.15 (win probability) from the median of at least two other sources. Each line records its source, whether it is ESPN-derived, the number of sources and the largest disagreement.
+  Outliers are judged against a voting pool. When any non-ESPN source has a usable quote, the pool is the non-ESPN sources only, and ESPN-derived books neither vote nor compete. A pool member is skipped when it sits more than 3 points (spread), 6 points (total) or 0.15 (win probability) from the median of the whole pool, itself included. This needs at least three quotes; with fewer, the precedence decides alone. If every member is an outlier, no line is emitted and the case is counted. Each line records its source, whether it is ESPN-derived, the number of sources and the largest disagreement.
 
 ## Coverage of the build
 
@@ -93,10 +95,10 @@ Line-of-record coverage as a percentage of canonical games. **Documented:** comp
 | 2021–22 | 1,323 | 100.0 | 100.0 | 100.0 | 99.70 | 99.70 | 0 |
 | 2022–23 | 1,320 | 100.0 | 100.0 | 98.79 | 50.08 | 50.00 | 0 |
 | 2023–24 | 1,319 | 100.0 | 100.0 | 99.92 | 0 | 0 | 0 |
-| 2024–25 | 1,321 | 99.77 | 99.77 | 100.0 | 99.24 | 99.47 | 99.24 |
+| 2024–25 | 1,321 | 100.0 | 100.0 | 100.0 | 99.24 | 99.47 | 99.24 |
 | 2025–26 | 1,322 | 100.0 | 100.0 | 100.0 | 100.0 | 100.0 | 100.0 |
 
-Five games from 2014–26 have no closing spread of record, all because a guard rejected the only usable quote. Two are in 2019–20 and three in 2024–25, including MIL–IND playoff Game 1. ESPN-derived rows are the line of record for 31 of 76,003 lines, all in 2025–26.
+Two games from 2014–26 have no closing spread of record, both in 2019–20 with SBR as the only source. LAC–HOU on 2019-12-19 has a blank SBR close cell. DET–NOP on 2020-01-13 is flagged because its spread contradicts its moneyline. ESPN-derived rows are the line of record for 30 of 76,009 lines, all in 2025–26, and each is the only quote for its game, market and phase.
 
 ## Quality checks
 
@@ -108,12 +110,12 @@ Five games from 2014–26 have no closing spread of record, all because a guard 
 | --- | --- | ---: | ---: | ---: | ---: |
 | Odds API vs SBR | spread | 3,270 | 0 | 97.6% | 99.3% |
 | Odds API vs minmaxxxer | spread | 2,601 | 0 | 98.1% | 99.5% |
-| Odds API vs Yahoo/BetMGM | spread | 5,198 | 0.25 | 95.8% | 98.9% |
+| Odds API vs Yahoo/BetMGM | spread | 5,172 | 0.25 | 95.9% | 98.9% |
 | Odds API vs DraftKings | spread | 1,058 | 0 | 98.2% | 99.5% |
 | Odds API vs SBR | total | 3,271 | 0 | 93.7% | 98.8% |
-| Odds API vs Yahoo/BetMGM | total | 5,202 | 0.5 | 84.8% | 95.9% |
+| Odds API vs Yahoo/BetMGM | total | 5,092 | 0.5 | 86.1% | 97.2% |
 
-**Inferred:** single-book Yahoo totals sit further from consensus than the other sources (79 differences over 3 points). That suits a gap-fill role, which is where the precedence puts it. **Documented** (phase-2 verifiers): the hoopR file and llimllib's consensus rows share one upstream, as do flancast90 and SBR. Agreement between those is not corroboration, so neither duplicate was ingested.
+**Inferred:** single-book Yahoo totals sit further from consensus than the other sources, even after the pregame check (14 differences over 3 points, down from 79 before it). The precedence ranks Yahoo after both consensus sources. **Documented** (phase-2 verifiers): the hoopR file and llimllib's consensus rows share one upstream, as do flancast90 and SBR. Agreement between those is not corroboration, so neither duplicate was ingested.
 
 ## Known gaps and caveats
 
@@ -139,7 +141,7 @@ The verifiers corrected several phase-1 claims:
 - the "30% swapped" SBR claim was a parser artefact;
 - a "Los Angeles Clippers"/"LA Clippers" alias broke joins.
 
-On 2026-12-16 the maintainer stopped Ember use. The lead wrote the ingest and the build. Agent outputs were never committed. The pinned bytes are the swarm's downloads, re-verified by SHA-256, and spot-checked by re-download.
+On 2026-12-16 the maintainer stopped Ember use. The lead wrote the ingest and the build. A fresh Claude reviewer (Opus) then found two blockers in line-of-record selection. With exactly three sources, one bad Yahoo quote could knock out the two that agreed, which cost 6 closing lines and gave 4 totals the wrong source. ESPN books could also vote out a non-ESPN opener. It also found the Yahoo live-line rows. All three were fixed in `d17305b`, with regression tests. Agent outputs were never committed. The pinned bytes are the swarm's downloads, re-verified by SHA-256, and spot-checked by re-download.
 
 ## Runbook
 
