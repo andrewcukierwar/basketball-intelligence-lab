@@ -41,13 +41,13 @@ The maintainer ran the official-host fetch (ADR-0082) on 2026-12-16 and 2026-12-
 | Receipt summary of `store/receipts.jsonl` | 34,468 URLs. 34,438 stored, 30 not published, 0 failed, 0 SHA-256 mismatches. |
 | `injury_ledger build` + `audit` (`full-v6`) | 34,438/34,438 parsed, 0 malformed. Join rates by season: 97.33%, 98.83%, 98.51%, 98.56%, 98.26% and 99.12%. Every game date covered (see the record). |
 | SportsDataverse corroboration, 1,117,634 joined rows | Status 100% in every season. Exact reason agreement 99.60–99.99% by season. |
-| `pytest tests/test_injury_history.py` | 20 passed (game-time case updated) |
+| `pytest tests/test_injury_history.py` | 23 passed (game-time cases for 11:00, 11:59, 12:30 and 00:30) |
 | Full checks | See the PR (ruff, mypy, pytest) |
 | Independent review (fresh Claude subagent, read-only, against the data) | The game-time rule was confirmed: no 11:xx tip is AM in the corpus. It found three number errors (scheduled team blocks, one 2023–24 game absent from every report, the lost-space count) and nits on the clock notes, the hindsight fields and the test edges. All fixed. |
 
 ## Blockers and remaining risks
 
-- None blocking. Disclosed limitations are in the record: the overnight mirror files have only one byte source, historical publication lag is unmeasured, spaces are lost in 1,494 rows, and the DST fall-back clock is ambiguous.
+- None blocking. Disclosed limitations are in the record: the overnight mirror files have only one byte source, historical publication lag is unmeasured, spaces are lost in 1,068 rows, and the DST fall-back clock is ambiguous.
 
 ## Next actions
 

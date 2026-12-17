@@ -263,9 +263,10 @@ def _game_time(cell: str) -> time | None:
     if match is None:
         return None
     hour, minute = int(match[1]), int(match[2])
-    # Report game times are clocks printed without AM/PM. 12:xx is noon (weekend,
-    # holiday and international games) and 1:00-11:59 are PM: from 2025-26 the league schedules 11:00 PM ET
-    # tips, and all 18 games printed "11:00" in 2021-22 to 2026-27 tipped at 23:00 ET (#669).
+    # Report game times are clocks printed without AM/PM. 12:xx is noon (weekend, holiday
+    # and international games) and 1:00-11:59 are PM: from 2025-26 the league schedules
+    # 11:00 PM ET tips, and all 18 games printed "11:00" in 2021-22 to 2026-27 tipped at
+    # 23:00 ET (#669).
     if 1 <= hour <= 11:
         hour += 12
     elif hour != 12:
