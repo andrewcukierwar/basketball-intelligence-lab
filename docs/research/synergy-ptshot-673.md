@@ -1,0 +1,97 @@
+# Season-level Synergy play types and closest-defender shot tables: audit, pin and capture contract
+
+**Date** 2026-12-16 · **Issue** [#673][issue] (optional M12 data upgrade; related #48, #546, #547, #666) · **Evidence class** Original engineering, **Documented** source metadata · **Authority** ADR-0051 (open GitHub mirrors; maintainer-run capture of official NBA Stats tracking and shot tables). NBA data are attributed to NBA.com.
+
+The project has season tracking dashboards (`player_tracking_*`), but no play-type profile and no shot-difficulty split. This record does four things. It audits the permitted mirrors for Synergy play types (`synergyplaytypes`) and the player shot dashboards (`leaguedashplayerptshot`). It pins the mirror copy of the first. It specifies a capture of the second that the maintainer runs. It defines the clock for both. No NBA host was contacted, and no feature was tested against an outcome.
+
+## Verdict
+
+| Question | Answer |
+| --- | --- |
+| Synergy play types in a permitted mirror? | **Yes.** SportsDataverse `nba_stats_synergy` holds 2015–16 to 2025–26 at player grain. 198 regular-season `totals` assets are pinned and captured. |
+| `LeagueDashPlayerPtShot` in a permitted mirror? | **No.** Route: maintainer-run capture, `python -m bil.data.synergy_ptshot capture-ptshot` (ADR-0051 guard). It takes 220 requests for 2015–16 to 2025–26 (20 per season). |
+| Join to canonical `player_id` | Synergy: **4,774 of 4,774** player-seasons after three verified alias rows (§2). |
+| Coverage | Synergy players account for 96.7%–98.6% of regular-season minutes each season. A few high-minute players are missing entirely (§2). |
+| Clock | **Lag-1 only.** A season's rows are usable at origins in a later season. All rows are a retrospective tier. |
+| #666 test (criterion 3) | **Not run.** #666 is closed, and the maintainer decided on 2026-12-15 not to re-tune before the 2027-01-01 trial. |
+
+## 1. Mirror audit (2026-12-16)
+
+All requests went to GitHub (`api.github.com`, `github.com`, `raw.githubusercontent.com`). There were about 15 API calls (the release tag listing and release inventories). Downloads were three build scripts from `hoopR-nba-stats-data`, three nba_api reference files, three sample assets, and the pinned assets themselves: 198 to hash the pins and 198 for the capture.
+
+| Source | What it holds | Verdict |
+| --- | --- | --- |
+| SportsDataverse `nba_stats_synergy` (published 2026-09-02, 830 assets) | `{season_type}_{play_type}_{offensive,defensive}_{pergame,totals}_{season}.parquet`, ending years 2016–2026, plus 2027 assets that are being refreshed (the 2027 isolation asset was rewritten 2026-12-16). The build script (`synergy_cli.py`) compiles stats.nba.com `synergyplaytypes` payloads that `hoopR-nba-stats-raw` archived, with "24 headers, one row per player". It is player grain, keyed by NBA `player_id` and `team_id`. | **Use.** Regular-season totals for 2016–2026 are pinned. |
+| SportsDataverse `nba_stats_leaguedash` (871 assets) | `player_tracking_{catchshoot,pullupshot,drives,…}` and `player_stats_*`. No `ptshot`, closest-defender, shot-clock, dribble or touch-time table. Its scraper (`scrape/leaguedash.py`) has no PtShot variant. | No PtShot |
+| SportsDataverse `nba_stats_shot_quality`, `nba_shot_value`, `nba_playtype` | `shot_quality` covers only 2026 and 2027. `nba_shot_value` and `nba_playtype` are SportsDataverse-modelled products (cards, xFG), not NBA tables. | Not used (not official tables; modelled outputs would need their own admission) |
+| Shufinskiy `nba_data` | Per the #672 audit: `nbastats`, `nbastatsv3`, `cdnnba`, `datanba`, `pbpstats`, `shotdetail`, `matchups` | No PtShot |
+
+**Endpoint reference (Documented).** The nba_api definition of `LeagueDashPlayerPtShot` (MIT, `swar/nba_api` `master`) lists 35 query parameters and the `LeagueDashPTShots` result set: `PLAYER_ID`, `PLAYER_LAST_TEAM_ID`, `GP`, `G`, FGM/FGA, and 2- and 3-point makes and attempts. Its shot-clock values are `24-22`, `22-18 Very Early`, `18-15 Early`, `15-7 Average`, `7-4 Late`, `4-0 Very Late` and `ShotClock Off`. The closest-defender, dribble and touch-time strings are **Inferred** from the NBA.com filter labels (`0-2 Feet - Very Tight` … `6+ Feet - Wide Open`, `0 Dribbles` … `7+ Dribbles`, `Touch < 2 Seconds` … `Touch 6+ Seconds`). The pilot confirms them, and two guards catch a wrong string (§3).
+
+## 2. Synergy pin and build
+
+`SYNERGY_PINS` (`bil.data.synergy_pins_673`) holds the SHA-256, size and release asset ID of 198 assets: 11 seasons × (11 offensive + 7 defensive play types), regular season, `totals`. The 2027 in-season assets are excluded, because the publisher rewrites them. `capture-synergy` downloads only pinned bytes into a new read-only directory with a manifest. A later download that differs means the mirror changed, and a deliberate repin is needed.
+
+The capture is at `data/raw/synergy-673/mirror-2026-12-16/` (manifest SHA-256 `c176f905…`). Build `data/processed/synergy-673/v1/`:
+
+- `synergy_player_team_season.parquet`: 64,128 rows, one per (season, player, team, side, play type). It carries the native counts (`gp`, `poss`, `pts`, `fgm`, `fga`, `fgmx`), the native rates and `source_player_id`.
+- `synergy_player_profile.parquet`: 4,774 rows, one per (season, player). For each side and play type it has possessions, points and share. Share is the play type's possessions over the player's possessions across that side's listed play types. Traded players' team rows are summed.
+- `coverage.json`, which records the canonical join and the minutes coverage.
+
+**Identity.** Three Synergy rows carry a non-NBA ID. Milos Teodosic is `267634` in 2017–18 and 2018–19, where the NBA ID is `1628462`. Mike James is `2229` in 2020–21, where the NBA ID is `1628455`. Each was checked against the NBA Stats `player_bio` name and team for the season and against the #670 appearance table. `SYNERGY_ID_ALIASES` maps exactly these (season, source ID, team) keys and keeps `source_player_id`. After the aliases, every player-season joins to a canonical player with a regular-season appearance.
+
+**Missingness (Documented here; cause not established).** The endpoint lists only players with possessions in a play type, so a missing play type is **missing, not zero**, and shares cover listed play types only. Besides that filter, a few high-minute players have no rows at all: Thaddeus Young in 2016–17 to 2021–22, Cedi Osman in 2018–19 to 2021–22, and Thon Maker in 2017–18. At most two players with over 1,000 minutes are missing per season. Players in the profile account for this share of regular-season minutes:
+
+| Season (end) | 2016 | 2017 | 2018 | 2019 | 2020 | 2021 | 2022 | 2023 | 2024 | 2025 | 2026 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Players listed | 396 | 390 | 423 | 430 | 438 | 446 | 477 | 448 | 441 | 441 | 444 |
+| Minutes share | 98.0% | 97.1% | 97.1% | 97.3% | 98.0% | 97.6% | 98.3% | 98.6% | 97.5% | 97.2% | 96.7% |
+| Players over 1,000 min missing | 0 | 1 | 2 | 2 | 2 | 2 | 1 | 0 | 0 | 0 | 0 |
+
+Whether the gaps come from the upstream endpoint or the mirror's archive is **not established**. A consumer must treat a missing profile as missing and must not impute it as an average role.
+
+## 3. PtShot capture contract
+
+`capture-ptshot` reuses the ADR-0051 client and store through the new shared helper `bil.data.maintainer_capture`. That helper is the #672 capture loop, generalized to a list of keyed requests. `local_capture.py` is unchanged.
+
+- **Guard.** It refuses unless `BIL_MAINTAINER_CAPTURE=1` is set and `--confirm-maintainer-run` is passed. `run_capture` applies the guard itself, so a programmatic caller cannot skip it. Request metadata may not overwrite receipt fields.
+- **Requests.** Per season and season type, there is one overall request plus one per range: closest defender (4), shot clock (7, including `ShotClock Off`), dribbles (5) and touch time (3), for 20 in all. Every request sends all 35 parameters, empty unless set, at `PerMode=Totals`. The default is the regular season for 2015–16 to 2025–26, which is 220 requests, about 10 minutes at the default 2.5 s spacing. `--season-types regular-season,playoffs` doubles that. In-progress seasons are refused, because they are not lag-1 priors.
+- **Validation equals the parser.** A payload counts as captured only if it has a non-empty `LeagueDashPTShots` set with the required headers, unique positive player IDs and finite non-negative counts. If the response echoes `parameters`, the range, season and season type must equal the request. An echo mismatch catches a range string the server rewrote.
+- **Partition check at build.** Each dimension partitions the tracked shots. The build raises in three cases. A range's league FGA reaches the overall FGA, which means the server ignored the filter, even when the dimension is incomplete. A range table has no overall table to check it against. Or a complete dimension sums to more than 1.02 × the overall FGA. A ratio below 1 (untracked shots) is reported in `coverage.json`.
+- **Store, resume and stop rules.** These are the same as #672. Bytes are immutable by SHA-256 and invalid bytes are kept. Each attempt is logged with `observed_utc` and `received_utc`. A rerun skips captured keys and tries never-attempted keys first. A run stops at `--max-requests` (default 500) or after 5 consecutive failures, which exits with status 2.
+
+The build writes `ptshot_player_season.parquet`: one row per (season, season type, dimension, range, player) with GP, G and FG/2P/3P makes and attempts, plus the receipt fields.
+
+## 4. Clock
+
+`prior_season_rows(rows, origin_date, origin_utc=None)`:
+
+- **Lag-1 (always).** It keeps `season_end < origin_season_end(origin_date)`. Seasons turn over on 1 August, except that origins from 2020-08-01 to 2020-10-11 belong to 2019–20, the bubble restart whose Finals ended 2020-10-11 (`LATE_SEASON_LAST_GAME`). A season's totals never feed an origin inside that season, including its playoffs. The 1 August turnover is later than the 1 July boundary some M12 code uses. It is conservative, because a July origin does not yet see the season just finished, and the 2020–21 Finals ran to 2021-07-20.
+- **Strict tier (`origin_utc`).** It also needs a `received_utc` earlier than the origin. Mirror rows have no receipt, and every PtShot back-capture is received in December 2026 or later, so no historical origin has strict rows.
+- **Retrospective tier (no `origin_utc`).** Values as served at capture, after any NBA revision. Synergy reclassifies possessions after the fact, and whether it does so after season end is **not established**. A study may use this tier only if its protocol names it, as with the existing lagged tracking dashboards.
+- **Build integrity.** The build refuses Synergy IDs that have no canonical appearance, so a repin that brings a new non-NBA ID fails until the alias table is extended. Rows are ordered by every column, so a rebuild is byte-identical (checked). Manifests, coverage records and tables are read-only (0444). The Synergy download refuses non-GitHub URLs and redirects.
+
+## 5. Maintainer run
+
+```sh
+export BIL_MAINTAINER_CAPTURE=1
+STORE="$PWD/data/raw/ptshot-673"
+# 1. Pilot: 2025-26 overall + 4 closest-defender ranges (5 requests). Check the manifest, then build.
+uv run python -m bil.data.synergy_ptshot capture-ptshot "$STORE" --pilot --confirm-maintainer-run
+uv run python -m bil.data.synergy_ptshot build data/interim/ptshot-673-pilot --ptshot-store "$STORE"
+# 2. Full back-capture (resumes; 215 more requests).
+uv run python -m bil.data.synergy_ptshot capture-ptshot "$STORE" --confirm-maintainer-run
+# 3. Combined build into a new directory.
+uv run python -m bil.data.synergy_ptshot build data/processed/synergy-ptshot-673/v1 \
+  --synergy data/raw/synergy-673/mirror-2026-12-16 --ptshot-store "$STORE" \
+  --appearances data/processed/appearance-670/v2/appearances.parquet
+```
+
+Stop and report if the pilot returns 403s, timeouts or validation failures. A failure would be an echo mismatch or an empty rowSet, which would mean a range string is wrong. If the pilot build's `close_def` ratio is near 1.0, the strings are right. The client sends the ADR-0051 movement-capture headers, and whether this endpoint needs more is **not established**.
+
+## 6. Use and next steps
+
+- **Acceptance criterion 3.** It needs a protocol and a new issue, because #666 is closed and re-tuning before the trial is off the table. The issue proposes role archetypes from the profile shares (priors, defensive context, vacancy redistribution) and a shot-difficulty prior for #546 and #547. Use development folds on the retrospective tier, with the missing-profile rule above.
+- **In-season play types.** SportsDataverse is refreshing the 2026–27 assets during the season. A dated daily capture through the #256 mirror collector would start a strict as-of tier for in-season profiles. That is a proposal, and it should wait until after the 2026-12-31 freeze.
+
+[issue]: https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/673
