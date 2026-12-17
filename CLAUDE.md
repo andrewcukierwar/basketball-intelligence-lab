@@ -20,7 +20,7 @@ uv run ruff format --check .
 uv run mypy src                              # strict
 ```
 
-CI runs the same checks on Python 3.12 from the lockfile (`uv sync --locked`, plus the `openrapm` extra). The [pilot guide](docs/data-pilot.md) covers capture and builds. The [synthetic RAPM guide](docs/research/rapm-synthetic.md) covers the numerical reference and sensitivity experiment.
+CI runs the same checks on Python 3.12 from the lockfile: `uv sync --locked` with the `dev`, `pilot`, `rapm`, `openrapm` and `pulse` extras. The [pilot guide](docs/data-pilot.md) covers capture and builds. The [synthetic RAPM guide](docs/research/rapm-synthetic.md) covers the numerical reference and sensitivity experiment.
 
 ## Data handling
 
