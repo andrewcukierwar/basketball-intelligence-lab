@@ -106,7 +106,7 @@ _SEVERITY_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
 # (e.g. "Injury/Illness - Left Ankle; Sprain"). Its word "Illness" would otherwise put
 # every medical reason in the ``illness`` tier, so classification uses the detail (#710).
 # A bare "Injury/Illness" category with no detail is therefore "unknown".
-CATEGORY_PREFIX = re.compile(r"^\s*injury\s*/\s*illness\s*(?:-\s*|$)", re.I)
+CATEGORY_PREFIX = re.compile(r"^\s*injury\s*/\s*illness\s*(?:[-\u2013\u2014]\s*|$)", re.I)
 
 
 def classify_injury_reason(reason: str) -> str:

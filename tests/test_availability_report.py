@@ -170,6 +170,7 @@ def test_reason_with_a_matchup_but_no_team_is_rejected():
         ("Injury/Illness - Rest", "rest_load_mgmt"),
         ("Injury/Illness - Left Foot; Fracture", "unknown"),
         ("Injury/Illness-Left Ankle; Sprain", "minor_soft_tissue"),
+        ("Injury/Illness \u2013 Left Ankle; Sprain", "minor_soft_tissue"),
         ("Injury/Illness", "unknown"),
         ("Injury/Illness - ", "unknown"),
         ("G League - Two-Way", "g_league_two_way"),

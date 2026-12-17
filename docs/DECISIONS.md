@@ -1542,3 +1542,19 @@ V2 remains the event source of record.
   Filling the gaps needs a paid source, such as Olivier World ($299) or DunkAPI ($349), and a new maintainer decision.
 - **Unchanged:** ADR-0001, ADR-0051, the #489 live `market_eval` store and evaluator, zero temporal leakage and the M12 trial pins.
 - **Links:** [#671](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/671), [#489](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/489), [record](research/market-odds-history-671.md), ADR-0051, ADR-0082
+
+## ADR-0086 — Live injury-report parser fixes land before the M12 v2 freeze (#709, #710)
+
+- **Date:** 2026-12-17.
+- **Status:** Accepted. The maintainer chose to land both fixes before the 2026-12-31 enrollment-eve freeze, so the Dec 16–30 burn-in and the #704 repin both run on the fixed parser.
+- **Evidence class:** Documented (snapshot measurements) and Original (parser contract).
+- **Decisions:**
+  - **Severity (#710).** `classify_injury_reason` strips a leading `Injury/Illness -` category (hyphen, en dash or em dash) before matching. A bare `Injury/Illness` is `unknown`.
+  - **Single-team matchups (#709).** `parse_pages` keeps a report whose matchup prints one team. The unlisted team has no `TeamSubmission` and is unknown, never "no injuries". Zero teams, or more than two, still fail.
+  - **Measured on all 263 local #55 snapshots:**
+    - Parseable snapshots went from 173 to 263.
+    - Games with no eligible report went from 25 to 7.
+    - Covered team slots went from 206 to 239.
+    - No game lost a team that the strict parser had covered.
+  - This supersedes ADR-0083's wording "the frozen `availability_report.py`". The module is pinned only at runtime, by `m12_rehearsal`, and the #704 repin captures it.
+- **Links:** [#709](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/709), [#710](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/710), [handoff](agent-runs/2026-12-16-issues-709-710.md), ADR-0083
