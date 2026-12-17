@@ -102,9 +102,20 @@ _SEVERITY_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
 )
 
 
+# Official reports print every medical reason under the category "Injury/Illness - "
+# (e.g. "Injury/Illness - Left Ankle; Sprain"). Its word "Illness" would otherwise put
+# every medical reason in the ``illness`` tier, so classification uses the detail (#710).
+# A bare "Injury/Illness" category with no detail is therefore "unknown".
+CATEGORY_PREFIX = re.compile(r"^\s*injury\s*/\s*illness\s*(?:-\s*|$)", re.I)
+
+
 def classify_injury_reason(reason: str) -> str:
-    """Map a printed injury-report reason to a #489 severity tier (deterministic)."""
-    text = reason.casefold()
+    """Map a printed injury-report reason to a #489 severity tier (deterministic).
+
+    A leading ``Injury/Illness -`` category is removed first, so the tier comes from the
+    printed detail (#710).
+    """
+    text = CATEGORY_PREFIX.sub("", reason).casefold()
     if not text.strip():
         return "unknown"
     for tier, patterns in _SEVERITY_RULES:
@@ -309,9 +320,13 @@ def parse_pages(pages: list[Page], published: datetime) -> tuple[TeamSubmission,
             elif any(cells[4:]):
                 raise ValueError("status row has no printed team context")
 
+    # Official reports sometimes print a matchup with only one team and no block at all
+    # for the other (not even NOT YET SUBMITTED). That report stays valid for its other
+    # games (#709): the unlisted team simply has no TeamSubmission, which consumers treat
+    # as unknown (unusable), never as "no injuries". More than two teams still fails.
     matchup_counts = Counter((day, game) for day, game, _ in teams)
-    if not matchup_counts or set(matchup_counts.values()) != {2}:
-        raise ValueError("report matchups do not each have two distinct teams")
+    if not matchup_counts or max(matchup_counts.values()) > 2:
+        raise ValueError("report matchups list no teams or more than two teams")
     results = []
     for (day, matchup, name), builder in teams.items():
         if not builder.players and builder.marker is None:

@@ -61,10 +61,30 @@ def test_unknown_and_duplicate_players_invalidate_team_submission():
     assert beta.status == "not_submitted"
 
 
-def test_rejects_incomplete_matchup_and_unverified_printed_clock():
+def test_single_team_matchup_keeps_the_report_and_leaves_the_other_team_unknown():
+    # #709: official reports sometimes print a matchup with one team and no block at all
+    # for the other. The listed team stays usable; the unlisted one has no submission.
     pages = report_pages()
     pages[1].pop()
-    with pytest.raises(ValueError, match="two distinct teams"):
+    (alpha,) = availability.parse_pages(pages, PUBLISHED)
+    assert (alpha.team, alpha.matchup, alpha.status) == ("Alpha", "AAA@BBB", "reported")
+    assert [item.name for item in alpha.players] == ["Example, First", "Example, Second"]
+
+
+def test_single_team_matchup_does_not_invalidate_other_games():
+    pages = report_pages()
+    pages[1].pop()
+    pages[1].append((300, [(100, "CCC @ DDD"), (150, "Gamma"), (350, "NOT YET SUBMITTED")]))
+    pages[1].append((250, [(150, "Delta"), (210, "Example, Third"), (290, "Out")]))
+    alpha, gamma, delta = availability.parse_pages(pages, PUBLISHED)
+    assert (alpha.matchup, gamma.matchup, delta.matchup) == ("AAA@BBB", "CCC@DDD", "CCC@DDD")
+    assert (gamma.status, delta.status) == ("not_submitted", "reported")
+
+
+def test_rejects_matchup_with_more_than_two_teams_and_unverified_printed_clock():
+    pages = report_pages()
+    pages[1].append((300, [(150, "Gamma"), (350, "NOT YET SUBMITTED")]))
+    with pytest.raises(ValueError, match="more than two teams"):
         availability.parse_pages(pages, PUBLISHED)
     with pytest.raises(ValueError, match="publication clock"):
         availability.parse_pages(report_pages(), PUBLISHED.replace(hour=18))
@@ -141,6 +161,20 @@ def test_reason_with_a_matchup_but_no_team_is_rejected():
         # Precedence: organisational/specific causes beat generic tissue words.
         ("G League Assignment - Ankle Sprain", "g_league_two_way"),
         ("Post-Op Knee Surgery - Rest", "major_surgery_return"),
+        # #710: real printed reasons carry an "Injury/Illness - " category prefix.
+        ("Injury/Illness - Left Ankle; Sprain", "minor_soft_tissue"),
+        ("Injury/Illness - Right Knee; Surgery", "major_surgery_return"),
+        ("Injury/Illness - Right Hamstring; Strain", "minor_soft_tissue"),
+        ("Injury/Illness - Illness", "illness"),
+        ("Injury/Illness - Non-COVID Illness", "illness"),
+        ("Injury/Illness - Rest", "rest_load_mgmt"),
+        ("Injury/Illness - Left Foot; Fracture", "unknown"),
+        ("Injury/Illness-Left Ankle; Sprain", "minor_soft_tissue"),
+        ("Injury/Illness", "unknown"),
+        ("Injury/Illness - ", "unknown"),
+        ("G League - Two-Way", "g_league_two_way"),
+        ("G League - On Assignment", "g_league_two_way"),
+        ("Personal Reasons", "personal_suspension"),
     ],
 )
 def test_classify_injury_reason_is_deterministic(reason, expected):
