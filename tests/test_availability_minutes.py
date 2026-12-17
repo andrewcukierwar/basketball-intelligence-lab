@@ -168,6 +168,20 @@ def test_adjusted_minutes_redistribute_and_ignore_late_scratch():
         )
 
 
+def test_team_omitted_from_a_single_team_matchup_is_unknown_not_healthy():
+    # #709: the report lists only the home team; the away team has no submission at all.
+    old = ORIGIN - timedelta(hours=1)
+    home = TeamSubmission(
+        DAY, "AAA@BBB", "Home", "reported", (PlayerStatus("One, Test", "out", 1, 21),), ()
+    )
+    report = Report("f" * 64, old, old, (home,))
+    parents = [ReportParent(report, game().game_id, "b" * 64, "a" * 64)]
+    result = forecast_minutes(game(), roster_at(census(), [], ORIGIN), box(), parents, ORIGIN)
+    assert result.teams["h"].candidate == {2: 240}
+    assert result.teams["a"].coverage == "unusable_team_submission"
+    assert result.teams["a"].candidate == result.teams["a"].baseline
+
+
 def test_unverified_report_identity_falls_back_to_same_roster_baseline():
     old = ORIGIN - timedelta(hours=1)
     row = TeamSubmission(

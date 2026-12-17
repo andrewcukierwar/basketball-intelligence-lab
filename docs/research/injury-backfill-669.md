@@ -33,7 +33,7 @@ The live parser `bil.data.availability_report` stays unchanged and strict, becau
 
 - **Rotated pages.** Through about April 2023 the league's iTextSharp writer drew the table on a portrait page with `/Rotate 90` (4,077 reports). The page is mapped back to reading order (`orient`). A page-count glyph drawn at the origin is dropped. Header labels are widened 1.5 pt, because those files print cells about 1 pt left of their label.
 - **Printed game times.** These are kept per game. Times print without AM/PM: 1:00–10:59 are read as PM, and 11:xx and 12:xx stay as printed.
-- **Single-team matchups.** Some reports print only one team of a game, with no block for the other, not even `NOT YET SUBMITTED`. That happened in 2,148 game rows. The report is kept, the game gets `teams_listed = 1`, and the unlisted team stays **unknown**, never "no injuries". The live parser rejects these reports; see #709.
+- **Single-team matchups.** Some reports print only one team of a game, with no block for the other, not even `NOT YET SUBMITTED`. That happened in 2,148 game rows. The report is kept, the game gets `teams_listed = 1`, and the unlisted team stays **unknown**, never "no injuries". The live parser rejected these reports until #709; it now keeps them too and leaves the unlisted team without a submission (unknown).
 - **Layout quirks.** Dates may be listed out of order (the 2022-12-31 reports list 1 January first). A blank Game Time after a new date is a merged cell, so the previous time carries over.
 - **Reason reconstruction.** Four repairs, each counted per report in `reports` so a consumer can audit or exclude them:
   - `page_continuations` (5,429): a two-line reason split by a page break. The tail prints alone at the top of the next page and is joined to the previous page's last player in the same team block.
@@ -53,7 +53,7 @@ Two independent swarm agents developed the same rotation fix from Internet Archi
 - `reports`: URL, source, SHA-256, `manifest_match`, file-name slot, `publication_et` (the printed clock), parse status.
 - `games`: printed tip (`printed_tip_et`), ESPN scheduled tip, `published_before_tip`, `minutes_before_printed_tip`, `teams_listed`, and the NBA `game_id` matched on date, away and home tricodes in the pinned SDV schedule.
 - `submissions`: one row per team block, with `reported`, `not_submitted` or `invalid` and the live parser's issue codes.
-- `players`: printed name, status, reason, the #489 severity tier, and the resolved `player_id` with `match_scope`. Severity is classified on the reason after its `Injury/Illness - ` category prefix. Otherwise the word "Illness" would put every injury in the `illness` tier, as the first build did. The live classifier has the same defect; see #710.
+- `players`: printed name, status, reason, the #489 severity tier, and the resolved `player_id` with `match_scope`. Severity is classified on the reason after its `Injury/Illness - ` category prefix. Otherwise the word "Illness" would put every injury in the `illness` tier, as the first build did. The live classifier had the same defect until #710, which now strips the prefix inside `classify_injury_reason`.
 
 **Clock (Original).** The historical files carry no observed capture clock. Their availability basis is therefore `printed_publication_clock`, unlike #55's `capture_bound`. A consumer picks, per game, the latest report whose `publication_et` is at or before its own forecast origin. Nothing in the build reads outcomes.
 
