@@ -9,7 +9,7 @@ The project has season tracking dashboards (`player_tracking_*`), but no play-ty
 | Question | Answer |
 | --- | --- |
 | Synergy play types in a permitted mirror? | **Yes.** SportsDataverse `nba_stats_synergy` holds 2015–16 to 2025–26 at player grain. 198 regular-season `totals` assets are pinned and captured. |
-| `LeagueDashPlayerPtShot` in a permitted mirror? | **No.** Route: maintainer-run capture, `python -m bil.data.synergy_ptshot capture-ptshot` (ADR-0051 guard). It takes 220 requests for 2015–16 to 2025–26 (20 per season). |
+| `LeagueDashPlayerPtShot` in a permitted mirror? | **No.** Route: maintainer-run capture, `python -m bil.data.synergy_ptshot capture-ptshot` (ADR-0051 guard). It takes 220 requests for 2015–16 to 2025–26 (20 per season). **The 2026-12-17 maintainer pilot was blocked at the network level (§5), so no PtShot data exist.** |
 | Join to canonical `player_id` | Synergy: **4,774 of 4,774** player-seasons after three verified alias rows (§2). |
 | Coverage | Synergy players account for 96.7%–98.6% of regular-season minutes each season. A few high-minute players are missing entirely (§2). |
 | Clock | **Lag-1 only.** A season's rows are usable at origins in a later season. All rows are a retrospective tier. |
@@ -88,6 +88,16 @@ uv run python -m bil.data.synergy_ptshot build data/processed/synergy-ptshot-673
 ```
 
 Stop and report if the pilot returns 403s, timeouts or validation failures. A failure would be an echo mismatch or an empty rowSet, which would mean a range string is wrong. If the pilot build's `close_def` ratio is near 1.0, the strings are right. The client sends the ADR-0051 movement-capture headers, and whether this endpoint needs more is **not established**.
+
+**Pilot result (2026-12-17): blocked.** The maintainer ran the 5-request pilot on the Mac mini, and every request timed out (`The read operation timed out`). The run stopped on `consecutive_failures` with no bytes received. The failed attempts are logged in `data/raw/ptshot-673/`.
+
+Two manual `curl` probes of the overall 2025–26 URL followed:
+- **Probe A** used the client's headers.
+- **Probe B** used the client's headers plus `x-nba-stats-origin`, `x-nba-stats-token`, keep-alive and no-cache, with numeric parameters set to 0.
+
+Both failed with `Recv failure: Operation timed out` after about 20 s, with HTTP status 000. Header choice therefore makes no difference. The only earlier NBA capture from this machine, the #170 postgame run on 2026-12-02, got `403 Forbidden` from `cdn.nba.com`.
+
+**Inferred:** NBA's edge network refuses connections from this network. The project treats that as the route being unavailable and does not route around it. The capture code stays in place in case access changes or the maintainer obtains a licensed source.
 
 ## 6. Use and next steps
 

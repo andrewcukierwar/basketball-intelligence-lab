@@ -1,7 +1,7 @@
 # Agent run: Synergy play types and closest-defender shot tables (#673)
 
 - **Date:** 2026-12-16
-- **Status:** Awaiting maintainer PtShot capture. The Synergy pin and build are complete. Code and docs are reviewed.
+- **Status:** The Synergy pin and build are complete. Code and docs are reviewed. The PtShot pilot (2026-12-17) was blocked at the network level, so the PtShot route is unavailable.
 - **Related issues:** #673 (related #48, #546, #547, #666, #672, #674)
 - **Branch / commit / PR:** `claude/issue-673-synergy-ptshot`
 
@@ -44,16 +44,16 @@ Constraints: agents never request NBA hosts (ADR-0051, robots.txt), and nothing 
 | `uv run ruff check .`, `ruff format --check .` | Pass |
 | `uv run mypy src/bil/data` | Pass. Full `mypy src` reports 7 pyarrow-stub errors, which also occur on `origin/main` in this environment (#715). |
 | Independent review (fresh Claude Opus subagent, exact staged diff) | One blocker: the 1 August turnover leaked 2019–20 into its bubble playoffs. Ten suggestions, including partition-check gaps, guard placement, metadata collisions, redirects, ordering, file modes and the unknown-ID policy. All fixed with tests, except the #672 helper adoption, which becomes a follow-up. A re-review in the same context confirmed the blocker resolved with no new blockers. Its one further suggestion, an upper bound on `origin_utc`, was then fixed in the lead with a test and not re-reviewed. |
-| Live PtShot capture | **Not run.** Agents may not request stats.nba.com. |
+| Live PtShot capture | **Agents did not run it**, because they may not request stats.nba.com. The maintainer pilot on 2026-12-17 timed out on 5 of 5 requests. Two manual `curl` probes, one with the client headers and one with full browser-style headers, also timed out (`Recv failure`). |
 
 ## Blockers and remaining risks
 
-- **PtShot headers and strings.** Whether this endpoint needs headers beyond ADR-0051's, and whether the range strings are exact, is not established. The 5-request pilot decides both.
+- **PtShot is blocked.** stats.nba.com timed out from the maintainer's network whatever headers were sent, and cdn.nba.com returned 403 on 2026-12-02. This is **Inferred** to be a network-level refusal. The project does not route around it. The range strings remain unverified.
 - **Synergy revisions.** Whether Synergy totals are revised after season end is not established, so the data stays retrospective tier.
 - **CI.** CI fails on unpinned mypy until #715 is resolved.
 
 ## Next actions
 
-1. Maintainer: run the PtShot pilot, then the full capture and build ([§5](../research/synergy-ptshot-673.md#5-maintainer-run)).
+1. PtShot: there is no route while NBA refuses this network. Revisit only if access changes or a licensed or permitted mirror appears ([§5](../research/synergy-ptshot-673.md#5-maintainer-run)).
 2. After the trial freeze, consider a dated daily capture of the in-season 2027 Synergy assets through the #256 mirror collector.
-3. Open a protocol issue for criterion 3 (role archetypes and a shot-difficulty prior) once the PtShot data exist.
+3. Open a protocol issue for criterion 3 after the trial freeze. Synergy role archetypes can be evaluated now. The shot-difficulty prior needs PtShot data.
