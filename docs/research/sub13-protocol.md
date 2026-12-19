@@ -37,3 +37,9 @@ Score all three stress seasons once on exactly shared keys. Use #536's original 
 For an **offline advance** require a passed development screen and, on both Gold pooled and Silver, point improvement of at least max(0.05, 1% relative) over each full reference with upper 95% paired week bound below zero. Require log loss degradation ≤0.001 versus each, absolute margin bias ≤1 and absolute win bias ≤0.02. Require at least 95% both-team report support per cohort. Otherwise retain the incumbent. Evaluate each hurdle jointly. Report sub-13 separately, with no rounding at the threshold. For a future superiority claim require fresh registration, sufficient paired power and witnessed coverage. Plan an absolute-target claim using an upper 95% bound below 13.
 
 Only after the decision file exists, run a separate #671 closing spread diagnostic on common game IDs. Use negative home spread. Report missing lines and the same-key model RMSE. Market diagnostics cannot modify forecasts or the decision.
+
+## Amendment 1 · December 19, 2026
+
+Opus identified a protocol mismatch in the first development screen (5445c29). Unlisted players who missed a recent game received a second participation discount. The [first screen](sub13-model.md#superseded-first-development-run) is exposed and superseded. No new Gold or Silver predictions had been scored.
+
+Define recently absent as zero minutes in at least one of the last three available team games. On a usable report only, remove the extra participation discount for these players. Explicit status still takes precedence. This is a hypothesis about return workloads. An omission does not establish medical clearance or participation. Freeze the corrected code, recompute the development decision, and use that decision even if the original screen performed better. All other rules remain fixed.
