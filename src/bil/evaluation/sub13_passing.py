@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from itertools import groupby
 from pathlib import Path
+from statistics import median
 from typing import NamedTuple
 
 import duckdb
@@ -29,6 +30,19 @@ FIRST = 2014
 PIN = "02fc966b8f5b860c7f67207f62c4e89f5f3312707d6036ac9f098ea64e365286"
 ARMS = ("box", "volume", "secondary")
 Matrix = NDArray[np.float64]
+# Earliest regular dates independently read from #487's pinned schedules with
+# lagged_tracking.season_opener. Never relax maturity if the first game drops out.
+OPENERS = {
+    2014: date(2014, 10, 28),
+    2015: date(2015, 10, 27),
+    2016: date(2016, 10, 25),
+    2017: date(2017, 10, 17),
+    2018: date(2018, 10, 16),
+    2019: date(2019, 10, 22),
+    2020: date(2020, 12, 22),
+    2021: date(2021, 10, 19),
+    2022: date(2022, 10, 18),
+}
 
 
 class Tracking(NamedTuple):
@@ -49,22 +63,25 @@ class Prior:
     box: dict[int, float]
     tracked: dict[int, tuple[float, float]]
     observed: frozenset[int]
+    audit: dict[str, float]
 
 
 def prior(year: int, opener: date, boxes: Iterable[Appearance], rows: Iterable[Tracking]) -> Prior:
     """Use the season *ending* in year for projections *starting* in year."""
     if not FIRST <= year <= DEV[-1] or opener.year != year:
         raise ValueError("invalid target season")
+    opener = min(opener, OPENERS[year])
     played: Counter[int] = Counter()
     assists: Counter[int] = Counter()
     seen = set()
     for line in boxes:
-        if line.season_type != "regular":
+        if line.season_type == "playoffs" and line.game_id.startswith("004"):
             continue
         pid = int(line.player_id)
         key = (line.game_id, pid)
         if (
-            not line.game_id.startswith(f"002{(year - 1) % 100:02d}")
+            line.season_type != "regular"
+            or not line.game_id.startswith(f"002{(year - 1) % 100:02d}")
             or line.game_date + timedelta(days=1) >= opener
             or key in seen
             or pid <= 0
@@ -86,6 +103,8 @@ def prior(year: int, opener: date, boxes: Iterable[Appearance], rows: Iterable[T
     }
     observed = set()
     eligible = []
+    minute_diffs = []
+    unlinked = 0
     for row in rows:
         if row.stage == "Playoffs":
             continue
@@ -105,7 +124,11 @@ def prior(year: int, opener: date, boxes: Iterable[Appearance], rows: Iterable[T
         ):
             raise ValueError("invalid tracking total or season")
         observed.add(row.player)
-        if row.passes >= 100 and row.player in box:
+        if row.player not in box:
+            unlinked += int(row.passes >= 100)
+            continue
+        minute_diffs.append(abs(row.minutes - played[row.player] / 60000))
+        if row.passes >= 100:
             eligible.append(row)
     if not eligible:
         raise ValueError("no eligible passing totals")
@@ -119,7 +142,17 @@ def prior(year: int, opener: date, boxes: Iterable[Appearance], rows: Iterable[T
         )
         for r in eligible
     }
-    return Prior(year, box, rates, frozenset(observed))
+    audit = {
+        "box_players": len(box),
+        "tracking_players": len(observed),
+        "joined": len(minute_diffs),
+        "eligible": len(eligible),
+        "at_least_100_passes_without_box": unlinked,
+        "median_absolute_minutes_gap": median(minute_diffs),
+        "max_absolute_minutes_gap": max(minute_diffs),
+        "absolute_minutes_gap_over_five": sum(v > 5 for v in minute_diffs),
+    }
+    return Prior(year, box, rates, frozenset(observed), audit)
 
 
 def load_priors(

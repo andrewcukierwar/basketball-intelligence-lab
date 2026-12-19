@@ -75,12 +75,17 @@ def test_prior_excludes_playoffs_and_does_not_mix_eligibility_or_seasons():
     assert expected == prior(
         2021,
         game().day,
-        [*b[::-1], replace(b[0], season_type="playoffs", ast=999)],
+        [*b[::-1], replace(b[0], game_id="0042000001", season_type="playoffs", ast=999)],
         [*t[::-1], t[0]._replace(stage="Playoffs", secondary=99)],
     )
     assert expected.box[1] == pytest.approx(18 * 6 / 600)
     # Player 3 has too few passes, player 4 no box. Neither affects the league rate.
     assert set(expected.tracked) == {1, 2}
+    assert expected.audit["at_least_100_passes_without_box"] == 1
+    assert expected.audit["joined"] == 3
+    off = prior(2021, game().day, b, [t[0]._replace(minutes=90), *t[1:]])
+    assert off.audit["absolute_minutes_gap_over_five"] == 1
+    assert off.audit["max_absolute_minutes_gap"] == 10
     assert expected.tracked[1] == pytest.approx((36 * 50 / 600 / 15, 100 * 2 / 700 / 0.5))
     assert expected.tracked[2] == pytest.approx((-36 * 50 / 600 / 15, -100 * 2 / 600 / 0.5))
     assert prior(2021, game().day, b, t[:2]).tracked == expected.tracked
@@ -104,6 +109,8 @@ def test_box_keys_and_dates_must_precede_the_first_forecast():
     b, t = boxes(), tracking()
     for bad in (
         b + b[:1],
+        [replace(b[0], season_type="playoffs"), *b[1:]],
+        [replace(b[0], game_date=date(2021, 10, 18)), *b[1:]],
         boxes(2022),
         [replace(b[0], ast=None)],
         [replace(b[0], ast=-1)],
