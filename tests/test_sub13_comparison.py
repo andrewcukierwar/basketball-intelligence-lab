@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+from datetime import date
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from bil.evaluation.sub13_comparison import absolute, hurdles, precision
+from bil.evaluation.sub13_baseline import Forecast
+from bil.evaluation.sub13_comparison import absolute, compare, hurdles, precision
 from bil.evaluation.sub13_stress import read_decision
+from bil.models.m12_direct_margin_v2 import GameExampleV2
+from bil.models.sub13_minutes import Workload
 
 DOCS = Path(__file__).resolve().parents[1] / "docs/research"
 
@@ -71,3 +75,44 @@ def test_superiority_is_required_against_each_control():
         ("win_bias", 0.021),
     ):
         assert not all(hurdles({**candidate, key: value}, ctrl, -0.1, 0.99).values())
+
+
+def test_decision_requires_development_and_each_control_in_each_cohort(monkeypatch):
+    monkeypatch.setattr("bil.evaluation.sub13_comparison.DRAWS", 64)
+    rows = [
+        GameExampleV2(
+            year * 10 + j,
+            f"{year}{j}",
+            year,
+            date(year, 11, 1 + 7 * j),
+            "H",
+            "A",
+            False,
+            (-1.0) ** j * (5 + j),
+            0,
+            0,
+            100,
+        )
+        for year in (2023, 2024, 2025)
+        for j in range(4)
+    ]
+    side = Workload({}, "reported", 0.0, 0.0, 0)
+    panel = {g.game_id: (side, side) for g in rows}
+    forecasts = {
+        key: {g.game_id: Forecast(g.margin * multiplier, 0.5) for g in rows}
+        for key, multiplier in (("candidate", 0.5), ("b", 0), ("ten", 0), ("matched", 0))
+    }
+    assert compare(rows, forecasts, panel, eligible=True)["decision"] == "offline_advance"
+    assert compare(rows, forecasts, panel, eligible=False)["decision"] == "retain"
+    for cohort in ({2023, 2024}, {2025}):
+        for arm in ("ten", "matched"):
+            tied = {k: dict(v) for k, v in forecasts.items()}
+            for g in rows:
+                if g.season in cohort:
+                    tied[arm][g.game_id] = forecasts["candidate"][g.game_id]
+            assert compare(rows, tied, panel, eligible=True)["decision"] == "retain"
+    with pytest.raises(ValueError, match="coverage"):
+        compare(rows, forecasts, {}, eligible=True)
+    forecasts["ten"].pop(rows[0].game_id)
+    with pytest.raises(ValueError, match="keys"):
+        compare(rows, forecasts, panel, eligible=True)
