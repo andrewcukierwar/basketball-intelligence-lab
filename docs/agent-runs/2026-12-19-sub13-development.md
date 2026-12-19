@@ -1,0 +1,7 @@
+# December 19 · Historical model selection
+
+- #726–729 · codex/sub13-model. Integrated reference and reports at 6e8af04 and b1cec13. See the #726 and #729 reference handoffs for private coverage and exact parity. Opus passed that diff.
+- The first screen (5445c29, 13.193 RMSE) was superseded. Opus B1 found a second discount on recently absent unlisted players. Amendment 1 and its test at a04c95d passed focused Opus re-review. Keep sub13-development.json solely as the rejected record.
+- The operative [development decision](../research/sub13-development-a1.json) is SHA-256 `23eada988d6cd11486b871a111ad5c6bd984f92bea85a29abe87405b140c39cc`. Command from the [model specification](../research/sub13-model.md) with a fresh development-a1.json output, from a clean tree. Do not edit the specification or protocol, which are hashed.
+- On 2,460 exposed 2021–23 games, Return won MAE in both seasons and reduced pooled MAE from 7.309 to 5.207. It assigned 92.40% of minutes to participants versus 94.52% for the status-weighted arm. Giving unlisted returners more minutes can overweight healthy scratches. Original B / Minutes / Rotation RMSE was 13.382 / 13.225 / 13.180. Rotation improved both seasons and log loss (0.62988 to 0.61976), so the locked challenger is Return plus Rotation.
+- Local workload and margin tests passed (11), as did strict mypy. No v2 changes, deployment or enrollment. The next step is the separate paired evaluation with both ten-arm references and a no-feedback price diagnostic.
