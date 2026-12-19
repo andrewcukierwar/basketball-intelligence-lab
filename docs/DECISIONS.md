@@ -1558,3 +1558,9 @@ V2 remains the event source of record.
     - No game lost a team that the strict parser had covered.
   - This supersedes ADR-0083's wording "the frozen `availability_report.py`". The module is pinned only at runtime, by `m12_rehearsal`, and the #704 repin captures it.
 - **Links:** [#709](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/709), [#710](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/710), [handoff](agent-runs/2026-12-16-issues-709-710.md), ADR-0083
+
+## ADR-0087 — Keep the full ten-arm reference after the matched-minutes comparison (#723)
+
+- **December 19, 2026 · Historical research only.** The [protocol](research/sub13-protocol.md) and amendment 1 select Return and Rotation on 2021–23. Keep the pure39 training history before reliable availability and every fallback game. When evaluating a new rotation, require both the original reference and identical rotations with the original full weights. Apply the absolute target independently.
+- **Experimental evidence.** The [3,680-game comparison](research/sub13-results.md) scored 13.863 against 14.096 original and 13.893 matched. The matched gain missed the required point reduction and interval in both cohorts. Preserve the negative result and withhold advancement. The capped workload forecast remains useful for research.
+- **Consequence.** Keep [#730](research/sub13-readiness.md) separate from #680. No live configuration, study window, incumbent or eligibility decision changes. Keep closing lines in the isolated post-decision evaluation only under ADR-0084.
