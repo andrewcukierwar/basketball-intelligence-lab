@@ -21,10 +21,11 @@ from bil.models.rapm.multiseason import REPO_ROOT, _git_head
 from bil.models.sub13_minutes import ARMS
 from bil.models.team_outcomes import BoxIndex
 
-VERSION = "sub13-historical-v1"
+VERSION = "sub13-historical-v1-amendment1"
 PROTOCOL = "docs/research/sub13-protocol.md"
 SOURCES = (
     PROTOCOL,
+    "docs/research/sub13-model.md",
     "src/bil/data/sub13_reports.py",
     "src/bil/models/sub13_minutes.py",
     "src/bil/evaluation/sub13_baseline.py",

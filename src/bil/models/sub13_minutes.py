@@ -58,13 +58,16 @@ def returning_weights(
     """Condition recent workload on playing without doubling a known absence penalty.
 
     The last three and ten team games carry equal weight for participation.
-    A named status replaces that estimate. Unlisted players keep a history prior.
+    Use the named factor if present. A recent absence with an otherwise
+    usable report removes the extra history penalty (amendment 1).
     Give conditional minutes 75% weight and pure39 25%. For explicitly listed
     players, apply their status multiplier once to the blend.
     """
     earlier = _earlier(index, season, team, day) or _earlier(index, season - 1, team, day)
-    lines = [index.minutes[gid, team] for _, gid in earlier]
+    lines = [index.minutes.get((gid, team), {}) for _, gid in earlier]
     totals = [math.fsum(line.values()) for line in lines]
+    if not totals or any(not math.isfinite(total) or total <= 0 for total in totals):
+        raise ValueError("invalid prior team minutes")
     weights: dict[int, float] = {}
     for pid, baseline in base.items():
         history = [
@@ -75,8 +78,9 @@ def returning_weights(
         if not positive:
             raise ValueError("pure39 player lacks prior minutes")
         conditional = math.fsum(positive) / len(positive)
-        if pid in statuses:
-            weights[pid] = (0.75 * conditional + 0.25 * baseline) * WEIGHTS[statuses[pid]]
+        if pid in statuses or 0.0 in history[-3:]:
+            factor = WEIGHTS[statuses[pid]] if pid in statuses else 1.0
+            weights[pid] = (0.75 * conditional + 0.25 * baseline) * factor
         else:
             active = 0.5 * sum(m > 0 for m in history) / len(history) + 0.5 * sum(
                 m > 0 for m in history[-3:]

@@ -45,3 +45,7 @@ Use the [same environment and paths](sub13-review.md#reproduce-725). The runner 
 | Rotation with Return | 13.772 | 12.588 | 13.193 | 0.62006 |
 
 **Superseded.** This run selected Rotation with Return. The prior comparator was already below 13 in 2022–23. The pooled score remains above 13. Opus found a mismatch in the unlisted return rule after this development run. This result is retained solely for audit. It cannot choose a stress arm. No Gold or Silver challenger was scored.
+
+## Amendment 1 · Operative Return rule
+
+The original rule above applies to unlisted players with positive minutes in every one of the last three available team games. If an unlisted player missed any of those games and the team has a usable report, use 0.75 C + 0.25 M. Listed status overrides the assumption. The absence features remain visible when a thin rotation forces a pure39 fallback. The rotation probability fit includes the uncorrected 2012 warm season and uses the frozen normal fallback when fewer than 200 prior calibration rows exist. See [the amendment](sub13-protocol.md#amendment-1--december-19-2026). Store the corrected decision separately.

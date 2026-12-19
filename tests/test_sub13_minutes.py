@@ -4,11 +4,11 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from bil.data.sub13_reports import Report, _Block
 
+from bil.data.sub13_reports import Report, _Block
 from bil.evaluation.sub13_workload import minute_errors, select_minutes, workloads
 from bil.models.m12_direct_margin_v2 import GameExampleV2
-from bil.models.sub13_minutes import ARMS, allocate, project
+from bil.models.sub13_minutes import ARMS, allocate, project, returning_weights
 from bil.models.team_outcomes import BoxIndex
 
 DAY = date(2023, 2, 1)
@@ -118,3 +118,21 @@ def test_union_and_decision():
     assert select_minutes(dev) == "pure39"
     with pytest.raises(ValueError):
         select_minutes({**dev, "2023": {}})
+
+
+def test_missing_one_recent_game_conditions_on_return_but_status_wins():
+    index, report = inputs()
+    # Player one sat for five, player nine has only just become a regular.
+    unlisted = returning_weights(index, 2022, "H", DAY, {1: 15.0, 9: 15.0}, {})
+    assert unlisted[1] == 0.75 * 30 + 0.25 * 15
+    assert unlisted[9] == 0.75 * 30 * (0.5 * 0.5 + 0.5) + 0.25 * 15
+    named = returning_weights(index, 2022, "H", DAY, {1: 15.0}, {1: "questionable"})
+    assert named[1] == 0.5 * unlisted[1]
+    assert project(index, 2022, "H", DAY, None).minutes["return"][1] == 15
+    # Missing only game seven is inside the last-three window.
+    index.minutes["7", "H"][10] = index.minutes["7", "H"].pop(4)
+    assert returning_weights(index, 2022, "H", DAY, {4: 27.0}, {})[4] == 0.75 * 30 + 0.25 * 27
+    assert returning_weights(index, 2022, "H", DAY, {4: 27.0}, {4: "out"})[4] == 0
+    index.minutes["7", "H"].clear()
+    with pytest.raises(ValueError, match="prior team minutes"):
+        returning_weights(index, 2022, "H", DAY, {4: 27.0}, {})
