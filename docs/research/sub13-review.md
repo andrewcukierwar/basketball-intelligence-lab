@@ -48,3 +48,18 @@ The locked baseline passed Ruff lint and formatting, strict mypy (338 sources) a
 3. Forecast conditional workloads for returning players and simultaneous absences. Separate minutes accuracy from margin improvement. Test a warm player/context head and a team correction accounting for the rotation that generated prior results.
 4. Compare against frozen v2, all original arms, the full ensemble and the full ensemble with the same minutes. Freeze the development decision before Gold and Silver. Report uncertainty and absolute distance to 13 even on failure.
 5. Prove input and scoring parity on a replay, measure power and report a go/no-go recommendation for a separate prospective shadow. Keep a failed candidate out of enrollment. Leave unrelated data captures, M13, paid feeds and all deployments out of scope.
+
+## Reproduce #725
+
+Use the [locked environment](../../README.md#development-setup) and private M11 and #684 inputs. Choose a new private output directory. The original fixture under a temporary path had lost its manifest and NPZs, so this audit rebuilt it. The selected-only command omits the unused turnover fits. Use the [full #686 procedure](m12-v2-game-issue-686.md) for the turnover ablation.
+
+```sh
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 VECLIB_MAXIMUM_THREADS=2
+M11="$ROOT/data/processed/m11/issue-349-m11-final"
+python -m bil.evaluation.m12_reference --data "$ROOT/data" --benchmark "$M11/m11" \
+    --analysis "$M11/analysis.json" --output "$OUT/reference"
+python -m bil.evaluation.sub13_baseline --data "$ROOT/data" \
+    --ratings "$V2/684/final-r1/ratings.csv" --fixture "$OUT/reference"
+```
+
+Here `ROOT` is the data-bearing checkout, `V2` the existing private v2 output directory and `OUT` a separate private directory. Reproduction requires the #536 canonical manifest, the #684 ratings file pinned in the module, verified extended box sources and the context ledger. See [the protocol](sub13-protocol.md) for selection rules.
