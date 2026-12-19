@@ -1,8 +1,26 @@
-# Forward decision for the sub-13 challenger
+# M12 targets and forward readiness
 
 **No-go on December 19, 2026 · #730 · [Historical evidence](sub13-results.md) · [Tracker #723](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/723)**
 
 Keep the ten-arm incumbent. Register no games. This is a separate research decision. It changes no job, signed schedule, trial, cutoff or [#680 lean-control registration](m12-preregistration-v2-issue-680.md).
+
+## Updated research targets
+
+**December 19, 2026 · Applies to future work.** Keep forecasting the final home margin including overtime 30 minutes before the scheduled tip. Use **Ten + Return** as the research benchmark. This is the original ten-arm ensemble with its weights fixed and the projected minutes updated from the T−30 injury report. Retain the registered incumbent until fresh evidence supports a change.
+
+| Question | Measure on the same games | Current historical result |
+| --- | --- | --- |
+| Do the updated minutes help the ensemble? | Ten + Return minus original Ten | 13.893 − 14.096 = **−0.203** |
+| Does the new model add value with those minutes? | Rotation + Return minus Ten + Return | **−0.030** with paired weekly 95% interval **−0.111 to +0.053** |
+| How far is the forecast from the closing spread? | Frozen T−30 prediction RMSE minus closing RMSE | Rotation + Return **+0.194** (95% **+0.100 to +0.288**). Ten + Return **+0.224**. |
+
+These are [exposed historical results](sub13-results.md) on 3,680 games. Negative differences favor the first model. The first row is a descriptive comparison. The second row's interval cannot establish the first row's uncertainty.
+
+1. **Decide on paired improvement.** For a new model, aim for a 0.20 RMSE reduction against Ten + Return when planning sample size. Keep the existing minimum of the greater of 0.05 points and 1% of each control's RMSE, with the paired weekly 95% upper endpoint below zero. That minimum is about 0.139 at 13.893. Retain the original Ten control and the safety checks below. If a candidate changes minutes, also compare against Ten with those exact minutes. Predeclare the comparisons and estimate joint power for the actual set of controls.
+2. **Track the closing gap toward zero.** Compute it only after the model decision, using the [isolated closing evaluator](sub13-results.md#closing-spread-after-the-decision). Report coverage, missing lines and paired uncertainty on the intersection. Do not exclude games without lines from the main evaluation. The close can use later information. A gap of zero means equal RMSE on the common games. Neither the close nor its residuals can guide model training, calibration, tuning or selection.
+3. **Keep 13 as a stretch goal.** Report absolute RMSE, season variation and uncertainty. Beating 13 on the historical sample would require beating the closing spread by roughly 0.67 RMSE. A closing price does not set a mathematical error floor. A claim below 13 still needs an independently powered future test.
+
+The original [#729 decision](sub13-results.md#decision-and-uncertainty), the [#738 screen](sub13-passing-protocol.md) and every prospective registration keep their original rules.
 
 ## What blocks a future test
 
@@ -50,11 +68,13 @@ With an effect below the practical hurdle, more weeks reduce the chance of passi
 3. Count a late, invalid, ambiguous or unmatched bundle as a miss for all arms. Keep all misses in the coverage denominator. Score exactly the common eligible games and show all miss reasons. Require at least 95% complete bundles and 95% both-team support, at least 20 nonempty weeks, and a predeclared game count powered for both controls with at least 80% estimated joint passage under defensible effects and observed delivery loss. Insufficient information yields no claim. A separate absolute claim needs its own power calculation.
 4. During collection inspect receipt and integrity counts only. Allow the locked rolling update on strictly matured prior labels. Freeze official final scores including OT under the agreed revision deadline. Grade once after the fixed end, no interim score looks or optional extension. Test paired weeks, full reference and same-minute reference, 1%/0.05 minimum, upper bound below zero, log-loss harm ≤0.001, absolute margin bias ≤1 point and absolute home-win bias ≤0.02. Retain the registered safety slices. Report absolute RMSE separately with upper bound strictly below 13 for a sub-13 claim. Require independent score reproduction.
 
-## What the two follow-ups ruled out
+## What the development tests showed
 
 The suggested shooting adjustment ran as [#734](sub13-form-results.md) at fixed Return minutes. It failed development against Rotation and the raw-error alternative. The independent [#735 workload test](sub13-role-results.md) improved minute MAE by 13.9% and left margin RMSE effectively unchanged. Keep those negative game results and leave the three stress seasons sealed. The workload improvement can support future player-minute research.
 
-## The size of the next signal
+The [#738 lagged passing test](sub13-passing-results.md) found no useful incremental margin improvement from last season's secondary assists. Adding the rate to pass volume changed RMSE by +0.0010. All three experiments are complete. The per-game tracking proposal remains separate.
+
+## The size of the stretch goal
 
 The original ensemble had MSE 198.694, the same-minute ensemble 193.014 and the challenger 192.177. On the historical sample the challenger closed **21.95%** of the original gap to 169. Changing only the ensemble's minutes recovered **87.15%** of the challenger's MSE improvement. That is a descriptive comparison, with no causal allocation implied.
 
@@ -62,6 +82,7 @@ Let *e* equal the actual margin minus the challenger, and *x* the change to the 
 
 ## Recommended order for the next proposal
 
-1. **Establish genuinely earlier evidence.** Prioritize the existing [per-game tracking and hustle work #672](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/672) if permitted, dated snapshots become available. Verify dates, revisions, publication times, team identities and support before deriving a single feature. An end-of-season table cannot describe earlier games in that season. Keep unsupported teams in the denominator. Keep price data isolated.
-2. **Test one incremental mechanism with minutes locked.** A candidate hypothesis is that a rotation's history of secondary assists per pass predicts future scoring beyond its current player ratings. The [#672 proposed schema](https://github.com/andrewcukierwar/basketball-intelligence-lab/pull/714) includes both fields. Predefine the minimum exposure and shrinkage. Withhold the experiment if those fields or clocks are unavailable. Compare one opponent-adjusted prediction against unchanged Rotation and an otherwise identical prior-box baseline. Use only past games. Hold the roster, minutes, fit dates and calibration fixed. Require improvement in both development years and a paired interval supporting a useful margin gain. Design for at least 0.20 over the stronger full reference before committing to a powered relative trial. That alone would still miss the absolute target.
-3. **Run a separate, gated forward study only after qualification.** Keep the [delivery and evidence requirements](#requirements-for-a-new-proposal) intact. A new enrollment decision needs an untouched future schedule, all producers and witnessed dry runs. The failed burn-in cannot be repaired retroactively. An unavailable data source or unsupported producer leaves the proposal blocked.
+1. **Isolate the minutes change first.** Compare Ten + Return directly with the original Ten before considering any new model. Hold the ensemble weights, ratings and forecast cutoff fixed. The historical 0.203 gain warrants a separate test despite the failed Rotation comparison. Require paired improvement over original Ten and check calibration, coverage and fallbacks on a fresh schedule before promoting the change. No producer or incumbent was switched.
+2. **Restore verifiable delivery before a trial.** The isolated [#724 rehearsal](m12-offline-sealer-recovery-issue-724.md) worked offline. A separately approved installation, live-equivalent replay of all controls and a new independently witnessed burn-in are still needed. Preserve the original misses, apply the [forward requirements](#requirements-for-a-new-proposal) and freeze each comparison before enrollment.
+3. **Separate faster information from a better model.** The T−90 diagnostic was 13.910 versus 13.863 at T−30. To study later status changes, record confirmed starters and late scratches with independent receipt times. Compare identical models on a separate, predeclared later clock and on T−30. Never backfill late news into the T−30 forecast. The observed difference does not establish what a later cutoff would gain.
+4. **Prioritize changes in roles and opponents over more single-stat tests.** With the clock fixed, distinguish roster changes and long absences from a stable rotation. A future proposal could test whether available player combinations interact with an opponent’s rim protection or spacing. Keep minutes fixed for that comparison. No stress retuning. Defer daily tracking work under [#672](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/672) until permitted data exist. A backfill can support explicitly retrospective research. Only a receipt before the forecast cutoff can support an as-of claim.

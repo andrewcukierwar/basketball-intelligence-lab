@@ -6,9 +6,11 @@ Basketball Intelligence Lab (BIL) is an independent, research-first Python proje
 
 ## Current focus — M12 original model research
 
-The [historical challenger](docs/research/sub13-results.md) scored **13.863 margin RMSE** on 3,680 exposed regular-season games. The [baseline review](docs/research/sub13-review.md) reproduced 14.096 for the full ten-arm ensemble. With the challenger's projected minutes, the ensemble reached 13.893, leaving an uncertain 0.030 gain. The [protocol](docs/research/sub13-protocol.md) retains the incumbent.
+The [updated targets](docs/research/sub13-readiness.md#updated-research-targets) are to beat **Ten + Return** on the same games and track the gap to the closing spread toward zero. Ten + Return uses the full ten-arm ensemble with minutes projected from injury reports 30 minutes before scheduled tip. Closing spreads are evaluated only after the model decision. Sub-13 RMSE remains a stretch goal.
 
-On the separate development seasons, [learning from earlier absences](docs/research/sub13-role-results.md) cut player-minute MAE from 5.207 to 4.484. Game RMSE stayed flat. A [shooting adjustment](docs/research/sub13-form-results.md) also failed its margin test. See the [forward decision and next steps](docs/research/sub13-readiness.md) and [tracker #723](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/723).
+On [3,680 exposed games](docs/research/sub13-results.md), the original ensemble scored 14.096 margin RMSE. Changing the projected minutes brought it to **13.893**. Rotation + Return reached 13.863, an uncertain further gain of 0.030. The closing spread scored 13.669. [Tracker #723](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/723) prioritizes a direct test of the minutes change.
+
+On separate development seasons, [learning from earlier absences](docs/research/sub13-role-results.md) cut player-minute MAE from 5.207 to 4.484. Game RMSE stayed flat. Neither the [shooting adjustment](docs/research/sub13-form-results.md) nor [last season’s passing](docs/research/sub13-passing-results.md) cleared its margin test. See the [code review](docs/research/sub13-review.md) and [original protocol](docs/research/sub13-protocol.md).
 
 **The ten-arm ensemble remains the incumbent.** On 2,455 previously inspected Gold games, margin RMSE was 13.934 for the [ensemble](docs/research/m11-final-comparative-study.md) and 14.093 for the [original direct model](docs/research/m12-direct-margin-issue-570.md). The [prospective decision](docs/research/m12-decision-issue-574.md) was inconclusive. No trial games were enrolled and no challenger was adopted.
 
