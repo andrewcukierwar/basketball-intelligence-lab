@@ -6,6 +6,8 @@ Basketball Intelligence Lab (BIL) is an independent, research-first Python proje
 
 ## Current focus — M12 original model research
 
+The [sub-13 review](docs/research/sub13-review.md) reproduces 14.096 for the ten-arm ensemble and 14.122 for the selected v2 challenger on 3,680 exposed regular-season games. [Tracker #723](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/723) and the [experiment protocol](docs/research/sub13-protocol.md) cover historical availability and the matched-minutes comparison.
+
 **The ten-arm ensemble remains the incumbent.** On 2,455 previously inspected Gold games, margin RMSE was 13.934 for the [ensemble](docs/research/m11-final-comparative-study.md) and 14.093 for the [original direct model](docs/research/m12-direct-margin-issue-570.md). The [prospective decision](docs/research/m12-decision-issue-574.md) was inconclusive. No trial games were enrolled and no challenger was adopted.
 
 Start with the [research tracker #635](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/635), [proposed roadmap](docs/research/post-m12-roadmap.md), [evidence and code audit](docs/research/post-m12-evidence.md) and [cross-sport research](docs/research/post-m12-transfer.md). The [M12 tracker](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), [research contract](docs/research/m12-contract.md) and [benchmark corrections](docs/research/m11-final-supplement-v1.md) preserve the original questions and decision rules.
@@ -85,17 +87,17 @@ Agent session handoffs live in [docs/agent-runs/](docs/agent-runs/README.md); us
 
 ## Development setup
 
-The repository begins as a lightweight Python research scaffold; modeling and ingestion dependencies will be added based on verified requirements.
+Use an isolated environment for development. Scheduled jobs need their own dependencies and can break when a checkout environment is resynced.
 
 Requirements: Python 3.11+ (CI uses 3.12). Recommended: [uv](https://docs.astral.sh/uv/).
 
-    uv sync --locked --extra dev --extra pilot --extra rapm --extra pulse
+    uv sync --locked --extra dev --extra pilot --extra rapm --extra openrapm --extra pulse --extra availability
     uv run pytest
     uv run ruff check .
     uv run ruff format --check .
     uv run mypy src
 
-The `pulse` extra (LightGBM, XGBoost, CatBoost) needs the OpenMP runtime on macOS: `brew install libomp`. The committed `uv.lock` pins the local development environment. CI installs the same extras with pip on Python 3.12. The [pilot guide](docs/data-pilot.md) and [synthetic RAPM guide](docs/research/rapm-synthetic.md) describe how to reproduce the research checks.
+The `pulse` extra (LightGBM, XGBoost, CatBoost) needs the OpenMP runtime on macOS: `brew install libomp`. The committed `uv.lock` pins the local development environment. CI uses locked uv on Python 3.12 with the same extras except availability. The [pilot guide](docs/data-pilot.md) and [synthetic RAPM guide](docs/research/rapm-synthetic.md) describe how to reproduce the research checks.
 
 ## Research standards
 
