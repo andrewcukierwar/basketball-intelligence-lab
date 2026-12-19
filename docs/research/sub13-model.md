@@ -24,3 +24,24 @@ python -m bil.evaluation.sub13_development --data "$ROOT/data" \
 ```
 
 Use the [same environment and paths](sub13-review.md#reproduce-725). The runner requires a clean source tree and exclusive output outside the repository. Record its SHA-256 before stress.
+
+## Superseded first development run
+
+**Experimental.** The clean pre-score commit 5445c29 produced [the aggregate decision](sub13-development.json) with SHA-256 `beb46d4a0c1c9ff97d927c65c3be309aa8259a5fe6f8bae332df915e742d8298`. Both development seasons had 1,230 games. The corrected ratings have development-tuned ancestry.
+
+| Minutes rule | MAE | RMSE | Minute share on participants | Margin RMSE with B head |
+|---|---:|---:|---:|---:|
+| pure39 | 7.309 | 10.244 | 83.51% | 13.382 |
+| Out only | 5.541 | 8.195 | 94.31% | 13.230 |
+| Status weighted | 5.552 | 8.169 | 94.52% | 13.231 |
+| Return | 5.178 | 7.648 | 94.78% | 13.228 |
+
+**First screen.** Return was selected. It had the lowest workload MAE and beat pure39 in each season. Out-only removal captured almost all the margin gain before any team correction. Of 4,920 team-games, 38 lacked a team report, four had a tip change and one lacked enough available players. All stayed in the score.
+
+| Model | 2021–22 RMSE | 2022–23 RMSE | Pooled RMSE | Pooled log loss |
+|---|---:|---:|---:|---:|
+| Original B | 13.980 | 12.755 | 13.382 | 0.62988 |
+| B with Return | 13.800 | 12.631 | 13.228 | 0.62173 |
+| Rotation with Return | 13.772 | 12.588 | 13.193 | 0.62006 |
+
+**Superseded.** This run selected Rotation with Return. The prior comparator was already below 13 in 2022–23. The pooled score remains above 13. Opus found a mismatch in the unlisted return rule after this development run. This result is retained solely for audit. It cannot choose a stress arm. No Gold or Silver challenger was scored.
