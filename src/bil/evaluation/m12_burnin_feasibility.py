@@ -45,7 +45,7 @@ def assess(
             verify_fn=verify_fn,
             now=cutoff,
         )
-        verified = remaining = awaiting_receipt = missed = 0
+        verified = remaining = awaiting_receipt = unresolved = missed = 0
         for game in report["games"]:
             game_id = game["game_id"]
             if game_id in seen:
@@ -67,9 +67,14 @@ def assess(
             # A pre-existing on-time seal may still obtain its first receipt.
             # #678 never replaces an existing token or backfills a missing seal.
             directory = sealer_root / day.isoformat() / game_id
-            if receipt["binding"]["ok"] and not (directory / "forecast.tsr").exists():
+            if receipt["binding"]["ok"]:
+                if (directory / "forecast.tsr").exists() or receipt["ok"]:
+                    # A verifier outage or stale funnel is not proof of a permanent
+                    # miss. Preserve an optimistic bound without crediting a seal.
+                    unresolved += 1
+                    continue
                 payload = json.loads((directory / "forecast.json").read_text())
-                deadline = datetime.fromisoformat(payload["frozen_at"]) + DEFAULT_TIMESTAMP_SLA
+                deadline = burnin._aware(payload["frozen_at"], "frozen_at") + DEFAULT_TIMESTAMP_SLA
                 if cutoff <= deadline:
                     awaiting_receipt += 1
                     continue
@@ -83,6 +88,7 @@ def assess(
                 "missed": missed,
                 "remaining": remaining,
                 "awaiting_receipt": awaiting_receipt,
+                "unresolved": unresolved,
             }
         )
 
@@ -100,6 +106,7 @@ def assess(
         "verified": sum(int(d["verified"]) for d in days),
         "remaining": sum(int(d["remaining"]) for d in days),
         "awaiting_receipt": sum(int(d["awaiting_receipt"]) for d in days),
+        "unresolved": sum(int(d["unresolved"]) for d in days),
         "missed": len(missed_deadlines),
         "maximum_achievable": maximum,
         "maximum_fraction": maximum / total,

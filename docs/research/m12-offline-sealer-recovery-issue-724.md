@@ -16,15 +16,16 @@ archive with the approved revision before executing any code from it.
 Stop if the revision, diff or expected interpreter differs.
 
 ```bash
+set -euo pipefail
 root="/Volumes/Mini SSD/code/basketball-intelligence-lab"
 runtime="$HOME/Library/Application Support/Basketball Intelligence Lab/availability-170-daily/runtime"
 plist="$HOME/Library/LaunchAgents/com.basketball-intelligence-lab.availability-170-daily.plist"
 revision=b2d4e249e059c90c3231901e98faceb17bba6878
 scratch="$(mktemp -d)"
 plutil -p "$plist"
-test "$(cat "$runtime/REVISION")" = "$revision" &&
-  git archive "$revision" src/bil | tar -x -C "$scratch" &&
-  diff -qr "$scratch/src/bil" "$runtime/src/bil"
+test "$(cat "$runtime/REVISION")" = "$revision"
+git archive "$revision" src/bil | tar -x -C "$scratch"
+diff -qr "$scratch/src/bil" "$runtime/src/bil"
 shasum -a 256 "$plist" uv.lock
 ```
 
@@ -32,7 +33,10 @@ The installed plist points at the checkout environment. Diagnose it
 without syncing it. On Dec 19 this returned **2** for missing NumPy.
 
 ```bash
-"$root/.venv/bin/python" -I -B scripts/m12_sealer_recovery.py --runtime "$runtime" --check
+probe=0
+"$root/.venv/bin/python" -I -B scripts/m12_sealer_recovery.py --runtime "$runtime" --check || probe=$?
+echo "Current interpreter check exited $probe"
+test "$probe" = 0 || test "$probe" = 2
 ```
 
 Build a separate disposable candidate and stop on any failure. The
@@ -76,7 +80,10 @@ upper bound still allows 95%. Only #704 can evaluate the actual gate.
 The last eligible freeze instant is T−25 inclusive. Stale pending entries
 and absent game directories become misses after that instant. An existing
 bound seal awaiting its first receipt gets an optimistic allowance through
-freeze + 24 hours, with no credit until verified. The diagnostic assumes
+freeze + 24 hours, with no credit until verified. An on-time bound payload with
+a token or positive verification but missing the full #704 check is unresolved.
+The upper bound includes these cases, even when the token might be invalid.
+Investigate the verifier and funnel before relying on them. The diagnostic assumes
 perfect future coverage and makes no claim about future job or TSA uptime.
 
 ## Rollback and verification
@@ -86,7 +93,8 @@ candidate and retry with a new scratch path. Never point a job at scratch.
 
 A live change requires separate approval. Preserve the old plist, hashes,
 job state and runtime, prepare a persistent private environment in its final
-location and repeat the offline checks. Limit the reviewed change to the
+location and repeat the offline checks. Compare the #55 PDF dependency version
+with the locked pypdf version before any switch. Limit the reviewed change to the
 interpreter and the archive-only Python path. Keep the existing cadence,
 inputs, outputs and archive. The installer with `--install` replaces the
 archive and is unsuitable for this dependency-only repair.

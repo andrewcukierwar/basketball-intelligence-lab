@@ -93,7 +93,9 @@ def test_existing_bound_seal_can_still_receive_a_receipt_but_never_counts_early(
     assert after["maximum_achievable"] == 0
     assert after["unreachable_after_et"] == expiry.isoformat()
     (directory / "forecast.tsr").write_bytes(b"invalid")
-    assert feasibility.assess([_row(1)], tmp_path, TIP)["missed"] == 1
+    unresolved = feasibility.assess([_row(1)], tmp_path, TIP)
+    assert unresolved["missed"] == unresolved["verified"] == 0
+    assert unresolved["unresolved"] == unresolved["maximum_achievable"] == 1
 
 
 def test_receipt_requires_game_binding_and_must_predate_observation(tmp_path):
@@ -121,3 +123,15 @@ def test_invalid_denominators_and_clocks_fail_closed(tmp_path, capsys):
     (tmp_path / "pin.json").write_text("{}")
     assert feasibility.main(["--denominator-dir", str(tmp_path)]) == 2
     assert "original Dec 14" in capsys.readouterr().err
+
+
+def test_stale_funnel_does_not_prove_an_irrecoverable_miss(tmp_path):
+    directory = _seal(tmp_path)
+    (directory.parent / "funnel.json").write_text('{"games": {}}')
+
+    def verified(_root, day):
+        return {"results": [{"game_id": directory.name, "ok": True, "signed_at": TIP.isoformat()}]}
+
+    result = feasibility.assess([_row(1)], tmp_path, TIP + timedelta(days=2), verify_fn=verified)
+    assert result["verified"] == result["missed"] == 0
+    assert result["unresolved"] == 1

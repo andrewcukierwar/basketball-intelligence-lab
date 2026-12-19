@@ -132,7 +132,14 @@ def main() -> int:
             prepare(runtime, args.prepare)
         else:
             check(runtime)
-    except (ImportError, OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except (
+        AttributeError,
+        ImportError,
+        OSError,
+        SyntaxError,
+        ValueError,
+        subprocess.CalledProcessError,
+    ) as exc:
         print(f"offline sealer check failed ({sys.executable}): {exc}", file=sys.stderr)
         return 2
     return 0
