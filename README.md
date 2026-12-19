@@ -6,7 +6,9 @@ Basketball Intelligence Lab (BIL) is an independent, research-first Python proje
 
 ## Current focus — M12 original model research
 
-The [historical challenger](docs/research/sub13-results.md) scored **13.863 margin RMSE** on 3,680 exposed regular-season games. The [baseline review](docs/research/sub13-review.md) reproduced 14.096 for the full ten-arm ensemble. With the challenger's projected minutes, the ensemble reached 13.893, leaving an uncertain 0.030 gain. The [protocol](docs/research/sub13-protocol.md) retains the incumbent. A [shooting adjustment](docs/research/sub13-form-results.md) failed its development test. Read the [forward no-go](docs/research/sub13-readiness.md) and [tracker #723](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/723).
+The [historical challenger](docs/research/sub13-results.md) scored **13.863 margin RMSE** on 3,680 exposed regular-season games. The [baseline review](docs/research/sub13-review.md) reproduced 14.096 for the full ten-arm ensemble. With the challenger's projected minutes, the ensemble reached 13.893, leaving an uncertain 0.030 gain. The [protocol](docs/research/sub13-protocol.md) retains the incumbent.
+
+On the separate development seasons, [learning from earlier absences](docs/research/sub13-role-results.md) cut player-minute MAE from 5.207 to 4.484. Game RMSE stayed flat. A [shooting adjustment](docs/research/sub13-form-results.md) also failed its margin test. See the [forward decision and next steps](docs/research/sub13-readiness.md) and [tracker #723](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/723).
 
 **The ten-arm ensemble remains the incumbent.** On 2,455 previously inspected Gold games, margin RMSE was 13.934 for the [ensemble](docs/research/m11-final-comparative-study.md) and 14.093 for the [original direct model](docs/research/m12-direct-margin-issue-570.md). The [prospective decision](docs/research/m12-decision-issue-574.md) was inconclusive. No trial games were enrolled and no challenger was adopted.
 
