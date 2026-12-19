@@ -8,7 +8,7 @@ import pytest
 
 from bil.data.sub13_reports import Report, _Block
 from bil.evaluation import sub13_role as role
-from bil.evaluation.sub13_role_screen import game_mae, gates, mean_interval, verdict
+from bil.evaluation.sub13_role_screen import game_mae, gates, mean_interval, pool_coverage, verdict
 from bil.evaluation.sub13_rotation import Game
 from bil.evaluation.sub13_workload import workloads
 from bil.models.team_outcomes import BoxIndex
@@ -117,7 +117,11 @@ def test_checkpoint_labels_are_read_only_after_maturity(monkeypatch):
     forecast, counts = role.learn(games, index, reports, panel)
     # At the second Monday (D+7), only games D and D+5 have matured.
     assert [s[0][0] for s in calls] == [14, 35]
-    assert counts == {"warmup": 3, "predicted": 3, "unsupported": 6, "fits": 2}
+    assert (
+        counts["2021"]
+        == counts["pooled"]
+        == {"warmup": 3, "predicted": 3, "unsupported": 6, "fits": 2}
+    )
     assert all(forecast[g.game_id][1] == panel[g.game_id][1] for g in games)
     assert all(forecast[g.game_id] == panel[g.game_id] for g in games[:3])
     assert forecast[games[3].game_id] != panel[games[3].game_id]
@@ -136,7 +140,7 @@ def test_actual_fit_invariant_to_current_and_future_lines(monkeypatch):
     monkeypatch.setattr(role, "MIN_ROWS", 100)
     first = workloads(games, index, reports)
     before, counts = role.learn(games, index, reports, first)
-    assert counts["fits"] > 0
+    assert counts["pooled"]["fits"] > 0
     for g in games[26:]:
         index.minutes[g.game_id_str, "H"][1] = 0.5
     reports.pop(games[-1].game_id)
@@ -158,6 +162,13 @@ def test_common_union_and_unequal_week_sizes():
     before = game_mae(g, panel, index)
     index.minutes[g.game_id_str, "H"][1111] = 90
     assert game_mae(g, panel, index) != before
+    coverage = pool_coverage(games, panel, index)
+    assert coverage["participant_games_outside_pool"] == coverage["team_games_missing_players"] == 1
+    assert coverage["actual_minutes_outside_pool"] == pytest.approx(60)
+    assert coverage["confirmed_out_player_games_supported"] == 6
+    assert coverage["confirmed_out_pure39_minutes_supported"] == pytest.approx(
+        sum(panel[row.game_id][0].lost for row in games)
+    )
     delta = {g.game_id: x for g, x in zip(games, (-3.0, -3.0, 0.0), strict=True)}
     interval = mean_interval(games, delta)
     assert interval["delta_mae"] == -2 and interval["ci95"] == [-3, 0]

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from itertools import groupby
@@ -159,7 +159,7 @@ def reconcile(team: TeamRows, delta: Vector) -> Workload | None:
 
 def learn(
     games: Sequence[Game], index: BoxIndex, reports: Mapping[int, Report], panel: Panel
-) -> tuple[dict[int, Pair], dict[str, int]]:
+) -> tuple[dict[int, Pair], dict[str, dict[str, int]]]:
     """Only read training outcomes as their teams leave the maturity queue."""
     if (
         not games
@@ -174,9 +174,10 @@ def learn(
     x: list[Features] = []
     y: list[float] = []
     changed: dict[tuple[int, str], Workload] = {}
-    counts: Counter[str] = Counter()
+    usage: dict[int, Counter[str]] = defaultdict(Counter)
     for _, group in groupby(games, key=lambda g: g.week_monday_ord):
         batch = list(group)
+        counts = usage[batch[0].season]
         cutoff = batch[0].day.toordinal()
         while pending and pending[0].game.known_ord < cutoff:
             team = pending.popleft()
@@ -233,4 +234,7 @@ def learn(
         )
         for g in games
     }
-    return result, dict(counts)
+    pooled: Counter[str] = Counter()
+    for season in usage.values():
+        pooled.update(season)
+    return result, {**{str(y): dict(c) for y, c in usage.items()}, "pooled": dict(pooled)}

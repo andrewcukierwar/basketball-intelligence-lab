@@ -34,6 +34,7 @@ SOURCES = (
     "docs/research/sub13-role-protocol.md",
     "src/bil/evaluation/sub13_role.py",
     "src/bil/evaluation/sub13_role_screen.py",
+    "tests/test_sub13_role.py",
 )
 PERIODS = {"2021", "2022", "pooled"}
 
@@ -43,6 +44,32 @@ def game_mae(game: Game, panel: Panel, index: BoxIndex) -> float:
         minute_errors(side, oracle_minutes(index, game.game_id_str, team))["return"][0]
         for side, team in zip(panel[game.game_id], (game.home_team, game.away_team), strict=True)
     )
+
+
+def pool_coverage(games: Sequence[Game], panel: Panel, index: BoxIndex) -> dict[str, float]:
+    """Descriptive only. Use the original roster after all forecasts are frozen."""
+    outs = missing = affected = 0
+    unavailable = unprojected = 0.0
+    for g in games:
+        for side, team in zip(panel[g.game_id], (g.home_team, g.away_team), strict=True):
+            pool = side.minutes["pure39"]
+            if side.reason == "reported":
+                # On supported sides only Outs were removed from original Return.
+                outs += len(pool.keys() - side.minutes["return"].keys())
+                unavailable += side.lost
+            actual = oracle_minutes(index, g.game_id_str, team)
+            absent = actual.keys() - pool.keys()
+            missing += len(absent)
+            affected += int(bool(absent))
+            unprojected += sum(actual[p] for p in absent)
+    return {
+        "team_games": 2 * len(games),
+        "confirmed_out_player_games_supported": outs,
+        "confirmed_out_pure39_minutes_supported": unavailable,
+        "team_games_missing_players": affected,
+        "participant_games_outside_pool": missing,
+        "actual_minutes_outside_pool": unprojected,
+    }
 
 
 def mean_interval(games: Sequence[Game], delta: Mapping[int, float]) -> dict[str, Any]:
@@ -184,6 +211,9 @@ def run(data: Path, ratings_csv: Path, output: Path) -> None:
             "predictions_sha256": digest(output / "predictions.json"),
             "minutes": minutes,
             "counts": counts,
+            "pool_coverage": {
+                key: pool_coverage(rows, panel, index) for key, rows in scopes.items()
+            },
             "minute_differences": losses,
             "scores": scores,
             "contrasts": contrasts,
