@@ -991,10 +991,13 @@ def compute_v3_xrapm_slot_diffs(
         )
         pen[0] = 1e-6
         g_acc[np.diag_indices(dim_a)] += pen
-        c_fac, low = linalg.cho_factor(g_acc, overwrite_a=True, check_finite=False)
+        chol = np.linalg.cholesky(g_acc)
         rhs_l = hl_acc + pen * np.concatenate([np.zeros(9), po_l, pd_l])
         rhs_a = ha_acc + pen * np.concatenate([np.zeros(9), po_a, pd_a])
-        sol = linalg.cho_solve((c_fac, low), np.column_stack([rhs_l, rhs_a]), check_finite=False)
+        y_tmp = linalg.solve_triangular(
+            chol, np.column_stack([rhs_l, rhs_a]), lower=True, check_finite=False
+        )
+        sol = linalg.solve_triangular(chol, y_tmp, lower=True, trans="T", check_finite=False)
 
         tl_act = sol[9 : 9 + n_act, 0] + sol[9 + n_act :, 0]
         ta_act = sol[9 : 9 + n_act, 1] + sol[9 + n_act :, 1]
