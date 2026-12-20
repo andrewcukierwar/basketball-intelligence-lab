@@ -210,7 +210,7 @@
     ]
   },
   "manifest": {
-    "commit": "76e07524e5ff0b70a2690cda353c79ad9e45c21f",
+    "commit": "39554c577c68ec2fe5896bd494ec045e54885770",
     "draft_pins": {
       "1997": "568b25d471400af4226c39b68d90d3070e3b9940ae8335087aedf9cfef59f6e1",
       "1998": "b56b26d387127fab2eb59ae49b65d2c8df7acaaff3c155ae0e82fc846d435da1",
@@ -318,7 +318,7 @@
       "src/bil/models/m12_direct_margin_v2.py": "7f2e047e8f842b1b5b45a2d62be853e27fa90065fdff16038b1863183fc9e63c",
       "src/bil/models/sub13_consensus.py": "3f2c29747bf26b5553426c76d5240e5aeb8d592036cc4a3f41a3289fb73b4485",
       "src/bil/models/sub13_minutes.py": "9d247ea72cbaa9cadfc851fe6e2c5ca675481c567e7ba8994c917a4620f2c201",
-      "src/bil/models/sub13_xrapm.py": "16b0b03f5ea15c34c116949516a97b8b5ae90e6dceb86f2f5677886c6d1195cb",
+      "src/bil/models/sub13_xrapm.py": "b9ab55e7ba4391af576b6b39d5291cca86227bd12affd343bba902ffa5b86d15",
       "src/bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3"
     },
     "synergy_pin": "a1cfd634c1e481b94ab0aa24d8709d3bec7a2ba46386d53850532169b553f58b",
