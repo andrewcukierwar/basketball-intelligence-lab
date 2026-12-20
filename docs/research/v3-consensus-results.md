@@ -4,10 +4,10 @@
 
 **Formal gate decision: `retain` (strict 1% gain hurdle). Best offline benchmark to date: `13.797` combined RMSE across 3,680 exposed stress games.**
 
-The frozen development winner (`core6_eb_lc`, selected strictly on 2021–22 & 2022–23 at `13.085` pooled dev RMSE) improved over **every** prior model in **every** stress season (`2023–24`, `2024–25`, and `2025–26`):
+The frozen development winner (`core6_eb_lc`, selected strictly on 2021–22 & 2022–23 at `13.085` pooled dev RMSE) improved point RMSE over **every** prior model in **every** stress season (`2023–24`, `2024–25`, and `2025–26`), though individual-season contrasts vs `Rotation + Return` in `2024–25` (`−0.011`, `p = 0.84`) and Silver (`−0.068`, `p = 0.24`) are not statistically significant on their own:
 
 - **−0.299 RMSE vs `Original Ten`** (`14.096 → 13.797`, weekly 95% `[-0.400, -0.206]`; passes all 6 hurdles on both Gold and Silver).
-- **−0.096 RMSE vs `Ten + Return`** (`13.893 → 13.797`, weekly 95% `[-0.147, -0.044]`, `p = 0.0006`; beats `Ten + Return` with negative 95% upper bound on 2023–24, 2024–25, and Gold pooled `[-0.169, -0.045]`, `p = 0.0004`, plus `−0.00676` win log loss).
+- **−0.096 RMSE vs `Ten + Return`** (`13.893 → 13.797`, weekly 95% `[-0.147, -0.044]`, `p = 0.0006`; combined win log loss `−0.00676`; beats `Ten + Return` with negative 95% upper bound on 2023–24, 2024–25, and Gold pooled `[-0.169, -0.045]`, `p = 0.0004`, with Gold win log loss `−0.00824`).
 - **−0.099 RMSE vs `Ten + Return-EB`** (`13.895 → 13.797`, weekly 95% `[-0.151, -0.045]`).
 - **−0.066 RMSE vs `#729 Rotation + Return`** (`13.863 → 13.797`, weekly 95% `[-0.124, -0.008]`, `p = 0.0248`; win log loss `0.58711 → 0.58466`).
 - **Gap to `#671` closing spread cut from `+0.194` to `+0.128`** combined (`+0.106` on Gold, `+0.170` on Silver).
@@ -51,7 +51,7 @@ Signed differences are `core6_eb_lc` minus reference. 10,000 paired Monday-week 
 | **Gold** | **Original Ten** | **−0.288** | **−0.419, −0.161** | **<0.0001** |
 | **Gold** | **Ten + Return** | **−0.108** | **−0.169, −0.045** | **0.0004** |
 | **Gold** | **Ten + Return-EB** | **−0.111** | **−0.175, −0.047** | **0.0004** |
-| **Gold** | **Rotation + Return** | **−0.065** | **−0.130, +0.000** | **0.0526** |
+| **Gold** | **Rotation + Return** | **−0.065** | **−0.130, +0.0005** | **0.0526** |
 | **Silver** | **Original Ten** | **−0.322** | **−0.461, −0.191** | **<0.0001** |
 | **Silver** | **Ten + Return** | **−0.075** | **−0.172, +0.018** | **0.1172** |
 | **Silver** | **Ten + Return-EB** | **−0.074** | **−0.172, +0.018** | **0.1204** |
@@ -77,8 +77,8 @@ Signed differences are `core6_eb_lc` minus reference. 10,000 paired Monday-week 
 | Gold | Rotation + Return | 10.718 | +0.201 | +0.0108 | 0.58998 | 0.20283 |
 | Gold | Ten + Return | 10.736 | +0.049 | +0.0078 | 0.59479 | 0.20477 |
 | Gold | Original Ten | 10.879 | +0.066 | +0.0080 | 0.60163 | 0.20763 |
-| Silver | **#740 `core6_eb_lc`** | **11.018** | +0.397 | −0.0029 | **0.58087** | **0.19832** |
-| Silver | Rotation + Return | 11.018 | +0.451 | +0.0001 | 0.58134 | 0.19829 |
+| Silver | **#740 `core6_eb_lc`** | 11.018 | +0.397 | −0.0029 | **0.58087** | 0.19832 |
+| Silver | Rotation + Return | 11.018 | +0.451 | +0.0001 | 0.58134 | **0.19829** |
 | Silver | Ten + Return | 11.107 | +0.368 | −0.0003 | 0.58466 | 0.19978 |
 | Silver | Original Ten | 11.257 | +0.342 | −0.0013 | 0.59285 | 0.20326 |
 | Combined | **#740 `core6_eb_lc`** | **10.783** | +0.246 | +0.0043 | **0.58466** | **0.20039** |
@@ -88,7 +88,7 @@ Signed differences are `core6_eb_lc` minus reference. 10,000 paired Monday-week 
 
 ## Isolated post-decision closing-spread diagnostic
 
-Run strictly after `decision.json` and `predictions.json` were sealed and hashed, verifying `#671` `lines.parquet` SHA-256 (`322bfd8c…`, [v3-consensus-close.json](v3-consensus-close.json)). Closing lines never inform training, calibration, tuning, or selection.
+Run strictly after `decision.json` and `predictions.json` were sealed and hashed, verifying `#671` `lines.parquet` SHA-256 (`322bfd8c…`, [v3-consensus-close.json](v3-consensus-close.json), `SHA-256: c1015eb2bc678ab73a3ec55a429667b86aed607254fc6722bd6efdbae4ddf693`). Closing lines never inform training, calibration, tuning, or selection.
 
 | Sample | Matched | Missing | #740 `core6_eb_lc` | Closing RMSE | Δ vs Close | Weekly 95% | Two-sided p |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
