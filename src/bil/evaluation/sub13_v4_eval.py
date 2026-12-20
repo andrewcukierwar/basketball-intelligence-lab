@@ -171,7 +171,8 @@ def _build_v4_candidates(
     ratings: v2.RatingsSource,
     panel: Mapping[int, Any],
     reports: Mapping[int, Any],
-    index: BoxIndex,
+    index_avail: BoxIndex,
+    index_warm: BoxIndex,
     adapters: Mapping[str, Any],
     lc_xortg_net: Mapping[int, float],
     data_root: Path,
@@ -185,11 +186,11 @@ def _build_v4_candidates(
     dict[str, Any],
     dict[str, object],
 ]:
-    """Compute #740 (`v3_740`), #742 (`v3_742`), and requested #744 candidates."""
+    """Compute exact #740 (`v3_740`), #742 (`v3_742`), and requested #744 candidates."""
     avail_games = [g for g in pool if g.season >= DEV[0]]
 
-    # 1. Original Return-EB controls (#740 & #742 exact reproduction)
-    eb_mins, eb_rates = return_eb_minutes(avail_games, panel, reports, index)
+    # 1. Exact #740 & #742 controls using identical 2020+ BoxIndex as #740/#742
+    eb_mins, eb_rates = return_eb_minutes(avail_games, panel, reports, index_avail)
     pool_eb = _substitute_eb_684(pool, ratings, eb_mins)
     avail_eb = [g for g in pool_eb if g.season >= DEV[0]]
     m11_eb = compute_arm_slot_diffs(avail_eb, eb_mins, adapters, CORE6_ARMS)
@@ -217,13 +218,15 @@ def _build_v4_candidates(
         lead_minutes=30,
         expected_pins=REPORT_PINS,
     )
-    eb_v3_mins, eb_v3_audit = return_eb_v3_minutes(avail_games, panel, reports, index, reason_map)
+    eb_v3_mins, eb_v3_audit = return_eb_v3_minutes(
+        avail_games, panel, reports, index_warm, reason_map
+    )
     pool_v3 = _substitute_eb_684(pool, ratings, eb_v3_mins)
     avail_v3 = [g for g in pool_v3 if g.season >= DEV[0]]
 
     m11_v3 = compute_arm_slot_diffs(avail_v3, eb_v3_mins, adapters, CORE6_ARMS)
     v4_slots, warm_net, warm_od, v4_audit = compute_v4_xrapm_suite(
-        pool_v3, avail_v3, eb_v3_mins, index, data_root, panel_cache
+        pool_v3, avail_v3, eb_v3_mins, index_warm, data_root, panel_cache
     )
     all10 = {**m11_v3, **v4_slots}
 
@@ -338,10 +341,11 @@ def run_dev(
     pool, ratings = baseline.load_pool(data, ratings_csv, DEV[-1])
     dev_games = [g for g in pool if g.season in DEV]
     _, logs, _ = v2.load_extended_games_and_logs(data, list(range(INDEX_FIRST_SEASON, DEV[-1] + 1)))
-    index = BoxIndex.build(logs)
+    index_warm = BoxIndex.build(logs)
+    index_avail = BoxIndex.build({s: rows for s, rows in logs.items() if s >= DEV[0] - 1})
     del logs
     reports = load_reports(data / "processed/injury-ledger-669/full-v6", lead_minutes=30)
-    panel = workloads(dev_games, index, reports)
+    panel = workloads(dev_games, index_avail, reports)
 
     updated = substitute(pool, ratings, panel, "return")
     base_min = score_b(updated)
@@ -354,7 +358,8 @@ def run_dev(
         ratings,
         panel,
         reports,
-        index,
+        index_avail,
+        index_warm,
         adapters,
         lc_xortg_net,
         data,
@@ -402,11 +407,11 @@ def run_dev(
         "checks": checks,
         "eb_final_rates": eb_rates,
         "eb_v3_audit": eb_v3_audit,
-        "minutes_return": minute_report(dev_games, panel, index),
+        "minutes_return": minute_report(dev_games, panel, index_avail),
         "minutes_eb_v3_summary": {
             p_name: {
-                "return_eb": _minute_summary(rows, eb_mins, index),
-                "return_eb_v3": _minute_summary(rows, eb_v3_mins, index),
+                "return_eb": _minute_summary(rows, eb_mins, index_avail),
+                "return_eb_v3": _minute_summary(rows, eb_v3_mins, index_avail),
             }
             for p_name, rows in periods.items()
         },
@@ -449,6 +454,8 @@ def run_stress(
         raise ValueError("development lock SHA-256 mismatch")
     dev = read_json(dev_lock)
     manifest = provenance()
+    if set(dev["manifest"]) != set(manifest):
+        raise ValueError("manifest key-set drift since development lock")
     for key in manifest:
         if key == "commit":
             continue
@@ -471,12 +478,13 @@ def run_stress(
     _, logs, _ = v2.load_extended_games_and_logs(
         data, list(range(INDEX_FIRST_SEASON, STRESS[-1] + 1))
     )
-    index = BoxIndex.build(logs)
+    index_warm = BoxIndex.build(logs)
+    index_avail = BoxIndex.build({s: rows for s, rows in logs.items() if s >= DEV[0] - 1})
     del logs
     reports = load_reports(data / "processed/injury-ledger-669/full-v6", lead_minutes=30)
-    panel = workloads(avail_games, index, reports)
+    panel = workloads(avail_games, index_avail, reports)
 
-    dev_mins_now = minute_report(dev_games, panel, index)
+    dev_mins_now = minute_report(dev_games, panel, index_avail)
     if dev_mins_now != dev["minutes_return"]:
         raise ValueError("development minutes summary drift after extending to 2025")
 
@@ -491,7 +499,8 @@ def run_stress(
         ratings,
         panel,
         reports,
-        index,
+        index_avail,
+        index_warm,
         adapters,
         lc_xortg_net,
         data,
@@ -527,7 +536,7 @@ def run_stress(
                     )
 
     # Also verify exact Return-EB-v3 minute summary parity on dev!
-    dev_v3_min_now = _minute_summary(dev_games, eb_v3_mins, index)
+    dev_v3_min_now = _minute_summary(dev_games, eb_v3_mins, index_avail)
     for stat in ("mae", "rmse"):
         if not math.isclose(
             dev_v3_min_now[stat],
@@ -605,14 +614,14 @@ def run_stress(
         "v4_audit": v4_audit,
         "control_sigma": sigma,
         "baselines": pins,
-        "minutes_return": minute_report(games, panel, index),
+        "minutes_return": minute_report(games, panel, index_avail),
         "minutes_eb_v3_summary": {
             scope_name: {
                 "return_eb": _minute_summary(
-                    [g for g in games if g.season in years], eb_mins, index
+                    [g for g in games if g.season in years], eb_mins, index_avail
                 ),
                 "return_eb_v3": _minute_summary(
-                    [g for g in games if g.season in years], eb_v3_mins, index
+                    [g for g in games if g.season in years], eb_v3_mins, index_avail
                 ),
             }
             for scope_name, years in SCOPES.items()

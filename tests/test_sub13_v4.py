@@ -410,3 +410,69 @@ def test_fit_v4_consensus_head_runs_with_warm_net_and_od() -> None:
     )
     assert len(fcs) == len(pool)
     assert all(math.isfinite(f.margin) and 0.0 < f.probability < 1.0 for f in fcs.values())
+
+
+def test_load_panel_blocks_3target_real_manifest_key_format(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise _load_panel_blocks_3target with the real panel-cache-v2 '2014' string key format."""
+    import hashlib
+    import json
+
+    import bil.evaluation.sub13_shotquality as sq
+    from bil.models.sub13_v4 import _load_panel_blocks_3target
+
+    npz_path = tmp_path / "season_2014.npz"
+    n_seg = 4
+    np.savez(
+        npz_path,
+        regular=np.array([True, True, True, True]),
+        known_ord=np.array([735550, 735550, 735552, 735552], dtype=np.int64),
+        game_code=np.array([21400001, 21400001, 21400002, 21400002], dtype=np.int64),
+        possession_seq=np.array([1, 2, 1, 2], dtype=np.int64),
+        seg_offense=np.array(
+            [
+                [10, 11, 12, 13, 14],
+                [20, 21, 22, 23, 24],
+                [10, 11, 12, 13, 14],
+                [20, 21, 22, 23, 24],
+            ],
+            dtype=np.int64,
+        ),
+        seg_defense=np.array(
+            [
+                [20, 21, 22, 23, 24],
+                [10, 11, 12, 13, 14],
+                [20, 21, 22, 23, 24],
+                [10, 11, 12, 13, 14],
+            ],
+            dtype=np.int64,
+        ),
+        seg_possession=np.arange(n_seg, dtype=np.int64),
+        seg_share=np.array([1.0, 1.0, 1.0, 1.0], dtype=np.float64),
+        y_pp100=np.array([200.0, 0.0, 300.0, 100.0], dtype=np.float64),
+        y_luck_pp100=np.array([180.0, 10.0, 270.0, 110.0], dtype=np.float64),
+        context=np.zeros((n_seg, 8), dtype=np.float64),
+    )
+    npz_sha = hashlib.sha256(npz_path.read_bytes()).hexdigest()
+    manifest_bytes = json.dumps(
+        {"seasons": {"2014": {"file": "season_2014.npz", "sha256": npz_sha}}}
+    ).encode("utf-8")
+    manifest_path = tmp_path / "manifest.json"
+    manifest_path.write_bytes(manifest_bytes)
+    manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+    monkeypatch.setattr(sq, "PANEL_CACHE_MANIFEST_SHA256", manifest_sha)
+
+    xpts = {2014: {(21400001, 1): -50.0, (21400002, 1): 40.0}}
+    pids, p2i, first_seen, blocks, starters = _load_panel_blocks_3target(tmp_path, xpts, [2014])
+    assert len(pids) == 10
+    assert p2i[10] == 0
+    assert first_seen[10] == 735551
+    assert len(blocks) == 1
+    assert (21400001, 10) in starters
+    g_sp, b_luck, b_act, b_blend, max_m = next(iter(blocks.values()))
+    assert g_sp.shape == (2 * len(pids) + 9, 2 * len(pids) + 9)
+    assert max_m == 735553
+    # Verify y_blend50 incorporates xpts delta (differs from actual RHS)
+    assert not np.allclose(b_act, b_blend)
+    assert not np.allclose(b_luck, b_act)

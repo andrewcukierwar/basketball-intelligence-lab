@@ -219,10 +219,12 @@ def return_eb_v3_minutes(
     if reason_shrink_n0 <= 0.0 or not math.isfinite(reason_shrink_n0):
         raise ValueError("reason_shrink_n0 must be positive and finite")
 
-    # Pre-index normalized prior player minutes across all teams sorted by game_date.
+    # Pre-index normalized prior regular-season player minutes across all teams sorted by game_date.
     player_hist_all: dict[int, list[tuple[date, float]]] = defaultdict(list)
     for (_s_yr, tm), tlist in index.team_games.items():
         for dt, gid_s in tlist:
+            if not gid_s.startswith("002"):
+                continue
             mp = index.minutes.get((gid_s, tm), {})
             tot = math.fsum(mp.values())
             if tot > 0.0:
@@ -357,11 +359,13 @@ def return_eb_v3_minutes(
                     if st_cur is not None or is_returner:
                         fac = play_prob(st_cur, bkt) if st_cur is not None else 1.0
                         weights[pid] = (0.75 * cond_m + 0.25 * baseline_m) * fac
-                    else:
+                    elif hist_m:
                         act = 0.5 * sum(m > 0.0 for m in hist_m) / len(hist_m) + 0.5 * sum(
                             m > 0.0 for m in hist_m[-3:]
                         ) / len(hist_m[-3:])
                         weights[pid] = 0.75 * cond_m * act + 0.25 * baseline_m
+                    else:
+                        weights[pid] = baseline_m
 
                 alloc = allocate_capped(weights, cap=cap)
                 minutes_out[(g.game_id, team)] = (
@@ -436,7 +440,7 @@ def _build_shooter_skill_xpts_deltas(
                   ON s.gc = pc.gc AND s.stream_revision = pc.stream_revision
                  AND s.team_id = pc.offense_team_id
                  AND s.seq >= pc.start_seq AND s.seq <= pc.end_seq
-                ORDER BY s.game_date, pc.gc, pc.possession_seq, s.pid
+                ORDER BY s.game_date, pc.gc, pc.possession_seq, s.seq, s.pid
                 """,
                 [str(sp), str(pp)],
             ).fetchall()
@@ -593,10 +597,9 @@ def _load_panel_blocks_3target(
     season_paths: dict[int, Path] = {}
     all_pid_set: set[int] = set()
     for yr in yrs:
-        lbl = f"{yr}-{str(yr + 1)[-2:]}"
-        entry = season_meta.get(lbl)
+        entry = season_meta.get(str(yr))
         if not isinstance(entry, dict):
-            raise ValueError(f"missing panel-cache-v2 manifest entry for {lbl}")
+            raise ValueError(f"missing panel-cache-v2 manifest entry for {yr}")
         p = panel_cache_dir / str(entry["file"])
         _verify_sha256(p, str(entry["sha256"]))
         season_paths[yr] = p
@@ -1050,7 +1053,7 @@ def fit_v4_consensus_head(
         cutoff = int(days[idx[0]])
         tr = (years <= season) & (known < cutoff)
         if int(np.count_nonzero(tr)) < v2.MIN_TRAIN_GAMES:
-            pred1[idx] = np.array([float(cons_net[pool[k].game_id]) for k in idx], dtype=np.float64)
+            pred1[idx] = x_rows[idx, 1] * 0.99 + 2.0 * x_rows[idx, 2]
             continue
         x_tr = x_rows[tr]
         beta = np.linalg.solve(x_tr.T @ x_tr + pen, x_tr.T @ y[tr])
