@@ -10,7 +10,10 @@ import numpy as np
 
 from bil.evaluation.sub13_rotation import Game
 from bil.evaluation.sub13_v9_eval import select_v9_dev_candidate
+from bil.models import sub13_v4 as v4
+from bil.models import sub13_v7 as v7
 from bil.models import sub13_v9 as v9
+from bil.models import sub13_xrapm as xrapm_base
 
 
 def test_allocate_capacity_height_zero_scrub_floor_and_positional_bias() -> None:
@@ -64,48 +67,132 @@ def test_causal_hw_for_season_blocks_future_bio_files() -> None:
     assert 103 not in h22
 
 
-def test_append_bpm2_anthropometrics_12_values_and_shape() -> None:
-    """82-feature snapshot appends exact anthropometric, age-spline, and BPM 2.0 interaction columns."""
+def test_append_bpm2_anthropometrics_12_values_and_real_snapshot_columns() -> None:
+    """Verify 82f snapshot reads true slow-block columns from real _build_causal_feature_snapshots."""
     pids = [10, 20]
-    f70 = np.zeros((2, 70), dtype=np.float64)
-    f70[:, 0] = 1.0
-    # Populate slow-block columns (offset 26)
-    f70[0, 26 + 1] = 2.0  # ast_s
-    f70[0, 26 + 2] = 0.5  # tov_s
-    f70[0, 26 + 4] = 1.5  # blk_s
-    f70[0, 26 + 5] = 1.0  # orb_s
-    f70[0, 26 + 6] = 2.0  # drb_s
-    f70[0, 26 + 8] = 1.0  # fga_s
-    f70[0, 26 + 9] = 0.8  # fg3a_s
-    f70[0, 26 + 10] = 0.5  # fta_s
-    f70[0, 26 + 12] = 1.2  # usg_s
-    f70[0, 26 + 14] = 0.6  # ts_s
-
+    pid_to_idx = {10: 0, 20: 1}
+    d_ev = date(2022, 10, 20).toordinal()
     cutoff = date(2022, 11, 1).toordinal()
+    first_seen = {10: d_ev, 20: d_ev}
     birth_ord = {
         10: date(2002, 5, 1).toordinal(),  # ~20.5 yrs -> age_young > 0, age_old == 0
         20: date(1989, 5, 1).toordinal(),  # ~33.5 yrs -> age_young == 0, age_old > 0
     }
     bio = {2023: {10: (82.0, 240.0), 20: (75.0, 190.0)}}
-    snaps_82 = v9._append_bpm2_anthropometrics_12(
-        pids, {(2022, cutoff): (f70, np.array([True, True]))}, birth_ord, bio
-    )
-    f82, act = snaps_82[(2022, cutoff)]
-    assert f82.shape == (2, 82)
-    assert bool(act.all())
-    assert np.isfinite(f82).all()
 
+    def _ev(
+        pid: int,
+        *,
+        pts: float = 20.0,
+        ast: float = 6.0,
+        tov: float = 2.0,
+        blk: float = 2.0,
+        orb: float = 2.0,
+        drb: float = 6.0,
+        fga: float = 15.0,
+        fg3a: float = 5.0,
+        fta: float = 4.0,
+        usg: float = 0.25,
+    ) -> tuple[int, int, int, int, tuple[float, ...]]:
+        poss = 60.0
+        return (
+            2022,
+            d_ev,
+            22200001,
+            pid,
+            (
+                poss,
+                30.0,
+                pts,
+                ast,
+                tov,
+                1.0,
+                blk,
+                orb,
+                drb,
+                2.0,
+                fga,
+                fg3a,
+                fta,
+                fga - fg3a,
+                5.0,
+                2.0,
+                3.0,
+                4.0,
+                usg * poss,
+                0.20 * poss,
+                fga,
+                pts,
+                pts,
+                4.0,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                1.0,
+                0.12 * poss,
+                2.0 * poss,
+                2.0,
+                0.0,
+            ),
+        )
+
+    def _build_f82(**p0_overrides: float) -> np.ndarray:
+        events = [_ev(10, **p0_overrides), _ev(20)]
+        cutoffs = [(2022, cutoff)]
+        s54 = xrapm_base._build_causal_feature_snapshots(
+            pids, pid_to_idx, first_seen, events, cutoffs, birth_ord, {}, {}, {}
+        )
+        s65 = v4._append_unit_matchups_11(pids, pid_to_idx, s54, events, cutoffs, {})
+        s70 = v7._append_audited_pg_5(pids, pid_to_idx, s65, events, cutoffs, {})
+        s82 = v9._append_bpm2_anthropometrics_12(pids, s70, birth_ord, bio)
+        f82, act = s82[(2022, cutoff)]
+        assert f82.shape == (2, 82)
+        assert bool(act.all())
+        assert np.isfinite(f82).all()
+        return f82
+
+    base = _build_f82()
     h0 = (82.0 - v9.V9_HEIGHT_DEFAULT) / v9.V9_HEIGHT_SCALE
     w0 = (240.0 - v9.V9_WEIGHT_DEFAULT) / v9.V9_WEIGHT_SCALE
-    assert math.isclose(f82[0, 70], h0, abs_tol=1e-12)
-    assert math.isclose(f82[0, 71], w0, abs_tol=1e-12)
-    assert f82[0, 72] > 0.5 and f82[0, 73] == 0.0
-    assert f82[1, 72] == 0.0 and f82[1, 73] > 0.5
-    assert math.isclose(f82[0, 74], (1.0 + 0.22 * 0.5) * 0.6, abs_tol=1e-12)  # tsa * ts
-    assert math.isclose(f82[0, 75], 1.2 * 0.6, abs_tol=1e-12)  # usg * ts
-    assert math.isclose(f82[0, 78], h0 * 2.0, abs_tol=1e-12)  # h * ast
-    assert math.isclose(f82[0, 79], h0 * 1.5, abs_tol=1e-12)  # h * blk
-    assert math.isclose(f82[0, 81], h0 * 3.0, abs_tol=1e-12)  # h * (orb + drb)
+    assert math.isclose(base[0, 70], h0, abs_tol=1e-12)
+    assert math.isclose(base[0, 71], w0, abs_tol=1e-12)
+    assert base[0, 72] > 0.5 and base[0, 73] == 0.0
+    assert base[1, 72] == 0.0 and base[1, 73] > 0.5
+
+    # Perturb raw box stats one at a time and verify exact column mapping into base_snaps & cols 74..81
+    assert not math.isclose(_build_f82(ast=12.0)[0, 2], base[0, 2], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(tov=8.0)[0, 3], base[0, 3], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(blk=8.0)[0, 5], base[0, 5], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(orb=8.0)[0, 6], base[0, 6], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(drb=14.0)[0, 7], base[0, 7], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(fga=25.0)[0, 9], base[0, 9], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(fg3a=12.0)[0, 10], base[0, 10], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(fta=12.0)[0, 11], base[0, 11], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(usg=0.35)[0, 13], base[0, 13], abs_tol=1e-9)
+    assert not math.isclose(_build_f82(pts=35.0)[0, 15], base[0, 15], abs_tol=1e-9)
+
+    # Check exact interaction identities against the verified slow-block columns
+    f = _build_f82(
+        pts=28.0,
+        ast=10.0,
+        tov=4.0,
+        blk=5.0,
+        orb=4.0,
+        drb=9.0,
+        fga=20.0,
+        fg3a=8.0,
+        fta=7.0,
+        usg=0.30,
+    )
+    assert math.isclose(f[0, 74], (f[0, 9] + 0.22 * f[0, 11]) * f[0, 15], abs_tol=1e-12)
+    assert math.isclose(f[0, 75], f[0, 13] * f[0, 15], abs_tol=1e-12)
+    assert math.isclose(f[0, 76], f[0, 13] * f[0, 2], abs_tol=1e-12)
+    assert math.isclose(f[0, 77], f[0, 2] * f[0, 3], abs_tol=1e-12)
+    assert math.isclose(f[0, 78], h0 * f[0, 2], abs_tol=1e-12)
+    assert math.isclose(f[0, 79], h0 * f[0, 5], abs_tol=1e-12)
+    assert math.isclose(f[0, 80], h0 * f[0, 10], abs_tol=1e-12)
+    assert math.isclose(f[0, 81], h0 * (f[0, 6] + f[0, 7]), abs_tol=1e-12)
 
 
 def test_select_v9_dev_candidate_14_checks_and_tiebreak() -> None:

@@ -757,17 +757,17 @@ def _append_bpm2_anthropometrics_12(
             hw_cache[season] = (h_arr, w_arr)
         h_arr, w_arr = hw_cache[season]
 
-        # Slow-block (700d) causal box columns in base_snaps (offset 26)
-        ast_s = f70[:, 26 + 1]
-        tov_s = f70[:, 26 + 2]
-        blk_s = f70[:, 26 + 4]
-        orb_s = f70[:, 26 + 5]
-        drb_s = f70[:, 26 + 6]
-        fga_s = f70[:, 26 + 8]
-        fg3a_s = f70[:, 26 + 9]
-        fta_s = f70[:, 26 + 10]
-        usg_s = f70[:, 26 + 12]
-        ts_s = f70[:, 26 + 14]
+        # Slow-block (450d, XRAPM_SLOW_HL) causal box columns in base_snaps (col 0 = intercept)
+        ast_s = f70[:, 2]
+        tov_s = f70[:, 3]
+        blk_s = f70[:, 5]
+        orb_s = f70[:, 6]
+        drb_s = f70[:, 7]
+        fga_s = f70[:, 9]
+        fg3a_s = f70[:, 10]
+        fta_s = f70[:, 11]
+        usg_s = f70[:, 13]
+        ts_s = f70[:, 15]
 
         ages = np.array(
             [(cutoff - birth_ord.get(p, cutoff - 9500)) / 365.25 for p in all_pids],

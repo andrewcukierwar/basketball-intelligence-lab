@@ -10,14 +10,14 @@ All inherited `#752` `v3-xRAPM-v8` inputs, pins, Gram blocks, playoff possession
 
 ### 1. 82-Feature Anthropometric + Piecewise Aging + BPM-2.0 Nonlinear `xSPM` Prior
 - Extends `#752`'s 70-feature joint possession-level `xSPM` prior (`fit_joint_xspm`, `pen = 50,000.0`, context penalty `10.0`, intercept `1e-6`, `1e6` on feature column 0) with **12 physical features**:
-  - **Static player anthropometrics (`player_bio_{2013..2026}.parquet`, 14 SHA-256-pinned local files):** For any evaluation or training season `s`, height (`player_height_inches`, valid range `[65.0, 92.0]`, default `78.5`, scaled as `(h - 78.5) / 3.5`) and weight (`player_weight`, valid range `[140.0, 340.0]`, default `215.0`, scaled as `(w - 215.0) / 25.0`) are loaded strictly from files with `end_yr <= s + 1`. *Provenance note:* `player_bio_{s+1}.parquet` is a retrospective season snapshot of physical height/weight measurements (analogous to `player_age`); restricting to `end_yr <= s + 1` ensures zero post-season file drift between DEV (`<= 2022`) and Stress (`<= 2025`).
+  - **Static player anthropometrics (`player_bio_{2013..2026}.parquet`, 14 SHA-256-pinned local files):** For any evaluation or training season `s`, height (`player_height_inches`, valid range `[65.0, 92.0]`, default `78.5`, scaled as `(h - 78.5) / 3.5`) and weight (`player_weight`, valid range `[140.0, 340.0]`, default `215.0`, scaled as `(w - 215.0) / 25.0`) are loaded strictly from files with `end_yr <= s + 1`. *Provenance note (Inferred):* `player_bio_{s+1}.parquet` is a retrospective season snapshot of physical height/weight measurements (including playoff rows for that season, analogous to `player_age`); restricting to `end_yr <= s + 1` ensures zero post-season file drift between DEV (`<= 2022`) and Stress (`<= 2025`).
   - **Piecewise aging splines (2):** Using `birth_ord` and snapshot `cutoff` (`age = (cutoff - birth_ord) / 365.25`, default `9500 / 365.25` when unknown): `age_young = max(0.0, 23.5 - age) / 3.0` and `age_old = max(0.0, age - 29.5) / 4.0`.
-  - **BPM 2.0 box-score interactions (4):** Computed from the existing slow-block (`700d`) causal columns (`fga_s = col 34`, `fta_s = col 36`, `usg_s = col 38`, `ast_s = col 27`, `tov_s = col 28`, `ts_s = col 40`):
+  - **BPM-inspired box-score interactions (4, Original):** Products of centered/scaled deviations from the existing slow-block (`450d`, `XRAPM_SLOW_HL`) causal columns (`ast_s = col 2`, `tov_s = col 3`, `fga_s = col 9`, `fta_s = col 11`, `usg_s = col 13`, `ts_s = col 15`):
     1. `(fga_s + 0.22 * fta_s) * ts_s`
     2. `usg_s * ts_s`
     3. `usg_s * ast_s`
     4. `ast_s * tov_s`
-  - **Positional height × box-score interactions (4):** Using slow-block `ast_s` (`col 27`), `blk_s` (`col 30`), `orb_s` (`col 31`), `drb_s` (`col 32`), `fg3a_s` (`col 35`):
+  - **Positional height × box-score interactions (4, Original):** Using slow-block (`450d`, `XRAPM_SLOW_HL`) columns `ast_s` (`col 2`), `blk_s` (`col 5`), `orb_s` (`col 6`), `drb_s` (`col 7`), `fg3a_s` (`col 10`):
     1. `h_std * ast_s`
     2. `h_std * blk_s`
     3. `h_std * fg3a_s`
@@ -35,12 +35,12 @@ All inherited `#752` `v3-xRAPM-v8` inputs, pins, Gram blocks, playoff possession
 - Adds one Stage-1 column (`23` Stage-1 columns total, extending `#752`'s `21` columns with `m_3p` and `hca_dog`):
   - `hca_dog = home_ind * min(0.0, nd) / 10.0`, ridge penalty **`V9_PENALTY_HCA_DOG = 100.0`**.
 - Stage 2 remains identical to `#752` (single `LC_xORTG` residual column, `years >= 2013`, floor `50` games, `PENALTY_LC_XORTG = 250.0`).
-- Extends `#752`'s hardened `HetPlatt3` (`gtol = 1e-6`, `ftol = 1e-10`, `grad_tol = 1e-3`, `l2_c = 1.0`, `clip_scale = 0.50`, `years < season`, floor `200` games) to **`HetPlatt4(z_inj, z_late, z_pace, z_early)`**, adding:
+- Extends `#752`'s hardened `HetPlatt3` (`gtol = 1e-6`, `ftol = 1e-10`, `grad_tol = 1e-3`, `l2_c = 5.0` via inherited `V8_HET_PLATT_L2`, `clip_scale = 0.50`, `years < season`, floor `200` games) to **`HetPlatt4(z_inj, z_late, z_pace, z_early)`**, adding:
   - `z_early = exp(-(team_game_num - 1.0) / 8.0)`.
 
 ### 4. Clean `Return-EB-v6` Minutes Engine (Candidate 2)
-- Identical to `#750`/`#752`'s `Return-EB-v5` minutes (`blowout_scale = 30.0`, `cap = 40.0`, `prior_n = 50.0`, `reason_shrink_n0 = 20.0`, roster departures/arrivals, `SameDayConflict` neutral sentinel, era-invariant intraday trajectory) except for the final minute-deficit allocation (`allocate_capacity_height`):
-  - Only strictly positive-weight active players (`pos = {p: w for p, w in weights.items() if w > 0.0}`) receive redistributed deficit minutes (**zero scrub floor**).
+- Identical to `#750`/`#752`'s `Return-EB-v5` minutes (`blowout_scale = 30.0`, `cap = 40.0`, `prior_n = 50.0`, `reason_shrink_n0 = 20.0`, roster departures/arrivals, `SameDayConflict` neutral sentinel, era-invariant intraday trajectory) except for the final minute-deficit pre-allocation (`allocate_capacity_height`):
+  - Retains only strictly positive-weight active players (`pos = {p: w for p, w in weights.items() if w > 0.0}`, matching `v4.allocate_capped`'s exclusion of `<= 0` weights, with no added scrub floor).
   - When `sum(pos.values()) < 240.0`, `deficit = 240.0 - sum(pos.values())` is redistributed using headroom capacity `max(0.0, 40.0 - w_p)^1.0` (`V9_CAP_ALPHA = 1.0`) and causal static height similarity (`V9_HEIGHT_BETA = 0.5`, `V9_HEIGHT_SIGMA = 3.5` inches):
     - For each absent/uncertain player `q` with expected lost minutes `out_weights[q] = est_w * (1.0 - play_prob)` (`out_tot > 0.0`), share score for active player `p` is `w_p * max(0.0, 40.0 - w_p) * ((1 - 0.5) + 0.5 * exp(-((h_p - h_q) / 3.5)^2))` (kernel defaults to `1.0` if either player's causal height is missing), allocating `deficit * (out_weights[q] / out_tot) * (score_p / sum_scores)`.
     - When `out_tot == 0.0`, `deficit` is allocated proportional to `w_p * max(0.0, 40.0 - w_p)`.
