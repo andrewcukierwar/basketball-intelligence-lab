@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pytest
@@ -12,11 +12,12 @@ import pytest
 from bil.data.sub13_reports import Report, _Block
 from bil.evaluation.m11_ratings import RatingSnapshot
 from bil.evaluation.m12_panels import paired_bootstrap
+from bil.evaluation.sub13_comparison import compare
 from bil.evaluation.sub13_consensus_eval import (
     evaluate_three_control_decision,
     select_dev_candidate,
 )
-from bil.evaluation.sub13_rotation import Game
+from bil.evaluation.sub13_rotation import Forecast, Game
 from bil.evaluation.sub13_shotquality import _verify_sha256, simplify_action, solve_daily_od_srs
 from bil.models.sub13_consensus import (
     compute_arm_slot_diffs,
@@ -324,48 +325,86 @@ def test_simplify_action_and_dev_selection_with_real_bootstrap(tmp_path) -> None
 
 
 def test_three_control_stress_decision_gates_ten_return() -> None:
-    """Failing ten_return alone must yield retain_incumbent even when ten and matched pass."""
+    """Real compare() + paired_bootstrap() output exercises exact schema and ten_return gate."""
+    rng = np.random.default_rng(740)
+    games: list[Game] = []
+    panel: dict[int, tuple[Workload, Workload]] = {}
+    forecasts: dict[str, dict[int, Forecast]] = {
+        k: {} for k in ("candidate", "ten", "matched", "b", "ten_return")
+    }
+    gid = 22300001
+    for season in (2023, 2024, 2025):
+        base_day = date(season, 11, 1)
+        for i in range(20):
+            day = base_day + timedelta(days=i * 5)
+            mag = float(abs(rng.normal(8.0, 4.0)) + 2.0)
+            e_cand = float(rng.normal(0.0, 2.0))
+            e_ctrl = float(rng.normal(0.0, 6.0))
+            for sign in (1.0, -1.0):
+                actual = sign * mag
+                g = _make_game(gid, season, day, "H", "A", actual)
+                games.append(g)
+                panel[gid] = (
+                    _make_workload([1, 2, 3, 4, 5]),
+                    _make_workload([6, 7, 8, 9, 10]),
+                )
+                m_cand = actual + sign * e_cand
+                m_ctrl = actual + sign * e_ctrl
+                p_cand = float(1.0 / (1.0 + np.exp(-m_cand / 4.0)))
+                p_ctrl = float(1.0 / (1.0 + np.exp(-m_ctrl / 4.0)))
+                forecasts["candidate"][gid] = Forecast(margin=m_cand, probability=p_cand)
+                for k in ("ten", "matched", "b", "ten_return"):
+                    forecasts[k][gid] = Forecast(margin=m_ctrl, probability=p_ctrl)
+                gid += 1
 
-    def _cohort(tr_rmse: float, tr_hi: float) -> dict[str, object]:
-        return {
-            "n": 1000,
-            "both_supported": 990,
-            "scores": {
-                "candidate": {
-                    "margin_rmse": 13.50,
-                    "win_log_loss": 0.580,
-                    "bias_pred_minus_actual": 0.1,
-                    "win_bias": 0.005,
-                },
-                "ten": {"margin_rmse": 14.00, "win_log_loss": 0.595},
-                "matched": {"margin_rmse": 13.80, "win_log_loss": 0.588},
-                "ten_return": {"margin_rmse": tr_rmse, "win_log_loss": 0.588},
-            },
-            "comparisons": {
-                "ten": {"week": {"ci95": [-0.60, -0.40]}},
-                "matched": {"week": {"ci95": [-0.40, -0.20]}},
-            },
+    base = compare(games, forecasts, panel, eligible=True)
+    # Exercise exact stress-summary print path (B2)
+    for k in ("candidate", "ten", "matched", "ten_return", "b"):
+        assert isinstance(base["scopes"]["all"]["scores"][k]["margin_rmse"], float)
+
+    extra_pass: dict[str, dict[str, object]] = {}
+    for cohort, years in (("gold", (2023, 2024)), ("silver", (2025,))):
+        rows = [g for g in games if g.season in years]
+        y = np.array([g.margin for g in rows])
+        weeks = np.array([g.week_monday_ord for g in rows], dtype=np.int64)
+        c_arr = np.array([forecasts["candidate"][g.game_id].margin for g in rows])
+        tr_arr = np.array([forecasts["ten_return"][g.game_id].margin for g in rows])
+        extra_pass[cohort] = {
+            "candidate_minus_ten_return": paired_bootstrap(
+                y, c_arr, tr_arr, weeks, draws=400, seed=535
+            )
         }
 
-    base = {
-        "screen_passed": True,
-        "scopes": {"gold": _cohort(13.80, -0.20), "silver": _cohort(13.80, -0.20)},
-    }
-    extra_pass = {
-        "gold": {"candidate_minus_ten_return": {"ci95": [-0.40, -0.20]}},
-        "silver": {"candidate_minus_ten_return": {"ci95": [-0.40, -0.20]}},
-    }
     dec_pass, gates_pass = evaluate_three_control_decision(base, extra_pass)
-    assert dec_pass == "advance_offline"
+    assert dec_pass == "offline_advance"
     assert gates_pass["gold"]["ten_return"]["passed"] is True
+    assert gates_pass["silver"]["ten_return"]["passed"] is True
 
-    # Now make ten_return upper CI positive on silver -> must retain incumbent!
-    extra_fail = {
-        "gold": {"candidate_minus_ten_return": {"ci95": [-0.40, -0.20]}},
-        "silver": {"candidate_minus_ten_return": {"ci95": [-0.20, 0.02]}},
+    # Now make ten_return equal to candidate on silver -> ten_return hurdle fails alone
+    forecasts_tie = {
+        **forecasts,
+        "ten_return": {
+            g.game_id: (
+                forecasts["candidate"][g.game_id]
+                if g.season == 2025
+                else forecasts["ten_return"][g.game_id]
+            )
+            for g in games
+        },
     }
-    dec_fail, gates_fail = evaluate_three_control_decision(base, extra_fail)
-    assert dec_fail == "retain_incumbent"
+    base_tie = compare(games, forecasts_tie, panel, eligible=True)
+    extra_tie = dict(extra_pass)
+    silver_rows = [g for g in games if g.season == 2025]
+    y_s = np.array([g.margin for g in silver_rows])
+    w_s = np.array([g.week_monday_ord for g in silver_rows], dtype=np.int64)
+    c_s = np.array([forecasts_tie["candidate"][g.game_id].margin for g in silver_rows])
+    extra_tie["silver"] = {
+        "candidate_minus_ten_return": paired_bootstrap(y_s, c_s, c_s, w_s, draws=400, seed=535)
+    }
+    dec_fail, gates_fail = evaluate_three_control_decision(base_tie, extra_tie)
+    assert dec_fail == "retain"
+    assert gates_fail["silver"]["ten"]["passed"] is True
+    assert gates_fail["silver"]["matched"]["passed"] is True
     assert gates_fail["silver"]["ten_return"]["passed"] is False
 
 

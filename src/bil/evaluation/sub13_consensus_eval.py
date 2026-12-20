@@ -241,7 +241,7 @@ def evaluate_three_control_decision(
     for cohort in ("gold", "silver"):
         sc = base_stress["scopes"][cohort]
         cand = sc["scores"]["candidate"]
-        support_ok = float(sc["both_supported"]) / float(sc["n"]) >= 0.95
+        support_ok = float(sc["support"]) >= 0.95
         margin_bias_ok = abs(float(cand["bias_pred_minus_actual"])) <= 1.0
         win_bias_ok = abs(float(cand["win_bias"])) <= 0.02
         cohort_gates: dict[str, dict[str, Any]] = {}
@@ -275,7 +275,7 @@ def evaluate_three_control_decision(
             if not passed:
                 all_passed = False
         gates[cohort] = cohort_gates
-    return ("advance_offline" if all_passed else "retain_incumbent"), gates
+    return ("offline_advance" if all_passed else "retain"), gates
 
 
 def run_dev(
