@@ -12,8 +12,10 @@ Extends #754 (v3-xRAPM-v9) with three strictly-causal additions:
    (pen_o = 15,000.0, pen_d = 35,000.0).
 3. Non-additive Offense x Opponent-Defense matchup interaction `od_prod_diff`
    (`(ho * (-ad) - ao * (-hd)) / 10.0`, pen = 300.0) built from the unified conditional (2/3, 1/3)
-   `(v10, sdv_current_impact)` O/D blend (matching the exact 0.50 : 0.25 consensus ratio), with an
-   optional candidate mode applying the same (2/3, 1/3) blend to 2016-2020 warm-start net & O/D.
+   `(v10, sdv_current_impact)` O/D blend (matching the exact 0.50 : 0.25 consensus ratio), with a
+   second candidate mode (`v10_3fam_warm_odp`) applying the same (2/3, 1/3) blend across all
+   seasons >= 2016 to `warm_v10_net` (used by Stage 1 on 2016-2020) and `warm_v10_od_asym`
+   (used by Stage 1 col 14 on all seasons >= 2016).
 
 Every Cholesky solve uses numpy.linalg.cholesky + scipy.linalg.solve_triangular via
 `v4._cho_solve_691` (#691 guard).
@@ -740,6 +742,39 @@ def compute_v10_xrapm_suite(
         "lam_d": xrapm_base.XRAPM_LAM_D,
     }
     return avail_slots, warm_v10_net, warm_v10_od, od_prod_diff, audit
+
+
+def blend_warm_v10_with_ci(
+    warm_v10_net: Mapping[int, float],
+    warm_v10_od: Mapping[int, float],
+    ci_warm_net: Mapping[int, float],
+    ci_warm_od: Mapping[int, float],
+    *,
+    ci_weight: float = V10_CI_OD_WEIGHT,
+) -> tuple[dict[int, float], dict[int, float]]:
+    """Blend ``warm_v10_net`` and ``warm_v10_od`` with ``sdv_current_impact`` for all seasons >= 2016.
+
+    Used by candidate ``v10_3fam_warm_odp``: Stage 1 reads ``warm_v10_net`` on 2016-2020
+    (``cons_net`` replaces it for 2021+) and reads ``warm_v10_od`` (col 14) on all seasons >= 2016.
+    """
+    w_v = 1.0 - ci_weight
+    net_blended = {
+        gid: (
+            w_v * warm_v10_net[gid] + ci_weight * ci_warm_net[gid]
+            if gid in ci_warm_net
+            else warm_v10_net[gid]
+        )
+        for gid in warm_v10_net
+    }
+    od_blended = {
+        gid: (
+            w_v * warm_v10_od[gid] + ci_weight * ci_warm_od[gid]
+            if gid in ci_warm_od
+            else warm_v10_od[gid]
+        )
+        for gid in warm_v10_od
+    }
+    return net_blended, od_blended
 
 
 def fit_v10_consensus_head(

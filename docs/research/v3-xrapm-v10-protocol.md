@@ -15,6 +15,7 @@ All inherited `#754` `v3-xRAPM-v9` inputs, pins, `Return-EB-v6` minutes (`cap_al
   - All 4 Kalman shock SDs (`entry_sd = 0.983`, `season_sd = 0.417`, `team_sd = 0.026`, `drift_sd = 0.0115`) were fitted strictly on NBA `2007–2013` (`FIT_SEASONS = range(2007, 2014)`).
   - For each season `s`, the `BoxPriorModel` is trained walk-forward strictly on `1997 .. s - 1` and scored on strictly prior 365-day box windows before `as_of`.
   - Forward-only sequential possession Kalman updates produce weekly snapshots `as_of` with `0` rows violating `last_game_date < as_of` across all `213,158` rows (`2013..2026`).
+  - *Selection-exposure disclosure:* Upstream's go/no-go release gate evaluated aggregate performance on `2014–2026` (which includes Gold and Silver), though no Kalman shock SDs or box-prior weights were tuned on `2014+`; this matches our `retrospective_exposed` (`prospective_claim: false`) tier. `v10` reads strictly `o_current_impact` and `d_current_impact` (not `prior_weight` or SD columns).
 - **DEV Isolation & Fail-Closed Loader (`load_causal_sdv_current_impact`):**
   - Loads strictly `end_yr in range(2013, max_season + 2)` (DEV `max_season = 2022` loads `2013..2023`; Stress `max_season = 2025` loads `2013..2026`).
   - Fails closed on any SHA-256 mismatch, `season != end_yr`, duplicate `(player_id, as_of)`, `last_game_date >= as_of`, or null/non-finite `o_current_impact` / `d_current_impact`.
@@ -28,7 +29,7 @@ All inherited `#754` `v3-xRAPM-v9` inputs, pins, `Return-EB-v6` minutes (`cap_al
     - `sdv_current_impact` (`1` arm): `0.25` (`family total = 0.25`)
 
 ### 2. Asymmetric O/D `xSPM` Ridge + Unit-SD Rescaling on BPM2/Anthropometric Interactions
-- Rescales the 8 low-variance interaction columns appended to the 82-feature `xSPM` design matrix in `#754` before fitting `xSPM`:
+- Rescales the 8 low-variance interaction columns appended to the 82-feature `xSPM` design matrix in `#754` before fitting `xSPM` (fixed scales chosen from strictly-DEV `<= 2022` feature SDs of `~0.05–0.12` for `cols 74..77` and `~0.35–0.45` for `cols 78..81` so they enter the ridge penalty on comparable ~unit-SD footing):
   - `cols 74..77` (4 BPM2 box interactions) multiplied by **`V10_BPM2_INTERACT_SCALE = 8.0`**
   - `cols 78..81` (4 height × box interactions) multiplied by **`V10_HEIGHT_INTERACT_SCALE = 2.5`**
 - Replaces `#754`'s uniform `50,000.0` `xSPM` penalty with asymmetric O/D penalties in the exact same coupled `(9 + 2*k_feat)` joint possession-level `xSPM` solve (solved with `v4._cho_solve_691`; context penalty `10.0`, intercept `1e-6`, feature col 0 penalty `1e6` for both O and D):
@@ -45,8 +46,8 @@ All inherited `#754` `v3-xRAPM-v9` inputs, pins, `Return-EB-v6` minutes (`cap_al
 
 Both candidates use `Return-EB-v6` minutes, the 3-family consensus (`0.25 / 0.50 / 0.25`), asymmetric unit-scaled `xSPM` (`15k / 35k`), and the unified `(2/3, 1/3)` `od_prod_diff` (`pen = 300.0`), sharing a single weekly Cholesky solve:
 
-1. **`v10_3fam_odp`**: Preserves `#754`-style pure `v10` `warm_v10_net` and `warm_v10_od_asym` for `2016–2020`.
-2. **`v10_3fam_warm_odp`**: Identical, additionally applying the same conditional `(2/3, 1/3)` `(v10, sdv_current_impact)` blend to `warm_v10_net` and `warm_v10_od_asym` for `2016–2020` (falling back to pure `v10` if a prior snapshot is absent).
+1. **`v10_3fam_odp`**: Preserves `#754`-style pure `v10` `warm_v10_net` (`2016–2020`) and pure `v10` `warm_v10_od_asym` (all seasons `>= 2016`, Stage-1 col 14).
+2. **`v10_3fam_warm_odp`**: Identical, additionally applying the same conditional `(2/3, 1/3)` `(v10, sdv_current_impact)` blend across all seasons `>= 2016` to both `warm_v10_net` (consumed by Stage 1 on `2016–2020`; overridden by `cons_net` for `2021+`) and `warm_v10_od_asym` (consumed by Stage 1 column 14 on all seasons `>= 2016`, keeping training and serving consistent across eras; falling back to pure `v10` if a prior snapshot is absent).
 
 ### Development Selection Rules (15 Checks — All Required)
 A candidate is eligible iff all 15 checks pass on DEV (`2021–22` and `2022–23`):

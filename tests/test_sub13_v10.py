@@ -326,3 +326,25 @@ def test_select_dev_candidate_and_weights() -> None:
     winner2, checks2 = select_dev_candidate(bad_scores, contrasts)
     assert not checks2["v10_3fam_warm_odp"]["log_loss_beats_754"]
     assert winner2 == "v10_3fam_odp"
+
+
+def test_blend_warm_v10_with_ci_applies_to_all_ge2016_seasons() -> None:
+    """v10_3fam_warm_odp blends both warm_v10_net and warm_v10_od across all seasons >= 2016."""
+    # gid 21900001 (2019-20 warm), gid 22100001 (2021-22 DEV), gid 22300001 (2023-24 stress),
+    # gid 21600001 (missing CI fallback -> pure v10)
+    wn = {21600001: 3.0, 21900001: 6.0, 22100001: 9.0, 22300001: -3.0}
+    wod = {21600001: 1.5, 21900001: 3.0, 22100001: 6.0, 22300001: -6.0}
+    ci_wn = {21900001: 0.0, 22100001: 3.0, 22300001: 3.0}
+    ci_wod = {21900001: -3.0, 22100001: 0.0, 22300001: 0.0}
+
+    net_b, od_b = v10.blend_warm_v10_with_ci(wn, wod, ci_wn, ci_wod)
+    # Missing CI falls back to pure v10
+    assert net_b[21600001] == pytest.approx(3.0)
+    assert od_b[21600001] == pytest.approx(1.5)
+    # All present >=2016 seasons (warm, DEV, stress) receive exact (2/3, 1/3) blend
+    assert net_b[21900001] == pytest.approx(4.0)
+    assert net_b[22100001] == pytest.approx(7.0)
+    assert net_b[22300001] == pytest.approx(-1.0)
+    assert od_b[21900001] == pytest.approx(1.0)
+    assert od_b[22100001] == pytest.approx(4.0)
+    assert od_b[22300001] == pytest.approx(-4.0)

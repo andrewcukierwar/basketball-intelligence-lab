@@ -121,6 +121,7 @@ from bil.models.sub13_v10 import (
     V10_VERSION,
     V10_XSPM_PEN_D,
     V10_XSPM_PEN_O,
+    blend_warm_v10_with_ci,
     compute_sdv_ci_slot_and_od,
     compute_v10_xrapm_suite,
     fit_v10_consensus_head,
@@ -335,23 +336,13 @@ def _build_v10_candidates(
         arm_weights=V10_3FAM_WEIGHTS,
     )
 
-    w_v = 1.0 - V10_CI_OD_WEIGHT
-    warm_net_blended = {
-        gid: (
-            w_v * warm_v10_net[gid] + V10_CI_OD_WEIGHT * ci_warm_net[gid]
-            if gid in ci_warm_net
-            else warm_v10_net[gid]
-        )
-        for gid in warm_v10_net
-    }
-    warm_od_blended = {
-        gid: (
-            w_v * warm_v10_od[gid] + V10_CI_OD_WEIGHT * ci_warm_od[gid]
-            if gid in ci_warm_od
-            else warm_v10_od[gid]
-        )
-        for gid in warm_v10_od
-    }
+    warm_net_blended, warm_od_blended = blend_warm_v10_with_ci(
+        warm_v10_net,
+        warm_v10_od,
+        ci_warm_net,
+        ci_warm_od,
+        ci_weight=V10_CI_OD_WEIGHT,
+    )
 
     for mode in modes:
         if mode == "v10_3fam_odp":
