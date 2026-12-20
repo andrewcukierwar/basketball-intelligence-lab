@@ -166,6 +166,85 @@ def test_merge_reports_backfills_missing_team_and_blocks_post_origin() -> None:
     with pytest.raises(ValueError, match="exceeds #669 T-30 clock"):
         merge_reports_with_sdv_backfill([g], {g.game_id: r6}, {}, {g.game_id: rs_late}, {})
 
+    # Preserve valid #669 "no_injuries" block (statuses=() is not None) without overwriting from SDV
+    r6_no_inj = Report(
+        day=d,
+        origin=origin,
+        published=pub_ok,
+        teams=("1610612747", "1610612738"),
+        _blocks=(
+            _Block(reason="no_injuries", statuses=(), unmatched=0),
+            _Block(reason="reported", statuses=((1, "out"),), unmatched=0),
+        ),
+    )
+    rs_num = Report(
+        day=d,
+        origin=origin,
+        published=pub_ok,
+        teams=("1610612747", "1610612738"),
+        _blocks=(
+            _Block(reason="reported", statuses=((77, "out"),), unmatched=0),
+            _Block(reason="reported", statuses=((88, "out"),), unmatched=0),
+        ),
+    )
+    g_num = _make_game(22100101, 2021, d, 2.0, home="1610612738", away="1610612747")
+    merged_ni, _, audit_ni = merge_reports_with_sdv_backfill(
+        [g_num], {g_num.game_id: r6_no_inj}, {}, {g_num.game_id: rs_num}, {}
+    )
+    assert audit_ni["backfilled_2021_plus_teams"] == 0
+    assert merged_ni[g_num.game_id].reason("1610612747") == "no_injuries"
+    assert merged_ni[g_num.game_id].team_statuses("1610612747") == {}
+
+
+def test_load_sdv_reports_t30_dst_edt_and_numeric_team_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify EDT (UTC-4 during DST in April) conversion and real numeric NBA team IDs."""
+    (tmp_path / "raw/m12-sdv/crosswalk").mkdir(parents=True)
+    (tmp_path / "raw/m12-sdv/espn").mkdir(parents=True)
+    (tmp_path / "raw/sdv-injury-reports-748").mkdir(parents=True)
+
+    # 2019-04-02 is EDT (UTC-4): 19:00 EDT = 23:00 UTC -> T-30 origin = 18:30 EDT = 22:30 UTC
+    cw_p = tmp_path / "raw/m12-sdv/crosswalk/nba_schedule_crosswalk_2019.parquet"
+    es_p = tmp_path / "raw/m12-sdv/espn/nba_schedule_2019.parquet"
+    inj_p = tmp_path / "raw/sdv-injury-reports-748/injury_report_2019.parquet"
+
+    pq.write_table(
+        pa.table({"nba_game_id": ["0021801150"], "espn_game_id": ["401071800"]}),
+        cw_p,
+    )
+    pq.write_table(
+        pa.table({"game_id": [401071800], "start_date": ["2019-04-02T23:00Z"]}),
+        es_p,
+    )
+    pq.write_table(
+        pa.table(
+            {
+                "game_id": ["0021801150", "0021801150"],
+                "report_datetime": [
+                    datetime(2019, 4, 2, 18, 30),  # 18:30 EDT == 22:30 UTC == origin (valid!)
+                    datetime(2019, 4, 2, 18, 45),  # 18:45 EDT == 22:45 UTC > origin (MUST EXCLUDE!)
+                ],
+                "team_id": [1610612738, 1610612738],
+                "person_id": [202681, 1628369],
+                "current_status": ["Out", "Out"],
+                "reason": ["Injury/Illness - Knee", "Injury/Illness - Late"],
+            }
+        ),
+        inj_p,
+    )
+    monkeypatch.setitem(
+        v6.SDV_CROSSWALK_SHA256, 2018, hashlib.sha256(cw_p.read_bytes()).hexdigest()
+    )
+    monkeypatch.setitem(
+        v6.SDV_ESPN_SCHED_SHA256, 2018, hashlib.sha256(es_p.read_bytes()).hexdigest()
+    )
+    monkeypatch.setitem(v6.SDV_INJURY_SHA256, 2018, hashlib.sha256(inj_p.read_bytes()).hexdigest())
+
+    g = _make_game(21801150, 2018, date(2019, 4, 2), 6.0, home="1610612738", away="1610612747")
+    reps, _, _ = load_sdv_reports_t30(tmp_path, [g], lead_minutes=30)
+    assert reps[21801150].team_statuses("1610612738") == {202681: "out"}
+
 
 def test_compute_long_term_out_diff_causality_and_threshold() -> None:
     """Verify lt_out_30 sums only >=12 min OUT players absent from pure39, and ignores same-day/future games."""

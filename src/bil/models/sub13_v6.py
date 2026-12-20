@@ -293,7 +293,7 @@ def merge_reports_with_sdv_backfill(
             pub_candidates.append(r6.published)
         for idx_t, tm in enumerate(r6.teams):
             sts6 = r6.team_statuses(tm)
-            if r6.reason(tm) == "reported" and sts6 is not None:
+            if sts6 is not None:
                 new_blocks.append(r6._blocks[idx_t])
                 for pid, st in sts6.items():
                     if st in cons.EB_STATUSES and (gid, pid) in reasons_669:
