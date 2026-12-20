@@ -25,6 +25,7 @@ from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import numpy as np
@@ -251,7 +252,7 @@ def _load_panel_blocks(
     list[int],
     dict[int, int],
     dict[int, int],
-    dict[tuple[int, int], tuple[NDArray[np.float32], FloatArray, FloatArray, int]],
+    dict[tuple[int, int], tuple[Any, FloatArray, FloatArray, int]],
     set[tuple[int, int]],
 ]:
     """Load SHA-256-verified `panel-cache-v2` into weekly Gram blocks and opening-possession starters.
@@ -289,7 +290,7 @@ def _load_panel_blocks(
     for pid, idx in pid_to_idx.items():
         lut[pid] = idx
 
-    blocks: dict[tuple[int, int], tuple[NDArray[np.float32], FloatArray, FloatArray, int]] = {}
+    blocks: dict[tuple[int, int], tuple[Any, FloatArray, FloatArray, int]] = {}
     starters: set[tuple[int, int]] = set()
     first_seen_mature: dict[int, int] = {}
 
@@ -383,7 +384,8 @@ def _load_panel_blocks(
             xw = x_sp[m]
             ww = lw[m]
             xw_sqrt = xw.multiply(np.sqrt(ww)[:, None])
-            g_w = (xw_sqrt.T @ xw_sqrt).toarray().astype(np.float32)
+            # Store sparse CSR (~420 KB/week vs ~43 MB dense) so full 2014-2025 stress fits <300 MB
+            g_w = (xw_sqrt.T @ xw_sqrt).tocsr()
             hl_w = np.asarray(xw.T @ (ww * y_luck[m])).ravel()
             ha_w = np.asarray(xw.T @ (ww * y_act[m])).ravel()
             blocks[(yr, int(wk))] = (g_w, hl_w, ha_w, int(ko[m].max()) + 1)
@@ -399,7 +401,7 @@ def _load_auxiliary_priors(
     dict[int, tuple[int, int]],
     dict[int, list[tuple[int, float, float, float, float]]],
     dict[tuple[int, int], tuple[float, float, float, float, float]],
-    dict[tuple[int, int], tuple[float, float]],
+    dict[tuple[int, int], tuple[float, float, float, float]],
 ]:
     """Load SHA-256-verified ages, draft picks, pre-NBA NCAA, Synergy profiles, and matchups."""
     con = duckdb.connect()
@@ -472,20 +474,27 @@ def _load_auxiliary_priors(
             ppp = float(row[-1] or 0.0) / op
             syn_by_pid_yr[(pid, se)] = (ppp - 0.96, shs[0], shs[1], shs[2], shs[3])
 
-    matchup_map: dict[tuple[int, int], tuple[float, float]] = {}
+    # Store exact volume numerators and partial-possession denominators:
+    # rating_weighted = sum(pp * opp_ortg), usage_weighted = sum(pp * opp_usg).
+    matchup_map: dict[tuple[int, int], tuple[float, float, float, float]] = {}
     for yr in range(2017, last_season + 1):
         rel = MATCHUPS_PATHS[yr]
         mp = data_root / rel
         _verify_sha256(mp, MATCHUPS_SHA256[yr], rel)
-        for gid, pid, rw, uw in con.execute(
+        for gid, pid, rw, rpp, uw, upp in con.execute(
             f"""
-            SELECT CAST(game_id AS BIGINT), player_id, rating_weighted, usage_weighted
+            SELECT CAST(game_id AS BIGINT), player_id,
+                   rating_weighted, rating_pp, usage_weighted, usage_pp
             FROM read_parquet('{mp}')
-            WHERE rating_weighted IS NOT NULL
-              AND CAST(game_id AS BIGINT) BETWEEN 20000000 AND 29999999
+            WHERE CAST(game_id AS BIGINT) BETWEEN 20000000 AND 29999999
+              AND (COALESCE(rating_pp, 0) > 0 OR COALESCE(usage_pp, 0) > 0)
             """
         ).fetchall():
-            matchup_map[(int(gid), int(pid))] = (float(rw), float(uw or 0.2))
+            r_pp = float(rpp or 0.0)
+            u_pp = float(upp or 0.0)
+            r_w = float(rw or 0.0) if r_pp > 0.0 else 0.0
+            u_w = float(uw or 0.0) if u_pp > 0.0 else 0.0
+            matchup_map[(int(gid), int(pid))] = (r_w, r_pp, u_w, u_pp)
 
     return birth_ord, draft_info, ncaa_by_pid, syn_by_pid_yr, matchup_map
 
@@ -496,7 +505,7 @@ def _load_player_events(
     pid_to_idx: Mapping[int, int],
     starters: set[tuple[int, int]],
     p_shots: Mapping[tuple[int, int], tuple[float, float, float, float, float]],
-    matchup_map: Mapping[tuple[int, int], tuple[float, float]],
+    matchup_map: Mapping[tuple[int, int], tuple[float, float, float, float]],
 ) -> list[tuple[int, int, int, int, tuple[float, ...]]]:
     """Load SHA-256-verified regular-season player logs paired with team margin, shots & matchups."""
     con = duckdb.connect()
@@ -548,8 +557,7 @@ def _load_player_events(
             enet = float(r[24] or 0.0)
             is_st = 1.0 if (gid, pid) in starters else 0.0
             sh_fga, sh_pts, sh_xpts, sh_rim, _ = p_shots.get((gid, pid), (0.0, 0.0, 0.0, 0.0, 0.0))
-            m_rw, m_uw = matchup_map.get((gid, pid), (0.0, 0.0))
-            m_has = 1.0 if (gid, pid) in matchup_map else 0.0
+            m_rw, m_rpp, m_uw, m_upp = matchup_map.get((gid, pid), (0.0, 0.0, 0.0, 0.0))
             fg2a = max(0.0, fga - fg3a)
             fg2m = max(0.0, fgm - fg3m)
             events.append(
@@ -583,14 +591,15 @@ def _load_player_events(
                         sh_pts,
                         sh_xpts,
                         sh_rim,
-                        m_rw * poss * m_has,
-                        m_uw * poss * m_has,
-                        poss * m_has,
+                        m_rw,
+                        m_uw,
+                        m_rpp,
                         1.0,
                         is_st,
                         pie * poss,
                         enet * poss,
                         on_off,
+                        m_upp,
                     ),
                 )
             )
@@ -613,11 +622,11 @@ def _build_causal_feature_snapshots(
 
     ``active_mask[i]`` is True iff player ``i`` had a matured possession (``first_seen_mature <= cutoff``)
     or matured box event before ``cutoff``. Restricting league-average centering and prior
-    normalization to ``active_mask`` guarantees exact (<1e-12) dev-to-stress parity.
+    normalization to ``active_mask`` guarantees dev-to-stress parity within 1e-9.
     """
     n_p = len(all_pids)
-    s_fast = np.zeros((n_p, 32), dtype=np.float64)
-    s_slow = np.zeros((n_p, 32), dtype=np.float64)
+    s_fast = np.zeros((n_p, 33), dtype=np.float64)
+    s_slow = np.zeros((n_p, 33), dtype=np.float64)
     last_ord = np.zeros(n_p, dtype=np.int64)
     tot_poss = np.zeros(n_p, dtype=np.float64)
     first_panel_arr = np.array([first_seen_mature.get(p, 10**9) for p in all_pids], dtype=np.int64)
@@ -683,9 +692,24 @@ def _build_causal_feature_snapshots(
             xpts_fga = rt(22, s_mat[:, 20], 200.0 * sc, 1.0)
             shot_make = (s_mat[:, 21] - s_mat[:, 22]) / (s_mat[:, 20] + 300.0 * sc)
             rim_r = rt(23, s_mat[:, 20], 180.0 * sc, 1.0)
-            m_poss = s_mat[:, 26] + 250.0 * sc
-            m_rat = np.divide(s_mat[:, 24], m_poss)
-            m_usg = np.divide(s_mat[:, 25], m_poss)
+            # Matchup per-possession rates: sum(pp*rating)/sum(pp), sum(pp*usage)/sum(pp),
+            # centered strictly on active players with matchup coverage and scaled to ~unit SD.
+            r_den = s_mat[:, 26]
+            u_den = s_mat[:, 32]
+            act_r = active_mask & (r_den > (50.0 * sc))
+            act_u = active_mask & (u_den > (50.0 * sc))
+            if np.any(act_r):
+                r_raw = np.divide(s_mat[:, 24], np.maximum(r_den, 1.0))
+                mu_r = float(np.average(r_raw[act_r], weights=r_den[act_r]))
+                m_rat = ((s_mat[:, 24] + 250.0 * sc * mu_r) / (r_den + 250.0 * sc) - mu_r) / 3.0
+            else:
+                m_rat = np.zeros(n_p, dtype=np.float64)
+            if np.any(act_u):
+                u_raw = np.divide(s_mat[:, 25], np.maximum(u_den, 1.0))
+                mu_u = float(np.average(u_raw[act_u], weights=u_den[act_u]))
+                m_usg = ((s_mat[:, 25] + 250.0 * sc * mu_u) / (u_den + 250.0 * sc) - mu_u) * 20.0
+            else:
+                m_usg = np.zeros(n_p, dtype=np.float64)
             mpg = (s_mat[:, 1] + 8.0 * sc * 12.0) / (s_mat[:, 27] + 8.0 * sc) - 20.0
             st_rate = (s_mat[:, 28] + 8.0 * sc * 0.25) / (s_mat[:, 27] + 8.0 * sc) - 0.35
             pie_v = rt(29, poss, 350.0 * sc, 10.0)
@@ -713,7 +737,7 @@ def _build_causal_feature_snapshots(
                 shot_make * 5.0,
                 rim_r * 3.0,
                 m_rat,
-                m_usg * 5.0,
+                m_usg,
                 mpg / 10.0,
                 st_rate * 2.0,
                 pie_v,
@@ -785,13 +809,17 @@ def _build_causal_feature_snapshots(
 def _fit_xspm_weights_for_season(
     eval_season: int,
     feat_snaps: Mapping[tuple[int, int], tuple[FloatArray, NDArray[np.bool_]]],
-    season_g: Mapping[int, FloatArray],
+    season_g: Mapping[int, Any],
     season_h: Mapping[int, FloatArray],
     off_base: int,
     def_base: int,
     pen_val: float = XRAPM_SPM_PENALTY,
 ) -> tuple[FloatArray, FloatArray]:
-    """Fit direct possession-level xSPM_O and xSPM_D strictly on seasons < eval_season."""
+    """Fit direct possession-level xSPM_O and xSPM_D strictly on seasons < eval_season.
+
+    Slices sparse ``season_g[tr_s]`` strictly onto players appearing in ``tr_s`` so BLAS
+    dimensions and floating-point arithmetic are identical across dev and stress runs.
+    """
     sample_f = next(iter(feat_snaps.values()))[0]
     k_feat = sample_f.shape[1]
     d_red = 9 + 2 * k_feat
@@ -799,19 +827,30 @@ def _fit_xspm_weights_for_season(
     h_red = np.zeros(d_red, dtype=np.float64)
 
     for tr_s in range(XRAPM_SPM_FIRST_TRAIN, eval_season):
-        f_tr, _ = feat_snaps[(tr_s, date(tr_s, 10, 1).toordinal())]
+        f_tr_full, _ = feat_snaps[(tr_s, date(tr_s, 10, 1).toordinal())]
         gy = season_g[tr_s]
         hy = season_h[tr_s]
-        g_cc = gy[:9, :9]
-        g_co = gy[:9, off_base:def_base] @ f_tr
-        g_cd = gy[:9, def_base:] @ f_tr
-        g_oo = f_tr.T @ (gy[off_base:def_base, off_base:def_base] @ f_tr)
-        g_od = f_tr.T @ (gy[off_base:def_base, def_base:] @ f_tr)
-        g_dd = f_tr.T @ (gy[def_base:, def_base:] @ f_tr)
+        gy_oo_full = gy[off_base:def_base, off_base:def_base]
+        gy_dd_full = gy[def_base:, def_base:]
+        seen_tr = np.flatnonzero(
+            (np.asarray(gy_oo_full.diagonal()).ravel() > 0.0)
+            | (np.asarray(gy_dd_full.diagonal()).ravel() > 0.0)
+        )
+        f_tr = f_tr_full[seen_tr]
+        off_idx = off_base + seen_tr
+        def_idx = def_base + seen_tr
+
+        g_cc = gy[:9, :9].toarray()
+        g_co = np.asarray(gy[:9, off_idx] @ f_tr)
+        g_cd = np.asarray(gy[:9, def_idx] @ f_tr)
+        g_oo = np.asarray(f_tr.T @ (gy[off_idx, :][:, off_idx] @ f_tr))
+        g_od = np.asarray(f_tr.T @ (gy[off_idx, :][:, def_idx] @ f_tr))
+        g_dd = np.asarray(f_tr.T @ (gy[def_idx, :][:, def_idx] @ f_tr))
         g_red += np.block([[g_cc, g_co, g_cd], [g_co.T, g_oo, g_od], [g_cd.T, g_od.T, g_dd]])
-        h_red += np.concatenate([hy[:9], f_tr.T @ hy[off_base:def_base], f_tr.T @ hy[def_base:]])
+        h_red += np.concatenate([hy[:9], f_tr.T @ hy[off_idx], f_tr.T @ hy[def_idx]])
 
     pen_spm = np.concatenate([np.full(9, 10.0), np.full(2 * k_feat, pen_val)])
+    pen_spm[0] = 1e-6
     pen_spm[9] = 1e6
     pen_spm[9 + k_feat] = 1e6
     sol = np.linalg.solve(g_red + np.diag(pen_spm), h_red)
@@ -827,9 +866,9 @@ def compute_v3_xrapm_slot_diffs(
     """Compute strictly causal dual-target `v3_xrapm_luck` & `v3_xrapm_actual` slot diffs.
 
     Returns ``({"v3_xrapm_luck": arr_luck, "v3_xrapm_actual": arr_actual}, audit)`` aligned to
-    ``avail_games``. Every file is SHA-256 verified before reading, and every weekly solve is
-    restricted strictly to causal active players so dev predictions are invariant (<1e-12) to
-    appending later seasons.
+    ``avail_games``. Every file is SHA-256 verified before reading, weekly Gram blocks remain
+    sparse CSR for low memory footprint, and every solve is restricted strictly to causal active
+    players so dev predictions match within 1e-9 when extending to stress.
     """
     if not avail_games:
         return {"v3_xrapm_luck": np.empty(0), "v3_xrapm_actual": np.empty(0)}, {"games": 0}
@@ -875,20 +914,20 @@ def compute_v3_xrapm_slot_diffs(
     off_base, def_base = 9, 9 + n_p
     sorted_blocks = sorted(blocks.items())
 
-    # Precompute per-season Gram sums for xSPM training (< eval_season)
-    season_g: dict[int, FloatArray] = {}
+    # Precompute per-season sparse Gram sums for xSPM training (< eval_season)
+    season_g: dict[int, Any] = {}
     season_hl: dict[int, FloatArray] = {}
     season_ha: dict[int, FloatArray] = {}
     for yr in range(XRAPM_SPM_FIRST_TRAIN, last_season):
-        gy = np.zeros((dim, dim), dtype=np.float64)
+        gy: Any = sparse.csr_matrix((dim, dim), dtype=np.float64)
         hly = np.zeros(dim, dtype=np.float64)
         hay = np.zeros(dim, dtype=np.float64)
         for (y_, _wk), (gw, hlw, haw, _mm) in sorted_blocks:
             if y_ == yr:
-                gy += gw
+                gy = gy + gw
                 hly += hlw
                 hay += haw
-        season_g[yr] = gy
+        season_g[yr] = gy.tocsr()
         season_hl[yr] = hly
         season_ha[yr] = hay
 
@@ -901,7 +940,6 @@ def compute_v3_xrapm_slot_diffs(
         spm_act[s] = _fit_xspm_weights_for_season(
             s, feat_snaps, season_g, season_ha, off_base, def_base
         )
-    # Free large per-season Gram matrices before weekly Cholesky loop
     del season_g, season_hl, season_ha
 
     n_av = len(avail_games)
@@ -927,11 +965,11 @@ def compute_v3_xrapm_slot_diffs(
         po_a = po_a - float(np.mean(po_a))
         pd_a = pd_a - float(np.mean(pd_a))
 
-        # Slice indices into full Gram space: [0..8, off_base+act_idx, def_base+act_idx]
         keep_cols = np.concatenate(
             [np.arange(9, dtype=np.int64), off_base + act_idx, def_base + act_idx]
         )
         dim_a = len(keep_cols)
+        # Accumulate directly into ONE dense (dim_a x dim_a) matrix from sparse CSR blocks (~25 MB)
         g_acc = np.zeros((dim_a, dim_a), dtype=np.float64)
         hl_acc = np.zeros(dim_a, dtype=np.float64)
         ha_acc = np.zeros(dim_a, dtype=np.float64)
@@ -943,8 +981,8 @@ def compute_v3_xrapm_slot_diffs(
             if age_s < 0 or age_s > XRAPM_MAX_SEASON_AGE:
                 continue
             w = (XRAPM_SEASON_DECAY**age_s) * (2.0 ** (-max(0, cutoff - max_m) / XRAPM_DAY_HL))
-            g_sub = gw[np.ix_(keep_cols, keep_cols)]
-            g_acc += w * g_sub
+            g_sub = gw[keep_cols, :][:, keep_cols].tocoo()
+            g_acc[g_sub.row, g_sub.col] += w * g_sub.data
             hl_acc += w * hlw[keep_cols]
             ha_acc += w * haw[keep_cols]
 

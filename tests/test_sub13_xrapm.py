@@ -6,6 +6,7 @@ from datetime import date, timedelta
 
 import numpy as np
 import pytest
+from scipy import sparse  # type: ignore[import-untyped]
 
 from bil.evaluation.m12_panels import paired_bootstrap
 from bil.evaluation.sub13_comparison import compare
@@ -14,7 +15,7 @@ from bil.evaluation.sub13_rotation import Forecast, Game
 from bil.evaluation.sub13_xrapm_eval import select_xrapm_dev_candidate
 from bil.models.sub13_consensus import consensus_netdiff, fit_unified_consensus_head
 from bil.models.sub13_minutes import Workload
-from bil.models.sub13_xrapm import _build_causal_feature_snapshots
+from bil.models.sub13_xrapm import _build_causal_feature_snapshots, _fit_xspm_weights_for_season
 
 
 def _make_game(
@@ -53,10 +54,11 @@ def _make_workload(players: list[int], lost: float = 0.0, largest: float = 0.0) 
 
 
 def _synthetic_event(
-    yr: int, known_ord: int, gid: int, pid: int, pts: float = 15.0
+    yr: int, known_ord: int, gid: int, pid: int, pts: float = 15.0, opp_ortg: float = 112.0
 ) -> tuple[int, int, int, int, tuple[float, ...]]:
     poss = 50.0
     mn = 24.0
+    pp = 40.0
     vals = (
         poss,
         mn,
@@ -82,14 +84,15 @@ def _synthetic_event(
         12.0,
         11.5,
         3.0,
-        0.5 * poss,
-        0.2 * poss,
-        poss,
+        opp_ortg * pp,  # rating_weighted = sum(pp * opp_ortg)
+        0.20 * pp,  # usage_weighted = sum(pp * opp_usg)
+        pp,  # rating_pp
         1.0,
         1.0,
         0.12 * poss,
         4.0 * poss,
         2.0,
+        pp,  # usage_pp
     )
     return (yr, known_ord, gid, pid, vals)
 
@@ -154,6 +157,50 @@ def test_causal_snapshots_invariant_to_future_events_and_future_players() -> Non
     assert m1.tolist() == [True, True, True]
     assert m2.tolist() == [True, True, True, False]
     np.testing.assert_allclose(f1[m1], f2[m2], atol=1e-12, rtol=0.0)
+    # Matchup rate columns (22=m_rat, 23=m_usg) must be centered O(1), never 10^3 totals!
+    assert float(np.max(np.abs(f1[:, 22:24]))) < 5.0
+
+
+def test_sparse_xspm_fit_invariant_to_appended_future_players() -> None:
+    """Sparse-Gram _fit_xspm_weights_for_season yields bit-identical weights when future players are appended."""
+    rng = np.random.default_rng(742)
+    k_feat = 5
+    f_base = rng.normal(0.0, 1.0, size=(10, k_feat))
+    f_ext = np.vstack([f_base, rng.normal(0.0, 1.0, size=(6, k_feat))])
+    m_base = np.ones(10, dtype=bool)
+    m_ext = np.array([True] * 10 + [False] * 6, dtype=bool)
+
+    # Synthetic design matrix with 10 players (off + def) and 9 intercept+context columns
+    n_pos = 120
+    x_base = np.zeros((n_pos, 9 + 2 * 10), dtype=np.float64)
+    x_base[:, 0] = 1.0
+    x_base[:, 1:9] = rng.normal(0.0, 0.5, size=(n_pos, 8))
+    for i in range(n_pos):
+        off5 = rng.choice(10, size=5, replace=False)
+        def5 = rng.choice(10, size=5, replace=False)
+        x_base[i, 9 + off5] = 1.0
+        x_base[i, 9 + 10 + def5] = -1.0
+    y = rng.normal(110.0, 15.0, size=n_pos)
+
+    x_ext = np.zeros((n_pos, 9 + 2 * 16), dtype=np.float64)
+    x_ext[:, :9] = x_base[:, :9]
+    x_ext[:, 9 : 9 + 10] = x_base[:, 9 : 9 + 10]
+    x_ext[:, 9 + 16 : 9 + 16 + 10] = x_base[:, 9 + 10 : 9 + 20]
+
+    g_base = sparse.csr_matrix(x_base.T @ x_base)
+    h_base = x_base.T @ y
+    g_ext = sparse.csr_matrix(x_ext.T @ x_ext)
+    h_ext = x_ext.T @ y
+
+    cut = (2015, date(2015, 10, 1).toordinal())
+    wo1, wd1 = _fit_xspm_weights_for_season(
+        2016, {cut: (f_base, m_base)}, {2015: g_base}, {2015: h_base}, 9, 9 + 10
+    )
+    wo2, wd2 = _fit_xspm_weights_for_season(
+        2016, {cut: (f_ext, m_ext)}, {2015: g_ext}, {2015: h_ext}, 9, 9 + 16
+    )
+    np.testing.assert_allclose(wo1, wo2, atol=1e-13, rtol=0.0)
+    np.testing.assert_allclose(wd1, wd2, atol=1e-13, rtol=0.0)
 
 
 def test_decayed_slope_consensus_adapts_to_arm_scale_jump_and_respects_weights() -> None:

@@ -383,8 +383,10 @@ def run_stress(
         raise ValueError("development lock SHA-256 mismatch")
     dev = read_json(dev_lock)
     manifest = provenance()
-    if dev["manifest"]["sources"] != manifest["sources"]:
-        raise ValueError("source revision drift since development lock")
+    if {k: v for k, v in dev["manifest"].items() if k != "commit"} != {
+        k: v for k, v in manifest.items() if k != "commit"
+    }:
+        raise ValueError("manifest drift since development lock")
     if not dev.get("eligible") or dev.get("selected") not in XRAPM_MODES:
         raise ValueError("development lock did not select an eligible candidate")
     mode: XrapmMode = dev["selected"]
