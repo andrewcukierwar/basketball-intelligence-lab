@@ -109,7 +109,13 @@ def load_roster_events_index(
     dict[int, list[tuple[date, str, str | None, str | None]]],
     dict[str, list[tuple[date, int, str]]],
 ]:
-    """Load SHA-256-verified ``roster_events.parquet`` into deterministic per-player & per-team indices."""
+    """Load SHA-256-verified ``roster_events.parquet`` respecting the #217 ``block`` contract.
+
+    Any ``(player_id, eff_date)`` group containing ``block == 'same_day_conflict'`` is collapsed
+    into a single ``('SameDayConflict', None, None)`` sentinel that triggers neither a departure
+    nor an arrival (until superseded by a later clean transaction). ``report_name_unverified``
+    rows are retained because ``v7`` matches strictly on integer ``player_id``.
+    """
     path = data_root / ROSTER_EVENTS_RELPATH
     if expected_sha256 is not None:
         _verify_sha256(path, expected_sha256)
@@ -117,7 +123,8 @@ def load_roster_events_index(
     try:
         rows = con.execute(
             """
-            SELECT CAST(player_id AS BIGINT), effective_at, kind, from_team_id, destination_team_id
+            SELECT CAST(player_id AS BIGINT), effective_at, kind, from_team_id,
+                   destination_team_id, COALESCE(CAST(block AS VARCHAR), '')
             FROM read_parquet(?)
             WHERE player_id IS NOT NULL AND CAST(player_id AS BIGINT) > 0
             """,
@@ -126,9 +133,10 @@ def load_roster_events_index(
     finally:
         con.close()
 
-    by_pid: dict[int, list[tuple[date, str, str | None, str | None]]] = defaultdict(list)
-    arrivals_by_team: dict[str, list[tuple[date, int, str]]] = defaultdict(list)
-    for pid, eff_at, kind, from_tm, dest_tm in rows:
+    grouped: dict[tuple[int, date], list[tuple[str, str | None, str | None, str]]] = defaultdict(
+        list
+    )
+    for pid, eff_at, kind, from_tm, dest_tm, block_str in rows:
         p_i = int(pid)
         if isinstance(eff_at, datetime):
             d_eff = eff_at.astimezone(ET).date()
@@ -139,9 +147,19 @@ def load_roster_events_index(
         k_s = str(kind)
         f_s = str(from_tm) if from_tm is not None else None
         d_s = str(dest_tm) if dest_tm is not None else None
-        by_pid[p_i].append((d_eff, k_s, f_s, d_s))
-        if d_s is not None and k_s in ("Trade", "Signing", "AwardOnWaivers"):
-            arrivals_by_team[d_s].append((d_eff, p_i, k_s))
+        b_s = str(block_str).strip()
+        grouped[(p_i, d_eff)].append((k_s, f_s, d_s, b_s))
+
+    by_pid: dict[int, list[tuple[date, str, str | None, str | None]]] = defaultdict(list)
+    arrivals_by_team: dict[str, list[tuple[date, int, str]]] = defaultdict(list)
+    for (p_i, d_eff), items in grouped.items():
+        if any("same_day_conflict" in b_s for _, _, _, b_s in items):
+            by_pid[p_i].append((d_eff, "SameDayConflict", None, None))
+            continue
+        for k_s, f_s, d_s, _b_s in items:
+            by_pid[p_i].append((d_eff, k_s, f_s, d_s))
+            if d_s is not None and k_s in ("Trade", "Signing", "AwardOnWaivers"):
+                arrivals_by_team[d_s].append((d_eff, p_i, k_s))
 
     for p_i in by_pid:
         by_pid[p_i].sort(
@@ -422,28 +440,30 @@ def return_eb_v5_minutes(
                             cand_base[pid_r] = est_m * v4.V4_RECOVER_RAMP
                             recovered_total += 1
 
-                # 2. Clean arrivals strictly before g.day (1 <= days_since <= 180)
+                # 2. Clean external arrivals strictly before g.day (1 <= days_since <= 180)
+                # Excludes same-team re-signings/extensions by requiring last regular-season
+                # appearance strictly before arr_d to be for a different team (!= team).
                 new_arrival_info: dict[int, tuple[date, float]] = {}
                 for arr_d, pid_a, arr_kind in arrivals_by_team.get(team, ()):
                     days_since = (g.day - arr_d).days
                     if days_since < 1 or days_since > V7_ARRIVAL_MAX_DAYS:
                         continue
                     ev_now = latest_roster_state_before(pid_a, g.day)
-                    if ev_now is None or ev_now[3] != team:
+                    if ev_now is None or ev_now[1] == "SameDayConflict" or ev_now[3] != team:
                         continue
                     games_since = sum(1 for dt_e, _ in earlier if dt_e >= arr_d)
                     if games_since >= V7_ARRIVAL_WINDOW_GAMES:
                         continue
-                    ph = [
-                        (m, w_g)
-                        for dt, _tm, m, w_g in player_hist_all.get(pid_a, [])
-                        if dt < g.day and (g.day - dt).days <= v4.V4_RECOVER_MAX_DAYS
+                    ph_pre = [
+                        (tm_h, m, w_g)
+                        for dt, tm_h, m, w_g in player_hist_all.get(pid_a, [])
+                        if dt < arr_d and (g.day - dt).days <= v4.V4_RECOVER_MAX_DAYS
                     ]
-                    if not ph:
+                    if not ph_pre or ph_pre[-1][0] == team:
                         continue
-                    rec = ph[-10:]
-                    w_sum = math.fsum(w_g for _, w_g in rec)
-                    prior_m = math.fsum(m * w_g for m, w_g in rec) / w_sum
+                    rec_pre = ph_pre[-10:]
+                    w_sum = math.fsum(w_g for _, _, w_g in rec_pre)
+                    prior_m = math.fsum(m * w_g for _, m, w_g in rec_pre) / w_sum
                     if prior_m < V7_ARRIVAL_MIN_AVG:
                         continue
                     ramp = V7_ARRIVAL_RAMP_TRADE if arr_kind == "Trade" else V7_ARRIVAL_RAMP_SIGNING
@@ -947,13 +967,18 @@ def fit_het_platt(
     l2_c: float = V7_HET_PLATT_L2,
     clip_scale: float = V7_HET_PLATT_CLIP,
 ) -> tuple[float, float, float]:
-    """Fit 1-parameter heteroskedastic Platt calibration via deterministic L-BFGS-B with analytic gradient."""
+    """Fit 1-parameter smooth heteroskedastic Platt calibration via deterministic L-BFGS-B.
+
+    Uses smooth bounded ``clip_scale * tanh((c * z_inj) / clip_scale)`` (C-infinity everywhere)
+    to eliminate clip-boundary kinks while bounding log-scale in ``(-clip_scale, +clip_scale)``.
+    """
 
     def obj_and_grad(theta: FloatArray) -> tuple[float, FloatArray]:
         a, b, c = float(theta[0]), float(theta[1]), float(theta[2])
-        raw_arg = c * z_inj
-        clamped = np.clip(raw_arg, -clip_scale, clip_scale)
-        scale = np.exp(-clamped)
+        u = (c * z_inj) / clip_scale
+        th = np.tanh(u)
+        bounded = clip_scale * th
+        scale = np.exp(-bounded)
         ps = pred * scale
         lg = a + b * ps
         loss = float(np.sum(np.logaddexp(0.0, lg) - wins * lg) + l2_c * c * c)
@@ -961,8 +986,8 @@ def fit_het_platt(
         diff = p_hat - wins
         ga = float(np.sum(diff))
         gb = float(np.sum(diff * ps))
-        in_range = (raw_arg > -clip_scale) & (raw_arg < clip_scale)
-        gc = float(np.sum(diff * (-b * ps * np.where(in_range, z_inj, 0.0))) + 2.0 * l2_c * c)
+        d_bounded_dc = (1.0 - th * th) * z_inj
+        gc = float(np.sum(diff * (-b * ps * d_bounded_dc)) + 2.0 * l2_c * c)
         return loss, np.array([ga, gb, gc], dtype=np.float64)
 
     res = minimize(
@@ -990,9 +1015,10 @@ def apply_het_platt(
     *,
     clip_scale: float = V7_HET_PLATT_CLIP,
 ) -> FloatArray:
-    """Apply heteroskedastic Platt parameters ``(a, b, c)`` to predictions."""
+    """Apply smooth heteroskedastic Platt parameters ``(a, b, c)`` to predictions."""
     a, b, c = params
-    scale = np.exp(-np.clip(c * z_inj, -clip_scale, clip_scale))
+    bounded = clip_scale * np.tanh((c * z_inj) / clip_scale)
+    scale = np.exp(-bounded)
     lg = np.clip(a + b * pred * scale, -35.0, 35.0)
     return np.clip(1.0 / (1.0 + np.exp(-lg)), 1e-6, 1.0 - 1e-6)
 

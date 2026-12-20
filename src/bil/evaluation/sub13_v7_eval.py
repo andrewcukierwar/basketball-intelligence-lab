@@ -139,6 +139,7 @@ def provenance() -> dict[str, Any]:
         "sdv_crosswalk_pins": {str(k): v for k, v in sorted(SDV_CROSSWALK_SHA256.items())},
         "sdv_espn_sched_pins": {str(k): v for k, v in sorted(SDV_ESPN_SCHED_SHA256.items())},
         "roster_events_pin": ROSTER_EVENTS_SHA256,
+        "roster_events_basis": "retrospective_capture_bound_adr0040",
         "sources": {name: digest(REPO_ROOT / rel) for name, rel in SOURCES.items()},
     }
 

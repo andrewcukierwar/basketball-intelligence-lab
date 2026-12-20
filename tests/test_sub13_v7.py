@@ -332,3 +332,158 @@ def test_roster_events_pin_fails_closed(tmp_path: Path) -> None:
     """Missing or tampered roster_events.parquet must raise immediately."""
     with pytest.raises(FileNotFoundError):
         v7.load_roster_events_index(tmp_path)
+
+
+def test_incumbent_resigning_not_ramped_and_game2_unpadded() -> None:
+    """Regression test for B1 (incumbent re-signing stays at full minutes) and Game-2 arrival unpadding."""
+    home, away = "1610612755", "1610612751"
+    team_games: dict[tuple[int, str], list[tuple[date, str]]] = {
+        (2021, home): [],
+        (2021, away): [],
+        (2022, home): [],
+        (2022, away): [],
+    }
+    minutes_idx: dict[tuple[str, str], dict[int, float]] = {}
+    reports: dict[int, Report] = {}
+
+    # 10 prior-season games: player 100 is an incumbent star (36m) on home who re-signs in July!
+    # Player 200 is a star (36m) on away who is traded to home on 2022-09-01!
+    for k in range(10):
+        d = date(2022, 3, 1 + 2 * k)
+        gid = 22100900 + k
+        gid_s = f"{gid:010d}"
+        team_games[(2021, home)].append((d, gid_s))
+        team_games[(2021, away)].append((d, gid_s))
+        minutes_idx[(gid_s, home)] = {
+            100: 36.0,
+            101: 36.0,
+            102: 36.0,
+            103: 36.0,
+            104: 36.0,
+            105: 30.0,
+            106: 30.0,
+        }
+        minutes_idx[(gid_s, away)] = {
+            200: 36.0,
+            201: 36.0,
+            202: 36.0,
+            203: 36.0,
+            204: 36.0,
+            205: 30.0,
+            206: 30.0,
+        }
+        reports[gid] = _make_report(d, home, away, {}, {})
+
+    # Add 1 game in 2022-23 where traded player 200 debuted for 36m on home
+    d_open = date(2022, 10, 19)
+    gid_open = 22200001
+    team_games[(2022, home)].append((d_open, f"{gid_open:010d}"))
+    team_games[(2022, away)].append((d_open, f"{gid_open:010d}"))
+    minutes_idx[(f"{gid_open:010d}", home)] = {
+        100: 36.0,
+        200: 36.0,
+        101: 34.0,
+        102: 34.0,
+        103: 34.0,
+        104: 34.0,
+        105: 32.0,
+    }
+    minutes_idx[(f"{gid_open:010d}", away)] = {
+        201: 36.0,
+        202: 36.0,
+        203: 36.0,
+        204: 36.0,
+        205: 36.0,
+        206: 30.0,
+        207: 30.0,
+    }
+    reports[gid_open] = _make_report(d_open, home, away, {}, {})
+
+    index = BoxIndex(team_games=team_games, minutes=minutes_idx)
+    by_pid_ev = {
+        100: [(date(2022, 7, 28), "Signing", None, home)],  # incumbent re-signing!
+        200: [(date(2022, 9, 1), "Trade", away, home)],  # true external arrival!
+    }
+    arrivals_by_team = {
+        home: [(date(2022, 7, 28), 100, "Signing"), (date(2022, 9, 1), 200, "Trade")],
+    }
+
+    # Test Game 2 (2022-10-21): pure39 zero-padded player 200 to 10m; player 100 is at 36m
+    g2 = _make_game(22200010, 2022, date(2022, 10, 21), home, away)
+    reports[g2.game_id] = _make_report(g2.day, home, away, {}, {})
+    p39_h = {100: 36.0, 200: 10.0, 101: 36.0, 102: 36.0, 103: 36.0, 104: 36.0, 105: 25.0, 106: 25.0}
+    p39_a = {201: 36.0, 202: 36.0, 203: 36.0, 204: 36.0, 205: 36.0, 206: 30.0, 207: 30.0}
+    panel: Any = {g2.game_id: (_make_side(p39_h), _make_side(p39_a))}
+
+    mins, aud = v7.return_eb_v5_minutes(
+        [g2], panel, reports, index, {}, {}, by_pid_ev, arrivals_by_team, {}
+    )
+    hm = mins[(g2.game_id, home)]
+    # Incumbent 100 was NOT treated as an arrival (no 0.80 Signing ramp!)
+    assert hm[100] > 33.5
+    # External arrival 200 was unpadded (not stuck at 10m!)
+    assert hm[200] > 30.0
+    assert aud["arrivals_unpadded"] == 1
+
+
+def test_same_day_conflict_ignored_by_loader(tmp_path: Path) -> None:
+    """Regression test for B2: same_day_conflict rows trigger neither departure nor arrival."""
+    p = tmp_path / v7.ROSTER_EVENTS_RELPATH
+    p.parent.mkdir(parents=True)
+    con = duckdb.connect()
+    try:
+        con.execute(
+            """
+            COPY (
+                SELECT * FROM (VALUES
+                    (501, TIMESTAMPTZ '2022-02-10 05:00:00+00', 'Trade', '1610612739', '1610612751', 'same_day_conflict'),
+                    (501, TIMESTAMPTZ '2022-02-10 05:00:00+00', 'Waive', NULL, NULL, 'same_day_conflict'),
+                    (502, TIMESTAMPTZ '2022-02-10 05:00:00+00', 'Trade', '1610612739', '1610612751', 'report_name_unverified')
+                ) AS t(player_id, effective_at, kind, from_team_id, destination_team_id, block)
+            ) TO ? (FORMAT PARQUET)
+            """,
+            [str(p)],
+        )
+    finally:
+        con.close()
+
+    by_pid, arrivals = v7.load_roster_events_index(tmp_path, expected_sha256=None)
+    # 501 collapsed into SameDayConflict sentinel and excluded from arrivals
+    assert by_pid[501] == [(date(2022, 2, 10), "SameDayConflict", None, None)]
+    assert all(pid != 501 for lst in arrivals.values() for _, pid, _ in lst)
+    # 502 (report_name_unverified only) retained because v7 matches on player_id
+    assert by_pid[502] == [(date(2022, 2, 10), "Trade", "1610612739", "1610612751")]
+    assert arrivals["1610612751"] == [(date(2022, 2, 10), 502, "Trade")]
+
+
+def test_new_teammate_share_diff_and_smooth_het_platt_stability() -> None:
+    """Verify compute_new_teammate_share_diff causality and smooth tanh HetPlatt convergence across 100 small fits."""
+    home, away = "H", "A"
+    team_games: dict[tuple[int, str], list[tuple[date, str]]] = {(2022, home): [], (2022, away): []}
+    minutes_idx: dict[tuple[str, str], dict[int, float]] = {}
+    for k in range(6):
+        d = date(2022, 11, 1 + k)
+        gid_s = f"{22200100 + k:010d}"
+        team_games[(2022, home)].append((d, gid_s))
+        team_games[(2022, away)].append((d, gid_s))
+        minutes_idx[(gid_s, home)] = {1: 48.0, 2: 48.0, 3: 48.0, 4: 48.0, 5: 48.0}
+        minutes_idx[(gid_s, away)] = {11: 48.0, 12: 48.0, 13: 48.0, 14: 48.0, 15: 48.0}
+
+    index = BoxIndex(team_games=team_games, minutes=minutes_idx)
+    g = _make_game(22200200, 2022, date(2022, 11, 10), home, away)
+    # Away has 1 brand-new player (99, 0 prior games) playing 48m; home has all veterans (6 prior games)
+    proj = {
+        (g.game_id, home): {1: 48.0, 2: 48.0, 3: 48.0, 4: 48.0, 5: 48.0},
+        (g.game_id, away): {99: 48.0, 12: 48.0, 13: 48.0, 14: 48.0, 15: 48.0},
+    }
+    diff = v7.compute_new_teammate_share_diff([g], proj, index)
+    assert diff[g.game_id] == pytest.approx(48.0 / 240.0)
+
+    # Smooth tanh HetPlatt must converge cleanly across 100 random small fits (zero ABNORMAL failures!)
+    rng = np.random.default_rng(750)
+    for _ in range(100):
+        pr = rng.normal(0.0, 5.5, size=220)
+        zi = rng.uniform(0.0, 2.0, size=220)
+        ys = ((pr + rng.normal(0.0, 12.0 * np.exp(0.25 * zi))) > 0.0).astype(np.float64)
+        a, b, c = v7.fit_het_platt(pr, ys, zi)
+        assert np.isfinite(a) and b > 0.0 and np.isfinite(c)
