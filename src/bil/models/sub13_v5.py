@@ -27,7 +27,6 @@ from numpy.typing import NDArray
 from scipy import sparse  # type: ignore[import-untyped]
 
 from bil.data.sub13_reports import Report
-from bil.evaluation.sub13_baseline import DEV
 from bil.evaluation.sub13_rotation import Game
 from bil.evaluation.sub13_workload import Panel
 from bil.models import sub13_consensus as cons
@@ -331,6 +330,7 @@ def compute_v5_xrapm_suite(
     *,
     day_hl: float = V5_DAY_HL,
     season_decay: float = V5_SEASON_DECAY,
+    max_season_age: int | None = None,
     prime_mult: float = V5_PRIME_MULT,
     young_age: float = V5_YOUNG_AGE,
     young_slope: float = V5_YOUNG_SLOPE,
@@ -345,8 +345,12 @@ def compute_v5_xrapm_suite(
 ]:
     """Compute strictly-causal Age-Adaptive Prime-Horizon v3-xRAPM-v5 suite across 2016..last_season.
 
-    Returns ``(avail_slots, warm_v5_net, warm_v5_od_asym, audit)`` with identical contract to
-    ``sub13_v4.compute_v4_xrapm_suite``.
+    Exact structural generalization of ``sub13_v4.compute_v4_xrapm_suite`` (identical context ridge
+    ``1e-6 / 10.0``, active-player weekly solve, 15th-percentile net cold priors, ``/ 48.0``
+    aggregation, and nonfinite check), differing only in ``day_hl``, ``season_decay``,
+    ``max_season_age`` (``None`` = uncapped from 2014-15), and per-player age-adaptive lambda
+    multipliers. Passing ``day_hl=700.0, season_decay=0.80, max_season_age=6, prime_mult=1.0,
+    young_slope=0.0, old_slope=0.0`` reproduces ``compute_v4_xrapm_suite`` identically.
     """
     if not avail_games:
         empty = {arm: np.empty(0, dtype=np.float64) for arm in v4.V4_XRAPM_ARMS}
@@ -437,42 +441,54 @@ def compute_v5_xrapm_suite(
         spm_b[s] = xrapm_base._fit_xspm_weights_for_season(
             s, feat_snaps, season_g, season_hb, off_base, def_base
         )
+    del season_g, season_hl, season_ha, season_hb
 
-    # Pre-convert weekly Gram blocks to COO arrays for fast dense accumulation (exact same values).
-    blk_coo = []
-    for (byr, _bwk), (gw, hlw, haw, hbw, mm) in sorted_blocks:
-        co = gw.tocoo()
-        blk_coo.append((byr, co.row, co.col, co.data, hlw, haw, hbw, mm))
+    av_idx_by_gid = {g.game_id: i for i, g in enumerate(avail_games)}
+    n_av = len(avail_games)
+    avail_slots = {arm: np.zeros(n_av, dtype=np.float64) for arm in v4.V4_XRAPM_ARMS}
+    warm_v5_net: dict[int, float] = {}
+    warm_v5_od_asym: dict[int, float] = {}
 
-    avail_idx_map = {g.game_id: idx for idx, g in enumerate(avail_games)}
-    avail_slots = {arm: np.zeros(len(avail_games), dtype=np.float64) for arm in v4.V4_XRAPM_ARMS}
-    warm_net: dict[int, float] = {}
-    warm_od: dict[int, float] = {}
-
-    lam_o = xrapm_base.XRAPM_LAM_O
-    lam_d = xrapm_base.XRAPM_LAM_D
-    ctx_reg = np.array([1e-3, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0, 100.0])
-
-    for (s, _wk), idxs in sorted_wks:
+    for (season, _wk), idxs in sorted_wks:
         cutoff = min(pool_warm[i].day.toordinal() for i in idxs)
-        f_mat, active = feat_snaps[(s, cutoff)]
+        f_mat, active_mask = feat_snaps[(season, cutoff)]
+        act_idx = np.flatnonzero(active_mask)
+        n_act = len(act_idx)
+        f_act = f_mat[act_idx]
 
-        wo_l, wd_l = spm_l[s]
-        wo_a, wd_a = spm_a[s]
-        wo_b, wd_b = spm_b[s]
-        po_l, pd_l = f_mat @ wo_l, f_mat @ wd_l
-        po_a, pd_a = f_mat @ wo_a, f_mat @ wd_a
-        po_b, pd_b = f_mat @ wo_b, f_mat @ wd_b
-        if np.any(active):
-            po_l = po_l - float(np.mean(po_l[active]))
-            pd_l = pd_l - float(np.mean(pd_l[active]))
-            po_a = po_a - float(np.mean(po_a[active]))
-            pd_a = pd_a - float(np.mean(pd_a[active]))
-            po_b = po_b - float(np.mean(po_b[active]))
-            pd_b = pd_b - float(np.mean(pd_b[active]))
+        priors: list[tuple[FloatArray, FloatArray]] = []
+        for spm in (spm_l, spm_a, spm_b):
+            po = f_act @ spm[season][0]
+            pd = f_act @ spm[season][1]
+            po = po - float(np.mean(po))
+            pd = pd - float(np.mean(pd))
+            priors.append((po, pd))
 
+        keep_cols = np.concatenate(
+            [np.arange(9, dtype=np.int64), off_base + act_idx, def_base + act_idx]
+        )
+        dim_a = len(keep_cols)
+        g_acc = np.zeros((dim_a, dim_a), dtype=np.float64)
+        hl_acc = np.zeros(dim_a, dtype=np.float64)
+        ha_acc = np.zeros(dim_a, dtype=np.float64)
+        hb_acc = np.zeros(dim_a, dtype=np.float64)
+
+        for (yr, _w), (gw, hlw, haw, hbw, max_m) in sorted_blocks:
+            if max_m > cutoff:
+                continue
+            age_s = season - yr
+            if age_s < 0 or (max_season_age is not None and age_s > max_season_age):
+                continue
+            w = (season_decay**age_s) * (2.0 ** (-max(0, cutoff - max_m) / day_hl))
+            g_sub = gw[keep_cols, :][:, keep_cols].tocoo()
+            g_acc[g_sub.row, g_sub.col] += w * g_sub.data
+            hl_acc += w * hlw[keep_cols]
+            ha_acc += w * haw[keep_cols]
+            hb_acc += w * hbw[keep_cols]
+
+        act_pids = [int(all_pids[j]) for j in act_idx]
         age_mult = age_adaptive_lambda_multipliers(
-            all_pids,
+            act_pids,
             birth_ord,
             cutoff,
             prime_mult=prime_mult,
@@ -482,123 +498,84 @@ def compute_v5_xrapm_suite(
             old_slope=old_slope,
             old_cap_years=old_cap_years,
         )
+        pen = np.concatenate(
+            [
+                np.full(9, 10.0),
+                xrapm_base.XRAPM_LAM_O * age_mult,
+                xrapm_base.XRAPM_LAM_D * age_mult,
+            ]
+        )
+        pen[0] = 1e-6
+        g_acc[np.diag_indices(dim_a)] += pen
+        rhs = np.column_stack(
+            [
+                hl_acc + pen * np.concatenate([np.zeros(9), priors[0][0], priors[0][1]]),
+                ha_acc + pen * np.concatenate([np.zeros(9), priors[1][0], priors[1][1]]),
+                hb_acc + pen * np.concatenate([np.zeros(9), priors[2][0], priors[2][1]]),
+            ]
+        )
+        sol = v4._cho_solve_691(g_acc, rhs)
+        lo, ld = sol[9 : 9 + n_act, 0], sol[9 + n_act :, 0]
+        ao, ad_ = sol[9 : 9 + n_act, 1], sol[9 + n_act :, 1]
+        bo, bd = sol[9 : 9 + n_act, 2], sol[9 + n_act :, 2]
 
-        g_acc = np.zeros((dim, dim), dtype=np.float64)
-        hl_acc = np.zeros(dim, dtype=np.float64)
-        ha_acc = np.zeros(dim, dtype=np.float64)
-        hb_acc = np.zeros(dim, dtype=np.float64)
-        for byr, rr, cc, dd, hlw, haw, hbw, mm in blk_coo:
-            if byr > s or mm > cutoff:
-                continue
-            w = (season_decay ** (s - byr)) * (2.0 ** (-max(0, cutoff - mm) / day_hl))
-            if w < 1e-4:
-                continue
-            g_acc[rr, cc] += dd * w
-            hl_acc += hlw * w
-            ha_acc += haw * w
-            hb_acc += hbw * w
+        vecs = {
+            "v3_xrapm_luck": lo + ld,
+            "v3_xrapm_actual": ao + ad_,
+            "v3_xrapm_blend50": bo + bd,
+            "v3_xspm_prior": priors[0][0] + priors[0][1],
+            "off": (lo + ao + bo) / 3.0,
+            "def": (ld + ad_ + bd) / 3.0,
+        }
+        maps = {
+            k: (
+                {act_pids[j]: float(v[j]) for j in range(n_act)},
+                float(np.percentile(v, 15)),
+            )
+            for k, v in vecs.items()
+        }
+        om, co = maps["off"]
+        dm, cd = maps["def"]
 
-        diag = np.diag(g_acc)
-        seen = (diag[off_base : off_base + n_p] > 0.0) | (diag[def_base : def_base + n_p] > 0.0)
-        s_idx = np.flatnonzero(seen)
-        ns = len(s_idx)
-
-        lo_v = lam_o * age_mult[s_idx]
-        ld_v = lam_d * age_mult[s_idx]
-
-        ol, dl = po_l.copy(), pd_l.copy()
-        oa, da = po_a.copy(), pd_a.copy()
-        ob, db = po_b.copy(), pd_b.copy()
-        if ns > 0:
-            keep = np.concatenate([np.arange(9), off_base + s_idx, def_base + s_idx])
-            g_sub = g_acc[np.ix_(keep, keep)].copy()
-            g_sub[np.diag_indices_from(g_sub)] += np.concatenate([ctx_reg, lo_v, ld_v])
-
-            pr_l = np.concatenate([np.zeros(9), lo_v * po_l[s_idx], ld_v * pd_l[s_idx]])
-            pr_a = np.concatenate([np.zeros(9), lo_v * po_a[s_idx], ld_v * pd_a[s_idx]])
-            pr_b = np.concatenate([np.zeros(9), lo_v * po_b[s_idx], ld_v * pd_b[s_idx]])
-            rhs_3 = np.column_stack([hl_acc[keep] + pr_l, ha_acc[keep] + pr_a, hb_acc[keep] + pr_b])
-            sol_3 = v4._cho_solve_691(g_sub, rhs_3)
-            ol[s_idx], dl[s_idx] = sol_3[9 : 9 + ns, 0], sol_3[9 + ns :, 0]
-            oa[s_idx], da[s_idx] = sol_3[9 : 9 + ns, 1], sol_3[9 + ns :, 1]
-            ob[s_idx], db[s_idx] = sol_3[9 : 9 + ns, 2], sol_3[9 + ns :, 2]
-
-        # Cold priors (15th percentile over active players)
-        c_ol = float(np.percentile(ol[active], 15)) if np.any(active) else -1.5
-        c_dl = float(np.percentile(dl[active], 15)) if np.any(active) else -1.5
-        c_oa = float(np.percentile(oa[active], 15)) if np.any(active) else -1.5
-        c_da = float(np.percentile(da[active], 15)) if np.any(active) else -1.5
-        c_ob = float(np.percentile(ob[active], 15)) if np.any(active) else -1.5
-        c_db = float(np.percentile(db[active], 15)) if np.any(active) else -1.5
-        c_pl = float(np.percentile(po_l[active], 15)) if np.any(active) else -1.5
-        c_pdl = float(np.percentile(pd_l[active], 15)) if np.any(active) else -1.5
-
-        def team_od(
-            mp: Mapping[int, float],
-            ao: FloatArray,
-            ad: FloatArray,
-            co: float,
-            cd: float,
-        ) -> tuple[float, float]:
-            tot = math.fsum(mp.values())
-            if tot <= 0.0:
-                return co, cd
-            sv_o = sv_d = 0.0
-            for pid, mv in mp.items():
-                ix = pid_to_idx.get(pid)
-                if ix is not None and (active[ix] or first_seen.get(pid, 10**9) <= cutoff):
-                    sv_o += mv * float(ao[ix])
-                    sv_d += mv * float(ad[ix])
-                else:
-                    sv_o += mv * co
-                    sv_d += mv * cd
-            return 5.0 * sv_o / tot, 5.0 * sv_d / tot
-
-        for gi in idxs:
-            g = pool_warm[gi]
-            if g.season >= DEV[0]:
-                hm = avail_minutes[(g.game_id, g.home_team)]
-                am = avail_minutes[(g.game_id, g.away_team)]
+        for i in idxs:
+            g = pool_warm[i]
+            if g.game_id in av_idx_by_gid:
+                hm: Mapping[int, float] = avail_minutes[(g.game_id, g.home_team)]
+                am: Mapping[int, float] = avail_minutes[(g.game_id, g.away_team)]
+                ai = av_idx_by_gid[g.game_id]
+                for arm in v4.V4_XRAPM_ARMS:
+                    mp, cl = maps[arm]
+                    avail_slots[arm][ai] = math.fsum(
+                        (m / 48.0) * mp.get(p, cl) for p, m in hm.items()
+                    ) - math.fsum((m / 48.0) * mp.get(p, cl) for p, m in am.items())
             else:
                 hm = project_minutes(index_warm, g.season, g.home_team, g.day).minutes
                 am = project_minutes(index_warm, g.season, g.away_team, g.day).minutes
+            ho = math.fsum((m / 48.0) * om.get(p, co) for p, m in hm.items())
+            ao_ = math.fsum((m / 48.0) * om.get(p, co) for p, m in am.items())
+            hd = math.fsum((m / 48.0) * dm.get(p, cd) for p, m in hm.items())
+            ad__ = math.fsum((m / 48.0) * dm.get(p, cd) for p, m in am.items())
+            warm_v5_net[g.game_id] = (ho + hd) - (ao_ + ad__)
+            warm_v5_od_asym[g.game_id] = (ho - ao_) - (hd - ad__)
 
-            ho_l, hd_l = team_od(hm, ol, dl, c_ol, c_dl)
-            ao_l, ad_l = team_od(am, ol, dl, c_ol, c_dl)
-            ho_a, hd_a = team_od(hm, oa, da, c_oa, c_da)
-            ao_a, ad_a = team_od(am, oa, da, c_oa, c_da)
-            ho_b, hd_b = team_od(hm, ob, db, c_ob, c_db)
-            ao_b, ad_b = team_od(am, ob, db, c_ob, c_db)
-
-            nl = (ho_l + hd_l) - (ao_l + ad_l)
-            na = (ho_a + hd_a) - (ao_a + ad_a)
-            nb = (ho_b + hd_b) - (ao_b + ad_b)
-            od_l = (ho_l - ao_l) - (hd_l - ad_l)
-            od_a = (ho_a - ao_a) - (hd_a - ad_a)
-            od_b = (ho_b - ao_b) - (hd_b - ad_b)
-
-            warm_net[g.game_id] = (nl + na + nb) / 3.0
-            warm_od[g.game_id] = (od_l + od_a + od_b) / 3.0
-
-            ai = avail_idx_map.get(g.game_id)
-            if ai is not None:
-                ho_p, hd_p = team_od(hm, po_l, pd_l, c_pl, c_pdl)
-                ao_p, ad_p = team_od(am, po_l, pd_l, c_pl, c_pdl)
-                avail_slots["v3_xrapm_luck"][ai] = nl
-                avail_slots["v3_xrapm_actual"][ai] = na
-                avail_slots["v3_xrapm_blend50"][ai] = nb
-                avail_slots["v3_xspm_prior"][ai] = (ho_p + hd_p) - (ao_p + ad_p)
+    for arm, arr in avail_slots.items():
+        if not np.isfinite(arr).all():
+            raise ValueError(f"nonfinite v5 xRAPM slot diffs for {arm}")
 
     audit: dict[str, object] = {
         "version": V5_VERSION,
-        "seasons": seasons,
-        "n_players": n_p,
-        "n_blocks": len(blocks),
-        "n_weeks_solved": len(sorted_wks),
-        "n_warm_games": len(warm_net),
-        "n_avail_games": len(avail_games),
+        "seasons_loaded": seasons,
+        "warm_first_season": v4.V4_WARM_FIRST_SEASON,
+        "players_total": n_p,
+        "events_loaded": len(events),
+        "weeks_solved": len(sorted_wks),
+        "n_spm_features": 65,
+        "skill_xpts_seasons": [yr for yr in seasons if yr in v4.AUDITED_SHOT_SHA256],
+        "lam_o": xrapm_base.XRAPM_LAM_O,
+        "lam_d": xrapm_base.XRAPM_LAM_D,
         "day_hl": day_hl,
         "season_decay": season_decay,
+        "max_season_age": max_season_age,
         "prime_mult": prime_mult,
         "young_age": young_age,
         "young_slope": young_slope,
@@ -606,4 +583,4 @@ def compute_v5_xrapm_suite(
         "old_slope": old_slope,
         "old_cap_years": old_cap_years,
     }
-    return avail_slots, warm_net, warm_od, audit
+    return avail_slots, warm_v5_net, warm_v5_od_asym, audit

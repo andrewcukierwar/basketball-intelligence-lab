@@ -184,7 +184,8 @@ def test_return_eb_v4_blowout_deweighting_and_strict_causality() -> None:
     assert mins_v4[(gid_now, "H")][7] < mins_flat[(gid_now, "H")][7] - 2.0
     assert math.isclose(sum(mins_v4[(gid_now, "H")].values()), 240.0, abs_tol=1e-8)
 
-    # Strict causality: mutating g_now's own margin and appending a future game must NOT alter g_now's minutes!
+    # Strict causality: even with box lines for g_now and g_fut present in the index,
+    # mutating g_now's own margin and appending g_fut must NOT alter g_now's projected minutes!
     day_fut = date.fromordinal(day_now.toordinal() + 2)
     gid_fut = 22100051
     g_fut = _make_game(gid_fut, 2021, day_fut, 45.0)
@@ -200,6 +201,38 @@ def test_return_eb_v4_blowout_deweighting_and_strict_causality() -> None:
         ),
     )
     panel[gid_fut] = panel[gid_now]
+    index.team_games[(2021, "H")].extend(
+        [(day_now, g_now.game_id_str), (day_fut, g_fut.game_id_str)]
+    )
+    index.team_games[(2021, "A")].extend(
+        [(day_now, g_now.game_id_str), (day_fut, g_fut.game_id_str)]
+    )
+    index.minutes[(g_now.game_id_str, "H")] = {
+        1: 12.0,
+        2: 38.0,
+        3: 38.0,
+        4: 38.0,
+        5: 38.0,
+        6: 38.0,
+        7: 38.0,
+    }
+    index.minutes[(g_now.game_id_str, "A")] = {
+        11: 40.0,
+        12: 40.0,
+        13: 40.0,
+        14: 40.0,
+        15: 40.0,
+        16: 40.0,
+    }
+    index.minutes[(g_fut.game_id_str, "H")] = {1: 40.0, 2: 40.0, 3: 40.0, 4: 40.0, 5: 40.0, 6: 40.0}
+    index.minutes[(g_fut.game_id_str, "A")] = {
+        11: 40.0,
+        12: 40.0,
+        13: 40.0,
+        14: 40.0,
+        15: 40.0,
+        16: 40.0,
+    }
     ext_margins = {
         **margins_close_vs_blowout,
         g_now.game_id_str: 55.0,
@@ -214,6 +247,92 @@ def test_return_eb_v4_blowout_deweighting_and_strict_causality() -> None:
         ext_margins,
     )
     assert mins_v4[(gid_now, "H")] == mins_ext[(gid_now, "H")]
+
+
+def test_compute_v5_reproduces_v4_identically_under_v4_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify compute_v5_xrapm_suite reproduces compute_v4_xrapm_suite to 1e-12 when called
+    with #744's defaults (day_hl=700, season_decay=0.80, max_season_age=6, unit age_mult).
+    """
+    from pathlib import Path
+
+    from scipy import sparse
+
+    from bil.models import sub13_v4 as v4
+    from bil.models import sub13_v5 as v5
+    from bil.models import sub13_xrapm as xrapm_base
+
+    n_p = 10
+    pids = list(range(101, 101 + n_p))
+    p2i = {p: i for i, p in enumerate(pids)}
+    dim = 2 * n_p + 9
+    rng = np.random.default_rng(746)
+    a_mat = rng.normal(0.0, 1.0, size=(60, dim))
+    g_sp = sparse.csr_matrix(a_mat.T @ a_mat)
+    bl = rng.normal(0.0, 2.0, size=dim)
+    ba = rng.normal(0.0, 2.0, size=dim)
+    bb = 0.5 * bl + 0.5 * ba
+    d_blk = date(2020, 12, 20).toordinal()
+    d_game = date(2021, 11, 15)
+    first_seen = {p: d_blk for p in pids}
+    blocks = {(2020, d_blk): (g_sp, bl, ba, bb, d_blk + 1)}
+
+    monkeypatch.setattr(v4, "_build_shooter_skill_xpts_deltas", lambda _dr, _ss: {})
+    monkeypatch.setattr(
+        v4,
+        "_load_panel_blocks_3target",
+        lambda _pc, _x, _ss: (pids, p2i, first_seen, blocks, set()),
+    )
+    monkeypatch.setattr(xrapm_base, "build_player_spatial_shots", lambda _dr, _ss: {})
+    monkeypatch.setattr(
+        xrapm_base,
+        "_load_auxiliary_priors",
+        lambda _dr, _ls: ({p: date(1995, 1, 1).toordinal() for p in pids}, {}, {}, {}, {}),
+    )
+    monkeypatch.setattr(xrapm_base, "_load_player_events", lambda *_a, **_kw: [])
+    monkeypatch.setattr(v4, "_load_full_matchups_11", lambda _dr, _ls: {})
+    f_mat = rng.normal(0.0, 1.0, size=(n_p, 65))
+    act_mask = np.ones(n_p, dtype=bool)
+    monkeypatch.setattr(
+        xrapm_base,
+        "_build_causal_feature_snapshots",
+        lambda _ap, _p2i, _fs, _ev, cutoffs, *_rest: {c: (f_mat, act_mask) for c in cutoffs},
+    )
+    monkeypatch.setattr(v4, "_append_unit_matchups_11", lambda _ap, _p2i, snaps, *_rest: snaps)
+    w_o = rng.normal(0.0, 0.05, size=65)
+    w_d = rng.normal(0.0, 0.05, size=65)
+    monkeypatch.setattr(xrapm_base, "_fit_xspm_weights_for_season", lambda *_a, **_kw: (w_o, w_d))
+
+    g = _make_game(22100100, 2021, d_game, 4.0)
+    mins = {
+        (g.game_id, "H"): {101: 48.0, 102: 48.0, 103: 48.0, 104: 48.0, 105: 48.0},
+        (g.game_id, "A"): {106: 48.0, 107: 48.0, 108: 48.0, 109: 48.0, 110: 48.0},
+    }
+    idx = BoxIndex()
+    s4, wn4, wo4, _ = v4.compute_v4_xrapm_suite([g], [g], mins, idx, Path("."), Path("."))
+    s5_eq, wn5_eq, wo5_eq, _ = v5.compute_v5_xrapm_suite(
+        [g],
+        [g],
+        mins,
+        idx,
+        Path("."),
+        Path("."),
+        day_hl=xrapm_base.XRAPM_DAY_HL,
+        season_decay=xrapm_base.XRAPM_SEASON_DECAY,
+        max_season_age=xrapm_base.XRAPM_MAX_SEASON_AGE,
+        prime_mult=1.0,
+        young_slope=0.0,
+        old_slope=0.0,
+    )
+    for arm in v4.V4_XRAPM_ARMS:
+        assert np.allclose(s4[arm], s5_eq[arm], atol=1e-12)
+    assert math.isclose(wn4[g.game_id], wn5_eq[g.game_id], abs_tol=1e-12)
+    assert math.isclose(wo4[g.game_id], wo5_eq[g.game_id], abs_tol=1e-12)
+
+    # Also verify prime age-adaptive defaults (prime_mult=0.25) genuinely move the solution
+    s5_age, _, _, _ = v5.compute_v5_xrapm_suite([g], [g], mins, idx, Path("."), Path("."))
+    assert not np.allclose(s4["v3_xrapm_luck"], s5_age["v3_xrapm_luck"], atol=1e-6)
 
 
 def test_select_v5_dev_candidate_and_three_control_stress_gate() -> None:
