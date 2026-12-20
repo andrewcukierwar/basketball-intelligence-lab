@@ -179,17 +179,34 @@ def consensus_netdiff(
     *,
     w684: float = W684_DEFAULT,
     precision_gamma: float = 0.0,
+    slope_hl_days: float | None = None,
+    arm_weights: Mapping[str, float] | None = None,
 ) -> dict[int, float]:
     """Build strictly walk-forward scale-matched Multi-Rating Consensus in #684 slot units.
 
     Games before ``DEV[0]`` keep their original ``#684`` ``netdiff_slots`` (preserving warm
     history). From ``DEV[0]`` onward, each M11 arm's scale is mapped into ``#684`` slot units
     at each Monday checkpoint using strictly earlier matured games (``known_ord < cutoff``).
+    Optional ``slope_hl_days`` exponentially decays older games during slope calibration to
+    prevent cross-era scale drift; optional ``arm_weights`` sets fixed relative arm weights.
     """
     if not 0.0 <= w684 <= 1.0:
         raise ValueError("w684 must lie in [0, 1]")
     if precision_gamma < 0.0 or not math.isfinite(precision_gamma):
         raise ValueError("precision_gamma must be finite and nonnegative")
+    if slope_hl_days is not None and (slope_hl_days <= 0.0 or not math.isfinite(slope_hl_days)):
+        raise ValueError("slope_hl_days must be positive and finite")
+    if arm_weights is not None and precision_gamma > 0.0:
+        raise ValueError("arm_weights cannot be combined with precision_gamma > 0")
+
+    base_weights: Vector
+    if arm_weights is not None:
+        raw_w = np.array([float(arm_weights[a]) for a in arms], dtype=np.float64)
+        if not np.isfinite(raw_w).all() or np.any(raw_w < 0.0) or float(np.sum(raw_w)) <= 0.0:
+            raise ValueError("invalid arm_weights")
+        base_weights = raw_w / float(np.sum(raw_w))
+    else:
+        base_weights = np.full(len(arms), 1.0 / len(arms), dtype=np.float64)
 
     result: dict[int, float] = {
         g.game_id: float(g.netdiff_slots) for g in pool if g.season < DEV[0]
@@ -213,10 +230,16 @@ def consensus_netdiff(
         tr = known_av < cutoff
         n_tr = int(np.count_nonzero(tr))
 
-        num_684 = prior_var_684 * SLOPE_PRIOR_684 + (
-            float(np.dot(v684[tr], y_av[tr])) if n_tr > 0 else 0.0
-        )
-        den_684 = prior_var_684 + (float(np.dot(v684[tr], v684[tr])) if n_tr > 0 else 0.0)
+        if n_tr > 0 and slope_hl_days is not None:
+            wt = np.power(2.0, -(cutoff - known_av[tr]).astype(np.float64) / slope_hl_days)
+            num_684 = prior_var_684 * SLOPE_PRIOR_684 + float(np.sum(wt * v684[tr] * y_av[tr]))
+            den_684 = prior_var_684 + float(np.sum(wt * v684[tr] * v684[tr]))
+        else:
+            wt = None
+            num_684 = prior_var_684 * SLOPE_PRIOR_684 + (
+                float(np.dot(v684[tr], y_av[tr])) if n_tr > 0 else 0.0
+            )
+            den_684 = prior_var_684 + (float(np.dot(v684[tr], v684[tr])) if n_tr > 0 else 0.0)
         sl_684 = num_684 / den_684
         if not math.isfinite(sl_684) or sl_684 <= 1e-6:
             raise ValueError(f"nonpositive #684 calibration slope: {sl_684}")
@@ -225,10 +248,14 @@ def consensus_netdiff(
         mses: list[float] = []
         for arm in arms:
             xa = arm_diffs[arm]
-            num_a = prior_var_arm * SLOPE_PRIOR_ARM + (
-                float(np.dot(xa[tr], y_av[tr])) if n_tr > 0 else 0.0
-            )
-            den_a = prior_var_arm + (float(np.dot(xa[tr], xa[tr])) if n_tr > 0 else 0.0)
+            if n_tr > 0 and wt is not None:
+                num_a = prior_var_arm * SLOPE_PRIOR_ARM + float(np.sum(wt * xa[tr] * y_av[tr]))
+                den_a = prior_var_arm + float(np.sum(wt * xa[tr] * xa[tr]))
+            else:
+                num_a = prior_var_arm * SLOPE_PRIOR_ARM + (
+                    float(np.dot(xa[tr], y_av[tr])) if n_tr > 0 else 0.0
+                )
+                den_a = prior_var_arm + (float(np.dot(xa[tr], xa[tr])) if n_tr > 0 else 0.0)
             sl_a = num_a / den_a
             if not math.isfinite(sl_a) or sl_a <= 1e-6:
                 raise ValueError(f"nonpositive calibration slope for {arm}: {sl_a}")
@@ -247,7 +274,7 @@ def consensus_netdiff(
             weights = np.exp(-precision_gamma * (m_arr - float(np.min(m_arr))))
             weights /= float(np.sum(weights))
         else:
-            weights = np.full(len(arms), 1.0 / len(arms), dtype=np.float64)
+            weights = base_weights
 
         m_avg = np.zeros(len(idx), dtype=np.float64)
         for j, scaled in enumerate(scaled_list):
@@ -266,17 +293,24 @@ def fit_unified_consensus_head(
     panel: Panel,
     cons_net: Mapping[int, float],
     lc_xortg_net: Mapping[int, float] | None = None,
+    *,
+    hca_trend_penalty: float | None = None,
 ) -> dict[int, Forecast]:
     """Fit era-decoupled warm context+pace+absence head + Stage-2 LC xORTG + OOF Platt."""
     n = len(pool)
     if n == 0:
         raise ValueError("empty game pool")
+    if hca_trend_penalty is not None and (
+        hca_trend_penalty <= 0.0 or not math.isfinite(hca_trend_penalty)
+    ):
+        raise ValueError("hca_trend_penalty must be positive and finite")
     y = np.array([g.margin for g in pool], dtype=np.float64)
     known = np.array([g.known_ord for g in pool], dtype=np.int64)
     days = np.array([g.day.toordinal() for g in pool], dtype=np.int64)
     years = np.array([g.season for g in pool], dtype=np.int64)
 
-    x_rows = np.empty((n, 14), dtype=np.float64)
+    n_cols = 15 if hca_trend_penalty is not None else 14
+    x_rows = np.empty((n, n_cols), dtype=np.float64)
     for i, g in enumerate(pool):
         nd = float(cons_net[g.game_id])
         pace_dev = float(g.pace_rolling) - v2.PACE_CENTER
@@ -286,10 +320,11 @@ def fit_unified_consensus_head(
             h_w, a_w = panel[g.game_id]
             lost_30 = (a_w.lost - h_w.lost) / 30.0
             largest_30 = (a_w.largest - h_w.largest) / 30.0
-        x_rows[i] = (
+        home_ind = 0.0 if g.neutral else 1.0
+        base_row = (
             1.0,
             nd,
-            0.0 if g.neutral else 1.0,
+            home_ind,
             float(g.rest_diff_cap3),
             float(g.b2b_home),
             float(g.b2b_away),
@@ -302,30 +337,32 @@ def fit_unified_consensus_head(
             lost_30,
             largest_30,
         )
+        if hca_trend_penalty is not None:
+            x_rows[i] = (*base_row, home_ind * ((float(g.season) - 2012.0) / 10.0))
+        else:
+            x_rows[i] = base_row
     if not np.isfinite(x_rows).all():
         raise ValueError("nonfinite design matrix in unified consensus head")
 
-    pen1 = np.diag(
-        np.array(
-            [
-                1e-6,
-                10.0,
-                10.0,
-                100.0,
-                100.0,
-                100.0,
-                100.0,
-                100.0,
-                100.0,
-                100.0,
-                10.0,
-                PENALTY_ND_AVAIL_ERA,
-                PENALTY_ABSENCE,
-                PENALTY_ABSENCE,
-            ],
-            dtype=np.float64,
-        )
-    )
+    pen_vals = [
+        1e-6,
+        10.0,
+        10.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        100.0,
+        10.0,
+        PENALTY_ND_AVAIL_ERA,
+        PENALTY_ABSENCE,
+        PENALTY_ABSENCE,
+    ]
+    if hca_trend_penalty is not None:
+        pen_vals.append(float(hca_trend_penalty))
+    pen1 = np.diag(np.array(pen_vals, dtype=np.float64))
 
     pred1 = np.empty(n, dtype=np.float64)
     for (season, _), grp in groupby(
