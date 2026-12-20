@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -32,9 +33,15 @@ from bil.evaluation.sub13_development import (
 )
 from bil.evaluation.sub13_reference import matched_reference
 from bil.evaluation.sub13_rotation import Game, rotation, substitute
-from bil.evaluation.sub13_shotquality import build_lc_xortg_srs
+from bil.evaluation.sub13_shotquality import (
+    PANEL_CACHE_MANIFEST_SHA256,
+    SHOTDETAIL_SHA256,
+    TEAM_LOG_SHA256,
+    build_lc_xortg_srs,
+)
 from bil.evaluation.sub13_workload import minute_report, workloads
 from bil.models import m12_direct_margin_v2 as v2
+from bil.models.m12_direct_margin import minutes_weighted_netdiff
 from bil.models.rapm.multiseason import REPO_ROOT, _git_head
 from bil.models.spm_build import checked_file, read_json
 from bil.models.sub13_consensus import (
@@ -52,6 +59,7 @@ from bil.models.team_outcomes import BoxIndex
 
 VERSION = "v3-consensus-issue-740-v1"
 LINES_SHA256 = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
+GATED_CONTROLS: tuple[str, ...] = ("ten", "ten_return", "matched")
 SOURCES = (
     "docs/research/v3-consensus-protocol.md",
     "src/bil/models/sub13_consensus.py",
@@ -59,10 +67,18 @@ SOURCES = (
     "src/bil/evaluation/sub13_consensus_eval.py",
     "src/bil/data/sub13_reports.py",
     "src/bil/models/sub13_minutes.py",
+    "src/bil/models/availability_minutes.py",
+    "src/bil/models/team_outcomes.py",
+    "src/bil/models/m12_direct_margin_v2.py",
     "src/bil/evaluation/sub13_baseline.py",
+    "src/bil/evaluation/sub13_comparison.py",
+    "src/bil/evaluation/sub13_development.py",
     "src/bil/evaluation/sub13_workload.py",
     "src/bil/evaluation/sub13_rotation.py",
     "src/bil/evaluation/sub13_reference.py",
+    "src/bil/evaluation/m12_panels.py",
+    "src/bil/evaluation/m11_ratings.py",
+    "src/bil/evaluation/m12_reference.py",
 )
 
 
@@ -77,6 +93,9 @@ def provenance() -> dict[str, Any]:
         "ledger": REPORT_PINS,
         "ratings": baseline.RATINGS,
         "reference": baseline.REFERENCE,
+        "panel_cache_manifest": PANEL_CACHE_MANIFEST_SHA256,
+        "shotdetail_pins": {str(k): v for k, v in sorted(SHOTDETAIL_SHA256.items())},
+        "team_log_pins": {str(k): v for k, v in sorted(TEAM_LOG_SHA256.items())},
         "tier": "retrospective_exposed",
         "seed": 535,
         "draws": 10000,
@@ -103,9 +122,34 @@ def _load_m11_adapters(data: Path, fixture_dir: Path, seasons: Sequence[int]) ->
     return dict(ref._adapters(data, frozen, list(seasons)))
 
 
+def _substitute_eb_684(
+    pool: Sequence[Game],
+    ratings: v2.RatingsSource,
+    eb_mins: Mapping[tuple[int, str], Mapping[int, float]],
+) -> list[Game]:
+    """Replace 2021+ #684 slot sums with Return-EB minutes while keeping 2012-20 warm pool."""
+    out: list[Game] = []
+    for g in pool:
+        if g.season < DEV[0]:
+            out.append(g)
+            continue
+        found = ratings.table_for(g.season, g.day)
+        if found is None:
+            raise ValueError(f"missing #684 ratings origin for {g.season}/{g.day}")
+        table, _ = found
+        net = {pid: r.net for pid, r in table.items()}
+        diff, cold = minutes_weighted_netdiff(
+            eb_mins[(g.game_id, g.home_team)],
+            eb_mins[(g.game_id, g.away_team)],
+            net,
+        )
+        out.append(replace(g, netdiff_slots=diff, cold_share=cold, minutes_source="return_eb"))
+    return out
+
+
 def _build_candidates(
     pool: Sequence[Game],
-    avail_games: Sequence[Game],
+    ratings: v2.RatingsSource,
     panel: Mapping[int, Any],
     reports: Mapping[int, Any],
     index: BoxIndex,
@@ -117,20 +161,23 @@ def _build_candidates(
     dict[tuple[int, str], dict[int, float]],
     dict[str, float],
 ]:
-    eb_mins, eb_rates = return_eb_minutes(avail_games, panel, reports, index)
+    avail_orig = [g for g in pool if g.season >= DEV[0]]
+    eb_mins, eb_rates = return_eb_minutes(avail_orig, panel, reports, index)
+    pool_eb = _substitute_eb_684(pool, ratings, eb_mins)
+    avail_eb = [g for g in pool_eb if g.season >= DEV[0]]
     needed_arms = tuple(ref.ARMS) if "all10_prec_eb_lc" in modes else CORE6_ARMS
-    arm_diffs = compute_arm_slot_diffs(avail_games, eb_mins, adapters, needed_arms)
+    arm_diffs = compute_arm_slot_diffs(avail_eb, eb_mins, adapters, needed_arms)
 
     forecasts: dict[ConsensusMode, dict[int, Forecast]] = {}
     for mode in modes:
         if mode == "core6_eb_lc":
             cons = consensus_netdiff(
-                pool, avail_games, arm_diffs, CORE6_ARMS, w684=W684_DEFAULT, precision_gamma=0.0
+                pool_eb, avail_eb, arm_diffs, CORE6_ARMS, w684=W684_DEFAULT, precision_gamma=0.0
             )
         elif mode == "all10_prec_eb_lc":
             cons = consensus_netdiff(
-                pool,
-                avail_games,
+                pool_eb,
+                avail_eb,
                 arm_diffs,
                 ref.ARMS,
                 w684=W684_DEFAULT,
@@ -138,7 +185,7 @@ def _build_candidates(
             )
         else:
             raise ValueError(f"unknown consensus mode: {mode}")
-        forecasts[mode] = fit_unified_consensus_head(pool, panel, cons, lc_xortg_net)
+        forecasts[mode] = fit_unified_consensus_head(pool_eb, panel, cons, lc_xortg_net)
     return forecasts, eb_mins, eb_rates
 
 
@@ -155,8 +202,10 @@ def select_dev_candidate(
         beat_22 = float(scores["2022"][mode]["margin_rmse"]) < float(
             scores["2022"]["rotation"]["margin_rmse"]
         )
-        ci_hi = float(contrasts["pooled"][f"{mode}_minus_rotation"]["ci_high"])
-        ci_below_zero = ci_hi < 0.0
+        ci95 = contrasts["pooled"][f"{mode}_minus_rotation"]["ci95"]
+        if not isinstance(ci95, Sequence) or len(ci95) != 2 or ci95[1] is None:
+            raise ValueError(f"missing bootstrap ci95 upper bound for {mode}")
+        ci_below_zero = float(ci95[1]) < 0.0
         ll_ok = (
             float(scores["pooled"][mode]["win_log_loss"])
             <= float(scores["pooled"]["rotation"]["win_log_loss"]) + 0.001
@@ -180,6 +229,53 @@ def select_dev_candidate(
         min(eligible, key=lambda m: float(scores["pooled"][m]["margin_rmse"])) if eligible else None
     )
     return chosen, checks
+
+
+def evaluate_three_control_decision(
+    base_stress: Mapping[str, Any],
+    extra_contrasts: Mapping[str, Mapping[str, Any]],
+) -> tuple[str, dict[str, dict[str, dict[str, Any]]]]:
+    """Apply all #723/#729 hurdles jointly against ten, ten_return, and matched (Ten+Return-EB)."""
+    gates: dict[str, dict[str, dict[str, Any]]] = {}
+    all_passed = bool(base_stress["screen_passed"])
+    for cohort in ("gold", "silver"):
+        sc = base_stress["scopes"][cohort]
+        cand = sc["scores"]["candidate"]
+        support_ok = float(sc["both_supported"]) / float(sc["n"]) >= 0.95
+        margin_bias_ok = abs(float(cand["bias_pred_minus_actual"])) <= 1.0
+        win_bias_ok = abs(float(cand["win_bias"])) <= 0.02
+        cohort_gates: dict[str, dict[str, Any]] = {}
+        for ctrl in GATED_CONTROLS:
+            ref_sc = sc["scores"][ctrl]
+            if ctrl == "ten_return":
+                boot = extra_contrasts[cohort]["candidate_minus_ten_return"]
+            else:
+                boot = sc["comparisons"][ctrl]["week"]
+            ref_rmse = float(ref_sc["margin_rmse"])
+            min_gain = max(0.05, 0.01 * ref_rmse)
+            delta = float(cand["margin_rmse"]) - ref_rmse
+            ci95 = boot["ci95"]
+            ci_hi = float(ci95[1])
+            point_ok = -delta >= min_gain
+            ci_ok = ci_hi < 0.0
+            ll_ok = float(cand["win_log_loss"]) <= float(ref_sc["win_log_loss"]) + 0.001
+            passed = support_ok and margin_bias_ok and win_bias_ok and point_ok and ci_ok and ll_ok
+            cohort_gates[ctrl] = {
+                "delta_rmse": delta,
+                "min_gain": min_gain,
+                "ci_high": ci_hi,
+                "support_ok": support_ok,
+                "margin_bias_ok": margin_bias_ok,
+                "win_bias_ok": win_bias_ok,
+                "point_ok": point_ok,
+                "ci_ok": ci_ok,
+                "log_loss_ok": ll_ok,
+                "passed": passed,
+            }
+            if not passed:
+                all_passed = False
+        gates[cohort] = cohort_gates
+    return ("advance_offline" if all_passed else "retain_incumbent"), gates
 
 
 def run_dev(
@@ -206,11 +302,11 @@ def run_dev(
     rot_fc = rotation(pool, updated, base_min, panel)
 
     lc_xortg_net, lc_audit = build_lc_xortg_srs(pool, data, panel_cache, ratings)
-    del ratings
     adapters = _load_m11_adapters(data, fixture, DEV)
     cand_fc, _eb_mins, eb_rates = _build_candidates(
-        pool, dev_games, panel, reports, index, adapters, lc_xortg_net, CANDIDATE_MODES
+        pool, ratings, panel, reports, index, adapters, lc_xortg_net, CANDIDATE_MODES
     )
+    del ratings
 
     all_fc: dict[str, dict[int, Forecast]] = {
         "rotation": rot_fc,
@@ -305,12 +401,12 @@ def run_stress(
     base_min = score_b(updated)
     rot_fc = rotation(pool, updated, base_min, panel)
     lc_xortg_net, lc_audit = build_lc_xortg_srs(pool, data, panel_cache, ratings)
-    del ratings
 
     adapters = _load_m11_adapters(data, fixture, (*DEV, *STRESS))
     cand_fc, eb_mins, eb_rates = _build_candidates(
-        pool, avail_games, panel, reports, index, adapters, lc_xortg_net, (mode,)
+        pool, ratings, panel, reports, index, adapters, lc_xortg_net, (mode,)
     )
+    del ratings
     challenger_all = cand_fc[mode]
 
     # Verify exact development margin & log-loss parity (<= 1e-9) before touching stress!
@@ -369,6 +465,9 @@ def run_stress(
             ),
         }
 
+    # Enforce joint gating across all three protocol controls: ten, ten_return, matched.
+    final_decision, three_control_gates = evaluate_three_control_decision(scores, extra_contrasts)
+
     rows_out = [
         {
             "game_id": g.game_id,
@@ -395,16 +494,20 @@ def run_stress(
         "minutes_return": minute_report(games, panel, index),
         "extra_contrasts": extra_contrasts,
         **scores,
+        "base_two_control_decision": scores["decision"],
+        "decision": final_decision,
+        "three_control_gates": three_control_gates,
     }
     write(output / "decision.json", decision_record)
+    all_scores = scores["scopes"]["all"]["scores"]
     print(
         json.dumps(
             {
-                "decision": scores["decision"],
+                "decision": final_decision,
                 "decision_sha256": digest(output / "decision.json"),
                 "predictions_sha256": decision_record["predictions_sha256"],
                 "combined_rmse": {
-                    k: scores["scores"]["all"][k]["margin_rmse"]
+                    k: all_scores[k]["margin_rmse"]
                     for k in ("candidate", "rotation", "ten_return", "matched", "ten")
                 },
             },

@@ -157,7 +157,7 @@ def compute_arm_slot_diffs(
             if key not in snaps:
                 sn = checked_snapshot(adapter, g.season, g.day)
                 total_map = dict(zip(sn.player_id.tolist(), sn.total_impact.tolist(), strict=True))
-                cold_total = float(sn.cold[0] + sn.cold[1])
+                cold_total = float(sn.team().cold)
                 snaps[key] = (total_map, cold_total)
             total_map, cold_total = snaps[key]
             h_min = minutes[(g.game_id, g.home_team)]
@@ -218,6 +218,8 @@ def consensus_netdiff(
         )
         den_684 = prior_var_684 + (float(np.dot(v684[tr], v684[tr])) if n_tr > 0 else 0.0)
         sl_684 = num_684 / den_684
+        if not math.isfinite(sl_684) or sl_684 <= 1e-6:
+            raise ValueError(f"nonpositive #684 calibration slope: {sl_684}")
 
         scaled_list: list[Vector] = []
         mses: list[float] = []
@@ -228,6 +230,8 @@ def consensus_netdiff(
             )
             den_a = prior_var_arm + (float(np.dot(xa[tr], xa[tr])) if n_tr > 0 else 0.0)
             sl_a = num_a / den_a
+            if not math.isfinite(sl_a) or sl_a <= 1e-6:
+                raise ValueError(f"nonpositive calibration slope for {arm}: {sl_a}")
             ratio = sl_a / sl_684
             scaled_list.append(xa[idx] * ratio)
             if precision_gamma > 0.0 and n_tr >= PRECISION_MIN_GAMES:
@@ -339,7 +343,10 @@ def fit_unified_consensus_head(
 
     pred = pred1.copy()
     if lc_xortg_net is not None:
-        lc_col = np.array([float(lc_xortg_net.get(g.game_id, 0.0)) for g in pool], dtype=np.float64)
+        pool_ids = {g.game_id for g in pool}
+        if lc_xortg_net.keys() != pool_ids:
+            raise ValueError("lc_xortg_net keys must match pool exactly")
+        lc_col = np.array([float(lc_xortg_net[g.game_id]) for g in pool], dtype=np.float64)
         if not np.isfinite(lc_col).all():
             raise ValueError("nonfinite LC xORTG column")
         for (season, _), grp in groupby(

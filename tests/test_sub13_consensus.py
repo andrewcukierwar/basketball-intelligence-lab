@@ -11,9 +11,13 @@ import pytest
 
 from bil.data.sub13_reports import Report, _Block
 from bil.evaluation.m11_ratings import RatingSnapshot
-from bil.evaluation.sub13_consensus_eval import select_dev_candidate
+from bil.evaluation.m12_panels import paired_bootstrap
+from bil.evaluation.sub13_consensus_eval import (
+    evaluate_three_control_decision,
+    select_dev_candidate,
+)
 from bil.evaluation.sub13_rotation import Game
-from bil.evaluation.sub13_shotquality import simplify_action, solve_daily_od_srs
+from bil.evaluation.sub13_shotquality import _verify_sha256, simplify_action, solve_daily_od_srs
 from bil.models.sub13_consensus import (
     compute_arm_slot_diffs,
     consensus_netdiff,
@@ -215,7 +219,7 @@ def test_solve_daily_od_srs_strictly_causal_and_recovers_strong_team() -> None:
         assert srs[g.game_id] == srs_mut[g.game_id]
 
 
-def test_compute_arm_slot_diffs_applies_cold_prior() -> None:
+def test_compute_arm_slot_diffs_applies_game_cold_prior() -> None:
     class _DummyAdapter:
         model_id = "dummy"
         config_hash = "0" * 64
@@ -230,19 +234,37 @@ def test_compute_arm_slot_diffs_applies_cold_prior() -> None:
                 o_impact=np.array([2.0]),
                 d_impact=np.array([1.0]),
                 cold=(-1.0, -1.0),
+                game_cold=-3.0,
             )
 
     g = _make_game(22100001, 2021, date(2021, 11, 1), "H", "A", 4.0)
     mins = {(g.game_id, "H"): {1: 48.0, 2: 192.0}, (g.game_id, "A"): {9: 240.0}}
     diffs = compute_arm_slot_diffs([g], mins, {"dummy": _DummyAdapter()}, ("dummy",))
-    # H = 1*(2+1) + 4*(-2) = -5.0; A = 5*(-2) = -10.0; diff = +5.0
-    assert math.isclose(float(diffs["dummy"][0]), 5.0, abs_tol=1e-12)
+    # Uses sn.team().cold == game_cold == -3.0: H = 1*3 + 4*(-3) = -9; A = 5*(-3) = -15; diff = +6.0
+    assert math.isclose(float(diffs["dummy"][0]), 6.0, abs_tol=1e-12)
 
 
-def test_simplify_action_and_dev_selection_rules() -> None:
+def test_simplify_action_and_dev_selection_with_real_bootstrap(tmp_path) -> None:
     assert simplify_action("Driving Finger Roll Layup Shot") == "drive_layup"
     assert simplify_action("Step Back Jump shot") == "stepback"
     assert simplify_action("Cutting Dunk Shot") == "dunk"
+
+    # Verify _verify_sha256 fails closed on mismatch
+    f = tmp_path / "pin.bin"
+    f.write_bytes(b"hello")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        _verify_sha256(f, "0" * 64, "test_pin")
+
+    # Build real paired_bootstrap outputs (catches any key-schema mismatch like B1)
+    rng = np.random.default_rng(11)
+    y = rng.normal(0.0, 12.0, size=200)
+    weeks = np.repeat(np.arange(20, dtype=np.int64), 10)
+    p_rot = y + rng.normal(0.0, 12.0, size=200)
+    p_core6 = y + rng.normal(0.0, 9.0, size=200)
+    p_all10 = y + rng.normal(0.0, 9.5, size=200)
+    boot_core6 = paired_bootstrap(y, p_core6, p_rot, weeks, draws=500, seed=535)
+    boot_all10 = paired_bootstrap(y, p_all10, p_rot, weeks, draws=500, seed=535)
+    assert boot_core6["ci95"][1] < 0.0
 
     scores = {
         "2021": {
@@ -278,8 +300,8 @@ def test_simplify_action_and_dev_selection_rules() -> None:
     }
     contrasts = {
         "pooled": {
-            "core6_eb_lc_minus_rotation": {"ci_high": -0.02},
-            "all10_prec_eb_lc_minus_rotation": {"ci_high": -0.01},
+            "core6_eb_lc_minus_rotation": boot_core6,
+            "all10_prec_eb_lc_minus_rotation": boot_all10,
         }
     }
     chosen, checks = select_dev_candidate(scores, contrasts)
@@ -288,7 +310,10 @@ def test_simplify_action_and_dev_selection_rules() -> None:
     assert checks["all10_prec_eb_lc"]["passed"] is True
 
     # Fail CI check -> excluded
-    contrasts["pooled"]["core6_eb_lc_minus_rotation"]["ci_high"] = 0.001
+    contrasts["pooled"]["core6_eb_lc_minus_rotation"] = {
+        **boot_core6,
+        "ci95": [-0.05, 0.001],
+    }
     chosen2, checks2 = select_dev_candidate(scores, contrasts)
     assert chosen2 == "all10_prec_eb_lc"
     assert checks2["core6_eb_lc"]["passed"] is False
@@ -296,3 +321,56 @@ def test_simplify_action_and_dev_selection_rules() -> None:
     # Invalid prior_n fails closed
     with pytest.raises(ValueError):
         return_eb_minutes([], {}, {}, BoxIndex({}, {}, {}, {}), prior_n=0.0)
+
+
+def test_three_control_stress_decision_gates_ten_return() -> None:
+    """Failing ten_return alone must yield retain_incumbent even when ten and matched pass."""
+
+    def _cohort(tr_rmse: float, tr_hi: float) -> dict[str, object]:
+        return {
+            "n": 1000,
+            "both_supported": 990,
+            "scores": {
+                "candidate": {
+                    "margin_rmse": 13.50,
+                    "win_log_loss": 0.580,
+                    "bias_pred_minus_actual": 0.1,
+                    "win_bias": 0.005,
+                },
+                "ten": {"margin_rmse": 14.00, "win_log_loss": 0.595},
+                "matched": {"margin_rmse": 13.80, "win_log_loss": 0.588},
+                "ten_return": {"margin_rmse": tr_rmse, "win_log_loss": 0.588},
+            },
+            "comparisons": {
+                "ten": {"week": {"ci95": [-0.60, -0.40]}},
+                "matched": {"week": {"ci95": [-0.40, -0.20]}},
+            },
+        }
+
+    base = {
+        "screen_passed": True,
+        "scopes": {"gold": _cohort(13.80, -0.20), "silver": _cohort(13.80, -0.20)},
+    }
+    extra_pass = {
+        "gold": {"candidate_minus_ten_return": {"ci95": [-0.40, -0.20]}},
+        "silver": {"candidate_minus_ten_return": {"ci95": [-0.40, -0.20]}},
+    }
+    dec_pass, gates_pass = evaluate_three_control_decision(base, extra_pass)
+    assert dec_pass == "advance_offline"
+    assert gates_pass["gold"]["ten_return"]["passed"] is True
+
+    # Now make ten_return upper CI positive on silver -> must retain incumbent!
+    extra_fail = {
+        "gold": {"candidate_minus_ten_return": {"ci95": [-0.40, -0.20]}},
+        "silver": {"candidate_minus_ten_return": {"ci95": [-0.20, 0.02]}},
+    }
+    dec_fail, gates_fail = evaluate_three_control_decision(base, extra_fail)
+    assert dec_fail == "retain_incumbent"
+    assert gates_fail["silver"]["ten_return"]["passed"] is False
+
+
+def test_lc_xortg_key_mismatch_fails_closed() -> None:
+    g = _make_game(22100001, 2021, date(2021, 11, 1), "H", "A", 4.0)
+    panel = {g.game_id: (_make_workload([1, 2, 3, 4, 5]), _make_workload([6, 7, 8, 9, 10]))}
+    with pytest.raises(ValueError, match="lc_xortg_net keys"):
+        fit_unified_consensus_head([g], panel, {g.game_id: 0.0}, {})
