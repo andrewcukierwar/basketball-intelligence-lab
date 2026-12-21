@@ -1,7 +1,7 @@
 # Agent run: Synergy play types and closest-defender shot tables (#673)
 
 - **Date:** 2026-12-16
-- **Status:** The Synergy pin and build are complete. Code and docs are reviewed. The PtShot pilot (2026-12-17) was blocked at the network level, so the PtShot route is unavailable.
+- **Status:** The Synergy pin and build are complete. Code and docs are reviewed. The PtShot pilot (2026-12-17) timed out because the `/stats/` API refuses these requests, so the PtShot route is unavailable.
 - **Related issues:** #673 (related #48, #546, #547, #666, #672, #674)
 - **Branch / commit / PR:** `claude/issue-673-synergy-ptshot`
 
@@ -48,12 +48,12 @@ Constraints: agents never request NBA hosts (ADR-0051, robots.txt), and nothing 
 
 ## Blockers and remaining risks
 
-- **PtShot is blocked.** stats.nba.com timed out from the maintainer's network whatever headers were sent, and cdn.nba.com returned 403 on 2026-12-02. This is **Inferred** to be a network-level refusal. The project does not route around it. The range strings remain unverified.
+- **PtShot is blocked.** `stats.nba.com/stats/` timed out on every attempt, whatever headers or network were used, including VPN exits on 2026-12-20. The movement JSON on the same host still returns 200, so this is **Inferred** to be a refusal at the endpoint level. The project does not route around it. The range strings remain unverified.
 - **Synergy revisions.** Whether Synergy totals are revised after season end is not established, so the data stays retrospective tier.
 - **CI.** CI fails on unpinned mypy until #715 is resolved.
 
 ## Next actions
 
-1. PtShot: there is no route while NBA refuses this network. Revisit only if access changes or a licensed or permitted mirror appears ([§5](../research/synergy-ptshot-673.md#5-maintainer-run)).
+1. PtShot: there is no route while the `/stats/` API refuses these requests. Revisit only if access changes or a licensed or permitted mirror appears ([§5](../research/synergy-ptshot-673.md#5-maintainer-run)).
 2. After the trial freeze, consider a dated daily capture of the in-season 2027 Synergy assets through the #256 mirror collector.
 3. Open a protocol issue for criterion 3 after the trial freeze. Synergy role archetypes can be evaluated now. The shot-difficulty prior needs PtShot data.
