@@ -9,7 +9,7 @@ The project has season tracking dashboards (`player_tracking_*`), but no play-ty
 | Question | Answer |
 | --- | --- |
 | Synergy play types in a permitted mirror? | **Yes.** SportsDataverse `nba_stats_synergy` holds 2015–16 to 2025–26 at player grain. 198 regular-season `totals` assets are pinned and captured. |
-| `LeagueDashPlayerPtShot` in a permitted mirror? | **No.** Route: maintainer-run capture, `python -m bil.data.synergy_ptshot capture-ptshot` (ADR-0051 guard). It takes 220 requests for 2015–16 to 2025–26 (20 per season). **The 2026-12-17 maintainer pilot was blocked at the network level (§5), so no PtShot data exist.** |
+| `LeagueDashPlayerPtShot` in a permitted mirror? | **No.** Route: maintainer-run capture, `python -m bil.data.synergy_ptshot capture-ptshot` (ADR-0051 guard). It takes 220 requests for 2015–16 to 2025–26 (20 per season). **The 2026-12-17 maintainer pilot timed out because the `/stats/` API refuses these requests (§5), so no PtShot data exist.** |
 | Join to canonical `player_id` | Synergy: **4,774 of 4,774** player-seasons after three verified alias rows (§2). |
 | Coverage | Synergy players account for 96.7%–98.6% of regular-season minutes each season. A few high-minute players are missing entirely (§2). |
 | Clock | **Lag-1 only.** A season's rows are usable at origins in a later season. All rows are a retrospective tier. |
@@ -97,7 +97,7 @@ Two manual `curl` probes of the overall 2025–26 URL followed:
 
 Both failed with `Recv failure: Operation timed out` after about 20 s, with HTTP status 000. Header choice therefore makes no difference. The only earlier NBA capture from this machine, the #170 postgame run on 2026-12-02, got `403 Forbidden` from `cdn.nba.com`.
 
-**Inferred:** NBA's edge network refuses connections from this network. The project treats that as the route being unavailable and does not route around it. The capture code stays in place in case access changes or the maintainer obtains a licensed source.
+**Inferred:** the refusal is specific to the `/stats/` API, not to this network. The same host serves the #55 movement JSON (`stats.nba.com/js/data/playermovement/…`) to this machine with HTTP 200 twice a day, as recently as 2026-12-20. Reruns on 2026-12-20, including through commercial VPN exits, also timed out (`Errno 60`) or failed DNS (`Errno 8`). The project treats the `/stats/` route as unavailable and does not route around the refusal. The capture code stays in place in case access changes.
 
 ## 6. Use and next steps
 
