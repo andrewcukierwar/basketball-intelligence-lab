@@ -6,6 +6,12 @@ Basketball Intelligence Lab (BIL) is an independent, research-first Python proje
 
 ## Current focus — M12 original model research
 
+The [updated targets](docs/research/sub13-readiness.md#updated-research-targets) are to beat **Ten + Return** on the same games and track the gap to the closing spread toward zero. Ten + Return uses the full ten-arm ensemble with minutes projected from injury reports 30 minutes before scheduled tip. Closing spreads are evaluated only after the model decision. Sub-13 RMSE remains a stretch goal.
+
+On [3,680 exposed games](docs/research/sub13-results.md), the original ensemble scored 14.096 margin RMSE. Changing the projected minutes brought it to **13.893**. Rotation + Return reached 13.863, an uncertain further gain of 0.030. The closing spread scored 13.669. [Tracker #723](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/723) prioritizes a direct test of the minutes change.
+
+On separate development seasons, [learning from earlier absences](docs/research/sub13-role-results.md) cut player-minute MAE from 5.207 to 4.484. Game RMSE stayed flat. Neither the [shooting adjustment](docs/research/sub13-form-results.md) nor [last season’s passing](docs/research/sub13-passing-results.md) cleared its margin test. See the [code review](docs/research/sub13-review.md) and [original protocol](docs/research/sub13-protocol.md).
+
 **The ten-arm ensemble remains the incumbent.** On 2,455 previously inspected Gold games, margin RMSE was 13.934 for the [ensemble](docs/research/m11-final-comparative-study.md) and 14.093 for the [original direct model](docs/research/m12-direct-margin-issue-570.md). The [prospective decision](docs/research/m12-decision-issue-574.md) was inconclusive. No trial games were enrolled and no challenger was adopted.
 
 Start with the [research tracker #635](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/635), [proposed roadmap](docs/research/post-m12-roadmap.md), [evidence and code audit](docs/research/post-m12-evidence.md) and [cross-sport research](docs/research/post-m12-transfer.md). The [M12 tracker](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/48), [research contract](docs/research/m12-contract.md) and [benchmark corrections](docs/research/m11-final-supplement-v1.md) preserve the original questions and decision rules.
@@ -20,7 +26,7 @@ Start with the [research tracker #635](https://github.com/andrewcukierwar/basket
 - **Context.** Use simple back-to-back effects as a [schedule control](docs/research/m12-environment.md). Chronological [comparison panels](docs/research/m12-panels-issue-637.md) rebuild the 2021–23 development folds out-of-fold against both fixed controls and plan joint power. Regularized eligible stacks, a shrunk team-residual state and depth-two error corrections do not beat the dated back-to-back control on those folds ([ensemble/team-form study](docs/research/m12-ensemble-teamform-issue-639.md)), so the simpler control is retained. [Coaches](docs/research/m12-coach-tendencies.md), [lineup interactions](docs/research/m12-complementarity-issue-565.md) and [opponent styles](docs/research/m12-style-interactions-issue-566.md) have limited support. [Observed referee effects](docs/research/referee-effects.md) lack [pregame assignment receipts](docs/research/referee-assignment-evidence.md).
 - **Simulation.** The [game](docs/research/m12-simulation-issue-568.md) and [player](docs/research/m12-player-sim-issue-569.md) simulations provide accounting tests. The [candidate comparison](docs/research/m12-frozen-candidate-issue-571.md) and [remaining ablations](docs/research/m12-remainder-issue-615.md) did not qualify a replacement.
 - **Live evidence.** [Reference qualification](docs/research/m12-prospective-qualification.md), [live-production qualification](docs/research/m12-live-qualification-issue-638.md), [delivery rehearsal](docs/research/m12-delivery-rehearsal.md), [witness corrections](docs/research/m12-witness-v2-issue-618.md), [preregistration](docs/research/m12-preregistration-issue-572.md) and [skipped cohort](docs/research/m12-cohort-issue-573.md) document remaining readiness gates. The lean live darko producer (#676) is documented in [m12-v2-live-darko-issue-676](docs/research/m12-v2-live-darko-issue-676.md).
-- **Prospective preregistration v2 (#680, ADR-0080).** [Amended remaining-window protocol](docs/research/m12-preregistration-v2-issue-680.md): 15-week lean-control registration (`2027-01-01`–`2027-04-11`) with derived power (MDE80 0.21 pt at n=725); dry-run only, enrollment pending the 2026-12-31 re-pin. The [live burn-in checker and enrollment-eve runbook (#704)](docs/research/m12-live-burnin-issue-704.md) gate Dec 16–30 sealing/receipts/captures/lean evidence before that freeze.
+- **Prospective preregistration v2 (#680, ADR-0080).** The [15-week lean-control protocol](docs/research/m12-preregistration-v2-issue-680.md) remains a dry run. On the December 14 schedule pin the [#704 burn-in](docs/research/m12-live-burnin-issue-704.md) can reach at most 86/114 verified games against 109 required. [Offline recovery #724](docs/research/m12-offline-sealer-recovery-issue-724.md) documents the dependency failure and tested recovery path. Enrollment remains blocked.
 - **Coverage.** The [matchup engine](docs/research/m12-defense-engine-486-completion.md) passed court tests but missed [player-level gates](docs/research/m12-486-holdout-results.md). [Early historical data](docs/research/issue-492-tractable-scope.md) and the [masked feature bridge](docs/research/issue-629-router-head-bridge.md) have separate limitations.
 
 </details>
@@ -85,17 +91,17 @@ Agent session handoffs live in [docs/agent-runs/](docs/agent-runs/README.md); us
 
 ## Development setup
 
-The repository begins as a lightweight Python research scaffold; modeling and ingestion dependencies will be added based on verified requirements.
+Use an isolated environment for development. Scheduled jobs need their own dependencies and can break when a checkout environment is resynced.
 
 Requirements: Python 3.11+ (CI uses 3.12). Recommended: [uv](https://docs.astral.sh/uv/).
 
-    uv sync --locked --extra dev --extra pilot --extra rapm --extra pulse
+    uv sync --locked --extra dev --extra pilot --extra rapm --extra openrapm --extra pulse --extra availability
     uv run pytest
     uv run ruff check .
     uv run ruff format --check .
     uv run mypy src
 
-The `pulse` extra (LightGBM, XGBoost, CatBoost) needs the OpenMP runtime on macOS: `brew install libomp`. The committed `uv.lock` pins the local development environment. CI installs the same extras with pip on Python 3.12. The [pilot guide](docs/data-pilot.md) and [synthetic RAPM guide](docs/research/rapm-synthetic.md) describe how to reproduce the research checks.
+The `pulse` extra (LightGBM, XGBoost, CatBoost) needs the OpenMP runtime on macOS: `brew install libomp`. The committed `uv.lock` pins the local development environment. CI uses locked uv on Python 3.12 with the same extras except availability. The [pilot guide](docs/data-pilot.md) and [synthetic RAPM guide](docs/research/rapm-synthetic.md) describe how to reproduce the research checks.
 
 ## Research standards
 
@@ -115,7 +121,7 @@ R1 through M9 snapshot **2026-12-03** (`ADR-0051`, M9.6 `#305`).
 - **R1++ (`#212`) — active:** Candidate freeze and readiness audit (`#226`–`#228`) are complete, `#282` delivered the pragmatic roster/movement/alias path, and `#239` qualified opponent context for Estimated Skills. Remaining P1 work targets availability-aware pregame minutes (`#170`), expected rotations (`#240`/`#224`), and checked-lineage EPM calibration (`#283`).
 - **M9 (R2 DARKO / DPM) — M9.1–M9.6 complete:** Under the `ADR-0051` scoped waiver (`#228` Option B), our zero-DARKO-label DARKO/DPM replication (per-stat Kalman skill engine + pure-NumPy Ridge/GBDT Box DPM + exponentially decayed on-court DPM) is validated through M9.6 (`#305`, `H730` + `(6000, 12000)`). It beats frozen `ei_daily` on out-of-sample possession MSE on both 2023–25 Gold (`-1.5784 [-2.9250, -0.2643]`, previously inspected) and 2025–26 Silver (`-2.1423 [-4.0690, -0.1731]`, development-exposed), and walk-forward daily pre-2023 margin calibration significantly beats block calibration on both cohorts.
 - **M10–M13 update (2026-12-12)** — All nine families are represented in the M11 comparison. M12 research is underway. M13 public delivery remains separate. See [project milestones](docs/PROJECT_PLAN.md#9-project-management) and [research decisions](docs/DECISIONS.md).
-- **#678 live #170 sealer (2026-12-15)** — Daily T−30 sealed availability forecasts with vendored RFC 3161 receipts and a dry-run-default launchd installer (not yet installed): [m12-v2-live-sealer-issue-678.md](docs/research/m12-v2-live-sealer-issue-678.md).
+- **#678 live #170 sealer.** The [T−30 availability sealer](docs/research/m12-v2-live-sealer-issue-678.md) uses RFC 3161 receipts. The [December 19 audit](docs/research/m12-offline-sealer-recovery-issue-724.md) found the installed interpreter missing NumPy. Only offline recovery has been verified.
 - **#679 lean qualification (2026-12-15)** — Lean-set (EI/darko/EPM v2) live qualification with matched-minutes variant, exact independent replay, and a timed daily rehearsal (~16 s, 3.78 GiB peak): [m12-v2-lean-qualification-issue-679.md](docs/research/m12-v2-lean-qualification-issue-679.md).
 - **#691 scipy Cholesky replay (2026-12-15)** — Frozen LEBRON descriptive build replayed locally bit-for-bit under both native scipy `cho_*` and a numpy patch (no mismatch, no rebind); repo-wide guard test added: [scipy-cholesky-exposure-issue-691.md](docs/research/scipy-cholesky-exposure-issue-691.md).
 
