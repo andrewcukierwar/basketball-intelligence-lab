@@ -178,6 +178,13 @@ uv run python -m bil.data.gleague_espn_674 build "$DATA/processed/gleague-espn-6
   - 4,036 of 4,043 completed games and 79,423 player-games, for 2018–19 to 2025–26.
   - 42%–65% of each season's athletes link to an NBA ID. That is expected (**Inferred**), because most G League players never reach the NBA.
 
+**Rerun and final build (2026-12-21).**
+- The rerun made 7 requests: 6 succeeded and `401712535` was refused again.
+- `data/processed/gleague-espn-674/v1` (parquet `158f133c…`) holds **4,042 of 4,043** completed games and 79,423 + 149 = **79,572** player-games, 2018–19 to 2025–26. Every season is complete except 2024–25 regular season (526 of 527), which is short only the refused game.
+- Consistency:
+  - 0 rebound mismatches.
+  - 4 rows have free-throw points outside the single-free-throw range. Those rows are kept and reported.
+
 ## 5. Next steps
 
 - **Criterion 3.** Evaluating cold-start, rookie and post-trade slices on #637 dev folds needs a protocol and a new issue after the trial freeze. The rookie prior should be trained on 2018–19+ debut cohorts, where the NCAA chain covers 67%–88%, with missingness as an explicit state. Post-trade eligibility is already available through `roster-events-v2`, subject to its blocking rule.
