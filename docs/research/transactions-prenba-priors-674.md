@@ -180,7 +180,7 @@ uv run python -m bil.data.gleague_espn_674 build "$DATA/processed/gleague-espn-6
 
 **Rerun and final build (2026-12-21).**
 - The rerun made 7 requests: 6 succeeded and `401712535` was refused again.
-- `data/processed/gleague-espn-674/v1` (parquet `158f133c…`) holds **4,042 of 4,043** completed games and 79,423 + 149 = **79,572** player-games, 2018–19 to 2025–26. Every season is complete except 2024–25 regular season (526 of 527), which is short only the refused game.
+- `data/processed/gleague-espn-674/v1` (parquet `158f133c…`) holds **4,042 of 4,043** completed games and **79,572** player-games, 2018–19 to 2025–26. Every season is complete except 2024–25 regular season (526 of 527), which is short only the refused game.
 - Consistency:
   - 0 rebound mismatches.
   - 4 rows have free-throw points outside the single-free-throw range. Those rows are kept and reported.
