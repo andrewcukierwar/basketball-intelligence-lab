@@ -114,3 +114,35 @@ Scored separately from games. Talent is **not** inferred from game RMSE alone.
 Each study records code commit, input hashes, variant list, all scores, fallbacks, failures,
 runtime and a retain/advance decision. Independent review precedes acceptance. A justified
 negative result counts. No market input, automatic enrollment, promotion or live install.
+
+## 10. Plus variant addendum (fixed before the first Plus score, 2026-12-21)
+
+Every Plus keeps its replica's as-of offence and defence rating as the prior mean
+(`bil.models.m12_plus`). The complete search is `VARIANTS` in
+`bil.evaluation.m12_plus_eval`: four variants per family, forty in total. Fixed constants,
+none tuned on a score:
+
+| Mechanism | Definition |
+| --- | --- |
+| Update | ridge on earlier current-season possessions, centred on the prior; penalty 16,000 per player side (8,000 responsive; 12,000/24,000 asymmetric) unless a variant says otherwise; refit at the first game day of each week |
+| Recency | adds the previous season, weights halving every 90, 180 or 365 days |
+| Luck target | the strict as-of `y_w50` possession adjustment (#314/#355) |
+| Team hierarchy | team offence and defence effects, penalty 2,000 |
+| Adaptive / reset | movers and players whose minutes moved 8+ per game: penalty multiplied, or prior shrunk toward −1 per side |
+| Replacement | prior weight `m/(m+250)` in career minutes, remainder at −1 per side |
+| Aging | ±0.5 points per 100 for under-23 and 33-plus |
+| Feature priors | ridge (penalty 50) of earlier seasons' season-end rating updates on per-36 box, role, age and size features, plus interactions or tracking; zero until one earlier season exists, so they act from 2022-23 |
+| Calibrated | replica multiplied by its earlier-season possession slope; 1 in 2021-22 |
+
+Data-only refresh is not available: each frozen export already uses data up to every
+origin. ARC input ablations need ARC's own refit pipeline and are not supported.
+
+**Amendment, same day, after one family.** The first run used a 4,000 penalty (2,000
+responsive, 3,000/6,000 asymmetric) on EPM only. All four variants scored worse than the
+replica on development (13.131-13.148 against 13.073), and a possession check of the plain
+update over 2022-23 to 2025-26, which includes stress seasons, was also worse (+0.008 RMSE).
+The penalty was then set from `residual variance / prior variance` as above, not from a
+grid. This breaks the equal budget for EPM (eight variants) and lets stress information
+shape the update mechanism, so stress is not a clean report-only check of it. The original
+forty-variant search was then run for every family and is reported beside the amended one
+(80 trials in total).
