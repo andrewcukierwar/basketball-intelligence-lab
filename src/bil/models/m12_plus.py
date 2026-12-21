@@ -40,6 +40,8 @@ AGES = "processed/player-age-v2-2026-11-29/player_age.parquet"
 
 # Prespecified constants (protocol addendum). None is tuned on a score.
 CONTEXT_PENALTY = 1.0
+# Possessions. Residual SD is about 119 points per 100, so this is a prior SD near 0.94.
+UPDATE_PENALTY = 16000.0
 ROLE_MINUTES = 8.0
 ROLE_MIN_GAMES = 5
 REPLACEMENT_PER_SIDE = -1.0
@@ -67,8 +69,8 @@ class Spec:
     """One prespecified variant. The default is the unchanged replica."""
 
     update: bool = False
-    lam_o: float = 4000.0
-    lam_d: float = 4000.0
+    lam_o: float = UPDATE_PENALTY
+    lam_d: float = UPDATE_PENALTY
     luck: bool = False
     half_life_days: float | None = None  # adds the previous season, day-decayed
     team_lam: float | None = None
@@ -482,7 +484,7 @@ class PlusRatings:
             self.history,
             [(season, d) for d in self.days[season]],
         )
-        delta = plain._update(season, day, lam_o=2000.0, lam_d=2000.0)
+        delta = plain._update(season, day, lam_o=UPDATE_PENALTY / 2, lam_d=UPDATE_PENALTY / 2)
         out = []
         for player, (o, d) in delta.items():
             current, _ = self.history._totals(self.history.box, player, season, day.toordinal())

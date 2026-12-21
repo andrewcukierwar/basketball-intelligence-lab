@@ -44,7 +44,7 @@ _UPDATE = Spec(update=True)
 VARIANTS: dict[str, dict[str, Spec]] = {
     "epm": {
         "update": _UPDATE,
-        "asymmetric_od": Spec(update=True, lam_o=3000.0, lam_d=6000.0),
+        "asymmetric_od": Spec(update=True, lam_o=12000.0, lam_d=24000.0),
         "tracking_prior": Spec(update=True, features="track"),
         "skill_prior": Spec(update=True, features="box"),
     },
@@ -74,7 +74,7 @@ VARIANTS: dict[str, dict[str, Spec]] = {
     },
     "pulse": {
         "long_run_prior": Spec(opening_weight=0.5),
-        "responsive": Spec(update=True, lam_o=2000.0, lam_d=2000.0),
+        "responsive": Spec(update=True, lam_o=8000.0, lam_d=8000.0),
         "role_detection": Spec(update=True, adaptive=0.25),
         "post_trade_reset": Spec(update=True, reset=0.5),
     },

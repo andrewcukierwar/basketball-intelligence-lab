@@ -124,7 +124,7 @@ none tuned on a score:
 
 | Mechanism | Definition |
 | --- | --- |
-| Update | ridge on earlier current-season possessions, centred on the prior; penalty 4,000 per player side unless the variant says otherwise; refit at the first game day of each week |
+| Update | ridge on earlier current-season possessions, centred on the prior; penalty 16,000 per player side (8,000 responsive; 12,000/24,000 asymmetric) unless a variant says otherwise; refit at the first game day of each week |
 | Recency | adds the previous season, weights halving every 90, 180 or 365 days |
 | Luck target | the strict as-of `y_w50` possession adjustment (#314/#355) |
 | Team hierarchy | team offence and defence effects, penalty 2,000 |
@@ -136,3 +136,10 @@ none tuned on a score:
 
 Data-only refresh is not available: each frozen export already uses data up to every
 origin. ARC input ablations need ARC's own refit pipeline and are not supported.
+
+**Amendment, same day, after one family.** The first run used a 4,000 penalty (2,000
+responsive, 3,000/6,000 asymmetric) on EPM only. All four variants scored worse than the
+replica on development (13.131-13.148 against 13.073), and a possession check of the plain
+update over 2022-23 to 2025-26, which includes stress seasons, was also worse (+0.008 RMSE).
+The penalty was then set from `residual variance / prior variance` as above, not from a
+grid. Count the four earlier EPM variants as additional trials: 44 in total.
