@@ -10,9 +10,12 @@ read. Full metrics: [m12-frontier-replay-v6.json](m12-frontier-replay-v6.json). 
 The original Ten (14.0959), Ten + Return (13.8930) and matched Return-EB
 (13.8952) scores are recovered from the sealed v10 predictions, and every arm's
 original-minutes replay matches the #536 fixture per game. The rebuilt v6 minutes reproduce
-v10's minute RMSE exactly (6.9721 combined). Every arm
-reads one shared object of games, minutes and context features
-(digest `8db336593ca6c891…`).
+v10's minute RMSE exactly (6.9721 combined; players were not compared row by row,
+because v10 did not persist its minutes). Every signal and head reads one shared object of
+games, teams, dates, travel, availability panel, minutes and context features
+(digest `d2cc63565cad98cc…`), and the runner fails if a fit changes it.
+Frozen-head probabilities come from each arm's own frozen head on both minute sets; the Ten
+rows use one shared normal sigma on both.
 
 ## Waterfall (3,680 games, combined RMSE)
 
@@ -76,5 +79,4 @@ minutes without an arm rating is at most 0.08% (xpm).
   anchors the scale but enters no 2021+ forecast.
 - The head was designed during v3 work on these seasons. It favors no arm by construction,
   but it is not an untouched design.
-- Frozen-head margins use one shared normal sigma for probabilities.
 - Intervals are nominal; eleven signals are compared.

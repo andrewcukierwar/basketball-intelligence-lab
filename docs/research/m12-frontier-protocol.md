@@ -72,9 +72,10 @@ cold start; they are not imputed from later seasons.
   each point against the budget.
 - **Multiple search:** every report states the number of variants tried, including failures.
   Intervals are nominal and are not corrected for the search; say so next to each result.
-- **Advance rule for a variant:** lower pooled development RMSE than its own replica, lower
-  stress RMSE, and stress log loss no worse by more than 0.001. Otherwise **retain** the
-  replica. Every variant exports predictions whatever the decision.
+- **Advance rule for a variant (development only):** lower pooled development RMSE than its
+  own replica and pooled development log loss no worse by more than 0.001. Otherwise
+  **retain** the replica. Stress is scored once after that decision and is report-only: it
+  cannot change the selected variant or the decision. Every variant exports predictions.
 
 ## 6. Common game contract
 

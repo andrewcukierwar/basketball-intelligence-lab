@@ -12,7 +12,7 @@ import hashlib
 import json
 import pickle
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -145,24 +145,11 @@ def load_shared(cache: Path, data: Path, ratings_csv: Path, panel_cache: Path) -
 
 
 def shared_digest(shared: Shared) -> str:
-    """Digest of every game-level and minute input that all arms must see identically."""
-    features = (
-        shared.lc_xortg_net,
-        shared.lt_out_diff,
-        shared.new_tm_diff,
-        shared.gnum_map,
-        shared.dens34_diff,
-        shared.m3p_diff,
-    )
-    payload = {
-        "games": [
-            (g.game_id, g.netdiff_slots, g.margin, g.rest_diff_cap3, g.pace_rolling)
-            for g in shared.pool
-        ],
-        "minutes": sorted((k[0], k[1], sorted(v.items())) for k, v in shared.minutes.items()),
-        "features": [sorted(f.items()) for f in features],
-    }
-    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+    """Digest of every field an arm's signal and head consume, game by game."""
+    payload = asdict(shared)
+    payload["minutes"] = sorted((k[0], k[1], sorted(v.items())) for k, v in shared.minutes.items())
+    text = json.dumps(payload, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def arm_signal(shared: Shared, adapter: Any, name: str) -> np.ndarray:

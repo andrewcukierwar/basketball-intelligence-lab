@@ -50,7 +50,11 @@ class Panel:
 
 def _player_history(
     data: Path,
-) -> tuple[dict[tuple[str, int], tuple[str, float, float | None]], dict[tuple[int, int], float]]:
+) -> tuple[
+    dict[tuple[str, int], tuple[str, float, float | None]],
+    dict[tuple[int, int], float],
+    dict[tuple[int, int], str],
+]:
     """As-of state per (game, player): team, season-to-date and prior-season minutes."""
     _, logs, _ = v2.load_extended_games_and_logs(data, list(range(2012, SEASONS[-1] + 1)))
     totals: dict[tuple[int, int], list[float]] = {}
@@ -80,21 +84,17 @@ def _player_history(
             first_team.setdefault((season, player), line.team_id)
             last_team[season, player] = line.team_id
     season_minutes = {key: value[0] for key, value in totals.items()}
-    return state, season_minutes
+    return state, season_minutes, last_team
 
 
 def build_panel(data: Path) -> Panel:
     with TemporaryDirectory() as temp:
         rows = load_rows(data / "processed", list(SEASONS), Path(temp))
     selected = np.flatnonzero(~rows.playoff)
-    state, season_minutes = _player_history(data)
+    state, season_minutes, last_team = _player_history(data)
     debut: dict[int, int] = {}
     for season, player in sorted(season_minutes):
         debut.setdefault(player, season)
-    last_team: dict[tuple[int, int], str] = {}
-    for (game, player), (team, _, _) in sorted(state.items()):
-        last_team[int("20" + game[3:5]), player] = team
-
     n = selected.size
     flags = {name: np.zeros(n, dtype=bool) for name in ("new_lineup", *SUBGROUP_PLAYERS)}
     ages = _ages(data)

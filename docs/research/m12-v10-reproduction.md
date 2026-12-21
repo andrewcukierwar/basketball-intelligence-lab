@@ -21,7 +21,7 @@
 
 Per-season ledger reasons (team-games) are in [m12-v10-audit.json](m12-v10-audit.json).
 Across 2021-22 to 2025-26, 87 team-games are `missing_team`, 22 `tip_changed` and 2
-`no_ledger_game`; SDV reports cover all but 16 games. A fallback keeps the earlier-only
+`no_ledger_game`; SDV reports cover all but 11 of 6,140 games. A fallback keeps the earlier-only
 rotation with no report adjustment. `sdv_current_impact` has a snapshot 0–6 days old for
 every game.
 
@@ -35,9 +35,18 @@ The timing table is in section 4 of the protocol. The material points:
    approximation for any live claim.
 2. **Later ESPN tips.** The ESPN tip minus 30 minutes was later than the first printed
    origin in 23 games; the loader takes the earlier of the two, so no later report enters.
-3. **Retrospective releases.** Ratings, `sdv_current_impact`, roster events, player bio and
-   box data are later captures or rebuilds of earlier information. Row-level clocks are
-   earlier-only, but revisions to source values cannot be excluded.
+3. **Retrospective releases.** What was checked, and what cannot be:
+   - **#684 ratings:** all 1,367,875 rows have `residual_fit_through` before their origin and
+     `as_of_date` not after it. The loader takes the latest origin on or before game day.
+   - **`sdv_current_impact`:** the loader fails on any row with `last_game_date >= as_of`.
+     Only one 2026 release exists, so revision history **cannot be audited**.
+   - **Roster events:** all 9,485 rows are `capture_bound`, 9,459 captured more than 30 days
+     after their effective date, and none has a time of day. Their use before a game rests
+     on the effective date alone (ADR-0040), not on proof that they were public then.
+   - **Arm exports:** parquet exports fail to load when `fit_through >= as_of_date`, and
+     every snapshot's clock is checked against the game day. Replay-cache arms rest on their
+     freeze records, which this audit did not re-verify.
+   - **Player bio and box data:** later captures. Source revisions cannot be excluded.
 4. **Exposure.** 2021-22 to 2025-26 were inspected across ten iterations. Reported
    intervals and p-values are nominal.
 

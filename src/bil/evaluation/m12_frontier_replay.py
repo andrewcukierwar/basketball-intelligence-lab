@@ -109,10 +109,12 @@ def run(
     frozen_games = [_Game(g.game_id, g.season, g.day, g.home_team, g.away_team) for g in stress]
     for name in members:
         raw = _raw(frozen_games, stress_minutes, adapters[name], pace)
-        margins, _ = calibrate(raw, manifest["heads"]["projected"][name])
-        frozen[f"{name}_v6"] = baseline.normal_forecasts(
-            {g.game_id: float(m) for g, m in zip(stress, margins, strict=True)}, sigma
-        )
+        # The same frozen head gives margin and probability as on the original minutes.
+        margins, probabilities = calibrate(raw, manifest["heads"]["projected"][name])
+        frozen[f"{name}_v6"] = {
+            g.game_id: Forecast(float(m), float(p))
+            for g, m, p in zip(stress, margins, probabilities, strict=True)
+        }
 
     signals = {name: fr.arm_signal(shared, adapters[name], name) for name in members}
     zero = {name: (np.zeros(len(shared.avail)),) for name in members}
@@ -123,7 +125,12 @@ def run(
         )
         - intercept
     )
-    common = {f"{name}_common": fr.forecast(shared, s) for name, s in signals.items()}
+    digest_before = fr.shared_digest(shared)
+    common = {}
+    for name, signal in signals.items():
+        common[f"{name}_common"] = fr.forecast(shared, signal)
+        if fr.shared_digest(shared) != digest_before:
+            raise ValueError(f"{name}: shared inputs changed while fitting")
 
     all_games = shared.avail
     stress_fc = {**{k: v for k, v in sealed.items()}, **frozen, **common}
@@ -143,7 +150,7 @@ def run(
         "issue": 767,
         "tier": "retrospective_exposed",
         "prospective_claim": False,
-        "shared_inputs_sha256": fr.shared_digest(shared),
+        "shared_inputs_sha256": digest_before,
         "sealed_predictions_sha256": V10_PREDICTIONS_SHA256,
         "minute_errors": {
             "dev": _minute_summary(dev_games, shared.minutes, index),

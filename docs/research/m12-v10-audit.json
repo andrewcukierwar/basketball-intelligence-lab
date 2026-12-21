@@ -2,6 +2,19 @@
   "evidence_class": "Inferred",
   "issue": 766,
   "lead_minutes": 30,
+  "rating_origins_684": {
+    "as_of_after_origin": 0,
+    "fit_reaches_origin": 0,
+    "rows": 1367875
+  },
+  "roster_events": {
+    "available_basis": {
+      "capture_bound": 9485
+    },
+    "captured_over_30_days_after_effective": 9459,
+    "rows": 9485,
+    "with_time_of_day": 0
+  },
   "seasons": {
     "2021": {
       "current_impact_snapshot_age_days": {

@@ -13,12 +13,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import duckdb
 import numpy as np
 
 from bil.data.sub13_reports import load_reports
 from bil.evaluation import sub13_baseline as baseline
-from bil.evaluation.sub13_development import write
+from bil.evaluation.sub13_development import digest, write
 from bil.models.sub13_v6 import load_sdv_reports_t30
+from bil.models.sub13_v7 import ROSTER_EVENTS_RELPATH, ROSTER_EVENTS_SHA256
 from bil.models.sub13_v10 import load_causal_sdv_current_impact
 
 
@@ -33,6 +35,45 @@ def quantiles(values: Sequence[float]) -> dict[str, float | int]:
 
 def _minutes(later: datetime, earlier: datetime) -> float:
     return (later - earlier).total_seconds() / 60.0
+
+
+def rating_origins(ratings_csv: Path) -> dict[str, int]:
+    """Rows of the #684 rating file whose fit reaches its own origin."""
+    if digest(ratings_csv) != baseline.RATINGS:
+        raise ValueError("unexpected #684 ratings file")
+    with duckdb.connect() as db:
+        db.read_csv(str(ratings_csv)).create_view("r")
+        row = db.execute(
+            "SELECT count(*), count(*) FILTER (residual_fit_through >= origin_date), "
+            "count(*) FILTER (as_of_date > origin_date) FROM r"
+        ).fetchone()
+    if row is None:
+        raise ValueError("empty ratings file")
+    return dict(zip(("rows", "fit_reaches_origin", "as_of_after_origin"), map(int, row)))
+
+
+def roster_event_clocks(data: Path) -> dict[str, Any]:
+    """How the roster events' availability clock is established."""
+    path = data / ROSTER_EVENTS_RELPATH
+    if digest(path) != ROSTER_EVENTS_SHA256:
+        raise ValueError("unexpected roster event file")
+    with duckdb.connect() as db:
+        db.read_parquet(str(path)).create_view("e")
+        basis = db.execute("SELECT available_basis, count(*) FROM e GROUP BY 1").fetchall()
+        row = db.execute(
+            "SELECT count(*), "
+            "count(*) FILTER (available_at > effective_at + INTERVAL 30 DAY), "
+            "count(*) FILTER (date_part('hour', effective_at AT TIME ZONE 'America/New_York') <> 0) "
+            "FROM e"
+        ).fetchone()
+    if row is None:
+        raise ValueError("empty roster event file")
+    return {
+        "rows": int(row[0]),
+        "captured_over_30_days_after_effective": int(row[1]),
+        "with_time_of_day": int(row[2]),
+        "available_basis": {str(k): int(v) for k, v in basis},
+    }
 
 
 def audit(data: Path, ratings_csv: Path) -> dict[str, Any]:
@@ -89,7 +130,14 @@ def audit(data: Path, ratings_csv: Path) -> dict[str, Any]:
             "current_impact_snapshot_age_days": quantiles(stale),
             "games_without_current_impact_snapshot": len(rows) - len(stale),
         }
-    return {"issue": 766, "evidence_class": "Inferred", "lead_minutes": 30, "seasons": seasons}
+    return {
+        "issue": 766,
+        "evidence_class": "Inferred",
+        "lead_minutes": 30,
+        "seasons": seasons,
+        "rating_origins_684": rating_origins(ratings_csv),
+        "roster_events": roster_event_clocks(data),
+    }
 
 
 def main(argv: Sequence[str] | None = None) -> int:
