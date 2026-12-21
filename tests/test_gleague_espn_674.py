@@ -391,3 +391,50 @@ def test_rows_as_of_applies_date_and_receipt() -> None:
     assert g.rows_as_of(rows, date(2023, 1, 18), strict) == []  # back-captured: never strict
     with pytest.raises(g.GLeagueEspnError, match="next UTC day"):
         g.rows_as_of(rows, date(2023, 1, 18), datetime(2023, 1, 25, tzinfo=UTC))
+
+
+PLACEHOLDER = ["--", "0", "0-0", "0-0", "0-0"] + ["0"] * 9
+
+
+def _anonymous(stats: list[str]) -> dict[str, Any]:
+    return {"athlete": {"id": None, "displayName": None}, "didNotPlay": False, "stats": stats}
+
+
+def test_espn_placeholder_row_is_skipped() -> None:
+    raw = _summary(home=[_athlete("11", STATS_OK), _anonymous(PLACEHOLDER)])
+    assert {r["espn_athlete_id"] for r in g.parse_summary("401", raw)} == {11, 22}
+    assert g.validate_summary("401")(raw)[0] is True
+
+
+def test_anonymous_row_with_recorded_stats_still_fails() -> None:
+    raw = _summary(home=[_athlete("11", STATS_OK), _anonymous(["5", "2"] + PLACEHOLDER[2:])])
+    with pytest.raises(g.GLeagueEspnError, match="athlete id"):
+        g.parse_summary("401", raw)
+
+
+@pytest.mark.parametrize(
+    "person",
+    [{"id": "0", "displayName": None}, {"id": 0}, {"id": None, "displayName": "Named Player"}],
+)
+def test_placeholder_stats_with_an_id_or_name_still_fail(person: dict[str, Any]) -> None:
+    row = {"athlete": person, "didNotPlay": False, "stats": PLACEHOLDER}
+    with pytest.raises(g.GLeagueEspnError):
+        g.parse_summary("401", _summary(home=[_athlete("11", STATS_OK), row]))
+
+
+@pytest.mark.parametrize("row", [{"athlete": {"id": ""}}, {}, {"athlete": None}])
+def test_missing_or_empty_id_placeholders_are_skipped(row: dict[str, Any]) -> None:
+    row = {**row, "didNotPlay": False, "stats": PLACEHOLDER}
+    rows = g.parse_summary("401", _summary(home=[_athlete("11", STATS_OK), row]))
+    assert {r["espn_athlete_id"] for r in rows} == {11, 22}
+
+
+def test_short_placeholder_line_still_fails() -> None:
+    row = {"athlete": {"id": None}, "didNotPlay": False, "stats": PLACEHOLDER[:3]}
+    with pytest.raises(g.GLeagueEspnError):
+        g.parse_summary("401", _summary(home=[_athlete("11", STATS_OK), row]))
+
+
+def test_real_player_with_an_all_zero_line_is_kept() -> None:
+    rows = g.parse_summary("401", _summary(home=[_athlete("11", PLACEHOLDER)]))
+    assert 11 in {r["espn_athlete_id"] for r in rows}

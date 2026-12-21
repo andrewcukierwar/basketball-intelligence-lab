@@ -276,6 +276,24 @@ def _made_attempted(text: Any, label: str) -> tuple[int, int]:
     return made, attempted
 
 
+# Narrower than BLANK on purpose: "-" is not a placeholder value seen in the captures, so a
+# row using it is not skipped and still fails on its missing id.
+EMPTY_STAT_VALUES = frozenset({"", "--", "0", "0-0"})
+
+
+def _anonymous_empty(athlete: Mapping[str, Any]) -> bool:
+    """A row with no athlete id or name and a full line of blank or zero stats.
+
+    That is the ESPN placeholder seen in three captured games. A row with an id, a name, a
+    short stat line or any recorded stat is not skipped, so its game still fails.
+    """
+    person = athlete.get("athlete") or {}
+    if person.get("id") not in (None, "") or person.get("displayName") not in (None, ""):
+        return False
+    stats = athlete.get("stats") or []
+    return len(stats) == len(BOX_KEYS) and all(str(v).strip() in EMPTY_STAT_VALUES for v in stats)
+
+
 def parse_summary(event_id: str, raw: bytes) -> list[dict[str, Any]]:
     """One row per player who played in a completed G League game."""
     payload = json.loads(raw)
@@ -314,6 +332,8 @@ def parse_summary(event_id: str, raw: bytes) -> list[dict[str, Any]]:
             values = athlete.get("stats") or []
             if athlete.get("didNotPlay") or not values:
                 continue
+            if _anonymous_empty(athlete):
+                continue  # ESPN placeholder: no athlete and nothing recorded
             athlete_id = _int((athlete.get("athlete") or {}).get("id"), f"{label}: athlete id")
             if athlete_id <= 0 or athlete_id in seen:
                 raise GLeagueEspnError(f"{label}: bad or duplicate athlete {athlete_id}")

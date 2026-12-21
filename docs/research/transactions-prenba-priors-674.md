@@ -168,6 +168,16 @@ uv run python -m bil.data.gleague_espn_674 build "$DATA/processed/gleague-espn-6
 
 `FIRST` is the earliest season the probe marks covered. Stop and report if the probe returns errors.
 
+**First full run (2026-12-21, maintainer, `--first-season 2017`).**
+- **Requests:** 6,025, with 3,977 of 3,984 box scores valid on the first pass. ESPN has no data for 2016–17 and 2017–18, as the probe found.
+- **Failures:**
+  - 3 were HTTP 504s, which a rerun retries.
+  - 3 games list an ESPN placeholder row: no athlete id, no name and an all-zero line. The parser now skips exactly that shape (PR for this note); an id-less row with a name or any recorded stat still fails its game.
+  - Game `401712535` lists Darius Brown II at 0-5 FG but **0-65** 3PT. That is an ESPN data error, and the game stays refused and excluded.
+- **Preview build of the first pass** (before the rerun):
+  - 4,036 of 4,043 completed games and 79,423 player-games, for 2018–19 to 2025–26.
+  - 42%–65% of each season's athletes link to an NBA ID. That is expected (**Inferred**), because most G League players never reach the NBA.
+
 ## 5. Next steps
 
 - **Criterion 3.** Evaluating cold-start, rookie and post-trade slices on #637 dev folds needs a protocol and a new issue after the trial freeze. The rookie prior should be trained on 2018–19+ debut cohorts, where the NCAA chain covers 67%–88%, with missingness as an explicit state. Post-trade eligibility is already available through `roster-events-v2`, subject to its blocking rule.
