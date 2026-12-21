@@ -73,8 +73,9 @@ def seasons_between(first: int, last: int) -> list[int]:
 
 
 def season_of(game_id: str) -> int:
-    """Season end year from an NBA game ID (``0021300987`` -> 2014)."""
-    return 2001 + int(game_id[3:5])
+    """Season end year from an NBA game ID (``0021300987`` -> 2014, ``0029600001`` -> 1997)."""
+    yy = int(game_id[3:5])
+    return (1901 if yy >= 46 else 2001) + yy
 
 
 def sparse_patterns(seasons: Iterable[int], prefixes: Sequence[str]) -> list[str]:
@@ -153,13 +154,13 @@ def select_files(
         if len(parts) != 2 or not parts[0].isdigit() or not parts[1].endswith(".json"):
             continue
         season, game_id = int(parts[0]), parts[1][: -len(".json")]
-        if bt.GAME_ID_RE.match(game_id) and season_of(game_id) != season:
-            raise MirrorError(f"{path}: folder season {season} != game-ID season")
         if (
             season in seasons
             and bt.GAME_ID_RE.match(game_id)
             and game_id.startswith(tuple(prefixes))
         ):
+            if season_of(game_id) != season:
+                raise MirrorError(f"{path}: folder season {season} != game-ID season")
             chosen.append((season, game_id, path, blob))
     return chosen
 

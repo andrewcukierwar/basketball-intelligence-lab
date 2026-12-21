@@ -97,6 +97,8 @@ def test_blob_sha_matches_git() -> None:
 def test_season_of_and_bounds() -> None:
     assert mirror.season_of("0021300987") == 2014
     assert mirror.season_of("0042500101") == 2026
+    assert mirror.season_of("0029600001") == 1997
+    assert mirror.season_of("0029900001") == 2000
     assert mirror.seasons_between(2014, 2016) == [2014, 2015, 2016]
     with pytest.raises(mirror.MirrorError):
         mirror.seasons_between(2013, 2016)
@@ -324,3 +326,7 @@ def test_crosscheck_refuses_duplicate_appearance_keys() -> None:
 def test_select_files_refuses_misplaced_season_folder() -> None:
     with pytest.raises(mirror.MirrorError, match="folder season"):
         mirror.select_files({f"2015/{REG}.json": "0" * 40}, [2015], ["002"])
+    # Unselected seasons are never checked, and pre-2000 IDs resolve correctly.
+    listing = {"1997/0029600001.json": "0" * 40, f"2014/{REG}.json": "1" * 40}
+    assert [f[1] for f in mirror.select_files(listing, [2014], ["002"])] == [REG]
+    assert len(mirror.select_files(listing, [1997], ["002"])) == 1
