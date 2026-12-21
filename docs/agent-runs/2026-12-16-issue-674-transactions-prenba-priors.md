@@ -1,7 +1,7 @@
 # Agent run: #674 transaction dates and G League / NCAA rookie priors
 
 - **Date:** 2026-12-16
-- **Status:** Awaiting review (criteria 1 and 2 met for NCAA and transactions; the G League route is Inferred blocked, because stats.nba.com refuses the maintainer's network (2026-12-17); criterion 3 deferred)
+- **Status:** Awaiting review (criteria 1 and 2 met for NCAA and transactions; the G League route is Inferred blocked, because the `stats.nba.com/stats/` API refused every #673 request (2026-12-17 and 2026-12-20); criterion 3 deferred)
 - **Related issues:** #674, #673 (stacked on its branch for the shared `maintainer_capture` helper), #217, #670, #637, #666, #667, #715
 - **Branch / commit / PR:** `claude/issue-674-transactions-prenba-priors`, stacked on `claude/issue-673-synergy-ptshot` (PR #716)
 
@@ -72,18 +72,18 @@ The constraints were:
 | `uv run mypy src/bil/data` | Clean for the new modules. `mypy src` has 7 pre-existing pyarrow errors (#715). |
 | Mirror verify plus NCAA rebuild | Pins match. The rebuilt parquet is deterministic. |
 | Independent review (fresh Claude subagent) | First pass: 2 blockers, the audit source and the "IDs only" claim. Focused re-review: both fixed and no blockers remain. Its non-blocking wording and disclosure notes were folded in. |
-| G League capture | Not run. The same host refused the maintainer's network in the #673 PtShot pilot and in two `curl` probes on 2026-12-17. |
+| G League capture | Not run. The same `/stats/` API refused every #673 PtShot request and both `curl` probes (2026-12-17 and 2026-12-20). |
 
 ## Blockers and remaining risks
 
 - CI's mypy step fails on main because mypy is unpinned (#715), so merging waits on that.
-- No G League tables exist. stats.nba.com refuses the maintainer's network, and the project does not route around that. The collector stays in place in case access changes.
+- No G League tables exist. The `/stats/` API refuses these requests, and the project does not route around that. The collector stays in place in case access changes.
 - The NCAA prior is only as good as the publisher's name-matched crosswalk.
 - The G League game-ID prefix rule is Inferred. One off-pattern row, for example from a Showcase game, rejects a whole season. The pilot report should confirm the rule.
 
 ## Next actions
 
-1. G League: no route while NBA refuses this network. Revisit if access changes or a permitted mirror appears. The commands are in §4 of the record.
+1. G League: no route while the `/stats/` API refuses these requests. Revisit if access changes or a permitted mirror appears. The commands are in §4 of the record.
 2. Maintainer: confirm or narrow the ADR-0085 terms flags.
 3. After the trial freeze, open a criterion-3 evaluation issue covering:
    - rookie priors trained on 2018–19+ debut cohorts, with missingness as an explicit state;

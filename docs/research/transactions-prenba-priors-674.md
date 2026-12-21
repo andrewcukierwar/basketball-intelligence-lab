@@ -18,7 +18,7 @@ No NBA host was contacted, and no feature was tested against an outcome.
 | Transactions | **Largely met by data on disk.** The #217 capture of the official `NBA_Player_Movement.json` (2015-07-01 to 2026-11-27) is already pinned and built (`roster-events-v2`). For 2015–16 to 2025–26, the built artifact puts a usable, unblocked arrival strictly before the first game for 83.5% of first appearances, 87.3% of in-season moves and 87.0% of offseason moves. The rest are blocked events, same-day moves that a date-only feed cannot time, and moves with no dated arrival (§2). |
 | Transactions before 2015-07-01 (2014–15) | **No permitted source found.** SportsDataverse `espn_nba_transactions` holds only 2026–27, and it is ESPN-derived. |
 | NCAA | **Pinned and built.** There are 60 SportsDataverse assets: stats.ncaa.org box scores for 2009–10 to 2025–26 plus the two identity crosswalks. An ID chain links 825 NBA players and 2,301 season lines. This module does no name matching, but the upstream ESPN→NBA crosswalk was itself name-matched (§3). Of 2018–19 to 2025–26 NBA debutants, 67%–88% have an NCAA line before their debut. |
-| G League | **No permitted mirror.** Route: maintainer-run capture, `python -m bil.data.pre_nba_priors capture-gleague` (ADR-0051 guard), 22 requests for 2015–16 to 2025–26 (§4). **Not run: stats.nba.com refuses the maintainer's network (2026-12-17, #673 pilot), so this route is Inferred to be blocked.** |
+| G League | **No permitted mirror.** Route: maintainer-run capture, `python -m bil.data.pre_nba_priors capture-gleague` (ADR-0051 guard), 22 requests for 2015–16 to 2025–26 (§4). **Not run: the `stats.nba.com/stats/` API refused every #673 PtShot request (2026-12-17 and 2026-12-20), so this route is Inferred to be blocked.** |
 | Evaluation (criterion 3) | **Not run.** #666 is closed, and the maintainer decided on 2026-12-15 not to re-tune before the 2027-01-01 trial. |
 
 ## 1. Source audit (2026-12-16)
@@ -127,7 +127,7 @@ uv run python -m bil.data.pre_nba_priors build data/processed/pre-nba-674/v2 \
   --appearances data/processed/appearance-670/v2/appearances.parquet
 ```
 
-**Status (2026-12-17): Inferred blocked, not run.** On 2026-12-17 the #673 PtShot pilot and two manual `curl` probes timed out on stats.nba.com from the maintainer's network at the connection level, with or without the `x-nba-stats-*` headers. On 2026-12-02 cdn.nba.com returned 403. This capture uses the same host and the same network, so it was not attempted. The project does not route around a network block. The collector stays in place in case access changes.
+**Status (2026-12-20): Inferred blocked, not run.** Every `stats.nba.com/stats/leaguedashplayerptshot` request in the #673 pilot timed out, on 2026-12-17 and 2026-12-20. That held whatever headers were sent and whatever network was used, VPN exits included. The movement JSON on the same host still returns 200 to this machine, so the refusal is Inferred to be at the `/stats/` API. This capture uses the same `/stats/` API, so it was not attempted. The project does not route around the refusal. The collector stays in place in case access changes.
 
 ## 5. Next steps
 
