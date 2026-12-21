@@ -13,14 +13,16 @@ AGENTS.md, imported above, is the shared policy for every coding agent. This fil
 ## Commands
 
 ```sh
-uv sync --locked --extra dev --extra pilot --extra rapm --extra pulse
+uv sync --locked --all-extras
 uv run pytest -q
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src                              # strict
 ```
 
-CI runs the same checks on Python 3.12 with `pip install ".[dev,pilot,rapm]"`. The [pilot guide](docs/data-pilot.md) covers capture and builds. The [synthetic RAPM guide](docs/research/rapm-synthetic.md) covers the numerical reference and sensitivity experiment.
+`uv sync` is exact: it uninstalls any extra you leave out. The launchd #170 job runs on the main checkout's `.venv`, so a partial sync there breaks it without any alert. That happened from 2026-12-16 to 2026-12-20, when numpy was missing. In the main checkout, use only `--all-extras`, and run other environments in a scratch worktree.
+
+CI runs the same checks on Python 3.12 from the lockfile: `uv sync --locked` with the `dev`, `pilot`, `rapm`, `openrapm` and `pulse` extras. The [pilot guide](docs/data-pilot.md) covers capture and builds. The [synthetic RAPM guide](docs/research/rapm-synthetic.md) covers the numerical reference and sensitivity experiment.
 
 ## Data handling
 

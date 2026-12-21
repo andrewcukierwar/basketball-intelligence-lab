@@ -1543,6 +1543,34 @@ V2 remains the event source of record.
 - **Unchanged:** ADR-0001, ADR-0051, the #489 live `market_eval` store and evaluator, zero temporal leakage and the M12 trial pins.
 - **Links:** [#671](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/671), [#489](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/489), [record](research/market-odds-history-671.md), ADR-0051, ADR-0082
 
+## ADR-0086 — Live injury-report parser fixes land before the M12 v2 freeze (#709, #710)
+
+- **Date:** 2026-12-17.
+- **Status:** Accepted. The maintainer chose to land both fixes before the 2026-12-31 enrollment-eve freeze, so the Dec 16–30 burn-in and the #704 repin both run on the fixed parser.
+- **Evidence class:** Documented (snapshot measurements) and Original (parser contract).
+- **Decisions:**
+  - **Severity (#710).** `classify_injury_reason` strips a leading `Injury/Illness -` category (hyphen, en dash or em dash) before matching. A bare `Injury/Illness` is `unknown`.
+  - **Single-team matchups (#709).** `parse_pages` keeps a report whose matchup prints one team. The unlisted team has no `TeamSubmission` and is unknown, never "no injuries". Zero teams, or more than two, still fail.
+  - **Measured on all 263 local #55 snapshots:**
+    - Parseable snapshots went from 173 to 263.
+    - Games with no eligible report went from 25 to 7.
+    - Covered team slots went from 206 to 239.
+    - No game lost a team that the strict parser had covered.
+  - This supersedes ADR-0083's wording "the frozen `availability_report.py`". The module is pinned only at runtime, by `m12_rehearsal`, and the #704 repin captures it.
+- **Links:** [#709](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/709), [#710](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/710), [handoff](agent-runs/2026-12-16-issues-709-710.md), ADR-0083
+
+## ADR-0087 — Keep the full ten-arm reference after the matched-minutes comparison (#723)
+
+- **December 19, 2026 · Historical research only.** The [protocol](research/sub13-protocol.md) and amendment 1 select Return and Rotation on 2021–23. Keep the pure39 training history before reliable availability and every fallback game. When evaluating a new rotation, require both the original reference and identical rotations with the original full weights. Apply the absolute target independently.
+- **Experimental evidence.** The [3,680-game comparison](research/sub13-results.md) scored 13.863 against 14.096 original and 13.893 matched. The matched gain missed the required point reduction and interval in both cohorts. Preserve the negative result and withhold advancement. The capped workload forecast remains useful for research.
+- **Consequence.** Keep [#730](research/sub13-readiness.md) separate from #680. No live configuration, study window, incumbent or eligibility decision changes. Keep closing lines in the isolated post-decision evaluation only under ADR-0084.
+
+## ADR-0088 — Measure gains over the availability-aware ensemble and report the closing gap (#723)
+
+- **December 19, 2026 · Research targets for future proposals.** At the maintainer's request, use paired margin RMSE against Ten + Return as the main model comparison. Keep original Ten as a control. A candidate with different minutes also faces Ten with its own minutes. Track the closing gap toward zero after the decision under ADR-0084. Keep sub-13 as a separately evidenced stretch goal.
+- **Evidence.** On [3,680 historical games](research/sub13-results.md), changing the ensemble’s minutes reduced RMSE by 0.203. Rotation improved a further 0.030 with a paired interval spanning zero. Its gap to the close was 0.194. The [updated targets](research/sub13-readiness.md#updated-research-targets) distinguish the minutes change from a new model and describe the evidence each needs.
+- **Scope.** Preserve ADR-0087, the [#738 protocol](research/sub13-passing-protocol.md), earlier results and registered decisions. This change does not promote a model, authorize deployment or enroll games.
+
 ## ADR-0089 — Admit an unlicensed GitHub copy of NBA closest-defender splits (#673)
 
 - **Date:** 2026-12-20
