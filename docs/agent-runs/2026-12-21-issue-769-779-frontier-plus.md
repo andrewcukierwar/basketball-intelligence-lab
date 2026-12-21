@@ -11,6 +11,9 @@
 ## Decisions and failed approaches
 - A 4,000-possession update penalty degraded every EPM variant. It was replaced by 16,000
   from the prior-variance formula; the four runs are disclosed as extra trials.
+- The penalty change breaches the equal budget for EPM and was informed partly by stress data,
+  so the unamended forty-variant search was also run for all families and is reported beside it.
+- Ensemble development forecasts choose each member walk-forward (review finding).
 - The layer does not rebuild any replica's estimator; several issue-specific ideas stay untested.
 
 ## Verification

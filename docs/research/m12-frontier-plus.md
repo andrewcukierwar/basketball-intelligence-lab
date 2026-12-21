@@ -58,7 +58,7 @@ Differences are Plus minus replica possession RMSE; negative is better.
 | LEBRON+ | 119.214 → 119.207 | -0.0066 [-0.0085, -0.0049] | -0.0075 | -0.0022 | -0.0069 | -0.0040 | -0.0060 | 0.76 → 0.74 |
 | PIPM+ | 119.220 → 119.213 | -0.0077 [-0.0094, -0.0060] | -0.0116 | -0.0075 | -0.0038 | -0.0055 | -0.0080 | 0.76 → 0.76 |
 
-## Every variant tried (development RMSE)
+## Every amended variant (development RMSE)
 
 | Family | Results |
 | --- | --- |
@@ -73,8 +73,31 @@ Differences are Plus minus replica possession RMSE; negative is better.
 | PIPM+ | luck recency 13.510; luck target 13.549; possession prior 13.519; recency 13.468; replica 13.558 |
 | ARC+ | calibrated 13.112; calibrated update 13.106; extended history 13.110; replica 13.120; update 13.117 |
 
-Forty prespecified variants, plus four abandoned EPM runs with a 4,000 update penalty (see
-the protocol amendment). Intervals are nominal and ignore this search.
+Intervals are nominal and ignore the search.
+
+## The original prespecification (4,000 update penalty)
+
+The penalty changed after EPM's first run, and the check that motivated the change included
+stress seasons. **So the amended results above are not an isolated test of the update
+mechanism, and EPM had eight variants rather than four.** The unamended forty-variant search
+was therefore run for all ten families at the original commit, so both outcomes are on record
+([m12-frontier-plus-original-4000.json](m12-frontier-plus-original-4000.json)):
+
+| Family | Selected | Dev RMSE, replica → Plus | Stress RMSE, replica → Plus | Stress difference [95% week interval] |
+| --- | --- | --- | --- | --- |
+| EPM+ | replica | 13.073 → 13.073 | 13.858 → 13.858 | +0.000 [+0.000, +0.000] |
+| xPM+ | replica | 13.100 → 13.100 | 13.812 → 13.812 | +0.000 [+0.000, +0.000] |
+| DARKO+ | long history | 13.078 → 13.064 | 13.897 → 13.820 | -0.077 [-0.115, -0.041] |
+| OpenRAPM+ | temporal weight | 13.235 → 13.107 | 13.890 → 13.813 | -0.077 [-0.133, -0.024] |
+| EI+ | recency 365 | 13.104 → 13.093 | 13.924 → 13.854 | -0.070 [-0.104, -0.037] |
+| PULSE+ | replica | 13.093 → 13.093 | 13.881 → 13.881 | +0.000 [+0.000, +0.000] |
+| LEBRON+ | replacement | 13.325 → 13.227 | 13.943 → 13.884 | -0.060 [-0.110, -0.012] |
+| BPM+ | update interactions | 13.283 → 13.239 | 13.811 → 13.803 | -0.008 [-0.044, +0.027] |
+| PIPM+ | recency | 13.558 → 13.399 | 14.013 → 13.901 | -0.112 [-0.150, -0.075] |
+| ARC+ | calibrated | 13.120 → 13.112 | 13.893 → 13.893 | +0.000 [-0.007, +0.008] |
+
+Trials in total: 40 original plus 40 amended. The EPM runs that triggered the change are the
+EPM rows of the original search.
 
 ## Limits and unsupported items
 
