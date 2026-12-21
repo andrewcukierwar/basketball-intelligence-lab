@@ -1601,6 +1601,12 @@ V2 remains the event source of record.
   - The admission covers this repository and these files only. Other files in it, and other unlicensed repositories, need their own decision.
   - Revisit if the author adds a license or asks for removal, or if `/stats/` access returns.
 - **Unchanged:** ADR-0051, the agent ban on NBA hosts, the trial freeze and pins.
+- **Amendment (2026-12-21):**
+  - The admission extends to `dribbleshot.csv` and `dribbleshot_ps.csv` in the same repository at the same commit: dribble-count splits from `leaguedashplayerptshot`, 2013–14 to 2025–26.
+  - The maintainer asked for this on 2026-12-21 ("Can you tackle this now"), after a survey listed these files as worth grabbing.
+  - The same terms and checks apply (`bil.data.dribble_splits_673`).
+  - The 2024–25 and 2025–26 regular-season copies were taken just before those seasons ended. Each row records its season's ratio to the overall totals, and a season below 0.95 is refused.
+  - Other files in the repository still need their own decision.
 - **Links:** [#673](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/673), [record](research/synergy-ptshot-673.md#6-closest-defender-splits-from-github-copies-2026-12-20), ADR-0051
 
 ## ADR-0090 — Build per-game player tracking from the SportsDataverse raw mirror (#672)
