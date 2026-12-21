@@ -1,0 +1,477 @@
+{
+  "checks": {
+    "game": {
+      "bias": true,
+      "both_seasons": false,
+      "log_loss": true,
+      "practical": false,
+      "win_bias": true
+    },
+    "workload": {
+      "both_seasons": true,
+      "interval": true,
+      "participation": true,
+      "practical": true,
+      "rmse": true
+    }
+  },
+  "contrasts": {
+    "2021": {
+      "learned_minus_rotation": {
+        "ci95": [
+          -0.053033108115328305,
+          0.03990591011176033
+        ],
+        "cluster": "week",
+        "delta_rmse": -0.006820321770272031,
+        "draws": 10000,
+        "n": 1230,
+        "n_clusters": 25,
+        "p_two_sided": 0.7586,
+        "seed": 535
+      }
+    },
+    "2022": {
+      "learned_minus_rotation": {
+        "ci95": [
+          -0.027077267692653926,
+          0.04424095449183452
+        ],
+        "cluster": "week",
+        "delta_rmse": 0.007944432968514548,
+        "draws": 10000,
+        "n": 1230,
+        "n_clusters": 25,
+        "p_two_sided": 0.6702,
+        "seed": 535
+      }
+    },
+    "pooled": {
+      "learned_minus_rotation": {
+        "ci95": [
+          -0.029212750514656615,
+          0.02918100199106024
+        ],
+        "cluster": "week",
+        "delta_rmse": 0.00022355314288979855,
+        "draws": 10000,
+        "n": 2460,
+        "n_clusters": 50,
+        "p_two_sided": 0.998,
+        "seed": 535
+      }
+    }
+  },
+  "counts": {
+    "2021": {
+      "fits": 23,
+      "predicted": 2260,
+      "unsupported": 20,
+      "warmup": 180
+    },
+    "2022": {
+      "fits": 25,
+      "predicted": 2437,
+      "unsupported": 23
+    },
+    "pooled": {
+      "fits": 48,
+      "predicted": 4697,
+      "unsupported": 43,
+      "warmup": 180
+    }
+  },
+  "decision": "workload_only",
+  "development_sha256": "23eada988d6cd11486b871a111ad5c6bd984f92bea85a29abe87405b140c39cc",
+  "manifest": {
+    "commit": "8772d50c4c0d9b51c765228227ddedede1a659c3",
+    "draws": 10000,
+    "ledger": {
+      "games.parquet": "c1f7daad867a7a8d38b1fa076f5e48cea82760b0f1c57a506407d432452910e3",
+      "manifest.json": "7bc1f740ed95f398c32599afbf739dccb8cd4a121ddca8106e68cdf21ac0ae83",
+      "players.parquet": "c06982e88d4c2b2caf567c20b156fc083da378cad8b08830990660b330919137",
+      "reports.parquet": "db5857c54ad4c229e1d12421ea653f4d561035cc33b8d6c1ee96231848963b5e",
+      "submissions.parquet": "fdd59b6d3027c4aeb86f518d89eb39224e5c06b7bd0f456b3baa9ab84d3bff43"
+    },
+    "ratings": "da75732eb1d274d3a561d9d5a7e77749b391dcda20fe75c6765d8828d67e4153",
+    "reference": "bc9e053b4feab5c4b55dd72c74a9a9fa3621d181a55382a679ff65bbb520fb3f",
+    "seed": 535,
+    "sources": {
+      "docs/research/sub13-model.md": "9e6016eef7ba2216040a129b17bb4220cd01376c00e675cd7020d24973190c59",
+      "docs/research/sub13-protocol.md": "d6c0281c7d880bfba66125f8062ca0c3e90f223aad7fed88432de928adcc192d",
+      "docs/research/sub13-role-protocol.md": "6ebd3155c25da42e9bf9bc72f12c3e28b3318c376597ef0479ddfc20f62b7c0a",
+      "src/bil/data/sub13_reports.py": "d61fb766f67db96ea76643b6e893b6a7ce6e4b3bd4b1bbe1f2987a35f2794a4e",
+      "src/bil/evaluation/sub13_baseline.py": "1ead3727b37ef9a304944d04433251229523ad2facc01e0c88aad52b5af8feb7",
+      "src/bil/evaluation/sub13_development.py": "b9a75f29e562ca9af4374697e366b8fa81e3be338ba5040575e20068e98cd192",
+      "src/bil/evaluation/sub13_role.py": "0a7a4a24ed2ec4572b97d2019e45646f8a829dfbd8acb94f8a0c96daa16117b3",
+      "src/bil/evaluation/sub13_role_screen.py": "359e118e128ea94564099d7dc2fac8252f5cd724573e6c99d378f4e8ac898188",
+      "src/bil/evaluation/sub13_rotation.py": "59b2f68fe8c776e7b0eb8b908cd2c04a6035d0e3c5d88444b588c4743b561009",
+      "src/bil/evaluation/sub13_workload.py": "8ffc962cd5405630ac15e2d1a283f033b471208ff57bdc827b1c44d8faaea6d7",
+      "src/bil/models/availability_minutes.py": "a13ba1130da88100c6e17d3ab58bdb15c0c5a74602655582833a979814842cf5",
+      "src/bil/models/m12_direct_margin.py": "895fc8d62b16b0a325e88cea07e7c8482832071970a3ac42fe45b78a3ac84a26",
+      "src/bil/models/m12_direct_margin_v2.py": "7f2e047e8f842b1b5b45a2d62be853e27fa90065fdff16038b1863183fc9e63c",
+      "src/bil/models/sub13_minutes.py": "9d247ea72cbaa9cadfc851fe6e2c5ca675481c567e7ba8994c917a4620f2c201",
+      "src/bil/models/team_outcomes.py": "28ba84d839770b7ff789de9d72f710829fc29de9b73bcf2636f5504cb11602e3",
+      "tests/test_sub13_role.py": "58fd7b007919f4ef9970ff6653f2cad3ca9d4fb2176806943cf2e4ff255ea85a"
+    },
+    "tier": "retrospective_exposed",
+    "version": "sub13-historical-v1-amendment1"
+  },
+  "minute_differences": {
+    "2021": {
+      "ci95": [
+        -0.874412334356171,
+        -0.5452333720237655
+      ],
+      "delta_mae": -0.7023708380445214,
+      "n": 1230,
+      "weeks": 25
+    },
+    "2022": {
+      "ci95": [
+        -0.8307536574095831,
+        -0.6574080478127811
+      ],
+      "delta_mae": -0.7452101880939482,
+      "n": 1230,
+      "weeks": 25
+    },
+    "pooled": {
+      "ci95": [
+        -0.8204578762423387,
+        -0.6342620797035479
+      ],
+      "delta_mae": -0.7237905130692348,
+      "n": 2460,
+      "weeks": 50
+    }
+  },
+  "minutes": {
+    "2021": {
+      "arms": {
+        "learned": {
+          "mae": 4.532082125386837,
+          "participant_share": 0.9412273103918521,
+          "rmse": 6.672117444669354
+        },
+        "out": {
+          "mae": 5.571278864593931,
+          "participant_share": 0.9404051614704737,
+          "rmse": 8.270393600305974
+        },
+        "pure39": {
+          "mae": 7.407980267425642,
+          "participant_share": 0.8270347210030801,
+          "rmse": 10.346680363204332
+        },
+        "return": {
+          "mae": 5.234452963431358,
+          "participant_share": 0.920097121163974,
+          "rmse": 7.454297618407848
+        },
+        "weighted": {
+          "mae": 5.588597319064672,
+          "participant_share": 0.9428587660292163,
+          "rmse": 8.250655005933734
+        }
+      },
+      "both": 1211,
+      "games": 1230,
+      "team_reasons": {
+        "insufficient_players": 1,
+        "missing_team": 17,
+        "reported": 2440,
+        "tip_changed": 2
+      },
+      "unmatched": 302
+    },
+    "2022": {
+      "arms": {
+        "learned": {
+          "mae": 4.435090513673937,
+          "participant_share": 0.9484487509910284,
+          "rmse": 6.500965497419006
+        },
+        "out": {
+          "mae": 5.511135207299296,
+          "participant_share": 0.9457935276531599,
+          "rmse": 8.118423412663862
+        },
+        "pure39": {
+          "mae": 7.2094836382802026,
+          "participant_share": 0.8431212778728199,
+          "rmse": 10.141176536940998
+        },
+        "return": {
+          "mae": 5.1803007017678855,
+          "participant_share": 0.9279397246124566,
+          "rmse": 7.290306271346412
+        },
+        "weighted": {
+          "mae": 5.5146313272156124,
+          "participant_share": 0.9476086218160281,
+          "rmse": 8.08570606506836
+        }
+      },
+      "both": 1208,
+      "games": 1230,
+      "team_reasons": {
+        "missing_team": 21,
+        "reported": 2437,
+        "tip_changed": 2
+      },
+      "unmatched": 132
+    },
+    "heavy": {
+      "arms": {
+        "learned": {
+          "mae": 4.453907397596388,
+          "participant_share": 0.9465221451458041,
+          "rmse": 6.638118892418589
+        },
+        "out": {
+          "mae": 5.636014328445022,
+          "participant_share": 0.9473295975759244,
+          "rmse": 8.410204381246704
+        },
+        "pure39": {
+          "mae": 7.9673269487533505,
+          "participant_share": 0.8040857076167688,
+          "rmse": 11.05291344127961
+        },
+        "return": {
+          "mae": 5.159182085585955,
+          "participant_share": 0.9284531946472235,
+          "rmse": 7.4512848203774515
+        },
+        "weighted": {
+          "mae": 5.6446981136230265,
+          "participant_share": 0.9491977495283388,
+          "rmse": 8.388155081737526
+        }
+      },
+      "both": 1702,
+      "games": 1716,
+      "team_reasons": {
+        "insufficient_players": 1,
+        "missing_team": 13,
+        "reported": 3418
+      },
+      "unmatched": 298
+    },
+    "pooled": {
+      "arms": {
+        "learned": {
+          "mae": 4.483586319530387,
+          "participant_share": 0.9448380306914403,
+          "rmse": 6.587097372670813
+        },
+        "out": {
+          "mae": 5.541207035946614,
+          "participant_share": 0.9430993445618168,
+          "rmse": 8.194760796120615
+        },
+        "pure39": {
+          "mae": 7.308731952852922,
+          "participant_share": 0.8350779994379499,
+          "rmse": 10.244443764590656
+        },
+        "return": {
+          "mae": 5.207376832599622,
+          "participant_share": 0.9240184228882153,
+          "rmse": 7.372757913896052
+        },
+        "weighted": {
+          "mae": 5.551614323140142,
+          "participant_share": 0.9452336939226222,
+          "rmse": 8.16859689902809
+        }
+      },
+      "both": 2419,
+      "games": 2460,
+      "team_reasons": {
+        "insufficient_players": 1,
+        "missing_team": 38,
+        "reported": 4877,
+        "tip_changed": 4
+      },
+      "unmatched": 434
+    },
+    "unsupported": {
+      "arms": {
+        "learned": {
+          "mae": 5.800840919380721,
+          "participant_share": 0.9086337408675735,
+          "rmse": 8.549550730088258
+        },
+        "out": {
+          "mae": 6.190216822354559,
+          "participant_share": 0.9089814377862172,
+          "rmse": 9.10583760574299
+        },
+        "pure39": {
+          "mae": 6.968149040165327,
+          "participant_share": 0.8576545774691772,
+          "rmse": 9.998400329109504
+        },
+        "return": {
+          "mae": 6.06144094771443,
+          "participant_share": 0.9010992545912146,
+          "rmse": 8.802874215743191
+        },
+        "weighted": {
+          "mae": 6.207121073327116,
+          "participant_share": 0.9095627281405533,
+          "rmse": 9.092038023847406
+        }
+      },
+      "both": 0,
+      "games": 41,
+      "team_reasons": {
+        "insufficient_players": 1,
+        "missing_team": 38,
+        "reported": 39,
+        "tip_changed": 4
+      },
+      "unmatched": 6
+    }
+  },
+  "pool_coverage": {
+    "2021": {
+      "actual_minutes_outside_pool": 9078.8063597918,
+      "confirmed_out_player_games_supported": 5582,
+      "confirmed_out_pure39_minutes_supported": 70601.64284823037,
+      "participant_games_outside_pool": 703,
+      "team_games": 2460,
+      "team_games_missing_players": 438
+    },
+    "2022": {
+      "actual_minutes_outside_pool": 8120.557964649751,
+      "confirmed_out_player_games_supported": 5081,
+      "confirmed_out_pure39_minutes_supported": 63369.871240950684,
+      "participant_games_outside_pool": 629,
+      "team_games": 2460,
+      "team_games_missing_players": 410
+    },
+    "pooled": {
+      "actual_minutes_outside_pool": 17199.364324441536,
+      "confirmed_out_player_games_supported": 10663,
+      "confirmed_out_pure39_minutes_supported": 133971.51408918094,
+      "participant_games_outside_pool": 1332,
+      "team_games": 4920,
+      "team_games_missing_players": 848
+    }
+  },
+  "predictions_sha256": "ade23c5d868b624e3d90c4ff1fe0d67d28d4fc79349d50652864a12ce39a6abb",
+  "scores": {
+    "2021": {
+      "learned": {
+        "bias_pred_minus_actual": 0.6634967064535979,
+        "margin_mae": 10.813038504359648,
+        "margin_mse": 189.51201648906326,
+        "margin_rmse": 13.766336349554418,
+        "mse_minus_169": 20.512016489063257,
+        "n": 1230,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": -0.10861776823922724,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 1230,
+          "slope": 1.02657958142156
+        },
+        "win_bias": 0.021360590237905715,
+        "win_brier": 0.20859054489217294,
+        "win_log_loss": 0.6058483514201254
+      },
+      "rotation": {
+        "bias_pred_minus_actual": 0.6815923344992328,
+        "margin_mae": 10.841717102660487,
+        "margin_mse": 189.69984469285583,
+        "margin_rmse": 13.77315667132469,
+        "mse_minus_169": 20.699844692855834,
+        "n": 1230,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": -0.11226204133690953,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 1230,
+          "slope": 1.0250599518454588
+        },
+        "win_bias": 0.022319425211542242,
+        "win_brier": 0.21001866766024976,
+        "win_log_loss": 0.6093112451231663
+      }
+    },
+    "2022": {
+      "learned": {
+        "bias_pred_minus_actual": -0.2360121753889663,
+        "margin_mae": 9.916007255876782,
+        "margin_mse": 157.93248747103107,
+        "margin_rmse": 12.567119298830224,
+        "mse_minus_169": -11.067512528968933,
+        "n": 1230,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": 0.12367090751802723,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 1230,
+          "slope": 0.8341994119757515
+        },
+        "win_bias": -0.019158953835003482,
+        "win_brier": 0.22006699695451093,
+        "win_log_loss": 0.6309313085278189
+      },
+      "rotation": {
+        "bias_pred_minus_actual": -0.23654780922952517,
+        "margin_mae": 9.925447910526401,
+        "margin_mse": 157.7328733112925,
+        "margin_rmse": 12.55917486586171,
+        "mse_minus_169": -11.267126688707492,
+        "n": 1230,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": 0.11839149247610922,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 1230,
+          "slope": 0.8547567948278083
+        },
+        "win_bias": -0.018936917151950283,
+        "win_brier": 0.21978377560233914,
+        "win_log_loss": 0.6302120401286062
+      }
+    },
+    "pooled": {
+      "learned": {
+        "bias_pred_minus_actual": 0.2137422655323158,
+        "margin_mae": 10.364522880118214,
+        "margin_mse": 173.72225198004716,
+        "margin_rmse": 13.180373742047195,
+        "mse_minus_169": 4.722251980047162,
+        "n": 2460,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": 0.010312641639704552,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 2460,
+          "slope": 0.9309475058025812
+        },
+        "win_bias": 0.0011008182014511146,
+        "win_brier": 0.21432877092334196,
+        "win_log_loss": 0.6183898299739722
+      },
+      "rotation": {
+        "bias_pred_minus_actual": 0.2225222626348538,
+        "margin_mae": 10.383582506593445,
+        "margin_mse": 173.7163590020742,
+        "margin_rmse": 13.180150188904305,
+        "mse_minus_169": 4.716359002074199,
+        "n": 2460,
+        "reliability_slope_in_slice_diagnostic": {
+          "intercept": 0.00568563955596276,
+          "label": "in_slice_diagnostic_refit_on_scored_rows_never_decides",
+          "n": 2460,
+          "slope": 0.9403337959290993
+        },
+        "win_bias": 0.001691254029795978,
+        "win_brier": 0.21490122163129446,
+        "win_log_loss": 0.6197616426258862
+      }
+    }
+  },
+  "study": "735-development-only"
+}

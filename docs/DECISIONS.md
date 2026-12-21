@@ -1542,3 +1542,63 @@ V2 remains the event source of record.
   Filling the gaps needs a paid source, such as Olivier World ($299) or DunkAPI ($349), and a new maintainer decision.
 - **Unchanged:** ADR-0001, ADR-0051, the #489 live `market_eval` store and evaluator, zero temporal leakage and the M12 trial pins.
 - **Links:** [#671](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/671), [#489](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/489), [record](research/market-odds-history-671.md), ADR-0051, ADR-0082
+
+## ADR-0085 — Pre-NBA priors: NCAA mirror admission, G League maintainer capture and the pre-NBA clock (#674)
+
+- **Date:** 2026-12-16.
+- **Status:** Accepted, with the source terms flagged for maintainer confirmation. On 2026-12-16 the maintainer asked Claude to tackle #674. The issue named the sources: "permitted SportsDataverse NCAA (hoopR/men's college box)" and "Official NBA Stats G-League logs (LeagueID=20, maintainer-run under ADR-0051)". Two terms questions are open: stats.ncaa.org's terms, and the ESPN-derived IDs in the crosswalks (the Disney terms caution, as in #671). The maintainer may narrow or revoke either source.
+- **Evidence class:** Original (policy and data contract). Source facts are Documented, and the ESPN ID continuity is Inferred, in the [#674 record](research/transactions-prenba-priors-674.md).
+- **Decisions:**
+  - **NCAA source.** Private research may use SportsDataverse's `ncaa_mbb_player_box` (stats.ncaa.org box scores, ending years 2010–2026) with the `mbb_crosswalk` and `nba_crosswalk` player crosswalks. All 60 assets are pinned by release asset ID, size and SHA-256 (`bil.data.pre_nba_pins_674`). Agents download only from GitHub. The compilation's license does not grant the underlying rights, so use is private and noncommercial with no redistribution.
+  - **Identity through ID columns only.** NCAA rows reach NBA `player_id` only through the published crosswalk columns: stats.ncaa.org → ESPN → NBA. This code adds no name matching. The upstream ESPN→NBA crosswalk was name-matched by its publisher, so only its `exact_name` and `espn_id_carry` rows are used. NCAA↔ESPN must be one-to-one per season, and ESPN→NBA must be a function. A name check may remove a link but never create one. Pre-2016 college players whose ESPN college ID differs from their NBA ID stay unlinked until a reviewed alias ledger exists.
+  - **G League route.** No permitted mirror exists. The `leaguegamelog?LeagueID=20` capture is maintainer-run under ADR-0051 (`stats.nba.com` only). `stats.gleague.nba.com` is not added to the allow-list. **Amended 2026-12-21:** the `/stats/` API refuses the maintainer's requests, so at the maintainer's request a maintainer-run ESPN capture (`bil.data.gleague_espn_674`, `site.api.espn.com` `nba-development` scoreboards and box scores) is the G League route, under the same Disney terms caution as the crosswalk IDs.
+  - **Clock.** An NCAA season line is usable at an origin only if its last game is strictly before the origin date. A G League game is usable if it was played strictly before the origin date and, for the strict tier, received before the origin instant. All back-captured rows are retrospective tier.
+  - **Transactions.** No new transaction table. The #217 movement snapshot and its `roster-events-v2` build remain the source of historical transaction dates. The #674 audit shows that the build gives a usable, unblocked arrival strictly before the first game for 83.5%–87.3% of 2015–26 team changes, by change type. The rest are blocked events, same-day moves and moves with no dated arrival.
+- **Unchanged:** ADR-0001, ADR-0051 (and its allow-list), `local_capture.py`, `player_identity.py`, the frozen baselines and the M12 trial pins. No feature enters a model without its own protocol.
+- **Links:** [#674](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/674), [#217](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/217), [#673](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/673), [record](research/transactions-prenba-priors-674.md), ADR-0051
+
+## ADR-0086 — Live injury-report parser fixes land before the M12 v2 freeze (#709, #710)
+
+- **Date:** 2026-12-17.
+- **Status:** Accepted. The maintainer chose to land both fixes before the 2026-12-31 enrollment-eve freeze, so the Dec 16–30 burn-in and the #704 repin both run on the fixed parser.
+- **Evidence class:** Documented (snapshot measurements) and Original (parser contract).
+- **Decisions:**
+  - **Severity (#710).** `classify_injury_reason` strips a leading `Injury/Illness -` category (hyphen, en dash or em dash) before matching. A bare `Injury/Illness` is `unknown`.
+  - **Single-team matchups (#709).** `parse_pages` keeps a report whose matchup prints one team. The unlisted team has no `TeamSubmission` and is unknown, never "no injuries". Zero teams, or more than two, still fail.
+  - **Measured on all 263 local #55 snapshots:**
+    - Parseable snapshots went from 173 to 263.
+    - Games with no eligible report went from 25 to 7.
+    - Covered team slots went from 206 to 239.
+    - No game lost a team that the strict parser had covered.
+  - This supersedes ADR-0083's wording "the frozen `availability_report.py`". The module is pinned only at runtime, by `m12_rehearsal`, and the #704 repin captures it.
+- **Links:** [#709](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/709), [#710](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/710), [handoff](agent-runs/2026-12-16-issues-709-710.md), ADR-0083
+
+## ADR-0087 — Keep the full ten-arm reference after the matched-minutes comparison (#723)
+
+- **December 19, 2026 · Historical research only.** The [protocol](research/sub13-protocol.md) and amendment 1 select Return and Rotation on 2021–23. Keep the pure39 training history before reliable availability and every fallback game. When evaluating a new rotation, require both the original reference and identical rotations with the original full weights. Apply the absolute target independently.
+- **Experimental evidence.** The [3,680-game comparison](research/sub13-results.md) scored 13.863 against 14.096 original and 13.893 matched. The matched gain missed the required point reduction and interval in both cohorts. Preserve the negative result and withhold advancement. The capped workload forecast remains useful for research.
+- **Consequence.** Keep [#730](research/sub13-readiness.md) separate from #680. No live configuration, study window, incumbent or eligibility decision changes. Keep closing lines in the isolated post-decision evaluation only under ADR-0084.
+
+## ADR-0088 — Measure gains over the availability-aware ensemble and report the closing gap (#723)
+
+- **December 19, 2026 · Research targets for future proposals.** At the maintainer's request, use paired margin RMSE against Ten + Return as the main model comparison. Keep original Ten as a control. A candidate with different minutes also faces Ten with its own minutes. Track the closing gap toward zero after the decision under ADR-0084. Keep sub-13 as a separately evidenced stretch goal.
+- **Evidence.** On [3,680 historical games](research/sub13-results.md), changing the ensemble’s minutes reduced RMSE by 0.203. Rotation improved a further 0.030 with a paired interval spanning zero. Its gap to the close was 0.194. The [updated targets](research/sub13-readiness.md#updated-research-targets) distinguish the minutes change from a new model and describe the evidence each needs.
+- **Scope.** Preserve ADR-0087, the [#738 protocol](research/sub13-passing-protocol.md), earlier results and registered decisions. This change does not promote a model, authorize deployment or enroll games.
+
+## ADR-0089 — Admit an unlicensed GitHub copy of NBA closest-defender splits (#673)
+
+- **Date:** 2026-12-20
+- **Status:** Accepted. The maintainer decided it on 2026-12-20 ("Yes, let's admit it").
+- **Context:** Every `stats.nba.com/stats/leaguedashplayerptshot` request timed out, from the Mac mini and through VPN exits, so the ADR-0051 maintainer route for #673's shot-difficulty splits is unavailable. The project does not route around the refusal. `gabriel1200/site_Data` on GitHub publishes the closest-defender bands per player-season for 2013–14 onward. It carries no license file, and an earlier audit (#672) had rejected an unlicensed GitHub copy for that reason alone.
+- **Decision:**
+  - Admit `gabriel1200/site_Data` for private, noncommercial research only, as an exception to the license requirement for GitHub mirrors. Zero redistribution, with NBA.com and repository attribution.
+  - Use: the closest-defender player CSVs for 2013–14 to 2025–26, regular season and playoffs, pinned to commit `9fd8ff56…`. Each file is pinned by size and SHA-256 (`bil.data.closest_defender_pins_673`).
+  - Every build checks the bands against the independent CC-BY-4.0 SportsDataverse `hoopR-nba-stats-raw` overall totals, both league-wide and per player, and fails closed.
+  - Agents fetch only `raw.githubusercontent.com` at the pinned commits.
+- **Consequences:**
+  - #673 gets closest-defender splits for 13 seasons. The bands match the independent totals within 0.3%, and all 6,908 player-seasons join to the canonical table.
+  - Shot-clock, dribble and touch-time splits stay missing.
+  - The admission covers this repository and these files only. Other files in it, and other unlicensed repositories, need their own decision.
+  - Revisit if the author adds a license or asks for removal, or if `/stats/` access returns.
+- **Unchanged:** ADR-0051, the agent ban on NBA hosts, the trial freeze and pins.
+- **Links:** [#673](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/673), [record](research/synergy-ptshot-673.md#6-closest-defender-splits-from-github-copies-2026-12-20), ADR-0051
