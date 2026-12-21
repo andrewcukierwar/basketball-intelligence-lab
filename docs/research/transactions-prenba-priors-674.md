@@ -131,15 +131,42 @@ uv run python -m bil.data.pre_nba_priors build data/processed/pre-nba-674/v2 \
 
 **Alternate routes (2026-12-20).**
 - No GitHub or Kaggle copy of G League player game logs was found. SportsDataverse has none, and its raw store `hoopR-nba-stats-raw` holds NBA `leaguegamelog` files only.
-- **ESPN**, probed with the maintainer's approval, 4 requests in total:
+- **ESPN**, probed with the maintainer's approval, 5 requests in total:
   - `site.api.espn.com/apis/site/v2/sports/basketball/nba-development/scoreboard` answers. It identifies the league as "NBA G League".
   - The `summary` endpoint for game 401481875 (2023-01-16) returned a full player box score for both teams. Its labels are MIN, PTS, FG, 3PT, FT, REB, AST, TO, STL, BLK, OREB, DREB, PF and +/-, keyed by ESPN athlete ID.
   - ESPN athlete IDs are the IDs in `nba_crosswalk`, so G Leaguers who reach the NBA would link through the existing chain (**Inferred**).
   - The scoreboards for 2016-11-20 and 2017-01-14 returned no games, and a date-range query was rejected with a 400. Coverage before 2022–23 is therefore unknown and may start later than 2016–17.
-  - An ESPN collector would be a maintainer-run capture under the same Disney terms caution as ADR-0085. It would need to find the first covered season itself.
+  - A fifth request, the scoreboard for 2023-01-16, listed 8 completed games including 401481875 and reported season 2023. ESPN therefore honors the date, and an empty day that reports the current season (2027) means ESPN has no data for that season.
 - **stats.gleague.nba.com** is the official G League site. It is not on the ADR-0051 allow-list, and it serves the same `/stats/` API.
 - **Sportradar's G League API** is paid.
 - **Basketball-Reference** is excluded by ADR-0051.
+
+**ESPN collector (2026-12-21).** The maintainer asked for it. `python -m bil.data.gleague_espn_674` is a maintainer-run capture under the same guard, receipts and resume and stop rules as the others. `site.api.espn.com` is already on the ADR-0051 allow-list for the #55 pregame capture.
+
+- **Probe.** `probe` requests one scoreboard per season, on the third Saturday of January (2021-02-20 for the 2020–21 bubble). It then requests the box score of each covered season's earliest regular-season game on that day: at most 20 requests for 2016–17 to 2025–26. A season counts as covered when its day lists games and ESPN reports that season. `box_score_ok` shows whether that one game's box score has the expected columns; it rests on a single game. Minutes and +/- can be null, so consumers summing them must handle nulls.
+- **Scoreboards.** Every day from 15 October to 30 April of each season, 198 or 199 per season. Unfinished events (postponed, cancelled, in progress) are skipped before any check. Validation: the league slug must be `nba-development`, and every completed event needs a numeric ID and a timezone-aware start on the requested Eastern day or the next one, since late Pacific tips fall past midnight Eastern. Duplicates within a day are rejected; a game listed on two days is merged. A validator turns any malformed payload into a logged rejection, never a crash.
+- **Box scores.** One `summary` request per completed regular-season or playoff game listed on a captured scoreboard. Preseason is excluded. Validation:
+  - the header ID equals the event and the league is the G League;
+  - the game is completed, with exactly two teams that match the box score;
+  - the column keys are exactly the 14 expected;
+  - each player has whole-number stats, makes no greater than attempts, threes no greater than field goals, and a unique athlete ID.
+
+  Players marked did-not-play are skipped. Minutes and +/- may be blank (`--`) and are then null.
+- **Single free throw.** ESPN points often exceed 2PT + 3PT + FTM. In the probe game, 12 of 21 players exceed it. That fits the G League's one-free-throw rule, under which one free throw is worth the value of the shot (**Inferred**). The build stores `ft_points` (points minus field-goal points) and reports how many rows fall outside one to three points per made free throw. Rebound mismatches (OREB + DREB ≠ REB) are reported too, not raised.
+- **Budget.** About 2,000 scoreboards plus roughly 7,500 box scores for 10 seasons, about 6–7 hours at the 2.5 s default spacing. `capture` loops: each pass adds the box scores of games found so far. A new pass starts only if the previous one finished and listed games not requested before. A request that keeps failing is tried once per pass, and again only on a later invocation. The loop stops at `--max-requests` or after 5 consecutive failures (exit status 2). Reruns resume.
+- **Build.** `gleague_espn_player_game.parquet` has one row per (event, athlete) with ESPN team and athlete IDs, Eastern `game_date`, season and season type, the counts, `ft_points` and receipts. `nba_player_id` comes from the pinned `nba_crosswalk` (`exact_name` and `espn_id_carry` rows), and is null for players who never reached the NBA. `coverage.json` reports, per season and season type, games built, completed games listed, player-games and NBA-linked athletes, plus the consistency counts.
+- **Clock.** `rows_as_of` keeps games played strictly before the origin date. With an origin instant, which must fall on the origin date or the next UTC day, it also needs `received_utc` before it. Back-captured rows are retrospective tier.
+
+```sh
+cd "/Volumes/Mini SSD/code/basketball-intelligence-lab"
+export BIL_MAINTAINER_CAPTURE=1
+DATA="$PWD/data"
+uv run python -m bil.data.gleague_espn_674 probe "$DATA/raw/gleague-espn-674" --confirm-maintainer-run
+uv run python -m bil.data.gleague_espn_674 capture "$DATA/raw/gleague-espn-674" --first-season FIRST --max-requests 12000 --confirm-maintainer-run
+uv run python -m bil.data.gleague_espn_674 build "$DATA/processed/gleague-espn-674/v1" --store "$DATA/raw/gleague-espn-674" --mirror "$DATA/raw/pre-nba-674/mirror-2026-12-16"
+```
+
+`FIRST` is the earliest season the probe marks covered. Stop and report if the probe returns errors.
 
 ## 5. Next steps
 
