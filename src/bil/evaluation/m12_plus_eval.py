@@ -206,6 +206,7 @@ def run_family(
         "prospective_claim": False,
         "data_only_refresh": "not applicable: the frozen export already uses data to each origin",
         "variants_tried": len(VARIANTS[family]),
+        "abandoned_variants": 4 if family == "epm" else 0,
         "dev_search": dev,
         "selected": chosen,
         "decision": "retain_replica" if chosen == "replica" else "advance_plus",

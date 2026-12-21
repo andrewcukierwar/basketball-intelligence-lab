@@ -128,7 +128,9 @@ def load_possessions(data: Path) -> Possessions:
         raise ValueError(f"luck targets cover only {found.mean():.4f} of possessions")
     # The luck adjustment as a change in points per 100; unmatched rows stay unadjusted.
     delta = np.where(found, table["y_w50"][at] - table["y_raw"][at], 0.0).astype(np.float64)
-    scale = 1.0 if np.abs(table["y_raw"]).max() > 20 else 100.0
+    # The xPM targets are in points per possession; ``rows`` rates are per 100.
+    if np.abs(table["y_raw"]).max() > 10:
+        raise ValueError("luck targets are not in points per possession")
     offense_team = np.where(found, table["offense_team_id"][at].astype(np.int64), 0)
     defense_team = np.where(found, table["defense_team_id"][at].astype(np.int64), 0)
     teams, team_index = np.unique(np.r_[offense_team, defense_team], return_inverse=True)
@@ -144,7 +146,7 @@ def load_possessions(data: Path) -> Possessions:
         team_index[:n][order],
         team_index[n:][order],
         rows.y[order],
-        (rows.y + scale * delta)[order],
+        (rows.y + 100.0 * delta)[order],
         rows.context[order],
         players.astype(np.int64),
         teams.size,
@@ -357,6 +359,8 @@ class PlusRatings:
             factor = self._scale.get(season, 1.0)
             ratings = {p: (o * factor, d * factor) for p, (o, d) in ratings.items()}
         if spec.opening_weight:
+            if day < self.days[season][0]:
+                raise ValueError("opening blend requested before the season's first game day")
             if season not in self._opening:
                 self._opening[season] = self._raw(season, self.days[season][0])[0]
             start, w = self._opening[season], spec.opening_weight

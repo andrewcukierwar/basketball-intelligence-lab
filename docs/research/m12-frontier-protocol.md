@@ -142,4 +142,7 @@ responsive, 3,000/6,000 asymmetric) on EPM only. All four variants scored worse 
 replica on development (13.131-13.148 against 13.073), and a possession check of the plain
 update over 2022-23 to 2025-26, which includes stress seasons, was also worse (+0.008 RMSE).
 The penalty was then set from `residual variance / prior variance` as above, not from a
-grid. Count the four earlier EPM variants as additional trials: 44 in total.
+grid. This breaks the equal budget for EPM (eight variants) and lets stress information
+shape the update mechanism, so stress is not a clean report-only check of it. The original
+forty-variant search was then run for every family and is reported beside the amended one
+(80 trials in total).

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from itertools import groupby
 from pathlib import Path
@@ -22,6 +24,7 @@ from bil.evaluation.m12_plus_eval import FAMILIES, select_variant
 from bil.evaluation.sub13_baseline import DEV, STRESS, Forecast
 from bil.evaluation.sub13_development import digest, metrics, subset, write
 from bil.models import m12_direct_margin_v2 as v2
+from bil.models.rapm.multiseason import _git_head
 
 FloatArray = NDArray[np.float64]
 
@@ -72,13 +75,14 @@ def stacking_weights(x: FloatArray, y: FloatArray, sigma: float) -> FloatArray:
 
 def blend(
     games: Sequence[Any], x: FloatArray, members: Sequence[str], mode: str, early: FloatArray
-) -> tuple[FloatArray, FloatArray, FloatArray]:
-    """Walk-forward margins, win probabilities and the weekly weights of one blend."""
+) -> tuple[FloatArray, FloatArray, FloatArray, FloatArray]:
+    """Walk-forward margins, probabilities, weekly weights and early-season weight shifts."""
     n = len(games)
     y = np.array([g.margin for g in games], dtype=np.float64)
     known = np.array([g.known_ord for g in games])
     margin, sigma = np.empty(n), np.full(n, v2.FALLBACK_SIGMA)
     weekly: list[FloatArray] = []
+    shifts: list[FloatArray] = []
     base = group_weights(members) if mode == "family_balanced" else equal_weights(members)
     for _, group in groupby(range(n), key=lambda i: (games[i].season, games[i].week_monday_ord)):
         idx = list(group)
@@ -97,6 +101,7 @@ def blend(
             w, early_shift = both[: len(members)], both[len(members) :]
         margin[idx] = x[idx] @ w + early[idx] * (x[idx] @ early_shift)
         weekly.append(w)
+        shifts.append(early_shift)
     # One walk-forward residual scale per week, from this blend's own earlier forecasts.
     for _, group in groupby(range(n), key=lambda i: (games[i].season, games[i].week_monday_ord)):
         idx = list(group)
@@ -106,16 +111,51 @@ def blend(
     probability = np.array(
         [v2.win_prob_phi(margin[i : i + 1], float(sigma[i]))[0] for i in range(n)]
     )
-    return margin, probability, np.array(weekly)
+    return margin, probability, np.array(weekly), np.array(shifts)
 
 
 MODES = ("equal", "family_balanced", "ridge", "stacking", "context")
 
 
+def walk_forward_choice(
+    games: Sequence[Any], margins: Mapping[str, FloatArray], probabilities: Mapping[str, FloatArray]
+) -> tuple[FloatArray, list[str]]:
+    """Choose each development week's variant from games matured before that week only.
+
+    Stress weeks use the choice made on all of development. The replica serves until
+    ``MIN_TRAIN`` development games have matured.
+    """
+    n = len(games)
+    y = np.array([g.margin for g in games], dtype=np.float64)
+    known = np.array([g.known_ord for g in games])
+    dev = np.array([g.season in DEV for g in games])
+    out, chosen = np.empty(n), ["replica"] * n
+    for _, group in groupby(range(n), key=lambda i: (games[i].season, games[i].week_monday_ord)):
+        idx = list(group)
+        train = dev & (known < games[idx[0]].day.toordinal())
+        if not dev[idx[0]]:
+            train = dev
+        name = "replica"
+        if int(train.sum()) >= MIN_TRAIN:
+            won = (y[train] > 0).astype(np.float64)
+            stats = {}
+            for variant, m in margins.items():
+                p = np.clip(probabilities[variant][train], 1e-15, 1 - 1e-15)
+                stats[variant] = {
+                    "margin_rmse": float(np.sqrt(np.mean((y[train] - m[train]) ** 2))),
+                    "win_log_loss": float(-np.mean(won * np.log(p) + (1 - won) * np.log(1 - p))),
+                }
+            name = select_variant(stats)
+        for i in idx:
+            chosen[i] = name
+            out[i] = margins[name][i]
+    return out, chosen
+
+
 def load_members(
     plus: Path, games: Sequence[Any]
-) -> tuple[FloatArray, dict[str, str], dict[str, str]]:
-    columns, selected, pins = [], {}, {}
+) -> tuple[FloatArray, dict[str, str], dict[str, str], dict[str, dict[str, int]]]:
+    columns, selected, pins, used = [], {}, {}, {}
     for family in FAMILIES:
         record = json.loads((plus / family / "results.json").read_text())
         path = plus / family / "predictions.json"
@@ -123,17 +163,33 @@ def load_members(
             raise ValueError(f"{family}: predictions digest mismatch")
         if record["selected"] != select_variant(record["dev_search"]):
             raise ValueError(f"{family}: selection does not follow the development rule")
-        forecasts = json.loads(path.read_text())[record["selected"]]
-        columns.append([forecasts[str(g.game_id)][0] for g in games])
+        forecasts = json.loads(path.read_text())
+        values = {
+            name: np.array([fc[str(g.game_id)] for g in games], dtype=np.float64)
+            for name, fc in forecasts.items()
+        }
+        column, chosen = walk_forward_choice(
+            games,
+            {k: v[:, 0] for k, v in values.items()},
+            {k: v[:, 1] for k, v in values.items()},
+        )
+        stress = {c for g, c in zip(games, chosen, strict=True) if g.season not in DEV}
+        if stress != {record["selected"]}:
+            raise ValueError(f"{family}: stress member differs from the development selection")
+        columns.append(column)
         selected[family], pins[family] = record["selected"], record["predictions_sha256"]
-    return np.array(columns, dtype=np.float64).T, selected, pins
+        used[family] = dict(
+            Counter(c for g, c in zip(games, chosen, strict=True) if g.season in DEV)
+        )
+    return np.array(columns, dtype=np.float64).T, selected, pins, used
 
 
 def run(cache: Path, plus: Path, replay: Path, sealed: Path, output: Path) -> dict[str, Any]:
+    started = time.monotonic()
     shared = fr.load_shared(cache, cache, cache, cache)
     games = sorted(shared.avail, key=lambda g: (g.day, g.game_id))
     members = tuple(FAMILIES)
-    x, selected, pins = load_members(plus, games)
+    x, selected, pins, dev_choices = load_members(plus, games)
     early = np.array([float(shared.gnum_map[g.game_id] <= EARLY_GAMES) for g in games])
     replayed = json.loads((replay / "predictions.json").read_text())
     stress_games = [g for g in games if g.season in STRESS]
@@ -153,7 +209,7 @@ def run(cache: Path, plus: Path, replay: Path, sealed: Path, output: Path) -> di
     for set_name, names in sets.items():
         sub = x[:, [members.index(m) for m in names]]
         for mode in MODES:
-            margin, probability, weekly = blend(games, sub, names, mode, early)
+            margin, probability, weekly, shifts = blend(games, sub, names, mode, early)
             key = f"{set_name}_{mode}"
             forecasts[key] = {
                 g.game_id: Forecast(float(m), float(p))
@@ -161,6 +217,9 @@ def run(cache: Path, plus: Path, replay: Path, sealed: Path, output: Path) -> di
             }
             weights[key] = {
                 "final": dict(zip(names, weekly[-1].round(5).tolist(), strict=True)),
+                "final_early_season_shift": dict(
+                    zip(names, shifts[-1].round(5).tolist(), strict=True)
+                ),
                 "weekly_sd": dict(zip(names, weekly.std(axis=0).round(5).tolist(), strict=True)),
             }
     dev = {
@@ -192,6 +251,14 @@ def run(cache: Path, plus: Path, replay: Path, sealed: Path, output: Path) -> di
         "tier": "retrospective_exposed",
         "prospective_claim": False,
         "members": selected,
+        "dev_member_games_by_variant": dev_choices,
+        "code_commit": _git_head()[0],
+        "runtime_seconds": round(time.monotonic() - started, 1),
+        "input_sha256": {
+            "replay_predictions": digest(replay / "predictions.json"),
+            "sealed_v10_predictions": digest(sealed),
+            "shared_cache": digest(cache),
+        },
         "member_predictions_sha256": pins,
         "dev_margin_rmse": dev,
         "selected": chosen,
