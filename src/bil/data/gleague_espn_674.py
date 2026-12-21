@@ -276,18 +276,22 @@ def _made_attempted(text: Any, label: str) -> tuple[int, int]:
     return made, attempted
 
 
+# Narrower than BLANK on purpose: "-" is not a placeholder value seen in the captures, so a
+# row using it is not skipped and still fails on its missing id.
 EMPTY_STAT_VALUES = frozenset({"", "--", "0", "0-0"})
 
 
 def _anonymous_empty(athlete: Mapping[str, Any]) -> bool:
-    """A row with no athlete id whose every stat is blank or zero (an ESPN placeholder).
+    """A row with no athlete id or name and a full line of blank or zero stats.
 
-    A row with no id but any recorded stat is not skipped, so its game still fails.
+    That is the ESPN placeholder seen in three captured games. A row with an id, a name, a
+    short stat line or any recorded stat is not skipped, so its game still fails.
     """
     person = athlete.get("athlete") or {}
-    if person.get("id") not in (None, ""):
+    if person.get("id") not in (None, "") or person.get("displayName") not in (None, ""):
         return False
-    return all(str(v).strip() in EMPTY_STAT_VALUES for v in athlete.get("stats") or [])
+    stats = athlete.get("stats") or []
+    return len(stats) == len(BOX_KEYS) and all(str(v).strip() in EMPTY_STAT_VALUES for v in stats)
 
 
 def parse_summary(event_id: str, raw: bytes) -> list[dict[str, Any]]:

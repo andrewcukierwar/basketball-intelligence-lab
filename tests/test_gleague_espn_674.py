@@ -410,3 +410,31 @@ def test_anonymous_row_with_recorded_stats_still_fails() -> None:
     raw = _summary(home=[_athlete("11", STATS_OK), _anonymous(["5", "2"] + PLACEHOLDER[2:])])
     with pytest.raises(g.GLeagueEspnError, match="athlete id"):
         g.parse_summary("401", raw)
+
+
+@pytest.mark.parametrize(
+    "person",
+    [{"id": "0", "displayName": None}, {"id": 0}, {"id": None, "displayName": "Named Player"}],
+)
+def test_placeholder_stats_with_an_id_or_name_still_fail(person: dict[str, Any]) -> None:
+    row = {"athlete": person, "didNotPlay": False, "stats": PLACEHOLDER}
+    with pytest.raises(g.GLeagueEspnError):
+        g.parse_summary("401", _summary(home=[_athlete("11", STATS_OK), row]))
+
+
+@pytest.mark.parametrize("row", [{"athlete": {"id": ""}}, {}, {"athlete": None}])
+def test_missing_or_empty_id_placeholders_are_skipped(row: dict[str, Any]) -> None:
+    row = {**row, "didNotPlay": False, "stats": PLACEHOLDER}
+    rows = g.parse_summary("401", _summary(home=[_athlete("11", STATS_OK), row]))
+    assert {r["espn_athlete_id"] for r in rows} == {11, 22}
+
+
+def test_short_placeholder_line_still_fails() -> None:
+    row = {"athlete": {"id": None}, "didNotPlay": False, "stats": PLACEHOLDER[:3]}
+    with pytest.raises(g.GLeagueEspnError):
+        g.parse_summary("401", _summary(home=[_athlete("11", STATS_OK), row]))
+
+
+def test_real_player_with_an_all_zero_line_is_kept() -> None:
+    rows = g.parse_summary("401", _summary(home=[_athlete("11", PLACEHOLDER)]))
+    assert 11 in {r["espn_athlete_id"] for r in rows}
