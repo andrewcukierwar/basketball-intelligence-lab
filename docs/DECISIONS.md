@@ -1556,3 +1556,21 @@ V2 remains the event source of record.
   - **Transactions.** No new transaction table. The #217 movement snapshot and its `roster-events-v2` build remain the source of historical transaction dates. The #674 audit shows that the build gives a usable, unblocked arrival strictly before the first game for 83.5%–87.3% of 2015–26 team changes, by change type. The rest are blocked events, same-day moves and moves with no dated arrival.
 - **Unchanged:** ADR-0001, ADR-0051 (and its allow-list), `local_capture.py`, `player_identity.py`, the frozen baselines and the M12 trial pins. No feature enters a model without its own protocol.
 - **Links:** [#674](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/674), [#217](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/217), [#673](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/673), [record](research/transactions-prenba-priors-674.md), ADR-0051
+
+## ADR-0089 — Admit an unlicensed GitHub copy of NBA closest-defender splits (#673)
+
+- **Date:** 2026-12-20
+- **Status:** Accepted. The maintainer decided it on 2026-12-20 ("Yes, let's admit it").
+- **Context:** Every `stats.nba.com/stats/leaguedashplayerptshot` request timed out, from the Mac mini and through VPN exits, so the ADR-0051 maintainer route for #673's shot-difficulty splits is unavailable. The project does not route around the refusal. `gabriel1200/site_Data` on GitHub publishes the closest-defender bands per player-season for 2013–14 onward. It carries no license file, and an earlier audit (#672) had rejected an unlicensed GitHub copy for that reason alone.
+- **Decision:**
+  - Admit `gabriel1200/site_Data` for private, noncommercial research only, as an exception to the license requirement for GitHub mirrors. Zero redistribution, with NBA.com and repository attribution.
+  - Use: the closest-defender player CSVs for 2013–14 to 2025–26, regular season and playoffs, pinned to commit `9fd8ff56…`. Each file is pinned by size and SHA-256 (`bil.data.closest_defender_pins_673`).
+  - Every build checks the bands against the independent CC-BY-4.0 SportsDataverse `hoopR-nba-stats-raw` overall totals, both league-wide and per player, and fails closed.
+  - Agents fetch only `raw.githubusercontent.com` at the pinned commits.
+- **Consequences:**
+  - #673 gets closest-defender splits for 13 seasons. The bands match the independent totals within 0.3%, and all 6,908 player-seasons join to the canonical table.
+  - Shot-clock, dribble and touch-time splits stay missing.
+  - The admission covers this repository and these files only. Other files in it, and other unlicensed repositories, need their own decision.
+  - Revisit if the author adds a license or asks for removal, or if `/stats/` access returns.
+- **Unchanged:** ADR-0051, the agent ban on NBA hosts, the trial freeze and pins.
+- **Links:** [#673](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/673), [record](research/synergy-ptshot-673.md#6-closest-defender-splits-from-github-copies-2026-12-20), ADR-0051

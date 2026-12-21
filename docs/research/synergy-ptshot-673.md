@@ -99,7 +99,38 @@ Both failed with `Recv failure: Operation timed out` after about 20 s, with HTTP
 
 **Inferred:** the refusal is specific to the `/stats/` API, not to this network. The same host serves the #55 movement JSON (`stats.nba.com/js/data/playermovement/…`) to this machine with HTTP 200 twice a day, as recently as 2026-12-20. Reruns on 2026-12-20, including through commercial VPN exits, also timed out (`Errno 60`) or failed DNS (`Errno 8`). The project treats the `/stats/` route as unavailable and does not route around the refusal. The capture code stays in place in case access changes.
 
-## 6. Use and next steps
+## 6. Closest-defender splits from GitHub copies (2026-12-20)
+
+With the `/stats/` route unavailable, the maintainer admitted a second route on 2026-12-20 (ADR-0089). `python -m bil.data.closest_defender_673` reads two GitHub repositories, each pinned to one commit. Every file is pinned by size and SHA-256 in `bil.data.closest_defender_pins_673`.
+
+| Source | Content | License |
+| --- | --- | --- |
+| `gabriel1200/site_Data` at `9fd8ff56` | The four closest-defender bands (`very_tight`, `tight`, `open`, `wide_open`) per player-season, regular season and playoffs, 2013–14 to 2025–26: 104 CSVs with NBA player IDs and FG, 2PT and 3PT makes and attempts | **None.** Admitted by the maintainer for private, noncommercial research (ADR-0089) |
+| `sportsdataverse/hoopR-nba-stats-raw` at `7f342b77` | The publisher's raw `leaguedashplayerptshot` totals without filters: 26 JSON payloads for the same seasons | CC-BY-4.0 |
+
+The SportsDataverse payloads cannot supply the bands: every `CloseDefDistRange`, `ShotClockRange`, `DribbleRange` and `TouchTimeRange` parameter is null. They serve as an independent overall table that the bands must partition.
+
+**Checks.**
+- Every file must match its pin.
+- Every CSV row needs a positive, unique player ID, whole non-negative counts, 2PT + 3PT = FG and makes no greater than attempts.
+- Every JSON payload must echo the expected season, season type, `Totals` and `LeagueID=00`. Every other echoed parameter must be null, empty or 0, so the payload carries no filter.
+- The #673 partition check runs league-wide.
+- A new per-player check raises when a player's bands exceed his overall FGA by more than 2% plus one shot, or when he has bands but no overall row.
+- Every player-season must have a canonical #670 appearance of the same season type. Playoff rows are checked against playoff appearances, because six players appear only in the playoffs, such as Ty Lawson in 2017–18. The build fails if the appearance table lacks a season.
+
+**Results** (build `data/processed/closest-defender-673/v2`, capture manifest `76f7c080…`, parquet `90d35cc4…`):
+- 46,040 rows. A rebuild is byte-identical.
+- The bands sum to between 0.9972 (2025–26) and 1.0000 of overall regular-season FGA, and no player exceeds the per-player tolerance; the build would fail if one did.
+- In 2025–26 the bands fall short of the overall total for 129 of 582 players. Both copies were taken late in the season at different times, which is **Inferred** to explain it.
+- All 6,908 regular-season player-seasons join to the #670 canonical table. The listed players account for at least 99.99% of regular-season minutes in every season, with no player above 1,000 minutes missing.
+
+**Still missing:** the shot-clock, dribble and touch-time splits. Neither copy has them. 2026–27 is out of scope because it is in progress.
+
+**Clock.** The rows are lag-1 and retrospective tier. They carry no receipts, so `prior_season_rows` with an `origin_utc` admits none.
+
+**Forward sources (proposals).** SportsDataverse `nba_stats_game_report_shots` (CC-BY-4.0) carries, for every 2026–27 shot, the closest defender, contest distance and height, shot clock, release time and NBA's expected FG%. `nba_stats_shot_quality` has season averages of defender distance and pressure for qualified shooters in 2025–26 and 2026–27. A dated daily copy of the first, through the #256 mirror collector, would supply these splits prospectively. It should wait until after the freeze.
+
+## 7. Use and next steps
 
 - **Acceptance criterion 3.** It needs a protocol and a new issue, because #666 is closed and re-tuning before the trial is off the table. The issue proposes role archetypes from the profile shares (priors, defensive context, vacancy redistribution) and a shot-difficulty prior for #546 and #547. Use development folds on the retrospective tier, with the missing-profile rule above.
 - **In-season play types.** SportsDataverse is refreshing the 2026–27 assets during the season. A dated daily capture through the #256 mirror collector would start a strict as-of tier for in-season profiles. That is a proposal, and it should wait until after the 2026-12-31 freeze.
