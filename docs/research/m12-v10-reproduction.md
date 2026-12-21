@@ -43,9 +43,12 @@ The timing table is in section 4 of the protocol. The material points:
    - **Roster events:** all 9,485 rows are `capture_bound`, 9,459 captured more than 30 days
      after their effective date, and none has a time of day. Their use before a game rests
      on the effective date alone (ADR-0040), not on proof that they were public then.
-   - **Arm exports:** parquet exports fail to load when `fit_through >= as_of_date`, and
-     every snapshot's clock is checked against the game day. Replay-cache arms rest on their
-     freeze records, which this audit did not re-verify.
+   - **Arm exports:** every export and the replay cache match the #349 freeze digests, and
+     for all ten arms no snapshot on any 2021-22 to 2025-26 game day is dated after that day
+     (`arm_exports` in the audit, with carried days). OpenRAPM and parquet rows are also
+     rejected when their fit reaches the cutoff. The **replay-cache arms store only an
+     as-of date**, not a row-level `fit_through`, so their fit chronology rests on the frozen
+     as-of replay code and cannot be re-audited from the artifact. Treat it as **Inferred**.
    - **Player bio and box data:** later captures. Source revisions cannot be excluded.
 4. **Exposure.** 2021-22 to 2025-26 were inspected across ten iterations. Reported
    intervals and p-values are nominal.

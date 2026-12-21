@@ -116,7 +116,12 @@ def run(
             for g, m, p in zip(stress, margins, probabilities, strict=True)
         }
 
-    signals = {name: fr.arm_signal(shared, adapters[name], name) for name in members}
+    digest_before = fr.shared_digest(shared)
+    signals = {}
+    for name in members:
+        signals[name] = fr.arm_signal(shared, adapters[name], name)
+        if fr.shared_digest(shared) != digest_before:
+            raise ValueError(f"{name}: shared inputs changed while building its signal")
     zero = {name: (np.zeros(len(shared.avail)),) for name in members}
     intercept = ref.ensemble_prediction(None, zero, coef, members)
     signals["ten"] = (
@@ -125,7 +130,6 @@ def run(
         )
         - intercept
     )
-    digest_before = fr.shared_digest(shared)
     common = {}
     for name, signal in signals.items():
         common[f"{name}_common"] = fr.forecast(shared, signal)

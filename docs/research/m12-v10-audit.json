@@ -1,4 +1,66 @@
 {
+  "arm_exports": {
+    "arc": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "bpm_bpm2": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "current_pulse": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "darko_dpm": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "ei_daily": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "epm_v2": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "lebron": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "openrapm": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "pipm_classic": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    },
+    "xpm": {
+      "carried_days": 0,
+      "game_days": 814,
+      "max_carry_days": 0,
+      "snapshot_after_game_day": 0
+    }
+  },
   "evidence_class": "Inferred",
   "issue": 766,
   "lead_minutes": 30,

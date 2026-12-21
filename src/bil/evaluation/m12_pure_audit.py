@@ -18,6 +18,8 @@ import numpy as np
 
 from bil.data.sub13_reports import load_reports
 from bil.evaluation import sub13_baseline as baseline
+from bil.evaluation.m11_ratings import checked_snapshot
+from bil.evaluation.sub13_consensus_eval import _load_m11_adapters
 from bil.evaluation.sub13_development import digest, write
 from bil.models.sub13_v6 import load_sdv_reports_t30
 from bil.models.sub13_v7 import ROSTER_EVENTS_RELPATH, ROSTER_EVENTS_SHA256
@@ -63,7 +65,9 @@ def roster_event_clocks(data: Path) -> dict[str, Any]:
         row = db.execute(
             "SELECT count(*), "
             "count(*) FILTER (available_at > effective_at + INTERVAL 30 DAY), "
-            "count(*) FILTER (date_part('hour', effective_at AT TIME ZONE 'America/New_York') <> 0) "
+            "count(*) FILTER (date_part('hour', effective_at AT TIME ZONE 'America/New_York') <> 0 "
+            "OR date_part('minute', effective_at AT TIME ZONE 'America/New_York') <> 0 "
+            "OR date_part('second', effective_at AT TIME ZONE 'America/New_York') <> 0) "
             "FROM e"
         ).fetchone()
     if row is None:
@@ -76,7 +80,26 @@ def roster_event_clocks(data: Path) -> dict[str, Any]:
     }
 
 
-def audit(data: Path, ratings_csv: Path) -> dict[str, Any]:
+def arm_export_clocks(data: Path, fixture: Path, games: Sequence[Any]) -> dict[str, Any]:
+    """Pinned-digest verification and the snapshot clock of each arm on every game day."""
+    days = sorted({(g.season, g.day) for g in games})
+    out: dict[str, Any] = {}
+    # Loading verifies every export and the replay cache against the #349 freeze digests.
+    adapters = _load_m11_adapters(data, fixture, sorted({season for season, _ in days}))
+    for name, adapter in adapters.items():
+        lags = [
+            (day - checked_snapshot(adapter, season, day).as_of_date).days for season, day in days
+        ]
+        out[name] = {
+            "game_days": len(days),
+            "carried_days": int(sum(v > 0 for v in lags)),
+            "max_carry_days": int(max(lags)),
+            "snapshot_after_game_day": int(sum(v < 0 for v in lags)),
+        }
+    return out
+
+
+def audit(data: Path, ratings_csv: Path, fixture: Path) -> dict[str, Any]:
     pool, _ = baseline.load_pool(data, ratings_csv, baseline.STRESS[-1])
     games = [g for g in pool if g.season >= baseline.DEV[0]]
     ledger = load_reports(data / "processed/injury-ledger-669/full-v6", lead_minutes=30)
@@ -137,6 +160,7 @@ def audit(data: Path, ratings_csv: Path) -> dict[str, Any]:
         "seasons": seasons,
         "rating_origins_684": rating_origins(ratings_csv),
         "roster_events": roster_event_clocks(data),
+        "arm_exports": arm_export_clocks(data, fixture, games),
     }
 
 
@@ -144,9 +168,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--ratings", type=Path, required=True)
+    parser.add_argument("--fixture", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    record = audit(args.data, args.ratings)
+    record = audit(args.data, args.ratings, args.fixture)
     write(args.output, record)
     print(json.dumps(record, indent=1, sort_keys=True))
     return 0
