@@ -1602,3 +1602,25 @@ V2 remains the event source of record.
   - Revisit if the author adds a license or asks for removal, or if `/stats/` access returns.
 - **Unchanged:** ADR-0051, the agent ban on NBA hosts, the trial freeze and pins.
 - **Links:** [#673](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/673), [record](research/synergy-ptshot-673.md#6-closest-defender-splits-from-github-copies-2026-12-20), ADR-0051
+
+## ADR-0090 — Build per-game player tracking from the SportsDataverse raw mirror (#672)
+
+- **Date:** 2026-12-21
+- **Status:** Accepted. The maintainer approved the build for all seasons on 2026-12-21 ("Yes please, all seasons").
+- **Context:**
+  - The #672 audit (2026-12-16) found no mirror of per-game `boxscoreplayertrackv3`, so it specified a maintainer capture (ADR-0051).
+  - That capture is blocked while `stats.nba.com/stats/` times out from the maintainer network, and the project does not route around the refusal.
+  - SportsDataverse `hoopR-nba-stats-raw` (CC-BY-4.0), which #673 already pins, holds the publisher's captures of those per-game responses. The audit had not checked it.
+- **Decision:**
+  - Build #672 tracking for 2013–14 to 2025–26 regular season and playoffs from that repository, pinned to commit `7f342b77…` and the tracking folder's git tree `843e0f77…`.
+  - Agents fetch only from GitHub (a sparse clone). The import verifies every file against the pinned blob hash.
+  - Files go into the #672 store as `track` observations with the publisher's `meta.time` as `observed_utc`.
+  - Every build is cross-checked against the #670 canonical appearances and fails closed on any disagreement.
+- **Consequences:**
+  - 432,275 player-game rows for 16,758 games. They are a retrospective tier, since the publisher fetched them in July 2026.
+  - Per-game hustle remains uncovered. The ADR-0051 capture stays its only route.
+  - `rows_as_of` gains an `endpoints` argument (default all, unchanged), so track-only use is possible.
+  - Attribution: NBA.com via SportsDataverse (CC-BY-4.0). Private noncommercial research, no redistribution.
+- **Unchanged:** ADR-0051, the agent ban on NBA hosts, the trial freeze and frozen pins. No model is retrained before the 2027-01-01 trial.
+- **Links:** [#672](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/672), [record](research/boxscore-tracking-hustle-capture.md#6-tracking-from-the-sportsdataverse-raw-mirror-2026-12-21), ADR-0051, ADR-0089
+

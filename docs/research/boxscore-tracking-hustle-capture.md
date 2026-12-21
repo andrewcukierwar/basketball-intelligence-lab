@@ -2,13 +2,15 @@
 
 **Date** 2026-12-16 · **Issue** [#672][issue] (optional M12 data upgrade; related #48, #216, #483, #486, #548, #666) · **Evidence class** Original engineering, **Documented** source metadata · **Authority** ADR-0051 (maintainer-run local capture of official NBA Stats tracking and hustle tables). NBA game data are attributed to NBA.com.
 
-All tracking and hustle data in the project today are season totals (`LeagueDash*`, `LeagueHustleStatsPlayer`). They can only feed lag-1 prior-season features. This record does three things. It audits whether any permitted mirror archives these tables at player-game grain. It specifies a capture that the maintainer runs. It defines the clock under which the captured rows may be used. No capture has been run, no NBA host was contacted, and no tracking or hustle value was analysed.
+**Update 2026-12-21.** Per-game player **tracking** for 2013–14 to 2025–26 is now built from a CC-BY-4.0 GitHub mirror the original audit missed (§6, ADR-0090). Per-game **hustle** still has no mirror, so the maintainer capture below remains its only route, and it is blocked while `/stats/` times out from the maintainer network.
+
+All tracking and hustle data in the project used to be season totals (`LeagueDash*`, `LeagueHustleStatsPlayer`). They can only feed lag-1 prior-season features. This record does three things. It audits whether any permitted mirror archives these tables at player-game grain. It specifies a capture that the maintainer runs. It defines the clock under which the captured rows may be used. No capture has been run, no NBA host was contacted, and no tracking or hustle value was analysed.
 
 ## Verdict
 
 | Question | Answer |
 | --- | --- |
-| Does a permitted mirror archive per-game player `BoxScorePlayerTrackV3` or `BoxScoreHustleV2`? | **No.** Details below. |
+| Does a permitted mirror archive per-game player `BoxScorePlayerTrackV3` or `BoxScoreHustleV2`? | Tracking: **yes**, SportsDataverse `hoopR-nba-stats-raw` (found 2026-12-20; §6). Hustle: **no**. The original 2026-12-16 answer was "no" for both. |
 | Route | Maintainer-run polite capture, `python -m bil.data.boxscore_tracking capture` (ADR-0051 guard). |
 | Scope | 2020–21 to 2025–26 regular season and playoffs: 7,737 games and 15,474 requests (offline count from the pinned SportsDataverse schedules). Optional 2026–27 games to date. The pinned 2027 schedule lists 382 regular-season games dated through 2026-12-15, but 40 of them have no score yet, so a live run needs a refreshed schedule. |
 | Usable tiers | The back-capture is a **retrospective, capture-bound** tier. Only a game captured soon after it is played can be used **strict as-of**. |
@@ -20,6 +22,7 @@ All requests went to GitHub (`api.github.com`, `github.com`, `raw.githubusercont
 
 | Source | What it holds | Per-game player tracking or hustle? |
 | --- | --- | --- |
+| SportsDataverse `hoopR-nba-stats-raw` (not checked on 2026-12-16; see §6) | Raw NBA Stats JSON per endpoint, including `boxscoreplayertrackv3/<season>/<game_id>.json` for 1994–2027 folders. No `boxscorehustlev2` folder. | **Tracking yes**, hustle no |
 | SportsDataverse `sportsdataverse-data` (495 release tags listed) | `nba_stats_hustle`: `leaguehustlestats{player,team}` season totals and per-game averages, 2016–2026. `nba_stats_leaguedash`: `player_tracking_*` season dashboards. `nba_tracking_value`: modelled player-season values. `nba_stats_player_boxscores`: per-game **traditional** V3 box columns only (39 columns checked on the local 2023 copy, no tracking fields; package function `load_nba_stats_player_boxscores()`). | **No** |
 | Shufinskiy `nba_data` (`main` tree) | `nbastats`, `nbastatsv3`, `cdnnba`, `datanba`, `pbpstats`, `shotdetail`, `matchups` (plus WNBA) | **No** |
 | GitHub repository search (`boxscorehustle`, `boxscoreplayertrack` and two broader queries) | No data repositories | — |
@@ -74,5 +77,40 @@ Stop and report if the pilot returns 403s, timeouts or empty player lists. The c
 
 - **Ablation (acceptance criterion 3).** This needs the captured data and a new protocol, because #666 is closed. The natural design is the issue's: earlier-only decayed or Kalman-filtered daily tracking and hustle rates, tested against box-only and prior-season-aggregate baselines. Run it on the retrospective tier for development folds, and name strict-tier evidence as prospective-only. It is not part of the 2027-01-01 trial.
 - **Prospective value.** A strict as-of tier exists only from the first nightly capture onward. Starting it after the trial freeze would accumulate contemporaneous rows for an M12 v3 evaluation.
+
+## 6. Tracking from the SportsDataverse raw mirror (2026-12-21)
+
+**Evidence class:** Original engineering; source facts **Documented** from the pinned files.
+
+`sportsdataverse/hoopR-nba-stats-raw` (CC-BY-4.0) stores the publisher's own captures of NBA Stats responses as JSON, one file per game for `boxscoreplayertrackv3`. These are the same V3 payloads the §2 collector would request: every one of the 16,758 files in scope passes `parse_players` unchanged. ADR-0090 admits the repository for this table.
+
+- **Pin.** Commit `7f342b77cca796d5fa4c015cce4ceb1dd0e5c4de` (the commit #673 pins) and the tree `843e0f77…` of `nba_stats/json/boxscoreplayertrackv3`. Git object names are content hashes, so the tree pin fixes every file. The import also re-hashes each checked-out file as a git blob and refuses any that differs.
+- **Scope.** Folders 2014–2026, game IDs `002` (regular season) and `004` (playoffs): 16,758 games. That is 1,230 regular-season games per season except 1,059 in 2019–20 and 1,080 in 2020–21, plus 79–89 playoff games per season. Play-in (`005`), Cup final (`006`), preseason and 2026–27 files are left out. Pre-2014 folders exist, but player tracking began in 2013–14.
+- **Fetch.** `python -m bil.data.boxscore_tracking_mirror_672 fetch CLONE` makes a shallow, blob-filtered, sparse clone from GitHub, about 25 s and 520 MB. No NBA host is contacted.
+- **Import.** `import CLONE STORE --schedule ...` writes the files into the §2 store as endpoint `track`, so a later maintainer hustle run reuses the store and does not re-request tracking. `game_date` comes from the local SportsDataverse schedules. Every mirror game has exactly one date, and every scheduled `002`/`004` game in the seasons has a file. `observed_utc` is the payload's `meta.time`, the publisher's fetch. All 16,758 fall between 2026-07-02 and 2026-07-23. `received_utc` is our fetch.
+- **Build gate.** `build STORE OUT --appearances <#670 appearances.parquet>` compares every row with the canonical #670 appearances, keyed by game, player **and team**, because a player traded that day has an `absent` row for the old team. It refuses on any of the following:
+  - a game missing from the appearances;
+  - a tracked player with minutes but no canonical played row;
+  - a time difference over 60 s;
+  - a canonical played appearance of a minute or more with no tracked time.
+- **Result** (`data/processed/boxscore-tracking-672/mirror-v1`, private):
+  - 432,275 player rows across 16,758 games.
+  - 355,965 played rows agree with #670, none off by more than 60 s.
+  - 70 canonical played appearances of under a minute have zero tracked time.
+  - The 37 appearance games with no tracking rows are the play-in games, which are out of scope.
+  - Per-48-minute means are stable across seasons, as a sanity check: 4.2–4.3 mph, 3.3–3.7 miles and 78–82 touches.
+- **Clock.** The rows are a **retrospective** tier: values as served in July 2026, after any revision. `rows_as_of(..., endpoints=["track"])` checks only tracking's `received_utc`, so track-only studies are not disqualified by the missing hustle observation. No historical origin passes the strict tier.
+
+```sh
+D="$PWD/data"
+M="$D/raw/boxscore-tracking-672"
+S=()
+for y in $(seq 2014 2026); do S+=("$D/raw/m12-sdv/nba_schedule_$y.parquet"); done
+uv run python -m bil.data.boxscore_tracking_mirror_672 fetch "$M/mirror-sdv-7f342b77"
+uv run python -m bil.data.boxscore_tracking_mirror_672 import "$M/mirror-sdv-7f342b77" "$M/store" --schedule "${S[@]}"
+uv run python -m bil.data.boxscore_tracking_mirror_672 build "$M/store" "$D/processed/boxscore-tracking-672/mirror-v1" --appearances "$D/processed/appearance-670/v2/appearances.parquet"
+```
+
+**Still open:** per-game hustle (no mirror; the §4 maintainer route is blocked while `/stats/` times out), 2026–27 tracking (the mirror has 424 regular-season games so far, which a later pin can add), and the criterion 3 ablation, which waits until after the trial freeze.
 
 [issue]: https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/672

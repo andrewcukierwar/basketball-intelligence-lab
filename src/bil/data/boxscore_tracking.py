@@ -521,21 +521,28 @@ def rows_as_of(
     rows: Iterable[Mapping[str, Any]],
     origin_date: date,
     origin_utc: datetime | None = None,
+    endpoints: Sequence[str] | None = None,
 ) -> list[Mapping[str, Any]]:
     """Rows usable at an origin: played strictly earlier and, if given, received earlier.
 
     An endpoint whose observation is missing or was not received before ``origin_utc``
-    disqualifies the row for strict as-of use. Use the retrospective tier (no ``origin_utc``)
-    only where the study protocol names it.
+    disqualifies the row for strict as-of use. ``endpoints`` names the endpoints a study
+    uses (default: all); only those are checked, so a track-only study can use rows with no
+    hustle observation. Use the retrospective tier (no ``origin_utc``) only where the study
+    protocol names it.
     """
     if origin_utc is not None and origin_utc.utcoffset() is None:
         raise TrackingCaptureError("origin_utc must be timezone-aware")
+    keys = list(ENDPOINTS) if endpoints is None else list(endpoints)
+    unknown = sorted(set(keys) - set(ENDPOINTS))
+    if unknown or not keys:
+        raise TrackingCaptureError(f"endpoints must be a non-empty subset of {list(ENDPOINTS)}")
     out: list[Mapping[str, Any]] = []
     for row in rows:
         if date.fromisoformat(str(row["game_date"])) >= origin_date:
             continue
         if origin_utc is not None:
-            stamps = [row.get(f"{e.prefix}received_utc") for e in ENDPOINTS.values()]
+            stamps = [row.get(f"{ENDPOINTS[k].prefix}received_utc") for k in keys]
             if any(s is None for s in stamps):
                 continue
             if any(_parse_utc(str(s)) >= origin_utc for s in stamps):
@@ -548,15 +555,29 @@ def _parse_utc(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone(UTC)
 
 
-def write_build(store: Path, output: Path) -> dict[str, Any]:
-    """Write ``player_game.parquet`` and ``coverage.json`` into a new directory."""
+def write_build(
+    store: Path,
+    output: Path,
+    *,
+    attribution: str = ATTRIBUTION,
+    extra: Mapping[str, Any] | None = None,
+    built: tuple[list[dict[str, Any]], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Write ``player_game.parquet`` and ``coverage.json`` into a new directory.
+
+    ``extra`` adds keys to the coverage record (a mirror import's source pins and checks).
+    ``built`` passes rows already returned by :func:`build_rows`, so what a caller checked
+    is exactly what is written. A store holding mirror imports must be built with
+    ``bil.data.boxscore_tracking_mirror_672 build``, which keeps the mirror attribution and
+    the #670 cross-check.
+    """
     import tempfile
 
     import duckdb
 
     if output.exists() and any(output.iterdir()):
         raise TrackingCaptureError(f"output directory is not empty: {output}")
-    rows, coverage = build_rows(store)
+    rows, coverage = build_rows(store) if built is None else built
     if not rows:
         raise TrackingCaptureError("no valid observations in store")
     schema = output_schema()
@@ -574,7 +595,12 @@ def write_build(store: Path, output: Path) -> dict[str, Any]:
             f"to '{target}' (format parquet)",
             [str(staging)],
         )
-    record = {"version": VERSION, "attribution": ATTRIBUTION, "coverage": coverage}
+    record: dict[str, Any] = {
+        **dict(extra or {}),
+        "version": VERSION,
+        "attribution": attribution,
+        "coverage": coverage,
+    }
     (output / "coverage.json").write_text(
         json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8"
     )
