@@ -124,11 +124,39 @@ The SportsDataverse payloads cannot supply the bands: every `CloseDefDistRange`,
 - In 2025–26 the bands fall short of the overall total for 129 of 582 players. Both copies were taken late in the season at different times, which is **Inferred** to explain it.
 - All 6,908 regular-season player-seasons join to the #670 canonical table. The listed players account for at least 99.99% of regular-season minutes in every season, with no player above 1,000 minutes missing.
 
-**Still missing:** the shot-clock, dribble and touch-time splits. Neither copy has them. 2026–27 is out of scope because it is in progress.
+**Still missing:** the shot-clock and touch-time splits. Neither copy has them. Dribble splits were found later in the same repository (§6a). 2026–27 is out of scope because it is in progress.
 
 **Clock.** The rows are lag-1 and retrospective tier. They carry no receipts, so `prior_season_rows` with an `origin_utc` admits none.
 
 **Forward sources (proposals).** SportsDataverse `nba_stats_game_report_shots` (CC-BY-4.0) carries, for every 2026–27 shot, the closest defender, contest distance and height, shot clock, release time and NBA's expected FG%. `nba_stats_shot_quality` has season averages of defender distance and pressure for qualified shooters in 2025–26 and 2026–27. A dated daily copy of the first, through the #256 mirror collector, would supply these splits prospectively. It should wait until after the freeze.
+
+## 6a. Dribble splits from the same copy (2026-12-21)
+
+A later search (an outside model's survey, verified here) found `dribbleshot.csv` and `dribbleshot_ps.csv` at the root of `gabriel1200/site_Data` at the same pinned commit `9fd8ff56`. The repository's own `dribble.py` shows how they were made. Each file is the `leaguedashplayerptshot` season `Totals` per player for each `DribbleRange` (0, 1, 2, 3–6 and 7+ dribbles), with no other filter, for the regular season and playoffs respectively. The two files stack all seasons, with `dribbles` and `year` columns. The maintainer asked for the build on 2026-12-21, which the ADR-0089 amendment records.
+
+`python -m bil.data.dribble_splits_673 capture|build` pins the two files by size and SHA-256 and reuses the 26 SportsDataverse overall payloads that §6 already pins. It downloads only from GitHub and runs the §6 checks:
+- league partition;
+- per-player partition, with the 2% + 1 shot tolerance;
+- unique positive IDs, whole counts and the shot identity;
+- a canonical #670 appearance of the same season type for every player-season.
+
+It also requires all five bins in every season and season type, and refuses a season whose bins cover less than 95% of the overall FGA.
+
+**Results** (capture `data/raw/dribble-splits-673/github-2026-12-21`, build `data/processed/dribble-splits-673/v3`, parquet `57e699d8…`, unchanged across rebuilds):
+- 42,150 rows: 2013–14 to 2025–26, regular season and playoffs. The 2026–27 rows in the files are a partial season and are dropped.
+- The bins sum to exactly the overall FGA in 23 of 26 season types, every regular season and playoffs from 2013–14 to 2023–24 plus the 2024–25 playoffs, and every player in them matches exactly. The 2025–26 playoffs are 1.0003, with 4 players one shot over their overall.
+- **Two regular seasons are short.** 2024–25 covers 0.9909 of overall FGA, with 193 players short; 2025–26 covers 0.9631, with 439 players short, 3 absent and 10 one or two shots over. The highest GP is 81 against 82 in the overall table, and most players are one or two games short. The copies were therefore taken one or two game days before those seasons ended (**Inferred**). Over-counts stay within the 2% + 1 shot tolerance; `coverage.json` counts them in `players_over_overall`. Each row carries `season_fga_ratio_to_overall`, so users can weight or exclude these seasons. Bin shares are barely affected.
+- All 6,905 regular-season player-seasons join to the #670 canonical table, and no player with more than 1,000 minutes is missing.
+
+**Same clock as §6:** lag-1, retrospective tier, no receipts.
+
+**Other files, not admitted:**
+- `dribbleshots.csv` and `jumpdribble.csv` are catch-and-shoot and jump-shot variants by `dribble.py`'s own code.
+- `player_tracking/touches.csv` is the touches dashboard, not touch-time shooting splits.
+
+Neither shot-clock nor touch-time splits exist in any copy found.
+
+**Verified for later, not built:** `hoopR-nba-stats-raw` at the same pin has per-game `boxscoredefensivev2` folders for 2016–17 to 2026–27 (plus 1996–97 to 2005–06) and `gamerotation` for every season from 1995–96. It has no per-game hustle. Both are CC-BY-4.0 candidates for after the freeze.
 
 ## 7. Use and next steps
 
