@@ -276,6 +276,20 @@ def _made_attempted(text: Any, label: str) -> tuple[int, int]:
     return made, attempted
 
 
+EMPTY_STAT_VALUES = frozenset({"", "--", "0", "0-0"})
+
+
+def _anonymous_empty(athlete: Mapping[str, Any]) -> bool:
+    """A row with no athlete id whose every stat is blank or zero (an ESPN placeholder).
+
+    A row with no id but any recorded stat is not skipped, so its game still fails.
+    """
+    person = athlete.get("athlete") or {}
+    if person.get("id") not in (None, ""):
+        return False
+    return all(str(v).strip() in EMPTY_STAT_VALUES for v in athlete.get("stats") or [])
+
+
 def parse_summary(event_id: str, raw: bytes) -> list[dict[str, Any]]:
     """One row per player who played in a completed G League game."""
     payload = json.loads(raw)
@@ -314,6 +328,8 @@ def parse_summary(event_id: str, raw: bytes) -> list[dict[str, Any]]:
             values = athlete.get("stats") or []
             if athlete.get("didNotPlay") or not values:
                 continue
+            if _anonymous_empty(athlete):
+                continue  # ESPN placeholder: no athlete and nothing recorded
             athlete_id = _int((athlete.get("athlete") or {}).get("id"), f"{label}: athlete id")
             if athlete_id <= 0 or athlete_id in seen:
                 raise GLeagueEspnError(f"{label}: bad or duplicate athlete {athlete_id}")

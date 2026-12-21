@@ -391,3 +391,22 @@ def test_rows_as_of_applies_date_and_receipt() -> None:
     assert g.rows_as_of(rows, date(2023, 1, 18), strict) == []  # back-captured: never strict
     with pytest.raises(g.GLeagueEspnError, match="next UTC day"):
         g.rows_as_of(rows, date(2023, 1, 18), datetime(2023, 1, 25, tzinfo=UTC))
+
+
+PLACEHOLDER = ["--", "0", "0-0", "0-0", "0-0"] + ["0"] * 9
+
+
+def _anonymous(stats: list[str]) -> dict[str, Any]:
+    return {"athlete": {"id": None, "displayName": None}, "didNotPlay": False, "stats": stats}
+
+
+def test_espn_placeholder_row_is_skipped() -> None:
+    raw = _summary(home=[_athlete("11", STATS_OK), _anonymous(PLACEHOLDER)])
+    assert {r["espn_athlete_id"] for r in g.parse_summary("401", raw)} == {11, 22}
+    assert g.validate_summary("401")(raw)[0] is True
+
+
+def test_anonymous_row_with_recorded_stats_still_fails() -> None:
+    raw = _summary(home=[_athlete("11", STATS_OK), _anonymous(["5", "2"] + PLACEHOLDER[2:])])
+    with pytest.raises(g.GLeagueEspnError, match="athlete id"):
+        g.parse_summary("401", raw)
