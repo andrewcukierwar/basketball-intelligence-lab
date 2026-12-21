@@ -1,0 +1,193 @@
+{
+  "evidence_class": "Inferred",
+  "issue": 766,
+  "lead_minutes": 30,
+  "seasons": {
+    "2021": {
+      "current_impact_snapshot_age_days": {
+        "max": 6.0,
+        "min": 0.0,
+        "n": 1230,
+        "p10": 0.0,
+        "p50": 3.0,
+        "p90": 6.0
+      },
+      "espn_origin_later_than_printed": 0,
+      "espn_origin_minus_printed_origin_minutes": {
+        "max": 0.0,
+        "min": -90.0,
+        "n": 1230,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.0
+      },
+      "games": 1230,
+      "games_with_sdv_report": 1230,
+      "games_without_current_impact_snapshot": 0,
+      "games_without_printed_origin": 0,
+      "ledger_report_age_minutes_at_origin": {
+        "max": 90.0,
+        "min": 0.0,
+        "n": 1229,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 30.0
+      },
+      "ledger_team_reasons": {
+        "missing_team": 17,
+        "reported": 2441,
+        "tip_changed": 2
+      },
+      "report_stamped_at_origin": 828
+    },
+    "2022": {
+      "current_impact_snapshot_age_days": {
+        "max": 6.0,
+        "min": 0.0,
+        "n": 1230,
+        "p10": 0.0,
+        "p50": 3.0,
+        "p90": 6.0
+      },
+      "espn_origin_later_than_printed": 6,
+      "espn_origin_minus_printed_origin_minutes": {
+        "max": 30.0,
+        "min": -90.0,
+        "n": 1230,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.0
+      },
+      "games": 1230,
+      "games_with_sdv_report": 1230,
+      "games_without_current_impact_snapshot": 0,
+      "games_without_printed_origin": 0,
+      "ledger_report_age_minutes_at_origin": {
+        "max": 45.0,
+        "min": 0.0,
+        "n": 1229,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 30.0
+      },
+      "ledger_team_reasons": {
+        "missing_team": 21,
+        "reported": 2437,
+        "tip_changed": 2
+      },
+      "report_stamped_at_origin": 855
+    },
+    "2023": {
+      "current_impact_snapshot_age_days": {
+        "max": 6.0,
+        "min": 0.0,
+        "n": 1230,
+        "p10": 0.0,
+        "p50": 3.0,
+        "p90": 6.0
+      },
+      "espn_origin_later_than_printed": 3,
+      "espn_origin_minus_printed_origin_minutes": {
+        "max": 18.0,
+        "min": 0.0,
+        "n": 1229,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.0
+      },
+      "games": 1230,
+      "games_with_sdv_report": 1229,
+      "games_without_current_impact_snapshot": 0,
+      "games_without_printed_origin": 1,
+      "ledger_report_age_minutes_at_origin": {
+        "max": 30.0,
+        "min": 0.0,
+        "n": 1228,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 30.0
+      },
+      "ledger_team_reasons": {
+        "missing_team": 30,
+        "no_ledger_game": 2,
+        "reported": 2426,
+        "tip_changed": 2
+      },
+      "report_stamped_at_origin": 840
+    },
+    "2024": {
+      "current_impact_snapshot_age_days": {
+        "max": 6.0,
+        "min": 0.0,
+        "n": 1225,
+        "p10": 0.0,
+        "p50": 3.0,
+        "p90": 6.0
+      },
+      "espn_origin_later_than_printed": 5,
+      "espn_origin_minus_printed_origin_minutes": {
+        "max": 60.0,
+        "min": -60.0,
+        "n": 1225,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.0
+      },
+      "games": 1225,
+      "games_with_sdv_report": 1225,
+      "games_without_current_impact_snapshot": 0,
+      "games_without_printed_origin": 0,
+      "ledger_report_age_minutes_at_origin": {
+        "max": 90.0,
+        "min": 0.0,
+        "n": 1222,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 30.0
+      },
+      "ledger_team_reasons": {
+        "missing_team": 11,
+        "reported": 2433,
+        "tip_changed": 6
+      },
+      "report_stamped_at_origin": 824
+    },
+    "2025": {
+      "current_impact_snapshot_age_days": {
+        "max": 6.0,
+        "min": 0.0,
+        "n": 1225,
+        "p10": 0.0,
+        "p50": 3.0,
+        "p90": 6.0
+      },
+      "espn_origin_later_than_printed": 9,
+      "espn_origin_minus_printed_origin_minutes": {
+        "max": 300.0,
+        "min": -1440.0,
+        "n": 1215,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 0.0
+      },
+      "games": 1225,
+      "games_with_sdv_report": 1215,
+      "games_without_current_impact_snapshot": 0,
+      "games_without_printed_origin": 0,
+      "ledger_report_age_minutes_at_origin": {
+        "max": 45.0,
+        "min": 0.0,
+        "n": 1220,
+        "p10": 0.0,
+        "p50": 0.0,
+        "p90": 30.0
+      },
+      "ledger_team_reasons": {
+        "missing_team": 8,
+        "reported": 2432,
+        "tip_changed": 10
+      },
+      "report_stamped_at_origin": 1081
+    }
+  }
+}
