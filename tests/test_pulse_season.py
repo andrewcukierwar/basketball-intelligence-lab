@@ -122,9 +122,11 @@ def test_fold_models_never_see_their_own_group(model: str) -> None:
     if model != "ridge":
         pytest.importorskip({"lgbm": "lightgbm", "xgb": "xgboost", "cat": "catboost"}[model])
     rng = np.random.default_rng(7)
-    n = 300
+    n = 200
+    # Ridge slices ZONE_SLICE (14:19); GBDTs only need enough columns to fit quickly across 24 fits.
+    cols = 20 if model == "ridge" else 4
     players = np.arange(5000, 5000 + n)
-    x = rng.normal(size=(n, 50))
+    x = rng.normal(size=(n, cols))
     target = np.column_stack([x[:, 0] + rng.normal(size=n), rng.normal(size=n)])
     groups = np.array([pr.player_group(int(p)) for p in players])
     base = pr.fit_parent(pr.Training(x, players, np.full(n, 2010), np.ones(n), target), (model,))
@@ -180,10 +182,10 @@ def test_gbdt_components_fit_and_are_deterministic() -> None:
     pytest.importorskip("xgboost")
     pytest.importorskip("catboost")
     rng = np.random.default_rng(5)
-    x = rng.normal(size=(300, 50))
-    y = x[:, 0] * 2 + rng.normal(size=300)
-    w = rng.uniform(1, 5, 300)
-    players = np.arange(300)
+    x = rng.normal(size=(200, 20))
+    y = x[:, 0] * 2 + rng.normal(size=200)
+    w = rng.uniform(1, 5, 200)
+    players = np.arange(200)
     a = pr.fit_models(x, y, w, players)
     b = pr.fit_models(x, y, w, players)
     for name in pr.MODELS:
