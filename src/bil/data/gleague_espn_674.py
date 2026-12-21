@@ -729,7 +729,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0
 
-    guard(os.environ, args.confirm_maintainer_run, what=VERSION)
+    guard(os.environ, args.confirm_maintainer_run, what=VERSION, hosts="ESPN (site.api.espn.com)")
     check_interval(args.min_interval)
     seasons = _seasons(args.first_season, args.last_season)
     client = PoliteClient(min_interval=args.min_interval)

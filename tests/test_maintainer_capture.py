@@ -77,6 +77,10 @@ def test_guard_requires_env_and_flag() -> None:
     with pytest.raises(SystemExit, match="maintainer-run"):
         mc.guard({"BIL_MAINTAINER_CAPTURE": "1"}, False, what="x")
     mc.guard({"BIL_MAINTAINER_CAPTURE": "1"}, True, what="x")
+    with pytest.raises(SystemExit, match="requests to NBA hosts"):
+        mc.guard({}, True, what="x")
+    with pytest.raises(SystemExit, match=r"requests to ESPN \(site\.api\.espn\.com\)\."):
+        mc.guard({}, True, what="x", hosts="ESPN (site.api.espn.com)")
     with pytest.raises(SystemExit, match="polite"):
         mc.check_interval(0.5)
 
@@ -160,7 +164,7 @@ def test_parse_utc_requires_offset() -> None:
 def test_run_capture_applies_the_guard_itself(tmp_path: Path) -> None:
     net = FakeNet({})
     for env, confirmed in (({}, True), (ENV, False)):
-        with pytest.raises(SystemExit, match="maintainer-run"):
+        with pytest.raises(SystemExit, match=r"maintainer-run.*requests to stats\.nba\.com\."):
             mc.run_capture(
                 tmp_path,
                 _requests(1),

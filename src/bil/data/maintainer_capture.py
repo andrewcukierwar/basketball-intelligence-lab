@@ -78,13 +78,16 @@ class CaptureRequest:
     meta: Mapping[str, Any] = field(default_factory=dict)
 
 
-def guard(env: Mapping[str, str], confirmed: bool, *, what: str) -> None:
-    """Refuse agent-side execution: the env flag and the CLI flag are both required."""
+def guard(env: Mapping[str, str], confirmed: bool, *, what: str, hosts: str = "NBA hosts") -> None:
+    """Refuse agent-side execution: the env flag and the CLI flag are both required.
+
+    ``hosts`` names the hosts the capture contacts, for the refusal message.
+    """
     if not confirmed or env.get(REQUIRED_ENV) != "1":
         raise SystemExit(
             f"Refusing to run: the {what} capture is maintainer-run under ADR-0051. "
             f"Set {REQUIRED_ENV}=1 and pass --confirm-maintainer-run on the maintainer's "
-            "machine. Agents must not send requests to NBA hosts."
+            f"machine. Agents must not send requests to {hosts}."
         )
 
 
@@ -135,7 +138,13 @@ def run_capture(
     ``max_consecutive_failures`` failures in a row (a block or outage should end the run, not
     be hammered).
     """
-    guard(os.environ if env is None else env, confirmed, what=version)
+    hosts = sorted({urlparse(r.url).hostname or "?" for r in requests})
+    guard(
+        os.environ if env is None else env,
+        confirmed,
+        what=version,
+        hosts=", ".join(hosts) if hosts else "NBA hosts",
+    )
     keys = [r.key for r in requests]
     if len(set(keys)) != len(keys):
         raise MaintainerCaptureError("duplicate request keys")
