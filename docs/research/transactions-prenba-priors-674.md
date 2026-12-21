@@ -129,6 +129,18 @@ uv run python -m bil.data.pre_nba_priors build data/processed/pre-nba-674/v2 \
 
 **Status (2026-12-20): Inferred blocked, not run.** Every `stats.nba.com/stats/leaguedashplayerptshot` request in the #673 pilot timed out, on 2026-12-17 and 2026-12-20. That held whatever headers were sent and whatever network was used, VPN exits included. The movement JSON on the same host still returns 200 to this machine, so the refusal is Inferred to be at the `/stats/` API. This capture uses the same `/stats/` API, so it was not attempted. The project does not route around the refusal. The collector stays in place in case access changes.
 
+**Alternate routes (2026-12-20).**
+- No GitHub or Kaggle copy of G League player game logs was found. SportsDataverse has none, and its raw store `hoopR-nba-stats-raw` holds NBA `leaguegamelog` files only.
+- **ESPN**, probed with the maintainer's approval, 4 requests in total:
+  - `site.api.espn.com/apis/site/v2/sports/basketball/nba-development/scoreboard` answers. It identifies the league as "NBA G League".
+  - The `summary` endpoint for game 401481875 (2023-01-16) returned a full player box score for both teams. Its labels are MIN, PTS, FG, 3PT, FT, REB, AST, TO, STL, BLK, OREB, DREB, PF and +/-, keyed by ESPN athlete ID.
+  - ESPN athlete IDs are the IDs in `nba_crosswalk`, so G Leaguers who reach the NBA would link through the existing chain (**Inferred**).
+  - The scoreboards for 2016-11-20 and 2017-01-14 returned no games, and a date-range query was rejected with a 400. Coverage before 2022–23 is therefore unknown and may start later than 2016–17.
+  - An ESPN collector would be a maintainer-run capture under the same Disney terms caution as ADR-0085. It would need to find the first covered season itself.
+- **stats.gleague.nba.com** is the official G League site. It is not on the ADR-0051 allow-list, and it serves the same `/stats/` API.
+- **Sportradar's G League API** is paid.
+- **Basketball-Reference** is excluded by ADR-0051.
+
 ## 5. Next steps
 
 - **Criterion 3.** Evaluating cold-start, rookie and post-trade slices on #637 dev folds needs a protocol and a new issue after the trial freeze. The rookie prior should be trained on 2018–19+ debut cohorts, where the NCAA chain covers 67%–88%, with missingness as an explicit state. Post-trade eligibility is already available through `roster-events-v2`, subject to its blocking rule.
