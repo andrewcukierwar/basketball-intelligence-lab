@@ -67,6 +67,22 @@ class Suite:
     ci_by_date: dict[int, Any]
 
 
+class _SuiteUnpickler(pickle.Unpickler):
+    """A cache written under ``python -m`` names the class in ``__main__``."""
+
+    def find_class(self, module: str, name: str) -> Any:
+        return Suite if name == "Suite" else super().find_class(module, name)
+
+
+def load_suite(cache: Path) -> Suite:
+    """Read the private suite cache written by this module."""
+    with cache.open("rb") as stream:
+        suite = _SuiteUnpickler(stream).load()
+    if not isinstance(suite, Suite):
+        raise ValueError("unexpected suite cache contents")
+    return suite
+
+
 def _hooked_suite(captured: list[Any]) -> Any:
     """``compute_v10_xrapm_suite`` recompiled with one line that records each week's maps.
 
@@ -365,8 +381,7 @@ def run(
         raise FileExistsError(output)
     shared = fr.load_shared(cache, data, ratings_csv, panel_cache)
     if suite_cache.exists():
-        with suite_cache.open("rb") as stream:
-            suite = pickle.load(stream)  # noqa: S301 - written by this function
+        suite = load_suite(suite_cache)
     else:
         suite = build_suite(shared, data, ratings_csv, panel_cache)
         with suite_cache.open("xb") as stream:
