@@ -1,7 +1,7 @@
 # Agent run: learned minutes in the simulator
 
 - **Date:** 2026-12-22
-- **Status:** Awaiting review
+- **Status:** Completed, pending merge
 - **Related issues:** #839 (follows #795 and #837)
 - **Branch / commit / PR:** `claude/issue-839-sim-minutes`
 
@@ -26,6 +26,7 @@ Give the #795 simulator #837's minutes and stat lines and test the joint player 
 | --- | --- |
 | #795's later points + rebounds + assists CRPS and win log loss | reproduced within 1e-9 (enforced) |
 | Full tests, ruff, mypy | Pass |
+| Review by GPT-6.3 Astra (medium) | No computational problem. Two report gaps (missing single-stat table, sums only about 240) fixed; not re-reviewed |
 
 - **Private outputs:** `bil-frontier-out/839` (`inputs-r2.npz`, `constants-r2.json`, `results-r2.json`; the first attempt has no suffix).
 

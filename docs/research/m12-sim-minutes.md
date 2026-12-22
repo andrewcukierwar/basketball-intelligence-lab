@@ -3,8 +3,8 @@
 **Evidence:** `retrospective_exposed`, `prospective_claim: false`. **Experimental.** Nothing live, sealed or enrolled changed.
 [Protocol](m12-sim-minutes-protocol.md), committed before the first run and amended before the second.
 
-**Answer: yes, on the second attempt.** With #837's minutes and stat lines, the [simulator's](m12-anchored-sim.md) joint player draws improve
-by about 3%, and game scores stay the same. This is the new offline version of the simulator. **Home and away correlation still fails.**
+**Answer: yes, on the second attempt.** With #837's minutes and stat lines, the [simulator's](m12-anchored-sim.md) points + rebounds + assists
+CRPS falls about 3%. The other combined stats improve too, and total and margin CRPS show no detectable change. This is the new offline version of the simulator. **Home and away correlation still fails.**
 
 ## Results
 
@@ -26,11 +26,31 @@ to 2025-26.
 - Win log loss: 0.5809 before, 0.5817 now in later seasons; 0.6088 and 0.6083 in deciding seasons.
 - Combined ranges are still too narrow, by about 2.7 points for points + rebounds + assists (it was 3.5).
 
+## Single stats and minutes
+
+RMSE on players who appeared:
+
+| | Before, deciding | Now, deciding | Before, later | Now, later |
+| --- | ---: | ---: | ---: | ---: |
+| Points | 5.989 | 5.857 | 5.936 | 5.832 |
+| Rebounds | 2.531 | 2.476 | 2.502 | 2.453 |
+| Assists | 1.762 | 1.736 | 1.817 | 1.792 |
+| Threes | 1.211 | 1.203 | 1.226 | 1.219 |
+| Steals | 0.889 | 0.885 | 0.914 | 0.911 |
+| Blocks | 0.710 | 0.708 | 0.732 | 0.729 |
+| Turnovers | 1.157 | 1.146 | 1.155 | 1.146 |
+| Personal fouls | 1.345 | 1.325 | 1.317 | 1.301 |
+| Minutes, top five | 6.32 | 6.04 | 6.17 | 5.90 |
+| Minutes, the rest | 7.58 | 7.12 | 7.21 | 6.81 |
+
+Minutes are the pregame projections each version starts from. Top five means a team's five highest projections.
+
 ## The first attempt failed
 
 It used #837's `played` minutes, which assume the player appears. The simulator already divides minutes by the chance of playing, so absences
 were counted twice. Joint player draws still improved, but the link between teammates broke, and with it the later-season check on points.
-The second attempt uses the `trees` minutes, which allow for absences and add up to 240, with the same stat lines.
+The second attempt uses the `trees` minutes, which allow for absences and add up to about 240, with the same stat lines.
+#837 keeps every projection at 1 minute or more, so 15% of team sums run slightly over (at most 243.6). Each draw still fills the game exactly.
 
 Covariance of errors between teammates, later seasons. Real values differ because each version is measured against its own forecasts.
 

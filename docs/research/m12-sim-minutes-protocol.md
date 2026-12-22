@@ -38,3 +38,5 @@ absences and add up to 240 a team. #837's `played` minutes already assume the pl
 **Change:** `learned` now takes #837's `trees` minutes, which allow for absences and add up to 240, with the same new stat lines. Versions,
 seeds, constants fitting and the decision rule stay as above. Both attempts are reported. The later seasons have now been seen once for this
 question, so the second result is weaker evidence than a first look.
+
+**Correction after review:** the `trees` sums are about 240, not exactly. #837's one-minute floor puts 15% of teams slightly over, at most 243.6.

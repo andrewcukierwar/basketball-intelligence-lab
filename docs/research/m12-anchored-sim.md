@@ -10,7 +10,7 @@ seasons, narrowly.
 Rules and changes: [protocol](m12-anchored-sim-protocol.md). Code: `src/bil/models/m12_anchored_sim.py` and
 `src/bil/evaluation/m12_anchored.py`. No market line is used.
 
-**Update (#839):** with [learned minutes](m12-sim-minutes.md), joint player draws improve by about 3%. That is now the offline version;
+**Update (#839):** with [learned minutes](m12-sim-minutes.md), points + rebounds + assists CRPS improves by about 3%. That is now the offline version;
 the results below are the original ones.
 
 ## Checks, on 3,680 games from 2023-24 to 2025-26
