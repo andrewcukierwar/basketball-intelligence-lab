@@ -23,6 +23,7 @@ to 2025-26.
 
 - **Every #795 check that passed before still passes**, in both periods.
 - Later home and away correlation: real 0.276, simulated 0.338 (it was 0.335). It needs to be within 0.05.
+  [Refitting every season](m12-sim-refit.md) (#841) fixes this but was not adopted.
 - Win log loss: 0.5809 before, 0.5817 now in later seasons; 0.6088 and 0.6083 in deciding seasons.
 - Combined ranges are still too narrow, by about 2.7 points for points + rebounds + assists (it was 3.5).
 
