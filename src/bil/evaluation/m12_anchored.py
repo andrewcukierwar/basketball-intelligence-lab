@@ -444,11 +444,11 @@ def update(k: Constants, want: Mapping[str, Any], have: Mapping[str, Any], total
     )  # fmt: skip
 
 
-def fit(path: Path, output: Path) -> None:
+def fit(path: Path, output: Path, seasons: Sequence[int] = DEV) -> None:
     if output.exists():
         raise FileExistsError(output)
     t = load(path)
-    games = games_of(t, DEV)
+    games = games_of(t, seasons)
     r = real(t, games)
     start, want = first_constants(t, games, r), targets(r)
     rows = np.concatenate([w for g in games for w in g.rows])
@@ -456,7 +456,7 @@ def fit(path: Path, output: Path) -> None:
     order = np.random.default_rng(795).permutation(len(games))
     fitted: dict[str, Constants] = {}
     history: dict[str, Any] = {}
-    with ProcessPoolExecutor(WORKERS, initializer=_start, initargs=(path, DEV)) as pool:
+    with ProcessPoolExecutor(WORKERS, initializer=_start, initargs=(path, seasons)) as pool:
         for name in ("anchored", "no_shared"):
             both = name == "anchored"
             k = (
@@ -483,7 +483,7 @@ def fit(path: Path, output: Path) -> None:
             )
     output.parent.mkdir(parents=True, exist_ok=True)
     write(output, {
-        "issue": 795, "seasons": list(DEV), "inputs_sha256": digest(path),
+        "issue": 795, "seasons": list(seasons), "inputs_sha256": digest(path),
         "constants": {n: v.record() for n, v in fitted.items()},
         "targets": {n: np.asarray(v).tolist() for n, v in want.items()}, "history": history,
     })  # fmt: skip
