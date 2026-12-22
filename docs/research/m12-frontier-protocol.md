@@ -317,3 +317,67 @@ players offset, then a ridge on the remainder. Rows in the window have equal wei
 | `full` | as `forward` | same grid as `window`, tuned separately |
 
 Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
+
+### 11.6 PULSE+ v2 (#817)
+
+PULSE's own form: a cross-fitted stack of ridge and three boosted-tree models gives a box prior,
+and a joint Kalman filter tracks each player's deviation from it.
+
+- **Prior target:** RAPM over all earlier seasons from 2003-04, weights halving every two seasons,
+  penalties 3,000/4,500. A player needs 1,000 possessions on each side to be a training row.
+- **Prior inputs:** box rates per 100 possessions, minutes and volume, relative to the previous
+  season's league and decayed with a 365-day half-life. Players under 250 decayed minutes move
+  toward a debut-class value.
+- **Filter:** actual points, one update per game day over every player's full covariance. Cross-player
+  covariance is dropped between seasons. Settings maximise one-step likelihood on 2016-17 to 2020-21,
+  with filtering from 2014-15.
+- **Events:** a trade is dated by the player's first game for the new team. A role change is the last five
+  games' minutes differing by more than ten from the twenty before. Both act on later days only.
+- **Known differences from the replica:** decayed inputs instead of a flat three-season window, the
+  prior's daily refresh continues in the playoffs, and playoff and score-state context terms join the
+  home term.
+
+| Arm | Prior | Filter settings |
+| --- | --- | --- |
+| `native_replica` | box stack, one debut value | the replica's fitted values |
+| `data_refresh` | adds tracking, matchups and lagged season data, and a rookie prior from draft, age and college | same |
+| `luck` | as `data_refresh` | the replica's, on points with free-throw and three-point luck removed; observation variance scaled to match |
+| `events` | as `data_refresh` | the replica's plus a partial reset and extra variance after a trade, and extra variance after a role change |
+| `full` | as `data_refresh` | both, with starting variance, summer jump, daily drift and a pull toward the prior refit too |
+
+Grids: starting variance {0.5, 1, 2, 4}², summer jump {0, 0.1, 0.3, 0.9}², daily drift
+{0, 0.0003, 0.001, 0.003}²; summer pull {0, 0.1, 0.25, 0.5, 0.75}, 30-day pull {0, 0.01, 0.03, 0.08, 0.2};
+trade reset {0, 0.25, 0.5, 0.75, 1}, trade variance {0, 0.1, 0.3, 1, 3}, role variance
+{0, 0.05, 0.15, 0.5, 1.5}. The search is one setting at a time from the replica's values. 
+
+**Preview before this lock** (likelihood on 2016-17 to 2020-21 only; no development score). On the
+new data the replica's three variances beat every alternative in the grid. Any pull toward the prior
+also lost: 3.2 log-likelihood units at 1% per 30 days and 3.5 at 10% per summer, and more beyond. So
+long-run anchoring does not beat the replica's responsiveness, and neither gets an arm of its own.
+
+### 11.7 LEBRON+ v2 (#818)
+
+LEBRON's own form, following the scored `lebron-classic` configuration: archetypes, box rates padded
+toward the archetype's average, the published boxPIPM weights, then RAPM on this season's possessions
+shrunk toward that prior.
+
+- **Luck:** two targets in one fit. Offence uses threes and free throws at the shooter's expected
+  rate. Defence uses the defending team's usual opponent rate from earlier days.
+- **Archetypes:** 12, by k-means with soft membership, refit each season on the three ended seasons
+  before it. Padding for each archetype and rate is fitted to predict the second half of a season
+  from the first.
+- **Penalty and level:** 3,000 on each side, with a 30-day scoring level, as in the replica.
+- **Known differences from the replica:** archetypes come from box rates and height instead of
+  play-by-play shot types, and a start is a top-five minutes game.
+
+| Arm | Box prior | RAPM |
+| --- | --- | --- |
+| `native_replica` | published weights, this season's rates | this season; 3,000/3,000 |
+| `data_refresh` | published weights on rates decayed over 365 days; archetypes add lagged play types and pull-up shooting, with six defensive archetypes for defence; a rookie line for new players | same |
+| `roles` | offence and defence weights refit separately, with archetypes and archetype-by-rate terms; tracking on what they miss; low-evidence players shrink to a fitted replacement level | same |
+| `lineup` | as `data_refresh` | adds game context and six nonlinear lineup terms (spacing, usage, size and rim protection) |
+| `pooled` | as `data_refresh` | tuned: this season only, or {365, 730, 1,460}-day decay; {1, 2, 4, 8 thousand} on each side |
+| `full` | as `roles` | `lineup` terms, with the `pooled` grid tuned separately |
+
+Refit labels are single-season RAPM on LEBRON's own luck targets, for seasons before the one served.
+Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.

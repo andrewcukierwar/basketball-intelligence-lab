@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from bil.evaluation.m12_plus2 import export_ratings
-from bil.models.plus2 import darko, ei, epm, openrapm, xpm
+from bil.models.plus2 import darko, ei, epm, lebron, openrapm, pulse, xpm
 from bil.models.plus2.data import (
     CONTEXT,
     HUSTLE,
@@ -18,6 +18,7 @@ from bil.models.plus2.data import (
     season_of_game,
     season_over,
 )
+from bil.models.plus2.luck import Shots
 from bil.models.plus2.solver import DecayedTotals, Normal, TableRatings, design, lineup_sum
 
 
@@ -335,3 +336,110 @@ def test_two_stage_removes_context_before_the_prior_offset_ridge() -> None:
     i = np.arange(14)
     total = inverse[i, i] + inverse[i + 14, i + 14] + 2 * inverse[i, i + 14]
     np.testing.assert_allclose(spread, total, atol=1e-9)
+
+
+def test_pulse_update_matches_the_dense_posterior_and_likelihood() -> None:
+    rng = np.random.default_rng(5)
+    x = rng.integers(-1, 2, (40, 6)).astype(float)
+    root = rng.normal(size=(9, 9))
+    cov = root @ root.T + np.eye(9)
+    mean, z, noise = rng.normal(size=9), rng.normal(size=40) * 5, 30.0
+    at = np.array([0, 2, 3, 5, 6, 8])
+    full = np.zeros((40, 9))
+    full[:, at] = x
+    new, down, part = pulse.update(mean, cov.copy(), at, x.T @ x / noise, x.T @ z / noise)
+    precision = np.linalg.inv(cov) + full.T @ full / noise
+    direct = np.linalg.solve(precision, np.linalg.solve(cov, mean) + full.T @ z / noise)
+    np.testing.assert_allclose(new, direct)
+    np.testing.assert_allclose(down, np.linalg.inv(precision))
+    total = full @ cov @ full.T + noise * np.eye(40)
+    gap = z - full @ mean
+    dense = np.linalg.slogdet(total)[1] + gap @ np.linalg.solve(total, gap)
+    np.testing.assert_allclose(40 * np.log(noise) + gap @ gap / noise + part, dense)
+
+
+def _pulse_pipe(events: dict[int, tuple[np.ndarray, np.ndarray]]) -> pulse.Pipeline:
+    pipe = pulse.Pipeline.__new__(pulse.Pipeline)
+    pipe.n, pipe.events = 2, events
+    pipe.days = {2016: [100, 101, 103], 2017: [400]}
+    return pipe
+
+
+def _pulse_days(
+    last: float = 9.0,
+) -> dict[int, tuple[np.ndarray, np.ndarray, np.ndarray, float, int]]:
+    at, gram = np.array([0, 3]), np.array([[50.0, 50.0], [50.0, 50.0]])
+    return {d: (at, gram, np.full(2, z), 5000.0, 50)
+            for d, z in ((100, 200.0), (101, -90.0), (103, last), (400, 60.0))}  # fmt: skip
+
+
+def test_pulse_filter_serves_only_earlier_days_and_leaves_unseen_players_alone() -> None:
+    none = _pulse_pipe({})
+    a = none.run(_pulse_days(), pulse.REPLICA, 2017, True)[1]
+    b = none.run(_pulse_days(9999.0), pulse.REPLICA, 2017, True)[1]
+    for day in (100, 101, 103):
+        np.testing.assert_array_equal(a[day][0], b[day][0])
+    assert not np.allclose(a[400][0], b[400][0])
+    assert np.all(a[100][0] == 0.0)
+    assert a[400][0][1, 0] == 0.0 and a[400][0][0, 1] == 0.0  # sides never on the floor
+    assert a[101][1][0] < a[100][1][0]  # a day of data shrinks the uncertainty
+
+
+def test_pulse_trade_reset_drops_the_deviation_after_the_day_is_served() -> None:
+    event = {103: (np.array([0]), np.empty(0, dtype=int))}
+    d = dataclasses.replace(pulse.REPLICA, trade_reset=1.0)
+    quiet = {**_pulse_days(), 103: (np.array([1]), np.zeros((1, 1)), np.zeros(1), 0.0, 0)}
+    kept = _pulse_pipe({}).run(quiet, d, 2017, True)[1]
+    reset = _pulse_pipe(event).run(quiet, d, 2017, True)[1]
+    np.testing.assert_array_equal(kept[103][0], reset[103][0])
+    assert kept[400][0][0, 0] != 0.0
+    assert reset[400][0][0, 0] == 0.0
+
+
+def test_pulse_level_leans_on_last_season_until_thirty_days_have_passed() -> None:
+    carry = [(100, 50.0, 10), (110, 90.0, 10), (120, 10.0, 10)]
+    assert pulse.recent_level(300, 300, [], [], 4.0) == 4.0
+    assert pulse.recent_level(300, 300, [], carry, 0.0) == pytest.approx(5.0)
+    assert pulse.recent_level(315, 300, [(300, 20.0, 10)], carry, 0.0) == pytest.approx(4.0)
+    assert pulse.recent_level(331, 300, [(300, 20.0, 10), (301, 70.0, 10)], carry, 0.0) == 7.0
+
+
+def test_lebron_team_rule_uses_only_the_defences_earlier_days() -> None:
+    poss = _panel(4)
+    poss = dataclasses.replace(poss, day=np.array([1, 1, 2, 3]), y=np.array([300.0, 0.0, 0.0, 0.0]))
+    row, made = np.array([0, 1, 2, 3]), np.array([True, False, False, False])
+    shots = Shots(row, np.arange(4), np.ones(4, dtype=bool), made)
+    first = 100.0 * 3.0 * 0.35
+    got = lebron.team_rule(poss, shots)
+    np.testing.assert_allclose(got[:2], [first, first])  # day one: the starting rate for both
+    pad = lebron.THREE_PAD
+    np.testing.assert_allclose(got[2], 300.0 * (1 + pad * 0.35) / (2 + pad))
+    later = lebron.team_rule(poss, dataclasses.replace(shots, made=np.array([1, 0, 1, 1]) == 1))
+    np.testing.assert_allclose(later[:2], got[:2])
+
+
+def test_lebron_memberships_are_probabilities_and_thin_evidence_means_league_shares() -> None:
+    rng = np.random.default_rng(2)
+    x = np.r_[rng.normal(-5, 1, (50, 3)), rng.normal(5, 1, (150, 3))]
+    roles = lebron.Roles.fit(x, np.ones(200), 2)
+    p = roles.member(x, np.full(200, 1e9))
+    np.testing.assert_allclose(p.sum(axis=1), 1.0)
+    assert (p.max(axis=1) > 0.9).all()
+    np.testing.assert_allclose(roles.member(x, np.zeros(200)), np.tile(roles.share, (200, 1)))
+
+
+def test_lebron_unseen_player_gets_his_archetypes_average_line() -> None:
+    counts = np.abs(np.random.default_rng(4).normal(50, 10, (6, 17)))
+    counts[0] = 0.0
+    member = np.tile([0.25, 0.75], (6, 1))
+    means = lebron.role_means(member, counts)
+    pads = np.full((2, len(lebron.RATES)), 10.0)
+    line = lebron.per36(counts, member, means, pads, 70.0)
+    two, three, free, fg2a, fg3a, fta, *_ = member[0] @ means
+    np.testing.assert_allclose(line[0, 1], 70 * (2 * fg2a * two + 3 * fg3a * three + fta * free))
+
+
+def test_lebron_level_uses_earlier_days_only() -> None:
+    poss = dataclasses.replace(_panel(4), day=np.array([1, 1, 2, 2]))
+    y = np.array([100.0, 120.0, 50.0, 70.0])
+    np.testing.assert_allclose(lebron.less_recent_level(poss, y), [-10.0, 10.0, -60.0, -40.0])
