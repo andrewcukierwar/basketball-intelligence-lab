@@ -1655,3 +1655,39 @@ V2 remains the event source of record.
 - **Alternatives.** All stored sources, a paid source, live capture only, or stop.
 - **Unchanged:** ADR-0001, ADR-0051, ADR-0084, the evaluation-only stores and their lineage tests, v10 and the trial pins.
 - **Links:** [contract](research/m12-market-aware-contract.md), [odds record](research/market-odds-history-671.md), [#784](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/784)
+
+## ADR-0094 — Declare severity tiers for common unclassified injury reasons before the freeze (#721)
+
+- **December 22, 2026 · Status: Accepted.** The maintainer chose to land this before the December 31 freeze, so the #704 repin captures it.
+- **Evidence class:** Original (declared mapping) and Documented (row counts).
+- **How it was declared.** From medical meaning and the printed wording only. No game result, minutes or forecast was read. The v4 minutes model
+  already treated injury management, reconditioning and "Not With Team" the same way.
+- **Second pass only.** The new rules run when no older rule matches, so they can only move a reason out of `unknown`.
+
+  | Tier | Newly mapped reasons | Why |
+  | --- | --- | --- |
+  | `major_surgery_return` | arthroscopy, repair, reconstruction, fracture, stress reaction, rupture, tear, disc herniation | surgery or structural damage |
+  | `rest_load_mgmt` | "… Management", reconditioning | planned handling of a known problem |
+  | `minor_soft_tissue` | plantar fasciitis, bursitis, impingement, synovitis, tenosynovitis, inflammation, tightness, stiffness, effusion, swelling, patellofemoral pain, hip pointer, bony edema | inflammation, overuse or bruising |
+  | `personal_suspension` | Not With Team, Trade Pending | away for a reason that is not medical |
+
+- **Kept `unknown` on purpose:** partial tears (between minor and major), concussions (their own return protocol), subluxation,
+  hyperextension, athletic pubalgia and stingers (severity varies widely), "injury recovery" (the injury is not named), splints and face masks
+  (equipment), coach's decisions, and a bare body part.
+- **Measured on all 333 local #55 snapshots,** November 27 to December 21, 27,600 player rows:
+
+  | Tier | Before | After |
+  | --- | ---: | ---: |
+  | `g_league_two_way` | 7,985 | 7,985 |
+  | `minor_soft_tissue` | 8,042 | 9,524 |
+  | `major_surgery_return` | 3,163 | 5,114 |
+  | `rest_load_mgmt` | 127 | 2,002 |
+  | `illness` | 816 | 816 |
+  | `personal_suspension` | 181 | 519 |
+  | `unknown` | 7,286 | 1,640 |
+
+  No row left a tier it already had.
+- **Effect on running work.** The daily #170 forecasts use status, not severity, so they do not change. No registered evaluation has used these
+  tiers. The multipliers in `availability_489_eval` remain unregistered and unchanged. Saved ledgers keep the tiers they were built with.
+- **From here** a new mapping needs a new decision, and never one made after looking at evaluation games.
+- **Links:** [#721](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/721), ADR-0086, [handoff](agent-runs/2026-12-22-issue-721-severity.md)
