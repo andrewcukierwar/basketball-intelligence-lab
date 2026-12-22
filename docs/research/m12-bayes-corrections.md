@@ -5,8 +5,8 @@ merged in #852, unchanged since. Private odds; aggregates only. Nothing here cha
 
 ## Answer
 
-**Both tests fail.** Earlier closing lines did not improve v10's next forecast beyond what earlier results give, and neither did the two
-together. Differences are about a hundredth of a point.
+**Both tests fail.** There is no evidence that earlier closing lines improve v10's next forecast beyond what earlier results give, or that
+the two together improve v10. The measured differences are about a hundredth of a point or less.
 
 | Test, 2021-22 and 2022-23 (2,460 games) | RMSE change | 95% interval | Log loss change | Pass |
 | --- | ---: | ---: | ---: | --- |
@@ -19,7 +19,7 @@ together. Differences are about a hundredth of a point.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | v10 | 12.953 | 0.6080 | 13.706 | 0.5808 | |
 | `results` | 12.965 | 0.6091 | 13.691 | 0.5804 | −0.015 [−0.026, −0.005] |
-| `market` | 12.958 | 0.6081 | 13.686 | 0.5798 | −0.020 [−0.031, −0.010] |
+| `market` | 12.958 | 0.6080 | 13.686 | 0.5798 | −0.020 [−0.031, −0.009] |
 | `joint` | 12.964 | 0.6086 | 13.686 | 0.5800 | −0.020 [−0.032, −0.008] |
 
 **In later seasons every correction helps a little**, mostly in 2024-25 and 2025-26. That does not change the verdict. The seasons were reported only, the gain
@@ -47,13 +47,14 @@ Stated ranges held in the deciding seasons (81% and 95% of misses inside the 80%
 | Surprise correlation 0.2 | −0.001 | −0.004 |
 | Line noise 1 point | −0.008 | −0.009 |
 | Line noise 4 points | −0.002 | −0.011 |
-| No home bias | −0.000 | −0.006 |
+| No home bias | −0.000 | −0.005 |
 | No roster reset | −0.002 | −0.004 |
 | One in five lines missing | −0.002 | −0.004 |
 | Half-life 10 days | −0.001 | −0.005 |
 | Half-life 90 days | −0.001 | −0.005 |
 
-Games with big lineup news (247 and 349) and games with many new players (98 and 152) show no `joint` gain over `results` either, though the samples are small.
+Games with big lineup news (247 and 349) and games with many new players (98 and 152) are too few to
+settle anything: `joint` minus `results` ranges from −0.024 to +0.066 and every interval includes zero.
 
 ## Limits
 
