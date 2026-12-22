@@ -320,7 +320,7 @@ def week_groups(games: Sequence[Any]) -> list[list[int]]:
     ]
 
 
-def head(games: Sequence[Any], y: FloatArray, base: FloatArray, x: FloatArray) -> FloatArray:
+def head(games: Sequence[Any], y: FloatArray, base: FloatArray, x: FloatArray, half_life: float = HALF_LIFE_DAYS) -> FloatArray:  # noqa: E501  # fmt: skip
     """Weekly recency-weighted ridge around ``base``; NaN until ``MIN_TRAIN`` games are known."""
     known = np.array([g.known_ord for g in games])
     paths = np.full((len(PENALTIES), len(games)), np.nan)
@@ -331,7 +331,7 @@ def head(games: Sequence[Any], y: FloatArray, base: FloatArray, x: FloatArray) -
         train = known < first
         if int(train.sum()) < MIN_TRAIN:
             continue
-        w = 0.5 ** ((first - known[train]) / HALF_LIFE_DAYS)
+        w = 0.5 ** ((first - known[train]) / half_life)
         w /= w.sum()
         centre = w @ x[train]
         scale = np.sqrt(w @ (x[train] - centre) ** 2)
