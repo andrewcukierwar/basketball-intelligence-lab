@@ -15,7 +15,7 @@ project. [Protocol](m12-bil-joint-protocol.md), fixed before Stress. Sealed reco
 | Five seasons, 2018-19 to 2022-23 | 13.055 | 13.069 | 13.070 | 13.073 | +0.003 [−0.013, +0.018] |
 | **Stress, 2023-24 to 2025-26** | 13.706 | 13.690 | 13.677 | **13.674** | **−0.002 [−0.022, +0.016]** |
 | Gold, 2023-24 and 2024-25 | 13.595 | 13.597 | 13.576 | 13.565 | −0.011 [−0.033, +0.011] |
-| Silver, 2025-26 | 13.925 | 13.876 | 13.876 | 13.891 | +0.014 [−0.024, +0.050] |
+| Silver, 2025-26 | 13.925 | 13.876 | 13.876 | 13.890 | +0.014 [−0.023, +0.050] |
 | All eight seasons from 2018-19 (worked out afterwards) | 13.310 | 13.313 | 13.308 | 13.309 | +0.001 [−0.012, +0.013] |
 
 - **The gain is simplicity, not accuracy.** One model replaces two that both learned from the same possessions.
@@ -28,7 +28,7 @@ project. [Protocol](m12-bil-joint-protocol.md), fixed before Stress. Sealed reco
 | v10 | −0.031 [−0.061, −0.003] | beats it | +0.021 | +0.018 | −0.001 [−0.022, +0.018] |
 | `weekly` | −0.016 [−0.043, +0.010] | may replace it | −0.002 | +0.004 | −0.004 [−0.020, +0.012] |
 
-**The win over v10 is not settled.** `joint` was behind v10 on the five seasons before Stress and ahead on the three in it. Over all eight they are level.
+**The win over v10 is not settled.** `joint` was behind v10 over the five pre-Stress seasons combined and ahead in each of the three Stress seasons. Over all eight they are level.
 
 ## What the model does
 
@@ -48,7 +48,7 @@ worse on Stress. So there is no reason to keep the second model. It was reported
 | Minus control | v10 | `weekly` | `daily` | `joint` |
 | --- | ---: | ---: | ---: | ---: |
 | `ten` | −0.390 | −0.406 | −0.419 | −0.421 |
-| `ten_return` | −0.187 | −0.203 | −0.216 | −0.219 |
+| `ten_return` | −0.187 | −0.203 | −0.216 | −0.218 |
 | `matched` | −0.189 | −0.205 | −0.218 | −0.221 |
 
 All five models pass all six #723 hurdles.
