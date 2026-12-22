@@ -7,6 +7,7 @@ import subprocess
 import sys
 from datetime import UTC, date, datetime, timedelta
 from email.utils import format_datetime
+from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
@@ -147,11 +148,12 @@ def test_first_line_after_the_stamp_is_also_the_paired_line():
         [],
         [snap(et(9, 9), ok=False)],
         [snap(et(9, 9), event(), age=600)],
+        [snap(et(9, 9))],
         [snap(et(9, 8, 40), event())],
         [snap(et(9, 9), lined(price="OFF"))],
         [snap(et(9, 9), lined(spread=1))],
     ],
-    ids=["no poll", "failed", "stale", "skipped poll", "off", "unreadable"],
+    ids=["no poll", "failed", "stale", "game not listed", "skipped poll", "off", "unreadable"],
 )
 def test_opening_needs_a_witnessed_empty_poll(before):
     lines = pick([*before, snap(et(9, 9, 10), lined())])
@@ -192,15 +194,58 @@ def test_undated_reply_is_not_a_line():
     assert not undated.on_time()
 
 
-def test_closing_line_is_the_last_valid_one_within_fifteen_minutes():
+def test_the_last_reply_before_tip_decides_the_closing_line():
     paired = snap(et(9, 22), lined())
-    early = snap(et(10, 18, 54), lined())
     near = snap(et(10, 18, 58), lined())
-    failed = snap(et(10, 19, 8), ok=False)
     after = snap(et(10, 19, 10), lined())
-    assert pick([paired, early, failed, after]).closing is None
-    assert pick([paired, near, failed, after]).closing.poll_id == near.poll_id
+    assert pick([paired, near, after]).closing.poll_id == near.poll_id
     assert pick([paired, near], tip=None).closing is None
+    no_reply = snap(et(10, 19, 8), ok=False)
+    assert pick([paired, near, no_reply, after]).closing.poll_id == near.poll_id
+    for last in (
+        snap(et(10, 19, 8), lined(price="OFF")),
+        snap(et(10, 19, 8), event()),
+        snap(et(10, 19, 8), lined(), age=600),
+    ):
+        assert pick([paired, near, last, after]).closing is None
+
+
+def test_exact_limits_are_allowed():
+    second = timedelta(seconds=1)  # snap() receives one second after the request
+    paired = snap(et(10, 10) - second, lined())
+    closing = snap(TIP - timedelta(minutes=15) - second, lined())
+    assert pick([paired, closing]).complete
+    assert pick([paired, snap(TIP - timedelta(minutes=15) - 2 * second, lined())]).closing is None
+    at = et(9, 22)
+    limit = at + second + timedelta(minutes=2)
+    assert snap(at, lined(), date_header=limit).on_time()
+    assert not snap(at, lined(), date_header=limit + second).on_time()
+
+
+@pytest.mark.parametrize(
+    ("day", "stamp_by", "pair_by"),
+    [
+        (date(2027, 3, 14), (3, 14, 2), (3, 14, 14)),  # clocks go forward overnight
+        (date(2027, 11, 7), (11, 7, 1), (11, 7, 15)),  # clocks go back overnight
+    ],
+)
+def test_deadlines_follow_eastern_time_when_clocks_change(day, stamp_by, pair_by):
+    stamp, deadline = (datetime(2027, *at, tzinfo=UTC) for at in (stamp_by, pair_by))
+    game = event(tip=deadline + timedelta(hours=9), quotes=[odds()])
+
+    def paired(received, stamped):
+        snapshot = snap(received - timedelta(seconds=1), game, day=day)
+        return ll.select_lines([snapshot], "1", day, stamped_at=stamped, actual_tip=None).paired
+
+    assert paired(deadline, stamp) is not None
+    assert paired(deadline + timedelta(seconds=1), stamp) is None
+    assert paired(deadline, stamp + timedelta(seconds=1)) is None
+
+
+@pytest.mark.parametrize("price", ["N/A", "--", ""])
+def test_a_placeholder_is_not_a_price(price):
+    quote = ll.read_listings(body(lined(price=price)), DAY, BOOK)["1"].quote
+    assert (quote.state, quote.home_price) == ("line", None)
 
 
 def test_paired_and_closing_must_be_different_polls():
@@ -236,7 +281,7 @@ def test_poll_saves_three_dates_and_reads_back(tmp_path):
     record = ll.poll(
         tmp_path, start=DAY, end=DAY + timedelta(days=9), clock=clock, fetcher=server(clock, body())
     )
-    assert [row["day"] for row in record["replies"]] == ["2027-02-10"]
+    assert [row["day"] for row in record] == ["2027-02-10"]
     clock.at = et(10, 12)
     record = ll.poll(
         tmp_path,
@@ -245,8 +290,8 @@ def test_poll_saves_three_dates_and_reads_back(tmp_path):
         clock=clock,
         fetcher=server(clock, body(lined()), age="5"),
     )
-    assert [row["day"][-2:] for row in record["replies"]] == ["10", "11", "12"]
-    assert set(record["replies"][0]["headers"]) == {"date", "age"}
+    assert [row["day"][-2:] for row in record] == ["10", "11", "12"]
+    assert set(record[0]["headers"]) == {"date", "age"}
     assert len(list((tmp_path / "objects").rglob("*.gz"))) == 2
     assert all(p.stat().st_mode & 0o222 == 0 for p in tmp_path.rglob("*.json*"))
     snapshot = ll.load_snapshots(tmp_path, BOOK)[DAY][-1]
@@ -295,16 +340,67 @@ def test_overlapping_poll_is_skipped(tmp_path):
         )
 
 
-def test_damaged_or_replaced_files_are_refused(tmp_path):
+def test_damaged_files_are_refused_without_losing_the_poll(tmp_path):
     clock = Clock(et(10, 12))
-    ll.poll(tmp_path, start=DAY, end=DAY, clock=clock, fetcher=server(clock, body()))
+    get = server(clock, body())
+    ll.poll(tmp_path, start=DAY, end=DAY, clock=clock, fetcher=get)
     saved = next((tmp_path / "objects").rglob("*.gz"))
     with pytest.raises(FileExistsError):
         ll._write_once(saved, b"x")
     os.chmod(saved, 0o600)
     saved.write_bytes(b"x")
+    rows = ll.poll(tmp_path, start=DAY, end=date(2027, 2, 12), clock=clock, fetcher=get)
+    assert [row["error"] for row in rows] == ["save failed: LineLoggerError"] * 3
+    assert len(list((tmp_path / "polls").rglob("*.reply.json"))) == 4
     with pytest.raises(ll.LineLoggerError):
         ll.load_snapshots(tmp_path, BOOK)
+
+
+def test_a_poll_cut_off_mid_request_keeps_what_came_before(tmp_path):
+    clock = Clock(et(10, 12))
+    good = server(clock, body())
+
+    def cut_off(url):
+        if url.endswith("0211"):
+            raise KeyboardInterrupt
+        return good(url)
+
+    with pytest.raises(KeyboardInterrupt):
+        ll.poll(tmp_path, start=DAY, end=date(2027, 2, 12), clock=clock, fetcher=cut_off)
+    first, second = ll.load_snapshots(tmp_path, BOOK).values()
+    assert first[0].on_time()
+    assert second[0].received_at is None and not second[0].on_time()
+
+
+class Response:
+    def __init__(self, *chunks, length=None):
+        self.chunks = list(chunks)
+        self.headers = {"Date": "x"} | ({"Content-Length": str(length)} if length else {})
+
+    def read(self, size):
+        chunk = self.chunks.pop(0) if self.chunks else b""
+        if isinstance(chunk, Exception):
+            raise chunk
+        return chunk
+
+
+def test_a_broken_reply_keeps_its_status_headers_and_partial_body(monkeypatch):
+    broken = ll._reply(503, Response(b"ab", IncompleteRead(b"c")))
+    assert broken == ll.Reply(503, {"date": "x"}, b"abc", "IncompleteRead")
+    assert ll._reply(200, Response(b"ab", length=5)).error == "IncompleteBody"
+    assert ll._reply(200, Response(b"ab", length=2)).error is None
+    monkeypatch.setattr(ll, "MAX_BODY_BYTES", 1)
+    assert ll._reply(200, Response(b"ab")).error == "TooLarge"
+
+
+def test_an_incomplete_reply_is_never_used(tmp_path):
+    clock = Clock(et(10, 12))
+
+    def get(url):
+        return ll.Reply(200, {"date": format_datetime(clock.at)}, body(lined()), "IncompleteBody")
+
+    ll.poll(tmp_path, start=DAY, end=DAY, clock=clock, fetcher=get)
+    assert not ll.load_snapshots(tmp_path, BOOK)[DAY][0].on_time()
 
 
 def test_fetch_is_limited_to_the_scoreboard_and_refuses_redirects(monkeypatch):
@@ -328,6 +424,10 @@ def history(*today, before=()):
     return {date(2027, 2, 9): listed, DAY: [snap(et(9, 20), event()), *today]}
 
 
+def counted(by_day, start=DAY, end=DAY, **kwargs):
+    return ll.delivery_counts(by_day, start=start, end=end, **kwargs)
+
+
 def full_day():
     return [
         snap(et(9, 21, 3), lined()),
@@ -336,9 +436,7 @@ def full_day():
 
 
 def test_counts_a_complete_game():
-    counts = ll.delivery_counts(
-        history(*full_day()), now=et(11, 0), tips={"1": TIP}, rehearsal=True
-    )
+    counts = counted(history(*full_day()), now=et(11, 0), tips={"1": TIP}, rehearsal=True)
     for name in ("games", "first_line", "paired_line", "closing_line", "both_lines"):
         assert counts[name] == 1
     assert counts["both_lines_priced"] == 1
@@ -348,25 +446,35 @@ def test_counts_a_complete_game():
 
 def test_a_game_on_the_day_before_removes_the_team():
     yesterday = event(id="0", home="20", away="30", tip=et(9, 19), state="post")
-    assert ll.delivery_counts(history(*full_day(), before=[yesterday]), now=et(11, 0))["games"] == 0
+    assert counted(history(*full_day(), before=[yesterday]), now=et(11, 0))["games"] == 0
 
 
-def test_games_leave_only_when_moved_or_called_off():
+def test_a_called_off_game_leaves_but_a_dropped_one_counts_as_a_miss():
     off = snap(et(10, 12), event(state="post", name="STATUS_POSTPONED"))
-    for last in (off, snap(et(10, 12))):
-        counts = ll.delivery_counts(history(last), now=et(11, 0))
-        assert (counts["games"], counts["games_moved_or_called_off"]) == (0, 1)
+    counts = counted(history(off), now=et(11, 0))
+    assert (counts["games"], counts["games_called_off"]) == (0, 1)
+    counts = counted(history(snap(et(10, 12))), now=et(11, 0))
+    assert (counts["games"], counts["both_lines"]) == (1, 0)
+    assert counts["games_dropped_from_the_scoreboard"] == ["1"]
+
+
+def test_dates_with_no_polls_are_reported():
+    counts = counted(
+        history(*full_day()), start=date(2027, 2, 9), end=date(2027, 2, 12), now=et(12, 0)
+    )
+    assert counts["dates_not_assessable"] == ["2027-02-09", "2027-02-11", "2027-02-12"]
+    assert counts["games"] == 1
 
 
 def test_a_date_without_an_evening_schedule_is_reported():
     by_day = history(*full_day())
     by_day[DAY] = full_day()
-    counts = ll.delivery_counts(by_day, now=et(11, 0))
-    assert counts["days_without_a_schedule_by_2030"] == ["2027-02-10"]
+    counts = counted(by_day, now=et(11, 0))
+    assert counts["dates_not_assessable"] == ["2027-02-10"]
 
 
 def test_unplayed_games_wait():
-    assert ll.delivery_counts(history(*full_day()), now=et(10, 19, 5))["games"] == 0
+    assert counted(history(*full_day()), now=et(10, 19, 5))["games"] == 0
 
 
 def test_status_never_prints_a_line(tmp_path, capsys):
@@ -386,7 +494,8 @@ def test_status_never_prints_a_line(tmp_path, capsys):
         )
     capsys.readouterr()
     clock.at = et(11, 0)
-    command = ["status", "--store", str(tmp_path), "--book", BOOK, "--rehearsal"]
+    window = ["--start", "2027-02-10", "--end", "2027-02-10"]
+    command = ["status", "--store", str(tmp_path), "--book", BOOK, "--rehearsal", *window]
     assert ll.main(command, clock=clock) == 0
     out = capsys.readouterr().out
     assert json.loads(out)["both_lines"] == 1
@@ -401,7 +510,7 @@ def install(tmp_path, *args, **extra_env):
         "bash",
         str(ROOT / "scripts/install_line_logger_783_launchd.sh"),
         *("--python", sys.executable, "--render-dir", str(tmp_path / "render")),
-        *("--support-dir", str(tmp_path / "support dir"), *args),
+        *("--support-dir", str(tmp_path / "support dir line-logger"), *args),
     ]
     env = {**os.environ, "HOME": str(tmp_path), **extra_env}
     return subprocess.run(command, capture_output=True, text=True, env=env)
@@ -411,7 +520,7 @@ def test_installer_dry_run_renders_and_installs_nothing(tmp_path):
     result = install(tmp_path, "--start", "2027-02-01", "--end", "2027-02-15")
     assert result.returncode == 0, result.stderr
     text = next((tmp_path / "render").iterdir()).read_text()
-    assert "2027-02-15" in text and "support dir/store" in text
+    assert "2027-02-15" in text and "support dir line-logger/store" in text
     assert [p.name for p in tmp_path.iterdir()] == ["render"]
 
 
@@ -420,8 +529,9 @@ def test_installer_dry_run_renders_and_installs_nothing(tmp_path):
     [
         [],
         ["--start", "2027-02-02", "--end", "2027-02-01"],
-        ["--start", "2027-02-01", "--end", "2027-02-02", "--store", str(ROOT / "data/x")],
+        ["--start", "2027-02-01", "--end", "2027-02-02", "--store", str(ROOT / "data/line-logger")],
         ["--start", "2027-02-01", "--end", "2027-02-02", "--store", "relative"],
+        ["--start", "2027-02-01", "--end", "2027-02-02", "--store", "/tmp/market783"],
     ],
 )
 def test_installer_refuses_bad_arguments(tmp_path, args):
@@ -439,12 +549,18 @@ def test_install_runs_a_frozen_copy_and_refuses_to_repeat(tmp_path):
     path = f"{stub.parent}:{os.environ['PATH']}"
     result = install(tmp_path, *args, PATH=path)
     assert result.returncode == 0, result.stderr
-    support = tmp_path / "support dir"
+    support = tmp_path / "support dir line-logger"
     assert len((support / "runtime/REVISION").read_text().strip()) == 40
     python, logger = support / "venv/bin/python", support / "runtime/line_logger.py"
     command = [python, "-I", "-B", logger, "poll", "--store", support / "store"]
     dates = ["--start", "2020-01-01", "--end", "2020-01-02"]
     ran = subprocess.run([*command, *dates], capture_output=True, text=True)
     assert (ran.returncode, ran.stdout.split(",")[0]) == (0, "nothing due")
-    assert install(tmp_path, *args, PATH=path).returncode == 73
+    again = install(tmp_path, *args, "--render-dir", str(tmp_path / "render2"), PATH=path)
+    assert again.returncode == 73 and "already installed" in again.stderr
+    agents = tmp_path / "Library/LaunchAgents"
+    live = next(agents.iterdir()).read_text()
+    other = ("--start", "2030-01-01", "--end", "2030-01-02", "--render-dir", str(agents))
+    assert install(tmp_path, *other).returncode == 73
+    assert next(agents.iterdir()).read_text() == live
     assert (tmp_path / "calls").read_text() == "bootstrap\n"

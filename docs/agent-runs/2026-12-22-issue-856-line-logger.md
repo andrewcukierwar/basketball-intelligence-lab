@@ -20,7 +20,9 @@ separate approval at each step.
 
 - The logger is one standard-library file so the job can run a frozen copy that cannot reach forecasting code or its data.
 - Polling saves raw replies and never reads a line, which keeps the "no early look" rule simple.
-- The closing line is the last valid one within 15 minutes of tip. The plan's wording also allows a stricter reading, where only the very last poll counts.
+- The closing line follows the plan's literal wording: the last reply before tip decides, with no stepping back to an earlier line.
+- GPT-6.3 Astra's review found eight blockers, all fixed: evidence lost on a cut-off poll or broken reply, games and dates dropping out of the counts, a
+  looser closing rule, an unlisted game treated as proof of no line, and an installer that could overwrite a live plist or reuse an old environment.
 - Field names were checked against stored #489 captures by shape and agreement only. No line value was printed.
 
 ## Verification performed

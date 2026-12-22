@@ -74,6 +74,7 @@ class Reply:
     status: int
     headers: Mapping[str, str]
     body: bytes
+    error: str | None = None  # why the body is incomplete
 
 
 Fetcher = Callable[[str], Reply]
@@ -112,10 +113,21 @@ def fetch(url: str) -> Reply:
 
 
 def _reply(status: int, response: Any) -> Reply:
-    body = response.read(MAX_BODY_BYTES + 1)
-    if len(body) > MAX_BODY_BYTES:
-        raise LineLoggerError("reply is larger than the size limit")
-    return Reply(status, {k.lower(): v for k, v in response.headers.items()}, body)
+    """Keep the status, headers and whatever arrived, even if the body breaks off."""
+    headers = {k.lower(): v for k, v in response.headers.items()}
+    body, error = b"", None
+    try:
+        while chunk := response.read(65536):
+            body += chunk
+            if len(body) > MAX_BODY_BYTES:
+                error = "TooLarge"
+                break
+    except Exception as problem:  # the part received so far is still evidence
+        body += getattr(problem, "partial", b"")
+        error = type(problem).__name__
+    if error is None and headers.get("content-length", str(len(body))) != str(len(body)):
+        error = "IncompleteBody"
+    return Reply(status, headers, body, error)
 
 
 # --- Store -------------------------------------------------------------------------------------
@@ -189,7 +201,7 @@ def _now() -> datetime:
 
 def poll(
     store: Path, *, start: date, end: date, fetcher: Fetcher = fetch, clock: Clock = _now
-) -> dict[str, Any] | None:
+) -> list[dict[str, Any]] | None:
     """Save one poll. ``start`` and ``end`` are Eastern game dates; outside them nothing is sent.
 
     Every attempt leaves a record, including one that fails. Returns None if nothing was due or
@@ -203,30 +215,50 @@ def poll(
     with _only_one(store) as mine:
         if not mine:
             return None
-        began = clock()
-        replies = [_attempt(store, day, fetcher, clock) for day in days]
-        stamp = f"{began.astimezone(UTC):%Y%m%dT%H%M%S%fZ}"
-        record = {"version": VERSION, "poll_id": stamp, "replies": replies}
-        payload = (json.dumps(record, indent=1, sort_keys=True) + "\n").encode()
-        _write_once(store / "polls" / stamp[:8] / f"{stamp}.json", payload)
-    return record
+        poll_id = f"{clock().astimezone(UTC):%Y%m%dT%H%M%S%fZ}"
+        return [_attempt(store, poll_id, day, fetcher, clock) for day in days]
 
 
-def _attempt(store: Path, day: date, fetcher: Fetcher, clock: Clock) -> dict[str, Any]:
+def _attempt(
+    store: Path, poll_id: str, day: date, fetcher: Fetcher, clock: Clock
+) -> dict[str, Any]:
+    """Request one date. The request is on record before it is sent, and its outcome after."""
+    folder = store / "polls" / poll_id[:8]
+    name = f"{poll_id}-{day:%Y%m%d}"
     url = scoreboard_url(day)
-    row: dict[str, Any] = {"day": day.isoformat(), "url": url, "requested_at": _iso(clock())}
+    row: dict[str, Any] = {
+        "version": VERSION,
+        "poll_id": poll_id,
+        "day": day.isoformat(),
+        "url": url,
+        "requested_at": _iso(clock()),
+    }
+    _write_once(folder / f"{name}.request.json", _json(row))
     try:
         reply = fetcher(url)
     except Exception as error:  # any failure is evidence and must not stop the other dates
-        return row | {"ended_at": _iso(clock()), "error": type(error).__name__}
-    row |= {
-        "received_at": _iso(clock()),
-        "status": reply.status,
-        "headers": {name: reply.headers[name] for name in KEPT_HEADERS if name in reply.headers},
-        "sha256": _save_body(store, reply.body),
-        "bytes": len(reply.body),
-    }
+        row |= {"ended_at": _iso(clock()), "error": type(error).__name__}
+    else:
+        row |= {
+            "received_at": _iso(clock()),
+            "status": reply.status,
+            "headers": {
+                name: reply.headers[name] for name in KEPT_HEADERS if name in reply.headers
+            },
+            "sha256": sha256(reply.body).hexdigest(),
+            "bytes": len(reply.body),
+            "error": reply.error,
+        }
+        try:
+            _save_body(store, reply.body)
+        except (OSError, LineLoggerError) as error:
+            row["error"] = f"save failed: {type(error).__name__}"
+    _write_once(folder / f"{name}.reply.json", _json(row))
     return row
+
+
+def _json(row: Mapping[str, Any]) -> bytes:
+    return (json.dumps(row, indent=1, sort_keys=True) + "\n").encode()
 
 
 # --- Reading a saved reply ---------------------------------------------------------------------
@@ -290,9 +322,13 @@ def _spread(value: Any) -> float | None:
     return float(text)
 
 
+def _text(side: Mapping[str, Any], name: str) -> str:
+    return str(side.get(name)).strip().upper()
+
+
 def _price(side: Mapping[str, Any]) -> str | None:
-    value = side.get("odds")
-    return None if value in (None, "") else str(value).strip().upper()
+    text = _text(side, "odds")
+    return text if text == "EVEN" or re.fullmatch(r"[+-]\d{3,}", text) else None
 
 
 def _current(point_spread: Mapping[str, Any], side: str) -> Mapping[str, Any]:
@@ -324,8 +360,7 @@ def _read_quote(competition: Mapping[str, Any], book: str) -> Quote:
     home, away = _current(point_spread, "home"), _current(point_spread, "away")
     if not home and not away and odds[0].get("spread") is None:
         return Quote("none")
-    prices = (_price(home), _price(away))
-    if "OFF" in {*prices, str(home.get("line")).upper(), str(away.get("line")).upper()}:
+    if "OFF" in {_text(side, name) for side in (home, away) for name in ("line", "odds")}:
         return Quote("off")
     spread, mirror = _spread(home.get("line")), _spread(away.get("line"))
     summary = odds[0].get("spread")
@@ -333,7 +368,7 @@ def _read_quote(competition: Mapping[str, Any], book: str) -> Quote:
         return Quote("unreadable")
     if summary is not None and (not math.isfinite(float(summary)) or float(summary) != spread):
         return Quote("unreadable")
-    return Quote("line", spread, *prices)
+    return Quote("line", spread, _price(home), _price(away))
 
 
 def read_listings(body: bytes, day: date, book: str) -> dict[str, Listing]:
@@ -380,35 +415,36 @@ def load_snapshots(store: Path, book: str) -> dict[date, list[Snapshot]]:
     """Every saved reply by game date, in the order requested."""
     parsed: dict[tuple[str, date], dict[str, Listing] | None] = {}
     by_day: dict[date, list[Snapshot]] = {}
-    for path in sorted((store / "polls").glob("*/*.json")):
-        record = json.loads(path.read_bytes())
-        if record["version"] != VERSION or record["poll_id"] != path.stem:
-            raise LineLoggerError(f"unexpected poll record {path.name}")
-        for row in record["replies"]:
-            day = date.fromisoformat(row["day"])
-            listings = None
-            if row.get("status") == 200:
-                key = (row["sha256"], day)
-                if key not in parsed:
-                    body = load_body(store, row["sha256"])
-                    try:
-                        parsed[key] = read_listings(body, day, book)
-                    except (ValueError, KeyError, TypeError, IndexError, AttributeError):
-                        parsed[key] = None
-                listings = parsed[key]
-            headers = row.get("headers", {})
-            received = row.get("received_at")
-            by_day.setdefault(day, []).append(
-                Snapshot(
-                    poll_id=record["poll_id"],
-                    day=day,
-                    requested_at=_when(row["requested_at"]),
-                    received_at=_when(received) if received else None,
-                    server_date=_header_time(headers.get("date")),
-                    age_seconds=_age(headers),
-                    listings=listings,
-                )
+    for sent in sorted((store / "polls").glob("*/*.request.json")):
+        # A request with no reply file was cut off. It counts as a failed poll.
+        answered = sent.with_name(sent.name.replace(".request.", ".reply."))
+        row = json.loads((answered if answered.exists() else sent).read_bytes())
+        day = date.fromisoformat(row["day"])
+        if row["version"] != VERSION or sent.name != f"{row['poll_id']}-{day:%Y%m%d}.request.json":
+            raise LineLoggerError(f"unexpected poll record {sent.name}")
+        listings = None
+        if row.get("status") == 200 and row["error"] is None:
+            key = (row["sha256"], day)
+            if key not in parsed:
+                body = load_body(store, row["sha256"])
+                try:
+                    parsed[key] = read_listings(body, day, book)
+                except (ValueError, KeyError, TypeError, IndexError, AttributeError):
+                    parsed[key] = None
+            listings = parsed[key]
+        headers = row.get("headers", {})
+        received = row.get("received_at")
+        by_day.setdefault(day, []).append(
+            Snapshot(
+                poll_id=row["poll_id"],
+                day=day,
+                requested_at=_when(row["requested_at"]),
+                received_at=_when(received) if received else None,
+                server_date=_header_time(headers.get("date")),
+                age_seconds=_age(headers),
+                listings=listings,
             )
+        )
     return {day: sorted(by_day[day], key=lambda s: s.requested_at) for day in sorted(by_day)}
 
 
@@ -456,8 +492,9 @@ def select_lines(
     """Pick a game's first, paired and closing lines from its date's snapshots.
 
     ``stamped_at`` is the forecast's outside timestamp. Without it, or if it came after 21:00 ET
-    the evening before, there is no paired line. Closing is the last valid line received within
-    15 minutes before ``actual_tip``. A missing line stays missing.
+    the evening before, there is no paired line. The last reply received before ``actual_tip``
+    decides the closing line: if it has no valid line, or is over 15 minutes old, there is none.
+    A missing line stays missing.
     """
     first, opening = None, False
     for position, snapshot in enumerate(snapshots):
@@ -467,6 +504,7 @@ def select_lines(
             opening = (
                 before is not None
                 and before.on_time()
+                and event_id in (before.listings or {})  # an unlisted game proves nothing
                 and before.quote(event_id).state == "none"
                 and snapshot.requested_at - before.requested_at <= WITNESS_GAP
             )
@@ -474,16 +512,20 @@ def select_lines(
     if stamped_at is None or stamped_at > _eastern(day - timedelta(days=1), STAMP_DEADLINE):
         return GameLines(first, opening, None, None)
 
-    valid = [seen for s in snapshots if (seen := _line(s, event_id, stamped_at)) is not None]
-    deadline = _eastern(day, PAIRED_DEADLINE)
+    received = [s for s in snapshots if s.received_at is not None]
     if actual_tip is not None:
-        valid = [seen for seen in valid if seen.received_at < actual_tip]
-    paired = next((seen for seen in valid if seen.received_at <= deadline), None)
+        received = [s for s in received if s.received_at and s.received_at < actual_tip]
+    deadline = _eastern(day, PAIRED_DEADLINE)
+    lines = (_line(s, event_id, stamped_at) for s in received)
+    paired = next((seen for seen in lines if seen and seen.received_at <= deadline), None)
     closing = None
-    if actual_tip is not None and valid:
-        last = valid[-1]
-        used = paired is not None and last.poll_id == paired.poll_id
-        if not used and actual_tip - last.received_at <= CLOSING_LIMIT:
+    if actual_tip is not None and received:
+        last = _line(received[-1], event_id, stamped_at)
+        if (
+            last is not None
+            and actual_tip - last.received_at <= CLOSING_LIMIT
+            and (paired is None or paired.poll_id != last.poll_id)
+        ):
             closing = last
     return GameLines(first, opening, paired, closing)
 
@@ -515,11 +557,16 @@ def qualifying_games(by_day: Mapping[date, Sequence[Snapshot]], day: date) -> li
 def delivery_counts(
     by_day: Mapping[date, Sequence[Snapshot]],
     *,
+    start: date,
+    end: date,
     now: datetime,
     tips: Mapping[str, datetime] | None = None,
     rehearsal: bool = False,
 ) -> dict[str, Any]:
-    """Counts only, never a line or whether one moved.
+    """Counts for game dates ``start`` to ``end``: never a line, or whether one moved.
+
+    Every date in the window is counted or listed as not assessable, so a gap cannot hide. Games
+    leave only when ESPN calls them off. One that drops off the scoreboard stays, and is listed.
 
     Forecasts are assumed stamped at the 21:00 ET deadline. A game without a supplied tip uses
     its listed start, which is earlier than the real one, and is counted under
@@ -529,11 +576,13 @@ def delivery_counts(
     counts: Counter[str] = Counter()
     lead_hours: Counter[int] = Counter()
     unknown_days: list[str] = []
-    for day, snapshots in by_day.items():
+    dropped: list[str] = []
+    for offset in range((end - start).days + 1):
+        day = start + timedelta(days=offset)
+        snapshots = by_day.get(day, ())
         counts["replies"] += len(snapshots)
         counts["replies_on_time"] += sum(s.on_time() for s in snapshots)
-        # The first date logged has no earlier date to check rest against.
-        if day - timedelta(days=1) not in by_day or now < _eastern(day, time(0)):
+        if now < _eastern(day, time(0)):
             continue
         games = qualifying_games(by_day, day)
         if games is None:
@@ -543,9 +592,12 @@ def delivery_counts(
             tip, known = _tip(game, snapshots, tips)
             if now < tip + CLOSING_LIMIT:
                 continue
-            if _left(game, snapshots):
-                counts["games_moved_or_called_off"] += 1
+            latest = _latest(game, snapshots)
+            if latest.called_off:
+                counts["games_called_off"] += 1
                 continue
+            if _dropped(game, snapshots):
+                dropped.append(game.event_id)
             stamp = _eastern(day - timedelta(days=1), STAMP_DEADLINE)
             lines = select_lines(snapshots, game.event_id, day, stamped_at=stamp, actual_tip=tip)
             counts["games"] += 1
@@ -575,11 +627,12 @@ def delivery_counts(
         "closing_line",
         "closing_from_listed_start",
         "both_lines",
-        "games_moved_or_called_off",
+        "games_called_off",
         "games_with_an_unreadable_line",
     )
     result: dict[str, Any] = {name: counts[name] for name in names}
-    result["days_without_a_schedule_by_2030"] = unknown_days
+    result["dates_not_assessable"] = unknown_days
+    result["games_dropped_from_the_scoreboard"] = dropped
     if rehearsal:
         result["both_lines_priced"] = counts["both_lines_priced"]
         result["first_line_hours_before_game_date"] = {
@@ -588,13 +641,18 @@ def delivery_counts(
     return result
 
 
-def _left(game: Listing, snapshots: Sequence[Snapshot]) -> bool:
-    """Whether the date's latest usable reply no longer lists the game, or lists it as called off."""
+def _dropped(game: Listing, snapshots: Sequence[Snapshot]) -> bool:
+    """Whether the date's latest usable reply no longer lists the game."""
+    usable = [s.listings for s in snapshots if s.on_time() and s.listings is not None]
+    return bool(usable) and game.event_id not in usable[-1]
+
+
+def _latest(game: Listing, snapshots: Sequence[Snapshot]) -> Listing:
+    """The game's most recent listing, for a start moved within the date or a cancellation."""
     for snapshot in reversed(snapshots):
-        if snapshot.on_time() and snapshot.listings is not None:
-            latest = snapshot.listings.get(game.event_id)
-            return latest is None or latest.called_off
-    return False
+        if snapshot.on_time() and snapshot.listings and game.event_id in snapshot.listings:
+            return snapshot.listings[game.event_id]
+    return game
 
 
 def _tip(
@@ -602,11 +660,7 @@ def _tip(
 ) -> tuple[datetime, bool]:
     if game.event_id in tips:
         return tips[game.event_id], True
-    listed = game.listed_tip
-    for snapshot in snapshots:  # a start moved within the date: use the latest listing
-        if snapshot.listings and game.event_id in snapshot.listings:
-            listed = snapshot.listings[game.event_id].listed_tip
-    return listed, False
+    return _latest(game, snapshots).listed_tip, False
 
 
 # --- Command line ------------------------------------------------------------------------------
@@ -618,8 +672,6 @@ def main(
     parser = argparse.ArgumentParser(description="Timed betting-line logger (#783 early cohort)")
     commands = parser.add_subparsers(dest="command", required=True)
     polling = commands.add_parser("poll", help="save one poll")
-    polling.add_argument("--start", type=date.fromisoformat, required=True, help="first game date")
-    polling.add_argument("--end", type=date.fromisoformat, required=True, help="last game date")
     status = commands.add_parser("status", help="print delivery counts, never a line")
     status.add_argument("--book", required=True, help="exact provider name in ESPN's feed")
     status.add_argument("--tips", type=Path, help="JSON of ESPN game ID to actual tip time")
@@ -628,17 +680,21 @@ def main(
     )
     for command in (polling, status):
         command.add_argument("--store", type=Path, required=True)
+        command.add_argument(
+            "--start", type=date.fromisoformat, required=True, help="first game date"
+        )
+        command.add_argument("--end", type=date.fromisoformat, required=True, help="last game date")
     args = parser.parse_args(argv)
+    if args.end < args.start:
+        parser.error("--end is before --start")
 
     if args.command == "poll":
-        if args.end < args.start:
-            parser.error("--end is before --start")
-        record = poll(args.store, start=args.start, end=args.end, fetcher=fetcher, clock=clock)
-        if record is None:
+        rows = poll(args.store, start=args.start, end=args.end, fetcher=fetcher, clock=clock)
+        if rows is None:
             print("nothing due, or another poll is running")
             return 0
-        failed = sum(row.get("status") != 200 for row in record["replies"])
-        print(f"{record['poll_id']}: {len(record['replies'])} replies, {failed} failed")
+        failed = sum(row.get("status") != 200 or bool(row["error"]) for row in rows)
+        print(f"{rows[0]['poll_id']}: {len(rows)} requests, {failed} failed")
         return 1 if failed else 0
 
     if not (args.store / "polls").is_dir():
@@ -647,7 +703,12 @@ def main(
     if args.tips:
         tips = {str(k): _when(v) for k, v in json.loads(args.tips.read_text()).items()}
     counts = delivery_counts(
-        load_snapshots(args.store, args.book), now=clock(), tips=tips, rehearsal=args.rehearsal
+        load_snapshots(args.store, args.book),
+        start=args.start,
+        end=args.end,
+        now=clock(),
+        tips=tips,
+        rehearsal=args.rehearsal,
     )
     print(json.dumps(counts, indent=2))
     return 0
