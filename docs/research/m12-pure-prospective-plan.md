@@ -41,7 +41,8 @@ true RMSE gain detected 80% of the time with a two-sided 95% interval.
 - #680's window, January 1 to April 11, belongs to its own registered trial. BIL Pure does not join
   it, borrow its games or change its rules.
 - #544's minutes experiment and #44's shadow run keep their own clocks, games and receipts.
-- Even with a clean start in February, fewer than 500 games would remain.
+- The signed schedule has 489 regular-season games from February 1. A new burn-in would use some of
+  those first.
 
 ## Clocks and evidence
 
@@ -124,5 +125,5 @@ as is.
 | --- | --- |
 | January–April 2027 | build live producers and rehearse; no credit |
 | Summer 2027 | choose the candidate, review, freeze |
-| Opening weeks of the 2027-28 preseason | burn-in on preseason games, delivery only |
+| 2027-28 preseason | burn-in, delivery only; if it has fewer than 100 games, the test starts later |
 | 2027-28 regular season | the test, if approved |

@@ -1,8 +1,8 @@
 """Compare frozen v10, enhanced Pure, the Frontier ensemble and their combination (#781).
 
-Enhanced Pure is v10 with only its six replica arms replaced by their Plus descendants.
-Development forecasts choose each Plus variant from games matured before the week; stress
-uses the development choice. The combined forecast is a prior-only weekly blend. The
+Enhanced Pure is v10 with only its six replica arms replaced by their v2 Plus descendants
+(#810-#812, #815-#817); Frontier is the #814 ensemble. Development forecasts choose each arm
+from games matured before the week; stress uses the development choice. The combined forecast is a prior-only weekly blend. The
 decision is written without prices; ``close`` is a separate diagnostic on the sealed file.
 """
 
@@ -21,12 +21,10 @@ from bil.evaluation import m12_frontier as fr
 from bil.evaluation import m12_frontier_ensemble as ensemble
 from bil.evaluation import m12_pure_families as pure
 from bil.evaluation.m12_panels import paired_bootstrap
-from bil.evaluation.m12_plus_eval import VARIANTS
 from bil.evaluation.sub13_baseline import DEV, STRESS, Forecast
 from bil.evaluation.sub13_consensus_eval import _load_m11_adapters
 from bil.evaluation.sub13_development import digest, subset, write
 from bil.evaluation.sub13_v4_eval import LINES_SHA256
-from bil.models.m12_plus import History, PlusRatings, load_possessions
 from bil.models.sub13_consensus import CORE6_ARMS
 
 FAMILY_OF_ARM = {
@@ -41,44 +39,36 @@ CONTROLS = ("ten", "ten_return", "matched")
 FULL = ("core6", "xrapm", "sdv")
 
 
-def plus_signals(
-    shared: fr.Shared, games: Sequence[Any], data: Path, plus: Path, adapters: Mapping[str, Any]
-) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
-    """Each Core6 arm's Plus signal, choosing the variant walk-forward on development."""
-    possessions, history = load_possessions(data), History(data)
-    days = sorted({(g.season, g.day) for g in shared.avail})
-    position = {g.game_id: i for i, g in enumerate(shared.avail)}
-    order = np.array([position[g.game_id] for g in games])
+def plus_signals(games: Sequence[Any], plus: Path) -> tuple[dict[str, np.ndarray], dict[str, str]]:
+    """Each Core6 arm's v2 signal, choosing the arm walk-forward on development.
+
+    ``games`` is the shared order the runner saved its signals in. Replicas, the unselectable
+    faithful rebuild and the superseded wrapper follow the family runner's own rule.
+    """
     out, audit = {}, {}
+    ids = [g.game_id for g in games]
     for arm in CORE6_ARMS:
-        family = FAMILY_OF_ARM[arm]
-        record = json.loads((plus / family / "results.json").read_text())
-        stored = json.loads((plus / family / "predictions.json").read_text())
-        variants = {"replica": fr.arm_signal(shared, adapters[arm], arm)}
-        for name, spec in VARIANTS[family].items():
-            rating = PlusRatings(
-                f"{family}_plus_{name}", adapters[arm], spec, possessions, history, days
-            )
-            rating.fit()
-            variants[name] = fr.arm_signal(shared, rating, rating.model_id)
-        margins, probabilities = {}, {}
-        for name, signal in variants.items():
-            fc = fr.forecast(shared, signal)
-            margins[name] = np.array([fc[g.game_id].margin for g in games])
-            probabilities[name] = np.array([fc[g.game_id].probability for g in games])
-            saved = np.array([stored[name][str(g.game_id)][0] for g in games])
-            if float(np.max(np.abs(saved - margins[name]))) > 1e-8:
-                raise ValueError(f"{family}/{name}: does not reproduce its sealed forecasts")
-        _, chosen = ensemble.walk_forward_choice(games, margins, probabilities)
+        folder = plus / FAMILY_OF_ARM[arm]
+        record = json.loads((folder / "results.json").read_text())
+        for name in ("predictions.json", "signals.npz"):
+            if digest(folder / name) != record[f"{name.split('.')[0]}_sha256"]:
+                raise ValueError(f"{folder.name}: {name} digest mismatch")
+        stored = json.loads((folder / "predictions.json").read_text())
+        names = [n for n in stored if n not in ("native_replica", "wrapper_v1")]
+        with np.load(folder / "signals.npz", allow_pickle=False) as saved:
+            if saved["game_id"].tolist() != ids:
+                raise ValueError(f"{folder.name}: signals cover different games")
+            signals = {n: saved[n] for n in names}
+        values = {n: np.array([stored[n][str(i)] for i in ids]) for n in names}
+        _, chosen = ensemble.walk_forward_choice(
+            games, {n: v[:, 0] for n, v in values.items()}, {n: v[:, 1] for n, v in values.items()}
+        )
         if {c for g, c in zip(games, chosen, strict=True) if g.season in STRESS} != {
             record["selected"]
         }:
-            raise ValueError(f"{family}: stress choice differs from the development selection")
-        signal = np.empty(len(shared.avail))
-        for i, name in zip(order.tolist(), chosen, strict=True):
-            signal[i] = variants[name][i]
-        out[arm] = signal
-        audit[family] = record["selected"]
+            raise ValueError(f"{folder.name}: stress choice differs from the selection")
+        out[arm] = np.array([signals[name][i] for i, name in enumerate(chosen)])
+        audit[folder.name] = record["selected"]
     return out, audit
 
 
@@ -118,16 +108,18 @@ def run(
     games = sorted(shared.avail, key=lambda g: (g.day, g.game_id))
     adapters = _load_m11_adapters(data, fixture, sorted({g.season for g in games}))
     base = pure.signals(shared, suite, adapters)
-    upgraded, selected = plus_signals(shared, games, data, plus, adapters)
+    if games != list(shared.avail):
+        raise ValueError("games are not in date order")
+    upgraded, selected = plus_signals(games, plus)
     enhanced = {**base, **upgraded}
 
-    record_779 = json.loads((ensemble_dir / "results.json").read_text())
-    if digest(ensemble_dir / "predictions.json") != record_779["predictions_sha256"]:
+    frontier_record = json.loads((ensemble_dir / "results.json").read_text())
+    if digest(ensemble_dir / "predictions.json") != frontier_record["predictions_sha256"]:
         raise ValueError("ensemble predictions digest mismatch")
     frontier = {
         int(k): Forecast(*v)
         for k, v in json.loads((ensemble_dir / "predictions.json").read_text())[
-            record_779["selected"]
+            frontier_record["selected"]
         ].items()
     }
     forecasts: dict[str, dict[int, Forecast]] = {

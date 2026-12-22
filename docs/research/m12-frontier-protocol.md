@@ -66,7 +66,11 @@ cold start; they are not imputed from later seasons.
   replica, the refresh and the selected variant.
 - **Ensemble (#779):** one configuration each of equal, family-balanced, regularized
   weighted, Bayesian stacking and context-conditioned blends.
-- **BIL Pure (#780–#782):** at most six prespecified changes to v10 in total.
+- **BIL Pure (#780–#782):** at most eight prespecified changes to v10 in total. The first limit was
+  six; the maintainer approved two more on 2026-12-21, for rerunning #781 on the rebuilt Frontier
+  2.0 families, with all eight reported. They are: #781's enhanced Core6 and blend on the first
+  families, #782's four corrections, and #781's enhanced Core6 and blend on the v2 families. The
+  rerun uses the same head, blend and development rule as the first.
 - **Penalty and shrinkage grids inside a variant** count as part of that variant only when
   chosen by walk-forward fit on earlier games. Any grid chosen by development RMSE counts
   each point against the budget.
