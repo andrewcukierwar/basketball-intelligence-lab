@@ -21,7 +21,7 @@ Test daily updating, past-only blend weights, and both, against #859's weekly mo
 - `daily` was chosen on DEV. On Stress it scores 13.677 against 13.690 weekly, −0.013 [−0.028, +0.001].
 - Learned weights land near the fixed one third and add nothing.
 - Weights fitted to possessions hurt games. They fit the lineups that played, while forecasts use projected minutes.
-- v10's player list depends on later seasons. The daily arms fix this; the effect is at most 0.0002 RMSE.
+- v10's player list depends on later seasons. The daily arms fix this; the effect on DEV is less than 0.0003 RMSE.
 
 ## Verification performed
 

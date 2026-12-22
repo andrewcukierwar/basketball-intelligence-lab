@@ -88,7 +88,7 @@ Neither rule replaces v10, enrolls anything or changes a live job.
 ## DEV work, including what failed
 
 RMSE, lower is better. DEV is 2021-22 and 2022-23. "Five seasons" is 2018-19 to 2022-23. These are prototype scores; the sealed DEV file has the
-final ones for the locked arms. The player-list correction above came later and moved the daily scores by 0.0002 at most.
+final ones for the locked arms. The player-list correction above came later and moved the daily scores by less than 0.0003.
 
 | Tried | Weekly DEV | Weekly five | Daily DEV | Daily five |
 | --- | ---: | ---: | ---: | ---: |
