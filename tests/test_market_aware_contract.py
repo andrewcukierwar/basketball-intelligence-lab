@@ -285,7 +285,7 @@ def test_no_other_module_can_reach_the_package_or_its_store() -> None:
 
 
 def test_the_package_imports_no_other_project_module() -> None:
-    """The contract stays standard library only; the study may add numpy and duckdb."""
+    """The contract stays standard library only; the studies may add numpy, duckdb and sklearn."""
     for path in PACKAGE.rglob("*.py"):
         text = path.read_text(encoding="utf-8")
         for node in ast.walk(ast.parse(text)):
@@ -295,6 +295,6 @@ def test_the_package_imports_no_other_project_module() -> None:
             )  # fmt: skip
             for name in names:
                 own = name.startswith("bil.market_aware")
-                extra = set() if path.name == "contract.py" else {"numpy", "duckdb"}
+                extra = set() if path.name == "contract.py" else {"numpy", "duckdb", "sklearn"}
                 allowed = sys.stdlib_module_names | extra
                 assert own or name.split(".")[0] in allowed, f"{path}: {name}"

@@ -222,11 +222,39 @@ def export(cache: Path, data: Path, ratings_csv: Path, arms: Path, output: Path)
     return {"games": len(rows), "sha256": digest(output)}
 
 
+COACHES = "processed/game-context-v4-coach-two-column-r3/game_context.parquet"
+NEW_COACH_DAYS = 30
+
+
+def export_coaches(data: Path, output: Path) -> dict[str, Any]:
+    """Games played by a team within 30 days of its head coach starting (#787)."""
+    import duckdb
+
+    with duckdb.connect() as db:
+        rows = db.execute(
+            "SELECT CAST(CAST(game_id AS BIGINT) AS VARCHAR), CAST(team_id AS VARCHAR) "
+            "FROM read_parquet(?) WHERE season BETWEEN ? AND ? AND game_id LIKE '002%' "
+            "AND coach_tenure_days <= ? ORDER BY 1, 2",
+            [str(data / COACHES), SEASONS[0], SEASONS[-1], NEW_COACH_DAYS],
+        ).fetchall()
+    source = digest(data / COACHES)
+    write(output, {"lineage": "pure", "source_sha256": source, "new_coach": [list(r) for r in rows]})  # noqa: E501  # fmt: skip
+    return {"team_games": len(rows), "sha256": digest(output)}
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("cache", "data", "ratings", "arms", "output"):
+    for flag in ("cache", "ratings", "arms"):
+        parser.add_argument(f"--{flag}", type=Path)
+    for flag in ("data", "output"):
         parser.add_argument(f"--{flag}", type=Path, required=True)
+    parser.add_argument("--coaches", action="store_true", help="export new-coach games only")
     a = parser.parse_args(argv)
+    if a.coaches:
+        print(json.dumps(export_coaches(a.data, a.output)))
+        return 0
+    if None in (a.cache, a.ratings, a.arms):
+        parser.error("the game export needs --cache, --ratings and --arms")
     print(json.dumps(export(a.cache, a.data, a.ratings, a.arms, a.output)))
     return 0
 
