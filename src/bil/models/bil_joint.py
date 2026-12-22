@@ -6,21 +6,21 @@ its expected value. All three measure one scoring impact. The last two also carr
 their own, because they miss some real skill. The readings' noise is correlated, so counting them
 as separate evidence would count each possession up to three times.
 
-With skill covariance ``S`` and noise covariance ``N`` across targets, one change of axes makes
-both diagonal. The joint model is then three independent filters, and the rating is their fixed
-combination for actual points. A player's offense or defense is ``shrink * box prior + state``.
+The filter tracks every player and team at all three targets together, with the full covariance.
+Where a target was not observed, it learns only from the other two. The rating is skill at actual
+points: ``shrink * box prior + state``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.linalg import solve_triangular  # type: ignore[import-untyped]
+from scipy.linalg.blas import dsyrk  # type: ignore[import-untyped]
 
 from bil.models import bil_xrapm_pure as pure
 
@@ -28,8 +28,6 @@ FloatArray = NDArray[np.float64]
 IntArray = NDArray[np.int64]
 
 TARGETS = ("actual", "luck", "shots")
-STAND_IN = (0.5, 0.5, 0.0)  # what replaces ``shots`` where there is no shot data
-FIRST_XSPM_SEASON = 2016
 
 
 @dataclass(frozen=True)
@@ -47,31 +45,18 @@ class Settings:
 SETTINGS = Settings()
 
 
-@dataclass(frozen=True)
-class Axes:
-    """The change of axes. Column ``j`` of ``mix`` turns three targets into reading ``j``."""
-
-    mix: FloatArray
-    noise: FloatArray  # of each reading, with shot data
-    noise_without: FloatArray  # with the stand-in, never understated
-    back: FloatArray  # weights that turn the three states into skill at actual points
+def skill_shape(s: Settings = SETTINGS) -> FloatArray:
+    """Covariance of one player's skill at the three targets, for a variance of one at actual points."""
+    return np.ones((3, 3)) + np.diag(s.gap)
 
 
-def axes(s: Settings = SETTINGS) -> Axes:
-    noise = np.array(s.noise)
-    skill = np.ones((3, 3)) + np.diag(s.gap)
-    lower = np.linalg.cholesky(noise)
-    half = solve_triangular(lower, np.eye(3), lower=True)
-    ratio, turn = np.linalg.eigh(half @ skill @ half.T)
-    mix = half.T @ turn / np.sqrt(ratio)  # mix' skill mix = 1 and mix' noise mix = 1 / ratio
-    known = np.eye(3)
-    known[2] = STAND_IN
-    left = mix.T @ known @ noise @ known.T @ mix
-    sd = np.sqrt(np.diag(left))
-    # The stand-in leaves the readings' noise correlated. Scaling each variance by its row of
-    # absolute correlations bounds the true covariance from above, so nothing is counted twice.
-    bound = np.diag(left) * np.abs(left / np.outer(sd, sd)).sum(1)
-    return Axes(mix, 1 / ratio, bound, (skill @ mix)[0])
+def evidence(seen: Sequence[int], s: Settings = SETTINGS) -> FloatArray:
+    """``F`` with ``F F'`` the information one possession gives, from the targets in ``seen``."""
+    noise = np.array(s.noise)[np.ix_(seen, seen)]
+    half = solve_triangular(np.linalg.cholesky(noise), np.eye(len(seen)), lower=True)
+    out = np.zeros((3, len(seen)))
+    out[list(seen)] = half.T
+    return out
 
 
 def leverage(context: FloatArray) -> FloatArray:
@@ -88,9 +73,13 @@ def season_blocks(
     players: IntArray,
     shots: Mapping[tuple[int, int], float],
 ) -> list[pure.Block]:
-    """Daily sums against the three targets. ``shots`` is xRAPM's expected minus actual points."""
+    """Daily sums against the three targets. ``shots`` is xRAPM's expected minus actual points.
+
+    Without shot data the third column is the average of the other two, as in v10's playoffs. Only
+    the box prior's fit reads it. The filter does not.
+    """
     actual, luck = (z[k].astype(np.float64) for k in ("y_pp100", "y_luck_pp100"))
-    third = STAND_IN[0] * actual + STAND_IN[1] * luck
+    third = 0.5 * (actual + luck)
     if shots:
         keys = zip(z["game_code"].tolist(), z["possession_seq"].tolist(), strict=True)
         change = np.array([shots.get((int(g), int(q)), 0.0) for g, q in keys])
@@ -113,22 +102,136 @@ def mixed_prior(running: Prior, xspm: Prior, share: float) -> Prior:
     return out
 
 
-@dataclass(frozen=True)
-class _Reading(Mapping[int, tuple[FloatArray, FloatArray]]):
-    """The box prior for one reading."""
+# --- Filter -----------------------------------------------------------------------------------------
 
-    prior: Prior
-    mix: FloatArray
 
-    def __getitem__(self, day: int) -> tuple[FloatArray, FloatArray]:
-        o, d = self.prior[day]
-        return o @ self.mix, d @ self.mix
+@dataclass
+class _State:
+    """Means are targets by states. The covariance stacks the targets: all states at actual points,
+    then at luck-adjusted points, then at the shot-quality target."""
 
-    def __iter__(self) -> Iterator[int]:
-        return iter(self.prior)
+    players: IntArray
+    mean: FloatArray
+    cov: FloatArray
 
-    def __len__(self) -> int:
-        return len(self.prior)
+
+def _spread_out(at: IntArray, size: int) -> IntArray:
+    """The same states at all three targets."""
+    out: IntArray = np.concatenate([t * size + at for t in range(3)])
+    return out
+
+
+def _widen(state: _State, at: IntArray, added: FloatArray, shape: FloatArray) -> None:
+    size = state.mean.shape[1]
+    for i in range(3):
+        for j in range(3):
+            state.cov[i * size + at, j * size + at] += shape[i, j] * added
+
+
+def _start(s: pure.Settings, shape: FloatArray) -> _State:
+    size = pure.FIXED
+    state = _State(np.zeros(0, dtype=np.int64), np.zeros((3, size)), np.zeros((3 * size,) * 2))
+    first = np.r_[1e4, np.full(pure.CONTEXT - 1, 100.0), np.full(2 * pure.TEAMS, s.entry_team)]
+    _widen(state, np.arange(size), first, shape)
+    return state
+
+
+def _new_season(
+    state: _State, day: int, last_seen: IntArray, s: pure.Settings, shape: FloatArray
+) -> _State:
+    k, size = state.players.size, state.mean.shape[1]
+    stay = np.flatnonzero(day - last_seen[state.players] <= s.forget_days)
+    keep = np.r_[np.arange(pure.FIXED), pure.FIXED + stay, pure.FIXED + k + stay]
+    m = stay.size
+    fade = np.r_[
+        0.0, np.ones(pure.CONTEXT - 1), np.full(2 * pure.TEAMS, s.keep_team),
+        np.full(2 * m, s.keep_player),
+    ]  # fmt: skip
+    added = np.r_[
+        25.0, np.ones(pure.CONTEXT - 1), np.full(2 * pure.TEAMS, s.season_team),
+        np.full(m, s.season_offense), np.full(m, s.season_defense),
+    ]  # fmt: skip
+    every = _spread_out(keep, size)
+    fades = np.tile(fade, 3)
+    out = _State(
+        state.players[stay],
+        state.mean[:, keep] * np.r_[1.0, fade[1:]],  # the league average carries over
+        state.cov[np.ix_(every, every)] * fades[:, None] * fades,
+    )
+    _widen(out, np.arange(keep.size), added, shape)
+    return out
+
+
+def _drift(state: _State, days: int, s: pure.Settings, shape: FloatArray) -> None:
+    k = state.players.size
+    added = np.r_[
+        0.05, np.zeros(pure.CONTEXT - 1), np.full(2 * pure.TEAMS, s.day_team * days),
+        np.full(k, s.day_offense * days), np.full(k, s.day_defense * days),
+    ]  # fmt: skip
+    _widen(state, np.arange(added.size), added, shape)
+
+
+def _enter(state: _State, present: IntArray, s: pure.Settings, shape: FloatArray) -> _State:
+    new = np.setdiff1d(present, state.players)
+    if not new.size:
+        return state
+    k, m = state.players.size, new.size
+    old = np.r_[np.arange(pure.FIXED + k), np.arange(pure.FIXED + k + m, pure.FIXED + 2 * k + m)]
+    size = pure.FIXED + 2 * (k + m)
+    mean = np.zeros((3, size))
+    mean[:, old] = state.mean
+    cov = np.zeros((3 * size, 3 * size))
+    every = _spread_out(old, size)
+    cov[np.ix_(every, every)] = state.cov
+    out = _State(np.r_[state.players, new], mean, cov)
+    fresh = np.arange(m)
+    _widen(out, pure.FIXED + k + fresh, np.full(m, s.entry_offense), shape)
+    _widen(out, pure.FIXED + 2 * k + m + fresh, np.full(m, s.entry_defense), shape)
+    return out
+
+
+def _absorb(
+    state: _State, b: pure.Block, prior: tuple[FloatArray, FloatArray], f: FloatArray
+) -> None:
+    """Exact Gaussian update from one block's sums at the observed targets."""
+    where = np.full(prior[0].shape[0], -1)
+    where[state.players] = np.arange(state.players.size)
+    at = where[b.players]
+    k, m = state.players.size, b.players.size
+    cols = np.r_[np.arange(pure.FIXED), pure.FIXED + at, pure.FIXED + k + at]
+    now = state.mean[:, cols].T
+    now[pure.FIXED : pure.FIXED + m] += prior[0][b.players]
+    now[pure.FIXED + m :] += prior[1][b.players]
+    used = np.flatnonzero(np.diag(b.gram) > 0)  # leaves out teams that did not play
+    cols, gram = cols[used], b.gram[np.ix_(used, used)]
+    n, seen, size = cols.size, f.shape[1], state.mean.shape[1]
+    slope = ((b.moment[used] - gram @ now[used]) @ f).T.ravel()
+    half = np.linalg.cholesky(gram + 1e-6 * np.eye(n))  # possession counts, so 1e-6 is nothing
+    # Covariance of every state with the day's evidence, one set of columns per observed reading.
+    part = np.zeros((3 * size, seen * n), order="F")
+    for t in range(3):
+        block = state.cov[:, t * size + cols] @ half
+        for j in range(seen):
+            if f[t, j]:
+                part[:, j * n : (j + 1) * n] += f[t, j] * block
+    inner = np.eye(seen * n)
+    for j in range(seen):
+        for t in range(3):
+            if f[t, j]:
+                inner[j * n : (j + 1) * n] += f[t, j] * (half.T @ part[t * size + cols])
+    lower = np.linalg.cholesky(inner)
+    gain = solve_triangular(lower, part.T, lower=True, check_finite=False)
+    white = np.concatenate(
+        [
+            solve_triangular(half, slope[j * n : (j + 1) * n], lower=True, check_finite=False)
+            for j in range(seen)
+        ]
+    )
+    z = solve_triangular(lower, white, lower=True, check_finite=False)
+    state.mean = state.mean + (gain.T @ z).reshape(3, size)
+    cov = dsyrk(-1.0, gain, beta=1.0, c=np.asfortranarray(state.cov), trans=1, lower=1)
+    cov = np.tril(cov)
+    state.cov = cov + np.tril(cov, -1).T
 
 
 def joint_ratings(
@@ -140,46 +243,78 @@ def joint_ratings(
     s: Settings = SETTINGS,
 ) -> dict[int, pure.Snapshot]:
     """Ratings before each ``(season, day)``, for actual points, with each player's variances."""
-    turn = axes(s)
-    shot = set(shot_seasons)
+    shape, shot, rules = skill_shape(s), set(shot_seasons), s.filter
+    full, partial = evidence((0, 1, 2), s), evidence((0, 1), s)
+    season_of = {day: season for season, day in days}
+    wanted = set(season_of)
+    by_day: dict[int, list[pure.Block]] = {}
+    for b in sorted(blocks, key=lambda b: (b.week, not b.regular)):
+        if b.season >= pure.FIRST_FILTER_SEASON:
+            by_day.setdefault(b.week, []).append(b)
+            season_of[b.week] = b.season
+    state = _start(rules, shape)
+    last_seen = np.zeros(players.size, dtype=np.int64)
+    team = np.full(players.size, -1)
+    previous: int | None = None
+    current: int | None = None
+    seen = 0
+    out = {}
+    for day in sorted(season_of):
+        if current is not None and season_of[day] != current:
+            state = _new_season(state, day, last_seen, rules, shape)
+        elif previous is not None:
+            _drift(state, day - previous, rules, shape)
+        previous, current = day, season_of[day]
+        o, d = (rules.shrink * p for p in prior[day])
+        if day in wanted:
+            if seen >= day:
+                raise ValueError("a snapshot would include its own or later days")
+            out[day] = _snapshot(state, players, (o, d), day, seen)
+        for b in by_day.get(day, []):
+            state = _enter(state, b.players, rules, shape)
+            k = state.players.size
+            moved = []
+            for i, p in enumerate(state.players.tolist()):
+                t = b.team_of.get(p)
+                if t is None:
+                    continue
+                if team[p] >= 0 and team[p] != t:
+                    moved.append(i)
+                team[p] = t
+            if moved:
+                at = pure.FIXED + np.array(moved)
+                _widen(state, at, np.full(at.size, rules.trade_offense), shape)
+                _widen(state, at + k, np.full(at.size, rules.trade_defense), shape)
+            last_seen[b.players] = b.last_day
+            _absorb(state, b, (o, d), full if b.regular and b.season in shot else partial)
+            seen = max(seen, b.last_day)
+    return out
 
-    def one(j: int) -> dict[int, pure.Snapshot]:
-        mix = turn.mix[:, j]
-        mine = [
-            replace(
-                b,
-                moment=b.moment @ mix,
-                noise=float(
-                    turn.noise[j] if b.regular and b.season in shot else turn.noise_without[j]
-                ),
-            )
-            for b in blocks
-        ]
-        return pure.filter_ratings(mine, _Reading(prior, mix), players, days, s.filter, pure.daily)
 
-    with ThreadPoolExecutor(3) as pool:
-        parts = list(pool.map(one, range(3)))
-    return {day: _combine([p[day] for p in parts], turn.back) for _, day in days}
-
-
-def _combine(parts: Sequence[pure.Snapshot], back: FloatArray) -> pure.Snapshot:
-    first = parts[0]
-    if any(not np.array_equal(p.players, first.players) for p in parts):
-        raise ValueError("the three filters rate different players")
-
-    def total(name: str, power: int = 1) -> FloatArray:
-        out: FloatArray = np.sum(
-            [w**power * getattr(p, name) for w, p in zip(back, parts, strict=True)], axis=0
-        )
-        return out
-
+def _snapshot(
+    state: _State, players: IntArray, prior: tuple[FloatArray, FloatArray], cutoff: int, seen: int
+) -> pure.Snapshot:
+    """Skill at actual points. Ratings average zero, and so do the errors their variances describe."""
+    k = state.players.size
+    if not k:
+        raise ValueError("no possessions before the first day")
+    order = np.argsort(state.players)
+    at = state.players[order]
+    o, d = slice(pure.FIXED, pure.FIXED + k), slice(pure.FIXED + k, pure.FIXED + 2 * k)
+    offense = prior[0][at, 0] + state.mean[0, o][order]
+    defense = prior[1][at, 0] + state.mean[0, d][order]
+    spread = []
+    for a, b in ((o, o), (d, d), (o, d)):
+        c = state.cov[a, b]
+        spread.append((np.diag(c) - c.mean(1) - c.mean(0) + c.mean())[order])
+    teams = state.mean[0, pure.CONTEXT : pure.FIXED]
     return pure.Snapshot(
-        first.cutoff,
-        max(p.evidence_day for p in parts),
-        first.players,
-        total("offense"),
-        total("defense"),
-        total("team_offense"),
-        total("team_defense"),
-        total("spread", 2),
+        cutoff,
+        seen,
+        players[at],
+        offense - offense.mean(),
+        defense - defense.mean(),
+        teams[: pure.TEAMS].copy(),
+        teams[pure.TEAMS :].copy(),
+        np.column_stack(spread),
     )

@@ -1,4 +1,4 @@
-"""BIL-Joint: three correlated targets, one exact posterior, updated daily (#863)."""
+"""BIL-Joint: three correlated targets, one exact filter, updated daily (#863)."""
 
 from __future__ import annotations
 
@@ -41,72 +41,81 @@ def shots(z: dict[str, Any], seed: int = 9) -> dict[tuple[int, int], float]:
     return dict(zip(keys, change.tolist(), strict=True))
 
 
-def test_the_axes_make_skill_and_noise_diagonal_and_lead_back_to_actual_points() -> None:
-    a = j.axes()
-    np.testing.assert_allclose(a.mix.T @ SKILL @ a.mix, np.eye(3), atol=1e-9)
-    np.testing.assert_allclose(a.mix.T @ NOISE @ a.mix, np.diag(a.noise), atol=1e-6)
-    skill = np.random.default_rng(0).normal(size=(5, 3))
-    np.testing.assert_allclose(skill @ a.mix @ a.back, skill[:, 0], atol=1e-9)
+def test_evidence_is_the_inverse_noise_of_what_was_seen() -> None:
+    f = j.evidence((0, 1, 2))
+    np.testing.assert_allclose(f @ f.T, np.linalg.inv(NOISE), atol=1e-12)
+    g = j.evidence((0, 1))
+    want = np.zeros((3, 3))
+    want[:2, :2] = np.linalg.inv(NOISE[:2, :2])
+    np.testing.assert_allclose(g @ g.T, want, atol=1e-12)
+    # Adding up three separate readings would claim far more than one possession tells.
+    assert (1 / np.diag(NOISE)).sum() > 1.3 * np.ones(3) @ f @ f.T @ np.ones(3)
 
 
-def test_missing_shot_data_never_counts_as_more_evidence_than_there_is() -> None:
-    a = j.axes()
-    known = np.array([[1, 0, 0], [0, 1, 0], j.STAND_IN], dtype=float)
-    true = a.mix.T @ known @ NOISE @ known.T @ a.mix
-    assert np.linalg.eigvalsh(np.diag(a.noise_without) - true).min() > -1e-6
-    # Without the correction two readings would share most of their noise and count it twice.
-    assert np.linalg.eigvalsh(np.diag(np.diag(true)) - true).min() < -100
-
-
-def exact(blocks: list[m.Block], prior: Any, seen: list[int]) -> tuple[Any, Any]:
-    """The posterior from one direct solve over every state and target in ``seen``."""
-    s, q = STILL.filter, len(seen)
+def exact(blocks: list[m.Block], prior: Any, with_shots: bool) -> tuple[Any, Any]:
+    """The posterior at actual points from one direct solve over every state and target."""
+    s = STILL.filter
     size = m.FIXED + 2 * N
-    gram, moment = np.zeros((size, size)), np.zeros((size, q))
-    for b in blocks:
-        at = np.r_[np.arange(m.FIXED), m.FIXED + b.players, m.FIXED + N + b.players]
-        gram[np.ix_(at, at)] += b.gram
-        moment[at] += b.moment[:, seen]
-    inverse = np.linalg.inv(NOISE[np.ix_(seen, seen)])
-    # Skill: actual points first, then whatever else is seen.
-    variance = np.r_[np.full(m.FIXED - 60, 1e4), np.full(60, s.entry_team),
+    variance = np.r_[1e4, np.full(m.CONTEXT - 1, 100.0), np.full(2 * m.TEAMS, s.entry_team),
                      np.full(N, s.entry_offense), np.full(N, s.entry_defense)]  # fmt: skip
-    variance[1:9] = 100.0
-    start = np.vstack([np.zeros((m.FIXED, 3)), *(s.shrink * p for p in prior)])[:, seen]
-    weight = np.kron(np.diag(1 / variance), np.linalg.inv(SKILL[np.ix_(seen, seen)]))
-    cov = np.linalg.inv(np.kron(gram, inverse) + weight)
-    mean = cov @ ((moment @ inverse).ravel() + weight @ start.ravel())
-    return mean.reshape(size, q)[:, 0], cov.reshape(size, q, size, q)[:, 0, :, 0]
+    start = np.vstack([np.zeros((m.FIXED, 3)), *(s.shrink * p for p in prior)])
+    known = np.kron(np.diag(1 / variance), np.linalg.inv(SKILL))
+    pull = known @ start.ravel()
+    for b in blocks:
+        seen = [0, 1, 2] if with_shots and b.regular else [0, 1]
+        inverse = np.zeros((3, 3))
+        inverse[np.ix_(seen, seen)] = np.linalg.inv(NOISE[np.ix_(seen, seen)])
+        at = np.r_[np.arange(m.FIXED), m.FIXED + b.players, m.FIXED + N + b.players]
+        gram, moment = np.zeros((size, size)), np.zeros((size, 3))
+        gram[np.ix_(at, at)] = b.gram
+        moment[at] = b.moment
+        known += np.kron(gram, inverse)
+        pull += (moment @ inverse).ravel()
+    cov = np.linalg.inv(known)
+    return (cov @ pull).reshape(size, 3)[:, 0], cov.reshape(size, 3, size, 3)[:, 0, :, 0]
 
 
-def rated(regular: bool, with_shots: bool) -> tuple[m.Snapshot, Any, Any]:
-    z = three(2005, [MONDAY], 5, regular)
-    blocks = j.season_blocks(2005, z, PLAYERS, shots(z) if with_shots else {})
+def rated(with_shots: bool, change_shots_prior: float = 0.0) -> tuple[m.Snapshot, Any, Any]:
+    """Ratings after a regular-season day and a playoff day."""
+    blocks = []
+    for day, regular in ((MONDAY, True), (MONDAY + 1, False)):
+        z = three(2005, [day], 5 + day % 7, regular)
+        blocks += j.season_blocks(2005, z, PLAYERS, shots(z) if with_shots else {})
     rng = np.random.default_rng(1)
     prior = rng.normal(size=(N, 3)), rng.normal(size=(N, 3))
-    held = {d: prior for d in (MONDAY, MONDAY + 1)}
+    prior[0][:, 2] += change_shots_prior * np.arange(N)
+    held = {d: prior for d in (MONDAY, MONDAY + 1, MONDAY + 2)}
     got = j.joint_ratings(
-        blocks, held, PLAYERS, [(2005, MONDAY + 1)], [2005] if with_shots else [], STILL
-    )[MONDAY + 1]
+        blocks, held, PLAYERS, [(2005, MONDAY + 2)], [2005] if with_shots else [], STILL
+    )[MONDAY + 2]
     return got, blocks, prior
 
 
-def test_three_filters_equal_one_joint_solve_with_correlated_targets() -> None:
-    got, blocks, prior = rated(True, True)
-    mean, cov = exact(blocks, prior, [0, 1, 2])
+@pytest.mark.parametrize("with_shots", [True, False])
+def test_the_filter_equals_one_direct_solve(with_shots: bool, monkeypatch: Any) -> None:
+    """Also with playoff days, which never have the third target."""
+    monkeypatch.setattr(j, "_drift", lambda *_: None)
+    got, blocks, prior = rated(with_shots)
+    mean, cov = exact(blocks, prior, with_shots)
     o, d = np.arange(m.FIXED, m.FIXED + N), np.arange(m.FIXED + N, m.FIXED + 2 * N)
     np.testing.assert_allclose(got.offense, mean[o] - mean[o].mean(), atol=1e-6)
     np.testing.assert_allclose(got.defense, mean[d] - mean[d].mean(), atol=1e-6)
     np.testing.assert_allclose(got.team_offense, mean[9:39], atol=1e-6)
-    np.testing.assert_allclose(got.spread, np.c_[cov[o, o], cov[d, d], cov[o, d]], atol=1e-6)
+    # The variances describe the ratings as reported: averaging zero.
+    center = np.eye(N) - 1 / N
+    parts = [np.diag(center @ cov[np.ix_(a, b)] @ center) for a, b in ((o, o), (d, d), (o, d))]
+    np.testing.assert_allclose(got.spread, np.column_stack(parts), atol=1e-6)
 
 
-def test_uncertainty_is_not_understated_without_shot_data() -> None:
-    got, blocks, prior = rated(False, False)
-    _, cov = exact(blocks, prior, [0, 1])
-    o, d = np.arange(m.FIXED, m.FIXED + N), np.arange(m.FIXED + N, m.FIXED + 2 * N)
-    assert (got.spread[:, 0] >= cov[o, o] - 1e-9).all()
-    assert (got.spread[:, 1] >= cov[d, d] - 1e-9).all()
+def test_the_shots_prior_does_nothing_where_shots_were_never_seen() -> None:
+    np.testing.assert_allclose(rated(False)[0].offense, rated(False, 5.0)[0].offense, atol=1e-9)
+    assert np.abs(rated(True)[0].offense - rated(True, 5.0)[0].offense).max() > 1e-3
+
+
+def test_the_box_prior_still_accepts_no_blocks() -> None:
+    table = np.ones((N, 4), dtype=np.float32)
+    ((o, d),) = m.stream_box_prior([], [(2005, MONDAY, table)]).values()
+    assert o.shape == d.shape == (N,) and not o.any() and not d.any()
 
 
 def test_blocks_hold_three_leverage_weighted_targets() -> None:
@@ -211,7 +220,7 @@ def test_a_prior_carries_forward_only_within_its_season() -> None:
 def test_verdict(delta: float, high: float, loss: float, beats: bool, replaces: bool) -> None:
     bases = ("v10", "weekly", "daily")
     card = {
-        "arms": {"joint": {"win_log_loss": loss}} | {b: {"win_log_loss": 0.0} for b in bases},
+        "arms": {"joint": {"win_log_loss": 0.6 + loss}} | {b: {"win_log_loss": 0.6} for b in bases},
         "paired": {f"joint_minus_{b}": {"delta_rmse": delta, "ci95": [-1.0, high]} for b in bases},
     }
     for got in run.verdict({"combined": card}).values():
@@ -238,12 +247,24 @@ def test_only_862s_committed_run_is_accepted_as_the_reference(
         run.references(tmp_path, "x")
 
 
+def test_the_723_controls_must_be_v10s_sealed_ones(tmp_path: Path, monkeypatch: Any) -> None:
+    path = tmp_path / "predictions.json"
+    rows = [{"game_id": 1, "v10": 1.0, "ten": 2.0}]
+    path.write_text(json.dumps({"rows": rows}))
+    record = json.dumps({"predictions_sha256": run.digest(path)}).encode()
+    monkeypatch.setattr(run.weekly, "committed", lambda _: record)
+    assert run.control_rows(path) == rows
+    path.write_text(json.dumps({"rows": [{**rows[0], "ten": 2.5}]}))  # v10 itself unchanged
+    with pytest.raises(ValueError, match="sealed ones"):
+        run.control_rows(path)
+
+
 def test_the_model_uses_only_the_approved_linear_algebra() -> None:
-    """#691: Cholesky from NumPy and triangular solves only."""
+    """#691: Cholesky from NumPy, triangular solves and plain products only."""
     source = Path(j.__file__).read_text()
     called = {
         ast.unparse(n.func) for n in ast.walk(ast.parse(source))
         if isinstance(n, ast.Call) and "linalg" in ast.unparse(n.func)
     }  # fmt: skip
-    assert called == {"np.linalg.cholesky", "np.linalg.eigh"}
+    assert called == {"np.linalg.cholesky"}
     assert "from scipy.linalg import solve_triangular" in source

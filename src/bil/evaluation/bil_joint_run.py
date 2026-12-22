@@ -162,6 +162,15 @@ def references(folder: Path, record: str) -> Forecasts:
     return {k: {g: Forecast(*v) for g, v in sealed[k].items()} for k in REFERENCES}
 
 
+def control_rows(path: Path) -> list[Any]:
+    """v10's Stress forecasts and the three #723 controls, checked against v10's own record."""
+    want = json.loads(weekly.committed("docs/research/v3-xrapm-v10-stress.json"))
+    if digest(path) != want["predictions_sha256"]:
+        raise ValueError("the #723 controls are not v10's sealed ones")
+    rows: list[Any] = json.loads(path.read_text())["rows"]
+    return rows
+
+
 def pairs() -> list[tuple[str, str]]:
     return [(k, b) for k in (CANDIDATE, BLENDED) for b in (*REFERENCES, "v10")]
 
@@ -172,12 +181,12 @@ def verdict(stress: Mapping[str, Any]) -> dict[str, Any]:
     out = {}
     for base in ("v10", *REFERENCES):
         pair = card["paired"][f"{CANDIDATE}_minus_{base}"]
-        loss = card["arms"][CANDIDATE]["win_log_loss"] - card["arms"][base]["win_log_loss"]
-        held = loss <= 0.001
+        mine, other = (card["arms"][k]["win_log_loss"] for k in (CANDIDATE, base))
+        held = mine <= other + 0.001
         out[base] = {
             "delta_rmse": pair["delta_rmse"],
             "ci95": pair["ci95"],
-            "delta_log_loss": loss,
+            "delta_log_loss": mine - other,
             "beats": pair["ci95"][1] < 0 and held,
             "may_replace": pair["delta_rmse"] <= 0.01 and pair["ci95"][1] <= 0.03 and held,
         }
@@ -235,7 +244,7 @@ def run_stress(paths: argparse.Namespace) -> dict[str, Any]:
     v10, gap = weekly.control(shared, paths.suite, paths.core, weekly._sealed_v10(paths.v10))
     scored = {"v10": v10, **earlier, **built.forecasts}
     drift = max(weekly.largest_gap(f, sealed[k], f"{k} on DEV data") for k, f in scored.items())
-    rows = json.loads(paths.sealed.read_text())["rows"]
+    rows = control_rows(paths.sealed)
     gap = max(
         gap,
         weekly.largest_gap(v10, {r["game_id"]: r["forecasts"]["candidate"] for r in rows}, "v10"),

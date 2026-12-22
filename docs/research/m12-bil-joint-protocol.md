@@ -24,10 +24,10 @@ replace both?
 - **Skill.** A player has one scoring impact, and all three targets measure it. `luck` and `shots` miss some real skill, so each also carries a lasting gap of
   its own, with 0.3 times the variance of the shared part. The rating is the shared part, which is skill at actual points.
 - **Noise.** The three readings describe the same play, so their noise is correlated, 0.71 to 0.92. The model knows this. That is what stops it counting a possession three times.
-- **Exact.** A fixed change of axes turns the problem into three independent filters. A test shows that they give the same ratings and
-  uncertainty as one direct solve of the full three-target model.
-- **No shot data** (before 2014-15, in 2017-18, and in playoffs). The third target becomes the average of the other two, as in v10's playoffs. The noise is then set to an
-  upper bound, so evidence can be undercounted but never double counted.
+- **Exact.** The filter tracks every player and team at all three targets together. A test shows that it gives the same ratings and uncertainty as one direct
+  solve, with and without shot data.
+- **No shot data** (before 2014-15, in 2017-18, and in playoffs). The filter learns from `actual` and `luck` only. It does not fill in the third target. The box prior's
+  fit still needs a third column there and uses the average of the other two, as in v10's playoffs.
 
 **Anchored on box priors.** A rating is 0.85 times a box prior plus a tracked difference. Offense and defense have separate priors. The prior is the average of two:
 
@@ -40,7 +40,7 @@ A box score moves the prior and a possession moves the tracked difference. Posse
 leverage weights. Playoffs count fully. These variances are #859's, chosen on 2008-09 to 2017-18, except the starting ones: 0.35 for offense and 1.0 for defense.
 
 **In v10's head.** The joint rating replaces the whole consensus: the net rating and the three side features `warm_net`, `warm_od_asym` and `od_prod_diff`. Everything else is
-v10. Players with no possessions in 450 days get the 15th percentile, as in v10.
+v10. Players the model does not hold get the 15th percentile, as in v10. A player is dropped at the start of a season if they have had no possessions in the last 450 days.
 
 **Not used:** Core6, SDV, EPM or any other published rating, and odds. The run refuses a data folder that holds Core6 or SDV ratings.
 
@@ -82,7 +82,7 @@ shared scorecard for each arm and period.
 **Closing line (#671), run last from the sealed forecasts,** as in #859. This is a diagnostic only.
 
 **Player ratings.** Both runs write every player's offense, defense, net and standard errors for each game day to a private file, for M13 (#797).
-The standard errors are the filter's own times 1.4. In 2018-19 to 2022-23, later possessions put players about 1.9 times further from their ratings, in variance, than the
+The standard errors describe ratings that average zero across the league, and are the filter's own times 1.4. In 2018-19 to 2022-23, later possessions put players about 1.9 times further from their ratings, in variance, than the
 filter expected (1.2 to 2.6 across eight checks). Wider variances inside the filter made its ratings worse, so only the reported error is scaled. It affects no forecast.
 
 ## What was known beforehand

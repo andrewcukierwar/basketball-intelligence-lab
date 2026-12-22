@@ -313,7 +313,6 @@ class Block:
     moment: FloatArray  # against half actual, half luck-adjusted points, or against given targets
     team_of: dict[int, int]  # position -> team last played for
     regular: bool = True
-    noise: float | None = None  # one possession's variance, if not the setting's
 
 
 def panel_seasons(panel: Path, last_season: int) -> tuple[IntArray, dict[int, dict[str, Any]]]:
@@ -470,7 +469,7 @@ def stream_box_prior(
     ]
     penalty[[CONTEXT - 1, CONTEXT - 1 + k]] = 1e6  # the constant feature
     by_week = {w: list(b) for w, b in groupby(sorted(blocks, key=_order), key=lambda b: b.week)}
-    shape = blocks[0].moment.shape[1:]  # empty for one target
+    shape = blocks[0].moment.shape[1:] if blocks else ()  # empty for one target
     done = np.zeros((size - 1, size - 1)), np.zeros((size - 1, *shape))
     gram, moment = np.zeros((size, size)), np.zeros((size, *shape))
     current = None
@@ -516,7 +515,7 @@ class Snapshot:
     defense: FloatArray
     team_offense: FloatArray  # in NBA team id order
     team_defense: FloatArray
-    # Each player's variance of offense, of defense, and their covariance.
+    # Each player's variance of offense, of defense, and their covariance (joint model only).
     spread: FloatArray = field(default_factory=lambda: np.zeros((0, 3)))
 
 
@@ -580,11 +579,10 @@ def _absorb(state: _State, b: Block, prior: tuple[FloatArray, FloatArray], s: Se
     now = state.mean[cols].copy()
     now[FIXED : FIXED + m] += prior[0][b.players]
     now[FIXED + m :] += prior[1][b.players]
-    noise = s.noise if b.noise is None else b.noise
-    slope = (b.moment - b.gram @ now) / noise
+    slope = (b.moment - b.gram @ now) / s.noise
     part = state.cov[:, cols]
     root = np.linalg.cholesky(part[cols] + 1e-9 * np.eye(cols.size))
-    inner = root.T @ (b.gram @ root) / noise
+    inner = root.T @ (b.gram @ root) / s.noise
     inner[np.diag_indices_from(inner)] += 1.0
     lower = np.linalg.cholesky(inner)
     u = solve_triangular(root, part.T, lower=True, check_finite=False)
@@ -667,7 +665,6 @@ def _snapshot(
     offense = prior[0][at] + state.mean[FIXED : FIXED + k][order]
     defense = prior[1][at] + state.mean[FIXED + k :][order]
     teams = state.mean[CONTEXT:FIXED]
-    o, d = FIXED + order, FIXED + k + order
     return Snapshot(
         cutoff,
         seen,
@@ -676,7 +673,6 @@ def _snapshot(
         defense - defense.mean(),
         teams[:TEAMS].copy(),
         teams[TEAMS:].copy(),
-        np.column_stack([state.cov[o, o], state.cov[d, d], state.cov[o, d]]),
     )
 
 
