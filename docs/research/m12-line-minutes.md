@@ -6,6 +6,8 @@
 **Answer: yes.** Minutes learned only from players who appeared improve all eight stats in every period. They replace v10's projection as the
 offline choice for [stat lines](m12-player-lines-v2.md).
 
+**Update (#845):** adding the [opponent, form and home court](m12-line-context.md) improves these lines by a further 0.2%.
+
 ## Results
 
 Change against #792's lines, averaged over the eight stats, on players who appeared. CRPS scores the whole forecast range; lower is better.

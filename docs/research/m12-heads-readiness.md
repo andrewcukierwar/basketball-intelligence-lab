@@ -11,7 +11,7 @@ Results are for 2023-24 to 2025-26 unless noted.
 | Head | Main score, against its baseline | Calibration | Known failures |
 | --- | --- | --- | --- |
 | [Totals](m12-totals-head.md) (#791) | RMSE 18.21 against 18.72 | 80% ranges hold 80.1% | blowouts under-forecast: 18.9% against 21.0% |
-| [Player lines](m12-player-lines-v2.md) (#792), with [learned minutes](m12-line-minutes.md) (#837) | points RMSE 5.85 against 6.10; all eight stats better | ranges within one point of their own target | rebound boost for absent teammates unclear on later seasons |
+| [Player lines](m12-player-lines-v2.md) (#792), with [learned minutes](m12-line-minutes.md) (#837) and [opponent inputs](m12-line-context.md) (#845) | points RMSE 5.85 against 6.10; all eight stats better | ranges within one point of their own target | rebound boost for absent teammates unclear on later seasons |
 | [Joint simulator](m12-anchored-sim.md) (#795), with [learned minutes](m12-sim-minutes.md) (#839) | points + rebounds + assists CRPS 4.11 against 4.24 before #839 | total 81.2%, margin 80.1% | home and away score-error correlation 0.338 against 0.276 real; most combined ranges 1–3 points too narrow |
 | [Partial and live games](m12-live.md) (#796) | live log loss 0.4395 against 0.4904 for clock and score | win chances within about 1.3 points in every tenth | starters add nothing to quarter or half forecasts; clutch margin ranges too narrow |
 | [Actual impact](m12-actual.md) (#794) | descriptive; reconciles every game from 2021-22 to 2025-26 | mean shot value within 0.05 points in each tenth of forecasts | unallocated points narrowly over the limit in two seasons |
