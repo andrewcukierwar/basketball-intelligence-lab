@@ -72,3 +72,18 @@ balance; players sum to their team. A failed draw stops the run. Nothing is resc
 
 Every result is reported, including failures. Intervals use a week-clustered bootstrap (10,000 draws, seed 535). No
 market line is used.
+
+## Changes made while fitting, before the stress run
+
+Fitting on development showed that the first design could not match real games. No stress game had been scored.
+
+- **Leads shrink.** Independent possessions alone give a team variance of about 144, above the real 127, and margins far
+  too wide. The game is now played in quarters, and a fitted share of any lead beyond the expected one is given back in
+  the next quarter. This replaces the per-team shooting level.
+- **Fast games are less efficient.** Real development games score about 155 more points per unit of extra pace, not the
+  226 of a proportional rule. A fitted pace drag replaces the shared shooting level, which had fitted to zero.
+- **Regulars' minutes move together.** A shared rotation term was added for players over about 20–26 minutes.
+- **Assist weights** now allow for a scorer not being able to assist himself. Without this, playmakers were too low.
+- Non-shooting fouls are limited to what the active players can commit. This matters only in extreme overtime draws.
+- `no_shared` has no shared pace, drag or whistle and is fitted separately to the same team variance.
+- Development scores were looked at while making these changes. Only stress is a test.
