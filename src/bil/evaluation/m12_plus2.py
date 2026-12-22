@@ -154,6 +154,8 @@ def run(
             for name, fc in forecasts.items()
         },
     )
+    # every arm's game signal, so #781 can choose arms walk-forward on development
+    np.savez(output / "signals.npz", game_id=np.array([g.game_id for g in games]), **signals)
     if chosen != "replica":
         export_ratings(output / "ratings.parquet", adapters[chosen], days)
     record = {
@@ -174,6 +176,7 @@ def run(
         "closer_to_xrapm_than_replica": drift,
         "players": cards,
         "predictions_sha256": digest(output / "predictions.json"),
+        "signals_sha256": digest(output / "signals.npz"),
         "commit": _git_head(),
         "runtime_seconds": time.monotonic() - started,
     }
