@@ -1,5 +1,7 @@
 # Ten Plus families (#769-#778)
 
+> **Superseded on 2026-12-21** by [m12-plus-v2.md](m12-plus-v2.md) (ADR-0091). Kept as the record of the first delivery.
+
 `retrospective_exposed`, `prospective_claim: false`. Protocol and the variant addendum:
 [m12-frontier-protocol.md](m12-frontier-protocol.md). Full scorecards:
 [m12-frontier-plus.json](m12-frontier-plus.json). Code: `bil.models.m12_plus`,

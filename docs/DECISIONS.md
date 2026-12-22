@@ -1630,3 +1630,11 @@ V2 remains the event source of record.
 - **Unchanged:** ADR-0051, the agent ban on NBA hosts, the trial freeze and frozen pins. No model is retrained before the 2027-01-01 trial.
 - **Links:** [#672](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/672), [record](research/boxscore-tracking-hustle-capture.md#6-tracking-from-the-sportsdataverse-raw-mirror-2026-12-21), ADR-0051, ADR-0089
 
+## ADR-0091 — Replace the shared Frontier 2.0 wrapper with ten estimator-native rebuilds (#764)
+
+- **December 21, 2026 · Experimental.** The maintainer rejected the first Frontier 2.0 delivery (#769–#779): one shared possession ridge around ten replicas. Each family is rebuilt inside its own estimator in `bil.models.plus2` (#810–#819), and #814 blends their ratings before one game head.
+- **Decision.** The v2 families and `all10_stacking` replace the first Plus models and ensemble as research challengers. The first versions stay as comparisons. Only data loading, linear algebra and scoring are shared.
+- **Decision.** History starts in 2002-03 where a family benefits, 1996-97 for box scores, and 2014-15 otherwise. 2002-03 is never a label season (ADR-0045), and 1996–2001 play-by-play stays out (ADR-0068).
+- **Evidence.** Nine of ten families clearly beat their replicas on stress; BPM+ is clearly worse. The ensemble scores 13.7290 on stress, against 13.7058 for xRAPM v10 and 13.7514 for the first ensemble. Neither difference is clear.
+- **Consequence.** v10 stays the research reference. Nothing is promoted, installed or enrolled, and nothing earns prospective credit.
+- **Links:** [protocol](research/m12-frontier-protocol.md), [families](research/m12-plus-v2.md), [ensemble](research/m12-frontier-ensemble-v2.md), ADR-0045, ADR-0068
