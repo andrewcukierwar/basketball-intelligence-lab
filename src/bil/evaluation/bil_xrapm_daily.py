@@ -10,6 +10,7 @@ from __future__ import annotations
 import inspect
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -58,23 +59,55 @@ def capture(
     got: dict[str, Any] = {}
     base = weekly.capture(shared, data, ratings, panel, got, _LOCALS)
     bio = load_causal_player_bio(data, max(w.season for w in base.weeks))
+    got["events"] = known_events(got["events"], got["first_seen"])
     days: dict[tuple[int, int], list[int]] = {}
     for g in got["pool_warm"]:
         days.setdefault((g.season, g.day.toordinal()), []).append(g.game_id)
+    seasons = sorted({y for y, _ in days})
+    fits = _box_fits(got, seasons, bio)
     weeks = []
-    for season in sorted({y for y, _ in days}):
+    for season in seasons:
         cutoffs = sorted(k for k in days if k[0] == season)
         table = _features(got, cutoffs, bio)
         for key in cutoffs:
             features, mask = table[key]
             active = np.flatnonzero(mask)
             priors = []
-            for spm in (got["spm_l"], got["spm_a"], got["spm_b"]):
-                o, d = (features[active] @ spm[season][k] for k in (0, 1))
+            for fit in fits[season]:
+                o, d = (features[active] @ beta for beta in fit)
                 priors.append((o - np.mean(o), d - np.mean(d)))
             weeks.append(st.Week(season, key[1], tuple(days[key]), active, tuple(priors)))
     blocks = _daily_blocks()(panel, got["xpts_by_yr"], got["seasons"], got["all_teams"])[4]
     return base, replace(base, team_blocks=tuple(sorted(blocks.items())), weeks=tuple(weeks))
+
+
+def known_events(events: Sequence[Any], first_seen: Mapping[int, int]) -> list[Any]:
+    """Box scores of players already seen in the possession panel by that date.
+
+    v10 indexes every player in any loaded season, so a box score can count years before the
+    player's first possession there, because of a season not yet played. #859 keeps that quirk to
+    match v10. The daily arms leave those box scores out for good.
+    """
+    return [e for e in events if first_seen.get(e[3], e[1] + 1) <= e[1]]
+
+
+def _box_fits(got: Mapping[str, Any], seasons: Sequence[int], bio: Any) -> dict[int, list[Any]]:
+    """v10's box-prior coefficients for luck-adjusted, actual and blended points, refitted."""
+    first = xr.XRAPM_SPM_FIRST_TRAIN
+    starts = [(y, date(y, 10, 1).toordinal()) for y in range(first, seasons[-1])]
+    table = _features(got, starts, bio)
+    n = len(got["all_pids"])
+    gram: dict[int, Any] = {}
+    moments: list[dict[int, FloatArray]] = [{}, {}, {}]
+    for y, _ in starts:
+        blocks = [b for (year, _), b in got["sorted_reg"] if year == y]
+        gram[y] = sum((b[0] for b in blocks[1:]), blocks[0][0]).tocsr()
+        for k, held in enumerate(moments):
+            held[y] = np.sum([b[1 + k] for b in blocks], axis=0)
+    return {
+        y: [v10._fit_xspm_weights_asym(y, table, gram, held, 9, 9 + n) for held in moments]
+        for y in seasons
+    }
 
 
 def _features(got: Mapping[str, Any], cutoffs: Sequence[tuple[int, int]], bio: Any) -> Any:
@@ -170,8 +203,10 @@ def past_weights(
 ) -> dict[int, float]:
     """The Kalman's share in each game, from both ratings' errors in games known before that week.
 
+    A week starts on its first game day, as in v10's head, which need not be a Monday.
+
     ``xrapm`` and ``kalman`` are walk-forward forecasts that use one rating alone. The share that
-    minimizes past squared error is averaged with ``NEUTRAL`` by number of games.
+    minimizes past squared error is averaged with ``NEUTRAL`` by number of games, then cut to 0-1.
     """
     season = np.array([g.season for g in games])
     week = np.array([g.week_monday_ord for g in games])
@@ -190,7 +225,8 @@ def past_weights(
         share = NEUTRAL
         if n >= MIN_GAMES:
             gap = (a - b)[past]
-            best = float(a[past] @ gap / (gap @ gap))
+            spread = float(gap @ gap)
+            best = float(a[past] @ gap) / spread if spread > 0 else NEUTRAL
             share = min(1.0, max(0.0, (n * best + PRIOR_GAMES * NEUTRAL) / (n + PRIOR_GAMES)))
         out.update({games[i].game_id: share for i in np.flatnonzero(now).tolist()})
     return out

@@ -3,7 +3,7 @@
 **Evidence:** `retrospective_exposed`, `prospective_claim: false`. **Original** model, **Experimental** result.
 Written after the DEV work below and before any arm built here was scored on 2023-24 to 2025-26 or against a closing line.
 
-**Question.** #859's model updates its ratings on Mondays and blends xRAPM and the Kalman filter at a fixed 2/3 and 1/3. Do daily
+**Question.** #859's model updates its ratings once a week and blends xRAPM and the Kalman filter at a fixed 2/3 and 1/3. Do daily
 ratings, or weights learned from past games, forecast better?
 
 **Answer on DEV: no clear gain from either.** Daily ratings score 0.004 better on DEV and 0.001 worse over five seasons. Both are well inside
@@ -13,25 +13,29 @@ noise. Learned weights change scores by about 0.001.
 
 | Arm | Ratings updated | Kalman weight |
 | --- | --- | --- |
-| `weekly` (#859's `xrapm4_kalman`) | Monday | 1/3 |
+| `weekly` (#859's `xrapm4_kalman`) | once a week | 1/3 |
 | `daily` | every game day | 1/3 |
-| `weekly_weighted` | Monday | learned |
+| `weekly_weighted` | once a week | learned |
 | `daily_weighted` | every game day | learned |
 
 Everything else is #859's model: projected minutes, weekly scale matching, margin head, shot-quality stage and win probability fit. The
-scale matching, the head and the learned weight are still refitted on Mondays in every arm.
+scale matching, the head and the learned weight are still refitted once a week in every arm, on the week's first game day. Weeks run Monday to Sunday.
 
 **Daily** applies to both parts. For each day with games, xRAPM is solved again on possessions from earlier days only, with its box prior's
-features rebuilt as of that day. The Kalman filter and its box prior absorb possessions through the day before. Nothing from a game's own
-day is used.
+features rebuilt as of that day. v10 counts a box score one day late, so those features stop two days before the game. The Kalman filter and
+its box prior use everything through the day before. Nothing from a game's own day is used.
 
-**The learned weight** is the least-squares share for the Kalman, between 0 and 1, pulled toward one half:
+**One correction in the daily arms.** v10 lists players from every loaded season, so a player's box scores can count before their first possession in
+the panel, only because a later season is loaded. Independent review found one such case. The daily arms leave out box scores from before a player's first
+regular-season possession, and refit xRAPM's box prior without them. `weekly` keeps the quirk, because it must reproduce #859.
+
+**The learned weight** is the least-squares share for the Kalman, pulled toward one half and then cut to between 0 and 1:
 
 `w = (n × w_past + 2000 × 0.5) / (n + 2000)`
 
-- `w_past` is the share that would have minimized squared margin error over the `n` earlier games since 2016-17. A game counts under v10's
-  own rule for its head, which leaves out games played the day before the Monday cutoff.
-- With fewer than 200 earlier games, `w` is one half.
+- `w_past` is the share that would have minimized squared margin error over the `n` earlier games since 2016-17, with no limits on it. A game counts under v10's
+  own rule for its head: its date plus one must come before the week's first game day.
+- With fewer than 200 earlier games, or if both forecasts were always the same, `w` is one half.
 - 2,000 games makes the pull about as strong as believing beforehand that the weight is 0.5 give or take 0.2. Five-season scores were flat
   from 500 to 20,000, so DEV did not pick this number.
 - It is a minimum-variance weight on forecast errors. The same share is used for the ratings and for the side features.
