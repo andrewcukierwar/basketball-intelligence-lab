@@ -50,3 +50,14 @@ def test_extra_columns() -> None:
     assert [got[a].shape[1] for a in lc.ARMS] == [0, 1, 1, 3]
     assert got["all"][0].tolist() == [2.0, 0.5, 0.5]
     assert got["all"][1].tolist() == [2.0, 0.5, -0.5]
+
+
+def test_opponent_input_formula() -> None:
+    rows = made([20.0, 10.0, 10.0, 10.0, 10.0, 10.0])
+    k = lc.MEMORY
+    # Before game 3: B allowed 20 once. A allowed 10, then 10. C allowed 10.
+    pool_got = 20 + (10 * k + 10) + 10
+    pool_due, pool_games = 10 + (10 * k + 10) + 10, 1 + (k + 1) + 1
+    league, prior = pool_got / pool_due, 5 * pool_due / pool_games
+    want = (20 + prior * league) / (10 + prior) - league
+    assert lc.allowed(rows)[4, 0] == pytest.approx(want)

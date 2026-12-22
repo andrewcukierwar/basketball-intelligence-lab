@@ -1,7 +1,7 @@
 # Agent run: opponent, form and home court in the stat lines
 
 - **Date:** 2026-12-22
-- **Status:** Awaiting review
+- **Status:** Completed, pending merge
 - **Related issues:** #845 (follows #837)
 - **Branch / commit / PR:** `claude/issue-845-line-context`
 
@@ -24,6 +24,7 @@ Test three simple inputs in the player stat lines. Offline, no odds or published
 | --- | --- |
 | #837's CRPS and RMSE, every stat, period and season | reproduced within 1e-9 (enforced) |
 | Full tests, ruff, mypy | Pass |
+| Review by GPT-6.3 Astra (medium) | No leakage or calculation problem. One rounding error in the report, fixed; its suggested formula test added |
 
 - **Private outputs:** `bil-frontier-out/845/run1`.
 

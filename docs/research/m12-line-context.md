@@ -30,7 +30,7 @@ All three passed the rule, which used 99% intervals; `all` had the lowest CRPS. 
 | Turnovers | 1.146 | 1.142 | −0.34% [−0.40, −0.29] | −0.31% [−0.38, −0.25] | 93.6% (93.6%) |
 | Personal fouls | 1.301 | 1.300 | −0.17% [−0.19, −0.14] | −0.13% [−0.16, −0.10] | 92.4% (92.5%) |
 
-"Should be" is the chance the forecast itself gives that range. All are within 0.2 points of it.
+"Should be" is the chance the forecast itself gives that range. All are within 0.23 points of it.
 
 - **Turnovers, blocks and steals gain most.** Those depend heavily on the other team.
 - **Points gain least.** #791's expected team totals already carry the opponent's scoring defence.
@@ -40,6 +40,6 @@ All three passed the rule, which used 99% intervals; `all` had the lowest CRPS. 
 
 - The gain is about a seventh of what #837's minutes brought.
 - The memory of 20 games and the prior of five games were set once and not tuned.
-- The opponent input treats every position alike. It does not know who will guard whom.
+- The opponent input counts only players who had a pregame projection, and treats every position alike. It does not know who will guard whom.
 - The [simulator](m12-sim-minutes.md) still uses #837's lines.
 - No player prop prices were compared, so this says nothing about beating a market. A sealed live test is still needed.
