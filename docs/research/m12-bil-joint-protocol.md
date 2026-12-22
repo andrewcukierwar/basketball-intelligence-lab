@@ -6,7 +6,7 @@ Written after the DEV work below and before this model was scored on 2023-24 to 
 **Question.** #859 and #862 blend two estimators that learn from the same possessions: xRAPM, and a Kalman filter with one target. Can one model
 replace both?
 
-**Answer on DEV: yes, at about the same accuracy.** The joint model scores 12.975 on DEV and 13.074 over five seasons. #862's daily blend scores 12.972 and 13.070, and v10 scores
+**Answer on DEV: yes, at about the same accuracy.** The joint model scores 12.974 on DEV and 13.073 over five seasons. #862's daily blend scores 12.972 and 13.070, and v10 scores
 12.953 and 13.055. It is simpler and explains possessions slightly better, but it does not forecast games better.
 
 ## The model
@@ -82,8 +82,9 @@ shared scorecard for each arm and period.
 **Closing line (#671), run last from the sealed forecasts,** as in #859. This is a diagnostic only.
 
 **Player ratings.** Both runs write every player's offense, defense, net and standard errors for each game day to a private file, for M13 (#797).
-The standard errors describe ratings that average zero across the league, and are the filter's own times 1.4. In 2018-19 to 2022-23, later possessions put players about 1.9 times further from their ratings, in variance, than the
-filter expected (1.2 to 2.6 across eight checks). Wider variances inside the filter made its ratings worse, so only the reported error is scaled. It affects no forecast.
+The standard errors describe ratings that average zero across the league, and are the filter's own times 1.4. In 2018-19 to 2022-23, later possessions put players
+about 1.9 times further from their ratings, in variance, than the filter expected (1.2 to 2.6 across eight checks). For half the checks the later possessions were scored
+on `luck`, so part of that excess is the gap between targets. Wider variances inside the filter made its ratings worse, so only the reported error is scaled. It affects no forecast.
 
 ## What was known beforehand
 
@@ -110,12 +111,14 @@ sealed DEV file has the final scores.
 | Joint, gaps on `luck` and `shots` only† | 12.976 | 13.076 | 1,484 |
 | The same with a simpler prior† | 12.983 | 13.075 | 1,485 |
 | The same with leverage weights† | 12.981 | 13.074 | 1,484 |
-| The same with the bound on evidence† (the model above) | 12.978 | 13.075 | 1,484 |
-| **The model above, daily: `joint`** | 12.975 | 13.074 | 1,485 |
+| First full version, daily: stand-in third target where shots are missing | 12.975 | 13.074 | 1,485 |
+| **The model above, daily: `joint`** | 12.974 | 13.073 | 1,485 |
 | 2/3 daily xRAPM and 1/3 joint: `xrapm_joint` | 12.965 | 13.065 | |
 
 - **The joint model holds nearly all of xRAPM's information.** Adding xRAPM to it raises the possession gain only from 1,485 to 1,488. On games, a regression still gives
-  xRAPM about 40% of the weight, with wide error bars. This was not explained.
+  xRAPM about 40% of the weight, with wide error bars. This was not explained. Both were measured on the first full version.
+- **The first full version was wrong where shot data is missing.** It put the average of the other two targets in the third one's place and treated it as a
+  measurement of `shots`. Independent review caught this before Stress. The filter now uses only what was observed. Scores barely moved.
 - **Assuming one skill with no gaps failed badly.** It trusts `shots` too much, because that target is quiet but misses real skill.
 - **The simpler prior** drops an extra correction with v10's 82 features. It scored the same.
 - **Settings are flat.** About 25 one-at-a-time changes to the gaps, noise, starting variance, seasonal and daily growth, trades, team variance, prior weight and
