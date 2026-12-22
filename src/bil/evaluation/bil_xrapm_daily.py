@@ -53,10 +53,13 @@ def _daily_blocks() -> Any:
 
 
 def capture(
-    shared: fr.Shared, data: Path, ratings: Path, panel: Path
+    shared: fr.Shared, data: Path, ratings: Path, panel: Path, got: dict[str, Any] | None = None
 ) -> tuple[st.Inputs, st.Inputs]:
-    """#859's weekly inputs, and the same with one entry per game day."""
-    got: dict[str, Any] = {}
+    """#859's weekly inputs, and the same with one entry per game day.
+
+    ``got`` receives the solver's locals, for the joint model (#863).
+    """
+    got = {} if got is None else got
     base = weekly.capture(shared, data, ratings, panel, got, _LOCALS)
     bio = load_causal_player_bio(data, max(w.season for w in base.weeks))
     got["events"] = known_events(got["events"], got["first_seen"])
