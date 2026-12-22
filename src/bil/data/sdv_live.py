@@ -16,6 +16,7 @@ import lzma
 import math
 import tarfile
 import urllib.request
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import date
 from pathlib import Path
@@ -24,6 +25,9 @@ from typing import Any
 import duckdb
 
 from bil.data import pilot_sources as ps
+from bil.data import pilot_v3_native as native
+from bil.data.pilot_inputs import GameIssue
+from bil.data.pilot_v3_events import Action
 
 YEAR = 2026
 LABEL = "2026-27"
@@ -38,6 +42,7 @@ ASSETS: dict[str, str] = {
     "injury_report": f"{SDV}/nba_stats_injury_report/injury_report_{{end}}.parquet",
     "player_bio": f"{SDV}/nba_stats_leaguedash/player_bio_{{end}}.parquet",
     "rosters": f"{SDV}/nba_stats_rosters/rosters_{{end}}.parquet",
+    "lineups": f"{SDV}/nba_stats_game_lineups/nba_lineups_{{end}}.parquet",
     "matchups": f"{SDV}/nba_stats_game_matchups/game_matchups_{{end}}.parquet",
     "current_impact": f"{SDV}/nba_current_impact/nba_current_impact_{{end}}.parquet",
     "team_logs": f"{ps.BOX_BASE}/team_game_logs/season={{end}}/data.parquet",
@@ -75,6 +80,17 @@ SHOT_COLUMNS = (
     "SHOT_ZONE_AREA SHOT_ZONE_RANGE SHOT_DISTANCE LOC_X LOC_Y SHOT_ATTEMPTED_FLAG "
     "SHOT_MADE_FLAG GAME_DATE HTM VTM"
 ).split()
+
+
+# Labels the 2026-27 feed uses again after years without them. The frozen parser knows them only
+# in games before 2020. Each maps to a label in the same class that it accepts now.
+LABELS: dict[tuple[str, str], str] = {
+    ("Ejection", "Second Technical"): "Other",
+    ("Ejection", "Second Flagrant Type 1"): "Other",
+    ("Ejection", "First Flagrant Type 2"): "Other",
+    ("Timeout", "Short"): "Regular",
+    ("Timeout", "Official"): "Regular",
+}
 
 
 def capture(folder: Path, end: int = YEAR + 1) -> dict[str, Any]:
@@ -143,6 +159,82 @@ def zone(x: int, y: int, three: bool) -> tuple[str, str]:
     return "Mid-Range", band
 
 
+Lineups = Mapping[tuple[str, int], tuple[frozenset[int], frozenset[int]]]
+
+
+def incoming(plays: Sequence[Mapping[str, Any]], at: int, lineups: Lineups) -> frozenset[int]:
+    """Everyone who came on for the team of substitution ``at`` in its run of substitutions.
+
+    Compares the five listed when the run starts with the five in the first row after it.
+    """
+
+    def in_run(i: int) -> bool:
+        return (
+            0 <= i < len(plays)
+            and plays[i]["action_type"] == "Substitution"
+            and all(plays[i][k] == plays[at][k] for k in ("game_id", "period", "clock"))
+        )
+
+    start, end = at, at
+    while in_run(start - 1):
+        start -= 1
+    while in_run(end):
+        end += 1
+    if end == len(plays) or plays[end]["game_id"] != plays[at]["game_id"]:
+        return frozenset()
+    before, after = (
+        lineups.get((p["game_id"], p["action_number"])) for p in (plays[start], plays[end])
+    )
+    if before is None or after is None:
+        return frozenset()
+    for old, new in zip(before, after, strict=True):
+        if plays[at]["person_id"] in old - new:
+            return new - old
+    return frozenset()
+
+
+def name_substitutes(
+    plays: list[dict[str, Any]], lineups: Lineups, rosters: Mapping[str, Mapping[int, int]]
+) -> int:
+    """Give a substitute whose surname fits two teammates their initial as well.
+
+    Only a name the frozen parser cannot settle is touched. The on-court lists decide who it was,
+    and the printed name must be one of that player's own forms. Returns the number changed.
+    """
+    actions = [Action(i, _fields(p)) for i, p in enumerate(plays)]
+    forms = native.name_forms(actions)
+    initials = {p["person_id"]: p["player_name_i"] for p in plays if p["player_name_i"]}
+    by_game = {g: native._Names(forms, r) for g, r in rosters.items()}
+    changed = 0
+    for i, play in enumerate(plays):
+        if play["action_type"] != "Substitution":
+            continue
+        match = native.SUB_NAMES.fullmatch((play["description"] or "").strip())
+        if match is None:
+            continue
+        names = by_game[play["game_id"]]
+        try:
+            names.resolve(match[1], [play["team_id"]], 0)
+        except GameIssue:
+            surname = native.fold(match[1])
+            fits = [
+                p
+                for p in incoming(plays, i, lineups)
+                if p in initials
+                and any(surname in f for f in forms[p] | {native.fold(initials[p])})
+            ]
+            if len(fits) != 1:
+                continue
+            person = fits[0]
+            play["description"] = play["description"].replace(match[1], initials[person], 1)
+            changed += 1
+    return changed
+
+
+def _fields(play: Mapping[str, Any]) -> dict[str, str]:
+    return {k: "" if play[c] is None else str(play[c]) for k, c in V3_COLUMNS.items()}
+
+
 def _clock(text: str) -> tuple[int, int]:
     minutes, seconds = text.removeprefix("PT").removesuffix("S").split("M")
     return int(minutes), int(float(seconds))
@@ -208,6 +300,22 @@ def convert(capture_dir: Path, snapshot_dir: Path, through: date, year: int = YE
                 [str(snapshot_dir / "team_game_logs.parquet")],
             ).fetchall()
         }
+        rosters: dict[str, dict[int, int]] = defaultdict(dict)
+        for g, player, team in db.execute(
+            "SELECT game_id, CAST(player_id AS BIGINT), CAST(team_id AS BIGINT) "
+            "FROM read_parquet(?)",
+            [str(snapshot_dir / "player_game_logs.parquet")],
+        ).fetchall():
+            rosters[g][player] = team
+        lineups = {
+            (r[0], r[1]): (frozenset(r[2:7]), frozenset(r[7:12]))
+            for r in db.execute(
+                "SELECT game_id, action_number, home_player_1, home_player_2, home_player_3, "
+                "home_player_4, home_player_5, away_player_1, away_player_2, away_player_3, "
+                "away_player_4, away_player_5 FROM read_parquet(?)",
+                [names["lineups"]],
+            ).fetchall()
+        }
         cursor = db.execute(
             "SELECT * FROM read_parquet(?) WHERE game_id LIKE '002%' ORDER BY game_id, action_id",
             [names["pbp"]],
@@ -217,8 +325,11 @@ def convert(capture_dir: Path, snapshot_dir: Path, through: date, year: int = YE
     plays = [p for p in plays if p["game_id"] in played]
     if missing := played - {p["game_id"] for p in plays}:
         raise ValueError(f"box games without play-by-play: {sorted(missing)}")
+    for p in plays:
+        p["sub_type"] = LABELS.get((p["action_type"], p["sub_type"]), p["sub_type"])
     if len({(p["game_id"], p["action_id"]) for p in plays}) != len(plays):
         raise ValueError("an action appears twice")
+    renamed = name_substitutes(plays, lineups, rosters)
     made: dict[str, tuple[str, Any]] = {}
     for stem, header, rows in (
         (
@@ -266,6 +377,7 @@ def convert(capture_dir: Path, snapshot_dir: Path, through: date, year: int = YE
         "terms": ps.NBA_TERMS,
         "conditional_research": ps.CONDITIONAL_MARKER,
         "through": through.isoformat(),
+        "substitutes_named": renamed,
         "artifacts": artifacts,
     }
     ps.write_json(snapshot_dir / "snapshot.json", snapshot)
