@@ -155,7 +155,8 @@ def run(
         },
     )
     # every arm's game signal, so #781 can choose arms walk-forward on development
-    np.savez(output / "signals.npz", game_id=np.array([g.game_id for g in games]), **signals)
+    arrays: dict[str, Any] = {"game_id": np.array([g.game_id for g in games]), **signals}
+    np.savez(output / "signals.npz", **arrays)
     if chosen != "replica":
         export_ratings(output / "ratings.parquet", adapters[chosen], days)
     record = {
