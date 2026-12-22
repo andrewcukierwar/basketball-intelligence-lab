@@ -164,18 +164,20 @@ def forecast(lead: int, args: argparse.Namespace) -> None:
     shared = early.build_shared(lead, args.data, args.ratings, args.panel, kept)
     r = rows(shared, kept["reports"], kept["index"])
     print(lead, "rows", r.actual.size, flush=True)
-    refit = early.Refit(shared, kept["index"], args)
+    refit = early.Refit(shared, kept, args)
     season = {g.game_id: g.season for g in shared.pool}
     made: dict[str, Any] = {"base": refit.margins(shared.minutes)}
     errors = {"base": minute_error(r, shared.minutes, season)}
+    projected = {"base": shared.minutes}
     for arm in ARMS:
         minutes = corrected(r, shared.minutes, arm)
         made[arm] = refit.margins(minutes)
+        projected[arm] = minutes
         errors[arm] = minute_error(r, minutes, season)
         print(lead, arm, "done", flush=True)
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / f"lead-{lead}.pkl").open("xb") as stream:
-        pickle.dump({"margins": made, "minutes": errors}, stream)
+        pickle.dump({"margins": made, "minutes": errors, "projected": projected}, stream)
 
 
 def score(args: argparse.Namespace) -> dict[str, Any]:

@@ -4,7 +4,7 @@
 [Protocol](m12-expected-minutes-protocol.md), committed before scoring.
 
 **Answer: better minutes, but not better margins.** Learning minutes from past rotations and absences beats v10's projection in every
-season. The margin forecast does not improve at either cutoff, so **v10 stays**.
+season. There is no clear gain in the margin forecast at either cutoff, so **v10 stays**.
 
 ## Margins
 
@@ -13,11 +13,11 @@ RMSE. Only the choosing seasons could select an arm, and that needed a 99% inter
 | Injury reports up to | Minutes | 2018-19 to 2022-23 | Against v10's minutes | 2023-24 to 2025-26 | Against v10's minutes |
 | --- | --- | ---: | --- | ---: | --- |
 | 24 hours | `base` | 13.153 |  | 13.863 |  |
-| 24 hours | `linear` | 13.157 | +0.004 [−0.019, +0.028] | 13.853 | −0.010 [−0.045, +0.025] |
-| 24 hours | `trees` | 13.149 | −0.003 [−0.029, +0.021] | 13.851 | −0.013 [−0.052, +0.028] |
+| 24 hours | `linear` | 13.157 | +0.004 [−0.020, +0.027] | 13.856 | −0.007 [−0.041, +0.027] |
+| 24 hours | `trees` | 13.149 | −0.004 [−0.029, +0.021] | 13.854 | −0.009 [−0.048, +0.031] |
 | 30 minutes | `base` | 13.055 |  | 13.706 |  |
-| 30 minutes | `linear` | 13.064 | +0.009 [−0.006, +0.025] | 13.701 | −0.005 [−0.023, +0.013] |
-| 30 minutes | `trees` | 13.064 | +0.009 [−0.007, +0.025] | 13.700 | −0.006 [−0.027, +0.015] |
+| 30 minutes | `linear` | 13.064 | +0.009 [−0.006, +0.025] | 13.702 | −0.004 [−0.022, +0.014] |
+| 30 minutes | `trees` | 13.063 | +0.009 [−0.007, +0.024] | 13.701 | −0.005 [−0.026, +0.016] |
 
 ## Minutes
 
@@ -43,8 +43,8 @@ RMSE over every player v10 gives minutes to, counting zero for those who did not
 | Minutes | 2018-19 to 2022-23 | Later |
 | --- | --- | --- |
 | `base` | −0.085 [−0.172, −0.001] | −0.116 [−0.258, +0.039] |
-| `linear` | −0.065 [−0.152, +0.020] | −0.101 [−0.238, +0.042] |
-| `trees` | −0.076 [−0.161, +0.008] | −0.108 [−0.244, +0.036] |
+| `linear` | −0.065 [−0.151, +0.020] | −0.100 [−0.237, +0.043] |
+| `trees` | −0.076 [−0.161, +0.008] | −0.106 [−0.241, +0.038] |
 
 No better than #833's run, with the same limits: no opening line has a posting time.
 

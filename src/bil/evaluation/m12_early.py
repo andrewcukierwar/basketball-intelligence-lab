@@ -20,10 +20,9 @@ from bil.evaluation import m12_strength as st
 from bil.evaluation import m12_strength_run as run
 from bil.evaluation.m12_strength import CHOOSE, FloatArray
 from bil.evaluation.sub13_baseline import STRESS
-from bil.evaluation.sub13_consensus_eval import _load_m11_adapters
+from bil.evaluation.sub13_consensus_eval import _load_m11_adapters, _substitute_eb_684
 from bil.models import sub13_v10 as v10
 from bil.models.sub13_v6 import V6_AVAIL_FIRST_SEASON
-from bil.models.team_outcomes import BoxIndex
 
 LEADS = (1440, 360, 120, 30)
 LINES_SHA256 = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
@@ -32,7 +31,7 @@ LINES_SHA256 = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7
 def build_shared(lead: int, data: Path, ratings: Path, panel: Path, keep: dict[str, Any] | None = None) -> fr.Shared:  # noqa: E501  # fmt: skip
     """#767's pregame build with every report cutoff moved from 30 minutes to ``lead``.
 
-    ``keep`` receives the merged reports and the box index the build used.
+    ``keep`` receives the merged reports, box index and #684 ratings the build used.
     """
     source = inspect.getsource(fr.build_shared)
     if source.count("lead_minutes=30") != 3:
@@ -44,7 +43,9 @@ def build_shared(lead: int, data: Path, ratings: Path, panel: Path, keep: dict[s
         if code.count(line) != 1:
             raise ValueError("the shared build no longer matches the capture point")
         namespace["_KEEP"] = keep
-        code = code.replace(line, line + "    _KEEP.update(reports=reports, index=index_warm)\n")
+        code = code.replace(
+            line, line + "    _KEEP.update(reports=reports, index=index_warm, ratings=ratings)\n"
+        )
     exec("from __future__ import annotations\n" + code, namespace)  # noqa: S102
     made = namespace["build_shared"](data, ratings, panel)
     if not isinstance(made, fr.Shared):
@@ -55,8 +56,8 @@ def build_shared(lead: int, data: Path, ratings: Path, panel: Path, keep: dict[s
 class Refit:
     """v10's margins for any projected minutes. The ratings do not depend on minutes."""
 
-    def __init__(self, shared: fr.Shared, index: BoxIndex, args: argparse.Namespace) -> None:
-        self.shared, self.index = shared, index
+    def __init__(self, shared: fr.Shared, kept: Mapping[str, Any], args: argparse.Namespace) -> None:  # noqa: E501  # fmt: skip
+        self.shared, self.index, self.ratings = shared, kept["index"], kept["ratings"]
         solver = st.Solver(args.solver, workers=2)
         try:
             self.weekly = solver.ratings(st.Settings())
@@ -69,7 +70,14 @@ class Refit:
         self.adapters = _load_m11_adapters(args.data, args.fixture, seasons)
 
     def margins(self, minutes: Mapping[tuple[int, str], Mapping[int, float]]) -> FloatArray:
-        shared = replace(self.shared, minutes={k: dict(v) for k, v in minutes.items()})
+        # v10 scales its consensus by #684's own sums, so those follow the minutes too.
+        ids = {g.game_id for g in self.shared.avail}
+        mine = {k: dict(v) for k, v in minutes.items()}
+        pool = _substitute_eb_684(
+            self.shared.pool, self.ratings, {k: v for k, v in mine.items() if k[0] in ids}
+        )
+        avail = [g for g in pool if g.game_id in ids]
+        shared = replace(self.shared, pool=pool, avail=avail, minutes=mine)
         recent = [g for g in shared.pool if g.season >= V6_AVAIL_FIRST_SEASON]
         slots, net, od, raw, _ = v10.compute_sdv_ci_slot_and_od(
             shared.pool, shared.avail, recent, shared.minutes, self.index, self.days, self.by_date
@@ -90,7 +98,7 @@ class Refit:
 def forecast(lead: int, args: argparse.Namespace) -> None:
     kept: dict[str, Any] = {}
     shared = build_shared(lead, args.data, args.ratings, args.panel, kept)
-    margin = Refit(shared, kept["index"], args).margins(shared.minutes)
+    margin = Refit(shared, kept, args).margins(shared.minutes)
     heard = [sum(w.reason == "reported" for w in shared.panel[g.game_id]) if g.game_id in shared.panel else 0 for g in shared.pool]  # noqa: E501  # fmt: skip
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / f"lead-{lead}.pkl").open("xb") as stream:

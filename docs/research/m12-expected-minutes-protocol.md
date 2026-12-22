@@ -34,3 +34,8 @@ changes tried on v10.
 
 Then report 2023-24 to 2025-26 once, with minutes error for all seasons and the 24-hour run against the stored opening line on rested games
 (scoring only, ADR-0084). #833's limits on the 24-hour clock apply here too.
+
+## Change after review
+
+The first run left one of v10's inputs on the old minutes: #684's rating sums, which set the scale of the consensus. The rerun rebuilds them
+for each arm, as the protocol says. No decision changed.
