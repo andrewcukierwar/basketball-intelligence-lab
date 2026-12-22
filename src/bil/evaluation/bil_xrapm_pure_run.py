@@ -291,7 +291,10 @@ def largest_gap(
     made: Mapping[int, Forecast], sealed: Mapping[int, Sequence[float]], name: str
 ) -> float:
     ours = np.array([[made[k].margin, made[k].probability] for k in sealed])
-    gap = float(np.abs(ours - np.array(list(sealed.values()))).max())  # NaN carries through
+    theirs = np.array(list(sealed.values()))
+    if ours.shape != theirs.shape:
+        raise ValueError(f"{name}: sealed forecasts are not pairs")
+    gap = float(np.abs(ours - theirs).max())  # NaN carries through
     if not gap <= TOLERANCE:
         raise ValueError(f"{name} misses its sealed forecasts by {gap}")
     return gap
@@ -421,11 +424,11 @@ def run_stress(paths: argparse.Namespace) -> dict[str, Any]:
     shared = fr.load_shared(*[paths.cache] * 4)
     name, before = check_dev(paths.dev, tree, shared)
     built = candidates(shared, paths.data, paths.ratings, paths.panel)
-    drift = max(
-        largest_gap(f, {int(k): v for k, v in before[arm].items()}, arm)
-        for arm, f in built.forecasts.items()
-    )
     made, gap = control(shared, paths.suite, paths.core, _sealed_v10(paths.v10))
+    drift = max(
+        largest_gap(f, {int(k): v for k, v in before[arm].items()}, f"{arm} on DEV data")
+        for arm, f in {"v10": made, **built.forecasts}.items()
+    )
     rows = json.loads(paths.sealed.read_text())["rows"]
     gap = max(
         gap, largest_gap(made, {r["game_id"]: r["forecasts"]["candidate"] for r in rows}, "v10")

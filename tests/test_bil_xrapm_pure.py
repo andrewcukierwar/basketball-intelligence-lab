@@ -365,6 +365,8 @@ def test_reproduction_checks_fail_closed() -> None:
     for wrong in ((3.1, 0.6), (3.0, 0.7), (float("nan"), 0.6), (3.0, float("nan"))):
         with pytest.raises(ValueError, match="misses"):
             run.largest_gap(made, {1: wrong}, "x")
+    with pytest.raises(ValueError, match="not pairs"):
+        run.largest_gap(made, {1: (3.0,)}, "x")
 
 
 def test_stress_rejects_a_dev_choice_that_was_edited(
