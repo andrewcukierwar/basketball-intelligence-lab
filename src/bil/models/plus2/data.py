@@ -309,8 +309,10 @@ class Players:
                 if int(pid) in self.index:
                     self.birth[self.index[int(pid)]] = _ordinal(born)
 
-            #: inches from the earliest roster that lists it; NaN if none does
+            #: inches from the earliest roster that lists it (NaN if none does), and the start
+            #: year of that roster; read through ``height_at``
             self.height = np.full(self.ids.size, np.nan)
+            self.height_season = np.full(self.ids.size, 9999)
             for path in sorted((data / ROSTERS).glob("rosters_*.parquet")):
                 for pid, text in query(
                     "SELECT player_id, height FROM read_parquet(?) WHERE player_id IS NOT NULL",
@@ -319,6 +321,7 @@ class Players:
                     at, feet = self.index.get(int(pid)), str(text or "").strip().split("-")
                     if at is not None and len(feet) == 2 and np.isnan(self.height[at]):
                         self.height[at] = 12 * int(feet[0]) + int(feet[1])
+                        self.height_season[at] = int(path.stem.split("_")[1]) - 1
 
             path = self._record(data / TRACKING)
             self.track = _sorted(
@@ -407,6 +410,10 @@ class Players:
         path = directory / snapshot / "player_game_logs.parquet"
         _verify_sha256(path, digest)
         return path
+
+    def height_at(self, season: Any) -> FloatArray:
+        """Inches listed on a roster of ``season`` (one year, or one per player) or earlier."""
+        return np.where(self.height_season <= season, self.height, np.nan)
 
     def age(self, day: int) -> FloatArray:
         """Years at ``day``; unknown births are NaN."""

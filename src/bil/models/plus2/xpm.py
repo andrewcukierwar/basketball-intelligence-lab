@@ -459,7 +459,7 @@ class Pipeline:
     def person(self, season: int, day: int) -> tuple[FloatArray, FloatArray]:
         """(age, height, experience) and the other demographics, imputed and flagged."""
         players = self.players
-        age, height = players.age(day), players.height
+        age, height = players.age(day), players.height_at(season)
         years = np.log1p(np.clip(season - self.first_season, 0, 15))
         core = np.column_stack(
             [np.where(np.isfinite(age), age, 25.0), np.where(np.isfinite(height), height, 78.0),
@@ -651,6 +651,7 @@ def build(poss: Possessions, players: Players) -> tuple[dict[str, TableRatings],
         "full_phase": (tuned, True, True, True),
     }
     first = days[SERVE_SEASONS[0]][0]
+    season_of = {d: s for s in SERVE_SEASONS for d in days[s]}
     noise = float(np.var(poss.y[poss.season == TUNE_SEASONS[-1]]))
     box = players.box
     ratings, weights, box_penalties, spreads = {}, {}, {}, {}
@@ -685,10 +686,16 @@ def build(poss: Possessions, players: Players) -> tuple[dict[str, TableRatings],
             for season, (blend, free) in stack.items()
         }
         box_penalties[arm] = chosen
-        # evidence in R only, scaled by its weight in the last stack
-        r = stack[SERVE_SEASONS[-1]][0][names.index("R")]
+        # evidence in R only, scaled by its weight in each season's stack
+        at_r = names.index("R")
         spreads[arm] = float(
-            np.mean([_blended_sd(v, r, noise) for d, v in long[series][1].items() if d >= first])
+            np.mean(
+                [
+                    _blended_sd(v, stack[season_of[d]][0][at_r], noise)
+                    for d, v in long[series][1].items()
+                    if d >= first
+                ]
+            )
         )
     audit = {
         "tuned": {"series": tuned.__dict__},

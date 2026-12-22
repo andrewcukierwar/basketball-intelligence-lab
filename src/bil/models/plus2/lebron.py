@@ -198,7 +198,7 @@ def role_inputs(
     poss = c[:, POSS]
     per = [rate(c[:, k], poss, 100.0, league[k] / league[POSS])
            for k in ((AST, TOV, OREB, FTA) if side == 0 else (DREB, STL, BLK, PF))]  # fmt: skip
-    tall = np.where(np.isnan(height), np.nanmean(height), height)
+    tall = np.where(np.isnan(height), 79.0, height)
     if side == 1:
         return np.column_stack([*per, tall, tall])  # height counts twice: it stands in for position
     shots, all_shots = c[:, FG2A] + c[:, FG3A], league[FG2A] + league[FG3A]
@@ -343,7 +343,7 @@ class Pipeline:
             keep = total[:, POSS] >= ROLE_MIN_POSSESSIONS
             for side in (0, 1):
                 extra = (self._seasonal(s), mix) if rich else ()
-                x[side].append(role_inputs(total, self.players.height, side, *extra)[keep])
+                x[side].append(role_inputs(total, self.players.height_at(s), side, *extra)[keep])
             weight.append(total[keep, POSS])
             early.append(self._total((box.season == s) & self.half)[keep])
             late.append(self._total((box.season == s) & ~self.half)[keep])
@@ -364,15 +364,16 @@ class Pipeline:
 
     def lines(
         self, model: SeasonBox, rich: bool, counts: FloatArray, near: FloatArray,
-        seasonal: FloatArray,
+        season: int,
     ) -> tuple[list[FloatArray], list[FloatArray]]:  # fmt: skip
         """Per side, the padded per-36 line of ``counts`` and memberships from ``near``."""
+        seasonal = self._seasonal(season)
         kind = "rich" if rich else "plain"
         lines, members = [], []
         for side in (0, 1):
             extra = (seasonal, model.mix) if rich else ()
             kind_of = 0 if side == 0 or not rich else 1
-            x = role_inputs(near, self.players.height, kind_of, *extra)
+            x = role_inputs(near, self.players.height_at(season), kind_of, *extra)
             p = model.roles[kind][side].member(x, near[:, POSS])
             lines.append(per36(counts, p, role_means(p, near), model.pads[kind][side], model.pace))
             members.append(p)
@@ -442,9 +443,7 @@ class Pipeline:
         for t in label_seasons:
             label, seen = self.labels[t]
             keep = seen >= LABEL_MIN_POSSESSIONS
-            line, member = self.lines(
-                model, True, self.totals[t], self.totals[t], self._seasonal(t)
-            )
+            line, member = self.lines(model, True, self.totals[t], self.totals[t], t)
             for k in (0, 1):
                 x[k].append(
                     self._refit_inputs(line[k], member[k], k, self.totals[t][:, POSS])[of[keep]]
@@ -492,7 +491,7 @@ class Pipeline:
         errors = np.zeros(len(REPLACEMENT_PADS))
         for t in label_seasons[-8:]:  # forecasts of a season from the seasons before it
             label, seen = self.labels[t]
-            line, member = self.lines(model, True, before[t], before[t], self._seasonal(t))
+            line, member = self.lines(model, True, before[t], before[t], t)
             ahead = np.column_stack(
                 [
                     apply(refit[k], self._refit_inputs(line[k], member[k], k, before[t][:, POSS]))
@@ -529,7 +528,7 @@ class Pipeline:
         ]
         out: dict[str, dict[int, FloatArray]] = {n: {} for n in ("classic", "rich", "roles")}
         for season, day in days:
-            model, seasonal = self.models[season], self._seasonal(season)
+            model = self.models[season]
             if model.refit is None or model.tracking is None:
                 raise ValueError(f"no box refit for {season}")
             at = slice(*np.searchsorted(box.day, [_start(season), day]))
@@ -541,14 +540,16 @@ class Pipeline:
             played = now[:, POSS] + 20_000.0 * (
                 self.totals[season - 1][:, POSS] / self.totals[season - 1][:, POSS].sum()
             )
-            line, _ = self.lines(model, False, now, near, seasonal)
+            line, _ = self.lines(model, False, now, near, season)
             found = {"classic": np.column_stack([line[k] @ BOX_WEIGHTS[k] for k in (0, 1)])}
-            line, member = self.lines(model, True, career, career, seasonal)
+            line, member = self.lines(model, True, career, career, season)
             trust = (career[:, POSS] / (career[:, POSS] + 500.0))[:, None]
             published = np.column_stack([line[k] @ BOX_WEIGHTS[k] for k in (0, 1)])
             published = published - played @ published / played.sum()
             found["rich"] = trust * published + (1.0 - trust) * floor
-            tracked = tracking_line(rich[0].advance(day), rich[1].advance(day), seasonal)
+            tracked = tracking_line(
+                rich[0].advance(day), rich[1].advance(day), self._seasonal(season)
+            )
             refit = np.column_stack([
                 apply(
                     model.refit[k], self._refit_inputs(line[k], member[k], k, career[:, POSS])
@@ -573,7 +574,6 @@ class Pipeline:
             box.player, box.day, self.counts,
             np.full(self.counts.shape[1], CAREER_HALF_LIFE), self.size,
         )  # fmt: skip
-        tall = np.where(np.isnan(self.players.height), 79.0, self.players.height)
         out = np.zeros((poss.y.size, 6))
         zero = np.zeros(self.n)
         for day in np.unique(poss.day).tolist():
@@ -586,7 +586,8 @@ class Pipeline:
                 return np.asarray(100.0 * (value - base))[self.players.of_panel]
 
             lo, hi = poss.rows(day, day + 1)
-            size = tall[self.players.of_panel] - 79.0
+            tall = self.players.height_at(int(poss.season[lo]))[self.players.of_panel]
+            size = np.nan_to_num(tall - 79.0)
             space, use, protect = rate(FG3A), rate(FG2A, FG3A, TOV), rate(BLK)
             spacing, usage, height = (lineup_sum(poss, lo, hi, v, zero) for v in (space, use, size))
             versus = -lineup_sum(poss, lo, hi, zero, protect)

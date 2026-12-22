@@ -475,8 +475,8 @@ class Pipeline:
         out: dict[int, tuple[FloatArray, FloatArray]] = {}
         for season in (s for s in self.days if s <= last):
             days = self.days[season]
-            # Bookkeeping only: which states need covariances this season. Unseen players stay
-            # at their starting values, so knowing who appears later changes no estimate.
+            # Bookkeeping only: which states need covariances this season. Everyone else drifts
+            # by the same rules below, so knowing who appears later changes no estimate.
             people = np.unique(np.concatenate([seen[day][0] % n for day in days]))
             cohort = np.r_[people, people + n]
             place = np.full(2 * n, -1)
@@ -493,15 +493,17 @@ class Pipeline:
                     var[:] = np.where(met, var * (1.0 - d.revert) ** 2 + jump, var)
                     grow += old * jump[cohort]
                 else:
-                    keep = np.where(old, (1.0 - d.pull) ** (gap / 30.0), 1.0)
+                    fade = (1.0 - d.pull) ** (gap / 30.0)
+                    keep = np.where(old, fade, 1.0)
+                    mean[:] = np.where(met, mean * fade, mean)
+                    var[:] = np.where(met, var * fade**2, var)
                 grow += old * daily[cohort] * gap
                 if (keep != 1.0).any():
                     state = state * keep
                     cov *= keep[:, None] * keep[None]
                 if i % 10 == 0:
                     cov = (cov + cov.T) / 2.0  # rounding only
-                if i == 0 and before is not None:
-                    var[:] = np.where(met, var + daily * gap, var)
+                var[:] = np.where(met, var + daily * gap, var)
                 cov[np.diag_indices_from(cov)] += grow
                 if serve:
                     out[day] = self._table(mean, var, state, cov, place)

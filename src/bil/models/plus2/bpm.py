@@ -228,7 +228,7 @@ class Pipeline:
         team_above = np.maximum(np.bincount(team, weights=above, minlength=size), 1e-9)
         above_part = above / (team_above[team] * on[:, 0])
         rebounds = (c[:, OREB] + c[:, DREB]) / ((t[team, OREB] + t[team, DREB]) * on[:, 0])
-        tall = self.players.height[table.person]
+        tall = self.players.height_at(season)[table.person]
         listed = np.where(np.isnan(tall), 3.0, np.clip(1.0 + 0.4 * (tall - 74.0), 1.0, 5.0))
         p0 = spec.POS_REG
         position = (

@@ -13,6 +13,7 @@ from bil.models.plus2 import arc, bpm, darko, ei, epm, lebron, openrapm, pipm, p
 from bil.models.plus2.data import (
     CONTEXT,
     HUSTLE,
+    Players,
     Possessions,
     calendar_origins,
     one_season,
@@ -264,7 +265,7 @@ def test_filter_matches_the_scalar_kalman_recursion_and_is_day_strict() -> None:
     mean, var = mean + gain * (-1.0 - mean), (1 - gain) * var
     got = state.skills(start + 90)  # more than sixty idle days: revert and widen
     assert got[0][0, 0] == pytest.approx(0.8 * mean)
-    assert got[1][0, 0] == pytest.approx(var + 0.6 + 0.5)
+    assert got[1][0, 0] == pytest.approx(0.64 * var + 0.6 + 0.5)
 
 
 def test_role_shock_makes_the_filter_react_faster() -> None:
@@ -302,12 +303,47 @@ def test_scaled_ridge_matches_direct_solutions_for_free_and_held_scales() -> Non
     system = wide.T @ wide + np.diag(np.r_[penalty, fixed, 1e-6, 1e-6])
     direct = np.linalg.solve(system, wide.T @ y)
     scale = ridge.free_scale()
-    np.testing.assert_allclose(scale, [direct[29, 0], direct[30, 1]], rtol=1e-6)
-    held = np.array([0.7, 1.2])
+    np.testing.assert_allclose(scale, direct[29:], rtol=1e-6)
+    # with free scales each response's fit is its own joint ridge solution
+    theta, _ = ridge.ratings(scale)
+    np.testing.assert_allclose(theta, direct[:28] + prior @ direct[29:], atol=1e-5)
+    held = np.array([[0.7, 0.4], [1.2, 0.9]])
     theta, level = ridge.ratings(held)
-    expected, base, _ = normal.solve(prior @ held, penalty, fixed)
-    np.testing.assert_allclose(theta, expected, atol=1e-8)
-    np.testing.assert_allclose(level, base, atol=1e-8)
+    for k in (0, 1):
+        expected, base, _ = normal.solve(prior @ held[:, k], penalty, fixed)
+        np.testing.assert_allclose(theta[:, k], expected[:, k], atol=1e-8)
+        np.testing.assert_allclose(level[:, k], base[:, k], atol=1e-8)
+
+
+def test_openrapm_folds_do_not_move_when_players_are_added() -> None:
+    ids = np.arange(200, 260)
+    before = openrapm.folds(ids)
+    after = openrapm.folds(np.r_[np.arange(100), ids, np.arange(900, 950)])
+    np.testing.assert_array_equal(before, after[:, 100:160])
+    assert set(before.ravel().tolist()) == set(range(openrapm.FOLDS))
+
+
+def test_openrapm_part_season_tracking_stops_at_the_cut() -> None:
+    rows = SimpleNamespace(
+        player=np.zeros(2, int), season=np.full(2, 2016), day=np.array([10, 20]),
+        values=np.array([[60_000.0], [60_000.0]]),
+    )  # fmt: skip
+    seen: list[float] = []
+    tracking = openrapm.Tracking.__new__(openrapm.Tracking)
+    tracking.players, tracking.size = SimpleNamespace(track=rows, matchup=rows), 1
+    tracking.who, tracking.season = np.zeros(0, int), np.zeros(0, int)
+    tracking.values = np.zeros((0, 1))
+    tracking.join = lambda a, b, c: seen.append(float(a[0, 0]))  # type: ignore[method-assign]
+    tracking.line(2016, 2017)
+    tracking.line(2016, 2017, 15)
+    assert seen == [120_000.0, 60_000.0]
+
+
+def test_height_is_missing_before_the_roster_that_lists_it() -> None:
+    players = Players.__new__(Players)
+    players.height, players.height_season = np.array([78.0, 80.0]), np.array([2015, 2019])
+    np.testing.assert_array_equal(players.height_at(2018), [78.0, np.nan])
+    np.testing.assert_array_equal(players.height_at(np.array([2014, 2019])), [np.nan, 80.0])
 
 
 @pytest.mark.parametrize("taper", [False, True])
@@ -393,6 +429,22 @@ def test_pulse_filter_serves_only_earlier_days_and_leaves_unseen_players_alone()
     assert a[101][1][0] < a[100][1][0]  # a day of data shrinks the uncertainty
 
 
+def test_pulse_ratings_do_not_depend_on_who_returns_later() -> None:
+    """Players 0 and 1 met in season one; only a later game decides if player 1 comes back."""
+    d = dataclasses.replace(pulse.REPLICA, pull=0.1)
+    pipe = _pulse_pipe({})
+    pipe.days = {2016: [100], 2017: [400, 420, 440, 460]}
+    gram = np.full((2, 2), 50.0)
+    first = (np.arange(4), np.diag(np.full(4, 50.0)), np.array([90.0, 80.0, 70.0, 60.0]), 5e3, 50)
+    alone = {k: (np.array([0, 2]), gram, np.full(2, 40.0), 5e3, 50) for k in (400, 420, 440, 460)}
+    back = {**alone, 460: (np.array([1, 3]), gram, np.full(2, 40.0), 5e3, 50)}
+    a = pipe.run({100: first, **alone}, d, 2017, True)[1]
+    b = pipe.run({100: first, **back}, d, 2017, True)[1]
+    for day in (400, 420, 440, 460):
+        np.testing.assert_allclose(a[day][0], b[day][0], rtol=1e-12)
+        np.testing.assert_allclose(a[day][1], b[day][1], rtol=1e-12)
+
+
 def test_pulse_trade_reset_drops_the_deviation_after_the_day_is_served() -> None:
     event = {103: (np.array([0]), np.empty(0, dtype=int))}
     d = dataclasses.replace(pulse.REPLICA, trade_reset=1.0)
@@ -475,7 +527,8 @@ def _bpm_table() -> tuple[bpm.Pipeline, bpm.Season]:
     pipe.counts = np.zeros((6, 14))
     pipe.published = bpm.published_weights()
     pipe.players = SimpleNamespace(
-        height=np.array([75.0, 79.0, 83.0, 74.0, 80.0, np.nan]), age=lambda day: np.full(6, 27.0)
+        height_at=lambda season: np.array([75.0, 79.0, 83.0, 74.0, 80.0, np.nan]),
+        age=lambda day: np.full(6, 27.0),
     )
     rng = np.random.default_rng(9)
     values = np.column_stack(

@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date
+from hashlib import sha256
 from typing import Any
 
 import lightgbm as lgb
@@ -170,11 +171,16 @@ class Tracking:
         self.players, self.size = players, players.ids.size
         self.who, self.when, self.season, self.values = season_rows(players)
 
-    def line(self, first: int, stop: int) -> FloatArray:
-        """Inputs from seasons ``first`` to ``stop - 1``; season totals lag one more season."""
+    def line(self, first: int, stop: int, last_day: int | None = None) -> FloatArray:
+        """Inputs from seasons ``first`` to ``stop - 1``, up to ``last_day`` if given.
+
+        Season totals lag one more season.
+        """
         parts = []
         for rows in (self.players.track, self.players.matchup):
             at = (rows.season >= first) & (rows.season < stop)
+            if last_day is not None:
+                at &= rows.day <= last_day
             parts.append(np.zeros((self.size, rows.values.shape[1])))
             np.add.at(parts[-1], rows.player[at], rows.values[at])
         at = (self.season >= first - 1) & (self.season < stop - 1)
@@ -189,15 +195,21 @@ class Tracking:
         return out
 
 
+def folds(ids: IntArray) -> IntArray:
+    """Bag x player fold numbers."""
+    return np.array(
+        [[int(sha256(f"{bag}:{i}".encode()).hexdigest(), 16) % FOLDS for i in ids.tolist()]
+         for bag in range(BAGS)]
+    )  # fmt: skip
+
+
 class BoxPrior:
     """Boosted career RAPM, applied to each player by models that never saw the player."""
 
     def __init__(self, pipe: Pipeline, rich: bool) -> None:
         self.pipe, self.rich = pipe, rich
-        self.fold = np.random.default_rng(9701).permuted(
-            np.tile(np.arange(FOLDS), (BAGS, pipe.box.size // FOLDS + 1))[:, : pipe.box.size],
-            axis=1,
-        )
+        # from the player's id alone, so later debuts cannot move anyone between folds
+        self.fold = folds(pipe.players.ids)
         self.models: dict[int, Any] = {}
 
     def _rows(self, season: int) -> tuple[FloatArray, FloatArray, FloatArray, IntArray]:
@@ -214,9 +226,9 @@ class BoxPrior:
         for a, b, part in spans:
             total = pipe.window_total(a, b, part)
             keep = (exposure >= LABEL_MIN_POSSESSIONS) & (total[:, -8] >= 200.0)
-            row = [box_features(total[keep], pipe.players.height[keep])]
+            row = [box_features(total[keep], pipe.players.height_at(season - 1)[keep])]
             if self.rich:
-                row.append(pipe.season_tracking(a, b)[keep])
+                row.append(pipe.season_tracking(a, b, part)[keep])
             x.append(np.concatenate(row, axis=1).astype(np.float32))
             y.append(target[keep])
             own = total[keep, -8]
@@ -284,13 +296,12 @@ class ScaledRidge:
         self.right = prior.T @ normal.moment[: self.people] - cross[keep].T @ self.data
 
     def free_scale(self) -> FloatArray:
-        """Each side's scale from its own response, unpenalized."""
-        solved = np.linalg.solve(self.schur + 1e-6 * np.eye(2), self.right)
-        return np.array([solved[0, 0], solved[1, 1]])
+        """Prior side x response, unpenalized. Each response's fit keeps its own pair."""
+        return np.asarray(np.linalg.solve(self.schur + 1e-6 * np.eye(2), self.right))
 
     def ratings(self, scale: FloatArray) -> tuple[FloatArray, FloatArray]:
-        step = self.data - (self.shift @ scale)[:, None]
-        theta = np.repeat((self.prior @ scale)[:, None], step.shape[1], axis=1)
+        step = self.data - self.shift @ scale
+        theta = self.prior @ scale
         theta[self.active] += step[: self.active.size]
         return theta, step[self.active.size :]
 
@@ -311,7 +322,7 @@ class Pipeline:
         self.box = BoxRows(players)
         self.tracking = Tracking(players)
         self._totals: dict[tuple[int, int, float], FloatArray] = {}
-        self._tracks: dict[tuple[int, int], FloatArray] = {}
+        self._tracks: dict[tuple[int, int, float], FloatArray] = {}
         margin = poss.context[:, CONTEXT.index("margin_clipped")]
         late = (
             poss.context[:, CONTEXT.index("period_4")] + poss.context[:, CONTEXT.index("overtime")]
@@ -373,19 +384,25 @@ class Pipeline:
                 value = sum(self.window_total(s, s + 1, 1.0) for s in range(first, stop))
             else:
                 rows = np.flatnonzero(self.box.season == first)
-                days = self.box.day[rows]
-                low, high = int(np.min(days)), int(np.max(days))
-                rows = rows[days <= low + part * (high - low)]
+                rows = rows[self.box.day[rows] <= self._cut(first, part)]
                 value = self.box.total(rows)
             if stop - first > 3:
                 return np.asarray(value)
             self._totals[key] = np.asarray(value)
         return self._totals[key]
 
-    def season_tracking(self, first: int, stop: int) -> FloatArray:
-        if (first, stop) not in self._tracks:
-            self._tracks[first, stop] = self.tracking.line(first, stop).astype(np.float32)
-        return self._tracks[first, stop]
+    def _cut(self, season: int, part: float) -> float:
+        """The day by which ``part`` of the season's days have passed."""
+        days = self.box.day[self.box.season == season]
+        low, high = int(np.min(days)), int(np.max(days))
+        return low + part * (high - low)
+
+    def season_tracking(self, first: int, stop: int, part: float) -> FloatArray:
+        key = first, stop, part
+        if key not in self._tracks:
+            last = None if part == 1.0 else int(self._cut(first, part))
+            self._tracks[key] = self.tracking.line(first, stop, last).astype(np.float32)
+        return self._tracks[key]
 
     def box_priors(
         self, rich: bool, days: Sequence[tuple[int, int]]
@@ -406,7 +423,7 @@ class Pipeline:
         for season, day in days:
             before = self.window_total(season - 1, season, 1.0)
             at = slice(*np.searchsorted(box.day, [_start(season), day]))
-            x = [box_features(before + self.box.total(at), players.height)]
+            x = [box_features(before + self.box.total(at), players.height_at(season))]
             if rich:
                 lines = [t.advance(day) for t in (*track, seasonal)]
                 x.append(self.tracking.join(lines[0], lines[1], lines[2]))
@@ -483,7 +500,7 @@ class Pipeline:
                 ridge = ScaledRidge(normal, wide, penalty, fixed)
                 free = ridge.free_scale() if share > 0.25 else None
                 past = [bank[j][y] for y in sorted(bank[j]) if y < season][-SCALE_SEASONS:]
-                held = np.mean(past, axis=0) if past else np.ones(2)
+                held = np.mean(past, axis=0) if past else np.ones((2, 2))
                 scale = held if free is None else (1.0 - trust) * held + trust * free
                 if free is not None and share > 0.75:
                     bank[j][season] = np.clip(free, 0.0, 4.0)
@@ -491,14 +508,14 @@ class Pipeline:
                 inverse = None
                 if spread_every and i % spread_every == 0:
                     inverse = normal.solve(
-                        wide @ scale, penalty, fixed, MIN_EXPOSURE, variance=True
+                        wide @ scale[:, 0], penalty, fixed, MIN_EXPOSURE, variance=True
                     )[2]
                 rating = np.column_stack([theta[:n, 0], theta[n:, 1]])
                 if s.team is not None:  # a player carries a fifth of his team's effect
                     effect = level[width:]
                     rating[:, 0] += effect[team_of, 0] / 5.0
                     rating[:, 1] += effect[poss.teams + team_of, 1] / 5.0
-                out[j][day] = rating, level[:width, 0], scale, inverse
+                out[j][day] = rating, level[:width, 0], np.diag(scale), inverse
         return out
 
     @staticmethod

@@ -151,7 +151,7 @@ def _events(players: Players, minutes: FloatArray) -> tuple[FloatArray, FloatArr
                 if missed >= ABSENCE_GAMES:
                     absence[i] = min((day - int(box.day[last])) / 7.0, 20.0)
             past = recent[p]
-            shift = np.mean(past[-5:]) - np.mean(past[-25:-5]) if len(past) >= 15 else 0.0
+            shift = np.mean(past[-5:]) - np.mean(past[-25:-5]) if len(past) >= 25 else 0.0
             changed = bool(abs(shift) > ROLE_MINUTES)
             role[i] = float(moved or (changed and not shifted[p]))
             shifted[p] = changed
@@ -202,7 +202,8 @@ class Filter:
             age = np.nan_to_num((day - self.born[people]) / 365.25, nan=27.0)
             drift = _knots(age) @ curve * np.minimum(gap / 365.25, 1.0)[:, None]
             mean = mean + (drift[:, :, None] if many else drift)
-        var = self.var[people] + d.daily * wide(np.minimum(gap, OFFSEASON_DAYS))
+        var = self.var[people] * (1.0 - wide(off) * d.revert) ** 2
+        var = var + d.daily * wide(np.minimum(gap, OFFSEASON_DAYS))
         return mean, var + d.offseason * wide(off)
 
     def advance(self, day: int, score: tuple[int, int] | None = None) -> None:
@@ -286,21 +287,29 @@ def ageing_curves(games: Games, born: FloatArray) -> dict[int, FloatArray]:
 
 
 def starting_state(players: Players, games: Games) -> FloatArray:
-    """Debut-season rates from draft slot, age and height, on debuts through 2017-18."""
+    """Debut-season rates from draft slot, age and height, on debuts through 2017-18.
+
+    Age and height are as of the draft for a drafted player and the debut for anyone else, so
+    a pick's rating does not depend on when he first plays. Rows through 2017-18 only train.
+    """
     size = players.ids.size
     debut = np.full(size, 9999)
     np.minimum.at(debut, games.player, games.season)
+    entry = debut.copy()
+    for p, (year, _) in players.draft.items():
+        entry[players.index[p]] = min(year, debut[players.index[p]])
     age = np.zeros(size)
-    for s in np.unique(debut):
+    for s in np.unique(entry):
         year = min(int(s), LAST_SEASON + 1)
-        at = debut == s
+        at = entry == s
         age[at] = players.age(date(year, 10, 1).toordinal())[at]
     pick = np.full(size, 75.0)
     for p, (_, slot) in players.draft.items():
         pick[players.index[p]] = slot
+    height = players.height_at(np.maximum(entry, FIT_SEASONS[1]))
     x = np.column_stack(
         [np.log(pick), pick >= 75, np.nan_to_num(age, nan=23.0),
-         np.nan_to_num(players.height, nan=78.0), np.isnan(players.height)]
+         np.nan_to_num(height, nan=78.0), np.isnan(height)]
     ).astype(float)  # fmt: skip
     fit = (debut >= 1997) & (debut <= FIT_SEASONS[1])
     at = games.season == debut[games.player]

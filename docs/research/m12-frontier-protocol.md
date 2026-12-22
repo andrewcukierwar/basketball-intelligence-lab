@@ -487,3 +487,23 @@ blends the members' player ratings and runs the common head once on the blend.
   negative weights, calibration slope, and paired stress differences against Ten on the common
   head, v10, the first ensemble and equal weights.
 - **Locked for #781:** the selected signal, weekly weights, blended ratings and prediction hashes.
+
+### 11.12 Corrections after the Core6 review
+
+An independent review of the Core6 code (2026-12-21) found errors. They were fixed before
+OpenRAPM, EI, PULSE, LEBRON, BPM, ARC, PIPM or any blend had a score. xPM and DARKO had been
+scored and are rerun; their first results stay in the report. No grid or arm changed.
+
+| Family | Error | Fix |
+| --- | --- | --- |
+| DARKO | a pick's starting age came from the season he later debuted | age at the draft |
+| DARKO | the summer pull towards average did not shrink the variance | variance is scaled by the square of the same factor |
+| DARKO | role changes could trigger after 15 games | after 25, as section 11.3 says |
+| OpenRAPM | each side's fit used the other fit's prior scale | each response keeps its own pair of scales |
+| OpenRAPM | part-season training rows held full-season tracking | tracking stops on the same day as the box rows |
+| OpenRAPM | later debuts could move players between folds | folds come from the player id |
+| PULSE | players who never returned in a season stopped drifting | everyone drifts by the same rule |
+| xPM | reported uncertainty used the last season's stack weights | each season's own weights |
+| All | a height could come from a later roster | a height counts from its first listed roster |
+
+EPM and EI use none of this code. LEBRON and BPM take the dated heights too.
