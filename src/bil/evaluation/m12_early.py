@@ -21,7 +21,6 @@ from bil.evaluation import m12_strength_run as run
 from bil.evaluation.m12_strength import CHOOSE, FloatArray
 from bil.evaluation.sub13_baseline import STRESS
 from bil.evaluation.sub13_consensus_eval import _load_m11_adapters
-from bil.models import m12_direct_margin_v2 as v2
 from bil.models import sub13_v10 as v10
 from bil.models.sub13_v6 import V6_AVAIL_FIRST_SEASON
 from bil.models.team_outcomes import BoxIndex
@@ -30,13 +29,22 @@ LEADS = (1440, 360, 120, 30)
 LINES_SHA256 = "322bfd8c37090024a49de1aaf0093e94724795f133e14a33ad5e7d0bfb4467e7"
 
 
-def build_shared(lead: int, data: Path, ratings: Path, panel: Path) -> fr.Shared:
-    """#767's pregame build with every report cutoff moved from 30 minutes to ``lead``."""
+def build_shared(lead: int, data: Path, ratings: Path, panel: Path, keep: dict[str, Any] | None = None) -> fr.Shared:  # noqa: E501  # fmt: skip
+    """#767's pregame build with every report cutoff moved from 30 minutes to ``lead``.
+
+    ``keep`` receives the merged reports and the box index the build used.
+    """
     source = inspect.getsource(fr.build_shared)
     if source.count("lead_minutes=30") != 3:
         raise ValueError("the shared build no longer has three report cutoffs")
     namespace = dict(vars(fr))
     code = source.replace("lead_minutes=30", f"lead_minutes={int(lead)}")
+    line = "    panel = workloads(games_18, index_warm, reports)\n"
+    if keep is not None:
+        if code.count(line) != 1:
+            raise ValueError("the shared build no longer matches the capture point")
+        namespace["_KEEP"] = keep
+        code = code.replace(line, line + "    _KEEP.update(reports=reports, index=index_warm)\n")
     exec("from __future__ import annotations\n" + code, namespace)  # noqa: S102
     made = namespace["build_shared"](data, ratings, panel)
     if not isinstance(made, fr.Shared):
@@ -44,34 +52,45 @@ def build_shared(lead: int, data: Path, ratings: Path, panel: Path) -> fr.Shared
     return made
 
 
+class Refit:
+    """v10's margins for any projected minutes. The ratings do not depend on minutes."""
+
+    def __init__(self, shared: fr.Shared, index: BoxIndex, args: argparse.Namespace) -> None:
+        self.shared, self.index = shared, index
+        solver = st.Solver(args.solver, workers=2)
+        try:
+            self.weekly = solver.ratings(st.Settings())
+        finally:
+            solver.close()
+        self.inputs = solver.inputs
+        self.days, self.by_date, _ = v10.load_causal_sdv_current_impact(args.data, STRESS[-1])
+        self.suite = pure.load_suite(args.suite)
+        seasons = sorted({g.season for g in shared.avail})
+        self.adapters = _load_m11_adapters(args.data, args.fixture, seasons)
+
+    def margins(self, minutes: Mapping[tuple[int, str], Mapping[int, float]]) -> FloatArray:
+        shared = replace(self.shared, minutes={k: dict(v) for k, v in minutes.items()})
+        recent = [g for g in shared.pool if g.season >= V6_AVAIL_FIRST_SEASON]
+        slots, net, od, raw, _ = v10.compute_sdv_ci_slot_and_od(
+            shared.pool, shared.avail, recent, shared.minutes, self.index, self.days, self.by_date
+        )
+        inputs = replace(
+            self.inputs, minutes={**self.inputs.minutes, **shared.minutes}, ci=dict(raw)
+        )
+        suite = replace(self.suite, ci_slots=slots, ci_warm_net=dict(net), ci_warm_od=dict(od))
+        suite = st.rebuild(inputs, self.weekly, suite, shared.avail)
+        # The box-prior arm follows the same minutes, so it is rebuilt here as v10 builds it.
+        prior = box_prior(inputs, shared.avail)
+        suite = replace(suite, slots={**suite.slots, "v3_xspm_actual": prior})
+        signals = pure.signals(shared, suite, self.adapters)
+        core = {k: signals[k] for k in pure.FAMILY_ARMS["core6"]}
+        return st.margins(st.design(shared, suite, core), st.Head())
+
+
 def forecast(lead: int, args: argparse.Namespace) -> None:
-    shared = build_shared(lead, args.data, args.ratings, args.panel)
-    solver = st.Solver(args.solver, workers=2)
-    try:
-        weekly = solver.ratings(st.Settings())  # reports do not enter the ratings
-    finally:
-        solver.close()
-    recent = [g for g in shared.pool if g.season >= V6_AVAIL_FIRST_SEASON]
-    _, logs, _ = v2.load_extended_games_and_logs(
-        args.data, list(range(fr.INDEX_FIRST_SEASON, STRESS[-1] + 1))
-    )
-    days, by_date, _ = v10.load_causal_sdv_current_impact(args.data, STRESS[-1])
-    slots, net, od, raw, _ = v10.compute_sdv_ci_slot_and_od(
-        shared.pool, shared.avail, recent, shared.minutes, BoxIndex.build(logs), days, by_date
-    )
-    del logs
-    inputs = replace(
-        solver.inputs, minutes={**solver.inputs.minutes, **shared.minutes}, ci=dict(raw)
-    )
-    empty = replace(pure.load_suite(args.suite), ci_slots=slots, ci_warm_net=dict(net), ci_warm_od=dict(od))  # noqa: E501  # fmt: skip
-    # The box-prior arm follows the same minutes, so it is rebuilt here as v10 builds it.
-    suite = st.rebuild(inputs, weekly, empty, shared.avail)
-    prior = box_prior(inputs, shared.avail)
-    suite = replace(suite, slots={**suite.slots, "v3_xspm_actual": prior})
-    adapters = _load_m11_adapters(args.data, args.fixture, sorted({g.season for g in shared.avail}))
-    signals = pure.signals(shared, suite, adapters)
-    core = {k: signals[k] for k in pure.FAMILY_ARMS["core6"]}
-    margin = st.margins(st.design(shared, suite, core), st.Head())
+    kept: dict[str, Any] = {}
+    shared = build_shared(lead, args.data, args.ratings, args.panel, kept)
+    margin = Refit(shared, kept["index"], args).margins(shared.minutes)
     heard = [sum(w.reason == "reported" for w in shared.panel[g.game_id]) if g.game_id in shared.panel else 0 for g in shared.pool]  # noqa: E501  # fmt: skip
     args.output.mkdir(parents=True, exist_ok=True)
     with (args.output / f"lead-{lead}.pkl").open("xb") as stream:
