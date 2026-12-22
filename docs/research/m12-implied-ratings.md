@@ -7,8 +7,8 @@ merged in #850, with no changes after it. Private odds; aggregates only. Nothing
 
 - **Earlier closing lines rate teams better than earlier results do.** The main test passed.
 - **Neither beats v10.** Lines-only ratings are 0.27 points worse than v10 in the deciding seasons and 0.14 later.
-- **Disagreements last, but do not show who is right.** A team v10 rated above the market over its last five games is
-  rated above it again 62–64% of the time. v10 is the closer of the two about half the time, whatever the size of the gap.
+- **Disagreements last, but do not show who is right.** The next game's gap points the same way as the
+  last five games' average 62–64% of the time, whichever way that is. v10 is the closer of the two about half the time, whatever the size of the gap.
 
 ## Accuracy on the same games
 
@@ -64,7 +64,7 @@ The split works as intended: v10's standing difference from the market carries o
 | 4 or more | 53% / 45% | −0.32 / +0.50 |
 
 Gaps of 4 or more cover only 190 and 265 games and point opposite ways in the two periods, so they show nothing reliable. Both forecasts miss by 10 or more in the
-same direction in 39–41% of games: most of the error is the game itself, not the rating.
+same direction in 39–41% of games. That could be game-to-game chance or errors they share; this study cannot tell which.
 
 ## Pelicans
 
@@ -91,4 +91,4 @@ There is no sign of lasting mispricing.
 ## What follows
 
 The implied ratings go to #786–#788 as an information source. Whether a lasting gap predicts v10's **next miss** was not tested here; #786
-and #787 test it. A gap that lasts while v10 is no less accurate is weak ground for expecting a large correction.
+and #787 test it, including whether v10 is less accurate after a lasting gap.

@@ -28,6 +28,7 @@ The maintainer approved #848 and #849, asked for #785 next, and authorized one f
 | --- | --- |
 | Full tests, ruff, mypy, CI on #850 | Pass |
 | Review of #850 (GPT-6.3 Astra, medium) | 5 blockers and 3 nits fixed; the re-review left 1 blocker and 1 nit, fixed but not reviewed again |
+| Accuracy check of the report (same reviewer) | Numbers correct; three overclaims reworded |
 | Registered run | Pass; forecasts, monitor and results in private `bil-frontier-out/785/run1` |
 
 ## Blockers and remaining risks
