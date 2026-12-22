@@ -171,7 +171,7 @@ context, training labels, prior, dynamics, penalties and grid.
   season. Matchup `switches` and `help_*` are zero throughout and are not read. Matchup
   `*_pp` columns are exposures, not rates.
 - **Clocks:** a rating served on a day uses games before that day. Season totals become
-  readable the following August.
+  readable on 1 August after the season, or 1 November 2020 for 2019-20.
 - **Settings** are chosen on seasons before 2021-22 and count as part of their variant.
 - **Arms:** the sealed replica; the v1 wrapper's selection; `native_replica`, a rebuild of
   the replica's structure that checks the engine and cannot be selected; `data_refresh`, the
@@ -203,5 +203,40 @@ rotations worsen Estimated Skills, and #283 concerns the forecast head, so neith
 | `data_refresh` | the same plus the Tier F block | same |
 | `skills` | box SPM on Estimated Skills | same |
 | `skills_tierf` | the same plus the Tier F block | same |
-| `skills_od` | as `skills` | {180, 365, 730} days × {1, 2, 4, 8, 16 thousand}² by next-week possession error, 2018-19 to 2020-21 |
+| `skills_od` | as `skills` | {180, 365, 730} days × {1, 2, 4, 8, 16 thousand}² by possession error over the next seven days, 2018-19 to 2020-21 |
 | `skills_tierf_od` | as `skills_tierf` | same grid, tuned separately |
+
+**Correction after the first run (2026-12-21).** Independent review found two faults in the code
+scored at `731480ec`. Season totals for 2019-20 were readable from 1 August 2020, before that
+season ended, which reached the tuning of `skills_tierf_od`. The tuning blocks were seven game
+dates long rather than seven days. Both are fixed and the family is rerun on the unchanged grid.
+Its first development and stress results had been seen by then; no setting was changed in
+response to them.
+
+### 11.2 xPM+ v2 (#811)
+
+xPM's own form: a non-negative stack of four estimates per side, fitted to earlier seasons'
+game margins with expected minutes. `P` is a season-ahead box and demographic prior, `R` a
+decayed game-state RAPM with no prior, `B` the last 90 days of box rates and `M` 60-day
+plus-minus. No component is a prior-centred RAPM.
+
+- **Stack:** regular-season games from 2006-07 to the season before, weekly origins before
+  2021-22 and daily after.
+- **Luck:** free throws and threes at the shooter's expected make, plus a share of twos. The
+  two-point gap is a replay of the panel's own chain (`plus2.luck`); each season is accepted only
+  if its free-throw and three-point part equals the panel's.
+- **Box penalties:** by error on target seasons 2008-09 to 2017-18, each from earlier ones.
+- **Known differences from the replica:** rates are per 100 possessions and relative to the
+  league; a start is a top-five minutes game in every season; the fouling control uses the
+  last two minutes with a 1 to 12 point lead.
+
+| Arm | Box inputs | Possession fits |
+| --- | --- | --- |
+| `native_replica` | last season's 20 rates, demographics | replica rows only; 730 days, 2,000/1,000, a quarter of twos |
+| `data_refresh` | same | every panel row, same settings |
+| `history` | adds a three-season window; lagged tracking, matchup, Synergy, shot-split and hustle inputs on what the prior missed | as `data_refresh` |
+| `nonlinear` | `history` plus squares and products of rates, age, height and experience | as `data_refresh` |
+| `targets` | `history` | tuned: {365, 730, 1,460} days, {0.5, 1, 2, 4, 8 thousand}², and for each side actual points or 0, 25, 50 or 100% of two-point luck removed |
+| `full_phase` | `nonlinear` | as `targets`; `P` and `R` weights also move over a season's first 60 days |
+
+Tuning is by error on actual points over the next 14 days, 2018-19 to 2020-21.

@@ -8,7 +8,6 @@ use is each family's decision. Seasons come from the game ID, not the calendar, 
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from numpy.typing import NDArray
 
 from bil.evaluation.sub13_shotquality import PANEL_CACHE_MANIFEST_SHA256
 from bil.models.lebron.luck import BOX_PINS
+from bil.models.plus2.pins import INPUTS
 from bil.models.sub13_v4 import _verify_sha256
 from bil.models.sub13_xrapm import (
     DRAFT_SHA256,
@@ -52,7 +52,7 @@ TRACKING = "processed/boxscore-tracking-672/mirror-v2/player_game.parquet"
 DRIBBLE = "processed/dribble-splits-673/v3/dribble_player_season.parquet"
 DEFENDER = "processed/closest-defender-673/v2/closest_defender_player_season.parquet"
 APPEARANCES = "processed/appearance-670/v2/appearances.parquet"
-COMBINE = "processed/lagged-tracking-v2-1-release/combine.parquet"
+ROSTERS = "raw/player-identity-2026-11-29/sportsdataverse-rosters"
 
 #: snapshots of the seasons before ``BOX_PINS`` starts
 EARLY_BOX_PINS = {
@@ -116,6 +116,7 @@ class Possessions:
     defense: IntArray
     players: IntArray
     teams: int
+    row: IntArray  # position in the panel's season files, laid end to end
 
     def rows(self, first_day: int, stop_day: int) -> tuple[int, int]:
         lo, hi = np.searchsorted(self.day, [first_day, stop_day], side="left")
@@ -175,7 +176,50 @@ def load_possessions(panel: Path) -> Possessions:
         defense=index[n_segments:][by_owner],
         players=players.astype(np.int64),
         teams=teams.size,
+        row=order.astype(np.int64),
     )
+
+
+def season_over(season: int) -> int:
+    """First day a finished season's totals may be read: 1 August, or 1 November 2020 for
+    2019-20, whose finals ended on 11 October."""
+    return date(season + 1, 11 if season == 2019 else 8, 1).toordinal()
+
+
+def calendar_origins(poss: Possessions, seasons: Sequence[int], step: int) -> list[tuple[int, int]]:
+    """(season, day) every ``step`` calendar days, for blocks that hold a possession.
+
+    The blocks ``[day, day + step)`` cover each season's rows exactly once.
+    """
+    out = []
+    for season in seasons:
+        days = poss.day[poss.season == season]
+        block = np.unique((days - days.min()) // step)
+        out += [(season, int(days.min() + step * b)) for b in block]
+    return out
+
+
+def one_season(poss: Possessions, season: int) -> tuple[Possessions, IntArray]:
+    """One season's rows with only its players, and their columns in the full panel."""
+    lo, hi = np.searchsorted(poss.season, [season, season + 1])
+    a, b = int(poss.start[lo]), int(poss.start[hi])
+    keep, index = np.unique(np.r_[poss.offense[a:b], poss.defense[a:b]], return_inverse=True)
+    index = index.reshape(-1, 5)
+    rows = {
+        name: getattr(poss, name)[lo:hi]
+        for name in ("day", "season", "playoff", "game", "context", "y", "y_luck",
+                     "offense_team", "defense_team", "row")
+    }  # fmt: skip
+    small = Possessions(
+        **rows,
+        start=poss.start[lo : hi + 1] - a,
+        share=poss.share[a:b],
+        offense=index[: b - a],
+        defense=index[b - a :],
+        players=poss.players[keep],
+        teams=poss.teams,
+    )
+    return small, keep.astype(np.int64)
 
 
 @dataclass(frozen=True)
@@ -224,6 +268,7 @@ class Players:
     def __init__(self, data: Path, poss: Possessions) -> None:
         import duckdb
 
+        self.root = data
         self.hashes: dict[str, str] = {}
         with duckdb.connect() as db:
 
@@ -264,6 +309,17 @@ class Players:
                 if int(pid) in self.index:
                     self.birth[self.index[int(pid)]] = _ordinal(born)
 
+            #: inches from the earliest roster that lists it; NaN if none does
+            self.height = np.full(self.ids.size, np.nan)
+            for path in sorted((data / ROSTERS).glob("rosters_*.parquet")):
+                for pid, text in query(
+                    "SELECT player_id, height FROM read_parquet(?) WHERE player_id IS NOT NULL",
+                    self._record(path),
+                ):
+                    at, feet = self.index.get(int(pid)), str(text or "").strip().split("-")
+                    if at is not None and len(feet) == 2 and np.isnan(self.height[at]):
+                        self.height[at] = 12 * int(feet[0]) + int(feet[1])
+
             path = self._record(data / TRACKING)
             self.track = _sorted(
                 query(
@@ -295,8 +351,6 @@ class Players:
             for year in HUSTLE_SEASONS:
                 name = f"leaguehustlestatsplayer_regular-season_totals_{year + 1}.parquet"
                 path = data / "raw/m12-sdv" / name
-                if not path.exists():
-                    continue
                 for pid, *values in query(
                     f"SELECT player_id, {', '.join(HUSTLE)} FROM read_parquet(?)",  # noqa: S608
                     self._record(path),
@@ -335,7 +389,8 @@ class Players:
                     )
 
     def _record(self, path: Path) -> Path:
-        self.hashes[path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        _verify_sha256(path, INPUTS[path.name])
+        self.hashes[path.name] = INPUTS[path.name]
         return path
 
     def _box_path(self, data: Path, year: int) -> Path:

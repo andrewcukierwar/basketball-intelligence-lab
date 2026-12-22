@@ -8,6 +8,7 @@ dated before ``t``. Offence and defence are points per 100, positive good on bot
 from __future__ import annotations
 
 import bisect
+import copy
 import hashlib
 from collections.abc import Mapping
 from datetime import date
@@ -43,7 +44,10 @@ def design(poss: Possessions, lo: int, hi: int, extra: Any) -> Any:
 
 
 class Normal:
-    """Running X'WX and X'Wy, optionally decayed by calendar days."""
+    """Running X'WX and X'Wy, optionally decayed by calendar days.
+
+    ``y`` may hold several responses as columns; every solve then returns one column each.
+    """
 
     def __init__(
         self,
@@ -60,7 +64,7 @@ class Normal:
         self.people = 2 * poss.players.size
         width = self.people + self.extra.shape[1]
         self.gram = np.zeros((width, width))
-        self.moment = np.zeros(width)
+        self.moment = np.zeros((width, *y.shape[1:]))
         self.cursor = poss.rows(first_day, first_day)[0]
         self.day: int | None = None
 
@@ -83,8 +87,17 @@ class Normal:
                 w = w * 0.5 ** ((day - self.poss.day[lo:hi]) / self.half_life)
             product = (x.T @ sparse.diags(w) @ x).tocoo()
             self.gram[product.row, product.col] += product.data
-            self.moment += x.T @ (w * self.y[lo:hi])
+            y = self.y[lo:hi]
+            self.moment += x.T @ (w * y if y.ndim == 1 else w[:, None] * y)
         self.cursor = max(self.cursor, end)
+
+    def minus(self, earlier: Normal) -> Normal:
+        """The rows this has absorbed and ``earlier`` has not (undecayed accumulators)."""
+        if self.half_life is not None or earlier.half_life is not None:
+            raise ValueError("windows need undecayed accumulators")
+        out = copy.copy(self)
+        out.gram, out.moment = self.gram - earlier.gram, self.moment - earlier.moment
+        return out
 
     @property
     def exposure(self) -> FloatArray:
@@ -101,13 +114,16 @@ class Normal:
     ) -> tuple[FloatArray, FloatArray, FloatArray | None]:
         """Ridge toward ``prior``. Players below ``min_exposure`` stay at their prior.
 
-        Returns player values, extra values and, if asked, the diagonal of the inverse.
+        Returns player values, extra values and, if asked, three rows of the inverse per
+        player: offence variance, defence variance and their covariance.
         """
         active = np.flatnonzero(self.exposure >= min_exposure)
-        keep = np.r_[active, np.arange(self.people, self.moment.size)]
-        center = np.r_[prior, np.zeros(self.moment.size - self.people)]
+        keep = np.r_[active, np.arange(self.people, len(self.moment))]
+        center = np.r_[prior, np.zeros(len(self.moment) - self.people)]
         nonzero = np.flatnonzero(center)
-        residual = self.moment[keep] - self.gram[np.ix_(keep, nonzero)] @ center[nonzero]
+        shift = self.gram[np.ix_(keep, nonzero)] @ center[nonzero]
+        many = self.moment.ndim == 2
+        residual = self.moment[keep] - (shift[:, None] if many else shift)
         system = self.gram[np.ix_(keep, keep)]
         system[np.diag_indices_from(system)] += np.r_[penalty[active], extra_penalty]
         # NumPy's factorization on purpose: scipy 1.18.1 ``cho_factor`` with Accelerate
@@ -117,13 +133,21 @@ class Normal:
         step = solve_triangular(lower, half, lower=True, trans="T", check_finite=False)
         if not np.isfinite(step).all():
             raise ValueError("non-finite solution")
-        theta = prior.copy()
+        theta = np.repeat(prior[:, None], self.moment.shape[1], 1) if many else prior.copy()
         theta[active] += step[: active.size]
         spread = None
         if variance:
             root = solve_triangular(lower, np.eye(keep.size), lower=True, check_finite=False)
-            spread = np.where(penalty > 0, 1.0 / np.maximum(penalty, 1e-12), np.inf)
-            spread[active] = np.sum(root**2, axis=0)[: active.size]
+            n = self.people // 2
+            prior_only = np.where(penalty > 0, 1.0 / np.maximum(penalty, 1e-12), np.inf)
+            spread = np.vstack([prior_only.reshape(2, n), np.zeros(n)])
+            side, person = active // n, active % n
+            spread[side, person] = np.sum(root**2, axis=0)[: active.size]
+            both, o, d = np.intersect1d(
+                person[side == 0], person[side == 1], assume_unique=True, return_indices=True
+            )
+            o, d = np.flatnonzero(side == 0)[o], np.flatnonzero(side == 1)[d]
+            spread[2, both] = np.einsum("ij,ij->j", root[:, o], root[:, d])
         return theta, step[active.size :], spread
 
 
@@ -142,11 +166,12 @@ def next_error(
 
 
 def ridge(
-    x: FloatArray, y: FloatArray, weight: FloatArray, penalty: float
+    x: FloatArray, y: FloatArray, weight: FloatArray, penalty: float | FloatArray
 ) -> tuple[FloatArray, float, FloatArray, FloatArray]:
     """Weighted ridge on standardized columns with a free intercept.
 
     ``penalty`` is relative to unit-mean weights, so it reads as a number of average rows.
+    It may differ by column.
     """
     weight = weight / weight.mean()
     center = np.average(x, axis=0, weights=weight)
@@ -154,7 +179,7 @@ def ridge(
     scale[scale < 1e-12] = 1.0
     z = (x - center) / scale
     level = float(np.average(y, weights=weight))
-    gram = z.T @ (z * weight[:, None]) + penalty * np.eye(z.shape[1])
+    gram = z.T @ (z * weight[:, None]) + np.diag(np.broadcast_to(penalty, z.shape[1]))
     return np.linalg.solve(gram, z.T @ (weight * (y - level))), level, center, scale
 
 

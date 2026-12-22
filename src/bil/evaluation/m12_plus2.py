@@ -12,6 +12,7 @@ import importlib
 import json
 import time
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ import numpy as np
 
 from bil.evaluation import m12_frontier as fr
 from bil.evaluation import m12_player_scorecard as player
-from bil.evaluation.m12_plus_eval import FAMILIES, VARIANTS, _export_ratings, select_variant
+from bil.evaluation.m12_plus_eval import FAMILIES, VARIANTS, select_variant
 from bil.evaluation.sub13_baseline import DEV, STRESS, Forecast
 from bil.evaluation.sub13_consensus_eval import _load_m11_adapters
 from bil.evaluation.sub13_development import digest, metrics, subset, write
@@ -40,6 +41,25 @@ def _load(path: Path) -> dict[str, dict[int, Forecast]]:
         name: {int(k): Forecast(*v) for k, v in values.items()}
         for name, values in json.loads(path.read_text()).items()
     }
+
+
+def export_ratings(path: Path, adapter: Any, days: Sequence[tuple[int, date]]) -> None:
+    """Every origin's table. Player 0 is the value served for anyone the table omits."""
+    import duckdb
+
+    parts: dict[str, list[Any]] = {k: [] for k in ("season", "day", "player", "o", "d")}
+    for season, day in days:
+        snap = adapter.snapshot(season, day)
+        n = snap.player_id.size + 1
+        parts["season"].append(np.full(n, season))
+        parts["day"].append(np.full(n, day.toordinal()))
+        parts["player"].append(np.r_[0, snap.player_id])
+        parts["o"].append(np.r_[snap.cold[0], snap.o_impact])
+        parts["d"].append(np.r_[snap.cold[1], snap.d_impact])
+    table = {k: np.concatenate(v) for k, v in parts.items()}
+    with duckdb.connect() as db:
+        db.register("r", table)
+        db.execute(f"COPY r TO '{path}' (FORMAT parquet)")  # noqa: S608 - private output path
 
 
 def run(
@@ -135,7 +155,7 @@ def run(
         },
     )
     if chosen != "replica":
-        _export_ratings(output / "ratings.parquet", adapters[chosen], days)
+        export_ratings(output / "ratings.parquet", adapters[chosen], days)
     record = {
         "issue": ISSUES[family],
         "family": family,

@@ -32,6 +32,8 @@ from bil.models.plus2.data import (
     IntArray,
     Players,
     Possessions,
+    calendar_origins,
+    season_over,
 )
 from bil.models.plus2.solver import (
     DecayedTotals,
@@ -49,6 +51,7 @@ REPLICA_PENALTY = 4000.0
 PENALTIES = (1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
 HALF_LIVES = (180.0, 365.0, 730.0)
 
+TUNE_DAYS = 7
 TUNE_SEASONS = (2018, 2019, 2020)  # the tracking SPM needs one earlier matchup season
 SERVE_SEASONS = tuple(range(2021, LAST_SEASON + 1))
 SKILL_TUNE = (2010, 2016)
@@ -148,7 +151,7 @@ SEASON_WIDTH = 1 + len(PLAYS) + 2 + len(SHOTS) + 2 + len(HUSTLE)
 
 
 def season_rows(players: Players) -> tuple[IntArray, IntArray, IntArray, FloatArray]:
-    """Season totals as rows dated 1 August after the season, so they are never read early."""
+    """Season totals as rows dated once the season is over, so they are never read early."""
     keys = {(p, end - 1) for p, end in players.synergy} | {(p, e - 1) for p, e in players.splits}
     keys |= set(players.hustle)
     rows = []
@@ -173,7 +176,7 @@ def season_rows(players: Players) -> tuple[IntArray, IntArray, IntArray, FloatAr
             spacing,
             *players.hustle.get((player, season), np.zeros(len(HUSTLE))),
         ]
-        rows.append((date(season + 1, 8, 1).toordinal(), players.index[player], season, values))
+        rows.append((season_over(season), players.index[player], season, values))
     rows.sort(key=lambda r: (r[0], r[1]))
     return (
         np.array([r[1] for r in rows], dtype=np.int64),
@@ -504,7 +507,7 @@ class Pipeline:
     def tune(
         self, prior: dict[int, FloatArray], days: Sequence[tuple[int, int]]
     ) -> tuple[tuple[float, float, float], dict[str, float]]:
-        """Penalties and half-life with the lowest error until the next weekly origin."""
+        """Penalties and half-life with the lowest error over the next seven days."""
         poss, n = self.poss, self.poss.players.size
         pairs = [(o, d) for o in PENALTIES for d in PENALTIES]
         table: dict[tuple[float, float, float], float] = {}
@@ -514,10 +517,9 @@ class Pipeline:
             for pair, fit in zip(pairs, job.result(), strict=True):
                 total, count = 0.0, 0
                 for season in TUNE_SEASONS:
-                    mine = [d for s, d in days if s == season]
                     blocks = []
-                    for day, stop in zip(mine, [*mine[1:], mine[-1] + 7], strict=True):
-                        lo, hi = poss.rows(day, stop)
+                    for day in (d for s, d in days if s == season):
+                        lo, hi = poss.rows(day, day + TUNE_DAYS)
                         theta, level, _ = fit[day]
                         pred = self.extra[lo:hi] @ level + lineup_sum(
                             poss, lo, hi, theta[:n], theta[n:]
@@ -530,13 +532,14 @@ class Pipeline:
         return best, {"/".join(f"{v:g}" for v in key): e for key, e in table.items()}
 
 
-def game_days(poss: Possessions, seasons: Sequence[int], step: int = 1) -> list[tuple[int, int]]:
-    return [(s, d) for s in seasons for d in np.unique(poss.day[poss.season == s]).tolist()[::step]]
+def game_days(poss: Possessions, seasons: Sequence[int]) -> list[tuple[int, int]]:
+    return [(s, d) for s in seasons for d in np.unique(poss.day[poss.season == s]).tolist()]
 
 
 def build(poss: Possessions, players: Players) -> tuple[dict[str, TableRatings], dict[str, Any]]:
     pipe = Pipeline(poss, players)
-    tuning, serving = game_days(poss, TUNE_SEASONS, 7), game_days(poss, SERVE_SEASONS)
+    tuning = calendar_origins(poss, TUNE_SEASONS, TUNE_DAYS)
+    serving = game_days(poss, SERVE_SEASONS)
     priors = pipe.priors([*tuning, *serving])
     tuned, tables = {}, {}
     for name in ("skills", "skills_rich"):
@@ -579,7 +582,9 @@ def build(poss: Possessions, players: Players) -> tuple[dict[str, TableRatings],
             cold[day] = pipe.models[season].cold
             if inverse is not None:
                 own = listed & fitted
-                deviations.append(np.sqrt(noise * (inverse[:n] + inverse[n:]))[column[own]].mean())
+                deviations.append(
+                    np.sqrt(noise * (inverse[0] + inverse[1] + 2 * inverse[2]))[column[own]].mean()
+                )
         ratings[arm] = TableRatings(f"epm_native_{arm}", table, cold)
         spread[arm] = float(np.mean(deviations))
     names = [n for n, _ in SKILLS]

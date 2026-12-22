@@ -1,10 +1,23 @@
+import dataclasses
 from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
 
+import duckdb
 import numpy as np
 import pytest
 
-from bil.models.plus2 import epm
-from bil.models.plus2.data import CONTEXT, Possessions, season_of_game
+from bil.evaluation.m12_plus2 import export_ratings
+from bil.models.plus2 import epm, xpm
+from bil.models.plus2.data import (
+    CONTEXT,
+    HUSTLE,
+    Possessions,
+    calendar_origins,
+    one_season,
+    season_of_game,
+    season_over,
+)
 from bil.models.plus2.solver import DecayedTotals, Normal, TableRatings, design, lineup_sum
 
 
@@ -28,6 +41,7 @@ def _panel(n: int = 400) -> Possessions:
         defense=lineups[:, 5:],
         players=np.arange(1, 15),
         teams=2,
+        row=np.arange(n),
     )
 
 
@@ -93,3 +107,119 @@ def test_epm_box_line_uses_makes_and_misses() -> None:
     line = epm.box_line(skill)[0]
     np.testing.assert_allclose(line[:6], [5.0, 2.0, 4.0, 5.0, 3.0, 1.0])
     assert line[-1] == 30.0
+
+
+def test_several_responses_match_separate_solves() -> None:
+    poss = _panel()
+    y = np.column_stack([poss.y, poss.y * 0.5 + 3.0])
+    ones, extra = np.ones(poss.y.size), np.ones((poss.y.size, 1))
+    prior, penalty = np.linspace(-1, 1, 28), np.full(28, 40.0)
+    both = Normal(poss, y, ones, extra, 60.0)
+    both.advance(738050)
+    theta, level, _ = both.solve(prior, penalty, np.array([1.0]))
+    for j in range(2):
+        one = Normal(poss, y[:, j], ones, extra, 60.0)
+        one.advance(738050)
+        a, b, _ = one.solve(prior, penalty, np.array([1.0]))
+        np.testing.assert_allclose(theta[:, j], a, atol=1e-9)
+        np.testing.assert_allclose(level[:, j], b, atol=1e-9)
+
+
+def test_window_holds_only_rows_between_the_two_origins() -> None:
+    poss = _panel()
+    ones, extra = np.ones(poss.y.size), np.ones((poss.y.size, 1))
+    now, before = (Normal(poss, poss.y, ones, extra, None) for _ in range(2))
+    now.advance(738040)
+    before.advance(738020)
+    lo, hi = poss.rows(738020, 738040)
+    assert now.minus(before).gram[-1, -1] == pytest.approx(hi - lo)
+    decayed = Normal(poss, poss.y, ones, extra, 30.0)
+    with pytest.raises(ValueError, match="undecayed"):
+        decayed.minus(before)
+
+
+def test_one_season_keeps_lineups_aligned() -> None:
+    poss = _panel()
+    season = np.where(np.arange(poss.y.size) < 150, 2020, 2021)
+    poss = dataclasses.replace(poss, season=season)
+    small, columns = one_season(poss, 2021)
+    o, d = np.arange(14.0), np.arange(14.0)[::-1] * 2
+    np.testing.assert_allclose(
+        lineup_sum(small, 0, small.y.size, o[columns], d[columns]),
+        lineup_sum(poss, 150, poss.y.size, o, d),
+    )
+
+
+def test_rates_are_zero_for_the_league_line_and_for_no_minutes() -> None:
+    rng = np.random.default_rng(1)
+    league = np.r_[40, 12, 18, 80, 35, 23, rng.uniform(5, 40, 7), 2400, 50, 1000, 100].astype(float)
+    counts = np.vstack([np.zeros(17), league * 0.01])
+    out = xpm.rates(counts, league)
+    assert out.shape == (2, 20)
+    np.testing.assert_allclose(out, 0.0, atol=1e-9)
+
+
+def test_box_map_learns_a_product_only_with_squares() -> None:
+    rng = np.random.default_rng(2)
+    x = rng.normal(size=(1500, xpm.CORE + 3))
+    y = 2.0 * x[:, 0] * x[:, 1]
+    w = np.ones(y.size)
+    linear = xpm.fit_box(x, y, w, 1.0, None)(x)
+    square = xpm.fit_box(x, y, w, 1.0, 1.0)(x)
+    assert np.corrcoef(linear, y)[0, 1] < 0.3
+    assert np.corrcoef(square, y)[0, 1] > 0.95
+
+
+def test_2019_20_totals_are_not_read_during_the_bubble() -> None:
+    assert date.fromordinal(season_over(2018)) == date(2019, 8, 1)
+    assert season_over(2019) > date(2020, 10, 11).toordinal()
+    assert season_over(2019) < date(2020, 12, 22).toordinal()
+    players = SimpleNamespace(
+        synergy={}, splits={}, index={7: 0}, hustle={(7, 2019): np.ones(len(HUSTLE))}
+    )
+    player, day, season, values = epm.season_rows(players)  # type: ignore[arg-type]
+    totals = DecayedTotals(player, day, values, np.full(values.shape[1], 365.0), 1)
+    assert season.tolist() == [2019]
+    assert not totals.advance(date(2020, 10, 11).toordinal()).any()
+    assert totals.advance(date(2020, 12, 22).toordinal()).any()
+
+
+def test_calendar_blocks_cover_each_possession_once_across_a_break() -> None:
+    poss = _panel()
+    day = np.where(np.arange(poss.y.size) < 200, poss.day, poss.day + 140)
+    poss = dataclasses.replace(poss, day=day)
+    counts = np.zeros(poss.y.size)
+    for _, origin in calendar_origins(poss, [2021], 7):
+        lo, hi = poss.rows(origin, origin + 7)
+        assert hi > lo
+        counts[lo:hi] += 1
+    np.testing.assert_array_equal(counts, 1)
+
+
+def test_variances_and_covariance_match_a_dense_inverse() -> None:
+    poss = _panel()
+    extra = np.ones((poss.y.size, 1))
+    normal = Normal(poss, poss.y, np.ones(poss.y.size), extra, None)
+    normal.advance(738060)
+    _, _, spread = normal.solve(np.zeros(28), np.full(28, 5.0), np.array([1.0]), variance=True)
+    x = design(poss, 0, poss.y.size, extra).toarray()
+    inverse = np.linalg.inv(x.T @ x + np.diag(np.r_[np.full(28, 5.0), 1.0]))
+    i = np.arange(14)
+    expected = [inverse[i, i], inverse[i + 14, i + 14], inverse[i, i + 14]]
+    assert spread is not None
+    np.testing.assert_allclose(spread, expected, atol=1e-10)
+
+
+def test_exported_ratings_keep_the_cold_value(tmp_path: Path) -> None:
+    day = date(2022, 1, 5)
+    one = np.array([1.0])
+    table = TableRatings(
+        "t", {day.toordinal(): (np.array([7]), one, 2 * one)}, {day.toordinal(): (-1.5, -1.0)}
+    )
+    export_ratings(tmp_path / "r.parquet", table, [(2021, day)])
+    with duckdb.connect() as db:
+        rows = db.execute(
+            "SELECT player, o, d FROM read_parquet(?) ORDER BY player",
+            [str(tmp_path / "r.parquet")],
+        ).fetchall()
+    assert rows == [(0, -1.5, -1.0), (7, 1.0, 2.0)]
