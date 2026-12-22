@@ -1,7 +1,7 @@
 # Agent run: can v10 be tuned past the closing line?
 
 - **Date:** 2026-12-22
-- **Status:** Awaiting review
+- **Status:** Completed, pending merge
 - **Related issues:** #831 (parent #763)
 - **Branch / commit / PR:** `claude/issue-831-five-seasons`
 
@@ -27,7 +27,8 @@ The maintainer asked on 2026-12-21 to keep strengthening the models against the 
 | Check | Actual result |
 | --- | --- |
 | Re-solver against v10 | margins within 1e-12 |
-| Focused tests, ruff, mypy | Pass |
+| Full tests, ruff, mypy | Pass |
+| Review by GPT-6.3 Astra (medium) | No blockers. Two differences from the protocol are now in the report |
 
 - **Private outputs:** `bil-frontier-out/831/run1` and `831/round2`.
 

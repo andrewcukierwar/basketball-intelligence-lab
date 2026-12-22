@@ -59,7 +59,7 @@ def boosted(d: Design, x: FloatArray, target: FloatArray) -> FloatArray:
     import lightgbm as lgb  # type: ignore[import-not-found,import-untyped,unused-ignore]
 
     out = np.zeros(target.size)
-    for season in range(FIRST + 1, int(d.season.max()) + 1):
+    for season in range(FIRST + 1, int(np.max(d.season)) + 1):
         now = d.season == season
         train = (d.season >= FIRST) & (d.season < season) & (d.known < int(np.min(d.day[now])))
         data = lgb.Dataset(x[train], target[train], free_raw_data=False)

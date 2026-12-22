@@ -27,6 +27,7 @@ Stored lines were read for scoring only, after the first round. They are not an 
 ## Every arm
 
 Change in margin RMSE from v10. Negative is better. Only the choosing column could select an arm, and it needed a 99% interval below zero.
+The intervals shown are 95%.
 
 | Arm | Choosing, 2018-19 to 2022-23 | Later, 2023-24 to 2025-26 |
 | --- | --- | --- |
@@ -49,7 +50,7 @@ Change in margin RMSE from v10. Negative is better. Only the choosing column cou
 | … 25 | +0.0061 [−0.0098, +0.0219] | +0.0580 [+0.0292, +0.0873] |
 | Side-column ridge × 0.3 | +0.0073 [+0.0002, +0.0167] | −0.0001 [−0.0028, +0.0032] |
 | … × 3 | −0.0017 [−0.0078, +0.0041] | +0.0028 [−0.0013, +0.0067] |
-| Free xRAPM and SDV weights | +0.0009 [−0.0010, +0.0028] | +0.0011 [−0.0017, +0.0039] |
+| SDV minus xRAPM column | +0.0009 [−0.0010, +0.0028] | +0.0011 [−0.0017, +0.0039] |
 | Team form, 10 games | +0.0019 [−0.0059, +0.0094] | −0.0143 [−0.0226, −0.0064] |
 | … 30 games | +0.0011 [−0.0064, +0.0085] | −0.0166 [−0.0252, −0.0081] |
 | Fast xRAPM column | +0.0018 [−0.0019, +0.0055] | −0.0011 [−0.0032, +0.0008] |
@@ -58,10 +59,16 @@ Change in margin RMSE from v10. Negative is better. Only the choosing column cou
 | Boosted trees, half and half with v10 | +0.0222 [+0.0012, +0.0438] | +0.0124 [−0.0055, +0.0306] |
 
 - **The settings are flat.** Most rating changes move error by less than 0.002, so v10 is not badly tuned.
-- **Trees are worse.** About 1,200 games a season is too little for them to beat a small linear model.
+- **Trees are worse.** This tree setup did not improve on the small linear model. Other setups were not tried.
 - **Three things helped later but not while choosing:** team form, a looser team ridge, and faster forgetting of old seasons. Taking them
   now would be choosing on the answer. All three say recent team results deserve more weight, so they are fair candidates to
   register for a future sealed test.
+
+## Differences from the protocol
+
+- `H4` was meant to let the head move weight between xRAPM and SDV. It adds a raw SDV-minus-xRAPM column instead. From 2021-22 on,
+  that is not the same as changing v10's scale-matched family weights.
+- `H1` and `H3` change only the head's first stage. The small second stage keeps v10's weights and penalty.
 
 ## Limits
 
