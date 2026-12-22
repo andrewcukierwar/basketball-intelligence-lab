@@ -66,8 +66,10 @@ def compare(inputs: Path, fixed: Path, folder: Path) -> dict[str, Any]:
             runs[name] = found
             out["summary"][name] = {p: an.summary(t, games, r, found, at) for p, at in periods.items()}  # noqa: E501  # fmt: skip
     for name, plan in plans.items():
-        rate = an.speed(games, plan[SEASONS[-1]])
-        out["checks"][name] = {p: an.checks(s, rate) for p, s in out["summary"][name].items()}
+        # Each season is timed with its own constants; both together count as the slower one.
+        rate = {str(s): an.speed([g for g, y in zip(games, r.season, strict=True) if y == s], k) for s, k in plan.items()}  # noqa: E501  # fmt: skip
+        rate["all"] = min(rate.values())
+        out["checks"][name] = {p: an.checks(s, rate[p]) for p, s in out["summary"][name].items()}
     out["paired"] = {}
     for p, at in periods.items():
         pick = np.flatnonzero(at)

@@ -24,6 +24,7 @@ Test whether refitting the simulator's constants on the previous two seasons fix
 | Check | Actual result |
 | --- | --- |
 | Full tests, ruff, mypy | Pass |
+| Review by GPT-6.3 Astra (medium) | One finding: the speed check timed both seasons with the 2025-26 constants. Fixed and rerun with the same scores; not re-reviewed |
 
 - **Private outputs:** `bil-frontier-out/841`.
 

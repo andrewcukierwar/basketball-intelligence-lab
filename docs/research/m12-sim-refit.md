@@ -27,10 +27,10 @@ CRPS change, refit minus fixed; lower is better.
 | --- | --- | --- | --- | ---: | ---: |
 | Both | −0.0020 [−0.0168, +0.0140] | −0.0084 [−0.0180, +0.0012] | +0.0022 [+0.0004, +0.0040] | 0.5792 | 0.5793 |
 | 2024-25 | −0.0187 [−0.0360, +0.0001] | −0.0144 [−0.0277, −0.0013] | +0.0019 [−0.0008, +0.0048] | 0.5853 | 0.5839 |
-| 2025-26 | +0.0147 [−0.0080, +0.0395] | −0.0025 [−0.0167, +0.0112] | +0.0025 [+0.0000, +0.0050] | 0.5732 | 0.5747 |
+| 2025-26 | +0.0147 [−0.0080, +0.0395] | −0.0025 [−0.0167, +0.0112] | +0.0025 [just above 0, +0.0050] | 0.5732 | 0.5747 |
 
 - **The player loss is tiny:** 0.05% of a CRPS of 4.11. Its interval is just above zero, so the rule rejects it anyway.
-- Total and margin show no clear change. 80% ranges hold 80.7% and 79.8% of totals (fixed, refit) and 80.2% and 80.9% of margins.
+- Total and margin show no clear change over both seasons, though margin is a little better in 2024-25. 80% ranges hold 80.7% and 79.8% of totals (fixed, refit) and 80.2% and 80.9% of margins.
 
 ## What to do with it
 
