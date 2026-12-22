@@ -29,6 +29,7 @@ PENALTIES = (30.0, 300.0, 3000.0)
 HALF_LIFE_DAYS = 365.0
 MIN_TRAIN = 5000
 VACATED_SLATE = 20.0
+TYPICAL_SCORING = 15.0  # points per 36 minutes; a round number, not an estimate
 QUANTILES = (0.10, 0.25, 0.50, 0.75, 0.90)
 MEANS = ("recent", "kalman", "environment", "redistribution")
 SHAPES = ("poisson", "negbin", "recalibrated")
@@ -68,9 +69,8 @@ def adjustment_inputs(rows: Rows, stat: int) -> dict[str, FloatArray]:
     swing = np.nan_to_num(blow - trailing_level(rows, blow)) * 10.0
     env = [relative(pace), relative(own), relative(other), swing * (m > 28)]
     scoring = rows["kalman"][:, STATS.index("pts")]
-    usual = scoring[rows["season"] < DEV[0]].mean()  # fixed before development starts
     vacated = rows["vacated"][:, stat] * 10.0
-    freed = [vacated, vacated * (scoring / usual - 1.0)]
+    freed = [vacated, vacated * (scoring / TYPICAL_SCORING - 1.0)]
     simple = np.column_stack(basic)
     full = np.column_stack([*basic, *env])
     return {
@@ -106,7 +106,7 @@ def adjusted(rows: Rows, stat: int, rate: FloatArray, x: FloatArray) -> FloatArr
 
 
 def groups(minutes: FloatArray) -> NDArray[np.int64]:
-    return np.digitize(minutes, [18.0, 28.0])
+    return np.digitize(minutes, [18.0, np.nextafter(28.0, 29.0)])
 
 
 def extra_variance(rows: Rows, stat: int, mean: FloatArray) -> FloatArray:
@@ -125,11 +125,18 @@ def extra_variance(rows: Rows, stat: int, mean: FloatArray) -> FloatArray:
     return out
 
 
-def pmf(mean: FloatArray, excess: FloatArray, top: int) -> FloatArray:
-    """Negative binomial probabilities of 0..top; the last cell holds the rest of the tail."""
+def pmf(mean: FloatArray, excess: FloatArray | None, top: int) -> FloatArray:
+    """Count probabilities of 0..top; the last cell holds the rest of the tail.
+
+    Poisson without ``excess``, else negative binomial with variance mean + excess·mean².
+    """
     k = np.arange(top + 1)
-    r = 1.0 / excess[:, None]
     m = mean[:, None]
+    if excess is None:
+        p = np.exp(k * np.log(m) - m - gammaln(k + 1))
+        p[:, -1] += np.maximum(1.0 - p.sum(1), 0.0)
+        return np.asarray(p, dtype=np.float64)
+    r = 1.0 / excess[:, None]
     logs = gammaln(k + r) - gammaln(r) - gammaln(k + 1) + r * np.log(r / (r + m)) + k * np.log(m / (r + m))  # noqa: E501  # fmt: skip
     p = np.exp(logs)
     p[:, -1] += np.maximum(1.0 - p.sum(1), 0.0)
@@ -164,8 +171,8 @@ def recalibrate(
     return out, low, high
 
 
-def count_scores(cdf: FloatArray, low: FloatArray, high: FloatArray, y: FloatArray) -> dict[str, FloatArray]:  # noqa: E501  # fmt: skip
-    """Per-row CRPS, log score, middle percentile, quantiles and pinball loss."""
+def count_scores(cdf: FloatArray, low: FloatArray, high: FloatArray, y: FloatArray, exact: FloatArray) -> dict[str, FloatArray]:  # noqa: E501  # fmt: skip
+    """Per-row scores. ``exact`` is the probability of the result, free of CDF rounding."""
     k = np.arange(cdf.shape[1])
     crps = ((cdf - (k[None] >= y[:, None])) ** 2).sum(1)
     q = np.stack([(cdf >= t - 1e-12).argmax(1) for t in QUANTILES], axis=1).astype(np.float64)
@@ -173,7 +180,7 @@ def count_scores(cdf: FloatArray, low: FloatArray, high: FloatArray, y: FloatArr
     miss = y[:, None] - q
     return {
         "crps": crps,
-        "log_score": np.log(np.maximum(high - low, 1e-6)),
+        "log_score": np.log(np.maximum(exact, 1e-300)),
         "pit": (low + high) / 2,
         "quantiles": q,
         "pinball": np.maximum(t * miss, (t - 1) * miss),
@@ -192,15 +199,20 @@ def score_shape(
     for shape in ("poisson", "negbin"):
         if shape not in shapes and not (shape == "negbin" and "recalibrated" in shapes):
             continue
-        excess = np.full(y.size, 1e-6) if shape == "poisson" else extra_variance(rows, stat, mean)
-        cdf = np.minimum(np.cumsum(pmf(mean, excess, top), axis=1), 1.0)
+        excess = None if shape == "poisson" else extra_variance(rows, stat, mean)
+        p = pmf(mean, excess, top)
+        cdf = np.minimum(np.cumsum(p, axis=1), 1.0)
         cdf[:, -1] = 1.0
         high = cdf[at, capped]
         low = np.where(capped > 0, cdf[at, np.maximum(capped - 1, 0)], 0.0)
-        out[shape] = {**count_scores(cdf, low, high, y), "cdf": cdf}
+        out[shape] = {**count_scores(cdf, low, high, y, p[at, capped]), "cdf": cdf}
         if shape == "negbin" and "recalibrated" in shapes:
             c, lo, hi = recalibrate(rows, cdf, low, high)
-            out["recalibrated"] = {**count_scores(c, lo, hi, y), "cdf": c}
+            # A map with a flat stretch could give a result no chance; keep a thousandth of the
+            # original so that every count stays possible. The score then matches the forecast.
+            c, lo, hi = (0.999 * a + 0.001 * b for a, b in ((c, cdf), (lo, low), (hi, high)))
+            exact = np.maximum(hi - lo, 0.001 * p[at, capped])
+            out["recalibrated"] = {**count_scores(c, lo, hi, y, exact), "cdf": c}
     return {s: out[s] for s in shapes}
 
 
@@ -357,7 +369,8 @@ def run(rows_path: Path, output: Path) -> dict[str, Any]:
     record = {
         "issue": 792, "tier": "retrospective_exposed", "prospective_claim": False,
         "promoted": False, "market_input": False, "rows_sha256": digest(rows_path),
-        "lines_sha256": digest(output / "lines.csv"), "stats": {r["stat"]: r for r in found},
+        "lines_sha256": digest(output / "lines.csv"),
+        "played_without_projection": {str(s): int(n) for s, n in rows["unprojected"]}, "stats": {r["stat"]: r for r in found},
     }  # fmt: skip
     write(output / "results.json", record)
     return record

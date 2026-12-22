@@ -64,6 +64,8 @@ def test_adjustment_learns_a_vacancy_boost() -> None:
 def test_negative_binomial_matches_its_mean_variance_and_poisson_limit() -> None:
     k = np.arange(201)
     p = ml.pmf(np.array([8.0, 8.0]), np.array([0.25, 1e-6]), 200)
+    assert ml.pmf(np.array([8.0]), None, 200)[0] == pytest.approx(p[1], abs=1e-5)
+    assert ml.groups(np.array([17.9, 18.0, 28.0, 28.01])).tolist() == [0, 1, 1, 2]
     assert p.sum(1) == pytest.approx([1.0, 1.0])
     assert p @ k == pytest.approx([8.0, 8.0], abs=1e-3)
     assert p @ k**2 - (p @ k) ** 2 == pytest.approx([8 + 0.25 * 64, 8.0], rel=1e-3)
@@ -72,7 +74,7 @@ def test_negative_binomial_matches_its_mean_variance_and_poisson_limit() -> None
 def test_count_scores_follow_their_definitions() -> None:
     p = np.array([[0.2, 0.3, 0.5]])
     cdf = p.cumsum(1)
-    s = ml.count_scores(cdf, np.array([0.2]), np.array([0.5]), np.array([1.0]))
+    s = ml.count_scores(cdf, np.array([0.2]), np.array([0.5]), np.array([1.0]), np.array([0.3]))
     draws = np.array([0.0, 1.0, 2.0])
     exact = p[0] @ np.abs(draws - 1) - 0.5 * p[0] @ np.abs(draws[:, None] - draws[None]) @ p[0]
     assert s["crps"][0] == pytest.approx(exact)
@@ -86,16 +88,15 @@ def test_recalibration_fixes_a_spread_that_is_too_narrow() -> None:
     rng = np.random.default_rng(3)
     mean = rows["kalman"][:, 0] * rows["minutes"] / 36
     rows["actual"][:, 0] = rng.poisson(mean * rng.gamma(4, 0.25, mean.size))
-    excess = np.full(mean.size, 1e-6)
-    cdf = np.minimum(ml.pmf(mean, excess, 90).cumsum(1), 1.0)
+    cdf = np.minimum(ml.pmf(mean, None, 90).cumsum(1), 1.0)
     y = np.minimum(rows["actual"][:, 0], 90).astype(int)
     at = np.arange(y.size)
     high, low = cdf[at, y], np.where(y > 0, cdf[at, np.maximum(y - 1, 0)], 0.0)
     fixed, lo, hi = ml.recalibrate(rows, cdf, low, high)
     assert (np.diff(fixed, axis=1) >= -1e-12).all()
     late = slice(-6000, None)
-    before = ml.count_scores(cdf, low, high, rows["actual"][:, 0])["crps"][late].mean()
-    after = ml.count_scores(fixed, lo, hi, rows["actual"][:, 0])["crps"][late].mean()
+    before = ml.count_scores(cdf, low, high, rows["actual"][:, 0], high - low)["crps"][late].mean()
+    after = ml.count_scores(fixed, lo, hi, rows["actual"][:, 0], hi - lo)["crps"][late].mean()
     assert after < before
 
 
@@ -132,6 +133,8 @@ def test_rows_use_earlier_games_and_only_listed_absences() -> None:
     # Player 11 has no projection in any game, but only a T-30 listing makes him an absence.
     assert (rows["vacated_minutes"][~hit] == 0).all()
     assert rows["recent"][hit][0, 0] == pytest.approx(20.0)
+    # Player 11 appeared in all six team-games without a projection.
+    assert rows["unprojected"].tolist() == [[2018, 6]]
     changed = {k: ({10: line(36, 60), 12: line(12, 9)} if k[0] == 2 else v) for k, v in lines.items()}  # noqa: E501  # fmt: skip
     again = mr.build_rows(games, changed, minutes, listed, rates)
     for name in ("recent", "kalman", "vacated", "minutes"):

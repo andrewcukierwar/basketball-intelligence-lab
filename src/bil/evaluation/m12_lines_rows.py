@@ -138,6 +138,7 @@ def build_rows(
     """One row per projected player. ``rates_on(day, ids)`` gives per-36 rates before ``day``."""
     recent = Recent.empty()
     rows: dict[str, list[Any]] = defaultdict(list)
+    unprojected: dict[int, int] = defaultdict(int)  # players who appeared with no projection
     for day, batch in groupby(games, key=lambda g: g.day):
         today = list(batch)
         for g in today:
@@ -155,6 +156,7 @@ def build_rows(
                 lost = np.array([usual[p] for p in out])
                 vacated = (lost @ gone if out else np.zeros(len(STATS))) / (m @ active)
                 played = lines.get((g.game_id, team), {})
+                unprojected[g.season] += len(played.keys() - projected.keys())
                 for i, pid in enumerate(pids):
                     line = played.get(pid)
                     rows["game_id"].append(g.game_id)
@@ -177,7 +179,9 @@ def build_rows(
         for g in today:
             for team in (g.home_team, g.away_team):
                 recent.add(team, lines[g.game_id, team])
-    return {k: np.array(v) for k, v in rows.items()}
+    out_rows = {k: np.array(v) for k, v in rows.items()}
+    out_rows["unprojected"] = np.array(sorted(unprojected.items()), dtype=np.int64).reshape(-1, 2)
+    return out_rows
 
 
 def build(cache: Path, data: Path, panel: Path, darko_run: Path, totals: Path, output: Path) -> None:  # noqa: E501  # fmt: skip
@@ -224,16 +228,21 @@ def build(cache: Path, data: Path, panel: Path, darko_run: Path, totals: Path, o
         return known[day][[players.index[p] for p in pids]]
 
     rows = build_rows(games, box_lines(players), shared.minutes, status, rates_on)
-    with totals.open(newline="") as stream:
+    with (totals / "forecasts.csv").open(newline="") as stream:
         env = {
-            int(r["game_id"]): [
-                float(r[k]) for k in ("pace", "home_points", "away_points", "p_blowout_20")
-            ]  # noqa: E501  # fmt: skip
+            int(r["game_id"]): [float(r["pace"]), 0.0, 0.0, float(r["p_blowout_20"])]
             for r in csv.DictReader(stream)
         }
+    # Team totals come from the arm that led on earlier games, not from the final choice.
+    with (totals / "weekly_choice.csv").open(newline="") as stream:
+        for r in csv.DictReader(stream):
+            env[int(r["game_id"])][1:3] = [float(r["home_points"]), float(r["away_points"])]
     rows["environment"] = np.array([env.get(int(i), [np.nan] * 4) for i in rows["game_id"]])
     output.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(output, **rows, totals_sha256=np.array(digest(totals)))  # type: ignore[arg-type]
+    saved: dict[str, Any] = {
+        **rows, "totals_sha256": np.array(digest(totals / "weekly_choice.csv")),
+    }  # fmt: skip
+    np.savez_compressed(output, **saved)
     print({k: v.shape for k, v in rows.items()})
 
 

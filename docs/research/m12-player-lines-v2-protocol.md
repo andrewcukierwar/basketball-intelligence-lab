@@ -61,3 +61,15 @@ The arm with the lowest development CRPS is chosen per stat, if its log score is
 RMSE, MAE and bias; CRPS; log score; pinball loss at 10, 25, 50, 75 and 90%; coverage of 50% and 80% ranges; and the
 Brier score of the chance to go over a half-point line set at the baseline's own expected count. Intervals use a
 week-clustered bootstrap (10,000 draws, seed 535). No market line is used.
+
+## Changes after the first scored run
+
+An independent review of the first run led to these changes. They correct errors; no rule for choosing an arm changed.
+Everything was rerun, and the only selection that moved is turnovers (`kalman` to `redistribution`).
+
+- Team totals come from the #791 arm that led on earlier games, chosen each week, not from the arm chosen on all of
+  development.
+- The points-environment scaling constant is a fixed 15.0, not an average over seasons.
+- The log score uses exact chances. The recalibrated shape mixes in 0.1% of the uncorrected one so none is zero.
+- Exactly 28 projected minutes is in the middle group, as written above, and `poisson` is a true Poisson.
+- Players who appeared without projected minutes are counted and reported.

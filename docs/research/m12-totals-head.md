@@ -93,6 +93,12 @@ by then (#783).
 An independent review found that the error window did not match the protocol. It was fixed and the head was rerun.
 Point forecasts, RMSE, MAE and the selected arm are identical; ranges and CRPS moved slightly. The tables show the rerun.
 
+## Weekly choice for later heads
+
+The run now also writes `weekly_choice.csv`: team totals from the arm with the lowest error on earlier games, chosen
+each week. #792 uses it, because `full` was chosen on all of development and using it there would leak that choice.
+`forecasts.csv` is byte-identical.
+
 ## Limits
 
 - For about the first 400 games of 2021-22, margin, team-total and blowout ranges also use errors from a simple

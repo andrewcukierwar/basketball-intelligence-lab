@@ -441,6 +441,28 @@ def choose(dev: Mapping[str, Mapping[str, float]]) -> str:
     return min(able, key=lambda n: dev[n]["rmse"], default="rolling")
 
 
+def weekly_choice(games: Sequence[Any], y: FloatArray, arms: Mapping[str, FloatArray]) -> list[str]:
+    """The lowest-RMSE arm on earlier development games, for users of development forecasts.
+
+    ``rolling`` serves until ``MIN_TRAIN`` development games are known. Later seasons use all of
+    development. The forecasts themselves are unchanged.
+    """
+    known = np.array([g.known_ord for g in games])
+    dev = np.array([g.season in DEV for g in games])
+    names = ("rolling", *CANDIDATES)
+    out = ["rolling"] * len(games)
+    for idx in week_groups(games):
+        first = games[idx[0]]
+        if first.season < DEV[0]:
+            continue
+        past = dev & (known < first.day.toordinal())
+        if int(past.sum()) >= MIN_TRAIN:
+            best = min(names, key=lambda n: float(np.mean((arms[n][past] - y[past]) ** 2)))
+            for i in idx:
+                out[i] = best
+    return out
+
+
 def run(cache: Path, suite_cache: Path, data: Path, sealed: Path, output: Path) -> dict[str, Any]:
     if output.exists():
         raise FileExistsError(output)
@@ -584,6 +606,14 @@ def run(cache: Path, suite_cache: Path, data: Path, sealed: Path, output: Path) 
                 [g.game_id_str, g.season, g.day.isoformat(), g.home_team, g.away_team, "T-30"]
                 + [f"{v:.5f}" for v in numbers]
             )
+    weekly = weekly_choice(games, total, fits)
+    with (output / "weekly_choice.csv").open("x", newline="") as stream:
+        out = csv.writer(stream)
+        out.writerow(["game_id", "arm", "home_points", "away_points"])
+        for i in np.flatnonzero(scored):
+            both = float(fits[weekly[i]][i])
+            sides = ((both + margin[i]) / 2, (both - margin[i]) / 2)
+            out.writerow([games[i].game_id_str, weekly[i], *(f"{v:.5f}" for v in sides)])
     record = {
         "issue": 791,
         "tier": "retrospective_exposed",
