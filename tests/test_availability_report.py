@@ -157,7 +157,7 @@ def test_reason_with_a_matchup_but_no_team_is_rejected():
         ("Two-Way Contract", "g_league_two_way"),
         ("League Suspension", "personal_suspension"),
         ("Personal", "personal_suspension"),
-        ("Fracture", "unknown"),
+        ("Fracture", "major_surgery_return"),
         # Precedence: organisational/specific causes beat generic tissue words.
         ("G League Assignment - Ankle Sprain", "g_league_two_way"),
         ("Post-Op Knee Surgery - Rest", "major_surgery_return"),
@@ -168,7 +168,7 @@ def test_reason_with_a_matchup_but_no_team_is_rejected():
         ("Injury/Illness - Illness", "illness"),
         ("Injury/Illness - Non-COVID Illness", "illness"),
         ("Injury/Illness - Rest", "rest_load_mgmt"),
-        ("Injury/Illness - Left Foot; Fracture", "unknown"),
+        ("Injury/Illness - Left Foot; Fracture", "major_surgery_return"),
         ("Injury/Illness-Left Ankle; Sprain", "minor_soft_tissue"),
         ("Injury/Illness \u2013 Left Ankle; Sprain", "minor_soft_tissue"),
         ("Injury/Illness", "unknown"),
@@ -181,6 +181,64 @@ def test_reason_with_a_matchup_but_no_team_is_rejected():
 def test_classify_injury_reason_is_deterministic(reason, expected):
     assert availability.classify_injury_reason(reason) == expected
     assert availability.classify_injury_reason(reason.upper()) == expected
+
+
+@pytest.mark.parametrize(
+    ("tier", "reasons"),
+    [
+        # #721: reasons exactly as printed in the #55 snapshots.
+        (
+            "major_surgery_return",
+            """Right Knee Arthroscopy|Right Metacarpal Fracture|Low Back Stress Reaction
+            Left 5th Metatarsal Fracture (Jones Fracture)|Right Achilles Tendon Rupture / Tear
+            Right MCL Tear|Lumbar Disc Herniation|Left Knee/ Torn ACL/ MCL|Right ACL Repair /""",
+        ),
+        (
+            "rest_load_mgmt",
+            """Left Knee Injury Management|Low Back/Sciatica Management
+            Right Foot Plantar Fascia Injury Management""",
+        ),
+        (
+            "minor_soft_tissue",
+            """Right Plantar Fasciitis|Left Hip Impingement|Right Heel Bursitis
+            Low Back Tightness|Left Ankle Tenosynovitis|Left Ankle Synovitis
+            Left Hip Inflammation|Back Stiffness|Left Knee Effusion / Swelling
+            Right Patellofemoral Pain Syndrome|Left Hip Pointer|Left Ankle Boney Edema""",
+        ),
+        (
+            "unknown",
+            """Right Partially torn hamstring|Concussion Protocol|Right Patella Subluxation
+            Left Ankle Injury Recovery|Right Finger Splint|Face mask|Right Knee""",
+        ),
+    ],
+)
+def test_declared_mappings_for_printed_details(tier, reasons):
+    for detail in reasons.replace("\n", "|").split("|"):
+        reason = f"Injury/Illness - {detail.strip()}"
+        assert availability.classify_injury_reason(reason) == tier, reason
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        ("Return to Competition Reconditioning", "rest_load_mgmt"),
+        ("Not With Team", "personal_suspension"),
+        ("Trade Pending", "personal_suspension"),
+        ("Coach's Decision", "unknown"),
+        ("-", "unknown"),
+        # The first rules still win, so nothing already classified can move.
+        ("Injury/Illness - Left Knee; Surgery Injury Management", "major_surgery_return"),
+        ("Injury/Illness - Left Ankle; Sprain/ Fracture", "minor_soft_tissue"),
+        ("Injury/Illness - Left Hamstring; Partial Tear", "unknown"),
+        ("Injury/Illness - Partial ACL Tear", "unknown"),
+        ("Injury/Illness - Right Knee; Partial-thickness tear", "unknown"),
+        ("Injury/Illness - Right Knee; Partial Tendon Tear", "unknown"),
+        ("Injury/Illness - Left Achilles; Partial Rupture", "unknown"),
+        ("Injury/Illness - Left Knee; Wear and Tear", "unknown"),
+    ],
+)
+def test_second_pass_covers_other_reasons_and_never_overrides(reason, expected):
+    assert availability.classify_injury_reason(reason) == expected
 
 
 def test_single_line_reason_is_captured_and_classified():

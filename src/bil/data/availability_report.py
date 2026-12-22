@@ -101,6 +101,55 @@ _SEVERITY_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
     ),
 )
 
+# Second pass (#721, ADR-0094): tried only when no rule above matches, so it can only move
+# reasons out of "unknown". Declared from medical meaning, never from results:
+#   major: broken bone, stress reaction, rupture, unqualified tear, herniated disc, or a repair;
+#   rest/load: planned management or conditioning of a known problem;
+#   personal: away from the team for a reason that is not medical;
+#   minor: inflammation, overuse, tightness, swelling or bruising without structural damage.
+# Left "unknown" on purpose: partial tears, concussions, subluxations, "injury recovery",
+# protective gear, coach's decisions, and a body part with no diagnosis.
+_FALLBACK_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
+    (
+        "personal_suspension",
+        (re.compile(r"\bnot with (?:the )?team\b"), re.compile(r"\btrade pending\b")),
+    ),
+    (
+        "major_surgery_return",
+        (
+            re.compile(r"\barthroscop\w*\b"),
+            re.compile(r"\brepair\w*\b"),
+            re.compile(r"\breconstruct\w*\b"),
+            re.compile(r"\bfractur\w*\b"),
+            re.compile(r"\bstress reaction\b"),
+            re.compile(r"\bherniat\w*\b"),
+            # "partial" anywhere, or "wear and tear", leaves the reason unknown.
+            re.compile(r"^(?!.*\bpartial)(?!.*\bwear\b).*\b(?:torn|tears?|ruptur\w*)\b", re.S),
+        ),
+    ),
+    (
+        "rest_load_mgmt",
+        (re.compile(r"\bmanagement\b"), re.compile(r"\breconditioning\b")),
+    ),
+    (
+        "minor_soft_tissue",
+        (
+            re.compile(r"\bplantar fasci\w*\b"),
+            re.compile(r"\bbursitis\b"),
+            re.compile(r"\bimpingement\b"),
+            re.compile(r"\b(?:teno)?synovitis\b"),
+            re.compile(r"\binflammation\b"),
+            re.compile(r"\btightness\b"),
+            re.compile(r"\bstiffness\b"),
+            re.compile(r"\beffusion\b"),
+            re.compile(r"\bswelling\b"),
+            re.compile(r"\bpatellofemoral pain\b"),
+            re.compile(r"\bhip pointer\b"),
+            re.compile(r"\bbon(?:e)?y edema\b"),
+        ),
+    ),
+)
+
 
 # Official reports print every medical reason under the category "Injury/Illness - "
 # (e.g. "Injury/Illness - Left Ankle; Sprain"). Its word "Illness" would otherwise put
@@ -118,7 +167,7 @@ def classify_injury_reason(reason: str) -> str:
     text = CATEGORY_PREFIX.sub("", reason).casefold()
     if not text.strip():
         return "unknown"
-    for tier, patterns in _SEVERITY_RULES:
+    for tier, patterns in (*_SEVERITY_RULES, *_FALLBACK_RULES):
         if any(pattern.search(text) for pattern in patterns):
             return tier
     return "unknown"
