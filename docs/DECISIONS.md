@@ -1722,3 +1722,16 @@ V2 remains the event source of record.
 - **Unchanged.** v10 stays the main model. No live job, freeze, trial or enrollment changes.
 - **From here.** Its settings are fixed. A changed version, including the stacker described in the protocol, needs new seasons for a fair test.
 - **Links:** [report](research/m12-xrapm-pure.md), [protocol](research/m12-xrapm-pure-protocol.md), [#859](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/859)
+
+## ADR-0097 — xRAPM-Pure updates daily and keeps its fixed blend (#862)
+
+- **December 22, 2026 · Status: Accepted for research. Enrollment for 2026-27 awaits the maintainer.**
+- **Evidence class:** Original model, Experimental result, `retrospective_exposed`. No prospective claim.
+- **Question.** Does xRAPM-Pure (ADR-0096) improve with daily ratings, or with blend weights learned from past games?
+- **Decision.** Daily ratings replace weekly ones in the self-contained challenger. The blend stays at 2/3 xRAPM and 1/3 Kalman filter. Learned weights are dropped.
+- **Evidence.** On 2023-24 to 2025-26, daily minus weekly RMSE is −0.013 [−0.028, +0.001]. That passes the protocol's replacement rule and misses its "beats"
+  rule. Over eight seasons it is −0.004 [−0.014, +0.005]. Learned weights changed RMSE by +0.0005.
+- **Unchanged.** v10 stays the main model. No live job, freeze, trial or enrollment changes.
+- **Known quirk.** v10's player list depends on which later seasons are loaded, so a box score can count before a player's first possession. The daily arms fix
+  it. v10 and the weekly arms keep it, to match sealed results. Its measured effect is at most 0.0002 RMSE.
+- **Links:** [report](research/m12-xrapm-daily.md), [protocol](research/m12-xrapm-daily-protocol.md), [#862](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/862)
