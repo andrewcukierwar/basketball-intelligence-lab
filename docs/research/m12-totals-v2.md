@@ -22,8 +22,8 @@ games). Changes are against `full`, #791's head. To qualify, the top of the 99% 
 
 - **`minutes` (learned minutes) is what the rule selected.** It cleared the bar by 0.0005 points, one of five versions tried, and later seasons
   go the other way.
-- **`scorers` (plus expected points from each player's scoring rate) gained about 0.05 in both periods.** The interval excludes zero only
-  in later seasons, which could not choose.
+- **`scorers` (plus expected points from each player's scoring rate) gained about 0.05 in both periods.** It helped in all eight
+  seasons, but the interval excludes zero only in later ones, which could not choose.
 - More player stats (`box`) or a shorter memory (`fresh`) did not add to that. Boosted trees made totals clearly worse.
 
 ## Decision: a departure from the protocol
@@ -47,6 +47,8 @@ did not pass. It joins the candidates for a sealed test in [m12-strength.md](m12
 
 ## Limits
 
+- **Undisclosed in the protocol:** the player-points input is the expected sum minus the league's current scoring level, like #791's rolling
+  input, not the raw sum the protocol describes. It affects `scorers`, `box`, `fresh` and `trees`. The raw version was not tried.
 - All versions share #791's filter rates, tuned on seasons up to 2020-21, so part of the choosing period is easier for every version alike.
 - Totals are noisy. An error of about 18 points leaves little room to detect gains of 0.05.
 - Closing totals are stored but were not compared. #791 leaves that to #784, which awaits a maintainer decision.
