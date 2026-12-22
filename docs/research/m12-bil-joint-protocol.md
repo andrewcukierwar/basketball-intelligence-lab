@@ -52,7 +52,7 @@ v10. Players the model does not hold get the 15th percentile, as in v10. A playe
 | `joint` | the joint model alone | **the candidate, fixed here** |
 | `xrapm_joint` | 2/3 daily xRAPM, 1/3 joint | reported only |
 
-`xrapm_joint` scores better on DEV (12.965 and 13.065) but keeps the two-model split this issue sets out to remove. So it cannot be chosen here, whatever it scores.
+`xrapm_joint` scores better on DEV (12.965 and 13.068) but keeps the two-model split this issue sets out to remove. So it cannot be chosen here, whatever it scores.
 
 ## Stress, once
 
@@ -114,7 +114,8 @@ sealed DEV file has the final scores.
 | The same with leverage weights† | 12.981 | 13.074 | 1,484 |
 | First full version, daily: stand-in third target where shots are missing | 12.975 | 13.074 | 1,485 |
 | **The model above, daily: `joint`** | 12.974 | 13.073 | 1,485 |
-| 2/3 daily xRAPM and 1/3 joint: `xrapm_joint` | 12.965 | 13.065 | |
+| 2/3 daily xRAPM and 1/3 joint: `xrapm_joint` | 12.965 | 13.068 | |
+| 2/3 weekly xRAPM and 1/3 joint | 12.965 | 13.065 | |
 
 - **The joint model holds nearly all of xRAPM's information.** Adding xRAPM to it raises the possession gain only from 1,485 to 1,488. On games, a regression still gives
   xRAPM about 40% of the weight, with wide error bars. This was not explained. Both were measured on the first full version.
