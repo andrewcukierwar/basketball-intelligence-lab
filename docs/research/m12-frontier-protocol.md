@@ -146,3 +146,364 @@ grid. This breaks the equal budget for EPM (eight variants) and lets stress info
 shape the update mechanism, so stress is not a clean report-only check of it. The original
 forty-variant search was then run for every family and is reported beside the amended one
 (80 trials in total).
+
+## 11. Estimator-native Plus v2 addendum (#810–#819, 2026-12-21)
+
+The maintainer did not accept the shared wrapper of section 10 as the family upgrades. It
+stays as the "v1 wrapper" comparison. Each family is now refit inside its own estimator, one
+at a time. A family's grid is committed here **before** that family is scored.
+
+An earlier draft of this section put xRAPM v10's blowout weights, luck target and one common
+prior model into a layer every family shared. It was withdrawn before any family was scored.
+
+**Stress exposure.** The v1 and v10 stress results were already known when this was written.
+No stress number here is a clean holdout.
+
+**What families share:** hash-pinned inputs (`plus2.data`), linear algebra (`plus2.solver`)
+and the two scorecards. **What each family owns:** its seasons, response, row weights,
+context, training labels, prior, dynamics, penalties and grid.
+
+- **Possessions:** `panel-cache-v2`, the panel xRAPM v10 reads. A family may use it from
+  2002-03 where its method calls for long history, and from 2014-15 otherwise. 2002-03 is
+  history only, never a label season (ADR-0045). Bronze 1996-2001 play-by-play is not used
+  (ADR-0068); box scores from 1996-97 may be.
+- **Known gaps:** there is no per-game hustle source, so hustle is season totals lagged one
+  season. Matchup `switches` and `help_*` are zero throughout and are not read. Matchup
+  `*_pp` columns are exposures, not rates.
+- **Clocks:** a rating served on a day uses games before that day. Season totals become
+  readable on 1 August after the season, or 1 November 2020 for 2019-20.
+- **Settings** are chosen on seasons before 2021-22 and count as part of their variant.
+- **Arms:** the sealed replica; the v1 wrapper's selection; `native_replica`, a rebuild of
+  the replica's structure that checks the engine and cannot be selected; `data_refresh`, the
+  replica structure with richer inputs; and at most four method variants.
+- **Selection:** the development-only rule of section 5, among the replica, `data_refresh`
+  and the variants. Stress is scored once, for the reported arms.
+- **Clone check:** each family reports the correlation of its game signal with xRAPM v10's
+  signal and with its own replica's, for every arm. A variant that tracks xRAPM more closely
+  than the replica does is flagged in its report.
+
+### 11.1 EPM+ v2 (#810)
+
+EPM's documented pipeline on actual points: Estimated Skills, a box SPM on long-window
+RAPM, a tracking SPM, then a daily RAPM centred on that prior. #240 found that projected
+rotations worsen Estimated Skills, and #283 concerns the forecast head, so neither enters.
+
+- **Skills:** decay {45, 90, 180, 365, 730, 1,460 days} and four padding levels per
+  statistic, by next-game error, 2010-11 to 2016-17.
+- **Box SPM:** ridge on makes, misses, counting rates and minutes. Labels are prior-free RAPM
+  from 2003-04 to the season before (penalty 1,000).
+- **Tier F block:** what the box SPM misses since 2017-18, regressed on tracking, matchups and
+  lagged Synergy, shot splits and hustle (penalty 30). EPM documents this for defence; the
+  offensive half is an extension. It also adds a rookie prior from draft slot, age and
+  college rates, weighted equally with the box prior at 500 possessions.
+
+| Arm | Prior | Half-life and O/D penalties |
+| --- | --- | --- |
+| `native_replica` | box SPM on this and last season's raw rates | 365 days, 4,000/4,000 |
+| `data_refresh` | the same plus the Tier F block | same |
+| `skills` | box SPM on Estimated Skills | same |
+| `skills_tierf` | the same plus the Tier F block | same |
+| `skills_od` | as `skills` | {180, 365, 730} days × {1, 2, 4, 8, 16 thousand}² by possession error over the next seven days, 2018-19 to 2020-21 |
+| `skills_tierf_od` | as `skills_tierf` | same grid, tuned separately |
+
+**Correction after the first run (2026-12-21).** Independent review found two faults in the code
+scored at `731480ec`. Season totals for 2019-20 were readable from 1 August 2020, before that
+season ended, which reached the tuning of `skills_tierf_od`. The tuning blocks were seven game
+dates long rather than seven days. Both are fixed and the family is rerun on the unchanged grid.
+Its first development and stress results had been seen by then; no setting was changed in
+response to them.
+
+### 11.2 xPM+ v2 (#811)
+
+xPM's own form: a non-negative stack of four estimates per side, fitted to earlier seasons'
+game margins with expected minutes. `P` is a season-ahead box and demographic prior, `R` a
+decayed game-state RAPM with no prior, `B` the last 90 days of box rates and `M` 60-day
+plus-minus. No component is a prior-centred RAPM.
+
+- **Stack:** regular-season games from 2006-07 to the season before, weekly origins before
+  2021-22 and daily after.
+- **Luck:** free throws and threes at the shooter's expected make, plus a share of twos. The
+  two-point gap is a replay of the panel's own chain (`plus2.luck`); each season is accepted only
+  if its free-throw and three-point part equals the panel's.
+- **Box penalties:** by error on target seasons 2008-09 to 2017-18, each from earlier ones.
+- **Known differences from the replica:** rates are per 100 possessions and relative to the
+  league; a start is a top-five minutes game in every season; the fouling control uses the
+  last two minutes with a 1 to 12 point lead.
+
+| Arm | Box inputs | Possession fits |
+| --- | --- | --- |
+| `native_replica` | last season's 20 rates, demographics | replica rows only; 730 days, 2,000/1,000, a quarter of twos |
+| `data_refresh` | same | every panel row, same settings |
+| `history` | adds a three-season window; lagged tracking, matchup, Synergy, shot-split and hustle inputs on what the prior missed | as `data_refresh` |
+| `nonlinear` | `history` plus squares and products of rates, age, height and experience | as `data_refresh` |
+| `targets` | `history` | tuned: {365, 730, 1,460} days, {0.5, 1, 2, 4, 8 thousand}², and for each side actual points or 0, 25, 50 or 100% of two-point luck removed |
+| `full_phase` | `nonlinear` | as `targets`; `P` and `R` weights also move over a season's first 60 days |
+
+Tuning is by error on actual points over the next 14 days, 2018-19 to 2020-21.
+
+### 11.3 DARKO+ v2 (#812)
+
+DARKO's own form: a Kalman filter per box statistic, boosted trees from filtered skills to
+impact (box DPM), then a decayed RAPM centred on box DPM.
+
+- **Filter:** the replica's 13 statistics, relative to the previous season's league rate, from
+  1996-97. Settings maximise one-step likelihood on 2008-09 to 2017-18.
+- **Starting state:** debut rates from draft slot, age and height, fitted on debuts through 2017-18.
+- **Ageing:** a smooth yearly drift by age for each statistic, refit before each season from
+  earlier pairs of seasons.
+- **Shocks:** extra process variance on return after three or more missed team games that were not
+  a coach's decision, and when a player changes team or the last five games' minutes differ by
+  more than ten from the twenty before. Each statistic keeps a shock only if it improves
+  likelihood. Coach's-decision data starts in 2013-14.
+- **Box DPM:** the replica's tree settings. Training rows are season-end skills against prior-free
+  RAPM over that season and the two before it, for seasons before the one served.
+- **Known difference:** the replica's filter used absolute rates and its history starts in 2018-19.
+
+| Arm | Filter | Box DPM inputs | Half-life and O/D penalties |
+| --- | --- | --- | --- |
+| `native_replica` | no ageing or shocks, history from 2018-19, common start | 13 skills, age, experience, uncertainty | 730 days, 6,000/12,000 |
+| `data_refresh` | history from 1996-97, rookie start | adds tracking, matchups and lagged Synergy, shot splits and hustle | same |
+| `ageing` | adds ageing | as `data_refresh` | same |
+| `shocks` | adds ageing and shocks | as `data_refresh` | same |
+| `oncourt` | as `data_refresh` | as `data_refresh` | tuned: {365, 730, 1,460} days × {3, 6, 12, 24 thousand}² |
+| `full` | as `shocks` | as `data_refresh` | same grid, tuned separately |
+
+Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
+
+### 11.4 OpenRAPM+ v2 (#815)
+
+OpenRAPM's own form: offence and defence read from two fits with different luck-adjusted responses,
+a boosted box prior trained on career RAPM and never applied by a model that saw the player, and
+prior scales estimated inside a single-season ridge.
+
+- **Prior:** labels are career RAPM (penalty 40,000) on seasons from 2003-04 to the one before, with
+  the penalty's shrinkage undone on both sides above 4,444 possessions; the replica does so on
+  defence.
+  Rows are careers, one- to three-season chunks and the first quarter and half of seasons. Three
+  bags of five player-disjoint folds. A served row is last season plus this season to date.
+- **Scales:** the mean of up to eight past seasons' fitted scales until a quarter of the season,
+  moving to the fitted scale by three quarters.
+- **Responses:** offence removes free-throw luck; defence also removes 75% of three-point luck.
+- **Not rebuilt from the replica:** the second "Box Adj" prior, the post-fit shrink, player weight
+  and the last-two-seconds luck exception. The replica stays the comparator for those.
+
+| Arm | Change from the arm it builds on |
+| --- | --- |
+| `native_replica` | box features only; 13,037 on both sides; this season's possessions |
+| `data_refresh` | adds tracking, matchup and lagged Synergy, shot-split and hustle inputs to the prior |
+| `responses` | `data_refresh` with the share of three- and two-point luck removed on each side chosen from {0, 25, 50, 75, 100%}, one at a time |
+| `window` | `data_refresh` with this season only or a {365, 730, 1,460}-day half-life, and penalties {3, 6.5, 13.037, 26 thousand} per side within a factor of about two of each other |
+| `adaptive` | `window` with the penalty scaled by ((career possessions + 2,000) / 10,000)^g, g in {−0.5, −0.25, 0, 0.25, 0.5} |
+| `hierarchical` | `adaptive` with the chosen responses and current-season team effects, penalty {500, 2,000, 8,000, 32,000}; a player carries a fifth of his team's effect |
+
+Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
+
+### 11.5 EI+ v2 (#816)
+
+EI's own form: context fitted alone on a fixed trailing window and removed, the box prior of the ten
+players offset, then a ridge on the remainder. Rows in the window have equal weight.
+
+- **Replica box prior:** raw rates over last season and this one, trained on prior-free RAPM over
+  the same two seasons, for windows ending before the served season.
+- **Known differences:** the context stage also has playoff and season terms.
+
+| Arm | Box prior | Window and penalties |
+| --- | --- | --- |
+| `native_replica` | as the replica | 730 days, 8,000/8,000, refit daily |
+| `data_refresh` | adds what tracking, matchups and lagged season data explain, and a rookie prior from draft, age and college | same |
+| `forward` | trained to predict the *next* season's RAPM from the decayed career line, age and experience, with pre-NBA inputs for new players; keeps the tracking part | same |
+| `window` | as `data_refresh` | tuned: {365, 730, 1,095, 1,460} days, flat or linearly tapered, {2, 4, 8, 16 thousand} per side within a factor of two |
+| `weekly` | as `data_refresh` | as `data_refresh`, refit every seven days |
+| `full` | as `forward` | same grid as `window`, tuned separately |
+
+Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
+
+### 11.6 PULSE+ v2 (#817)
+
+PULSE's own form: a cross-fitted stack of ridge and three boosted-tree models gives a box prior,
+and a joint Kalman filter tracks each player's deviation from it.
+
+- **Prior target:** RAPM over all earlier seasons from 2003-04, weights halving every two seasons,
+  penalties 3,000/4,500. A player needs 1,000 possessions on each side to be a training row.
+- **Prior inputs:** box rates per 100 possessions, minutes and volume, relative to the previous
+  season's league and decayed with a 365-day half-life. Players under 250 decayed minutes move
+  toward a debut-class value.
+- **Filter:** actual points, one update per game day over every player's full covariance. Cross-player
+  covariance is dropped between seasons. Settings maximise one-step likelihood on 2016-17 to 2020-21,
+  with filtering from 2014-15.
+- **Events:** a trade is dated by the player's first game for the new team. A role change is the last five
+  games' minutes differing by more than ten from the twenty before. Both act on later days only.
+- **Known differences from the replica:** decayed inputs instead of a flat three-season window, the
+  prior's daily refresh continues in the playoffs, and playoff and score-state context terms join the
+  home term.
+
+| Arm | Prior | Filter settings |
+| --- | --- | --- |
+| `native_replica` | box stack, one debut value | the replica's fitted values |
+| `data_refresh` | adds tracking, matchups and lagged season data, and a rookie prior from draft, age and college | same |
+| `luck` | as `data_refresh` | the replica's, on points with free-throw and three-point luck removed; observation variance scaled to match |
+| `events` | as `data_refresh` | the replica's plus a partial reset and extra variance after a trade, and extra variance after a role change |
+| `full` | as `data_refresh` | both, with starting variance, summer jump, daily drift and a pull toward the prior refit too |
+
+Grids: starting variance {0.5, 1, 2, 4}², summer jump {0, 0.1, 0.3, 0.9}², daily drift
+{0, 0.0003, 0.001, 0.003}²; summer pull {0, 0.1, 0.25, 0.5, 0.75}, 30-day pull {0, 0.01, 0.03, 0.08, 0.2};
+trade reset {0, 0.25, 0.5, 0.75, 1}, trade variance {0, 0.1, 0.3, 1, 3}, role variance
+{0, 0.05, 0.15, 0.5, 1.5}. The search is one setting at a time from the replica's values. 
+
+**Preview before this lock** (likelihood on 2016-17 to 2020-21 only; no development score). On the
+new data the replica's three variances beat every alternative in the grid. Any pull toward the prior
+also lost: 3.2 log-likelihood units at 1% per 30 days and 3.5 at 10% per summer, and more beyond. So
+long-run anchoring does not beat the replica's responsiveness, and neither gets an arm of its own.
+
+### 11.7 LEBRON+ v2 (#818)
+
+LEBRON's own form, following the scored `lebron-classic` configuration: archetypes, box rates padded
+toward the archetype's average, the published boxPIPM weights, then RAPM on this season's possessions
+shrunk toward that prior.
+
+- **Luck:** two targets in one fit. Offence uses threes and free throws at the shooter's expected
+  rate. Defence uses the defending team's usual opponent rate from earlier days.
+- **Archetypes:** 12, by k-means with soft membership, refit each season on the three ended seasons
+  before it. Padding for each archetype and rate is fitted to predict the second half of a season
+  from the first.
+- **Penalty and level:** 3,000 on each side, with a 30-day scoring level, as in the replica.
+- **Known differences from the replica:** archetypes come from box rates and height instead of
+  play-by-play shot types, and a start is a top-five minutes game.
+
+| Arm | Box prior | RAPM |
+| --- | --- | --- |
+| `native_replica` | published weights, this season's rates | this season; 3,000/3,000 |
+| `data_refresh` | published weights on rates decayed over 365 days; archetypes add lagged play types and pull-up shooting, with six defensive archetypes for defence; a rookie line for new players | same |
+| `roles` | offence and defence weights refit separately, with archetypes and archetype-by-rate terms; tracking on what they miss; low-evidence players shrink to a fitted replacement level | same |
+| `lineup` | as `data_refresh` | adds game context and six nonlinear lineup terms (spacing, usage, size and rim protection) |
+| `pooled` | as `data_refresh` | tuned: this season only, or {365, 730, 1,460}-day decay; {1, 2, 4, 8 thousand} on each side |
+| `full` | as `roles` | `lineup` terms, with the `pooled` grid tuned separately |
+
+Refit labels are single-season RAPM on LEBRON's own luck targets, for seasons before the one served.
+Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
+
+### 11.8 BPM+ v2 (#813)
+
+BPM's own form, per team and season to date: estimate position and offensive role from the box score,
+weigh per-100 rates by position and role, shift each team to its schedule-adjusted rating with the lead
+correction, then regress low-minute players. **A served rating uses box scores and team results only.**
+Possessions with lineups teach the refit weights on ended seasons and never enter a served rating.
+
+- **Learning weights:** each ended season's possessions give a likelihood for the weights, with every
+  player's lineup residual integrated out. The refit is pulled toward the published weights. The
+  pull (five values) and the memory of label seasons (half-life 2, 4, 8 seasons or none) are chosen
+  before each season on the three seasons before it.
+- **Physical and role terms:** height, height with threes, blocks, assists and defensive rebounds, age,
+  age past 27 squared, height with role, and role with assists. Weight is not in the data.
+- **Known differences from the replica:** height stands in for listed position; the average lead uses
+  the panel's margin, capped at 20.
+
+| Arm | Weights | Past and team target |
+| --- | --- | --- |
+| `native_replica` | published | last season's rating by the published low-minute rule; raw team target |
+| `data_refresh` | published | 300 minutes of a decayed multi-season rating (half-life one season), a new-player line, team target padded toward last season |
+| `memory` | published | tuned: {150, 300, 600, 1,200, 2,400} minutes, half-life {0.25, 0.5, 1, 2} seasons, floor {300, 900, 1,800} minutes |
+| `era` | refit | as `data_refresh` |
+| `physical` | refit with physical and role terms | as `data_refresh` |
+| `full` | as `physical` | as `memory`, tuned separately |
+
+### 11.9 ARC+ v2 (#813)
+
+ARC's own form: expected box value (EBV) prices each action in eight channels, and one solve finds both
+what a point of EBV is worth on the court for each side and each player's lineup residual.
+
+- **EBV:** the frozen per-game channel values, priced with an earlier season (2022-23 from 2023-24 on).
+  They cover 18 seasons from 2005-06; 2011-12, 2013-14 and 2017-18 are missing.
+- **Replica settings:** box and lineup half-lives of 1.5 seasons, 4,000 possessions of padding,
+  penalties 2,000/8,000.
+- **Known difference:** worth is refit in every daily solve, where the replica froze it before 2023-24.
+
+| Arm | Box value | Settings |
+| --- | --- | --- |
+| `native_replica` | common worth per side | the replica's |
+| `data_refresh` | adds a new-player line that fades with evidence | same |
+| `channels` | each channel has its own worth, held near its side's | same |
+| `no_shot_luck` | defensive shot making counts blocks only, not opponents' accuracy | same |
+| `calibrated` | as `data_refresh` | tuned one at a time: box half-life and lineup half-life {0.75, 1.5, 3, 6} seasons, padding {0.5, 1, 2, 4, 8 thousand}, penalties {1, 2, 4, 8, 16 thousand} per side |
+| `full` | `channels` and `no_shot_luck` together | same grid, from `calibrated` |
+
+### 11.10 PIPM+ v2 (#819)
+
+PIPM's own form, which is not a lineup regression: luck-adjusted on/off and on-court average ratings on
+both ends, shrunk by the square root of minutes, summed with a box prior by fixed weights, regressed at
+low minutes, then shifted so each team adds up.
+
+- **Luck:** as published. Teammates' free throws at their usual rate, teammates' threes part of the way,
+  opponents' shooting at the team's usual rate. The player's own shots are never adjusted.
+- **Learning weights:** as in BPM+, but numbers from one season meet only the next season's possessions,
+  so an on/off number never explains the possessions it came from. The pull toward the published
+  weights {0.1, 1, 10, 100} is chosen on the three seasons before each served season.
+- **Known differences from the replica:** possessions split by a substitution count by share, and a start is
+  a top-five minutes game.
+
+| Arm | Weights | Pooling and low minutes |
+| --- | --- | --- |
+| `native_replica` | published | this season; 350/450 minutes of last season's rating; raw team target |
+| `data_refresh` | published | adds a new-player line and a team target padded toward last season |
+| `refit` | learned | as `data_refresh` |
+| `recency` | published | tuned: numbers pooled over seasons with half-life {0.35, 0.7, 1, 2}, and {0.5, 1, 2, 4} times the published minutes |
+| `full` | learned | same grid, tuned separately |
+
+BPM+, ARC+ and PIPM+ are tuned by error on actual points over the next seven days, 2018-19 to 2020-21.
+BPM+ and PIPM+ have no posterior: their ratings carry no standard deviation. ARC+ reports an
+approximate one that ignores overlap between lineups.
+
+### 11.11 Ensemble v2 (#814)
+
+The first ensemble averaged margins that had each already been through the game head. This one
+blends the members' player ratings and runs the common head once on the blend.
+
+- **Members:** each family's selected v2 variant from its saved ratings. A family that did not
+  advance stops the run. No BIL rating, market input or published rating enters.
+- **Core6:** EPM, xPM, DARKO, OpenRAPM, EI, PULSE. **All ten** adds LEBRON, BPM, ARC, PIPM.
+- **Refits:** weekly, on games finished before the week's first game day.
+
+| Mode | Weights |
+| --- | --- |
+| `equal` | the same for every member |
+| `family_balanced` | equal across three groups, then within them: prior plus lineups (EPM, xPM, DARKO, OpenRAPM, EI, PULSE, LEBRON, ARC), box only (BPM), on/off (PIPM) |
+| `ridge` | Bayesian regression of possession points, net of game context, on the members' lineup sums; normal prior around equal weights; weights may be negative |
+| `constrained` | the same posterior, maximised over nonnegative weights that sum to one |
+| `stacking` | nonnegative weights that maximise the log score of the mixture of member game forecasts, uniform Dirichlet prior; applied to the ratings |
+| `context` | `ridge` plus a second set of weights for each team's first 20 games of a season |
+
+- **Prior strength:** `ridge`, `constrained` and `context` take the standard deviation from
+  {0.01, 0.03, 0.1, 0.3, 1.0} with the highest marginal likelihood each week. `stacking` takes 10,
+  100 or 1,000 prior games by log score on weeks already forecast.
+- **Starting point:** equal weights until 20,000 possessions, or 100 games for `stacking`.
+- **Context and noise:** possession context effects and the noise level come from seasons before
+  2021-22.
+- **Choice:** the all-ten mode with the lowest development RMSE. Core6 is a comparison and cannot
+  be selected. Stress is report-only.
+- **Development caveat:** members were themselves chosen on all of development, so development
+  scores of any blend are slightly favourable. The run reports the cost of choosing members
+  walk-forward instead.
+- **Reported:** error and signal correlations, leave-one-family-out changes, weight movement,
+  negative weights, calibration slope, and paired stress differences against Ten on the common
+  head, v10, the first ensemble and equal weights.
+- **Locked for #781:** the selected signal, weekly weights, blended ratings and prediction hashes.
+
+### 11.12 Corrections after the Core6 review
+
+An independent review of the Core6 code (2026-12-21) found errors. They were fixed before
+OpenRAPM, EI, PULSE, LEBRON, BPM, ARC, PIPM or any blend had a score. xPM and DARKO had been
+scored and are rerun; their first results stay in the report. No grid or arm changed.
+
+| Family | Error | Fix |
+| --- | --- | --- |
+| DARKO | a pick's starting age came from the season he later debuted | age at the draft |
+| DARKO | the summer pull towards average did not shrink the variance | variance is scaled by the square of the same factor |
+| DARKO | role changes could trigger after 15 games | after 25, as section 11.3 says |
+| OpenRAPM | each side's fit used the other fit's prior scale | each response keeps its own pair of scales |
+| OpenRAPM | part-season training rows held full-season tracking | tracking stops on the same day as the box rows |
+| OpenRAPM | later debuts could move players between folds | folds come from the player id |
+| PULSE | players who never returned in a season stopped drifting | everyone drifts by the same rule |
+| xPM | reported uncertainty used the last season's stack weights | each season's own weights |
+| All | a height could come from a later roster | a height counts from its first listed roster |
+
+EPM and EI use none of this code. LEBRON and BPM take the dated heights too.
