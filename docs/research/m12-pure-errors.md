@@ -7,7 +7,9 @@ Code: `src/bil/evaluation/m12_pure_errors.py`. No market input is used.
 
 ## Is 2024-25 a weak season for v10?
 
-No. Its error is higher than on development because margins were more spread out.
+Nothing here points to one. Its error is higher than on development, but so was the spread of margins, and v10
+explained more of that spread. That does not say why the error rose, and there is no matched control season to rule
+out some decline.
 
 | Season | Games | RMSE | Spread of actual margins | Variance explained | Bias |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -36,9 +38,9 @@ Bias is forecast minus actual home margin.
 | February | 516 | 14.24 | +0.80 | 25.1% |
 | March | 707 | 13.62 | +0.09 | 32.4% |
 | April | 316 | 13.32 | +0.16 | 42.8% |
-| Fewest absent minutes (lowest third) | 1,223 | 13.84 | +0.31 | 19.2% |
-| Most absent minutes (highest third) | 1,262 | 13.74 | +0.87 | 32.4% |
-| Two or more uncertain rotation players | 134 | 13.08 | +1.60 | 7.3% |
+| Fewest absent minutes (lowest third) | 1,208 | 13.89 | +0.23 | 19.4% |
+| Most absent minutes (highest third) | 1,260 | 13.63 | +0.78 | 33.2% |
+| Two or more uncertain rotation players | 131 | 13.27 | +1.94 | 8.8% |
 | Either team on a back-to-back | 1,115 | 14.04 | +0.57 | 26.1% |
 | Unequal recent schedule load | 1,258 | 13.73 | +0.30 | 28.1% |
 | Changed teammates (trades and signings) | 444 | 13.16 | +0.17 | 28.0% |
@@ -49,9 +51,10 @@ Bias is forecast minus actual home margin.
 
 - January and February are the hardest months on stress. On development they were not
   (12.83 and 12.67), so this is not a stable pattern.
-- Injuries, trades, coach changes and eliminated teams do not raise error on average.
-- The uncertain-player bias changes sign between development (−2.08, 132 games) and stress
-  (+1.60, 134 games), so there is nothing consistent to correct.
+- Games with trades, coach changes or eliminated teams do not show higher error than the average game. The slices
+  overlap and are not matched, so this does not show that such events are harmless.
+- The uncertain-player bias changes sign between development (−2.23, 132 games) and stress
+  (+1.94, 131 games), so there is nothing consistent to correct.
 - **Data gaps:** 1–3% of games have no usable T−30 report. No game lacks schedule context or a
   coach row.
 
@@ -72,27 +75,38 @@ did not play may be coach's decisions; this table does not separate those from l
 
 ## Four corrections
 
-Each is a ridge adjustment to the v10 margin, refit weekly on earlier games only. These are four of
+Each is a ridge adjustment to the v10 margin, refit weekly on earlier games only. Its inputs stop at the week's
+first game day, apart from the T−30 report. These are four of
 the eight BIL Pure changes allowed; #781 holds the other four.
 
 | Arm | What it adds | Development | Against v10 | Stress | Against v10 |
 | --- | --- | ---: | --- | ---: | --- |
 | v10 | | 12.9532 | | 13.7058 | |
-| `availability` | projected minutes of uncertain players | 12.9568 | +0.004 [−0.003, +0.010] | 13.7063 | +0.000 [−0.001, +0.002] |
-| `lineup` | last starters now out, starter continuity, bench share, rotation size, minutes restrictions | 12.9662 | +0.013 [+0.002, +0.031] | 13.7039 | −0.002 [−0.006, +0.002] |
-| `roles` | creation, spacing, rim protection, switching, bench scoring | 12.9634 | +0.010 [−0.013, +0.032] | 13.7073 | +0.001 [−0.003, +0.006] |
-| `interactions` | `roles` plus five role products | 12.9856 | +0.032 [−0.010, +0.088] | 13.7052 | −0.001 [−0.008, +0.007] |
-| `oracle` (not a candidate) | who actually played | 12.9630 | +0.010 [−0.012, +0.030] | 13.7043 | −0.002 [−0.004, +0.001] |
+| `availability` | projected minutes of uncertain players | 12.9556 | +0.002 [−0.005, +0.009] | 13.7063 | +0.000 [−0.001, +0.002] |
+| `lineup` | last starters now out, starter continuity, bench share, rotation size, minutes restrictions | 12.9659 | +0.013 [+0.002, +0.027] | 13.7040 | −0.002 [−0.005, +0.002] |
+| `roles` | creation, spacing, rim protection, switching, bench scoring | 12.9615 | +0.008 [−0.013, +0.027] | 13.7071 | +0.001 [−0.003, +0.006] |
+| `interactions` | `roles` plus five role products | 12.9728 | +0.020 [−0.014, +0.055] | 13.7051 | −0.001 [−0.008, +0.006] |
+| `oracle` (not a candidate) | who actually played | 12.9592 | +0.006 [−0.013, +0.024] | 13.7046 | −0.001 [−0.004, +0.001] |
 
-- Interactions did not beat the additive `roles` control on development, +0.022 [−0.011, +0.069].
+- Interactions did not beat the additive `roles` control on development, +0.011 [−0.010, +0.036].
 - On 2024-25 alone, no arm moves RMSE by more than 0.003.
 - Knowing who actually played, used in this simple form, adds nothing measurable. That does not
   rule out value from rebuilding minutes with confirmed lineups, which this test did not do.
 
+## Correction after review
+
+An independent review found that the first version let the corrections see games from earlier in the same week, and
+read minutes restrictions from reports other than the one the forecast uses. Both are fixed and covered by tests, and
+the tables above are the rerun. No decision changed. The corrected arms count as the same four changes.
+
 ## Limits
+
+- One `lineup` correction reaches 15.6 points in a single game, so that arm is unstable for rare inputs.
 
 - Starter status is inferred from the last game's starters and the T−30 report. No confirmed lineup
   is used, and no T−15 forecast was built. That would need its own clock and data.
 - Roles are box-score proxies: assists, threes, blocks, steals and bench points per 36 minutes.
 - Minutes restrictions come from two phrases in the report's reason text and miss unreported limits.
 - Injury effects on minutes are already in v10's projected minutes. These tests measure what is left.
+
+Predictions SHA-256 `121bfb2ccb72fde0bd28c031528b33ad2e10702d296dae66c17a73afeb243fba`.

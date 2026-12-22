@@ -2,8 +2,8 @@
 
 Enhanced Pure is v10 with only its six replica arms replaced by their v2 Plus descendants
 (#810-#812, #815-#817); Frontier is the #814 ensemble. Development forecasts choose each arm
-from games matured before the week; stress uses the development choice. The combined forecast is a prior-only weekly blend. The
-decision is written without prices; ``close`` is a separate diagnostic on the sealed file.
+and each ensemble blend from games matured before the week; stress uses the development choice.
+The combined forecast is a prior-only weekly blend. The decision is written without prices; ``close`` is a separate diagnostic on the sealed file.
 """
 
 from __future__ import annotations
@@ -11,7 +11,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from collections import Counter
 from collections.abc import Mapping, Sequence
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +74,34 @@ def plus_signals(games: Sequence[Any], plus: Path) -> tuple[dict[str, np.ndarray
     return out, audit
 
 
+def walk_forward_blend(
+    games: Sequence[Any], margins: Mapping[str, np.ndarray]
+) -> tuple[np.ndarray, list[str]]:
+    """#814's lowest-development-error rule, applied each week to matured games only.
+
+    ``all10_equal`` serves until ``MIN_TRAIN`` development games have matured. Stress uses the
+    choice made on all of development.
+    """
+    names = sorted(margins)
+    stacked = np.array([margins[n] for n in names])
+    y = np.array([g.margin for g in games], dtype=np.float64)
+    known = np.array([g.known_ord for g in games])
+    dev = np.array([g.season in DEV for g in games])
+    out, chosen = np.empty(len(games)), [""] * len(games)
+    for _, group in groupby(
+        range(len(games)), key=lambda i: (games[i].season, games[i].week_monday_ord)
+    ):
+        idx = list(group)
+        train = dev & (known < games[idx[0]].day.toordinal()) if dev[idx[0]] else dev
+        name = "all10_equal"
+        if int(train.sum()) >= ensemble.MIN_TRAIN:
+            name = names[int(np.argmin(np.mean((stacked[:, train] - y[train]) ** 2, axis=1)))]
+        out[idx] = margins[name][idx]
+        for i in idx:
+            chosen[i] = name
+    return out, chosen
+
+
 def gates(card: Mapping[str, Any], name: str) -> dict[str, Any]:
     """The #723 hurdles against the three controls on Gold and Silver."""
     out: dict[str, Any] = {}
@@ -116,12 +146,19 @@ def run(
     frontier_record = json.loads((ensemble_dir / "results.json").read_text())
     if digest(ensemble_dir / "predictions.json") != frontier_record["predictions_sha256"]:
         raise ValueError("ensemble predictions digest mismatch")
-    frontier = {
-        int(k): Forecast(*v)
-        for k, v in json.loads((ensemble_dir / "predictions.json").read_text())[
-            frontier_record["selected"]
-        ].items()
+    blends = {
+        name: {int(k): Forecast(*v) for k, v in rows.items()}
+        for name, rows in json.loads((ensemble_dir / "predictions.json").read_text()).items()
+        if name.startswith("all10_")
     }
+    _, blend_choice = walk_forward_blend(
+        games, {n: np.array([f[g.game_id].margin for g in games]) for n, f in blends.items()}
+    )
+    if {c for g, c in zip(games, blend_choice, strict=True) if g.season in STRESS} != {
+        frontier_record["selected"]
+    }:
+        raise ValueError("stress blend differs from the #814 selection")
+    frontier = {g.game_id: blends[c][g.game_id] for g, c in zip(games, blend_choice, strict=True)}
     forecasts: dict[str, dict[int, Forecast]] = {
         "v10": pure.v10_head(shared, suite, pure.net(shared, base, FULL)),
         "enhanced": pure.v10_head(shared, suite, pure.net(shared, enhanced, FULL)),
@@ -183,6 +220,9 @@ def run(
         "tier": "retrospective_exposed",
         "prospective_claim": False,
         "plus_variants": selected,
+        "frontier_dev_choices": dict(
+            Counter(c for g, c in zip(games, blend_choice, strict=True) if g.season in DEV)
+        ),
         "decision": "retain_v10" if chosen == "v10" else f"advance_{chosen}",
         "promoted": False,
         "final_blend_weights": dict(zip(("enhanced", "frontier"), weekly[-1].tolist())),

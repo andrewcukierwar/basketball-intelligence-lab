@@ -49,9 +49,9 @@ true RMSE gain detected 80% of the time with a two-sided 95% interval.
 | Step | Deadline | Evidence kept |
 | --- | --- | --- |
 | Injury report | published by T−30 | raw file, its hash, the time we received it, and its printed time |
-| Ratings and minutes | games finished before the day | input hashes and latest game used |
+| Ratings and minutes | games finished before the week's first game day, plus any dated input v10 already reads later in the week | input hashes and latest game used |
 | Forecast | sealed by T−25 | margin, probability, code, model and input hashes |
-| Timestamp | within 24 hours of sealing | RFC 3161 receipt from an outside authority |
+| Timestamp | receipt time before the scheduled tip pinned at sealing, and before the actual tip | RFC 3161 receipt from an outside authority |
 | Tip time | after the game | scheduled tip at sealing and actual tip |
 | Outcome | after the game, by separate code | final score and its source |
 
@@ -59,32 +59,45 @@ true RMSE gain detected 80% of the time with a two-sided 95% interval.
   in most games the chosen report is stamped exactly T−30 (#766). A live report that arrives after
   the origin is not used, and the previous one stands.
 - A forecast counts only if its receipt verifies and its game, origin and hashes match the schedule.
-- The candidate and both controls use the same report and are sealed together.
+- **The outside receipt proves the time, not the local clock.** A forecast whose receipt is missing, or
+  dated at or after either tip time, is late, whatever its own seal says. A later receipt never repairs it.
+- The candidate and both controls use the same report and are sealed together in one record, with one
+  receipt. A record missing any of the three is incomplete and does not count for any of them.
 - If a tip moves after sealing, the sealed forecast stands and the game is flagged.
 
 ## Denominator
 
 - Pin the full schedule, with its hash and receipt, before the first game.
-- Every scheduled regular-season game stays in the count, including late, missing and failed
-  forecasts. No game is removed because of its result.
+- The denominator is every regular-season game on that schedule, plus regular-season games the league
+  adds later. It includes late, missing and failed forecasts. No game is removed because of its result.
+- A game never played by the window's last day leaves the denominator only if the league cancelled it
+  or moved it past that day. Each one is listed with the league's notice.
+- The window's first and last days are dates written in the freeze. They do not move. If the burn-in has
+  not passed by the first day, this test does not start, and a new window needs new approval.
 - Report by week: scheduled, sealed on time, late, missing, fallback used, receipt failed, graded.
-- Postponed games follow one rule fixed at the freeze: they count if played inside the window.
+- A postponed game counts once, on the date it is played inside the window, with a new forecast at its
+  new T−30. An earlier sealed forecast for the old date is kept and not scored.
 - Fallbacks are listed before the freeze. A fallback forecast is still a graded forecast.
 
 ## Decision rule
 
 One look, after the last game in the window. Before it, only delivery counts are read, never scores.
 
-1. **Coverage:** at least 95% of scheduled games sealed on time and graded for the candidate and
-   both controls. Below that the result is "no claim".
+1. **Coverage:** at least 95% of the denominator has a complete record: candidate and both controls,
+   sealed on time, receipt verified, outcome graded. Below that the result is "no claim".
+   Every comparison below uses exactly those games and no others.
 2. **Gain:** against each control, margin RMSE lower by at least 0.05, with the paired weekly 95%
    interval entirely below zero (10,000 draws, seed 535). The candidate must pass both.
-3. **Safeguards:** log loss no worse by more than 0.001, average margin bias within 1 point, home-win
-   bias within 0.02.
-4. **Otherwise:** "inconclusive" unless an interval lies entirely above zero, which is "worse".
+3. **Safeguards:** log loss no worse than either control by more than 0.001, the candidate's average
+   margin bias within 1 point, its home-win bias within 0.02.
+4. **Result,** first line that applies:
+   - "no claim" if coverage fails;
+   - "worse" if the RMSE interval against either control lies entirely above zero;
+   - "confirmed" if every gain and safeguard check passes against both controls;
+   - "inconclusive" otherwise, including a gain on RMSE that fails a safeguard.
 
-Missed games are also shown under a sensitivity check that scores each with Ten + Return's forecast
-for both sides, so gaps cannot look like a gain.
+A sensitivity check, which cannot change the result, repeats the RMSE comparison over all graded
+outcomes in the denominator with a zero difference for every game that lacks a complete record.
 
 ## Market diagnostics
 
@@ -103,9 +116,10 @@ for both sides, so gaps cannot look like a gain.
 | Own environment | the job runs from a locked environment that nothing else installs into (#724's cause) |
 | Live inputs | every v10 input has a daily 2027-28 producer whose output matches an offline replay |
 | Timed rehearsal | sealed between T−30 and T−25 on the busiest slate, with measured time and memory |
-| New burn-in | at least 95% on time with verified receipts over at least 14 straight days and 100 games |
+| New burn-in | one attempt over dates and games listed before it starts: at least 14 straight days and 100 games, at least 95% complete records |
 | Failure drills | missing report, dead network, bad interpreter, timestamp outage and restore from backup |
 | Independent review | a reviewer who did not write the code signs off on code, rules and freeze |
+| Failed burn-in | reported in full and never trimmed to a passing stretch. A second attempt needs a fixed cause, new listed dates and maintainer approval |
 | Maintainer approval | the window, candidate, controls and enrollment are approved in writing |
 
 The biggest unknown is live inputs: v10 uses the SportsDataverse impact table, whose revision
@@ -123,7 +137,8 @@ as is.
 
 | Period | Use |
 | --- | --- |
-| January–April 2027 | build live producers and rehearse; no credit |
-| Summer 2027 | choose the candidate, review, freeze |
-| 2027-28 preseason | burn-in, delivery only; if it has fewer than 100 games, the test starts later |
-| 2027-28 regular season | the test, if approved |
+| January–March 2027 | build live producers and rehearse; no credit |
+| Late 2026-27 season | burn-in, delivery only, on listed dates. The preseason has too few games for it |
+| Summer 2027 | choose the candidate, review, freeze. A changed delivery path needs a new burn-in |
+| 2027-28 preseason | delivery check of the frozen code; no credit |
+| 2027-28 regular season | the test, first to last scheduled day, if approved |

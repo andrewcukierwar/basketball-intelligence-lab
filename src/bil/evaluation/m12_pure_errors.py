@@ -1,8 +1,8 @@
 """Seasonal error audit and availability, lineup and role tests for frozen v10 (#782).
 
 Each test is a walk-forward ridge correction to the v10 margin, fit on residuals of games
-matured before the week, using only prior games and the T-30 report. Four corrections
-complete the protocol's six BIL Pure changes. The oracle arm reads who actually played; it
+matured before the week, using only games before the week and the T-30 report. Four corrections
+were in the protocol's first six BIL Pure changes. The oracle arm reads who actually played; it
 bounds the value of confirmed lineups and is never a candidate. No market input.
 """
 
@@ -12,9 +12,9 @@ import argparse
 import json
 import math
 from bisect import bisect_left
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from itertools import groupby
 from pathlib import Path
 from statistics import NormalDist
@@ -75,18 +75,13 @@ def load_sources(data: Path) -> Sources:
             [str(data / "processed/appearance-670/v2/appearances.parquet")],
         ).fetchall()
         flagged = db.execute(
-            "WITH g AS (SELECT CAST(game_id AS BIGINT) gid, url, publication_utc "
-            "FROM read_parquet(?) WHERE join_status = 'matched' "
-            "AND CAST(minutes_before_printed_tip AS DOUBLE) >= 30), "
-            "p AS (SELECT CAST(game_id AS BIGINT) gid, url, CAST(player_id AS BIGINT) pid, "
-            "lower(COALESCE(reason, '')) rsn FROM read_parquet(?) "
-            "WHERE player_id IS NOT NULL AND player_id != '' AND submission_status = 'reported') "
-            "SELECT p.gid, p.pid, p.rsn FROM p JOIN g ON p.gid = g.gid AND p.url = g.url "
-            "ORDER BY p.gid, p.pid, g.publication_utc",
-            [str(ledger / "games.parquet"), str(ledger / "players.parquet")],
+            "SELECT CAST(game_id AS BIGINT), CAST(team_id AS VARCHAR), "
+            "TRY_CAST(player_id AS BIGINT), CAST(publication_utc AS TIMESTAMPTZ), "
+            "lower(COALESCE(reason, '')) FROM read_parquet(?) "
+            "WHERE TRY_CAST(player_id AS BIGINT) IS NOT NULL AND submission_status = 'reported'",
+            [str(ledger / "players.parquet")],
         ).fetchall()
-    latest = {(int(g), int(p)): str(r) for g, p, r in flagged}
-    restricted = {k for k, r in latest.items() if any(w in r for w in RESTRICTION_WORDS)}
+    restricted = restrictions(reports, flagged)
     actual: dict[tuple[int, str], tuple[date, dict[int, float], set[int]]] = {}
     for gid, team, day, pid, minutes, started in rows:
         entry = actual.setdefault((int(gid), str(team)), (day, {}, set()))
@@ -100,8 +95,33 @@ def load_sources(data: Path) -> Sources:
     return Sources(reports, restricted, team_games, games)
 
 
+def restrictions(
+    reports: Mapping[int, Report], rows: Iterable[tuple[int, str, int, datetime, str]]
+) -> set[tuple[int, int]]:
+    """Players with a minutes-limit reason in the one report the forecast uses."""
+    out = set()
+    for gid, team, pid, published, reason in rows:
+        report = reports.get(gid)
+        if report is None or report.published != published:
+            continue
+        if pid in (report.team_statuses(team) or {}) and any(
+            w in reason for w in RESTRICTION_WORDS
+        ):
+            out.add((gid, pid))
+    return out
+
+
+def week_starts(games: Sequence[Any]) -> dict[int, date]:
+    """Each game's information cutoff: its week's first game day, as in the weekly refits."""
+    first: dict[tuple[int, int], date] = {}
+    for g in games:
+        key = (g.season, g.week_monday_ord)
+        first[key] = min(first.get(key, g.day), g.day)
+    return {g.game_id: first[g.season, g.week_monday_ord] for g in games}
+
+
 def recent(sources: Sources, team: str, day: date) -> list[TeamGame]:
-    """The team's last games strictly before ``day``."""
+    """The team's last games strictly before ``day``, the forecast week's first game day."""
     games = sources.team_games.get(team, [])
     end = bisect_left(games, day, key=lambda g: g.day)
     return games[max(0, end - RECENT_GAMES) : end]
@@ -149,7 +169,7 @@ def team_context(
 
 
 class Profiles:
-    """Decayed per-36 box rates from games strictly before the current day."""
+    """Decayed per-36 box rates from games strictly before the week's first game day."""
 
     def __init__(self, lines: Sequence[BoxLine]) -> None:
         self.lines = sorted(lines, key=lambda r: (r.game_date, r.game_id, r.player_id))
@@ -225,10 +245,11 @@ def build_features(
     keys = ("availability", "lineup", "roles", "interactions", "oracle")
     blocks: dict[str, list[list[float]]] = {k: [] for k in keys}
     roles_seen: list[list[float]] = []
-    for day, group in groupby(games, key=lambda g: g.day):
+    starts = week_starts(games)
+    for day, group in groupby(games, key=lambda g: starts[g.game_id]):
         profiles.advance(day)
         centre = np.mean(roles_seen, axis=0) if roles_seen else None
-        today = []
+        this_week = []
         for g in group:
             sides = []
             for team in (g.home_team, g.away_team):
@@ -240,7 +261,7 @@ def build_features(
                 missed = sum(m for p, m in projected.items() if real and p not in real.minutes)
                 starters_out = len(past[-1].starters - real.starters) if past and real else 0
                 sides.append((context, role, [missed, float(starters_out)]))
-                today.append([role[r] for r in ROLES])
+                this_week.append([role[r] for r in ROLES])
             (home, hr, ho), (away, ar, ao) = sides
             blocks["availability"].append([home[k] - away[k] for k in AVAILABILITY])
             blocks["lineup"].append([home[k] - away[k] for k in LINEUP])
@@ -254,7 +275,7 @@ def build_features(
                     for a, b, opp in INTERACTIONS
                 ]
             )
-        roles_seen.extend(today)
+        roles_seen.extend(this_week)
     out = {k: np.array(v, dtype=np.float64) for k, v in blocks.items()}
     out["interactions"] = np.column_stack([out["roles"], out["interactions"]])
     return out
@@ -336,9 +357,12 @@ def slices(
     )
     out = {n: np.zeros(len(games), dtype=bool) for n in names}
     out_minutes = np.zeros(len(games))
+    starts = week_starts(games)
     for i, g in enumerate(games):
         sides = [
-            team_context(sources, g.game_id, t, g.day, shared.minutes.get((g.game_id, t), {}))
+            team_context(
+                sources, g.game_id, t, starts[g.game_id], shared.minutes.get((g.game_id, t), {})
+            )
             for t in (g.home_team, g.away_team)
         ]
         coach = [context.get((g.game_id, t)) for t in (g.home_team, g.away_team)]

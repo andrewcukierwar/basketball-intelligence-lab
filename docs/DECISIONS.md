@@ -1642,6 +1642,6 @@ V2 remains the event source of record.
 ## ADR-0092 — Keep v10 after all eight BIL Pure changes (#781, #782)
 
 - **December 21, 2026 · Experimental.** Eight prespecified changes to xRAPM v10 were scored: two rating swaps and two blends (#781) and four corrections for availability, lineups and roles (#782). The limit was six; the maintainer approved two more for rerunning #781 on the rebuilt Frontier 2.0 models.
-- **Decision.** Keep v10 as the research reference. With the rebuilt models neither change beat it on development (12.9577 and 12.9752 against 12.9532), and none of the four corrections did. The first run's rating swap led by 0.0003, a tie, on models ADR-0091 replaced.
+- **Decision.** Keep v10 as the research reference. With the rebuilt models neither change beat it on development (12.9577 and 12.9753 against 12.9532), and none of the four corrections did. The first run's rating swap led by 0.0003, a tie, on models ADR-0091 replaced.
 - **Consequence.** The BIL Pure budget is spent. More changes to v10 on these seasons need a new approval. The #783 plan for a prospective test names v10 as its candidate; its window and enrollment still need maintainer approval.
 - **Links:** [comparison](research/m12-pure-combined-v2.md), [error audit](research/m12-pure-errors.md), [prospective plan](research/m12-pure-prospective-plan.md), ADR-0091
