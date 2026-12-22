@@ -128,28 +128,40 @@ def weekly(fold: Any, result: Any) -> dict[str, list[float]]:
 
 def contrast(folds: Mapping[int, Any], seasons: Sequence[int], arm: str, base: str, loss: str = "loss", n: str = "n") -> dict[str, Any]:  # noqa: E501  # fmt: skip
     """Pooled MSE difference, resampling weeks."""
-    have = [s for s in seasons if s in folds and arm in folds[s] and base in folds[s]]
-    size = np.concatenate([folds[s][base][n] for s in have])
-    if any(folds[s][arm][n] != folds[s][base][n] for s in have):
+    # Only 2025's one-season start is allowed to be missing: its target season was never built.
+    have = [s for s in seasons if not (s == 2025 and arm == "start_1")]
+    size: FloatArray = np.concatenate(
+        [np.asarray(folds[s][base][n], dtype=np.float64) for s in have]
+    )
+    if any(folds[s][arm][k] != folds[s][base][k] for s in have for k in ("week", n)):
         raise ValueError("arms were scored on different possessions")
     gap = np.concatenate([np.subtract(folds[s][arm][loss], folds[s][base][loss]) for s in have])
     rng = np.random.default_rng(535)
     draw = rng.integers(0, size.size, (10_000, size.size))
-    below = np.maximum(size[draw].sum(1), 1.0)
-    low, high = np.quantile(gap[draw].sum(1) / below, [0.025, 0.975])
+    below: FloatArray = np.asarray(np.maximum(size[draw].sum(1), 1.0), dtype=np.float64)
+    moved: FloatArray = np.asarray(gap[draw].sum(1), dtype=np.float64)
+    low, high = np.quantile(moved / below, [0.025, 0.975])
     return {"delta": float(gap.sum() / size.sum()), "ci95": [float(low), float(high)],
-            "folds": {s: float(np.subtract(folds[s][arm][loss], folds[s][base][loss]).sum() / np.sum(folds[s][base][n])) for s in have}}  # noqa: E501  # fmt: skip
+            "folds": {s: (sum(folds[s][arm][loss]) - sum(folds[s][base][loss])) / sum(folds[s][base][n]) for s in have}}  # noqa: E501  # fmt: skip
 
 
 def winners(folds: Mapping[int, Any]) -> list[str]:
-    best: dict[str, tuple[float, str]] = {}
+    """Each factor's lowest-error arm, if its interval against the base is below zero."""
+    best: dict[str, tuple[float, str, float]] = {}
     for name, arm in ARMS.items():
-        if name == "base":
-            continue
-        c = contrast(folds, CHOOSE, name, "base")
-        if c["ci95"][1] < 0:
-            best[arm.factor] = min(best.get(arm.factor, (0.0, "")), (c["delta"], name))
-    return [name for _, name in best.values()]
+        if name != "base":
+            c = contrast(folds, CHOOSE, name, "base")
+            made = (c["delta"], name, c["ci95"][1])
+            best[arm.factor] = min(best.get(arm.factor, made), made)
+    return [name for _, name, high in best.values() if high < 0]
+
+
+def recommended(folds: Mapping[int, Any]) -> bool:
+    """The combined arm must beat the base while choosing and clearly when confirming."""
+    return bool(
+        contrast(folds, CHOOSE, "combined", "base")["delta"] < 0
+        and contrast(folds, CONFIRM, "combined", "base")["ci95"][1] < 0
+    )
 
 
 def summary(folds: Mapping[int, Any], arms: Sequence[str]) -> dict[str, Any]:
@@ -195,11 +207,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     for season, extra in read("combined").items():
         folds[season].update(extra)
     names = [a for a in (*ARMS, "combined") if a != "base" and all(a in folds[s] for s in CHOOSE)]
-    result = {"winners": winners(folds), "arms": summary(folds, names),
+    result: dict[str, Any] = {"winners": winners(folds), "combined_recommended": recommended(folds), "arms": summary(folds, names),
               "v1_history": contrast(folds, CONFIRM, "A1_v1_history", "A1")}  # fmt: skip
     with (args.output / "results.json").open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=1)
-    print(result["winners"])
+    print(result["winners"], result["combined_recommended"])
     for label, block in result["arms"].items():
         for name, c in block.items():
             print(label, name, *(f"{k} {v['delta']:+.2f} [{v['ci95'][0]:+.2f},{v['ci95'][1]:+.2f}]" for k, v in c.items()))  # noqa: E501  # fmt: skip

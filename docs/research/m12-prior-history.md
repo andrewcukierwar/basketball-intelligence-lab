@@ -3,8 +3,9 @@
 **Evidence:** `retrospective_exposed`, `prospective_claim: false`. **Experimental.**
 [Protocol](m12-prior-history-protocol.md), written before scoring. Nothing live, enrolled or in v10 changes.
 
-**Answer: the long prior was not the problem. The on-court window was too short.** Starting it three seasons back instead of two,
-and trusting small samples a little less, lowers error in all three periods.
+**Answer: a different split of the seasons works better.** Letting on-court data start three seasons back instead of two, so the
+prior stops at Y−4 instead of Y−3, lowers error in all three periods. So does trusting small samples a little less.
+The two halves of that split move together, so this does not say which one matters.
 
 Change in possession MSE against #684's `A3_h730`. Negative is better.
 
@@ -29,9 +30,10 @@ Bold marks the choice and its test. Season targets stop at 2022-23, so `Residual
 - **Is a shorter prior better?** Not on the choosing seasons. The last six seasons did better from 2021-22 on, but that was seen
   after the choice.
 - **Does the prior under-shrink?** Slightly. `W` = 4000 helps every period by less than 0.1.
-- **Why did `A1` lose to `A0`?** Not because of history. `A1` given v1's exact seasons scores +0.37 [−0.24, +0.99] against `A1`
-  itself. The rest of the 1.52 gap must come from other differences, such as the feature provider's fit window (**Inferred**).
+- **Why did `A1` lose to `A0`?** Still open. Giving `A1` v1's exact seasons did not recover `A0`'s advantage: +0.37 [−0.24, +0.99]
+  against `A1` itself. `A0` also uses a different feature provider, which was not tested.
 - **Season openings** gain most: −1.34 while choosing and −1.39 when confirming. The later gain of −0.58 is not clear.
+  These are possession MSE over 30 days, not the K0 RMSE quoted in the issue.
 
 ## What it is worth
 
