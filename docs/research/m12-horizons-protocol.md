@@ -111,3 +111,6 @@ The first results were seen before these changes. Each fixes an error against th
 - The rookie ridge is tuned with inputs scaled without the tuning cohort. Playoff powers minimise the same average that is scored.
 - Rookie impact is chosen step by step like every other part.
 - The `box` arm of part 1 uses part 2's decayed, league-relative skills, not raw last-season rates.
+- After the focused re-review: every missed-game arm now has the 2021-22-on indicator, so report status is not credited with the
+  general rise in absences. Rows guessed where a game has no inactive list no longer count as listings. Games played are capped
+  only at 82, not at the observed schedule. No selection changed.

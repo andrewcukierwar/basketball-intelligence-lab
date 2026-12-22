@@ -12,7 +12,7 @@ Development is 2021-22 and 2022-23 and made every choice. "Later" is 2023-24 to 
 | Impact, 1–5 years ahead | rating, age curve and exposure | better than carrying ratings forward at every horizon |
 | Box-score skills, 1–5 years ahead | fitted slope and age curve | better at every horizon, more so further out |
 | Rookies | draft, combine and college | 19% lower error than the average rookie |
-| Missed games, before the report | rest, workload, age, history and the last game's report | log loss 0.322 against 0.331 |
+| Missed games, before the report | rest, workload, age, history and the last game's report | log loss 0.322 against 0.330 |
 | Games played in a season | last season, history, age and minutes | CRPS 12.3 against 12.9 games |
 | Playoff minutes | regular-season minutes to a power near 2, blended with the series | average miss 4.6 minutes against 5.8 for last-five-game minutes |
 
@@ -71,12 +71,13 @@ Mean RMSE relative to carrying the skill forward, all 13 statistics weighted equ
 ## 4. Missed games
 
 - Before the day's report, workload, player history and the status on the previous game's report each give a small gain, and each
-  held later. For players who played the previous game, log loss falls from 0.282 to 0.274.
+  held later. For players who played the previous game, log loss falls from 0.281 to 0.273.
 - **Still low on back-to-backs:** 10.1% forecast against 11.5% real for those players. Absences have risen since 2013-14 and the fit
-  weighs old seasons equally. Forecasts above 70% are too high (72% against 66%).
+  weighs old seasons equally. The highest tenth of forecasts is too high (72% against 66%).
 - **Listed rest is not singled out:** the 217 later rest absences had an average forecast of 14%, against 15% missed overall. No
   separate rest model was built.
-- Everyone listed at the team's previous game is judged, so a player traded that day counts as missing.
+- Judged: anyone listed at the team's previous game with at least five appearances in the last ten, averaging
+  15 minutes. So a player traded that day counts as missing.
 - "Missed" includes coach's decisions, not only injury and rest.
 - **Season games:** age and minutes help. A typical miss is still 18 games. The 80% ranges hold 89%; whole-game ranges should hold
   about 85%, so they are too wide and the check fails. The model has no separate chance of leaving the league. Traded players can pass 82 games; they count as 82.
@@ -96,4 +97,5 @@ series average: each game played counts as one, the rule as half a game.
 ## Reproduce
 
 `python -m bil.evaluation.m12_horizon_inputs` with `--data --panel --output`, then `python -m bil.evaluation.m12_horizons` with
-`--inputs --output`. About 20 and 60 seconds. Inputs are checked against pinned hashes; outputs are private.
+`--inputs --output`. About 20 and 60 seconds. Processed inputs are checked against pinned hashes; combine
+files are hashed into the output but not pinned. Outputs are private.

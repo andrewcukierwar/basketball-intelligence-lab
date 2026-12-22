@@ -184,9 +184,10 @@ def test_missed_game_inputs_do_not_see_the_game() -> None:
     assert a.missed.tolist() == [0, 0, 0] and b.missed.tolist() == [0, 0, 1]
     for arm in rest.MISS_ARMS:
         assert b.x[arm][-1] == pytest.approx(a.x[arm][-1])
-    assert a.x["report"][-1].tolist() == [1, 1, 0, 1, 0, 0, 0, 1]
+    assert a.x["report"][-1].tolist() == [1, 0, 1, 0, 0, 0, 1]
     two_ago = risk_world(appearances("played"), [(0, day - 4, 110, "out", "illness", day - 4)])
-    assert two_ago.x["report"][-1].tolist() == [1, 0, 0, 0, 0, 0, 0, 0]
+    assert two_ago.x["report"][-1].tolist() == [0] * 7
+    assert two_ago.x["recent"][-1, 3] == 1  # the reporting era is known to every arm
     # A regular left off both of today's lists still counts, and counts as missing the game.
     others = [(*r[:4], 1, *r[5:]) for r in appearances("played")]
     gone = risk_world([r for r in appearances("played")[:12]] + others, [about_last])

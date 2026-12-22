@@ -89,7 +89,14 @@ def risk_rows(d: Inputs) -> Risk:
                     absent = [m == 0 for _, m in line]
                     last_day, last_minutes = line[-1]
                     streak = next((i for i, m in enumerate(reversed(absent)) if not m), LAST)
-                    recent.append([np.mean(absent), float(absent[-1]), float(streak >= 3)])
+                    recent.append(
+                        [
+                            np.mean(absent),
+                            float(absent[-1]),
+                            float(streak >= 3),
+                            float(season >= FIRST_REPORT_SEASON),
+                        ]
+                    )  # noqa: E501
                     b2b = float(gap == 1)
                     workload.append([
                         b2b, float(gap == 2), float(gap >= 4), float(in_four >= 2),
@@ -101,7 +108,7 @@ def risk_rows(d: Inputs) -> Risk:
                     curve = age_curve(d.birth[p : p + 1], season)[0]
                     phase = (day - first_day[season]) / 170
                     person.append([usual / 10, share, *curve, b2b * curve[2], b2b * usual / 10, b2b * share, phase, max(phase - 0.75, 0)])  # noqa: E501  # fmt: skip
-                    report.append(_report(reports.get(p, []), day, last_day, season))
+                    report.append(_report(reports.get(p, []), day, last_day))
                     target.append(float(status != "played"))
                     rest.append((p, game) in listed_rest)
                     monday = day - (day - 1) % 7
@@ -114,19 +121,18 @@ def risk_rows(d: Inputs) -> Risk:
     return Risk(x, np.array(target)[order], np.array(rest)[order], meta[:, 0], meta[:, 1], meta[:, 2], meta[:, 3])  # noqa: E501  # fmt: skip
 
 
-def _report(rows: Sequence[tuple[int, int, str, str]], day: int, previous: int, season: int) -> list[float]:  # noqa: E501  # fmt: skip
+def _report(rows: Sequence[tuple[int, int, str, str]], day: int, previous: int) -> list[float]:
     """The last status for the team's previous game, published before today."""
-    era = float(season >= FIRST_REPORT_SEASON)
     for published, about, status, severity in reversed(rows[: bisect_left(rows, (day,))]):
         if about == previous:
             return [
-                era, 1.0, float(status in ("out", "doubtful")), float(status == "questionable"),
+                1.0, float(status in ("out", "doubtful")), float(status == "questionable"),
                 float(status in ("probable", "available")), float(severity == "rest_load_mgmt"),
                 float(severity == "major_surgery_return"), float(severity == "illness"),
             ]  # fmt: skip
         if published < previous - 3:
             break
-    return [era] + [0.0] * 7
+    return [0.0] * 7
 
 
 def logistic(x: FloatArray, y: FloatArray, start: FloatArray | None = None) -> FloatArray:
@@ -209,7 +215,7 @@ def risk_report(d: Inputs) -> dict[str, Any]:
 @dataclass(frozen=True)
 class Durability:
     share: FloatArray  # season x player, of team games
-    games: FloatArray  # season x player
+    games: FloatArray  # season x player, uncapped
     length: FloatArray  # season: games on each team's schedule
 
 
@@ -226,7 +232,7 @@ def durability(d: Inputs, r: Rates) -> Durability:
         pair = np.unique(np.column_stack([b["team"][use][at], b["game"][use][at]]), axis=0)
         length[k] = np.median(np.unique(pair[:, 0], return_counts=True)[1])
     share = np.minimum(games / length[:, None], 1.0)
-    return Durability(share.reshape(-1, n), np.minimum(games, length[:, None]), length)
+    return Durability(share.reshape(-1, n), games, length)
 
 
 def games_inputs(d: Inputs, r: Rates, u: Durability, season: int, arm: str) -> tuple[IntArray, FloatArray]:  # noqa: E501  # fmt: skip
@@ -295,7 +301,9 @@ def games_report(d: Inputs, r: Rates) -> dict[str, Any]:
     for season in (*DEV, *STRESS):
         for arm in GAMES_ARMS:
             past = [(s, *games_inputs(d, r, u, s, arm)) for s in range(r.first + 3, season)]
-            k = np.concatenate([u.games[s - r.first][who] for s, who, _ in past])
+            k = np.concatenate(
+                [np.minimum(u.games[s - r.first][who], u.length[s - r.first]) for s, who, _ in past]
+            )  # noqa: E501
             n = np.concatenate([np.full(who.size, u.length[s - r.first]) for s, who, _ in past])
             theta = beta_binomial(k, n, np.vstack([x for _, _, x in past]))
             who, x = games_inputs(d, r, u, season, arm)

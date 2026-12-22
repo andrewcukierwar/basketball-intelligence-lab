@@ -161,6 +161,8 @@ def build(data: Path, panel: Path, output: Path) -> None:
             for end, day, game, team, pid, status, minutes, kind in query(
                 "SELECT season_end, game_date, game_id, team_id, player_id, status, minutes, "
                 "season_type FROM read_parquet(?) WHERE status <> 'not_on_roster' "
+                # Guessed rows, made where a game has no inactive list, are not listings.
+                "AND listing <> 'absent_unverified' "
                 "ORDER BY game_date, game_id, team_id, player_id",
                 "processed/appearance-670/v2/appearances.parquet",
             )
