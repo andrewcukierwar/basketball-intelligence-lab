@@ -75,8 +75,9 @@ did not play may be coach's decisions; this table does not separate those from l
 
 ## Four corrections
 
-Each is a ridge adjustment to the v10 margin, refit weekly on earlier games only. Its inputs stop at the week's
-first game day, apart from the T−30 report. These are four of
+Each is a ridge adjustment to the v10 margin, refit weekly on earlier games only. Its own inputs stop at the week's
+first game day, apart from the T−30 report and v10's projected minutes. Those minutes are part of frozen v10 and use
+games finished before the game day. These are four of
 the eight BIL Pure changes allowed; #781 holds the other four.
 
 | Arm | What it adds | Development | Against v10 | Stress | Against v10 |

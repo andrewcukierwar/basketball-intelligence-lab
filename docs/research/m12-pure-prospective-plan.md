@@ -51,7 +51,7 @@ true RMSE gain detected 80% of the time with a two-sided 95% interval.
 | Injury report | published by T−30 | raw file, its hash, the time we received it, and its printed time |
 | Ratings and minutes | games finished before the week's first game day, plus any dated input v10 already reads later in the week | input hashes and latest game used |
 | Forecast | sealed by T−25 | margin, probability, code, model and input hashes |
-| Timestamp | receipt time before the scheduled tip pinned at sealing, and before the actual tip | RFC 3161 receipt from an outside authority |
+| Timestamp | receipt dated by T−20 and before the actual tip | RFC 3161 receipt from an outside authority |
 | Tip time | after the game | scheduled tip at sealing and actual tip |
 | Outcome | after the game, by separate code | final score and its source |
 
@@ -60,10 +60,11 @@ true RMSE gain detected 80% of the time with a two-sided 95% interval.
   the origin is not used, and the previous one stands.
 - A forecast counts only if its receipt verifies and its game, origin and hashes match the schedule.
 - **The outside receipt proves the time, not the local clock.** A forecast whose receipt is missing, or
-  dated at or after either tip time, is late, whatever its own seal says. A later receipt never repairs it.
+  dated after T−20 or at or after the actual tip, is late, whatever its own seal says. A later receipt never repairs it.
 - The candidate and both controls use the same report and are sealed together in one record, with one
   receipt. A record missing any of the three is incomplete and does not count for any of them.
-- If a tip moves after sealing, the sealed forecast stands and the game is flagged.
+- T is the tip time the league listed when the forecast was sealed. If the tip then moves within the same Eastern
+  date, the sealed forecast stands and the game is flagged. A move to another date is a postponement.
 
 ## Denominator
 
@@ -96,8 +97,9 @@ One look, after the last game in the window. Before it, only delivery counts are
    - "confirmed" if every gain and safeguard check passes against both controls;
    - "inconclusive" otherwise, including a gain on RMSE that fails a safeguard.
 
-A sensitivity check, which cannot change the result, repeats the RMSE comparison over all graded
-outcomes in the denominator with a zero difference for every game that lacks a complete record.
+A sensitivity check, which cannot change the result, repeats the comparison as the average
+difference in squared error per game over the whole denominator, counting zero for every game that lacks a complete
+record.
 
 ## Market diagnostics
 

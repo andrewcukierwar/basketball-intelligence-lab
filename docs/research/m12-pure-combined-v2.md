@@ -50,8 +50,8 @@ RMSE change when a family is removed from Enhanced. Positive means it helped.
 
 - Only the xRAPM rating adds clear value on stress. Enhanced without it scores 13.7393. That arm still has SDV and
   the side inputs built from xRAPM ratings, so it is not a Core6-only or xRAPM-free forecast.
-- Removing Core6 changes almost nothing. The rebuilt models are better on their own, but xRAPM already
-  holds most of what they know about games.
+- Removing Core6 changes almost nothing. The rebuilt models are better on their own, but the rest of
+  Enhanced (xRAPM, SDV and the game-level inputs) already covers what they add here.
 
 ## All eight BIL Pure changes
 
