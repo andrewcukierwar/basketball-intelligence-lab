@@ -87,12 +87,17 @@ class Filter:
         extra = sum(v * float(self.centre[i] @ x[: len(self.teams)]) ** 2 for i, v in self._break_variance(game))  # noqa: E501  # fmt: skip
         return float(x @ self.mean), math.sqrt(max(float(x @ self.cov @ x) + extra, 0.0))
 
-    def update(self, game: Mapping[str, Any], observed: float) -> float:
-        """Learn one finished game; returns its log predictive density."""
+    def update(self, game: Mapping[str, Any], observed: float | None) -> float:
+        """Learn one finished game; returns its log predictive density.
+
+        A game with no observation still widens the ratings of teams with new players.
+        """
         n, x = len(self.teams), self.row(game)
         for i, variance in self._break_variance(game):
             if variance:
                 self.cov[:n, :n] += variance * np.outer(self.centre[i], self.centre[i])
+        if observed is None:
+            return 0.0
         gain = self.cov @ x
         total = float(x @ gain) + self.settings.noise**2
         miss = observed - float(x @ self.mean)
@@ -130,9 +135,8 @@ def choose(
         settings = replace(base, drift=drift, roster_break=roster_break, noise=noise)
         state, total = Filter(sorted(teams), settings), 0.0
         for g in games:
-            if g["game_id"] in observed:
-                state.advance(g["ordinal"], g["season"])
-                total += state.update(g, observed[g["game_id"]])
+            state.advance(g["ordinal"], g["season"])
+            total += state.update(g, observed.get(g["game_id"]))
         if best is None or total > best[0]:
             best = (total, settings)
     if best is None:

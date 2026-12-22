@@ -18,7 +18,8 @@ about a team, does the disagreement last, and who is closer?
 | Sealed v10 forecasts, 6,140 games | the same export | SHA-256 `e74a21e5…`, registered in the contract |
 
 **Start times audited, as the contract asked.** Listed start times are not real tip-offs: the median game tips 11 minutes later, and 85% of
-quotes are timed after the listed start. The study uses the first live clock in the archived play-by-play instead. Against that clock about
+quotes are timed after the listed start. The study uses the first first-period clock in the archived play-by-play instead, and requires
+both a period-start and a game-end event. Against that clock about
 28 quotes in six seasons were taken after tip-off, and the contract rejects them. The rule itself is unchanged. Clocks were compared without
 reading a price.
 
@@ -32,10 +33,12 @@ One filter, run twice: `market` learns from closing spreads and `results` from f
 - **A game is worth** home rating minus away rating, plus home court, rest, back-to-back, travel, altitude and lineup news.
 - **Lineup news** is the change in a team's strength from its T−30 expected minutes against its last ten games, at the same day's
   ratings. It keeps a known absence from being read as a change in talent.
-- **Movement:** ratings drift daily, drift more when new players take minutes, and keep 60% into the next season.
+- **Movement:** ratings drift daily, drift more when new players take minutes (even in a game with no line), and keep 60% into the next
+  season.
 - **What can be known:** only differences between teams. The ratings are held to a zero sum, and each has a standard deviation.
 - **Settings** (drift, new-player drift, one-game noise) are picked on 2020-21 only, by how well each filter predicts its own next
-  observation. 2020-21 is not scored. All other constants are fixed in the code.
+  observation. 2020-21 is not scored and its forecasts are not
+  saved. All other constants are fixed in the code.
 
 Each forecast day refreshes at 6:00 a.m. Eastern and learns from games finished before then. The forecast uses that day's T−30 lineup news,
 as v10 does. No price for the game being forecast is an input.
@@ -51,7 +54,8 @@ All arms are scored on the same 6,140 games: `market`, `results`, v10, and #781'
 
 ## Monitor
 
-For each team and date: average gap (v10 minus market), direction, share of games in the same direction, average misses and which was closer,
+Windows count games that have both a v10 forecast and a usable line; the few without one are skipped, so "next game" means the next such
+game. For each team and date: average gap (v10 minus market), direction, share of games in the same direction, average misses and which was closer,
 over the last 1, 3, 5 and 10 games, the season, and with a 10-game half-life.
 
 Each game's gap splits exactly in two:

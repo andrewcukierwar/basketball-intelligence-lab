@@ -8,22 +8,27 @@ import pytest
 from bil.evaluation import m12_pure_export as px
 
 
-def _event(at: str, period: str = "1", game: str = "22100001") -> dict[str, str]:
-    return {"gameId": game, "timeActual": at, "period": period}
+def _event(
+    at: str, period: str = "1", game: str = "22100001", event: tuple[str, str] = ("2pt", "")
+) -> dict[str, str]:
+    kind, sub = event
+    return {"gameId": game, "timeActual": at, "period": period, "actionType": kind, "subType": sub}
 
 
 def test_real_tip_is_the_first_live_clock_and_the_end_is_the_last() -> None:
     rows = [
         _event("2021-10-20T00:11:02Z"),
-        _event("2021-10-20T00:10:58Z"),
+        _event("2021-10-20T00:10:58Z", event=("period", "start")),
         _event("", "1"),
-        _event("2021-10-20T02:30:00Z", "4"),
+        _event("2021-10-20T02:30:00Z", "4", event=("game", "end")),
         _event("2021-10-21T02:30:00Z", "3"),  # a correction clocked the next day
         _event("2021-10-20T02:00:00Z", "4", "22100002"),
     ]
     clocks = px.game_clocks(rows)
     assert set(clocks) == {22100001}  # the other game has no first-period clock
     assert clocks[22100001] == (px.parse_time(rows[1]["timeActual"]), px.parse_time(rows[3]["timeActual"]))  # noqa: E501  # fmt: skip
+    assert px.game_clocks(rows[:1] + rows[3:]) == {}  # no start marker
+    assert px.game_clocks(rows[:3]) == {}  # no game end
     with pytest.raises(ValueError, match="naive"):
         px.parse_time("2021-10-20T00:10:58")
 

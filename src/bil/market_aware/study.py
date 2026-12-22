@@ -29,12 +29,13 @@ MIN_SIGMA_GAMES = 200
 DRAWS, SEED = 10_000, 535
 MIN_COVERAGE = 0.95
 PELICANS = "1610612740"
+GAMES_SHA256 = "4b6640cbacff7dcb8a4d69452d701605fe1b7b89b832e44c63f920170249aa3f"  # reviewed export
 CODE = ("contract.py", "importer.py", "ratings.py", "monitor.py", "study.py")
 
 
-def load_games(path: Path, digest: str) -> list[dict[str, Any]]:
+def load_games(path: Path) -> list[dict[str, Any]]:
     raw = path.read_bytes()
-    if sha256(raw).hexdigest() != digest:
+    if sha256(raw).hexdigest() != GAMES_SHA256:
         raise c.ContractError("game export digest mismatch")
     body = json.loads(raw)
     if body.get("lineage") != c.PURE:
@@ -109,12 +110,13 @@ def replay(
         chain = sha256((chain + eligible.digest).encode()).hexdigest()
         used.update(eligible.lines)
         for g in learned:
+            if table[g["game_id"]].final_at >= refresh(day):  # type: ignore[operator]
+                raise c.ContractError(f"{g['game_id']} was not final by the next refresh")
             for name, state in filters.items():
                 quote = eligible.lines.get(g["game_id"])
                 seen = g["margin"] if name == "results" else -quote.home_spread if quote else None
-                if seen is not None:
-                    state.advance(g["ordinal"], g["season"])
-                    state.update(g, seen)
+                state.advance(g["ordinal"], g["season"])
+                state.update(g, seen)
                 errors[name].append(g["margin"] - out[g["game_id"]][name][0])
         learned = by_day.get(d, [])
         if not learned:
@@ -177,7 +179,10 @@ def score(games: Sequence[Mapping[str, Any]], fc: Mapping[str, Any]) -> dict[str
             "arms": {a: metrics(v[:, 0], v[:, 1], y) for a, v in values.items()},
             "paired": {
                 f"{a} - {b}": paired(values[a][:, 0], values[b][:, 0], y, weeks)
-                for a, b in (("market", "results"), ("market", "v10"), ("results", "v10"))
+                for a, b in (
+                    ("market", "results"),
+                    *((a, "v10") for a in sorted(values) if a != "v10"),
+                )
             },
         }
     return out
@@ -212,6 +217,8 @@ def run(
     dropped: Mapping[str, int],
     root: Path,
 ) -> dict[str, Any]:
+    if {g["game_id"]: g for g in pure_rows(games)} != {k: dict(v) for k, v in pure.rows.items()}:
+        raise c.ContractError("the export and the sealed Pure snapshot disagree")
     table = schedule(games)
     warm = [g for g in games if g["season"] in WARMUP]
     end = date.fromisoformat(max(g["game_date"] for g in games)) + timedelta(days=1)
@@ -244,7 +251,9 @@ def run(
             k: v for k, v in fc[g["game_id"]].items()
         }}
         for g in games
+        if g["season"] not in WARMUP  # its settings saw the whole warm-up season
     ]  # fmt: skip
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
     _, digest = c.write_output(
         root, "forecasts.json", forecasts, eligible=whole, pure=pure, games=table, code_sha256=code
     )
@@ -262,6 +271,7 @@ def run(
         "tier": "retrospective",
         "prospective_claim": False,
         "pure_sha256": pure.sha256,
+        "games_sha256": GAMES_SHA256,
         "lines_sha256": whole.digest,
         "lines_chain": result["chain"],
         "forecasts_sha256": digest,
@@ -296,7 +306,8 @@ def run(
 
 def _write_monitor(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
     """One row per team, date and window, as known after that game. Private: never published."""
-    with path.open("x", newline="", encoding="utf-8") as stream:
+    path.touch(mode=0o600, exist_ok=False)
+    with path.open("w", newline="", encoding="utf-8") as stream:
         writer: csv.DictWriter[str] | None = None
         for (season, team), games in sorted(monitor.team_games(rows).items()):
             for i, g in enumerate(games, 1):
@@ -318,7 +329,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     r = sub.add_parser("run", help="score the study once")
     for q in (s, r):
         q.add_argument("--games", type=Path, required=True)
-        q.add_argument("--games-sha256", required=True)
         q.add_argument("--pure", type=Path, required=True)
     r.add_argument("--pure-sha256", required=True)
     r.add_argument("--data", type=Path, required=True)
@@ -327,7 +337,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if a.command == "pin":
         print(importer.pin(a.source, a.data))
         return 0
-    games = load_games(a.games, a.games_sha256)
+    games = load_games(a.games)
     if a.command == "seal":
         print(c.seal_pure(a.pure, pure_rows(games), model=PURE_MODEL))
         return 0

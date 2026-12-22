@@ -30,6 +30,7 @@ ET = ZoneInfo("America/New_York")
 SEASONS = range(2020, 2026)
 PRIOR_GAMES = 10
 LONGEST = timedelta(hours=8)
+SHORTEST = timedelta(minutes=90)
 ARMS = ("v10", "frontier", "enhanced", "combined")
 CLOCK_FILES = {
     2020: "2020-21/issue-25-evidence-v1/cdnnba_2020.tar.xz",
@@ -49,20 +50,32 @@ def parse_time(text: str) -> datetime:
 
 
 def game_clocks(rows: Iterable[Mapping[str, str]]) -> dict[int, tuple[datetime, datetime]]:
-    """Each game's earliest first-period clock and latest clock within eight hours of it.
+    """Each game's tip and finish; a game missing either marker in the feed is left out.
 
-    A few events carry a clock from a correction made a day later. Those are not the finish.
+    A game needs a clocked first-period start and a game-end event. Tip is the earliest
+    first-period clock, so it is never after the start marker. Finish is the latest clock within
+    eight hours: a few events carry a clock from a correction made a day later.
     """
     times: dict[int, list[datetime]] = defaultdict(list)
     tips: dict[int, datetime] = {}
+    started, ended = set(), set()
     for row in rows:
+        gid, event = int(row["gameId"]), (row["actionType"], row["subType"])
+        if event == ("game", "end"):
+            ended.add(gid)
         if not row["timeActual"]:
             continue
-        at, gid = parse_time(row["timeActual"]), int(row["gameId"])
+        at = parse_time(row["timeActual"])
         times[gid].append(at)
         if row["period"] == "1":
             tips[gid] = min(at, tips.get(gid, at))
-    return {g: (tip, max(t for t in times[g] if t - tip <= LONGEST)) for g, tip in tips.items()}
+            if event == ("period", "start"):
+                started.add(gid)
+    return {
+        g: (tip, max(t for t in times[g] if t - tip <= LONGEST))
+        for g, tip in tips.items()
+        if g in started and g in ended
+    }
 
 
 def read_clocks(path: Path) -> dict[int, tuple[datetime, datetime]]:
@@ -166,7 +179,12 @@ def export(cache: Path, data: Path, ratings_csv: Path, arms: Path, output: Path)
     for g in sorted(games, key=lambda g: (g.day, g.game_id)):
         tip, final = clocks[g.game_id]
         event, listed = events[g.game_id]
-        if tip.astimezone(ET).date() != g.day or not timedelta(hours=1) < final - tip:
+        early, late = listed - timedelta(minutes=15), listed + timedelta(minutes=60)
+        if (
+            tip.astimezone(ET).date() != g.day
+            or not (early <= tip <= late)
+            or final - tip < SHORTEST
+        ):
             raise ValueError(f"{g.game_id}: implausible clock")
         (home_change, home_new), (away_change, away_new) = (
             news[g.game_id, g.home_team],

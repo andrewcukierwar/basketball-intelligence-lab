@@ -357,7 +357,7 @@ def write_output(
 
 def _write_once(path: Path, payload: bytes) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o444)
+    handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o400)
     with os.fdopen(handle, "wb") as out:
         out.write(payload)
         out.flush()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -83,6 +84,9 @@ def test_season_change_and_new_players_widen_uncertainty() -> None:
     g = games[-1]
     plain, wide = state.predict(g), state.predict({**g, "home_new": 0.4})
     assert wide[0] == plain[0] and wide[1] > plain[1]
+    held = state.ratings()["7"][1]
+    state.update({**g, "home": "7", "away": "6", "home_new": 0.4}, None)  # no line that night
+    assert state.ratings()["7"][1] > held
     before = state.ratings()
     state.advance(g["ordinal"] + 200, 2021)
     after = state.ratings()
@@ -107,6 +111,15 @@ def test_no_forecast_moves_with_its_own_or_later_lines_and_results() -> None:
     assert again[last]["results"] != base[last]["results"]
 
 
+def test_a_game_unfinished_at_the_next_refresh_stops_the_replay() -> None:
+    games = _games(5, (2020,))
+    late = datetime.fromisoformat(games[3]["tip_at"]) + timedelta(hours=11)
+    games[3]["final_at"] = late.isoformat()
+    lines = [x for x in _lines(games) if x.game_id != games[3]["game_id"]]
+    with pytest.raises(c.ContractError, match="not final"):
+        study.replay(games, lines, SETTINGS)
+
+
 def test_results_only_arm_never_reads_a_line() -> None:
     games = _games(20)
     base = study.replay(games, _lines(games), SETTINGS)["forecasts"]
@@ -126,8 +139,15 @@ def test_study_runs_end_to_end_and_splits_each_gap_exactly(tmp_path: Path) -> No
     # Pure sits one point high on the home team here, which is not a team-level lean.
     assert abs(np.mean([r["gap"] for r in record["team_seasons"]])) < 0.5
     assert (root / "forecasts.json").exists() and (root / "monitor.csv").exists()
+    assert (root / "monitor.csv").stat().st_mode & 0o077 == 0
+    assert (root / "forecasts.json").stat().st_mode & 0o077 == 0
+    saved = json.loads((root / "forecasts.json").read_text())["rows"]
+    assert {r["game_id"][:4] for r in saved} == {"2021", "2023"}  # no warm-up rows
     with pytest.raises(FileExistsError):
         study.run(games, _lines(games), pure, {}, root)
+    games[-1]["forecasts"]["v10"][0] += 1.0
+    with pytest.raises(c.ContractError, match="disagree"):
+        study.run(games, _lines(games), pure, {}, tmp_path / "again" / "market-aware")
 
 
 def test_missing_or_mis_signed_lines_stop_the_study(tmp_path: Path) -> None:
