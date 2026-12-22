@@ -27,7 +27,8 @@ its box prior use everything through the day before. Nothing from a game's own d
 
 **One correction in the daily arms.** v10 lists players from every loaded season, so a player's box scores can count before their first possession in
 the panel, only because a later season is loaded. Independent review found one such case. The daily arms leave out box scores from before a player's first
-regular-season possession, and refit xRAPM's box prior without them. `weekly` keeps the quirk, because it must reproduce #859.
+regular-season possession, and refit xRAPM's box prior without them. Both weekly arms keep the quirk, because `weekly` must
+reproduce #859. So daily against weekly also includes this small correction.
 
 **The learned weight** is the least-squares share for the Kalman, pulled toward one half and then cut to between 0 and 1:
 
