@@ -139,17 +139,27 @@ def replay(
     return {"forecasts": out, "lines": used, "chain": chain, "season_end": snapshots}
 
 
-def metrics(margin: np.ndarray, p: np.ndarray, y: np.ndarray) -> dict[str, float]:
+def metrics(
+    margin: np.ndarray, p: np.ndarray, y: np.ndarray, digits: int | None = 4
+) -> dict[str, float]:
     q = np.clip(p, 1e-6, 1 - 1e-6)
     won = y > 0
     return {
-        "rmse": round(float(np.sqrt(np.mean((margin - y) ** 2))), 4),
-        "mae": round(float(np.mean(np.abs(margin - y))), 4),
-        "log_loss": round(float(-np.mean(np.where(won, np.log(q), np.log(1 - q)))), 5),
+        "rmse": _round(float(np.sqrt(np.mean((margin - y) ** 2))), digits),
+        "mae": _round(float(np.mean(np.abs(margin - y))), digits),
+        "log_loss": _round(
+            float(-np.mean(np.where(won, np.log(q), np.log(1 - q)))), digits and digits + 1
+        ),
     }
 
 
-def paired(a: np.ndarray, b: np.ndarray, y: np.ndarray, weeks: np.ndarray) -> dict[str, Any]:
+def _round(value: float, digits: int | None) -> float:
+    return value if digits is None else round(value, digits)
+
+
+def paired(
+    a: np.ndarray, b: np.ndarray, y: np.ndarray, weeks: np.ndarray, digits: int | None = 4
+) -> dict[str, Any]:
     """RMSE of ``a`` minus ``b`` on the same games, resampling whole weeks."""
     names, codes = np.unique(weeks, return_inverse=True)
     k = len(names)
@@ -158,7 +168,7 @@ def paired(a: np.ndarray, b: np.ndarray, y: np.ndarray, weeks: np.ndarray) -> di
     sa, sb, n = (pick @ s for s in sums)
     draws = np.sqrt(sa / n) - np.sqrt(sb / n)
     point = math.sqrt(sums[0].sum() / len(y)) - math.sqrt(sums[1].sum() / len(y))
-    return {"delta_rmse": round(point, 4), "ci95": [round(float(v), 4) for v in np.quantile(draws, (0.025, 0.975))]}  # noqa: E501  # fmt: skip
+    return {"delta_rmse": _round(point, digits), "ci95": [_round(float(v), digits) for v in np.quantile(draws, (0.025, 0.975))]}  # noqa: E501  # fmt: skip
 
 
 def score(games: Sequence[Mapping[str, Any]], fc: Mapping[str, Any]) -> dict[str, Any]:
