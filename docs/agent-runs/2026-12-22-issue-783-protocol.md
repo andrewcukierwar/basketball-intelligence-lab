@@ -27,7 +27,7 @@ sealed early forecast, isolated from the T−30 cohort. No live changes.
 | Check | Actual result |
 | --- | --- |
 | Full tests, ruff, mypy | Pass |
-| Review by GPT-6.3 Astra (medium) | Six gaps: line freshness, pairing deadlines, schedule changes, early access to results, the exact statistic, and overstated power. All rewritten; one focused re-review |
+| Review by GPT-6.3 Astra (medium) | Six gaps: line freshness, pairing deadlines, schedule changes, early access to results, the exact statistic, and overstated power. All rewritten. A focused re-review cleared four and asked for two wording fixes, on late cancellations and on what the power figures assume; both made, not reviewed again |
 
 ## Next actions
 

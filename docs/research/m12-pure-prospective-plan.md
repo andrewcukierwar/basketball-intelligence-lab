@@ -188,8 +188,8 @@ so nobody can say which came first. This test records both clocks.
 - **The game date** is the Eastern date of the listed tip. A game qualifies if neither team has a game listed on the Eastern date before it.
 - **Qualifying is fixed at 20:30 ET the evening before,** from the schedule received by then. The denominator is every game that qualifies at that moment,
   whether or not a forecast, timestamp or line follows.
-- A later change cannot remove a game or add one, with two exceptions. A game moved to another date or cancelled after sealing leaves, is listed with
-  the league's notice, and enters again only if it qualifies the evening before its new date, with a new forecast.
+- A later change cannot remove a game or add one, with two exceptions. A game moved to another date or cancelled at any time after 20:30 leaves, sealed or not, and is
+  listed with the league's notice. A moved game enters again if it qualifies at 20:30 the evening before its new date. Any earlier forecast for it is kept and not scored.
 - A game added or moved so late that its 20:30 has passed never qualifies. It is listed, not counted as a miss.
 - A tip moved within the same date changes nothing except the closing line, which follows the actual tip.
 
@@ -233,8 +233,9 @@ It is above zero in each of the seven seasons that has opening lines, from +0.21
 | Line movement, if the true effect is half the later-season one | about 340 |
 | Line movement, if it is half the earlier one | about 770 |
 
-- With 850 games, the rule confirms a true average move of 0.22 points about 80% of the time. The three sample sizes above are for the same 80%.
-- There is no minimum size beyond the interval. An earlier draft asked for 0.20 points as well, which would have cut that 80% to about half.
+- With 850 **scored** games, the rule should confirm a true average move of 0.22 points about 80% of the time. At the lowest coverage allowed, 765 pairs, that
+  becomes 0.23, and games with no side raise it slightly. These are normal approximations from past data, not measured rates. The three sample sizes above are for the same 80%.
+- There is no minimum size beyond the interval. An earlier draft asked for 0.20 points as well, which would have cut that 80% to about 60%.
 - **This corrects #833,** which said 300 games of margins would settle the question. They would not.
 - The stored result could still be an artefact: if those openers were posted before v10's inputs existed, any later forecast would look
   prescient. That is exactly what the timed test checks.
