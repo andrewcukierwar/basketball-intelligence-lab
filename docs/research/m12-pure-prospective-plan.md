@@ -272,7 +272,7 @@ as is.
 
 | Period | Use |
 | --- | --- |
-| January–March 2027 | build live producers and rehearse; no credit. Line logging can rehearse from February, if approved, as its own job |
+| January–March 2027 | build live producers and rehearse; no credit. Line logging rehearses January 1–14 as its own job, installed by December 29 (approved December 22, 2026) |
 | Late 2026-27 season | burn-in, delivery only, on listed dates. The preseason has too few games for it |
 | Summer 2027 | choose the candidate, review, freeze. A changed candidate or delivery path needs a new burn-in |
 | 2027-28 preseason | delivery check of the frozen code; no credit |
