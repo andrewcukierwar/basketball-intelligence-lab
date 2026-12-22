@@ -54,3 +54,13 @@ def test_change_and_rule() -> None:
     assert not lm.passes(got, {"change": 0.1})
     mixed = lm.change([0.5 * b[0], 1.1 * b[1]], b, week, False)
     assert not lm.passes(mixed, {"change": -0.1})
+
+
+def test_minutes_from_another_cutoff_are_refused() -> None:
+    rows = {
+        "minutes": np.array([10.0]), "game_id": np.array([1]),
+        "team": np.array(["7"]), "player_id": np.array([3]),
+    }  # fmt: skip
+    lm.same_minutes(rows, {(1, "7"): {3: 10.0}})
+    with pytest.raises(ValueError, match="different projections"):
+        lm.same_minutes(rows, {(1, "7"): {3: 11.0}})

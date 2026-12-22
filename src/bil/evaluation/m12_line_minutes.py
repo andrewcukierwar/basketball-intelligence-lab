@@ -59,6 +59,14 @@ def columns(
     }
 
 
+def same_minutes(rows: ml.Rows, base: Mapping[em.Key, Mapping[int, float]]) -> None:
+    """Refuse #835 output made at another cutoff than #792's rows."""
+    keys = zip(rows["game_id"], rows["team"], rows["player_id"], strict=True)
+    was = np.array([base[int(g), str(t)].get(int(p), np.nan) for g, t, p in keys])
+    if not np.allclose(was, rows["minutes"], rtol=0, atol=1e-9):
+        raise ValueError("the learned minutes and the rows start from different projections")
+
+
 def prepare(args: argparse.Namespace) -> None:
     kept: dict[str, Any] = {}
     shared = early.build_shared(30, args.data, args.ratings, args.panel, kept)
@@ -68,6 +76,7 @@ def prepare(args: argparse.Namespace) -> None:
     with args.learned.open("rb") as stream:
         saved = pickle.load(stream)["projected"]  # noqa: S301 - #835's own output
     rows = ml.load_rows(args.rows)
+    same_minutes(rows, saved["base"])
     made = columns(rows, saved["trees"], given)
     args.output.mkdir(parents=True)
     packed: dict[str, Any] = {**made, "rows_sha256": np.array(digest(args.rows))}

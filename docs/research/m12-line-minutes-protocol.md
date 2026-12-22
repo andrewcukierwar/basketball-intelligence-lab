@@ -16,7 +16,8 @@ Do better expected minutes improve the #792 stat lines, 30 minutes before tip?
 | `trees` | #835's learned minutes, which allow for a player not appearing and add up to 240 per team |
 | `played` | The same trees, inputs and monthly refits, trained only on players who appeared. Not forced to add up to 240 |
 
-#792 scores a line only if the player appears, so `played` matches what is scored. It never sees whether today's player appears.
+#792 scores a line only if the player appears, so `played` matches what is scored. It never sees whether today's player appears. Monthly refits limit
+the fitting data; recent-minutes inputs run to the day before the game, as in #835.
 
 ## What stays fixed
 
