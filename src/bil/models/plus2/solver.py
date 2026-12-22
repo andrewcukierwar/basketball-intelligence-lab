@@ -151,6 +151,29 @@ class Normal:
         return theta, step[active.size :], spread
 
 
+def weight_evidence(
+    normal: Normal, value: FloatArray, fixed: FloatArray, penalty: float
+) -> tuple[FloatArray, FloatArray]:
+    """Precision and score that a block of possessions gives weights ``w``.
+
+    A player-side's value is ``fixed + value @ w`` plus a residual with ridge ``penalty``.
+    Residuals and context are integrated out, so ``w`` follows from ``solve(precision, score)``.
+    """
+    people = normal.people
+    active = np.flatnonzero(normal.exposure > 0.0)
+    keep = np.r_[active, np.arange(people, len(normal.moment))]
+    moment = normal.moment - normal.gram[:, :people] @ fixed
+    system = normal.gram[np.ix_(keep, keep)]
+    system[np.diag_indices_from(system)] += np.repeat(
+        [penalty, 1e-3], [active.size, keep.size - active.size]
+    )
+    cross = normal.gram[np.ix_(keep, active)] @ value[active]
+    solved = np.linalg.solve(system, np.column_stack([cross, moment[keep]]))
+    precision = value[active].T @ cross[: active.size] - cross.T @ solved[:, :-1]
+    score = value[active].T @ moment[active] - cross.T @ solved[:, -1]
+    return (precision + precision.T) / 2.0, score
+
+
 def next_error(
     poss: Possessions, y: FloatArray, season: int, blocks: list[tuple[int, int, FloatArray]]
 ) -> tuple[float, int]:

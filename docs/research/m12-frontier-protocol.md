@@ -381,3 +381,74 @@ shrunk toward that prior.
 
 Refit labels are single-season RAPM on LEBRON's own luck targets, for seasons before the one served.
 Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
+
+### 11.8 BPM+ v2 (#813)
+
+BPM's own form, per team and season to date: estimate position and offensive role from the box score,
+weigh per-100 rates by position and role, shift each team to its schedule-adjusted rating with the lead
+correction, then regress low-minute players. **A served rating uses box scores and team results only.**
+Possessions with lineups teach the refit weights on ended seasons and never enter a served rating.
+
+- **Learning weights:** each ended season's possessions give a likelihood for the weights, with every
+  player's lineup residual integrated out. The refit is pulled toward the published weights. The
+  pull (five values) and the memory of label seasons (half-life 2, 4, 8 seasons or none) are chosen
+  before each season on the three seasons before it.
+- **Physical and role terms:** height, height with threes, blocks, assists and defensive rebounds, age,
+  age past 27 squared, height with role, and role with assists. Weight is not in the data.
+- **Known differences from the replica:** height stands in for listed position; the average lead uses
+  the panel's margin, capped at 20.
+
+| Arm | Weights | Past and team target |
+| --- | --- | --- |
+| `native_replica` | published | last season's rating by the published low-minute rule; raw team target |
+| `data_refresh` | published | 300 minutes of a decayed multi-season rating (half-life one season), a new-player line, team target padded toward last season |
+| `memory` | published | tuned: {150, 300, 600, 1,200, 2,400} minutes, half-life {0.25, 0.5, 1, 2} seasons, floor {300, 900, 1,800} minutes |
+| `era` | refit | as `data_refresh` |
+| `physical` | refit with physical and role terms | as `data_refresh` |
+| `full` | as `physical` | as `memory`, tuned separately |
+
+### 11.9 ARC+ v2 (#813)
+
+ARC's own form: expected box value (EBV) prices each action in eight channels, and one solve finds both
+what a point of EBV is worth on the court for each side and each player's lineup residual.
+
+- **EBV:** the frozen per-game channel values, priced with an earlier season (2022-23 from 2023-24 on).
+  They cover 18 seasons from 2005-06; 2011-12, 2013-14 and 2017-18 are missing.
+- **Replica settings:** box and lineup half-lives of 1.5 seasons, 4,000 possessions of padding,
+  penalties 2,000/8,000.
+- **Known difference:** worth is refit in every daily solve, where the replica froze it before 2023-24.
+
+| Arm | Box value | Settings |
+| --- | --- | --- |
+| `native_replica` | common worth per side | the replica's |
+| `data_refresh` | adds a new-player line that fades with evidence | same |
+| `channels` | each channel has its own worth, held near its side's | same |
+| `no_shot_luck` | defensive shot making counts blocks only, not opponents' accuracy | same |
+| `calibrated` | as `data_refresh` | tuned one at a time: box half-life and lineup half-life {0.75, 1.5, 3, 6} seasons, padding {0.5, 1, 2, 4, 8 thousand}, penalties {1, 2, 4, 8, 16 thousand} per side |
+| `full` | `channels` and `no_shot_luck` together | same grid, from `calibrated` |
+
+### 11.10 PIPM+ v2 (#819)
+
+PIPM's own form, which is not a lineup regression: luck-adjusted on/off and on-court average ratings on
+both ends, shrunk by the square root of minutes, summed with a box prior by fixed weights, regressed at
+low minutes, then shifted so each team adds up.
+
+- **Luck:** as published. Teammates' free throws at their usual rate, teammates' threes part of the way,
+  opponents' shooting at the team's usual rate. The player's own shots are never adjusted.
+- **Learning weights:** as in BPM+, but numbers from one season meet only the next season's possessions,
+  so an on/off number never explains the possessions it came from. The pull toward the published
+  weights {0.1, 1, 10, 100} is chosen on the three seasons before each served season.
+- **Known differences from the replica:** possessions split by a substitution count by share, and a start is
+  a top-five minutes game.
+
+| Arm | Weights | Pooling and low minutes |
+| --- | --- | --- |
+| `native_replica` | published | this season; 350/450 minutes of last season's rating; raw team target |
+| `data_refresh` | published | adds a new-player line and a team target padded toward last season |
+| `refit` | learned | as `data_refresh` |
+| `recency` | published | tuned: numbers pooled over seasons with half-life {0.35, 0.7, 1, 2}, and {0.5, 1, 2, 4} times the published minutes |
+| `full` | learned | same grid, tuned separately |
+
+BPM+, ARC+ and PIPM+ are tuned by error on actual points over the next seven days, 2018-19 to 2020-21.
+BPM+ and PIPM+ have no posterior: their ratings carry no standard deviation. ARC+ reports an
+approximate one that ignores overlap between lineups.

@@ -8,7 +8,8 @@ import numpy as np
 import pytest
 
 from bil.evaluation.m12_plus2 import export_ratings
-from bil.models.plus2 import darko, ei, epm, lebron, openrapm, pulse, xpm
+from bil.models.bpm import spec
+from bil.models.plus2 import arc, bpm, darko, ei, epm, lebron, openrapm, pipm, pulse, xpm
 from bil.models.plus2.data import (
     CONTEXT,
     HUSTLE,
@@ -19,7 +20,14 @@ from bil.models.plus2.data import (
     season_over,
 )
 from bil.models.plus2.luck import Shots
-from bil.models.plus2.solver import DecayedTotals, Normal, TableRatings, design, lineup_sum
+from bil.models.plus2.solver import (
+    DecayedTotals,
+    Normal,
+    TableRatings,
+    design,
+    lineup_sum,
+    weight_evidence,
+)
 
 
 def _panel(n: int = 400) -> Possessions:
@@ -443,3 +451,112 @@ def test_lebron_level_uses_earlier_days_only() -> None:
     poss = dataclasses.replace(_panel(4), day=np.array([1, 1, 2, 2]))
     y = np.array([100.0, 120.0, 50.0, 70.0])
     np.testing.assert_allclose(lebron.less_recent_level(poss, y), [-10.0, 10.0, -60.0, -40.0])
+
+
+def test_arc_solves_box_worth_and_lineup_residuals_together() -> None:
+    rng = np.random.default_rng(6)
+    x, c = rng.normal(size=(300, 8)), np.ones((300, 1))
+    value = np.zeros((8, 2))
+    value[:4, 0], value[4:, 1] = rng.normal(size=4), rng.normal(size=4)
+    y = x @ (value @ [1.5, 2.5]) + 7.0 + rng.normal(size=300)
+    full = np.column_stack([x, c])
+    penalty, tie = np.full(8, 40.0), np.array([0.0, 3.0])
+    theta, context, worth = arc.worth_solve(full.T @ full, full.T @ y, 8, value, penalty, tie, 0.5)
+    z = np.column_stack([x, c, x @ value])
+    direct = np.linalg.solve(z.T @ z + np.diag(np.r_[penalty, 0.5, tie]), z.T @ y)
+    np.testing.assert_allclose(worth, direct[9:])
+    np.testing.assert_allclose(context, direct[8:9])
+    np.testing.assert_allclose(theta, value @ direct[9:] + direct[:8])
+
+
+def _bpm_table() -> tuple[bpm.Pipeline, bpm.Season]:
+    pipe = bpm.Pipeline.__new__(bpm.Pipeline)
+    pipe.size, pipe.baseline = 6, 1.07
+    pipe.counts = np.zeros((6, 14))
+    pipe.published = bpm.published_weights()
+    pipe.players = SimpleNamespace(
+        height=np.array([75.0, 79.0, 83.0, 74.0, 80.0, np.nan]), age=lambda day: np.full(6, 27.0)
+    )
+    rng = np.random.default_rng(9)
+    values = np.column_stack(
+        [rng.uniform(4, 30, 6), *rng.uniform(1, 6, (8, 6)), *rng.uniform(6, 20, (2, 6)),
+         rng.uniform(15, 40, 6), rng.uniform(30, 80, 6), np.ones(6)]
+    )  # fmt: skip
+    six = np.arange(6)
+    team = np.array([0, 0, 0, 1, 1, 1])
+    points = np.bincount(team, weights=values[:, 0])
+    poss = np.bincount(team, weights=values[:, 12]) / 5
+    table = bpm.Season(six, np.full(6, 10), values, team, six, team, np.array([0, 1]),
+                       np.array([1, 0]), np.array([10, 10]), points, poss, np.zeros(2),
+                       np.array([5, 7]))  # fmt: skip
+    return pipe, table
+
+
+def test_bpm_terms_times_published_weights_equal_the_published_formula() -> None:
+    pipe, table = _bpm_table()
+    terms, total = pipe.box_terms(table, 11, 2020)
+    got = terms[:, : bpm.PUBLISHED] @ pipe.published
+    c = total[0]
+    three = total[:3]
+    tsa = lambda x: x[..., bpm.FGA] + 0.44 * x[..., bpm.FTA]  # noqa: E731
+    rate = three[:, bpm.PTS].sum() / tsa(three).sum()
+    per = {n: 100 * c[k] / c[bpm.POSS] for n, k in
+           zip(("fg3m", "ast", "tov", "oreb", "dreb", "stl", "blk", "pf", "fga", "fta"),
+               range(1, 11), strict=True)}  # fmt: skip
+    per["adj_pts"] = 100 * (c[bpm.PTS] + tsa(c) * (pipe.baseline - rate)) / c[bpm.POSS]
+    # recover position and role from the interpolated threes and shots
+    position = 1 + 4 * terms[0, 3] / (terms[0, 2] + terms[0, 3])
+    role = 1 + 4 * terms[0, 19] / (terms[0, 18] + terms[0, 19])
+    offense = spec.raw_rating("obpm", per, position, role)
+    np.testing.assert_allclose(got[0, 0], offense)
+    np.testing.assert_allclose(got[0].sum(), spec.raw_rating("bpm", per, position, role))
+    assert not pipe.box_terms(table, 10, 2020)[1].any()  # the day itself is not read
+
+
+def test_bpm_team_adds_up_to_its_target() -> None:
+    pipe, table = _bpm_table()
+    terms, total = pipe.box_terms(table, 11, 2020)
+    target = np.array([[3.0, 1.0], [-2.0, 0.5]])
+    value, _ = pipe.rate(table, terms[:, : bpm.PUBLISHED], total, target, pipe.published)
+    share = total[:, bpm.POSS] / np.bincount(table.team, weights=total[:, bpm.POSS])[table.team]
+    for team in (0, 1):
+        at = table.team == team
+        np.testing.assert_allclose(5 * share[at] @ value[at], target[team])
+
+
+def test_weight_evidence_matches_marginal_least_squares() -> None:
+    rng = np.random.default_rng(12)
+    poss = _panel(300)
+    context = np.column_stack([np.ones(300), poss.context[:, 0]])
+    one = Normal(poss, poss.y, np.ones(300), context, None)
+    one.advance(740000)
+    value, fixed = rng.normal(size=(28, 3)), rng.normal(size=28)
+    precision, score = weight_evidence(one, value, fixed, 25.0)
+    x = design(poss, 0, 300, np.zeros((300, 1))).toarray()[:, :28]
+    # residuals have variance 1/25 per unit of noise; context is close to free
+    cov = np.eye(300) + x @ x.T / 25.0 + context @ context.T / 1e-3
+    left = np.linalg.solve(cov, x @ value)
+    np.testing.assert_allclose(precision, (x @ value).T @ left, rtol=1e-5)
+    np.testing.assert_allclose(score, left.T @ (poss.y - x @ fixed), rtol=1e-4, atol=1e-3)
+
+
+def test_pipm_teammate_luck_leaves_the_players_own_shots_alone() -> None:
+    # on court: team 100 FTA 70 FTM, own 40/36; season team 300 FTA 240 FTM, own the same 40/36
+    adjusted = pipm.luck_points(
+        pts=np.array([500.0]), on=np.array([[100.0, 70.0, 0.0, 0.0]]),
+        own=np.array([[40.0, 36.0, 0.0, 0.0]]), season=np.array([[300.0, 240.0, 0.0, 0.0]]),
+        last=np.array([0.76, 0.35]), pads=np.zeros(2), regress_threes=True,
+    )  # fmt: skip
+    teammates = 204.0 / 260.0
+    np.testing.assert_allclose(adjusted, 500.0 + 60.0 * teammates - 34.0)
+
+
+def test_pipm_worked_example_from_the_source() -> None:
+    # Goldstein's 2016-17 Leonard example: 780 on-court teammate threes, 326 made; 1,533 in the season
+    own = np.zeros((1, 4))
+    adjusted = pipm.luck_points(
+        pts=np.array([5550.0]), on=np.array([[0.0, 0.0, 780.0, 326.0]]), own=own,
+        season=np.array([[1.0, 0.76, 1533.0, 0.395 * 1533]]), last=np.array([0.76, 0.35]),
+        pads=np.zeros(2), regress_threes=True,
+    )  # fmt: skip
+    assert adjusted[0] - 5550.0 == pytest.approx(-35.1, abs=0.6)
