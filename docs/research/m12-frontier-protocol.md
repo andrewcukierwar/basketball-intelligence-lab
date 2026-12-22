@@ -149,40 +149,59 @@ forty-variant search was then run for every family and is reported beside the am
 
 ## 11. Estimator-native Plus v2 addendum (#810–#819, 2026-12-21)
 
-The maintainer rejected the shared wrapper of section 10 as a family upgrade. It stays as the
-"v1 wrapper" comparison. Each family is now refit inside its own estimator. Each family's
-grid is added below and committed **before** that family is scored.
+The maintainer did not accept the shared wrapper of section 10 as the family upgrades. It
+stays as the "v1 wrapper" comparison. Each family is now refit inside its own estimator, one
+at a time. A family's grid is committed here **before** that family is scored.
 
-**Stress exposure.** v1 and v10 stress results were already seen when this was written, so no
-stress number here is a clean holdout.
+An earlier draft of this section put xRAPM v10's blowout weights, luck target and one common
+prior model into a layer every family shared. It was withdrawn before any family was scored.
 
-**Common rules.**
+**Stress exposure.** The v1 and v10 stress results were already known when this was written.
+No stress number here is a clean holdout.
 
-- **Data:** the panel xRAPM v10 reads, `panel-cache-v2` from 2014-15 (hash-verified), with
-  split-stint lineup shares, v10's context columns, its blowout-leverage weight and its
-  luck-adjusted target. Player information uses the as-of sources in
-  `bil.models.plus2.features`.
-- **Clocks:** ratings refit at every game day from earlier possessions. Priors are recomputed
-  weekly. Box-prior labels come from earlier seasons only.
-- **Settings** (penalties, half-lives, decays, noise terms) are chosen walk-forward on 2013-14
-  to 2020-21, all before development. They count as part of their variant.
-- **Arms per family:** the sealed replica; the v1 wrapper's selection; `native_replica`, a
-  rebuild of the replica's structure that checks the engine and is never selectable;
-  `data_refresh`, the replica structure with richer data; and at most four method variants.
-- **Selection:** the development-only advance rule of section 5. Stress is scored once, for
-  the replica, v1 wrapper, native rebuild, data refresh and selected variant.
-- **Scorecards:** the common game head (`m12_frontier`) and the player possession scorecard.
+**What families share:** hash-pinned inputs (`plus2.data`), linear algebra (`plus2.solver`)
+and the two scorecards. **What each family owns:** its seasons, response, row weights,
+context, training labels, prior, dynamics, penalties and grid.
+
+- **Possessions:** `panel-cache-v2`, the panel xRAPM v10 reads. A family may use it from
+  2002-03 where its method calls for long history, and from 2014-15 otherwise. 2002-03 is
+  history only, never a label season (ADR-0045). Bronze 1996-2001 play-by-play is not used
+  (ADR-0068); box scores from 1996-97 may be.
+- **Known gaps:** there is no per-game hustle source, so hustle is season totals lagged one
+  season. Matchup `switches` and `help_*` are zero throughout and are not read. Matchup
+  `*_pp` columns are exposures, not rates.
+- **Clocks:** a rating served on a day uses games before that day. Season totals become
+  readable the following August.
+- **Settings** are chosen on seasons before 2021-22 and count as part of their variant.
+- **Arms:** the sealed replica; the v1 wrapper's selection; `native_replica`, a rebuild of
+  the replica's structure that checks the engine and cannot be selected; `data_refresh`, the
+  replica structure with richer inputs; and at most four method variants.
+- **Selection:** the development-only rule of section 5, among the replica, `data_refresh`
+  and the variants. Stress is scored once, for the reported arms.
+- **Clone check:** each family reports the correlation of its game signal with xRAPM v10's
+  signal and with its own replica's, for every arm. A variant that tracks xRAPM more closely
+  than the replica does is flagged in its report.
 
 ### 11.1 EPM+ v2 (#810)
 
-Replica structure: box prior, informed RAPM, half-life 365 days, penalties 4,000/4,000.
-Skill decays and padding are tuned on next-game prediction, 2013-14 to 2016-17.
+EPM's documented pipeline on actual points: Estimated Skills, a box SPM on long-window
+RAPM, a tracking SPM, then a daily RAPM centred on that prior. #240 found that projected
+rotations worsen Estimated Skills, and #283 concerns the forecast head, so neither enters.
 
-| Arm | Prior features | Fit |
+- **Skills:** decay {45, 90, 180, 365, 730, 1,460 days} and four padding levels per
+  statistic, by next-game error, 2010-11 to 2016-17.
+- **Box SPM:** ridge on makes, misses, counting rates and minutes. Labels are prior-free RAPM
+  from 2003-04 to the season before (penalty 1,000).
+- **Tier F block:** what the box SPM misses since 2017-18, regressed on tracking, matchups and
+  lagged Synergy, shot splits and hustle (penalty 30). EPM documents this for defence; the
+  offensive half is an extension. It also adds a rookie prior from draft slot, age and
+  college rates, weighted equally with the box prior at 500 possessions.
+
+| Arm | Prior | Half-life and O/D penalties |
 | --- | --- | --- |
-| `native_replica` | per-36 box rates, age, experience | 365 days, 4,000/4,000 |
-| `data_refresh` | box rates plus tracking, hustle, matchups, last season's Synergy and shot splits, NCAA, combine, draft | same |
-| `skills` | Estimated Skills, bio | same |
-| `skills_tierf` | Estimated Skills, bio and the richer blocks | same |
-| `skills_tierf_od` | same | O and D penalties from {1,2,4,8,16} thousand and half-life from {180, 365, 730}, by next-week possession error 2017-18 to 2020-21 |
-| `skills_tierf_od_luck` | same | same, on the luck-adjusted target |
+| `native_replica` | box SPM on this and last season's raw rates | 365 days, 4,000/4,000 |
+| `data_refresh` | the same plus the Tier F block | same |
+| `skills` | box SPM on Estimated Skills | same |
+| `skills_tierf` | the same plus the Tier F block | same |
+| `skills_od` | as `skills` | {180, 365, 730} days × {1, 2, 4, 8, 16 thousand}² by next-week possession error, 2018-19 to 2020-21 |
+| `skills_tierf_od` | as `skills_tierf` | same grid, tuned separately |

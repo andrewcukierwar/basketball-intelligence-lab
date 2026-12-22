@@ -24,14 +24,15 @@ from bil.evaluation.sub13_baseline import DEV, STRESS, Forecast
 from bil.evaluation.sub13_consensus_eval import _load_m11_adapters
 from bil.evaluation.sub13_development import digest, metrics, subset, write
 from bil.models.m12_plus import History, PlusRatings, load_possessions
-from bil.models.plus2 import core
-from bil.models.plus2.features import Store
-from bil.models.plus2.prior import Context
+from bil.models.plus2.data import Players
+from bil.models.plus2.data import load_possessions as load_panel
 from bil.models.rapm.multiseason import _git_head
 
 ISSUES = {"epm": 810, "xpm": 811, "darko": 812, "openrapm": 815, "ei": 816,
           "pulse": 817, "lebron": 818, "bpm": 813, "arc": 813, "pipm": 819}  # fmt: skip
 CONTROLS = ("native_replica", "data_refresh")
+#: extra correlation with xRAPM, over the replica's own, that is flagged as clone drift
+CLONE_MARGIN = 0.0
 
 
 def _load(path: Path) -> dict[str, dict[int, Forecast]]:
@@ -49,6 +50,7 @@ def run(
     panel_dir: Path,
     plus_v1: Path,
     references: Path,
+    xrapm: Path,
     output: Path,
 ) -> dict[str, Any]:
     if output.exists():
@@ -56,8 +58,8 @@ def run(
     started = time.monotonic()
     module = importlib.import_module(f"bil.models.plus2.{family}")
     shared = fr.load_shared(cache, cache, cache, cache)
-    context = Context(core.load_possessions(panel_dir), Store(data))
-    variants, audit = module.build(context)
+    panel = load_panel(panel_dir)
+    variants, audit = module.build(panel, Players(data, panel))
     games = shared.avail
     seasons = sorted({g.season for g in games})
     days = sorted({(g.season, g.day) for g in games})
@@ -72,10 +74,21 @@ def run(
         )  # fmt: skip
         wrapper.fit()
         adapters["wrapper_v1"] = wrapper
-    forecasts = {
-        name: fr.forecast(shared, fr.arm_signal(shared, a, a.model_id))
-        for name, a in adapters.items()
+    signals = {name: fr.arm_signal(shared, a, a.model_id) for name, a in adapters.items()}
+    forecasts = {name: fr.forecast(shared, signal) for name, signal in signals.items()}
+    with np.load(xrapm, allow_pickle=False) as saved:
+        if saved["game_id"].tolist() != [g.game_id for g in games]:
+            raise ValueError("xRAPM signal covers different games")
+        other_signal = saved["signal"]
+    clone = {
+        name: {
+            "with_xrapm_v10": float(np.corrcoef(signal, other_signal)[0, 1]),
+            "with_replica": float(np.corrcoef(signal, signals["replica"])[0, 1]),
+        }
+        for name, signal in signals.items()
     }
+    base = clone["replica"]["with_xrapm_v10"]
+    drift = [n for n in variants if clone[n]["with_xrapm_v10"] > base + CLONE_MARGIN]
     dev_games = [g for g in games if g.season in DEV]
     stress_games = [g for g in games if g.season in STRESS]
     dev = {
@@ -137,6 +150,8 @@ def run(
         "dev_card": dev_card,
         "stress": stress,
         "error_correlation": correlation,
+        "signal_correlation": clone,
+        "closer_to_xrapm_than_replica": drift,
         "players": cards,
         "predictions_sha256": digest(output / "predictions.json"),
         "commit": _git_head(),
@@ -149,12 +164,12 @@ def run(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--family", required=True)
-    for flag in ("cache", "data", "fixture", "panel", "plus-v1", "references", "output"):
+    for flag in ("cache", "data", "fixture", "panel", "plus-v1", "references", "xrapm", "output"):
         parser.add_argument(f"--{flag}", type=Path, required=True)
     args = parser.parse_args(argv)
     record = run(
         args.family, args.cache, args.data, args.fixture, args.panel,
-        args.plus_v1, args.references, args.output,
+        args.plus_v1, args.references, args.xrapm, args.output,
     )  # fmt: skip
     print(record["family"], record["decision"], json.dumps(record["audit"].get("tuned")))
     print("dev", {k: round(v["margin_rmse"], 4) for k, v in record["dev"].items()})
@@ -162,6 +177,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     print("stress", {k: round(v["margin_rmse"], 4) for k, v in arms.items()})
     print("slope", {k: round(v["calibration_slope"], 3) for k, v in arms.items()})
     print("corr", {k: round(v, 4) for k, v in record["error_correlation"].items()})
+    print("signal", {k: {a: round(b, 3) for a, b in v.items()} for k, v in record["signal_correlation"].items()})  # noqa: E501  # fmt: skip
+    for name, value in record["dev_card"]["dev"]["paired"].items():
+        print(name, round(value["delta_rmse"], 4), [round(c, 4) for c in value["ci95"]])
     print("seconds", round(record["runtime_seconds"]))
     return 0
 
