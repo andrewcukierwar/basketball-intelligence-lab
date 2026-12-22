@@ -346,6 +346,14 @@ class Players:
                     self._record(data / APPEARANCES),
                 )
             }
+            #: (game, player) the coach left on the bench
+            self.benched = {
+                (int(g), int(p))
+                for g, p in query(
+                    "SELECT game_id, player_id FROM read_parquet(?) WHERE status = 'dnp_cd'",
+                    data / APPEARANCES,
+                )
+            }
             #: (player, start year) -> ``HUSTLE`` regular-season totals
             self.hustle: dict[tuple[int, int], FloatArray] = {}
             for year in HUSTLE_SEASONS:

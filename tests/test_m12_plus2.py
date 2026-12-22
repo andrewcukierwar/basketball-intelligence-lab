@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from bil.evaluation.m12_plus2 import export_ratings
-from bil.models.plus2 import epm, xpm
+from bil.models.plus2 import darko, epm, xpm
 from bil.models.plus2.data import (
     CONTEXT,
     HUSTLE,
@@ -223,3 +223,55 @@ def test_exported_ratings_keep_the_cold_value(tmp_path: Path) -> None:
             [str(tmp_path / "r.parquet")],
         ).fetchall()
     assert rows == [(0, -1.5, -1.0), (7, 1.0, 2.0)]
+
+
+def _darko_games(rows: list[tuple[int, int, float]]) -> darko.Games:
+    player, day, value = (np.array(v) for v in zip(*rows, strict=True))
+    n = len(rows)
+    return darko.Games(
+        player, day, np.full(n, 2021), np.repeat(value[:, None], darko.K, 1).astype(float),
+        np.ones((n, darko.K)), np.full(n, 30.0), np.zeros(n), np.zeros(n),
+    )  # fmt: skip
+
+
+def _dynamics(**changes: float) -> darko.Dynamics:
+    base = {"noise": 4.0, "daily": 0.01, "offseason": 0.5, "revert": 0.2, "start": 1.0,
+            "absence": 0.0, "role": 0.0}  # fmt: skip
+    return darko.Dynamics(**{k: np.full(darko.K, v) for k, v in {**base, **changes}.items()})
+
+
+def test_filter_matches_the_scalar_kalman_recursion_and_is_day_strict() -> None:
+    start = date(2021, 11, 1).toordinal()
+    games = _darko_games([(0, start, 3.0), (0, start + 4, -1.0), (0, start + 90, 2.0)])
+    state = darko.Filter(games, _dynamics(), np.zeros((1, darko.K)), np.zeros(1), None)
+    mean, var = 0.0, 1.0
+    gain = var / (var + 4.0)
+    mean, var = mean + gain * 3.0, (1 - gain) * var
+    got = state.skills(start + 4)  # the second game is that day and must not count
+    assert got[0][0, 0] == pytest.approx(mean)
+    assert got[1][0, 0] == pytest.approx(var + 0.04)
+    var += 0.04
+    gain = var / (var + 4.0)
+    mean, var = mean + gain * (-1.0 - mean), (1 - gain) * var
+    got = state.skills(start + 90)  # more than sixty idle days: revert and widen
+    assert got[0][0, 0] == pytest.approx(0.8 * mean)
+    assert got[1][0, 0] == pytest.approx(var + 0.6 + 0.5)
+
+
+def test_role_shock_makes_the_filter_react_faster() -> None:
+    start = date(2021, 11, 1).toordinal()
+    games = _darko_games([(0, start, 0.0), (0, start + 2, 5.0)])
+    games.role[1] = 1.0
+    out = []
+    for role in (0.0, 2.0):
+        born = np.zeros(1)
+        state = darko.Filter(games, _dynamics(role=role), np.zeros((1, darko.K)), born, None)
+        out.append(state.skills(start + 3)[0][0, 0])
+    assert out[1] > out[0] > 0
+
+
+def test_age_weights_sum_to_one_and_interpolate() -> None:
+    weights = darko._knots(np.array([18.0, 20.5, 38.0, 45.0]))
+    np.testing.assert_allclose(weights.sum(axis=1), 1.0)
+    assert weights[1, 0] == pytest.approx(0.5)
+    assert weights[3, -1] == 1.0

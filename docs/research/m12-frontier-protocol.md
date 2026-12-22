@@ -240,3 +240,32 @@ plus-minus. No component is a prior-centred RAPM.
 | `full_phase` | `nonlinear` | as `targets`; `P` and `R` weights also move over a season's first 60 days |
 
 Tuning is by error on actual points over the next 14 days, 2018-19 to 2020-21.
+
+### 11.3 DARKO+ v2 (#812)
+
+DARKO's own form: a Kalman filter per box statistic, boosted trees from filtered skills to
+impact (box DPM), then a decayed RAPM centred on box DPM.
+
+- **Filter:** the replica's 13 statistics, relative to the previous season's league rate, from
+  1996-97. Settings maximise one-step likelihood on 2008-09 to 2017-18.
+- **Starting state:** debut rates from draft slot, age and height, fitted on debuts through 2017-18.
+- **Ageing:** a smooth yearly drift by age for each statistic, refit before each season from
+  earlier pairs of seasons.
+- **Shocks:** extra process variance on return after three or more missed team games that were not
+  a coach's decision, and when a player changes team or the last five games' minutes differ by
+  more than ten from the twenty before. Each statistic keeps a shock only if it improves
+  likelihood. Coach's-decision data starts in 2013-14.
+- **Box DPM:** the replica's tree settings. Training rows are season-end skills against prior-free
+  RAPM over that season and the two before it, for seasons before the one served.
+- **Known difference:** the replica's filter used absolute rates and its history starts in 2018-19.
+
+| Arm | Filter | Box DPM inputs | Half-life and O/D penalties |
+| --- | --- | --- | --- |
+| `native_replica` | no ageing or shocks, history from 2018-19, common start | 13 skills, age, experience, uncertainty | 730 days, 6,000/12,000 |
+| `data_refresh` | history from 1996-97, rookie start | adds tracking, matchups and lagged Synergy, shot splits and hustle | same |
+| `ageing` | adds ageing | as `data_refresh` | same |
+| `shocks` | adds ageing and shocks | as `data_refresh` | same |
+| `oncourt` | as `data_refresh` | as `data_refresh` | tuned: {365, 730, 1,460} days × {3, 6, 12, 24 thousand}² |
+| `full` | as `shocks` | as `data_refresh` | same grid, tuned separately |
+
+Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
