@@ -57,7 +57,7 @@ def groups(games: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str, An
     """Fixed slices, applied to every arm alike."""
 
     def v10(g: Mapping[str, Any]) -> float:
-        return abs(g["forecasts"][PURE_MODEL][0])
+        return abs(float(g["forecasts"][PURE_MODEL][0]))
 
     return {
         "before_january": [g for g in games if g["game_date"][5:7] in ("10", "11", "12")],

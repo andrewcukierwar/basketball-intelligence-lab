@@ -25,6 +25,7 @@ Finish BIL Market-Aware under ADR-0093 after the maintainer approved #849.
 | --- | --- |
 | Focused tests, ruff, mypy; CI on #854 | Pass |
 | Review of #854 (GPT-6.3 Astra, medium) | 3 blockers and 3 nits fixed; re-review found no blockers |
+| Review of the results PR (same reviewer) | 2 blockers and 5 nits in the reports, fixed; not reviewed again |
 | Registered #787 run and #788 comparison | Complete; private outputs in `bil-frontier-out/787/run1` and `bil-frontier-out/788` |
 
 ## Next actions

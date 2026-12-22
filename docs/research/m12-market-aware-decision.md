@@ -22,16 +22,19 @@ allowed to decide. Even if real, a gain that small would not matter.
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | A. v10 | 12.953 | 10.194 | 0.6080 | 0.012 | | 13.706 | 0.5808 | |
 | B. Past misses | 12.960 | 10.195 | 0.6080 | 0.013 | +0.006 | 13.700 | 0.5806 | −0.006 |
-| C. Past gaps | 12.956 | 10.193 | 0.6080 | 0.012 | +0.002 | 13.696 | 0.5804 | −0.010 |
+| C. Past gaps | 12.956 | 10.192 | 0.6080 | 0.012 | +0.002 | 13.696 | 0.5804 | −0.010 |
 | D. Both | 12.954 | 10.194 | 0.6080 | 0.012 | +0.001 | 13.696 | 0.5804 | −0.009 |
 | E. Bayesian, results | 12.965 | 10.204 | 0.6091 | 0.015 | +0.012 | 13.691 | 0.5804 | −0.015 |
 | F. Bayesian, joint | 12.964 | 10.198 | 0.6086 | 0.016 | +0.011 | 13.686 | 0.5800 | −0.020 |
 | G. Implied ratings | 13.224 | 10.364 | 0.6213 | 0.022 | +0.270 | 13.849 | 0.5869 | +0.143 |
-| H. Context, linear | 12.964 | 10.200 | 0.6085 | 0.014 | +0.010 | 13.695 | 0.5804 | −0.011 |
+| H. Context, linear | 12.964 | 10.199 | 0.6085 | 0.014 | +0.010 | 13.695 | 0.5804 | −0.011 |
 | H. Context, trees | 12.972 | 10.193 | 0.6089 | 0.019 | +0.019 | 13.700 | 0.5807 | −0.006 |
 
-No arm beats v10 in the deciding seasons. Calibration gap is the average distance between forecast and actual win rates over ten bins. All arms cover every game: where an arm has no history or no line it falls back to v10, except G, which forecasts from its own
-ratings.
+Calibration gap is the average distance between forecast and actual win rates over ten bins. Bins are weighted by games. No arm beats v10 on RMSE there; a few
+differ by a hair on MAE or log loss.
+
+**Missing data.** Every arm covers every game. A game without a line is skipped as evidence, so with no lines F becomes E and D becomes B. The regressions
+return v10 unchanged until 200 games are in. G forecasts from its own ratings.
 
 ## Is it stable?
 
@@ -39,8 +42,8 @@ ratings.
 | --- | ---: | ---: |
 | Before January | −0.005 / −0.005 | +0.000 / +0.000 |
 | January on | +0.002 / −0.005 | −0.010 / −0.006 |
-| v10 within 3 points | −0.005 / −0.012 | +0.002 / −0.003 |
-| v10 beyond 8 points | +0.005 / +0.002 | −0.014 / −0.005 |
+| v10 margin under 3 points | −0.005 / −0.012 | +0.002 / −0.003 |
+| v10 margin of 8 or more | +0.005 / +0.002 | −0.014 / −0.005 |
 | Lineup news of 4 or more | −0.024 / +0.023 | −0.007 / +0.002 |
 
 No slice helps both methods in both periods. Of these 20 intervals, only D − B from January on in the later seasons excludes zero.
