@@ -1,5 +1,7 @@
 # Independent Frontier 2.0 ensemble (#779)
 
+> **Superseded on 2026-12-21** by [m12-frontier-ensemble-v2.md](m12-frontier-ensemble-v2.md) (ADR-0091). Kept as the record of the first delivery.
+
 `retrospective_exposed`, `prospective_claim: false`. Members are the walk-forward margins of
 the ten selected outputs in [m12-frontier-plus.md](m12-frontier-plus.md). No BIL rating and
 no market input enters a member. Blends are refit weekly on matured games. Full record:
