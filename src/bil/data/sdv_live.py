@@ -45,6 +45,7 @@ ASSETS: dict[str, str] = {
     "lineups": f"{SDV}/nba_stats_game_lineups/nba_lineups_{{end}}.parquet",
     "matchups": f"{SDV}/nba_stats_game_matchups/game_matchups_{{end}}.parquet",
     "current_impact": f"{SDV}/nba_current_impact/nba_current_impact_{{end}}.parquet",
+    "draft": f"{SDV}/nba_stats_draft/draft_{{end}}.parquet",
     "team_logs": f"{ps.BOX_BASE}/team_game_logs/season={{end}}/data.parquet",
     "player_logs": f"{ps.BOX_BASE}/player_game_logs/season={{end}}/data.parquet",
 }
@@ -209,7 +210,7 @@ def name_substitutes(
     for i, play in enumerate(plays):
         if play["action_type"] != "Substitution":
             continue
-        match = native.SUB_NAMES.fullmatch((play["description"] or "").strip())
+        match = native.SUB_NAMES.fullmatch((play["description"] or "").strip())  # type: ignore[attr-defined]
         if match is None:
             continue
         names = by_game[play["game_id"]]
@@ -269,7 +270,9 @@ def _archive(path: Path, header: Sequence[str], rows: Any) -> None:
         archive.addfile(info, io.BytesIO(body))
 
 
-def convert(capture_dir: Path, snapshot_dir: Path, through: date, year: int = YEAR) -> dict[str, Any]:  # noqa: E501
+def convert(
+    capture_dir: Path, snapshot_dir: Path, through: date, year: int = YEAR
+) -> dict[str, Any]:  # noqa: E501
     """Write one capture as an archive snapshot holding regular-season games up to ``through``."""
     receipts = load_capture(capture_dir)
     snapshot_dir.mkdir(parents=True)
@@ -404,7 +407,7 @@ def admit(snapshot_dir: Path) -> None:
     def season_sources(start_year: int, *, conditional: bool = False) -> tuple[ps.Source, ...]:
         if start_year == year and conditional:
             return sources
-        return original(start_year, conditional=conditional)  # type: ignore[no-any-return]
+        return original(start_year, conditional=conditional)
 
     season_sources.original = original  # type: ignore[attr-defined]
     ps.season_sources = season_sources
