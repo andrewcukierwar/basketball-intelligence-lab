@@ -29,7 +29,7 @@ has been seen before in this project.
 | H5 team form | none | each team's average past v10 error, half-life 10 or 30 games, shrunk by 10 games (penalty 100) |
 | H6 fast rating | none | xRAPM at 90 days minus xRAPM at 700 days, as a column (penalty 100) |
 
-That is 22 arms.
+That is 23 arms.
 
 ## Rule
 
@@ -42,3 +42,17 @@ That is 22 arms.
 Then report the later seasons and the closing line. The close may use news after T−30. Neither can change the choice.
 
 **Never:** odds or published ratings as new inputs, or any change to live jobs, the trial or enrollment.
+
+## Second round, written after the first round failed
+
+No arm in the first round passed. Later seasons and the closing-line comparison had also been seen when this was written. Three more
+arms ask for something other than a new setting. Same base, seasons and rule; 26 arms in all.
+
+| Factor | Arm | What it does |
+| --- | --- | --- |
+| N1 | `shape` | five ridge columns (penalty 100), home minus away: best player's, top three's and bench's rating times minutes, spread of ratings across minutes, and the share of minutes from the top three |
+| N2 | `boost_residual` | gradient-boosted trees fitted to v10's past errors, on v10's columns and the five above, added to v10 |
+| N3 | `boost_blend` | the same trees fitted to margins directly, averaged half and half with v10 |
+
+Trees: LightGBM, 300 rounds, learning rate 0.02, 7 leaves, at least 200 games a leaf, half the columns and 70% of games a round, L2 of 10,
+mean of five seeds. Refitted before each season on finished seasons from 2016-17 on. Settings are fixed in advance and not tuned.
