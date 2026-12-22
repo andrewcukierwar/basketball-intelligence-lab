@@ -10,7 +10,7 @@ from __future__ import annotations
 import inspect
 import multiprocessing
 import pickle
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -135,7 +135,12 @@ def _total(blocks: Sequence[Any], end: int, life: float, size: int) -> Sums:
     return g.tocsr(), h
 
 
-def _season(d: Inputs, s: Settings, season: int) -> list[tuple[int, Any]]:
+def _two_solves(lhs: FloatArray, rhs: FloatArray) -> FloatArray:
+    lower = np.linalg.cholesky(lhs)
+    return np.linalg.solve(lower.T, np.linalg.solve(lower, rhs))
+
+
+def _season(d: Inputs, s: Settings, season: int, solve: Callable[[FloatArray, FloatArray], FloatArray] = _two_solves) -> list[tuple[int, Any]]:  # noqa: E501  # fmt: skip
     """One season's weekly player and team ratings, offence and defence, averaged like v10."""
     n, t = d.pids.size, 2 * len(d.teams)
     full = 9 + t + 2 * n
@@ -179,8 +184,7 @@ def _season(d: Inputs, s: Settings, season: int) -> list[tuple[int, Any]]:
         lhs[np.diag_indices_from(lhs)] += penalty
         for k, (o, dfn) in enumerate(week.priors):
             rhs[9 + t :, k] += np.r_[s.offense * o, s.defense * dfn]
-        lower = np.linalg.cholesky(lhs)
-        x = np.linalg.solve(lower.T, np.linalg.solve(lower, rhs))
+        x = solve(lhs, rhs)
         parts = np.split(x[9:], [t // 2, t, t + a.size])  # team o, team d, player o, player d
         out.append((week.cutoff, [p - p.mean(0) for p in parts]))
     return out
