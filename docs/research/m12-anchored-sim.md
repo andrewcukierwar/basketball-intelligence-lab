@@ -10,6 +10,9 @@ seasons, narrowly.
 Rules and changes: [protocol](m12-anchored-sim-protocol.md). Code: `src/bil/models/m12_anchored_sim.py` and
 `src/bil/evaluation/m12_anchored.py`. No market line is used.
 
+**Update (#839):** with [learned minutes](m12-sim-minutes.md), points + rebounds + assists CRPS improves by about 3%. That is now the offline version;
+the results below are the original ones.
+
 ## Checks, on 3,680 games from 2023-24 to 2025-26
 
 Constants were fitted on 2021-22 and 2022-23. The test ran at 1,000 draws a game. It ran twice: the second run follows the

@@ -47,6 +47,6 @@ v10's projection and `trees` allow for a player sitting out, so they run low for
 
 - **These lines assume the player appears.** They must not be added up into team totals, and need a separate chance of playing for games or
   season totals.
-- The [simulator](m12-heads-readiness.md) still uses #792's player means.
+- The [simulator](m12-sim-minutes.md) uses these lines with the `trees` minutes, since it handles absences itself (#839).
 - Every season here had been used in earlier work, so a live, sealed test is still needed.
 - No player prop prices were compared, so this says nothing about beating a market.
