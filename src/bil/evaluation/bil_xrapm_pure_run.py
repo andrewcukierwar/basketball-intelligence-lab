@@ -140,16 +140,26 @@ def truncate_control(
     return small, {k: v[:n] for k, v in core.items()}
 
 
-def capture(shared: fr.Shared, data: Path, ratings: Path, panel: Path) -> st.Inputs:
-    """v10's own feature build and season sums, without loading any SDV rating."""
+def capture(
+    shared: fr.Shared,
+    data: Path,
+    ratings: Path,
+    panel: Path,
+    got: dict[str, Any] | None = None,
+    more: Sequence[str] = (),
+) -> st.Inputs:
+    """v10's own feature build and season sums, without loading any SDV rating.
+
+    ``got`` receives the solver's locals, with any named in ``more``, for the daily build (#862).
+    """
     last = max(g.season for g in shared.pool)
     pool, _ = baseline.load_pool(data, ratings, last)
     recent = [g for g in pool if g.season >= V6_AVAIL_FIRST_SEASON]
     _, logs, _ = v2.load_extended_games_and_logs(data, list(range(fr.INDEX_FIRST_SEASON, last + 1)))
     index = BoxIndex.build(logs)
-    got: dict[str, Any] = {}
+    got = {} if got is None else got
     bio = load_causal_player_bio(data, last)
-    st._until_weeks(got)(
+    st._until_weeks(got, more)(
         pool, recent, shared.minutes, index, data, panel, bio, {}, ci_od_weight=0.0
     )
     warm = got["pool_warm"]
@@ -218,13 +228,12 @@ def kalman_games(d: st.Inputs, snapshots: Mapping[int, model.Snapshot]) -> dict[
     return out
 
 
-def forecast(
-    shared: fr.Shared, arms: Mapping[str, Mapping[int, float]], weights: Mapping[str, float],
-    sides: Mapping[int, model.Sides],
-) -> dict[int, Forecast]:  # fmt: skip
-    """v10's scale matching and head on a different set of ratings."""
+def scale(
+    shared: fr.Shared, arms: Mapping[str, Mapping[int, float]], weights: Mapping[str, float]
+) -> dict[int, float]:
+    """v10's weekly scale matching and weighted average."""
     slots = {k: np.array([arms[k][g.game_id] for g in shared.avail]) for k in weights}
-    net = consensus_netdiff(
+    return consensus_netdiff(
         shared.pool,
         shared.avail,
         slots,
@@ -233,6 +242,12 @@ def forecast(
         slope_hl_days=V4_SLOPE_HL_DAYS,
         arm_weights=dict(weights),
     )
+
+
+def fit_head(
+    shared: fr.Shared, net: Mapping[int, float], sides: Mapping[int, model.Sides]
+) -> dict[int, Forecast]:
+    """v10's margin and win fits on another rating and its side features."""
     rating, tilt, product = model.side_features(sides)
     return v10.fit_v10_consensus_head(
         shared.pool,
@@ -250,18 +265,23 @@ def forecast(
     )
 
 
-def candidates(shared: fr.Shared, data: Path, ratings: Path, panel: Path) -> Built:
-    refuse_outside_ratings(data)
-    d = capture(shared, data, ratings, panel)
-    seasons = sorted({w.season for w in d.weeks})
-    solved = {y: st._season(d, st.Settings(), y, _cho_solve_691) for y in seasons}
-    xrapm, arms = xrapm_games(d, solved)
-    cutoffs = [(w.season, w.cutoff) for w in d.weeks]
-    snapshots = model.build_ratings(data, panel, cutoffs, seasons[-1])
-    kalman = kalman_games(d, snapshots)
-    arms[KALMAN] = model.side_features(kalman)[0]
+def forecast(
+    shared: fr.Shared, arms: Mapping[str, Mapping[int, float]], weights: Mapping[str, float],
+    sides: Mapping[int, model.Sides],
+) -> dict[int, Forecast]:  # fmt: skip
+    """v10's scale matching and head on a different set of ratings."""
+    return fit_head(shared, scale(shared, arms, weights), sides)
+
+
+def arm_forecasts(
+    shared: fr.Shared,
+    arms: Mapping[str, Mapping[int, float]],
+    xrapm: Mapping[int, model.Sides],
+    kalman: Mapping[int, model.Sides],
+) -> dict[str, dict[int, Forecast]]:
+    arms = {**arms, KALMAN: model.side_features(kalman)[0]}
     rest = (1 - KALMAN_WEIGHT) / len(XRAPM)
-    made = {
+    return {
         "xrapm4": forecast(shared, arms, {k: 1 / 4 for k in XRAPM}, xrapm),
         "xrapm3": forecast(shared, arms, {k: 1 / 3 for k in XRAPM[:3]}, xrapm),
         "kalman": forecast(shared, arms, {KALMAN: 1.0}, kalman),
@@ -272,6 +292,17 @@ def candidates(shared: fr.Shared, data: Path, ratings: Path, panel: Path) -> Bui
             model.blend(xrapm, kalman, KALMAN_WEIGHT),
         ),
     }
+
+
+def candidates(shared: fr.Shared, data: Path, ratings: Path, panel: Path) -> Built:
+    refuse_outside_ratings(data)
+    d = capture(shared, data, ratings, panel)
+    seasons = sorted({w.season for w in d.weeks})
+    solved = {y: st._season(d, st.Settings(), y, _cho_solve_691) for y in seasons}
+    xrapm, arms = xrapm_games(d, solved)
+    cutoffs = [(w.season, w.cutoff) for w in d.weeks]
+    snapshots = model.build_ratings(data, panel, cutoffs, seasons[-1])
+    made = arm_forecasts(shared, arms, xrapm, kalman_games(d, snapshots))
     return Built(shared, made, {c: s.evidence_day for c, s in snapshots.items()})
 
 

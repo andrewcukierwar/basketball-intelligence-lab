@@ -72,14 +72,14 @@ class Inputs:
     ci: dict[int, tuple[float, float, float, float]]
 
 
-def _until_weeks(captured: dict[str, Any]) -> Any:
+def _until_weeks(captured: dict[str, Any], more: Sequence[str] = ()) -> Any:
     """v10's solver recompiled to hand over its locals and stop before the weekly solves."""
     source = inspect.getsource(v10.compute_v10_xrapm_suite)
     if source.count(_STOP) != 1:
         raise ValueError("v10 solver source no longer matches the capture point")
     head = source[: source.index(_STOP)]
     names = "all_pids all_teams sorted_reg sorted_hier sorted_po sorted_wks pool_warm feat_snaps spm_l spm_a spm_b warm_p39_cache".split()  # noqa: E501, SIM905  # fmt: skip
-    body = "".join(f"    _CAPTURE[{n!r}] = {n}\n" for n in names)
+    body = "".join(f"    _CAPTURE[{n!r}] = {n}\n" for n in (*names, *more))
     namespace = dict(vars(v10))
     namespace["_CAPTURE"] = captured
     exec("from __future__ import annotations\n" + head + body, namespace)  # noqa: S102
