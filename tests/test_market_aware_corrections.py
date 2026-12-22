@@ -74,14 +74,19 @@ def test_values_fade_reset_each_season_and_with_new_players() -> None:
     bank = k.Bank(TEAMS, [(1.0, 10.0, 1.0)], k.Assumptions())
     bank.advance(0, 2021)
     bank.mean[0, 0], bank.cov[0, 0, 0] = 2.0, 0.2
+    bank.cov[0, 0, 1] = bank.cov[0, 1, 0] = 0.1
+    bank.cov[0, 0, 16] = bank.cov[0, 16, 0] = 0.08  # with the home bias, which never fades
     bank.advance(10, 2021)
     assert bank.mean[0, 0] == pytest.approx(1.0)
     assert bank.cov[0, 0, 0] == pytest.approx(0.25 * 0.2 + 0.75)
     game = {"home": "0", "away": "1", "home_new": 0.4, "away_new": 0.0}
     bank.roster(game)
     assert bank.mean[0, 0] == pytest.approx(0.6)
+    assert bank.cov[0, 0, 1] == pytest.approx(0.1 * 0.25 * 0.6)
+    assert bank.cov[0, 16, 0] == pytest.approx(0.08 * 0.5 * 0.6)
     bank.advance(300, 2022)
     assert bank.mean[0, 0] == 0.0 and bank.cov[0, 0, 0] == pytest.approx(1.0)
+    assert bank.cov[0, 0, 1] == bank.cov[0, 0, 16] == 0.0
 
 
 def test_the_joint_filter_separates_a_real_miss_from_a_market_habit() -> None:
@@ -106,13 +111,14 @@ def test_lines_help_when_the_market_sees_what_v10_misses(tmp_path: Path) -> None
     paired = record["scores"]["deciding"]["paired"]
     assert paired["joint - v10"]["ci95"][1] < 0
     assert paired["joint - results"]["delta_rmse"] < 0
+    assert record["tests"]["joint_improves_v10"]["passes"] is True
     assert record["prospective_claim"] is False
     assert set(record["sensitivity"]) == {*k.SENSITIVITY, "one_in_five_lines_missing"}
 
 
 def test_no_correction_moves_with_its_own_or_later_games() -> None:
-    games, lines = _world({"0": 3.0}, {}, days=40)
-    cut = games[100]["game_date"]
+    games, lines = _world({t: 2.0 * i - 7.0 for i, t in enumerate(TEAMS)}, {}, days=80)
+    cut = games[500]["game_date"]  # long after weekly choices begin
     day = {g["game_id"]: g["game_date"] for g in games}
     other = [{**g, "margin": -g["margin"] - 30} if g["game_date"] >= cut else g for g in games]
     moved = [replace(x, home_spread=9.0) if day[x.game_id] >= cut else x for x in lines]
@@ -121,16 +127,22 @@ def test_no_correction_moves_with_its_own_or_later_games() -> None:
         again = k.correct(other, moved, arm, k.Assumptions())
         assert all(again[i] == base[i] for i in base if day[i] <= cut)
         assert again[games[-1]["game_id"]] != base[games[-1]["game_id"]]
+        picks = {}
+        for g in games:
+            picks.setdefault((g["ordinal"] - 1) // 7, set()).add(base[g["game_id"]][2])
+        assert all(len(p) == 1 for p in picks.values())  # one choice a week
+        assert len({next(iter(p)) for p in picks.values()}) > 1  # and it does move
 
 
-def test_each_arm_reads_only_its_own_evidence_and_all_get_24_settings() -> None:
+def test_each_arm_reads_only_its_own_evidence_and_joint_without_lines_is_results() -> None:
     games, lines = _world({"0": 3.0}, {}, days=30)
     plain = k.Assumptions()
     assert k.correct(games, [], "results", plain) == k.correct(games, lines, "results", plain)
     none = k.correct(games, [], "market", plain)
     assert all(v[0] == 0.0 for v in none.values())
-    assert {len(set(g)) for g in k.GRID.values()} == {24}
-    assert all(k.GRID[a][i][:2] == (0.25, 30.0) for a, i in k.START.items())
+    long, _ = _world({"0": 4.0}, {}, days=80)
+    assert k.correct(long, [], "joint", plain) == k.correct(long, [], "results", plain)
+    assert len(set(k.GRID)) == 24 and k.GRID[k.START][:2] == (0.25, 30.0)
 
 
 def test_probability_moves_with_the_margin() -> None:

@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import date, timedelta
 from hashlib import sha256
@@ -41,13 +42,11 @@ from bil.market_aware.study import (
 FloatArray = NDArray[np.float64]
 ARMS = {"results": (True, False), "market": (False, True), "joint": (True, True)}
 HALF_LIVES = (10.0, 30.0, 90.0)  # days
-# 24 settings for every arm. Taste means nothing without lines, so results gets more lean sizes.
-GRID = {
-    "results": tuple(product((0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0), HALF_LIVES, (1.0,))),
-    "market": tuple(product((0.25, 0.75, 1.5, 3.0), HALF_LIVES, (0.5, 2.0))),
-    "joint": tuple(product((0.25, 0.75, 1.5, 3.0), HALF_LIVES, (0.5, 2.0))),
-}
-START = {"results": 1, "market": 2, "joint": 2}  # smallest lean, 30 days
+# (lean size, half-life, taste size over lean size). One grid for every arm, so with no lines the
+# joint arm is exactly the results arm.
+GRID = tuple(product((0.25, 0.75, 1.5, 3.0), HALF_LIVES, (0.5, 2.0)))
+START = 2  # smallest lean, 30 days
+BIG_NEWS = 4.0  # points of lineup change, home minus away
 MIN_GAMES = 200
 HOME_SD, NEWS_SD = 0.5, 0.1
 CODE = ("contract.py", "importer.py", "study.py", "corrections.py")
@@ -62,6 +61,7 @@ class Assumptions:
     shared: float = 0.1
     home: bool = True
     roster_reset: bool = True
+    half_life: float | None = None  # fix it instead of choosing
 
 
 SENSITIVITY: dict[str, Assumptions] = {
@@ -71,6 +71,8 @@ SENSITIVITY: dict[str, Assumptions] = {
     "line_sd_4": Assumptions(line_sd=4.0),
     "no_home_bias": Assumptions(home=False),
     "no_roster_reset": Assumptions(roster_reset=False),
+    "half_life_10": Assumptions(half_life=10.0),
+    "half_life_90": Assumptions(half_life=90.0),
 }
 
 
@@ -88,7 +90,7 @@ class Bank:
         n, b = len(self.teams), len(grid)
         self.n = n
         g = np.array(grid, dtype=np.float64)
-        self.half_life = g[:, 1]
+        self.half_life = g[:, 1] if assume.half_life is None else np.full(b, assume.half_life)
         self.still = np.concatenate(
             [np.repeat(g[:, :1] ** 2, n, axis=1), np.repeat((g[:, :1] * g[:, 2:]) ** 2, n, axis=1)],
             axis=1,
@@ -204,8 +206,8 @@ def correct(
     """
     use_result, use_line = ARMS[arm]
     teams = sorted({g["home"] for g in games} | {g["away"] for g in games})
-    bank = Bank(teams, GRID[arm], assume)
-    loss, count, chosen, week = np.zeros(len(GRID[arm])), 0, START[arm], -1
+    bank = Bank(teams, GRID, assume)
+    loss, count, chosen, week = np.zeros(len(GRID)), 0, START, -1
     guesses: dict[str, FloatArray] = {}
     out = {}
     for before, line_margin, today in refreshes(games, lines):
@@ -267,8 +269,8 @@ def compare(
     v = {a: np.array([f[g["game_id"]] for g in rows]) for a, f in fc.items()}
     return {
         "games": len(rows),
-        "arms": {a: metrics(x[:, 0], x[:, 1], y) for a, x in v.items()},
-        "paired": {f"{a} - {b}": paired(v[a][:, 0], v[b][:, 0], y, weeks) for a, b in pairs},
+        "arms": {a: metrics(x[:, 0], x[:, 1], y, None) for a, x in v.items()},
+        "paired": {f"{a} - {b}": paired(v[a][:, 0], v[b][:, 0], y, weeks, None) for a, b in pairs},
     }
 
 
@@ -293,9 +295,8 @@ def run(
     checks = {}
     for name in ("deciding", "later"):
         checks[name] = {a: _calibration(rows[name], m) for a, m in moves.items()}
-    news = sorted(abs(g["news"]) for g in games)[int(0.9 * len(games))]
     groups = {
-        "big_lineup_news": {g["game_id"] for g in games if abs(g["news"]) >= news},
+        "big_lineup_news": {g["game_id"] for g in games if abs(g["news"]) >= BIG_NEWS},
         "new_players": {g["game_id"] for g in games if max(g["home_new"], g["away_new"]) >= 0.1},
     }
     trials: dict[str, Any] = {}
@@ -305,12 +306,14 @@ def run(
         [x for x, k in zip(lines, keep, strict=True) if k],
         Assumptions(),
     )
-    for name, (some, assume) in variants.items():
-        alt = {a: shifted(games, correct(games, some, a, assume)) for a in ("results", "joint")}
-        trials[name] = {
-            p: compare(rows[p], {"v10": base} | alt, [("joint", "results"), ("joint", "v10")])["paired"]  # noqa: E501
-            for p in ("deciding", "later")
-        }  # fmt: skip
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        results = pool.map(_variant, [(games, some, assume) for some, assume in variants.values()])
+        for name, alt in zip(variants, results, strict=True):
+            trials[name] = {
+                p: compare(rows[p], {"v10": base} | alt, [("joint", "results"), ("joint", "v10")])
+                for p in ("deciding", "later")
+            }
+    scores = {p: compare(r, fc, pairs) for p, r in rows.items()}
     end = date.fromisoformat(max(g["game_date"] for g in games)) + timedelta(days=1)
     table = schedule(games)
     whole = c.eligible_lines(
@@ -336,15 +339,18 @@ def run(
         "lines_sha256": whole.digest,
         "forecasts_sha256": digest,
         "code_sha256": code,
-        "scores": {p: compare(r, fc, pairs) for p, r in rows.items()},
+        "tests": {
+            "lines_add_to_results": verdict(scores["deciding"], "joint", "results"),
+            "joint_improves_v10": verdict(scores["deciding"], "joint", "v10"),
+        },
+        "scores": scores,
         "calibration": checks,
         "groups": {
             k: {p: compare(r, fc, pairs) for p in ("deciding", "later") if (r := [g for g in rows[p] if g["game_id"] in members])}  # noqa: E501
             for k, members in groups.items()
         },
         "sensitivity": trials,
-        "last_setting": {a: list(GRID[a][m[games[-1]["game_id"]][2]]) for a, m in moves.items()},
-        "setting_share": {a: _shares(a, m, games) for a, m in moves.items()},
+        "weeks_on_setting": {a: _weeks(m, games) for a, m in moves.items()},
     }  # fmt: skip
     c._write_once(root / "results.json", json.dumps(record, indent=1, sort_keys=True).encode())
     return record
@@ -352,30 +358,43 @@ def run(
 
 def _calibration(
     rows: Sequence[Mapping[str, Any]], moves: Mapping[str, tuple[float, float, int]]
-) -> dict[str, float]:
+) -> dict[str, float | None]:
     """Slope of v10's real miss on the correction: 1 is right-sized, 0 is useless."""
     move = np.array([moves[g["game_id"]][0] for g in rows])
     sd = np.array([moves[g["game_id"]][1] for g in rows])
     miss = np.array([g["margin"] - g["forecasts"][PURE_MODEL][0] for g in rows])
     total = np.sqrt(sd**2 + 13.0**2)
     centred = move - move.mean()
-    slope = float(centred @ miss / (centred @ centred)) if centred @ centred > 0 else math.nan
+    spread = float(centred @ centred)
     return {
         "correction_sd": round(float(move.std()), 3),
-        "slope": round(slope, 3) if math.isfinite(slope) else 0.0,
+        "slope": round(float(centred @ miss) / spread, 3) if spread > 1e-9 else None,
         "inside_80": round(float(np.mean(np.abs(miss - move) < 1.2816 * total)), 4),
         "inside_95": round(float(np.mean(np.abs(miss - move) < 1.96 * total)), 4),
     }
 
 
-def _shares(
-    arm: str, moves: Mapping[str, tuple[float, float, int]], games: Sequence[Mapping[str, Any]]
-) -> dict[str, float]:
-    used = [moves[g["game_id"]][2] for g in games]
-    return {
-        "lean {} days {} taste {}".format(*GRID[arm][k]): round(used.count(k) / len(used), 3)
-        for k in sorted(set(used))
-    }
+def _weeks(
+    moves: Mapping[str, tuple[float, float, int]], games: Sequence[Mapping[str, Any]]
+) -> dict[str, int]:
+    """Weeks spent on each setting, one count per week."""
+    chosen = {(g["ordinal"] - 1) // 7: moves[g["game_id"]][2] for g in games}
+    used = Counter(chosen.values())
+    return {"lean {} days {} taste {}".format(*GRID[k]): n for k, n in sorted(used.items())}
+
+
+def _variant(
+    job: tuple[Sequence[Mapping[str, Any]], Sequence[c.Line], Assumptions],
+) -> dict[str, dict[str, list[float]]]:
+    games, lines, assume = job
+    return {a: shifted(games, correct(games, lines, a, assume)) for a in ("results", "joint")}
+
+
+def verdict(scored: Mapping[str, Any], a: str, b: str) -> dict[str, Any]:
+    """Passes if the RMSE interval is below zero and log loss is no worse, unrounded."""
+    test = scored["paired"][f"{a} - {b}"]
+    loss = scored["arms"][a]["log_loss"] - scored["arms"][b]["log_loss"]
+    return {**test, "delta_log_loss": loss, "passes": bool(test["ci95"][1] < 0.0 and loss <= 0.0)}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -390,7 +409,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     record = run(games, lines, pure, a.output)
     for name in ("deciding", "later"):
         print(name, json.dumps(record["scores"][name]), json.dumps(record["calibration"][name]))
-    print(json.dumps(record["sensitivity"]))
+    print(json.dumps(record["tests"]))
     return 0
 
 

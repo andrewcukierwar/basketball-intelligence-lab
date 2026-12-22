@@ -37,28 +37,29 @@ today's starting point.
 | `market` | earlier lines |
 | `joint` | both |
 
-Each arm gets 24 settings of lean size, half-life and taste size. Each week it uses the one with the smallest squared error on every earlier
+All three arms choose from the same 24 settings of lean size, half-life and taste size. Taste does nothing for `results`, so it has 12
+distinct ones. With no lines, `joint` is exactly `results`, so any difference between them comes from the lines. Each week it uses the one with the smallest squared error on every earlier
 game. The first 200 games use the smallest lean. `market` never updates its ratings from results, but its setting is chosen on them, as is
 true of every arm.
 
-Forecasts refresh at 6:00 a.m. Eastern. No price for the game being forecast, or any later game, is an input. Margins move by the correction, and
+**Timing.** Past results and lines are taken in once, at 6:00 a.m. Eastern. The forecast itself is made 30 minutes before the listed start, as v10's
+is, and uses v10's forecast and lineup at that moment. No price for the game being forecast, or for any later or same-day game, is an input. Margins move by the correction, and
 win probability moves by the same amount in units of 13 points.
 
 ## Tests
 
 On 2021-22 and 2022-23, margin RMSE with 95% intervals from resampling weeks. Later seasons are reported only.
 
-1. **Main:** `joint` minus `results`. Lines add information if the interval is below zero and log loss is no worse.
+1. **Main:** `joint` minus `results`. Lines add information if the interval is below zero and log loss is no worse, both unrounded.
 2. **Usefulness:** `joint` minus v10, on the same rule.
 
-Also reported: each arm against v10; whether corrections are the right size (slope 1) and ranges hold; games with big lineup news or new
-players; and the paired results again with these changes, none of which can replace the main version:
+Also reported: each arm against v10; whether corrections are the right size (slope 1) and ranges hold; games with lineup news of 4 points or more, or a team giving
+10% of its minutes to new players; and the paired results again with these changes, none of which can replace the main version:
 
 - surprise correlation 0 and 0.2; line noise 1 and 4;
 - no home bias; no roster reset;
-- one in five lines removed at random.
-
-The setting mix chosen each week shows sensitivity to persistence.
+- one in five lines removed at random;
+- half-life fixed at 10 and at 90 days.
 
 ## Decision
 
