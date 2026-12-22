@@ -107,6 +107,70 @@ def test_the_filter_equals_one_direct_solve(with_shots: bool, monkeypatch: Any) 
     np.testing.assert_allclose(got.spread, np.column_stack(parts), atol=1e-6)
 
 
+def test_entry_drift_trade_and_offseason_match_a_dense_filter() -> None:
+    """Every transition, against a plain filter that holds all players from the start."""
+    s, late, trade = j.SETTINGS.filter, PLAYERS[11], (PLAYERS[0], PLAYERS[12])
+    days = [(2005, MONDAY), (2005, MONDAY + 2), (2006, MONDAY + 366), (2006, MONDAY + 367)]
+    blocks = []
+    for n, (season, day) in enumerate(days[:3]):
+        z = three(season, [day], n)
+        for side in ("seg_offense", "seg_defense"):
+            if n == 0:  # one player has not debuted
+                for row in z[side]:
+                    spare = np.setdiff1d(PLAYERS[:12], row)
+                    row[row == late] = spare[spare != late][0]
+            else:  # two players have swapped teams
+                old = z[side].copy()
+                z[side][old == trade[0]], z[side][old == trade[1]] = trade[1], trade[0]
+        blocks += j.season_blocks(season, z, PLAYERS, shots(z) if season == 2005 else {})
+    rng = np.random.default_rng(4)
+    prior = {d: (rng.normal(size=(N, 3)), rng.normal(size=(N, 3))) for _, d in days}
+    got = j.joint_ratings(blocks, prior, PLAYERS, days[3:], [2005])[days[3][1]]
+
+    size, o, d = m.FIXED + 2 * N, m.FIXED, m.FIXED + N
+    ones, team = np.ones(m.CONTEXT - 1), np.ones(2 * m.TEAMS)
+    var = np.r_[1e4, 100 * ones, s.entry_team * team, np.full(N, s.entry_offense),
+                np.full(N, s.entry_defense)]  # fmt: skip
+    mean, cov = np.zeros((size, 3)), np.kron(np.diag(var), SKILL)
+    drift = np.r_[0.05, 0 * ones, s.day_team * team, np.full(N, s.day_offense),
+                  np.full(N, s.day_defense)]  # fmt: skip
+    debut = np.isin(np.arange(size), [o + 11, d + 11])
+    for n, (b, (season, day)) in enumerate(zip([*blocks, None], days, strict=True)):
+        if n in (1, 3):
+            step = drift * np.r_[1, np.full(size - 1, day - days[n - 1][1])]  # average: one step
+            cov += np.kron(np.diag(np.where(debut & (n == 1), 0, step)), SKILL)
+        if n == 2:
+            fade = np.r_[1, ones, s.keep_team * team, np.full(2 * N, s.keep_player)]
+            grow = np.r_[25, ones, s.season_team * team, np.full(N, s.season_offense),
+                         np.full(N, s.season_defense)]  # fmt: skip
+            mean *= fade[:, None]
+            half = np.kron(np.r_[0, fade[1:]], np.ones(3))
+            cov = cov * half[:, None] * half + np.kron(np.diag(grow), SKILL)
+        if b is None:
+            break
+        if n == 1:
+            moved = np.zeros(size)
+            moved[[o, o + 12]], moved[[d, d + 12]] = s.trade_offense, s.trade_defense
+            cov += np.kron(np.diag(moved), SKILL)
+        seen = [0, 1, 2] if season == 2005 else [0, 1]
+        inverse = np.zeros((3, 3))
+        inverse[np.ix_(seen, seen)] = np.linalg.inv(NOISE[np.ix_(seen, seen)])
+        at = np.r_[np.arange(m.FIXED), o + b.players, d + b.players]
+        gram, moment = np.zeros((size, size)), np.zeros((size, 3))
+        gram[np.ix_(at, at)], moment[at] = b.gram, b.moment
+        shift = np.vstack([np.zeros((m.FIXED, 3)), *(s.shrink * x for x in prior[day])])
+        new = np.linalg.inv(np.linalg.inv(cov) + np.kron(gram, inverse))
+        mean += (new @ ((moment - gram @ (mean + shift)) @ inverse).ravel()).reshape(size, 3)
+        cov = new
+    skill = mean[:, 0] + np.r_[np.zeros(m.FIXED), *(s.shrink * x[:, 0] for x in prior[day])]
+    np.testing.assert_allclose(got.offense, skill[o:d] - skill[o:d].mean(), atol=1e-6)
+    np.testing.assert_allclose(got.defense, skill[d:] - skill[d:].mean(), atol=1e-6)
+    center, actual = np.eye(N) - 1 / N, cov[::3, ::3]
+    want = [np.diag(center @ actual[a : a + N, b : b + N] @ center) for a, b in
+            ((o, o), (d, d), (o, d))]  # fmt: skip
+    np.testing.assert_allclose(got.spread, np.column_stack(want), atol=1e-6)
+
+
 def test_the_shots_prior_does_nothing_where_shots_were_never_seen() -> None:
     np.testing.assert_allclose(rated(False)[0].offense, rated(False, 5.0)[0].offense, atol=1e-9)
     assert np.abs(rated(True)[0].offense - rated(True, 5.0)[0].offense).max() > 1e-3

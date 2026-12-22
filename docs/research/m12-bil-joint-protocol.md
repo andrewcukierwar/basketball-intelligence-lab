@@ -26,8 +26,9 @@ replace both?
 - **Noise.** The three readings describe the same play, so their noise is correlated, 0.71 to 0.92. The model knows this. That is what stops it counting a possession three times.
 - **Exact.** The filter tracks every player and team at all three targets together. A test shows that it gives the same ratings and uncertainty as one direct
   solve, with and without shot data.
-- **No shot data** (before 2014-15, in 2017-18, and in playoffs). The filter learns from `actual` and `luck` only. It does not fill in the third target. The box prior's
-  fit still needs a third column there and uses the average of the other two, as in v10's playoffs.
+- **No shot data** (before 2014-15, in 2017-18, and in playoffs). The filter learns from `actual` and `luck` only. It does not fill in the third target. The box priors'
+  fits still need a third column there. The running prior uses the average of the other two, as in v10's playoffs. v10's xSPM keeps v10's own rule, which is actual
+  points in 2017-18.
 
 **Anchored on box priors.** A rating is 0.85 times a box prior plus a tracked difference. Offense and defense have separate priors. The prior is the average of two:
 
