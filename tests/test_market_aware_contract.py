@@ -29,6 +29,7 @@ def _line(game: c.Game, spread: float = -3.0, **changes: object) -> c.Line:
         game.game_id,
         spread,
         "synthetic",
+        "close",
         game.tip_at - timedelta(minutes=5),
         game.tip_at + timedelta(hours=4),
         "a" * 64,
@@ -83,6 +84,9 @@ def test_a_finished_earlier_game_is_eligible() -> None:
             {"old": replace(OLD, tip_at=OLD.tip_at - timedelta(days=1))},
             "ambiguous_time",
         ),
+        (_line(OLD, phase="open"), GAMES, "not_a_closing_line"),
+        (_line(OLD, phase="t30"), GAMES, "not_a_closing_line"),
+        (_line(OLD, phase=""), GAMES, "not_a_closing_line"),
         (_line(OLD, quoted_at=None), GAMES, "no_quote_clock"),
         (_line(OLD, quoted_at=OLD.tip_at.replace(tzinfo=None)), GAMES, "no_quote_clock"),
         (_line(OLD, quoted_at=OLD.tip_at), GAMES, "quoted_after_tip"),
@@ -103,6 +107,26 @@ def test_late_revision_cannot_change_a_witnessed_replay() -> None:
     out = _run(_line(OLD), late)
     assert out.rejected == {"received_after_refresh": 1}
     assert out.digest == _run(_line(OLD)).digest
+
+
+def test_an_opening_line_neither_replaces_nor_conflicts_with_the_close(tmp_path: Path) -> None:
+    opening = _line(OLD, -9.0, phase="open", raw_sha256="b" * 64)
+    out = _run(_line(OLD), opening)
+    assert out.lines["old"].home_spread == -3.0
+    assert out.rejected == {"not_a_closing_line": 1}
+    assert out.digest == _run(_line(OLD)).digest
+    # The join checks again, so a hand-built set cannot carry one either.
+    forged = replace(out, lines={"old": opening})
+    with pytest.raises(c.ContractError, match="not_a_closing_line"):
+        c.matured_rows(_pure(tmp_path, _pure_row(OLD)), forged, GAMES)
+
+
+def test_the_join_checks_the_refresh_again(tmp_path: Path) -> None:
+    late = replace(OLD, final_at=REFRESH + timedelta(hours=1))
+    games = {"old": late, "today": TODAY}
+    forged = replace(_run(_line(OLD)), refresh_at=TODAY.tip_at + timedelta(hours=1))
+    with pytest.raises(c.ContractError, match="first tip"):
+        c.matured_rows(_pure(tmp_path, _pure_row(OLD)), forged, games)
 
 
 def test_conflicting_revisions_reject_the_game_and_copies_collapse() -> None:

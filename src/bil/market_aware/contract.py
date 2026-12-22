@@ -23,12 +23,13 @@ from types import MappingProxyType
 from typing import Any
 from zoneinfo import ZoneInfo
 
-VERSION = "market-aware-contract-v1"
+VERSION = "market-aware-contract-v2"  # v2: a line must say it is a closing line
 ET = ZoneInfo("America/New_York")
 SYNTHETIC = "synthetic"
 APPROVED_SOURCES: frozenset[str] = frozenset()
 REGISTERED_PURE: frozenset[str] = frozenset()  # SHA-256 of each reviewed Pure snapshot
 TIERS = ("witnessed", "retrospective")
+CLOSING = "close"
 PURE, MARKET = "pure", "market_informed"
 MAX_ABS_SPREAD = 25.0
 PURE_FIELDS = frozenset({"game_id", "game_date", "origin", "margin", "probability"})
@@ -51,11 +52,16 @@ class Game:
 
 @dataclass(frozen=True)
 class Line:
-    """One closing spread for one game. ``home_spread`` is negative for a home favourite."""
+    """One spread for one game. ``home_spread`` is negative for a home favourite.
+
+    ``phase`` is the source's own label. Only ``close`` is usable, so opening, evening-before and
+    T-30 quotes logged for other tests (#783) can never enter.
+    """
 
     game_id: str
     home_spread: float
     source_id: str
+    phase: str
     quoted_at: datetime | None
     received_at: datetime
     raw_sha256: str
@@ -75,7 +81,15 @@ class EligibleLines:
     @property
     def digest(self) -> str:
         rows = [
-            [k, v.home_spread, v.source_id, _iso(v.quoted_at), _iso(v.received_at), v.raw_sha256]
+            [
+                k,
+                v.home_spread,
+                v.source_id,
+                v.phase,
+                _iso(v.quoted_at),
+                _iso(v.received_at),
+                v.raw_sha256,
+            ]
             for k, v in sorted(self.lines.items())
         ]
         head = [VERSION, self.tier, self.target_day.isoformat(), _iso(self.refresh_at)]
@@ -142,6 +156,8 @@ def _line_problem(
     """Why a line is not usable; None when it is."""
     if line.source_id != SYNTHETIC and line.source_id not in APPROVED_SOURCES:
         return "source_not_approved"
+    if line.phase != CLOSING:
+        return "not_a_closing_line"
     problem = _game_problem(game, target_day, refresh_at)
     if problem or game is None:
         return problem or "unknown_game"
@@ -160,6 +176,16 @@ def _line_problem(
     if tier == "witnessed" and received >= refresh:
         return "received_after_refresh"
     return None
+
+
+def _check_refresh(games: Mapping[str, Game], target_day: date, refresh_at: datetime) -> None:
+    refresh = _utc(refresh_at)
+    if refresh is None or refresh.astimezone(ET).date() != target_day:
+        raise ContractError("the refresh must be an unambiguous time on the target day")
+    for game in games.values():
+        tip = _utc(game.tip_at)
+        if game.game_date == target_day and (tip is None or tip <= refresh):
+            raise ContractError("the refresh must come before the target day's first tip")
 
 
 def eligible_lines(
@@ -181,13 +207,7 @@ def eligible_lines(
     """
     if tier not in TIERS:
         raise ContractError(f"unknown tier: {tier}")
-    refresh = _utc(refresh_at)
-    if refresh is None or refresh.astimezone(ET).date() != target_day:
-        raise ContractError("the refresh must be an unambiguous time on the target day")
-    for game in games.values():
-        tip = _utc(game.tip_at)
-        if game.game_date == target_day and (tip is None or tip <= refresh):
-            raise ContractError("the refresh must come before the target day's first tip")
+    _check_refresh(games, target_day, refresh_at)
     rejected: Counter[str] = Counter()
     kept: dict[str, list[Line]] = {}
     for line in lines:
@@ -255,6 +275,7 @@ def matured_rows(
     Uses each game's own pregame Pure forecast, never a refit, and checks every line again.
     Games without a Pure forecast or an eligible line are left out rather than filled in.
     """
+    _check_refresh(games, eligible.target_day, eligible.refresh_at)
     out = []
     for game_id, line in eligible.lines.items():
         game, row = games.get(game_id), pure.rows.get(game_id)
