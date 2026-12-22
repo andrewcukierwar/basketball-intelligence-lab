@@ -134,3 +134,20 @@ def test_choice_needs_all_three_scores_and_ignores_ablations() -> None:
            "full": {"rmse": 17.8, "mae": 13.8, "crps": 10.1}}  # fmt: skip
     assert mt.choose(dev) == "state"
     assert mt.choose({**dev, "state": base}) == "rolling"
+
+
+def test_weekly_choice_ignores_later_development_results() -> None:
+    games = [
+        SimpleNamespace(**{**vars(g), "season": 2021 if g.day < date(2019, 6, 1) else 2023})
+        for g in _games()
+    ]
+    n = len(games)
+    late = np.arange(n) >= 600
+    arms = {k: np.full(n, 9.0) for k in ("rolling", "state", "players", "full")}
+    arms["state"] = np.where(late, 9.0, 1.0)
+    arms["full"] = np.where(late, 0.0, 9.5)
+    y = np.zeros(n)
+    chosen = mt.weekly_choice(games, y, arms)
+    assert chosen[0] == "rolling" and chosen[590] == "state"
+    changed = np.where(late, 50.0, y)
+    assert mt.weekly_choice(games, changed, arms)[:600] == chosen[:600]
