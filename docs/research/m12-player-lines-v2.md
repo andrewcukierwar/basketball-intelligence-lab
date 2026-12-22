@@ -10,6 +10,9 @@ rebounds on later seasons.
 Rules were committed before scoring: [protocol](m12-player-lines-v2-protocol.md). Code:
 `src/bil/evaluation/m12_lines_rows.py` and `m12_lines.py`. No market line is used.
 
+**Update (#837):** [learned minutes](m12-line-minutes.md) improve all eight stats and are now the offline choice. The tables below are
+the original #792 results.
+
 ## Expected counts
 
 Players who played: 51,123 player-games on development (2021-22, 2022-23) and 77,940 on stress (2023-24 to 2025-26).
