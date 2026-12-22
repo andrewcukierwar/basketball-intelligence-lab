@@ -441,7 +441,7 @@ def season_impact(panel_cache: Path, weeks: Sequence[Any], season: int) -> dict[
 # --- run ----------------------------------------------------------------------------------------
 
 
-KEYS = ("season", "player_id", "game_id", "team_id", "teams", "home", "label")
+KEYS = ("season", "player_id", "game_id", "team_id", "home", "label")
 
 
 def postgame(row: Mapping[str, Any]) -> dict[str, Any]:

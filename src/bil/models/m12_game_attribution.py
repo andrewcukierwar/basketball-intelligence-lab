@@ -181,12 +181,14 @@ def attribute(
 
     def kept_after(at: int, stop: int, team: str, again: bool) -> bool:
         """Did the offence keep the ball after the free throw at ``at``?"""
+        if throws[events[at][0]][2] == KEPT:
+            return True
         for seq, _, _, kind, who, _, _ in events[at + 1 :]:
             if seq >= stop:
                 break
             if who == team and kind == "rebound":
                 return False
-            if who == team and kind in ("shot", "turnover"):
+            if who == team and (kind in ("shot", "turnover") or throws.get(seq, (0, 0, ""))[2] in (NORMAL, KEPT)):  # noqa: E501  # fmt: skip
                 return True
         return again
 
@@ -285,7 +287,8 @@ def attribute(
             elif throw is not None and who_side == own and throw[2] != TECHNICAL and role.get(1) is not None:  # noqa: E501  # fmt: skip
                 if trip != throw[1] - throw[0] + 1:  # no foul was found for this trip
                     trip = throw[1] - throw[0] + 1
-                    kept = kept_after(index - 1 + trip - 1, stop, team or "", again)
+                    last = next((i for i in range(index - 1, len(events)) if events[i][0] < stop and throws.get(events[i][0], (0, 1, ""))[:2] == (throw[1], throw[1])), index - 1)  # noqa: E501  # fmt: skip
+                    kept = kept_after(last, stop, team or "", again)
                     book.e = rates.trip(trip, kept)
                     book.move("unresolved")
                 trip -= 1

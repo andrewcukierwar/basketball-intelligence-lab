@@ -150,6 +150,20 @@ def test_a_flagrant_keeps_the_possession(split: bool) -> None:
     assert g.buckets["boundary"][0] == pytest.approx(0.5)  # only the opening possession
 
 
+def test_a_kept_trip_followed_by_another_trip() -> None:
+    events = [(2, 1, 700_000, "foul", A, 0, 0), (3, 1, 700_000, "free_throw", H, 1, 0),
+              (4, 1, 700_000, "free_throw", H, 0, 0), (5, 1, 700_000, "rebound", H, 0, 0),
+              (6, 1, 690_000, "foul", A, 0, 0), (7, 1, 690_000, "free_throw", H, 1, 0),
+              (8, 1, 690_000, "free_throw", H, 1, 0)]  # fmt: skip
+    g = game(events, {2: {1: 6, 2: 1}, 3: {1: 1}, 4: {1: 1}, 6: {1: 7, 2: 2}, 7: {1: 2}, 8: {1: 2}},
+             [(1, 1, 1, 9, H, "accepted")],
+             throws={3: (1, 2, "kept"), 4: (2, 2, "kept"), 7: (1, 2, "normal"), 8: (2, 2, "normal")})  # noqa: E501  # fmt: skip
+    trip = 2 * 0.75 + 0.25 * 0.1 * 1.1
+    assert points(g, 1, 6, "foul", False) == pytest.approx(-0.75)
+    assert points(g, 1, 7, "foul", False) == pytest.approx(-(trip - 1) / 2)
+    assert not [k for k in g.credits if k[2] == "rebound"]
+
+
 def test_and_one_with_a_live_rebound() -> None:
     events = [(2, 1, 700_000, "shot", H, 2, 0), (3, 1, 700_000, "foul", A, 0, 0),
               (4, 1, 700_000, "free_throw", H, 0, 0), (5, 1, 699_000, "rebound", A, 0, 0)]  # fmt: skip
@@ -258,6 +272,13 @@ def test_game_records_cannot_enter_pregame_features() -> None:
         with pytest.raises(ValueError, match="not a forecast input"):
             assert_forecast_fields([name])
     assert is_disallowed_path("bil-frontier-out/794/postgame_season.csv")
+
+
+def test_season_records_are_guarded_too() -> None:
+    source = Path(actual.__file__).read_text()
+    assert '"teams": "|".join' in source  # both of a traded player's teams, known only afterwards
+    row = actual.postgame({"season": 2021, "player_id": "1", "teams": "1|2", "raw_net": 1.0})
+    assert pregame_field_names(row) == ("season", "player_id")
 
 
 def test_no_forecasting_module_imports_the_descriptive_ones() -> None:

@@ -41,13 +41,13 @@ Means over ten seasons.
 | 1. Points and win probability reconcile to the recorded result, every game | pass, to 1e-13 |
 | 2. Shot quality calibrated within 0.05 points per tenth | pass, largest gap 0.046 |
 | 3. Quality repeats more than making between halves | pass, 0.93–0.96 against 0.52–0.55 |
-| 4. Unallocated points under one per game | **narrow fail**: 0.95–1.00 in four seasons, 1.02 in 2021-22 |
+| 4. Unallocated points under one per game | **narrow fail**: 1.02 in 2021-22 and 1.002 in 2024-25; 0.95–1.00 in the other three |
 | 5. Season sums against raw Actual impact (reported only) | correlation 0.62–0.68 |
 
 Check 3 uses expected points per shot and points above that, before credit is shared with passers and defenders.
 
 The first version guessed free-throw types and failed check 4 in four seasons. Reading the source's labels fixed real
-misallocations and left one season over. What remains is mostly period boundaries, where the value of having the ball
+misallocations and left two seasons just over. What remains is mostly period boundaries, where the value of having the ball
 starts or stops.
 
 ## Limits
@@ -66,7 +66,7 @@ starts or stops.
 
 - `ensure_pregame_eligible` refuses season and game records.
 - `test_no_forecasting_module_imports_the_descriptive_ones` fails if any other module in `src/bil` imports these.
-- Every value column and file name starts with `postgame_`. The existing forecast guards in `m12_manifest` refuse those
+- Every value column and CSV name starts with `postgame_`. The existing forecast guards in `m12_manifest` refuse those
   names, and a test checks each one. Every row also carries `do_not_use_as_pregame_feature`.
 - These guards cover the project's own loaders and modules. They cannot stop someone renaming a column by hand.
 
