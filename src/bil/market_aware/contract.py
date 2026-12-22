@@ -1,8 +1,9 @@
 """Lineage contract for models that learn from earlier games' closing spreads (#784, ADR-0093).
 
-Proposed, not approved: ``APPROVED_SOURCES`` and ``REGISTERED_PURE`` are empty, so only rows and
-snapshots named ``synthetic`` can pass. Callers cannot widen either list. The package imports only the standard library. It never reads the evaluation-only
-odds stores, and no other ``bil`` module may import it (``tests/test_market_aware_contract.py``).
+The maintainer approved one source on December 22, 2026. ``APPROVED_SOURCES`` and
+``REGISTERED_PURE`` hold what #785 registered in review, and callers cannot widen either. This
+module imports only the standard library. The package never reads the evaluation-only odds stores,
+and no other ``bil`` module may import it (``tests/test_market_aware_contract.py``).
 
 Data flows one way: sealed Pure forecasts and finished games' lines come in, and labelled
 market-informed output goes to this package's own root. Anything doubtful is rejected.
@@ -26,8 +27,11 @@ from zoneinfo import ZoneInfo
 VERSION = "market-aware-contract-v2"  # v2: a line must say it is a closing line
 ET = ZoneInfo("America/New_York")
 SYNTHETIC = "synthetic"
-APPROVED_SOURCES: frozenset[str] = frozenset()
-REGISTERED_PURE: frozenset[str] = frozenset()  # SHA-256 of each reviewed Pure snapshot
+APPROVED_SOURCES: frozenset[str] = frozenset({"oddsapi_consensus"})
+# SHA-256 of each reviewed Pure snapshot: v10, 2021-22 to 2025-26 (#785).
+REGISTERED_PURE: frozenset[str] = frozenset(
+    {"e74a21e5c4272853751b6391ea319668e6785db755dbfabf44138b4ea7745b8b"}
+)
 TIERS = ("witnessed", "retrospective")
 CLOSING = "close"
 PURE, MARKET = "pure", "market_informed"
