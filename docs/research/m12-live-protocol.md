@@ -70,3 +70,12 @@ errors depends on time left. Win probability is the normal chance that the final
 quarter scores.
 
 Intervals use a week-clustered bootstrap (10,000 draws, seed 535). No market line is used.
+
+## Changes after the first scored run
+
+An independent review found errors in the first run; the [report](m12-live.md) lists them. Rules that were unclear are
+now read as follows. No selection changed.
+
+- `clutch` is tested on top of whichever arm is selected, so it is always tested.
+- Clutch states include overtime everywhere.
+- A coach is the assigned head coach. Without recent games under that coach, projected minutes are used.

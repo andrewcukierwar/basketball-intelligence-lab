@@ -1,4 +1,4 @@
-"""How clutch play differs from the rest of the fourth quarter (#796). Description only."""
+"""How clutch play differs from other late play: the fourth quarter and overtime (#796). Description only."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ COUNTS = ("possessions", "seconds", "points", "free_throws", "turnovers", "shots
 
 
 def game_counts(states: Sequence[tuple[float, ...]], court: Sequence[Sequence[int]], events: Sequence[tuple[Any, ...]], actors: Sequence[tuple[Any, ...]], ends: Mapping[int, tuple[int, int]]) -> dict[str, np.ndarray[Any, Any]]:  # noqa: E501  # fmt: skip
-    """Fourth-quarter counts by regime, set by the state in which each possession began.
+    """Counts by regime, set by the state in which each possession began.
 
     ``ends`` gives each possession's first event and the first one after it. The leader is the player on court with most shots so far for the team with the ball.
     """
@@ -47,22 +47,26 @@ def game_counts(states: Sequence[tuple[float, ...]], court: Sequence[Sequence[in
                 row[6] += (shooter[seq] in leaders) / max(len(leaders), 1)
                 taken[shooter[seq]] += 1
             at += 1
-        if period != 4:
+        if period < 4:
             continue
-        after = states[i + 1] if i + 1 < len(states) and states[i + 1][0] == 4 else None
+        after = states[i + 1] if i + 1 < len(states) and states[i + 1][0] == period else None
         row[0], row[1] = 1.0, left - (after[1] if after else 0.0)
         clutch = left <= CLUTCH_SECONDS and abs(margin) <= CLUTCH_MARGIN
         out["clutch" if clutch else "rest"] += row
     return out
 
 
-def run(data: Path, panel: Path, output: Path) -> dict[str, Any]:
+def run(data: Path, panel: Path, states: Path, output: Path) -> dict[str, Any]:
     if output.exists():
         raise FileExistsError(output)
-    games = []
+    with np.load(states, allow_pickle=False) as saved:
+        week_of = {f"{int(g[0]):010d}": int(g[3]) for g in saved["game"]}
+    games, weeks = [], []
     for season in SEASONS:
         t = read_tables(build_root(data, panel, season))
         for gid, events in t["event"].items():
+            if gid not in week_of:
+                continue
             stints, possessions = t["stint"][gid], t["possession"][gid]
             actors = t["event_actor"].get(gid, [])
             lineups = dict(t["lineup"][gid])
@@ -71,9 +75,13 @@ def run(data: Path, panel: Path, output: Path) -> dict[str, Any]:
             ends = {p[0]: (p[2], p[3]) for p in possessions}
             c = game_counts(rows, court, events, actors, ends)
             games.append(np.stack([c["clutch"], c["rest"]]))
+            weeks.append(week_of[gid])
     total = np.array(games)
-    pick = np.random.default_rng(535).integers(0, len(total), (2000, len(total)))
-    draws = np.array([rates(total[p].sum(0)) for p in pick])
+    _, at = np.unique(weeks, return_inverse=True)
+    weekly = np.zeros((len(set(weeks)), *total.shape[1:]))
+    np.add.at(weekly, at, total)
+    pick = np.random.default_rng(535).integers(0, len(weekly), (10000, len(weekly)))
+    draws = np.array([rates(weekly[p].sum(0)) for p in pick])
     value = rates(total.sum(0))
     names = ("seconds", "points", "free_throws", "turnovers", "leader_share")
     record = {
@@ -103,10 +111,10 @@ def rates(total: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("data", "panel", "output"):
+    for flag in ("data", "panel", "states", "output"):
         parser.add_argument(f"--{flag}", type=Path, required=True)
     a = parser.parse_args(argv)
-    r = run(a.data, a.panel, a.output)
+    r = run(a.data, a.panel, a.states, a.output)
     print(r)
     return 0
 

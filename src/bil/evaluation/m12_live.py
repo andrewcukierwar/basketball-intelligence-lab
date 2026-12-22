@@ -16,7 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.stats import norm  # type: ignore[import-untyped]
 
-from bil.evaluation.m12_live_states import BONUS, STATE
+from bil.evaluation.m12_live_states import BONUS, BONUS_LATE, BONUS_OVERTIME, STATE
 from bil.evaluation.m12_totals import mean_difference
 from bil.evaluation.sub13_baseline import DEV, STRESS
 from bil.evaluation.sub13_development import digest, write
@@ -175,8 +175,8 @@ def columns(t: Table, g: Games) -> dict[str, FloatArray]:
     m, total = s["margin"] / 10, s["total"] / 100
 
     def shoots(fouls: FloatArray, late: FloatArray) -> FloatArray:
-        limit = np.where(s["period"] <= 4, BONUS, BONUS - 1)
-        return np.asarray(((fouls >= limit) | (late >= 2)).astype(np.float64))
+        limit = np.where(s["period"] <= 4, BONUS, BONUS_OVERTIME)
+        return np.asarray(((fouls >= limit) | (late >= BONUS_LATE)).astype(np.float64))
 
     bonus_home = shoots(s["away_fouls"], s["away_late_fouls"])
     bonus_away = shoots(s["home_fouls"], s["home_late_fouls"])
@@ -211,12 +211,12 @@ _CLOCK = ("time", "m_time", "m_time2", "m_late", "m3_late")
 _PRE = (*_CLOCK, "pre_time", "pre_time2")
 _BALL = (*_PRE, "ball", "ball_time", "ball_late", "bonus")
 _LINE = (*_BALL, "net", "net_time", "trouble")
-MARGIN_INPUTS = {"clock_score": _CLOCK, "pregame": _PRE, "possession": _BALL, "lineup": _LINE, "clutch": _LINE}  # noqa: E501  # fmt: skip
+MARGIN_INPUTS = {"clock_score": _CLOCK, "pregame": _PRE, "possession": _BALL, "lineup": _LINE}  # noqa: E501  # fmt: skip
 _TCLOCK = ("time", "time2", "total_time", "total_time2", "close", "close_late", "late")
 _TPRE = (*_TCLOCK, "pre_total", "pre_total2")
 _TBALL = (*_TPRE, "both_bonus")
 _TLINE = (*_TBALL, "pace")
-TOTAL_INPUTS = {"clock_score": _TCLOCK, "pregame": _TPRE, "possession": _TBALL, "lineup": _TLINE, "clutch": _TLINE}  # noqa: E501  # fmt: skip
+TOTAL_INPUTS = {"clock_score": _TCLOCK, "pregame": _TPRE, "possession": _TBALL, "lineup": _TLINE}  # noqa: E501  # fmt: skip
 
 
 def in_clutch(t: Table) -> Mask:
@@ -313,22 +313,28 @@ def part_three(t: Table, g: Games) -> tuple[dict[str, Any], dict[str, Live]]:
     c = columns(t, g)
     final_margin, final_total = (v[game] for v in g.final)
     clutch = in_clutch(t)
-    margins, totals = {}, {}
-    for arm in LIVE_ARMS:
-        x = np.column_stack([c[n] for n in MARGIN_INPUTS[arm]])
-        z = np.column_stack([c[n] for n in TOTAL_INPUTS[arm]])
-        regime = clutch if arm == "clutch" else None
+    margins: dict[str, Live] = {}
+    totals: dict[str, Live] = {}
+    chance: dict[str, FloatArray] = {}
+
+    def fit(arm: str, inputs: str, regime: Mask | None) -> None:
+        x = np.column_stack([c[n] for n in MARGIN_INPUTS[inputs]])
+        z = np.column_stack([c[n] for n in TOTAL_INPUTS[inputs]])
         margins[arm] = weekly_live(g, game, left, x, final_margin - s["margin"], regime)
         totals[arm] = weekly_live(g, game, left, z, final_total - s["total"], regime)
+        v = margins[arm]
+        chance[arm] = np.asarray(norm.cdf((s["margin"] + v.mean) / v.sd))
+
+    for arm in LIVE_ARMS[:-1]:
+        fit(arm, arm, None)
     won = (final_margin > 0).astype(np.float64)
-    chance = {a: norm.cdf((s["margin"] + v.mean) / v.sd) for a, v in margins.items()}
     ready = np.isfinite(margins["clock_score"].mean)
     marks = minute_marks(game, left, s["period"]) & ready
     season, week = g.season[game], g.week[game]
     quarter = np.where(s["period"] <= 4, s["period"], 5)
     scenes = {
         "all": marks, **{f"quarter_{q}": marks & (quarter == q) for q in range(1, 5)},
-        "last_two_minutes": marks & (left <= 120), "clutch": clutch & ready & (quarter == 4),
+        "last_two_minutes": marks & (left <= 120), "clutch": clutch & ready,
         "overtime": ready & (quarter == 5),
     }  # fmt: skip
 
@@ -339,10 +345,10 @@ def part_three(t: Table, g: Games) -> tuple[dict[str, Any], dict[str, Live]]:
     chosen = "clock_score"
     steps: dict[str, Any] = {}
     for arm in LIVE_ARMS[1:]:
-        scene = (clutch & ready) if arm == "clutch" else marks
-        if arm == "clutch" and chosen != "lineup":
-            steps[arm] = {"against": chosen, "skipped": True}
-            continue
+        scene = marks
+        if arm == "clutch":  # the selected inputs, with clutch states fitted separately
+            fit(arm, chosen, clutch)
+            scene = clutch & ready
         steps[arm] = {"against": chosen, **compare(arm, chosen, scene & dev)}
         if steps[arm]["ci95"][1] < 0:
             chosen = arm
@@ -365,8 +371,9 @@ def part_three(t: Table, g: Games) -> tuple[dict[str, Any], dict[str, Live]]:
                 }  # fmt: skip
             cell[place] = {
                 "states": int(at.sum()), "arms": arms,
-                "log_loss_steps": {f"{a}_minus_{b}": compare(a, b, at) for a, b in
-                                   zip(LIVE_ARMS[1:], LIVE_ARMS[:-1], strict=True)},
+                "log_loss_steps": {a: compare(a, b, at) for a, b in
+                                   zip(LIVE_ARMS[1:], (*LIVE_ARMS[:-2], steps["clutch"]["against"]),
+                                       strict=True)},
                 "chosen_minus_clock": compare(chosen, "clock_score", at),
                 "total_chosen_minus_clock": rmse_gap(
                     final_total[at] - s["total"][at], totals[chosen].mean[at],

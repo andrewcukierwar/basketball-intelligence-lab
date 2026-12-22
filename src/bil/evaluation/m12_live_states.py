@@ -24,7 +24,10 @@ from bil.evaluation.sub13_development import digest
 FloatArray = NDArray[np.float64]
 SEASONS = (*DEV, *STRESS)
 LAST_N = 10
-BONUS = 5  # the fifth team foul of a quarter sends the opponent to the line
+#: team fouls after which the next one sends the opponent to the line
+BONUS, BONUS_OVERTIME, BONUS_LATE = 4, 3, 1
+COACHES = "processed/game-context-v4-coach-two-column-r3/game_context.parquet"
+COACHES_SHA256 = "b943e0d7abcdba782d2bcdf6feaf0a00efecef5d08852c3ef53d59175edfcacc"
 TABLES = ("event", "event_actor", "possession", "stint", "lineup", "game_review")
 STATE = (
     "game", "period", "left", "margin", "total", "home_ball", "home_fouls", "away_fouls",
@@ -81,6 +84,36 @@ def period_left(period: int, remaining_ms: int) -> float:
     return remaining_ms / 1000 + 720.0 * max(4 - period, 0)
 
 
+def is_offensive(events: Sequence[tuple[Any, ...]], at: int, stop: int) -> bool:
+    """A foul followed, before event ``stop``, by the same team's turnover at the same clock.
+
+    Free throws in between mean that the foul was on the defence.
+    """
+    _, period, remaining, _, team, _, _ = events[at]
+    for seq, part, now, kind, who, _, _ in events[at + 1 :]:
+        if seq >= stop or part != period or now != remaining or kind == "free_throw":
+            return False
+        if kind == "turnover":
+            return bool(who == team)
+    return False
+
+
+def coaches(data: Path) -> dict[tuple[str, str], str]:
+    """Assigned head coach by game and team, from the reviewed context release."""
+    import duckdb
+
+    path = data / COACHES
+    if digest(path) != COACHES_SHA256:
+        raise ValueError("coach file does not match its pin")
+    with duckdb.connect() as db:
+        rows = db.execute(
+            "SELECT game_id, team_id, head_coach_id FROM read_parquet(?) "
+            "WHERE head_coach_id IS NOT NULL AND season >= 2021",
+            [str(path)],
+        ).fetchall()
+    return {(str(g), str(t)): str(c) for g, t, c in rows}
+
+
 def game_states(
     home: str,
     events: Sequence[tuple[Any, ...]],
@@ -91,7 +124,6 @@ def game_states(
 ) -> tuple[list[tuple[float, ...]], list[list[int]], list[list[int]]]:
     """State numbers, the ten on court, and each one's fouls, before every possession."""
     fouler = {a[0]: a[3] for a in actors if a[1] == 1}
-    lost_ball = {(e[1], e[2], e[4]) for e in events if e[3] == "turnover"}
     starts = [s[0] for s in stints]
     if starts != sorted(starts):
         raise ValueError("stints are out of order")
@@ -111,21 +143,23 @@ def game_states(
             if kind == "foul" and team is not None:
                 if fouler.get(seq) is not None:
                     personal[int(fouler[seq])] += 1
-                # An offensive foul is also a turnover and does not count toward the bonus.
-                if (now, remaining, team) not in lost_ball:
+                # An offensive foul does not count toward the bonus.
+                if not is_offensive(events, at, first):
                     side = 0 if team == home else 1
                     fouls[side] += 1
                     late[side] += remaining <= 120_000
             at += 1
         if part != period:  # the period's first event belongs to this possession
             period, left, fouls, late = part, 720_000 if part <= 4 else 300_000, [0, 0], [0, 0]
-        if status == "no_action" or offence is None:
-            continue
+        if status != "accepted" or offence is None:
+            continue  # such as the stub left when a period ends
+        # Until the opening tip is won, nobody has the ball.
+        tip = (part == 1 or part > 4) and (at == 0 or events[at - 1][1] != part or events[at - 1][3] == "period_start")  # noqa: E501  # fmt: skip
         stint = stints[bisect_right(starts, first) - 1]
         ten = [int(p) for key in stint[2:4] for p in sorted(lineups[key])]
         rows.append(
             (float(period), period_left(period, left), float(score[0] - score[1]),
-             float(sum(score)), 1.0 if offence == home else -1.0, float(fouls[0]), float(fouls[1]),
+             float(sum(score)), 0.0 if tip else 1.0 if offence == home else -1.0, float(fouls[0]), float(fouls[1]),
              float(late[0]), float(late[1]), float(number))
         )  # fmt: skip
         court.append(ten)
@@ -171,18 +205,21 @@ def build(cache: Path, suite_cache: Path, data: Path, panel: Path, totals: Path,
         tables = dict(zip(SEASONS, pool.map(lambda s: read_tables(build_root(data, panel, s)), SEASONS), strict=True))  # noqa: E501  # fmt: skip
 
     starts: dict[str, deque[set[int]]] = defaultdict(lambda: deque(maxlen=LAST_N))
-    shares: dict[str, deque[dict[int, FloatArray]]] = defaultdict(lambda: deque(maxlen=LAST_N))
+    shares: dict[tuple[str, str], deque[dict[int, FloatArray]]] = defaultdict(
+        lambda: deque(maxlen=LAST_N)
+    )
     info: list[tuple[float, ...]] = []
     quarters, states, court, trouble, ratings, fives = [], [], [], [], [], []
     missing: dict[int, int] = defaultdict(int)
     mismatched = 0
-    pending: list[tuple[str, set[int], dict[int, FloatArray]]] = []
+    pending: list[tuple[str, tuple[str, str], set[int], dict[int, FloatArray]]] = []
+    coach, unnamed = coaches(data), 0
     today = games[0].day
     for g in games:
         if g.day != today:  # only finished days inform later games
-            for team, five, seconds in pending:
+            for team, bench, five, seconds in pending:
                 starts[team].append(five)
-                shares[team].append(seconds)
+                shares[bench].append(seconds)
             pending, today = [], g.day
         t = tables[g.season]
         if g.game_id_str not in t["event"] or g.game_id_str not in t["stint"]:
@@ -207,18 +244,20 @@ def build(cache: Path, suite_cache: Path, data: Path, panel: Path, totals: Path,
             r = np.array([rate(p) for p in ids])
             m = np.array([projected[p] for p in ids])
             full = 5 * m @ r / m.sum()  # the average five over the projected rotation
+            bench = (team, coach.get((g.game_id_str, team), ""))  # a new coach starts afresh
+            unnamed += not bench[1]
             often = [sum(p in s for s in starts[team]) for p in ids]
             likely = sorted(range(len(ids)), key=lambda i: (-often[i], -m[i]))[:5]
             real = {int(p) for p in lineups[stints[0][2 + side]]}
             actual = np.sum([rate(p) for p in real], axis=0)
             line = [full, r[likely].sum(0), actual]
             for part in (0, 1):  # recent share of the period, for players projected today
-                past = [np.mean([s[p][part] if p in s else 0.0 for s in shares[team]]) if shares[team] else 0.0 for p in ids]  # noqa: E501  # fmt: skip
+                past = [np.mean([s[p][part] if p in s else 0.0 for s in shares[bench]]) if shares[bench] else 0.0 for p in ids]  # noqa: E501  # fmt: skip
                 w = np.array(past) if sum(past) > 0 else m
                 line.append(5 * w @ r / w.sum())
             plan.append(line)
             mine = {p for s in stints for p in lineups[s[2 + side]]}
-            pending.append((team, real, {int(p): seconds[int(p)] for p in mine}))
+            pending.append((team, bench, real, {int(p): seconds[int(p)] for p in mine}))
         rows, ten, fouls = game_states(
             g.home_team, events, t["event_actor"].get(g.game_id_str, []),
             t["possession"][g.game_id_str], stints, lineups,
@@ -237,11 +276,11 @@ def build(cache: Path, suite_cache: Path, data: Path, panel: Path, totals: Path,
         "quarters": np.array(quarters), "plan": np.array(fives), "state": np.array(states),
         "state_fields": np.array(STATE), "court": np.array(court, dtype=np.int64),
         "fouls": np.array(trouble, dtype=np.int8), "rating": np.array(ratings, dtype=np.float32),
-        "missing": np.array(sorted(missing.items()), dtype=np.int64), "mismatched": np.array(mismatched),  # noqa: E501
+        "missing": np.array(sorted(missing.items()), dtype=np.int64), "mismatched": np.array(mismatched), "unnamed_coaches": np.array(unnamed),  # noqa: E501
     }  # fmt: skip
     output.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(output, **out)
-    print({k: v.shape for k, v in out.items()}, dict(missing), mismatched)
+    print({k: v.shape for k, v in out.items()}, dict(missing), mismatched, unnamed)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

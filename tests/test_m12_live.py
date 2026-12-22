@@ -26,8 +26,8 @@ EVENTS = [
 ACTORS = [(2, 1, "shooter", 1, HOME), (3, 1, "shooter", 11, AWAY), (5, 1, "other", 12, AWAY),
           (7, 1, "other", 12, AWAY), (10, 1, "shooter", 11, AWAY)]  # fmt: skip
 POSSESSIONS = [
-    (1, 1, 2, 3, HOME, "ok"), (2, 1, 3, 5, AWAY, "ok"), (3, 1, 5, 7, HOME, "ok"),
-    (4, 1, 7, 9, AWAY, "ok"), (5, 2, 10, 11, AWAY, "ok"),
+    (1, 1, 2, 3, HOME, "accepted"), (2, 1, 3, 5, AWAY, "accepted"), (3, 1, 5, 7, HOME, "accepted"),
+    (4, 1, 7, 9, AWAY, "accepted"), (5, 2, 10, 11, AWAY, "accepted"),
 ]  # fmt: skip
 STINTS = [(1, 4, "1:a", "2:a", 1, 0, 42_000), (5, 10, "1:b", "2:a", 1, 42_000, 720_000)]
 
@@ -41,7 +41,7 @@ def test_a_state_holds_the_score_clock_fouls_and_players_before_the_possession()
     named = [dict(zip(states.STATE[1:], r, strict=True)) for r in rows]
     assert [r["margin"] for r in named] == [0, 2, 2, 3, 3]
     assert [r["left"] for r in named] == [2880, 2860, 2838, 2830, 2160]
-    assert [r["home_ball"] for r in named] == [1, -1, 1, -1, -1]
+    assert [r["home_ball"] for r in named] == [0, -1, 1, -1, -1]
     # The shooting foul counts, the offensive foul (also a turnover) does not, and a new
     # quarter starts again.
     assert [r["away_fouls"] for r in named] == [0, 0, 0, 1, 0]
@@ -65,7 +65,11 @@ def test_clutch_counts_shot_share_of_the_leader() -> None:
     late = [(1, 4, 720_000, "period_start", None, 0, 0), (2, 4, 400_000, "shot", HOME, 2, 0),
             (3, 4, 200_000, "shot", HOME, 0, 0), (4, 4, 150_000, "shot", HOME, 0, 0)]  # fmt: skip
     actors = [(2, 1, "shooter", 1, HOME), (3, 1, "shooter", 1, HOME), (4, 1, "shooter", 2, HOME)]
-    poss = [(1, 4, 2, 3, HOME, "ok"), (2, 4, 3, 4, HOME, "ok"), (3, 4, 4, 5, HOME, "ok")]
+    poss = [
+        (1, 4, 2, 3, HOME, "accepted"),
+        (2, 4, 3, 4, HOME, "accepted"),
+        (3, 4, 4, 5, HOME, "accepted"),
+    ]
     stint = [(1, 4, "1:a", "2:a", 4, 0, 720_000)]
     rows, court, _ = states.game_states(HOME, late, actors, poss, stint, LINEUPS)
     ends = {p[0]: (p[2], p[3]) for p in poss}
@@ -131,3 +135,25 @@ def test_one_mark_a_minute_in_regulation_only() -> None:
     left = np.array([2880.0, 2850, 2815, 200, 2880, 200])
     period = np.array([1.0, 1, 1, 4, 1, 5])
     assert live.minute_marks(game, left, period).tolist() == [True, False, True, True, True, False]
+
+
+def test_a_foul_is_offensive_only_when_its_own_turnover_is_already_known() -> None:
+    same = [(1, 1, 600_000, "foul", AWAY, 0, 0), (2, 1, 600_000, "turnover", AWAY, 0, 0)]
+    assert states.is_offensive(same, 0, 3)
+    assert not states.is_offensive(same, 0, 2)  # the turnover comes in the next possession
+    shots = [same[0], (2, 1, 600_000, "free_throw", HOME, 1, 0), (3, 1, 600_000, "turnover", AWAY, 0, 0)]  # noqa: E501  # fmt: skip
+    assert not states.is_offensive(shots, 0, 4)
+
+
+def test_period_end_stubs_are_not_states() -> None:
+    stub = [*POSSESSIONS[:4], (5, 1, 9, 10, HOME, "excluded")]
+    rows, _, _ = states.game_states(HOME, EVENTS, ACTORS, stub, STINTS, LINEUPS)
+    assert len(rows) == 4
+
+
+def test_the_bonus_starts_after_the_fourth_foul_or_one_in_the_last_two_minutes() -> None:
+    g, _ = panel(400, 1)
+    fouls = [(3, 0), (4, 0), (0, 1)]
+    row = [(0.0, 4.0, 100.0, 0.0, 200.0, 1.0, 0.0, float(n), 0.0, float(k), 1.0) for n, k in fouls]
+    t = {"state": np.array(row), "rating": np.zeros((3, 10, 2)), "fouls": np.zeros((3, 10))}
+    assert (live.columns(t, g)["bonus"] > 0).tolist() == [False, True, True]
