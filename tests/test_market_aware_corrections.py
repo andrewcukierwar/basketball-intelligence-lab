@@ -150,3 +150,15 @@ def test_probability_moves_with_the_margin() -> None:
     up = k.shifted(games, {"a": (13.0, 1.0, 0)})["a"]
     assert up == [13.0, pytest.approx(0.8413, abs=1e-4)]
     assert k.shifted(games, {"a": (0.0, 1.0, 0)})["a"] == [0.0, 0.5]
+
+
+@pytest.mark.parametrize(
+    ("upper", "loss", "passes"),
+    [(-0.00001, 0.6, True), (0.0, 0.6, False), (-0.1, 0.600001, False)],
+)
+def test_verdict_is_strict_and_unrounded(upper: float, loss: float, passes: bool) -> None:
+    scored = {
+        "arms": {"a": {"log_loss": loss}, "b": {"log_loss": 0.6}},
+        "paired": {"a - b": {"delta_rmse": -0.2, "ci95": [-0.3, upper]}},
+    }
+    assert k.verdict(scored, "a", "b")["passes"] is passes
