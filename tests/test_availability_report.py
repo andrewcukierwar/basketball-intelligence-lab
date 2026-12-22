@@ -230,6 +230,11 @@ def test_declared_mappings_for_printed_details(tier, reasons):
         ("Injury/Illness - Left Knee; Surgery Injury Management", "major_surgery_return"),
         ("Injury/Illness - Left Ankle; Sprain/ Fracture", "minor_soft_tissue"),
         ("Injury/Illness - Left Hamstring; Partial Tear", "unknown"),
+        ("Injury/Illness - Partial ACL Tear", "unknown"),
+        ("Injury/Illness - Right Knee; Partial-thickness tear", "unknown"),
+        ("Injury/Illness - Right Knee; Partial Tendon Tear", "unknown"),
+        ("Injury/Illness - Left Achilles; Partial Rupture", "unknown"),
+        ("Injury/Illness - Left Knee; Wear and Tear", "unknown"),
     ],
 )
 def test_second_pass_covers_other_reasons_and_never_overrides(reason, expected):

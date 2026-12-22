@@ -1,7 +1,7 @@
 # Agent run: severity tiers for common unclassified injury reasons
 
 - **Date:** 2026-12-22
-- **Status:** Awaiting review
+- **Status:** Completed, pending merge
 - **Related issues:** #721 (follows #710 and #489; before the #704 repin)
 - **Branch / commit / PR:** `claude/issue-721-severity`
 
@@ -29,6 +29,7 @@ and before/after tier counts.
 | --- | --- |
 | Every row's old and new tier compared | 5,646 moved, all from `unknown` |
 | Full tests, ruff, mypy | Pass |
+| Review by GPT-6.3 Astra (medium) | Two findings, both fixed: some partial-tear wordings counted as major (none occur in the snapshots), and the ADR missed #793's use of the tiers. Not re-reviewed |
 
 - **Private outputs:** `bil-frontier-out/721/rows.json`.
 

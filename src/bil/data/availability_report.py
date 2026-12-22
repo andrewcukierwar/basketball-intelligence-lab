@@ -122,9 +122,9 @@ _FALLBACK_RULES: tuple[tuple[str, tuple[re.Pattern[str], ...]], ...] = (
             re.compile(r"\breconstruct\w*\b"),
             re.compile(r"\bfractur\w*\b"),
             re.compile(r"\bstress reaction\b"),
-            re.compile(r"\bruptur\w*\b"),
             re.compile(r"\bherniat\w*\b"),
-            re.compile(r"(?<!partial )(?<!partially )\b(?:torn|tear)\b"),
+            # "partial" anywhere, or "wear and tear", leaves the reason unknown.
+            re.compile(r"^(?!.*\bpartial)(?!.*\bwear\b).*\b(?:torn|tears?|ruptur\w*)\b", re.S),
         ),
     ),
     (

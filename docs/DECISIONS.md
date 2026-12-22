@@ -1687,7 +1687,12 @@ V2 remains the event source of record.
   | `unknown` | 7,286 | 1,640 |
 
   No row left a tier it already had.
-- **Effect on running work.** The daily #170 forecasts use status, not severity, so they do not change. No registered evaluation has used these
-  tiers. The multipliers in `availability_489_eval` remain unregistered and unchanged. Saved ledgers keep the tiers they were built with.
+- **Effect on running work.** The daily #170 forecasts use status, not severity, so they do not change. No registered or
+  prospective evaluation uses these tiers, and the multipliers in `availability_489_eval` remain unregistered and unchanged.
+- **Effect on past research.** #793's retrospective rest study did use the tiers, as inputs and to find listed-rest absences. Its results stand on
+  its saved ledger, which keeps the old tiers. A rebuilt ledger would change its inputs and which games it counts, so reproduce it only from the
+  saved one.
+- **Effect on new builds.** Postgame appearance builds can now label a missed game `inactive_injured` instead of `unknown`, which also changes
+  their label fingerprints.
 - **From here** a new mapping needs a new decision, and never one made after looking at evaluation games.
 - **Links:** [#721](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/721), ADR-0086, [handoff](agent-runs/2026-12-22-issue-721-severity.md)
