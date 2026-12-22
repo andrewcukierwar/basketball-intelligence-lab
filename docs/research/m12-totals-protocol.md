@@ -25,7 +25,7 @@ Written before any score was computed. Changes after that are listed at the end.
 | Team states | league pace and scoring level; each team's pace, offence and defence, adjusted for opponent |
 | Players | projected-minutes sums of xRAPM offence and defence, kept separate, scaled by expected pace |
 | Whistle | league and team free-throw attempts drawn and allowed, adjusted for opponent |
-| Context | back-to-backs, altitude, neutral site, days into the season, expected mismatch, minutes lost to injury |
+| Context | back-to-backs, altitude, neutral site, days into the season, expected mismatch, usual minutes (last 10 games) missing from the projection |
 
 Possessions are estimated from box scores (field goal attempts − offensive rebounds + turnovers + 0.44 × free throw
 attempts), averaged over both teams and scaled to 48 minutes.
@@ -36,7 +36,8 @@ The states are one-step filters. Their learning rates and the share kept between
 ## Arms
 
 Every arm passes through the same weekly ridge head on top of the league level, so they differ only in inputs. The
-penalty is picked each week from {10, 100, 1000} on earlier forecasts.
+penalty is picked each week from {10, 100, 1000} on earlier forecasts. Past games lose half their weight every 365 days.
+The head needs 400 finished games before its first forecast.
 
 | Arm | Inputs | Role |
 | --- | --- | --- |
