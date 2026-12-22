@@ -59,6 +59,8 @@ The v1 wrapper kept the replica for this family, so it has no separate row.
   was selected, and no score in the table moved by more than 0.0001.
 - **Scored code:** `5ba9cab0`. The result file is stamped `de60e5d4` because later families were
   committed while it ran; its code was already loaded.
+- **Rerun:** after the Core6 review's fixes to other families, EPM was run again at `7ac4d28c` to save
+  every arm's game signal. Its ratings and predictions are byte-identical to the run above.
 
 ## xPM+ (#811)
 
