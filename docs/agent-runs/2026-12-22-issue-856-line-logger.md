@@ -23,6 +23,8 @@ separate approval at each step.
 - The closing line follows the plan's literal wording: the last reply before tip decides, with no stepping back to an earlier line.
 - GPT-6.3 Astra's review found eight blockers, all fixed: evidence lost on a cut-off poll or broken reply, games and dates dropping out of the counts, a
   looser closing rule, an unlisted game treated as proof of no line, and an installer that could overwrite a live plist or reuse an old environment.
+- The one focused re-review found two more, fixed and tested but not reviewed again: a stalled reply lost its partial body, and a game moved to another date
+  without a postponed status stayed in the counts.
 - Field names were checked against stored #489 captures by shape and agreement only. No line value was printed.
 
 ## Verification performed

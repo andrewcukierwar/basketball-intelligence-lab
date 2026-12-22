@@ -117,7 +117,7 @@ def _reply(status: int, response: Any) -> Reply:
     headers = {k.lower(): v for k, v in response.headers.items()}
     body, error = b"", None
     try:
-        while chunk := response.read(65536):
+        while chunk := response.read1(65536):  # returns what has arrived, so a stall loses none
             body += chunk
             if len(body) > MAX_BODY_BYTES:
                 error = "TooLarge"
@@ -566,7 +566,8 @@ def delivery_counts(
     """Counts for game dates ``start`` to ``end``: never a line, or whether one moved.
 
     Every date in the window is counted or listed as not assessable, so a gap cannot hide. Games
-    leave only when ESPN calls them off. One that drops off the scoreboard stays, and is listed.
+    leave only when ESPN calls them off or lists them on another date. One that just drops off
+    the scoreboard stays, and is listed.
 
     Forecasts are assumed stamped at the 21:00 ET deadline. A game without a supplied tip uses
     its listed start, which is earlier than the real one, and is counted under
@@ -595,6 +596,9 @@ def delivery_counts(
             latest = _latest(game, snapshots)
             if latest.called_off:
                 counts["games_called_off"] += 1
+                continue
+            if _dropped(game, snapshots) and _moved(game, day, by_day):
+                counts["games_moved"] += 1
                 continue
             if _dropped(game, snapshots):
                 dropped.append(game.event_id)
@@ -628,6 +632,7 @@ def delivery_counts(
         "closing_from_listed_start",
         "both_lines",
         "games_called_off",
+        "games_moved",
         "games_with_an_unreadable_line",
     )
     result: dict[str, Any] = {name: counts[name] for name in names}
@@ -645,6 +650,16 @@ def _dropped(game: Listing, snapshots: Sequence[Snapshot]) -> bool:
     """Whether the date's latest usable reply no longer lists the game."""
     usable = [s.listings for s in snapshots if s.on_time() and s.listings is not None]
     return bool(usable) and game.event_id not in usable[-1]
+
+
+def _moved(game: Listing, day: date, by_day: Mapping[date, Sequence[Snapshot]]) -> bool:
+    """Whether the latest usable reply for another date lists the same game."""
+    return any(
+        other != day
+        and any(game.event_id in (s.listings or {}) for s in snapshots if s.on_time())
+        and not _dropped(game, snapshots)
+        for other, snapshots in by_day.items()
+    )
 
 
 def _latest(game: Listing, snapshots: Sequence[Snapshot]) -> Listing:

@@ -3,8 +3,10 @@ from __future__ import annotations
 import io
 import json
 import os
+import socket
 import subprocess
 import sys
+import threading
 from datetime import UTC, date, datetime, timedelta
 from email.utils import format_datetime
 from http.client import IncompleteRead
@@ -377,7 +379,7 @@ class Response:
         self.chunks = list(chunks)
         self.headers = {"Date": "x"} | ({"Content-Length": str(length)} if length else {})
 
-    def read(self, size):
+    def read1(self, size):
         chunk = self.chunks.pop(0) if self.chunks else b""
         if isinstance(chunk, Exception):
             raise chunk
@@ -391,6 +393,31 @@ def test_a_broken_reply_keeps_its_status_headers_and_partial_body(monkeypatch):
     assert ll._reply(200, Response(b"ab", length=2)).error is None
     monkeypatch.setattr(ll, "MAX_BODY_BYTES", 1)
     assert ll._reply(200, Response(b"ab")).error == "TooLarge"
+
+
+def test_a_stalled_connection_keeps_what_arrived(monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        url = f"http://127.0.0.1:{listener.getsockname()[1]}/"
+        monkeypatch.setattr(ll, "SCOREBOARD_URL", url)
+        monkeypatch.setattr(ll, "TIMEOUT_SECONDS", 0.3)
+        done = threading.Event()
+
+        def serve():
+            connection, _ = listener.accept()
+            with connection:
+                connection.recv(4096)
+                connection.sendall(b"HTTP/1.1 503 Busy\r\nAge: 7\r\nContent-Length: 99\r\n\r\nabc")
+                done.wait(10)
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        try:
+            reply = ll.fetch(ll.scoreboard_url(DAY))
+        finally:
+            done.set()
+            thread.join()
+    assert (reply.status, reply.headers["age"], reply.body) == (503, "7", b"abc")
+    assert reply.error == "TimeoutError"
 
 
 def test_an_incomplete_reply_is_never_used(tmp_path):
@@ -456,6 +483,15 @@ def test_a_called_off_game_leaves_but_a_dropped_one_counts_as_a_miss():
     counts = counted(history(snap(et(10, 12))), now=et(11, 0))
     assert (counts["games"], counts["both_lines"]) == (1, 0)
     assert counts["games_dropped_from_the_scoreboard"] == ["1"]
+
+
+def test_a_game_moved_to_another_date_leaves_its_old_one():
+    later = date(2027, 2, 12)
+    by_day = history(snap(et(10, 12)))
+    by_day[later] = [snap(et(10, 12), event(tip=TIP + timedelta(days=2)), day=later)]
+    counts = counted(by_day, now=et(11, 0))
+    assert (counts["games"], counts["games_moved"]) == (0, 1)
+    assert counts["games_dropped_from_the_scoreboard"] == []
 
 
 def test_dates_with_no_polls_are_reported():

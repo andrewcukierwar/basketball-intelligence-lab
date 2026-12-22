@@ -22,7 +22,7 @@ At about 17 KB per compressed scoreboard, expect up to 8 MB a day, or about 1.3 
 | --- | --- |
 | Closing line | The last reply received before tip decides. If it has no valid line, or is over 15 minutes old, there is no closing line. A request that got no reply at all is passed over. |
 | Opening line | The poll before must be on time, list the game without a line and be at most 15 minutes older. Otherwise the first line is logged but not called the opening line. |
-| Game disappears from the scoreboard | It still counts, as a miss, and its ID is listed. Only a game ESPN marks postponed or cancelled leaves. Check both against the league's notice. |
+| Game disappears from the scoreboard | It still counts, as a miss, and its ID is listed. Only a game that ESPN marks postponed or cancelled, or lists on another date, leaves. Check each against the league's notice. |
 | Market listed as "OFF" | Not a line, and not proof that no line had been posted. |
 | ESPN's own spread fields disagree | Unreadable, so not a line. Nothing is guessed. |
 | Line without a price | Still a line. The rehearsal counts how often this happens. |
