@@ -70,8 +70,9 @@ Games where neither team played the day before: 3,673 earlier and 1,694 later. O
 
 ## What would settle it
 
-Record timed lines and seal v10's forecast at the same moment, then score at least 300 games. That needs the maintainer's approval:
-stored odds are evaluation-only, and live jobs are frozen until after the trial starts.
+Record timed lines and seal v10's forecast before them. **Correction (#783):** this page first said 300 games would be enough. Confirming a
+margin gain this small would take about 6,900. Measuring whether the line later moves toward the forecast needs far fewer, and is the main
+measure in the [proposed test](m12-pure-prospective-plan.md).
 
 ## Reproduce
 

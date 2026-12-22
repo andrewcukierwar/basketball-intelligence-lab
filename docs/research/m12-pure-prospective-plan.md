@@ -1,10 +1,40 @@
-# Plan for a prospective T−30 test of BIL Pure (#783)
+# Protocol for the prospective tests of BIL Pure (#783)
 
-**Status: proposal. Nothing here enrolls a game, installs a job or changes a frozen file.** The
-window and enrollment need maintainer approval. **Original** design unless labelled.
+**Status: proposal, awaiting maintainer approval of the window below.** Merging it approves the design and the window rule. It
+enrolls no game, installs no job, and changes no frozen file or live process. **Original** design unless labelled.
 
-**Recommendation:** use the full 2027-28 regular season as the test, and the rest of 2026-27 only
-to rehearse delivery. A shorter window cannot answer the main question.
+Two separate tests share a season and nothing else:
+
+1. **T−30 cohort:** does v10 beat Ten + Return and the ten-model average 30 minutes before tip?
+2. **Early cohort:** does v10's forecast from the evening before hold information that the betting line only picks up later?
+
+**Recommendation:** use the full 2027-28 regular season for both, and the rest of 2026-27 only to build and rehearse.
+
+## Window spec
+
+| Item | T−30 cohort | Early cohort |
+| --- | --- | --- |
+| First day | first regular-season game date on the league's 2027-28 schedule | same |
+| Last day | last regular-season game date on that schedule | same |
+| Games | every regular-season game; about 1,230 | those where neither team plays the day before; about 850 |
+| Forecast sealed | T−30 to T−25 | 20:30 to 20:45 ET the evening before |
+| Looks at results | one, after the last day | one, after the T−30 decision is sealed |
+| Enrolled now | no | no |
+
+- The two dates and the schedule's SHA-256 are written into the freeze at least 7 days before the first game, then never move. The schedule is not
+  published yet, so this approves the rule that sets the dates. Play-in, playoff, preseason and All-Star games are out. So is any game
+  the league does not count as regular season.
+- If a cohort's burn-in has not passed by the first day, that cohort does not start. The other may.
+
+**Windows considered**
+
+| Window | Games, T−30 | Smallest gain over Ten + Return it can detect | Games, early | Verdict |
+| --- | ---: | ---: | ---: | --- |
+| February 1 to April 11, 2027 | 489 | 0.33 | about 340 | too few, and no live producer exists yet |
+| **Full 2027-28 season** | 1,230 | 0.21 | about 850 | **recommended** |
+| 2027-28 and 2028-29 | 2,460 | 0.15 | about 1,700 | would confirm v10's 0.187 gain, a year later |
+
+# T−30 cohort
 
 ## What is tested
 
@@ -34,7 +64,7 @@ true RMSE gain detected 80% of the time with a two-sided 95% interval.
 - Small steps between v10 and a close relative cannot be confirmed this way. A 0.02 gain would need
   several seasons.
 
-## Why not this season
+## Why the T−30 test is not this season
 
 - #704's burn-in failed: 0 of 28 games were sealed on December 16–18, so at most 86 of 114 can ever
   count against a 95% gate (#724). That result stands and is not waived.
@@ -111,6 +141,82 @@ record.
 - Report how many quotes are missing or stale, and how many games had injury news between T−30 and
   tip. That is where the close has information the forecast could not have.
 
+# Early cohort
+
+**Question.** #833 found that v10, with only day-before injury reports, did better than stored opening lines. Those lines have no posting times,
+so nobody can say which came first. This test records both clocks.
+
+**Evaluation only.** ADR-0084 stays in force. No line is an input, a tuning target or a reason to change a model.
+
+## What is recorded
+
+| Step | Rule | Evidence kept |
+| --- | --- | --- |
+| Forecast | sealed 20:30 to 20:45 ET the evening before, from data received by 20:30 | margin, probability, code, model and input hashes |
+| Outside timestamp | receipt dated by 21:00 ET | RFC 3161 receipt |
+| First line seen | every poll from two days before the game, 10 minutes apart | raw response, its hash, received time, book, spread and price |
+| **Paired line** | the first line **received after** the forecast's outside timestamp, and by 10:00 ET on game day | same |
+| Closing line | the last line received before the actual tip, no more than 15 minutes before it | same |
+
+- **Why the paired line comes after the forecast.** It is a line that still stood once the forecast existed. Comparing with an older
+  opening line would give the forecast a head start.
+- The first line seen is logged for every game and reported. It counts as the opening line only if earlier polls succeeded and showed no line. If it appears after
+  the timestamp, it is also the paired line.
+- 20:30 ET is chosen because teams not playing that day must report injuries by 17:00 local time (**Inferred** from league rules; to be
+  confirmed in rehearsal), which is 20:00 ET on the west coast.
+- One named book for the whole window, fixed in the freeze, from the ESPN feed ADR-0051 already authorises for private evaluation. No averaging, and
+  no switching books when one is missing.
+- v10's evening forecast uses only games final and received by 20:30. It is a different forecast from the T−30 one and is labelled so.
+
+## Isolation
+
+- Its own job, folder, environment, timestamps, denominator and result file. The T−30 job cannot read any of them.
+- Lines go to an evaluation-only store that no forecasting code may import, guarded by the existing lineage tests.
+- Neither cohort can borrow the other's games, repair its gaps or change its rules. One failing does not affect the other.
+- Until the T−30 decision is sealed, only delivery counts may be read. That covers whether a line arrived, not its value.
+- #784's Market-Aware contract covers closing lines of finished games only. These logs are not a source for it.
+
+## Decision rule
+
+**Main measure:** how many points the line moves toward the forecast between the paired and closing lines. If v10 says +6, the line says +3 and
+it closes at +4, that is +1.
+
+1. **Coverage:** at least 95% of games have a sealed, timestamped forecast, and at least 90% have that plus a paired and a closing line. Otherwise "no
+   claim". Games where the forecast equals the paired line have no side; they are counted and listed.
+2. **Confirmed** if the average move toward the forecast is at least 0.20 points and its 95% interval is above zero, resampling weeks
+   (10,000 draws, seed 535).
+3. **"Worse"** if the interval is entirely below zero. **"Inconclusive"** otherwise.
+
+**Reported, never deciding:** the same on games 2 or more points apart; margin RMSE against the paired line; how often the forecast picks the right
+side; the first line seen; games with injury news after the seal.
+
+**What a pass would and would not mean.** It would show that the early forecast holds information the market later adopts. It would **not** show
+profit: that also depends on the price, on betting limits, and on the line still being there.
+
+## Why this measure
+
+**Experimental, and found after seeing #833's results,** on 5,367 rested games with stored opening and closing lines. Intervals are 95%, by week.
+
+| Stored games | Move toward v10's 24-hour forecast | Same, 2+ points apart |
+| --- | --- | --- |
+| 2018-19 to 2022-23 | +0.46 [+0.39, +0.54] | +0.84 [+0.72, +0.97] |
+| 2023-24 to 2025-26 | +0.66 [+0.55, +0.76] | +1.14 [+0.93, +1.34] |
+
+It is above zero in each of the seven seasons that has opening lines, from +0.21 to +0.76.
+
+| Test | Games needed |
+| --- | ---: |
+| Margin RMSE against the line, to confirm the 0.095 gain seen in #833 | about 6,900, or eight seasons |
+| Line movement, if the true effect is half the later-season one | about 340 |
+| Line movement, if it is half the earlier one | about 770 |
+
+- With 850 games, an average move of 0.21 is detected 80% of the time.
+- **This corrects #833,** which said 300 games of margins would settle the question. They would not.
+- The stored result could still be an artefact: if those openers were posted before v10's inputs existed, any later forecast would look
+  prescient. That is exactly what the timed test checks.
+
+# Both cohorts
+
 ## Before enrollment
 
 | Step | Passes when |
@@ -118,7 +224,8 @@ record.
 | Own environment | the job runs from a locked environment that nothing else installs into (#724's cause) |
 | Live inputs | every v10 input has a daily 2027-28 producer whose output matches an offline replay |
 | Timed rehearsal | sealed between T−30 and T−25 on the busiest slate, with measured time and memory |
-| New burn-in | one attempt over dates and games listed before it starts: at least 14 straight days and 100 games, at least 95% complete records |
+| Early rehearsal | 14 days of logging the chosen book: when lines first appear, how often a paired and a closing line exist, and whether a price is given. If fewer than 90% of games would qualify, the clock or book is changed before the freeze, looking at availability only |
+| New burn-in, one per cohort | one attempt over dates and games listed before it starts: at least 14 straight days and 100 games (60 for the early cohort), meeting that cohort's coverage rule |
 | Failure drills | missing report, dead network, bad interpreter, timestamp outage and restore from backup |
 | Independent review | a reviewer who did not write the code signs off on code, rules and freeze |
 | Failed burn-in | reported in full and never trimmed to a passing stretch. A second attempt needs a fixed cause, new listed dates and maintainer approval |
@@ -131,16 +238,28 @@ as is.
 ## Rules that hold throughout
 
 - Games from 2021-22 to 2025-26, and any rehearsal game, earn no prospective credit.
-- No change to the candidate, controls, rules or code during the window. A forced change ends the
-  test and starts a new one.
+- No change to the candidate, controls, rules or code during the window. A forced change ends that
+  cohort's test and starts a new one.
 - Research can continue alongside. New versions wait for the next window.
 
 ## Proposed dates
 
 | Period | Use |
 | --- | --- |
-| January–March 2027 | build live producers and rehearse; no credit |
+| January–March 2027 | build live producers and rehearse; no credit. Line logging can rehearse from February, if approved, as its own job |
 | Late 2026-27 season | burn-in, delivery only, on listed dates. The preseason has too few games for it |
 | Summer 2027 | choose the candidate, review, freeze. A changed delivery path needs a new burn-in |
 | 2027-28 preseason | delivery check of the frozen code; no credit |
 | 2027-28 regular season | the test, first to last scheduled day, if approved |
+
+## What approval covers
+
+| Merging this approves | It does not approve |
+| --- | --- |
+| both cohorts' rules and the window rule | enrolling any game |
+| 2027-28 as the target season | installing or changing any live job, including line logging |
+| ESPN lines as the early cohort's evaluation-only source | using any line as a model input, or changing ADR-0084 |
+
+Installing the logger, passing the burn-ins and the final freeze each need their own written approval.
+
+Sample sizes come from `python -m bil.evaluation.m12_early_power` (early cohort) and the 3,680 sealed v10 forecasts (T−30).
