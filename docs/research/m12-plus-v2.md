@@ -310,3 +310,38 @@ replica on stress.** Stress never chooses a model, so the choice stands and the 
 - **Stability:** year-to-year rating correlation 0.886, against 0.787 for the replica.
 - **Uncertainty:** none. BPM is a formula on box scores and gives no posterior.
 - **Runtime:** 120 seconds. The scored commit is `ccfab00d`.
+
+## ARC+ (#813)
+
+**Decision: advance `no_shot_luck`.** It had the best development score and beat its replica on
+development and stress.
+
+| Arm | Development | Stress | Stress log loss |
+| --- | ---: | ---: | ---: |
+| ARC replica | 13.1202 | 13.8925 | 0.5890 |
+| v1 wrapper (superseded) | 13.1059 | 13.8388 | 0.5870 |
+| `native_replica` (not selectable) | 13.0962 | 13.8428 | 0.5863 |
+| `data_refresh` | 13.0858 | 13.8333 | 0.5857 |
+| `channels` | 13.0778 | not scored |  |
+| **`no_shot_luck`** | **13.0712** | **13.8247** | **0.5850** |
+| `calibrated` | 13.0737 | not scored |  |
+| `full` | 13.0751 | not scored |  |
+| Ten, common head | | 13.7756 | 0.5839 |
+| xRAPM v10 | | 13.7058 | 0.5808 |
+
+- **Against the replica:** −0.049 [−0.082, −0.016] on development and
+  −0.068 [−0.103, −0.031] on stress.
+- **On stress, against the others:** v1 wrapper −0.014 [−0.059, +0.031];
+  Ten +0.049 [−0.022, +0.120]; v10 +0.119 [+0.071, +0.169].
+- **Player possessions, 2022-23 to 2025-26:** no clear change, +0.0026 [−0.0010, +0.0063].
+  Clearly better groups: none. Clearly worse: none.
+- **What helped:** small steps. Counting only blocks as defensive shot making did best, by 0.015 over the
+  same model without it. Separate channel worths and retuned settings helped less, and the two
+  changes did not add up.
+- **Tuning:** none in the selected arm; it keeps the replica's settings.
+- **Resemblance to xRAPM:** the game signal correlates 0.969 with v10's, against
+  0.955 for the replica. Errors correlate 0.9942 with v10's and 0.9888 with Ten's.
+- **Stability:** year-to-year rating correlation 0.917, against 0.915 for the replica.
+- **Uncertainty:** approximate mean standard deviation, 2.11 points per 100, from penalties and exposure
+  alone. It ignores overlap between players.
+- **Runtime:** 1,242 seconds. The scored commit is `ccfab00d`.
