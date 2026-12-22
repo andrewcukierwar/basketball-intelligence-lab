@@ -109,17 +109,35 @@ def constrained_weights(
 
 
 def stacking_weights(density: FloatArray, pseudo: float) -> FloatArray:
-    """Simplex weights with the highest mixture log score under a uniform Dirichlet prior."""
-    k = density.shape[1]
+    """Simplex weights with the highest mixture log score under a uniform Dirichlet prior.
+
+    Damped Newton on sum(log(D w)) + a sum(log(w)) - (n + ka) sum(w), a = pseudo / k, whose
+    maximum sums to one by itself. Raises unless it converges.
+    """
+    n, k = density.shape
+    prior, total = pseudo / k, n + pseudo
     w = np.full(k, 1.0 / k)
-    for _ in range(2000):
-        part = density * w
-        part /= part.sum(axis=1, keepdims=True)
-        new = (part.sum(axis=0) + pseudo / k) / (len(density) + pseudo)
-        if float(np.max(np.abs(new - w))) < 1e-10:
-            return np.asarray(new)
-        w = new
-    return np.asarray(w)
+
+    def value(v: FloatArray) -> float:
+        return float(np.log(density @ v).sum() + prior * np.log(v).sum() - total * v.sum())
+
+    now = value(w)
+    for _ in range(200):
+        ratio = density / (density @ w)[:, None]
+        slope = ratio.sum(axis=0) + prior / w - total
+        step = np.linalg.solve(ratio.T @ ratio + np.diag(prior / w**2), slope)
+        gain = float(slope @ step)  # twice the improvement still available
+        if gain < 1e-9:
+            w = w + step  # one full step from here is accurate to rounding
+            return np.asarray(w / w.sum())
+        size = 1.0
+        while np.min(w + size * step) <= 0 or value(w + size * step) < now + 0.1 * size * gain:
+            size /= 2.0
+            if size < 1e-12:
+                raise ValueError("stacking weights did not converge")
+        w = w + size * step
+        now = value(w)
+    raise ValueError("stacking weights did not converge")
 
 
 # --- members -----------------------------------------------------------------------------
@@ -175,11 +193,11 @@ class Member:
 
 
 def possession_evidence(
-    poss: Possessions, members: Sequence[Member]
+    poss: Possessions, members: Sequence[Member], early_games: Sequence[int]
 ) -> tuple[list[int], FloatArray, FloatArray, float]:
     """Per day: Gram and moment of [members' lineup sums, 1] on points net of game context.
 
-    Context effects and the noise level come from seasons before the first one served.
+    The first axis is all games, then ``early_games`` alone. Context effects and the noise level come from seasons before the first one served.
     """
     context = np.column_stack([np.ones(poss.y.size), poss.context, poss.playoff])
     early = poss.season < FIRST_SEASON
@@ -188,13 +206,15 @@ def possession_evidence(
     noise = float(gap[early].var())
     days = sorted(members[0].dense)
     k = len(members) + 1
-    gram, moment = np.zeros((len(days), k, k)), np.zeros((len(days), k))
+    gram, moment = np.zeros((2, len(days), k, k)), np.zeros((2, len(days), k))
+    opening = np.isin(poss.game, np.array(early_games, dtype=np.int64))
     for i, day in enumerate(days):
         lo, hi = poss.rows(day, day + 1)
         x = np.column_stack(
             [*(lineup_sum(poss, lo, hi, *m.dense[day]) for m in members), np.ones(hi - lo)]
         )
-        gram[i], moment[i] = x.T @ x, x.T @ gap[lo:hi]
+        for part, rows in enumerate((np.ones(hi - lo, dtype=bool), opening[lo:hi])):
+            gram[part, i], moment[part, i] = x[rows].T @ x[rows], x[rows].T @ gap[lo:hi][rows]
     return days, gram, moment, noise
 
 
@@ -211,13 +231,13 @@ class Blender:
             fr.arm_signal(shared, m.adapter, m.adapter.model_id) for m in members.values()
         ])  # fmt: skip
         self.days, self.gram, self.moment, self.noise = possession_evidence(
-            poss, list(members.values())
+            poss,
+            list(members.values()),
+            [int(g.game_id) for g in games if shared.gnum_map[g.game_id] <= EARLY_GAMES],
         )
         self.y = np.array([g.margin for g in games], dtype=float)
         self.known = np.array([g.known_ord for g in games])
         self.early = np.array([shared.gnum_map[g.game_id] <= EARLY_GAMES for g in games], float)
-        early_days = {g.day.toordinal() for g, e in zip(games, self.early, strict=True) if e}
-        self.day_early = np.array([d in early_days for d in self.days])
         self.member_forecasts = [fr.forecast(shared, s) for s in self.signals.T]
         self.margins = np.column_stack(
             [[f[g.game_id].margin for g in games] for f in self.member_forecasts]
@@ -230,16 +250,14 @@ class Blender:
         ]
 
     def evidence(
-        self, stop: int, at: Any, rows: Any = None
+        self, stop: int, at: Any, early: bool = False
     ) -> tuple[FloatArray, FloatArray, float]:
         """Information and raw score of member columns ``at`` from days before ``stop``.
 
         The league level is a free intercept and is projected out.
         """
-        used = np.array(self.days) < stop
-        if rows is not None:
-            used &= rows
-        gram, moment = self.gram[used].sum(axis=0), self.moment[used].sum(axis=0)
+        used, part = np.array(self.days) < stop, int(early)
+        gram, moment = self.gram[part, used].sum(axis=0), self.moment[part, used].sum(axis=0)
         count = float(gram[-1, -1])
         if count == 0.0:
             return np.zeros((len(at), len(at))), np.zeros(len(at)), 0.0
@@ -285,7 +303,7 @@ class Blender:
                 continue
             weights[w] = posterior_weights(information, gap, base, spread)
             if mode == "context":
-                info, raw, few = self.evidence(monday, at, self.day_early)
+                info, raw, few = self.evidence(monday, at, early=True)
                 if few >= MIN_ROWS:
                     left = raw - info @ weights[w]
                     spread = spread_by_evidence(info, left)
@@ -373,7 +391,7 @@ def run(
             for m in ("margin_rmse", "win_log_loss")}
         for k, f in forecasts.items()
     }  # fmt: skip
-    final = sets[-1]
+    final = "all10" if "all10" in sets else sets[-1]  # Core6 is only ever a comparison
     chosen = min((k for k in dev if k.startswith(final)), key=lambda k: dev[k]["margin_rmse"])
     picked = detail[chosen]
     mode = chosen.split("_", 1)[1]
@@ -392,10 +410,9 @@ def run(
         }
     mondays = [min(games[i].day.toordinal() for i in rows) for rows in blender.weeks]
 
-    def weight_on(day: int) -> FloatArray:
+    def weight_on(day: int) -> FloatArray:  # dated ratings leave out `context`'s game-level shift
         at = max(int(np.searchsorted(mondays, day, side="right")) - 1, 0)
-        early = blender.day_early[np.searchsorted(blender.days, day)]
-        return np.asarray(picked["weights"][at] + early * picked["shifts"][at])
+        return np.asarray(picked["weights"][at])
 
     adapters["ensemble"] = blended_adapter(members, picked["names"], weight_on)
     adapters["equal"] = blended_adapter(
@@ -425,6 +442,7 @@ def run(
                 "weekly_sd": dict(
                     zip(d["names"], d["weights"].std(axis=0).round(4).tolist(), strict=True)
                 ),
+                "largest_early_season_shift": float(np.abs(d["shifts"]).max()),
                 "largest_weekly_move": float(np.abs(np.diff(d["weights"], axis=0)).sum(1).max()),
                 "weeks_with_a_negative_weight": float((d["weights"] < 0).any(axis=1).mean()),
             }

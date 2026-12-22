@@ -244,38 +244,39 @@ development and stress.
 
 ## LEBRON+ (#818)
 
-**Decision: advance `full`.** It had the best development score by a clear margin.
+**Decision: advance `full`.** It had the best development score. These are the rerun's
+numbers, after the ensemble review's fixes (protocol section 11.13). The first run made the same
+choice, with 13.0521 on development and 13.7430 on stress.
 
 | Arm | Development | Stress | Stress log loss |
 | --- | ---: | ---: | ---: |
 | LEBRON replica | 13.3253 | 13.9432 | 0.5917 |
 | v1 wrapper (superseded) | 13.2356 | 13.8935 | 0.5890 |
-| `native_replica` (not selectable) | 13.3096 | 13.8751 | 0.5881 |
-| `data_refresh` | 13.1815 | 13.8091 | 0.5854 |
-| `roles` | 13.1694 | not scored |  |
-| `lineup` | 13.1339 | not scored |  |
-| `pooled` | 13.0872 | not scored |  |
-| **`full`** | **13.0521** | **13.7430** | **0.5828** |
+| `native_replica` (not selectable) | 13.3074 | 13.8782 | 0.5881 |
+| `data_refresh` | 13.1801 | 13.8072 | 0.5853 |
+| `roles` | 13.1984 | not scored |  |
+| `lineup` | 13.1330 | not scored |  |
+| `pooled` | 13.0860 | not scored |  |
+| **`full`** | **13.0587** | **13.7387** | **0.5824** |
 | Ten, common head | | 13.7756 | 0.5839 |
 | xRAPM v10 | | 13.7058 | 0.5808 |
 
-- **Against the replica:** −0.273 [−0.377, −0.172] on development and
-  −0.200 [−0.288, −0.115] on stress.
-- **On stress, against the others:** v1 wrapper −0.150 [−0.236, −0.069];
-  Ten −0.033 [−0.097, +0.030]; v10 +0.037 [−0.005, +0.081].
-- **Player possessions, 2022-23 to 2025-26:** better than the replica, −0.0222 [−0.0299, −0.0145].
+- **Against the replica:** −0.267 [−0.372, −0.166] on development and
+  −0.204 [−0.291, −0.120] on stress.
+- **On stress, against the others:** v1 wrapper −0.155 [−0.239, −0.073];
+  Ten −0.037 [−0.101, +0.026]; v10 +0.033 [−0.013, +0.080].
+- **Player possessions, 2022-23 to 2025-26:** better than the replica, −0.0173 [−0.0252, −0.0094].
   Clearly better groups: new lineups, rookies, young players, older players, players who changed team. Clearly worse: none.
-- **What helped:** every step: newer inputs, refit weights with a fitted replacement level, nonlinear
-  lineup terms and possessions from earlier seasons, which gave the most.
-- **Tuning:** a 365-day half-life and penalties of 2,000 for offence and 4,000 for defence, against this
-  season only and 3,000/3,000.
-- **Resemblance to xRAPM:** the game signal correlates 0.968 with v10's, against
-  0.885 for the replica. Errors correlate 0.9941 with v10's and 0.9908 with Ten's.
-- **Stability:** year-to-year rating correlation 0.882, against 0.763 for the replica.
-- **Uncertainty:** mean posterior standard deviation of the RAPM, 2.56 points per 100. The run's own
-  record shows 0.022 because it left out the possession noise. That value is rescaled here and the
-  code is fixed; ratings and scores are unaffected.
-- **Runtime:** 1,192 seconds. The scored commit is `ccfab00d`.
+- **What helped:** tuning the window and penalties together (`pooled`), newer inputs and nonlinear lineup
+  terms. Refit weights alone (`roles`) were worse than the published ones; they helped only with the rest.
+- **Tuning:** a 365-day half-life and penalties of 1,000 for offence and 2,000 for defence, against this
+  season only and 3,000/3,000. The offence penalty, and the 4,000-possession padding towards
+  replacement level, are the edge of their grids, so better values may lie outside.
+- **Resemblance to xRAPM:** the game signal correlates 0.965 with v10's, against
+  0.885 for the replica. Errors correlate 0.9933 with v10's and 0.9905 with Ten's.
+- **Stability:** year-to-year rating correlation 0.861, against 0.763 for the replica.
+- **Uncertainty:** mean posterior standard deviation of the RAPM, 3.23 points per 100.
+- **Runtime:** 916 seconds. The scored commit is `eb1b6674`.
 
 ## BPM+ (#813)
 
@@ -349,28 +350,29 @@ development and stress.
 ## PIPM+ (#819)
 
 **Decision: advance `recency`.** It had the best development score and beat its replica on
-development and stress.
+development and stress. These are the rerun's numbers, after the ensemble review's fix (protocol
+section 11.13). No score moved by more than 0.0002 from the first run.
 
 | Arm | Development | Stress | Stress log loss |
 | --- | ---: | ---: | ---: |
 | PIPM replica | 13.5583 | 14.0129 | 0.5938 |
 | v1 wrapper (superseded) | 13.4680 | 13.9457 | 0.5912 |
-| `native_replica` (not selectable) | 13.4688 | 13.9035 | 0.5882 |
-| `data_refresh` | 13.1956 | 13.8126 | 0.5851 |
+| `native_replica` (not selectable) | 13.4687 | 13.9034 | 0.5882 |
+| `data_refresh` | 13.1955 | 13.8124 | 0.5851 |
 | `refit` | 13.2080 | not scored |  |
-| **`recency`** | **13.1632** | **13.8166** | **0.5850** |
-| `full` | 13.1772 | not scored |  |
+| **`recency`** | **13.1631** | **13.8165** | **0.5850** |
+| `full` | 13.1771 | not scored |  |
 | Ten, common head | | 13.7756 | 0.5839 |
 | xRAPM v10 | | 13.7058 | 0.5808 |
 
-- **Against the replica:** −0.395 [−0.706, −0.191] on development and
+- **Against the replica:** −0.395 [−0.706, −0.192] on development and
   −0.196 [−0.277, −0.119] on stress.
 - **On stress, against the others:** v1 wrapper −0.129 [−0.205, −0.057];
-  Ten +0.041 [−0.025, +0.109]; v10 +0.111 [+0.051, +0.170].
+  Ten +0.041 [−0.025, +0.109]; v10 +0.111 [+0.050, +0.170].
 - **Player possessions, 2022-23 to 2025-26:** better than the replica, −0.0233 [−0.0302, −0.0169].
   Clearly better groups: new lineups, rookies, young players, older players, players who changed team. Clearly worse: none.
 - **What helped:** the new-player line and a padded team target gave most of the gain. Pooling seasons
-  gave the best development score, but on stress `data_refresh` without it did as well (13.8126).
+  gave the best development score, but on stress `data_refresh` without it did as well (13.8124).
   Learned weights did not help.
 - **Tuning:** on/off numbers pooled with a half-life of one season, and twice the published minutes for
   regressing low-minute players.
@@ -378,4 +380,4 @@ development and stress.
   0.816 for the replica. Errors correlate 0.9889 with v10's and 0.9895 with Ten's.
 - **Stability:** year-to-year rating correlation 0.874, against 0.762 for the replica.
 - **Uncertainty:** none. PIPM is a formula and gives no posterior.
-- **Runtime:** 170 seconds. The scored commit is `ccfab00d`.
+- **Runtime:** 245 seconds. The scored commit is `eb1b6674`.

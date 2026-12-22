@@ -377,7 +377,7 @@ shrunk toward that prior.
 | Arm | Box prior | RAPM |
 | --- | --- | --- |
 | `native_replica` | published weights, this season's rates | this season; 3,000/3,000 |
-| `data_refresh` | published weights on rates decayed over 365 days; archetypes add lagged play types and pull-up shooting, with six defensive archetypes for defence; a rookie line for new players | same |
+| `data_refresh` | published weights on rates decayed over 365 days; archetypes add lagged play types and the shares of shots taken with no dribbles and with seven or more, with six defensive archetypes for defence; a rookie line for new players | same |
 | `roles` | offence and defence weights refit separately, with archetypes and archetype-by-rate terms; tracking on what they miss; low-evidence players shrink to a fitted replacement level | same |
 | `lineup` | as `data_refresh` | adds game context and six nonlinear lineup terms (spacing, usage, size and rim protection) |
 | `pooled` | as `data_refresh` | tuned: this season only, or {365, 730, 1,460}-day decay; {1, 2, 4, 8 thousand} on each side |
@@ -474,7 +474,7 @@ blends the members' player ratings and runs the common head once on the blend.
 | `ridge` | Bayesian regression of possession points, net of game context, on the members' lineup sums; normal prior around equal weights; weights may be negative |
 | `constrained` | the same posterior, maximised over nonnegative weights that sum to one |
 | `stacking` | nonnegative weights that maximise the log score of the mixture of member game forecasts, uniform Dirichlet prior; applied to the ratings |
-| `context` | `ridge` plus a second set of weights for each team's first 20 games of a season |
+| `context` | `ridge` plus a second set of weights for games early in a season: the two teams' average game number is 20 or less |
 
 - **Prior strength:** `ridge`, `constrained` and `context` take the standard deviation from
   {0.01, 0.03, 0.1, 0.3, 1.0} with the highest marginal likelihood each week. `stacking` takes 10,
@@ -511,3 +511,22 @@ scored and are rerun; their first results stay in the report. No grid or arm cha
 | All | a height could come from a later roster | a height counts from its first listed roster |
 
 EPM and EI use none of this code. LEBRON and BPM take the dated heights too.
+
+### 11.13 Corrections after the ensemble review
+
+A second independent review (2026-12-21) covered LEBRON, BPM, ARC, PIPM and the ensemble. LEBRON, PIPM and
+the ensemble had been scored, so they are rerun and both sets of numbers are reported. No grid, arm or
+selection rule changed.
+
+| Part | Error | Fix |
+| --- | --- | --- |
+| LEBRON | archetypes and targets used to fit padding came from the whole season | both come from the first half |
+| LEBRON | the replacement padding was chosen on seasons its weights had been fitted to | each season is forecast by weights from the seasons before it |
+| PIPM | on a possession split by a substitution, a player's own shot counted in full against his part of the possession | his shot is credited by the same share |
+| Ensemble | `stacking` stopped after 2,000 steps, short of the best weights when members are alike | a Newton solve that must converge |
+| Ensemble | `context` learned its early weights from every game on a day with any early game | early games only; dated ratings leave the shift out |
+| Ensemble | Core6 could be selected if named last on the command line | it never can |
+
+One finding was not adopted. OpenRAPM trains its box prior on older seasons using heights listed any time
+before the served season, not before each training row. Those heights are known before the ratings are
+served. No player's height first appears after his first roster listing.

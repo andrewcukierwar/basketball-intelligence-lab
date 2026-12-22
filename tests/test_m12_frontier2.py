@@ -65,3 +65,18 @@ def test_stacking_finds_the_sharper_member_and_prior_pulls_to_equal() -> None:
     density = np.exp(-0.5 * gaps**2)
     assert f2.stacking_weights(density, 10.0)[0] > 0.95
     assert f2.stacking_weights(density, 1e9) == pytest.approx([0.5, 0.5], abs=1e-3)
+
+
+def test_stacking_reaches_the_optimum_for_nearly_identical_members() -> None:
+    w = f2.stacking_weights(np.tile([1.002, 1.0], (5000, 1)), 10.0)
+    assert w[0] == pytest.approx(0.706900, abs=1e-6)
+
+
+def test_stacking_matches_the_slow_fixed_point() -> None:
+    density = np.random.default_rng(3).gamma(2.0, 1.0, (800, 4))
+    w = np.full(4, 0.25)
+    for _ in range(20_000):
+        part = density * w
+        part /= part.sum(axis=1, keepdims=True)
+        w = (part.sum(axis=0) + 100.0 / 4) / 900.0
+    assert f2.stacking_weights(density, 100.0) == pytest.approx(w, abs=1e-8)
