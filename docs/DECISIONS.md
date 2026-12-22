@@ -1638,3 +1638,13 @@ V2 remains the event source of record.
 - **Evidence.** Nine of ten families clearly beat their replicas on stress; BPM+ is clearly worse. The ensemble scores 13.7290 on stress, against 13.7058 for xRAPM v10 and 13.7514 for the first ensemble. Neither difference is clear.
 - **Consequence.** v10 stays the research reference. Nothing is promoted, installed or enrolled, and nothing earns prospective credit.
 - **Links:** [protocol](research/m12-frontier-protocol.md), [families](research/m12-plus-v2.md), [ensemble](research/m12-frontier-ensemble-v2.md), ADR-0045, ADR-0068
+
+## ADR-0093 — Proposed: a separate store and contract for lagged closing spreads (#784)
+
+- **December 21, 2026 · Status: Proposed, not in force.** It needs an explicit maintainer decision. ADR-0084 still allows stored odds for evaluation only.
+- **Question.** May a separate Market-Aware model learn from closing spreads of earlier, finished games?
+- **Proposal.** Allow one source, the pinned Odds API consensus closing spread, for private noncommercial research in its own store. It is the only stored source with quote times and covers 97–100% of games in each scored season. Its publisher says the open license does not cover the odds, so the maintainer must accept or refuse that rights position.
+- **Guardrails.** Lines count only for games final before a refresh on the forecast day; doubtful times, revisions and values are rejected. Pure forecasts are sealed and read one way. Market-informed output is labelled and cannot be loaded as Pure. `bil.market_aware` ships with an empty approved list and synthetic tests only.
+- **Alternatives.** All stored sources, a paid source, live capture only, or stop.
+- **Unchanged:** ADR-0001, ADR-0051, ADR-0084, the evaluation-only stores and their lineage tests, v10 and the trial pins.
+- **Links:** [contract](research/m12-market-aware-contract.md), [odds record](research/market-odds-history-671.md), [#784](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/784)
