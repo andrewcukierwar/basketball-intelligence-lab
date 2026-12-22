@@ -274,6 +274,29 @@ def _sum_by_player(player: IntArray, values: FloatArray, size: int) -> FloatArra
     return out
 
 
+def rookie_line(players: Players, season: int) -> FloatArray:
+    """Draft slot, age and last college season, all known before the season."""
+    out = np.zeros((players.ids.size, 13))
+    age = players.age(date(season, 10, 1).toordinal())
+    out[:, 0] = np.log(UNDRAFTED)
+    out[:, 1] = np.where(np.isfinite(age), age, 23.0)
+    out[:, 2] = np.isnan(age)
+    for i, player in enumerate(players.ids.tolist()):
+        drafted = players.draft.get(player)
+        if drafted is not None and drafted[0] <= season:
+            out[i, 0] = np.log(drafted[1])
+        college = players.ncaa.get(player)
+        if college is not None and college[0] <= season:
+            poss, pts, orb, drb, ast, stl, blk, tov, fgm, fga, tpm, tpa, ftm, fta = college[1]
+            per = 100.0 / (poss + 200.0)
+            out[i, 3:] = [
+                1.0, per * pts, per * (orb + drb), per * ast, per * stl, per * blk,
+                per * tov, (fgm + 0.5 * tpm + 25) / (fga + 50), tpa / (fga + 50),
+                (ftm + 14) / (fta + 20),
+            ]  # fmt: skip
+    return out
+
+
 @dataclass
 class SeasonModel:
     box: tuple[Any, Any]
@@ -379,29 +402,6 @@ class Pipeline:
         parts.append(_sum_by_player(self.season_player[at], self.season_values[at], size))
         return parts[0], parts[1], parts[2]
 
-    def rookie_line(self, season: int) -> FloatArray:
-        """Draft slot, age and last college season, all known before the season."""
-        players = self.players
-        out = np.zeros((players.ids.size, 13))
-        age = players.age(date(season, 10, 1).toordinal())
-        out[:, 0] = np.log(UNDRAFTED)
-        out[:, 1] = np.where(np.isfinite(age), age, 23.0)
-        out[:, 2] = np.isnan(age)
-        for i, player in enumerate(players.ids.tolist()):
-            drafted = players.draft.get(player)
-            if drafted is not None and drafted[0] <= season:
-                out[i, 0] = np.log(drafted[1])
-            college = players.ncaa.get(player)
-            if college is not None and college[0] <= season:
-                poss, pts, orb, drb, ast, stl, blk, tov, fgm, fga, tpm, tpa, ftm, fta = college[1]
-                per = 100.0 / (poss + 200.0)
-                out[i, 3:] = [
-                    1.0, per * pts, per * (orb + drb), per * ast, per * stl, per * blk,
-                    per * tov, (fgm + 0.5 * tpm + 25) / (fga + 50), tpa / (fga + 50),
-                    (ftm + 14) / (fta + 20),
-                ]  # fmt: skip
-        return out
-
     def _rookies(self, season: int, box: tuple[Any, ...]) -> tuple[Any, Any]:
         """First-season box SPM on pre-NBA information, earlier debut classes only."""
         x, y, w = [], [], []
@@ -414,7 +414,7 @@ class Pipeline:
                 minlength=self.players.ids.size,
             )
             keep = (self.first_season == debut) & (seen >= LABEL_MIN_POSSESSIONS)
-            x.append(self.rookie_line(debut)[keep])
+            x.append(rookie_line(self.players, debut)[keep])
             y.append(np.column_stack([apply(box[k], line[keep]) for k in (0, 1)]))
             w.append(np.sqrt(seen[keep]))
         design, target, weight = np.concatenate(x), np.concatenate(y), np.concatenate(w)
@@ -465,7 +465,7 @@ class Pipeline:
             seen = career.advance(day)[:, 0]
             lines = tracking_line(rich[0].advance(day), rich[1].advance(day), seasonal.advance(day))
             if rookie_season != season:
-                x = self.rookie_line(season)
+                x = rookie_line(self.players, season)
                 rookie = np.column_stack([apply(model.rookie[j], x) for j in (0, 1)])
                 rookie_season = season
             trust = (seen / (seen + ROOKIE_POSSESSIONS))[:, None]

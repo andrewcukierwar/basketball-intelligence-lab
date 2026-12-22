@@ -269,3 +269,51 @@ impact (box DPM), then a decayed RAPM centred on box DPM.
 | `full` | as `shocks` | as `data_refresh` | same grid, tuned separately |
 
 Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
+
+### 11.4 OpenRAPM+ v2 (#815)
+
+OpenRAPM's own form: offence and defence read from two fits with different luck-adjusted responses,
+a boosted box prior trained on career RAPM and never applied by a model that saw the player, and
+prior scales estimated inside a single-season ridge.
+
+- **Prior:** labels are career RAPM (penalty 40,000) on seasons from 2003-04 to the one before, with
+  the penalty's shrinkage undone on both sides above 4,444 possessions; the replica does so on
+  defence.
+  Rows are careers, one- to three-season chunks and the first quarter and half of seasons. Three
+  bags of five player-disjoint folds. A served row is last season plus this season to date.
+- **Scales:** the mean of up to eight past seasons' fitted scales until a quarter of the season,
+  moving to the fitted scale by three quarters.
+- **Responses:** offence removes free-throw luck; defence also removes 75% of three-point luck.
+- **Not rebuilt from the replica:** the second "Box Adj" prior, the post-fit shrink, player weight
+  and the last-two-seconds luck exception. The replica stays the comparator for those.
+
+| Arm | Change from the arm it builds on |
+| --- | --- |
+| `native_replica` | box features only; 13,037 on both sides; this season's possessions |
+| `data_refresh` | adds tracking, matchup and lagged Synergy, shot-split and hustle inputs to the prior |
+| `responses` | `data_refresh` with the share of three- and two-point luck removed on each side chosen from {0, 25, 50, 75, 100%}, one at a time |
+| `window` | `data_refresh` with this season only or a {365, 730, 1,460}-day half-life, and penalties {3, 6.5, 13.037, 26 thousand} per side within a factor of about two of each other |
+| `adaptive` | `window` with the penalty scaled by ((career possessions + 2,000) / 10,000)^g, g in {−0.5, −0.25, 0, 0.25, 0.5} |
+| `hierarchical` | `adaptive` with the chosen responses and current-season team effects, penalty {500, 2,000, 8,000, 32,000}; a player carries a fifth of his team's effect |
+
+Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.
+
+### 11.5 EI+ v2 (#816)
+
+EI's own form: context fitted alone on a fixed trailing window and removed, the box prior of the ten
+players offset, then a ridge on the remainder. Rows in the window have equal weight.
+
+- **Replica box prior:** raw rates over last season and this one, trained on prior-free RAPM over
+  the same two seasons, for windows ending before the served season.
+- **Known differences:** the context stage also has playoff and season terms.
+
+| Arm | Box prior | Window and penalties |
+| --- | --- | --- |
+| `native_replica` | as the replica | 730 days, 8,000/8,000, refit daily |
+| `data_refresh` | adds what tracking, matchups and lagged season data explain, and a rookie prior from draft, age and college | same |
+| `forward` | trained to predict the *next* season's RAPM from the decayed career line, age and experience, with pre-NBA inputs for new players; keeps the tracking part | same |
+| `window` | as `data_refresh` | tuned: {365, 730, 1,095, 1,460} days, flat or linearly tapered, {2, 4, 8, 16 thousand} per side within a factor of two |
+| `weekly` | as `data_refresh` | as `data_refresh`, refit every seven days |
+| `full` | as `forward` | same grid as `window`, tuned separately |
+
+Tuning is by error on actual points over the next seven days, 2018-19 to 2020-21.

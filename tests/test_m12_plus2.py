@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from bil.evaluation.m12_plus2 import export_ratings
-from bil.models.plus2 import darko, epm, xpm
+from bil.models.plus2 import darko, ei, epm, openrapm, xpm
 from bil.models.plus2.data import (
     CONTEXT,
     HUSTLE,
@@ -275,3 +275,63 @@ def test_age_weights_sum_to_one_and_interpolate() -> None:
     np.testing.assert_allclose(weights.sum(axis=1), 1.0)
     assert weights[1, 0] == pytest.approx(0.5)
     assert weights[3, -1] == 1.0
+
+
+def test_scaled_ridge_matches_direct_solutions_for_free_and_held_scales() -> None:
+    poss = _panel()
+    rng = np.random.default_rng(5)
+    y = np.column_stack([poss.y, poss.y + rng.normal(0, 20, poss.y.size)])
+    extra = np.ones((poss.y.size, 1))
+    normal = Normal(poss, y, np.ones(poss.y.size), extra, None)
+    normal.advance(738060)
+    prior = np.zeros((28, 2))
+    prior[:14, 0], prior[14:, 1] = rng.normal(0, 3, 14), rng.normal(0, 3, 14)
+    penalty, fixed = np.full(28, 30.0), np.array([0.5])
+    ridge = openrapm.ScaledRidge(normal, prior, penalty, fixed)
+    x = design(poss, 0, poss.y.size, extra).toarray()
+    wide = np.column_stack([x, x[:, :28] @ prior])
+    system = wide.T @ wide + np.diag(np.r_[penalty, fixed, 1e-6, 1e-6])
+    direct = np.linalg.solve(system, wide.T @ y)
+    scale = ridge.free_scale()
+    np.testing.assert_allclose(scale, [direct[29, 0], direct[30, 1]], rtol=1e-6)
+    held = np.array([0.7, 1.2])
+    theta, level = ridge.ratings(held)
+    expected, base, _ = normal.solve(prior @ held, penalty, fixed)
+    np.testing.assert_allclose(theta, expected, atol=1e-8)
+    np.testing.assert_allclose(level, base, atol=1e-8)
+
+
+@pytest.mark.parametrize("taper", [False, True])
+def test_window_gram_matches_direct_weights(taper: bool) -> None:
+    poss = _panel()
+    extra = np.column_stack([np.ones(poss.y.size), poss.context[:, 0]])
+    rows = ei.WindowRidge(poss, extra, ei.Window(20, taper))
+    rows.at(738030)
+    day = 738045
+    gram, moment = rows.at(day)
+    x = design(poss, 0, poss.y.size, extra).toarray()
+    age = day - poss.day
+    w = np.where((age >= 1) & (age <= 20), 1.0 - age / 20 if taper else 1.0, 0.0)
+    np.testing.assert_allclose(gram, x.T @ (x * w[:, None]), atol=1e-6)
+    np.testing.assert_allclose(moment, x.T @ (w * poss.y), atol=1e-6)
+
+
+def test_two_stage_removes_context_before_the_prior_offset_ridge() -> None:
+    poss = _panel()
+    extra = np.column_stack([np.ones(poss.y.size), poss.context[:, 0]])
+    x = design(poss, 0, poss.y.size, extra).toarray()
+    people, z = x[:, :28], x[:, 28:]
+    prior, penalty, small = np.linspace(-2, 2, 28), np.full(28, 60.0), np.full(2, 1e-3)
+    theta, context, spread = ei.two_stage(
+        x.T @ x, x.T @ poss.y, 28, prior, penalty, small, variance=True
+    )
+    gamma = np.linalg.solve(z.T @ z + np.diag(small), z.T @ poss.y)
+    left = poss.y - z @ gamma - people @ prior
+    wide = np.column_stack([people, np.ones(poss.y.size)])
+    inverse = np.linalg.inv(wide.T @ wide + np.diag(np.r_[penalty, 1e-3]))
+    step = inverse @ wide.T @ left
+    np.testing.assert_allclose(theta, prior + step[:28], atol=1e-7)
+    np.testing.assert_allclose(context, gamma + [step[28], 0.0], atol=1e-7)
+    i = np.arange(14)
+    total = inverse[i, i] + inverse[i + 14, i + 14] + 2 * inverse[i, i + 14]
+    np.testing.assert_allclose(spread, total, atol=1e-9)
