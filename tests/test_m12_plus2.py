@@ -597,18 +597,50 @@ def test_pipm_teammate_luck_leaves_the_players_own_shots_alone() -> None:
     # on court: team 100 FTA 70 FTM, own 40/36; season team 300 FTA 240 FTM, own the same 40/36
     adjusted = pipm.luck_points(
         pts=np.array([500.0]), on=np.array([[100.0, 70.0, 0.0, 0.0]]),
-        own=np.array([[40.0, 36.0, 0.0, 0.0]]), season=np.array([[300.0, 240.0, 0.0, 0.0]]),
+        own_on=np.array([[40.0, 36.0, 0.0, 0.0]]), own=np.array([[40.0, 36.0, 0.0, 0.0]]),
+        season=np.array([[300.0, 240.0, 0.0, 0.0]]),
         last=np.array([0.76, 0.35]), pads=np.zeros(2), regress_threes=True,
     )  # fmt: skip
     teammates = 204.0 / 260.0
     np.testing.assert_allclose(adjusted, 500.0 + 60.0 * teammates - 34.0)
 
 
+def test_pipm_split_possession_credits_the_shooter_by_share() -> None:
+    # possession 0 is split between two lineups; player 1 plays the first 40%, player 7 both
+    owner, share = np.array([0, 0, 1]), np.array([0.4, 0.6, 1.0])
+    line = np.array([[1, 2, 3, 4, 7], [2, 3, 4, 5, 7], [1, 2, 3, 4, 5]])
+    row, shooter = np.array([0, 0, 1, 1]), np.array([1, 7, 1, 7])
+    got = pipm.shooter_share(owner, line, share, row, shooter)
+    np.testing.assert_allclose(got, [0.4, 1.0, 1.0, 0.0])
+    # his own free throw on 40% of a possession leaves nothing to adjust
+    point = np.array([[1.0, 1.0, 0.0, 0.0]])
+    adjusted = pipm.luck_points(
+        pts=np.array([0.4]), on=0.4 * point, own_on=0.4 * point, own=point,
+        season=np.array([[50.0, 30.0, 0.0, 0.0]]), last=np.array([0.76, 0.35]),
+        pads=np.array([10.0, 10.0]), regress_threes=True,
+    )  # fmt: skip
+    np.testing.assert_allclose(adjusted, 0.4)
+
+
+def test_lebron_padding_is_fitted_from_the_first_half_only() -> None:
+    rng = np.random.default_rng(6)
+    member = rng.dirichlet(np.ones(2), 30)
+    early, late = (np.abs(rng.normal(50, 10, (30, 17))) for _ in range(2))
+    seen: list[np.ndarray] = []
+    real = lebron.role_means
+    try:
+        lebron.role_means = lambda m, c: seen.append(c) or real(m, c)  # type: ignore[assignment]
+        lebron.fit_pads(member, early, late)
+    finally:
+        lebron.role_means = real
+    np.testing.assert_array_equal(seen[0], early)
+
+
 def test_pipm_worked_example_from_the_source() -> None:
     # Goldstein's 2016-17 Leonard example: 780 on-court teammate threes, 326 made; 1,533 in the season
     own = np.zeros((1, 4))
     adjusted = pipm.luck_points(
-        pts=np.array([5550.0]), on=np.array([[0.0, 0.0, 780.0, 326.0]]), own=own,
+        pts=np.array([5550.0]), on=np.array([[0.0, 0.0, 780.0, 326.0]]), own_on=own, own=own,
         season=np.array([[1.0, 0.76, 1533.0, 0.395 * 1533]]), last=np.array([0.76, 0.35]),
         pads=np.zeros(2), regress_threes=True,
     )  # fmt: skip

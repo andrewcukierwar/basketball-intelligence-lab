@@ -86,16 +86,34 @@ def _start(season: int) -> int:
     return date(season, 10, 14).toordinal() if season != 2020 else date(2020, 11, 1).toordinal()
 
 
+def shooter_share(
+    owner: IntArray, line: IntArray, share: FloatArray, row: IntArray, shooter: IntArray
+) -> FloatArray:
+    """The part of each shot's possession that its shooter is credited with.
+
+    ``owner`` is the possession of each lineup segment, ``line`` its five players. A possession
+    split by a substitution gives each lineup a share, and a shooter in none of them gets zero.
+    """
+    width = int(np.max(np.r_[line.ravel(), shooter])) + 1
+    keys = (owner[:, None] * width + line).ravel()
+    found, index = np.unique(keys, return_inverse=True)
+    total = np.bincount(index.ravel(), weights=np.repeat(share, line.shape[1]))
+    want = row * width + shooter
+    at = np.minimum(np.searchsorted(found, want), found.size - 1)
+    return np.asarray(np.where(found[at] == want, total[at], 0.0))
+
+
 def luck_points(
-    pts: FloatArray, on: FloatArray, own: FloatArray, season: FloatArray, last: FloatArray,
-    pads: FloatArray, regress_threes: bool,
+    pts: FloatArray, on: FloatArray, own_on: FloatArray, own: FloatArray, season: FloatArray,
+    last: FloatArray, pads: FloatArray, regress_threes: bool,
 ) -> FloatArray:  # fmt: skip
     """On-court points with others' free throws and threes at their usual rates.
 
-    Columns are FTA, FTM, 3PA, 3PM: on court, the player's own, and the season to date. On
-    defence ``own`` is zero. Usual rates are padded toward last season's league.
+    Columns are FTA, FTM, 3PA, 3PM: on court, the player's own by the same
+    possession shares, the player's own in full, and the season to date. On defence both own
+    counts are zero. Usual rates are padded toward last season's league.
     """
-    others, usual = on - own, season - own
+    others, usual = on - own_on, season - own
     out = pts.copy()
     for k, value in ((0, 1.0), (2, 3.0)):
         pad = pads[k // 2]
@@ -116,7 +134,7 @@ class Ledger:
     team: IntArray
     row_day: IntArray  # compressed rows, in day order
     row_stint: IntArray
-    rows: FloatArray  # offence: possessions, points, 4 shot counts; same for defence; own 4
+    rows: FloatArray  # offence: possessions, points, 4 shot counts; same for defence; own 4 by share, own 4 in full
     team_day: IntArray
     team_row: IntArray
     team_rows: FloatArray  # offence and defence: possessions, points, 4 shot counts
@@ -165,7 +183,7 @@ class Pipeline:
         keys, values, blocks = [], [], []
         for side, line, team in ((0, poss.offense, poss.offense_team),
                                  (1, poss.defense, poss.defense_team)):  # fmt: skip
-            part = np.zeros((owner.size, 16))
+            part = np.zeros((owner.size, 20))
             part[:, 6 * side : 6 * side + 6] = share[:, None] * self.play[owner]
             for k in range(5):
                 keys.append(line[a:b][good][:, k] * teams + team[owner])
@@ -174,8 +192,10 @@ class Pipeline:
         row, shooter, kinds = self.shots
         at = np.flatnonzero((row >= lo) & (row < hi) & (shooter >= 0))
         at = at[~poss.playoff[row[at]]]
-        own = np.zeros((at.size, 16))
-        own[:, 12:] = kinds[at]
+        own = np.zeros((at.size, 20))
+        credit = shooter_share(owner, poss.offense[a:b][good], share, row[at], shooter[at])
+        own[:, 12:16] = credit[:, None] * kinds[at]
+        own[:, 16:] = kinds[at]
         keys.append(shooter[at] * teams + poss.offense_team[row[at]])
         values.append(own)
         blocks.append(poss.day[row[at]])
@@ -211,16 +231,24 @@ class Pipeline:
         """
         book = self.ledgers[season]
         stop = len(book.row_day) if day is None else int(np.searchsorted(book.row_day, day))
-        on = np.zeros((book.person.size, 16))
+        on = np.zeros((book.person.size, 20))
         np.add.at(on, book.row_stint[:stop], book.rows[:stop])
         team = self._team_totals(book, day)[book.team]
         league = team_rate(self._team_totals(book, day).sum(axis=0))
         pads = np.array([FT_PAD, THREE_PAD])
         parts = []
-        for side, own in ((0, on[:, 12:]), (1, np.zeros((len(on), 4)))):
+        for side in (0, 1):
+            own = on[:, 12:] if side == 0 else np.zeros((len(on), 8))
             mine, whole = on[:, 6 * side : 6 * side + 6], team[:, 6 * side : 6 * side + 6]
             points = luck_points(
-                mine[:, 1], mine[:, 2:], own, whole[:, 2:], book.last, pads, side == 0
+                mine[:, 1],
+                mine[:, 2:],
+                own[:, :4],
+                own[:, 4:],
+                whole[:, 2:],
+                book.last,
+                pads,
+                side == 0,
             )
             played, rest = mine[:, 0], whole[:, 0] - mine[:, 0]
             sign = 1.0 if side == 0 else -1.0

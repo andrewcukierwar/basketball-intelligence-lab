@@ -229,11 +229,14 @@ def role_means(member: FloatArray, counts: FloatArray) -> FloatArray:
 
 
 def fit_pads(member: FloatArray, early: FloatArray, late: FloatArray) -> FloatArray:
-    """Role x rate padding that best predicts the rest of the season."""
+    """Role x rate padding that best predicts the rest of the season from its first half.
+
+    ``member`` must describe the first half too, or the forecast would see its answer.
+    """
     top, bottom = rate_parts(early)
     rest, tries = rate_parts(late)
     base = np.array([p for _, _, p in RATES])
-    target = member @ role_means(member, early + late)
+    target = member @ role_means(member, early)
     actual = rest / np.maximum(tries, 1.0)
     errors = np.stack([
         member.T @ (tries * (actual - (top + k * base * target) / (bottom + k * base)) ** 2)
@@ -336,16 +339,20 @@ class Pipeline:
         """Archetypes and their padding from the last three ended seasons."""
         box = self.players.box
         x: tuple[list[FloatArray], list[FloatArray]] = ([], [])
+        first: tuple[list[FloatArray], list[FloatArray]] = ([], [])  # the same, first halves
         weight, early, late = [], [], []
         mix = self._seasonal(season).sum(axis=0)
         for s in range(season - ROLE_SEASONS, season):
             total = self.totals[s]
+            half = self._total((box.season == s) & self.half)
             keep = total[:, POSS] >= ROLE_MIN_POSSESSIONS
             for side in (0, 1):
                 extra = (self._seasonal(s), mix) if rich else ()
-                x[side].append(role_inputs(total, self.players.height_at(s), side, *extra)[keep])
+                tall = self.players.height_at(s)
+                x[side].append(role_inputs(total, tall, side, *extra)[keep])
+                first[side].append(role_inputs(half, tall, side, *extra)[keep])
             weight.append(total[keep, POSS])
-            early.append(self._total((box.season == s) & self.half)[keep])
+            early.append(half[keep])
             late.append(self._total((box.season == s) & ~self.half)[keep])
         w = np.concatenate(weight)
         roles: list[Roles] = []
@@ -358,8 +365,9 @@ class Pipeline:
             inputs = np.concatenate(x[side])
             found = Roles.fit(inputs, w, count)
             roles.append(found)
-            pads.append(fit_pads(found.member(inputs, w), np.concatenate(early),
-                                 np.concatenate(late)))  # fmt: skip
+            opening = np.concatenate(early)
+            member = found.member(np.concatenate(first[side]), opening[:, POSS])
+            pads.append(fit_pads(member, opening, np.concatenate(late)))
         return (roles[0], roles[1]), (pads[0], pads[1])
 
     def lines(
@@ -480,38 +488,44 @@ class Pipeline:
             keep = ~rookie & (seen > 50.0) & (before[t][of, POSS] < 500.0)
             low.append(label[keep])
             low_weight.append(seen[keep])
-        entry = [
-            ridge(np.concatenate(rx), np.concatenate(ry)[:, k], np.concatenate(rw), BOX_PENALTY)
-            for k in (0, 1)
-        ]
-        model.entry = entry[0], entry[1]
-        model.replacement = np.average(
-            np.concatenate(low), axis=0, weights=np.concatenate(low_weight)
-        )
+
+        def fringe(n: int) -> tuple[tuple[Any, Any], FloatArray]:
+            """The rookie model and replacement level of the first ``n`` label seasons."""
+            line, value, weights = (np.concatenate(v[:n]) for v in (rx, ry, rw))
+            entry = [ridge(line, value[:, k], weights, BOX_PENALTY) for k in (0, 1)]
+            level = np.average(np.concatenate(low[:n]), 0, np.concatenate(low_weight[:n]))
+            return (entry[0], entry[1]), level
+
+        model.entry, model.replacement = fringe(len(label_seasons))
         errors = np.zeros(len(REPLACEMENT_PADS))
-        for t in label_seasons[-8:]:  # forecasts of a season from the seasons before it
+        for t in label_seasons[-8:]:  # each forecast by weights from the seasons before it
+            n = label_seasons.index(t)
             label, seen = self.labels[t]
             line, member = self.lines(model, True, before[t], before[t], t)
-            ahead = np.column_stack(
-                [
-                    apply(refit[k], self._refit_inputs(line[k], member[k], k, before[t][:, POSS]))
-                    for k in (0, 1)
-                ]
-            )
-            floor = self._floor(model, t)
+            ahead = np.column_stack([
+                apply(
+                    ridge(np.concatenate(x[k][:n]), np.concatenate(y[:n])[:, k],
+                          np.concatenate(w[:n]), self._refit_penalty(k)),
+                    self._refit_inputs(line[k], member[k], k, before[t][:, POSS]),
+                )
+                for k in (0, 1)
+            ])  # fmt: skip
+            floor = self._floor(*fringe(n), t)
             for i, pad in enumerate(REPLACEMENT_PADS):
                 trust = (before[t][:, POSS] / (before[t][:, POSS] + pad + 1e-9))[:, None]
                 guess = (trust * ahead + (1.0 - trust) * floor)[of]
                 errors[i] += float(np.sum(seen[:, None] * (label - guess) ** 2))
         model.pad = REPLACEMENT_PADS[int(np.argmin(errors))]
 
-    def _floor(self, model: SeasonBox, season: int) -> FloatArray:
+    def _floor(
+        self, entry_model: tuple[Any, Any] | None, replacement: FloatArray | None, season: int
+    ) -> FloatArray:
         """The rating of a player with no evidence: a rookie's line, or replacement level."""
-        if model.entry is None or model.replacement is None:
+        if entry_model is None or replacement is None:
             raise ValueError(f"no box refit for {season}")
         line = rookie_line(self.players, season)
-        entry = np.column_stack([apply(m, line) for m in model.entry])
-        return np.where((self.first_season >= season)[:, None], entry, model.replacement)
+        entry = np.column_stack([apply(m, line) for m in entry_model])
+        return np.where((self.first_season >= season)[:, None], entry, replacement)
 
     # --- dated priors and lineup terms ---------------------------------------------------
 
@@ -536,7 +550,7 @@ class Pipeline:
             np.add.at(now, box.player[at], self.counts[at])
             near = now + self.totals[season - 1]
             career = decayed.advance(day)
-            floor = self._floor(model, season)
+            floor = self._floor(model.entry, model.replacement, season)
             played = now[:, POSS] + 20_000.0 * (
                 self.totals[season - 1][:, POSS] / self.totals[season - 1][:, POSS].sum()
             )
