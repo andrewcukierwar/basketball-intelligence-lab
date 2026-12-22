@@ -268,10 +268,14 @@ choice, with 13.0521 on development and 13.7430 on stress.
 - **Player possessions, 2022-23 to 2025-26:** better than the replica, −0.0173 [−0.0252, −0.0094].
   Clearly better groups: new lineups, rookies, young players, older players, players who changed team. Clearly worse: none.
 - **What helped:** tuning the window and penalties together (`pooled`), newer inputs and nonlinear lineup
-  terms. Refit weights alone (`roles`) were worse than the published ones; they helped only with the rest.
+  terms. The `roles` arm, which refits the weights and adds tracking and a replacement level, was worse than
+  `data_refresh` on its own. `full` includes it, but no arm isolates what it adds there.
 - **Tuning:** a 365-day half-life and penalties of 1,000 for offence and 2,000 for defence, against this
   season only and 3,000/3,000. The offence penalty, and the 4,000-possession padding towards
   replacement level, are the edge of their grids, so better values may lie outside.
+- **Tuning limit:** padding and replacement settings are chosen on finished seasons before the one
+  served, but not by a strict replay of each. Archetypes are fitted on whole seasons, and earlier seasons
+  are described with the served season's archetypes. No served rating sees its own or a later season.
 - **Resemblance to xRAPM:** the game signal correlates 0.965 with v10's, against
   0.885 for the replica. Errors correlate 0.9933 with v10's and 0.9905 with Ten's.
 - **Stability:** year-to-year rating correlation 0.861, against 0.763 for the replica.

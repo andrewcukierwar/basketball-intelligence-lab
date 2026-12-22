@@ -365,7 +365,9 @@ def run(
         raise ValueError("games are not in date order")
     poss = load_possessions(panel_dir)
     groups = {"core6": CORE6, "all10": MEMBERS}
-    names = groups["all10" if "all10" in sets else "core6"]
+    if "all10" not in sets:
+        raise ValueError("Core6 is a comparison; the all-ten blends must be scored with it")
+    names = groups["all10"]
     members = {n: Member(plus / n, poss, games) for n in names}
     blender = Blender(shared, games, poss, members)
     saved = _refs(references)
@@ -391,7 +393,7 @@ def run(
             for m in ("margin_rmse", "win_log_loss")}
         for k, f in forecasts.items()
     }  # fmt: skip
-    final = "all10" if "all10" in sets else sets[-1]  # Core6 is only ever a comparison
+    final = "all10"  # Core6 is only ever a comparison
     chosen = min((k for k in dev if k.startswith(final)), key=lambda k: dev[k]["margin_rmse"])
     picked = detail[chosen]
     mode = chosen.split("_", 1)[1]
