@@ -1699,3 +1699,13 @@ V2 remains the event source of record.
   their label fingerprints.
 - **From here** a new mapping needs a new decision, and never one made after looking at evaluation games.
 - **Links:** [#721](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/721), ADR-0086, [handoff](agent-runs/2026-12-22-issue-721-severity.md)
+
+## ADR-0095 — Do not adopt lagged closing lines for BIL forecasts (#788)
+
+- **December 22, 2026 · Status: Accepted.** Follows the rules fixed in the #785, #786 and #787 protocols before scoring.
+- **Evidence class:** Experimental, `retrospective_exposed`. No prospective claim.
+- **Question.** Do closing spreads from earlier games improve v10 beyond what its own past misses show?
+- **Decision.** No. BIL Market-Aware is not adopted, enrolled or promoted, and v10 is unchanged. On the deciding seasons, lines change RMSE by −0.001 [−0.015, +0.014] in the Bayesian model and −0.005 [−0.017, +0.0004] in the regression. No arm beats v10 on RMSE there.
+- **Prospective test.** Not recommended: a 0.005-point gain would take on the order of 20 seasons to confirm. Any such test needs separate maintainer approval.
+- **Unchanged:** ADR-0084 and ADR-0093, including the bar on using these findings to change Pure or Frontier, and on current-game prices.
+- **Links:** [decision report](research/m12-market-aware-decision.md), [#788](https://github.com/andrewcukierwar/basketball-intelligence-lab/issues/788)
