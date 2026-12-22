@@ -19,6 +19,8 @@ GAME = 2880.0
 
 Event = tuple[int, int, int, str, str | None, int, int]  # seq, period, ms left, kind, team, points
 Shot = tuple[int, int]  # value, cell
+Throw = tuple[int, int, str]  # which, of how many, and its kind
+NORMAL, TECHNICAL, KEPT = "normal", "technical", "kept"  # kept: flagrant or clear path
 Part = tuple[int, int, str, bool, float]  # side, player, component, on offence, share
 
 
@@ -39,12 +41,19 @@ class Rates:
     free_throw: float
     possession: float  # points per possession
     second: float  # points still to come after an offensive rebound
-    board: float  # offensive rebounds per missed shot
+    board: float  # share of rebounds of missed shots taken by the offence
     board_free_throw: float
 
     def shot(self, shot: Shot) -> float:
         value, cell = shot
         return self.make.get(cell, self.make[value])
+
+    def trip(self, throws: int, kept: bool) -> float:
+        """Points still expected with ``throws`` free throws left."""
+        after = self.possession if kept else 0.0
+        if not kept and throws:
+            after = (1 - self.free_throw) * self.board_free_throw * self.second
+        return throws * self.free_throw + after
 
 
 @dataclass(frozen=True)
@@ -104,10 +113,13 @@ class _Ledger:
         s, m = self.side, self.margin
         if s == 0:
             return self.win(m, self.left, 0, self.bonus)
-        none = self.win(m + s * extra, self.left, -s, self.bonus)
-        if e == 0:
-            return none
-        return none + e / 2 * (self.win(m + s * (extra + 2), self.left, -s, self.bonus) - none)
+        # Straight lines between even scores, so the chance never leaves its bounds.
+        step = int(e // 2)
+        low = self.win(m + s * (extra + 2 * step), self.left, -s, self.bonus)
+        if e == 2 * step:
+            return low
+        high = self.win(m + s * (extra + 2 * step + 2), self.left, -s, self.bonus)
+        return low + (e / 2 - step) * (high - low)
 
     def move(self, to: Sequence[Part] | str, chance: float | None = None) -> None:
         """Credit the change since the last move to players' shares, or to a bucket."""
@@ -138,16 +150,20 @@ def attribute(
     stints: Sequence[tuple[int, int, str, str, int, int, int]],
     lineups: Mapping[str, Sequence[int]],
     shots: Mapping[int, Shot],
+    throws: Mapping[int, Throw],
+    technicals: Mapping[int, bool],
+    final: int,
     rates: Rates,
     win: WinModel,
     bonuses: Mapping[int, float],
 ) -> GameAttribution:
     """Walk one reviewed game. ``possessions`` rows are number, period, first and stop event,
-    offence and status, as in ``m12_live_states.read_tables``."""
+    offence and status, as in ``m12_live_states.read_tables``. ``technicals`` holds technical
+    fouls and whether they give a free throw. ``final`` is the recorded home margin."""
     book = _Ledger(win, rates)
     starts = [s[0] for s in stints]
     sides = {home: 0, away: 1}
-    technical: tuple[int, int] | None = None  # side and player last called for a technical
+    owed: list[tuple[int, int | None, tuple[int, int]]] = []  # technicals: side, player, clock
     index = 0
 
     def five(side: int, seq: int) -> list[int]:
@@ -163,7 +179,18 @@ def attribute(
             book.left = left
             book.move("clock")
 
-    for number, _, first, stop, team, status in possessions:
+    def kept_after(at: int, stop: int, team: str, again: bool) -> bool:
+        """Did the offence keep the ball after the free throw at ``at``?"""
+        for seq, _, _, kind, who, _, _ in events[at + 1 :]:
+            if seq >= stop:
+                break
+            if who == team and kind == "rebound":
+                return False
+            if who == team and kind in ("shot", "turnover"):
+                return True
+        return again
+
+    for row, (number, part, _, stop, team, status) in enumerate(possessions):
         known = status == "accepted" and team in sides
         own = sides[team] if known and team is not None else -1
         other = 1 - own
@@ -177,7 +204,10 @@ def attribute(
             if clock_first[3] == "period_start":
                 book.left = left
         book.move("boundary")
-        loose, trip = False, 0
+        after = possessions[row + 1] if row + 1 < len(possessions) else None
+        again = after is not None and after[1] == part and after[4] == team and after[5] == "accepted"  # noqa: E501  # fmt: skip
+        loose, trip, kept = False, 0, False
+        flagrant: tuple[int, tuple[int, int]] | None = None  # last foul by the offence
         charge: tuple[int, int] | None = None  # clock and player who drew an offensive foul
         while index < len(events) and events[index][0] < stop:
             event = events[index]
@@ -187,9 +217,13 @@ def attribute(
             scored = up - down
             who_side = sides.get(who or "", -1)
             role = actors.get(seq, {})
+            now = (period, remaining)
+            throw = throws.get(seq)
+            if seq in technicals:
+                if technicals[seq] and who_side >= 0:
+                    owed.append((who_side, role.get(1), now))
+                continue
             if not known:
-                if kind == "foul" and role.get(2) is None and role.get(1) is not None:
-                    technical = (who_side, role[1])
                 if scored:
                     book.margin += scored
                     book.move("unresolved")
@@ -236,67 +270,98 @@ def attribute(
             elif kind == "foul" and who_side == own:
                 if role.get(2) is not None:
                     charge = (remaining, role[2])
-                elif role.get(1) is not None:
-                    technical = (own, role[1])
+                if role.get(1) is not None:
+                    flagrant = (role[1], now)
             elif kind == "foul" and who_side == other:
-                attempts = 0
-                for later in events[index:]:
-                    if later[0] >= stop or later[1:3] != (period, remaining) or later[3] in ("shot", "turnover", "foul"):  # noqa: E501  # fmt: skip
-                        break
-                    attempts += later[3] == "free_throw" and later[4] == who_other(home, away, who)
-                fouler, fouled = role.get(1), role.get(2)
-                if fouled is None:
-                    if fouler is not None:
-                        technical = (other, fouler)
-                elif attempts:
-                    tail = (1 - rates.free_throw) * rates.board_free_throw * rates.second
-                    book.e = attempts * rates.free_throw + tail
-                    trip, loose = attempts, False
+                opened = _trip_after(events, index, stop, now, team, who, throws, technicals)
+                if opened is not None:
+                    at, trip = opened
+                    kept, loose = kept_after(at, stop, team or "", again), False
+                    book.e = rates.trip(trip, kept)
+                    fouler, fouled = role.get(1), role.get(2)
+                    drawn: list[Part] = [(own, fouled, "foul", True, 0.5)] if fouled is not None else spread(own, seq, "foul", True, 0.5)  # noqa: E501  # fmt: skip
                     against: list[Part] = [(other, fouler, "foul", False, 0.5)] if fouler is not None else spread(other, seq, "foul", False, 0.5)  # noqa: E501  # fmt: skip
-                    book.move([(own, fouled, "foul", True, 0.5), *against])
-            elif kind == "free_throw" and who_side == own and trip and role.get(1) is not None:
+                    book.move([*drawn, *against])
+            elif throw is not None and who_side == own and throw[2] != TECHNICAL and role.get(1) is not None:  # noqa: E501  # fmt: skip
+                if trip != throw[1] - throw[0] + 1:  # no foul was found for this trip
+                    trip = throw[1] - throw[0] + 1
+                    kept = kept_after(index - 1 + trip - 1, stop, team or "", again)
+                    book.e = rates.trip(trip, kept)
+                    book.move("unresolved")
                 trip -= 1
                 book.margin += scored
-                last = rates.board_free_throw * rates.second
-                if trip:
-                    book.e = trip * rates.free_throw + (1 - rates.free_throw) * last
+                if trip or kept:
+                    book.e, loose = rates.trip(trip, kept), False
                 else:
-                    book.e, loose = (0.0, False) if scored else (last, True)
+                    missed = not scored
+                    book.e, loose = (rates.board_free_throw * rates.second if missed else 0.0), missed  # noqa: E501  # fmt: skip
                 book.move([(own, role[1], "free_throw", True, 1.0)])
-            elif kind == "free_throw" and who_side >= 0 and role.get(1) is not None:
-                # No personal foul opened this trip: a technical, with the ball unaffected.
-                sign = 1 if who_side == 0 else -1
-                before = (book.points, book.chance)
+            elif throw is not None and who_side >= 0 and role.get(1) is not None:
+                # A technical, or the defence's trip after the offence's flagrant: the possession
+                # is worth what it was, and each throw is charged to whoever gave it away.
+                sign, giver = 1 if who_side == 0 else -1, None
+                if throw[2] == TECHNICAL:
+                    debt = next((d for d in owed if d[0] == 1 - who_side and d[2] == now), None)
+                    if debt is not None:
+                        owed.remove(debt)
+                        giver = debt[1]
+                elif flagrant is not None and flagrant[1] == now:
+                    giver = flagrant[0]
+                before = book.chance
                 book.margin += sign
                 full = book.chance_at(0, book.e)
                 book.margin -= sign
-                level = before[1] + rates.free_throw * (full - before[1])
+                level = before + rates.free_throw * (full - before)
                 to: list[Part] | str = "technical"
-                if technical is not None and technical[0] == 1 - who_side:
-                    to = [(technical[0], technical[1], "foul", technical[0] == own, 1.0)]
+                if giver is not None:
+                    to = [(1 - who_side, giver, "foul", who_side != own, 1.0)]
                 _fractional(book, to, sign * rates.free_throw, level)
                 book.margin += scored
                 book.move([(who_side, role[1], "free_throw", who_side == own, 1.0)])
             elif scored:
                 book.margin += scored
                 book.move("unresolved")
-        if known and book.e:
-            seq = max(stop - 1, first)
+        if known and book.e and not (kept and again):
             book.e = 0.0
-            book.move([*spread(own, seq, "expired", True, 0.5), *spread(other, seq, "expired", False, 0.5)])  # noqa: E501  # fmt: skip
+            if after is None or after[1] != part:  # the period ran out
+                seq = stop - 1
+                book.move([*spread(own, seq, "expired", True, 0.5), *spread(other, seq, "expired", False, 0.5)])  # noqa: E501  # fmt: skip
+            else:
+                book.move("unresolved")
     book.side, book.e = 0, 0.0
     for event in events[index:]:
         book.margin += event[5] - event[6]
-    book.move("end", 1.0 if book.margin > 0 else 0.0)
+    if round(book.margin) != final:
+        raise ValueError(f"{game_id}: events give {book.margin}, the record says {final}")
+    book.move("end", 1.0 if final > 0 else 0.0)
     return GameAttribution(
-        game_id, round(book.margin),
+        game_id, final,
         {k: (v[0], v[1]) for k, v in book.credits.items()},
         {k: (v[0], v[1]) for k, v in book.buckets.items()},
     )  # fmt: skip
 
 
-def who_other(home: str, away: str, team: str | None) -> str:
-    return away if team == home else home
+def _trip_after(
+    events: Sequence[Event], index: int, stop: int, now: tuple[int, int], team: str | None,
+    fouling: str | None, throws: Mapping[int, Throw], technicals: Mapping[int, bool],
+) -> tuple[int, int] | None:  # fmt: skip
+    """The last throw's position and the length of the trip a foul leads to, if any."""
+    length = 0
+    for i in range(index, len(events)):
+        seq, period, remaining, kind, who, _, _ = events[i]
+        if seq >= stop or (period, remaining) != now or kind in ("shot", "turnover"):
+            return None
+        if kind == "foul" and who == fouling and seq not in technicals and not length:
+            return None  # the later foul owns the throws
+        throw = throws.get(seq)
+        if throw is None or throw[2] == TECHNICAL or who != team:
+            continue
+        if not length and throw[0] != 1:
+            return None
+        length = throw[1]
+        if throw[0] == length:
+            return i, length
+    return None
 
 
 def _fractional(book: _Ledger, to: Sequence[Part] | str, points: float, chance: float) -> None:

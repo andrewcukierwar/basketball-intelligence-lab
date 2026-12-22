@@ -6,9 +6,11 @@
   import barrier test. Report: `docs/research/m12-actual.md`.
 - **Decisions:** #551's ridge, prior and record types kept. Shot rates come from the previous season. Time passing, the
   pregame edge and period boundaries are shown as buckets, not spread over players.
-- **Checks:** all exact identities hold. Two narrow misses are reported and left alone: unallocated points of 1.01–1.03 in
-  four seasons (limit 1), and 2020-21, where raw beat luck-adjusted out of sample.
-- **Failed approach:** none dropped. The first run stopped because it demanded a rating snapshot before opening day;
-  opening-day snapshots already use only earlier games, as #796 assumes.
-- **Private outputs:** `bil-frontier-out/794/run2` (identical to `run1`).
+- **Checks:** all exact identities hold. Reported misses: unallocated points of 1.02 in 2021-22 (limit 1), and
+  luck-adjusted beating raw out of sample in only six of ten seasons.
+- **Review:** GPT-6.3 Astra (medium) found six blockers, all fixed: guessed free-throw types, technicals charged to earlier
+  offenders, win probability above 1 on three-shot trips, a split-half check that was not held out, dropped priors, and
+  output names the forecast guard accepted.
+- **Discovery:** 2025-26 is built from the V3 feed, with labels in words and heaves missing from the shot table.
+- **Private outputs:** `bil-frontier-out/794/run4`. Earlier runs are superseded.
 - **Next:** #793, then close out #790.

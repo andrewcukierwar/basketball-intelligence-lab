@@ -71,3 +71,19 @@ credited event by event, so they add up to the final margin.
 - Season records are #551's `RetrospectiveValue`. Game records are a new type. `ensure_pregame_eligible` refuses both.
 - A test walks every module in `src/bil` and fails if anything outside the descriptive modules imports these.
 - Every output file carries `do_not_use_as_pregame_feature`.
+
+## Changes after the first run and its review
+
+The first run's checks were seen before these changes. Every change fixes an error; no threshold moved.
+
+- Free throws and technical fouls now follow the source's own labels. The first version guessed them from names and the
+  clock, which could charge a technical to the wrong player and gave extra credit after flagrant fouls.
+- A trip that keeps the ball (flagrant, clear path, take foul) keeps the possession's value.
+- Win probability is interpolated between scores two points apart, so three-shot trips cannot leave the 0–1 range.
+- Leftover value counts as `expired` only when the period ended. Otherwise it is `unresolved`.
+- Season check 3 now fits on the first half of the season by date and predicts the second. Odd and even games shared
+  shooters' earlier attempts, so that version was not truly held out. The odd-even correlation in check 2 still shares
+  them and is described that way.
+- Players missing from a half's fit now keep their prior. Before, they counted as average.
+- The final margin is checked against the recorded result, not only against the events.
+- Output fields and files start with `postgame_`, which the existing forecast guard refuses. Team totals are saved.

@@ -34,10 +34,14 @@ from bil.models.m12_descriptive import (
 from bil.models.m12_game_attribution import (
     BUCKETS,
     COMPONENTS,
+    KEPT,
     LABEL,
+    NORMAL,
+    TECHNICAL,
     GameAttribution,
     Rates,
     Shot,
+    Throw,
     WinModel,
     attribute,
     shot_cell,
@@ -54,17 +58,12 @@ MIN_CELL, MIN_SHOTS, MIN_POSSESSIONS = 100, 200, 1000
 
 def read_shots(data: Path, panel: Path, season: int) -> dict[str, dict[str, Shot]]:
     """Shot value and location cell by game and source event, from the pinned archive."""
-    pinned = (build_root(data, panel, season) / "manifest.json").read_text()
-    name = f"shotdetail_{season}.tar.xz"
-    folder = data / "raw" / f"{season}-{(season + 1) % 100:02d}"
-    path = next((p for p in sorted(folder.glob(f"*/{name}")) if f"{name}@{digest(p)}" in pinned), None)  # noqa: E501  # fmt: skip
-    if path is None:
-        raise ValueError(f"no shot archive for {season} matches the event build's pin")
+    path = _pinned(data, panel, season, f"shotdetail_{season}.tar.xz")
     out: dict[str, dict[str, Shot]] = defaultdict(dict)
     with tarfile.open(path) as archive:
         member = archive.extractfile(f"shotdetail_{season}.csv")
         if member is None:
-            raise ValueError(f"{name} has no table")
+            raise ValueError(f"{path.name} has no table")
         for r in csv.DictReader(io.TextIOWrapper(member, "utf-8")):
             value = 3 if r["SHOT_TYPE"].startswith("3") else 2
             cell = shot_cell(value, int(r["SHOT_DISTANCE"]), "Corner" in r["SHOT_ZONE_BASIC"])
@@ -72,21 +71,93 @@ def read_shots(data: Path, panel: Path, season: int) -> dict[str, dict[str, Shot
     return dict(out)
 
 
-def source_ids(root: Path) -> dict[str, dict[int, str]]:
+#: source codes for each free throw: which, of how many, and whether play resumes as normal
+THROWS: dict[str, Throw] = {
+    "10": (1, 1, NORMAL), "11": (1, 2, NORMAL), "12": (2, 2, NORMAL), "13": (1, 3, NORMAL),
+    "14": (2, 3, NORMAL), "15": (3, 3, NORMAL), "16": (1, 1, TECHNICAL), "21": (1, 2, TECHNICAL),
+    "22": (2, 2, TECHNICAL), "18": (1, 2, KEPT), "19": (2, 2, KEPT), "20": (1, 1, KEPT),
+    "25": (1, 2, KEPT), "26": (2, 2, KEPT), "27": (1, 3, KEPT), "28": (2, 3, KEPT),
+    "29": (3, 3, KEPT),
+}  # fmt: skip
+#: source codes for technical fouls; a double technical (16) gives no free throw
+TECHNICAL_FOULS = {k: k != "16" for k in ("11", "12", "13", "16", "17", "18", "19", "25", "30", "32", "33")}  # noqa: E501  # fmt: skip
+
+
+#: the same labels in the newer feed's words
+TECHNICAL_WORDS = {"Technical", "Defense 3 Second", "Delay Technical", "Flopping", "Hanging Technical", "Excess Timeout Technical", "Non-Unsportsmanlike Technical", "Too Many Players Technical", "Bench"}  # noqa: E501  # fmt: skip
+
+
+def throw_words(text: str) -> Throw:
+    """Such as "Free Throw Flagrant 1 of 2"."""
+    words = text.removeprefix("Free Throw").split()
+    sort = TECHNICAL if "Technical" in words else KEPT if words[0] in ("Flagrant", "Clear") else NORMAL  # noqa: E501  # fmt: skip
+    return (int(words[-3]), int(words[-1]), sort) if "of" in words else (1, 1, sort)
+
+
+Labels = tuple[dict[str, Throw], dict[str, bool], dict[str, Shot]]
+
+
+def read_labels(data: Path, panel: Path, season: int) -> dict[str, Labels]:
+    """Free throws, technical fouls and unlocated heaves by game and source event.
+
+    From the pinned play-by-play each season's event build was made from.
+    """
+    newer = season >= 2025
+    stem = f"nbastats{'v3' if newer else ''}_{season}"
+    path = _pinned(data, panel, season, f"{stem}.tar.xz")
+    out: dict[str, Labels] = defaultdict(lambda: ({}, {}, {}))
+    with tarfile.open(path) as archive:
+        member = archive.extractfile(f"{stem}.csv")
+        if member is None:
+            raise ValueError(f"{path.name} has no table")
+        for r in csv.DictReader(io.TextIOWrapper(member, "utf-8")):
+            if newer:
+                throws, technicals, heaves = out[r["gameId"].zfill(10)]
+                event, kind, code = r["actionNumber"], r["actionType"], r["subType"]
+                if kind == "Free Throw":
+                    throws[event] = throw_words(code)
+                elif kind == "Foul" and code in {*TECHNICAL_WORDS, "Double Technical"}:
+                    technicals[event] = code in TECHNICAL_WORDS
+                elif kind == "Heave":
+                    heaves[event] = (3, shot_cell(3, 60, False))
+            else:
+                throws, technicals, _ = out[r["GAME_ID"].zfill(10)]
+                event, kind, code = r["EVENTNUM"], r["EVENTMSGTYPE"], r["EVENTMSGACTIONTYPE"]
+                if kind == "3":
+                    throws[event] = THROWS[code]
+                elif kind == "6" and code in TECHNICAL_FOULS:
+                    technicals[event] = TECHNICAL_FOULS[code]
+    return dict(out)
+
+
+def _pinned(data: Path, panel: Path, season: int, name: str) -> Path:
+    pins = (build_root(data, panel, season) / "manifest.json").read_text()
+    folder = data / "raw" / f"{season}-{(season + 1) % 100:02d}"
+    for path in sorted(folder.glob(f"*/{name}")):
+        if f"{name}@{digest(path)}" in pins:
+            return path
+    raise ValueError(f"no {name} matches the event build's pin")
+
+
+def source_ids(root: Path) -> dict[str, dict[int, tuple[str, str]]]:
+    """Kind and source event of every shot, free throw and foul."""
     import duckdb
 
     with duckdb.connect() as db:
         rows = db.execute(
-            f"SELECT game_id, seq, source_event_id FROM read_parquet('{root}/event.parquet') "  # noqa: S608
-            "WHERE kind = 'shot'"
+            f"SELECT game_id, seq, kind, source_event_id FROM read_parquet('{root}/event.parquet') "  # noqa: S608
+            "WHERE kind IN ('shot', 'free_throw', 'foul')"
         ).fetchall()
-    out: dict[str, dict[int, str]] = defaultdict(dict)
-    for g, seq, source in rows:
-        out[g][seq] = source
+    out: dict[str, dict[int, tuple[str, str]]] = defaultdict(dict)
+    for g, seq, kind, source in rows:
+        out[g][seq] = (kind, source)
     return dict(out)
 
 
-def league_rates(tables: Mapping[str, Any], shots: Mapping[str, Mapping[int, Shot]]) -> Rates:
+def league_rates(
+    tables: Mapping[str, Any], shots: Mapping[str, Mapping[int, Shot]],
+    throws: Mapping[str, Mapping[int, Throw]],
+) -> Rates:  # fmt: skip
     """Rates from one finished season."""
     tries: dict[int, list[int]] = defaultdict(lambda: [0, 0])
     free, possessions, second, boards, boards_free = ([0, 0] for _ in range(5))
@@ -114,8 +185,9 @@ def league_rates(tables: Mapping[str, Any], shots: Mapping[str, Mapping[int, Sho
                 elif kind == "free_throw" and who == team:
                     free[0] += points
                     free[1] += 1
-                    more = any(e[3] == "free_throw" for e in events[i + 1 : at] if e[1:3] == events[i][1:3])  # noqa: E501  # fmt: skip
-                    missed = "" if points or more else "free"
+                    which, of, sort = throws[game][seq]
+                    if sort != TECHNICAL:  # a live ball only after a normal trip's last throw
+                        missed = "free" if not points and which == of and sort == NORMAL else ""
                 elif kind == "rebound" and missed and who is not None:
                     cell_ = boards if missed == "shot" else boards_free
                     cell_[0] += who == team
@@ -164,21 +236,32 @@ def win_models(states: Path, forecasts: Path) -> tuple[dict[str, WinModel], dict
 
 
 def season_games(
-    data: Path, panel: Path, season: int, homes: Mapping[str, tuple[str, str]],
+    data: Path, panel: Path, season: int, homes: Mapping[str, tuple[str, str, int]],
     models: Mapping[str, WinModel], bonus: Mapping[str, Mapping[int, float]],
 ) -> tuple[list[GameAttribution], list[tuple[Any, ...]], dict[str, Any]]:  # fmt: skip
     """Every game's credits, its shots (game, shooter, value, rate, made), and audit counts."""
 
-    def keyed(year: int) -> tuple[dict[str, Any], dict[str, dict[int, Shot]]]:
+    def keyed(year: int) -> tuple[dict[str, Any], ...]:
         root = build_root(data, panel, year)
         located, ids = read_shots(data, panel, year), source_ids(root)
-        return read_tables(root), {
-            g: {q: located[g][i] for q, i in row.items() if i in located.get(g, {})}
-            for g, row in ids.items()
-        }
+        labels, tables = read_labels(data, panel, year), read_tables(root)
+        shots: dict[str, dict[int, Shot]] = defaultdict(dict)
+        throws: dict[str, dict[int, Throw]] = defaultdict(dict)
+        technicals: dict[str, dict[int, bool]] = defaultdict(dict)
+        for g in tables["event"]:
+            free, called, heaves = labels[g]
+            places = {**heaves, **located.get(g, {})}
+            for seq, (kind, source) in ids[g].items():
+                if kind == "free_throw":
+                    throws[g][seq] = free[source]
+                elif kind == "foul" and source in called:
+                    technicals[g][seq] = called[source]
+                elif kind == "shot" and source in places:
+                    shots[g][seq] = places[source]
+        return tables, dict(shots), dict(throws), dict(technicals)
 
-    rates = league_rates(*keyed(season - 1))
-    tables, shots = keyed(season)
+    rates = league_rates(*keyed(season - 1)[:3])
+    tables, shots, throws, technicals = keyed(season)
     games, attempts, unlocated, mismatched = [], [], 0, 0
     for name in homes:
         events = tables["event"][name]
@@ -200,8 +283,9 @@ def season_games(
             if roles[seq].get(1) is not None:
                 attempts.append((name, roles[seq][1], known[seq][0], rates.shot(known[seq]), made > 0))  # noqa: E501  # fmt: skip
         games.append(
-            attribute(name, *homes[name], events, roles, tables["possession"][name],
-                      tables["stint"][name], dict(tables["lineup"][name]), known, rates,
+            attribute(name, *homes[name][:2], events, roles, tables["possession"][name],
+                      tables["stint"][name], dict(tables["lineup"][name]), known,
+                      throws.get(name, {}), technicals.get(name, {}), homes[name][2], rates,
                       models[name], bonus.get(name, {}))
         )  # fmt: skip
     audit = {
@@ -213,7 +297,7 @@ def season_games(
 
 
 def halves(rows: Sequence[tuple[Any, ...]]) -> dict[str, Any]:
-    """Do quality and making per shot repeat between odd and even games?"""
+    """Do expected points per shot, and points above that, repeat between odd and even games?"""
     order = {g: i for i, g in enumerate(sorted({r[0] for r in rows}))}
     sums: dict[int, FloatArray] = defaultdict(lambda: np.zeros((2, 3)))
     for g, player, value, p, made in rows:
@@ -275,7 +359,12 @@ def season_impact(panel_cache: Path, weeks: Sequence[Any], season: int) -> dict[
         if mask is not None:
             source = replace(source, regular=base.regular & mask)
         centre = prior if which != "luck" else (None, None)
-        return retrospective_completed_period(source, first, last, *centre, config=DescriptiveConfig(prior_strength_scale=scale), include_team_ids=mask is None and scale == 1)  # noqa: E501  # fmt: skip
+        return retrospective_completed_period(
+            source, first, last, *centre, config=DescriptiveConfig(prior_strength_scale=scale),
+            include_team_ids=mask is None and scale == 1,
+            # Held-out line-ups need every player's prior, including those not in the fit.
+            universe_ids=None if mask is None else base.player_ids,
+        )  # fmt: skip
 
     full = {k: fit(k) for k in panels}
 
@@ -297,19 +386,21 @@ def season_impact(panel_cache: Path, weeks: Sequence[Any], season: int) -> dict[
         return np.array([by[p] for p in shared])
 
     repeat = {k: float(np.corrcoef(moved(a), moved(b))[0, 1]) for k, (a, b) in splits.items()}
-    errors: dict[str, list[FloatArray]] = defaultdict(list)
-    for i, held in enumerate((~odd, odd)):
-        rows = base.regular & held
-        at = np.flatnonzero(rows)
-        home = np.where(panel.offense_home_designated[at] > 0, 1.0, -1.0)
-        _, game = np.unique(base.game_code[at], return_inverse=True)
-        actual = np.bincount(game, weights=home * base.y_pp100[at] / 100)
-        for arm in ("prior", "raw", "luck_adjusted"):
-            f = splits["raw" if arm == "prior" else arm][i]
-            effects = [{int(v.player_id): getattr(v, f"{'prior_' if arm == 'prior' else ''}{s}_per100") for v in f.values} for s in ("off", "def")]  # noqa: E501  # fmt: skip
-            guess = predict_with_effects(base, rows, f.scoring_intercept_per100, *effects)
-            errors[arm].append(np.bincount(game, weights=home * guess / 100) - actual)
-    held_out = {k: float(np.sqrt(np.mean(np.concatenate(v) ** 2))) for k, v in errors.items()}
+    # Forward in time: expected shooting rates then use only games in the fit or before each shot.
+    middle = int(np.median(days))
+    early = base.known_ord <= middle
+    rows = base.regular & ~early
+    at = np.flatnonzero(rows)
+    home = np.where(panel.offense_home_designated[at] > 0, 1.0, -1.0)
+    _, game = np.unique(base.game_code[at], return_inverse=True)
+    scored = np.bincount(game, weights=home * base.y_pp100[at] / 100)
+    held_out = {}
+    for arm in ("prior", "raw", "luck_adjusted"):
+        f = fit("raw" if arm == "prior" else arm, early)
+        effects = [{int(v.player_id): getattr(v, f"{'prior_' if arm == 'prior' else ''}{s}_per100") for v in f.values} for s in ("off", "def")]  # noqa: E501  # fmt: skip
+        guess = predict_with_effects(base, rows, f.scoring_intercept_per100, *effects)
+        error = np.bincount(game, weights=home * guess / 100) - scored
+        held_out[arm] = float(np.sqrt(np.mean(error**2)))
     net = number(full["raw"], "net_per100")
     scales = {str(s): spearman_rank_correlation(net.tolist(), number(fit("raw", scale=s), "net_per100").tolist()) for s in (0.5, 2.0)}  # noqa: E501  # fmt: skip
     luck_by = {v.player_id: v for v in full["luck"].values}
@@ -329,11 +420,20 @@ def season_impact(panel_cache: Path, weeks: Sequence[Any], season: int) -> dict[
         }
         for v in full["raw"].values
     ]  # fmt: skip
+    team_rows = [
+        {
+            "season": season, "team_id": t.team_id, "raw_points": t.actual_net_points_vs_baseline,
+            "adjusted_points": teams["luck_adjusted"][t.team_id], "luck_points": teams["luck"][t.team_id],  # noqa: E501
+            "allocated_points": t.allocated_player_points, "opponent_points": t.opponent_context_points,  # noqa: E501
+            "residual_points": t.model_residual_points, "label": LABEL,
+        }
+        for t in full["raw"].teams
+    ]  # fmt: skip
     return {
-        "season": season, "players": players, "prior_day": before[-1][0].isoformat(),
+        "season": season, "players": players, "teams": team_rows, "prior_day": before[-1][0].isoformat(),
         "checks": {
             "identity_gap": gap, "team_gap": team_gap, "half_correlation": repeat,
-            "half_players": len(shared), "held_out_margin_rmse": held_out, "prior_scale_rank": scales,  # noqa: E501
+            "half_players": len(shared), "later_half_margin_rmse": held_out, "prior_scale_rank": scales,  # noqa: E501
         },
     }  # fmt: skip
 
@@ -341,11 +441,20 @@ def season_impact(panel_cache: Path, weeks: Sequence[Any], season: int) -> dict[
 # --- run ----------------------------------------------------------------------------------------
 
 
-def _write_rows(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
-    with path.open("w", newline="") as stream:
-        out = csv.DictWriter(stream, list(rows[0]))
+KEYS = ("season", "player_id", "game_id", "team_id", "teams", "home", "label")
+
+
+def postgame(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Name every value so that the forecast field guard refuses it (``m12_manifest``)."""
+    return {k if k in KEYS else f"postgame_{k}": v for k, v in row.items()}
+
+
+def _write_rows(folder: Path, name: str, rows: Sequence[Mapping[str, Any]]) -> None:
+    named = [postgame(r) for r in rows]
+    with (folder / f"postgame_{name}.csv").open("w", newline="") as stream:
+        out = csv.DictWriter(stream, list(named[0]))
         out.writeheader()
-        out.writerows(rows)
+        out.writerows(named)
 
 
 def player_rows(game: GameAttribution, season: int) -> list[dict[str, Any]]:
@@ -371,7 +480,11 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
         raise FileExistsError(a.output)
     weeks = pure.load_suite(a.suite).weeks
     pool_games = fr.load_shared(a.cache, a.cache, a.cache, a.cache).pool
-    homes = {g.game_id_str: (g.home_team, g.away_team) for g in pool_games if g.season in SEASONS}
+    homes = {
+        g.game_id_str: (g.home_team, g.away_team, int(g.margin))
+        for g in pool_games
+        if g.season in SEASONS
+    }
     models, bonus, by_season = win_models(a.states, a.forecasts)
     slim = [(w[0], w[1], w[2], w[3], w[4]) for w in weeks if w[0].month in (9, 10, 11, 12)]
     with ProcessPoolExecutor(5) as pool:
@@ -385,10 +498,11 @@ def run(a: argparse.Namespace) -> dict[str, Any]:
         done = {s: f.result() for s, f in played.items()}
     a.output.mkdir(parents=True)
     players = [r for s in seasons for r in s["players"]]
-    _write_rows(a.output / "season.csv", players)
+    _write_rows(a.output, "season", players)
+    _write_rows(a.output, "season_teams", [r for s in seasons for r in s["teams"]])
     rows = [r for s, (games, _, _) in done.items() for g in games for r in player_rows(g, s)]
-    _write_rows(a.output / "games.csv", rows)
-    _write_rows(a.output / "game_buckets.csv", [
+    _write_rows(a.output, "games", rows)
+    _write_rows(a.output, "game_buckets", [
         {"season": s, "game_id": g.game_id, "margin": g.margin,
          **{f"{w}_{b}": g.buckets[b][i] for i, w in enumerate(("points", "wpa")) for b in BUCKETS},
          "label": g.label}
