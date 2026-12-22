@@ -29,7 +29,7 @@ inputs below, fitted per stat by ridge on past rows with a 365-day half-life. It
 | `recent` (baseline) | last 10 appearances per minute, #557's rule | level, projected minutes, listed as uncertain |
 | `kalman` | DARKO+ v2 filtered skills (#812) | same |
 | `environment` | same | + expected pace, own and opponent team totals, blowout chance for players over 28 minutes, all from #791 |
-| `redistribution` | same | + usage vacated by teammates listed out, and the same times the player's own shot rate |
+| `redistribution` | same | + usage vacated by teammates listed out, and the same times the player's own scoring rate |
 
 - The DARKO+ filter settings were fitted on 2008-09 to 2017-18 and are reused as saved.
 - **Vacated usage:** for each teammate listed out at T−30, average minutes over the team's last 10 games (zero when
